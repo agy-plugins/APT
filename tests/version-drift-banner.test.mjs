@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -12,6 +12,7 @@ import {
   createDriftMonitor,
   formatChangedFilesPreview,
 } from '../lib/version-drift.mjs';
+import { applyPluginUpdate, getPluginUpdateStatus, resetUpdateCache } from '../lib/updater.mjs';
 import { normalizeKey, saveRegistry, loadRegistry } from '../lib/store.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -246,6 +247,7 @@ function loadBoardDriftUiHarness({ locale = 'zh-CN' } = {}) {
       I18N,
       EXPECTED_SERVER_API_REVISION,
       inspectServerInfo,
+      markStaleBackendMismatch,
       renderBoardDriftNotice,
       setBoardDriftCollapsed,
       syncSettingsUpdateDot,
@@ -347,12 +349,45 @@ test('Issue #18: createDriftMonitor detects same-version core module changes, ma
 
   // Preview helper formats cleanly without U+00B7
   assert.equal(formatChangedFilesPreview(['a.mjs', 'b.mjs', 'c.mjs'], 2), 'a.mjs, b.mjs (+1)');
+
+  // 4. Backward clock jump (e.g. NTP adjustment) bypasses throttle rather than getting stuck on stale cache
+  clock = 500;
+  writeFileSync(join(pluginDir, 'lib/transcript.mjs'), '// updated after backward clock jump\n', 'utf8');
+  const rBackwardClock = monitor.check();
+  assert.equal(rBackwardClock.drifted, true);
+  assert.ok(rBackwardClock.changedFiles.includes('lib/transcript.mjs'));
+  assert.notEqual(rBackwardClock.diskFingerprint, rVer.diskFingerprint);
 });
 
-test('Issue #18: sidecars/threads/main.mjs exposes rev 10, version_drift_details, and multi-module versionDrifted via buildServerInfo', async (t) => {
-  const { tempRoot } = createTempEnv(t, 'pt-main-drift-');
+test('Issue #18: sidecars/threads/main.mjs & lib/updater.mjs isolate PROJECT_THREADS_PLUGIN_ROOT, avoid touching REPO_ROOT git state, and expose rev 10 + force drift', async (t) => {
+  const { tempRoot, stateDir } = createTempEnv(t, 'pt-main-drift-');
   const fakePluginRoot = join(tempRoot, 'fake-plugin');
   createFakePluginTree(fakePluginRoot, '1.2.0-rc.1');
+  assert.equal(existsSync(join(fakePluginRoot, '.git')), false, 'fakePluginRoot must be a pure non-git fixture');
+
+  const repoBranchBefore = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+  const repoHeadBefore = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+
+  // Direct lib/updater.mjs isolation check when PROJECT_THREADS_PLUGIN_ROOT is set
+  const prevPluginOverride = process.env.PROJECT_THREADS_PLUGIN_ROOT;
+  process.env.PROJECT_THREADS_PLUGIN_ROOT = fakePluginRoot;
+  resetUpdateCache();
+  t.after(() => {
+    resetUpdateCache();
+    if (prevPluginOverride === undefined) delete process.env.PROJECT_THREADS_PLUGIN_ROOT;
+    else process.env.PROJECT_THREADS_PLUGIN_ROOT = prevPluginOverride;
+  });
+  const directStatus = await getPluginUpdateStatus({ backgroundRefresh: false, stateDir });
+  assert.equal(directStatus.isGitInstall, false);
+  const directApply = await applyPluginUpdate({ stateDir });
+  assert.equal(directApply.ok, false);
+  assert.equal(directApply.errorCode, 'not_git_install');
 
   const sdkShimPath = join(tempRoot, 'sidecar-sdk-stub.mjs');
   writeFileSync(
@@ -392,8 +427,10 @@ register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
 await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
 const routes = globalThis.__PT_ROUTES || [];
 const stateRoute = routes.find((r) => r.path === '/api/state' && r.method === 'GET');
+const updateStatusRoute = routes.find((r) => r.path === '/api/update_status' && r.method === 'GET');
 const updateApplyRoute = routes.find((r) => r.path === '/api/update_apply' && r.method === 'POST');
 const res0 = await stateRoute.handler({});
+const updStatus = await updateStatusRoute.handler({ bg: '0' });
 
 // Modify core modules (without changing plugin.json version!)
 const root = process.env.PROJECT_THREADS_PLUGIN_ROOT;
@@ -401,11 +438,16 @@ writeFileSync(join(root, 'lib/store.mjs'), '// modified store in runtime test\\n
 writeFileSync(join(root, 'lib/transcript.mjs'), '// modified transcript in runtime test\\n', 'utf8');
 const res1 = await stateRoute.handler({});
 
-// Bump plugin.json version and verify forced check via handleUpdateApply
+// Bump plugin.json version and verify forced check via handleUpdateApply (fast non-git local error)
 writeFileSync(join(root, 'plugin.json'), JSON.stringify({ name: 'project-threads', version: '1.3.0' }), 'utf8');
 const res2 = await updateApplyRoute.handler({});
 
-process.stdout.write(JSON.stringify({ s0: res0.serverInfo, s1: res1.serverInfo, s2: res2.serverInfo }));
+process.stdout.write(JSON.stringify({
+  s0: res0.serverInfo,
+  updStatus: { isGitInstall: updStatus.isGitInstall, currentVersion: updStatus.currentVersion },
+  s1: res1.serverInfo,
+  res2: { ok: res2.ok, errorCode: res2.errorCode, isGitInstall: res2.isGitInstall, serverInfo: res2.serverInfo },
+}));
 process.exit(0);
 `,
     'utf8',
@@ -425,6 +467,8 @@ process.exit(0);
   assert.ok(parsed.s0.capabilities.includes('version_drift_details'));
   assert.equal(parsed.s0.versionDrifted, false);
   assert.deepEqual(parsed.s0.changedFiles, []);
+  assert.equal(parsed.updStatus.isGitInstall, false);
+  assert.equal(parsed.updStatus.currentVersion, '1.2.0-rc.1');
 
   // Same-version module update detected!
   assert.equal(parsed.s1.versionDrifted, true);
@@ -434,12 +478,27 @@ process.exit(0);
   assert.ok(parsed.s1.changedFiles.includes('lib/store.mjs'));
   assert.ok(parsed.s1.changedFiles.includes('lib/transcript.mjs'));
 
-  // Version bump detected!
-  assert.equal(parsed.s2.versionDrifted, true);
-  assert.equal(parsed.s2.driftReason, 'version_and_modules_changed');
-  assert.equal(parsed.s2.startedVersion, '1.2.0-rc.1');
-  assert.equal(parsed.s2.diskVersion, '1.3.0');
-  assert.notEqual(parsed.s2.diskFingerprint, parsed.s1.diskFingerprint);
+  // Version bump + handleUpdateApply isolated on fakePluginRoot (never touches REPO_ROOT git!)
+  assert.equal(parsed.res2.ok, false);
+  assert.equal(parsed.res2.errorCode, 'not_git_install');
+  assert.equal(parsed.res2.isGitInstall, false);
+  assert.equal(parsed.res2.serverInfo.versionDrifted, true);
+  assert.equal(parsed.res2.serverInfo.driftReason, 'version_and_modules_changed');
+  assert.equal(parsed.res2.serverInfo.startedVersion, '1.2.0-rc.1');
+  assert.equal(parsed.res2.serverInfo.diskVersion, '1.3.0');
+  assert.notEqual(parsed.res2.serverInfo.diskFingerprint, parsed.s1.diskFingerprint);
+
+  // Guardrail: REPO_ROOT branch & HEAD SHA MUST remain 100% untouched
+  const repoBranchAfter = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+  const repoHeadAfter = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(repoBranchAfter, repoBranchBefore);
+  assert.equal(repoHeadAfter, repoHeadBefore);
 });
 
 test('Issue #18: Board header drift banner & compact pill render immediately, support collapse without vanishing, survive polling, re-expand on new drift, and jump to settings', () => {
@@ -559,14 +618,14 @@ test('Issue #18: Board header drift banner & compact pill render immediately, su
   assert.equal(getEl('update-reload-banner').hidden, false);
   assert.match(getEl('update-reload-banner').textContent, /v1\.2\.0-rc\.1.*v1\.3\.0/);
 
-  // 9. Stale backend (rev 9 < 10) immediately surfaces reload banner on board
+  // 9. Stale backend (rev 9 < 10) immediately surfaces reload banner on board, and subsequent route 404 preserves versions + collapsed pill
   api.setSettingsOpen(false);
   api.inspectServerInfo(
     {
       threads: [],
       serverInfo: {
         startedVersion: '1.2.0-rc.1',
-        diskVersion: '1.2.0-rc.1',
+        diskVersion: '1.3.0',
         apiRevision: 9,
         capabilities: ['update_status', 'update_check', 'update_apply'],
         versionDrifted: false,
@@ -576,6 +635,13 @@ test('Issue #18: Board header drift banner & compact pill render immediately, su
   );
   assert.equal(api.getState().backendVersionMismatch?.kind, 'stale_backend');
   assert.equal(getEl('board-drift-banner').hidden, false);
+  getEl('btn-board-drift-collapse').click();
+  assert.equal(getEl('btn-board-drift-pill').hidden, false);
+  api.markStaleBackendMismatch('sidecar_route_not_found');
+  assert.equal(api.getState().backendVersionMismatch?.startedVersion, '1.2.0-rc.1');
+  assert.equal(api.getState().backendVersionMismatch?.diskVersion, '1.3.0');
+  assert.equal(getEl('btn-board-drift-pill').hidden, false, 'Collapsed pill must NOT pop open on stale_backend reason transition');
+  assert.equal(getEl('board-drift-banner').hidden, true);
 
   // 10. One-click update applied version marks .is-applied on board banner
   api.inspectServerInfo(

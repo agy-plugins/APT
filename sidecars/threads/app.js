@@ -4784,7 +4784,24 @@
   function buildBackendMismatchSignature(m) {
     if (!m) return '';
     const filesCount = Array.isArray(m.changedFiles) ? m.changedFiles.length : 0;
-    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${m.reason || ''}|${m.diskFingerprint || ''}|${filesCount}`;
+    const reasonPart = m.kind === 'stale_backend' ? 'stale_backend' : m.reason || '';
+    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}`;
+  }
+
+  function markStaleBackendMismatch(reason = 'route_not_found') {
+    backendVersionMismatch = {
+      kind: 'stale_backend',
+      startedVersion: backendVersionMismatch?.startedVersion || '',
+      diskVersion: backendVersionMismatch?.diskVersion || '',
+      reason: String(reason || 'route_not_found'),
+      changedFiles: Array.isArray(backendVersionMismatch?.changedFiles)
+        ? backendVersionMismatch.changedFiles
+        : [],
+      driftSummary: String(backendVersionMismatch?.driftSummary || ''),
+      diskFingerprint: String(backendVersionMismatch?.diskFingerprint || ''),
+    };
+    if (typeof syncSettingsUpdateDot === 'function') syncSettingsUpdateDot();
+    if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
   }
 
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
@@ -11671,28 +11688,14 @@
       ctx.busy = false;
       if (ctx.mode === 'rebind_coordinator') {
         if (err?.isBackendMismatch) {
-          backendVersionMismatch = {
-            kind: 'stale_backend',
-            startedVersion: '',
-            diskVersion: '',
-            reason: err.code || 'route_not_found',
-          };
-          syncSettingsUpdateDot();
-          renderBoardDriftNotice();
+          markStaleBackendMismatch(err.code || 'route_not_found');
         }
         flashToast(err?.message || L().rebindErrToast, 'err', 4200);
       }
       if (ctx.mode === 'plugin_update') {
         pluginUpdateApplying = false;
         if (err?.isBackendMismatch) {
-          backendVersionMismatch = {
-            kind: 'stale_backend',
-            startedVersion: '',
-            diskVersion: '',
-            reason: err.code || 'route_not_found',
-          };
-          syncSettingsUpdateDot();
-          renderBoardDriftNotice();
+          markStaleBackendMismatch(err.code || 'route_not_found');
         }
         setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
         renderUpdateCard();
@@ -13165,15 +13168,8 @@
       }
     } catch (err) {
       if (err?.isBackendMismatch) {
-        backendVersionMismatch = {
-          kind: 'stale_backend',
-          startedVersion: backendVersionMismatch?.startedVersion || '',
-          diskVersion: backendVersionMismatch?.diskVersion || '',
-          reason: err.code || 'route_not_found',
-        };
+        markStaleBackendMismatch(err.code || 'route_not_found');
         updateCardError = err.message || L().sidecarMismatchErr;
-        syncSettingsUpdateDot();
-        renderBoardDriftNotice();
         if (settingsScreenOpen) renderUpdateCard();
       } else if (!pluginUpdateState && settingsScreenOpen && err?.message) {
         updateCardError = err.message;
@@ -13210,14 +13206,7 @@
       }
     } catch (err) {
       if (err?.isBackendMismatch) {
-        backendVersionMismatch = {
-          kind: 'stale_backend',
-          startedVersion: backendVersionMismatch?.startedVersion || '',
-          diskVersion: backendVersionMismatch?.diskVersion || '',
-          reason: err.code || 'route_not_found',
-        };
-        syncSettingsUpdateDot();
-        renderBoardDriftNotice();
+        markStaleBackendMismatch(err.code || 'route_not_found');
       }
       setUpdateCardNotice(err?.message || t.updateToastCheckErr, 'err');
     } finally {
