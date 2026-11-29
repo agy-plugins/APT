@@ -1214,17 +1214,118 @@ button.row-act.away:hover:not(:disabled) {
   margin: 0 0 6px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 8px;
   min-height: 24px;
+  min-width: 0;
   font-size: var(--pt-text-sm);
   font-weight: 600;
   color: var(--pt-fg);
+}
+.o2-h-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+.o2-h-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .o2-h em {
   font-style: normal;
   font-weight: 400;
   color: var(--pt-sub);
   font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.o2-batch-archive-btn {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-dim);
+  font-family: var(--pt-font);
+  font-size: var(--pt-text-2xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: not-allowed;
+  transition:
+    background-color 0.14s var(--pt-ease),
+    border-color 0.14s var(--pt-ease),
+    color 0.14s var(--pt-ease),
+    opacity 0.14s var(--pt-ease);
+}
+.o2-batch-archive-btn:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+.o2-batch-archive-btn.has-ready:not(:disabled) {
+  cursor: pointer;
+  color: var(--pt-ok);
+  background: var(--pt-ok-soft);
+  border-color: color-mix(in srgb, var(--pt-ok) 40%, var(--pt-line));
+  font-weight: 600;
+}
+.o2-batch-archive-btn.has-ready:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-ok) 26%, transparent);
+  border-color: color-mix(in srgb, var(--pt-ok) 62%, var(--pt-line));
+  color: var(--pt-ok);
+}
+.o2-batch-archive-btn.is-unsupported:disabled,
+.o2-batch-archive-btn.is-no-coord:disabled {
+  color: var(--pt-dim);
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+  opacity: 0.56;
+}
+.o2-batch-archive-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-theme="light"] .o2-batch-archive-btn {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+  color: var(--pt-dim);
+}
+:root[data-theme="light"] .o2-batch-archive-btn.has-ready:not(:disabled) {
+  color: color-mix(in srgb, var(--pt-ok) 85%, #111827);
+  background: var(--pt-ok-soft);
+  border-color: color-mix(in srgb, var(--pt-ok) 44%, var(--pt-line));
+}
+:root[data-theme="light"] .o2-batch-archive-btn.has-ready:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-ok) 24%, transparent);
+  border-color: color-mix(in srgb, var(--pt-ok) 62%, var(--pt-line));
+}
+@media (max-width: 320px) {
+  .o2-h {
+    gap: 6px;
+  }
+  .o2-batch-archive-btn {
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
 }
 
 .o2-threads {
@@ -4787,6 +4888,78 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.pt-modal-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 2px 1px;
+}
+
+.pt-batch-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: var(--pt-r-md);
+  background: var(--pt-surface-1);
+  border: 1px solid var(--pt-line);
+}
+
+.pt-batch-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pt-batch-item-tid {
+  flex: none;
+  font-size: var(--pt-text-2xs);
+  font-weight: 600;
+  color: var(--pt-accent);
+  background: var(--pt-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 26%, transparent);
+  border-radius: var(--pt-r-xs);
+  padding: 1px 5px;
+}
+
+.pt-batch-item-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: var(--pt-text-xs);
+  font-weight: 600;
+  color: var(--pt-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pt-batch-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.pt-batch-item-meta .wt-pill.is-clean {
+  color: var(--pt-ok);
+  background: var(--pt-ok-soft);
+  border-color: color-mix(in srgb, var(--pt-ok) 34%, transparent);
+}
+
+:root[data-theme="light"] .pt-batch-item {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+}
+
+:root[data-theme="light"] .pt-batch-item-meta .wt-pill.is-clean {
+  color: color-mix(in srgb, var(--pt-ok) 84%, #111827);
+  background: var(--pt-ok-soft);
+  border-color: color-mix(in srgb, var(--pt-ok) 38%, transparent);
 }
 
 .pt-rebind-route {

@@ -34,6 +34,7 @@ import {
   readProjectMemory,
   rebindCoordinator,
   refreshExistingProjectMemoryHygiene,
+  requestBatchArchiveWorktreesToCoordinator,
   resolveAppLocale,
   resolveProjectScope,
   saveSettingsWithFastResponse,
@@ -53,7 +54,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 12;
+const SERVER_API_REVISION = 13;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -72,6 +73,7 @@ const SERVER_CAPABILITIES = [
   'slash_commands',
   'version_drift_details',
   'compact_state_payload',
+  'batch_archive_worktrees',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -577,6 +579,36 @@ async function handleCleanupWorktree(data = {}) {
   }
 }
 registerDualApi('/api/cleanup_worktree', handleCleanupWorktree);
+
+async function handleArchiveReadyWorktrees(data = {}) {
+  try {
+    const res = await requestBatchArchiveWorktreesToCoordinator({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      projectId: data.projectId || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      ...(data.threadIds !== undefined ? { threadIds: data.threadIds } : {}),
+      locale: data.locale || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'coordinator_archive_worktrees',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'coordinator_archive_worktrees',
+      count: 0,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees);
 
 async function handleDecisionAction(data = {}) {
   try {

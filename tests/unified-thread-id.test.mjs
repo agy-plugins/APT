@@ -1014,6 +1014,7 @@ test('Issue #12: Sidecar UI unified thr-NNN rendering, zero U+00B7 middle dots a
   }
   const i18nCode = appSource.slice(i18nStart, i18nEnd);
   const fns = [
+    'resolveThreadDisplayId',
     'renderSwarmRow',
     'getLocalizedDecisionDisplay',
     'renderDecisionsPanelHtml',

@@ -4,7 +4,7 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 12;
+  const EXPECTED_SERVER_API_REVISION = 13;
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
@@ -707,6 +707,26 @@
       wdSourceProject: 'Project override',
       wdSourceGlobal: 'Global defaults',
       wdNeverPatrolled: 'not yet patrolled',
+      batchArchiveBtnCount: (k) => `Archive Ready (${k})`,
+      batchArchiveBtnEmpty: 'Archive Ready',
+      batchArchiveReadyTip: (k, ids) =>
+        `Ask Coordinator to batch archive ${k} clean, merged Worktree${k === 1 ? '' : 's'}${ids ? ` (${ids})` : ''}`,
+      batchArchiveEmptyTip: 'No clean, merged Worktrees ready to archive',
+      batchArchiveNoCoordTip: 'Bind a Project Coordinator first to batch archive worktrees',
+      batchArchiveUnsupportedTip: 'Reload plugin or Antigravity window to enable batch archiving',
+      batchArchiveUnsupportedErr:
+        'Sidecar backend is outdated (missing batch worktree archive route). Toggle "project-threads" off and back on, or reload the Antigravity window.',
+      batchArchiveModalTitle: 'Batch Archive Ready Worktrees',
+      batchArchiveModalHeadline: (k) =>
+        `Detected ${k} clean, merged Worktree${k === 1 ? '' : 's'} ready for Coordinator to archive:`,
+      batchArchiveModalSafePill: 'Clean & merged only',
+      batchArchiveModalNotice:
+        'Safety guarantee: Worktrees that are running, have uncommitted changes, or have unmerged commits will NOT be touched. The backend re-verifies clean & merged status before instructing Coordinator to archive each Worktree and delete its branch.',
+      batchArchiveModalConfirm: (k) => `Archive via Coordinator (${k})`,
+      batchArchiveModalWorking: 'Notifying Coordinator…',
+      batchArchiveSentToast: (k) =>
+        `Notified Coordinator to archive ${k} ready Worktree${k === 1 ? '' : 's'}`,
+      batchArchiveErrToast: 'Failed to request batch worktree archive',
     },
 
     'zh-CN': {
@@ -1360,6 +1380,25 @@
       wdSourceProject: '当前项目覆盖',
       wdSourceGlobal: '全局默认',
       wdNeverPatrolled: '尚未巡检',
+      batchArchiveBtnCount: (k) => `一键归档 (${k})`,
+      batchArchiveBtnEmpty: '一键归档',
+      batchArchiveReadyTip: (k, ids) =>
+        `通知总控批量归档 ${k} 个已合入且干净的可归档 Worktree${ids ? `（${ids}）` : ''}`,
+      batchArchiveEmptyTip: '当前暂无已合入且干净的可归档 Worktree',
+      batchArchiveNoCoordTip: '请先绑定项目总控会话后再触发批量归档',
+      batchArchiveUnsupportedTip: '侧边栏后端版本过旧，请重载插件或窗口后再使用一键归档',
+      batchArchiveUnsupportedErr:
+        '当前常驻 Sidecar 后端版本滞后（缺少批量归档路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+      batchArchiveModalTitle: '批量归档可归档 Worktree',
+      batchArchiveModalHeadline: (k) =>
+        `已检测到 ${k} 个已合入且工作树干净的 Worktree，确认交由总控主会话批量归档清理：`,
+      batchArchiveModalSafePill: '仅清理干净且已合入',
+      batchArchiveModalNotice:
+        '安全保障：运行中、有未提交改动或仍有未合入提交的 Worktree 均不受影响；确认后服务端将再次实时核验干净与合入状态，并通知总控主会话逐一安全清理 Worktree 与分支。',
+      batchArchiveModalConfirm: (k) => `确认交由总控归档 (${k})`,
+      batchArchiveModalWorking: '通知总控中…',
+      batchArchiveSentToast: (k) => `已通知总控归档 ${k} 个可归档 Worktree`,
+      batchArchiveErrToast: '批量归档请求失败',
     },
 
     'zh-TW': {
@@ -2013,6 +2052,25 @@
       wdSourceProject: '目前專案覆寫',
       wdSourceGlobal: '全域預設',
       wdNeverPatrolled: '尚未巡檢',
+      batchArchiveBtnCount: (k) => `一鍵歸檔 (${k})`,
+      batchArchiveBtnEmpty: '一鍵歸檔',
+      batchArchiveReadyTip: (k, ids) =>
+        `通知總控批次封存 ${k} 個已合併且乾淨的可封存 Worktree${ids ? `（${ids}）` : ''}`,
+      batchArchiveEmptyTip: '目前暫無已合併且乾淨的可封存 Worktree',
+      batchArchiveNoCoordTip: '請先綁定專案總控會話後再觸發批次封存',
+      batchArchiveUnsupportedTip: '側邊欄後端版本過舊，請重新載入外掛或視窗後再使用一鍵歸檔',
+      batchArchiveUnsupportedErr:
+        '目前常駐 Sidecar 後端版本滯後（缺少批次封存路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+      batchArchiveModalTitle: '批次封存可歸檔 Worktree',
+      batchArchiveModalHeadline: (k) =>
+        `已偵測到 ${k} 個已合併且工作樹乾淨的 Worktree，確認交由總控主會話批次封存清理：`,
+      batchArchiveModalSafePill: '僅清理乾淨且已合併',
+      batchArchiveModalNotice:
+        '安全保障：執行中、有未提交改動或仍有未合併提交的 Worktree 均不受影響；確認後後端將再次即時核驗乾淨與合併狀態，並通知總控主會話逐一安全清理 Worktree 與分支。',
+      batchArchiveModalConfirm: (k) => `確認交由總控封存 (${k})`,
+      batchArchiveModalWorking: '通知總控中…',
+      batchArchiveSentToast: (k) => `已通知總控封存 ${k} 個可歸檔 Worktree`,
+      batchArchiveErrToast: '批次封存請求失敗',
     },
   };
 
@@ -2295,6 +2353,7 @@
   const elModalThread = document.getElementById('pt-modal-thread');
   const elModalWtInfo = document.getElementById('pt-modal-wt-info');
   const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+  const elModalBatchList = document.getElementById('pt-modal-batch-list');
   const elLblRebindOld = document.getElementById('lbl-rebind-old');
   const elValRebindOld = document.getElementById('val-rebind-old');
   const elLblRebindNew = document.getElementById('lbl-rebind-new');
@@ -3328,6 +3387,14 @@
       elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memModalSplitConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'batch_archive_worktrees') {
+      elModalConfirm.className = 'btn-solid';
+      const cnt = Array.isArray(activeModalCtx.threadIds) ? activeModalCtx.threadIds.length : 0;
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.batchArchiveModalWorking
+        : t.batchArchiveModalConfirm(cnt);
+      return;
+    }
     const isForce = !elModalForceRow.hidden && elModalForceWt.checked;
     elModalConfirm.className = isForce ? 'btn-danger' : 'btn-solid';
     if (activeModalCtx.busy) {
@@ -3341,6 +3408,14 @@
     }
   }
 
+  function resetExtraModalBoxes() {
+    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (elModalBatchList) {
+      elModalBatchList.hidden = true;
+      elModalBatchList.innerHTML = '';
+    }
+  }
+
   function closePtModal(force = false) {
     if (!activeModalCtx) return;
     if (activeModalCtx.busy && !force) return;
@@ -3349,7 +3424,7 @@
     }
     activeModalCtx = null;
     elModalBackdrop.hidden = true;
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    resetExtraModalBoxes();
     elModalErr.hidden = true;
     elModalErr.textContent = '';
   }
@@ -3427,6 +3502,7 @@
   function openRebindCoordinatorModal(triggerBtn = null) {
     const coord = lastSnap?.coordinator || null;
     if (!coord || !coord.conversationId) return;
+    resetExtraModalBoxes();
     const t = L();
     const oldCoordId = String(coord.conversationId || '').trim();
     const switchableHostId = getSwitchableHostConvId();
@@ -3539,8 +3615,173 @@
       });
   }
 
+  function resolveThreadDisplayId(th) {
+    if (!th || typeof th !== 'object') return '';
+    const rawLocalId = String(th.localId || th.displayId || '').trim();
+    if (/^thr-\d+$/i.test(rawLocalId)) return rawLocalId.toLowerCase();
+    if (th.threadId && !/^pt-[a-f0-9]+-/i.test(String(th.threadId))) {
+      return String(th.threadId);
+    }
+    if (Number(th.projectSeq) > 0) {
+      return `thr-${String(Number(th.projectSeq)).padStart(3, '0')}`;
+    }
+    return rawLocalId || String(th.threadId || '');
+  }
+
+  function isArchivableWorktreeThread(th) {
+    if (!th || typeof th !== 'object') return false;
+    if (th.archived) return false;
+    if (!th.worktreePath) return false;
+    if (!th.git || th.git.exists === false) return false;
+    if (th.runState !== 'RUN_STATE_IDLE' || Boolean(th.hasPendingBgTask) || th.bucket === 'working') {
+      return false;
+    }
+    const dirtyCount = Number(th.git.dirtyCount) || 0;
+    if (dirtyCount !== 0) return false;
+    const mergeMethod = String(th.git.mergeMethod || '').trim();
+    return th.git.merged === true || mergeMethod === 'cherry-pick';
+  }
+
+  function getArchivableWorktreeThreads(threads = null) {
+    const list = Array.isArray(threads) ? threads : lastSnap?.threads || cachedThreads || [];
+    return list
+      .filter((th) => isArchivableWorktreeThread(th))
+      .sort((a, b) => {
+        const seqDiff = (Number(a.projectSeq) || 0) - (Number(b.projectSeq) || 0);
+        if (seqDiff !== 0) return seqDiff;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+      });
+  }
+
+  function renderBatchArchiveModalListHtml(items = []) {
+    const t = L();
+    return items
+      .map((th) => {
+        const displayId = resolveThreadDisplayId(th);
+        const branchName = String(th.git?.branch || th.branch || '').trim();
+        const isCherry = Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
+        const statusTag = isCherry ? t.modalStatusCherryPicked : t.modalStatusClean;
+        return `
+          <div class="pt-batch-item" data-thread-id="${esc(th.threadId || '')}">
+            <div class="pt-batch-item-top">
+              ${displayId ? `<span class="pt-batch-item-tid mono">${esc(displayId)}</span>` : ''}
+              <span class="pt-batch-item-title" title="${esc(th.title || '')}">${esc(th.title || displayId)}</span>
+            </div>
+            <div class="pt-batch-item-meta">
+              ${branchName ? `<span class="branch-pill">${ICONS.branch} <span>${esc(branchName)}</span></span>` : ''}
+              <span class="wt-pill is-clean">${esc(statusTag)}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function openBatchArchiveWorktreesModal({ triggerBtn = null } = {}) {
+    const t = L();
+    if (!supportsBatchArchiveWorktrees()) {
+      flashToast(t.batchArchiveUnsupportedErr, 'warn', 4200);
+      return false;
+    }
+    const coordId = String(lastSnap?.coordinator?.conversationId || '').trim();
+    if (!coordId) {
+      flashToast(t.batchArchiveNoCoordTip, 'warn', 3600);
+      return false;
+    }
+    const archivable = getArchivableWorktreeThreads(lastSnap?.threads || cachedThreads || []);
+    if (!archivable.length) {
+      flashToast(t.batchArchiveEmptyTip, 'warn', 3000);
+      return false;
+    }
+
+    resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'batch_archive_worktrees',
+      threadIds: archivable.map((th) => th.threadId).filter(Boolean),
+      items: archivable,
+      coordinatorId: coordId,
+      triggerBtn,
+      busy: false,
+      onDone: null,
+    };
+
+    elModalTitle.textContent = t.batchArchiveModalTitle;
+    elModalClose.title = t.closeTip;
+    elModalCancel.textContent = t.fCancel;
+    elModalThread.textContent = t.batchArchiveModalHeadline(archivable.length);
+
+    const pills = [
+      `<span class="wt-pill">${esc(t.batchArchiveModalSafePill)}</span>`,
+      `<span class="tid-pill tabular">${esc(String(archivable.length))}</span>`,
+    ];
+    elModalWtInfo.innerHTML = pills.join('');
+
+    if (elModalBatchList) {
+      elModalBatchList.innerHTML = renderBatchArchiveModalListHtml(archivable);
+      elModalBatchList.hidden = false;
+    }
+
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.batchArchiveModalNotice;
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+
+    syncModalConfirmButton();
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+    return true;
+  }
+
+  async function submitBatchArchiveWorktrees(ctx) {
+    if (!supportsBatchArchiveWorktrees()) {
+      throw new Error(L().batchArchiveUnsupportedErr);
+    }
+    await syncHostConversationScope();
+    const res = await postApi(
+      '/api/archive_ready_worktrees',
+      '/api/archive_ready_worktrees_get',
+      buildScopePayload({
+        coordinatorId: ctx?.coordinatorId || lastSnap?.coordinator?.conversationId || '',
+        threadIds: Array.isArray(ctx?.threadIds) ? ctx.threadIds : [],
+        locale: curLocale,
+      }),
+      { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+    );
+    if (!res?.ok || res.action !== 'coordinator_archive_worktrees') {
+      if (res && Number(res.count) === 0) {
+        lastBoardKey = '';
+        refreshBoard(true);
+      }
+      throw new Error(res?.error || L().batchArchiveErrToast);
+    }
+    closePtModal(true);
+    lastBoardKey = '';
+    await refreshBoard(true);
+    flashToast(
+      L().batchArchiveSentToast(Number(res.count) || (ctx?.threadIds?.length || 0)),
+      'ok',
+      3600,
+    );
+    return res;
+  }
+
   function openWorktreeModal({ mode, thread, triggerBtn = null, onDone = null }) {
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (typeof resetExtraModalBoxes === 'function') {
+      resetExtraModalBoxes();
+    } else {
+      if (elModalRebindBox) elModalRebindBox.hidden = true;
+      if (typeof elModalBatchList !== 'undefined' && elModalBatchList) {
+        elModalBatchList.hidden = true;
+        elModalBatchList.innerHTML = '';
+      }
+    }
     const t = L();
     const dirtyCount = Number(thread.git?.dirtyCount) || 0;
     const aheadCount = Number(thread.git?.aheadCount) || 0;
@@ -3563,14 +3804,7 @@
     elModalTitle.textContent = mode === 'cleanup' ? t.modalCleanTitle : t.modalArchiveTitle;
     elModalClose.title = t.closeTip;
     elModalCancel.textContent = t.fCancel;
-    const rawModalLocalId = String(thread.localId || thread.displayId || '').trim();
-    const modalDisplayId = /^thr-\d+$/i.test(rawModalLocalId)
-      ? rawModalLocalId.toLowerCase()
-      : thread.threadId && !/^pt-[a-f0-9]+-/i.test(String(thread.threadId))
-        ? String(thread.threadId)
-        : Number(thread.projectSeq) > 0
-          ? `thr-${String(Number(thread.projectSeq)).padStart(3, '0')}`
-          : rawModalLocalId || String(thread.threadId || '');
+    const modalDisplayId = resolveThreadDisplayId(thread);
     elModalThread.textContent = modalDisplayId
       ? `[${modalDisplayId}] ${thread.title || ''}`
       : thread.title || '';
@@ -4871,6 +5105,13 @@
     );
   }
 
+  function supportsBatchArchiveWorktrees() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('batch_archive_worktrees')
+    );
+  }
+
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
     if (!data || typeof data !== 'object') return;
     const info = data.serverInfo && typeof data.serverInfo === 'object' ? data.serverInfo : null;
@@ -4885,6 +5126,7 @@
     const prevCancelCap = supportsThreadCancel();
     const prevSlashCap = supportsSlashCommands();
     const prevCompactCap = supportsCompactStatePayload();
+    const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
 
     if (info) {
       const caps = Array.isArray(info.capabilities) ? info.capabilities : [];
@@ -5004,6 +5246,12 @@
     if (supportsCompactStatePayload() !== prevCompactCap) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
+    }
+    if (supportsBatchArchiveWorktrees() !== prevBatchArchiveCap) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
     }
   }
 
@@ -6959,7 +7207,14 @@
     `;
   }
 
-  function renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds = null) {
+  function renderO2ThreadsSection(
+    waiting,
+    working,
+    idle,
+    active,
+    decisionThreadIds = null,
+    opts = {},
+  ) {
     if (!active.length) return '';
     const t = L();
     const ordered =
@@ -6969,18 +7224,62 @@
           )
         : [...waiting, ...working, ...idle];
 
+    const archivable = getArchivableWorktreeThreads(active);
+    const readyCount = archivable.length;
+    const hasCap =
+      typeof opts?.batchArchiveCapable === 'boolean'
+        ? opts.batchArchiveCapable
+        : supportsBatchArchiveWorktrees();
+    const hasCoord =
+      typeof opts?.hasCoordinator === 'boolean'
+        ? opts.hasCoordinator
+        : Boolean(typeof lastSnap !== 'undefined' && lastSnap?.coordinator?.conversationId);
+    const canClick = hasCap && hasCoord && readyCount > 0;
+    const readyIdsText = archivable
+      .map((th) => resolveThreadDisplayId(th))
+      .filter(Boolean)
+      .join(', ');
+    const btnLabel =
+      readyCount > 0 ? t.batchArchiveBtnCount(readyCount) : t.batchArchiveBtnEmpty;
+    const btnTitle = !hasCap
+      ? t.batchArchiveUnsupportedTip
+      : !hasCoord
+        ? t.batchArchiveNoCoordTip
+        : readyCount > 0
+          ? t.batchArchiveReadyTip(readyCount, readyIdsText)
+          : t.batchArchiveEmptyTip;
+    const btnCls = [
+      'o2-batch-archive-btn',
+      canClick ? 'has-ready' : '',
+      !hasCap ? 'is-unsupported' : !hasCoord ? 'is-no-coord' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
     return `
       <section class="o2-threads">
-        <h3 class="o2-h">
-          <span>${esc(t.secThreads)}</span>
-          <em>${active.length}</em>
-        </h3>
+        <div class="o2-h">
+          <h3 class="o2-h-title">
+            <span>${esc(t.secThreads)}</span>
+            <em>${active.length}</em>
+          </h3>
+          <button type="button" id="btn-batch-archive-worktrees" class="${btnCls}" data-action="batch-archive-worktrees" title="${esc(btnTitle)}" aria-label="${esc(btnTitle)}"${canClick ? '' : ' disabled'}>
+            <span class="o2-batch-archive-lbl">${esc(btnLabel)}</span>
+          </button>
+        </div>
         ${ordered.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}
       </section>
     `;
   }
 
   function bindOverviewEvents(container) {
+    const batchArchBtn = container.querySelector('#btn-batch-archive-worktrees');
+    if (batchArchBtn) {
+      batchArchBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openBatchArchiveWorktreesModal({ triggerBtn: batchArchBtn });
+      });
+    }
     const toggleHdr = container.querySelector('button[data-action="toggle-tasks"]');
     if (toggleHdr) {
       toggleHdr.addEventListener('click', () => {
@@ -10947,7 +11246,7 @@
       flashToast(L().memUnsupportedErr, 'warn', 4200);
       return;
     }
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    resetExtraModalBoxes();
     const t = L();
     const mig = memorySnapshot?.migration || null;
     const legacyId = String(mig?.suggestedLegacyTopicId || 'legacy');
@@ -11267,6 +11566,10 @@
         threads: (data.threads || []).map(sanitizeThreadForBoardKey),
         decisions: data.decisions || [],
         watchdog: data.watchdog || null,
+        batchArchiveCapable: supportsBatchArchiveWorktrees(),
+        archivableWorktreeSig: getArchivableWorktreeThreads(data.threads || [])
+          .map((x) => x.threadId)
+          .join(','),
       });
       if (!force && !scopeChanged && !convChanged && key === lastBoardKey) {
         lastSnap = data;
@@ -12140,6 +12443,10 @@
         flashToast(L().memSplitSentToast, 'ok', 3400);
         return;
       }
+      if (ctx.mode === 'batch_archive_worktrees') {
+        await submitBatchArchiveWorktrees(ctx);
+        return;
+      }
       if (ctx.mode === 'archive') {
         const removeWorktree = elModalRemoveWt.checked;
         const forceWorktree = removeWorktree && elModalForceWt.checked;
@@ -12191,6 +12498,17 @@
         }
         setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
         renderUpdateCard();
+      }
+      if (ctx.mode === 'batch_archive_worktrees') {
+        if (err?.isBackendMismatch) {
+          backendVersionMismatch = {
+            kind: 'stale_backend',
+            startedVersion: '',
+            diskVersion: '',
+            reason: err.code || 'route_not_found',
+          };
+        }
+        flashToast(err?.message || L().batchArchiveErrToast, 'err', 4200);
       }
       elModalErr.hidden = false;
       elModalErr.textContent = err?.message || 'Request failed';
@@ -13708,7 +14026,7 @@
   }
 
   function openPluginUpdateModal(triggerBtn = null) {
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    resetExtraModalBoxes();
     const st = pluginUpdateState;
     if (!st || !st.isGitInstall || st.isDirty || pluginUpdateApplying) return;
     const t = L();
