@@ -295,6 +295,8 @@ test('dec-040: watchdog patrol tooltip & settings meta show HH:MM:SS, exact seco
   const makeEl = (id) => {
     const classes = new Set();
     const listeners = new Map();
+    const attrs = {};
+    let _innerHTML = '';
     const el = {
       id,
       hidden: false,
@@ -302,15 +304,25 @@ test('dec-040: watchdog patrol tooltip & settings meta show HH:MM:SS, exact seco
       value: '',
       placeholder: '',
       textContent: '',
+      get innerHTML() {
+        return _innerHTML;
+      },
+      set innerHTML(val) {
+        _innerHTML = String(val ?? '');
+        el.textContent = _innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      },
       title: '',
       className: '',
+      attrs,
       classList: {
         add: (c) => classes.add(c),
         remove: (c) => classes.delete(c),
         toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
         contains: (c) => classes.has(c),
       },
-      setAttribute: () => {},
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
       addEventListener: (ev, fn) => {
         const list = listeners.get(ev) || [];
         list.push(fn);
@@ -355,6 +367,7 @@ test('dec-040: watchdog patrol tooltip & settings meta show HH:MM:SS, exact seco
     ${extractI18nSource(appJsLf)}
     let curLocale = 'zh-CN';
     const L = () => I18N[curLocale] || I18N.en;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     ${appJsLf.slice(wdDefaultsStart, wdDefaultsEnd + 5)}
     ${extractFunctionSource(appJsLf, 'formatWatchdogPatrolTime')}
     const elBtnWatchdogPatrol = document.getElementById('btn-watchdog-patrol');
@@ -404,6 +417,7 @@ test('dec-040: watchdog patrol tooltip & settings meta show HH:MM:SS, exact seco
     ${extractFunctionSource(appJsLf, 'renderBoardWatchdogChip')}
     ${extractFunctionSource(appJsLf, 'getWatchdogEffectiveForSettings')}
     ${extractFunctionSource(appJsLf, 'syncWatchdogEnabledButtons')}
+    ${extractFunctionSource(appJsLf, 'renderWatchdogSettingsMeta')}
     ${extractFunctionSource(appJsLf, 'renderWatchdogSettingsCard')}
     ${appJsLf.slice(bindStart, bindEnd)}
     this.api = {
@@ -475,7 +489,10 @@ test('dec-040: watchdog patrol tooltip & settings meta show HH:MM:SS, exact seco
     for (const part of expect19[loc].metaParts) {
       assert.ok(meta.textContent.includes(part), `${loc} settings meta "${meta.textContent}" should include "${part}"`);
     }
+    assert.match(meta.innerHTML, /class="wd-meta-item"/);
+    assert.equal(meta.innerHTML.includes(' | '), false, `${loc} meta HTML must not contain ASCII pipe`);
     assert.equal(meta.textContent.includes('\u00B7'), false, `${loc} meta must not contain middle dot`);
+    assert.equal(meta.innerHTML.includes('is-stalled'), false, `${loc} meta with 0 stalled must not highlight stalled pill`);
 
     // >= 60s transitions cleanly to minutes
     fakeNow = patrolMs + 125_000;
@@ -801,8 +818,11 @@ test('v1.2.0 polish: trilingual READMEs align on thr-NNN, v18, and synced versio
     'mcp/server.mjs SERVER_INFO.version must match plugin.json',
   );
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*9\s*;/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*9\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(mainMjs, /['"]topic_memory['"]/);
+  assert.match(mainMjs, /['"]watchdog_patrol['"]/);
+  assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(
     storeMjs,

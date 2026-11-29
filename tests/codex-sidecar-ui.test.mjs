@@ -1,0 +1,1241 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+
+import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
+import { loadRegistry, normalizeKey, saveRegistry } from '../lib/store.mjs';
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const APP_JS_PATH = join(REPO_ROOT, 'sidecars/threads/app.js');
+const MAIN_MJS_PATH = join(REPO_ROOT, 'sidecars/threads/main.mjs');
+const VERSION_DRIFT_PATH = join(REPO_ROOT, 'lib/version-drift.mjs');
+const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars/threads/index.html');
+const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars/threads/theme.css');
+
+function createTempEnv(t, prefix = 'pt-codex-ui-') {
+  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'project-threads');
+  const homeDir = join(tempRoot, 'home');
+  const codexHome = join(homeDir, '.codex');
+  mkdirSync(stateDir, { recursive: true });
+  mkdirSync(codexHome, { recursive: true });
+
+  const envKeys = [
+    'ANTIGRAVITY_GEMINI_DIR',
+    'ANTIGRAVITY_APP_DATA_DIR',
+    'ANTIGRAVITY_AGENTAPI_EXE',
+    'ANTIGRAVITY_LS_ADDRESS',
+    'ANTIGRAVITY_CSRF_TOKEN',
+    'CODEX_HOME',
+    'HOME',
+    'USERPROFILE',
+  ];
+  const prevEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  process.env.CODEX_HOME = codexHome;
+  process.env.HOME = homeDir;
+  process.env.USERPROFILE = homeDir;
+  delete process.env.ANTIGRAVITY_AGENTAPI_EXE;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+
+  resetCodexProbeCache();
+
+  t.after(() => {
+    resetCodexProbeCache();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    } catch {
+      // Ignore transient Windows directory lock after child exit
+    }
+  });
+
+  return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, codexHome };
+}
+
+function initGitRepo(dir, branch = 'main') {
+  mkdirSync(dir, { recursive: true });
+  execFileSync('git', ['init', '-b', branch], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' });
+  writeFileSync(join(dir, 'README.md'), 'hello\n', 'utf8');
+  execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+}
+
+function extractBalancedFn(source, fnName) {
+  let start = source.indexOf(`async function ${fnName}(`);
+  if (start === -1) start = source.indexOf(`function ${fnName}(`);
+  assert.notEqual(start, -1, `Expected function ${fnName} in app.js`);
+  const bodyStart = source.indexOf('{', source.indexOf(')', start));
+  let depth = 0;
+  for (let i = bodyStart; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') {
+      depth--;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`Unclosed function body for ${fnName}`);
+}
+
+function makeFakeElement(id = '') {
+  const classes = new Set();
+  const listeners = new Map();
+  const children = [];
+  const dataset = {};
+  let _innerHTML = '';
+  let _textContent = '';
+  let _value = '';
+  const el = {
+    id,
+    hidden: false,
+    disabled: false,
+    checked: false,
+    selectedIndex: 0,
+    title: '',
+    style: {},
+    dataset,
+    options: [],
+    children,
+    scrollTop: 0,
+    scrollHeight: 100,
+    attributes: new Map(),
+    classList: {
+      add: (...names) => names.forEach((n) => classes.add(n)),
+      remove: (...names) => names.forEach((n) => classes.delete(n)),
+      toggle: (name, force) => {
+        if (force === true) classes.add(name);
+        else if (force === false) classes.delete(name);
+        else if (classes.has(name)) classes.delete(name);
+        else classes.add(name);
+      },
+      contains: (name) => classes.has(name),
+    },
+    get className() {
+      return [...classes].join(' ');
+    },
+    set className(val) {
+      classes.clear();
+      String(val || '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .forEach((c) => classes.add(c));
+    },
+    get value() {
+      return _value;
+    },
+    set value(v) {
+      _value = String(v ?? '');
+    },
+    get textContent() {
+      return _textContent;
+    },
+    set textContent(v) {
+      _textContent = String(v ?? '');
+    },
+    get innerHTML() {
+      return _innerHTML;
+    },
+    set innerHTML(html) {
+      _innerHTML = String(html ?? '');
+      // Parse <option value="...">label</option> entries cleanly for VM select assertions
+      const parsedOptions = [];
+      const optRe = /<option\b([^>]*)>([\s\S]*?)<\/option>/gi;
+      let m;
+      while ((m = optRe.exec(_innerHTML))) {
+        const valMatch = m[1].match(/\bvalue=["']([^"']*)["']/i);
+        parsedOptions.push({
+          value: valMatch ? valMatch[1] : '',
+          textContent: m[2].replace(/<[^>]+>/g, ''),
+        });
+      }
+      if (parsedOptions.length > 0 || /<select|^$/i.test(_innerHTML)) {
+        el.options = parsedOptions;
+        if (parsedOptions.length > 0 && !parsedOptions.some((o) => o.value === _value)) {
+          _value = parsedOptions[0].value;
+          el.selectedIndex = 0;
+        }
+      }
+    },
+    setAttribute: (k, v) => el.attributes.set(k, String(v)),
+    getAttribute: (k) => el.attributes.get(k) ?? null,
+    appendChild: (child) => {
+      children.push(child);
+      return child;
+    },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    async dispatchEvent(evName, evObj = {}) {
+      const fns = listeners.get(evName) || [];
+      for (const fn of fns) await fn({ target: el, preventDefault() {}, ...evObj });
+    },
+    focus: () => {},
+  };
+  return el;
+}
+
+test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/CSS coverage, 3-locale I18N, zero middle dots, and strict LF', () => {
+  const mainJs = readFileSync(MAIN_MJS_PATH, 'utf8');
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const versionDriftJs = readFileSync(VERSION_DRIFT_PATH, 'utf8');
+  const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
+  const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
+
+  // 1. Backend & Frontend API revision + capability alignment
+  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*15\b/);
+  assert.match(mainJs, /['"]codex_engine['"]/);
+  assert.match(
+    versionDriftJs,
+    /DEFAULT_DRIFT_WATCH_FILES[\s\S]*lib\/engines\/index\.mjs[\s\S]*lib\/engines\/antigravity-engine\.mjs[\s\S]*lib\/engines\/codex-engine\.mjs[\s\S]*lib\/engines\/codex-client\.mjs[\s\S]*lib\/engines\/codex-events\.mjs/,
+  );
+  assert.match(mainJs, /registerDualApi\(\s*['"]\/api\/codex_probe['"]/);
+  assert.match(mainJs, /app\.api\(\s*['"]\/api\/codex_install['"]\s*,\s*handleCodexInstall\s*,\s*['"]POST['"]\s*\)/);
+  assert.doesNotMatch(mainJs, /\/api\/codex_install_get/);
+  assert.doesNotMatch(
+    mainJs,
+    /async function handleCodexProbe[\s\S]*?data\.configuredPath/,
+    'handleCodexProbe must strictly ignore unpersisted configuredPath query/body parameter',
+  );
+
+  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*15\b/);
+  assert.match(appJs, /supportsCodexEngine\(\)/);
+  assert.match(
+    appJs,
+    /postApi\(\s*['"]\/api\/codex_install['"]\s*,\s*['"]['"]\s*,\s*buildScopePayload\(\{\}\)/,
+    'codex_install modal must not send unpersisted configuredPath draft',
+  );
+  assert.match(
+    appJs,
+    /postApi\(\s*['"]\/api\/codex_install['"][\s\S]*allowGetFallback:\s*false[\s\S]*expectServerInfo:\s*true/,
+  );
+  assert.match(appJs, /res\.action\s*!==\s*['"]codex_install['"]/);
+  assert.doesNotMatch(appJs, /desc-set-codex-sandbox/, 'Stale DOM ID desc-set-codex-sandbox must not exist');
+  assert.ok(appJs.includes("document.getElementById('desc-codex-sandbox')"));
+  const rebindBlockStart = appJs.indexOf("if (ctx.mode === 'rebind_coordinator')");
+  const pluginBlockStart = appJs.indexOf("if (ctx.mode === 'plugin_update')", rebindBlockStart);
+  const dangerBlockStart = appJs.indexOf("if (ctx.mode === 'codex_danger_sandbox')", pluginBlockStart);
+  assert.ok(rebindBlockStart !== -1 && pluginBlockStart !== -1 && dangerBlockStart !== -1);
+  assert.equal(
+    appJs.slice(rebindBlockStart, pluginBlockStart).includes("ctx.mode === 'codex_install'"),
+    false,
+    'Dead codex_install guard must be removed from rebind_coordinator error branch',
+  );
+  assert.equal(
+    appJs.slice(pluginBlockStart, dangerBlockStart).includes("ctx.mode === 'codex_install'"),
+    false,
+    'Dead codex_install guard must be removed from plugin_update error branch',
+  );
+  assert.match(
+    appJs,
+    /postApi\(\s*['"]\/api\/settings_save['"]\s*,\s*['"]\/api\/settings_save_get['"]\s*,\s*payload\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
+  );
+
+  // 2. HTML DOM & responsive Theme CSS hooks
+  for (const id of [
+    'f-engine-field',
+    'f-engine-seg',
+    'btn-engine-codex',
+    'f-codex-banner',
+    'btn-f-codex-install',
+    'btn-f-codex-copy-login',
+    'chat-engine-badge',
+    'settings-codex-card',
+    'set-codex-binary',
+    'set-codex-eng-worktree',
+    'set-codex-eng-readonly',
+    'set-codex-eng-review',
+    'set-codex-model',
+    'set-codex-effort',
+    'btn-codex-sb-workspace',
+    'btn-codex-sb-danger',
+    'btn-codex-save',
+    'btn-codex-reset',
+    'btn-codex-install',
+    'pt-modal-codex-copy-row',
+  ]) {
+    assert.ok(indexHtml.includes(`id="${id}"`), `Missing DOM element #${id} in index.html`);
+  }
+
+  for (const cls of [
+    '.o2-engine-badge',
+    ':root[data-theme="light"] .o2-engine-badge',
+    '.codex-inline-banner',
+    '.codex-card',
+    '.codex-engines-grid',
+    '.codex-sandbox-seg',
+    '.codex-login-hint-row',
+  ]) {
+    assert.ok(themeCss.includes(cls), `Missing CSS selector ${cls} in theme.css`);
+  }
+  assert.match(
+    themeCss,
+    /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.codex-sandbox-seg\s*\{[\s\S]*?flex-direction:\s*column/,
+    'Narrow responsive media query must stack .codex-sandbox-seg vertically',
+  );
+
+  // 3. Zero native alert/confirm/prompt dialogs
+  const appLines = appJs.split(/\r?\n/);
+  for (let i = 0; i < appLines.length; i++) {
+    const line = appLines[i];
+    if (/^\s*\/\//.test(line)) continue;
+    assert.doesNotMatch(
+      line,
+      /\b(?:window\.)?(alert|confirm|prompt)\s*\(/,
+      `Forbidden native dialog on app.js:${i + 1}: ${line.trim()}`,
+    );
+  }
+
+  // 4. Trilingual I18N keys for Codex UI & zero U+00B7 middle dots across runtime & new test files
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const i18nCtx = {};
+  vm.runInNewContext(`${appJs.slice(i18nStart, i18nEnd)}\nthis.I18N = I18N;`, i18nCtx);
+  const locales = ['en', 'zh-CN', 'zh-TW'];
+  const requiredCodexKeys = [
+    'fEngineLabel',
+    'fEngineAgy',
+    'fEngineCodex',
+    'codexBadgeLabel',
+    'codexHdr',
+    'codexBadgeReady',
+    'codexBadgeUnauth',
+    'codexBadgeMissing',
+    'codexBinMissing',
+    'codexAuthOk',
+    'codexAuthMissing',
+    'codexEngFollowGlobal',
+    'codexSandboxWorkspace',
+    'codexSandboxDanger',
+    'codexDangerModalTitle',
+    'codexDangerModalWarn',
+    'codexInstallModalTitle',
+    'codexInstallNoNpmErr',
+    'codexInstallNeedsLoginToast',
+    'codexInstallStalePathWarn',
+    'codexInstallSuccessToast',
+    'codexInstallInvalidActionErr',
+    'codexDrawerMissingWarn',
+    'codexDrawerUnauthWarn',
+    'codexUnsupportedHint',
+    'codexSavedToast',
+    'codexResetToast',
+    'codexClearedProjToast',
+  ];
+  for (const loc of locales) {
+    assert.ok(i18nCtx.I18N[loc], `Missing locale ${loc}`);
+    for (const k of requiredCodexKeys) {
+      const val = i18nCtx.I18N[loc][k];
+      assert.ok(val, `Missing I18N.${loc}.${k}`);
+      if (typeof val === 'string') {
+        assert.equal(val.includes('\u00b7'), false, `Middle dot U+00B7 found in I18N.${loc}.${k}`);
+      }
+    }
+  }
+
+  const mjsTargets = [
+    ...readdirSync(join(REPO_ROOT, 'lib/engines')).map((f) => join(REPO_ROOT, 'lib/engines', f)),
+    MAIN_MJS_PATH,
+    join(REPO_ROOT, 'lib/store.mjs'),
+    join(REPO_ROOT, 'lib/watchdog.mjs'),
+    join(REPO_ROOT, 'tests/codex-install-flow.test.mjs'),
+    join(REPO_ROOT, 'tests/codex-sidecar-ui.test.mjs'),
+  ];
+  for (const filePath of mjsTargets) {
+    const raw = readFileSync(filePath, 'utf8');
+    assert.equal(raw.includes('\r'), false, `Strict LF violation (CR found) in ${filePath}`);
+    assert.equal(raw.includes('\u00b7'), false, `Middle dot U+00B7 forbidden in ${filePath}`);
+  }
+  assert.equal(indexHtml.includes('\u00b7'), false, 'Middle dot U+00B7 forbidden in index.html');
+  assert.equal(themeCss.includes('\u00b7'), false, 'Middle dot U+00B7 forbidden in theme.css');
+  assert.equal(appJs.includes('\u00b7'), false, 'Middle dot U+00B7 forbidden in app.js');
+});
+
+test('Issue #27: Sidecar /api/settings_save section="codex" merges global/project cleanly & /api/dispatch launches Codex readonly thread', async (t) => {
+  const { tempRoot, homeDir, codexHome, stateDir } = createTempEnv(t, 'pt-codex-sc-routes-');
+  const repoDir = join(tempRoot, 'repo-sc');
+  initGitRepo(repoDir);
+  const key = normalizeKey(repoDir);
+
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'coord-sc-ui',
+    retiredCoordinatorIds: [],
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: '[Coordinator] SC UI',
+  };
+  saveRegistry(reg);
+
+  writeFileSync(
+    join(codexHome, 'models_cache.json'),
+    JSON.stringify({
+      client_version: '0.99.0',
+      fetched_at: '2026-11-29T00:00:00Z',
+      models: [
+        {
+          slug: 'gpt-5.3-codex',
+          display_name: 'GPT-5.3 Codex',
+          default_reasoning_level: 'medium',
+          supported_reasoning_levels: [
+            { effort: 'low', description: 'Low' },
+            { effort: 'medium', description: 'Medium' },
+            { effort: 'high', description: 'High' },
+            { effort: 'xhigh', description: 'XHigh' },
+          ],
+          visibility: 'list',
+          supported_in_api: true,
+        },
+      ],
+    }),
+    'utf8',
+  );
+
+  const binDir = join(tempRoot, 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const codexCaptureFile = join(tempRoot, 'codex-dispatch-capture.json');
+  const codexScript = join(binDir, 'codex-cli.mjs');
+  writeFileSync(
+    codexScript,
+    `
+import { readFileSync, writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  process.stdout.write('codex-cli 0.99.0\\n');
+  process.exit(0);
+}
+if (args[0] === 'login' && args[1] === 'status') {
+  process.stderr.write('Logged in using ChatGPT\\n');
+  process.exit(0);
+}
+const promptStdin = readFileSync(0, 'utf8');
+writeFileSync(${JSON.stringify(codexCaptureFile)}, JSON.stringify({ args, promptStdin }), 'utf8');
+process.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: 'cdx-sess-sidecar-1' }) + '\\n');
+process.stdout.write(JSON.stringify({ type: 'turn.started' }) + '\\n');
+process.stdout.write(JSON.stringify({
+  type: 'item.completed',
+  item: { id: 'msg-1', type: 'agent_message', text: 'Readonly analysis finished cleanly.' }
+}) + '\\n');
+process.stdout.write(JSON.stringify({
+  type: 'turn.completed',
+  usage: { input_tokens: 120, cached_input_tokens: 20, output_tokens: 45 }
+}) + '\\n');
+process.exit(0);
+`,
+    'utf8',
+  );
+  let codexBinPath;
+  if (process.platform === 'win32') {
+    codexBinPath = join(binDir, 'codex.cmd');
+    writeFileSync(
+      codexBinPath,
+      `@echo off\r\n"${process.execPath}" "${codexScript}" %*\r\n`,
+      'utf8',
+    );
+  } else {
+    codexBinPath = join(binDir, 'codex');
+    writeFileSync(
+      codexBinPath,
+      `#!/usr/bin/env node\nimport ${JSON.stringify(pathToFileURL(codexScript).href)};\n`,
+      'utf8',
+    );
+    chmodSync(codexBinPath, 0o755);
+  }
+
+  const sdkShimPath = join(tempRoot, 'sidecar-sdk-stub.mjs');
+  writeFileSync(
+    sdkShimPath,
+    `export class Response { constructor(body, init) { this.body = body; this.init = init; } }
+export class SidecarApp {
+  constructor() { this.routes = []; }
+  page() {}
+  api(path, handler, method) { this.routes.push({ path, handler, method }); globalThis.__PT_ROUTES = this.routes; }
+  run() {}
+  start() {}
+}
+`,
+    'utf8',
+  );
+  const loaderHookPath = join(tempRoot, 'loader.mjs');
+  writeFileSync(
+    loaderHookPath,
+    `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'sidecar_sdk') {
+    return { url: pathToFileURL(${JSON.stringify(sdkShimPath)}).href, shortCircuit: true };
+  }
+  return nextResolve(specifier, context);
+}
+`,
+    'utf8',
+  );
+
+  const driverPath = join(tempRoot, 'run-codex-sc-routes.mjs');
+  writeFileSync(
+    driverPath,
+    `import { register } from 'node:module';
+import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
+await import(pathToFileURL(${JSON.stringify(MAIN_MJS_PATH)}).href);
+const routes = globalThis.__PT_ROUTES || [];
+const postSave = routes.find((r) => r.path === '/api/settings_save' && r.method === 'POST');
+const getSettings = routes.find((r) => r.path === '/api/settings' && r.method === 'GET');
+const postDispatch = routes.find((r) => r.path === '/api/dispatch' && r.method === 'POST');
+const getMsgs = routes.find((r) => r.path === '/api/thread_messages' && r.method === 'GET');
+
+await postSave.handler({
+  scope: 'global',
+  section: 'models',
+  workspace: ${JSON.stringify(repoDir)},
+  workspaceKey: ${JSON.stringify(key)},
+  coordinatorId: 'coord-sc-ui',
+  worktreeModel: 'MODEL_PLACEHOLDER_M26',
+});
+await postSave.handler({
+  scope: 'global',
+  section: 'watchdog',
+  workspace: ${JSON.stringify(repoDir)},
+  workspaceKey: ${JSON.stringify(key)},
+  coordinatorId: 'coord-sc-ui',
+  watchdog: { enabled: true, stallThresholdMin: 12 },
+});
+
+const saveGlobalCodex = await postSave.handler({
+  scope: 'global',
+  section: 'codex',
+  workspace: ${JSON.stringify(repoDir)},
+  workspaceKey: ${JSON.stringify(key)},
+  coordinatorId: 'coord-sc-ui',
+  codex: {
+    binaryPath: ${JSON.stringify(codexBinPath)},
+    defaultEngines: { worktree: 'codex', readonly: 'antigravity', review: 'codex' },
+    defaultModel: 'gpt-5.3-codex',
+    defaultReasoningEffort: 'high',
+    worktreeSandboxMode: 'workspace-write',
+  },
+});
+
+const saveProjectCodex = await postSave.handler({
+  scope: 'project',
+  section: 'codex',
+  workspace: ${JSON.stringify(repoDir)},
+  workspaceKey: ${JSON.stringify(key)},
+  coordinatorId: 'coord-sc-ui',
+  codex: {
+    defaultEngines: { readonly: 'codex' },
+    worktreeSandboxMode: 'danger-full-access',
+  },
+});
+
+const afterProjGet = await getSettings.handler({
+  workspace: ${JSON.stringify(repoDir)},
+  coordinatorId: 'coord-sc-ui',
+});
+
+const resetProjCodex = await postSave.handler({
+  scope: 'project',
+  section: 'codex',
+  workspace: ${JSON.stringify(repoDir)},
+  workspaceKey: ${JSON.stringify(key)},
+  coordinatorId: 'coord-sc-ui',
+  reset: true,
+});
+
+const dispatchRes = await postDispatch.handler({
+  workspace: ${JSON.stringify(repoDir)},
+  coordinatorId: 'coord-sc-ui',
+  title: 'Codex Sidecar Readonly',
+  taskPrompt: 'Inspect files safely',
+  threadType: 'readonly',
+  createWorktree: false,
+  engine: 'codex',
+  model: 'gpt-5.3-codex',
+  reasoningEffort: 'xhigh',
+  sandboxMode: 'danger-full-access',
+});
+if (!dispatchRes?.ok || !dispatchRes?.thread?.threadId) {
+  throw new Error('Dispatch failed in test: ' + JSON.stringify(dispatchRes));
+}
+
+// Poll briefly until mock codex turn finishes writing events.jsonl cleanly before process exits
+const tid = dispatchRes.thread.threadId;
+const eventsPath = ${JSON.stringify(join(stateDir, 'codex-runs'))} + '/' + tid + '/events.jsonl';
+let msgs = null;
+for (let i = 0; i < 40; i++) {
+  if (existsSync(eventsPath)) {
+    msgs = await getMsgs.handler({
+      workspace: ${JSON.stringify(repoDir)},
+      coordinatorId: 'coord-sc-ui',
+      threadId: tid,
+    });
+    if (msgs?.thread?.runState === 'RUN_STATE_IDLE' && Boolean(msgs?.thread?.codex?.exitedAt)) {
+      break;
+    }
+  }
+  await new Promise((r) => setTimeout(r, 60));
+}
+
+process.stdout.write(JSON.stringify({
+  saveGlobalCodex,
+  saveProjectCodex,
+  afterProjGet,
+  resetProjCodex,
+  dispatchRes,
+  msgs,
+}));
+process.exit(0);
+`,
+    'utf8',
+  );
+
+  const out = execFileSync(process.execPath, [driverPath], {
+    cwd: tempRoot,
+    env: {
+      ...process.env,
+      PATH: `${binDir};${process.env.PATH || ''}`,
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      CODEX_HOME: codexHome,
+    },
+    encoding: 'utf8',
+  });
+
+  const payload = JSON.parse(out);
+  assert.equal(payload.saveGlobalCodex.ok, true);
+  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 15);
+  assert.equal(payload.saveProjectCodex.ok, true);
+  assert.equal(payload.afterProjGet.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26');
+  assert.equal(payload.afterProjGet.effective.watchdog.stallThresholdMin, 12);
+  assert.equal(payload.afterProjGet.effective.codex.defaultEngines.worktree, 'codex');
+  assert.equal(payload.afterProjGet.effective.codex.defaultEngines.readonly, 'codex');
+  assert.equal(payload.afterProjGet.effective.codex.worktreeSandboxMode, 'danger-full-access');
+
+  assert.equal(payload.resetProjCodex.ok, true);
+  assert.equal(payload.resetProjCodex.effective.watchdog.stallThresholdMin, 12, 'Resetting section="codex" must preserve watchdog settings');
+  assert.equal(payload.resetProjCodex.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26', 'Resetting section="codex" must preserve Antigravity models');
+  assert.equal(payload.resetProjCodex.effective.codex.defaultEngines.readonly, 'antigravity');
+  assert.equal(payload.resetProjCodex.effective.codex.worktreeSandboxMode, 'workspace-write');
+
+  assert.equal(payload.dispatchRes.ok, true);
+  assert.equal(payload.dispatchRes.thread.engine, 'codex');
+  assert.ok(payload.dispatchRes.thread.conversationId.startsWith('codex:'));
+  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 15);
+
+  assert.equal(existsSync(codexCaptureFile), true);
+  const codexCapture = JSON.parse(readFileSync(codexCaptureFile, 'utf8'));
+  assert.ok(
+    codexCapture.args.includes('sandbox_mode="read-only"'),
+    'Readonly Codex dispatch must lock sandbox_mode="read-only" even when caller passes danger-full-access',
+  );
+  assert.equal(codexCapture.args.includes('-s'), false);
+  assert.equal(codexCapture.args.includes('--sandbox'), false);
+  assert.equal(codexCapture.args.includes('sandbox_mode="danger-full-access"'), false);
+  assert.ok(codexCapture.args.includes('gpt-5.3-codex'));
+  assert.ok(codexCapture.args.includes('model_reasoning_effort="xhigh"'));
+  assert.match(codexCapture.promptStdin, /Inspect files safely/);
+
+  assert.ok(payload.msgs?.ok);
+  assert.ok(
+    payload.msgs.items.some((x) => x.kind === 'assistant' && /Readonly analysis finished/.test(x.text)),
+    'Sidecar /api/thread_messages must render Codex inline assistant reply without LS',
+  );
+});
+
+test('Issue #27: Frontend VM validates capability gating, +New engine banner/catalog, Codex badges & hidden popout, model/slash menus, and #pt-modal safety flows', async () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+
+  // Extract cohesive helper block from model-menu & slash helpers as well as specific functions
+  const msStart = appJs.indexOf('function matchesLiveThreadModel(');
+  const msEnd = appJs.indexOf('function renderThreadHeader(', msStart);
+  assert.notEqual(msStart, -1);
+  assert.notEqual(msEnd, -1);
+
+  const slashHelpersStart = appJs.indexOf('function filterAndSortSlashCommands(');
+  assert.notEqual(slashHelpersStart, -1);
+
+  // Extract the elModalConfirm click listener body inside run-once initializer wrapper
+  const confirmBindStart = appJs.indexOf("elModalConfirm.addEventListener('click'");
+  const confirmBindEnd = appJs.indexOf('function handleChatInputKeydown', confirmBindStart);
+  assert.notEqual(confirmBindStart, -1);
+  assert.notEqual(confirmBindEnd, -1);
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeFakeElement(id));
+    return elements.get(id);
+  };
+  const modalConfirmEl = getEl('pt-modal-confirm');
+  const modalCancelEl = getEl('pt-modal-cancel');
+  const modalCloseEl = getEl('pt-modal-close');
+  const modalBackdropEl = getEl('pt-modal-backdrop');
+  const modalTitleEl = getEl('pt-modal-title');
+  const modalThreadEl = getEl('pt-modal-thread');
+  const modalWtInfoEl = getEl('pt-modal-wt-info');
+  const modalRebindBoxEl = getEl('pt-modal-rebind-box');
+  const modalCodexCopyRowEl = getEl('pt-modal-codex-copy-row');
+  const modalCodexCmdEl = getEl('pt-modal-codex-cmd');
+  const modalWarnEl = getEl('pt-modal-warn');
+  const modalRemoveRowEl = getEl('pt-modal-remove-row');
+  const modalBranchRowEl = getEl('pt-modal-branch-row');
+  const modalForceRowEl = getEl('pt-modal-force-row');
+  const modalErrEl = getEl('pt-modal-err');
+  const modalRemoveWtEl = getEl('pt-modal-remove-wt');
+  const modalDelBranchEl = getEl('pt-modal-del-branch');
+  const modalForceWtEl = getEl('pt-modal-force-wt');
+
+  const apiCalls = [];
+  const toasts = [];
+  let nextPostApiRes = async () => ({ ok: true });
+
+  const ctx = {
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    Promise,
+    Error,
+    RegExp,
+    parseInt,
+    setTimeout,
+    clearTimeout,
+    document: {
+      getElementById: (id) => getEl(id),
+      createElement: () => makeFakeElement('created'),
+    },
+    window: { innerWidth: 960, innerHeight: 720 },
+    ICONS: { check: 'v', popout: '^', chevronRight: '>', folder: 'f', chevronDown: 'v', plus: '+' },
+    esc: (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;'),
+    relTime: () => '5m',
+    renderSegmentedMbar: () => '',
+    cleanGoalSnippet: () => 'Goal',
+    computeInlineSubtitle: () => 'Running...',
+    renderThreadUsageRow: () => '',
+    isThreadCardOpen: () => true,
+    getActiveMainWorkerConvId: () => '',
+    updateCoordinatorControls: () => {},
+    syncSendButtonState: () => {},
+    closeModelMenu: () => {},
+    formatModelDisplay: (s) => (s === 'gpt-5.3-codex' ? 'GPT-5.3 Codex' : String(s || '')),
+    sanitizeModelDisplayText: (s) => String(s || '').trim(),
+    isSameModelVariant: (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase(),
+    buildModelFamilyGroups: (models = []) => {
+      const map = new Map();
+      for (const m of models) {
+        const key = m.familyName || m.label;
+        if (!map.has(key)) {
+          map.set(key, {
+            key,
+            label: m.familyName || m.label,
+            hasTiers: false,
+            defaultValue: m.id,
+            tiers: [],
+          });
+        }
+        const g = map.get(key);
+        g.tiers.push({
+          value: m.id,
+          id: m.id,
+          modelId: m.modelId,
+          label: m.thinkingLevel || m.label,
+          rawLabel: m.label,
+          isDefault: Boolean(m.isDefault),
+        });
+        if (g.tiers.length > 1) g.hasTiers = true;
+      }
+      return [...map.values()];
+    },
+    populateSettingsModelPair: () => [],
+    resolveSettingsOptionValue: (v) => v,
+    getSettingsInheritOptionLabel: () => 'Inherit',
+    computeModelSubmenuLayout: () => ({ left: 0, top: 0, width: 152, placement: 'right' }),
+    isOverflowing: () => false,
+    autoResizeInput: () => {},
+    getAuthorizedActiveSkillName: () => '',
+    clearActiveSlashSkill: () => {},
+    closeSlashMenu: () => {},
+    supportsSlashCommands: () => true,
+    scoreSlashCommandItem: (item, q) => (String(item?.name || '').includes(q) ? 1 : 0),
+    detectHostCommandTrigger: () => ({ cmd: '/compact' }),
+    showHostCommandBanner: () => {
+      throw new Error('Codex thread must NOT trigger showHostCommandBanner');
+    },
+    clearHostCommandBanner: () => {},
+    URLSearchParams,
+    API_READ_TIMEOUT_MS: 8000,
+    buildScopePayload: (extra = {}) => ({ workspacePath: 'C:/repo', coordinatorId: 'coord-1', ...extra }),
+    postApi: async (postUrl, getUrl, payload, opts) => {
+      apiCalls.push({ postUrl, getUrl, payload, opts });
+      return nextPostApiRes(postUrl, payload, opts);
+    },
+    fetchJsonWithTimeout: async (url, fetchOpts, opts) => {
+      apiCalls.push({ getUrl: url, fetchOpts, opts });
+      return {
+        data: {
+          ok: true,
+          installed: true,
+          loginStatus: { loggedIn: true },
+          models: [],
+          config: {},
+          locale: 'en',
+          serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+        },
+      };
+    },
+    applyLocale: () => {},
+    inspectServerInfo: () => {},
+    flashToast: (msg, tone, dur) => toasts.push({ msg, tone, dur }),
+    renderModelMenuSectionCalls: 0,
+    updatePendingModel: (tid, m) => {
+      ctx.setPendingModel(tid, m);
+    },
+    bindBtn: (btn) => btn,
+    scheduleModelMenuOpenFallback: () => {},
+    cancelScheduledModelMenuClose: () => {},
+    scheduleModelMenuClose: () => {},
+  };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    let curLocale = 'en';
+    const L = () => I18N[curLocale] || I18N.en;
+    let serverCapabilities = new Set();
+    let lastSnap = { watchdog: { defaultSnoozeMin: 30 }, codexProbe: null };
+    let lastHasGitRepo = true;
+    let dispatchThreadMode = 'worktree';
+    let dispatchEngineOverride = '';
+    let dispatchModelGroups = [];
+    let loadedSettingsData = null;
+    let lastCodexProbe = null;
+    let codexProbeLoading = false;
+    let codexDraftSandbox = 'workspace-write';
+    let codexDirtyByUser = false;
+    let codexInstallInFlight = false;
+    let activeModalCtx = null;
+    let openThreadId = '';
+    let openThreadObj = null;
+    let sendFollowUpInFlight = false;
+    let selectableModels = [
+      { id: 'MODEL_PLACEHOLDER_M26', modelEnum: 'MODEL_PLACEHOLDER_M26', modelId: 'MODEL_PLACEHOLDER_M26', label: 'Gemini 3 Pro (High)', familyName: 'Gemini 3 Pro', thinkingLevel: 'High', isDefault: true },
+    ];
+    let selectableModelsLoading = false;
+    const pendingModelByThread = new Map();
+    const pendingThreadSends = new Map();
+    const pendingModelMenuCtx = null;
+    let modelMenuOpen = false;
+    let modelMenuFamilyKey = '';
+    const elModelMenu = document.getElementById('pt-model-menu');
+    const elModelMenuBtn = document.getElementById('btn-comp-model');
+    const elChatInput = document.getElementById('chat-input');
+    const elSendBtn = document.getElementById('btn-send');
+    const elChatStream = document.getElementById('chat-stream');
+    const elLiveBar = document.getElementById('live-bar');
+    const elSlashMenu = document.getElementById('pt-slash-menu');
+    let slashMenuOpen = false;
+    let slashMenuQuery = '';
+    let slashMenuActiveIndex = 0;
+    let slashMenuFilteredItems = [];
+    const slashCatalogState = { loading: false, loadedAt: 123, scopeKey: 'k', skills: [], hostCommands: [], error: '' };
+    const wdBusyThreadIds = new Set();
+
+    const elFEngineSeg = document.getElementById('f-engine-seg');
+    const elBtnEngineAgy = document.getElementById('btn-engine-agy');
+    const elBtnEngineCodex = document.getElementById('btn-engine-codex');
+    const elFCodexBanner = document.getElementById('f-codex-banner');
+    const elFCodexBannerText = document.getElementById('f-codex-banner-text');
+    const elBtnFCodexInstall = document.getElementById('btn-f-codex-install');
+    const elBtnFCodexCopyLogin = document.getElementById('btn-f-codex-copy-login');
+    const elBtnFCodexSettings = document.getElementById('btn-f-codex-settings');
+    const elFModel = document.getElementById('f-model');
+    const elFTier = document.getElementById('f-tier');
+    const elBtnModeWorktree = document.getElementById('btn-mode-worktree');
+    const elBtnModeReadOnly = document.getElementById('btn-mode-readonly');
+    const elBtnModeReview = document.getElementById('btn-mode-review');
+    const elFBranchField = document.getElementById('f-branch-field');
+    const elLblFModeHint = document.getElementById('lbl-f-mode-hint');
+
+    const elModalBackdrop = document.getElementById('pt-modal-backdrop');
+    const elModalTitle = document.getElementById('pt-modal-title');
+    const elModalThread = document.getElementById('pt-modal-thread');
+    const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+    const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+    const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
+    const elModalCodexCmd = document.getElementById('pt-modal-codex-cmd');
+    const elModalWarn = document.getElementById('pt-modal-warn');
+    const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
+    const elModalBranchRow = document.getElementById('pt-modal-branch-row');
+    const elModalForceRow = document.getElementById('pt-modal-force-row');
+    const elModalErr = document.getElementById('pt-modal-err');
+    const elModalConfirm = document.getElementById('pt-modal-confirm');
+    const elModalCancel = document.getElementById('pt-modal-cancel');
+    const elModalClose = document.getElementById('pt-modal-close');
+    const elModalRemoveWt = document.getElementById('pt-modal-remove-wt');
+    const elModalDelBranch = document.getElementById('pt-modal-del-branch');
+    const elModalForceWt = document.getElementById('pt-modal-force-wt');
+    const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
+    const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+    const elCodexCard = document.getElementById('settings-codex-card');
+    const elCodexStatusBadge = document.getElementById('codex-status-badge');
+    const elValCodexBinStatus = document.getElementById('val-codex-bin-status');
+    const elValCodexAuthStatus = document.getElementById('val-codex-auth-status');
+    const elCodexLoginHintRow = document.getElementById('codex-login-hint-row');
+    const elCodexLoginCmdCode = document.getElementById('codex-login-cmd-code');
+    const elBtnCodexCopyLogin = document.getElementById('btn-codex-copy-login');
+    const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
+    const elBtnCodexInstall = document.getElementById('btn-codex-install');
+    const elSetCodexBinary = document.getElementById('set-codex-binary');
+    const elSetCodexEngWorktree = document.getElementById('set-codex-eng-worktree');
+    const elSetCodexEngReadOnly = document.getElementById('set-codex-eng-readonly');
+    const elSetCodexEngReview = document.getElementById('set-codex-eng-review');
+    const elSetCodexModel = document.getElementById('set-codex-model');
+    const elSetCodexEffort = document.getElementById('set-codex-effort');
+    const elBtnCodexSave = document.getElementById('btn-codex-save');
+    const elBtnCodexReset = document.getElementById('btn-codex-reset');
+    let settingsScope = 'global';
+    let settingsScreenOpen = false;
+    let activeScopeKey = '';
+    let codexSaving = false;
+    let codexProbeInFlight = null;
+    const syncCodexSettingsEffortOptions = () => {};
+    const syncCodexSandboxButtons = () => {};
+    const closePtModal = (ok) => { elModalBackdrop.hidden = true; activeModalCtx = null; };
+    const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || { worktreeModel: 'inherit', codex: {} };
+    const getEffectiveDefaultEngineForMode = (mode) => getCurrentEffectiveSettings()?.codex?.defaultEngines?.[mode] || 'antigravity';
+    const getEffectiveDefaultDisplayForMode = () => 'Inherit';
+    const getLocalizedDecisionDisplay = () => ({ title: 'd', subtitle: '' });
+    const renderComposerModelPill = () => {};
+
+    ${extractBalancedFn(appJs, 'supportsCodexEngine')}
+    ${extractBalancedFn(appJs, 'isCodexThread')}
+    ${extractBalancedFn(appJs, 'canOpenThreadInMain')}
+    ${extractBalancedFn(appJs, 'syncModalConfirmButton')}
+    ${extractBalancedFn(appJs, 'renderSwarmRow')}
+    ${extractBalancedFn(appJs, 'renderO2ThreadCard')}
+    ${extractBalancedFn(appJs, 'getDispatchThreadMode')}
+    ${extractBalancedFn(appJs, 'getDispatchEngine')}
+    ${extractBalancedFn(appJs, 'formatCodexEffortDisplay')}
+    ${extractBalancedFn(appJs, 'getCodexCatalogModelsList')}
+    ${extractBalancedFn(appJs, 'syncDispatchCodexBanner')}
+    ${extractBalancedFn(appJs, 'syncDispatchModeUi')}
+    ${extractBalancedFn(appJs, 'syncDispatchCodexEffortSelect')}
+    ${extractBalancedFn(appJs, 'setDispatchEngine')}
+    ${extractBalancedFn(appJs, 'populateDispatchModelSelect')}
+    ${extractBalancedFn(appJs, 'buildComposerModelMenuData')}
+    ${appJs.slice(msStart, msEnd)}
+    ${extractBalancedFn(appJs, 'renderThreadHeader')}
+    ${extractBalancedFn(appJs, 'sendChatFollowUp')}
+    ${extractBalancedFn(appJs, 'filterAndSortSlashCommands')}
+    ${extractBalancedFn(appJs, 'scrollActiveSlashOptionIntoView')}
+    ${extractBalancedFn(appJs, 'renderSlashMenu')}
+    ${extractBalancedFn(appJs, 'renderCodexSettingsCard')}
+    ${extractBalancedFn(appJs, 'loadCodexProbe')}
+    ${extractBalancedFn(appJs, 'openCodexDangerSandboxModal')}
+    ${extractBalancedFn(appJs, 'openCodexInstallModal')}
+    ${appJs.slice(confirmBindStart, confirmBindEnd)}
+
+    this.api = {
+      I18N,
+      setLocale: (loc) => { curLocale = loc; },
+      setCaps: (arr) => { serverCapabilities = new Set(arr); },
+      setCodexProbe: (p) => { lastCodexProbe = p; },
+      setLoadedSettings: (s) => { loadedSettingsData = s; },
+      setOpenThread: (th) => { openThreadObj = th; openThreadId = th?.threadId || ''; },
+      setModelMenuOpen: (v) => { modelMenuOpen = Boolean(v); },
+      setPendingModel: (tid, m) => { pendingModelByThread.set(tid, m); },
+      setSlashState: ({ open, query, skills, hostCommands }) => {
+        slashMenuOpen = open;
+        slashMenuQuery = query || '';
+        slashCatalogState.skills = skills || [];
+        slashCatalogState.hostCommands = hostCommands || [];
+      },
+      getDraftSandbox: () => codexDraftSandbox,
+      setDraftSandbox: (v) => { codexDraftSandbox = v; },
+      supportsCodexEngine,
+      isCodexThread,
+      canOpenThreadInMain,
+      renderSwarmRow,
+      renderO2ThreadCard,
+      renderThreadHeader,
+      setDispatchEngine,
+      syncDispatchCodexBanner,
+      populateDispatchModelSelect,
+      getEffectiveCatalogForThread,
+      renderModelMenu,
+      sendChatFollowUp,
+      renderSlashMenu,
+      renderCodexSettingsCard,
+      loadCodexProbe,
+      openCodexDangerSandboxModal,
+      openCodexInstallModal,
+      closePtModal,
+      getActiveModalCtx: () => activeModalCtx,
+    };
+    `,
+    ctx,
+  );
+
+  // 1. Capability gating check
+  ctx.api.setCaps([]);
+  assert.equal(ctx.api.supportsCodexEngine(), false);
+  ctx.api.setCaps(['codex_engine', 'slash_commands']);
+  assert.equal(ctx.api.supportsCodexEngine(), true);
+
+  // 2. Cards & Header: Antigravity vs Codex badge + popout hiding
+  const agyThread = {
+    threadId: 'pt-agy-1',
+    localId: 'thr-001',
+    conversationId: 'conv-agy-1',
+    title: 'Agy worker',
+    bucket: 'working',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+  };
+  const codexThread = {
+    threadId: 'pt-codex-1',
+    localId: 'thr-002',
+    engine: 'codex',
+    conversationId: 'codex:pt-codex-1',
+    title: 'Codex worker',
+    bucket: 'idle',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    codex: { model: 'gpt-5.3-codex', reasoningEffort: 'medium' },
+  };
+  assert.equal(ctx.api.isCodexThread(agyThread), false);
+  assert.equal(ctx.api.isCodexThread(codexThread), true);
+  assert.equal(ctx.api.canOpenThreadInMain(agyThread), true);
+  assert.equal(ctx.api.canOpenThreadInMain(codexThread), false);
+
+  const agyCard = ctx.api.renderO2ThreadCard(agyThread);
+  const codexCard = ctx.api.renderO2ThreadCard(codexThread);
+  assert.doesNotMatch(agyCard, /o2-engine-badge/);
+  assert.match(agyCard, /data-action="popout"/);
+  assert.match(codexCard, /o2-engine-badge/);
+  assert.doesNotMatch(codexCard, /data-action="popout"/);
+
+  const codexSwarmRow = ctx.api.renderSwarmRow(codexThread);
+  assert.match(codexSwarmRow, /o2-engine-badge/);
+  assert.doesNotMatch(codexSwarmRow, /data-action="popout"/);
+
+  ctx.api.renderThreadHeader(codexThread);
+  assert.equal(getEl('chat-engine-badge').hidden, false);
+  assert.equal(getEl('btn-popout-cur').hidden, true);
+  ctx.api.renderThreadHeader(agyThread);
+  assert.equal(getEl('chat-engine-badge').hidden, true);
+  assert.equal(getEl('btn-popout-cur').hidden, false);
+
+  // 3. + New Drawer: engine switch + banner states + offline model/effort catalog
+  ctx.api.setCodexProbe({ installed: false, loginStatus: { loggedIn: false }, config: {}, models: [] });
+  ctx.api.setDispatchEngine('codex');
+  assert.equal(getEl('f-codex-banner').hidden, false);
+  assert.equal(getEl('btn-f-codex-install').hidden, false);
+  assert.equal(getEl('btn-f-codex-copy-login').hidden, true);
+
+  const mockModels = [
+    {
+      slug: 'gpt-5.3-codex',
+      displayName: 'GPT-5.3 Codex',
+      defaultReasoningLevel: 'medium',
+      supportedReasoningLevels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }],
+    },
+  ];
+  ctx.api.setCodexProbe({
+    installed: true,
+    loginStatus: { loggedIn: false },
+    config: { model: 'gpt-5.3-codex', model_reasoning_effort: 'high' },
+    models: mockModels,
+  });
+  ctx.api.populateDispatchModelSelect();
+  assert.equal(getEl('f-codex-banner').hidden, false);
+  assert.equal(getEl('btn-f-codex-install').hidden, true);
+  assert.equal(getEl('btn-f-codex-copy-login').hidden, false);
+  assert.ok(getEl('f-model').options.some((o) => o.value === 'gpt-5.3-codex'));
+  assert.ok(getEl('f-tier').options.some((o) => o.value === 'xhigh'));
+
+  ctx.api.setCodexProbe({
+    installed: true,
+    loginStatus: { loggedIn: true },
+    config: { model: 'gpt-5.3-codex', model_reasoning_effort: 'high' },
+    models: mockModels,
+  });
+  ctx.api.syncDispatchCodexBanner();
+  assert.equal(getEl('f-codex-banner').hidden, true);
+
+  // 4. Per-turn Codex model menu & follow-up payload + Slash Menu filtering
+  ctx.api.setOpenThread(codexThread);
+  const codexCatalog = ctx.api.getEffectiveCatalogForThread(codexThread);
+  assert.ok(codexCatalog.length >= 4);
+  assert.ok(codexCatalog.every((m) => m.isCodex === true));
+  assert.equal(codexCatalog.some((m) => m.modelEnum === 'MODEL_PLACEHOLDER_M26'), false);
+
+  ctx.api.setModelMenuOpen(true);
+  ctx.api.renderModelMenu();
+  assert.match(getEl('pt-model-menu').innerHTML, /GPT-5\.3 Codex/);
+
+  ctx.api.setPendingModel(codexThread.threadId, codexCatalog.find((m) => m.id === 'codex:gpt-5.3-codex@xhigh'));
+  getEl('chat-input').value = '/compact please';
+  apiCalls.length = 0;
+  nextPostApiRes = async () => ({
+    ok: true,
+    action: 'send',
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+  });
+  await ctx.api.sendChatFollowUp();
+  const sendCall = apiCalls.find((c) => c.postUrl === '/api/thread_send');
+  assert.ok(sendCall, 'Codex follow-up must send cleanly without host command block');
+  assert.equal(sendCall.payload.model, 'gpt-5.3-codex');
+  assert.equal(sendCall.payload.reasoningEffort, 'xhigh');
+
+  ctx.api.setSlashState({
+    open: true,
+    query: '',
+    skills: [{ kind: 'skill', name: 'my-skill', command: '/my-skill', source: 'project' }],
+    hostCommands: [{ kind: 'host_command', name: 'compact', command: '/compact', source: 'host' }],
+  });
+  ctx.api.renderSlashMenu();
+  assert.match(getEl('pt-slash-menu').innerHTML, /\/my-skill/);
+  assert.doesNotMatch(getEl('pt-slash-menu').innerHTML, /\/compact/);
+
+  // 5. #pt-modal danger sandbox risk confirmation guard
+  ctx.api.setDraftSandbox('workspace-write');
+  ctx.api.openCodexDangerSandboxModal();
+  assert.equal(modalBackdropEl.hidden, false);
+  assert.equal(ctx.api.getActiveModalCtx()?.mode, 'codex_danger_sandbox');
+  assert.equal(ctx.api.getDraftSandbox(), 'workspace-write', 'Must NOT change sandbox before confirm');
+  ctx.api.closePtModal(false);
+  assert.equal(ctx.api.getDraftSandbox(), 'workspace-write', 'Dismissing modal keeps workspace-write');
+  ctx.api.openCodexDangerSandboxModal();
+  await modalConfirmEl.dispatchEvent('click');
+  assert.equal(ctx.api.getDraftSandbox(), 'danger-full-access', 'Confirming modal upgrades draft sandbox');
+  assert.equal(modalBackdropEl.hidden, true);
+
+  // 6. #pt-modal codex_install missing npm -> copy row, invalid action -> err, success -> needsLogin toast
+  ctx.api.openCodexInstallModal();
+  assert.equal(ctx.api.getActiveModalCtx()?.mode, 'codex_install');
+  nextPostApiRes = async () => ({
+    ok: false,
+    action: 'codex_install',
+    npmAvailable: false,
+    installCommand: 'npm install -g @openai/codex',
+    error: 'npm not detected on PATH',
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+  });
+  await modalConfirmEl.dispatchEvent('click');
+  assert.equal(modalErrEl.hidden, false);
+  assert.equal(modalCodexCopyRowEl.hidden, false);
+  assert.equal(modalCodexCmdEl.textContent, 'npm install -g @openai/codex');
+  assert.equal(modalBackdropEl.hidden, false);
+
+  nextPostApiRes = async () => ({
+    ok: true,
+    action: 'unexpected_action',
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+  });
+  await modalConfirmEl.dispatchEvent('click');
+  assert.equal(modalErrEl.hidden, false);
+  assert.match(modalErrEl.textContent, /codex_install/);
+  assert.equal(modalBackdropEl.hidden, false);
+
+  toasts.length = 0;
+  nextPostApiRes = async () => ({
+    ok: true,
+    action: 'codex_install',
+    npmAvailable: true,
+    installed: true,
+    needsLogin: true,
+    probe: { installed: true, loginStatus: { loggedIn: false }, models: [] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+  });
+  await modalConfirmEl.dispatchEvent('click');
+  assert.equal(modalBackdropEl.hidden, true);
+  assert.ok(toasts.some((t) => t.tone === 'warn' && /login/i.test(t.msg)));
+
+  const installCallsBeforeReset = apiCalls.filter((c) => c.postUrl === '/api/codex_install');
+  assert.equal(installCallsBeforeReset.length, 3);
+  for (const call of installCallsBeforeReset) {
+    assert.equal('configuredPath' in call.payload, false, 'codex_install must not transmit unpersisted configuredPath');
+    assert.deepEqual(
+      {
+        timeoutMs: call.opts.timeoutMs,
+        allowGetFallback: call.opts.allowGetFallback,
+        expectServerInfo: call.opts.expectServerInfo,
+      },
+      { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+    );
+  }
+
+  getEl('set-codex-binary').value = 'C:/unsaved/draft/codex.exe';
+  apiCalls.length = 0;
+  await ctx.api.loadCodexProbe(true);
+  const probeReq = apiCalls.find((c) => typeof c.getUrl === 'string' && c.getUrl.startsWith('/api/codex_probe'));
+  assert.ok(probeReq, 'loadCodexProbe must query /api/codex_probe');
+  assert.equal(probeReq.getUrl.includes('configuredPath'), false, 'loadCodexProbe must not transmit unsaved #set-codex-binary draft');
+
+  toasts.length = 0;
+  nextPostApiRes = async () => ({
+    ok: true,
+    action: 'codex_install',
+    npmAvailable: true,
+    installed: true,
+    needsLogin: true,
+    staleConfiguredPath: 'C:/stale/codex.exe',
+    probe: { installed: true, loginStatus: { loggedIn: false }, models: [] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+  });
+  ctx.api.openCodexInstallModal();
+  await modalConfirmEl.dispatchEvent('click');
+  assert.equal(modalBackdropEl.hidden, true);
+  assert.ok(toasts.some((t) => t.tone === 'warn' && t.msg.includes('C:/stale/codex.exe')));
+
+  // 7. P1-5: Settings sandbox description renders cleanly to #desc-codex-sandbox across 3 locales
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    ctx.api.setLocale(loc);
+    ctx.api.renderCodexSettingsCard(false);
+    assert.equal(
+      getEl('desc-codex-sandbox').textContent,
+      ctx.api.I18N[loc].codexSandboxDesc,
+      `Sandbox description must bind to #desc-codex-sandbox for locale ${loc}`,
+    );
+  }
+});

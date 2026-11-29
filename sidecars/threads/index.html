@@ -26,6 +26,10 @@
             <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span id="lbl-new">New</span>
           </button>
+          <button type="button" id="btn-board-drift-pill" class="board-drift-pill" hidden>
+            <span class="board-drift-dot" aria-hidden="true"></span>
+            <span id="lbl-board-drift-pill">Reload</span>
+          </button>
           <button type="button" id="btn-settings" class="icon-ghost-btn" title="Settings" aria-label="Settings">
             <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span id="settings-update-dot" class="settings-update-dot" hidden aria-hidden="true"></span>
@@ -38,6 +42,22 @@
         <div class="toast-detail-actions">
           <button type="button" id="toast-detail-copy" class="toast-detail-btn">Copy</button>
           <button type="button" id="toast-detail-close" class="toast-detail-btn toast-detail-close" aria-label="Close">×</button>
+        </div>
+      </div>
+
+      <div id="board-drift-banner" class="board-drift-banner" role="status" aria-live="polite" hidden>
+        <div class="board-drift-main">
+          <svg class="ico ico-sm board-drift-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <div class="board-drift-copy">
+            <div id="board-drift-title" class="board-drift-title"></div>
+            <div id="board-drift-desc" class="board-drift-desc"></div>
+          </div>
+        </div>
+        <div class="board-drift-actions">
+          <button type="button" id="btn-board-drift-details" class="board-drift-btn is-primary">Details</button>
+          <button type="button" id="btn-board-drift-collapse" class="board-drift-btn board-drift-collapse" title="Collapse" aria-label="Collapse">
+            <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
         </div>
       </div>
 
@@ -79,6 +99,21 @@
             <button type="button" role="tab" class="seg-btn" data-mode="review" id="btn-mode-review" aria-selected="false">Code Review</button>
           </div>
           <div id="lbl-f-mode-hint" class="settings-field-hint dispatch-mode-hint"></div>
+        </div>
+        <div id="f-engine-field" class="field">
+          <label id="lbl-f-engine">Execution engine</label>
+          <div id="f-engine-seg" class="seg-group dispatch-engine-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn active" data-engine="antigravity" id="btn-engine-agy" aria-selected="true">Antigravity</button>
+            <button type="button" role="tab" class="seg-btn" data-engine="codex" id="btn-engine-codex" aria-selected="false">Codex CLI</button>
+          </div>
+          <div id="f-codex-banner" class="codex-inline-banner" hidden>
+            <span id="f-codex-banner-text" class="codex-inline-banner-text"></span>
+            <div class="codex-inline-banner-actions">
+              <button type="button" id="btn-f-codex-install" class="btn-secondary btn-xs" hidden>One-Click Install</button>
+              <button type="button" id="btn-f-codex-copy-login" class="row-act" hidden>Copy codex login</button>
+              <button type="button" id="btn-f-codex-settings" class="row-act" hidden>Settings</button>
+            </div>
+          </div>
         </div>
         <div id="f-branch-field" class="field">
           <label id="lbl-f-branch" for="f-branch">Git branch (optional)</label>
@@ -224,7 +259,22 @@
 
       <!-- Tab 3: Archived Threads -->
       <div id="archived-pane" hidden>
-        <div id="archived-list"></div>
+        <div id="archived-empty" class="empty" hidden></div>
+        <div id="archived-card" class="pt-card archived-card" hidden>
+          <div class="archived-card-hdr">
+            <div id="archived-subhead" class="tasks-subhead archived-subhead"></div>
+            <div id="archived-filter-bar" class="archived-filter-bar" role="tablist" aria-label="Filter archived threads">
+              <button type="button" role="tab" id="btn-arch-filter-all" class="arch-filter-btn active" data-arch-filter="all" aria-selected="true">
+                <span id="lbl-arch-filter-all" class="arch-filter-lbl">All</span>
+              </button>
+              <button type="button" role="tab" id="btn-arch-filter-wt" class="arch-filter-btn" data-arch-filter="pending_worktree" aria-selected="false">
+                <span id="lbl-arch-filter-wt" class="arch-filter-lbl">Pending Worktree</span>
+                <span id="cnt-arch-pending-wt" class="arch-filter-count tabular">0</span>
+              </button>
+            </div>
+          </div>
+          <div id="archived-list"></div>
+        </div>
       </div>
     </div>
   </section>
@@ -239,6 +289,7 @@
           <span id="other-running-badge" class="other-running-pill tabular"></span>
         </button>
         <span id="chat-tid" class="hdr-tid"></span>
+        <span id="chat-engine-badge" class="o2-engine-badge" hidden>Codex</span>
         <span id="chat-title-text" class="hdr-title"></span>
       </div>
 
@@ -273,7 +324,11 @@
         <span id="live-bar-text"></span>
       </div>
       <div id="pt-model-menu" class="pt-model-menu" role="listbox" hidden></div>
+      <div id="pt-slash-menu" class="pt-slash-menu" role="listbox" hidden></div>
+      <div id="composer-host-cmd-banner" class="composer-host-cmd-banner" hidden></div>
       <div class="composer-pill">
+        <div id="composer-model-banner" class="composer-model-banner" role="status" aria-live="polite" hidden></div>
+        <div id="composer-skill-bar" class="composer-skill-bar" hidden></div>
         <textarea id="chat-input" rows="1"></textarea>
         <div class="composer-bar">
           <span id="composer-meta" class="composer-meta"></span>
@@ -431,6 +486,92 @@
         <div id="wd-settings-err" class="err" hidden></div>
       </div>
 
+      <div id="settings-codex-card" class="pt-card codex-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-codex-hdr" class="settings-card-title">Codex CLI Execution Engine</span>
+          <div class="codex-hdr-right">
+            <span id="codex-status-badge" class="update-badge" hidden></span>
+            <button type="button" id="btn-codex-refresh" class="icon-ghost-btn" title="Refresh Codex environment probe">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="codex-probe-box" class="codex-probe-box">
+          <div class="codex-probe-row">
+            <span id="lbl-codex-bin-status" class="update-meta-key">CLI</span>
+            <span id="val-codex-bin-status" class="update-meta-val mono"></span>
+          </div>
+          <div class="codex-probe-row">
+            <span id="lbl-codex-auth-status" class="update-meta-key">Auth</span>
+            <span id="val-codex-auth-status" class="update-meta-val"></span>
+          </div>
+          <div id="codex-login-hint-row" class="codex-login-hint-row" hidden>
+            <code id="codex-login-cmd-code" class="codex-login-cmd">codex login</code>
+            <button type="button" id="btn-codex-copy-login" class="row-act">Copy</button>
+          </div>
+        </div>
+
+        <div class="field settings-model-group">
+          <label id="lbl-set-codex-binary" for="set-codex-binary" class="settings-sublabel">Binary path override (optional)</label>
+          <input id="set-codex-binary" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect codex / PATH / npm shim">
+          <div id="desc-set-codex-binary" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-codex-default-engines" class="settings-group-label">Default Execution Engine per Mode</div>
+          <div class="codex-engines-grid">
+            <div class="codex-engine-col">
+              <label id="lbl-codex-eng-worktree" for="set-codex-eng-worktree" class="settings-sublabel">Worktree</label>
+              <select id="set-codex-eng-worktree"></select>
+            </div>
+            <div class="codex-engine-col">
+              <label id="lbl-codex-eng-readonly" for="set-codex-eng-readonly" class="settings-sublabel">Read-only</label>
+              <select id="set-codex-eng-readonly"></select>
+            </div>
+            <div class="codex-engine-col">
+              <label id="lbl-codex-eng-review" for="set-codex-eng-review" class="settings-sublabel">Review</label>
+              <select id="set-codex-eng-review"></select>
+            </div>
+          </div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-codex-default-model-grp" class="settings-group-label">Default Codex Model &amp; Reasoning Effort</div>
+          <div class="settings-model-row">
+            <div class="settings-col-model">
+              <label id="lbl-set-codex-model" for="set-codex-model" class="settings-sublabel">Model</label>
+              <select id="set-codex-model"></select>
+            </div>
+            <div class="settings-col-tier">
+              <label id="lbl-set-codex-effort" for="set-codex-effort" class="settings-sublabel">Reasoning</label>
+              <select id="set-codex-effort"></select>
+            </div>
+          </div>
+          <div id="desc-set-codex-model" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-codex-sandbox-grp" class="settings-group-label">Worktree Sandbox Policy</div>
+          <div id="set-codex-sandbox-seg" class="seg-group codex-sandbox-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-sandbox="follow" id="btn-codex-sb-follow" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-sandbox="workspace-write" id="btn-codex-sb-workspace" aria-selected="true">workspace-write</button>
+            <button type="button" role="tab" class="seg-btn" data-sandbox="danger-full-access" id="btn-codex-sb-danger" aria-selected="false">danger-full-access</button>
+          </div>
+          <div id="desc-codex-sandbox" class="settings-field-hint"></div>
+        </div>
+
+        <div id="codex-unsupported-hint" class="settings-field-hint" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" id="btn-codex-save" class="btn-solid">Save Codex Settings</button>
+          <button type="button" id="btn-codex-reset" class="btn-secondary">Reset</button>
+          <button type="button" id="btn-codex-install" class="btn-secondary" hidden>One-Click Install</button>
+          <span id="codex-settings-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+        <div id="codex-settings-err" class="err" hidden></div>
+      </div>
+
       <div id="settings-update-card" class="pt-card update-card">
         <div class="settings-card-hdr update-card-hdr">
           <span id="lbl-update-hdr" class="settings-card-title">Version &amp; Updates</span>
@@ -509,6 +650,7 @@
             <input id="pt-modal-rebind-input" type="text" autocomplete="off" spellcheck="false">
           </div>
         </div>
+        <div id="pt-modal-batch-list" class="pt-modal-batch-list" hidden></div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>
           <input id="pt-modal-remove-wt" type="checkbox">
@@ -523,6 +665,10 @@
           <span id="lbl-modal-force-wt"></span>
         </label>
         <div id="pt-modal-err" class="err" hidden></div>
+        <div id="pt-modal-codex-copy-row" class="codex-login-hint-row" hidden>
+          <code id="pt-modal-codex-cmd" class="codex-login-cmd">npm install -g @openai/codex</code>
+          <button type="button" id="btn-pt-modal-codex-copy" class="row-act">Copy</button>
+        </div>
       </div>
       <div class="pt-modal-foot">
         <button type="button" id="pt-modal-cancel" class="btn-secondary"></button>

@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.2.1-38BDF8?style=flat-square" alt="Version v1.2.1" />
+    <img src="https://img.shields.io/badge/version-v1.3.0-38BDF8?style=flat-square" alt="Version v1.3.0" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -25,12 +25,13 @@
 
 | Feature | What You Get |
 | --- | --- |
-| 🧭 **Calm Coordinator** | Keep your main window focused on scoping and decisions, free of log noise. |
-| 🌿 **3-Track Parallelism** | Run Worktree edits, zero-copy research, and cross-model reviews with dedicated default models. |
+| 🧭 **Calm Coordinator** | Keep your main window focused on scoping and decisions, with one-click batch archiving for ready Worktrees. |
+| 🌿 **3-Track Parallelism** | Run Worktree edits, zero-copy research, and cross-model reviews with live runtime duration and dedicated defaults. |
+| 🤖 **Antigravity + Codex CLI** | Run tasks on Antigravity or external **Codex CLI** with per-mode defaults, sandbox isolation, and one-click setup. |
 | 📥 **Pending Decisions** | Completed threads report back automatically; act with quick buttons or send custom instructions directly. |
-| 👀 **Inline Preview & Patrol** | Inspect live steps, follow up, stop runs, or switch models inline while a background watchdog guards against stalls. |
-| 🧠 **Layered Project Memory** | Strict per-project `thr-NNN` isolation with a lean index and on-demand topic memory to prevent context bloat. |
-| 🔄 **Rebind & Safe Updates** | Switch Coordinators in one click and update safely across stable or dev channels. |
+| 👀 **Inline Preview & / Skills** | Inspect live steps, trigger `/skills` and commands, stop runs, or switch models with next-message draft cues while watchdog patrols stalls. |
+| 🧠 **Layered Project Memory** | Strict per-project `thr-NNN` isolation with a lean index, on-demand topics, and one-click AI splitting for legacy memory. |
+| 🔄 **Rebind & Drift Guard** | Switch Coordinators in one click, filter archived pending-cleanup Worktrees, update safely, and spot reload drift clearly. |
 
 ## Core Workflow
 
@@ -66,7 +67,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | Tool | Purpose |
 | --- | --- |
 | `init_project_coordinator` | Bind the current session as `[Coordinator]`, attach lifecycle hooks, and initialize thin-index `.agents/rules/project-memory.md` with default merge/archive rules. |
-| `dispatch_thread` | Spawn a background thread via `ConversationService` with `threadType` (`worktree` / `readonly` / `review`), creating an isolated Git Worktree or zero-copy session and injecting matched topic recommendations. |
+| `dispatch_thread` | Spawn an isolated background thread (`worktree` / `readonly` / `review`) via Antigravity `ConversationService` or external `codex` CLI (`engine`, `reasoningEffort`, `sandboxMode`), creating a Git Worktree when needed and injecting matched topic recommendations. |
 | `list_threads` | Sync and list active or archived threads scoped to the current project with per-project `thr-NNN` IDs, `runState`, step progress, Git status, and latest summary. |
 | `get_thread_detail` | Refresh and inspect full metadata, Git status, and summary for a single thread by project-local `thr-NNN` (legacy `#N` supported) or conversation UUID. |
 | `send_thread_message` | Send a follow-up instruction to an existing Worker Thread in the background without leaving `[Coordinator]`. |
@@ -77,11 +78,12 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### Architecture & Workflow Mechanics
 
 - **Protocol `v18` & Coordinator Rebinding**: Guarded by `PreInvocation` / `PreToolUse` / `Stop` hooks. Rebinding (**`Switch`** / **`Switch to This`**) migrates active threads and pending explicit decisions without replaying stale idle callbacks, while retired sessions receive a retired notice and write guard.
-- **Mode-Aware Archiving & Decisions**: Read-only and Review threads can archive autonomously after reporting; Worktree threads remain open until user acceptance and recognize both regular merges and `cherry-pick` commits before removing clean Worktrees under `../.worktrees/<repo>/<thread-slug>`. Explicit decision cards support `send_coordinator`, `archive_thread`, `dismiss`, and inline `custom_reply` (with idempotent claiming and post-resolve `merge_ready` suppression), deduplicated against automatic Worktree hints.
-- **Two-Tier Shared Project Memory**: Keeps `.agents/rules/project-memory.md` as a concise thin index (`<= 60` lines / `~4KB`) with module details in on-demand `.agents/memory/<topic>.md` files matched by keywords on dispatch. Supports lossless one-click migration of legacy flat memory (preserving a verified `legacy` archive with atomic rollback), managed merge/archive conventions, and per-repo file locks.
-- **Fail-Closed Isolation, Watchdog Patrol & Live Steps**: Scopes threads, bindings, decisions, and memory via live `GetConversation` metadata and the Git repository root (`get_thread_detail`, `send_thread_message`, and `archive_thread` require project scope unless passing `scope: "*"`; project-local `thr-NNN` and legacy `#N` lookups are strictly scoped to the project). A per-project non-blocking background watchdog (`lib/watchdog.mjs`) patrols stalled runs, long background `run_command` tasks, and state mismatches with snooze, cooldown, and atomic claim dedup, while worker prompts guide `update_steps` for latest-turn step progress tracking.
-- **3-Mode Models, Telemetry & Native Preview**: Two-tier model family + thinking effort selector with mid-thread switching, unified **`Extra High`** normalization, three independent mode defaults (Worktree / Read-Only / Review), first-class **`inherit` (Follow Coordinator)** resolution, and zero-extra-RPC token/compaction telemetry (cached offline transcript fallback). The Swarm-styled board uses `--pt-*` scoped tokens, real Antigravity project names via `ReadProject`, 1:1 inline **`Preview`** drawers with live stop/cancel control, **`Open ↗`** pop-out, and automatic `English / 简体中文 / 繁體中文` locale sync.
-- **Safe Dual-Channel Updater**: Switch between **`stable`** (`origin/main` / `vX.Y.Z`) and **`dev`** (`origin/dev` pre-releases) from Sidecar Settings. One-click Git updates enforce clean-tree checks and `--ff-only` fast-forwards (never `git reset --hard`), non-Git installs link to GitHub Releases, and version-drift guards warn when the running sidecar lags behind updated files.
+- **Mode-Aware Archiving, Batch Cleanup & Decisions**: Read-only and Review threads can archive autonomously after reporting; Worktree threads remain open until user acceptance and recognize both regular merges and `cherry-pick` commits before removing clean Worktrees under `../.worktrees/<repo>/<thread-slug>`. A coordinator-level **`Archive Ready`** header button re-verifies clean, merged Worktrees on the server and dispatches a structured `[BOARD_ACTION]` batch archive request via `#pt-modal`, while the Archived card adds an **`All / Pending Worktree`** filter pill with live counts (zero LS/Git subprocess overhead for archived threads). Explicit decision cards support `send_coordinator`, `archive_thread`, `dismiss`, and inline `custom_reply` (with idempotent claiming and post-resolve `merge_ready` suppression), deduplicated against automatic Worktree hints.
+- **Two-Tier Shared Project Memory & AI Splitting**: Keeps `.agents/rules/project-memory.md` as a concise thin index (`<= 60` lines / `~4KB`) with module details in on-demand `.agents/memory/<topic>.md` files matched by keywords on dispatch. Supports lossless one-click migration of legacy flat memory (preserving a verified `legacy` archive with atomic rollback and a clarified local-only archive modal), a **`Split with AI`** action on `legacy` topic cards (`[LEGACY_TOPIC_SPLIT_REQUEST]`) to decompose into semantic topics and clean up `legacy`, managed merge/archive conventions, and per-repo file locks.
+- **Fail-Closed Isolation, Watchdog & Front-Loaded Live Steps**: Scopes threads, bindings, decisions, and memory via live `GetConversation` metadata and the Git repository root (`get_thread_detail`, `send_thread_message`, and `archive_thread` require project scope unless passing `scope: "*"`; project-local `thr-NNN` and legacy `#N` lookups are strictly scoped to the project). A per-project non-blocking background watchdog (`lib/watchdog.mjs`) patrols stalled runs, long background `run_command` tasks, and state mismatches with snooze, cooldown, and atomic claim dedup, while worker prompts front-load `update_steps` first-turn parallel step-checklist guidance for clearer live progress tracking.
+- **3-Mode Models, Slash Skills, Duration Telemetry & Native Preview**: Two-tier model family + thinking effort selector with mid-thread model switching showing a **"Next message uses ..."** draft pill and one-click reset, unified **`Extra High`** normalization, three independent mode defaults (Worktree / Read-Only / Review), first-class **`inherit` (Follow Coordinator)** resolution, inline `/` slash command and Skill autocomplete (`lib/slash-commands.mjs`) with `[pt-skill-trigger]` injection and main-window handoff banners for host commands, and zero-extra-RPC token/compaction plus multi-turn, live-ticking, and archive-frozen runtime duration telemetry. The Swarm-styled board uses `--pt-*` scoped tokens, structured status chips and card metadata, real Antigravity project names via `ReadProject`, stabilized `.chat-stream` / `.trace-box` layouts, 1:1 inline **`Preview`** drawers with live stop/cancel control, **`Open ↗`** pop-out, and automatic `English / 简体中文 / 繁體中文` locale sync.
+- **Independent Codex CLI Execution Engine & Cross-Host One-Click Installer (`#27`)**: Runs outside Antigravity LS directly in isolated Git Worktrees (or read-only/review scopes) via local `codex exec` / `codex exec resume` (`lib/engines/`), while unifying step progress, usage telemetry, multi-turn/live/frozen runtime duration, 1:1 inline **`Preview`** (with follow-up, live cancel/stop, and `openInMain: false`), Watchdog PID patrolling (`codex_process_failed` recovery), and Coordinator completion callbacks inside the same board. Supports per-mode default execution engines (`worktree` / `readonly` / `review`, all defaulting to `antigravity` for zero intrusion), offline Codex model & reasoning effort presets (read from `$CODEX_HOME/models_cache.json` and `config.toml` with zero paid API calls), and `workspace-write` default sandboxing (`readonly` and `review` remain locked to `read-only`; `danger-full-access` requires explicit `#pt-modal` risk confirmation). Built-in zero-cost environment probing (`/api/codex_probe`) provides cross-host missing/login guidance (`codex login`, `nodejs.org` fallback) and fixed-arg whitelisted one-click installation of `@openai/codex` (`POST /api/codex_install`, `shell: false`, strips host IPC credentials, and verifies `action === "codex_install"`).
+- **Compact Polling, Memory Caps & Version-Drift Reload Guard**: Slims high-frequency `/api/state` payloads by omitting heavy `taskPrompt` / archived lists / memory bodies (with on-demand fetching and lazy UI rendering), enforces a 48 MB + 256-entry Transcript LRU cache, a 16 MB + 128-entry Codex events LRU cache, and automatic `sync-claims/` cleanup, and pairs safe dual-channel **`stable`** (`origin/main` / `vX.Y.Z`) / **`dev`** (`origin/dev` pre-releases) updates (`--ff-only`, never `git reset --hard`) with 22-file `lib/version-drift.mjs` monitoring (including `lib/engines/*.mjs`) that surfaces a persistent board reload banner and deduplicated MCP reload notices.
 
 </details>
 
@@ -112,25 +114,33 @@ project-threads/
 │   └── workflow-*.svg          # Theme-aware trilingual 3-track workflow diagrams
 ├── rules/AGENTS.md             # Persistent Coordinator & Worktree isolation rules
 ├── skills/coord/SKILL.md       # /coord skill workflow instructions
-├── mcp/server.mjs              # Stdio MCP server (8 orchestration tools)
+├── mcp/server.mjs              # Stdio MCP server (8 orchestration tools & drift notice)
 ├── scripts/
 │   ├── hook-handler.mjs        # Completion extraction, atomic dedup, retired guard & v18 sync
 │   └── run-hook.{sh,cmd}       # Cross-platform hook launcher wrappers
 ├── lib/
+│   ├── engines/
+│   │   ├── index.mjs           # Execution engine registry, capability flags & normalization
+│   │   ├── antigravity-engine.mjs # Antigravity LS thread execution adapter
+│   │   ├── codex-engine.mjs    # Codex CLI exec/resume runner, PID tracking & label formatting
+│   │   ├── codex-client.mjs    # Zero-cost env probe, offline catalog, auth & safe npm installer
+│   │   └── codex-events.mjs    # JSONL event stream parser, 16MB LRU cache & telemetry
 │   ├── ls-client.mjs           # Local ConversationService / LanguageServerService client
 │   ├── memory.mjs              # Two-tier thin index, on-demand topics, locks & lossless migration
 │   ├── model-format.mjs        # Two-tier model catalog, effort formatting & inherit resolution
-│   ├── store.mjs               # Scoped registry, thr-NNN sequences, decisions, rebinding & Worktree sync
-│   ├── transcript.mjs          # Transcript parser, async task/step detector & usage telemetry
+│   ├── slash-commands.mjs      # Inline / command & Skill discovery, catalog cache & trigger builder
+│   ├── store.mjs               # Scoped registry, thr-NNN sequences, decisions, duration & batch actions
+│   ├── transcript.mjs          # Transcript parser, 48MB LRU cache, async task/step & duration telemetry
 │   ├── updater.mjs             # Dual-channel update checker & safe fast-forward local updater
+│   ├── version-drift.mjs       # 22-file startup fingerprint & version-drift reload detector
 │   └── watchdog.mjs            # Per-project non-blocking background patrol & stall recovery
 ├── sidecars/threads/
 │   ├── sidecar.json            # Auxiliary Pane Sidecar manifest
 │   ├── package.json
-│   ├── main.mjs                # Local API server, version-drift guard & no-cache asset router
-│   ├── index.html              # Swarm-styled board, Pending Decisions, settings & preview drawer
+│   ├── main.mjs                # Local API server (rev 15), compact state, drift check & Codex routes
+│   ├── index.html              # Swarm-styled board, Pending Decisions, drift banner, filters & preview
 │   ├── theme.css               # --pt-* scoped design tokens (light & dark themes)
-│   └── app.js                  # Live polling, decisions, rebinding, preview, picker, updater & i18n
+│   └── app.js                  # Live polling, slash menu, draft model, Codex settings, batch archive & i18n
 └── tests/*.test.mjs            # Zero-dependency Node.js test suite
 ```
 

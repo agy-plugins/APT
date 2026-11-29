@@ -954,8 +954,8 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
   const hookMjs = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
 
-  // 1. Backend routes, rev 8, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=18 preserved
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*9\s*;/);
+  // 1. Backend routes, rev 14, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=18 preserved
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
@@ -970,8 +970,8 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
   assert.match(hookMjs, /consumePendingWatchdogAlertsForPreInvocation/);
 
-  // 2. Frontend rev 9, capability gating, write-API safety (timeoutMs: 0, allowGetFallback: false, res.action verification)
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*9\s*;/);
+  // 2. Frontend rev 14, capability gating, write-API safety (timeoutMs: 0, allowGetFallback: false, res.action verification)
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
   assert.match(appJs, /function\s+supportsWatchdogPatrol\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]watchdog_patrol['"]\)/);
   assert.match(
@@ -1102,7 +1102,18 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
       assert.equal(typeof fn, 'function', `Missing I18N.${loc}.${k}`);
       const rendered = String(fn(...args));
       assert.ok(rendered.length > 0);
-      assert.equal(rendered.includes('·'), false, `I18N.${loc}.${k} output must not contain middle dot`);
+      assert.equal(rendered.includes('\u00B7'), false, `I18N.${loc}.${k} output must not contain middle dot`);
+      if (k === 'wdMetaLine') {
+        assert.equal(rendered.includes(' | '), false, `I18N.${loc}.wdMetaLine must not contain ASCII pipe`);
+      }
+    }
+    assert.equal(typeof I18N[loc].wdMetaParts, 'function', `Missing I18N.${loc}.wdMetaParts`);
+    const metaParts = I18N[loc].wdMetaParts('Global defaults', '1m ago', 1, 30);
+    assert.ok(Array.isArray(metaParts) && metaParts.length === 4);
+    assert.equal(metaParts[3].kind, 'stalled');
+    for (const mp of metaParts) {
+      assert.equal(mp.text.includes(' | '), false);
+      assert.equal(mp.text.includes('\u00B7'), false);
     }
   }
 

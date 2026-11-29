@@ -61,9 +61,13 @@ function seedSandboxCoreFiles(dir, version = '1.2.0') {
     'lib/ls-client.mjs': 'export const stub = 1;\n',
     'lib/transcript.mjs': 'export const stub = 1;\n',
     'lib/watchdog.mjs': 'export const stub = 1;\n',
+    'lib/memory.mjs': 'export const stub = 1;\n',
     'lib/model-format.mjs': 'export const stub = 1;\n',
+    'lib/version-drift.mjs': 'export const stub = 1;\n',
     'mcp/server.mjs': 'export const stub = 1;\n',
     'scripts/hook-handler.mjs': 'export const stub = 1;\n',
+    'scripts/run-hook.cmd': '@echo off\n',
+    'scripts/run-hook.sh': '#!/usr/bin/env sh\n',
   };
   for (const [rel, content] of Object.entries(files)) {
     const full = join(dir, rel);
@@ -534,6 +538,9 @@ function createFrontendUpdateVm({ fetchImpl, locale = 'en', settingsScreenOpen =
     ${appJs.slice(modalConfirmStart, modalConfirmEnd)}
     ${appJs.slice(updStart, updEnd)}
 
+    renderBoardDriftNotice();
+    syncSettingsUpdateDot();
+
     this.api = {
       I18N,
       fetchJsonWithTimeout,
@@ -667,18 +674,22 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
   assert.equal(stAfterApply.pluginUpdateAppliedVersion, '1.2.0');
   assert.equal(stAfterApply.backendVersionMismatch?.kind, 'version_drifted');
 
-  // Badge MUST be Reload required (warn), NEVER Up to date (ok)
+  // Badge MUST be Reload required (warn), NEVER Up to date (ok), and board drift banner surfaces immediately
   assert.equal(vm1.getEl('update-status-badge').textContent, 'Reload required');
   assert.equal(vm1.getEl('update-status-badge').className, 'update-badge warn');
   assert.equal(vm1.getEl('update-reload-banner').hidden, false);
   assert.match(vm1.getEl('update-reload-banner').textContent, /v1\.2\.0/);
+  assert.equal(vm1.getEl('board-drift-banner').hidden, false);
+  assert.match(vm1.getEl('board-drift-title').textContent, /v1\.2\.0/);
+  assert.match(vm1.getEl('board-drift-desc').textContent, /main -> dev/);
   assert.equal(vm1.getEl('settings-update-dot').hidden, false);
   assert.match(vm1.getEl('btn-settings').title, /Reload plugin/i);
 
   // Verify backend serverInfo directly
   const statusAfterApply = await bridge.getJson('/api/update_status?bg=0');
-  assert.equal(statusAfterApply.serverInfo.apiRevision, 9);
+  assert.equal(statusAfterApply.serverInfo.apiRevision, 15);
   assert.equal(statusAfterApply.serverInfo.versionDrifted, true);
+  assert.equal(statusAfterApply.serverInfo.driftReason, 'applied_update');
   assert.ok(statusAfterApply.serverInfo.appliedUpdate);
   assert.equal(statusAfterApply.serverInfo.appliedUpdate.previousVersion, '1.2.0');
   assert.equal(statusAfterApply.serverInfo.appliedUpdate.currentVersion, '1.2.0');
@@ -688,11 +699,12 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
   assert.equal(statusAfterApply.serverInfo.appliedUpdate.currentSha, headSha);
   assert.equal(statusAfterApply.serverInfo.appliedUpdate.codeChanged, false);
 
-  // 4. Subsequent manual update check before reload MUST preserve Reload required badge
+  // 4. Subsequent manual update check before reload MUST preserve Reload required badge & board banner
   await vm1.api.runManualUpdateCheck('dev');
   assert.equal(vm1.getEl('update-status-badge').textContent, 'Reload required');
   assert.equal(vm1.getEl('update-status-badge').className, 'update-badge warn');
   assert.equal(vm1.getEl('update-reload-banner').hidden, false);
+  assert.equal(vm1.getEl('board-drift-banner').hidden, false);
   assert.equal(vm1.getEl('settings-update-dot').hidden, false);
 
   // 5. Simulate closing & reopening sidebar (new VM with blank frontend memory) -> recovers via /api/state
@@ -705,6 +717,8 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
   vm2.api.inspectServerInfo(stateResp, { fromState: true });
   assert.equal(vm2.api.getState().pluginUpdateAppliedVersion, '1.2.0');
   assert.equal(vm2.api.getState().backendVersionMismatch?.kind, 'version_drifted');
+  assert.equal(vm2.getEl('board-drift-banner').hidden, false);
+  assert.match(vm2.getEl('board-drift-desc').textContent, /main -> dev/);
   assert.equal(vm2.getEl('settings-update-dot').hidden, false);
 
   // Open settings in reopened webview and fetch /api/update_status -> badge & banner persist!
@@ -835,6 +849,8 @@ test('No-op apply (updated: false) does NOT set appliedUpdate, versionDrifted, o
   assert.equal(vm.getEl('update-status-badge').textContent, 'Up to date');
   assert.equal(vm.getEl('update-status-badge').className, 'update-badge ok');
   assert.equal(vm.getEl('update-reload-banner').hidden, true);
+  assert.equal(vm.getEl('board-drift-banner').hidden, true);
+  assert.equal(vm.getEl('btn-board-drift-pill').hidden, true);
   assert.equal(vm.getEl('settings-update-dot').hidden, true);
 });
 
@@ -850,7 +866,7 @@ test('3-locale I18N reload/update prompts, zero middle dots (U+00B7), zero nativ
     serverInfo: {
       startedVersion: '1.2.0',
       diskVersion: '1.2.0',
-      apiRevision: 9,
+      apiRevision: 15,
       capabilities: ['update_status', 'update_check', 'update_apply'],
       versionDrifted: true,
       appliedUpdate: {

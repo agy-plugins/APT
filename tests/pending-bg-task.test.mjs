@@ -179,7 +179,9 @@ test('ignores quoted background task output in completed DONE commands and read_
 
   const parsed = parseThreadTranscript(convId);
   const traceItems = parsed.items.filter((it) => it.kind === 'trace');
-  const checkCall = traceItems.flatMap((tr) => tr.calls).find((c) => c.target.includes('Check thr-015'));
+  const checkCall = traceItems
+    .flatMap((tr) => tr.entries.filter((e) => e.kind === 'tool'))
+    .find((c) => c.target.includes('Check thr-015'));
   assert.ok(checkCall, 'expected Check thr-015 tool call in timeline');
   assert.equal(checkCall.running, false);
   assert.equal(checkCall.done, true);

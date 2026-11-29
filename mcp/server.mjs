@@ -1,3 +1,5 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
   addDecision,
@@ -15,13 +17,29 @@ import {
   syncThreads,
   updateProjectMemory,
 } from '../lib/store.mjs';
+import { createDriftMonitor, formatChangedFilesPreview } from '../lib/version-drift.mjs';
 
 // Warm endpoint cache if env vars are present
 resolveLsEndpoint();
 
+const THIS_FILE = fileURLToPath(import.meta.url);
+const PLUGIN_ROOT = String(process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim() || resolve(dirname(THIS_FILE), '..');
+const driftMonitor = createDriftMonitor({ pluginRoot: PLUGIN_ROOT, throttleMs: 0 });
+let lastNotifiedDriftFingerprint = '';
+
+const DRIFT_NOTICE_TOOLS = new Set([
+  'init_project_coordinator',
+  'dispatch_thread',
+  'list_threads',
+  'send_thread_message',
+  'archive_thread',
+  'manage_decisions',
+  'update_project_memory',
+]);
+
 const SERVER_INFO = {
   name: 'project-threads-coordinator',
-  version: '1.2.1',
+  version: '1.3.0',
 };
 
 const TOOLS = [
@@ -118,6 +136,24 @@ const TOOLS = [
           type: 'boolean',
           description:
             'Whether to create an isolated Git worktree for this thread (defaults to false when threadType is "review" or "readonly", otherwise true).',
+        },
+        engine: {
+          type: 'string',
+          enum: ['antigravity', 'codex'],
+          description:
+            'Optional execution engine override: "antigravity" or "codex". Omit by default to use the configured default engine for the threadType in Settings (defaults to "antigravity").',
+        },
+        reasoningEffort: {
+          type: 'string',
+          enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          description:
+            'Optional Codex CLI reasoning effort override when engine resolves to "codex".',
+        },
+        sandboxMode: {
+          type: 'string',
+          enum: ['read-only', 'workspace-write', 'danger-full-access'],
+          description:
+            'Optional Codex CLI sandbox mode override for worktree threads (readonly/review threads always run read-only).',
         },
       },
       required: ['title', 'taskPrompt'],
@@ -276,6 +312,11 @@ const TOOLS = [
         message: {
           type: 'string',
           description: 'Follow-up instruction, clarification, or feedback to send to the Worker Thread.',
+        },
+        reasoningEffort: {
+          type: 'string',
+          enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          description: 'Optional Codex CLI reasoning effort override when continuing a Codex thread.',
         },
         workspacePath: {
           type: 'string',
@@ -470,8 +511,10 @@ function formatThreadsMarkdown(snapshot) {
     return lines.join('\n');
   }
 
-  lines.push('', '| ID | Status | Thread | Branch / Worktree | Git | Summary |', '|---|---|---|---|---|---|');
+  lines.push('', '| ID | Engine | Status | Thread | Branch / Worktree | Git | Summary |', '|---|---|---|---|---|---|---|');
   for (const t of snapshot.threads) {
+    const isCodex = t.engine === 'codex' || String(t.conversationId || '').startsWith('codex:');
+    const engineCell = isCodex ? '`codex`' : '`agy`';
     const state = t.archived
       ? 'ARCHIVED'
       : t.runState === 'RUN_STATE_RUNNING'
@@ -480,13 +523,13 @@ function formatThreadsMarkdown(snapshot) {
           ? 'IDLE'
           : t.runState;
     const idCell = formatThreadIdLabel(t) || '-';
-    const link = `[${t.title}](conversation://${t.conversationId})`;
+    const link = isCodex ? `${t.title}` : `[${t.title}](conversation://${t.conversationId})`;
     const br = t.branch ? `\`${t.branch}\`` : '-';
     const git = t.git
       ? `+${t.git.aheadCount || 0} commits${t.git.merged && t.git.aheadCount > 0 ? ` (${t.git.mergeMethod || 'merged'})` : ''}, ${t.git.dirtyCount || 0} dirty`
       : '-';
     const sum = (t.lastSummary || '').replace(/\r?\n+/g, ' ').slice(0, 90);
-    lines.push(`| ${idCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
+    lines.push(`| ${idCell} | ${engineCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
   }
   return lines.join('\n');
 }
@@ -521,8 +564,11 @@ async function handleToolCall(name, args = {}) {
       const displayId = getThreadDisplayId(t) || t.threadId;
       const idHeading = `**\`${displayId}\`**`;
       const threadTypeLabel = t.threadType || (t.worktreePath ? 'worktree' : 'readonly');
+      const isCodex = t.engine === 'codex';
+      const titlePart = isCodex ? `${t.title} (\`Codex CLI\`)` : `[${t.title}](conversation://${t.conversationId})`;
       const text = [
-        `Dispatched Worker Thread ${idHeading}: [${t.title}](conversation://${t.conversationId})`,
+        `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
+        `- Engine: \`${t.engine || 'antigravity'}\`${isCodex && t.codex?.sandboxMode ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})` : ''}`,
         `- Conversation ID: \`${t.conversationId}\``,
         `- Project Scope: \`${t.workspaceKey}\`${t.projectId ? ` (projectId: \`${t.projectId}\`)` : ''}`,
         `- Model: \`${t.modelDisplayName || t.model}\` | Type: \`${threadTypeLabel}\` | Initial State: \`${t.runState}\``,
@@ -717,8 +763,12 @@ async function handleToolCall(name, args = {}) {
       const branchName = res.deletedBranch || res.thread?.branch || '';
       const displayId = getThreadDisplayId(res.thread) || res.thread?.threadId || '';
       const idLabel = `\`${displayId}\``;
+      const isCodex = res.thread?.engine === 'codex' || String(res.thread?.conversationId || '').startsWith('codex:');
+      const threadTitleRef = isCodex
+        ? `${res.thread.title} (\`Codex CLI\`)`
+        : `[${res.thread.title}](conversation://${res.thread.conversationId})`;
       const lines = [
-        `Archived thread ${idLabel} ([${res.thread.title}](conversation://${res.thread.conversationId})).`,
+        `Archived thread ${idLabel} (${threadTitleRef}).`,
         `- Worktree removed: \`${res.worktreeRemoved}\`${res.worktreeRemoved && removedPath ? ` (\`${removedPath}\`)` : ''}`,
         `- Branch deleted: \`${res.branchDeleted}\`${res.branchDeleted && branchName ? ` (\`${branchName}\`)` : ''}`,
       ];
@@ -913,6 +963,72 @@ async function handleToolCall(name, args = {}) {
   }
 }
 
+function formatMcpDriftNotice(drift) {
+  const versionPart =
+    drift.startedVersion && drift.diskVersion && drift.startedVersion !== drift.diskVersion
+      ? `started v${drift.startedVersion} -> disk v${drift.diskVersion}`
+      : drift.diskVersion
+        ? `v${drift.diskVersion}`
+        : 'disk files updated';
+  const filesPreview = formatChangedFilesPreview(drift.changedFiles, 3);
+  const filesPart = filesPreview ? `; changed: ${filesPreview}` : '';
+  return (
+    `> **Plugin Version Drift — Reload Required**: This MCP coordinator process is running cached startup code (${versionPart}${filesPart}). ` +
+    'Cached `dispatchThread()` / `buildWorkerPrompt()` logic may still be active. ' +
+    'Toggle `project-threads` off and back on in Plugin Manager or reload the Antigravity window to apply the update.'
+  );
+}
+
+function maybeAttachDriftNotice(toolName, result) {
+  if (!result || result.isError || !DRIFT_NOTICE_TOOLS.has(toolName)) {
+    return result;
+  }
+  const drift = driftMonitor.check();
+  if (!drift.drifted) {
+    lastNotifiedDriftFingerprint = '';
+    return result;
+  }
+  if (drift.diskFingerprint === lastNotifiedDriftFingerprint) {
+    return result;
+  }
+  lastNotifiedDriftFingerprint = drift.diskFingerprint;
+  const noticeText = formatMcpDriftNotice(drift);
+  const prevContent = Array.isArray(result.content) ? result.content : [];
+  const nextContent = prevContent.length
+    ? prevContent.map((item, idx) =>
+        idx === prevContent.length - 1 && item?.type === 'text'
+          ? { ...item, text: `${item.text}\n\n${noticeText}` }
+          : item,
+      )
+    : [{ type: 'text', text: noticeText }];
+  if (prevContent.length > 0 && prevContent[prevContent.length - 1]?.type !== 'text') {
+    nextContent.push({ type: 'text', text: noticeText });
+  }
+  const nextStructured =
+    result.structuredContent &&
+    typeof result.structuredContent === 'object' &&
+    !Array.isArray(result.structuredContent)
+      ? {
+          ...result.structuredContent,
+          pluginDriftNotice: {
+            drifted: true,
+            startedVersion: drift.startedVersion,
+            diskVersion: drift.diskVersion,
+            driftReason: drift.driftReason,
+            changedFiles: drift.changedFiles,
+            driftSummary: drift.driftSummary,
+            diskFingerprint: drift.diskFingerprint,
+            message: noticeText,
+          },
+        }
+      : result.structuredContent;
+  return {
+    ...result,
+    content: nextContent,
+    ...(nextStructured !== undefined ? { structuredContent: nextStructured } : {}),
+  };
+}
+
 function sendJson(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
@@ -953,7 +1069,8 @@ async function dispatchRpc(msg) {
     }
 
     if (method === 'tools/call') {
-      const toolResult = await handleToolCall(params?.name, params?.arguments || {});
+      const rawResult = await handleToolCall(params?.name, params?.arguments || {});
+      const toolResult = maybeAttachDriftNotice(params?.name, rawResult);
       sendJson({ jsonrpc: '2.0', id, result: toolResult });
       return;
     }

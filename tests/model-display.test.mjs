@@ -70,8 +70,13 @@ test('formatModelDisplay handles concrete display names, slugs, enums, and tier 
     ['claude-opus-4-6-thinking', 'Claude Opus 4.6 (Thinking)'],
     ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
     ['MODEL_OPENAI_GPT_OSS_120B_MEDIUM', 'GPT-OSS 120B (Medium)'],
-    ['MODEL_PLACEHOLDER_M531', 'Gemini Pro'],
+    ['MODEL_PLACEHOLDER_M531', 'MODEL_PLACEHOLDER_M531'],
+    ['MODEL_PLACEHOLDER_M99', 'MODEL_PLACEHOLDER_M99'],
+    ['GPT-5.3 Codex \u00b7 High', 'GPT-5.3 Codex - High'],
+    ['openai/gpt-5.3-codex', 'openai/gpt-5.3-codex'],
+    ['OpenAI/o3-pro', 'OpenAI/o3-pro'],
     [{ model: 'pro', modelDisplayName: 'Gemini 4 Hydrogen (XHigh)' }, 'Gemini 4 Hydrogen (XHigh)'],
+    [{ model: 'pro', modelDisplayName: 'GPT-5.3 \u00b7 Codex' }, 'GPT-5.3 - Codex'],
     [{ model: 'pro', resolvedModel: 'gemini-4-neon-low' }, 'Gemini 4 Neon (Low)'],
     [{ model: 'flash', modelDisplayName: '' }, 'Gemini Flash'],
   ];
@@ -230,6 +235,73 @@ test('extractModelFromSteps handles USER_SETTINGS_CHANGE, dots in model names, q
   assert.deepEqual(switchedSettingsAfter, {
     displayName: 'Claude Opus 4.6 (Thinking)',
     modelSlug: 'gemini-4-neon-low',
+  });
+
+  // 5. Third-party models: placeholder enum, provider-prefixed slug, optional trailing period, slashes/colons, U+00B7 cleanup, and PLANNER_RESPONSE display name
+  const thirdPartyPlaceholder = extractModelFromSteps([
+    {
+      type: 'USER_INPUT',
+      content:
+        '<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to GPT-5.3 Codex (High). No need to comment.\n</USER_SETTINGS_CHANGE>',
+    },
+    { type: 'PLANNER_RESPONSE', model: 'MODEL_PLACEHOLDER_M99', content: 'done' },
+  ]);
+  assert.deepEqual(thirdPartyPlaceholder, {
+    displayName: 'GPT-5.3 Codex (High)',
+    modelSlug: 'MODEL_PLACEHOLDER_M99',
+  });
+
+  const thirdPartySlug = extractModelFromSteps([
+    {
+      type: 'USER_INPUT',
+      content:
+        '<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to GPT-5.3 Codex (High).\n</USER_SETTINGS_CHANGE>',
+    },
+    { type: 'PLANNER_RESPONSE', model: 'openai/gpt-5.3-codex-2026', content: 'done' },
+  ]);
+  assert.deepEqual(thirdPartySlug, {
+    displayName: 'GPT-5.3 Codex (High)',
+    modelSlug: 'openai/gpt-5.3-codex-2026',
+  });
+
+  const noPeriodAndSlashColon = extractModelFromSteps([
+    {
+      type: 'USER_INPUT',
+      content:
+        '<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to OpenAI/Qwen3-Coder:32b \u00b7 Fast\n</USER_SETTINGS_CHANGE>',
+    },
+    { type: 'PLANNER_RESPONSE', model: 'OpenAI/Qwen3-Coder:32b', content: 'ok' },
+  ]);
+  assert.deepEqual(noPeriodAndSlashColon, {
+    displayName: 'OpenAI/Qwen3-Coder:32b - Fast',
+    modelSlug: 'OpenAI/Qwen3-Coder:32b',
+  });
+
+  const plannerFieldDisplay = extractModelFromSteps([
+    {
+      type: 'PLANNER_RESPONSE',
+      model: 'MODEL_PLACEHOLDER_M88',
+      modelDisplayName: 'ChatGPT Codex \u00b7 Pro',
+      content: 'ok',
+    },
+  ]);
+  assert.deepEqual(plannerFieldDisplay, {
+    displayName: 'ChatGPT Codex - Pro',
+    modelSlug: 'MODEL_PLACEHOLDER_M88',
+  });
+
+  // Known built-in conflict still gets filtered cleanly
+  const conflictingVendor = extractModelFromSteps([
+    {
+      type: 'USER_INPUT',
+      content:
+        '<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini 4 Neon (Low).\n</USER_SETTINGS_CHANGE>',
+    },
+    { type: 'PLANNER_RESPONSE', model: 'claude-sonnet-4-6', content: 'ok' },
+  ]);
+  assert.deepEqual(conflictingVendor, {
+    displayName: '',
+    modelSlug: 'claude-sonnet-4-6',
   });
 });
 

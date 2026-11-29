@@ -1,0 +1,948 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import vm from 'node:vm';
+
+import {
+  DEFAULT_DRIFT_WATCH_FILES,
+  createDriftMonitor,
+  formatChangedFilesPreview,
+} from '../lib/version-drift.mjs';
+import { applyPluginUpdate, getPluginUpdateStatus, resetUpdateCache } from '../lib/updater.mjs';
+import { normalizeKey, saveRegistry, loadRegistry } from '../lib/store.mjs';
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = process.cwd();
+
+function createTempEnv(t, prefix = 'pt-drift-') {
+  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'project-threads');
+  mkdirSync(stateDir, { recursive: true });
+
+  const envKeys = [
+    'ANTIGRAVITY_GEMINI_DIR',
+    'ANTIGRAVITY_APP_DATA_DIR',
+    'ANTIGRAVITY_LS_ADDRESS',
+    'ANTIGRAVITY_CSRF_TOKEN',
+  ];
+  const prevEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+
+  t.after(() => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  return { tempRoot, geminiDir, appDataDir, stateDir };
+}
+
+function createFakePluginTree(rootDir, version = '1.2.0-rc.1') {
+  for (const rel of DEFAULT_DRIFT_WATCH_FILES) {
+    const abs = join(rootDir, rel);
+    mkdirSync(join(abs, '..'), { recursive: true });
+    if (rel === 'plugin.json') {
+      writeFileSync(abs, JSON.stringify({ name: 'project-threads', version }, null, 2), 'utf8');
+    } else {
+      writeFileSync(abs, `// initial ${rel} v${version}\n`, 'utf8');
+    }
+  }
+}
+
+function makeMockElement(id = '') {
+  const cls = new Set();
+  const attrs = new Map();
+  const listeners = new Map();
+  return {
+    id,
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    innerHTML: '',
+    title: '',
+    value: '',
+    href: '',
+    className: '',
+    scrolledIntoView: 0,
+    options: [],
+    classList: {
+      add: (...names) => names.forEach((n) => cls.add(n)),
+      remove: (...names) => names.forEach((n) => cls.delete(n)),
+      toggle: (name, force) => {
+        if (force === undefined) {
+          if (cls.has(name)) cls.delete(name);
+          else cls.add(name);
+        } else if (force) {
+          cls.add(name);
+        } else {
+          cls.delete(name);
+        }
+      },
+      contains: (name) => cls.has(name),
+    },
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => attrs.get(k) ?? null,
+    addEventListener: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    click: () => {
+      for (const fn of listeners.get('click') || []) {
+        fn({ currentTarget: null, target: null, preventDefault: () => {}, stopPropagation: () => {} });
+      }
+    },
+    scrollIntoView: () => {
+      // Track calls in test harness
+    },
+  };
+}
+
+function loadBoardDriftUiHarness({ locale = 'zh-CN' } = {}) {
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+  const constStart = appJs.indexOf('const EXPECTED_SERVER_API_REVISION');
+  const constEnd = appJs.indexOf('const params =', constStart);
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const apiStart = appJs.indexOf('function createApiError(');
+  const apiEnd = appJs.indexOf('// ---------- Rich Markdown', apiStart);
+  const updStart = appJs.indexOf('// ---------- Plugin Version & Update Checker ----------');
+  const updEnd = appJs.indexOf('function openPluginUpdateModal(', updStart);
+  const bindStart = appJs.indexOf('const boardDriftDomInit = getBoardDriftDom();');
+  const bindEnd = appJs.indexOf('// ---------- Boot & Reactive Polling ----------', bindStart);
+
+  assert.notEqual(constStart, -1);
+  assert.notEqual(constEnd, -1);
+  assert.notEqual(i18nStart, -1);
+  assert.notEqual(i18nEnd, -1);
+  assert.notEqual(apiStart, -1);
+  assert.notEqual(apiEnd, -1);
+  assert.notEqual(updStart, -1);
+  assert.notEqual(updEnd, -1);
+  assert.notEqual(bindStart, -1);
+  assert.notEqual(bindEnd, -1);
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) {
+      const el = makeMockElement(id);
+      if (id === 'settings-update-card') {
+        el.scrollIntoView = () => {
+          el.scrolledIntoView += 1;
+        };
+      }
+      elements.set(id, el);
+    }
+    return elements.get(id);
+  };
+
+  let openSettingsCalls = 0;
+
+  const ctx = {
+    console,
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Promise,
+    Error,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Math,
+    JSON,
+    doFetch: async () => {
+      throw new Error('not needed');
+    },
+    fetch: async () => {
+      throw new Error('not needed');
+    },
+    document: {
+      getElementById: getEl,
+      activeElement: null,
+    },
+    flashToast: () => {},
+    applyLocale: () => {},
+    esc: (s) => String(s ?? ''),
+    relTimeAgo: () => 'just now',
+    syncHostConversationScope: async () => false,
+    buildScopePayload: (extra = {}) => ({ workspace: '/demo/repo', ...extra }),
+    populateDispatchModelSelect: () => {},
+    renderSettingsScreen: () => {},
+    syncSettingsActionState: () => {},
+    readSettingsSlotValue: () => 'inherit',
+    loadSettingsData: async () => true,
+  };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(constStart, constEnd)}
+    ${appJs.slice(i18nStart, i18nEnd)}
+    let curLocale = ${JSON.stringify(locale)};
+    const L = () => I18N[curLocale] || I18N.en;
+
+    let settingsScreenOpen = false;
+    let sidecarFetchSupportsSignal = null;
+    let pluginUpdateState = null;
+    let pluginUpdateChecking = false;
+    let pluginUpdateApplying = false;
+    let pluginUpdateAppliedVersion = '';
+    let pluginUpdatePollTimer = null;
+    let backendVersionMismatch = null;
+    let serverCapabilities = new Set();
+    let updateCardError = '';
+    let updateStatusTimer = null;
+    let updateStatusNotice = { text: '', tone: 'ok' };
+
+    const elBtnSettings = document.getElementById('btn-settings');
+    const elSettingsUpdateDot = document.getElementById('settings-update-dot');
+    const elBoardDriftPill = document.getElementById('btn-board-drift-pill');
+    const elLblBoardDriftPill = document.getElementById('lbl-board-drift-pill');
+    const elBoardDriftBanner = document.getElementById('board-drift-banner');
+    const elBoardDriftTitle = document.getElementById('board-drift-title');
+    const elBoardDriftDesc = document.getElementById('board-drift-desc');
+    const elBtnBoardDriftDetails = document.getElementById('btn-board-drift-details');
+    const elBtnBoardDriftCollapse = document.getElementById('btn-board-drift-collapse');
+    const elUpdateCard = document.getElementById('settings-update-card');
+    const elUpdateBadge = document.getElementById('update-status-badge');
+    const elBtnChannelStable = document.getElementById('btn-channel-stable');
+    const elBtnChannelDev = document.getElementById('btn-channel-dev');
+    const elBtnUpdateCheck = document.getElementById('btn-update-check');
+    const elBtnUpdateApply = document.getElementById('btn-update-apply');
+    const elBtnUpdateRelease = document.getElementById('btn-update-release');
+    const elUpdateDirtyWarn = document.getElementById('update-dirty-warn');
+    const elUpdateNonGitHint = document.getElementById('update-nongit-hint');
+    const elUpdateReloadBanner = document.getElementById('update-reload-banner');
+    const elUpdateErr = document.getElementById('update-err');
+    const elUpdateStatusMsg = document.getElementById('update-status-msg');
+
+    function openSettingsScreen() {
+      settingsScreenOpen = true;
+      renderUpdateCard();
+    }
+
+    ${appJs.slice(apiStart, apiEnd)}
+    ${appJs.slice(updStart, updEnd)}
+    ${bindStart >= 0 ? appJs.slice(bindStart, bindEnd) : ''}
+
+    renderBoardDriftNotice();
+    syncSettingsUpdateDot();
+
+    this.api = {
+      I18N,
+      EXPECTED_SERVER_API_REVISION,
+      inspectServerInfo,
+      markStaleBackendMismatch,
+      renderBoardDriftNotice,
+      setBoardDriftCollapsed,
+      syncSettingsUpdateDot,
+      renderUpdateCard,
+      setLocale(next) { curLocale = next; renderBoardDriftNotice(); syncSettingsUpdateDot(); },
+      setAppliedVersion(ver) {
+        pluginUpdateAppliedVersion = ver;
+        syncSettingsUpdateDot();
+        renderBoardDriftNotice();
+        if (settingsScreenOpen) renderUpdateCard();
+      },
+      setSettingsOpen(v) { settingsScreenOpen = Boolean(v); },
+      getState() {
+        return {
+          settingsScreenOpen,
+          backendVersionMismatch,
+          boardDriftCollapsed,
+          lastBoardDriftKey,
+          pluginUpdateAppliedVersion,
+        };
+      },
+    };
+    `,
+    ctx,
+  );
+
+  // Track openSettingsScreen triggers cleanly via details button
+  const origClick = getEl('btn-board-drift-details').click;
+  getEl('btn-board-drift-details').click = () => {
+    openSettingsCalls += 1;
+    origClick();
+  };
+
+  return { api: ctx.api, getEl, getOpenSettingsCalls: () => openSettingsCalls };
+}
+
+test('Issue #18: createDriftMonitor detects same-version core module changes, manifest bumps, throttling, and fingerprint updates', (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-drift-mon-');
+  const pluginDir = join(tempRoot, 'plugin');
+  createFakePluginTree(pluginDir, '1.2.0-rc.1');
+
+  let clock = 1000;
+  const monitor = createDriftMonitor({
+    pluginRoot: pluginDir,
+    throttleMs: 1500,
+    nowFn: () => clock,
+  });
+
+  // 1. Clean baseline
+  const r0 = monitor.check();
+  assert.equal(r0.drifted, false);
+  assert.equal(r0.versionChanged, false);
+  assert.equal(r0.filesChanged, false);
+  assert.equal(r0.driftReason, '');
+  assert.deepEqual(r0.changedFiles, []);
+  assert.equal(r0.diskFingerprint, r0.startedFingerprint);
+
+  // 2. Same-version edit to lib/store.mjs + sidecars/threads/app.js + mcp/server.mjs
+  writeFileSync(join(pluginDir, 'lib/store.mjs'), '// updated store logic v2\n', 'utf8');
+  writeFileSync(join(pluginDir, 'sidecars/threads/app.js'), '// updated app UI v2\n', 'utf8');
+  writeFileSync(join(pluginDir, 'mcp/server.mjs'), '// updated mcp server v2\n', 'utf8');
+
+  // Within throttle window (clock = 1500, diff = 500 < 1500) -> cached result returned unless forced
+  clock = 1500;
+  const rThrottled = monitor.check();
+  assert.equal(rThrottled.drifted, false, 'Within throttle window should return cached result');
+
+  // Force check bypasses throttle immediately
+  const rForced = monitor.check({ force: true });
+  assert.equal(rForced.drifted, true);
+  assert.equal(rForced.versionChanged, false);
+  assert.equal(rForced.filesChanged, true);
+  assert.equal(rForced.driftReason, 'modules_changed');
+  assert.equal(rForced.startedVersion, '1.2.0-rc.1');
+  assert.equal(rForced.diskVersion, '1.2.0-rc.1');
+  assert.deepEqual(rForced.changedFiles, [
+    'sidecars/threads/app.js',
+    'mcp/server.mjs',
+    'lib/store.mjs',
+  ]);
+  assert.notEqual(rForced.diskFingerprint, r0.startedFingerprint);
+  assert.match(rForced.driftSummary, /sidecars\/threads\/app\.js/);
+
+  // 3. Subsequent update to plugin.json version after throttle expires
+  clock = 4000;
+  writeFileSync(
+    join(pluginDir, 'plugin.json'),
+    JSON.stringify({ name: 'project-threads', version: '1.3.0' }, null, 2),
+    'utf8',
+  );
+  const rVer = monitor.check();
+  assert.equal(rVer.drifted, true);
+  assert.equal(rVer.versionChanged, true);
+  assert.equal(rVer.driftReason, 'version_and_modules_changed');
+  assert.equal(rVer.startedVersion, '1.2.0-rc.1');
+  assert.equal(rVer.diskVersion, '1.3.0');
+  assert.notEqual(rVer.diskFingerprint, rForced.diskFingerprint);
+  assert.match(rVer.driftSummary, /v1\.2\.0-rc\.1 -> v1\.3\.0/);
+
+  // Preview helper formats cleanly without U+00B7
+  assert.equal(formatChangedFilesPreview(['a.mjs', 'b.mjs', 'c.mjs'], 2), 'a.mjs, b.mjs (+1)');
+
+  // 4. Backward clock jump (e.g. NTP adjustment) bypasses throttle rather than getting stuck on stale cache
+  clock = 500;
+  writeFileSync(join(pluginDir, 'lib/transcript.mjs'), '// updated after backward clock jump\n', 'utf8');
+  writeFileSync(join(pluginDir, 'lib/memory.mjs'), '// updated memory module\n', 'utf8');
+  writeFileSync(join(pluginDir, 'scripts/run-hook.cmd'), '@echo off\nREM updated hook\n', 'utf8');
+  writeFileSync(join(pluginDir, 'scripts/run-hook.sh'), '#!/usr/bin/env sh\n# updated hook\n', 'utf8');
+  const rBackwardClock = monitor.check();
+  assert.equal(rBackwardClock.drifted, true);
+  assert.ok(rBackwardClock.changedFiles.includes('lib/transcript.mjs'));
+  assert.ok(rBackwardClock.changedFiles.includes('lib/memory.mjs'));
+  assert.ok(rBackwardClock.changedFiles.includes('scripts/run-hook.cmd'));
+  assert.ok(rBackwardClock.changedFiles.includes('scripts/run-hook.sh'));
+  assert.notEqual(rBackwardClock.diskFingerprint, rVer.diskFingerprint);
+});
+
+test('Issue #18: sidecars/threads/main.mjs & lib/updater.mjs isolate PROJECT_THREADS_PLUGIN_ROOT, avoid touching REPO_ROOT git state, and expose rev 10 + force drift', async (t) => {
+  const { tempRoot, stateDir } = createTempEnv(t, 'pt-main-drift-');
+  const fakePluginRoot = join(tempRoot, 'fake-plugin');
+  createFakePluginTree(fakePluginRoot, '1.2.0-rc.1');
+  assert.equal(existsSync(join(fakePluginRoot, '.git')), false, 'fakePluginRoot must be a pure non-git fixture');
+
+  const repoBranchBefore = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+  const repoHeadBefore = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+
+  // Direct lib/updater.mjs isolation check when PROJECT_THREADS_PLUGIN_ROOT is set
+  const prevPluginOverride = process.env.PROJECT_THREADS_PLUGIN_ROOT;
+  process.env.PROJECT_THREADS_PLUGIN_ROOT = fakePluginRoot;
+  resetUpdateCache();
+  t.after(() => {
+    resetUpdateCache();
+    if (prevPluginOverride === undefined) delete process.env.PROJECT_THREADS_PLUGIN_ROOT;
+    else process.env.PROJECT_THREADS_PLUGIN_ROOT = prevPluginOverride;
+  });
+  const directStatus = await getPluginUpdateStatus({ backgroundRefresh: false, stateDir });
+  assert.equal(directStatus.isGitInstall, false);
+  const directApply = await applyPluginUpdate({ stateDir });
+  assert.equal(directApply.ok, false);
+  assert.equal(directApply.errorCode, 'not_git_install');
+
+  const sdkShimPath = join(tempRoot, 'sidecar-sdk-stub.mjs');
+  writeFileSync(
+    sdkShimPath,
+    `export class Response { constructor(body, init) { this.body = body; this.init = init; } }
+export class SidecarApp {
+  constructor() { this.routes = []; }
+  page() {}
+  api(path, handler, method) { this.routes.push({ path, handler, method }); globalThis.__PT_ROUTES = this.routes; }
+  run() {}
+  start() {}
+}
+`,
+    'utf8',
+  );
+  const loaderHookPath = join(tempRoot, 'loader.mjs');
+  writeFileSync(
+    loaderHookPath,
+    `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'sidecar_sdk') {
+    return { url: pathToFileURL(${JSON.stringify(sdkShimPath)}).href, shortCircuit: true };
+  }
+  return nextResolve(specifier, context);
+}
+`,
+    'utf8',
+  );
+  const driverPath = join(tempRoot, 'run-main-drift.mjs');
+  writeFileSync(
+    driverPath,
+    `import { register } from 'node:module';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
+await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
+const routes = globalThis.__PT_ROUTES || [];
+const stateRoute = routes.find((r) => r.path === '/api/state' && r.method === 'GET');
+const updateStatusRoute = routes.find((r) => r.path === '/api/update_status' && r.method === 'GET');
+const updateApplyRoute = routes.find((r) => r.path === '/api/update_apply' && r.method === 'POST');
+const res0 = await stateRoute.handler({});
+const updStatus = await updateStatusRoute.handler({ bg: '0' });
+
+// Modify core modules (without changing plugin.json version!)
+const root = process.env.PROJECT_THREADS_PLUGIN_ROOT;
+writeFileSync(join(root, 'lib/store.mjs'), '// modified store in runtime test\\n', 'utf8');
+writeFileSync(join(root, 'lib/transcript.mjs'), '// modified transcript in runtime test\\n', 'utf8');
+const res1 = await stateRoute.handler({});
+
+// Bump plugin.json version and verify forced check via handleUpdateApply (fast non-git local error)
+writeFileSync(join(root, 'plugin.json'), JSON.stringify({ name: 'project-threads', version: '1.3.0' }), 'utf8');
+const res2 = await updateApplyRoute.handler({});
+
+process.stdout.write(JSON.stringify({
+  s0: res0.serverInfo,
+  updStatus: { isGitInstall: updStatus.isGitInstall, currentVersion: updStatus.currentVersion },
+  s1: res1.serverInfo,
+  res2: { ok: res2.ok, errorCode: res2.errorCode, isGitInstall: res2.isGitInstall, serverInfo: res2.serverInfo },
+}));
+process.exit(0);
+`,
+    'utf8',
+  );
+
+  const { stdout } = await execFileAsync(process.execPath, [driverPath], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      PROJECT_THREADS_PLUGIN_ROOT: fakePluginRoot,
+      PROJECT_THREADS_DRIFT_THROTTLE_MS: '0',
+    },
+    encoding: 'utf8',
+  });
+  const parsed = JSON.parse(stdout);
+  assert.equal(parsed.s0.apiRevision, 15);
+  assert.ok(parsed.s0.capabilities.includes('version_drift_details'));
+  assert.equal(parsed.s0.versionDrifted, false);
+  assert.deepEqual(parsed.s0.changedFiles, []);
+  assert.equal(parsed.updStatus.isGitInstall, false);
+  assert.equal(parsed.updStatus.currentVersion, '1.2.0-rc.1');
+
+  // Same-version module update detected!
+  assert.equal(parsed.s1.versionDrifted, true);
+  assert.equal(parsed.s1.driftReason, 'modules_changed');
+  assert.equal(parsed.s1.startedVersion, '1.2.0-rc.1');
+  assert.equal(parsed.s1.diskVersion, '1.2.0-rc.1');
+  assert.ok(parsed.s1.changedFiles.includes('lib/store.mjs'));
+  assert.ok(parsed.s1.changedFiles.includes('lib/transcript.mjs'));
+
+  // Version bump + handleUpdateApply isolated on fakePluginRoot (never touches REPO_ROOT git!)
+  assert.equal(parsed.res2.ok, false);
+  assert.equal(parsed.res2.errorCode, 'not_git_install');
+  assert.equal(parsed.res2.isGitInstall, false);
+  assert.equal(parsed.res2.serverInfo.versionDrifted, true);
+  assert.equal(parsed.res2.serverInfo.driftReason, 'version_and_modules_changed');
+  assert.equal(parsed.res2.serverInfo.startedVersion, '1.2.0-rc.1');
+  assert.equal(parsed.res2.serverInfo.diskVersion, '1.3.0');
+  assert.notEqual(parsed.res2.serverInfo.diskFingerprint, parsed.s1.diskFingerprint);
+
+  // Guardrail: REPO_ROOT branch & HEAD SHA MUST remain 100% untouched
+  const repoBranchAfter = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+  const repoHeadAfter = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(repoBranchAfter, repoBranchBefore);
+  assert.equal(repoHeadAfter, repoHeadBefore);
+});
+
+test('Issue #18: Board header drift banner & compact pill render immediately, support collapse without vanishing, survive polling, re-expand on new drift, and jump to settings', () => {
+  const { api, getEl, getOpenSettingsCalls } = loadBoardDriftUiHarness({ locale: 'zh-CN' });
+
+  // 1. Clean state keeps both banner & pill hidden
+  api.inspectServerInfo(
+    {
+      threads: [],
+      serverInfo: {
+        startedVersion: '1.2.0-rc.1',
+        diskVersion: '1.2.0-rc.1',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: false,
+        changedFiles: [],
+        diskFingerprint: 'fp-clean',
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(getEl('board-drift-banner').hidden, true);
+  assert.equal(getEl('btn-board-drift-pill').hidden, true);
+  assert.equal(getEl('settings-update-dot').hidden, true);
+
+  // 2. Same-version core module drift surfaces immediately on board header (with settings closed!)
+  api.inspectServerInfo(
+    {
+      threads: [],
+      serverInfo: {
+        startedVersion: '1.2.0-rc.1',
+        diskVersion: '1.2.0-rc.1',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: true,
+        driftReason: 'modules_changed',
+        changedFiles: ['lib/store.mjs', 'mcp/server.mjs'],
+        diskFingerprint: 'fp-mod-1',
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(getEl('board-drift-banner').hidden, false);
+  assert.equal(getEl('btn-board-drift-pill').hidden, true);
+  assert.equal(getEl('settings-update-dot').hidden, false);
+  assert.equal(getEl('settings-update-dot').classList.contains('is-warn'), true);
+  assert.match(getEl('board-drift-title').textContent, /版本漂移|重载/);
+  assert.match(getEl('board-drift-desc').textContent, /lib\/store\.mjs, mcp\/server\.mjs/);
+
+  // 3. Collapse banner -> turns into compact header pill (never silently vanishes!)
+  getEl('btn-board-drift-collapse').click();
+  assert.equal(getEl('board-drift-banner').hidden, true);
+  assert.equal(getEl('btn-board-drift-pill').hidden, false);
+  assert.equal(getEl('lbl-board-drift-pill').textContent, '需重载');
+
+  // 4. Subsequent polling with same fingerprint preserves collapsed pill state
+  api.inspectServerInfo(
+    {
+      threads: [],
+      serverInfo: {
+        startedVersion: '1.2.0-rc.1',
+        diskVersion: '1.2.0-rc.1',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: true,
+        driftReason: 'modules_changed',
+        changedFiles: ['lib/store.mjs', 'mcp/server.mjs'],
+        diskFingerprint: 'fp-mod-1',
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(getEl('board-drift-banner').hidden, true);
+  assert.equal(getEl('btn-board-drift-pill').hidden, false);
+
+  // 5. Clicking pill expands banner again
+  getEl('btn-board-drift-pill').click();
+  assert.equal(getEl('board-drift-banner').hidden, false);
+  assert.equal(getEl('btn-board-drift-pill').hidden, true);
+
+  // 6. Collapse again, then detect NEW disk fingerprint -> auto-expands banner for new update
+  getEl('btn-board-drift-collapse').click();
+  assert.equal(getEl('btn-board-drift-pill').hidden, false);
+  api.inspectServerInfo(
+    {
+      threads: [],
+      serverInfo: {
+        startedVersion: '1.2.0-rc.1',
+        diskVersion: '1.3.0',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: true,
+        driftReason: 'version_and_modules_changed',
+        changedFiles: ['lib/store.mjs', 'mcp/server.mjs', 'lib/transcript.mjs'],
+        diskFingerprint: 'fp-mod-2',
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(getEl('board-drift-banner').hidden, false);
+  assert.equal(getEl('btn-board-drift-pill').hidden, true);
+  assert.match(getEl('board-drift-desc').textContent, /v1\.2\.0-rc\.1 -> v1\.3\.0/);
+
+  // 7. Locale switch updates banner & pill text cleanly across en / zh-TW / zh-CN
+  api.setLocale('en');
+  assert.match(getEl('board-drift-title').textContent, /Plugin files updated/);
+  assert.equal(getEl('lbl-board-drift-pill').textContent, 'Reload');
+  api.setLocale('zh-TW');
+  assert.match(getEl('board-drift-title').textContent, /偵測到外掛版本漂移/);
+  assert.equal(getEl('lbl-board-drift-pill').textContent, '需重載');
+
+  // 8. Clicking Details jumps to settings screen and scrolls update card into view
+  getEl('btn-board-drift-details').click();
+  assert.equal(getOpenSettingsCalls(), 1);
+  assert.equal(api.getState().settingsScreenOpen, true);
+  assert.equal(getEl('settings-update-card').scrolledIntoView, 1);
+  assert.equal(getEl('update-reload-banner').hidden, false);
+  assert.match(getEl('update-reload-banner').textContent, /v1\.2\.0-rc\.1.*v1\.3\.0/);
+
+  // 9. Stale backend (rev 9 < 10) immediately surfaces reload banner on board, and subsequent route 404 preserves versions + collapsed pill
+  api.setSettingsOpen(false);
+  api.inspectServerInfo(
+    {
+      threads: [],
+      serverInfo: {
+        startedVersion: '1.2.0-rc.1',
+        diskVersion: '1.3.0',
+        apiRevision: 9,
+        capabilities: ['update_status', 'update_check', 'update_apply'],
+        versionDrifted: false,
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(api.getState().backendVersionMismatch?.kind, 'stale_backend');
+  assert.equal(getEl('board-drift-banner').hidden, false);
+  getEl('btn-board-drift-collapse').click();
+  assert.equal(getEl('btn-board-drift-pill').hidden, false);
+  api.markStaleBackendMismatch('sidecar_route_not_found');
+  assert.equal(api.getState().backendVersionMismatch?.startedVersion, '1.2.0-rc.1');
+  assert.equal(api.getState().backendVersionMismatch?.diskVersion, '1.3.0');
+  assert.equal(getEl('btn-board-drift-pill').hidden, false, 'Collapsed pill must NOT pop open on stale_backend reason transition');
+  assert.equal(getEl('board-drift-banner').hidden, true);
+
+  // 10. One-click update applied version (including same-commit branch switch via serverInfo.appliedUpdate) marks .is-applied & Reload required badge
+  api.inspectServerInfo(
+    {
+      threads: [],
+      serverInfo: {
+        startedVersion: '1.2.0-rc.1',
+        diskVersion: '1.2.0-rc.1',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: true,
+        driftReason: 'applied_update',
+        changedFiles: [],
+        diskFingerprint: 'fp-clean-2',
+        appliedUpdate: {
+          currentVersion: '1.3.0',
+          previousBranch: 'main',
+          currentBranch: 'dev',
+        },
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(api.getState().pluginUpdateAppliedVersion, '1.3.0');
+  assert.equal(getEl('board-drift-banner').hidden, false);
+  assert.equal(getEl('board-drift-banner').classList.contains('is-applied'), true);
+  assert.match(getEl('board-drift-title').textContent, /v1\.3\.0/);
+  assert.match(getEl('board-drift-desc').textContent, /main -> dev/);
+  api.setSettingsOpen(true);
+  api.renderUpdateCard();
+  assert.equal(getEl('update-status-badge').textContent, '需重新載入');
+  assert.equal(getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(getEl('update-reload-banner').hidden, false);
+  assert.match(getEl('update-reload-banner').textContent, /v1\.3\.0/);
+});
+
+test('Issue #18: mcp/server.mjs detects disk drift and attaches deduplicated one-time reload notice per snapshot fingerprint', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createTempEnv(t, 'pt-mcp-drift-');
+  const fakePluginRoot = join(tempRoot, 'fake-mcp-plugin');
+  createFakePluginTree(fakePluginRoot, '1.2.0-rc.1');
+
+  const repoDir = join(tempRoot, 'demo-repo');
+  mkdirSync(repoDir, { recursive: true });
+  const key = normalizeKey(repoDir);
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'coord-mcp-drift-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: '[Coordinator] DemoRepo',
+  };
+  reg.threads['pt-demo-thr-001'] = {
+    threadId: 'pt-demo-thr-001',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: 'conv-worker-mcp-1',
+    coordinatorId: 'coord-mcp-drift-1',
+    workspaceKey: key,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Sample worker',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+  };
+  saveRegistry(reg);
+
+  const child = spawn(process.execPath, ['mcp/server.mjs'], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      PROJECT_THREADS_PLUGIN_ROOT: fakePluginRoot,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  t.after(() => {
+    try {
+      child.kill();
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+
+  let stdoutBuf = '';
+  const pendingWaiters = new Map();
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    stdoutBuf += chunk;
+    let idx;
+    while ((idx = stdoutBuf.indexOf('\n')) !== -1) {
+      const line = stdoutBuf.slice(0, idx).trim();
+      stdoutBuf = stdoutBuf.slice(idx + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      const resolver = pendingWaiters.get(msg.id);
+      if (resolver) {
+        pendingWaiters.delete(msg.id);
+        resolver(msg);
+      }
+    }
+  });
+
+  let nextRpcId = 1;
+  const callRpc = (method, params = {}) => {
+    const id = nextRpcId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingWaiters.delete(id);
+        reject(new Error(`MCP RPC timeout for id=${id} (${method})`));
+      }, 8000);
+      pendingWaiters.set(id, (msg) => {
+        clearTimeout(timer);
+        resolve(msg);
+      });
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    });
+  };
+
+  // 1. Handshake & baseline calls without disk drift -> NO notice
+  const initResp = await callRpc('initialize', { protocolVersion: '2025-03-26' });
+  assert.equal(initResp.result?.serverInfo?.name, 'project-threads-coordinator');
+
+  const listClean = await callRpc('tools/call', {
+    name: 'list_threads',
+    arguments: { workspacePath: repoDir, coordinatorId: 'coord-mcp-drift-1' },
+  });
+  assert.equal(listClean.result?.structuredContent?.pluginDriftNotice, undefined);
+  assert.doesNotMatch(listClean.result?.content?.[0]?.text || '', /Plugin Version Drift/);
+
+  // 2. Modify lib/store.mjs on disk (same version) -> first coordination call emits notice ONCE
+  writeFileSync(join(fakePluginRoot, 'lib/store.mjs'), '// updated buildWorkerPrompt on disk\n', 'utf8');
+  const listDrifted1 = await callRpc('tools/call', {
+    name: 'list_threads',
+    arguments: { workspacePath: repoDir, coordinatorId: 'coord-mcp-drift-1' },
+  });
+  const text1 = listDrifted1.result?.content?.[0]?.text || '';
+  assert.match(text1, /Plugin Version Drift/);
+  assert.match(text1, /lib\/store\.mjs/);
+  assert.match(text1, /buildWorkerPrompt/);
+  assert.equal(listDrifted1.result?.structuredContent?.pluginDriftNotice?.drifted, true);
+  assert.ok(listDrifted1.result?.structuredContent?.pluginDriftNotice?.changedFiles?.includes('lib/store.mjs'));
+  const fp1 = listDrifted1.result?.structuredContent?.pluginDriftNotice?.diskFingerprint;
+  assert.ok(fp1);
+
+  // 3. Subsequent calls under the SAME disk snapshot are deduplicated (silent)
+  const listDedup = await callRpc('tools/call', {
+    name: 'list_threads',
+    arguments: { workspacePath: repoDir, coordinatorId: 'coord-mcp-drift-1' },
+  });
+  assert.equal(listDedup.result?.structuredContent?.pluginDriftNotice, undefined);
+  assert.doesNotMatch(listDedup.result?.content?.[0]?.text || '', /Plugin Version Drift/);
+
+  const decDedup = await callRpc('tools/call', {
+    name: 'manage_decisions',
+    arguments: { action: 'list', workspacePath: repoDir, coordinatorId: 'coord-mcp-drift-1' },
+  });
+  assert.equal(decDedup.result?.structuredContent?.pluginDriftNotice, undefined);
+  assert.doesNotMatch(decDedup.result?.content?.[0]?.text || '', /Plugin Version Drift/);
+
+  // 4. Subsequent disk update -> get_thread_detail preserves pure JSON and does NOT consume markdown notice
+  writeFileSync(
+    join(fakePluginRoot, 'plugin.json'),
+    JSON.stringify({ name: 'project-threads', version: '1.3.0' }, null, 2),
+    'utf8',
+  );
+  writeFileSync(join(fakePluginRoot, 'mcp/server.mjs'), '// updated mcp/server.mjs v1.3.0\n', 'utf8');
+
+  const detailResp = await callRpc('tools/call', {
+    name: 'get_thread_detail',
+    arguments: { threadId: 'thr-001', workspacePath: repoDir, coordinatorId: 'coord-mcp-drift-1' },
+  });
+  const parsedDetailJson = JSON.parse(detailResp.result?.content?.[0]?.text || '{}');
+  assert.equal(parsedDetailJson.localId, 'thr-001');
+  assert.equal(detailResp.result?.structuredContent?.pluginDriftNotice, undefined);
+
+  // Next coordinator tool call triggers the new snapshot notice once
+  const coordDrifted2 = await callRpc('tools/call', {
+    name: 'init_project_coordinator',
+    arguments: { workspacePath: repoDir, conversationId: 'coord-mcp-drift-1' },
+  });
+  const text2 = coordDrifted2.result?.content?.[0]?.text || '';
+  assert.match(text2, /Plugin Version Drift/);
+  assert.match(text2, /started v1\.2\.0-rc\.1 -> disk v1\.3\.0/);
+  assert.equal(coordDrifted2.result?.structuredContent?.pluginDriftNotice?.drifted, true);
+  assert.notEqual(coordDrifted2.result?.structuredContent?.pluginDriftNotice?.diskFingerprint, fp1);
+
+  // And deduplicates again immediately afterward
+  const listDedup2 = await callRpc('tools/call', {
+    name: 'list_threads',
+    arguments: { workspacePath: repoDir, coordinatorId: 'coord-mcp-drift-1' },
+  });
+  assert.equal(listDedup2.result?.structuredContent?.pluginDriftNotice, undefined);
+  assert.doesNotMatch(listDedup2.result?.content?.[0]?.text || '', /Plugin Version Drift/);
+
+  child.stdin.end();
+});
+
+test('Issue #18 static hygiene: 3-locale I18N keys, HTML/CSS board drift hooks, zero middle dots, zero native dialogs, and strict LF', () => {
+  const driftMjs = readFileSync(new URL('../lib/version-drift.mjs', import.meta.url), 'utf8');
+  const mainMjs = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
+  const mcpMjs = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
+  const indexHtml = readFileSync(new URL('../sidecars/threads/index.html', import.meta.url), 'utf8');
+  const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+
+  // HTML & CSS hooks
+  assert.match(indexHtml, /id="btn-board-drift-pill"/);
+  assert.match(indexHtml, /id="board-drift-banner"/);
+  assert.match(indexHtml, /id="btn-board-drift-details"/);
+  assert.match(indexHtml, /id="btn-board-drift-collapse"/);
+  assert.match(themeCss, /\.board-drift-pill\s*\{/);
+  assert.match(themeCss, /\.board-drift-banner\s*\{/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\s+\.board-drift-banner/);
+  assert.match(themeCss, /\.settings-update-dot\.is-warn\s*\{/);
+
+  // Backend & MCP integration
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(mainMjs, /['"]version_drift_details['"]/);
+  assert.match(mainMjs, /createDriftMonitor/);
+  assert.match(mcpMjs, /createDriftMonitor/);
+  assert.match(mcpMjs, /maybeAttachDriftNotice/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
+
+  // Extract I18N and verify all Issue #18 keys in en / zh-CN / zh-TW with zero U+00B7
+  const i18nStart = appJs.indexOf('const I18N = {');
+  let depth = 0;
+  let inBrace = false;
+  let i18nEnd = -1;
+  for (let i = i18nStart; i < appJs.length; i++) {
+    if (appJs[i] === '{') {
+      depth++;
+      inBrace = true;
+    } else if (appJs[i] === '}') {
+      depth--;
+      if (inBrace && depth === 0) {
+        i18nEnd = i + 1;
+        break;
+      }
+    }
+  }
+  const ctx = {};
+  vm.runInNewContext(`${appJs.slice(i18nStart, i18nEnd)}; this.I18N = I18N;`, ctx);
+  const { I18N } = ctx;
+
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    for (const k of [
+      'settingsTipReloadRequired',
+      'boardDriftPillLabel',
+      'boardDriftPillTip',
+      'boardDriftDetailsBtn',
+      'boardDriftCollapseTip',
+    ]) {
+      const val = I18N[loc][k];
+      assert.equal(typeof val, 'string', `Missing I18N.${loc}.${k}`);
+      assert.ok(val.length > 0);
+      assert.equal(val.includes('\u00b7'), false, `I18N.${loc}.${k} must not contain U+00B7`);
+    }
+    const titleOut = I18N[loc].boardDriftBannerTitle({ kind: 'version_drifted' }, '');
+    const descOut = I18N[loc].boardDriftBannerDesc({
+      startedVersion: '1.2.0',
+      diskVersion: '1.3.0',
+      changedFiles: ['lib/store.mjs', 'mcp/server.mjs', 'sidecars/threads/app.js'],
+    });
+    const detailOut = I18N[loc].updateBackendMismatchBanner('1.2.0', '1.2.0', {
+      changedFiles: ['lib/store.mjs'],
+    });
+    for (const s of [titleOut, descOut, detailOut]) {
+      assert.ok(s.length > 0);
+      assert.equal(s.includes('\u00b7'), false, `Rendered ${loc} string must not contain U+00B7`);
+    }
+  }
+
+  for (const [name, content] of [
+    ['lib/version-drift.mjs', driftMjs],
+    ['sidecars/threads/main.mjs', mainMjs],
+    ['mcp/server.mjs', mcpMjs],
+    ['sidecars/threads/index.html', indexHtml],
+    ['sidecars/threads/theme.css', themeCss],
+    ['sidecars/threads/app.js', appJs],
+  ]) {
+    assert.equal(content.includes('\u00b7'), false, `${name} must not contain U+00B7`);
+  }
+
+  for (const rel of [
+    '../lib/version-drift.mjs',
+    '../sidecars/threads/main.mjs',
+    '../mcp/server.mjs',
+    '../tests/version-drift-banner.test.mjs',
+  ]) {
+    const raw = readFileSync(new URL(rel, import.meta.url));
+    assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must strictly use LF`);
+  }
+});

@@ -1678,8 +1678,8 @@ test('Bug #11: URI-safe normalizeKey/uriToPath, deleted worktree fallback, unrel
   const mainSource = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
   const hookSource = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
   const appSource = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
-  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*9\s*;/);
-  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*9\s*;/);
+  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
   assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
   assert.match(mainSource, /\/api\/thread_messages[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);
   assert.match(mainSource, /handleThreadSend[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);
@@ -1743,7 +1743,9 @@ test('Bug #11 Frontend: scope anti-mixing, scopeEpoch cancellation, interactive 
     'clearToast',
     'clearExpiredToastOnRecovery',
     'flashToast',
+    'computeInlineSubtitleParts',
     'computeInlineSubtitle',
+    'renderInlineSubtitleHtml',
   ];
   const extractedCode = fnNames.map((fn) => extractFunctionSource(appSource, fn)).join('\n');
 
@@ -1856,7 +1858,9 @@ test('Bug #11 Frontend: scope anti-mixing, scopeEpoch cancellation, interactive 
       pauseBoardToastTimer,
       resumeBoardToastTimer,
       clearExpiredToastOnRecovery,
+      computeInlineSubtitleParts,
       computeInlineSubtitle,
+      renderInlineSubtitleHtml,
       setState: (patch) => {
         if ('workspace' in patch) workspace = patch.workspace;
         if ('hostConvIdVal' in patch) hostConvIdVal = patch.hostConvIdVal;
@@ -1984,12 +1988,19 @@ test('Bug #11 Frontend: scope anti-mixing, scopeEpoch cancellation, interactive 
   const pureProjPayload = ctx.api.buildScopePayload({ coordinatorId: 'coord-p2' });
   assert.equal(pureProjPayload.conversationId, '', 'Must not send conflicting hostConvId when explicit coordinatorId targets another scope');
 
-  // 10. computeInlineSubtitle produces clean separator without middle dots
-  const subCommitBranch = ctx.api.computeInlineSubtitle({
+  // 10. computeInlineSubtitle & renderInlineSubtitleHtml produce clean structured fragments without ASCII pipe or middle dots
+  const commitBranchThread = {
     bucket: 'idle',
     branch: 'thread/thr-083-fix',
     git: { aheadCount: 2, dirtyCount: 0, merged: false },
-  });
-  assert.equal(subCommitBranch, '+2 次提交 | thread/thr-083-fix');
-  assert.equal(subCommitBranch.includes('·'), false);
+  };
+  const subCommitBranch = ctx.api.computeInlineSubtitle(commitBranchThread);
+  assert.equal(subCommitBranch, '+2 次提交，thread/thr-083-fix');
+  assert.equal(subCommitBranch.includes(' | '), false);
+  assert.equal(subCommitBranch.includes('\u00B7'), false);
+  const subCommitBranchHtml = ctx.api.renderInlineSubtitleHtml(commitBranchThread);
+  assert.match(subCommitBranchHtml, /class="sub-frag is-commits"/);
+  assert.match(subCommitBranchHtml, /class="sub-frag is-branch"/);
+  assert.equal(subCommitBranchHtml.includes(' | '), false);
+  assert.equal(subCommitBranchHtml.includes('\u00B7'), false);
 });

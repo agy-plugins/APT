@@ -4,9 +4,23 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 9;
+  const EXPECTED_SERVER_API_REVISION = 15;
+  const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
+  const THREAD_HISTORY_PAGE_SIZE = 40;
+  const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
+  const HOST_MAIN_WINDOW_COMMAND_NAMES = new Set([
+    'compact',
+    'goal',
+    'schedule',
+    'browser',
+    'plan',
+    'grill-me',
+    'teamwork',
+    'learn',
+    'boost',
+  ]);
   const API_READ_TIMEOUT_MS = 10_000;
   const API_WRITE_TIMEOUT_MS = 12_000;
   const API_UPDATE_TIMEOUT_MS = 30_000;
@@ -89,12 +103,19 @@
       kickerCoord: 'COORDINATOR',
       kickerProject: 'PROJECT',
       defaultProjTitle: 'Current Project',
+      triageStats: {
+        waiting: 'waiting on you',
+        working: 'running',
+        idle: 'ready',
+        empty: 'No active threads yet',
+        joinSep: ', ',
+      },
       triageSummary: (w, r, i) => {
         const parts = [];
         if (w > 0) parts.push(`${w} waiting on you`);
         if (r > 0) parts.push(`${r} running`);
         if (i > 0) parts.push(`${i} ready`);
-        return parts.length ? parts.join(' | ') : 'No active threads yet';
+        return parts.length ? parts.join(', ') : 'No active threads yet';
       },
       sortPriority: 'Status',
       sortRecent: 'Recent',
@@ -116,7 +137,10 @@
       subheadRecent: (n) => `RECENT ${n}`,
       subheadArchived: (n) => `ARCHIVED ${n}`,
       subWaitingConfirm: 'Needs your confirmation',
-      subWaitingReview: 'Completed | ready for your review',
+      subWaitingReview: 'Completed, ready for your review',
+      subWaitingReviewPrimary: 'Completed',
+      subWaitingReviewAction: 'ready for your review',
+      inlineMetaJoinSep: ', ',
       subWorkingDefault: 'Working on task…',
       subSyncedCoord: 'Synced to coordinator',
       subIdleReady: 'Ready',
@@ -164,12 +188,12 @@
       copiedCode: 'Copied',
       copyBtn: 'Copy',
       archivedToast: 'Archived',
-      archivedWtAndBranchToast: 'Archived | worktree & branch removed',
-      archivedWtToast: 'Archived | worktree removed',
-      archivedPrunedToast: 'Archived | stale worktree pruned',
-      archivedKeptDirtyToast: 'Archived | kept worktree (uncommitted changes)',
-      archivedKeptUnmergedToast: 'Archived | kept worktree (unmerged commits)',
-      archivedWtErrToast: (e) => `Archived | worktree kept (${e})`,
+      archivedWtAndBranchToast: 'Archived — worktree & branch removed',
+      archivedWtToast: 'Archived — worktree removed',
+      archivedPrunedToast: 'Archived — stale worktree pruned',
+      archivedKeptDirtyToast: 'Archived — kept worktree (uncommitted changes)',
+      archivedKeptUnmergedToast: 'Archived — kept worktree (unmerged commits)',
+      archivedWtErrToast: (e) => `Archived — worktree kept (${e})`,
       archiveErrToast: 'Archive failed',
       toastCloseTip: 'Dismiss notification',
       toastExpandTip: 'Click to view full message',
@@ -194,7 +218,7 @@
       modalForceWtOpt:
         'Force remove dirty/unmerged worktree (discards uncommitted changes & unmerged branch)',
       modalStatusClean: 'Clean & merged',
-      modalStatusCherryPicked: 'Clean | cherry-picked',
+      modalStatusCherryPicked: 'Clean, cherry-picked',
       modalStatusMissing: 'Directory missing (will prune stale entry)',
       modalWarnDirtyUnmerged: (dirtyCount, aheadCount) => {
         const parts = [];
@@ -210,6 +234,18 @@
       emptyThreadsBody:
         'Ask the Coordinator in the main chat to dispatch tasks in parallel, or click "+ New" above.',
       emptyArchived: 'No archived threads.',
+      archivedFilterLabel: 'Filter archived threads',
+      archivedFilterAll: 'All',
+      archivedFilterPendingWt: 'Pending Worktree',
+      archivedFilterAllTip: (n) => `Show all ${n} archived ${n === 1 ? 'thread' : 'threads'}`,
+      archivedFilterPendingTip: (k) =>
+        k > 0
+          ? `Show ${k} archived ${k === 1 ? 'thread' : 'threads'} with leftover worktrees pending cleanup`
+          : 'No archived threads with pending worktree cleanup',
+      emptyArchivedPendingWt: 'No pending worktrees to clean up.',
+      loadingArchived: 'Loading archived threads…',
+      loadEarlierMessages: (remaining, batch) =>
+        `Load earlier messages (${batch} of ${remaining} hidden)`,
       emptyWt: 'No isolated Git worktrees active.',
       fTitle: 'Thread title',
       fTitlePh: 'e.g., Fix OAuth token refresh race',
@@ -270,6 +306,7 @@
       waking: 'Waking background thread…',
       thinkingOnly: 'Thinking',
       thinkingLive: 'Thinking…',
+      taskResultFallbackTitle: 'Background task finished',
       traceSummary: (total, parts) =>
         `${total} step${total === 1 ? '' : 's'} (${parts.join(' / ')})`,
       traceCat: {
@@ -280,14 +317,48 @@
         mcp: 'mcp',
         tool: 'tool',
       },
-      composerPh: 'Ask anything, @ to mention, / for actions',
+      composerPh: 'Ask anything, / for skills & commands (Enter to send)…',
+      slashBtnTip: 'Insert / for skills & commands',
+      slashMenuLoading: 'Loading skills & commands…',
+      slashMenuEmpty: 'No matching skills or commands',
+      slashGroupSkills: 'Skills',
+      slashGroupHost: 'Main Window Commands',
+      slashHostBadge: 'Main Window',
+      slashHostBadgeTip: 'Runs in the main Antigravity window',
+      slashSkillChipLabel: 'Skill',
+      slashSkillClearTip: 'Clear selected skill',
+      slashHostPopoutToast: (cmd) =>
+        `Copied ${cmd} — switched to main window, paste & send there`,
+      slashHostCopiedToast: (cmd) => `Copied ${cmd} — paste & send in the main window`,
+      slashHostBannerTitle: (cmd) => `${cmd} requires the main window`,
+      slashHostBannerDesc:
+        'Inline preview cannot trigger host client commands directly. Copy and switch to the main window to run it.',
+      slashHostBannerSwitchBtn: 'Copy & Open Main Window',
+      slashHostBannerSendPlainBtn: 'Send as Plain Text',
+      slashHostBannerCancelBtn: 'Dismiss',
+      slashSourceLabels: {
+        workspace: 'Workspace',
+        plugin: 'Plugin',
+        global: 'Global',
+        builtin: 'Built-in',
+        host: 'Main Window',
+      },
+      slashSendInvalidActionErr:
+        'Sidecar backend response missing send confirmation. Reload the plugin or window and retry.',
       modelSwitchTip: 'Switch model for next message',
       modelPendingTip: 'Pending — applies on next message',
+      modelPendingPillTag: 'Next msg',
+      modelPendingBannerFull: (live, next) => `Current ${live} -> Next msg uses ${next}`,
+      modelPendingBannerCompact: (next) => `Next msg -> ${next}`,
+      modelResetBtn: 'Revert',
+      modelResetAria: (live) => (live ? `Revert to current model (${live})` : 'Revert to current model'),
       modelMenuTitle: 'Model',
       modelEffortTitle: 'Thinking Effort',
       modelBack: 'Back',
       modelRunningHint: 'Thread is running — new model applies on your next message',
       modelNextMsgHint: 'Applies on your next message',
+      modelMenuCurrentBadge: 'Current',
+      modelMenuNextBadge: 'Next',
       modelLoading: 'Loading models…',
       modelEmpty: 'Live model catalog unavailable',
       modelDefaultBadge: 'Default',
@@ -308,7 +379,44 @@
       settingsTitle: 'Settings',
       settingsTipWithUpdate: (ver) =>
         ver ? `Settings — Update available (v${ver})` : 'Settings — Update available',
-      settingsTipReloadRequired: 'Settings — Reload plugin to take effect',
+      settingsTipReloadRequired: 'Settings — Reload plugin to apply updates',
+      boardDriftPillLabel: 'Reload',
+      boardDriftPillTip: 'Plugin updated on disk. Click to expand reload instructions.',
+      boardDriftDetailsBtn: 'Details',
+      boardDriftCollapseTip: 'Collapse to header badge',
+      boardDriftBannerTitle: (mismatch, appliedVer) =>
+        appliedVer
+          ? `Updated to v${appliedVer} — reload required`
+          : mismatch?.kind === 'stale_backend'
+            ? 'Sidecar backend outdated — reload required'
+            : mismatch?.reason === 'applied_update'
+              ? 'Plugin update applied — reload required'
+              : 'Plugin files updated — reload required',
+      boardDriftBannerDesc: (mismatch) => {
+        const parts = [];
+        if (
+          mismatch?.startedVersion &&
+          mismatch?.diskVersion &&
+          mismatch.startedVersion !== mismatch.diskVersion
+        ) {
+          parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        if (mismatch?.appliedBranchTransition) {
+          parts.push(`branch: ${mismatch.appliedBranchTransition}`);
+        }
+        const files = Array.isArray(mismatch?.changedFiles)
+          ? mismatch.changedFiles.filter(Boolean)
+          : [];
+        if (files.length > 0) {
+          const preview =
+            files.slice(0, 2).join(', ') +
+            (files.length > 2 ? ` (+${files.length - 2})` : '');
+          parts.push(preview);
+        }
+        const guide =
+          'Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.';
+        return parts.length > 0 ? `${parts.join('; ')} — ${guide}` : guide;
+      },
       updateHdr: 'Version & Updates',
       updateInstallGit: 'Git Install',
       updateInstallRelease: 'Release Package',
@@ -361,10 +469,22 @@
       updateBadgeReloadRequired: 'Reload required',
       updateChannelMismatchHint:
         'Channel status is unavailable until the outdated sidecar backend process is reloaded.',
-      updateBackendMismatchBanner: (startedVer, diskVer) =>
-        startedVer && diskVer && startedVer !== diskVer
-          ? `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer}). Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`
-          : 'Sidecar backend process is behind the current UI version. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.',
+      updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        const files = Array.isArray(detail?.changedFiles)
+          ? detail.changedFiles.filter(Boolean)
+          : [];
+        const filesPreview =
+          files.length > 0
+            ? ` (${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''})`
+            : '';
+        if (startedVer && diskVer && startedVer !== diskVer) {
+          return `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer})${filesPreview}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+        }
+        if (filesPreview) {
+          return `Core plugin modules updated on disk${filesPreview} while the sidecar backend is still running cached startup code. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+        }
+        return 'Sidecar backend process is behind the current UI version. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+      },
       settingsBack: 'Back',
       settingsScopeGlobal: 'Global',
       settingsScopeProject: 'This Project',
@@ -410,6 +530,9 @@
       usageCompactLine: 'Compact line',
       usageCompacts: (n) => `${n} ${n === 1 ? 'compact' : 'compacts'}`,
       usageDetailTip: (inp, out, cache) => `Input ${inp} | Output ${out} | Cache ${cache}`,
+      usageDurationLabel: 'Runtime',
+      usageDurationTip: ({ total, turn, turns, created }) =>
+        `Total ${total} | Current turn ${turn} | ${turns} ${turns === 1 ? 'turn' : 'turns'}${created ? ` | Created ${created}` : ''}`,
       decisionsTitle: 'Pending Decisions',
       decisionBadge: 'Decision',
       decisionAutoTag: 'Auto hint',
@@ -484,22 +607,32 @@
       },
       memMigrateTitle: 'Upgrade flat memory to two-tier knowledge',
       memMigrateDesc: (lines, legacyId) =>
-        `project-memory.md has grown to ${lines} lines with no topic files yet. Split it semantically via Coordinator or losslessly archive it into "${legacyId}".`,
+        `project-memory.md has grown to ${lines} lines with no topic files yet. Let the Coordinator split it with AI, or create a zero-token local backup in "${legacyId}" and reset the thin index.`,
       memMigrateSplitBtn: 'Ask Coordinator to Split',
-      memMigrateArchiveBtn: (legacyId) => `Archive to ${legacyId}`,
+      memMigrateArchiveBtn: (legacyId) => `Local Backup to ${legacyId}`,
       memModalDelTitle: 'Delete knowledge topic',
       memModalDelWarn: (id) =>
         `Permanently remove .agents/memory/${id}.md, remove its row from the thin index table, and clean it from active worktrees.`,
       memModalDelConfirm: 'Delete topic',
-      memModalArchiveTitle: 'Archive flat memory to legacy topic',
+      memModalArchiveTitle: 'Local backup to legacy topic & reset index',
       memModalArchiveWarn: (legacyId) =>
-        `Your full current project-memory.md will be saved intact to .agents/memory/${legacyId}.md first (zero data loss, never overwrites existing topics), then project-memory.md will be reset to a lean thin index linking to it.`,
-      memModalArchiveConfirm: 'Archive & Rebuild Index',
+        `Local-only, zero-token backup: your full current project-memory.md will be saved intact to .agents/memory/${legacyId}.md (never overwrites existing topics) and project-memory.md will be reset to a blank thin index template. This action does NOT call AI to split modules. For AI-powered semantic splitting, choose "Ask Coordinator to Split" instead, or click "Split with AI" on the ${legacyId} topic card after archiving.`,
+      memModalArchiveConfirm: 'Backup Locally & Reset',
       memModalSplitTitle: 'Ask Coordinator to split memory',
       memModalSplitWarn:
         'Sends a structured refactoring instruction to the active Project Coordinator to split project-memory.md into semantic topic files and tighten the thin index.',
       memModalSplitConfirm: 'Send to Coordinator',
-      memArchiveSuccessToast: (id) => `Archived full memory to ${id} & rebuilt thin index`,
+      memLegacySplitBtn: 'Split with AI',
+      memLegacySplitBtnTip: (id) =>
+        `Send a structured instruction to the Coordinator to split ${id} into semantic topics and clean it up`,
+      memModalLegacySplitTitle: 'Split legacy archive with AI',
+      memModalLegacySplitWarn: (id) =>
+        `Sends a structured instruction to the active Coordinator to read .agents/memory/${id}.md, decompose it into modular topic files, refine the thin index (<= 60 lines / ~4KB), verify zero omissions, and delete ${id}.md automatically.`,
+      memModalLegacySplitConfirm: 'Send to Coordinator',
+      memLegacySplitSentToast: (id) => `Sent AI split request for "${id}" to Coordinator`,
+      memLegacySplitNeedCoordErr: 'Bind an active Coordinator conversation first before splitting with AI.',
+      memLegacySplitUnsupportedErr: 'AI splitting for legacy topics requires reloading the Sidecar service.',
+      memArchiveSuccessToast: (id) => `Backed up full memory locally to ${id} & reset thin index`,
       memSplitSentToast: 'Sent semantic split request to Coordinator',
       memMigrateErrToast: 'Memory upgrade failed',
       decisionAutoStallTitle: 'Thread appears stalled',
@@ -568,13 +701,115 @@
       wdResetToast: 'Watchdog settings reset to defaults',
       wdClearedProjToast: 'Cleared project watchdog override',
       wdSaveErr: 'Failed to save watchdog settings',
+      wdMetaParts: (source, lastPatrol, stalledCount, intervalSec = 30) => {
+        const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
+        const items = [
+          { kind: 'source', text: String(source || '') },
+          { kind: 'interval', text: `Every ${sec}s` },
+          { kind: 'patrol', text: `Last patrol: ${lastPatrol}` },
+        ];
+        if (stalledCount > 0) items.push({ kind: 'stalled', text: `Stalled: ${stalledCount}` });
+        return items.filter((item) => item.text);
+      },
       wdMetaLine: (source, lastPatrol, stalledCount, intervalSec = 30) => {
         const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
-        return `${source} | Every ${sec}s | Last patrol: ${lastPatrol}${stalledCount > 0 ? ` | Stalled: ${stalledCount}` : ''}`;
+        return `${source}, Every ${sec}s, Last patrol: ${lastPatrol}${stalledCount > 0 ? `, Stalled: ${stalledCount}` : ''}`;
       },
       wdSourceProject: 'Project override',
       wdSourceGlobal: 'Global defaults',
       wdNeverPatrolled: 'not yet patrolled',
+      batchArchiveBtnCount: (k) => `Archive Ready (${k})`,
+      batchArchiveBtnEmpty: 'Archive Ready',
+      batchArchiveReadyTip: (k, ids) =>
+        `Ask Coordinator to batch archive ${k} clean, merged Worktree${k === 1 ? '' : 's'}${ids ? ` (${ids})` : ''}`,
+      batchArchiveEmptyTip: 'No clean, merged Worktrees ready to archive',
+      batchArchiveNoCoordTip: 'Bind a Project Coordinator first to batch archive worktrees',
+      batchArchiveUnsupportedTip: 'Reload plugin or Antigravity window to enable batch archiving',
+      batchArchiveUnsupportedErr:
+        'Sidecar backend is outdated (missing batch worktree archive route). Toggle "project-threads" off and back on, or reload the Antigravity window.',
+      batchArchiveModalTitle: 'Batch Archive Ready Worktrees',
+      batchArchiveModalHeadline: (k) =>
+        `Detected ${k} clean, merged Worktree${k === 1 ? '' : 's'} ready for Coordinator to archive:`,
+      batchArchiveModalSafePill: 'Clean & merged only',
+      batchArchiveModalNotice:
+        'Safety guarantee: Worktrees that are running, have uncommitted changes, or have unmerged commits will NOT be touched. The backend re-verifies clean & merged status before instructing Coordinator to archive each Worktree and delete its branch.',
+      batchArchiveModalConfirm: (k) => `Archive via Coordinator (${k})`,
+      batchArchiveModalWorking: 'Notifying Coordinator…',
+      batchArchiveSentToast: (k) =>
+        `Notified Coordinator to archive ${k} ready Worktree${k === 1 ? '' : 's'}`,
+      batchArchiveErrToast: 'Failed to request batch worktree archive',
+      fEngineLabel: 'Execution engine',
+      fEngineAgy: 'Antigravity',
+      fEngineCodex: 'Codex CLI',
+      codexBadgeLabel: 'Codex',
+      codexRoleLabel: 'Codex CLI',
+      codexHdr: 'Codex CLI Execution Engine',
+      codexBadgeReady: 'Ready',
+      codexBadgeUnauth: 'Login needed',
+      codexBadgeMissing: 'Not installed',
+      codexBadgeReload: 'Reload required',
+      codexCliLabel: 'CLI',
+      codexAuthLabel: 'Auth',
+      codexBinMissing: 'Codex CLI not detected',
+      codexAuthOk: (mode) => (mode ? `Authenticated (${mode})` : 'Authenticated'),
+      codexAuthMissing: 'Not logged in — run `codex login` in your terminal',
+      codexPathLabel: 'Binary path override (optional)',
+      codexPathPh: 'Auto-detect codex / PATH / npm shim',
+      codexPathDesc:
+        'Leave empty to auto-detect configured path, PATH, npm global shim, or desktop bundle; no shell execution is ever used.',
+      codexDefaultEnginesLabel: 'Default Execution Engine per Mode',
+      codexEngWorktree: 'Worktree',
+      codexEngReadOnly: 'Read-only',
+      codexEngReview: 'Review',
+      codexEngFollowGlobal: (eng) => `Follow Global (${eng})`,
+      codexDefaultModelGrp: 'Default Codex Model & Reasoning Effort',
+      codexDefaultModelAuto: (lbl) => (lbl ? `Follow Codex config (${lbl})` : 'Follow Codex config.toml'),
+      codexEffortFollowConfig: 'Auto (model default)',
+      codexDefaultModelDesc:
+        'Populated offline from $CODEX_HOME/models_cache.json & config.toml (zero paid API calls).',
+      codexSandboxGrp: 'Worktree Sandbox Policy',
+      codexSandboxFollow: (sb) => `Follow Global (${sb})`,
+      codexSandboxWorkspace: 'workspace-write',
+      codexSandboxDanger: 'danger-full-access',
+      codexSandboxDesc:
+        'Worktree threads default to workspace-write (never). Read-only and Code Review Codex threads always remain fixed read-only.',
+      codexSaveBtn: 'Save Codex Settings',
+      codexSavingBtn: 'Saving…',
+      codexResetGlobalBtn: 'Reset',
+      codexResetProjectBtn: 'Clear Project Override',
+      codexInstallBtn: 'One-Click Install',
+      codexCopyLoginBtn: 'Copy `codex login`',
+      codexCopiedCmdToast: 'Command copied to clipboard',
+      codexSettingsBtn: 'Codex Settings',
+      codexDrawerMissingWarn:
+        'Codex CLI was not found on this host. Click One-Click Install or configure a path in Settings.',
+      codexDrawerUnauthWarn:
+        'Codex CLI is installed, but not logged in. Run `codex login` in your terminal before running tasks.',
+      codexUnsupportedHint:
+        'The running Sidecar backend predates Codex CLI support. Reload the window to enable Codex execution.',
+      codexSavedToast: 'Codex settings saved',
+      codexResetToast: 'Codex settings reset to defaults',
+      codexClearedProjToast: 'Cleared project Codex overrides',
+      codexSaveErr: 'Failed to save Codex settings',
+      codexDangerModalTitle: 'Enable Full Host Access (danger-full-access)?',
+      codexDangerModalWarn:
+        'Warning: danger-full-access removes Codex workspace sandbox isolation and allows unrestricted filesystem and command execution on your machine. Use workspace-write unless a task explicitly needs host-wide access.',
+      codexDangerModalConfirm: 'Enable danger-full-access',
+      codexInstallModalTitle: 'Install Codex CLI (@openai/codex)',
+      codexInstallModalInfo: (cmd) =>
+        `Runs fixed safe command without shell interpolation: ${cmd}`,
+      codexInstallModalConfirm: 'Install Now',
+      codexInstallWorking: 'Installing…',
+      codexInstallSuccessToast: 'Codex CLI installed successfully',
+      codexInstallNeedsLoginToast: 'Codex CLI installed; run `codex login` in terminal to sign in',
+      codexInstallStalePathWarn: (p) =>
+        `Codex CLI was installed on PATH, but custom path "${p}" is missing; clear Binary path override in Settings.`,
+      codexInstallNoNpmErr:
+        'npm was not found on this host. Install Node.js (nodejs.org) first, then run npm install -g @openai/codex.',
+      codexInstallInvalidActionErr:
+        'Installation aborted: backend did not confirm action="codex_install".',
+      codexCopyBtn: 'Copy command',
+      codexCopyDoneBtn: 'Copied',
     },
 
     'zh-CN': {
@@ -627,12 +862,19 @@
       kickerCoord: '总控会话',
       kickerProject: '当前项目',
       defaultProjTitle: '当前项目',
+      triageStats: {
+        waiting: '个待你确认',
+        working: '个执行中',
+        idle: '个已就绪',
+        empty: '当前暂无活跃线程',
+        joinSep: '，',
+      },
       triageSummary: (w, r, i) => {
         const parts = [];
         if (w > 0) parts.push(`${w} 个待你确认`);
         if (r > 0) parts.push(`${r} 个执行中`);
         if (i > 0) parts.push(`${i} 个已就绪`);
-        return parts.length ? parts.join(' | ') : '当前暂无活跃线程';
+        return parts.length ? parts.join('，') : '当前暂无活跃线程';
       },
       sortPriority: '按状态',
       sortRecent: '按最新',
@@ -653,7 +895,10 @@
       subheadRecent: (n) => `最近活跃 ${n}`,
       subheadArchived: (n) => `已归档 ${n}`,
       subWaitingConfirm: '等待你确认方案或结果',
-      subWaitingReview: '已完成 | 待你审阅',
+      subWaitingReview: '已完成，待你审阅',
+      subWaitingReviewPrimary: '已完成',
+      subWaitingReviewAction: '待你审阅',
+      inlineMetaJoinSep: '，',
       subWorkingDefault: '正在分析与处理…',
       subSyncedCoord: '已同步至总控',
       subIdleReady: '已就绪',
@@ -701,12 +946,12 @@
       copiedCode: '已复制',
       copyBtn: '复制',
       archivedToast: '已归档',
-      archivedWtAndBranchToast: '已归档 | 已清理 Worktree 及分支',
-      archivedWtToast: '已归档 | 已清理 Worktree',
-      archivedPrunedToast: '已归档 | 已清理失效 Worktree 记录',
-      archivedKeptDirtyToast: '已归档 | 保留 Worktree（存在未提交修改）',
-      archivedKeptUnmergedToast: '已归档 | 保留 Worktree（存在未合并提交）',
-      archivedWtErrToast: (e) => `已归档 | Worktree 未移除（${e}）`,
+      archivedWtAndBranchToast: '已归档，已清理 Worktree 及分支',
+      archivedWtToast: '已归档，已清理 Worktree',
+      archivedPrunedToast: '已归档，已清理失效 Worktree 记录',
+      archivedKeptDirtyToast: '已归档，保留 Worktree（存在未提交修改）',
+      archivedKeptUnmergedToast: '已归档，保留 Worktree（存在未合并提交）',
+      archivedWtErrToast: (e) => `已归档，Worktree 未移除（${e}）`,
       archiveErrToast: '归档失败',
       toastCloseTip: '关闭提示',
       toastExpandTip: '点击查看完整信息',
@@ -730,7 +975,7 @@
       modalDelBranchOpt: '同时删除关联的线程 Git 分支',
       modalForceWtOpt: '强制删除未提交或未合并的 Worktree（将丢弃未提交改动与未合并分支）',
       modalStatusClean: '干净且已合并',
-      modalStatusCherryPicked: '干净 | 已 cherry-pick 合入',
+      modalStatusCherryPicked: '干净且已 cherry-pick 合入',
       modalStatusMissing: '目录已不存在（将自动清理残留记录）',
       modalWarnDirtyUnmerged: (dirtyCount, aheadCount) => {
         const parts = [];
@@ -742,6 +987,18 @@
       emptyThreadsBody:
         '在中央总控会话直接派发并行任务，或点击右上角「+ 新建」手动创建。',
       emptyArchived: '暂无已归档线程。',
+      archivedFilterLabel: '筛选已归档线程',
+      archivedFilterAll: '全部',
+      archivedFilterPendingWt: '待清理 Worktree',
+      archivedFilterAllTip: (n) => `显示全部 ${n} 条已归档线程`,
+      archivedFilterPendingTip: (k) =>
+        k > 0
+          ? `仅显示仍挂有待清理 Worktree 的 ${k} 条已归档线程`
+          : '当前没有仍挂有待清理 Worktree 的已归档线程',
+      emptyArchivedPendingWt: '当前暂无待清理的 Worktree。',
+      loadingArchived: '正在加载已归档线程…',
+      loadEarlierMessages: (remaining, batch) =>
+        `加载更早记录（再加载 ${batch} 条，剩余 ${remaining} 条）`,
       emptyWt: '当前暂无独立 Git Worktree 目录。',
       fTitle: '线程标题',
       fTitlePh: '例如：排查提前建单未触发自动清关的前置条件',
@@ -802,6 +1059,7 @@
       waking: '正在唤醒后台线程…',
       thinkingOnly: '思考过程',
       thinkingLive: '正在思考…',
+      taskResultFallbackTitle: '后台任务已完成',
       traceSummary: (total, parts) => `已执行 ${total} 步（${parts.join(' / ')}）`,
       traceCat: {
         read: '读取',
@@ -811,14 +1069,47 @@
         mcp: '服务',
         tool: '工具',
       },
-      composerPh: '输入追问或补充指令（Enter 发送）…',
+      composerPh: '输入追问或补充指令，输入 / 唤出指令与 Skill（Enter 发送）…',
+      slashBtnTip: '点击插入 / 唤出指令与 Skill',
+      slashMenuLoading: '正在扫描可用指令与 Skill…',
+      slashMenuEmpty: '未找到匹配的指令或 Skill',
+      slashGroupSkills: '可用 Skills',
+      slashGroupHost: '主窗口命令（需在主窗口执行）',
+      slashHostBadge: '主窗口',
+      slashHostBadgeTip: '此命令需在左侧主窗口原生输入框执行',
+      slashSkillChipLabel: '已激活 Skill',
+      slashSkillClearTip: '取消已选 Skill',
+      slashHostPopoutToast: (cmd) => `已复制 ${cmd} 并切至主窗口，请在主输入框粘贴发送`,
+      slashHostCopiedToast: (cmd) => `已复制 ${cmd}，请在主窗口粘贴执行`,
+      slashHostBannerTitle: (cmd) => `${cmd} 为主窗口专属命令`,
+      slashHostBannerDesc:
+        '内联预览无法直接触发宿主系统行为。建议复制后切至主窗口主输入框执行。',
+      slashHostBannerSwitchBtn: '复制并切至主窗口',
+      slashHostBannerSendPlainBtn: '仍作为纯文本发送',
+      slashHostBannerCancelBtn: '取消',
+      slashSourceLabels: {
+        workspace: '工作区',
+        plugin: '插件',
+        global: '全局',
+        builtin: '内置',
+        host: '主窗口',
+      },
+      slashSendInvalidActionErr:
+        'Sidecar 后端响应缺少发送确认，请在插件管理器重载 project-threads 或重载窗口。',
       modelSwitchTip: '切换下条消息使用的模型',
       modelPendingTip: '已选待生效 — 将在下条消息应用',
+      modelPendingPillTag: '下条生效',
+      modelPendingBannerFull: (live, next) => `当前 ${live} -> 下条消息将使用 ${next}`,
+      modelPendingBannerCompact: (next) => `下条生效 -> ${next}`,
+      modelResetBtn: '还原',
+      modelResetAria: (live) => (live ? `还原为当前模型 (${live})` : '还原为当前模型'),
       modelMenuTitle: '模型',
       modelEffortTitle: '思考深度',
       modelBack: '返回',
       modelRunningHint: '线程正在运行 — 新模型将在下条消息生效',
       modelNextMsgHint: '将在下条消息生效',
+      modelMenuCurrentBadge: '当前',
+      modelMenuNextBadge: '下条',
       modelLoading: '正在加载模型列表…',
       modelEmpty: '暂无法获取实时模型列表',
       modelDefaultBadge: '默认',
@@ -843,7 +1134,44 @@
       settingsTitle: '设置',
       settingsTipWithUpdate: (ver) =>
         ver ? `设置 — 有新版本可用 (v${ver})` : '设置 — 有新版本可用',
-      settingsTipReloadRequired: '设置 — 请重载插件生效',
+      settingsTipReloadRequired: '设置 — 插件已更新，请重载生效',
+      boardDriftPillLabel: '需重载',
+      boardDriftPillTip: '检测到插件代码已更新，点击展开重载指引',
+      boardDriftDetailsBtn: '查看详情',
+      boardDriftCollapseTip: '收起为顶栏徽章',
+      boardDriftBannerTitle: (mismatch, appliedVer) =>
+        appliedVer
+          ? `已更新至 v${appliedVer}，请重载插件以生效`
+          : mismatch?.kind === 'stale_backend'
+            ? '侧边栏后端版本滞后，请重载插件'
+            : mismatch?.reason === 'applied_update'
+              ? '已应用插件更新，请重载以生效'
+              : '检测到插件版本漂移，请重载以生效',
+      boardDriftBannerDesc: (mismatch) => {
+        const parts = [];
+        if (
+          mismatch?.startedVersion &&
+          mismatch?.diskVersion &&
+          mismatch.startedVersion !== mismatch.diskVersion
+        ) {
+          parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        if (mismatch?.appliedBranchTransition) {
+          parts.push(`分支 ${mismatch.appliedBranchTransition}`);
+        }
+        const files = Array.isArray(mismatch?.changedFiles)
+          ? mismatch.changedFiles.filter(Boolean)
+          : [];
+        if (files.length > 0) {
+          const preview =
+            files.slice(0, 2).join(', ') +
+            (files.length > 2 ? ` (+${files.length - 2})` : '');
+          parts.push(preview);
+        }
+        const guide =
+          '请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。';
+        return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
+      },
       updateHdr: '版本与更新',
       updateInstallGit: 'Git 安装',
       updateInstallRelease: '发行版安装',
@@ -896,10 +1224,22 @@
       updateBadgeReloadRequired: '需重载插件',
       updateChannelMismatchHint:
         '后端进程版本滞后，重载插件或窗口前暂无法确认当前渠道状态。',
-      updateBackendMismatchBanner: (startedVer, diskVer) =>
-        startedVer && diskVer && startedVer !== diskVer
-          ? `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`
-          : '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+      updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        const files = Array.isArray(detail?.changedFiles)
+          ? detail.changedFiles.filter(Boolean)
+          : [];
+        const filesPreview =
+          files.length > 0
+            ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
+            : '';
+        if (startedVer && diskVer && startedVer !== diskVer) {
+          return `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）${filesPreview}。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+        }
+        if (filesPreview) {
+          return `检测到磁盘核心模块已更新${filesPreview}，当前常驻后端仍运行启动时旧代码。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+        }
+        return '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+      },
       settingsBack: '返回',
       settingsScopeGlobal: '全局默认',
       settingsScopeProject: '当前项目',
@@ -945,6 +1285,9 @@
       usageCompactLine: '压缩线',
       usageCompacts: (n) => `${n} 次压缩`,
       usageDetailTip: (inp, out, cache) => `输入 ${inp} | 输出 ${out} | 缓存 ${cache}`,
+      usageDurationLabel: '耗时',
+      usageDurationTip: ({ total, turn, turns, created }) =>
+        `累计 ${total} | 本轮 ${turn} | 共 ${turns} 轮${created ? ` | 创建于 ${created}` : ''}`,
       decisionsTitle: '待决策',
       decisionBadge: '待决策',
       decisionAutoTag: '自动提示',
@@ -1019,22 +1362,32 @@
       },
       memMigrateTitle: '升级为双层知识库（无损）',
       memMigrateDesc: (lines, legacyId) =>
-        `当前 project-memory.md 已达 ${lines} 行且尚未拆分专题。可让总控按模块语义拆分，或先 100% 无损归档至「${legacyId}」专题。`,
+        `当前 project-memory.md 已达 ${lines} 行且尚未拆分专题。可发给总控按模块语义拆分，或先零 Token 纯本地备份至「${legacyId}」并重置为空白薄索引模板。`,
       memMigrateSplitBtn: '发给总控智能拆分',
-      memMigrateArchiveBtn: (legacyId) => `无损归档至 ${legacyId} 专题`,
+      memMigrateArchiveBtn: (legacyId) => `纯本地归档至 ${legacyId}`,
       memModalDelTitle: '删除知识专题',
       memModalDelWarn: (id) =>
         `将永久删除 .agents/memory/${id}.md，自动移除薄索引表中对应行，并同步清理活跃 Worktree 副本。`,
       memModalDelConfirm: '确认删除专题',
-      memModalArchiveTitle: '无损归档旧记忆至专题',
+      memModalArchiveTitle: '纯本地无损归档并重置薄索引',
       memModalArchiveWarn: (legacyId) =>
-        `系统会先将当前完整 project-memory.md 原样写入 .agents/memory/${legacyId}.md（不覆盖已有专题，100% 零丢失），校验落盘成功后再将 project-memory.md 重建为关联该专题的精简薄索引。`,
-      memModalArchiveConfirm: '归档并重建薄索引',
+        `纯本地零 Token 操作：系统会将当前完整 project-memory.md 原样无损备份至 .agents/memory/${legacyId}.md（绝不覆盖已有专题），并将 project-memory.md 重置为空白薄索引模板，不会调用 AI 按模块拆解专题。如需 AI 按模块语义提炼，请改选「发给总控智能拆分」，或在归档完成后点击 ${legacyId} 专题卡片上的「智能拆分」按钮。`,
+      memModalArchiveConfirm: '本地备份并重置模板',
       memModalSplitTitle: '发给总控智能拆分记忆',
       memModalSplitWarn:
         '将向当前活跃项目总控发送结构化整理指令，由总控按模块语义将超长 project-memory.md 拆分为专题文件并精简薄索引。',
       memModalSplitConfirm: '发送给总控',
-      memArchiveSuccessToast: (id) => `已无损归档至专题 ${id} 并重建薄索引`,
+      memLegacySplitBtn: '智能拆分',
+      memLegacySplitBtnTip: (id) =>
+        `发给总控将归档专题 ${id} 智能拆分为按需专题并自动清理旧归档`,
+      memModalLegacySplitTitle: '发给总控智能拆分归档专题',
+      memModalLegacySplitWarn: (id) =>
+        `将向当前活跃总控发送结构化整理指令：阅读 .agents/memory/${id}.md，按业务模块拆分为多个按需专题并精炼常驻薄索引（<= 60 行 / ~4KB），核验无信息遗漏后自动删除旧归档 ${id}.md。`,
+      memModalLegacySplitConfirm: '发给总控拆分',
+      memLegacySplitSentToast: (id) => `已向总控发送「${id}」智能拆分指令`,
+      memLegacySplitNeedCoordErr: '请先绑定当前项目的活跃总控会话，再执行智能拆分。',
+      memLegacySplitUnsupportedErr: '旧归档专题智能拆分需要重载 Sidecar 后台服务后方可使用。',
+      memArchiveSuccessToast: (id) => `已纯本地归档至 ${id} 并重置薄索引模板`,
       memSplitSentToast: '已向总控发送智能拆分指令',
       memMigrateErrToast: '记忆升级操作失败',
       decisionAutoStallTitle: '线程疑似停滞，待核查',
@@ -1103,13 +1456,114 @@
       wdResetToast: '已恢复看门狗默认配置',
       wdClearedProjToast: '已清除当前项目看门狗覆盖',
       wdSaveErr: '保存看门狗配置失败',
+      wdMetaParts: (source, lastPatrol, stalledCount, intervalSec = 30) => {
+        const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
+        const items = [
+          { kind: 'source', text: String(source || '') },
+          { kind: 'interval', text: `每 ${sec} 秒巡检` },
+          { kind: 'patrol', text: `上次巡检：${lastPatrol}` },
+        ];
+        if (stalledCount > 0) items.push({ kind: 'stalled', text: `疑似停滞：${stalledCount}` });
+        return items.filter((item) => item.text);
+      },
       wdMetaLine: (source, lastPatrol, stalledCount, intervalSec = 30) => {
         const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
-        return `${source} | 每 ${sec} 秒巡检 | 上次巡检：${lastPatrol}${stalledCount > 0 ? ` | 疑似停滞：${stalledCount}` : ''}`;
+        return `${source}，每 ${sec} 秒巡检，上次巡检：${lastPatrol}${stalledCount > 0 ? `，疑似停滞：${stalledCount}` : ''}`;
       },
       wdSourceProject: '当前项目覆盖',
       wdSourceGlobal: '全局默认',
       wdNeverPatrolled: '尚未巡检',
+      batchArchiveBtnCount: (k) => `一键归档 (${k})`,
+      batchArchiveBtnEmpty: '一键归档',
+      batchArchiveReadyTip: (k, ids) =>
+        `通知总控批量归档 ${k} 个已合入且干净的可归档 Worktree${ids ? `（${ids}）` : ''}`,
+      batchArchiveEmptyTip: '当前暂无已合入且干净的可归档 Worktree',
+      batchArchiveNoCoordTip: '请先绑定项目总控会话后再触发批量归档',
+      batchArchiveUnsupportedTip: '侧边栏后端版本过旧，请重载插件或窗口后再使用一键归档',
+      batchArchiveUnsupportedErr:
+        '当前常驻 Sidecar 后端版本滞后（缺少批量归档路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+      batchArchiveModalTitle: '批量归档可归档 Worktree',
+      batchArchiveModalHeadline: (k) =>
+        `已检测到 ${k} 个已合入且工作树干净的 Worktree，确认交由总控主会话批量归档清理：`,
+      batchArchiveModalSafePill: '仅清理干净且已合入',
+      batchArchiveModalNotice:
+        '安全保障：运行中、有未提交改动或仍有未合入提交的 Worktree 均不受影响；确认后服务端将再次实时核验干净与合入状态，并通知总控主会话逐一安全清理 Worktree 与分支。',
+      batchArchiveModalConfirm: (k) => `确认交由总控归档 (${k})`,
+      batchArchiveModalWorking: '通知总控中…',
+      batchArchiveSentToast: (k) => `已通知总控归档 ${k} 个可归档 Worktree`,
+      batchArchiveErrToast: '批量归档请求失败',
+      fEngineLabel: '执行引擎',
+      fEngineAgy: 'Antigravity',
+      fEngineCodex: 'Codex CLI',
+      codexBadgeLabel: 'Codex',
+      codexRoleLabel: 'Codex CLI',
+      codexHdr: 'Codex CLI 外部执行引擎',
+      codexBadgeReady: '已就绪',
+      codexBadgeUnauth: '需登录',
+      codexBadgeMissing: '未安装',
+      codexBadgeReload: '需重载',
+      codexCliLabel: '程序',
+      codexAuthLabel: '登录状态',
+      codexBinMissing: '未检测到 Codex CLI',
+      codexAuthOk: (mode) => (mode ? `已登录 (${mode})` : '已登录'),
+      codexAuthMissing: '尚未登录 — 请先在终端运行 `codex login`',
+      codexPathLabel: '自定义 CLI 路径覆写（可选）',
+      codexPathPh: '留空则自动探测 PATH / npm shim / 本地安装路径',
+      codexPathDesc:
+        '留空时按配置路径、PATH、npm 全局 shim（静态解析，禁用 shell 执行）与桌面端路径依次发现。',
+      codexDefaultEnginesLabel: '按线程类型配置默认执行引擎',
+      codexEngWorktree: '代码开发',
+      codexEngReadOnly: '只读排查',
+      codexEngReview: '代码审查',
+      codexEngFollowGlobal: (eng) => `跟随全局 (${eng})`,
+      codexDefaultModelGrp: '默认 Codex 模型与推理档位',
+      codexDefaultModelAuto: (lbl) => (lbl ? `跟随 Codex 配置 (${lbl})` : '跟随 Codex config.toml'),
+      codexEffortFollowConfig: '自动（按模型默认）',
+      codexDefaultModelDesc:
+        '完全离线读取 $CODEX_HOME/models_cache.json 与 config.toml，不发起任何计费调用。',
+      codexSandboxGrp: 'Worktree 沙盒策略',
+      codexSandboxFollow: (sb) => `跟随全局 (${sb})`,
+      codexSandboxWorkspace: 'workspace-write',
+      codexSandboxDanger: 'danger-full-access',
+      codexSandboxDesc:
+        '代码开发线程默认使用 workspace-write（全自动免审批）；只读排查与代码审查线程固定锁定为 read-only。',
+      codexSaveBtn: '保存 Codex 设置',
+      codexSavingBtn: '保存中…',
+      codexResetGlobalBtn: '恢复默认',
+      codexResetProjectBtn: '清除项目覆盖',
+      codexInstallBtn: '一键安装',
+      codexCopyLoginBtn: '复制 `codex login`',
+      codexCopiedCmdToast: '命令已复制到剪贴板',
+      codexSettingsBtn: '前往设置',
+      codexDrawerMissingWarn:
+        '当前主机未安装 Codex CLI。可点击「一键安装」自动配置，或在设置页填写本地可执行路径。',
+      codexDrawerUnauthWarn:
+        'Codex CLI 已安装但尚未登录。派发任务前请先在终端运行 `codex login`。',
+      codexUnsupportedHint:
+        '当前 Sidecar 后端版本尚未加载 Codex CLI 引擎能力，请重载窗口后再试。',
+      codexSavedToast: 'Codex 设置已保存',
+      codexResetToast: '已恢复 Codex 默认设置',
+      codexClearedProjToast: '已清除当前项目 Codex 覆盖',
+      codexSaveErr: '保存 Codex 设置失败',
+      codexDangerModalTitle: '确认开启高权限沙盒 (danger-full-access)？',
+      codexDangerModalWarn:
+        '风险提示：danger-full-access 会解除工作区写入隔离，允许 Codex 对本机文件系统和外部命令执行无沙盒保护的操作。仅在明确需要跨目录或无沙盒能力时启用，常规任务请使用 workspace-write。',
+      codexDangerModalConfirm: '确认开启高权限',
+      codexInstallModalTitle: '一键安装 Codex CLI (@openai/codex)',
+      codexInstallModalInfo: (cmd) =>
+        `将通过固定安全参数执行（禁用 shell 拼接）：${cmd}`,
+      codexInstallModalConfirm: '立即安装',
+      codexInstallWorking: '正在安装…',
+      codexInstallSuccessToast: 'Codex CLI 安装成功',
+      codexInstallNeedsLoginToast: '安装成功！请继续在终端运行 `codex login` 完成登录',
+      codexInstallStalePathWarn: (p) =>
+        `全局 Codex CLI 已安装，但设置的覆盖路径 "${p}" 不存在；请到设置中清空自定义路径。`,
+      codexInstallNoNpmErr:
+        '当前主机未检测到 npm。请先从官网安装 Node.js (nodejs.org)，再执行 npm install -g @openai/codex。',
+      codexInstallInvalidActionErr:
+        '安装异常：后端未返回预期的 action="codex_install" 校验标记。',
+      codexCopyBtn: '复制命令',
+      codexCopyDoneBtn: '已复制',
     },
 
     'zh-TW': {
@@ -1162,12 +1616,19 @@
       kickerCoord: '總控會話',
       kickerProject: '目前專案',
       defaultProjTitle: '目前專案',
+      triageStats: {
+        waiting: '個待你確認',
+        working: '個執行中',
+        idle: '個已就緒',
+        empty: '目前尚無活躍執行緒',
+        joinSep: '，',
+      },
       triageSummary: (w, r, i) => {
         const parts = [];
         if (w > 0) parts.push(`${w} 個待你確認`);
         if (r > 0) parts.push(`${r} 個執行中`);
         if (i > 0) parts.push(`${i} 個已就緒`);
-        return parts.length ? parts.join(' | ') : '目前尚無活躍執行緒';
+        return parts.length ? parts.join('，') : '目前尚無活躍執行緒';
       },
       sortPriority: '依狀態',
       sortRecent: '依最新',
@@ -1188,7 +1649,10 @@
       subheadRecent: (n) => `最近活躍 ${n}`,
       subheadArchived: (n) => `已封存 ${n}`,
       subWaitingConfirm: '等待你確認方案或結果',
-      subWaitingReview: '已完成 | 待你審閱',
+      subWaitingReview: '已完成，待你審閱',
+      subWaitingReviewPrimary: '已完成',
+      subWaitingReviewAction: '待你審閱',
+      inlineMetaJoinSep: '，',
       subWorkingDefault: '正在分析與處理…',
       subSyncedCoord: '已同步至總控',
       subIdleReady: '已就緒',
@@ -1236,12 +1700,12 @@
       copiedCode: '已複製',
       copyBtn: '複製',
       archivedToast: '已封存',
-      archivedWtAndBranchToast: '已封存 | 已清理 Worktree 及分支',
-      archivedWtToast: '已封存 | 已清理 Worktree',
-      archivedPrunedToast: '已封存 | 已清理失效 Worktree 記錄',
-      archivedKeptDirtyToast: '已封存 | 保留 Worktree（存在未提交修改）',
-      archivedKeptUnmergedToast: '已封存 | 保留 Worktree（存在未合併提交）',
-      archivedWtErrToast: (e) => `已封存 | Worktree 未移除（${e}）`,
+      archivedWtAndBranchToast: '已封存，已清理 Worktree 及分支',
+      archivedWtToast: '已封存，已清理 Worktree',
+      archivedPrunedToast: '已封存，已清理失效 Worktree 記錄',
+      archivedKeptDirtyToast: '已封存，保留 Worktree（存在未提交修改）',
+      archivedKeptUnmergedToast: '已封存，保留 Worktree（存在未合併提交）',
+      archivedWtErrToast: (e) => `已封存，Worktree 未移除（${e}）`,
       archiveErrToast: '封存失敗',
       toastCloseTip: '關閉提示',
       toastExpandTip: '點擊查看完整訊息',
@@ -1265,7 +1729,7 @@
       modalDelBranchOpt: '同時刪除關聯的執行緒 Git 分支',
       modalForceWtOpt: '強制刪除未提交或未合併的 Worktree（將捨棄未提交改動與未合併分支）',
       modalStatusClean: '乾淨且已合併',
-      modalStatusCherryPicked: '乾淨 | 已 cherry-pick 合併',
+      modalStatusCherryPicked: '乾淨且已 cherry-pick 合併',
       modalStatusMissing: '目錄已不存在（將自動清理殘留記錄）',
       modalWarnDirtyUnmerged: (dirtyCount, aheadCount) => {
         const parts = [];
@@ -1277,6 +1741,18 @@
       emptyThreadsBody:
         '在中央總控會話直接派發平行任務，或點擊右上角「+ 新增」手動建立。',
       emptyArchived: '尚無已封存執行緒。',
+      archivedFilterLabel: '篩選已封存執行緒',
+      archivedFilterAll: '全部',
+      archivedFilterPendingWt: '待清理 Worktree',
+      archivedFilterAllTip: (n) => `顯示全部 ${n} 筆已封存執行緒`,
+      archivedFilterPendingTip: (k) =>
+        k > 0
+          ? `僅顯示仍掛有待清理 Worktree 的 ${k} 筆已封存執行緒`
+          : '目前沒有仍掛有待清理 Worktree 的已封存執行緒',
+      emptyArchivedPendingWt: '目前暫無待清理的 Worktree。',
+      loadingArchived: '正在載入已封存執行緒…',
+      loadEarlierMessages: (remaining, batch) =>
+        `載入更早記錄（再載入 ${batch} 條，剩餘 ${remaining} 條）`,
       emptyWt: '目前尚無獨立 Git Worktree 目錄。',
       fTitle: '執行緒標題',
       fTitlePh: '例如：排查提前建單未觸發自動清關的前置條件',
@@ -1337,6 +1813,7 @@
       waking: '正在喚醒背景執行緒…',
       thinkingOnly: '思考過程',
       thinkingLive: '正在思考…',
+      taskResultFallbackTitle: '背景任務已完成',
       traceSummary: (total, parts) => `已執行 ${total} 步（${parts.join(' / ')}）`,
       traceCat: {
         read: '讀取',
@@ -1346,14 +1823,47 @@
         mcp: '服務',
         tool: '工具',
       },
-      composerPh: '輸入追問或補充指令（Enter 傳送）…',
+      composerPh: '輸入追問或補充指令，輸入 / 喚出指令與 Skill（Enter 傳送）…',
+      slashBtnTip: '點擊插入 / 喚出指令與 Skill',
+      slashMenuLoading: '正在掃描可用指令與 Skill…',
+      slashMenuEmpty: '找不到符合的指令或 Skill',
+      slashGroupSkills: '可用 Skills',
+      slashGroupHost: '主視窗命令（需在主視窗執行）',
+      slashHostBadge: '主視窗',
+      slashHostBadgeTip: '此命令需在左側主視窗原生輸入框執行',
+      slashSkillChipLabel: '已啟用 Skill',
+      slashSkillClearTip: '取消已選 Skill',
+      slashHostPopoutToast: (cmd) => `已複製 ${cmd} 並切至主視窗，請在主輸入框貼上發送`,
+      slashHostCopiedToast: (cmd) => `已複製 ${cmd}，請在主視窗貼上執行`,
+      slashHostBannerTitle: (cmd) => `${cmd} 為主視窗專屬命令`,
+      slashHostBannerDesc:
+        '內嵌預覽無法直接觸發宿主系統行為。建議複製後切至主視窗主輸入框執行。',
+      slashHostBannerSwitchBtn: '複製並切至主視窗',
+      slashHostBannerSendPlainBtn: '仍作為純文字傳送',
+      slashHostBannerCancelBtn: '取消',
+      slashSourceLabels: {
+        workspace: '工作區',
+        plugin: '外掛',
+        global: '全域',
+        builtin: '內建',
+        host: '主視窗',
+      },
+      slashSendInvalidActionErr:
+        'Sidecar 後端回應缺少傳送確認，請在外掛管理器重新載入 project-threads 或重新載入視窗。',
       modelSwitchTip: '切換下則訊息使用的模型',
       modelPendingTip: '已選待生效 — 將在下則訊息套用',
+      modelPendingPillTag: '下則生效',
+      modelPendingBannerFull: (live, next) => `目前 ${live} -> 下則訊息將使用 ${next}`,
+      modelPendingBannerCompact: (next) => `下則生效 -> ${next}`,
+      modelResetBtn: '還原',
+      modelResetAria: (live) => (live ? `還原為目前模型 (${live})` : '還原為目前模型'),
       modelMenuTitle: '模型',
       modelEffortTitle: '思考深度',
       modelBack: '返回',
       modelRunningHint: '執行緒正在執行 — 新模型將在下則訊息生效',
       modelNextMsgHint: '將在下則訊息生效',
+      modelMenuCurrentBadge: '目前',
+      modelMenuNextBadge: '下則',
       modelLoading: '正在載入模型清單…',
       modelEmpty: '暫無法取得即時模型清單',
       modelDefaultBadge: '預設',
@@ -1378,7 +1888,44 @@
       settingsTitle: '設定',
       settingsTipWithUpdate: (ver) =>
         ver ? `設定 — 有新版本可用 (v${ver})` : '設定 — 有新版本可用',
-      settingsTipReloadRequired: '設定 — 請重新載入外掛生效',
+      settingsTipReloadRequired: '設定 — 外掛已更新，請重新載入生效',
+      boardDriftPillLabel: '需重載',
+      boardDriftPillTip: '偵測到外掛程式碼已更新，點擊展開重載指引',
+      boardDriftDetailsBtn: '查看詳情',
+      boardDriftCollapseTip: '收起為頂欄徽章',
+      boardDriftBannerTitle: (mismatch, appliedVer) =>
+        appliedVer
+          ? `已更新至 v${appliedVer}，請重新載入外掛以生效`
+          : mismatch?.kind === 'stale_backend'
+            ? '側邊欄後端版本滯後，請重新載入外掛'
+            : mismatch?.reason === 'applied_update'
+              ? '已套用外掛更新，請重新載入以生效'
+              : '偵測到外掛版本漂移，請重新載入以生效',
+      boardDriftBannerDesc: (mismatch) => {
+        const parts = [];
+        if (
+          mismatch?.startedVersion &&
+          mismatch?.diskVersion &&
+          mismatch.startedVersion !== mismatch.diskVersion
+        ) {
+          parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        if (mismatch?.appliedBranchTransition) {
+          parts.push(`分支 ${mismatch.appliedBranchTransition}`);
+        }
+        const files = Array.isArray(mismatch?.changedFiles)
+          ? mismatch.changedFiles.filter(Boolean)
+          : [];
+        if (files.length > 0) {
+          const preview =
+            files.slice(0, 2).join(', ') +
+            (files.length > 2 ? ` (+${files.length - 2})` : '');
+          parts.push(preview);
+        }
+        const guide =
+          '請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。';
+        return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
+      },
       updateHdr: '版本與更新',
       updateInstallGit: 'Git 安裝',
       updateInstallRelease: '發行版安裝',
@@ -1431,10 +1978,22 @@
       updateBadgeReloadRequired: '需重新載入',
       updateChannelMismatchHint:
         '後端程序版本滯後，重新載入外掛或視窗前暫無法確認目前渠道狀態。',
-      updateBackendMismatchBanner: (startedVer, diskVer) =>
-        startedVer && diskVer && startedVer !== diskVer
-          ? `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`
-          : '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+      updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        const files = Array.isArray(detail?.changedFiles)
+          ? detail.changedFiles.filter(Boolean)
+          : [];
+        const filesPreview =
+          files.length > 0
+            ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
+            : '';
+        if (startedVer && diskVer && startedVer !== diskVer) {
+          return `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）${filesPreview}。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+        }
+        if (filesPreview) {
+          return `偵測到磁碟核心模組已更新${filesPreview}，目前常駐後端仍執行啟動時舊程式碼。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+        }
+        return '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+      },
       settingsBack: '返回',
       settingsScopeGlobal: '全域預設',
       settingsScopeProject: '目前專案',
@@ -1480,6 +2039,9 @@
       usageCompactLine: '壓縮線',
       usageCompacts: (n) => `${n} 次壓縮`,
       usageDetailTip: (inp, out, cache) => `輸入 ${inp} | 輸出 ${out} | 快取 ${cache}`,
+      usageDurationLabel: '耗時',
+      usageDurationTip: ({ total, turn, turns, created }) =>
+        `累計 ${total} | 本輪 ${turn} | 共 ${turns} 輪${created ? ` | 建立於 ${created}` : ''}`,
       decisionsTitle: '待決策',
       decisionBadge: '待決策',
       decisionAutoTag: '自動提示',
@@ -1554,22 +2116,32 @@
       },
       memMigrateTitle: '升級為雙層知識庫（無損）',
       memMigrateDesc: (lines, legacyId) =>
-        `目前 project-memory.md 已達 ${lines} 行且尚未拆分專題。可交由總控按模組語意拆分，或先 100% 無損歸檔至「${legacyId}」專題。`,
+        `目前 project-memory.md 已達 ${lines} 行且尚未拆分專題。可發給總控按模組語意拆分，或先零 Token 純本地備份至「${legacyId}」並重設為空白薄索引範本。`,
       memMigrateSplitBtn: '發給總控智慧拆分',
-      memMigrateArchiveBtn: (legacyId) => `無損歸檔至 ${legacyId} 專題`,
+      memMigrateArchiveBtn: (legacyId) => `純本地歸檔至 ${legacyId}`,
       memModalDelTitle: '刪除知識專題',
       memModalDelWarn: (id) =>
         `將永久刪除 .agents/memory/${id}.md，自動移除薄索引表中對應列，並同步清理活躍 Worktree 副本。`,
       memModalDelConfirm: '確認刪除專題',
-      memModalArchiveTitle: '無損歸檔舊記憶至專題',
+      memModalArchiveTitle: '純本地無損歸檔並重設薄索引',
       memModalArchiveWarn: (legacyId) =>
-        `系統會先將目前完整 project-memory.md 原樣寫入 .agents/memory/${legacyId}.md（絕不覆寫既有專題，100% 零遺失），驗證落盤成功後再將 project-memory.md 重建為連結該專題的精簡薄索引。`,
-      memModalArchiveConfirm: '歸檔並重建薄索引',
+        `純本地零 Token 操作：系統會將目前完整 project-memory.md 原樣無損備份至 .agents/memory/${legacyId}.md（絕不覆寫既有專題），並將 project-memory.md 重設為空白薄索引範本，不會呼叫 AI 按模組拆解專題。如需 AI 按模組語意提煉，請改選「發給總控智慧拆分」，或在歸檔完成後點擊 ${legacyId} 專題卡片上的「智慧拆分」按鈕。`,
+      memModalArchiveConfirm: '本地備份並重設範本',
       memModalSplitTitle: '發給總控智慧拆分記憶',
       memModalSplitWarn:
         '將向目前活躍專案總控傳送結構化整理指令，由總控按模組語意將超長 project-memory.md 拆分為專題檔案並精簡薄索引。',
       memModalSplitConfirm: '傳送給總控',
-      memArchiveSuccessToast: (id) => `已無損歸檔至專題 ${id} 並重建薄索引`,
+      memLegacySplitBtn: '智慧拆分',
+      memLegacySplitBtnTip: (id) =>
+        `發給總控將歸檔專題 ${id} 智慧拆分為按需專題並自動清理舊歸檔`,
+      memModalLegacySplitTitle: '發給總控智慧拆分歸檔專題',
+      memModalLegacySplitWarn: (id) =>
+        `將向目前活躍總控傳送結構化整理指令：閱讀 .agents/memory/${id}.md，按業務模組拆分為多個按需專題並精煉常駐薄索引（<= 60 行 / ~4KB），核驗無資訊遺漏後自動刪除舊歸檔 ${id}.md。`,
+      memModalLegacySplitConfirm: '發給總控拆分',
+      memLegacySplitSentToast: (id) => `已向總控傳送「${id}」智慧拆分指令`,
+      memLegacySplitNeedCoordErr: '請先綁定目前專案的活躍總控會話，再執行智慧拆分。',
+      memLegacySplitUnsupportedErr: '舊歸檔專題智慧拆分需要重新載入 Sidecar 後台服務後方可使用。',
+      memArchiveSuccessToast: (id) => `已純本地歸檔至 ${id} 並重設薄索引範本`,
       memSplitSentToast: '已向總控傳送智慧拆分指令',
       memMigrateErrToast: '記憶升級操作失敗',
       decisionAutoStallTitle: '執行緒疑似停滯，待核查',
@@ -1638,13 +2210,114 @@
       wdResetToast: '已恢復看門狗預設設定',
       wdClearedProjToast: '已清除目前專案看門狗覆寫',
       wdSaveErr: '儲存看門狗設定失敗',
+      wdMetaParts: (source, lastPatrol, stalledCount, intervalSec = 30) => {
+        const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
+        const items = [
+          { kind: 'source', text: String(source || '') },
+          { kind: 'interval', text: `每 ${sec} 秒巡檢` },
+          { kind: 'patrol', text: `上次巡檢：${lastPatrol}` },
+        ];
+        if (stalledCount > 0) items.push({ kind: 'stalled', text: `疑似停滯：${stalledCount}` });
+        return items.filter((item) => item.text);
+      },
       wdMetaLine: (source, lastPatrol, stalledCount, intervalSec = 30) => {
         const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
-        return `${source} | 每 ${sec} 秒巡檢 | 上次巡檢：${lastPatrol}${stalledCount > 0 ? ` | 疑似停滯：${stalledCount}` : ''}`;
+        return `${source}，每 ${sec} 秒巡檢，上次巡檢：${lastPatrol}${stalledCount > 0 ? `，疑似停滯：${stalledCount}` : ''}`;
       },
       wdSourceProject: '目前專案覆寫',
       wdSourceGlobal: '全域預設',
       wdNeverPatrolled: '尚未巡檢',
+      batchArchiveBtnCount: (k) => `一鍵歸檔 (${k})`,
+      batchArchiveBtnEmpty: '一鍵歸檔',
+      batchArchiveReadyTip: (k, ids) =>
+        `通知總控批次封存 ${k} 個已合併且乾淨的可封存 Worktree${ids ? `（${ids}）` : ''}`,
+      batchArchiveEmptyTip: '目前暫無已合併且乾淨的可封存 Worktree',
+      batchArchiveNoCoordTip: '請先綁定專案總控會話後再觸發批次封存',
+      batchArchiveUnsupportedTip: '側邊欄後端版本過舊，請重新載入外掛或視窗後再使用一鍵歸檔',
+      batchArchiveUnsupportedErr:
+        '目前常駐 Sidecar 後端版本滯後（缺少批次封存路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+      batchArchiveModalTitle: '批次封存可歸檔 Worktree',
+      batchArchiveModalHeadline: (k) =>
+        `已偵測到 ${k} 個已合併且工作樹乾淨的 Worktree，確認交由總控主會話批次封存清理：`,
+      batchArchiveModalSafePill: '僅清理乾淨且已合併',
+      batchArchiveModalNotice:
+        '安全保障：執行中、有未提交改動或仍有未合併提交的 Worktree 均不受影響；確認後後端將再次即時核驗乾淨與合併狀態，並通知總控主會話逐一安全清理 Worktree 與分支。',
+      batchArchiveModalConfirm: (k) => `確認交由總控封存 (${k})`,
+      batchArchiveModalWorking: '通知總控中…',
+      batchArchiveSentToast: (k) => `已通知總控封存 ${k} 個可歸檔 Worktree`,
+      batchArchiveErrToast: '批次封存請求失敗',
+      fEngineLabel: '執行引擎',
+      fEngineAgy: 'Antigravity',
+      fEngineCodex: 'Codex CLI',
+      codexBadgeLabel: 'Codex',
+      codexRoleLabel: 'Codex CLI',
+      codexHdr: 'Codex CLI 外部執行引擎',
+      codexBadgeReady: '已就緒',
+      codexBadgeUnauth: '需登入',
+      codexBadgeMissing: '未安裝',
+      codexBadgeReload: '需重載',
+      codexCliLabel: '程式',
+      codexAuthLabel: '登入狀態',
+      codexBinMissing: '未偵測到 Codex CLI',
+      codexAuthOk: (mode) => (mode ? `已登入 (${mode})` : '已登入'),
+      codexAuthMissing: '尚未登入 — 請先在終端機執行 `codex login`',
+      codexPathLabel: '自訂 CLI 路徑覆寫（可選）',
+      codexPathPh: '留空則自動偵測 PATH / npm shim / 本機安裝路徑',
+      codexPathDesc:
+        '留空時依設定路徑、PATH、npm 全域 shim（靜態解析，停用 shell 執行）與桌面版路徑依序搜尋。',
+      codexDefaultEnginesLabel: '依執行緒類型設定預設執行引擎',
+      codexEngWorktree: '程式碼開發',
+      codexEngReadOnly: '唯讀排查',
+      codexEngReview: '程式碼審查',
+      codexEngFollowGlobal: (eng) => `跟隨全域 (${eng})`,
+      codexDefaultModelGrp: '預設 Codex 模型與推理檔位',
+      codexDefaultModelAuto: (lbl) => (lbl ? `跟隨 Codex 設定 (${lbl})` : '跟隨 Codex config.toml'),
+      codexEffortFollowConfig: '自動（依模型預設）',
+      codexDefaultModelDesc:
+        '完全離線讀取 $CODEX_HOME/models_cache.json 與 config.toml，不發起任何計費呼叫。',
+      codexSandboxGrp: 'Worktree 沙盒策略',
+      codexSandboxFollow: (sb) => `跟隨全域 (${sb})`,
+      codexSandboxWorkspace: 'workspace-write',
+      codexSandboxDanger: 'danger-full-access',
+      codexSandboxDesc:
+        '程式碼開發執行緒預設使用 workspace-write（全自動免審批）；唯讀排查與審查執行緒固定鎖定為 read-only。',
+      codexSaveBtn: '儲存 Codex 設定',
+      codexSavingBtn: '儲存中…',
+      codexResetGlobalBtn: '恢復預設',
+      codexResetProjectBtn: '清除專案覆寫',
+      codexInstallBtn: '一鍵安裝',
+      codexCopyLoginBtn: '複製 `codex login`',
+      codexCopiedCmdToast: '指令已複製到剪貼簿',
+      codexSettingsBtn: '前往設定',
+      codexDrawerMissingWarn:
+        '目前主機尚未安裝 Codex CLI。可點擊「一鍵安裝」自動配置，或於設定頁填入本機可執行路徑。',
+      codexDrawerUnauthWarn:
+        'Codex CLI 已安裝但尚未登入。派發任務前請先於終端機執行 `codex login`。',
+      codexUnsupportedHint:
+        '目前 Sidecar 後端版本尚未載入 Codex CLI 引擎能力，請重新載入視窗後再試。',
+      codexSavedToast: 'Codex 設定已儲存',
+      codexResetToast: '已恢復 Codex 預設設定',
+      codexClearedProjToast: '已清除目前專案 Codex 覆寫',
+      codexSaveErr: '儲存 Codex 設定失敗',
+      codexDangerModalTitle: '確認開啟高權限沙盒 (danger-full-access)？',
+      codexDangerModalWarn:
+        '風險提示：danger-full-access 會解除工作區寫入隔離，允許 Codex 對本機檔案系統與外部指令進行無沙盒保護的操作。僅在明確需要時啟用，常規任務請使用 workspace-write。',
+      codexDangerModalConfirm: '確認開啟高權限',
+      codexInstallModalTitle: '一鍵安裝 Codex CLI (@openai/codex)',
+      codexInstallModalInfo: (cmd) =>
+        `將以固定安全參數執行（停用 shell 拼接）：${cmd}`,
+      codexInstallModalConfirm: '立即安裝',
+      codexInstallWorking: '正在安裝…',
+      codexInstallSuccessToast: 'Codex CLI 安裝成功',
+      codexInstallNeedsLoginToast: '安裝成功！請繼續於終端機執行 `codex login` 完成登入',
+      codexInstallStalePathWarn: (p) =>
+        `全域 Codex CLI 已安裝，但設定的自訂路徑 "${p}" 不存在；請至設定清空覆蓋路徑。`,
+      codexInstallNoNpmErr:
+        '目前主機未偵測到 npm。請先自官網安裝 Node.js (nodejs.org)，再執行 npm install -g @openai/codex。',
+      codexInstallInvalidActionErr:
+        '安裝異常：後端未回傳預期的 action="codex_install" 檢核標記。',
+      codexCopyBtn: '複製指令',
+      codexCopyDoneBtn: '已複製',
     },
   };
 
@@ -1689,6 +2362,7 @@
   let isLiveOk = true;
   let currentTab = 'threads';
   let sortMode = 'priority'; // 'priority' | 'recent'
+  let archivedFilterMode = 'all'; // 'all' | 'pending_worktree'
   let tasksCardCollapsed = true; // Compact 1-line summary bar by default (like Swarm o2-prog)
   let decisionsPanelCollapsed = false;
   const pendingDecisionIds = new Set();
@@ -1701,6 +2375,13 @@
   let lastBoardKey = '';
   let lastSnap = null;
   let cachedThreads = [];
+  let cachedArchivedThreads = [];
+  let cachedArchivedScopeKey = '';
+  let cachedArchivedDigest = '';
+  let cachedArchivedLoaded = false;
+  let archivedLoadInFlight = false;
+  let lastArchivedRenderKey = '';
+  let lastLibWtRenderKey = '';
   let cachedDecisions = [];
   let boardScrollTop = 0;
   let boardRefreshInFlight = false;
@@ -1719,6 +2400,7 @@
   const closedLiveTraceIds = new Set();
   const openSubDetailIds = new Set();
   const expandedUserMsgIds = new Set();
+  let threadVisibleCount = THREAD_HISTORY_PAGE_SIZE;
   let briefExpanded = false;
   let isImeComposing = false;
   const boardToastState = {
@@ -1757,6 +2439,22 @@
   let modelMenuOpen = false;
   let modelMenuFamilyKey = '';
   const pendingModelByThread = new Map(); // threadId -> selected model object
+  let slashCatalogState = {
+    key: '',
+    loading: false,
+    loadedAt: 0,
+    skills: [],
+    hostCommands: [],
+    error: '',
+  };
+  let slashCatalogPromise = null;
+  let slashMenuOpen = false;
+  let slashMenuQuery = '';
+  let slashMenuReplaceRange = null;
+  let slashMenuActiveIndex = 0;
+  let slashMenuFilteredItems = [];
+  let activeSlashSkill = null;
+  let pendingHostCmdPrompt = null;
   let settingsScreenOpen = false;
   let settingsScope = 'global'; // 'global' | 'project'
   let loadedSettingsData = null; // { settings, effective, scopeKey, coordinatorModelDisplayName, coordinatorModel }
@@ -1796,6 +2494,15 @@
   let wdDraftEnabled = 'true'; // 'inherit' | 'true' | 'false'
   let wdToastTimer = null;
   const wdBusyThreadIds = new Set();
+  let dispatchEngineOverride = ''; // '' (follow mode default) | 'antigravity' | 'codex'
+  let lastCodexProbe = null;
+  let codexProbeLoading = false;
+  let codexProbeInFlight = null;
+  let codexSaving = false;
+  let codexInstallInFlight = false;
+  let codexDirtyByUser = false;
+  let codexDraftSandbox = 'workspace-write'; // 'follow' | 'workspace-write' | 'danger-full-access'
+  let codexToastTimer = null;
 
   // ---------- DOM References ----------
   const elBoardScreen = document.getElementById('board-screen');
@@ -1803,6 +2510,13 @@
   const elSettingsScreen = document.getElementById('settings-screen');
   const elBtnSettings = document.getElementById('btn-settings');
   const elSettingsUpdateDot = document.getElementById('settings-update-dot');
+  const elBoardDriftPill = document.getElementById('btn-board-drift-pill');
+  const elLblBoardDriftPill = document.getElementById('lbl-board-drift-pill');
+  const elBoardDriftBanner = document.getElementById('board-drift-banner');
+  const elBoardDriftTitle = document.getElementById('board-drift-title');
+  const elBoardDriftDesc = document.getElementById('board-drift-desc');
+  const elBtnBoardDriftDetails = document.getElementById('btn-board-drift-details');
+  const elBtnBoardDriftCollapse = document.getElementById('btn-board-drift-collapse');
   const elBtnSettingsBack = document.getElementById('btn-settings-back');
   const elSettingsScopeToggle = document.getElementById('settings-scope-toggle');
   const elBtnScopeGlobal = document.getElementById('btn-scope-global');
@@ -1821,6 +2535,17 @@
   const elBtnModeReadOnly = document.getElementById('btn-mode-readonly');
   const elBtnModeReview = document.getElementById('btn-mode-review');
   const elLblFModeHint = document.getElementById('lbl-f-mode-hint');
+  const elFEngineSeg = document.getElementById('f-engine-seg');
+  const elBtnEngineAgy = document.getElementById('btn-engine-agy');
+  const elBtnEngineCodex = document.getElementById('btn-engine-codex');
+  const elFCodexBanner = document.getElementById('f-codex-banner');
+  const elFCodexBannerText = document.getElementById('f-codex-banner-text');
+  const elBtnFCodexInstall = document.getElementById('btn-f-codex-install');
+  const elBtnFCodexCopyLogin = document.getElementById('btn-f-codex-copy-login');
+  const elBtnFCodexSettings = document.getElementById('btn-f-codex-settings');
+  const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
+  const elModalCodexCmd = document.getElementById('pt-modal-codex-cmd');
+  const elBtnModalCodexCopy = document.getElementById('btn-pt-modal-codex-copy');
   const elBtnSettingsSave = document.getElementById('btn-settings-save');
   const elBtnSettingsReset = document.getElementById('btn-settings-reset');
   const elBtnSettingsRefreshModels = document.getElementById('btn-settings-refresh-models');
@@ -1886,12 +2611,16 @@
   const elSendBtn = document.getElementById('btn-send');
   const elLiveBar = document.getElementById('live-bar');
   const elModelMenu = document.getElementById('pt-model-menu');
+  const elSlashMenu = document.getElementById('pt-slash-menu');
+  const elComposerSkillBar = document.getElementById('composer-skill-bar');
+  const elComposerHostCmdBanner = document.getElementById('composer-host-cmd-banner');
   const elModalBackdrop = document.getElementById('pt-modal-backdrop');
   const elModalTitle = document.getElementById('pt-modal-title');
   const elModalClose = document.getElementById('pt-modal-close');
   const elModalThread = document.getElementById('pt-modal-thread');
   const elModalWtInfo = document.getElementById('pt-modal-wt-info');
   const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+  const elModalBatchList = document.getElementById('pt-modal-batch-list');
   const elLblRebindOld = document.getElementById('lbl-rebind-old');
   const elValRebindOld = document.getElementById('val-rebind-old');
   const elLblRebindNew = document.getElementById('lbl-rebind-new');
@@ -2072,6 +2801,8 @@
     hostProjectId = '';
     manualPopoutConvId = '';
     lastBoardKey = '';
+    if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
+    if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
     lastHasGitRepo = null;
     threadOpenState.clear();
     expandedCustomDecisionIds.clear();
@@ -2079,7 +2810,21 @@
     decisionImeComposingIds.clear();
     deferredDecisionsList = null;
     lastDecisionsRenderKey = '';
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof openTraceIds !== 'undefined') openTraceIds.clear();
+    if (typeof closedLiveTraceIds !== 'undefined') closedLiveTraceIds.clear();
+    if (typeof openSubDetailIds !== 'undefined') openSubDetailIds.clear();
+    if (typeof pendingModelByThread !== 'undefined') pendingModelByThread.clear();
+    if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
+    if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = '';
+    if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = '';
+    if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    if (typeof lastLibWtRenderKey !== 'undefined') lastLibWtRenderKey = '';
     if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: true });
+    }
     if (openThreadId) {
       closeThreadDrawer({ refresh: false });
     }
@@ -2112,6 +2857,9 @@
       );
       if (!belongsToCurrentBoard) {
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
+        if (typeof resetSlashComposerState === 'function') {
+          resetSlashComposerState({ resetCatalog: true });
+        }
         if (openThreadId) {
           closeThreadDrawer({ refresh: false });
         }
@@ -2390,9 +3138,27 @@
     document.getElementById('lbl-tab-threads').textContent = t.tabThreads;
     document.getElementById('lbl-tab-library').textContent = t.tabLibrary;
     document.getElementById('lbl-tab-archived').textContent = t.tabArchived;
+    if (typeof syncArchivedFilterBar === 'function') {
+      const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+      const archSnapshot =
+        inlineArch.length > 0
+          ? inlineArch
+          : typeof cachedArchivedThreads !== 'undefined' &&
+              (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+            ? cachedArchivedThreads
+            : [];
+      const pendingSnapshotCount =
+        typeof hasPendingCleanupWorktree === 'function'
+          ? archSnapshot.filter(hasPendingCleanupWorktree).length
+          : 0;
+      const activeArchFilter =
+        typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all';
+      syncArchivedFilterBar(archSnapshot.length, pendingSnapshotCount, activeArchFilter);
+    }
     setLiveStatus(isLiveOk);
     document.getElementById('lbl-new').textContent = t.newBtn;
     syncSettingsUpdateDot();
+    if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
     document.getElementById('btn-bind').textContent = t.bindBtn;
     document.getElementById('lbl-sort').textContent =
       sortMode === 'priority' ? t.sortPriority : t.sortRecent;
@@ -2413,6 +3179,8 @@
     document.getElementById('f-title').placeholder = t.fTitlePh;
     const lblFMode = document.getElementById('lbl-f-mode');
     if (lblFMode) lblFMode.textContent = t.fMode;
+    const lblFEngine = document.getElementById('lbl-f-engine');
+    if (lblFEngine) lblFEngine.textContent = t.fEngineLabel;
     document.getElementById('lbl-f-branch').textContent = t.fBranch;
     document.getElementById('lbl-f-model').textContent = t.fModel;
     const lblFTier = document.getElementById('lbl-f-tier');
@@ -2476,6 +3244,9 @@
       if (lastSnap) renderBoard(lastSnap);
       if (openThreadObj) renderThreadHeader(openThreadObj);
       if (modelMenuOpen) renderModelMenu();
+      if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
+      if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
+      if (slashMenuOpen && typeof renderSlashMenu === 'function') renderSlashMenu();
       if (openThreadId && Array.isArray(lastRenderedItems)) {
         renderThreadItems(lastRenderedItems, false);
       }
@@ -2885,6 +3656,31 @@
       elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memModalSplitConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'batch_archive_worktrees') {
+      elModalConfirm.className = 'btn-solid';
+      const cnt = Array.isArray(activeModalCtx.threadIds) ? activeModalCtx.threadIds.length : 0;
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.batchArchiveModalWorking
+        : t.batchArchiveModalConfirm(cnt);
+      return;
+    }
+    if (activeModalCtx.mode === 'split_legacy_topic') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memModalLegacySplitConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'codex_danger_sandbox') {
+      elModalConfirm.className = 'btn-danger';
+      elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.codexDangerModalConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'codex_install') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.codexInstallWorking
+        : t.codexInstallModalConfirm;
+      return;
+    }
     const isForce = !elModalForceRow.hidden && elModalForceWt.checked;
     elModalConfirm.className = isForce ? 'btn-danger' : 'btn-solid';
     if (activeModalCtx.busy) {
@@ -2898,6 +3694,19 @@
     }
   }
 
+  function resetExtraModalBoxes() {
+    if (typeof elModalRebindBox !== 'undefined' && elModalRebindBox) {
+      elModalRebindBox.hidden = true;
+    }
+    if (typeof elModalBatchList !== 'undefined' && elModalBatchList) {
+      elModalBatchList.hidden = true;
+      elModalBatchList.innerHTML = '';
+    }
+    if (typeof elModalCodexCopyRow !== 'undefined' && elModalCodexCopyRow) {
+      elModalCodexCopyRow.hidden = true;
+    }
+  }
+
   function closePtModal(force = false) {
     if (!activeModalCtx) return;
     if (activeModalCtx.busy && !force) return;
@@ -2906,7 +3715,10 @@
     }
     activeModalCtx = null;
     elModalBackdrop.hidden = true;
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    if (typeof elModalCodexCopyRow !== 'undefined' && elModalCodexCopyRow) {
+      elModalCodexCopyRow.hidden = true;
+    }
     elModalErr.hidden = true;
     elModalErr.textContent = '';
   }
@@ -2918,7 +3730,10 @@
     if (oldCoordId && targetId === oldCoordId) {
       return { ok: false, targetId, error: t.rebindErrSame };
     }
-    const allThreads = lastSnap?.threads || cachedThreads || [];
+    const allThreads = [
+      ...(lastSnap?.threads || cachedThreads || []),
+      ...(typeof cachedArchivedThreads !== 'undefined' ? cachedArchivedThreads : []),
+    ];
     if (allThreads.some((x) => x.conversationId === targetId)) {
       return { ok: false, targetId, error: t.rebindErrWorker };
     }
@@ -2981,6 +3796,7 @@
   function openRebindCoordinatorModal(triggerBtn = null) {
     const coord = lastSnap?.coordinator || null;
     if (!coord || !coord.conversationId) return;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const t = L();
     const oldCoordId = String(coord.conversationId || '').trim();
     const switchableHostId = getSwitchableHostConvId();
@@ -3093,8 +3909,197 @@
       });
   }
 
+  function resolveThreadDisplayId(th) {
+    if (!th || typeof th !== 'object') return '';
+    const rawLocalId = String(th.localId || th.displayId || '').trim();
+    if (/^thr-\d+$/i.test(rawLocalId)) return rawLocalId.toLowerCase();
+    if (th.threadId && !/^pt-[a-f0-9]+-/i.test(String(th.threadId))) {
+      return String(th.threadId);
+    }
+    if (Number(th.projectSeq) > 0) {
+      return `thr-${String(Number(th.projectSeq)).padStart(3, '0')}`;
+    }
+    return rawLocalId || String(th.threadId || '');
+  }
+
+  function isArchivableWorktreeThread(th) {
+    if (!th || typeof th !== 'object') return false;
+    if (th.archived) return false;
+    if (!th.worktreePath) return false;
+    if (!th.git || th.git.exists === false) return false;
+    if (Boolean(th.canceledAt)) return false;
+    if (th.waitingReason === 'confirm' || Boolean(th.needsUserAction)) return false;
+    if (th.watchdog?.stalled === true) return false;
+    if (th.runState !== 'RUN_STATE_IDLE' || Boolean(th.hasPendingBgTask) || th.bucket === 'working') {
+      return false;
+    }
+    const dirtyCount = Number(th.git.dirtyCount) || 0;
+    if (dirtyCount !== 0) return false;
+    const mergeMethod = String(th.git.mergeMethod || '').trim();
+    return th.git.merged === true || (th.git.merged !== false && mergeMethod === 'cherry-pick');
+  }
+
+  function getArchivableWorktreeThreads(threads = null, snap = null) {
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const list = Array.isArray(threads)
+      ? threads
+      : effectiveSnap?.threads || cachedThreads || [];
+    const decisions = Array.isArray(effectiveSnap?.decisions) ? effectiveSnap.decisions : [];
+    const blockedExplicitIds = new Set(
+      decisions
+        .filter((d) => d && d.source !== 'auto' && (!d.status || d.status === 'pending') && d.threadId)
+        .map((d) => String(d.threadId).trim()),
+    );
+    return list
+      .filter((th) => {
+        if (!isArchivableWorktreeThread(th)) return false;
+        if (blockedExplicitIds.has(String(th.threadId || '').trim())) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const seqDiff = (Number(a.projectSeq) || 0) - (Number(b.projectSeq) || 0);
+        if (seqDiff !== 0) return seqDiff;
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+      });
+  }
+
+  function renderBatchArchiveModalListHtml(items = []) {
+    const t = L();
+    return items
+      .map((th) => {
+        const displayId = resolveThreadDisplayId(th);
+        const branchName = String(th.git?.branch || th.branch || '').trim();
+        const isCherry = Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
+        const statusTag = isCherry ? t.modalStatusCherryPicked : t.modalStatusClean;
+        return `
+          <div class="pt-batch-item" data-thread-id="${esc(th.threadId || '')}">
+            <div class="pt-batch-item-top">
+              ${displayId ? `<span class="pt-batch-item-tid mono">${esc(displayId)}</span>` : ''}
+              <span class="pt-batch-item-title" title="${esc(th.title || '')}">${esc(th.title || displayId)}</span>
+            </div>
+            <div class="pt-batch-item-meta">
+              ${branchName ? `<span class="branch-pill">${ICONS.branch} <span>${esc(branchName)}</span></span>` : ''}
+              <span class="wt-pill is-clean">${esc(statusTag)}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function openBatchArchiveWorktreesModal({ triggerBtn = null } = {}) {
+    const t = L();
+    if (!supportsBatchArchiveWorktrees()) {
+      flashToast(t.batchArchiveUnsupportedErr, 'warn', 4200);
+      return false;
+    }
+    const coordId = String(lastSnap?.coordinator?.conversationId || '').trim();
+    if (!coordId) {
+      flashToast(t.batchArchiveNoCoordTip, 'warn', 3600);
+      return false;
+    }
+    const archivable = getArchivableWorktreeThreads(
+      lastSnap?.threads || cachedThreads || [],
+      lastSnap,
+    );
+    if (!archivable.length) {
+      flashToast(t.batchArchiveEmptyTip, 'warn', 3000);
+      return false;
+    }
+
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'batch_archive_worktrees',
+      threadIds: archivable.map((th) => th.threadId).filter(Boolean),
+      items: archivable,
+      coordinatorId: coordId,
+      triggerBtn,
+      busy: false,
+      onDone: null,
+    };
+
+    elModalTitle.textContent = t.batchArchiveModalTitle;
+    elModalClose.title = t.closeTip;
+    elModalCancel.textContent = t.fCancel;
+    elModalThread.textContent = t.batchArchiveModalHeadline(archivable.length);
+
+    const pills = [
+      `<span class="wt-pill">${esc(t.batchArchiveModalSafePill)}</span>`,
+      `<span class="tid-pill tabular">${esc(String(archivable.length))}</span>`,
+    ];
+    elModalWtInfo.innerHTML = pills.join('');
+
+    if (elModalBatchList) {
+      elModalBatchList.innerHTML = renderBatchArchiveModalListHtml(archivable);
+      elModalBatchList.hidden = false;
+    }
+
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.batchArchiveModalNotice;
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+
+    syncModalConfirmButton();
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+    return true;
+  }
+
+  async function submitBatchArchiveWorktrees(ctx) {
+    if (!supportsBatchArchiveWorktrees()) {
+      throw new Error(L().batchArchiveUnsupportedErr);
+    }
+    await syncHostConversationScope();
+    const res = await postApi(
+      '/api/archive_ready_worktrees',
+      '/api/archive_ready_worktrees_get',
+      buildScopePayload({
+        coordinatorId: ctx?.coordinatorId || lastSnap?.coordinator?.conversationId || '',
+        threadIds: Array.isArray(ctx?.threadIds) ? ctx.threadIds : [],
+        locale: curLocale,
+      }),
+      { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+    );
+    if (!res?.ok || res.action !== 'coordinator_archive_worktrees') {
+      if (res && Number(res.count) === 0) {
+        lastBoardKey = '';
+        refreshBoard(true);
+      }
+      throw new Error(res?.error || L().batchArchiveErrToast);
+    }
+    closePtModal(true);
+    lastBoardKey = '';
+    await refreshBoard(true);
+    flashToast(
+      L().batchArchiveSentToast(Number(res.count) || (ctx?.threadIds?.length || 0)),
+      'ok',
+      3600,
+    );
+    return res;
+  }
+
   function openWorktreeModal({ mode, thread, triggerBtn = null, onDone = null }) {
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (typeof resetExtraModalBoxes === 'function') {
+      resetExtraModalBoxes();
+    } else {
+      if (elModalRebindBox) elModalRebindBox.hidden = true;
+      if (typeof elModalBatchList !== 'undefined' && elModalBatchList) {
+        elModalBatchList.hidden = true;
+        elModalBatchList.innerHTML = '';
+      }
+    }
     const t = L();
     const dirtyCount = Number(thread.git?.dirtyCount) || 0;
     const aheadCount = Number(thread.git?.aheadCount) || 0;
@@ -3117,14 +4122,10 @@
     elModalTitle.textContent = mode === 'cleanup' ? t.modalCleanTitle : t.modalArchiveTitle;
     elModalClose.title = t.closeTip;
     elModalCancel.textContent = t.fCancel;
-    const rawModalLocalId = String(thread.localId || thread.displayId || '').trim();
-    const modalDisplayId = /^thr-\d+$/i.test(rawModalLocalId)
-      ? rawModalLocalId.toLowerCase()
-      : thread.threadId && !/^pt-[a-f0-9]+-/i.test(String(thread.threadId))
-        ? String(thread.threadId)
-        : Number(thread.projectSeq) > 0
-          ? `thr-${String(Number(thread.projectSeq)).padStart(3, '0')}`
-          : rawModalLocalId || String(thread.threadId || '');
+    const modalDisplayId =
+      typeof resolveThreadDisplayId === 'function'
+        ? resolveThreadDisplayId(thread)
+        : thread.displayId || '';
     elModalThread.textContent = modalDisplayId
       ? `[${modalDisplayId}] ${thread.title || ''}`
       : thread.title || '';
@@ -3143,7 +4144,8 @@
       }
       if (dirtyCount > 0) pills.push(`<span class="dirty-pill">${esc(t.subDirty(dirtyCount))}</span>`);
     } else if (isCherryPicked) {
-      pills.push(`<span class="wt-pill">${esc(t.modalStatusCherryPicked)}</span>`);
+      pills.push(`<span class="wt-pill">${esc(t.wtClean)}</span>`);
+      pills.push(`<span class="wt-pill">${esc(t.wtCherryPicked)}</span>`);
     } else {
       pills.push(`<span class="wt-pill">${esc(t.modalStatusClean)}</span>`);
     }
@@ -3301,10 +4303,17 @@
   }
 
   function formatModelDisplay(input) {
-    const raw =
+    const rawInput =
       input && typeof input === 'object'
         ? String(input.modelDisplayName || input.resolvedModel || input.model || '').trim()
         : String(input || '').trim();
+    const raw = rawInput.includes('\u00b7')
+      ? rawInput
+          .replace(/^\s*\u00b7+\s*|\s*\u00b7+\s*$/g, ' ')
+          .replace(/\s*\u00b7+\s*/g, ' - ')
+          .replace(/\s{2,}/g, ' ')
+          .trim()
+      : rawInput;
     if (!raw) return 'Gemini Pro';
 
     const lower = raw.toLowerCase();
@@ -3324,9 +4333,9 @@
       'gemini-flash-lite': 'Gemini Flash Lite',
     };
     if (tierLabels[lower]) return tierLabels[lower];
-    if (/^MODEL_PLACEHOLDER_/i.test(raw)) return 'Gemini Pro';
+    if (/^MODEL_PLACEHOLDER_/i.test(raw)) return raw;
 
-    if (!/^MODEL_[A-Z0-9_]+$/i.test(raw) && (/\s/.test(raw) || /[A-Z]/.test(raw))) {
+    if (!/^MODEL_[A-Z0-9_]+$/i.test(raw) && (/\s/.test(raw) || /[A-Z]/.test(raw) || /[/:]/.test(raw))) {
       return raw;
     }
 
@@ -3375,6 +4384,17 @@
     const baseName = words.join(' ').trim();
     if (!baseName) return 'Gemini Pro';
     return effortSuffix ? `${baseName} (${effortSuffix})` : baseName;
+  }
+
+  function sanitizeModelDisplayText(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    if (!s.includes('\u00b7')) return s;
+    return s
+      .replace(/^\s*\u00b7+\s*|\s*\u00b7+\s*$/g, ' ')
+      .replace(/\s*\u00b7+\s*/g, ' - ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
   }
 
   function normalizeComparableTokens(str) {
@@ -3447,11 +4467,13 @@
     } = options || {};
 
     const groups = [];
+    const cleanFollowGlobalLabel = sanitizeModelDisplayText(followGlobalLabel);
+    const cleanInheritLabel = sanitizeModelDisplayText(inheritLabel);
 
     if (includeFollowGlobal) {
       groups.push({
         key: '__follow_global__',
-        label: followGlobalLabel,
+        label: cleanFollowGlobalLabel,
         kind: 'follow_global',
         hasTiers: false,
         defaultValue: '',
@@ -3459,7 +4481,7 @@
           {
             value: '',
             label: followGlobalTierLabel,
-            rawLabel: followGlobalLabel,
+            rawLabel: cleanFollowGlobalLabel,
             modelId: '',
             modelEnum: '',
             modelAlias: '',
@@ -3472,7 +4494,7 @@
     if (includeInherit) {
       groups.push({
         key: '__inherit__',
-        label: inheritLabel,
+        label: cleanInheritLabel,
         kind: 'inherit',
         hasTiers: false,
         defaultValue: 'inherit',
@@ -3480,7 +4502,7 @@
           {
             value: 'inherit',
             label: inheritTierLabel,
-            rawLabel: inheritLabel,
+            rawLabel: cleanInheritLabel,
             modelId: '',
             modelEnum: '',
             modelAlias: '',
@@ -3497,9 +4519,9 @@
       if (!m || typeof m !== 'object') continue;
       const val = String(m.id || m.modelId || m.modelEnum || m.modelAlias || '').trim();
       if (!val) continue;
-      const rawLabel = String(m.label || formatModelDisplay(val)).trim();
+      const rawLabel = sanitizeModelDisplayText(m.label || formatModelDisplay(val));
       const parenMatch = rawLabel.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
-      const famName = String(m.familyName || '').trim();
+      const famName = sanitizeModelDisplayText(m.familyName || '');
 
       let baseName = '';
       let tierCandidate = '';
@@ -3508,7 +4530,7 @@
         if (parenMatch && parenMatch[1].trim().toLowerCase() === famName.toLowerCase()) {
           tierCandidate = parenMatch[2].trim();
         } else if (m.thinkingLevel) {
-          tierCandidate = String(m.thinkingLevel).trim();
+          tierCandidate = sanitizeModelDisplayText(m.thinkingLevel);
         } else if (parenMatch) {
           tierCandidate = parenMatch[2].trim();
         }
@@ -3539,9 +4561,9 @@
         modelEnum: String(m.modelEnum || '').trim(),
         modelAlias: String(m.modelAlias || '').trim(),
         isDefault: Boolean(m.isDefault),
-        tagTitle: String(m.tagTitle || '').trim(),
-        tagDescription: String(m.tagDescription || '').trim(),
-        description: String(m.description || '').trim(),
+        tagTitle: sanitizeModelDisplayText(m.tagTitle || ''),
+        tagDescription: sanitizeModelDisplayText(m.tagDescription || ''),
+        description: sanitizeModelDisplayText(m.description || ''),
         quotaInfo: m.quotaInfo && typeof m.quotaInfo === 'object' ? m.quotaInfo : null,
         idx: bucket.items.length,
       });
@@ -3670,7 +4692,8 @@
     const { savedLabels = {}, defaultTierLabel = 'Default', fallbackValue = 'inherit' } = options || {};
     const list = Array.isArray(groups) ? groups : [];
     const raw = String(rawValue || '').trim();
-    const low = raw.toLowerCase();
+    const cleanRaw = sanitizeModelDisplayText(raw);
+    const low = cleanRaw.toLowerCase();
 
     if (!raw || low === 'default' || low === 'auto') {
       const followGlobalGroup = list.find((g) => g.kind === 'follow_global');
@@ -3761,7 +4784,7 @@
             (t.modelId && t.modelId === raw) ||
             (t.modelEnum && t.modelEnum === raw) ||
             (t.modelAlias && t.modelAlias === raw) ||
-            (t.rawLabel && t.rawLabel === raw)
+            (t.rawLabel && (t.rawLabel === raw || t.rawLabel === cleanRaw))
           ) {
             return { groups: list, groupKey: g.key, value: t.value, group: g, tier: t, isFallback: false };
           }
@@ -3806,9 +4829,10 @@
     }
 
     if (raw) {
-      const customLabel =
+      const customLabel = sanitizeModelDisplayText(
         (savedLabels && savedLabels[raw]) ||
-        (/^MODEL_PLACEHOLDER_/i.test(raw) ? raw : formatModelDisplay(raw));
+          (/^MODEL_PLACEHOLDER_/i.test(raw) ? raw : formatModelDisplay(raw)),
+      );
       const customGroup = {
         key: `custom:${raw}`,
         label: customLabel,
@@ -3853,6 +4877,8 @@
     const {
       defaultTierLabel = 'Default',
       standardTierLabel = 'Standard',
+      liveMatch = null,
+      hasPending = false,
     } = options || {};
 
     const groups = buildModelFamilyGroups(catalogModels, {
@@ -3862,29 +4888,37 @@
       standardTierLabel,
     });
 
-    const isTierMatch = (tier) => {
-      if (!activeMatch || !tier) return false;
-      if (typeof activeMatch === 'function') return Boolean(activeMatch(tier));
-      if (activeMatch.modelEnum && tier.modelEnum && tier.modelEnum === activeMatch.modelEnum) {
+    const isMatchTarget = (matcher, tier) => {
+      if (!matcher || !tier) return false;
+      if (typeof matcher === 'function') return Boolean(matcher(tier));
+      if (matcher.modelEnum && tier.modelEnum && matcher.modelEnum === tier.modelEnum) {
         return true;
       }
-      if (activeMatch.id && tier.value === activeMatch.id) return true;
-      if (activeMatch.modelId && tier.modelId && tier.modelId === activeMatch.modelId) return true;
-      return Boolean(activeMatch.label && tier.rawLabel === activeMatch.label);
+      if (matcher.id && tier.value === matcher.id) return true;
+      if (matcher.modelId && tier.modelId && tier.modelId === matcher.modelId) return true;
+      return Boolean(matcher.label && tier.rawLabel === matcher.label);
     };
 
     return groups.map((g) => {
-      const tiers = (g.tiers || []).map((tier) => ({
-        ...tier,
-        active: isTierMatch(tier),
-      }));
+      const tiers = (g.tiers || []).map((tier) => {
+        const active = isMatchTarget(activeMatch, tier);
+        const isPending = Boolean(hasPending && active);
+        const isCurrent = Boolean(hasPending && !active && isMatchTarget(liveMatch, tier));
+        return {
+          ...tier,
+          active,
+          isPending,
+          isCurrent,
+        };
+      });
       const activeTier = tiers.find((x) => x.active) || null;
+      const currentTier = hasPending ? tiers.find((x) => x.isCurrent) || null : null;
       const defaultTier =
         tiers.find((x) => x.value === g.defaultValue) ||
         tiers.find((x) => x.isDefault) ||
         tiers[0] ||
         null;
-      const repTier = activeTier || defaultTier;
+      const repTier = activeTier || currentTier || defaultTier;
       const firstTagged = tiers.find((x) => x.tagTitle) || null;
       const firstQuota = tiers.find(
         (x) => x.quotaInfo && typeof x.quotaInfo.remainingFraction === 'number',
@@ -3901,7 +4935,9 @@
         label: g.label,
         hasTiers: Boolean(g.hasTiers && tiers.length > 1),
         active: Boolean(activeTier),
-        activeEffortLabel: g.hasTiers ? (activeTier || defaultTier)?.label || '' : '',
+        isPending: Boolean(hasPending && activeTier),
+        hasCurrent: Boolean(hasPending && currentTier),
+        activeEffortLabel: g.hasTiers ? (activeTier || currentTier || defaultTier)?.label || '' : '',
         defaultValue: g.defaultValue,
         singleModelKey: !g.hasTiers ? tiers[0]?.value || '' : '',
         tagTitle,
@@ -3925,8 +4961,14 @@
   function localizeActiveTraceHeader(raw) {
     const norm = normalizeActivityText(raw);
     if (!norm) return '';
-    if (curLocale !== 'en' && norm.startsWith('Running ')) {
-      return `${L().traceVerb.runningCmd} ${norm.slice(8)}`;
+    if (norm.startsWith('Running ')) {
+      const rest = norm.slice(8).trim();
+      const deduped = rest.replace(/^(?:running|run)\s+/i, '').trim() || rest;
+      const normalizedRest = deduped === rest ? rest : lowerFirst(deduped);
+      if (curLocale !== 'en') {
+        return `${L().traceVerb.runningCmd} ${normalizedRest}`;
+      }
+      return `Running ${normalizedRest}`;
     }
     return norm;
   }
@@ -3938,7 +4980,7 @@
   }
 
   function cleanGoalSnippet(th) {
-    const raw = String(th.taskPrompt || '').trim();
+    const raw = String(th.taskSnippet ?? th.taskPrompt ?? '').trim();
     if (raw) {
       const cleaned = raw
         .replace(/^#{1,6}\s+/gm, '')
@@ -3999,7 +5041,11 @@
 
   function popoutThreadToMain(threadId) {
     if (!threadId) return;
-    const th = cachedThreads.find((x) => x.threadId === threadId);
+    const th =
+      cachedThreads.find((x) => x.threadId === threadId) ||
+      (typeof cachedArchivedThreads !== 'undefined'
+        ? cachedArchivedThreads.find((x) => x.threadId === threadId)
+        : null);
     if (!th) return;
     if (th.bucket === 'waiting') {
       optimisticallyMarkThreadIdle(threadId);
@@ -4008,6 +5054,10 @@
         '/api/thread_mark_read_get',
         buildScopePayload({ threadId }),
       ).catch(() => {});
+    }
+    if (!canOpenThreadInMain(th)) {
+      openThreadDrawer(threadId);
+      return;
     }
     if (th.conversationId) {
       popoutToMainCanvas(th.conversationId);
@@ -4333,6 +5383,10 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('topic_memory');
   }
 
+  function supportsLegacyTopicSplit() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('legacy_topic_split');
+  }
+
   function supportsWatchdogPatrol() {
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol');
   }
@@ -4341,39 +5395,127 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('thread_cancel');
   }
 
+  function supportsSlashCommands() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('slash_commands');
+  }
+
+  function supportsVersionDriftDetails() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('version_drift_details');
+  }
+
+  function buildBackendMismatchSignature(m) {
+    if (!m) return '';
+    const filesCount = Array.isArray(m.changedFiles) ? m.changedFiles.length : 0;
+    const reasonPart = m.kind === 'stale_backend' ? 'stale_backend' : m.reason || '';
+    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}|${m.appliedBranchTransition || ''}`;
+  }
+
+  function markStaleBackendMismatch(reason = 'route_not_found') {
+    backendVersionMismatch = {
+      kind: 'stale_backend',
+      startedVersion: backendVersionMismatch?.startedVersion || '',
+      diskVersion: backendVersionMismatch?.diskVersion || '',
+      reason: String(reason || 'route_not_found'),
+      changedFiles: Array.isArray(backendVersionMismatch?.changedFiles)
+        ? backendVersionMismatch.changedFiles
+        : [],
+      driftSummary: String(backendVersionMismatch?.driftSummary || ''),
+      diskFingerprint: String(backendVersionMismatch?.diskFingerprint || ''),
+      appliedBranchTransition: String(backendVersionMismatch?.appliedBranchTransition || ''),
+    };
+    if (typeof syncSettingsUpdateDot === 'function') syncSettingsUpdateDot();
+    if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
+  }
+
+  function supportsCompactStatePayload() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('compact_state_payload')
+    );
+  }
+
+  function supportsBatchArchiveWorktrees() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('batch_archive_worktrees')
+    );
+  }
+
+  function supportsCodexEngine() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('codex_engine');
+  }
+
+  function isCodexThread(th) {
+    return Boolean(
+      th &&
+        (String(th.engine || '').trim().toLowerCase() === 'codex' ||
+          String(th.conversationId || '').startsWith('codex:')),
+    );
+  }
+
+  function canOpenThreadInMain(th) {
+    if (!th || !th.conversationId) return false;
+    if (th.engineCapabilities && typeof th.engineCapabilities.openInMain === 'boolean') {
+      return th.engineCapabilities.openInMain;
+    }
+    return !isCodexThread(th);
+  }
+
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
     if (!data || typeof data !== 'object') return;
     const info = data.serverInfo && typeof data.serverInfo === 'object' ? data.serverInfo : null;
-    const prevKey = backendVersionMismatch
-      ? `${backendVersionMismatch.kind}|${backendVersionMismatch.startedVersion}|${backendVersionMismatch.diskVersion}`
-      : '';
+    const prevKey = buildBackendMismatchSignature(backendVersionMismatch);
     const prevAppliedVer =
       typeof pluginUpdateAppliedVersion !== 'undefined'
         ? String(pluginUpdateAppliedVersion || '')
         : '';
     const prevCustomCap = supportsDecisionCustomReply();
     const prevTopicCap = supportsTopicMemory();
+    const prevLegacySplitCap = supportsLegacyTopicSplit();
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
+    const prevSlashCap = supportsSlashCommands();
+    const prevCompactCap = supportsCompactStatePayload();
+    const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
+    const prevCodexCap = supportsCodexEngine();
 
     if (info) {
       const caps = Array.isArray(info.capabilities) ? info.capabilities : [];
       serverCapabilities = new Set(caps.map((c) => String(c || '').trim()).filter(Boolean));
       const rev = Number(info.apiRevision) || 0;
       const missingCaps = REQUIRED_UPDATE_CAPABILITIES.some((c) => !caps.includes(c));
+      const infoFiles = Array.isArray(info.changedFiles)
+        ? info.changedFiles
+        : Array.isArray(info.driftedFiles)
+          ? info.driftedFiles
+          : [];
+      const appliedBranchTransition =
+        info.appliedUpdate?.previousBranch &&
+        info.appliedUpdate?.currentBranch &&
+        info.appliedUpdate.previousBranch !== info.appliedUpdate.currentBranch
+          ? `${info.appliedUpdate.previousBranch} -> ${info.appliedUpdate.currentBranch}`
+          : '';
       if (rev < EXPECTED_SERVER_API_REVISION || missingCaps) {
         backendVersionMismatch = {
           kind: 'stale_backend',
           startedVersion: String(info.startedVersion || ''),
           diskVersion: String(info.diskVersion || ''),
           reason: 'missing_capabilities',
+          changedFiles: infoFiles.slice(0, 20),
+          driftSummary: String(info.driftSummary || ''),
+          diskFingerprint: String(info.diskFingerprint || ''),
+          appliedBranchTransition,
         };
       } else if (info.versionDrifted) {
         backendVersionMismatch = {
           kind: 'version_drifted',
           startedVersion: String(info.startedVersion || ''),
           diskVersion: String(info.diskVersion || ''),
-          reason: 'version_drifted',
+          reason: String(info.driftReason || 'version_drifted'),
+          changedFiles: infoFiles.slice(0, 20),
+          driftSummary: String(info.driftSummary || ''),
+          diskFingerprint: String(info.diskFingerprint || ''),
+          appliedBranchTransition,
         };
       } else {
         backendVersionMismatch = null;
@@ -4394,17 +5536,14 @@
       };
     }
 
-    const nextKey = backendVersionMismatch
-      ? `${backendVersionMismatch.kind}|${backendVersionMismatch.startedVersion}|${backendVersionMismatch.diskVersion}`
-      : '';
+    const nextKey = buildBackendMismatchSignature(backendVersionMismatch);
     const nextAppliedVer =
       typeof pluginUpdateAppliedVersion !== 'undefined'
         ? String(pluginUpdateAppliedVersion || '')
         : '';
     if (nextKey !== prevKey || nextAppliedVer !== prevAppliedVer) {
-      if (typeof syncSettingsUpdateDot === 'function') {
-        syncSettingsUpdateDot();
-      }
+      if (typeof syncSettingsUpdateDot === 'function') syncSettingsUpdateDot();
+      if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
       if (
         typeof settingsScreenOpen !== 'undefined' &&
         settingsScreenOpen &&
@@ -4419,7 +5558,7 @@
         renderDecisionsPanel(cachedDecisions, { force: true });
       }
     }
-    if (supportsTopicMemory() !== prevTopicCap) {
+    if (supportsTopicMemory() !== prevTopicCap || supportsLegacyTopicSplit() !== prevLegacySplitCap) {
       const lblMem = document.getElementById('lbl-lib-mem');
       if (lblMem) {
         lblMem.textContent = supportsTopicMemory() ? L().memThinIndexTitle : L().libMem;
@@ -4445,6 +5584,35 @@
         typeof syncSendButtonState === 'function'
       ) {
         syncSendButtonState();
+      }
+    }
+    if (supportsSlashCommands() !== prevSlashCap) {
+      if (typeof openThreadObj !== 'undefined' && openThreadObj && typeof renderThreadHeader === 'function') {
+        renderThreadHeader(openThreadObj);
+      }
+      if (!supportsSlashCommands() && typeof resetSlashComposerState === 'function') {
+        resetSlashComposerState({ resetCatalog: true });
+      }
+    }
+    if (supportsCompactStatePayload() !== prevCompactCap) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
+    }
+    if (supportsBatchArchiveWorktrees() !== prevBatchArchiveCap) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+    }
+    if (supportsCodexEngine() !== prevCodexCap) {
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
+      }
+      if (settingsScreenOpen && typeof renderCodexSettingsCard === 'function') {
+        renderCodexSettingsCard(false);
+      }
+      if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+        loadCodexProbe(false);
       }
     }
   }
@@ -4700,47 +5868,103 @@
     openThreadDrawer(threadId);
   }
 
-  function computeInlineSubtitle(th) {
+  /**
+   * Build structured inline subtitle segments (without ASCII pipe concatenation).
+   */
+  function computeInlineSubtitleParts(th) {
     const t = L();
     if (th.bucket === 'working') {
-      if (th.stepsProgress?.currentTitle) return th.stepsProgress.currentTitle;
-      if (th.activeToolObj) {
-        return formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
+      if (th.stepsProgress?.currentTitle) {
+        return [{ kind: 'activity', text: th.stepsProgress.currentTitle }];
       }
-      if (th.activeTool) return normalizeActivityText(th.activeTool);
-      return t.subWorkingDefault;
+      if (th.activeToolObj) {
+        const label = formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
+        if (label) return [{ kind: 'activity', text: label }];
+      }
+      if (th.activeTool) {
+        const norm = normalizeActivityText(th.activeTool);
+        if (norm) return [{ kind: 'activity', text: norm }];
+      }
+      return [{ kind: 'activity', text: t.subWorkingDefault }];
     }
     if (th.bucket === 'waiting') {
-      return th.waitingReason === 'confirm' ? t.subWaitingConfirm : t.subWaitingReview;
+      if (th.waitingReason === 'confirm') {
+        return [{ kind: 'status-warn', text: t.subWaitingConfirm }];
+      }
+      return [
+        { kind: 'primary', text: t.subWaitingReviewPrimary || t.subWaitingReview },
+        ...(t.subWaitingReviewAction ? [{ kind: 'hint', text: t.subWaitingReviewAction }] : []),
+      ];
     }
     const synced = Boolean(th.pushedToCoordinatorAt || th.notifiedCoordinatorAt);
     const isCherryPicked = Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
     const isMerged =
       typeof th.git?.merged === 'boolean' ? th.git.merged : (Number(th.git?.aheadCount) || 0) === 0;
     const unmergedCommits = isMerged ? 0 : Number(th.git?.aheadCount) || 0;
-    if (unmergedCommits > 0 && th.git?.dirtyCount > 0) {
-      return `${t.subCommits(unmergedCommits)} | ${t.subDirty(th.git.dirtyCount)}`;
+    const dirtyCount = Number(th.git?.dirtyCount) || 0;
+
+    if (unmergedCommits > 0 && dirtyCount > 0) {
+      return [
+        { kind: 'commits', text: t.subCommits(unmergedCommits) },
+        { kind: 'dirty', text: t.subDirty(dirtyCount) },
+      ];
     }
     if (unmergedCommits > 0) {
-      return th.branch
-        ? `${t.subCommits(unmergedCommits)} | ${th.branch}`
-        : t.subCommits(unmergedCommits);
+      const parts = [{ kind: 'commits', text: t.subCommits(unmergedCommits) }];
+      if (th.branch) parts.push({ kind: 'branch', text: th.branch });
+      return parts;
     }
-    if (isCherryPicked && th.git?.dirtyCount > 0) {
-      return `${t.wtCherryPicked} | ${t.subDirty(th.git.dirtyCount)}`;
+    if (isCherryPicked && dirtyCount > 0) {
+      return [
+        { kind: 'cherry', text: t.wtCherryPicked },
+        { kind: 'dirty', text: t.subDirty(dirtyCount) },
+      ];
     }
-    if (th.git?.dirtyCount > 0) {
-      return th.branch
-        ? `${t.subDirty(th.git.dirtyCount)} | ${th.branch}`
-        : t.subDirty(th.git.dirtyCount);
+    if (dirtyCount > 0) {
+      const parts = [{ kind: 'dirty', text: t.subDirty(dirtyCount) }];
+      if (th.branch) parts.push({ kind: 'branch', text: th.branch });
+      return parts;
     }
     if (isCherryPicked) {
-      return th.branch ? `${t.wtCherryPicked} | ${th.branch}` : t.wtCherryPicked;
+      const parts = [{ kind: 'cherry', text: t.wtCherryPicked }];
+      if (th.branch) parts.push({ kind: 'branch', text: th.branch });
+      return parts;
     }
-    if (synced && th.branch) return `${th.branch} | ${t.subSyncedCoord}`;
-    if (synced) return t.subSyncedCoord;
-    if (th.branch) return th.branch;
-    return t.subIdleReady;
+    if (synced && th.branch) {
+      return [
+        { kind: 'branch', text: th.branch },
+        { kind: 'synced', text: t.subSyncedCoord },
+      ];
+    }
+    if (synced) return [{ kind: 'synced', text: t.subSyncedCoord }];
+    if (th.branch) return [{ kind: 'branch', text: th.branch }];
+    return [{ kind: 'ready', text: t.subIdleReady }];
+  }
+
+  /**
+   * Plain-text fallback for inline subtitle (used in aria-label, tooltips, and tests).
+   */
+  function computeInlineSubtitle(th) {
+    const t = L();
+    const sep = t.inlineMetaJoinSep || (curLocale === 'en' ? ', ' : '，');
+    return computeInlineSubtitleParts(th)
+      .map((p) => p?.text)
+      .filter(Boolean)
+      .join(sep);
+  }
+
+  /**
+   * Render structured inline subtitle fragments separated by subtle CSS hairlines.
+   */
+  function renderInlineSubtitleHtml(th) {
+    return computeInlineSubtitleParts(th)
+      .filter((p) => p && p.text)
+      .map((p) => {
+        const cls = ['sub-frag', p.kind ? `is-${p.kind}` : ''].filter(Boolean).join(' ');
+        const titleAttr = p.kind === 'branch' || p.kind === 'activity' ? ` title="${esc(p.text)}"` : '';
+        return `<span class="${cls}"${titleAttr}><span class="sub-frag-text">${esc(p.text)}</span></span>`;
+      })
+      .join('');
   }
 
   function renderTasksProgressRingSvg(doneCount, waitCount, runCount, totalCount) {
@@ -4779,6 +6003,10 @@
       activeWorkerId && th.conversationId && th.conversationId === activeWorkerId,
     );
     const sub = computeInlineSubtitle(th);
+    const subHtml =
+      typeof renderInlineSubtitleHtml === 'function'
+        ? renderInlineSubtitleHtml(th)
+        : `<span class="sub-frag"><span class="sub-frag-text">${esc(sub)}</span></span>`;
     const ago = relTime(th.updatedAt || th.createdAt);
 
     let leftIco = ICONS.doneCheck;
@@ -4795,19 +6023,23 @@
           ? `thr-${String(Number(th.projectSeq)).padStart(3, '0')}`
           : rawLocalId || String(th.threadId || '');
     const tidPillHtml = `<span class="tid-pill" title="${esc(displayId)}" data-thread-id="${esc(th.threadId || '')}">${esc(displayId)}</span>`;
+    const isCodexRow = typeof isCodexThread === 'function' && isCodexThread(th);
+    const enginePillHtml = isCodexRow
+      ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+      : '';
 
     let restRight = '';
     if (isWorking) {
       const sp = th.stepsProgress;
       if (sp && sp.total > 0) {
-        restRight = `<span class="step-pill">${sp.done}/${sp.total}</span>${tidPillHtml}`;
+        restRight = `${enginePillHtml}<span class="step-pill">${sp.done}/${sp.total}</span>${tidPillHtml}`;
       } else if (th.toolStepCount > 0) {
-        restRight = `<span class="step-pill">${esc(t.stepsUnit(th.toolStepCount))}</span>${tidPillHtml}`;
+        restRight = `${enginePillHtml}<span class="step-pill">${esc(t.stepsUnit(th.toolStepCount))}</span>${tidPillHtml}`;
       } else {
-        restRight = tidPillHtml;
+        restRight = `${enginePillHtml}${tidPillHtml}`;
       }
     } else {
-      restRight = `${tidPillHtml}${
+      restRight = `${enginePillHtml}${tidPillHtml}${
         ago ? `<span class="time-lbl">${esc(ago)}</span>` : ''
       }`;
     }
@@ -4821,7 +6053,11 @@
     acts.push(
       `<button type="button" class="row-act" data-action="preview" data-id="${esc(th.threadId)}">${esc(t.actPreview)}</button>`,
     );
-    if (th.conversationId) {
+    if (
+      typeof canOpenThreadInMain === 'function'
+        ? canOpenThreadInMain(th)
+        : Boolean(th.conversationId) && !isCodexRow
+    ) {
       acts.push(
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${ICONS.popout}</button>`,
       );
@@ -4851,7 +6087,7 @@
           ${leftIco}
           <div class="qrow-main">
             <span class="qrow-title">${esc(th.title)}</span>
-            <span class="${subCls}">${esc(sub)}</span>
+            <span class="${subCls}" aria-label="${esc(sub)}">${subHtml}</span>
           </div>
         </div>
         <div class="qrow-right">
@@ -5012,62 +6248,201 @@
     return `${formatted}M`;
   }
 
-  function renderThreadUsageRow(th) {
-    const u = th?.usage;
-    if (!u || typeof u !== 'object') return '';
-    const totalTokens = Number(u.totalTokens) || 0;
-    const contextTokens = Number(u.contextTokens) || 0;
-    if (totalTokens <= 0 && contextTokens <= 0) return '';
-
-    const t = L();
-    const inputTokens = Number(u.inputTokens) || 0;
-    const outputTokens = Number(u.outputTokens) || 0;
-    const cacheReadTokens = Number(u.cacheReadTokens) || 0;
-    const compactLimit = Number(u.compactLimit) || 0;
-    const compactCount = Math.max(0, Math.floor(Number(u.compactCount) || 0));
-
-    let compactPercent = null;
-    if (compactLimit > 0) {
-      const rawPct =
-        u.compactPercent !== null && u.compactPercent !== undefined && Number.isFinite(Number(u.compactPercent))
-          ? Number(u.compactPercent)
-          : Math.round((contextTokens / compactLimit) * 100);
-      compactPercent = Math.min(100, Math.max(0, Math.round(rawPct)));
+  function formatDuration(ms, t = null) {
+    const raw = Number(ms);
+    if (!Number.isFinite(raw) || raw <= 0) return '0s';
+    if (raw < 1000) return '<1s';
+    const totalSec = Math.floor(raw / 1000);
+    if (totalSec < 60) return `${totalSec}s`;
+    const totalMin = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    if (totalMin < 60) {
+      return sec > 0 ? `${totalMin}m ${sec}s` : `${totalMin}m`;
     }
+    const hr = Math.floor(totalMin / 60);
+    const min = totalMin % 60;
+    return min > 0 ? `${hr}h ${min}m` : `${hr}h`;
+  }
 
-    const totalText = formatTokenCount(totalTokens);
-    const detailTip = t.usageDetailTip(
-      formatTokenCount(inputTokens, { millionThreshold: 1_000_000 }),
-      formatTokenCount(outputTokens, { millionThreshold: 1_000_000 }),
-      formatTokenCount(cacheReadTokens, { millionThreshold: 1_000_000 }),
-    );
-
-    const parts = [];
-    if (totalTokens > 0) {
-      parts.push(
-        `<span class="o2-usage-item o2-usage-tokens" title="${esc(detailTip)}"><span class="o2-usage-lbl">${esc(t.usageTokensLabel)}</span><b class="o2-usage-val tabular">${esc(totalText)}</b></span>`,
-      );
+  function parseDurationEpochMs(value) {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) && value > 0 ? value : NaN;
     }
+    if (typeof value === 'string' && value.trim()) {
+      const ts = Date.parse(value);
+      return Number.isFinite(ts) && ts > 0 ? ts : NaN;
+    }
+    return NaN;
+  }
 
-    if (contextTokens > 0) {
-      const ctxText = formatTokenCount(contextTokens, { millionThreshold: 1_000_000 });
-      if (compactLimit > 0 && compactPercent !== null) {
-        const limitText = formatTokenCount(compactLimit, { millionThreshold: 1_000_000 });
-        const toneCls = compactPercent >= 90 ? 'danger' : compactPercent >= 70 ? 'warn' : 'ok';
-        const emptyAttr = compactPercent === 0 ? ' data-empty="true"' : '';
-        parts.push(
-          `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-bar" aria-hidden="true"><i class="${toneCls}" style="width:${compactPercent}%"${emptyAttr}></i></span><span class="o2-usage-val tabular">${esc(ctxText)} / ${esc(limitText)} (${compactPercent}%)</span></span>`,
-        );
-      } else {
-        parts.push(
-          `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-val tabular">${esc(ctxText)}</span></span>`,
-        );
+  function computeLiveDurationMs(th, nowMs = Date.now()) {
+    if (!th || typeof th !== 'object') return null;
+    const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+    const d = th.duration;
+    const isArchived = Boolean(th.archived);
+    const isRunning =
+      !isArchived &&
+      (th.bucket === 'working' ||
+        th.runState === 'RUN_STATE_RUNNING' ||
+        Boolean(th.hasPendingBgTask));
+
+    if (d && typeof d === 'object') {
+      const activeStartMs = parseDurationEpochMs(d.activeRunStartedAt);
+      if (isRunning && Number.isFinite(activeStartMs)) {
+        const completedMs = Math.max(0, Number(d.completedMs) || 0);
+        const currentTurnMs = Math.max(0, safeNow - activeStartMs);
+        return completedMs + currentTurnMs;
+      }
+      const totalMs = Number(d.totalMs);
+      if (Number.isFinite(totalMs) && totalMs >= 0) {
+        return totalMs;
+      }
+      const completedMs = Number(d.completedMs);
+      if (Number.isFinite(completedMs) && completedMs >= 0) {
+        return completedMs;
       }
     }
 
-    parts.push(
-      `<span class="o2-usage-pill${compactCount > 0 ? ' has-compacts' : ''} tabular">${esc(t.usageCompacts(compactCount))}</span>`,
-    );
+    const createdMs = parseDurationEpochMs(th.createdAt);
+    if (Number.isFinite(createdMs)) {
+      if (isRunning) {
+        return Math.max(0, safeNow - createdMs);
+      }
+      const endMs = parseDurationEpochMs(th.lastCompletedAt || th.updatedAt);
+      if (Number.isFinite(endMs)) {
+        return Math.max(0, endMs - createdMs);
+      }
+    }
+    return null;
+  }
+
+  function formatDurationCreatedAt(isoStr) {
+    if (!isoStr) return '';
+    const ts = Date.parse(String(isoStr));
+    if (!Number.isFinite(ts)) return '';
+    const d = new Date(ts);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  }
+
+  function buildThreadDurationTelemetry(th, nowMs = Date.now(), t = L()) {
+    const liveMs = computeLiveDurationMs(th, nowMs);
+    if (liveMs === null || !Number.isFinite(liveMs) || liveMs < 0) {
+      return null;
+    }
+    const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+    const d = th?.duration && typeof th.duration === 'object' ? th.duration : null;
+    const isArchived = Boolean(th?.archived);
+    const isRunning =
+      !isArchived &&
+      (th?.bucket === 'working' ||
+        th?.runState === 'RUN_STATE_RUNNING' ||
+        Boolean(th?.hasPendingBgTask));
+    const activeStartMs = d ? parseDurationEpochMs(d.activeRunStartedAt) : NaN;
+
+    let turnMs = liveMs;
+    if (d) {
+      if (isRunning && Number.isFinite(activeStartMs)) {
+        turnMs = Math.max(0, safeNow - activeStartMs);
+      } else {
+        const rawTurn = Number(d.currentTurnMs);
+        turnMs = Number.isFinite(rawTurn) && rawTurn >= 0 ? rawTurn : liveMs;
+      }
+    }
+    const rawTurns = d ? Number(d.turns) : 1;
+    const turns = Number.isFinite(rawTurns) && rawTurns > 0 ? Math.floor(rawTurns) : 1;
+    const created = formatDurationCreatedAt(th?.createdAt);
+    const totalText = formatDuration(liveMs, t);
+    const turnText = formatDuration(turnMs, t);
+    const tip =
+      typeof t.usageDurationTip === 'function'
+        ? t.usageDurationTip({ total: totalText, turn: turnText, turns, created })
+        : `${totalText} | ${turnText} | ${turns}`;
+
+    return {
+      liveMs,
+      turnMs,
+      turns,
+      isRunning,
+      text: totalText,
+      tip,
+    };
+  }
+
+  function renderThreadUsageRow(th, nowMs = Date.now()) {
+    if (!th || typeof th !== 'object') return '';
+    const t = L();
+    const u = th.usage;
+    const totalTokens = u && typeof u === 'object' ? Number(u.totalTokens) || 0 : 0;
+    const contextTokens = u && typeof u === 'object' ? Number(u.contextTokens) || 0 : 0;
+    const hasUsage = Boolean(u && typeof u === 'object' && (totalTokens > 0 || contextTokens > 0));
+    const durInfo =
+      typeof buildThreadDurationTelemetry === 'function'
+        ? buildThreadDurationTelemetry(th, nowMs, t)
+        : null;
+
+    if (!hasUsage && !durInfo) return '';
+
+    const parts = [];
+    if (hasUsage) {
+      const inputTokens = Number(u.inputTokens) || 0;
+      const outputTokens = Number(u.outputTokens) || 0;
+      const cacheReadTokens = Number(u.cacheReadTokens) || 0;
+      const compactLimit = Number(u.compactLimit) || 0;
+      const compactCount = Math.max(0, Math.floor(Number(u.compactCount) || 0));
+
+      let compactPercent = null;
+      if (compactLimit > 0) {
+        const rawPct =
+          u.compactPercent !== null &&
+          u.compactPercent !== undefined &&
+          Number.isFinite(Number(u.compactPercent))
+            ? Number(u.compactPercent)
+            : Math.round((contextTokens / compactLimit) * 100);
+        compactPercent = Math.min(100, Math.max(0, Math.round(rawPct)));
+      }
+
+      const totalText = formatTokenCount(totalTokens);
+      const detailTip = t.usageDetailTip(
+        formatTokenCount(inputTokens, { millionThreshold: 1_000_000 }),
+        formatTokenCount(outputTokens, { millionThreshold: 1_000_000 }),
+        formatTokenCount(cacheReadTokens, { millionThreshold: 1_000_000 }),
+      );
+
+      if (totalTokens > 0) {
+        parts.push(
+          `<span class="o2-usage-item o2-usage-tokens" title="${esc(detailTip)}"><span class="o2-usage-lbl">${esc(t.usageTokensLabel)}</span><b class="o2-usage-val tabular">${esc(totalText)}</b></span>`,
+        );
+      }
+
+      if (contextTokens > 0) {
+        const ctxText = formatTokenCount(contextTokens, { millionThreshold: 1_000_000 });
+        if (compactLimit > 0 && compactPercent !== null) {
+          const limitText = formatTokenCount(compactLimit, { millionThreshold: 1_000_000 });
+          const toneCls = compactPercent >= 90 ? 'danger' : compactPercent >= 70 ? 'warn' : 'ok';
+          const emptyAttr = compactPercent === 0 ? ' data-empty="true"' : '';
+          parts.push(
+            `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-bar" aria-hidden="true"><i class="${toneCls}" style="width:${compactPercent}%"${emptyAttr}></i></span><span class="o2-usage-val tabular">${esc(ctxText)} / ${esc(limitText)} (${compactPercent}%)</span></span>`,
+          );
+        } else {
+          parts.push(
+            `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-val tabular">${esc(ctxText)}</span></span>`,
+          );
+        }
+      }
+
+      parts.push(
+        `<span class="o2-usage-pill${compactCount > 0 ? ' has-compacts' : ''} tabular">${esc(t.usageCompacts(compactCount))}</span>`,
+      );
+    }
+
+    if (durInfo) {
+      const runCls = durInfo.isRunning ? ' is-running' : '';
+      const tidAttr = th.threadId ? ` data-duration-thread="${esc(th.threadId)}"` : '';
+      parts.push(
+        `<span class="o2-usage-item o2-usage-duration${runCls}"${tidAttr} title="${esc(durInfo.tip)}"><span class="o2-usage-lbl">${esc(t.usageDurationLabel || 'Runtime')}</span><b class="o2-usage-val tabular">${esc(durInfo.text)}</b></span>`,
+      );
+    }
 
     return `<div class="o2-th-usage">${parts.join('')}</div>`;
   }
@@ -5775,27 +7150,47 @@
     const o2TidHtml = displayId
       ? `<span class="o2-tid" title="${esc(displayId)}" data-thread-id="${esc(th.threadId || '')}">${esc(displayId)}</span>`
       : '';
+    const isCodex =
+      typeof isCodexThread === 'function'
+        ? isCodexThread(th)
+        : String(th?.engine || '').trim().toLowerCase() === 'codex' ||
+          String(th?.conversationId || '').startsWith('codex:');
+    const canOpenInMain =
+      typeof canOpenThreadInMain === 'function'
+        ? canOpenThreadInMain(th)
+        : Boolean(th?.conversationId) &&
+          (th?.engineCapabilities && typeof th.engineCapabilities.openInMain === 'boolean'
+            ? th.engineCapabilities.openInMain
+            : !isCodex);
+    const engineBadgeHtml = isCodex
+      ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+      : '';
     let rightMetaHtml = '';
     if (sp && sp.total > 0) {
-      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${o2TidHtml}`;
+      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${engineBadgeHtml}${o2TidHtml}`;
     } else {
-      rightMetaHtml = `${o2TidHtml}${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}`;
+      rightMetaHtml = `${engineBadgeHtml}${o2TidHtml}${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}`;
     }
 
     const goalLine = cleanGoalSnippet(th);
     const sub = computeInlineSubtitle(th);
+    const subHtml =
+      typeof renderInlineSubtitleHtml === 'function'
+        ? renderInlineSubtitleHtml(th)
+        : `<span class="sub-frag"><span class="sub-frag-text">${esc(sub)}</span></span>`;
     let nowHtml = '';
     if (isWorking) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.nowLabel)}</span><span class="animate-shimmer-text">${esc(sub)}</span></div>`;
+      nowHtml = `<div class="o2-thn"><span>${esc(t.nowLabel)}</span><span class="o2-thn-val animate-shimmer-text" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     } else if (isWaiting) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.waitLabel)}</span><span>${esc(sub)}</span></div>`;
+      nowHtml = `<div class="o2-thn"><span>${esc(t.waitLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     } else if (
       th.branch ||
       th.pushedToCoordinatorAt ||
       th.notifiedCoordinatorAt ||
-      th.git?.aheadCount > 0
+      th.git?.aheadCount > 0 ||
+      th.git?.dirtyCount > 0
     ) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.statusLabel)}</span><span>${esc(sub)}</span></div>`;
+      nowHtml = `<div class="o2-thn"><span>${esc(t.statusLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     }
 
     const steps = Array.isArray(th.stepsList) ? th.stepsList : [];
@@ -5821,7 +7216,7 @@
     const actions = [
       `<button type="button" class="row-act act-primary" data-action="preview" data-id="${esc(th.threadId)}">${esc(t.actPreview)}</button>`,
     ];
-    if (th.conversationId) {
+    if (canOpenInMain) {
       actions.push(
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${esc(t.actPopoutMain)}</button>`,
       );
@@ -5843,7 +7238,13 @@
       `<button type="button" class="row-act" data-action="archive" data-id="${esc(th.threadId)}" data-wt="${th.worktreePath ? '1' : '0'}">${esc(t.actArchive)}</button>`,
     );
 
-    const modelLabel = formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
+    const rawCardModelRef = th.modelDisplayName || th.resolvedModel || th.model;
+    const modelLabel =
+      (!th.modelDisplayName &&
+      typeof resolveSettingsModelDisplay === 'function' &&
+      /^MODEL_PLACEHOLDER_/i.test(String(rawCardModelRef || '').trim())
+        ? resolveSettingsModelDisplay(th.modelEnum || rawCardModelRef)
+        : '') || formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
     const modelChip = `<span class="o2-wchips"><span class="o2-wchip" title="${esc(modelLabel)}">${esc(modelLabel)}</span></span>`;
     const usageHtml = renderThreadUsageRow(th);
     const wdInfo = !th.archived && th.watchdog && typeof th.watchdog === 'object' ? th.watchdog : null;
@@ -5930,7 +7331,14 @@
     `;
   }
 
-  function renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds = null) {
+  function renderO2ThreadsSection(
+    waiting,
+    working,
+    idle,
+    active,
+    decisionThreadIds = null,
+    opts = {},
+  ) {
     if (!active.length) return '';
     const t = L();
     const ordered =
@@ -5940,18 +7348,77 @@
           )
         : [...waiting, ...working, ...idle];
 
+    const effectiveSnap =
+      opts?.snap && typeof opts.snap === 'object'
+        ? opts.snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const archivable =
+      typeof getArchivableWorktreeThreads === 'function'
+        ? getArchivableWorktreeThreads(active, effectiveSnap)
+        : [];
+    const readyCount = archivable.length;
+    const hasCap =
+      typeof opts?.batchArchiveCapable === 'boolean'
+        ? opts.batchArchiveCapable
+        : typeof supportsBatchArchiveWorktrees === 'function' && supportsBatchArchiveWorktrees();
+    const hasCoord =
+      typeof opts?.hasCoordinator === 'boolean'
+        ? opts.hasCoordinator
+        : Boolean(effectiveSnap?.coordinator?.conversationId);
+    const canClick = hasCap && hasCoord && readyCount > 0;
+    const readyIdsText = archivable
+      .map((th) => (typeof resolveThreadDisplayId === 'function' ? resolveThreadDisplayId(th) : th.localId || th.threadId))
+      .filter(Boolean)
+      .join(', ');
+    const btnLabel =
+      readyCount > 0
+        ? typeof t.batchArchiveBtnCount === 'function'
+          ? t.batchArchiveBtnCount(readyCount)
+          : `${readyCount}`
+        : t.batchArchiveBtnEmpty || '';
+    const btnTitle = !hasCap
+      ? t.batchArchiveUnsupportedTip || ''
+      : !hasCoord
+        ? t.batchArchiveNoCoordTip || ''
+        : readyCount > 0
+          ? typeof t.batchArchiveReadyTip === 'function'
+            ? t.batchArchiveReadyTip(readyCount, readyIdsText)
+            : ''
+          : t.batchArchiveEmptyTip || '';
+    const btnCls = [
+      'o2-batch-archive-btn',
+      canClick ? 'has-ready' : '',
+      !hasCap ? 'is-unsupported' : !hasCoord ? 'is-no-coord' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
     return `
       <section class="o2-threads">
-        <h3 class="o2-h">
-          <span>${esc(t.secThreads)}</span>
-          <em>${active.length}</em>
-        </h3>
+        <div class="o2-h">
+          <h3 class="o2-h-title">
+            <span>${esc(t.secThreads)}</span>
+            <em>${active.length}</em>
+          </h3>
+          <button type="button" id="btn-batch-archive-worktrees" class="${btnCls}" data-action="batch-archive-worktrees" title="${esc(btnTitle)}" aria-label="${esc(btnTitle)}"${canClick ? '' : ' disabled'}>
+            <span class="o2-batch-archive-lbl">${esc(btnLabel)}</span>
+          </button>
+        </div>
         ${ordered.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}
       </section>
     `;
   }
 
   function bindOverviewEvents(container) {
+    const batchArchBtn = container.querySelector('#btn-batch-archive-worktrees');
+    if (batchArchBtn) {
+      batchArchBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openBatchArchiveWorktreesModal({ triggerBtn: batchArchBtn });
+      });
+    }
     const toggleHdr = container.querySelector('button[data-action="toggle-tasks"]');
     if (toggleHdr) {
       toggleHdr.addEventListener('click', () => {
@@ -6066,7 +7533,10 @@
         e.stopPropagation();
         const tid = btn.dataset.id;
         const th =
-          cachedThreads.find((x) => x.threadId === tid) || {
+          cachedThreads.find((x) => x.threadId === tid) ||
+          (typeof cachedArchivedThreads !== 'undefined'
+            ? cachedArchivedThreads.find((x) => x.threadId === tid)
+            : null) || {
             threadId: tid,
             title: tid,
             worktreePath: btn.dataset.wt === '1' ? 'worktree' : '',
@@ -6079,7 +7549,11 @@
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const tid = btn.dataset.id;
-        const th = cachedThreads.find((x) => x.threadId === tid);
+        const th =
+          cachedThreads.find((x) => x.threadId === tid) ||
+          (typeof cachedArchivedThreads !== 'undefined'
+            ? cachedArchivedThreads.find((x) => x.threadId === tid)
+            : null);
         if (th && th.worktreePath) {
           requestCleanWorktree(th, { triggerBtn: btn });
         }
@@ -6220,6 +7694,327 @@
     };
   }
 
+  /**
+   * Build semantic status chips HTML and plain-text fallback for #goal-sub.
+   */
+  function renderGoalSummary(waitingCount, workingCount, idleCount) {
+    const t = L();
+    const stats = t.triageStats || {};
+    const w = Math.max(0, Number(waitingCount) || 0);
+    const r = Math.max(0, Number(workingCount) || 0);
+    const i = Math.max(0, Number(idleCount) || 0);
+    const entries = [
+      { tone: 'waiting', count: w, label: stats.waiting },
+      { tone: 'working', count: r, label: stats.working },
+      { tone: 'idle', count: i, label: stats.idle },
+    ].filter((item) => item.count > 0 && item.label);
+
+    if (!entries.length) {
+      const emptyText = stats.empty || t.triageSummary(0, 0, 0);
+      return {
+        isEmpty: true,
+        text: emptyText,
+        html: `<span class="goal-sub-empty">${esc(emptyText)}</span>`,
+      };
+    }
+
+    const sep = stats.joinSep || (curLocale === 'en' ? ', ' : '，');
+    const text = entries.map((e) => `${e.count} ${e.label}`).join(sep);
+    const html = entries
+      .map(
+        (e) =>
+          `<span class="goal-stat-chip is-${e.tone}" data-stat="${e.tone}">` +
+          `<span class="goal-stat-dot" aria-hidden="true"></span>` +
+          `<span class="goal-stat-num">${e.count}</span>` +
+          `<span class="goal-stat-lbl">${esc(e.label)}</span>` +
+          `</span>`,
+      )
+      .join('');
+    return { isEmpty: false, text, html };
+  }
+
+  function hasPendingCleanupWorktree(th) {
+    return Boolean(
+      th &&
+        th.archived &&
+        String(th.worktreePath || '').trim() &&
+        th.git?.exists !== false,
+    );
+  }
+
+  function filterArchivedThreads(archivedList, mode = archivedFilterMode) {
+    const list = Array.isArray(archivedList) ? archivedList : [];
+    if (mode === 'pending_worktree') {
+      return list.filter(hasPendingCleanupWorktree);
+    }
+    return list;
+  }
+
+  function syncArchivedFilterBar(totalArchivedCount, pendingCount, activeFilter = archivedFilterMode) {
+    const t = L();
+    const filterBar = document.getElementById('archived-filter-bar');
+    const subheadEl = document.getElementById('archived-subhead');
+    const btnAll = document.getElementById('btn-arch-filter-all');
+    const btnWt = document.getElementById('btn-arch-filter-wt');
+    const lblAll = document.getElementById('lbl-arch-filter-all');
+    const lblWt = document.getElementById('lbl-arch-filter-wt');
+    const cntWt = document.getElementById('cnt-arch-pending-wt');
+
+    if (subheadEl) {
+      subheadEl.textContent = t.subheadArchived(totalArchivedCount);
+    }
+    if (filterBar && typeof filterBar.setAttribute === 'function') {
+      filterBar.setAttribute('aria-label', t.archivedFilterLabel);
+    }
+    if (lblAll) lblAll.textContent = t.archivedFilterAll;
+    if (lblWt) lblWt.textContent = t.archivedFilterPendingWt;
+    if (cntWt) {
+      cntWt.textContent = String(pendingCount);
+      cntWt.classList?.toggle?.('is-warn', pendingCount > 0);
+    }
+    if (btnAll) {
+      const isAll = activeFilter !== 'pending_worktree';
+      btnAll.classList?.toggle?.('active', isAll);
+      btnAll.setAttribute?.('aria-selected', isAll ? 'true' : 'false');
+      btnAll.title = t.archivedFilterAllTip(totalArchivedCount);
+    }
+    if (btnWt) {
+      const isPending = activeFilter === 'pending_worktree';
+      btnWt.classList?.toggle?.('active', isPending);
+      btnWt.classList?.toggle?.('has-pending', pendingCount > 0);
+      btnWt.setAttribute?.('aria-selected', isPending ? 'true' : 'false');
+      btnWt.title = t.archivedFilterPendingTip(pendingCount);
+    }
+  }
+
+  function bindArchivedFilterEvents(root = document) {
+    const filterBar = root?.getElementById
+      ? root.getElementById('archived-filter-bar')
+      : root?.querySelector?.('#archived-filter-bar');
+    if (!filterBar || filterBar.dataset?.boundArchFilter === '1') return;
+    if (filterBar.dataset) filterBar.dataset.boundArchFilter = '1';
+    filterBar.addEventListener('click', (e) => {
+      const btn =
+        e.target?.closest?.('button[data-arch-filter]') ||
+        (e.target?.dataset?.archFilter ? e.target : null);
+      if (!btn) return;
+      e.stopPropagation?.();
+      setArchivedFilterMode(btn.dataset.archFilter);
+    });
+    filterBar.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const buttons = [...(filterBar.querySelectorAll?.('button[data-arch-filter]') || [])];
+      if (buttons.length < 2) return;
+      const curIdx = buttons.findIndex(
+        (b) => b === document.activeElement || b.dataset?.archFilter === archivedFilterMode,
+      );
+      const delta = e.key === 'ArrowRight' ? 1 : -1;
+      const nextBtn = buttons[(Math.max(0, curIdx) + delta + buttons.length) % buttons.length];
+      if (!nextBtn) return;
+      e.preventDefault();
+      nextBtn.focus?.();
+      setArchivedFilterMode(nextBtn.dataset.archFilter);
+    });
+  }
+
+  function setArchivedFilterMode(nextMode) {
+    const normalized = nextMode === 'pending_worktree' ? 'pending_worktree' : 'all';
+    if (archivedFilterMode === normalized) return false;
+    archivedFilterMode = normalized;
+    lastBoardKey = '';
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archived =
+      inlineArch.length > 0
+        ? inlineArch
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
+    if (typeof renderArchivedPane === 'function') {
+      const archCnt =
+        lastSnap?.archivedCount !== null &&
+        lastSnap?.archivedCount !== undefined &&
+        lastSnap?.archivedCount !== '' &&
+        Number.isFinite(Number(lastSnap.archivedCount))
+          ? Math.max(0, Number(lastSnap.archivedCount))
+          : archived.length;
+      renderArchivedPane(archived, archCnt, lastSnap);
+    } else if (lastSnap) {
+      renderBoard(lastSnap);
+    }
+    return true;
+  }
+
+  function renderArchivedPane(archivedList, archivedCount, snap = lastSnap) {
+    const t = L();
+    const archived = Array.isArray(archivedList) ? archivedList : [];
+    const archEmptyEl = document.getElementById('archived-empty');
+    const archCardEl = document.getElementById('archived-card');
+    const archEl = document.getElementById('archived-list');
+    if (!archEl) return;
+
+    const hasExplicitArchivedCount =
+      archivedCount !== null &&
+      archivedCount !== undefined &&
+      archivedCount !== '' &&
+      Number.isFinite(Number(archivedCount));
+    const displayCount = hasExplicitArchivedCount
+      ? Math.max(0, Number(archivedCount))
+      : archived.length;
+    const isLoadedForScope = Boolean(
+      archived.length > 0 ||
+        displayCount === 0 ||
+        (typeof cachedArchivedLoaded !== 'undefined' &&
+          cachedArchivedLoaded &&
+          cachedArchivedScopeKey === String(snap?.scopeKey || '')),
+    );
+    const activeFilter =
+      typeof archivedFilterMode !== 'undefined' && archivedFilterMode === 'pending_worktree'
+        ? 'pending_worktree'
+        : 'all';
+
+    if (!isLoadedForScope && displayCount > 0) {
+      const loadingKey = `loading:${curLocale}:${snap?.scopeKey || ''}:${displayCount}`;
+      if (typeof lastArchivedRenderKey !== 'undefined' && lastArchivedRenderKey === loadingKey) {
+        return;
+      }
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = loadingKey;
+      if (archCardEl) {
+        if (archEmptyEl) {
+          archEmptyEl.hidden = false;
+          archEmptyEl.textContent = t.loadingArchived || t.loadingChat;
+        }
+        archCardEl.hidden = true;
+        archEl.innerHTML = '';
+        if (typeof syncArchivedFilterBar === 'function') {
+          syncArchivedFilterBar(displayCount, 0, activeFilter);
+        }
+      } else {
+        archEl.innerHTML = `<div class="empty">${esc(t.loadingArchived || t.loadingChat)}</div>`;
+      }
+      return;
+    }
+
+    const isPendingWt =
+      typeof hasPendingCleanupWorktree === 'function'
+        ? hasPendingCleanupWorktree
+        : (th) =>
+            Boolean(
+              th &&
+                th.archived &&
+                String(th.worktreePath || '').trim() &&
+                th.git?.exists !== false,
+            );
+    const pendingThreads = archived.filter(isPendingWt);
+    const pendingCount = pendingThreads.length;
+    const filtered = activeFilter === 'pending_worktree' ? pendingThreads : archived;
+
+    const nextKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: String(snap?.scopeKey || ''),
+      hostConvId: getHostConvId(),
+      manualPopoutConvId,
+      displayCount,
+      activeFilter,
+      pendingCount,
+      archivedDigest: String(
+        snap?.archivedDigest || (typeof cachedArchivedDigest !== 'undefined' ? cachedArchivedDigest : ''),
+      ),
+      items: archived.map((x) => [
+        x.threadId,
+        x.localId || '',
+        x.projectSeq || 0,
+        x.updatedAt || '',
+        x.title || '',
+        x.branch || '',
+        x.lastSummary || '',
+        x.completionSummary || '',
+        typeof cleanGoalSnippet === 'function' ? cleanGoalSnippet(x) : String(x.taskSnippet || ''),
+        x.worktreePath || '',
+        x.git?.exists !== false,
+        x.git?.lastCommit || '',
+        x.git?.aheadCount || 0,
+        x.git?.dirtyCount || 0,
+        Boolean(x.git?.merged),
+        x.git?.mergeMethod || '',
+        x.pushedToCoordinatorAt || '',
+        x.notifiedCoordinatorAt || '',
+        x.modelDisplayName || '',
+        x.usage?.totalTokens || 0,
+        x.duration?.totalMs ?? '',
+        x.duration?.frozenAt || '',
+        x.bucket || '',
+      ]),
+    });
+    if (typeof lastArchivedRenderKey !== 'undefined' && nextKey === lastArchivedRenderKey) {
+      return;
+    }
+    if (typeof lastArchivedRenderKey !== 'undefined') {
+      lastArchivedRenderKey = nextKey;
+    }
+
+    if (archCardEl) {
+      if (!archived.length) {
+        if (archEmptyEl) {
+          archEmptyEl.hidden = false;
+          archEmptyEl.textContent = t.emptyArchived;
+        }
+        archCardEl.hidden = true;
+        archEl.innerHTML = '';
+        if (typeof syncArchivedFilterBar === 'function') {
+          syncArchivedFilterBar(0, 0, activeFilter);
+        }
+        return;
+      }
+
+      if (archEmptyEl) {
+        archEmptyEl.hidden = true;
+        archEmptyEl.textContent = '';
+      }
+      archCardEl.hidden = false;
+      if (typeof syncArchivedFilterBar === 'function') {
+        syncArchivedFilterBar(archived.length, pendingCount, activeFilter);
+      }
+      if (!filtered.length) {
+        archEl.innerHTML = `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`;
+      } else {
+        archEl.innerHTML = `<div class="running-list">${filtered.map(renderSwarmRow).join('')}</div>`;
+        bindOverviewEvents(archEl);
+      }
+      return;
+    }
+
+    if (!archived.length) {
+      archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
+    } else {
+      const listHtml = !filtered.length
+        ? `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`
+        : `<div class="running-list">${filtered.map(renderSwarmRow).join('')}</div>`;
+      archEl.innerHTML = `
+        <div class="pt-card archived-card">
+          <div class="archived-card-hdr">
+            <div class="tasks-subhead archived-subhead">${esc(t.subheadArchived(archived.length))}</div>
+            <div id="archived-filter-bar" class="archived-filter-bar" role="tablist" aria-label="${esc(t.archivedFilterLabel)}">
+              <button type="button" role="tab" id="btn-arch-filter-all" class="arch-filter-btn${activeFilter === 'all' ? ' active' : ''}" data-arch-filter="all" aria-selected="${activeFilter === 'all' ? 'true' : 'false'}" title="${esc(t.archivedFilterAllTip(archived.length))}">
+                <span id="lbl-arch-filter-all" class="arch-filter-lbl">${esc(t.archivedFilterAll)}</span>
+              </button>
+              <button type="button" role="tab" id="btn-arch-filter-wt" class="arch-filter-btn${activeFilter === 'pending_worktree' ? ' active' : ''}${pendingCount > 0 ? ' has-pending' : ''}" data-arch-filter="pending_worktree" aria-selected="${activeFilter === 'pending_worktree' ? 'true' : 'false'}" title="${esc(t.archivedFilterPendingTip(pendingCount))}">
+                <span id="lbl-arch-filter-wt" class="arch-filter-lbl">${esc(t.archivedFilterPendingWt)}</span>
+                <span id="cnt-arch-pending-wt" class="arch-filter-count tabular${pendingCount > 0 ? ' is-warn' : ''}">${pendingCount}</span>
+              </button>
+            </div>
+          </div>
+          ${listHtml}
+        </div>
+      `;
+      if (typeof bindArchivedFilterEvents === 'function') {
+        bindArchivedFilterEvents(archEl);
+      }
+      if (filtered.length) bindOverviewEvents(archEl);
+    }
+  }
+
   function renderBoard(snap) {
     lastSnap = snap;
     const t = L();
@@ -6249,8 +8044,48 @@
     const allThreads = snap.threads || [];
     cachedThreads = allThreads;
 
+    const snapScopeKey = String(snap?.scopeKey || '');
     const active = allThreads.filter((x) => !x.archived);
-    const archived = allThreads.filter((x) => x.archived);
+    const inlineArchived = allThreads.filter((x) => x.archived);
+    const activeIds = new Set(active.map((x) => x.threadId).filter(Boolean));
+    const hasServerArchivedCount =
+      snap?.archivedCount !== null &&
+      snap?.archivedCount !== undefined &&
+      snap?.archivedCount !== '' &&
+      Number.isFinite(Number(snap.archivedCount));
+    const serverArchivedCount = hasServerArchivedCount
+      ? Math.max(0, Number(snap.archivedCount))
+      : null;
+    const nextArchivedDigest = String(snap?.archivedDigest || '');
+    if (inlineArchived.length > 0 && typeof cachedArchivedThreads !== 'undefined') {
+      cachedArchivedThreads = inlineArchived;
+      cachedArchivedScopeKey = snapScopeKey;
+      cachedArchivedDigest = nextArchivedDigest || cachedArchivedDigest || '';
+      cachedArchivedLoaded = true;
+    } else if (typeof cachedArchivedThreads !== 'undefined') {
+      if (serverArchivedCount === 0) {
+        cachedArchivedThreads = [];
+        cachedArchivedScopeKey = snapScopeKey;
+        cachedArchivedDigest = nextArchivedDigest;
+        cachedArchivedLoaded = true;
+      } else {
+        if (cachedArchivedScopeKey !== snapScopeKey || cachedArchivedDigest !== nextArchivedDigest) {
+          cachedArchivedLoaded = false;
+        }
+        if (cachedArchivedScopeKey === snapScopeKey && cachedArchivedThreads.length > 0 && activeIds.size > 0) {
+          cachedArchivedThreads = cachedArchivedThreads.filter(
+            (x) => x && x.threadId && !activeIds.has(x.threadId),
+          );
+        }
+      }
+    }
+    const archived =
+      inlineArchived.length > 0
+        ? inlineArchived
+        : typeof cachedArchivedThreads !== 'undefined' && cachedArchivedScopeKey === snapScopeKey
+          ? cachedArchivedThreads
+          : [];
+    const archivedCount = serverArchivedCount !== null ? serverArchivedCount : archived.length;
     const waiting = active.filter((x) => x.bucket === 'waiting');
     const working = active.filter((x) => x.bucket === 'working');
     const idle = active.filter((x) => x.bucket === 'idle');
@@ -6264,16 +8099,18 @@
       waiting.length > 0 ? String(waiting.length) : '';
     document.getElementById('cnt-threads').textContent =
       active.length > 0 ? String(active.length) : '';
-    const topicCount = Array.isArray(snap?.memory?.topics)
-      ? snap.memory.topics.length
-      : Array.isArray(memorySnapshot?.topics)
-        ? memorySnapshot.topics.length
-        : 0;
+    const topicCount = Number.isFinite(Number(snap?.memory?.topicsCount))
+      ? Number(snap.memory.topicsCount)
+      : Array.isArray(snap?.memory?.topics)
+        ? snap.memory.topics.length
+        : Array.isArray(memorySnapshot?.topics)
+          ? memorySnapshot.topics.length
+          : 0;
     const libraryBadgeCount = wtThreads.length + topicCount;
     document.getElementById('cnt-library').textContent =
       libraryBadgeCount > 0 ? String(libraryBadgeCount) : '';
     document.getElementById('cnt-archived').textContent =
-      archived.length > 0 ? String(archived.length) : '';
+      archivedCount > 0 ? String(archivedCount) : '';
 
     // Card A: Project / Coordinator Goal Summary Card
     document.getElementById('goal-kicker-text').textContent = hasCoord
@@ -6282,11 +8119,18 @@
     const goalTitleEl = document.getElementById('goal-title');
     goalTitleEl.textContent = headerMeta.goalTitle;
     goalTitleEl.title = headerMeta.goalTooltip;
-    document.getElementById('goal-sub').textContent = t.triageSummary(
-      waiting.length,
-      working.length,
-      idle.length,
-    );
+    const goalSubEl = document.getElementById('goal-sub');
+    if (goalSubEl) {
+      const goalSummary =
+        typeof renderGoalSummary === 'function'
+          ? renderGoalSummary(waiting.length, working.length, idle.length)
+          : { html: '', text: '', isEmpty: true };
+      goalSubEl.classList.toggle('is-empty', goalSummary.isEmpty);
+      goalSubEl.innerHTML = goalSummary.html;
+      if (typeof goalSubEl.setAttribute === 'function') {
+        goalSubEl.setAttribute('aria-label', goalSummary.text);
+      }
+    }
 
     const sortBtn = document.getElementById('btn-sort');
     sortBtn.hidden = active.length < 2;
@@ -6318,43 +8162,60 @@
       cardsEl.innerHTML = [
         renderRunningCard(working),
         renderTasksCard(waiting, idle, working.length, active.length),
-        renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds),
+        renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
       ].join('');
       bindOverviewEvents(cardsEl);
     }
 
-    // 2. Archived Pane
-    const archEl = document.getElementById('archived-list');
-    if (!archived.length) {
-      archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
-    } else {
-      archEl.innerHTML = `
-        <div class="pt-card">
-          <div class="tasks-subhead">${esc(t.subheadArchived(archived.length))}</div>
-          <div class="running-list">${archived.map(renderSwarmRow).join('')}</div>
-        </div>
-      `;
-      bindOverviewEvents(archEl);
+    // 2. Archived Pane: only rebuild DOM when the Archived tab is active (never rebuild on 30s timeBucket ticks!)
+    const activeBoardTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
+    if (activeBoardTab === 'archived' && typeof renderArchivedPane === 'function') {
+      renderArchivedPane(archived, archivedCount, snap);
     }
 
     // 3. Library Active Git Worktree Cards
     const wtCountEl = document.getElementById('wt-count');
     if (wtCountEl) wtCountEl.textContent = wtThreads.length > 0 ? String(wtThreads.length) : '';
 
+    const nextLibWtKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: snapScopeKey,
+      wt: wtThreads.map((x) => [
+        x.threadId,
+        x.title,
+        x.worktreePath,
+        x.branch,
+        x.git?.aheadCount || 0,
+        x.git?.dirtyCount || 0,
+        Boolean(x.git?.merged),
+        x.git?.mergeMethod || '',
+        x.git?.lastCommit || '',
+      ]),
+    });
+    const hasLibWtCache = typeof lastLibWtRenderKey !== 'undefined';
+    const shouldRenderLibWt = hasLibWtCache
+      ? (activeBoardTab === 'library' || !lastLibWtRenderKey) && nextLibWtKey !== lastLibWtRenderKey
+      : true;
     const wtEl = document.getElementById('lib-wt-list');
-    if (!wtThreads.length) {
-      wtEl.innerHTML = `<div class="empty">${esc(t.emptyWt)}</div>`;
-    } else {
-      wtEl.innerHTML = `<div class="wt-grid">${wtThreads.map(renderWorktreeCard).join('')}</div>`;
-      wtEl.querySelectorAll('button[data-action="copy-wt"]').forEach((btn) => {
-        btn.addEventListener('click', () => copyText(btn.dataset.wt, L().copiedPath));
-      });
-      wtEl.querySelectorAll('button[data-action="popout"]').forEach((btn) => {
-        btn.addEventListener('click', () => popoutThreadToMain(btn.dataset.id));
-      });
-      wtEl.querySelectorAll('button[data-action="open-wt"]').forEach((btn) => {
-        btn.addEventListener('click', () => openThreadDrawer(btn.dataset.id));
-      });
+    if (wtEl && shouldRenderLibWt) {
+      if (hasLibWtCache) lastLibWtRenderKey = nextLibWtKey;
+      if (!wtThreads.length) {
+        wtEl.innerHTML = `<div class="empty">${esc(t.emptyWt)}</div>`;
+      } else {
+        wtEl.innerHTML = `<div class="wt-grid">${wtThreads.map(renderWorktreeCard).join('')}</div>`;
+        wtEl.querySelectorAll('button[data-action="copy-wt"]').forEach((btn) => {
+          btn.addEventListener('click', () => copyText(btn.dataset.wt, L().copiedPath));
+        });
+        wtEl.querySelectorAll('button[data-action="popout"]').forEach((btn) => {
+          btn.addEventListener('click', () => popoutThreadToMain(btn.dataset.id));
+        });
+        wtEl.querySelectorAll('button[data-action="open-wt"]').forEach((btn) => {
+          btn.addEventListener('click', () => openThreadDrawer(btn.dataset.id));
+        });
+      }
+    }
+    if (typeof memorySnapshot !== 'undefined' && memorySnapshot && typeof renderMemoryTopicsList === 'function') {
+      renderMemoryTopicsList();
     }
   }
 
@@ -6543,11 +8404,11 @@
   }
 
   function getCoordinatorModelDisplayName() {
-    return String(
+    return sanitizeModelDisplayText(
       loadedSettingsData?.coordinatorModelDisplayName ||
         loadedSettingsData?.effective?.coordinatorModelDisplayName ||
         '',
-    ).trim();
+    );
   }
 
   function hasBoundCoordinatorSession() {
@@ -6586,16 +8447,16 @@
     const val = String(rawVal || '').trim();
     if (!val || val.toLowerCase() === 'inherit') {
       const t = L();
-      const coordName = getCoordinatorModelDisplayName();
+      const coordName = sanitizeModelDisplayText(getCoordinatorModelDisplayName());
       if (compactInherit) {
         return coordName ? `${t.settingsInheritShort}: ${coordName}` : t.settingsInheritShort;
       }
       return getSettingsInheritOptionLabel();
     }
     const matched = getModelByIdFromCatalog(val);
-    if (matched?.label) return matched.label;
+    if (matched?.label) return sanitizeModelDisplayText(matched.label);
     const savedLabels = loadedSettingsData?.settings?.labels;
-    if (savedLabels && savedLabels[val]) return savedLabels[val];
+    if (savedLabels && savedLabels[val]) return sanitizeModelDisplayText(savedLabels[val]);
     return formatModelDisplay(val);
   }
 
@@ -6629,9 +8490,130 @@
     return presetLabel || resolveSettingsModelDisplay(effModelId) || t.settingsInheritShort;
   }
 
+  function getEffectiveDefaultEngineForMode(mode = getDispatchThreadMode()) {
+    const eff = getCurrentEffectiveSettings();
+    const engMap = eff?.codex?.defaultEngines;
+    if (!engMap || typeof engMap !== 'object') return 'antigravity';
+    const raw =
+      mode === 'review' ? engMap.review : mode === 'readonly' ? engMap.readonly : engMap.worktree;
+    return raw === 'codex' ? 'codex' : 'antigravity';
+  }
+
+  function getDispatchEngine() {
+    if (
+      typeof dispatchEngineOverride !== 'undefined' &&
+      (dispatchEngineOverride === 'codex' || dispatchEngineOverride === 'antigravity')
+    ) {
+      return dispatchEngineOverride;
+    }
+    if (typeof getEffectiveDefaultEngineForMode === 'function') {
+      return getEffectiveDefaultEngineForMode(getDispatchThreadMode());
+    }
+    return 'antigravity';
+  }
+
+  function formatCodexEffortDisplay(effort) {
+    const map = {
+      minimal: 'Minimal',
+      low: 'Low',
+      medium: 'Medium',
+      high: 'High',
+      xhigh: 'XHigh',
+      max: 'Max',
+      ultra: 'Ultra',
+    };
+    const key = String(effort || '').trim().toLowerCase();
+    return map[key] || key || '';
+  }
+
+  function getCodexCatalogModelsList() {
+    const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    if (Array.isArray(probe?.models) && probe.models.length > 0) {
+      return probe.models;
+    }
+    const cfgModel = String(probe?.config?.model || '').trim();
+    if (cfgModel) {
+      const levels =
+        Array.isArray(probe?.config?.enabledReasoningEfforts) &&
+        probe.config.enabledReasoningEfforts.length > 0
+          ? probe.config.enabledReasoningEfforts
+          : ['low', 'medium', 'high', 'xhigh'];
+      return [
+        {
+          slug: cfgModel,
+          displayName: formatModelDisplay(cfgModel),
+          defaultReasoningLevel: String(probe?.config?.model_reasoning_effort || '').trim(),
+          supportedReasoningLevels: levels.map((e) => ({ effort: e })),
+        },
+      ];
+    }
+    return [];
+  }
+
+  function syncDispatchCodexBanner() {
+    if (typeof elFCodexBanner === 'undefined' || !elFCodexBanner) return;
+    const t = L();
+    const engine = getDispatchEngine();
+    const bannerTextEl = typeof elFCodexBannerText !== 'undefined' ? elFCodexBannerText : null;
+    const installBtnEl = typeof elBtnFCodexInstall !== 'undefined' ? elBtnFCodexInstall : null;
+    const copyLoginBtnEl = typeof elBtnFCodexCopyLogin !== 'undefined' ? elBtnFCodexCopyLogin : null;
+    const settingsBtnEl = typeof elBtnFCodexSettings !== 'undefined' ? elBtnFCodexSettings : null;
+    if (engine !== 'codex') {
+      elFCodexBanner.hidden = true;
+      return;
+    }
+    if (typeof supportsCodexEngine !== 'function' || !supportsCodexEngine()) {
+      elFCodexBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.codexUnsupportedHint;
+      if (installBtnEl) installBtnEl.hidden = true;
+      if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+      if (settingsBtnEl) settingsBtnEl.hidden = true;
+      return;
+    }
+    const probeObj = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    if (!probeObj) {
+      elFCodexBanner.hidden = true;
+      const loading = typeof codexProbeLoading !== 'undefined' && codexProbeLoading;
+      if (typeof loadCodexProbe === 'function' && !loading) {
+        loadCodexProbe(false);
+      }
+      return;
+    }
+    if (!probeObj.installed) {
+      elFCodexBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.codexDrawerMissingWarn;
+      if (installBtnEl) {
+        installBtnEl.hidden = false;
+        installBtnEl.textContent = t.codexInstallBtn;
+      }
+      if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+      if (settingsBtnEl) {
+        settingsBtnEl.hidden = false;
+        settingsBtnEl.textContent = t.codexSettingsBtn;
+      }
+      return;
+    }
+    if (!probeObj.loginStatus?.loggedIn) {
+      elFCodexBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.codexDrawerUnauthWarn;
+      if (installBtnEl) installBtnEl.hidden = true;
+      if (copyLoginBtnEl) {
+        copyLoginBtnEl.hidden = false;
+        copyLoginBtnEl.textContent = t.codexCopyLoginBtn;
+      }
+      if (settingsBtnEl) {
+        settingsBtnEl.hidden = false;
+        settingsBtnEl.textContent = t.codexSettingsBtn;
+      }
+      return;
+    }
+    elFCodexBanner.hidden = true;
+  }
+
   function syncDispatchModeUi() {
     const t = L();
     const mode = getDispatchThreadMode();
+    const engine = getDispatchEngine();
     const hasGit = lastHasGitRepo !== false;
     const modeButtons = [
       [elBtnModeWorktree, 'worktree', t.fModeWorktree],
@@ -6642,6 +8624,18 @@
       if (!btn) continue;
       btn.textContent = label;
       const active = mode === key;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    const agyBtnEl = typeof elBtnEngineAgy !== 'undefined' ? elBtnEngineAgy : null;
+    const codexBtnEl = typeof elBtnEngineCodex !== 'undefined' ? elBtnEngineCodex : null;
+    for (const [btn, engKey, engLabel] of [
+      [agyBtnEl, 'antigravity', t.fEngineAgy],
+      [codexBtnEl, 'codex', t.fEngineCodex],
+    ]) {
+      if (!btn) continue;
+      btn.textContent = engLabel;
+      const active = engine === engKey;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     }
@@ -6665,6 +8659,35 @@
         elLblFModeHint.textContent = t.fModeHintWorktree(effLabel);
       }
     }
+    syncDispatchCodexBanner();
+  }
+
+  function syncDispatchCodexEffortSelect(selectedSlug = '', desiredEffort = '') {
+    if (!elFTier) return;
+    const t = L();
+    const models = getCodexCatalogModelsList();
+    const effCodex = getCurrentEffectiveSettings()?.codex || {};
+    const effectiveSlug =
+      selectedSlug && selectedSlug !== '__follow_global__'
+        ? selectedSlug
+        : effCodex.defaultModel || lastCodexProbe?.config?.model || '';
+    const hit = models.find((m) => m && m.slug === effectiveSlug) || null;
+    const levels =
+      Array.isArray(hit?.supportedReasoningLevels) && hit.supportedReasoningLevels.length > 0
+        ? hit.supportedReasoningLevels.map((r) => String(r?.effort || r || '').trim()).filter(Boolean)
+        : ['low', 'medium', 'high', 'xhigh'];
+    const opts = [
+      `<option value="">${esc(t.codexEffortFollowConfig)}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ];
+    elFTier.innerHTML = opts.join('');
+    elFTier.disabled = selectedSlug === '__follow_global__';
+    elFTier.value =
+      desiredEffort && levels.includes(desiredEffort) && selectedSlug !== '__follow_global__'
+        ? desiredEffort
+        : '';
   }
 
   function setDispatchThreadMode(nextMode) {
@@ -6675,12 +8698,30 @@
     populateDispatchModelSelect();
   }
 
+  function setDispatchEngine(nextEngine) {
+    dispatchEngineOverride = nextEngine === 'codex' ? 'codex' : 'antigravity';
+    populateDispatchModelSelect();
+    if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+      loadCodexProbe(false);
+    }
+  }
+
   function readDispatchModelValue() {
     if (!elFModel) return '';
     if (elFModel.value === '__follow_global__') return '';
+    if (getDispatchEngine() === 'codex') {
+      return String(elFModel.value || '').trim();
+    }
     if (elFModel.value === '__inherit__' || elFModel.value === 'inherit') return 'inherit';
     if (elFTier && elFTier.options.length > 0) return elFTier.value;
+    const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
+    if (grp?.defaultValue !== undefined) return grp.defaultValue;
     return resolveSettingsOptionValue(elFModel.value);
+  }
+
+  function readDispatchReasoningEffortValue() {
+    if (getDispatchEngine() !== 'codex' || !elFTier || elFTier.disabled) return '';
+    return String(elFTier.value || '').trim();
   }
 
   function resetDispatchModelSelect() {
@@ -6689,6 +8730,10 @@
       elFModel.value = '__follow_global__';
     } else if (elFModel.options[0]) {
       elFModel.selectedIndex = 0;
+    }
+    if (getDispatchEngine() === 'codex') {
+      syncDispatchCodexEffortSelect(elFModel.value || '__follow_global__', '');
+      return;
     }
     const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
     if (elFTier) {
@@ -6708,6 +8753,36 @@
       return;
     }
     const t = L();
+    if (getDispatchEngine() === 'codex') {
+      const prevSlug =
+        elFModel.options.length && elFModel.value !== '__follow_global__' ? elFModel.value : '__follow_global__';
+      const prevEffort = elFTier && !elFTier.disabled ? elFTier.value : '';
+      const effCodex = getCurrentEffectiveSettings()?.codex || {};
+      const models = getCodexCatalogModelsList();
+      const autoSlug = effCodex.defaultModel || lastCodexProbe?.config?.model || '';
+      const autoHit = models.find((m) => m && m.slug === autoSlug);
+      const autoBaseLabel = autoHit?.displayName || (autoSlug ? formatModelDisplay(autoSlug) : '');
+      const autoEffort =
+        effCodex.defaultReasoningEffort || lastCodexProbe?.config?.model_reasoning_effort || '';
+      const autoLabel =
+        autoBaseLabel && autoEffort
+          ? `${autoBaseLabel} (${formatCodexEffortDisplay(autoEffort)})`
+          : autoBaseLabel;
+      const optHtml = [
+        `<option value="__follow_global__">${esc(t.codexDefaultModelAuto(autoLabel))}</option>`,
+        ...models.map(
+          (m) =>
+            `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+        ),
+      ];
+      elFModel.innerHTML = optHtml.join('');
+      const hasPrev = [...elFModel.options].some((o) => o.value === prevSlug);
+      elFModel.value = hasPrev ? prevSlug : '__follow_global__';
+      dispatchModelGroups = [];
+      syncDispatchCodexEffortSelect(elFModel.value, prevEffort);
+      syncDispatchModeUi();
+      return;
+    }
     const prevVal = elFModel.options.length ? readDispatchModelValue() : '';
     const mode = getDispatchThreadMode();
     const effLabel = getEffectiveDefaultDisplayForMode(mode);
@@ -6808,6 +8883,14 @@
     if (elModel.value === '__follow_global__') return '';
     if (elModel.value === '__inherit__') return 'inherit';
     if (elTier && elTier.options.length > 0) return elTier.value;
+    const groups =
+      kind === 'worktree'
+        ? settingsWorktreeGroups
+        : kind === 'review'
+          ? settingsReviewGroups
+          : settingsReadOnlyGroups;
+    const grp = groups.find((g) => g.key === elModel.value) || null;
+    if (grp?.defaultValue !== undefined) return grp.defaultValue;
     return settingsScope === 'project' ? '' : 'inherit';
   }
 
@@ -7045,6 +9128,9 @@
     if (typeof renderWatchdogSettingsCard === 'function') {
       renderWatchdogSettingsCard(syncInputs);
     }
+    if (typeof renderCodexSettingsCard === 'function') {
+      renderCodexSettingsCard(syncInputs);
+    }
   }
 
   async function loadSettingsData({ syncInputs = false, forceRefresh = false } = {}) {
@@ -7106,6 +9192,7 @@
     settingsScreenOpen = true;
     settingsDirtyByUser = false;
     wdDirtyByUser = false;
+    codexDirtyByUser = false;
     if (elSettingsErr) {
       elSettingsErr.hidden = true;
       elSettingsErr.textContent = '';
@@ -7127,6 +9214,9 @@
     loadSelectableModels(false);
     loadSettingsData({ syncInputs: true });
     loadPluginUpdateStatus({ bg: true });
+    if (typeof loadCodexProbe === 'function') {
+      loadCodexProbe(false);
+    }
   }
 
   function closeSettingsScreen() {
@@ -7168,6 +9258,30 @@
         payload.worktreeModel = readSettingsSlotValue('worktree');
         payload.readOnlyModel = readSettingsSlotValue('readOnly');
         payload.reviewModel = readSettingsSlotValue('review');
+        const payloadLabels = {};
+        for (const val of [payload.worktreeModel, payload.readOnlyModel, payload.reviewModel]) {
+          const cleanVal = String(val || '').trim();
+          if (!cleanVal || cleanVal.toLowerCase() === 'inherit') continue;
+          const catHit =
+            typeof getModelByIdFromCatalog === 'function'
+              ? getModelByIdFromCatalog(cleanVal)
+              : null;
+          const savedLbl =
+            typeof loadedSettingsData !== 'undefined'
+              ? loadedSettingsData?.settings?.labels?.[cleanVal]
+              : '';
+          const rawLbl = String(catHit?.label || savedLbl || '').trim();
+          if (rawLbl) {
+            const cleanLbl =
+              typeof sanitizeModelDisplayText === 'function'
+                ? sanitizeModelDisplayText(rawLbl)
+                : rawLbl.replace(/\s*\u00b7+\s*/g, ' - ').trim();
+            if (cleanLbl) payloadLabels[cleanVal] = cleanLbl;
+          }
+        }
+        if (Object.keys(payloadLabels).length > 0) {
+          payload.labels = payloadLabels;
+        }
       }
       const res = await postApi(
         '/api/settings_save',
@@ -7269,24 +9383,49 @@
 
   function matchesLiveThreadModel(m, th) {
     if (!m || !th) return false;
-    if (th.modelEnum && m.modelEnum && m.modelEnum === th.modelEnum) return true;
-    if (th.resolvedModel) {
-      const resLow = String(th.resolvedModel).toLowerCase();
-      const resUntiered = resLow.replace(/-tiered-/g, '-');
-      if (
-        m.modelId &&
-        (m.modelId.toLowerCase() === resLow || m.modelId.toLowerCase() === resUntiered)
-      ) {
-        return true;
-      }
-      if (m.modelEnum && m.modelEnum === th.resolvedModel) return true;
+    const isCodexItem = Boolean(
+      m.isCodex ||
+        String(th.engine || '').toLowerCase() === 'codex' ||
+        String(th.conversationId || '').startsWith('codex:'),
+    );
+    if (isCodexItem) {
+      const liveSlug = String(th.codex?.model || th.resolvedModel || th.model || '').trim();
+      const liveEffort = String(th.codex?.reasoningEffort || '').trim().toLowerCase();
+      const itemSlug = String(m.modelId || m.id || '').replace(/^codex:/i, '').split('@')[0].trim();
+      const itemEffort = String(m.reasoningEffort || '').trim().toLowerCase();
+      if (!liveSlug || !itemSlug || liveSlug !== itemSlug) return false;
+      if (liveEffort || itemEffort) return liveEffort === itemEffort;
+      return true;
     }
-    const liveLabel = formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
+    if (th.modelEnum && m.modelEnum && m.modelEnum === th.modelEnum) return true;
+    const resolvedRef = String(
+      th.resolvedModel || (!th.modelDisplayName ? th.model || '' : ''),
+    ).trim();
+    if (resolvedRef) {
+      const resLow = resolvedRef.toLowerCase();
+      const resUntiered = resLow.replace(/-tiered-/g, '-');
+      for (const candidateId of [m.modelId, m.id]) {
+        if (!candidateId) continue;
+        const cidLow = String(candidateId).toLowerCase();
+        if (
+          cidLow === resLow ||
+          cidLow === resUntiered ||
+          cidLow.replace(/-tiered-/g, '-') === resUntiered
+        ) {
+          return true;
+        }
+      }
+      if (m.modelEnum && m.modelEnum === resolvedRef) return true;
+    }
+    const liveLabel = sanitizeModelDisplayText(
+      th.modelDisplayName || formatModelDisplay(th.resolvedModel || th.model),
+    );
     if (!liveLabel) return false;
-    if (m.label === liveLabel) return true;
+    const mLabel = sanitizeModelDisplayText(m.label || '');
+    if (mLabel && mLabel === liveLabel) return true;
     return Boolean(
-      isSameModelVariant(liveLabel, m.modelId || m.id || m.label) ||
-        (m.label && isSameModelVariant(liveLabel, m.label)),
+      isSameModelVariant(liveLabel, m.modelId || m.id || mLabel) ||
+        (mLabel && isSameModelVariant(liveLabel, mLabel)),
     );
   }
 
@@ -7294,39 +9433,136 @@
     if (!m || !th) return false;
     const pending = pendingModelByThread.get(th.threadId);
     if (pending) {
+      if (pending.isCodex || m.isCodex) {
+        return Boolean(pending.id && m.id && String(pending.id) === String(m.id));
+      }
       if (pending.modelEnum && m.modelEnum) return m.modelEnum === pending.modelEnum;
-      return (pending.id && m.id === pending.id) || (pending.label && m.label === pending.label);
+      return (
+        (pending.id && (m.id === pending.id || m.modelId === pending.id)) ||
+        (pending.modelId && (m.modelId === pending.modelId || m.id === pending.modelId)) ||
+        (pending.label &&
+          sanitizeModelDisplayText(m.label) === sanitizeModelDisplayText(pending.label))
+      );
     }
     return matchesLiveThreadModel(m, th);
   }
 
-  function getModelByIdFromCatalog(modelKey) {
+  function getCodexComposerCatalog(th = null) {
+    const rawModels =
+      typeof getCodexCatalogModelsList === 'function' ? getCodexCatalogModelsList() : [];
+    const fmtEffort =
+      typeof formatCodexEffortDisplay === 'function'
+        ? formatCodexEffortDisplay
+        : (e) => String(e || '').trim();
+    const list = [];
+    const seenSlugs = new Set();
+    const pushModelEntry = (slug, displayName, description, levels, defLevel) => {
+      if (!slug || seenSlugs.has(slug)) return;
+      seenSlugs.add(slug);
+      const baseTitle = sanitizeModelDisplayText(displayName || formatModelDisplay(slug));
+      const cleanLevels =
+        Array.isArray(levels) && levels.length > 0
+          ? levels.map((lv) => String(lv?.effort || lv || '').trim().toLowerCase()).filter(Boolean)
+          : [];
+      if (cleanLevels.length === 0) {
+        list.push({
+          id: `codex:${slug}`,
+          modelId: slug,
+          reasoningEffort: '',
+          familyName: baseTitle,
+          thinkingLevel: '',
+          label: baseTitle,
+          description: sanitizeModelDisplayText(description || ''),
+          isDefault: false,
+          isCodex: true,
+        });
+        return;
+      }
+      for (const eff of cleanLevels) {
+        const effTitle = fmtEffort(eff);
+        list.push({
+          id: `codex:${slug}@${eff}`,
+          modelId: slug,
+          reasoningEffort: eff,
+          familyName: baseTitle,
+          thinkingLevel: effTitle,
+          label: `${baseTitle} (${effTitle})`,
+          description: sanitizeModelDisplayText(description || ''),
+          isDefault: Boolean(defLevel && eff === String(defLevel).toLowerCase()),
+          isCodex: true,
+        });
+      }
+    };
+
+    for (const m of rawModels) {
+      if (!m || !m.slug) continue;
+      pushModelEntry(
+        m.slug,
+        m.displayName || m.slug,
+        m.description || '',
+        m.supportedReasoningLevels,
+        m.defaultReasoningLevel,
+      );
+    }
+    const threadSlug = String(th?.codex?.model || th?.resolvedModel || '').trim();
+    if (threadSlug && !seenSlugs.has(threadSlug)) {
+      pushModelEntry(
+        threadSlug,
+        formatModelDisplay(threadSlug),
+        '',
+        ['low', 'medium', 'high', 'xhigh'],
+        th?.codex?.reasoningEffort || 'medium',
+      );
+    }
+    return list;
+  }
+
+  function getEffectiveCatalogForThread(th = null) {
+    const isCodex =
+      th &&
+      (String(th.engine || '').trim().toLowerCase() === 'codex' ||
+        String(th.conversationId || '').startsWith('codex:'));
+    if (isCodex) {
+      return getCodexComposerCatalog(th);
+    }
+    return Array.isArray(selectableModels) ? selectableModels : [];
+  }
+
+  function getModelByIdFromCatalog(modelKey, threadCtx = null) {
     const raw = String(modelKey || '').trim();
     if (!raw) return null;
+    const targetThread =
+      threadCtx || (typeof openThreadObj !== 'undefined' ? openThreadObj : null);
+    const activeCatalog = getEffectiveCatalogForThread(targetThread);
+    const cleanRaw = sanitizeModelDisplayText(raw);
     const low = raw.toLowerCase();
+    const cleanLow = cleanRaw.toLowerCase();
     const untiered = low.replace(/-tiered-/g, '-');
     const exact =
-      selectableModels.find(
+      activeCatalog.find(
         (m) =>
           m.id === raw ||
           m.modelId === raw ||
           m.modelEnum === raw ||
-          m.label === raw,
+          m.label === raw ||
+          (cleanRaw && sanitizeModelDisplayText(m.label) === cleanRaw),
       ) ||
-      selectableModels.find(
+      activeCatalog.find(
         (m) =>
           (m.id && m.id.toLowerCase() === low) ||
           (m.modelId && m.modelId.toLowerCase() === low) ||
           (m.modelId && m.modelId.toLowerCase().replace(/-tiered-/g, '-') === untiered) ||
-          (m.label && m.label.toLowerCase() === low),
+          (m.label &&
+            (m.label.toLowerCase() === low ||
+              sanitizeModelDisplayText(m.label).toLowerCase() === cleanLow)),
       ) ||
       null;
     if (exact) return exact;
     if (!/^MODEL_PLACEHOLDER_/i.test(raw)) {
-      const variantMatches = selectableModels.filter(
+      const variantMatches = activeCatalog.filter(
         (m) =>
-          isSameModelVariant(raw, m.modelId || m.id || m.label) ||
-          (m.label && isSameModelVariant(raw, m.label)),
+          isSameModelVariant(cleanRaw, m.modelId || m.id || m.label) ||
+          (m.label && isSameModelVariant(cleanRaw, m.label)),
       );
       if (variantMatches.length === 1) return variantMatches[0];
     }
@@ -7493,6 +9729,16 @@
     }, delayMs);
   }
 
+  function renderModelStateBadgeHtml(isPending, isCurrent, t) {
+    if (isPending && t.modelMenuNextBadge) {
+      return `<span class="pt-model-state-badge is-next">${esc(t.modelMenuNextBadge)}</span>`;
+    }
+    if (isCurrent && t.modelMenuCurrentBadge) {
+      return `<span class="pt-model-state-badge is-current">${esc(t.modelMenuCurrentBadge)}</span>`;
+    }
+    return '';
+  }
+
   function renderModelSubmenuMarkup(fam, t) {
     const effortTitle = t.modelEffortTitle || 'Thinking Effort';
     const itemsHtml = (fam.tiers || [])
@@ -7507,7 +9753,14 @@
           tier.tagDescription || tier.description || '',
           quotaPct !== null ? `${quotaPct}%` : '',
         ].filter(Boolean);
-        return `<button type="button" class="pt-model-opt pt-model-sub-opt${tier.active ? ' active' : ''}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span></span>${tier.active ? `<span class="pt-model-trail"><span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span></span>` : ''}</button>`;
+        const badgeHtml = renderModelStateBadgeHtml(tier.isPending, tier.isCurrent, t);
+        const chkHtml = tier.active
+          ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>`
+          : '';
+        const trailHtml =
+          badgeHtml || chkHtml ? `<span class="pt-model-trail">${badgeHtml}${chkHtml}</span>` : '';
+        const optCls = `pt-model-opt pt-model-sub-opt${tier.active ? ' active' : ''}${tier.isPending ? ' pending' : ''}${tier.isCurrent ? ' is-current' : ''}`;
+        return `<button type="button" class="${optCls}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span></span>${trailHtml}</button>`;
       })
       .join('');
     return `
@@ -7684,36 +9937,65 @@
     const effortTitle = t.modelEffortTitle || 'Thinking Effort';
     const th = openThreadObj;
     const isRunning = !th.archived && th.runState === 'RUN_STATE_RUNNING';
-    const pending = pendingModelByThread.get(th.threadId) || null;
-    const activeKey = pending
-      ? pending.modelEnum || pending.id || pending.label
-      : th.modelEnum || th.resolvedModel || th.modelDisplayName || th.model || '';
+    let pending = pendingModelByThread.get(th.threadId) || null;
+    if (pending && (th.archived || matchesLiveThreadModel(pending, th))) {
+      pendingModelByThread.delete(th.threadId);
+      pending = null;
+    }
+    const hasPending = Boolean(pending);
+    const isCodex =
+      String(th.engine || '').trim().toLowerCase() === 'codex' ||
+      String(th.conversationId || '').startsWith('codex:');
+    const activeCatalog =
+      typeof getEffectiveCatalogForThread === 'function'
+        ? getEffectiveCatalogForThread(th)
+        : selectableModels;
+    const liveKey =
+      (isCodex
+        ? `${th.codex?.model || th.resolvedModel || ''}@${th.codex?.reasoningEffort || ''}`
+        : '') ||
+      th.modelEnum ||
+      th.resolvedModel ||
+      th.modelDisplayName ||
+      th.model ||
+      '';
+    const pendingKey = pending ? pending.modelEnum || pending.id || pending.label || '' : '';
     const families =
-      selectableModels.length > 0
+      activeCatalog.length > 0
         ? buildComposerModelMenuData(
-            selectableModels,
+            activeCatalog,
             (tier) => {
-              const catModel = getModelByIdFromCatalog(tier.value);
+              const catModel = getModelByIdFromCatalog(tier.value, th);
               return catModel ? isModelActiveForThread(catModel, th) : false;
             },
             {
               defaultTierLabel: t.settingsTierDefault,
               standardTierLabel: t.settingsTierStandard,
+              hasPending,
+              liveMatch: hasPending
+                ? (tier) => {
+                    const catModel = getModelByIdFromCatalog(tier.value, th);
+                    return catModel ? matchesLiveThreadModel(catModel, th) : false;
+                  }
+                : null,
             },
           )
         : [];
     modelMenuLastFamilies = families;
 
+    const menuLoading = isCodex
+      ? typeof codexProbeLoading !== 'undefined' && codexProbeLoading
+      : selectableModelsLoading;
     const activeFamily = modelMenuFamilyKey
       ? families.find((f) => f.key === modelMenuFamilyKey && f.hasTiers) || null
       : null;
-    if (modelMenuFamilyKey && !activeFamily && !selectableModelsLoading) {
+    if (modelMenuFamilyKey && !activeFamily && !menuLoading) {
       modelMenuFamilyKey = '';
     }
     if (
       modelMenuHoverFamilyKey &&
       !families.some((f) => f.key === modelMenuHoverFamilyKey && f.hasTiers) &&
-      !selectableModelsLoading
+      !menuLoading
     ) {
       modelMenuHoverFamilyKey = '';
     }
@@ -7721,11 +10003,13 @@
     const renderKey = [
       curLocale,
       th.threadId,
+      isCodex ? 'codex' : 'agy',
       isRunning ? 'run' : 'idle',
-      activeKey,
+      liveKey,
+      pendingKey,
       activeFamily ? activeFamily.key : '',
-      selectableModelsLoading ? 'loading' : 'ready',
-      selectableModels.map((m) => `${m.id}:${m.quotaInfo?.remainingFraction ?? ''}`).join(','),
+      menuLoading ? 'loading' : 'ready',
+      activeCatalog.map((m) => `${m.id}:${m.quotaInfo?.remainingFraction ?? ''}`).join(','),
     ].join('|');
 
     if (elModelMenu.dataset.renderKey === renderKey && !elModelMenu.hidden) {
@@ -7742,20 +10026,22 @@
     let hdrCls = 'pt-model-menu-hdr';
     let hdrInnerHtml = '';
     let bodyHtml = '';
-    const runningHintHtml = isRunning
+    const menuHintHtml = isRunning
       ? `<span class="pt-model-menu-hint running">${esc(t.modelRunningHint)}</span>`
-      : '';
+      : t.modelNextMsgHint
+        ? `<span class="pt-model-menu-hint">${esc(t.modelNextMsgHint)}</span>`
+        : '';
 
-    if (selectableModelsLoading && selectableModels.length === 0) {
+    if (menuLoading && activeCatalog.length === 0) {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-empty">${esc(t.modelLoading)}</div>`;
-    } else if (!selectableModels.length) {
+    } else if (!activeCatalog.length) {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-empty">${esc(t.modelEmpty)}</div>`;
     } else if (activeFamily) {
@@ -7770,25 +10056,27 @@
           ${famTagHtml}
         </div>
         <span class="pt-model-menu-sublabel">${esc(effortTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-list">${activeFamily.tiers
         .map((tier) => {
           const tierDisplay = formatEffortDisplayLabel(tier.label);
           const tagHtml = renderModelTagHtml(tier.tagTitle, tier.isDefault, t.modelDefaultBadge);
           const lowQuotaHtml = renderLowQuotaHtml(tier.quotaInfo);
+          const badgeHtml = renderModelStateBadgeHtml(tier.isPending, tier.isCurrent, t);
           const tipParts = [tier.rawLabel, tier.tagDescription || tier.description || ''].filter(Boolean);
           const trailHtml =
-            lowQuotaHtml || tier.active
-              ? `<span class="pt-model-trail">${lowQuotaHtml}${tier.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
+            badgeHtml || lowQuotaHtml || tier.active
+              ? `<span class="pt-model-trail">${badgeHtml}${lowQuotaHtml}${tier.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
               : '';
-          return `<button type="button" class="pt-model-opt${tier.active ? ' active' : ''}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span>${tagHtml}</span>${trailHtml}</button>`;
+          const optCls = `pt-model-opt${tier.active ? ' active' : ''}${tier.isPending ? ' pending' : ''}${tier.isCurrent ? ' is-current' : ''}`;
+          return `<button type="button" class="${optCls}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span>${tagHtml}</span>${trailHtml}</button>`;
         })
         .join('')}</div>`;
     } else {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-list">${families
         .map((fam) => {
@@ -7808,14 +10096,22 @@
             const effortHtml = effortDisplay
               ? `<span class="pt-model-effort">${esc(effortDisplay)}</span>`
               : '';
+            const badgeHtml = renderModelStateBadgeHtml(
+              fam.isPending,
+              !fam.isPending && fam.hasCurrent,
+              t,
+            );
             const isSubOpen = Boolean(modelMenuHoverFamilyKey && modelMenuHoverFamilyKey === fam.key);
-            return `<button type="button" class="pt-model-opt${fam.active ? ' active' : ''}${isSubOpen ? ' submenu-open' : ''}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" aria-haspopup="menu" aria-expanded="${isSubOpen ? 'true' : 'false'}" data-family-key="${esc(fam.key)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${effortHtml}${tagHtml}</span><span class="pt-model-trail">${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}<span class="pt-model-chev" aria-hidden="true">${ICONS.chevronRight}</span></span></button>`;
+            const optCls = `pt-model-opt${fam.active ? ' active' : ''}${fam.isPending ? ' pending' : !fam.isPending && fam.hasCurrent ? ' is-current' : ''}${isSubOpen ? ' submenu-open' : ''}`;
+            return `<button type="button" class="${optCls}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" aria-haspopup="menu" aria-expanded="${isSubOpen ? 'true' : 'false'}" data-family-key="${esc(fam.key)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${effortHtml}${tagHtml}</span><span class="pt-model-trail">${badgeHtml}${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}<span class="pt-model-chev" aria-hidden="true">${ICONS.chevronRight}</span></span></button>`;
           }
+          const badgeHtml = renderModelStateBadgeHtml(fam.isPending, fam.hasCurrent, t);
           const trailHtml =
-            lowQuotaHtml || fam.active
-              ? `<span class="pt-model-trail">${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
+            badgeHtml || lowQuotaHtml || fam.active
+              ? `<span class="pt-model-trail">${badgeHtml}${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
               : '';
-          return `<button type="button" class="pt-model-opt${fam.active ? ' active' : ''}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" data-model-key="${esc(fam.singleModelKey)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${tagHtml}</span>${trailHtml}</button>`;
+          const optCls = `pt-model-opt${fam.active ? ' active' : ''}${fam.isPending ? ' pending' : fam.hasCurrent ? ' is-current' : ''}`;
+          return `<button type="button" class="${optCls}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" data-model-key="${esc(fam.singleModelKey)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${tagHtml}</span>${trailHtml}</button>`;
         })
         .join('')}</div>`;
     }
@@ -7858,6 +10154,7 @@
 
   function openModelMenu() {
     if (!openThreadObj || openThreadObj.archived) return;
+    if (typeof closeSlashMenu === 'function') closeSlashMenu();
     clearModelSubmenuTimers();
     modelMenuOpen = true;
     modelMenuFamilyKey = '';
@@ -7865,7 +10162,11 @@
     resetModelMenuMainShift();
     renderThreadHeader(openThreadObj);
     renderModelMenu();
-    if (!selectableModels.length || Date.now() - selectableModelsLoadedAt > 30_000) {
+    if (typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) {
+      if (typeof loadCodexProbe === 'function' && (!lastCodexProbe || !lastCodexProbe.models?.length)) {
+        loadCodexProbe(false);
+      }
+    } else if (!selectableModels.length || Date.now() - selectableModelsLoadedAt > 30_000) {
       loadSelectableModels(!selectableModels.length);
     }
     const activeOpt =
@@ -7882,15 +10183,33 @@
   }
 
   function selectThreadModel(modelItem) {
-    if (!openThreadId || !openThreadObj || !modelItem) return;
+    if (!openThreadId || !openThreadObj || openThreadObj.archived || !modelItem) return;
+    const tid = openThreadObj?.threadId || openThreadId;
     if (matchesLiveThreadModel(modelItem, openThreadObj)) {
-      pendingModelByThread.delete(openThreadId);
+      pendingModelByThread.delete(tid);
     } else {
-      pendingModelByThread.set(openThreadId, modelItem);
+      pendingModelByThread.set(tid, modelItem);
     }
+    if (openThreadId !== tid) pendingModelByThread.delete(openThreadId);
     closeModelMenu({ restoreHeader: false });
     renderThreadHeader(openThreadObj);
-    elChatInput.focus();
+    elChatInput?.focus?.();
+  }
+
+  function resetThreadPendingModel({ focusInput = true } = {}) {
+    if (!openThreadId || !openThreadObj) return false;
+    const tid = openThreadObj?.threadId || openThreadId;
+    const deletedCanonical = pendingModelByThread.delete(tid);
+    const deletedOpen = openThreadId !== tid ? pendingModelByThread.delete(openThreadId) : false;
+    const hadPending = deletedCanonical || deletedOpen;
+    if (modelMenuOpen && typeof closeModelMenu === 'function') {
+      closeModelMenu({ restoreHeader: false });
+    }
+    renderThreadHeader(openThreadObj);
+    if (focusInput) {
+      elChatInput?.focus?.();
+    }
+    return hadPending;
   }
 
   function renderThreadHeader(th) {
@@ -7911,6 +10230,21 @@
     const titleEl = document.getElementById('chat-title-text');
     titleEl.textContent = th.title || '';
     titleEl.title = displayId ? `[${displayId}] ${th.title || ''}` : th.title || '';
+    const codexHdrFlag = typeof isCodexThread === 'function' && isCodexThread(th);
+    const hdrEngineBadge = document.getElementById('chat-engine-badge');
+    if (hdrEngineBadge) {
+      hdrEngineBadge.hidden = !codexHdrFlag;
+      hdrEngineBadge.textContent = t.codexBadgeLabel;
+      hdrEngineBadge.title = t.fEngineCodex;
+    }
+    const hdrPopoutBtn = document.getElementById('btn-popout-cur');
+    if (hdrPopoutBtn) {
+      hdrPopoutBtn.hidden = !(
+        typeof canOpenThreadInMain === 'function'
+          ? canOpenThreadInMain(th)
+          : Boolean(th?.conversationId) && !codexHdrFlag
+      );
+    }
 
     const isRunning =
       !th.archived && (th.runState === 'RUN_STATE_RUNNING' || Boolean(th.hasPendingBgTask));
@@ -7930,10 +10264,27 @@
     updateCoordinatorControls();
 
     const compMeta = document.getElementById('composer-meta');
-    const liveModelLabel = formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
-    const pendingModel = th.threadId ? pendingModelByThread.get(th.threadId) || null : null;
+    const rawHdrModelRef = th.modelDisplayName || th.resolvedModel || th.model;
+    const liveModelLabel =
+      (!th.modelDisplayName &&
+      typeof resolveSettingsModelDisplay === 'function' &&
+      /^MODEL_PLACEHOLDER_/i.test(String(rawHdrModelRef || '').trim())
+        ? resolveSettingsModelDisplay(th.modelEnum || rawHdrModelRef)
+        : '') || formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
+    let pendingModel = th.threadId ? pendingModelByThread.get(th.threadId) || null : null;
+    if (
+      pendingModel &&
+      (th.archived ||
+        (typeof matchesLiveThreadModel === 'function' && matchesLiveThreadModel(pendingModel, th)))
+    ) {
+      pendingModelByThread.delete(th.threadId);
+      pendingModel = null;
+    }
+    if (th.archived && modelMenuOpen && typeof closeModelMenu === 'function') {
+      closeModelMenu({ restoreHeader: false });
+    }
     const modelLabel = pendingModel
-      ? pendingModel.label || formatModelDisplay(pendingModel)
+      ? sanitizeModelDisplayText(pendingModel.label || '') || formatModelDisplay(pendingModel)
       : liveModelLabel;
     const switchHint = pendingModel ? t.modelPendingTip : t.modelSwitchTip;
     const modelTitle = th.archived ? modelLabel : `${modelLabel} — ${switchHint}`;
@@ -7948,15 +10299,78 @@
         ? `<span class="comp-steps-pill">◌ ${esc(t.stepsUnit(th.toolStepCount))}</span>`
         : '';
     const wtBtn = th.worktreePath
-      ? `<button type="button" id="btn-comp-wt" class="ghost" title="${esc(th.worktreePath)}">${ICONS.folder} <span>${esc(t.actFolder)}</span></button>`
+      ? `<button type="button" id="btn-comp-wt" class="ghost" title="${esc(th.worktreePath)}" aria-label="${esc(t.actFolder)}">${ICONS.folder} <span>${esc(t.actFolder)}</span></button>`
       : '';
     const modelBtnCls = `comp-model-pill${pendingModel ? ' pending' : ''}${modelMenuOpen ? ' open' : ''}`;
-    const modelBtnHtml = `<button type="button" id="btn-comp-model" class="${modelBtnCls}" title="${esc(modelTitle)}" aria-haspopup="listbox" aria-expanded="${modelMenuOpen ? 'true' : 'false'}"${th.archived ? ' disabled' : ''}><span class="comp-model-lbl">${esc(modelLabel)}</span><span class="comp-model-chev" aria-hidden="true">${ICONS.chevronDown}</span></button>`;
+    const pendingTagHtml =
+      pendingModel && t.modelPendingPillTag
+        ? `<span class="comp-model-next-tag">${esc(t.modelPendingPillTag)}</span>`
+        : '';
+    const modelBtnHtml = `<button type="button" id="btn-comp-model" class="${modelBtnCls}" title="${esc(modelTitle)}" aria-haspopup="listbox" aria-expanded="${modelMenuOpen ? 'true' : 'false'}"${th.archived ? ' disabled' : ''}><span class="comp-model-lbl">${esc(modelLabel)}</span>${pendingTagHtml}<span class="comp-model-chev" aria-hidden="true">${ICONS.chevronDown}</span></button>`;
 
-    const nextMetaHtml = `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span><span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${wtBtn}`;
-    if (compMeta.dataset.renderedHtml !== nextMetaHtml) {
+    const canSlash = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
+    const isSlashOpen = typeof slashMenuOpen !== 'undefined' && Boolean(slashMenuOpen);
+    const slashBtnHtml =
+      canSlash && !th.archived
+        ? `<button type="button" id="btn-comp-slash" class="comp-slash-btn${isSlashOpen ? ' open' : ''}" title="${esc(t.slashBtnTip)}" aria-label="${esc(t.slashBtnTip)}" aria-haspopup="listbox" aria-expanded="${isSlashOpen ? 'true' : 'false'}">/</button>`
+        : `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span>`;
+
+    const nextMetaHtml = `${slashBtnHtml}<span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${wtBtn}`;
+    if (compMeta && compMeta.dataset.renderedHtml !== nextMetaHtml) {
       compMeta.innerHTML = nextMetaHtml;
       compMeta.dataset.renderedHtml = nextMetaHtml;
+    }
+
+    const bannerEl = document.getElementById('composer-model-banner');
+    if (bannerEl) {
+      if (pendingModel && !th.archived) {
+        const fullText =
+          typeof t.modelPendingBannerFull === 'function'
+            ? t.modelPendingBannerFull(liveModelLabel, modelLabel)
+            : `${liveModelLabel} -> ${modelLabel}`;
+        const compactText =
+          typeof t.modelPendingBannerCompact === 'function'
+            ? t.modelPendingBannerCompact(modelLabel)
+            : `-> ${modelLabel}`;
+        const resetLabel = t.modelResetBtn || 'Revert';
+        const resetAria =
+          typeof t.modelResetAria === 'function' ? t.modelResetAria(liveModelLabel) : resetLabel;
+        const bannerKey = [
+          curLocale,
+          th.threadId || '',
+          liveModelLabel,
+          modelLabel,
+          fullText,
+          compactText,
+          resetLabel,
+        ].join('|');
+        if (bannerEl.dataset?.renderedKey !== bannerKey || bannerEl.hidden) {
+          const liveTok = '\u0001';
+          const nextTok = '\u0002';
+          const templatedFull =
+            typeof t.modelPendingBannerFull === 'function'
+              ? t.modelPendingBannerFull(liveTok, nextTok)
+              : `${liveTok} -> ${nextTok}`;
+          const fullHtml = esc(templatedFull)
+            .replace(liveTok, () => `<span class="comp-model-banner-live">${esc(liveModelLabel)}</span>`)
+            .replace(nextTok, () => `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`);
+          const templatedCompact =
+            typeof t.modelPendingBannerCompact === 'function'
+              ? t.modelPendingBannerCompact(nextTok)
+              : `-> ${nextTok}`;
+          const compactHtml = esc(templatedCompact).replace(
+            nextTok,
+            () => `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`,
+          );
+          bannerEl.innerHTML = `<span class="comp-model-banner-text" title="${esc(fullText)}"><span class="comp-model-banner-full">${fullHtml}</span><span class="comp-model-banner-compact">${compactHtml}</span></span><button type="button" id="btn-comp-model-reset" class="comp-model-reset-btn" title="${esc(resetAria)}" aria-label="${esc(resetAria)}">${esc(resetLabel)}</button>`;
+          bannerEl.hidden = false;
+          if (bannerEl.dataset) bannerEl.dataset.renderedKey = bannerKey;
+        }
+      } else if ((bannerEl.dataset?.renderedKey || '') !== '' || !bannerEl.hidden) {
+        bannerEl.hidden = true;
+        bannerEl.innerHTML = '';
+        if (bannerEl.dataset) bannerEl.dataset.renderedKey = '';
+      }
     }
 
     if (modelMenuOpen) {
@@ -7968,12 +10382,56 @@
     syncSendButtonState();
   }
 
-  function renderThreadItems(items, scrollForceBottom = false) {
+  function addExpandedUserMsgId(uid) {
+    const id = String(uid || '').trim();
+    if (!id || typeof expandedUserMsgIds === 'undefined') return;
+    if (expandedUserMsgIds.has(id)) {
+      expandedUserMsgIds.delete(id);
+    }
+    expandedUserMsgIds.add(id);
+    const maxCap = typeof EXPANDED_USER_MSG_MAX === 'number' ? EXPANDED_USER_MSG_MAX : 200;
+    while (expandedUserMsgIds.size > maxCap) {
+      const oldest = expandedUserMsgIds.values().next().value;
+      expandedUserMsgIds.delete(oldest);
+    }
+  }
+
+  function bindSubDetailsToggleEvents(container) {
+    if (!container || typeof container.querySelectorAll !== 'function') return;
+    container.querySelectorAll('details[data-det-id]').forEach((det) => {
+      det.addEventListener('toggle', () => {
+        const id = det.dataset.detId;
+        if (!id) return;
+        if (det.open) openSubDetailIds.add(id);
+        else openSubDetailIds.delete(id);
+      });
+    });
+  }
+
+  function hydrateTraceBox(det) {
+    const traceId = det?.dataset?.traceId;
+    if (!traceId) return;
+    const bodyEl =
+      typeof det.querySelector === 'function' ? det.querySelector('.trace-body') : null;
+    if (!bodyEl || bodyEl.dataset?.traceHydrated === '1') return;
+    const traceItem = (lastRenderedItems || []).find(
+      (x) => x && x.kind === 'trace' && x.id === traceId,
+    );
+    if (!traceItem) return;
+    bodyEl.innerHTML = renderTraceEntriesHtml(traceItem);
+    if (bodyEl.dataset) bodyEl.dataset.traceHydrated = '1';
+    bindStreamInteractiveElements(bodyEl);
+    bindSubDetailsToggleEvents(bodyEl);
+  }
+
+  function renderThreadItems(items, scrollForceBottom = false, opts = {}) {
     lastRenderedItems = items;
     const t = L();
+    const preserveScrollFromBottom = Boolean(opts && opts.preserveScrollFromBottom);
     const wasNearBottom =
-      scrollForceBottom ||
-      elChatStream.scrollHeight - elChatStream.scrollTop - elChatStream.clientHeight < 76;
+      !preserveScrollFromBottom &&
+      (scrollForceBottom ||
+        elChatStream.scrollHeight - elChatStream.scrollTop - elChatStream.clientHeight < 76);
     const prevScrollTop = elChatStream.scrollTop;
 
     if (!items || !items.length) {
@@ -7987,8 +10445,25 @@
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || Boolean(openThreadObj.hasPendingBgTask)),
     );
 
-    elChatStream.innerHTML = items
-      .map((it, idx) => {
+    const pageSize = typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    const visibleLimit =
+      typeof threadVisibleCount === 'number' && threadVisibleCount > 0
+        ? threadVisibleCount
+        : pageSize;
+    const startIdx = Math.max(0, items.length - visibleLimit);
+    const visibleItems = startIdx > 0 ? items.slice(startIdx) : items;
+    const loadEarlierHtml =
+      startIdx > 0
+        ? `<div class="history-load-more-wrap"><button type="button" id="btn-load-earlier" class="btn-load-earlier" data-action="load-earlier">${esc(
+            typeof t.loadEarlierMessages === 'function'
+              ? t.loadEarlierMessages(startIdx, Math.min(pageSize, startIdx))
+              : `Load earlier (${Math.min(pageSize, startIdx)})`,
+          )}</button></div>`
+        : '';
+
+    const itemsHtml = visibleItems
+      .map((it, vIdx) => {
+        const idx = startIdx + vIdx;
         if (it.kind === 'task_brief') {
           const rawTask = it.taskText || '';
           const isLongBrief = rawTask.length > 260 || rawTask.split('\n').length > 6;
@@ -8042,15 +10517,19 @@
         }
 
         if (it.kind === 'task_result') {
+          const rawTitle = String(it.title || '').trim();
+          const rawOutput = String(it.output || '').trim();
+          if (!rawTitle && !rawOutput) return '';
+          const bannerTitle = rawTitle || t.taskResultFallbackTitle;
           const detId = `banner-${it.id}`;
           const isOpen = openSubDetailIds.has(detId) ? ' open' : '';
           return `
             <details class="task-banner" data-det-id="${esc(detId)}"${isOpen}>
               <summary>
-                <span>${esc(it.title || '')}</span>
+                <span>${esc(bannerTitle)}</span>
                 <span class="trace-chev">${ICONS.chevronRight}</span>
               </summary>
-              ${it.output ? `<pre>${esc(it.output)}</pre>` : ''}
+              ${rawOutput ? `<pre>${esc(it.output)}</pre>` : ''}
             </details>
           `;
         }
@@ -8096,18 +10575,36 @@
             }
           }
 
+          let liveHeaderText = '';
+          if (isLiveTail) {
+            const toolEntries =
+              Array.isArray(it.calls) && it.calls.length > 0
+                ? it.calls
+                : Array.isArray(it.entries)
+                  ? it.entries.filter((e) => e && e.kind === 'tool')
+                  : [];
+            const hasRunningTool = toolEntries.some((e) => Boolean(e && e.running));
+            const allToolsDone =
+              toolEntries.length > 0 &&
+              !hasRunningTool &&
+              toolEntries.every((e) => Boolean(e && e.done));
+            liveHeaderText = allToolsDone
+              ? localizeActiveTraceHeader(it.lastFocus) || t.thinkingLive
+              : localizeActiveTraceHeader(it.activeHeader) ||
+                localizeActiveTraceHeader(it.lastFocus) ||
+                t.thinkingLive;
+          }
+
           const summaryInner = isLiveTail
-            ? `<span class="animate-shimmer-text">${esc(
-                localizeActiveTraceHeader(it.activeHeader) || t.thinkingLive,
-              )}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`
+            ? `<span class="animate-shimmer-text">${esc(liveHeaderText)}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`
             : `<span>${esc(t.workedFor(fmtWorkedDuration(durSec)))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`;
 
           return `
             <details class="trace-box${isLiveTail ? ' live-open' : ''}" data-trace-id="${esc(it.id)}" data-live-tail="${isLiveTail ? '1' : '0'}"${shouldOpen ? ' open' : ''}>
               <summary>${summaryInner}</summary>
-              <div class="trace-body">
-                ${renderTraceEntriesHtml(it)}
-              </div>
+              <div class="trace-body" data-trace-hydrated="${shouldOpen ? '1' : '0'}">${
+                shouldOpen ? renderTraceEntriesHtml(it) : ''
+              }</div>
             </details>
           `;
         }
@@ -8139,6 +10636,32 @@
       })
       .join('');
 
+    if (!loadEarlierHtml && !itemsHtml.trim()) {
+      elChatStream.innerHTML = `<div class="empty">${esc(t.emptyChat)}</div>`;
+      return;
+    }
+    elChatStream.innerHTML = loadEarlierHtml + itemsHtml;
+
+    const loadEarlierBtn =
+      typeof elChatStream.querySelector === 'function'
+        ? elChatStream.querySelector('button[data-action="load-earlier"]')
+        : null;
+    if (loadEarlierBtn) {
+      loadEarlierBtn.addEventListener('click', () => {
+        if (!Array.isArray(lastRenderedItems) || !lastRenderedItems.length) return;
+        const prevH = elChatStream.scrollHeight;
+        const prevTop = elChatStream.scrollTop;
+        if (typeof threadVisibleCount === 'number') {
+          threadVisibleCount += pageSize;
+        }
+        renderThreadItems(lastRenderedItems, false, {
+          preserveScrollFromBottom: true,
+          prevScrollHeight: prevH,
+          prevScrollTop: prevTop,
+        });
+      });
+    }
+
     bindStreamInteractiveElements(elChatStream);
 
     const briefBtn = document.getElementById('btn-toggle-brief');
@@ -8154,13 +10677,17 @@
     elChatStream.querySelectorAll('.user-toggle').forEach((btn) => {
       btn.addEventListener('click', () => {
         const uid = btn.dataset.uid;
-        const box = elChatStream.querySelector(`.msg-user[data-uid="${CSS.escape(uid)}"]`);
+        const escapedUid =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(uid)
+            : String(uid).replace(/["\\]/g, '\\$&');
+        const box = elChatStream.querySelector(`.msg-user[data-uid="${escapedUid}"]`);
         if (expandedUserMsgIds.has(uid)) {
           expandedUserMsgIds.delete(uid);
           if (box) box.classList.add('clamped');
           btn.textContent = L().userExpand(btn.dataset.lines);
         } else {
-          expandedUserMsgIds.add(uid);
+          addExpandedUserMsgId(uid);
           if (box) box.classList.remove('clamped');
           btn.textContent = L().userCollapse;
         }
@@ -8178,19 +10705,20 @@
           if (det.open) openTraceIds.add(id);
           else openTraceIds.delete(id);
         }
+        if (det.open) {
+          hydrateTraceBox(det);
+        }
       });
     });
 
-    elChatStream.querySelectorAll('details[data-det-id]').forEach((det) => {
-      det.addEventListener('toggle', () => {
-        const id = det.dataset.detId;
-        if (!id) return;
-        if (det.open) openSubDetailIds.add(id);
-        else openSubDetailIds.delete(id);
-      });
-    });
+    if (typeof bindSubDetailsToggleEvents === 'function') {
+      bindSubDetailsToggleEvents(elChatStream);
+    }
 
-    if (wasNearBottom) {
+    if (preserveScrollFromBottom && Number.isFinite(opts.prevScrollHeight)) {
+      const deltaH = elChatStream.scrollHeight - opts.prevScrollHeight;
+      elChatStream.scrollTop = Math.max(0, (opts.prevScrollTop || 0) + deltaH);
+    } else if (wasNearBottom) {
       elChatStream.scrollTop = elChatStream.scrollHeight;
     } else {
       elChatStream.scrollTop = prevScrollTop;
@@ -8207,6 +10735,9 @@
     if (!threadId) return;
     abortOpenThreadRequest();
     closeModelMenu({ restoreHeader: false });
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: false });
+    }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
     settingsScreenOpen = false;
@@ -8219,14 +10750,32 @@
     openTraceIds.clear();
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof threadVisibleCount !== 'undefined') {
+      threadVisibleCount =
+        typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    }
     briefExpanded = false;
 
-    const preview = cachedThreads.find((x) => x.threadId === threadId);
+    const preview =
+      cachedThreads.find((x) => x.threadId === threadId) ||
+      (typeof cachedArchivedThreads !== 'undefined'
+        ? cachedArchivedThreads.find((x) => x.threadId === threadId)
+        : null);
     const wasWaiting = preview && preview.bucket === 'waiting';
     if (wasWaiting) {
       optimisticallyMarkThreadIdle(threadId);
     }
-    if (preview) renderThreadHeader(preview);
+    if (preview) {
+      renderThreadHeader(preview);
+    } else {
+      const bannerEl = document.getElementById('composer-model-banner');
+      if (bannerEl) {
+        bannerEl.hidden = true;
+        bannerEl.innerHTML = '';
+        if (bannerEl.dataset) bannerEl.dataset.renderedKey = '';
+      }
+    }
 
     if (lastSnap && Array.isArray(lastSnap.threads)) {
       const otherRunning = lastSnap.threads.filter(
@@ -8244,6 +10793,9 @@
 
     elChatStream.innerHTML = renderSkeletonLoader();
     await refreshOpenThread(true, true);
+    if (typeof supportsSlashCommands === 'function' && supportsSlashCommands() && typeof loadSlashCatalog === 'function') {
+      loadSlashCatalog(false);
+    }
     autoResizeInput();
     elChatInput.focus();
   }
@@ -8251,6 +10803,9 @@
   function closeThreadDrawer({ refresh = true } = {}) {
     abortOpenThreadRequest();
     closeModelMenu({ restoreHeader: false });
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: false });
+    }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
     openThreadId = '';
@@ -8261,7 +10816,18 @@
     openTraceIds.clear();
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof threadVisibleCount !== 'undefined') {
+      threadVisibleCount =
+        typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    }
     lastBoardKey = '';
+    const bannerEl = document.getElementById('composer-model-banner');
+    if (bannerEl) {
+      bannerEl.hidden = true;
+      bannerEl.innerHTML = '';
+      if (bannerEl.dataset) bannerEl.dataset.renderedKey = '';
+    }
     elThreadScreen.hidden = true;
     elBoardScreen.hidden = false;
     elBoardBody.scrollTop = boardScrollTop;
@@ -8381,18 +10947,54 @@
     }
   }
 
-  async function sendChatFollowUp() {
+  async function sendChatFollowUp(options = {}) {
     if (!openThreadId) return;
+    const { bypassHostCmdCheck = false } = options || {};
     const text = elChatInput.value.trim();
     if (!text) return;
     const t = L();
+    const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
+    if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: false });
+
+    const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    if (
+      !bypassHostCmdCheck &&
+      !isCodexActive &&
+      slashCapOk &&
+      typeof detectHostCommandTrigger === 'function'
+    ) {
+      const hostTrigger = detectHostCommandTrigger(text);
+      if (hostTrigger) {
+        if (typeof showHostCommandBanner === 'function') {
+          showHostCommandBanner(hostTrigger, text);
+        }
+        return;
+      }
+    }
+
+    if (typeof clearHostCommandBanner === 'function') {
+      clearHostCommandBanner();
+    }
+
+    const chosenSkillName =
+      slashCapOk && typeof getAuthorizedActiveSkillName === 'function'
+        ? getAuthorizedActiveSkillName(text)
+        : '';
+
     const targetThreadId = openThreadId;
-    const chosenModel = pendingModelByThread.get(targetThreadId) || null;
+    const tid = openThreadObj?.threadId || targetThreadId;
+    const chosenModel =
+      pendingModelByThread.get(tid) ||
+      (targetThreadId !== tid ? pendingModelByThread.get(targetThreadId) : null) ||
+      null;
     closeModelMenu();
 
     sendFollowUpInFlight = true;
     elSendBtn.disabled = true;
     elChatInput.value = '';
+    if (typeof clearActiveSlashSkill === 'function') {
+      clearActiveSlashSkill();
+    }
     autoResizeInput();
 
     const tempWrap = document.createElement('div');
@@ -8407,21 +11009,45 @@
         threadId: targetThreadId,
         message: text,
       });
-      if (chosenModel) {
-        sendPayload.model = chosenModel.id || chosenModel.modelId || chosenModel.modelEnum || '';
-        sendPayload.modelEnum = chosenModel.modelEnum || '';
-        if (chosenModel.modelOrAlias) sendPayload.modelOrAlias = chosenModel.modelOrAlias;
-        sendPayload.modelDisplayName = chosenModel.label || '';
+      if (chosenSkillName) {
+        sendPayload.skillName = chosenSkillName;
       }
-      const res = await postApi('/api/thread_send', '/api/thread_send_get', sendPayload);
-      if (!res.ok) {
-        tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(res.error || 'Error')}</div>`;
+      if (chosenModel) {
+        if (chosenModel.isCodex || (typeof isCodexThread === 'function' && isCodexThread(openThreadObj))) {
+          sendPayload.model = chosenModel.modelId || chosenModel.id || '';
+          if (chosenModel.reasoningEffort) {
+            sendPayload.reasoningEffort = chosenModel.reasoningEffort;
+          }
+          sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
+        } else {
+          sendPayload.model = chosenModel.id || chosenModel.modelId || chosenModel.modelEnum || '';
+          sendPayload.modelEnum = chosenModel.modelEnum || '';
+          if (chosenModel.modelOrAlias) sendPayload.modelOrAlias = chosenModel.modelOrAlias;
+          sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
+        }
+      }
+      const res = await postApi('/api/thread_send', '/api/thread_send_get', sendPayload, {
+        timeoutMs: 0,
+        allowGetFallback: false,
+        expectServerInfo: true,
+      });
+      if (!res?.ok || res.action !== 'send') {
+        const errText = res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
+        tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(errText)}</div>`;
       } else {
         if (chosenModel) {
-          pendingModelByThread.delete(targetThreadId);
+          for (const key of new Set([tid, targetThreadId, res.thread?.threadId].filter(Boolean))) {
+            if (pendingModelByThread.get(key) === chosenModel) {
+              pendingModelByThread.delete(key);
+            }
+          }
         }
-        if (res.thread && openThreadId === targetThreadId) {
-          renderThreadHeader(res.thread);
+        if (openThreadId === targetThreadId) {
+          if (res.thread) {
+            renderThreadHeader(res.thread);
+          } else if (chosenModel && openThreadObj) {
+            renderThreadHeader(openThreadObj);
+          }
         }
         lastThreadStamp = '';
         await refreshOpenThread(true, false);
@@ -8548,6 +11174,567 @@
     return sendChatFollowUp();
   }
 
+  // ---------- Inline Preview Slash Command & Skill Autocomplete ----------
+  function extractSlashTriggerAtCursor(value, selectionStart, selectionEnd = selectionStart) {
+    const text = String(value ?? '');
+    const cursor = Number.isInteger(selectionStart) ? selectionStart : text.length;
+    const end = Number.isInteger(selectionEnd) ? selectionEnd : cursor;
+    if (cursor !== end || cursor <= 0 || cursor > text.length) return null;
+    const beforeCursor = text.slice(0, cursor);
+    const lastNl = beforeCursor.lastIndexOf('\n');
+    const lineStart = lastNl === -1 ? 0 : lastNl + 1;
+    const linePrefix = beforeCursor.slice(lineStart);
+    const match = linePrefix.match(/^([ \t]*)\/([a-zA-Z0-9._:-]*)$/);
+    if (!match) return null;
+    const slashIdx = lineStart + match[1].length;
+    return {
+      query: match[2],
+      replaceStart: slashIdx,
+      replaceEnd: cursor,
+    };
+  }
+
+  function scoreSlashCommandItem(item, queryLower) {
+    if (!queryLower) return 1;
+    const nameLower = String(item?.name || '').toLowerCase();
+    if (!nameLower) return 0;
+    if (nameLower === queryLower) return 1000;
+    if (nameLower.startsWith(queryLower)) return 800 - nameLower.length;
+    const segments = nameLower.split(/[-_.:]/).filter(Boolean);
+    if (segments.some((seg) => seg.startsWith(queryLower))) return 650 - nameLower.length;
+    const subIdx = nameLower.indexOf(queryLower);
+    if (subIdx !== -1) return 500 - subIdx * 2 - nameLower.length * 0.1;
+
+    // Ordered subsequence fuzzy match in command name
+    let qi = 0;
+    let firstHit = -1;
+    let lastHit = -1;
+    for (let i = 0; i < nameLower.length && qi < queryLower.length; i++) {
+      if (nameLower[i] === queryLower[qi]) {
+        if (firstHit === -1) firstHit = i;
+        lastHit = i;
+        qi++;
+      }
+    }
+    if (qi === queryLower.length) {
+      const span = Math.max(1, lastHit - firstHit + 1);
+      return 360 - span * 2 - firstHit;
+    }
+
+    const pluginLower = String(item?.pluginName || '').toLowerCase();
+    if (pluginLower && pluginLower.includes(queryLower)) return 220;
+    const srcLower = String(item?.sourceLabel || '').toLowerCase();
+    if (srcLower && srcLower.includes(queryLower)) return 190;
+    const descLower = String(item?.description || '').toLowerCase();
+    if (descLower && descLower.includes(queryLower)) return 120;
+    return 0;
+  }
+
+  function filterAndSortSlashCommands(skills = [], hostCommands = [], query = '') {
+    const q = String(query || '').trim().toLowerCase();
+    const filterGroup = (list) => {
+      const safe = Array.isArray(list) ? list : [];
+      if (!q) return safe.slice();
+      return safe
+        .map((item, idx) => ({ item, idx, score: scoreSlashCommandItem(item, q) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          const lenDiff = String(a.item?.name || '').length - String(b.item?.name || '').length;
+          if (lenDiff !== 0) return lenDiff;
+          return a.idx - b.idx;
+        })
+        .map((x) => x.item);
+    };
+    const matchedSkills = filterGroup(skills);
+    const matchedHost = filterGroup(hostCommands);
+    return {
+      skills: matchedSkills,
+      hostCommands: matchedHost,
+      flat: [...matchedSkills, ...matchedHost],
+    };
+  }
+
+  function extractLeadingSlashCommandClient(text) {
+    const s = String(text || '');
+    const match = s.match(/^[ \t]*\/([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})(?=[ \t\r\n]|$)/m);
+    if (!match) return null;
+    const afterStart = match.index + match[0].length;
+    const nextNl = s.indexOf('\n', afterStart);
+    const argsText = (nextNl === -1 ? s.slice(afterStart) : s.slice(afterStart, nextNl)).trim();
+    return {
+      name: match[1],
+      command: `/${match[1]}`,
+      argsText,
+      matchStart: match.index,
+      matchEnd: afterStart,
+    };
+  }
+
+  function detectHostCommandTrigger(text) {
+    const leading = extractLeadingSlashCommandClient(text);
+    if (!leading) return null;
+    const lower = leading.name.toLowerCase();
+    const catalogHit = (slashCatalogState.hostCommands || []).find(
+      (c) => String(c?.name || '').toLowerCase() === lower,
+    );
+    if (catalogHit) return catalogHit;
+    if (HOST_MAIN_WINDOW_COMMAND_NAMES.has(lower)) {
+      return {
+        name: lower,
+        command: `/${lower}`,
+        kind: 'host_command',
+        executionMode: 'main_window',
+        description: '',
+      };
+    }
+    return null;
+  }
+
+  function getAuthorizedActiveSkillName(text) {
+    if (!activeSlashSkill?.name) return '';
+    const leading = extractLeadingSlashCommandClient(text);
+    if (!leading) return '';
+    if (leading.name.toLowerCase() === String(activeSlashSkill.name).toLowerCase()) {
+      return activeSlashSkill.name;
+    }
+    return '';
+  }
+
+  function buildSlashCatalogScopeKey() {
+    return JSON.stringify([
+      String(activeScopeKey || workspace || ''),
+      String(openThreadId || ''),
+      String(openThreadObj?.worktreePath || ''),
+      String(curLocale || 'en'),
+    ]);
+  }
+
+  async function loadSlashCatalog(forceRefresh = false) {
+    if (!supportsSlashCommands()) return null;
+    const scopeKey = buildSlashCatalogScopeKey();
+    const now = Date.now();
+    if (
+      !forceRefresh &&
+      slashCatalogState.key === scopeKey &&
+      slashCatalogState.loadedAt > 0 &&
+      now - slashCatalogState.loadedAt < 15_000
+    ) {
+      return slashCatalogState;
+    }
+    if (!forceRefresh && slashCatalogPromise && slashCatalogState.key === scopeKey) {
+      return slashCatalogPromise;
+    }
+
+    const reqEpoch = scopeEpoch;
+    const reqThreadId = openThreadId;
+    slashCatalogState = {
+      ...slashCatalogState,
+      key: scopeKey,
+      loading: true,
+      error: '',
+    };
+    if (slashMenuOpen) renderSlashMenu();
+
+    const run = (async () => {
+      try {
+        const qs = new URLSearchParams(
+          buildScopePayload({
+            ...(reqThreadId ? { threadId: reqThreadId } : {}),
+            ...(forceRefresh ? { refresh: '1' } : {}),
+          }),
+        );
+        const { data } = await fetchJsonWithTimeout(
+          `/api/commands?${qs}`,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (reqEpoch !== scopeEpoch || openThreadId !== reqThreadId) return null;
+        if (data?.locale) applyLocale(data.locale);
+        inspectServerInfo(data);
+        if (!data?.ok) {
+          slashCatalogState = {
+            ...slashCatalogState,
+            key: scopeKey,
+            loading: false,
+            error: String(data?.error || ''),
+          };
+        } else {
+          slashCatalogState = {
+            key: scopeKey,
+            loading: false,
+            loadedAt: Date.now(),
+            skills: Array.isArray(data.skills) ? data.skills : [],
+            hostCommands: Array.isArray(data.hostCommands) ? data.hostCommands : [],
+            error: '',
+          };
+        }
+        if (slashMenuOpen) renderSlashMenu();
+        return slashCatalogState;
+      } catch (err) {
+        if (reqEpoch === scopeEpoch && openThreadId === reqThreadId) {
+          slashCatalogState = {
+            ...slashCatalogState,
+            key: scopeKey,
+            loading: false,
+            error: String(err?.message || ''),
+          };
+          if (slashMenuOpen) renderSlashMenu();
+        }
+        return null;
+      } finally {
+        if (slashCatalogPromise === run) {
+          slashCatalogPromise = null;
+        }
+      }
+    })();
+
+    slashCatalogPromise = run;
+    return run;
+  }
+
+  function renderComposerSkillBar() {
+    if (!elComposerSkillBar) return;
+    if (!activeSlashSkill || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) {
+      elComposerSkillBar.hidden = true;
+      elComposerSkillBar.innerHTML = '';
+      return;
+    }
+    const t = L();
+    const srcText =
+      t.slashSourceLabels?.[activeSlashSkill.source] ||
+      activeSlashSkill.pluginName ||
+      activeSlashSkill.sourceLabel ||
+      '';
+    const srcHtml = srcText
+      ? `<span class="composer-skill-src">${esc(srcText)}</span>`
+      : '';
+    elComposerSkillBar.innerHTML = `<span class="composer-skill-chip"><span class="composer-skill-kicker">${esc(t.slashSkillChipLabel)}</span><span class="composer-skill-cmd">${esc(activeSlashSkill.command)}</span>${srcHtml}<button type="button" id="btn-clear-slash-skill" class="composer-skill-clear" title="${esc(t.slashSkillClearTip)}" aria-label="${esc(t.slashSkillClearTip)}">${ICONS.close}</button></span>`;
+    elComposerSkillBar.hidden = false;
+  }
+
+  function clearActiveSlashSkill({ stripPrefix = false } = {}) {
+    const prevName = activeSlashSkill?.name || '';
+    activeSlashSkill = null;
+    renderComposerSkillBar();
+    if (stripPrefix && prevName && elChatInput) {
+      const val = String(elChatInput.value || '');
+      const escaped = prevName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`^[ \\t]*/${escaped}(?=[ \\t\\r\\n]|$)[ \\t]*`, 'im');
+      if (re.test(val)) {
+        elChatInput.value = val.replace(re, '');
+        autoResizeInput();
+      }
+    }
+  }
+
+  function syncActiveSlashSkillWithInput() {
+    if (!activeSlashSkill || !elChatInput) return;
+    const val = String(elChatInput.value || '');
+    const leading = extractLeadingSlashCommandClient(val);
+    if (!leading || leading.name.toLowerCase() !== String(activeSlashSkill.name).toLowerCase()) {
+      clearActiveSlashSkill();
+    }
+  }
+
+  function renderHostCommandBanner() {
+    if (!elComposerHostCmdBanner) return;
+    if (!pendingHostCmdPrompt || !openThreadObj || openThreadObj.archived) {
+      elComposerHostCmdBanner.hidden = true;
+      elComposerHostCmdBanner.innerHTML = '';
+      return;
+    }
+    const t = L();
+    const cmd = pendingHostCmdPrompt.command || `/${pendingHostCmdPrompt.name}`;
+    elComposerHostCmdBanner.innerHTML = `
+      <div class="composer-host-cmd-head">
+        <span class="composer-host-cmd-title">${esc(t.slashHostBannerTitle(cmd))}</span>
+        <button type="button" class="toast-detail-btn toast-detail-close" data-host-cmd-action="dismiss" aria-label="${esc(t.slashHostBannerCancelBtn)}">×</button>
+      </div>
+      <div class="composer-host-cmd-desc">${esc(t.slashHostBannerDesc)}</div>
+      <div class="composer-host-cmd-acts">
+        <button type="button" class="btn-solid btn-xs" data-host-cmd-action="popout">${esc(t.slashHostBannerSwitchBtn)}</button>
+        <button type="button" class="btn-secondary btn-xs" data-host-cmd-action="send-plain">${esc(t.slashHostBannerSendPlainBtn)}</button>
+      </div>
+    `;
+    elComposerHostCmdBanner.hidden = false;
+  }
+
+  function showHostCommandBanner(hostItem, rawText) {
+    pendingHostCmdPrompt = {
+      name: hostItem.name,
+      command: hostItem.command || `/${hostItem.name}`,
+      rawText: String(rawText || `/${hostItem.name}`).trim(),
+      item: hostItem,
+    };
+    renderHostCommandBanner();
+  }
+
+  function clearHostCommandBanner() {
+    if (!pendingHostCmdPrompt && (!elComposerHostCmdBanner || elComposerHostCmdBanner.hidden)) return;
+    pendingHostCmdPrompt = null;
+    renderHostCommandBanner();
+  }
+
+  function closeSlashMenu({ keepFocus = false, restoreHeader = true } = {}) {
+    if (!slashMenuOpen && (!elSlashMenu || elSlashMenu.hidden)) return;
+    slashMenuOpen = false;
+    slashMenuQuery = '';
+    slashMenuReplaceRange = null;
+    slashMenuActiveIndex = 0;
+    slashMenuFilteredItems = [];
+    if (elSlashMenu) {
+      elSlashMenu.hidden = true;
+      delete elSlashMenu.dataset.renderKey;
+    }
+    if (restoreHeader && openThreadObj && typeof renderThreadHeader === 'function') {
+      renderThreadHeader(openThreadObj);
+    }
+    if (keepFocus && elChatInput) {
+      elChatInput.focus();
+    }
+  }
+
+  function resetSlashComposerState({ resetCatalog = false } = {}) {
+    closeSlashMenu({ restoreHeader: false });
+    activeSlashSkill = null;
+    pendingHostCmdPrompt = null;
+    renderComposerSkillBar();
+    renderHostCommandBanner();
+    if (resetCatalog) {
+      slashCatalogState = {
+        key: '',
+        loading: false,
+        loadedAt: 0,
+        skills: [],
+        hostCommands: [],
+        error: '',
+      };
+      slashCatalogPromise = null;
+    }
+  }
+
+  function scrollActiveSlashOptionIntoView() {
+    if (!elSlashMenu || slashMenuOpen !== true) return;
+    const activeEl = elSlashMenu.querySelector?.('.pt-slash-opt.active');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function renderSlashMenu() {
+    if (!elSlashMenu) return;
+    if (!slashMenuOpen || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) {
+      elSlashMenu.hidden = true;
+      return;
+    }
+    const t = L();
+    const filtered = filterAndSortSlashCommands(
+      slashCatalogState.skills,
+      typeof isCodexThread === 'function' && isCodexThread(openThreadObj)
+        ? []
+        : slashCatalogState.hostCommands,
+      slashMenuQuery,
+    );
+    slashMenuFilteredItems = filtered.flat;
+    if (slashMenuActiveIndex >= slashMenuFilteredItems.length) {
+      slashMenuActiveIndex = Math.max(0, slashMenuFilteredItems.length - 1);
+    }
+
+    const renderKey = JSON.stringify([
+      curLocale,
+      slashCatalogState.loading && !slashCatalogState.loadedAt,
+      slashMenuQuery,
+      slashMenuActiveIndex,
+      slashMenuFilteredItems.map((x) => `${x.kind}:${x.name}:${x.source}`),
+    ]);
+    if (elSlashMenu.dataset.renderKey === renderKey && !elSlashMenu.hidden) {
+      return;
+    }
+
+    const renderOption = (item, flatIdx) => {
+      const isActive = flatIdx === slashMenuActiveIndex;
+      const isHost = item.kind === 'host_command';
+      const srcLabel = isHost
+        ? t.slashHostBadge
+        : t.slashSourceLabels?.[item.source] || item.sourceLabel || item.source || '';
+      const descText =
+        item.descriptions?.[curLocale] || item.descriptions?.en || item.description || '';
+      const pluginHtml =
+        !isHost && item.pluginName
+          ? `<span class="pt-slash-plugin" title="${esc(item.pluginName)}">${esc(item.pluginName)}</span>`
+          : '';
+      const badgeHtml = srcLabel
+        ? `<span class="pt-slash-badge${isHost ? ' is-host' : ''}"${isHost ? ` title="${esc(t.slashHostBadgeTip)}"` : ''}>${esc(srcLabel)}</span>`
+        : '';
+      const descHtml = descText
+        ? `<div class="pt-slash-desc" title="${esc(descText)}">${esc(descText)}</div>`
+        : '';
+      return `<button type="button" class="pt-slash-opt${isActive ? ' active' : ''}" role="option" aria-selected="${isActive ? 'true' : 'false'}" data-slash-idx="${flatIdx}" data-slash-kind="${esc(item.kind)}" data-slash-name="${esc(item.name)}"><div class="pt-slash-opt-top"><span class="pt-slash-opt-left"><span class="pt-slash-cmd">${esc(item.command || `/${item.name}`)}</span>${pluginHtml}</span>${badgeHtml}</div>${descHtml}</button>`;
+    };
+
+    let listHtml = '';
+    if (slashCatalogState.loading && !slashCatalogState.loadedAt && slashMenuFilteredItems.length === 0) {
+      listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuLoading)}</div>`;
+    } else if (slashMenuFilteredItems.length === 0) {
+      listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuEmpty)}</div>`;
+    } else {
+      const parts = [];
+      let flatIdx = 0;
+      if (filtered.skills.length > 0) {
+        parts.push(`<div class="pt-slash-group-hdr"><span>${esc(t.slashGroupSkills)}</span></div>`);
+        for (const item of filtered.skills) {
+          parts.push(renderOption(item, flatIdx++));
+        }
+      }
+      if (filtered.hostCommands.length > 0) {
+        parts.push(
+          `<div class="pt-slash-group-hdr${filtered.skills.length > 0 ? ' is-host' : ''}"><span>${esc(t.slashGroupHost)}</span></div>`,
+        );
+        for (const item of filtered.hostCommands) {
+          parts.push(renderOption(item, flatIdx++));
+        }
+      }
+      listHtml = parts.join('');
+    }
+
+    elSlashMenu.innerHTML = `<div class="pt-slash-menu-card"><div class="pt-slash-list">${listHtml}</div></div>`;
+    elSlashMenu.dataset.renderKey = renderKey;
+    elSlashMenu.hidden = false;
+    scrollActiveSlashOptionIntoView();
+  }
+
+  function moveSlashMenuSelection(delta) {
+    if (!slashMenuOpen || !slashMenuFilteredItems.length) return;
+    const len = slashMenuFilteredItems.length;
+    slashMenuActiveIndex = (slashMenuActiveIndex + delta + len) % len;
+    renderSlashMenu();
+  }
+
+  function syncSlashMenuFromInput() {
+    if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) {
+      closeSlashMenu();
+      return;
+    }
+    const trigger = extractSlashTriggerAtCursor(
+      elChatInput.value,
+      elChatInput.selectionStart,
+      elChatInput.selectionEnd,
+    );
+    if (!trigger) {
+      closeSlashMenu();
+      return;
+    }
+    if (modelMenuOpen) closeModelMenu({ restoreHeader: false });
+    const queryChanged =
+      !slashMenuOpen ||
+      slashMenuQuery !== trigger.query ||
+      slashMenuReplaceRange?.start !== trigger.replaceStart;
+    slashMenuOpen = true;
+    slashMenuQuery = trigger.query;
+    slashMenuReplaceRange = { start: trigger.replaceStart, end: trigger.replaceEnd };
+    if (queryChanged) {
+      slashMenuActiveIndex = 0;
+    }
+    renderThreadHeader(openThreadObj);
+    renderSlashMenu();
+    loadSlashCatalog(false);
+  }
+
+  async function executeHostCommandJump(cmdText) {
+    const t = L();
+    const cleanCmd = String(cmdText || '').trim();
+    if (!cleanCmd) return;
+    await copyText(cleanCmd, '');
+    const convId = openThreadObj?.conversationId || '';
+    if (convId && typeof popoutToMainCanvas === 'function') {
+      popoutToMainCanvas(convId);
+      flashToast(t.slashHostPopoutToast(cleanCmd), 'ok', 4200);
+    } else {
+      flashToast(t.slashHostCopiedToast(cleanCmd), 'ok', 3600);
+    }
+  }
+
+  function selectSlashCommandItem(item) {
+    if (!item || !elChatInput) return;
+    const val = String(elChatInput.value || '');
+    const range =
+      slashMenuReplaceRange ||
+      extractSlashTriggerAtCursor(val, elChatInput.selectionStart, elChatInput.selectionEnd) || {
+        start: 0,
+        end: val.length,
+      };
+    const before = val.slice(0, range.start);
+    const after = val.slice(range.end);
+
+    if (item.kind === 'host_command') {
+      const cmd = item.command || `/${item.name}`;
+      const trimmedAfter = after.trim();
+      const fullCmd = trimmedAfter ? `${cmd} ${trimmedAfter}` : cmd;
+      elChatInput.value = before.trimEnd() ? `${before.trimEnd()}${after ? ` ${after.trimStart()}` : ''}` : '';
+      closeSlashMenu({ keepFocus: false });
+      clearActiveSlashSkill();
+      clearHostCommandBanner();
+      autoResizeInput();
+      executeHostCommandJump(fullCmd);
+      return;
+    }
+
+    const cmdPrefix = `/${item.name} `;
+    const needsTrimAfter = after.startsWith(' ') ? after.slice(1) : after;
+    elChatInput.value = `${before}${cmdPrefix}${needsTrimAfter}`;
+    const nextCursor = before.length + cmdPrefix.length;
+    if (typeof elChatInput.setSelectionRange === 'function') {
+      elChatInput.setSelectionRange(nextCursor, nextCursor);
+    }
+    activeSlashSkill = {
+      name: item.name,
+      command: item.command || `/${item.name}`,
+      source: item.source || 'workspace',
+      sourceLabel: item.sourceLabel || '',
+      pluginName: item.pluginName || '',
+    };
+    clearHostCommandBanner();
+    closeSlashMenu({ keepFocus: true });
+    renderComposerSkillBar();
+    autoResizeInput();
+  }
+
+  function triggerSlashButtonEntry() {
+    if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) return;
+    if (slashMenuOpen) {
+      closeSlashMenu({ keepFocus: true });
+      return;
+    }
+    const existing = extractSlashTriggerAtCursor(
+      elChatInput.value,
+      elChatInput.selectionStart,
+      elChatInput.selectionEnd,
+    );
+    if (existing) {
+      syncSlashMenuFromInput();
+      elChatInput.focus();
+      return;
+    }
+    const val = String(elChatInput.value || '');
+    if (!val.trim()) {
+      elChatInput.value = '/';
+      if (typeof elChatInput.setSelectionRange === 'function') {
+        elChatInput.setSelectionRange(1, 1);
+      }
+    } else {
+      const insertText = val.endsWith('\n') ? '/' : '\n/';
+      elChatInput.value = `${val}${insertText}`;
+      const pos = elChatInput.value.length;
+      if (typeof elChatInput.setSelectionRange === 'function') {
+        elChatInput.setSelectionRange(pos, pos);
+      }
+    }
+    autoResizeInput();
+    syncSlashMenuFromInput();
+    elChatInput.focus();
+  }
+
   function isMemoryInputFocused() {
     const active = document.activeElement;
     if (!active) return false;
@@ -8603,6 +11790,18 @@
     if (elBtnMemArchiveLegacy) elBtnMemArchiveLegacy.textContent = t.memMigrateArchiveBtn(legacyId);
   }
 
+  function isLegacyTopicId(id) {
+    const re =
+      typeof LEGACY_TOPIC_ID_RE !== 'undefined' ? LEGACY_TOPIC_ID_RE : /^legacy(?:-[a-z0-9]+)*$/i;
+    return re.test(String(id || '').trim());
+  }
+
+  function hasLegacyTopicSplitCapability() {
+    return typeof supportsLegacyTopicSplit === 'function'
+      ? supportsLegacyTopicSplit()
+      : typeof serverCapabilities !== 'undefined' && serverCapabilities.has('legacy_topic_split');
+  }
+
   function renderMemoryTopicsList({ force = false } = {}) {
     if (!elMemTopicsSection || !elMemTopicsList) return;
     const capOk = supportsTopicMemory();
@@ -8611,6 +11810,8 @@
 
     const t = L();
     const topics = Array.isArray(memorySnapshot?.topics) ? memorySnapshot.topics : [];
+    const hasLegacySplitCap = hasLegacyTopicSplitCapability();
+    const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
     if (elMemTopicsCount) elMemTopicsCount.textContent = topics.length > 0 ? String(topics.length) : '';
     if (elBtnMemNewTopic) elBtnMemNewTopic.textContent = t.memNewTopicBtn;
 
@@ -8618,6 +11819,8 @@
       locale: curLocale,
       view: memoryActiveView,
       activeId: memoryActiveTopicId,
+      hasLegacySplitCap,
+      hasBoundCoord,
       topics: topics.map((x) => [x.id, x.title, x.summary, x.lineCount, x.byteSize, x.keywords]),
     });
     if (!force && renderKey === lastMemoryTopicsKey) return;
@@ -8632,6 +11835,12 @@
       .map((topic) => {
         const isActive = memoryActiveView === 'topic' && memoryActiveTopicId === topic.id;
         const sizeLabel = t.memSizeTag(Number(topic.lineCount) || 0, Number(topic.byteSize) || 0);
+        const topicIdStr = String(topic.id || '').trim();
+        const isLegacyTopic = isLegacyTopicId(topicIdStr);
+        const splitBtnHtml =
+          isLegacyTopic && hasLegacySplitCap
+            ? `<button type="button" class="row-act act-legacy-split" data-action="split-legacy-topic" data-topic-id="${esc(topicIdStr)}" title="${esc(hasBoundCoord ? t.memLegacySplitBtnTip(topicIdStr) : t.memLegacySplitNeedCoordErr)}"${hasBoundCoord ? '' : ' disabled'}>${esc(t.memLegacySplitBtn)}</button>`
+            : '';
         const kws = Array.isArray(topic.keywords) ? topic.keywords.slice(0, 4) : [];
         const kwHtml = kws.length
           ? `<div class="mem-topic-kw-row">${kws.map((k) => `<span class="mem-kw-pill" title="${esc(k)}">${esc(k)}</span>`).join('')}</div>`
@@ -8648,6 +11857,7 @@
               </div>
               <div class="mem-topic-acts">
                 <span class="mem-size-pill tabular">${esc(sizeLabel)}</span>
+                ${splitBtnHtml}
                 <button type="button" class="row-act act-danger" data-action="delete-topic" data-topic-id="${esc(topic.id)}">${esc(t.memDeleteTopicBtn)}</button>
               </div>
             </div>
@@ -8660,9 +11870,18 @@
 
     elMemTopicsList.querySelectorAll('.mem-topic-card').forEach((card) => {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('button[data-action="delete-topic"]')) return;
+        if (e.target.closest('button[data-action]')) return;
         const tid = card.dataset.topicId || '';
         if (tid) openMemoryTopic(tid);
+      });
+    });
+    elMemTopicsList.querySelectorAll('button[data-action="split-legacy-topic"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (btn.disabled) return;
+        const tid = btn.dataset.topicId || '';
+        const topicObj = topics.find((x) => x.id === tid) || { id: tid, title: tid };
+        openMemoryActionModal({ mode: 'split_legacy_topic', topic: topicObj, triggerBtn: btn });
       });
     });
     elMemTopicsList.querySelectorAll('button[data-action="delete-topic"]').forEach((btn) => {
@@ -8860,15 +12079,32 @@
       flashToast(L().memUnsupportedErr, 'warn', 4200);
       return;
     }
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    if (mode === 'split_legacy_topic') {
+      if (!hasLegacyTopicSplitCapability()) {
+        flashToast(L().memLegacySplitUnsupportedErr, 'warn', 4200);
+        return;
+      }
+      const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
+      if (!hasBoundCoord) {
+        flashToast(L().memLegacySplitNeedCoordErr, 'warn', 4200);
+        return;
+      }
+    }
     const t = L();
     const mig = memorySnapshot?.migration || null;
     const legacyId = String(mig?.suggestedLegacyTopicId || 'legacy');
+
+    const lockedCoordinatorId =
+      mode === 'split_legacy_topic' || mode === 'split_memory_coord'
+        ? String(lastSnap?.coordinator?.conversationId || '').trim()
+        : '';
 
     activeModalCtx = {
       mode,
       topic,
       legacyId,
+      coordinatorId: lockedCoordinatorId,
       triggerBtn,
       busy: false,
       onDone: null,
@@ -8897,6 +12133,26 @@
         : '';
       elModalWarn.hidden = false;
       elModalWarn.textContent = t.memModalArchiveWarn(legacyId);
+    } else if (mode === 'split_legacy_topic') {
+      const tid = String(topic?.id || '').trim();
+      const topicTitle = String(topic?.title || '').trim();
+      const relPath = String(topic?.relativePath || `.agents/memory/${tid}.md`).trim();
+      const coordTitle = String(lastSnap?.coordinator?.title || t.kickerCoord).trim();
+      const hasTopicMetrics =
+        topic && (Number(topic.lineCount) > 0 || Number(topic.byteSize) > 0);
+      elModalTitle.textContent = t.memModalLegacySplitTitle;
+      elModalThread.innerHTML = esc(topicTitle ? `${topicTitle} (${tid})` : tid);
+      elModalWtInfo.innerHTML = [
+        `<span class="pt-modal-path">${esc(relPath)}</span>`,
+        `<span class="wt-pill">${esc(coordTitle)}</span>`,
+        hasTopicMetrics
+          ? `<span class="wt-pill">${esc(t.memSizeTag(Number(topic.lineCount) || 0, Number(topic.byteSize) || 0))}</span>`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('');
+      elModalWarn.hidden = false;
+      elModalWarn.textContent = t.memModalLegacySplitWarn(tid);
     } else {
       elModalTitle.textContent = t.memModalSplitTitle;
       const coordTitle = lastSnap?.coordinator?.title || t.kickerCoord;
@@ -8969,9 +12225,11 @@
     try {
       const convChanged = await syncHostConversationScope();
       if (reqEpoch !== scopeEpoch) return;
+      const wantLegacyArchived = Boolean(lastSnap?.serverInfo && !supportsCompactStatePayload());
       const qs = new URLSearchParams(
         buildScopePayload({
-          includeArchived: '1',
+          includeArchived: wantLegacyArchived ? '1' : '0',
+          compact: '1',
           allWorkspaces: '0',
         }),
       );
@@ -9030,11 +12288,21 @@
       if (scopeChanged || convChanged || coordChanged) {
         lastBoardKey = '';
         if (scopeChanged) {
+          if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
+          if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
           expandedCustomDecisionIds.clear();
           decisionCustomDrafts.clear();
           decisionImeComposingIds.clear();
           deferredDecisionsList = null;
           lastDecisionsRenderKey = '';
+          if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+          if (typeof pendingModelByThread !== 'undefined') pendingModelByThread.clear();
+          if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
+          if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = '';
+          if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = '';
+          if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
+          if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+          if (typeof lastLibWtRenderKey !== 'undefined') lastLibWtRenderKey = '';
           memoryActiveView = 'index';
           memoryActiveTopicId = '';
           memoryActiveTopicData = null;
@@ -9058,6 +12326,8 @@
           }
         }
       }
+
+      if (typeof pruneThreadUiCaches === 'function') pruneThreadUiCaches(data);
 
       const drawerOpen = Boolean(elDrawer && elDrawer.classList?.contains('open'));
       const mustRefreshSettingsNow =
@@ -9085,10 +12355,18 @@
       }
 
       // Immediately close any open thread drawer that does not belong to the active project scope
-      if (
+      const isOpenInActiveSnap = (data.threads || []).some((x) => x.threadId === openThreadId);
+      const isOpenArchivedInSameScope = Boolean(
         openThreadId &&
-        !(data.threads || []).some((x) => x.threadId === openThreadId)
-      ) {
+          !scopeChanged &&
+          ((typeof cachedArchivedThreads !== 'undefined' &&
+            cachedArchivedScopeKey === nextScopeKey &&
+            cachedArchivedThreads.some((x) => x.threadId === openThreadId)) ||
+            (openThreadObj?.threadId === openThreadId &&
+              openThreadObj?.archived &&
+              Number(data.archivedCount) > 0)),
+      );
+      if (openThreadId && !isOpenInActiveSnap && !isOpenArchivedInSameScope) {
         abortOpenThreadRequest();
         closeModelMenu({ restoreHeader: false });
         openThreadId = '';
@@ -9099,11 +12377,44 @@
         openTraceIds.clear();
         closedLiveTraceIds.clear();
         openSubDetailIds.clear();
+        if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+        if (typeof threadVisibleCount !== 'undefined') {
+          threadVisibleCount =
+            typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+        }
         elThreadScreen.hidden = true;
         elBoardScreen.hidden = false;
       }
 
-      const timeBucket = Math.floor(Date.now() / 30000);
+      const sanitizeThreadForBoardKey = (th) => {
+        if (!th || typeof th !== 'object') return th;
+        const d = th.duration;
+        if (
+          !th.archived &&
+          d &&
+          typeof d === 'object' &&
+          typeof parseDurationEpochMs === 'function' &&
+          Number.isFinite(parseDurationEpochMs(d.activeRunStartedAt))
+        ) {
+          return {
+            ...th,
+            duration: {
+              completedMs: Math.max(0, Number(d.completedMs) || 0),
+              activeRunStartedAt: d.activeRunStartedAt,
+              turns: Math.max(0, Number(d.turns) || 0),
+              source: d.source || '',
+            },
+          };
+        }
+        return th;
+      };
+      const nextArchivedCount = Number.isFinite(Number(data.archivedCount))
+        ? Number(data.archivedCount)
+        : (data.threads || []).filter((x) => x && x.archived).length;
+      const nextArchivedDigest = String(data.archivedDigest || '');
+      const hasActiveRelTime =
+        Array.isArray(data.threads) && data.threads.some((x) => x && !x.archived);
+      const timeBucket = hasActiveRelTime ? Math.floor(Date.now() / 30000) : 0;
       const key = JSON.stringify({
         locale: curLocale,
         scopeKey: nextScopeKey,
@@ -9116,16 +12427,52 @@
         scopeTitle: data.scopeTitle || '',
         projectLabel: data.projectLabel || '',
         sortMode,
+        archivedFilterMode: typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all',
         decisionsPanelCollapsed,
         timeBucket,
+        archivedCount: nextArchivedCount,
+        archivedDigest: nextArchivedDigest,
         coordinator: data.coordinator,
-        threads: data.threads,
+        threads: (data.threads || []).map(sanitizeThreadForBoardKey),
         decisions: data.decisions || [],
         watchdog: data.watchdog || null,
+        batchArchiveCapable: supportsBatchArchiveWorktrees(),
+        archivableWorktreeSig: getArchivableWorktreeThreads(data.threads || [], data)
+          .map((x) => x.threadId)
+          .join(','),
       });
-      if (!force && !scopeChanged && !convChanged && key === lastBoardKey) return;
-      lastBoardKey = key;
-      renderBoard(data);
+      if (!force && !scopeChanged && !convChanged && key === lastBoardKey) {
+        lastSnap = data;
+        if (typeof refreshLiveThreadDurations === 'function') {
+          refreshLiveThreadDurations();
+        }
+      } else {
+        lastBoardKey = key;
+        renderBoard(data);
+      }
+
+      if (
+        currentTab === 'archived' &&
+        typeof supportsCompactStatePayload === 'function' &&
+        supportsCompactStatePayload() &&
+        nextScopeKey &&
+        (typeof cachedArchivedLoaded === 'undefined' ||
+          !cachedArchivedLoaded ||
+          cachedArchivedScopeKey !== nextScopeKey ||
+          cachedArchivedDigest !== nextArchivedDigest)
+      ) {
+        if (nextArchivedCount === 0) {
+          if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
+          if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = nextScopeKey;
+          if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = nextArchivedDigest;
+          if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = true;
+          if (typeof renderArchivedPane === 'function') {
+            renderArchivedPane([], 0, data);
+          }
+        } else if (typeof loadArchivedThreads === 'function') {
+          loadArchivedThreads({ scopeKey: nextScopeKey, expectedDigest: nextArchivedDigest });
+        }
+      }
     } catch {
       setLiveStatus(false);
     } finally {
@@ -9138,6 +12485,83 @@
     }
   }
 
+  function pruneThreadUiCaches(snap) {
+    const activeIds = new Set(
+      (Array.isArray(snap?.threads) ? snap.threads : [])
+        .filter((x) => x && !x.archived && x.threadId)
+        .map((x) => x.threadId),
+    );
+    const keepOpenId = typeof openThreadId !== 'undefined' ? String(openThreadId || '').trim() : '';
+    if (typeof threadOpenState !== 'undefined') {
+      for (const tid of [...threadOpenState.keys()]) {
+        if (!activeIds.has(tid) && (!keepOpenId || tid !== keepOpenId)) {
+          threadOpenState.delete(tid);
+        }
+      }
+    }
+    if (typeof pendingModelByThread !== 'undefined') {
+      for (const tid of [...pendingModelByThread.keys()]) {
+        if (!activeIds.has(tid) && (!keepOpenId || tid !== keepOpenId)) {
+          pendingModelByThread.delete(tid);
+        }
+      }
+    }
+  }
+
+  async function loadArchivedThreads({ scopeKey = '', expectedDigest = '' } = {}) {
+    if (typeof archivedLoadInFlight !== 'undefined' && archivedLoadInFlight) return;
+    if (typeof archivedLoadInFlight !== 'undefined') archivedLoadInFlight = true;
+    const reqEpoch = scopeEpoch;
+    try {
+      const qs = new URLSearchParams(
+        buildScopePayload({
+          archivedOnly: '1',
+          compact: '1',
+          allWorkspaces: '0',
+        }),
+      );
+      const { data } = await fetchJsonWithTimeout(
+        `/api/state?${qs}`,
+        { method: 'GET' },
+        { timeoutMs: API_READ_TIMEOUT_MS },
+      );
+      if (reqEpoch !== scopeEpoch) return;
+      if (!data || data.error) return;
+      const list = Array.isArray(data.archivedThreads)
+        ? data.archivedThreads
+        : Array.isArray(data.threads)
+          ? data.threads.filter((x) => x && x.archived)
+          : [];
+      const resolvedKey = String(data.scopeKey || scopeKey || activeScopeKey || '');
+      if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = list;
+      if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = resolvedKey;
+      if (typeof cachedArchivedDigest !== 'undefined') {
+        cachedArchivedDigest = String(data.archivedDigest || expectedDigest || '');
+      }
+      if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = true;
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (lastSnap && String(lastSnap.scopeKey || '') === resolvedKey) {
+        if (Number.isFinite(Number(data.archivedCount))) {
+          lastSnap.archivedCount = Number(data.archivedCount);
+        }
+        if (data.archivedDigest) {
+          lastSnap.archivedDigest = data.archivedDigest;
+        }
+      }
+      if (currentTab === 'archived' && typeof renderArchivedPane === 'function') {
+        renderArchivedPane(
+          list,
+          Number.isFinite(Number(data.archivedCount)) ? Number(data.archivedCount) : list.length,
+          lastSnap || data,
+        );
+      }
+    } catch {
+      // Ignore transient errors on optional archived fetch; next poll/tab click retries
+    } finally {
+      if (typeof archivedLoadInFlight !== 'undefined') archivedLoadInFlight = false;
+    }
+  }
+
   function setDrawerOpen(open) {
     elDrawer.classList.toggle('open', open);
     elNewBtn.classList.toggle('active', open);
@@ -9146,9 +12570,13 @@
       if (currentTab !== 'threads') {
         document.getElementById('tab-threads').click();
       }
+      dispatchEngineOverride = '';
       populateDispatchModelSelect();
       loadSelectableModels(false);
       loadSettingsData();
+      if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+        loadCodexProbe(false);
+      }
       document.getElementById('f-title').focus();
     }
   }
@@ -9173,6 +12601,29 @@
       if (currentTab === 'library') {
         loadMemory();
         refreshBoard(true);
+      } else if (currentTab === 'archived') {
+        if (lastSnap) {
+          renderBoard(lastSnap);
+        }
+        const snapScopeKey = String(lastSnap?.scopeKey || activeScopeKey || '');
+        const snapDigest = String(lastSnap?.archivedDigest || '');
+        const archLoadedFresh =
+          cachedArchivedLoaded &&
+          cachedArchivedScopeKey === snapScopeKey &&
+          cachedArchivedDigest === snapDigest;
+        if (!archLoadedFresh && snapScopeKey && supportsCompactStatePayload()) {
+          if (Number(lastSnap?.archivedCount) === 0) {
+            cachedArchivedThreads = [];
+            cachedArchivedScopeKey = snapScopeKey;
+            cachedArchivedDigest = snapDigest;
+            cachedArchivedLoaded = true;
+            renderArchivedPane([], 0, lastSnap);
+          } else {
+            loadArchivedThreads({ scopeKey: snapScopeKey, expectedDigest: snapDigest });
+          }
+        } else if (!supportsCompactStatePayload()) {
+          refreshBoard(true);
+        }
       } else {
         refreshBoard(true);
       }
@@ -9212,6 +12663,8 @@
     if (lastSnap) renderBoard(lastSnap);
   });
 
+  bindArchivedFilterEvents(document);
+
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
 
   document.getElementById('btn-sync-coord').addEventListener('click', async (ev) => {
@@ -9237,7 +12690,9 @@
   });
 
   document.getElementById('btn-popout-cur').addEventListener('click', () => {
-    if (openThreadObj?.conversationId) popoutToMainCanvas(openThreadObj.conversationId);
+    if (openThreadObj?.conversationId && canOpenThreadInMain(openThreadObj)) {
+      popoutToMainCanvas(openThreadObj.conversationId);
+    }
   });
 
   document.getElementById('btn-archive-cur').addEventListener('click', () => {
@@ -9310,6 +12765,12 @@
   }
 
   document.getElementById('composer-meta').addEventListener('click', (e) => {
+    const slashBtn = e.target.closest('#btn-comp-slash');
+    if (slashBtn && !slashBtn.disabled) {
+      e.stopPropagation();
+      triggerSlashButtonEntry();
+      return;
+    }
     const modelBtn = e.target.closest('#btn-comp-model');
     if (modelBtn && !modelBtn.disabled) {
       e.stopPropagation();
@@ -9321,6 +12782,66 @@
       copyText(openThreadObj.worktreePath, L().copiedPath);
     }
   });
+
+  const elComposerModelBanner = document.getElementById('composer-model-banner');
+  if (elComposerModelBanner) {
+    elComposerModelBanner.addEventListener('click', (e) => {
+      const resetBtn = e.target.closest('#btn-comp-model-reset');
+      if (!resetBtn || resetBtn.disabled) return;
+      e.stopPropagation();
+      resetThreadPendingModel({ focusInput: true });
+    });
+  }
+
+  if (elSlashMenu) {
+    elSlashMenu.addEventListener('click', (e) => {
+      const opt = e.target.closest('.pt-slash-opt');
+      if (!opt) return;
+      e.stopPropagation();
+      const idx = Number(opt.dataset.slashIdx);
+      const item = Number.isInteger(idx) ? slashMenuFilteredItems[idx] : null;
+      if (item) selectSlashCommandItem(item);
+    });
+  }
+
+  if (elComposerSkillBar) {
+    elComposerSkillBar.addEventListener('click', (e) => {
+      const clearBtn = e.target.closest('#btn-clear-slash-skill');
+      if (!clearBtn) return;
+      e.stopPropagation();
+      clearActiveSlashSkill({ stripPrefix: true });
+      elChatInput?.focus();
+    });
+  }
+
+  if (elComposerHostCmdBanner) {
+    elComposerHostCmdBanner.addEventListener('click', (e) => {
+      const actBtn = e.target.closest('[data-host-cmd-action]');
+      if (!actBtn) return;
+      e.stopPropagation();
+      const action = actBtn.dataset.hostCmdAction || '';
+      const ctx = pendingHostCmdPrompt;
+      if (action === 'dismiss') {
+        clearHostCommandBanner();
+        elChatInput?.focus();
+        return;
+      }
+      if (action === 'popout' && ctx) {
+        const rawCmd = ctx.rawText || ctx.command;
+        clearHostCommandBanner();
+        if (elChatInput) {
+          elChatInput.value = '';
+          autoResizeInput();
+        }
+        executeHostCommandJump(rawCmd);
+        return;
+      }
+      if (action === 'send-plain' && ctx) {
+        clearHostCommandBanner();
+        sendChatFollowUp({ bypassHostCmdCheck: true });
+      }
+    });
+  }
 
   function stepBackModelMenuToLevel1() {
     const prevFamKey = modelMenuFamilyKey || modelMenuHoverFamilyKey;
@@ -9466,6 +12987,15 @@
   });
 
   document.addEventListener('click', (e) => {
+    if (slashMenuOpen) {
+      if (
+        !e.target.closest('#pt-slash-menu') &&
+        !e.target.closest('#chat-input') &&
+        !e.target.closest('#btn-comp-slash')
+      ) {
+        closeSlashMenu();
+      }
+    }
     if (!modelMenuOpen) return;
     if (e.target.closest('#pt-model-menu') || e.target.closest('#btn-comp-model')) return;
     closeModelMenu();
@@ -9550,7 +13080,21 @@
     if (e.target === elModalBackdrop) closePtModal();
   });
   document.addEventListener('keydown', (e) => {
+    if (isImeComposing || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
+      if (slashMenuOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSlashMenu({ keepFocus: true });
+        return;
+      }
+      if (pendingHostCmdPrompt) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearHostCommandBanner();
+        elChatInput?.focus();
+        return;
+      }
       if (modelMenuOpen) {
         e.preventDefault();
         e.stopPropagation();
@@ -9696,6 +13240,7 @@
           setUpdateCardNotice(L().updateToastUpToDate, 'ok', 2800);
         }
         syncSettingsUpdateDot();
+        renderBoardDriftNotice();
         renderUpdateCard();
         return;
       }
@@ -9764,6 +13309,7 @@
           '/api/memory_migrate_get',
           buildScopePayload({
             action: 'request_coordinator_split',
+            coordinatorId: ctx.coordinatorId || '',
           }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
@@ -9772,6 +13318,92 @@
         }
         closePtModal(true);
         flashToast(L().memSplitSentToast, 'ok', 3400);
+        return;
+      }
+      if (ctx.mode === 'batch_archive_worktrees') {
+        await submitBatchArchiveWorktrees(ctx);
+        return;
+      }
+      if (ctx.mode === 'split_legacy_topic') {
+        const tid = String(ctx.topic?.id || '').trim();
+        if (!tid) {
+          closePtModal(true);
+          return;
+        }
+        if (!hasLegacyTopicSplitCapability()) {
+          throw new Error(L().memLegacySplitUnsupportedErr);
+        }
+        await syncHostConversationScope();
+        const res = await postApi(
+          '/api/memory_migrate',
+          '/api/memory_migrate_get',
+          buildScopePayload({
+            action: 'split_legacy_topic',
+            topicId: tid,
+            coordinatorId: ctx.coordinatorId || '',
+          }),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (!res?.ok || res.action !== 'split_legacy_topic') {
+          throw new Error(res?.error || L().memMigrateErrToast);
+        }
+        closePtModal(true);
+        flashToast(L().memLegacySplitSentToast(res.topicId || tid), 'ok', 3400);
+        return;
+      }
+      if (ctx.mode === 'codex_danger_sandbox') {
+        closePtModal(true);
+        if (typeof codexDraftSandbox !== 'undefined') codexDraftSandbox = 'danger-full-access';
+        if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = true;
+        if (typeof syncCodexSandboxButtons === 'function') syncCodexSandboxButtons();
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+        return;
+      }
+      if (ctx.mode === 'codex_install') {
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = true;
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+        const res = await postApi(
+          '/api/codex_install',
+          '',
+          buildScopePayload({}),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
+        if (!res || res.action !== 'codex_install') {
+          throw new Error(res?.error || L().codexInstallInvalidActionErr);
+        }
+        if (res.probe && typeof lastCodexProbe !== 'undefined') {
+          lastCodexProbe = res.probe;
+        }
+        if (!res.npmAvailable) {
+          ctx.busy = false;
+          elModalErr.hidden = false;
+          elModalErr.textContent = res.error || L().codexInstallNoNpmErr;
+          if (elModalCodexCopyRow) elModalCodexCopyRow.hidden = false;
+          if (elModalCodexCmd) elModalCodexCmd.textContent = res.installCommand || 'npm install -g @openai/codex';
+          elModalConfirm.disabled = false;
+          elModalCancel.disabled = false;
+          elModalClose.disabled = false;
+          syncModalConfirmButton();
+          if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+          if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
+          return;
+        }
+        if (!res.ok || !res.installed) {
+          throw new Error(res.error || res.outputSummary || 'Codex CLI installation failed.');
+        }
+        closePtModal(true);
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(true);
+        if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
+        if (res.staleConfiguredPath && typeof L().codexInstallStalePathWarn === 'function') {
+          flashToast(L().codexInstallStalePathWarn(res.staleConfiguredPath), 'warn', 5200);
+        } else {
+          flashToast(
+            res.needsLogin ? L().codexInstallNeedsLoginToast : L().codexInstallSuccessToast,
+            res.needsLogin ? 'warn' : 'ok',
+            4200,
+          );
+        }
         return;
       }
       if (ctx.mode === 'archive') {
@@ -9814,17 +13446,19 @@
       ctx.busy = false;
       if (ctx.mode === 'rebind_coordinator') {
         if (err?.isBackendMismatch) {
-          backendVersionMismatch = {
-            kind: 'stale_backend',
-            startedVersion: '',
-            diskVersion: '',
-            reason: err.code || 'route_not_found',
-          };
+          markStaleBackendMismatch(err.code || 'route_not_found');
         }
         flashToast(err?.message || L().rebindErrToast, 'err', 4200);
       }
       if (ctx.mode === 'plugin_update') {
         pluginUpdateApplying = false;
+        if (err?.isBackendMismatch) {
+          markStaleBackendMismatch(err.code || 'route_not_found');
+        }
+        setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
+        renderUpdateCard();
+      }
+      if (ctx.mode === 'batch_archive_worktrees') {
         if (err?.isBackendMismatch) {
           backendVersionMismatch = {
             kind: 'stale_backend',
@@ -9832,10 +13466,12 @@
             diskVersion: '',
             reason: err.code || 'route_not_found',
           };
-          syncSettingsUpdateDot();
         }
-        setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
-        renderUpdateCard();
+        flashToast(err?.message || L().batchArchiveErrToast, 'err', 4200);
+      }
+      if (ctx.mode === 'codex_install') {
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
       }
       elModalErr.hidden = false;
       elModalErr.textContent = err?.message || 'Request failed';
@@ -9851,27 +13487,91 @@
     }
   });
 
-  // Composer auto-grow & IME-safe Enter submission
-  elChatInput.addEventListener('input', autoResizeInput);
+  function handleChatInputKeydown(e) {
+    if (isImeComposing || e.isComposing || e.keyCode === 229) {
+      return;
+    }
+    if (slashMenuOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        moveSlashMenuSelection(1);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        moveSlashMenuSelection(-1);
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        const activeItem = slashMenuFilteredItems[slashMenuActiveIndex] || null;
+        if (activeItem) {
+          selectSlashCommandItem(activeItem);
+        }
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        const activeItem = slashMenuFilteredItems[slashMenuActiveIndex] || null;
+        if (activeItem) {
+          e.preventDefault();
+          e.stopPropagation();
+          selectSlashCommandItem(activeItem);
+          return;
+        }
+        const isInitialLoading = Boolean(slashCatalogState.loading && !slashCatalogState.loadedAt);
+        if (isInitialLoading) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSlashMenu({ keepFocus: true });
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendChatFollowUp();
+    }
+  }
+
+  // Composer auto-grow & IME-safe Enter submission + Slash autocomplete
+  elChatInput.addEventListener('input', () => {
+    autoResizeInput();
+    if (!isImeComposing) {
+      syncActiveSlashSkillWithInput();
+      clearHostCommandBanner();
+      syncSlashMenuFromInput();
+    }
+  });
+  elChatInput.addEventListener('click', () => {
+    if (!isImeComposing) syncSlashMenuFromInput();
+  });
+  elChatInput.addEventListener('keyup', (e) => {
+    if (isImeComposing || e.isComposing || e.keyCode === 229) return;
+    if (slashMenuOpen && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape')) {
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+      syncSlashMenuFromInput();
+    }
+  });
   elChatInput.addEventListener('compositionstart', () => {
     isImeComposing = true;
   });
   elChatInput.addEventListener('compositionend', () => {
     isImeComposing = false;
+    syncActiveSlashSkillWithInput();
+    syncSlashMenuFromInput();
   });
   elSendBtn.addEventListener('click', handleComposerPrimaryAction);
-  elChatInput.addEventListener('keydown', (e) => {
-    if (
-      e.key === 'Enter' &&
-      !e.shiftKey &&
-      !isImeComposing &&
-      !e.isComposing &&
-      e.keyCode !== 229
-    ) {
-      e.preventDefault();
-      sendChatFollowUp();
-    }
-  });
+  elChatInput.addEventListener('keydown', handleChatInputKeydown);
 
   // Dispatch drawer controls
   elNewBtn.addEventListener('click', () => {
@@ -9888,8 +13588,50 @@
       setDispatchThreadMode(mode);
     });
   }
+  for (const [btn, eng] of [
+    [elBtnEngineAgy, 'antigravity'],
+    [elBtnEngineCodex, 'codex'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      setDispatchEngine(eng);
+    });
+  }
+  if (elBtnFCodexInstall) {
+    elBtnFCodexInstall.addEventListener('click', () => {
+      if (typeof openCodexInstallModal === 'function') {
+        openCodexInstallModal(elBtnFCodexInstall);
+      }
+    });
+  }
+  if (elBtnFCodexCopyLogin) {
+    elBtnFCodexCopyLogin.addEventListener('click', () => {
+      copyText('codex login', L().codexCopiedCmdToast);
+    });
+  }
+  if (elBtnFCodexSettings) {
+    elBtnFCodexSettings.addEventListener('click', () => {
+      setDrawerOpen(false);
+      openSettingsScreen();
+    });
+  }
+  if (elBtnModalCodexCopy) {
+    elBtnModalCodexCopy.addEventListener('click', () => {
+      const cmd = elModalCodexCmd?.textContent || 'npm install -g @openai/codex';
+      copyText(cmd, '');
+      elBtnModalCodexCopy.textContent = L().codexCopyDoneBtn;
+      setTimeout(() => {
+        if (elBtnModalCodexCopy) elBtnModalCodexCopy.textContent = L().codexCopyBtn;
+      }, 1400);
+    });
+  }
   if (elFModel) {
     elFModel.addEventListener('change', () => {
+      if (getDispatchEngine() === 'codex') {
+        syncDispatchCodexEffortSelect(elFModel.value, '');
+        return;
+      }
       const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
       populateSettingsTierSelect(elFTier, grp, grp?.defaultValue ?? '');
     });
@@ -9914,6 +13656,7 @@
       settingsScope = 'global';
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
+      codexDirtyByUser = false;
       renderSettingsScreen(true);
     });
   }
@@ -9925,6 +13668,7 @@
       settingsScope = 'project';
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
+      codexDirtyByUser = false;
       renderSettingsScreen(true);
     });
   }
@@ -10016,9 +13760,11 @@
     const title = document.getElementById('f-title').value.trim();
     const taskPrompt = document.getElementById('f-prompt').value.trim();
     const threadType = getDispatchThreadMode();
+    const engine = getDispatchEngine();
     const createWorktree = threadType === 'worktree' && lastHasGitRepo !== false;
     const branch = createWorktree ? document.getElementById('f-branch').value.trim() : '';
     const model = readDispatchModelValue();
+    const reasoningEffort = readDispatchReasoningEffortValue();
     const errEl = document.getElementById('dispatch-msg');
     errEl.textContent = '';
 
@@ -10038,6 +13784,8 @@
           taskPrompt,
           branch,
           model,
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+          engine,
           threadType,
           createWorktree,
         }),
@@ -10049,6 +13797,7 @@
         document.getElementById('f-branch').value = '';
         document.getElementById('f-prompt').value = '';
         dispatchThreadMode = lastHasGitRepo !== false ? 'worktree' : 'readonly';
+        dispatchEngineOverride = '';
         resetDispatchModelSelect();
         populateDispatchModelSelect();
         setDrawerOpen(false);
@@ -10357,6 +14106,33 @@
     }
   }
 
+  /**
+   * Build structured HTML and plain-text fallback for #wd-settings-meta.
+   */
+  function renderWatchdogSettingsMeta(source, lastPatrol, stalledCount, intervalSec = 30) {
+    const t = L();
+    const parts =
+      typeof t.wdMetaParts === 'function'
+        ? t.wdMetaParts(source, lastPatrol, stalledCount, intervalSec)
+        : [{ kind: 'text', text: t.wdMetaLine(source, lastPatrol, stalledCount, intervalSec) }];
+    const text = t.wdMetaLine(source, lastPatrol, stalledCount, intervalSec);
+    const html = parts
+      .filter((p) => p && p.text)
+      .map((p) => {
+        if (p.kind === 'stalled') {
+          return (
+            `<span class="wd-meta-item is-stalled" data-meta="stalled">` +
+            `<span class="wd-meta-dot" aria-hidden="true"></span>` +
+            `<span>${esc(p.text)}</span>` +
+            `</span>`
+          );
+        }
+        return `<span class="wd-meta-item" data-meta="${esc(p.kind || 'meta')}">${esc(p.text)}</span>`;
+      })
+      .join('');
+    return { html, text };
+  }
+
   function renderWatchdogSettingsCard(syncInputs = false) {
     if (!elWdCard) return;
     const t = L();
@@ -10477,12 +14253,16 @@
         ? formatWatchdogPatrolTime(snapWd.lastPatrolAt, t)
         : t.wdNeverPatrolled;
       const stalledCount = Number(snapWd?.stalledCount) || 0;
-      elWdSettingsMeta.textContent = t.wdMetaLine(
+      const wdMeta = renderWatchdogSettingsMeta(
         srcLabel,
         lastPatrolText,
         stalledCount,
         intervalSec,
       );
+      elWdSettingsMeta.innerHTML = wdMeta.html;
+      if (typeof elWdSettingsMeta.setAttribute === 'function') {
+        elWdSettingsMeta.setAttribute('aria-label', wdMeta.text);
+      }
     }
 
     if (elBtnWdSave) {
@@ -10784,6 +14564,564 @@
     });
   }
 
+  // ---------- Codex CLI Environment Probe, Settings & One-Click Installer ----------
+  const elCodexCard = document.getElementById('settings-codex-card');
+  const elCodexStatusBadge = document.getElementById('codex-status-badge');
+  const elBtnCodexRefresh = document.getElementById('btn-codex-refresh');
+  const elValCodexBinStatus = document.getElementById('val-codex-bin-status');
+  const elValCodexAuthStatus = document.getElementById('val-codex-auth-status');
+  const elCodexLoginHintRow = document.getElementById('codex-login-hint-row');
+  const elCodexLoginCmdCode = document.getElementById('codex-login-cmd-code');
+  const elBtnCodexCopyLogin = document.getElementById('btn-codex-copy-login');
+  const elSetCodexBinary = document.getElementById('set-codex-binary');
+  const elSetCodexEngWorktree = document.getElementById('set-codex-eng-worktree');
+  const elSetCodexEngReadOnly = document.getElementById('set-codex-eng-readonly');
+  const elSetCodexEngReview = document.getElementById('set-codex-eng-review');
+  const elSetCodexModel = document.getElementById('set-codex-model');
+  const elSetCodexEffort = document.getElementById('set-codex-effort');
+  const elBtnCodexSbFollow = document.getElementById('btn-codex-sb-follow');
+  const elBtnCodexSbWorkspace = document.getElementById('btn-codex-sb-workspace');
+  const elBtnCodexSbDanger = document.getElementById('btn-codex-sb-danger');
+  const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
+  const elBtnCodexSave = document.getElementById('btn-codex-save');
+  const elBtnCodexReset = document.getElementById('btn-codex-reset');
+  const elBtnCodexInstall = document.getElementById('btn-codex-install');
+  const elCodexSettingsToast = document.getElementById('codex-settings-toast');
+  const elCodexSettingsErr = document.getElementById('codex-settings-err');
+
+  function clearCodexToast() {
+    if (codexToastTimer) {
+      clearTimeout(codexToastTimer);
+      codexToastTimer = null;
+    }
+    if (elCodexSettingsToast) {
+      elCodexSettingsToast.textContent = '';
+      elCodexSettingsToast.className = 'toast';
+    }
+  }
+
+  function flashCodexToast(msg, tone = 'ok', ms = 2800) {
+    if (!elCodexSettingsToast) {
+      flashToast(msg, tone, ms);
+      return;
+    }
+    clearCodexToast();
+    elCodexSettingsToast.textContent = String(msg || '');
+    elCodexSettingsToast.className = tone === 'err' ? 'toast err' : tone === 'warn' ? 'toast warn' : 'toast';
+    codexToastTimer = setTimeout(() => {
+      codexToastTimer = null;
+      if (elCodexSettingsToast) {
+        elCodexSettingsToast.textContent = '';
+        elCodexSettingsToast.className = 'toast';
+      }
+    }, ms);
+  }
+
+  function syncCodexSandboxButtons() {
+    const t = L();
+    const scopeKey = loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
+    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+    const globalSb = loadedSettingsData?.effective?.codex?.global?.worktreeSandboxMode || 'workspace-write';
+    if (elBtnCodexSbFollow) {
+      elBtnCodexSbFollow.hidden = !isProj;
+      elBtnCodexSbFollow.textContent = t.codexSandboxFollow(globalSb);
+      const actFollow = isProj && codexDraftSandbox === 'follow';
+      elBtnCodexSbFollow.classList.toggle('active', actFollow);
+      elBtnCodexSbFollow.setAttribute('aria-selected', actFollow ? 'true' : 'false');
+    }
+    if (elBtnCodexSbWorkspace) {
+      elBtnCodexSbWorkspace.textContent = t.codexSandboxWorkspace;
+      const actWs = codexDraftSandbox === 'workspace-write';
+      elBtnCodexSbWorkspace.classList.toggle('active', actWs);
+      elBtnCodexSbWorkspace.setAttribute('aria-selected', actWs ? 'true' : 'false');
+    }
+    if (elBtnCodexSbDanger) {
+      elBtnCodexSbDanger.textContent = t.codexSandboxDanger;
+      const actDng = codexDraftSandbox === 'danger-full-access';
+      elBtnCodexSbDanger.classList.toggle('active', actDng);
+      elBtnCodexSbDanger.setAttribute('aria-selected', actDng ? 'true' : 'false');
+    }
+  }
+
+  function syncCodexSettingsEffortOptions(selectedModel = '', desiredEffort = '') {
+    if (!elSetCodexEffort) return;
+    const t = L();
+    const effCodex = getCurrentEffectiveSettings()?.codex || {};
+    const models = getCodexCatalogModelsList();
+    const targetSlug =
+      selectedModel ||
+      (settingsScope === 'project' ? effCodex.global?.defaultModel : '') ||
+      lastCodexProbe?.config?.model ||
+      '';
+    const hit = models.find((m) => m && m.slug === targetSlug) || null;
+    const levels =
+      Array.isArray(hit?.supportedReasoningLevels) && hit.supportedReasoningLevels.length > 0
+        ? hit.supportedReasoningLevels.map((r) => String(r?.effort || r || '').trim()).filter(Boolean)
+        : ['low', 'medium', 'high', 'xhigh'];
+    const autoLabel =
+      settingsScope === 'project'
+        ? t.codexEngFollowGlobal(effCodex.global?.defaultReasoningEffort || t.codexEffortFollowConfig)
+        : t.codexEffortFollowConfig;
+    elSetCodexEffort.innerHTML = [
+      `<option value="">${esc(autoLabel)}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ].join('');
+    elSetCodexEffort.value = desiredEffort && levels.includes(desiredEffort) ? desiredEffort : '';
+  }
+
+  function renderCodexSettingsCard(syncInputs = false) {
+    if (!elCodexCard) return;
+    const t = L();
+    const capOk = supportsCodexEngine();
+    const eff = getCurrentEffectiveSettings();
+    const codexEff = eff?.codex || {};
+    const scopeKey = loadedSettingsData?.scopeKey || eff?.scopeKey || activeScopeKey || '';
+    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+    const probe = lastCodexProbe;
+
+    const hdrEl = document.getElementById('lbl-codex-hdr');
+    if (hdrEl) hdrEl.textContent = t.codexHdr;
+    const lblCli = document.getElementById('lbl-codex-bin-status');
+    if (lblCli) lblCli.textContent = t.codexCliLabel;
+    const lblAuth = document.getElementById('lbl-codex-auth-status');
+    if (lblAuth) lblAuth.textContent = t.codexAuthLabel;
+    const lblPath = document.getElementById('lbl-set-codex-binary');
+    if (lblPath) lblPath.textContent = t.codexPathLabel;
+    if (elSetCodexBinary) elSetCodexBinary.placeholder = t.codexPathPh;
+    const descPath = document.getElementById('desc-set-codex-binary');
+    if (descPath) descPath.textContent = t.codexPathDesc;
+    const lblEngGrp = document.getElementById('lbl-codex-default-engines');
+    if (lblEngGrp) lblEngGrp.textContent = t.codexDefaultEnginesLabel;
+    const lblWt = document.getElementById('lbl-codex-eng-worktree');
+    if (lblWt) lblWt.textContent = t.codexEngWorktree;
+    const lblRo = document.getElementById('lbl-codex-eng-readonly');
+    if (lblRo) lblRo.textContent = t.codexEngReadOnly;
+    const lblRev = document.getElementById('lbl-codex-eng-review');
+    if (lblRev) lblRev.textContent = t.codexEngReview;
+    const lblModelGrp = document.getElementById('lbl-codex-default-model-grp');
+    if (lblModelGrp) lblModelGrp.textContent = t.codexDefaultModelGrp;
+    const lblModelCol = document.getElementById('lbl-set-codex-model');
+    if (lblModelCol) lblModelCol.textContent = t.settingsModelColLabel;
+    const lblEffortCol = document.getElementById('lbl-set-codex-effort');
+    if (lblEffortCol) lblEffortCol.textContent = t.settingsTierColLabel;
+    const descModel = document.getElementById('desc-set-codex-model');
+    if (descModel) descModel.textContent = t.codexDefaultModelDesc;
+    const lblSbGrp = document.getElementById('lbl-codex-sandbox-grp');
+    if (lblSbGrp) lblSbGrp.textContent = t.codexSandboxGrp;
+    const descSb = document.getElementById('desc-codex-sandbox');
+    if (descSb) descSb.textContent = t.codexSandboxDesc;
+
+    if (elCodexStatusBadge) {
+      elCodexStatusBadge.hidden = false;
+      if (!capOk) {
+        elCodexStatusBadge.className = 'update-badge warn';
+        elCodexStatusBadge.textContent = t.codexBadgeReload;
+      } else if (probe && probe.installed && probe.loginStatus?.loggedIn) {
+        elCodexStatusBadge.className = 'update-badge ok';
+        elCodexStatusBadge.textContent = t.codexBadgeReady;
+      } else if (probe && probe.installed) {
+        elCodexStatusBadge.className = 'update-badge warn';
+        elCodexStatusBadge.textContent = t.codexBadgeUnauth;
+      } else {
+        elCodexStatusBadge.className = 'update-badge warn';
+        elCodexStatusBadge.textContent = t.codexBadgeMissing;
+      }
+    }
+
+    if (elValCodexBinStatus) {
+      if (probe && probe.installed) {
+        const verStr = probe.version ? `v${probe.version}` : 'Codex CLI';
+        elValCodexBinStatus.textContent = `${verStr} (${probe.binaryPath || probe.source || 'PATH'})`;
+        elValCodexBinStatus.title = probe.binaryPath || '';
+      } else {
+        elValCodexBinStatus.textContent = t.codexBinMissing;
+        elValCodexBinStatus.title = '';
+      }
+    }
+
+    if (elValCodexAuthStatus) {
+      if (probe && probe.installed && probe.loginStatus?.loggedIn) {
+        elValCodexAuthStatus.textContent = t.codexAuthOk(probe.loginStatus.authMode || '');
+      } else if (probe && probe.installed) {
+        elValCodexAuthStatus.textContent = t.codexAuthMissing;
+      } else {
+        elValCodexAuthStatus.textContent = t.codexBinMissing;
+      }
+    }
+
+    if (elCodexLoginHintRow) {
+      const showLoginHint = Boolean(probe && probe.installed && !probe.loginStatus?.loggedIn);
+      elCodexLoginHintRow.hidden = !showLoginHint;
+      if (elCodexLoginCmdCode) elCodexLoginCmdCode.textContent = probe?.loginCommand || 'codex login';
+      if (elBtnCodexCopyLogin) elBtnCodexCopyLogin.textContent = t.codexCopyBtn;
+    }
+
+    if (elCodexUnsupportedHint) {
+      elCodexUnsupportedHint.hidden = capOk;
+      elCodexUnsupportedHint.textContent = capOk ? '' : t.codexUnsupportedHint;
+    }
+
+    if (elBtnCodexInstall) {
+      elBtnCodexInstall.hidden = !capOk || Boolean(probe && probe.installed);
+      elBtnCodexInstall.disabled = codexInstallInFlight || codexSaving;
+      elBtnCodexInstall.textContent = codexInstallInFlight ? t.codexInstallWorking : t.codexInstallBtn;
+    }
+
+    if (syncInputs && !codexDirtyByUser) {
+      if (elSetCodexBinary) {
+        elSetCodexBinary.value = String(codexEff.binaryPath || '');
+      }
+      const globalEngines = codexEff.global?.defaultEngines || {};
+      const projEngines = codexEff.project?.defaultEngines || {};
+      for (const [selEl, key] of [
+        [elSetCodexEngWorktree, 'worktree'],
+        [elSetCodexEngReadOnly, 'readonly'],
+        [elSetCodexEngReview, 'review'],
+      ]) {
+        if (!selEl) continue;
+        const globalEng = globalEngines[key] || 'antigravity';
+        const globalEngLabel = globalEng === 'codex' ? t.fEngineCodex : t.fEngineAgy;
+        const opts = [];
+        if (isProj) {
+          opts.push(`<option value="">${esc(t.codexEngFollowGlobal(globalEngLabel))}</option>`);
+        }
+        opts.push(`<option value="antigravity">${esc(t.fEngineAgy)}</option>`);
+        opts.push(`<option value="codex">${esc(t.fEngineCodex)}</option>`);
+        selEl.innerHTML = opts.join('');
+        selEl.value = isProj ? String(projEngines[key] || '') : String(globalEng);
+      }
+
+      if (elSetCodexModel) {
+        const models = getCodexCatalogModelsList();
+        const cfgModel = String(probe?.config?.model || '').trim();
+        const autoLabel = isProj
+          ? t.codexEngFollowGlobal(codexEff.global?.defaultModel || cfgModel || 'auto')
+          : t.codexDefaultModelAuto(cfgModel ? formatModelDisplay(cfgModel) : '');
+        elSetCodexModel.innerHTML = [
+          `<option value="">${esc(autoLabel)}</option>`,
+          ...models.map(
+            (m) =>
+              `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+          ),
+        ].join('');
+        const modelVal = isProj
+          ? String(codexEff.project?.defaultModel || '')
+          : String(codexEff.global?.defaultModel || '');
+        if (modelVal && ![...elSetCodexModel.options].some((o) => o.value === modelVal)) {
+          elSetCodexModel.insertAdjacentHTML(
+            'beforeend',
+            `<option value="${esc(modelVal)}">${esc(formatModelDisplay(modelVal))}</option>`,
+          );
+        }
+        elSetCodexModel.value = modelVal;
+      }
+
+      const effVal = isProj
+        ? String(codexEff.project?.defaultReasoningEffort || '')
+        : String(codexEff.global?.defaultReasoningEffort || '');
+      syncCodexSettingsEffortOptions(elSetCodexModel?.value || '', effVal);
+
+      codexDraftSandbox = isProj
+        ? String(codexEff.project?.worktreeSandboxMode || '') || 'follow'
+        : String(codexEff.global?.worktreeSandboxMode || 'workspace-write');
+    }
+
+    if (elSetCodexBinary) {
+      elSetCodexBinary.disabled = isProj || codexSaving;
+    }
+    syncCodexSandboxButtons();
+    if (elBtnCodexSave && !codexSaving) {
+      elBtnCodexSave.disabled = !capOk;
+      elBtnCodexSave.textContent = t.codexSaveBtn;
+    }
+    if (elBtnCodexReset && !codexSaving) {
+      elBtnCodexReset.textContent = isProj ? t.codexResetProjectBtn : t.codexResetGlobalBtn;
+      elBtnCodexReset.disabled = !capOk || (isProj && !eff?.hasCodexProjectOverride && !codexDirtyByUser);
+    }
+  }
+
+  async function loadCodexProbe(forceRefresh = false) {
+    if (!supportsCodexEngine()) return null;
+    if (codexProbeInFlight && !forceRefresh) return codexProbeInFlight;
+    codexProbeLoading = true;
+    const req = (async () => {
+      try {
+        const qs = new URLSearchParams(forceRefresh ? { refresh: '1' } : {});
+        const url = `/api/codex_probe${qs.toString() ? `?${qs}` : ''}`;
+        const { data } = await fetchJsonWithTimeout(
+          url,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (data?.locale) applyLocale(data.locale);
+        inspectServerInfo(data, { expectServerInfo: false });
+        if (data && typeof data === 'object' && 'installed' in data) {
+          lastCodexProbe = data;
+          populateDispatchModelSelect();
+          if (settingsScreenOpen) {
+            renderCodexSettingsCard(!codexDirtyByUser);
+          }
+          if (modelMenuOpen && openThreadObj && isCodexThread(openThreadObj)) {
+            renderModelMenu();
+          }
+        }
+        return data;
+      } catch {
+        return null;
+      } finally {
+        codexProbeLoading = false;
+        if (codexProbeInFlight === req) {
+          codexProbeInFlight = null;
+        }
+      }
+    })();
+    codexProbeInFlight = req;
+    return req;
+  }
+
+  function openCodexDangerSandboxModal(triggerBtn = null) {
+    const t = L();
+    if (triggerBtn) triggerBtn.disabled = true;
+    activeModalCtx = {
+      mode: 'codex_danger_sandbox',
+      busy: false,
+      triggerBtn: triggerBtn || null,
+    };
+    elModalTitle.textContent = t.codexDangerModalTitle;
+    elModalThread.textContent = '';
+    elModalWtInfo.textContent = '';
+    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (elModalCodexCopyRow) elModalCodexCopyRow.hidden = true;
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.codexDangerModalWarn;
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    elModalCancel.textContent = t.fCancel;
+    syncModalConfirmButton();
+    elModalBackdrop.hidden = false;
+  }
+
+  function openCodexInstallModal(triggerBtn = null) {
+    const t = L();
+    if (!supportsCodexEngine()) {
+      flashToast(t.codexUnsupportedHint, 'warn', 4200);
+      return;
+    }
+    if (triggerBtn) triggerBtn.disabled = true;
+    activeModalCtx = {
+      mode: 'codex_install',
+      busy: false,
+      triggerBtn: triggerBtn || null,
+    };
+    elModalTitle.textContent = t.codexInstallModalTitle;
+    elModalThread.textContent = 'npm install -g @openai/codex';
+    elModalWtInfo.textContent = t.codexInstallModalInfo('npm install -g @openai/codex');
+    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (elModalCodexCopyRow) elModalCodexCopyRow.hidden = true;
+    elModalWarn.hidden = true;
+    elModalWarn.textContent = '';
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = codexInstallInFlight;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    elModalCancel.textContent = t.fCancel;
+    syncModalConfirmButton();
+    elModalBackdrop.hidden = false;
+  }
+
+  async function submitCodexSettingsSave(reset = false) {
+    if (codexSaving) return;
+    const t = L();
+    if (!supportsCodexEngine()) {
+      flashCodexToast(t.codexUnsupportedHint, 'warn', 3600);
+      return;
+    }
+    const scopeKey =
+      loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
+    const activeScope = settingsScope === 'project' && scopeKey ? 'project' : 'global';
+    const prevBinaryPath = String(loadedSettingsData?.effective?.codex?.binaryPath || '').trim();
+
+    codexSaving = true;
+    clearCodexToast();
+    if (elCodexSettingsErr) {
+      elCodexSettingsErr.hidden = true;
+      elCodexSettingsErr.textContent = '';
+    }
+    if (elBtnCodexSave) {
+      elBtnCodexSave.disabled = true;
+      if (!reset) elBtnCodexSave.textContent = t.codexSavingBtn;
+    }
+    if (elBtnCodexReset) elBtnCodexReset.disabled = true;
+
+    try {
+      await syncHostConversationScope();
+      const payload = buildScopePayload({
+        scope: activeScope,
+        section: 'codex',
+        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+        reset,
+      });
+      if (!reset) {
+        const codexCfg = {
+          defaultEngines: {
+            worktree: elSetCodexEngWorktree ? String(elSetCodexEngWorktree.value || '').trim() : '',
+            readonly: elSetCodexEngReadOnly ? String(elSetCodexEngReadOnly.value || '').trim() : '',
+            review: elSetCodexEngReview ? String(elSetCodexEngReview.value || '').trim() : '',
+          },
+          defaultModel: elSetCodexModel ? String(elSetCodexModel.value || '').trim() : '',
+          defaultReasoningEffort: elSetCodexEffort ? String(elSetCodexEffort.value || '').trim() : '',
+          worktreeSandboxMode:
+            activeScope === 'project' && codexDraftSandbox === 'follow'
+              ? ''
+              : codexDraftSandbox || 'workspace-write',
+        };
+        if (activeScope === 'global' && elSetCodexBinary) {
+          codexCfg.binaryPath = String(elSetCodexBinary.value || '').trim();
+        }
+        payload.codex = codexCfg;
+      }
+
+      const res = await postApi(
+        '/api/settings_save',
+        '/api/settings_save_get',
+        payload,
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (!res?.ok) {
+        const msg = res?.error || t.codexSaveErr;
+        if (elCodexSettingsErr) {
+          elCodexSettingsErr.hidden = false;
+          elCodexSettingsErr.textContent = msg;
+        }
+        flashCodexToast(msg, 'err', 3600);
+        return;
+      }
+      loadedSettingsData = {
+        settings: res.settings,
+        effective: res.effective,
+        scopeKey: res.scopeKey || res.effective?.scopeKey || scopeKey,
+        coordinatorModelDisplayName:
+          res.coordinatorModelDisplayName || res.effective?.coordinatorModelDisplayName || '',
+        coordinatorModel: res.coordinatorModel || res.effective?.coordinatorModel || '',
+      };
+      codexDirtyByUser = false;
+      populateDispatchModelSelect();
+      renderCodexSettingsCard(true);
+      const nextBinaryPath = String(res.effective?.codex?.binaryPath || '').trim();
+      if (reset || nextBinaryPath !== prevBinaryPath) {
+        loadCodexProbe(true);
+      }
+      flashCodexToast(
+        reset
+          ? activeScope === 'project'
+            ? t.codexClearedProjToast
+            : t.codexResetToast
+          : t.codexSavedToast,
+      );
+    } catch (err) {
+      const msg = err?.message || t.codexSaveErr;
+      if (elCodexSettingsErr) {
+        elCodexSettingsErr.hidden = false;
+        elCodexSettingsErr.textContent = msg;
+      }
+      flashCodexToast(msg, 'err', 3600);
+    } finally {
+      codexSaving = false;
+      renderCodexSettingsCard(false);
+    }
+  }
+
+  if (elBtnCodexRefresh) {
+    elBtnCodexRefresh.addEventListener('click', async () => {
+      elBtnCodexRefresh.disabled = true;
+      elBtnCodexRefresh.classList.add('spinning');
+      try {
+        await loadCodexProbe(true);
+      } finally {
+        elBtnCodexRefresh.disabled = false;
+        elBtnCodexRefresh.classList.remove('spinning');
+      }
+    });
+  }
+  if (elBtnCodexCopyLogin) {
+    elBtnCodexCopyLogin.addEventListener('click', () => {
+      const cmd = lastCodexProbe?.loginCommand || 'codex login';
+      copyText(cmd, '');
+      elBtnCodexCopyLogin.textContent = L().codexCopyDoneBtn;
+      setTimeout(() => {
+        if (elBtnCodexCopyLogin) elBtnCodexCopyLogin.textContent = L().codexCopyBtn;
+      }, 1400);
+    });
+  }
+  if (elSetCodexBinary) {
+    elSetCodexBinary.addEventListener('input', () => {
+      codexDirtyByUser = true;
+    });
+  }
+  for (const sel of [elSetCodexEngWorktree, elSetCodexEngReadOnly, elSetCodexEngReview, elSetCodexEffort]) {
+    if (!sel) continue;
+    sel.addEventListener('change', () => {
+      codexDirtyByUser = true;
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elSetCodexModel) {
+    elSetCodexModel.addEventListener('change', () => {
+      codexDirtyByUser = true;
+      syncCodexSettingsEffortOptions(elSetCodexModel.value || '', '');
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elBtnCodexSbFollow) {
+    elBtnCodexSbFollow.addEventListener('click', () => {
+      codexDraftSandbox = 'follow';
+      codexDirtyByUser = true;
+      syncCodexSandboxButtons();
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elBtnCodexSbWorkspace) {
+    elBtnCodexSbWorkspace.addEventListener('click', () => {
+      codexDraftSandbox = 'workspace-write';
+      codexDirtyByUser = true;
+      syncCodexSandboxButtons();
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elBtnCodexSbDanger) {
+    elBtnCodexSbDanger.addEventListener('click', () => {
+      if (codexDraftSandbox === 'danger-full-access') return;
+      openCodexDangerSandboxModal(elBtnCodexSbDanger);
+    });
+  }
+  if (elBtnCodexSave) {
+    elBtnCodexSave.addEventListener('click', () => {
+      submitCodexSettingsSave(false);
+    });
+  }
+  if (elBtnCodexReset) {
+    elBtnCodexReset.addEventListener('click', () => {
+      submitCodexSettingsSave(true);
+    });
+  }
+  if (elBtnCodexInstall) {
+    elBtnCodexInstall.addEventListener('click', () => {
+      openCodexInstallModal(elBtnCodexInstall);
+    });
+  }
+
   // ---------- Plugin Version & Update Checker ----------
   function renderUpdateStatusNotice() {
     if (!elUpdateStatusMsg) return;
@@ -10837,6 +15175,106 @@
     }
   }
 
+  let boardDriftCollapsed = false;
+  let lastBoardDriftKey = '';
+
+  function getBoardDriftDom() {
+    const byId = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
+    return {
+      pill: typeof elBoardDriftPill !== 'undefined' ? elBoardDriftPill : byId('btn-board-drift-pill'),
+      pillLabel:
+        typeof elLblBoardDriftPill !== 'undefined'
+          ? elLblBoardDriftPill
+          : byId('lbl-board-drift-pill'),
+      banner:
+        typeof elBoardDriftBanner !== 'undefined' ? elBoardDriftBanner : byId('board-drift-banner'),
+      title:
+        typeof elBoardDriftTitle !== 'undefined' ? elBoardDriftTitle : byId('board-drift-title'),
+      desc: typeof elBoardDriftDesc !== 'undefined' ? elBoardDriftDesc : byId('board-drift-desc'),
+      detailsBtn:
+        typeof elBtnBoardDriftDetails !== 'undefined'
+          ? elBtnBoardDriftDetails
+          : byId('btn-board-drift-details'),
+      collapseBtn:
+        typeof elBtnBoardDriftCollapse !== 'undefined'
+          ? elBtnBoardDriftCollapse
+          : byId('btn-board-drift-collapse'),
+    };
+  }
+
+  function getActiveReloadNoticeState() {
+    const appliedVer = String(pluginUpdateAppliedVersion || '').trim();
+    const mismatch = backendVersionMismatch || null;
+    if (!appliedVer && !mismatch) return null;
+    const mismatchKey =
+      typeof buildBackendMismatchSignature === 'function'
+        ? buildBackendMismatchSignature(mismatch)
+        : mismatch
+          ? `${mismatch.kind || ''}|${mismatch.startedVersion || ''}|${mismatch.diskVersion || ''}|${mismatch.diskFingerprint || ''}`
+          : '';
+    return {
+      appliedVer,
+      mismatch,
+      isAppliedOnly: Boolean(appliedVer && mismatch?.kind !== 'stale_backend'),
+      key: `${appliedVer}::${mismatchKey}`,
+    };
+  }
+
+  function renderBoardDriftNotice() {
+    const dom = getBoardDriftDom();
+    const notice = getActiveReloadNoticeState();
+    const t = L();
+    if (!notice) {
+      lastBoardDriftKey = '';
+      boardDriftCollapsed = false;
+      if (dom.banner) {
+        dom.banner.hidden = true;
+        dom.banner.classList?.remove?.('is-applied');
+      }
+      if (dom.pill) {
+        dom.pill.hidden = true;
+        dom.pill.classList?.remove?.('is-applied');
+      }
+      if (dom.title) dom.title.textContent = '';
+      if (dom.desc) dom.desc.textContent = '';
+      return;
+    }
+
+    if (notice.key !== lastBoardDriftKey) {
+      lastBoardDriftKey = notice.key;
+      boardDriftCollapsed = false;
+    }
+
+    const titleText = t.boardDriftBannerTitle(notice.mismatch, notice.appliedVer);
+    const descText = t.boardDriftBannerDesc(notice.mismatch, notice.appliedVer);
+
+    if (dom.pillLabel) dom.pillLabel.textContent = t.boardDriftPillLabel;
+    if (dom.pill) {
+      dom.pill.hidden = !boardDriftCollapsed;
+      dom.pill.classList?.toggle?.('is-applied', notice.isAppliedOnly);
+      dom.pill.title = t.boardDriftPillTip;
+      dom.pill.setAttribute?.('aria-label', t.boardDriftPillTip);
+      dom.pill.setAttribute?.('aria-expanded', boardDriftCollapsed ? 'false' : 'true');
+    }
+
+    if (dom.title) dom.title.textContent = titleText;
+    if (dom.desc) dom.desc.textContent = descText;
+    if (dom.detailsBtn) dom.detailsBtn.textContent = t.boardDriftDetailsBtn;
+    if (dom.collapseBtn) {
+      dom.collapseBtn.title = t.boardDriftCollapseTip;
+      dom.collapseBtn.setAttribute?.('aria-label', t.boardDriftCollapseTip);
+    }
+    if (dom.banner) {
+      dom.banner.hidden = boardDriftCollapsed;
+      dom.banner.classList?.toggle?.('is-applied', notice.isAppliedOnly);
+    }
+  }
+
+  function setBoardDriftCollapsed(collapsed) {
+    boardDriftCollapsed = Boolean(collapsed);
+    renderBoardDriftNotice();
+  }
+
   function syncSettingsUpdateDot() {
     if (!elBtnSettings) return;
     const t = L();
@@ -10845,6 +15283,7 @@
     const showDot = hasUpdate || needsReload;
     if (elSettingsUpdateDot) {
       elSettingsUpdateDot.hidden = !showDot;
+      elSettingsUpdateDot.classList?.toggle?.('is-warn', Boolean(needsReload && !hasUpdate));
     }
     const tip = needsReload
       ? t.settingsTipReloadRequired
@@ -11027,6 +15466,7 @@
         elUpdateReloadBanner.textContent = t.updateBackendMismatchBanner(
           mismatch.startedVersion || '',
           mismatch.diskVersion || '',
+          mismatch,
         );
       } else {
         elUpdateReloadBanner.hidden = true;
@@ -11108,14 +15548,8 @@
       }
     } catch (err) {
       if (err?.isBackendMismatch) {
-        backendVersionMismatch = {
-          kind: 'stale_backend',
-          startedVersion: backendVersionMismatch?.startedVersion || '',
-          diskVersion: backendVersionMismatch?.diskVersion || '',
-          reason: err.code || 'route_not_found',
-        };
+        markStaleBackendMismatch(err.code || 'route_not_found');
         updateCardError = err.message || L().sidecarMismatchErr;
-        syncSettingsUpdateDot();
         if (settingsScreenOpen) renderUpdateCard();
       } else if (!pluginUpdateState && settingsScreenOpen && err?.message) {
         updateCardError = err.message;
@@ -11152,13 +15586,7 @@
       }
     } catch (err) {
       if (err?.isBackendMismatch) {
-        backendVersionMismatch = {
-          kind: 'stale_backend',
-          startedVersion: backendVersionMismatch?.startedVersion || '',
-          diskVersion: backendVersionMismatch?.diskVersion || '',
-          reason: err.code || 'route_not_found',
-        };
-        syncSettingsUpdateDot();
+        markStaleBackendMismatch(err.code || 'route_not_found');
       }
       setUpdateCardNotice(err?.message || t.updateToastCheckErr, 'err');
     } finally {
@@ -11168,7 +15596,7 @@
   }
 
   function openPluginUpdateModal(triggerBtn = null) {
-    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const st = pluginUpdateState;
     if (!st || !st.isGitInstall || st.isDirty || pluginUpdateApplying) return;
     const t = L();
@@ -11251,6 +15679,63 @@
       openPluginUpdateModal(ev.currentTarget);
     });
   }
+  const boardDriftDomInit = getBoardDriftDom();
+  if (boardDriftDomInit.pill) {
+    boardDriftDomInit.pill.addEventListener('click', () => {
+      setBoardDriftCollapsed(false);
+    });
+  }
+  if (boardDriftDomInit.collapseBtn) {
+    boardDriftDomInit.collapseBtn.addEventListener('click', () => {
+      setBoardDriftCollapsed(true);
+    });
+  }
+  if (boardDriftDomInit.detailsBtn) {
+    boardDriftDomInit.detailsBtn.addEventListener('click', () => {
+      if (typeof openSettingsScreen === 'function') openSettingsScreen();
+      elUpdateCard?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    });
+  }
+
+  function refreshLiveThreadDurations(nowMs = Date.now()) {
+    if (!lastSnap || !Array.isArray(lastSnap.threads) || !lastSnap.threads.length) return;
+    if (typeof document === 'undefined' || document.hidden) return;
+    if (typeof document.getElementById !== 'function') return;
+    const cardsEl = document.getElementById('threads-cards');
+    if (!cardsEl || typeof cardsEl.querySelectorAll !== 'function') return;
+    const hasRunningThread = lastSnap.threads.some(
+      (th) =>
+        th &&
+        !th.archived &&
+        (th.bucket === 'working' ||
+          th.runState === 'RUN_STATE_RUNNING' ||
+          Boolean(th.hasPendingBgTask)),
+    );
+    if (!hasRunningThread) {
+      const hasStaleRunningDom =
+        typeof cardsEl.querySelector === 'function'
+          ? Boolean(cardsEl.querySelector('.o2-usage-duration.is-running'))
+          : cardsEl.querySelectorAll('.o2-usage-duration.is-running').length > 0;
+      if (!hasStaleRunningDom) return;
+    }
+    const t = L();
+    const byId = new Map(lastSnap.threads.map((x) => [x.threadId, x]));
+    cardsEl.querySelectorAll('.o2-usage-duration[data-duration-thread]').forEach((el) => {
+      const tid = el.getAttribute('data-duration-thread') || '';
+      const th = byId.get(tid);
+      if (!th || th.archived) return;
+      const info = buildThreadDurationTelemetry(th, nowMs, t);
+      if (!info) return;
+      if (el.classList && typeof el.classList.toggle === 'function') {
+        el.classList.toggle('is-running', info.isRunning);
+      }
+      if (el.title !== info.tip) el.title = info.tip;
+      const valEl = typeof el.querySelector === 'function' ? el.querySelector('.o2-usage-val') : null;
+      if (valEl && valEl.textContent !== info.text) {
+        valEl.textContent = info.text;
+      }
+    });
+  }
 
   // ---------- Boot & Reactive Polling ----------
   async function start() {
@@ -11296,6 +15781,17 @@
     setInterval(() => {
       if (openThreadId) refreshOpenThread(false, false);
     }, CHAT_POLL_MS);
+    setInterval(() => {
+      if (
+        typeof document !== 'undefined' &&
+        !document.hidden &&
+        currentTab === 'threads' &&
+        elBoardScreen &&
+        !elBoardScreen.hidden
+      ) {
+        refreshLiveThreadDurations();
+      }
+    }, 1000);
   }
 
   start();

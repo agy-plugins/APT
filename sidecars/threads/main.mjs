@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
@@ -9,6 +9,7 @@ import {
   checkPluginUpdate,
   getPluginUpdateStatus,
 } from '../../lib/updater.mjs';
+import { createDriftMonitor } from '../../lib/version-drift.mjs';
 import {
   createWatchdogScheduler,
   getWatchdogStatus,
@@ -19,19 +20,26 @@ import {
   archiveThread,
   cancelThread,
   cleanupThreadWorktree,
+  CODEX_INSTALL_COMMAND,
+  CODEX_LOGIN_COMMAND,
   dispatchThread,
   executeDecisionAction,
   getEffectiveSettings,
   getThreadMessages,
   initCoordinator,
+  installCodexFromScope,
   listCoordinatorCandidates,
+  listScopedSlashCommands,
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
+  probeCodexEnvironment,
   readMemoryTopic,
   readProjectMemory,
   rebindCoordinator,
   refreshExistingProjectMemoryHygiene,
+  requestBatchArchiveWorktreesToCoordinator,
+  resetCodexProbeCache,
   resolveAppLocale,
   resolveProjectScope,
   saveSettingsWithFastResponse,
@@ -51,23 +59,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const DEFAULT_DRIFT_THROTTLE_MS = 1500;
-const DRIFT_MONITORED_FILES = [
-  'plugin.json',
-  'sidecars/threads/main.mjs',
-  'sidecars/threads/app.js',
-  'sidecars/threads/index.html',
-  'sidecars/threads/theme.css',
-  'lib/store.mjs',
-  'lib/updater.mjs',
-  'lib/ls-client.mjs',
-  'lib/transcript.mjs',
-  'lib/watchdog.mjs',
-  'lib/model-format.mjs',
-  'mcp/server.mjs',
-  'scripts/hook-handler.mjs',
-];
-const SERVER_API_REVISION = 9;
+const SERVER_API_REVISION = 15;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -80,62 +72,34 @@ const SERVER_CAPABILITIES = [
   'coordinator_candidates',
   'review_model',
   'topic_memory',
+  'legacy_topic_split',
   'watchdog_patrol',
   'unified_local_thread_id',
   'thread_cancel',
+  'slash_commands',
+  'version_drift_details',
+  'compact_state_payload',
+  'batch_archive_worktrees',
+  'codex_engine',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
 
 resolveLsEndpoint();
 
-function readPluginManifestVersion() {
-  try {
-    const raw = readFileSync(join(PLUGIN_ROOT, 'plugin.json'), 'utf8');
-    return String(JSON.parse(raw)?.version || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-function readFileStamp(filePath) {
-  try {
-    const st = statSync(filePath);
-    return `${st.mtimeMs}:${st.size}`;
-  } catch {
-    return 'missing';
-  }
-}
-
-function readCoreFileStamps() {
-  const stamps = {};
-  for (const rel of DRIFT_MONITORED_FILES) {
-    stamps[rel] = readFileStamp(join(PLUGIN_ROOT, rel));
-  }
-  return stamps;
-}
-
-function resolveDriftThrottleMs() {
-  const raw = process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS;
-  if (raw === undefined || raw === null || String(raw).trim() === '') {
-    return DEFAULT_DRIFT_THROTTLE_MS;
-  }
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_DRIFT_THROTTLE_MS;
-}
-
-const STARTED_VERSION = readPluginManifestVersion();
-const STARTED_CORE_STAMPS = readCoreFileStamps();
+const RAW_DRIFT_THROTTLE = String(process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS || '').trim();
+const DRIFT_THROTTLE_MS =
+  RAW_DRIFT_THROTTLE !== '' && Number.isFinite(Number(RAW_DRIFT_THROTTLE))
+    ? Math.max(0, Number(RAW_DRIFT_THROTTLE))
+    : 1500;
+const driftMonitor = createDriftMonitor({
+  pluginRoot: PLUGIN_ROOT,
+  throttleMs: DRIFT_THROTTLE_MS,
+});
+const STARTED_VERSION = driftMonitor.startedVersion;
 const STARTED_AT = new Date().toISOString();
 let startedGitSha = '';
 let appliedPluginUpdate = null;
-let cachedDriftProbe = {
-  checkedAtMs: 0,
-  diskVersion: STARTED_VERSION,
-  driftedFiles: [],
-  filesChanged: false,
-  versionChanged: false,
-};
 
 execFile(
   'git',
@@ -148,49 +112,40 @@ execFile(
   },
 );
 
-function probeDriftSnapshot({ force = false } = {}) {
-  const throttleMs = resolveDriftThrottleMs();
-  const now = Date.now();
-  if (
-    !force &&
-    throttleMs > 0 &&
-    cachedDriftProbe.checkedAtMs > 0 &&
-    now - cachedDriftProbe.checkedAtMs < throttleMs
-  ) {
-    return cachedDriftProbe;
-  }
-  const diskVersion = readPluginManifestVersion();
-  const currentStamps = readCoreFileStamps();
-  const driftedFiles = [];
-  for (const rel of DRIFT_MONITORED_FILES) {
-    if (currentStamps[rel] !== STARTED_CORE_STAMPS[rel]) {
-      driftedFiles.push(rel);
-    }
-  }
-  const versionChanged = Boolean(STARTED_VERSION && diskVersion && diskVersion !== STARTED_VERSION);
-  const filesChanged = driftedFiles.length > 0;
-  cachedDriftProbe = {
-    checkedAtMs: now,
-    diskVersion: diskVersion || STARTED_VERSION,
-    driftedFiles,
-    filesChanged,
-    versionChanged,
-  };
-  return cachedDriftProbe;
-}
-
-function buildServerInfo({ forceDriftCheck = false } = {}) {
-  const probe = probeDriftSnapshot({ force: forceDriftCheck });
+function buildServerInfo(opts = {}) {
+  const force = Boolean(opts?.force || opts?.forceDriftCheck);
+  const drift = driftMonitor.check({ force });
+  const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
+  const versionDrifted = Boolean(drift.drifted || applied);
+  const branchTransition =
+    applied?.previousBranch &&
+    applied?.currentBranch &&
+    applied.previousBranch !== applied.currentBranch
+      ? `${applied.previousBranch} -> ${applied.currentBranch}`
+      : '';
+  const driftReason = drift.drifted
+    ? drift.driftReason
+    : applied
+      ? 'applied_update'
+      : '';
+  const driftSummary = drift.drifted
+    ? drift.driftSummary
+    : branchTransition || (applied?.currentVersion ? `v${applied.currentVersion}` : '');
+  const diskFiles = [...drift.changedFiles];
   return {
-    startedVersion: STARTED_VERSION,
-    diskVersion: probe.diskVersion || STARTED_VERSION,
+    startedVersion: drift.startedVersion,
+    diskVersion: drift.diskVersion || applied?.currentVersion || drift.startedVersion,
     startedGitSha,
     startedAt: STARTED_AT,
     apiRevision: SERVER_API_REVISION,
     capabilities: SERVER_CAPABILITIES,
-    versionDrifted: Boolean(probe.versionChanged || probe.filesChanged || appliedPluginUpdate),
-    driftedFiles: [...probe.driftedFiles],
-    appliedUpdate: appliedPluginUpdate ? { ...appliedPluginUpdate } : null,
+    versionDrifted,
+    driftReason,
+    changedFiles: diskFiles,
+    driftedFiles: [...diskFiles],
+    driftSummary,
+    diskFingerprint: drift.diskFingerprint,
+    appliedUpdate: applied,
   };
 }
 
@@ -249,14 +204,24 @@ app.api(
     const conversationId = data.conversationId || '';
     const coordinatorId = data.coordinatorId || '';
     const projectId = data.projectId || '';
-    const includeArchived = data.includeArchived === '1' || data.includeArchived === 'true';
-    const allWorkspaces = data.allWorkspaces === '1' || data.allWorkspaces === 'true';
+    const includeArchived =
+      data.includeArchived === '1' || data.includeArchived === 'true' || data.includeArchived === true;
+    const archivedOnly =
+      data.archivedOnly === '1' || data.archivedOnly === 'true' || data.archivedOnly === true;
+    const compact =
+      data.compact === undefined || data.compact === ''
+        ? true
+        : data.compact === '1' || data.compact === 'true' || data.compact === true;
+    const allWorkspaces =
+      data.allWorkspaces === '1' || data.allWorkspaces === 'true' || data.allWorkspaces === true;
     const scopeSig = JSON.stringify([
       String(workspacePath || '').trim().toLowerCase(),
       String(conversationId || '').trim(),
       String(coordinatorId || '').trim(),
       String(projectId || '').trim(),
       includeArchived,
+      archivedOnly,
+      compact,
       allWorkspaces,
     ]);
     const existing = stateApiInFlight.get(scopeSig);
@@ -272,6 +237,8 @@ app.api(
           coordinatorId,
           projectId,
           includeArchived,
+          archivedOnly,
+          compact,
           allWorkspaces,
           backgroundSideEffects: true,
         });
@@ -341,6 +308,36 @@ async function handleModels(data = {}) {
 }
 registerDualApi('/api/models', handleModels);
 
+async function handleCommands(data = {}) {
+  try {
+    const res = await listScopedSlashCommands({
+      threadId: data.threadId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      forceRefresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      skills: [],
+      hostCommands: [],
+      commands: [],
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/commands', handleCommands);
+
 async function handleThreadSend(data = {}) {
   try {
     let parsedModelOrAlias = data.modelOrAlias || null;
@@ -354,19 +351,32 @@ async function handleThreadSend(data = {}) {
     const res = await sendThreadMessage({
       threadId: data.threadId || '',
       message: data.message || '',
+      skillName: data.skillName || '',
       model: data.model || '',
       modelEnum: data.modelEnum || '',
       modelOrAlias: parsedModelOrAlias,
       modelDisplayName: data.modelDisplayName || '',
+      reasoningEffort: data.reasoningEffort || '',
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || '',
       coordinatorId: data.coordinatorId || '',
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
     });
-    return { ...res, locale: resolveAppLocale() };
+    return {
+      ...res,
+      action: res?.action || 'send',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
+    return {
+      ok: false,
+      action: 'send',
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   }
 }
 registerDualApi('/api/thread_send', handleThreadSend);
@@ -523,9 +533,12 @@ async function handleDispatch(data = {}) {
       worktreePath: data.worktreePath || '',
       model: data.model || '',
       threadType: data.threadType || '',
+      engine: data.engine || '',
+      reasoningEffort: data.reasoningEffort || '',
+      sandboxMode: data.sandboxMode || '',
       ...(hasExplicitCreateWt ? { createWorktree: parseBool(data.createWorktree, true) } : {}),
     });
-    return { ok: true, locale: resolveAppLocale(), thread };
+    return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
   } catch (err) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
@@ -577,6 +590,36 @@ async function handleCleanupWorktree(data = {}) {
   }
 }
 registerDualApi('/api/cleanup_worktree', handleCleanupWorktree);
+
+async function handleArchiveReadyWorktrees(data = {}) {
+  try {
+    const res = await requestBatchArchiveWorktreesToCoordinator({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      projectId: data.projectId || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      ...(data.threadIds !== undefined ? { threadIds: data.threadIds } : {}),
+      locale: data.locale || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'coordinator_archive_worktrees',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'coordinator_archive_worktrees',
+      count: 0,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees);
 
 async function handleDecisionAction(data = {}) {
   try {
@@ -716,6 +759,7 @@ async function handleSaveMemory(data = {}) {
 registerDualApi('/api/memory_save', handleSaveMemory);
 
 async function handleMigrateMemory(data = {}) {
+  const normAction = String(data.action || '').trim().toLowerCase();
   try {
     const res = await migrateProjectMemory({
       workspacePath: data.workspacePath || data.workspace || '',
@@ -724,6 +768,7 @@ async function handleMigrateMemory(data = {}) {
       coordinatorId: data.coordinatorId || '',
       projectId: data.projectId || '',
       action: data.action || '',
+      topicId: data.topicId || data.topic || '',
     });
     return {
       ...res,
@@ -733,7 +778,9 @@ async function handleMigrateMemory(data = {}) {
   } catch (err) {
     return {
       ok: false,
+      ...(normAction ? { action: normAction } : {}),
       error: err.message,
+      ...(err?.code ? { errorCode: err.code } : {}),
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
@@ -808,6 +855,62 @@ async function handleSaveSettings(data = {}) {
   }
 }
 registerDualApi('/api/settings_save', handleSaveSettings);
+
+async function handleCodexProbe(data = {}) {
+  try {
+    const forceRefresh = parseBool(data.refresh, false);
+    const configuredPath = String(loadSettings()?.codex?.binaryPath || '').trim();
+    if (forceRefresh) {
+      resetCodexProbeCache();
+    }
+    const probe = await probeCodexEnvironment({
+      configuredPath,
+      forceRefresh,
+    });
+    return {
+      ...probe,
+      installCommand: CODEX_INSTALL_COMMAND,
+      loginCommand: CODEX_LOGIN_COMMAND,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      installed: false,
+      installCommand: CODEX_INSTALL_COMMAND,
+      loginCommand: CODEX_LOGIN_COMMAND,
+      error: err?.message || 'Codex probe failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/codex_probe', handleCodexProbe);
+
+async function handleCodexInstall(data = {}) {
+  try {
+    const res = await installCodexFromScope(data);
+    return {
+      ...res,
+      action: 'codex_install',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'codex_install',
+      errorCode: err?.code || 'codex_install_failed',
+      error: err?.message || 'Codex CLI installation failed.',
+      installCommand: CODEX_INSTALL_COMMAND,
+      loginCommand: CODEX_LOGIN_COMMAND,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/codex_install', handleCodexInstall, 'POST');
 
 async function handleWatchdogStatus(data = {}) {
   try {
@@ -940,14 +1043,14 @@ async function handleUpdateApply(data = {}) {
     return {
       ...res,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo({ forceDriftCheck: true }),
+      serverInfo: buildServerInfo({ force: true }),
     };
   } catch (err) {
     return {
       ok: false,
       error: err.message,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   }
 }
