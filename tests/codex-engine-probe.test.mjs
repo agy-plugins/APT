@@ -858,5 +858,3 @@ test('Issue #30: readCodexModelsCatalog / probeCodexEnvironment enforce 3-tier z
   assert.equal(cacheProbe.modelsSource, 'cache');
   assert.deepEqual(cacheProbe.models.map((m) => m.slug), ['custom-corp-codex', 'gpt-5.4-cached']);
 });
-
-
