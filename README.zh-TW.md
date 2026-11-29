@@ -47,12 +47,12 @@
 
 ```bash
 # macOS / Linux（穩定版 main 分支）
-mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
+mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/project-threads
 ```
 
 ```powershell
 # Windows PowerShell（穩定版 main 分支）
-New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/project-threads.git "$HOME\.gemini\config\plugins\project-threads"
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\project-threads"
 ```
 
 | 1️⃣ 啟用外掛 | 2️⃣ 固定總控 | 3️⃣ 開啟看板 |
@@ -96,7 +96,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ```bash
 # 直接複製 dev 分支
-git clone -b dev https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
+git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/project-threads
 
 # 或將既有安裝切換至 dev 分支
 cd ~/.gemini/config/plugins/project-threads && git fetch origin && git checkout dev && git pull

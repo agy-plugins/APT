@@ -8,8 +8,8 @@
     "name": "ShawnJim",
     "url": "https://github.com/ShawnJim"
   },
-  "homepage": "https://github.com/agy-plugins/project-threads",
-  "repository": "https://github.com/agy-plugins/project-threads",
+  "homepage": "https://github.com/agy-plugins/APT",
+  "repository": "https://github.com/agy-plugins/APT",
   "suggestedPrompts": [
     "/coord 将当前会话初始化为项目总控协调器并打开 Project Threads 面板",
     "/coord 拆解以下任务并并发派发独立的 Git Worktree 工作线程",

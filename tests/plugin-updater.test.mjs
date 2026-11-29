@@ -59,7 +59,7 @@ function writeManifest(dir, version, extra = {}) {
         name: 'project-threads',
         displayName: 'Project Threads',
         version,
-        repository: 'https://github.com/agy-plugins/project-threads',
+        repository: 'https://github.com/agy-plugins/APT',
         ...extra,
       },
       null,
@@ -346,7 +346,7 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
       draft: true,
       prerelease: true,
       body: 'Should be ignored',
-      html_url: 'https://github.com/agy-plugins/project-threads/releases/tag/v1.4.0-draft',
+      html_url: 'https://github.com/agy-plugins/APT/releases/tag/v1.4.0-draft',
       published_at: '2026-11-28T10:00:00Z',
     },
     {
@@ -355,7 +355,7 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
       draft: false,
       prerelease: true,
       body: '## Highlights\n- One-click updater preview\n',
-      html_url: 'https://github.com/agy-plugins/project-threads/releases/tag/v1.3.0-rc.1',
+      html_url: 'https://github.com/agy-plugins/APT/releases/tag/v1.3.0-rc.1',
       published_at: '2026-11-27T10:00:00Z',
     },
     {
@@ -364,7 +364,7 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
       draft: false,
       prerelease: false,
       body: '## What is new\n- Stable updater release\n',
-      html_url: 'https://github.com/agy-plugins/project-threads/releases/tag/v1.2.0',
+      html_url: 'https://github.com/agy-plugins/APT/releases/tag/v1.2.0',
       published_at: '2026-11-26T10:00:00Z',
     },
   ];
@@ -389,7 +389,7 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
   });
   assert.equal(
     requestedUrls[0],
-    'https://api.github.com/repos/agy-plugins/project-threads/releases?per_page=20',
+    'https://api.github.com/repos/agy-plugins/APT/releases?per_page=20',
   );
   assert.equal(stableRes.ok, true);
   assert.equal(stableRes.isGitInstall, false);
@@ -399,7 +399,7 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
   assert.equal(stableRes.canApplyUpdate, false);
   assert.equal(
     stableRes.releaseUrl,
-    'https://github.com/agy-plugins/project-threads/releases/tag/v1.2.0',
+    'https://github.com/agy-plugins/APT/releases/tag/v1.2.0',
   );
   assert.ok(stableRes.summary.length > 0);
 
@@ -431,7 +431,7 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
   assert.equal(offlineRes.errorCode, 'github_fetch_failed');
   assert.equal(
     offlineRes.releaseUrl,
-    'https://github.com/agy-plugins/project-threads/releases',
+    'https://github.com/agy-plugins/APT/releases',
   );
 
   // applyPluginUpdate refuses non-Git installation without touching files
@@ -448,19 +448,23 @@ test('Non-Git install: queries GitHub Releases API for stable/dev, handles offli
   );
 });
 
-test('GitHub repo slug resolution supports agy-plugins/project-threads, legacy remote redirects, and custom forks', async (t) => {
+test('GitHub repo slug resolution supports agy-plugins/APT, legacy remote redirects, and custom forks', async (t) => {
   const { tempRoot, stateDir } = createTempEnv(t, 'pt-upd-slug-');
 
   assert.equal(
+    parseGithubRepoSlug('https://github.com/agy-plugins/APT.git'),
+    'agy-plugins/APT',
+  );
+  assert.equal(
+    parseGithubRepoSlug('git@github.com:agy-plugins/APT.git'),
+    'agy-plugins/APT',
+  );
+  assert.equal(
+    parseGithubRepoSlug('ssh://git@github.com:443/agy-plugins/APT.git'),
+    'agy-plugins/APT',
+  );
+  assert.equal(
     parseGithubRepoSlug('https://github.com/agy-plugins/project-threads.git'),
-    'agy-plugins/project-threads',
-  );
-  assert.equal(
-    parseGithubRepoSlug('git@github.com:agy-plugins/project-threads.git'),
-    'agy-plugins/project-threads',
-  );
-  assert.equal(
-    parseGithubRepoSlug('ssh://git@github.com:443/agy-plugins/project-threads.git'),
     'agy-plugins/project-threads',
   );
   assert.equal(
@@ -471,53 +475,65 @@ test('GitHub repo slug resolution supports agy-plugins/project-threads, legacy r
 
   assert.equal(
     canonicalizeGithubRepoSlug('ShawnJim/antigravity-project-threads'),
-    'agy-plugins/project-threads',
+    'agy-plugins/APT',
   );
   assert.equal(
     canonicalizeGithubRepoSlug('agy-plugins/project-threads'),
-    'agy-plugins/project-threads',
+    'agy-plugins/APT',
+  );
+  assert.equal(
+    canonicalizeGithubRepoSlug('agy-plugins/APT'),
+    'agy-plugins/APT',
   );
   assert.equal(canonicalizeGithubRepoSlug('my-fork/project-threads'), 'my-fork/project-threads');
 
-  // Legacy manifest repository redirects cleanly to agy-plugins/project-threads
-  const legacyDir = join(tempRoot, 'legacy-plain');
-  mkdirSync(legacyDir, { recursive: true });
-  writeManifest(legacyDir, '1.1.0', {
-    repository: 'https://github.com/ShawnJim/antigravity-project-threads',
-  });
-  const seenApiUrls = [];
-  const legacyRes = await checkPluginUpdate({
-    pluginDir: legacyDir,
-    stateDir,
-    channel: 'stable',
-    force: true,
-    fetchFn: async (url) => {
-      seenApiUrls.push(String(url));
-      return { ok: true, status: 200, json: async () => [] };
-    },
-  });
-  assert.equal(legacyRes.ok, true);
-  assert.equal(
-    seenApiUrls[0],
-    'https://api.github.com/repos/agy-plugins/project-threads/releases?per_page=20',
-  );
-  assert.equal(legacyRes.releaseUrl, 'https://github.com/agy-plugins/project-threads/releases');
+  // Legacy manifest repository redirects cleanly to agy-plugins/APT
+  for (const legacyRepoUrl of [
+    'https://github.com/ShawnJim/antigravity-project-threads',
+    'https://github.com/agy-plugins/project-threads',
+  ]) {
+    const legacyDir = join(tempRoot, `legacy-${legacyRepoUrl.split('/').slice(-2).join('-')}`);
+    mkdirSync(legacyDir, { recursive: true });
+    writeManifest(legacyDir, '1.1.0', {
+      repository: legacyRepoUrl,
+    });
+    const seenApiUrls = [];
+    const legacyRes = await checkPluginUpdate({
+      pluginDir: legacyDir,
+      stateDir,
+      channel: 'stable',
+      force: true,
+      fetchFn: async (url) => {
+        seenApiUrls.push(String(url));
+        return { ok: true, status: 200, json: async () => [] };
+      },
+    });
+    assert.equal(legacyRes.ok, true);
+    assert.equal(
+      seenApiUrls[0],
+      'https://api.github.com/repos/agy-plugins/APT/releases?per_page=20',
+    );
+    assert.equal(legacyRes.releaseUrl, 'https://github.com/agy-plugins/APT/releases');
+  }
 
-  // Git install dynamically derives owner/repo from origin remote URL (legacy redirect & fork)
+  // Git install dynamically derives owner/repo from origin remote URL (legacy redirects & fork)
   const { pluginClone } = createGitFixture(tempRoot);
-  git(
-    ['remote', 'set-url', 'origin', 'https://github.com/ShawnJim/antigravity-project-threads.git'],
-    pluginClone,
-  );
-  const legacyRemoteStatus = await getPluginUpdateStatus({
-    pluginDir: pluginClone,
-    stateDir,
-    backgroundRefresh: false,
-  });
-  assert.equal(
-    legacyRemoteStatus.releaseUrl,
-    'https://github.com/agy-plugins/project-threads/releases',
-  );
+  for (const legacyRemoteUrl of [
+    'https://github.com/ShawnJim/antigravity-project-threads.git',
+    'https://github.com/agy-plugins/project-threads.git',
+  ]) {
+    git(['remote', 'set-url', 'origin', legacyRemoteUrl], pluginClone);
+    resetUpdateCache();
+    const legacyRemoteStatus = await getPluginUpdateStatus({
+      pluginDir: pluginClone,
+      stateDir,
+      backgroundRefresh: false,
+    });
+    assert.equal(
+      legacyRemoteStatus.releaseUrl,
+      'https://github.com/agy-plugins/APT/releases',
+    );
+  }
 
   git(
     ['remote', 'set-url', 'origin', 'git@github.com:custom-org/project-threads-fork.git'],
@@ -561,13 +577,13 @@ test('Static & UI checks: updater card, red dot, routes, 3-locale I18N, zero mid
   assert.match(indexHtml, /id="btn-update-check"/);
   assert.match(indexHtml, /id="btn-update-apply"/);
   assert.match(indexHtml, /id="btn-update-release"/);
-  assert.match(indexHtml, /href="https:\/\/github\.com\/agy-plugins\/project-threads\/releases"/);
+  assert.match(indexHtml, /href="https:\/\/github\.com\/agy-plugins\/APT\/releases"/);
   assert.match(indexHtml, /id="update-reload-banner"/);
 
-  // Manifest repository / homepage point to agy-plugins/project-threads
+  // Manifest repository / homepage point to agy-plugins/APT
   const pluginManifest = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url), 'utf8'));
-  assert.equal(pluginManifest.homepage, 'https://github.com/agy-plugins/project-threads');
-  assert.equal(pluginManifest.repository, 'https://github.com/agy-plugins/project-threads');
+  assert.equal(pluginManifest.homepage, 'https://github.com/agy-plugins/APT');
+  assert.equal(pluginManifest.repository, 'https://github.com/agy-plugins/APT');
 
   // CSS rules for dot and update card
   assert.match(themeCss, /\.settings-update-dot\s*\{/);
@@ -655,14 +671,14 @@ test('Static & UI checks: updater card, red dot, routes, 3-locale I18N, zero mid
       const val = I18N[loc][key];
       assert.equal(typeof val, 'string', `Missing string I18N.${loc}.${key}`);
       assert.ok(val.length > 0, `Empty I18N.${loc}.${key}`);
-      assert.equal(val.includes('·'), false, `I18N.${loc}.${key} must not contain middle dot`);
+      assert.equal(val.includes('\u00b7'), false, `I18N.${loc}.${key} must not contain middle dot`);
     }
     for (const [key, sampleArgs] of fnKeys) {
       const fn = I18N[loc][key];
       assert.equal(typeof fn, 'function', `Missing fn I18N.${loc}.${key}`);
       const rendered = String(fn(...sampleArgs));
       assert.ok(rendered.length > 0, `Empty rendered I18N.${loc}.${key}`);
-      assert.equal(rendered.includes('·'), false, `Rendered I18N.${loc}.${key} must not contain middle dot`);
+      assert.equal(rendered.includes('\u00b7'), false, `Rendered I18N.${loc}.${key} must not contain middle dot`);
     }
   }
 
@@ -672,7 +688,7 @@ test('Static & UI checks: updater card, red dot, routes, 3-locale I18N, zero mid
   assert.notEqual(updSectionStart, -1);
   assert.notEqual(updSectionEnd, -1);
   assert.equal(
-    appJs.slice(updSectionStart, updSectionEnd).includes('·'),
+    appJs.slice(updSectionStart, updSectionEnd).includes('\u00b7'),
     false,
     'Updater UI code must never use middle dot separator',
   );

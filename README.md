@@ -47,12 +47,12 @@
 
 ```bash
 # macOS / Linux (stable main branch)
-mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
+mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/project-threads
 ```
 
 ```powershell
 # Windows PowerShell (stable main branch)
-New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/project-threads.git "$HOME\.gemini\config\plugins\project-threads"
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\project-threads"
 ```
 
 | 1️⃣ Enable Plugin | 2️⃣ Pin Coordinator | 3️⃣ Open the Board |
@@ -96,7 +96,7 @@ You can switch between **`stable`** and **`dev`** inside Sidecar **Settings → 
 
 ```bash
 # Clone dev branch directly
-git clone -b dev https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
+git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/project-threads
 
 # Or switch an existing install to dev
 cd ~/.gemini/config/plugins/project-threads && git fetch origin && git checkout dev && git pull
