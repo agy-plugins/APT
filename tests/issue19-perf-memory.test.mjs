@@ -11,7 +11,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -603,9 +603,14 @@ function createFakeAppDomContext(src) {
         case 'currentTab': currentTab = v; break;
         case 'workspace': workspace = v; break;
         case 'activeScopeKey': activeScopeKey = v; break;
+        case 'openThreadId': openThreadId = v; break;
+        case 'openThreadObj': openThreadObj = v; break;
         case 'lastSnap': lastSnap = v; break;
         case 'cachedThreads': cachedThreads = v; break;
         case 'cachedArchivedThreads': cachedArchivedThreads = v; break;
+        case 'cachedArchivedLoaded': cachedArchivedLoaded = v; break;
+        case 'cachedArchivedDigest': cachedArchivedDigest = v; break;
+        case 'cachedArchivedScopeKey': cachedArchivedScopeKey = v; break;
         default: throw new Error('Unknown vmSet key: ' + k);
       } };`,
     ].join('\n'),
@@ -616,6 +621,7 @@ function createFakeAppDomContext(src) {
   sandbox.elArchivedList = elArchivedList;
   sandbox.elThreadsCards = elThreadsCards;
   sandbox.elBoardBody = elBoardBody;
+  sandbox.elCntArchived = getDomById('cnt-archived');
   sandbox.elThreadScreen = elThreadScreen;
   sandbox.elBoardScreen = elBoardScreen;
   sandbox.expandedUserMsgIds = sandbox.vmGet('expandedUserMsgIds');
@@ -1129,7 +1135,7 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
 
     const claimsDir = join(env.stateDir, 'sync-claims');
     mkdirSync(claimsDir, { recursive: true });
-    const nowMs = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const nowMs = Date.now();
     const oneHourAgo = new Date(nowMs - 60 * 60 * 1000);
     const eightDaysAgo = new Date(nowMs - 8 * 24 * 60 * 60 * 1000);
 
@@ -1283,10 +1289,569 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
   }
 });
 
+test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, archivedDigest fields, and openThreadId UI prune exemption', async () => {
+  const env = makeIsolatedEnv('pt-issue19-thr156-p1-1-');
+  try {
+    const store = await import(STORE_URL);
+    const seedReg = buildSeedRegistry({
+      repoDir: env.repoDir,
+      activeCount: 1,
+      archivedCount: 2,
+      promptChars: 300,
+      allIdle: true,
+    });
+    const regPath = join(env.stateDir, 'registry.json');
+    const writeArchReg = (mutateFn) => {
+      const copy = structuredClone(seedReg);
+      mutateFn(copy);
+      writeFileSync(regPath, JSON.stringify(copy), 'utf8');
+      store.resetStorePerfCaches();
+    };
+
+    await withEnv(
+      { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
+      async () => {
+        writeArchReg(() => {});
+        const base = await store.syncThreads({
+          workspacePath: env.repoDir,
+          coordinatorId: 'conv-coord-19',
+          compact: true,
+        });
+
+        const mutations = [
+          (r) => { r.threads['thr-002'].lastSummary = 'Backfilled lastSummary'; },
+          (r) => { r.threads['thr-002'].completionSummary = 'Backfilled completionSummary'; },
+          (r) => { r.threads['thr-002'].taskPrompt = 'Updated prompt triggers new snippet'; },
+          (r) => { r.threads['thr-002'].branch = 'thread/thr-002-feat'; },
+          (r) => { r.threads['thr-002'].git = { aheadCount: 3, merged: false }; },
+          (r) => { r.threads['thr-002'].git = { aheadCount: 0, merged: true, mergeMethod: 'cherry-pick' }; },
+          (r) => { r.threads['thr-002'].pushedToCoordinatorAt = '2026-11-29T05:00:00.000Z'; },
+          (r) => { r.threads['thr-002'].notifiedCoordinatorAt = '2026-11-29T05:01:00.000Z'; },
+        ];
+        for (const [idx, mutFn] of mutations.entries()) {
+          writeArchReg(mutFn);
+          const next = await store.syncThreads({
+            workspacePath: env.repoDir,
+            coordinatorId: 'conv-coord-19',
+            compact: true,
+          });
+          assert.notEqual(
+            next.archivedDigest,
+            base.archivedDigest,
+            `archivedDigest must change for mutation #${idx}`,
+          );
+        }
+      },
+    );
+
+    const appSrc = readWorktreeFile('sidecars/threads/app.js');
+    const sb = createFakeAppDomContext(appSrc);
+    let serverScenario = {
+      active: [
+        { threadId: 'thr-001', localId: 'thr-001', title: 'Active 1', status: 'IDLE', archived: false, updatedAt: '2026-11-29T00:00:00.000Z' },
+      ],
+      archived: [
+        { threadId: 'thr-010', localId: 'thr-010', title: 'Arch 10', taskSnippet: 'S10', status: 'COMPLETED', archived: true, updatedAt: '2026-11-29T00:00:00.000Z' },
+        { threadId: 'thr-011', localId: 'thr-011', title: 'Arch 11', taskSnippet: 'S11', status: 'COMPLETED', archived: true, updatedAt: '2026-11-29T00:00:01.000Z' },
+        { threadId: 'thr-012', localId: 'thr-012', title: 'Arch 12', taskSnippet: 'S12', status: 'COMPLETED', archived: true, updatedAt: '2026-11-29T00:00:02.000Z' },
+      ],
+      archivedCount: 3,
+      archivedDigest: '3:v1',
+    };
+    sb.setApiStateImpl(async (q) => {
+      if (String(q.archivedOnly || '') === '1') {
+        return {
+          serverInfo: { apiRevision: 10, capabilities: ['compact_state_payload'] },
+          scopeKey: '/repo',
+          projectId: 'proj-1',
+          coordinatorId: 'conv-coord',
+          threads: serverScenario.archived,
+          archivedThreads: serverScenario.archived,
+          archivedCount: serverScenario.archivedCount,
+          archivedDigest: serverScenario.archivedDigest,
+        };
+      }
+      return {
+        serverInfo: { apiRevision: 10, capabilities: ['compact_state_payload'] },
+        scopeKey: '/repo',
+        projectId: 'proj-1',
+        coordinatorId: 'conv-coord',
+        threads: serverScenario.active,
+        archivedCount: serverScenario.archivedCount,
+        archivedDigest: serverScenario.archivedDigest,
+      };
+    });
+
+    sb.vmSet('workspace', '/repo');
+    sb.vmSet('activeScopeKey', '/repo');
+    sb.vmSet('currentTab', 'archived');
+    await sb.refreshBoard(true);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(sb.elCntArchived.textContent, '3');
+    assert.equal(sb.vmGet('cachedArchivedLoaded'), true);
+    assert.equal(sb.vmGet('cachedArchivedThreads').length, 3);
+
+    // Wake thr-010 -> N -> N-1 (3 -> 2): counter must be authoritative '2' (NOT Math.max(2, 3)),
+    // cachedArchivedLoaded becomes false, and woken thr-010 is stripped from cachedArchivedThreads
+    sb.vmSet('currentTab', 'threads');
+    serverScenario = {
+      active: [
+        ...serverScenario.active,
+        { threadId: 'thr-010', localId: 'thr-010', title: 'Arch 10', status: 'IDLE', archived: false, updatedAt: '2026-11-29T00:10:00.000Z' },
+      ],
+      archived: serverScenario.archived.slice(1),
+      archivedCount: 2,
+      archivedDigest: '2:v2',
+    };
+    await sb.refreshBoard(false);
+    assert.equal(sb.elCntArchived.textContent, '2');
+    assert.equal(sb.vmGet('cachedArchivedLoaded'), false);
+    assert.deepEqual(
+      sb.vmGet('cachedArchivedThreads').map((x) => x.threadId),
+      ['thr-011', 'thr-012'],
+    );
+
+    // Even if server says archivedCount=1 while stale cache still holds 2 entries, badge must obey server '1'
+    serverScenario.archivedCount = 1;
+    serverScenario.archivedDigest = '1:v3';
+    sb.renderBoard({
+      scopeKey: '/repo',
+      coordinator: null,
+      threads: serverScenario.active,
+      archivedCount: 1,
+      archivedDigest: '1:v3',
+    });
+    assert.equal(sb.elCntArchived.textContent, '1');
+
+    // Legacy backend omitting archivedCount still falls back to archived.length
+    sb.renderBoard({
+      scopeKey: '/repo',
+      coordinator: null,
+      threads: serverScenario.active,
+    });
+    assert.equal(sb.elCntArchived.textContent, '2');
+
+    // Reload authoritative archived list, verify renderArchivedPane re-renders on summary/branch/sync change
+    sb.vmSet('currentTab', 'archived');
+    serverScenario.archivedCount = 1;
+    serverScenario.archived = [serverScenario.archived[2]];
+    serverScenario.archivedDigest = '1:v4';
+    await sb.refreshBoard(false);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(sb.vmGet('cachedArchivedLoaded'), true);
+    const rendersAfterLoad = sb.elArchivedList.writeCount;
+    serverScenario.archived = [
+      { ...serverScenario.archived[0], lastSummary: 'New summary', branch: 'thread/thr-012-b', pushedToCoordinatorAt: '2026-11-29T02:00:00.000Z' },
+    ];
+    serverScenario.archivedDigest = '1:v5';
+    await sb.refreshBoard(false);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(sb.elArchivedList.writeCount > rendersAfterLoad, 'renderArchivedPane key must refresh on summary/branch/sync changes');
+
+    // Wake last archived thread (1 -> 0): clears cachedArchivedThreads immediately and zeroes #cnt-archived
+    serverScenario = {
+      active: [
+        ...serverScenario.active,
+        { threadId: 'thr-012', localId: 'thr-012', title: 'Arch 12', status: 'IDLE', archived: false, updatedAt: '2026-11-29T03:00:00.000Z' },
+      ],
+      archived: [],
+      archivedCount: 0,
+      archivedDigest: '0:empty',
+    };
+    await sb.refreshBoard(false);
+    assert.equal(sb.elCntArchived.textContent, '');
+    assert.equal(sb.vmGet('cachedArchivedThreads').length, 0);
+    assert.equal(sb.vmGet('cachedArchivedLoaded'), true);
+    assert.ok(!sb.elArchivedList.innerHTML.includes('thr-012'));
+
+    // P2-1: pruneThreadUiCaches exempts currently open openThreadId (new/just-woken drawer)
+    sb.vmSet('openThreadId', 'thr-open-new');
+    sb.threadOpenState.set('thr-open-new', true);
+    sb.threadOpenState.set('thr-001', true);
+    sb.threadOpenState.set('thr-stale-x', true);
+    sb.pendingModelByThread.set('thr-open-new', 'model-draft');
+    sb.pendingModelByThread.set('thr-001', 'model-active');
+    sb.pendingModelByThread.set('thr-stale-x', 'model-stale');
+    sb.pruneThreadUiCaches({
+      threads: [{ threadId: 'thr-001', archived: false }],
+    });
+    assert.equal(sb.threadOpenState.has('thr-open-new'), true);
+    assert.equal(sb.threadOpenState.has('thr-001'), true);
+    assert.equal(sb.threadOpenState.has('thr-stale-x'), false);
+    assert.equal(sb.pendingModelByThread.has('thr-open-new'), true);
+    assert.equal(sb.pendingModelByThread.has('thr-001'), true);
+    assert.equal(sb.pendingModelByThread.has('thr-stale-x'), false);
+  } finally {
+    rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, cold-read TOCTOU rejection, and bypassCache: true callers', async () => {
+  const env = makeIsolatedEnv('pt-issue19-thr156-p1-2-');
+  try {
+    // 1. Static check for explicit { bypassCache: true } and statSync(..., { bigint: true })
+    const storeSrc = readWorktreeFile('lib/store.mjs');
+    const watchdogSrc = readWorktreeFile('lib/watchdog.mjs');
+    const hookSrc = readWorktreeFile('scripts/hook-handler.mjs');
+    assert.match(storeSrc, /statSync\([^)]*\{\s*bigint:\s*true\s*\}/);
+    assert.match(storeSrc, /\$\{st\.mtimeNs\}:\$\{st\.ctimeNs\}:\$\{st\.size\}:\$\{st\.ino\}/);
+    assert.ok(watchdogSrc.match(/d\.loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/g)?.length >= 3);
+    assert.match(hookSrc, /initCoordinator[\s\S]{0,180}loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/);
+
+    // 2. Subprocess test using node:module register() mock on node:fs to prove:
+    //    (a) 64-bit >53-bit bigint ino truncation protection (Number.MAX_SAFE_INTEGER + 1 vs + 2)
+    //    (b) cold-read TOCTOU: stamp !== postStamp discards cache so subsequent loadRegistry() hits disk
+    const probeScript = `
+      import assert from 'node:assert/strict';
+      import { register } from 'node:module';
+      import { join } from 'node:path';
+
+      const targetReg = ${JSON.stringify(join(env.stateDir, 'registry.json'))};
+      const norm = (p) => String(p || '').toLowerCase();
+
+      globalThis.__fsMockState = {
+        targetLower: norm(targetReg),
+        phase: 'toctou',
+        readCount: 0,
+        statCount: 0,
+        inoVal: 9007199254740992n,
+        title: 'INITIAL',
+      };
+
+      const loaderSrc = \`
+        export async function resolve(specifier, context, nextResolve) {
+          if (specifier === 'node:fs' && context.parentURL && context.parentURL.endsWith('/lib/store.mjs')) {
+            return { shortCircuit: true, url: 'pt-mock-fs:store' };
+          }
+          return nextResolve(specifier, context);
+        }
+        export async function load(url, context, nextLoad) {
+          if (url === 'pt-mock-fs:store') {
+            return {
+              format: 'module',
+              shortCircuit: true,
+              source: \\\`
+                import { createRequire } from 'node:module';
+                const real = createRequire(${JSON.stringify(STORE_URL)})('node:fs');
+                export const {
+                  copyFileSync,
+                  existsSync,
+                  mkdirSync,
+                  readdirSync,
+                  renameSync,
+                  rmSync,
+                  unlinkSync,
+                  writeFileSync,
+                } = real;
+                const match = (p) => String(p || '').toLowerCase() === globalThis.__fsMockState.targetLower;
+                export function statSync(p, opts) {
+                  if (match(p)) {
+                    const s = globalThis.__fsMockState;
+                    s.statCount += 1;
+                    if (s.phase === 'toctou') {
+                      const mNs = s.statCount === 1 ? 1700000000000000001n : 1700000000000000002n;
+                      return {
+                        mtimeMs: Number(mNs / 1000000n),
+                        ctimeMs: 1700000000000,
+                        size: 512,
+                        ino: Number(s.inoVal),
+                        mtimeNs: mNs,
+                        ctimeNs: 1700000000000000000n,
+                      };
+                    }
+                    return {
+                      mtimeMs: 1700000000001,
+                      ctimeMs: 1700000000000,
+                      size: 512,
+                      ino: opts?.bigint ? s.inoVal : Number(s.inoVal),
+                      mtimeNs: 1700000000001000000n,
+                      ctimeNs: 1700000000000000000n,
+                    };
+                  }
+                  return real.statSync(p, opts);
+                }
+                export function readFileSync(p, enc) {
+                  if (match(p)) {
+                    const s = globalThis.__fsMockState;
+                    s.readCount += 1;
+                    if (s.phase === 'toctou') {
+                      const bodyTitle = s.readCount === 1 ? 'OLD_TOCTOU_DATA' : 'FRESH_AFTER_RACE';
+                      return JSON.stringify({
+                        version: 1,
+                        coordinators: {},
+                        threads: { 'thr-1': { threadId: 'thr-1', title: bodyTitle } },
+                        decisions: {},
+                      });
+                    }
+                    return JSON.stringify({
+                      version: 1,
+                      coordinators: {},
+                      threads: { 'thr-1': { threadId: 'thr-1', title: 'INO_' + String(s.inoVal) } },
+                      decisions: {},
+                    });
+                  }
+                  return real.readFileSync(p, enc);
+                }
+              \\\`,
+            };
+          }
+          return nextLoad(url, context);
+        }
+      \`;
+      register('data:text/javascript,' + encodeURIComponent(loaderSrc));
+      const store = await import(${JSON.stringify(STORE_URL)});
+      store.resetStorePerfCaches();
+
+      // (a) Cold-read TOCTOU: stamp (ns ...001) != postStamp (ns ...002) -> MUST NOT cache OLD_TOCTOU_DATA under ...002!
+      const r1 = store.loadRegistry();
+      assert.equal(r1.threads['thr-1'].title, 'OLD_TOCTOU_DATA');
+      assert.equal(store.getStorePerfCounters().registryDiskReads, 1);
+
+      // Next loadRegistry() sees same ...002 stamp, but must miss cache and read FRESH_AFTER_RACE from disk
+      const r2 = store.loadRegistry();
+      assert.equal(r2.threads['thr-1'].title, 'FRESH_AFTER_RACE');
+      assert.equal(store.getStorePerfCounters().registryDiskReads, 2);
+      assert.equal(store.getStorePerfCounters().registryCacheHits, 0);
+
+      // Next read stabilizes under ...002 -> now cache hits cleanly
+      const r3 = store.loadRegistry();
+      assert.equal(r3.threads['thr-1'].title, 'FRESH_AFTER_RACE');
+      assert.equal(store.getStorePerfCounters().registryCacheHits, 1);
+
+      // (b) 64-bit bigint ino truncation boundary: 2^53 (9007199254740992n) vs 2^53+1 (9007199254740993n)
+      //     Number(...) loses the +1 bit for both, whereas BigInt statSync preserves distinct ino stamp!
+      store.resetStorePerfCaches();
+      globalThis.__fsMockState.phase = 'bigint';
+      globalThis.__fsMockState.inoVal = 9007199254740992n;
+      const b1 = store.loadRegistry();
+      assert.equal(b1.threads['thr-1'].title, 'INO_9007199254740992');
+
+      globalThis.__fsMockState.inoVal = 9007199254740993n;
+      const b2 = store.loadRegistry();
+      assert.equal(b2.threads['thr-1'].title, 'INO_9007199254740993');
+      assert.equal(store.getStorePerfCounters().registryDiskReads, 2);
+      assert.equal(store.getStorePerfCounters().registryCacheHits, 0);
+      console.log('TOCTOU_AND_BIGINT_OK');
+    `;
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      ['--input-type=module', '-e', probeScript],
+      {
+        env: {
+          ...process.env,
+          ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+          ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+        },
+      },
+    );
+    assert.match(stdout, /TOCTOU_AND_BIGINT_OK/);
+
+    // 3. Runtime verification: cancelThread() and watchdog.patrolProjectScope() bypass warm cache
+    const seedReg = buildSeedRegistry({
+      repoDir: env.repoDir,
+      activeCount: 1,
+      archivedCount: 0,
+      promptChars: 200,
+      allIdle: true,
+    });
+    const regPath = join(env.stateDir, 'registry.json');
+    writeFileSync(regPath, JSON.stringify(seedReg), 'utf8');
+    const store = await import(STORE_URL);
+    const watchdogUrl = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'watchdog.mjs')).href;
+    const watchdog = await import(watchdogUrl);
+
+    await withEnv(
+      { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
+      async () => {
+        // Warm cache
+        await store.syncThreads({ workspacePath: env.repoDir, coordinatorId: 'conv-coord-19', compact: true });
+        store.resetStorePerfCaches();
+        store.loadRegistry(); // disk read 1 -> cached
+        const preReads = store.getStorePerfCounters().registryDiskReads;
+        const preHits = store.getStorePerfCounters().registryCacheHits;
+        assert.equal(preReads, 1);
+
+        // cancelThread reads with bypassCache: true
+        await store.cancelThread({
+          threadId: 'thr-001',
+          workspacePath: env.repoDir,
+          coordinatorId: 'conv-coord-19',
+          deps: {
+            resolveLsEndpoint: () => null,
+            getConversation: async () => null,
+          },
+        });
+        assert.ok(store.getStorePerfCounters().registryDiskReads >= preReads + 1);
+        assert.equal(store.getStorePerfCounters().registryCacheHits, preHits);
+
+        // patrolProjectScope reads with bypassCache: true
+        const readsBeforePatrol = store.getStorePerfCounters().registryDiskReads;
+        const hitsBeforePatrol = store.getStorePerfCounters().registryCacheHits;
+        const scopeKey = store.normalizeKey(env.repoDir);
+        await watchdog.patrolProjectScope(scopeKey, {
+          deps: {
+            loadSettings: () => ({}),
+            getConversation: async () => null,
+          },
+        });
+        assert.ok(store.getStorePerfCounters().registryDiskReads >= readsBeforePatrol + 1);
+        assert.equal(store.getStorePerfCounters().registryCacheHits, hitsBeforePatrol);
+
+        // consumePendingWatchdogAlertsForPreInvocation reads with bypassCache: true
+        const readsBeforePre = store.getStorePerfCounters().registryDiskReads;
+        const hitsBeforePre = store.getStorePerfCounters().registryCacheHits;
+        watchdog.consumePendingWatchdogAlertsForPreInvocation({
+          key: scopeKey,
+          conversationId: 'conv-coord-19',
+        });
+        assert.ok(store.getStorePerfCounters().registryDiskReads >= readsBeforePre + 1);
+        assert.equal(store.getStorePerfCounters().registryCacheHits, hitsBeforePre);
+      },
+    );
+  } finally {
+    rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+test('Issue #19 thr-156 P1-3 regression: pruneSyncClaims & pruneSyncClaimsForThread protect active live-PID and corrupt claims within 30s CLAIM_STALE_MS', async () => {
+  const env = makeIsolatedEnv('pt-issue19-thr156-p1-3-');
+  const liveChild = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+    stdio: 'ignore',
+  });
+  let deadChildPid = 0;
+  try {
+    // Obtain a guaranteed-dead PID from an exited short child process
+    await new Promise((resolveDone) => {
+      const quickChild = spawn(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore' });
+      deadChildPid = quickChild.pid;
+      quickChild.on('exit', resolveDone);
+    });
+    assert.ok(liveChild.pid && liveChild.pid !== process.pid);
+    assert.ok(deadChildPid > 0);
+
+    const store = await import(STORE_URL);
+    const seedReg = buildSeedRegistry({
+      repoDir: env.repoDir,
+      activeCount: 1,
+      archivedCount: 1,
+      promptChars: 200,
+      allIdle: true,
+    });
+    writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(seedReg), 'utf8');
+    writeConversationTranscript(env.brainDir, 'conv-issue19-001', {
+      entries: [
+        { role: 'user', type: 'USER_INPUT', content: 'hi', timestamp: '2026-11-29T00:00:00.000Z' },
+        { role: 'assistant', type: 'PLANNER_RESPONSE', content: 'done\n\n### 线程总结\nok', timestamp: '2026-11-29T00:00:05.000Z' },
+        ...Array.from({ length: 4 }, (_, k) => ({
+          role: 'assistant',
+          type: 'GENERIC',
+          content: `pad-${k}`,
+          timestamp: '2026-11-29T00:00:06.000Z',
+        })),
+      ],
+    });
+
+    const claimsDir = join(env.stateDir, 'sync-claims');
+    mkdirSync(claimsDir, { recursive: true });
+    const nowReal = Date.now();
+    const recent3sAgo = new Date(nowReal - 3000);
+    const expired35sAgo = new Date(nowReal - 35000);
+
+    // 1. Archived thread thr-002 has an in-flight live-PID claim (< 30s) AND a corrupt claim (< 30s) AND stale (> 30s) claim
+    const archLiveClaim = join(claimsDir, 'thr-002-step-1.claim');
+    const archCorruptClaim = join(claimsDir, 'thr-002-hash-deadbeef.claim');
+    const archDeadPidClaim = join(claimsDir, 'thr-002-step-2.claim');
+    const archStaleClaim = join(claimsDir, 'thr-002-step-3.claim');
+    writeFileSync(archLiveClaim, JSON.stringify({ pid: liveChild.pid, at: recent3sAgo.toISOString() }), 'utf8');
+    utimesSync(archLiveClaim, recent3sAgo, recent3sAgo);
+    writeFileSync(archCorruptClaim, '{corrupt-in-flight', 'utf8');
+    utimesSync(archCorruptClaim, recent3sAgo, recent3sAgo);
+    writeFileSync(archDeadPidClaim, JSON.stringify({ pid: deadChildPid, at: recent3sAgo.toISOString() }), 'utf8');
+    utimesSync(archDeadPidClaim, recent3sAgo, recent3sAgo);
+    writeFileSync(archStaleClaim, JSON.stringify({ pid: liveChild.pid, at: expired35sAgo.toISOString() }), 'utf8');
+    utimesSync(archStaleClaim, expired35sAgo, expired35sAgo);
+
+    // 2. Active thread thr-001 also has claims right before archiveThread() calls pruneSyncClaimsForThread()
+    const actLiveClaim = join(claimsDir, 'thr-001-step-10.claim');
+    const actCorruptClaim = join(claimsDir, 'thr-001-hash-deadc0de.claim');
+    const actSelfPidClaim = join(claimsDir, 'thr-001-step-11.claim');
+    const actDeadPidClaim = join(claimsDir, 'thr-001-step-12.claim');
+    const actStaleLiveClaim = join(claimsDir, 'thr-001-step-13.claim');
+    writeFileSync(actLiveClaim, JSON.stringify({ pid: liveChild.pid, at: recent3sAgo.toISOString() }), 'utf8');
+    utimesSync(actLiveClaim, recent3sAgo, recent3sAgo);
+    writeFileSync(actCorruptClaim, 'not-json-claim', 'utf8');
+    utimesSync(actCorruptClaim, recent3sAgo, recent3sAgo);
+    writeFileSync(actSelfPidClaim, JSON.stringify({ pid: process.pid, at: recent3sAgo.toISOString() }), 'utf8');
+    utimesSync(actSelfPidClaim, recent3sAgo, recent3sAgo);
+    writeFileSync(actDeadPidClaim, JSON.stringify({ pid: deadChildPid, at: recent3sAgo.toISOString() }), 'utf8');
+    utimesSync(actDeadPidClaim, recent3sAgo, recent3sAgo);
+    writeFileSync(actStaleLiveClaim, JSON.stringify({ pid: liveChild.pid, at: expired35sAgo.toISOString() }), 'utf8');
+    utimesSync(actStaleLiveClaim, expired35sAgo, expired35sAgo);
+
+    await withEnv(
+      { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
+      async () => {
+        store.resetStorePerfCaches();
+        const reg = store.loadRegistry();
+
+        // pruneSyncClaims: must NOT delete live-PID or corrupt claims within 30s CLAIM_STALE_MS even on archived threads
+        const p1 = store.pruneSyncClaims({ reg, maxAgeMs: 1000, nowMs: nowReal, force: true });
+        assert.equal(existsSync(archLiveClaim), true, 'must keep <30s live-PID claim on archived thread');
+        assert.equal(existsSync(archCorruptClaim), true, 'must keep <30s unparseable claim on archived thread');
+        assert.equal(existsSync(archDeadPidClaim), false, 'dead-PID claim can be reclaimed safely');
+        assert.equal(existsSync(archStaleClaim), false, '>30s archived claim must be pruned');
+        assert.equal(existsSync(actLiveClaim), true);
+        assert.equal(existsSync(actCorruptClaim), true);
+        assert.ok(p1.pruned >= 4); // archDead, archStale, actDead (>1000ms), actSelf (>1000ms), actStale
+
+        // Re-create actDeadPidClaim & actSelfPidClaim (<30s) and archive thr-001 -> verify pruneSyncClaimsForThread behavior
+        const justNow = new Date(Date.now() - 1500);
+        writeFileSync(actSelfPidClaim, JSON.stringify({ pid: process.pid, at: justNow.toISOString() }), 'utf8');
+        utimesSync(actSelfPidClaim, justNow, justNow);
+        writeFileSync(actDeadPidClaim, JSON.stringify({ pid: deadChildPid, at: justNow.toISOString() }), 'utf8');
+        utimesSync(actDeadPidClaim, justNow, justNow);
+        writeFileSync(actLiveClaim, JSON.stringify({ pid: liveChild.pid, at: justNow.toISOString() }), 'utf8');
+        utimesSync(actLiveClaim, justNow, justNow);
+        writeFileSync(actCorruptClaim, 'not-json-claim', 'utf8');
+        utimesSync(actCorruptClaim, justNow, justNow);
+
+        const archRes = await store.archiveThread({
+          threadId: 'thr-001',
+          workspacePath: env.repoDir,
+          coordinatorId: 'conv-coord-19',
+        });
+        assert.equal(archRes.ok, true);
+        assert.equal(existsSync(actLiveClaim), true, 'archiveThread must not delete <30s live-PID claim');
+        assert.equal(existsSync(actCorruptClaim), true, 'archiveThread must not delete <30s unparseable claim');
+        assert.equal(existsSync(actSelfPidClaim), false, 'same-process claim is cleaned on archiveThread');
+        assert.equal(existsSync(actDeadPidClaim), false, 'dead-PID claim is cleaned on archiveThread');
+
+        // Once > 30s (35s later) passes, periodic pruneSyncClaims cleans previously protected claims
+        const laterMs = Date.now() + 35_000;
+        const p2 = store.pruneSyncClaims({ nowMs: laterMs, force: true });
+        assert.ok(p2.pruned >= 4);
+        assert.equal(existsSync(archLiveClaim), false);
+        assert.equal(existsSync(archCorruptClaim), false);
+        assert.equal(existsSync(actLiveClaim), false);
+        assert.equal(existsSync(actCorruptClaim), false);
+      },
+    );
+  } finally {
+    try {
+      liveChild.kill();
+    } catch {
+      // ignore
+    }
+    rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
 test('Issue #19 static hygiene: strict LF on modified files and zero U+00B7 middle dots', () => {
   const checkedPaths = [
     'lib/transcript.mjs',
     'lib/store.mjs',
+    'lib/watchdog.mjs',
+    'scripts/hook-handler.mjs',
     'sidecars/threads/main.mjs',
     'sidecars/threads/app.js',
     'sidecars/threads/theme.css',

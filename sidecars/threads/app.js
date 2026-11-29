@@ -7327,11 +7327,37 @@
     const snapScopeKey = String(snap?.scopeKey || '');
     const active = allThreads.filter((x) => !x.archived);
     const inlineArchived = allThreads.filter((x) => x.archived);
+    const activeIds = new Set(active.map((x) => x.threadId).filter(Boolean));
+    const hasServerArchivedCount =
+      snap?.archivedCount !== null &&
+      snap?.archivedCount !== undefined &&
+      snap?.archivedCount !== '' &&
+      Number.isFinite(Number(snap.archivedCount));
+    const serverArchivedCount = hasServerArchivedCount
+      ? Math.max(0, Number(snap.archivedCount))
+      : null;
+    const nextArchivedDigest = String(snap?.archivedDigest || '');
     if (inlineArchived.length > 0 && typeof cachedArchivedThreads !== 'undefined') {
       cachedArchivedThreads = inlineArchived;
       cachedArchivedScopeKey = snapScopeKey;
-      cachedArchivedDigest = String(snap?.archivedDigest || cachedArchivedDigest || '');
+      cachedArchivedDigest = nextArchivedDigest || cachedArchivedDigest || '';
       cachedArchivedLoaded = true;
+    } else if (typeof cachedArchivedThreads !== 'undefined') {
+      if (serverArchivedCount === 0) {
+        cachedArchivedThreads = [];
+        cachedArchivedScopeKey = snapScopeKey;
+        cachedArchivedDigest = nextArchivedDigest;
+        cachedArchivedLoaded = true;
+      } else {
+        if (cachedArchivedScopeKey !== snapScopeKey || cachedArchivedDigest !== nextArchivedDigest) {
+          cachedArchivedLoaded = false;
+        }
+        if (cachedArchivedScopeKey === snapScopeKey && cachedArchivedThreads.length > 0 && activeIds.size > 0) {
+          cachedArchivedThreads = cachedArchivedThreads.filter(
+            (x) => x && x.threadId && !activeIds.has(x.threadId),
+          );
+        }
+      }
     }
     const archived =
       inlineArchived.length > 0
@@ -7339,9 +7365,7 @@
         : typeof cachedArchivedThreads !== 'undefined' && cachedArchivedScopeKey === snapScopeKey
           ? cachedArchivedThreads
           : [];
-    const archivedCount = Number.isFinite(Number(snap?.archivedCount))
-      ? Math.max(Number(snap.archivedCount), archived.length)
-      : archived.length;
+    const archivedCount = serverArchivedCount !== null ? serverArchivedCount : archived.length;
     const waiting = active.filter((x) => x.bucket === 'waiting');
     const working = active.filter((x) => x.bucket === 'working');
     const idle = active.filter((x) => x.bucket === 'idle');
@@ -11294,16 +11318,17 @@
         .filter((x) => x && !x.archived && x.threadId)
         .map((x) => x.threadId),
     );
+    const keepOpenId = typeof openThreadId !== 'undefined' ? String(openThreadId || '').trim() : '';
     if (typeof threadOpenState !== 'undefined') {
       for (const tid of [...threadOpenState.keys()]) {
-        if (!activeIds.has(tid)) {
+        if (!activeIds.has(tid) && (!keepOpenId || tid !== keepOpenId)) {
           threadOpenState.delete(tid);
         }
       }
     }
     if (typeof pendingModelByThread !== 'undefined') {
       for (const tid of [...pendingModelByThread.keys()]) {
-        if (!activeIds.has(tid)) {
+        if (!activeIds.has(tid) && (!keepOpenId || tid !== keepOpenId)) {
           pendingModelByThread.delete(tid);
         }
       }

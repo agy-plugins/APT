@@ -99,7 +99,7 @@ async function main() {
     return;
   }
 
-  let reg = loadRegistry();
+  let reg = loadRegistry({ bypassCache: true });
 
   if (event === 'PreToolUse') {
     const coord = Object.values(reg.coordinators).find((c) => c.conversationId === convId);
@@ -337,7 +337,7 @@ async function main() {
             workspacePath: primaryWorkspace,
             conversationId: convId,
           });
-          reg = loadRegistry();
+          reg = loadRegistry({ bypassCache: true });
           coord = Object.values(reg.coordinators).find((c) => c.conversationId === convId);
         } catch {
           // Non-fatal; MCP init_project_coordinator will still bind on tool execution
