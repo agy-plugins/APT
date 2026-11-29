@@ -22,7 +22,7 @@ function createTempEnv(t, prefix = 'pt-drift-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = [
@@ -469,7 +469,7 @@ process.exit(0);
     encoding: 'utf8',
   });
   const parsed = JSON.parse(stdout);
-  assert.equal(parsed.s0.apiRevision, 15);
+  assert.equal(parsed.s0.apiRevision, 17);
   assert.ok(parsed.s0.capabilities.includes('version_drift_details'));
   assert.equal(parsed.s0.versionDrifted, false);
   assert.deepEqual(parsed.s0.changedFiles, []);
@@ -772,7 +772,7 @@ test('Issue #18: mcp/server.mjs detects disk drift and attaches deduplicated one
 
   // 1. Handshake & baseline calls without disk drift -> NO notice
   const initResp = await callRpc('initialize', { protocolVersion: '2025-03-26' });
-  assert.equal(initResp.result?.serverInfo?.name, 'project-threads-coordinator');
+  assert.equal(initResp.result?.serverInfo?.name, 'apt-coordinator');
 
   const listClean = await callRpc('tools/call', {
     name: 'list_threads',
@@ -868,12 +868,12 @@ test('Issue #18 static hygiene: 3-locale I18N keys, HTML/CSS board drift hooks, 
   assert.match(themeCss, /\.settings-update-dot\.is-warn\s*\{/);
 
   // Backend & MCP integration
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(mainMjs, /['"]version_drift_details['"]/);
   assert.match(mainMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /maybeAttachDriftNotice/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   // Extract I18N and verify all Issue #18 keys in en / zh-CN / zh-TW with zero U+00B7

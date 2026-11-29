@@ -30,7 +30,7 @@ function createTempEnv(t, prefix = 'pt-codex-ui-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   const homeDir = join(tempRoot, 'home');
   const codexHome = join(homeDir, '.codex');
   mkdirSync(stateDir, { recursive: true });
@@ -209,7 +209,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
 
   // 1. Backend & Frontend API revision + capability alignment
-  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*15\b/);
+  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*17\b/);
   assert.match(mainJs, /['"]codex_engine['"]/);
   assert.match(
     versionDriftJs,
@@ -224,7 +224,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'handleCodexProbe must strictly ignore unpersisted configuredPath query/body parameter',
   );
 
-  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*15\b/);
+  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*17\b/);
   assert.match(appJs, /supportsCodexEngine\(\)/);
   assert.match(
     appJs,
@@ -666,7 +666,7 @@ process.exit(0);
 
   const payload = JSON.parse(out);
   assert.equal(payload.saveGlobalCodex.ok, true);
-  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 15);
+  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 17);
   assert.equal(payload.saveProjectCodex.ok, true);
   assert.equal(payload.afterProjGet.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26');
   assert.equal(payload.afterProjGet.effective.watchdog.stallThresholdMin, 12);
@@ -683,7 +683,7 @@ process.exit(0);
   assert.equal(payload.dispatchRes.ok, true);
   assert.equal(payload.dispatchRes.thread.engine, 'codex');
   assert.ok(payload.dispatchRes.thread.conversationId.startsWith('codex:'));
-  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 15);
+  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 17);
 
   assert.equal(existsSync(codexCaptureFile), true);
   const codexCapture = JSON.parse(readFileSync(codexCaptureFile, 'utf8'));
@@ -854,7 +854,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
           models: [],
           config: {},
           locale: 'en',
-          serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+          serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
         },
       };
     },
@@ -873,7 +873,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
 
   vm.runInNewContext(
     `
-    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     ${appJs.slice(i18nStart, i18nEnd)}
     let curLocale = 'en';
     const L = () => I18N[curLocale] || I18N.en;
@@ -1156,7 +1156,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
   nextPostApiRes = async () => ({
     ok: true,
     action: 'send',
-    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
   });
   await ctx.api.sendChatFollowUp();
   const sendCall = apiCalls.find((c) => c.postUrl === '/api/thread_send');
@@ -1196,7 +1196,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     npmAvailable: false,
     installCommand: 'npm install -g @openai/codex',
     error: 'npm not detected on PATH',
-    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
   });
   await modalConfirmEl.dispatchEvent('click');
   assert.equal(modalErrEl.hidden, false);
@@ -1207,7 +1207,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
   nextPostApiRes = async () => ({
     ok: true,
     action: 'unexpected_action',
-    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
   });
   await modalConfirmEl.dispatchEvent('click');
   assert.equal(modalErrEl.hidden, false);
@@ -1222,7 +1222,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     installed: true,
     needsLogin: true,
     probe: { installed: true, loginStatus: { loggedIn: false }, models: [] },
-    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
   });
   await modalConfirmEl.dispatchEvent('click');
   assert.equal(modalBackdropEl.hidden, true);
@@ -1258,7 +1258,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     needsLogin: true,
     staleConfiguredPath: 'C:/stale/codex.exe',
     probe: { installed: true, loginStatus: { loggedIn: false }, models: [] },
-    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
   });
   ctx.api.openCodexInstallModal();
   await modalConfirmEl.dispatchEvent('click');
@@ -1443,11 +1443,11 @@ test('Issue #30: Unified Settings Card links [Engine]+[Model]+[Effort], atomic s
         effective: curStateEffective,
         coordinatorModelDisplayName: 'Claude Opus 4.6',
         coordinatorModel: 'MODEL_CLAUDE_OPUS',
-        serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+        serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
       };
     },
     fetchJsonWithTimeout: async () => ({
-      data: { ...probeReply, locale: curLocaleHolder.v, serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] } },
+      data: { ...probeReply, locale: curLocaleHolder.v, serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] } },
     }),
     setTimeout,
     clearTimeout,
@@ -1890,7 +1890,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
 
   // Version & layout boundaries (#30 / release discipline)
-  assert.match(mainMjs, /const SERVER_API_REVISION = 15;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 17;/);
   assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   for (const [label, src] of [
     ['index.html', html],
@@ -2029,7 +2029,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   const toastEnd = appJs.indexOf('function showArchiveResultToast(');
 
   const apiCalls = [];
-  let nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 15 } });
+  let nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 16 } });
   let probePrewarmCalls = 0;
   const copiedTexts = [];
   const headerClickBindStart = appJs.indexOf("const btnCopyCodexResume = document.getElementById('btn-copy-codex-resume');");
@@ -2112,7 +2112,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
 
   vm.runInNewContext(
     `
-    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     ${appJs.slice(i18nStart, i18nEnd)}
     const ICONS = { chevronRight: '>', chevronDown: 'v', check: 'ok', plus: '+', copy: 'cp', arrowUp: '^', folder: 'fd', rowSpinner: 'sp', doneCheck: 'dn', archCheck: 'ar', waitAlert: '!', popout: 'po', close: 'x' };
     let curLocale = 'en';
@@ -2290,7 +2290,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   assert.match(ctx.api.getThreadToastState().text, /Network disconnected/);
 
   // P1-3: Subsequent successful send must automatically clear sticky thread error toast
-  nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 15 } });
+  nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 16 } });
   await ctx.api.sendChatFollowUp();
   assert.equal(ctx.api.getThreadToastState().text, '', 'Successful follow-up send must clear previous error toast');
   assert.equal(ctx.api.getThreadToastState().persistent, false);
@@ -2381,7 +2381,8 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   ctx.api.setOpenThread(runningCodex);
   ctx.api.setSlashMenuState([
     { kind: 'skill', name: 'branch-session', command: '/branch-session', source: 'plugin', pluginName: 'agy-powertools' },
-    { kind: 'skill', name: 'coord', command: '/coord', source: 'plugin', pluginName: 'project-threads' },
+    { kind: 'skill', name: 'coord', command: '/coord', source: 'plugin', pluginId: 'apt', pluginName: 'APT' },
+    { kind: 'skill', name: 'legacy-coord', command: '/legacy-coord', source: 'plugin', pluginName: 'project-threads' },
     { kind: 'skill', name: 'swarm', command: '/swarm', source: 'builtin' },
     { kind: 'skill', name: 'project-lint', command: '/project-lint', source: 'project' },
   ]);
@@ -2466,7 +2467,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
       effective: { codex: { binaryPath: 'C:/new/codex.cmd', worktreeSandboxMode: 'workspace-write' } },
       settings: { codex: { binaryPath: 'C:/new/codex.cmd' } },
       scopeKey: 'C:/repo',
-      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+      serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
     });
 
     const ctx = {
@@ -2527,7 +2528,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
             models: [],
             config: {},
             locale: 'en',
-            serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+            serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
           },
         };
       },
@@ -2687,7 +2688,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
       models: [],
       config: {},
       locale: 'en',
-      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+      serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
     },
   }));
   vmEnv.setNextPostApiRes(async () => ({
@@ -2698,7 +2699,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
     needsLogin: false,
     staleConfiguredPath: 'C:/stale/codex.exe',
     probe: { ok: true, installed: true, version: '0.172.4-pre', loginStatus: { loggedIn: true }, models: [] },
-    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
   }));
   vmEnv.ctx.api.setModalCodexInstall();
   await vmEnv.ctx.api.clickModalConfirm();
@@ -2718,7 +2719,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
     installed: true,
     needsLogin: true,
     probe: null,
-    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
   }));
   vmEnv.ctx.api.setModalCodexInstall();
   await vmEnv.ctx.api.clickModalConfirm();
@@ -2735,7 +2736,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
       installed: false,
       probeError: 'probe crashed',
       loginStatus: { loggedIn: false, error: '' },
-      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+      serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
     },
   }));
   await errVm.ctx.api.loadCodexProbe(false);
@@ -2749,7 +2750,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
       version: '0.172.0',
       probeError: '',
       loginStatus: { loggedIn: false, error: 'login status timed out' },
-      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+      serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
     },
   }));
   await errVm.ctx.api.loadCodexProbe(false);
@@ -2776,7 +2777,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
               version: '0.172.stale',
               loginStatus: { loggedIn: false },
               models: [],
-              serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+              serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
             },
           });
       });
@@ -2790,7 +2791,7 @@ test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching
             version: '0.172.fresh',
             loginStatus: { loggedIn: true },
             models: [],
-            serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+            serverInfo: { apiRevision: 16, capabilities: ['codex_engine'] },
           },
         });
     });

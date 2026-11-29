@@ -21,7 +21,7 @@ function createTempEnv(t, prefix = 'pt-upd-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = ['ANTIGRAVITY_GEMINI_DIR', 'ANTIGRAVITY_APP_DATA_DIR'];

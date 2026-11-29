@@ -49,7 +49,7 @@ function createTempEnv(t, prefix = 'pt-unified-id-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = [
@@ -566,7 +566,7 @@ test('Issue #12 (dec-034): Two brand-new projects + non-Git project each start a
   const injectedAll = (hookJson.injectSteps || [])
     .map((s) => s?.systemMessage?.systemMessage || '')
     .join('\n');
-  assert.match(injectedAll, /\[Project Threads Update\][\s\S]*\*\*`thr-002`\*\*/);
+  assert.match(injectedAll, /\[APT Update\][\s\S]*\*\*`thr-002`\*\*/);
   assert.doesNotMatch(injectedAll, /\bpt-[a-f0-9]{8}-/);
 
   // 6. Cross-project fail-closed guards remain airtight
@@ -965,12 +965,12 @@ test('Issue #12: Sidecar UI unified thr-NNN rendering, zero U+00B7 middle dots a
   const hookSource = readFileSync(join(REPO_ROOT, 'scripts/hook-handler.mjs'), 'utf8');
 
   // 1. Version & capability alignment
-  assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
-  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(mainSource, /['"]unified_local_thread_id['"]/);
   assert.match(mainSource, /['"]topic_memory['"]/);
   assert.match(mainSource, /['"]watchdog_patrol['"]/);
-  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*17\s*;/);
 
   // 2. Global ZERO U+00B7 middle-dot guard across all runtime source & protocol files
   const scanDirs = ['lib', 'mcp', 'scripts', 'sidecars/threads', 'skills', 'rules'];

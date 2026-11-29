@@ -27,7 +27,7 @@ function makeIsolatedEnv(prefix = 'pt-issue19-') {
   const root = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   const brainDir = join(appDataDir, 'brain');
   const repoDir = join(root, 'repo');
   mkdirSync(stateDir, { recursive: true });
@@ -440,7 +440,7 @@ function createFakeAppDomContext(src) {
 
   const stateCalls = [];
   let apiStateImpl = async () => ({
-    serverInfo: { apiRevision: 15, capabilities: ['compact_state_payload'] },
+    serverInfo: { apiRevision: 16, capabilities: ['compact_state_payload'] },
     scopeKey: '/repo',
     projectId: 'proj-1',
     coordinatorId: 'conv-coord',
@@ -737,7 +737,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 15);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 17);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);
@@ -787,7 +787,7 @@ test('Issue #19 P1-1 Frontend VM: skips archived DOM rebuilds on 30s timeBucket 
   sb.setApiStateImpl(async (q) => {
     if (String(q.archivedOnly || '') === '1') {
       return {
-        serverInfo: { apiRevision: 15, capabilities: ['compact_state_payload'] },
+        serverInfo: { apiRevision: 16, capabilities: ['compact_state_payload'] },
         scopeKey: '/repo',
         projectId: 'proj-1',
         coordinatorId: 'conv-coord',
@@ -798,7 +798,7 @@ test('Issue #19 P1-1 Frontend VM: skips archived DOM rebuilds on 30s timeBucket 
       };
     }
     return {
-      serverInfo: { apiRevision: 15, capabilities: ['compact_state_payload'] },
+      serverInfo: { apiRevision: 16, capabilities: ['compact_state_payload'] },
       scopeKey: '/repo',
       projectId: 'proj-1',
       coordinatorId: 'conv-coord',
@@ -1363,7 +1363,7 @@ test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, ar
     sb.setApiStateImpl(async (q) => {
       if (String(q.archivedOnly || '') === '1') {
         return {
-          serverInfo: { apiRevision: 15, capabilities: ['compact_state_payload'] },
+          serverInfo: { apiRevision: 16, capabilities: ['compact_state_payload'] },
           scopeKey: '/repo',
           projectId: 'proj-1',
           coordinatorId: 'conv-coord',
@@ -1374,7 +1374,7 @@ test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, ar
         };
       }
       return {
-        serverInfo: { apiRevision: 15, capabilities: ['compact_state_payload'] },
+        serverInfo: { apiRevision: 16, capabilities: ['compact_state_payload'] },
         scopeKey: '/repo',
         projectId: 'proj-1',
         coordinatorId: 'conv-coord',

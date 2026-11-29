@@ -1,5 +1,7 @@
-import { dirname, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspectPluginInstallGuard } from '../lib/install-guard.mjs';
 import { resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
   addDecision,
@@ -23,9 +25,42 @@ import { createDriftMonitor, formatChangedFilesPreview } from '../lib/version-dr
 resolveLsEndpoint();
 
 const THIS_FILE = fileURLToPath(import.meta.url);
-const PLUGIN_ROOT = String(process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim() || resolve(dirname(THIS_FILE), '..');
+const PLUGIN_ROOT =
+  String(process.env.APT_PLUGIN_ROOT || process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim() ||
+  resolve(dirname(THIS_FILE), '..');
 const driftMonitor = createDriftMonitor({ pluginRoot: PLUGIN_ROOT, throttleMs: 0 });
 let lastNotifiedDriftFingerprint = '';
+let lastNotifiedConflictFingerprint = '';
+
+function readInstalledPluginMeta() {
+  const fallback = { name: 'apt', displayName: 'APT', dirName: basename(PLUGIN_ROOT) };
+  try {
+    const manifestPath = join(PLUGIN_ROOT, 'plugin.json');
+    if (!existsSync(manifestPath)) return fallback;
+    const parsed = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    return {
+      name: String(parsed?.name || 'apt').trim() || 'apt',
+      displayName: String(parsed?.displayName || 'APT').trim() || 'APT',
+      dirName: basename(PLUGIN_ROOT),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+try {
+  const startupInstallGuard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
+  if (startupInstallGuard.hasConflict) {
+    const conflictSummary = (startupInstallGuard.conflicts || [])
+      .map((c) => `${c.dirPath} (enabled=${c.enabled})`)
+      .join(', ');
+    process.stderr.write(
+      `[apt mcp] WARNING: Duplicate APT / project-threads plugin install detected (${startupInstallGuard.severity}): ${conflictSummary}\n`,
+    );
+  }
+} catch {
+  // Never block MCP startup on install guard inspection
+}
 
 const DRIFT_NOTICE_TOOLS = new Set([
   'init_project_coordinator',
@@ -38,8 +73,8 @@ const DRIFT_NOTICE_TOOLS = new Set([
 ]);
 
 const SERVER_INFO = {
-  name: 'project-threads-coordinator',
-  version: '1.3.3',
+  name: 'apt-coordinator',
+  version: '2.0.0',
 };
 
 const TOOLS = [
@@ -401,7 +436,7 @@ const TOOLS = [
   {
     name: 'manage_decisions',
     description:
-      'Register, list, resolve, or dismiss Pending Decisions pinned at the top of the right-hand Project Threads board. Not limited to Worker Thread callbacks — use action="add" whenever ANY Coordinator reply asks the user to make a call (everyday planning discussions, architecture/design trade-offs, open Issue vs. implement directly, scheduling, branch merge, release, or cleanup) with 1–3 quick-action buttons, and promptly call action="resolve" once the user decides directly in chat.',
+      'Register, list, resolve, or dismiss Pending Decisions pinned at the top of the right-hand APT board. Not limited to Worker Thread callbacks — use action="add" whenever ANY Coordinator reply asks the user to make a call (everyday planning discussions, architecture/design trade-offs, open Issue vs. implement directly, scheduling, branch merge, release, or cleanup) with 1–3 quick-action buttons, and promptly call action="resolve" once the user decides directly in chat.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -543,6 +578,11 @@ async function handleToolCall(name, args = {}) {
         : coord.workspacePath
           ? `- Workspace: \`${coord.workspacePath}\``
           : `- Project Scope: \`${coord.key}\``;
+      const pluginMeta = readInstalledPluginMeta();
+      const inplaceDirHint =
+        pluginMeta.dirName && pluginMeta.dirName.toLowerCase() !== pluginMeta.name.toLowerCase()
+          ? ` (in-place directory \`${pluginMeta.dirName}/\`)`
+          : '';
       const text = [
         `Initialized Project Coordinator: **${coord.title}**`,
         coord.conversationId ? `- Coordinator Session: [${coord.title}](conversation://${coord.conversationId})` : '',
@@ -550,7 +590,7 @@ async function handleToolCall(name, args = {}) {
         coord.projectId ? `- Antigravity Project ID: \`${coord.projectId}\`` : '',
         `- Group ID: \`${coord.groupId}\``,
         `- Shared Project Memory: \`${coord.memoryPath}\``,
-        `- Side Panel Shortcut: [Project Threads](sidecar://project-threads/threads/)`,
+        `- Side Panel Shortcut: [APT](sidecar://${pluginMeta.name}/threads/)${inplaceDirHint}`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -740,7 +780,7 @@ async function handleToolCall(name, args = {}) {
         content: [
           {
             type: 'text',
-            text: `Sent follow-up message to ${idLabel} (${res.thread.title}). It is now running in the background; live progress is visible in the right-hand Project Threads panel.`,
+            text: `Sent follow-up message to ${idLabel} (${res.thread.title}). It is now running in the background; live progress is visible in the right-hand APT panel.`,
           },
         ],
         structuredContent: res,
@@ -963,36 +1003,7 @@ async function handleToolCall(name, args = {}) {
   }
 }
 
-function formatMcpDriftNotice(drift) {
-  const versionPart =
-    drift.startedVersion && drift.diskVersion && drift.startedVersion !== drift.diskVersion
-      ? `started v${drift.startedVersion} -> disk v${drift.diskVersion}`
-      : drift.diskVersion
-        ? `v${drift.diskVersion}`
-        : 'disk files updated';
-  const filesPreview = formatChangedFilesPreview(drift.changedFiles, 3);
-  const filesPart = filesPreview ? `; changed: ${filesPreview}` : '';
-  return (
-    `> **Plugin Version Drift — Reload Required**: This MCP coordinator process is running cached startup code (${versionPart}${filesPart}). ` +
-    'Cached `dispatchThread()` / `buildWorkerPrompt()` logic may still be active. ' +
-    'Toggle `project-threads` off and back on in Plugin Manager or reload the Antigravity window to apply the update.'
-  );
-}
-
-function maybeAttachDriftNotice(toolName, result) {
-  if (!result || result.isError || !DRIFT_NOTICE_TOOLS.has(toolName)) {
-    return result;
-  }
-  const drift = driftMonitor.check();
-  if (!drift.drifted) {
-    lastNotifiedDriftFingerprint = '';
-    return result;
-  }
-  if (drift.diskFingerprint === lastNotifiedDriftFingerprint) {
-    return result;
-  }
-  lastNotifiedDriftFingerprint = drift.diskFingerprint;
-  const noticeText = formatMcpDriftNotice(drift);
+function appendNoticeToToolResult(result, noticeText, structuredPatch = {}) {
   const prevContent = Array.isArray(result.content) ? result.content : [];
   const nextContent = prevContent.length
     ? prevContent.map((item, idx) =>
@@ -1010,16 +1021,7 @@ function maybeAttachDriftNotice(toolName, result) {
     !Array.isArray(result.structuredContent)
       ? {
           ...result.structuredContent,
-          pluginDriftNotice: {
-            drifted: true,
-            startedVersion: drift.startedVersion,
-            diskVersion: drift.diskVersion,
-            driftReason: drift.driftReason,
-            changedFiles: drift.changedFiles,
-            driftSummary: drift.driftSummary,
-            diskFingerprint: drift.diskFingerprint,
-            message: noticeText,
-          },
+          ...structuredPatch,
         }
       : result.structuredContent;
   return {
@@ -1027,6 +1029,101 @@ function maybeAttachDriftNotice(toolName, result) {
     content: nextContent,
     ...(nextStructured !== undefined ? { structuredContent: nextStructured } : {}),
   };
+}
+
+function formatMcpDriftNotice(drift) {
+  const versionPart =
+    drift.startedVersion && drift.diskVersion && drift.startedVersion !== drift.diskVersion
+      ? `started v${drift.startedVersion} -> disk v${drift.diskVersion}`
+      : drift.diskVersion
+        ? `v${drift.diskVersion}`
+        : 'disk files updated';
+  const filesPreview = formatChangedFilesPreview(drift.changedFiles, 3);
+  const filesPart = filesPreview ? `; changed: ${filesPreview}` : '';
+  const pluginId = readInstalledPluginMeta().name || 'apt';
+  return (
+    `> **Plugin Version Drift — Reload Required**: This MCP coordinator process is running cached startup code (${versionPart}${filesPart}). ` +
+    'Cached `dispatchThread()` / `buildWorkerPrompt()` logic may still be active. ' +
+    `Toggle \`${pluginId}\` off and back on in Plugin Manager or reload the Antigravity window to apply the update.`
+  );
+}
+
+function maybeAttachDriftNotice(toolName, result) {
+  if (!result || result.isError || !DRIFT_NOTICE_TOOLS.has(toolName)) {
+    return result;
+  }
+  const drift = driftMonitor.check();
+  if (!drift.drifted) {
+    lastNotifiedDriftFingerprint = '';
+    return result;
+  }
+  if (drift.diskFingerprint === lastNotifiedDriftFingerprint) {
+    return result;
+  }
+  lastNotifiedDriftFingerprint = drift.diskFingerprint;
+  const noticeText = formatMcpDriftNotice(drift);
+  return appendNoticeToToolResult(result, noticeText, {
+    pluginDriftNotice: {
+      drifted: true,
+      startedVersion: drift.startedVersion,
+      diskVersion: drift.diskVersion,
+      driftReason: drift.driftReason,
+      changedFiles: drift.changedFiles,
+      driftSummary: drift.driftSummary,
+      diskFingerprint: drift.diskFingerprint,
+      message: noticeText,
+    },
+  });
+}
+
+function formatMcpInstallConflictNotice(guard) {
+  const conflictsText = (guard.conflicts || [])
+    .map((c) => `\`${c.dirPath}\` (enabled=${c.enabled === null ? 'unknown' : String(c.enabled)})`)
+    .join(', ');
+  const cmdHint = guard.conflicts?.[0]?.removeCommand
+    ? ` Manual removal command: \`${guard.conflicts[0].removeCommand}\`.`
+    : '';
+  return (
+    `> **Duplicate Plugin Install Detected (${guard.severity})**: Running from \`${guard.currentPluginRoot}\`, conflicting install found at ${conflictsText}.${cmdHint} ` +
+    'Remove the duplicate plugin folder manually and reload the Antigravity window.'
+  );
+}
+
+function maybeAttachInstallConflictNotice(toolName, result) {
+  if (!result || result.isError || !DRIFT_NOTICE_TOOLS.has(toolName)) {
+    return result;
+  }
+  let guard = null;
+  try {
+    guard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
+  } catch {
+    return result;
+  }
+  if (!guard?.hasConflict) {
+    lastNotifiedConflictFingerprint = '';
+    return result;
+  }
+  if (guard.fingerprint && guard.fingerprint === lastNotifiedConflictFingerprint) {
+    return result;
+  }
+  lastNotifiedConflictFingerprint = guard.fingerprint;
+  const noticeText = formatMcpInstallConflictNotice(guard);
+  return appendNoticeToToolResult(result, noticeText, {
+    installConflictNotice: {
+      hasConflict: true,
+      status: guard.status,
+      severity: guard.severity,
+      fingerprint: guard.fingerprint,
+      conflicts: (guard.conflicts || []).map((c) => ({
+        dirName: c.dirName,
+        dirPath: c.dirPath,
+        manifestName: c.manifestName,
+        enabled: c.enabled,
+        removeCommand: c.removeCommand,
+      })),
+      message: noticeText,
+    },
+  });
 }
 
 function sendJson(msg) {
@@ -1070,7 +1167,8 @@ async function dispatchRpc(msg) {
 
     if (method === 'tools/call') {
       const rawResult = await handleToolCall(params?.name, params?.arguments || {});
-      const toolResult = maybeAttachDriftNotice(params?.name, rawResult);
+      const withDrift = maybeAttachDriftNotice(params?.name, rawResult);
+      const toolResult = maybeAttachInstallConflictNotice(params?.name, withDrift);
       sendJson({ jsonrpc: '2.0', id, result: toolResult });
       return;
     }
@@ -1107,7 +1205,7 @@ process.stdin.on('data', (chunk) => {
       const parsed = JSON.parse(line);
       rpcQueue = rpcQueue.then(() => dispatchRpc(parsed));
     } catch (err) {
-      process.stderr.write(`[project-threads mcp] parse error: ${err.message}\n`);
+      process.stderr.write(`[apt mcp] parse error: ${err.message}\n`);
     }
   }
 });

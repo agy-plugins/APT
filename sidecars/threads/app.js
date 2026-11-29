@@ -4,9 +4,9 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 15;
+  const EXPECTED_SERVER_API_REVISION = 17;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
-  const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+  const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
@@ -51,7 +51,7 @@
   // ---------- Global App-Controlled Localization (en / zh-CN / zh-TW) ----------
   const I18N = {
     en: {
-      panelTitle: 'Project Threads',
+      panelTitle: 'APT',
       liveOk: 'Live',
       liveStale: 'Reconnecting',
       liveTipOk: 'Updates automatically',
@@ -295,7 +295,7 @@
       stopThreadAlreadyIdleOk: 'Thread is already idle',
       stopThreadErr: 'Failed to stop thread',
       stopThreadUnsupportedErr:
-        'Sidecar backend is outdated (missing thread cancel route). Toggle "project-threads" off and back on, or reload the Antigravity window.',
+        'Sidecar backend is outdated (missing thread cancel route). Toggle "APT" off and back on, or reload the Antigravity window.',
       briefTitle: 'Task Brief',
       briefExpand: 'Show all',
       briefCollapse: 'Show less',
@@ -427,8 +427,8 @@
         }
         const guide =
           mismatch?.kind === 'stale_frontend'
-            ? 'Panel UI lags behind the updated backend. Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.'
-            : 'Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.';
+            ? 'Panel UI lags behind the updated backend. Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.'
+            : 'Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.';
         return parts.length > 0 ? `${parts.join('; ')} — ${guide}` : guide;
       },
       updateHdr: 'Version & Updates',
@@ -465,11 +465,11 @@
       updateNonGitHint:
         'Non-Git installation detected. Local files will not be modified automatically; open GitHub Releases to download the latest version.',
       updateReloadBanner: (ver) =>
-        `Updated to v${ver}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window to take effect.`,
+        `Updated to v${ver}. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window to take effect.`,
       updateModalTitle: 'Confirm Plugin Update',
       updateModalConfirm: 'Update Now',
       updateModalNote:
-        'Runs a safe fast-forward Git update only when the working tree is clean. After updating, toggle project-threads or reload the Antigravity window to take effect.',
+        'Runs a safe fast-forward Git update only when the working tree is clean. After updating, toggle APT or reload the Antigravity window to take effect.',
       updateToastUpToDate: 'Already up to date',
       updateToastReloadRequired: 'Plugin updated — reload plugin or window to apply',
       updateToastAvailable: (ver) => `Update available (v${ver})`,
@@ -480,7 +480,7 @@
       apiHttpErr: (status) => `Sidecar request failed (HTTP ${status})`,
       apiInvalidJsonErr: 'Received an unexpected non-JSON response from the sidecar backend.',
       sidecarMismatchErr:
-        'Sidecar backend process is outdated (missing new API routes). Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.',
+        'Sidecar backend process is outdated (missing new API routes). Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.',
       updateBadgeReloadRequired: 'Reload required',
       updateChannelMismatchHint:
         'Channel status is unavailable until the outdated sidecar backend process is reloaded.',
@@ -497,15 +497,15 @@
               : '';
           if (startedVer && diskVer && startedVer !== diskVer) {
             const shaSuffix = shaDiff ? ` (${shaDiff})` : '';
-            return `This panel UI (v${startedVer}) lags behind the restarted backend / disk version (v${diskVer})${shaSuffix}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+            return `This panel UI (v${startedVer}) lags behind the restarted backend / disk version (v${diskVer})${shaSuffix}. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
           }
           if (shaDiff) {
-            return `This panel UI (${sSha}) lags behind the updated backend / disk commit (${dSha}). Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+            return `This panel UI (${sSha}) lags behind the updated backend / disk commit (${dSha}). Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
           }
           if (detail?.reason === 'newer_backend_api') {
-            return 'The sidecar backend has restarted on a newer API revision than this open panel UI. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+            return 'The sidecar backend has restarted on a newer API revision than this open panel UI. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.';
           }
-          return 'This panel UI is behind the restarted sidecar backend. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+          return 'This panel UI is behind the restarted sidecar backend. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.';
         }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
@@ -515,12 +515,12 @@
             ? ` (${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''})`
             : '';
         if (startedVer && diskVer && startedVer !== diskVer) {
-          return `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer})${filesPreview}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+          return `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer})${filesPreview}. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
         }
         if (filesPreview) {
-          return `Core plugin modules updated on disk${filesPreview} while the sidecar backend is still running cached startup code. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+          return `Core plugin modules updated on disk${filesPreview} while the sidecar backend is still running cached startup code. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
         }
-        return 'Sidecar backend process is behind the current UI version. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+        return 'Sidecar backend process is behind the current UI version. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.';
       },
       settingsBack: 'Back',
       settingsScopeGlobal: 'Global',
@@ -764,7 +764,7 @@
       batchArchiveNoCoordTip: 'Bind a Project Coordinator first to batch archive worktrees',
       batchArchiveUnsupportedTip: 'Reload plugin or Antigravity window to enable batch archiving',
       batchArchiveUnsupportedErr:
-        'Sidecar backend is outdated (missing batch worktree archive route). Toggle "project-threads" off and back on, or reload the Antigravity window.',
+        'Sidecar backend is outdated (missing batch worktree archive route). Toggle "APT" off and back on, or reload the Antigravity window.',
       batchArchiveModalTitle: 'Batch Archive Ready Worktrees',
       batchArchiveModalHeadline: (k) =>
         `Detected ${k} clean, merged Worktree${k === 1 ? '' : 's'} ready for Coordinator to archive:`,
@@ -873,10 +873,71 @@
       codexSandboxTitle: (mode) => `Codex sandbox policy: ${mode}`,
       slashCodexEmptyHint:
         'No Codex-compatible workspace skills matched (host IDE commands hidden).',
+      extCodexSecTitle: 'External Native Codex Sessions',
+      extCodexReadOnlyBadge: 'Read-only',
+      extCodexExternalBadge: 'External Codex',
+      extCodexOriginRepo: 'Main Repo',
+      extCodexOriginWorktree: 'Worktree',
+      extCodexPreviewBtn: 'Preview',
+      extCodexRefreshBtn: 'Refresh',
+      extCodexRefreshTip: 'Scan external ~/.codex/sessions for this project',
+      extCodexToggleTip: 'Expand or collapse external native Codex sessions',
+      extCodexLoading: 'Scanning external Codex sessions…',
+      extCodexEmpty: 'No external native Codex sessions found for this project.',
+      extCodexLoadErr: 'Failed to scan external Codex sessions',
+      extCodexRetryBtn: 'Retry',
+      extCodexMetaReadOnlyNotice:
+        'Read-only preview of an external native Codex CLI session (no execution or edits)',
+      extCodexFooterNotice:
+        'Read-only mode — copy the codex resume command above to continue in terminal.',
+      extCodexTruncatedHint: (shownMb, totalMb) =>
+        `Head + latest ~${shownMb}MB of ${totalMb}MB log`,
+      extCodexRefreshDetailTip: 'Reload external session timeline',
+      extCodexCopyPathBtn: 'Path',
+      boardConflictPillLabel: 'Conflict',
+      boardConflictPillTip: 'Duplicate APT / project-threads plugin install detected. Click for details.',
+      boardConflictInspectBtn: 'Inspect',
+      boardConflictCollapseTip: 'Collapse to header badge',
+      boardConflictBannerTitle: (guard) =>
+        guard?.severity === 'warning'
+          ? 'Duplicate plugin directory detected in ~/.gemini/config/plugins'
+          : 'Dual plugin install conflict detected (apt & project-threads)',
+      boardConflictBannerDesc: (guard) => {
+        const count = Array.isArray(guard?.conflicts) ? guard.conflicts.length : 0;
+        const firstPath = guard?.conflicts?.[0]?.dirPath || '';
+        return firstPath
+          ? `Found ${count} extra copy at ${firstPath}. Open Settings to inspect paths and copy a manual removal command.`
+          : 'Multiple APT / project-threads plugin directories are installed. Open Settings to clean up duplicate copies manually.';
+      },
+      installGuardCardTitle: (guard) =>
+        guard?.status === 'legacy_dir_inplace'
+          ? 'In-Place Upgrade Notice (plugins/project-threads)'
+          : 'Plugin Installation Guard',
+      installGuardBadgeCritical: 'Active Conflict',
+      installGuardBadgeWarning: 'Duplicate Folder',
+      installGuardBadgeInfo: 'Directory Notice',
+      installGuardDualDesc:
+        'Multiple copies of APT / project-threads exist under config/plugins. To avoid duplicate hooks or MCP servers, back up if needed and manually remove any unwanted copy, then reload Antigravity.',
+      installGuardInplaceDesc:
+        'APT v2.0 is running cleanly via an in-place upgrade inside config/plugins/project-threads. Everything works as expected; when convenient you may move or reinstall under config/plugins/apt.',
+      installGuardTagCurrent: 'Running',
+      installGuardTagEnabled: 'Enabled',
+      installGuardTagDisabled: 'Disabled',
+      installGuardTagUnknown: 'Enabled (Default)',
+      installGuardCopyCmdBtn: 'Copy command',
+      installGuardCopiedToast: 'Removal command copied — run it manually in terminal and reload Antigravity',
+      migrationNoticeTitle: 'Migrated from Project Threads v1.x to APT v2.0',
+      migrationNoticeDesc:
+        'State was migrated cleanly to APT. This Coordinator session still uses the legacy project-threads_coordinator server name — switch to a fresh Coordinator or dismiss this notice.',
+      migrationSwitchBtn: 'Switch Coordinator',
+      migrationDismissBtn: 'Dismiss',
+      migrationDismissErr: 'Failed to dismiss migration notice',
+      migrationDismissUnsupportedErr:
+        'Sidecar backend is outdated (missing migration dismiss route). Toggle "APT" off and back on, or reload the Antigravity window.',
     },
 
     'zh-CN': {
-      panelTitle: '项目线程',
+      panelTitle: 'APT',
       liveOk: '实时',
       liveStale: '重连中',
       liveTipOk: '自动实时同步',
@@ -1110,7 +1171,7 @@
       stopThreadAlreadyIdleOk: '线程已处于空闲状态',
       stopThreadErr: '停止线程失败',
       stopThreadUnsupportedErr:
-        '当前常驻 Sidecar 后端版本滞后（缺少停止线程路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+        '当前常驻 Sidecar 后端版本滞后（缺少停止线程路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
       briefTitle: '初始任务书',
       briefExpand: '展开全部',
       briefCollapse: '收起',
@@ -1158,7 +1219,7 @@
         host: '主窗口',
       },
       slashSendInvalidActionErr:
-        'Sidecar 后端响应缺少发送确认，请在插件管理器重载 project-threads 或重载窗口。',
+        'Sidecar 后端响应缺少发送确认，请在插件管理器重载 APT 或重载窗口。',
       modelSwitchTip: '切换下条消息使用的模型',
       modelPendingTip: '已选待生效 — 将在下条消息应用',
       modelPendingPillTag: '下条生效',
@@ -1244,8 +1305,8 @@
         }
         const guide =
           mismatch?.kind === 'stale_frontend'
-            ? '当前侧边栏页面仍停留在旧版本快照，请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。'
-            : '请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。';
+            ? '当前侧边栏页面仍停留在旧版本快照，请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口。'
+            : '请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本与更新',
@@ -1282,11 +1343,11 @@
       updateNonGitHint:
         '当前为非 Git 方式安装，不会修改本地文件；请前往 GitHub Release 下载最新版本。',
       updateReloadBanner: (ver) =>
-        `已更新至 v${ver}，请在插件管理器中关闭再开启 project-threads 或重载 Antigravity 窗口生效。`,
+        `已更新至 v${ver}，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。`,
       updateModalTitle: '确认更新插件',
       updateModalConfirm: '确认更新',
       updateModalNote:
-        '仅在本地工作区干净时安全执行快进拉取（fast-forward），绝不强制重置改动。更新完成后请在插件管理器中关闭再开启 project-threads 或重载 Antigravity 窗口生效。',
+        '仅在本地工作区干净时安全执行快进拉取（fast-forward），绝不强制重置改动。更新完成后请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。',
       updateToastUpToDate: '已是最新版本',
       updateToastReloadRequired: '插件已更新，请重载插件或窗口生效',
       updateToastAvailable: (ver) => `发现新版本 v${ver}`,
@@ -1297,7 +1358,7 @@
       apiHttpErr: (status) => `侧边栏服务请求失败（HTTP ${status}）`,
       apiInvalidJsonErr: '侧边栏后端返回了非 JSON 响应，请稍后重试或重载插件。',
       sidecarMismatchErr:
-        '检测到插件后端进程版本滞后（缺少新接口路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+        '检测到插件后端进程版本滞后（缺少新接口路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
       updateBadgeReloadRequired: '需重载插件',
       updateChannelMismatchHint:
         '后端进程版本滞后，重载插件或窗口前暂无法确认当前渠道状态。',
@@ -1314,15 +1375,15 @@
               : '';
           if (startedVer && diskVer && startedVer !== diskVer) {
             const shaSuffix = shaDiff ? `（${shaDiff}）` : '';
-            return `当前侧边栏页面（v${startedVer}）落后于已重启的后端 / 磁盘版本（v${diskVer}）${shaSuffix}。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+            return `当前侧边栏页面（v${startedVer}）落后于已重启的后端 / 磁盘版本（v${diskVer}）${shaSuffix}。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
           }
           if (shaDiff) {
-            return `当前侧边栏页面（${sSha}）落后于已更新的后端 / 磁盘提交（${dSha}）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+            return `当前侧边栏页面（${sSha}）落后于已更新的后端 / 磁盘提交（${dSha}）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
           }
           if (detail?.reason === 'newer_backend_api') {
-            return '检测到侧边栏后端已重启至更新的接口版本，当前已打开的页面仍停留在旧版本。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+            return '检测到侧边栏后端已重启至更新的接口版本，当前已打开的页面仍停留在旧版本。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。';
           }
-          return '检测到当前侧边栏页面版本滞后于已重启的后端进程。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+          return '检测到当前侧边栏页面版本滞后于已重启的后端进程。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。';
         }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
@@ -1332,12 +1393,12 @@
             ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
             : '';
         if (startedVer && diskVer && startedVer !== diskVer) {
-          return `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）${filesPreview}。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+          return `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）${filesPreview}。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
         }
         if (filesPreview) {
-          return `检测到磁盘核心模块已更新${filesPreview}，当前常驻后端仍运行启动时旧代码。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+          return `检测到磁盘核心模块已更新${filesPreview}，当前常驻后端仍运行启动时旧代码。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
         }
-        return '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+        return '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。';
       },
       settingsBack: '返回',
       settingsScopeGlobal: '全局默认',
@@ -1581,7 +1642,7 @@
       batchArchiveNoCoordTip: '请先绑定项目总控会话后再触发批量归档',
       batchArchiveUnsupportedTip: '侧边栏后端版本过旧，请重载插件或窗口后再使用一键归档',
       batchArchiveUnsupportedErr:
-        '当前常驻 Sidecar 后端版本滞后（缺少批量归档路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+        '当前常驻 Sidecar 后端版本滞后（缺少批量归档路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
       batchArchiveModalTitle: '批量归档可归档 Worktree',
       batchArchiveModalHeadline: (k) =>
         `已检测到 ${k} 个已合入且工作树干净的 Worktree，确认交由总控主会话批量归档清理：`,
@@ -1686,10 +1747,71 @@
       codexResumeMissingToast: '尚无 Codex 会话 ID，请先重试或完成首轮启动',
       codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
       slashCodexEmptyHint: '未匹配到 Codex 可用的项目技能（已过滤宿主专用命令）',
+      extCodexSecTitle: '外部原生 Codex 会话',
+      extCodexReadOnlyBadge: '只读',
+      extCodexExternalBadge: '外部 Codex',
+      extCodexOriginRepo: '主仓',
+      extCodexOriginWorktree: 'Worktree',
+      extCodexPreviewBtn: '只读预览',
+      extCodexRefreshBtn: '刷新',
+      extCodexRefreshTip: '扫描当前项目的外部 ~/.codex/sessions 会话',
+      extCodexToggleTip: '展开或收起外部原生 Codex 会话',
+      extCodexLoading: '正在扫描外部 Codex 会话…',
+      extCodexEmpty: '当前项目暂无未托管的外部原生 Codex 会话。',
+      extCodexLoadErr: '扫描外部 Codex 会话失败',
+      extCodexRetryBtn: '重试',
+      extCodexMetaReadOnlyNotice:
+        '外部原生 Codex CLI 会话只读预览（不触发执行、不修改任何状态）',
+      extCodexFooterNotice:
+        '只读模式 — 如需继续对话，请复制上方 codex resume 命令在终端恢复。',
+      extCodexTruncatedHint: (shownMb, totalMb) =>
+        `仅展示首尾约 ${shownMb}MB（总大小 ${totalMb}MB）`,
+      extCodexRefreshDetailTip: '刷新该外部会话的只读时间线',
+      extCodexCopyPathBtn: '目录',
+      boardConflictPillLabel: '双装冲突',
+      boardConflictPillTip: '检测到重复安装的 APT / project-threads 插件副本，点击展开说明',
+      boardConflictInspectBtn: '查看详情',
+      boardConflictCollapseTip: '收起为顶栏徽章',
+      boardConflictBannerTitle: (guard) =>
+        guard?.severity === 'warning'
+          ? '检测到 ~/.gemini/config/plugins 下存在重复插件目录'
+          : '检测到双装插件冲突（apt 与 project-threads 并存）',
+      boardConflictBannerDesc: (guard) => {
+        const count = Array.isArray(guard?.conflicts) ? guard.conflicts.length : 0;
+        const firstPath = guard?.conflicts?.[0]?.dirPath || '';
+        return firstPath
+          ? `发现 ${count} 个多余副本（${firstPath}）。请前往设置查看路径并复制手动卸载命令。`
+          : '检测到多份 APT / project-threads 插件目录，请前往设置查看并手动清理多余副本。';
+      },
+      installGuardCardTitle: (guard) =>
+        guard?.status === 'legacy_dir_inplace'
+          ? '原地升级目录提示（plugins/project-threads）'
+          : '插件双装冲突检查',
+      installGuardBadgeCritical: '存在冲突',
+      installGuardBadgeWarning: '多余目录',
+      installGuardBadgeInfo: '目录提示',
+      installGuardDualDesc:
+        '检测到 config/plugins 下并存多份 APT / project-threads 副本。为避免 MCP 与 Hook 重复触发，请确认无需保留后手动删除多余目录并重载 Antigravity 窗口。',
+      installGuardInplaceDesc:
+        '当前通过原地升级在 config/plugins/project-threads 目录正常运行 APT v2.0；功能不受影响，方便时可手动重装或规范为 config/plugins/apt 目录。',
+      installGuardTagCurrent: '当前运行',
+      installGuardTagEnabled: '已启用',
+      installGuardTagDisabled: '已禁用',
+      installGuardTagUnknown: '默认启用',
+      installGuardCopyCmdBtn: '复制清理命令',
+      installGuardCopiedToast: '已复制清理命令，请在终端手动执行并重载 Antigravity 窗口',
+      migrationNoticeTitle: '已从 Project Threads v1.x 无损迁移至 APT v2.0',
+      migrationNoticeDesc:
+        '运行状态已原子迁移至 APT。当前总控会话绑定的旧 MCP 名称 project-threads_coordinator 已更名为 apt_coordinator，可切换新总控或永久关闭此提示。',
+      migrationSwitchBtn: '切换总控',
+      migrationDismissBtn: '永久关闭',
+      migrationDismissErr: '关闭迁移提示失败',
+      migrationDismissUnsupportedErr:
+        '当前 Sidecar 后端版本滞后（缺少迁移提示关闭路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
     },
 
     'zh-TW': {
-      panelTitle: '專案執行緒',
+      panelTitle: 'APT',
       liveOk: '即時',
       liveStale: '重新連線',
       liveTipOk: '自動即時同步',
@@ -1923,7 +2045,7 @@
       stopThreadAlreadyIdleOk: '執行緒已處於閒置狀態',
       stopThreadErr: '停止執行緒失敗',
       stopThreadUnsupportedErr:
-        '目前常駐 Sidecar 後端版本滯後（缺少停止執行緒路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+        '目前常駐 Sidecar 後端版本滯後（缺少停止執行緒路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
       briefTitle: '初始任務書',
       briefExpand: '展開全部',
       briefCollapse: '收起',
@@ -1971,7 +2093,7 @@
         host: '主視窗',
       },
       slashSendInvalidActionErr:
-        'Sidecar 後端回應缺少傳送確認，請在外掛管理器重新載入 project-threads 或重新載入視窗。',
+        'Sidecar 後端回應缺少傳送確認，請在外掛管理器重新載入 APT 或重新載入視窗。',
       modelSwitchTip: '切換下則訊息使用的模型',
       modelPendingTip: '已選待生效 — 將在下則訊息套用',
       modelPendingPillTag: '下則生效',
@@ -2057,8 +2179,8 @@
         }
         const guide =
           mismatch?.kind === 'stale_frontend'
-            ? '目前側邊欄頁面仍停留在舊版本快照，請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。'
-            : '請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。';
+            ? '目前側邊欄頁面仍停留在舊版本快照，請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗。'
+            : '請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本與更新',
@@ -2095,11 +2217,11 @@
       updateNonGitHint:
         '目前為非 Git 方式安裝，不會修改本地檔案；請前往 GitHub Release 下載最新版本。',
       updateReloadBanner: (ver) =>
-        `已更新至 v${ver}，請在外掛管理器中關閉再開啟 project-threads 或重新載入 Antigravity 視窗生效。`,
+        `已更新至 v${ver}，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。`,
       updateModalTitle: '確認更新外掛',
       updateModalConfirm: '確認更新',
       updateModalNote:
-        '僅在本地工作區乾淨時安全執行快進拉取（fast-forward），絕不強制重設改動。更新完成後請在外掛管理器中關閉再開啟 project-threads 或重新載入 Antigravity 視窗生效。',
+        '僅在本地工作區乾淨時安全執行快進拉取（fast-forward），絕不強制重設改動。更新完成後請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。',
       updateToastUpToDate: '已是最新版本',
       updateToastReloadRequired: '外掛已更新，請重新載入外掛或視窗生效',
       updateToastAvailable: (ver) => `發現新版本 v${ver}`,
@@ -2110,7 +2232,7 @@
       apiHttpErr: (status) => `側邊欄服務請求失敗（HTTP ${status}）`,
       apiInvalidJsonErr: '側邊欄後端回傳了非 JSON 回應，請稍後重試或重新載入外掛。',
       sidecarMismatchErr:
-        '偵測到外掛後端程序版本滯後（缺少新介面路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+        '偵測到外掛後端程序版本滯後（缺少新介面路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
       updateBadgeReloadRequired: '需重新載入',
       updateChannelMismatchHint:
         '後端程序版本滯後，重新載入外掛或視窗前暫無法確認目前渠道狀態。',
@@ -2127,15 +2249,15 @@
               : '';
           if (startedVer && diskVer && startedVer !== diskVer) {
             const shaSuffix = shaDiff ? `（${shaDiff}）` : '';
-            return `目前側邊欄頁面（v${startedVer}）落後於已重啟的後端 / 磁碟版本（v${diskVer}）${shaSuffix}。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+            return `目前側邊欄頁面（v${startedVer}）落後於已重啟的後端 / 磁碟版本（v${diskVer}）${shaSuffix}。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
           }
           if (shaDiff) {
-            return `目前側邊欄頁面（${sSha}）落後於已更新的後端 / 磁碟提交（${dSha}）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+            return `目前側邊欄頁面（${sSha}）落後於已更新的後端 / 磁碟提交（${dSha}）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
           }
           if (detail?.reason === 'newer_backend_api') {
-            return '偵測到側邊欄後端已重啟至更新的介面版本，目前開啟的頁面仍停留在舊版本。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+            return '偵測到側邊欄後端已重啟至更新的介面版本，目前開啟的頁面仍停留在舊版本。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。';
           }
-          return '偵測到目前側邊欄頁面版本滯後於已重啟的後端程序。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+          return '偵測到目前側邊欄頁面版本滯後於已重啟的後端程序。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。';
         }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
@@ -2145,12 +2267,12 @@
             ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
             : '';
         if (startedVer && diskVer && startedVer !== diskVer) {
-          return `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）${filesPreview}。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+          return `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）${filesPreview}。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
         }
         if (filesPreview) {
-          return `偵測到磁碟核心模組已更新${filesPreview}，目前常駐後端仍執行啟動時舊程式碼。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+          return `偵測到磁碟核心模組已更新${filesPreview}，目前常駐後端仍執行啟動時舊程式碼。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
         }
-        return '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+        return '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。';
       },
       settingsBack: '返回',
       settingsScopeGlobal: '全域預設',
@@ -2394,7 +2516,7 @@
       batchArchiveNoCoordTip: '請先綁定專案總控會話後再觸發批次封存',
       batchArchiveUnsupportedTip: '側邊欄後端版本過舊，請重新載入外掛或視窗後再使用一鍵歸檔',
       batchArchiveUnsupportedErr:
-        '目前常駐 Sidecar 後端版本滯後（缺少批次封存路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+        '目前常駐 Sidecar 後端版本滯後（缺少批次封存路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
       batchArchiveModalTitle: '批次封存可歸檔 Worktree',
       batchArchiveModalHeadline: (k) =>
         `已偵測到 ${k} 個已合併且工作樹乾淨的 Worktree，確認交由總控主會話批次封存清理：`,
@@ -2499,6 +2621,67 @@
       codexResumeMissingToast: '尚無 Codex 會話 ID，請先重試或完成首輪啟動',
       codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
       slashCodexEmptyHint: '未匹配到 Codex 可用的專案技能（已過濾宿主專用指令）',
+      extCodexSecTitle: '外部原生 Codex 會話',
+      extCodexReadOnlyBadge: '唯讀',
+      extCodexExternalBadge: '外部 Codex',
+      extCodexOriginRepo: '主倉',
+      extCodexOriginWorktree: 'Worktree',
+      extCodexPreviewBtn: '唯讀預覽',
+      extCodexRefreshBtn: '重新整理',
+      extCodexRefreshTip: '掃描目前專案的外部 ~/.codex/sessions 會話',
+      extCodexToggleTip: '展開或收起外部原生 Codex 會話',
+      extCodexLoading: '正在掃描外部 Codex 會話…',
+      extCodexEmpty: '目前專案尚無未託管的外部原生 Codex 會話。',
+      extCodexLoadErr: '掃描外部 Codex 會話失敗',
+      extCodexRetryBtn: '重試',
+      extCodexMetaReadOnlyNotice:
+        '外部原生 Codex CLI 會話唯讀預覽（不觸發執行、不修改任何狀態）',
+      extCodexFooterNotice:
+        '唯讀模式 — 如需繼續對話，請複製上方 codex resume 指令於終端機恢復。',
+      extCodexTruncatedHint: (shownMb, totalMb) =>
+        `僅顯示首尾約 ${shownMb}MB（總大小 ${totalMb}MB）`,
+      extCodexRefreshDetailTip: '重新整理此外部會話的唯讀時間線',
+      extCodexCopyPathBtn: '目錄',
+      boardConflictPillLabel: '雙裝衝突',
+      boardConflictPillTip: '偵測到重複安裝的 APT / project-threads 外掛副本，點擊展開說明',
+      boardConflictInspectBtn: '查看詳情',
+      boardConflictCollapseTip: '收起為頂欄徽章',
+      boardConflictBannerTitle: (guard) =>
+        guard?.severity === 'warning'
+          ? '偵測到 ~/.gemini/config/plugins 下存在重複外掛目錄'
+          : '偵測到雙裝外掛衝突（apt 與 project-threads 並存）',
+      boardConflictBannerDesc: (guard) => {
+        const count = Array.isArray(guard?.conflicts) ? guard.conflicts.length : 0;
+        const firstPath = guard?.conflicts?.[0]?.dirPath || '';
+        return firstPath
+          ? `發現 ${count} 個多餘副本（${firstPath}）。請前往設定檢視路徑並複製手動解除安裝指令。`
+          : '偵測到多份 APT / project-threads 外掛目錄，請前往設定檢視並手動清理多餘副本。';
+      },
+      installGuardCardTitle: (guard) =>
+        guard?.status === 'legacy_dir_inplace'
+          ? '原地升級目錄提示（plugins/project-threads）'
+          : '外掛雙裝衝突檢查',
+      installGuardBadgeCritical: '存在衝突',
+      installGuardBadgeWarning: '多餘目錄',
+      installGuardBadgeInfo: '目錄提示',
+      installGuardDualDesc:
+        '偵測到 config/plugins 下並存多份 APT / project-threads 副本。為避免 MCP 與 Hook 重複觸發，請確認無需保留後手動刪除多餘目錄並重新載入 Antigravity 視窗。',
+      installGuardInplaceDesc:
+        '目前透過原地升級於 config/plugins/project-threads 目錄正常執行 APT v2.0；功能不受影響，方便時可手動重裝或規範為 config/plugins/apt 目錄。',
+      installGuardTagCurrent: '目前執行',
+      installGuardTagEnabled: '已啟用',
+      installGuardTagDisabled: '已停用',
+      installGuardTagUnknown: '預設啟用',
+      installGuardCopyCmdBtn: '複製清理指令',
+      installGuardCopiedToast: '已複製清理指令，請在終端機手動執行並重新載入 Antigravity 視窗',
+      migrationNoticeTitle: '已從 Project Threads v1.x 無損遷移至 APT v2.0',
+      migrationNoticeDesc:
+        '執行狀態已原子遷移至 APT。目前總控會話綁定的舊 MCP 名稱 project-threads_coordinator 已更名為 apt_coordinator，可切換新總控或永久關閉此提示。',
+      migrationSwitchBtn: '切換總控',
+      migrationDismissBtn: '永久關閉',
+      migrationDismissErr: '關閉遷移提示失敗',
+      migrationDismissUnsupportedErr:
+        '目前 Sidecar 後端版本滯後（缺少遷移提示關閉路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
     },
   };
 
@@ -2528,6 +2711,8 @@
     popout:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
     eye: '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    refresh:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
     close: '<svg class="ico ico-xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
@@ -2686,6 +2871,19 @@
   let codexDirtyByUser = false;
   let codexDraftSandbox = 'workspace-write'; // 'follow' | 'workspace-write' | 'danger-full-access'
   let codexToastTimer = null;
+  let externalCodexExpanded = false;
+  let externalCodexLoading = false;
+  let externalCodexLoaded = false;
+  let externalCodexError = '';
+  let externalCodexSessions = [];
+  let externalCodexScopeKey = '';
+  let externalCodexReqSeq = 0;
+  let externalCodexAbortController = null;
+  let lastExternalCodexRenderKey = '';
+  let openExternalCodexSessionId = '';
+  let openExternalCodexSessionObj = null;
+  let openExternalCodexReqSeq = 0;
+  let openExternalCodexAbortController = null;
 
   // ---------- DOM References ----------
   const elBoardScreen = document.getElementById('board-screen');
@@ -2854,6 +3052,13 @@
   const elMemTopicsCount = document.getElementById('mem-topics-count');
   const elBtnMemNewTopic = document.getElementById('btn-mem-new-topic');
   const elMemTopicsList = document.getElementById('mem-topics-list');
+  const elExternalCodexSection = document.getElementById('external-codex-section');
+  const elExtSessionMetaBar = document.getElementById('ext-session-meta-bar');
+  const elComposerWrap =
+    (typeof document.querySelector === 'function' && document.querySelector('.composer-wrap')) ||
+    document.getElementById('composer-wrap');
+  const elExtReadonlyFooter = document.getElementById('ext-readonly-footer');
+  const elBtnExtDetailRefresh = document.getElementById('btn-ext-detail-refresh');
 
   const esc = (s) =>
     String(s || '').replace(
@@ -2978,12 +3183,19 @@
     };
   }
 
+  function hideMigrationTransitionBanner() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const elMigBanner = document.getElementById('migration-transition-banner');
+    if (elMigBanner) elMigBanner.hidden = true;
+  }
+
   function resetScopeOnWorkspaceChange(nextWs) {
     const cleanNext = String(nextWs || '');
     if (cleanNext === workspace) return false;
     workspace = cleanNext;
     scopeEpoch += 1;
     lastSnapScopeEpoch = -1;
+    if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
     hostProjectId = '';
     manualPopoutConvId = '';
     lastBoardKey = '';
@@ -3011,8 +3223,14 @@
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: true });
     }
-    if (openThreadId) {
+    if (typeof openThreadId !== 'undefined' && openThreadId) {
       closeThreadDrawer({ refresh: false });
+    }
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
+    }
+    if (typeof resetExternalCodexState === 'function') {
+      resetExternalCodexState({ closePreview: false });
     }
     if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
       closePtModal(true);
@@ -3046,12 +3264,16 @@
               lastSnap.threads.some((th) => th && th.conversationId === cleanNext))),
       );
       if (!belongsToCurrentBoard) {
+        if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
         if (typeof resetSlashComposerState === 'function') {
           resetSlashComposerState({ resetCatalog: true });
         }
-        if (openThreadId) {
+        if (openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) {
           closeThreadDrawer({ refresh: false });
+        }
+        if (typeof resetExternalCodexState === 'function') {
+          resetExternalCodexState({ closePreview: false });
         }
         if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
           closePtModal(true);
@@ -3271,7 +3493,9 @@
     }
 
     if (elBtnChatCoord) {
-      elBtnChatCoord.hidden = !ui.showChatCoordBtn;
+      const inExtReadOnly =
+        typeof openExternalCodexSessionId !== 'undefined' && Boolean(openExternalCodexSessionId);
+      elBtnChatCoord.hidden = inExtReadOnly || !ui.showChatCoordBtn;
       elBtnChatCoord.classList.toggle('away', ui.away);
       elBtnChatCoord.textContent = t.coordJumpBtn;
       elBtnChatCoord.title = t.coordJumpTip;
@@ -3279,6 +3503,11 @@
   }
 
   function syncSendButtonState() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof elChatInput !== 'undefined' && elChatInput) elChatInput.disabled = true;
+      if (typeof elSendBtn !== 'undefined' && elSendBtn) elSendBtn.disabled = true;
+      return;
+    }
     const hasText = elChatInput.value.trim().length > 0;
     const isRunning = Boolean(
       openThreadObj &&
@@ -3366,6 +3595,13 @@
     document.getElementById('lbl-new').textContent = t.newBtn;
     syncSettingsUpdateDot();
     if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
+    if (typeof renderBoardConflictNotice === 'function') renderBoardConflictNotice();
+    if (typeof renderMigrationTransitionBanner === 'function' && lastSnap) {
+      renderMigrationTransitionBanner(lastSnap);
+    }
+    if (settingsScreenOpen && typeof renderInstallGuardSettingsCard === 'function') {
+      renderInstallGuardSettingsCard();
+    }
     document.getElementById('btn-bind').textContent = t.bindBtn;
     document.getElementById('lbl-sort').textContent =
       sortMode === 'priority' ? t.sortPriority : t.sortRecent;
@@ -3449,12 +3685,24 @@
 
     if (changed) {
       if (lastSnap) renderBoard(lastSnap);
-      if (openThreadObj) renderThreadHeader(openThreadObj);
+      if (
+        typeof openExternalCodexSessionObj !== 'undefined' &&
+        openExternalCodexSessionObj &&
+        typeof renderExternalCodexHeader === 'function'
+      ) {
+        renderExternalCodexHeader(openExternalCodexSessionObj);
+      } else if (openThreadObj) {
+        renderThreadHeader(openThreadObj);
+      }
       if (modelMenuOpen) renderModelMenu();
       if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
       if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
       if (slashMenuOpen && typeof renderSlashMenu === 'function') renderSlashMenu();
-      if (openThreadId && Array.isArray(lastRenderedItems)) {
+      if (
+        (openThreadId ||
+          (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) &&
+        Array.isArray(lastRenderedItems)
+      ) {
         renderThreadItems(lastRenderedItems, false);
       }
       if (boardToastState.text) renderBoardToast('board');
@@ -5708,6 +5956,27 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('codex_engine');
   }
 
+  function supportsExternalCodexSessions() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('external_codex_sessions')
+    );
+  }
+
+  function supportsDualInstallGuard() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('dual_install_guard')
+    );
+  }
+
+  function supportsMigrationTransitionNotice() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('migration_transition_notice')
+    );
+  }
+
   function isCodexThread(th) {
     return Boolean(
       th &&
@@ -5741,6 +6010,15 @@
     const prevCompactCap = supportsCompactStatePayload();
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
     const prevCodexCap = supportsCodexEngine();
+    const prevExtCodexCap = supportsExternalCodexSessions();
+    const prevDualGuardCap =
+      typeof supportsDualInstallGuard === 'function' && supportsDualInstallGuard();
+    const prevMigCap =
+      typeof supportsMigrationTransitionNotice === 'function' &&
+      supportsMigrationTransitionNotice();
+    const prevInstallGuardSig = JSON.stringify(
+      (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
+    );
 
     if (info) {
       lastServerInfoSnapshot = info;
@@ -5974,6 +6252,36 @@
       }
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
         loadCodexProbe(false);
+      }
+    }
+    if (supportsExternalCodexSessions() !== prevExtCodexCap) {
+      if (typeof lastExternalCodexRenderKey !== 'undefined') lastExternalCodexRenderKey = '';
+      if (typeof renderExternalCodexSection === 'function') {
+        renderExternalCodexSection(lastSnap);
+      }
+    }
+    const nextDualGuardCap =
+      typeof supportsDualInstallGuard === 'function' && supportsDualInstallGuard();
+    const nextInstallGuardSig = JSON.stringify(
+      (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
+    );
+    if (nextInstallGuardSig !== prevInstallGuardSig || nextDualGuardCap !== prevDualGuardCap) {
+      if (typeof renderBoardConflictNotice === 'function') renderBoardConflictNotice();
+      if (
+        typeof settingsScreenOpen !== 'undefined' &&
+        settingsScreenOpen &&
+        typeof renderInstallGuardSettingsCard === 'function'
+      ) {
+        renderInstallGuardSettingsCard();
+      }
+    }
+    if (
+      (typeof supportsMigrationTransitionNotice === 'function' &&
+        supportsMigrationTransitionNotice()) !== prevMigCap
+    ) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
       }
     }
   }
@@ -7803,6 +8111,650 @@
     `;
   }
 
+  function resetExternalCodexState({ closePreview = true } = {}) {
+    externalCodexReqSeq += 1;
+    if (externalCodexAbortController) {
+      try {
+        externalCodexAbortController.abort();
+      } catch {
+        // Ignore abort error
+      }
+      externalCodexAbortController = null;
+    }
+    externalCodexExpanded = false;
+    externalCodexLoading = false;
+    externalCodexLoaded = false;
+    externalCodexError = '';
+    externalCodexSessions = [];
+    externalCodexScopeKey = '';
+    lastExternalCodexRenderKey = '';
+    if (closePreview && typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof closeThreadDrawer === 'function') {
+        closeThreadDrawer({ refresh: false });
+      }
+    }
+    if (typeof renderExternalCodexSection === 'function') {
+      renderExternalCodexSection(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    }
+  }
+
+  function renderExternalCodexCard(sess) {
+    const t = L();
+    const rawSid = String(sess?.sessionId || '').trim();
+    const sid = (
+      typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+        ? SAFE_CODEX_SESSION_ID_RE
+        : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/
+    ).test(rawSid)
+      ? rawSid
+      : '';
+    const shortSid = sid ? sid.slice(0, 8) : '';
+    const titleText = String(sess?.title || shortSid || 'Codex').trim();
+    const isWt = String(sess?.matchedVia || '') === 'worktree';
+    const originLabel = isWt ? t.extCodexOriginWorktree : t.extCodexOriginRepo;
+    const ago = relTime(sess?.updatedAt || sess?.createdAt || '');
+    const branchHtml = sess?.branch
+      ? `<span class="ext-codex-branch-pill" title="${esc(sess.branch)}">${ICONS.branch}<span>${esc(sess.branch)}</span></span>`
+      : '';
+    const modelHtml = sess?.model
+      ? `<span class="o2-wchip" title="${esc(sess.model)}">${esc(formatModelDisplay(sess.model))}</span>`
+      : '';
+    const resumeTip =
+      typeof t.codexResumeBtnTip === 'function'
+        ? t.codexResumeBtnTip(sid)
+        : sid
+          ? `codex resume ${sid}`
+          : '';
+    const rawCwdText = String(sess?.cwd || '').trim();
+    // eslint-disable-next-line no-control-regex
+    const cwdText = /[\r\n\x00-\x1f\x7f]/.test(rawCwdText) ? '' : rawCwdText;
+    const cwdHtml = cwdText
+      ? `<span class="ext-codex-cwd" title="${esc(cwdText)}">${esc(cwdText)}</span>`
+      : '';
+
+    return `
+      <div class="ext-codex-card" data-ext-sid="${esc(sid)}">
+        <div class="ext-codex-card-top">
+          <button type="button" class="ext-codex-card-title-btn" data-action="ext-preview" data-sid="${esc(sid)}" title="${esc(titleText)}">${esc(titleText)}</button>
+          <div class="ext-codex-card-badges">
+            <span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge)}</span>
+            <span class="ext-codex-badge">${esc(t.extCodexExternalBadge)}</span>
+          </div>
+        </div>
+        <div class="ext-codex-meta-row">
+          <span class="ext-origin-badge${isWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>
+          ${branchHtml}
+          ${shortSid ? `<span class="ext-codex-sid-pill" title="${esc(sid)}">${esc(shortSid)}</span>` : ''}
+          ${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}
+          ${cwdHtml}
+        </div>
+        <div class="ext-codex-actions">
+          <button type="button" class="row-act act-primary" data-action="ext-preview" data-sid="${esc(sid)}">${esc(t.extCodexPreviewBtn)}</button>
+          <button type="button" class="row-act act-copy-resume" data-action="ext-copy-resume" data-sid="${esc(sid)}" title="${esc(resumeTip)}"${sid ? '' : ' disabled'}>${ICONS.copy}<span>${esc(t.codexResumeBtn)}</span></button>
+          ${cwdText ? `<button type="button" class="row-act" data-action="ext-copy-cwd" data-cwd="${esc(cwdText)}">${esc(t.extCodexCopyPathBtn)}</button>` : ''}
+          <span class="spacer"></span>
+          ${modelHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderExternalCodexSection(snap = lastSnap) {
+    const elSec =
+      (typeof elExternalCodexSection !== 'undefined' && elExternalCodexSection) ||
+      document.getElementById('external-codex-section');
+    if (!elSec) return;
+    const supported =
+      typeof supportsExternalCodexSessions === 'function' && supportsExternalCodexSessions();
+    const hasWorkspaceScope = Boolean(
+      snap &&
+        snap.scopeKey &&
+        (snap.scopeKind === 'workspace' || Boolean(String(snap.workspacePath || '').trim())) &&
+        (snap.hasGitRepo !== false || Boolean(snap.coordinator?.conversationId)),
+    );
+    if (!supported || !hasWorkspaceScope) {
+      elSec.hidden = true;
+      if (elSec.innerHTML) elSec.innerHTML = '';
+      lastExternalCodexRenderKey = '';
+      return;
+    }
+
+    elSec.hidden = false;
+    elSec.classList?.toggle?.('is-expanded', Boolean(externalCodexExpanded));
+    const t = L();
+    const timeBucket = externalCodexExpanded && externalCodexSessions.length
+      ? Math.floor(Date.now() / 30_000)
+      : 0;
+    const renderKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: String(snap.scopeKey || ''),
+      expanded: externalCodexExpanded,
+      loading: externalCodexLoading,
+      loaded: externalCodexLoaded,
+      error: externalCodexError,
+      timeBucket,
+      sessions: externalCodexExpanded ? externalCodexSessions : externalCodexSessions.length,
+    });
+    if (renderKey === lastExternalCodexRenderKey) return;
+    lastExternalCodexRenderKey = renderKey;
+
+    const countHtml = externalCodexLoaded
+      ? `<span class="ext-codex-count tabular">${externalCodexSessions.length}</span>`
+      : '';
+
+    let bodyHtml = '';
+    if (externalCodexExpanded) {
+      if (externalCodexLoading) {
+        bodyHtml = `<div class="ext-codex-state">${esc(t.extCodexLoading)}</div>`;
+      } else if (externalCodexError) {
+        bodyHtml = `
+          <div class="ext-codex-state is-err" role="alert">
+            <span>${esc(externalCodexError)}</span>
+            <button type="button" class="row-act" data-action="ext-retry">${esc(t.extCodexRetryBtn)}</button>
+          </div>
+        `;
+      } else if (!externalCodexSessions.length) {
+        bodyHtml = `<div class="ext-codex-state">${esc(t.extCodexEmpty)}</div>`;
+      } else {
+        bodyHtml = `<div class="ext-codex-list">${externalCodexSessions.map(renderExternalCodexCard).join('')}</div>`;
+      }
+    }
+
+    elSec.innerHTML = `
+      <div class="ext-codex-hdr">
+        <button type="button" id="btn-ext-codex-toggle" class="ext-codex-toggle" aria-expanded="${externalCodexExpanded ? 'true' : 'false'}" title="${esc(t.extCodexToggleTip)}">
+          <span class="ext-codex-toggle-chev" aria-hidden="true">${ICONS.chevronRight}</span>
+          <span class="ext-codex-title-text">${esc(t.extCodexSecTitle)}</span>
+          ${countHtml}
+          <span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge)}</span>
+        </button>
+        <div class="ext-codex-hdr-actions">
+          <button type="button" id="btn-ext-codex-refresh" class="row-act ext-codex-refresh-btn" title="${esc(t.extCodexRefreshTip)}"${externalCodexLoading ? ' disabled' : ''}>
+            ${ICONS.refresh}
+            <span>${esc(t.extCodexRefreshBtn)}</span>
+          </button>
+        </div>
+      </div>
+      ${bodyHtml}
+    `;
+
+    const toggleBtn = elSec.querySelector?.('#btn-ext-codex-toggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        externalCodexExpanded = !externalCodexExpanded;
+        if (externalCodexExpanded) {
+          const curScope = String(lastSnap?.scopeKey || '');
+          if (!externalCodexLoaded || (curScope && curScope !== externalCodexScopeKey)) {
+            loadExternalCodexSessions({ forceRefresh: false });
+            return;
+          }
+        }
+        renderExternalCodexSection(lastSnap);
+      });
+    }
+
+    const refreshBtn = elSec.querySelector?.('#btn-ext-codex-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        externalCodexExpanded = true;
+        loadExternalCodexSessions({ forceRefresh: true });
+      });
+    }
+
+    const retryBtn = elSec.querySelector?.('button[data-action="ext-retry"]');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        loadExternalCodexSessions({ forceRefresh: true });
+      });
+    }
+
+    elSec.querySelectorAll?.('button[data-action="ext-preview"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sid = String(btn.dataset?.sid || '').trim();
+        if (sid && typeof openExternalCodexSessionDrawer === 'function') {
+          openExternalCodexSessionDrawer(sid);
+        }
+      });
+    });
+
+    elSec.querySelectorAll?.('button[data-action="ext-copy-resume"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sid = String(btn.dataset?.sid || '').trim();
+        const lt = L();
+        const validRe =
+          typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+            ? SAFE_CODEX_SESSION_ID_RE
+            : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+        if (!validRe.test(sid)) {
+          if (typeof flashToast === 'function') {
+            flashToast(lt.codexResumeMissingToast, 'warn', 3000);
+          }
+          return;
+        }
+        copyText(`codex resume ${sid}`, lt.codexResumeCopiedToast);
+      });
+    });
+
+    elSec.querySelectorAll?.('button[data-action="ext-copy-cwd"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cwd = String(btn.dataset?.cwd || '').trim();
+        // eslint-disable-next-line no-control-regex
+        if (!cwd || /[\r\n\x00-\x1f\x7f]/.test(cwd)) return;
+        copyText(cwd, L().copiedPath);
+      });
+    });
+  }
+
+  async function loadExternalCodexSessions({ forceRefresh = false } = {}) {
+    if (typeof supportsExternalCodexSessions !== 'function' || !supportsExternalCodexSessions()) {
+      return;
+    }
+    if (externalCodexAbortController) {
+      try {
+        externalCodexAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      externalCodexAbortController = null;
+    }
+    const reqSeq = ++externalCodexReqSeq;
+    const reqEpoch = scopeEpoch;
+    const reqScopeKey = String(lastSnap?.scopeKey || '');
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    externalCodexAbortController = controller;
+    externalCodexLoading = true;
+    externalCodexError = '';
+    renderExternalCodexSection(lastSnap);
+
+    try {
+      const qs = new URLSearchParams(
+        buildScopePayload({
+          refresh: forceRefresh ? '1' : '0',
+        }),
+      );
+      const { data } = await fetchJsonWithTimeout(
+        `/api/external_codex_sessions?${qs}`,
+        { method: 'GET' },
+        {
+          timeoutMs: API_READ_TIMEOUT_MS,
+          signal: controller ? controller.signal : null,
+        },
+      );
+      if (reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) return;
+      if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
+      }
+      if (!data || data.ok === false) {
+        externalCodexError = String(data?.error || L().extCodexLoadErr);
+      } else if (data.scoped === false) {
+        externalCodexSessions = [];
+        externalCodexLoaded = false;
+        externalCodexScopeKey = '';
+        externalCodexError = '';
+        if (data.hasGitRepo === false && lastSnap && typeof lastSnap === 'object') {
+          lastSnap = { ...lastSnap, hasGitRepo: false };
+          externalCodexExpanded = false;
+        }
+      } else {
+        externalCodexSessions = Array.isArray(data.sessions) ? data.sessions : [];
+        externalCodexLoaded = true;
+        externalCodexScopeKey = String(data.scopeKey || reqScopeKey);
+        externalCodexError = '';
+      }
+    } catch (err) {
+      if (err?.code === 'aborted' || reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) {
+        return;
+      }
+      externalCodexError = String(err?.message || L().extCodexLoadErr);
+    } finally {
+      if (reqSeq === externalCodexReqSeq) {
+        externalCodexLoading = false;
+        if (externalCodexAbortController === controller) {
+          externalCodexAbortController = null;
+        }
+        if (reqEpoch === scopeEpoch) {
+          renderExternalCodexSection(lastSnap);
+        }
+      }
+    }
+  }
+
+  function abortOpenExternalCodexRequest() {
+    openExternalCodexReqSeq += 1;
+    if (openExternalCodexAbortController) {
+      try {
+        openExternalCodexAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      openExternalCodexAbortController = null;
+    }
+  }
+
+  function applyExternalReadOnlyUiState(isExt) {
+    const ext = Boolean(isExt);
+    const t = L();
+    if (typeof elComposerWrap !== 'undefined' && elComposerWrap) {
+      elComposerWrap.hidden = ext;
+    }
+    if (typeof elChatInput !== 'undefined' && elChatInput) {
+      elChatInput.disabled = ext;
+    }
+    if (typeof elSendBtn !== 'undefined' && elSendBtn && ext) {
+      elSendBtn.disabled = true;
+    }
+    if (typeof elExtReadonlyFooter !== 'undefined' && elExtReadonlyFooter) {
+      if (ext) {
+        const notice = t.extCodexFooterNotice || 'Read-only preview';
+        elExtReadonlyFooter.innerHTML = `<span class="ext-readonly-footer-msg" title="${esc(notice)}">${esc(notice)}</span>`;
+        elExtReadonlyFooter.hidden = false;
+      } else {
+        elExtReadonlyFooter.hidden = true;
+        elExtReadonlyFooter.innerHTML = '';
+      }
+    }
+    if (typeof elExtSessionMetaBar !== 'undefined' && elExtSessionMetaBar && !ext) {
+      elExtSessionMetaBar.hidden = true;
+      elExtSessionMetaBar.innerHTML = '';
+    }
+    const toggleHidden = (id, hidden) => {
+      const node = typeof document !== 'undefined' ? document.getElementById(id) : null;
+      if (node) node.hidden = hidden;
+    };
+    if (ext) {
+      toggleHidden('btn-sync-coord', true);
+      toggleHidden('btn-chat-coord', true);
+      toggleHidden('btn-archive-cur', true);
+      toggleHidden('btn-clean-wt-cur', true);
+      toggleHidden('btn-popout-cur', true);
+      toggleHidden('chat-status-dot', true);
+      toggleHidden('chat-sandbox-badge', true);
+      if (typeof elLiveBar !== 'undefined' && elLiveBar) elLiveBar.hidden = true;
+      if (typeof elBtnExtDetailRefresh !== 'undefined' && elBtnExtDetailRefresh) {
+        elBtnExtDetailRefresh.hidden = false;
+        const tip = t.extCodexRefreshDetailTip || t.extCodexRefreshTip || 'Refresh';
+        elBtnExtDetailRefresh.title = tip;
+        elBtnExtDetailRefresh.setAttribute?.('aria-label', tip);
+      }
+    } else {
+      toggleHidden('btn-sync-coord', false);
+      toggleHidden('chat-status-dot', false);
+      toggleHidden('chat-engine-badge', true);
+      const hdrCopyResumeBtn =
+        typeof document !== 'undefined' ? document.getElementById('btn-copy-codex-resume') : null;
+      if (hdrCopyResumeBtn) {
+        hdrCopyResumeBtn.hidden = true;
+        hdrCopyResumeBtn.disabled = true;
+        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = '';
+      }
+      if (typeof elBtnExtDetailRefresh !== 'undefined' && elBtnExtDetailRefresh) {
+        elBtnExtDetailRefresh.hidden = true;
+        elBtnExtDetailRefresh.disabled = false;
+      }
+    }
+  }
+
+  function renderExternalCodexHeader(sess) {
+    const t = L();
+    if (!sess || typeof sess !== 'object') return;
+    openExternalCodexSessionObj = sess;
+    openThreadObj = null;
+    applyExternalReadOnlyUiState(true);
+
+    const sidRe =
+      typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+        ? SAFE_CODEX_SESSION_ID_RE
+        : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+    const rawSid = String(sess.sessionId || openExternalCodexSessionId || '').trim();
+    const safeSid = sidRe.test(rawSid) ? rawSid : '';
+
+    const chatTidEl = document.getElementById('chat-tid');
+    if (chatTidEl) {
+      chatTidEl.textContent = t.extCodexReadOnlyBadge || 'Read-only';
+      chatTidEl.title = safeSid
+        ? `${t.extCodexExternalBadge || 'External Codex'} - ${safeSid}`
+        : t.extCodexExternalBadge || 'External Codex';
+      if (chatTidEl.dataset) chatTidEl.dataset.threadId = '';
+    }
+
+    const titleEl = document.getElementById('chat-title-text');
+    const titleStr = String(sess.title || safeSid || t.extCodexExternalBadge || '').trim();
+    if (titleEl) {
+      titleEl.textContent = titleStr;
+      titleEl.title = titleStr;
+    }
+
+    const rawHeaderCwd = String(sess.cwd || '').trim();
+    // eslint-disable-next-line no-control-regex
+    const cwdStr = /[\r\n\x00-\x1f\x7f]/.test(rawHeaderCwd) ? '' : rawHeaderCwd;
+
+    const hdrEngineBadge = document.getElementById('chat-engine-badge');
+    if (hdrEngineBadge) {
+      hdrEngineBadge.hidden = false;
+      hdrEngineBadge.textContent = t.extCodexExternalBadge || 'External Codex';
+      hdrEngineBadge.title = cwdStr || t.extCodexExternalBadge || '';
+    }
+
+    const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
+    if (hdrCopyResumeBtn) {
+      hdrCopyResumeBtn.hidden = false;
+      hdrCopyResumeBtn.disabled = !safeSid;
+      if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = safeSid;
+      hdrCopyResumeBtn.title =
+        typeof t.codexResumeBtnTip === 'function'
+          ? t.codexResumeBtnTip(safeSid)
+          : safeSid
+            ? `codex resume ${safeSid}`
+            : '';
+      hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.codexResumeBtn || 'Copy resume')}</span>`;
+    }
+
+    if (typeof elExtSessionMetaBar !== 'undefined' && elExtSessionMetaBar) {
+      const originIsWt = sess.matchedVia === 'worktree';
+      const originLabel = originIsWt
+        ? t.extCodexOriginWorktree || 'Worktree'
+        : t.extCodexOriginRepo || 'Main Repo';
+      const branchPill = sess.branch
+        ? `<span class="ext-codex-branch-pill" title="${esc(sess.branch)}">${esc(sess.branch)}</span>`
+        : '';
+      const cwdHtml = cwdStr
+        ? `<span class="ext-session-meta-cwd" title="${esc(cwdStr)}">${esc(cwdStr)}</span>`
+        : '';
+      let truncHtml = '';
+      if (sess.truncated) {
+        const totalMb = Math.max(0.1, Number(((Number(sess.fileSize) || 0) / (1024 * 1024)).toFixed(1)));
+        const shownMb = Math.min(totalMb, 4);
+        const truncText =
+          typeof t.extCodexTruncatedHint === 'function'
+            ? t.extCodexTruncatedHint(shownMb, totalMb)
+            : `${shownMb}MB / ${totalMb}MB`;
+        truncHtml = `<span class="ext-session-meta-trunc">${esc(truncText)}</span>`;
+      }
+      const pathBtnHtml = cwdStr
+        ? `<button type="button" class="row-act" data-action="copy-ext-meta-path" title="${esc(cwdStr)}">${ICONS.copy}<span>${esc(t.extCodexCopyPathBtn || 'Path')}</span></button>`
+        : '';
+      elExtSessionMetaBar.innerHTML = `<span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge || 'Read-only')}</span><span class="ext-origin-badge${originIsWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>${branchPill}${cwdHtml}${truncHtml}${pathBtnHtml}<span class="ext-session-meta-notice">${esc(t.extCodexMetaReadOnlyNotice || '')}</span>`;
+      elExtSessionMetaBar.hidden = false;
+      if (typeof elExtSessionMetaBar.querySelector === 'function') {
+        const pathBtn = elExtSessionMetaBar.querySelector('[data-action="copy-ext-meta-path"]');
+        if (pathBtn && typeof pathBtn.addEventListener === 'function') {
+          pathBtn.addEventListener('click', () => {
+            // eslint-disable-next-line no-control-regex
+            if (cwdStr && !/[\r\n\x00-\x1f\x7f]/.test(cwdStr)) {
+              copyText(cwdStr, t.copiedPath);
+            }
+          });
+        }
+      }
+    }
+  }
+
+  async function openExternalCodexSessionDrawer(sessionId) {
+    const sidRe =
+      typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+        ? SAFE_CODEX_SESSION_ID_RE
+        : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+    const sid = String(sessionId || '').trim();
+    if (!sidRe.test(sid)) return;
+    if (typeof supportsExternalCodexSessions === 'function' && !supportsExternalCodexSessions()) {
+      return;
+    }
+
+    abortOpenThreadRequest();
+    abortOpenExternalCodexRequest();
+    closeModelMenu({ restoreHeader: false });
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: false });
+    }
+    clearToast({ target: 'board', onlyTone: 'err' });
+    clearToast({ target: 'thread' });
+    settingsScreenOpen = false;
+    if (elSettingsScreen) elSettingsScreen.hidden = true;
+    if ((!elBoardScreen || !elBoardScreen.hidden) && elBoardBody) {
+      boardScrollTop = elBoardBody.scrollTop;
+    }
+
+    openThreadId = '';
+    openThreadObj = null;
+    openThreadEpochRetryCount = 0;
+    openExternalCodexSessionId = sid;
+    lastThreadStamp = '';
+    lastRenderedItems = null;
+    openTraceIds.clear();
+    closedLiveTraceIds.clear();
+    openSubDetailIds.clear();
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof threadVisibleCount !== 'undefined') {
+      threadVisibleCount =
+        typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    }
+    briefExpanded = false;
+
+    const preview =
+      Array.isArray(externalCodexSessions)
+        ? externalCodexSessions.find((s) => s && s.sessionId === sid) || null
+        : null;
+    renderExternalCodexHeader(
+      preview || {
+        sessionId: sid,
+        title: sid,
+        matchedVia: 'repo',
+        cwd: '',
+        branch: '',
+      },
+    );
+
+    if (lastSnap && Array.isArray(lastSnap.threads)) {
+      const otherRunning = lastSnap.threads.filter((x) => !x.archived && x.bucket === 'working').length;
+      const otherBadge = document.getElementById('other-running-badge');
+      if (otherBadge) otherBadge.textContent = otherRunning > 0 ? `${otherRunning}` : '';
+    }
+
+    elBoardScreen.hidden = true;
+    elThreadScreen.classList.remove('screen-slide');
+    elThreadScreen.hidden = false;
+    void elThreadScreen.offsetWidth;
+    elThreadScreen.classList.add('screen-slide');
+
+    elChatStream.innerHTML = renderSkeletonLoader();
+    await refreshOpenExternalCodexSession({ forceBottom: true });
+  }
+
+  async function refreshOpenExternalCodexSession({ forceBottom = false } = {}) {
+    const sid = String(openExternalCodexSessionId || '').trim();
+    if (!sid) return;
+    if (typeof supportsExternalCodexSessions === 'function' && !supportsExternalCodexSessions()) {
+      return;
+    }
+    if (openExternalCodexAbortController) {
+      try {
+        openExternalCodexAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    }
+    const reqSeq = ++openExternalCodexReqSeq;
+    const reqEpoch = scopeEpoch;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    openExternalCodexAbortController = controller;
+    if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = true;
+
+    try {
+      const qs = new URLSearchParams(
+        buildScopePayload({
+          sessionId: sid,
+        }),
+      );
+      const url = `/api/external_codex_session_detail?${qs}`;
+      const { data } = await fetchJsonWithTimeout(
+        url,
+        { method: 'GET' },
+        {
+          timeoutMs: API_READ_TIMEOUT_MS,
+          signal: controller ? controller.signal : null,
+        },
+      );
+      if (reqSeq !== openExternalCodexReqSeq || reqEpoch !== scopeEpoch || openExternalCodexSessionId !== sid) {
+        return;
+      }
+      if (!data || typeof data !== 'object') {
+        if (lastRenderedItems === null) {
+          renderThreadLoadError(L().apiInvalidJsonErr);
+        }
+        return;
+      }
+      if (data.locale) applyLocale(data.locale);
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
+      }
+      if (!data.ok) {
+        renderThreadLoadError(data.error || L().extCodexLoadErr || L().threadLoadErrFallback);
+        return;
+      }
+      if (typeof clearExpiredToastOnRecovery === 'function') {
+        clearExpiredToastOnRecovery({ prevLiveOk: true });
+      }
+      if (data.session) {
+        renderExternalCodexHeader(data.session);
+      }
+      if (Array.isArray(data.items)) {
+        lastThreadStamp = data.stamp || '';
+        renderThreadItems(data.items, forceBottom);
+      } else if (lastRenderedItems === null) {
+        lastThreadStamp = '';
+        renderThreadLoadError(L().extCodexLoadErr || L().threadLoadErrFallback);
+      }
+    } catch (err) {
+      if (
+        err?.code === 'aborted' ||
+        reqSeq !== openExternalCodexReqSeq ||
+        reqEpoch !== scopeEpoch ||
+        openExternalCodexSessionId !== sid
+      ) {
+        return;
+      }
+      if (lastRenderedItems === null) {
+        renderThreadLoadError(err?.message || L().extCodexLoadErr || L().threadLoadErrFallback);
+      } else {
+        flashToast(err?.message || L().extCodexLoadErr || L().threadLoadErrFallback, 'err', 4200);
+      }
+    } finally {
+      if (reqSeq === openExternalCodexReqSeq) {
+        if (openExternalCodexAbortController === controller) {
+          openExternalCodexAbortController = null;
+        }
+        if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = false;
+      }
+    }
+  }
+
   function bindOverviewEvents(container) {
     const batchArchBtn = container.querySelector('#btn-batch-archive-worktrees');
     if (batchArchBtn) {
@@ -8416,6 +9368,9 @@
     bindBtn.hidden = hasCoord;
     updateCoordinatorControls();
     renderBoardWatchdogChip(snap);
+    if (typeof renderMigrationTransitionBanner === 'function') {
+      renderMigrationTransitionBanner(snap);
+    }
 
     const headerMeta = resolveBoardHeaderDisplay(snap);
 
@@ -8609,6 +9564,9 @@
     if (typeof memorySnapshot !== 'undefined' && memorySnapshot && typeof renderMemoryTopicsList === 'function') {
       renderMemoryTopicsList();
     }
+    if (typeof renderExternalCodexSection === 'function') {
+      renderExternalCodexSection(snap);
+    }
   }
 
   // ---------- 1:1 Native Main Chat Matched Inline Thread Screen ----------
@@ -8653,6 +9611,15 @@
         : null;
     if (retryBtn) {
       retryBtn.addEventListener('click', () => {
+        if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+          lastThreadStamp = '';
+          lastRenderedItems = null;
+          elChatStream.innerHTML = renderSkeletonLoader();
+          if (typeof refreshOpenExternalCodexSession === 'function') {
+            refreshOpenExternalCodexSession();
+          }
+          return;
+        }
         if (!openThreadId) return;
         openThreadEpochRetryCount = 0;
         lastThreadStamp = '';
@@ -10182,6 +11149,9 @@
     if (typeof renderCodexSettingsCard === 'function') {
       renderCodexSettingsCard(syncInputs);
     }
+    if (typeof renderInstallGuardSettingsCard === 'function') {
+      renderInstallGuardSettingsCard();
+    }
   }
 
   async function loadSettingsData({ syncInputs = false, forceRefresh = false } = {}) {
@@ -10234,8 +11204,14 @@
 
   function openSettingsScreen() {
     if (!elSettingsScreen) return;
-    if (openThreadId) {
+    if (typeof openThreadId !== 'undefined' && openThreadId) {
       closeThreadDrawer({ refresh: false });
+    }
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
+    }
+    if (typeof resetExternalCodexState === 'function') {
+      resetExternalCodexState({ closePreview: false });
     }
     closeModelMenu({ restoreHeader: false });
     clearToast({ target: 'board' });
@@ -11251,6 +12227,7 @@
   }
 
   function openModelMenu() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadObj || openThreadObj.archived) return;
     if (typeof closeSlashMenu === 'function') closeSlashMenu();
     clearModelSubmenuTimers();
@@ -11312,6 +12289,9 @@
 
   function renderThreadHeader(th) {
     const t = L();
+    if (typeof applyExternalReadOnlyUiState === 'function') {
+      applyExternalReadOnlyUiState(false);
+    }
     openThreadObj = th;
     const chatTidEl = document.getElementById('chat-tid');
     const rawLocalId = String(th.localId || th.displayId || '').trim();
@@ -11363,7 +12343,7 @@
         const sid =
           (typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
             ? SAFE_CODEX_SESSION_ID_RE
-            : /^[a-zA-Z0-9_-]{8,128}$/
+            : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/
           ).test(rawSid)
             ? rawSid
             : '';
@@ -11882,6 +12862,16 @@
 
   async function openThreadDrawer(threadId) {
     if (!threadId) return;
+    if (typeof abortOpenExternalCodexRequest === 'function') {
+      abortOpenExternalCodexRequest();
+    }
+    if (typeof openExternalCodexSessionId !== 'undefined') {
+      openExternalCodexSessionId = '';
+      openExternalCodexSessionObj = null;
+    }
+    if (typeof applyExternalReadOnlyUiState === 'function') {
+      applyExternalReadOnlyUiState(false);
+    }
     abortOpenThreadRequest();
     closeModelMenu({ restoreHeader: false });
     if (typeof resetSlashComposerState === 'function') {
@@ -11918,6 +12908,17 @@
     if (preview) {
       renderThreadHeader(preview);
     } else {
+      const chatTidEl = document.getElementById('chat-tid');
+      if (chatTidEl) {
+        chatTidEl.textContent = '';
+        chatTidEl.title = '';
+        if (chatTidEl.dataset) chatTidEl.dataset.threadId = '';
+      }
+      const titleEl = document.getElementById('chat-title-text');
+      if (titleEl) {
+        titleEl.textContent = '';
+        titleEl.title = '';
+      }
       const bannerEl = document.getElementById('composer-model-banner');
       if (bannerEl) {
         bannerEl.hidden = true;
@@ -11982,6 +12983,9 @@
 
   function closeThreadDrawer({ refresh = true } = {}) {
     abortOpenThreadRequest();
+    if (typeof abortOpenExternalCodexRequest === 'function') {
+      abortOpenExternalCodexRequest();
+    }
     closeModelMenu({ restoreHeader: false });
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
@@ -11990,6 +12994,13 @@
     clearToast({ target: 'thread' });
     openThreadId = '';
     openThreadObj = null;
+    if (typeof openExternalCodexSessionId !== 'undefined') {
+      openExternalCodexSessionId = '';
+      openExternalCodexSessionObj = null;
+    }
+    if (typeof applyExternalReadOnlyUiState === 'function') {
+      applyExternalReadOnlyUiState(false);
+    }
     openThreadEpochRetryCount = 0;
     lastThreadStamp = '';
     lastRenderedItems = null;
@@ -12128,6 +13139,7 @@
   }
 
   async function sendChatFollowUp(options = {}) {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadId) return;
     const { bypassHostCmdCheck = false } = options || {};
     const draftRawValue = elChatInput.value;
@@ -12310,6 +13322,7 @@
   }
 
   async function cancelRunningThread() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadId || !openThreadObj || openThreadObj.archived) return;
     const targetThreadId = openThreadId;
     const reqEpoch = scopeEpoch;
@@ -12793,7 +13806,19 @@
             .toLowerCase();
           if (!cname || codexSkipNames.has(cname)) return false;
           const pLow = String(item.pluginName || '').trim().toLowerCase();
-          if (pLow === 'agy-powertools' || pLow === 'project-threads') return false;
+          const pidLow = String(item.pluginId || '').trim().toLowerCase();
+          if (
+            pidLow === 'agy-powertools' ||
+            pidLow === 'project-threads' ||
+            pidLow === 'apt' ||
+            pLow === 'agy-powertools' ||
+            pLow === 'project-threads' ||
+            pLow === 'project threads' ||
+            pLow === 'apt' ||
+            pLow.startsWith('apt (')
+          ) {
+            return false;
+          }
           return true;
         })
       : rawSkills;
@@ -12972,6 +13997,7 @@
   }
 
   function triggerSlashButtonEntry() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) return;
     if (slashMenuOpen) {
       closeSlashMenu({ keepFocus: true });
@@ -13481,7 +14507,7 @@
     if (isPanelHidden() && !force) return;
     if (
       !force &&
-      openThreadId &&
+      (openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) &&
       lastBoardRefreshAt > 0 &&
       Date.now() - lastBoardRefreshAt < BOARD_POLL_WHILE_THREAD_OPEN_MS
     ) {
@@ -13585,6 +14611,9 @@
             closePtModal(true);
           }
           clearToast({ target: 'board' });
+          if (typeof resetExternalCodexState === 'function') {
+            resetExternalCodexState({ closePreview: true });
+          }
         } else if (convChanged) {
           clearToast({ target: 'board', onlyTone: 'err' });
         }
@@ -13651,7 +14680,12 @@
               openThreadObj?.archived &&
               Number(data.archivedCount) > 0)),
       );
-      if (openThreadId && !isOpenInActiveSnap && !isOpenArchivedInSameScope) {
+      if (
+        openThreadId &&
+        !(typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) &&
+        !isOpenInActiveSnap &&
+        !isOpenArchivedInSameScope
+      ) {
         abortOpenThreadRequest();
         closeModelMenu({ restoreHeader: false });
         openThreadId = '';
@@ -13722,6 +14756,18 @@
         decisions: data.decisions || [],
         watchdog: data.watchdog || null,
         batchArchiveCapable: supportsBatchArchiveWorktrees(),
+        migrationTransitionCapable:
+          typeof supportsMigrationTransitionNotice === 'function' &&
+          supportsMigrationTransitionNotice(),
+        migrationNotice: data.migrationNotice
+          ? {
+              visible: Boolean(data.migrationNotice.visible),
+              dismissed: Boolean(data.migrationNotice.dismissed),
+              activeCoordinatorIsLegacy: Boolean(data.migrationNotice.activeCoordinatorIsLegacy),
+              scopeKey: String(data.migrationNotice.scopeKey || ''),
+              coordinatorId: String(data.migrationNotice.coordinatorId || ''),
+            }
+          : null,
         archivableWorktreeSig: getArchivableWorktreeThreads(data.threads || [], data)
           .map((x) => x.threadId)
           .join(','),
@@ -13984,7 +15030,10 @@
   if (btnCopyCodexResume) {
     btnCopyCodexResume.addEventListener('click', () => {
       const sid = String(
-        openThreadObj?.codex?.sessionId || btnCopyCodexResume.dataset?.sessionId || '',
+        (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj?.sessionId) ||
+          openThreadObj?.codex?.sessionId ||
+          btnCopyCodexResume.dataset?.sessionId ||
+          '',
       ).trim();
       const t = L();
       if (!SAFE_CODEX_SESSION_ID_RE.test(sid)) {
@@ -14017,6 +15066,14 @@
       },
     });
   });
+
+  if (elBtnExtDetailRefresh) {
+    elBtnExtDetailRefresh.addEventListener('click', () => {
+      if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+        refreshOpenExternalCodexSession({ forceBottom: false });
+      }
+    });
+  }
 
   elModalForceWt.addEventListener('change', () => {
     if (elModalForceWt.checked && !elModalRemoveWt.checked) {
@@ -14798,6 +15855,9 @@
   });
 
   function handleChatInputKeydown(e) {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      return;
+    }
     if (isImeComposing || e.isComposing || e.keyCode === 229) {
       return;
     }
@@ -16889,8 +17949,8 @@
     const tgtVer = st.targetVersion ? `v${st.targetVersion}` : '';
     elModalThread.textContent =
       curVer && tgtVer && curVer !== tgtVer
-        ? `${st.displayName || 'Project Threads'}: ${curVer} -> ${tgtVer}`
-        : `${st.displayName || 'Project Threads'} (${targetChannel})`;
+        ? `${st.displayName || 'APT'}: ${curVer} -> ${tgtVer}`
+        : `${st.displayName || 'APT'} (${targetChannel})`;
 
     const pills = [];
     pills.push(
@@ -16924,6 +17984,290 @@
     syncModalConfirmButton();
     elModalBackdrop.hidden = false;
     elModalConfirm.focus();
+  }
+
+  // ---------- Dual-Install Guard & Legacy Migration Transition ----------
+  let boardConflictCollapsed = false;
+  let lastBoardConflictKey = '';
+  let migrationDismissInFlight = false;
+
+  function getInstallGuardSnapshot() {
+    return (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null;
+  }
+
+  function renderBoardConflictNotice() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const pill = document.getElementById('btn-board-conflict-pill');
+    const pillLabel = document.getElementById('lbl-board-conflict-pill');
+    const banner = document.getElementById('board-conflict-banner');
+    const titleEl = document.getElementById('board-conflict-title');
+    const descEl = document.getElementById('board-conflict-desc');
+    const inspectBtn = document.getElementById('btn-board-conflict-settings');
+    const collapseBtn = document.getElementById('btn-board-conflict-collapse');
+    const guard = getInstallGuardSnapshot();
+    const t = L();
+
+    const active = Boolean(
+      supportsDualInstallGuard() && guard && guard.status === 'dual_install' && guard.hasConflict,
+    );
+    if (!active) {
+      lastBoardConflictKey = '';
+      boardConflictCollapsed = false;
+      if (banner) {
+        banner.hidden = true;
+        banner.classList?.remove?.('is-critical', 'is-warning');
+      }
+      if (pill) {
+        pill.hidden = true;
+        pill.classList?.remove?.('is-critical', 'is-warning');
+      }
+      if (titleEl) titleEl.textContent = '';
+      if (descEl) descEl.textContent = '';
+      return;
+    }
+
+    const guardKey = String(
+      guard.fingerprint || `${guard.status}:${guard.severity}:${(guard.conflicts || []).length}`,
+    );
+    if (guardKey !== lastBoardConflictKey) {
+      lastBoardConflictKey = guardKey;
+      boardConflictCollapsed = false;
+    }
+
+    const isWarning = guard.severity === 'warning';
+    if (pillLabel) pillLabel.textContent = t.boardConflictPillLabel;
+    if (pill) {
+      pill.hidden = !boardConflictCollapsed;
+      pill.classList?.toggle?.('is-warning', isWarning);
+      pill.classList?.toggle?.('is-critical', !isWarning);
+      pill.title = t.boardConflictPillTip;
+      pill.setAttribute?.('aria-label', t.boardConflictPillTip);
+      pill.setAttribute?.('aria-expanded', boardConflictCollapsed ? 'false' : 'true');
+    }
+    if (titleEl) titleEl.textContent = t.boardConflictBannerTitle(guard);
+    if (descEl) descEl.textContent = t.boardConflictBannerDesc(guard);
+    if (inspectBtn) inspectBtn.textContent = t.boardConflictInspectBtn;
+    if (collapseBtn) {
+      collapseBtn.title = t.boardConflictCollapseTip;
+      collapseBtn.setAttribute?.('aria-label', t.boardConflictCollapseTip);
+    }
+    if (banner) {
+      banner.hidden = boardConflictCollapsed;
+      banner.classList?.toggle?.('is-warning', isWarning);
+      banner.classList?.toggle?.('is-critical', !isWarning);
+    }
+  }
+
+  function renderInstallGuardSettingsCard() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const card = document.getElementById('settings-install-guard-card');
+    if (!card) return;
+    const guard = getInstallGuardSnapshot();
+    const shouldShow = Boolean(
+      supportsDualInstallGuard() &&
+        guard &&
+        (guard.status === 'dual_install' || guard.status === 'legacy_dir_inplace'),
+    );
+    if (!shouldShow) {
+      card.hidden = true;
+      card.classList?.remove?.('is-critical', 'is-warning', 'is-info');
+      card.innerHTML = '';
+      return;
+    }
+
+    const t = L();
+    const toneClass =
+      guard.status === 'legacy_dir_inplace'
+        ? 'is-info'
+        : guard.severity === 'warning'
+          ? 'is-warning'
+          : 'is-critical';
+    const badgeText =
+      guard.status === 'legacy_dir_inplace'
+        ? t.installGuardBadgeInfo
+        : guard.severity === 'warning'
+          ? t.installGuardBadgeWarning
+          : t.installGuardBadgeCritical;
+    const descText =
+      guard.status === 'legacy_dir_inplace' ? t.installGuardInplaceDesc : t.installGuardDualDesc;
+    const installs = Array.isArray(guard.installs) ? guard.installs : [];
+
+    const rowsHtml = installs
+      .map((item) => {
+        const enabledLabel =
+          item.enabled === true
+            ? t.installGuardTagEnabled
+            : item.enabled === false
+              ? t.installGuardTagDisabled
+              : t.installGuardTagUnknown;
+        const showCmd = Boolean(
+          guard.status === 'dual_install' && !item.isCurrent && item.removeCommand,
+        );
+        const cmdBlock = showCmd
+          ? `<div class="install-guard-cmd-row">` +
+            `<code class="install-guard-cmd-code">${esc(item.removeCommand)}</code>` +
+            `<button type="button" class="ghost btn-xs" data-copy-install-cmd="${esc(item.removeCommand)}">${esc(t.installGuardCopyCmdBtn)}</button>` +
+            `</div>`
+          : '';
+        return (
+          `<div class="install-guard-item">` +
+          `<div class="install-guard-item-hdr">` +
+          `<span class="install-guard-path">${esc(item.dirPath || item.dirName || '')}</span>` +
+          `<span class="install-guard-tags">` +
+          (item.isCurrent ? `<span class="install-guard-tag">${esc(t.installGuardTagCurrent)}</span>` : '') +
+          (item.version ? `<span class="install-guard-tag">v${esc(item.version)}</span>` : '') +
+          `<span class="install-guard-tag">${esc(enabledLabel)}</span>` +
+          `</span>` +
+          `</div>` +
+          cmdBlock +
+          `</div>`
+        );
+      })
+      .join('');
+
+    card.classList?.remove?.('is-critical', 'is-warning', 'is-info');
+    card.classList?.add?.(toneClass);
+    card.innerHTML =
+      `<div class="install-guard-head">` +
+      `<span class="install-guard-title">${esc(t.installGuardCardTitle(guard))}</span>` +
+      `<span class="install-guard-badge ${toneClass}">${esc(badgeText)}</span>` +
+      `</div>` +
+      `<p class="install-guard-desc">${esc(descText)}</p>` +
+      `<div class="install-guard-list">${rowsHtml}</div>`;
+    card.hidden = false;
+  }
+
+  function renderMigrationTransitionBanner(snap) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const banner = document.getElementById('migration-transition-banner');
+    if (!banner) return;
+    const notice = snap?.migrationNotice;
+    if (!supportsMigrationTransitionNotice() || !notice || !notice.visible) {
+      banner.hidden = true;
+      return;
+    }
+    const t = L();
+    const titleEl = document.getElementById('lbl-mig-title');
+    const descEl = document.getElementById('lbl-mig-desc');
+    const rebindBtn = document.getElementById('btn-mig-rebind');
+    const dismissBtn = document.getElementById('btn-mig-dismiss');
+    if (titleEl) titleEl.textContent = t.migrationNoticeTitle;
+    if (descEl) descEl.textContent = t.migrationNoticeDesc;
+    if (rebindBtn) rebindBtn.textContent = t.migrationSwitchBtn;
+    if (dismissBtn) {
+      dismissBtn.textContent = t.migrationDismissBtn;
+      dismissBtn.disabled = migrationDismissInFlight;
+    }
+    banner.hidden = false;
+  }
+
+  async function dismissMigrationTransitionNotice(triggerBtn = null) {
+    if (migrationDismissInFlight) return;
+    const t = L();
+    if (!supportsMigrationTransitionNotice()) {
+      if (typeof flashToast === 'function') {
+        flashToast(t.migrationDismissUnsupportedErr, 'err', 3600);
+      }
+      return;
+    }
+    if (!lastSnap || lastSnapScopeEpoch !== scopeEpoch || !lastSnap.scopeKey) {
+      if (typeof flashToast === 'function') {
+        flashToast(t.migrationDismissErr, 'err', 3000);
+      }
+      return;
+    }
+    const reqEpoch = scopeEpoch;
+    migrationDismissInFlight = true;
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      const payload = buildScopePayload({
+        scopeKey: lastSnap.scopeKey,
+        coordinatorId: lastSnap.coordinator?.conversationId || '',
+      });
+      const res = await postApi(
+        '/api/migration_notice_dismiss',
+        '/api/migration_notice_dismiss_get',
+        payload,
+        { timeoutMs: 0, allowGetFallback: false },
+      );
+      if (!res || res.ok === false || res.action !== 'migration_notice_dismiss') {
+        throw new Error(res?.error || t.migrationDismissErr);
+      }
+      if (reqEpoch === scopeEpoch && lastSnap) {
+        lastSnap = {
+          ...lastSnap,
+          migrationNotice: res.migrationNotice || { visible: false, dismissed: true },
+        };
+        lastBoardKey = '';
+        renderBoard(lastSnap);
+      }
+    } catch (err) {
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      if (typeof flashToast === 'function') {
+        flashToast(err?.message || t.migrationDismissErr, 'err', 3600);
+      }
+    } finally {
+      migrationDismissInFlight = false;
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  const elBtnConflictPillInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-board-conflict-pill') : null;
+  if (elBtnConflictPillInit) {
+    elBtnConflictPillInit.addEventListener('click', () => {
+      boardConflictCollapsed = false;
+      renderBoardConflictNotice();
+    });
+  }
+  const elBtnConflictCollapseInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-board-conflict-collapse') : null;
+  if (elBtnConflictCollapseInit) {
+    elBtnConflictCollapseInit.addEventListener('click', () => {
+      boardConflictCollapsed = true;
+      renderBoardConflictNotice();
+    });
+  }
+  const elBtnConflictInspectInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-board-conflict-settings') : null;
+  if (elBtnConflictInspectInit) {
+    elBtnConflictInspectInit.addEventListener('click', () => {
+      if (typeof openSettingsScreen === 'function') openSettingsScreen();
+      document.getElementById('settings-install-guard-card')?.scrollIntoView?.({
+        block: 'start',
+        behavior: 'smooth',
+      });
+    });
+  }
+  const elInstallGuardCardInit =
+    typeof document !== 'undefined' ? document.getElementById('settings-install-guard-card') : null;
+  if (elInstallGuardCardInit) {
+    elInstallGuardCardInit.addEventListener('click', (ev) => {
+      const copyBtn = ev.target?.closest?.('[data-copy-install-cmd]');
+      if (!copyBtn) return;
+      const cmd = copyBtn.getAttribute('data-copy-install-cmd') || '';
+      if (cmd && typeof copyText === 'function') {
+        copyText(cmd, L().installGuardCopiedToast);
+      }
+    });
+  }
+  const elBtnMigRebindInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-mig-rebind') : null;
+  if (elBtnMigRebindInit) {
+    elBtnMigRebindInit.addEventListener('click', (ev) => {
+      if (typeof openRebindCoordinatorModal === 'function') {
+        openRebindCoordinatorModal(ev.currentTarget);
+      }
+    });
+  }
+  const elBtnMigDismissInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-mig-dismiss') : null;
+  if (elBtnMigDismissInit) {
+    elBtnMigDismissInit.addEventListener('click', (ev) => {
+      dismissMigrationTransitionNotice(ev.currentTarget);
+    });
   }
 
   if (elBtnChannelStable) {

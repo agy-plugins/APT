@@ -309,7 +309,7 @@ test('syncThreads and getThreadMessages resolve live models, mid-thread switches
   const tempRoot = mkdtempSync(join(tmpdir(), 'pt-thr004-'));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const prevEnv = {

@@ -1,5 +1,5 @@
 {
-  "project-threads-lifecycle": {
+  "apt-lifecycle": {
     "enabled": true,
     "PreInvocation": [
       {

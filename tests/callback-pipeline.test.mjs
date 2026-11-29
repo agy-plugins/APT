@@ -29,7 +29,7 @@ function createTempAntigravityEnv(t, prefix = 'pt-cb-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = [
@@ -543,7 +543,7 @@ test('resolveLsEndpoint falls back to live daemon/hub_*.json when ls-endpoint.js
 
 test('hooks.json and hook runner scripts satisfy cross-platform invocation and line-ending requirements', () => {
   const hooks = JSON.parse(readFileSync(new URL('../hooks.json', import.meta.url), 'utf8'));
-  const lifecycle = hooks['project-threads-lifecycle'];
+  const lifecycle = hooks['apt-lifecycle'];
   assert.equal(lifecycle.enabled, true);
   assert.equal(lifecycle.PreInvocation[0].timeout, 5);
   assert.equal(lifecycle.PreToolUse[0].hooks[0].timeout, 5);

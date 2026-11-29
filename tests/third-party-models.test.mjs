@@ -531,7 +531,7 @@ test('Issue #21 P1 + P2: placeholder enums never misdisplay as Gemini Pro, and U
   const tempRoot = createTempSandbox(t, 'pt-ph-dot-');
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'agy-lab');
-  mkdirSync(join(appDataDir, 'project-threads'), { recursive: true });
+  mkdirSync(join(appDataDir, 'apt'), { recursive: true });
   process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
   process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
 
@@ -827,7 +827,7 @@ test('Issue #21 P1: hasKnownModelConflict and offline resolveInheritedCoordinato
   const tempRoot = createTempSandbox(t, 'pt-inh-tp-');
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'agy-lab');
-  mkdirSync(join(appDataDir, 'project-threads'), { recursive: true });
+  mkdirSync(join(appDataDir, 'apt'), { recursive: true });
   process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
   process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
 
@@ -911,7 +911,7 @@ test('Issue #21 P1: isModelRejectionError & CreateConversation fallback preserve
   const tempRoot = createTempSandbox(t, 'pt-disp-tp-');
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'agy-lab');
-  mkdirSync(join(appDataDir, 'project-threads'), { recursive: true });
+  mkdirSync(join(appDataDir, 'apt'), { recursive: true });
   process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
   process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
 
@@ -1273,7 +1273,7 @@ test('Issue #21 P2: pure-slug models (without MODEL_* enum, uppercase/slash/colo
   const tempRoot = createTempSandbox(t, 'pt-slug-e2e-');
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'agy-lab');
-  mkdirSync(join(appDataDir, 'project-threads'), { recursive: true });
+  mkdirSync(join(appDataDir, 'apt'), { recursive: true });
   process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
   process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
 

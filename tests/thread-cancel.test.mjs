@@ -55,7 +55,7 @@ function createTempEnv(t, prefix = 'pt-thread-cancel-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = [
@@ -834,7 +834,7 @@ test('Issue #20 callback safety: manual cancel suppresses false [THREAD_COMPLETI
     },
   );
   assert.equal(preHookRes.status, 0);
-  assert.equal(preHookRes.stdout.includes('[Project Threads Update]'), false);
+  assert.equal(preHookRes.stdout.includes('[APT Update]'), false);
 
   await syncThreads({ workspacePath: repoDir, backgroundSideEffects: false });
   assert.equal(existsSync(sendLog), false, 'Canceled turn must never dispatch [THREAD_COMPLETION_SYNC]');
@@ -897,12 +897,12 @@ test('Issue #20 Sidecar API & Frontend UI: rev 9, thread_cancel capability, clic
   const indexHtml = readFileSync(join(REPO_ROOT, 'sidecars/threads/index.html'), 'utf8');
   const themeCss = readFileSync(join(REPO_ROOT, 'sidecars/threads/theme.css'), 'utf8');
 
-  // 1. Server API revision 14 & capability wiring
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  // 1. Server API revision 17 & capability wiring
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(mainMjs, /['"]thread_cancel['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/thread_cancel['"],\s*handleThreadCancel\)/);
   assert.match(mainMjs, /handleThreadCancel[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(appJs, /function\s+supportsThreadCancel\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]thread_cancel['"]\)/);
   assert.match(
@@ -1017,12 +1017,12 @@ process.exit(0);
   assert.equal(routeResult.resOk.ok, true, JSON.stringify(routeResult.resOk));
   assert.equal(routeResult.resOk.action, 'cancel');
   assert.equal(routeResult.resOk.canceled, true);
-  assert.equal(routeResult.resOk.serverInfo.apiRevision, 15);
+  assert.equal(routeResult.resOk.serverInfo.apiRevision, 17);
   assert.equal(routeResult.resOk.serverInfo.capabilities.includes('thread_cancel'), true);
   assert.equal(routeResult.resErr.ok, false);
   assert.equal(routeResult.resErr.action, 'cancel');
   assert.match(routeResult.resErr.error, /Project scope is required/);
-  assert.equal(routeResult.resErr.serverInfo.apiRevision, 15);
+  assert.equal(routeResult.resErr.serverInfo.apiRevision, 17);
 
   // 3. Frontend VM harness: button state, click vs Enter isolation, capability check, write safety, #thread-toast 3-way routing
   const i18nStart = appJs.indexOf('const I18N = {');
@@ -1158,7 +1158,7 @@ process.exit(0);
         alreadyIdle: false,
         locale: 'zh-CN',
         serverInfo: {
-          apiRevision: 15,
+          apiRevision: 16,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel'],
           versionDrifted: false,
         },
@@ -1329,7 +1329,7 @@ process.exit(0);
         ok: true,
         action: 'send',
         serverInfo: {
-          apiRevision: 15,
+          apiRevision: 16,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
           versionDrifted: false,
         },
@@ -1368,7 +1368,7 @@ process.exit(0);
               alreadyIdle: false,
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 15,
+                apiRevision: 16,
                 capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel'],
                 versionDrifted: false,
               },
@@ -1416,7 +1416,7 @@ process.exit(0);
         ok: true,
         action: 'wrong_action',
         serverInfo: {
-          apiRevision: 15,
+          apiRevision: 16,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel'],
           versionDrifted: false,
         },
@@ -1491,7 +1491,7 @@ process.exit(0);
               alreadyIdle: false,
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 15,
+                apiRevision: 16,
                 capabilities: ['thread_cancel'],
                 versionDrifted: false,
               },
@@ -1552,7 +1552,7 @@ process.exit(0);
               alreadyIdle: false,
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 15,
+                apiRevision: 16,
                 capabilities: ['thread_cancel'],
                 versionDrifted: false,
               },
@@ -1722,7 +1722,7 @@ test('5. P0-1: saveRegistry merge uses monotonic cancelClearedAt tombstone and n
 
   // Simulate another writer flushing a stale disk snapshot with canceledAt=t0 & no cancelClearedAt,
   // then saving our resumed memReg (with stale updatedAt < t0): cancelClearedAt must win cleanly!
-  const regPath = join(tempRoot, '.gemini', 'antigravity', 'project-threads', 'registry.json');
+  const regPath = join(tempRoot, '.gemini', 'antigravity', 'apt', 'registry.json');
   const staleDisk = loadRegistry();
   staleDisk.threads['pt-p01-thr-001'].canceledAt = t0;
   staleDisk.threads['pt-p01-thr-001'].canceledStepIndex = 1;
@@ -1901,7 +1901,7 @@ test('6. P0-2: Native sidebar resumption lifts cancel suppression across Stop, P
     conversationId: 'coord-p0-2',
     lastUserInput: 'Any updates?',
   });
-  assert.match(preHookRes.stdout, /\[Project Threads Update\]/);
+  assert.match(preHookRes.stdout, /\[APT Update\]/);
   assert.match(preHookRes.stdout, /thr-001/);
   const afterPreHook = loadRegistry().threads['pt-p02-thr-001'];
   assert.equal(afterPreHook.canceledAt, undefined);

@@ -22,7 +22,7 @@ function makeEnv(prefix = 'pt-codex-integ-') {
   const root = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   const brainDir = join(appDataDir, 'brain');
   const repoDir = join(root, 'repo');
   mkdirSync(stateDir, { recursive: true });
@@ -297,9 +297,9 @@ test('v1.3.0 Codex Integration (#27+#18+#19+#25+#28): rev 15, 20 capabilities, d
 
   const out = JSON.parse(stdout.trim());
 
-  // rev 15 + all 20 capabilities
-  assert.equal(out.beforeCompact.serverInfo?.apiRevision, 15);
-  assert.equal(out.beforeCompact.serverInfo?.capabilities?.length, 20);
+  // rev 17 + all 23 capabilities
+  assert.equal(out.beforeCompact.serverInfo?.apiRevision, 17);
+  assert.equal(out.beforeCompact.serverInfo?.capabilities?.length, 23);
   for (const cap of [
     'slash_commands',
     'version_drift_details',
@@ -307,6 +307,9 @@ test('v1.3.0 Codex Integration (#27+#18+#19+#25+#28): rev 15, 20 capabilities, d
     'batch_archive_worktrees',
     'legacy_topic_split',
     'codex_engine',
+    'external_codex_sessions',
+    'dual_install_guard',
+    'migration_transition_notice',
   ]) {
     assert.ok(
       out.beforeCompact.serverInfo?.capabilities?.includes(cap),

@@ -48,7 +48,7 @@ function createTempEnv(t, prefix = 'pt-rebind-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = [
@@ -982,7 +982,7 @@ test('P1-2 & P0-1 hook-handler PreInvocation: blocks /coord hijack in retired se
   const updateMsg = newTurn1.injectSteps[1].systemMessage.systemMessage;
   assert.match(updateMsg, /thr-051/);
   assert.doesNotMatch(updateMsg, /thr-050/);
-  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 18);
+  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 19);
 
   // 6. Rebinding again to conv-hook-third updates retirement notice for conv-hook-old
   await rebindCoordinator({ workspacePath: repoA, newCoordinatorId: 'conv-hook-third' });
@@ -1300,7 +1300,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   // 1. Backend routes, API revision/capabilities, & hook-handler lock discipline
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/rebind_coordinator['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/coordinator_candidates['"]/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(mainMjs, /['"]rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]coordinator_candidates['"]/);
   assert.match(mainMjs, /['"]review_model['"]/);
@@ -1310,13 +1310,13 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
   assert.match(mainMjs, /handleRebindCoordinator[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /handleCoordinatorCandidates[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(appJs, /fetchJsonWithTimeout\(\s*`\/api\/coordinator_candidates\?\$\{qs\}`/);
   assert.match(
     appJs,
     /postApi\(\s*['"]\/api\/rebind_coordinator['"][\s\S]*?allowGetFallback:\s*false/,
   );
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
   assert.doesNotMatch(hookMjs, /\bsaveRegistry\b/, 'hook-handler must use mutateRegistry exclusively');
 
   // 2. HTML structure & message event source validation

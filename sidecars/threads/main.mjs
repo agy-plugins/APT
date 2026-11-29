@@ -4,7 +4,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
-import { getCascadeModelCatalog, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
+import { getAppDataDir, getCascadeModelCatalog, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import {
+  dismissMigrationNotice,
+  getLastMigrationError,
+  getMigrationNoticeState,
+} from '../../lib/migration.mjs';
 import {
   applyPluginUpdate,
   checkPluginUpdate,
@@ -19,21 +25,27 @@ import {
 } from '../../lib/watchdog.mjs';
 import {
   archiveThread,
+  assertNotRetiredCoordinator,
   cancelThread,
   cleanupThreadWorktree,
   CODEX_INSTALL_COMMAND,
   CODEX_LOGIN_COMMAND,
   dispatchThread,
   executeDecisionAction,
+  finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
+  getExternalCodexSessionDetail,
   getThreadMessages,
   initCoordinator,
   installCodexFromScope,
   listCoordinatorCandidates,
+  listExternalCodexSessions,
   listScopedSlashCommands,
+  loadRegistry,
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
+  parseAndValidateRawScopeInputs,
   probeCodexEnvironment,
   readMemoryTopic,
   readProjectMemory,
@@ -55,12 +67,14 @@ const HERE = dirname(THIS_FILE);
 const DEFAULT_PLUGIN_ROOT = resolve(HERE, '..', '..');
 
 function resolvePluginRoot() {
-  const override = String(process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim();
+  const override = String(
+    process.env.APT_PLUGIN_ROOT || process.env.PROJECT_THREADS_PLUGIN_ROOT || '',
+  ).trim();
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 15;
+const SERVER_API_REVISION = 17;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -82,13 +96,58 @@ const SERVER_CAPABILITIES = [
   'compact_state_payload',
   'batch_archive_worktrees',
   'codex_engine',
+  'external_codex_sessions',
+  'dual_install_guard',
+  'migration_transition_notice',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
 
 resolveLsEndpoint();
 
-const RAW_DRIFT_THROTTLE = String(process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS || '').trim();
+const INSTALL_GUARD_THROTTLE_MS = 5000;
+let installGuardCache = { checkedAt: 0, value: null };
+
+function getInstallGuardCached({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && installGuardCache.value && now - installGuardCache.checkedAt < INSTALL_GUARD_THROTTLE_MS) {
+    return installGuardCache.value;
+  }
+  try {
+    const guard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
+    installGuardCache = { checkedAt: now, value: guard };
+    return guard;
+  } catch {
+    return (
+      installGuardCache.value || {
+        status: 'clean',
+        hasConflict: false,
+        severity: 'none',
+        installs: [],
+        conflicts: [],
+        fingerprint: '',
+      }
+    );
+  }
+}
+
+try {
+  const initialGuard = getInstallGuardCached({ force: true });
+  if (initialGuard?.hasConflict) {
+    const conflictSummary = (initialGuard.conflicts || [])
+      .map((c) => `${c.dirPath} (enabled=${c.enabled})`)
+      .join(', ');
+    process.stderr.write(
+      `[apt sidecar] WARNING: Duplicate APT / project-threads plugin install detected (${initialGuard.severity}): ${conflictSummary}\n`,
+    );
+  }
+} catch {
+  // Non-fatal startup guard check
+}
+
+const RAW_DRIFT_THROTTLE = String(
+  process.env.APT_DRIFT_THROTTLE_MS ?? process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS ?? '',
+).trim();
 const DRIFT_THROTTLE_MS =
   RAW_DRIFT_THROTTLE !== '' && Number.isFinite(Number(RAW_DRIFT_THROTTLE))
     ? Math.max(0, Number(RAW_DRIFT_THROTTLE))
@@ -116,7 +175,10 @@ execFile(
 
 function buildServerInfo(opts = {}) {
   const force = Boolean(opts?.force || opts?.forceDriftCheck);
+  const forceInstallGuard = Boolean(opts?.force || opts?.forceInstallGuard || opts?.forceDriftCheck);
   const drift = driftMonitor.check({ force });
+  const installGuard = getInstallGuardCached({ force: forceInstallGuard });
+  const migrationError = getLastMigrationError(getAppDataDir());
   const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
   const versionDrifted = Boolean(drift.drifted || applied);
   const branchTransition =
@@ -149,6 +211,8 @@ function buildServerInfo(opts = {}) {
     driftSummary,
     diskFingerprint: drift.diskFingerprint,
     appliedUpdate: applied,
+    installGuard,
+    migrationError,
   };
 }
 
@@ -179,7 +243,7 @@ function buildClientBootMetaPayload() {
 }
 
 function renderIndexHtml() {
-  const rawHtml = readStaticAsset('index.html', '<!doctype html><title>Project Threads</title>');
+  const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
   const bootJson = JSON.stringify(buildClientBootMetaPayload());
   const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
   if (/<\/head>/i.test(rawHtml)) {
@@ -276,7 +340,12 @@ app.api(
           allWorkspaces,
           backgroundSideEffects: true,
         });
-        return { ...snap, serverInfo: buildServerInfo() };
+        const migrationNotice = getMigrationNoticeState({
+          appDataDir: getAppDataDir(),
+          scopeKey: snap?.scopeKey || '',
+          coordinatorId: snap?.coordinator?.conversationId || '',
+        });
+        return { ...snap, migrationNotice, serverInfo: buildServerInfo() };
       } catch (err) {
         return {
           error: 'sync_failed',
@@ -860,18 +929,66 @@ async function handleSettings(data = {}) {
       scopeLabel: effective.scopeLabel || '',
       coordinatorModelDisplayName: effective.coordinatorModelDisplayName || '',
       coordinatorModel: effective.coordinatorModel || '',
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   } catch (err) {
     return {
       ok: false,
       error: err.message,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   }
 }
 registerDualApi('/api/settings', handleSettings);
+
+async function handleMigrationNoticeDismiss(data = {}) {
+  try {
+    const rawInputs = parseAndValidateRawScopeInputs(data, 'migration notice dismiss');
+    const reg = loadRegistry({ bypassCache: true });
+    assertNotRetiredCoordinator(reg, {
+      coordinatorId: rawInputs.rawCoordId,
+      conversationId: rawInputs.rawConvId,
+    });
+
+    const initialScope = await resolveProjectScope({
+      workspacePath: rawInputs.rawWsPath,
+      conversationId: rawInputs.rawConvId || rawInputs.rawCoordId,
+      coordinatorId: rawInputs.rawCoordId,
+      projectId: rawInputs.rawProjId,
+      reg,
+    });
+
+    const auth = await finalizeAuthorizedCoordinatorScope({
+      reg,
+      scope: initialScope,
+      ...rawInputs,
+      actionLabel: 'migration notice dismiss',
+    });
+
+    const res = dismissMigrationNotice({
+      appDataDir: getAppDataDir(),
+      scopeKey: auth.scopeKey,
+      coordinatorId: auth.registeredCoordId,
+      dismissAll: false,
+    });
+    return {
+      ...res,
+      action: 'migration_notice_dismiss',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'migration_notice_dismiss',
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
 
 async function handleSaveSettings(data = {}) {
   try {
@@ -946,6 +1063,61 @@ async function handleCodexInstall(data = {}) {
   }
 }
 app.api('/api/codex_install', handleCodexInstall, 'POST');
+
+async function handleExternalCodexSessions(data = {}) {
+  try {
+    const res = listExternalCodexSessions({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      refresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 500,
+      error: err?.message || 'Failed to discover external Codex sessions.',
+      sessions: [],
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_sessions', handleExternalCodexSessions, 'GET');
+
+async function handleExternalCodexSessionDetail(data = {}) {
+  try {
+    const res = getExternalCodexSessionDetail({
+      sessionId: data.sessionId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 500,
+      error: err?.message || 'Failed to load external Codex session detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_session_detail', handleExternalCodexSessionDetail, 'GET');
 
 async function handleWatchdogStatus(data = {}) {
   try {

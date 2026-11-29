@@ -74,7 +74,7 @@ function createTempEnv(t, prefix = 'pt-dec040-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = [
@@ -817,12 +817,12 @@ test('v1.2.0 polish: trilingual READMEs align on thr-NNN, v18, and synced versio
     mcpServerMjs.includes(`version: '${pluginJson.version}'`),
     'mcp/server.mjs SERVER_INFO.version must match plugin.json',
   );
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(
     storeMjs,
@@ -835,10 +835,11 @@ test('v1.2.0 polish: trilingual READMEs align on thr-NNN, v18, and synced versio
     const detailsIdx = lines.findIndex((l) => l.trim().startsWith('<details>'));
     assert.ok(detailsIdx > 0 && detailsIdx <= 70, `${name} above-the-fold must stay <= 70 lines (got ${detailsIdx})`);
     assert.ok(content.includes(badgeSegment), `${name} must match plugin.json version badge (${badgeSegment})`);
-    assert.equal(content.includes('v17'), false, `${name} must not have leftover v17 protocol references`);
+    assert.equal(content.includes('v18'), false, `${name} must not have leftover v18 protocol references`);
     assert.equal(content.includes('thr-xxx'), false, `${name} must not have leftover thr-xxx references`);
     assert.ok(content.includes('thr-NNN'), `${name} must reference unified thr-NNN IDs`);
-    assert.ok(content.includes('v18'), `${name} must reference v18 protocol`);
+    assert.ok(content.includes('v19'), `${name} must reference v19 protocol`);
+    assert.equal(content.includes('Claude Projects-style'), false, `${name} must not contain Claude Projects-style`);
     assert.equal(content.includes('\u00B7'), false, `${name} must not contain U+00B7 middle dot`);
   }
 
