@@ -1,3 +1,5 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
   addDecision,
@@ -15,9 +17,25 @@ import {
   syncThreads,
   updateProjectMemory,
 } from '../lib/store.mjs';
+import { createDriftMonitor, formatChangedFilesPreview } from '../lib/version-drift.mjs';
 
 // Warm endpoint cache if env vars are present
 resolveLsEndpoint();
+
+const THIS_FILE = fileURLToPath(import.meta.url);
+const PLUGIN_ROOT = String(process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim() || resolve(dirname(THIS_FILE), '..');
+const driftMonitor = createDriftMonitor({ pluginRoot: PLUGIN_ROOT, throttleMs: 0 });
+let lastNotifiedDriftFingerprint = '';
+
+const DRIFT_NOTICE_TOOLS = new Set([
+  'init_project_coordinator',
+  'dispatch_thread',
+  'list_threads',
+  'send_thread_message',
+  'archive_thread',
+  'manage_decisions',
+  'update_project_memory',
+]);
 
 const SERVER_INFO = {
   name: 'project-threads-coordinator',
@@ -913,6 +931,72 @@ async function handleToolCall(name, args = {}) {
   }
 }
 
+function formatMcpDriftNotice(drift) {
+  const versionPart =
+    drift.startedVersion && drift.diskVersion && drift.startedVersion !== drift.diskVersion
+      ? `started v${drift.startedVersion} -> disk v${drift.diskVersion}`
+      : drift.diskVersion
+        ? `v${drift.diskVersion}`
+        : 'disk files updated';
+  const filesPreview = formatChangedFilesPreview(drift.changedFiles, 3);
+  const filesPart = filesPreview ? `; changed: ${filesPreview}` : '';
+  return (
+    `> **Plugin Version Drift — Reload Required**: This MCP coordinator process is running cached startup code (${versionPart}${filesPart}). ` +
+    'Cached `dispatchThread()` / `buildWorkerPrompt()` logic may still be active. ' +
+    'Toggle `project-threads` off and back on in Plugin Manager or reload the Antigravity window to apply the update.'
+  );
+}
+
+function maybeAttachDriftNotice(toolName, result) {
+  if (!result || result.isError || !DRIFT_NOTICE_TOOLS.has(toolName)) {
+    return result;
+  }
+  const drift = driftMonitor.check();
+  if (!drift.drifted) {
+    lastNotifiedDriftFingerprint = '';
+    return result;
+  }
+  if (drift.diskFingerprint === lastNotifiedDriftFingerprint) {
+    return result;
+  }
+  lastNotifiedDriftFingerprint = drift.diskFingerprint;
+  const noticeText = formatMcpDriftNotice(drift);
+  const prevContent = Array.isArray(result.content) ? result.content : [];
+  const nextContent = prevContent.length
+    ? prevContent.map((item, idx) =>
+        idx === prevContent.length - 1 && item?.type === 'text'
+          ? { ...item, text: `${item.text}\n\n${noticeText}` }
+          : item,
+      )
+    : [{ type: 'text', text: noticeText }];
+  if (prevContent.length > 0 && prevContent[prevContent.length - 1]?.type !== 'text') {
+    nextContent.push({ type: 'text', text: noticeText });
+  }
+  const nextStructured =
+    result.structuredContent &&
+    typeof result.structuredContent === 'object' &&
+    !Array.isArray(result.structuredContent)
+      ? {
+          ...result.structuredContent,
+          pluginDriftNotice: {
+            drifted: true,
+            startedVersion: drift.startedVersion,
+            diskVersion: drift.diskVersion,
+            driftReason: drift.driftReason,
+            changedFiles: drift.changedFiles,
+            driftSummary: drift.driftSummary,
+            diskFingerprint: drift.diskFingerprint,
+            message: noticeText,
+          },
+        }
+      : result.structuredContent;
+  return {
+    ...result,
+    content: nextContent,
+    ...(nextStructured !== undefined ? { structuredContent: nextStructured } : {}),
+  };
+}
+
 function sendJson(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
@@ -953,7 +1037,8 @@ async function dispatchRpc(msg) {
     }
 
     if (method === 'tools/call') {
-      const toolResult = await handleToolCall(params?.name, params?.arguments || {});
+      const rawResult = await handleToolCall(params?.name, params?.arguments || {});
+      const toolResult = maybeAttachDriftNotice(params?.name, rawResult);
       sendJson({ jsonrpc: '2.0', id, result: toolResult });
       return;
     }

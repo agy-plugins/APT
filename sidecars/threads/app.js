@@ -4,7 +4,7 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 10;
+  const EXPECTED_SERVER_API_REVISION = 11;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
   const HOST_MAIN_WINDOW_COMMAND_NAMES = new Set([
@@ -373,7 +373,39 @@
       settingsTitle: 'Settings',
       settingsTipWithUpdate: (ver) =>
         ver ? `Settings — Update available (v${ver})` : 'Settings — Update available',
-      settingsTipReloadRequired: 'Settings — Reload plugin to take effect',
+      settingsTipReloadRequired: 'Settings — Reload plugin to apply updates',
+      boardDriftPillLabel: 'Reload',
+      boardDriftPillTip: 'Plugin updated on disk. Click to expand reload instructions.',
+      boardDriftDetailsBtn: 'Details',
+      boardDriftCollapseTip: 'Collapse to header badge',
+      boardDriftBannerTitle: (mismatch, appliedVer) =>
+        appliedVer
+          ? `Updated to v${appliedVer} — reload required`
+          : mismatch?.kind === 'stale_backend'
+            ? 'Sidecar backend outdated — reload required'
+            : 'Plugin files updated — reload required',
+      boardDriftBannerDesc: (mismatch) => {
+        const parts = [];
+        if (
+          mismatch?.startedVersion &&
+          mismatch?.diskVersion &&
+          mismatch.startedVersion !== mismatch.diskVersion
+        ) {
+          parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        const files = Array.isArray(mismatch?.changedFiles)
+          ? mismatch.changedFiles.filter(Boolean)
+          : [];
+        if (files.length > 0) {
+          const preview =
+            files.slice(0, 2).join(', ') +
+            (files.length > 2 ? ` (+${files.length - 2})` : '');
+          parts.push(preview);
+        }
+        const guide =
+          'Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.';
+        return parts.length > 0 ? `${parts.join('; ')} — ${guide}` : guide;
+      },
       updateHdr: 'Version & Updates',
       updateInstallGit: 'Git Install',
       updateInstallRelease: 'Release Package',
@@ -426,10 +458,22 @@
       updateBadgeReloadRequired: 'Reload required',
       updateChannelMismatchHint:
         'Channel status is unavailable until the outdated sidecar backend process is reloaded.',
-      updateBackendMismatchBanner: (startedVer, diskVer) =>
-        startedVer && diskVer && startedVer !== diskVer
-          ? `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer}). Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`
-          : 'Sidecar backend process is behind the current UI version. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.',
+      updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        const files = Array.isArray(detail?.changedFiles)
+          ? detail.changedFiles.filter(Boolean)
+          : [];
+        const filesPreview =
+          files.length > 0
+            ? ` (${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''})`
+            : '';
+        if (startedVer && diskVer && startedVer !== diskVer) {
+          return `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer})${filesPreview}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+        }
+        if (filesPreview) {
+          return `Core plugin modules updated on disk${filesPreview} while the sidecar backend is still running cached startup code. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+        }
+        return 'Sidecar backend process is behind the current UI version. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+      },
       settingsBack: 'Back',
       settingsScopeGlobal: 'Global',
       settingsScopeProject: 'This Project',
@@ -974,7 +1018,39 @@
       settingsTitle: '设置',
       settingsTipWithUpdate: (ver) =>
         ver ? `设置 — 有新版本可用 (v${ver})` : '设置 — 有新版本可用',
-      settingsTipReloadRequired: '设置 — 请重载插件生效',
+      settingsTipReloadRequired: '设置 — 插件已更新，请重载生效',
+      boardDriftPillLabel: '需重载',
+      boardDriftPillTip: '检测到插件代码已更新，点击展开重载指引',
+      boardDriftDetailsBtn: '查看详情',
+      boardDriftCollapseTip: '收起为顶栏徽章',
+      boardDriftBannerTitle: (mismatch, appliedVer) =>
+        appliedVer
+          ? `已更新至 v${appliedVer}，请重载插件以生效`
+          : mismatch?.kind === 'stale_backend'
+            ? '侧边栏后端版本滞后，请重载插件'
+            : '检测到插件版本漂移，请重载以生效',
+      boardDriftBannerDesc: (mismatch) => {
+        const parts = [];
+        if (
+          mismatch?.startedVersion &&
+          mismatch?.diskVersion &&
+          mismatch.startedVersion !== mismatch.diskVersion
+        ) {
+          parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        const files = Array.isArray(mismatch?.changedFiles)
+          ? mismatch.changedFiles.filter(Boolean)
+          : [];
+        if (files.length > 0) {
+          const preview =
+            files.slice(0, 2).join(', ') +
+            (files.length > 2 ? ` (+${files.length - 2})` : '');
+          parts.push(preview);
+        }
+        const guide =
+          '请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。';
+        return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
+      },
       updateHdr: '版本与更新',
       updateInstallGit: 'Git 安装',
       updateInstallRelease: '发行版安装',
@@ -1027,10 +1103,22 @@
       updateBadgeReloadRequired: '需重载插件',
       updateChannelMismatchHint:
         '后端进程版本滞后，重载插件或窗口前暂无法确认当前渠道状态。',
-      updateBackendMismatchBanner: (startedVer, diskVer) =>
-        startedVer && diskVer && startedVer !== diskVer
-          ? `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`
-          : '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+      updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        const files = Array.isArray(detail?.changedFiles)
+          ? detail.changedFiles.filter(Boolean)
+          : [];
+        const filesPreview =
+          files.length > 0
+            ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
+            : '';
+        if (startedVer && diskVer && startedVer !== diskVer) {
+          return `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）${filesPreview}。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+        }
+        if (filesPreview) {
+          return `检测到磁盘核心模块已更新${filesPreview}，当前常驻后端仍运行启动时旧代码。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+        }
+        return '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+      },
       settingsBack: '返回',
       settingsScopeGlobal: '全局默认',
       settingsScopeProject: '当前项目',
@@ -1575,7 +1663,39 @@
       settingsTitle: '設定',
       settingsTipWithUpdate: (ver) =>
         ver ? `設定 — 有新版本可用 (v${ver})` : '設定 — 有新版本可用',
-      settingsTipReloadRequired: '設定 — 請重新載入外掛生效',
+      settingsTipReloadRequired: '設定 — 外掛已更新，請重新載入生效',
+      boardDriftPillLabel: '需重載',
+      boardDriftPillTip: '偵測到外掛程式碼已更新，點擊展開重載指引',
+      boardDriftDetailsBtn: '查看詳情',
+      boardDriftCollapseTip: '收起為頂欄徽章',
+      boardDriftBannerTitle: (mismatch, appliedVer) =>
+        appliedVer
+          ? `已更新至 v${appliedVer}，請重新載入外掛以生效`
+          : mismatch?.kind === 'stale_backend'
+            ? '側邊欄後端版本滯後，請重新載入外掛'
+            : '偵測到外掛版本漂移，請重新載入以生效',
+      boardDriftBannerDesc: (mismatch) => {
+        const parts = [];
+        if (
+          mismatch?.startedVersion &&
+          mismatch?.diskVersion &&
+          mismatch.startedVersion !== mismatch.diskVersion
+        ) {
+          parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        const files = Array.isArray(mismatch?.changedFiles)
+          ? mismatch.changedFiles.filter(Boolean)
+          : [];
+        if (files.length > 0) {
+          const preview =
+            files.slice(0, 2).join(', ') +
+            (files.length > 2 ? ` (+${files.length - 2})` : '');
+          parts.push(preview);
+        }
+        const guide =
+          '請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。';
+        return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
+      },
       updateHdr: '版本與更新',
       updateInstallGit: 'Git 安裝',
       updateInstallRelease: '發行版安裝',
@@ -1628,10 +1748,22 @@
       updateBadgeReloadRequired: '需重新載入',
       updateChannelMismatchHint:
         '後端程序版本滯後，重新載入外掛或視窗前暫無法確認目前渠道狀態。',
-      updateBackendMismatchBanner: (startedVer, diskVer) =>
-        startedVer && diskVer && startedVer !== diskVer
-          ? `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`
-          : '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+      updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        const files = Array.isArray(detail?.changedFiles)
+          ? detail.changedFiles.filter(Boolean)
+          : [];
+        const filesPreview =
+          files.length > 0
+            ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
+            : '';
+        if (startedVer && diskVer && startedVer !== diskVer) {
+          return `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）${filesPreview}。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+        }
+        if (filesPreview) {
+          return `偵測到磁碟核心模組已更新${filesPreview}，目前常駐後端仍執行啟動時舊程式碼。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+        }
+        return '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+      },
       settingsBack: '返回',
       settingsScopeGlobal: '全域預設',
       settingsScopeProject: '目前專案',
@@ -2030,6 +2162,13 @@
   const elSettingsScreen = document.getElementById('settings-screen');
   const elBtnSettings = document.getElementById('btn-settings');
   const elSettingsUpdateDot = document.getElementById('settings-update-dot');
+  const elBoardDriftPill = document.getElementById('btn-board-drift-pill');
+  const elLblBoardDriftPill = document.getElementById('lbl-board-drift-pill');
+  const elBoardDriftBanner = document.getElementById('board-drift-banner');
+  const elBoardDriftTitle = document.getElementById('board-drift-title');
+  const elBoardDriftDesc = document.getElementById('board-drift-desc');
+  const elBtnBoardDriftDetails = document.getElementById('btn-board-drift-details');
+  const elBtnBoardDriftCollapse = document.getElementById('btn-board-drift-collapse');
   const elBtnSettingsBack = document.getElementById('btn-settings-back');
   const elSettingsScopeToggle = document.getElementById('settings-scope-toggle');
   const elBtnScopeGlobal = document.getElementById('btn-scope-global');
@@ -2641,6 +2780,7 @@
     setLiveStatus(isLiveOk);
     document.getElementById('lbl-new').textContent = t.newBtn;
     syncSettingsUpdateDot();
+    if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
     document.getElementById('btn-bind').textContent = t.bindBtn;
     document.getElementById('lbl-sort').textContent =
       sortMode === 'priority' ? t.sortPriority : t.sortRecent;
@@ -4637,12 +4777,20 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('slash_commands');
   }
 
+  function supportsVersionDriftDetails() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('version_drift_details');
+  }
+
+  function buildBackendMismatchSignature(m) {
+    if (!m) return '';
+    const filesCount = Array.isArray(m.changedFiles) ? m.changedFiles.length : 0;
+    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${m.reason || ''}|${m.diskFingerprint || ''}|${filesCount}`;
+  }
+
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
     if (!data || typeof data !== 'object') return;
     const info = data.serverInfo && typeof data.serverInfo === 'object' ? data.serverInfo : null;
-    const prevKey = backendVersionMismatch
-      ? `${backendVersionMismatch.kind}|${backendVersionMismatch.startedVersion}|${backendVersionMismatch.diskVersion}`
-      : '';
+    const prevKey = buildBackendMismatchSignature(backendVersionMismatch);
     const prevAppliedVer =
       typeof pluginUpdateAppliedVersion !== 'undefined'
         ? String(pluginUpdateAppliedVersion || '')
@@ -4664,13 +4812,19 @@
           startedVersion: String(info.startedVersion || ''),
           diskVersion: String(info.diskVersion || ''),
           reason: 'missing_capabilities',
+          changedFiles: Array.isArray(info.changedFiles) ? info.changedFiles.slice(0, 20) : [],
+          driftSummary: String(info.driftSummary || ''),
+          diskFingerprint: String(info.diskFingerprint || ''),
         };
       } else if (info.versionDrifted) {
         backendVersionMismatch = {
           kind: 'version_drifted',
           startedVersion: String(info.startedVersion || ''),
           diskVersion: String(info.diskVersion || ''),
-          reason: 'version_drifted',
+          reason: String(info.driftReason || 'version_drifted'),
+          changedFiles: Array.isArray(info.changedFiles) ? info.changedFiles.slice(0, 20) : [],
+          driftSummary: String(info.driftSummary || ''),
+          diskFingerprint: String(info.diskFingerprint || ''),
         };
       } else {
         backendVersionMismatch = null;
@@ -4691,17 +4845,14 @@
       };
     }
 
-    const nextKey = backendVersionMismatch
-      ? `${backendVersionMismatch.kind}|${backendVersionMismatch.startedVersion}|${backendVersionMismatch.diskVersion}`
-      : '';
+    const nextKey = buildBackendMismatchSignature(backendVersionMismatch);
     const nextAppliedVer =
       typeof pluginUpdateAppliedVersion !== 'undefined'
         ? String(pluginUpdateAppliedVersion || '')
         : '';
     if (nextKey !== prevKey || nextAppliedVer !== prevAppliedVer) {
-      if (typeof syncSettingsUpdateDot === 'function') {
-        syncSettingsUpdateDot();
-      }
+      if (typeof syncSettingsUpdateDot === 'function') syncSettingsUpdateDot();
+      if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
       if (
         typeof settingsScreenOpen !== 'undefined' &&
         settingsScreenOpen &&
@@ -11401,6 +11552,7 @@
           setUpdateCardNotice(L().updateToastUpToDate, 'ok', 2800);
         }
         syncSettingsUpdateDot();
+        renderBoardDriftNotice();
         renderUpdateCard();
         return;
       }
@@ -11525,6 +11677,8 @@
             diskVersion: '',
             reason: err.code || 'route_not_found',
           };
+          syncSettingsUpdateDot();
+          renderBoardDriftNotice();
         }
         flashToast(err?.message || L().rebindErrToast, 'err', 4200);
       }
@@ -11538,6 +11692,7 @@
             reason: err.code || 'route_not_found',
           };
           syncSettingsUpdateDot();
+          renderBoardDriftNotice();
         }
         setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
         renderUpdateCard();
@@ -12637,6 +12792,106 @@
     }
   }
 
+  let boardDriftCollapsed = false;
+  let lastBoardDriftKey = '';
+
+  function getBoardDriftDom() {
+    const byId = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
+    return {
+      pill: typeof elBoardDriftPill !== 'undefined' ? elBoardDriftPill : byId('btn-board-drift-pill'),
+      pillLabel:
+        typeof elLblBoardDriftPill !== 'undefined'
+          ? elLblBoardDriftPill
+          : byId('lbl-board-drift-pill'),
+      banner:
+        typeof elBoardDriftBanner !== 'undefined' ? elBoardDriftBanner : byId('board-drift-banner'),
+      title:
+        typeof elBoardDriftTitle !== 'undefined' ? elBoardDriftTitle : byId('board-drift-title'),
+      desc: typeof elBoardDriftDesc !== 'undefined' ? elBoardDriftDesc : byId('board-drift-desc'),
+      detailsBtn:
+        typeof elBtnBoardDriftDetails !== 'undefined'
+          ? elBtnBoardDriftDetails
+          : byId('btn-board-drift-details'),
+      collapseBtn:
+        typeof elBtnBoardDriftCollapse !== 'undefined'
+          ? elBtnBoardDriftCollapse
+          : byId('btn-board-drift-collapse'),
+    };
+  }
+
+  function getActiveReloadNoticeState() {
+    const appliedVer = String(pluginUpdateAppliedVersion || '').trim();
+    const mismatch = backendVersionMismatch || null;
+    if (!appliedVer && !mismatch) return null;
+    const mismatchKey =
+      typeof buildBackendMismatchSignature === 'function'
+        ? buildBackendMismatchSignature(mismatch)
+        : mismatch
+          ? `${mismatch.kind || ''}|${mismatch.startedVersion || ''}|${mismatch.diskVersion || ''}|${mismatch.diskFingerprint || ''}`
+          : '';
+    return {
+      appliedVer,
+      mismatch,
+      isAppliedOnly: Boolean(appliedVer && mismatch?.kind !== 'stale_backend'),
+      key: `${appliedVer}::${mismatchKey}`,
+    };
+  }
+
+  function renderBoardDriftNotice() {
+    const dom = getBoardDriftDom();
+    const notice = getActiveReloadNoticeState();
+    const t = L();
+    if (!notice) {
+      lastBoardDriftKey = '';
+      boardDriftCollapsed = false;
+      if (dom.banner) {
+        dom.banner.hidden = true;
+        dom.banner.classList?.remove?.('is-applied');
+      }
+      if (dom.pill) {
+        dom.pill.hidden = true;
+        dom.pill.classList?.remove?.('is-applied');
+      }
+      if (dom.title) dom.title.textContent = '';
+      if (dom.desc) dom.desc.textContent = '';
+      return;
+    }
+
+    if (notice.key !== lastBoardDriftKey) {
+      lastBoardDriftKey = notice.key;
+      boardDriftCollapsed = false;
+    }
+
+    const titleText = t.boardDriftBannerTitle(notice.mismatch, notice.appliedVer);
+    const descText = t.boardDriftBannerDesc(notice.mismatch, notice.appliedVer);
+
+    if (dom.pillLabel) dom.pillLabel.textContent = t.boardDriftPillLabel;
+    if (dom.pill) {
+      dom.pill.hidden = !boardDriftCollapsed;
+      dom.pill.classList?.toggle?.('is-applied', notice.isAppliedOnly);
+      dom.pill.title = t.boardDriftPillTip;
+      dom.pill.setAttribute?.('aria-label', t.boardDriftPillTip);
+      dom.pill.setAttribute?.('aria-expanded', boardDriftCollapsed ? 'false' : 'true');
+    }
+
+    if (dom.title) dom.title.textContent = titleText;
+    if (dom.desc) dom.desc.textContent = descText;
+    if (dom.detailsBtn) dom.detailsBtn.textContent = t.boardDriftDetailsBtn;
+    if (dom.collapseBtn) {
+      dom.collapseBtn.title = t.boardDriftCollapseTip;
+      dom.collapseBtn.setAttribute?.('aria-label', t.boardDriftCollapseTip);
+    }
+    if (dom.banner) {
+      dom.banner.hidden = boardDriftCollapsed;
+      dom.banner.classList?.toggle?.('is-applied', notice.isAppliedOnly);
+    }
+  }
+
+  function setBoardDriftCollapsed(collapsed) {
+    boardDriftCollapsed = Boolean(collapsed);
+    renderBoardDriftNotice();
+  }
+
   function syncSettingsUpdateDot() {
     if (!elBtnSettings) return;
     const t = L();
@@ -12645,6 +12900,7 @@
     const showDot = hasUpdate || needsReload;
     if (elSettingsUpdateDot) {
       elSettingsUpdateDot.hidden = !showDot;
+      elSettingsUpdateDot.classList?.toggle?.('is-warn', Boolean(needsReload && !hasUpdate));
     }
     const tip = needsReload
       ? t.settingsTipReloadRequired
@@ -12827,6 +13083,7 @@
         elUpdateReloadBanner.textContent = t.updateBackendMismatchBanner(
           mismatch.startedVersion || '',
           mismatch.diskVersion || '',
+          mismatch,
         );
       } else {
         elUpdateReloadBanner.hidden = true;
@@ -12916,6 +13173,7 @@
         };
         updateCardError = err.message || L().sidecarMismatchErr;
         syncSettingsUpdateDot();
+        renderBoardDriftNotice();
         if (settingsScreenOpen) renderUpdateCard();
       } else if (!pluginUpdateState && settingsScreenOpen && err?.message) {
         updateCardError = err.message;
@@ -12959,6 +13217,7 @@
           reason: err.code || 'route_not_found',
         };
         syncSettingsUpdateDot();
+        renderBoardDriftNotice();
       }
       setUpdateCardNotice(err?.message || t.updateToastCheckErr, 'err');
     } finally {
@@ -13049,6 +13308,22 @@
   if (elBtnUpdateApply) {
     elBtnUpdateApply.addEventListener('click', (ev) => {
       openPluginUpdateModal(ev.currentTarget);
+    });
+  }
+  if (elBoardDriftPill) {
+    elBoardDriftPill.addEventListener('click', () => {
+      setBoardDriftCollapsed(false);
+    });
+  }
+  if (elBtnBoardDriftCollapse) {
+    elBtnBoardDriftCollapse.addEventListener('click', () => {
+      setBoardDriftCollapsed(true);
+    });
+  }
+  if (elBtnBoardDriftDetails) {
+    elBtnBoardDriftDetails.addEventListener('click', () => {
+      openSettingsScreen();
+      elUpdateCard?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
     });
   }
 

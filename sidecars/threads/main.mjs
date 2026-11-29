@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
@@ -9,6 +9,7 @@ import {
   checkPluginUpdate,
   getPluginUpdateStatus,
 } from '../../lib/updater.mjs';
+import { createDriftMonitor } from '../../lib/version-drift.mjs';
 import {
   createWatchdogScheduler,
   getWatchdogStatus,
@@ -52,23 +53,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const DEFAULT_DRIFT_THROTTLE_MS = 1500;
-const DRIFT_MONITORED_FILES = [
-  'plugin.json',
-  'sidecars/threads/main.mjs',
-  'sidecars/threads/app.js',
-  'sidecars/threads/index.html',
-  'sidecars/threads/theme.css',
-  'lib/store.mjs',
-  'lib/updater.mjs',
-  'lib/ls-client.mjs',
-  'lib/transcript.mjs',
-  'lib/watchdog.mjs',
-  'lib/model-format.mjs',
-  'mcp/server.mjs',
-  'scripts/hook-handler.mjs',
-];
-const SERVER_API_REVISION = 10;
+const SERVER_API_REVISION = 11;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -85,59 +70,26 @@ const SERVER_CAPABILITIES = [
   'unified_local_thread_id',
   'thread_cancel',
   'slash_commands',
+  'version_drift_details',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
 
 resolveLsEndpoint();
 
-function readPluginManifestVersion() {
-  try {
-    const raw = readFileSync(join(PLUGIN_ROOT, 'plugin.json'), 'utf8');
-    return String(JSON.parse(raw)?.version || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-function readFileStamp(filePath) {
-  try {
-    const st = statSync(filePath);
-    return `${st.mtimeMs}:${st.size}`;
-  } catch {
-    return 'missing';
-  }
-}
-
-function readCoreFileStamps() {
-  const stamps = {};
-  for (const rel of DRIFT_MONITORED_FILES) {
-    stamps[rel] = readFileStamp(join(PLUGIN_ROOT, rel));
-  }
-  return stamps;
-}
-
-function resolveDriftThrottleMs() {
-  const raw = process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS;
-  if (raw === undefined || raw === null || String(raw).trim() === '') {
-    return DEFAULT_DRIFT_THROTTLE_MS;
-  }
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_DRIFT_THROTTLE_MS;
-}
-
-const STARTED_VERSION = readPluginManifestVersion();
-const STARTED_CORE_STAMPS = readCoreFileStamps();
+const RAW_DRIFT_THROTTLE = String(process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS || '').trim();
+const DRIFT_THROTTLE_MS =
+  RAW_DRIFT_THROTTLE !== '' && Number.isFinite(Number(RAW_DRIFT_THROTTLE))
+    ? Math.max(0, Number(RAW_DRIFT_THROTTLE))
+    : 1500;
+const driftMonitor = createDriftMonitor({
+  pluginRoot: PLUGIN_ROOT,
+  throttleMs: DRIFT_THROTTLE_MS,
+});
+const STARTED_VERSION = driftMonitor.startedVersion;
 const STARTED_AT = new Date().toISOString();
 let startedGitSha = '';
 let appliedPluginUpdate = null;
-let cachedDriftProbe = {
-  checkedAtMs: 0,
-  diskVersion: STARTED_VERSION,
-  driftedFiles: [],
-  filesChanged: false,
-  versionChanged: false,
-};
 
 execFile(
   'git',
@@ -150,49 +102,40 @@ execFile(
   },
 );
 
-function probeDriftSnapshot({ force = false } = {}) {
-  const throttleMs = resolveDriftThrottleMs();
-  const now = Date.now();
-  if (
-    !force &&
-    throttleMs > 0 &&
-    cachedDriftProbe.checkedAtMs > 0 &&
-    now - cachedDriftProbe.checkedAtMs < throttleMs
-  ) {
-    return cachedDriftProbe;
-  }
-  const diskVersion = readPluginManifestVersion();
-  const currentStamps = readCoreFileStamps();
-  const driftedFiles = [];
-  for (const rel of DRIFT_MONITORED_FILES) {
-    if (currentStamps[rel] !== STARTED_CORE_STAMPS[rel]) {
-      driftedFiles.push(rel);
-    }
-  }
-  const versionChanged = Boolean(STARTED_VERSION && diskVersion && diskVersion !== STARTED_VERSION);
-  const filesChanged = driftedFiles.length > 0;
-  cachedDriftProbe = {
-    checkedAtMs: now,
-    diskVersion: diskVersion || STARTED_VERSION,
-    driftedFiles,
-    filesChanged,
-    versionChanged,
-  };
-  return cachedDriftProbe;
-}
-
-function buildServerInfo({ forceDriftCheck = false } = {}) {
-  const probe = probeDriftSnapshot({ force: forceDriftCheck });
+function buildServerInfo(opts = {}) {
+  const force = Boolean(opts?.force || opts?.forceDriftCheck);
+  const drift = driftMonitor.check({ force });
+  const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
+  const versionDrifted = Boolean(drift.drifted || applied);
+  const branchTransition =
+    applied?.previousBranch &&
+    applied?.currentBranch &&
+    applied.previousBranch !== applied.currentBranch
+      ? `${applied.previousBranch} -> ${applied.currentBranch}`
+      : '';
+  const driftReason = drift.drifted
+    ? drift.driftReason
+    : applied
+      ? 'applied_update'
+      : '';
+  const driftSummary = drift.drifted
+    ? drift.driftSummary
+    : branchTransition || (applied?.currentVersion ? `v${applied.currentVersion}` : '');
+  const diskFiles = [...drift.changedFiles];
   return {
-    startedVersion: STARTED_VERSION,
-    diskVersion: probe.diskVersion || STARTED_VERSION,
+    startedVersion: drift.startedVersion,
+    diskVersion: drift.diskVersion || applied?.currentVersion || drift.startedVersion,
     startedGitSha,
     startedAt: STARTED_AT,
     apiRevision: SERVER_API_REVISION,
     capabilities: SERVER_CAPABILITIES,
-    versionDrifted: Boolean(probe.versionChanged || probe.filesChanged || appliedPluginUpdate),
-    driftedFiles: [...probe.driftedFiles],
-    appliedUpdate: appliedPluginUpdate ? { ...appliedPluginUpdate } : null,
+    versionDrifted,
+    driftReason,
+    changedFiles: diskFiles,
+    driftedFiles: [...diskFiles],
+    driftSummary,
+    diskFingerprint: drift.diskFingerprint,
+    appliedUpdate: applied,
   };
 }
 
@@ -984,14 +927,14 @@ async function handleUpdateApply(data = {}) {
     return {
       ...res,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo({ forceDriftCheck: true }),
+      serverInfo: buildServerInfo({ force: true }),
     };
   } catch (err) {
     return {
       ok: false,
       error: err.message,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   }
 }

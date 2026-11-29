@@ -26,6 +26,10 @@
             <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span id="lbl-new">New</span>
           </button>
+          <button type="button" id="btn-board-drift-pill" class="board-drift-pill" hidden>
+            <span class="board-drift-dot" aria-hidden="true"></span>
+            <span id="lbl-board-drift-pill">Reload</span>
+          </button>
           <button type="button" id="btn-settings" class="icon-ghost-btn" title="Settings" aria-label="Settings">
             <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span id="settings-update-dot" class="settings-update-dot" hidden aria-hidden="true"></span>
@@ -38,6 +42,22 @@
         <div class="toast-detail-actions">
           <button type="button" id="toast-detail-copy" class="toast-detail-btn">Copy</button>
           <button type="button" id="toast-detail-close" class="toast-detail-btn toast-detail-close" aria-label="Close">×</button>
+        </div>
+      </div>
+
+      <div id="board-drift-banner" class="board-drift-banner" role="status" aria-live="polite" hidden>
+        <div class="board-drift-main">
+          <svg class="ico ico-sm board-drift-ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <div class="board-drift-copy">
+            <div id="board-drift-title" class="board-drift-title"></div>
+            <div id="board-drift-desc" class="board-drift-desc"></div>
+          </div>
+        </div>
+        <div class="board-drift-actions">
+          <button type="button" id="btn-board-drift-details" class="board-drift-btn is-primary">Details</button>
+          <button type="button" id="btn-board-drift-collapse" class="board-drift-btn board-drift-collapse" title="Collapse" aria-label="Collapse">
+            <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
         </div>
       </div>
 

@@ -5032,6 +5032,163 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   box-shadow: 0 0 0 1.5px var(--pt-bg);
   pointer-events: none;
 }
+.settings-update-dot.is-warn {
+  background: var(--pt-warn);
+}
+
+.board-drift-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid color-mix(in srgb, var(--pt-warn) 42%, transparent);
+  background: var(--pt-warn-soft);
+  color: var(--pt-warn);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease);
+}
+.board-drift-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-warn) 24%, transparent);
+  border-color: color-mix(in srgb, var(--pt-warn) 60%, transparent);
+}
+.board-drift-pill.is-applied {
+  border-color: color-mix(in srgb, var(--pt-ok) 42%, transparent);
+  background: var(--pt-ok-soft);
+  color: var(--pt-ok);
+}
+.board-drift-pill.is-applied:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-ok) 24%, transparent);
+  border-color: color-mix(in srgb, var(--pt-ok) 60%, transparent);
+}
+.board-drift-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+  animation: ptPulse 1.8s ease-in-out infinite;
+}
+
+.board-drift-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid color-mix(in srgb, var(--pt-warn) 40%, var(--pt-line));
+  background: var(--pt-warn-soft);
+  color: var(--pt-warn);
+  font-size: var(--pt-text-xs);
+  line-height: 1.4;
+}
+.board-drift-banner.is-applied {
+  border-color: color-mix(in srgb, var(--pt-ok) 40%, var(--pt-line));
+  background: var(--pt-ok-soft);
+  color: var(--pt-ok);
+}
+.board-drift-banner[hidden],
+.board-drift-pill[hidden] {
+  display: none;
+}
+.board-drift-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.board-drift-ico {
+  margin-top: 1px;
+  flex: none;
+  color: currentColor;
+}
+.board-drift-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.board-drift-title {
+  font-size: var(--pt-text-xs);
+  font-weight: 600;
+  color: currentColor;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.board-drift-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--pt-fg-2);
+  word-break: break-word;
+}
+.board-drift-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.board-drift-btn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--pt-r-xs);
+  border: 1px solid color-mix(in srgb, currentColor 28%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-bg) 58%, transparent);
+  color: currentColor;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.board-drift-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-bg) 82%, transparent);
+  border-color: color-mix(in srgb, currentColor 45%, var(--pt-line));
+}
+.board-drift-btn.is-primary {
+  font-weight: 600;
+}
+.board-drift-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  padding: 0;
+}
+:root[data-theme="light"] .board-drift-banner:not(.is-applied),
+:root[data-theme="light"] .board-drift-pill:not(.is-applied) {
+  color: #8a6108;
+  background: #fffbeb;
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, transparent);
+}
+:root[data-theme="light"] .board-drift-banner.is-applied,
+:root[data-theme="light"] .board-drift-pill.is-applied {
+  color: #2f6b24;
+  background: color-mix(in srgb, var(--pt-ok) 13%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-ok) 40%, transparent);
+}
+@media (max-width: 360px) {
+  .board-drift-banner {
+    flex-wrap: wrap;
+  }
+  .board-drift-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .board-drift-pill {
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+}
 
 .update-card-hdr {
   margin-bottom: 10px;
