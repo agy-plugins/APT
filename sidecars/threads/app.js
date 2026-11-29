@@ -9297,14 +9297,18 @@
   }
 
   function extractLeadingSlashCommandClient(text) {
-    const s = String(text || '').trim();
-    if (!s.startsWith('/')) return null;
-    const match = s.match(/^\/([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})(?=\s|$)/);
+    const s = String(text || '');
+    const match = s.match(/^[ \t]*\/([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})(?=[ \t\r\n]|$)/m);
     if (!match) return null;
+    const afterStart = match.index + match[0].length;
+    const nextNl = s.indexOf('\n', afterStart);
+    const argsText = (nextNl === -1 ? s.slice(afterStart) : s.slice(afterStart, nextNl)).trim();
     return {
       name: match[1],
       command: `/${match[1]}`,
-      argsText: s.slice(match[0].length).trim(),
+      argsText,
+      matchStart: match.index,
+      matchEnd: afterStart,
     };
   }
 
@@ -9456,7 +9460,8 @@
     renderComposerSkillBar();
     if (stripPrefix && prevName && elChatInput) {
       const val = String(elChatInput.value || '');
-      const re = new RegExp(`^/${prevName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s+)?`, 'i');
+      const escaped = prevName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`^[ \\t]*/${escaped}(?=[ \\t\\r\\n]|$)[ \\t]*`, 'im');
       if (re.test(val)) {
         elChatInput.value = val.replace(re, '');
         autoResizeInput();
@@ -9466,11 +9471,7 @@
 
   function syncActiveSlashSkillWithInput() {
     if (!activeSlashSkill || !elChatInput) return;
-    const val = String(elChatInput.value || '').trimStart();
-    if (!val.startsWith('/')) {
-      clearActiveSlashSkill();
-      return;
-    }
+    const val = String(elChatInput.value || '');
     const leading = extractLeadingSlashCommandClient(val);
     if (!leading || leading.name.toLowerCase() !== String(activeSlashSkill.name).toLowerCase()) {
       clearActiveSlashSkill();
@@ -10850,6 +10851,7 @@
     if (e.target === elModalBackdrop) closePtModal();
   });
   document.addEventListener('keydown', (e) => {
+    if (isImeComposing || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       if (slashMenuOpen) {
         e.preventDefault();
@@ -11181,12 +11183,27 @@
         moveSlashMenuSelection(-1);
         return;
       }
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        const activeItem = slashMenuFilteredItems[slashMenuActiveIndex] || null;
+        if (activeItem) {
+          selectSlashCommandItem(activeItem);
+        }
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
         const activeItem = slashMenuFilteredItems[slashMenuActiveIndex] || null;
         if (activeItem) {
           e.preventDefault();
           e.stopPropagation();
           selectSlashCommandItem(activeItem);
+          return;
+        }
+        const isInitialLoading = Boolean(slashCatalogState.loading && !slashCatalogState.loadedAt);
+        if (isInitialLoading) {
+          e.preventDefault();
+          e.stopPropagation();
           return;
         }
       }

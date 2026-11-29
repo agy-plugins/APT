@@ -242,6 +242,29 @@ test('Issue #10 frontmatter parser: name fallback, multiline folded/literal desc
   assert.equal(noFrontmatter.name, 'plain_dir');
   assert.equal(noFrontmatter.description, 'First plain summary line.');
   assert.equal(noFrontmatter.disableSlashCommand, false);
+
+  // P2-3: Unquoted scalars strip trailing whitespace + # comments while preserving quoted hashes & URL fragments
+  const withYamlComments = parseSkillFrontmatter(
+    `---\nname: my-cmd # internal alias\ndescription: "Quoted # kept" # trailing comment\ndisable-slash-command: true # internal\n---\nBody text\n`,
+    'yaml_comment_dir',
+  );
+  assert.equal(withYamlComments.name, 'my-cmd');
+  assert.equal(withYamlComments.description, 'Quoted # kept');
+  assert.equal(withYamlComments.disableSlashCommand, true);
+
+  const unquotedCommentAndFrag = parseSkillFrontmatter(
+    `---\nname: url-skill # comment\ndescription: Docs at https://example.com#frag # trailing note\n---\n`,
+    'url_skill_dir',
+  );
+  assert.equal(unquotedCommentAndFrag.name, 'url-skill');
+  assert.equal(unquotedCommentAndFrag.description, 'Docs at https://example.com#frag');
+
+  const foldedWithHeaderComment = parseSkillFrontmatter(
+    `---\nname: folded-skill\ndescription: >- # folded header comment\n  Line one.\n  Line two.\n---\n`,
+    'folded_dir',
+  );
+  assert.equal(foldedWithHeaderComment.name, 'folded-skill');
+  assert.equal(foldedWithHeaderComment.description, 'Line one. Line two.');
 });
 
 test('Issue #10 5-level discovery priority, Worktree .git stop boundary, non-Git baseDir bound, plugin enablement override, JSON entries/inherits, and B-class commands', (t) => {
@@ -604,6 +627,78 @@ test('Issue #10 cache mtime invalidation, symlink escape rejection, and cross-pr
   assert.notEqual(cat2, cat1);
   assert.equal(cat2.skills.find((s) => s.name === 'alpha-only')?.description, 'Updated A desc');
 
+  // P2-2: Whole skillsRoot directory symlink/junction escaping parent boundary must be rejected
+  if (symlinkCreated) {
+    const outsideSkillsRoot = join(tempRoot, 'outside-skills-root');
+    writeSkill(
+      outsideSkillsRoot,
+      'evil-root-dir',
+      '---\nname: evil-root-dir\ndescription: Whole root escape\n---\n',
+    );
+    const repoDirEscape = join(tempRoot, 'repo-dir-escape');
+    initGitRepo(repoDirEscape);
+    mkdirSync(join(repoDirEscape, '.agents'), { recursive: true });
+    let rootEscapeLinked = false;
+    try {
+      symlinkSync(outsideSkillsRoot, join(repoDirEscape, '.agents', 'skills'), 'junction');
+      rootEscapeLinked = true;
+    } catch {
+      try {
+        symlinkSync(outsideSkillsRoot, join(repoDirEscape, '.agents', 'skills'), 'dir');
+        rootEscapeLinked = true;
+      } catch {
+        // Ignore if symlink creation unavailable
+      }
+    }
+    if (rootEscapeLinked) {
+      const catDirEscape = discoverSlashCatalog({
+        scopeKey: normalizeKey(repoDirEscape),
+        baseDir: repoDirEscape,
+        geminiDir,
+        appDataDir,
+        homeDir,
+      });
+      assert.equal(
+        catDirEscape.skills.some((s) => s.name === 'evil-root-dir'),
+        false,
+        'workspace .agents/skills symlink escaping repo boundary must be rejected',
+      );
+    }
+
+    const pluginEscapeDir = join(geminiDir, 'config', 'plugins', 'escape-plugin');
+    mkdirSync(pluginEscapeDir, { recursive: true });
+    writeFileSync(join(pluginEscapeDir, 'plugin.json'), JSON.stringify({ name: 'escape-plugin' }), 'utf8');
+    let pluginSkillsLinked = false;
+    try {
+      symlinkSync(outsideSkillsRoot, join(pluginEscapeDir, 'skills'), 'junction');
+      pluginSkillsLinked = true;
+    } catch {
+      try {
+        symlinkSync(outsideSkillsRoot, join(pluginEscapeDir, 'skills'), 'dir');
+        pluginSkillsLinked = true;
+      } catch {
+        // Ignore if symlink creation unavailable
+      }
+    }
+    if (pluginSkillsLinked) {
+      resetSlashCatalogCache();
+      const catPluginEscape = discoverSlashCatalog({
+        scopeKey: normalizeKey(repoDirEscape),
+        baseDir: repoDirEscape,
+        geminiDir,
+        appDataDir,
+        homeDir,
+      });
+      assert.equal(
+        catPluginEscape.skills.some((s) => s.name === 'evil-root-dir'),
+        false,
+        'plugin/skills symlink escaping plugin boundary must be rejected',
+      );
+      rmSync(pluginEscapeDir, { recursive: true, force: true });
+      resetSlashCatalogCache();
+    }
+  }
+
   // Scoped listing isolation:
   const resA = await listScopedSlashCommands({
     threadId: 'thr-001',
@@ -639,6 +734,107 @@ test('Issue #10 cache mtime invalidation, symlink escape rejection, and cross-pr
         coordinatorId: 'coord-a-retired',
       }),
     /retired/i,
+  );
+
+  // P1-2: Fail-closed empty / unresolvable / mixed cross-project scope isolation
+  await assert.rejects(() => listScopedSlashCommands(), /Project scope is required/i);
+  await assert.rejects(
+    () => listScopedSlashCommands({ workspacePath: '   ' }),
+    /Project scope is required/i,
+  );
+  await assert.rejects(
+    () => listScopedSlashCommands({ projectId: 'outside-of-project' }),
+    /Project scope is required/i,
+  );
+  await assert.rejects(
+    () => listScopedSlashCommands({ coordinatorId: 'coord-unknown' }),
+    /Unrecognized or out-of-scope coordinatorId/i,
+  );
+  await assert.rejects(
+    () =>
+      listScopedSlashCommands({
+        workspacePath: repoA,
+        coordinatorId: 'coord-unknown',
+      }),
+    /Unrecognized or out-of-scope coordinatorId/i,
+  );
+  await assert.rejects(
+    () =>
+      listScopedSlashCommands({
+        workspacePath: repoA,
+        coordinatorId: 'coord-b-active',
+      }),
+    /Unrecognized or out-of-scope coordinatorId/i,
+  );
+  await assert.rejects(
+    () =>
+      listScopedSlashCommands({
+        workspacePath: repoA,
+        conversationId: 'conv-b-1',
+      }),
+    /Cross-project access denied/i,
+  );
+  await assert.rejects(
+    () =>
+      listScopedSlashCommands({
+        threadId: 'thr-001',
+        workspacePath: repoA,
+        coordinatorId: 'coord-b-active',
+      }),
+    /Unrecognized or out-of-scope coordinatorId/i,
+  );
+  await assert.rejects(
+    () =>
+      listScopedSlashCommands({
+        threadId: 'thr-001',
+        workspacePath: repoA,
+        conversationId: 'conv-b-1',
+      }),
+    /Cross-project access denied/i,
+  );
+  const repoUnreg = join(tempRoot, 'repo-unregistered');
+  initGitRepo(repoUnreg);
+  await assert.rejects(
+    () =>
+      listScopedSlashCommands({
+        workspacePath: repoUnreg,
+        coordinatorId: 'coord-b-active',
+      }),
+    /Unrecognized or out-of-scope coordinatorId/i,
+  );
+  await assert.rejects(
+    () =>
+      listScopedSlashCommands({
+        workspacePath: repoUnreg,
+        conversationId: 'conv-b-1',
+      }),
+    /Cross-project access denied/i,
+  );
+  // Project-only scope without baseDir never scans workspace files
+  const projOnlyRes = await listScopedSlashCommands({ projectId: 'proj-standalone' });
+  assert.equal(projOnlyRes.ok, true);
+  assert.equal(projOnlyRes.skills.length, 0);
+
+  // sendThreadMessage also rejects cross-project caller coordinatorId / conversationId
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: 'thr-001',
+        workspacePath: repoA,
+        coordinatorId: 'coord-b-active',
+        message: 'cross project message',
+      }),
+    /Unrecognized or out-of-scope coordinatorId/i,
+  );
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: 'thr-001',
+        workspacePath: repoA,
+        conversationId: 'conv-b-1',
+        message: 'cross project message',
+      }),
+    /Cross-project access denied/i,
   );
 
   // Path traversal / cross-project skillName rejection in resolveAuthorizedSkill
@@ -859,10 +1055,38 @@ test('Issue #10 dual-channel sendThreadMessage (menu + leading slash), Windows t
   assert.equal(userMsgs.slice(0, 3).every((u) => !u.pending), true);
   assert.equal(userMsgs[3].pending, true);
 
-  // Also test extractLeadingSlashCommand edge boundaries
+  // Also test extractLeadingSlashCommand edge boundaries (including multiline line-start parity)
   assert.equal(extractLeadingSlashCommand('/deploy-check arg')?.name, 'deploy-check');
   assert.equal(extractLeadingSlashCommand('lib/store.mjs'), null);
   assert.equal(extractLeadingSlashCommand('/usr/bin/node'), null);
+  assert.deepEqual(extractLeadingSlashCommand('context line\n/deploy-check arg1\nsecond line'), {
+    name: 'deploy-check',
+    command: '/deploy-check',
+    argsText: 'arg1',
+  });
+  assert.deepEqual(extractLeadingSlashCommand('context line\n  /deploy-check arg2'), {
+    name: 'deploy-check',
+    command: '/deploy-check',
+    argsText: 'arg2',
+  });
+  assert.equal(extractLeadingSlashCommand('context line\n/usr/bin/node\nend'), null);
+
+  // Channel B multiline \n/deploy-check send injects trigger block while preserving net text
+  await sendThreadMessage({
+    threadId: 'thr-001',
+    workspacePath: repoDir,
+    message: 'context line\n/deploy-check verify multiline',
+  });
+  const loggedMultiline = readFileSync(agentLog, 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  assert.ok(loggedMultiline.at(-1).at(-1).includes(SKILL_TRIGGER_START));
+  freshReg = loadRegistry();
+  assert.equal(
+    freshReg.threads['pt-send-thr-001'].pendingUserMessages.at(-1).text,
+    'context line\n/deploy-check verify multiline',
+  );
 });
 
 test('Issue #10 Sidecar /api/commands, /api/thread_send action/serverInfo hardening, Frontend VM (triggers, fuzzy sort, IME/Enter/Esc/polling, A/B flows, capability gate) & static hygiene', async (t) => {
@@ -1079,6 +1303,15 @@ process.exit(0);
   const slashFnsEnd = appJs.indexOf('function isMemoryInputFocused(', slashFnsStart);
   assert.notEqual(slashFnsStart, -1);
   assert.notEqual(slashFnsEnd, -1);
+  const docKeyStart = appJs.indexOf("  document.addEventListener('keydown', (e) => {");
+  assert.notEqual(docKeyStart, -1);
+  const docKeyCloseRel = appJs.slice(docKeyStart).search(/\r?\n  \}\);/);
+  assert.notEqual(docKeyCloseRel, -1);
+  const docKeyCloseMatch = appJs.slice(docKeyStart + docKeyCloseRel).match(/^\r?\n  \}\);/);
+  const docKeydownBlock = appJs.slice(
+    docKeyStart,
+    docKeyStart + docKeyCloseRel + docKeyCloseMatch[0].length,
+  );
 
   const extraFns = [
     'supportsSlashCommands',
@@ -1230,6 +1463,7 @@ process.exit(0);
       }),
   });
 
+  const docListeners = {};
   const vmCtx = {
     console,
     URLSearchParams,
@@ -1249,9 +1483,13 @@ process.exit(0);
     Math,
     JSON,
     RegExp,
+    docListeners,
     document: {
       createElement: () => makeMockEl('tmp'),
       getElementById: getEl,
+      addEventListener: (ev, fn) => {
+        (docListeners[ev] ||= []).push(fn);
+      },
     },
     doFetch: async (url, opts) => {
       fetchCalls.push({ url: String(url), opts });
@@ -1336,6 +1574,13 @@ process.exit(0);
     const applyLocale = (loc) => { if (loc) curLocale = loc; };
     const closeModelMenu = () => {};
     const renderModelMenu = () => {};
+    let activeModalCtx = null;
+    let modelMenuFamilyKey = '';
+    let modelMenuHoverFamilyKey = '';
+    const stepBackModelMenuToLevel1 = () => {};
+    const closePtModal = () => {};
+    const toggleToastDetail = () => {};
+    const closeSettingsScreen = () => {};
     const updateCoordinatorControls = () => {};
     const formatModelDisplay = (m) => m || 'Gemini Pro';
     const autoResizeInput = () => { syncSendButtonState(); };
@@ -1346,6 +1591,7 @@ process.exit(0);
     ${appJs.slice(apiStart, apiEnd)}
     ${appJs.slice(slashFnsStart, slashFnsEnd)}
     ${extraFns}
+    ${docKeydownBlock}
     this.api = {
       extractSlashTriggerAtCursor,
       filterAndSortSlashCommands,
@@ -1355,9 +1601,15 @@ process.exit(0);
       selectSlashCommandItem,
       triggerSlashButtonEntry,
       clearActiveSlashSkill,
+      syncActiveSlashSkillWithInput,
+      clearHostCommandBanner,
       handleChatInputKeydown,
       sendChatFollowUp,
       renderThreadHeader,
+      resetSlashCatalogState: () => {
+        slashCatalogState = { key: '', loading: false, loadedAt: 0, skills: [], hostCommands: [], error: '' };
+        slashCatalogPromise = null;
+      },
       setCapabilities: (caps) => { serverCapabilities = new Set(caps); },
       setImeComposing: (v) => { isImeComposing = Boolean(v); },
       getState: () => ({
@@ -1562,4 +1814,179 @@ process.exit(0);
   assert.equal(sentBody.message, '/coord execute check');
   assert.equal(vmCtx.api.getState().activeSlashSkill, null);
   assert.equal(getEl('composer-skill-bar').hidden, true);
+
+  // F. P1-1: Multiline slash parity across '/', chip sync, clearActiveSlashSkill, send, and B-class host command interception
+  nextResponseFactory = (url) => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    text: async () =>
+      JSON.stringify(
+        String(url).startsWith('/api/commands')
+          ? {
+              ok: true,
+              skills: [
+                { command: '/coord', name: 'coord', description: 'Coordinate tasks', kind: 'skill', executionMode: 'inline_skill', source: 'workspace', sourceLabel: '工作区', pluginName: 'project-threads' },
+                { command: '/code-review', name: 'code-review', description: 'Review PR changes', kind: 'skill', executionMode: 'inline_skill', source: 'plugin', sourceLabel: '插件', pluginName: 'reviewer' },
+              ],
+              hostCommands: [
+                { command: '/compact', name: 'compact', description: 'Compact thread', descriptions: { 'zh-CN': '压缩上下文', en: 'Compact' }, kind: 'host_command', executionMode: 'main_window', source: 'host', sourceLabel: '主窗口', pluginName: '' },
+                { command: '/plan', name: 'plan', description: 'Plan mode', descriptions: { 'zh-CN': '规划模式', en: 'Plan' }, kind: 'host_command', executionMode: 'main_window', source: 'host', sourceLabel: '主窗口', pluginName: '' },
+              ],
+              locale: 'zh-CN',
+              serverInfo: {
+                apiRevision: 10,
+                capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
+                versionDrifted: false,
+              },
+            }
+          : {
+              ok: true,
+              action: 'send',
+              locale: 'zh-CN',
+              serverInfo: {
+                apiRevision: 10,
+                capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
+                versionDrifted: false,
+              },
+              thread: { threadId: 'pt-ui-thr-001', runState: 'RUN_STATE_RUNNING', archived: false },
+            },
+      ),
+  });
+  chatInput.value = 'context line';
+  chatInput.setSelectionRange(12, 12);
+  vmCtx.api.triggerSlashButtonEntry();
+  await new Promise((r) => setTimeout(r, 20));
+  fetchCalls.length = 0;
+  assert.equal(chatInput.value, 'context line\n/');
+  assert.equal(vmCtx.api.getState().slashMenuOpen, true);
+  assert.equal(vmCtx.api.getState().slashMenuQuery, '');
+
+  const coordItem = vmCtx.api.getState().slashMenuFilteredItems.find((x) => x.name === 'coord');
+  assert.ok(coordItem);
+  vmCtx.api.selectSlashCommandItem(coordItem);
+  assert.equal(chatInput.value, 'context line\n/coord ');
+  assert.equal(vmCtx.api.getState().activeSlashSkill?.name, 'coord');
+  assert.equal(getEl('composer-skill-bar').hidden, false);
+
+  // Typing arguments after multiline /coord preserves active skill chip instead of dropping it
+  chatInput.value = 'context line\n/coord run now';
+  vmCtx.api.syncActiveSlashSkillWithInput();
+  assert.equal(vmCtx.api.getState().activeSlashSkill?.name, 'coord');
+  assert.equal(getEl('composer-skill-bar').hidden, false);
+
+  // Submitting multiline input sends authorized skillName alongside original multiline text
+  await vmCtx.api.sendChatFollowUp();
+  assert.equal(fetchCalls.length, 1);
+  const multiSentBody = JSON.parse(fetchCalls[0].opts.body);
+  assert.equal(multiSentBody.skillName, 'coord');
+  assert.equal(multiSentBody.message, 'context line\n/coord run now');
+  assert.equal(vmCtx.api.getState().activeSlashSkill, null);
+
+  // clearActiveSlashSkill({ stripPrefix: true }) strips second-line /cmd and leading spaces cleanly
+  vmCtx.api.setCapabilities(['thread_cancel', 'slash_commands']);
+  chatInput.value = 'context line\n/coord ';
+  chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+  vmCtx.api.selectSlashCommandItem(coordItem);
+  chatInput.value = 'context line\n/coord check';
+  vmCtx.api.clearActiveSlashSkill({ stripPrefix: true });
+  assert.equal(chatInput.value, 'context line\ncheck');
+
+  chatInput.value = '  /coord ';
+  chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+  vmCtx.api.selectSlashCommandItem(coordItem);
+  chatInput.value = '  /coord   check';
+  vmCtx.api.clearActiveSlashSkill({ stripPrefix: true });
+  assert.equal(chatInput.value, 'check');
+
+  // Multiline B-class command \n/compact triggers host banner without sending, while \n/usr/bin/node sends normally
+  fetchCalls.length = 0;
+  chatInput.value = 'context line\n/compact';
+  await vmCtx.api.sendChatFollowUp();
+  assert.equal(fetchCalls.length, 0);
+  assert.equal(getEl('composer-host-cmd-banner').hidden, false);
+  assert.equal(vmCtx.api.getState().pendingHostCmdPrompt?.name, 'compact');
+  vmCtx.api.clearHostCommandBanner();
+  assert.equal(getEl('composer-host-cmd-banner').hidden, true);
+
+  chatInput.value = 'context line\n/usr/bin/node';
+  await vmCtx.api.sendChatFollowUp();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(JSON.parse(fetchCalls[0].opts.body).message, 'context line\n/usr/bin/node');
+
+  // G. P2-1: Initial loading Enter guard, zero-match Tab focus guard, and document-level Escape IME guard
+  let resolveSlowCatalog = null;
+  vmCtx.api.resetSlashCatalogState();
+  nextResponseFactory = () =>
+    new Promise((resolve) => {
+      resolveSlowCatalog = resolve;
+    });
+  fetchCalls.length = 0;
+  keyDownCalls.length = 0;
+  chatInput.value = '/';
+  chatInput.setSelectionRange(1, 1);
+  vmCtx.api.syncSlashMenuFromInput();
+  assert.equal(vmCtx.api.getState().slashMenuOpen, true);
+  assert.equal(vmCtx.api.getState().slashMenuFilteredItems.length, 0);
+  vmCtx.api.handleChatInputKeydown(mkKeyEvt('Enter'));
+  assert.equal(
+    fetchCalls.some((c) => c.url === '/api/thread_send'),
+    false,
+    'Enter while initial catalog is loading must NOT submit premature "/"',
+  );
+  assert.ok(keyDownCalls.includes('prevent:Enter'));
+  assert.ok(keyDownCalls.includes('stop:Enter'));
+
+  resolveSlowCatalog({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    text: async () =>
+      JSON.stringify({
+        ok: true,
+        skills: [
+          { command: '/coord', name: 'coord', description: 'Coordinate tasks', kind: 'skill', executionMode: 'inline_skill', source: 'workspace', sourceLabel: '工作区', pluginName: 'project-threads' },
+        ],
+        hostCommands: [
+          { command: '/compact', name: 'compact', description: 'Compact thread', descriptions: { 'zh-CN': '压缩上下文', en: 'Compact' }, kind: 'host_command', executionMode: 'main_window', source: 'host', sourceLabel: '主窗口', pluginName: '' },
+        ],
+        locale: 'zh-CN',
+        serverInfo: {
+          apiRevision: 10,
+          capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
+          versionDrifted: false,
+        },
+      }),
+  });
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Tab while menu is open with 0 matches still prevents focus escape
+  chatInput.value = '/zzzz-nomatch';
+  chatInput.setSelectionRange(13, 13);
+  vmCtx.api.syncSlashMenuFromInput();
+  assert.equal(vmCtx.api.getState().slashMenuOpen, true);
+  assert.equal(vmCtx.api.getState().slashMenuFilteredItems.length, 0);
+  keyDownCalls.length = 0;
+  vmCtx.api.handleChatInputKeydown(mkKeyEvt('Tab'));
+  assert.ok(keyDownCalls.includes('prevent:Tab'), 'Tab with zero matches must call preventDefault');
+  assert.ok(keyDownCalls.includes('stop:Tab'));
+  assert.equal(chatInput.value, '/zzzz-nomatch');
+
+  // Document-level Escape honors IME composition guards before closing slash menu
+  assert.equal(docListeners.keydown?.length > 0, true);
+  keyDownCalls.length = 0;
+  vmCtx.api.setImeComposing(true);
+  docListeners.keydown[0](mkKeyEvt('Escape', { isComposing: true, keyCode: 229 }));
+  assert.equal(vmCtx.api.getState().slashMenuOpen, true);
+  assert.equal(keyDownCalls.includes('prevent:Escape'), false);
+
+  vmCtx.api.setImeComposing(false);
+  docListeners.keydown[0](mkKeyEvt('Escape', { keyCode: 229 }));
+  assert.equal(vmCtx.api.getState().slashMenuOpen, true);
+
+  chatInput.focused = false;
+  docListeners.keydown[0](mkKeyEvt('Escape'));
+  assert.equal(vmCtx.api.getState().slashMenuOpen, false);
+  assert.ok(keyDownCalls.includes('prevent:Escape'));
+  assert.equal(chatInput.focused, true);
 });
