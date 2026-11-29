@@ -54,7 +54,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 13;
+const SERVER_API_REVISION = 14;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -67,6 +67,7 @@ const SERVER_CAPABILITIES = [
   'coordinator_candidates',
   'review_model',
   'topic_memory',
+  'legacy_topic_split',
   'watchdog_patrol',
   'unified_local_thread_id',
   'thread_cancel',
@@ -756,6 +757,7 @@ async function handleMigrateMemory(data = {}) {
       coordinatorId: data.coordinatorId || '',
       projectId: data.projectId || '',
       action: data.action || '',
+      topicId: data.topicId || data.topic || '',
     });
     return {
       ...res,
@@ -766,6 +768,7 @@ async function handleMigrateMemory(data = {}) {
     return {
       ok: false,
       error: err.message,
+      ...(err?.code ? { errorCode: err.code } : {}),
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };

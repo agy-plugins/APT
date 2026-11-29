@@ -6201,6 +6201,8 @@ a.btn-link-primary:hover {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  overflow: hidden;
   cursor: pointer;
   transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease);
 }
@@ -6216,14 +6218,18 @@ a.btn-link-primary:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  column-gap: 8px;
+  min-width: 0;
 }
 .mem-topic-title-wrap {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
-  flex: 1 1 auto;
+  min-width: 110px;
+  flex: 1 1 120px;
+  overflow: hidden;
 }
 .mem-topic-title {
   font-size: var(--pt-text-xs);
@@ -6246,8 +6252,26 @@ a.btn-link-primary:hover {
 .mem-topic-acts {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 5px;
   flex-shrink: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+.mem-topic-acts .row-act {
+  flex-shrink: 0;
+}
+button.row-act.act-legacy-split {
+  color: var(--pt-accent);
+  border-color: color-mix(in srgb, var(--pt-accent) 38%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-accent) 11%, var(--pt-surface-1));
+  font-weight: 600;
+}
+button.row-act.act-legacy-split:hover:not(:disabled) {
+  background: var(--pt-accent-soft);
+  border-color: color-mix(in srgb, var(--pt-accent) 56%, var(--pt-line-strong));
+  color: var(--pt-accent);
 }
 .mem-topic-summary {
   font-size: 11px;
@@ -6300,9 +6324,30 @@ a.btn-link-primary:hover {
   background: #ffffff;
   border-color: var(--pt-line-strong);
 }
+:root[data-theme="light"] button.row-act.act-legacy-split {
+  color: var(--pt-accent);
+  border-color: color-mix(in srgb, var(--pt-accent) 44%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-accent) 10%, var(--pt-surface-1));
+}
+:root[data-theme="light"] button.row-act.act-legacy-split:hover:not(:disabled) {
+  background: var(--pt-accent-soft);
+  border-color: color-mix(in srgb, var(--pt-accent) 62%, var(--pt-line-strong));
+  color: var(--pt-accent);
+}
 @media (max-width: 360px) {
   .mem-meta-row {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 340px) {
+  .mem-topic-card {
+    padding: 8px 9px;
+  }
+  .mem-topic-acts {
+    gap: 4px;
+  }
+  .mem-topic-acts .row-act {
+    padding: 0 6.5px;
   }
 }
 

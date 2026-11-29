@@ -4,9 +4,10 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 13;
+  const EXPECTED_SERVER_API_REVISION = 14;
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
+  const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
   const HOST_MAIN_WINDOW_COMMAND_NAMES = new Set([
@@ -606,22 +607,32 @@
       },
       memMigrateTitle: 'Upgrade flat memory to two-tier knowledge',
       memMigrateDesc: (lines, legacyId) =>
-        `project-memory.md has grown to ${lines} lines with no topic files yet. Split it semantically via Coordinator or losslessly archive it into "${legacyId}".`,
+        `project-memory.md has grown to ${lines} lines with no topic files yet. Let the Coordinator split it with AI, or create a zero-token local backup in "${legacyId}" and reset the thin index.`,
       memMigrateSplitBtn: 'Ask Coordinator to Split',
-      memMigrateArchiveBtn: (legacyId) => `Archive to ${legacyId}`,
+      memMigrateArchiveBtn: (legacyId) => `Local Backup to ${legacyId}`,
       memModalDelTitle: 'Delete knowledge topic',
       memModalDelWarn: (id) =>
         `Permanently remove .agents/memory/${id}.md, remove its row from the thin index table, and clean it from active worktrees.`,
       memModalDelConfirm: 'Delete topic',
-      memModalArchiveTitle: 'Archive flat memory to legacy topic',
+      memModalArchiveTitle: 'Local backup to legacy topic & reset index',
       memModalArchiveWarn: (legacyId) =>
-        `Your full current project-memory.md will be saved intact to .agents/memory/${legacyId}.md first (zero data loss, never overwrites existing topics), then project-memory.md will be reset to a lean thin index linking to it.`,
-      memModalArchiveConfirm: 'Archive & Rebuild Index',
+        `Local-only, zero-token backup: your full current project-memory.md will be saved intact to .agents/memory/${legacyId}.md (never overwrites existing topics) and project-memory.md will be reset to a blank thin index template. This action does NOT call AI to split modules. For AI-powered semantic splitting, choose "Ask Coordinator to Split" instead, or click "Split with AI" on the ${legacyId} topic card after archiving.`,
+      memModalArchiveConfirm: 'Backup Locally & Reset',
       memModalSplitTitle: 'Ask Coordinator to split memory',
       memModalSplitWarn:
         'Sends a structured refactoring instruction to the active Project Coordinator to split project-memory.md into semantic topic files and tighten the thin index.',
       memModalSplitConfirm: 'Send to Coordinator',
-      memArchiveSuccessToast: (id) => `Archived full memory to ${id} & rebuilt thin index`,
+      memLegacySplitBtn: 'Split with AI',
+      memLegacySplitBtnTip: (id) =>
+        `Send a structured instruction to the Coordinator to split ${id} into semantic topics and clean it up`,
+      memModalLegacySplitTitle: 'Split legacy archive with AI',
+      memModalLegacySplitWarn: (id) =>
+        `Sends a structured instruction to the active Coordinator to read .agents/memory/${id}.md, decompose it into modular topic files, refine the thin index (<= 60 lines / ~4KB), verify zero omissions, and delete ${id}.md automatically.`,
+      memModalLegacySplitConfirm: 'Send to Coordinator',
+      memLegacySplitSentToast: (id) => `Sent AI split request for "${id}" to Coordinator`,
+      memLegacySplitNeedCoordErr: 'Bind an active Coordinator conversation first before splitting with AI.',
+      memLegacySplitUnsupportedErr: 'AI splitting for legacy topics requires reloading the Sidecar service.',
+      memArchiveSuccessToast: (id) => `Backed up full memory locally to ${id} & reset thin index`,
       memSplitSentToast: 'Sent semantic split request to Coordinator',
       memMigrateErrToast: 'Memory upgrade failed',
       decisionAutoStallTitle: 'Thread appears stalled',
@@ -1279,22 +1290,32 @@
       },
       memMigrateTitle: '升级为双层知识库（无损）',
       memMigrateDesc: (lines, legacyId) =>
-        `当前 project-memory.md 已达 ${lines} 行且尚未拆分专题。可让总控按模块语义拆分，或先 100% 无损归档至「${legacyId}」专题。`,
+        `当前 project-memory.md 已达 ${lines} 行且尚未拆分专题。可发给总控按模块语义拆分，或先零 Token 纯本地备份至「${legacyId}」并重置为空白薄索引模板。`,
       memMigrateSplitBtn: '发给总控智能拆分',
-      memMigrateArchiveBtn: (legacyId) => `无损归档至 ${legacyId} 专题`,
+      memMigrateArchiveBtn: (legacyId) => `纯本地归档至 ${legacyId}`,
       memModalDelTitle: '删除知识专题',
       memModalDelWarn: (id) =>
         `将永久删除 .agents/memory/${id}.md，自动移除薄索引表中对应行，并同步清理活跃 Worktree 副本。`,
       memModalDelConfirm: '确认删除专题',
-      memModalArchiveTitle: '无损归档旧记忆至专题',
+      memModalArchiveTitle: '纯本地无损归档并重置薄索引',
       memModalArchiveWarn: (legacyId) =>
-        `系统会先将当前完整 project-memory.md 原样写入 .agents/memory/${legacyId}.md（不覆盖已有专题，100% 零丢失），校验落盘成功后再将 project-memory.md 重建为关联该专题的精简薄索引。`,
-      memModalArchiveConfirm: '归档并重建薄索引',
+        `纯本地零 Token 操作：系统会将当前完整 project-memory.md 原样无损备份至 .agents/memory/${legacyId}.md（绝不覆盖已有专题），并将 project-memory.md 重置为空白薄索引模板，不会调用 AI 按模块拆解专题。如需 AI 按模块语义提炼，请改选「发给总控智能拆分」，或在归档完成后点击 ${legacyId} 专题卡片上的「智能拆分」按钮。`,
+      memModalArchiveConfirm: '本地备份并重置模板',
       memModalSplitTitle: '发给总控智能拆分记忆',
       memModalSplitWarn:
         '将向当前活跃项目总控发送结构化整理指令，由总控按模块语义将超长 project-memory.md 拆分为专题文件并精简薄索引。',
       memModalSplitConfirm: '发送给总控',
-      memArchiveSuccessToast: (id) => `已无损归档至专题 ${id} 并重建薄索引`,
+      memLegacySplitBtn: '智能拆分',
+      memLegacySplitBtnTip: (id) =>
+        `发给总控将归档专题 ${id} 智能拆分为按需专题并自动清理旧归档`,
+      memModalLegacySplitTitle: '发给总控智能拆分归档专题',
+      memModalLegacySplitWarn: (id) =>
+        `将向当前活跃总控发送结构化整理指令：阅读 .agents/memory/${id}.md，按业务模块拆分为多个按需专题并精炼常驻薄索引（<= 60 行 / ~4KB），核验无信息遗漏后自动删除旧归档 ${id}.md。`,
+      memModalLegacySplitConfirm: '发给总控拆分',
+      memLegacySplitSentToast: (id) => `已向总控发送「${id}」智能拆分指令`,
+      memLegacySplitNeedCoordErr: '请先绑定当前项目的活跃总控会话，再执行智能拆分。',
+      memLegacySplitUnsupportedErr: '旧归档专题智能拆分需要重载 Sidecar 后台服务后方可使用。',
+      memArchiveSuccessToast: (id) => `已纯本地归档至 ${id} 并重置薄索引模板`,
       memSplitSentToast: '已向总控发送智能拆分指令',
       memMigrateErrToast: '记忆升级操作失败',
       decisionAutoStallTitle: '线程疑似停滞，待核查',
@@ -1951,22 +1972,32 @@
       },
       memMigrateTitle: '升級為雙層知識庫（無損）',
       memMigrateDesc: (lines, legacyId) =>
-        `目前 project-memory.md 已達 ${lines} 行且尚未拆分專題。可交由總控按模組語意拆分，或先 100% 無損歸檔至「${legacyId}」專題。`,
+        `目前 project-memory.md 已達 ${lines} 行且尚未拆分專題。可發給總控按模組語意拆分，或先零 Token 純本地備份至「${legacyId}」並重設為空白薄索引範本。`,
       memMigrateSplitBtn: '發給總控智慧拆分',
-      memMigrateArchiveBtn: (legacyId) => `無損歸檔至 ${legacyId} 專題`,
+      memMigrateArchiveBtn: (legacyId) => `純本地歸檔至 ${legacyId}`,
       memModalDelTitle: '刪除知識專題',
       memModalDelWarn: (id) =>
         `將永久刪除 .agents/memory/${id}.md，自動移除薄索引表中對應列，並同步清理活躍 Worktree 副本。`,
       memModalDelConfirm: '確認刪除專題',
-      memModalArchiveTitle: '無損歸檔舊記憶至專題',
+      memModalArchiveTitle: '純本地無損歸檔並重設薄索引',
       memModalArchiveWarn: (legacyId) =>
-        `系統會先將目前完整 project-memory.md 原樣寫入 .agents/memory/${legacyId}.md（絕不覆寫既有專題，100% 零遺失），驗證落盤成功後再將 project-memory.md 重建為連結該專題的精簡薄索引。`,
-      memModalArchiveConfirm: '歸檔並重建薄索引',
+        `純本地零 Token 操作：系統會將目前完整 project-memory.md 原樣無損備份至 .agents/memory/${legacyId}.md（絕不覆寫既有專題），並將 project-memory.md 重設為空白薄索引範本，不會呼叫 AI 按模組拆解專題。如需 AI 按模組語意提煉，請改選「發給總控智慧拆分」，或在歸檔完成後點擊 ${legacyId} 專題卡片上的「智慧拆分」按鈕。`,
+      memModalArchiveConfirm: '本地備份並重設範本',
       memModalSplitTitle: '發給總控智慧拆分記憶',
       memModalSplitWarn:
         '將向目前活躍專案總控傳送結構化整理指令，由總控按模組語意將超長 project-memory.md 拆分為專題檔案並精簡薄索引。',
       memModalSplitConfirm: '傳送給總控',
-      memArchiveSuccessToast: (id) => `已無損歸檔至專題 ${id} 並重建薄索引`,
+      memLegacySplitBtn: '智慧拆分',
+      memLegacySplitBtnTip: (id) =>
+        `發給總控將歸檔專題 ${id} 智慧拆分為按需專題並自動清理舊歸檔`,
+      memModalLegacySplitTitle: '發給總控智慧拆分歸檔專題',
+      memModalLegacySplitWarn: (id) =>
+        `將向目前活躍總控傳送結構化整理指令：閱讀 .agents/memory/${id}.md，按業務模組拆分為多個按需專題並精煉常駐薄索引（<= 60 行 / ~4KB），核驗無資訊遺漏後自動刪除舊歸檔 ${id}.md。`,
+      memModalLegacySplitConfirm: '發給總控拆分',
+      memLegacySplitSentToast: (id) => `已向總控傳送「${id}」智慧拆分指令`,
+      memLegacySplitNeedCoordErr: '請先綁定目前專案的活躍總控會話，再執行智慧拆分。',
+      memLegacySplitUnsupportedErr: '舊歸檔專題智慧拆分需要重新載入 Sidecar 後台服務後方可使用。',
+      memArchiveSuccessToast: (id) => `已純本地歸檔至 ${id} 並重設薄索引範本`,
       memSplitSentToast: '已向總控傳送智慧拆分指令',
       memMigrateErrToast: '記憶升級操作失敗',
       decisionAutoStallTitle: '執行緒疑似停滯，待核查',
@@ -3393,6 +3424,11 @@
       elModalConfirm.textContent = activeModalCtx.busy
         ? t.batchArchiveModalWorking
         : t.batchArchiveModalConfirm(cnt);
+      return;
+    }
+    if (activeModalCtx.mode === 'split_legacy_topic') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memModalLegacySplitConfirm;
       return;
     }
     const isForce = !elModalForceRow.hidden && elModalForceWt.checked;
@@ -5082,6 +5118,10 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('topic_memory');
   }
 
+  function supportsLegacyTopicSplit() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('legacy_topic_split');
+  }
+
   function supportsWatchdogPatrol() {
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol');
   }
@@ -5146,6 +5186,7 @@
         : '';
     const prevCustomCap = supportsDecisionCustomReply();
     const prevTopicCap = supportsTopicMemory();
+    const prevLegacySplitCap = supportsLegacyTopicSplit();
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
     const prevSlashCap = supportsSlashCommands();
@@ -5231,7 +5272,7 @@
         renderDecisionsPanel(cachedDecisions, { force: true });
       }
     }
-    if (supportsTopicMemory() !== prevTopicCap) {
+    if (supportsTopicMemory() !== prevTopicCap || supportsLegacyTopicSplit() !== prevLegacySplitCap) {
       const lblMem = document.getElementById('lbl-lib-mem');
       if (lblMem) {
         lblMem.textContent = supportsTopicMemory() ? L().memThinIndexTitle : L().libMem;
@@ -7817,6 +7858,9 @@
           btn.addEventListener('click', () => openThreadDrawer(btn.dataset.id));
         });
       }
+    }
+    if (typeof memorySnapshot !== 'undefined' && memorySnapshot && typeof renderMemoryTopicsList === 'function') {
+      renderMemoryTopicsList();
     }
   }
 
@@ -11019,6 +11063,18 @@
     if (elBtnMemArchiveLegacy) elBtnMemArchiveLegacy.textContent = t.memMigrateArchiveBtn(legacyId);
   }
 
+  function isLegacyTopicId(id) {
+    const re =
+      typeof LEGACY_TOPIC_ID_RE !== 'undefined' ? LEGACY_TOPIC_ID_RE : /^legacy(?:-[a-z0-9]+)*$/i;
+    return re.test(String(id || '').trim());
+  }
+
+  function hasLegacyTopicSplitCapability() {
+    return typeof supportsLegacyTopicSplit === 'function'
+      ? supportsLegacyTopicSplit()
+      : typeof serverCapabilities !== 'undefined' && serverCapabilities.has('legacy_topic_split');
+  }
+
   function renderMemoryTopicsList({ force = false } = {}) {
     if (!elMemTopicsSection || !elMemTopicsList) return;
     const capOk = supportsTopicMemory();
@@ -11027,6 +11083,8 @@
 
     const t = L();
     const topics = Array.isArray(memorySnapshot?.topics) ? memorySnapshot.topics : [];
+    const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
+    const canLegacySplit = Boolean(hasLegacyTopicSplitCapability() && hasBoundCoord);
     if (elMemTopicsCount) elMemTopicsCount.textContent = topics.length > 0 ? String(topics.length) : '';
     if (elBtnMemNewTopic) elBtnMemNewTopic.textContent = t.memNewTopicBtn;
 
@@ -11034,6 +11092,7 @@
       locale: curLocale,
       view: memoryActiveView,
       activeId: memoryActiveTopicId,
+      canLegacySplit,
       topics: topics.map((x) => [x.id, x.title, x.summary, x.lineCount, x.byteSize, x.keywords]),
     });
     if (!force && renderKey === lastMemoryTopicsKey) return;
@@ -11048,6 +11107,12 @@
       .map((topic) => {
         const isActive = memoryActiveView === 'topic' && memoryActiveTopicId === topic.id;
         const sizeLabel = t.memSizeTag(Number(topic.lineCount) || 0, Number(topic.byteSize) || 0);
+        const topicIdStr = String(topic.id || '').trim();
+        const isLegacyTopic = isLegacyTopicId(topicIdStr);
+        const splitBtnHtml =
+          isLegacyTopic && canLegacySplit
+            ? `<button type="button" class="row-act act-legacy-split" data-action="split-legacy-topic" data-topic-id="${esc(topicIdStr)}" title="${esc(t.memLegacySplitBtnTip(topicIdStr))}">${esc(t.memLegacySplitBtn)}</button>`
+            : '';
         const kws = Array.isArray(topic.keywords) ? topic.keywords.slice(0, 4) : [];
         const kwHtml = kws.length
           ? `<div class="mem-topic-kw-row">${kws.map((k) => `<span class="mem-kw-pill" title="${esc(k)}">${esc(k)}</span>`).join('')}</div>`
@@ -11064,6 +11129,7 @@
               </div>
               <div class="mem-topic-acts">
                 <span class="mem-size-pill tabular">${esc(sizeLabel)}</span>
+                ${splitBtnHtml}
                 <button type="button" class="row-act act-danger" data-action="delete-topic" data-topic-id="${esc(topic.id)}">${esc(t.memDeleteTopicBtn)}</button>
               </div>
             </div>
@@ -11076,9 +11142,17 @@
 
     elMemTopicsList.querySelectorAll('.mem-topic-card').forEach((card) => {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('button[data-action="delete-topic"]')) return;
+        if (e.target.closest('button[data-action]')) return;
         const tid = card.dataset.topicId || '';
         if (tid) openMemoryTopic(tid);
+      });
+    });
+    elMemTopicsList.querySelectorAll('button[data-action="split-legacy-topic"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tid = btn.dataset.topicId || '';
+        const topicObj = topics.find((x) => x.id === tid) || { id: tid, title: tid };
+        openMemoryActionModal({ mode: 'split_legacy_topic', topic: topicObj, triggerBtn: btn });
       });
     });
     elMemTopicsList.querySelectorAll('button[data-action="delete-topic"]').forEach((btn) => {
@@ -11277,6 +11351,17 @@
       return;
     }
     resetExtraModalBoxes();
+    if (mode === 'split_legacy_topic') {
+      if (!hasLegacyTopicSplitCapability()) {
+        flashToast(L().memLegacySplitUnsupportedErr, 'warn', 4200);
+        return;
+      }
+      const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
+      if (!hasBoundCoord) {
+        flashToast(L().memLegacySplitNeedCoordErr, 'warn', 4200);
+        return;
+      }
+    }
     const t = L();
     const mig = memorySnapshot?.migration || null;
     const legacyId = String(mig?.suggestedLegacyTopicId || 'legacy');
@@ -11313,6 +11398,26 @@
         : '';
       elModalWarn.hidden = false;
       elModalWarn.textContent = t.memModalArchiveWarn(legacyId);
+    } else if (mode === 'split_legacy_topic') {
+      const tid = String(topic?.id || '').trim();
+      const topicTitle = String(topic?.title || '').trim();
+      const relPath = String(topic?.relativePath || `.agents/memory/${tid}.md`).trim();
+      const coordTitle = String(lastSnap?.coordinator?.title || t.kickerCoord).trim();
+      const hasTopicMetrics =
+        topic && (Number(topic.lineCount) > 0 || Number(topic.byteSize) > 0);
+      elModalTitle.textContent = t.memModalLegacySplitTitle;
+      elModalThread.innerHTML = esc(topicTitle ? `${topicTitle} (${tid})` : tid);
+      elModalWtInfo.innerHTML = [
+        `<span class="pt-modal-path">${esc(relPath)}</span>`,
+        `<span class="wt-pill">${esc(coordTitle)}</span>`,
+        hasTopicMetrics
+          ? `<span class="wt-pill">${esc(t.memSizeTag(Number(topic.lineCount) || 0, Number(topic.byteSize) || 0))}</span>`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('');
+      elModalWarn.hidden = false;
+      elModalWarn.textContent = t.memModalLegacySplitWarn(tid);
     } else {
       elModalTitle.textContent = t.memModalSplitTitle;
       const coordTitle = lastSnap?.coordinator?.title || t.kickerCoord;
@@ -12475,6 +12580,32 @@
       }
       if (ctx.mode === 'batch_archive_worktrees') {
         await submitBatchArchiveWorktrees(ctx);
+        return;
+      }
+      if (ctx.mode === 'split_legacy_topic') {
+        const tid = String(ctx.topic?.id || '').trim();
+        if (!tid) {
+          closePtModal(true);
+          return;
+        }
+        if (!hasLegacyTopicSplitCapability()) {
+          throw new Error(L().memLegacySplitUnsupportedErr);
+        }
+        await syncHostConversationScope();
+        const res = await postApi(
+          '/api/memory_migrate',
+          '/api/memory_migrate_get',
+          buildScopePayload({
+            action: 'split_legacy_topic',
+            topicId: tid,
+          }),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (!res?.ok || res.action !== 'split_legacy_topic') {
+          throw new Error(res?.error || L().memMigrateErrToast);
+        }
+        closePtModal(true);
+        flashToast(L().memLegacySplitSentToast(res.topicId || tid), 'ok', 3400);
         return;
       }
       if (ctx.mode === 'archive') {
