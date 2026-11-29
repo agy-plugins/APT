@@ -2,16 +2,16 @@
   "command": "node",
   "args": ["main.mjs"],
   "restart_policy": "always",
-  "display_name": "Project Threads",
-  "description": "Attention-first parallel engineering workspace live thread board: monitor parallel Git worktree threads, inspect commit/dirty status, dispatch background threads, and manage Shared Project Memory.",
+  "display_name": "APT",
+  "description": "APT (Antigravity Project Threads) — Attention-first parallel engineering workspace live thread board: monitor parallel Git worktree threads, inspect commit/dirty status, dispatch background threads, and manage Shared Project Memory.",
   "has_web_ui": true,
   "ui_config": {
-    "display_name": "Project Threads",
+    "display_name": "APT",
     "views": [
       {
         "path": "/",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "title": "Project Threads"
+        "title": "APT"
       }
     ]
   }

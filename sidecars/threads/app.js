@@ -4,7 +4,7 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 16;
+  const EXPECTED_SERVER_API_REVISION = 17;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   const THREAD_HISTORY_PAGE_SIZE = 40;
@@ -51,7 +51,7 @@
   // ---------- Global App-Controlled Localization (en / zh-CN / zh-TW) ----------
   const I18N = {
     en: {
-      panelTitle: 'Project Threads',
+      panelTitle: 'APT',
       liveOk: 'Live',
       liveStale: 'Reconnecting',
       liveTipOk: 'Updates automatically',
@@ -295,7 +295,7 @@
       stopThreadAlreadyIdleOk: 'Thread is already idle',
       stopThreadErr: 'Failed to stop thread',
       stopThreadUnsupportedErr:
-        'Sidecar backend is outdated (missing thread cancel route). Toggle "project-threads" off and back on, or reload the Antigravity window.',
+        'Sidecar backend is outdated (missing thread cancel route). Toggle "APT" off and back on, or reload the Antigravity window.',
       briefTitle: 'Task Brief',
       briefExpand: 'Show all',
       briefCollapse: 'Show less',
@@ -427,8 +427,8 @@
         }
         const guide =
           mismatch?.kind === 'stale_frontend'
-            ? 'Panel UI lags behind the updated backend. Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.'
-            : 'Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.';
+            ? 'Panel UI lags behind the updated backend. Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.'
+            : 'Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.';
         return parts.length > 0 ? `${parts.join('; ')} — ${guide}` : guide;
       },
       updateHdr: 'Version & Updates',
@@ -465,11 +465,11 @@
       updateNonGitHint:
         'Non-Git installation detected. Local files will not be modified automatically; open GitHub Releases to download the latest version.',
       updateReloadBanner: (ver) =>
-        `Updated to v${ver}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window to take effect.`,
+        `Updated to v${ver}. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window to take effect.`,
       updateModalTitle: 'Confirm Plugin Update',
       updateModalConfirm: 'Update Now',
       updateModalNote:
-        'Runs a safe fast-forward Git update only when the working tree is clean. After updating, toggle project-threads or reload the Antigravity window to take effect.',
+        'Runs a safe fast-forward Git update only when the working tree is clean. After updating, toggle APT or reload the Antigravity window to take effect.',
       updateToastUpToDate: 'Already up to date',
       updateToastReloadRequired: 'Plugin updated — reload plugin or window to apply',
       updateToastAvailable: (ver) => `Update available (v${ver})`,
@@ -480,7 +480,7 @@
       apiHttpErr: (status) => `Sidecar request failed (HTTP ${status})`,
       apiInvalidJsonErr: 'Received an unexpected non-JSON response from the sidecar backend.',
       sidecarMismatchErr:
-        'Sidecar backend process is outdated (missing new API routes). Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.',
+        'Sidecar backend process is outdated (missing new API routes). Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.',
       updateBadgeReloadRequired: 'Reload required',
       updateChannelMismatchHint:
         'Channel status is unavailable until the outdated sidecar backend process is reloaded.',
@@ -497,15 +497,15 @@
               : '';
           if (startedVer && diskVer && startedVer !== diskVer) {
             const shaSuffix = shaDiff ? ` (${shaDiff})` : '';
-            return `This panel UI (v${startedVer}) lags behind the restarted backend / disk version (v${diskVer})${shaSuffix}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+            return `This panel UI (v${startedVer}) lags behind the restarted backend / disk version (v${diskVer})${shaSuffix}. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
           }
           if (shaDiff) {
-            return `This panel UI (${sSha}) lags behind the updated backend / disk commit (${dSha}). Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+            return `This panel UI (${sSha}) lags behind the updated backend / disk commit (${dSha}). Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
           }
           if (detail?.reason === 'newer_backend_api') {
-            return 'The sidecar backend has restarted on a newer API revision than this open panel UI. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+            return 'The sidecar backend has restarted on a newer API revision than this open panel UI. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.';
           }
-          return 'This panel UI is behind the restarted sidecar backend. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+          return 'This panel UI is behind the restarted sidecar backend. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.';
         }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
@@ -515,12 +515,12 @@
             ? ` (${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''})`
             : '';
         if (startedVer && diskVer && startedVer !== diskVer) {
-          return `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer})${filesPreview}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+          return `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer})${filesPreview}. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
         }
         if (filesPreview) {
-          return `Core plugin modules updated on disk${filesPreview} while the sidecar backend is still running cached startup code. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+          return `Core plugin modules updated on disk${filesPreview} while the sidecar backend is still running cached startup code. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
         }
-        return 'Sidecar backend process is behind the current UI version. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+        return 'Sidecar backend process is behind the current UI version. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.';
       },
       settingsBack: 'Back',
       settingsScopeGlobal: 'Global',
@@ -764,7 +764,7 @@
       batchArchiveNoCoordTip: 'Bind a Project Coordinator first to batch archive worktrees',
       batchArchiveUnsupportedTip: 'Reload plugin or Antigravity window to enable batch archiving',
       batchArchiveUnsupportedErr:
-        'Sidecar backend is outdated (missing batch worktree archive route). Toggle "project-threads" off and back on, or reload the Antigravity window.',
+        'Sidecar backend is outdated (missing batch worktree archive route). Toggle "APT" off and back on, or reload the Antigravity window.',
       batchArchiveModalTitle: 'Batch Archive Ready Worktrees',
       batchArchiveModalHeadline: (k) =>
         `Detected ${k} clean, merged Worktree${k === 1 ? '' : 's'} ready for Coordinator to archive:`,
@@ -894,10 +894,50 @@
         `Head + latest ~${shownMb}MB of ${totalMb}MB log`,
       extCodexRefreshDetailTip: 'Reload external session timeline',
       extCodexCopyPathBtn: 'Path',
+      boardConflictPillLabel: 'Conflict',
+      boardConflictPillTip: 'Duplicate APT / project-threads plugin install detected. Click for details.',
+      boardConflictInspectBtn: 'Inspect',
+      boardConflictCollapseTip: 'Collapse to header badge',
+      boardConflictBannerTitle: (guard) =>
+        guard?.severity === 'warning'
+          ? 'Duplicate plugin directory detected in ~/.gemini/config/plugins'
+          : 'Dual plugin install conflict detected (apt & project-threads)',
+      boardConflictBannerDesc: (guard) => {
+        const count = Array.isArray(guard?.conflicts) ? guard.conflicts.length : 0;
+        const firstPath = guard?.conflicts?.[0]?.dirPath || '';
+        return firstPath
+          ? `Found ${count} extra copy at ${firstPath}. Open Settings to inspect paths and copy a manual removal command.`
+          : 'Multiple APT / project-threads plugin directories are installed. Open Settings to clean up duplicate copies manually.';
+      },
+      installGuardCardTitle: (guard) =>
+        guard?.status === 'legacy_dir_inplace'
+          ? 'In-Place Upgrade Notice (plugins/project-threads)'
+          : 'Plugin Installation Guard',
+      installGuardBadgeCritical: 'Active Conflict',
+      installGuardBadgeWarning: 'Duplicate Folder',
+      installGuardBadgeInfo: 'Directory Notice',
+      installGuardDualDesc:
+        'Multiple copies of APT / project-threads exist under config/plugins. To avoid duplicate hooks or MCP servers, back up if needed and manually remove any unwanted copy, then reload Antigravity.',
+      installGuardInplaceDesc:
+        'APT v2.0 is running cleanly via an in-place upgrade inside config/plugins/project-threads. Everything works as expected; when convenient you may move or reinstall under config/plugins/apt.',
+      installGuardTagCurrent: 'Running',
+      installGuardTagEnabled: 'Enabled',
+      installGuardTagDisabled: 'Disabled',
+      installGuardTagUnknown: 'Enabled (Default)',
+      installGuardCopyCmdBtn: 'Copy command',
+      installGuardCopiedToast: 'Removal command copied — run it manually in terminal and reload Antigravity',
+      migrationNoticeTitle: 'Migrated from Project Threads v1.x to APT v2.0',
+      migrationNoticeDesc:
+        'State was migrated cleanly to APT. This Coordinator session still uses the legacy project-threads_coordinator server name — switch to a fresh Coordinator or dismiss this notice.',
+      migrationSwitchBtn: 'Switch Coordinator',
+      migrationDismissBtn: 'Dismiss',
+      migrationDismissErr: 'Failed to dismiss migration notice',
+      migrationDismissUnsupportedErr:
+        'Sidecar backend is outdated (missing migration dismiss route). Toggle "APT" off and back on, or reload the Antigravity window.',
     },
 
     'zh-CN': {
-      panelTitle: '项目线程',
+      panelTitle: 'APT',
       liveOk: '实时',
       liveStale: '重连中',
       liveTipOk: '自动实时同步',
@@ -1131,7 +1171,7 @@
       stopThreadAlreadyIdleOk: '线程已处于空闲状态',
       stopThreadErr: '停止线程失败',
       stopThreadUnsupportedErr:
-        '当前常驻 Sidecar 后端版本滞后（缺少停止线程路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+        '当前常驻 Sidecar 后端版本滞后（缺少停止线程路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
       briefTitle: '初始任务书',
       briefExpand: '展开全部',
       briefCollapse: '收起',
@@ -1179,7 +1219,7 @@
         host: '主窗口',
       },
       slashSendInvalidActionErr:
-        'Sidecar 后端响应缺少发送确认，请在插件管理器重载 project-threads 或重载窗口。',
+        'Sidecar 后端响应缺少发送确认，请在插件管理器重载 APT 或重载窗口。',
       modelSwitchTip: '切换下条消息使用的模型',
       modelPendingTip: '已选待生效 — 将在下条消息应用',
       modelPendingPillTag: '下条生效',
@@ -1265,8 +1305,8 @@
         }
         const guide =
           mismatch?.kind === 'stale_frontend'
-            ? '当前侧边栏页面仍停留在旧版本快照，请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。'
-            : '请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。';
+            ? '当前侧边栏页面仍停留在旧版本快照，请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口。'
+            : '请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本与更新',
@@ -1303,11 +1343,11 @@
       updateNonGitHint:
         '当前为非 Git 方式安装，不会修改本地文件；请前往 GitHub Release 下载最新版本。',
       updateReloadBanner: (ver) =>
-        `已更新至 v${ver}，请在插件管理器中关闭再开启 project-threads 或重载 Antigravity 窗口生效。`,
+        `已更新至 v${ver}，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。`,
       updateModalTitle: '确认更新插件',
       updateModalConfirm: '确认更新',
       updateModalNote:
-        '仅在本地工作区干净时安全执行快进拉取（fast-forward），绝不强制重置改动。更新完成后请在插件管理器中关闭再开启 project-threads 或重载 Antigravity 窗口生效。',
+        '仅在本地工作区干净时安全执行快进拉取（fast-forward），绝不强制重置改动。更新完成后请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。',
       updateToastUpToDate: '已是最新版本',
       updateToastReloadRequired: '插件已更新，请重载插件或窗口生效',
       updateToastAvailable: (ver) => `发现新版本 v${ver}`,
@@ -1318,7 +1358,7 @@
       apiHttpErr: (status) => `侧边栏服务请求失败（HTTP ${status}）`,
       apiInvalidJsonErr: '侧边栏后端返回了非 JSON 响应，请稍后重试或重载插件。',
       sidecarMismatchErr:
-        '检测到插件后端进程版本滞后（缺少新接口路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+        '检测到插件后端进程版本滞后（缺少新接口路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
       updateBadgeReloadRequired: '需重载插件',
       updateChannelMismatchHint:
         '后端进程版本滞后，重载插件或窗口前暂无法确认当前渠道状态。',
@@ -1335,15 +1375,15 @@
               : '';
           if (startedVer && diskVer && startedVer !== diskVer) {
             const shaSuffix = shaDiff ? `（${shaDiff}）` : '';
-            return `当前侧边栏页面（v${startedVer}）落后于已重启的后端 / 磁盘版本（v${diskVer}）${shaSuffix}。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+            return `当前侧边栏页面（v${startedVer}）落后于已重启的后端 / 磁盘版本（v${diskVer}）${shaSuffix}。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
           }
           if (shaDiff) {
-            return `当前侧边栏页面（${sSha}）落后于已更新的后端 / 磁盘提交（${dSha}）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+            return `当前侧边栏页面（${sSha}）落后于已更新的后端 / 磁盘提交（${dSha}）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
           }
           if (detail?.reason === 'newer_backend_api') {
-            return '检测到侧边栏后端已重启至更新的接口版本，当前已打开的页面仍停留在旧版本。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+            return '检测到侧边栏后端已重启至更新的接口版本，当前已打开的页面仍停留在旧版本。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。';
           }
-          return '检测到当前侧边栏页面版本滞后于已重启的后端进程。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+          return '检测到当前侧边栏页面版本滞后于已重启的后端进程。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。';
         }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
@@ -1353,12 +1393,12 @@
             ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
             : '';
         if (startedVer && diskVer && startedVer !== diskVer) {
-          return `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）${filesPreview}。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+          return `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）${filesPreview}。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
         }
         if (filesPreview) {
-          return `检测到磁盘核心模块已更新${filesPreview}，当前常驻后端仍运行启动时旧代码。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+          return `检测到磁盘核心模块已更新${filesPreview}，当前常驻后端仍运行启动时旧代码。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
         }
-        return '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+        return '检测到常驻 Sidecar 后端进程版本滞后于当前页面。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。';
       },
       settingsBack: '返回',
       settingsScopeGlobal: '全局默认',
@@ -1602,7 +1642,7 @@
       batchArchiveNoCoordTip: '请先绑定项目总控会话后再触发批量归档',
       batchArchiveUnsupportedTip: '侧边栏后端版本过旧，请重载插件或窗口后再使用一键归档',
       batchArchiveUnsupportedErr:
-        '当前常驻 Sidecar 后端版本滞后（缺少批量归档路由）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。',
+        '当前常驻 Sidecar 后端版本滞后（缺少批量归档路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
       batchArchiveModalTitle: '批量归档可归档 Worktree',
       batchArchiveModalHeadline: (k) =>
         `已检测到 ${k} 个已合入且工作树干净的 Worktree，确认交由总控主会话批量归档清理：`,
@@ -1728,10 +1768,50 @@
         `仅展示首尾约 ${shownMb}MB（总大小 ${totalMb}MB）`,
       extCodexRefreshDetailTip: '刷新该外部会话的只读时间线',
       extCodexCopyPathBtn: '目录',
+      boardConflictPillLabel: '双装冲突',
+      boardConflictPillTip: '检测到重复安装的 APT / project-threads 插件副本，点击展开说明',
+      boardConflictInspectBtn: '查看详情',
+      boardConflictCollapseTip: '收起为顶栏徽章',
+      boardConflictBannerTitle: (guard) =>
+        guard?.severity === 'warning'
+          ? '检测到 ~/.gemini/config/plugins 下存在重复插件目录'
+          : '检测到双装插件冲突（apt 与 project-threads 并存）',
+      boardConflictBannerDesc: (guard) => {
+        const count = Array.isArray(guard?.conflicts) ? guard.conflicts.length : 0;
+        const firstPath = guard?.conflicts?.[0]?.dirPath || '';
+        return firstPath
+          ? `发现 ${count} 个多余副本（${firstPath}）。请前往设置查看路径并复制手动卸载命令。`
+          : '检测到多份 APT / project-threads 插件目录，请前往设置查看并手动清理多余副本。';
+      },
+      installGuardCardTitle: (guard) =>
+        guard?.status === 'legacy_dir_inplace'
+          ? '原地升级目录提示（plugins/project-threads）'
+          : '插件双装冲突检查',
+      installGuardBadgeCritical: '存在冲突',
+      installGuardBadgeWarning: '多余目录',
+      installGuardBadgeInfo: '目录提示',
+      installGuardDualDesc:
+        '检测到 config/plugins 下并存多份 APT / project-threads 副本。为避免 MCP 与 Hook 重复触发，请确认无需保留后手动删除多余目录并重载 Antigravity 窗口。',
+      installGuardInplaceDesc:
+        '当前通过原地升级在 config/plugins/project-threads 目录正常运行 APT v2.0；功能不受影响，方便时可手动重装或规范为 config/plugins/apt 目录。',
+      installGuardTagCurrent: '当前运行',
+      installGuardTagEnabled: '已启用',
+      installGuardTagDisabled: '已禁用',
+      installGuardTagUnknown: '默认启用',
+      installGuardCopyCmdBtn: '复制清理命令',
+      installGuardCopiedToast: '已复制清理命令，请在终端手动执行并重载 Antigravity 窗口',
+      migrationNoticeTitle: '已从 Project Threads v1.x 无损迁移至 APT v2.0',
+      migrationNoticeDesc:
+        '运行状态已原子迁移至 APT。当前总控会话绑定的旧 MCP 名称 project-threads_coordinator 已更名为 apt_coordinator，可切换新总控或永久关闭此提示。',
+      migrationSwitchBtn: '切换总控',
+      migrationDismissBtn: '永久关闭',
+      migrationDismissErr: '关闭迁移提示失败',
+      migrationDismissUnsupportedErr:
+        '当前 Sidecar 后端版本滞后（缺少迁移提示关闭路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
     },
 
     'zh-TW': {
-      panelTitle: '專案執行緒',
+      panelTitle: 'APT',
       liveOk: '即時',
       liveStale: '重新連線',
       liveTipOk: '自動即時同步',
@@ -1965,7 +2045,7 @@
       stopThreadAlreadyIdleOk: '執行緒已處於閒置狀態',
       stopThreadErr: '停止執行緒失敗',
       stopThreadUnsupportedErr:
-        '目前常駐 Sidecar 後端版本滯後（缺少停止執行緒路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+        '目前常駐 Sidecar 後端版本滯後（缺少停止執行緒路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
       briefTitle: '初始任務書',
       briefExpand: '展開全部',
       briefCollapse: '收起',
@@ -2013,7 +2093,7 @@
         host: '主視窗',
       },
       slashSendInvalidActionErr:
-        'Sidecar 後端回應缺少傳送確認，請在外掛管理器重新載入 project-threads 或重新載入視窗。',
+        'Sidecar 後端回應缺少傳送確認，請在外掛管理器重新載入 APT 或重新載入視窗。',
       modelSwitchTip: '切換下則訊息使用的模型',
       modelPendingTip: '已選待生效 — 將在下則訊息套用',
       modelPendingPillTag: '下則生效',
@@ -2099,8 +2179,8 @@
         }
         const guide =
           mismatch?.kind === 'stale_frontend'
-            ? '目前側邊欄頁面仍停留在舊版本快照，請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。'
-            : '請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。';
+            ? '目前側邊欄頁面仍停留在舊版本快照，請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗。'
+            : '請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本與更新',
@@ -2137,11 +2217,11 @@
       updateNonGitHint:
         '目前為非 Git 方式安裝，不會修改本地檔案；請前往 GitHub Release 下載最新版本。',
       updateReloadBanner: (ver) =>
-        `已更新至 v${ver}，請在外掛管理器中關閉再開啟 project-threads 或重新載入 Antigravity 視窗生效。`,
+        `已更新至 v${ver}，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。`,
       updateModalTitle: '確認更新外掛',
       updateModalConfirm: '確認更新',
       updateModalNote:
-        '僅在本地工作區乾淨時安全執行快進拉取（fast-forward），絕不強制重設改動。更新完成後請在外掛管理器中關閉再開啟 project-threads 或重新載入 Antigravity 視窗生效。',
+        '僅在本地工作區乾淨時安全執行快進拉取（fast-forward），絕不強制重設改動。更新完成後請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。',
       updateToastUpToDate: '已是最新版本',
       updateToastReloadRequired: '外掛已更新，請重新載入外掛或視窗生效',
       updateToastAvailable: (ver) => `發現新版本 v${ver}`,
@@ -2152,7 +2232,7 @@
       apiHttpErr: (status) => `側邊欄服務請求失敗（HTTP ${status}）`,
       apiInvalidJsonErr: '側邊欄後端回傳了非 JSON 回應，請稍後重試或重新載入外掛。',
       sidecarMismatchErr:
-        '偵測到外掛後端程序版本滯後（缺少新介面路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+        '偵測到外掛後端程序版本滯後（缺少新介面路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
       updateBadgeReloadRequired: '需重新載入',
       updateChannelMismatchHint:
         '後端程序版本滯後，重新載入外掛或視窗前暫無法確認目前渠道狀態。',
@@ -2169,15 +2249,15 @@
               : '';
           if (startedVer && diskVer && startedVer !== diskVer) {
             const shaSuffix = shaDiff ? `（${shaDiff}）` : '';
-            return `目前側邊欄頁面（v${startedVer}）落後於已重啟的後端 / 磁碟版本（v${diskVer}）${shaSuffix}。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+            return `目前側邊欄頁面（v${startedVer}）落後於已重啟的後端 / 磁碟版本（v${diskVer}）${shaSuffix}。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
           }
           if (shaDiff) {
-            return `目前側邊欄頁面（${sSha}）落後於已更新的後端 / 磁碟提交（${dSha}）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+            return `目前側邊欄頁面（${sSha}）落後於已更新的後端 / 磁碟提交（${dSha}）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
           }
           if (detail?.reason === 'newer_backend_api') {
-            return '偵測到側邊欄後端已重啟至更新的介面版本，目前開啟的頁面仍停留在舊版本。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+            return '偵測到側邊欄後端已重啟至更新的介面版本，目前開啟的頁面仍停留在舊版本。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。';
           }
-          return '偵測到目前側邊欄頁面版本滯後於已重啟的後端程序。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+          return '偵測到目前側邊欄頁面版本滯後於已重啟的後端程序。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。';
         }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
@@ -2187,12 +2267,12 @@
             ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
             : '';
         if (startedVer && diskVer && startedVer !== diskVer) {
-          return `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）${filesPreview}。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+          return `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）${filesPreview}。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
         }
         if (filesPreview) {
-          return `偵測到磁碟核心模組已更新${filesPreview}，目前常駐後端仍執行啟動時舊程式碼。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+          return `偵測到磁碟核心模組已更新${filesPreview}，目前常駐後端仍執行啟動時舊程式碼。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
         }
-        return '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+        return '偵測到常駐 Sidecar 後端程序版本滯後於目前頁面。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。';
       },
       settingsBack: '返回',
       settingsScopeGlobal: '全域預設',
@@ -2436,7 +2516,7 @@
       batchArchiveNoCoordTip: '請先綁定專案總控會話後再觸發批次封存',
       batchArchiveUnsupportedTip: '側邊欄後端版本過舊，請重新載入外掛或視窗後再使用一鍵歸檔',
       batchArchiveUnsupportedErr:
-        '目前常駐 Sidecar 後端版本滯後（缺少批次封存路由）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。',
+        '目前常駐 Sidecar 後端版本滯後（缺少批次封存路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
       batchArchiveModalTitle: '批次封存可歸檔 Worktree',
       batchArchiveModalHeadline: (k) =>
         `已偵測到 ${k} 個已合併且工作樹乾淨的 Worktree，確認交由總控主會話批次封存清理：`,
@@ -2562,6 +2642,46 @@
         `僅顯示首尾約 ${shownMb}MB（總大小 ${totalMb}MB）`,
       extCodexRefreshDetailTip: '重新整理此外部會話的唯讀時間線',
       extCodexCopyPathBtn: '目錄',
+      boardConflictPillLabel: '雙裝衝突',
+      boardConflictPillTip: '偵測到重複安裝的 APT / project-threads 外掛副本，點擊展開說明',
+      boardConflictInspectBtn: '查看詳情',
+      boardConflictCollapseTip: '收起為頂欄徽章',
+      boardConflictBannerTitle: (guard) =>
+        guard?.severity === 'warning'
+          ? '偵測到 ~/.gemini/config/plugins 下存在重複外掛目錄'
+          : '偵測到雙裝外掛衝突（apt 與 project-threads 並存）',
+      boardConflictBannerDesc: (guard) => {
+        const count = Array.isArray(guard?.conflicts) ? guard.conflicts.length : 0;
+        const firstPath = guard?.conflicts?.[0]?.dirPath || '';
+        return firstPath
+          ? `發現 ${count} 個多餘副本（${firstPath}）。請前往設定檢視路徑並複製手動解除安裝指令。`
+          : '偵測到多份 APT / project-threads 外掛目錄，請前往設定檢視並手動清理多餘副本。';
+      },
+      installGuardCardTitle: (guard) =>
+        guard?.status === 'legacy_dir_inplace'
+          ? '原地升級目錄提示（plugins/project-threads）'
+          : '外掛雙裝衝突檢查',
+      installGuardBadgeCritical: '存在衝突',
+      installGuardBadgeWarning: '多餘目錄',
+      installGuardBadgeInfo: '目錄提示',
+      installGuardDualDesc:
+        '偵測到 config/plugins 下並存多份 APT / project-threads 副本。為避免 MCP 與 Hook 重複觸發，請確認無需保留後手動刪除多餘目錄並重新載入 Antigravity 視窗。',
+      installGuardInplaceDesc:
+        '目前透過原地升級於 config/plugins/project-threads 目錄正常執行 APT v2.0；功能不受影響，方便時可手動重裝或規範為 config/plugins/apt 目錄。',
+      installGuardTagCurrent: '目前執行',
+      installGuardTagEnabled: '已啟用',
+      installGuardTagDisabled: '已停用',
+      installGuardTagUnknown: '預設啟用',
+      installGuardCopyCmdBtn: '複製清理指令',
+      installGuardCopiedToast: '已複製清理指令，請在終端機手動執行並重新載入 Antigravity 視窗',
+      migrationNoticeTitle: '已從 Project Threads v1.x 無損遷移至 APT v2.0',
+      migrationNoticeDesc:
+        '執行狀態已原子遷移至 APT。目前總控會話綁定的舊 MCP 名稱 project-threads_coordinator 已更名為 apt_coordinator，可切換新總控或永久關閉此提示。',
+      migrationSwitchBtn: '切換總控',
+      migrationDismissBtn: '永久關閉',
+      migrationDismissErr: '關閉遷移提示失敗',
+      migrationDismissUnsupportedErr:
+        '目前 Sidecar 後端版本滯後（缺少遷移提示關閉路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
     },
   };
 
@@ -3467,6 +3587,13 @@
     document.getElementById('lbl-new').textContent = t.newBtn;
     syncSettingsUpdateDot();
     if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
+    if (typeof renderBoardConflictNotice === 'function') renderBoardConflictNotice();
+    if (typeof renderMigrationTransitionBanner === 'function' && lastSnap) {
+      renderMigrationTransitionBanner(lastSnap);
+    }
+    if (settingsScreenOpen && typeof renderInstallGuardSettingsCard === 'function') {
+      renderInstallGuardSettingsCard();
+    }
     document.getElementById('btn-bind').textContent = t.bindBtn;
     document.getElementById('lbl-sort').textContent =
       sortMode === 'priority' ? t.sortPriority : t.sortRecent;
@@ -5828,6 +5955,20 @@
     );
   }
 
+  function supportsDualInstallGuard() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('dual_install_guard')
+    );
+  }
+
+  function supportsMigrationTransitionNotice() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('migration_transition_notice')
+    );
+  }
+
   function isCodexThread(th) {
     return Boolean(
       th &&
@@ -5862,6 +6003,12 @@
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
     const prevCodexCap = supportsCodexEngine();
     const prevExtCodexCap = supportsExternalCodexSessions();
+    const prevMigCap =
+      typeof supportsMigrationTransitionNotice === 'function' &&
+      supportsMigrationTransitionNotice();
+    const prevInstallGuardSig = JSON.stringify(
+      (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
+    );
 
     if (info) {
       lastServerInfoSnapshot = info;
@@ -6101,6 +6248,28 @@
       if (typeof lastExternalCodexRenderKey !== 'undefined') lastExternalCodexRenderKey = '';
       if (typeof renderExternalCodexSection === 'function') {
         renderExternalCodexSection(lastSnap);
+      }
+    }
+    const nextInstallGuardSig = JSON.stringify(
+      (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
+    );
+    if (nextInstallGuardSig !== prevInstallGuardSig) {
+      if (typeof renderBoardConflictNotice === 'function') renderBoardConflictNotice();
+      if (
+        typeof settingsScreenOpen !== 'undefined' &&
+        settingsScreenOpen &&
+        typeof renderInstallGuardSettingsCard === 'function'
+      ) {
+        renderInstallGuardSettingsCard();
+      }
+    }
+    if (
+      (typeof supportsMigrationTransitionNotice === 'function' &&
+        supportsMigrationTransitionNotice()) !== prevMigCap
+    ) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
       }
     }
   }
@@ -9187,6 +9356,9 @@
     bindBtn.hidden = hasCoord;
     updateCoordinatorControls();
     renderBoardWatchdogChip(snap);
+    if (typeof renderMigrationTransitionBanner === 'function') {
+      renderMigrationTransitionBanner(snap);
+    }
 
     const headerMeta = resolveBoardHeaderDisplay(snap);
 
@@ -10964,6 +11136,9 @@
     }
     if (typeof renderCodexSettingsCard === 'function') {
       renderCodexSettingsCard(syncInputs);
+    }
+    if (typeof renderInstallGuardSettingsCard === 'function') {
+      renderInstallGuardSettingsCard();
     }
   }
 
@@ -13619,7 +13794,19 @@
             .toLowerCase();
           if (!cname || codexSkipNames.has(cname)) return false;
           const pLow = String(item.pluginName || '').trim().toLowerCase();
-          if (pLow === 'agy-powertools' || pLow === 'project-threads') return false;
+          const pidLow = String(item.pluginId || '').trim().toLowerCase();
+          if (
+            pidLow === 'agy-powertools' ||
+            pidLow === 'project-threads' ||
+            pidLow === 'apt' ||
+            pLow === 'agy-powertools' ||
+            pLow === 'project-threads' ||
+            pLow === 'project threads' ||
+            pLow === 'apt' ||
+            pLow.startsWith('apt (')
+          ) {
+            return false;
+          }
           return true;
         })
       : rawSkills;
@@ -14557,6 +14744,18 @@
         decisions: data.decisions || [],
         watchdog: data.watchdog || null,
         batchArchiveCapable: supportsBatchArchiveWorktrees(),
+        migrationTransitionCapable:
+          typeof supportsMigrationTransitionNotice === 'function' &&
+          supportsMigrationTransitionNotice(),
+        migrationNotice: data.migrationNotice
+          ? {
+              visible: Boolean(data.migrationNotice.visible),
+              dismissed: Boolean(data.migrationNotice.dismissed),
+              activeCoordinatorIsLegacy: Boolean(data.migrationNotice.activeCoordinatorIsLegacy),
+              scopeKey: String(data.migrationNotice.scopeKey || ''),
+              coordinatorId: String(data.migrationNotice.coordinatorId || ''),
+            }
+          : null,
         archivableWorktreeSig: getArchivableWorktreeThreads(data.threads || [], data)
           .map((x) => x.threadId)
           .join(','),
@@ -17738,8 +17937,8 @@
     const tgtVer = st.targetVersion ? `v${st.targetVersion}` : '';
     elModalThread.textContent =
       curVer && tgtVer && curVer !== tgtVer
-        ? `${st.displayName || 'Project Threads'}: ${curVer} -> ${tgtVer}`
-        : `${st.displayName || 'Project Threads'} (${targetChannel})`;
+        ? `${st.displayName || 'APT'}: ${curVer} -> ${tgtVer}`
+        : `${st.displayName || 'APT'} (${targetChannel})`;
 
     const pills = [];
     pills.push(
@@ -17773,6 +17972,280 @@
     syncModalConfirmButton();
     elModalBackdrop.hidden = false;
     elModalConfirm.focus();
+  }
+
+  // ---------- Dual-Install Guard & Legacy Migration Transition ----------
+  let boardConflictCollapsed = false;
+  let lastBoardConflictKey = '';
+  let migrationDismissInFlight = false;
+
+  function getInstallGuardSnapshot() {
+    return (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null;
+  }
+
+  function renderBoardConflictNotice() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const pill = document.getElementById('btn-board-conflict-pill');
+    const pillLabel = document.getElementById('lbl-board-conflict-pill');
+    const banner = document.getElementById('board-conflict-banner');
+    const titleEl = document.getElementById('board-conflict-title');
+    const descEl = document.getElementById('board-conflict-desc');
+    const inspectBtn = document.getElementById('btn-board-conflict-settings');
+    const collapseBtn = document.getElementById('btn-board-conflict-collapse');
+    const guard = getInstallGuardSnapshot();
+    const t = L();
+
+    const active = Boolean(guard && guard.status === 'dual_install' && guard.hasConflict);
+    if (!active) {
+      lastBoardConflictKey = '';
+      boardConflictCollapsed = false;
+      if (banner) {
+        banner.hidden = true;
+        banner.classList?.remove?.('is-critical', 'is-warning');
+      }
+      if (pill) {
+        pill.hidden = true;
+        pill.classList?.remove?.('is-critical', 'is-warning');
+      }
+      if (titleEl) titleEl.textContent = '';
+      if (descEl) descEl.textContent = '';
+      return;
+    }
+
+    const guardKey = String(
+      guard.fingerprint || `${guard.status}:${guard.severity}:${(guard.conflicts || []).length}`,
+    );
+    if (guardKey !== lastBoardConflictKey) {
+      lastBoardConflictKey = guardKey;
+      boardConflictCollapsed = false;
+    }
+
+    const isWarning = guard.severity === 'warning';
+    if (pillLabel) pillLabel.textContent = t.boardConflictPillLabel;
+    if (pill) {
+      pill.hidden = !boardConflictCollapsed;
+      pill.classList?.toggle?.('is-warning', isWarning);
+      pill.classList?.toggle?.('is-critical', !isWarning);
+      pill.title = t.boardConflictPillTip;
+      pill.setAttribute?.('aria-label', t.boardConflictPillTip);
+      pill.setAttribute?.('aria-expanded', boardConflictCollapsed ? 'false' : 'true');
+    }
+    if (titleEl) titleEl.textContent = t.boardConflictBannerTitle(guard);
+    if (descEl) descEl.textContent = t.boardConflictBannerDesc(guard);
+    if (inspectBtn) inspectBtn.textContent = t.boardConflictInspectBtn;
+    if (collapseBtn) {
+      collapseBtn.title = t.boardConflictCollapseTip;
+      collapseBtn.setAttribute?.('aria-label', t.boardConflictCollapseTip);
+    }
+    if (banner) {
+      banner.hidden = boardConflictCollapsed;
+      banner.classList?.toggle?.('is-warning', isWarning);
+      banner.classList?.toggle?.('is-critical', !isWarning);
+    }
+  }
+
+  function renderInstallGuardSettingsCard() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const card = document.getElementById('settings-install-guard-card');
+    if (!card) return;
+    const guard = getInstallGuardSnapshot();
+    const shouldShow = Boolean(
+      guard && (guard.status === 'dual_install' || guard.status === 'legacy_dir_inplace'),
+    );
+    if (!shouldShow) {
+      card.hidden = true;
+      card.classList?.remove?.('is-critical', 'is-warning', 'is-info');
+      card.innerHTML = '';
+      return;
+    }
+
+    const t = L();
+    const toneClass =
+      guard.status === 'legacy_dir_inplace'
+        ? 'is-info'
+        : guard.severity === 'warning'
+          ? 'is-warning'
+          : 'is-critical';
+    const badgeText =
+      guard.status === 'legacy_dir_inplace'
+        ? t.installGuardBadgeInfo
+        : guard.severity === 'warning'
+          ? t.installGuardBadgeWarning
+          : t.installGuardBadgeCritical;
+    const descText =
+      guard.status === 'legacy_dir_inplace' ? t.installGuardInplaceDesc : t.installGuardDualDesc;
+    const installs = Array.isArray(guard.installs) ? guard.installs : [];
+
+    const rowsHtml = installs
+      .map((item) => {
+        const enabledLabel =
+          item.enabled === true
+            ? t.installGuardTagEnabled
+            : item.enabled === false
+              ? t.installGuardTagDisabled
+              : t.installGuardTagUnknown;
+        const showCmd = Boolean(
+          item.removeCommand &&
+            (!item.isCurrent || guard.status === 'legacy_dir_inplace' || item.dirName !== item.manifestName),
+        );
+        const cmdBlock = showCmd
+          ? `<div class="install-guard-cmd-row">` +
+            `<code class="install-guard-cmd-code">${esc(item.removeCommand)}</code>` +
+            `<button type="button" class="ghost btn-xs" data-copy-install-cmd="${esc(item.removeCommand)}">${esc(t.installGuardCopyCmdBtn)}</button>` +
+            `</div>`
+          : '';
+        return (
+          `<div class="install-guard-item">` +
+          `<div class="install-guard-item-hdr">` +
+          `<span class="install-guard-path">${esc(item.dirPath || item.dirName || '')}</span>` +
+          `<span class="install-guard-tags">` +
+          (item.isCurrent ? `<span class="install-guard-tag">${esc(t.installGuardTagCurrent)}</span>` : '') +
+          (item.version ? `<span class="install-guard-tag">v${esc(item.version)}</span>` : '') +
+          `<span class="install-guard-tag">${esc(enabledLabel)}</span>` +
+          `</span>` +
+          `</div>` +
+          cmdBlock +
+          `</div>`
+        );
+      })
+      .join('');
+
+    card.classList?.remove?.('is-critical', 'is-warning', 'is-info');
+    card.classList?.add?.(toneClass);
+    card.innerHTML =
+      `<div class="install-guard-head">` +
+      `<span class="install-guard-title">${esc(t.installGuardCardTitle(guard))}</span>` +
+      `<span class="install-guard-badge ${toneClass}">${esc(badgeText)}</span>` +
+      `</div>` +
+      `<p class="install-guard-desc">${esc(descText)}</p>` +
+      `<div class="install-guard-list">${rowsHtml}</div>`;
+    card.hidden = false;
+  }
+
+  function renderMigrationTransitionBanner(snap) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const banner = document.getElementById('migration-transition-banner');
+    if (!banner) return;
+    const notice = snap?.migrationNotice;
+    if (!notice || !notice.visible) {
+      banner.hidden = true;
+      return;
+    }
+    const t = L();
+    const titleEl = document.getElementById('lbl-mig-title');
+    const descEl = document.getElementById('lbl-mig-desc');
+    const rebindBtn = document.getElementById('btn-mig-rebind');
+    const dismissBtn = document.getElementById('btn-mig-dismiss');
+    if (titleEl) titleEl.textContent = t.migrationNoticeTitle;
+    if (descEl) descEl.textContent = t.migrationNoticeDesc;
+    if (rebindBtn) rebindBtn.textContent = t.migrationSwitchBtn;
+    if (dismissBtn) {
+      dismissBtn.textContent = t.migrationDismissBtn;
+      dismissBtn.disabled = migrationDismissInFlight;
+    }
+    banner.hidden = false;
+  }
+
+  async function dismissMigrationTransitionNotice(triggerBtn = null) {
+    if (migrationDismissInFlight) return;
+    const t = L();
+    if (!supportsMigrationTransitionNotice()) {
+      if (typeof flashToast === 'function') {
+        flashToast(t.migrationDismissUnsupportedErr, 'err', 3600);
+      }
+      return;
+    }
+    migrationDismissInFlight = true;
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      const payload = buildScopePayload({
+        scopeKey: lastSnap?.scopeKey || '',
+        coordinatorId: lastSnap?.coordinator?.conversationId || '',
+      });
+      const res = await postApi(
+        '/api/migration_notice_dismiss',
+        '/api/migration_notice_dismiss_get',
+        payload,
+        { timeoutMs: 0, allowGetFallback: false },
+      );
+      if (!res || res.ok === false || res.action !== 'migration_notice_dismiss') {
+        throw new Error(res?.error || t.migrationDismissErr);
+      }
+      if (lastSnap) {
+        lastSnap = {
+          ...lastSnap,
+          migrationNotice: res.migrationNotice || { visible: false, dismissed: true },
+        };
+        lastBoardKey = '';
+        renderBoard(lastSnap);
+      }
+    } catch (err) {
+      if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+        markStaleBackendMismatch(err.code || 'route_not_found');
+      }
+      if (typeof flashToast === 'function') {
+        flashToast(err?.message || t.migrationDismissErr, 'err', 3600);
+      }
+    } finally {
+      migrationDismissInFlight = false;
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  const elBtnConflictPillInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-board-conflict-pill') : null;
+  if (elBtnConflictPillInit) {
+    elBtnConflictPillInit.addEventListener('click', () => {
+      boardConflictCollapsed = false;
+      renderBoardConflictNotice();
+    });
+  }
+  const elBtnConflictCollapseInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-board-conflict-collapse') : null;
+  if (elBtnConflictCollapseInit) {
+    elBtnConflictCollapseInit.addEventListener('click', () => {
+      boardConflictCollapsed = true;
+      renderBoardConflictNotice();
+    });
+  }
+  const elBtnConflictInspectInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-board-conflict-settings') : null;
+  if (elBtnConflictInspectInit) {
+    elBtnConflictInspectInit.addEventListener('click', () => {
+      if (typeof openSettingsScreen === 'function') openSettingsScreen();
+      document.getElementById('settings-install-guard-card')?.scrollIntoView?.({
+        block: 'start',
+        behavior: 'smooth',
+      });
+    });
+  }
+  const elInstallGuardCardInit =
+    typeof document !== 'undefined' ? document.getElementById('settings-install-guard-card') : null;
+  if (elInstallGuardCardInit) {
+    elInstallGuardCardInit.addEventListener('click', (ev) => {
+      const copyBtn = ev.target?.closest?.('[data-copy-install-cmd]');
+      if (!copyBtn) return;
+      const cmd = copyBtn.getAttribute('data-copy-install-cmd') || '';
+      if (cmd && typeof copyText === 'function') {
+        copyText(cmd, L().installGuardCopiedToast);
+      }
+    });
+  }
+  const elBtnMigRebindInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-mig-rebind') : null;
+  if (elBtnMigRebindInit) {
+    elBtnMigRebindInit.addEventListener('click', (ev) => {
+      if (typeof openRebindCoordinatorModal === 'function') {
+        openRebindCoordinatorModal(ev.currentTarget);
+      }
+    });
+  }
+  const elBtnMigDismissInit =
+    typeof document !== 'undefined' ? document.getElementById('btn-mig-dismiss') : null;
+  if (elBtnMigDismissInit) {
+    elBtnMigDismissInit.addEventListener('click', (ev) => {
+      dismissMigrationTransitionNotice(ev.currentTarget);
+    });
   }
 
   if (elBtnChannelStable) {

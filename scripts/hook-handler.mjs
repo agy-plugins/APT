@@ -1,4 +1,5 @@
-import { resolveLsEndpoint } from '../lib/ls-client.mjs';
+import { getAppDataDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
+import { readMigrationMarker } from '../lib/migration.mjs';
 import {
   clearManualCancelFieldsInRecord,
   findRetiredCoordinatorOwner,
@@ -18,7 +19,7 @@ import {
 import { extractThreadCompletion } from '../lib/transcript.mjs';
 import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
 
-const DIRECTIVE_VERSION = 18;
+const DIRECTIVE_VERSION = 19;
 const LEADING_SLASH_COORD_RE = /^\s*\/coord(?=$|[\s:：，,。!?！？])/i;
 
 function readStdin() {
@@ -54,9 +55,9 @@ function buildCoordinatorDirective(coord) {
   return [
     `[Project Coordinator Standing Protocol — Bound Scope: ${scopeLabel}]`,
     'This conversation is permanently bound as the ongoing Project Coordinator. Even when subsequent user messages omit the `/coord` prefix, you MUST continue operating strictly in Coordinator mode (always reply to the user in the language they use):',
-    '1. **NEVER call `invoke_subagent` (e.g. `research` / `self`) or `run_workflow`** for project tasks — ephemeral subagents do not appear on the Project Threads board! Likewise, do NOT read large source files or edit application code directly inside this Coordinator session.',
-    '2. **Dispatch EVERY new task as a Project Thread**: Whether the user asks for code changes, bug fixes, or a read-only code/logic investigation, call `call_mcp_tool` with `ServerName: "project-threads_coordinator"`, `ToolName: "dispatch_thread"` to create a tracked project-local `thr-NNN` thread:',
-    `   - **Read-only investigation / logic check / non-repo project task**: Pass \`createWorktree: false\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (starts instantly with zero Git worktree copy overhead while creating a tracked \`thr-NNN\` card on the Project Threads board; omit \`model\` by default so the user's Settings default applies, and pass \`model\` only when explicitly requested).`,
+    '1. **NEVER call `invoke_subagent` (e.g. `research` / `self`) or `run_workflow`** for project tasks — ephemeral subagents do not appear on the APT board! Likewise, do NOT read large source files or edit application code directly inside this Coordinator session.',
+    '2. **Dispatch EVERY new task as a Project Thread**: Whether the user asks for code changes, bug fixes, or a read-only code/logic investigation, call `call_mcp_tool` with `ServerName: "apt_coordinator"`, `ToolName: "dispatch_thread"` to create a tracked project-local `thr-NNN` thread:',
+    `   - **Read-only investigation / logic check / non-repo project task**: Pass \`createWorktree: false\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (starts instantly with zero Git worktree copy overhead while creating a tracked \`thr-NNN\` card on the APT board; omit \`model\` by default so the user's Settings default applies, and pass \`model\` only when explicitly requested).`,
     `   - **Code review / cross-review**: Pass \`createWorktree: false\`, \`threadType: "review"\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (omit \`model\` by default so the user's configured Review default model in Settings applies automatically; pass \`model\` only when explicitly requested).`,
     hasRepo
       ? `   - **Code changes / scripts / bug fixes**: Pass \`createWorktree: true\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (automatically creates an isolated Git worktree and branch; omit \`model\` by default so the user's Settings default applies).`
@@ -125,8 +126,8 @@ async function main() {
         `${JSON.stringify({
           decision: 'deny',
           reason:
-            `This conversation is bound as the Project Coordinator; do not use ${toolName} to delegate project tasks (ephemeral subagents are invisible on the Project Threads board). ` +
-            `Instead, call call_mcp_tool with ServerName="project-threads_coordinator", ToolName="dispatch_thread" to create a tracked thr-NNN thread ` +
+            `This conversation is bound as the Project Coordinator; do not use ${toolName} to delegate project tasks (ephemeral subagents are invisible on the APT board). ` +
+            `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" to create a tracked thr-NNN thread ` +
             `(pass createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only checks, or createWorktree: true for Git repository code changes).`,
         })}\n`,
       );
@@ -364,6 +365,23 @@ async function main() {
     // Push ONLY once on initial Coordinator bind (or after /compact) to prevent context bloat
     if (coord.directiveVersion !== DIRECTIVE_VERSION || compacted) {
       messages.push(buildCoordinatorDirective(coord));
+      const prevDirectiveVer = Number(coord.directiveVersion) || 0;
+      if (prevDirectiveVer < DIRECTIVE_VERSION) {
+        try {
+          const marker = readMigrationMarker(getAppDataDir());
+          const legacyIds = Array.isArray(marker?.legacyCoordinatorIds)
+            ? marker.legacyCoordinatorIds
+            : [];
+          if (legacyIds.includes(convId)) {
+            messages.push(
+              '[APT v2.0 Migration Notice] Plugin state has been migrated from `project-threads` to `apt`. ' +
+                'The legacy MCP server `project-threads_coordinator` has been renamed to `apt_coordinator` — use `ServerName: "apt_coordinator"` for all coordinator MCP calls.',
+            );
+          }
+        } catch {
+          // Non-fatal migration marker lookup
+        }
+      }
       shouldUpdateDirective = true;
     }
     if (stepCount > 0 && stepCount !== coord.lastStepCount) {
@@ -423,7 +441,7 @@ async function main() {
       });
       messages.push(
         [
-          '[Project Threads Update] The following background worker threads have completed:',
+          '[APT Update] The following background worker threads have completed:',
           ...bullets,
         ].join('\n'),
       );

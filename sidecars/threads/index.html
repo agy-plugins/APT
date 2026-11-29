@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Project Threads</title>
+  <title>APT</title>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/theme.css">
 </head>
@@ -13,7 +13,7 @@
   <section id="board-screen" class="screen">
     <header class="pt-header">
       <div class="header-row">
-        <h1 id="panel-title" class="header-title">Project Threads</h1>
+        <h1 id="panel-title" class="header-title">APT</h1>
         <div class="header-actions">
           <span id="toast" class="toast" role="status" aria-live="polite"></span>
           <span id="live-pill" class="live" role="status" title="Updates automatically">
@@ -25,6 +25,10 @@
           <button type="button" id="btn-new" class="pill-action-btn">
             <svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span id="lbl-new">New</span>
+          </button>
+          <button type="button" id="btn-board-conflict-pill" class="board-conflict-pill" hidden>
+            <span class="board-conflict-dot" aria-hidden="true"></span>
+            <span id="lbl-board-conflict-pill">Conflict</span>
           </button>
           <button type="button" id="btn-board-drift-pill" class="board-drift-pill" hidden>
             <span class="board-drift-dot" aria-hidden="true"></span>
@@ -56,6 +60,22 @@
         <div class="board-drift-actions">
           <button type="button" id="btn-board-drift-details" class="board-drift-btn is-primary">Details</button>
           <button type="button" id="btn-board-drift-collapse" class="board-drift-btn board-drift-collapse" title="Collapse" aria-label="Collapse">
+            <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="board-conflict-banner" class="board-conflict-banner" role="alert" hidden>
+        <div class="board-drift-main">
+          <svg class="ico ico-sm board-conflict-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div class="board-drift-copy">
+            <div id="board-conflict-title" class="board-conflict-title"></div>
+            <div id="board-conflict-desc" class="board-conflict-desc"></div>
+          </div>
+        </div>
+        <div class="board-drift-actions">
+          <button type="button" id="btn-board-conflict-settings" class="board-drift-btn is-primary">Inspect</button>
+          <button type="button" id="btn-board-conflict-collapse" class="board-drift-btn board-drift-collapse" title="Collapse" aria-label="Collapse">
             <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
           </button>
         </div>
@@ -167,6 +187,17 @@
           </div>
           <div id="goal-title" class="goal-title">Current Project</div>
           <div id="goal-sub" class="goal-sub"></div>
+        </div>
+
+        <div id="migration-transition-banner" class="migration-transition-banner" hidden>
+          <div class="migration-transition-head">
+            <span id="lbl-mig-title" class="migration-transition-title"></span>
+          </div>
+          <p id="lbl-mig-desc" class="migration-transition-desc"></p>
+          <div class="migration-transition-actions">
+            <button type="button" id="btn-mig-rebind" class="primary btn-xs">Switch Coordinator</button>
+            <button type="button" id="btn-mig-dismiss" class="ghost btn-xs">Dismiss</button>
+          </div>
         </div>
 
         <div id="decisions-panel" class="decisions-panel" hidden></div>
@@ -369,6 +400,8 @@
     </header>
 
     <div class="settings-body">
+      <div id="settings-install-guard-card" class="pt-card install-guard-card" hidden></div>
+
       <div class="pt-card settings-scope-card">
         <div class="goal-kicker">
           <span id="lbl-settings-scope-kicker">GLOBAL DEFAULTS</span>

@@ -1,5 +1,5 @@
 /* ==========================================================================
- * Project Threads — 1:1 Native Chat & Swarm Design System
+ * APT — 1:1 Native Chat & Swarm Design System
  * 100% local/offline zero-CDN stylesheet for Antigravity Sidecar CSP.
  * All custom tokens strictly namespaced under --pt-* to prevent host collisions.
  * ========================================================================== */
@@ -7380,5 +7380,262 @@ button.row-act.act-legacy-split:disabled {
   }
   .ext-readonly-footer-msg {
     white-space: normal;
+  }
+}
+
+/* ==================== DUAL-INSTALL GUARD & MIGRATION TRANSITION ==================== */
+.board-conflict-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid color-mix(in srgb, var(--pt-stop-red, #ef4444) 44%, transparent);
+  background: color-mix(in srgb, var(--pt-stop-red, #ef4444) 14%, transparent);
+  color: var(--pt-stop-red, #f87171);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease);
+}
+.board-conflict-pill.is-warning {
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, transparent);
+  background: var(--pt-warn-soft);
+  color: var(--pt-warn);
+}
+.board-conflict-pill[hidden],
+.board-conflict-banner[hidden],
+.migration-transition-banner[hidden],
+.install-guard-card[hidden] {
+  display: none;
+}
+.board-conflict-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.board-conflict-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid color-mix(in srgb, var(--pt-stop-red, #ef4444) 42%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-stop-red, #ef4444) 12%, var(--pt-surface-1));
+  color: var(--pt-stop-red, #f87171);
+  font-size: var(--pt-text-xs);
+  line-height: 1.4;
+}
+.board-conflict-banner.is-warning {
+  border-color: color-mix(in srgb, var(--pt-warn) 42%, var(--pt-line));
+  background: var(--pt-warn-soft);
+  color: var(--pt-warn);
+}
+.board-conflict-ico {
+  margin-top: 1px;
+  flex: none;
+  color: currentColor;
+}
+.board-conflict-title {
+  font-size: var(--pt-text-xs);
+  font-weight: 600;
+  color: currentColor;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.board-conflict-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--pt-fg-2);
+  word-break: break-word;
+}
+
+.migration-transition-banner {
+  background: color-mix(in srgb, var(--pt-accent) 10%, var(--pt-surface-1));
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 34%, var(--pt-line));
+  border-radius: var(--pt-r-lg);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.migration-transition-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.migration-transition-title {
+  font-size: var(--pt-text-xs);
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+.migration-transition-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--pt-sub);
+}
+.migration-transition-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.install-guard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.install-guard-card.is-critical {
+  border-color: color-mix(in srgb, var(--pt-stop-red, #ef4444) 44%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-stop-red, #ef4444) 9%, var(--pt-surface-1));
+}
+.install-guard-card.is-warning {
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-warn-soft) 65%, var(--pt-surface-1));
+}
+.install-guard-card.is-info {
+  border-color: color-mix(in srgb, var(--pt-accent) 36%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-accent) 8%, var(--pt-surface-1));
+}
+.install-guard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.install-guard-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+.install-guard-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--pt-r-pill);
+  font-size: 10px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--pt-warn) 16%, transparent);
+  color: var(--pt-warn);
+  white-space: nowrap;
+}
+.install-guard-badge.is-critical {
+  background: color-mix(in srgb, var(--pt-stop-red, #ef4444) 18%, transparent);
+  color: var(--pt-stop-red, #f87171);
+}
+.install-guard-badge.is-info {
+  background: color-mix(in srgb, var(--pt-accent) 16%, transparent);
+  color: var(--pt-accent);
+}
+.install-guard-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--pt-sub);
+}
+.install-guard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.install-guard-item {
+  border: 1px solid var(--pt-line);
+  border-radius: var(--pt-r-md);
+  background: var(--pt-surface-1);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.install-guard-item-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.install-guard-path {
+  font-family: var(--pt-mono);
+  font-size: 11px;
+  color: var(--pt-fg-2);
+  word-break: break-all;
+}
+.install-guard-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.install-guard-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid var(--pt-line);
+  color: var(--pt-sub);
+}
+.install-guard-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.install-guard-cmd-code {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-family: var(--pt-mono);
+  font-size: 10.5px;
+  padding: 4px 6px;
+  border-radius: var(--pt-r-xs);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+  word-break: break-all;
+}
+
+:root[data-theme="light"] .board-conflict-pill:not(.is-warning),
+:root[data-theme="light"] .board-conflict-banner:not(.is-warning) {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: color-mix(in srgb, #dc2626 38%, transparent);
+}
+:root[data-theme="light"] .board-conflict-pill.is-warning,
+:root[data-theme="light"] .board-conflict-banner.is-warning {
+  color: #8a6108;
+  background: #fffbeb;
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, transparent);
+}
+:root[data-theme="light"] .migration-transition-banner {
+  background: #f0f9ff;
+  border-color: color-mix(in srgb, var(--pt-accent) 34%, transparent);
+}
+:root[data-theme="light"] .install-guard-card.is-critical {
+  background: #fef2f2;
+  border-color: color-mix(in srgb, #dc2626 34%, transparent);
+}
+:root[data-theme="light"] .install-guard-card.is-warning {
+  background: #fffbeb;
+  border-color: color-mix(in srgb, var(--pt-warn) 40%, transparent);
+}
+:root[data-theme="light"] .install-guard-card.is-info {
+  background: #f0f9ff;
+  border-color: color-mix(in srgb, var(--pt-accent) 32%, transparent);
+}
+@media (max-width: 320px) {
+  .board-conflict-banner {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

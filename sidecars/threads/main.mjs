@@ -4,7 +4,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
-import { getCascadeModelCatalog, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
+import { getAppDataDir, getCascadeModelCatalog, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import {
+  dismissMigrationNotice,
+  getLastMigrationError,
+  getMigrationNoticeState,
+} from '../../lib/migration.mjs';
 import {
   applyPluginUpdate,
   checkPluginUpdate,
@@ -57,12 +63,14 @@ const HERE = dirname(THIS_FILE);
 const DEFAULT_PLUGIN_ROOT = resolve(HERE, '..', '..');
 
 function resolvePluginRoot() {
-  const override = String(process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim();
+  const override = String(
+    process.env.APT_PLUGIN_ROOT || process.env.PROJECT_THREADS_PLUGIN_ROOT || '',
+  ).trim();
   return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 16;
+const SERVER_API_REVISION = 17;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -85,13 +93,57 @@ const SERVER_CAPABILITIES = [
   'batch_archive_worktrees',
   'codex_engine',
   'external_codex_sessions',
+  'dual_install_guard',
+  'migration_transition_notice',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
 
 resolveLsEndpoint();
 
-const RAW_DRIFT_THROTTLE = String(process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS || '').trim();
+const INSTALL_GUARD_THROTTLE_MS = 5000;
+let installGuardCache = { checkedAt: 0, value: null };
+
+function getInstallGuardCached({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && installGuardCache.value && now - installGuardCache.checkedAt < INSTALL_GUARD_THROTTLE_MS) {
+    return installGuardCache.value;
+  }
+  try {
+    const guard = inspectPluginInstallGuard({ pluginRoot: PLUGIN_ROOT });
+    installGuardCache = { checkedAt: now, value: guard };
+    return guard;
+  } catch {
+    return (
+      installGuardCache.value || {
+        status: 'clean',
+        hasConflict: false,
+        severity: 'none',
+        installs: [],
+        conflicts: [],
+        fingerprint: '',
+      }
+    );
+  }
+}
+
+try {
+  const initialGuard = getInstallGuardCached({ force: true });
+  if (initialGuard?.hasConflict) {
+    const conflictSummary = (initialGuard.conflicts || [])
+      .map((c) => `${c.dirPath} (enabled=${c.enabled})`)
+      .join(', ');
+    process.stderr.write(
+      `[apt sidecar] WARNING: Duplicate APT / project-threads plugin install detected (${initialGuard.severity}): ${conflictSummary}\n`,
+    );
+  }
+} catch {
+  // Non-fatal startup guard check
+}
+
+const RAW_DRIFT_THROTTLE = String(
+  process.env.APT_DRIFT_THROTTLE_MS ?? process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS ?? '',
+).trim();
 const DRIFT_THROTTLE_MS =
   RAW_DRIFT_THROTTLE !== '' && Number.isFinite(Number(RAW_DRIFT_THROTTLE))
     ? Math.max(0, Number(RAW_DRIFT_THROTTLE))
@@ -119,7 +171,10 @@ execFile(
 
 function buildServerInfo(opts = {}) {
   const force = Boolean(opts?.force || opts?.forceDriftCheck);
+  const forceInstallGuard = Boolean(opts?.force || opts?.forceInstallGuard || opts?.forceDriftCheck);
   const drift = driftMonitor.check({ force });
+  const installGuard = getInstallGuardCached({ force: forceInstallGuard });
+  const migrationError = getLastMigrationError(getAppDataDir());
   const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
   const versionDrifted = Boolean(drift.drifted || applied);
   const branchTransition =
@@ -152,6 +207,8 @@ function buildServerInfo(opts = {}) {
     driftSummary,
     diskFingerprint: drift.diskFingerprint,
     appliedUpdate: applied,
+    installGuard,
+    migrationError,
   };
 }
 
@@ -182,7 +239,7 @@ function buildClientBootMetaPayload() {
 }
 
 function renderIndexHtml() {
-  const rawHtml = readStaticAsset('index.html', '<!doctype html><title>Project Threads</title>');
+  const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
   const bootJson = JSON.stringify(buildClientBootMetaPayload());
   const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
   if (/<\/head>/i.test(rawHtml)) {
@@ -279,7 +336,12 @@ app.api(
           allWorkspaces,
           backgroundSideEffects: true,
         });
-        return { ...snap, serverInfo: buildServerInfo() };
+        const migrationNotice = getMigrationNoticeState({
+          appDataDir: getAppDataDir(),
+          scopeKey: snap?.scopeKey || '',
+          coordinatorId: snap?.coordinator?.conversationId || '',
+        });
+        return { ...snap, migrationNotice, serverInfo: buildServerInfo() };
       } catch (err) {
         return {
           error: 'sync_failed',
@@ -863,18 +925,58 @@ async function handleSettings(data = {}) {
       scopeLabel: effective.scopeLabel || '',
       coordinatorModelDisplayName: effective.coordinatorModelDisplayName || '',
       coordinatorModel: effective.coordinatorModel || '',
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   } catch (err) {
     return {
       ok: false,
       error: err.message,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   }
 }
 registerDualApi('/api/settings', handleSettings);
+
+async function handleMigrationNoticeDismiss(data = {}) {
+  try {
+    let scopeKey = String(data.scopeKey || data.workspaceKey || '').trim();
+    const coordinatorId = String(data.coordinatorId || '').trim();
+    if (!scopeKey && (data.workspacePath || data.workspace || coordinatorId || data.projectId)) {
+      try {
+        const resolved = resolveProjectScope({
+          workspacePath: data.workspacePath || data.workspace || '',
+          coordinatorId,
+          projectId: data.projectId || '',
+        });
+        scopeKey = String(resolved?.scopeKey || resolved?.key || '').trim();
+      } catch {
+        // Fallback cleanly to scopeKey/dismissAll
+      }
+    }
+    const res = dismissMigrationNotice({
+      appDataDir: getAppDataDir(),
+      scopeKey,
+      coordinatorId,
+      dismissAll: parseBool(data.dismissAll, false),
+    });
+    return {
+      ...res,
+      action: 'migration_notice_dismiss',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'migration_notice_dismiss',
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
 
 async function handleSaveSettings(data = {}) {
   try {

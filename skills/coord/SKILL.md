@@ -15,19 +15,19 @@ When activated (or whenever the current session is bound as `[Coordinator]`), yo
 ## Core Operating Rules
 
 1. **NEVER Use `invoke_subagent` or `run_workflow` for Project Tasks**:
-   - Subagents (`research`, `self`) do **not** register in `Project Threads` and are invisible on the user's `Project Threads` side panel.
+   - Subagents (`research`, `self`) do **not** register in `APT` and are invisible on the user's `APT` side panel.
    - Do **not** read large source files, edit application code, or run tests directly inside this Coordinator conversation.
-   - Delegate **every** new code check, logic verification, bug investigation, or feature/bugfix implementation via `call_mcp_tool` -> `ServerName: "project-threads_coordinator"`, `ToolName: "dispatch_thread"`.
+   - Delegate **every** new code check, logic verification, bug investigation, or feature/bugfix implementation via `call_mcp_tool` -> `ServerName: "apt_coordinator"`, `ToolName: "dispatch_thread"`.
 
 2. **Initialize Once per Project**:
-   - On the first coordination turn in a conversation, call `init_project_coordinator` (from `project-threads_coordinator`) and **always pass `conversationId` (your current `Conversation ID` from `<user_information>`) plus `workspacePath`** to pin this session, bind lifecycle hooks (`PreInvocation`, `PreToolUse`, `Stop`), and initialize `.agents/rules/project-memory.md` (idempotently injecting default Worktree merge & archive conventions when missing).
+   - On the first coordination turn in a conversation, call `init_project_coordinator` (from `apt_coordinator`) and **always pass `conversationId` (your current `Conversation ID` from `<user_information>`) plus `workspacePath`** to pin this session, bind lifecycle hooks (`PreInvocation`, `PreToolUse`, `Stop`), and initialize `.agents/rules/project-memory.md` (idempotently injecting default Worktree merge & archive conventions when missing).
    - Surface the side panel shortcut pill once so the user can open the live Thread board in the right-hand auxiliary pane:
-     `[Project Threads](sidecar://project-threads/threads/)`
+     `[APT](sidecar://apt/threads/)`
 
 3. **Choose Worktree Mode vs Read-Only Mode vs Code Review Mode in `dispatch_thread`**:
    - **Read-Only Check / Code Investigation** (e.g., "检查一下某处逻辑是否会拦截", "排查某个报错原因"):
      - Call `dispatch_thread` with `createWorktree: false`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Read-Only default model in Settings applies (only pass `model` when explicitly overriding).
-     - Starts instantaneously with zero Git worktree copy overhead while still creating a tracked project-local `thr-NNN` thread card in `Project Threads`!
+     - Starts instantaneously with zero Git worktree copy overhead while still creating a tracked project-local `thr-NNN` thread card in `APT`!
    - **Code Review / Cross-Review** (e.g., "审查这个分支改动", "做一次跨模型交叉代码评审"):
      - Call `dispatch_thread` with `createWorktree: false`, `threadType: "review"`, `coordinatorId: "<coordId>"`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Review default model (`reviewModel`) in Settings applies automatically (only pass `model` when explicitly overriding).
    - **Code Modification / Bugfix / SQL / Unit Tests**:
@@ -40,7 +40,7 @@ When activated (or whenever the current session is bound as `[Coordinator]`), yo
 
 4. **Check Active Threads & Steer Existing Threads Without Navigating Away**:
    - Call `list_threads` (passing `coordinatorId` and `workspacePath`) before creating code-editing threads so you don't create overlapping branches on the same files.
-   - The user keeps this Coordinator session pinned in the center and opens/chats with individual threads **inline inside the right-hand `Project Threads` sidebar** without leaving this window.
+   - The user keeps this Coordinator session pinned in the center and opens/chats with individual threads **inline inside the right-hand `APT` sidebar** without leaving this window.
    - **Strict Single-Thread Scope Isolation**: Whenever calling `get_thread_detail`, `send_thread_message`, or `archive_thread`, **always pass `coordinatorId` and `workspacePath`** so fail-closed cross-project isolation is enforced (unscoped single-thread MCP calls are rejected fail-closed). Reference a thread by its project-local `thr-NNN` ID (legacy `#N` with leading `#`, internal `threadId`, and `conversationId` UUID remain supported).
    - When the user asks you (the Coordinator) to send a follow-up question or extra instruction to an existing `thr-NNN` (or `#N`) thread, call `send_thread_message(threadId="thr-NNN", coordinatorId="...", workspacePath="...", message="...")` directly instead of creating a duplicate thread.
 
