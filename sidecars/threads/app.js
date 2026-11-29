@@ -8218,11 +8218,13 @@
 
   function selectThreadModel(modelItem) {
     if (!openThreadId || !openThreadObj || openThreadObj.archived || !modelItem) return;
+    const tid = openThreadObj?.threadId || openThreadId;
     if (matchesLiveThreadModel(modelItem, openThreadObj)) {
-      pendingModelByThread.delete(openThreadId);
+      pendingModelByThread.delete(tid);
     } else {
-      pendingModelByThread.set(openThreadId, modelItem);
+      pendingModelByThread.set(tid, modelItem);
     }
+    if (openThreadId !== tid) pendingModelByThread.delete(openThreadId);
     closeModelMenu({ restoreHeader: false });
     renderThreadHeader(openThreadObj);
     elChatInput?.focus?.();
@@ -8230,7 +8232,10 @@
 
   function resetThreadPendingModel({ focusInput = true } = {}) {
     if (!openThreadId || !openThreadObj) return false;
-    const hadPending = pendingModelByThread.delete(openThreadId);
+    const tid = openThreadObj?.threadId || openThreadId;
+    const deletedCanonical = pendingModelByThread.delete(tid);
+    const deletedOpen = openThreadId !== tid ? pendingModelByThread.delete(openThreadId) : false;
+    const hadPending = deletedCanonical || deletedOpen;
     if (modelMenuOpen && typeof closeModelMenu === 'function') {
       closeModelMenu({ restoreHeader: false });
     }
@@ -8313,7 +8318,7 @@
         ? `<span class="comp-steps-pill">◌ ${esc(t.stepsUnit(th.toolStepCount))}</span>`
         : '';
     const wtBtn = th.worktreePath
-      ? `<button type="button" id="btn-comp-wt" class="ghost" title="${esc(th.worktreePath)}">${ICONS.folder} <span>${esc(t.actFolder)}</span></button>`
+      ? `<button type="button" id="btn-comp-wt" class="ghost" title="${esc(th.worktreePath)}" aria-label="${esc(t.actFolder)}">${ICONS.folder} <span>${esc(t.actFolder)}</span></button>`
       : '';
     const modelBtnCls = `comp-model-pill${pendingModel ? ' pending' : ''}${modelMenuOpen ? ' open' : ''}`;
     const pendingTagHtml =
@@ -8359,15 +8364,15 @@
               ? t.modelPendingBannerFull(liveTok, nextTok)
               : `${liveTok} -> ${nextTok}`;
           const fullHtml = esc(templatedFull)
-            .replace(liveTok, `<span class="comp-model-banner-live">${esc(liveModelLabel)}</span>`)
-            .replace(nextTok, `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`);
+            .replace(liveTok, () => `<span class="comp-model-banner-live">${esc(liveModelLabel)}</span>`)
+            .replace(nextTok, () => `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`);
           const templatedCompact =
             typeof t.modelPendingBannerCompact === 'function'
               ? t.modelPendingBannerCompact(nextTok)
               : `-> ${nextTok}`;
           const compactHtml = esc(templatedCompact).replace(
             nextTok,
-            `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`,
+            () => `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`,
           );
           bannerEl.innerHTML = `<span class="comp-model-banner-text" title="${esc(fullText)}"><span class="comp-model-banner-full">${fullHtml}</span><span class="comp-model-banner-compact">${compactHtml}</span></span><button type="button" id="btn-comp-model-reset" class="comp-model-reset-btn" title="${esc(resetAria)}" aria-label="${esc(resetAria)}">${esc(resetLabel)}</button>`;
           bannerEl.hidden = false;
@@ -8851,7 +8856,11 @@
     if (!text) return;
     const t = L();
     const targetThreadId = openThreadId;
-    const chosenModel = pendingModelByThread.get(targetThreadId) || null;
+    const tid = openThreadObj?.threadId || targetThreadId;
+    const chosenModel =
+      pendingModelByThread.get(tid) ||
+      (targetThreadId !== tid ? pendingModelByThread.get(targetThreadId) : null) ||
+      null;
     closeModelMenu();
 
     sendFollowUpInFlight = true;
@@ -8882,7 +8891,11 @@
         tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(res.error || 'Error')}</div>`;
       } else {
         if (chosenModel) {
-          pendingModelByThread.delete(targetThreadId);
+          for (const key of new Set([tid, targetThreadId, res.thread?.threadId].filter(Boolean))) {
+            if (pendingModelByThread.get(key) === chosenModel) {
+              pendingModelByThread.delete(key);
+            }
+          }
         }
         if (openThreadId === targetThreadId) {
           if (res.thread) {

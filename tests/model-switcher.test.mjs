@@ -569,10 +569,30 @@ test('static checks: Sidecar UI wires #btn-comp-model, .pt-model-menu outside #c
   assert.match(themeCss, /\.pt-model-state-badge\.is-next\b/);
   assert.match(themeCss, /\.pt-model-state-badge\.is-current\b/);
   assert.match(themeCss, /button\.comp-model-pill\b/);
+  assert.match(themeCss, /\.comp-model-pill,\s*button\.comp-model-pill\s*\{[^}]*min-width:\s*68px;/);
+  assert.match(
+    themeCss,
+    /button\.comp-model-pill\.pending:not\(:disabled\)\s*\{[^}]*min-width:\s*min\(112px,\s*100%\);/,
+  );
+  assert.match(themeCss, /\.composer-meta\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*min-width:\s*0;/);
   assert.match(themeCss, /\.comp-model-next-tag\b/);
   assert.match(themeCss, /\.composer-model-banner\b/);
   assert.match(themeCss, /\.composer-model-banner\[hidden\]/);
+  assert.match(themeCss, /@media\s*\(max-width:\s*380px\)/);
   assert.match(themeCss, /@media\s*\(max-width:\s*340px\)/);
+  assert.match(
+    themeCss,
+    /@media\s*\(max-width:\s*380px\)\s*\{[\s\S]*?\.comp-plus-ico\s*\{\s*display:\s*none;\s*\}[\s\S]*?#btn-comp-wt\s*>\s*span\s*\{\s*display:\s*none;\s*\}/,
+  );
+  assert.match(
+    themeCss,
+    /@media\s*\(max-width:\s*380px\)\s*\{[\s\S]*?\.comp-role-lbl,\s*\.comp-steps-pill\s*\{[^}]*text-overflow:\s*ellipsis;/,
+  );
+  assert.match(
+    themeCss,
+    /@media\s*\(max-width:\s*340px\)\s*\{[\s\S]*?\.composer-wrap,[\s\S]*?padding:\s*6px\s+10px\s+10px;[\s\S]*?\.composer-pill\s*\{[^}]*padding:\s*10px\s+10px\s+8px;/,
+  );
+  assert.match(appJs, /id="btn-comp-wt"[^>]*title=[^>]*aria-label=/);
   assert.match(themeCss, /\.comp-model-banner-full\b/);
   assert.match(themeCss, /\.comp-model-banner-compact\b/);
   assert.match(themeCss, /button\.comp-model-reset-btn\b/);
@@ -1611,4 +1631,144 @@ test('Issue #13: draft pill micro-badge, comparison banner, one-click reset + fo
   await ui.openThreadDrawer('thr-uncached-999');
   assert.equal(bannerEl.hidden, true);
   assert.equal(bannerEl.innerHTML, '');
+});
+
+test('Issue #13 review follow-ups (P2-1, P2-2, P2-3): canonical threadId keying, in-flight draft identity guard, and $-safe banner replacement', async () => {
+  const ui = loadUiDraftLifecycleContext('zh-CN');
+  const catalog = extractSelectableModels(SAMPLE_MODEL_CONFIG_DATA);
+  const neonHigh = catalog.find((m) => m.id === 'gemini-4-neon-high');
+  const flashModel = catalog.find((m) => m.id === 'gemini-3.8-flash-medium');
+  assert.ok(neonHigh && flashModel);
+
+  const canonicalThread = {
+    threadId: 'pt-demo-thr-013',
+    localId: 'thr-013',
+    title: 'Short vs Canonical ID test',
+    bucket: 'idle',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+  };
+
+  // P2-1: openThreadId is short 'thr-013' while openThreadObj.threadId is canonical 'pt-demo-thr-013'
+  ui.setState({
+    selectableModels: catalog,
+    openThreadId: 'thr-013',
+    openThreadObj: canonicalThread,
+    cachedThreads: [canonicalThread],
+  });
+
+  ui.selectThreadModel(neonHigh);
+  assert.equal(ui.pendingModelByThread.get('pt-demo-thr-013'), neonHigh);
+  assert.equal(ui.pendingModelByThread.has('thr-013'), false, 'must store under canonical threadId');
+  assert.equal(ui.domEls['composer-model-banner'].hidden, false);
+  assert.match(ui.domEls['composer-meta'].innerHTML, /id="btn-comp-model" class="comp-model-pill pending"/);
+
+  const resetHit = ui.resetThreadPendingModel({ focusInput: true });
+  assert.equal(resetHit, true);
+  assert.equal(ui.pendingModelByThread.has('pt-demo-thr-013'), false);
+  assert.equal(ui.domEls['composer-model-banner'].hidden, true);
+
+  // Send with short openThreadId still finds canonical draft and clears canonical + short + response threadId
+  ui.selectThreadModel(neonHigh);
+  ui.setState({
+    inputText: 'Test canonical send',
+    postApiHandler: async (payload) => {
+      assert.equal(payload.model, 'gemini-4-neon-high');
+      return {
+        ok: true,
+        thread: {
+          ...canonicalThread,
+          modelEnum: 'MODEL_PLACEHOLDER_M532',
+          resolvedModel: 'gemini-4-neon-high',
+          modelDisplayName: 'Gemini 4 Neon (High)',
+        },
+      };
+    },
+  });
+  await ui.sendChatFollowUp();
+  assert.equal(ui.pendingModelByThread.has('pt-demo-thr-013'), false);
+  assert.equal(ui.pendingModelByThread.has('thr-013'), false);
+  assert.equal(ui.domEls['composer-model-banner'].hidden, true);
+
+  // P2-2: In-flight draft identity guard avoids wiping a newly picked draft while sendChatFollowUp is awaiting response
+  const liveHydroThread = { ...canonicalThread };
+  ui.setState({
+    openThreadId: liveHydroThread.threadId,
+    openThreadObj: liveHydroThread,
+    inputText: 'First send with Neon High',
+  });
+  ui.selectThreadModel(neonHigh);
+
+  let resolvePostApi;
+  ui.setState({
+    postApiHandler: () =>
+      new Promise((resolve) => {
+        resolvePostApi = resolve;
+      }),
+  });
+  const sendPromise = ui.sendChatFollowUp();
+
+  // While postApi is in-flight, user switches draft model to Flash
+  ui.selectThreadModel(flashModel);
+  assert.equal(ui.pendingModelByThread.get(liveHydroThread.threadId), flashModel);
+
+  // Original request resolves for Neon High -> must NOT delete newer Flash draft
+  resolvePostApi({
+    ok: true,
+    thread: {
+      ...liveHydroThread,
+      runState: 'RUN_STATE_RUNNING',
+      modelEnum: 'MODEL_PLACEHOLDER_M532',
+      resolvedModel: 'gemini-4-neon-high',
+      modelDisplayName: 'Gemini 4 Neon (High)',
+    },
+  });
+  await sendPromise;
+
+  assert.equal(
+    ui.pendingModelByThread.get(liveHydroThread.threadId),
+    flashModel,
+    'in-flight completion must preserve newly chosen draft model',
+  );
+  assert.equal(ui.domEls['composer-model-banner'].hidden, false);
+  assert.match(
+    ui.domEls['composer-model-banner'].innerHTML,
+    /当前[\s\S]*Gemini 4 Neon \(High\)[\s\S]*-&gt;[\s\S]*Gemini 3\.8 Flash \(Medium\)/,
+  );
+
+  // P2-3: Model labels with $&, $1, $$, $' never corrupt banner via String.replace special patterns
+  const dollarLiveThread = {
+    ...canonicalThread,
+    threadId: 'pt-demo-thr-dollar',
+    modelEnum: 'MODEL_PLACEHOLDER_DOLLAR_LIVE',
+    resolvedModel: 'dollar-live',
+    modelDisplayName: 'Model $& $1 (Low)',
+  };
+  const dollarPendingModel = {
+    id: 'dollar-next',
+    modelId: 'dollar-next',
+    modelEnum: 'MODEL_PLACEHOLDER_DOLLAR_NEXT',
+    label: "Next $$ $' Model (High)",
+  };
+  ui.setState({
+    openThreadId: dollarLiveThread.threadId,
+    openThreadObj: dollarLiveThread,
+    curLocale: 'zh-CN',
+  });
+  ui.selectThreadModel(dollarPendingModel);
+
+  const dollarBannerHtml = ui.domEls['composer-model-banner'].innerHTML;
+  assert.equal(dollarBannerHtml.includes('\u0001'), false);
+  assert.equal(dollarBannerHtml.includes('\u0002'), false);
+  assert.match(
+    dollarBannerHtml,
+    /class="comp-model-banner-live">Model \$&amp; \$1 \(Low\)<\/span>/,
+  );
+  assert.match(
+    dollarBannerHtml,
+    /class="comp-model-banner-next">Next \$\$ \$&#39; Model \(High\)<\/strong>/,
+  );
 });
