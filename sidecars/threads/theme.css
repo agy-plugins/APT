@@ -6273,6 +6273,13 @@ button.row-act.act-legacy-split:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--pt-accent) 56%, var(--pt-line-strong));
   color: var(--pt-accent);
 }
+button.row-act.act-legacy-split:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  color: var(--pt-sub);
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+}
 .mem-topic-summary {
   font-size: 11px;
   line-height: 1.4;
@@ -6333,6 +6340,12 @@ button.row-act.act-legacy-split:hover:not(:disabled) {
   background: var(--pt-accent-soft);
   border-color: color-mix(in srgb, var(--pt-accent) 62%, var(--pt-line-strong));
   color: var(--pt-accent);
+}
+:root[data-theme="light"] button.row-act.act-legacy-split:disabled {
+  opacity: 0.52;
+  color: var(--pt-sub);
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
 }
 @media (max-width: 360px) {
   .mem-meta-row {

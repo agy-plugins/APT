@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
@@ -18,6 +19,8 @@ import vm from 'node:vm';
 
 import {
   archiveMemoryToLegacyTopic,
+  listMemoryTopics,
+  readMemoryTopic,
   writeMemoryTopic,
 } from '../lib/memory.mjs';
 import {
@@ -352,6 +355,7 @@ function loadFrontendLegacySplitVm() {
       const topicId = tidMatch ? tidMatch[1] : '';
       const hasSplitBtn = /data-action="split-legacy-topic"/.test(chunk);
       const hasDeleteBtn = /data-action="delete-topic"/.test(chunk);
+      const splitDisabled = /<button[^>]*data-action="split-legacy-topic"[^>]*\sdisabled(?:\s|>|=)/.test(chunk);
       const splitTitleMatch = chunk.match(/<button[^>]*data-action="split-legacy-topic"[^>]*>([^<]*)<\/button>/);
       const splitTipMatch = chunk.match(/<button[^>]*data-action="split-legacy-topic"[^>]*title="([^"]*)"/);
       const listeners = {};
@@ -360,6 +364,7 @@ function loadFrontendLegacySplitVm() {
         html: chunk,
         hasSplitBtn,
         hasDeleteBtn,
+        splitDisabled,
         splitText: splitTitleMatch ? splitTitleMatch[1] : '',
         splitTip: splitTipMatch ? splitTipMatch[1] : '',
         addEventListener: (ev, fn) => {
@@ -379,7 +384,7 @@ function loadFrontendLegacySplitVm() {
       const splitBtnEl = hasSplitBtn
         ? {
             dataset: { action: 'split-legacy-topic', topicId },
-            disabled: false,
+            disabled: splitDisabled,
             addEventListener: (ev, fn) => {
               splitBtnListeners[ev] = fn;
             },
@@ -418,6 +423,7 @@ function loadFrontendLegacySplitVm() {
         cardHtml: chunk,
         hasSplitBtn,
         hasDeleteBtn,
+        splitDisabled,
         splitText: cardEl.splitText,
         splitTip: cardEl.splitTip,
       });
@@ -822,18 +828,25 @@ test('Issue #26 Frontend VM: legacy / legacy-2 card button gating, #pt-modal esc
   assert.equal(backdrop.hidden, true, 'missing capability must block opening split modal');
   assert.equal(toastCalls.at(-1)?.msg, api.I18N['zh-CN'].memLegacySplitUnsupportedErr);
 
-  // 3. Unbound coordinator hides button and blocks modal even when capability is present
+  // 3. Unbound coordinator keeps legacy card button visible in soft-disabled state with guidance tooltip (P2-1) and blocks modal
   api.setCapabilities(['topic_memory', 'legacy_topic_split']);
   api.setLastSnap({ coordinator: null });
   api.renderMemoryTopicsList({ force: true });
-  for (const c of listEl._getParsedCards()) {
-    assert.equal(c.hasSplitBtn, false, `unbound coordinator must hide split button on ${c.cardEl.dataset.topicId}`);
-  }
+  const unboundById = Object.fromEntries(listEl._getParsedCards().map((c) => [c.cardEl.dataset.topicId, c]));
+  assert.equal(unboundById.legacy.hasSplitBtn, true, 'unbound coordinator keeps disabled split button on legacy card');
+  assert.equal(unboundById.legacy.splitDisabled, true);
+  assert.equal(unboundById.legacy.splitTip, api.I18N['zh-CN'].memLegacySplitNeedCoordErr);
+  assert.equal(unboundById['legacy-2'].hasSplitBtn, true);
+  assert.equal(unboundById['legacy-2'].splitDisabled, true);
+  assert.equal(unboundById['sidecar-ui'].hasSplitBtn, false);
+  assert.equal(unboundById['my-legacy'].hasSplitBtn, false);
+  unboundById.legacy.splitBtnEl.click();
+  assert.equal(backdrop.hidden, true, 'clicking disabled split button must not open modal');
   api.openMemoryActionModal({ mode: 'split_legacy_topic', topic: sampleTopics[0] });
   assert.equal(backdrop.hidden, true, 'unbound coordinator must block opening split modal');
   assert.equal(toastCalls.at(-1)?.msg, api.I18N['zh-CN'].memLegacySplitNeedCoordErr);
 
-  // 4. Re-bind coordinator -> clicking split button opens #pt-modal without opening editor, with escaped XSS strings
+  // 4. Re-bind coordinator -> clicking split button opens #pt-modal without opening editor, locks coordinatorId, and escapes XSS
   api.setLastSnap({
     coordinator: {
       conversationId: 'coord-123',
@@ -844,11 +857,21 @@ test('Issue #26 Frontend VM: legacy / legacy-2 card button gating, #pt-modal esc
   const refreshedCards = listEl._getParsedCards();
   const legacy2Card = refreshedCards.find((c) => c.cardEl.dataset.topicId === 'legacy-2');
   assert.ok(legacy2Card?.splitBtnEl);
+  assert.equal(legacy2Card.splitDisabled, false);
   const clickRes = legacy2Card.splitBtnEl.click();
   assert.equal(clickRes.stopped, true, 'split button click must stopPropagation');
   assert.equal(openTopicCalls.length, 0, 'split button click must not trigger openMemoryTopic');
   assert.equal(backdrop.hidden, false, '#pt-modal must open');
   assert.equal(api.getActiveModalCtx()?.mode, 'split_legacy_topic');
+  assert.equal(api.getActiveModalCtx()?.coordinatorId, 'coord-123');
+
+  // Even if background polling rebinds lastSnap while modal is open, submit still sends locked coordinatorId
+  api.setLastSnap({
+    coordinator: {
+      conversationId: 'coord-999-rebound',
+      title: '[Coordinator] Rebound',
+    },
+  });
 
   // Dynamic values in modal must be safely HTML-escaped
   const modalThreadHtml = getEl('pt-modal-thread').innerHTML;
@@ -866,6 +889,7 @@ test('Issue #26 Frontend VM: legacy / legacy-2 card button gating, #pt-modal esc
   assert.equal(postApiCalls[0].postPath, '/api/memory_migrate');
   assert.equal(postApiCalls[0].payload.action, 'split_legacy_topic');
   assert.equal(postApiCalls[0].payload.topicId, 'legacy-2');
+  assert.equal(postApiCalls[0].payload.coordinatorId, 'coord-123');
   assert.deepEqual(
     {
       timeoutMs: postApiCalls[0].options?.timeoutMs,
@@ -887,6 +911,16 @@ test('Issue #26 Frontend VM: legacy / legacy-2 card button gating, #pt-modal esc
   assert.equal(backdrop.hidden, true, 'valid split response closes modal');
   assert.equal(toastCalls.at(-1)?.tone, 'ok');
   assert.equal(toastCalls.at(-1)?.msg, api.I18N['zh-CN'].memLegacySplitSentToast('legacy-2'));
+
+  // Banner split_memory_coord modal also freezes coordinatorId on open
+  api.setLastSnap({ coordinator: { conversationId: 'coord-banner-1', title: '[Coordinator] Repo' } });
+  api.openMemoryActionModal({ mode: 'split_memory_coord' });
+  assert.equal(api.getActiveModalCtx()?.coordinatorId, 'coord-banner-1');
+  api.setLastSnap({ coordinator: { conversationId: 'coord-banner-2', title: '[Coordinator] Rebound' } });
+  setMockPostResponse({ ok: true, action: 'request_coordinator_split' });
+  await getEl('pt-modal-confirm').dispatchEvent('click');
+  assert.equal(postApiCalls.at(-1)?.payload.action, 'request_coordinator_split');
+  assert.equal(postApiCalls.at(-1)?.payload.coordinatorId, 'coord-banner-1');
 
   // 7. Clicking card body outside action buttons still opens topic editor normally
   legacy2Card.cardEl.dispatchClick('');
@@ -1207,7 +1241,251 @@ test('Issue #26 Sidecar HTTP routes: /api/state exposes rev 11 + legacy_topic_sp
     `/api/memory_migrate_get?workspace=${encodeURIComponent(repoDir)}&action=split_legacy_topic&topicId=sidecar-ui`,
   );
   assert.equal(badRes.ok, false);
+  assert.equal(badRes.action, 'split_legacy_topic', 'P2-2 error response must echo normalized action');
   assert.match(badRes.error, /Invalid legacy topic ID/);
   assert.equal(badRes.serverInfo?.apiRevision, 11);
   assert.equal(shim.readCalls().length, 1);
+
+  const badPostRes = await client.request('/api/memory_migrate', {
+    method: 'POST',
+    body: {
+      workspace: repoDir,
+      action: '  SPLIT_LEGACY_TOPIC ',
+      topicId: '../escape',
+    },
+  });
+  assert.equal(badPostRes.ok, false);
+  assert.equal(badPostRes.action, 'split_legacy_topic', 'P2-2 POST error response must echo trimmed lowercase action');
+  assert.match(badPostRes.error, /Invalid legacy topic ID/);
+  assert.equal(shim.readCalls().length, 1);
+});
+
+test('Issue #26 P1-1: lstatSync + realpathSync blocks symlinked topic files, non-regular entries, and .agents/memory junction/dir escapes without reading outside content', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-legacy-p1-1-');
+  const outsideDir = join(tempRoot, 'outside-secrets');
+  mkdirSync(outsideDir, { recursive: true });
+  const outsideFile = join(outsideDir, 'legacy.md');
+  writeFileSync(outsideFile, '# SECRET OUTSIDE\n\n- DO NOT LEAK\n', 'utf8');
+
+  const shim = setupAgentApiCaptureShim(tempRoot);
+
+  // 1. Directory junction / dir symlink escape on .agents/memory
+  const repoJunction = join(tempRoot, 'repo-junction');
+  initTempGitRepo(repoJunction);
+  mkdirSync(join(repoJunction, '.agents'), { recursive: true });
+  const junctionDir = join(repoJunction, '.agents', 'memory');
+  let dirLinkCreated = false;
+  try {
+    symlinkSync(outsideDir, junctionDir, 'junction');
+    dirLinkCreated = true;
+  } catch {
+    try {
+      symlinkSync(outsideDir, junctionDir, 'dir');
+      dirLinkCreated = true;
+    } catch {
+      // Ignore if OS denies directory link creation
+    }
+  }
+  const keyJunc = normalizeKey(repoJunction);
+
+  // 2. File symlink escape on .agents/memory/legacy.md (and non-regular directory entry fallback)
+  const repoFileSym = join(tempRoot, 'repo-filesym');
+  initTempGitRepo(repoFileSym);
+  mkdirSync(join(repoFileSym, '.agents', 'memory'), { recursive: true });
+  const linkFilePath = join(repoFileSym, '.agents', 'memory', 'legacy.md');
+  let fileSymCreated = false;
+  try {
+    symlinkSync(outsideFile, linkFilePath, 'file');
+    fileSymCreated = true;
+  } catch {
+    // Fallback to non-regular directory with legacy.md name if unprivileged Windows blocks file symlinks
+    mkdirSync(linkFilePath, { recursive: true });
+  }
+  const keyFileSym = normalizeKey(repoFileSym);
+
+  const reg = loadRegistry();
+  reg.coordinators[keyJunc] = {
+    key: keyJunc,
+    conversationId: 'coord-junc',
+    workspacePath: repoJunction,
+    repoRoot: repoJunction,
+    defaultBranch: 'dev',
+    title: '[Coordinator] Junction',
+  };
+  reg.coordinators[keyFileSym] = {
+    key: keyFileSym,
+    conversationId: 'coord-filesym',
+    workspacePath: repoFileSym,
+    repoRoot: repoFileSym,
+    defaultBranch: 'dev',
+    title: '[Coordinator] FileSym',
+  };
+  saveRegistry(reg);
+
+  assert.equal(dirLinkCreated, true, 'junction or directory symlink must be created on this platform');
+  assert.deepEqual(listMemoryTopics(repoJunction, ''), [], 'listMemoryTopics must return empty for escaped .agents/memory junction');
+  assert.throws(
+    () => readMemoryTopic(repoJunction, '', 'legacy'),
+    (err) => err?.code === 'SYMLINK_ESCAPE',
+    'readMemoryTopic must reject junction/symlink .agents/memory directory before readFileSync',
+  );
+  await assert.rejects(
+    () =>
+      migrateProjectMemory({
+        workspacePath: repoJunction,
+        action: 'split_legacy_topic',
+        topicId: 'legacy',
+      }),
+    (err) => err?.code === 'SYMLINK_ESCAPE',
+  );
+
+  assert.throws(
+    () => readMemoryTopic(repoFileSym, '', 'legacy'),
+    (err) => err?.code === 'SYMLINK_ESCAPE',
+    fileSymCreated
+      ? 'readMemoryTopic must reject symlinked legacy.md file before readFileSync'
+      : 'readMemoryTopic must reject non-regular legacy.md entry',
+  );
+  await assert.rejects(
+    () =>
+      migrateProjectMemory({
+        workspacePath: repoFileSym,
+        action: 'split_legacy_topic',
+        topicId: 'legacy',
+      }),
+    (err) => err?.code === 'SYMLINK_ESCAPE',
+  );
+  assert.equal(shim.readCalls().length, 0, 'symlink/junction/non-regular rejections must never invoke agentapi');
+});
+
+test('Issue #26 P1-2: explicit projectId conflict checks and registry re-read before fallback retry block mid-flight rebind/retire', async (t) => {
+  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-legacy-p1-2-');
+  const repoA = join(tempRoot, 'repo-a');
+  const repoB = join(tempRoot, 'repo-b');
+  initTempGitRepo(repoA);
+  initTempGitRepo(repoB);
+  writeMemoryTopic({
+    baseDir: repoA,
+    projectName: 'RepoA',
+    topic: 'legacy',
+    title: 'Legacy A',
+    content: '# Legacy A\n\n- Rule 1.\n',
+  });
+  writeMemoryTopic({
+    baseDir: repoA,
+    projectName: 'RepoA',
+    topic: 'legacy-2',
+    title: 'Legacy A2',
+    content: '# Legacy A2\n\n- Rule 2.\n',
+  });
+
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+  const reg = loadRegistry();
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'coord-a-1',
+    projectId: 'proj-a',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    defaultBranch: 'dev',
+    title: '[Coordinator] RepoA',
+  };
+  reg.coordinators[keyB] = {
+    key: keyB,
+    conversationId: 'coord-b-1',
+    projectId: 'proj-b',
+    workspacePath: repoB,
+    repoRoot: repoB,
+    defaultBranch: 'dev',
+    title: '[Coordinator] RepoB',
+  };
+  saveRegistry(reg);
+
+  const shim = setupAgentApiCaptureShim(tempRoot);
+
+  // 1. Conflicting explicit projectId fails closed without calling agentapi
+  await assert.rejects(
+    () =>
+      migrateProjectMemory({
+        workspacePath: repoA,
+        projectId: 'proj-b',
+        action: 'split_legacy_topic',
+        topicId: 'legacy',
+      }),
+    /Cross-project access denied/,
+  );
+  // Even when coordRecord itself has no projectId, foreign bound projectId in reg.coordinators is still blocked
+  const regNoProj = loadRegistry();
+  delete regNoProj.coordinators[keyA].projectId;
+  saveRegistry(regNoProj);
+  await assert.rejects(
+    () =>
+      migrateProjectMemory({
+        workspacePath: repoA,
+        projectId: 'proj-b',
+        action: 'split_legacy_topic',
+        topicId: 'legacy',
+      }),
+    /Cross-project access denied/,
+  );
+  assert.equal(shim.readCalls().length, 0);
+
+  // 'outside-of-project' sentinel is ignored and never rejected as a conflicting foreign project
+  regNoProj.coordinators[keyA].projectId = 'proj-a';
+  saveRegistry(regNoProj);
+  const okSentinel = await migrateProjectMemory({
+    workspacePath: repoA,
+    projectId: 'outside-of-project',
+    action: 'split_legacy_topic',
+    topicId: 'legacy',
+  });
+  assert.equal(okSentinel.ok, true);
+  assert.equal(shim.readCalls().length, 1);
+
+  // 2. Fallback retry re-reads registry: if coordinator rebounds/retires during first send failure, fallback retry is aborted fail-closed
+  const registryFile = join(appDataDir, 'project-threads', 'registry.json');
+  const mutatingLog = join(tempRoot, 'rebind-shim-calls.jsonl');
+  const mutatingScript = join(tempRoot, 'rebind-mutating-agentapi.mjs');
+  writeFileSync(
+    mutatingScript,
+    `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(mutatingLog)}, JSON.stringify(process.argv.slice(2)) + '\\n', 'utf8');
+const reg = JSON.parse(readFileSync(${JSON.stringify(registryFile)}, 'utf8'));
+const rec = reg.coordinators[${JSON.stringify(keyA)}];
+rec.retiredCoordinatorIds = ['coord-a-1'];
+rec.conversationId = 'coord-a-2-rebound';
+writeFileSync(${JSON.stringify(registryFile)}, JSON.stringify(reg, null, 2), 'utf8');
+process.stderr.write('transient projectId error');
+process.exit(1);
+`,
+    'utf8',
+  );
+  const mutatingShim =
+    process.platform === 'win32'
+      ? join(tempRoot, 'mutating-agentapi.cmd')
+      : join(tempRoot, 'mutating-agentapi.sh');
+  if (process.platform === 'win32') {
+    writeFileSync(mutatingShim, `@echo off\r\n"${process.execPath}" "${mutatingScript}" %*\r\n`, 'utf8');
+  } else {
+    writeFileSync(mutatingShim, `#!/usr/bin/env sh\n"${process.execPath}" "${mutatingScript}" "$@"\n`, {
+      mode: 0o755,
+    });
+  }
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = mutatingShim;
+
+  await assert.rejects(
+    () =>
+      migrateProjectMemory({
+        workspacePath: repoA,
+        action: 'split_legacy_topic',
+        topicId: 'legacy-2',
+      }),
+    /has been retired|does not match|changed/i,
+  );
+  const mutatingCalls = readFileSync(mutatingLog, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean);
+  assert.equal(mutatingCalls.length, 1, 'fallback retry MUST be aborted when registry coordinator changed mid-flight');
 });

@@ -749,6 +749,7 @@ async function handleSaveMemory(data = {}) {
 registerDualApi('/api/memory_save', handleSaveMemory);
 
 async function handleMigrateMemory(data = {}) {
+  const normAction = String(data.action || '').trim().toLowerCase();
   try {
     const res = await migrateProjectMemory({
       workspacePath: data.workspacePath || data.workspace || '',
@@ -767,6 +768,7 @@ async function handleMigrateMemory(data = {}) {
   } catch (err) {
     return {
       ok: false,
+      ...(normAction ? { action: normAction } : {}),
       error: err.message,
       ...(err?.code ? { errorCode: err.code } : {}),
       locale: resolveAppLocale(),

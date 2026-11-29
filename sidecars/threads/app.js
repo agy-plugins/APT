@@ -11083,8 +11083,8 @@
 
     const t = L();
     const topics = Array.isArray(memorySnapshot?.topics) ? memorySnapshot.topics : [];
+    const hasLegacySplitCap = hasLegacyTopicSplitCapability();
     const hasBoundCoord = Boolean(String(lastSnap?.coordinator?.conversationId || '').trim());
-    const canLegacySplit = Boolean(hasLegacyTopicSplitCapability() && hasBoundCoord);
     if (elMemTopicsCount) elMemTopicsCount.textContent = topics.length > 0 ? String(topics.length) : '';
     if (elBtnMemNewTopic) elBtnMemNewTopic.textContent = t.memNewTopicBtn;
 
@@ -11092,7 +11092,8 @@
       locale: curLocale,
       view: memoryActiveView,
       activeId: memoryActiveTopicId,
-      canLegacySplit,
+      hasLegacySplitCap,
+      hasBoundCoord,
       topics: topics.map((x) => [x.id, x.title, x.summary, x.lineCount, x.byteSize, x.keywords]),
     });
     if (!force && renderKey === lastMemoryTopicsKey) return;
@@ -11110,8 +11111,8 @@
         const topicIdStr = String(topic.id || '').trim();
         const isLegacyTopic = isLegacyTopicId(topicIdStr);
         const splitBtnHtml =
-          isLegacyTopic && canLegacySplit
-            ? `<button type="button" class="row-act act-legacy-split" data-action="split-legacy-topic" data-topic-id="${esc(topicIdStr)}" title="${esc(t.memLegacySplitBtnTip(topicIdStr))}">${esc(t.memLegacySplitBtn)}</button>`
+          isLegacyTopic && hasLegacySplitCap
+            ? `<button type="button" class="row-act act-legacy-split" data-action="split-legacy-topic" data-topic-id="${esc(topicIdStr)}" title="${esc(hasBoundCoord ? t.memLegacySplitBtnTip(topicIdStr) : t.memLegacySplitNeedCoordErr)}"${hasBoundCoord ? '' : ' disabled'}>${esc(t.memLegacySplitBtn)}</button>`
             : '';
         const kws = Array.isArray(topic.keywords) ? topic.keywords.slice(0, 4) : [];
         const kwHtml = kws.length
@@ -11150,6 +11151,7 @@
     elMemTopicsList.querySelectorAll('button[data-action="split-legacy-topic"]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (btn.disabled) return;
         const tid = btn.dataset.topicId || '';
         const topicObj = topics.find((x) => x.id === tid) || { id: tid, title: tid };
         openMemoryActionModal({ mode: 'split_legacy_topic', topic: topicObj, triggerBtn: btn });
@@ -11366,10 +11368,16 @@
     const mig = memorySnapshot?.migration || null;
     const legacyId = String(mig?.suggestedLegacyTopicId || 'legacy');
 
+    const lockedCoordinatorId =
+      mode === 'split_legacy_topic' || mode === 'split_memory_coord'
+        ? String(lastSnap?.coordinator?.conversationId || '').trim()
+        : '';
+
     activeModalCtx = {
       mode,
       topic,
       legacyId,
+      coordinatorId: lockedCoordinatorId,
       triggerBtn,
       busy: false,
       onDone: null,
@@ -12568,6 +12576,7 @@
           '/api/memory_migrate_get',
           buildScopePayload({
             action: 'request_coordinator_split',
+            coordinatorId: ctx.coordinatorId || '',
           }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
@@ -12598,6 +12607,7 @@
           buildScopePayload({
             action: 'split_legacy_topic',
             topicId: tid,
+            coordinatorId: ctx.coordinatorId || '',
           }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
