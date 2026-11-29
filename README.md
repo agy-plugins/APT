@@ -1,14 +1,14 @@
 <div align="center">
-  <img src="./assets/logo.svg" width="96" height="96" alt="Project Threads Logo" />
+  <img src="./assets/logo.svg" width="96" height="96" alt="APT Logo" />
 
-  <h1>Antigravity Project Threads</h1>
+  <h1>APT (Antigravity Project Threads)</h1>
 
   <p>
     Protect your attention and keep parallel AI development calm and orderly in <strong>Antigravity 2.0 Desktop</strong>.
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.3.3-38BDF8?style=flat-square" alt="Version v1.3.3" />
+    <img src="https://img.shields.io/badge/version-v2.0.0-38BDF8?style=flat-square" alt="Version v2.0.0" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -27,17 +27,17 @@
 | --- | --- |
 | 🧭 **Calm Coordinator** | Keep your main window focused on scoping and decisions, with one-click batch archiving for ready Worktrees. |
 | 🌿 **3-Track Parallelism** | Run Worktree edits, zero-copy research, and cross-model reviews with live runtime duration and dedicated defaults. |
-| 🤖 **Antigravity + Codex CLI** | Run tasks on Antigravity or external **Codex CLI** with unified per-mode defaults, offline catalog fallback, inline preview, and one-click setup. |
+| 🤖 **Antigravity + Codex CLI** | Run tasks on Antigravity or external **Codex CLI** with per-mode defaults, offline catalog fallback, inline preview, and external CLI session monitoring (`#32`). |
 | 📥 **Pending Decisions** | Completed threads report back automatically; act with quick buttons or send custom instructions directly. |
 | 👀 **Inline Preview & / Skills** | Inspect live steps, trigger `/skills` and commands, stop runs, or switch models with next-message draft cues while watchdog patrols stalls. |
 | 🧠 **Layered Project Memory** | Strict per-project `thr-NNN` isolation with a lean index, on-demand topics, and one-click AI splitting for legacy memory. |
-| 🔄 **Rebind & Drift Guard** | Switch Coordinators in one click, filter archived pending-cleanup Worktrees, update safely, and spot reload drift clearly. |
+| 🔄 **Atomic Migration & Guard** | Lossless cross-process upgrade from v1.x (`project-threads` -> `apt`), dual-install conflict guard, safe updates, and reload drift banners (`#33`). |
 
 ## Core Workflow
 
 <p align="center">
-  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="Antigravity Project Threads Core Workflow" />
-  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="Antigravity Project Threads Core Workflow" />
+  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
+  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) Core Workflow" />
 </p>
 <p align="center"><sub>You decide, the Coordinator dispatches across Worktree, Read-Only, and Review tracks, and results flow back to the board for one-click action.</sub></p>
 
@@ -47,22 +47,33 @@
 
 ```bash
 # macOS / Linux (stable main branch)
-mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/project-threads
+mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
 ```
 
 ```powershell
 # Windows PowerShell (stable main branch)
-New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\project-threads"
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\apt"
 ```
 
 | 1️⃣ Enable Plugin | 2️⃣ Pin Coordinator | 3️⃣ Open the Board |
 | :---: | :---: | :---: |
-| Enable **Project Threads** under **Customizations → Plugins**. | Type `/coord` in your main chat to pin it as the always-on Coordinator. | Click **`+`** in the top-right sidebar for live status, preview, and decisions. |
+| Enable **APT** under **Customizations → Plugins**. | Type `/coord` in your main chat to pin it as the always-on Coordinator. | Click **`+`** in the top-right sidebar for live status, preview, and decisions. |
+
+<details>
+<summary><strong>v1.x to v2.0.0 Upgrade & Migration Guide</strong></summary>
+
+1. **Zero-Config State Migration**: On first startup of APT `v2.0.0`, `lib/migration.mjs` acquires a cross-process atomic lock (`.apt-state-migration.lock`) and copies persistent state read-only from `~/.gemini/antigravity/project-threads/` into `~/.gemini/antigravity/apt/` (rewriting `codex-runs/` and `memories/` paths inside `registry.json`, verifying file counts/sizes/JSON integrity, leaving the legacy directory intact as a read-only backup).
+2. **In-Place vs. Clean Directory Upgrade**:
+   - Running `git pull` inside existing `~/.gemini/config/plugins/project-threads` works cleanly with zero false conflict warnings (`legacy_dir_inplace`).
+   - If you clone fresh into `~/.gemini/config/plugins/apt` while `~/.gemini/config/plugins/project-threads` still exists, the dual-install guard alerts you in the header, Settings card, and MCP notice with a copyable manual removal command (APT never deletes plugin directories automatically).
+3. **Legacy Coordinator Transition**: Existing Coordinators bound in v1.x receive a one-time `[APT v2.0 Migration Notice]` introducing `apt_coordinator` plus a dismissible transition banner on the Threads pane to switch Coordinator or dismiss permanently.
+
+</details>
 
 <details>
 <summary><strong>MCP Tools & Technical Details</strong></summary>
 
-### MCP Tools (`project-threads_coordinator`, 8 Tools)
+### MCP Tools (`apt_coordinator`, 8 Tools)
 
 | Tool | Purpose |
 | --- | --- |
@@ -77,13 +88,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### Architecture & Workflow Mechanics
 
-- **Protocol `v18` & Coordinator Rebinding**: Guarded by `PreInvocation` / `PreToolUse` / `Stop` hooks. Rebinding (**`Switch`** / **`Switch to This`**) migrates active threads and pending explicit decisions without replaying stale idle callbacks, while retired sessions receive a retired notice and write guard.
+- **Protocol `v19`, Atomic Migration & Dual-Install Guard (`#33`)**: Guarded by `PreInvocation` / `PreToolUse` / `Stop` hooks. `lib/migration.mjs` performs cross-process atomic lossless migration from `project-threads` state to `apt` with staging verification, rollback on corrupt state, and runtime self-healing in `loadRegistry()` / `codex-events.mjs`. `lib/install-guard.mjs` scans `~/.gemini/config/plugins/` to distinguish clean single installs, benign `legacy_dir_inplace`, and conflicting `dual_install` copies without auto-deleting files, while legacy Coordinators receive a one-time `apt_coordinator` notice and dismissible board transition card (`POST /api/migration_notice_dismiss`).
 - **Mode-Aware Archiving, Batch Cleanup & Decisions**: Read-only and Review threads can archive autonomously after reporting; Worktree threads remain open until user acceptance and recognize both regular merges and `cherry-pick` commits before removing clean Worktrees under `../.worktrees/<repo>/<thread-slug>`. A coordinator-level **`Archive Ready`** header button re-verifies clean, merged Worktrees on the server and dispatches a structured `[BOARD_ACTION]` batch archive request via `#pt-modal`, while the Archived card adds an **`All / Pending Worktree`** filter pill with live counts (zero LS/Git subprocess overhead for archived threads). Explicit decision cards support `send_coordinator`, `archive_thread`, `dismiss`, and inline `custom_reply` (with idempotent claiming and post-resolve `merge_ready` suppression), deduplicated against automatic Worktree hints.
 - **Two-Tier Shared Project Memory & AI Splitting**: Keeps `.agents/rules/project-memory.md` as a concise thin index (`<= 60` lines / `~4KB`) with module details in on-demand `.agents/memory/<topic>.md` files matched by keywords on dispatch. Supports lossless one-click migration of legacy flat memory (preserving a verified `legacy` archive with atomic rollback and a clarified local-only archive modal), a **`Split with AI`** action on `legacy` topic cards (`[LEGACY_TOPIC_SPLIT_REQUEST]`) to decompose into semantic topics and clean up `legacy`, managed merge/archive conventions, and per-repo file locks.
 - **Fail-Closed Isolation, Watchdog & Front-Loaded Live Steps**: Scopes threads, bindings, decisions, and memory via live `GetConversation` metadata and the Git repository root (`get_thread_detail`, `send_thread_message`, and `archive_thread` require project scope unless passing `scope: "*"`; project-local `thr-NNN` and legacy `#N` lookups are strictly scoped to the project). A per-project non-blocking background watchdog (`lib/watchdog.mjs`) patrols stalled runs, long background `run_command` tasks, and state mismatches with snooze, cooldown, and atomic claim dedup, while worker prompts front-load `update_steps` first-turn parallel step-checklist guidance for clearer live progress tracking.
 - **3-Mode Models, Slash Skills, Duration Telemetry & Native Preview**: Two-tier model family + thinking effort selector with mid-thread model switching showing a **"Next message uses ..."** draft pill and one-click reset, unified **`Extra High`** normalization, three independent mode defaults (Worktree / Read-Only / Review), first-class **`inherit` (Follow Coordinator)** resolution, inline `/` slash command and Skill autocomplete (`lib/slash-commands.mjs`) with `[pt-skill-trigger]` injection and main-window handoff banners for host commands, and zero-extra-RPC token/compaction plus multi-turn, live-ticking, and archive-frozen runtime duration telemetry. The Swarm-styled board uses `--pt-*` scoped tokens, structured status chips and card metadata, real Antigravity project names via `ReadProject`, stabilized `.chat-stream` / `.trace-box` layouts, 1:1 inline **`Preview`** drawers with live stop/cancel control, **`Open ↗`** pop-out, and automatic `English / 简体中文 / 繁體中文` locale sync.
-- **Independent Codex CLI Execution Engine, Unified Settings & Inline Preview (`#27`, `#30`, `#31`, `#34`)**: Runs outside Antigravity LS directly in isolated Git Worktrees (or read-only/review scopes) via local `codex exec` / `codex exec resume` (`lib/engines/`), statically unwrapping Windows npm `codex.js` shims directly to native `codex.exe` (`native-from-shim`) and preferring genuine CUI `node.exe` over GUI hosts (with 60s aligned probe caching) to eliminate console window flashes, while unifying step progress, usage telemetry, accurate turn/thinking duration, 1:1 inline **`Preview`** (with follow-up, live cancel/stop, `openInMain: false`, running follow-up guard with draft preservation, sessionless turn-1 retry fallback, redacted `turn-NNN.stderr.log` error surfacing, board error alerting, multi-file safe diff pills, head+tail command output with exit badges, sandbox badge, copyable `codex resume <sessionId>`, probe warm-up, empty-effort highlight, and Codex-scoped `/` slash filtering), Watchdog PID patrolling (`codex_process_failed` recovery), and Coordinator completion callbacks inside the same board. Uses a unified top **Default Worker Thread Models & Engines** card for per-mode (`worktree` / `readonly` / `review`) `[Engine] + [Model] + [Effort]` atomic saves (`codex.modeModels.*`, backward compatible with `codex.defaultModel`), aligns `+ New` mode hints, and resolves a 3-tier zero-billing offline model catalog (`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`) without clobbering unsaved drafts on probe refresh. Enforces fail-closed `worktree_removed` isolation if a deleted Worktree thread receives a follow-up, locks `readonly`/`review` to `read-only` (explicit `#pt-modal` confirmation for `danger-full-access`), and provides `/api/codex_probe` guidance plus whitelisted `@openai/codex` one-click install (`POST /api/codex_install`, `shell: false`, strips host IPC credentials, and verifies `action === "codex_install"`).
-- **Compact Polling, Memory Caps & Version-Drift Reload Guard**: Slims high-frequency `/api/state` payloads by omitting heavy `taskPrompt` / archived lists / memory bodies (with on-demand fetching and lazy UI rendering), enforces a 48 MB + 256-entry Transcript LRU cache, a 16 MB + 128-entry Codex events LRU cache, and automatic `sync-claims/` cleanup, and pairs safe dual-channel **`stable`** (`origin/main` / `vX.Y.Z`) / **`dev`** (`origin/dev` pre-releases) updates (`--ff-only`, never `git reset --hard`) with 25-file `lib/version-drift.mjs` monitoring (including `lib/engines/*.mjs`) and `<meta name="pt-client-boot">` bidirectional reload drift detection that surfaces a persistent board reload banner and deduplicated MCP reload notices.
+- **Independent Codex CLI Engine, Unified Settings & External Sessions (`#27`, `#30`, `#31`, `#32`, `#34`)**: Runs outside Antigravity LS directly in isolated Git Worktrees (or read-only/review scopes) via local `codex exec` / `codex exec resume` (`lib/engines/`), statically unwrapping Windows npm `codex.js` shims directly to native `codex.exe` (`native-from-shim`) and preferring genuine CUI `node.exe` over GUI hosts (with 60s aligned probe caching), while `lib/engines/codex-external-sessions.mjs` (`#32`) safely discovers unmanaged native `~/.codex/sessions` scoped strictly to the project repo and worktrees with read-only preview and copyable `codex resume` hints. Unifies per-mode (`worktree` / `readonly` / `review`) `[Engine] + [Model] + [Effort]` atomic saves (`codex.modeModels.*`), offline catalog fallback (`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`), `worktree_removed` isolation, `danger-full-access` confirmation, and whitelisted `@openai/codex` install (`POST /api/codex_install`).
+- **Compact Polling, Memory Caps & Version-Drift Reload Guard**: Slims high-frequency `/api/state` payloads by omitting heavy `taskPrompt` / archived lists / memory bodies (with on-demand fetching and lazy UI rendering), enforces a 48 MB + 256-entry Transcript LRU cache, a 16 MB + 128-entry Codex events LRU cache, and automatic `sync-claims/` cleanup, and pairs safe dual-channel **`stable`** (`origin/main` / `vX.Y.Z`) / **`dev`** (`origin/dev` pre-releases) updates (`--ff-only`, never `git reset --hard`) with 28-file `lib/version-drift.mjs` monitoring and `<meta name="pt-client-boot">` bidirectional reload drift detection that surfaces a persistent board reload banner and deduplicated MCP reload notices.
 
 </details>
 
@@ -96,52 +107,55 @@ You can switch between **`stable`** and **`dev`** inside Sidecar **Settings → 
 
 ```bash
 # Clone dev branch directly
-git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/project-threads
+git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
 
 # Or switch an existing install to dev
-cd ~/.gemini/config/plugins/project-threads && git fetch origin && git checkout dev && git pull
+cd ~/.gemini/config/plugins/apt && git fetch origin && git checkout dev && git pull
 ```
 
 ### Project Structure
 
 ```text
-project-threads/
-├── plugin.json                 # Antigravity 2.0 plugin manifest
-├── mcp_config.json             # Coordinator MCP server registration
-├── hooks.json                  # PreInvocation / PreToolUse / Stop lifecycle hooks
+apt/
+├── plugin.json                             # Antigravity 2.0 plugin manifest
+├── mcp_config.json                         # Coordinator MCP server registration
+├── hooks.json                              # PreInvocation / PreToolUse / Stop lifecycle hooks
 ├── assets/
-│   ├── logo.svg                # Vector plugin & repository logo
-│   └── workflow-*.svg          # Theme-aware trilingual 3-track workflow diagrams
-├── rules/AGENTS.md             # Persistent Coordinator & Worktree isolation rules
-├── skills/coord/SKILL.md       # /coord skill workflow instructions
-├── mcp/server.mjs              # Stdio MCP server (8 orchestration tools & drift notice)
+│   ├── logo.svg                            # Vector plugin & repository logo
+│   └── workflow-*.svg                      # Theme-aware trilingual 3-track workflow diagrams
+├── rules/AGENTS.md                         # Persistent Coordinator & Worktree isolation rules
+├── skills/coord/SKILL.md                   # /coord skill workflow instructions
+├── mcp/server.mjs                          # Stdio MCP server (apt-coordinator, 8 tools, drift & conflict notices)
 ├── scripts/
-│   ├── hook-handler.mjs        # Completion extraction, atomic dedup, retired guard & v18 sync
-│   └── run-hook.{sh,cmd}       # Cross-platform hook launcher wrappers
+│   ├── hook-handler.mjs                    # Completion extraction, dedup, migration notice & v19 sync
+│   └── run-hook.{sh,cmd}                   # Cross-platform hook launcher wrappers
 ├── lib/
 │   ├── engines/
-│   │   ├── index.mjs           # Execution engine registry, capability flags & normalization
-│   │   ├── antigravity-engine.mjs # Antigravity LS thread execution adapter
-│   │   ├── codex-engine.mjs    # Codex CLI exec/resume runner, PID tracking & label formatting
-│   │   ├── codex-client.mjs    # Zero-cost env probe, offline catalog, auth & safe npm installer
-│   │   └── codex-events.mjs    # JSONL event stream parser, 16MB LRU cache & telemetry
-│   ├── ls-client.mjs           # Local ConversationService / LanguageServerService client
-│   ├── memory.mjs              # Two-tier thin index, on-demand topics, locks & lossless migration
-│   ├── model-format.mjs        # Two-tier model catalog, effort formatting & inherit resolution
-│   ├── slash-commands.mjs      # Inline / command & Skill discovery, catalog cache & trigger builder
-│   ├── store.mjs               # Scoped registry, thr-NNN sequences, decisions, duration & batch actions
-│   ├── transcript.mjs          # Transcript parser, 48MB LRU cache, async task/step & duration telemetry
-│   ├── updater.mjs             # Dual-channel update checker & safe fast-forward local updater
-│   ├── version-drift.mjs       # 25-file startup fingerprint & version-drift reload detector
-│   └── watchdog.mjs            # Per-project non-blocking background patrol & stall recovery
+│   │   ├── index.mjs                       # Execution engine registry, capability flags & normalization
+│   │   ├── antigravity-engine.mjs          # Antigravity LS thread execution adapter
+│   │   ├── codex-engine.mjs                # Codex CLI exec/resume runner, PID tracking & label formatting
+│   │   ├── codex-client.mjs                # Zero-cost env probe, offline catalog, auth & safe npm installer
+│   │   ├── codex-events.mjs                # JSONL event stream parser, 16MB LRU cache & path self-healing
+│   │   └── codex-external-sessions.mjs     # Scoped read-only discovery & preview of external ~/.codex/sessions
+│   ├── install-guard.mjs                   # Dual-install detector & copyable manual removal guidance
+│   ├── ls-client.mjs                       # Local ConversationService client & apt state directory resolution
+│   ├── memory.mjs                          # Two-tier thin index, on-demand topics, locks & lossless migration
+│   ├── migration.mjs                       # Cross-process atomic lossless state migration (project-threads -> apt)
+│   ├── model-format.mjs                    # Two-tier model catalog, effort formatting & inherit resolution
+│   ├── slash-commands.mjs                  # Inline / command & Skill discovery, catalog cache & trigger builder
+│   ├── store.mjs                           # Scoped registry, thr-NNN sequences, decisions, duration & batch actions
+│   ├── transcript.mjs                      # Transcript parser, 48MB LRU cache, async task/step & duration telemetry
+│   ├── updater.mjs                         # Dual-channel update checker & safe fast-forward local updater
+│   ├── version-drift.mjs                   # 28-file startup fingerprint & version-drift reload detector
+│   └── watchdog.mjs                        # Per-project non-blocking background patrol & stall recovery
 ├── sidecars/threads/
-│   ├── sidecar.json            # Auxiliary Pane Sidecar manifest
+│   ├── sidecar.json                        # Auxiliary Pane Sidecar manifest (APT)
 │   ├── package.json
-│   ├── main.mjs                # Local API server (rev 15), compact state, drift check & Codex routes
-│   ├── index.html              # Swarm-styled board, Pending Decisions, drift banner, filters & preview
-│   ├── theme.css               # --pt-* scoped design tokens (light & dark themes)
-│   └── app.js                  # Live polling, slash menu, draft model, Codex settings, batch archive & i18n
-└── tests/*.test.mjs            # Zero-dependency Node.js test suite
+│   ├── main.mjs                            # Local API server (rev 17), compact state, install guard & dismiss routes
+│   ├── index.html                          # Swarm-styled APT board, conflict/migration banners, settings & preview
+│   ├── theme.css                           # --pt-* scoped design tokens (light & dark themes)
+│   └── app.js                              # Live polling, slash menu, draft model, Codex & migration transition UI
+└── tests/*.test.mjs                        # Zero-dependency Node.js test suite
 ```
 
 ### Testing
