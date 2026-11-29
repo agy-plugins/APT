@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
 import { getCascadeModelCatalog, resolveLsEndpoint } from '../../lib/ls-client.mjs';
@@ -43,7 +43,30 @@ import {
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const HERE = dirname(THIS_FILE);
-const PLUGIN_ROOT = join(HERE, '..', '..');
+const DEFAULT_PLUGIN_ROOT = resolve(HERE, '..', '..');
+
+function resolvePluginRoot() {
+  const override = String(process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim();
+  return override ? resolve(override) : DEFAULT_PLUGIN_ROOT;
+}
+
+const PLUGIN_ROOT = resolvePluginRoot();
+const DEFAULT_DRIFT_THROTTLE_MS = 1500;
+const DRIFT_MONITORED_FILES = [
+  'plugin.json',
+  'sidecars/threads/main.mjs',
+  'sidecars/threads/app.js',
+  'sidecars/threads/index.html',
+  'sidecars/threads/theme.css',
+  'lib/store.mjs',
+  'lib/updater.mjs',
+  'lib/ls-client.mjs',
+  'lib/transcript.mjs',
+  'lib/watchdog.mjs',
+  'lib/model-format.mjs',
+  'mcp/server.mjs',
+  'scripts/hook-handler.mjs',
+];
 const SERVER_API_REVISION = 9;
 const SERVER_CAPABILITIES = [
   'settings',
@@ -75,19 +98,44 @@ function readPluginManifestVersion() {
   }
 }
 
-function readMainFileStamp() {
+function readFileStamp(filePath) {
   try {
-    const st = statSync(THIS_FILE);
-    return `${Math.round(st.mtimeMs)}:${st.size}`;
+    const st = statSync(filePath);
+    return `${st.mtimeMs}:${st.size}`;
   } catch {
-    return '';
+    return 'missing';
   }
 }
 
+function readCoreFileStamps() {
+  const stamps = {};
+  for (const rel of DRIFT_MONITORED_FILES) {
+    stamps[rel] = readFileStamp(join(PLUGIN_ROOT, rel));
+  }
+  return stamps;
+}
+
+function resolveDriftThrottleMs() {
+  const raw = process.env.PROJECT_THREADS_DRIFT_THROTTLE_MS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_DRIFT_THROTTLE_MS;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_DRIFT_THROTTLE_MS;
+}
+
 const STARTED_VERSION = readPluginManifestVersion();
-const STARTED_MAIN_STAMP = readMainFileStamp();
+const STARTED_CORE_STAMPS = readCoreFileStamps();
 const STARTED_AT = new Date().toISOString();
 let startedGitSha = '';
+let appliedPluginUpdate = null;
+let cachedDriftProbe = {
+  checkedAtMs: 0,
+  diskVersion: STARTED_VERSION,
+  driftedFiles: [],
+  filesChanged: false,
+  versionChanged: false,
+};
 
 execFile(
   'git',
@@ -100,21 +148,49 @@ execFile(
   },
 );
 
-function buildServerInfo() {
+function probeDriftSnapshot({ force = false } = {}) {
+  const throttleMs = resolveDriftThrottleMs();
+  const now = Date.now();
+  if (
+    !force &&
+    throttleMs > 0 &&
+    cachedDriftProbe.checkedAtMs > 0 &&
+    now - cachedDriftProbe.checkedAtMs < throttleMs
+  ) {
+    return cachedDriftProbe;
+  }
   const diskVersion = readPluginManifestVersion();
-  const currentMainStamp = readMainFileStamp();
+  const currentStamps = readCoreFileStamps();
+  const driftedFiles = [];
+  for (const rel of DRIFT_MONITORED_FILES) {
+    if (currentStamps[rel] !== STARTED_CORE_STAMPS[rel]) {
+      driftedFiles.push(rel);
+    }
+  }
   const versionChanged = Boolean(STARTED_VERSION && diskVersion && diskVersion !== STARTED_VERSION);
-  const mainFileChanged = Boolean(
-    STARTED_MAIN_STAMP && currentMainStamp && currentMainStamp !== STARTED_MAIN_STAMP,
-  );
+  const filesChanged = driftedFiles.length > 0;
+  cachedDriftProbe = {
+    checkedAtMs: now,
+    diskVersion: diskVersion || STARTED_VERSION,
+    driftedFiles,
+    filesChanged,
+    versionChanged,
+  };
+  return cachedDriftProbe;
+}
+
+function buildServerInfo({ forceDriftCheck = false } = {}) {
+  const probe = probeDriftSnapshot({ force: forceDriftCheck });
   return {
     startedVersion: STARTED_VERSION,
-    diskVersion: diskVersion || STARTED_VERSION,
+    diskVersion: probe.diskVersion || STARTED_VERSION,
     startedGitSha,
     startedAt: STARTED_AT,
     apiRevision: SERVER_API_REVISION,
     capabilities: SERVER_CAPABILITIES,
-    versionDrifted: versionChanged || mainFileChanged,
+    versionDrifted: Boolean(probe.versionChanged || probe.filesChanged || appliedPluginUpdate),
+    driftedFiles: [...probe.driftedFiles],
+    appliedUpdate: appliedPluginUpdate ? { ...appliedPluginUpdate } : null,
   };
 }
 
@@ -806,6 +882,7 @@ async function handleUpdateStatus(data = {}) {
     const status = await getPluginUpdateStatus({
       channel: data.channel || '',
       backgroundRefresh: parseBool(data.bg, true),
+      pluginDir: PLUGIN_ROOT,
     });
     return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
   } catch (err) {
@@ -825,6 +902,7 @@ async function handleUpdateCheck(data = {}) {
       channel: data.channel || '',
       force: parseBool(data.force, true),
       persistChannel: parseBool(data.persistChannel, true),
+      pluginDir: PLUGIN_ROOT,
     });
     return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
   } catch (err) {
@@ -843,8 +921,27 @@ async function handleUpdateApply(data = {}) {
     const res = await applyPluginUpdate({
       channel: data.channel || '',
       persistChannel: parseBool(data.persistChannel, true),
+      pluginDir: PLUGIN_ROOT,
     });
-    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+    if (res?.ok && (res.updated || res.needsReload)) {
+      appliedPluginUpdate = {
+        appliedAt: new Date().toISOString(),
+        previousVersion: String(res.previousVersion || ''),
+        currentVersion: String(
+          res.currentVersion || res.status?.currentVersion || STARTED_VERSION || '',
+        ),
+        previousBranch: String(res.previousBranch || ''),
+        currentBranch: String(res.currentBranch || ''),
+        previousSha: String(res.previousSha || ''),
+        currentSha: String(res.currentSha || ''),
+        codeChanged: Boolean(res.currentSha && res.previousSha && res.currentSha !== res.previousSha),
+      };
+    }
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo({ forceDriftCheck: true }),
+    };
   } catch (err) {
     return {
       ok: false,

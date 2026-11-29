@@ -1,0 +1,905 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+import {
+  resetUpdateCache,
+  resolveDefaultPluginDir,
+} from '../lib/updater.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function git(args, cwd) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+function writeManifest(dir, version, extra = {}) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'plugin.json'),
+    `${JSON.stringify(
+      {
+        name: 'project-threads',
+        displayName: 'Project Threads',
+        version,
+        repository: 'https://github.com/agy-plugins/project-threads',
+        ...extra,
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
+  );
+}
+
+function seedSandboxCoreFiles(dir, version = '1.2.0') {
+  writeManifest(dir, version);
+  const files = {
+    'sidecars/threads/main.mjs': '// stub main\n',
+    'sidecars/threads/app.js': '// stub app\n',
+    'sidecars/threads/index.html': '<!doctype html><title>Stub</title>\n',
+    'sidecars/threads/theme.css': 'body {}\n',
+    'lib/store.mjs': 'export const stub = 1;\n',
+    'lib/updater.mjs': 'export const stub = 1;\n',
+    'lib/ls-client.mjs': 'export const stub = 1;\n',
+    'lib/transcript.mjs': 'export const stub = 1;\n',
+    'lib/watchdog.mjs': 'export const stub = 1;\n',
+    'lib/model-format.mjs': 'export const stub = 1;\n',
+    'mcp/server.mjs': 'export const stub = 1;\n',
+    'scripts/hook-handler.mjs': 'export const stub = 1;\n',
+  };
+  for (const [rel, content] of Object.entries(files)) {
+    const full = join(dir, rel);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, content, 'utf8');
+  }
+}
+
+function createSameCommitChannelSandbox(tempRoot, version = '1.2.0') {
+  const bareRepo = join(tempRoot, 'origin.git');
+  const upstreamWork = join(tempRoot, 'upstream-work');
+  const pluginSandbox = join(tempRoot, 'plugin-sandbox');
+
+  mkdirSync(bareRepo, { recursive: true });
+  git(['init', '--bare', '-b', 'main'], bareRepo);
+
+  mkdirSync(upstreamWork, { recursive: true });
+  git(['init', '-b', 'main'], upstreamWork);
+  git(['config', 'user.email', 'test@example.com'], upstreamWork);
+  git(['config', 'user.name', 'Test Author'], upstreamWork);
+  git(['remote', 'add', 'origin', bareRepo], upstreamWork);
+
+  seedSandboxCoreFiles(upstreamWork, version);
+  git(['add', '.'], upstreamWork);
+  git(['commit', '-m', `chore(release): v${version}`], upstreamWork);
+  git(['tag', `v${version}`], upstreamWork);
+  git(['tag', 'stable'], upstreamWork);
+  // Create dev at the exact same commit SHA as main
+  git(['branch', 'dev'], upstreamWork);
+  git(['push', '-u', 'origin', 'main', 'dev', '--tags'], upstreamWork);
+
+  git(['clone', '--branch', 'main', bareRepo, pluginSandbox], tempRoot);
+  git(['config', 'user.email', 'local@example.com'], pluginSandbox);
+  git(['config', 'user.name', 'Local User'], pluginSandbox);
+
+  const headSha = git(['rev-parse', 'HEAD'], pluginSandbox);
+  return { bareRepo, upstreamWork, pluginSandbox, headSha };
+}
+
+async function startStubLsServer(t) {
+  const server = http.createServer((req, res) => {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  const addr = server.address();
+  t.after(async () => {
+    await new Promise((resolveClose) => server.close(resolveClose));
+  });
+  return `127.0.0.1:${addr.port}`;
+}
+
+async function startSidecarMainBridge(t, { pluginRoot, throttleMs = '0', prefix = 'pt-reload-' }) {
+  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'project-threads');
+  mkdirSync(stateDir, { recursive: true });
+
+  const lsAddress = await startStubLsServer(t);
+  const actualPluginRoot = pluginRoot || join(tempRoot, 'plugin-root');
+  if (!pluginRoot) {
+    seedSandboxCoreFiles(actualPluginRoot, '1.2.0');
+  }
+
+  const sdkShimPath = join(tempRoot, 'sidecar-sdk-stub.mjs');
+  writeFileSync(
+    sdkShimPath,
+    `export class Response {
+  constructor(body, init) {
+    this.body = body;
+    this.init = init;
+  }
+}
+export class SidecarApp {
+  constructor() {
+    this.routes = [];
+    globalThis.__PT_ROUTES = this.routes;
+  }
+  page() {}
+  api(path, handler, method) {
+    this.routes.push({ path, handler, method: String(method || 'GET').toUpperCase() });
+  }
+  run() {}
+  start() {}
+}
+`,
+    'utf8',
+  );
+
+  const loaderHookPath = join(tempRoot, 'loader.mjs');
+  writeFileSync(
+    loaderHookPath,
+    `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'sidecar_sdk') {
+    return { url: pathToFileURL(${JSON.stringify(sdkShimPath)}).href, shortCircuit: true };
+  }
+  return nextResolve(specifier, context);
+}
+`,
+    'utf8',
+  );
+
+  const driverPath = join(tempRoot, 'driver.mjs');
+  writeFileSync(
+    driverPath,
+    `import http from 'node:http';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
+await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
+
+const routes = globalThis.__PT_ROUTES || [];
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url || '/', 'http://127.0.0.1');
+  const method = String(req.method || 'GET').toUpperCase();
+  const route = routes.find((r) => r.path === u.pathname && r.method === method);
+  if (!route) {
+    res.statusCode = 404;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.end('Not found');
+    return;
+  }
+  let data = Object.fromEntries(u.searchParams.entries());
+  if (method === 'POST') {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString('utf8').trim();
+    if (raw) {
+      data = { ...data, ...JSON.parse(raw) };
+    }
+  }
+  try {
+    const out = await route.handler(data);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify(out));
+  } catch (err) {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ ok: false, error: err?.message || 'Internal error' }));
+  }
+});
+
+server.listen(0, '127.0.0.1', () => {
+  const addr = server.address();
+  process.stdout.write('READY ' + addr.port + '\\n');
+});
+
+const shutdown = () => {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 200).unref();
+};
+process.stdin.resume();
+process.stdin.on('end', shutdown);
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+`,
+    'utf8',
+  );
+
+  const child = spawn(process.execPath, [driverPath], {
+    cwd: tempRoot,
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      ANTIGRAVITY_LS_ADDRESS: lsAddress,
+      ANTIGRAVITY_CSRF_TOKEN: 'test-csrf-token',
+      PROJECT_THREADS_PLUGIN_ROOT: actualPluginRoot,
+      PROJECT_THREADS_DRIFT_THROTTLE_MS: String(throttleMs),
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+
+  let stderrBuf = '';
+  child.stderr.on('data', (d) => {
+    stderrBuf += d.toString('utf8');
+  });
+
+  const port = await new Promise((resolvePort, rejectPort) => {
+    let stdoutBuf = '';
+    const timer = setTimeout(() => {
+      rejectPort(new Error(`Timed out waiting for Sidecar bridge READY. stderr=${stderrBuf}`));
+    }, 10_000);
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      rejectPort(new Error(`Sidecar bridge exited early (${code}). stderr=${stderrBuf}`));
+    });
+    child.stdout.on('data', (chunk) => {
+      stdoutBuf += chunk.toString('utf8');
+      const lines = stdoutBuf.split(/\r?\n/);
+      for (const line of lines) {
+        const m = line.match(/^READY (\d+)$/);
+        if (m) {
+          clearTimeout(timer);
+          resolvePort(Number(m[1]));
+          return;
+        }
+      }
+    });
+  });
+
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      await new Promise((resolveExit) => {
+        const killTimer = setTimeout(() => {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // Ignore kill errors
+          }
+          resolveExit();
+        }, 1500);
+        child.once('exit', () => {
+          clearTimeout(killTimer);
+          resolveExit();
+        });
+        try {
+          child.stdin.end();
+        } catch {
+          child.kill();
+        }
+      });
+    }
+    try {
+      rmSync(tempRoot, { recursive: true, force: true });
+    } catch {
+      // Ignore Windows temp lock
+    }
+  });
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return {
+    tempRoot,
+    geminiDir,
+    appDataDir,
+    stateDir,
+    pluginRoot: actualPluginRoot,
+    baseUrl,
+    async getJson(path) {
+      const res = await fetch(`${baseUrl}${path}`);
+      return res.json();
+    },
+    async postJson(path, body = {}) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return res.json();
+    },
+    fetchBridge: (url, opts) => fetch(`${baseUrl}${url}`, opts),
+  };
+}
+
+function makeMockElement(id = '') {
+  const cls = new Set();
+  const attrs = new Map();
+  const listeners = new Map();
+  return {
+    id,
+    hidden: false,
+    disabled: false,
+    textContent: '',
+    innerHTML: '',
+    title: '',
+    value: '',
+    href: '',
+    className: '',
+    options: [],
+    classList: {
+      add: (...names) => names.forEach((n) => cls.add(n)),
+      remove: (...names) => names.forEach((n) => cls.delete(n)),
+      toggle: (name, force) => {
+        if (force === undefined) {
+          if (cls.has(name)) cls.delete(name);
+          else cls.add(name);
+        } else if (force) {
+          cls.add(name);
+        } else {
+          cls.delete(name);
+        }
+      },
+      contains: (name) => cls.has(name),
+    },
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => attrs.get(k) ?? null,
+    addEventListener: (evt, fn) => {
+      if (!listeners.has(evt)) listeners.set(evt, []);
+      listeners.get(evt).push(fn);
+    },
+    async trigger(evt, eventObj = {}) {
+      const list = listeners.get(evt) || [];
+      let lastRes;
+      for (const fn of list) {
+        lastRes = await fn(eventObj);
+      }
+      return lastRes;
+    },
+    focus: () => {},
+  };
+}
+
+function createFrontendUpdateVm({ fetchImpl, locale = 'en', settingsScreenOpen = true } = {}) {
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8').replace(
+    /\r\n/g,
+    '\n',
+  );
+  const constStart = appJs.indexOf('const EXPECTED_SERVER_API_REVISION');
+  const constEnd = appJs.indexOf('const params =', constStart);
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const apiStart = appJs.indexOf('function createApiError(');
+  const apiEnd = appJs.indexOf('// ---------- Rich Markdown', apiStart);
+  const modalConfirmStart = appJs.indexOf("elModalConfirm.addEventListener('click', async () => {");
+  const modalConfirmEnd = appJs.indexOf('  // Composer auto-grow', modalConfirmStart);
+  const updStart = appJs.indexOf('// ---------- Plugin Version & Update Checker ----------');
+  const updEnd = appJs.indexOf('  // ---------- Boot & Reactive Polling ----------', updStart);
+
+  for (const [label, pos] of [
+    ['constStart', constStart],
+    ['constEnd', constEnd],
+    ['i18nStart', i18nStart],
+    ['i18nEnd', i18nEnd],
+    ['apiStart', apiStart],
+    ['apiEnd', apiEnd],
+    ['modalConfirmStart', modalConfirmStart],
+    ['modalConfirmEnd', modalConfirmEnd],
+    ['updStart', updStart],
+    ['updEnd', updEnd],
+  ]) {
+    assert.notEqual(pos, -1, `Anchor ${label} must exist in sidecars/threads/app.js`);
+  }
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeMockElement(id));
+    return elements.get(id);
+  };
+
+  const ctx = {
+    console,
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Promise,
+    Error,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Math,
+    JSON,
+    fetch: () => {
+      throw new Error('unexpected global fetch');
+    },
+    doFetch: fetchImpl,
+    document: {
+      getElementById: getEl,
+      activeElement: null,
+    },
+    ICONS: { branch: '<svg/>' },
+    flashToast: () => {},
+    applyLocale: () => {},
+    esc: (s) => String(s ?? ''),
+    relTimeAgo: () => 'just now',
+    syncHostConversationScope: async () => false,
+    buildScopePayload: (extra = {}) => ({ workspace: '/demo/repo', ...extra }),
+    populateDispatchModelSelect: () => {},
+    renderSettingsScreen: () => {},
+    syncSettingsActionState: () => {},
+    readSettingsSlotValue: () => 'inherit',
+    loadSettingsData: async () => true,
+    refreshBoard: async () => {},
+    isSettingsDraftDirty: () => false,
+    validateRebindTargetId: () => ({ ok: true, targetId: '' }),
+    syncRebindModalPreview: () => {},
+    setMemoryDirty: () => {},
+    renderMemoryUi: () => {},
+    showCleanupResultToast: () => {},
+    syncModalConfirmButton: () => {},
+  };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(constStart, constEnd)}
+    ${appJs.slice(i18nStart, i18nEnd)}
+    let curLocale = ${JSON.stringify(locale)};
+    const L = () => I18N[curLocale] || I18N.en;
+
+    let settingsScreenOpen = ${Boolean(settingsScreenOpen)};
+    let settingsScope = 'global';
+    let loadedSettingsData = null;
+    let activeScopeKey = '/demo/repo';
+    let manualPopoutConvId = '';
+    let lastBoardKey = '';
+    let lastSnap = null;
+    let cachedDecisions = [];
+    let lastDecisionsRenderKey = '';
+    let memorySnapshot = null;
+    let memoryActiveView = 'index';
+    let memoryActiveTopicId = '';
+    let memoryActiveTopicData = null;
+    let lastMemoryTopicsKey = '';
+    let openThreadObj = null;
+    let settingsDirtyByUser = false;
+    let sidecarFetchSupportsSignal = null;
+    let pluginUpdateState = null;
+    let pluginUpdateChecking = false;
+    let pluginUpdateApplying = false;
+    let pluginUpdateAppliedVersion = '';
+    let pluginUpdatePollTimer = null;
+    let backendVersionMismatch = null;
+    let serverCapabilities = new Set();
+    let updateCardError = '';
+    let updateStatusTimer = null;
+    let updateStatusNotice = { text: '', tone: 'ok' };
+    let activeModalCtx = null;
+
+    const elBtnSettings = document.getElementById('btn-settings');
+    const elSettingsUpdateDot = document.getElementById('settings-update-dot');
+    const elUpdateCard = document.getElementById('settings-update-card');
+    const elUpdateBadge = document.getElementById('update-status-badge');
+    const elBtnChannelStable = document.getElementById('btn-channel-stable');
+    const elBtnChannelDev = document.getElementById('btn-channel-dev');
+    const elBtnUpdateCheck = document.getElementById('btn-update-check');
+    const elBtnUpdateApply = document.getElementById('btn-update-apply');
+    const elBtnUpdateRelease = document.getElementById('btn-update-release');
+    const elUpdateDirtyWarn = document.getElementById('update-dirty-warn');
+    const elUpdateNonGitHint = document.getElementById('update-nongit-hint');
+    const elUpdateReloadBanner = document.getElementById('update-reload-banner');
+    const elUpdateErr = document.getElementById('update-err');
+    const elUpdateStatusMsg = document.getElementById('update-status-msg');
+
+    const elModalBackdrop = document.getElementById('pt-modal-backdrop');
+    const elModalTitle = document.getElementById('pt-modal-title');
+    const elModalClose = document.getElementById('pt-modal-close');
+    const elModalThread = document.getElementById('pt-modal-thread');
+    const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+    const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+    const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
+    const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+    const elModalWarn = document.getElementById('pt-modal-warn');
+    const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
+    const elModalBranchRow = document.getElementById('pt-modal-branch-row');
+    const elModalForceRow = document.getElementById('pt-modal-force-row');
+    const elModalRemoveWt = document.getElementById('pt-modal-remove-wt');
+    const elModalDelBranch = document.getElementById('pt-modal-del-branch');
+    const elModalForceWt = document.getElementById('pt-modal-force-wt');
+    const elModalErr = document.getElementById('pt-modal-err');
+    const elModalCancel = document.getElementById('pt-modal-cancel');
+    const elModalConfirm = document.getElementById('pt-modal-confirm');
+
+    function closePtModal() {
+      activeModalCtx = null;
+      elModalBackdrop.hidden = true;
+    }
+
+    ${appJs.slice(apiStart, apiEnd)}
+    ${appJs.slice(modalConfirmStart, modalConfirmEnd)}
+    ${appJs.slice(updStart, updEnd)}
+
+    this.api = {
+      I18N,
+      fetchJsonWithTimeout,
+      postApi,
+      inspectServerInfo,
+      syncSettingsUpdateDot,
+      renderUpdateCard,
+      loadPluginUpdateStatus,
+      runManualUpdateCheck,
+      openPluginUpdateModal,
+      setLocale(loc) { curLocale = loc; },
+      setSettingsScreenOpen(v) { settingsScreenOpen = Boolean(v); },
+      setActiveModalCtx(v) { activeModalCtx = v; },
+      setFetch(fn) { doFetch = fn; sidecarFetchSupportsSignal = null; },
+      async triggerModalConfirm() {
+        return elModalConfirm.trigger('click');
+      },
+      getState() {
+        return {
+          pluginUpdateState,
+          pluginUpdateAppliedVersion,
+          backendVersionMismatch,
+          updateCardError,
+          updateStatusNotice,
+          activeModalCtx,
+        };
+      },
+    };
+    `,
+    ctx,
+  );
+
+  return { api: ctx.api, getEl };
+}
+
+test('PROJECT_THREADS_PLUGIN_ROOT dynamically isolates updater & Sidecar routes without ever touching real worktree branch/HEAD', async (t) => {
+  const realBranchBefore = git(['symbolic-ref', '--short', 'HEAD'], REPO_ROOT);
+  const realHeadBefore = git(['rev-parse', 'HEAD'], REPO_ROOT);
+
+  const prevEnvRoot = process.env.PROJECT_THREADS_PLUGIN_ROOT;
+  const tempSandbox = mkdtempSync(join(tmpdir(), 'pt-root-iso-'));
+  t.after(() => {
+    resetUpdateCache();
+    if (prevEnvRoot === undefined) delete process.env.PROJECT_THREADS_PLUGIN_ROOT;
+    else process.env.PROJECT_THREADS_PLUGIN_ROOT = prevEnvRoot;
+    try {
+      rmSync(tempSandbox, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup lock
+    }
+  });
+
+  // Dynamic resolveDefaultPluginDir() responds to runtime PROJECT_THREADS_PLUGIN_ROOT
+  delete process.env.PROJECT_THREADS_PLUGIN_ROOT;
+  assert.equal(resolve(resolveDefaultPluginDir()), resolve(REPO_ROOT));
+
+  const customDir = join(tempSandbox, 'custom-plugin');
+  mkdirSync(customDir, { recursive: true });
+  process.env.PROJECT_THREADS_PLUGIN_ROOT = customDir;
+  assert.equal(resolve(resolveDefaultPluginDir()), resolve(customDir));
+
+  // Sidecar bridge bound to isolated same-commit Git sandbox leaves real worktree untouched
+  const { pluginSandbox } = createSameCommitChannelSandbox(tempSandbox, '1.2.0');
+  const bridge = await startSidecarMainBridge(t, {
+    pluginRoot: pluginSandbox,
+    throttleMs: '0',
+    prefix: 'pt-iso-bridge-',
+  });
+
+  const applyRes = await bridge.postJson('/api/update_apply', {
+    channel: 'dev',
+    persistChannel: true,
+  });
+  assert.equal(applyRes.ok, true);
+  assert.equal(applyRes.currentBranch, 'dev');
+  assert.equal(git(['symbolic-ref', '--short', 'HEAD'], pluginSandbox), 'dev');
+
+  // Assert real worktree branch & HEAD did not drift
+  assert.equal(git(['symbolic-ref', '--short', 'HEAD'], REPO_ROOT), realBranchBefore);
+  assert.equal(git(['rev-parse', 'HEAD'], REPO_ROOT), realHeadBefore);
+});
+
+test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required badge, banner, and dot across /api/update_apply, /api/update_check, and simulated webview reload', async (t) => {
+  const realBranchBefore = git(['symbolic-ref', '--short', 'HEAD'], REPO_ROOT);
+  const realHeadBefore = git(['rev-parse', 'HEAD'], REPO_ROOT);
+
+  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-chan-switch-'));
+  t.after(() => {
+    try {
+      rmSync(sandboxRoot, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup lock
+    }
+  });
+
+  const { pluginSandbox, headSha } = createSameCommitChannelSandbox(sandboxRoot, '1.2.0');
+  const bridge = await startSidecarMainBridge(t, {
+    pluginRoot: pluginSandbox,
+    throttleMs: '0',
+    prefix: 'pt-chan-bridge-',
+  });
+
+  // 1. Fresh boot on main@sha: initial status is Not checked, then manual check on stable shows Up to date
+  const vm1 = createFrontendUpdateVm({ fetchImpl: bridge.fetchBridge, settingsScreenOpen: true });
+  await vm1.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vm1.getEl('update-status-badge').textContent, 'Not checked');
+  await vm1.api.runManualUpdateCheck('stable');
+  assert.equal(vm1.api.getState().pluginUpdateAppliedVersion, '');
+  assert.equal(vm1.api.getState().backendVersionMismatch, null);
+  assert.equal(vm1.getEl('update-status-badge').textContent, 'Up to date');
+  assert.equal(vm1.getEl('update-status-badge').className, 'update-badge ok');
+  assert.equal(vm1.getEl('update-reload-banner').hidden, true);
+  assert.equal(vm1.getEl('settings-update-dot').hidden, true);
+
+  // 2. Switch channel tab to dev -> Switch channel badge + Switch & Update CTA
+  await vm1.api.runManualUpdateCheck('dev');
+  assert.equal(vm1.api.getState().pluginUpdateState.channelMismatch, true);
+  assert.equal(vm1.api.getState().pluginUpdateState.canApplyUpdate, true);
+  assert.equal(vm1.getEl('update-status-badge').textContent, 'Switch channel');
+  assert.equal(vm1.getEl('btn-update-apply').hidden, false);
+
+  // 3. Confirm Switch & Update modal -> hits POST /api/update_apply on main.mjs
+  vm1.api.openPluginUpdateModal();
+  await vm1.api.triggerModalConfirm();
+
+  const stAfterApply = vm1.api.getState();
+  assert.equal(stAfterApply.pluginUpdateState.currentBranch, 'dev');
+  assert.equal(stAfterApply.pluginUpdateState.currentSha, headSha);
+  assert.equal(stAfterApply.pluginUpdateState.hasUpdate, false);
+  assert.equal(stAfterApply.pluginUpdateState.channelMismatch, false);
+  assert.equal(stAfterApply.pluginUpdateAppliedVersion, '1.2.0');
+  assert.equal(stAfterApply.backendVersionMismatch?.kind, 'version_drifted');
+
+  // Badge MUST be Reload required (warn), NEVER Up to date (ok)
+  assert.equal(vm1.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vm1.getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(vm1.getEl('update-reload-banner').hidden, false);
+  assert.match(vm1.getEl('update-reload-banner').textContent, /v1\.2\.0/);
+  assert.equal(vm1.getEl('settings-update-dot').hidden, false);
+  assert.match(vm1.getEl('btn-settings').title, /Reload plugin/i);
+
+  // Verify backend serverInfo directly
+  const statusAfterApply = await bridge.getJson('/api/update_status?bg=0');
+  assert.equal(statusAfterApply.serverInfo.apiRevision, 9);
+  assert.equal(statusAfterApply.serverInfo.versionDrifted, true);
+  assert.ok(statusAfterApply.serverInfo.appliedUpdate);
+  assert.equal(statusAfterApply.serverInfo.appliedUpdate.previousVersion, '1.2.0');
+  assert.equal(statusAfterApply.serverInfo.appliedUpdate.currentVersion, '1.2.0');
+  assert.equal(statusAfterApply.serverInfo.appliedUpdate.previousBranch, 'main');
+  assert.equal(statusAfterApply.serverInfo.appliedUpdate.currentBranch, 'dev');
+  assert.equal(statusAfterApply.serverInfo.appliedUpdate.previousSha, headSha);
+  assert.equal(statusAfterApply.serverInfo.appliedUpdate.currentSha, headSha);
+  assert.equal(statusAfterApply.serverInfo.appliedUpdate.codeChanged, false);
+
+  // 4. Subsequent manual update check before reload MUST preserve Reload required badge
+  await vm1.api.runManualUpdateCheck('dev');
+  assert.equal(vm1.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vm1.getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(vm1.getEl('update-reload-banner').hidden, false);
+  assert.equal(vm1.getEl('settings-update-dot').hidden, false);
+
+  // 5. Simulate closing & reopening sidebar (new VM with blank frontend memory) -> recovers via /api/state
+  const vm2 = createFrontendUpdateVm({ fetchImpl: bridge.fetchBridge, settingsScreenOpen: false });
+  assert.equal(vm2.api.getState().pluginUpdateAppliedVersion, '');
+  const stateResp = await bridge.getJson('/api/state?includeArchived=1&allWorkspaces=0');
+  assert.equal(stateResp.serverInfo.versionDrifted, true);
+  assert.equal(stateResp.serverInfo.appliedUpdate?.currentVersion, '1.2.0');
+
+  vm2.api.inspectServerInfo(stateResp, { fromState: true });
+  assert.equal(vm2.api.getState().pluginUpdateAppliedVersion, '1.2.0');
+  assert.equal(vm2.api.getState().backendVersionMismatch?.kind, 'version_drifted');
+  assert.equal(vm2.getEl('settings-update-dot').hidden, false);
+
+  // Open settings in reopened webview and fetch /api/update_status -> badge & banner persist!
+  vm2.api.setSettingsScreenOpen(true);
+  await vm2.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vm2.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vm2.getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(vm2.getEl('update-reload-banner').hidden, false);
+  assert.match(vm2.getEl('update-reload-banner').textContent, /v1\.2\.0/);
+  assert.equal(vm2.getEl('settings-update-dot').hidden, false);
+  assert.equal(vm2.getEl('btn-channel-dev').classList.contains('active'), true);
+
+  // 6. Another fresh VM recovering directly via /api/update_status (without /api/state first)
+  const vm3 = createFrontendUpdateVm({ fetchImpl: bridge.fetchBridge, settingsScreenOpen: true });
+  await vm3.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vm3.api.getState().pluginUpdateAppliedVersion, '1.2.0');
+  assert.equal(vm3.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vm3.getEl('update-reload-banner').hidden, false);
+  assert.equal(vm3.getEl('settings-update-dot').hidden, false);
+
+  // Real worktree must be untouched
+  assert.equal(git(['symbolic-ref', '--short', 'HEAD'], REPO_ROOT), realBranchBefore);
+  assert.equal(git(['rev-parse', 'HEAD'], REPO_ROOT), realHeadBefore);
+});
+
+test('Modifying non-main.mjs core runtime files triggers versionDrifted === true, respects drift throttle, and shows Reload Required UI', async (t) => {
+  // Part A: zero throttle detects non-main.mjs core file changes immediately
+  const bridgeFast = await startSidecarMainBridge(t, {
+    throttleMs: '0',
+    prefix: 'pt-drift-fast-',
+  });
+
+  const initialState = await bridgeFast.getJson('/api/state');
+  assert.equal(initialState.serverInfo.versionDrifted, false);
+  assert.deepEqual(initialState.serverInfo.driftedFiles, []);
+  assert.equal(initialState.serverInfo.appliedUpdate, null);
+
+  // Modify ONLY lib/store.mjs (leaving plugin.json and main.mjs unchanged)
+  const storePath = join(bridgeFast.pluginRoot, 'lib', 'store.mjs');
+  writeFileSync(storePath, 'export const stub = 2;\n// updated core runtime\n', 'utf8');
+  const future = new Date(Date.now() + 2000);
+  utimesSync(storePath, future, future);
+
+  const driftedState = await bridgeFast.getJson('/api/state');
+  assert.equal(driftedState.serverInfo.versionDrifted, true);
+  assert.equal(driftedState.serverInfo.appliedUpdate, null);
+  assert.equal(driftedState.serverInfo.driftedFiles.includes('lib/store.mjs'), true);
+
+  // Also modify sidecars/threads/app.js
+  const appPath = join(bridgeFast.pluginRoot, 'sidecars', 'threads', 'app.js');
+  writeFileSync(appPath, '// updated app.js\n', 'utf8');
+  utimesSync(appPath, future, future);
+  const driftedState2 = await bridgeFast.getJson('/api/update_status?bg=0');
+  assert.equal(driftedState2.serverInfo.driftedFiles.includes('lib/store.mjs'), true);
+  assert.equal(driftedState2.serverInfo.driftedFiles.includes('sidecars/threads/app.js'), true);
+
+  // Feed drifted /api/update_status into fresh Frontend VM -> Reload required badge, warn banner, lit dot
+  const vm = createFrontendUpdateVm({ fetchImpl: bridgeFast.fetchBridge, settingsScreenOpen: true });
+  await vm.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vm.api.getState().pluginUpdateAppliedVersion, '');
+  assert.equal(vm.api.getState().backendVersionMismatch?.kind, 'version_drifted');
+  assert.equal(vm.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vm.getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(vm.getEl('update-reload-banner').hidden, false);
+  assert.equal(vm.getEl('update-reload-banner').classList.contains('warn'), true);
+  assert.equal(vm.getEl('settings-update-dot').hidden, false);
+
+  // Part B: non-zero throttle caches probe result within window, while /api/update_apply forces refresh
+  const bridgeThrottled = await startSidecarMainBridge(t, {
+    throttleMs: '60000',
+    prefix: 'pt-drift-throt-',
+  });
+  const primeRes = await bridgeThrottled.getJson('/api/state');
+  assert.equal(primeRes.serverInfo.versionDrifted, false);
+
+  const throttledAppPath = join(bridgeThrottled.pluginRoot, 'sidecars', 'threads', 'app.js');
+  writeFileSync(throttledAppPath, '// throttled edit\n', 'utf8');
+  utimesSync(throttledAppPath, future, future);
+
+  const cachedRes = await bridgeThrottled.getJson('/api/state');
+  assert.equal(cachedRes.serverInfo.versionDrifted, false, 'Throttled /api/state reuses recent stat probe');
+
+  const forcedRes = await bridgeThrottled.postJson('/api/update_apply', { channel: 'stable' });
+  assert.equal(forcedRes.serverInfo.versionDrifted, true, '/api/update_apply forces drift probe refresh');
+  assert.equal(forcedRes.serverInfo.driftedFiles.includes('sidecars/threads/app.js'), true);
+});
+
+test('No-op apply (updated: false) does NOT set appliedUpdate, versionDrifted, or Reload Required', async (t) => {
+  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-noop-upd-'));
+  t.after(() => {
+    try {
+      rmSync(sandboxRoot, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup lock
+    }
+  });
+
+  const { pluginSandbox } = createSameCommitChannelSandbox(sandboxRoot, '1.2.0');
+  const bridge = await startSidecarMainBridge(t, {
+    pluginRoot: pluginSandbox,
+    throttleMs: '0',
+    prefix: 'pt-noop-bridge-',
+  });
+
+  // Backend direct /api/update_apply when already on main at latest commit
+  const directApply = await bridge.postJson('/api/update_apply', {
+    channel: 'stable',
+    persistChannel: true,
+  });
+  assert.equal(directApply.ok, true);
+  assert.equal(directApply.updated, false);
+  assert.equal(directApply.needsReload, false);
+  assert.equal(directApply.serverInfo.appliedUpdate, null);
+  assert.equal(directApply.serverInfo.versionDrifted, false);
+
+  // Frontend modal plugin_update callback when updated: false, needsReload: false
+  const vm = createFrontendUpdateVm({ fetchImpl: bridge.fetchBridge, settingsScreenOpen: true });
+  await vm.api.loadPluginUpdateStatus({ bg: false });
+  vm.api.setActiveModalCtx({
+    mode: 'plugin_update',
+    channel: 'stable',
+    busy: false,
+  });
+  await vm.api.triggerModalConfirm();
+
+  assert.equal(vm.api.getState().pluginUpdateAppliedVersion, '');
+  assert.equal(vm.api.getState().backendVersionMismatch, null);
+  assert.equal(vm.getEl('update-status-badge').textContent, 'Up to date');
+  assert.equal(vm.getEl('update-status-badge').className, 'update-badge ok');
+  assert.equal(vm.getEl('update-reload-banner').hidden, true);
+  assert.equal(vm.getEl('settings-update-dot').hidden, true);
+});
+
+test('3-locale I18N reload/update prompts, zero middle dots (U+00B7), zero native dialogs, and strict LF line endings', () => {
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+  const { api, getEl } = createFrontendUpdateVm({ fetchImpl: async () => ({}), settingsScreenOpen: true });
+
+  assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
+
+  // Trigger appliedUpdate + versionDrifted render in all 3 locales
+  api.inspectServerInfo({
+    threads: [],
+    serverInfo: {
+      startedVersion: '1.2.0',
+      diskVersion: '1.2.0',
+      apiRevision: 9,
+      capabilities: ['update_status', 'update_check', 'update_apply'],
+      versionDrifted: true,
+      appliedUpdate: {
+        currentVersion: '1.2.0',
+      },
+    },
+  });
+
+  const expectedBadge = {
+    en: 'Reload required',
+    'zh-CN': '需重载插件',
+    'zh-TW': '需重新載入',
+  };
+
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    api.setLocale(loc);
+    api.syncSettingsUpdateDot();
+    api.renderUpdateCard();
+
+    assert.equal(getEl('update-status-badge').textContent, expectedBadge[loc]);
+    assert.equal(getEl('update-reload-banner').hidden, false);
+    assert.equal(getEl('settings-update-dot').hidden, false);
+
+    const textsToCheck = [
+      getEl('update-status-badge').textContent,
+      getEl('update-reload-banner').textContent,
+      getEl('btn-settings').title,
+      api.I18N[loc].settingsTipReloadRequired,
+      api.I18N[loc].updateBadgeReloadRequired,
+      api.I18N[loc].updateReloadBanner('1.2.0'),
+      api.I18N[loc].updateBackendMismatchBanner('1.2.0', '1.2.1'),
+      api.I18N[loc].updateBackendMismatchBanner('1.2.0', '1.2.0'),
+      api.I18N[loc].settingsTipWithUpdate('1.2.0'),
+    ];
+    for (const text of textsToCheck) {
+      assert.equal(typeof text, 'string');
+      assert.ok(text.length > 0, `Empty I18N text in ${loc}`);
+      assert.equal(text.includes('\u00b7'), false, `${loc} text must not contain U+00B7: ${text}`);
+    }
+  }
+
+  // Strict LF check on touched/new .mjs files and zero U+00B7 across modified files
+  for (const rel of [
+    '../lib/updater.mjs',
+    '../sidecars/threads/main.mjs',
+    '../tests/update-reload-prompt.test.mjs',
+  ]) {
+    const raw = readFileSync(new URL(rel, import.meta.url));
+    assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF endings`);
+    assert.equal(raw.toString('utf8').includes('\u00b7'), false, `${rel} must not contain U+00B7`);
+  }
+});
