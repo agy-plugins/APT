@@ -1,0 +1,1029 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
+import {
+  cleanupThreadWorktree,
+  getStorePerfCounters,
+  hasPendingCleanupWorktree as storeHasPendingCleanupWorktree,
+  loadRegistry,
+  normalizeKey,
+  resetStorePerfCaches,
+  saveRegistry,
+  syncThreads,
+} from '../lib/store.mjs';
+import { resetTranscriptCaches } from '../lib/transcript.mjs';
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const APP_JS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'app.js');
+const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'index.html');
+const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'theme.css');
+const MAIN_MJS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs');
+const STORE_MJS_PATH = join(REPO_ROOT, 'lib', 'store.mjs');
+
+function loadAppJsLf() {
+  return readFileSync(APP_JS_PATH, 'utf8').replace(/\r\n/g, '\n');
+}
+
+function extractI18nSource(appJsLf) {
+  const start = appJsLf.indexOf('const I18N = {');
+  assert.ok(start > 0, 'Expected const I18N in app.js');
+  const end = appJsLf.indexOf('\n  };\n', start);
+  assert.ok(end > start, 'Expected closing of const I18N in app.js');
+  return appJsLf.slice(start, end + 5);
+}
+
+function extractFunctionSource(appJsLf, fnName) {
+  let start = appJsLf.indexOf(`async function ${fnName}(`);
+  if (start === -1) start = appJsLf.indexOf(`function ${fnName}(`);
+  assert.notEqual(start, -1, `Expected ${fnName} in app.js`);
+  const bodyStart = appJsLf.indexOf('{', appJsLf.indexOf(')', start));
+  assert.notEqual(bodyStart, -1, `Expected body of ${fnName}`);
+  let depth = 0;
+  for (let i = bodyStart; i < appJsLf.length; i++) {
+    const ch = appJsLf[i];
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return appJsLf.slice(start, i + 1);
+    }
+  }
+  throw new Error(`Unclosed function ${fnName}`);
+}
+
+function createTempEnv(t, prefix = 'pt-arch-filter-') {
+  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'project-threads');
+  mkdirSync(stateDir, { recursive: true });
+
+  const envKeys = [
+    'ANTIGRAVITY_GEMINI_DIR',
+    'ANTIGRAVITY_APP_DATA_DIR',
+    'ANTIGRAVITY_LS_ADDRESS',
+    'ANTIGRAVITY_CSRF_TOKEN',
+    'ANTIGRAVITY_AGENTAPI_EXE',
+  ];
+  const prevEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  delete process.env.ANTIGRAVITY_AGENTAPI_EXE;
+  resetLsEndpointCache();
+  resetModelConfigCache();
+  resetStorePerfCaches();
+  resetTranscriptCaches();
+
+  t.after(() => {
+    resetLsEndpointCache();
+    resetModelConfigCache();
+    resetStorePerfCaches();
+    resetTranscriptCaches();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      rmSync(tempRoot, { recursive: true, force: true });
+    } catch {
+      // Ignore Windows temp lock
+    }
+  });
+
+  return { tempRoot, geminiDir, appDataDir, stateDir };
+}
+
+function initGitRepo(repoDir, initialBranch = 'main') {
+  mkdirSync(repoDir, { recursive: true });
+  execFileSync('git', ['init', '-b', initialBranch], { cwd: repoDir });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
+  writeFileSync(join(repoDir, 'README.md'), '# Demo\n', 'utf8');
+  execFileSync('git', ['add', 'README.md'], { cwd: repoDir });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir });
+}
+
+function startMockLs(t, { runStates = {} } = {}) {
+  const getConvCalls = new Map();
+  const genMetaCalls = new Map();
+
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+    });
+    req.on('end', () => {
+      const payload = body ? JSON.parse(body) : {};
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/product.v1.ConversationService/GetConversation') {
+        const cid = String(payload.conversationId || '');
+        getConvCalls.set(cid, (getConvCalls.get(cid) || 0) + 1);
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: cid,
+              state: {
+                runState: runStates[cid] || 'RUN_STATE_IDLE',
+                updateTime: '2026-11-29T00:10:00Z',
+              },
+              annotations: { archived: false },
+            },
+          }),
+        );
+        return;
+      }
+      if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata') {
+        const cid = String(payload.cascadeId || '');
+        genMetaCalls.set(cid, (genMetaCalls.get(cid) || 0) + 1);
+        res.end(JSON.stringify({ generatorMetadata: [] }));
+        return;
+      }
+      if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData') {
+        res.end(JSON.stringify({ clientModelConfigs: [] }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+
+  return new Promise((resolveListen) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = `127.0.0.1:${server.address().port}`;
+      process.env.ANTIGRAVITY_LS_ADDRESS = address;
+      process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-arch-filter';
+      resetLsEndpointCache();
+      t.after(() => new Promise((r) => server.close(r)));
+      resolveListen({ getConvCalls, genMetaCalls });
+    });
+  });
+}
+
+function createInteractiveMockElement(id = '', tag = 'div', ownerDoc = null) {
+  const classes = new Set();
+  const attrs = {};
+  const listeners = new Map();
+  let _innerHTML = '';
+  const el = {
+    id,
+    tagName: tag.toUpperCase(),
+    hidden: false,
+    disabled: false,
+    value: '',
+    title: '',
+    textContent: '',
+    className: '',
+    dataset: {},
+    attrs,
+    children: [],
+    parentElement: null,
+    get innerHTML() {
+      return _innerHTML;
+    },
+    set innerHTML(val) {
+      _innerHTML = String(val ?? '');
+      el.textContent = _innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      el._parsedButtons = [];
+      const btnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
+      let m;
+      while ((m = btnRe.exec(_innerHTML))) {
+        const rawAttrs = m[1];
+        const btnEl = createInteractiveMockElement('', 'button', ownerDoc);
+        const attrRe = /([a-z0-9-]+)="([^"]*)"/gi;
+        let am;
+        while ((am = attrRe.exec(rawAttrs))) {
+          const k = am[1];
+          const v = am[2];
+          btnEl.attrs[k] = v;
+          if (k === 'id') btnEl.id = v;
+          else if (k === 'class') {
+            btnEl.className = v;
+            v.split(/\s+/).filter(Boolean).forEach((c) => btnEl.classList.add(c));
+          } else if (k.startsWith('data-')) {
+            const camel = k
+              .slice(5)
+              .replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+            btnEl.dataset[camel] = v;
+          }
+        }
+        btnEl.innerHTML = m[2];
+        btnEl.parentElement = el;
+        el._parsedButtons.push(btnEl);
+      }
+    },
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      toggle: (c, force) =>
+        force === undefined
+          ? classes.has(c)
+            ? (classes.delete(c), false)
+            : (classes.add(c), true)
+          : force
+            ? (classes.add(c), true)
+            : (classes.delete(c), false),
+      contains: (c) => classes.has(c),
+    },
+    setAttribute: (k, v) => {
+      attrs[k] = String(v);
+    },
+    getAttribute: (k) => attrs[k],
+    focus: () => {
+      if (ownerDoc) ownerDoc.activeElement = el;
+    },
+    closest: (selector) => {
+      const mBtn = selector.match(/^button\[data-([a-z-]+)\]$/);
+      if (mBtn && el.tagName === 'BUTTON') {
+        const camel = mBtn[1].replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        if (el.dataset[camel] !== undefined) return el;
+      }
+      if (el.parentElement) return el.parentElement.closest(selector);
+      return null;
+    },
+    querySelectorAll: (selector) => {
+      if (selector === 'button[data-arch-filter]') {
+        return el.children.filter((c) => c.dataset?.archFilter !== undefined);
+      }
+      const mAct = selector.match(/^button\[data-action="([^"]+)"\]$/);
+      if (mAct) {
+        return (el._parsedButtons || []).filter((b) => b.dataset.action === mAct[1]);
+      }
+      return [];
+    },
+    querySelector: (selector) => {
+      if (selector.startsWith('#') && ownerDoc) {
+        return ownerDoc.getElementById(selector.slice(1));
+      }
+      return el.querySelectorAll(selector)[0] || null;
+    },
+    addEventListener: (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatchEvent: (ev) => {
+      const eventObj = {
+        type: ev.type,
+        key: ev.key || '',
+        target: ev.target || el,
+        currentTarget: el,
+        stopPropagation: () => {},
+        preventDefault: () => {},
+      };
+      for (const fn of listeners.get(ev.type) || []) {
+        fn(eventObj);
+      }
+      if (el.parentElement && ev.bubbles !== false) {
+        el.parentElement.dispatchEvent({ ...eventObj, currentTarget: el.parentElement });
+      }
+    },
+    click: () => {
+      el.dispatchEvent({ type: 'click', target: el, bubbles: true });
+    },
+  };
+  return el;
+}
+
+function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLocale = 'zh-CN' } = {}) {
+  const elements = new Map();
+  const doc = {
+    activeElement: null,
+    documentElement: { lang: initialLocale },
+    getElementById: (id) => {
+      if (!withStaticArchiveDom && ['archived-card', 'archived-empty', 'archived-subhead', 'archived-filter-bar', 'btn-arch-filter-all', 'btn-arch-filter-wt', 'lbl-arch-filter-all', 'lbl-arch-filter-wt', 'cnt-arch-pending-wt'].includes(id)) {
+        return null;
+      }
+      if (!elements.has(id)) {
+        elements.set(id, createInteractiveMockElement(id, id.startsWith('btn-') ? 'button' : 'div', doc));
+      }
+      return elements.get(id);
+    },
+  };
+
+  if (withStaticArchiveDom) {
+    const filterBar = doc.getElementById('archived-filter-bar');
+    const btnAll = doc.getElementById('btn-arch-filter-all');
+    const btnWt = doc.getElementById('btn-arch-filter-wt');
+    const lblAll = doc.getElementById('lbl-arch-filter-all');
+    const lblWt = doc.getElementById('lbl-arch-filter-wt');
+    const cntWt = doc.getElementById('cnt-arch-pending-wt');
+    btnAll.dataset.archFilter = 'all';
+    btnWt.dataset.archFilter = 'pending_worktree';
+    btnAll.parentElement = filterBar;
+    btnWt.parentElement = filterBar;
+    lblAll.parentElement = btnAll;
+    lblWt.parentElement = btnWt;
+    cntWt.parentElement = btnWt;
+    filterBar.children.push(btnAll, btnWt);
+  }
+
+  const fnNames = [
+    'hasPendingCleanupWorktree',
+    'filterArchivedThreads',
+    'syncArchivedFilterBar',
+    'bindArchivedFilterEvents',
+    'setArchivedFilterMode',
+    'renderArchivedPane',
+    'resetScopeOnWorkspaceChange',
+    'applyLocale',
+    'normalizeActivityText',
+    'formatToolLabel',
+    'cleanGoalSnippet',
+    'computeInlineSubtitleParts',
+    'computeInlineSubtitle',
+    'renderInlineSubtitleHtml',
+    'renderSwarmRow',
+    'renderGoalSummary',
+    'stripCoordinatorPrefix',
+    'resolveBoardHeaderDisplay',
+    'renderRunningCard',
+    'renderTasksCard',
+    'renderTasksProgressRingSvg',
+    'renderO2ThreadsSection',
+    'bindOverviewEvents',
+    'renderBoard',
+    'requestCleanWorktree',
+  ];
+  const fnsCode = fnNames.map((fn) => extractFunctionSource(appJsLf, fn)).join('\n');
+
+  const cleanCalls = [];
+  const boardRenderCalls = [];
+  let fetchStub = async () => ({ ok: true, json: async () => ({}) });
+
+  const sandbox = {
+    document: doc,
+    window: { innerWidth: 320, innerHeight: 800 },
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    Promise,
+    JSON,
+    URLSearchParams,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  };
+
+  const refreshBoardStart = appJsLf.indexOf('async function refreshBoard(');
+  const refreshBoardFn = extractFunctionSource(appJsLf, 'refreshBoard');
+  assert.ok(refreshBoardStart > 0 && refreshBoardFn);
+
+  vm.runInNewContext(
+    `
+    ${extractI18nSource(appJsLf)}
+    const EXPECTED_SERVER_API_REVISION = 10;
+    const API_READ_TIMEOUT_MS = 10000;
+    let curLocale = ${JSON.stringify(initialLocale)};
+    const L = () => I18N[curLocale] || I18N.en;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    const ICONS = { chevronUp: '', chevronDown: '', chevronRight: '', check: '', doneCheck: '', archCheck: '', rowSpinner: '', waitAlert: '', popout: '', branch: '' };
+
+    let workspace = '/repo-a';
+    let lastHostConvId = 'coord-a';
+    let manualPopoutConvId = '';
+    let hostProjectId = '';
+    let activeScopeKey = '/repo-a';
+    let scopeEpoch = 1;
+    let lastSnapScopeEpoch = 1;
+    let lastHasGitRepo = true;
+    let dispatchThreadMode = 'worktree';
+    let isLiveOk = true;
+    let currentTab = 'archived';
+    let sortMode = 'priority';
+    let archivedFilterMode = 'all';
+    let tasksCardCollapsed = true;
+    let decisionsPanelCollapsed = false;
+    let lastCoordinatorTurnStamp = '';
+    let loadedSettingsData = { scopeKey: '/repo-a' };
+    let settingsScreenOpen = false;
+    let settingsDirtyByUser = false;
+    let settingsNeedsRefresh = false;
+    let lastSettingsAutoLoadAt = Date.now();
+    let activeModalCtx = null;
+    let openThreadId = '';
+    let openThreadObj = null;
+    let lastThreadStamp = '';
+    let lastRenderedItems = null;
+    let memoryActiveView = 'index';
+    let memoryActiveTopicId = '';
+    let memoryActiveTopicData = null;
+    let memorySnapshot = { topics: [] };
+    let memoryImeComposing = false;
+    let lastMemoryTopicsKey = '';
+    let modelMenuOpen = false;
+    let slashMenuOpen = false;
+    const boardToastState = { text: '' };
+    let lastBoardKey = '';
+    let lastSnap = null;
+    let cachedThreads = [];
+    let boardRefreshInFlight = false;
+    let boardRefreshQueuedForce = false;
+    let lastBoardRefreshAt = 0;
+
+    const threadOpenState = new Map();
+    const expandedCustomDecisionIds = new Set();
+    const decisionCustomDrafts = new Map();
+    const decisionImeComposingIds = new Set();
+    let deferredDecisionsList = null;
+    let lastDecisionsRenderKey = '';
+    const openTraceIds = new Set();
+    const closedLiveTraceIds = new Set();
+    const openSubDetailIds = new Set();
+    const cancelingThreadIds = new Set();
+
+    const elDrawer = document.getElementById('dispatch-drawer');
+    const elThreadScreen = document.getElementById('thread-screen');
+    const elBoardScreen = document.getElementById('board-screen');
+    const elSettingsScreen = document.getElementById('settings-screen');
+    const elChatInput = document.getElementById('chat-input');
+    const elBtnMemNewTopic = null;
+    const elBtnMemBackIndex = null;
+    const elBtnMemDelTopic = null;
+    const elMemTopicId = null;
+    const elMemTopicTitle = null;
+    const elMemTopicKeywords = null;
+    const elMemTopicSummary = null;
+    const elMemDirtyPill = null;
+
+    const getHostConvId = () => lastHostConvId;
+    const getActiveMainWorkerConvId = () => '';
+    const relTime = () => '1m';
+    const isPanelHidden = () => false;
+    const getEffectiveScopeProjectId = () => '';
+    const buildScopePayload = (extra = {}) => ({ workspace, ...extra });
+    const syncHostConversationScope = async () => false;
+    const fetchJsonWithTimeout = async (url) => {
+      const data = await _fetchHandler(url);
+      return { data };
+    };
+    const inspectServerInfo = () => {};
+    const setLiveStatus = () => {};
+    const syncSettingsUpdateDot = () => {};
+    const clearExpiredToastOnRecovery = () => {};
+    const clearToast = () => {};
+    const closePtModal = () => { activeModalCtx = null; };
+    const closeThreadDrawer = () => { openThreadId = ''; };
+    const abortOpenThreadRequest = () => {};
+    const closeModelMenu = () => {};
+    const loadMemory = () => {};
+    const setMemoryDirty = () => {};
+    const loadSettingsData = () => {};
+    const isSettingsDraftDirty = () => false;
+    const supportsTopicMemory = () => true;
+    const updateCoordinatorControls = () => {};
+    const renderBoardWatchdogChip = () => {};
+    const populateDispatchModelSelect = () => {};
+    const renderDecisionsPanel = () => {};
+    const syncSendButtonState = () => {};
+    const renderSettingsScreen = () => {};
+    const renderUpdateCard = () => {};
+    const renderThreadHeader = () => {};
+    const renderModelMenu = () => {};
+    const renderThreadItems = () => {};
+    const renderBoardToast = () => {};
+    const renderWorktreeCard = () => '';
+    const renderO2ThreadCard = () => '';
+    const copyText = () => {};
+    const popoutThreadToMain = () => {};
+    const openThreadDrawer = () => {};
+    const openWorktreeModal = (opts) => { _cleanCalls.push(opts); };
+
+    ${fnsCode}
+    const _origRenderBoard = renderBoard;
+    renderBoard = (snap) => {
+      _boardRenderCalls.push(snap);
+      return _origRenderBoard(snap);
+    };
+    ${refreshBoardFn}
+
+    bindArchivedFilterEvents(document);
+
+    this.api = {
+      I18N,
+      hasPendingCleanupWorktree,
+      filterArchivedThreads,
+      setArchivedFilterMode,
+      renderArchivedPane,
+      renderBoard,
+      refreshBoard,
+      resetScopeOnWorkspaceChange,
+      applyLocale,
+      getState: () => ({
+        archivedFilterMode,
+        lastBoardKey,
+        workspace,
+        curLocale,
+      }),
+      setFetchHandler: (fn) => { _fetchHandler = fn; },
+      setLastBoardKey: (k) => { lastBoardKey = k; },
+    };
+  `,
+    Object.assign(sandbox, {
+      _cleanCalls: cleanCalls,
+      _boardRenderCalls: boardRenderCalls,
+      _fetchHandler: fetchStub,
+    }),
+  );
+
+  return { doc, api: sandbox.api, cleanCalls, boardRenderCalls };
+}
+
+test('hasPendingCleanupWorktree() strictly matches archived threads with existing non-empty worktreePath in both store.mjs and app.js', () => {
+  const appJsLf = loadAppJsLf();
+  const { api } = createFrontendSandbox(appJsLf);
+
+  const cases = [
+    { input: null, expected: false, label: 'null' },
+    { input: undefined, expected: false, label: 'undefined' },
+    { input: {}, expected: false, label: 'empty object' },
+    {
+      input: { archived: true, worktreePath: '/tmp/wt/thr-001', git: { exists: true } },
+      expected: true,
+      label: 'archived with existing worktreePath',
+    },
+    {
+      input: { archived: true, worktreePath: 'C:\\worktrees\\repo\\thr-002' },
+      expected: true,
+      label: 'archived with worktreePath and omitted git object',
+    },
+    {
+      input: { archived: true, worktreePath: '/tmp/wt/thr-003', git: null },
+      expected: true,
+      label: 'archived with worktreePath and git: null',
+    },
+    {
+      input: { archived: true, worktreePath: '/tmp/wt/thr-004', git: { exists: false } },
+      expected: false,
+      label: 'archived with externally deleted directory (git.exists === false)',
+    },
+    {
+      input: { archived: true, worktreePath: '' },
+      expected: false,
+      label: 'archived with cleaned empty worktreePath',
+    },
+    {
+      input: { archived: true, worktreePath: '   ' },
+      expected: false,
+      label: 'archived with whitespace-only worktreePath',
+    },
+    {
+      input: { archived: true },
+      expected: false,
+      label: 'archived read-only thread without worktreePath',
+    },
+    {
+      input: { archived: false, worktreePath: '/tmp/wt/thr-005', git: { exists: true } },
+      expected: false,
+      label: 'active unarchived thread with worktreePath',
+    },
+  ];
+
+  for (const c of cases) {
+    assert.equal(storeHasPendingCleanupWorktree(c.input), c.expected, `store: ${c.label}`);
+    assert.equal(api.hasPendingCleanupWorktree(c.input), c.expected, `app.js: ${c.label}`);
+  }
+});
+
+test('syncThreads(includeArchived=true) reflects git.exists=false for externally deleted archived worktrees with ZERO LS RPCs and ZERO extra Git spawns', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-arch-sync-');
+  const repoDir = join(tempRoot, 'demo-repo');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+
+  const ls = await startMockLs(t, {
+    runStates: { 'conv-active-1': 'RUN_STATE_IDLE' },
+  });
+
+  // Create two real git worktrees for archived threads; delete the second directory externally
+  const wtExisting = join(tempRoot, '.worktrees', 'demo-repo', 'thr-121');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-121-keep', wtExisting, 'main'], {
+    cwd: repoDir,
+  });
+  const wtDeletedExternally = join(tempRoot, '.worktrees', 'demo-repo', 'thr-122');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-122-gone', wtDeletedExternally, 'main'], {
+    cwd: repoDir,
+  });
+  rmSync(wtDeletedExternally, { recursive: true, force: true });
+  assert.equal(existsSync(wtExisting), true);
+  assert.equal(existsSync(wtDeletedExternally), false);
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: 'conv-coord-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] Demo',
+  };
+
+  // Seed 120 read-only/cleaned archived threads without worktreePath
+  for (let i = 1; i <= 120; i++) {
+    const seq = String(i).padStart(3, '0');
+    const tid = `thr-${seq}`;
+    reg.threads[tid] = {
+      threadId: tid,
+      localId: tid,
+      projectSeq: i,
+      conversationId: `conv-ro-${seq}`,
+      coordinatorId: 'conv-coord-1',
+      workspaceKey: scopeKey,
+      workspacePath: repoDir,
+      repoRoot: repoDir,
+      worktreePath: '',
+      title: `Readonly archived ${seq}`,
+      archived: true,
+      bucket: 'archived',
+      runState: 'RUN_STATE_IDLE',
+      createdAt: `2026-11-01T00:${String(i % 60).padStart(2, '0')}:00Z`,
+      updatedAt: '2026-11-01T01:00:00Z',
+    };
+  }
+
+  reg.threads['thr-121'] = {
+    threadId: 'thr-121',
+    localId: 'thr-121',
+    projectSeq: 121,
+    conversationId: 'conv-wt-121',
+    coordinatorId: 'conv-coord-1',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtExisting,
+    branch: 'thread/thr-121-keep',
+    baseRef: 'main',
+    title: 'Archived with existing worktree',
+    archived: true,
+    bucket: 'archived',
+    runState: 'RUN_STATE_IDLE',
+    git: { exists: true, branch: 'thread/thr-121-keep', dirtyCount: 1, aheadCount: 0 },
+    createdAt: '2026-11-02T00:00:00Z',
+    updatedAt: '2026-11-02T01:00:00Z',
+  };
+
+  reg.threads['thr-122'] = {
+    threadId: 'thr-122',
+    localId: 'thr-122',
+    projectSeq: 122,
+    conversationId: 'conv-wt-122',
+    coordinatorId: 'conv-coord-1',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtDeletedExternally,
+    branch: 'thread/thr-122-gone',
+    baseRef: 'main',
+    title: 'Archived with externally deleted worktree',
+    archived: true,
+    bucket: 'archived',
+    runState: 'RUN_STATE_IDLE',
+    git: { exists: true, branch: 'thread/thr-122-gone', dirtyCount: 0, aheadCount: 0 },
+    createdAt: '2026-11-02T02:00:00Z',
+    updatedAt: '2026-11-02T03:00:00Z',
+  };
+  saveRegistry(reg);
+
+  resetStorePerfCaches();
+  const snap1 = await syncThreads({ workspacePath: repoDir, includeArchived: true });
+  const countersAfterFirst = getStorePerfCounters().repoInfoGitSpawns;
+
+  // Second poll with warm repoInfo cache must spawn 0 Git processes
+  const snap2 = await syncThreads({ workspacePath: repoDir, includeArchived: true });
+  assert.equal(
+    getStorePerfCounters().repoInfoGitSpawns,
+    countersAfterFirst,
+    'warm syncThreads(includeArchived=true) must spawn ZERO Git processes for archived threads',
+  );
+
+  // Zero LS RPCs on any archived thread
+  for (let i = 1; i <= 120; i++) {
+    const cid = `conv-ro-${String(i).padStart(3, '0')}`;
+    assert.equal(ls.getConvCalls.get(cid) || 0, 0);
+    assert.equal(ls.genMetaCalls.get(cid) || 0, 0);
+  }
+  assert.equal(ls.getConvCalls.get('conv-wt-121') || 0, 0);
+  assert.equal(ls.getConvCalls.get('conv-wt-122') || 0, 0);
+
+  const thExisting = snap1.threads.find((x) => x.threadId === 'thr-121');
+  const thDeleted = snap2.threads.find((x) => x.threadId === 'thr-122');
+  assert.ok(thExisting && thDeleted);
+  assert.equal(storeHasPendingCleanupWorktree(thExisting), true);
+  assert.equal(thExisting.git?.exists, true);
+
+  // Externally deleted folder must reflect git.exists = false without clearing worktreePath (so prune remains available)
+  assert.equal(thDeleted.worktreePath, wtDeletedExternally);
+  assert.equal(thDeleted.git?.exists, false);
+  assert.equal(storeHasPendingCleanupWorktree(thDeleted), false);
+
+  // Persisted registry on disk was not mutated by lightweight read-time existsSync check
+  const diskReg = loadRegistry();
+  assert.equal(diskReg.threads['thr-122'].git.exists, true);
+
+  // Clean up existing worktree -> syncThreads reflects empty worktreePath & pending=false
+  const cleanRes = await cleanupThreadWorktree('thr-121', {
+    workspacePath: repoDir,
+    forceWorktree: true,
+    deleteBranch: true,
+  });
+  assert.equal(cleanRes.ok, true);
+  const snapAfterClean = await syncThreads({ workspacePath: repoDir, includeArchived: true });
+  const thCleaned = snapAfterClean.threads.find((x) => x.threadId === 'thr-121');
+  assert.equal(thCleaned.worktreePath, '');
+  assert.equal(storeHasPendingCleanupWorktree(thCleaned), false);
+});
+
+test('Archived worktree filter bar: immediate filtering, dynamic K badge, clean-wt decrement, empty state, poll key stability, workspace reset, fallback DOM, and 3-locale I18N', async () => {
+  const appJsLf = loadAppJsLf();
+  const { doc, api, cleanCalls } = createFrontendSandbox(appJsLf, {
+    withStaticArchiveDom: true,
+    initialLocale: 'zh-CN',
+  });
+
+  const makeArchivedThreads = (pendingIds) => {
+    const list = [];
+    for (let i = 1; i <= 140; i++) {
+      const tid = `thr-${String(i).padStart(3, '0')}`;
+      list.push({
+        threadId: tid,
+        localId: tid,
+        title: `Readonly task ${i}`,
+        archived: true,
+        bucket: 'archived',
+        worktreePath: '',
+        updatedAt: '2026-11-28T00:00:00Z',
+      });
+    }
+    list.push({
+      threadId: 'thr-141',
+      localId: 'thr-141',
+      title: 'Externally deleted worktree',
+      archived: true,
+      bucket: 'archived',
+      worktreePath: 'C:/wt/thr-141-missing',
+      git: { exists: false },
+      updatedAt: '2026-11-28T01:00:00Z',
+    });
+    for (const pid of pendingIds) {
+      list.push({
+        threadId: pid,
+        localId: pid,
+        title: `Pending cleanup ${pid}`,
+        branch: `thread/${pid}`,
+        archived: true,
+        bucket: 'archived',
+        worktreePath: `C:/wt/${pid}`,
+        git: { exists: true, dirtyCount: 0, aheadCount: 0, merged: true },
+        updatedAt: '2026-11-29T00:00:00Z',
+      });
+    }
+    return list;
+  };
+
+  let currentThreads = makeArchivedThreads(['thr-142', 'thr-143']);
+  let fetchCount = 0;
+  api.setFetchHandler(async () => {
+    fetchCount += 1;
+    return {
+      scopeKey: '/repo-a',
+      projectName: 'Demo',
+      hasGitRepo: true,
+      coordinator: { conversationId: 'coord-a', title: '[Coordinator] Demo' },
+      threads: currentThreads,
+      decisions: [],
+    };
+  });
+
+  await api.refreshBoard(true);
+
+  const archCard = doc.getElementById('archived-card');
+  const archEmpty = doc.getElementById('archived-empty');
+  const archSubhead = doc.getElementById('archived-subhead');
+  const archList = doc.getElementById('archived-list');
+  const btnAll = doc.getElementById('btn-arch-filter-all');
+  const btnWt = doc.getElementById('btn-arch-filter-wt');
+  const cntWt = doc.getElementById('cnt-arch-pending-wt');
+
+  assert.equal(archCard.hidden, false);
+  assert.equal(archEmpty.hidden, true);
+  assert.equal(archSubhead.textContent, '已归档 143');
+  assert.equal(cntWt.textContent, '2');
+  assert.equal(cntWt.classList.contains('is-warn'), true);
+  assert.equal(btnAll.classList.contains('active'), true);
+  assert.equal(btnAll.getAttribute('aria-selected'), 'true');
+  assert.equal(btnWt.classList.contains('active'), false);
+  assert.equal(btnWt.getAttribute('aria-selected'), 'false');
+
+  // Default "all" shows all 143 archived rows
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 143);
+
+  // Click filter button -> immediate re-render without polling
+  const fetchCountBeforeClick = fetchCount;
+  btnWt.click();
+  assert.equal(fetchCount, fetchCountBeforeClick, 'filter switch must not trigger network poll');
+  assert.equal(api.getState().archivedFilterMode, 'pending_worktree');
+  assert.equal(btnWt.classList.contains('active'), true);
+  assert.equal(btnWt.getAttribute('aria-selected'), 'true');
+  assert.equal(btnAll.classList.contains('active'), false);
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 2);
+  assert.match(archList.innerHTML, /data-tid="thr-142"/);
+  assert.match(archList.innerHTML, /data-tid="thr-143"/);
+  assert.doesNotMatch(archList.innerHTML, /data-tid="thr-141"/);
+
+  // Clean button on filtered row works immediately
+  const cleanBtns = archList.querySelectorAll('button[data-action="clean-wt"]');
+  assert.equal(cleanBtns.length, 2);
+  cleanBtns[0].click();
+  assert.equal(cleanCalls.length, 1);
+  assert.equal(cleanCalls[0].thread.threadId, 'thr-142');
+
+  // Polling keeps selected pending_worktree filter and distinguishes lastBoardKey
+  await api.refreshBoard(false);
+  assert.equal(api.getState().archivedFilterMode, 'pending_worktree');
+  const parsedKey = JSON.parse(api.getState().lastBoardKey);
+  assert.equal(parsedKey.archivedFilterMode, 'pending_worktree');
+  // Identical second poll skips render cleanly without clobbering filter
+  await api.refreshBoard(false);
+  assert.equal(api.getState().archivedFilterMode, 'pending_worktree');
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 2);
+
+  // Simulate thr-142 cleaned -> count K decrements to 1 and list updates immediately
+  currentThreads = makeArchivedThreads(['thr-143']);
+  currentThreads.push({
+    threadId: 'thr-142',
+    localId: 'thr-142',
+    title: 'Cleaned thr-142',
+    archived: true,
+    bucket: 'archived',
+    worktreePath: '',
+    updatedAt: '2026-11-29T01:00:00Z',
+  });
+  await api.refreshBoard(true);
+  assert.equal(cntWt.textContent, '1');
+  assert.equal(cntWt.classList.contains('is-warn'), true);
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 1);
+  assert.match(archList.innerHTML, /data-tid="thr-143"/);
+
+  // Simulate last pending worktree cleaned -> K=0 (is-warn cleared) and compact empty state rendered
+  currentThreads = makeArchivedThreads([]);
+  await api.refreshBoard(true);
+  assert.equal(cntWt.textContent, '0');
+  assert.equal(cntWt.classList.contains('is-warn'), false);
+  assert.match(archList.innerHTML, /archived-filter-empty/);
+  assert.equal(archList.textContent, api.I18N['zh-CN'].emptyArchivedPendingWt);
+
+  // Keyboard ArrowLeft switches back to "all"
+  const filterBar = doc.getElementById('archived-filter-bar');
+  btnWt.focus();
+  filterBar.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', target: btnWt });
+  assert.equal(api.getState().archivedFilterMode, 'all');
+  assert.equal(btnAll.classList.contains('active'), true);
+  assert.equal((archList.innerHTML.match(/class="qrow /g) || []).length, 141);
+
+  // Workspace change resets filter back to "all"
+  btnWt.click();
+  assert.equal(api.getState().archivedFilterMode, 'pending_worktree');
+  const changed = api.resetScopeOnWorkspaceChange('/repo-b');
+  assert.equal(changed, true);
+  assert.equal(api.getState().archivedFilterMode, 'all');
+  assert.equal(btnAll.classList.contains('active'), true);
+
+  // Locale switching across en / zh-CN / zh-TW updates labels and empty text cleanly
+  currentThreads = makeArchivedThreads([]);
+  await api.refreshBoard(true);
+  btnWt.click();
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    api.applyLocale(loc);
+    const dict = api.I18N[loc];
+    assert.equal(doc.getElementById('lbl-arch-filter-all').textContent, dict.archivedFilterAll);
+    assert.equal(doc.getElementById('lbl-arch-filter-wt').textContent, dict.archivedFilterPendingWt);
+    assert.equal(archList.textContent, dict.emptyArchivedPendingWt);
+    assert.equal(archSubhead.textContent, dict.subheadArchived(141));
+  }
+
+  // Zero archived threads hides card and shows emptyArchived
+  currentThreads = [];
+  await api.refreshBoard(true);
+  assert.equal(archCard.hidden, true);
+  assert.equal(archEmpty.hidden, false);
+
+  // Minimal DOM stub fallback (no #archived-card) still renders #archived-filter-bar inside #archived-list
+  const fallbackBox = createFrontendSandbox(appJsLf, {
+    withStaticArchiveDom: false,
+    initialLocale: 'en',
+  });
+  fallbackBox.api.renderBoard({
+    projectName: 'Fallback',
+    coordinator: { conversationId: 'c1', title: '[Coordinator] Fallback' },
+    threads: [
+      { threadId: 'thr-001', archived: true, worktreePath: '' },
+      { threadId: 'thr-002', archived: true, worktreePath: '/wt/2', git: { exists: true } },
+    ],
+  });
+  const fbList = fallbackBox.doc.getElementById('archived-list');
+  assert.match(fbList.innerHTML, /id="archived-filter-bar"/);
+  assert.match(fbList.innerHTML, /id="cnt-arch-pending-wt"[^>]*>1</);
+});
+
+test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=320px responsive, 3-locale I18N, zero U+00B7, zero native dialogs, strict LF', () => {
+  const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
+  const appJsLf = loadAppJsLf();
+  const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
+  const mainMjs = readFileSync(MAIN_MJS_PATH, 'utf8');
+  const storeMjs = readFileSync(STORE_MJS_PATH, 'utf8');
+  const selfTest = readFileSync(new URL(import.meta.url), 'utf8');
+
+  // API revision & capabilities untouched (remain 10)
+  assert.match(mainMjs, /const SERVER_API_REVISION = 10;/);
+  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 10;/);
+
+  // Required index.html DOM IDs
+  for (const id of [
+    'archived-pane',
+    'archived-empty',
+    'archived-card',
+    'archived-subhead',
+    'archived-filter-bar',
+    'btn-arch-filter-all',
+    'btn-arch-filter-wt',
+    'lbl-arch-filter-all',
+    'lbl-arch-filter-wt',
+    'cnt-arch-pending-wt',
+    'archived-list',
+  ]) {
+    assert.ok(indexHtml.includes(`id="${id}"`), `index.html must include #${id}`);
+  }
+
+  // CSS rules for dark, light, and <=320px narrow sidebar
+  for (const pattern of [
+    /\.archived-card-hdr\b/,
+    /\.archived-filter-bar\b/,
+    /\.arch-filter-btn\.active\b/,
+    /\.arch-filter-count\.is-warn\b/,
+    /\.archived-filter-empty\b/,
+    /:root\[data-theme="light"\] \.archived-filter-bar\b/,
+    /:root\[data-theme="light"\] \.arch-filter-btn\.active\b/,
+    /:root\[data-theme="light"\] \.arch-filter-count\.is-warn\b/,
+    /@media \(max-width: 320px\)[\s\S]*?\.arch-filter-btn\b/,
+  ]) {
+    assert.match(themeCss, pattern, `theme.css missing rule matching ${pattern}`);
+  }
+
+  // 3-locale I18N completeness for new keys
+  const sandbox = {};
+  vm.runInNewContext(`${extractI18nSource(appJsLf)}\nthis.I18N = I18N;`, sandbox);
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    const d = sandbox.I18N[loc];
+    for (const k of ['archivedFilterLabel', 'archivedFilterAll', 'archivedFilterPendingWt', 'emptyArchivedPendingWt']) {
+      assert.equal(typeof d[k], 'string', `${loc}.${k} must be a string`);
+      assert.ok(d[k].trim().length > 0, `${loc}.${k} must be non-empty`);
+      assert.equal(d[k].includes('\u00B7'), false, `${loc}.${k} must not contain U+00B7`);
+    }
+    for (const fk of ['archivedFilterAllTip', 'archivedFilterPendingTip']) {
+      assert.equal(typeof d[fk], 'function', `${loc}.${fk} must be a function`);
+      for (const n of [0, 1, 3]) {
+        const out = d[fk](n);
+        assert.ok(out.trim().length > 0);
+        assert.equal(out.includes('\u00B7'), false, `${loc}.${fk}(${n}) must not contain U+00B7`);
+      }
+    }
+  }
+
+  // Zero U+00B7 middle dots and zero native dialogs
+  for (const [name, content] of [
+    ['sidecars/threads/index.html', indexHtml],
+    ['sidecars/threads/app.js', appJsLf],
+    ['sidecars/threads/theme.css', themeCss],
+    ['lib/store.mjs', storeMjs],
+    ['tests/archived-worktree-filter.test.mjs', selfTest],
+  ]) {
+    assert.equal(content.includes('\u00B7'), false, `${name} must contain zero U+00B7 middle dots`);
+  }
+  assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJsLf), false);
+
+  // Strict LF line endings on modified/added .mjs files
+  for (const rel of ['lib/store.mjs', 'tests/archived-worktree-filter.test.mjs']) {
+    const raw = readFileSync(join(REPO_ROOT, rel));
+    assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF line endings`);
+  }
+});

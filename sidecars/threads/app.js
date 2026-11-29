@@ -231,6 +231,15 @@
       emptyThreadsBody:
         'Ask the Coordinator in the main chat to dispatch tasks in parallel, or click "+ New" above.',
       emptyArchived: 'No archived threads.',
+      archivedFilterLabel: 'Filter archived threads',
+      archivedFilterAll: 'All',
+      archivedFilterPendingWt: 'Pending Worktree',
+      archivedFilterAllTip: (n) => `Show all ${n} archived ${n === 1 ? 'thread' : 'threads'}`,
+      archivedFilterPendingTip: (k) =>
+        k > 0
+          ? `Show ${k} archived ${k === 1 ? 'thread' : 'threads'} with leftover worktrees pending cleanup`
+          : 'No archived threads with pending worktree cleanup',
+      emptyArchivedPendingWt: 'No pending worktrees to clean up.',
       emptyWt: 'No isolated Git worktrees active.',
       fTitle: 'Thread title',
       fTitlePh: 'e.g., Fix OAuth token refresh race',
@@ -821,6 +830,15 @@
       emptyThreadsBody:
         '在中央总控会话直接派发并行任务，或点击右上角「+ 新建」手动创建。',
       emptyArchived: '暂无已归档线程。',
+      archivedFilterLabel: '筛选已归档线程',
+      archivedFilterAll: '全部',
+      archivedFilterPendingWt: '待清理 Worktree',
+      archivedFilterAllTip: (n) => `显示全部 ${n} 条已归档线程`,
+      archivedFilterPendingTip: (k) =>
+        k > 0
+          ? `仅显示仍挂有待清理 Worktree 的 ${k} 条已归档线程`
+          : '当前没有仍挂有待清理 Worktree 的已归档线程',
+      emptyArchivedPendingWt: '当前暂无待清理的 Worktree。',
       emptyWt: '当前暂无独立 Git Worktree 目录。',
       fTitle: '线程标题',
       fTitlePh: '例如：排查提前建单未触发自动清关的前置条件',
@@ -1413,6 +1431,15 @@
       emptyThreadsBody:
         '在中央總控會話直接派發平行任務，或點擊右上角「+ 新增」手動建立。',
       emptyArchived: '尚無已封存執行緒。',
+      archivedFilterLabel: '篩選已封存執行緒',
+      archivedFilterAll: '全部',
+      archivedFilterPendingWt: '待清理 Worktree',
+      archivedFilterAllTip: (n) => `顯示全部 ${n} 筆已封存執行緒`,
+      archivedFilterPendingTip: (k) =>
+        k > 0
+          ? `僅顯示仍掛有待清理 Worktree 的 ${k} 筆已封存執行緒`
+          : '目前沒有仍掛有待清理 Worktree 的已封存執行緒',
+      emptyArchivedPendingWt: '目前暫無待清理的 Worktree。',
       emptyWt: '目前尚無獨立 Git Worktree 目錄。',
       fTitle: '執行緒標題',
       fTitlePh: '例如：排查提前建單未觸發自動清關的前置條件',
@@ -1872,6 +1899,7 @@
   let isLiveOk = true;
   let currentTab = 'threads';
   let sortMode = 'priority'; // 'priority' | 'recent'
+  let archivedFilterMode = 'all'; // 'all' | 'pending_worktree'
   let tasksCardCollapsed = true; // Compact 1-line summary bar by default (like Swarm o2-prog)
   let decisionsPanelCollapsed = false;
   const pendingDecisionIds = new Set();
@@ -2274,6 +2302,8 @@
     hostProjectId = '';
     manualPopoutConvId = '';
     lastBoardKey = '';
+    if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
+    if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
     lastHasGitRepo = null;
     threadOpenState.clear();
     expandedCustomDecisionIds.clear();
@@ -2598,6 +2628,16 @@
     document.getElementById('lbl-tab-threads').textContent = t.tabThreads;
     document.getElementById('lbl-tab-library').textContent = t.tabLibrary;
     document.getElementById('lbl-tab-archived').textContent = t.tabArchived;
+    if (typeof syncArchivedFilterBar === 'function') {
+      const archSnapshot = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+      const pendingSnapshotCount =
+        typeof hasPendingCleanupWorktree === 'function'
+          ? archSnapshot.filter(hasPendingCleanupWorktree).length
+          : 0;
+      const activeArchFilter =
+        typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all';
+      syncArchivedFilterBar(archSnapshot.length, pendingSnapshotCount, activeArchFilter);
+    }
     setLiveStatus(isLiveOk);
     document.getElementById('lbl-new').textContent = t.newBtn;
     syncSettingsUpdateDot();
@@ -5187,6 +5227,172 @@
     `;
   }
 
+  function hasPendingCleanupWorktree(th) {
+    return Boolean(
+      th &&
+        th.archived &&
+        String(th.worktreePath || '').trim() &&
+        th.git?.exists !== false,
+    );
+  }
+
+  function filterArchivedThreads(archivedList, mode = archivedFilterMode) {
+    const list = Array.isArray(archivedList) ? archivedList : [];
+    if (mode === 'pending_worktree') {
+      return list.filter(hasPendingCleanupWorktree);
+    }
+    return list;
+  }
+
+  function syncArchivedFilterBar(totalArchivedCount, pendingCount, activeFilter = archivedFilterMode) {
+    const t = L();
+    const filterBar = document.getElementById('archived-filter-bar');
+    const subheadEl = document.getElementById('archived-subhead');
+    const btnAll = document.getElementById('btn-arch-filter-all');
+    const btnWt = document.getElementById('btn-arch-filter-wt');
+    const lblAll = document.getElementById('lbl-arch-filter-all');
+    const lblWt = document.getElementById('lbl-arch-filter-wt');
+    const cntWt = document.getElementById('cnt-arch-pending-wt');
+
+    if (subheadEl) {
+      subheadEl.textContent = t.subheadArchived(totalArchivedCount);
+    }
+    if (filterBar && typeof filterBar.setAttribute === 'function') {
+      filterBar.setAttribute('aria-label', t.archivedFilterLabel);
+    }
+    if (lblAll) lblAll.textContent = t.archivedFilterAll;
+    if (lblWt) lblWt.textContent = t.archivedFilterPendingWt;
+    if (cntWt) {
+      cntWt.textContent = String(pendingCount);
+      cntWt.classList?.toggle?.('is-warn', pendingCount > 0);
+    }
+    if (btnAll) {
+      const isAll = activeFilter !== 'pending_worktree';
+      btnAll.classList?.toggle?.('active', isAll);
+      btnAll.setAttribute?.('aria-selected', isAll ? 'true' : 'false');
+      btnAll.title = t.archivedFilterAllTip(totalArchivedCount);
+    }
+    if (btnWt) {
+      const isPending = activeFilter === 'pending_worktree';
+      btnWt.classList?.toggle?.('active', isPending);
+      btnWt.classList?.toggle?.('has-pending', pendingCount > 0);
+      btnWt.setAttribute?.('aria-selected', isPending ? 'true' : 'false');
+      btnWt.title = t.archivedFilterPendingTip(pendingCount);
+    }
+  }
+
+  function bindArchivedFilterEvents(root = document) {
+    const filterBar = root?.getElementById
+      ? root.getElementById('archived-filter-bar')
+      : root?.querySelector?.('#archived-filter-bar');
+    if (!filterBar || filterBar.dataset?.boundArchFilter === '1') return;
+    if (filterBar.dataset) filterBar.dataset.boundArchFilter = '1';
+    filterBar.addEventListener('click', (e) => {
+      const btn =
+        e.target?.closest?.('button[data-arch-filter]') ||
+        (e.target?.dataset?.archFilter ? e.target : null);
+      if (!btn) return;
+      e.stopPropagation?.();
+      setArchivedFilterMode(btn.dataset.archFilter);
+    });
+    filterBar.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const buttons = [...(filterBar.querySelectorAll?.('button[data-arch-filter]') || [])];
+      if (buttons.length < 2) return;
+      const curIdx = buttons.findIndex(
+        (b) => b === document.activeElement || b.dataset?.archFilter === archivedFilterMode,
+      );
+      const delta = e.key === 'ArrowRight' ? 1 : -1;
+      const nextBtn = buttons[(Math.max(0, curIdx) + delta + buttons.length) % buttons.length];
+      if (!nextBtn) return;
+      e.preventDefault();
+      nextBtn.focus?.();
+      setArchivedFilterMode(nextBtn.dataset.archFilter);
+    });
+  }
+
+  function setArchivedFilterMode(nextMode) {
+    const normalized = nextMode === 'pending_worktree' ? 'pending_worktree' : 'all';
+    if (archivedFilterMode === normalized) return false;
+    archivedFilterMode = normalized;
+    lastBoardKey = '';
+    const archived = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    if (typeof renderArchivedPane === 'function') {
+      renderArchivedPane(archived);
+    } else if (lastSnap) {
+      renderBoard(lastSnap);
+    }
+    return true;
+  }
+
+  function renderArchivedPane(archivedList) {
+    const t = L();
+    const archived = Array.isArray(archivedList) ? archivedList : [];
+    const archEmptyEl = document.getElementById('archived-empty');
+    const archCardEl = document.getElementById('archived-card');
+    const archEl = document.getElementById('archived-list');
+    if (!archEl) return;
+
+    const pendingThreads = archived.filter(hasPendingCleanupWorktree);
+    const pendingCount = pendingThreads.length;
+    const activeFilter = archivedFilterMode === 'pending_worktree' ? 'pending_worktree' : 'all';
+    const filtered = activeFilter === 'pending_worktree' ? pendingThreads : archived;
+
+    if (archCardEl) {
+      if (!archived.length) {
+        if (archEmptyEl) {
+          archEmptyEl.hidden = false;
+          archEmptyEl.textContent = t.emptyArchived;
+        }
+        archCardEl.hidden = true;
+        archEl.innerHTML = '';
+        syncArchivedFilterBar(0, 0, activeFilter);
+        return;
+      }
+
+      if (archEmptyEl) {
+        archEmptyEl.hidden = true;
+        archEmptyEl.textContent = '';
+      }
+      archCardEl.hidden = false;
+      syncArchivedFilterBar(archived.length, pendingCount, activeFilter);
+      if (!filtered.length) {
+        archEl.innerHTML = `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`;
+      } else {
+        archEl.innerHTML = `<div class="running-list">${filtered.map(renderSwarmRow).join('')}</div>`;
+        bindOverviewEvents(archEl);
+      }
+      return;
+    }
+
+    if (!archived.length) {
+      archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
+    } else {
+      const listHtml = !filtered.length
+        ? `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`
+        : `<div class="running-list">${filtered.map(renderSwarmRow).join('')}</div>`;
+      archEl.innerHTML = `
+        <div class="pt-card archived-card">
+          <div class="archived-card-hdr">
+            <div class="tasks-subhead archived-subhead">${esc(t.subheadArchived(archived.length))}</div>
+            <div id="archived-filter-bar" class="archived-filter-bar" role="tablist" aria-label="${esc(t.archivedFilterLabel)}">
+              <button type="button" role="tab" id="btn-arch-filter-all" class="arch-filter-btn${activeFilter === 'all' ? ' active' : ''}" data-arch-filter="all" aria-selected="${activeFilter === 'all' ? 'true' : 'false'}" title="${esc(t.archivedFilterAllTip(archived.length))}">
+                <span id="lbl-arch-filter-all" class="arch-filter-lbl">${esc(t.archivedFilterAll)}</span>
+              </button>
+              <button type="button" role="tab" id="btn-arch-filter-wt" class="arch-filter-btn${activeFilter === 'pending_worktree' ? ' active' : ''}${pendingCount > 0 ? ' has-pending' : ''}" data-arch-filter="pending_worktree" aria-selected="${activeFilter === 'pending_worktree' ? 'true' : 'false'}" title="${esc(t.archivedFilterPendingTip(pendingCount))}">
+                <span id="lbl-arch-filter-wt" class="arch-filter-lbl">${esc(t.archivedFilterPendingWt)}</span>
+                <span id="cnt-arch-pending-wt" class="arch-filter-count tabular${pendingCount > 0 ? ' is-warn' : ''}">${pendingCount}</span>
+              </button>
+            </div>
+          </div>
+          ${listHtml}
+        </div>
+      `;
+      bindArchivedFilterEvents(archEl);
+      if (filtered.length) bindOverviewEvents(archEl);
+    }
+  }
+
   function renderRunningCard(working) {
     if (!working.length) return '';
     const t = L();
@@ -6842,17 +7048,23 @@
     }
 
     // 2. Archived Pane
-    const archEl = document.getElementById('archived-list');
-    if (!archived.length) {
-      archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
+    if (typeof renderArchivedPane === 'function') {
+      renderArchivedPane(archived);
     } else {
-      archEl.innerHTML = `
-        <div class="pt-card">
-          <div class="tasks-subhead">${esc(t.subheadArchived(archived.length))}</div>
-          <div class="running-list">${archived.map(renderSwarmRow).join('')}</div>
-        </div>
-      `;
-      bindOverviewEvents(archEl);
+      const archEl = document.getElementById('archived-list');
+      if (archEl) {
+        if (!archived.length) {
+          archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
+        } else {
+          archEl.innerHTML = `
+            <div class="pt-card">
+              <div class="tasks-subhead">${esc(t.subheadArchived(archived.length))}</div>
+              <div class="running-list">${archived.map(renderSwarmRow).join('')}</div>
+            </div>
+          `;
+          bindOverviewEvents(archEl);
+        }
+      }
     }
 
     // 3. Library Active Git Worktree Cards
@@ -10404,6 +10616,8 @@
       if (scopeChanged || convChanged || coordChanged) {
         lastBoardKey = '';
         if (scopeChanged) {
+          if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
+          if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
           expandedCustomDecisionIds.clear();
           decisionCustomDrafts.clear();
           decisionImeComposingIds.clear();
@@ -10511,6 +10725,7 @@
         scopeTitle: data.scopeTitle || '',
         projectLabel: data.projectLabel || '',
         sortMode,
+        archivedFilterMode: typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all',
         decisionsPanelCollapsed,
         timeBucket,
         coordinator: data.coordinator,
@@ -10610,6 +10825,8 @@
     sortMode = sortMode === 'priority' ? 'recent' : 'priority';
     if (lastSnap) renderBoard(lastSnap);
   });
+
+  bindArchivedFilterEvents(document);
 
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
 

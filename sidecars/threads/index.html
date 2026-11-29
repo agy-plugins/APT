@@ -224,7 +224,22 @@
 
       <!-- Tab 3: Archived Threads -->
       <div id="archived-pane" hidden>
-        <div id="archived-list"></div>
+        <div id="archived-empty" class="empty" hidden></div>
+        <div id="archived-card" class="pt-card archived-card" hidden>
+          <div class="archived-card-hdr">
+            <div id="archived-subhead" class="tasks-subhead archived-subhead"></div>
+            <div id="archived-filter-bar" class="archived-filter-bar" role="tablist" aria-label="Filter archived threads">
+              <button type="button" role="tab" id="btn-arch-filter-all" class="arch-filter-btn active" data-arch-filter="all" aria-selected="true">
+                <span id="lbl-arch-filter-all" class="arch-filter-lbl">All</span>
+              </button>
+              <button type="button" role="tab" id="btn-arch-filter-wt" class="arch-filter-btn" data-arch-filter="pending_worktree" aria-selected="false">
+                <span id="lbl-arch-filter-wt" class="arch-filter-lbl">Pending Worktree</span>
+                <span id="cnt-arch-pending-wt" class="arch-filter-count tabular">0</span>
+              </button>
+            </div>
+          </div>
+          <div id="archived-list"></div>
+        </div>
       </div>
     </div>
   </section>
