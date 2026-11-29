@@ -20,7 +20,7 @@ function makeEnv(prefix = 'pt-batch2-') {
   const root = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   const brainDir = join(appDataDir, 'brain');
   const repoDir = join(root, 'repo');
   mkdirSync(stateDir, { recursive: true });
@@ -237,7 +237,7 @@ test('v1.3.0 Batch 2 integration (#18+#19+#24+#25+#26+#28): sidecar /api/state p
     const out = JSON.parse(stdout.trim());
 
     // 1. Server API revision 14 & all Batch 1/2 capabilities exposed
-    assert.equal(out.beforeCompact.serverInfo?.apiRevision, 16);
+    assert.equal(out.beforeCompact.serverInfo?.apiRevision, 17);
     for (const cap of [
       'slash_commands',
       'version_drift_details',
@@ -302,7 +302,7 @@ test('v1.3.0 Batch 2 static contracts: bypassCache:true on #24/#26 write paths, 
   }
 
   const appSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'app.js'), 'utf8');
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 16;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 17;/);
 
   for (const rel of [
     'lib/store.mjs',

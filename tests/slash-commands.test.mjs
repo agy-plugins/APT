@@ -51,7 +51,7 @@ function createTempEnv(t, prefix = 'pt-slash-cmd-') {
   const homeDir = join(tempRoot, 'home');
   const geminiDir = join(homeDir, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
   mkdirSync(join(geminiDir, 'config'), { recursive: true });
   mkdirSync(join(appDataDir, 'builtin', 'skills'), { recursive: true });
@@ -1097,12 +1097,12 @@ test('Issue #10 Sidecar /api/commands, /api/thread_send action/serverInfo harden
   const slashMjs = readFileSync(join(REPO_ROOT, 'lib/slash-commands.mjs'), 'utf8');
 
   // 1. Static hygiene & API contract checks
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*16\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(mainMjs, /['"]slash_commands['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/commands['"],\s*handleCommands\)/);
   assert.match(mainMjs, /handleThreadSend[\s\S]*?action:\s*res\?\.action\s*\|\|\s*['"]send['"]/);
   assert.match(mainMjs, /handleThreadSend[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*16\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*17\s*;/);
   assert.match(appJs, /function\s+supportsSlashCommands\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]slash_commands['"]\)/);
   assert.match(
@@ -1263,7 +1263,7 @@ process.exit(0);
   const rr = JSON.parse(routeRun);
   assert.equal(rr.hasCmdRoute, true);
   assert.equal(rr.cmdOk.ok, true);
-  assert.equal(rr.cmdOk.serverInfo.apiRevision, 16);
+  assert.equal(rr.cmdOk.serverInfo.apiRevision, 17);
   assert.equal(rr.cmdOk.serverInfo.capabilities.includes('slash_commands'), true);
   assert.equal(rr.cmdOk.skills.some((s) => s.name === 'sc-skill'), true);
   assert.equal(JSON.stringify(rr.cmdOk.skills).includes('SECRET BODY CONTENT'), false);
@@ -1272,10 +1272,10 @@ process.exit(0);
   assert.match(rr.cmdRetired.error, /retired/i);
   assert.equal(rr.sendOk.ok, true);
   assert.equal(rr.sendOk.action, 'send');
-  assert.equal(rr.sendOk.serverInfo.apiRevision, 16);
+  assert.equal(rr.sendOk.serverInfo.apiRevision, 17);
   assert.equal(rr.sendErr.ok, false);
   assert.equal(rr.sendErr.action, 'send');
-  assert.equal(rr.sendErr.serverInfo.apiRevision, 16);
+  assert.equal(rr.sendErr.serverInfo.apiRevision, 17);
   assert.ok(lsSent[0].includes(SKILL_TRIGGER_START));
 
   // 3. Frontend VM harness: triggers, fuzzy ranking, IME & Esc/Tab/Enter guards, 1.2s polling survival, A/B flows, capability gate, write safety
@@ -1456,7 +1456,7 @@ process.exit(0);
         ],
         locale: 'zh-CN',
         serverInfo: {
-          apiRevision: 16,
+          apiRevision: 17,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
           versionDrifted: false,
         },
@@ -1800,7 +1800,7 @@ process.exit(0);
         action: 'send',
         locale: 'zh-CN',
         serverInfo: {
-          apiRevision: 16,
+          apiRevision: 17,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
           versionDrifted: false,
         },
@@ -1835,7 +1835,7 @@ process.exit(0);
               ],
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 16,
+                apiRevision: 17,
                 capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
                 versionDrifted: false,
               },
@@ -1845,7 +1845,7 @@ process.exit(0);
               action: 'send',
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 16,
+                apiRevision: 17,
                 capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
                 versionDrifted: false,
               },
@@ -1952,7 +1952,7 @@ process.exit(0);
         ],
         locale: 'zh-CN',
         serverInfo: {
-          apiRevision: 16,
+          apiRevision: 17,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
           versionDrifted: false,
         },

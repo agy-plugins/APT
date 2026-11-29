@@ -167,7 +167,7 @@ function setupIsolatedEnv(t, prefix = 'pt-duration-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   mkdirSync(stateDir, { recursive: true });
 
   const envKeys = [
@@ -926,7 +926,7 @@ test('renderO2ThreadCard & renderThreadUsageRow: with/without usage, 3-locale I1
 
   assert.equal(/\bwindow\.(?:confirm|alert|prompt)\s*\(/.test(appSource), false);
   const mainSource = readFileSync(MAIN_MJS_PATH, 'utf8');
-  assert.match(mainSource, /const SERVER_API_REVISION\s*=\s*16;/);
+  assert.match(mainSource, /const SERVER_API_REVISION\s*=\s*17;/);
   assert.equal(appSource.includes('\u00b7'), false, 'sidecars/threads/app.js must contain zero U+00B7');
   assert.equal(cssSource.includes('\u00b7'), false, 'sidecars/threads/theme.css must contain zero U+00B7');
 

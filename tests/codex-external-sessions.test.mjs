@@ -227,13 +227,13 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   assert.doesNotMatch(extModCodeOnly, /auth\.json/);
 
   // Backend API revision & routes
-  assert.match(mainSrc, /const SERVER_API_REVISION = 16;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 17;/);
   assert.match(mainSrc, /'external_codex_sessions'/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_sessions['"]/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_session_detail['"]/);
 
   // Frontend revision & HTML/CSS anchors
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 16;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 17;/);
   for (const id of [
     'external-codex-section',
     'btn-ext-detail-refresh',
@@ -642,7 +642,7 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
     ]);
 
     // Register coordinator (with retiredCoordinatorIds + projectId) + second repoB coordinator + managed codex thread
-    const regDir = join(appDataDir, 'project-threads');
+    const regDir = join(appDataDir, 'apt');
     mkdirSync(regDir, { recursive: true });
     const normRepoA = normalizePathForProjectMatch(repoA).norm;
     const normRepoB = normalizePathForProjectMatch(repoB).norm;
@@ -822,7 +822,7 @@ process.exit(0);
     assert.equal(parsed.hasListRoute, true);
     assert.equal(parsed.hasDetailRoute, true);
     assert.equal(parsed.stateHasExt, false, '/api/state must never embed or scan external Codex sessions');
-    assert.equal(parsed.rev, 16);
+    assert.equal(parsed.rev, 17);
     assert.ok(parsed.caps.includes('external_codex_sessions'));
 
     assert.equal(parsed.unscopedList.scoped, false);
@@ -1168,7 +1168,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
   vm.runInNewContext(
     `
     ${appJs.slice(i18nStart, i18nEnd)}
-    const EXPECTED_SERVER_API_REVISION = 16;
+    const EXPECTED_SERVER_API_REVISION = 17;
     const API_READ_TIMEOUT_MS = 10000;
     const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const THREAD_HISTORY_PAGE_SIZE = 40;

@@ -30,7 +30,7 @@ function createTempEnv(t, prefix = 'pt-codex-ui-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   const homeDir = join(tempRoot, 'home');
   const codexHome = join(homeDir, '.codex');
   mkdirSync(stateDir, { recursive: true });
@@ -209,7 +209,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
 
   // 1. Backend & Frontend API revision + capability alignment
-  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*16\b/);
+  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*17\b/);
   assert.match(mainJs, /['"]codex_engine['"]/);
   assert.match(
     versionDriftJs,
@@ -224,7 +224,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'handleCodexProbe must strictly ignore unpersisted configuredPath query/body parameter',
   );
 
-  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*16\b/);
+  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*17\b/);
   assert.match(appJs, /supportsCodexEngine\(\)/);
   assert.match(
     appJs,
@@ -666,7 +666,7 @@ process.exit(0);
 
   const payload = JSON.parse(out);
   assert.equal(payload.saveGlobalCodex.ok, true);
-  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 16);
+  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 17);
   assert.equal(payload.saveProjectCodex.ok, true);
   assert.equal(payload.afterProjGet.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26');
   assert.equal(payload.afterProjGet.effective.watchdog.stallThresholdMin, 12);
@@ -683,7 +683,7 @@ process.exit(0);
   assert.equal(payload.dispatchRes.ok, true);
   assert.equal(payload.dispatchRes.thread.engine, 'codex');
   assert.ok(payload.dispatchRes.thread.conversationId.startsWith('codex:'));
-  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 16);
+  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 17);
 
   assert.equal(existsSync(codexCaptureFile), true);
   const codexCapture = JSON.parse(readFileSync(codexCaptureFile, 'utf8'));
@@ -1890,7 +1890,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
 
   // Version & layout boundaries (#30 / release discipline)
-  assert.match(mainMjs, /const SERVER_API_REVISION = 16;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 17;/);
   assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   for (const [label, src] of [
     ['index.html', html],
@@ -2381,7 +2381,8 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   ctx.api.setOpenThread(runningCodex);
   ctx.api.setSlashMenuState([
     { kind: 'skill', name: 'branch-session', command: '/branch-session', source: 'plugin', pluginName: 'agy-powertools' },
-    { kind: 'skill', name: 'coord', command: '/coord', source: 'plugin', pluginName: 'project-threads' },
+    { kind: 'skill', name: 'coord', command: '/coord', source: 'plugin', pluginId: 'apt', pluginName: 'APT' },
+    { kind: 'skill', name: 'legacy-coord', command: '/legacy-coord', source: 'plugin', pluginName: 'project-threads' },
     { kind: 'skill', name: 'swarm', command: '/swarm', source: 'builtin' },
     { kind: 'skill', name: 'project-lint', command: '/project-lint', source: 'project' },
   ]);

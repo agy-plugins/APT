@@ -50,7 +50,7 @@ function makeEnv(t, prefix = 'pt-codex-life-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
-  const stateDir = join(appDataDir, 'project-threads');
+  const stateDir = join(appDataDir, 'apt');
   const codexHome = join(tempRoot, '.codex');
   mkdirSync(stateDir, { recursive: true });
   mkdirSync(codexHome, { recursive: true });
