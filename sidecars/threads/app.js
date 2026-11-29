@@ -294,11 +294,18 @@
       composerPh: 'Ask anything, @ to mention, / for actions',
       modelSwitchTip: 'Switch model for next message',
       modelPendingTip: 'Pending — applies on next message',
+      modelPendingPillTag: 'Next msg',
+      modelPendingBannerFull: (live, next) => `Current ${live} -> Next msg uses ${next}`,
+      modelPendingBannerCompact: (next) => `Next msg -> ${next}`,
+      modelResetBtn: 'Revert',
+      modelResetAria: (live) => (live ? `Revert to current model (${live})` : 'Revert to current model'),
       modelMenuTitle: 'Model',
       modelEffortTitle: 'Thinking Effort',
       modelBack: 'Back',
       modelRunningHint: 'Thread is running — new model applies on your next message',
       modelNextMsgHint: 'Applies on your next message',
+      modelMenuCurrentBadge: 'Current',
+      modelMenuNextBadge: 'Next',
       modelLoading: 'Loading models…',
       modelEmpty: 'Live model catalog unavailable',
       modelDefaultBadge: 'Default',
@@ -846,11 +853,18 @@
       composerPh: '输入追问或补充指令（Enter 发送）…',
       modelSwitchTip: '切换下条消息使用的模型',
       modelPendingTip: '已选待生效 — 将在下条消息应用',
+      modelPendingPillTag: '下条生效',
+      modelPendingBannerFull: (live, next) => `当前 ${live} -> 下条消息将使用 ${next}`,
+      modelPendingBannerCompact: (next) => `下条生效 -> ${next}`,
+      modelResetBtn: '还原',
+      modelResetAria: (live) => (live ? `还原为当前模型 (${live})` : '还原为当前模型'),
       modelMenuTitle: '模型',
       modelEffortTitle: '思考深度',
       modelBack: '返回',
       modelRunningHint: '线程正在运行 — 新模型将在下条消息生效',
       modelNextMsgHint: '将在下条消息生效',
+      modelMenuCurrentBadge: '当前',
+      modelMenuNextBadge: '下条',
       modelLoading: '正在加载模型列表…',
       modelEmpty: '暂无法获取实时模型列表',
       modelDefaultBadge: '默认',
@@ -1402,11 +1416,18 @@
       composerPh: '輸入追問或補充指令（Enter 傳送）…',
       modelSwitchTip: '切換下則訊息使用的模型',
       modelPendingTip: '已選待生效 — 將在下則訊息套用',
+      modelPendingPillTag: '下則生效',
+      modelPendingBannerFull: (live, next) => `目前 ${live} -> 下則訊息將使用 ${next}`,
+      modelPendingBannerCompact: (next) => `下則生效 -> ${next}`,
+      modelResetBtn: '還原',
+      modelResetAria: (live) => (live ? `還原為目前模型 (${live})` : '還原為目前模型'),
       modelMenuTitle: '模型',
       modelEffortTitle: '思考深度',
       modelBack: '返回',
       modelRunningHint: '執行緒正在執行 — 新模型將在下則訊息生效',
       modelNextMsgHint: '將在下則訊息生效',
+      modelMenuCurrentBadge: '目前',
+      modelMenuNextBadge: '下則',
       modelLoading: '正在載入模型清單…',
       modelEmpty: '暫無法取得即時模型清單',
       modelDefaultBadge: '預設',
@@ -3939,6 +3960,8 @@
     const {
       defaultTierLabel = 'Default',
       standardTierLabel = 'Standard',
+      liveMatch = null,
+      hasPending = false,
     } = options || {};
 
     const groups = buildModelFamilyGroups(catalogModels, {
@@ -3948,29 +3971,37 @@
       standardTierLabel,
     });
 
-    const isTierMatch = (tier) => {
-      if (!activeMatch || !tier) return false;
-      if (typeof activeMatch === 'function') return Boolean(activeMatch(tier));
-      if (activeMatch.modelEnum && tier.modelEnum && tier.modelEnum === activeMatch.modelEnum) {
+    const isMatchTarget = (matcher, tier) => {
+      if (!matcher || !tier) return false;
+      if (typeof matcher === 'function') return Boolean(matcher(tier));
+      if (matcher.modelEnum && tier.modelEnum && matcher.modelEnum === tier.modelEnum) {
         return true;
       }
-      if (activeMatch.id && tier.value === activeMatch.id) return true;
-      if (activeMatch.modelId && tier.modelId && tier.modelId === activeMatch.modelId) return true;
-      return Boolean(activeMatch.label && tier.rawLabel === activeMatch.label);
+      if (matcher.id && tier.value === matcher.id) return true;
+      if (matcher.modelId && tier.modelId && tier.modelId === matcher.modelId) return true;
+      return Boolean(matcher.label && tier.rawLabel === matcher.label);
     };
 
     return groups.map((g) => {
-      const tiers = (g.tiers || []).map((tier) => ({
-        ...tier,
-        active: isTierMatch(tier),
-      }));
+      const tiers = (g.tiers || []).map((tier) => {
+        const active = isMatchTarget(activeMatch, tier);
+        const isPending = Boolean(hasPending && active);
+        const isCurrent = Boolean(hasPending && !active && isMatchTarget(liveMatch, tier));
+        return {
+          ...tier,
+          active,
+          isPending,
+          isCurrent,
+        };
+      });
       const activeTier = tiers.find((x) => x.active) || null;
+      const currentTier = hasPending ? tiers.find((x) => x.isCurrent) || null : null;
       const defaultTier =
         tiers.find((x) => x.value === g.defaultValue) ||
         tiers.find((x) => x.isDefault) ||
         tiers[0] ||
         null;
-      const repTier = activeTier || defaultTier;
+      const repTier = activeTier || currentTier || defaultTier;
       const firstTagged = tiers.find((x) => x.tagTitle) || null;
       const firstQuota = tiers.find(
         (x) => x.quotaInfo && typeof x.quotaInfo.remainingFraction === 'number',
@@ -3987,7 +4018,9 @@
         label: g.label,
         hasTiers: Boolean(g.hasTiers && tiers.length > 1),
         active: Boolean(activeTier),
-        activeEffortLabel: g.hasTiers ? (activeTier || defaultTier)?.label || '' : '',
+        isPending: Boolean(hasPending && activeTier),
+        hasCurrent: Boolean(hasPending && currentTier),
+        activeEffortLabel: g.hasTiers ? (activeTier || currentTier || defaultTier)?.label || '' : '',
         defaultValue: g.defaultValue,
         singleModelKey: !g.hasTiers ? tiers[0]?.value || '' : '',
         tagTitle,
@@ -7754,6 +7787,16 @@
     }, delayMs);
   }
 
+  function renderModelStateBadgeHtml(isPending, isCurrent, t) {
+    if (isPending && t.modelMenuNextBadge) {
+      return `<span class="pt-model-state-badge is-next">${esc(t.modelMenuNextBadge)}</span>`;
+    }
+    if (isCurrent && t.modelMenuCurrentBadge) {
+      return `<span class="pt-model-state-badge is-current">${esc(t.modelMenuCurrentBadge)}</span>`;
+    }
+    return '';
+  }
+
   function renderModelSubmenuMarkup(fam, t) {
     const effortTitle = t.modelEffortTitle || 'Thinking Effort';
     const itemsHtml = (fam.tiers || [])
@@ -7768,7 +7811,14 @@
           tier.tagDescription || tier.description || '',
           quotaPct !== null ? `${quotaPct}%` : '',
         ].filter(Boolean);
-        return `<button type="button" class="pt-model-opt pt-model-sub-opt${tier.active ? ' active' : ''}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span></span>${tier.active ? `<span class="pt-model-trail"><span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span></span>` : ''}</button>`;
+        const badgeHtml = renderModelStateBadgeHtml(tier.isPending, tier.isCurrent, t);
+        const chkHtml = tier.active
+          ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>`
+          : '';
+        const trailHtml =
+          badgeHtml || chkHtml ? `<span class="pt-model-trail">${badgeHtml}${chkHtml}</span>` : '';
+        const optCls = `pt-model-opt pt-model-sub-opt${tier.active ? ' active' : ''}${tier.isPending ? ' pending' : ''}${tier.isCurrent ? ' is-current' : ''}`;
+        return `<button type="button" class="${optCls}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span></span>${trailHtml}</button>`;
       })
       .join('');
     return `
@@ -7945,10 +7995,14 @@
     const effortTitle = t.modelEffortTitle || 'Thinking Effort';
     const th = openThreadObj;
     const isRunning = !th.archived && th.runState === 'RUN_STATE_RUNNING';
-    const pending = pendingModelByThread.get(th.threadId) || null;
-    const activeKey = pending
-      ? pending.modelEnum || pending.id || pending.label
-      : th.modelEnum || th.resolvedModel || th.modelDisplayName || th.model || '';
+    let pending = pendingModelByThread.get(th.threadId) || null;
+    if (pending && (th.archived || matchesLiveThreadModel(pending, th))) {
+      pendingModelByThread.delete(th.threadId);
+      pending = null;
+    }
+    const hasPending = Boolean(pending);
+    const liveKey = th.modelEnum || th.resolvedModel || th.modelDisplayName || th.model || '';
+    const pendingKey = pending ? pending.modelEnum || pending.id || pending.label || '' : '';
     const families =
       selectableModels.length > 0
         ? buildComposerModelMenuData(
@@ -7960,6 +8014,13 @@
             {
               defaultTierLabel: t.settingsTierDefault,
               standardTierLabel: t.settingsTierStandard,
+              hasPending,
+              liveMatch: hasPending
+                ? (tier) => {
+                    const catModel = getModelByIdFromCatalog(tier.value);
+                    return catModel ? matchesLiveThreadModel(catModel, th) : false;
+                  }
+                : null,
             },
           )
         : [];
@@ -7983,7 +8044,8 @@
       curLocale,
       th.threadId,
       isRunning ? 'run' : 'idle',
-      activeKey,
+      liveKey,
+      pendingKey,
       activeFamily ? activeFamily.key : '',
       selectableModelsLoading ? 'loading' : 'ready',
       selectableModels.map((m) => `${m.id}:${m.quotaInfo?.remainingFraction ?? ''}`).join(','),
@@ -8003,20 +8065,22 @@
     let hdrCls = 'pt-model-menu-hdr';
     let hdrInnerHtml = '';
     let bodyHtml = '';
-    const runningHintHtml = isRunning
+    const menuHintHtml = isRunning
       ? `<span class="pt-model-menu-hint running">${esc(t.modelRunningHint)}</span>`
-      : '';
+      : t.modelNextMsgHint
+        ? `<span class="pt-model-menu-hint">${esc(t.modelNextMsgHint)}</span>`
+        : '';
 
     if (selectableModelsLoading && selectableModels.length === 0) {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-empty">${esc(t.modelLoading)}</div>`;
     } else if (!selectableModels.length) {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-empty">${esc(t.modelEmpty)}</div>`;
     } else if (activeFamily) {
@@ -8031,25 +8095,27 @@
           ${famTagHtml}
         </div>
         <span class="pt-model-menu-sublabel">${esc(effortTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-list">${activeFamily.tiers
         .map((tier) => {
           const tierDisplay = formatEffortDisplayLabel(tier.label);
           const tagHtml = renderModelTagHtml(tier.tagTitle, tier.isDefault, t.modelDefaultBadge);
           const lowQuotaHtml = renderLowQuotaHtml(tier.quotaInfo);
+          const badgeHtml = renderModelStateBadgeHtml(tier.isPending, tier.isCurrent, t);
           const tipParts = [tier.rawLabel, tier.tagDescription || tier.description || ''].filter(Boolean);
           const trailHtml =
-            lowQuotaHtml || tier.active
-              ? `<span class="pt-model-trail">${lowQuotaHtml}${tier.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
+            badgeHtml || lowQuotaHtml || tier.active
+              ? `<span class="pt-model-trail">${badgeHtml}${lowQuotaHtml}${tier.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
               : '';
-          return `<button type="button" class="pt-model-opt${tier.active ? ' active' : ''}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span>${tagHtml}</span>${trailHtml}</button>`;
+          const optCls = `pt-model-opt${tier.active ? ' active' : ''}${tier.isPending ? ' pending' : ''}${tier.isCurrent ? ' is-current' : ''}`;
+          return `<button type="button" class="${optCls}" role="option" aria-selected="${tier.active ? 'true' : 'false'}" data-model-key="${esc(tier.value)}" title="${esc(tipParts.join(' — '))}"><span class="pt-model-main"><span class="pt-model-name">${esc(tierDisplay)}</span>${tagHtml}</span>${trailHtml}</button>`;
         })
         .join('')}</div>`;
     } else {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
-        ${runningHintHtml}
+        ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-list">${families
         .map((fam) => {
@@ -8069,14 +8135,22 @@
             const effortHtml = effortDisplay
               ? `<span class="pt-model-effort">${esc(effortDisplay)}</span>`
               : '';
+            const badgeHtml = renderModelStateBadgeHtml(
+              fam.isPending,
+              !fam.isPending && fam.hasCurrent,
+              t,
+            );
             const isSubOpen = Boolean(modelMenuHoverFamilyKey && modelMenuHoverFamilyKey === fam.key);
-            return `<button type="button" class="pt-model-opt${fam.active ? ' active' : ''}${isSubOpen ? ' submenu-open' : ''}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" aria-haspopup="menu" aria-expanded="${isSubOpen ? 'true' : 'false'}" data-family-key="${esc(fam.key)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${effortHtml}${tagHtml}</span><span class="pt-model-trail">${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}<span class="pt-model-chev" aria-hidden="true">${ICONS.chevronRight}</span></span></button>`;
+            const optCls = `pt-model-opt${fam.active ? ' active' : ''}${fam.isPending ? ' pending' : !fam.isPending && fam.hasCurrent ? ' is-current' : ''}${isSubOpen ? ' submenu-open' : ''}`;
+            return `<button type="button" class="${optCls}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" aria-haspopup="menu" aria-expanded="${isSubOpen ? 'true' : 'false'}" data-family-key="${esc(fam.key)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${effortHtml}${tagHtml}</span><span class="pt-model-trail">${badgeHtml}${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}<span class="pt-model-chev" aria-hidden="true">${ICONS.chevronRight}</span></span></button>`;
           }
+          const badgeHtml = renderModelStateBadgeHtml(fam.isPending, fam.hasCurrent, t);
           const trailHtml =
-            lowQuotaHtml || fam.active
-              ? `<span class="pt-model-trail">${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
+            badgeHtml || lowQuotaHtml || fam.active
+              ? `<span class="pt-model-trail">${badgeHtml}${lowQuotaHtml}${fam.active ? `<span class="pt-model-chk" aria-hidden="true">${ICONS.check}</span>` : ''}</span>`
               : '';
-          return `<button type="button" class="pt-model-opt${fam.active ? ' active' : ''}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" data-model-key="${esc(fam.singleModelKey)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${tagHtml}</span>${trailHtml}</button>`;
+          const optCls = `pt-model-opt${fam.active ? ' active' : ''}${fam.isPending ? ' pending' : fam.hasCurrent ? ' is-current' : ''}`;
+          return `<button type="button" class="${optCls}" role="option" aria-selected="${fam.active ? 'true' : 'false'}" data-model-key="${esc(fam.singleModelKey)}" title="${esc(famTip)}"><span class="pt-model-main"><span class="pt-model-name">${esc(fam.label)}</span>${tagHtml}</span>${trailHtml}</button>`;
         })
         .join('')}</div>`;
     }
@@ -8143,7 +8217,7 @@
   }
 
   function selectThreadModel(modelItem) {
-    if (!openThreadId || !openThreadObj || !modelItem) return;
+    if (!openThreadId || !openThreadObj || openThreadObj.archived || !modelItem) return;
     if (matchesLiveThreadModel(modelItem, openThreadObj)) {
       pendingModelByThread.delete(openThreadId);
     } else {
@@ -8151,7 +8225,20 @@
     }
     closeModelMenu({ restoreHeader: false });
     renderThreadHeader(openThreadObj);
-    elChatInput.focus();
+    elChatInput?.focus?.();
+  }
+
+  function resetThreadPendingModel({ focusInput = true } = {}) {
+    if (!openThreadId || !openThreadObj) return false;
+    const hadPending = pendingModelByThread.delete(openThreadId);
+    if (modelMenuOpen && typeof closeModelMenu === 'function') {
+      closeModelMenu({ restoreHeader: false });
+    }
+    renderThreadHeader(openThreadObj);
+    if (focusInput) {
+      elChatInput?.focus?.();
+    }
+    return hadPending;
   }
 
   function renderThreadHeader(th) {
@@ -8198,7 +8285,18 @@
       /^MODEL_PLACEHOLDER_/i.test(String(rawHdrModelRef || '').trim())
         ? resolveSettingsModelDisplay(th.modelEnum || rawHdrModelRef)
         : '') || formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
-    const pendingModel = th.threadId ? pendingModelByThread.get(th.threadId) || null : null;
+    let pendingModel = th.threadId ? pendingModelByThread.get(th.threadId) || null : null;
+    if (
+      pendingModel &&
+      (th.archived ||
+        (typeof matchesLiveThreadModel === 'function' && matchesLiveThreadModel(pendingModel, th)))
+    ) {
+      pendingModelByThread.delete(th.threadId);
+      pendingModel = null;
+    }
+    if (th.archived && modelMenuOpen && typeof closeModelMenu === 'function') {
+      closeModelMenu({ restoreHeader: false });
+    }
     const modelLabel = pendingModel
       ? sanitizeModelDisplayText(pendingModel.label || '') || formatModelDisplay(pendingModel)
       : liveModelLabel;
@@ -8218,12 +8316,68 @@
       ? `<button type="button" id="btn-comp-wt" class="ghost" title="${esc(th.worktreePath)}">${ICONS.folder} <span>${esc(t.actFolder)}</span></button>`
       : '';
     const modelBtnCls = `comp-model-pill${pendingModel ? ' pending' : ''}${modelMenuOpen ? ' open' : ''}`;
-    const modelBtnHtml = `<button type="button" id="btn-comp-model" class="${modelBtnCls}" title="${esc(modelTitle)}" aria-haspopup="listbox" aria-expanded="${modelMenuOpen ? 'true' : 'false'}"${th.archived ? ' disabled' : ''}><span class="comp-model-lbl">${esc(modelLabel)}</span><span class="comp-model-chev" aria-hidden="true">${ICONS.chevronDown}</span></button>`;
+    const pendingTagHtml =
+      pendingModel && t.modelPendingPillTag
+        ? `<span class="comp-model-next-tag">${esc(t.modelPendingPillTag)}</span>`
+        : '';
+    const modelBtnHtml = `<button type="button" id="btn-comp-model" class="${modelBtnCls}" title="${esc(modelTitle)}" aria-haspopup="listbox" aria-expanded="${modelMenuOpen ? 'true' : 'false'}"${th.archived ? ' disabled' : ''}><span class="comp-model-lbl">${esc(modelLabel)}</span>${pendingTagHtml}<span class="comp-model-chev" aria-hidden="true">${ICONS.chevronDown}</span></button>`;
 
     const nextMetaHtml = `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span><span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${wtBtn}`;
-    if (compMeta.dataset.renderedHtml !== nextMetaHtml) {
+    if (compMeta && compMeta.dataset.renderedHtml !== nextMetaHtml) {
       compMeta.innerHTML = nextMetaHtml;
       compMeta.dataset.renderedHtml = nextMetaHtml;
+    }
+
+    const bannerEl = document.getElementById('composer-model-banner');
+    if (bannerEl) {
+      if (pendingModel && !th.archived) {
+        const fullText =
+          typeof t.modelPendingBannerFull === 'function'
+            ? t.modelPendingBannerFull(liveModelLabel, modelLabel)
+            : `${liveModelLabel} -> ${modelLabel}`;
+        const compactText =
+          typeof t.modelPendingBannerCompact === 'function'
+            ? t.modelPendingBannerCompact(modelLabel)
+            : `-> ${modelLabel}`;
+        const resetLabel = t.modelResetBtn || 'Revert';
+        const resetAria =
+          typeof t.modelResetAria === 'function' ? t.modelResetAria(liveModelLabel) : resetLabel;
+        const bannerKey = [
+          curLocale,
+          th.threadId || '',
+          liveModelLabel,
+          modelLabel,
+          fullText,
+          compactText,
+          resetLabel,
+        ].join('|');
+        if (bannerEl.dataset?.renderedKey !== bannerKey || bannerEl.hidden) {
+          const liveTok = '\u0001';
+          const nextTok = '\u0002';
+          const templatedFull =
+            typeof t.modelPendingBannerFull === 'function'
+              ? t.modelPendingBannerFull(liveTok, nextTok)
+              : `${liveTok} -> ${nextTok}`;
+          const fullHtml = esc(templatedFull)
+            .replace(liveTok, `<span class="comp-model-banner-live">${esc(liveModelLabel)}</span>`)
+            .replace(nextTok, `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`);
+          const templatedCompact =
+            typeof t.modelPendingBannerCompact === 'function'
+              ? t.modelPendingBannerCompact(nextTok)
+              : `-> ${nextTok}`;
+          const compactHtml = esc(templatedCompact).replace(
+            nextTok,
+            `<strong class="comp-model-banner-next">${esc(modelLabel)}</strong>`,
+          );
+          bannerEl.innerHTML = `<span class="comp-model-banner-text" title="${esc(fullText)}"><span class="comp-model-banner-full">${fullHtml}</span><span class="comp-model-banner-compact">${compactHtml}</span></span><button type="button" id="btn-comp-model-reset" class="comp-model-reset-btn" title="${esc(resetAria)}" aria-label="${esc(resetAria)}">${esc(resetLabel)}</button>`;
+          bannerEl.hidden = false;
+          if (bannerEl.dataset) bannerEl.dataset.renderedKey = bannerKey;
+        }
+      } else if ((bannerEl.dataset?.renderedKey || '') !== '' || !bannerEl.hidden) {
+        bannerEl.hidden = true;
+        bannerEl.innerHTML = '';
+        if (bannerEl.dataset) bannerEl.dataset.renderedKey = '';
+      }
     }
 
     if (modelMenuOpen) {
@@ -8521,7 +8675,16 @@
     if (wasWaiting) {
       optimisticallyMarkThreadIdle(threadId);
     }
-    if (preview) renderThreadHeader(preview);
+    if (preview) {
+      renderThreadHeader(preview);
+    } else {
+      const bannerEl = document.getElementById('composer-model-banner');
+      if (bannerEl) {
+        bannerEl.hidden = true;
+        bannerEl.innerHTML = '';
+        if (bannerEl.dataset) bannerEl.dataset.renderedKey = '';
+      }
+    }
 
     if (lastSnap && Array.isArray(lastSnap.threads)) {
       const otherRunning = lastSnap.threads.filter(
@@ -8557,6 +8720,12 @@
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
     lastBoardKey = '';
+    const bannerEl = document.getElementById('composer-model-banner');
+    if (bannerEl) {
+      bannerEl.hidden = true;
+      bannerEl.innerHTML = '';
+      if (bannerEl.dataset) bannerEl.dataset.renderedKey = '';
+    }
     elThreadScreen.hidden = true;
     elBoardScreen.hidden = false;
     elBoardBody.scrollTop = boardScrollTop;
@@ -8715,8 +8884,12 @@
         if (chosenModel) {
           pendingModelByThread.delete(targetThreadId);
         }
-        if (res.thread && openThreadId === targetThreadId) {
-          renderThreadHeader(res.thread);
+        if (openThreadId === targetThreadId) {
+          if (res.thread) {
+            renderThreadHeader(res.thread);
+          } else if (chosenModel && openThreadObj) {
+            renderThreadHeader(openThreadObj);
+          }
         }
         lastThreadStamp = '';
         await refreshOpenThread(true, false);
@@ -9616,6 +9789,16 @@
       copyText(openThreadObj.worktreePath, L().copiedPath);
     }
   });
+
+  const elComposerModelBanner = document.getElementById('composer-model-banner');
+  if (elComposerModelBanner) {
+    elComposerModelBanner.addEventListener('click', (e) => {
+      const resetBtn = e.target.closest('#btn-comp-model-reset');
+      if (!resetBtn || resetBtn.disabled) return;
+      e.stopPropagation();
+      resetThreadPendingModel({ focusInput: true });
+    });
+  }
 
   function stepBackModelMenuToLevel1() {
     const prevFamKey = modelMenuFamilyKey || modelMenuHoverFamilyKey;
