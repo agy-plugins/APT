@@ -898,11 +898,11 @@ test('Issue #20 Sidecar API & Frontend UI: rev 9, thread_cancel capability, clic
   const themeCss = readFileSync(join(REPO_ROOT, 'sidecars/threads/theme.css'), 'utf8');
 
   // 1. Server API revision 14 & capability wiring
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*16\s*;/);
   assert.match(mainMjs, /['"]thread_cancel['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/thread_cancel['"],\s*handleThreadCancel\)/);
   assert.match(mainMjs, /handleThreadCancel[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*15\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*16\s*;/);
   assert.match(appJs, /function\s+supportsThreadCancel\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]thread_cancel['"]\)/);
   assert.match(
@@ -1017,12 +1017,12 @@ process.exit(0);
   assert.equal(routeResult.resOk.ok, true, JSON.stringify(routeResult.resOk));
   assert.equal(routeResult.resOk.action, 'cancel');
   assert.equal(routeResult.resOk.canceled, true);
-  assert.equal(routeResult.resOk.serverInfo.apiRevision, 15);
+  assert.equal(routeResult.resOk.serverInfo.apiRevision, 16);
   assert.equal(routeResult.resOk.serverInfo.capabilities.includes('thread_cancel'), true);
   assert.equal(routeResult.resErr.ok, false);
   assert.equal(routeResult.resErr.action, 'cancel');
   assert.match(routeResult.resErr.error, /Project scope is required/);
-  assert.equal(routeResult.resErr.serverInfo.apiRevision, 15);
+  assert.equal(routeResult.resErr.serverInfo.apiRevision, 16);
 
   // 3. Frontend VM harness: button state, click vs Enter isolation, capability check, write safety, #thread-toast 3-way routing
   const i18nStart = appJs.indexOf('const I18N = {');
@@ -1158,7 +1158,7 @@ process.exit(0);
         alreadyIdle: false,
         locale: 'zh-CN',
         serverInfo: {
-          apiRevision: 15,
+          apiRevision: 16,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel'],
           versionDrifted: false,
         },
@@ -1329,7 +1329,7 @@ process.exit(0);
         ok: true,
         action: 'send',
         serverInfo: {
-          apiRevision: 15,
+          apiRevision: 16,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel', 'slash_commands'],
           versionDrifted: false,
         },
@@ -1368,7 +1368,7 @@ process.exit(0);
               alreadyIdle: false,
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 15,
+                apiRevision: 16,
                 capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel'],
                 versionDrifted: false,
               },
@@ -1416,7 +1416,7 @@ process.exit(0);
         ok: true,
         action: 'wrong_action',
         serverInfo: {
-          apiRevision: 15,
+          apiRevision: 16,
           capabilities: ['update_status', 'update_check', 'update_apply', 'thread_cancel'],
           versionDrifted: false,
         },
@@ -1491,7 +1491,7 @@ process.exit(0);
               alreadyIdle: false,
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 15,
+                apiRevision: 16,
                 capabilities: ['thread_cancel'],
                 versionDrifted: false,
               },
@@ -1552,7 +1552,7 @@ process.exit(0);
               alreadyIdle: false,
               locale: 'zh-CN',
               serverInfo: {
-                apiRevision: 15,
+                apiRevision: 16,
                 capabilities: ['thread_cancel'],
                 versionDrifted: false,
               },

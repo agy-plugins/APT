@@ -26,10 +26,12 @@ import {
   dispatchThread,
   executeDecisionAction,
   getEffectiveSettings,
+  getExternalCodexSessionDetail,
   getThreadMessages,
   initCoordinator,
   installCodexFromScope,
   listCoordinatorCandidates,
+  listExternalCodexSessions,
   listScopedSlashCommands,
   loadSettings,
   markThreadRead,
@@ -60,7 +62,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 15;
+const SERVER_API_REVISION = 16;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -82,6 +84,7 @@ const SERVER_CAPABILITIES = [
   'compact_state_payload',
   'batch_archive_worktrees',
   'codex_engine',
+  'external_codex_sessions',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -946,6 +949,61 @@ async function handleCodexInstall(data = {}) {
   }
 }
 app.api('/api/codex_install', handleCodexInstall, 'POST');
+
+async function handleExternalCodexSessions(data = {}) {
+  try {
+    const res = listExternalCodexSessions({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      refresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 500,
+      error: err?.message || 'Failed to discover external Codex sessions.',
+      sessions: [],
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_sessions', handleExternalCodexSessions, 'GET');
+
+async function handleExternalCodexSessionDetail(data = {}) {
+  try {
+    const res = getExternalCodexSessionDetail({
+      sessionId: data.sessionId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 500,
+      error: err?.message || 'Failed to load external Codex session detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_session_detail', handleExternalCodexSessionDetail, 'GET');
 
 async function handleWatchdogStatus(data = {}) {
   try {

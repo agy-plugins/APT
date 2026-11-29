@@ -237,7 +237,7 @@ test('v1.3.0 Batch 2 integration (#18+#19+#24+#25+#26+#28): sidecar /api/state p
     const out = JSON.parse(stdout.trim());
 
     // 1. Server API revision 14 & all Batch 1/2 capabilities exposed
-    assert.equal(out.beforeCompact.serverInfo?.apiRevision, 15);
+    assert.equal(out.beforeCompact.serverInfo?.apiRevision, 16);
     for (const cap of [
       'slash_commands',
       'version_drift_details',
@@ -302,7 +302,7 @@ test('v1.3.0 Batch 2 static contracts: bypassCache:true on #24/#26 write paths, 
   }
 
   const appSrc = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'app.js'), 'utf8');
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 15;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 16;/);
 
   for (const rel of [
     'lib/store.mjs',

@@ -172,6 +172,7 @@
         <div id="decisions-panel" class="decisions-panel" hidden></div>
 
         <div id="threads-cards"></div>
+        <div id="external-codex-section" class="ext-codex-section" hidden></div>
       </div>
 
       <!-- Tab 2: Library (Two-Tier Shared Project Memory & Active Git Worktrees) -->
@@ -296,6 +297,9 @@
       <div class="chat-hdr-right">
         <span id="chat-sandbox-badge" class="o2-sandbox-badge" hidden></span>
         <button type="button" id="btn-copy-codex-resume" class="row-act act-copy-resume" hidden></button>
+        <button type="button" id="btn-ext-detail-refresh" class="icon-ghost-btn" hidden title="Refresh external session" aria-label="Refresh external session">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
         <span id="chat-status-dot" class="sdot ok"></span>
         <button type="button" id="btn-chat-coord" class="row-act" hidden></button>
         <button type="button" id="btn-sync-coord" class="row-act"></button>
@@ -306,6 +310,8 @@
         </button>
       </div>
     </header>
+
+    <div id="ext-session-meta-bar" class="ext-session-meta-bar" hidden></div>
 
     <div id="thread-toast-bar" class="thread-toast-bar" hidden>
       <span id="thread-toast" class="toast" role="status" aria-live="polite"></span>
@@ -340,6 +346,7 @@
         </div>
       </div>
     </div>
+    <div id="ext-readonly-footer" class="ext-readonly-footer" hidden></div>
   </section>
 
   <!-- ==================== VIEW C: DEFAULT MODEL SETTINGS SLIDE-OVER ==================== -->

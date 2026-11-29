@@ -646,7 +646,7 @@ test('Issue #16 (4): archive modal cherry-pick pills, full I18N pipe/middle-dot 
     assert.equal(content.includes('\u00B7'), false, `${name} must contain zero U+00B7 middle dots`);
   }
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJsLf), false);
-  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 15;/);
+  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 16;/);
 
   // Semantic goal chips & light theme & tabular-nums
   assert.match(themeCss, /\.goal-stat-chip\.is-waiting\b/);

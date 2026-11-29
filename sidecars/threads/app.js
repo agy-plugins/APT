@@ -4,7 +4,7 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 15;
+  const EXPECTED_SERVER_API_REVISION = 16;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
   const THREAD_HISTORY_PAGE_SIZE = 40;
@@ -873,6 +873,27 @@
       codexSandboxTitle: (mode) => `Codex sandbox policy: ${mode}`,
       slashCodexEmptyHint:
         'No Codex-compatible workspace skills matched (host IDE commands hidden).',
+      extCodexSecTitle: 'External Native Codex Sessions',
+      extCodexReadOnlyBadge: 'Read-only',
+      extCodexExternalBadge: 'External Codex',
+      extCodexOriginRepo: 'Main Repo',
+      extCodexOriginWorktree: 'Worktree',
+      extCodexPreviewBtn: 'Preview',
+      extCodexRefreshBtn: 'Refresh',
+      extCodexRefreshTip: 'Scan external ~/.codex/sessions for this project',
+      extCodexToggleTip: 'Expand or collapse external native Codex sessions',
+      extCodexLoading: 'Scanning external Codex sessions…',
+      extCodexEmpty: 'No external native Codex sessions found for this project.',
+      extCodexLoadErr: 'Failed to scan external Codex sessions',
+      extCodexRetryBtn: 'Retry',
+      extCodexMetaReadOnlyNotice:
+        'Read-only preview of an external native Codex CLI session (no execution or edits)',
+      extCodexFooterNotice:
+        'Read-only mode — copy the codex resume command above to continue in terminal.',
+      extCodexTruncatedHint: (shownMb, totalMb) =>
+        `Head + latest ~${shownMb}MB of ${totalMb}MB log`,
+      extCodexRefreshDetailTip: 'Reload external session timeline',
+      extCodexCopyPathBtn: 'Path',
     },
 
     'zh-CN': {
@@ -1686,6 +1707,27 @@
       codexResumeMissingToast: '尚无 Codex 会话 ID，请先重试或完成首轮启动',
       codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
       slashCodexEmptyHint: '未匹配到 Codex 可用的项目技能（已过滤宿主专用命令）',
+      extCodexSecTitle: '外部原生 Codex 会话',
+      extCodexReadOnlyBadge: '只读',
+      extCodexExternalBadge: '外部 Codex',
+      extCodexOriginRepo: '主仓',
+      extCodexOriginWorktree: 'Worktree',
+      extCodexPreviewBtn: '只读预览',
+      extCodexRefreshBtn: '刷新',
+      extCodexRefreshTip: '扫描当前项目的外部 ~/.codex/sessions 会话',
+      extCodexToggleTip: '展开或收起外部原生 Codex 会话',
+      extCodexLoading: '正在扫描外部 Codex 会话…',
+      extCodexEmpty: '当前项目暂无未托管的外部原生 Codex 会话。',
+      extCodexLoadErr: '扫描外部 Codex 会话失败',
+      extCodexRetryBtn: '重试',
+      extCodexMetaReadOnlyNotice:
+        '外部原生 Codex CLI 会话只读预览（不触发执行、不修改任何状态）',
+      extCodexFooterNotice:
+        '只读模式 — 如需继续对话，请复制上方 codex resume 命令在终端恢复。',
+      extCodexTruncatedHint: (shownMb, totalMb) =>
+        `仅展示首尾约 ${shownMb}MB（总大小 ${totalMb}MB）`,
+      extCodexRefreshDetailTip: '刷新该外部会话的只读时间线',
+      extCodexCopyPathBtn: '目录',
     },
 
     'zh-TW': {
@@ -2499,6 +2541,27 @@
       codexResumeMissingToast: '尚無 Codex 會話 ID，請先重試或完成首輪啟動',
       codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
       slashCodexEmptyHint: '未匹配到 Codex 可用的專案技能（已過濾宿主專用指令）',
+      extCodexSecTitle: '外部原生 Codex 會話',
+      extCodexReadOnlyBadge: '唯讀',
+      extCodexExternalBadge: '外部 Codex',
+      extCodexOriginRepo: '主倉',
+      extCodexOriginWorktree: 'Worktree',
+      extCodexPreviewBtn: '唯讀預覽',
+      extCodexRefreshBtn: '重新整理',
+      extCodexRefreshTip: '掃描目前專案的外部 ~/.codex/sessions 會話',
+      extCodexToggleTip: '展開或收起外部原生 Codex 會話',
+      extCodexLoading: '正在掃描外部 Codex 會話…',
+      extCodexEmpty: '目前專案尚無未託管的外部原生 Codex 會話。',
+      extCodexLoadErr: '掃描外部 Codex 會話失敗',
+      extCodexRetryBtn: '重試',
+      extCodexMetaReadOnlyNotice:
+        '外部原生 Codex CLI 會話唯讀預覽（不觸發執行、不修改任何狀態）',
+      extCodexFooterNotice:
+        '唯讀模式 — 如需繼續對話，請複製上方 codex resume 指令於終端機恢復。',
+      extCodexTruncatedHint: (shownMb, totalMb) =>
+        `僅顯示首尾約 ${shownMb}MB（總大小 ${totalMb}MB）`,
+      extCodexRefreshDetailTip: '重新整理此外部會話的唯讀時間線',
+      extCodexCopyPathBtn: '目錄',
     },
   };
 
@@ -2528,6 +2591,8 @@
     popout:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
     eye: '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    refresh:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
     close: '<svg class="ico ico-xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
@@ -2686,6 +2751,19 @@
   let codexDirtyByUser = false;
   let codexDraftSandbox = 'workspace-write'; // 'follow' | 'workspace-write' | 'danger-full-access'
   let codexToastTimer = null;
+  let externalCodexExpanded = false;
+  let externalCodexLoading = false;
+  let externalCodexLoaded = false;
+  let externalCodexError = '';
+  let externalCodexSessions = [];
+  let externalCodexScopeKey = '';
+  let externalCodexReqSeq = 0;
+  let externalCodexAbortController = null;
+  let lastExternalCodexRenderKey = '';
+  let openExternalCodexSessionId = '';
+  let openExternalCodexSessionObj = null;
+  let openExternalCodexReqSeq = 0;
+  let openExternalCodexAbortController = null;
 
   // ---------- DOM References ----------
   const elBoardScreen = document.getElementById('board-screen');
@@ -2854,6 +2932,13 @@
   const elMemTopicsCount = document.getElementById('mem-topics-count');
   const elBtnMemNewTopic = document.getElementById('btn-mem-new-topic');
   const elMemTopicsList = document.getElementById('mem-topics-list');
+  const elExternalCodexSection = document.getElementById('external-codex-section');
+  const elExtSessionMetaBar = document.getElementById('ext-session-meta-bar');
+  const elComposerWrap =
+    (typeof document.querySelector === 'function' && document.querySelector('.composer-wrap')) ||
+    document.getElementById('composer-wrap');
+  const elExtReadonlyFooter = document.getElementById('ext-readonly-footer');
+  const elBtnExtDetailRefresh = document.getElementById('btn-ext-detail-refresh');
 
   const esc = (s) =>
     String(s || '').replace(
@@ -3011,8 +3096,14 @@
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: true });
     }
-    if (openThreadId) {
+    if (typeof openThreadId !== 'undefined' && openThreadId) {
       closeThreadDrawer({ refresh: false });
+    }
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
+    }
+    if (typeof resetExternalCodexState === 'function') {
+      resetExternalCodexState({ closePreview: false });
     }
     if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
       closePtModal(true);
@@ -3050,8 +3141,11 @@
         if (typeof resetSlashComposerState === 'function') {
           resetSlashComposerState({ resetCatalog: true });
         }
-        if (openThreadId) {
+        if (openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) {
           closeThreadDrawer({ refresh: false });
+        }
+        if (typeof resetExternalCodexState === 'function') {
+          resetExternalCodexState({ closePreview: false });
         }
         if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
           closePtModal(true);
@@ -3279,6 +3373,11 @@
   }
 
   function syncSendButtonState() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof elChatInput !== 'undefined' && elChatInput) elChatInput.disabled = true;
+      if (typeof elSendBtn !== 'undefined' && elSendBtn) elSendBtn.disabled = true;
+      return;
+    }
     const hasText = elChatInput.value.trim().length > 0;
     const isRunning = Boolean(
       openThreadObj &&
@@ -3449,12 +3548,24 @@
 
     if (changed) {
       if (lastSnap) renderBoard(lastSnap);
-      if (openThreadObj) renderThreadHeader(openThreadObj);
+      if (
+        typeof openExternalCodexSessionObj !== 'undefined' &&
+        openExternalCodexSessionObj &&
+        typeof renderExternalCodexHeader === 'function'
+      ) {
+        renderExternalCodexHeader(openExternalCodexSessionObj);
+      } else if (openThreadObj) {
+        renderThreadHeader(openThreadObj);
+      }
       if (modelMenuOpen) renderModelMenu();
       if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
       if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
       if (slashMenuOpen && typeof renderSlashMenu === 'function') renderSlashMenu();
-      if (openThreadId && Array.isArray(lastRenderedItems)) {
+      if (
+        (openThreadId ||
+          (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) &&
+        Array.isArray(lastRenderedItems)
+      ) {
         renderThreadItems(lastRenderedItems, false);
       }
       if (boardToastState.text) renderBoardToast('board');
@@ -5708,6 +5819,13 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('codex_engine');
   }
 
+  function supportsExternalCodexSessions() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('external_codex_sessions')
+    );
+  }
+
   function isCodexThread(th) {
     return Boolean(
       th &&
@@ -5741,6 +5859,7 @@
     const prevCompactCap = supportsCompactStatePayload();
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
     const prevCodexCap = supportsCodexEngine();
+    const prevExtCodexCap = supportsExternalCodexSessions();
 
     if (info) {
       lastServerInfoSnapshot = info;
@@ -5974,6 +6093,12 @@
       }
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
         loadCodexProbe(false);
+      }
+    }
+    if (supportsExternalCodexSessions() !== prevExtCodexCap) {
+      if (typeof lastExternalCodexRenderKey !== 'undefined') lastExternalCodexRenderKey = '';
+      if (typeof renderExternalCodexSection === 'function') {
+        renderExternalCodexSection(lastSnap);
       }
     }
   }
@@ -7803,6 +7928,614 @@
     `;
   }
 
+  function resetExternalCodexState({ closePreview = true } = {}) {
+    externalCodexReqSeq += 1;
+    if (externalCodexAbortController) {
+      try {
+        externalCodexAbortController.abort();
+      } catch {
+        // Ignore abort error
+      }
+      externalCodexAbortController = null;
+    }
+    externalCodexExpanded = false;
+    externalCodexLoading = false;
+    externalCodexLoaded = false;
+    externalCodexError = '';
+    externalCodexSessions = [];
+    externalCodexScopeKey = '';
+    lastExternalCodexRenderKey = '';
+    if (closePreview && typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof closeThreadDrawer === 'function') {
+        closeThreadDrawer({ refresh: false });
+      }
+    }
+    if (typeof renderExternalCodexSection === 'function') {
+      renderExternalCodexSection(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    }
+  }
+
+  function renderExternalCodexCard(sess) {
+    const t = L();
+    const rawSid = String(sess?.sessionId || '').trim();
+    const sid = (
+      typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+        ? SAFE_CODEX_SESSION_ID_RE
+        : /^[a-zA-Z0-9_-]{8,128}$/
+    ).test(rawSid)
+      ? rawSid
+      : '';
+    const shortSid = sid ? sid.slice(0, 8) : '';
+    const titleText = String(sess?.title || shortSid || 'Codex').trim();
+    const isWt = String(sess?.matchedVia || '') === 'worktree';
+    const originLabel = isWt ? t.extCodexOriginWorktree : t.extCodexOriginRepo;
+    const ago = relTime(sess?.updatedAt || sess?.createdAt || '');
+    const branchHtml = sess?.branch
+      ? `<span class="ext-codex-branch-pill" title="${esc(sess.branch)}">${ICONS.branch}<span>${esc(sess.branch)}</span></span>`
+      : '';
+    const modelHtml = sess?.model
+      ? `<span class="o2-wchip" title="${esc(sess.model)}">${esc(formatModelDisplay(sess.model))}</span>`
+      : '';
+    const resumeTip =
+      typeof t.codexResumeBtnTip === 'function'
+        ? t.codexResumeBtnTip(sid)
+        : sid
+          ? `codex resume ${sid}`
+          : '';
+    const cwdText = String(sess?.cwd || '').trim();
+    const cwdHtml = cwdText
+      ? `<span class="ext-codex-cwd" title="${esc(cwdText)}">${esc(cwdText)}</span>`
+      : '';
+
+    return `
+      <div class="ext-codex-card" data-ext-sid="${esc(sid)}">
+        <div class="ext-codex-card-top">
+          <button type="button" class="ext-codex-card-title-btn" data-action="ext-preview" data-sid="${esc(sid)}" title="${esc(titleText)}">${esc(titleText)}</button>
+          <div class="ext-codex-card-badges">
+            <span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge)}</span>
+            <span class="ext-codex-badge">${esc(t.extCodexExternalBadge)}</span>
+          </div>
+        </div>
+        <div class="ext-codex-meta-row">
+          <span class="ext-origin-badge${isWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>
+          ${branchHtml}
+          ${shortSid ? `<span class="ext-codex-sid-pill" title="${esc(sid)}">${esc(shortSid)}</span>` : ''}
+          ${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}
+          ${cwdHtml}
+        </div>
+        <div class="ext-codex-actions">
+          <button type="button" class="row-act act-primary" data-action="ext-preview" data-sid="${esc(sid)}">${esc(t.extCodexPreviewBtn)}</button>
+          <button type="button" class="row-act act-copy-resume" data-action="ext-copy-resume" data-sid="${esc(sid)}" title="${esc(resumeTip)}"${sid ? '' : ' disabled'}>${ICONS.copy}<span>${esc(t.codexResumeBtn)}</span></button>
+          ${cwdText ? `<button type="button" class="row-act" data-action="ext-copy-cwd" data-cwd="${esc(cwdText)}">${esc(t.extCodexCopyPathBtn)}</button>` : ''}
+          <span class="spacer"></span>
+          ${modelHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderExternalCodexSection(snap = lastSnap) {
+    const elSec =
+      (typeof elExternalCodexSection !== 'undefined' && elExternalCodexSection) ||
+      document.getElementById('external-codex-section');
+    if (!elSec) return;
+    const supported =
+      typeof supportsExternalCodexSessions === 'function' && supportsExternalCodexSessions();
+    const hasWorkspaceScope = Boolean(
+      snap &&
+        snap.scopeKey &&
+        (snap.scopeKind === 'workspace' || Boolean(String(snap.workspacePath || '').trim())),
+    );
+    if (!supported || !hasWorkspaceScope) {
+      elSec.hidden = true;
+      if (elSec.innerHTML) elSec.innerHTML = '';
+      lastExternalCodexRenderKey = '';
+      return;
+    }
+
+    elSec.hidden = false;
+    elSec.classList?.toggle?.('is-expanded', Boolean(externalCodexExpanded));
+    const t = L();
+    const timeBucket = externalCodexExpanded && externalCodexSessions.length
+      ? Math.floor(Date.now() / 30_000)
+      : 0;
+    const renderKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: String(snap.scopeKey || ''),
+      expanded: externalCodexExpanded,
+      loading: externalCodexLoading,
+      loaded: externalCodexLoaded,
+      error: externalCodexError,
+      timeBucket,
+      sessions: externalCodexExpanded ? externalCodexSessions : externalCodexSessions.length,
+    });
+    if (renderKey === lastExternalCodexRenderKey) return;
+    lastExternalCodexRenderKey = renderKey;
+
+    const countHtml = externalCodexLoaded
+      ? `<span class="ext-codex-count tabular">${externalCodexSessions.length}</span>`
+      : '';
+
+    let bodyHtml = '';
+    if (externalCodexExpanded) {
+      if (externalCodexLoading) {
+        bodyHtml = `<div class="ext-codex-state">${esc(t.extCodexLoading)}</div>`;
+      } else if (externalCodexError) {
+        bodyHtml = `
+          <div class="ext-codex-state is-err" role="alert">
+            <span>${esc(externalCodexError)}</span>
+            <button type="button" class="row-act" data-action="ext-retry">${esc(t.extCodexRetryBtn)}</button>
+          </div>
+        `;
+      } else if (!externalCodexSessions.length) {
+        bodyHtml = `<div class="ext-codex-state">${esc(t.extCodexEmpty)}</div>`;
+      } else {
+        bodyHtml = `<div class="ext-codex-list">${externalCodexSessions.map(renderExternalCodexCard).join('')}</div>`;
+      }
+    }
+
+    elSec.innerHTML = `
+      <div class="ext-codex-hdr">
+        <button type="button" id="btn-ext-codex-toggle" class="ext-codex-toggle" aria-expanded="${externalCodexExpanded ? 'true' : 'false'}" title="${esc(t.extCodexToggleTip)}">
+          <span class="ext-codex-toggle-chev" aria-hidden="true">${ICONS.chevronRight}</span>
+          <span class="ext-codex-title-text">${esc(t.extCodexSecTitle)}</span>
+          ${countHtml}
+          <span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge)}</span>
+        </button>
+        <div class="ext-codex-hdr-actions">
+          <button type="button" id="btn-ext-codex-refresh" class="row-act ext-codex-refresh-btn" title="${esc(t.extCodexRefreshTip)}"${externalCodexLoading ? ' disabled' : ''}>
+            ${ICONS.refresh}
+            <span>${esc(t.extCodexRefreshBtn)}</span>
+          </button>
+        </div>
+      </div>
+      ${bodyHtml}
+    `;
+
+    const toggleBtn = elSec.querySelector?.('#btn-ext-codex-toggle');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        externalCodexExpanded = !externalCodexExpanded;
+        if (externalCodexExpanded) {
+          const curScope = String(lastSnap?.scopeKey || '');
+          if (!externalCodexLoaded || (curScope && curScope !== externalCodexScopeKey)) {
+            loadExternalCodexSessions({ forceRefresh: false });
+            return;
+          }
+        }
+        renderExternalCodexSection(lastSnap);
+      });
+    }
+
+    const refreshBtn = elSec.querySelector?.('#btn-ext-codex-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        externalCodexExpanded = true;
+        loadExternalCodexSessions({ forceRefresh: true });
+      });
+    }
+
+    const retryBtn = elSec.querySelector?.('button[data-action="ext-retry"]');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        loadExternalCodexSessions({ forceRefresh: true });
+      });
+    }
+
+    elSec.querySelectorAll?.('button[data-action="ext-preview"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sid = String(btn.dataset?.sid || '').trim();
+        if (sid && typeof openExternalCodexSessionDrawer === 'function') {
+          openExternalCodexSessionDrawer(sid);
+        }
+      });
+    });
+
+    elSec.querySelectorAll?.('button[data-action="ext-copy-resume"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sid = String(btn.dataset?.sid || '').trim();
+        const lt = L();
+        const validRe =
+          typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+            ? SAFE_CODEX_SESSION_ID_RE
+            : /^[a-zA-Z0-9_-]{8,128}$/;
+        if (!validRe.test(sid)) {
+          if (typeof flashToast === 'function') {
+            flashToast(lt.codexResumeMissingToast, 'warn', 3000);
+          }
+          return;
+        }
+        copyText(`codex resume ${sid}`, lt.codexResumeCopiedToast);
+      });
+    });
+
+    elSec.querySelectorAll?.('button[data-action="ext-copy-cwd"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cwd = String(btn.dataset?.cwd || '').trim();
+        if (cwd) copyText(cwd, L().copiedPath);
+      });
+    });
+  }
+
+  async function loadExternalCodexSessions({ forceRefresh = false } = {}) {
+    if (typeof supportsExternalCodexSessions !== 'function' || !supportsExternalCodexSessions()) {
+      return;
+    }
+    if (externalCodexAbortController) {
+      try {
+        externalCodexAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      externalCodexAbortController = null;
+    }
+    const reqSeq = ++externalCodexReqSeq;
+    const reqEpoch = scopeEpoch;
+    const reqScopeKey = String(lastSnap?.scopeKey || '');
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    externalCodexAbortController = controller;
+    externalCodexLoading = true;
+    externalCodexError = '';
+    renderExternalCodexSection(lastSnap);
+
+    try {
+      const qs = new URLSearchParams(
+        buildScopePayload({
+          refresh: forceRefresh ? '1' : '0',
+        }),
+      );
+      const { data } = await fetchJsonWithTimeout(
+        `/api/external_codex_sessions?${qs}`,
+        { method: 'GET' },
+        {
+          timeoutMs: API_READ_TIMEOUT_MS,
+          signal: controller ? controller.signal : null,
+        },
+      );
+      if (reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) return;
+      if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
+      }
+      if (!data || data.ok === false) {
+        externalCodexError = String(data?.error || L().extCodexLoadErr);
+      } else {
+        externalCodexSessions = Array.isArray(data.sessions) ? data.sessions : [];
+        externalCodexLoaded = true;
+        externalCodexScopeKey = String(data.scopeKey || reqScopeKey);
+        externalCodexError = '';
+      }
+    } catch (err) {
+      if (err?.code === 'aborted' || reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) {
+        return;
+      }
+      externalCodexError = String(err?.message || L().extCodexLoadErr);
+    } finally {
+      if (reqSeq === externalCodexReqSeq) {
+        externalCodexLoading = false;
+        if (externalCodexAbortController === controller) {
+          externalCodexAbortController = null;
+        }
+        if (reqEpoch === scopeEpoch) {
+          renderExternalCodexSection(lastSnap);
+        }
+      }
+    }
+  }
+
+  function abortOpenExternalCodexRequest() {
+    openExternalCodexReqSeq += 1;
+    if (openExternalCodexAbortController) {
+      try {
+        openExternalCodexAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      openExternalCodexAbortController = null;
+    }
+  }
+
+  function applyExternalReadOnlyUiState(isExt) {
+    const ext = Boolean(isExt);
+    const t = L();
+    if (typeof elComposerWrap !== 'undefined' && elComposerWrap) {
+      elComposerWrap.hidden = ext;
+    }
+    if (typeof elChatInput !== 'undefined' && elChatInput) {
+      elChatInput.disabled = ext;
+    }
+    if (typeof elSendBtn !== 'undefined' && elSendBtn && ext) {
+      elSendBtn.disabled = true;
+    }
+    if (typeof elExtReadonlyFooter !== 'undefined' && elExtReadonlyFooter) {
+      if (ext) {
+        const notice = t.extCodexFooterNotice || 'Read-only preview';
+        elExtReadonlyFooter.innerHTML = `<span class="ext-readonly-footer-msg" title="${esc(notice)}">${esc(notice)}</span>`;
+        elExtReadonlyFooter.hidden = false;
+      } else {
+        elExtReadonlyFooter.hidden = true;
+        elExtReadonlyFooter.innerHTML = '';
+      }
+    }
+    if (typeof elExtSessionMetaBar !== 'undefined' && elExtSessionMetaBar && !ext) {
+      elExtSessionMetaBar.hidden = true;
+      elExtSessionMetaBar.innerHTML = '';
+    }
+    const toggleHidden = (id, hidden) => {
+      const node = typeof document !== 'undefined' ? document.getElementById(id) : null;
+      if (node) node.hidden = hidden;
+    };
+    if (ext) {
+      toggleHidden('btn-sync-coord', true);
+      toggleHidden('btn-chat-coord', true);
+      toggleHidden('btn-archive-cur', true);
+      toggleHidden('btn-clean-wt-cur', true);
+      toggleHidden('btn-popout-cur', true);
+      toggleHidden('chat-status-dot', true);
+      toggleHidden('chat-sandbox-badge', true);
+      if (typeof elLiveBar !== 'undefined' && elLiveBar) elLiveBar.hidden = true;
+      if (typeof elBtnExtDetailRefresh !== 'undefined' && elBtnExtDetailRefresh) {
+        elBtnExtDetailRefresh.hidden = false;
+        const tip = t.extCodexRefreshDetailTip || t.extCodexRefreshTip || 'Refresh';
+        elBtnExtDetailRefresh.title = tip;
+        elBtnExtDetailRefresh.setAttribute?.('aria-label', tip);
+      }
+    } else {
+      toggleHidden('btn-sync-coord', false);
+      toggleHidden('chat-status-dot', false);
+      if (typeof elBtnExtDetailRefresh !== 'undefined' && elBtnExtDetailRefresh) {
+        elBtnExtDetailRefresh.hidden = true;
+      }
+    }
+  }
+
+  function renderExternalCodexHeader(sess) {
+    const t = L();
+    if (!sess || typeof sess !== 'object') return;
+    openExternalCodexSessionObj = sess;
+    openThreadObj = null;
+    applyExternalReadOnlyUiState(true);
+
+    const sidRe =
+      typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+        ? SAFE_CODEX_SESSION_ID_RE
+        : /^[a-zA-Z0-9_-]{8,128}$/;
+    const rawSid = String(sess.sessionId || openExternalCodexSessionId || '').trim();
+    const safeSid = sidRe.test(rawSid) ? rawSid : '';
+
+    const chatTidEl = document.getElementById('chat-tid');
+    if (chatTidEl) {
+      chatTidEl.textContent = t.extCodexReadOnlyBadge || 'Read-only';
+      chatTidEl.title = safeSid
+        ? `${t.extCodexExternalBadge || 'External Codex'} - ${safeSid}`
+        : t.extCodexExternalBadge || 'External Codex';
+      if (chatTidEl.dataset) chatTidEl.dataset.threadId = '';
+    }
+
+    const titleEl = document.getElementById('chat-title-text');
+    const titleStr = String(sess.title || safeSid || t.extCodexExternalBadge || '').trim();
+    if (titleEl) {
+      titleEl.textContent = titleStr;
+      titleEl.title = titleStr;
+    }
+
+    const hdrEngineBadge = document.getElementById('chat-engine-badge');
+    if (hdrEngineBadge) {
+      hdrEngineBadge.hidden = false;
+      hdrEngineBadge.textContent = t.extCodexExternalBadge || 'External Codex';
+      hdrEngineBadge.title = sess.cwd || t.extCodexExternalBadge || '';
+    }
+
+    const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
+    if (hdrCopyResumeBtn) {
+      hdrCopyResumeBtn.hidden = false;
+      hdrCopyResumeBtn.disabled = !safeSid;
+      if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = safeSid;
+      hdrCopyResumeBtn.title =
+        typeof t.codexResumeBtnTip === 'function'
+          ? t.codexResumeBtnTip(safeSid)
+          : safeSid
+            ? `codex resume ${safeSid}`
+            : '';
+      hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.codexResumeBtn || 'Copy resume')}</span>`;
+    }
+
+    if (typeof elExtSessionMetaBar !== 'undefined' && elExtSessionMetaBar) {
+      const originIsWt = sess.matchedVia === 'worktree';
+      const originLabel = originIsWt
+        ? t.extCodexOriginWorktree || 'Worktree'
+        : t.extCodexOriginRepo || 'Main Repo';
+      const branchPill = sess.branch
+        ? `<span class="ext-codex-branch-pill" title="${esc(sess.branch)}">${esc(sess.branch)}</span>`
+        : '';
+      const cwdStr = String(sess.cwd || '').trim();
+      const cwdHtml = cwdStr
+        ? `<span class="ext-session-meta-cwd" title="${esc(cwdStr)}">${esc(cwdStr)}</span>`
+        : '';
+      let truncHtml = '';
+      if (sess.truncated) {
+        const totalMb = Math.max(0.1, Number(((Number(sess.fileSize) || 0) / (1024 * 1024)).toFixed(1)));
+        const shownMb = Math.min(totalMb, 4);
+        const truncText =
+          typeof t.extCodexTruncatedHint === 'function'
+            ? t.extCodexTruncatedHint(shownMb, totalMb)
+            : `${shownMb}MB / ${totalMb}MB`;
+        truncHtml = `<span class="ext-session-meta-trunc">${esc(truncText)}</span>`;
+      }
+      const pathBtnHtml = cwdStr
+        ? `<button type="button" class="row-act" data-action="copy-ext-meta-path" title="${esc(cwdStr)}">${ICONS.copy}<span>${esc(t.extCodexCopyPathBtn || 'Path')}</span></button>`
+        : '';
+      elExtSessionMetaBar.innerHTML = `<span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge || 'Read-only')}</span><span class="ext-origin-badge${originIsWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>${branchPill}${cwdHtml}${truncHtml}${pathBtnHtml}<span class="ext-session-meta-notice">${esc(t.extCodexMetaReadOnlyNotice || '')}</span>`;
+      elExtSessionMetaBar.hidden = false;
+      if (typeof elExtSessionMetaBar.querySelector === 'function') {
+        const pathBtn = elExtSessionMetaBar.querySelector('[data-action="copy-ext-meta-path"]');
+        if (pathBtn && typeof pathBtn.addEventListener === 'function') {
+          pathBtn.addEventListener('click', () => {
+            if (cwdStr) copyText(cwdStr, t.copiedToast);
+          });
+        }
+      }
+    }
+  }
+
+  async function openExternalCodexSessionDrawer(sessionId) {
+    const sidRe =
+      typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+        ? SAFE_CODEX_SESSION_ID_RE
+        : /^[a-zA-Z0-9_-]{8,128}$/;
+    const sid = String(sessionId || '').trim();
+    if (!sidRe.test(sid)) return;
+    if (typeof supportsExternalCodexSessions === 'function' && !supportsExternalCodexSessions()) {
+      return;
+    }
+
+    abortOpenThreadRequest();
+    abortOpenExternalCodexRequest();
+    closeModelMenu({ restoreHeader: false });
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: false });
+    }
+    clearToast({ target: 'board', onlyTone: 'err' });
+    clearToast({ target: 'thread' });
+    settingsScreenOpen = false;
+    if (elSettingsScreen) elSettingsScreen.hidden = true;
+    boardScrollTop = elBoardBody ? elBoardBody.scrollTop : 0;
+
+    openThreadId = '';
+    openThreadObj = null;
+    openThreadEpochRetryCount = 0;
+    openExternalCodexSessionId = sid;
+    lastThreadStamp = '';
+    lastRenderedItems = null;
+    openTraceIds.clear();
+    closedLiveTraceIds.clear();
+    openSubDetailIds.clear();
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof threadVisibleCount !== 'undefined') {
+      threadVisibleCount =
+        typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    }
+    briefExpanded = false;
+
+    const preview =
+      Array.isArray(externalCodexSessions)
+        ? externalCodexSessions.find((s) => s && s.sessionId === sid) || null
+        : null;
+    renderExternalCodexHeader(
+      preview || {
+        sessionId: sid,
+        title: sid,
+        matchedVia: 'repo',
+        cwd: '',
+        branch: '',
+      },
+    );
+
+    if (lastSnap && Array.isArray(lastSnap.threads)) {
+      const otherRunning = lastSnap.threads.filter((x) => !x.archived && x.bucket === 'working').length;
+      const otherBadge = document.getElementById('other-running-badge');
+      if (otherBadge) otherBadge.textContent = otherRunning > 0 ? `${otherRunning}` : '';
+    }
+
+    elBoardScreen.hidden = true;
+    elThreadScreen.classList.remove('screen-slide');
+    elThreadScreen.hidden = false;
+    void elThreadScreen.offsetWidth;
+    elThreadScreen.classList.add('screen-slide');
+
+    elChatStream.innerHTML = renderSkeletonLoader();
+    await refreshOpenExternalCodexSession({ forceBottom: true });
+  }
+
+  async function refreshOpenExternalCodexSession({ forceBottom = false } = {}) {
+    const sid = String(openExternalCodexSessionId || '').trim();
+    if (!sid) return;
+    if (typeof supportsExternalCodexSessions === 'function' && !supportsExternalCodexSessions()) {
+      return;
+    }
+    if (openExternalCodexAbortController) {
+      try {
+        openExternalCodexAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    }
+    const reqSeq = ++openExternalCodexReqSeq;
+    const reqEpoch = scopeEpoch;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    openExternalCodexAbortController = controller;
+    if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = true;
+
+    try {
+      const qs = new URLSearchParams(
+        buildScopePayload({
+          sessionId: sid,
+        }),
+      );
+      const url = `/api/external_codex_session_detail?${qs}`;
+      const { data } = await fetchJsonWithTimeout(
+        url,
+        { method: 'GET' },
+        {
+          timeoutMs: API_READ_TIMEOUT_MS,
+          signal: controller ? controller.signal : null,
+        },
+      );
+      if (reqSeq !== openExternalCodexReqSeq || reqEpoch !== scopeEpoch || openExternalCodexSessionId !== sid) {
+        return;
+      }
+      if (!data || typeof data !== 'object') {
+        if (lastRenderedItems === null) {
+          renderThreadLoadError(L().apiInvalidJsonErr);
+        }
+        return;
+      }
+      if (data.locale) applyLocale(data.locale);
+      if (!data.ok) {
+        renderThreadLoadError(data.error || L().extCodexLoadErr || L().threadLoadErrFallback);
+        return;
+      }
+      if (typeof clearExpiredToastOnRecovery === 'function') {
+        clearExpiredToastOnRecovery({ prevLiveOk: true });
+      }
+      if (data.session) {
+        renderExternalCodexHeader(data.session);
+      }
+      if (Array.isArray(data.items)) {
+        lastThreadStamp = data.stamp || '';
+        renderThreadItems(data.items, forceBottom);
+      } else if (lastRenderedItems === null) {
+        lastThreadStamp = '';
+        renderThreadLoadError(L().extCodexLoadErr || L().threadLoadErrFallback);
+      }
+    } catch (err) {
+      if (
+        err?.code === 'aborted' ||
+        reqSeq !== openExternalCodexReqSeq ||
+        reqEpoch !== scopeEpoch ||
+        openExternalCodexSessionId !== sid
+      ) {
+        return;
+      }
+      if (lastRenderedItems === null) {
+        renderThreadLoadError(err?.message || L().extCodexLoadErr || L().threadLoadErrFallback);
+      } else {
+        flashToast(err?.message || L().extCodexLoadErr || L().threadLoadErrFallback, 'err', 4200);
+      }
+    } finally {
+      if (reqSeq === openExternalCodexReqSeq && openExternalCodexAbortController === controller) {
+        openExternalCodexAbortController = null;
+      }
+      if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = false;
+    }
+  }
+
   function bindOverviewEvents(container) {
     const batchArchBtn = container.querySelector('#btn-batch-archive-worktrees');
     if (batchArchBtn) {
@@ -8609,6 +9342,9 @@
     if (typeof memorySnapshot !== 'undefined' && memorySnapshot && typeof renderMemoryTopicsList === 'function') {
       renderMemoryTopicsList();
     }
+    if (typeof renderExternalCodexSection === 'function') {
+      renderExternalCodexSection(snap);
+    }
   }
 
   // ---------- 1:1 Native Main Chat Matched Inline Thread Screen ----------
@@ -8653,6 +9389,15 @@
         : null;
     if (retryBtn) {
       retryBtn.addEventListener('click', () => {
+        if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+          lastThreadStamp = '';
+          lastRenderedItems = null;
+          elChatStream.innerHTML = renderSkeletonLoader();
+          if (typeof refreshOpenExternalCodexSession === 'function') {
+            refreshOpenExternalCodexSession();
+          }
+          return;
+        }
         if (!openThreadId) return;
         openThreadEpochRetryCount = 0;
         lastThreadStamp = '';
@@ -10234,8 +10979,14 @@
 
   function openSettingsScreen() {
     if (!elSettingsScreen) return;
-    if (openThreadId) {
+    if (typeof openThreadId !== 'undefined' && openThreadId) {
       closeThreadDrawer({ refresh: false });
+    }
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
+    }
+    if (typeof resetExternalCodexState === 'function') {
+      resetExternalCodexState({ closePreview: false });
     }
     closeModelMenu({ restoreHeader: false });
     clearToast({ target: 'board' });
@@ -11251,6 +12002,7 @@
   }
 
   function openModelMenu() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadObj || openThreadObj.archived) return;
     if (typeof closeSlashMenu === 'function') closeSlashMenu();
     clearModelSubmenuTimers();
@@ -11312,6 +12064,9 @@
 
   function renderThreadHeader(th) {
     const t = L();
+    if (typeof applyExternalReadOnlyUiState === 'function') {
+      applyExternalReadOnlyUiState(false);
+    }
     openThreadObj = th;
     const chatTidEl = document.getElementById('chat-tid');
     const rawLocalId = String(th.localId || th.displayId || '').trim();
@@ -11882,6 +12637,16 @@
 
   async function openThreadDrawer(threadId) {
     if (!threadId) return;
+    if (typeof abortOpenExternalCodexRequest === 'function') {
+      abortOpenExternalCodexRequest();
+    }
+    if (typeof openExternalCodexSessionId !== 'undefined') {
+      openExternalCodexSessionId = '';
+      openExternalCodexSessionObj = null;
+    }
+    if (typeof applyExternalReadOnlyUiState === 'function') {
+      applyExternalReadOnlyUiState(false);
+    }
     abortOpenThreadRequest();
     closeModelMenu({ restoreHeader: false });
     if (typeof resetSlashComposerState === 'function') {
@@ -11982,6 +12747,9 @@
 
   function closeThreadDrawer({ refresh = true } = {}) {
     abortOpenThreadRequest();
+    if (typeof abortOpenExternalCodexRequest === 'function') {
+      abortOpenExternalCodexRequest();
+    }
     closeModelMenu({ restoreHeader: false });
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
@@ -11990,6 +12758,13 @@
     clearToast({ target: 'thread' });
     openThreadId = '';
     openThreadObj = null;
+    if (typeof openExternalCodexSessionId !== 'undefined') {
+      openExternalCodexSessionId = '';
+      openExternalCodexSessionObj = null;
+    }
+    if (typeof applyExternalReadOnlyUiState === 'function') {
+      applyExternalReadOnlyUiState(false);
+    }
     openThreadEpochRetryCount = 0;
     lastThreadStamp = '';
     lastRenderedItems = null;
@@ -12128,6 +12903,7 @@
   }
 
   async function sendChatFollowUp(options = {}) {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadId) return;
     const { bypassHostCmdCheck = false } = options || {};
     const draftRawValue = elChatInput.value;
@@ -12310,6 +13086,7 @@
   }
 
   async function cancelRunningThread() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadId || !openThreadObj || openThreadObj.archived) return;
     const targetThreadId = openThreadId;
     const reqEpoch = scopeEpoch;
@@ -12972,6 +13749,7 @@
   }
 
   function triggerSlashButtonEntry() {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) return;
     if (slashMenuOpen) {
       closeSlashMenu({ keepFocus: true });
@@ -13481,7 +14259,7 @@
     if (isPanelHidden() && !force) return;
     if (
       !force &&
-      openThreadId &&
+      (openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) &&
       lastBoardRefreshAt > 0 &&
       Date.now() - lastBoardRefreshAt < BOARD_POLL_WHILE_THREAD_OPEN_MS
     ) {
@@ -13585,6 +14363,9 @@
             closePtModal(true);
           }
           clearToast({ target: 'board' });
+          if (typeof resetExternalCodexState === 'function') {
+            resetExternalCodexState({ closePreview: true });
+          }
         } else if (convChanged) {
           clearToast({ target: 'board', onlyTone: 'err' });
         }
@@ -13651,7 +14432,12 @@
               openThreadObj?.archived &&
               Number(data.archivedCount) > 0)),
       );
-      if (openThreadId && !isOpenInActiveSnap && !isOpenArchivedInSameScope) {
+      if (
+        openThreadId &&
+        !(typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) &&
+        !isOpenInActiveSnap &&
+        !isOpenArchivedInSameScope
+      ) {
         abortOpenThreadRequest();
         closeModelMenu({ restoreHeader: false });
         openThreadId = '';
@@ -13984,7 +14770,10 @@
   if (btnCopyCodexResume) {
     btnCopyCodexResume.addEventListener('click', () => {
       const sid = String(
-        openThreadObj?.codex?.sessionId || btnCopyCodexResume.dataset?.sessionId || '',
+        (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj?.sessionId) ||
+          openThreadObj?.codex?.sessionId ||
+          btnCopyCodexResume.dataset?.sessionId ||
+          '',
       ).trim();
       const t = L();
       if (!SAFE_CODEX_SESSION_ID_RE.test(sid)) {
@@ -14017,6 +14806,14 @@
       },
     });
   });
+
+  if (elBtnExtDetailRefresh) {
+    elBtnExtDetailRefresh.addEventListener('click', () => {
+      if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+        refreshOpenExternalCodexSession({ forceBottom: false });
+      }
+    });
+  }
 
   elModalForceWt.addEventListener('change', () => {
     if (elModalForceWt.checked && !elModalRemoveWt.checked) {
@@ -14798,6 +15595,9 @@
   });
 
   function handleChatInputKeydown(e) {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      return;
+    }
     if (isImeComposing || e.isComposing || e.keyCode === 229) {
       return;
     }
