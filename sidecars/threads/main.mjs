@@ -25,6 +25,7 @@ import {
   getThreadMessages,
   initCoordinator,
   listCoordinatorCandidates,
+  listScopedSlashCommands,
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
@@ -67,7 +68,7 @@ const DRIFT_MONITORED_FILES = [
   'mcp/server.mjs',
   'scripts/hook-handler.mjs',
 ];
-const SERVER_API_REVISION = 9;
+const SERVER_API_REVISION = 10;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -83,6 +84,7 @@ const SERVER_CAPABILITIES = [
   'watchdog_patrol',
   'unified_local_thread_id',
   'thread_cancel',
+  'slash_commands',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -341,6 +343,36 @@ async function handleModels(data = {}) {
 }
 registerDualApi('/api/models', handleModels);
 
+async function handleCommands(data = {}) {
+  try {
+    const res = await listScopedSlashCommands({
+      threadId: data.threadId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      forceRefresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      skills: [],
+      hostCommands: [],
+      commands: [],
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/commands', handleCommands);
+
 async function handleThreadSend(data = {}) {
   try {
     let parsedModelOrAlias = data.modelOrAlias || null;
@@ -354,6 +386,7 @@ async function handleThreadSend(data = {}) {
     const res = await sendThreadMessage({
       threadId: data.threadId || '',
       message: data.message || '',
+      skillName: data.skillName || '',
       model: data.model || '',
       modelEnum: data.modelEnum || '',
       modelOrAlias: parsedModelOrAlias,
@@ -364,9 +397,20 @@ async function handleThreadSend(data = {}) {
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
     });
-    return { ...res, locale: resolveAppLocale() };
+    return {
+      ...res,
+      action: res?.action || 'send',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
+    return {
+      ok: false,
+      action: 'send',
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   }
 }
 registerDualApi('/api/thread_send', handleThreadSend);

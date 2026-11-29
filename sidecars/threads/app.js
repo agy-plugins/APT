@@ -4,9 +4,20 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 9;
+  const EXPECTED_SERVER_API_REVISION = 10;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
+  const HOST_MAIN_WINDOW_COMMAND_NAMES = new Set([
+    'compact',
+    'goal',
+    'schedule',
+    'browser',
+    'plan',
+    'grill-me',
+    'teamwork',
+    'learn',
+    'boost',
+  ]);
   const API_READ_TIMEOUT_MS = 10_000;
   const API_WRITE_TIMEOUT_MS = 12_000;
   const API_UPDATE_TIMEOUT_MS = 30_000;
@@ -291,7 +302,34 @@
         mcp: 'mcp',
         tool: 'tool',
       },
-      composerPh: 'Ask anything, @ to mention, / for actions',
+      composerPh: 'Ask anything, / for skills & commands (Enter to send)…',
+      slashBtnTip: 'Insert / for skills & commands',
+      slashMenuLoading: 'Loading skills & commands…',
+      slashMenuEmpty: 'No matching skills or commands',
+      slashGroupSkills: 'Skills',
+      slashGroupHost: 'Main Window Commands',
+      slashHostBadge: 'Main Window',
+      slashHostBadgeTip: 'Runs in the main Antigravity window',
+      slashSkillChipLabel: 'Skill',
+      slashSkillClearTip: 'Clear selected skill',
+      slashHostPopoutToast: (cmd) =>
+        `Copied ${cmd} — switched to main window, paste & send there`,
+      slashHostCopiedToast: (cmd) => `Copied ${cmd} — paste & send in the main window`,
+      slashHostBannerTitle: (cmd) => `${cmd} requires the main window`,
+      slashHostBannerDesc:
+        'Inline preview cannot trigger host client commands directly. Copy and switch to the main window to run it.',
+      slashHostBannerSwitchBtn: 'Copy & Open Main Window',
+      slashHostBannerSendPlainBtn: 'Send as Plain Text',
+      slashHostBannerCancelBtn: 'Dismiss',
+      slashSourceLabels: {
+        workspace: 'Workspace',
+        plugin: 'Plugin',
+        global: 'Global',
+        builtin: 'Built-in',
+        host: 'Main Window',
+      },
+      slashSendInvalidActionErr:
+        'Sidecar backend response missing send confirmation. Reload the plugin or window and retry.',
       modelSwitchTip: 'Switch model for next message',
       modelPendingTip: 'Pending — applies on next message',
       modelPendingPillTag: 'Next msg',
@@ -850,7 +888,33 @@
         mcp: '服务',
         tool: '工具',
       },
-      composerPh: '输入追问或补充指令（Enter 发送）…',
+      composerPh: '输入追问或补充指令，输入 / 唤出指令与 Skill（Enter 发送）…',
+      slashBtnTip: '点击插入 / 唤出指令与 Skill',
+      slashMenuLoading: '正在扫描可用指令与 Skill…',
+      slashMenuEmpty: '未找到匹配的指令或 Skill',
+      slashGroupSkills: '可用 Skills',
+      slashGroupHost: '主窗口命令（需在主窗口执行）',
+      slashHostBadge: '主窗口',
+      slashHostBadgeTip: '此命令需在左侧主窗口原生输入框执行',
+      slashSkillChipLabel: '已激活 Skill',
+      slashSkillClearTip: '取消已选 Skill',
+      slashHostPopoutToast: (cmd) => `已复制 ${cmd} 并切至主窗口，请在主输入框粘贴发送`,
+      slashHostCopiedToast: (cmd) => `已复制 ${cmd}，请在主窗口粘贴执行`,
+      slashHostBannerTitle: (cmd) => `${cmd} 为主窗口专属命令`,
+      slashHostBannerDesc:
+        '内联预览无法直接触发宿主系统行为。建议复制后切至主窗口主输入框执行。',
+      slashHostBannerSwitchBtn: '复制并切至主窗口',
+      slashHostBannerSendPlainBtn: '仍作为纯文本发送',
+      slashHostBannerCancelBtn: '取消',
+      slashSourceLabels: {
+        workspace: '工作区',
+        plugin: '插件',
+        global: '全局',
+        builtin: '内置',
+        host: '主窗口',
+      },
+      slashSendInvalidActionErr:
+        'Sidecar 后端响应缺少发送确认，请在插件管理器重载 project-threads 或重载窗口。',
       modelSwitchTip: '切换下条消息使用的模型',
       modelPendingTip: '已选待生效 — 将在下条消息应用',
       modelPendingPillTag: '下条生效',
@@ -1413,7 +1477,33 @@
         mcp: '服務',
         tool: '工具',
       },
-      composerPh: '輸入追問或補充指令（Enter 傳送）…',
+      composerPh: '輸入追問或補充指令，輸入 / 喚出指令與 Skill（Enter 傳送）…',
+      slashBtnTip: '點擊插入 / 喚出指令與 Skill',
+      slashMenuLoading: '正在掃描可用指令與 Skill…',
+      slashMenuEmpty: '找不到符合的指令或 Skill',
+      slashGroupSkills: '可用 Skills',
+      slashGroupHost: '主視窗命令（需在主視窗執行）',
+      slashHostBadge: '主視窗',
+      slashHostBadgeTip: '此命令需在左側主視窗原生輸入框執行',
+      slashSkillChipLabel: '已啟用 Skill',
+      slashSkillClearTip: '取消已選 Skill',
+      slashHostPopoutToast: (cmd) => `已複製 ${cmd} 並切至主視窗，請在主輸入框貼上發送`,
+      slashHostCopiedToast: (cmd) => `已複製 ${cmd}，請在主視窗貼上執行`,
+      slashHostBannerTitle: (cmd) => `${cmd} 為主視窗專屬命令`,
+      slashHostBannerDesc:
+        '內嵌預覽無法直接觸發宿主系統行為。建議複製後切至主視窗主輸入框執行。',
+      slashHostBannerSwitchBtn: '複製並切至主視窗',
+      slashHostBannerSendPlainBtn: '仍作為純文字傳送',
+      slashHostBannerCancelBtn: '取消',
+      slashSourceLabels: {
+        workspace: '工作區',
+        plugin: '外掛',
+        global: '全域',
+        builtin: '內建',
+        host: '主視窗',
+      },
+      slashSendInvalidActionErr:
+        'Sidecar 後端回應缺少傳送確認，請在外掛管理器重新載入 project-threads 或重新載入視窗。',
       modelSwitchTip: '切換下則訊息使用的模型',
       modelPendingTip: '已選待生效 — 將在下則訊息套用',
       modelPendingPillTag: '下則生效',
@@ -1841,6 +1931,22 @@
   let modelMenuOpen = false;
   let modelMenuFamilyKey = '';
   const pendingModelByThread = new Map(); // threadId -> selected model object
+  let slashCatalogState = {
+    key: '',
+    loading: false,
+    loadedAt: 0,
+    skills: [],
+    hostCommands: [],
+    error: '',
+  };
+  let slashCatalogPromise = null;
+  let slashMenuOpen = false;
+  let slashMenuQuery = '';
+  let slashMenuReplaceRange = null;
+  let slashMenuActiveIndex = 0;
+  let slashMenuFilteredItems = [];
+  let activeSlashSkill = null;
+  let pendingHostCmdPrompt = null;
   let settingsScreenOpen = false;
   let settingsScope = 'global'; // 'global' | 'project'
   let loadedSettingsData = null; // { settings, effective, scopeKey, coordinatorModelDisplayName, coordinatorModel }
@@ -1970,6 +2076,9 @@
   const elSendBtn = document.getElementById('btn-send');
   const elLiveBar = document.getElementById('live-bar');
   const elModelMenu = document.getElementById('pt-model-menu');
+  const elSlashMenu = document.getElementById('pt-slash-menu');
+  const elComposerSkillBar = document.getElementById('composer-skill-bar');
+  const elComposerHostCmdBanner = document.getElementById('composer-host-cmd-banner');
   const elModalBackdrop = document.getElementById('pt-modal-backdrop');
   const elModalTitle = document.getElementById('pt-modal-title');
   const elModalClose = document.getElementById('pt-modal-close');
@@ -2164,6 +2273,9 @@
     deferredDecisionsList = null;
     lastDecisionsRenderKey = '';
     if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: true });
+    }
     if (openThreadId) {
       closeThreadDrawer({ refresh: false });
     }
@@ -2196,6 +2308,9 @@
       );
       if (!belongsToCurrentBoard) {
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
+        if (typeof resetSlashComposerState === 'function') {
+          resetSlashComposerState({ resetCatalog: true });
+        }
         if (openThreadId) {
           closeThreadDrawer({ refresh: false });
         }
@@ -2560,6 +2675,9 @@
       if (lastSnap) renderBoard(lastSnap);
       if (openThreadObj) renderThreadHeader(openThreadObj);
       if (modelMenuOpen) renderModelMenu();
+      if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
+      if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
+      if (slashMenuOpen && typeof renderSlashMenu === 'function') renderSlashMenu();
       if (openThreadId && Array.isArray(lastRenderedItems)) {
         renderThreadItems(lastRenderedItems, false);
       }
@@ -4466,6 +4584,10 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('thread_cancel');
   }
 
+  function supportsSlashCommands() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('slash_commands');
+  }
+
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
     if (!data || typeof data !== 'object') return;
     const info = data.serverInfo && typeof data.serverInfo === 'object' ? data.serverInfo : null;
@@ -4480,6 +4602,7 @@
     const prevTopicCap = supportsTopicMemory();
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
+    const prevSlashCap = supportsSlashCommands();
 
     if (info) {
       const caps = Array.isArray(info.capabilities) ? info.capabilities : [];
@@ -4570,6 +4693,14 @@
         typeof syncSendButtonState === 'function'
       ) {
         syncSendButtonState();
+      }
+    }
+    if (supportsSlashCommands() !== prevSlashCap) {
+      if (typeof openThreadObj !== 'undefined' && openThreadObj && typeof renderThreadHeader === 'function') {
+        renderThreadHeader(openThreadObj);
+      }
+      if (!supportsSlashCommands() && typeof resetSlashComposerState === 'function') {
+        resetSlashComposerState({ resetCatalog: true });
       }
     }
   }
@@ -8193,6 +8324,7 @@
 
   function openModelMenu() {
     if (!openThreadObj || openThreadObj.archived) return;
+    if (typeof closeSlashMenu === 'function') closeSlashMenu();
     clearModelSubmenuTimers();
     modelMenuOpen = true;
     modelMenuFamilyKey = '';
@@ -8327,7 +8459,14 @@
         : '';
     const modelBtnHtml = `<button type="button" id="btn-comp-model" class="${modelBtnCls}" title="${esc(modelTitle)}" aria-haspopup="listbox" aria-expanded="${modelMenuOpen ? 'true' : 'false'}"${th.archived ? ' disabled' : ''}><span class="comp-model-lbl">${esc(modelLabel)}</span>${pendingTagHtml}<span class="comp-model-chev" aria-hidden="true">${ICONS.chevronDown}</span></button>`;
 
-    const nextMetaHtml = `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span><span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${wtBtn}`;
+    const canSlash = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
+    const isSlashOpen = typeof slashMenuOpen !== 'undefined' && Boolean(slashMenuOpen);
+    const slashBtnHtml =
+      canSlash && !th.archived
+        ? `<button type="button" id="btn-comp-slash" class="comp-slash-btn${isSlashOpen ? ' open' : ''}" title="${esc(t.slashBtnTip)}" aria-label="${esc(t.slashBtnTip)}" aria-haspopup="listbox" aria-expanded="${isSlashOpen ? 'true' : 'false'}">/</button>`
+        : `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span>`;
+
+    const nextMetaHtml = `${slashBtnHtml}<span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${wtBtn}`;
     if (compMeta && compMeta.dataset.renderedHtml !== nextMetaHtml) {
       compMeta.innerHTML = nextMetaHtml;
       compMeta.dataset.renderedHtml = nextMetaHtml;
@@ -8661,6 +8800,9 @@
     if (!threadId) return;
     abortOpenThreadRequest();
     closeModelMenu({ restoreHeader: false });
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: false });
+    }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
     settingsScreenOpen = false;
@@ -8707,6 +8849,9 @@
 
     elChatStream.innerHTML = renderSkeletonLoader();
     await refreshOpenThread(true, true);
+    if (typeof supportsSlashCommands === 'function' && supportsSlashCommands() && typeof loadSlashCatalog === 'function') {
+      loadSlashCatalog(false);
+    }
     autoResizeInput();
     elChatInput.focus();
   }
@@ -8714,6 +8859,9 @@
   function closeThreadDrawer({ refresh = true } = {}) {
     abortOpenThreadRequest();
     closeModelMenu({ restoreHeader: false });
+    if (typeof resetSlashComposerState === 'function') {
+      resetSlashComposerState({ resetCatalog: false });
+    }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
     openThreadId = '';
@@ -8850,11 +8998,38 @@
     }
   }
 
-  async function sendChatFollowUp() {
+  async function sendChatFollowUp(options = {}) {
     if (!openThreadId) return;
+    const { bypassHostCmdCheck = false } = options || {};
     const text = elChatInput.value.trim();
     if (!text) return;
     const t = L();
+    const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
+    if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: false });
+
+    if (
+      !bypassHostCmdCheck &&
+      slashCapOk &&
+      typeof detectHostCommandTrigger === 'function'
+    ) {
+      const hostTrigger = detectHostCommandTrigger(text);
+      if (hostTrigger) {
+        if (typeof showHostCommandBanner === 'function') {
+          showHostCommandBanner(hostTrigger, text);
+        }
+        return;
+      }
+    }
+
+    if (typeof clearHostCommandBanner === 'function') {
+      clearHostCommandBanner();
+    }
+
+    const chosenSkillName =
+      slashCapOk && typeof getAuthorizedActiveSkillName === 'function'
+        ? getAuthorizedActiveSkillName(text)
+        : '';
+
     const targetThreadId = openThreadId;
     const tid = openThreadObj?.threadId || targetThreadId;
     const chosenModel =
@@ -8866,6 +9041,9 @@
     sendFollowUpInFlight = true;
     elSendBtn.disabled = true;
     elChatInput.value = '';
+    if (typeof clearActiveSlashSkill === 'function') {
+      clearActiveSlashSkill();
+    }
     autoResizeInput();
 
     const tempWrap = document.createElement('div');
@@ -8880,15 +9058,23 @@
         threadId: targetThreadId,
         message: text,
       });
+      if (chosenSkillName) {
+        sendPayload.skillName = chosenSkillName;
+      }
       if (chosenModel) {
         sendPayload.model = chosenModel.id || chosenModel.modelId || chosenModel.modelEnum || '';
         sendPayload.modelEnum = chosenModel.modelEnum || '';
         if (chosenModel.modelOrAlias) sendPayload.modelOrAlias = chosenModel.modelOrAlias;
         sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
       }
-      const res = await postApi('/api/thread_send', '/api/thread_send_get', sendPayload);
-      if (!res.ok) {
-        tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(res.error || 'Error')}</div>`;
+      const res = await postApi('/api/thread_send', '/api/thread_send_get', sendPayload, {
+        timeoutMs: 0,
+        allowGetFallback: false,
+        expectServerInfo: true,
+      });
+      if (!res?.ok || res.action !== 'send') {
+        const errText = res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
+        tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(errText)}</div>`;
       } else {
         if (chosenModel) {
           for (const key of new Set([tid, targetThreadId, res.thread?.threadId].filter(Boolean))) {
@@ -9027,6 +9213,564 @@
       return cancelRunningThread();
     }
     return sendChatFollowUp();
+  }
+
+  // ---------- Inline Preview Slash Command & Skill Autocomplete ----------
+  function extractSlashTriggerAtCursor(value, selectionStart, selectionEnd = selectionStart) {
+    const text = String(value ?? '');
+    const cursor = Number.isInteger(selectionStart) ? selectionStart : text.length;
+    const end = Number.isInteger(selectionEnd) ? selectionEnd : cursor;
+    if (cursor !== end || cursor <= 0 || cursor > text.length) return null;
+    const beforeCursor = text.slice(0, cursor);
+    const lastNl = beforeCursor.lastIndexOf('\n');
+    const lineStart = lastNl === -1 ? 0 : lastNl + 1;
+    const linePrefix = beforeCursor.slice(lineStart);
+    const match = linePrefix.match(/^([ \t]*)\/([a-zA-Z0-9._:-]*)$/);
+    if (!match) return null;
+    const slashIdx = lineStart + match[1].length;
+    return {
+      query: match[2],
+      replaceStart: slashIdx,
+      replaceEnd: cursor,
+    };
+  }
+
+  function scoreSlashCommandItem(item, queryLower) {
+    if (!queryLower) return 1;
+    const nameLower = String(item?.name || '').toLowerCase();
+    if (!nameLower) return 0;
+    if (nameLower === queryLower) return 1000;
+    if (nameLower.startsWith(queryLower)) return 800 - nameLower.length;
+    const segments = nameLower.split(/[-_.:]/).filter(Boolean);
+    if (segments.some((seg) => seg.startsWith(queryLower))) return 650 - nameLower.length;
+    const subIdx = nameLower.indexOf(queryLower);
+    if (subIdx !== -1) return 500 - subIdx * 2 - nameLower.length * 0.1;
+
+    // Ordered subsequence fuzzy match in command name
+    let qi = 0;
+    let firstHit = -1;
+    let lastHit = -1;
+    for (let i = 0; i < nameLower.length && qi < queryLower.length; i++) {
+      if (nameLower[i] === queryLower[qi]) {
+        if (firstHit === -1) firstHit = i;
+        lastHit = i;
+        qi++;
+      }
+    }
+    if (qi === queryLower.length) {
+      const span = Math.max(1, lastHit - firstHit + 1);
+      return 360 - span * 2 - firstHit;
+    }
+
+    const pluginLower = String(item?.pluginName || '').toLowerCase();
+    if (pluginLower && pluginLower.includes(queryLower)) return 220;
+    const srcLower = String(item?.sourceLabel || '').toLowerCase();
+    if (srcLower && srcLower.includes(queryLower)) return 190;
+    const descLower = String(item?.description || '').toLowerCase();
+    if (descLower && descLower.includes(queryLower)) return 120;
+    return 0;
+  }
+
+  function filterAndSortSlashCommands(skills = [], hostCommands = [], query = '') {
+    const q = String(query || '').trim().toLowerCase();
+    const filterGroup = (list) => {
+      const safe = Array.isArray(list) ? list : [];
+      if (!q) return safe.slice();
+      return safe
+        .map((item, idx) => ({ item, idx, score: scoreSlashCommandItem(item, q) }))
+        .filter((x) => x.score > 0)
+        .sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          const lenDiff = String(a.item?.name || '').length - String(b.item?.name || '').length;
+          if (lenDiff !== 0) return lenDiff;
+          return a.idx - b.idx;
+        })
+        .map((x) => x.item);
+    };
+    const matchedSkills = filterGroup(skills);
+    const matchedHost = filterGroup(hostCommands);
+    return {
+      skills: matchedSkills,
+      hostCommands: matchedHost,
+      flat: [...matchedSkills, ...matchedHost],
+    };
+  }
+
+  function extractLeadingSlashCommandClient(text) {
+    const s = String(text || '').trim();
+    if (!s.startsWith('/')) return null;
+    const match = s.match(/^\/([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})(?=\s|$)/);
+    if (!match) return null;
+    return {
+      name: match[1],
+      command: `/${match[1]}`,
+      argsText: s.slice(match[0].length).trim(),
+    };
+  }
+
+  function detectHostCommandTrigger(text) {
+    const leading = extractLeadingSlashCommandClient(text);
+    if (!leading) return null;
+    const lower = leading.name.toLowerCase();
+    const catalogHit = (slashCatalogState.hostCommands || []).find(
+      (c) => String(c?.name || '').toLowerCase() === lower,
+    );
+    if (catalogHit) return catalogHit;
+    if (HOST_MAIN_WINDOW_COMMAND_NAMES.has(lower)) {
+      return {
+        name: lower,
+        command: `/${lower}`,
+        kind: 'host_command',
+        executionMode: 'main_window',
+        description: '',
+      };
+    }
+    return null;
+  }
+
+  function getAuthorizedActiveSkillName(text) {
+    if (!activeSlashSkill?.name) return '';
+    const leading = extractLeadingSlashCommandClient(text);
+    if (!leading) return '';
+    if (leading.name.toLowerCase() === String(activeSlashSkill.name).toLowerCase()) {
+      return activeSlashSkill.name;
+    }
+    return '';
+  }
+
+  function buildSlashCatalogScopeKey() {
+    return JSON.stringify([
+      String(activeScopeKey || workspace || ''),
+      String(openThreadId || ''),
+      String(openThreadObj?.worktreePath || ''),
+      String(curLocale || 'en'),
+    ]);
+  }
+
+  async function loadSlashCatalog(forceRefresh = false) {
+    if (!supportsSlashCommands()) return null;
+    const scopeKey = buildSlashCatalogScopeKey();
+    const now = Date.now();
+    if (
+      !forceRefresh &&
+      slashCatalogState.key === scopeKey &&
+      slashCatalogState.loadedAt > 0 &&
+      now - slashCatalogState.loadedAt < 15_000
+    ) {
+      return slashCatalogState;
+    }
+    if (!forceRefresh && slashCatalogPromise && slashCatalogState.key === scopeKey) {
+      return slashCatalogPromise;
+    }
+
+    const reqEpoch = scopeEpoch;
+    const reqThreadId = openThreadId;
+    slashCatalogState = {
+      ...slashCatalogState,
+      key: scopeKey,
+      loading: true,
+      error: '',
+    };
+    if (slashMenuOpen) renderSlashMenu();
+
+    const run = (async () => {
+      try {
+        const qs = new URLSearchParams(
+          buildScopePayload({
+            ...(reqThreadId ? { threadId: reqThreadId } : {}),
+            ...(forceRefresh ? { refresh: '1' } : {}),
+          }),
+        );
+        const { data } = await fetchJsonWithTimeout(
+          `/api/commands?${qs}`,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (reqEpoch !== scopeEpoch || openThreadId !== reqThreadId) return null;
+        if (data?.locale) applyLocale(data.locale);
+        inspectServerInfo(data);
+        if (!data?.ok) {
+          slashCatalogState = {
+            ...slashCatalogState,
+            key: scopeKey,
+            loading: false,
+            error: String(data?.error || ''),
+          };
+        } else {
+          slashCatalogState = {
+            key: scopeKey,
+            loading: false,
+            loadedAt: Date.now(),
+            skills: Array.isArray(data.skills) ? data.skills : [],
+            hostCommands: Array.isArray(data.hostCommands) ? data.hostCommands : [],
+            error: '',
+          };
+        }
+        if (slashMenuOpen) renderSlashMenu();
+        return slashCatalogState;
+      } catch (err) {
+        if (reqEpoch === scopeEpoch && openThreadId === reqThreadId) {
+          slashCatalogState = {
+            ...slashCatalogState,
+            key: scopeKey,
+            loading: false,
+            error: String(err?.message || ''),
+          };
+          if (slashMenuOpen) renderSlashMenu();
+        }
+        return null;
+      } finally {
+        if (slashCatalogPromise === run) {
+          slashCatalogPromise = null;
+        }
+      }
+    })();
+
+    slashCatalogPromise = run;
+    return run;
+  }
+
+  function renderComposerSkillBar() {
+    if (!elComposerSkillBar) return;
+    if (!activeSlashSkill || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) {
+      elComposerSkillBar.hidden = true;
+      elComposerSkillBar.innerHTML = '';
+      return;
+    }
+    const t = L();
+    const srcText =
+      t.slashSourceLabels?.[activeSlashSkill.source] ||
+      activeSlashSkill.pluginName ||
+      activeSlashSkill.sourceLabel ||
+      '';
+    const srcHtml = srcText
+      ? `<span class="composer-skill-src">${esc(srcText)}</span>`
+      : '';
+    elComposerSkillBar.innerHTML = `<span class="composer-skill-chip"><span class="composer-skill-kicker">${esc(t.slashSkillChipLabel)}</span><span class="composer-skill-cmd">${esc(activeSlashSkill.command)}</span>${srcHtml}<button type="button" id="btn-clear-slash-skill" class="composer-skill-clear" title="${esc(t.slashSkillClearTip)}" aria-label="${esc(t.slashSkillClearTip)}">${ICONS.close}</button></span>`;
+    elComposerSkillBar.hidden = false;
+  }
+
+  function clearActiveSlashSkill({ stripPrefix = false } = {}) {
+    const prevName = activeSlashSkill?.name || '';
+    activeSlashSkill = null;
+    renderComposerSkillBar();
+    if (stripPrefix && prevName && elChatInput) {
+      const val = String(elChatInput.value || '');
+      const re = new RegExp(`^/${prevName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s+)?`, 'i');
+      if (re.test(val)) {
+        elChatInput.value = val.replace(re, '');
+        autoResizeInput();
+      }
+    }
+  }
+
+  function syncActiveSlashSkillWithInput() {
+    if (!activeSlashSkill || !elChatInput) return;
+    const val = String(elChatInput.value || '').trimStart();
+    if (!val.startsWith('/')) {
+      clearActiveSlashSkill();
+      return;
+    }
+    const leading = extractLeadingSlashCommandClient(val);
+    if (!leading || leading.name.toLowerCase() !== String(activeSlashSkill.name).toLowerCase()) {
+      clearActiveSlashSkill();
+    }
+  }
+
+  function renderHostCommandBanner() {
+    if (!elComposerHostCmdBanner) return;
+    if (!pendingHostCmdPrompt || !openThreadObj || openThreadObj.archived) {
+      elComposerHostCmdBanner.hidden = true;
+      elComposerHostCmdBanner.innerHTML = '';
+      return;
+    }
+    const t = L();
+    const cmd = pendingHostCmdPrompt.command || `/${pendingHostCmdPrompt.name}`;
+    elComposerHostCmdBanner.innerHTML = `
+      <div class="composer-host-cmd-head">
+        <span class="composer-host-cmd-title">${esc(t.slashHostBannerTitle(cmd))}</span>
+        <button type="button" class="toast-detail-btn toast-detail-close" data-host-cmd-action="dismiss" aria-label="${esc(t.slashHostBannerCancelBtn)}">×</button>
+      </div>
+      <div class="composer-host-cmd-desc">${esc(t.slashHostBannerDesc)}</div>
+      <div class="composer-host-cmd-acts">
+        <button type="button" class="btn-solid btn-xs" data-host-cmd-action="popout">${esc(t.slashHostBannerSwitchBtn)}</button>
+        <button type="button" class="btn-secondary btn-xs" data-host-cmd-action="send-plain">${esc(t.slashHostBannerSendPlainBtn)}</button>
+      </div>
+    `;
+    elComposerHostCmdBanner.hidden = false;
+  }
+
+  function showHostCommandBanner(hostItem, rawText) {
+    pendingHostCmdPrompt = {
+      name: hostItem.name,
+      command: hostItem.command || `/${hostItem.name}`,
+      rawText: String(rawText || `/${hostItem.name}`).trim(),
+      item: hostItem,
+    };
+    renderHostCommandBanner();
+  }
+
+  function clearHostCommandBanner() {
+    if (!pendingHostCmdPrompt && (!elComposerHostCmdBanner || elComposerHostCmdBanner.hidden)) return;
+    pendingHostCmdPrompt = null;
+    renderHostCommandBanner();
+  }
+
+  function closeSlashMenu({ keepFocus = false, restoreHeader = true } = {}) {
+    if (!slashMenuOpen && (!elSlashMenu || elSlashMenu.hidden)) return;
+    slashMenuOpen = false;
+    slashMenuQuery = '';
+    slashMenuReplaceRange = null;
+    slashMenuActiveIndex = 0;
+    slashMenuFilteredItems = [];
+    if (elSlashMenu) {
+      elSlashMenu.hidden = true;
+      delete elSlashMenu.dataset.renderKey;
+    }
+    if (restoreHeader && openThreadObj && typeof renderThreadHeader === 'function') {
+      renderThreadHeader(openThreadObj);
+    }
+    if (keepFocus && elChatInput) {
+      elChatInput.focus();
+    }
+  }
+
+  function resetSlashComposerState({ resetCatalog = false } = {}) {
+    closeSlashMenu({ restoreHeader: false });
+    activeSlashSkill = null;
+    pendingHostCmdPrompt = null;
+    renderComposerSkillBar();
+    renderHostCommandBanner();
+    if (resetCatalog) {
+      slashCatalogState = {
+        key: '',
+        loading: false,
+        loadedAt: 0,
+        skills: [],
+        hostCommands: [],
+        error: '',
+      };
+      slashCatalogPromise = null;
+    }
+  }
+
+  function scrollActiveSlashOptionIntoView() {
+    if (!elSlashMenu || slashMenuOpen !== true) return;
+    const activeEl = elSlashMenu.querySelector?.('.pt-slash-opt.active');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function renderSlashMenu() {
+    if (!elSlashMenu) return;
+    if (!slashMenuOpen || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) {
+      elSlashMenu.hidden = true;
+      return;
+    }
+    const t = L();
+    const filtered = filterAndSortSlashCommands(
+      slashCatalogState.skills,
+      slashCatalogState.hostCommands,
+      slashMenuQuery,
+    );
+    slashMenuFilteredItems = filtered.flat;
+    if (slashMenuActiveIndex >= slashMenuFilteredItems.length) {
+      slashMenuActiveIndex = Math.max(0, slashMenuFilteredItems.length - 1);
+    }
+
+    const renderKey = JSON.stringify([
+      curLocale,
+      slashCatalogState.loading && !slashCatalogState.loadedAt,
+      slashMenuQuery,
+      slashMenuActiveIndex,
+      slashMenuFilteredItems.map((x) => `${x.kind}:${x.name}:${x.source}`),
+    ]);
+    if (elSlashMenu.dataset.renderKey === renderKey && !elSlashMenu.hidden) {
+      return;
+    }
+
+    const renderOption = (item, flatIdx) => {
+      const isActive = flatIdx === slashMenuActiveIndex;
+      const isHost = item.kind === 'host_command';
+      const srcLabel = isHost
+        ? t.slashHostBadge
+        : t.slashSourceLabels?.[item.source] || item.sourceLabel || item.source || '';
+      const descText =
+        item.descriptions?.[curLocale] || item.descriptions?.en || item.description || '';
+      const pluginHtml =
+        !isHost && item.pluginName
+          ? `<span class="pt-slash-plugin" title="${esc(item.pluginName)}">${esc(item.pluginName)}</span>`
+          : '';
+      const badgeHtml = srcLabel
+        ? `<span class="pt-slash-badge${isHost ? ' is-host' : ''}"${isHost ? ` title="${esc(t.slashHostBadgeTip)}"` : ''}>${esc(srcLabel)}</span>`
+        : '';
+      const descHtml = descText
+        ? `<div class="pt-slash-desc" title="${esc(descText)}">${esc(descText)}</div>`
+        : '';
+      return `<button type="button" class="pt-slash-opt${isActive ? ' active' : ''}" role="option" aria-selected="${isActive ? 'true' : 'false'}" data-slash-idx="${flatIdx}" data-slash-kind="${esc(item.kind)}" data-slash-name="${esc(item.name)}"><div class="pt-slash-opt-top"><span class="pt-slash-opt-left"><span class="pt-slash-cmd">${esc(item.command || `/${item.name}`)}</span>${pluginHtml}</span>${badgeHtml}</div>${descHtml}</button>`;
+    };
+
+    let listHtml = '';
+    if (slashCatalogState.loading && !slashCatalogState.loadedAt && slashMenuFilteredItems.length === 0) {
+      listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuLoading)}</div>`;
+    } else if (slashMenuFilteredItems.length === 0) {
+      listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuEmpty)}</div>`;
+    } else {
+      const parts = [];
+      let flatIdx = 0;
+      if (filtered.skills.length > 0) {
+        parts.push(`<div class="pt-slash-group-hdr"><span>${esc(t.slashGroupSkills)}</span></div>`);
+        for (const item of filtered.skills) {
+          parts.push(renderOption(item, flatIdx++));
+        }
+      }
+      if (filtered.hostCommands.length > 0) {
+        parts.push(
+          `<div class="pt-slash-group-hdr${filtered.skills.length > 0 ? ' is-host' : ''}"><span>${esc(t.slashGroupHost)}</span></div>`,
+        );
+        for (const item of filtered.hostCommands) {
+          parts.push(renderOption(item, flatIdx++));
+        }
+      }
+      listHtml = parts.join('');
+    }
+
+    elSlashMenu.innerHTML = `<div class="pt-slash-menu-card"><div class="pt-slash-list">${listHtml}</div></div>`;
+    elSlashMenu.dataset.renderKey = renderKey;
+    elSlashMenu.hidden = false;
+    scrollActiveSlashOptionIntoView();
+  }
+
+  function moveSlashMenuSelection(delta) {
+    if (!slashMenuOpen || !slashMenuFilteredItems.length) return;
+    const len = slashMenuFilteredItems.length;
+    slashMenuActiveIndex = (slashMenuActiveIndex + delta + len) % len;
+    renderSlashMenu();
+  }
+
+  function syncSlashMenuFromInput() {
+    if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) {
+      closeSlashMenu();
+      return;
+    }
+    const trigger = extractSlashTriggerAtCursor(
+      elChatInput.value,
+      elChatInput.selectionStart,
+      elChatInput.selectionEnd,
+    );
+    if (!trigger) {
+      closeSlashMenu();
+      return;
+    }
+    if (modelMenuOpen) closeModelMenu({ restoreHeader: false });
+    const queryChanged =
+      !slashMenuOpen ||
+      slashMenuQuery !== trigger.query ||
+      slashMenuReplaceRange?.start !== trigger.replaceStart;
+    slashMenuOpen = true;
+    slashMenuQuery = trigger.query;
+    slashMenuReplaceRange = { start: trigger.replaceStart, end: trigger.replaceEnd };
+    if (queryChanged) {
+      slashMenuActiveIndex = 0;
+    }
+    renderThreadHeader(openThreadObj);
+    renderSlashMenu();
+    loadSlashCatalog(false);
+  }
+
+  async function executeHostCommandJump(cmdText) {
+    const t = L();
+    const cleanCmd = String(cmdText || '').trim();
+    if (!cleanCmd) return;
+    await copyText(cleanCmd, '');
+    const convId = openThreadObj?.conversationId || '';
+    if (convId && typeof popoutToMainCanvas === 'function') {
+      popoutToMainCanvas(convId);
+      flashToast(t.slashHostPopoutToast(cleanCmd), 'ok', 4200);
+    } else {
+      flashToast(t.slashHostCopiedToast(cleanCmd), 'ok', 3600);
+    }
+  }
+
+  function selectSlashCommandItem(item) {
+    if (!item || !elChatInput) return;
+    const val = String(elChatInput.value || '');
+    const range =
+      slashMenuReplaceRange ||
+      extractSlashTriggerAtCursor(val, elChatInput.selectionStart, elChatInput.selectionEnd) || {
+        start: 0,
+        end: val.length,
+      };
+    const before = val.slice(0, range.start);
+    const after = val.slice(range.end);
+
+    if (item.kind === 'host_command') {
+      const cmd = item.command || `/${item.name}`;
+      const trimmedAfter = after.trim();
+      const fullCmd = trimmedAfter ? `${cmd} ${trimmedAfter}` : cmd;
+      elChatInput.value = before.trimEnd() ? `${before.trimEnd()}${after ? ` ${after.trimStart()}` : ''}` : '';
+      closeSlashMenu({ keepFocus: false });
+      clearActiveSlashSkill();
+      clearHostCommandBanner();
+      autoResizeInput();
+      executeHostCommandJump(fullCmd);
+      return;
+    }
+
+    const cmdPrefix = `/${item.name} `;
+    const needsTrimAfter = after.startsWith(' ') ? after.slice(1) : after;
+    elChatInput.value = `${before}${cmdPrefix}${needsTrimAfter}`;
+    const nextCursor = before.length + cmdPrefix.length;
+    if (typeof elChatInput.setSelectionRange === 'function') {
+      elChatInput.setSelectionRange(nextCursor, nextCursor);
+    }
+    activeSlashSkill = {
+      name: item.name,
+      command: item.command || `/${item.name}`,
+      source: item.source || 'workspace',
+      sourceLabel: item.sourceLabel || '',
+      pluginName: item.pluginName || '',
+    };
+    clearHostCommandBanner();
+    closeSlashMenu({ keepFocus: true });
+    renderComposerSkillBar();
+    autoResizeInput();
+  }
+
+  function triggerSlashButtonEntry() {
+    if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) return;
+    if (slashMenuOpen) {
+      closeSlashMenu({ keepFocus: true });
+      return;
+    }
+    const existing = extractSlashTriggerAtCursor(
+      elChatInput.value,
+      elChatInput.selectionStart,
+      elChatInput.selectionEnd,
+    );
+    if (existing) {
+      syncSlashMenuFromInput();
+      elChatInput.focus();
+      return;
+    }
+    const val = String(elChatInput.value || '');
+    if (!val.trim()) {
+      elChatInput.value = '/';
+      if (typeof elChatInput.setSelectionRange === 'function') {
+        elChatInput.setSelectionRange(1, 1);
+      }
+    } else {
+      const insertText = val.endsWith('\n') ? '/' : '\n/';
+      elChatInput.value = `${val}${insertText}`;
+      const pos = elChatInput.value.length;
+      if (typeof elChatInput.setSelectionRange === 'function') {
+        elChatInput.setSelectionRange(pos, pos);
+      }
+    }
+    autoResizeInput();
+    syncSlashMenuFromInput();
+    elChatInput.focus();
   }
 
   function isMemoryInputFocused() {
@@ -9791,6 +10535,12 @@
   }
 
   document.getElementById('composer-meta').addEventListener('click', (e) => {
+    const slashBtn = e.target.closest('#btn-comp-slash');
+    if (slashBtn && !slashBtn.disabled) {
+      e.stopPropagation();
+      triggerSlashButtonEntry();
+      return;
+    }
     const modelBtn = e.target.closest('#btn-comp-model');
     if (modelBtn && !modelBtn.disabled) {
       e.stopPropagation();
@@ -9810,6 +10560,56 @@
       if (!resetBtn || resetBtn.disabled) return;
       e.stopPropagation();
       resetThreadPendingModel({ focusInput: true });
+    });
+  }
+
+  if (elSlashMenu) {
+    elSlashMenu.addEventListener('click', (e) => {
+      const opt = e.target.closest('.pt-slash-opt');
+      if (!opt) return;
+      e.stopPropagation();
+      const idx = Number(opt.dataset.slashIdx);
+      const item = Number.isInteger(idx) ? slashMenuFilteredItems[idx] : null;
+      if (item) selectSlashCommandItem(item);
+    });
+  }
+
+  if (elComposerSkillBar) {
+    elComposerSkillBar.addEventListener('click', (e) => {
+      const clearBtn = e.target.closest('#btn-clear-slash-skill');
+      if (!clearBtn) return;
+      e.stopPropagation();
+      clearActiveSlashSkill({ stripPrefix: true });
+      elChatInput?.focus();
+    });
+  }
+
+  if (elComposerHostCmdBanner) {
+    elComposerHostCmdBanner.addEventListener('click', (e) => {
+      const actBtn = e.target.closest('[data-host-cmd-action]');
+      if (!actBtn) return;
+      e.stopPropagation();
+      const action = actBtn.dataset.hostCmdAction || '';
+      const ctx = pendingHostCmdPrompt;
+      if (action === 'dismiss') {
+        clearHostCommandBanner();
+        elChatInput?.focus();
+        return;
+      }
+      if (action === 'popout' && ctx) {
+        const rawCmd = ctx.rawText || ctx.command;
+        clearHostCommandBanner();
+        if (elChatInput) {
+          elChatInput.value = '';
+          autoResizeInput();
+        }
+        executeHostCommandJump(rawCmd);
+        return;
+      }
+      if (action === 'send-plain' && ctx) {
+        clearHostCommandBanner();
+        sendChatFollowUp({ bypassHostCmdCheck: true });
+      }
     });
   }
 
@@ -9957,6 +10757,15 @@
   });
 
   document.addEventListener('click', (e) => {
+    if (slashMenuOpen) {
+      if (
+        !e.target.closest('#pt-slash-menu') &&
+        !e.target.closest('#chat-input') &&
+        !e.target.closest('#btn-comp-slash')
+      ) {
+        closeSlashMenu();
+      }
+    }
     if (!modelMenuOpen) return;
     if (e.target.closest('#pt-model-menu') || e.target.closest('#btn-comp-model')) return;
     closeModelMenu();
@@ -10042,6 +10851,19 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (slashMenuOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSlashMenu({ keepFocus: true });
+        return;
+      }
+      if (pendingHostCmdPrompt) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearHostCommandBanner();
+        elChatInput?.focus();
+        return;
+      }
       if (modelMenuOpen) {
         e.preventDefault();
         e.stopPropagation();
@@ -10342,27 +11164,76 @@
     }
   });
 
-  // Composer auto-grow & IME-safe Enter submission
-  elChatInput.addEventListener('input', autoResizeInput);
+  function handleChatInputKeydown(e) {
+    if (isImeComposing || e.isComposing || e.keyCode === 229) {
+      return;
+    }
+    if (slashMenuOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        moveSlashMenuSelection(1);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        moveSlashMenuSelection(-1);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        const activeItem = slashMenuFilteredItems[slashMenuActiveIndex] || null;
+        if (activeItem) {
+          e.preventDefault();
+          e.stopPropagation();
+          selectSlashCommandItem(activeItem);
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSlashMenu({ keepFocus: true });
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendChatFollowUp();
+    }
+  }
+
+  // Composer auto-grow & IME-safe Enter submission + Slash autocomplete
+  elChatInput.addEventListener('input', () => {
+    autoResizeInput();
+    if (!isImeComposing) {
+      syncActiveSlashSkillWithInput();
+      clearHostCommandBanner();
+      syncSlashMenuFromInput();
+    }
+  });
+  elChatInput.addEventListener('click', () => {
+    if (!isImeComposing) syncSlashMenuFromInput();
+  });
+  elChatInput.addEventListener('keyup', (e) => {
+    if (isImeComposing || e.isComposing || e.keyCode === 229) return;
+    if (slashMenuOpen && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape')) {
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+      syncSlashMenuFromInput();
+    }
+  });
   elChatInput.addEventListener('compositionstart', () => {
     isImeComposing = true;
   });
   elChatInput.addEventListener('compositionend', () => {
     isImeComposing = false;
+    syncActiveSlashSkillWithInput();
+    syncSlashMenuFromInput();
   });
   elSendBtn.addEventListener('click', handleComposerPrimaryAction);
-  elChatInput.addEventListener('keydown', (e) => {
-    if (
-      e.key === 'Enter' &&
-      !e.shiftKey &&
-      !isImeComposing &&
-      !e.isComposing &&
-      e.keyCode !== 229
-    ) {
-      e.preventDefault();
-      sendChatFollowUp();
-    }
-  });
+  elChatInput.addEventListener('keydown', handleChatInputKeydown);
 
   // Dispatch drawer controls
   elNewBtn.addEventListener('click', () => {

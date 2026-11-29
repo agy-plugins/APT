@@ -818,8 +818,8 @@ test('v1.2.0 polish: trilingual READMEs align on thr-NNN, v18, and synced versio
     'mcp/server.mjs SERVER_INFO.version must match plugin.json',
   );
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*9\s*;/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*9\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*10\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*10\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(
     storeMjs,
