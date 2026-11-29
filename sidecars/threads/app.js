@@ -308,6 +308,7 @@
       settingsTitle: 'Settings',
       settingsTipWithUpdate: (ver) =>
         ver ? `Settings — Update available (v${ver})` : 'Settings — Update available',
+      settingsTipReloadRequired: 'Settings — Reload plugin to take effect',
       updateHdr: 'Version & Updates',
       updateInstallGit: 'Git Install',
       updateInstallRelease: 'Release Package',
@@ -842,6 +843,7 @@
       settingsTitle: '设置',
       settingsTipWithUpdate: (ver) =>
         ver ? `设置 — 有新版本可用 (v${ver})` : '设置 — 有新版本可用',
+      settingsTipReloadRequired: '设置 — 请重载插件生效',
       updateHdr: '版本与更新',
       updateInstallGit: 'Git 安装',
       updateInstallRelease: '发行版安装',
@@ -1376,6 +1378,7 @@
       settingsTitle: '設定',
       settingsTipWithUpdate: (ver) =>
         ver ? `設定 — 有新版本可用 (v${ver})` : '設定 — 有新版本可用',
+      settingsTipReloadRequired: '設定 — 請重新載入外掛生效',
       updateHdr: '版本與更新',
       updateInstallGit: 'Git 安裝',
       updateInstallRelease: '發行版安裝',
@@ -4344,6 +4347,10 @@
     const prevKey = backendVersionMismatch
       ? `${backendVersionMismatch.kind}|${backendVersionMismatch.startedVersion}|${backendVersionMismatch.diskVersion}`
       : '';
+    const prevAppliedVer =
+      typeof pluginUpdateAppliedVersion !== 'undefined'
+        ? String(pluginUpdateAppliedVersion || '')
+        : '';
     const prevCustomCap = supportsDecisionCustomReply();
     const prevTopicCap = supportsTopicMemory();
     const prevWatchdogCap = supportsWatchdogPatrol();
@@ -4371,6 +4378,12 @@
       } else {
         backendVersionMismatch = null;
       }
+      const appliedCurVer = String(info.appliedUpdate?.currentVersion || '')
+        .trim()
+        .replace(/^v/i, '');
+      if (appliedCurVer && typeof pluginUpdateAppliedVersion !== 'undefined') {
+        pluginUpdateAppliedVersion = appliedCurVer;
+      }
     } else if (expectServerInfo || (fromState && !data.error && 'threads' in data)) {
       serverCapabilities = new Set();
       backendVersionMismatch = {
@@ -4384,8 +4397,21 @@
     const nextKey = backendVersionMismatch
       ? `${backendVersionMismatch.kind}|${backendVersionMismatch.startedVersion}|${backendVersionMismatch.diskVersion}`
       : '';
-    if (nextKey !== prevKey && settingsScreenOpen) {
-      renderUpdateCard();
+    const nextAppliedVer =
+      typeof pluginUpdateAppliedVersion !== 'undefined'
+        ? String(pluginUpdateAppliedVersion || '')
+        : '';
+    if (nextKey !== prevKey || nextAppliedVer !== prevAppliedVer) {
+      if (typeof syncSettingsUpdateDot === 'function') {
+        syncSettingsUpdateDot();
+      }
+      if (
+        typeof settingsScreenOpen !== 'undefined' &&
+        settingsScreenOpen &&
+        typeof renderUpdateCard === 'function'
+      ) {
+        renderUpdateCard();
+      }
     }
     if (supportsDecisionCustomReply() !== prevCustomCap) {
       lastDecisionsRenderKey = '';
@@ -9656,10 +9682,20 @@
         if (res.status) {
           pluginUpdateState = res.status;
         }
-        pluginUpdateAppliedVersion =
-          res.currentVersion || res.status?.currentVersion || pluginUpdateState?.currentVersion || '';
+        if (res.updated || res.needsReload) {
+          pluginUpdateAppliedVersion = String(
+            res.currentVersion ||
+              res.status?.currentVersion ||
+              pluginUpdateState?.currentVersion ||
+              '',
+          )
+            .trim()
+            .replace(/^v/i, '');
+          setUpdateCardNotice(L().updateToastApplied, 'ok', 4800);
+        } else {
+          setUpdateCardNotice(L().updateToastUpToDate, 'ok', 2800);
+        }
         syncSettingsUpdateDot();
-        setUpdateCardNotice(L().updateToastApplied, 'ok', 4800);
         renderUpdateCard();
         return;
       }
@@ -9796,6 +9832,7 @@
             diskVersion: '',
             reason: err.code || 'route_not_found',
           };
+          syncSettingsUpdateDot();
         }
         setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
         renderUpdateCard();
@@ -10804,12 +10841,16 @@
     if (!elBtnSettings) return;
     const t = L();
     const hasUpdate = Boolean(pluginUpdateState?.hasUpdate);
+    const needsReload = Boolean(pluginUpdateAppliedVersion || backendVersionMismatch);
+    const showDot = hasUpdate || needsReload;
     if (elSettingsUpdateDot) {
-      elSettingsUpdateDot.hidden = !hasUpdate;
+      elSettingsUpdateDot.hidden = !showDot;
     }
-    const tip = hasUpdate
-      ? t.settingsTipWithUpdate(pluginUpdateState?.targetVersion || '')
-      : t.settingsTip;
+    const tip = needsReload
+      ? t.settingsTipReloadRequired
+      : hasUpdate
+        ? t.settingsTipWithUpdate(pluginUpdateState?.targetVersion || '')
+        : t.settingsTip;
     elBtnSettings.title = tip;
     elBtnSettings.setAttribute('aria-label', tip);
   }
@@ -10857,7 +10898,7 @@
       if (pluginUpdateChecking || st?.checking) {
         elUpdateBadge.className = 'update-badge';
         elUpdateBadge.textContent = t.updateBadgeChecking;
-      } else if (mismatch) {
+      } else if (mismatch || pluginUpdateAppliedVersion) {
         elUpdateBadge.className = 'update-badge warn';
         elUpdateBadge.textContent = t.updateBadgeReloadRequired;
       } else if (isDirty) {
@@ -10976,7 +11017,7 @@
     }
 
     if (elUpdateReloadBanner) {
-      if (pluginUpdateAppliedVersion) {
+      if (pluginUpdateAppliedVersion && mismatch?.kind !== 'stale_backend') {
         elUpdateReloadBanner.hidden = false;
         elUpdateReloadBanner.classList.remove('warn');
         elUpdateReloadBanner.textContent = t.updateReloadBanner(pluginUpdateAppliedVersion);
@@ -11074,6 +11115,7 @@
           reason: err.code || 'route_not_found',
         };
         updateCardError = err.message || L().sidecarMismatchErr;
+        syncSettingsUpdateDot();
         if (settingsScreenOpen) renderUpdateCard();
       } else if (!pluginUpdateState && settingsScreenOpen && err?.message) {
         updateCardError = err.message;
@@ -11116,6 +11158,7 @@
           diskVersion: backendVersionMismatch?.diskVersion || '',
           reason: err.code || 'route_not_found',
         };
+        syncSettingsUpdateDot();
       }
       setUpdateCardNotice(err?.message || t.updateToastCheckErr, 'err');
     } finally {
