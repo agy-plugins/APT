@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
+  buildWorkerPrompt,
   getThreadMessages,
   loadRegistry,
   saveRegistry,
   sendThreadMessage,
   syncThreads,
 } from '../lib/store.mjs';
-import { peekLiveActivity } from '../lib/transcript.mjs';
+import { parseThreadTranscript, peekLiveActivity } from '../lib/transcript.mjs';
 
 function createTempEnv(t, prefix = 'pt-steps-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
@@ -552,4 +553,138 @@ test('sendThreadMessage, getThreadMessages, and syncThreads clear stale turn 1 s
   // 5. Verify test file itself uses strict LF line endings
   const rawSelf = readFileSync(new URL(import.meta.url));
   assert.ok(!rawSelf.includes(Buffer.from('\r')), 'steps-progress-turn-scope.test.mjs must use LF line endings');
+});
+
+test('front-loaded update_steps prompt guidance preserves turn-1 step tracking and transcript brief splitting', (t) => {
+  const { appDataDir } = createTempEnv(t, 'pt-steps-prompt-');
+  const nowIso = new Date().toISOString();
+
+  const variants = [
+    {
+      name: 'zh-worktree',
+      args: {
+        threadId: 'thr-401',
+        title: '验证首轮并行步骤清单',
+        taskPrompt: '请定位原因、修复代码并补充测试。',
+        worktreePath: 'C:\\worktrees\\repo\\thr-401',
+        repoRoot: 'C:\\repo',
+        branch: 'thread/thr-401',
+        baseRef: 'dev',
+        memoryText: '- 核心约束',
+      },
+      beforeHead: '## 隔离工作区与 Git 分支',
+      guidanceHead: '## 进度清单与首轮并行调用',
+      taskHead: '## 任务指令',
+      completionHead: '## 完成与汇报规范',
+      guardRe: /可用工具列表包含 `update_steps`.*首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）[\s\S]*没有 `update_steps` 则忽略.*切勿凭空臆造调用/,
+    },
+    {
+      name: 'zh-readonly-no-root',
+      args: {
+        threadId: 'thr-402',
+        title: '只读排查无路径上下文',
+        taskPrompt: '仅排查协议差异。',
+        worktreePath: '',
+        repoRoot: '',
+        branch: '',
+        baseRef: '',
+        memoryText: '',
+      },
+      beforeHead: '# 子线程任务分配: [thr-402] 只读排查无路径上下文',
+      guidanceHead: '## 进度清单与首轮并行调用',
+      taskHead: '## 任务指令',
+      completionHead: '## 完成与汇报规范',
+      guardRe: /可用工具列表包含 `update_steps`.*首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）[\s\S]*没有 `update_steps` 则忽略.*切勿凭空臆造调用/,
+    },
+    {
+      name: 'en-worktree',
+      args: {
+        threadId: 'thr-403',
+        title: 'Verify initial-turn update_steps guidance',
+        taskPrompt: 'Inspect root cause, apply fix, and add tests.',
+        worktreePath: 'C:\\worktrees\\repo\\thr-403',
+        repoRoot: 'C:\\repo',
+        branch: 'thread/thr-403',
+        baseRef: 'dev',
+        memoryText: '- Core rule',
+      },
+      beforeHead: '## Isolated Workspace & Git Branch',
+      guidanceHead: '## Progress Checklist & Initial-Turn Parallelism',
+      taskHead: '## Task Instructions',
+      completionHead: '## Completion & Handback Protocol',
+      guardRe: /If `update_steps` is available in your tool list and the task involves 3 or more distinct steps, invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\)[\s\S]*If `update_steps` is not present in your tool list, ignore this instruction and never fabricate or hallucinate a call\./,
+    },
+    {
+      name: 'en-readonly-with-root',
+      args: {
+        threadId: 'thr-404',
+        title: 'Inspect readonly prompt layout',
+        taskPrompt: 'Check transcript splitter in read-only mode.',
+        worktreePath: '',
+        repoRoot: 'C:\\repo',
+        branch: '',
+        baseRef: 'dev',
+        memoryText: '',
+      },
+      beforeHead: '## Workspace Context (Read-Only / Shared Checkout)',
+      guidanceHead: '## Progress Checklist & Initial-Turn Parallelism',
+      taskHead: '## Task Instructions',
+      completionHead: '## Completion & Handback Protocol',
+      guardRe: /If `update_steps` is available in your tool list and the task involves 3 or more distinct steps, invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\)[\s\S]*If `update_steps` is not present in your tool list, ignore this instruction and never fabricate or hallucinate a call\./,
+    },
+  ];
+
+  for (const [i, v] of variants.entries()) {
+    const prompt = buildWorkerPrompt(v.args);
+    const beforeIdx = prompt.indexOf(v.beforeHead);
+    const guidanceIdx = prompt.indexOf(v.guidanceHead);
+    const taskIdx = prompt.indexOf(v.taskHead);
+    const compIdx = prompt.indexOf(v.completionHead);
+
+    assert.ok(beforeIdx >= 0 && guidanceIdx > beforeIdx && taskIdx > guidanceIdx && compIdx > taskIdx, v.name);
+    assert.equal(prompt.split(v.guidanceHead).length - 1, 1, `${v.name}: guidance duplicated`);
+    assert.doesNotMatch(prompt.slice(compIdx), /update_steps/, `${v.name}: completion section retained update_steps`);
+    assert.match(prompt, v.guardRe, `${v.name}: missing guard or 3-6 step parallel guidance`);
+
+    const convId = `conv-steps-prompt-00${i + 1}`;
+    const parallelSteps = [
+      { title: '定位目标文件', status: 'in_progress' },
+      { title: '实现核心修改', status: 'pending' },
+      { title: '运行单测校验', status: 'pending' },
+    ];
+    writeTranscript(appDataDir, convId, [
+      {
+        step_index: 0,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: nowIso,
+        content: `<USER_REQUEST>\n${prompt}\n</USER_REQUEST>`,
+      },
+      {
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: nowIso,
+        tool_calls: [
+          { name: 'update_steps', args: { steps: JSON.stringify(parallelSteps) } },
+          { name: 'read_file', args: { Path: '"C:\\repo\\lib\\store.mjs"' } },
+        ],
+      },
+    ]);
+
+    const timeline = parseThreadTranscript(convId);
+    assert.equal(timeline.items[0]?.kind, 'task_brief');
+    assert.equal(timeline.items[0]?.taskText, v.args.taskPrompt);
+    assert.ok((timeline.items[0]?.contextText || '').includes(v.guidanceHead));
+
+    const activity = peekLiveActivity(convId, { runState: 'RUN_STATE_RUNNING' });
+    assert.deepEqual(activity.stepsProgress, {
+      done: 0,
+      total: 3,
+      currentTitle: '定位目标文件',
+    });
+    assert.deepEqual(activity.stepsList, parallelSteps);
+  }
 });

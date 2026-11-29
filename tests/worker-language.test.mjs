@@ -146,13 +146,18 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   });
   assert.match(zhWorktreePrompt, /^# 子线程任务分配: \[thr-020\] 固化子线程语言跟随/);
   assert.match(zhWorktreePrompt, /## 隔离工作区与 Git 分支/);
+  assert.match(zhWorktreePrompt, /## 进度清单与首轮并行调用/);
   assert.match(zhWorktreePrompt, /## 继承的项目共享记忆/);
   assert.match(zhWorktreePrompt, /## 任务指令\n请更新提示模板并补充单元测试。/);
   assert.match(zhWorktreePrompt, /## 完成与汇报规范/);
   assert.match(zhWorktreePrompt, /与上方任务指令相同的语言/);
   assert.match(
     zhWorktreePrompt,
-    /除纯单步简单问答外.*多阶段排查、审查、开发或验证.*务必在首轮工具调用时并行调用内置 `update_steps` 工具列出 3–5 个清晰阶段.*阶段推进与最终收尾时同步更新状态/,
+    /可用工具列表包含 `update_steps` 且任务含 3 个及以上独立步骤.*首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）.*阶段切换及收尾时更新状态/,
+  );
+  assert.match(
+    zhWorktreePrompt,
+    /没有 `update_steps` 则忽略.*切勿凭空臆造调用/,
   );
   assert.match(zhWorktreePrompt, /### 线程总结/);
 
@@ -169,7 +174,10 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(zhReadOnlyPrompt, /^# 子线程任务分配: \[thr-021\] 排查定时任务阻塞/);
   assert.match(zhReadOnlyPrompt, /## 工作区上下文（只读 \/ 共享检出）/);
   assert.doesNotMatch(zhReadOnlyPrompt, /## 隔离工作区与 Git 分支/);
-  assert.match(zhReadOnlyPrompt, /务必在首轮工具调用时并行调用内置 `update_steps` 工具列出 3–5 个清晰阶段/);
+  assert.match(
+    zhReadOnlyPrompt,
+    /首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）/,
+  );
 
   const enWorktreePrompt = buildWorkerPrompt({
     threadId: 'thr-022',
@@ -183,13 +191,18 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   });
   assert.match(enWorktreePrompt, /^# Worker Thread Assignment: \[thr-022\] Fix OAuth refresh race/);
   assert.match(enWorktreePrompt, /## Isolated Workspace & Git Branch/);
+  assert.match(enWorktreePrompt, /## Progress Checklist & Initial-Turn Parallelism/);
   assert.match(enWorktreePrompt, /## Inherited Project Memory/);
   assert.match(enWorktreePrompt, /## Task Instructions\nFix token refresh locking and add unit tests\./);
   assert.match(enWorktreePrompt, /## Completion & Handback Protocol/);
   assert.match(enWorktreePrompt, /same language as the Task Instructions above/);
   assert.match(
     enWorktreePrompt,
-    /Except for trivial single-step Q&A.*multi-stage investigation, review, implementation, or verification.*call the built-in `update_steps` tool in parallel during your first tool-call turn to list 3–5 clear stages.*update step statuses as each stage advances and finishes/,
+    /If `update_steps` is available in your tool list and the task involves 3 or more distinct steps, invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\), and update step statuses on stage transitions and completion/,
+  );
+  assert.match(
+    enWorktreePrompt,
+    /If `update_steps` is not present in your tool list, ignore this instruction and never fabricate or hallucinate a call\./,
   );
   assert.match(enWorktreePrompt, /### Thread Summary/);
 
@@ -207,8 +220,189 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(enReadOnlyPrompt, /## Workspace Context \(Read-Only \/ Shared Checkout\)/);
   assert.match(
     enReadOnlyPrompt,
-    /call the built-in `update_steps` tool in parallel during your first tool-call turn to list 3–5 clear stages/,
+    /invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\)/,
   );
+});
+
+test('buildWorkerPrompt front-loads unique update_steps guidance with tool-availability guard across all workspace modes', (t) => {
+  const { appDataDir } = createTempEnv(t, 'pt-lang-order-');
+  const nowIso = new Date().toISOString();
+
+  const cases = [
+    {
+      label: 'zh-worktree',
+      input: {
+        threadId: 'thr-143-a',
+        title: '重构任务模板',
+        taskPrompt: '调整提示词顺序并运行全量测试。',
+        worktreePath: 'C:\\worktrees\\repo\\thr-143-a',
+        repoRoot: 'C:\\repo',
+        branch: 'thread/thr-143-a',
+        baseRef: 'dev',
+        memoryText: '- 共享约束',
+      },
+      roleHeading: '## 隔离工作区与 Git 分支',
+      guidanceHeading: '## 进度清单与首轮并行调用',
+      memoryHeading: '## 继承的项目共享记忆',
+      taskHeading: '## 任务指令',
+      completionHeading: '## 完成与汇报规范',
+      parallelRe: /首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）/,
+      guardRe: /没有 `update_steps` 则忽略.*切勿凭空臆造调用/,
+    },
+    {
+      label: 'zh-readonly-with-root',
+      input: {
+        threadId: 'thr-143-b',
+        title: '只读核查构建脚本',
+        taskPrompt: '检查构建配置是否存在路径问题。',
+        worktreePath: '',
+        repoRoot: 'C:\\repo',
+        branch: '',
+        baseRef: 'dev',
+        memoryText: '- 共享约束',
+      },
+      roleHeading: '## 工作区上下文（只读 / 共享检出）',
+      guidanceHeading: '## 进度清单与首轮并行调用',
+      memoryHeading: '## 继承的项目共享记忆',
+      taskHeading: '## 任务指令',
+      completionHeading: '## 完成与汇报规范',
+      parallelRe: /首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）/,
+      guardRe: /没有 `update_steps` 则忽略.*切勿凭空臆造调用/,
+    },
+    {
+      label: 'zh-readonly-no-root',
+      input: {
+        threadId: 'thr-143-c',
+        title: '纯设计方案评审',
+        taskPrompt: '评估接口协议兼容性并给出结论。',
+        worktreePath: '',
+        repoRoot: '',
+        branch: '',
+        baseRef: '',
+        memoryText: '',
+      },
+      roleHeading: '# 子线程任务分配: [thr-143-c] 纯设计方案评审',
+      guidanceHeading: '## 进度清单与首轮并行调用',
+      memoryHeading: '',
+      taskHeading: '## 任务指令',
+      completionHeading: '## 完成与汇报规范',
+      parallelRe: /首轮即与首个读\/查工具并行调用 `update_steps`（3-6 步）/,
+      guardRe: /没有 `update_steps` 则忽略.*切勿凭空臆造调用/,
+    },
+    {
+      label: 'en-worktree',
+      input: {
+        threadId: 'thr-143-d',
+        title: 'Reorder prompt sections',
+        taskPrompt: 'Move checklist guidance near the top and verify tests.',
+        worktreePath: 'C:\\worktrees\\repo\\thr-143-d',
+        repoRoot: 'C:\\repo',
+        branch: 'thread/thr-143-d',
+        baseRef: 'dev',
+        memoryText: '- Shared rule',
+      },
+      roleHeading: '## Isolated Workspace & Git Branch',
+      guidanceHeading: '## Progress Checklist & Initial-Turn Parallelism',
+      memoryHeading: '## Inherited Project Memory',
+      taskHeading: '## Task Instructions',
+      completionHeading: '## Completion & Handback Protocol',
+      parallelRe: /invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\)/,
+      guardRe: /If `update_steps` is not present in your tool list, ignore this instruction and never fabricate or hallucinate a call\./,
+    },
+    {
+      label: 'en-readonly-with-root',
+      input: {
+        threadId: 'thr-143-e',
+        title: 'Inspect build config',
+        taskPrompt: 'Review package scripts in read-only mode.',
+        worktreePath: '',
+        repoRoot: 'C:\\repo',
+        branch: '',
+        baseRef: 'dev',
+        memoryText: '- Shared rule',
+      },
+      roleHeading: '## Workspace Context (Read-Only / Shared Checkout)',
+      guidanceHeading: '## Progress Checklist & Initial-Turn Parallelism',
+      memoryHeading: '## Inherited Project Memory',
+      taskHeading: '## Task Instructions',
+      completionHeading: '## Completion & Handback Protocol',
+      parallelRe: /invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\)/,
+      guardRe: /If `update_steps` is not present in your tool list, ignore this instruction and never fabricate or hallucinate a call\./,
+    },
+    {
+      label: 'en-readonly-no-root',
+      input: {
+        threadId: 'thr-143-f',
+        title: 'Review API contract',
+        taskPrompt: 'Evaluate backward compatibility of the payload.',
+        worktreePath: '',
+        repoRoot: '',
+        branch: '',
+        baseRef: '',
+        memoryText: '',
+      },
+      roleHeading: '# Worker Thread Assignment: [thr-143-f] Review API contract',
+      guidanceHeading: '## Progress Checklist & Initial-Turn Parallelism',
+      memoryHeading: '',
+      taskHeading: '## Task Instructions',
+      completionHeading: '## Completion & Handback Protocol',
+      parallelRe: /invoke it in parallel with your first read\/search tool call on the initial turn \(3-6 steps\)/,
+      guardRe: /If `update_steps` is not present in your tool list, ignore this instruction and never fabricate or hallucinate a call\./,
+    },
+  ];
+
+  for (const [idx, c] of cases.entries()) {
+    const prompt = buildWorkerPrompt(c.input);
+
+    // 1. Strict top-to-bottom ordering: role/isolation < guidance < (memory if present) < task < completion
+    const roleIdx = prompt.indexOf(c.roleHeading);
+    const guidanceIdx = prompt.indexOf(c.guidanceHeading);
+    const taskIdx = prompt.indexOf(c.taskHeading);
+    const compIdx = prompt.indexOf(c.completionHeading);
+    assert.ok(roleIdx >= 0, `${c.label}: missing role heading`);
+    assert.ok(guidanceIdx > roleIdx, `${c.label}: guidance must come after role/isolation section`);
+    assert.ok(taskIdx > guidanceIdx, `${c.label}: guidance must come before task instructions`);
+    assert.ok(compIdx > taskIdx, `${c.label}: completion protocol must follow task instructions`);
+    if (c.memoryHeading) {
+      const memIdx = prompt.indexOf(c.memoryHeading);
+      assert.ok(memIdx > guidanceIdx && memIdx < taskIdx, `${c.label}: memory must sit between guidance and task`);
+    }
+
+    // 2. Deduplication & clean completion renumbering (no leftover update_steps in completion protocol)
+    const guidanceOccurrences = prompt.split(c.guidanceHeading).length - 1;
+    assert.equal(guidanceOccurrences, 1, `${c.label}: guidance heading must appear exactly once`);
+    const completionSection = prompt.slice(compIdx);
+    assert.doesNotMatch(completionSection, /update_steps/, `${c.label}: completion section must not contain update_steps`);
+    assert.match(completionSection, /^1\. /m, `${c.label}: completion item 1 missing`);
+    assert.match(completionSection, /^2\. /m, `${c.label}: completion item 2 missing`);
+    assert.match(completionSection, /^3\. /m, `${c.label}: completion item 3 missing`);
+    assert.doesNotMatch(completionSection, /^4\. /m, `${c.label}: completion item 4 must be removed`);
+
+    // 3. Parallel 3-6 steps + tool-availability guard
+    assert.match(prompt, c.parallelRe, `${c.label}: missing 3-6 step initial-turn parallel requirement`);
+    assert.match(prompt, c.guardRe, `${c.label}: missing tool-availability guard`);
+
+    // 4. Backward-compatible transcript brief split: guidance stays in contextText, taskText stays pure
+    const convId = `conv-lang-order-${idx}`;
+    writeTranscript(appDataDir, convId, [
+      {
+        step_index: 0,
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: nowIso,
+        content: `<USER_REQUEST>\n${prompt}\n</USER_REQUEST>`,
+      },
+    ]);
+    const timeline = parseThreadTranscript(convId);
+    assert.equal(timeline.items[0]?.kind, 'task_brief', `${c.label}: expected task_brief`);
+    assert.equal(timeline.items[0]?.taskText, c.input.taskPrompt, `${c.label}: taskText must stay unpolluted`);
+    assert.doesNotMatch(timeline.items[0]?.taskText || '', /update_steps/, `${c.label}: taskText leaked update_steps`);
+    assert.match(
+      timeline.items[0]?.contextText || '',
+      new RegExp(c.guidanceHeading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+      `${c.label}: contextText must preserve front-loaded guidance`,
+    );
+  }
 });
 
 test('transcript parser splits Chinese & English worker briefs and extracts summaries without breaking clearOnFinalSummary', (t) => {
