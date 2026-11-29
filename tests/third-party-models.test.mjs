@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ import {
   getAppDataDir,
   getGeminiDir,
   getProjectMetadata,
+  getStateDir,
   isModelRejectionError,
   resetLsEndpointCache,
   resetModelConfigCache,
@@ -341,6 +343,7 @@ function loadThirdPartyUiHarness({ locale = 'zh-CN', onPostApi = null } = {}) {
       matchesLiveThreadModel,
       isModelActiveForThread,
       getModelByIdFromCatalog,
+      getCoordinatorModelDisplayName,
       resolveSettingsModelDisplay,
       renderSettingsScreen,
       submitSettingsSave,
@@ -480,6 +483,47 @@ test('Issue #21 P0: isolated data dirs (agy-lab, custom sandbox, gemini-only, cr
     displayName: '',
     modelSlug: 'openai/gpt-5.3-codex',
   });
+
+  // 5. [P1-1] Single-layer isolated ANTIGRAVITY_APP_DATA_DIR remains idempotent before/after getStateDir()
+  const singleLayerProfile = join(tempRoot, 'agy-profiles', 'account-a');
+  mkdirSync(singleLayerProfile, { recursive: true });
+  delete process.env.ANTIGRAVITY_GEMINI_DIR;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = singleLayerProfile;
+  assert.equal(getAppDataDir(), singleLayerProfile);
+  assert.equal(getGeminiDir(), singleLayerProfile);
+  const createdStateDir = getStateDir();
+  assert.equal(existsSync(createdStateDir), true);
+  mkdirSync(join(singleLayerProfile, 'daemon'), { recursive: true });
+  mkdirSync(join(singleLayerProfile, 'brain'), { recursive: true });
+  assert.equal(
+    getGeminiDir(),
+    singleLayerProfile,
+    'getGeminiDir() must remain idempotent after getStateDir()/daemon/brain creation',
+  );
+
+  // Direct tmpdir sandbox directory also stays self-contained
+  const directTmpSandbox = mkdtempSync(join(tmpdir(), 'pt-direct-tmp-'));
+  t.after(() => {
+    try {
+      rmSync(directTmpSandbox, { recursive: true, force: true });
+    } catch {
+      // Ignore Windows temp lock
+    }
+  });
+  process.env.ANTIGRAVITY_APP_DATA_DIR = directTmpSandbox;
+  assert.equal(getGeminiDir(), directTmpSandbox);
+  getStateDir();
+  assert.equal(getGeminiDir(), directTmpSandbox);
+
+  // Non-.gemini parent with config/ only escapes when appData lacks its own config/
+  const customRootWithCfg = join(tempRoot, 'custom-root-cfg');
+  const customSub = join(customRootWithCfg, 'custom-sub');
+  mkdirSync(join(customRootWithCfg, 'config'), { recursive: true });
+  mkdirSync(customSub, { recursive: true });
+  process.env.ANTIGRAVITY_APP_DATA_DIR = customSub;
+  assert.equal(getGeminiDir(), customRootWithCfg);
+  mkdirSync(join(customSub, 'config'), { recursive: true });
+  assert.equal(getGeminiDir(), customSub);
 });
 
 test('Issue #21 P1 + P2: placeholder enums never misdisplay as Gemini Pro, and U+00B7 middle dots are sanitized end-to-end', async (t) => {
@@ -520,9 +564,18 @@ test('Issue #21 P1 + P2: placeholder enums never misdisplay as Gemini Pro, and U
   assert.equal(loaded.labels.MODEL_PLACEHOLDER_M99, 'GPT-5.3 Codex - High');
   assert.equal(JSON.stringify(loaded).includes('\u00b7'), false);
 
-  ui.setLoadedSettingsData({ settings: loaded });
+  ui.setLoadedSettingsData({
+    settings: loaded,
+    coordinatorModelDisplayName: 'GPT-5.3 \u00b7 Coordinator',
+  });
   assert.equal(ui.resolveSettingsModelDisplay('MODEL_PLACEHOLDER_M99'), 'GPT-5.3 Codex - High');
   assert.equal(ui.resolveSettingsModelDisplay('MODEL_PLACEHOLDER_M100'), 'MODEL_PLACEHOLDER_M100');
+  assert.equal(ui.getCoordinatorModelDisplayName(), 'GPT-5.3 - Coordinator');
+  ui.setLoadedSettingsData({
+    settings: loaded,
+    coordinatorModelDisplayName: ' \u00b7 ',
+  });
+  assert.equal(ui.getCoordinatorModelDisplayName(), '');
 
   const appJsSrc = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
   assert.match(appJsSrc, /rawCardModelRef[\s\S]*resolveSettingsModelDisplay/);
@@ -619,21 +672,66 @@ test('Issue #21 P1 + P2: placeholder enums never misdisplay as Gemini Pro, and U
     coordinatorId: 'conv-coord-ph',
     workspaceKey: '__test_ph__',
     title: 'Dirty cached label',
-    model: 'MODEL_PLACEHOLDER_M99',
+    model: 'MODEL_PLACEHOLDER_M101',
     modelDisplayName: 'GPT-5.3 Codex \u00b7 High',
     runState: 'RUN_STATE_IDLE',
     archived: false,
     createdAt: '2026-11-28T00:00:00Z',
     updatedAt: '2026-11-28T00:00:00Z',
   };
+  reg.threads['thr-ph-dots'] = {
+    threadId: 'thr-ph-dots',
+    conversationId: 'conv-ph-dots-03',
+    coordinatorId: 'conv-coord-ph',
+    workspaceKey: '__test_ph__',
+    title: 'Pure middle-dot cached label',
+    model: '',
+    modelDisplayName: ' \u00b7 ',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: '2026-11-28T00:00:00Z',
+    updatedAt: '2026-11-28T00:00:00Z',
+  };
+  reg.threads['thr-ph-arch-dirty'] = {
+    threadId: 'thr-ph-arch-dirty',
+    conversationId: 'conv-ph-arch-04',
+    coordinatorId: 'conv-coord-ph',
+    workspaceKey: '__test_ph__',
+    title: 'Archived dirty label',
+    model: 'MODEL_PLACEHOLDER_M101',
+    modelDisplayName: 'GPT-5.3 \u00b7 Archived',
+    runState: 'RUN_STATE_IDLE',
+    archived: true,
+    createdAt: '2026-11-28T00:00:00Z',
+    updatedAt: '2026-11-28T00:00:00Z',
+  };
+  reg.threads['thr-ph-arch-dots'] = {
+    threadId: 'thr-ph-arch-dots',
+    conversationId: 'conv-ph-arch-05',
+    coordinatorId: 'conv-coord-ph',
+    workspaceKey: '__test_ph__',
+    title: 'Archived pure dots label',
+    model: '',
+    modelDisplayName: '\u00b7\u00b7',
+    runState: 'RUN_STATE_IDLE',
+    archived: true,
+    createdAt: '2026-11-28T00:00:00Z',
+    updatedAt: '2026-11-28T00:00:00Z',
+  };
   saveRegistry(reg);
 
-  const snap = await syncThreads({ allWorkspaces: true });
+  const snap = await syncThreads({ allWorkspaces: true, includeArchived: true });
   const tUnknown = snap.threads.find((x) => x.threadId === 'thr-ph-unknown');
   const tDirty = snap.threads.find((x) => x.threadId === 'thr-ph-dirty');
+  const tDots = snap.threads.find((x) => x.threadId === 'thr-ph-dots');
+  const tArchDirty = snap.threads.find((x) => x.threadId === 'thr-ph-arch-dirty');
+  const tArchDots = snap.threads.find((x) => x.threadId === 'thr-ph-arch-dots');
   assert.equal(formatModelDisplay(tUnknown), 'MODEL_PLACEHOLDER_M100');
   assert.notEqual(formatModelDisplay(tUnknown), 'Gemini Pro');
   assert.equal(tDirty.modelDisplayName, 'GPT-5.3 Codex - High');
+  assert.equal(tDots.modelDisplayName, '');
+  assert.equal(tArchDirty.modelDisplayName, 'GPT-5.3 - Archived');
+  assert.equal(tArchDots.modelDisplayName, '');
   assert.equal(JSON.stringify(snap).includes('\u00b7'), false);
 });
 
@@ -642,6 +740,12 @@ test('Issue #21 P1: hasKnownModelConflict and offline resolveInheritedCoordinato
   assert.equal(hasKnownModelConflict('GPT-5.3 Codex (High)', 'openai/gpt-5.3-codex-2026'), false);
   assert.equal(hasKnownModelConflict('Gemini 4 Neon (Low)', 'claude-sonnet-4-6'), true);
   assert.equal(hasKnownModelConflict('GPT-5.3 Codex (Low)', 'gpt-5.3-codex-high'), true);
+  assert.equal(hasKnownModelConflict('Qwen3 Coder 32B', 'openai/qwen3-coder:32b'), false);
+  assert.equal(hasKnownModelConflict('Qwen3 Coder 32B', 'openrouter/anthropic/claude-sonnet-4-6'), true);
+  assert.equal(hasKnownModelConflict('o3 (High)', 'OpenAI/o3-pro'), false);
+  assert.equal(hasKnownModelConflict('o3 (High)', 'claude-sonnet-4-6'), true);
+  assert.equal(hasKnownModelConflict('o4 (Medium)', 'gemini-4-neon-medium'), true);
+  assert.equal(hasKnownModelConflict('DeepSeek R1', 'openrouter/deepseek/deepseek-r1'), false);
 
   // Mid-thread RPC switch between two placeholders still drops stale settings label
   assert.deepEqual(
@@ -750,8 +854,10 @@ test('Issue #21 P1: isModelRejectionError & CreateConversation fallback preserve
   process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
 
   let nextCreateMode = 'reject_invalid_arg';
+  let rejectCascadeSend = false;
   const createRequests = [];
   const cascadeSends = [];
+  const deleteRequests = [];
 
   const server = http.createServer((req, res) => {
     let body = '';
@@ -781,6 +887,11 @@ test('Issue #21 P1: isModelRejectionError & CreateConversation fallback preserve
       }
       if (req.url === '/product.v1.ConversationService/CreateConversation') {
         createRequests.push(payload);
+        if (nextCreateMode === 'reject_project_generic_400' && payload.projectId) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ code: 'invalid_argument', message: 'invalid_argument' }));
+          return;
+        }
         if (payload.model && payload.model !== 'pro') {
           if (nextCreateMode === 'reject_invalid_arg') {
             res.statusCode = 400;
@@ -815,7 +926,17 @@ test('Issue #21 P1: isModelRejectionError & CreateConversation fallback preserve
       }
       if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
         cascadeSends.push(payload);
+        if (rejectCascadeSend) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ message: 'cascade dispatch failed' }));
+          return;
+        }
         res.end(JSON.stringify({ queued: true }));
+        return;
+      }
+      if (req.url === '/product.v1.ConversationService/DeleteConversation') {
+        deleteRequests.push(payload);
+        res.end(JSON.stringify({}));
         return;
       }
       if (req.url === '/product.v1.ConversationService/UpdateConversation') {
@@ -935,6 +1056,79 @@ test('Issue #21 P1: isModelRejectionError & CreateConversation fallback preserve
   assert.equal(createRequests.length, beforeProjCount + 2);
   assert.equal(createRequests.at(-2).projectId, 'proj-tp-123');
   assert.equal(createRequests.at(-1).projectId, undefined);
+
+  // 6. [P1-2] Standard tier alias ('pro'/'flash') encountering generic HTTP 400 invalid_argument on bad projectId STILL retries without projectId
+  nextCreateMode = 'reject_project_generic_400';
+  const beforeTierProjCount = createRequests.length;
+  const createdTierWithoutProj = await createConversation({
+    projectId: 'proj-tp-stale',
+    title: 'Tier alias project fallback',
+    model: 'pro',
+    promptText: 'hi',
+  });
+  assert.ok(createdTierWithoutProj?.id);
+  assert.equal(createRequests.length, beforeTierProjCount + 2);
+  assert.equal(createRequests.at(-2).projectId, 'proj-tp-stale');
+  assert.equal(createRequests.at(-1).projectId, undefined);
+
+  // 7. [P1-2] Cascade fallback cleans up orphan empty conversation when SendUserCascadeMessage fails
+  nextCreateMode = 'reject_invalid_arg';
+  rejectCascadeSend = true;
+  deleteRequests.length = 0;
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        coordinatorId: 'conv-coord-tp-proj',
+        projectId: 'proj-tp-123',
+        title: 'Cascade fail cleanup',
+        taskPrompt: 'Fail cascade dispatch',
+        model: 'OpenAI/o3-pro',
+        createWorktree: false,
+      }),
+    /cascade dispatch failed/,
+  );
+  const expectedOrphanId = `conv-tp-${createRequests.length}`;
+  assert.deepEqual(deleteRequests, [{ conversationId: expectedOrphanId }]);
+
+  // 8. [P1-2] Worktree dispatch also rolls back both orphan conversation AND freshly created worktree/branch on Cascade failure
+  const rollbackRepo = join(tempRoot, 'wt-rollback-repo');
+  mkdirSync(rollbackRepo, { recursive: true });
+  execFileSync('git', ['init', '-b', 'main'], { cwd: rollbackRepo });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: rollbackRepo });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: rollbackRepo });
+  writeFileSync(join(rollbackRepo, 'README.md'), '# Rollback\n', 'utf8');
+  execFileSync('git', ['add', 'README.md'], { cwd: rollbackRepo });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: rollbackRepo });
+
+  deleteRequests.length = 0;
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        coordinatorId: 'conv-coord-tp-proj',
+        workspacePath: rollbackRepo,
+        title: 'Worktree cascade fail rollback',
+        taskPrompt: 'Trigger rollback',
+        model: 'OpenAI/o3-pro',
+        createWorktree: true,
+      }),
+    /cascade dispatch failed/,
+  );
+  const expectedWtOrphanId = `conv-tp-${createRequests.length}`;
+  assert.deepEqual(deleteRequests, [{ conversationId: expectedWtOrphanId }]);
+  assert.equal(
+    execFileSync('git', ['branch', '--list', 'thread/*'], { cwd: rollbackRepo, encoding: 'utf8' }).trim(),
+    '',
+    'Fresh worktree thread branch must be rolled back after Cascade failure',
+  );
+  const wtListOut = execFileSync('git', ['worktree', 'list', '--porcelain'], {
+    cwd: rollbackRepo,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    wtListOut.split('worktree ').filter(Boolean).length,
+    1,
+    'Fresh worktree directory must be removed after Cascade failure',
+  );
 });
 
 test('Issue #21 P2: pure-slug models (without MODEL_* enum, uppercase/slash/colon, single-variant) work across Settings, UI, and SendUserCascadeMessage model switching', async (t) => {

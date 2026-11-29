@@ -6580,11 +6580,11 @@
   }
 
   function getCoordinatorModelDisplayName() {
-    return String(
+    return sanitizeModelDisplayText(
       loadedSettingsData?.coordinatorModelDisplayName ||
         loadedSettingsData?.effective?.coordinatorModelDisplayName ||
         '',
-    ).trim();
+    );
   }
 
   function hasBoundCoordinatorSession() {
