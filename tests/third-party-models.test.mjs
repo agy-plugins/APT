@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +36,7 @@ import {
   canonicalizeModelForSettings,
   dispatchThread,
   getEffectiveSettings,
+  getThreadDetail,
   getThreadMessages,
   loadRegistry,
   loadSettings,
@@ -733,6 +734,61 @@ test('Issue #21 P1 + P2: placeholder enums never misdisplay as Gemini Pro, and U
   assert.equal(tArchDirty.modelDisplayName, 'GPT-5.3 - Archived');
   assert.equal(tArchDots.modelDisplayName, '');
   assert.equal(JSON.stringify(snap).includes('\u00b7'), false);
+
+  // [P2-1] Disk persistence self-heal: applySyncedThreadFieldsToFresh writes '' over pure U+00B7 on disk
+  const persistedAfterSync = loadRegistry();
+  assert.equal(persistedAfterSync.threads['thr-ph-dirty'].modelDisplayName, 'GPT-5.3 Codex - High');
+  assert.equal(persistedAfterSync.threads['thr-ph-dots'].modelDisplayName, '');
+
+  // Second getThreadDetail/syncThreads pass after healing must NOT keep dirty=true or rewrite registry.json
+  const regPathAfterSync = join(getStateDir(), 'registry.json');
+  const mtimeAfterFirstHeal = statSync(regPathAfterSync).mtimeMs;
+  await getThreadDetail({ threadId: 'thr-ph-dots', workspaceKey: '__test_ph__', requireScope: true });
+  assert.equal(statSync(regPathAfterSync).mtimeMs, mtimeAfterFirstHeal);
+
+  // Inspecting archived dirty threads via getThreadDetail / getThreadMessages also heals disk to ''
+  await getThreadDetail({ threadId: 'thr-ph-arch-dirty', workspaceKey: '__test_ph__', requireScope: true });
+  await getThreadDetail({ threadId: 'thr-ph-arch-dots', workspaceKey: '__test_ph__', requireScope: true });
+
+  // Also verify getThreadMessages() heals pure U+00B7 on disk for both active and archived (with usage) threads
+  const regMsgHeal = loadRegistry();
+  regMsgHeal.threads['thr-msg-active-dots'] = {
+    threadId: 'thr-msg-active-dots',
+    conversationId: 'conv-msg-active-dots',
+    coordinatorId: 'conv-coord-ph',
+    workspaceKey: '__test_ph__',
+    title: 'Active message dots',
+    model: '',
+    modelDisplayName: ' \u00b7 ',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: '2026-11-28T00:00:00Z',
+    updatedAt: '2026-11-28T00:00:00Z',
+  };
+  regMsgHeal.threads['thr-msg-arch-dots'] = {
+    threadId: 'thr-msg-arch-dots',
+    conversationId: 'conv-msg-arch-dots',
+    coordinatorId: 'conv-coord-ph',
+    workspaceKey: '__test_ph__',
+    title: 'Archived message dots with usage',
+    model: '',
+    modelDisplayName: '\u00b7\u00b7',
+    usage: { totalTokens: 42 },
+    runState: 'RUN_STATE_IDLE',
+    archived: true,
+    createdAt: '2026-11-28T00:00:00Z',
+    updatedAt: '2026-11-28T00:00:00Z',
+  };
+  saveRegistry(regMsgHeal);
+  await getThreadMessages({ threadId: 'thr-msg-active-dots', workspaceKey: '__test_ph__', requireScope: true });
+  await getThreadMessages({ threadId: 'thr-msg-arch-dots', workspaceKey: '__test_ph__', requireScope: true });
+  const persistedAfterMsgs = loadRegistry();
+  assert.equal(persistedAfterMsgs.threads['thr-ph-arch-dirty'].modelDisplayName, 'GPT-5.3 - Archived');
+  assert.equal(persistedAfterMsgs.threads['thr-ph-arch-dots'].modelDisplayName, '');
+  assert.equal(persistedAfterMsgs.threads['thr-msg-active-dots'].modelDisplayName, '');
+  assert.equal(persistedAfterMsgs.threads['thr-msg-arch-dots'].modelDisplayName, '');
+  const rawRegistryAfterMsgs = readFileSync(regPathAfterSync, 'utf8');
+  assert.equal(rawRegistryAfterMsgs.includes('\u00b7'), false);
 });
 
 test('Issue #21 P1: hasKnownModelConflict and offline resolveInheritedCoordinatorModel preserve third-party models instead of dropping to pro', async (t) => {
@@ -746,6 +802,12 @@ test('Issue #21 P1: hasKnownModelConflict and offline resolveInheritedCoordinato
   assert.equal(hasKnownModelConflict('o3 (High)', 'claude-sonnet-4-6'), true);
   assert.equal(hasKnownModelConflict('o4 (Medium)', 'gemini-4-neon-medium'), true);
   assert.equal(hasKnownModelConflict('DeepSeek R1', 'openrouter/deepseek/deepseek-r1'), false);
+  // [P2-2] Multi-layer router + vendor prefixes do not cause false same-vendor conflict in splitModelCoreAndEffort
+  assert.equal(hasKnownModelConflict('Claude Sonnet 4.6', 'openai/claude-sonnet-4-6'), false);
+  assert.equal(hasKnownModelConflict('Claude Sonnet 4.6', 'openrouter/anthropic/claude-sonnet-4-6'), false);
+  assert.equal(hasKnownModelConflict('Claude Sonnet 4.6', 'openrouter/anthropic/claude-opus-4-6'), true);
+  assert.equal(hasKnownModelConflict('Gemini 3 Pro', 'google/gemini-3-pro'), false);
+  assert.equal(hasKnownModelConflict('Gemini 3 Pro', 'vertex_ai/google/gemini-3-flash'), true);
 
   // Mid-thread RPC switch between two placeholders still drops stale settings label
   assert.deepEqual(
@@ -1128,6 +1190,82 @@ test('Issue #21 P1: isModelRejectionError & CreateConversation fallback preserve
     wtListOut.split('worktree ').filter(Boolean).length,
     1,
     'Fresh worktree directory must be removed after Cascade failure',
+  );
+
+  // 9. [thr-138 P1-1] Pre-existing local branch passed explicitly via `branch`: rollback removes freshly created worktree ONLY and preserves existing branch + commits
+  execFileSync('git', ['checkout', '-b', 'existing-feature'], { cwd: rollbackRepo });
+  writeFileSync(join(rollbackRepo, 'feature-wip.txt'), 'unmerged wip\n', 'utf8');
+  execFileSync('git', ['add', 'feature-wip.txt'], { cwd: rollbackRepo });
+  execFileSync('git', ['commit', '-m', 'wip on existing branch'], { cwd: rollbackRepo });
+  const existingBranchSha = execFileSync('git', ['rev-parse', 'existing-feature'], {
+    cwd: rollbackRepo,
+    encoding: 'utf8',
+  }).trim();
+  execFileSync('git', ['checkout', 'main'], { cwd: rollbackRepo });
+
+  deleteRequests.length = 0;
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        coordinatorId: 'conv-coord-tp-proj',
+        workspacePath: rollbackRepo,
+        title: 'Existing branch rollback protect',
+        taskPrompt: 'Trigger rollback with existing branch',
+        branch: 'existing-feature',
+        model: 'OpenAI/o3-pro',
+        createWorktree: true,
+      }),
+    /cascade dispatch failed/,
+  );
+  assert.deepEqual(deleteRequests, [{ conversationId: `conv-tp-${createRequests.length}` }]);
+  assert.equal(
+    execFileSync('git', ['branch', '--list', 'existing-feature'], { cwd: rollbackRepo, encoding: 'utf8' })
+      .replace(/^\*?\s+/, '')
+      .trim(),
+    'existing-feature',
+    'Pre-existing local branch must NEVER be deleted during worktree rollback',
+  );
+  assert.equal(
+    execFileSync('git', ['rev-parse', 'existing-feature'], { cwd: rollbackRepo, encoding: 'utf8' }).trim(),
+    existingBranchSha,
+    'Pre-existing local branch commit SHA must remain intact',
+  );
+  assert.equal(
+    execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: rollbackRepo, encoding: 'utf8' })
+      .split('worktree ')
+      .filter(Boolean).length,
+    1,
+    'Freshly added worktree directory should still be removed and pruned cleanly',
+  );
+
+  // 10. [thr-138 P1-1] Pre-existing worktree directory + branch is ALSO preserved if dispatch fails
+  execFileSync('git', ['branch', 'existing-wt-keep', 'existing-feature'], { cwd: rollbackRepo });
+  const preExistingWtDir = join(tempRoot, '.worktrees', 'wt-rollback-repo', 'thr-003-preexisting-dir-protect');
+  mkdirSync(join(tempRoot, '.worktrees', 'wt-rollback-repo'), { recursive: true });
+  execFileSync('git', ['worktree', 'add', preExistingWtDir, 'existing-wt-keep'], { cwd: rollbackRepo });
+  writeFileSync(join(preExistingWtDir, 'untracked-wip.txt'), 'keep me\n', 'utf8');
+
+  deleteRequests.length = 0;
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        coordinatorId: 'conv-coord-tp-proj',
+        workspacePath: rollbackRepo,
+        title: 'Preexisting dir protect',
+        taskPrompt: 'Preserve preexisting worktree dir',
+        branch: 'existing-wt-keep',
+        model: 'OpenAI/o3-pro',
+        createWorktree: true,
+      }),
+    /cascade dispatch failed/,
+  );
+  assert.equal(existsSync(preExistingWtDir), true, 'Pre-existing worktree directory must NOT be deleted');
+  assert.equal(existsSync(join(preExistingWtDir, 'untracked-wip.txt')), true);
+  assert.equal(
+    execFileSync('git', ['branch', '--list', 'existing-wt-keep'], { cwd: rollbackRepo, encoding: 'utf8' })
+      .replace(/^[+*]?\s+/, '')
+      .trim(),
+    'existing-wt-keep',
   );
 });
 
