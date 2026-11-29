@@ -3,6 +3,7 @@ import {
   clearManualCancelFieldsInRecord,
   findRetiredCoordinatorOwner,
   getThreadDisplayId,
+  getThreadEngineType,
   hasNewUserTurnAfterCancel,
   initCoordinator,
   inspectWorktreeGit,
@@ -10,6 +11,10 @@ import {
   mutateRegistry,
   syncCompletionToCoordinator,
 } from '../lib/store.mjs';
+import {
+  extractCodexThreadCompletion,
+  getCodexEventsPath,
+} from '../lib/engines/codex-events.mjs';
 import { extractThreadCompletion } from '../lib/transcript.mjs';
 import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
 
@@ -371,11 +376,15 @@ async function main() {
     const newlyFinished = Object.values(reg.threads).filter((t) => {
       if (t.archived || t.coordinatorId !== convId || !t.lastCompletedAt) return false;
       if (t.pushedToCoordinatorAt || t.notifiedCoordinatorAt) return false;
+      const isCodex = getThreadEngineType(t) === 'codex';
+      if (isCodex && t.codex?.abnormalExit) return false;
       if (t.runState === 'RUN_STATE_IDLE' || t.runState !== 'RUN_STATE_RUNNING') {
-        const comp = extractThreadCompletion(t.conversationId, '', {
-          canceledAt: t.canceledAt || '',
-          bgTasksKilledAt: t.bgTasksKilledAt || '',
-        });
+        const comp = isCodex
+          ? extractCodexThreadCompletion(t, { overrideEventsPath: getCodexEventsPath(t) })
+          : extractThreadCompletion(t.conversationId, '', {
+              canceledAt: t.canceledAt || '',
+              bgTasksKilledAt: t.bgTasksKilledAt || '',
+            });
         if (t.canceledAt) {
           if (!hasNewUserTurnAfterCancel(t, comp)) {
             return false;
@@ -407,9 +416,10 @@ async function main() {
       const bullets = newlyFinished.map((t) => {
         notifiedIds.push(t.threadId);
         const displayId = getThreadDisplayId(t) || t.threadId;
+        const engineTag = getThreadEngineType(t) === 'codex' ? ' [`Codex CLI`]' : '';
         const gitNote = t.git?.lastCommit ? ` | Latest commit: \`${t.git.lastCommit}\`` : '';
         const sum = t.lastSummary ? `\n  > ${t.lastSummary.replace(/\r?\n+/g, ' ').slice(0, 260)}` : '';
-        return `- **\`${displayId}\`** ${t.title} (\`${t.branch || 'read-only'}\`)${gitNote}${sum}`;
+        return `- **\`${displayId}\`**${engineTag} ${t.title} (\`${t.branch || 'read-only'}\`)${gitNote}${sum}`;
       });
       messages.push(
         [

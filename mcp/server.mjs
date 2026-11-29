@@ -137,6 +137,24 @@ const TOOLS = [
           description:
             'Whether to create an isolated Git worktree for this thread (defaults to false when threadType is "review" or "readonly", otherwise true).',
         },
+        engine: {
+          type: 'string',
+          enum: ['antigravity', 'codex'],
+          description:
+            'Optional execution engine override: "antigravity" or "codex". Omit by default to use the configured default engine for the threadType in Settings (defaults to "antigravity").',
+        },
+        reasoningEffort: {
+          type: 'string',
+          enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          description:
+            'Optional Codex CLI reasoning effort override when engine resolves to "codex".',
+        },
+        sandboxMode: {
+          type: 'string',
+          enum: ['read-only', 'workspace-write', 'danger-full-access'],
+          description:
+            'Optional Codex CLI sandbox mode override for worktree threads (readonly/review threads always run read-only).',
+        },
       },
       required: ['title', 'taskPrompt'],
     },
@@ -294,6 +312,11 @@ const TOOLS = [
         message: {
           type: 'string',
           description: 'Follow-up instruction, clarification, or feedback to send to the Worker Thread.',
+        },
+        reasoningEffort: {
+          type: 'string',
+          enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          description: 'Optional Codex CLI reasoning effort override when continuing a Codex thread.',
         },
         workspacePath: {
           type: 'string',
@@ -488,8 +511,10 @@ function formatThreadsMarkdown(snapshot) {
     return lines.join('\n');
   }
 
-  lines.push('', '| ID | Status | Thread | Branch / Worktree | Git | Summary |', '|---|---|---|---|---|---|');
+  lines.push('', '| ID | Engine | Status | Thread | Branch / Worktree | Git | Summary |', '|---|---|---|---|---|---|---|');
   for (const t of snapshot.threads) {
+    const isCodex = t.engine === 'codex' || String(t.conversationId || '').startsWith('codex:');
+    const engineCell = isCodex ? '`codex`' : '`agy`';
     const state = t.archived
       ? 'ARCHIVED'
       : t.runState === 'RUN_STATE_RUNNING'
@@ -498,13 +523,13 @@ function formatThreadsMarkdown(snapshot) {
           ? 'IDLE'
           : t.runState;
     const idCell = formatThreadIdLabel(t) || '-';
-    const link = `[${t.title}](conversation://${t.conversationId})`;
+    const link = isCodex ? `${t.title}` : `[${t.title}](conversation://${t.conversationId})`;
     const br = t.branch ? `\`${t.branch}\`` : '-';
     const git = t.git
       ? `+${t.git.aheadCount || 0} commits${t.git.merged && t.git.aheadCount > 0 ? ` (${t.git.mergeMethod || 'merged'})` : ''}, ${t.git.dirtyCount || 0} dirty`
       : '-';
     const sum = (t.lastSummary || '').replace(/\r?\n+/g, ' ').slice(0, 90);
-    lines.push(`| ${idCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
+    lines.push(`| ${idCell} | ${engineCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
   }
   return lines.join('\n');
 }
@@ -539,8 +564,11 @@ async function handleToolCall(name, args = {}) {
       const displayId = getThreadDisplayId(t) || t.threadId;
       const idHeading = `**\`${displayId}\`**`;
       const threadTypeLabel = t.threadType || (t.worktreePath ? 'worktree' : 'readonly');
+      const isCodex = t.engine === 'codex';
+      const titlePart = isCodex ? `${t.title} (\`Codex CLI\`)` : `[${t.title}](conversation://${t.conversationId})`;
       const text = [
-        `Dispatched Worker Thread ${idHeading}: [${t.title}](conversation://${t.conversationId})`,
+        `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
+        `- Engine: \`${t.engine || 'antigravity'}\`${isCodex && t.codex?.sandboxMode ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})` : ''}`,
         `- Conversation ID: \`${t.conversationId}\``,
         `- Project Scope: \`${t.workspaceKey}\`${t.projectId ? ` (projectId: \`${t.projectId}\`)` : ''}`,
         `- Model: \`${t.modelDisplayName || t.model}\` | Type: \`${threadTypeLabel}\` | Initial State: \`${t.runState}\``,
@@ -735,8 +763,12 @@ async function handleToolCall(name, args = {}) {
       const branchName = res.deletedBranch || res.thread?.branch || '';
       const displayId = getThreadDisplayId(res.thread) || res.thread?.threadId || '';
       const idLabel = `\`${displayId}\``;
+      const isCodex = res.thread?.engine === 'codex' || String(res.thread?.conversationId || '').startsWith('codex:');
+      const threadTitleRef = isCodex
+        ? `${res.thread.title} (\`Codex CLI\`)`
+        : `[${res.thread.title}](conversation://${res.thread.conversationId})`;
       const lines = [
-        `Archived thread ${idLabel} ([${res.thread.title}](conversation://${res.thread.conversationId})).`,
+        `Archived thread ${idLabel} (${threadTitleRef}).`,
         `- Worktree removed: \`${res.worktreeRemoved}\`${res.worktreeRemoved && removedPath ? ` (\`${removedPath}\`)` : ''}`,
         `- Branch deleted: \`${res.branchDeleted}\`${res.branchDeleted && branchName ? ` (\`${branchName}\`)` : ''}`,
       ];

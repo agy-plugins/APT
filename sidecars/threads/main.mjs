@@ -20,21 +20,26 @@ import {
   archiveThread,
   cancelThread,
   cleanupThreadWorktree,
+  CODEX_INSTALL_COMMAND,
+  CODEX_LOGIN_COMMAND,
   dispatchThread,
   executeDecisionAction,
   getEffectiveSettings,
   getThreadMessages,
   initCoordinator,
+  installCodexFromScope,
   listCoordinatorCandidates,
   listScopedSlashCommands,
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
+  probeCodexEnvironment,
   readMemoryTopic,
   readProjectMemory,
   rebindCoordinator,
   refreshExistingProjectMemoryHygiene,
   requestBatchArchiveWorktreesToCoordinator,
+  resetCodexProbeCache,
   resolveAppLocale,
   resolveProjectScope,
   saveSettingsWithFastResponse,
@@ -75,6 +80,7 @@ const SERVER_CAPABILITIES = [
   'version_drift_details',
   'compact_state_payload',
   'batch_archive_worktrees',
+  'codex_engine',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -350,6 +356,7 @@ async function handleThreadSend(data = {}) {
       modelEnum: data.modelEnum || '',
       modelOrAlias: parsedModelOrAlias,
       modelDisplayName: data.modelDisplayName || '',
+      reasoningEffort: data.reasoningEffort || '',
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || '',
       coordinatorId: data.coordinatorId || '',
@@ -526,9 +533,12 @@ async function handleDispatch(data = {}) {
       worktreePath: data.worktreePath || '',
       model: data.model || '',
       threadType: data.threadType || '',
+      engine: data.engine || '',
+      reasoningEffort: data.reasoningEffort || '',
+      sandboxMode: data.sandboxMode || '',
       ...(hasExplicitCreateWt ? { createWorktree: parseBool(data.createWorktree, true) } : {}),
     });
-    return { ok: true, locale: resolveAppLocale(), thread };
+    return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
   } catch (err) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
   }
@@ -845,6 +855,65 @@ async function handleSaveSettings(data = {}) {
   }
 }
 registerDualApi('/api/settings_save', handleSaveSettings);
+
+async function handleCodexProbe(data = {}) {
+  try {
+    const forceRefresh = parseBool(data.refresh, false);
+    const configuredPath =
+      data.configuredPath !== undefined
+        ? String(data.configuredPath || '').replace(/[\r\n\u0000]/g, '').trim()
+        : String(loadSettings()?.codex?.binaryPath || '').trim();
+    if (forceRefresh) {
+      resetCodexProbeCache();
+    }
+    const probe = await probeCodexEnvironment({
+      configuredPath,
+      forceRefresh,
+    });
+    return {
+      ...probe,
+      installCommand: CODEX_INSTALL_COMMAND,
+      loginCommand: CODEX_LOGIN_COMMAND,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      installed: false,
+      installCommand: CODEX_INSTALL_COMMAND,
+      loginCommand: CODEX_LOGIN_COMMAND,
+      error: err?.message || 'Codex probe failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/codex_probe', handleCodexProbe);
+
+async function handleCodexInstall(data = {}) {
+  try {
+    const res = await installCodexFromScope(data);
+    return {
+      ...res,
+      action: 'codex_install',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'codex_install',
+      errorCode: err?.code || 'codex_install_failed',
+      error: err?.message || 'Codex CLI installation failed.',
+      installCommand: CODEX_INSTALL_COMMAND,
+      loginCommand: CODEX_LOGIN_COMMAND,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/codex_install', handleCodexInstall, 'POST');
 
 async function handleWatchdogStatus(data = {}) {
   try {

@@ -6729,3 +6729,134 @@ button.row-act.act-legacy-split:disabled {
     font-size: 9.5px;
   }
 }
+
+/* ==================== Codex CLI Engine Styles ==================== */
+.o2-engine-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--pt-r-pill);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 15px;
+  background: color-mix(in srgb, var(--pt-accent) 14%, transparent);
+  color: color-mix(in srgb, var(--pt-accent) 88%, var(--pt-fg));
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 28%, transparent);
+}
+:root[data-theme="light"] .o2-engine-badge {
+  background: color-mix(in srgb, var(--pt-accent) 11%, transparent);
+  color: color-mix(in srgb, var(--pt-accent) 82%, var(--pt-fg));
+}
+.dispatch-engine-seg {
+  display: flex;
+  width: 100%;
+}
+.dispatch-engine-seg .seg-btn {
+  flex: 1;
+}
+.codex-inline-banner {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--pt-r-md);
+  background: color-mix(in srgb, var(--pt-warn) 12%, var(--pt-surface-2));
+  border: 1px solid color-mix(in srgb, var(--pt-warn) 32%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.codex-inline-banner-text {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--pt-fg);
+}
+.codex-inline-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.codex-card {
+  margin-bottom: 14px;
+}
+.codex-hdr-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.codex-probe-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  border-radius: var(--pt-r-md);
+  background: var(--pt-surface-2);
+  border: 1px solid var(--pt-line);
+}
+.codex-probe-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+.codex-probe-row .update-meta-val {
+  text-align: right;
+  word-break: break-all;
+}
+.codex-login-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: var(--pt-r-sm);
+  background: color-mix(in srgb, var(--pt-surface) 75%, transparent);
+  border: 1px solid var(--pt-line);
+}
+.codex-login-cmd {
+  font-family: var(--pt-mono);
+  font-size: 11.5px;
+  color: var(--pt-fg);
+  overflow-wrap: anywhere;
+}
+.codex-path-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+  font-size: 12px;
+}
+.codex-engines-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.codex-engine-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.codex-engine-col select {
+  width: 100%;
+}
+.codex-sandbox-seg {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.codex-sandbox-seg .seg-btn {
+  flex: 1 1 auto;
+}
+@media (max-width: 360px) {
+  .codex-engines-grid {
+    grid-template-columns: 1fr;
+  }
+}

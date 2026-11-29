@@ -738,6 +738,76 @@
       batchArchiveSentToast: (k) =>
         `Notified Coordinator to archive ${k} ready Worktree${k === 1 ? '' : 's'}`,
       batchArchiveErrToast: 'Failed to request batch worktree archive',
+      fEngineLabel: 'Execution engine',
+      fEngineAgy: 'Antigravity',
+      fEngineCodex: 'Codex CLI',
+      codexBadgeLabel: 'Codex',
+      codexRoleLabel: 'Codex CLI',
+      codexHdr: 'Codex CLI Execution Engine',
+      codexBadgeReady: 'Ready',
+      codexBadgeUnauth: 'Login needed',
+      codexBadgeMissing: 'Not installed',
+      codexBadgeReload: 'Reload required',
+      codexCliLabel: 'CLI',
+      codexAuthLabel: 'Auth',
+      codexBinMissing: 'Codex CLI not detected',
+      codexAuthOk: (mode) => (mode ? `Authenticated (${mode})` : 'Authenticated'),
+      codexAuthMissing: 'Not logged in — run `codex login` in your terminal',
+      codexPathLabel: 'Binary path override (optional)',
+      codexPathPh: 'Auto-detect codex / PATH / npm shim',
+      codexPathDesc:
+        'Leave empty to auto-detect configured path, PATH, npm global shim, or desktop bundle; no shell execution is ever used.',
+      codexDefaultEnginesLabel: 'Default Execution Engine per Mode',
+      codexEngWorktree: 'Worktree',
+      codexEngReadOnly: 'Read-only',
+      codexEngReview: 'Review',
+      codexEngFollowGlobal: (eng) => `Follow Global (${eng})`,
+      codexDefaultModelGrp: 'Default Codex Model & Reasoning Effort',
+      codexDefaultModelAuto: (lbl) => (lbl ? `Follow Codex config (${lbl})` : 'Follow Codex config.toml'),
+      codexEffortFollowConfig: 'Auto (model default)',
+      codexDefaultModelDesc:
+        'Populated offline from $CODEX_HOME/models_cache.json & config.toml (zero paid API calls).',
+      codexSandboxGrp: 'Worktree Sandbox Policy',
+      codexSandboxFollow: (sb) => `Follow Global (${sb})`,
+      codexSandboxWorkspace: 'workspace-write',
+      codexSandboxDanger: 'danger-full-access',
+      codexSandboxDesc:
+        'Worktree threads default to workspace-write (never). Read-only and Code Review Codex threads always remain fixed read-only.',
+      codexSaveBtn: 'Save Codex Settings',
+      codexSavingBtn: 'Saving…',
+      codexResetGlobalBtn: 'Reset',
+      codexResetProjectBtn: 'Clear Project Override',
+      codexInstallBtn: 'One-Click Install',
+      codexCopyLoginBtn: 'Copy `codex login`',
+      codexCopiedCmdToast: 'Command copied to clipboard',
+      codexSettingsBtn: 'Codex Settings',
+      codexDrawerMissingWarn:
+        'Codex CLI was not found on this host. Click One-Click Install or configure a path in Settings.',
+      codexDrawerUnauthWarn:
+        'Codex CLI is installed, but not logged in. Run `codex login` in your terminal before running tasks.',
+      codexUnsupportedHint:
+        'The running Sidecar backend predates Codex CLI support. Reload the window to enable Codex execution.',
+      codexSavedToast: 'Codex settings saved',
+      codexResetToast: 'Codex settings reset to defaults',
+      codexClearedProjToast: 'Cleared project Codex overrides',
+      codexSaveErr: 'Failed to save Codex settings',
+      codexDangerModalTitle: 'Enable Full Host Access (danger-full-access)?',
+      codexDangerModalWarn:
+        'Warning: danger-full-access removes Codex workspace sandbox isolation and allows unrestricted filesystem and command execution on your machine. Use workspace-write unless a task explicitly needs host-wide access.',
+      codexDangerModalConfirm: 'Enable danger-full-access',
+      codexInstallModalTitle: 'Install Codex CLI (@openai/codex)',
+      codexInstallModalInfo: (cmd) =>
+        `Runs fixed safe command without shell interpolation: ${cmd}`,
+      codexInstallModalConfirm: 'Install Now',
+      codexInstallWorking: 'Installing…',
+      codexInstallSuccessToast: 'Codex CLI installed successfully',
+      codexInstallNeedsLoginToast: 'Codex CLI installed; run `codex login` in terminal to sign in',
+      codexInstallNoNpmErr:
+        'npm was not found on this host. Install Node.js (nodejs.org) first, then run npm install -g @openai/codex.',
+      codexInstallInvalidActionErr:
+        'Installation aborted: backend did not confirm action="codex_install".',
+      codexCopyBtn: 'Copy command',
+      codexCopyDoneBtn: 'Copied',
     },
 
     'zh-CN': {
@@ -1420,6 +1490,76 @@
       batchArchiveModalWorking: '通知总控中…',
       batchArchiveSentToast: (k) => `已通知总控归档 ${k} 个可归档 Worktree`,
       batchArchiveErrToast: '批量归档请求失败',
+      fEngineLabel: '执行引擎',
+      fEngineAgy: 'Antigravity',
+      fEngineCodex: 'Codex CLI',
+      codexBadgeLabel: 'Codex',
+      codexRoleLabel: 'Codex CLI',
+      codexHdr: 'Codex CLI 外部执行引擎',
+      codexBadgeReady: '已就绪',
+      codexBadgeUnauth: '需登录',
+      codexBadgeMissing: '未安装',
+      codexBadgeReload: '需重载',
+      codexCliLabel: '程序',
+      codexAuthLabel: '登录状态',
+      codexBinMissing: '未检测到 Codex CLI',
+      codexAuthOk: (mode) => (mode ? `已登录 (${mode})` : '已登录'),
+      codexAuthMissing: '尚未登录 — 请先在终端运行 `codex login`',
+      codexPathLabel: '自定义 CLI 路径覆写（可选）',
+      codexPathPh: '留空则自动探测 PATH / npm shim / 本地安装路径',
+      codexPathDesc:
+        '留空时按配置路径、PATH、npm 全局 shim（静态解析，禁用 shell 执行）与桌面端路径依次发现。',
+      codexDefaultEnginesLabel: '按线程类型配置默认执行引擎',
+      codexEngWorktree: '代码开发',
+      codexEngReadOnly: '只读排查',
+      codexEngReview: '代码审查',
+      codexEngFollowGlobal: (eng) => `跟随全局 (${eng})`,
+      codexDefaultModelGrp: '默认 Codex 模型与推理档位',
+      codexDefaultModelAuto: (lbl) => (lbl ? `跟随 Codex 配置 (${lbl})` : '跟随 Codex config.toml'),
+      codexEffortFollowConfig: '自动（按模型默认）',
+      codexDefaultModelDesc:
+        '完全离线读取 $CODEX_HOME/models_cache.json 与 config.toml，不发起任何计费调用。',
+      codexSandboxGrp: 'Worktree 沙盒策略',
+      codexSandboxFollow: (sb) => `跟随全局 (${sb})`,
+      codexSandboxWorkspace: 'workspace-write',
+      codexSandboxDanger: 'danger-full-access',
+      codexSandboxDesc:
+        '代码开发线程默认使用 workspace-write（全自动免审批）；只读排查与代码审查线程固定锁定为 read-only。',
+      codexSaveBtn: '保存 Codex 设置',
+      codexSavingBtn: '保存中…',
+      codexResetGlobalBtn: '恢复默认',
+      codexResetProjectBtn: '清除项目覆盖',
+      codexInstallBtn: '一键安装',
+      codexCopyLoginBtn: '复制 `codex login`',
+      codexCopiedCmdToast: '命令已复制到剪贴板',
+      codexSettingsBtn: '前往设置',
+      codexDrawerMissingWarn:
+        '当前主机未安装 Codex CLI。可点击「一键安装」自动配置，或在设置页填写本地可执行路径。',
+      codexDrawerUnauthWarn:
+        'Codex CLI 已安装但尚未登录。派发任务前请先在终端运行 `codex login`。',
+      codexUnsupportedHint:
+        '当前 Sidecar 后端版本尚未加载 Codex CLI 引擎能力，请重载窗口后再试。',
+      codexSavedToast: 'Codex 设置已保存',
+      codexResetToast: '已恢复 Codex 默认设置',
+      codexClearedProjToast: '已清除当前项目 Codex 覆盖',
+      codexSaveErr: '保存 Codex 设置失败',
+      codexDangerModalTitle: '确认开启高权限沙盒 (danger-full-access)？',
+      codexDangerModalWarn:
+        '风险提示：danger-full-access 会解除工作区写入隔离，允许 Codex 对本机文件系统和外部命令执行无沙盒保护的操作。仅在明确需要跨目录或无沙盒能力时启用，常规任务请使用 workspace-write。',
+      codexDangerModalConfirm: '确认开启高权限',
+      codexInstallModalTitle: '一键安装 Codex CLI (@openai/codex)',
+      codexInstallModalInfo: (cmd) =>
+        `将通过固定安全参数执行（禁用 shell 拼接）：${cmd}`,
+      codexInstallModalConfirm: '立即安装',
+      codexInstallWorking: '正在安装…',
+      codexInstallSuccessToast: 'Codex CLI 安装成功',
+      codexInstallNeedsLoginToast: '安装成功！请继续在终端运行 `codex login` 完成登录',
+      codexInstallNoNpmErr:
+        '当前主机未检测到 npm。请先从官网安装 Node.js (nodejs.org)，再执行 npm install -g @openai/codex。',
+      codexInstallInvalidActionErr:
+        '安装异常：后端未返回预期的 action="codex_install" 校验标记。',
+      codexCopyBtn: '复制命令',
+      codexCopyDoneBtn: '已复制',
     },
 
     'zh-TW': {
@@ -2102,6 +2242,76 @@
       batchArchiveModalWorking: '通知總控中…',
       batchArchiveSentToast: (k) => `已通知總控封存 ${k} 個可歸檔 Worktree`,
       batchArchiveErrToast: '批次封存請求失敗',
+      fEngineLabel: '執行引擎',
+      fEngineAgy: 'Antigravity',
+      fEngineCodex: 'Codex CLI',
+      codexBadgeLabel: 'Codex',
+      codexRoleLabel: 'Codex CLI',
+      codexHdr: 'Codex CLI 外部執行引擎',
+      codexBadgeReady: '已就緒',
+      codexBadgeUnauth: '需登入',
+      codexBadgeMissing: '未安裝',
+      codexBadgeReload: '需重載',
+      codexCliLabel: '程式',
+      codexAuthLabel: '登入狀態',
+      codexBinMissing: '未偵測到 Codex CLI',
+      codexAuthOk: (mode) => (mode ? `已登入 (${mode})` : '已登入'),
+      codexAuthMissing: '尚未登入 — 請先在終端機執行 `codex login`',
+      codexPathLabel: '自訂 CLI 路徑覆寫（可選）',
+      codexPathPh: '留空則自動偵測 PATH / npm shim / 本機安裝路徑',
+      codexPathDesc:
+        '留空時依設定路徑、PATH、npm 全域 shim（靜態解析，停用 shell 執行）與桌面版路徑依序搜尋。',
+      codexDefaultEnginesLabel: '依執行緒類型設定預設執行引擎',
+      codexEngWorktree: '程式碼開發',
+      codexEngReadOnly: '唯讀排查',
+      codexEngReview: '程式碼審查',
+      codexEngFollowGlobal: (eng) => `跟隨全域 (${eng})`,
+      codexDefaultModelGrp: '預設 Codex 模型與推理檔位',
+      codexDefaultModelAuto: (lbl) => (lbl ? `跟隨 Codex 設定 (${lbl})` : '跟隨 Codex config.toml'),
+      codexEffortFollowConfig: '自動（依模型預設）',
+      codexDefaultModelDesc:
+        '完全離線讀取 $CODEX_HOME/models_cache.json 與 config.toml，不發起任何計費呼叫。',
+      codexSandboxGrp: 'Worktree 沙盒策略',
+      codexSandboxFollow: (sb) => `跟隨全域 (${sb})`,
+      codexSandboxWorkspace: 'workspace-write',
+      codexSandboxDanger: 'danger-full-access',
+      codexSandboxDesc:
+        '程式碼開發執行緒預設使用 workspace-write（全自動免審批）；唯讀排查與審查執行緒固定鎖定為 read-only。',
+      codexSaveBtn: '儲存 Codex 設定',
+      codexSavingBtn: '儲存中…',
+      codexResetGlobalBtn: '恢復預設',
+      codexResetProjectBtn: '清除專案覆寫',
+      codexInstallBtn: '一鍵安裝',
+      codexCopyLoginBtn: '複製 `codex login`',
+      codexCopiedCmdToast: '指令已複製到剪貼簿',
+      codexSettingsBtn: '前往設定',
+      codexDrawerMissingWarn:
+        '目前主機尚未安裝 Codex CLI。可點擊「一鍵安裝」自動配置，或於設定頁填入本機可執行路徑。',
+      codexDrawerUnauthWarn:
+        'Codex CLI 已安裝但尚未登入。派發任務前請先於終端機執行 `codex login`。',
+      codexUnsupportedHint:
+        '目前 Sidecar 後端版本尚未載入 Codex CLI 引擎能力，請重新載入視窗後再試。',
+      codexSavedToast: 'Codex 設定已儲存',
+      codexResetToast: '已恢復 Codex 預設設定',
+      codexClearedProjToast: '已清除目前專案 Codex 覆寫',
+      codexSaveErr: '儲存 Codex 設定失敗',
+      codexDangerModalTitle: '確認開啟高權限沙盒 (danger-full-access)？',
+      codexDangerModalWarn:
+        '風險提示：danger-full-access 會解除工作區寫入隔離，允許 Codex 對本機檔案系統與外部指令進行無沙盒保護的操作。僅在明確需要時啟用，常規任務請使用 workspace-write。',
+      codexDangerModalConfirm: '確認開啟高權限',
+      codexInstallModalTitle: '一鍵安裝 Codex CLI (@openai/codex)',
+      codexInstallModalInfo: (cmd) =>
+        `將以固定安全參數執行（停用 shell 拼接）：${cmd}`,
+      codexInstallModalConfirm: '立即安裝',
+      codexInstallWorking: '正在安裝…',
+      codexInstallSuccessToast: 'Codex CLI 安裝成功',
+      codexInstallNeedsLoginToast: '安裝成功！請繼續於終端機執行 `codex login` 完成登入',
+      codexInstallNoNpmErr:
+        '目前主機未偵測到 npm。請先自官網安裝 Node.js (nodejs.org)，再執行 npm install -g @openai/codex。',
+      codexInstallInvalidActionErr:
+        '安裝異常：後端未回傳預期的 action="codex_install" 檢核標記。',
+      codexCopyBtn: '複製指令',
+      codexCopyDoneBtn: '已複製',
     },
   };
 
@@ -2278,6 +2488,15 @@
   let wdDraftEnabled = 'true'; // 'inherit' | 'true' | 'false'
   let wdToastTimer = null;
   const wdBusyThreadIds = new Set();
+  let dispatchEngineOverride = ''; // '' (follow mode default) | 'antigravity' | 'codex'
+  let lastCodexProbe = null;
+  let codexProbeLoading = false;
+  let codexProbeInFlight = null;
+  let codexSaving = false;
+  let codexInstallInFlight = false;
+  let codexDirtyByUser = false;
+  let codexDraftSandbox = 'workspace-write'; // 'follow' | 'workspace-write' | 'danger-full-access'
+  let codexToastTimer = null;
 
   // ---------- DOM References ----------
   const elBoardScreen = document.getElementById('board-screen');
@@ -2310,6 +2529,17 @@
   const elBtnModeReadOnly = document.getElementById('btn-mode-readonly');
   const elBtnModeReview = document.getElementById('btn-mode-review');
   const elLblFModeHint = document.getElementById('lbl-f-mode-hint');
+  const elFEngineSeg = document.getElementById('f-engine-seg');
+  const elBtnEngineAgy = document.getElementById('btn-engine-agy');
+  const elBtnEngineCodex = document.getElementById('btn-engine-codex');
+  const elFCodexBanner = document.getElementById('f-codex-banner');
+  const elFCodexBannerText = document.getElementById('f-codex-banner-text');
+  const elBtnFCodexInstall = document.getElementById('btn-f-codex-install');
+  const elBtnFCodexCopyLogin = document.getElementById('btn-f-codex-copy-login');
+  const elBtnFCodexSettings = document.getElementById('btn-f-codex-settings');
+  const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
+  const elModalCodexCmd = document.getElementById('pt-modal-codex-cmd');
+  const elBtnModalCodexCopy = document.getElementById('btn-pt-modal-codex-copy');
   const elBtnSettingsSave = document.getElementById('btn-settings-save');
   const elBtnSettingsReset = document.getElementById('btn-settings-reset');
   const elBtnSettingsRefreshModels = document.getElementById('btn-settings-refresh-models');
@@ -2943,6 +3173,8 @@
     document.getElementById('f-title').placeholder = t.fTitlePh;
     const lblFMode = document.getElementById('lbl-f-mode');
     if (lblFMode) lblFMode.textContent = t.fMode;
+    const lblFEngine = document.getElementById('lbl-f-engine');
+    if (lblFEngine) lblFEngine.textContent = t.fEngineLabel;
     document.getElementById('lbl-f-branch').textContent = t.fBranch;
     document.getElementById('lbl-f-model').textContent = t.fModel;
     const lblFTier = document.getElementById('lbl-f-tier');
@@ -3431,6 +3663,18 @@
       elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memModalLegacySplitConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'codex_danger_sandbox') {
+      elModalConfirm.className = 'btn-danger';
+      elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.codexDangerModalConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'codex_install') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.codexInstallWorking
+        : t.codexInstallModalConfirm;
+      return;
+    }
     const isForce = !elModalForceRow.hidden && elModalForceWt.checked;
     elModalConfirm.className = isForce ? 'btn-danger' : 'btn-solid';
     if (activeModalCtx.busy) {
@@ -3452,6 +3696,9 @@
       elModalBatchList.hidden = true;
       elModalBatchList.innerHTML = '';
     }
+    if (typeof elModalCodexCopyRow !== 'undefined' && elModalCodexCopyRow) {
+      elModalCodexCopyRow.hidden = true;
+    }
   }
 
   function closePtModal(force = false) {
@@ -3463,6 +3710,9 @@
     activeModalCtx = null;
     elModalBackdrop.hidden = true;
     if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    if (typeof elModalCodexCopyRow !== 'undefined' && elModalCodexCopyRow) {
+      elModalCodexCopyRow.hidden = true;
+    }
     elModalErr.hidden = true;
     elModalErr.textContent = '';
   }
@@ -4799,6 +5049,10 @@
         buildScopePayload({ threadId }),
       ).catch(() => {});
     }
+    if (!canOpenThreadInMain(th)) {
+      openThreadDrawer(threadId);
+      return;
+    }
     if (th.conversationId) {
       popoutToMainCanvas(th.conversationId);
     } else {
@@ -5181,6 +5435,26 @@
     );
   }
 
+  function supportsCodexEngine() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('codex_engine');
+  }
+
+  function isCodexThread(th) {
+    return Boolean(
+      th &&
+        (String(th.engine || '').trim().toLowerCase() === 'codex' ||
+          String(th.conversationId || '').startsWith('codex:')),
+    );
+  }
+
+  function canOpenThreadInMain(th) {
+    if (!th || !th.conversationId) return false;
+    if (th.engineCapabilities && typeof th.engineCapabilities.openInMain === 'boolean') {
+      return th.engineCapabilities.openInMain;
+    }
+    return !isCodexThread(th);
+  }
+
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
     if (!data || typeof data !== 'object') return;
     const info = data.serverInfo && typeof data.serverInfo === 'object' ? data.serverInfo : null;
@@ -5197,6 +5471,7 @@
     const prevSlashCap = supportsSlashCommands();
     const prevCompactCap = supportsCompactStatePayload();
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
+    const prevCodexCap = supportsCodexEngine();
 
     if (info) {
       const caps = Array.isArray(info.capabilities) ? info.capabilities : [];
@@ -5321,6 +5596,17 @@
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
         renderBoard(lastSnap);
+      }
+    }
+    if (supportsCodexEngine() !== prevCodexCap) {
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
+      }
+      if (settingsScreenOpen && typeof renderCodexSettingsCard === 'function') {
+        renderCodexSettingsCard(false);
+      }
+      if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+        loadCodexProbe(false);
       }
     }
   }
@@ -5731,19 +6017,23 @@
           ? `thr-${String(Number(th.projectSeq)).padStart(3, '0')}`
           : rawLocalId || String(th.threadId || '');
     const tidPillHtml = `<span class="tid-pill" title="${esc(displayId)}" data-thread-id="${esc(th.threadId || '')}">${esc(displayId)}</span>`;
+    const isCodexRow = typeof isCodexThread === 'function' && isCodexThread(th);
+    const enginePillHtml = isCodexRow
+      ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+      : '';
 
     let restRight = '';
     if (isWorking) {
       const sp = th.stepsProgress;
       if (sp && sp.total > 0) {
-        restRight = `<span class="step-pill">${sp.done}/${sp.total}</span>${tidPillHtml}`;
+        restRight = `${enginePillHtml}<span class="step-pill">${sp.done}/${sp.total}</span>${tidPillHtml}`;
       } else if (th.toolStepCount > 0) {
-        restRight = `<span class="step-pill">${esc(t.stepsUnit(th.toolStepCount))}</span>${tidPillHtml}`;
+        restRight = `${enginePillHtml}<span class="step-pill">${esc(t.stepsUnit(th.toolStepCount))}</span>${tidPillHtml}`;
       } else {
-        restRight = tidPillHtml;
+        restRight = `${enginePillHtml}${tidPillHtml}`;
       }
     } else {
-      restRight = `${tidPillHtml}${
+      restRight = `${enginePillHtml}${tidPillHtml}${
         ago ? `<span class="time-lbl">${esc(ago)}</span>` : ''
       }`;
     }
@@ -5757,7 +6047,11 @@
     acts.push(
       `<button type="button" class="row-act" data-action="preview" data-id="${esc(th.threadId)}">${esc(t.actPreview)}</button>`,
     );
-    if (th.conversationId) {
+    if (
+      typeof canOpenThreadInMain === 'function'
+        ? canOpenThreadInMain(th)
+        : Boolean(th.conversationId) && !isCodexRow
+    ) {
       acts.push(
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${ICONS.popout}</button>`,
       );
@@ -6850,11 +7144,26 @@
     const o2TidHtml = displayId
       ? `<span class="o2-tid" title="${esc(displayId)}" data-thread-id="${esc(th.threadId || '')}">${esc(displayId)}</span>`
       : '';
+    const isCodex =
+      typeof isCodexThread === 'function'
+        ? isCodexThread(th)
+        : String(th?.engine || '').trim().toLowerCase() === 'codex' ||
+          String(th?.conversationId || '').startsWith('codex:');
+    const canOpenInMain =
+      typeof canOpenThreadInMain === 'function'
+        ? canOpenThreadInMain(th)
+        : Boolean(th?.conversationId) &&
+          (th?.engineCapabilities && typeof th.engineCapabilities.openInMain === 'boolean'
+            ? th.engineCapabilities.openInMain
+            : !isCodex);
+    const engineBadgeHtml = isCodex
+      ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+      : '';
     let rightMetaHtml = '';
     if (sp && sp.total > 0) {
-      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${o2TidHtml}`;
+      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${engineBadgeHtml}${o2TidHtml}`;
     } else {
-      rightMetaHtml = `${o2TidHtml}${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}`;
+      rightMetaHtml = `${engineBadgeHtml}${o2TidHtml}${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}`;
     }
 
     const goalLine = cleanGoalSnippet(th);
@@ -6901,7 +7210,7 @@
     const actions = [
       `<button type="button" class="row-act act-primary" data-action="preview" data-id="${esc(th.threadId)}">${esc(t.actPreview)}</button>`,
     ];
-    if (th.conversationId) {
+    if (canOpenInMain) {
       actions.push(
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${esc(t.actPopoutMain)}</button>`,
       );
@@ -8175,9 +8484,130 @@
     return presetLabel || resolveSettingsModelDisplay(effModelId) || t.settingsInheritShort;
   }
 
+  function getEffectiveDefaultEngineForMode(mode = getDispatchThreadMode()) {
+    const eff = getCurrentEffectiveSettings();
+    const engMap = eff?.codex?.defaultEngines;
+    if (!engMap || typeof engMap !== 'object') return 'antigravity';
+    const raw =
+      mode === 'review' ? engMap.review : mode === 'readonly' ? engMap.readonly : engMap.worktree;
+    return raw === 'codex' ? 'codex' : 'antigravity';
+  }
+
+  function getDispatchEngine() {
+    if (
+      typeof dispatchEngineOverride !== 'undefined' &&
+      (dispatchEngineOverride === 'codex' || dispatchEngineOverride === 'antigravity')
+    ) {
+      return dispatchEngineOverride;
+    }
+    if (typeof getEffectiveDefaultEngineForMode === 'function') {
+      return getEffectiveDefaultEngineForMode(getDispatchThreadMode());
+    }
+    return 'antigravity';
+  }
+
+  function formatCodexEffortDisplay(effort) {
+    const map = {
+      minimal: 'Minimal',
+      low: 'Low',
+      medium: 'Medium',
+      high: 'High',
+      xhigh: 'XHigh',
+      max: 'Max',
+      ultra: 'Ultra',
+    };
+    const key = String(effort || '').trim().toLowerCase();
+    return map[key] || key || '';
+  }
+
+  function getCodexCatalogModelsList() {
+    const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    if (Array.isArray(probe?.models) && probe.models.length > 0) {
+      return probe.models;
+    }
+    const cfgModel = String(probe?.config?.model || '').trim();
+    if (cfgModel) {
+      const levels =
+        Array.isArray(probe?.config?.enabledReasoningEfforts) &&
+        probe.config.enabledReasoningEfforts.length > 0
+          ? probe.config.enabledReasoningEfforts
+          : ['low', 'medium', 'high', 'xhigh'];
+      return [
+        {
+          slug: cfgModel,
+          displayName: formatModelDisplay(cfgModel),
+          defaultReasoningLevel: String(probe?.config?.model_reasoning_effort || '').trim(),
+          supportedReasoningLevels: levels.map((e) => ({ effort: e })),
+        },
+      ];
+    }
+    return [];
+  }
+
+  function syncDispatchCodexBanner() {
+    if (typeof elFCodexBanner === 'undefined' || !elFCodexBanner) return;
+    const t = L();
+    const engine = getDispatchEngine();
+    const bannerTextEl = typeof elFCodexBannerText !== 'undefined' ? elFCodexBannerText : null;
+    const installBtnEl = typeof elBtnFCodexInstall !== 'undefined' ? elBtnFCodexInstall : null;
+    const copyLoginBtnEl = typeof elBtnFCodexCopyLogin !== 'undefined' ? elBtnFCodexCopyLogin : null;
+    const settingsBtnEl = typeof elBtnFCodexSettings !== 'undefined' ? elBtnFCodexSettings : null;
+    if (engine !== 'codex') {
+      elFCodexBanner.hidden = true;
+      return;
+    }
+    if (typeof supportsCodexEngine !== 'function' || !supportsCodexEngine()) {
+      elFCodexBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.codexUnsupportedHint;
+      if (installBtnEl) installBtnEl.hidden = true;
+      if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+      if (settingsBtnEl) settingsBtnEl.hidden = true;
+      return;
+    }
+    const probeObj = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    if (!probeObj) {
+      elFCodexBanner.hidden = true;
+      const loading = typeof codexProbeLoading !== 'undefined' && codexProbeLoading;
+      if (typeof loadCodexProbe === 'function' && !loading) {
+        loadCodexProbe(false);
+      }
+      return;
+    }
+    if (!probeObj.installed) {
+      elFCodexBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.codexDrawerMissingWarn;
+      if (installBtnEl) {
+        installBtnEl.hidden = false;
+        installBtnEl.textContent = t.codexInstallBtn;
+      }
+      if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+      if (settingsBtnEl) {
+        settingsBtnEl.hidden = false;
+        settingsBtnEl.textContent = t.codexSettingsBtn;
+      }
+      return;
+    }
+    if (!probeObj.loginStatus?.loggedIn) {
+      elFCodexBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.codexDrawerUnauthWarn;
+      if (installBtnEl) installBtnEl.hidden = true;
+      if (copyLoginBtnEl) {
+        copyLoginBtnEl.hidden = false;
+        copyLoginBtnEl.textContent = t.codexCopyLoginBtn;
+      }
+      if (settingsBtnEl) {
+        settingsBtnEl.hidden = false;
+        settingsBtnEl.textContent = t.codexSettingsBtn;
+      }
+      return;
+    }
+    elFCodexBanner.hidden = true;
+  }
+
   function syncDispatchModeUi() {
     const t = L();
     const mode = getDispatchThreadMode();
+    const engine = getDispatchEngine();
     const hasGit = lastHasGitRepo !== false;
     const modeButtons = [
       [elBtnModeWorktree, 'worktree', t.fModeWorktree],
@@ -8188,6 +8618,18 @@
       if (!btn) continue;
       btn.textContent = label;
       const active = mode === key;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    const agyBtnEl = typeof elBtnEngineAgy !== 'undefined' ? elBtnEngineAgy : null;
+    const codexBtnEl = typeof elBtnEngineCodex !== 'undefined' ? elBtnEngineCodex : null;
+    for (const [btn, engKey, engLabel] of [
+      [agyBtnEl, 'antigravity', t.fEngineAgy],
+      [codexBtnEl, 'codex', t.fEngineCodex],
+    ]) {
+      if (!btn) continue;
+      btn.textContent = engLabel;
+      const active = engine === engKey;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     }
@@ -8211,6 +8653,35 @@
         elLblFModeHint.textContent = t.fModeHintWorktree(effLabel);
       }
     }
+    syncDispatchCodexBanner();
+  }
+
+  function syncDispatchCodexEffortSelect(selectedSlug = '', desiredEffort = '') {
+    if (!elFTier) return;
+    const t = L();
+    const models = getCodexCatalogModelsList();
+    const effCodex = getCurrentEffectiveSettings()?.codex || {};
+    const effectiveSlug =
+      selectedSlug && selectedSlug !== '__follow_global__'
+        ? selectedSlug
+        : effCodex.defaultModel || lastCodexProbe?.config?.model || '';
+    const hit = models.find((m) => m && m.slug === effectiveSlug) || null;
+    const levels =
+      Array.isArray(hit?.supportedReasoningLevels) && hit.supportedReasoningLevels.length > 0
+        ? hit.supportedReasoningLevels.map((r) => String(r?.effort || r || '').trim()).filter(Boolean)
+        : ['low', 'medium', 'high', 'xhigh'];
+    const opts = [
+      `<option value="">${esc(t.codexEffortFollowConfig)}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ];
+    elFTier.innerHTML = opts.join('');
+    elFTier.disabled = selectedSlug === '__follow_global__';
+    elFTier.value =
+      desiredEffort && levels.includes(desiredEffort) && selectedSlug !== '__follow_global__'
+        ? desiredEffort
+        : '';
   }
 
   function setDispatchThreadMode(nextMode) {
@@ -8221,14 +8692,30 @@
     populateDispatchModelSelect();
   }
 
+  function setDispatchEngine(nextEngine) {
+    dispatchEngineOverride = nextEngine === 'codex' ? 'codex' : 'antigravity';
+    populateDispatchModelSelect();
+    if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+      loadCodexProbe(false);
+    }
+  }
+
   function readDispatchModelValue() {
     if (!elFModel) return '';
     if (elFModel.value === '__follow_global__') return '';
+    if (getDispatchEngine() === 'codex') {
+      return String(elFModel.value || '').trim();
+    }
     if (elFModel.value === '__inherit__' || elFModel.value === 'inherit') return 'inherit';
     if (elFTier && elFTier.options.length > 0) return elFTier.value;
     const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
     if (grp?.defaultValue !== undefined) return grp.defaultValue;
     return resolveSettingsOptionValue(elFModel.value);
+  }
+
+  function readDispatchReasoningEffortValue() {
+    if (getDispatchEngine() !== 'codex' || !elFTier || elFTier.disabled) return '';
+    return String(elFTier.value || '').trim();
   }
 
   function resetDispatchModelSelect() {
@@ -8237,6 +8724,10 @@
       elFModel.value = '__follow_global__';
     } else if (elFModel.options[0]) {
       elFModel.selectedIndex = 0;
+    }
+    if (getDispatchEngine() === 'codex') {
+      syncDispatchCodexEffortSelect(elFModel.value || '__follow_global__', '');
+      return;
     }
     const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
     if (elFTier) {
@@ -8256,6 +8747,36 @@
       return;
     }
     const t = L();
+    if (getDispatchEngine() === 'codex') {
+      const prevSlug =
+        elFModel.options.length && elFModel.value !== '__follow_global__' ? elFModel.value : '__follow_global__';
+      const prevEffort = elFTier && !elFTier.disabled ? elFTier.value : '';
+      const effCodex = getCurrentEffectiveSettings()?.codex || {};
+      const models = getCodexCatalogModelsList();
+      const autoSlug = effCodex.defaultModel || lastCodexProbe?.config?.model || '';
+      const autoHit = models.find((m) => m && m.slug === autoSlug);
+      const autoBaseLabel = autoHit?.displayName || (autoSlug ? formatModelDisplay(autoSlug) : '');
+      const autoEffort =
+        effCodex.defaultReasoningEffort || lastCodexProbe?.config?.model_reasoning_effort || '';
+      const autoLabel =
+        autoBaseLabel && autoEffort
+          ? `${autoBaseLabel} (${formatCodexEffortDisplay(autoEffort)})`
+          : autoBaseLabel;
+      const optHtml = [
+        `<option value="__follow_global__">${esc(t.codexDefaultModelAuto(autoLabel))}</option>`,
+        ...models.map(
+          (m) =>
+            `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+        ),
+      ];
+      elFModel.innerHTML = optHtml.join('');
+      const hasPrev = [...elFModel.options].some((o) => o.value === prevSlug);
+      elFModel.value = hasPrev ? prevSlug : '__follow_global__';
+      dispatchModelGroups = [];
+      syncDispatchCodexEffortSelect(elFModel.value, prevEffort);
+      syncDispatchModeUi();
+      return;
+    }
     const prevVal = elFModel.options.length ? readDispatchModelValue() : '';
     const mode = getDispatchThreadMode();
     const effLabel = getEffectiveDefaultDisplayForMode(mode);
@@ -8601,6 +9122,9 @@
     if (typeof renderWatchdogSettingsCard === 'function') {
       renderWatchdogSettingsCard(syncInputs);
     }
+    if (typeof renderCodexSettingsCard === 'function') {
+      renderCodexSettingsCard(syncInputs);
+    }
   }
 
   async function loadSettingsData({ syncInputs = false, forceRefresh = false } = {}) {
@@ -8662,6 +9186,7 @@
     settingsScreenOpen = true;
     settingsDirtyByUser = false;
     wdDirtyByUser = false;
+    codexDirtyByUser = false;
     if (elSettingsErr) {
       elSettingsErr.hidden = true;
       elSettingsErr.textContent = '';
@@ -8683,6 +9208,9 @@
     loadSelectableModels(false);
     loadSettingsData({ syncInputs: true });
     loadPluginUpdateStatus({ bg: true });
+    if (typeof loadCodexProbe === 'function') {
+      loadCodexProbe(false);
+    }
   }
 
   function closeSettingsScreen() {
@@ -8849,6 +9377,20 @@
 
   function matchesLiveThreadModel(m, th) {
     if (!m || !th) return false;
+    const isCodexItem = Boolean(
+      m.isCodex ||
+        String(th.engine || '').toLowerCase() === 'codex' ||
+        String(th.conversationId || '').startsWith('codex:'),
+    );
+    if (isCodexItem) {
+      const liveSlug = String(th.codex?.model || th.resolvedModel || th.model || '').trim();
+      const liveEffort = String(th.codex?.reasoningEffort || '').trim().toLowerCase();
+      const itemSlug = String(m.modelId || m.id || '').replace(/^codex:/i, '').split('@')[0].trim();
+      const itemEffort = String(m.reasoningEffort || '').trim().toLowerCase();
+      if (!liveSlug || !itemSlug || liveSlug !== itemSlug) return false;
+      if (liveEffort || itemEffort) return liveEffort === itemEffort;
+      return true;
+    }
     if (th.modelEnum && m.modelEnum && m.modelEnum === th.modelEnum) return true;
     const resolvedRef = String(
       th.resolvedModel || (!th.modelDisplayName ? th.model || '' : ''),
@@ -8885,6 +9427,9 @@
     if (!m || !th) return false;
     const pending = pendingModelByThread.get(th.threadId);
     if (pending) {
+      if (pending.isCodex || m.isCodex) {
+        return Boolean(pending.id && m.id && String(pending.id) === String(m.id));
+      }
       if (pending.modelEnum && m.modelEnum) return m.modelEnum === pending.modelEnum;
       return (
         (pending.id && (m.id === pending.id || m.modelId === pending.id)) ||
@@ -8896,15 +9441,99 @@
     return matchesLiveThreadModel(m, th);
   }
 
-  function getModelByIdFromCatalog(modelKey) {
+  function getCodexComposerCatalog(th = null) {
+    const rawModels =
+      typeof getCodexCatalogModelsList === 'function' ? getCodexCatalogModelsList() : [];
+    const fmtEffort =
+      typeof formatCodexEffortDisplay === 'function'
+        ? formatCodexEffortDisplay
+        : (e) => String(e || '').trim();
+    const list = [];
+    const seenSlugs = new Set();
+    const pushModelEntry = (slug, displayName, description, levels, defLevel) => {
+      if (!slug || seenSlugs.has(slug)) return;
+      seenSlugs.add(slug);
+      const baseTitle = sanitizeModelDisplayText(displayName || formatModelDisplay(slug));
+      const cleanLevels =
+        Array.isArray(levels) && levels.length > 0
+          ? levels.map((lv) => String(lv?.effort || lv || '').trim().toLowerCase()).filter(Boolean)
+          : [];
+      if (cleanLevels.length === 0) {
+        list.push({
+          id: `codex:${slug}`,
+          modelId: slug,
+          reasoningEffort: '',
+          familyName: baseTitle,
+          thinkingLevel: '',
+          label: baseTitle,
+          description: sanitizeModelDisplayText(description || ''),
+          isDefault: false,
+          isCodex: true,
+        });
+        return;
+      }
+      for (const eff of cleanLevels) {
+        const effTitle = fmtEffort(eff);
+        list.push({
+          id: `codex:${slug}@${eff}`,
+          modelId: slug,
+          reasoningEffort: eff,
+          familyName: baseTitle,
+          thinkingLevel: effTitle,
+          label: `${baseTitle} (${effTitle})`,
+          description: sanitizeModelDisplayText(description || ''),
+          isDefault: Boolean(defLevel && eff === String(defLevel).toLowerCase()),
+          isCodex: true,
+        });
+      }
+    };
+
+    for (const m of rawModels) {
+      if (!m || !m.slug) continue;
+      pushModelEntry(
+        m.slug,
+        m.displayName || m.slug,
+        m.description || '',
+        m.supportedReasoningLevels,
+        m.defaultReasoningLevel,
+      );
+    }
+    const threadSlug = String(th?.codex?.model || th?.resolvedModel || '').trim();
+    if (threadSlug && !seenSlugs.has(threadSlug)) {
+      pushModelEntry(
+        threadSlug,
+        formatModelDisplay(threadSlug),
+        '',
+        ['low', 'medium', 'high', 'xhigh'],
+        th?.codex?.reasoningEffort || 'medium',
+      );
+    }
+    return list;
+  }
+
+  function getEffectiveCatalogForThread(th = null) {
+    const isCodex =
+      th &&
+      (String(th.engine || '').trim().toLowerCase() === 'codex' ||
+        String(th.conversationId || '').startsWith('codex:'));
+    if (isCodex) {
+      return getCodexComposerCatalog(th);
+    }
+    return Array.isArray(selectableModels) ? selectableModels : [];
+  }
+
+  function getModelByIdFromCatalog(modelKey, threadCtx = null) {
     const raw = String(modelKey || '').trim();
     if (!raw) return null;
+    const targetThread =
+      threadCtx || (typeof openThreadObj !== 'undefined' ? openThreadObj : null);
+    const activeCatalog = getEffectiveCatalogForThread(targetThread);
     const cleanRaw = sanitizeModelDisplayText(raw);
     const low = raw.toLowerCase();
     const cleanLow = cleanRaw.toLowerCase();
     const untiered = low.replace(/-tiered-/g, '-');
     const exact =
-      selectableModels.find(
+      activeCatalog.find(
         (m) =>
           m.id === raw ||
           m.modelId === raw ||
@@ -8912,7 +9541,7 @@
           m.label === raw ||
           (cleanRaw && sanitizeModelDisplayText(m.label) === cleanRaw),
       ) ||
-      selectableModels.find(
+      activeCatalog.find(
         (m) =>
           (m.id && m.id.toLowerCase() === low) ||
           (m.modelId && m.modelId.toLowerCase() === low) ||
@@ -8924,7 +9553,7 @@
       null;
     if (exact) return exact;
     if (!/^MODEL_PLACEHOLDER_/i.test(raw)) {
-      const variantMatches = selectableModels.filter(
+      const variantMatches = activeCatalog.filter(
         (m) =>
           isSameModelVariant(cleanRaw, m.modelId || m.id || m.label) ||
           (m.label && isSameModelVariant(cleanRaw, m.label)),
@@ -9308,14 +9937,29 @@
       pending = null;
     }
     const hasPending = Boolean(pending);
-    const liveKey = th.modelEnum || th.resolvedModel || th.modelDisplayName || th.model || '';
+    const isCodex =
+      String(th.engine || '').trim().toLowerCase() === 'codex' ||
+      String(th.conversationId || '').startsWith('codex:');
+    const activeCatalog =
+      typeof getEffectiveCatalogForThread === 'function'
+        ? getEffectiveCatalogForThread(th)
+        : selectableModels;
+    const liveKey =
+      (isCodex
+        ? `${th.codex?.model || th.resolvedModel || ''}@${th.codex?.reasoningEffort || ''}`
+        : '') ||
+      th.modelEnum ||
+      th.resolvedModel ||
+      th.modelDisplayName ||
+      th.model ||
+      '';
     const pendingKey = pending ? pending.modelEnum || pending.id || pending.label || '' : '';
     const families =
-      selectableModels.length > 0
+      activeCatalog.length > 0
         ? buildComposerModelMenuData(
-            selectableModels,
+            activeCatalog,
             (tier) => {
-              const catModel = getModelByIdFromCatalog(tier.value);
+              const catModel = getModelByIdFromCatalog(tier.value, th);
               return catModel ? isModelActiveForThread(catModel, th) : false;
             },
             {
@@ -9324,7 +9968,7 @@
               hasPending,
               liveMatch: hasPending
                 ? (tier) => {
-                    const catModel = getModelByIdFromCatalog(tier.value);
+                    const catModel = getModelByIdFromCatalog(tier.value, th);
                     return catModel ? matchesLiveThreadModel(catModel, th) : false;
                   }
                 : null,
@@ -9333,16 +9977,19 @@
         : [];
     modelMenuLastFamilies = families;
 
+    const menuLoading = isCodex
+      ? typeof codexProbeLoading !== 'undefined' && codexProbeLoading
+      : selectableModelsLoading;
     const activeFamily = modelMenuFamilyKey
       ? families.find((f) => f.key === modelMenuFamilyKey && f.hasTiers) || null
       : null;
-    if (modelMenuFamilyKey && !activeFamily && !selectableModelsLoading) {
+    if (modelMenuFamilyKey && !activeFamily && !menuLoading) {
       modelMenuFamilyKey = '';
     }
     if (
       modelMenuHoverFamilyKey &&
       !families.some((f) => f.key === modelMenuHoverFamilyKey && f.hasTiers) &&
-      !selectableModelsLoading
+      !menuLoading
     ) {
       modelMenuHoverFamilyKey = '';
     }
@@ -9350,12 +9997,13 @@
     const renderKey = [
       curLocale,
       th.threadId,
+      isCodex ? 'codex' : 'agy',
       isRunning ? 'run' : 'idle',
       liveKey,
       pendingKey,
       activeFamily ? activeFamily.key : '',
-      selectableModelsLoading ? 'loading' : 'ready',
-      selectableModels.map((m) => `${m.id}:${m.quotaInfo?.remainingFraction ?? ''}`).join(','),
+      menuLoading ? 'loading' : 'ready',
+      activeCatalog.map((m) => `${m.id}:${m.quotaInfo?.remainingFraction ?? ''}`).join(','),
     ].join('|');
 
     if (elModelMenu.dataset.renderKey === renderKey && !elModelMenu.hidden) {
@@ -9378,13 +10026,13 @@
         ? `<span class="pt-model-menu-hint">${esc(t.modelNextMsgHint)}</span>`
         : '';
 
-    if (selectableModelsLoading && selectableModels.length === 0) {
+    if (menuLoading && activeCatalog.length === 0) {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
         ${menuHintHtml}
       `;
       bodyHtml = `<div class="pt-model-menu-empty">${esc(t.modelLoading)}</div>`;
-    } else if (!selectableModels.length) {
+    } else if (!activeCatalog.length) {
       hdrInnerHtml = `
         <span class="pt-model-menu-title">${esc(t.modelMenuTitle)}</span>
         ${menuHintHtml}
@@ -9508,7 +10156,11 @@
     resetModelMenuMainShift();
     renderThreadHeader(openThreadObj);
     renderModelMenu();
-    if (!selectableModels.length || Date.now() - selectableModelsLoadedAt > 30_000) {
+    if (typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) {
+      if (typeof loadCodexProbe === 'function' && (!lastCodexProbe || !lastCodexProbe.models?.length)) {
+        loadCodexProbe(false);
+      }
+    } else if (!selectableModels.length || Date.now() - selectableModelsLoadedAt > 30_000) {
       loadSelectableModels(!selectableModels.length);
     }
     const activeOpt =
@@ -9572,6 +10224,21 @@
     const titleEl = document.getElementById('chat-title-text');
     titleEl.textContent = th.title || '';
     titleEl.title = displayId ? `[${displayId}] ${th.title || ''}` : th.title || '';
+    const codexHdrFlag = typeof isCodexThread === 'function' && isCodexThread(th);
+    const hdrEngineBadge = document.getElementById('chat-engine-badge');
+    if (hdrEngineBadge) {
+      hdrEngineBadge.hidden = !codexHdrFlag;
+      hdrEngineBadge.textContent = t.codexBadgeLabel;
+      hdrEngineBadge.title = t.fEngineCodex;
+    }
+    const hdrPopoutBtn = document.getElementById('btn-popout-cur');
+    if (hdrPopoutBtn) {
+      hdrPopoutBtn.hidden = !(
+        typeof canOpenThreadInMain === 'function'
+          ? canOpenThreadInMain(th)
+          : Boolean(th?.conversationId) && !codexHdrFlag
+      );
+    }
 
     const isRunning =
       !th.archived && (th.runState === 'RUN_STATE_RUNNING' || Boolean(th.hasPendingBgTask));
@@ -10283,8 +10950,10 @@
     const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
     if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: false });
 
+    const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
     if (
       !bypassHostCmdCheck &&
+      !isCodexActive &&
       slashCapOk &&
       typeof detectHostCommandTrigger === 'function'
     ) {
@@ -10338,10 +11007,18 @@
         sendPayload.skillName = chosenSkillName;
       }
       if (chosenModel) {
-        sendPayload.model = chosenModel.id || chosenModel.modelId || chosenModel.modelEnum || '';
-        sendPayload.modelEnum = chosenModel.modelEnum || '';
-        if (chosenModel.modelOrAlias) sendPayload.modelOrAlias = chosenModel.modelOrAlias;
-        sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
+        if (chosenModel.isCodex || (typeof isCodexThread === 'function' && isCodexThread(openThreadObj))) {
+          sendPayload.model = chosenModel.modelId || chosenModel.id || '';
+          if (chosenModel.reasoningEffort) {
+            sendPayload.reasoningEffort = chosenModel.reasoningEffort;
+          }
+          sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
+        } else {
+          sendPayload.model = chosenModel.id || chosenModel.modelId || chosenModel.modelEnum || '';
+          sendPayload.modelEnum = chosenModel.modelEnum || '';
+          if (chosenModel.modelOrAlias) sendPayload.modelOrAlias = chosenModel.modelOrAlias;
+          sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
+        }
       }
       const res = await postApi('/api/thread_send', '/api/thread_send_get', sendPayload, {
         timeoutMs: 0,
@@ -10848,7 +11525,9 @@
     const t = L();
     const filtered = filterAndSortSlashCommands(
       slashCatalogState.skills,
-      slashCatalogState.hostCommands,
+      typeof isCodexThread === 'function' && isCodexThread(openThreadObj)
+        ? []
+        : slashCatalogState.hostCommands,
       slashMenuQuery,
     );
     slashMenuFilteredItems = filtered.flat;
@@ -11885,9 +12564,13 @@
       if (currentTab !== 'threads') {
         document.getElementById('tab-threads').click();
       }
+      dispatchEngineOverride = '';
       populateDispatchModelSelect();
       loadSelectableModels(false);
       loadSettingsData();
+      if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+        loadCodexProbe(false);
+      }
       document.getElementById('f-title').focus();
     }
   }
@@ -12001,7 +12684,9 @@
   });
 
   document.getElementById('btn-popout-cur').addEventListener('click', () => {
-    if (openThreadObj?.conversationId) popoutToMainCanvas(openThreadObj.conversationId);
+    if (openThreadObj?.conversationId && canOpenThreadInMain(openThreadObj)) {
+      popoutToMainCanvas(openThreadObj.conversationId);
+    }
   });
 
   document.getElementById('btn-archive-cur').addEventListener('click', () => {
@@ -12474,7 +13159,11 @@
         if (!res?.ok) {
           ctx.busy = false;
           const errMsg = res?.error || L().rebindErrToast;
-          elModalErr.hidden = false;
+          if (ctx.mode === 'codex_install') {
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+      }
+      elModalErr.hidden = false;
           elModalErr.textContent = errMsg;
           elModalConfirm.disabled = false;
           elModalCancel.disabled = false;
@@ -12513,7 +13202,11 @@
         if (!res?.ok) {
           ctx.busy = false;
           const errMsg = res?.error || L().updateToastApplyErr;
-          elModalErr.hidden = false;
+          if (ctx.mode === 'codex_install') {
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+      }
+      elModalErr.hidden = false;
           elModalErr.textContent = errMsg;
           elModalConfirm.disabled = false;
           elModalCancel.disabled = false;
@@ -12660,6 +13353,63 @@
         flashToast(L().memLegacySplitSentToast(res.topicId || tid), 'ok', 3400);
         return;
       }
+      if (ctx.mode === 'codex_danger_sandbox') {
+        closePtModal(true);
+        if (typeof codexDraftSandbox !== 'undefined') codexDraftSandbox = 'danger-full-access';
+        if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = true;
+        if (typeof syncCodexSandboxButtons === 'function') syncCodexSandboxButtons();
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+        return;
+      }
+      if (ctx.mode === 'codex_install') {
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = true;
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+        const cfgInputEl = document.getElementById('set-codex-binary');
+        const configuredPath = cfgInputEl ? String(cfgInputEl.value || '').trim() : '';
+        const res = await postApi(
+          '/api/codex_install',
+          '',
+          buildScopePayload(configuredPath ? { configuredPath } : {}),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
+        if (!res || res.action !== 'codex_install') {
+          throw new Error(res?.error || L().codexInstallInvalidActionErr);
+        }
+        if (res.probe && typeof lastCodexProbe !== 'undefined') {
+          lastCodexProbe = res.probe;
+        }
+        if (!res.npmAvailable) {
+          ctx.busy = false;
+          if (ctx.mode === 'codex_install') {
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+      }
+      elModalErr.hidden = false;
+          elModalErr.textContent = res.error || L().codexInstallNoNpmErr;
+          if (elModalCodexCopyRow) elModalCodexCopyRow.hidden = false;
+          if (elModalCodexCmd) elModalCodexCmd.textContent = res.installCommand || 'npm install -g @openai/codex';
+          elModalConfirm.disabled = false;
+          elModalCancel.disabled = false;
+          elModalClose.disabled = false;
+          syncModalConfirmButton();
+          if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+          if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
+          return;
+        }
+        if (!res.ok || !res.installed) {
+          throw new Error(res.error || res.outputSummary || 'Codex CLI installation failed.');
+        }
+        closePtModal(true);
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(true);
+        if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
+        flashToast(
+          res.needsLogin ? L().codexInstallNeedsLoginToast : L().codexInstallSuccessToast,
+          res.needsLogin ? 'warn' : 'ok',
+          4200,
+        );
+        return;
+      }
       if (ctx.mode === 'archive') {
         const removeWorktree = elModalRemoveWt.checked;
         const forceWorktree = removeWorktree && elModalForceWt.checked;
@@ -12722,6 +13472,10 @@
           };
         }
         flashToast(err?.message || L().batchArchiveErrToast, 'err', 4200);
+      }
+      if (ctx.mode === 'codex_install') {
+        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
+        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
       }
       elModalErr.hidden = false;
       elModalErr.textContent = err?.message || 'Request failed';
@@ -12838,8 +13592,50 @@
       setDispatchThreadMode(mode);
     });
   }
+  for (const [btn, eng] of [
+    [elBtnEngineAgy, 'antigravity'],
+    [elBtnEngineCodex, 'codex'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      setDispatchEngine(eng);
+    });
+  }
+  if (elBtnFCodexInstall) {
+    elBtnFCodexInstall.addEventListener('click', () => {
+      if (typeof openCodexInstallModal === 'function') {
+        openCodexInstallModal(elBtnFCodexInstall);
+      }
+    });
+  }
+  if (elBtnFCodexCopyLogin) {
+    elBtnFCodexCopyLogin.addEventListener('click', () => {
+      copyText('codex login', L().codexCopiedCmdToast);
+    });
+  }
+  if (elBtnFCodexSettings) {
+    elBtnFCodexSettings.addEventListener('click', () => {
+      setDrawerOpen(false);
+      openSettingsScreen();
+    });
+  }
+  if (elBtnModalCodexCopy) {
+    elBtnModalCodexCopy.addEventListener('click', () => {
+      const cmd = elModalCodexCmd?.textContent || 'npm install -g @openai/codex';
+      copyText(cmd, '');
+      elBtnModalCodexCopy.textContent = L().codexCopyDoneBtn;
+      setTimeout(() => {
+        if (elBtnModalCodexCopy) elBtnModalCodexCopy.textContent = L().codexCopyBtn;
+      }, 1400);
+    });
+  }
   if (elFModel) {
     elFModel.addEventListener('change', () => {
+      if (getDispatchEngine() === 'codex') {
+        syncDispatchCodexEffortSelect(elFModel.value, '');
+        return;
+      }
       const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
       populateSettingsTierSelect(elFTier, grp, grp?.defaultValue ?? '');
     });
@@ -12864,6 +13660,7 @@
       settingsScope = 'global';
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
+      codexDirtyByUser = false;
       renderSettingsScreen(true);
     });
   }
@@ -12875,6 +13672,7 @@
       settingsScope = 'project';
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
+      codexDirtyByUser = false;
       renderSettingsScreen(true);
     });
   }
@@ -12966,9 +13764,11 @@
     const title = document.getElementById('f-title').value.trim();
     const taskPrompt = document.getElementById('f-prompt').value.trim();
     const threadType = getDispatchThreadMode();
+    const engine = getDispatchEngine();
     const createWorktree = threadType === 'worktree' && lastHasGitRepo !== false;
     const branch = createWorktree ? document.getElementById('f-branch').value.trim() : '';
     const model = readDispatchModelValue();
+    const reasoningEffort = readDispatchReasoningEffortValue();
     const errEl = document.getElementById('dispatch-msg');
     errEl.textContent = '';
 
@@ -12988,6 +13788,8 @@
           taskPrompt,
           branch,
           model,
+          ...(reasoningEffort ? { reasoningEffort } : {}),
+          engine,
           threadType,
           createWorktree,
         }),
@@ -12999,6 +13801,7 @@
         document.getElementById('f-branch').value = '';
         document.getElementById('f-prompt').value = '';
         dispatchThreadMode = lastHasGitRepo !== false ? 'worktree' : 'readonly';
+        dispatchEngineOverride = '';
         resetDispatchModelSelect();
         populateDispatchModelSelect();
         setDrawerOpen(false);
@@ -13762,6 +14565,566 @@
   if (elBtnWdPatrolNow) {
     elBtnWdPatrolNow.addEventListener('click', () => {
       runWatchdogManualPatrol({ triggerBtn: elBtnWdPatrolNow });
+    });
+  }
+
+  // ---------- Codex CLI Environment Probe, Settings & One-Click Installer ----------
+  const elCodexCard = document.getElementById('settings-codex-card');
+  const elCodexStatusBadge = document.getElementById('codex-status-badge');
+  const elBtnCodexRefresh = document.getElementById('btn-codex-refresh');
+  const elValCodexBinStatus = document.getElementById('val-codex-bin-status');
+  const elValCodexAuthStatus = document.getElementById('val-codex-auth-status');
+  const elCodexLoginHintRow = document.getElementById('codex-login-hint-row');
+  const elCodexLoginCmdCode = document.getElementById('codex-login-cmd-code');
+  const elBtnCodexCopyLogin = document.getElementById('btn-codex-copy-login');
+  const elSetCodexBinary = document.getElementById('set-codex-binary');
+  const elSetCodexEngWorktree = document.getElementById('set-codex-eng-worktree');
+  const elSetCodexEngReadOnly = document.getElementById('set-codex-eng-readonly');
+  const elSetCodexEngReview = document.getElementById('set-codex-eng-review');
+  const elSetCodexModel = document.getElementById('set-codex-model');
+  const elSetCodexEffort = document.getElementById('set-codex-effort');
+  const elBtnCodexSbFollow = document.getElementById('btn-codex-sb-follow');
+  const elBtnCodexSbWorkspace = document.getElementById('btn-codex-sb-workspace');
+  const elBtnCodexSbDanger = document.getElementById('btn-codex-sb-danger');
+  const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
+  const elBtnCodexSave = document.getElementById('btn-codex-save');
+  const elBtnCodexReset = document.getElementById('btn-codex-reset');
+  const elBtnCodexInstall = document.getElementById('btn-codex-install');
+  const elCodexSettingsToast = document.getElementById('codex-settings-toast');
+  const elCodexSettingsErr = document.getElementById('codex-settings-err');
+
+  function clearCodexToast() {
+    if (codexToastTimer) {
+      clearTimeout(codexToastTimer);
+      codexToastTimer = null;
+    }
+    if (elCodexSettingsToast) {
+      elCodexSettingsToast.textContent = '';
+      elCodexSettingsToast.className = 'toast';
+    }
+  }
+
+  function flashCodexToast(msg, tone = 'ok', ms = 2800) {
+    if (!elCodexSettingsToast) {
+      flashToast(msg, tone, ms);
+      return;
+    }
+    clearCodexToast();
+    elCodexSettingsToast.textContent = String(msg || '');
+    elCodexSettingsToast.className = tone === 'err' ? 'toast err' : tone === 'warn' ? 'toast warn' : 'toast';
+    codexToastTimer = setTimeout(() => {
+      codexToastTimer = null;
+      if (elCodexSettingsToast) {
+        elCodexSettingsToast.textContent = '';
+        elCodexSettingsToast.className = 'toast';
+      }
+    }, ms);
+  }
+
+  function syncCodexSandboxButtons() {
+    const t = L();
+    const scopeKey = loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
+    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+    const globalSb = loadedSettingsData?.effective?.codex?.global?.worktreeSandboxMode || 'workspace-write';
+    if (elBtnCodexSbFollow) {
+      elBtnCodexSbFollow.hidden = !isProj;
+      elBtnCodexSbFollow.textContent = t.codexSandboxFollow(globalSb);
+      const actFollow = isProj && codexDraftSandbox === 'follow';
+      elBtnCodexSbFollow.classList.toggle('active', actFollow);
+      elBtnCodexSbFollow.setAttribute('aria-selected', actFollow ? 'true' : 'false');
+    }
+    if (elBtnCodexSbWorkspace) {
+      elBtnCodexSbWorkspace.textContent = t.codexSandboxWorkspace;
+      const actWs = codexDraftSandbox === 'workspace-write';
+      elBtnCodexSbWorkspace.classList.toggle('active', actWs);
+      elBtnCodexSbWorkspace.setAttribute('aria-selected', actWs ? 'true' : 'false');
+    }
+    if (elBtnCodexSbDanger) {
+      elBtnCodexSbDanger.textContent = t.codexSandboxDanger;
+      const actDng = codexDraftSandbox === 'danger-full-access';
+      elBtnCodexSbDanger.classList.toggle('active', actDng);
+      elBtnCodexSbDanger.setAttribute('aria-selected', actDng ? 'true' : 'false');
+    }
+  }
+
+  function syncCodexSettingsEffortOptions(selectedModel = '', desiredEffort = '') {
+    if (!elSetCodexEffort) return;
+    const t = L();
+    const effCodex = getCurrentEffectiveSettings()?.codex || {};
+    const models = getCodexCatalogModelsList();
+    const targetSlug =
+      selectedModel ||
+      (settingsScope === 'project' ? effCodex.global?.defaultModel : '') ||
+      lastCodexProbe?.config?.model ||
+      '';
+    const hit = models.find((m) => m && m.slug === targetSlug) || null;
+    const levels =
+      Array.isArray(hit?.supportedReasoningLevels) && hit.supportedReasoningLevels.length > 0
+        ? hit.supportedReasoningLevels.map((r) => String(r?.effort || r || '').trim()).filter(Boolean)
+        : ['low', 'medium', 'high', 'xhigh'];
+    const autoLabel =
+      settingsScope === 'project'
+        ? t.codexEngFollowGlobal(effCodex.global?.defaultReasoningEffort || t.codexEffortFollowConfig)
+        : t.codexEffortFollowConfig;
+    elSetCodexEffort.innerHTML = [
+      `<option value="">${esc(autoLabel)}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ].join('');
+    elSetCodexEffort.value = desiredEffort && levels.includes(desiredEffort) ? desiredEffort : '';
+  }
+
+  function renderCodexSettingsCard(syncInputs = false) {
+    if (!elCodexCard) return;
+    const t = L();
+    const capOk = supportsCodexEngine();
+    const eff = getCurrentEffectiveSettings();
+    const codexEff = eff?.codex || {};
+    const scopeKey = loadedSettingsData?.scopeKey || eff?.scopeKey || activeScopeKey || '';
+    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+    const probe = lastCodexProbe;
+
+    const hdrEl = document.getElementById('lbl-codex-hdr');
+    if (hdrEl) hdrEl.textContent = t.codexHdr;
+    const lblCli = document.getElementById('lbl-codex-bin-status');
+    if (lblCli) lblCli.textContent = t.codexCliLabel;
+    const lblAuth = document.getElementById('lbl-codex-auth-status');
+    if (lblAuth) lblAuth.textContent = t.codexAuthLabel;
+    const lblPath = document.getElementById('lbl-set-codex-binary');
+    if (lblPath) lblPath.textContent = t.codexPathLabel;
+    if (elSetCodexBinary) elSetCodexBinary.placeholder = t.codexPathPh;
+    const descPath = document.getElementById('desc-set-codex-binary');
+    if (descPath) descPath.textContent = t.codexPathDesc;
+    const lblEngGrp = document.getElementById('lbl-codex-default-engines');
+    if (lblEngGrp) lblEngGrp.textContent = t.codexDefaultEnginesLabel;
+    const lblWt = document.getElementById('lbl-codex-eng-worktree');
+    if (lblWt) lblWt.textContent = t.codexEngWorktree;
+    const lblRo = document.getElementById('lbl-codex-eng-readonly');
+    if (lblRo) lblRo.textContent = t.codexEngReadOnly;
+    const lblRev = document.getElementById('lbl-codex-eng-review');
+    if (lblRev) lblRev.textContent = t.codexEngReview;
+    const lblModelGrp = document.getElementById('lbl-codex-default-model-grp');
+    if (lblModelGrp) lblModelGrp.textContent = t.codexDefaultModelGrp;
+    const lblModelCol = document.getElementById('lbl-set-codex-model');
+    if (lblModelCol) lblModelCol.textContent = t.settingsModelColLabel;
+    const lblEffortCol = document.getElementById('lbl-set-codex-effort');
+    if (lblEffortCol) lblEffortCol.textContent = t.settingsTierColLabel;
+    const descModel = document.getElementById('desc-set-codex-model');
+    if (descModel) descModel.textContent = t.codexDefaultModelDesc;
+    const lblSbGrp = document.getElementById('lbl-codex-sandbox-grp');
+    if (lblSbGrp) lblSbGrp.textContent = t.codexSandboxGrp;
+    const descSb = document.getElementById('desc-set-codex-sandbox');
+    if (descSb) descSb.textContent = t.codexSandboxDesc;
+
+    if (elCodexStatusBadge) {
+      elCodexStatusBadge.hidden = false;
+      if (!capOk) {
+        elCodexStatusBadge.className = 'update-badge warn';
+        elCodexStatusBadge.textContent = t.codexBadgeReload;
+      } else if (probe && probe.installed && probe.loginStatus?.loggedIn) {
+        elCodexStatusBadge.className = 'update-badge ok';
+        elCodexStatusBadge.textContent = t.codexBadgeReady;
+      } else if (probe && probe.installed) {
+        elCodexStatusBadge.className = 'update-badge warn';
+        elCodexStatusBadge.textContent = t.codexBadgeUnauth;
+      } else {
+        elCodexStatusBadge.className = 'update-badge warn';
+        elCodexStatusBadge.textContent = t.codexBadgeMissing;
+      }
+    }
+
+    if (elValCodexBinStatus) {
+      if (probe && probe.installed) {
+        const verStr = probe.version ? `v${probe.version}` : 'Codex CLI';
+        elValCodexBinStatus.textContent = `${verStr} (${probe.binaryPath || probe.source || 'PATH'})`;
+        elValCodexBinStatus.title = probe.binaryPath || '';
+      } else {
+        elValCodexBinStatus.textContent = t.codexBinMissing;
+        elValCodexBinStatus.title = '';
+      }
+    }
+
+    if (elValCodexAuthStatus) {
+      if (probe && probe.installed && probe.loginStatus?.loggedIn) {
+        elValCodexAuthStatus.textContent = t.codexAuthOk(probe.loginStatus.authMode || '');
+      } else if (probe && probe.installed) {
+        elValCodexAuthStatus.textContent = t.codexAuthMissing;
+      } else {
+        elValCodexAuthStatus.textContent = t.codexBinMissing;
+      }
+    }
+
+    if (elCodexLoginHintRow) {
+      const showLoginHint = Boolean(probe && probe.installed && !probe.loginStatus?.loggedIn);
+      elCodexLoginHintRow.hidden = !showLoginHint;
+      if (elCodexLoginCmdCode) elCodexLoginCmdCode.textContent = probe?.loginCommand || 'codex login';
+      if (elBtnCodexCopyLogin) elBtnCodexCopyLogin.textContent = t.codexCopyBtn;
+    }
+
+    if (elCodexUnsupportedHint) {
+      elCodexUnsupportedHint.hidden = capOk;
+      elCodexUnsupportedHint.textContent = capOk ? '' : t.codexUnsupportedHint;
+    }
+
+    if (elBtnCodexInstall) {
+      elBtnCodexInstall.hidden = !capOk || Boolean(probe && probe.installed);
+      elBtnCodexInstall.disabled = codexInstallInFlight || codexSaving;
+      elBtnCodexInstall.textContent = codexInstallInFlight ? t.codexInstallWorking : t.codexInstallBtn;
+    }
+
+    if (syncInputs && !codexDirtyByUser) {
+      if (elSetCodexBinary) {
+        elSetCodexBinary.value = String(codexEff.binaryPath || '');
+      }
+      const globalEngines = codexEff.global?.defaultEngines || {};
+      const projEngines = codexEff.project?.defaultEngines || {};
+      for (const [selEl, key] of [
+        [elSetCodexEngWorktree, 'worktree'],
+        [elSetCodexEngReadOnly, 'readonly'],
+        [elSetCodexEngReview, 'review'],
+      ]) {
+        if (!selEl) continue;
+        const globalEng = globalEngines[key] || 'antigravity';
+        const globalEngLabel = globalEng === 'codex' ? t.fEngineCodex : t.fEngineAgy;
+        const opts = [];
+        if (isProj) {
+          opts.push(`<option value="">${esc(t.codexEngFollowGlobal(globalEngLabel))}</option>`);
+        }
+        opts.push(`<option value="antigravity">${esc(t.fEngineAgy)}</option>`);
+        opts.push(`<option value="codex">${esc(t.fEngineCodex)}</option>`);
+        selEl.innerHTML = opts.join('');
+        selEl.value = isProj ? String(projEngines[key] || '') : String(globalEng);
+      }
+
+      if (elSetCodexModel) {
+        const models = getCodexCatalogModelsList();
+        const cfgModel = String(probe?.config?.model || '').trim();
+        const autoLabel = isProj
+          ? t.codexEngFollowGlobal(codexEff.global?.defaultModel || cfgModel || 'auto')
+          : t.codexDefaultModelAuto(cfgModel ? formatModelDisplay(cfgModel) : '');
+        elSetCodexModel.innerHTML = [
+          `<option value="">${esc(autoLabel)}</option>`,
+          ...models.map(
+            (m) =>
+              `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+          ),
+        ].join('');
+        const modelVal = isProj
+          ? String(codexEff.project?.defaultModel || '')
+          : String(codexEff.global?.defaultModel || '');
+        if (modelVal && ![...elSetCodexModel.options].some((o) => o.value === modelVal)) {
+          elSetCodexModel.insertAdjacentHTML(
+            'beforeend',
+            `<option value="${esc(modelVal)}">${esc(formatModelDisplay(modelVal))}</option>`,
+          );
+        }
+        elSetCodexModel.value = modelVal;
+      }
+
+      const effVal = isProj
+        ? String(codexEff.project?.defaultReasoningEffort || '')
+        : String(codexEff.global?.defaultReasoningEffort || '');
+      syncCodexSettingsEffortOptions(elSetCodexModel?.value || '', effVal);
+
+      codexDraftSandbox = isProj
+        ? String(codexEff.project?.worktreeSandboxMode || '') || 'follow'
+        : String(codexEff.global?.worktreeSandboxMode || 'workspace-write');
+    }
+
+    if (elSetCodexBinary) {
+      elSetCodexBinary.disabled = isProj || codexSaving;
+    }
+    syncCodexSandboxButtons();
+    if (elBtnCodexSave && !codexSaving) {
+      elBtnCodexSave.disabled = !capOk;
+      elBtnCodexSave.textContent = t.codexSaveBtn;
+    }
+    if (elBtnCodexReset && !codexSaving) {
+      elBtnCodexReset.textContent = isProj ? t.codexResetProjectBtn : t.codexResetGlobalBtn;
+      elBtnCodexReset.disabled = !capOk || (isProj && !eff?.hasCodexProjectOverride && !codexDirtyByUser);
+    }
+  }
+
+  async function loadCodexProbe(forceRefresh = false) {
+    if (!supportsCodexEngine()) return null;
+    if (codexProbeInFlight && !forceRefresh) return codexProbeInFlight;
+    codexProbeLoading = true;
+    const req = (async () => {
+      try {
+        const qs = new URLSearchParams(forceRefresh ? { refresh: '1' } : {});
+        const cfgVal = elSetCodexBinary ? String(elSetCodexBinary.value || '').trim() : '';
+        if (cfgVal) qs.set('configuredPath', cfgVal);
+        const url = `/api/codex_probe${qs.toString() ? `?${qs}` : ''}`;
+        const { data } = await fetchJsonWithTimeout(
+          url,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (data?.locale) applyLocale(data.locale);
+        inspectServerInfo(data, { expectServerInfo: false });
+        if (data && typeof data === 'object' && 'installed' in data) {
+          lastCodexProbe = data;
+          populateDispatchModelSelect();
+          if (settingsScreenOpen) {
+            renderCodexSettingsCard(!codexDirtyByUser);
+          }
+          if (modelMenuOpen && openThreadObj && isCodexThread(openThreadObj)) {
+            renderModelMenu();
+          }
+        }
+        return data;
+      } catch {
+        return null;
+      } finally {
+        codexProbeLoading = false;
+        if (codexProbeInFlight === req) {
+          codexProbeInFlight = null;
+        }
+      }
+    })();
+    codexProbeInFlight = req;
+    return req;
+  }
+
+  function openCodexDangerSandboxModal(triggerBtn = null) {
+    const t = L();
+    if (triggerBtn) triggerBtn.disabled = true;
+    activeModalCtx = {
+      mode: 'codex_danger_sandbox',
+      busy: false,
+      triggerBtn: triggerBtn || null,
+    };
+    elModalTitle.textContent = t.codexDangerModalTitle;
+    elModalThread.textContent = '';
+    elModalWtInfo.textContent = '';
+    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (elModalCodexCopyRow) elModalCodexCopyRow.hidden = true;
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.codexDangerModalWarn;
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    elModalCancel.textContent = t.fCancel;
+    syncModalConfirmButton();
+    elModalBackdrop.hidden = false;
+  }
+
+  function openCodexInstallModal(triggerBtn = null) {
+    const t = L();
+    if (!supportsCodexEngine()) {
+      flashToast(t.codexUnsupportedHint, 'warn', 4200);
+      return;
+    }
+    if (triggerBtn) triggerBtn.disabled = true;
+    activeModalCtx = {
+      mode: 'codex_install',
+      busy: false,
+      triggerBtn: triggerBtn || null,
+    };
+    elModalTitle.textContent = t.codexInstallModalTitle;
+    elModalThread.textContent = 'npm install -g @openai/codex';
+    elModalWtInfo.textContent = t.codexInstallModalInfo('npm install -g @openai/codex');
+    if (elModalRebindBox) elModalRebindBox.hidden = true;
+    if (elModalCodexCopyRow) elModalCodexCopyRow.hidden = true;
+    elModalWarn.hidden = true;
+    elModalWarn.textContent = '';
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = codexInstallInFlight;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    elModalCancel.textContent = t.fCancel;
+    syncModalConfirmButton();
+    elModalBackdrop.hidden = false;
+  }
+
+  async function submitCodexSettingsSave(reset = false) {
+    if (codexSaving) return;
+    const t = L();
+    if (!supportsCodexEngine()) {
+      flashCodexToast(t.codexUnsupportedHint, 'warn', 3600);
+      return;
+    }
+    const scopeKey =
+      loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
+    const activeScope = settingsScope === 'project' && scopeKey ? 'project' : 'global';
+    const prevBinaryPath = String(loadedSettingsData?.effective?.codex?.binaryPath || '').trim();
+
+    codexSaving = true;
+    clearCodexToast();
+    if (elCodexSettingsErr) {
+      elCodexSettingsErr.hidden = true;
+      elCodexSettingsErr.textContent = '';
+    }
+    if (elBtnCodexSave) {
+      elBtnCodexSave.disabled = true;
+      if (!reset) elBtnCodexSave.textContent = t.codexSavingBtn;
+    }
+    if (elBtnCodexReset) elBtnCodexReset.disabled = true;
+
+    try {
+      await syncHostConversationScope();
+      const payload = buildScopePayload({
+        scope: activeScope,
+        section: 'codex',
+        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+        reset,
+      });
+      if (!reset) {
+        const codexCfg = {
+          defaultEngines: {
+            worktree: elSetCodexEngWorktree ? String(elSetCodexEngWorktree.value || '').trim() : '',
+            readonly: elSetCodexEngReadOnly ? String(elSetCodexEngReadOnly.value || '').trim() : '',
+            review: elSetCodexEngReview ? String(elSetCodexEngReview.value || '').trim() : '',
+          },
+          defaultModel: elSetCodexModel ? String(elSetCodexModel.value || '').trim() : '',
+          defaultReasoningEffort: elSetCodexEffort ? String(elSetCodexEffort.value || '').trim() : '',
+          worktreeSandboxMode:
+            activeScope === 'project' && codexDraftSandbox === 'follow'
+              ? ''
+              : codexDraftSandbox || 'workspace-write',
+        };
+        if (activeScope === 'global' && elSetCodexBinary) {
+          codexCfg.binaryPath = String(elSetCodexBinary.value || '').trim();
+        }
+        payload.codex = codexCfg;
+      }
+
+      const res = await postApi(
+        '/api/settings_save',
+        '/api/settings_save_get',
+        payload,
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (!res?.ok) {
+        const msg = res?.error || t.codexSaveErr;
+        if (elCodexSettingsErr) {
+          elCodexSettingsErr.hidden = false;
+          elCodexSettingsErr.textContent = msg;
+        }
+        flashCodexToast(msg, 'err', 3600);
+        return;
+      }
+      loadedSettingsData = {
+        settings: res.settings,
+        effective: res.effective,
+        scopeKey: res.scopeKey || res.effective?.scopeKey || scopeKey,
+        coordinatorModelDisplayName:
+          res.coordinatorModelDisplayName || res.effective?.coordinatorModelDisplayName || '',
+        coordinatorModel: res.coordinatorModel || res.effective?.coordinatorModel || '',
+      };
+      codexDirtyByUser = false;
+      populateDispatchModelSelect();
+      renderCodexSettingsCard(true);
+      const nextBinaryPath = String(res.effective?.codex?.binaryPath || '').trim();
+      if (reset || nextBinaryPath !== prevBinaryPath) {
+        loadCodexProbe(true);
+      }
+      flashCodexToast(
+        reset
+          ? activeScope === 'project'
+            ? t.codexClearedProjToast
+            : t.codexResetToast
+          : t.codexSavedToast,
+      );
+    } catch (err) {
+      const msg = err?.message || t.codexSaveErr;
+      if (elCodexSettingsErr) {
+        elCodexSettingsErr.hidden = false;
+        elCodexSettingsErr.textContent = msg;
+      }
+      flashCodexToast(msg, 'err', 3600);
+    } finally {
+      codexSaving = false;
+      renderCodexSettingsCard(false);
+    }
+  }
+
+  if (elBtnCodexRefresh) {
+    elBtnCodexRefresh.addEventListener('click', async () => {
+      elBtnCodexRefresh.disabled = true;
+      elBtnCodexRefresh.classList.add('spinning');
+      try {
+        await loadCodexProbe(true);
+      } finally {
+        elBtnCodexRefresh.disabled = false;
+        elBtnCodexRefresh.classList.remove('spinning');
+      }
+    });
+  }
+  if (elBtnCodexCopyLogin) {
+    elBtnCodexCopyLogin.addEventListener('click', () => {
+      const cmd = lastCodexProbe?.loginCommand || 'codex login';
+      copyText(cmd, '');
+      elBtnCodexCopyLogin.textContent = L().codexCopyDoneBtn;
+      setTimeout(() => {
+        if (elBtnCodexCopyLogin) elBtnCodexCopyLogin.textContent = L().codexCopyBtn;
+      }, 1400);
+    });
+  }
+  if (elSetCodexBinary) {
+    elSetCodexBinary.addEventListener('input', () => {
+      codexDirtyByUser = true;
+    });
+  }
+  for (const sel of [elSetCodexEngWorktree, elSetCodexEngReadOnly, elSetCodexEngReview, elSetCodexEffort]) {
+    if (!sel) continue;
+    sel.addEventListener('change', () => {
+      codexDirtyByUser = true;
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elSetCodexModel) {
+    elSetCodexModel.addEventListener('change', () => {
+      codexDirtyByUser = true;
+      syncCodexSettingsEffortOptions(elSetCodexModel.value || '', '');
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elBtnCodexSbFollow) {
+    elBtnCodexSbFollow.addEventListener('click', () => {
+      codexDraftSandbox = 'follow';
+      codexDirtyByUser = true;
+      syncCodexSandboxButtons();
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elBtnCodexSbWorkspace) {
+    elBtnCodexSbWorkspace.addEventListener('click', () => {
+      codexDraftSandbox = 'workspace-write';
+      codexDirtyByUser = true;
+      syncCodexSandboxButtons();
+      renderCodexSettingsCard(false);
+    });
+  }
+  if (elBtnCodexSbDanger) {
+    elBtnCodexSbDanger.addEventListener('click', () => {
+      if (codexDraftSandbox === 'danger-full-access') return;
+      openCodexDangerSandboxModal(elBtnCodexSbDanger);
+    });
+  }
+  if (elBtnCodexSave) {
+    elBtnCodexSave.addEventListener('click', () => {
+      submitCodexSettingsSave(false);
+    });
+  }
+  if (elBtnCodexReset) {
+    elBtnCodexReset.addEventListener('click', () => {
+      submitCodexSettingsSave(true);
+    });
+  }
+  if (elBtnCodexInstall) {
+    elBtnCodexInstall.addEventListener('click', () => {
+      openCodexInstallModal(elBtnCodexInstall);
     });
   }
 
