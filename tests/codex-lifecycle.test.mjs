@@ -1410,6 +1410,17 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
       }),
     (err) => err?.code === 'worktree_removed',
   );
+  const dotDotPrefixWt = join(repoDir, '..worktree');
+  mkdirSync(join(dotDotPrefixWt, '.git'), { recursive: true });
+  assert.throws(
+    () =>
+      assertCodexWorktreeAvailableForFollowUp({
+        threadType: 'worktree',
+        worktreePath: dotDotPrefixWt,
+        repoRoot: caseVariedRepo,
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
 
   // (d) Archived Antigravity thread whose worktree was cleaned must NOT be blocked by Codex worktree guard
   const agyRemovedWt = join(tempRoot, 'agy-cleaned-wt');

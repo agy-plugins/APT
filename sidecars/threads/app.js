@@ -10464,7 +10464,9 @@
       if (!itemEffort) return true;
       if (m.isDefault) return true;
       const catalogDefaultEffort = String(
-        (typeof lastCodexProbe !== 'undefined' && lastCodexProbe?.config?.modelReasoningEffort) ||
+        (typeof lastCodexProbe !== 'undefined' &&
+          (lastCodexProbe?.config?.model_reasoning_effort ||
+            lastCodexProbe?.config?.modelReasoningEffort)) ||
           th.codex?.defaultReasoningEffort ||
           '',
       )
@@ -11938,13 +11940,12 @@
 
     elChatStream.innerHTML = renderSkeletonLoader();
     const previewIsCodex = typeof isCodexThread === 'function' && isCodexThread(preview);
-    let prewarmedProbe = false;
-    if (
-      previewIsCodex &&
+    const shouldPrewarmCodexProbe = () =>
       typeof loadCodexProbe === 'function' &&
-      (typeof lastCodexProbe === 'undefined' || !lastCodexProbe)
-    ) {
-      prewarmedProbe = true;
+      (typeof lastCodexProbe === 'undefined' ||
+        !lastCodexProbe ||
+        (lastCodexProbe.installed !== false && !lastCodexProbe.models?.length));
+    const triggerPrewarmCodexProbe = () => {
       Promise.resolve(loadCodexProbe(false)).then(() => {
         if (
           openThreadId === threadId &&
@@ -11954,6 +11955,11 @@
           renderModelMenu();
         }
       });
+    };
+    let prewarmedProbe = false;
+    if (previewIsCodex && shouldPrewarmCodexProbe()) {
+      prewarmedProbe = true;
+      triggerPrewarmCodexProbe();
     }
     await refreshOpenThread(true, true);
     if (
@@ -11961,18 +11967,9 @@
       openThreadId === threadId &&
       typeof isCodexThread === 'function' &&
       isCodexThread(openThreadObj) &&
-      typeof loadCodexProbe === 'function' &&
-      (typeof lastCodexProbe === 'undefined' || !lastCodexProbe)
+      shouldPrewarmCodexProbe()
     ) {
-      Promise.resolve(loadCodexProbe(false)).then(() => {
-        if (
-          openThreadId === threadId &&
-          modelMenuOpen &&
-          typeof renderModelMenu === 'function'
-        ) {
-          renderModelMenu();
-        }
-      });
+      triggerPrewarmCodexProbe();
     }
     if (typeof supportsSlashCommands === 'function' && supportsSlashCommands() && typeof loadSlashCatalog === 'function') {
       loadSlashCatalog(false);

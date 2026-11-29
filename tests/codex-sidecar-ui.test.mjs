@@ -2368,6 +2368,15 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
     ),
     false,
   );
+  ctx.api.setCodexProbe({ config: { model: 'gpt-5.4', model_reasoning_effort: 'high' }, models: [] });
+  assert.equal(
+    ctx.api.matchesLiveThreadModel(
+      { modelId: 'gpt-5.4', reasoningEffort: 'high', isDefault: false, isCodex: true },
+      { engine: 'codex', codex: { model: 'gpt-5.4', reasoningEffort: '' } },
+    ),
+    true,
+    'Empty thread reasoningEffort must match probe.config.model_reasoning_effort when variant has no isDefault',
+  );
 
   ctx.api.setOpenThread(runningCodex);
   ctx.api.setSlashMenuState([
