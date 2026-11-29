@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.3.1-38BDF8?style=flat-square" alt="Version v1.3.1" />
+    <img src="https://img.shields.io/badge/version-v1.3.2-38BDF8?style=flat-square" alt="Version v1.3.2" />
     <img src="https://img.shields.io/badge/dependencies-零依赖%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依赖" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -27,7 +27,7 @@
 | --- | --- |
 | 🧭 **主控专注决策** | 主窗常驻总控专攻拆解与拍板，支持一键唤起总控批量归档已合入的干净 Worktree。 |
 | 🌿 **三轨隔离并行** | Worktree 改代码、只读零拷贝调研与独立 Review 审查三轨并行，实时统计多轮运行时长。 |
-| 🤖 **双引擎自由调度** | 支持 Antigravity 与独立 **Codex CLI** 双执行引擎，可按模式设默认、配沙盒并跨端一键安装。 |
+| 🤖 **双引擎自由调度** | 支持 Antigravity 与独立 **Codex CLI** 双执行引擎，顶部统一配置引擎/模型/档位，支持离线目录兜底与内联预览。 |
 | 📥 **待决策一键收口** | 完工自动汇总置顶，支持快捷按钮一键响应或直接输入自定义指令。 |
 | 👀 **内联预览与 / 技能** | 侧栏 1:1 预览与 `/` 补全 Skill，支持中止运行、切模型「下条生效」还原与看门狗巡检。 |
 | 🧠 **分层共享记忆** | 多工程独立 `thr-NNN` 隔离，薄索引配按需专题知识库，支持 `legacy` 一键 AI 智能拆分。 |
@@ -82,7 +82,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 - **双层共享项目记忆与 AI 智能拆分**：将 `.agents/rules/project-memory.md` 保持为常驻薄索引（`<= 60` 行 / `~4KB`），模块细节沉淀至按需 `.agents/memory/<topic>.md` 并在派发时按关键词自动推荐。支持存量单文件记忆一键无损升级（保留校验通过的 `legacy` 归档与原子回滚，并明确归档弹窗仅重置本地状态）、在 `legacy` 专题卡片一键触发 **`智能拆分`**（`[LEGACY_TOPIC_SPLIT_REQUEST]`，由总控语义拆分并自动清理旧归档）、受控默认合入规范以及跨进程文件锁保护。
 - **Fail-Closed 隔离、后台看门狗与前置步骤引导**：基于实时 `GetConversation` 元数据与 Git 主仓库根执行跨项目隔离（`get_thread_detail` / `send_thread_message` / `archive_thread` 默认强制校验作用域，除非显式传 `scope: "*"`；项目内 `thr-NNN` 与兼容旧 `#N` 检索均严格限定于当前项目）。内置按项目独立运行的非阻塞后台看门狗（`lib/watchdog.mjs`），巡检长时卡滞、异步 `run_command` 任务与状态失配并支持静默、冷却与原子认领去重；`buildWorkerPrompt` 顶部前置 `update_steps` 首轮并行引导，让实时进度清单更稳定可见。
 - **三档默认模型、斜杠技能、时长遥测与原生预览**：两级模型家族 + 思考档位悬浮选择器支持线程中途切模型，明确展示「下一条消息生效」草稿态横幅与一键还原，配合 `Extra High` 全链路归一化、三档独立默认模型（Worktree / 只读 / Review）与原生 **`inherit`（跟随总控）**；内联预览支持 `/` 斜杠指令与 Skill 补全（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 触发块注入及主窗口专属命令接力横幅）；零额外 RPC 展示 Token 总量、压缩线进度、压缩次数以及多轮累计/运行中实时递增/归档冻结时长统计。Swarm 风格看板采用 `--pt-*` 独立令牌、结构化状态摘要与卡片元信息徽章、`ReadProject` 真实项目名、防折叠裁剪的 `.chat-stream` / `.trace-box` 布局、1:1 内联 **`Preview`** 抽屉（支持实时停止取消）与 **`Open ↗`** 弹出，界面自动跟随 `English / 简体中文 / 繁體中文`。
-- **独立 Codex CLI 外部执行引擎与跨主机一键安装（`#27`）**：脱离 Antigravity LS 直接在隔离 Git Worktree（或只读/审查作用域）中调度本机 `codex exec` / `codex exec resume`（`lib/engines/`），并在同一看板统一追踪步骤进度、遥测用量、多轮/实时/归档冻结运行时长、1:1 内联 **`Preview`**（支持追问、实时取消与 `openInMain: false`）、看门狗 PID 巡检（`codex_process_failed` 异常退出识别）与总控完成回调。支持按线程类型（代码开发 / 只读排查 / 代码审查）配置默认执行引擎（全默认 `antigravity` 零侵入）、完全离线读取 `$CODEX_HOME/models_cache.json` 与 `config.toml` 的 Codex 模型与推理强度预设（零计费 API 调用），以及 `workspace-write` 默认沙盒（`readonly` / `review` 强制锁定 `read-only`，`danger-full-access` 须经 `#pt-modal` 风险弹窗确认）。内置零计费环境探测（`/api/codex_probe`）与跨主机缺失/登录引导（`codex login`、缺失 `npm` 时指引 `nodejs.org`），支持固定参数白名单的一键安装 `@openai/codex` 按钮（`POST /api/codex_install`，禁用 `shell`、剥离宿主 IPC 凭证并校验 `action === "codex_install"`）。
+- **独立 Codex CLI 外部执行引擎、统一设置与内联预览（`#27`、`#30`、`#31`）**：脱离 Antigravity LS 直接在隔离 Git Worktree（或只读/审查作用域）中调度本机 `codex exec` / `codex exec resume`（`lib/engines/`），并在同一看板统一追踪步骤进度、遥测用量、精确轮次/思考时长、1:1 内联 **`Preview`**（支持追问、实时取消、`openInMain: false`、运行态追问禁发保护与草稿零丢失、首轮无 `sessionId` 退化续跑、脱敏 `turn-NNN.stderr.log` 尾行报错回显与看板错误告警、多文件安全 Diff 药丸与 `file:///` 链接、命令首尾输出保留与非零退出码徽章、沙盒徽章、复制 `codex resume <sessionId>`、探针预热、空档位高亮与 Codex `/` 斜杠过滤）、看门狗 PID 巡检（`codex_process_failed` 异常退出识别）与总控完成回调。设置页顶部统一「默认工作线程模型与执行引擎」卡片为 `worktree` / `readonly` / `review` 提供 `[引擎] + [模型] + [档位]` 原子保存（新增 `codex.modeModels.*` 并兼容旧 `codex.defaultModel`），去重下方 Codex 运行态卡片并对齐 `+ 新建` 模式默认提示；后端落地三层零计费离线模型目录兜底（`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`），重探刷新目录时不覆盖未保存草稿。对已删 Worktree 追问强制触发 `worktree_removed` fail-closed 隔离保护（严禁回退主仓），`readonly` / `review` 锁定 `read-only`（`danger-full-access` 须经 `#pt-modal` 风险弹窗确认），并提供 `/api/codex_probe` 缺失/登录引导与固定参数白名单的一键安装 `@openai/codex`（`POST /api/codex_install`，禁用 `shell`、剥离宿主 IPC 凭证并校验 `action === "codex_install"`）。
 - **载荷瘦身、内存上限与版本漂移守护**：精简高频轮询 `/api/state` 载荷（剔除大块 `taskPrompt` / 归档全量与记忆正文，按需懒加载与懒渲染）、为 Transcript 与 Codex 事件 LRU 缓存分别设立 48 MB / 256 条目与 16 MB / 128 条目双上限及 `sync-claims/` 自动清理；双渠道更新器支持 **`stable`**（`origin/main` / `vX.Y.Z`）与 **`dev`**（`origin/dev` 先行版）安全 `--ff-only` 升级（绝不执行 `git reset --hard`），配合覆盖 `25` 个核心文件（含 `lib/engines/*.mjs`）的 `lib/version-drift.mjs` 监控与 `<meta name="pt-client-boot">` 双向版本漂移检测，在主看板顶栏常驻提示重载横幅（跨重开保留更新态）并在 MCP 响应中去重附带重载提示。
 
 </details>

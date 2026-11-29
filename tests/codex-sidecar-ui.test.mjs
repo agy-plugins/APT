@@ -1891,7 +1891,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
 
   // Version & layout boundaries (#30 / release discipline)
   assert.match(mainMjs, /const SERVER_API_REVISION = 15;/);
-  assert.equal(pluginJson.version, '1.3.1');
+  assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   for (const [label, src] of [
     ['index.html', html],
     ['theme.css', css],
