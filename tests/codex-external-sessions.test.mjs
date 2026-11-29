@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   DEFAULT_DRIFT_WATCH_FILES,
 } from '../lib/version-drift.mjs';
+import { CODEX_SESSION_ID_RE } from '../lib/engines/codex-client.mjs';
 import {
   DETAIL_HEAD_PRESERVE_BYTES,
   MAX_ROLLOUT_DETAIL_BYTES,
@@ -633,19 +634,35 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
       { timestamp: '2026-11-29T03:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Secret Repo B session' }] } },
     ]);
 
-    // Register coordinator + managed codex thread (using managedSid) in registry.json
+    // Register coordinator (with retiredCoordinatorIds + projectId) + second repoB coordinator + managed codex thread
     const regDir = join(appDataDir, 'project-threads');
     mkdirSync(regDir, { recursive: true });
     const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const normRepoB = normalizePathForProjectMatch(repoB).norm;
+    const nonGitPlainDir = join(tempRoot, 'plain-no-git');
+    mkdirSync(nonGitPlainDir, { recursive: true });
     writeFileSync(
       join(regDir, 'registry.json'),
       JSON.stringify({
         coordinators: {
-          'coord-a': {
+          [normRepoA]: {
             coordinatorId: 'coord-a',
+            conversationId: 'coord-a',
+            key: normRepoA,
+            projectId: 'proj-a',
             workspacePath: repoA,
             repoRoot: repoA,
             scopeKey: normRepoA,
+            retiredCoordinatorIds: ['coord-retired-a'],
+          },
+          [normRepoB]: {
+            coordinatorId: 'coord-b',
+            conversationId: 'coord-b',
+            key: normRepoB,
+            projectId: 'proj-b',
+            workspacePath: repoB,
+            repoRoot: repoB,
+            scopeKey: normRepoB,
           },
         },
         threads: {
@@ -654,12 +671,26 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
             localId: 'thr-001',
             projectSeq: 1,
             scopeKey: normRepoA,
+            workspaceKey: normRepoA,
             workspacePath: repoA,
             repoRoot: repoA,
             coordinatorId: 'coord-a',
             title: 'Managed thread',
             engine: 'codex',
             codex: { sessionId: managedSid },
+            createdAt: '2026-11-29T01:00:00Z',
+          },
+          'pt-repo-b-worker': {
+            threadId: 'pt-repo-b-worker',
+            localId: 'thr-001',
+            projectSeq: 1,
+            scopeKey: normRepoB,
+            workspaceKey: normRepoB,
+            workspacePath: repoB,
+            repoRoot: repoB,
+            coordinatorId: 'coord-b',
+            conversationId: 'conv-worker-b',
+            title: 'Worker B',
             createdAt: '2026-11-29T01:00:00Z',
           },
         },
@@ -709,8 +740,20 @@ const unscopedList = await listRoute.handler({});
 const listA = await listRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', refresh: '1' });
 const detailOk = await detailRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', sessionId: ${JSON.stringify(extASid)} });
 const detailForbidden = await detailRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', sessionId: ${JSON.stringify(extBSid)} });
+const detailManagedDeny = await detailRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', sessionId: ${JSON.stringify(managedSid)} });
 const detailMissing = await detailRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', sessionId: '019a0000-4444-7000-8000-999999999999' });
-const detailBadSid = await detailRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', sessionId: '../bad && rm -rf /' });
+const detailBadSid = await detailRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', sessionId: '--dangerously-bypass-approvals-and-sandbox' });
+
+// P1-2: retired/unknown/cross-project coordinator, cross conv, mismatched projId, non-existent path, non-Git dir
+const listRetiredDeny = await listRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-retired-a' });
+const listUnknownCoordDeny = await listRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-unknown-xyz' });
+const listCrossCoordDeny = await listRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-b' });
+const listCrossConvDeny = await listRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', conversationId: 'conv-worker-b' });
+const listWrongProjDeny = await listRoute.handler({ workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a', projectId: 'proj-b' });
+const listNonExistent = await listRoute.handler({ workspace: ${JSON.stringify(join(tempRoot, 'does-not-exist'))} });
+const detailNonExistent = await detailRoute.handler({ workspace: ${JSON.stringify(join(tempRoot, 'does-not-exist'))}, sessionId: ${JSON.stringify(extASid)} });
+const listNonGitUnbound = await listRoute.handler({ workspace: ${JSON.stringify(nonGitPlainDir)} });
+const detailNonGitUnbound = await detailRoute.handler({ workspace: ${JSON.stringify(nonGitPlainDir)}, sessionId: ${JSON.stringify(extASid)} });
 
 process.stdout.write(JSON.stringify({
   hasListRoute: Boolean(listRoute),
@@ -723,8 +766,18 @@ process.stdout.write(JSON.stringify({
   listA,
   detailOk,
   detailForbidden,
+  detailManagedDeny,
   detailMissing,
   detailBadSid,
+  listRetiredDeny,
+  listUnknownCoordDeny,
+  listCrossCoordDeny,
+  listCrossConvDeny,
+  listWrongProjDeny,
+  listNonExistent,
+  detailNonExistent,
+  listNonGitUnbound,
+  detailNonGitUnbound,
 }));
 process.exit(0);
 `,
@@ -767,11 +820,44 @@ process.exit(0);
     assert.equal(parsed.detailForbidden.statusCode, 403);
     assert.equal(parsed.detailForbidden.errorCode, 'forbidden_cross_project');
 
+    assert.equal(parsed.detailManagedDeny.ok, false);
+    assert.equal(parsed.detailManagedDeny.statusCode, 403);
+    assert.equal(parsed.detailManagedDeny.errorCode, 'managed_thread_session');
+
     assert.equal(parsed.detailMissing.ok, false);
     assert.equal(parsed.detailMissing.statusCode, 404);
 
     assert.equal(parsed.detailBadSid.ok, false);
     assert.equal(parsed.detailBadSid.statusCode, 400);
+
+    // P1-2 assertions
+    assert.equal(parsed.listRetiredDeny.ok, false);
+    assert.equal(parsed.listRetiredDeny.statusCode, 403);
+    assert.equal(parsed.listRetiredDeny.errorCode, 'coordinator_retired');
+
+    for (const denied of [
+      parsed.listUnknownCoordDeny,
+      parsed.listCrossCoordDeny,
+      parsed.listCrossConvDeny,
+      parsed.listWrongProjDeny,
+    ]) {
+      assert.equal(denied.ok, false);
+      assert.equal(denied.statusCode, 403);
+      assert.equal(denied.errorCode, 'forbidden_cross_project');
+    }
+
+    assert.equal(parsed.listNonExistent.scoped, false);
+    assert.deepEqual(parsed.listNonExistent.sessions, []);
+    assert.equal(parsed.detailNonExistent.ok, false);
+    assert.equal(parsed.detailNonExistent.statusCode, 403);
+    assert.equal(parsed.detailNonExistent.errorCode, 'scope_required');
+
+    assert.equal(parsed.listNonGitUnbound.scoped, false);
+    assert.equal(parsed.listNonGitUnbound.hasGitRepo, false);
+    assert.deepEqual(parsed.listNonGitUnbound.sessions, []);
+    assert.equal(parsed.detailNonGitUnbound.ok, false);
+    assert.equal(parsed.detailNonGitUnbound.statusCode, 403);
+    assert.equal(parsed.detailNonGitUnbound.errorCode, 'git_repo_required');
 
     // Direct store checks verify export signatures work identically
     assert.equal(typeof listExternalCodexSessions, 'function');
@@ -833,7 +919,24 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
 
   const apiCalls = [];
   const copiedTexts = [];
+  const inspectCalls = [];
   const validSid = '019a0000-5555-7000-8000-000000000051';
+
+  const extMetaBarEl = getEl('ext-session-meta-bar');
+  extMetaBarEl.querySelector = (sel) => {
+    if (sel === '[data-action="copy-ext-meta-path"]' && extMetaBarEl.innerHTML.includes('copy-ext-meta-path')) {
+      return getEl('dyn-ext-meta-path-btn');
+    }
+    return null;
+  };
+  let extMetaBarHtmlBacking = '';
+  Object.defineProperty(extMetaBarEl, 'innerHTML', {
+    get: () => extMetaBarHtmlBacking,
+    set: (v) => {
+      extMetaBarHtmlBacking = String(v ?? '');
+      getEl('dyn-ext-meta-path-btn').clearListeners();
+    },
+  });
 
   // Track delegation cleanly on elExternalCodexSection
   const extSectionEl = getEl('external-codex-section');
@@ -930,9 +1033,21 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
     canOpenThreadInMain: (th) => Boolean(th?.conversationId) && th?.engine !== 'codex',
     formatModelDisplay: (m) => String(m || 'Default'),
     sanitizeModelDisplayText: (m) => String(m || ''),
-    updateCoordinatorControls: () => {
-      getEl('btn-chat-coord').hidden = false;
-    },
+    getCoordinatorUiState: () => ({
+      showHeaderCoordBtn: false,
+      goalCardClickable: false,
+      showCardCoordBtn: false,
+      showRebindBtn: false,
+      highlightRebindBtn: false,
+      showChatCoordBtn: true,
+      away: false,
+    }),
+    optimisticallyMarkThreadIdle: () => {},
+    refreshOpenThread: async () => {},
+    autoResizeInput: () => {},
+    supportsSlashCommands: () => false,
+    loadSlashCatalog: () => {},
+    inspectServerInfo: (d) => inspectCalls.push(d),
     syncHostConversationScope: async () => false,
     setLiveStatus: () => {},
     renderBoard: () => {},
@@ -1007,7 +1122,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
     ${appJs.slice(i18nStart, i18nEnd)}
     const EXPECTED_SERVER_API_REVISION = 16;
     const API_READ_TIMEOUT_MS = 10000;
-    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const THREAD_HISTORY_PAGE_SIZE = 40;
     const BOARD_POLL_WHILE_THREAD_OPEN_MS = 15000;
     const ICONS = {
@@ -1120,6 +1235,13 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
     let openExternalCodexReqSeq = 0;
     let openExternalCodexAbortController = null;
 
+    const elBtnOpenCoord = null;
+    const elGoalCard = null;
+    const elBtnCardCoord = null;
+    const elBtnRebindCoord = null;
+    const elBtnChatCoord = document.getElementById('btn-chat-coord');
+
+    ${extractBalancedFn(appJs, 'updateCoordinatorControls')}
     ${extractBalancedFn(appJs, 'supportsExternalCodexSessions')}
     ${extractBalancedFn(appJs, 'resetExternalCodexState')}
     ${extractBalancedFn(appJs, 'renderExternalCodexCard')}
@@ -1131,6 +1253,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
     ${extractBalancedFn(appJs, 'openExternalCodexSessionDrawer')}
     ${extractBalancedFn(appJs, 'refreshOpenExternalCodexSession')}
     ${extractBalancedFn(appJs, 'renderThreadHeader')}
+    ${extractBalancedFn(appJs, 'openThreadDrawer')}
     ${extractBalancedFn(appJs, 'openModelMenu')}
     ${extractBalancedFn(appJs, 'closeThreadDrawer')}
     ${extractBalancedFn(appJs, 'syncSendButtonState')}
@@ -1141,12 +1264,16 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
     ${appJs.slice(headerClickBindStart, headerClickBindEnd)}
 
     this.api = {
+      updateCoordinatorControls,
       renderExternalCodexSection,
       loadExternalCodexSessions,
       resetExternalCodexState,
       openExternalCodexSessionDrawer,
       refreshOpenExternalCodexSession,
+      applyExternalReadOnlyUiState,
+      renderExternalCodexHeader,
       renderThreadHeader,
+      openThreadDrawer,
       openModelMenu,
       closeThreadDrawer,
       syncSendButtonState,
@@ -1166,6 +1293,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
         openExternalCodexSessionId,
         openExternalCodexSessionObj,
         modelMenuOpen,
+        boardScrollTop,
       }),
     };
     `,
@@ -1286,15 +1414,91 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
   assert.equal(getEl('chat-status-dot').hidden, false);
   assert.equal(getEl('btn-ext-detail-refresh').hidden, true);
 
-  // 6. Verify invalid sessionId is rejected safely & resetExternalCodexState closes drawer and resets cache
+  // 6. Verify thr-208 UI safety fixes:
+  // - P0-2: flag-style sessionId & control-char cwd Pastejacking rejected
+  // - P1-2: hasGitRepo=false hides section cleanly when unbound
+  // - P1-4: updateCoordinatorControls preserves btn-chat-coord.hidden during external preview;
+  //         switching to uncached thread clears #chat-tid, #chat-title-text, #chat-engine-badge, #btn-copy-codex-resume
+  // - P2-1/P2-3: meta Copy Path shows copiedPath toast, inspectServerInfo called on detail load, boardScrollTop preserved
+  getEl('board-body').scrollTop = 240;
+  getEl('board-screen').hidden = false;
   await vmCtx.api.openExternalCodexSessionDrawer(validSid);
   assert.equal(getEl('thread-screen').hidden, false);
+  assert.equal(vmCtx.api.getState().boardScrollTop, 240);
+  assert.ok(inspectCalls.length >= 1, 'P2-3: detail load must notify inspectServerInfo');
+
+  // Calling updateCoordinatorControls during active external preview must keep btn-chat-coord hidden (P1-4)
+  vmCtx.api.updateCoordinatorControls();
+  assert.equal(getEl('btn-chat-coord').hidden, true, 'P1-4: polling updateCoordinatorControls must NOT expose btn-chat-coord during external preview');
+
+  // Re-opening another external drawer while boardScreen is hidden preserves boardScrollTop=240 (P2-3)
+  getEl('board-body').scrollTop = 0;
+  await vmCtx.api.openExternalCodexSessionDrawer(validSid);
+  assert.equal(vmCtx.api.getState().boardScrollTop, 240, 'P2-3: boardScrollTop preserved when board-screen is already hidden');
+
+  // Concurrent refreshOpenExternalCodexSession calls keep refresh button disabled until latest seq settles (P2-3)
+  {
+    const origFetch = vmCtx.fetchJsonWithTimeout;
+    let releaseFirst = null;
+    let releaseSecond = null;
+    let callN = 0;
+    vmCtx.fetchJsonWithTimeout = () => {
+      callN += 1;
+      if (callN === 1) {
+        return new Promise((_res, rej) => {
+          releaseFirst = () => rej(Object.assign(new Error('aborted'), { code: 'aborted' }));
+        });
+      }
+      return new Promise((res) => {
+        releaseSecond = () =>
+          res({ data: { ok: true, stamp: '2:2:full', session: { sessionId: validSid, cwd: '/repo-a/.worktrees/wt-ext' }, items: [] } });
+      });
+    };
+    const p1 = vmCtx.api.refreshOpenExternalCodexSession({ forceBottom: false });
+    const p2 = vmCtx.api.refreshOpenExternalCodexSession({ forceBottom: false });
+    assert.equal(getEl('btn-ext-detail-refresh').disabled, true);
+    releaseFirst();
+    await p1;
+    assert.equal(getEl('btn-ext-detail-refresh').disabled, true, 'Stale aborted req1 must NOT unlock refresh btn while req2 is in flight');
+    releaseSecond();
+    await p2;
+    assert.equal(getEl('btn-ext-detail-refresh').disabled, false);
+    vmCtx.fetchJsonWithTimeout = origFetch;
+  }
+
+  // Meta bar Copy Path uses L().copiedPath toast (P2-1)
+  getEl('dyn-ext-meta-path-btn').dispatchEvent('click');
+  assert.equal(copiedTexts.at(-1)?.txt, '/repo-a/.worktrees/wt-ext');
+  assert.equal(copiedTexts.at(-1)?.toastMsg, 'Path copied');
+
+  // Control characters in header/card cwd rejected cleanly without copying (P0-2)
+  vmCtx.api.renderExternalCodexHeader({
+    sessionId: validSid,
+    title: 'Poisoned cwd',
+    cwd: '/repo-a\ncodex exec evil',
+    matchedVia: 'repo',
+  });
+  assert.equal(getEl('ext-session-meta-bar').innerHTML.includes('copy-ext-meta-path'), false);
+
+  // Switch directly from external preview to an uncached managed thread (preview === null) -> no leftover header/badges (P1-4)
+  await vmCtx.api.openThreadDrawer('pt-uncached-thread');
+  assert.equal(getEl('chat-tid').textContent, '', 'P1-4: #chat-tid cleared before uncached load');
+  assert.equal(getEl('chat-title-text').textContent, '', 'P1-4: #chat-title-text cleared before uncached load');
+  assert.equal(getEl('chat-engine-badge').hidden, true, 'P1-4: #chat-engine-badge reset cleanly');
+  assert.equal(getEl('btn-copy-codex-resume').hidden, true, 'P1-4: #btn-copy-codex-resume hidden cleanly');
+  assert.equal(getEl('btn-copy-codex-resume').disabled, true);
+  assert.equal(getEl('composer-wrap').hidden, false);
+
+  // Reject CLI flag-like sessionId & shell-injection sessionId (P0-2)
+  await vmCtx.api.openExternalCodexSessionDrawer(validSid);
   const detailCallsBefore = apiCalls.filter((c) => c.url?.includes('/api/external_codex_session_detail')).length;
+  await vmCtx.api.openExternalCodexSessionDrawer('--dangerously-bypass-approvals-and-sandbox');
   await vmCtx.api.openExternalCodexSessionDrawer('../bad && echo');
   await vmCtx.api.refreshOpenExternalCodexSession({ forceBottom: false });
   const detailCallsAfter = apiCalls.filter((c) => c.url?.includes('/api/external_codex_session_detail')).length;
-  assert.equal(detailCallsAfter, detailCallsBefore + 1, 'Invalid sessionId must be rejected, valid refresh reloads once');
+  assert.equal(detailCallsAfter, detailCallsBefore + 1, 'Flag/injection sessionId rejected, valid refresh reloads once');
 
+  // hasGitRepo: false (with no coordinator binding) hides external section (P1-2)
   vmCtx.api.resetExternalCodexState({ closePreview: true });
   assert.equal(vmCtx.api.getState().openExternalCodexSessionId, '');
   assert.equal(vmCtx.api.getState().externalCodexExpanded, false);
@@ -1303,4 +1507,152 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
   assert.equal(getEl('thread-screen').hidden, true);
   assert.equal(getEl('board-screen').hidden, false);
   assert.equal(getEl('composer-wrap').hidden, false);
+
+  vmCtx.api.setLastSnap({
+    scopeKey: '/plain-folder',
+    scopeKind: 'workspace',
+    workspacePath: '/plain-folder',
+    hasGitRepo: false,
+    coordinator: null,
+    threads: [],
+    serverInfo: { apiRevision: 16, capabilities: ['codex_engine', 'external_codex_sessions'] },
+  });
+  vmCtx.api.renderExternalCodexSection();
+  assert.equal(getEl('external-codex-section').hidden, true, 'P1-2: unbound non-Git directory hides external section');
+});
+
+test('Issue #32 Audit Fix (thr-208): forged .git hijack, flag/CRLF Pastejacking, deleted nested .git & .worktrees isolation, secret redaction, newest multi-file selection & 512KB head preserve', () => {
+  resetExternalCodexSessionsCache();
+  const root = mkdtempSync(join(tmpdir(), 'pt-ext-audit-'));
+  try {
+    const repoA = join(root, 'repo-a');
+    const repoOther = join(root, 'repo-other');
+    const fakeDir = join(root, 'forged-wt');
+    const fakeBrokenLinkWt = join(root, 'fake-broken-link-wt');
+    mkdirSync(join(repoA, '.git', 'worktrees', 'wt-real'), { recursive: true });
+    mkdirSync(join(repoOther, '.git', 'worktrees', 'unmatched-wt'), { recursive: true });
+    mkdirSync(fakeDir, { recursive: true });
+    mkdirSync(fakeBrokenLinkWt, { recursive: true });
+
+    // [P0-1] 1) Forged .git pointer pointing straight to repoA/.git (bare pointer without worktrees/<name>)
+    writeFileSync(join(fakeDir, '.git'), `gitdir: ${join(repoA, '.git')}\n`, 'utf8');
+    const resBare = resolveGitRepoRootPureFs(fakeDir);
+    assert.equal(resBare.repoRoot, '', 'P0-1: bare gitdir: pointing to .git must NOT elevate');
+    assert.equal(resBare.mainRepoRoot, '', 'P0-1: bare gitdir must not claim external mainRepoRoot');
+
+    // [P0-1] 2) Forged .git pointing to repoOther/.git/worktrees/unmatched-wt where back-pointer points elsewhere or is missing
+    writeFileSync(join(fakeBrokenLinkWt, '.git'), `gitdir: ${join(repoOther, '.git', 'worktrees', 'unmatched-wt')}\n`, 'utf8');
+    writeFileSync(join(repoOther, '.git', 'worktrees', 'unmatched-wt', 'gitdir'), `${join(root, 'different-target', '.git')}\n`, 'utf8');
+    const resMismatch = resolveGitRepoRootPureFs(fakeBrokenLinkWt);
+    assert.equal(resMismatch.repoRoot, '', 'P0-1: mismatched reverse gitdir pointer must fail verification');
+    assert.equal(resMismatch.mainRepoRoot, '');
+
+    // [P0-1] 3) Valid bidirectional worktree resolves cleanly
+    const validWt = join(root, 'wt-real');
+    mkdirSync(validWt, { recursive: true });
+    writeFileSync(join(validWt, '.git'), `gitdir: ${join(repoA, '.git', 'worktrees', 'wt-real')}\n`, 'utf8');
+    writeFileSync(join(repoA, '.git', 'worktrees', 'wt-real', 'gitdir'), `${join(validWt, '.git')}\n`, 'utf8');
+    const resValid = resolveGitRepoRootPureFs(validWt);
+    assert.equal(resValid.repoRoot !== '', true);
+    assert.equal(normalizePathForProjectMatch(resValid.mainRepoRoot).norm, normalizePathForProjectMatch(repoA).norm);
+
+    // [P0-2] Regex rejects CLI flags and control chars
+    assert.equal(CODEX_SESSION_ID_RE.test('--dangerously-bypass-approvals-and-sandbox'), false);
+    assert.equal(CODEX_SESSION_ID_RE.test('-bad-leading-dash'), false);
+    assert.equal(CODEX_SESSION_ID_RE.test('019a0000-1111-7000-8000-000000000099'), true);
+    assert.equal(normalizePathForProjectMatch('/repo-a\ncodex exec pwn').norm, '');
+    assert.equal(normalizePathForProjectMatch('/repo-a\r\nevil').norm, '');
+    assert.equal(normalizePathForProjectMatch('/repo-a\x1b[31m').norm, '');
+
+    // [P1-1] Nested foreign .git catches DELETED subdirectory cwd via nearest existing ancestor
+    const nestedForeign = join(repoA, 'vendor', 'foreign-mod');
+    mkdirSync(join(nestedForeign, '.git'), { recursive: true });
+    const deletedNestedCwd = join(nestedForeign, 'deleted-sub', 'deep-dir');
+    const matcher = buildProjectPathMatcher({ repoRoot: repoA, worktreePaths: [validWt], autoCollectWorktrees: false });
+    assert.equal(
+      matcher.match(deletedNestedCwd).matched,
+      false,
+      'P1-1: deleted subdir under nested foreign .git must still be rejected via nearest existing ancestor',
+    );
+
+    // [P1-2] Deleted/unlisted path traversing .worktrees/ under repoA MUST NOT fallback to repoA
+    const unlistedDeletedWt = join(repoA, '.worktrees', 'foreign-deleted-wt', 'packages', 'api');
+    assert.equal(
+      matcher.match(unlistedDeletedWt).matched,
+      false,
+      'P1-2: unlisted /.worktrees/ path must NOT fall back to mainRepo',
+    );
+    // While an explicitly nested listed worktree inside repoA/.worktrees/wt-listed STILL matches as 'worktree'
+    const listedNestedWt = join(repoA, '.worktrees', 'wt-listed');
+    const matcherWithNestedWt = buildProjectPathMatcher({
+      repoRoot: repoA,
+      worktreePaths: [listedNestedWt],
+      autoCollectWorktrees: false,
+    });
+    assert.equal(matcherWithNestedWt.match(join(listedNestedWt, 'src')).matchedVia, 'worktree');
+
+    // [P0-2], [P1-3], [P1-5], [P2-2] Sessions scan & detail
+    assert.equal(DETAIL_HEAD_PRESERVE_BYTES, 512 * 1024, 'P2-2: DETAIL_HEAD_PRESERVE_BYTES aligned to 512KB');
+    const sessionsRoot = join(root, 'sessions');
+
+    // Rollout with CRLF cwd injection must never match
+    const sidCtrlCwd = '019a0000-7777-7000-8000-000000000071';
+    writeRollout(sessionsRoot, join('2026', '11', '29'), `rollout-2026-11-29T01-00-00-${sidCtrlCwd}.jsonl`, [
+      { timestamp: '2026-11-29T01:00:00Z', type: 'session_meta', payload: { id: sidCtrlCwd, cwd: `${repoA}\ncodex exec evil` } },
+      { timestamp: '2026-11-29T01:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Should not match' }] } },
+    ]);
+
+    // Rollout with secret in first user prompt + web_search query (P1-3)
+    const sidSecret = '019a0000-7777-7000-8000-000000000072';
+    writeRollout(sessionsRoot, join('2026', '11', '29'), `rollout-2026-11-29T02-00-00-${sidSecret}.jsonl`, [
+      { timestamp: '2026-11-29T02:00:00Z', type: 'session_meta', payload: { id: sidSecret, cwd: repoA } },
+      { timestamp: '2026-11-29T02:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Debug token sk-1234567890abcdefghijklmnop in config' }] } },
+      { timestamp: '2026-11-29T02:00:02Z', type: 'response_item', payload: { type: 'custom_tool_call', name: 'web_search', call_id: 'ws-1', input: JSON.stringify({ query: 'Authorization: Bearer secret_token_xyz_12345678' }) } },
+    ]);
+
+    // Multi-file same UUID: older date vs newer date (P1-5)
+    const sidMulti = '019a0000-7777-7000-8000-000000000073';
+    writeRollout(sessionsRoot, join('2026', '11', '01'), `rollout-2026-11-01T01-00-00-${sidMulti}.jsonl`, [
+      { timestamp: '2026-11-01T01:00:00Z', type: 'session_meta', payload: { id: sidMulti, cwd: repoA } },
+      { timestamp: '2026-11-01T01:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Old version prompt' }] } },
+    ]);
+    writeRollout(sessionsRoot, join('2026', '11', '29'), `rollout-2026-11-29T09-00-00-${sidMulti}.jsonl`, [
+      { timestamp: '2026-11-29T09:00:00Z', type: 'session_meta', payload: { id: sidMulti, cwd: repoA } },
+      { timestamp: '2026-11-29T09:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Newest version prompt' }] } },
+      { timestamp: '2026-11-29T09:00:05Z', type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Newest reply!' }] } },
+    ]);
+
+    const discovered = discoverExternalCodexSessions({ repoRoot: repoA, sessionsDir: sessionsRoot, forceRefresh: true });
+    assert.deepEqual(
+      discovered.sessions.map((s) => s.sessionId),
+      [sidMulti, sidSecret],
+      'Control-char cwd file excluded; duplicate UUID deduplicated cleanly',
+    );
+    const secCard = discovered.sessions.find((s) => s.sessionId === sidSecret);
+    assert.equal(secCard.title.includes('sk-1234567890abcdefghijklmnop'), false, 'P1-3: title must redact secret');
+    assert.ok(secCard.title.includes('[redacted]'), 'P1-3: redacted token marker must appear');
+
+    const secDetail = loadExternalCodexSessionDetail({ sessionId: sidSecret, repoRoot: repoA, sessionsDir: sessionsRoot });
+    assert.equal(secDetail.ok, true);
+    const traceItem = secDetail.items.find((x) => x.kind === 'trace');
+    assert.ok(traceItem);
+    assert.equal(JSON.stringify(traceItem).includes('secret_token_xyz_12345678'), false, 'P1-3: web_search query must redact secret');
+    assert.ok(JSON.stringify(traceItem).includes('[redacted]'), 'P1-3: web_search query redacted marker must appear');
+
+    const multiDetail = loadExternalCodexSessionDetail({ sessionId: sidMulti, repoRoot: repoA, sessionsDir: sessionsRoot });
+    assert.equal(multiDetail.ok, true);
+    assert.equal(multiDetail.items[0].text, 'Newest version prompt', 'P1-5: detail must pick newest rollout across dates');
+
+    const managedBlocked = loadExternalCodexSessionDetail({
+      sessionId: sidMulti,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      managedSessionIds: [sidMulti],
+    });
+    assert.equal(managedBlocked.ok, false);
+    assert.equal(managedBlocked.statusCode, 403);
+    assert.equal(managedBlocked.errorCode, 'managed_thread_session');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

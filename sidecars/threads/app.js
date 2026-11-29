@@ -6,7 +6,7 @@
   const CHAT_POLL_MS = 1200;
   const EXPECTED_SERVER_API_REVISION = 16;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
-  const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+  const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
@@ -3365,7 +3365,9 @@
     }
 
     if (elBtnChatCoord) {
-      elBtnChatCoord.hidden = !ui.showChatCoordBtn;
+      const inExtReadOnly =
+        typeof openExternalCodexSessionId !== 'undefined' && Boolean(openExternalCodexSessionId);
+      elBtnChatCoord.hidden = inExtReadOnly || !ui.showChatCoordBtn;
       elBtnChatCoord.classList.toggle('away', ui.away);
       elBtnChatCoord.textContent = t.coordJumpBtn;
       elBtnChatCoord.title = t.coordJumpTip;
@@ -7961,7 +7963,7 @@
     const sid = (
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
         ? SAFE_CODEX_SESSION_ID_RE
-        : /^[a-zA-Z0-9_-]{8,128}$/
+        : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/
     ).test(rawSid)
       ? rawSid
       : '';
@@ -7982,7 +7984,9 @@
         : sid
           ? `codex resume ${sid}`
           : '';
-    const cwdText = String(sess?.cwd || '').trim();
+    const rawCwdText = String(sess?.cwd || '').trim();
+    // eslint-disable-next-line no-control-regex
+    const cwdText = /[\r\n\x00-\x1f\x7f]/.test(rawCwdText) ? '' : rawCwdText;
     const cwdHtml = cwdText
       ? `<span class="ext-codex-cwd" title="${esc(cwdText)}">${esc(cwdText)}</span>`
       : '';
@@ -8024,7 +8028,8 @@
     const hasWorkspaceScope = Boolean(
       snap &&
         snap.scopeKey &&
-        (snap.scopeKind === 'workspace' || Boolean(String(snap.workspacePath || '').trim())),
+        (snap.scopeKind === 'workspace' || Boolean(String(snap.workspacePath || '').trim())) &&
+        (snap.hasGitRepo !== false || Boolean(snap.coordinator?.conversationId)),
     );
     if (!supported || !hasWorkspaceScope) {
       elSec.hidden = true;
@@ -8141,7 +8146,7 @@
         const validRe =
           typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
             ? SAFE_CODEX_SESSION_ID_RE
-            : /^[a-zA-Z0-9_-]{8,128}$/;
+            : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
         if (!validRe.test(sid)) {
           if (typeof flashToast === 'function') {
             flashToast(lt.codexResumeMissingToast, 'warn', 3000);
@@ -8156,7 +8161,9 @@
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const cwd = String(btn.dataset?.cwd || '').trim();
-        if (cwd) copyText(cwd, L().copiedPath);
+        // eslint-disable-next-line no-control-regex
+        if (!cwd || /[\r\n\x00-\x1f\x7f]/.test(cwd)) return;
+        copyText(cwd, L().copiedPath);
       });
     });
   }
@@ -8205,6 +8212,15 @@
       }
       if (!data || data.ok === false) {
         externalCodexError = String(data?.error || L().extCodexLoadErr);
+      } else if (data.scoped === false) {
+        externalCodexSessions = [];
+        externalCodexLoaded = false;
+        externalCodexScopeKey = '';
+        externalCodexError = '';
+        if (data.hasGitRepo === false && lastSnap && typeof lastSnap === 'object') {
+          lastSnap = { ...lastSnap, hasGitRepo: false };
+          externalCodexExpanded = false;
+        }
       } else {
         externalCodexSessions = Array.isArray(data.sessions) ? data.sessions : [];
         externalCodexLoaded = true;
@@ -8289,6 +8305,14 @@
     } else {
       toggleHidden('btn-sync-coord', false);
       toggleHidden('chat-status-dot', false);
+      toggleHidden('chat-engine-badge', true);
+      const hdrCopyResumeBtn =
+        typeof document !== 'undefined' ? document.getElementById('btn-copy-codex-resume') : null;
+      if (hdrCopyResumeBtn) {
+        hdrCopyResumeBtn.hidden = true;
+        hdrCopyResumeBtn.disabled = true;
+        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = '';
+      }
       if (typeof elBtnExtDetailRefresh !== 'undefined' && elBtnExtDetailRefresh) {
         elBtnExtDetailRefresh.hidden = true;
       }
@@ -8305,7 +8329,7 @@
     const sidRe =
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
         ? SAFE_CODEX_SESSION_ID_RE
-        : /^[a-zA-Z0-9_-]{8,128}$/;
+        : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const rawSid = String(sess.sessionId || openExternalCodexSessionId || '').trim();
     const safeSid = sidRe.test(rawSid) ? rawSid : '';
 
@@ -8325,11 +8349,15 @@
       titleEl.title = titleStr;
     }
 
+    const rawHeaderCwd = String(sess.cwd || '').trim();
+    // eslint-disable-next-line no-control-regex
+    const cwdStr = /[\r\n\x00-\x1f\x7f]/.test(rawHeaderCwd) ? '' : rawHeaderCwd;
+
     const hdrEngineBadge = document.getElementById('chat-engine-badge');
     if (hdrEngineBadge) {
       hdrEngineBadge.hidden = false;
       hdrEngineBadge.textContent = t.extCodexExternalBadge || 'External Codex';
-      hdrEngineBadge.title = sess.cwd || t.extCodexExternalBadge || '';
+      hdrEngineBadge.title = cwdStr || t.extCodexExternalBadge || '';
     }
 
     const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
@@ -8354,7 +8382,6 @@
       const branchPill = sess.branch
         ? `<span class="ext-codex-branch-pill" title="${esc(sess.branch)}">${esc(sess.branch)}</span>`
         : '';
-      const cwdStr = String(sess.cwd || '').trim();
       const cwdHtml = cwdStr
         ? `<span class="ext-session-meta-cwd" title="${esc(cwdStr)}">${esc(cwdStr)}</span>`
         : '';
@@ -8377,7 +8404,10 @@
         const pathBtn = elExtSessionMetaBar.querySelector('[data-action="copy-ext-meta-path"]');
         if (pathBtn && typeof pathBtn.addEventListener === 'function') {
           pathBtn.addEventListener('click', () => {
-            if (cwdStr) copyText(cwdStr, t.copiedToast);
+            // eslint-disable-next-line no-control-regex
+            if (cwdStr && !/[\r\n\x00-\x1f\x7f]/.test(cwdStr)) {
+              copyText(cwdStr, t.copiedPath);
+            }
           });
         }
       }
@@ -8388,7 +8418,7 @@
     const sidRe =
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
         ? SAFE_CODEX_SESSION_ID_RE
-        : /^[a-zA-Z0-9_-]{8,128}$/;
+        : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const sid = String(sessionId || '').trim();
     if (!sidRe.test(sid)) return;
     if (typeof supportsExternalCodexSessions === 'function' && !supportsExternalCodexSessions()) {
@@ -8405,7 +8435,9 @@
     clearToast({ target: 'thread' });
     settingsScreenOpen = false;
     if (elSettingsScreen) elSettingsScreen.hidden = true;
-    boardScrollTop = elBoardBody ? elBoardBody.scrollTop : 0;
+    if ((!elBoardScreen || !elBoardScreen.hidden) && elBoardBody) {
+      boardScrollTop = elBoardBody.scrollTop;
+    }
 
     openThreadId = '';
     openThreadObj = null;
@@ -8497,6 +8529,9 @@
         return;
       }
       if (data.locale) applyLocale(data.locale);
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
+      }
       if (!data.ok) {
         renderThreadLoadError(data.error || L().extCodexLoadErr || L().threadLoadErrFallback);
         return;
@@ -8529,10 +8564,12 @@
         flashToast(err?.message || L().extCodexLoadErr || L().threadLoadErrFallback, 'err', 4200);
       }
     } finally {
-      if (reqSeq === openExternalCodexReqSeq && openExternalCodexAbortController === controller) {
-        openExternalCodexAbortController = null;
+      if (reqSeq === openExternalCodexReqSeq) {
+        if (openExternalCodexAbortController === controller) {
+          openExternalCodexAbortController = null;
+        }
+        if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = false;
       }
-      if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = false;
     }
   }
 
@@ -12118,7 +12155,7 @@
         const sid =
           (typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
             ? SAFE_CODEX_SESSION_ID_RE
-            : /^[a-zA-Z0-9_-]{8,128}$/
+            : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/
           ).test(rawSid)
             ? rawSid
             : '';
@@ -12683,6 +12720,17 @@
     if (preview) {
       renderThreadHeader(preview);
     } else {
+      const chatTidEl = document.getElementById('chat-tid');
+      if (chatTidEl) {
+        chatTidEl.textContent = '';
+        chatTidEl.title = '';
+        if (chatTidEl.dataset) chatTidEl.dataset.threadId = '';
+      }
+      const titleEl = document.getElementById('chat-title-text');
+      if (titleEl) {
+        titleEl.textContent = '';
+        titleEl.title = '';
+      }
       const bannerEl = document.getElementById('composer-model-banner');
       if (bannerEl) {
         bannerEl.hidden = true;

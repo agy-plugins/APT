@@ -873,7 +873,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
 
   vm.runInNewContext(
     `
-    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     ${appJs.slice(i18nStart, i18nEnd)}
     let curLocale = 'en';
     const L = () => I18N[curLocale] || I18N.en;
@@ -2112,7 +2112,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
 
   vm.runInNewContext(
     `
-    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     ${appJs.slice(i18nStart, i18nEnd)}
     const ICONS = { chevronRight: '>', chevronDown: 'v', check: 'ok', plus: '+', copy: 'cp', arrowUp: '^', folder: 'fd', rowSpinner: 'sp', doneCheck: 'dn', archCheck: 'ar', waitAlert: '!', popout: 'po', close: 'x' };
     let curLocale = 'en';
