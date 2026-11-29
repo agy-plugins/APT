@@ -2430,7 +2430,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   assert.match(traceHtml, /--very-long-flag/);
 });
 
-test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceRefresh/save/install, and stays VM-slice safe without codexProbeLoadedAt', async () => {
+test('Issue #34 Layer 3 + P1-1/P1-2: loadCodexProbe 60s cache, error non-caching, reqSeq ordering, drawer auto-refresh, and codex_install res.probe reuse', async () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const i18nStart = appJs.indexOf('const I18N = {');
   const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
@@ -2450,7 +2450,7 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
     }
   };
 
-  const runScenario = (includeLoadedAtVar) => {
+  const runScenario = (includeLoadedAtAndSeqVars) => {
     const elements = new Map();
     const getEl = (id) => {
       if (!elements.has(id)) elements.set(id, makeFakeElement(id));
@@ -2460,6 +2460,7 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
     let renderSettingsCalls = 0;
     let populateDispatchCalls = 0;
     let nextProbeVersion = 1;
+    let customFetchHandler = null;
     let nextPostApiRes = async () => ({
       ok: true,
       effective: { codex: { binaryPath: 'C:/new/codex.cmd', worktreeSandboxMode: 'workspace-write' } },
@@ -2509,8 +2510,13 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
       getCurrentEffectiveSettings: () => ({ codex: { binaryPath: 'C:/old/codex.cmd' } }),
       isCodexThread: () => false,
       renderModelMenu: () => {},
+      loadSelectableModels: () => {},
+      loadSettingsData: () => {},
       fetchJsonWithTimeout: async (url) => {
         probeRequests.push(url);
+        if (typeof customFetchHandler === 'function') {
+          return customFetchHandler(url);
+        }
         const ver = `0.172.${nextProbeVersion++}`;
         return {
           data: {
@@ -2535,7 +2541,7 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
       const L = () => I18N[curLocale] || I18N.en;
       let serverCapabilities = new Set(['codex_engine']);
       let lastCodexProbe = null;
-      ${includeLoadedAtVar ? 'let codexProbeLoadedAt = 0;' : ''}
+      ${includeLoadedAtAndSeqVars ? 'let codexProbeLoadedAt = 0; let codexProbeReqSeq = 0;' : ''}
       let codexProbeLoading = false;
       let codexProbeInFlight = null;
       let codexSaving = false;
@@ -2549,7 +2555,11 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
       let modelMenuOpen = false;
       let openThreadObj = null;
       let activeModalCtx = null;
+      let currentTab = 'threads';
+      let dispatchEngineOverride = '';
 
+      const elDrawer = document.getElementById('dispatch-drawer');
+      const elNewBtn = document.getElementById('btn-new-thread');
       const elModalBackdrop = document.getElementById('pt-modal-backdrop');
       const elModalTitle = document.getElementById('pt-modal-title');
       const elModalThread = document.getElementById('pt-modal-thread');
@@ -2576,14 +2586,19 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
       const elCodexSettingsErr = document.getElementById('codex-settings-err');
 
       ${extractBalancedFn(appJs, 'supportsCodexEngine')}
+      ${extractBalancedFn(appJs, 'setDispatchEngine')}
+      ${extractBalancedFn(appJs, 'setDrawerOpen')}
       ${extractBalancedFn(appJs, 'loadCodexProbe')}
       ${extractBalancedFn(appJs, 'submitCodexSettingsSave')}
       ${appJs.slice(confirmBindStart, confirmBindEnd)}
 
       this.api = {
         loadCodexProbe,
+        setDispatchEngine,
+        setDrawerOpen,
         submitCodexSettingsSave,
         getLastProbe: () => lastCodexProbe,
+        isProbeLoading: () => codexProbeLoading,
         getLoadedAt: () => (typeof codexProbeLoadedAt !== 'undefined' ? codexProbeLoadedAt : -1),
         setModalCodexInstall: () => {
           activeModalCtx = { mode: 'codex_install', busy: false, triggerBtn: null };
@@ -2599,27 +2614,30 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
       probeRequests,
       getRenderSettingsCalls: () => renderSettingsCalls,
       getPopulateDispatchCalls: () => populateDispatchCalls,
+      setCustomFetchHandler: (fn) => {
+        customFetchHandler = fn;
+      },
       setNextPostApiRes: (fn) => {
         nextPostApiRes = fn;
       },
     };
   };
 
-  // 1. VM slice compatibility without codexProbeLoadedAt declared
+  // 1. VM slice compatibility without codexProbeLoadedAt / codexProbeReqSeq declared
   const compatVm = runScenario(false);
   const compatRes = await compatVm.ctx.api.loadCodexProbe(false);
   assert.equal(compatRes.version, '0.172.1');
   assert.equal(compatVm.ctx.api.getLoadedAt(), -1);
   assert.equal(compatVm.probeRequests.length, 1);
 
-  // 2. Full 60s frontend caching + forceRefresh + binaryPath save + codex_install penetration
+  // 2. Full 60s frontend caching + forceRefresh + drawer auto-refresh after expiry + binaryPath save + codex_install P1-2
   const vmEnv = runScenario(true);
   const p1 = await vmEnv.ctx.api.loadCodexProbe(false);
   assert.equal(p1.version, '0.172.1');
   assert.equal(vmEnv.probeRequests.length, 1);
   assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
 
-  // Within 60s (+20s): reuses cache and redraws UI without fetching /api/codex_probe
+  // Within 60s (+20s): reuses cache and redraws UI without fetching /api/codex_probe; setDrawerOpen/setDispatchEngine also reuse cache
   fakeNow += 20_000;
   const prevRenders = vmEnv.getRenderSettingsCalls();
   const prevPopulates = vmEnv.getPopulateDispatchCalls();
@@ -2628,6 +2646,9 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
   assert.equal(vmEnv.probeRequests.length, 1, 'Repeated loadCodexProbe(false) within 60s must reuse cache');
   assert.equal(vmEnv.getRenderSettingsCalls(), prevRenders + 1);
   assert.equal(vmEnv.getPopulateDispatchCalls(), prevPopulates + 1);
+  vmEnv.ctx.api.setDrawerOpen(true);
+  vmEnv.ctx.api.setDispatchEngine('codex');
+  assert.equal(vmEnv.probeRequests.length, 1, 'setDrawerOpen/setDispatchEngine within 60s must reuse cache');
 
   // Explicit forceRefresh=true within 60s penetrates cache and updates timestamp
   fakeNow += 5_000;
@@ -2637,12 +2658,13 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
   assert.equal(vmEnv.probeRequests[1], '/api/codex_probe?refresh=1');
   assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
 
-  // After >= 60s (+61s): cache expires and fetches /api/codex_probe again
+  // After >= 60s (+61s): cache expires; reopening drawer (setDrawerOpen(true)) automatically refreshes without !lastCodexProbe gate
   fakeNow += 61_000;
-  const p4 = await vmEnv.ctx.api.loadCodexProbe(false);
-  assert.equal(p4.version, '0.172.3');
-  assert.equal(vmEnv.probeRequests.length, 3);
+  vmEnv.ctx.api.setDrawerOpen(true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(vmEnv.probeRequests.length, 3, 'P1-1: setDrawerOpen(true) after 60s TTL must automatically refresh probe');
   assert.equal(vmEnv.probeRequests[2], '/api/codex_probe');
+  assert.equal(vmEnv.ctx.api.getLastProbe().version, '0.172.3');
   assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
 
   // Saving changed Codex binaryPath triggers loadCodexProbe(true) & updates timestamp
@@ -2654,21 +2676,139 @@ test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceR
   assert.equal(vmEnv.probeRequests[3], '/api/codex_probe?refresh=1');
   assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
 
-  // One-click install success triggers loadCodexProbe(true) & updates timestamp
+  // P1-2: One-click install with res.probe & staleConfiguredPath must NOT trigger redundant loadCodexProbe(true) or overwrite installed:true
   fakeNow += 2_000;
+  vmEnv.setCustomFetchHandler(async () => ({
+    data: {
+      ok: true,
+      installed: false,
+      version: '',
+      loginStatus: { loggedIn: false },
+      models: [],
+      config: {},
+      locale: 'en',
+      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    },
+  }));
   vmEnv.setNextPostApiRes(async () => ({
     ok: true,
     action: 'codex_install',
     npmAvailable: true,
     installed: true,
     needsLogin: false,
+    staleConfiguredPath: 'C:/stale/codex.exe',
     probe: { ok: true, installed: true, version: '0.172.4-pre', loginStatus: { loggedIn: true }, models: [] },
     serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
   }));
   vmEnv.ctx.api.setModalCodexInstall();
   await vmEnv.ctx.api.clickModalConfirm();
   await new Promise((r) => setTimeout(r, 15));
-  assert.equal(vmEnv.probeRequests.length, 5);
+  assert.equal(vmEnv.probeRequests.length, 4, 'P1-2: codex_install returning res.probe must NOT double-probe /api/codex_probe');
+  assert.equal(vmEnv.ctx.api.getLastProbe().installed, true, 'P1-2: staleConfiguredPath probe must NOT be overwritten to installed:false');
+  assert.equal(vmEnv.ctx.api.getLastProbe().version, '0.172.4-pre');
+  assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
+
+  // P1-2 fallback: When codex_install succeeds WITHOUT res.probe, falls back to loadCodexProbe(true)
+  fakeNow += 1_000;
+  vmEnv.setCustomFetchHandler(null);
+  vmEnv.setNextPostApiRes(async () => ({
+    ok: true,
+    action: 'codex_install',
+    npmAvailable: true,
+    installed: true,
+    needsLogin: true,
+    probe: null,
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+  }));
+  vmEnv.ctx.api.setModalCodexInstall();
+  await vmEnv.ctx.api.clickModalConfirm();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(vmEnv.probeRequests.length, 5, 'codex_install without res.probe must fall back to loadCodexProbe(true)');
   assert.equal(vmEnv.probeRequests[4], '/api/codex_probe?refresh=1');
   assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
+
+  // 3. P1-1: Error responses (ok:false / probeError / loginStatus.error) must NOT write codexProbeLoadedAt or hit 60s cache
+  const errVm = runScenario(true);
+  errVm.setCustomFetchHandler(async () => ({
+    data: {
+      ok: false,
+      installed: false,
+      probeError: 'probe crashed',
+      loginStatus: { loggedIn: false, error: '' },
+      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    },
+  }));
+  await errVm.ctx.api.loadCodexProbe(false);
+  assert.equal(errVm.probeRequests.length, 1);
+  assert.equal(errVm.ctx.api.getLoadedAt(), 0, 'P1-1: ok:false / probeError must NOT set codexProbeLoadedAt');
+
+  errVm.setCustomFetchHandler(async () => ({
+    data: {
+      ok: true,
+      installed: true,
+      version: '0.172.0',
+      probeError: '',
+      loginStatus: { loggedIn: false, error: 'login status timed out' },
+      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    },
+  }));
+  await errVm.ctx.api.loadCodexProbe(false);
+  assert.equal(errVm.probeRequests.length, 2, 'P1-1: prior error response must NOT block immediate retry within 60s');
+  assert.equal(errVm.ctx.api.getLoadedAt(), 0, 'P1-1: loginStatus.error must NOT set codexProbeLoadedAt');
+
+  errVm.setCustomFetchHandler(null);
+  await errVm.ctx.api.loadCodexProbe(false);
+  assert.equal(errVm.probeRequests.length, 3);
+  assert.equal(errVm.ctx.api.getLoadedAt(), fakeNow);
+
+  // 4. P1-1: Out-of-order codexProbeReqSeq prevents slow earlier request from overwriting newer forceRefresh response
+  const seqVm = runScenario(true);
+  let resolveSlowReq1 = null;
+  let resolveFastReq2 = null;
+  seqVm.setCustomFetchHandler((url) => {
+    if (!url.includes('refresh=1')) {
+      return new Promise((r) => {
+        resolveSlowReq1 = () =>
+          r({
+            data: {
+              ok: true,
+              installed: true,
+              version: '0.172.stale',
+              loginStatus: { loggedIn: false },
+              models: [],
+              serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+            },
+          });
+      });
+    }
+    return new Promise((r) => {
+      resolveFastReq2 = () =>
+        r({
+          data: {
+            ok: true,
+            installed: true,
+            version: '0.172.fresh',
+            loginStatus: { loggedIn: true },
+            models: [],
+            serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+          },
+        });
+    });
+  });
+
+  const slowPromise = seqVm.ctx.api.loadCodexProbe(false);
+  const fastPromise = seqVm.ctx.api.loadCodexProbe(true);
+  fakeNow += 500;
+  resolveFastReq2();
+  await fastPromise;
+  assert.equal(seqVm.ctx.api.getLastProbe().version, '0.172.fresh');
+  const freshLoadedAt = seqVm.ctx.api.getLoadedAt();
+  assert.equal(freshLoadedAt, fakeNow);
+  assert.equal(seqVm.ctx.api.isProbeLoading(), false);
+
+  fakeNow += 500;
+  resolveSlowReq1();
+  await slowPromise;
+  assert.equal(seqVm.ctx.api.getLastProbe().version, '0.172.fresh', 'P1-1: stale out-of-order probe must NOT overwrite newer probe');
+  assert.equal(seqVm.ctx.api.getLoadedAt(), freshLoadedAt, 'P1-1: stale out-of-order probe must NOT overwrite codexProbeLoadedAt');
 });

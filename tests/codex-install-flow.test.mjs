@@ -766,3 +766,86 @@ test('Issue #34: installCodexCli uses shim-colocated CUI node.exe via resolveNpm
   assert.equal(execCalls[0].windowsHide, true);
   assert.equal(execCalls[0].shell, false);
 });
+
+test('Issue #34 P1-2 & P2-2: installCodexCli populates 60s backend probeCache and forwards arch + versions cleanly', async (t) => {
+  const { tempRoot, homeDir, codexHome } = createTempEnv(t, 'pt-codex-install-cache-');
+  const binDir = join(tempRoot, 'bin');
+  const pathNodeDir = join(tempRoot, 'path-node');
+  const pkgRoot = join(binDir, 'node_modules', '@openai', 'codex');
+  const tripleDir = join(pkgRoot, 'node_modules', '@openai', 'codex-win32-arm64', 'vendor', 'aarch64-pc-windows-msvc');
+  const arm64Exe = join(tripleDir, 'bin', 'codex.exe');
+  const npmCliJs = join(binDir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  const npmCmd = join(binDir, 'npm.cmd');
+  const codexCmd = join(binDir, 'codex.cmd');
+  const codexJs = join(pkgRoot, 'bin', 'codex.js');
+  mkdirSync(pathNodeDir, { recursive: true });
+  mkdirSync(join(binDir, 'node_modules', 'npm', 'bin'), { recursive: true });
+  mkdirSync(join(pkgRoot, 'bin'), { recursive: true });
+  mkdirSync(join(tripleDir, 'bin'), { recursive: true });
+  writeFileSync(join(pathNodeDir, 'node.exe'), 'cui-node', 'utf8');
+  writeFileSync(npmCliJs, '// npm-cli\n', 'utf8');
+  writeFileSync(npmCmd, `@ECHO off\r\n"node" "%~dp0\\node_modules\\npm\\bin\\npm-cli.js" %*\r\n`, 'utf8');
+  writeFileSync(codexJs, '// codex\n', 'utf8');
+  writeFileSync(arm64Exe, 'arm64-exe', 'utf8');
+  writeFileSync(codexCmd, `@ECHO off\r\n"node" "%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`, 'utf8');
+
+  let probeExecCount = 0;
+  const cmdsSeen = [];
+  const fakeExec = (cmd, args, _opts, cb) => {
+    cmdsSeen.push({ cmd, args });
+    if (args.includes('install')) {
+      cb(null, '+ @openai/codex@0.172.0\n', '');
+      return;
+    }
+    probeExecCount += 1;
+    if (args.includes('--version')) {
+      cb(null, 'codex-cli 0.172.0\n', '');
+      return;
+    }
+    if (args.includes('login')) {
+      cb(null, '', 'Logged in using ChatGPT\n');
+      return;
+    }
+    cb(null, JSON.stringify({ models: [{ slug: 'gpt-5.4', visibility: 'list', priority: 1 }] }), '');
+  };
+
+  const env = {
+    PATH: `${binDir};${pathNodeDir}`,
+    HOME: homeDir,
+    USERPROFILE: homeDir,
+    CODEX_HOME: codexHome,
+  };
+  const installRes = await installCodexCli({
+    platform: 'win32',
+    arch: 'arm64',
+    nodeExe: 'C:\\FakeElectron\\node.exe',
+    versions: { electron: '32.0.0' },
+    env,
+    homeDir,
+    skipSystemPathLookup: true,
+    execFileFn: fakeExec,
+  });
+
+  assert.equal(installRes.ok, true);
+  assert.equal(installRes.probe.resolvedType, 'native-from-shim');
+  assert.equal(cmdsSeen[0].cmd, join(pathNodeDir, 'node.exe'), 'versions.electron must force PATH CUI node.exe for npm');
+  assert.ok(
+    cmdsSeen.some((c) => c.cmd === arm64Exe && c.args.includes('--version')),
+    'Forwarded arch=arm64 must resolve arm64 native binary',
+  );
+  const spawnsAfterInstall = probeExecCount;
+
+  // Immediate follow-up probeCodexEnvironment (without forceRefresh) hits populated 60s probeCache
+  const followProbe = await probeCodexEnvironment({
+    platform: 'win32',
+    arch: 'arm64',
+    nodeExe: 'C:\\FakeElectron\\node.exe',
+    versions: { electron: '32.0.0' },
+    env,
+    homeDir,
+    skipSystemPathLookup: true,
+    execFileFn: fakeExec,
+  });
+  assert.equal(followProbe.installed, true);
+  assert.equal(probeExecCount, spawnsAfterInstall, 'installCodexCli post-probe must populate backend 60s cache');
+});

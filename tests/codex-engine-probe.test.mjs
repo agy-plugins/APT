@@ -18,6 +18,7 @@ import {
   buildCodexSpawnTargetEnv,
   buildSanitizedSubprocessEnv,
   discoverCodexCandidates,
+  isGuiHostNodeExecutable,
   killCodexProcessTree,
   parseCodexLoginOutput,
   PROBE_CACHE_TTL_MS,
@@ -1075,6 +1076,16 @@ test('Issue #34 Layer 1: statically unwraps @openai/codex/bin/codex.js to native
   assert.equal('Path' in envCheck, false);
   assert.equal('ANTIGRAVITY_CSRF_TOKEN' in envCheck, false);
   assert.ok(envCheck.PATH.startsWith(`${resolve(nestedExtraPath)};`));
+
+  // P2-2: lowercase 'path' key is also found case-insensitively and normalized to PATH
+  const lowerEnvCheck = buildCodexSpawnTargetEnv(
+    { path: 'C:\\Custom\\Bin', ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:9999' },
+    nestedTarget,
+    { platform: 'win32' },
+  );
+  assert.equal('path' in lowerEnvCheck, false);
+  assert.equal('ANTIGRAVITY_LS_ADDRESS' in lowerEnvCheck, false);
+  assert.equal(lowerEnvCheck.PATH, `${resolve(nestedExtraPath)};C:\\Custom\\Bin`);
 });
 
 test('Issue #34 Layer 2: resolvePreferredNodeExecutable prefers true CUI node.exe over GUI Antigravity.exe across codex shim, npm shim, and relay', (t) => {
@@ -1157,6 +1168,23 @@ test('Issue #34 Layer 2: resolvePreferredNodeExecutable prefers true CUI node.ex
       skipSystemPathLookup: true,
     }),
     guiFallback,
+  );
+
+  // P2-1: On Windows, extensionless 'node' (without .exe) is NOT treated as a valid Win32 CUI node.exe
+  const extlessNode = join(shimDir, 'node');
+  writeFileSync(extlessNode, '#!/bin/sh\n', 'utf8');
+  assert.equal(isGuiHostNodeExecutable(extlessNode, { platform: 'win32' }), true);
+  assert.equal(isGuiHostNodeExecutable(extlessNode, { platform: 'linux', versions: {} }), false);
+  assert.equal(
+    resolvePreferredNodeExecutable({
+      preferredNodeExe: extlessNode,
+      fallbackNodeExe: extlessNode,
+      env: { PATH: pathNodeDir, ProgramFiles: emptyPfDir },
+      platform: 'win32',
+      skipSystemPathLookup: true,
+    }),
+    resolve(pathNodeExe),
+    'Win32 must reject extensionless node and prefer PATH node.exe',
   );
 
   // resolveCodexSpawnTarget fallback node-shim & node-script select CUI node.exe when nodeExe is GUI Antigravity.exe
@@ -1317,4 +1345,82 @@ test('Issue #34 Layer 3: backend PROBE_CACHE_TTL_MS is 60_000ms and reuses probe
     execFileFn: fakeExec,
   });
   assert.ok(spawnCount > countAfterFirst, 'Probe cache must expire after 60_000ms');
+
+  // P1-1: Failed probe (probeError or loginStatus.error) must NOT be written into 60s probeCache
+  resetCodexProbeCache();
+  let failPhase = 'version_err';
+  let errProbeSpawns = 0;
+  const errProbeExec = (_cmd, args, _opts, cb) => {
+    errProbeSpawns += 1;
+    if ((args || []).includes('--version')) {
+      if (failPhase === 'version_err') {
+        const err = new Error('transient spawn failure');
+        err.code = 1;
+        cb(err, '', 'transient error');
+        return;
+      }
+      cb(null, 'codex-cli 0.172.0\n', '');
+      return;
+    }
+    if ((args || []).includes('login')) {
+      if (failPhase === 'login_err') {
+        const err = new Error('login status timed out');
+        err.code = 'ETIMEDOUT';
+        cb(err, '', '');
+        return;
+      }
+      cb(null, '', 'Logged in using ChatGPT\n');
+      return;
+    }
+    cb(null, JSON.stringify({ models: [] }), '');
+  };
+
+  const failedVerProbe = await probeCodexEnvironment({
+    configuredPath: mockJs,
+    codexHome,
+    homeDir: root,
+    skipSystemPathLookup: true,
+    execFileFn: errProbeExec,
+  });
+  assert.ok(failedVerProbe.probeError);
+  const spawnsAfterVerErr = errProbeSpawns;
+
+  // Next call within 60s must NOT hit cache because probeError was non-empty
+  failPhase = 'login_err';
+  const failedLoginProbe = await probeCodexEnvironment({
+    configuredPath: mockJs,
+    codexHome,
+    homeDir: root,
+    skipSystemPathLookup: true,
+    execFileFn: errProbeExec,
+  });
+  assert.ok(failedLoginProbe.loginStatus.error);
+  assert.ok(errProbeSpawns > spawnsAfterVerErr, 'probeError result must NOT be cached');
+  const spawnsAfterLoginErr = errProbeSpawns;
+
+  // Next call within 60s must also NOT hit cache because loginStatus.error was non-empty
+  failPhase = 'healthy';
+  const healthyProbe = await probeCodexEnvironment({
+    configuredPath: mockJs,
+    codexHome,
+    homeDir: root,
+    skipSystemPathLookup: true,
+    execFileFn: errProbeExec,
+  });
+  assert.equal(healthyProbe.probeError, '');
+  assert.equal(healthyProbe.loginStatus.error, '');
+  assert.equal(healthyProbe.loginStatus.loggedIn, true);
+  assert.ok(errProbeSpawns > spawnsAfterLoginErr, 'loginStatus.error result must NOT be cached');
+  const spawnsAfterHealthy = errProbeSpawns;
+
+  // Healthy probe NOW caches for 60s
+  fakeNow += 10_000;
+  await probeCodexEnvironment({
+    configuredPath: mockJs,
+    codexHome,
+    homeDir: root,
+    skipSystemPathLookup: true,
+    execFileFn: errProbeExec,
+  });
+  assert.equal(errProbeSpawns, spawnsAfterHealthy, 'Healthy probe must now reuse 60s cache');
 });
