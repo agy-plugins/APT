@@ -1102,7 +1102,18 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
       assert.equal(typeof fn, 'function', `Missing I18N.${loc}.${k}`);
       const rendered = String(fn(...args));
       assert.ok(rendered.length > 0);
-      assert.equal(rendered.includes('·'), false, `I18N.${loc}.${k} output must not contain middle dot`);
+      assert.equal(rendered.includes('\u00B7'), false, `I18N.${loc}.${k} output must not contain middle dot`);
+      if (k === 'wdMetaLine') {
+        assert.equal(rendered.includes(' | '), false, `I18N.${loc}.wdMetaLine must not contain ASCII pipe`);
+      }
+    }
+    assert.equal(typeof I18N[loc].wdMetaParts, 'function', `Missing I18N.${loc}.wdMetaParts`);
+    const metaParts = I18N[loc].wdMetaParts('Global defaults', '1m ago', 1, 30);
+    assert.ok(Array.isArray(metaParts) && metaParts.length === 4);
+    assert.equal(metaParts[3].kind, 'stalled');
+    for (const mp of metaParts) {
+      assert.equal(mp.text.includes(' | '), false);
+      assert.equal(mp.text.includes('\u00B7'), false);
     }
   }
 

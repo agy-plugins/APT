@@ -89,12 +89,19 @@
       kickerCoord: 'COORDINATOR',
       kickerProject: 'PROJECT',
       defaultProjTitle: 'Current Project',
+      triageStats: {
+        waiting: 'waiting on you',
+        working: 'running',
+        idle: 'ready',
+        empty: 'No active threads yet',
+        joinSep: ', ',
+      },
       triageSummary: (w, r, i) => {
         const parts = [];
         if (w > 0) parts.push(`${w} waiting on you`);
         if (r > 0) parts.push(`${r} running`);
         if (i > 0) parts.push(`${i} ready`);
-        return parts.length ? parts.join(' | ') : 'No active threads yet';
+        return parts.length ? parts.join(', ') : 'No active threads yet';
       },
       sortPriority: 'Status',
       sortRecent: 'Recent',
@@ -116,7 +123,10 @@
       subheadRecent: (n) => `RECENT ${n}`,
       subheadArchived: (n) => `ARCHIVED ${n}`,
       subWaitingConfirm: 'Needs your confirmation',
-      subWaitingReview: 'Completed | ready for your review',
+      subWaitingReview: 'Completed, ready for your review',
+      subWaitingReviewPrimary: 'Completed',
+      subWaitingReviewAction: 'ready for your review',
+      inlineMetaJoinSep: ', ',
       subWorkingDefault: 'Working on task…',
       subSyncedCoord: 'Synced to coordinator',
       subIdleReady: 'Ready',
@@ -164,12 +174,12 @@
       copiedCode: 'Copied',
       copyBtn: 'Copy',
       archivedToast: 'Archived',
-      archivedWtAndBranchToast: 'Archived | worktree & branch removed',
-      archivedWtToast: 'Archived | worktree removed',
-      archivedPrunedToast: 'Archived | stale worktree pruned',
-      archivedKeptDirtyToast: 'Archived | kept worktree (uncommitted changes)',
-      archivedKeptUnmergedToast: 'Archived | kept worktree (unmerged commits)',
-      archivedWtErrToast: (e) => `Archived | worktree kept (${e})`,
+      archivedWtAndBranchToast: 'Archived — worktree & branch removed',
+      archivedWtToast: 'Archived — worktree removed',
+      archivedPrunedToast: 'Archived — stale worktree pruned',
+      archivedKeptDirtyToast: 'Archived — kept worktree (uncommitted changes)',
+      archivedKeptUnmergedToast: 'Archived — kept worktree (unmerged commits)',
+      archivedWtErrToast: (e) => `Archived — worktree kept (${e})`,
       archiveErrToast: 'Archive failed',
       toastCloseTip: 'Dismiss notification',
       toastExpandTip: 'Click to view full message',
@@ -194,7 +204,7 @@
       modalForceWtOpt:
         'Force remove dirty/unmerged worktree (discards uncommitted changes & unmerged branch)',
       modalStatusClean: 'Clean & merged',
-      modalStatusCherryPicked: 'Clean | cherry-picked',
+      modalStatusCherryPicked: 'Clean, cherry-picked',
       modalStatusMissing: 'Directory missing (will prune stale entry)',
       modalWarnDirtyUnmerged: (dirtyCount, aheadCount) => {
         const parts = [];
@@ -569,9 +579,19 @@
       wdResetToast: 'Watchdog settings reset to defaults',
       wdClearedProjToast: 'Cleared project watchdog override',
       wdSaveErr: 'Failed to save watchdog settings',
+      wdMetaParts: (source, lastPatrol, stalledCount, intervalSec = 30) => {
+        const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
+        const items = [
+          { kind: 'source', text: String(source || '') },
+          { kind: 'interval', text: `Every ${sec}s` },
+          { kind: 'patrol', text: `Last patrol: ${lastPatrol}` },
+        ];
+        if (stalledCount > 0) items.push({ kind: 'stalled', text: `Stalled: ${stalledCount}` });
+        return items.filter((item) => item.text);
+      },
       wdMetaLine: (source, lastPatrol, stalledCount, intervalSec = 30) => {
         const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
-        return `${source} | Every ${sec}s | Last patrol: ${lastPatrol}${stalledCount > 0 ? ` | Stalled: ${stalledCount}` : ''}`;
+        return `${source}, Every ${sec}s, Last patrol: ${lastPatrol}${stalledCount > 0 ? `, Stalled: ${stalledCount}` : ''}`;
       },
       wdSourceProject: 'Project override',
       wdSourceGlobal: 'Global defaults',
@@ -628,12 +648,19 @@
       kickerCoord: '总控会话',
       kickerProject: '当前项目',
       defaultProjTitle: '当前项目',
+      triageStats: {
+        waiting: '个待你确认',
+        working: '个执行中',
+        idle: '个已就绪',
+        empty: '当前暂无活跃线程',
+        joinSep: '，',
+      },
       triageSummary: (w, r, i) => {
         const parts = [];
         if (w > 0) parts.push(`${w} 个待你确认`);
         if (r > 0) parts.push(`${r} 个执行中`);
         if (i > 0) parts.push(`${i} 个已就绪`);
-        return parts.length ? parts.join(' | ') : '当前暂无活跃线程';
+        return parts.length ? parts.join('，') : '当前暂无活跃线程';
       },
       sortPriority: '按状态',
       sortRecent: '按最新',
@@ -654,7 +681,10 @@
       subheadRecent: (n) => `最近活跃 ${n}`,
       subheadArchived: (n) => `已归档 ${n}`,
       subWaitingConfirm: '等待你确认方案或结果',
-      subWaitingReview: '已完成 | 待你审阅',
+      subWaitingReview: '已完成，待你审阅',
+      subWaitingReviewPrimary: '已完成',
+      subWaitingReviewAction: '待你审阅',
+      inlineMetaJoinSep: '，',
       subWorkingDefault: '正在分析与处理…',
       subSyncedCoord: '已同步至总控',
       subIdleReady: '已就绪',
@@ -702,12 +732,12 @@
       copiedCode: '已复制',
       copyBtn: '复制',
       archivedToast: '已归档',
-      archivedWtAndBranchToast: '已归档 | 已清理 Worktree 及分支',
-      archivedWtToast: '已归档 | 已清理 Worktree',
-      archivedPrunedToast: '已归档 | 已清理失效 Worktree 记录',
-      archivedKeptDirtyToast: '已归档 | 保留 Worktree（存在未提交修改）',
-      archivedKeptUnmergedToast: '已归档 | 保留 Worktree（存在未合并提交）',
-      archivedWtErrToast: (e) => `已归档 | Worktree 未移除（${e}）`,
+      archivedWtAndBranchToast: '已归档，已清理 Worktree 及分支',
+      archivedWtToast: '已归档，已清理 Worktree',
+      archivedPrunedToast: '已归档，已清理失效 Worktree 记录',
+      archivedKeptDirtyToast: '已归档，保留 Worktree（存在未提交修改）',
+      archivedKeptUnmergedToast: '已归档，保留 Worktree（存在未合并提交）',
+      archivedWtErrToast: (e) => `已归档，Worktree 未移除（${e}）`,
       archiveErrToast: '归档失败',
       toastCloseTip: '关闭提示',
       toastExpandTip: '点击查看完整信息',
@@ -731,7 +761,7 @@
       modalDelBranchOpt: '同时删除关联的线程 Git 分支',
       modalForceWtOpt: '强制删除未提交或未合并的 Worktree（将丢弃未提交改动与未合并分支）',
       modalStatusClean: '干净且已合并',
-      modalStatusCherryPicked: '干净 | 已 cherry-pick 合入',
+      modalStatusCherryPicked: '干净且已 cherry-pick 合入',
       modalStatusMissing: '目录已不存在（将自动清理残留记录）',
       modalWarnDirtyUnmerged: (dirtyCount, aheadCount) => {
         const parts = [];
@@ -1105,9 +1135,19 @@
       wdResetToast: '已恢复看门狗默认配置',
       wdClearedProjToast: '已清除当前项目看门狗覆盖',
       wdSaveErr: '保存看门狗配置失败',
+      wdMetaParts: (source, lastPatrol, stalledCount, intervalSec = 30) => {
+        const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
+        const items = [
+          { kind: 'source', text: String(source || '') },
+          { kind: 'interval', text: `每 ${sec} 秒巡检` },
+          { kind: 'patrol', text: `上次巡检：${lastPatrol}` },
+        ];
+        if (stalledCount > 0) items.push({ kind: 'stalled', text: `疑似停滞：${stalledCount}` });
+        return items.filter((item) => item.text);
+      },
       wdMetaLine: (source, lastPatrol, stalledCount, intervalSec = 30) => {
         const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
-        return `${source} | 每 ${sec} 秒巡检 | 上次巡检：${lastPatrol}${stalledCount > 0 ? ` | 疑似停滞：${stalledCount}` : ''}`;
+        return `${source}，每 ${sec} 秒巡检，上次巡检：${lastPatrol}${stalledCount > 0 ? `，疑似停滞：${stalledCount}` : ''}`;
       },
       wdSourceProject: '当前项目覆盖',
       wdSourceGlobal: '全局默认',
@@ -1164,12 +1204,19 @@
       kickerCoord: '總控會話',
       kickerProject: '目前專案',
       defaultProjTitle: '目前專案',
+      triageStats: {
+        waiting: '個待你確認',
+        working: '個執行中',
+        idle: '個已就緒',
+        empty: '目前尚無活躍執行緒',
+        joinSep: '，',
+      },
       triageSummary: (w, r, i) => {
         const parts = [];
         if (w > 0) parts.push(`${w} 個待你確認`);
         if (r > 0) parts.push(`${r} 個執行中`);
         if (i > 0) parts.push(`${i} 個已就緒`);
-        return parts.length ? parts.join(' | ') : '目前尚無活躍執行緒';
+        return parts.length ? parts.join('，') : '目前尚無活躍執行緒';
       },
       sortPriority: '依狀態',
       sortRecent: '依最新',
@@ -1190,7 +1237,10 @@
       subheadRecent: (n) => `最近活躍 ${n}`,
       subheadArchived: (n) => `已封存 ${n}`,
       subWaitingConfirm: '等待你確認方案或結果',
-      subWaitingReview: '已完成 | 待你審閱',
+      subWaitingReview: '已完成，待你審閱',
+      subWaitingReviewPrimary: '已完成',
+      subWaitingReviewAction: '待你審閱',
+      inlineMetaJoinSep: '，',
       subWorkingDefault: '正在分析與處理…',
       subSyncedCoord: '已同步至總控',
       subIdleReady: '已就緒',
@@ -1238,12 +1288,12 @@
       copiedCode: '已複製',
       copyBtn: '複製',
       archivedToast: '已封存',
-      archivedWtAndBranchToast: '已封存 | 已清理 Worktree 及分支',
-      archivedWtToast: '已封存 | 已清理 Worktree',
-      archivedPrunedToast: '已封存 | 已清理失效 Worktree 記錄',
-      archivedKeptDirtyToast: '已封存 | 保留 Worktree（存在未提交修改）',
-      archivedKeptUnmergedToast: '已封存 | 保留 Worktree（存在未合併提交）',
-      archivedWtErrToast: (e) => `已封存 | Worktree 未移除（${e}）`,
+      archivedWtAndBranchToast: '已封存，已清理 Worktree 及分支',
+      archivedWtToast: '已封存，已清理 Worktree',
+      archivedPrunedToast: '已封存，已清理失效 Worktree 記錄',
+      archivedKeptDirtyToast: '已封存，保留 Worktree（存在未提交修改）',
+      archivedKeptUnmergedToast: '已封存，保留 Worktree（存在未合併提交）',
+      archivedWtErrToast: (e) => `已封存，Worktree 未移除（${e}）`,
       archiveErrToast: '封存失敗',
       toastCloseTip: '關閉提示',
       toastExpandTip: '點擊查看完整訊息',
@@ -1267,7 +1317,7 @@
       modalDelBranchOpt: '同時刪除關聯的執行緒 Git 分支',
       modalForceWtOpt: '強制刪除未提交或未合併的 Worktree（將捨棄未提交改動與未合併分支）',
       modalStatusClean: '乾淨且已合併',
-      modalStatusCherryPicked: '乾淨 | 已 cherry-pick 合併',
+      modalStatusCherryPicked: '乾淨且已 cherry-pick 合併',
       modalStatusMissing: '目錄已不存在（將自動清理殘留記錄）',
       modalWarnDirtyUnmerged: (dirtyCount, aheadCount) => {
         const parts = [];
@@ -1641,9 +1691,19 @@
       wdResetToast: '已恢復看門狗預設設定',
       wdClearedProjToast: '已清除目前專案看門狗覆寫',
       wdSaveErr: '儲存看門狗設定失敗',
+      wdMetaParts: (source, lastPatrol, stalledCount, intervalSec = 30) => {
+        const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
+        const items = [
+          { kind: 'source', text: String(source || '') },
+          { kind: 'interval', text: `每 ${sec} 秒巡檢` },
+          { kind: 'patrol', text: `上次巡檢：${lastPatrol}` },
+        ];
+        if (stalledCount > 0) items.push({ kind: 'stalled', text: `疑似停滯：${stalledCount}` });
+        return items.filter((item) => item.text);
+      },
       wdMetaLine: (source, lastPatrol, stalledCount, intervalSec = 30) => {
         const sec = Math.max(1, Math.round(Number(intervalSec) || 30));
-        return `${source} | 每 ${sec} 秒巡檢 | 上次巡檢：${lastPatrol}${stalledCount > 0 ? ` | 疑似停滯：${stalledCount}` : ''}`;
+        return `${source}，每 ${sec} 秒巡檢，上次巡檢：${lastPatrol}${stalledCount > 0 ? `，疑似停滯：${stalledCount}` : ''}`;
       },
       wdSourceProject: '目前專案覆寫',
       wdSourceGlobal: '全域預設',
@@ -3146,7 +3206,8 @@
       }
       if (dirtyCount > 0) pills.push(`<span class="dirty-pill">${esc(t.subDirty(dirtyCount))}</span>`);
     } else if (isCherryPicked) {
-      pills.push(`<span class="wt-pill">${esc(t.modalStatusCherryPicked)}</span>`);
+      pills.push(`<span class="wt-pill">${esc(t.wtClean)}</span>`);
+      pills.push(`<span class="wt-pill">${esc(t.wtCherryPicked)}</span>`);
     } else {
       pills.push(`<span class="wt-pill">${esc(t.modalStatusClean)}</span>`);
     }
@@ -4731,47 +4792,103 @@
     openThreadDrawer(threadId);
   }
 
-  function computeInlineSubtitle(th) {
+  /**
+   * Build structured inline subtitle segments (without ASCII pipe concatenation).
+   */
+  function computeInlineSubtitleParts(th) {
     const t = L();
     if (th.bucket === 'working') {
-      if (th.stepsProgress?.currentTitle) return th.stepsProgress.currentTitle;
-      if (th.activeToolObj) {
-        return formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
+      if (th.stepsProgress?.currentTitle) {
+        return [{ kind: 'activity', text: th.stepsProgress.currentTitle }];
       }
-      if (th.activeTool) return normalizeActivityText(th.activeTool);
-      return t.subWorkingDefault;
+      if (th.activeToolObj) {
+        const label = formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
+        if (label) return [{ kind: 'activity', text: label }];
+      }
+      if (th.activeTool) {
+        const norm = normalizeActivityText(th.activeTool);
+        if (norm) return [{ kind: 'activity', text: norm }];
+      }
+      return [{ kind: 'activity', text: t.subWorkingDefault }];
     }
     if (th.bucket === 'waiting') {
-      return th.waitingReason === 'confirm' ? t.subWaitingConfirm : t.subWaitingReview;
+      if (th.waitingReason === 'confirm') {
+        return [{ kind: 'status-warn', text: t.subWaitingConfirm }];
+      }
+      return [
+        { kind: 'primary', text: t.subWaitingReviewPrimary || t.subWaitingReview },
+        ...(t.subWaitingReviewAction ? [{ kind: 'hint', text: t.subWaitingReviewAction }] : []),
+      ];
     }
     const synced = Boolean(th.pushedToCoordinatorAt || th.notifiedCoordinatorAt);
     const isCherryPicked = Boolean(th.git?.merged && th.git?.mergeMethod === 'cherry-pick');
     const isMerged =
       typeof th.git?.merged === 'boolean' ? th.git.merged : (Number(th.git?.aheadCount) || 0) === 0;
     const unmergedCommits = isMerged ? 0 : Number(th.git?.aheadCount) || 0;
-    if (unmergedCommits > 0 && th.git?.dirtyCount > 0) {
-      return `${t.subCommits(unmergedCommits)} | ${t.subDirty(th.git.dirtyCount)}`;
+    const dirtyCount = Number(th.git?.dirtyCount) || 0;
+
+    if (unmergedCommits > 0 && dirtyCount > 0) {
+      return [
+        { kind: 'commits', text: t.subCommits(unmergedCommits) },
+        { kind: 'dirty', text: t.subDirty(dirtyCount) },
+      ];
     }
     if (unmergedCommits > 0) {
-      return th.branch
-        ? `${t.subCommits(unmergedCommits)} | ${th.branch}`
-        : t.subCommits(unmergedCommits);
+      const parts = [{ kind: 'commits', text: t.subCommits(unmergedCommits) }];
+      if (th.branch) parts.push({ kind: 'branch', text: th.branch });
+      return parts;
     }
-    if (isCherryPicked && th.git?.dirtyCount > 0) {
-      return `${t.wtCherryPicked} | ${t.subDirty(th.git.dirtyCount)}`;
+    if (isCherryPicked && dirtyCount > 0) {
+      return [
+        { kind: 'cherry', text: t.wtCherryPicked },
+        { kind: 'dirty', text: t.subDirty(dirtyCount) },
+      ];
     }
-    if (th.git?.dirtyCount > 0) {
-      return th.branch
-        ? `${t.subDirty(th.git.dirtyCount)} | ${th.branch}`
-        : t.subDirty(th.git.dirtyCount);
+    if (dirtyCount > 0) {
+      const parts = [{ kind: 'dirty', text: t.subDirty(dirtyCount) }];
+      if (th.branch) parts.push({ kind: 'branch', text: th.branch });
+      return parts;
     }
     if (isCherryPicked) {
-      return th.branch ? `${t.wtCherryPicked} | ${th.branch}` : t.wtCherryPicked;
+      const parts = [{ kind: 'cherry', text: t.wtCherryPicked }];
+      if (th.branch) parts.push({ kind: 'branch', text: th.branch });
+      return parts;
     }
-    if (synced && th.branch) return `${th.branch} | ${t.subSyncedCoord}`;
-    if (synced) return t.subSyncedCoord;
-    if (th.branch) return th.branch;
-    return t.subIdleReady;
+    if (synced && th.branch) {
+      return [
+        { kind: 'branch', text: th.branch },
+        { kind: 'synced', text: t.subSyncedCoord },
+      ];
+    }
+    if (synced) return [{ kind: 'synced', text: t.subSyncedCoord }];
+    if (th.branch) return [{ kind: 'branch', text: th.branch }];
+    return [{ kind: 'ready', text: t.subIdleReady }];
+  }
+
+  /**
+   * Plain-text fallback for inline subtitle (used in aria-label, tooltips, and tests).
+   */
+  function computeInlineSubtitle(th) {
+    const t = L();
+    const sep = t.inlineMetaJoinSep || (curLocale === 'en' ? ', ' : '，');
+    return computeInlineSubtitleParts(th)
+      .map((p) => p?.text)
+      .filter(Boolean)
+      .join(sep);
+  }
+
+  /**
+   * Render structured inline subtitle fragments separated by subtle CSS hairlines.
+   */
+  function renderInlineSubtitleHtml(th) {
+    return computeInlineSubtitleParts(th)
+      .filter((p) => p && p.text)
+      .map((p) => {
+        const cls = ['sub-frag', p.kind ? `is-${p.kind}` : ''].filter(Boolean).join(' ');
+        const titleAttr = p.kind === 'branch' || p.kind === 'activity' ? ` title="${esc(p.text)}"` : '';
+        return `<span class="${cls}"${titleAttr}><span class="sub-frag-text">${esc(p.text)}</span></span>`;
+      })
+      .join('');
   }
 
   function renderTasksProgressRingSvg(doneCount, waitCount, runCount, totalCount) {
@@ -4810,6 +4927,10 @@
       activeWorkerId && th.conversationId && th.conversationId === activeWorkerId,
     );
     const sub = computeInlineSubtitle(th);
+    const subHtml =
+      typeof renderInlineSubtitleHtml === 'function'
+        ? renderInlineSubtitleHtml(th)
+        : `<span class="sub-frag"><span class="sub-frag-text">${esc(sub)}</span></span>`;
     const ago = relTime(th.updatedAt || th.createdAt);
 
     let leftIco = ICONS.doneCheck;
@@ -4882,7 +5003,7 @@
           ${leftIco}
           <div class="qrow-main">
             <span class="qrow-title">${esc(th.title)}</span>
-            <span class="${subCls}">${esc(sub)}</span>
+            <span class="${subCls}" aria-label="${esc(sub)}">${subHtml}</span>
           </div>
         </div>
         <div class="qrow-right">
@@ -5815,18 +5936,23 @@
 
     const goalLine = cleanGoalSnippet(th);
     const sub = computeInlineSubtitle(th);
+    const subHtml =
+      typeof renderInlineSubtitleHtml === 'function'
+        ? renderInlineSubtitleHtml(th)
+        : `<span class="sub-frag"><span class="sub-frag-text">${esc(sub)}</span></span>`;
     let nowHtml = '';
     if (isWorking) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.nowLabel)}</span><span class="animate-shimmer-text">${esc(sub)}</span></div>`;
+      nowHtml = `<div class="o2-thn"><span>${esc(t.nowLabel)}</span><span class="o2-thn-val animate-shimmer-text" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     } else if (isWaiting) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.waitLabel)}</span><span>${esc(sub)}</span></div>`;
+      nowHtml = `<div class="o2-thn"><span>${esc(t.waitLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     } else if (
       th.branch ||
       th.pushedToCoordinatorAt ||
       th.notifiedCoordinatorAt ||
-      th.git?.aheadCount > 0
+      th.git?.aheadCount > 0 ||
+      th.git?.dirtyCount > 0
     ) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.statusLabel)}</span><span>${esc(sub)}</span></div>`;
+      nowHtml = `<div class="o2-thn"><span>${esc(t.statusLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     }
 
     const steps = Array.isArray(th.stepsList) ? th.stepsList : [];
@@ -6257,6 +6383,45 @@
     };
   }
 
+  /**
+   * Build semantic status chips HTML and plain-text fallback for #goal-sub.
+   */
+  function renderGoalSummary(waitingCount, workingCount, idleCount) {
+    const t = L();
+    const stats = t.triageStats || {};
+    const w = Math.max(0, Number(waitingCount) || 0);
+    const r = Math.max(0, Number(workingCount) || 0);
+    const i = Math.max(0, Number(idleCount) || 0);
+    const entries = [
+      { tone: 'waiting', count: w, label: stats.waiting },
+      { tone: 'working', count: r, label: stats.working },
+      { tone: 'idle', count: i, label: stats.idle },
+    ].filter((item) => item.count > 0 && item.label);
+
+    if (!entries.length) {
+      const emptyText = stats.empty || t.triageSummary(0, 0, 0);
+      return {
+        isEmpty: true,
+        text: emptyText,
+        html: `<span class="goal-sub-empty">${esc(emptyText)}</span>`,
+      };
+    }
+
+    const sep = stats.joinSep || (curLocale === 'en' ? ', ' : '，');
+    const text = entries.map((e) => `${e.count} ${e.label}`).join(sep);
+    const html = entries
+      .map(
+        (e) =>
+          `<span class="goal-stat-chip is-${e.tone}" data-stat="${e.tone}">` +
+          `<span class="goal-stat-dot" aria-hidden="true"></span>` +
+          `<span class="goal-stat-num">${e.count}</span>` +
+          `<span class="goal-stat-lbl">${esc(e.label)}</span>` +
+          `</span>`,
+      )
+      .join('');
+    return { isEmpty: false, text, html };
+  }
+
   function renderBoard(snap) {
     lastSnap = snap;
     const t = L();
@@ -6319,11 +6484,15 @@
     const goalTitleEl = document.getElementById('goal-title');
     goalTitleEl.textContent = headerMeta.goalTitle;
     goalTitleEl.title = headerMeta.goalTooltip;
-    document.getElementById('goal-sub').textContent = t.triageSummary(
-      waiting.length,
-      working.length,
-      idle.length,
-    );
+    const goalSubEl = document.getElementById('goal-sub');
+    if (goalSubEl) {
+      const goalSummary = renderGoalSummary(waiting.length, working.length, idle.length);
+      goalSubEl.classList.toggle('is-empty', goalSummary.isEmpty);
+      goalSubEl.innerHTML = goalSummary.html;
+      if (typeof goalSubEl.setAttribute === 'function') {
+        goalSubEl.setAttribute('aria-label', goalSummary.text);
+      }
+    }
 
     const sortBtn = document.getElementById('btn-sort');
     sortBtn.hidden = active.length < 2;
@@ -10483,6 +10652,33 @@
     }
   }
 
+  /**
+   * Build structured HTML and plain-text fallback for #wd-settings-meta.
+   */
+  function renderWatchdogSettingsMeta(source, lastPatrol, stalledCount, intervalSec = 30) {
+    const t = L();
+    const parts =
+      typeof t.wdMetaParts === 'function'
+        ? t.wdMetaParts(source, lastPatrol, stalledCount, intervalSec)
+        : [{ kind: 'text', text: t.wdMetaLine(source, lastPatrol, stalledCount, intervalSec) }];
+    const text = t.wdMetaLine(source, lastPatrol, stalledCount, intervalSec);
+    const html = parts
+      .filter((p) => p && p.text)
+      .map((p) => {
+        if (p.kind === 'stalled') {
+          return (
+            `<span class="wd-meta-item is-stalled" data-meta="stalled">` +
+            `<span class="wd-meta-dot" aria-hidden="true"></span>` +
+            `<span>${esc(p.text)}</span>` +
+            `</span>`
+          );
+        }
+        return `<span class="wd-meta-item" data-meta="${esc(p.kind || 'meta')}">${esc(p.text)}</span>`;
+      })
+      .join('');
+    return { html, text };
+  }
+
   function renderWatchdogSettingsCard(syncInputs = false) {
     if (!elWdCard) return;
     const t = L();
@@ -10603,12 +10799,16 @@
         ? formatWatchdogPatrolTime(snapWd.lastPatrolAt, t)
         : t.wdNeverPatrolled;
       const stalledCount = Number(snapWd?.stalledCount) || 0;
-      elWdSettingsMeta.textContent = t.wdMetaLine(
+      const wdMeta = renderWatchdogSettingsMeta(
         srcLabel,
         lastPatrolText,
         stalledCount,
         intervalSec,
       );
+      elWdSettingsMeta.innerHTML = wdMeta.html;
+      if (typeof elWdSettingsMeta.setAttribute === 'function') {
+        elWdSettingsMeta.setAttribute('aria-label', wdMeta.text);
+      }
     }
 
     if (elBtnWdSave) {
