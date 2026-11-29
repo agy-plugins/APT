@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.3.0--rc.1-38BDF8?style=flat-square" alt="Version v1.3.0-rc.1" />
+    <img src="https://img.shields.io/badge/version-v1.3.0--rc.2-38BDF8?style=flat-square" alt="Version v1.3.0-rc.2" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -27,6 +27,7 @@
 | --- | --- |
 | 🧭 **總控專注決策** | 主窗常駐總控專攻拆解與拍板，支援一鍵喚起總控批次封存已合併的乾淨 Worktree。 |
 | 🌿 **三軌隔離並行** | Worktree 改程式、唯讀零拷貝調研與獨立 Review 審查三軌並行，即時統計多輪執行時長。 |
+| 🤖 **雙引擎自由調度** | 支援 Antigravity 與獨立 **Codex CLI** 雙執行引擎，可依模式設預設、配沙盒並跨端一鍵安裝。 |
 | 📥 **待決策一鍵收口** | 完工自動彙總置頂，支援快捷按鈕一鍵回應或直接輸入自訂指令。 |
 | 👀 **內嵌預覽與 / 技能** | 側欄 1:1 預覽與 `/` 補全 Skill，支援中止執行、切模型「下則生效」還原與看門狗巡檢。 |
 | 🧠 **分層共享記憶** | 多專案獨立 `thr-NNN` 隔離，薄索引配按需專題知識庫，支援 `legacy` 一鍵 AI 智慧拆分。 |
@@ -66,7 +67,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | 工具名稱 | 作用說明 |
 | --- | --- |
 | `init_project_coordinator` | 將目前工作階段綁定為 `[Coordinator]`，註冊生命週期鉤子並初始化薄索引 `.agents/rules/project-memory.md` 與預設合併規範。 |
-| `dispatch_thread` | 透過 `ConversationService` 依 `threadType`（`worktree` / `readonly` / `review`）背景派發隔離 Git Worktree 或零拷貝執行緒，自動套用對應預設模型並按需推薦匹配專題。 |
+| `dispatch_thread` | 依 `threadType`（`worktree` / `readonly` / `review`）與執行引擎（可選 `engine`、`reasoningEffort`、`sandboxMode`）透過 Antigravity `ConversationService` 或獨立 `codex` CLI 背景派發執行緒，依需建立隔離 Git Worktree 並推薦匹配專題。 |
 | `list_threads` | 依專案作用域同步並列出活躍或已封存執行緒，顯示專案內 `thr-NNN` 編號、即時 `runState`、步驟進度、Git 狀態與最新摘要。 |
 | `get_thread_detail` | 僅局部重新整理並查詢單一執行緒的中繼資料、Git 狀態與總結，支援專案內 `thr-NNN`（相容舊 `#N`）或會話 UUID。 |
 | `send_thread_message` | 不切走左側總控工作階段，向既有工作執行緒背景傳送追問、糾偏或補充指令。 |
@@ -81,7 +82,8 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 - **雙層共享專案記憶與 AI 智慧拆分**：將 `.agents/rules/project-memory.md` 保持為常駐薄索引（`<= 60` 行 / `~4KB`），模組細節沉澱至按需 `.agents/memory/<topic>.md` 並於派發時依關鍵字自動推薦。支援存量單檔記憶一鍵無損升級（保留驗證通過的 `legacy` 封存與原子回滾，並明確封存彈窗僅重設本地狀態）、在 `legacy` 專題卡片一鍵觸發 **`智慧拆分`**（`[LEGACY_TOPIC_SPLIT_REQUEST]`，由總控語意拆分並自動清理舊封存）、受控預設合併規範以及跨程序檔案鎖保護。
 - **Fail-Closed 隔離、背景看門狗與前置步驟引導**：基於即時 `GetConversation` 中繼資料與 Git 主儲存庫根執行跨專案隔離（`get_thread_detail` / `send_thread_message` / `archive_thread` 預設強制檢核作用域，除非顯式傳入 `scope: "*"`；專案內 `thr-NNN` 與相容舊 `#N` 檢索均嚴格限定於目前專案）。內建依專案獨立運作的非阻塞背景看門狗（`lib/watchdog.mjs`），巡檢長時卡滯、非同步 `run_command` 任務與狀態失配並支援靜默、冷卻與原子認領去重；`buildWorkerPrompt` 頂部前置 `update_steps` 首輪並行引導，讓即時進度清單更穩定可見。
 - **三檔預設模型、斜線技能、時長遙測與原生預覽**：兩級模型家族 + 思考檔位懸浮選擇器支援執行緒中途切模型，明確展示「下一則訊息生效」草稿態橫幅與一鍵還原，配合 `Extra High` 全鏈路正規化、三檔獨立預設模型（Worktree / 唯讀 / Review）與原生 **`inherit`（跟隨總控）**；內嵌預覽支援 `/` 斜線指令與 Skill 補全（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 觸發區塊注入及主視窗專屬命令接力橫幅）；零額外 RPC 顯示 Token 總計、壓縮線進度、壓縮次數以及多輪累計/執行中即時遞增/封存凍結時長統計。Swarm 風格看板採用 `--pt-*` 獨立權杖、結構化狀態摘要與卡片中繼資料徽章、`ReadProject` 真實專案名、防摺疊裁剪的 `.chat-stream` / `.trace-box` 版面、1:1 內嵌 **`Preview`** 抽屜（支援即時停止取消）與 **`Open ↗`** 彈出，介面自動跟隨 `English / 简体中文 / 繁體中文`。
-- **載荷瘦身、記憶體上限與版本漂移守護**：精簡高頻輪詢 `/api/state` 載荷（剔除大塊 `taskPrompt` / 封存全量與記憶正文，按需延遲載入與延遲算繪）、為 Transcript LRU 快取引入 48 MB 估算位元組 + 256 條目雙上限及 `sync-claims/` 自動清理；雙渠道更新器支援 **`stable`**（`origin/main` / `vX.Y.Z`）與 **`dev`**（`origin/dev` 先行版）安全 `--ff-only` 升級（絕不執行 `git reset --hard`），配合多檔案 `lib/version-drift.mjs` 監控於主看板頂欄常駐提示版本漂移重載橫幅（跨重開保留更新態）並在 MCP 回應中去重附帶重載提示。
+- **獨立 Codex CLI 外部執行引擎與跨主機一鍵安裝（`#27`）**：脫離 Antigravity LS 直接在隔離 Git Worktree（或唯讀/審查作用域）中調度本機 `codex exec` / `codex exec resume`（`lib/engines/`），並於同一看板統一追蹤步驟進度、遙測用量、多輪/即時/封存凍結執行時長、1:1 內嵌 **`Preview`**（支援追問、即時取消與 `openInMain: false`）、看門狗 PID 巡檢（`codex_process_failed` 異常退出識別）與總控完成回呼。支援依執行緒類型（程式開發 / 唯讀排查 / 程式碼審查）設定預設執行引擎（全預設 `antigravity` 零侵入）、完全離線讀取 `$CODEX_HOME/models_cache.json` 與 `config.toml` 的 Codex 模型與推理強度預設（零計費 API 呼叫），以及 `workspace-write` 預設沙盒（`readonly` / `review` 強制鎖定 `read-only`，`danger-full-access` 須經 `#pt-modal` 風險彈窗確認）。內建零計費環境探測（`/api/codex_probe`）與跨主機缺失/登入引導（`codex login`、缺失 `npm` 時指引 `nodejs.org`），支援固定參數白名單的一鍵安裝 `@openai/codex` 按鈕（`POST /api/codex_install`，停用 `shell`、剝離宿主 IPC 憑證並檢核 `action === "codex_install"`）。
+- **載荷瘦身、記憶體上限與版本漂移守護**：精簡高頻輪詢 `/api/state` 載荷（剔除大塊 `taskPrompt` / 封存全量與記憶正文，按需延遲載入與延遲算繪）、為 Transcript 與 Codex 事件 LRU 快取分別設立 48 MB / 256 條目與 16 MB / 128 條目雙上限及 `sync-claims/` 自動清理；雙渠道更新器支援 **`stable`**（`origin/main` / `vX.Y.Z`）與 **`dev`**（`origin/dev` 先行版）安全 `--ff-only` 升級（絕不執行 `git reset --hard`），配合涵蓋 `22` 個核心檔案（含 `lib/engines/*.mjs`）的 `lib/version-drift.mjs` 監控於主看板頂欄常駐提示版本漂移重載橫幅（跨重開保留更新態）並在 MCP 回應中去重附帶重載提示。
 
 </details>
 
@@ -90,7 +92,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### 開發版 / 先行版渠道（`dev`）
 
-乾淨的 Git 安裝可直接於 Sidecar **設定 → 版本與更新** 中切換 **`stable`** / **`dev`** 體驗先行版（如 **`v1.3.0-rc.1`**），亦可使用命令列：
+乾淨的 Git 安裝可直接於 Sidecar **設定 → 版本與更新** 中切換 **`stable`** / **`dev`** 體驗先行版（如 **`v1.3.0-rc.2`**），亦可使用命令列：
 
 ```bash
 # 直接複製 dev 分支
@@ -117,6 +119,12 @@ project-threads/
 │   ├── hook-handler.mjs        # 完成擷取、原子去重、舊總控保護與 v18 指令續期
 │   └── run-hook.{sh,cmd}       # 跨平台生命週期鉤子啟動封裝腳本
 ├── lib/
+│   ├── engines/
+│   │   ├── index.mjs           # 執行引擎註冊表、能力旗標與型別正規化
+│   │   ├── antigravity-engine.mjs # Antigravity LS 執行緒配接器
+│   │   ├── codex-engine.mjs    # Codex CLI exec/resume 執行器、PID 追蹤與標籤格式化
+│   │   ├── codex-client.mjs    # 零計費環境探測、離線目錄、登入檢查與安全一鍵安裝
+│   │   └── codex-events.mjs    # JSONL 事件流解析、16MB LRU 快取與時長/用量遙測
 │   ├── ls-client.mjs           # 本地 ConversationService / LanguageServerService 用戶端
 │   ├── memory.mjs              # 雙層薄索引、按需專題記憶、併發鎖與存量無損升級
 │   ├── model-format.mjs        # 兩級模型目錄、思考檔位格式化與 inherit 解析
@@ -124,15 +132,15 @@ project-threads/
 │   ├── store.mjs               # 專案隔離註冊表、thr-NNN 序號、待決策、時長與批次動作
 │   ├── transcript.mjs          # 對話日誌解析、48MB LRU 快取、非同步任務與執行時長遙測
 │   ├── updater.mjs             # 雙渠道外掛版本檢查與安全快進本地更新器
-│   ├── version-drift.mjs       # 多檔案啟動指紋與版本漂移重載偵測器
+│   ├── version-drift.mjs       # 22 檔啟動指紋與版本漂移重載偵測器
 │   └── watchdog.mjs            # 依專案獨立非阻塞背景看門狗巡檢與卡滯恢復
 ├── sidecars/threads/
 │   ├── sidecar.json            # Auxiliary Pane Sidecar 檢視設定
 │   ├── package.json
-│   ├── main.mjs                # 本地 API 服務（rev 14）、精簡狀態載荷與漂移偵測路由
+│   ├── main.mjs                # 本地 API 服務（rev 15）、精簡狀態載荷與 Codex 探測/安裝路由
 │   ├── index.html              # Swarm 風格看板、漂移橫幅、篩選器、設定頁與預覽抽屜
 │   ├── theme.css               # --pt-* 獨立命名空間樣式表（深淺色主題）
-│   └── app.js                  # 即時輪詢、斜線選單、模型草稿態、批次封存與三語
+│   └── app.js                  # 即時輪詢、斜線選單、模型草稿態、Codex 引擎設定與三語
 └── tests/*.test.mjs            # 零依賴 Node.js 自動化測試套件
 ```
 
