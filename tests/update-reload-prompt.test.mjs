@@ -19,6 +19,10 @@ import {
   resetUpdateCache,
   resolveDefaultPluginDir,
 } from '../lib/updater.mjs';
+import {
+  createDriftMonitor,
+  DEFAULT_DRIFT_WATCH_FILES,
+} from '../lib/version-drift.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -146,9 +150,13 @@ async function startSidecarMainBridge(t, { pluginRoot, throttleMs = '0', prefix 
 export class SidecarApp {
   constructor() {
     this.routes = [];
+    this.pages = [];
     globalThis.__PT_ROUTES = this.routes;
+    globalThis.__PT_PAGES = this.pages;
   }
-  page() {}
+  page(path, handler) {
+    this.pages.push({ path, handler });
+  }
   api(path, handler, method) {
     this.routes.push({ path, handler, method: String(method || 'GET').toUpperCase() });
   }
@@ -184,11 +192,33 @@ register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
 await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
 
 const routes = globalThis.__PT_ROUTES || [];
+const pages = globalThis.__PT_PAGES || [];
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url || '/', 'http://127.0.0.1');
   const method = String(req.method || 'GET').toUpperCase();
   const route = routes.find((r) => r.path === u.pathname && r.method === method);
   if (!route) {
+    const page = method === 'GET' ? pages.find((p) => p.path === u.pathname) : null;
+    if (page) {
+      try {
+        const out = await page.handler({});
+        res.statusCode = 200;
+        const headers = out?.init?.headers || {};
+        for (const [k, v] of Object.entries(headers)) {
+          res.setHeader(k, v);
+        }
+        if (out?.init?.contentType) {
+          res.setHeader('Content-Type', out.init.contentType);
+        }
+        res.end(String(out?.body || ''));
+        return;
+      } catch (err) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end(err?.message || 'Page error');
+        return;
+      }
+    }
     res.statusCode = 404;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.end('Not found');
@@ -311,6 +341,14 @@ process.on('SIGINT', shutdown);
     stateDir,
     pluginRoot: actualPluginRoot,
     baseUrl,
+    async getText(path) {
+      const res = await fetch(`${baseUrl}${path}`);
+      return {
+        status: res.status,
+        headers: Object.fromEntries(res.headers.entries()),
+        text: await res.text(),
+      };
+    },
     async getJson(path) {
       const res = await fetch(`${baseUrl}${path}`);
       return res.json();
@@ -375,7 +413,12 @@ function makeMockElement(id = '') {
   };
 }
 
-function createFrontendUpdateVm({ fetchImpl, locale = 'en', settingsScreenOpen = true } = {}) {
+function createFrontendUpdateVm({
+  fetchImpl,
+  locale = 'en',
+  settingsScreenOpen = true,
+  bootMeta = null,
+} = {}) {
   const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8').replace(
     /\r\n/g,
     '\n',
@@ -435,6 +478,17 @@ function createFrontendUpdateVm({ fetchImpl, locale = 'en', settingsScreenOpen =
     doFetch: fetchImpl,
     document: {
       getElementById: getEl,
+      ...(bootMeta
+        ? {
+            querySelector: (selector) =>
+              selector === 'meta[name="pt-client-boot"]'
+                ? {
+                    getAttribute: (name) =>
+                      name === 'content' ? JSON.stringify(bootMeta) : null,
+                  }
+                : null,
+          }
+        : {}),
       activeElement: null,
     },
     ICONS: { branch: '<svg/>' },
@@ -543,10 +597,12 @@ function createFrontendUpdateVm({ fetchImpl, locale = 'en', settingsScreenOpen =
 
     this.api = {
       I18N,
+      EXPECTED_SERVER_API_REVISION,
       fetchJsonWithTimeout,
       postApi,
       inspectServerInfo,
       syncSettingsUpdateDot,
+      renderBoardDriftNotice,
       renderUpdateCard,
       loadPluginUpdateStatus,
       runManualUpdateCheck,
@@ -911,6 +967,7 @@ test('3-locale I18N reload/update prompts, zero middle dots (U+00B7), zero nativ
   // Strict LF check on touched/new .mjs files and zero U+00B7 across modified files
   for (const rel of [
     '../lib/updater.mjs',
+    '../lib/version-drift.mjs',
     '../sidecars/threads/main.mjs',
     '../tests/update-reload-prompt.test.mjs',
   ]) {
@@ -918,4 +975,321 @@ test('3-locale I18N reload/update prompts, zero middle dots (U+00B7), zero nativ
     assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF endings`);
     assert.equal(raw.toString('utf8').includes('\u00b7'), false, `${rel} must not contain U+00B7`);
   }
+});
+
+test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar}.json & lib/slash-commands.mjs, and /api/update_status + /api/update_check force drift check within throttle window', async (t) => {
+  for (const rel of [
+    'sidecars/threads/package.json',
+    'sidecars/threads/sidecar.json',
+    'lib/slash-commands.mjs',
+  ]) {
+    assert.equal(
+      DEFAULT_DRIFT_WATCH_FILES.includes(rel),
+      true,
+      `DEFAULT_DRIFT_WATCH_FILES must include ${rel}`,
+    );
+  }
+
+  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-v131-watch-'));
+  t.after(() => {
+    try {
+      rmSync(sandboxRoot, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup lock
+    }
+  });
+  const pluginDir = join(sandboxRoot, 'plugin');
+  for (const rel of DEFAULT_DRIFT_WATCH_FILES) {
+    const abs = join(pluginDir, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(
+      abs,
+      rel === 'plugin.json' ? JSON.stringify({ name: 'project-threads', version: '1.3.0' }) : `// ${rel}\n`,
+      'utf8',
+    );
+  }
+
+  const monitor = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 60_000 });
+  assert.equal(monitor.check().drifted, false);
+
+  const future = new Date(Date.now() + 3000);
+  for (const rel of [
+    'sidecars/threads/package.json',
+    'sidecars/threads/sidecar.json',
+    'lib/slash-commands.mjs',
+  ]) {
+    writeFileSync(join(pluginDir, rel), `// updated ${rel}\n`, 'utf8');
+    utimesSync(join(pluginDir, rel), future, future);
+  }
+  const forced = monitor.check({ force: true });
+  assert.equal(forced.drifted, true);
+  for (const rel of [
+    'sidecars/threads/package.json',
+    'sidecars/threads/sidecar.json',
+    'lib/slash-commands.mjs',
+  ]) {
+    assert.equal(forced.changedFiles.includes(rel), true, `Expected drift for ${rel}`);
+  }
+
+  // Live sidecar bridge with 60s throttle: /api/state stays throttled while /api/update_status & /api/update_check bypass throttle
+  const { pluginSandbox } = createSameCommitChannelSandbox(join(sandboxRoot, 'git-env'), '1.3.0');
+  for (const rel of ['lib/slash-commands.mjs', 'sidecars/threads/sidecar.json']) {
+    const abs = join(pluginSandbox, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, rel.endsWith('.json') ? '{"name":"Project Threads"}\n' : 'export const v = 1;\n', 'utf8');
+  }
+  const bridge = await startSidecarMainBridge(t, {
+    pluginRoot: pluginSandbox,
+    throttleMs: '60000',
+    prefix: 'pt-v131-force-',
+  });
+
+  const s0 = await bridge.getJson('/api/state');
+  assert.equal(s0.serverInfo.versionDrifted, false);
+  assert.equal(s0.serverInfo.apiRevision, 15);
+  assert.ok(s0.serverInfo.bootToken);
+
+  const slashAbs = join(pluginSandbox, 'lib', 'slash-commands.mjs');
+  writeFileSync(slashAbs, 'export const v = 2;\n', 'utf8');
+  utimesSync(slashAbs, future, future);
+
+  const sThrottled = await bridge.getJson('/api/state');
+  assert.equal(sThrottled.serverInfo.versionDrifted, false, '/api/state remains throttled within 60s window');
+
+  const updStatusRes = await bridge.getJson('/api/update_status?bg=0');
+  assert.equal(updStatusRes.serverInfo.versionDrifted, true, '/api/update_status forces drift refresh');
+  assert.equal(updStatusRes.serverInfo.driftedFiles.includes('lib/slash-commands.mjs'), true);
+
+  const scAbs = join(pluginSandbox, 'sidecars', 'threads', 'sidecar.json');
+  writeFileSync(scAbs, '{"name":"Project Threads","v":2}\n', 'utf8');
+  utimesSync(scAbs, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+
+  const updCheckRes = await bridge.postJson('/api/update_check', { force: false, persistChannel: false });
+  assert.equal(updCheckRes.serverInfo.versionDrifted, true, '/api/update_check forces drift refresh');
+  assert.equal(updCheckRes.serverInfo.driftedFiles.includes('sidecars/threads/sidecar.json'), true);
+
+  // Verify GET / injects HTML-escaped pt-client-boot meta into <head> without leaking sensitive paths/tokens
+  const pageRes = await bridge.getText('/');
+  assert.equal(pageRes.status, 200);
+  const metaMatch = pageRes.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
+  assert.ok(metaMatch, 'GET / must inject <meta name="pt-client-boot" content="...">');
+  assert.ok(
+    pageRes.text.indexOf(metaMatch[0]) < pageRes.text.indexOf('</head>'),
+    'pt-client-boot meta must be inside <head>',
+  );
+  const unescaped = metaMatch[1]
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  const bootPayload = JSON.parse(unescaped);
+  assert.equal(bootPayload.startedVersion, '1.3.0');
+  assert.equal(bootPayload.apiRevision, 15);
+  assert.equal(bootPayload.bootToken, s0.serverInfo.bootToken);
+  assert.equal('pluginRoot' in bootPayload, false);
+  assert.equal('workspacePath' in bootPayload, false);
+  assert.equal('csrfToken' in bootPayload, false);
+  assert.equal(metaMatch[0].includes('test-csrf-token'), false);
+  assert.equal(metaMatch[0].includes(pluginSandbox), false);
+});
+
+test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on manual check, running-vs-disk diff pills, 3-locale I18N, and settings card CSS', async () => {
+  const makeCheckFetch = (payload) => async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify(payload),
+  });
+
+  // Path 1: Backend API revision > EXPECTED_SERVER_API_REVISION (even with versionDrifted: false)
+  const vmRev = createFrontendUpdateVm({
+    fetchImpl: makeCheckFetch({
+      ok: true,
+      currentVersion: '1.4.0',
+      isGitInstall: true,
+      currentBranch: 'main',
+      currentShortSha: 'eee5555',
+      hasUpdate: false,
+      checkedAt: '2026-11-29T08:00:00Z',
+      serverInfo: {
+        startedVersion: '1.4.0',
+        diskVersion: '1.4.0',
+        startedGitSha: 'eee5555',
+        bootToken: 'tok-rev16',
+        apiRevision: 16,
+        capabilities: ['update_status', 'update_check', 'update_apply'],
+        versionDrifted: false,
+      },
+    }),
+    bootMeta: {
+      startedVersion: '1.3.0',
+      startedGitSha: 'aaa1111',
+      apiRevision: 15,
+      bootToken: 'tok-rev15',
+    },
+    settingsScreenOpen: true,
+  });
+  await vmRev.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vmRev.api.getState().backendVersionMismatch?.kind, 'stale_frontend');
+  assert.equal(vmRev.getEl('board-drift-banner').hidden, false);
+  assert.equal(vmRev.getEl('board-drift-banner').classList.contains('is-applied'), false);
+  assert.equal(vmRev.getEl('settings-update-dot').hidden, false);
+  assert.equal(vmRev.getEl('settings-update-dot').classList.contains('is-warn'), true);
+  assert.equal(vmRev.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vmRev.getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(vmRev.getEl('update-reload-banner').hidden, false);
+  assert.equal(vmRev.getEl('update-reload-banner').classList.contains('warn'), true);
+  assert.match(vmRev.getEl('val-update-current').innerHTML, /update-pill warn.*v1\.3\.0 -&gt; v1\.4\.0|update-pill warn.*v1\.3\.0 -> v1\.4\.0/);
+
+  // Path 2: Silent host restart on same API rev (versionDrifted: false), startedVersion / startedGitSha changed relative to pt-client-boot
+  const vmRestart = createFrontendUpdateVm({
+    fetchImpl: makeCheckFetch({
+      ok: true,
+      currentVersion: '1.3.1',
+      isGitInstall: true,
+      currentBranch: 'main',
+      currentShortSha: 'bbb2222',
+      hasUpdate: false,
+      checkedAt: '2026-11-29T08:05:00Z',
+      serverInfo: {
+        startedVersion: '1.3.1',
+        diskVersion: '1.3.1',
+        startedGitSha: 'bbb2222',
+        bootToken: 'tok-new-proc',
+        apiRevision: vmRev.api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply'],
+        versionDrifted: false,
+      },
+    }),
+    bootMeta: {
+      startedVersion: '1.3.0-rc.2',
+      startedGitSha: 'aaa1111',
+      apiRevision: 15,
+      bootToken: 'tok-old-proc',
+    },
+    settingsScreenOpen: true,
+  });
+  await vmRestart.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vmRestart.api.getState().backendVersionMismatch?.kind, 'stale_frontend');
+  assert.equal(vmRestart.getEl('board-drift-banner').hidden, false);
+  assert.equal(vmRestart.getEl('settings-update-dot').hidden, false);
+  assert.equal(vmRestart.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vmRestart.getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(vmRestart.getEl('update-reload-banner').hidden, false);
+  assert.match(vmRestart.getEl('val-update-current').innerHTML, /v1\.3\.0-rc\.2 -> v1\.3\.1/);
+  assert.match(vmRestart.getEl('val-update-current').innerHTML, /aaa1111 -> bbb2222/);
+
+  // Manual check in stale_frontend state must pop WARN reload reminder toast, NEVER green Up to date!
+  await vmRestart.api.runManualUpdateCheck('stable');
+  assert.equal(vmRestart.api.getState().updateStatusNotice.tone, 'warn');
+  assert.equal(vmRestart.getEl('update-status-msg').className, 'toast update-toast warn');
+  assert.notEqual(vmRestart.api.getState().updateStatusNotice.text, vmRestart.api.I18N.en.updateToastUpToDate);
+  assert.equal(vmRestart.getEl('update-status-badge').textContent, 'Reload required');
+
+  // Path 2b: Same version & same SHA across bootToken restart + async empty->nonempty SHA backfill MUST NOT false-alarm
+  const vmSame = createFrontendUpdateVm({
+    fetchImpl: makeCheckFetch({
+      ok: true,
+      currentVersion: '1.3.0',
+      isGitInstall: true,
+      currentBranch: 'main',
+      currentShortSha: 'AAA1111DEAD',
+      hasUpdate: false,
+      checkedAt: '2026-11-29T08:06:00Z',
+      serverInfo: {
+        startedVersion: '1.3.0',
+        diskVersion: '1.3.0',
+        startedGitSha: 'aaa1111',
+        bootToken: 'tok-same-1',
+        apiRevision: vmRev.api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply'],
+        versionDrifted: false,
+      },
+    }),
+    bootMeta: {
+      startedVersion: '1.3.0',
+      startedGitSha: '',
+      apiRevision: 15,
+      bootToken: 'tok-same-1',
+    },
+    settingsScreenOpen: true,
+  });
+  await vmSame.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vmSame.api.getState().backendVersionMismatch, null);
+  // Backend restarts on exact same version & SHA
+  vmSame.api.inspectServerInfo({
+    threads: [],
+    serverInfo: {
+      startedVersion: '1.3.0',
+      diskVersion: '1.3.0',
+      startedGitSha: 'AAA1111',
+      bootToken: 'tok-same-2',
+      apiRevision: vmRev.api.EXPECTED_SERVER_API_REVISION,
+      capabilities: ['update_status', 'update_check', 'update_apply'],
+      versionDrifted: false,
+    },
+  });
+  assert.equal(vmSame.api.getState().backendVersionMismatch, null);
+
+  // Path 3: info.startedGitSha !== pluginUpdateState.currentShortSha (even with versionDrifted: false)
+  const vmShaMismatch = createFrontendUpdateVm({
+    fetchImpl: makeCheckFetch({
+      ok: true,
+      currentVersion: '1.3.0',
+      isGitInstall: true,
+      currentBranch: 'dev',
+      currentShortSha: 'ccc3333',
+      hasUpdate: false,
+      checkedAt: '2026-11-29T08:10:00Z',
+      serverInfo: {
+        startedVersion: '1.3.0',
+        diskVersion: '1.3.0',
+        startedGitSha: 'aaa1111',
+        bootToken: 'tok-sha-1',
+        apiRevision: vmRev.api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply'],
+        versionDrifted: false,
+      },
+    }),
+    settingsScreenOpen: true,
+  });
+  await vmShaMismatch.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(vmShaMismatch.api.getState().backendVersionMismatch?.kind, 'stale_frontend');
+  assert.equal(vmShaMismatch.getEl('board-drift-banner').hidden, false);
+  assert.equal(vmShaMismatch.getEl('settings-update-dot').hidden, false);
+  assert.equal(vmShaMismatch.getEl('update-status-badge').textContent, 'Reload required');
+  assert.equal(vmShaMismatch.getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(vmShaMismatch.getEl('update-reload-banner').hidden, false);
+  assert.match(vmShaMismatch.getEl('val-update-current').innerHTML, /aaa1111 -> ccc3333/);
+
+  // 3-locale I18N validation for stale_frontend (zero U+00B7, zero invalid pseudo-protocol links)
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    vmRestart.api.setLocale(loc);
+    vmRestart.api.renderBoardDriftNotice();
+    vmRestart.api.renderUpdateCard();
+    const texts = [
+      vmRestart.getEl('board-drift-title').textContent,
+      vmRestart.getEl('board-drift-desc').textContent,
+      vmRestart.getEl('update-reload-banner').textContent,
+      vmRestart.api.I18N[loc].updateToastReloadRequired,
+    ];
+    for (const s of texts) {
+      assert.ok(s.length > 0, `Empty stale_frontend copy in ${loc}`);
+      assert.equal(s.includes('\u00b7'), false, `U+00B7 forbidden in ${loc}: ${s}`);
+      assert.equal(/(?:command|vscode|antigravity):\/\//i.test(s), false, `Invalid pseudo-link in ${loc}: ${s}`);
+    }
+  }
+
+  // CSS & scrollIntoView assertions for Settings Update Card bottom clipping fix
+  const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+  assert.match(themeCss, /\.update-detail-box\s*\{[^}]*padding:\s*10px 11px;[^}]*overflow:\s*visible;/);
+  assert.match(themeCss, /\.update-detail-box\s*>\s*\*\s*\{[^}]*flex-shrink:\s*0;[^}]*min-width:\s*0;/);
+  assert.match(themeCss, /\.update-checked-meta\s*\{[^}]*line-height:\s*1\.5;[^}]*padding-bottom:\s*1px;/);
+  assert.match(themeCss, /\.settings-body::after\s*\{[^}]*height:\s*12px;[^}]*flex-shrink:\s*0;/);
+  assert.doesNotMatch(themeCss, /\.codex-card\s*\{[^}]*margin-bottom:\s*14px;/);
+  assert.match(appJs, /elUpdateCard\?\.scrollIntoView\?\.\(\{\s*block:\s*'end',\s*behavior:\s*'smooth'\s*\}\)/);
+  assert.equal(themeCss.includes('\u00b7'), false, 'theme.css must not contain U+00B7');
+  assert.equal(appJs.includes('\u00b7'), false, 'app.js must not contain U+00B7');
 });

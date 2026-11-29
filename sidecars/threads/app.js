@@ -385,13 +385,15 @@
       boardDriftDetailsBtn: 'Details',
       boardDriftCollapseTip: 'Collapse to header badge',
       boardDriftBannerTitle: (mismatch, appliedVer) =>
-        appliedVer
-          ? `Updated to v${appliedVer} — reload required`
-          : mismatch?.kind === 'stale_backend'
-            ? 'Sidecar backend outdated — reload required'
-            : mismatch?.reason === 'applied_update'
-              ? 'Plugin update applied — reload required'
-              : 'Plugin files updated — reload required',
+        mismatch?.kind === 'stale_frontend'
+          ? 'Webview outdated — reload required'
+          : appliedVer
+            ? `Updated to v${appliedVer} — reload required`
+            : mismatch?.kind === 'stale_backend'
+              ? 'Sidecar backend outdated — reload required'
+              : mismatch?.reason === 'applied_update'
+                ? 'Plugin update applied — reload required'
+                : 'Plugin files updated — reload required',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -400,6 +402,15 @@
           mismatch.startedVersion !== mismatch.diskVersion
         ) {
           parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        const sSha = String(mismatch?.startedGitSha || '').trim();
+        const dSha = String(mismatch?.diskGitSha || '').trim();
+        if (sSha && dSha) {
+          const sa = sSha.toLowerCase();
+          const sb = dSha.toLowerCase();
+          if (!sa.startsWith(sb) && !sb.startsWith(sa)) {
+            parts.push(`${sSha} -> ${dSha}`);
+          }
         }
         if (mismatch?.appliedBranchTransition) {
           parts.push(`branch: ${mismatch.appliedBranchTransition}`);
@@ -414,7 +425,9 @@
           parts.push(preview);
         }
         const guide =
-          'Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.';
+          mismatch?.kind === 'stale_frontend'
+            ? 'Panel UI lags behind the updated backend. Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.'
+            : 'Toggle "project-threads" off/on in Plugin Manager or reload the Antigravity window.';
         return parts.length > 0 ? `${parts.join('; ')} — ${guide}` : guide;
       },
       updateHdr: 'Version & Updates',
@@ -457,6 +470,7 @@
       updateModalNote:
         'Runs a safe fast-forward Git update only when the working tree is clean. After updating, toggle project-threads or reload the Antigravity window to take effect.',
       updateToastUpToDate: 'Already up to date',
+      updateToastReloadRequired: 'Plugin updated — reload plugin or window to apply',
       updateToastAvailable: (ver) => `Update available (v${ver})`,
       updateToastApplied: 'Updated — toggle plugin or reload window',
       updateToastCheckErr: 'Update check failed',
@@ -470,6 +484,28 @@
       updateChannelMismatchHint:
         'Channel status is unavailable until the outdated sidecar backend process is reloaded.',
       updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        if (detail?.kind === 'stale_frontend') {
+          const sSha = String(detail?.startedGitSha || '').trim();
+          const dSha = String(detail?.diskGitSha || '').trim();
+          const shaDiff =
+            sSha &&
+            dSha &&
+            !sSha.toLowerCase().startsWith(dSha.toLowerCase()) &&
+            !dSha.toLowerCase().startsWith(sSha.toLowerCase())
+              ? `${sSha} -> ${dSha}`
+              : '';
+          if (startedVer && diskVer && startedVer !== diskVer) {
+            const shaSuffix = shaDiff ? ` (${shaDiff})` : '';
+            return `This panel UI (v${startedVer}) lags behind the restarted backend / disk version (v${diskVer})${shaSuffix}. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+          }
+          if (shaDiff) {
+            return `This panel UI (${sSha}) lags behind the updated backend / disk commit (${dSha}). Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.`;
+          }
+          if (detail?.reason === 'newer_backend_api') {
+            return 'The sidecar backend has restarted on a newer API revision than this open panel UI. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+          }
+          return 'This panel UI is behind the restarted sidecar backend. Toggle "project-threads" off and back on in the plugin manager, or reload the Antigravity window.';
+        }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
           : [];
@@ -1140,13 +1176,15 @@
       boardDriftDetailsBtn: '查看详情',
       boardDriftCollapseTip: '收起为顶栏徽章',
       boardDriftBannerTitle: (mismatch, appliedVer) =>
-        appliedVer
-          ? `已更新至 v${appliedVer}，请重载插件以生效`
-          : mismatch?.kind === 'stale_backend'
-            ? '侧边栏后端版本滞后，请重载插件'
-            : mismatch?.reason === 'applied_update'
-              ? '已应用插件更新，请重载以生效'
-              : '检测到插件版本漂移，请重载以生效',
+        mismatch?.kind === 'stale_frontend'
+          ? '侧边栏页面版本滞后，请重载插件或窗口'
+          : appliedVer
+            ? `已更新至 v${appliedVer}，请重载插件以生效`
+            : mismatch?.kind === 'stale_backend'
+              ? '侧边栏后端版本滞后，请重载插件'
+              : mismatch?.reason === 'applied_update'
+                ? '已应用插件更新，请重载以生效'
+                : '检测到插件版本漂移，请重载以生效',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -1155,6 +1193,15 @@
           mismatch.startedVersion !== mismatch.diskVersion
         ) {
           parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        const sSha = String(mismatch?.startedGitSha || '').trim();
+        const dSha = String(mismatch?.diskGitSha || '').trim();
+        if (sSha && dSha) {
+          const sa = sSha.toLowerCase();
+          const sb = dSha.toLowerCase();
+          if (!sa.startsWith(sb) && !sb.startsWith(sa)) {
+            parts.push(`${sSha} -> ${dSha}`);
+          }
         }
         if (mismatch?.appliedBranchTransition) {
           parts.push(`分支 ${mismatch.appliedBranchTransition}`);
@@ -1169,7 +1216,9 @@
           parts.push(preview);
         }
         const guide =
-          '请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。';
+          mismatch?.kind === 'stale_frontend'
+            ? '当前侧边栏页面仍停留在旧版本快照，请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。'
+            : '请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本与更新',
@@ -1212,6 +1261,7 @@
       updateModalNote:
         '仅在本地工作区干净时安全执行快进拉取（fast-forward），绝不强制重置改动。更新完成后请在插件管理器中关闭再开启 project-threads 或重载 Antigravity 窗口生效。',
       updateToastUpToDate: '已是最新版本',
+      updateToastReloadRequired: '插件已更新，请重载插件或窗口生效',
       updateToastAvailable: (ver) => `发现新版本 v${ver}`,
       updateToastApplied: '已更新至新版本，请重载插件或窗口生效',
       updateToastCheckErr: '检查更新失败',
@@ -1225,6 +1275,28 @@
       updateChannelMismatchHint:
         '后端进程版本滞后，重载插件或窗口前暂无法确认当前渠道状态。',
       updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        if (detail?.kind === 'stale_frontend') {
+          const sSha = String(detail?.startedGitSha || '').trim();
+          const dSha = String(detail?.diskGitSha || '').trim();
+          const shaDiff =
+            sSha &&
+            dSha &&
+            !sSha.toLowerCase().startsWith(dSha.toLowerCase()) &&
+            !dSha.toLowerCase().startsWith(sSha.toLowerCase())
+              ? `${sSha} -> ${dSha}`
+              : '';
+          if (startedVer && diskVer && startedVer !== diskVer) {
+            const shaSuffix = shaDiff ? `（${shaDiff}）` : '';
+            return `当前侧边栏页面（v${startedVer}）落后于已重启的后端 / 磁盘版本（v${diskVer}）${shaSuffix}。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+          }
+          if (shaDiff) {
+            return `当前侧边栏页面（${sSha}）落后于已更新的后端 / 磁盘提交（${dSha}）。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。`;
+          }
+          if (detail?.reason === 'newer_backend_api') {
+            return '检测到侧边栏后端已重启至更新的接口版本，当前已打开的页面仍停留在旧版本。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+          }
+          return '检测到当前侧边栏页面版本滞后于已重启的后端进程。请在插件管理器中关闭再开启 project-threads，或重载 Antigravity 窗口生效。';
+        }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
           : [];
@@ -1894,13 +1966,15 @@
       boardDriftDetailsBtn: '查看詳情',
       boardDriftCollapseTip: '收起為頂欄徽章',
       boardDriftBannerTitle: (mismatch, appliedVer) =>
-        appliedVer
-          ? `已更新至 v${appliedVer}，請重新載入外掛以生效`
-          : mismatch?.kind === 'stale_backend'
-            ? '側邊欄後端版本滯後，請重新載入外掛'
-            : mismatch?.reason === 'applied_update'
-              ? '已套用外掛更新，請重新載入以生效'
-              : '偵測到外掛版本漂移，請重新載入以生效',
+        mismatch?.kind === 'stale_frontend'
+          ? '側邊欄頁面版本滯後，請重新載入外掛或視窗'
+          : appliedVer
+            ? `已更新至 v${appliedVer}，請重新載入外掛以生效`
+            : mismatch?.kind === 'stale_backend'
+              ? '側邊欄後端版本滯後，請重新載入外掛'
+              : mismatch?.reason === 'applied_update'
+                ? '已套用外掛更新，請重新載入以生效'
+                : '偵測到外掛版本漂移，請重新載入以生效',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -1909,6 +1983,15 @@
           mismatch.startedVersion !== mismatch.diskVersion
         ) {
           parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        const sSha = String(mismatch?.startedGitSha || '').trim();
+        const dSha = String(mismatch?.diskGitSha || '').trim();
+        if (sSha && dSha) {
+          const sa = sSha.toLowerCase();
+          const sb = dSha.toLowerCase();
+          if (!sa.startsWith(sb) && !sb.startsWith(sa)) {
+            parts.push(`${sSha} -> ${dSha}`);
+          }
         }
         if (mismatch?.appliedBranchTransition) {
           parts.push(`分支 ${mismatch.appliedBranchTransition}`);
@@ -1923,7 +2006,9 @@
           parts.push(preview);
         }
         const guide =
-          '請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。';
+          mismatch?.kind === 'stale_frontend'
+            ? '目前側邊欄頁面仍停留在舊版本快照，請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。'
+            : '請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本與更新',
@@ -1966,6 +2051,7 @@
       updateModalNote:
         '僅在本地工作區乾淨時安全執行快進拉取（fast-forward），絕不強制重設改動。更新完成後請在外掛管理器中關閉再開啟 project-threads 或重新載入 Antigravity 視窗生效。',
       updateToastUpToDate: '已是最新版本',
+      updateToastReloadRequired: '外掛已更新，請重新載入外掛或視窗生效',
       updateToastAvailable: (ver) => `發現新版本 v${ver}`,
       updateToastApplied: '已更新至新版本，請重新載入外掛或視窗生效',
       updateToastCheckErr: '檢查更新失敗',
@@ -1979,6 +2065,28 @@
       updateChannelMismatchHint:
         '後端程序版本滯後，重新載入外掛或視窗前暫無法確認目前渠道狀態。',
       updateBackendMismatchBanner: (startedVer, diskVer, detail = null) => {
+        if (detail?.kind === 'stale_frontend') {
+          const sSha = String(detail?.startedGitSha || '').trim();
+          const dSha = String(detail?.diskGitSha || '').trim();
+          const shaDiff =
+            sSha &&
+            dSha &&
+            !sSha.toLowerCase().startsWith(dSha.toLowerCase()) &&
+            !dSha.toLowerCase().startsWith(sSha.toLowerCase())
+              ? `${sSha} -> ${dSha}`
+              : '';
+          if (startedVer && diskVer && startedVer !== diskVer) {
+            const shaSuffix = shaDiff ? `（${shaDiff}）` : '';
+            return `目前側邊欄頁面（v${startedVer}）落後於已重啟的後端 / 磁碟版本（v${diskVer}）${shaSuffix}。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+          }
+          if (shaDiff) {
+            return `目前側邊欄頁面（${sSha}）落後於已更新的後端 / 磁碟提交（${dSha}）。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。`;
+          }
+          if (detail?.reason === 'newer_backend_api') {
+            return '偵測到側邊欄後端已重啟至更新的介面版本，目前開啟的頁面仍停留在舊版本。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+          }
+          return '偵測到目前側邊欄頁面版本滯後於已重啟的後端程序。請在外掛管理器中關閉再開啟 project-threads，或重新載入 Antigravity 視窗生效。';
+        }
         const files = Array.isArray(detail?.changedFiles)
           ? detail.changedFiles.filter(Boolean)
           : [];
@@ -5403,11 +5511,45 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('version_drift_details');
   }
 
+  function isSameGitShaPrefix(a, b) {
+    const sa = String(a || '').trim().toLowerCase();
+    const sb = String(b || '').trim().toLowerCase();
+    if (!sa || !sb) return true;
+    return sa.startsWith(sb) || sb.startsWith(sa);
+  }
+
+  function readClientBootMeta() {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') {
+      return null;
+    }
+    try {
+      const meta = document.querySelector('meta[name="pt-client-boot"]');
+      if (!meta || typeof meta.getAttribute !== 'function') return null;
+      const raw = String(meta.getAttribute('content') || '').trim();
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        startedVersion: String(parsed.startedVersion || '').trim(),
+        startedGitSha: String(parsed.startedGitSha || '').trim(),
+        apiRevision: Number(parsed.apiRevision) || 0,
+        bootToken: String(parsed.bootToken || '').trim(),
+        fromMeta: true,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  let clientBootAnchor = readClientBootMeta();
+  let lastServerInfoSnapshot = null;
+
   function buildBackendMismatchSignature(m) {
     if (!m) return '';
     const filesCount = Array.isArray(m.changedFiles) ? m.changedFiles.length : 0;
-    const reasonPart = m.kind === 'stale_backend' ? 'stale_backend' : m.reason || '';
-    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}|${m.appliedBranchTransition || ''}`;
+    const reasonPart =
+      m.kind === 'stale_backend' || m.kind === 'stale_frontend' ? m.kind : m.reason || '';
+    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}|${m.appliedBranchTransition || ''}|${m.startedGitSha || ''}|${m.diskGitSha || ''}`;
   }
 
   function markStaleBackendMismatch(reason = 'route_not_found') {
@@ -5415,6 +5557,8 @@
       kind: 'stale_backend',
       startedVersion: backendVersionMismatch?.startedVersion || '',
       diskVersion: backendVersionMismatch?.diskVersion || '',
+      startedGitSha: backendVersionMismatch?.startedGitSha || '',
+      diskGitSha: backendVersionMismatch?.diskGitSha || '',
       reason: String(reason || 'route_not_found'),
       changedFiles: Array.isArray(backendVersionMismatch?.changedFiles)
         ? backendVersionMismatch.changedFiles
@@ -5480,10 +5624,43 @@
     const prevCodexCap = supportsCodexEngine();
 
     if (info) {
+      lastServerInfoSnapshot = info;
       const caps = Array.isArray(info.capabilities) ? info.capabilities : [];
       serverCapabilities = new Set(caps.map((c) => String(c || '').trim()).filter(Boolean));
       const rev = Number(info.apiRevision) || 0;
       const missingCaps = REQUIRED_UPDATE_CAPABILITIES.some((c) => !caps.includes(c));
+      const infoStartedVer = String(info.startedVersion || '').trim();
+      const infoDiskVer = String(info.diskVersion || '').trim();
+      const infoStartedSha = String(info.startedGitSha || '').trim();
+      const infoBootToken = String(info.bootToken || '').trim();
+      const diskShortSha = String(
+        data.currentShortSha ||
+          (typeof pluginUpdateState !== 'undefined' ? pluginUpdateState?.currentShortSha : '') ||
+          '',
+      ).trim();
+      const diskCurrentVer = String(
+        data.currentVersion ||
+          (typeof pluginUpdateState !== 'undefined' ? pluginUpdateState?.currentVersion : '') ||
+          '',
+      ).trim();
+
+      if (!clientBootAnchor) {
+        clientBootAnchor = {
+          startedVersion: infoStartedVer,
+          startedGitSha: infoStartedSha,
+          apiRevision: rev,
+          bootToken: infoBootToken,
+          fromMeta: false,
+        };
+      } else if (
+        !clientBootAnchor.startedGitSha &&
+        infoStartedSha &&
+        (!clientBootAnchor.bootToken || !infoBootToken || clientBootAnchor.bootToken === infoBootToken)
+      ) {
+        // Same backend process finished its non-blocking git rev-parse after serving index.html
+        clientBootAnchor.startedGitSha = infoStartedSha;
+      }
+
       const infoFiles = Array.isArray(info.changedFiles)
         ? info.changedFiles
         : Array.isArray(info.driftedFiles)
@@ -5495,12 +5672,75 @@
         info.appliedUpdate.previousBranch !== info.appliedUpdate.currentBranch
           ? `${info.appliedUpdate.previousBranch} -> ${info.appliedUpdate.currentBranch}`
           : '';
+
+      const anchorVersionChanged = Boolean(
+        clientBootAnchor.startedVersion &&
+          infoStartedVer &&
+          infoStartedVer !== clientBootAnchor.startedVersion,
+      );
+      const anchorShaChanged = Boolean(
+        clientBootAnchor.startedGitSha &&
+          infoStartedSha &&
+          !isSameGitShaPrefix(clientBootAnchor.startedGitSha, infoStartedSha),
+      );
+      const anchorDiskVersionChanged = Boolean(
+        !info.versionDrifted &&
+          clientBootAnchor.startedVersion &&
+          infoDiskVer &&
+          infoDiskVer !== clientBootAnchor.startedVersion,
+      );
+      const runtimeDiskShaMismatch = Boolean(
+        !info.versionDrifted &&
+          infoStartedSha &&
+          diskShortSha &&
+          !isSameGitShaPrefix(infoStartedSha, diskShortSha),
+      );
+      const bootDiskShaMismatch = Boolean(
+        !info.versionDrifted &&
+          clientBootAnchor.startedGitSha &&
+          diskShortSha &&
+          !isSameGitShaPrefix(clientBootAnchor.startedGitSha, diskShortSha),
+      );
+      const bootTokenChanged = Boolean(
+        clientBootAnchor.bootToken &&
+          infoBootToken &&
+          infoBootToken !== clientBootAnchor.bootToken,
+      );
+      const frontendStaleReason =
+        rev > EXPECTED_SERVER_API_REVISION
+          ? 'newer_backend_api'
+          : anchorVersionChanged || anchorShaChanged
+            ? bootTokenChanged
+              ? 'backend_restarted'
+              : 'frontend_boot_mismatch'
+            : anchorDiskVersionChanged
+              ? 'disk_version_ahead'
+              : runtimeDiskShaMismatch || bootDiskShaMismatch
+                ? 'git_sha_mismatch'
+                : '';
+
       if (rev < EXPECTED_SERVER_API_REVISION || missingCaps) {
         backendVersionMismatch = {
           kind: 'stale_backend',
-          startedVersion: String(info.startedVersion || ''),
-          diskVersion: String(info.diskVersion || ''),
+          startedVersion: infoStartedVer,
+          diskVersion: infoDiskVer,
+          startedGitSha: infoStartedSha,
+          diskGitSha: diskShortSha,
           reason: 'missing_capabilities',
+          changedFiles: infoFiles.slice(0, 20),
+          driftSummary: String(info.driftSummary || ''),
+          diskFingerprint: String(info.diskFingerprint || ''),
+          appliedBranchTransition,
+        };
+      } else if (frontendStaleReason) {
+        backendVersionMismatch = {
+          kind: 'stale_frontend',
+          startedVersion: clientBootAnchor.startedVersion || infoStartedVer,
+          diskVersion: diskCurrentVer || infoDiskVer || infoStartedVer,
+          startedGitSha: clientBootAnchor.startedGitSha || infoStartedSha,
+          diskGitSha: diskShortSha || infoStartedSha,
+          apiRevision: rev,
+          reason: frontendStaleReason,
           changedFiles: infoFiles.slice(0, 20),
           driftSummary: String(info.driftSummary || ''),
           diskFingerprint: String(info.diskFingerprint || ''),
@@ -5509,8 +5749,10 @@
       } else if (info.versionDrifted) {
         backendVersionMismatch = {
           kind: 'version_drifted',
-          startedVersion: String(info.startedVersion || ''),
-          diskVersion: String(info.diskVersion || ''),
+          startedVersion: infoStartedVer,
+          diskVersion: infoDiskVer,
+          startedGitSha: infoStartedSha,
+          diskGitSha: diskShortSha,
           reason: String(info.driftReason || 'version_drifted'),
           changedFiles: infoFiles.slice(0, 20),
           driftSummary: String(info.driftSummary || ''),
@@ -15215,7 +15457,9 @@
     return {
       appliedVer,
       mismatch,
-      isAppliedOnly: Boolean(appliedVer && mismatch?.kind !== 'stale_backend'),
+      isAppliedOnly: Boolean(
+        appliedVer && mismatch?.kind !== 'stale_backend' && mismatch?.kind !== 'stale_frontend',
+      ),
       key: `${appliedVer}::${mismatchKey}`,
     };
   }
@@ -15366,21 +15610,58 @@
     const valCur = document.getElementById('val-update-current');
     if (valCur) {
       const curPills = [];
-      if (st?.currentVersion) {
+      const srvInfo = typeof lastServerInfoSnapshot !== 'undefined' ? lastServerInfoSnapshot : null;
+      const bootAnchor = typeof clientBootAnchor !== 'undefined' ? clientBootAnchor : null;
+      const needsReload = Boolean(mismatch || pluginUpdateAppliedVersion);
+      const runningVer = String(
+        mismatch?.startedVersion || srvInfo?.startedVersion || bootAnchor?.startedVersion || '',
+      ).trim();
+      const diskVer = String(
+        st?.currentVersion ||
+          mismatch?.diskVersion ||
+          srvInfo?.diskVersion ||
+          pluginUpdateAppliedVersion ||
+          '',
+      ).trim();
+      const runningSha = String(
+        mismatch?.startedGitSha || srvInfo?.startedGitSha || bootAnchor?.startedGitSha || '',
+      ).trim();
+      const diskSha = String(st?.currentShortSha || mismatch?.diskGitSha || '').trim();
+      const sameSha =
+        !runningSha ||
+        !diskSha ||
+        (typeof isSameGitShaPrefix === 'function'
+          ? isSameGitShaPrefix(runningSha, diskSha)
+          : runningSha.toLowerCase().startsWith(diskSha.toLowerCase()) ||
+            diskSha.toLowerCase().startsWith(runningSha.toLowerCase()));
+
+      if (needsReload && runningVer && diskVer && runningVer !== diskVer) {
+        curPills.push(
+          `<span class="update-pill warn">v${esc(runningVer)} -> v${esc(diskVer)}</span>`,
+        );
+      } else if (st?.currentVersion) {
         curPills.push(`<span class="update-pill">v${esc(st.currentVersion)}</span>`);
-      } else if (mismatch?.startedVersion) {
-        curPills.push(`<span class="update-pill">v${esc(mismatch.startedVersion)}</span>`);
+      } else if (runningVer || diskVer) {
+        curPills.push(`<span class="update-pill">v${esc(runningVer || diskVer)}</span>`);
       }
       if (st) {
         if (isGit) {
           const branchLabel = st.currentBranch || t.updateBranchDetached;
           curPills.push(`<span class="update-pill">${esc(branchLabel)}</span>`);
-          if (st.currentShortSha) {
+          if (needsReload && runningSha && diskSha && !sameSha) {
+            curPills.push(
+              `<span class="update-pill warn">${esc(runningSha)} -> ${esc(diskSha)}</span>`,
+            );
+          } else if (st.currentShortSha) {
             curPills.push(`<span class="update-pill">${esc(st.currentShortSha)}</span>`);
           }
         } else {
           curPills.push(`<span class="update-pill">${esc(t.updateInstallRelease)}</span>`);
         }
+      } else if (needsReload && runningSha && diskSha && !sameSha) {
+        curPills.push(
+          `<span class="update-pill warn">${esc(runningSha)} -> ${esc(diskSha)}</span>`,
+        );
       }
       valCur.innerHTML = curPills.join('');
     }
@@ -15456,7 +15737,11 @@
     }
 
     if (elUpdateReloadBanner) {
-      if (pluginUpdateAppliedVersion && mismatch?.kind !== 'stale_backend') {
+      if (
+        pluginUpdateAppliedVersion &&
+        mismatch?.kind !== 'stale_backend' &&
+        mismatch?.kind !== 'stale_frontend'
+      ) {
         elUpdateReloadBanner.hidden = false;
         elUpdateReloadBanner.classList.remove('warn');
         elUpdateReloadBanner.textContent = t.updateReloadBanner(pluginUpdateAppliedVersion);
@@ -15529,8 +15814,10 @@
         { timeoutMs: API_READ_TIMEOUT_MS },
       );
       if (data?.locale) applyLocale(data.locale);
-      inspectServerInfo(data, { expectServerInfo: true });
-      if (data && typeof data === 'object' && ('currentVersion' in data || 'hasUpdate' in data)) {
+      const hasUpdatePayload = Boolean(
+        data && typeof data === 'object' && ('currentVersion' in data || 'hasUpdate' in data),
+      );
+      if (hasUpdatePayload) {
         const prevCheckedAt = pluginUpdateState?.checkedAt || '';
         pluginUpdateState = data;
         if (data.ok === false && data.error) {
@@ -15538,6 +15825,9 @@
         } else if (!bg || (data.checkedAt && data.checkedAt !== prevCheckedAt)) {
           updateCardError = '';
         }
+      }
+      inspectServerInfo(data, { expectServerInfo: true });
+      if (hasUpdatePayload) {
         syncSettingsUpdateDot();
         if (settingsScreenOpen) renderUpdateCard();
         if (data.checking && retryCount < 3) {
@@ -15581,6 +15871,8 @@
         setUpdateCardNotice(res.error || t.updateToastCheckErr, 'err');
       } else if (res?.hasUpdate) {
         setUpdateCardNotice(t.updateToastAvailable(res.targetVersion || ''), 'ok', 3600);
+      } else if (backendVersionMismatch || pluginUpdateAppliedVersion) {
+        setUpdateCardNotice(t.updateToastReloadRequired, 'warn', 4200);
       } else {
         setUpdateCardNotice(t.updateToastUpToDate, 'ok', 2800);
       }
@@ -15693,7 +15985,7 @@
   if (boardDriftDomInit.detailsBtn) {
     boardDriftDomInit.detailsBtn.addEventListener('click', () => {
       if (typeof openSettingsScreen === 'function') openSettingsScreen();
-      elUpdateCard?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+      elUpdateCard?.scrollIntoView?.({ block: 'end', behavior: 'smooth' });
     });
   }
 
