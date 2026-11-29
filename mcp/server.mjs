@@ -21,7 +21,7 @@ resolveLsEndpoint();
 
 const SERVER_INFO = {
   name: 'project-threads-coordinator',
-  version: '1.2.0',
+  version: '1.2.1',
 };
 
 const TOOLS = [
