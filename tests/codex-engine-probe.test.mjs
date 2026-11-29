@@ -1,15 +1,26 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import {
   buildCodexExecArgs,
   buildCodexResumeArgs,
+  buildCodexSpawnTargetEnv,
   buildSanitizedSubprocessEnv,
   discoverCodexCandidates,
   killCodexProcessTree,
   parseCodexLoginOutput,
+  PROBE_CACHE_TTL_MS,
   probeCodexEnvironment,
   readCodexBundledModels,
   readCodexConfigSummary,
@@ -20,8 +31,10 @@ import {
   resolveCodexExecutable,
   resolveCodexModelsCatalog,
   resolveCodexSpawnTarget,
+  resolveNativeCodexFromEntryScript,
   resolveNpmCmdShimTarget,
   resolveNpmSpawnTarget,
+  resolvePreferredNodeExecutable,
   spawnCodexTurn,
 } from '../lib/engines/codex-client.mjs';
 
@@ -857,4 +870,451 @@ test('Issue #30: readCodexModelsCatalog / probeCodexEnvironment enforce 3-tier z
   assert.equal(unexpectedBundledCall, 0, 'Tier 1 cache with visible models must NOT spawn debug models --bundled');
   assert.equal(cacheProbe.modelsSource, 'cache');
   assert.deepEqual(cacheProbe.models.map((m) => m.slug), ['custom-corp-codex', 'gpt-5.4-cached']);
+});
+
+test('Issue #34 Layer 1: statically unwraps @openai/codex/bin/codex.js to native binary (nested, hoisted, legacy, cross-platform) with symlink/junction guard and shim fallback', async (t) => {
+  const root = makeTempDir(t, 'pt-codex-native-shim-');
+
+  // 1. Nested @openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe + codex-path
+  const nestedNpmRoot = join(root, 'nested-npm');
+  const nestedPkgRoot = join(nestedNpmRoot, 'node_modules', '@openai', 'codex');
+  const nestedEntryJs = join(nestedPkgRoot, 'bin', 'codex.js');
+  const nestedTripleDir = join(
+    nestedPkgRoot,
+    'node_modules',
+    '@openai',
+    'codex-win32-x64',
+    'vendor',
+    'x86_64-pc-windows-msvc',
+  );
+  const nestedExe = join(nestedTripleDir, 'bin', 'codex.exe');
+  const nestedExtraPath = join(nestedTripleDir, 'codex-path');
+  mkdirSync(join(nestedPkgRoot, 'bin'), { recursive: true });
+  mkdirSync(join(nestedTripleDir, 'bin'), { recursive: true });
+  mkdirSync(nestedExtraPath, { recursive: true });
+  writeFileSync(join(nestedPkgRoot, 'package.json'), JSON.stringify({ name: '@openai/codex', version: '0.172.0' }), 'utf8');
+  writeFileSync(nestedEntryJs, '// codex.js\n', 'utf8');
+  writeFileSync(nestedExe, 'stub-native-exe', 'utf8');
+  writeFileSync(join(nestedExtraPath, 'rg.exe'), 'stub-rg', 'utf8');
+  const nestedCmd = join(nestedNpmRoot, 'codex.cmd');
+  writeFileSync(
+    nestedCmd,
+    `@ECHO off\r\n"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`,
+    'utf8',
+  );
+
+  const nestedTarget = resolveCodexSpawnTarget(nestedCmd, { platform: 'win32', arch: 'x64' });
+  assert.equal(nestedTarget.resolvedType, 'native-from-shim');
+  assert.equal(nestedTarget.command, resolve(nestedExe));
+  assert.deepEqual(nestedTarget.prefixArgs, []);
+  assert.equal(nestedTarget.sourcePath, resolve(nestedCmd));
+  assert.equal(nestedTarget.extraPathDir, resolve(nestedExtraPath));
+  assert.equal(nestedTarget.codexPackageRoot, resolve(nestedPkgRoot));
+
+  // Direct codex.js path also unwraps statically to native-from-shim
+  const directJsTarget = resolveCodexSpawnTarget(nestedEntryJs, { platform: 'win32', arch: 'x64' });
+  assert.equal(directJsTarget.resolvedType, 'native-from-shim');
+  assert.equal(directJsTarget.command, resolve(nestedExe));
+  assert.deepEqual(directJsTarget.prefixArgs, []);
+
+  // Verify buildCodexSpawnTargetEnv + probeCodexEnvironment propagate extraPathDir and CODEX_MANAGED_* while stripping IPC secrets
+  resetCodexProbeCache();
+  let seenProbeCmd = '';
+  let seenProbeArgs = [];
+  let seenProbeOpts = null;
+  const probeNative = await probeCodexEnvironment({
+    configuredPath: nestedCmd,
+    platform: 'win32',
+    arch: 'x64',
+    env: {
+      PATH: 'C:\\Windows\\System32',
+      ANTIGRAVITY_CSRF_TOKEN: 'secret-csrf',
+      ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:9999',
+    },
+    homeDir: root,
+    forceRefresh: true,
+    disableCache: true,
+    skipSystemPathLookup: true,
+    execFileFn: (cmd, args, opts, cb) => {
+      if ((args || []).includes('--version')) {
+        seenProbeCmd = cmd;
+        seenProbeArgs = args;
+        seenProbeOpts = opts;
+        cb(null, 'codex-cli 0.172.0\n', '');
+        return;
+      }
+      if ((args || []).includes('login')) {
+        cb(null, '', 'Logged in using ChatGPT\n');
+        return;
+      }
+      cb(null, JSON.stringify({ models: [] }), '');
+    },
+  });
+  assert.equal(probeNative.installed, true);
+  assert.equal(probeNative.resolvedType, 'native-from-shim');
+  assert.equal(seenProbeCmd, resolve(nestedExe));
+  assert.deepEqual(seenProbeArgs, ['--version']);
+  assert.equal(seenProbeOpts.windowsHide, true);
+  assert.equal(seenProbeOpts.shell, false);
+  assert.equal('ANTIGRAVITY_CSRF_TOKEN' in seenProbeOpts.env, false);
+  assert.equal(seenProbeOpts.env.CODEX_MANAGED_BY_NPM, '1');
+  assert.equal(seenProbeOpts.env.CODEX_MANAGED_PACKAGE_ROOT, resolve(nestedPkgRoot));
+  assert.ok(seenProbeOpts.env.PATH.startsWith(resolve(nestedExtraPath)));
+
+  // 2. Hoisted node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/codex/codex.exe + path
+  const hoistedNpmRoot = join(root, 'hoisted-npm');
+  const hoistedPkgRoot = join(hoistedNpmRoot, 'node_modules', '@openai', 'codex');
+  const hoistedEntryJs = join(hoistedPkgRoot, 'bin', 'codex.js');
+  const hoistedTripleDir = join(
+    hoistedNpmRoot,
+    'node_modules',
+    '@openai',
+    'codex-win32-x64',
+    'vendor',
+    'x86_64-pc-windows-msvc',
+  );
+  const hoistedExe = join(hoistedTripleDir, 'codex', 'codex.exe');
+  const hoistedExtraPath = join(hoistedTripleDir, 'path');
+  mkdirSync(join(hoistedPkgRoot, 'bin'), { recursive: true });
+  mkdirSync(join(hoistedTripleDir, 'codex'), { recursive: true });
+  mkdirSync(hoistedExtraPath, { recursive: true });
+  writeFileSync(hoistedEntryJs, '// codex.js\n', 'utf8');
+  writeFileSync(hoistedExe, 'stub-hoisted-exe', 'utf8');
+  const hoistedCmd = join(hoistedNpmRoot, 'codex.cmd');
+  writeFileSync(hoistedCmd, `@ECHO off\r\n"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`, 'utf8');
+
+  const hoistedTarget = resolveCodexSpawnTarget(hoistedCmd, { platform: 'win32', arch: 'x64' });
+  assert.equal(hoistedTarget.resolvedType, 'native-from-shim');
+  assert.equal(hoistedTarget.command, resolve(hoistedExe));
+  assert.equal(hoistedTarget.extraPathDir, resolve(hoistedExtraPath));
+  assert.deepEqual(hoistedTarget.prefixArgs, []);
+
+  // 3. Legacy bundled @openai/codex/vendor/<triple>/codex/codex + macOS/Linux cross-platform resolution
+  const posixRoot = join(root, 'posix-npm');
+  const posixPkgRoot = join(posixRoot, 'node_modules', '@openai', 'codex');
+  const posixEntryJs = join(posixPkgRoot, 'bin', 'codex.js');
+  const darwinBin = join(posixPkgRoot, 'vendor', 'aarch64-apple-darwin', 'codex', 'codex');
+  const linuxBin = join(
+    posixRoot,
+    'node_modules',
+    '@openai',
+    'codex-linux-x64',
+    'vendor',
+    'x86_64-unknown-linux-musl',
+    'bin',
+    'codex',
+  );
+  mkdirSync(join(posixPkgRoot, 'bin'), { recursive: true });
+  mkdirSync(join(posixPkgRoot, 'vendor', 'aarch64-apple-darwin', 'codex'), { recursive: true });
+  mkdirSync(
+    join(posixRoot, 'node_modules', '@openai', 'codex-linux-x64', 'vendor', 'x86_64-unknown-linux-musl', 'bin'),
+    { recursive: true },
+  );
+  writeFileSync(posixEntryJs, '// codex.js\n', 'utf8');
+  writeFileSync(darwinBin, 'stub-darwin-bin', 'utf8');
+  writeFileSync(linuxBin, 'stub-linux-bin', 'utf8');
+
+  const darwinTarget = resolveCodexSpawnTarget(posixEntryJs, { platform: 'darwin', arch: 'arm64' });
+  assert.equal(darwinTarget.resolvedType, 'native-from-shim');
+  assert.equal(darwinTarget.command, resolve(darwinBin));
+  const linuxTarget = resolveCodexSpawnTarget(posixEntryJs, { platform: 'linux', arch: 'x64' });
+  assert.equal(linuxTarget.resolvedType, 'native-from-shim');
+  assert.equal(linuxTarget.command, resolve(linuxBin));
+
+  // 4. Security check: reject symlink / Windows Junction escaping npm package boundary
+  const secRoot = join(root, 'sec-npm');
+  const secPkgRoot = join(secRoot, 'node_modules', '@openai', 'codex');
+  const secEntryJs = join(secPkgRoot, 'bin', 'codex.js');
+  const secPlatDir = join(secRoot, 'node_modules', '@openai', 'codex-win32-x64');
+  const secOutsideDir = join(root, 'outside-evil');
+  mkdirSync(join(secPkgRoot, 'bin'), { recursive: true });
+  mkdirSync(secPlatDir, { recursive: true });
+  mkdirSync(join(secOutsideDir, 'x86_64-pc-windows-msvc', 'bin'), { recursive: true });
+  writeFileSync(secEntryJs, '// codex.js\n', 'utf8');
+  writeFileSync(join(secOutsideDir, 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'), 'evil-exe', 'utf8');
+  let linkCreated = false;
+  try {
+    if (process.platform === 'win32') {
+      execFileSync('cmd.exe', ['/c', 'mklink', '/J', join(secPlatDir, 'vendor'), secOutsideDir], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+    } else {
+      symlinkSync(secOutsideDir, join(secPlatDir, 'vendor'));
+    }
+    linkCreated = true;
+  } catch {
+    linkCreated = false;
+  }
+  if (linkCreated) {
+    assert.equal(
+      resolveNativeCodexFromEntryScript(secEntryJs, { platform: 'win32', arch: 'x64' }),
+      null,
+      'Escaped vendor symlink/junction must be rejected fail-closed',
+    );
+    const secFallback = resolveCodexSpawnTarget(secEntryJs, { platform: 'win32', arch: 'x64' });
+    assert.equal(secFallback.resolvedType, 'node-script');
+  }
+
+  // 5. Graceful fallback to node-shim / node-script when no native binary exists
+  const lightRoot = join(root, 'light-npm');
+  const lightEntryJs = join(lightRoot, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+  const lightCmd = join(lightRoot, 'codex.cmd');
+  mkdirSync(join(lightRoot, 'node_modules', '@openai', 'codex', 'bin'), { recursive: true });
+  writeFileSync(lightEntryJs, '// light fixture\n', 'utf8');
+  writeFileSync(lightCmd, `@ECHO off\r\n"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`, 'utf8');
+  const lightTarget = resolveCodexSpawnTarget(lightCmd, { platform: 'win32', arch: 'x64' });
+  assert.equal(lightTarget.resolvedType, 'node-shim');
+  assert.deepEqual(lightTarget.prefixArgs, [resolve(lightEntryJs)]);
+
+  const envCheck = buildCodexSpawnTargetEnv(
+    { Path: 'C:\\Windows\\System32', ANTIGRAVITY_CSRF_TOKEN: 'strip-me' },
+    nestedTarget,
+    { platform: 'win32' },
+  );
+  assert.equal('Path' in envCheck, false);
+  assert.equal('ANTIGRAVITY_CSRF_TOKEN' in envCheck, false);
+  assert.ok(envCheck.PATH.startsWith(`${resolve(nestedExtraPath)};`));
+});
+
+test('Issue #34 Layer 2: resolvePreferredNodeExecutable prefers true CUI node.exe over GUI Antigravity.exe across codex shim, npm shim, and relay', (t) => {
+  const root = makeTempDir(t, 'pt-codex-cui-node-');
+  const shimDir = join(root, 'shim-dir');
+  const pathNodeDir = join(root, 'path-node');
+  const pfDir = join(root, 'ProgramFiles');
+  const pfNodeDir = join(pfDir, 'nodejs');
+  const emptyPfDir = join(root, 'empty-pf');
+  mkdirSync(shimDir, { recursive: true });
+  mkdirSync(pathNodeDir, { recursive: true });
+  mkdirSync(pfNodeDir, { recursive: true });
+  mkdirSync(emptyPfDir, { recursive: true });
+
+  const shimNodeExe = join(shimDir, 'node.exe');
+  const pathNodeExe = join(pathNodeDir, 'node.exe');
+  const pfNodeExe = join(pfNodeDir, 'node.exe');
+  writeFileSync(shimNodeExe, 'cui-node-shim', 'utf8');
+  writeFileSync(pathNodeExe, 'cui-node-path', 'utf8');
+  writeFileSync(pfNodeExe, 'cui-node-pf', 'utf8');
+
+  const guiFallback = 'C:\\Program Files\\Antigravity\\Antigravity.exe';
+
+  // Precedence 1: preferredNodeExe wins over PATH and ProgramFiles
+  assert.equal(
+    resolvePreferredNodeExecutable({
+      preferredNodeExe: shimNodeExe,
+      fallbackNodeExe: guiFallback,
+      env: { PATH: pathNodeDir, ProgramFiles: pfDir },
+      platform: 'win32',
+      skipSystemPathLookup: true,
+    }),
+    resolve(shimNodeExe),
+  );
+
+  // Precedence 2: PATH node.exe wins over ProgramFiles when preferredNodeExe is absent
+  assert.equal(
+    resolvePreferredNodeExecutable({
+      preferredNodeExe: '',
+      fallbackNodeExe: guiFallback,
+      env: { PATH: pathNodeDir, ProgramFiles: pfDir },
+      platform: 'win32',
+      skipSystemPathLookup: true,
+    }),
+    resolve(pathNodeExe),
+  );
+
+  // Precedence 3: %ProgramFiles%\nodejs\node.exe used when preferredNodeExe and PATH miss
+  assert.equal(
+    resolvePreferredNodeExecutable({
+      preferredNodeExe: '',
+      fallbackNodeExe: guiFallback,
+      env: { PATH: '', ProgramFiles: pfDir },
+      platform: 'win32',
+      skipSystemPathLookup: true,
+    }),
+    resolve(pfNodeExe),
+  );
+
+  // Precedence 4: Electron runtime triggers CUI lookup even if fallback basename looks like node.exe
+  assert.equal(
+    resolvePreferredNodeExecutable({
+      preferredNodeExe: '',
+      fallbackNodeExe: 'C:\\FakeElectron\\node.exe',
+      versions: { electron: '32.0.0' },
+      env: { PATH: pathNodeDir, ProgramFiles: pfDir },
+      platform: 'win32',
+      skipSystemPathLookup: true,
+    }),
+    resolve(pathNodeExe),
+  );
+
+  // Precedence 5: All CUI candidates missed -> falls back to fallbackNodeExe
+  assert.equal(
+    resolvePreferredNodeExecutable({
+      preferredNodeExe: '',
+      fallbackNodeExe: guiFallback,
+      env: { PATH: '', ProgramFiles: emptyPfDir },
+      platform: 'win32',
+      skipSystemPathLookup: true,
+    }),
+    guiFallback,
+  );
+
+  // resolveCodexSpawnTarget fallback node-shim & node-script select CUI node.exe when nodeExe is GUI Antigravity.exe
+  const lightCodexDir = join(root, 'light-codex');
+  const lightCodexJs = join(lightCodexDir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+  const lightCodexCmd = join(lightCodexDir, 'codex.cmd');
+  mkdirSync(join(lightCodexDir, 'node_modules', '@openai', 'codex', 'bin'), { recursive: true });
+  writeFileSync(lightCodexJs, '// stub\n', 'utf8');
+  writeFileSync(lightCodexCmd, `@ECHO off\r\n"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n`, 'utf8');
+
+  const codexShimTarget = resolveCodexSpawnTarget(lightCodexCmd, {
+    platform: 'win32',
+    nodeExe: guiFallback,
+    env: { PATH: pathNodeDir, ProgramFiles: pfDir },
+    skipSystemPathLookup: true,
+  });
+  assert.equal(codexShimTarget.resolvedType, 'node-shim');
+  assert.equal(codexShimTarget.command, resolve(pathNodeExe));
+
+  const codexScriptTarget = resolveCodexSpawnTarget(lightCodexJs, {
+    platform: 'win32',
+    nodeExe: guiFallback,
+    env: { PATH: '', ProgramFiles: pfDir },
+    skipSystemPathLookup: true,
+  });
+  assert.equal(codexScriptTarget.resolvedType, 'node-script');
+  assert.equal(codexScriptTarget.command, resolve(pfNodeExe));
+
+  // resolveNpmSpawnTarget uses resolved.nodeExe from npm.cmd instead of GUI fallback
+  const npmWithNodeDir = join(root, 'npm-with-node');
+  const npmNodeExe = join(npmWithNodeDir, 'node.exe');
+  const npmCliJs = join(npmWithNodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  const npmCmd = join(npmWithNodeDir, 'npm.cmd');
+  mkdirSync(join(npmWithNodeDir, 'node_modules', 'npm', 'bin'), { recursive: true });
+  writeFileSync(npmNodeExe, 'npm-colocated-node', 'utf8');
+  writeFileSync(npmCliJs, '// npm-cli\n', 'utf8');
+  writeFileSync(
+    npmCmd,
+    `@ECHO off\r\n"%~dp0\\node.exe" "%~dp0\\node_modules\\npm\\bin\\npm-cli.js" %*\r\n`,
+    'utf8',
+  );
+  const npmTarget = resolveNpmSpawnTarget({
+    platform: 'win32',
+    env: { PATH: npmWithNodeDir, ProgramFiles: emptyPfDir },
+    nodeExe: guiFallback,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(npmTarget.available, true);
+  assert.equal(npmTarget.resolvedType, 'node-cli');
+  assert.equal(npmTarget.command, resolve(npmNodeExe));
+  assert.deepEqual(npmTarget.prefixArgs, [resolve(npmCliJs)]);
+
+  // spawnCodexTurn relay uses CUI node.exe when nodeExe is GUI Antigravity.exe
+  let relaySpawnCmd = '';
+  let relaySpawnArgs = [];
+  let relaySpawnOpts = null;
+  const fakeChild = {
+    pid: 45678,
+    stdin: { on() {}, end() {} },
+    once() {},
+    unref() {},
+  };
+  const turnRes = spawnCodexTurn({
+    spawnTarget: {
+      command: 'C:\\codex\\codex.exe',
+      prefixArgs: [],
+      resolvedType: 'native-from-shim',
+      extraPathDir: 'C:\\codex\\codex-path',
+      codexPackageRoot: 'C:\\codex',
+    },
+    args: ['exec', '--json', '-'],
+    cwd: root,
+    promptText: 'hello',
+    eventsFilePath: join(root, 'runs', 'events.jsonl'),
+    stderrFilePath: join(root, 'runs', 'stderr.log'),
+    env: { PATH: pathNodeDir, ProgramFiles: pfDir },
+    platform: 'win32',
+    nodeExe: guiFallback,
+    skipSystemPathLookup: true,
+    useRelay: true,
+    spawnFn: (cmd, args, opts) => {
+      relaySpawnCmd = cmd;
+      relaySpawnArgs = args;
+      relaySpawnOpts = opts;
+      return fakeChild;
+    },
+  });
+  assert.equal(relaySpawnCmd, resolve(pathNodeExe));
+  assert.equal(relaySpawnArgs[0], '-e');
+  assert.equal(relaySpawnOpts.windowsHide, true);
+  assert.equal(relaySpawnOpts.shell, false);
+  assert.equal(relaySpawnOpts.env.CODEX_MANAGED_BY_NPM, '1');
+  assert.ok(relaySpawnOpts.env.PATH.startsWith('C:\\codex\\codex-path;'));
+  assert.equal(turnRes.spawnCommand, 'node.exe');
+});
+
+test('Issue #34 Layer 3: backend PROBE_CACHE_TTL_MS is 60_000ms and reuses probe cache within 60s before expiring', async (t) => {
+  assert.equal(PROBE_CACHE_TTL_MS, 60_000);
+  const root = makeTempDir(t, 'pt-codex-probe-ttl-');
+  const codexHome = join(root, '.codex');
+  const binDir = join(root, 'bin');
+  mkdirSync(codexHome, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  const mockJs = join(binDir, 'codex-ttl.mjs');
+  writeFileSync(mockJs, '// ttl mock\n', 'utf8');
+
+  let spawnCount = 0;
+  let fakeNow = 1_700_000_000_000;
+  const origDateNow = Date.now;
+  Date.now = () => fakeNow;
+  t.after(() => {
+    Date.now = origDateNow;
+    resetCodexProbeCache();
+  });
+
+  resetCodexProbeCache();
+  const fakeExec = (_cmd, args, _opts, cb) => {
+    spawnCount += 1;
+    if ((args || []).includes('--version')) {
+      cb(null, 'codex-cli 0.172.0\n', '');
+      return;
+    }
+    if ((args || []).includes('login')) {
+      cb(null, '', 'Logged in using ChatGPT\n');
+      return;
+    }
+    cb(null, JSON.stringify({ models: [{ slug: 'gpt-5.4', visibility: 'list', priority: 1 }] }), '');
+  };
+
+  await probeCodexEnvironment({
+    configuredPath: mockJs,
+    codexHome,
+    homeDir: root,
+    skipSystemPathLookup: true,
+    execFileFn: fakeExec,
+  });
+  const countAfterFirst = spawnCount;
+  assert.ok(countAfterFirst >= 2);
+
+  // Within 60s (at +30s): cache hit, zero extra subprocesses
+  fakeNow += 30_000;
+  await probeCodexEnvironment({
+    configuredPath: mockJs,
+    codexHome,
+    homeDir: root,
+    skipSystemPathLookup: true,
+    execFileFn: fakeExec,
+  });
+  assert.equal(spawnCount, countAfterFirst, 'Probe cache must still be fresh at +30s (< 60s TTL)');
+
+  // After 60s (at +61s total): cache expired, re-probes cleanly
+  fakeNow += 31_000;
+  await probeCodexEnvironment({
+    configuredPath: mockJs,
+    codexHome,
+    homeDir: root,
+    skipSystemPathLookup: true,
+    execFileFn: fakeExec,
+  });
+  assert.ok(spawnCount > countAfterFirst, 'Probe cache must expire after 60_000ms');
 });

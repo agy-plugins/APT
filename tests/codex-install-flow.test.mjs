@@ -719,3 +719,50 @@ process.exit(0);
   assert.notEqual(probeOut.version, '6.6.6-spoof');
   assert.equal(probeOut.version, '0.99.2');
 });
+
+test('Issue #34: installCodexCli uses shim-colocated CUI node.exe via resolveNpmSpawnTarget when nodeExe is GUI Antigravity.exe', async (t) => {
+  const { tempRoot, homeDir, codexHome } = createTempEnv(t, 'pt-codex-gui-npm-');
+  const npmDir = join(tempRoot, 'nodejs-gui-test');
+  const npmCliJs = join(npmDir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  const npmNodeExe = join(npmDir, 'node.exe');
+  const npmCmd = join(npmDir, 'npm.cmd');
+  mkdirSync(join(npmDir, 'node_modules', 'npm', 'bin'), { recursive: true });
+  writeFileSync(npmNodeExe, 'cui-node-exe', 'utf8');
+  writeFileSync(npmCliJs, '// npm-cli\n', 'utf8');
+  writeFileSync(
+    npmCmd,
+    `@ECHO off\r\n"%~dp0\\node.exe" "%~dp0\\node_modules\\npm\\bin\\npm-cli.js" %*\r\n`,
+    'utf8',
+  );
+
+  const execCalls = [];
+  const res = await installCodexCli({
+    platform: 'win32',
+    nodeExe: 'C:\\Program Files\\Antigravity\\Antigravity.exe',
+    env: {
+      PATH: npmDir,
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      CODEX_HOME: codexHome,
+    },
+    homeDir,
+    skipSystemPathLookup: true,
+    execFileFn: (cmd, args, opts, cb) => {
+      execCalls.push({ cmd, args, windowsHide: opts?.windowsHide, shell: opts?.shell });
+      cb(null, '+ @openai/codex@0.172.0\n', '');
+    },
+    probeFn: async () => ({
+      ok: true,
+      installed: true,
+      version: '0.172.0',
+      loginStatus: { loggedIn: true },
+    }),
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(execCalls.length, 1);
+  assert.equal(execCalls[0].cmd, npmNodeExe);
+  assert.deepEqual(execCalls[0].args, [npmCliJs, ...CODEX_INSTALL_ARGS]);
+  assert.equal(execCalls[0].windowsHide, true);
+  assert.equal(execCalls[0].shell, false);
+});

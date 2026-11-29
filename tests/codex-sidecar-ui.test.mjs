@@ -2429,3 +2429,246 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   assert.match(traceHtml, /pt-trace-cmd/);
   assert.match(traceHtml, /--very-long-flag/);
 });
+
+test('Issue #34 Layer 3: loadCodexProbe caches for 60s, forces refresh on forceRefresh/save/install, and stays VM-slice safe without codexProbeLoadedAt', async () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const confirmBindStart = appJs.indexOf("elModalConfirm.addEventListener('click'");
+  const confirmBindEnd = appJs.indexOf('function handleChatInputKeydown', confirmBindStart);
+  assert.notEqual(confirmBindStart, -1);
+  assert.notEqual(confirmBindEnd, -1);
+
+  let fakeNow = 1_700_000_000_000;
+  const FakeDate = class extends Date {
+    constructor(...args) {
+      if (args.length === 0) super(fakeNow);
+      else super(...args);
+    }
+    static now() {
+      return fakeNow;
+    }
+  };
+
+  const runScenario = (includeLoadedAtVar) => {
+    const elements = new Map();
+    const getEl = (id) => {
+      if (!elements.has(id)) elements.set(id, makeFakeElement(id));
+      return elements.get(id);
+    };
+    const probeRequests = [];
+    let renderSettingsCalls = 0;
+    let populateDispatchCalls = 0;
+    let nextProbeVersion = 1;
+    let nextPostApiRes = async () => ({
+      ok: true,
+      effective: { codex: { binaryPath: 'C:/new/codex.cmd', worktreeSandboxMode: 'workspace-write' } },
+      settings: { codex: { binaryPath: 'C:/new/codex.cmd' } },
+      scopeKey: 'C:/repo',
+      serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+    });
+
+    const ctx = {
+      Date: FakeDate,
+      Math,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      Set,
+      Map,
+      JSON,
+      Promise,
+      Error,
+      RegExp,
+      URLSearchParams,
+      setTimeout,
+      clearTimeout,
+      document: { getElementById: (id) => getEl(id) },
+      API_READ_TIMEOUT_MS: 8000,
+      applyLocale: () => {},
+      inspectServerInfo: () => {},
+      flashToast: () => {},
+      flashCodexToast: () => {},
+      clearCodexToast: () => {},
+      syncHostConversationScope: async () => true,
+      buildScopePayload: (extra = {}) => ({ workspacePath: 'C:/repo', ...extra }),
+      populateDispatchModelSelect: () => {
+        populateDispatchCalls += 1;
+      },
+      renderSettingsScreen: () => {
+        renderSettingsCalls += 1;
+      },
+      renderCodexSettingsCard: () => {},
+      syncCodexSandboxButtons: () => {},
+      syncModalConfirmButton: () => {},
+      closePtModal: () => {
+        getEl('pt-modal-backdrop').hidden = true;
+      },
+      getCurrentEffectiveSettings: () => ({ codex: { binaryPath: 'C:/old/codex.cmd' } }),
+      isCodexThread: () => false,
+      renderModelMenu: () => {},
+      fetchJsonWithTimeout: async (url) => {
+        probeRequests.push(url);
+        const ver = `0.172.${nextProbeVersion++}`;
+        return {
+          data: {
+            ok: true,
+            installed: true,
+            version: ver,
+            loginStatus: { loggedIn: true },
+            models: [],
+            config: {},
+            locale: 'en',
+            serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+          },
+        };
+      },
+      postApi: async (postUrl, getUrl, payload) => nextPostApiRes(postUrl, payload),
+    };
+
+    vm.runInNewContext(
+      `
+      ${appJs.slice(i18nStart, i18nEnd)}
+      let curLocale = 'en';
+      const L = () => I18N[curLocale] || I18N.en;
+      let serverCapabilities = new Set(['codex_engine']);
+      let lastCodexProbe = null;
+      ${includeLoadedAtVar ? 'let codexProbeLoadedAt = 0;' : ''}
+      let codexProbeLoading = false;
+      let codexProbeInFlight = null;
+      let codexSaving = false;
+      let codexInstallInFlight = false;
+      let codexDirtyByUser = false;
+      let codexDraftSandbox = 'workspace-write';
+      let settingsScreenOpen = true;
+      let settingsScope = 'global';
+      let activeScopeKey = 'C:/repo';
+      let loadedSettingsData = { scopeKey: 'C:/repo', effective: { codex: { binaryPath: 'C:/old/codex.cmd' } } };
+      let modelMenuOpen = false;
+      let openThreadObj = null;
+      let activeModalCtx = null;
+
+      const elModalBackdrop = document.getElementById('pt-modal-backdrop');
+      const elModalTitle = document.getElementById('pt-modal-title');
+      const elModalThread = document.getElementById('pt-modal-thread');
+      const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+      const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+      const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
+      const elModalCodexCmd = document.getElementById('pt-modal-codex-cmd');
+      const elModalWarn = document.getElementById('pt-modal-warn');
+      const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
+      const elModalBranchRow = document.getElementById('pt-modal-branch-row');
+      const elModalForceRow = document.getElementById('pt-modal-force-row');
+      const elModalErr = document.getElementById('pt-modal-err');
+      const elModalConfirm = document.getElementById('pt-modal-confirm');
+      const elModalCancel = document.getElementById('pt-modal-cancel');
+      const elModalClose = document.getElementById('pt-modal-close');
+      const elModalRemoveWt = document.getElementById('pt-modal-remove-wt');
+      const elModalDelBranch = document.getElementById('pt-modal-del-branch');
+      const elModalForceWt = document.getElementById('pt-modal-force-wt');
+      const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
+      const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+      const elSetCodexBinary = document.getElementById('set-codex-binary');
+      const elBtnCodexSave = document.getElementById('btn-codex-save');
+      const elBtnCodexReset = document.getElementById('btn-codex-reset');
+      const elCodexSettingsErr = document.getElementById('codex-settings-err');
+
+      ${extractBalancedFn(appJs, 'supportsCodexEngine')}
+      ${extractBalancedFn(appJs, 'loadCodexProbe')}
+      ${extractBalancedFn(appJs, 'submitCodexSettingsSave')}
+      ${appJs.slice(confirmBindStart, confirmBindEnd)}
+
+      this.api = {
+        loadCodexProbe,
+        submitCodexSettingsSave,
+        getLastProbe: () => lastCodexProbe,
+        getLoadedAt: () => (typeof codexProbeLoadedAt !== 'undefined' ? codexProbeLoadedAt : -1),
+        setModalCodexInstall: () => {
+          activeModalCtx = { mode: 'codex_install', busy: false, triggerBtn: null };
+        },
+        clickModalConfirm: () => elModalConfirm.dispatchEvent('click'),
+      };
+      `,
+      ctx,
+    );
+    return {
+      ctx,
+      getEl,
+      probeRequests,
+      getRenderSettingsCalls: () => renderSettingsCalls,
+      getPopulateDispatchCalls: () => populateDispatchCalls,
+      setNextPostApiRes: (fn) => {
+        nextPostApiRes = fn;
+      },
+    };
+  };
+
+  // 1. VM slice compatibility without codexProbeLoadedAt declared
+  const compatVm = runScenario(false);
+  const compatRes = await compatVm.ctx.api.loadCodexProbe(false);
+  assert.equal(compatRes.version, '0.172.1');
+  assert.equal(compatVm.ctx.api.getLoadedAt(), -1);
+  assert.equal(compatVm.probeRequests.length, 1);
+
+  // 2. Full 60s frontend caching + forceRefresh + binaryPath save + codex_install penetration
+  const vmEnv = runScenario(true);
+  const p1 = await vmEnv.ctx.api.loadCodexProbe(false);
+  assert.equal(p1.version, '0.172.1');
+  assert.equal(vmEnv.probeRequests.length, 1);
+  assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
+
+  // Within 60s (+20s): reuses cache and redraws UI without fetching /api/codex_probe
+  fakeNow += 20_000;
+  const prevRenders = vmEnv.getRenderSettingsCalls();
+  const prevPopulates = vmEnv.getPopulateDispatchCalls();
+  const p2 = await vmEnv.ctx.api.loadCodexProbe(false);
+  assert.equal(p2.version, '0.172.1');
+  assert.equal(vmEnv.probeRequests.length, 1, 'Repeated loadCodexProbe(false) within 60s must reuse cache');
+  assert.equal(vmEnv.getRenderSettingsCalls(), prevRenders + 1);
+  assert.equal(vmEnv.getPopulateDispatchCalls(), prevPopulates + 1);
+
+  // Explicit forceRefresh=true within 60s penetrates cache and updates timestamp
+  fakeNow += 5_000;
+  const p3 = await vmEnv.ctx.api.loadCodexProbe(true);
+  assert.equal(p3.version, '0.172.2');
+  assert.equal(vmEnv.probeRequests.length, 2);
+  assert.equal(vmEnv.probeRequests[1], '/api/codex_probe?refresh=1');
+  assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
+
+  // After >= 60s (+61s): cache expires and fetches /api/codex_probe again
+  fakeNow += 61_000;
+  const p4 = await vmEnv.ctx.api.loadCodexProbe(false);
+  assert.equal(p4.version, '0.172.3');
+  assert.equal(vmEnv.probeRequests.length, 3);
+  assert.equal(vmEnv.probeRequests[2], '/api/codex_probe');
+  assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
+
+  // Saving changed Codex binaryPath triggers loadCodexProbe(true) & updates timestamp
+  fakeNow += 1_000;
+  vmEnv.getEl('set-codex-binary').value = 'C:/new/codex.cmd';
+  await vmEnv.ctx.api.submitCodexSettingsSave(false);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(vmEnv.probeRequests.length, 4);
+  assert.equal(vmEnv.probeRequests[3], '/api/codex_probe?refresh=1');
+  assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
+
+  // One-click install success triggers loadCodexProbe(true) & updates timestamp
+  fakeNow += 2_000;
+  vmEnv.setNextPostApiRes(async () => ({
+    ok: true,
+    action: 'codex_install',
+    npmAvailable: true,
+    installed: true,
+    needsLogin: false,
+    probe: { ok: true, installed: true, version: '0.172.4-pre', loginStatus: { loggedIn: true }, models: [] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+  }));
+  vmEnv.ctx.api.setModalCodexInstall();
+  await vmEnv.ctx.api.clickModalConfirm();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(vmEnv.probeRequests.length, 5);
+  assert.equal(vmEnv.probeRequests[4], '/api/codex_probe?refresh=1');
+  assert.equal(vmEnv.ctx.api.getLoadedAt(), fakeNow);
+});
