@@ -65,7 +65,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 1. **首次啟動跨程序原子無損遷移**：APT `v2.0.0` 首次啟動時，由 `lib/migration.mjs` 於父目錄加鎖（`.apt-state-migration.lock`），以嚴格唯讀方式完整備份 `~/.gemini/antigravity/project-threads/` 資料至 `~/.gemini/antigravity/apt/`，同步重寫 `registry.json` 中指向舊狀態目錄的 `codex-runs/` 與 `memories/` 路徑並校驗檔案數/大小/JSON 完整性，舊目錄保留為唯讀備份不刪不改。
 2. **原地升級與全新目錄升級相容**：
    - 於既有 `~/.gemini/config/plugins/project-threads` 目錄直接 `git pull` 原地升級完全相容，守衛識別為 `legacy_dir_inplace`，絕不誤報紅字衝突。
-   - 若另行新複製至 `~/.gemini/config/plugins/apt` 而舊目錄並存，看板頂欄、設定頁卡片及 MCP 工具回應會自動發出重複去重衝突提醒，並提供可複製的一鍵手動清理指令（外掛永不自動刪除任何目錄）。
+   - 若另行新複製至 `~/.gemini/config/plugins/apt` 而舊目錄並存，看板頂欄、設定頁卡片及 MCP 工具回應會自動發出去重衝突提醒，並提供可複製的一鍵手動清理指令（外掛永不自動刪除任何目錄）。
 3. **存量總控無縫過渡**：遷移前已綁定的老總控會話會在下次對話時一次性收到 `[APT v2.0 Migration Notice]`（提示已更名為 `apt_coordinator`），並於看板執行緒頁展示可「切換總控」或「永久關閉」的過渡引導卡片。
 
 </details>
