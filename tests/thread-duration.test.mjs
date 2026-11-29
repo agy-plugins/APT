@@ -17,6 +17,8 @@ import vm from 'node:vm';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   archiveThread,
+  cancelThread,
+  getThreadMessages,
   loadRegistry,
   normalizeKey,
   resetStorePerfCaches,
@@ -75,7 +77,7 @@ function extractI18nSource(sourceLf) {
   throw new Error('Could not find closing brace for I18N');
 }
 
-function loadUiDurationHelpers({ domById = new Map() } = {}) {
+function loadUiDurationHelpers({ domById = new Map(), docExtra = null } = {}) {
   const appSource = readFileSync(APP_JS_PATH, 'utf8').replace(/\r\n/g, '\n');
   const cssSource = readFileSync(CSS_PATH, 'utf8').replace(/\r\n/g, '\n');
 
@@ -98,6 +100,12 @@ function loadUiDurationHelpers({ domById = new Map() } = {}) {
     .map((name) => extractFunctionSource(appSource, name))
     .join('\n\n');
 
+  const docObj = {
+    hidden: false,
+    getElementById: (id) => domById.get(id) || null,
+    ...(docExtra && typeof docExtra === 'object' ? docExtra : {}),
+  };
+
   const sandbox = {
     Math,
     Number,
@@ -108,9 +116,7 @@ function loadUiDurationHelpers({ domById = new Map() } = {}) {
     Date,
     Map,
     Set,
-    document: {
-      getElementById: (id) => domById.get(id) || null,
-    },
+    document: docObj,
   };
 
   vm.runInNewContext(
@@ -152,6 +158,7 @@ function loadUiDurationHelpers({ domById = new Map() } = {}) {
   return {
     appSource,
     cssSource,
+    document: docObj,
     ...sandbox.api,
   };
 }
@@ -220,19 +227,22 @@ function writeTranscriptFile(convId, steps, { corruptFull = false } = {}) {
   return txPath;
 }
 
-function startMockLsServer(t, { convStateById = new Map() } = {}) {
+function startMockLsServer(t, { convStateById = new Map(), onGetConversation = null } = {}) {
   let lsRequestCount = 0;
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => {
       body += c;
     });
-    req.on('end', () => {
+    req.on('end', async () => {
       lsRequestCount += 1;
       const payload = body ? JSON.parse(body) : {};
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/product.v1.ConversationService/GetConversation') {
         const cid = String(payload.conversationId || '');
+        if (typeof onGetConversation === 'function') {
+          await onGetConversation(cid, payload);
+        }
         const st = convStateById.get(cid) || {
           runState: 'RUN_STATE_IDLE',
           archived: false,
@@ -266,6 +276,10 @@ function startMockLsServer(t, { convStateById = new Map() } = {}) {
       }
       if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData') {
         res.end(JSON.stringify({ clientModelConfigs: [] }));
+        return;
+      }
+      if (req.url === '/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation') {
+        res.end(JSON.stringify({}));
         return;
       }
       res.statusCode = 404;
@@ -922,4 +936,432 @@ test('renderO2ThreadCard & renderThreadUsageRow: with/without usage, 3-locale I1
   assert.equal(storeSource.includes('\r\n'), false, 'lib/store.mjs must strictly use LF');
   assert.equal(transcriptSource.includes('\u00b7'), false, 'lib/transcript.mjs must contain zero U+00B7');
   assert.equal(storeSource.includes('\u00b7'), false, 'lib/store.mjs must contain zero U+00B7');
+});
+
+test('[P2-2] extractTranscriptDuration: multi-turn missing timestamp on latest active turn uses pendingTurnStartedAt or conservatively sets currentTurnMs=0 without leaking idle gap', (t) => {
+  setupIsolatedEnv(t, 'pt-dur-p2-2-');
+  const baseMs = Date.parse('2026-11-29T05:00:00.000Z');
+  const iso = (sec) => new Date(baseMs + sec * 1000).toISOString();
+
+  const convId = 'conv-p2-2-missing-turn-ts';
+  // Turn 1: 0s -> 45s (45s active). 2 hours later, Turn 2 USER_INPUT has no timestamp.
+  writeTranscriptFile(convId, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Turn 1', created_at: iso(0) },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Done 1', tool_calls: [], created_at: iso(45) },
+    { step_index: 2, type: 'USER_INPUT', content: 'Turn 2 without timestamp' },
+  ]);
+
+  // Without pendingTurnStartedAt: must NOT fall back to Turn 1 lastStepMs (iso(45)) and leak 2h idle
+  const conservative = extractTranscriptDuration(convId, {
+    isRunning: true,
+    nowMs: baseMs + 7245 * 1000,
+  });
+  assert.deepEqual(conservative, {
+    totalMs: 45_000,
+    completedMs: 45_000,
+    currentTurnMs: 0,
+    activeRunStartedAt: null,
+    turns: 2,
+    source: 'transcript',
+  });
+
+  // With valid pendingTurnStartedAt: recovers Turn 2 startMs without duplicating turns count
+  const rescued = extractTranscriptDuration(convId, {
+    isRunning: true,
+    pendingTurnStartedAt: iso(7200),
+    nowMs: baseMs + 7225 * 1000,
+  });
+  assert.deepEqual(rescued, {
+    totalMs: 70_000,
+    completedMs: 45_000,
+    currentTurnMs: 25_000,
+    activeRunStartedAt: baseMs + 7200 * 1000,
+    turns: 2,
+    source: 'transcript',
+  });
+});
+
+test('[P2-1] refreshLiveThreadDurations short-circuits on document.hidden and skips DOM traversal when idle/archived unless stale .is-running exists', () => {
+  let getByIdCalls = 0;
+  let selectorAllDurationCalls = 0;
+  let selectorAllStaleCalls = 0;
+  let staleDomPresent = false;
+  let toggleCalls = [];
+
+  const valEl = { textContent: '10s' };
+  const classes = new Set(['o2-usage-item', 'o2-usage-duration']);
+  const durEl = {
+    title: '',
+    classList: {
+      toggle: (cls, force) => {
+        toggleCalls.push([cls, force]);
+        if (force) classes.add(cls);
+        else classes.delete(cls);
+      },
+      contains: (cls) => classes.has(cls),
+    },
+    getAttribute: (attr) => (attr === 'data-duration-thread' ? 'thr-idle-1' : ''),
+    querySelector: (sel) => (sel === '.o2-usage-val' ? valEl : null),
+  };
+  const cardsEl = {
+    querySelector: (sel) => {
+      if (sel === '.o2-usage-duration.is-running') {
+        selectorAllStaleCalls += 1;
+        return staleDomPresent ? durEl : null;
+      }
+      return null;
+    },
+    querySelectorAll: (sel) => {
+      if (sel === '.o2-usage-duration[data-duration-thread]') {
+        selectorAllDurationCalls += 1;
+        return [durEl];
+      }
+      return [];
+    },
+  };
+  const docObj = {
+    hidden: true,
+    getElementById: (id) => {
+      getByIdCalls += 1;
+      return id === 'threads-cards' ? cardsEl : null;
+    },
+  };
+
+  const { setLastSnap, refreshLiveThreadDurations, document: vmDoc } = loadUiDurationHelpers({
+    docExtra: docObj,
+  });
+
+  const startMs = Date.parse('2026-11-29T06:00:00.000Z');
+  setLastSnap({
+    threads: [
+      {
+        threadId: 'thr-idle-1',
+        bucket: 'idle',
+        runState: 'RUN_STATE_IDLE',
+        createdAt: '2026-11-29T06:00:00.000Z',
+        duration: {
+          totalMs: 10_000,
+          completedMs: 10_000,
+          currentTurnMs: 10_000,
+          activeRunStartedAt: null,
+          turns: 1,
+        },
+      },
+    ],
+  });
+
+  // 1. document.hidden === true -> immediate early return (never touches DOM)
+  refreshLiveThreadDurations(startMs + 20_000);
+  assert.equal(getByIdCalls, 0);
+  assert.equal(selectorAllDurationCalls, 0);
+
+  // 2. Visible document, no running thread, no stale .is-running -> skips full traversal
+  vmDoc.hidden = false;
+  staleDomPresent = false;
+  refreshLiveThreadDurations(startMs + 20_000);
+  assert.equal(getByIdCalls, 1);
+  assert.equal(selectorAllStaleCalls, 1);
+  assert.equal(selectorAllDurationCalls, 0);
+
+  // 3. Visible document, no running thread, stale .is-running present -> clears stale class
+  staleDomPresent = true;
+  classes.add('is-running');
+  refreshLiveThreadDurations(startMs + 20_000);
+  assert.equal(selectorAllDurationCalls, 1);
+  assert.equal(classes.has('is-running'), false);
+  assert.deepEqual(toggleCalls, [['is-running', false]]);
+});
+
+test('[P1-1] native sidebar archive freezes duration and concurrent archive/cancel/restart races never overwrite duration across syncThreads & getThreadMessages', async (t) => {
+  const { tempRoot } = setupIsolatedEnv(t, 'pt-dur-p1-1-');
+  const repoDir = join(tempRoot, 'repo-p1-1');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+
+  const baseMs = Date.parse('2026-11-29T07:00:00.000Z');
+  const iso = (sec) => new Date(baseMs + sec * 1000).toISOString();
+
+  // Case A: Native sidebar archive (LS annotations.archived: true on active running thread)
+  const nativeConvId = 'conv-native-archive-1';
+  writeTranscriptFile(nativeConvId, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Turn 1', created_at: iso(0) },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Done 1', tool_calls: [], created_at: iso(40) },
+  ]);
+
+  // Case B: Concurrent archiveThread() during in-flight syncThreads()
+  const raceArchConvId = 'conv-race-archive-2';
+  writeTranscriptFile(raceArchConvId, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Turn 1', created_at: iso(0) },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Done 1', tool_calls: [], created_at: iso(60) },
+  ]);
+
+  // Case C: Concurrent cancelThread() during in-flight syncThreads()
+  const raceCancelConvId = 'conv-race-cancel-3';
+  writeTranscriptFile(raceCancelConvId, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Working', created_at: iso(0) },
+  ]);
+
+  // Case D: Concurrent restart (follow-up) during in-flight syncThreads()
+  const raceRestartConvId = 'conv-race-restart-4';
+  writeTranscriptFile(raceRestartConvId, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Old turn', created_at: iso(0) },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Old done', tool_calls: [], created_at: iso(30) },
+  ]);
+
+  // Case E: Concurrent archiveThread() during in-flight getThreadMessages()
+  const raceMsgConvId = 'conv-race-msg-archive-5';
+  writeTranscriptFile(raceMsgConvId, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Msg turn', created_at: iso(0) },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Msg done', tool_calls: [], created_at: iso(55) },
+  ]);
+
+  const convStateById = new Map([
+    [nativeConvId, { runState: 'RUN_STATE_RUNNING', archived: true, updateTime: iso(40) }],
+    [raceArchConvId, { runState: 'RUN_STATE_RUNNING', archived: false, updateTime: iso(60) }],
+    [raceCancelConvId, { runState: 'RUN_STATE_RUNNING', archived: false, updateTime: iso(50) }],
+    [raceRestartConvId, { runState: 'RUN_STATE_IDLE', archived: false, updateTime: iso(30) }],
+    [raceMsgConvId, { runState: 'RUN_STATE_RUNNING', archived: false, updateTime: iso(55) }],
+  ]);
+
+  let enableRaceHooks = false;
+  let didTriggerArchRace = false;
+  let didTriggerCancelRace = false;
+  let didTriggerRestartRace = false;
+  let didTriggerMsgRace = false;
+  const restartStartMs = baseMs + 500_000;
+
+  await startMockLsServer(t, {
+    convStateById,
+    onGetConversation: async (cid) => {
+      if (!enableRaceHooks) return;
+      if (cid === raceArchConvId && !didTriggerArchRace) {
+        didTriggerArchRace = true;
+        await archiveThread('thr-race-arch', {
+          workspacePath: repoDir,
+          removeWorktree: false,
+        });
+      } else if (cid === raceCancelConvId && !didTriggerCancelRace) {
+        didTriggerCancelRace = true;
+        await cancelThread({
+          threadId: 'thr-race-cancel',
+          workspacePath: repoDir,
+          killBackgroundTasks: true,
+        });
+      } else if (cid === raceRestartConvId && !didTriggerRestartRace) {
+        didTriggerRestartRace = true;
+        const freshReg = loadRegistry();
+        const rt = freshReg.threads['thr-race-restart'];
+        rt.runState = 'RUN_STATE_RUNNING';
+        rt.bucket = 'working';
+        rt.updatedAt = iso(500);
+        rt.duration = {
+          totalMs: 30_000,
+          completedMs: 30_000,
+          currentTurnMs: 0,
+          activeRunStartedAt: restartStartMs,
+          turns: 2,
+          source: 'fallback',
+        };
+        saveRegistry(freshReg);
+      } else if (cid === raceMsgConvId && !didTriggerMsgRace) {
+        didTriggerMsgRace = true;
+        await archiveThread('thr-race-msg', {
+          workspacePath: repoDir,
+          removeWorktree: false,
+        });
+      }
+    },
+  });
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    conversationId: 'coord-p1-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+  };
+  reg.threads['thr-native-arch'] = {
+    threadId: 'thr-native-arch',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: nativeConvId,
+    coordinatorId: 'coord-p1-1',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    title: 'Native archived',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: iso(0),
+    updatedAt: iso(20),
+    duration: {
+      totalMs: 20_000,
+      completedMs: 0,
+      currentTurnMs: 20_000,
+      activeRunStartedAt: baseMs,
+      turns: 1,
+      source: 'transcript',
+    },
+  };
+  reg.threads['thr-race-arch'] = {
+    threadId: 'thr-race-arch',
+    projectSeq: 2,
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: raceArchConvId,
+    coordinatorId: 'coord-p1-1',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    title: 'Race archive',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: iso(0),
+    updatedAt: iso(60),
+    duration: {
+      totalMs: 60_000,
+      completedMs: 0,
+      currentTurnMs: 60_000,
+      activeRunStartedAt: baseMs,
+      turns: 1,
+      source: 'transcript',
+    },
+  };
+  reg.threads['thr-race-cancel'] = {
+    threadId: 'thr-race-cancel',
+    projectSeq: 3,
+    localId: 'thr-003',
+    displayId: 'thr-003',
+    conversationId: raceCancelConvId,
+    coordinatorId: 'coord-p1-1',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    title: 'Race cancel',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: iso(0),
+    updatedAt: iso(10),
+    duration: {
+      totalMs: 10_000,
+      completedMs: 0,
+      currentTurnMs: 10_000,
+      activeRunStartedAt: baseMs,
+      turns: 1,
+      source: 'transcript',
+    },
+  };
+  reg.threads['thr-race-restart'] = {
+    threadId: 'thr-race-restart',
+    projectSeq: 4,
+    localId: 'thr-004',
+    displayId: 'thr-004',
+    conversationId: raceRestartConvId,
+    coordinatorId: 'coord-p1-1',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    title: 'Race restart',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: iso(0),
+    updatedAt: iso(30),
+    duration: {
+      totalMs: 30_000,
+      completedMs: 0,
+      currentTurnMs: 30_000,
+      activeRunStartedAt: baseMs,
+      turns: 1,
+      source: 'transcript',
+    },
+  };
+  reg.threads['thr-race-msg'] = {
+    threadId: 'thr-race-msg',
+    projectSeq: 5,
+    localId: 'thr-005',
+    displayId: 'thr-005',
+    conversationId: raceMsgConvId,
+    coordinatorId: 'coord-p1-1',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    title: 'Race getThreadMessages',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+    createdAt: iso(0),
+    updatedAt: iso(55),
+    duration: {
+      totalMs: 55_000,
+      completedMs: 0,
+      currentTurnMs: 55_000,
+      activeRunStartedAt: baseMs,
+      turns: 1,
+      source: 'transcript',
+    },
+  };
+  saveRegistry(reg);
+
+  enableRaceHooks = true;
+  await syncThreads({ workspacePath: repoDir, includeArchived: true });
+  enableRaceHooks = false;
+
+  const afterSyncReg = loadRegistry();
+
+  // 1. Native archive froze duration & cleared activeRunStartedAt + runState
+  const nativeT = afterSyncReg.threads['thr-native-arch'];
+  assert.equal(nativeT.archived, true);
+  assert.equal(nativeT.runState, 'RUN_STATE_IDLE');
+  assert.equal(nativeT.duration.activeRunStartedAt, null);
+  assert.equal(nativeT.duration.completedMs, nativeT.duration.totalMs);
+
+  // 2. Concurrent archiveThread() was NOT reverted or overwritten by in-flight syncThreads
+  const archRaceT = afterSyncReg.threads['thr-race-arch'];
+  assert.equal(archRaceT.archived, true);
+  assert.equal(archRaceT.runState, 'RUN_STATE_IDLE');
+  assert.equal(archRaceT.duration.activeRunStartedAt, null);
+
+  // 3. Concurrent cancelThread() frozen duration was NOT overwritten by stale RUNNING sync
+  const cancelRaceT = afterSyncReg.threads['thr-race-cancel'];
+  assert.equal(cancelRaceT.runState, 'RUN_STATE_IDLE');
+  assert.ok(cancelRaceT.canceledAt);
+  assert.equal(cancelRaceT.duration.activeRunStartedAt, null);
+
+  // 4. Concurrent restart active turn anchor was NOT overwritten by stale IDLE sync
+  const restartRaceT = afterSyncReg.threads['thr-race-restart'];
+  assert.equal(restartRaceT.runState, 'RUN_STATE_RUNNING');
+  assert.equal(restartRaceT.duration.activeRunStartedAt, restartStartMs);
+  assert.equal(restartRaceT.duration.turns, 2);
+
+  // 5. Concurrent archiveThread() during getThreadMessages() keeps frozen duration & archived: true
+  enableRaceHooks = true;
+  await getThreadMessages({
+    threadId: 'thr-race-msg',
+    workspacePath: repoDir,
+    coordinatorId: 'coord-p1-1',
+    requireScope: true,
+  });
+  enableRaceHooks = false;
+
+  const afterMsgReg = loadRegistry();
+  const msgRaceT = afterMsgReg.threads['thr-race-msg'];
+  assert.equal(msgRaceT.archived, true);
+  assert.equal(msgRaceT.runState, 'RUN_STATE_IDLE');
+  assert.equal(msgRaceT.duration.activeRunStartedAt, null);
+
+  // 6. getThreadMessages() heals legacy archived thread with lingering non-null activeRunStartedAt
+  const regFix = loadRegistry();
+  regFix.threads['thr-race-msg'].duration = {
+    totalMs: 55_000,
+    completedMs: 55_000,
+    currentTurnMs: 55_000,
+    activeRunStartedAt: baseMs,
+    turns: 1,
+    source: 'transcript',
+  };
+  regFix.threads['thr-race-msg'].lastSummary = '';
+  saveRegistry(regFix);
+
+  const healedRes = await getThreadMessages({
+    threadId: 'thr-race-msg',
+    workspacePath: repoDir,
+    coordinatorId: 'coord-p1-1',
+    requireScope: true,
+  });
+  assert.equal(healedRes.thread.duration.activeRunStartedAt, null);
+  assert.equal(loadRegistry().threads['thr-race-msg'].duration.activeRunStartedAt, null);
 });

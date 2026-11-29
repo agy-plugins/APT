@@ -12837,9 +12837,25 @@
 
   function refreshLiveThreadDurations(nowMs = Date.now()) {
     if (!lastSnap || !Array.isArray(lastSnap.threads) || !lastSnap.threads.length) return;
-    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    if (typeof document === 'undefined' || document.hidden) return;
+    if (typeof document.getElementById !== 'function') return;
     const cardsEl = document.getElementById('threads-cards');
     if (!cardsEl || typeof cardsEl.querySelectorAll !== 'function') return;
+    const hasRunningThread = lastSnap.threads.some(
+      (th) =>
+        th &&
+        !th.archived &&
+        (th.bucket === 'working' ||
+          th.runState === 'RUN_STATE_RUNNING' ||
+          Boolean(th.hasPendingBgTask)),
+    );
+    if (!hasRunningThread) {
+      const hasStaleRunningDom =
+        typeof cardsEl.querySelector === 'function'
+          ? Boolean(cardsEl.querySelector('.o2-usage-duration.is-running'))
+          : cardsEl.querySelectorAll('.o2-usage-duration.is-running').length > 0;
+      if (!hasStaleRunningDom) return;
+    }
     const t = L();
     const byId = new Map(lastSnap.threads.map((x) => [x.threadId, x]));
     cardsEl.querySelectorAll('.o2-usage-duration[data-duration-thread]').forEach((el) => {
@@ -12904,7 +12920,13 @@
       if (openThreadId) refreshOpenThread(false, false);
     }, CHAT_POLL_MS);
     setInterval(() => {
-      if (currentTab === 'threads' && elBoardScreen && !elBoardScreen.hidden) {
+      if (
+        typeof document !== 'undefined' &&
+        !document.hidden &&
+        currentTab === 'threads' &&
+        elBoardScreen &&
+        !elBoardScreen.hidden
+      ) {
         refreshLiveThreadDurations();
       }
     }, 1000);
