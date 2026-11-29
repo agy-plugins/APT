@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -25,6 +26,7 @@ import {
   getMigrationPaths,
   MIGRATION_MARKER_FILENAME,
   readMigrationMarker,
+  remapLegacyPathPrefix,
   remapLegacyStatePath,
   resetStateMigrationCache,
 } from '../lib/migration.mjs';
@@ -472,4 +474,226 @@ test('loadRegistry and codex-events self-heal remaining legacy path references a
 
   const onDisk = JSON.parse(readFileSync(join(targetDir, 'registry.json'), 'utf8'));
   assert.equal(resolve(onDisk.coordinators['k-heal'].memoryPath), resolve(newMemFile));
+});
+
+test('P0-2 & P2-3(2): orphaned paths, symlinked/transient registry targets do not trigger false rollback', (t) => {
+  const appDataDir = makeTempDir(t, 'apt-orphan-sym-');
+  const wsDir = join(appDataDir, 'ws-edge');
+  const seeded = seedLegacyState(appDataDir, wsDir);
+  const { legacyDir, targetDir } = getMigrationPaths(appDataDir);
+
+  const outsideTarget = join(appDataDir, 'outside-codex-target');
+  mkdirSync(join(outsideTarget, 'sub'), { recursive: true });
+  writeFileSync(join(outsideTarget, 'sub', 'events.jsonl'), '{"type":"ext"}\n', 'utf8');
+
+  let symlinked = false;
+  try {
+    symlinkSync(
+      outsideTarget,
+      join(legacyDir, 'linked-outside'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    symlinked = true;
+  } catch {
+    symlinked = false;
+  }
+
+  const orphanRunDir = join(legacyDir, 'codex-runs', 'thr-cleaned-orphan');
+  const orphanEventsFile = join(orphanRunDir, 'events.jsonl');
+  const symEventsFile = join(legacyDir, 'linked-outside', 'sub', 'events.jsonl');
+  const symRunDir = join(legacyDir, 'linked-outside', 'sub');
+  const transientMemPath = join(legacyDir, 'locks', 'ephemeral.md');
+
+  const reg = JSON.parse(readFileSync(join(legacyDir, 'registry.json'), 'utf8'));
+  reg.coordinators['global:transient'] = {
+    key: 'global:transient',
+    conversationId: 'coord-transient',
+    workspacePath: '',
+    memoryPath: transientMemPath,
+  };
+  reg.threads['thr-orphan'] = {
+    threadId: 'thr-orphan',
+    localId: 'thr-orphan',
+    conversationId: 'codex:thr-orphan',
+    coordinatorId: 'coord-legacy-001',
+    engine: 'codex',
+    codex: {
+      runDir: orphanRunDir,
+      eventsFile: orphanEventsFile,
+    },
+  };
+  reg.threads['thr-symlink'] = {
+    threadId: 'thr-symlink',
+    localId: 'thr-symlink',
+    conversationId: 'codex:thr-symlink',
+    coordinatorId: 'coord-legacy-001',
+    engine: 'codex',
+    codex: {
+      runDir: symRunDir,
+      eventsFile: symEventsFile,
+    },
+  };
+  writeFileSync(join(legacyDir, 'registry.json'), JSON.stringify(reg, null, 2), 'utf8');
+
+  const res = ensureStateDirMigrated(appDataDir);
+  assert.equal(res.status, 'migrated', `Expected migrated without rollback, got error: ${res.error}`);
+  assert.equal(res.migrated, true);
+
+  const migratedReg = loadRegistry({ bypassCache: true });
+  // Orphaned path prefix is remapped without failing staging existence check
+  assert.equal(
+    resolve(migratedReg.threads['thr-orphan'].codex.runDir),
+    resolve(join(targetDir, 'codex-runs', 'thr-cleaned-orphan')),
+  );
+  assert.equal(
+    resolve(migratedReg.threads['thr-orphan'].codex.eventsFile),
+    resolve(join(targetDir, 'codex-runs', 'thr-cleaned-orphan', 'events.jsonl')),
+  );
+  // Transient root path stays untouched and never causes rollback
+  assert.equal(migratedReg.coordinators['global:transient'].memoryPath, transientMemPath);
+  if (symlinked) {
+    assert.equal(migratedReg.threads['thr-symlink'].codex.runDir, symRunDir);
+    assert.equal(migratedReg.threads['thr-symlink'].codex.eventsFile, symEventsFile);
+  }
+});
+
+test('P1-3(1) & P2-3(2): remapLegacyPathPrefix enforces absolute path, segment boundary, Windows drive case & Unicode length stability', () => {
+  // Relative paths rejected
+  assert.equal(remapLegacyPathPrefix('project-threads/memories/a.md', '/app/project-threads', '/app/apt'), null);
+  assert.equal(remapLegacyPathPrefix('C:rel/project-threads/a.md', 'C:\\app\\project-threads', 'C:\\app\\apt'), null);
+
+  // Sibling prefix directory (project-threads-extra) rejected on both POSIX & Windows
+  assert.equal(
+    remapLegacyPathPrefix('/app/project-threads-extra/file.md', '/app/project-threads', '/app/apt'),
+    null,
+  );
+  assert.equal(
+    remapLegacyPathPrefix('C:\\App\\project-threads-extra\\file.md', 'C:\\App\\project-threads', 'C:\\App\\apt'),
+    null,
+  );
+
+  // Windows drive casing + Turkish capital I-dot Unicode segment case-folding (length changes in toLowerCase)
+  const winMapped = remapLegacyPathPrefix(
+    'C:\\Users\\\u0130stanbul\\AppData\\project-threads\\memories\\note.md',
+    'c:\\users\\i\u0307stanbul\\appdata\\project-threads',
+    'C:\\Users\\AptUser\\apt',
+  );
+  assert.ok(winMapped, 'Unicode casefold + drive casing should match segment-by-segment cleanly');
+  assert.equal(winMapped.relPosix, 'memories/note.md');
+  assert.equal(winMapped.remapped, 'C:\\Users\\AptUser\\apt\\memories\\note.md');
+
+  // Trailing Unicode segment after match stays intact without offset shift
+  const winSuffix = remapLegacyPathPrefix(
+    'D:\\\u0130Lab\\PROJECT-THREADS\\codex-runs\\thr-7\\Events.jsonl',
+    'd:\\i\u0307lab\\project-threads',
+    'D:\\Target\\apt',
+  );
+  assert.ok(winSuffix);
+  assert.equal(winSuffix.relPosix, 'codex-runs/thr-7/Events.jsonl');
+  assert.equal(winSuffix.remapped, 'D:\\Target\\apt\\codex-runs\\thr-7\\Events.jsonl');
+});
+
+test('P1-3(2) & P2-1: aborts empty-shell swap if target becomes populated mid-migration, and atomic stale-lock reclaim cleans temp files', (t) => {
+  const appDataDir = makeTempDir(t, 'apt-swap-race-');
+  const wsDir = join(appDataDir, 'ws-race');
+  seedLegacyState(appDataDir, wsDir);
+  const { targetDir } = getMigrationPaths(appDataDir);
+
+  // Seed empty shell first
+  mkdirSync(join(targetDir, 'locks'), { recursive: true });
+  writeFileSync(join(targetDir, 'ls-endpoint.json'), '{"port":1}', 'utf8');
+
+  let hookCalled = false;
+  const res = ensureStateDirMigrated(appDataDir, {
+    onBeforeSwap: () => {
+      hookCalled = true;
+      // Concurrent writer populates targetDir right before empty shell cleanup / swap
+      writeFileSync(
+        join(targetDir, 'registry.json'),
+        JSON.stringify({ version: 1, seq: 777, coordinators: {}, threads: {} }),
+        'utf8',
+      );
+    },
+  });
+
+  assert.equal(hookCalled, true);
+  assert.equal(res.status, 'skipped_target_populated');
+  assert.equal(res.migrated, false);
+  assert.equal(JSON.parse(readFileSync(join(targetDir, 'registry.json'), 'utf8')).seq, 777);
+  const leftoverStaging = readdirSync(appDataDir).filter((n) => n.startsWith('.apt-migration-staging-'));
+  assert.equal(leftoverStaging.length, 0);
+
+  // Concurrent stale lock reclaim via atomic rename leave zero reclaim leftovers
+  const reclaimDir = makeTempDir(t, 'apt-reclaim-');
+  const reclaimWs = join(reclaimDir, 'ws-reclaim');
+  seedLegacyState(reclaimDir, reclaimWs);
+  const { lockPath } = getMigrationPaths(reclaimDir);
+  writeFileSync(
+    lockPath,
+    JSON.stringify({ pid: 99999999, startedAt: Date.now() - 45_000, token: 'stale-reclaim-tok' }),
+    'utf8',
+  );
+  const r2 = ensureStateDirMigrated(reclaimDir);
+  assert.equal(r2.status, 'migrated');
+  const leftoverReclaim = readdirSync(reclaimDir).filter((n) => n.includes('.reclaim-'));
+  assert.equal(leftoverReclaim.length, 0);
+});
+
+test('P0-1(1): dismissMigrationNotice rejects empty/prototype scopes fail-closed, normalizes Windows drive case, and isolates projects A/B', (t) => {
+  const appDataDir = makeTempDir(t, 'apt-dismiss-guard-');
+  const legacyDir = join(appDataDir, 'project-threads');
+  mkdirSync(legacyDir, { recursive: true });
+  const wsA = join(appDataDir, 'repo-a');
+  const wsB = join(appDataDir, 'repo-b');
+
+  writeFileSync(
+    join(legacyDir, 'registry.json'),
+    JSON.stringify({
+      version: 1,
+      coordinators: {
+        'C:\\Proj\\RepoA': { key: 'C:\\Proj\\RepoA', conversationId: 'coord-a', workspacePath: wsA },
+        'C:\\Proj\\RepoB': { key: 'C:\\Proj\\RepoB', conversationId: 'coord-b', workspacePath: wsB },
+      },
+      threads: {},
+      decisions: {},
+    }),
+    'utf8',
+  );
+  assert.equal(ensureStateDirMigrated(appDataDir).status, 'migrated');
+
+  // Empty scope without dismissAll fails closed and NEVER sets dismissedAllAt
+  const emptyRes = dismissMigrationNotice({ appDataDir, scopeKey: '   ', coordinatorId: 'coord-a' });
+  assert.equal(emptyRes.ok, false);
+  assert.equal(emptyRes.dismissed, false);
+  assert.equal(emptyRes.errorCode, 'missing_scope');
+  assert.equal(readMigrationMarker(appDataDir).dismissedAllAt, '');
+  assert.equal(getMigrationNoticeState({ appDataDir, scopeKey: 'C:\\Proj\\RepoB', coordinatorId: 'coord-b' }).visible, true);
+
+  // Wildcard '*' or prototype keys rejected fail-closed
+  const starRes = dismissMigrationNotice({ appDataDir, scopeKey: '*', coordinatorId: 'coord-a' });
+  assert.equal(starRes.ok, false);
+  assert.equal(starRes.errorCode, 'missing_scope');
+  for (const protoKey of ['__proto__', 'constructor', 'prototype']) {
+    const protoRes = dismissMigrationNotice({ appDataDir, scopeKey: protoKey, coordinatorId: 'coord-a' });
+    assert.equal(protoRes.ok, false);
+    assert.equal(protoRes.errorCode, 'invalid_scope');
+    assert.equal(({}).polluted, undefined);
+  }
+
+  // Dismissing uppercase C:\Proj\RepoA hides lowercase c:\proj\repoa without affecting RepoB
+  const okA = dismissMigrationNotice({
+    appDataDir,
+    scopeKey: 'C:\\Proj\\RepoA',
+    coordinatorId: 'coord-a',
+  });
+  assert.equal(okA.ok, true);
+  assert.equal(okA.dismissed, true);
+  assert.equal(
+    getMigrationNoticeState({ appDataDir, scopeKey: 'c:\\proj\\repoa\\', coordinatorId: 'coord-a' }).visible,
+    false,
+  );
+  assert.equal(
+    getMigrationNoticeState({ appDataDir, scopeKey: 'c:\\proj\\repob', coordinatorId: 'coord-b' }).visible,
+    true,
+  );
 });

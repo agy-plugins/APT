@@ -237,8 +237,49 @@ test('install-guard classifies clean, dual_install (critical/warning), legacy_di
   assert.equal(inplaceRes.inplaceDirMismatch, true);
 
   // Command formatting
-  assert.match(buildManualRemoveCommand('C:\\test\\dir', 'win32'), /^Remove-Item -Recurse -Force "C:\\test\\dir"$/);
-  assert.match(buildManualRemoveCommand('/tmp/apt-old', 'linux'), /^rm -rf '\/tmp\/apt-old'$/);
+  assert.match(
+    buildManualRemoveCommand('C:\\test\\dir', 'win32'),
+    /^Remove-Item -LiteralPath 'C:\\test\\dir' -Recurse -Force$/,
+  );
+  assert.match(buildManualRemoveCommand('/tmp/apt-old', 'linux'), /^rm -rf -- '\/tmp\/apt-old'$/);
+});
+
+test('P1-1 & P2-3(3): buildManualRemoveCommand escapes curly quotes, wildcards, subexpressions, backticks and rejects control chars', () => {
+  // Windows PowerShell: -LiteralPath + single-quoted literal escaping ASCII & Unicode curly single quotes
+  const hostileWin = "C:\\[work]\\$(whoami)`dir`“curly”’single‘quote'end";
+  const winCmd = buildManualRemoveCommand(hostileWin, 'win32');
+  assert.equal(
+    winCmd,
+    "Remove-Item -LiteralPath 'C:\\[work]\\$(whoami)`dir`“curly”''single''quote''end' -Recurse -Force",
+  );
+  assert.match(winCmd, /-LiteralPath '/);
+  assert.equal(winCmd.includes('"'), false);
+
+  // Additional Unicode single quote variants U+201A / U+201B
+  assert.equal(
+    buildManualRemoveCommand("C:\\a\u201ab\u201bc", 'win32'),
+    "Remove-Item -LiteralPath 'C:\\a''b''c' -Recurse -Force",
+  );
+
+  // POSIX: end-of-options '--' + single-quote safe escaping
+  assert.equal(
+    buildManualRemoveCommand("/tmp/-evil/[dir]/$(id)`x`“q”'tail", 'linux'),
+    "rm -rf -- '/tmp/-evil/[dir]/$(id)`x`“q”'\\''tail'",
+  );
+
+  // Control characters / Pastejacking vectors (newline, CR, ESC, NUL, DEL) must return empty string
+  for (const evil of [
+    '/tmp/apt\nrm -rf /',
+    '/tmp/apt\r\necho pwn',
+    '/tmp/apt\x1b[31m',
+    '/tmp/apt\x00null',
+    '/tmp/apt\x7fdel',
+    '/tmp/apt\n',
+    '\x1bC:\\plugins\\apt',
+  ]) {
+    assert.equal(buildManualRemoveCommand(evil, 'win32'), '', `win32 must reject control chars in ${JSON.stringify(evil)}`);
+    assert.equal(buildManualRemoveCommand(evil, 'linux'), '', `linux must reject control chars in ${JSON.stringify(evil)}`);
+  }
 });
 
 test('slash-commands supports dual-key [manifestName, dirName] config lookup and exports pluginId', (t) => {
@@ -440,6 +481,187 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
   assert.equal(resolveDefaultPluginDir(), resolve(aptDir));
 });
 
+test('P0-1(2) & P2-3(1): POST /api/migration_notice_dismiss awaits resolveProjectScope, isolates projects A/B, and enforces fail-closed guards', async (t) => {
+  const box = makeTempSandbox(t, 'apt-sidecar-auth-');
+  const repoA = join(box.root, 'repo-alpha');
+  const repoB = join(box.root, 'repo-beta');
+  mkdirSync(repoA, { recursive: true });
+  mkdirSync(repoB, { recursive: true });
+  await execFileAsync('git', ['init', '-b', 'main'], { cwd: repoA });
+  await execFileAsync('git', ['init', '-b', 'main'], { cwd: repoB });
+
+  const aptDir = join(box.pluginsDir, 'apt');
+  mkdirSync(aptDir, { recursive: true });
+  writeFileSync(join(aptDir, 'plugin.json'), JSON.stringify({ name: 'apt', version: '2.0.0' }), 'utf8');
+
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+  const legacyStateDir = join(box.appDataDir, 'project-threads');
+  mkdirSync(legacyStateDir, { recursive: true });
+  writeFileSync(
+    join(legacyStateDir, 'registry.json'),
+    JSON.stringify({
+      version: 1,
+      coordinators: {
+        [keyA]: {
+          key: keyA,
+          conversationId: 'coord-legacy-a',
+          retiredCoordinatorIds: ['coord-retired-a'],
+          workspacePath: repoA,
+          repoRoot: repoA,
+          title: '[Coordinator] Alpha',
+          directiveVersion: 18,
+        },
+        [keyB]: {
+          key: keyB,
+          conversationId: 'coord-legacy-b',
+          retiredCoordinatorIds: [],
+          workspacePath: repoB,
+          repoRoot: repoB,
+          title: '[Coordinator] Beta',
+          directiveVersion: 18,
+        },
+      },
+      threads: {},
+      decisions: {},
+    }),
+    'utf8',
+  );
+
+  const sdkShimPath = join(box.root, 'sidecar-sdk-stub.mjs');
+  writeFileSync(
+    sdkShimPath,
+    `export class Response {
+      constructor(body, opts = {}) { this.body = body; this.opts = opts; }
+    }
+    export class SidecarApp {
+      constructor() { this.routes = []; globalThis.__LAST_SIDECAR_APP = this; }
+      page(path, handler) { this.routes.push({ method: 'PAGE', path, handler }); }
+      api(path, handler, method = 'GET') { this.routes.push({ method, path, handler }); }
+      run() {}
+      listen() {}
+      start() {}
+    }
+    `,
+    'utf8',
+  );
+  const loaderHookPath = join(box.root, 'sdk-loader.mjs');
+  writeFileSync(
+    loaderHookPath,
+    `import { pathToFileURL } from 'node:url';
+    export async function resolve(specifier, context, nextResolve) {
+      if (specifier === 'sidecar_sdk') {
+        return { url: pathToFileURL(${JSON.stringify(sdkShimPath)}).href, shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    }
+    `,
+    'utf8',
+  );
+
+  const mainUrl = pathToFileURL(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs')).href;
+  const driverPath = join(box.root, 'probe-dual-auth.mjs');
+  writeFileSync(
+    driverPath,
+    `import { register } from 'node:module';
+    import { pathToFileURL } from 'node:url';
+    register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
+    await import(${JSON.stringify(mainUrl)});
+    const app = globalThis.__LAST_SIDECAR_APP;
+    const findRoute = (method, path) => app.routes.find((r) => r.method === method && r.path === path)?.handler;
+    const stateH = findRoute('GET', '/api/state');
+    const dismissPost = findRoute('POST', '/api/migration_notice_dismiss');
+
+    const repoA = ${JSON.stringify(repoA)};
+    const repoB = ${JSON.stringify(repoB)};
+    const sA0 = await stateH({ workspace: repoA });
+    const sB0 = await stateH({ workspace: repoB });
+
+    // 1. Fail-closed rejections MUST fail and leave both notices intact
+    const rEmpty = await dismissPost({});
+    const rDismissAllNoScope = await dismissPost({ dismissAll: true });
+    const rWildcard = await dismissPost({ scopeKey: '*' });
+    const rProto = await dismissPost({ scopeKey: '__proto__' });
+    const rCrossWsKey = await dismissPost({ workspace: repoA, workspaceKey: sB0.scopeKey });
+    const rCrossScopeKey = await dismissPost({ workspace: repoA, scopeKey: sB0.scopeKey });
+    const rWrongCoord = await dismissPost({ workspace: repoA, coordinatorId: 'coord-legacy-b' });
+    const rRetiredCoord = await dismissPost({ workspace: repoA, coordinatorId: 'coord-retired-a' });
+    const sBAfterRejects = await stateH({ workspace: repoB });
+
+    // 2. Dismiss A by passing ONLY { workspace: repoA } (proving resolveProjectScope is properly awaited)
+    const rWorkspaceOnlyA = await dismissPost({ workspace: repoA });
+    const sAAfter = await stateH({ workspace: repoA });
+    const sBAfterWorkspaceDismissA = await stateH({ workspace: repoB });
+
+    // Even passing dismissAll: true from A must NOT dismiss B
+    const rDismissAllScopedTry = await dismissPost({ workspace: repoA, dismissAll: true });
+    const sBAfterA = await stateH({ workspace: repoB });
+
+    // 3. Dismiss B cleanly as well
+    const rWorkspaceOnlyB = await dismissPost({ workspace: repoB });
+    const sBAfterOwn = await stateH({ workspace: repoB });
+
+    process.stdout.write(JSON.stringify({
+      sA0, sB0,
+      rEmpty, rDismissAllNoScope, rWildcard, rProto, rCrossWsKey, rCrossScopeKey, rWrongCoord, rRetiredCoord,
+      sBAfterRejects, rWorkspaceOnlyA, sAAfter, sBAfterWorkspaceDismissA,
+      rDismissAllScopedTry, sBAfterA, rWorkspaceOnlyB, sBAfterOwn,
+    }));
+    process.exit(0);
+    `,
+    'utf8',
+  );
+
+  const { stdout } = await execFileAsync(process.execPath, [driverPath], {
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+      APT_PLUGIN_ROOT: aptDir,
+    },
+    encoding: 'utf8',
+  });
+  const res = JSON.parse(stdout);
+
+  assert.equal(res.sA0.migrationNotice.visible, true);
+  assert.equal(res.sB0.migrationNotice.visible, true);
+
+  // Rejections fail closed
+  for (const rejected of [
+    res.rEmpty,
+    res.rDismissAllNoScope,
+    res.rWildcard,
+    res.rProto,
+    res.rCrossWsKey,
+    res.rCrossScopeKey,
+    res.rWrongCoord,
+    res.rRetiredCoord,
+  ]) {
+    assert.equal(rejected.ok, false, `Expected fail-closed rejection, got: ${JSON.stringify(rejected)}`);
+    assert.equal(rejected.action, 'migration_notice_dismiss');
+    assert.ok(rejected.error && rejected.error.length > 0);
+  }
+  assert.match(res.rRetiredCoord.error, /retired/i);
+  assert.match(res.rCrossWsKey.error, /Cross-project/i);
+  assert.match(res.rCrossScopeKey.error, /Cross-project/i);
+  assert.match(res.rWrongCoord.error, /Cross-project|does not match/i);
+  assert.equal(res.sBAfterRejects.migrationNotice.visible, true);
+
+  // Workspace-only dismiss A succeeds and leaves B intact
+  assert.equal(res.rWorkspaceOnlyA.ok, true);
+  assert.equal(res.rWorkspaceOnlyA.dismissed, true);
+  assert.equal(res.sAAfter.migrationNotice.visible, false);
+  assert.equal(res.sBAfterWorkspaceDismissA.migrationNotice.visible, true, 'Project B banner must remain independent of A');
+
+  // Scoped dismissAll: true on A must NOT clear B globally
+  assert.equal(res.rDismissAllScopedTry.ok, true);
+  assert.equal(res.sBAfterA.migrationNotice.visible, true);
+
+  // Dismiss B explicitly succeeds
+  assert.equal(res.rWorkspaceOnlyB.ok, true);
+  assert.equal(res.sBAfterOwn.migrationNotice.visible, false);
+});
+
 test('MCP server exposes apt-coordinator 2.0.0, sidecar://apt/threads/, and deduplicated installConflictNotice', async (t) => {
   const box = makeTempSandbox(t, 'apt-mcp-guard-');
   const aptDir = join(box.pluginsDir, 'apt');
@@ -612,6 +834,8 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
 
   // Verify HTML/CSS elements exist and are free of middle dots / native dialogs
   assert.match(indexHtml, /<title>APT<\/title>/);
+  assert.match(indexHtml, /APT BOARD OVERVIEW/);
+  assert.equal(/PROJECT THREADS OVERVIEW/.test(indexHtml), false);
   assert.match(indexHtml, /id="panel-title"[^>]*>APT</);
   assert.match(indexHtml, /id="btn-board-conflict-pill"/);
   assert.match(indexHtml, /id="board-conflict-banner"/);
@@ -674,6 +898,9 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   const fns = [
     'supportsDualInstallGuard',
     'supportsMigrationTransitionNotice',
+    'hideMigrationTransitionBanner',
+    'resetScopeOnWorkspaceChange',
+    'resetScopeOnConversationChange',
     'getInstallGuardSnapshot',
     'renderBoardConflictNotice',
     'renderInstallGuardSettingsCard',
@@ -690,6 +917,7 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     Array,
     Object,
     Set,
+    Map,
     Error,
   };
   vm.runInNewContext(
@@ -701,12 +929,32 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     let serverCapabilities = new Set(['dual_install_guard', 'migration_transition_notice']);
     let lastServerInfoSnapshot = null;
     let lastSnap = null;
+    let workspace = '/repo';
+    let scopeEpoch = 1;
+    let lastSnapScopeEpoch = 1;
+    let hostProjectId = '';
+    let manualPopoutConvId = '';
     let lastBoardKey = 'k1';
+    let lastHasGitRepo = true;
+    const threadOpenState = new Map();
+    const expandedCustomDecisionIds = new Set();
+    const decisionCustomDrafts = new Map();
+    const decisionImeComposingIds = new Set();
+    let deferredDecisionsList = null;
+    let lastDecisionsRenderKey = '';
+    let activeModalCtx = null;
+    let openThreadId = '';
+    let lastHostConvId = 'coord-legacy-1';
+    let eventHostConvId = 'coord-legacy-1';
+    let lastSdkConvId = '';
+    const getHostConvId = () => lastHostConvId;
+    const readRawSidecarConvId = () => '';
+    const clearToast = () => {};
     let boardConflictCollapsed = false;
     let lastBoardConflictKey = '';
     let migrationDismissInFlight = false;
     const flashToast = (msg, tone) => _toasts.push({ msg, tone });
-    const buildScopePayload = (extra = {}) => ({ workspace: '/repo', ...extra });
+    const buildScopePayload = (extra = {}) => ({ workspace, ...extra });
     const renderBoard = (snap) => { lastSnap = snap; renderMigrationTransitionBanner(snap); };
     let nextPostRes = { ok: true, action: 'migration_notice_dismiss', migrationNotice: { visible: false, dismissed: true } };
     const postApi = async (postPath, getPath, payload, options) => {
@@ -720,9 +968,15 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
       setCapabilities: (caps) => { serverCapabilities = new Set(caps); },
       setInstallGuard: (g) => { lastServerInfoSnapshot = { installGuard: g }; renderBoardConflictNotice(); renderInstallGuardSettingsCard(); },
       setCollapse: (c) => { boardConflictCollapsed = Boolean(c); renderBoardConflictNotice(); },
+      renderBoardConflictNotice,
+      renderInstallGuardSettingsCard,
       renderMigrationTransitionBanner,
       dismissMigrationTransitionNotice,
-      setLastSnap: (s) => { lastSnap = s; },
+      resetScopeOnWorkspaceChange,
+      resetScopeOnConversationChange,
+      setWorkspace: (w) => { workspace = w; },
+      setLastSnap: (s, ep = scopeEpoch) => { lastSnap = s; lastSnapScopeEpoch = ep; },
+      getEpochState: () => ({ scopeEpoch, lastSnapScopeEpoch }),
       setNextPostRes: (r) => { nextPostRes = r; },
     };
     `,
@@ -747,54 +1001,104 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     }
   }
 
-  // Dual install -> visible board banner + collapsible pill + settings card with copy command
+  // Dual install -> visible board banner + collapsible pill + settings card with copy command ONLY for !isCurrent
   ctx.api.setInstallGuard({
     status: 'dual_install',
     hasConflict: true,
     severity: 'critical',
     fingerprint: 'dual_install:critical:x',
     installs: [
-      { dirName: 'apt', dirPath: '/plugins/apt', manifestName: 'apt', version: '2.0.0', enabled: true, isCurrent: true, removeCommand: "rm -rf '/plugins/apt'" },
-      { dirName: 'project-threads', dirPath: '/plugins/project-threads', manifestName: 'project-threads', version: '1.3.3', enabled: true, isCurrent: false, removeCommand: "rm -rf '/plugins/project-threads'" },
+      { dirName: 'apt', dirPath: '/plugins/apt', manifestName: 'apt', version: '2.0.0', enabled: true, isCurrent: true, removeCommand: "rm -rf -- '/plugins/apt'" },
+      { dirName: 'project-threads', dirPath: '/plugins/project-threads', manifestName: 'project-threads', version: '1.3.3', enabled: true, isCurrent: false, removeCommand: "rm -rf -- '/plugins/project-threads'" },
     ],
-    conflicts: [{ dirPath: '/plugins/project-threads', enabled: true, removeCommand: "rm -rf '/plugins/project-threads'" }],
+    conflicts: [{ dirPath: '/plugins/project-threads', enabled: true, removeCommand: "rm -rf -- '/plugins/project-threads'" }],
   });
   assert.equal(getEl('board-conflict-banner').hidden, false);
   assert.equal(getEl('btn-board-conflict-pill').hidden, true);
   assert.equal(getEl('settings-install-guard-card').hidden, false);
-  assert.match(getEl('settings-install-guard-card').innerHTML, /data-copy-install-cmd="rm -rf/);
+  assert.match(
+    getEl('settings-install-guard-card').innerHTML,
+    /data-copy-install-cmd="rm -rf -- '\/plugins\/project-threads'"/,
+  );
+  assert.doesNotMatch(
+    getEl('settings-install-guard-card').innerHTML,
+    /data-copy-install-cmd="rm -rf -- '\/plugins\/apt'"/,
+    'Current running install must NOT render a self-delete command button',
+  );
   ctx.api.setCollapse(true);
   assert.equal(getEl('board-conflict-banner').hidden, true);
   assert.equal(getEl('btn-board-conflict-pill').hidden, false);
 
-  // In-place legacy dir -> board conflict stays HIDDEN (zero false alarm), settings card shows info
+  // P2-2: Capability gate hides conflict banner & settings card when dual_install_guard is absent
+  ctx.api.setCapabilities(['migration_transition_notice']);
+  ctx.api.renderBoardConflictNotice();
+  ctx.api.renderInstallGuardSettingsCard();
+  assert.equal(getEl('board-conflict-banner').hidden, true);
+  assert.equal(getEl('btn-board-conflict-pill').hidden, true);
+  assert.equal(getEl('settings-install-guard-card').hidden, true);
+  ctx.api.setCapabilities(['dual_install_guard', 'migration_transition_notice']);
+
+  // P1-2: In-place legacy dir -> board conflict stays HIDDEN (zero false alarm), settings card shows info with ZERO copy-delete buttons
   ctx.api.setInstallGuard({
     status: 'legacy_dir_inplace',
     hasConflict: false,
     severity: 'info',
-    installs: [{ dirName: 'project-threads', dirPath: '/plugins/project-threads', manifestName: 'apt', version: '2.0.0', enabled: true, isCurrent: true, removeCommand: "rm -rf '/plugins/project-threads'" }],
+    installs: [{ dirName: 'project-threads', dirPath: '/plugins/project-threads', manifestName: 'apt', version: '2.0.0', enabled: true, isCurrent: true, removeCommand: "rm -rf -- '/plugins/project-threads'" }],
     conflicts: [],
   });
   assert.equal(getEl('board-conflict-banner').hidden, true);
   assert.equal(getEl('btn-board-conflict-pill').hidden, true);
   assert.equal(getEl('settings-install-guard-card').hidden, false);
   assert.equal(getEl('settings-install-guard-card').classList.contains('is-info'), true);
+  assert.equal(
+    getEl('settings-install-guard-card').innerHTML.includes('data-copy-install-cmd'),
+    false,
+    'legacy_dir_inplace must NEVER render a self-delete copy button',
+  );
 
-  // Migration transition banner + write-safe dismiss + capability gate
+  // Migration transition banner + P0-1(3) cross-project banner hiding & epoch gating
   const snapWithMig = {
     scopeKey: '/repo',
     coordinator: { conversationId: 'coord-legacy-1' },
+    threads: [{ conversationId: 'thr-conv-1' }],
     migrationNotice: { visible: true, dismissed: false, activeCoordinatorIsLegacy: true },
   };
   ctx.api.setLastSnap(snapWithMig);
   ctx.api.renderMigrationTransitionBanner(snapWithMig);
   assert.equal(getEl('migration-transition-banner').hidden, false);
 
-  // Unsupported backend -> blocked with toast, zero network POST
+  // Workspace switch immediately hides banner and invalidates lastSnapScopeEpoch -> dismiss blocked (no POST)
+  ctx.api.resetScopeOnWorkspaceChange('/other-repo');
+  assert.equal(getEl('migration-transition-banner').hidden, true);
+  assert.equal(ctx.api.getEpochState().lastSnapScopeEpoch, -1);
+  await ctx.api.dismissMigrationTransitionNotice(getEl('btn-mig-dismiss'));
+  assert.equal(postCalls.length, 0, 'Stale lastSnap after workspace switch must NOT dispatch dismiss POST');
+
+  // Host conversation switch outside current board (!workspace + !belongsToCurrentBoard) immediately hides banner & blocks dismiss
+  ctx.api.setWorkspace('');
+  ctx.api.setLastSnap(snapWithMig);
+  ctx.api.renderMigrationTransitionBanner(snapWithMig);
+  assert.equal(getEl('migration-transition-banner').hidden, false);
+  ctx.api.resetScopeOnConversationChange('foreign-conv-999');
+  assert.equal(getEl('migration-transition-banner').hidden, true);
+  await ctx.api.dismissMigrationTransitionNotice(getEl('btn-mig-dismiss'));
+  assert.equal(postCalls.length, 0, 'Stale lastSnap after cross-project conversation switch must NOT dispatch dismiss POST');
+
+  // Missing scopeKey in snap also blocks dismiss
+  ctx.api.setLastSnap({ ...snapWithMig, scopeKey: '' });
+  await ctx.api.dismissMigrationTransitionNotice(getEl('btn-mig-dismiss'));
+  assert.equal(postCalls.length, 0);
+
+  // Restore valid epoch & scope -> Unsupported backend capability -> blocked with toast, zero network POST
+  ctx.api.setWorkspace('/repo');
+  ctx.api.setLastSnap(snapWithMig);
+  ctx.api.renderMigrationTransitionBanner(snapWithMig);
+  assert.equal(getEl('migration-transition-banner').hidden, false);
+  const toastsBeforeCapBlock = toasts.length;
   ctx.api.setCapabilities(['dual_install_guard']);
   await ctx.api.dismissMigrationTransitionNotice(getEl('btn-mig-dismiss'));
   assert.equal(postCalls.length, 0);
-  assert.equal(toasts.length, 1);
+  assert.equal(toasts.length, toastsBeforeCapBlock + 1);
 
   // Supported backend -> write-safe { timeoutMs: 0, allowGetFallback: false } + res.action validation
   ctx.api.setCapabilities(['dual_install_guard', 'migration_transition_notice']);
