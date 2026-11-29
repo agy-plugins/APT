@@ -342,7 +342,14 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
   const keyA = normalizeKey(repoA);
   const keyB = normalizeKey(repoB);
 
-  const now0 = '2026-11-29T02:00:00.000Z';
+  const baseMs = Date.now() - 15 * 60_000;
+  const isoAt = (offsetMs) => new Date(baseMs + offsetMs).toISOString();
+  const now0 = isoAt(0);
+  const tCancelA = isoAt(5 * 60_000);
+  const tIdleCheck = isoAt(6 * 60_000);
+  const tConcCreated = isoAt(7 * 60_000);
+  const tConcSend = isoAt(8 * 60_000);
+  const tConcCancel = isoAt(8 * 60_000 + 1_000);
   const initReg = loadRegistry();
   initReg.coordinators[keyA] = {
     key: keyA,
@@ -449,21 +456,21 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
       step_index: 0,
       type: 'USER_INPUT',
       content: 'Run long test suite',
-      created_at: '2026-11-29T02:00:01.000Z',
+      created_at: isoAt(1_000),
     },
     {
       step_index: 1,
       type: 'PLANNER_RESPONSE',
       content: '',
       tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test' } }],
-      created_at: '2026-11-29T02:00:02.000Z',
+      created_at: isoAt(2_000),
     },
     {
       step_index: 2,
       type: 'GENERIC',
       status: 'RUNNING',
       content: 'Tool is running as a background task with task id: conv-a-1/task-1',
-      created_at: '2026-11-29T02:00:03.000Z',
+      created_at: isoAt(3_000),
     },
   ]);
 
@@ -473,7 +480,7 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
       cancelRpcCalls.push({ cid, opts });
       return { ok: true };
     },
-    now: () => '2026-11-29T02:05:00.000Z',
+    now: () => tCancelA,
   };
 
   // 1. Fail-closed checks: missing scope, retired coordinator, unresolvable coordinator/conversation, cross-project
@@ -546,7 +553,7 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
   const regAfterCancelA = loadRegistry();
   const wdEntry = regAfterCancelA.watchdogState[keyA].threads['thr-001'];
   assert.equal(wdEntry.state, 'cleared');
-  assert.equal(wdEntry.updatedAt, '2026-11-29T02:05:00.000Z');
+  assert.equal(wdEntry.updatedAt, tCancelA);
   // Tombstone prevents stale memory map from resurrecting old stalled state
   const mergedWd = mergeWatchdogStateMaps(
     {
@@ -580,7 +587,7 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
         throw new Error('exa.language_server_pb.LanguageServerService/CancelCascadeInvocation failed (HTTP 500): {"code":"unknown","message":"cascade not found"}');
       },
       getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
-      now: () => '2026-11-29T02:06:00.000Z',
+      now: () => tIdleCheck,
     },
   );
   assert.equal(lsProbeCount, 1, 'must not blindly skip LS cancel based on local runState');
@@ -619,8 +626,8 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
     runState: 'RUN_STATE_RUNNING',
     bucket: 'working',
     archived: false,
-    createdAt: '2026-11-29T02:07:00.000Z',
-    updatedAt: '2026-11-29T02:07:00.000Z',
+    createdAt: tConcCreated,
+    updatedAt: tConcCreated,
   };
   regConc.threads['pt-conc-send'] = {
     threadId: 'pt-conc-send',
@@ -638,8 +645,8 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
     bucket: 'working',
     archived: false,
     pendingUserMessages: [],
-    createdAt: '2026-11-29T02:07:00.000Z',
-    updatedAt: '2026-11-29T02:07:00.000Z',
+    createdAt: tConcCreated,
+    updatedAt: tConcCreated,
   };
   saveRegistry(regConc);
 
@@ -669,15 +676,15 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
         cur.threads['pt-conc-send'].pendingUserMessages.push({
           id: 'pm-concurrent-1',
           text: 'Restart immediately',
-          createdAt: '2026-11-29T02:08:00.000Z',
+          createdAt: tConcSend,
         });
         cur.threads['pt-conc-send'].runState = 'RUN_STATE_RUNNING';
         cur.threads['pt-conc-send'].bucket = 'working';
-        cur.threads['pt-conc-send'].updatedAt = '2026-11-29T02:08:00.000Z';
+        cur.threads['pt-conc-send'].updatedAt = tConcSend;
         saveRegistry(cur);
         return { ok: true };
       },
-      now: () => '2026-11-29T02:08:01.000Z',
+      now: () => tConcCancel,
     },
   );
   assert.equal(concSendRes.ok, true);
@@ -924,6 +931,7 @@ test('Issue #20 Sidecar API & Frontend UI: rev 9, thread_cancel capability, clic
     repoRoot: repoDir,
     title: '[Coordinator] Sidecar Repo',
   };
+  const sidecarNow = new Date(Date.now() - 60_000).toISOString();
   reg.threads['pt-sc-thr-001'] = {
     threadId: 'pt-sc-thr-001',
     projectSeq: 1,
@@ -938,8 +946,8 @@ test('Issue #20 Sidecar API & Frontend UI: rev 9, thread_cancel capability, clic
     runState: 'RUN_STATE_RUNNING',
     bucket: 'working',
     archived: false,
-    createdAt: '2026-11-29T02:00:00.000Z',
-    updatedAt: '2026-11-29T02:00:00.000Z',
+    createdAt: sidecarNow,
+    updatedAt: sidecarNow,
   };
   saveRegistry(reg);
 
@@ -1621,7 +1629,11 @@ test('5. P0-1: saveRegistry merge uses monotonic cancelClearedAt tombstone and n
   initGitRepo(repoDir);
   const scopeKey = normalizeKey(repoDir);
 
-  const t0 = '2026-11-29T02:00:00.000Z';
+  const baseMs = Date.now() - 60_000;
+  const t0 = new Date(baseMs).toISOString();
+  const tStaleUpdated = new Date(baseMs - 1_000).toISOString();
+  const tCancelLater = new Date(baseMs + 2_000).toISOString();
+  const tResumeLater = new Date(baseMs + 5_000).toISOString();
   const lsState = { runState: 'RUN_STATE_IDLE', updateTime: t0 };
   const mockLs = await startMockLsServer(t, (req, res, body) => {
     res.setHeader('Content-Type', 'application/json');
@@ -1692,7 +1704,7 @@ test('5. P0-1: saveRegistry merge uses monotonic cancelClearedAt tombstone and n
   const memT = memReg.threads['pt-p01-thr-001'];
   clearManualCancelFieldsInRecord(memT, t0);
   memT.runState = 'RUN_STATE_RUNNING';
-  memT.updatedAt = '2026-11-29T01:59:59.000Z'; // Deliberately stale updatedAt < diskT.canceledAt
+  memT.updatedAt = tStaleUpdated; // Deliberately stale updatedAt < diskT.canceledAt
   assert.equal('canceledAt' in memT, false);
   assert.equal(memT.cancelClearedAt > t0, true, 'Same-ms clear must strictly advance cancelClearedAt past canceledAt');
 
@@ -1723,20 +1735,20 @@ test('5. P0-1: saveRegistry merge uses monotonic cancelClearedAt tombstone and n
   writeTranscript(appDataDir, 'conv-p01-1', [
     { step_index: 0, type: 'USER_INPUT', content: 'start', created_at: t0 },
     { step_index: 1, type: 'PLANNER_RESPONSE', content: 'partial', created_at: t0 },
-    { step_index: 2, type: 'USER_INPUT', content: 'sidebar resume', created_at: '2026-11-29T02:00:05.000Z' },
+    { step_index: 2, type: 'USER_INPUT', content: 'sidebar resume', created_at: tResumeLater },
   ]);
   const rReset = loadRegistry();
-  rReset.threads['pt-p01-thr-001'].canceledAt = '2026-11-29T02:00:02.000Z';
+  rReset.threads['pt-p01-thr-001'].canceledAt = tCancelLater;
   rReset.threads['pt-p01-thr-001'].canceledStepIndex = 1;
   rReset.threads['pt-p01-thr-001'].runState = 'RUN_STATE_RUNNING';
   delete rReset.threads['pt-p01-thr-001'].cancelClearedAt;
   saveRegistry(rReset);
   lsState.runState = 'RUN_STATE_RUNNING';
-  lsState.updateTime = '2026-11-29T02:00:05.000Z';
+  lsState.updateTime = tResumeLater;
   await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
   const afterMsgRead = loadRegistry().threads['pt-p01-thr-001'];
   assert.equal(afterMsgRead.canceledAt, undefined);
-  assert.ok(afterMsgRead.cancelClearedAt > '2026-11-29T02:00:02.000Z');
+  assert.ok(afterMsgRead.cancelClearedAt > tCancelLater);
 });
 
 test('6. P0-2: Native sidebar resumption lifts cancel suppression across Stop, PreInvocation, syncCompletionToCoordinator, and syncThreads (including step 0 pre-reply cancel)', async (t) => {
@@ -1962,11 +1974,14 @@ test('7. P0-3: bgTasksKilledAt permanently suppresses pre-kill ghost background 
   initGitRepo(repoDir);
   const scopeKey = normalizeKey(repoDir);
 
-  const tOldUser = '2026-11-29T02:00:00.000Z';
-  const tOldBg = '2026-11-29T02:00:02.000Z';
-  const tCancelKill = '2026-11-29T02:01:00.000Z';
-  const tFollowUp = '2026-11-29T02:02:00.000Z';
-  const tNewBg = '2026-11-29T02:03:00.000Z';
+  const baseMs = Date.now() - 10 * 60_000;
+  const tOldUser = new Date(baseMs).toISOString();
+  const tOldCmd = new Date(baseMs + 1_000).toISOString();
+  const tOldBg = new Date(baseMs + 2_000).toISOString();
+  const tCancelKill = new Date(baseMs + 60_000).toISOString();
+  const tFollowUp = new Date(baseMs + 120_000).toISOString();
+  const tNewCmd = new Date(baseMs + 179_000).toISOString();
+  const tNewBg = new Date(baseMs + 180_000).toISOString();
 
   let lsRunState = 'RUN_STATE_RUNNING';
   const mockLs = await startMockLsServer(t, (req, res, body) => {
@@ -2047,7 +2062,7 @@ test('7. P0-3: bgTasksKilledAt permanently suppresses pre-kill ghost background 
       type: 'PLANNER_RESPONSE',
       content: '',
       tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm run dev' } }],
-      created_at: '2026-11-29T02:00:01.000Z',
+      created_at: tOldCmd,
     },
     {
       step_index: 2,
@@ -2081,7 +2096,7 @@ test('7. P0-3: bgTasksKilledAt permanently suppresses pre-kill ghost background 
       type: 'PLANNER_RESPONSE',
       content: '',
       tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm run dev' } }],
-      created_at: '2026-11-29T02:00:01.000Z',
+      created_at: tOldCmd,
     },
     {
       step_index: 2,
@@ -2125,7 +2140,7 @@ test('7. P0-3: bgTasksKilledAt permanently suppresses pre-kill ghost background 
 
   // Watchdog patrol sees idle + no pending bg task -> must NOT flag bg_task_silent stall
   const wdOut = await patrolProjectScope(scopeKey, {
-    deps: { now: () => Date.parse('2026-11-29T02:45:00.000Z') },
+    deps: { now: () => baseMs + 25 * 60_000 },
   });
   assert.equal(wdOut.stalledCount, 0);
 
@@ -2137,7 +2152,7 @@ test('7. P0-3: bgTasksKilledAt permanently suppresses pre-kill ghost background 
       type: 'PLANNER_RESPONSE',
       content: '',
       tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm run dev' } }],
-      created_at: '2026-11-29T02:00:01.000Z',
+      created_at: tOldCmd,
     },
     {
       step_index: 2,
@@ -2152,7 +2167,7 @@ test('7. P0-3: bgTasksKilledAt permanently suppresses pre-kill ghost background 
       type: 'PLANNER_RESPONSE',
       content: '',
       tool_calls: [{ name: 'run_command', args: { CommandLine: 'node worker.mjs' } }],
-      created_at: '2026-11-29T02:02:59.000Z',
+      created_at: tNewCmd,
     },
     {
       step_index: 5,
