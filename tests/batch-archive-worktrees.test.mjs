@@ -26,12 +26,15 @@ import {
   isArchivableWorktreeThread,
   listArchivableWorktreeThreads,
   loadRegistry,
+  markThreadRead,
   normalizeKey,
   rebindCoordinator,
   requestBatchArchiveWorktreesToCoordinator,
   resolveDecision,
   saveRegistry,
+  syncThreads,
 } from '../lib/store.mjs';
+import { resetTranscriptCaches } from '../lib/transcript.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = join(import.meta.dirname, '..');
@@ -1469,4 +1472,311 @@ test('P0-1, P1-1 & P2-1 regressions: live Mock LS GetConversation unwrap & fail-
   assert.equal(okAfterRebind.coordinatorId, 'coord-new-after-rebind');
   assert.equal(okAfterRebind.count, 1);
   assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').length, 1);
+});
+
+test('thr-166 final review regressions: acknowledgedStepIndex clears needsUserAction across frontend & backend, latestReg merges concurrent cancel/archive/delete during probe, and slow LS timeout fails closed', async (t) => {
+  const { tempRoot, appDataDir, stateDir } = createTempEnv(t, 'pt-final-rev-');
+  const { exePath, captureFile } = createFakeAgentApi(tempRoot);
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = exePath;
+
+  const repoDir = join(tempRoot, 'repo-fin');
+  initGitRepo(repoDir, 'dev');
+  const key = normalizeKey(repoDir);
+
+  function addMergedCleanWorktree(wtName, branchName, fileName) {
+    const wtPath = join(tempRoot, wtName);
+    execFileSync('git', ['worktree', 'add', '-b', branchName, wtPath, 'dev'], {
+      cwd: repoDir,
+    });
+    writeFileSync(join(wtPath, fileName), `${fileName}\n`, 'utf8');
+    execFileSync('git', ['add', fileName], { cwd: wtPath });
+    execFileSync('git', ['commit', '-m', `add ${fileName}`], { cwd: wtPath });
+    execFileSync('git', ['merge', '--ff-only', branchName], { cwd: repoDir });
+    return wtPath;
+  }
+
+  const wtAck = addMergedCleanWorktree('wt-fin-ack', 'thread/thr-001-ack', 'done.txt');
+  const wtCxl = addMergedCleanWorktree('wt-fin-cxl', 'thread/thr-002-cxl', 'cxl.txt');
+  const wtArch = addMergedCleanWorktree('wt-fin-arch', 'thread/thr-003-arch', 'arch.txt');
+  const wtDel = addMergedCleanWorktree('wt-fin-del', 'thread/thr-004-del', 'del.txt');
+  const wtKeep = addMergedCleanWorktree('wt-fin-keep', 'thread/thr-005-keep', 'keep.txt');
+
+  // Prepare real transcript whose final PLANNER_RESPONSE summary ends with a question mark/confirmation phrase
+  const workerConvId = 'conv_final_review_worker_001';
+  const transcriptDir = join(appDataDir, 'brain', workerConvId, '.system_generated', 'logs');
+  mkdirSync(transcriptDir, { recursive: true });
+  writeFileSync(
+    join(transcriptDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({ type: 'USER_INPUT', step_index: 1, content: 'Implement and verify' }),
+      JSON.stringify({
+        type: 'PLANNER_RESPONSE',
+        step_index: 3,
+        tool_calls: [],
+        content: '所有变更已完成并通过测试，请确认是否现在归档？',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  resetTranscriptCaches();
+  t.after(() => {
+    resetTranscriptCaches();
+  });
+
+  // Extract frontend VM helpers from sidecars/threads/app.js for frontend/backend consistency assertions
+  const appJs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'app.js'), 'utf8');
+  const uiVmCtx = { Array, Set, String, Number, Boolean };
+  vm.runInNewContext(
+    `
+    let lastSnap = null;
+    let cachedThreads = [];
+    ${extractFunctionSource(appJs, 'isArchivableWorktreeThread')}
+    ${extractFunctionSource(appJs, 'getArchivableWorktreeThreads')}
+    this.uiApi = { isArchivableWorktreeThread, getArchivableWorktreeThreads };
+    `,
+    uiVmCtx,
+  );
+  const { getArchivableWorktreeThreads: uiGetArchivable } = uiVmCtx.uiApi;
+
+  const slowTimers = new Set();
+  t.after(() => {
+    for (const id of slowTimers) clearTimeout(id);
+    slowTimers.clear();
+  });
+
+  // Mode: 'idle' | 'timeout_slow' | 'concurrent_mutations_during_probe'
+  let lsMode = 'idle';
+  let probeHookFired = false;
+  await startMockLsServer(t, (req, res, body) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url !== '/product.v1.ConversationService/GetConversation') {
+      res.statusCode = 404;
+      res.end('{}');
+      return;
+    }
+    if (lsMode === 'timeout_slow') {
+      const timer = setTimeout(() => {
+        slowTimers.delete(timer);
+        if (!res.writableEnded && !res.destroyed && res.socket && !res.socket.destroyed) {
+          res.end(
+            JSON.stringify({
+              conversation: {
+                id: body.conversationId,
+                state: { runState: 'RUN_STATE_IDLE' },
+                annotations: { archived: false },
+              },
+            }),
+          );
+        }
+      }, 1850);
+      slowTimers.add(timer);
+      req.on('close', () => {
+        clearTimeout(timer);
+        slowTimers.delete(timer);
+      });
+      return;
+    }
+
+    if (!probeHookFired && lsMode === 'concurrent_mutations_during_probe') {
+      probeHookFired = true;
+      const regFile = join(stateDir, 'registry.json');
+      const r = JSON.parse(readFileSync(regFile, 'utf8'));
+      if (r.threads?.['pt-fin-thr-002']) {
+        r.threads['pt-fin-thr-002'].canceledAt = '2026-11-29T12:00:00.000Z';
+      }
+      if (r.threads?.['pt-fin-thr-003']) {
+        r.threads['pt-fin-thr-003'].archived = true;
+      }
+      if (r.threads?.['pt-fin-thr-004']) {
+        delete r.threads['pt-fin-thr-004'];
+      }
+      writeFileSync(regFile, JSON.stringify(r, null, 2), 'utf8');
+    }
+
+    res.end(
+      JSON.stringify({
+        conversation: {
+          id: body.conversationId,
+          state: { runState: 'RUN_STATE_IDLE' },
+          annotations: { archived: false },
+        },
+      }),
+    );
+  });
+
+  const makeReadyThread = (threadId, seq, wtPath, branchName, convId, title) => ({
+    threadId,
+    projectSeq: seq,
+    localId: formatSeqLocalId(seq),
+    displayId: formatSeqLocalId(seq),
+    conversationId: convId,
+    coordinatorId: 'coord-fin-active',
+    workspaceKey: key,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtPath,
+    branch: branchName,
+    baseRef: 'dev',
+    title,
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    git: { exists: true, aheadCount: 0, dirtyCount: 0, merged: true, mergeMethod: '' },
+  });
+  function formatSeqLocalId(seq) {
+    return `thr-${String(seq).padStart(3, '0')}`;
+  }
+
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'coord-fin-active',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    projectId: 'proj-fin',
+    defaultBranch: 'dev',
+    title: '[Coordinator] Final Review Repo',
+  };
+  reg.threads['pt-fin-thr-001'] = makeReadyThread(
+    'pt-fin-thr-001',
+    1,
+    wtAck,
+    'thread/thr-001-ack',
+    workerConvId,
+    'Confirmation Prompt Ending Summary',
+  );
+  saveRegistry(reg);
+
+  // 1. P1-1 Before review/read: unread summary ending with '?' -> BOTH frontend & backend exclude it
+  const snapUnread = await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+    backgroundSideEffects: false,
+  });
+  assert.equal(snapUnread.threads.length, 1);
+  assert.equal(snapUnread.threads[0].waitingReason, 'confirm');
+  assert.deepEqual(uiGetArchivable(snapUnread.threads, snapUnread), []);
+  assert.deepEqual(listArchivableWorktreeThreads({ workspacePath: repoDir }), []);
+
+  const resUnread = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+    threadIds: ['pt-fin-thr-001'],
+  });
+  assert.equal(resUnread.ok, false);
+  assert.equal(resUnread.count, 0);
+  assert.equal(existsSync(captureFile), false);
+
+  // 2. P1-1 After markThreadRead(): acknowledgedStepIndex matches lastStepIndex -> BOTH frontend & backend allow archiving!
+  await markThreadRead({
+    threadId: 'pt-fin-thr-001',
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+  });
+  const afterReadThread = loadRegistry().threads['pt-fin-thr-001'];
+  assert.equal(afterReadThread.acknowledgedStepIndex, 3);
+  assert.equal(afterReadThread.waitingReason, '');
+  assert.equal(afterReadThread.bucket, 'idle');
+
+  const snapRead = await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+    backgroundSideEffects: false,
+  });
+  assert.deepEqual(
+    uiGetArchivable(snapRead.threads, snapRead).map((x) => x.threadId),
+    ['pt-fin-thr-001'],
+  );
+  assert.deepEqual(
+    listArchivableWorktreeThreads({ workspacePath: repoDir }).map((x) => x.threadId),
+    ['pt-fin-thr-001'],
+  );
+
+  const resRead = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+    threadIds: ['pt-fin-thr-001'],
+    locale: 'zh-CN',
+  });
+  assert.equal(resRead.ok, true);
+  assert.equal(resRead.count, 1);
+  assert.equal(existsSync(captureFile), true);
+  rmSync(captureFile, { force: true });
+
+  // 3. P2-2: Slow LS (> 1500ms timeout) triggers fail-closed block without invoking agentapi
+  lsMode = 'timeout_slow';
+  const resTimeout = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+    threadIds: ['pt-fin-thr-001'],
+  });
+  assert.equal(resTimeout.ok, false);
+  assert.equal(resTimeout.count, 0);
+  assert.equal(existsSync(captureFile), false, 'LS timeout fail-closed must never call agentapi');
+
+  // 4. P2-1: Concurrent cancel, archive, and record deletion during async probe are merged from latestReg; unaffected sibling still passes
+  const regP2 = loadRegistry();
+  regP2.threads['pt-fin-thr-002'] = makeReadyThread(
+    'pt-fin-thr-002',
+    2,
+    wtCxl,
+    'thread/thr-002-cxl',
+    'conv_final_review_worker_002',
+    'Concurrent Canceled',
+  );
+  regP2.threads['pt-fin-thr-003'] = makeReadyThread(
+    'pt-fin-thr-003',
+    3,
+    wtArch,
+    'thread/thr-003-arch',
+    'conv_final_review_worker_003',
+    'Concurrent Archived',
+  );
+  regP2.threads['pt-fin-thr-004'] = makeReadyThread(
+    'pt-fin-thr-004',
+    4,
+    wtDel,
+    'thread/thr-004-del',
+    'conv_final_review_worker_004',
+    'Concurrent Deleted',
+  );
+  regP2.threads['pt-fin-thr-005'] = makeReadyThread(
+    'pt-fin-thr-005',
+    5,
+    wtKeep,
+    'thread/thr-005-keep',
+    'conv_final_review_worker_005',
+    'Surviving Ready Worktree',
+  );
+  saveRegistry(regP2);
+
+  // First verify all 3 doomed candidates alone fail cleanly (count = 0) when mutated mid-probe
+  lsMode = 'concurrent_mutations_during_probe';
+  probeHookFired = false;
+  const resOnlyMutated = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+    threadIds: ['pt-fin-thr-002', 'pt-fin-thr-003', 'pt-fin-thr-004'],
+  });
+  assert.equal(resOnlyMutated.ok, false);
+  assert.equal(resOnlyMutated.count, 0);
+  assert.equal(existsSync(captureFile), false);
+
+  // Verify deleted record stays excluded and canceled/archived stay excluded while unaffected pt-fin-thr-005 still archives
+  const regP2Verify = loadRegistry();
+  assert.equal(regP2Verify.threads['pt-fin-thr-004'], undefined, 'deleted thread must be gone from registry');
+  assert.ok(regP2Verify.threads['pt-fin-thr-002'].canceledAt);
+  assert.equal(regP2Verify.threads['pt-fin-thr-003'].archived, true);
+
+  lsMode = 'idle';
+  const resKeepOnly = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-fin-active',
+    threadIds: ['pt-fin-thr-002', 'pt-fin-thr-003', 'pt-fin-thr-004', 'pt-fin-thr-005'],
+    locale: 'zh-CN',
+  });
+  assert.equal(resKeepOnly.ok, true);
+  assert.equal(resKeepOnly.count, 1);
+  assert.deepEqual(resKeepOnly.threadIds, ['pt-fin-thr-005']);
+  assert.equal(existsSync(captureFile), true);
 });
