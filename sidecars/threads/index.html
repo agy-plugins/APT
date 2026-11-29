@@ -28,7 +28,16 @@
           </button>
           <button type="button" id="btn-settings" class="icon-ghost-btn" title="Settings" aria-label="Settings">
             <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span id="settings-update-dot" class="settings-update-dot" hidden aria-hidden="true"></span>
           </button>
+        </div>
+      </div>
+
+      <div id="toast-detail" class="toast-detail" role="alert" hidden>
+        <div id="toast-detail-msg" class="toast-detail-msg"></div>
+        <div class="toast-detail-actions">
+          <button type="button" id="toast-detail-copy" class="toast-detail-btn">Copy</button>
+          <button type="button" id="toast-detail-close" class="toast-detail-btn toast-detail-close" aria-label="Close">×</button>
         </div>
       </div>
 
@@ -63,6 +72,15 @@
           <input id="f-title" type="text" autocomplete="off">
         </div>
         <div class="field">
+          <label id="lbl-f-mode">Thread mode</label>
+          <div id="f-mode-seg" class="seg-group dispatch-mode-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn active" data-mode="worktree" id="btn-mode-worktree" aria-selected="true">Worktree</button>
+            <button type="button" role="tab" class="seg-btn" data-mode="readonly" id="btn-mode-readonly" aria-selected="false">Read-only</button>
+            <button type="button" role="tab" class="seg-btn" data-mode="review" id="btn-mode-review" aria-selected="false">Code Review</button>
+          </div>
+          <div id="lbl-f-mode-hint" class="settings-field-hint dispatch-mode-hint"></div>
+        </div>
+        <div id="f-branch-field" class="field">
           <label id="lbl-f-branch" for="f-branch">Git branch (optional)</label>
           <input id="f-branch" type="text" placeholder="thread/thr-xxx-..." autocomplete="off">
         </div>
@@ -83,10 +101,6 @@
             </div>
           </div>
         </div>
-        <label class="chk">
-          <input id="f-wt" type="checkbox" checked>
-          <span id="lbl-f-wt"></span>
-        </label>
         <div class="field">
           <label id="lbl-f-prompt" for="f-prompt">Task instructions</label>
           <textarea id="f-prompt" rows="3"></textarea>
@@ -104,7 +118,12 @@
           <div class="goal-kicker">
             <span id="goal-kicker-text">PROJECT</span>
             <div class="goal-actions">
+              <button type="button" id="btn-watchdog-patrol" class="wd-patrol-chip" hidden>
+                <span class="wd-chip-dot" aria-hidden="true"></span>
+                <span id="lbl-wd-patrol">Patrol</span>
+              </button>
               <button type="button" id="btn-card-coord" class="coord-card-btn" hidden></button>
+              <button type="button" id="btn-rebind-coord" class="coord-card-btn coord-switch-btn" hidden></button>
               <button type="button" id="btn-sort" class="sort-chip" hidden>
                 <span id="lbl-sort">Status</span>
                 <svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
@@ -115,24 +134,83 @@
           <div id="goal-sub" class="goal-sub"></div>
         </div>
 
+        <div id="decisions-panel" class="decisions-panel" hidden></div>
+
         <div id="threads-cards"></div>
       </div>
 
-      <!-- Tab 2: Library (Shared Project Memory & Active Git Worktrees) -->
+      <!-- Tab 2: Library (Two-Tier Shared Project Memory & Active Git Worktrees) -->
       <div id="library-pane" hidden>
-        <div class="lib-card">
+        <div id="mem-migrate-banner" class="mem-migrate-banner" hidden>
+          <div class="mem-migrate-head">
+            <span id="lbl-mem-migrate-title" class="mem-migrate-title">Upgrade to Two-Tier Knowledge</span>
+            <span id="mem-migrate-badge" class="mem-size-pill is-warn tabular"></span>
+          </div>
+          <p id="lbl-mem-migrate-desc" class="mem-migrate-desc"></p>
+          <div class="mem-migrate-actions">
+            <button type="button" id="btn-mem-split-coord" class="btn-solid btn-xs"></button>
+            <button type="button" id="btn-mem-archive-legacy" class="btn-secondary btn-xs"></button>
+          </div>
+        </div>
+
+        <div class="lib-card mem-editor-card">
           <div class="lib-card-hdr">
             <span class="lib-card-title">
               <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
               <span id="lbl-lib-mem">Shared Project Memory</span>
             </span>
-            <span id="mem-path" class="lib-path-pill"></span>
+            <div class="mem-hdr-pills">
+              <span id="mem-budget-badge" class="mem-size-pill tabular" hidden></span>
+              <span id="mem-path" class="lib-path-pill"></span>
+            </div>
           </div>
+
+          <div id="mem-view-bar" class="mem-view-bar" hidden>
+            <button type="button" id="btn-mem-back-index" class="row-act"></button>
+            <span id="mem-view-badge" class="mem-view-badge"></span>
+            <button type="button" id="btn-mem-del-topic" class="row-act act-danger" hidden></button>
+          </div>
+
+          <div id="mem-topic-meta-fields" class="mem-topic-meta-fields" hidden>
+            <div class="mem-meta-row">
+              <div class="mem-meta-col">
+                <label id="lbl-mem-topic-id" for="mem-topic-id">Topic ID</label>
+                <input id="mem-topic-id" type="text" autocomplete="off" spellcheck="false" placeholder="ls-rpc">
+              </div>
+              <div class="mem-meta-col">
+                <label id="lbl-mem-topic-title" for="mem-topic-title">Title</label>
+                <input id="mem-topic-title" type="text" autocomplete="off" placeholder="LS RPC &amp; Models">
+              </div>
+            </div>
+            <div class="field mem-meta-field">
+              <label id="lbl-mem-topic-keywords" for="mem-topic-keywords">Keywords / Paths</label>
+              <input id="mem-topic-keywords" type="text" autocomplete="off" spellcheck="false" placeholder="ls-client, agentapi, model">
+            </div>
+            <div class="field mem-meta-field">
+              <label id="lbl-mem-topic-summary" for="mem-topic-summary">Summary</label>
+              <input id="mem-topic-summary" type="text" autocomplete="off">
+            </div>
+          </div>
+
           <textarea id="mem-editor" spellcheck="false"></textarea>
+          <div id="mem-budget-warn" class="mem-budget-warn" hidden></div>
+          <div id="mem-err" class="err" hidden></div>
           <div class="lib-card-foot">
             <button type="button" id="btn-save-mem" class="btn-solid"></button>
             <button type="button" id="btn-reload-mem" class="btn-secondary"></button>
+            <span id="mem-dirty-pill" class="mem-dirty-pill" hidden></span>
           </div>
+        </div>
+
+        <div id="mem-topics-section" class="mem-topics-section" hidden>
+          <div class="lib-sec-title">
+            <span id="lbl-mem-topics">On-Demand Topics</span>
+            <div class="mem-topics-hdr-right">
+              <span id="mem-topics-count" class="mono tabular"></span>
+              <button type="button" id="btn-mem-new-topic" class="row-act"></button>
+            </div>
+          </div>
+          <div id="mem-topics-list" class="mem-topics-list"></div>
         </div>
 
         <div>
@@ -175,6 +253,17 @@
         </button>
       </div>
     </header>
+
+    <div id="thread-toast-bar" class="thread-toast-bar" hidden>
+      <span id="thread-toast" class="toast" role="status" aria-live="polite"></span>
+      <div id="thread-toast-detail" class="toast-detail" role="alert" hidden>
+        <div id="thread-toast-detail-msg" class="toast-detail-msg"></div>
+        <div class="toast-detail-actions">
+          <button type="button" id="thread-toast-detail-copy" class="toast-detail-btn">Copy</button>
+          <button type="button" id="thread-toast-detail-close" class="toast-detail-btn toast-detail-close" aria-label="Close">×</button>
+        </div>
+      </div>
+    </div>
 
     <div id="chat-stream" class="chat-stream"></div>
 
@@ -262,12 +351,126 @@
           <div id="desc-set-readonly" class="settings-field-hint"></div>
         </div>
 
+        <div class="field settings-model-group">
+          <div id="lbl-set-review" class="settings-group-label">Code Review Threads</div>
+          <div class="settings-model-row">
+            <div class="settings-col-model">
+              <label id="lbl-set-review-model" for="set-review-model" class="settings-sublabel">Model</label>
+              <select id="set-review-model"></select>
+            </div>
+            <div class="settings-col-tier">
+              <label id="lbl-set-review-tier" for="set-review-tier" class="settings-sublabel">Effort</label>
+              <select id="set-review-tier"></select>
+            </div>
+          </div>
+          <div id="desc-set-review" class="settings-field-hint"></div>
+        </div>
+
+        <div id="settings-inherit-note" class="settings-inherit-note" hidden></div>
+
         <div class="settings-actions">
           <button type="button" id="btn-settings-save" class="btn-solid">Save</button>
           <button type="button" id="btn-settings-reset" class="btn-secondary">Reset to Defaults</button>
           <span id="settings-toast" class="toast" role="status" aria-live="polite"></span>
         </div>
         <div id="settings-err" class="err" hidden></div>
+      </div>
+
+      <div id="settings-watchdog-card" class="pt-card wd-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-wd-hdr" class="settings-card-title">Background Watchdog Patrol</span>
+          <span id="wd-status-badge" class="update-badge" hidden></span>
+        </div>
+
+        <div class="field wd-toggle-field">
+          <div id="lbl-wd-enabled" class="settings-group-label">Automatic Stall Detection</div>
+          <div id="wd-enabled-seg" class="seg-group wd-enabled-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-wd-enabled="inherit" id="btn-wd-enabled-inherit" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-wd-enabled="true" id="btn-wd-enabled-on" aria-selected="true">Enabled</button>
+            <button type="button" role="tab" class="seg-btn" data-wd-enabled="false" id="btn-wd-enabled-off" aria-selected="false">Disabled</button>
+          </div>
+          <div id="desc-wd-enabled" class="settings-field-hint"></div>
+        </div>
+
+        <div class="wd-grid">
+          <div class="field wd-field">
+            <label id="lbl-wd-interval" for="set-wd-interval" class="settings-sublabel">Patrol interval (sec)</label>
+            <input id="set-wd-interval" class="wd-num-input" type="number" min="10" max="300" step="5" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-stall" for="set-wd-stall" class="settings-sublabel">Stall threshold (min)</label>
+            <input id="set-wd-stall" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-bgtask" for="set-wd-bgtask" class="settings-sublabel">Bg task threshold (min)</label>
+            <input id="set-wd-bgtask" class="wd-num-input" type="number" min="5" max="240" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-mismatch" for="set-wd-mismatch" class="settings-sublabel">Mismatch grace (min)</label>
+            <input id="set-wd-mismatch" class="wd-num-input" type="number" min="1" max="30" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-cooldown" for="set-wd-cooldown" class="settings-sublabel">Alert cooldown (min)</label>
+            <input id="set-wd-cooldown" class="wd-num-input" type="number" min="2" max="120" step="1" inputmode="numeric">
+          </div>
+          <div class="field wd-field">
+            <label id="lbl-wd-escalated" for="set-wd-escalated" class="settings-sublabel">Escalated cooldown (min)</label>
+            <input id="set-wd-escalated" class="wd-num-input" type="number" min="5" max="360" step="1" inputmode="numeric">
+          </div>
+        </div>
+
+        <div id="wd-settings-meta" class="wd-status-meta"></div>
+        <div id="wd-unsupported-hint" class="settings-field-hint" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" id="btn-wd-save" class="btn-solid">Save Watchdog</button>
+          <button type="button" id="btn-wd-reset" class="btn-secondary">Reset</button>
+          <button type="button" id="btn-wd-patrol-now" class="btn-secondary">Patrol Now</button>
+          <span id="wd-settings-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+        <div id="wd-settings-err" class="err" hidden></div>
+      </div>
+
+      <div id="settings-update-card" class="pt-card update-card">
+        <div class="settings-card-hdr update-card-hdr">
+          <span id="lbl-update-hdr" class="settings-card-title">Version &amp; Updates</span>
+          <span id="update-status-badge" class="update-badge" hidden></span>
+        </div>
+
+        <div class="update-channel-row">
+          <span id="lbl-update-channel" class="settings-group-label update-channel-lbl">Update Channel</span>
+          <div id="update-channel-seg" class="seg-group update-channel-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn active" data-channel="stable" id="btn-channel-stable" aria-selected="true">Stable</button>
+            <button type="button" role="tab" class="seg-btn" data-channel="dev" id="btn-channel-dev" aria-selected="false">Dev / Pre-release</button>
+          </div>
+          <div id="desc-update-channel" class="settings-field-hint"></div>
+        </div>
+
+        <div id="update-detail-box" class="update-detail-box">
+          <div class="update-meta-row">
+            <span id="lbl-update-current" class="update-meta-key">Current</span>
+            <span id="val-update-current" class="update-meta-val"></span>
+          </div>
+          <div id="row-update-target" class="update-meta-row" hidden>
+            <span id="lbl-update-target" class="update-meta-key">Target</span>
+            <span id="val-update-target" class="update-meta-val"></span>
+          </div>
+          <div id="update-summary-text" class="update-summary-text" hidden></div>
+          <ul id="update-commits-list" class="update-commits-list" hidden></ul>
+          <div id="update-checked-meta" class="update-checked-meta"></div>
+        </div>
+
+        <div id="update-dirty-warn" class="pt-modal-warn update-dirty-warn" hidden></div>
+        <div id="update-nongit-hint" class="settings-field-hint update-nongit-hint" hidden></div>
+        <div id="update-reload-banner" class="update-reload-banner" hidden></div>
+        <div id="update-err" class="err update-err" hidden></div>
+
+        <div class="update-actions">
+          <button type="button" id="btn-update-check" class="btn-secondary">Check for Updates</button>
+          <button type="button" id="btn-update-apply" class="btn-solid" hidden>One-Click Update</button>
+          <a id="btn-update-release" class="btn-link-secondary" href="https://github.com/agy-plugins/project-threads/releases" target="_blank" rel="noopener noreferrer" hidden>Open GitHub Releases ↗</a>
+          <span id="update-status-msg" class="toast update-toast" role="status" aria-live="polite"></span>
+        </div>
       </div>
     </div>
   </section>
@@ -284,6 +487,28 @@
       <div id="pt-modal-body" class="pt-modal-body">
         <div id="pt-modal-thread" class="pt-modal-thread"></div>
         <div id="pt-modal-wt-info" class="pt-modal-wt-info"></div>
+        <div id="pt-modal-rebind-box" class="pt-modal-rebind-box" hidden>
+          <div class="pt-rebind-route">
+            <div class="pt-rebind-node">
+              <span id="lbl-rebind-old" class="pt-rebind-node-lbl">Current Coordinator</span>
+              <span id="val-rebind-old" class="pt-rebind-node-id mono"></span>
+            </div>
+            <span class="pt-rebind-arrow" aria-hidden="true">→</span>
+            <div class="pt-rebind-node is-next">
+              <span id="lbl-rebind-new" class="pt-rebind-node-lbl">New Coordinator</span>
+              <span id="val-rebind-new" class="pt-rebind-node-id mono"></span>
+            </div>
+          </div>
+          <div id="pt-rebind-hint" class="pt-rebind-hint" hidden></div>
+          <div id="pt-rebind-select-wrap" class="field pt-rebind-field" hidden>
+            <label id="lbl-rebind-select" for="pt-modal-rebind-select">Available project sessions</label>
+            <select id="pt-modal-rebind-select"></select>
+          </div>
+          <div class="field pt-rebind-field">
+            <label id="lbl-rebind-input" for="pt-modal-rebind-input">Target conversation ID</label>
+            <input id="pt-modal-rebind-input" type="text" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>
           <input id="pt-modal-remove-wt" type="checkbox">

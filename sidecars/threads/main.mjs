@@ -1,32 +1,130 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
-import { getCascadeModelCatalog, getSelectableModels, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import { getCascadeModelCatalog, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import {
+  applyPluginUpdate,
+  checkPluginUpdate,
+  getPluginUpdateStatus,
+} from '../../lib/updater.mjs';
+import {
+  createWatchdogScheduler,
+  getWatchdogStatus,
+  snoozeWatchdogThread,
+  triggerWatchdogPatrol,
+} from '../../lib/watchdog.mjs';
 import {
   archiveThread,
-  canonicalizeModelForSettings,
+  cancelThread,
   cleanupThreadWorktree,
   dispatchThread,
+  executeDecisionAction,
   getEffectiveSettings,
   getThreadMessages,
   initCoordinator,
+  listCoordinatorCandidates,
   loadSettings,
   markThreadRead,
+  migrateProjectMemory,
+  readMemoryTopic,
   readProjectMemory,
+  rebindCoordinator,
+  refreshExistingProjectMemoryHygiene,
   resolveAppLocale,
   resolveProjectScope,
-  saveSettings,
+  saveSettingsWithFastResponse,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
   updateProjectMemory,
 } from '../../lib/store.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const THIS_FILE = fileURLToPath(import.meta.url);
+const HERE = dirname(THIS_FILE);
+const PLUGIN_ROOT = join(HERE, '..', '..');
+const SERVER_API_REVISION = 9;
+const SERVER_CAPABILITIES = [
+  'settings',
+  'settings_save_fast',
+  'update_status',
+  'update_check',
+  'update_apply',
+  'decisions',
+  'decision_custom_reply',
+  'rebind_coordinator',
+  'coordinator_candidates',
+  'review_model',
+  'topic_memory',
+  'watchdog_patrol',
+  'unified_local_thread_id',
+  'thread_cancel',
+];
 const app = new SidecarApp();
+const watchdogScheduler = createWatchdogScheduler();
 
 resolveLsEndpoint();
+
+function readPluginManifestVersion() {
+  try {
+    const raw = readFileSync(join(PLUGIN_ROOT, 'plugin.json'), 'utf8');
+    return String(JSON.parse(raw)?.version || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function readMainFileStamp() {
+  try {
+    const st = statSync(THIS_FILE);
+    return `${Math.round(st.mtimeMs)}:${st.size}`;
+  } catch {
+    return '';
+  }
+}
+
+const STARTED_VERSION = readPluginManifestVersion();
+const STARTED_MAIN_STAMP = readMainFileStamp();
+const STARTED_AT = new Date().toISOString();
+let startedGitSha = '';
+
+execFile(
+  'git',
+  ['rev-parse', '--short', 'HEAD'],
+  { cwd: PLUGIN_ROOT, encoding: 'utf8', timeout: 2000, windowsHide: true },
+  (err, stdout) => {
+    if (!err && stdout) {
+      startedGitSha = String(stdout).trim();
+    }
+  },
+);
+
+function buildServerInfo() {
+  const diskVersion = readPluginManifestVersion();
+  const currentMainStamp = readMainFileStamp();
+  const versionChanged = Boolean(STARTED_VERSION && diskVersion && diskVersion !== STARTED_VERSION);
+  const mainFileChanged = Boolean(
+    STARTED_MAIN_STAMP && currentMainStamp && currentMainStamp !== STARTED_MAIN_STAMP,
+  );
+  return {
+    startedVersion: STARTED_VERSION,
+    diskVersion: diskVersion || STARTED_VERSION,
+    startedGitSha,
+    startedAt: STARTED_AT,
+    apiRevision: SERVER_API_REVISION,
+    capabilities: SERVER_CAPABILITIES,
+    versionDrifted: versionChanged || mainFileChanged,
+  };
+}
+
+function buildStaticHeaders() {
+  return {
+    'Cache-Control': 'no-store',
+    'X-PT-Server-Version': STARTED_VERSION || 'unknown',
+    'X-PT-Api-Revision': String(SERVER_API_REVISION),
+  };
+}
 
 function readStaticAsset(filename, fallback = '') {
   const target = join(HERE, filename);
@@ -47,46 +145,76 @@ function registerDualApi(basePath, handler) {
 app.page('/', () =>
   new Response(readStaticAsset('index.html', '<!doctype html><title>Project Threads</title>'), {
     contentType: 'text/html; charset=utf-8',
-    headers: { 'Cache-Control': 'no-store' },
+    headers: buildStaticHeaders(),
   }),
 );
 
 app.page('/theme.css', () =>
   new Response(readStaticAsset('theme.css', '/* loading */'), {
     contentType: 'text/css; charset=utf-8',
-    headers: { 'Cache-Control': 'no-store' },
+    headers: buildStaticHeaders(),
   }),
 );
 
 app.page('/app.js', () =>
   new Response(readStaticAsset('app.js', '// loading'), {
     contentType: 'application/javascript; charset=utf-8',
-    headers: { 'Cache-Control': 'no-store' },
+    headers: buildStaticHeaders(),
   }),
 );
+
+const stateApiInFlight = new Map(); // scopeSig -> Promise
 
 app.api(
   '/api/state',
   async (data = {}) => {
-    try {
-      resolveLsEndpoint();
-      const workspacePath = data.workspace || '';
-      const conversationId = data.conversationId || '';
-      const coordinatorId = data.coordinatorId || '';
-      const projectId = data.projectId || '';
-      const includeArchived = data.includeArchived === '1' || data.includeArchived === 'true';
-      const allWorkspaces = data.allWorkspaces === '1' || data.allWorkspaces === 'true';
-      return await syncThreads({
-        workspacePath,
-        conversationId,
-        coordinatorId,
-        projectId,
-        includeArchived,
-        allWorkspaces,
-      });
-    } catch (err) {
-      return { error: 'sync_failed', message: err.message, locale: resolveAppLocale() };
+    resolveLsEndpoint();
+    const workspacePath = data.workspace || '';
+    const conversationId = data.conversationId || '';
+    const coordinatorId = data.coordinatorId || '';
+    const projectId = data.projectId || '';
+    const includeArchived = data.includeArchived === '1' || data.includeArchived === 'true';
+    const allWorkspaces = data.allWorkspaces === '1' || data.allWorkspaces === 'true';
+    const scopeSig = JSON.stringify([
+      String(workspacePath || '').trim().toLowerCase(),
+      String(conversationId || '').trim(),
+      String(coordinatorId || '').trim(),
+      String(projectId || '').trim(),
+      includeArchived,
+      allWorkspaces,
+    ]);
+    const existing = stateApiInFlight.get(scopeSig);
+    if (existing) {
+      return existing;
     }
+
+    const flight = (async () => {
+      try {
+        const snap = await syncThreads({
+          workspacePath,
+          conversationId,
+          coordinatorId,
+          projectId,
+          includeArchived,
+          allWorkspaces,
+          backgroundSideEffects: true,
+        });
+        return { ...snap, serverInfo: buildServerInfo() };
+      } catch (err) {
+        return {
+          error: 'sync_failed',
+          message: err.message,
+          locale: resolveAppLocale(),
+          serverInfo: buildServerInfo(),
+        };
+      }
+    })().finally(() => {
+      if (stateApiInFlight.get(scopeSig) === flight) {
+        stateApiInFlight.delete(scopeSig);
+      }
+    });
+    stateApiInFlight.set(scopeSig, flight);
+    return flight;
   },
   'GET',
 );
@@ -99,6 +227,11 @@ app.api(
         threadId: data.threadId || '',
         clientStamp: data.stamp || '',
         markRead: data.markRead === '1' || data.markRead === 'true' || data.markRead === true,
+        workspacePath: data.workspacePath || data.workspace || '',
+        workspaceKey: data.workspaceKey || '',
+        coordinatorId: data.coordinatorId || '',
+        conversationId: data.conversationId || '',
+        projectId: data.projectId || '',
       });
     } catch (err) {
       return { ok: false, error: err.message, locale: resolveAppLocale() };
@@ -149,6 +282,11 @@ async function handleThreadSend(data = {}) {
       modelEnum: data.modelEnum || '',
       modelOrAlias: parsedModelOrAlias,
       modelDisplayName: data.modelDisplayName || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
     });
     return { ...res, locale: resolveAppLocale() };
   } catch (err) {
@@ -157,10 +295,53 @@ async function handleThreadSend(data = {}) {
 }
 registerDualApi('/api/thread_send', handleThreadSend);
 
+async function handleThreadCancel(data = {}) {
+  try {
+    const hasKillBg =
+      data.killBackgroundTasks !== undefined &&
+      data.killBackgroundTasks !== null &&
+      data.killBackgroundTasks !== '';
+    const hasNotifyParent =
+      data.notifyParent !== undefined &&
+      data.notifyParent !== null &&
+      data.notifyParent !== '';
+    const res = await cancelThread({
+      threadId: data.threadId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      ...(hasKillBg ? { killBackgroundTasks: parseBool(data.killBackgroundTasks, true) } : {}),
+      ...(hasNotifyParent ? { notifyParent: parseBool(data.notifyParent, false) } : {}),
+    });
+    return {
+      ...res,
+      action: res?.action || 'cancel',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'cancel',
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/thread_cancel', handleThreadCancel);
+
 async function handleThreadSyncCoord(data = {}) {
   try {
     const res = await syncCompletionToCoordinator({
       threadId: data.threadId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
       force: true,
     });
     return { ...res, locale: resolveAppLocale() };
@@ -174,6 +355,11 @@ async function handleThreadMarkRead(data = {}) {
   try {
     return await markThreadRead({
       threadId: data.threadId || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
     });
   } catch (err) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
@@ -190,6 +376,7 @@ async function handleInit(data = {}) {
       projectId: data.projectId || '',
       title: data.title || '',
     });
+    watchdogScheduler.reconcile();
     return { ok: true, locale: resolveAppLocale(), coordinator: coord };
   } catch (err) {
     return { ok: false, error: err.message, locale: resolveAppLocale() };
@@ -197,8 +384,57 @@ async function handleInit(data = {}) {
 }
 registerDualApi('/api/init', handleInit);
 
+async function handleRebindCoordinator(data = {}) {
+  try {
+    const res = await rebindCoordinator({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      projectId: data.projectId || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      newCoordinatorId: data.newCoordinatorId || '',
+      title: data.title || '',
+      migrateActiveThreads: parseBool(data.migrateActiveThreads, true),
+    });
+    watchdogScheduler.reconcile();
+    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/rebind_coordinator', handleRebindCoordinator);
+
+async function handleCoordinatorCandidates(data = {}) {
+  try {
+    const res = await listCoordinatorCandidates({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      projectId: data.projectId || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+    });
+    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      candidates: [],
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/coordinator_candidates', handleCoordinatorCandidates);
+
 async function handleDispatch(data = {}) {
   try {
+    const hasExplicitCreateWt =
+      data.createWorktree !== undefined && data.createWorktree !== null && data.createWorktree !== '';
     const thread = await dispatchThread({
       workspacePath: data.workspace || '',
       coordinatorId: data.coordinatorId || data.conversationId || '',
@@ -210,7 +446,8 @@ async function handleDispatch(data = {}) {
       baseRef: data.baseRef || '',
       worktreePath: data.worktreePath || '',
       model: data.model || '',
-      createWorktree: data.createWorktree !== false && data.createWorktree !== 'false' && data.createWorktree !== '0',
+      threadType: data.threadType || '',
+      ...(hasExplicitCreateWt ? { createWorktree: parseBool(data.createWorktree, true) } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread };
   } catch (err) {
@@ -234,6 +471,11 @@ async function handleArchive(data = {}) {
       removeWorktree: parseBool(data.removeWorktree, true),
       forceWorktree: parseBool(data.forceWorktree, false),
       deleteBranch: parseBool(data.deleteBranch, true),
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
     });
     return { ok: true, locale: resolveAppLocale(), ...res };
   } catch (err) {
@@ -247,6 +489,11 @@ async function handleCleanupWorktree(data = {}) {
     const res = await cleanupThreadWorktree(data.threadId || '', {
       forceWorktree: parseBool(data.forceWorktree, false),
       deleteBranch: parseBool(data.deleteBranch, true),
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
     });
     return { locale: resolveAppLocale(), ...res };
   } catch (err) {
@@ -255,27 +502,92 @@ async function handleCleanupWorktree(data = {}) {
 }
 registerDualApi('/api/cleanup_worktree', handleCleanupWorktree);
 
+async function handleDecisionAction(data = {}) {
+  try {
+    const res = await executeDecisionAction({
+      decisionId: data.decisionId || '',
+      optionId: data.optionId || '',
+      action: data.action || '',
+      threadId: data.threadId || '',
+      autoKind: data.autoKind || '',
+      lastCommit: data.lastCommit || '',
+      message: data.message || '',
+      customMessage: data.customMessage ?? data.customReply ?? '',
+      label: data.label || '',
+      title: data.title || '',
+      summary: data.summary || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      conversationId: data.conversationId || '',
+      coordinatorId: data.coordinatorId || '',
+      projectId: data.projectId || '',
+    });
+    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/decision_action', handleDecisionAction);
+
 app.api(
   '/api/memory',
   async (data = {}) => {
     try {
       const scope = await resolveProjectScope({
-        workspacePath: data.workspace || '',
+        workspacePath: data.workspacePath || data.workspace || '',
         conversationId: data.conversationId || '',
         coordinatorId: data.coordinatorId || '',
         projectId: data.projectId || '',
       });
+      const rawTopic = String(data.topic || '').trim();
+      if (scope.scopeKey) {
+        refreshExistingProjectMemoryHygiene(scope.baseDir, scope.scopeKey);
+      }
+      if (rawTopic) {
+        if (!scope.scopeKey) {
+          return {
+            ok: false,
+            error: 'No project scope resolved.',
+            locale: resolveAppLocale(),
+            serverInfo: buildServerInfo(),
+          };
+        }
+        const topic = readMemoryTopic(scope.baseDir, scope.scopeKey, rawTopic);
+        const mem = readProjectMemory(scope.baseDir, scope.scopeKey);
+        return {
+          ok: true,
+          locale: resolveAppLocale(),
+          scopeKey: scope.scopeKey,
+          topic,
+          topics: mem.topics,
+          budget: mem.budget,
+          budgetWarning: mem.budgetWarning,
+          migration: mem.migration,
+          serverInfo: buildServerInfo(),
+        };
+      }
       const mem = scope.scopeKey
         ? readProjectMemory(scope.baseDir, scope.scopeKey)
-        : { path: '', content: '' };
+        : { path: '', content: '', topicsDir: '', topics: [], budget: null, budgetWarning: '', migration: null };
       return {
         ok: true,
         locale: resolveAppLocale(),
         scopeKey: scope.scopeKey,
         ...mem,
+        serverInfo: buildServerInfo(),
       };
     } catch (err) {
-      return { ok: false, error: err.message, locale: resolveAppLocale() };
+      return {
+        ok: false,
+        error: err.message,
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      };
     }
   },
   'GET',
@@ -283,21 +595,75 @@ app.api(
 
 async function handleSaveMemory(data = {}) {
   try {
+    let keywords = data.keywords;
+    if (typeof keywords === 'string') {
+      const trimmed = keywords.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          keywords = JSON.parse(trimmed);
+        } catch {
+          // Keep comma-separated string for normalizeKeywords
+        }
+      }
+    }
     const res = await updateProjectMemory({
-      workspacePath: data.workspace || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
       conversationId: data.conversationId || '',
       coordinatorId: data.coordinatorId || '',
       projectId: data.projectId || '',
-      content: data.content || '',
+      content: data.content !== undefined ? String(data.content) : '',
       mode: data.mode || 'replace',
       section: data.section || 'Active Decisions & Constraints',
+      topic: data.topic || '',
+      title: data.title || '',
+      summary: data.summary || '',
+      keywords,
+      createOnly: parseBool(data.createOnly, false),
     });
-    return { ok: true, locale: resolveAppLocale(), ...res };
+    return {
+      ok: true,
+      locale: resolveAppLocale(),
+      ...res,
+      serverInfo: buildServerInfo(),
+    };
   } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
+    return {
+      ok: false,
+      error: err.message,
+      ...(err?.code ? { errorCode: err.code } : {}),
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   }
 }
 registerDualApi('/api/memory_save', handleSaveMemory);
+
+async function handleMigrateMemory(data = {}) {
+  try {
+    const res = await migrateProjectMemory({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      conversationId: data.conversationId || '',
+      coordinatorId: data.coordinatorId || '',
+      projectId: data.projectId || '',
+      action: data.action || '',
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/memory_migrate', handleMigrateMemory);
 
 function buildSettingsScopeOpts(data = {}) {
   return {
@@ -319,10 +685,12 @@ async function handleSettings(data = {}) {
   try {
     const scopeOpts = buildSettingsScopeOpts(data);
     const scopeKey = await resolveSettingsScopeKey(data);
+    const forceRefresh = parseBool(data.refresh, false);
     const settings = loadSettings();
     const effective = await getEffectiveSettings({
       ...scopeOpts,
       workspaceKey: scopeKey,
+      forceRefresh,
     });
     return {
       ok: true,
@@ -330,72 +698,192 @@ async function handleSettings(data = {}) {
       settings,
       effective,
       scopeKey: effective.scopeKey || scopeKey || '',
+      projectName: effective.projectName || '',
+      scopeLabel: effective.scopeLabel || '',
       coordinatorModelDisplayName: effective.coordinatorModelDisplayName || '',
       coordinatorModel: effective.coordinatorModel || '',
+      serverInfo: buildServerInfo(),
     };
   } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   }
 }
 registerDualApi('/api/settings', handleSettings);
 
 async function handleSaveSettings(data = {}) {
   try {
-    const scope = data.scope === 'project' ? 'project' : 'global';
-    const reset = parseBool(data.reset, false);
-    const scopeOpts = buildSettingsScopeOpts(data);
-    const scopeKey = await resolveSettingsScopeKey(data);
-    if (scope === 'project' && !scopeKey) {
-      return {
-        ok: false,
-        error: 'No active project scope to save project override.',
-        locale: resolveAppLocale(),
-      };
+    const res = await saveSettingsWithFastResponse(data);
+    if (res?.ok) {
+      watchdogScheduler.reconcile();
     }
-
-    const models = await getSelectableModels({ timeoutMs: 2500 });
-    const labels = {};
-    const patch = {
-      scope,
-      reset,
-      ...(scope === 'project' ? { workspaceKey: scopeKey } : {}),
-    };
-
-    if (!reset) {
-      for (const field of ['worktreeModel', 'readOnlyModel']) {
-        if (!(field in data)) continue;
-        const { value, label } = canonicalizeModelForSettings(data[field], models);
-        patch[field] = value;
-        if (value && value !== 'inherit' && label) labels[value] = label;
-      }
-      if (Object.keys(labels).length > 0) {
-        patch.labels = labels;
-      }
-    }
-
-    const settings = saveSettings(patch);
-    const effective = await getEffectiveSettings({
-      ...scopeOpts,
-      workspaceKey: scopeKey,
-    });
-    return {
-      ok: true,
-      locale: resolveAppLocale(),
-      settings,
-      effective,
-      scopeKey: effective.scopeKey || scopeKey || '',
-      coordinatorModelDisplayName: effective.coordinatorModelDisplayName || '',
-      coordinatorModel: effective.coordinatorModel || '',
-    };
+    return { ...res, serverInfo: buildServerInfo() };
   } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   }
 }
 registerDualApi('/api/settings_save', handleSaveSettings);
 
+async function handleWatchdogStatus(data = {}) {
+  try {
+    const res = await getWatchdogStatus({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/watchdog_status', handleWatchdogStatus);
+
+async function handleWatchdogPatrol(data = {}) {
+  try {
+    const res = await triggerWatchdogPatrol({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      threadId: data.threadId || '',
+      wakeCheck: parseBool(data.wakeCheck, false),
+    });
+    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/watchdog_patrol', handleWatchdogPatrol);
+
+async function handleWatchdogSnooze(data = {}) {
+  try {
+    const res = await snoozeWatchdogThread({
+      threadId: data.threadId || '',
+      minutes: data.minutes,
+      clear: parseBool(data.clear, false),
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/watchdog_snooze', handleWatchdogSnooze);
+
+async function handleUpdateStatus(data = {}) {
+  try {
+    const status = await getPluginUpdateStatus({
+      channel: data.channel || '',
+      backgroundRefresh: parseBool(data.bg, true),
+    });
+    return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/update_status', handleUpdateStatus);
+
+async function handleUpdateCheck(data = {}) {
+  try {
+    const status = await checkPluginUpdate({
+      channel: data.channel || '',
+      force: parseBool(data.force, true),
+      persistChannel: parseBool(data.persistChannel, true),
+    });
+    return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/update_check', handleUpdateCheck);
+
+async function handleUpdateApply(data = {}) {
+  try {
+    const res = await applyPluginUpdate({
+      channel: data.channel || '',
+      persistChannel: parseBool(data.persistChannel, true),
+    });
+    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/update_apply', handleUpdateApply);
+
 // Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
-setInterval(() => {
-  syncThreads({ allWorkspaces: true }).catch(() => {});
+let completionSyncInFlight = false;
+const completionSyncTimer = setInterval(() => {
+  if (completionSyncInFlight) return;
+  completionSyncInFlight = true;
+  syncThreads({ allWorkspaces: true, backgroundSideEffects: true })
+    .catch(() => {})
+    .finally(() => {
+      completionSyncInFlight = false;
+    });
 }, 3500);
+completionSyncTimer.unref?.();
+
+// Per-project non-blocking Watchdog patrol scheduler (zero LLM token idle loop)
+watchdogScheduler.start();
+
+function shutdownBackgroundLoops() {
+  clearInterval(completionSyncTimer);
+  watchdogScheduler.stop();
+}
+process.once('exit', shutdownBackgroundLoops);
+process.once('SIGINT', () => {
+  shutdownBackgroundLoops();
+  process.exit(0);
+});
+process.once('SIGTERM', () => {
+  shutdownBackgroundLoops();
+  process.exit(0);
+});
 
 app.run();

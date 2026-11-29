@@ -52,18 +52,30 @@ function writeTranscript(appDataDir, convId, steps) {
   return txPath;
 }
 
-test('hook-handler v10 directive, SKILL.md, rules/AGENTS.md, and MCP schema enforce user-language matching and autonomous archiving', (t) => {
+test('hook-handler v18 directive, SKILL.md, rules/AGENTS.md, and MCP schema enforce user-language matching and mode-based archiving policy', (t) => {
   const hookHandler = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
   const skillMd = readFileSync(new URL('../skills/coord/SKILL.md', import.meta.url), 'utf8');
   const rulesMd = readFileSync(new URL('../rules/AGENTS.md', import.meta.url), 'utf8');
   const serverMjs = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
 
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*10\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
   assert.match(skillMd, /Follow the User's Language/i);
   assert.match(skillMd, /title.*taskPrompt.*active conversation language/i);
-  assert.match(skillMd, /autonomously decide.*archive_thread.*without asking the user/i);
+  assert.match(skillMd, /Read-only.*`createWorktree:\s*false`.*autonomously decide.*`archive_thread`.*without asking the user/i);
+  assert.match(
+    skillMd,
+    /Worktree threads.*`createWorktree:\s*true`.*NOT.*auto-archive before user acceptance.*once the user confirms acceptance.*automatically call `archive_thread`/i,
+  );
+  assert.doesNotMatch(skillMd, /NEVER auto-archive/i);
+  assert.doesNotMatch(skillMd, /archive Worktree code threads once confirmed merged/i);
   assert.match(rulesMd, /title.*taskPrompt.*active conversation language/i);
-  assert.match(rulesMd, /autonomously decide.*archive_thread.*without asking the user/i);
+  assert.match(rulesMd, /read-only.*`createWorktree:\s*false`.*autonomously decide.*`archive_thread`.*without asking the user/i);
+  assert.match(
+    rulesMd,
+    /Worktree threads.*`createWorktree:\s*true`.*NOT.*auto-archive before user acceptance.*once the user confirms acceptance.*automatically call `archive_thread`/i,
+  );
+  assert.doesNotMatch(rulesMd, /NEVER auto-archive/i);
+  assert.doesNotMatch(rulesMd, /archive Worktree code threads once confirmed merged/i);
   assert.match(rulesMd, /### Thread Summary.*### 线程总结/);
   assert.match(serverMjs, /user\\'s active language|user's active language/i);
 
@@ -76,7 +88,7 @@ test('hook-handler v10 directive, SKILL.md, rules/AGENTS.md, and MCP schema enfo
     workspacePath: ws,
     repoRoot: ws,
     title: '[Coordinator] LangTest',
-    directiveVersion: 9,
+    directiveVersion: 15,
   };
   saveRegistry(reg);
 
@@ -106,9 +118,14 @@ test('hook-handler v10 directive, SKILL.md, rules/AGENTS.md, and MCP schema enfo
   assert.match(directive, /Match the user's language/i);
   assert.match(directive, /`title` and `taskPrompt`/);
   assert.match(directive, /same language/i);
-  assert.match(directive, /autonomously decide.*`archive_thread`.*without asking the user/i);
-  assert.match(directive, /read-only.*merged into `main`/i);
-  assert.equal(loadRegistry().coordinators['__lang_hook__'].directiveVersion, 10);
+  assert.match(directive, /Read-only.*`createWorktree: false`.*autonomously decide.*`archive_thread`.*without asking the user/i);
+  assert.match(
+    directive,
+    /Worktree threads.*`createWorktree: true`.*NOT.*auto-archive before user acceptance.*once the user confirms acceptance.*automatically call `archive_thread`/i,
+  );
+  assert.doesNotMatch(directive, /NEVER auto-archive/i);
+  assert.doesNotMatch(directive, /archive Worktree code threads once confirmed merged/i);
+  assert.equal(loadRegistry().coordinators['__lang_hook__'].directiveVersion, 18);
 });
 
 test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and preserve English templates', () => {
@@ -133,6 +150,10 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(zhWorktreePrompt, /## 任务指令\n请更新提示模板并补充单元测试。/);
   assert.match(zhWorktreePrompt, /## 完成与汇报规范/);
   assert.match(zhWorktreePrompt, /与上方任务指令相同的语言/);
+  assert.match(
+    zhWorktreePrompt,
+    /除纯单步简单问答外.*多阶段排查、审查、开发或验证.*务必在首轮工具调用时并行调用内置 `update_steps` 工具列出 3–5 个清晰阶段.*阶段推进与最终收尾时同步更新状态/,
+  );
   assert.match(zhWorktreePrompt, /### 线程总结/);
 
   const zhReadOnlyPrompt = buildWorkerPrompt({
@@ -148,6 +169,7 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(zhReadOnlyPrompt, /^# 子线程任务分配: \[thr-021\] 排查定时任务阻塞/);
   assert.match(zhReadOnlyPrompt, /## 工作区上下文（只读 \/ 共享检出）/);
   assert.doesNotMatch(zhReadOnlyPrompt, /## 隔离工作区与 Git 分支/);
+  assert.match(zhReadOnlyPrompt, /务必在首轮工具调用时并行调用内置 `update_steps` 工具列出 3–5 个清晰阶段/);
 
   const enWorktreePrompt = buildWorkerPrompt({
     threadId: 'thr-022',
@@ -165,7 +187,28 @@ test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and pres
   assert.match(enWorktreePrompt, /## Task Instructions\nFix token refresh locking and add unit tests\./);
   assert.match(enWorktreePrompt, /## Completion & Handback Protocol/);
   assert.match(enWorktreePrompt, /same language as the Task Instructions above/);
+  assert.match(
+    enWorktreePrompt,
+    /Except for trivial single-step Q&A.*multi-stage investigation, review, implementation, or verification.*call the built-in `update_steps` tool in parallel during your first tool-call turn to list 3–5 clear stages.*update step statuses as each stage advances and finishes/,
+  );
   assert.match(enWorktreePrompt, /### Thread Summary/);
+
+  const enReadOnlyPrompt = buildWorkerPrompt({
+    threadId: 'thr-023',
+    title: 'Inspect scheduler stall',
+    taskPrompt: 'Inspect why the scheduler does not trigger.',
+    worktreePath: '',
+    repoRoot: 'C:\\repo',
+    branch: '',
+    baseRef: 'main',
+    memoryText: '',
+  });
+  assert.match(enReadOnlyPrompt, /^# Worker Thread Assignment: \[thr-023\] Inspect scheduler stall/);
+  assert.match(enReadOnlyPrompt, /## Workspace Context \(Read-Only \/ Shared Checkout\)/);
+  assert.match(
+    enReadOnlyPrompt,
+    /call the built-in `update_steps` tool in parallel during your first tool-call turn to list 3–5 clear stages/,
+  );
 });
 
 test('transcript parser splits Chinese & English worker briefs and extracts summaries without breaking clearOnFinalSummary', (t) => {

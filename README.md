@@ -4,11 +4,11 @@
   <h1>Antigravity Project Threads</h1>
 
   <p>
-    Claude Code Projects–style persistent Coordinator and parallel isolated Worker Threads for <strong>Antigravity 2.0 Desktop</strong>.
+    Protect your attention and keep parallel AI development calm and orderly in <strong>Antigravity 2.0 Desktop</strong>.
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.1.0-38BDF8?style=flat-square" alt="Version v1.1.0" />
+    <img src="https://img.shields.io/badge/version-v1.2.0-38BDF8?style=flat-square" alt="Version v1.2.0" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -21,78 +21,86 @@
 
 ---
 
-**Antigravity Project Threads** (`project-threads`) brings a **Claude Code Projects**–style ongoing project coordination workflow to **Antigravity 2.0 Desktop**: pin your main window as an always-on **`[Coordinator]`** session, dispatch physically isolated **Git Worktree** (or zero-copy read-only) worker threads in the background via native `ConversationService`, and monitor or chat with every thread inline in the right-hand **Project Threads** sidecar board.
-
 ## Highlights
 
-- **Persistent Coordinator (`/coord`) & Autonomous Archiving**:
-  - Keeps your main `[Coordinator] <project>` session clean and focused on scoping, architecture decisions, task delegation, and review.
-  - Built-in `PreInvocation` / `PreToolUse` / `Stop` hooks and persistent rules prevent the Coordinator from slipping back into ad-hoc single-threaded edits or untracked subagents.
-  - **Autonomous Archiving**: Once a worker thread completes and reports back (read-only checks immediately; Worktree code threads after confirming merge or obsolescence), the Coordinator can call `archive_thread` automatically without prompting every time.
-- **Dual-Mode Parallel Worker Threads (`dispatch_thread`) & Language Following**:
-  - **Isolated Git Worktree Mode (`createWorktree: true`)**: Automatically provisions an isolated checkout and branch under `../.worktrees/<repo>/<thread-slug>`, enabling parallel code changes without branch or working-tree collisions.
-  - **Zero-Copy Read-Only Mode (`createWorktree: false`)**: Runs code investigations, log checks, and design research directly against the repository with zero disk copy overhead.
-  - **Automatic User Language Following**: Thread titles, task prompts, worker analysis, and final summaries automatically follow the user's active conversation language.
-- **Two-Tier Model + Thinking Effort Picker & `inherit` Mode**:
-  - Pick models and reasoning effort tiers effortlessly via the two-tier family + effort selector in both Sidecar Settings and the inline thread composer, including mid-conversation model switching.
-  - Configure global or per-project default models separately for Worktree code threads and Read-Only threads, with first-class **`inherit`** support that dynamically resolves the Coordinator's current model at dispatch time.
-- **Thread Token Usage & Context Compaction Telemetry**:
-  - Displays per-thread **total token consumption**, **compaction-line progress**, and **compaction count** directly in the thread board.
-  - Reuses existing generator-metadata polling with cached offline transcript fallback—adding zero extra RPC overhead.
-- **Strict Project / Session Isolation & Async Background Awareness**:
-  - Fail-closed workspace scoping based on live `GetConversation` metadata and the Git repository root keeps threads, Coordinator bindings, and project memory strictly isolated per repository.
-  - Detects active background commands (`run_command` async tasks) to prevent premature completion reports, and uses atomic claim locks (`wx`) to deduplicate structured completion cards pushed back to `[Coordinator]`.
-- **Swarm-Styled Live Board & 1:1 Inline `Preview` Drawer**:
-  - Matches Antigravity's native Swarm Overview aesthetics (`--pt-*` isolated tokens, automatic light/dark theme adaptation, live progress rings, and shimmer status indicators).
-  - **Inline `Preview` by Default**: Clicking any thread opens a 1:1 native conversation drawer right inside the sidecar (with `Worked for Xm Ys` collapsible step trees, clickable file-line pills, checklists, model picker, and follow-up composer) without leaving the main window—while keeping **`Open ↗`** and **`Coordinator`** one-click navigation.
-- **Shared Project Memory (`project-memory.md`) & Trilingual UI**:
-  - Automatically syncs `.agents/rules/project-memory.md` across active Worktrees (excluded from Git commits via `.git/info/exclude`).
-  - Automatically follows Antigravity's global locale across `English`, `简体中文`, and `繁體中文`.
+| Feature | What You Get |
+| --- | --- |
+| 🧭 **Calm Coordinator** | Keep your main window focused on scoping and decisions, free of log noise. |
+| 🌿 **3-Track Parallelism** | Run Worktree edits, zero-copy research, and cross-model reviews with dedicated default models. |
+| 📥 **Pending Decisions** | Completed threads report back automatically; act with quick buttons or send custom instructions directly. |
+| 👀 **Inline Preview & Patrol** | Inspect live steps, follow up, stop runs, or switch models inline while a background watchdog guards against stalls. |
+| 🧠 **Layered Project Memory** | Strict per-project `thr-NNN` isolation with a lean index and on-demand topic memory to prevent context bloat. |
+| 🔄 **Rebind & Safe Updates** | Switch Coordinators in one click and update safely across stable or dev channels. |
 
-## Installation
+## Core Workflow
 
-> **Zero External Dependencies**: Built entirely on Antigravity 2.0's built-in Node.js ESM runtime—**no `npm install` required**.
+<p align="center">
+  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="Antigravity Project Threads Core Workflow" />
+  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="Antigravity Project Threads Core Workflow" />
+</p>
+<p align="center"><sub>You decide, the Coordinator dispatches across Worktree, Read-Only, and Review tracks, and results flow back to the board for one-click action.</sub></p>
 
-### Stable Release (Recommended — `main` branch)
+## Quick Start
 
-The `main` branch always tracks the latest stable release (`vX.Y.Z` / `stable` tag).
+> Zero external dependencies—runs natively on Antigravity 2.0's built-in Node.js ESM runtime (no `npm install`).
 
-#### Windows (PowerShell)
+```bash
+# macOS / Linux (stable main branch)
+mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
+```
 
 ```powershell
-New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null
-git clone https://github.com/ShawnJim/antigravity-project-threads.git "$HOME\.gemini\config\plugins\project-threads"
+# Windows PowerShell (stable main branch)
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/project-threads.git "$HOME\.gemini\config\plugins\project-threads"
 ```
 
-#### macOS / Linux
+| 1️⃣ Enable Plugin | 2️⃣ Pin Coordinator | 3️⃣ Open the Board |
+| :---: | :---: | :---: |
+| Enable **Project Threads** under **Customizations → Plugins**. | Type `/coord` in your main chat to pin it as the always-on Coordinator. | Click **`+`** in the top-right sidebar for live status, preview, and decisions. |
+
+<details>
+<summary><strong>MCP Tools & Technical Details</strong></summary>
+
+### MCP Tools (`project-threads_coordinator`, 8 Tools)
+
+| Tool | Purpose |
+| --- | --- |
+| `init_project_coordinator` | Bind the current session as `[Coordinator]`, attach lifecycle hooks, and initialize thin-index `.agents/rules/project-memory.md` with default merge/archive rules. |
+| `dispatch_thread` | Spawn a background thread via `ConversationService` with `threadType` (`worktree` / `readonly` / `review`), creating an isolated Git Worktree or zero-copy session and injecting matched topic recommendations. |
+| `list_threads` | Sync and list active or archived threads scoped to the current project with per-project `thr-NNN` IDs, `runState`, step progress, Git status, and latest summary. |
+| `get_thread_detail` | Refresh and inspect full metadata, Git status, and summary for a single thread by project-local `thr-NNN` (legacy `#N` supported) or conversation UUID. |
+| `send_thread_message` | Send a follow-up instruction to an existing Worker Thread in the background without leaving `[Coordinator]`. |
+| `archive_thread` | Archive a thread and safely remove its clean, merged (including `cherry-pick` equivalent) Git Worktree and branch. |
+| `update_project_memory` | Read, list, append, replace, or delete two-tier memory: thin index (`.agents/rules/project-memory.md`, `<= 60` lines) and on-demand topic files (`.agents/memory/<topic>.md`), syncing active Worktrees automatically. |
+| `manage_decisions` | Register (`add`), list (`list`), clear (`resolve`), or hide (`dismiss`) pinned **Pending Decisions** supporting 1–3 quick buttons and free-text custom instruction replies (`custom_reply`). |
+
+### Architecture & Workflow Mechanics
+
+- **Protocol `v18` & Coordinator Rebinding**: Guarded by `PreInvocation` / `PreToolUse` / `Stop` hooks. Rebinding (**`Switch`** / **`Switch to This`**) migrates active threads and pending explicit decisions without replaying stale idle callbacks, while retired sessions receive a retired notice and write guard.
+- **Mode-Aware Archiving & Decisions**: Read-only and Review threads can archive autonomously after reporting; Worktree threads remain open until user acceptance and recognize both regular merges and `cherry-pick` commits before removing clean Worktrees under `../.worktrees/<repo>/<thread-slug>`. Explicit decision cards support `send_coordinator`, `archive_thread`, `dismiss`, and inline `custom_reply` (with idempotent claiming and post-resolve `merge_ready` suppression), deduplicated against automatic Worktree hints.
+- **Two-Tier Shared Project Memory**: Keeps `.agents/rules/project-memory.md` as a concise thin index (`<= 60` lines / `~4KB`) with module details in on-demand `.agents/memory/<topic>.md` files matched by keywords on dispatch. Supports lossless one-click migration of legacy flat memory (preserving a verified `legacy` archive with atomic rollback), managed merge/archive conventions, and per-repo file locks.
+- **Fail-Closed Isolation, Watchdog Patrol & Live Steps**: Scopes threads, bindings, decisions, and memory via live `GetConversation` metadata and the Git repository root (`get_thread_detail`, `send_thread_message`, and `archive_thread` require project scope unless passing `scope: "*"`; project-local `thr-NNN` and legacy `#N` lookups are strictly scoped to the project). A per-project non-blocking background watchdog (`lib/watchdog.mjs`) patrols stalled runs, long background `run_command` tasks, and state mismatches with snooze, cooldown, and atomic claim dedup, while worker prompts guide `update_steps` for latest-turn step progress tracking.
+- **3-Mode Models, Telemetry & Native Preview**: Two-tier model family + thinking effort selector with mid-thread switching, unified **`Extra High`** normalization, three independent mode defaults (Worktree / Read-Only / Review), first-class **`inherit` (Follow Coordinator)** resolution, and zero-extra-RPC token/compaction telemetry (cached offline transcript fallback). The Swarm-styled board uses `--pt-*` scoped tokens, real Antigravity project names via `ReadProject`, 1:1 inline **`Preview`** drawers with live stop/cancel control, **`Open ↗`** pop-out, and automatic `English / 简体中文 / 繁體中文` locale sync.
+- **Safe Dual-Channel Updater**: Switch between **`stable`** (`origin/main` / `vX.Y.Z`) and **`dev`** (`origin/dev` pre-releases) from Sidecar Settings. One-click Git updates enforce clean-tree checks and `--ff-only` fast-forwards (never `git reset --hard`), non-Git installs link to GitHub Releases, and version-drift guards warn when the running sidecar lags behind updated files.
+
+</details>
+
+<details>
+<summary><strong>Dev Channel, Project Structure & Testing</strong></summary>
+
+### Development & Pre-Release Channel (`dev`)
+
+You can switch between **`stable`** and **`dev`** inside Sidecar **Settings → Version & Updates** (for clean Git installs), or use Git directly:
 
 ```bash
-mkdir -p ~/.gemini/config/plugins
-git clone https://github.com/ShawnJim/antigravity-project-threads.git ~/.gemini/config/plugins/project-threads
+# Clone dev branch directly
+git clone -b dev https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
+
+# Or switch an existing install to dev
+cd ~/.gemini/config/plugins/project-threads && git fetch origin && git checkout dev && git pull
 ```
 
-### Development & Pre-Release (`dev` branch / `rc` tags)
-
-Active development and pre-release builds (`vX.Y.Z-rc.N`) live on the `dev` branch without moving the `stable` tag on `main`.
-
-```bash
-# Clone the dev branch directly
-git clone -b dev https://github.com/ShawnJim/antigravity-project-threads.git ~/.gemini/config/plugins/project-threads
-
-# Or switch an existing installation to dev
-cd ~/.gemini/config/plugins/project-threads
-git fetch origin && git checkout dev && git pull
-```
-
-### Getting Started
-
-1. Open **Antigravity 2.0 Desktop**, go to **Customizations → Plugins**, and make sure **Project Threads** is enabled (after updating plugin files, toggle **Off → On** once to hot-reload).
-2. Type `/coord` in your main conversation to bind it as the persistent Project Coordinator.
-3. Click **`+`** in the top-right auxiliary sidebar and select **Project Threads** to open the live board:
-   - Click any thread card to open the inline **`Preview`** drawer (send follow-ups or switch models without leaving the Coordinator);
-   - Click **`Open ↗`** to pop a thread into the main window, and use the top **`Coordinator`** button anytime to jump right back.
-
-## Project Structure
+### Project Structure
 
 ```text
 project-threads/
@@ -100,43 +108,40 @@ project-threads/
 ├── mcp_config.json             # Coordinator MCP server registration
 ├── hooks.json                  # PreInvocation / PreToolUse / Stop lifecycle hooks
 ├── assets/
-│   └── logo.svg                # Vector plugin & repository logo
-├── rules/
-│   └── AGENTS.md               # Persistent Coordinator & Worktree isolation rules
-├── skills/
-│   └── coord/
-│       └── SKILL.md            # /coord skill workflow instructions
-├── mcp/
-│   └── server.mjs              # Stdio MCP server (7 orchestration tools)
+│   ├── logo.svg                # Vector plugin & repository logo
+│   └── workflow-*.svg          # Theme-aware trilingual 3-track workflow diagrams
+├── rules/AGENTS.md             # Persistent Coordinator & Worktree isolation rules
+├── skills/coord/SKILL.md       # /coord skill workflow instructions
+├── mcp/server.mjs              # Stdio MCP server (8 orchestration tools)
 ├── scripts/
-│   └── hook-handler.mjs        # Completion extraction, atomic callback dedup & directive sync
+│   ├── hook-handler.mjs        # Completion extraction, atomic dedup, retired guard & v18 sync
+│   └── run-hook.{sh,cmd}       # Cross-platform hook launcher wrappers
 ├── lib/
 │   ├── ls-client.mjs           # Local ConversationService / LanguageServerService client
+│   ├── memory.mjs              # Two-tier thin index, on-demand topics, locks & lossless migration
 │   ├── model-format.mjs        # Two-tier model catalog, effort formatting & inherit resolution
-│   ├── store.mjs               # Project-scoped registry, Git Worktree & memory sync engine
-│   └── transcript.mjs          # Transcript parser, async task detector & usage telemetry
-├── sidecars/
-│   └── threads/
-│       ├── sidecar.json        # Auxiliary Pane Sidecar manifest
-│       ├── package.json
-│       ├── main.mjs            # Local API server & no-cache static asset router
-│       ├── index.html          # Swarm-styled board, settings & inline preview drawer
-│       ├── theme.css           # --pt-* scoped design tokens (light & dark themes)
-│       └── app.js              # Live polling, inline preview, model picker & i18n
-└── tests/
-    └── *.test.mjs              # Zero-dependency Node.js test suite
+│   ├── store.mjs               # Scoped registry, thr-NNN sequences, decisions, rebinding & Worktree sync
+│   ├── transcript.mjs          # Transcript parser, async task/step detector & usage telemetry
+│   ├── updater.mjs             # Dual-channel update checker & safe fast-forward local updater
+│   └── watchdog.mjs            # Per-project non-blocking background patrol & stall recovery
+├── sidecars/threads/
+│   ├── sidecar.json            # Auxiliary Pane Sidecar manifest
+│   ├── package.json
+│   ├── main.mjs                # Local API server, version-drift guard & no-cache asset router
+│   ├── index.html              # Swarm-styled board, Pending Decisions, settings & preview drawer
+│   ├── theme.css               # --pt-* scoped design tokens (light & dark themes)
+│   └── app.js                  # Live polling, decisions, rebinding, preview, picker, updater & i18n
+└── tests/*.test.mjs            # Zero-dependency Node.js test suite
 ```
 
-## Testing
+### Testing
 
 ```bash
 node --test tests/*.test.mjs
 ```
 
-## Community
+</details>
 
-Community Link: [LINUX DO](https://linux.do)
+---
 
-## License
-
-[MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)
+Community: [LINUX DO](https://linux.do) | License: [MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)

@@ -4,11 +4,11 @@
   <h1>Antigravity Project Threads</h1>
 
   <p>
-    為 <strong>Antigravity 2.0 Desktop</strong> 打造的 Claude Code Projects 風格常駐專案總控與平行隔離工作執行緒體系。
+    管理你的注意力，讓 <strong>Antigravity 2.0 Desktop</strong> 的多 Agent 平行開發井然有序。
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.1.0-38BDF8?style=flat-square" alt="Version v1.1.0" />
+    <img src="https://img.shields.io/badge/version-v1.2.0-38BDF8?style=flat-square" alt="Version v1.2.0" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -21,77 +21,86 @@
 
 ---
 
-**Antigravity Project Threads**（`project-threads`）在 **Antigravity 2.0 Desktop** 中重現 **Claude Code Projects** 風格的持續專案總控與平行工作執行緒體系：將左側主視窗錨定為常駐 **`[Coordinator]`** 總控工作階段，背景透過原生 `ConversationService` 平行派發實體隔離的 **Git Worktree**（或零拷貝唯讀）子執行緒，並在右側 **Project Threads** 輔助面板即時監控與內聯預覽對話。
+## 核心亮點
 
-## 核心特色
+| 亮點 | 帶來的體驗 |
+| --- | --- |
+| 🧭 **總控專注決策** | 主窗常駐總控專攻拆解與拍板，遠離檢索日誌洗版。 |
+| 🌿 **三軌隔離並行** | Worktree 改程式、唯讀零拷貝調研與獨立 Review 模型審查三軌並行。 |
+| 📥 **待決策一鍵收口** | 完工自動彙總置頂，支援快捷按鈕一鍵回應或直接輸入自訂指令。 |
+| 👀 **內嵌預覽與防卡死** | 側欄 1:1 預覽進度、追問、中止執行與切模型，背景非阻塞看門狗自動巡檢防卡死。 |
+| 🧠 **分層共享記憶** | 多專案獨立 `thr-NNN` 隔離，薄索引配按需專題知識庫同步規範且防上下文膨脹。 |
+| 🔄 **換綁與安全更新** | 一鍵換綁總控，內建穩定版與開發版雙渠道安全升級。 |
 
-- **常駐總控工作階段（`/coord`）與自主封存**：
-  - 左側主畫布始終維持 `[Coordinator] <專案名稱>` 上下文精簡清晰，專注於需求拆解、架構決策、任務派發與結果驗收。
-  - 內建 `PreInvocation` / `PreToolUse` / `Stop` 守護鉤子與持久規則，防止總控工作階段誤退化為一般單執行緒操作或臨時 Subagent。
-  - **總控自主封存**：子執行緒完成並回報後（唯讀排查類立即封存，Worktree 程式碼類確認合併至目標分支或不再需要後封存），總控可自主呼叫 `archive_thread` 完成清理，無需逐次手動確認。
-- **雙模平行工作執行緒（`dispatch_thread`）與語言跟隨**：
-  - **獨立 Git Worktree 模式（`createWorktree: true`）**：自動於 `../.worktrees/<repo>/<thread-slug>` 建立獨立分支檢出副本，支援多任務平行修改程式碼互不干擾。
-  - **共享唯讀排查模式（`createWorktree: false`）**：零磁碟拷貝直接在主儲存庫執行程式碼檢索、日誌分析與方案調研。
-  - **自動跟隨使用者語言**：派發標題、任務提示詞以及子執行緒分析與總結皆自動跟隨使用者當前對話語言。
-- **兩級 Model + 思考檔位選擇器與 `inherit` 模式**：
-  - 於 Sidecar 設定頁與內聯對話抽屜中提供 **兩級模型家族 + 思考檔位選擇器**，可依需求快速切換模型與推理檔位，並支援工作階段中途無縫切換模型。
-  - 支援全域與專案級預設模型設定（分別指定 Worktree 程式碼執行緒與唯讀排查執行緒），原生支援 **`inherit`（跟隨主工作階段模型）**，派發時自動解析總控當前使用的模型。
-- **執行緒 Token 消耗與上下文壓縮遙測**：
-  - 於執行緒看板即時顯示每個執行緒的 **Token 消耗總計**、**壓縮線進度** 與 **壓縮次數統計**。
-  - 複用既有模型中繼資料輪詢通道並支援快取離線日誌回退，零額外 RPC 開銷。
-- **嚴格的專案 / 工作階段級隔離與非同步背景感知**：
-  - 基於即時 `GetConversation` 中繼資料與 Git 主儲存庫根目錄進行 Fail-Closed 作用域判定，每個專案的工作執行緒清單、Coordinator 綁定與共享記憶完全獨立，絕不跨專案串流。
-  - 自動識別仍在執行背景命令（`run_command` 非同步任務）的執行緒，避免半途誤報完成；搭配核心級原子鎖（`wx` claim lock）去重，確保子執行緒真正完成後才自動向 `[Coordinator]` 推送結構化分段完成卡片。
-- **Swarm 風格即時監控看板 + 1:1 原生內聯 `Preview` 抽屜**：
-  - 對齊 Antigravity 內建 Swarm Overview 視覺體系（`--pt-*` 獨立命名空間權杖、深淺色自適應、即時步驟環形進度條與流光狀態展示）。
-  - **點擊卡片優先內聯 `Preview`**：點擊任意執行緒預設於右側邊欄滑出與主聊天窗 1:1 對齊的原生對話流（含 `Worked for Xm Ys` 摺疊軌跡樹、檔案行號膠囊跳轉、步驟清單卡片、模型選擇器與青綠流光輸入框），不切走左側主視窗；同時保留 **`Open ↗`** 一鍵切至主窗及常駐 **`Coordinator`** 快速返回入口。
-- **共享專案記憶（`project-memory.md`）與三語同步**：
-  - 主儲存庫 `.agents/rules/project-memory.md` 自動同步至各活躍 Worktree（透過 `.git/info/exclude` 排除提交）；介面自動跟隨 Antigravity 全域語言設定切換 `English / 简体中文 / 繁體中文`。
+## 核心工作流
 
-## 安裝方式
+<p align="center">
+  <img src="./assets/workflow-zh-TW-light.svg#gh-light-mode-only" width="100%" alt="Antigravity Project Threads 核心工作流" />
+  <img src="./assets/workflow-zh-TW-dark.svg#gh-dark-mode-only" width="100%" alt="Antigravity Project Threads 核心工作流" />
+</p>
+<p align="center"><sub>你只管拍板，總控按需派發程式、唯讀與審查三軌並行執行緒，結果自動回流看板一鍵處理。</sub></p>
 
-> **零外部依賴**：完全基於 Antigravity 2.0 內建 Node.js ESM 執行環境建構，**無需執行 `npm install`**。
+## 快速開始
 
-### 穩定版安裝（推薦 — `main` 分支）
-
-`main` 分支始終與最新正式穩定版（`vX.Y.Z` / `stable` 標籤）保持同步，適合日常穩定使用。
-
-#### Windows (PowerShell)
-
-```powershell
-New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null
-git clone https://github.com/ShawnJim/antigravity-project-threads.git "$HOME\.gemini\config\plugins\project-threads"
-```
-
-#### macOS / Linux
+> 零外部依賴，直接基於 Antigravity 2.0 內建 Node.js ESM 執行，無需 `npm install`。
 
 ```bash
-mkdir -p ~/.gemini/config/plugins
-git clone https://github.com/ShawnJim/antigravity-project-threads.git ~/.gemini/config/plugins/project-threads
+# macOS / Linux（穩定版 main 分支）
+mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
 ```
 
-### 開發版 / 先行版安裝（`dev` 分支 / `rc` 標籤）
+```powershell
+# Windows PowerShell（穩定版 main 分支）
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/project-threads.git "$HOME\.gemini\config\plugins\project-threads"
+```
 
-日常新功能開發與先行版（`vX.Y.Z-rc.N`）發布於 `dev` 分支，不會影響 `main` 與 `stable` 穩定標籤。如需搶先體驗最新特性：
+| 1️⃣ 啟用外掛 | 2️⃣ 固定總控 | 3️⃣ 開啟看板 |
+| :---: | :---: | :---: |
+| 在 **Customizations → Plugins** 中啟用 **Project Threads**。 | 在主對話輸入 `/coord`，固定為常駐專案總控。 | 點擊右上角邊欄 **`+`**，檢視進度、內嵌預覽並處理待決策。 |
+
+<details>
+<summary><strong>MCP 工具與底層機制（開發者參考）</strong></summary>
+
+### MCP 總控工具（`project-threads_coordinator`，8 個）
+
+| 工具名稱 | 作用說明 |
+| --- | --- |
+| `init_project_coordinator` | 將目前工作階段綁定為 `[Coordinator]`，註冊生命週期鉤子並初始化薄索引 `.agents/rules/project-memory.md` 與預設合併規範。 |
+| `dispatch_thread` | 透過 `ConversationService` 依 `threadType`（`worktree` / `readonly` / `review`）背景派發隔離 Git Worktree 或零拷貝執行緒，自動套用對應預設模型並按需推薦匹配專題。 |
+| `list_threads` | 依專案作用域同步並列出活躍或已封存執行緒，顯示專案內 `thr-NNN` 編號、即時 `runState`、步驟進度、Git 狀態與最新摘要。 |
+| `get_thread_detail` | 僅局部重新整理並查詢單一執行緒的中繼資料、Git 狀態與總結，支援專案內 `thr-NNN`（相容舊 `#N`）或會話 UUID。 |
+| `send_thread_message` | 不切走左側總控工作階段，向既有工作執行緒背景傳送追問、糾偏或補充指令。 |
+| `archive_thread` | 封存已完成或廢棄的執行緒，並於工作區乾淨且已合併（含 `cherry-pick` 等價提交）時安全移除 Worktree 與分支。 |
+| `update_project_memory` | 讀取、列出、附加、重寫或刪除雙層共享記憶：薄索引（`.agents/rules/project-memory.md`，`<= 60` 行）與按需專題（`.agents/memory/<topic>.md`），自動同步至所有活躍 Worktree。 |
+| `manage_decisions` | 登記（`add`）、列出（`list`）、解決（`resolve`）或忽略（`dismiss`）置頂於右側看板的 **待決策** 卡片，支援 1–3 個快捷按鈕與自訂指令直接回覆（`custom_reply`）。 |
+
+### 核心機制與工程約定
+
+- **`v18` 協議與總控換綁**：由 `PreInvocation` / `PreToolUse` / `Stop` 鉤子守護；看板 **`切換總控`** / **`換綁目前`** 平滑遷移本專案活躍執行緒與顯式待決策（避免觸發歷史閒置執行緒回呼雪崩），退場舊總控收到提示並攔截過期單執行緒寫入操作。
+- **依模式封存與待決策收口**：唯讀與 Review 執行緒回報後可自主封存；Worktree 程式碼執行緒（位於 `../.worktrees/<repo>/<thread-slug>`）保留至使用者驗收通過後自動封存，並相容一般合併與 `cherry-pick` 清理。顯式決策支援 `send_coordinator` / `archive_thread` / `dismiss` 快捷按鈕與內嵌 `custom_reply` 自訂指令回覆（具備冪等認領與解決後 `merge_ready` 回彈抑制），並與 Worktree 自動提示依執行緒去重。
+- **雙層共享專案記憶**：將 `.agents/rules/project-memory.md` 保持為常駐薄索引（`<= 60` 行 / `~4KB`），模組細節沉澱至按需 `.agents/memory/<topic>.md` 並於派發時依關鍵字自動推薦。支援存量單檔記憶一鍵無損升級（保留驗證通過的 `legacy` 封存與原子回滾）、受控預設合併規範以及跨程序檔案鎖保護。
+- **Fail-Closed 隔離、背景看門狗與步驟追蹤**：基於即時 `GetConversation` 中繼資料與 Git 主儲存庫根執行跨專案隔離（`get_thread_detail` / `send_thread_message` / `archive_thread` 預設強制檢核作用域，除非顯式傳入 `scope: "*"`；專案內 `thr-NNN` 與相容舊 `#N` 檢索均嚴格限定於目前專案）。內建依專案獨立運作的非阻塞背景看門狗（`lib/watchdog.mjs`），巡檢長時卡滯、非同步 `run_command` 任務與狀態失配並支援靜默、冷卻與原子認領去重；子執行緒提示詞聯動 `update_steps` 實現目前輪次即時步驟追蹤。
+- **三檔預設模型、遙測與原生預覽**：兩級模型家族 + 思考檔位懸浮選擇器，支援執行緒中途切模型、`Extra High` 全鏈路正規化、三檔獨立預設模型（Worktree / 唯讀 / Review）與原生 **`inherit`（跟隨總控）**；零額外 RPC 顯示 Token 總計、壓縮線進度與壓縮次數（支援快取離線日誌回退）。Swarm 風格看板採用 `--pt-*` 獨立權杖、`ReadProject` 真實專案名、1:1 內嵌 **`Preview`** 抽屜（支援即時停止取消）與 **`Open ↗`** 彈出，介面自動跟隨 `English / 简体中文 / 繁體中文`。
+- **雙渠道安全更新器**：可於 Sidecar **設定 → 版本與更新** 中切換 **`stable`**（`origin/main` / `vX.Y.Z`）與 **`dev`**（`origin/dev` 先行版）；Git 一鍵更新嚴格檢查乾淨工作區並僅執行 `--ff-only` 快進（絕不執行 `git reset --hard`），非 Git 安裝安全引導前往 Releases，並內建版本漂移偵測與請求逾時保護。
+
+</details>
+
+<details>
+<summary><strong>開發版安裝、目錄結構與測試</strong></summary>
+
+### 開發版 / 先行版渠道（`dev`）
+
+乾淨的 Git 安裝可直接於 Sidecar **設定 → 版本與更新** 中切換 **`stable`** / **`dev`**，亦可使用命令列：
 
 ```bash
 # 直接複製 dev 分支
-git clone -b dev https://github.com/ShawnJim/antigravity-project-threads.git ~/.gemini/config/plugins/project-threads
+git clone -b dev https://github.com/agy-plugins/project-threads.git ~/.gemini/config/plugins/project-threads
 
 # 或將既有安裝切換至 dev 分支
-cd ~/.gemini/config/plugins/project-threads
-git fetch origin && git checkout dev && git pull
+cd ~/.gemini/config/plugins/project-threads && git fetch origin && git checkout dev && git pull
 ```
 
-### 啟用與使用
-
-1. 開啟 **Antigravity 2.0** 桌面端，進入 **Customizations → Plugins**，確認 **Project Threads** 處於開啟狀態（更新外掛程式碼後可 **關 → 開** 一次觸發熱重載）。
-2. 在主對話中輸入 `/coord` 將當前工作階段綁定為專案總控協調器。
-3. 點擊右上角邊欄 **`+`** 選擇 **Project Threads** 開啟即時執行緒看板：
-   - 點擊任意執行緒卡片或列表列於右側內聯開啟 **`Preview`** 對話抽屜（可直接追問、糾偏或切換該執行緒模型）；
-   - 點擊 **`Open ↗`** 可將該執行緒彈出至左側主視窗，隨時點擊面板頂部 **`Coordinator`** 按鈕一鍵切回總控工作階段。
-
-## 目錄結構
+### 目錄結構
 
 ```text
 project-threads/
@@ -99,43 +108,40 @@ project-threads/
 ├── mcp_config.json             # Coordinator MCP 工具服務宣告
 ├── hooks.json                  # PreInvocation / PreToolUse / Stop 生命週期鉤子
 ├── assets/
-│   └── logo.svg                # 向量外掛與儲存庫 Logo
-├── rules/
-│   └── AGENTS.md               # Coordinator 與 Worktree 隔離規則
-├── skills/
-│   └── coord/
-│       └── SKILL.md            # /coord 技能工作流指引
-├── mcp/
-│   └── server.mjs              # Stdio MCP Server（7 個總控編排工具）
+│   ├── logo.svg                # 向量外掛與儲存庫 Logo
+│   └── workflow-*.svg          # 深淺色自適應三語三軌工作流配圖
+├── rules/AGENTS.md             # Coordinator 與 Worktree 隔離規則
+├── skills/coord/SKILL.md       # /coord 技能工作流指引
+├── mcp/server.mjs              # Stdio MCP Server（8 個總控編排工具）
 ├── scripts/
-│   └── hook-handler.mjs        # 完成狀態擷取、原子去重推送與指令續期
+│   ├── hook-handler.mjs        # 完成擷取、原子去重、舊總控保護與 v18 指令續期
+│   └── run-hook.{sh,cmd}       # 跨平台生命週期鉤子啟動封裝腳本
 ├── lib/
 │   ├── ls-client.mjs           # 本地 ConversationService / LanguageServerService 用戶端
+│   ├── memory.mjs              # 雙層薄索引、按需專題記憶、併發鎖與存量無損升級
 │   ├── model-format.mjs        # 兩級模型目錄、思考檔位格式化與 inherit 解析
-│   ├── store.mjs               # 專案隔離註冊表、Git Worktree 與記憶同步引擎
-│   └── transcript.mjs          # 對話日誌解析、非同步任務偵測與 Token/壓縮遙測
-├── sidecars/
-│   └── threads/
-│       ├── sidecar.json        # Auxiliary Pane Sidecar 檢視設定
-│       ├── package.json
-│       ├── main.mjs            # 本地 API 服務與無快取靜態資源路由
-│       ├── index.html          # Swarm 風格看板、設定頁與內聯聊天抽屜骨架
-│       ├── theme.css           # --pt-* 獨立命名空間樣式表（深淺色主題）
-│       └── app.js              # 即時輪詢、Preview 抽屜、模型選擇器與三語國際化
-└── tests/
-    └── *.test.mjs              # 零依賴 Node.js 自動化測試套件
+│   ├── store.mjs               # 專案隔離註冊表、thr-NNN 序號、待決策、換綁與 Worktree 同步
+│   ├── transcript.mjs          # 對話日誌解析、非同步任務/步驟偵測與 Token/壓縮遙測
+│   ├── updater.mjs             # 雙渠道外掛版本檢查與安全快進本地更新器
+│   └── watchdog.mjs            # 依專案獨立非阻塞背景看門狗巡檢與卡滯恢復
+├── sidecars/threads/
+│   ├── sidecar.json            # Auxiliary Pane Sidecar 檢視設定
+│   ├── package.json
+│   ├── main.mjs                # 本地 API 服務、版本漂移偵測與無快取靜態資源路由
+│   ├── index.html              # Swarm 風格看板、待決策區、設定頁與內嵌聊天抽屜
+│   ├── theme.css               # --pt-* 獨立命名空間樣式表（深淺色主題）
+│   └── app.js                  # 即時輪詢、待決策、換綁、Preview、模型選擇器、更新器與三語
+└── tests/*.test.mjs            # 零依賴 Node.js 自動化測試套件
 ```
 
-## 執行測試
+### 執行測試
 
 ```bash
 node --test tests/*.test.mjs
 ```
 
-## 友情連結
+</details>
 
-友情連結：[LINUX DO - 新的理想型社區](https://linux.do)
+---
 
-## License
-
-[MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)
+友情連結：[LINUX DO - 新的理想型社區](https://linux.do) | 開源協議：[MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)

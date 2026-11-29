@@ -1,15 +1,15 @@
 {
   "name": "project-threads",
   "displayName": "Project Threads",
-  "version": "1.1.0",
-  "description": "Claude Projects-style ongoing work coordinator for Antigravity 2.0: persistent Coordinator session, isolated Git worktree or read-only background worker threads, per-project memory sync, and live Swarm-styled sidecar board with inline chat preview.",
+  "version": "1.2.0",
+  "description": "Attention-first parallel dev workspace for Antigravity 2.0: pin a calm Coordinator for decisions, dispatch isolated Git worktree or read-only background threads, and manage Pending Decisions, shared memory, and inline Preview chats in one live board.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "ShawnJim",
     "url": "https://github.com/ShawnJim"
   },
-  "homepage": "https://github.com/ShawnJim/antigravity-project-threads",
-  "repository": "https://github.com/ShawnJim/antigravity-project-threads",
+  "homepage": "https://github.com/agy-plugins/project-threads",
+  "repository": "https://github.com/agy-plugins/project-threads",
   "suggestedPrompts": [
     "/coord 将当前会话初始化为项目总控协调器并打开 Project Threads 面板",
     "/coord 拆解以下任务并并发派发独立的 Git Worktree 工作线程",

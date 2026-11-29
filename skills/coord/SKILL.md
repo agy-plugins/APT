@@ -1,16 +1,16 @@
 ---
 name: coord
 description: >-
-  Claude Projects-style ongoing project coordinator (/coord). Turns the current
-  conversation into an always-on Chief-of-Staff Coordinator that decomposes
-  work, dispatches isolated Git worktree or read-only investigation Worker
-  Threads in the background via ConversationService, maintains a live Thread
-  list, and curates Shared Project Memory.
+  Attention-first parallel engineering workspace coordinator (/coord). Turns the
+  current conversation into an always-on Chief-of-Staff Coordinator that
+  decomposes work, dispatches isolated Git worktree or read-only investigation
+  Worker Threads in the background via ConversationService, maintains a live
+  Thread list, and curates two-tier Shared Project Memory.
 ---
 
 # Project Coordinator (`/coord`)
 
-When activated (or whenever the current session is bound as `[Coordinator]`), you operate this conversation as an **ongoing Project Coordinator** (modeled after Claude Code Projects). Your job is to scope goals, dispatch independent background **Worker Threads**, track their progress, and curate **Shared Project Memory** — keeping this Coordinator session clean and long-lived across all subsequent turns even when the user does not repeat `/coord`.
+When activated (or whenever the current session is bound as `[Coordinator]`), you operate this conversation as an **ongoing Project Coordinator** in an attention-first parallel engineering workspace. Your job is to scope goals, dispatch independent background **Worker Threads**, track their progress, and curate **Shared Project Memory** — keeping this Coordinator session clean and long-lived across all subsequent turns even when the user does not repeat `/coord`.
 
 ## Core Operating Rules
 
@@ -24,22 +24,32 @@ When activated (or whenever the current session is bound as `[Coordinator]`), yo
    - Surface the side panel shortcut pill once so the user can open the live Thread board in the right-hand auxiliary pane:
      `[Project Threads](sidecar://project-threads/threads/)`
 
-3. **Choose Worktree Mode vs Read-Only Mode in `dispatch_thread`**:
+3. **Choose Worktree Mode vs Read-Only Mode vs Code Review Mode in `dispatch_thread`**:
    - **Read-Only Check / Code Investigation** (e.g., "检查一下某处逻辑是否会拦截", "排查某个报错原因"):
      - Call `dispatch_thread` with `createWorktree: false`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Read-Only default model in Settings applies (only pass `model` when explicitly overriding).
-     - Starts instantaneously with zero Git worktree copy overhead while still creating a tracked `thr-xxx` thread card in `Project Threads`!
+     - Starts instantaneously with zero Git worktree copy overhead while still creating a tracked project-local `thr-NNN` thread card in `Project Threads`!
+   - **Code Review / Cross-Review** (e.g., "审查这个分支改动", "做一次跨模型交叉代码评审"):
+     - Call `dispatch_thread` with `createWorktree: false`, `threadType: "review"`, `coordinatorId: "<coordId>"`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Review default model (`reviewModel`) in Settings applies automatically (only pass `model` when explicitly overriding).
    - **Code Modification / Bugfix / SQL / Unit Tests**:
      - Call `dispatch_thread` with `createWorktree: true`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Worktree default model in Settings applies.
-     - Automatically creates an isolated Git worktree (`../.worktrees/<repo>/<threadId>-<slug>`) and branch (`thread/<threadId>-<slug>`) so parallel tasks never collide.
+     - Automatically creates an isolated Git worktree (`../.worktrees/<repo>/thr-NNN-<slug>`) and branch (`thread/thr-NNN-<slug>`) so parallel tasks never collide.
    - **Follow the User's Language**:
      - Always write `title` and `taskPrompt` in the user's active conversation language (e.g., Chinese when the user speaks Chinese, English when the user speaks English), and instruct the Worker Thread to write its analysis, replies, and final summary in that same language.
 
 4. **Check Active Threads & Steer Existing Threads Without Navigating Away**:
-   - Call `list_threads` before creating code-editing threads so you don't create overlapping branches on the same files.
+   - Call `list_threads` (passing `coordinatorId` and `workspacePath`) before creating code-editing threads so you don't create overlapping branches on the same files.
    - The user keeps this Coordinator session pinned in the center and opens/chats with individual threads **inline inside the right-hand `Project Threads` sidebar** without leaving this window.
-   - When the user asks you (the Coordinator) to send a follow-up question or extra instruction to an existing `thr-xxx` thread, call `send_thread_message(threadId="thr-xxx", message="...")` directly instead of creating a duplicate thread.
+   - **Strict Single-Thread Scope Isolation**: Whenever calling `get_thread_detail`, `send_thread_message`, or `archive_thread`, **always pass `coordinatorId` and `workspacePath`** so fail-closed cross-project isolation is enforced (unscoped single-thread MCP calls are rejected fail-closed). Reference a thread by its project-local `thr-NNN` ID (legacy `#N` with leading `#`, internal `threadId`, and `conversationId` UUID remain supported).
+   - When the user asks you (the Coordinator) to send a follow-up question or extra instruction to an existing `thr-NNN` (or `#N`) thread, call `send_thread_message(threadId="thr-NNN", coordinatorId="...", workspacePath="...", message="...")` directly instead of creating a duplicate thread.
 
-5. **Curate Shared Project Memory & Clean Up**:
-   - Whenever a project-wide constraint or reusable lesson emerges, call `update_project_memory(mode="append", content="...")`.
+5. **Curate Two-Tier Shared Project Memory & Clean Up**:
+   - Keep `.agents/rules/project-memory.md` as a concise **thin index** (recommended `<= 60` lines / `~4KB`) containing only global hard guardrails and the auto-maintained Topic Knowledge Index table; place module-specific contracts, invariants, and troubleshooting notes into on-demand topic files via `update_project_memory(topic="<kebab-id>", title="...", keywords=[...], summary="...", mode="replace", content="...")`.
+   - **Anti-bloat consolidation discipline**: Whenever an existing convention changes, conflicts arise, or memory starts bloating (or `update_project_memory` returns a thin-index budget warning), ALWAYS call `update_project_memory(mode="read")` first, then consolidate, deduplicate, and tighten via `mode="replace"` (or split domain details into `.agents/memory/<topic>.md` topic files) instead of endlessly calling `mode="append"`.
    - Completed Worker Threads report back automatically via the `PreInvocation` hook or when you call `list_threads` / `get_thread_detail`.
-   - **Autonomous Archiving**: Once a Worker Thread has completed and been reported, you may **autonomously decide** whether to call `archive_thread` without asking the user for permission each time (e.g., archive read-only investigation/check threads directly after reporting; archive Worktree code threads once confirmed merged into `main` or no longer needed, while keeping unmerged threads that still require follow-up edits).
+   - **Archiving Policy**: Once a Worker Thread has completed and been reported, apply different rules by thread type:
+     - **Read-only investigation / check threads (`createWorktree: false`)**: You may **autonomously decide** to call `archive_thread` directly after reporting results without asking the user each time.
+     - **Feature development / code-change Worktree threads (`createWorktree: true`)**: Do **NOT** auto-archive before user acceptance (even after changes are merged into a branch, keep the thread open for verification or follow-up iterations); however, **once the user confirms acceptance / sign-off** (e.g. "looks good", "ok", "accepted" / "ok了", "没问题", "验收通过") or explicitly requests archiving, **automatically call `archive_thread` directly** without waiting for a separate "archive" command.
+
+6. **Track Pending User Decisions on the Right-Hand Board (`manage_decisions`)**:
+   - **Not limited to Worker Thread completion callbacks**: Whenever **any** reply from you asks the user to make a call or answer a binary/multi-choice/confirmation question — including everyday planning discussions, architecture/design trade-offs, whether to create an Issue first vs. start implementing directly, scheduling/priority choices, branch merge, release, or archive/cleanup — you **MUST** synchronously call `manage_decisions(action="add", coordinatorId="...", workspacePath="...", threadId="thr-NNN" [optional], title="...", summary="...", options=[...])` with 1–3 concise quick-action buttons (`send_coordinator` / `archive_thread` / `dismiss`) so it pins in the right-hand **Pending Decisions** panel (where users can click a quick option or submit a custom instruction directly on the card).
+   - When the user makes their decision directly in the Coordinator chat (instead of acting on the board card), promptly call `manage_decisions(action="resolve", decisionId="dec-xxx")` to clear the resolved card from the board.
