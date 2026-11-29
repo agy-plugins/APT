@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { redactPotentialSecrets } from '../lib/engines/codex-client.mjs';
 import {
   extractCodexDuration,
   extractCodexThreadCompletion,
@@ -525,4 +526,75 @@ test('Issue #31 G2/G6/G7/G8: redacted stderr tail + symlink guard, safe multi-fi
   const histParsed = parseCodexDurationTurns(loadCodexEvents(mockThread, { overrideEventsPath: histPath }).events);
   assert.equal(histParsed.turns.length, 1);
   assert.ok(histParsed.turns[0].lastNonUserMs > histParsed.turns[0].startMs);
+});
+
+test('Issue #31 P1-1/P1-2/P1-3/P2-1/P2-2: sessionId regex guard, multiline ANTIGRAVITY_CSRF_TOKEN/*_TOKEN redaction, command detail cap, per-turn lastError reset, and fail-closed fileUri', (t) => {
+  const root = makeTempDir(t, 'pt-codex-review-fixes-');
+
+  // P1-2: multiline preservation + ANTIGRAVITY_CSRF_TOKEN & *_TOKEN / *_SECRET redaction + zero U+00B7
+  const rawMultiline = [
+    'Line 1\u00b7with middle dot',
+    'ANTIGRAVITY_CSRF_TOKEN=csrf-secret-value-123',
+    'CUSTOM_DEPLOY_TOKEN="my-deploy-tok"',
+    'APP_WEBHOOK_SECRET: webhook_sec_987',
+    'DB_PASSWORD=p@ssw0rd! max_tokens=1000',
+  ].join('\n');
+  const redacted = redactPotentialSecrets(rawMultiline);
+  assert.equal(redacted.includes('\u00b7'), false);
+  assert.equal(redacted.split('\n').length, 5, 'redactPotentialSecrets must preserve all line breaks');
+  assert.equal(redacted.includes('csrf-secret-value-123'), false);
+  assert.equal(redacted.includes('my-deploy-tok'), false);
+  assert.equal(redacted.includes('webhook_sec_987'), false);
+  assert.equal(redacted.includes('p@ssw0rd!'), false);
+  assert.match(redacted, /ANTIGRAVITY_CSRF_TOKEN=\[redacted\]/);
+  assert.match(redacted, /CUSTOM_DEPLOY_TOKEN=\[redacted\]/);
+  assert.match(redacted, /APP_WEBHOOK_SECRET:\[redacted\]/);
+  assert.match(redacted, /max_tokens=1000/, 'Benign plural token count parameter must not be over-redacted');
+
+  // P1-1, P1-3, P2-1, P2-2 in event stream reduction
+  const eventsPath = join(root, 'review-fixes.jsonl');
+  const hugeCmd = `echo ANTIGRAVITY_CSRF_TOKEN=leak-cmd-secret && ` + 'x'.repeat(3200) + ' && echo END_CMD';
+  writeFileSync(
+    eventsPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1 fails', createdAt: '2026-11-29T04:00:00.000Z' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '0199-bad && calc.exe' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '../escape' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'fc-nobase', type: 'file_change', changes: [{ kind: 'update', path: '/etc/passwd' }], status: 'completed' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'cmd-huge', type: 'command_execution', command: hugeCmd, aggregated_output: 'ok', exit_code: 0, status: 'completed' } }),
+      JSON.stringify({ type: 'turn.failed', error: { message: 'Turn 1 crashed with CUSTOM_ACCESS_TOKEN=secret111' } }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2 succeeds', createdAt: '2026-11-29T04:01:00.000Z' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '0199a213-valid-session-99' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'msg-t2', type: 'agent_message', text: 'Recovered ok' } }),
+      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  // Thread without workDir context & tainted initial sessionId
+  const tl = parseCodexThreadTimeline(
+    { threadId: 'thr-p1p2', codex: { sessionId: 'tainted;rm -rf /' } },
+    [],
+    { overrideEventsPath: eventsPath, runState: 'RUN_STATE_IDLE' },
+  );
+
+  // P1-1: tainted initial sessionId & injected thread.started skipped; valid sessionId accepted
+  assert.equal(tl.reduced.codexSessionId, '0199a213-valid-session-99');
+
+  // P1-3: new successful turn resets reduced.lastError so stale turn-1 error does not leak
+  assert.equal(tl.reduced.lastError, '');
+
+  // P2-2: file_change without baseWorkDir must NOT build file:/// URI even for absolute paths
+  const turn1Trace = tl.items.find((it) => it.kind === 'trace');
+  assert.ok(turn1Trace);
+  const fc = turn1Trace.calls.find((c) => c.name === 'file_change');
+  assert.equal(fc.fileUri, '');
+  assert.equal(fc.files[0].fileUri, '');
+
+  // P2-1: oversized command detail truncated <= 2400 chars and redacted
+  const cmdCall = turn1Trace.calls.find((c) => c.name === 'command_execution');
+  assert.ok(cmdCall.detail.length <= 2400);
+  assert.equal(cmdCall.detail.includes('leak-cmd-secret'), false);
+  assert.match(cmdCall.detail, /ANTIGRAVITY_CSRF_TOKEN=\[redacted\]/);
+  assert.match(cmdCall.detail, /END_CMD/);
 });

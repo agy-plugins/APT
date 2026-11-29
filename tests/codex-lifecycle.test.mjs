@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,7 +38,10 @@ import {
   syncThreads,
   updateProjectMemory,
 } from '../lib/store.mjs';
-import { createCodexEngineAdapter } from '../lib/engines/index.mjs';
+import {
+  assertCodexWorktreeAvailableForFollowUp,
+  createCodexEngineAdapter,
+} from '../lib/engines/index.mjs';
 import { getCodexEventsPath, parseCodexThreadTimeline } from '../lib/engines/codex-events.mjs';
 import { resetTranscriptCaches } from '../lib/transcript.mjs';
 import { patrolProjectScope } from '../lib/watchdog.mjs';
@@ -1343,6 +1347,103 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
     const cur = loadRegistry().threads[roThread.threadId];
     return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.turnSeq === 2 ? cur : null;
   }, { label: 'readonly turn 2 completed' });
+
+  // P0-1 extra security guards:
+  // (a) Empty fake directory without .git at old worktree path must be rejected
+  mkdirSync(wtThread.worktreePath, { recursive: true });
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: wtThread.displayId,
+        workspacePath: repoDir,
+        coordinatorId: 'coord-g4',
+        requireScope: true,
+        message: 'Fake empty dir attempt',
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+  rmSync(wtThread.worktreePath, { recursive: true, force: true });
+
+  // (b) Symlink / Win32 Junction pointing to repoRoot must be rejected fail-closed
+  const junctionWt = join(tempRoot, 'junction-wt');
+  let reparseCreated = false;
+  try {
+    symlinkSync(repoDir, junctionWt, process.platform === 'win32' ? 'junction' : 'dir');
+    reparseCreated = true;
+  } catch {
+    reparseCreated = false;
+  }
+  if (reparseCreated) {
+    assert.throws(
+      () =>
+        assertCodexWorktreeAvailableForFollowUp({
+          threadType: 'worktree',
+          worktreePath: junctionWt,
+          repoRoot: repoDir,
+        }),
+      (err) => err?.code === 'worktree_removed',
+    );
+  }
+
+  // (c) Path overlapping/inside repoRoot with drive/case variance must be rejected even with .git
+  const nestedWt = join(repoDir, 'nested-fake-wt');
+  mkdirSync(join(nestedWt, '.git'), { recursive: true });
+  const caseVariedRepo =
+    process.platform === 'win32' && /^[A-Za-z]:/.test(repoDir)
+      ? `${repoDir[0].toLowerCase()}${repoDir.slice(1)}`
+      : repoDir;
+  assert.throws(
+    () =>
+      assertCodexWorktreeAvailableForFollowUp({
+        threadType: 'worktree',
+        worktreePath: nestedWt,
+        repoRoot: caseVariedRepo,
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+  assert.throws(
+    () =>
+      assertCodexWorktreeAvailableForFollowUp({
+        threadType: 'worktree',
+        worktreePath: repoDir,
+        repoRoot: caseVariedRepo,
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+
+  // (d) Archived Antigravity thread whose worktree was cleaned must NOT be blocked by Codex worktree guard
+  const agyRemovedWt = join(tempRoot, 'agy-cleaned-wt');
+  mutateRegistry((reg) => {
+    reg.threads['pt-agy-arch-hist'] = {
+      threadId: 'pt-agy-arch-hist',
+      localId: 'thr-901',
+      displayId: 'thr-901',
+      projectSeq: 901,
+      workspaceKey: normalizeKey(repoDir),
+      workspacePath: repoDir,
+      repoRoot: repoDir,
+      coordinatorId: 'coord-g4',
+      engine: 'antigravity',
+      conversationId: 'conv-agy-arch-hist',
+      threadType: 'worktree',
+      worktreePath: agyRemovedWt,
+      branch: 'thread/thr-901-archived',
+      archived: true,
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'archived',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  const agyFollowRes = await sendThreadMessage({
+    threadId: 'thr-901',
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    requireScope: true,
+    message: 'Remind me what decision we made in this archived thread?',
+  });
+  assert.equal(agyFollowRes.ok, true);
+  assert.ok(readAgentApiLog(agentApiLog).some((e) => JSON.stringify(e.args).includes('conv-agy-arch-hist')));
 });
 
 test('Issue #31 G2/G3/G5/G8: turn-1 crash without sessionId surfaces redacted stderr + waiting/error bucket, retries via exec, clears on success, and stamps ptTimestamp', async (t) => {
@@ -1399,11 +1500,15 @@ if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, msg,
   settings.codex.binaryPath = customBin;
   saveSettings(settings);
 
+  const longInitialTask =
+    '## 背景\n' +
+    'long memory padding '.repeat(450) +
+    '\n## 任务指令\nInitial prompt fails before thread.started and must survive retry truncation.';
   const thread = await dispatchThread({
     workspacePath: repoDir,
     coordinatorId: 'coord-g2358',
     title: 'Turn-1 early failure + retry',
-    taskPrompt: 'Initial prompt fails before thread.started',
+    taskPrompt: longInitialTask,
     createWorktree: true,
     threadType: 'worktree',
     engine: 'codex',
@@ -1467,7 +1572,18 @@ if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, msg,
   assert.notEqual(calls[1].argv[1], 'resume', 'Retry without sessionId must use fresh codex exec, not resume');
   assert.ok(calls[1].argv.includes('gpt-5.4-mini'));
   assert.ok(calls[1].argv.includes('model_reasoning_effort="high"'));
-  assert.match(calls[1].promptText, /Initial prompt fails before thread\.started/);
+  assert.match(calls[1].promptText, /## 任务指令\nInitial prompt fails before thread\.started/);
+
+  // P1-3: syncThreads() after recovery must keep lastError empty and summary free of error prefix
+  await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+    requireScope: true,
+  });
+  const afterSync = loadRegistry().threads[thread.threadId];
+  assert.equal(afterSync.codex.lastError, '');
+  assert.equal(afterSync.codex.abnormalExit, false);
+  assert.equal(String(afterSync.lastSummary || '').startsWith('[Codex 异常退出]'), false);
 
   // G8: Relay stamped ptTimestamp on real spawned stdout events >= 1s apart
   const evFile = getCodexEventsPath(recovered);

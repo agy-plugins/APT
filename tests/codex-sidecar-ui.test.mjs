@@ -368,6 +368,21 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'codexSavedToast',
     'codexResetToast',
     'codexClearedProjToast',
+    'codexRunningPlaceholder',
+    'codexRunningFollowUpWarn',
+    'codexSendWorktreeRemovedErr',
+    'stError',
+    'errBadgeLabel',
+    'subErrorDefault',
+    'traceExitCode',
+    'traceMoreFiles',
+    'traceDiffLabel',
+    'codexResumeBtn',
+    'codexResumeBtnTip',
+    'codexResumeCopiedToast',
+    'codexResumeMissingToast',
+    'codexSandboxTitle',
+    'slashCodexEmptyHint',
   ];
   for (const loc of locales) {
     assert.ok(i18nCtx.I18N[loc], `Missing locale ${loc}`);
@@ -858,6 +873,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
 
   vm.runInNewContext(
     `
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
     ${appJs.slice(i18nStart, i18nEnd)}
     let curLocale = 'en';
     const L = () => I18N[curLocale] || I18N.en;
@@ -1897,6 +1913,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   const elements = new Map();
   const makeEl = (id, tag = 'div') => {
     const classSet = new Set();
+    const listeners = new Map();
     const el = {
       id,
       tagName: tag.toUpperCase(),
@@ -1944,7 +1961,14 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
       querySelector: () => null,
       querySelectorAll: () => [],
       focus: () => {},
-      addEventListener: () => {},
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      dispatchEvent: (evName) => {
+        const list = listeners.get(evName) || [];
+        for (const fn of list) fn({ currentTarget: el, target: el });
+      },
     };
     Object.defineProperty(el, 'className', {
       get: () => [...classSet].join(' '),
@@ -2007,6 +2031,9 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   const apiCalls = [];
   let nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 15 } });
   let probePrewarmCalls = 0;
+  const copiedTexts = [];
+  const headerClickBindStart = appJs.indexOf("const btnCopyCodexResume = document.getElementById('btn-copy-codex-resume');");
+  const headerClickBindEnd = appJs.indexOf("document.getElementById('btn-archive-cur')", headerClickBindStart);
 
   const ctx = {
     document: {
@@ -2072,6 +2099,9 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
       probePrewarmCalls += 1;
       return { force };
     },
+    copyText: (txt, lbl) => {
+      copiedTexts.push({ txt, lbl });
+    },
     refreshOpenThread: async () => {},
     buildScopePayload: (extra = {}) => ({ workspacePath: 'C:/repo', ...extra }),
     postApi: async (url, getUrl, payload, opts) => {
@@ -2082,6 +2112,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
 
   vm.runInNewContext(
     `
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
     ${appJs.slice(i18nStart, i18nEnd)}
     const ICONS = { chevronRight: '>', chevronDown: 'v', check: 'ok', plus: '+', copy: 'cp', arrowUp: '^', folder: 'fd', rowSpinner: 'sp', doneCheck: 'dn', archCheck: 'ar', waitAlert: '!', popout: 'po', close: 'x' };
     let curLocale = 'en';
@@ -2166,6 +2197,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
     ${extractBalancedFn(appJs, 'openThreadDrawer')}
     ${extractBalancedFn(appJs, 'sendChatFollowUp')}
     ${extractBalancedFn(appJs, 'renderSlashMenu')}
+    ${appJs.slice(headerClickBindStart, headerClickBindEnd)}
 
     this.api = {
       setLocale: (loc) => { curLocale = loc; },
@@ -2257,6 +2289,12 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   assert.equal(getEl('chat-input').value, '/my-skill keep this draft on error');
   assert.match(ctx.api.getThreadToastState().text, /Network disconnected/);
 
+  // P1-3: Subsequent successful send must automatically clear sticky thread error toast
+  nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 15 } });
+  await ctx.api.sendChatFollowUp();
+  assert.equal(ctx.api.getThreadToastState().text, '', 'Successful follow-up send must clear previous error toast');
+  assert.equal(ctx.api.getThreadToastState().persistent, false);
+
   // G5: Error card state + status badge + refusing optimistic idle demotion
   const errCodex = {
     threadId: 'pt-codex-err',
@@ -2294,6 +2332,26 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   ctx.api.renderThreadHeader(runningCodex);
   assert.equal(getEl('btn-copy-codex-resume').disabled, false);
   assert.equal(getEl('btn-copy-codex-resume').dataset.sessionId, '019cf001-1111');
+
+  // P1-1: Malicious / injected Codex sessionId must be rejected by both renderThreadHeader and click handler
+  const injectedCodex = {
+    ...runningCodex,
+    codex: { ...runningCodex.codex, sessionId: '019cf001 && powershell -c calc' },
+  };
+  ctx.api.renderThreadHeader(injectedCodex);
+  assert.equal(getEl('btn-copy-codex-resume').disabled, true, 'Injected sessionId must disable copy button');
+  assert.equal(getEl('btn-copy-codex-resume').dataset.sessionId, '');
+  ctx.api.setOpenThread(injectedCodex);
+  copiedTexts.length = 0;
+  getEl('btn-copy-codex-resume').dispatchEvent('click');
+  assert.equal(copiedTexts.length, 0, 'Click handler must refuse to copy injected sessionId');
+  assert.equal(ctx.api.getThreadToastState().tone, 'warn');
+
+  ctx.api.setOpenThread(runningCodex);
+  ctx.api.renderThreadHeader(runningCodex);
+  getEl('btn-copy-codex-resume').dispatchEvent('click');
+  assert.equal(copiedTexts.length, 1);
+  assert.equal(copiedTexts[0].txt, 'codex resume 019cf001-1111');
 
   assert.equal(
     ctx.api.matchesLiveThreadModel(

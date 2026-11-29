@@ -6,6 +6,7 @@
   const CHAT_POLL_MS = 1200;
   const EXPECTED_SERVER_API_REVISION = 15;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
+  const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
@@ -11354,7 +11355,14 @@
     const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
     if (hdrCopyResumeBtn) {
       if (codexHdrFlag) {
-        const sid = String(th.codex?.sessionId || '').trim();
+        const rawSid = String(th.codex?.sessionId || '').trim();
+        const sid =
+          (typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+            ? SAFE_CODEX_SESSION_ID_RE
+            : /^[a-zA-Z0-9_-]{8,128}$/
+          ).test(rawSid)
+            ? rawSid
+            : '';
         hdrCopyResumeBtn.hidden = false;
         hdrCopyResumeBtn.disabled = !sid;
         if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = sid;
@@ -12254,6 +12262,9 @@
           flashToast(errText, 'err', 0);
         }
       } else {
+        if (typeof clearToast === 'function') {
+          clearToast({ target: 'thread', onlyTone: 'err' });
+        }
         if (chosenModel) {
           for (const key of new Set([tid, targetThreadId, res.thread?.threadId].filter(Boolean))) {
             if (pendingModelByThread.get(key) === chosenModel) {
@@ -13977,7 +13988,7 @@
         openThreadObj?.codex?.sessionId || btnCopyCodexResume.dataset?.sessionId || '',
       ).trim();
       const t = L();
-      if (!sid) {
+      if (!SAFE_CODEX_SESSION_ID_RE.test(sid)) {
         flashToast(t.codexResumeMissingToast, 'warn', 3000);
         return;
       }
