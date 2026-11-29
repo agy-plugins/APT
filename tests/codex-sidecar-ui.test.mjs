@@ -257,7 +257,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     /postApi\(\s*['"]\/api\/settings_save['"]\s*,\s*['"]\/api\/settings_save_get['"]\s*,\s*payload\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
   );
 
-  // 2. HTML DOM & responsive Theme CSS hooks
+  // 2. HTML DOM & responsive Theme CSS hooks (including Issue #30 unified top card deduplication)
   for (const id of [
     'f-engine-field',
     'f-engine-seg',
@@ -266,13 +266,11 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'btn-f-codex-install',
     'btn-f-codex-copy-login',
     'chat-engine-badge',
+    'set-worktree-engine',
+    'set-readonly-engine',
+    'set-review-engine',
     'settings-codex-card',
     'set-codex-binary',
-    'set-codex-eng-worktree',
-    'set-codex-eng-readonly',
-    'set-codex-eng-review',
-    'set-codex-model',
-    'set-codex-effort',
     'btn-codex-sb-workspace',
     'btn-codex-sb-danger',
     'btn-codex-save',
@@ -282,13 +280,25 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
   ]) {
     assert.ok(indexHtml.includes(`id="${id}"`), `Missing DOM element #${id} in index.html`);
   }
+  for (const deadId of [
+    'set-codex-eng-worktree',
+    'set-codex-eng-readonly',
+    'set-codex-eng-review',
+    'set-codex-model',
+    'set-codex-effort',
+  ]) {
+    assert.equal(indexHtml.includes(deadId), false, `Deduplicated ID #${deadId} must be removed from index.html`);
+    assert.equal(appJs.includes(deadId), false, `Deduplicated ID #${deadId} must be removed from app.js`);
+  }
+  assert.equal(themeCss.includes('.codex-engines-grid'), false, 'Dead .codex-engines-grid must be removed from theme.css');
 
   for (const cls of [
     '.o2-engine-badge',
     ':root[data-theme="light"] .o2-engine-badge',
     '.codex-inline-banner',
     '.codex-card',
-    '.codex-engines-grid',
+    '.settings-model-row.has-engine',
+    '.settings-col-engine',
     '.codex-sandbox-seg',
     '.codex-login-hint-row',
   ]) {
@@ -298,6 +308,11 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     themeCss,
     /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.codex-sandbox-seg\s*\{[\s\S]*?flex-direction:\s*column/,
     'Narrow responsive media query must stack .codex-sandbox-seg vertically',
+  );
+  assert.match(
+    themeCss,
+    /@media\s*\(max-width:\s*320px\)\s*\{[\s\S]*?\.settings-model-row\.has-engine\s*\{[\s\S]*?grid-template-columns:\s*1fr/,
+    'Extra-narrow media query must stack .settings-model-row.has-engine cleanly',
   );
 
   // 3. Zero native alert/confirm/prompt dialogs
@@ -331,6 +346,12 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'codexAuthOk',
     'codexAuthMissing',
     'codexEngFollowGlobal',
+    'codexConfigTomlLabel',
+    'codexCatalogSrcCache',
+    'codexCatalogSrcBundled',
+    'codexCatalogSrcConfig',
+    'codexModeRowDesc',
+    'settingsEngineColLabel',
     'codexSandboxWorkspace',
     'codexSandboxDanger',
     'codexDangerModalTitle',
@@ -347,6 +368,21 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'codexSavedToast',
     'codexResetToast',
     'codexClearedProjToast',
+    'codexRunningPlaceholder',
+    'codexRunningFollowUpWarn',
+    'codexSendWorktreeRemovedErr',
+    'stError',
+    'errBadgeLabel',
+    'subErrorDefault',
+    'traceExitCode',
+    'traceMoreFiles',
+    'traceDiffLabel',
+    'codexResumeBtn',
+    'codexResumeBtnTip',
+    'codexResumeCopiedToast',
+    'codexResumeMissingToast',
+    'codexSandboxTitle',
+    'slashCodexEmptyHint',
   ];
   for (const loc of locales) {
     assert.ok(i18nCtx.I18N[loc], `Missing locale ${loc}`);
@@ -837,6 +873,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
 
   vm.runInNewContext(
     `
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
     ${appJs.slice(i18nStart, i18nEnd)}
     let curLocale = 'en';
     const L = () => I18N[curLocale] || I18N.en;
@@ -925,11 +962,6 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
     const elBtnCodexInstall = document.getElementById('btn-codex-install');
     const elSetCodexBinary = document.getElementById('set-codex-binary');
-    const elSetCodexEngWorktree = document.getElementById('set-codex-eng-worktree');
-    const elSetCodexEngReadOnly = document.getElementById('set-codex-eng-readonly');
-    const elSetCodexEngReview = document.getElementById('set-codex-eng-review');
-    const elSetCodexModel = document.getElementById('set-codex-model');
-    const elSetCodexEffort = document.getElementById('set-codex-effort');
     const elBtnCodexSave = document.getElementById('btn-codex-save');
     const elBtnCodexReset = document.getElementById('btn-codex-reset');
     let settingsScope = 'global';
@@ -937,7 +969,6 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     let activeScopeKey = '';
     let codexSaving = false;
     let codexProbeInFlight = null;
-    const syncCodexSettingsEffortOptions = () => {};
     const syncCodexSandboxButtons = () => {};
     const closePtModal = (ok) => { elModalBackdrop.hidden = true; activeModalCtx = null; };
     const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || { worktreeModel: 'inherit', codex: {} };
@@ -952,10 +983,16 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     ${extractBalancedFn(appJs, 'syncModalConfirmButton')}
     ${extractBalancedFn(appJs, 'renderSwarmRow')}
     ${extractBalancedFn(appJs, 'renderO2ThreadCard')}
+    ${extractBalancedFn(appJs, 'normalizeSettingsModeKind')}
+    ${extractBalancedFn(appJs, 'settingsModeToCodexKey')}
+    ${extractBalancedFn(appJs, 'resolveEffectiveCodexModePair')}
     ${extractBalancedFn(appJs, 'getDispatchThreadMode')}
     ${extractBalancedFn(appJs, 'getDispatchEngine')}
     ${extractBalancedFn(appJs, 'formatCodexEffortDisplay')}
     ${extractBalancedFn(appJs, 'getCodexCatalogModelsList')}
+    ${extractBalancedFn(appJs, 'formatCodexModelWithEffortLabel')}
+    ${extractBalancedFn(appJs, 'formatCodexAutoDisplayForMode')}
+    ${extractBalancedFn(appJs, 'getSupportedCodexEffortsForSlug')}
     ${extractBalancedFn(appJs, 'syncDispatchCodexBanner')}
     ${extractBalancedFn(appJs, 'syncDispatchModeUi')}
     ${extractBalancedFn(appJs, 'syncDispatchCodexEffortSelect')}
@@ -1238,4 +1275,1157 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
       `Sandbox description must bind to #desc-codex-sandbox for locale ${loc}`,
     );
   }
+});
+
+test('Issue #30: Unified Settings Card links [Engine]+[Model]+[Effort], atomic save avoids runtime overwrite, probe refresh preserves drafts, and +New hint tracks Codex defaults', async () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const fmtStart = appJs.indexOf('function formatModelDisplay(');
+  const fmtEnd = appJs.indexOf('function normalizeActivityText(', fmtStart);
+  const catStart = appJs.indexOf('function matchesLiveThreadModel(');
+  const catEnd = appJs.indexOf('const MODEL_MENU_SUB_WIDTH', catStart);
+  const setStart = appJs.indexOf('function getCurrentEffectiveSettings(');
+  const setEnd = appJs.indexOf('async function loadSettingsData(', setStart);
+  const saveStart = appJs.indexOf('async function submitSettingsSave(');
+  const saveEnd = appJs.indexOf('async function loadSelectableModels(', saveStart);
+
+  for (const [label, idx] of [
+    ['i18n', i18nStart],
+    ['fmt', fmtStart],
+    ['cat', catStart],
+    ['set', setStart],
+    ['save', saveStart],
+  ]) {
+    assert.notEqual(idx, -1, `Missing marker ${label}`);
+  }
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeFakeElement(id));
+    return elements.get(id);
+  };
+  const posted = [];
+  let probeReply = {
+    ok: true,
+    installed: true,
+    version: '0.120.0',
+    binaryPath: 'C:/bin/codex.cmd',
+    loginStatus: { loggedIn: true, authMode: 'ChatGPT' },
+    modelsSource: 'bundled',
+    config: { model: 'gpt-5.4', model_reasoning_effort: 'medium' },
+    models: [
+      {
+        slug: 'gpt-5.4',
+        displayName: 'GPT-5.4',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }],
+      },
+      {
+        slug: 'gpt-5.3-codex',
+        displayName: 'GPT-5.3 Codex',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'minimal' }, { effort: 'low' }, { effort: 'medium' }, { effort: 'high' }],
+      },
+    ],
+  };
+
+  let curStateEffective = {
+    scopeKey: 'C:/repo',
+    scopeKind: 'workspace',
+    projectName: 'repo',
+    scopeLabel: 'repo',
+    hasProjectOverride: false,
+    coordinatorId: 'coord-1',
+    coordinatorModel: 'MODEL_CLAUDE_OPUS',
+    coordinatorModelDisplayName: 'Claude Opus 4.6',
+    worktreeModel: 'MODEL_CLAUDE_OPUS',
+    readOnlyModel: 'inherit',
+    reviewModel: 'MODEL_CLAUDE_OPUS',
+    worktreeModelLabel: 'Claude Opus 4.6',
+    readOnlyModelLabel: 'Inherit',
+    reviewModelLabel: 'Claude Opus 4.6',
+    global: {
+      worktreeModel: 'MODEL_CLAUDE_OPUS',
+      readOnlyModel: 'inherit',
+      reviewModel: 'MODEL_CLAUDE_OPUS',
+      worktreeModelLabel: 'Claude Opus 4.6',
+      readOnlyModelLabel: 'Inherit',
+      reviewModelLabel: 'Claude Opus 4.6',
+    },
+    project: { worktreeModel: '', readOnlyModel: '', reviewModel: '' },
+    codex: {
+      binaryPath: 'C:/bin/codex.cmd',
+      defaultModel: '',
+      defaultReasoningEffort: '',
+      worktreeSandboxMode: 'workspace-write',
+      defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+      modeModels: {
+        worktree: { model: '', reasoningEffort: '' },
+        readonly: { model: '', reasoningEffort: '' },
+        review: { model: '', reasoningEffort: '' },
+      },
+      hasProjectOverride: false,
+      hasModeOverride: false,
+      hasRuntimeOverride: false,
+      global: {
+        binaryPath: 'C:/bin/codex.cmd',
+        defaultModel: '',
+        defaultReasoningEffort: '',
+        worktreeSandboxMode: 'workspace-write',
+        defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+        modeModels: {
+          worktree: { model: '', reasoningEffort: '' },
+          readonly: { model: '', reasoningEffort: '' },
+          review: { model: '', reasoningEffort: '' },
+        },
+      },
+      project: {},
+    },
+  };
+
+  const agyCatalog = [
+    { id: 'MODEL_CLAUDE_OPUS', modelId: 'MODEL_CLAUDE_OPUS', label: 'Claude Opus 4.6', familyName: 'Claude 4.6', thinkingLevel: 'Standard', isDefault: true },
+    { id: 'MODEL_GEMINI_PRO', modelId: 'MODEL_GEMINI_PRO', label: 'Gemini Pro (High)', familyName: 'Gemini Pro', thinkingLevel: 'High', isDefault: true },
+  ];
+
+  const ctx = {
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    Promise,
+    URLSearchParams,
+    document: { getElementById: getEl, activeElement: null },
+    esc: (s) =>
+      String(s || '').replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]),
+      ),
+    API_WRITE_TIMEOUT_MS: 0,
+    API_READ_TIMEOUT_MS: 8000,
+    flashToast: () => {},
+    syncHostConversationScope: async () => false,
+    buildScopePayload: (extra = {}) => ({ workspace: 'C:/repo', ...extra }),
+    loadSettingsData: () => Promise.resolve(true),
+    applyLocale: () => {},
+    inspectServerInfo: () => {},
+    postApi: async (postUrl, getUrl, payload, opts) => {
+      posted.push({ postUrl, payload: JSON.parse(JSON.stringify(payload)), opts });
+      if (postUrl === '/api/settings_save' && payload.section === 'models' && !payload.reset && payload.codex) {
+        curStateEffective = {
+          ...curStateEffective,
+          worktreeModel: payload.worktreeModel ?? curStateEffective.worktreeModel,
+          readOnlyModel: payload.readOnlyModel ?? curStateEffective.readOnlyModel,
+          reviewModel: payload.reviewModel ?? curStateEffective.reviewModel,
+          codex: {
+            ...curStateEffective.codex,
+            defaultEngines: { ...payload.codex.defaultEngines },
+            modeModels: { ...payload.codex.modeModels },
+            global: {
+              ...curStateEffective.codex.global,
+              defaultEngines: { ...payload.codex.defaultEngines },
+              modeModels: { ...payload.codex.modeModels },
+            },
+          },
+        };
+      }
+      return {
+        ok: true,
+        scopeKey: 'C:/repo',
+        settings: { defaults: { worktreeModel: curStateEffective.worktreeModel, readOnlyModel: curStateEffective.readOnlyModel, reviewModel: curStateEffective.reviewModel }, codex: curStateEffective.codex.global, projects: {} },
+        effective: curStateEffective,
+        coordinatorModelDisplayName: 'Claude Opus 4.6',
+        coordinatorModel: 'MODEL_CLAUDE_OPUS',
+        serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+      };
+    },
+    fetchJsonWithTimeout: async () => ({
+      data: { ...probeReply, locale: curLocaleHolder.v, serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] } },
+    }),
+    setTimeout,
+    clearTimeout,
+  };
+  const curLocaleHolder = { v: 'zh-CN' };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    function sanitizeModelDisplayText(s) { return String(s || '').trim(); }
+    let selectableModels = ${JSON.stringify(agyCatalog)};
+    let settingsScope = 'global';
+    let settingsScreenOpen = true;
+    let settingsSaving = false;
+    let settingsDirtyByUser = false;
+    let activeScopeKey = 'C:/repo';
+    let workspace = 'C:/repo';
+    let lastSnap = { projectName: 'repo', coordinator: { conversationId: 'coord-1' } };
+    let loadedSettingsData = { settings: { labels: {} }, effective: ${JSON.stringify(curStateEffective)}, scopeKey: 'C:/repo', coordinatorModelDisplayName: 'Claude Opus 4.6', coordinatorModel: 'MODEL_CLAUDE_OPUS' };
+    let settingsWorktreeGroups = [];
+    let settingsReadOnlyGroups = [];
+    let settingsReviewGroups = [];
+    let dispatchModelGroups = [];
+    let dispatchThreadMode = 'worktree';
+    let dispatchEngineOverride = '';
+    let lastHasGitRepo = true;
+    let lastCodexProbe = ${JSON.stringify(probeReply)};
+    let codexProbeLoading = false;
+    let codexProbeInFlight = null;
+    let codexSaving = false;
+    let codexInstallInFlight = false;
+    let codexDirtyByUser = false;
+    let codexDraftSandbox = 'workspace-write';
+    let codexToastTimer = null;
+    let modelMenuOpen = false;
+    let openThreadObj = null;
+    let serverCapabilities = new Set(['codex_engine']);
+
+    const elSettingsScreen = document.getElementById('settings-screen');
+    const elSettingsScopeToggle = document.getElementById('settings-scope-toggle');
+    const elBtnScopeGlobal = document.getElementById('btn-scope-global');
+    const elBtnScopeProject = document.getElementById('btn-scope-project');
+    const elSetWorktreeEngine = document.getElementById('set-worktree-engine');
+    const elSetWorktree = document.getElementById('set-worktree-model');
+    const elSetWorktreeTier = document.getElementById('set-worktree-tier');
+    const elSetReadOnlyEngine = document.getElementById('set-readonly-engine');
+    const elSetReadOnly = document.getElementById('set-readonly-model');
+    const elSetReadOnlyTier = document.getElementById('set-readonly-tier');
+    const elSetReviewEngine = document.getElementById('set-review-engine');
+    const elSetReview = document.getElementById('set-review-model');
+    const elSetReviewTier = document.getElementById('set-review-tier');
+    const elFModel = document.getElementById('f-model');
+    const elFTier = document.getElementById('f-tier');
+    const elFBranchField = document.getElementById('f-branch-field');
+    const elBtnModeWorktree = document.getElementById('btn-mode-worktree');
+    const elBtnModeReadOnly = document.getElementById('btn-mode-readonly');
+    const elBtnModeReview = document.getElementById('btn-mode-review');
+    const elLblFModeHint = document.getElementById('lbl-f-mode-hint');
+    const elBtnEngineAgy = document.getElementById('btn-engine-agy');
+    const elBtnEngineCodex = document.getElementById('btn-engine-codex');
+    const elBtnSettingsSave = document.getElementById('btn-settings-save');
+    const elBtnSettingsReset = document.getElementById('btn-settings-reset');
+    const elBtnSettingsRefreshModels = document.getElementById('btn-settings-refresh-models');
+    const elSettingsErr = document.getElementById('settings-err');
+    const elSettingsInheritNote = document.getElementById('settings-inherit-note');
+    const elCodexCard = document.getElementById('settings-codex-card');
+    const elCodexStatusBadge = document.getElementById('codex-status-badge');
+    const elValCodexBinStatus = document.getElementById('val-codex-bin-status');
+    const elValCodexAuthStatus = document.getElementById('val-codex-auth-status');
+    const elCodexLoginHintRow = document.getElementById('codex-login-hint-row');
+    const elCodexLoginCmdCode = document.getElementById('codex-login-cmd-code');
+    const elBtnCodexCopyLogin = document.getElementById('btn-codex-copy-login');
+    const elSetCodexBinary = document.getElementById('set-codex-binary');
+    const elBtnCodexSbFollow = document.getElementById('btn-codex-sb-follow');
+    const elBtnCodexSbWorkspace = document.getElementById('btn-codex-sb-workspace');
+    const elBtnCodexSbDanger = document.getElementById('btn-codex-sb-danger');
+    const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
+    const elBtnCodexSave = document.getElementById('btn-codex-save');
+    const elBtnCodexReset = document.getElementById('btn-codex-reset');
+    const elBtnCodexInstall = document.getElementById('btn-codex-install');
+    const elCodexSettingsToast = document.getElementById('codex-settings-toast');
+    const elCodexSettingsErr = document.getElementById('codex-settings-err');
+
+    ${extractBalancedFn(appJs, 'supportsCodexEngine')}
+    ${extractBalancedFn(appJs, 'buildModelFamilyGroups')}
+    ${extractBalancedFn(appJs, 'resolveModelFamilySelection')}
+    ${appJs.slice(fmtStart, fmtEnd)}
+    ${appJs.slice(catStart, catEnd)}
+    ${appJs.slice(setStart, setEnd)}
+    ${appJs.slice(saveStart, saveEnd)}
+    ${extractBalancedFn(appJs, 'clearCodexToast')}
+    ${extractBalancedFn(appJs, 'flashCodexToast')}
+    ${extractBalancedFn(appJs, 'syncCodexSandboxButtons')}
+    ${extractBalancedFn(appJs, 'renderCodexSettingsCard')}
+    ${extractBalancedFn(appJs, 'loadCodexProbe')}
+    ${extractBalancedFn(appJs, 'submitCodexSettingsSave')}
+
+    this.ui = {
+      setLocale: (l) => { curLocale = l; },
+      setScope: (s) => { settingsScope = s; },
+      setCodexDraftSandbox: (sb) => { codexDraftSandbox = sb; },
+      renderSettingsScreen,
+      onSettingsRowEngineChange,
+      onSettingsRowModelChange,
+      onSettingsRowTierChange,
+      submitSettingsSave,
+      submitCodexSettingsSave,
+      loadCodexProbe,
+      isSettingsDraftDirty,
+      setDispatchThreadMode,
+      setDispatchEngine,
+      populateDispatchModelSelect,
+      getEffectiveDefaultDisplayForMode,
+    };
+    `,
+    ctx,
+  );
+
+  // 1. Initial render: all 3 rows Antigravity; #settings-inherit-note visible (readonly follows coordinator)
+  ctx.ui.renderSettingsScreen(true);
+  assert.equal(getEl('set-worktree-engine').value, 'antigravity');
+  assert.equal(getEl('set-worktree-model').value, 'family:claude 4.6');
+  assert.equal(getEl('settings-inherit-note').hidden, false);
+
+  // Switching Engine -> Codex -> Antigravity preserves inactive Antigravity selection
+  getEl('set-worktree-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('worktree');
+  assert.ok(
+    getEl('set-worktree-model').options.some((o) => o.value === 'gpt-5.4'),
+    'Switching Engine to Codex must populate Codex 3-tier models into #set-worktree-model',
+  );
+  getEl('set-worktree-engine').value = 'antigravity';
+  ctx.ui.onSettingsRowEngineChange('worktree');
+  assert.equal(getEl('set-worktree-model').value, 'family:claude 4.6', 'Switching back to Antigravity must restore previous Antigravity selection');
+
+  // 2. Switch Worktree row Engine -> 'codex', pick 'gpt-5.3-codex' -> dynamic effort includes 'minimal'
+  getEl('set-worktree-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('worktree');
+  getEl('set-worktree-model').value = 'gpt-5.3-codex';
+  ctx.ui.onSettingsRowModelChange('worktree');
+  assert.ok(
+    getEl('set-worktree-tier').options.some((o) => o.value === 'minimal'),
+    'Selecting gpt-5.3-codex dynamically shows model-specific minimal effort option',
+  );
+  getEl('set-worktree-tier').value = 'high';
+  ctx.ui.onSettingsRowTierChange('worktree');
+  assert.match(getEl('desc-set-worktree').textContent, /GPT-5\.3 Codex \(High\).*CLI 内置目录/);
+
+  // 3. Switch Readonly & Review also to Codex; confirm Coordinator inherit banner hides cleanly!
+  getEl('set-readonly-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('readOnly');
+  getEl('set-review-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('review');
+  assert.equal(
+    getEl('settings-inherit-note').hidden,
+    true,
+    'When all rows use Codex CLI, Antigravity Coordinator inherit banner must hide',
+  );
+
+  // 4. Refresh live Codex probe while dirty (`gpt-5.3-codex` + `high` unsaved):
+  // MUST rebuild options with newly discovered `o3-fresh` WITHOUT overwriting user's unsaved `gpt-5.3-codex` draft!
+  probeReply = {
+    ...probeReply,
+    modelsSource: 'bundled',
+    models: [
+      ...probeReply.models,
+      {
+        slug: 'o3-fresh',
+        displayName: 'O3 Fresh',
+        defaultReasoningLevel: 'xhigh',
+        supportedReasoningLevels: [{ effort: 'medium' }, { effort: 'xhigh' }],
+      },
+    ],
+  };
+  await ctx.ui.loadCodexProbe(true);
+  assert.ok(
+    getEl('set-worktree-model').options.some((o) => o.value === 'o3-fresh'),
+    'Refreshing probe must rebuild top card Codex options even while settingsDirtyByUser=true',
+  );
+  assert.equal(getEl('set-worktree-model').value, 'gpt-5.3-codex', 'Unsaved model draft must NOT be clobbered on probe refresh');
+  assert.equal(getEl('set-worktree-tier').value, 'high', 'Unsaved effort draft must NOT be clobbered on probe refresh');
+
+  // 5. Atomic save preserves Antigravity worktreeModel draft alongside codex.defaultEngines + codex.modeModels
+  await ctx.ui.submitSettingsSave(false);
+  const topSave = posted.find((p) => p.postUrl === '/api/settings_save' && p.payload.section === 'models');
+  assert.ok(topSave);
+  assert.equal(topSave.payload.worktreeModel, 'MODEL_CLAUDE_OPUS', 'Must preserve previous Antigravity worktreeModel when row uses Codex');
+  assert.deepEqual(topSave.payload.codex, {
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    modeModels: {
+      worktree: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+      readonly: { model: '', reasoningEffort: '' },
+      review: { model: '', reasoningEffort: '' },
+    },
+    defaultModel: '',
+    defaultReasoningEffort: '',
+  });
+
+  // 6. + New drawer hint shows Codex default model/effort (or Follow Codex config.toml), never Antigravity Coordinator!
+  ctx.ui.setDispatchThreadMode('worktree');
+  assert.match(getEl('lbl-f-mode-hint').textContent, /Codex CLI: GPT-5\.3 Codex \(High\)/);
+  assert.equal(getEl('lbl-f-mode-hint').textContent.includes('跟随主会话模型'), false);
+  ctx.ui.setDispatchThreadMode('readonly');
+  assert.match(getEl('lbl-f-mode-hint').textContent, /Codex CLI: .*GPT-5\.4 \(Medium\)/);
+
+  // When probe config.toml is empty too, shows Follow Codex config.toml cleanly in 3 locales
+  probeReply = { ...probeReply, config: { model: '', model_reasoning_effort: '' }, models: [] };
+  await ctx.ui.loadCodexProbe(true);
+  for (const [loc, expectedSub] of [
+    ['zh-CN', '跟随 Codex config.toml'],
+    ['en', 'Follow Codex config.toml'],
+    ['zh-TW', '跟隨 Codex config.toml'],
+  ]) {
+    ctx.ui.setLocale(loc);
+    ctx.ui.setDispatchThreadMode('readonly');
+    assert.ok(
+      getEl('lbl-f-mode-hint').textContent.includes(expectedSub),
+      `Expected +New Codex readonly hint for ${loc} to include "${expectedSub}", got: ${getEl('lbl-f-mode-hint').textContent}`,
+    );
+  }
+
+  // 7. Bottom Codex runtime card save omits defaultEngines/modeModels, and reset sends section="codex_runtime"
+  posted.length = 0;
+  getEl('set-codex-binary').value = 'D:/tools/codex.exe';
+  ctx.ui.setCodexDraftSandbox('danger-full-access');
+  await ctx.ui.submitCodexSettingsSave(false);
+  assert.deepEqual(posted[0].payload.codex, {
+    worktreeSandboxMode: 'danger-full-access',
+    binaryPath: 'D:/tools/codex.exe',
+  });
+  await ctx.ui.submitCodexSettingsSave(true);
+  assert.equal(posted[1].payload.section, 'codex_runtime');
+  assert.equal(posted[1].payload.reset, true);
+
+  // 8. Project scope renders Follow Global options when inheriting global model, and switches to model default when explicit model is selected (P2-1)
+  probeReply = {
+    ...probeReply,
+    models: [
+      {
+        slug: 'gpt-5.3-codex',
+        displayName: 'GPT-5.3 Codex',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'minimal' }, { effort: 'low' }, { effort: 'medium' }, { effort: 'high' }],
+      },
+      {
+        slug: 'gpt-5.4',
+        displayName: 'GPT-5.4',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }],
+      },
+    ],
+  };
+  await ctx.ui.loadCodexProbe(true);
+  ctx.ui.setLocale('zh-CN');
+  ctx.ui.setScope('project');
+  ctx.ui.renderSettingsScreen(true);
+  assert.equal(getEl('set-worktree-engine').value, '');
+  assert.ok(getEl('set-worktree-engine').options[0].textContent.includes('Codex CLI'));
+  assert.equal(getEl('set-worktree-model').value, '');
+  assert.ok(getEl('set-worktree-model').options[0].textContent.includes('GPT-5.3 Codex'));
+  assert.ok(
+    getEl('set-worktree-tier').options[0].textContent.includes('跟随全局'),
+    'P2-1: Empty project model (following global) must show Follow Global on empty effort option',
+  );
+
+  // Explicit project model override must switch empty effort option to model default (Auto), NOT Follow Global
+  getEl('set-worktree-model').value = 'gpt-5.4';
+  ctx.ui.onSettingsRowModelChange('worktree');
+  assert.equal(getEl('set-worktree-tier').value, '');
+  assert.equal(
+    getEl('set-worktree-tier').options[0].textContent,
+    '自动（按模型默认）',
+    'P2-1: Explicit project Codex model override must use model-default label on empty effort option',
+  );
+  assert.ok(
+    getEl('desc-set-worktree').textContent.includes('自动（按模型默认）'),
+    'P2-1: Row hint for explicit project model + empty effort must reflect model default rather than global effort',
+  );
+});
+
+test('Issue #30 P2-2: resetScopeOnWorkspaceChange and cross-project resetScopeOnConversationChange clear project settings drafts & dirty flags without affecting intra-project switches', () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const setStart = appJs.indexOf('function getCurrentEffectiveSettings(');
+  const setEnd = appJs.indexOf('async function loadSettingsData(', setStart);
+  assert.notEqual(setStart, -1);
+  assert.notEqual(setEnd, -1);
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeFakeElement(id));
+    return elements.get(id);
+  };
+  const ctx = {
+    Date,
+    Math,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    Promise,
+    document: { getElementById: getEl, activeElement: null },
+    esc: (s) => String(s || ''),
+  };
+
+  vm.runInNewContext(
+    `
+    let workspace = '/repo-a';
+    let scopeEpoch = 0;
+    let lastSnapScopeEpoch = 0;
+    let hostProjectId = 'p-a';
+    let manualPopoutConvId = '';
+    let lastBoardKey = 'k';
+    let archivedFilterMode = 'all';
+    const syncArchivedFilterBar = () => {};
+    let lastHasGitRepo = true;
+    const threadOpenState = new Map();
+    const expandedCustomDecisionIds = new Set();
+    const decisionCustomDrafts = new Map();
+    const decisionImeComposingIds = new Set();
+    let deferredDecisionsList = null;
+    let lastDecisionsRenderKey = '';
+    const expandedUserMsgIds = new Set();
+    const openTraceIds = new Set();
+    const closedLiveTraceIds = new Set();
+    const openSubDetailIds = new Set();
+    const pendingModelByThread = new Map();
+    let cachedArchivedThreads = [];
+    let cachedArchivedScopeKey = '';
+    let cachedArchivedDigest = '';
+    let cachedArchivedLoaded = false;
+    let lastArchivedRenderKey = '';
+    let lastLibWtRenderKey = '';
+    const cancelingThreadIds = new Set();
+    const resetSlashComposerState = () => {};
+    let openThreadId = '';
+    const closeThreadDrawer = () => {};
+    let activeModalCtx = null;
+    const closePtModal = () => {};
+    const clearToast = () => {};
+    let eventHostConvId = '';
+    let lastSdkConvId = '';
+    let lastHostConvId = 'conv-a';
+    const getHostConvId = () => 'conv-a';
+    const readRawSidecarConvId = () => '';
+    let lastSnap = {
+      coordinator: { conversationId: 'conv-coord-a' },
+      threads: [{ conversationId: 'conv-worker-a' }],
+    };
+    let lastRenderedItems = [];
+    let threadRefreshInFlight = false;
+    const refreshOpenThread = () => {};
+
+    let settingsDirtyByUser = false;
+    let wdDirtyByUser = false;
+    let codexDirtyByUser = false;
+    let settingsScope = 'project';
+    let settingsScreenOpen = true;
+    let loadedSettingsData = null;
+    let activeScopeKey = '/repo-a';
+    let dispatchThreadMode = 'worktree';
+    let selectableModels = [];
+    let settingsWorktreeGroups = [];
+    let settingsReadOnlyGroups = [];
+    let settingsReviewGroups = [];
+    let dispatchModelGroups = [];
+    const L = () => ({ settingsInheritOption: 'Inherit', settingsInheritShort: 'Inherit' });
+    const getModelByIdFromCatalog = () => null;
+    const formatModelDisplay = (s) => String(s || '');
+    const sanitizeModelDisplayText = (s) => String(s || '');
+    const buildModelFamilyGroups = () => [];
+    const resolveModelFamilySelection = (_v, g) => ({ groups: g, groupKey: '', group: null, value: '' });
+
+    ${appJs.slice(setStart, setEnd)}
+    ${extractBalancedFn(appJs, 'resetScopeOnWorkspaceChange')}
+    ${extractBalancedFn(appJs, 'resetScopeOnConversationChange')}
+
+    this.api = {
+      markDirty: () => {
+        settingsDirtyByUser = true;
+        wdDirtyByUser = true;
+        codexDirtyByUser = true;
+        getSettingsRowDraft('project', 'worktree').engine = 'codex';
+        getSettingsRowDraft('project', 'worktree').codexModel = 'gpt-5.4';
+        getSettingsRowDraft('global', 'worktree').codexModel = 'gpt-5.3-codex';
+      },
+      getState: () => ({
+        settingsDirtyByUser,
+        wdDirtyByUser,
+        codexDirtyByUser,
+        projDraftModel: getSettingsRowDraft('project', 'worktree').codexModel,
+        globalDraftModel: getSettingsRowDraft('global', 'worktree').codexModel,
+      }),
+      setWorkspace: (w) => { workspace = w; },
+      resetScopeOnWorkspaceChange,
+      resetScopeOnConversationChange,
+    };
+    `,
+    ctx,
+  );
+
+  // 1. Workspace change clears all settings dirty flags & project row drafts while preserving global drafts
+  ctx.api.markDirty();
+  assert.equal(ctx.api.resetScopeOnWorkspaceChange('/repo-b'), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.api.getState())), {
+    settingsDirtyByUser: false,
+    wdDirtyByUser: false,
+    codexDirtyByUser: false,
+    projDraftModel: null,
+    globalDraftModel: 'gpt-5.3-codex',
+  });
+
+  // 2. Intra-project conversation switch (belongsToCurrentBoard=true) without workspace preserves project drafts
+  ctx.api.setWorkspace('');
+  ctx.api.markDirty();
+  ctx.api.resetScopeOnConversationChange('conv-worker-a');
+  assert.equal(ctx.api.getState().settingsDirtyByUser, true);
+  assert.equal(ctx.api.getState().projDraftModel, 'gpt-5.4');
+
+  // 3. Cross-project conversation switch (belongsToCurrentBoard=false) clears dirty flags & project drafts
+  ctx.api.resetScopeOnConversationChange('conv-other-project');
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.api.getState())), {
+    settingsDirtyByUser: false,
+    wdDirtyByUser: false,
+    codexDirtyByUser: false,
+    projDraftModel: null,
+    globalDraftModel: 'gpt-5.3-codex',
+  });
+});
+
+test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zero draft loss, persistent toast, trace diffs/exits, empty-effort match, and Codex slash filtering', async () => {
+  const html = readFileSync(INDEX_HTML_PATH, 'utf8');
+  const css = readFileSync(THEME_CSS_PATH, 'utf8');
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const mainMjs = readFileSync(MAIN_MJS_PATH, 'utf8');
+  const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
+
+  // Version & layout boundaries (#30 / release discipline)
+  assert.match(mainMjs, /const SERVER_API_REVISION = 15;/);
+  assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
+  for (const [label, src] of [
+    ['index.html', html],
+    ['theme.css', css],
+    ['app.js', appJs],
+    ['main.mjs', mainMjs],
+  ]) {
+    assert.equal(src.includes('\u00b7'), false, `${label} must contain zero U+00B7 middle dots`);
+  }
+
+  // G9 & G5 & G6 & G7 HTML/CSS anchors (including light theme & <= 320px responsive)
+  assert.match(html, /id="chat-sandbox-badge"/);
+  assert.match(html, /id="btn-copy-codex-resume"/);
+  assert.match(css, /\.o2-err-badge\s*\{/);
+  assert.match(css, /\.pt-trace-diff\s*\{/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.pt-trace-diff/);
+  assert.match(css, /\.pt-exit-badge\s*\{/);
+  assert.match(css, /@media\s*\(max-width:\s*320px\)/);
+
+  const elements = new Map();
+  const makeEl = (id, tag = 'div') => {
+    const classSet = new Set();
+    const listeners = new Map();
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      hidden: false,
+      disabled: false,
+      value: '',
+      placeholder: '',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      scrollTop: 0,
+      scrollHeight: 200,
+      dataset: {},
+      children: [],
+      parentNode: null,
+      attrs: {},
+      classList: {
+        add: (...names) => names.forEach((n) => classSet.add(n)),
+        remove: (...names) => names.forEach((n) => classSet.delete(n)),
+        toggle: (n, force) => {
+          const next = force === undefined ? !classSet.has(n) : Boolean(force);
+          if (next) classSet.add(n);
+          else classSet.delete(n);
+          return next;
+        },
+        contains: (n) => classSet.has(n),
+      },
+      setAttribute: (k, v) => {
+        el.attrs[k] = String(v);
+      },
+      getAttribute: (k) => el.attrs[k] ?? null,
+      removeAttribute: (k) => {
+        delete el.attrs[k];
+      },
+      appendChild: (c) => {
+        c.parentNode = el;
+        el.children.push(c);
+        return c;
+      },
+      removeChild: (c) => {
+        const idx = el.children.indexOf(c);
+        if (idx >= 0) el.children.splice(idx, 1);
+        c.parentNode = null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      focus: () => {},
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      dispatchEvent: (evName) => {
+        const list = listeners.get(evName) || [];
+        for (const fn of list) fn({ currentTarget: el, target: el });
+      },
+    };
+    Object.defineProperty(el, 'className', {
+      get: () => [...classSet].join(' '),
+      set: (val) => {
+        classSet.clear();
+        String(val || '')
+          .split(/\s+/)
+          .filter(Boolean)
+          .forEach((c) => classSet.add(c));
+      },
+    });
+    elements.set(id, el);
+    return el;
+  };
+  const getEl = (id) => {
+    if (!elements.has(id)) makeEl(id);
+    return elements.get(id);
+  };
+  for (const id of [
+    'board-screen',
+    'board-body',
+    'thread-screen',
+    'settings-screen',
+    'other-running-badge',
+    'chat-tid',
+    'chat-title-text',
+    'chat-engine-badge',
+    'chat-sandbox-badge',
+    'btn-copy-codex-resume',
+    'btn-popout-cur',
+    'chat-status-dot',
+    'btn-archive-cur',
+    'btn-clean-wt-cur',
+    'composer-meta',
+    'composer-model-banner',
+    'chat-input',
+    'btn-send',
+    'chat-stream',
+    'live-bar',
+    'pt-slash-menu',
+    'pt-model-menu',
+    'toast',
+    'thread-toast',
+    'thread-toast-bar',
+    'thread-toast-detail',
+    'thread-toast-detail-msg',
+    'thread-toast-detail-copy',
+    'thread-toast-detail-close',
+  ]) {
+    makeEl(id, id === 'chat-input' ? 'textarea' : id.startsWith('btn-') ? 'button' : 'div');
+  }
+
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =');
+  const msStart = appJs.indexOf('function matchesLiveThreadModel(');
+  const msEnd = appJs.indexOf('function renderThreadHeader(');
+  const toastStart = appJs.indexOf('function renderBoardToast(');
+  const toastEnd = appJs.indexOf('function showArchiveResultToast(');
+
+  const apiCalls = [];
+  let nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 15 } });
+  let probePrewarmCalls = 0;
+  const copiedTexts = [];
+  const headerClickBindStart = appJs.indexOf("const btnCopyCodexResume = document.getElementById('btn-copy-codex-resume');");
+  const headerClickBindEnd = appJs.indexOf("document.getElementById('btn-archive-cur')", headerClickBindStart);
+
+  const ctx = {
+    document: {
+      documentElement: { lang: 'en', dataset: {} },
+      getElementById: (id) => getEl(id),
+      createElement: (tag) => makeEl(`dyn-${Math.random()}`, tag),
+    },
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    JSON,
+    Set,
+    Map,
+    Array,
+    Promise,
+    String,
+    Number,
+    Boolean,
+    Object,
+    RegExp,
+    esc: (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;'),
+    fmtWorkedDuration: (sec) => `${sec}s`,
+    lowerFirst: (s) => (s ? s[0].toLowerCase() + s.slice(1) : ''),
+    renderFilePillHtml: (label, uri) => `<a class="file-pill" href="${uri}">${label}</a>`,
+    normalizeActivityText: (s) => String(s || ''),
+    renderInlineMd: (s) => String(s || ''),
+    relTime: () => '1m ago',
+    cleanGoalSnippet: (th) => th.title || '',
+    renderSegmentedMbar: () => '',
+    renderThreadUsageRow: () => '',
+    formatModelDisplay: (s) => String(s || 'Codex'),
+    sanitizeModelDisplayText: (s) => String(s || '').trim(),
+    renderMarkdown: (s) => String(s || ''),
+    renderSkeletonLoader: () => '<div class="skel"></div>',
+    abortOpenThreadRequest: () => {},
+    closeModelMenu: () => {},
+    resetSlashComposerState: () => {},
+    updateCoordinatorControls: () => {},
+    autoResizeInput: () => {},
+    supportsThreadCancel: () => true,
+    supportsSlashCommands: () => true,
+    loadSlashCatalog: () => {},
+    filterAndSortSlashCommands: (skills = [], hosts = [], q = '') => {
+      const ql = String(q || '').toLowerCase();
+      const s = skills.filter((x) => String(x.name || '').toLowerCase().includes(ql));
+      const h = hosts.filter((x) => String(x.name || '').toLowerCase().includes(ql));
+      return { skills: s, hostCommands: h, flat: [...s, ...h] };
+    },
+    scrollActiveSlashOptionIntoView: () => {},
+    getActiveMainWorkerConvId: () => '',
+    isThreadCardOpen: () => false,
+    formatToolLabel: (cat, t) => `${cat}:${t}`,
+    detectHostCommandTrigger: () => null,
+    showHostCommandBanner: () => {},
+    clearHostCommandBanner: () => {},
+    loadCodexProbe: async (force) => {
+      probePrewarmCalls += 1;
+      return { force };
+    },
+    copyText: (txt, lbl) => {
+      copiedTexts.push({ txt, lbl });
+    },
+    refreshOpenThread: async () => {},
+    buildScopePayload: (extra = {}) => ({ workspacePath: 'C:/repo', ...extra }),
+    postApi: async (url, getUrl, payload, opts) => {
+      apiCalls.push({ url, payload, opts });
+      return nextSendRes(url, payload, opts);
+    },
+  };
+
+  vm.runInNewContext(
+    `
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
+    ${appJs.slice(i18nStart, i18nEnd)}
+    const ICONS = { chevronRight: '>', chevronDown: 'v', check: 'ok', plus: '+', copy: 'cp', arrowUp: '^', folder: 'fd', rowSpinner: 'sp', doneCheck: 'dn', archCheck: 'ar', waitAlert: '!', popout: 'po', close: 'x' };
+    let curLocale = 'en';
+    const L = () => I18N[curLocale] || I18N.en;
+    let boardScrollTop = 0;
+    let scopeEpoch = 1;
+    let openThreadId = '';
+    let openThreadObj = null;
+    let openThreadEpochRetryCount = 0;
+    let lastThreadStamp = '';
+    let lastRenderedItems = null;
+    let briefExpanded = false;
+    let settingsScreenOpen = false;
+    let lastCodexProbe = null;
+    let lastSnap = { threads: [] };
+    let cachedThreads = [];
+    let cachedArchivedThreads = [];
+    let sendFollowUpInFlight = false;
+    let modelMenuOpen = false;
+    let slashMenuOpen = false;
+    let slashMenuQuery = '';
+    let slashMenuActiveIndex = 0;
+    let slashMenuFilteredItems = [];
+    let activeSlashSkill = null;
+    const openTraceIds = new Set();
+    const closedLiveTraceIds = new Set();
+    const openSubDetailIds = new Set();
+    const expandedUserMsgIds = new Set();
+    const cancelingThreadIds = new Set();
+    const pendingModelByThread = new Map();
+    const slashCatalogState = { loading: false, loadedAt: 100, scopeKey: 'k', skills: [], hostCommands: [], error: '' };
+    const boardToastState = { text: '', tone: 'ok', persistent: false, timer: null, expiresAt: 0, remainingMs: 0, hoverPaused: false, detailOpen: false };
+    const threadToastState = { text: '', tone: 'ok', persistent: false, timer: null, expiresAt: 0, remainingMs: 0, hoverPaused: false, detailOpen: false };
+    const settingsToastState = { text: '', tone: 'ok', timer: null, expiresAt: 0 };
+    let toastCopyResetTimer = null;
+    let threadToastCopyResetTimer = null;
+    const elBoardScreen = document.getElementById('board-screen');
+    const elBoardBody = document.getElementById('board-body');
+    const elThreadScreen = document.getElementById('thread-screen');
+    const elSettingsScreen = document.getElementById('settings-screen');
+    const elChatInput = document.getElementById('chat-input');
+    const elSendBtn = document.getElementById('btn-send');
+    const elChatStream = document.getElementById('chat-stream');
+    const elLiveBar = document.getElementById('live-bar');
+    const elSlashMenu = document.getElementById('pt-slash-menu');
+    const elToast = document.getElementById('toast');
+    const elSettingsToast = null;
+    const elToastDetail = null;
+    const elToastDetailMsg = null;
+    const elToastDetailCopy = null;
+    const elToastDetailClose = null;
+    const elThreadToast = document.getElementById('thread-toast');
+    const elThreadToastBar = document.getElementById('thread-toast-bar');
+    const elThreadToastDetail = document.getElementById('thread-toast-detail');
+    const elThreadToastDetailMsg = document.getElementById('thread-toast-detail-msg');
+    const elThreadToastDetailCopy = document.getElementById('thread-toast-detail-copy');
+    const elThreadToastDetailClose = document.getElementById('thread-toast-detail-close');
+    const elComposerSkillBar = null;
+    const renderBoard = () => {};
+    const renderModelMenu = () => {};
+    const renderComposerSkillBar = () => {};
+    const clearActiveSlashSkill = () => { activeSlashSkill = null; };
+    const getAuthorizedActiveSkillName = () => activeSlashSkill?.name || '';
+    const getEffectiveCatalogForThread = () => [];
+
+    ${appJs.slice(toastStart, toastEnd)}
+    ${extractBalancedFn(appJs, 'isCodexThread')}
+    ${extractBalancedFn(appJs, 'canOpenThreadInMain')}
+    ${extractBalancedFn(appJs, 'syncSendButtonState')}
+    ${extractBalancedFn(appJs, 'isSendButtonStopMode')}
+    ${extractBalancedFn(appJs, 'optimisticallyMarkThreadIdle')}
+    ${extractBalancedFn(appJs, 'computeInlineSubtitleParts')}
+    ${extractBalancedFn(appJs, 'computeInlineSubtitle')}
+    ${extractBalancedFn(appJs, 'renderInlineSubtitleHtml')}
+    ${extractBalancedFn(appJs, 'renderSwarmRow')}
+    ${extractBalancedFn(appJs, 'renderO2ThreadCard')}
+    ${extractBalancedFn(appJs, 'renderTraceToolInnerHtml')}
+    ${extractBalancedFn(appJs, 'renderTraceDiffHtml')}
+    ${extractBalancedFn(appJs, 'renderTraceEntriesHtml')}
+    ${extractBalancedFn(appJs, 'matchesLiveThreadModel')}
+    ${extractBalancedFn(appJs, 'renderThreadHeader')}
+    ${extractBalancedFn(appJs, 'openThreadDrawer')}
+    ${extractBalancedFn(appJs, 'sendChatFollowUp')}
+    ${extractBalancedFn(appJs, 'renderSlashMenu')}
+    ${appJs.slice(headerClickBindStart, headerClickBindEnd)}
+
+    this.api = {
+      setLocale: (loc) => { curLocale = loc; },
+      setCodexProbe: (p) => { lastCodexProbe = p; },
+      setSnapThreads: (arr) => { lastSnap = { threads: arr }; cachedThreads = arr; },
+      setOpenThread: (th) => { openThreadObj = th; openThreadId = th?.threadId || ''; },
+      setActiveSlashSkill: (sk) => { activeSlashSkill = sk; },
+      getActiveSlashSkill: () => activeSlashSkill,
+      setSlashMenuState: (skills, q = '') => {
+        slashMenuOpen = true;
+        slashMenuQuery = q;
+        slashCatalogState.skills = skills;
+        slashCatalogState.hostCommands = [{ kind: 'host_command', name: 'compact', command: '/compact', source: 'host' }];
+      },
+      syncSendButtonState,
+      isSendButtonStopMode,
+      sendChatFollowUp,
+      flashToast,
+      clearExpiredToastOnRecovery,
+      getThreadToastState: () => ({ ...threadToastState }),
+      optimisticallyMarkThreadIdle,
+      renderO2ThreadCard,
+      renderSwarmRow,
+      renderTraceToolInnerHtml,
+      renderTraceEntriesHtml,
+      matchesLiveThreadModel,
+      renderThreadHeader,
+      openThreadDrawer,
+      renderSlashMenu,
+      getLastSnap: () => lastSnap,
+    };
+    `,
+    ctx,
+  );
+
+  // G1: Running Codex blocks follow-up cleanly while keeping Stop usable on empty input
+  const runningCodex = {
+    threadId: 'pt-codex-run',
+    localId: 'thr-190',
+    engine: 'codex',
+    conversationId: 'codex:pt-codex-run',
+    title: 'Running Codex',
+    bucket: 'working',
+    runState: 'RUN_STATE_RUNNING',
+    codex: { sessionId: '019cf001-1111', sandboxMode: 'workspace-write', model: 'gpt-5.3-codex' },
+  };
+  ctx.api.setOpenThread(runningCodex);
+  getEl('chat-input').value = '';
+  ctx.api.syncSendButtonState();
+  assert.equal(ctx.api.isSendButtonStopMode(), true);
+  assert.match(getEl('chat-input').placeholder, /Stop it|running/i);
+
+  getEl('chat-input').value = 'concurrent message';
+  ctx.api.syncSendButtonState();
+  assert.equal(getEl('btn-send').classList.contains('is-blocked'), true);
+  await ctx.api.sendChatFollowUp();
+  assert.equal(apiCalls.length, 0, 'Running Codex thread must NOT send /api/thread_send');
+  assert.equal(getEl('chat-input').value, 'concurrent message', 'Blocked follow-up must preserve draft');
+  assert.equal(ctx.api.getThreadToastState().tone, 'warn');
+
+  // G1: /api/thread_send error (worktree_removed) & network throw preserve draft + skill + persistent toast across polling recovery
+  const idleAgy = {
+    threadId: 'pt-agy-err',
+    conversationId: 'conv-agy-err',
+    bucket: 'idle',
+    runState: 'RUN_STATE_IDLE',
+  };
+  ctx.api.setOpenThread(idleAgy);
+  ctx.api.setActiveSlashSkill({ kind: 'skill', name: 'my-skill', command: '/my-skill', source: 'project' });
+  getEl('chat-input').value = '/my-skill keep this draft on error';
+  nextSendRes = async () => ({
+    ok: false,
+    action: 'send',
+    errorCode: 'worktree_removed',
+    error: 'Worktree cleaned up',
+  });
+  await ctx.api.sendChatFollowUp();
+  assert.equal(getEl('chat-input').value, '/my-skill keep this draft on error');
+  assert.equal(ctx.api.getActiveSlashSkill()?.name, 'my-skill');
+  assert.equal(getEl('chat-stream').children.length, 0, 'Failed send must remove temp bubble');
+  assert.equal(ctx.api.getThreadToastState().tone, 'err');
+  assert.equal(ctx.api.getThreadToastState().persistent, true);
+  assert.equal(ctx.api.clearExpiredToastOnRecovery({ prevLiveOk: false }), false, 'Persistent error toast must survive poll recovery');
+
+  nextSendRes = async () => {
+    throw new Error('Network disconnected');
+  };
+  await ctx.api.sendChatFollowUp();
+  assert.equal(getEl('chat-input').value, '/my-skill keep this draft on error');
+  assert.match(ctx.api.getThreadToastState().text, /Network disconnected/);
+
+  // P1-3: Subsequent successful send must automatically clear sticky thread error toast
+  nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 15 } });
+  await ctx.api.sendChatFollowUp();
+  assert.equal(ctx.api.getThreadToastState().text, '', 'Successful follow-up send must clear previous error toast');
+  assert.equal(ctx.api.getThreadToastState().persistent, false);
+
+  // G5: Error card state + status badge + refusing optimistic idle demotion
+  const errCodex = {
+    threadId: 'pt-codex-err',
+    localId: 'thr-191',
+    engine: 'codex',
+    conversationId: 'codex:pt-codex-err',
+    title: 'Errored Codex',
+    bucket: 'waiting',
+    waitingReason: 'error',
+    runState: 'RUN_STATE_IDLE',
+    codex: { abnormalExit: true, lastError: 'Fatal stack trace line\nDetail 2', sandboxMode: 'danger-full-access' },
+  };
+  ctx.api.setSnapThreads([errCodex]);
+  ctx.api.optimisticallyMarkThreadIdle('pt-codex-err');
+  assert.equal(ctx.api.getLastSnap().threads[0].bucket, 'waiting', 'Errored thread must stay out of green idle');
+  const errCardHtml = ctx.api.renderO2ThreadCard(errCodex);
+  assert.match(errCardHtml, /o2-th error/);
+  assert.match(errCardHtml, /o2-err-badge/);
+  assert.doesNotMatch(errCardHtml, /act-mark-read/);
+  const errSwarmHtml = ctx.api.renderSwarmRow(errCodex);
+  assert.match(errSwarmHtml, /is-error/);
+  assert.doesNotMatch(errSwarmHtml, /act-mark-read/);
+
+  // G9: Header sandbox badge, copy codex resume state, probe pre-warm, empty effort match, slash filtering
+  ctx.api.setCodexProbe(null);
+  await ctx.api.openThreadDrawer('pt-codex-err');
+  assert.ok(probePrewarmCalls >= 1, 'openThreadDrawer must pre-warm Codex probe for Codex threads');
+  assert.equal(getEl('chat-sandbox-badge').hidden, false);
+  assert.equal(getEl('chat-sandbox-badge').textContent, 'danger-full-access');
+  assert.equal(getEl('chat-sandbox-badge').classList.contains('is-danger'), true);
+  assert.equal(getEl('chat-status-dot').className, 'sdot err');
+  assert.equal(getEl('btn-copy-codex-resume').hidden, false);
+  assert.equal(getEl('btn-copy-codex-resume').disabled, true);
+
+  ctx.api.renderThreadHeader(runningCodex);
+  assert.equal(getEl('btn-copy-codex-resume').disabled, false);
+  assert.equal(getEl('btn-copy-codex-resume').dataset.sessionId, '019cf001-1111');
+
+  // P1-1: Malicious / injected Codex sessionId must be rejected by both renderThreadHeader and click handler
+  const injectedCodex = {
+    ...runningCodex,
+    codex: { ...runningCodex.codex, sessionId: '019cf001 && powershell -c calc' },
+  };
+  ctx.api.renderThreadHeader(injectedCodex);
+  assert.equal(getEl('btn-copy-codex-resume').disabled, true, 'Injected sessionId must disable copy button');
+  assert.equal(getEl('btn-copy-codex-resume').dataset.sessionId, '');
+  ctx.api.setOpenThread(injectedCodex);
+  copiedTexts.length = 0;
+  getEl('btn-copy-codex-resume').dispatchEvent('click');
+  assert.equal(copiedTexts.length, 0, 'Click handler must refuse to copy injected sessionId');
+  assert.equal(ctx.api.getThreadToastState().tone, 'warn');
+
+  ctx.api.setOpenThread(runningCodex);
+  ctx.api.renderThreadHeader(runningCodex);
+  getEl('btn-copy-codex-resume').dispatchEvent('click');
+  assert.equal(copiedTexts.length, 1);
+  assert.equal(copiedTexts[0].txt, 'codex resume 019cf001-1111');
+
+  assert.equal(
+    ctx.api.matchesLiveThreadModel(
+      { modelId: 'gpt-5.3-codex', reasoningEffort: 'medium', isDefault: true, isCodex: true },
+      { engine: 'codex', codex: { model: 'gpt-5.3-codex', reasoningEffort: '' } },
+    ),
+    true,
+    'Empty thread reasoningEffort must match default model effort variant',
+  );
+  assert.equal(
+    ctx.api.matchesLiveThreadModel(
+      { modelId: 'gpt-5.3-codex', reasoningEffort: 'xhigh', isDefault: false, isCodex: true },
+      { engine: 'codex', codex: { model: 'gpt-5.3-codex', reasoningEffort: '' } },
+    ),
+    false,
+  );
+  ctx.api.setCodexProbe({ config: { model: 'gpt-5.4', model_reasoning_effort: 'high' }, models: [] });
+  assert.equal(
+    ctx.api.matchesLiveThreadModel(
+      { modelId: 'gpt-5.4', reasoningEffort: 'high', isDefault: false, isCodex: true },
+      { engine: 'codex', codex: { model: 'gpt-5.4', reasoningEffort: '' } },
+    ),
+    true,
+    'Empty thread reasoningEffort must match probe.config.model_reasoning_effort when variant has no isDefault',
+  );
+
+  ctx.api.setOpenThread(runningCodex);
+  ctx.api.setSlashMenuState([
+    { kind: 'skill', name: 'branch-session', command: '/branch-session', source: 'plugin', pluginName: 'agy-powertools' },
+    { kind: 'skill', name: 'coord', command: '/coord', source: 'plugin', pluginName: 'project-threads' },
+    { kind: 'skill', name: 'swarm', command: '/swarm', source: 'builtin' },
+    { kind: 'skill', name: 'project-lint', command: '/project-lint', source: 'project' },
+  ]);
+  ctx.api.renderSlashMenu();
+  const slashHtml = getEl('pt-slash-menu').innerHTML;
+  assert.match(slashHtml, /\/project-lint/);
+  assert.doesNotMatch(slashHtml, /\/branch-session/);
+  assert.doesNotMatch(slashHtml, /\/coord/);
+  assert.doesNotMatch(slashHtml, /\/swarm/);
+  assert.doesNotMatch(slashHtml, /\/compact/);
+
+  // G6 & G7: Trace UI multi-file pills + chip + colored diff + full cmd + exit badge
+  const traceHtml = ctx.api.renderTraceEntriesHtml({
+    id: 'tr-1',
+    entries: [
+      {
+        kind: 'tool',
+        category: 'edit',
+        rawTarget: 'a.mjs (+2)',
+        files: [
+          { shortName: 'a.mjs', path: 'src/a.mjs', fileUri: 'file:///C:/wt/src/a.mjs' },
+          { shortName: 'b.mjs', path: 'src/b.mjs', fileUri: 'file:///C:/wt/src/b.mjs' },
+          { shortName: 'bad.txt', path: '../bad.txt', fileUri: '' },
+        ],
+        diffPreview: '@@ -1 +1 @@\n-old\n+new',
+        outputPreview: '@@ -1 +1 @@\n-old\n+new',
+      },
+      {
+        kind: 'tool',
+        category: 'cmd',
+        rawTarget: 'node --test ...',
+        detail: 'node --test tests/codex-events.test.mjs tests/codex-lifecycle.test.mjs --very-long-flag',
+        outputPreview: '[exit 2]\nFAILED assertion',
+        exitCode: 2,
+      },
+    ],
+  });
+  assert.match(traceHtml, /href="file:\/\/\/C:\/wt\/src\/a\.mjs"/);
+  assert.match(traceHtml, /href="file:\/\/\/C:\/wt\/src\/b\.mjs"/);
+  assert.match(traceHtml, /pt-file-chip/);
+  assert.match(traceHtml, /pt-trace-diff/);
+  assert.match(traceHtml, /diff-add/);
+  assert.match(traceHtml, /diff-del/);
+  assert.match(traceHtml, /pt-exit-badge/);
+  assert.match(traceHtml, /pt-trace-cmd/);
+  assert.match(traceHtml, /--very-long-flag/);
 });

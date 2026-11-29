@@ -11,12 +11,14 @@ import {
   killCodexProcessTree,
   parseCodexLoginOutput,
   probeCodexEnvironment,
+  readCodexBundledModels,
   readCodexConfigSummary,
   readCodexModelsCatalog,
   redactPotentialSecrets,
   resetCodexModelsCatalogCache,
   resetCodexProbeCache,
   resolveCodexExecutable,
+  resolveCodexModelsCatalog,
   resolveCodexSpawnTarget,
   resolveNpmCmdShimTarget,
   resolveNpmSpawnTarget,
@@ -616,3 +618,243 @@ test('P1-2: killCodexProcessTree enforces fail-closed identity verification on W
   assert.deepEqual(killSignals, [{ pid: -5353, sig: 'SIGTERM' }]);
 });
 
+test('Issue #30: readCodexModelsCatalog / probeCodexEnvironment enforce 3-tier zero-billing catalog fallback, strict visibility filtering, binary+version cache, and old-CLI silent degrade', async (t) => {
+  const root = makeTempDir(t, 'pt-codex-tier3-');
+  const binDir = join(root, 'bin');
+  const codexHome = join(root, '.codex');
+  mkdirSync(binDir, { recursive: true });
+  mkdirSync(codexHome, { recursive: true });
+
+  const cliJs = join(binDir, 'mock-codex-tier.mjs');
+  writeFileSync(cliJs, 'console.log("ok");\n', 'utf8');
+
+  const dirtyEnv = {
+    ...process.env,
+    CODEX_HOME: codexHome,
+    ANTIGRAVITY_CSRF_TOKEN: 'secret-csrf-tier',
+    ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:49999',
+  };
+
+  // Tier 2 fallback when models_cache.json is missing: spawns `codex debug models --bundled` with shell: false & sanitized env
+  resetCodexProbeCache();
+  let bundledSpawnCount = 0;
+  let bundledSpawnArgs = null;
+  let bundledSpawnOpts = null;
+  const mockVersion = { v: '0.118.0' };
+  const fakeExecFile = (cmd, args, opts, cb) => {
+    const argv = Array.isArray(args) ? args : [];
+    const cmdLine = argv.join(' ');
+    if (cmdLine.includes('--version')) {
+      cb(null, `codex-cli ${mockVersion.v}\n`, '');
+      return;
+    }
+    if (cmdLine.includes('login status')) {
+      cb(null, 'Logged in using ChatGPT\n', '');
+      return;
+    }
+    if (cmdLine.includes('debug models --bundled')) {
+      bundledSpawnCount += 1;
+      bundledSpawnArgs = argv;
+      bundledSpawnOpts = opts;
+      cb(
+        null,
+        JSON.stringify({
+          models: [
+            {
+              slug: 'gpt-hidden-internal',
+              display_name: 'Hidden Model',
+              visibility: 'hide',
+              priority: 1,
+            },
+            {
+              slug: 'gpt-beta-experimental',
+              display_name: 'Beta Flag',
+              visibility: 'internal',
+              priority: 2,
+            },
+            {
+              slug: 'gpt-5.4-codex',
+              display_name: 'GPT-5.4 Codex',
+              visibility: 'list',
+              default_reasoning_level: 'high',
+              supported_reasoning_levels: [
+                { effort: 'minimal' },
+                { effort: 'low' },
+                { effort: 'medium' },
+                { effort: 'high' },
+                { effort: 'xhigh' },
+              ],
+              priority: 10,
+            },
+            {
+              slug: 'o3-legacy',
+              display_name: 'O3 Legacy',
+              priority: 20,
+            },
+          ],
+        }),
+        '',
+      );
+      return;
+    }
+    cb(null, '', '');
+  };
+
+  const probeTier2 = await probeCodexEnvironment({
+    configuredPath: cliJs,
+    env: dirtyEnv,
+    homeDir: root,
+    forceRefresh: true,
+    disableCache: true,
+    skipSystemPathLookup: true,
+    execFileFn: fakeExecFile,
+  });
+  assert.equal(bundledSpawnCount, 1, 'Missing models_cache.json triggers Tier 2 bundled spawn once');
+  assert.ok(bundledSpawnArgs.slice(-3).join(' ') === 'debug models --bundled');
+  assert.equal(bundledSpawnOpts.shell, false, 'Tier 2 bundled spawn must enforce shell: false');
+  assert.equal(bundledSpawnOpts.timeout, 4000, 'Tier 2 bundled spawn enforces ~4000ms timeout');
+  assert.equal('ANTIGRAVITY_CSRF_TOKEN' in bundledSpawnOpts.env, false);
+  assert.equal('ANTIGRAVITY_LS_ADDRESS' in bundledSpawnOpts.env, false);
+  assert.equal(probeTier2.modelsSource, 'bundled');
+  assert.deepEqual(
+    probeTier2.models.map((m) => m.slug),
+    ['gpt-5.4-codex', 'o3-legacy'],
+    'Must strictly filter out visibility !== list while keeping list and omitted visibility sorted by priority',
+  );
+
+  // Calling resolveCodexModelsCatalog again with SAME binary + version hits memory cache without respawning
+  const cachedTier2 = await resolveCodexModelsCatalog({
+    codexHome,
+    env: dirtyEnv,
+    homeDir: root,
+    spawnTarget: { command: process.execPath, prefixArgs: [cliJs], sourcePath: cliJs },
+    binaryPath: cliJs,
+    version: '0.118.0',
+    execFileFn: fakeExecFile,
+  });
+  assert.equal(bundledSpawnCount, 1, 'Same resolvedBinary+version must reuse bundled catalog cache');
+  assert.equal(cachedTier2.modelsSource, 'bundled');
+
+  // Changing binary version invalidates/misses bundled cache and spawns again
+  mockVersion.v = '0.119.0';
+  const probeNewVer = await probeCodexEnvironment({
+    configuredPath: cliJs,
+    env: dirtyEnv,
+    homeDir: root,
+    forceRefresh: true,
+    disableCache: true,
+    skipSystemPathLookup: true,
+    execFileFn: fakeExecFile,
+  });
+  assert.equal(bundledSpawnCount, 2, 'New CLI version must refresh Tier 2 bundled catalog');
+  assert.equal(probeNewVer.modelsSource, 'bundled');
+
+  // Strict visibility filtering when models_cache.json has ONLY hidden models: must NOT return hidden models, falls back to Tier 2 then Tier 3
+  const hiddenOnlyPath = join(codexHome, 'models_cache.json');
+  writeFileSync(
+    hiddenOnlyPath,
+    JSON.stringify({
+      fetched_at: '2026-04-12T00:00:00.000Z',
+      client_version: '0.119.0',
+      models: [{ slug: 'secret-hide-model', visibility: 'hide', priority: 1 }],
+    }),
+    'utf8',
+  );
+  resetCodexProbeCache();
+  const emptyHiddenSync = readCodexModelsCatalog({ codexHome, env: dirtyEnv, homeDir: root });
+  assert.equal(emptyHiddenSync.modelsSource, 'none');
+  assert.deepEqual(emptyHiddenSync.models, [], 'Hidden-only models_cache.json must never leak hidden entries');
+
+  // With Tier 2 failing (older CLI returns non-zero) and config.toml specifying custom model -> Tier 3 config floor
+  writeFileSync(
+    join(codexHome, 'config.toml'),
+    'model = "custom-corp-codex"\nmodel_reasoning_effort = "high"\n',
+    'utf8',
+  );
+  let oldCliSpawnCount = 0;
+  const oldCliProbe = await probeCodexEnvironment({
+    configuredPath: cliJs,
+    env: dirtyEnv,
+    homeDir: root,
+    forceRefresh: true,
+    disableCache: true,
+    skipSystemPathLookup: true,
+    execFileFn: (cmd, args, opts, cb) => {
+      const cmdLine = (args || []).join(' ');
+      if (cmdLine.includes('--version')) {
+        cb(null, 'codex-cli 0.90.0\n', '');
+        return;
+      }
+      if (cmdLine.includes('login status')) {
+        cb(null, 'Logged in\n', '');
+        return;
+      }
+      if (cmdLine.includes('debug models --bundled')) {
+        oldCliSpawnCount += 1;
+        const err = new Error('unrecognized subcommand debug models');
+        err.code = 2;
+        cb(err, '', 'error: unexpected argument --bundled');
+        return;
+      }
+      cb(null, '', '');
+    },
+  });
+  assert.equal(oldCliSpawnCount, 1);
+  assert.equal(oldCliProbe.installed, true);
+  assert.equal(oldCliProbe.modelsSource, 'config');
+  assert.deepEqual(oldCliProbe.models.map((m) => m.slug), ['custom-corp-codex']);
+
+  // Direct readCodexBundledModels on failing old CLI silently degrades to []
+  const silentErrRes = await readCodexBundledModels({
+    spawnTarget: { command: process.execPath, prefixArgs: [cliJs], sourcePath: cliJs },
+    binaryPath: cliJs,
+    version: '0.89.0',
+    env: dirtyEnv,
+    execFileFn: (_cmd, _args, _opts, cb) => cb(new Error('exit 2'), '', 'unsupported'),
+  });
+  assert.deepEqual(silentErrRes, []);
+
+  // Tier 1 models_cache.json with >= 1 visible models takes priority over Tier 2 AND merges Tier 3 config model
+  writeFileSync(
+    hiddenOnlyPath,
+    JSON.stringify({
+      fetched_at: '2026-04-12T01:00:00.000Z',
+      client_version: '0.120.0',
+      models: [
+        { slug: 'gpt-5.4-cached', display_name: 'GPT-5.4 Cached', visibility: 'list', priority: 5 },
+        { slug: 'gpt-secret-hide', visibility: 'hide', priority: 1 },
+      ],
+    }),
+    'utf8',
+  );
+  const futureCache = new Date(Date.now() + 6000);
+  utimesSync(hiddenOnlyPath, futureCache, futureCache);
+  resetCodexProbeCache();
+  let unexpectedBundledCall = 0;
+  const cacheProbe = await probeCodexEnvironment({
+    configuredPath: cliJs,
+    env: dirtyEnv,
+    homeDir: root,
+    forceRefresh: true,
+    disableCache: true,
+    skipSystemPathLookup: true,
+    execFileFn: (cmd, args, opts, cb) => {
+      const cmdLine = (args || []).join(' ');
+      if (cmdLine.includes('debug models --bundled')) {
+        unexpectedBundledCall += 1;
+      }
+      if (cmdLine.includes('--version')) {
+        cb(null, 'codex-cli 0.120.0\n', '');
+        return;
+      }
+      if (cmdLine.includes('login status')) {
+        cb(null, 'Logged in\n', '');
+        return;
+      }
+      cb(null, '', '');
+    },
+  });
+  assert.equal(unexpectedBundledCall, 0, 'Tier 1 cache with visible models must NOT spawn debug models --bundled');
+  assert.equal(cacheProbe.modelsSource, 'cache');
+  assert.deepEqual(cacheProbe.models.map((m) => m.slug), ['custom-corp-codex', 'gpt-5.4-cached']);
+});

@@ -43,7 +43,7 @@ function writeManifest(dir, version, extra = {}) {
         name: 'project-threads',
         displayName: 'Project Threads',
         version,
-        repository: 'https://github.com/agy-plugins/project-threads',
+        repository: 'https://github.com/agy-plugins/APT',
         ...extra,
       },
       null,

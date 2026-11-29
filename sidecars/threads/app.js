@@ -6,6 +6,7 @@
   const CHAT_POLL_MS = 1200;
   const EXPECTED_SERVER_API_REVISION = 15;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
+  const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,128}$/;
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
@@ -530,7 +531,7 @@
         'Applies to all projects unless overridden per project. Coordinator and "+ New" threads use these defaults when no model is explicitly specified.',
       settingsProjectHint: (proj) =>
         `Overrides global defaults for "${proj}" only. Choose "Follow Global Default" to inherit global settings.`,
-      settingsModelsHdr: 'Default Worker Thread Models',
+      settingsModelsHdr: 'Default Worker Thread Models & Engines',
       settingsWorktreeLabel: 'Code-Editing / Worktree Threads',
       settingsWorktreeDesc: 'Used when creating isolated Git worktree branches (createWorktree: true).',
       settingsReadOnlyLabel: 'Read-Only / Investigation Threads',
@@ -547,6 +548,7 @@
       settingsResetProject: 'Clear Project Override',
       settingsResetToast: 'Settings reset to defaults',
       settingsClearedProjectToast: 'Cleared project overrides',
+      settingsEngineColLabel: 'Engine',
       settingsModelColLabel: 'Model',
       settingsTierColLabel: 'Effort',
       settingsTierDefault: 'Default',
@@ -798,11 +800,14 @@
       codexEngReadOnly: 'Read-only',
       codexEngReview: 'Review',
       codexEngFollowGlobal: (eng) => `Follow Global (${eng})`,
-      codexDefaultModelGrp: 'Default Codex Model & Reasoning Effort',
+      codexConfigTomlLabel: 'Follow Codex config.toml',
       codexDefaultModelAuto: (lbl) => (lbl ? `Follow Codex config (${lbl})` : 'Follow Codex config.toml'),
       codexEffortFollowConfig: 'Auto (model default)',
-      codexDefaultModelDesc:
-        'Populated offline from $CODEX_HOME/models_cache.json & config.toml (zero paid API calls).',
+      codexCatalogSrcCache: 'models_cache.json',
+      codexCatalogSrcBundled: 'CLI built-in catalog',
+      codexCatalogSrcConfig: 'config.toml',
+      codexModeRowDesc: (effLbl, srcLabel) =>
+        `Codex CLI (${effLbl})${srcLabel ? ` | Offline catalog: ${srcLabel}` : ''}`,
       codexSandboxGrp: 'Worktree Sandbox Policy',
       codexSandboxFollow: (sb) => `Follow Global (${sb})`,
       codexSandboxWorkspace: 'workspace-write',
@@ -846,6 +851,28 @@
         'Installation aborted: backend did not confirm action="codex_install".',
       codexCopyBtn: 'Copy command',
       codexCopyDoneBtn: 'Copied',
+      codexRunningPlaceholder:
+        'Current Codex turn is running. Stop it or wait for completion before sending a follow-up…',
+      codexRunningFollowUpWarn:
+        'Current Codex turn is running. Stop it or wait for completion before sending a follow-up.',
+      codexSendWorktreeRemovedErr:
+        'Isolated worktree was removed; direct writes to the main repository are blocked. Create a new Worktree thread instead.',
+      stError: 'Failed',
+      errBadgeLabel: 'Exited abnormally',
+      subErrorDefault: 'Codex process exited abnormally (open preview for details)',
+      traceExitCode: (code) => `exit ${code}`,
+      traceMoreFiles: (n) => `+${n} more`,
+      traceDiffLabel: 'Diff',
+      codexResumeBtn: 'Copy resume',
+      codexResumeBtnTip: (sid) =>
+        sid
+          ? `Copy: codex resume ${sid}`
+          : 'No Codex session ID recorded yet (retry to start session)',
+      codexResumeCopiedToast: 'Copied `codex resume` command',
+      codexResumeMissingToast: 'No Codex session ID recorded yet',
+      codexSandboxTitle: (mode) => `Codex sandbox policy: ${mode}`,
+      slashCodexEmptyHint:
+        'No Codex-compatible workspace skills matched (host IDE commands hidden).',
     },
 
     'zh-CN': {
@@ -1321,7 +1348,7 @@
         '适用于所有项目（除非单个项目另有覆盖）。总控派发与「新建」线程未指定模型时将使用此默认配置。',
       settingsProjectHint: (proj) =>
         `仅对当前项目「${proj}」生效；选择「跟随全局默认」即可继承全局配置。`,
-      settingsModelsHdr: '默认工作线程模型',
+      settingsModelsHdr: '默认工作线程模型与执行引擎',
       settingsWorktreeLabel: '代码编辑 / Worktree 线程默认模型',
       settingsWorktreeDesc: '用于创建独立 Git Worktree 分支并修改代码的任务（createWorktree: true）。',
       settingsReadOnlyLabel: '只读排查 / 无 Worktree 线程默认模型',
@@ -1338,6 +1365,7 @@
       settingsResetProject: '清除项目覆盖',
       settingsResetToast: '已恢复默认设置',
       settingsClearedProjectToast: '已清除当前项目覆盖',
+      settingsEngineColLabel: '引擎',
       settingsModelColLabel: '模型',
       settingsTierColLabel: '档位',
       settingsTierDefault: '默认',
@@ -1588,11 +1616,14 @@
       codexEngReadOnly: '只读排查',
       codexEngReview: '代码审查',
       codexEngFollowGlobal: (eng) => `跟随全局 (${eng})`,
-      codexDefaultModelGrp: '默认 Codex 模型与推理档位',
+      codexConfigTomlLabel: '跟随 Codex config.toml',
       codexDefaultModelAuto: (lbl) => (lbl ? `跟随 Codex 配置 (${lbl})` : '跟随 Codex config.toml'),
       codexEffortFollowConfig: '自动（按模型默认）',
-      codexDefaultModelDesc:
-        '完全离线读取 $CODEX_HOME/models_cache.json 与 config.toml，不发起任何计费调用。',
+      codexCatalogSrcCache: 'models_cache.json',
+      codexCatalogSrcBundled: 'CLI 内置目录',
+      codexCatalogSrcConfig: 'config.toml',
+      codexModeRowDesc: (effLbl, srcLabel) =>
+        `Codex CLI (${effLbl})${srcLabel ? ` | 离线目录：${srcLabel}` : ''}`,
       codexSandboxGrp: 'Worktree 沙盒策略',
       codexSandboxFollow: (sb) => `跟随全局 (${sb})`,
       codexSandboxWorkspace: 'workspace-write',
@@ -1636,6 +1667,25 @@
         '安装异常：后端未返回预期的 action="codex_install" 校验标记。',
       codexCopyBtn: '复制命令',
       codexCopyDoneBtn: '已复制',
+      codexRunningPlaceholder: '当前回合运行中，请先停止或等待完成后追问…',
+      codexRunningFollowUpWarn: '当前回合运行中，请先停止或等待完成后追问',
+      codexSendWorktreeRemovedErr:
+        '该线程的隔离 Worktree 已清理，禁止直接写入主仓，请新建 Worktree 线程',
+      stError: '异常',
+      errBadgeLabel: '异常退出',
+      subErrorDefault: 'Codex 进程异常退出（点击预览查看详情）',
+      traceExitCode: (code) => `退出码 ${code}`,
+      traceMoreFiles: (n) => `另有 ${n} 个文件`,
+      traceDiffLabel: '变更补丁',
+      codexResumeBtn: '复制 resume',
+      codexResumeBtnTip: (sid) =>
+        sid
+          ? `复制恢复命令: codex resume ${sid}`
+          : '尚无 Codex 会话 ID，重试或首轮启动后自动生成',
+      codexResumeCopiedToast: '已复制 `codex resume` 恢复命令',
+      codexResumeMissingToast: '尚无 Codex 会话 ID，请先重试或完成首轮启动',
+      codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
+      slashCodexEmptyHint: '未匹配到 Codex 可用的项目技能（已过滤宿主专用命令）',
     },
 
     'zh-TW': {
@@ -2111,7 +2161,7 @@
         '適用於所有專案（除非個別專案另有覆寫）。總控派發與「新增」執行緒未指定模型時將套用此預設設定。',
       settingsProjectHint: (proj) =>
         `僅對目前專案「${proj}」生效；選擇「跟隨全域預設」即可繼承全域設定。`,
-      settingsModelsHdr: '預設工作執行緒模型',
+      settingsModelsHdr: '預設工作執行緒模型與執行引擎',
       settingsWorktreeLabel: '程式碼編輯 / Worktree 執行緒預設模型',
       settingsWorktreeDesc: '用於建立獨立 Git Worktree 分支並修改程式碼的任務（createWorktree: true）。',
       settingsReadOnlyLabel: '唯讀排查 / 無 Worktree 執行緒預設模型',
@@ -2128,6 +2178,7 @@
       settingsResetProject: '清除專案覆寫',
       settingsResetToast: '已恢復預設設定',
       settingsClearedProjectToast: '已清除目前專案覆寫',
+      settingsEngineColLabel: '引擎',
       settingsModelColLabel: '模型',
       settingsTierColLabel: '檔位',
       settingsTierDefault: '預設',
@@ -2378,11 +2429,14 @@
       codexEngReadOnly: '唯讀排查',
       codexEngReview: '程式碼審查',
       codexEngFollowGlobal: (eng) => `跟隨全域 (${eng})`,
-      codexDefaultModelGrp: '預設 Codex 模型與推理檔位',
+      codexConfigTomlLabel: '跟隨 Codex config.toml',
       codexDefaultModelAuto: (lbl) => (lbl ? `跟隨 Codex 設定 (${lbl})` : '跟隨 Codex config.toml'),
       codexEffortFollowConfig: '自動（依模型預設）',
-      codexDefaultModelDesc:
-        '完全離線讀取 $CODEX_HOME/models_cache.json 與 config.toml，不發起任何計費呼叫。',
+      codexCatalogSrcCache: 'models_cache.json',
+      codexCatalogSrcBundled: 'CLI 內建目錄',
+      codexCatalogSrcConfig: 'config.toml',
+      codexModeRowDesc: (effLbl, srcLabel) =>
+        `Codex CLI (${effLbl})${srcLabel ? ` | 離線目錄：${srcLabel}` : ''}`,
       codexSandboxGrp: 'Worktree 沙盒策略',
       codexSandboxFollow: (sb) => `跟隨全域 (${sb})`,
       codexSandboxWorkspace: 'workspace-write',
@@ -2426,6 +2480,25 @@
         '安裝異常：後端未回傳預期的 action="codex_install" 檢核標記。',
       codexCopyBtn: '複製指令',
       codexCopyDoneBtn: '已複製',
+      codexRunningPlaceholder: '目前回合執行中，請先停止或等待完成後追問…',
+      codexRunningFollowUpWarn: '目前回合執行中，請先停止或等待完成後追問',
+      codexSendWorktreeRemovedErr:
+        '此執行緒的隔離 Worktree 已清理，禁止直接寫入主倉，請新建 Worktree 執行緒',
+      stError: '異常',
+      errBadgeLabel: '異常結束',
+      subErrorDefault: 'Codex 程序異常結束（開啟預覽查看詳情）',
+      traceExitCode: (code) => `結束碼 ${code}`,
+      traceMoreFiles: (n) => `另有 ${n} 個檔案`,
+      traceDiffLabel: '變更補丁',
+      codexResumeBtn: '複製 resume',
+      codexResumeBtnTip: (sid) =>
+        sid
+          ? `複製恢復指令: codex resume ${sid}`
+          : '尚無 Codex 會話 ID，重試或首輪啟動後自動產生',
+      codexResumeCopiedToast: '已複製 `codex resume` 恢復指令',
+      codexResumeMissingToast: '尚無 Codex 會話 ID，請先重試或完成首輪啟動',
+      codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
+      slashCodexEmptyHint: '未匹配到 Codex 可用的專案技能（已過濾宿主專用指令）',
     },
   };
 
@@ -2629,10 +2702,13 @@
   const elSettingsScopeToggle = document.getElementById('settings-scope-toggle');
   const elBtnScopeGlobal = document.getElementById('btn-scope-global');
   const elBtnScopeProject = document.getElementById('btn-scope-project');
+  const elSetWorktreeEngine = document.getElementById('set-worktree-engine');
   const elSetWorktree = document.getElementById('set-worktree-model');
   const elSetWorktreeTier = document.getElementById('set-worktree-tier');
+  const elSetReadOnlyEngine = document.getElementById('set-readonly-engine');
   const elSetReadOnly = document.getElementById('set-readonly-model');
   const elSetReadOnlyTier = document.getElementById('set-readonly-tier');
+  const elSetReviewEngine = document.getElementById('set-review-engine');
   const elSetReview = document.getElementById('set-review-model');
   const elSetReviewTier = document.getElementById('set-review-tier');
   const elFModel = document.getElementById('f-model');
@@ -2939,6 +3015,10 @@
     if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
       closePtModal(true);
     }
+    if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+    if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
+    if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+    if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     clearToast();
     return true;
   }
@@ -2974,6 +3054,10 @@
         if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
           closePtModal(true);
         }
+        if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+        if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
+        if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+        if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         clearToast({ onlyTone: 'err' });
       } else if (openThreadId && lastRenderedItems === null && !threadRefreshInFlight) {
         Promise.resolve().then(() => {
@@ -3199,7 +3283,16 @@
         !openThreadObj.archived &&
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || openThreadObj.hasPendingBgTask === true),
     );
+    const isCodexRunning =
+      isRunning && typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
     const t = L();
+    if (elChatInput) {
+      elChatInput.placeholder =
+        (isCodexRunning ? t.codexRunningPlaceholder : '') ||
+        t.composerPh ||
+        elChatInput.placeholder ||
+        '';
+    }
     if (isRunning && !hasText) {
       const isCanceling = Boolean(
         typeof cancelingThreadIds !== 'undefined' &&
@@ -3213,6 +3306,7 @@
           ? t.stopThreadTip
           : t.stopThreadUnsupportedTip;
       elSendBtn.classList.remove('ready');
+      elSendBtn.classList.toggle?.('is-blocked', false);
       elSendBtn.classList.add('running-stop');
       elSendBtn.classList.toggle?.('is-canceling', isCanceling);
       elSendBtn.disabled = isCanceling;
@@ -3224,14 +3318,17 @@
       elSendBtn.setAttribute?.('aria-label', stopTip);
     } else {
       elSendBtn.classList.remove('running-stop', 'is-canceling');
-      elSendBtn.classList.toggle('ready', hasText);
+      elSendBtn.classList.toggle('ready', hasText && !isCodexRunning);
+      elSendBtn.classList?.toggle?.('is-blocked', Boolean(isCodexRunning && hasText));
       elSendBtn.disabled = Boolean(typeof sendFollowUpInFlight !== 'undefined' && sendFollowUpInFlight);
       if (elSendBtn.dataset) elSendBtn.dataset.mode = 'send';
       if (elSendBtn.querySelector?.('.stop-sq') || !elSendBtn.querySelector?.('svg')) {
         elSendBtn.innerHTML = ICONS.arrowUp;
       }
-      elSendBtn.title = t.sendTip;
-      elSendBtn.setAttribute?.('aria-label', t.sendTip);
+      const sendBtnTip =
+        isCodexRunning && hasText ? t.codexRunningFollowUpWarn || t.sendTip : t.sendTip;
+      elSendBtn.title = sendBtnTip;
+      elSendBtn.setAttribute?.('aria-label', sendBtnTip);
     }
   }
 
@@ -3460,12 +3557,18 @@
     if (!state.text || state.hoverPaused || state.detailOpen) {
       return;
     }
+    if (state.persistent || durationMs === 0 || durationMs === Infinity || durationMs === null) {
+      state.persistent = true;
+      state.remainingMs = 0;
+      state.expiresAt = 0;
+      return;
+    }
     const ms = Math.max(800, Number(durationMs) || 2400);
     state.remainingMs = ms;
     state.expiresAt = Date.now() + ms;
     state.timer = setTimeout(() => {
       state.timer = null;
-      if (state.hoverPaused || state.detailOpen) return;
+      if (state.hoverPaused || state.detailOpen || state.persistent) return;
       clearToast({ target: clearTarget });
     }, ms);
   }
@@ -3475,7 +3578,7 @@
     const state = isThread ? threadToastState : boardToastState;
     if (!state.text || state.hoverPaused) return;
     state.hoverPaused = true;
-    if (state.expiresAt > 0) {
+    if (!state.persistent && state.expiresAt > 0) {
       state.remainingMs = Math.max(800, state.expiresAt - Date.now());
     }
     if (state.timer) {
@@ -3490,7 +3593,7 @@
     const channel = isThread ? 'thread' : 'board';
     if (!state.hoverPaused) return;
     state.hoverPaused = false;
-    if (!state.text || state.detailOpen) return;
+    if (!state.text || state.detailOpen || state.persistent) return;
     scheduleBoardToastTimer(Math.max(800, state.remainingMs || 2400), channel);
   }
 
@@ -3503,14 +3606,14 @@
       typeof forceOpen === 'boolean' ? forceOpen : !state.detailOpen;
     state.detailOpen = nextOpen;
     if (nextOpen) {
-      if (state.expiresAt > 0) {
+      if (!state.persistent && state.expiresAt > 0) {
         state.remainingMs = Math.max(1200, state.expiresAt - Date.now());
       }
       if (state.timer) {
         clearTimeout(state.timer);
         state.timer = null;
       }
-    } else if (!state.hoverPaused) {
+    } else if (!state.hoverPaused && !state.persistent) {
       scheduleBoardToastTimer(Math.max(1200, state.remainingMs || 2400), channel);
     }
     renderBoardToast(channel);
@@ -3545,6 +3648,7 @@
         }
         boardToastState.text = '';
         boardToastState.tone = 'ok';
+        boardToastState.persistent = false;
         boardToastState.expiresAt = 0;
         boardToastState.remainingMs = 0;
         boardToastState.hoverPaused = false;
@@ -3565,6 +3669,7 @@
         }
         threadToastState.text = '';
         threadToastState.tone = 'ok';
+        threadToastState.persistent = false;
         threadToastState.expiresAt = 0;
         threadToastState.remainingMs = 0;
         threadToastState.hoverPaused = false;
@@ -3599,7 +3704,7 @@
       channels.push(['thread', threadToastState]);
     }
     for (const [channel, state] of channels) {
-      if (!state.text || state.hoverPaused || state.detailOpen) continue;
+      if (!state.text || state.hoverPaused || state.detailOpen || state.persistent) continue;
       if (!prevLiveOk && state.tone === 'err') {
         clearToast({ target: channel, onlyTone: 'err' });
         cleared = true;
@@ -3614,7 +3719,8 @@
   function flashToast(msg, tone = 'ok', durationMs = 2400) {
     const text = String(msg || '').trim();
     const normTone = tone === 'err' ? 'err' : tone === 'warn' ? 'warn' : 'ok';
-    const effectiveDuration = Math.max(800, Number(durationMs) || 2400);
+    const isPersistent = durationMs === 0 || durationMs === Infinity || durationMs === null;
+    const effectiveDuration = isPersistent ? 0 : Math.max(800, Number(durationMs) || 2400);
     const useSettingsTarget = Boolean(settingsScreenOpen && elSettingsToast);
     const useThreadTarget = Boolean(
       !useSettingsTarget &&
@@ -3639,14 +3745,16 @@
       const cls = normTone === 'err' ? 'toast err' : normTone === 'warn' ? 'toast warn' : 'toast';
       settingsToastState.text = text;
       settingsToastState.tone = normTone;
-      settingsToastState.expiresAt = Date.now() + effectiveDuration;
+      settingsToastState.expiresAt = isPersistent ? 0 : Date.now() + effectiveDuration;
       elSettingsToast.className = cls;
       elSettingsToast.textContent = text;
       elSettingsToast.title = text;
-      settingsToastState.timer = setTimeout(() => {
-        settingsToastState.timer = null;
-        clearToast({ target: 'settings' });
-      }, effectiveDuration);
+      if (!isPersistent) {
+        settingsToastState.timer = setTimeout(() => {
+          settingsToastState.timer = null;
+          clearToast({ target: 'settings' });
+        }, effectiveDuration);
+      }
       return;
     }
 
@@ -3661,10 +3769,11 @@
       }
       threadToastState.text = text;
       threadToastState.tone = normTone;
+      threadToastState.persistent = isPersistent;
       threadToastState.hoverPaused = false;
       threadToastState.detailOpen = false;
       threadToastState.remainingMs = effectiveDuration;
-      threadToastState.expiresAt = Date.now() + effectiveDuration;
+      threadToastState.expiresAt = isPersistent ? 0 : Date.now() + effectiveDuration;
       renderBoardToast('thread');
       scheduleBoardToastTimer(effectiveDuration, 'thread');
       return;
@@ -3680,10 +3789,11 @@
     }
     boardToastState.text = text;
     boardToastState.tone = normTone;
+    boardToastState.persistent = isPersistent;
     boardToastState.hoverPaused = false;
     boardToastState.detailOpen = false;
     boardToastState.remainingMs = effectiveDuration;
-    boardToastState.expiresAt = Date.now() + effectiveDuration;
+    boardToastState.expiresAt = isPersistent ? 0 : Date.now() + effectiveDuration;
     renderBoardToast('board');
     scheduleBoardToastTimer(effectiveDuration, 'board');
   }
@@ -4036,7 +4146,14 @@
     if (!th.worktreePath) return false;
     if (!th.git || th.git.exists === false) return false;
     if (Boolean(th.canceledAt)) return false;
-    if (th.waitingReason === 'confirm' || Boolean(th.needsUserAction)) return false;
+    if (
+      th.waitingReason === 'confirm' ||
+      th.waitingReason === 'error' ||
+      Boolean(th.needsUserAction) ||
+      (Boolean(th.codex?.abnormalExit) && !th.canceledAt)
+    ) {
+      return false;
+    }
     if (th.watchdog?.stalled === true) return false;
     if (th.runState !== 'RUN_STATE_IDLE' || Boolean(th.hasPendingBgTask) || th.bucket === 'working') {
       return false;
@@ -6097,7 +6214,12 @@
   function optimisticallyMarkThreadIdle(threadId) {
     if (!lastSnap || !Array.isArray(lastSnap.threads)) return;
     const item = lastSnap.threads.find((x) => x.threadId === threadId);
-    if (item && item.bucket === 'waiting') {
+    if (
+      item &&
+      item.bucket === 'waiting' &&
+      item.waitingReason !== 'error' &&
+      !(item.codex?.abnormalExit && !item.canceledAt)
+    ) {
       item.bucket = 'idle';
       item.waitingReason = '';
       item.viewedAt = new Date().toISOString();
@@ -6130,6 +6252,12 @@
       return [{ kind: 'activity', text: t.subWorkingDefault }];
     }
     if (th.bucket === 'waiting') {
+      if (th.waitingReason === 'error' || (th.codex?.abnormalExit && !th.canceledAt)) {
+        const firstErrLine = sanitizeModelDisplayText(
+          String(th.codex?.lastError || '').split(/\r?\n/)[0] || '',
+        ).trim();
+        return [{ kind: 'status-err', text: firstErrLine || t.subErrorDefault }];
+      }
       if (th.waitingReason === 'confirm') {
         return [{ kind: 'status-warn', text: t.subWaitingConfirm }];
       }
@@ -6240,6 +6368,10 @@
     const isWorking = th.bucket === 'working';
     const isWaiting = th.bucket === 'waiting';
     const isArchived = Boolean(th.archived);
+    const isErrorState =
+      !isArchived &&
+      !isWorking &&
+      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
     const activeWorkerId = getActiveMainWorkerConvId();
     const isActiveMain = Boolean(
       activeWorkerId && th.conversationId && th.conversationId === activeWorkerId,
@@ -6254,7 +6386,7 @@
     let leftIco = ICONS.doneCheck;
     if (isArchived) leftIco = ICONS.archCheck;
     else if (isWorking) leftIco = ICONS.rowSpinner;
-    else if (isWaiting) leftIco = ICONS.waitAlert;
+    else if (isWaiting || isErrorState) leftIco = ICONS.waitAlert;
 
     const rawLocalId = String(th.localId || th.displayId || '').trim();
     const displayId = /^thr-\d+$/i.test(rawLocalId)
@@ -6287,7 +6419,7 @@
     }
 
     const acts = [];
-    if (isWaiting && !isArchived) {
+    if (isWaiting && !isArchived && !isErrorState) {
       acts.push(
         `<button type="button" class="row-act act-mark-read" data-action="mark-read" data-id="${esc(th.threadId)}" title="${esc(t.actMarkReadTip)}">${ICONS.check}</button>`,
       );
@@ -6320,7 +6452,7 @@
     }
 
     const subCls = isWorking ? 'qrow-sub animate-shimmer-text' : 'qrow-sub';
-    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
+    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
 
     const rowTitleTip = displayId ? `[${displayId}] ${th.title || ''}` : th.displayTitle || th.title;
     return `
@@ -7357,7 +7489,17 @@
     const t = L();
     const isWorking = th.bucket === 'working';
     const isWaiting = th.bucket === 'waiting';
-    const stateCls = isWorking ? 'running' : isWaiting ? 'waiting' : 'done';
+    const isErrorState =
+      !th.archived &&
+      !isWorking &&
+      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+    const stateCls = isWorking
+      ? 'running'
+      : isErrorState
+        ? 'error'
+        : isWaiting
+          ? 'waiting'
+          : 'done';
     const isOpen = isThreadCardOpen(th);
     const activeWorkerId = getActiveMainWorkerConvId();
     const isActiveMain = Boolean(
@@ -7371,11 +7513,13 @@
 
     const statusWord = isWorking
       ? t.stRunning
-      : isWaiting
-        ? th.waitingReason === 'confirm'
-          ? t.stConfirm
-          : t.stReview
-        : t.stReady;
+      : isErrorState
+        ? t.stError
+        : isWaiting
+          ? th.waitingReason === 'confirm'
+            ? t.stConfirm
+            : t.stReview
+          : t.stReady;
 
     const sp = th.stepsProgress;
     const ago = relTime(th.updatedAt || th.createdAt);
@@ -7423,8 +7567,8 @@
     let nowHtml = '';
     if (isWorking) {
       nowHtml = `<div class="o2-thn"><span>${esc(t.nowLabel)}</span><span class="o2-thn-val animate-shimmer-text" aria-label="${esc(sub)}">${subHtml}</span></div>`;
-    } else if (isWaiting) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.waitLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
+    } else if (isWaiting || isErrorState) {
+      nowHtml = `<div class="o2-thn${isErrorState ? ' is-err' : ''}"><span>${esc(t.waitLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     } else if (
       th.branch ||
       th.pushedToCoordinatorAt ||
@@ -7463,7 +7607,7 @@
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${esc(t.actPopoutMain)}</button>`,
       );
     }
-    if (isWaiting) {
+    if (isWaiting && !isErrorState) {
       actions.push(
         `<button type="button" class="row-act act-mark-read" data-action="mark-read" data-id="${esc(th.threadId)}" title="${esc(t.actMarkReadTip)}">${ICONS.check}</button>`,
       );
@@ -7541,6 +7685,9 @@
     const decisionBadgeHtml = hasPendingDecision
       ? `<span class="o2-dec-badge">${esc(t.decisionBadge)}</span>`
       : '';
+    const errBadgeHtml = isErrorState
+      ? `<span class="o2-err-badge">${esc(t.errBadgeLabel || 'Failed')}</span>`
+      : '';
     const dotCls = isStalled ? 'stalled' : stateCls;
     const cardCls = `o2-th ${stateCls}${isStalled ? ' stalled' : ''}${isOpen ? ' open' : ''}${isActiveMain ? ' active-main' : ''}${hasPendingDecision ? ' has-decision' : ''}`;
 
@@ -7551,6 +7698,7 @@
           <button type="button" class="o2-tht" data-action="open-primary" data-id="${esc(th.threadId)}" title="${esc(cardTitleTip)}">
             <b>${esc(th.title)}</b>
             <em>${esc(statusWord)}</em>
+            ${errBadgeHtml}
             ${stallBadgeHtml}
             ${decisionBadgeHtml}
           </button>
@@ -8530,6 +8678,23 @@
 
     if (cat === 'edit') {
       const verb = e.running ? t.traceVerb.editing : t.traceVerb.edited;
+      if (Array.isArray(e.files) && e.files.length > 0) {
+        const pills = e.files
+          .map((f) => {
+            const label = f?.shortName || f?.path || 'file';
+            if (f?.fileUri) {
+              return renderFilePillHtml(label, f.fileUri);
+            }
+            const titleAttr = f?.path ? ` title="${esc(f.path)}"` : '';
+            return `<span class="file-pill pt-file-chip"${titleAttr}>${esc(label)}</span>`;
+          })
+          .join('');
+        const moreText =
+          Number(e.moreFilesCount) > 0
+            ? ` <span class="trace-dur">${esc(typeof t.traceMoreFiles === 'function' ? t.traceMoreFiles(e.moreFilesCount) : `+${e.moreFilesCount} more`)}</span>`
+            : '';
+        return `${esc(verb)} <span class="pt-file-pills">${pills}</span>${moreText}`;
+      }
       if (e.fileUri && e.shortFile) {
         const pill = renderFilePillHtml(e.shortFile, e.fileUri);
         return `${esc(verb)} ${pill}`;
@@ -8539,7 +8704,15 @@
 
     if (cat === 'cmd') {
       const verb = e.running ? t.traceVerb.runningCmd : t.traceVerb.ranCmd;
-      return `${esc(verb)} ${esc(lowerFirst(raw))}`;
+      const exitCode =
+        e.exitCode !== undefined && e.exitCode !== null && Number.isFinite(Number(e.exitCode))
+          ? Number(e.exitCode)
+          : null;
+      const exitBadge =
+        exitCode !== null && exitCode !== 0
+          ? ` <span class="pt-exit-badge">${esc(typeof t.traceExitCode === 'function' ? t.traceExitCode(exitCode) : `exit ${exitCode}`)}</span>`
+          : '';
+      return `${esc(verb)} ${esc(lowerFirst(raw))}${exitBadge}`;
     }
 
     if (cat === 'search') {
@@ -8554,6 +8727,26 @@
 
     const verb = e.running ? t.traceVerb.using : t.traceVerb.used;
     return `${esc(verb)} ${esc(raw)}`;
+  }
+
+  function renderTraceDiffHtml(diffText) {
+    const raw = String(diffText || '').trim();
+    if (!raw) return '';
+    const lines = raw.split(/\r?\n/);
+    const body = lines
+      .map((line) => {
+        let cls = 'diff-ctx';
+        if (line.startsWith('@@') || line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('diff --git')) {
+          cls = 'diff-hunk';
+        } else if (line.startsWith('+')) {
+          cls = 'diff-add';
+        } else if (line.startsWith('-')) {
+          cls = 'diff-del';
+        }
+        return `<div class="pt-diff-line ${cls}">${esc(line)}</div>`;
+      })
+      .join('');
+    return `<div class="pt-trace-diff">${body}</div>`;
   }
 
   function renderTraceEntriesHtml(it) {
@@ -8587,16 +8780,31 @@
         }
 
         const innerHtml = renderTraceToolInnerHtml(e);
-        if (e.outputPreview) {
+        const hasDiff = Boolean(e.diffPreview);
+        const hasCmdDetail =
+          e.category === 'cmd' &&
+          Boolean(e.detail) &&
+          (String(e.detail).trim() !== String(e.rawTarget || e.target || '').trim() ||
+            String(e.detail).includes('\n') ||
+            String(e.detail).length > 72);
+        if (e.outputPreview || hasDiff || hasCmdDetail) {
           const detId = `${it.id}-tl-${eIdx}`;
           const subOpen = openSubDetailIds.has(detId) ? ' open' : '';
+          const cmdHtml = hasCmdDetail
+            ? `<div class="pt-trace-cmd">$ ${esc(e.detail)}</div>`
+            : '';
+          const bodyHtml = hasDiff
+            ? renderTraceDiffHtml(e.diffPreview)
+            : e.outputPreview
+              ? `<pre>${esc(e.outputPreview)}</pre>`
+              : '';
           return `
             <details class="trace-step" data-det-id="${esc(detId)}"${subOpen}>
               <summary>
                 <span>${innerHtml}</span>
                 <span class="trace-chev">${ICONS.chevronRight}</span>
               </summary>
-              <pre>${esc(e.outputPreview)}</pre>
+              ${cmdHtml}${bodyHtml}
             </details>
           `;
         }
@@ -8710,48 +8918,32 @@
     return 'worktree';
   }
 
-  function getEffectiveDefaultDisplayForMode(mode) {
-    const t = L();
-    const eff = getCurrentEffectiveSettings();
-    const m = mode === 'review' ? 'review' : mode === 'readonly' ? 'readonly' : 'worktree';
-    const effModelId =
-      (m === 'review'
-        ? eff.reviewModel
-        : m === 'readonly'
-          ? eff.readOnlyModel
-          : eff.worktreeModel) || 'inherit';
-    if (String(effModelId).toLowerCase() === 'inherit') {
-      return resolveSettingsModelDisplay('inherit', { compactInherit: true });
-    }
-    const presetLabel =
-      m === 'review'
-        ? eff.reviewModelLabel
-        : m === 'readonly'
-          ? eff.readOnlyModelLabel
-          : eff.worktreeModelLabel;
-    return presetLabel || resolveSettingsModelDisplay(effModelId) || t.settingsInheritShort;
+  function normalizeSettingsModeKind(kind) {
+    const low = String(kind || '').trim().toLowerCase();
+    if (low === 'review') return 'review';
+    if (low === 'readonly' || low === 'read_only') return 'readOnly';
+    return 'worktree';
   }
 
-  function getEffectiveDefaultEngineForMode(mode = getDispatchThreadMode()) {
-    const eff = getCurrentEffectiveSettings();
-    const engMap = eff?.codex?.defaultEngines;
-    if (!engMap || typeof engMap !== 'object') return 'antigravity';
-    const raw =
-      mode === 'review' ? engMap.review : mode === 'readonly' ? engMap.readonly : engMap.worktree;
-    return raw === 'codex' ? 'codex' : 'antigravity';
+  function settingsModeToCodexKey(kind) {
+    const k = normalizeSettingsModeKind(kind);
+    return k === 'readOnly' ? 'readonly' : k;
   }
 
-  function getDispatchEngine() {
-    if (
-      typeof dispatchEngineOverride !== 'undefined' &&
-      (dispatchEngineOverride === 'codex' || dispatchEngineOverride === 'antigravity')
-    ) {
-      return dispatchEngineOverride;
+  function resolveEffectiveCodexModePair(codexCfg = {}, mode = 'worktree') {
+    const mKey = settingsModeToCodexKey(mode);
+    const modeEntry = codexCfg?.modeModels?.[mKey];
+    const modeModel = String(modeEntry?.model || '').trim();
+    const modeEffort = String(modeEntry?.reasoningEffort || '').trim().toLowerCase();
+    if (modeModel) {
+      return { model: modeModel, reasoningEffort: modeEffort };
     }
-    if (typeof getEffectiveDefaultEngineForMode === 'function') {
-      return getEffectiveDefaultEngineForMode(getDispatchThreadMode());
-    }
-    return 'antigravity';
+    const legacyModel = String(codexCfg?.defaultModel || '').trim();
+    const legacyEffort = String(codexCfg?.defaultReasoningEffort || '').trim().toLowerCase();
+    return {
+      model: legacyModel,
+      reasoningEffort: modeEffort || legacyEffort,
+    };
   }
 
   function formatCodexEffortDisplay(effort) {
@@ -8790,6 +8982,89 @@
       ];
     }
     return [];
+  }
+
+  function formatCodexModelWithEffortLabel(slug = '', effort = '') {
+    const cleanSlug = String(slug || '').trim();
+    if (!cleanSlug) return '';
+    const models = getCodexCatalogModelsList();
+    const hit = models.find((item) => item && item.slug === cleanSlug) || null;
+    const baseName = sanitizeModelDisplayText(
+      hit?.displayName || formatModelDisplay(cleanSlug) || cleanSlug,
+    );
+    const effStr = formatCodexEffortDisplay(effort);
+    return effStr ? `${baseName} (${effStr})` : baseName;
+  }
+
+  function formatCodexAutoDisplayForMode(effCodex = {}, mode = 'worktree') {
+    const t = L();
+    const pair = resolveEffectiveCodexModePair(effCodex, mode);
+    const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    if (pair.model) {
+      return formatCodexModelWithEffortLabel(pair.model, pair.reasoningEffort);
+    }
+    const cfgModel = String(probe?.config?.model || '').trim();
+    const cfgEffort = String(probe?.config?.model_reasoning_effort || '').trim();
+    if (cfgModel) {
+      return t.codexDefaultModelAuto(
+        formatCodexModelWithEffortLabel(cfgModel, pair.reasoningEffort || cfgEffort),
+      );
+    }
+    const baseAuto = t.codexConfigTomlLabel || t.codexDefaultModelAuto('');
+    const effStr = formatCodexEffortDisplay(pair.reasoningEffort);
+    return effStr ? `${baseAuto} (${effStr})` : baseAuto;
+  }
+
+  function getEffectiveDefaultDisplayForMode(mode, explicitEngine = '') {
+    const t = L();
+    const eff = getCurrentEffectiveSettings();
+    const m = mode === 'review' ? 'review' : mode === 'readonly' ? 'readonly' : 'worktree';
+    const activeEngine =
+      explicitEngine === 'codex' || explicitEngine === 'antigravity'
+        ? explicitEngine
+        : getDispatchEngine();
+    if (activeEngine === 'codex') {
+      const codexLabel = formatCodexAutoDisplayForMode(eff?.codex || {}, m);
+      return `${t.fEngineCodex}: ${codexLabel}`;
+    }
+    const effModelId =
+      (m === 'review'
+        ? eff.reviewModel
+        : m === 'readonly'
+          ? eff.readOnlyModel
+          : eff.worktreeModel) || 'inherit';
+    if (String(effModelId).toLowerCase() === 'inherit') {
+      return resolveSettingsModelDisplay('inherit', { compactInherit: true });
+    }
+    const presetLabel =
+      m === 'review'
+        ? eff.reviewModelLabel
+        : m === 'readonly'
+          ? eff.readOnlyModelLabel
+          : eff.worktreeModelLabel;
+    return presetLabel || resolveSettingsModelDisplay(effModelId) || t.settingsInheritShort;
+  }
+
+  function getEffectiveDefaultEngineForMode(mode = getDispatchThreadMode()) {
+    const eff = getCurrentEffectiveSettings();
+    const engMap = eff?.codex?.defaultEngines;
+    if (!engMap || typeof engMap !== 'object') return 'antigravity';
+    const raw =
+      mode === 'review' ? engMap.review : mode === 'readonly' ? engMap.readonly : engMap.worktree;
+    return raw === 'codex' ? 'codex' : 'antigravity';
+  }
+
+  function getDispatchEngine() {
+    if (
+      typeof dispatchEngineOverride !== 'undefined' &&
+      (dispatchEngineOverride === 'codex' || dispatchEngineOverride === 'antigravity')
+    ) {
+      return dispatchEngineOverride;
+    }
+    if (typeof getEffectiveDefaultEngineForMode === 'function') {
+      return getEffectiveDefaultEngineForMode(getDispatchThreadMode());
+    }
+    return 'antigravity';
   }
 
   function syncDispatchCodexBanner() {
@@ -8890,7 +9165,7 @@
     const branchIn = document.getElementById('f-branch');
     if (branchIn) branchIn.disabled = !showBranch;
     if (elLblFModeHint) {
-      const effLabel = getEffectiveDefaultDisplayForMode(mode);
+      const effLabel = getEffectiveDefaultDisplayForMode(mode, engine);
       if (mode === 'review') {
         elLblFModeHint.textContent = t.fModeHintReview(effLabel);
       } else if (!hasGit) {
@@ -8904,20 +9179,42 @@
     syncDispatchCodexBanner();
   }
 
+  function getSupportedCodexEffortsForSlug(slug = '', fallbackSlug = '', desiredEffort = '') {
+    const models = getCodexCatalogModelsList();
+    const effectiveSlug = String(slug || '').trim() || String(fallbackSlug || '').trim();
+    const hit = effectiveSlug ? models.find((m) => m && m.slug === effectiveSlug) || null : null;
+    const rawLevels =
+      Array.isArray(hit?.supportedReasoningLevels) && hit.supportedReasoningLevels.length > 0
+        ? hit.supportedReasoningLevels
+            .map((r) => String(r?.effort || r || '').trim().toLowerCase())
+            .filter(Boolean)
+        : ['low', 'medium', 'high', 'xhigh'];
+    const levels = [];
+    for (const lv of rawLevels) {
+      if (lv && !levels.includes(lv)) levels.push(lv);
+    }
+    const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
+    if (
+      cleanDesired &&
+      ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(cleanDesired) &&
+      !levels.includes(cleanDesired)
+    ) {
+      levels.push(cleanDesired);
+    }
+    return levels;
+  }
+
   function syncDispatchCodexEffortSelect(selectedSlug = '', desiredEffort = '') {
     if (!elFTier) return;
     const t = L();
-    const models = getCodexCatalogModelsList();
     const effCodex = getCurrentEffectiveSettings()?.codex || {};
-    const effectiveSlug =
-      selectedSlug && selectedSlug !== '__follow_global__'
-        ? selectedSlug
-        : effCodex.defaultModel || lastCodexProbe?.config?.model || '';
-    const hit = models.find((m) => m && m.slug === effectiveSlug) || null;
-    const levels =
-      Array.isArray(hit?.supportedReasoningLevels) && hit.supportedReasoningLevels.length > 0
-        ? hit.supportedReasoningLevels.map((r) => String(r?.effort || r || '').trim()).filter(Boolean)
-        : ['low', 'medium', 'high', 'xhigh'];
+    const modePair = resolveEffectiveCodexModePair(effCodex, getDispatchThreadMode());
+    const isFollowSetting = !selectedSlug || selectedSlug === '__follow_global__';
+    const effectiveSlug = !isFollowSetting
+      ? selectedSlug
+      : modePair.model || lastCodexProbe?.config?.model || '';
+    const displayEffort = isFollowSetting ? modePair.reasoningEffort : desiredEffort;
+    const levels = getSupportedCodexEffortsForSlug(effectiveSlug, '', displayEffort);
     const opts = [
       `<option value="">${esc(t.codexEffortFollowConfig)}</option>`,
       ...levels.map(
@@ -8925,11 +9222,8 @@
       ),
     ];
     elFTier.innerHTML = opts.join('');
-    elFTier.disabled = selectedSlug === '__follow_global__';
-    elFTier.value =
-      desiredEffort && levels.includes(desiredEffort) && selectedSlug !== '__follow_global__'
-        ? desiredEffort
-        : '';
+    elFTier.disabled = isFollowSetting;
+    elFTier.value = displayEffort && levels.includes(displayEffort) ? displayEffort : '';
   }
 
   function setDispatchThreadMode(nextMode) {
@@ -8995,23 +9289,25 @@
       return;
     }
     const t = L();
-    if (getDispatchEngine() === 'codex') {
+    const curEngine = getDispatchEngine();
+    const sameEngine = (populateDispatchModelSelect._lastEngine || '') === curEngine;
+    populateDispatchModelSelect._lastEngine = curEngine;
+    const mode = getDispatchThreadMode();
+
+    if (curEngine === 'codex') {
       const prevSlug =
-        elFModel.options.length && elFModel.value !== '__follow_global__' ? elFModel.value : '__follow_global__';
-      const prevEffort = elFTier && !elFTier.disabled ? elFTier.value : '';
+        sameEngine && elFModel.options.length && elFModel.value !== '__follow_global__'
+          ? elFModel.value
+          : '__follow_global__';
+      const prevEffort = sameEngine && elFTier && !elFTier.disabled ? elFTier.value : '';
       const effCodex = getCurrentEffectiveSettings()?.codex || {};
       const models = getCodexCatalogModelsList();
-      const autoSlug = effCodex.defaultModel || lastCodexProbe?.config?.model || '';
-      const autoHit = models.find((m) => m && m.slug === autoSlug);
-      const autoBaseLabel = autoHit?.displayName || (autoSlug ? formatModelDisplay(autoSlug) : '');
-      const autoEffort =
-        effCodex.defaultReasoningEffort || lastCodexProbe?.config?.model_reasoning_effort || '';
-      const autoLabel =
-        autoBaseLabel && autoEffort
-          ? `${autoBaseLabel} (${formatCodexEffortDisplay(autoEffort)})`
-          : autoBaseLabel;
+      const autoLabel = formatCodexAutoDisplayForMode(effCodex, mode);
+      const followText = t.useSettingsDefault
+        ? t.useSettingsDefault(autoLabel)
+        : t.codexDefaultModelAuto(autoLabel);
       const optHtml = [
-        `<option value="__follow_global__">${esc(t.codexDefaultModelAuto(autoLabel))}</option>`,
+        `<option value="__follow_global__">${esc(followText)}</option>`,
         ...models.map(
           (m) =>
             `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
@@ -9025,9 +9321,8 @@
       syncDispatchModeUi();
       return;
     }
-    const prevVal = elFModel.options.length ? readDispatchModelValue() : '';
-    const mode = getDispatchThreadMode();
-    const effLabel = getEffectiveDefaultDisplayForMode(mode);
+    const prevVal = sameEngine && elFModel.options.length ? readDispatchModelValue() : '';
+    const effLabel = getEffectiveDefaultDisplayForMode(mode, 'antigravity');
 
     const inheritLabel = getSettingsInheritOptionLabel();
     const baseGroups = buildModelFamilyGroups(selectableModels, {
@@ -9112,49 +9407,256 @@
     return nextGroups;
   }
 
+  let settingsRowDrafts = { global: {}, project: {} };
+
+  const SETTINGS_ROW_META = {
+    worktree: {
+      kind: 'worktree',
+      codexKey: 'worktree',
+      prop: 'worktreeModel',
+      labelProp: 'worktreeModelLabel',
+      engineElId: 'set-worktree-engine',
+      modelElId: 'set-worktree-model',
+      tierElId: 'set-worktree-tier',
+      descElId: 'desc-set-worktree',
+      engineLabelElId: 'lbl-set-worktree-engine',
+      modelLabelElId: 'lbl-set-worktree-model',
+      tierLabelElId: 'lbl-set-worktree-tier',
+    },
+    readOnly: {
+      kind: 'readOnly',
+      codexKey: 'readonly',
+      prop: 'readOnlyModel',
+      labelProp: 'readOnlyModelLabel',
+      engineElId: 'set-readonly-engine',
+      modelElId: 'set-readonly-model',
+      tierElId: 'set-readonly-tier',
+      descElId: 'desc-set-readonly',
+      engineLabelElId: 'lbl-set-readonly-engine',
+      modelLabelElId: 'lbl-set-readonly-model',
+      tierLabelElId: 'lbl-set-readonly-tier',
+    },
+    review: {
+      kind: 'review',
+      codexKey: 'review',
+      prop: 'reviewModel',
+      labelProp: 'reviewModelLabel',
+      engineElId: 'set-review-engine',
+      modelElId: 'set-review-model',
+      tierElId: 'set-review-tier',
+      descElId: 'desc-set-review',
+      engineLabelElId: 'lbl-set-review-engine',
+      modelLabelElId: 'lbl-set-review-model',
+      tierLabelElId: 'lbl-set-review-tier',
+    },
+  };
+
+  function getSettingsRowMeta(kind) {
+    return SETTINGS_ROW_META[normalizeSettingsModeKind(kind)];
+  }
+
+  function getSettingsRowDom(kind) {
+    const meta = getSettingsRowMeta(kind);
+    const getById = (id) => (typeof document !== 'undefined' && id ? document.getElementById(id) : null);
+    return {
+      meta,
+      elEngine: getById(meta.engineElId),
+      elModel:
+        getById(meta.modelElId) ||
+        (meta.kind === 'worktree' ? elSetWorktree : meta.kind === 'review' ? elSetReview : elSetReadOnly),
+      elTier:
+        getById(meta.tierElId) ||
+        (meta.kind === 'worktree'
+          ? elSetWorktreeTier
+          : meta.kind === 'review'
+            ? elSetReviewTier
+            : elSetReadOnlyTier),
+      elDesc: getById(meta.descElId),
+    };
+  }
+
+  function getSettingsRowDraft(scope = settingsScope, kind = 'worktree') {
+    const sKey = scope === 'project' ? 'project' : 'global';
+    const cKey = settingsModeToCodexKey(kind);
+    if (!settingsRowDrafts[sKey]) settingsRowDrafts[sKey] = {};
+    if (!settingsRowDrafts[sKey][cKey]) {
+      settingsRowDrafts[sKey][cKey] = {
+        engine: null,
+        agyModel: null,
+        codexModel: null,
+        codexEffort: null,
+        lastRenderedEngine: '',
+      };
+    }
+    return settingsRowDrafts[sKey][cKey];
+  }
+
+  function resetSettingsRowDrafts(scope = '') {
+    if (!scope || scope === 'global') settingsRowDrafts.global = {};
+    if (!scope || scope === 'project') settingsRowDrafts.project = {};
+  }
+
+  function getGlobalCodexEngine(kind) {
+    const eff = getCurrentEffectiveSettings();
+    const cKey = settingsModeToCodexKey(kind);
+    const raw = String(eff?.codex?.global?.defaultEngines?.[cKey] || 'antigravity').trim();
+    return raw === 'codex' ? 'codex' : 'antigravity';
+  }
+
+  function getSavedCodexEngineForScope(kind, scope = settingsScope) {
+    const eff = getCurrentEffectiveSettings();
+    const cKey = settingsModeToCodexKey(kind);
+    if (scope === 'project') {
+      const rawProj = String(eff?.codex?.project?.defaultEngines?.[cKey] || '').trim();
+      return rawProj === 'codex' || rawProj === 'antigravity' ? rawProj : '';
+    }
+    return getGlobalCodexEngine(kind);
+  }
+
+  function getSavedCodexModePair(kind, scope = settingsScope) {
+    const eff = getCurrentEffectiveSettings();
+    const codexEff = eff?.codex || {};
+    const cKey = settingsModeToCodexKey(kind);
+    if (scope === 'project') {
+      const proj = codexEff.project || {};
+      const entry = proj.modeModels?.[cKey];
+      const model = String(entry?.model || '').trim();
+      const effort = String(entry?.reasoningEffort || '').trim().toLowerCase();
+      if (model) return { model, reasoningEffort: effort };
+      return {
+        model: String(proj.defaultModel || '').trim(),
+        reasoningEffort: effort || String(proj.defaultReasoningEffort || '').trim().toLowerCase(),
+      };
+    }
+    return resolveEffectiveCodexModePair(codexEff.global || codexEff, cKey);
+  }
+
+  function readSettingsEngineValue(kind, scope = settingsScope) {
+    const { elEngine, meta } = getSettingsRowDom(kind);
+    if (elEngine && elEngine.options && elEngine.options.length > 0) {
+      return String(elEngine.value || '').trim();
+    }
+    const draft = getSettingsRowDraft(scope, meta.codexKey);
+    if (draft.engine !== null && draft.engine !== undefined) {
+      return String(draft.engine).trim();
+    }
+    return getSavedCodexEngineForScope(kind, scope);
+  }
+
+  function getEffectiveDraftEngineForRow(kind, scope = settingsScope) {
+    const raw = readSettingsEngineValue(kind, scope);
+    if (raw === 'codex' || raw === 'antigravity') return raw;
+    return getGlobalCodexEngine(kind);
+  }
+
+  function getSettingsGroupsForKind(kind) {
+    const norm = normalizeSettingsModeKind(kind);
+    if (norm === 'worktree') return settingsWorktreeGroups;
+    if (norm === 'review') return settingsReviewGroups;
+    return settingsReadOnlyGroups;
+  }
+
+  function setSettingsGroupsForKind(kind, groups) {
+    const norm = normalizeSettingsModeKind(kind);
+    if (norm === 'worktree') settingsWorktreeGroups = groups;
+    else if (norm === 'review') settingsReviewGroups = groups;
+    else settingsReadOnlyGroups = groups;
+  }
+
   function readSettingsSlotValue(kind) {
-    const elModel =
-      kind === 'worktree' ? elSetWorktree : kind === 'review' ? elSetReview : elSetReadOnly;
-    const elTier =
-      kind === 'worktree'
-        ? elSetWorktreeTier
-        : kind === 'review'
-          ? elSetReviewTier
-          : elSetReadOnlyTier;
+    const { meta, elModel, elTier } = getSettingsRowDom(kind);
     if (!elModel) return settingsScope === 'project' ? '' : 'inherit';
     if (elModel.value === '__follow_global__') return '';
     if (elModel.value === '__inherit__') return 'inherit';
-    if (elTier && elTier.options.length > 0) return elTier.value;
-    const groups =
-      kind === 'worktree'
-        ? settingsWorktreeGroups
-        : kind === 'review'
-          ? settingsReviewGroups
-          : settingsReadOnlyGroups;
+    if (elTier && elTier.options && elTier.options.length > 0) return elTier.value;
+    const groups = getSettingsGroupsForKind(meta.kind);
     const grp = groups.find((g) => g.key === elModel.value) || null;
     if (grp?.defaultValue !== undefined) return grp.defaultValue;
     return settingsScope === 'project' ? '' : 'inherit';
+  }
+
+  function readSettingsAgySlotValue(kind, scope = settingsScope) {
+    const meta = getSettingsRowMeta(kind);
+    if (getEffectiveDraftEngineForRow(kind, scope) !== 'codex') {
+      return readSettingsSlotValue(kind);
+    }
+    const draft = getSettingsRowDraft(scope, meta.codexKey);
+    if (draft.agyModel !== null && draft.agyModel !== undefined) {
+      return String(draft.agyModel);
+    }
+    return getSavedSettingForScope(kind, scope);
+  }
+
+  function readSettingsCodexPair(kind, scope = settingsScope) {
+    const { meta, elModel, elTier } = getSettingsRowDom(kind);
+    if (getEffectiveDraftEngineForRow(kind, scope) === 'codex') {
+      if (elModel && elModel.options && elModel.options.length > 0) {
+        return {
+          model: String(elModel.value || '').trim(),
+          reasoningEffort:
+            elTier && elTier.options && elTier.options.length > 0
+              ? String(elTier.value || '').trim().toLowerCase()
+              : '',
+        };
+      }
+    }
+    const draft = getSettingsRowDraft(scope, meta.codexKey);
+    if (draft.codexModel !== null && draft.codexModel !== undefined) {
+      return {
+        model: String(draft.codexModel || '').trim(),
+        reasoningEffort: String(draft.codexEffort || '').trim().toLowerCase(),
+      };
+    }
+    return getSavedCodexModePair(kind, scope);
+  }
+
+  function buildUnifiedSettingsCodexPatch(activeScope = settingsScope) {
+    const scope = activeScope === 'project' ? 'project' : 'global';
+    const hasEngineDom = Boolean(
+      typeof document !== 'undefined' &&
+        (document.getElementById('set-worktree-engine')?.options ||
+          document.getElementById('set-readonly-engine')?.options ||
+          document.getElementById('set-review-engine')?.options),
+    );
+    const hasCodexCap = typeof supportsCodexEngine === 'function' && supportsCodexEngine();
+    if (!hasEngineDom && !hasCodexCap) {
+      return null;
+    }
+    const defaultEngines = {};
+    const modeModels = {};
+    for (const kind of ['worktree', 'readOnly', 'review']) {
+      const meta = getSettingsRowMeta(kind);
+      defaultEngines[meta.codexKey] = readSettingsEngineValue(kind, scope);
+      modeModels[meta.codexKey] = readSettingsCodexPair(kind, scope);
+    }
+    return {
+      defaultEngines,
+      modeModels,
+      defaultModel: '',
+      defaultReasoningEffort: '',
+    };
   }
 
   function getSavedSettingForScope(kind, scope) {
     const settings = loadedSettingsData?.settings || {};
     const eff = getCurrentEffectiveSettings();
     const scopeKey = loadedSettingsData?.scopeKey || eff.scopeKey || activeScopeKey || '';
+    const normKind = normalizeSettingsModeKind(kind);
     if (scope === 'project') {
       const projEntry = (scopeKey && settings.projects?.[scopeKey]) || eff.project || {};
       const raw =
-        kind === 'worktree'
+        normKind === 'worktree'
           ? projEntry.worktreeModel
-          : kind === 'review'
+          : normKind === 'review'
             ? projEntry.reviewModel
             : projEntry.readOnlyModel;
       return resolveSettingsOptionValue(raw || '');
     }
     const defs = settings.defaults || eff.global || {};
     const raw =
-      kind === 'worktree'
+      normKind === 'worktree'
         ? defs.worktreeModel
-        : kind === 'review'
+        : normKind === 'review'
           ? defs.reviewModel
           : defs.readOnlyModel;
     return resolveSettingsOptionValue(raw || 'inherit') || 'inherit';
@@ -9162,25 +9664,46 @@
 
   function isSettingsDraftDirty() {
     if (!settingsScreenOpen) return false;
-    const savedWtScope = getSavedSettingForScope('worktree', settingsScope);
-    const savedRoScope = getSavedSettingForScope('readOnly', settingsScope);
-    const savedRevScope = getSavedSettingForScope('review', settingsScope);
-    return (
-      readSettingsSlotValue('worktree') !== savedWtScope ||
-      readSettingsSlotValue('readOnly') !== savedRoScope ||
-      readSettingsSlotValue('review') !== savedRevScope
-    );
+    for (const kind of ['worktree', 'readOnly', 'review']) {
+      const { elEngine } = getSettingsRowDom(kind);
+      if (
+        elEngine &&
+        elEngine.options &&
+        elEngine.options.length > 0 &&
+        readSettingsEngineValue(kind, settingsScope) !==
+          getSavedCodexEngineForScope(kind, settingsScope)
+      ) {
+        return true;
+      }
+      if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
+        const savedPair = getSavedCodexModePair(kind, settingsScope);
+        const draftPair = readSettingsCodexPair(kind, settingsScope);
+        if (
+          draftPair.model !== savedPair.model ||
+          draftPair.reasoningEffort !== savedPair.reasoningEffort
+        ) {
+          return true;
+        }
+      } else if (readSettingsSlotValue(kind) !== getSavedSettingForScope(kind, settingsScope)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function isSettingsSlotFollowingCoordinator(kind) {
+    if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
+      return false;
+    }
     const val = readSettingsSlotValue(kind);
     if (String(val || '').toLowerCase() === 'inherit') return true;
     if (settingsScope === 'project' && !val) {
       const eff = getCurrentEffectiveSettings();
+      const normKind = normalizeSettingsModeKind(kind);
       const globalRaw =
-        kind === 'worktree'
+        normKind === 'worktree'
           ? eff.global?.worktreeModel
-          : kind === 'review'
+          : normKind === 'review'
             ? eff.global?.reviewModel
             : eff.global?.readOnlyModel;
       return !globalRaw || String(globalRaw).toLowerCase() === 'inherit';
@@ -9216,20 +9739,363 @@
     }
   }
 
+  function syncSettingsRowHint(kind) {
+    const t = L();
+    const { meta, elDesc } = getSettingsRowDom(kind);
+    if (!elDesc) return;
+    const effEngine = getEffectiveDraftEngineForRow(kind, settingsScope);
+    if (effEngine !== 'codex') {
+      elDesc.textContent =
+        meta.kind === 'review'
+          ? t.settingsReviewDesc
+          : meta.kind === 'readOnly'
+            ? t.settingsReadOnlyDesc
+            : t.settingsWorktreeDesc;
+      return;
+    }
+    const pair = readSettingsCodexPair(kind, settingsScope);
+    let displayModelText = '';
+    if (settingsScope === 'project' && !pair.model) {
+      const globalPair = getSavedCodexModePair(kind, 'global');
+      const gEff = pair.reasoningEffort || globalPair.reasoningEffort || '';
+      const resolvedGlobalLabel = formatCodexAutoDisplayForMode(
+        {
+          modeModels: {
+            [meta.codexKey]: {
+              model: globalPair.model,
+              reasoningEffort: gEff,
+            },
+          },
+          defaultModel: '',
+          defaultReasoningEffort: '',
+        },
+        meta.codexKey,
+      );
+      displayModelText = t.settingsFollowGlobal(resolvedGlobalLabel);
+    } else {
+      displayModelText = formatCodexAutoDisplayForMode(
+        {
+          modeModels: { [meta.codexKey]: pair },
+          defaultModel: '',
+          defaultReasoningEffort: '',
+        },
+        meta.codexKey,
+      );
+      if (settingsScope === 'project' && pair.model && !pair.reasoningEffort) {
+        displayModelText = `${displayModelText} - ${t.codexEffortFollowConfig}`;
+      }
+    }
+    const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    const src = String(probe?.modelsSource || '').trim();
+    const srcLabel =
+      src === 'cache'
+        ? t.codexCatalogSrcCache
+        : src === 'bundled'
+          ? t.codexCatalogSrcBundled
+          : src === 'config'
+            ? t.codexCatalogSrcConfig
+            : '';
+    elDesc.textContent = t.codexModeRowDesc
+      ? t.codexModeRowDesc(displayModelText, srcLabel)
+      : `${t.fEngineCodex}: ${displayModelText}`;
+  }
+
   function syncSettingsActionState() {
     if (!elSettingsScreen) return;
     const t = L();
     const eff = getCurrentEffectiveSettings();
-    const draftWt = readSettingsSlotValue('worktree');
-    const draftRo = readSettingsSlotValue('readOnly');
-    const draftRev = readSettingsSlotValue('review');
+    let hasDraftOverride = false;
+    for (const kind of ['worktree', 'readOnly', 'review']) {
+      if (settingsScope === 'project') {
+        const eng = readSettingsEngineValue(kind, 'project');
+        if (eng) {
+          hasDraftOverride = true;
+          break;
+        }
+        if (getEffectiveDraftEngineForRow(kind, 'project') === 'codex') {
+          const pair = readSettingsCodexPair(kind, 'project');
+          if (pair.model || pair.reasoningEffort) {
+            hasDraftOverride = true;
+            break;
+          }
+        } else if (readSettingsSlotValue(kind)) {
+          hasDraftOverride = true;
+          break;
+        }
+      }
+    }
     if (elBtnSettingsReset && !settingsSaving) {
       elBtnSettingsReset.textContent =
         settingsScope === 'project' ? t.settingsResetProject : t.settingsResetGlobal;
+      const hasBackendOverride = Boolean(eff.hasProjectOverride || eff.codex?.hasModeOverride);
       elBtnSettingsReset.disabled =
-        settingsScope === 'project' && !eff.hasProjectOverride && !draftWt && !draftRo && !draftRev;
+        settingsScope === 'project' && !hasBackendOverride && !hasDraftOverride;
     }
     syncSettingsInheritHint();
+  }
+
+  function populateSettingsEngineSelect(elEngine, kind, scope, targetVal) {
+    if (!elEngine || !('options' in elEngine)) return;
+    const t = L();
+    const globalEng = getGlobalCodexEngine(kind);
+    const globalEngLabel = globalEng === 'codex' ? t.fEngineCodex : t.fEngineAgy;
+    const opts = [];
+    const validValues = scope === 'project' ? ['', 'antigravity', 'codex'] : ['antigravity', 'codex'];
+    if (scope === 'project') {
+      opts.push(`<option value="">${esc(t.codexEngFollowGlobal(globalEngLabel))}</option>`);
+    }
+    opts.push(`<option value="antigravity">${esc(t.fEngineAgy)}</option>`);
+    opts.push(`<option value="codex">${esc(t.fEngineCodex)}</option>`);
+    elEngine.innerHTML = opts.join('');
+    elEngine.value = validValues.includes(targetVal) ? targetVal : scope === 'project' ? '' : 'antigravity';
+  }
+
+  function populateSettingsCodexEffortSelect(elTier, kind, scope, selectedModel, desiredEffort) {
+    if (!elTier) return;
+    const t = L();
+    const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    const globalPair = scope === 'project' ? getSavedCodexModePair(kind, 'global') : null;
+    const fallbackSlug =
+      (scope === 'project' && globalPair?.model ? globalPair.model : '') ||
+      String(probe?.config?.model || '').trim();
+    const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
+    const levels = getSupportedCodexEffortsForSlug(selectedModel, fallbackSlug, cleanDesired);
+    let autoLabel = t.codexEffortFollowConfig;
+    if (scope === 'project' && !String(selectedModel || '').trim()) {
+      const globalEffLabel = globalPair?.reasoningEffort
+        ? formatCodexEffortDisplay(globalPair.reasoningEffort)
+        : t.codexEffortFollowConfig;
+      autoLabel = t.codexEngFollowGlobal(globalEffLabel);
+    }
+    elTier.innerHTML = [
+      `<option value="">${esc(autoLabel)}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ].join('');
+    elTier.disabled = false;
+    elTier.value = cleanDesired && levels.includes(cleanDesired) ? cleanDesired : '';
+  }
+
+  function populateSettingsCodexModelPair(kind, scope, targetPair = {}) {
+    const { elModel, elTier } = getSettingsRowDom(kind);
+    if (!elModel) return;
+    const t = L();
+    const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
+    const models = getCodexCatalogModelsList();
+    const cfgModel = String(probe?.config?.model || '').trim();
+    let autoLabel = t.codexDefaultModelAuto(
+      cfgModel ? formatCodexModelWithEffortLabel(cfgModel, '') : '',
+    );
+    if (scope === 'project') {
+      const globalPair = getSavedCodexModePair(kind, 'global');
+      const globalModelDisplay = globalPair.model
+        ? formatCodexModelWithEffortLabel(globalPair.model, '')
+        : cfgModel
+          ? t.codexDefaultModelAuto(formatCodexModelWithEffortLabel(cfgModel, ''))
+          : t.codexConfigTomlLabel || t.codexDefaultModelAuto('');
+      autoLabel = t.settingsFollowGlobal(globalModelDisplay);
+    }
+    const slugSet = new Set(['']);
+    const optHtml = [`<option value="">${esc(autoLabel)}</option>`];
+    for (const m of models) {
+      if (!m || !m.slug || slugSet.has(m.slug)) continue;
+      slugSet.add(m.slug);
+      optHtml.push(
+        `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+      );
+    }
+    const targetSlug = String(targetPair.model || '').trim();
+    if (targetSlug && !slugSet.has(targetSlug)) {
+      slugSet.add(targetSlug);
+      optHtml.push(
+        `<option value="${esc(targetSlug)}">${esc(formatModelDisplay(targetSlug) || targetSlug)}</option>`,
+      );
+    }
+    elModel.innerHTML = optHtml.join('');
+    elModel.value = targetSlug;
+    populateSettingsCodexEffortSelect(
+      elTier,
+      kind,
+      scope,
+      elModel.value || '',
+      String(targetPair.reasoningEffort || '').trim().toLowerCase(),
+    );
+  }
+
+  function getGlobalAgyLabelForMode(kind) {
+    const eff = getCurrentEffectiveSettings();
+    const normKind = normalizeSettingsModeKind(kind);
+    const globalRaw =
+      normKind === 'review'
+        ? eff.global?.reviewModel || 'inherit'
+        : normKind === 'readOnly'
+          ? eff.global?.readOnlyModel || 'inherit'
+          : eff.global?.worktreeModel || 'inherit';
+    if (String(globalRaw).toLowerCase() === 'inherit') {
+      return resolveSettingsModelDisplay('inherit', { compactInherit: true });
+    }
+    const labelProp =
+      normKind === 'review'
+        ? 'reviewModelLabel'
+        : normKind === 'readOnly'
+          ? 'readOnlyModelLabel'
+          : 'worktreeModelLabel';
+    return eff.global?.[labelProp] || resolveSettingsModelDisplay(globalRaw);
+  }
+
+  function renderSingleSettingsRow(kind, { syncInputs = false, preserveDrafts = true } = {}) {
+    const t = L();
+    const { meta, elEngine, elModel, elTier } = getSettingsRowDom(kind);
+    const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
+    const savedEngine = getSavedCodexEngineForScope(kind, settingsScope);
+    const savedAgyVal = getSavedSettingForScope(kind, settingsScope);
+    const savedCodexPair = getSavedCodexModePair(kind, settingsScope);
+
+    let engineVal = savedEngine;
+    let agyTarget = savedAgyVal;
+    let codexTarget = { ...savedCodexPair };
+
+    if (!syncInputs && preserveDrafts) {
+      if (elEngine && elEngine.options && elEngine.options.length > 0) {
+        engineVal = String(elEngine.value || '').trim();
+      } else if (draft.engine !== null && draft.engine !== undefined) {
+        engineVal = String(draft.engine).trim();
+      }
+      const prevRendered =
+        draft.lastRenderedEngine ||
+        (engineVal === 'codex' || engineVal === 'antigravity'
+          ? engineVal
+          : getGlobalCodexEngine(kind));
+      if (prevRendered === 'codex') {
+        if (elModel && elModel.options && elModel.options.length > 0) {
+          draft.codexModel = String(elModel.value || '').trim();
+        }
+        if (elTier && elTier.options && elTier.options.length > 0) {
+          draft.codexEffort = String(elTier.value || '').trim().toLowerCase();
+        }
+      } else if (elModel && elModel.options && elModel.options.length > 0) {
+        draft.agyModel = readSettingsSlotValue(kind);
+      }
+      if (draft.agyModel !== null && draft.agyModel !== undefined) {
+        agyTarget = String(draft.agyModel);
+      }
+      if (draft.codexModel !== null && draft.codexModel !== undefined) {
+        codexTarget = {
+          model: String(draft.codexModel || '').trim(),
+          reasoningEffort: String(draft.codexEffort || '').trim().toLowerCase(),
+        };
+      }
+    } else {
+      draft.engine = engineVal;
+      draft.agyModel = savedAgyVal;
+      draft.codexModel = savedCodexPair.model;
+      draft.codexEffort = savedCodexPair.reasoningEffort;
+    }
+
+    if (elEngine) {
+      populateSettingsEngineSelect(elEngine, kind, settingsScope, engineVal);
+      engineVal = String(elEngine.value || '').trim();
+    }
+    draft.engine = engineVal;
+    const effEngine =
+      engineVal === 'codex' || engineVal === 'antigravity' ? engineVal : getGlobalCodexEngine(kind);
+
+    if (effEngine === 'codex') {
+      setSettingsGroupsForKind(kind, []);
+      populateSettingsCodexModelPair(kind, settingsScope, codexTarget);
+    } else {
+      const globalAgyLabel = getGlobalAgyLabelForMode(kind);
+      const baseGroups = buildSettingsSlotGroups(
+        settingsScope,
+        settingsScope === 'project' ? t.settingsFollowGlobal(globalAgyLabel) : '',
+      );
+      const nextGroups = populateSettingsModelPair(elModel, elTier, baseGroups, agyTarget);
+      setSettingsGroupsForKind(kind, nextGroups);
+    }
+    draft.lastRenderedEngine = effEngine;
+    syncSettingsRowHint(kind);
+  }
+
+  function onSettingsRowEngineChange(kind) {
+    settingsDirtyByUser = true;
+    const { meta, elEngine, elModel, elTier } = getSettingsRowDom(kind);
+    const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
+    const prevRendered = draft.lastRenderedEngine || getGlobalCodexEngine(kind);
+    if (prevRendered === 'codex') {
+      if (elModel && elModel.options?.length > 0) {
+        draft.codexModel = String(elModel.value || '').trim();
+      }
+      if (elTier && elTier.options?.length > 0) {
+        draft.codexEffort = String(elTier.value || '').trim().toLowerCase();
+      }
+    } else if (elModel && elModel.options?.length > 0) {
+      draft.agyModel = readSettingsSlotValue(kind);
+    }
+    const nextEngineVal = elEngine ? String(elEngine.value || '').trim() : '';
+    draft.engine = nextEngineVal;
+    const nextEffEngine =
+      nextEngineVal === 'codex' || nextEngineVal === 'antigravity'
+        ? nextEngineVal
+        : getGlobalCodexEngine(kind);
+    if (nextEffEngine === 'codex') {
+      const targetPair =
+        draft.codexModel !== null && draft.codexModel !== undefined
+          ? { model: draft.codexModel, reasoningEffort: draft.codexEffort || '' }
+          : getSavedCodexModePair(kind, settingsScope);
+      setSettingsGroupsForKind(kind, []);
+      populateSettingsCodexModelPair(kind, settingsScope, targetPair);
+      if (typeof loadCodexProbe === 'function' && typeof lastCodexProbe !== 'undefined' && !lastCodexProbe) {
+        loadCodexProbe(false);
+      }
+    } else {
+      const targetAgy =
+        draft.agyModel !== null && draft.agyModel !== undefined
+          ? String(draft.agyModel)
+          : getSavedSettingForScope(kind, settingsScope);
+      const t = L();
+      const baseGroups = buildSettingsSlotGroups(
+        settingsScope,
+        settingsScope === 'project' ? t.settingsFollowGlobal(getGlobalAgyLabelForMode(kind)) : '',
+      );
+      const nextGroups = populateSettingsModelPair(elModel, elTier, baseGroups, targetAgy);
+      setSettingsGroupsForKind(kind, nextGroups);
+    }
+    draft.lastRenderedEngine = nextEffEngine;
+    syncSettingsRowHint(kind);
+    syncSettingsActionState();
+  }
+
+  function onSettingsRowModelChange(kind) {
+    settingsDirtyByUser = true;
+    const { meta, elModel, elTier } = getSettingsRowDom(kind);
+    const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
+    const effEngine = getEffectiveDraftEngineForRow(kind, settingsScope);
+    if (effEngine === 'codex') {
+      draft.codexModel = elModel ? String(elModel.value || '').trim() : '';
+      populateSettingsCodexEffortSelect(elTier, kind, settingsScope, draft.codexModel, '');
+      draft.codexEffort = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+    } else {
+      const groups = getSettingsGroupsForKind(meta.kind);
+      const grp = elModel ? groups.find((g) => g.key === elModel.value) || null : null;
+      populateSettingsTierSelect(elTier, grp, grp?.defaultValue ?? '');
+      draft.agyModel = readSettingsSlotValue(kind);
+    }
+    syncSettingsRowHint(kind);
+    syncSettingsActionState();
+  }
+
+  function onSettingsRowTierChange(kind) {
+    settingsDirtyByUser = true;
+    const { meta, elTier } = getSettingsRowDom(kind);
+    const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
+    if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
+      draft.codexEffort = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+    } else {
+      draft.agyModel = readSettingsSlotValue(kind);
+    }
+    syncSettingsRowHint(kind);
+    syncSettingsActionState();
   }
 
   function renderSettingsScreen(syncInputs = false) {
@@ -9240,6 +10106,9 @@
     const hasScope = Boolean(scopeKey);
     if (!hasScope && settingsScope === 'project') {
       settingsScope = 'global';
+    }
+    if (syncInputs) {
+      resetSettingsRowDrafts(settingsScope);
     }
 
     document.getElementById('lbl-settings-back').textContent = t.settingsBack;
@@ -9282,89 +10151,27 @@
       elBtnSettingsRefreshModels.setAttribute('aria-label', t.settingsRefreshModelsTip);
     }
     document.getElementById('lbl-set-worktree').textContent = t.settingsWorktreeLabel;
-    document.getElementById('desc-set-worktree').textContent = t.settingsWorktreeDesc;
     document.getElementById('lbl-set-readonly').textContent = t.settingsReadOnlyLabel;
-    document.getElementById('desc-set-readonly').textContent = t.settingsReadOnlyDesc;
     const lblSetReview = document.getElementById('lbl-set-review');
     if (lblSetReview) lblSetReview.textContent = t.settingsReviewLabel;
-    const descSetReview = document.getElementById('desc-set-review');
-    if (descSetReview) descSetReview.textContent = t.settingsReviewDesc;
-    document.getElementById('lbl-set-worktree-model').textContent = t.settingsModelColLabel;
-    document.getElementById('lbl-set-worktree-tier').textContent = t.settingsTierColLabel;
-    document.getElementById('lbl-set-readonly-model').textContent = t.settingsModelColLabel;
-    document.getElementById('lbl-set-readonly-tier').textContent = t.settingsTierColLabel;
-    const lblSetReviewModel = document.getElementById('lbl-set-review-model');
-    if (lblSetReviewModel) lblSetReviewModel.textContent = t.settingsModelColLabel;
-    const lblSetReviewTier = document.getElementById('lbl-set-review-tier');
-    if (lblSetReviewTier) lblSetReviewTier.textContent = t.settingsTierColLabel;
+    const engColText = t.settingsEngineColLabel || 'Engine';
+    for (const kind of ['worktree', 'readOnly', 'review']) {
+      const m = getSettingsRowMeta(kind);
+      const lblEng = document.getElementById(m.engineLabelElId);
+      if (lblEng) lblEng.textContent = engColText;
+      const lblMod = document.getElementById(m.modelLabelElId);
+      if (lblMod) lblMod.textContent = t.settingsModelColLabel;
+      const lblTier = document.getElementById(m.tierLabelElId);
+      if (lblTier) lblTier.textContent = t.settingsTierColLabel;
+    }
 
     if (elBtnSettingsSave && !settingsSaving) {
       elBtnSettingsSave.textContent = t.settingsSave;
     }
 
-    const globalWtRaw = eff.global?.worktreeModel || 'inherit';
-    const globalRoRaw = eff.global?.readOnlyModel || 'inherit';
-    const globalRevRaw = eff.global?.reviewModel || 'inherit';
-    const globalWtLabel =
-      String(globalWtRaw).toLowerCase() === 'inherit'
-        ? resolveSettingsModelDisplay('inherit', { compactInherit: true })
-        : eff.global?.worktreeModelLabel || resolveSettingsModelDisplay(globalWtRaw);
-    const globalRoLabel =
-      String(globalRoRaw).toLowerCase() === 'inherit'
-        ? resolveSettingsModelDisplay('inherit', { compactInherit: true })
-        : eff.global?.readOnlyModelLabel || resolveSettingsModelDisplay(globalRoRaw);
-    const globalRevLabel =
-      String(globalRevRaw).toLowerCase() === 'inherit'
-        ? resolveSettingsModelDisplay('inherit', { compactInherit: true })
-        : eff.global?.reviewModelLabel || resolveSettingsModelDisplay(globalRevRaw);
-
-    const wtTarget = syncInputs
-      ? getSavedSettingForScope('worktree', settingsScope)
-      : elSetWorktree?.options?.length
-        ? readSettingsSlotValue('worktree')
-        : getSavedSettingForScope('worktree', settingsScope);
-    const roTarget = syncInputs
-      ? getSavedSettingForScope('readOnly', settingsScope)
-      : elSetReadOnly?.options?.length
-        ? readSettingsSlotValue('readOnly')
-        : getSavedSettingForScope('readOnly', settingsScope);
-    const revTarget = syncInputs
-      ? getSavedSettingForScope('review', settingsScope)
-      : elSetReview?.options?.length
-        ? readSettingsSlotValue('review')
-        : getSavedSettingForScope('review', settingsScope);
-
-    const wtBaseGroups = buildSettingsSlotGroups(
-      settingsScope,
-      settingsScope === 'project' ? t.settingsFollowGlobal(globalWtLabel) : '',
-    );
-    const roBaseGroups = buildSettingsSlotGroups(
-      settingsScope,
-      settingsScope === 'project' ? t.settingsFollowGlobal(globalRoLabel) : '',
-    );
-    const revBaseGroups = buildSettingsSlotGroups(
-      settingsScope,
-      settingsScope === 'project' ? t.settingsFollowGlobal(globalRevLabel) : '',
-    );
-
-    settingsWorktreeGroups = populateSettingsModelPair(
-      elSetWorktree,
-      elSetWorktreeTier,
-      wtBaseGroups,
-      wtTarget,
-    );
-    settingsReadOnlyGroups = populateSettingsModelPair(
-      elSetReadOnly,
-      elSetReadOnlyTier,
-      roBaseGroups,
-      roTarget,
-    );
-    settingsReviewGroups = populateSettingsModelPair(
-      elSetReview,
-      elSetReviewTier,
-      revBaseGroups,
-      revTarget,
-    );
+    renderSingleSettingsRow('worktree', { syncInputs });
+    renderSingleSettingsRow('readOnly', { syncInputs });
+    renderSingleSettingsRow('review', { syncInputs });
 
     syncSettingsActionState();
     if (typeof renderWatchdogSettingsCard === 'function') {
@@ -9435,6 +10242,9 @@
     settingsDirtyByUser = false;
     wdDirtyByUser = false;
     codexDirtyByUser = false;
+    if (typeof resetSettingsRowDrafts === 'function') {
+      resetSettingsRowDrafts();
+    }
     if (elSettingsErr) {
       elSettingsErr.hidden = true;
       elSettingsErr.textContent = '';
@@ -9497,9 +10307,20 @@
         reset,
       });
       if (!reset) {
-        payload.worktreeModel = readSettingsSlotValue('worktree');
-        payload.readOnlyModel = readSettingsSlotValue('readOnly');
-        payload.reviewModel = readSettingsSlotValue('review');
+        const readAgy = (kind) =>
+          typeof readSettingsAgySlotValue === 'function'
+            ? readSettingsAgySlotValue(kind, activeScope)
+            : readSettingsSlotValue(kind);
+        payload.worktreeModel = readAgy('worktree');
+        payload.readOnlyModel = readAgy('readOnly');
+        payload.reviewModel = readAgy('review');
+        const codexPatch =
+          typeof buildUnifiedSettingsCodexPatch === 'function'
+            ? buildUnifiedSettingsCodexPatch(activeScope)
+            : null;
+        if (codexPatch) {
+          payload.codex = codexPatch;
+        }
         const payloadLabels = {};
         for (const val of [payload.worktreeModel, payload.readOnlyModel, payload.reviewModel]) {
           const cleanVal = String(val || '').trim();
@@ -9558,6 +10379,9 @@
           (res.degraded ? loadedSettingsData?.coordinatorModel || '' : ''),
       };
       settingsDirtyByUser = false;
+      if (typeof resetSettingsRowDrafts === 'function') {
+        resetSettingsRowDrafts(activeScope);
+      }
       populateDispatchModelSelect();
       renderSettingsScreen(true);
       if (res.degraded) {
@@ -9635,9 +10459,39 @@
       const liveEffort = String(th.codex?.reasoningEffort || '').trim().toLowerCase();
       const itemSlug = String(m.modelId || m.id || '').replace(/^codex:/i, '').split('@')[0].trim();
       const itemEffort = String(m.reasoningEffort || '').trim().toLowerCase();
-      if (!liveSlug || !itemSlug || liveSlug !== itemSlug) return false;
-      if (liveEffort || itemEffort) return liveEffort === itemEffort;
-      return true;
+      if (!liveSlug || !itemSlug || liveSlug.toLowerCase() !== itemSlug.toLowerCase()) return false;
+      if (liveEffort) return liveEffort === itemEffort;
+      if (!itemEffort) return true;
+      if (m.isDefault) return true;
+      const catalogDefaultEffort = String(
+        (typeof lastCodexProbe !== 'undefined' &&
+          (lastCodexProbe?.config?.model_reasoning_effort ||
+            lastCodexProbe?.config?.modelReasoningEffort)) ||
+          th.codex?.defaultReasoningEffort ||
+          '',
+      )
+        .trim()
+        .toLowerCase();
+      if (catalogDefaultEffort) return itemEffort === catalogDefaultEffort;
+      const activeList =
+        typeof getEffectiveCatalogForThread === 'function' ? getEffectiveCatalogForThread(th) : [];
+      const siblings = activeList.filter(
+        (x) =>
+          String(x?.modelId || x?.id || '')
+            .replace(/^codex:/i, '')
+            .split('@')[0]
+            .trim()
+            .toLowerCase() === itemSlug.toLowerCase(),
+      );
+      if (siblings.length > 0 && !siblings.some((x) => x.isDefault)) {
+        const med =
+          siblings.find((x) => String(x.reasoningEffort || '').trim().toLowerCase() === 'medium') ||
+          siblings[0];
+        return Boolean(
+          med && String(med.reasoningEffort || '').trim().toLowerCase() === itemEffort,
+        );
+      }
+      return false;
     }
     if (th.modelEnum && m.modelEnum && m.modelEnum === th.modelEnum) return true;
     const resolvedRef = String(
@@ -10479,6 +11333,53 @@
       hdrEngineBadge.textContent = t.codexBadgeLabel;
       hdrEngineBadge.title = t.fEngineCodex;
     }
+    const hdrSandboxBadge = document.getElementById('chat-sandbox-badge');
+    if (hdrSandboxBadge) {
+      if (codexHdrFlag) {
+        const sandboxMode = String(
+          th.codex?.sandboxMode ||
+            (th.threadType === 'readonly' || th.threadType === 'review' || !th.worktreePath
+              ? 'read-only'
+              : 'workspace-write'),
+        ).trim();
+        hdrSandboxBadge.hidden = false;
+        hdrSandboxBadge.textContent = sandboxMode;
+        hdrSandboxBadge.className = `o2-sandbox-badge${sandboxMode === 'danger-full-access' ? ' is-danger' : ''}`;
+        hdrSandboxBadge.title =
+          typeof t.codexSandboxTitle === 'function'
+            ? t.codexSandboxTitle(sandboxMode)
+            : sandboxMode;
+      } else {
+        hdrSandboxBadge.hidden = true;
+        hdrSandboxBadge.textContent = '';
+      }
+    }
+    const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
+    if (hdrCopyResumeBtn) {
+      if (codexHdrFlag) {
+        const rawSid = String(th.codex?.sessionId || '').trim();
+        const sid =
+          (typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+            ? SAFE_CODEX_SESSION_ID_RE
+            : /^[a-zA-Z0-9_-]{8,128}$/
+          ).test(rawSid)
+            ? rawSid
+            : '';
+        hdrCopyResumeBtn.hidden = false;
+        hdrCopyResumeBtn.disabled = !sid;
+        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = sid;
+        hdrCopyResumeBtn.title =
+          typeof t.codexResumeBtnTip === 'function'
+            ? t.codexResumeBtnTip(sid)
+            : sid
+              ? `codex resume ${sid}`
+              : '';
+        hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.codexResumeBtn || 'Copy resume')}</span>`;
+      } else {
+        hdrCopyResumeBtn.hidden = true;
+        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = '';
+      }
+    }
     const hdrPopoutBtn = document.getElementById('btn-popout-cur');
     if (hdrPopoutBtn) {
       hdrPopoutBtn.hidden = !(
@@ -10490,9 +11391,13 @@
 
     const isRunning =
       !th.archived && (th.runState === 'RUN_STATE_RUNNING' || Boolean(th.hasPendingBgTask));
+    const isError =
+      !th.archived &&
+      !isRunning &&
+      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
     const isWaiting = !th.archived && th.bucket === 'waiting';
     document.getElementById('chat-status-dot').className = `sdot ${
-      th.archived ? '' : isRunning ? 'run' : isWaiting ? 'warn' : 'ok'
+      th.archived ? '' : isRunning ? 'run' : isError ? 'err' : isWaiting ? 'warn' : 'ok'
     }`;
 
     const archBtn = document.getElementById('btn-archive-cur');
@@ -11034,7 +11939,38 @@
     elThreadScreen.classList.add('screen-slide');
 
     elChatStream.innerHTML = renderSkeletonLoader();
+    const previewIsCodex = typeof isCodexThread === 'function' && isCodexThread(preview);
+    const shouldPrewarmCodexProbe = () =>
+      typeof loadCodexProbe === 'function' &&
+      (typeof lastCodexProbe === 'undefined' ||
+        !lastCodexProbe ||
+        (lastCodexProbe.installed !== false && !lastCodexProbe.models?.length));
+    const triggerPrewarmCodexProbe = () => {
+      Promise.resolve(loadCodexProbe(false)).then(() => {
+        if (
+          openThreadId === threadId &&
+          modelMenuOpen &&
+          typeof renderModelMenu === 'function'
+        ) {
+          renderModelMenu();
+        }
+      });
+    };
+    let prewarmedProbe = false;
+    if (previewIsCodex && shouldPrewarmCodexProbe()) {
+      prewarmedProbe = true;
+      triggerPrewarmCodexProbe();
+    }
     await refreshOpenThread(true, true);
+    if (
+      !prewarmedProbe &&
+      openThreadId === threadId &&
+      typeof isCodexThread === 'function' &&
+      isCodexThread(openThreadObj) &&
+      shouldPrewarmCodexProbe()
+    ) {
+      triggerPrewarmCodexProbe();
+    }
     if (typeof supportsSlashCommands === 'function' && supportsSlashCommands() && typeof loadSlashCatalog === 'function') {
       loadSlashCatalog(false);
     }
@@ -11192,13 +12128,27 @@
   async function sendChatFollowUp(options = {}) {
     if (!openThreadId) return;
     const { bypassHostCmdCheck = false } = options || {};
-    const text = elChatInput.value.trim();
+    const draftRawValue = elChatInput.value;
+    const text = draftRawValue.trim();
     if (!text) return;
     const t = L();
     const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
     if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: false });
 
     const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    const isRunningNow = Boolean(
+      openThreadObj &&
+        !openThreadObj.archived &&
+        (openThreadObj.runState === 'RUN_STATE_RUNNING' || openThreadObj.hasPendingBgTask === true),
+    );
+    if (isCodexActive && isRunningNow) {
+      if (typeof flashToast === 'function') {
+        flashToast(t.codexRunningFollowUpWarn || 'Current Codex turn is running.', 'warn', 4200);
+      }
+      if (typeof syncSendButtonState === 'function') syncSendButtonState();
+      return;
+    }
+
     if (
       !bypassHostCmdCheck &&
       !isCodexActive &&
@@ -11222,6 +12172,8 @@
       slashCapOk && typeof getAuthorizedActiveSkillName === 'function'
         ? getAuthorizedActiveSkillName(text)
         : '';
+    const savedActiveSlashSkill =
+      typeof activeSlashSkill !== 'undefined' ? activeSlashSkill : null;
 
     const targetThreadId = openThreadId;
     const tid = openThreadObj?.threadId || targetThreadId;
@@ -11245,6 +12197,29 @@
     elChatStream.appendChild(tempWrap);
     elChatStream.scrollTop = elChatStream.scrollHeight;
     elLiveBar.hidden = true;
+
+    const removeTempBubble = () => {
+      if (typeof tempWrap.remove === 'function') {
+        tempWrap.remove();
+      } else if (tempWrap.parentNode && typeof tempWrap.parentNode.removeChild === 'function') {
+        tempWrap.parentNode.removeChild(tempWrap);
+      }
+    };
+    const restoreDraftOnFailure = () => {
+      if (elChatInput && !String(elChatInput.value || '').trim()) {
+        elChatInput.value = draftRawValue;
+      }
+      if (
+        savedActiveSlashSkill &&
+        typeof activeSlashSkill !== 'undefined' &&
+        !activeSlashSkill
+      ) {
+        activeSlashSkill = savedActiveSlashSkill;
+        if (typeof renderComposerSkillBar === 'function') {
+          renderComposerSkillBar();
+        }
+      }
+    };
 
     try {
       const sendPayload = buildScopePayload({
@@ -11274,9 +12249,19 @@
         expectServerInfo: true,
       });
       if (!res?.ok || res.action !== 'send') {
-        const errText = res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
-        tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(errText)}</div>`;
+        const errText =
+          res?.errorCode === 'worktree_removed'
+            ? res?.error || t.codexSendWorktreeRemovedErr || 'Worktree removed'
+            : res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
+        removeTempBubble();
+        restoreDraftOnFailure();
+        if (typeof flashToast === 'function') {
+          flashToast(errText, 'err', 0);
+        }
       } else {
+        if (typeof clearToast === 'function') {
+          clearToast({ target: 'thread', onlyTone: 'err' });
+        }
         if (chosenModel) {
           for (const key of new Set([tid, targetThreadId, res.thread?.threadId].filter(Boolean))) {
             if (pendingModelByThread.get(key) === chosenModel) {
@@ -11295,10 +12280,18 @@
         await refreshOpenThread(true, false);
       }
     } catch (e) {
-      tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(e.message)}</div>`;
+      removeTempBubble();
+      restoreDraftOnFailure();
+      if (typeof flashToast === 'function') {
+        flashToast(String(e?.message || e || 'Error'), 'err', 0);
+      }
     } finally {
       sendFollowUpInFlight = false;
-      elSendBtn.disabled = false;
+      if (typeof syncSendButtonState === 'function') {
+        syncSendButtonState();
+      } else {
+        elSendBtn.disabled = false;
+      }
       autoResizeInput();
       elChatInput.focus();
     }
@@ -11771,11 +12764,40 @@
       return;
     }
     const t = L();
+    const isCodexCtx = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    const codexSkipNames = new Set([
+      'branch-session',
+      'coord',
+      'swarm',
+      'swarm_monitor',
+      'run-workflow',
+      'teamwork',
+      'goal',
+      'compact',
+      'schedule',
+      'browser',
+      'plan',
+      'grill-me',
+      'learn',
+      'boost',
+    ]);
+    const rawSkills = Array.isArray(slashCatalogState.skills) ? slashCatalogState.skills : [];
+    const skillsForMenu = isCodexCtx
+      ? rawSkills.filter((item) => {
+          if (!item || typeof item !== 'object' || item.kind === 'host_command') return false;
+          const cname = String(item.name || item.command || '')
+            .trim()
+            .replace(/^\//, '')
+            .toLowerCase();
+          if (!cname || codexSkipNames.has(cname)) return false;
+          const pLow = String(item.pluginName || '').trim().toLowerCase();
+          if (pLow === 'agy-powertools' || pLow === 'project-threads') return false;
+          return true;
+        })
+      : rawSkills;
     const filtered = filterAndSortSlashCommands(
-      slashCatalogState.skills,
-      typeof isCodexThread === 'function' && isCodexThread(openThreadObj)
-        ? []
-        : slashCatalogState.hostCommands,
+      skillsForMenu,
+      isCodexCtx ? [] : slashCatalogState.hostCommands,
       slashMenuQuery,
     );
     slashMenuFilteredItems = filtered.flat;
@@ -11785,6 +12807,7 @@
 
     const renderKey = JSON.stringify([
       curLocale,
+      isCodexCtx,
       slashCatalogState.loading && !slashCatalogState.loadedAt,
       slashMenuQuery,
       slashMenuActiveIndex,
@@ -11819,7 +12842,11 @@
     if (slashCatalogState.loading && !slashCatalogState.loadedAt && slashMenuFilteredItems.length === 0) {
       listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuLoading)}</div>`;
     } else if (slashMenuFilteredItems.length === 0) {
-      listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuEmpty)}</div>`;
+      const emptyMsg =
+        isCodexCtx && !slashMenuQuery && t.slashCodexEmptyHint
+          ? t.slashCodexEmptyHint
+          : t.slashMenuEmpty;
+      listHtml = `<div class="pt-slash-empty">${esc(emptyMsg)}</div>`;
     } else {
       const parts = [];
       let flatIdx = 0;
@@ -12582,9 +13609,23 @@
         settingsNeedsRefresh = true;
       }
       if (mustRefreshSettingsNow) {
+        const crossProjectSwitch = Boolean(
+          scopeChanged ||
+            (loadedSettingsData?.scopeKey &&
+              nextScopeKey &&
+              nextScopeKey !== String(loadedSettingsData.scopeKey || '')),
+        );
+        if (crossProjectSwitch) {
+          if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+          if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
+          if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+          if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
+        }
         if (coordChanged) loadedSettingsData = null;
         loadSettingsData({
-          syncInputs: settingsScreenOpen && !settingsDirtyByUser && !isSettingsDraftDirty(),
+          syncInputs:
+            settingsScreenOpen &&
+            (crossProjectSwitch || (!settingsDirtyByUser && !isSettingsDraftDirty())),
         });
       } else if (
         settingsNeedsRefresh &&
@@ -12936,6 +13977,21 @@
       popoutToMainCanvas(openThreadObj.conversationId);
     }
   });
+
+  const btnCopyCodexResume = document.getElementById('btn-copy-codex-resume');
+  if (btnCopyCodexResume) {
+    btnCopyCodexResume.addEventListener('click', () => {
+      const sid = String(
+        openThreadObj?.codex?.sessionId || btnCopyCodexResume.dataset?.sessionId || '',
+      ).trim();
+      const t = L();
+      if (!SAFE_CODEX_SESSION_ID_RE.test(sid)) {
+        flashToast(t.codexResumeMissingToast, 'warn', 3000);
+        return;
+      }
+      copyText(`codex resume ${sid}`, t.codexResumeCopiedToast);
+    });
+  }
 
   document.getElementById('btn-archive-cur').addEventListener('click', () => {
     if (!openThreadObj) return;
@@ -13899,6 +14955,7 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
+      if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('global');
       renderSettingsScreen(true);
     });
   }
@@ -13911,50 +14968,24 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
+      if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
       renderSettingsScreen(true);
     });
   }
-  if (elSetWorktree) {
-    elSetWorktree.addEventListener('change', () => {
-      settingsDirtyByUser = true;
-      const grp = settingsWorktreeGroups.find((g) => g.key === elSetWorktree.value) || null;
-      populateSettingsTierSelect(elSetWorktreeTier, grp, grp?.defaultValue ?? '');
-      syncSettingsActionState();
-    });
-  }
-  if (elSetWorktreeTier) {
-    elSetWorktreeTier.addEventListener('change', () => {
-      settingsDirtyByUser = true;
-      syncSettingsActionState();
-    });
-  }
-  if (elSetReadOnly) {
-    elSetReadOnly.addEventListener('change', () => {
-      settingsDirtyByUser = true;
-      const grp = settingsReadOnlyGroups.find((g) => g.key === elSetReadOnly.value) || null;
-      populateSettingsTierSelect(elSetReadOnlyTier, grp, grp?.defaultValue ?? '');
-      syncSettingsActionState();
-    });
-  }
-  if (elSetReadOnlyTier) {
-    elSetReadOnlyTier.addEventListener('change', () => {
-      settingsDirtyByUser = true;
-      syncSettingsActionState();
-    });
-  }
-  if (elSetReview) {
-    elSetReview.addEventListener('change', () => {
-      settingsDirtyByUser = true;
-      const grp = settingsReviewGroups.find((g) => g.key === elSetReview.value) || null;
-      populateSettingsTierSelect(elSetReviewTier, grp, grp?.defaultValue ?? '');
-      syncSettingsActionState();
-    });
-  }
-  if (elSetReviewTier) {
-    elSetReviewTier.addEventListener('change', () => {
-      settingsDirtyByUser = true;
-      syncSettingsActionState();
-    });
+  for (const [elEng, elModel, elTier, rowKind] of [
+    [elSetWorktreeEngine, elSetWorktree, elSetWorktreeTier, 'worktree'],
+    [elSetReadOnlyEngine, elSetReadOnly, elSetReadOnlyTier, 'readOnly'],
+    [elSetReviewEngine, elSetReview, elSetReviewTier, 'review'],
+  ]) {
+    if (elEng) {
+      elEng.addEventListener('change', () => onSettingsRowEngineChange(rowKind));
+    }
+    if (elModel) {
+      elModel.addEventListener('change', () => onSettingsRowModelChange(rowKind));
+    }
+    if (elTier) {
+      elTier.addEventListener('change', () => onSettingsRowTierChange(rowKind));
+    }
   }
   if (elBtnSettingsRefreshModels) {
     elBtnSettingsRefreshModels.addEventListener('click', async () => {
@@ -13967,6 +14998,7 @@
         await Promise.allSettled([
           loadSelectableModels(true),
           loadSettingsData({ syncInputs: shouldSync, forceRefresh: true }),
+          ...(typeof loadCodexProbe === 'function' ? [loadCodexProbe(true)] : []),
         ]);
       } finally {
         settingsRefreshing = false;
@@ -14816,11 +15848,6 @@
   const elCodexLoginCmdCode = document.getElementById('codex-login-cmd-code');
   const elBtnCodexCopyLogin = document.getElementById('btn-codex-copy-login');
   const elSetCodexBinary = document.getElementById('set-codex-binary');
-  const elSetCodexEngWorktree = document.getElementById('set-codex-eng-worktree');
-  const elSetCodexEngReadOnly = document.getElementById('set-codex-eng-readonly');
-  const elSetCodexEngReview = document.getElementById('set-codex-eng-review');
-  const elSetCodexModel = document.getElementById('set-codex-model');
-  const elSetCodexEffort = document.getElementById('set-codex-effort');
   const elBtnCodexSbFollow = document.getElementById('btn-codex-sb-follow');
   const elBtnCodexSbWorkspace = document.getElementById('btn-codex-sb-workspace');
   const elBtnCodexSbDanger = document.getElementById('btn-codex-sb-danger');
@@ -14885,34 +15912,6 @@
     }
   }
 
-  function syncCodexSettingsEffortOptions(selectedModel = '', desiredEffort = '') {
-    if (!elSetCodexEffort) return;
-    const t = L();
-    const effCodex = getCurrentEffectiveSettings()?.codex || {};
-    const models = getCodexCatalogModelsList();
-    const targetSlug =
-      selectedModel ||
-      (settingsScope === 'project' ? effCodex.global?.defaultModel : '') ||
-      lastCodexProbe?.config?.model ||
-      '';
-    const hit = models.find((m) => m && m.slug === targetSlug) || null;
-    const levels =
-      Array.isArray(hit?.supportedReasoningLevels) && hit.supportedReasoningLevels.length > 0
-        ? hit.supportedReasoningLevels.map((r) => String(r?.effort || r || '').trim()).filter(Boolean)
-        : ['low', 'medium', 'high', 'xhigh'];
-    const autoLabel =
-      settingsScope === 'project'
-        ? t.codexEngFollowGlobal(effCodex.global?.defaultReasoningEffort || t.codexEffortFollowConfig)
-        : t.codexEffortFollowConfig;
-    elSetCodexEffort.innerHTML = [
-      `<option value="">${esc(autoLabel)}</option>`,
-      ...levels.map(
-        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
-      ),
-    ].join('');
-    elSetCodexEffort.value = desiredEffort && levels.includes(desiredEffort) ? desiredEffort : '';
-  }
-
   function renderCodexSettingsCard(syncInputs = false) {
     if (!elCodexCard) return;
     const t = L();
@@ -14934,22 +15933,6 @@
     if (elSetCodexBinary) elSetCodexBinary.placeholder = t.codexPathPh;
     const descPath = document.getElementById('desc-set-codex-binary');
     if (descPath) descPath.textContent = t.codexPathDesc;
-    const lblEngGrp = document.getElementById('lbl-codex-default-engines');
-    if (lblEngGrp) lblEngGrp.textContent = t.codexDefaultEnginesLabel;
-    const lblWt = document.getElementById('lbl-codex-eng-worktree');
-    if (lblWt) lblWt.textContent = t.codexEngWorktree;
-    const lblRo = document.getElementById('lbl-codex-eng-readonly');
-    if (lblRo) lblRo.textContent = t.codexEngReadOnly;
-    const lblRev = document.getElementById('lbl-codex-eng-review');
-    if (lblRev) lblRev.textContent = t.codexEngReview;
-    const lblModelGrp = document.getElementById('lbl-codex-default-model-grp');
-    if (lblModelGrp) lblModelGrp.textContent = t.codexDefaultModelGrp;
-    const lblModelCol = document.getElementById('lbl-set-codex-model');
-    if (lblModelCol) lblModelCol.textContent = t.settingsModelColLabel;
-    const lblEffortCol = document.getElementById('lbl-set-codex-effort');
-    if (lblEffortCol) lblEffortCol.textContent = t.settingsTierColLabel;
-    const descModel = document.getElementById('desc-set-codex-model');
-    if (descModel) descModel.textContent = t.codexDefaultModelDesc;
     const lblSbGrp = document.getElementById('lbl-codex-sandbox-grp');
     if (lblSbGrp) lblSbGrp.textContent = t.codexSandboxGrp;
     const descSb = document.getElementById('desc-codex-sandbox');
@@ -15015,56 +15998,6 @@
       if (elSetCodexBinary) {
         elSetCodexBinary.value = String(codexEff.binaryPath || '');
       }
-      const globalEngines = codexEff.global?.defaultEngines || {};
-      const projEngines = codexEff.project?.defaultEngines || {};
-      for (const [selEl, key] of [
-        [elSetCodexEngWorktree, 'worktree'],
-        [elSetCodexEngReadOnly, 'readonly'],
-        [elSetCodexEngReview, 'review'],
-      ]) {
-        if (!selEl) continue;
-        const globalEng = globalEngines[key] || 'antigravity';
-        const globalEngLabel = globalEng === 'codex' ? t.fEngineCodex : t.fEngineAgy;
-        const opts = [];
-        if (isProj) {
-          opts.push(`<option value="">${esc(t.codexEngFollowGlobal(globalEngLabel))}</option>`);
-        }
-        opts.push(`<option value="antigravity">${esc(t.fEngineAgy)}</option>`);
-        opts.push(`<option value="codex">${esc(t.fEngineCodex)}</option>`);
-        selEl.innerHTML = opts.join('');
-        selEl.value = isProj ? String(projEngines[key] || '') : String(globalEng);
-      }
-
-      if (elSetCodexModel) {
-        const models = getCodexCatalogModelsList();
-        const cfgModel = String(probe?.config?.model || '').trim();
-        const autoLabel = isProj
-          ? t.codexEngFollowGlobal(codexEff.global?.defaultModel || cfgModel || 'auto')
-          : t.codexDefaultModelAuto(cfgModel ? formatModelDisplay(cfgModel) : '');
-        elSetCodexModel.innerHTML = [
-          `<option value="">${esc(autoLabel)}</option>`,
-          ...models.map(
-            (m) =>
-              `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
-          ),
-        ].join('');
-        const modelVal = isProj
-          ? String(codexEff.project?.defaultModel || '')
-          : String(codexEff.global?.defaultModel || '');
-        if (modelVal && ![...elSetCodexModel.options].some((o) => o.value === modelVal)) {
-          elSetCodexModel.insertAdjacentHTML(
-            'beforeend',
-            `<option value="${esc(modelVal)}">${esc(formatModelDisplay(modelVal))}</option>`,
-          );
-        }
-        elSetCodexModel.value = modelVal;
-      }
-
-      const effVal = isProj
-        ? String(codexEff.project?.defaultReasoningEffort || '')
-        : String(codexEff.global?.defaultReasoningEffort || '');
-      syncCodexSettingsEffortOptions(elSetCodexModel?.value || '', effVal);
-
       codexDraftSandbox = isProj
         ? String(codexEff.project?.worktreeSandboxMode || '') || 'follow'
         : String(codexEff.global?.worktreeSandboxMode || 'workspace-write');
@@ -15080,7 +16013,11 @@
     }
     if (elBtnCodexReset && !codexSaving) {
       elBtnCodexReset.textContent = isProj ? t.codexResetProjectBtn : t.codexResetGlobalBtn;
-      elBtnCodexReset.disabled = !capOk || (isProj && !eff?.hasCodexProjectOverride && !codexDirtyByUser);
+      const hasRuntimeOverride =
+        codexEff && 'hasRuntimeOverride' in codexEff
+          ? Boolean(codexEff.hasRuntimeOverride)
+          : Boolean(codexEff?.project?.worktreeSandboxMode);
+      elBtnCodexReset.disabled = !capOk || (isProj && !hasRuntimeOverride && !codexDirtyByUser);
     }
   }
 
@@ -15103,7 +16040,11 @@
           lastCodexProbe = data;
           populateDispatchModelSelect();
           if (settingsScreenOpen) {
-            renderCodexSettingsCard(!codexDirtyByUser);
+            if (typeof renderSettingsScreen === 'function') {
+              renderSettingsScreen(false);
+            } else {
+              renderCodexSettingsCard(!codexDirtyByUser);
+            }
           }
           if (modelMenuOpen && openThreadObj && isCodexThread(openThreadObj)) {
             renderModelMenu();
@@ -15211,19 +16152,12 @@
       await syncHostConversationScope();
       const payload = buildScopePayload({
         scope: activeScope,
-        section: 'codex',
+        section: reset ? 'codex_runtime' : 'codex',
         ...(scopeKey ? { workspaceKey: scopeKey } : {}),
         reset,
       });
       if (!reset) {
         const codexCfg = {
-          defaultEngines: {
-            worktree: elSetCodexEngWorktree ? String(elSetCodexEngWorktree.value || '').trim() : '',
-            readonly: elSetCodexEngReadOnly ? String(elSetCodexEngReadOnly.value || '').trim() : '',
-            review: elSetCodexEngReview ? String(elSetCodexEngReview.value || '').trim() : '',
-          },
-          defaultModel: elSetCodexModel ? String(elSetCodexModel.value || '').trim() : '',
-          defaultReasoningEffort: elSetCodexEffort ? String(elSetCodexEffort.value || '').trim() : '',
           worktreeSandboxMode:
             activeScope === 'project' && codexDraftSandbox === 'follow'
               ? ''
@@ -15261,6 +16195,9 @@
       codexDirtyByUser = false;
       populateDispatchModelSelect();
       renderCodexSettingsCard(true);
+      if (settingsScreenOpen && typeof renderSettingsScreen === 'function') {
+        renderSettingsScreen(false);
+      }
       const nextBinaryPath = String(res.effective?.codex?.binaryPath || '').trim();
       if (reset || nextBinaryPath !== prevBinaryPath) {
         loadCodexProbe(true);
@@ -15310,20 +16247,6 @@
   if (elSetCodexBinary) {
     elSetCodexBinary.addEventListener('input', () => {
       codexDirtyByUser = true;
-    });
-  }
-  for (const sel of [elSetCodexEngWorktree, elSetCodexEngReadOnly, elSetCodexEngReview, elSetCodexEffort]) {
-    if (!sel) continue;
-    sel.addEventListener('change', () => {
-      codexDirtyByUser = true;
-      renderCodexSettingsCard(false);
-    });
-  }
-  if (elSetCodexModel) {
-    elSetCodexModel.addEventListener('change', () => {
-      codexDirtyByUser = true;
-      syncCodexSettingsEffortOptions(elSetCodexModel.value || '', '');
-      renderCodexSettingsCard(false);
     });
   }
   if (elBtnCodexSbFollow) {

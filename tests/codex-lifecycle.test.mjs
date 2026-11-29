@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,20 +20,29 @@ import {
   archiveThread,
   cancelThread,
   dispatchThread,
+  getEffectiveSettings,
   getThreadMessages,
+  isArchivableWorktreeThread,
   isCodexThreadProcessRunning,
   loadRegistry,
   loadSettings,
+  markThreadRead,
   mutateRegistry,
   normalizeKey,
   rebindCoordinator,
   saveRegistry,
   saveSettings,
+  saveSettingsWithFastResponse,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
   updateProjectMemory,
 } from '../lib/store.mjs';
+import {
+  assertCodexWorktreeAvailableForFollowUp,
+  createCodexEngineAdapter,
+} from '../lib/engines/index.mjs';
+import { getCodexEventsPath, parseCodexThreadTimeline } from '../lib/engines/codex-events.mjs';
 import { resetTranscriptCaches } from '../lib/transcript.mjs';
 import { patrolProjectScope } from '../lib/watchdog.mjs';
 
@@ -709,7 +719,8 @@ test('Issue #27 Watchdog detects Codex abnormal exit (codex_process_failed) and 
   assert.equal(patrolDead.stalledCount, 1);
   const healed = loadRegistry().threads[deadPidTid];
   assert.equal(healed.runState, 'RUN_STATE_IDLE');
-  assert.equal(healed.bucket, 'idle');
+  assert.equal(healed.bucket, 'waiting');
+  assert.equal(healed.waitingReason, 'error');
   assert.equal(healed.codex.abnormalExit, true);
 });
 
@@ -921,4 +932,676 @@ test('P1-4: rebindCoordinator baselines historical idle Codex threads to prevent
   }, { label: 'post-rebind Codex follow-up callback delivered to coord-new-2' });
   assert.equal(deliveredEntries.length, 1);
   assert.ok(deliveredEntries[0].args.includes('coord-new-2'));
+});
+
+test('Issue #30: codex.modeModels persistence, bottom runtime save isolation, section resets, and dispatch resolution precedence', async (t) => {
+  const { tempRoot, codexHome } = makeEnv(t, 'pt-codex-mode-models-');
+  const repoDir = join(tempRoot, 'mode-models-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-mm-1');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+
+  // Mock Codex CLI that ALSO responds to `debug models --bundled` while codexHome has NO models_cache.json
+  const codexLog = join(tempRoot, 'codex-invocations.jsonl');
+  const binDir = join(tempRoot, 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const mockCliJs = join(binDir, 'mock-codex-mm.mjs');
+  writeFileSync(
+    mockCliJs,
+    [
+      'import { appendFileSync } from "node:fs";',
+      'const argv = process.argv.slice(2);',
+      'if (argv[0] === "--version") { process.stdout.write("codex-cli 0.120.0\\n"); process.exit(0); }',
+      'if (argv[0] === "login" && argv[1] === "status") { process.stderr.write("Logged in\\n"); process.exit(0); }',
+      'if (argv[0] === "debug" && argv[1] === "models") {',
+      '  process.stdout.write(JSON.stringify({ models: [',
+      '    { slug: "gpt-5.4", display_name: "GPT-5.4", visibility: "list", default_reasoning_level: "xhigh", supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }, { effort: "xhigh" }], context_window: 1000000, auto_compact_token_limit: 900000 },',
+      '    { slug: "gpt-5.3-codex", display_name: "GPT-5.3 Codex", visibility: "list", default_reasoning_level: "medium", supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }, { effort: "high" }] }',
+      '  ] }));',
+      '  process.exit(0);',
+      '}',
+      `appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ argv }) + "\\n", "utf8");`,
+      'process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "sess-mm-1" }) + "\\n");',
+      'process.stdout.write(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } }) + "\\n");',
+      'process.exit(0);',
+    ].join('\n'),
+    'utf8',
+  );
+  let cliCmd = mockCliJs;
+  if (process.platform === 'win32') {
+    cliCmd = join(binDir, 'codex.cmd');
+    writeFileSync(cliCmd, `@echo off\r\n"${process.execPath}" "${mockCliJs}" %*\r\n`, 'utf8');
+  } else {
+    chmodSync(cliCmd, 0o755);
+  }
+
+  // Remove pre-seeded models_cache.json and keep config.toml ONLY to prove dispatch triggers Tier 2 bundled catalog + Tier 3 config floor
+  rmSync(join(codexHome, 'models_cache.json'), { force: true });
+  resetCodexProbeCache();
+  writeFileSync(
+    join(codexHome, 'config.toml'),
+    'model = "config-floor-model"\nmodel_reasoning_effort = "low"\n',
+    'utf8',
+  );
+
+  // 1. Save top unified settings atomically (`defaults` + `codex.defaultEngines` + `codex.modeModels` + legacy `defaultModel`)
+  const key = normalizeKey(repoDir);
+  const saveTop = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'models',
+    workspace: repoDir,
+    worktreeModel: 'pro',
+    readOnlyModel: 'flash',
+    reviewModel: 'inherit',
+    codex: {
+      defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+      modeModels: {
+        worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+        readonly: { model: '', reasoningEffort: '' },
+        review: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+      },
+      defaultModel: 'legacy-fallback-model',
+      defaultReasoningEffort: 'medium',
+    },
+  });
+  assert.equal(saveTop.ok, true);
+  assert.deepEqual(saveTop.settings.codex.modeModels, {
+    worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+    readonly: { model: '', reasoningEffort: '' },
+    review: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+  });
+
+  // 2. Save bottom Codex runtime card (binaryPath + worktreeSandboxMode ONLY) must NEVER overwrite defaultEngines or modeModels
+  const saveRuntime = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'codex',
+    workspace: repoDir,
+    codex: {
+      binaryPath: cliCmd,
+      worktreeSandboxMode: 'danger-full-access',
+    },
+  });
+  assert.equal(saveRuntime.ok, true);
+  assert.equal(saveRuntime.settings.codex.binaryPath, cliCmd);
+  assert.equal(saveRuntime.settings.codex.worktreeSandboxMode, 'danger-full-access');
+  assert.deepEqual(saveRuntime.settings.codex.defaultEngines, {
+    worktree: 'codex',
+    readonly: 'codex',
+    review: 'codex',
+  });
+  assert.deepEqual(saveRuntime.settings.codex.modeModels, {
+    worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+    readonly: { model: '', reasoningEffort: '' },
+    review: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+  });
+
+  // 3. Project override on worktree model without effort clears global effort cleanly
+  const saveProj = await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'models',
+    workspace: repoDir,
+    workspaceKey: key,
+    codex: {
+      modeModels: {
+        worktree: { model: 'gpt-5.3-codex', reasoningEffort: '' },
+      },
+    },
+  });
+  assert.equal(saveProj.ok, true);
+  const effProj = await getEffectiveSettings({ workspacePath: repoDir, workspaceKey: key });
+  assert.deepEqual(effProj.codex.modeModels.worktree, {
+    model: 'gpt-5.3-codex',
+    reasoningEffort: '',
+  });
+  assert.deepEqual(effProj.codex.modeModels.review, {
+    model: 'gpt-5.3-codex',
+    reasoningEffort: 'high',
+  });
+
+  // Clear project override for dispatch checks on global rules
+  await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'models',
+    workspace: repoDir,
+    workspaceKey: key,
+    reset: true,
+  });
+
+  // 4. Verify dispatch precedence:
+  // (a) worktree uses modeModels.worktree -> gpt-5.4 + xhigh (beating legacy defaultModel!)
+  const tWt = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'WT modeModels',
+    taskPrompt: 'Edit file',
+    threadType: 'worktree',
+    createWorktree: true,
+  });
+  assert.equal(tWt.codex.model, 'gpt-5.4');
+  assert.equal(tWt.codex.reasoningEffort, 'xhigh');
+
+  // (b) review uses modeModels.review -> gpt-5.3-codex + high
+  const tRev = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Review modeModels',
+    taskPrompt: 'Review file',
+    threadType: 'review',
+    createWorktree: false,
+  });
+  assert.equal(tRev.codex.model, 'gpt-5.3-codex');
+  assert.equal(tRev.codex.reasoningEffort, 'high');
+
+  // (c) readonly has empty modeModels.readonly -> legacy fallback defaultModel + defaultReasoningEffort
+  const tRoLegacy = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Readonly legacy fallback',
+    taskPrompt: 'Inspect',
+    threadType: 'readonly',
+    createWorktree: false,
+  });
+  assert.equal(tRoLegacy.codex.model, 'legacy-fallback-model');
+  assert.equal(tRoLegacy.codex.reasoningEffort, 'medium');
+
+  // (d) Explicit caller args override modeModels
+  const tExplicit = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Explicit override',
+    taskPrompt: 'Check explicit',
+    threadType: 'worktree',
+    createWorktree: true,
+    model: 'gpt-5.3-codex',
+    reasoningEffort: 'low',
+  });
+  assert.equal(tExplicit.codex.model, 'gpt-5.3-codex');
+  assert.equal(tExplicit.codex.reasoningEffort, 'low');
+
+  // (e) Clear legacy defaultModel -> readonly falls back to config.toml floor AND Tier 2 bundled lookup works
+  saveSettings({
+    scope: 'global',
+    section: 'models',
+    codex: {
+      defaultModel: '',
+      defaultReasoningEffort: '',
+    },
+  });
+  const tRoCfg = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Readonly config floor',
+    taskPrompt: 'Check config',
+    threadType: 'readonly',
+    createWorktree: false,
+  });
+  assert.equal(tRoCfg.codex.model, 'config-floor-model');
+  assert.equal(tRoCfg.codex.reasoningEffort, 'low');
+
+  // (f) Explicit Tier 2 bundled model without effort picks bundled model's default_reasoning_level (override config.toml only when config.toml has no effort; with config effort present keeps config effort, so remove config effort briefly)
+  writeFileSync(join(codexHome, 'config.toml'), '', 'utf8');
+  const tBundledEffort = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Bundled default effort check',
+    taskPrompt: 'Check bundled catalog',
+    threadType: 'readonly',
+    createWorktree: false,
+    model: 'gpt-5.4',
+  });
+  assert.equal(tBundledEffort.codex.model, 'gpt-5.4');
+  assert.equal(tBundledEffort.codex.reasoningEffort, 'xhigh', 'Dispatch must resolve default_reasoning_level from Tier 2 debug models --bundled when cache & config lack it');
+
+  // 5. Reset section="codex_runtime" preserves defaultEngines & modeModels while resetting binaryPath & worktreeSandboxMode;
+  //    Reset section="models" resets defaults + defaultEngines + modeModels while preserving binaryPath & worktreeSandboxMode!
+  const resetRt = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'codex_runtime',
+    workspace: repoDir,
+    reset: true,
+  });
+  assert.equal(resetRt.ok, true);
+  assert.equal(resetRt.settings.codex.binaryPath, '');
+  assert.equal(resetRt.settings.codex.worktreeSandboxMode, 'workspace-write');
+  assert.equal(resetRt.settings.codex.defaultEngines.worktree, 'codex');
+  assert.deepEqual(resetRt.settings.codex.modeModels.worktree, { model: 'gpt-5.4', reasoningEffort: 'xhigh' });
+
+  saveSettings({
+    scope: 'global',
+    codex: { binaryPath: cliCmd, worktreeSandboxMode: 'danger-full-access' },
+  });
+  const resetModels = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'models',
+    workspace: repoDir,
+    reset: true,
+  });
+  assert.equal(resetModels.ok, true);
+  assert.equal(resetModels.settings.defaults.worktreeModel, 'inherit');
+  assert.equal(resetModels.settings.codex.defaultEngines.worktree, 'antigravity');
+  assert.deepEqual(resetModels.settings.codex.modeModels.worktree, { model: '', reasoningEffort: '' });
+  assert.equal(resetModels.settings.codex.binaryPath, cliCmd, 'Resetting section="models" must preserve Codex binaryPath');
+  assert.equal(resetModels.settings.codex.worktreeSandboxMode, 'danger-full-access', 'Resetting section="models" must preserve Codex sandbox policy');
+
+  // 6. [P1-1] Legacy project override (defaultModel/defaultReasoningEffort without modeModels) overrides new global modeModels,
+  //    and project section="models" reset cleanly reverts inheritance to global modeModels!
+  await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'models',
+    workspace: repoDir,
+    codex: {
+      defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+      modeModels: {
+        worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+      },
+      defaultModel: '',
+      defaultReasoningEffort: '',
+    },
+  });
+  await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'codex',
+    workspace: repoDir,
+    workspaceKey: key,
+    codex: {
+      defaultModel: 'gpt-5.3-codex',
+      defaultReasoningEffort: 'low',
+    },
+  });
+
+  const effLegacyProj = await getEffectiveSettings({ workspacePath: repoDir, workspaceKey: key });
+  assert.deepEqual(
+    effLegacyProj.codex.modeModels.worktree,
+    { model: 'gpt-5.3-codex', reasoningEffort: 'low' },
+    'P1-1: Legacy project defaultModel/defaultReasoningEffort must override new global modeModels',
+  );
+
+  const tLegacyProjDispatch = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'P1-1 legacy project override dispatch',
+    taskPrompt: 'Check legacy project override wins over global modeModels',
+    threadType: 'worktree',
+    createWorktree: true,
+  });
+  assert.equal(tLegacyProjDispatch.codex.model, 'gpt-5.3-codex');
+  assert.equal(tLegacyProjDispatch.codex.reasoningEffort, 'low');
+
+  const resetLegacyProj = await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'models',
+    workspace: repoDir,
+    workspaceKey: key,
+    reset: true,
+  });
+  assert.equal(resetLegacyProj.ok, true);
+  assert.deepEqual(
+    resetLegacyProj.effective.codex.modeModels.worktree,
+    { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+    'P1-1: Project models reset must restore inheritance of global modeModels',
+  );
+
+  const tAfterResetDispatch = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'P1-1 post-reset inherits global modeModels',
+    taskPrompt: 'Check reset inheritance',
+    threadType: 'worktree',
+    createWorktree: true,
+  });
+  assert.equal(tAfterResetDispatch.codex.model, 'gpt-5.4');
+  assert.equal(tAfterResetDispatch.codex.reasoningEffort, 'xhigh');
+});
+
+test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed with worktree_removed and zero spawn while readonly succeeds', async (t) => {
+  const { tempRoot } = makeEnv(t, 'pt-codex-g4-');
+  const repoDir = join(tempRoot, 'g4-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-g4');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+  const codexLog = join(tempRoot, 'codex-invocations.jsonl');
+  const mockCodexBin = writeMockCodexCli(tempRoot, codexLog);
+
+  const settings = loadSettings();
+  settings.codex.binaryPath = mockCodexBin;
+  saveSettings(settings);
+
+  const wtThread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    title: 'G4 isolated worktree thread',
+    taskPrompt: 'Implement fix in worktree',
+    createWorktree: true,
+    threadType: 'worktree',
+    engine: 'codex',
+  });
+  await waitFor(() => {
+    const cur = loadRegistry().threads[wtThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.sessionId ? cur : null;
+  }, { label: 'wtThread turn 1 completed' });
+
+  const callsBeforeDelete = readAgentApiLog(codexLog).length;
+  // Simulate pruned / cleaned worktree folder on disk
+  execFileSync('git', ['worktree', 'remove', '--force', wtThread.worktreePath], { cwd: repoDir });
+  assert.equal(existsSync(wtThread.worktreePath), false);
+
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: wtThread.displayId,
+        workspacePath: repoDir,
+        coordinatorId: 'coord-g4',
+        requireScope: true,
+        message: 'Try editing deleted worktree',
+      }),
+    (err) => err?.code === 'worktree_removed' && /Worktree/.test(err.message),
+  );
+  assert.equal(
+    readAgentApiLog(codexLog).length,
+    callsBeforeDelete,
+    'Removed worktree follow-up must fail-closed before spawning Codex in repoRoot',
+  );
+
+  // Direct adapter call even when passed workDir: repoDir must also reject fail-closed
+  const adapter = createCodexEngineAdapter();
+  const latestWt = loadRegistry().threads[wtThread.threadId];
+  await assert.rejects(
+    () =>
+      adapter.sendMessage({
+        thread: latestWt,
+        deliveredText: 'Force write to repoDir',
+        workDir: repoDir,
+        settingsCodex: { binaryPath: mockCodexBin },
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+  assert.equal(readAgentApiLog(codexLog).length, callsBeforeDelete);
+
+  // Non-regression: readonly thread without worktreePath continues follow-up normally
+  const roThread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    title: 'G4 readonly thread',
+    taskPrompt: 'Inspect repo safely',
+    createWorktree: false,
+    threadType: 'readonly',
+    engine: 'codex',
+  });
+  await waitFor(() => {
+    const cur = loadRegistry().threads[roThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.sessionId ? cur : null;
+  }, { label: 'readonly turn 1 completed' });
+
+  await sendThreadMessage({
+    threadId: roThread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    requireScope: true,
+    message: 'Follow up readonly check',
+  });
+  await waitFor(() => {
+    const cur = loadRegistry().threads[roThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.turnSeq === 2 ? cur : null;
+  }, { label: 'readonly turn 2 completed' });
+
+  // P0-1 extra security guards:
+  // (a) Empty fake directory without .git at old worktree path must be rejected
+  mkdirSync(wtThread.worktreePath, { recursive: true });
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: wtThread.displayId,
+        workspacePath: repoDir,
+        coordinatorId: 'coord-g4',
+        requireScope: true,
+        message: 'Fake empty dir attempt',
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+  rmSync(wtThread.worktreePath, { recursive: true, force: true });
+
+  // (b) Symlink / Win32 Junction pointing to repoRoot must be rejected fail-closed
+  const junctionWt = join(tempRoot, 'junction-wt');
+  let reparseCreated = false;
+  try {
+    symlinkSync(repoDir, junctionWt, process.platform === 'win32' ? 'junction' : 'dir');
+    reparseCreated = true;
+  } catch {
+    reparseCreated = false;
+  }
+  if (reparseCreated) {
+    assert.throws(
+      () =>
+        assertCodexWorktreeAvailableForFollowUp({
+          threadType: 'worktree',
+          worktreePath: junctionWt,
+          repoRoot: repoDir,
+        }),
+      (err) => err?.code === 'worktree_removed',
+    );
+  }
+
+  // (c) Path overlapping/inside repoRoot with drive/case variance must be rejected even with .git
+  const nestedWt = join(repoDir, 'nested-fake-wt');
+  mkdirSync(join(nestedWt, '.git'), { recursive: true });
+  const caseVariedRepo =
+    process.platform === 'win32' && /^[A-Za-z]:/.test(repoDir)
+      ? `${repoDir[0].toLowerCase()}${repoDir.slice(1)}`
+      : repoDir;
+  assert.throws(
+    () =>
+      assertCodexWorktreeAvailableForFollowUp({
+        threadType: 'worktree',
+        worktreePath: nestedWt,
+        repoRoot: caseVariedRepo,
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+  assert.throws(
+    () =>
+      assertCodexWorktreeAvailableForFollowUp({
+        threadType: 'worktree',
+        worktreePath: repoDir,
+        repoRoot: caseVariedRepo,
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+  const dotDotPrefixWt = join(repoDir, '..worktree');
+  mkdirSync(join(dotDotPrefixWt, '.git'), { recursive: true });
+  assert.throws(
+    () =>
+      assertCodexWorktreeAvailableForFollowUp({
+        threadType: 'worktree',
+        worktreePath: dotDotPrefixWt,
+        repoRoot: caseVariedRepo,
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+
+  // (d) Archived Antigravity thread whose worktree was cleaned must NOT be blocked by Codex worktree guard
+  const agyRemovedWt = join(tempRoot, 'agy-cleaned-wt');
+  mutateRegistry((reg) => {
+    reg.threads['pt-agy-arch-hist'] = {
+      threadId: 'pt-agy-arch-hist',
+      localId: 'thr-901',
+      displayId: 'thr-901',
+      projectSeq: 901,
+      workspaceKey: normalizeKey(repoDir),
+      workspacePath: repoDir,
+      repoRoot: repoDir,
+      coordinatorId: 'coord-g4',
+      engine: 'antigravity',
+      conversationId: 'conv-agy-arch-hist',
+      threadType: 'worktree',
+      worktreePath: agyRemovedWt,
+      branch: 'thread/thr-901-archived',
+      archived: true,
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'archived',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  const agyFollowRes = await sendThreadMessage({
+    threadId: 'thr-901',
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    requireScope: true,
+    message: 'Remind me what decision we made in this archived thread?',
+  });
+  assert.equal(agyFollowRes.ok, true);
+  assert.ok(readAgentApiLog(agentApiLog).some((e) => JSON.stringify(e.args).includes('conv-agy-arch-hist')));
+});
+
+test('Issue #31 G2/G3/G5/G8: turn-1 crash without sessionId surfaces redacted stderr + waiting/error bucket, retries via exec, clears on success, and stamps ptTimestamp', async (t) => {
+  const { tempRoot } = makeEnv(t, 'pt-codex-g2358-');
+  const repoDir = join(tempRoot, 'g2358-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-g2358');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+  const codexLog = join(tempRoot, 'codex-retry-invocations.jsonl');
+
+  const customJs = join(tempRoot, 'mock-codex-g2358.mjs');
+  writeFileSync(
+    customJs,
+    `import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+const argv = process.argv.slice(2);
+if (argv[0] === '--version') { process.stdout.write('codex-cli 0.173.0\\n'); process.exit(0); }
+if (argv[0] === 'login' && argv[1] === 'status') { process.stderr.write('Logged in using ChatGPT\\n'); process.exit(0); }
+let promptText = '';
+process.stdin.setEncoding('utf8');
+for await (const c of process.stdin) promptText += c;
+let out = '';
+for (let i = 0; i < argv.length; i++) if (argv[i] === '-o') out = argv[i + 1];
+appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ argv, promptText }) + '\\n', 'utf8');
+
+if (!promptText.includes('[RETRY_OK]')) {
+  process.stderr.write('Fatal CLI crash before thread.started\\nBearer sk-proj-crashToken99999\\n');
+  process.exit(3);
+}
+const emit = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+emit({ type: 'thread.started', thread_id: '019cf002-retry-7bbb-cccc-1234567890ab' });
+emit({ type: 'turn.started' });
+await new Promise((r) => setTimeout(r, 1100));
+const msg = 'Recovered cleanly via fresh codex exec.\\n\\n### 线程总结\\n- 首轮早退已重试恢复。';
+emit({ type: 'item.completed', item: { id: 'msg-ok', type: 'agent_message', text: msg } });
+emit({ type: 'turn.completed', usage: { input_tokens: 100, output_tokens: 20 } });
+if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, msg, 'utf8'); }
+`,
+    'utf8',
+  );
+  let customBin;
+  if (process.platform === 'win32') {
+    customBin = join(tempRoot, 'mock-codex-g2358.cmd');
+    writeFileSync(customBin, `@echo off\r\n"${process.execPath}" "${customJs}" %*\r\n`, 'utf8');
+  } else {
+    customBin = join(tempRoot, 'mock-codex-g2358.sh');
+    writeFileSync(customBin, `#!/bin/sh\nexec "${process.execPath}" "${customJs}" "$@"\n`, 'utf8');
+    chmodSync(customBin, 0o755);
+  }
+
+  const settings = loadSettings();
+  settings.codex.binaryPath = customBin;
+  saveSettings(settings);
+
+  const longInitialTask =
+    '## 背景\n' +
+    'long memory padding '.repeat(450) +
+    '\n## 任务指令\nInitial prompt fails before thread.started and must survive retry truncation.';
+  const thread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+    title: 'Turn-1 early failure + retry',
+    taskPrompt: longInitialTask,
+    createWorktree: true,
+    threadType: 'worktree',
+    engine: 'codex',
+  });
+
+  // G2 + G5: crashed turn 1 -> idle, waiting/error bucket, non-archivable, redacted stderr tail
+  const crashed = await waitFor(() => {
+    const cur = loadRegistry().threads[thread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.abnormalExit ? cur : null;
+  }, { label: 'turn 1 early crash recorded' });
+
+  assert.equal(crashed.codex.sessionId, '');
+  assert.equal(crashed.bucket, 'waiting');
+  assert.equal(crashed.waitingReason, 'error');
+  assert.equal(crashed.codex.lastError.includes('sk-proj-crashToken99999'), false);
+  assert.match(crashed.codex.lastError, /\[redacted\]/);
+  assert.match(crashed.codex.lastError, /Fatal CLI crash before thread\.started/);
+  assert.equal(isArchivableWorktreeThread(crashed), false);
+
+  // Even marking read must NOT demote an errored thread into green idle (G5)
+  const afterRead = await markThreadRead({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+  });
+  assert.equal(afterRead.bucket, 'waiting');
+  assert.equal(afterRead.waitingReason, 'error');
+
+  // Timeline shows redacted error item
+  const tlCrashed = parseCodexThreadTimeline(crashed, [], {
+    overrideEventsPath: getCodexEventsPath(crashed),
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.ok(tlCrashed.items.some((it) => it.kind === 'error' && /Fatal CLI crash/.test(it.text)));
+
+  // G3: Retry follow-up with model change when sessionId is empty degrades cleanly to `codex exec`
+  await sendThreadMessage({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+    requireScope: true,
+    model: 'gpt-5.4-mini',
+    reasoningEffort: 'high',
+    message: '[RETRY_OK] Retry using gpt-5.4-mini',
+  });
+
+  const recovered = await waitFor(() => {
+    const cur = loadRegistry().threads[thread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.turnSeq === 2 && !cur.codex?.abnormalExit
+      ? cur
+      : null;
+  }, { label: 'turn 2 retry recovered cleanly' });
+
+  assert.equal(recovered.codex.sessionId, '019cf002-retry-7bbb-cccc-1234567890ab');
+  assert.equal(recovered.codex.abnormalExit, false);
+  assert.equal(recovered.codex.lastError, '');
+
+  const calls = readAgentApiLog(codexLog);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].argv[0], 'exec');
+  assert.notEqual(calls[1].argv[1], 'resume', 'Retry without sessionId must use fresh codex exec, not resume');
+  assert.ok(calls[1].argv.includes('gpt-5.4-mini'));
+  assert.ok(calls[1].argv.includes('model_reasoning_effort="high"'));
+  assert.match(calls[1].promptText, /## 任务指令\nInitial prompt fails before thread\.started/);
+
+  // P1-3: syncThreads() after recovery must keep lastError empty and summary free of error prefix
+  await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+    requireScope: true,
+  });
+  const afterSync = loadRegistry().threads[thread.threadId];
+  assert.equal(afterSync.codex.lastError, '');
+  assert.equal(afterSync.codex.abnormalExit, false);
+  assert.equal(String(afterSync.lastSummary || '').startsWith('[Codex 异常退出]'), false);
+
+  // G8: Relay stamped ptTimestamp on real spawned stdout events >= 1s apart
+  const evFile = getCodexEventsPath(recovered);
+  const rawLines = readFileSync(evFile, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  const threadStarted2 = rawLines.find((e) => e.type === 'thread.started');
+  const turnCompleted2 = rawLines.find((e) => e.type === 'turn.completed');
+  assert.ok(threadStarted2?.ptTimestamp, 'Relay must stamp ptTimestamp on thread.started');
+  assert.ok(turnCompleted2?.ptTimestamp, 'Relay must stamp ptTimestamp on turn.completed');
+  assert.ok(Date.parse(turnCompleted2.ptTimestamp) - Date.parse(threadStarted2.ptTimestamp) >= 900);
 });

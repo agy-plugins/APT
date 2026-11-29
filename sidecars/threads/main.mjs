@@ -408,6 +408,7 @@ async function handleThreadSend(data = {}) {
       ok: false,
       action: 'send',
       error: err.message,
+      ...(err?.code ? { errorCode: err.code } : {}),
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };

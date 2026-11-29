@@ -1,14 +1,25 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { redactPotentialSecrets } from '../lib/engines/codex-client.mjs';
 import {
+  extractCodexDuration,
   extractCodexThreadCompletion,
   getCodexEventsCacheStats,
   loadCodexEvents,
+  parseCodexDurationTurns,
   parseCodexThreadTimeline,
   peekCodexLiveActivity,
+  readCodexTurnStderrTail,
   resetCodexEventsCache,
   setCodexEventsCacheLimitsForTest,
 } from '../lib/engines/codex-events.mjs';
@@ -312,4 +323,278 @@ test('P1-3 & P2-1: codex-events accumulates multi-turn usage without double-coun
   const act = peekCodexLiveActivity('thr-sec', { overrideEventsPath: eventsPath, compactLimit: 30000 });
   assert.equal(act.lastError.includes('sk-live-secret123456'), false);
   assert.match(act.lastError, /\[redacted\]/);
+});
+
+test('Issue #31 G2/G6/G7/G8: redacted stderr tail + symlink guard, safe multi-file diffs, head+tail command output, and ptTimestamp durations', (t) => {
+  const root = makeTempDir(t, 'pt-codex-g2678-');
+  const runDir = join(root, 'codex-run');
+  const worktreeDir = join(root, 'wt');
+  const outsideFile = join(root, 'outside-secret.log');
+  mkdirSync(runDir, { recursive: true });
+  mkdirSync(join(worktreeDir, 'src'), { recursive: true });
+  writeFileSync(join(worktreeDir, 'src', 'a.mjs'), 'export const a = 1;\n', 'utf8');
+  writeFileSync(join(worktreeDir, 'src', 'b.mjs'), 'export const b = 2;\n', 'utf8');
+  writeFileSync(outsideFile, 'OUTSIDE_SECRET=should_never_be_read\n', 'utf8');
+
+  // Turn 1 stderr with noise prefix > 2KB, secret token, and U+00B7 middle dot
+  const stderrPath1 = join(runDir, 'turn-001.stderr.log');
+  const filler = 'debug line padding before error\n'.repeat(80);
+  writeFileSync(
+    stderrPath1,
+    `${filler}Trace step\u00b7detail\nFatal error: OPENAI_API_KEY=sk-proj-secretValue987654\nTraceback end line\n`,
+    'utf8',
+  );
+  const tail1 = readCodexTurnStderrTail('thr-g', 1, {
+    overrideEventsPath: join(runDir, 'events.jsonl'),
+    maxBytes: 2048,
+  });
+  assert.ok(tail1.length <= 2048);
+  assert.equal(tail1.includes('sk-proj-secretValue987654'), false);
+  assert.equal(tail1.includes('\u00b7'), false);
+  assert.match(tail1, /OPENAI_API_KEY=\[redacted\]/);
+  assert.match(tail1, /Traceback end line/);
+
+  // Turn 2 symlink stderr must fail closed cleanly (return empty string)
+  const symlinkStderrPath = join(runDir, 'turn-002.stderr.log');
+  let symlinkCreated = false;
+  try {
+    symlinkSync(outsideFile, symlinkStderrPath, 'file');
+    symlinkCreated = true;
+  } catch {
+    symlinkCreated = false;
+  }
+  if (symlinkCreated) {
+    const tailSymlink = readCodexTurnStderrTail('thr-g', 2, {
+      overrideEventsPath: join(runDir, 'events.jsonl'),
+    });
+    assert.equal(tailSymlink, '', 'Symlink stderr file must be rejected fail-closed');
+  }
+
+  // Events timeline covering G6 multi-file + traversal + diff, G7 head+tail cmd, G8 ptTimestamp, G2 stderr exit
+  const longCmdOut =
+    'HEAD_LINE_1\nHEAD_LINE_2\n' +
+    'middle output padding line 1234567890\n'.repeat(70) +
+    'TAIL_ASSERTION_FAILED: expected 42 received 0\n';
+  const diffSample = '@@ -1,2 +1,2 @@\n-const x = 1;\n+const x = 2;\n';
+
+  const eventsPath = join(runDir, 'events.jsonl');
+  writeFileSync(
+    eventsPath,
+    [
+      JSON.stringify({
+        type: 'pt.turn_input',
+        turn: 1,
+        text: 'Inspect trace diff and error tail',
+        isBrief: false,
+        createdAt: '2026-11-29T02:00:00.000Z',
+      }),
+      JSON.stringify({
+        type: 'thread.started',
+        thread_id: '0199a213-g2678-1',
+        ptTimestamp: '2026-11-29T02:00:01.000Z',
+      }),
+      JSON.stringify({
+        type: 'turn.started',
+        ptTimestamp: '2026-11-29T02:00:02.000Z',
+      }),
+      JSON.stringify({
+        type: 'item.completed',
+        ptTimestamp: '2026-11-29T02:00:14.000Z',
+        item: {
+          id: 'r-g8',
+          type: 'reasoning',
+          text: 'Comparing file_change and command_execution behavior.',
+        },
+      }),
+      JSON.stringify({
+        type: 'item.completed',
+        ptTimestamp: '2026-11-29T02:00:18.000Z',
+        item: {
+          id: 'fc-g6',
+          type: 'file_change',
+          changes: [
+            { kind: 'update', path: 'src/a.mjs', diff: diffSample },
+            { kind: 'update', path: 'src/b.mjs' },
+            { kind: 'update', path: '../outside-secret.log' },
+          ],
+          status: 'completed',
+        },
+      }),
+      JSON.stringify({
+        type: 'item.completed',
+        ptTimestamp: '2026-11-29T02:00:25.000Z',
+        item: {
+          id: 'cmd-g7',
+          type: 'command_execution',
+          command: 'node --test tests/failing.test.mjs --verbose',
+          aggregated_output: longCmdOut,
+          exit_code: 2,
+          status: 'failed',
+        },
+      }),
+      JSON.stringify({
+        type: 'pt.turn_exit',
+        turn: 1,
+        exitCode: 1,
+        signal: '',
+        endedAt: '2026-11-29T02:00:26.000Z',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const mockThread = {
+    threadId: 'thr-g',
+    worktreePath: worktreeDir,
+    codex: { sessionId: '0199a213-g2678-1' },
+  };
+  const tl = parseCodexThreadTimeline(mockThread, [], { overrideEventsPath: eventsPath });
+
+  // G8 trace + thought duration accuracy via ptTimestamp
+  const trace = tl.items.find((it) => it.kind === 'trace');
+  assert.ok(trace);
+  assert.ok(trace.durationSec >= 20, `Expected trace duration >= 20s, got ${trace.durationSec}`);
+  const thought = trace.entries.find((en) => en.kind === 'thought');
+  assert.ok(thought);
+  assert.equal(thought.durationSec, 12);
+
+  // G6 multi-file safe file:/// URIs + traversal blocked + diffPreview
+  const editCall = trace.calls.find((c) => c.name === 'file_change');
+  assert.ok(editCall);
+  assert.equal(editCall.files.length, 3);
+  assert.ok(editCall.files[0].fileUri.startsWith('file:///'));
+  assert.ok(editCall.files[1].fileUri.startsWith('file:///'));
+  assert.equal(editCall.files[2].fileUri, '', 'Relative .. traversal must never emit file:/// link');
+  assert.match(editCall.diffPreview, /\+const x = 2;/);
+
+  // G7 head+tail output preservation + exitCode
+  const cmdCall = trace.calls.find((c) => c.name === 'command_execution');
+  assert.ok(cmdCall);
+  assert.equal(cmdCall.exitCode, 2);
+  assert.match(cmdCall.outputPreview, /HEAD_LINE_1/);
+  assert.match(cmdCall.outputPreview, /omitted \d+ chars/);
+  assert.match(cmdCall.outputPreview, /TAIL_ASSERTION_FAILED/);
+
+  // G2 stderr tail surfaced in timeline error & summary
+  const errItem = tl.items.find((it) => it.kind === 'error');
+  assert.ok(errItem);
+  assert.match(errItem.text, /OPENAI_API_KEY=\[redacted\]/);
+  assert.match(errItem.text, /Traceback end line/);
+  assert.match(tl.reduced.lastError, /Traceback end line/);
+  assert.match(tl.reduced.lastSummary, /Codex 异常退出/);
+
+  // G8 parseCodexDurationTurns + extractCodexDuration honor ptTimestamp & historical fallback
+  const dur = extractCodexDuration(mockThread, {
+    overrideEventsPath: eventsPath,
+    isRunning: false,
+  });
+  assert.ok(dur.totalMs >= 25000, `Expected turn totalMs >= 25000, got ${dur.totalMs}`);
+
+  // Historical log fallback (no intermediate timestamps between pt.turn_input and pt.turn_exit)
+  const histPath = join(root, 'historical-events.jsonl');
+  writeFileSync(
+    histPath,
+    [
+      JSON.stringify({
+        type: 'pt.turn_input',
+        turn: 1,
+        text: 'Legacy run without intermediate timestamps',
+        createdAt: '2026-11-29T03:00:00.000Z',
+      }),
+      JSON.stringify({
+        type: 'item.completed',
+        item: { id: 'r-old', type: 'reasoning', text: 'Legacy reasoning step' },
+      }),
+      JSON.stringify({
+        type: 'turn.completed',
+        usage: { input_tokens: 10, output_tokens: 5 },
+      }),
+      JSON.stringify({
+        type: 'pt.turn_exit',
+        turn: 1,
+        exitCode: 0,
+        endedAt: '2026-11-29T03:00:19.000Z',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const histTl = parseCodexThreadTimeline(mockThread, [], { overrideEventsPath: histPath });
+  const histTrace = histTl.items.find((it) => it.kind === 'trace');
+  assert.ok(histTrace);
+  assert.equal(histTrace.durationSec, 19);
+  assert.equal(histTrace.entries.find((e) => e.kind === 'thought')?.durationSec, 19);
+  const histParsed = parseCodexDurationTurns(loadCodexEvents(mockThread, { overrideEventsPath: histPath }).events);
+  assert.equal(histParsed.turns.length, 1);
+  assert.ok(histParsed.turns[0].lastNonUserMs > histParsed.turns[0].startMs);
+});
+
+test('Issue #31 P1-1/P1-2/P1-3/P2-1/P2-2: sessionId regex guard, multiline ANTIGRAVITY_CSRF_TOKEN/*_TOKEN redaction, command detail cap, per-turn lastError reset, and fail-closed fileUri', (t) => {
+  const root = makeTempDir(t, 'pt-codex-review-fixes-');
+
+  // P1-2: multiline preservation + ANTIGRAVITY_CSRF_TOKEN & *_TOKEN / *_SECRET redaction + zero U+00B7
+  const rawMultiline = [
+    'Line 1\u00b7with middle dot',
+    'ANTIGRAVITY_CSRF_TOKEN=csrf-secret-value-123',
+    'CUSTOM_DEPLOY_TOKEN="my-deploy-tok"',
+    'APP_WEBHOOK_SECRET: webhook_sec_987',
+    'DB_PASSWORD=p@ssw0rd! max_tokens=1000',
+  ].join('\n');
+  const redacted = redactPotentialSecrets(rawMultiline);
+  assert.equal(redacted.includes('\u00b7'), false);
+  assert.equal(redacted.split('\n').length, 5, 'redactPotentialSecrets must preserve all line breaks');
+  assert.equal(redacted.includes('csrf-secret-value-123'), false);
+  assert.equal(redacted.includes('my-deploy-tok'), false);
+  assert.equal(redacted.includes('webhook_sec_987'), false);
+  assert.equal(redacted.includes('p@ssw0rd!'), false);
+  assert.match(redacted, /ANTIGRAVITY_CSRF_TOKEN=\[redacted\]/);
+  assert.match(redacted, /CUSTOM_DEPLOY_TOKEN=\[redacted\]/);
+  assert.match(redacted, /APP_WEBHOOK_SECRET:\[redacted\]/);
+  assert.match(redacted, /max_tokens=1000/, 'Benign plural token count parameter must not be over-redacted');
+
+  // P1-1, P1-3, P2-1, P2-2 in event stream reduction
+  const eventsPath = join(root, 'review-fixes.jsonl');
+  const hugeCmd = `echo ANTIGRAVITY_CSRF_TOKEN=leak-cmd-secret && ` + 'x'.repeat(3200) + ' && echo END_CMD';
+  writeFileSync(
+    eventsPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1 fails', createdAt: '2026-11-29T04:00:00.000Z' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '0199-bad && calc.exe' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '../escape' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'fc-nobase', type: 'file_change', changes: [{ kind: 'update', path: '/etc/passwd' }], status: 'completed' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'cmd-huge', type: 'command_execution', command: hugeCmd, aggregated_output: 'ok', exit_code: 0, status: 'completed' } }),
+      JSON.stringify({ type: 'turn.failed', error: { message: 'Turn 1 crashed with CUSTOM_ACCESS_TOKEN=secret111' } }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2 succeeds', createdAt: '2026-11-29T04:01:00.000Z' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '0199a213-valid-session-99' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'msg-t2', type: 'agent_message', text: 'Recovered ok' } }),
+      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  // Thread without workDir context & tainted initial sessionId
+  const tl = parseCodexThreadTimeline(
+    { threadId: 'thr-p1p2', codex: { sessionId: 'tainted;rm -rf /' } },
+    [],
+    { overrideEventsPath: eventsPath, runState: 'RUN_STATE_IDLE' },
+  );
+
+  // P1-1: tainted initial sessionId & injected thread.started skipped; valid sessionId accepted
+  assert.equal(tl.reduced.codexSessionId, '0199a213-valid-session-99');
+
+  // P1-3: new successful turn resets reduced.lastError so stale turn-1 error does not leak
+  assert.equal(tl.reduced.lastError, '');
+
+  // P2-2: file_change without baseWorkDir must NOT build file:/// URI even for absolute paths
+  const turn1Trace = tl.items.find((it) => it.kind === 'trace');
+  assert.ok(turn1Trace);
+  const fc = turn1Trace.calls.find((c) => c.name === 'file_change');
+  assert.equal(fc.fileUri, '');
+  assert.equal(fc.files[0].fileUri, '');
+
+  // P2-1: oversized command detail truncated <= 2400 chars and redacted
+  const cmdCall = turn1Trace.calls.find((c) => c.name === 'command_execution');
+  assert.ok(cmdCall.detail.length <= 2400);
+  assert.equal(cmdCall.detail.includes('leak-cmd-secret'), false);
+  assert.match(cmdCall.detail, /ANTIGRAVITY_CSRF_TOKEN=\[redacted\]/);
+  assert.match(cmdCall.detail, /END_CMD/);
 });
