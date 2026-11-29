@@ -5098,6 +5098,12 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   flex-shrink: 0;
   min-width: 0;
 }
+.settings-body::after {
+  content: "";
+  display: block;
+  height: 12px;
+  flex-shrink: 0;
+}
 .settings-body .pt-card {
   margin-bottom: 0;
 }
@@ -5449,10 +5455,15 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 9px 10px;
+  padding: 10px 11px;
+  overflow: visible;
   border-radius: var(--pt-r-md);
   background: var(--pt-surface-2);
   border: 1px solid var(--pt-line);
+}
+.update-detail-box > * {
+  flex-shrink: 0;
+  min-width: 0;
 }
 .update-meta-row {
   display: flex;
@@ -5482,6 +5493,7 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   height: 18px;
+  max-width: 100%;
   padding: 0 6px;
   border-radius: var(--pt-r-pill);
   font-family: var(--pt-mono);
@@ -5491,6 +5503,8 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   color: var(--pt-fg-2);
   border: 1px solid var(--pt-line);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .update-pill.accent {
   background: var(--pt-accent-soft);
@@ -5531,7 +5545,10 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
 
 .update-checked-meta {
   font-size: 11px;
+  line-height: 1.5;
+  padding-bottom: 1px;
   color: var(--pt-dim);
+  word-break: break-word;
 }
 
 .update-dirty-warn {
@@ -6778,7 +6795,7 @@ button.row-act.act-legacy-split:disabled {
   align-items: center;
 }
 .codex-card {
-  margin-bottom: 14px;
+  min-width: 0;
 }
 .codex-hdr-right {
   display: flex;

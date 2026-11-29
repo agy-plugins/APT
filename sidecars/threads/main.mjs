@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +99,7 @@ const driftMonitor = createDriftMonitor({
 });
 const STARTED_VERSION = driftMonitor.startedVersion;
 const STARTED_AT = new Date().toISOString();
+const BOOT_TOKEN = randomUUID();
 let startedGitSha = '';
 let appliedPluginUpdate = null;
 
@@ -137,6 +139,7 @@ function buildServerInfo(opts = {}) {
     diskVersion: drift.diskVersion || applied?.currentVersion || drift.startedVersion,
     startedGitSha,
     startedAt: STARTED_AT,
+    bootToken: BOOT_TOKEN,
     apiRevision: SERVER_API_REVISION,
     capabilities: SERVER_CAPABILITIES,
     versionDrifted,
@@ -157,6 +160,37 @@ function buildStaticHeaders() {
   };
 }
 
+function escapeHtmlAttr(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function buildClientBootMetaPayload() {
+  return {
+    startedVersion: STARTED_VERSION,
+    startedGitSha,
+    apiRevision: SERVER_API_REVISION,
+    bootToken: BOOT_TOKEN,
+  };
+}
+
+function renderIndexHtml() {
+  const rawHtml = readStaticAsset('index.html', '<!doctype html><title>Project Threads</title>');
+  const bootJson = JSON.stringify(buildClientBootMetaPayload());
+  const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
+  if (/<\/head>/i.test(rawHtml)) {
+    return rawHtml.replace(/<\/head>/i, `  ${metaTag}\n</head>`);
+  }
+  if (/<head[^>]*>/i.test(rawHtml)) {
+    return rawHtml.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
+  }
+  return `${metaTag}\n${rawHtml}`;
+}
+
 function readStaticAsset(filename, fallback = '') {
   const target = join(HERE, filename);
   if (!existsSync(target)) return fallback;
@@ -174,7 +208,7 @@ function registerDualApi(basePath, handler) {
 }
 
 app.page('/', () =>
-  new Response(readStaticAsset('index.html', '<!doctype html><title>Project Threads</title>'), {
+  new Response(renderIndexHtml(), {
     contentType: 'text/html; charset=utf-8',
     headers: buildStaticHeaders(),
   }),
@@ -987,13 +1021,13 @@ async function handleUpdateStatus(data = {}) {
       backgroundRefresh: parseBool(data.bg, true),
       pluginDir: PLUGIN_ROOT,
     });
-    return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+    return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo({ force: true }) };
   } catch (err) {
     return {
       ok: false,
       error: err.message,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   }
 }
@@ -1007,13 +1041,13 @@ async function handleUpdateCheck(data = {}) {
       persistChannel: parseBool(data.persistChannel, true),
       pluginDir: PLUGIN_ROOT,
     });
-    return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+    return { ...status, locale: resolveAppLocale(), serverInfo: buildServerInfo({ force: true }) };
   } catch (err) {
     return {
       ok: false,
       error: err.message,
       locale: resolveAppLocale(),
-      serverInfo: buildServerInfo(),
+      serverInfo: buildServerInfo({ force: true }),
     };
   }
 }
