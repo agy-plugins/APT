@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.3.0--rc.2-38BDF8?style=flat-square" alt="Version v1.3.0-rc.2" />
+    <img src="https://img.shields.io/badge/version-v1.3.0-38BDF8?style=flat-square" alt="Version v1.3.0" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -92,7 +92,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### 開發版 / 先行版渠道（`dev`）
 
-乾淨的 Git 安裝可直接於 Sidecar **設定 → 版本與更新** 中切換 **`stable`** / **`dev`** 體驗先行版（如 **`v1.3.0-rc.2`**），亦可使用命令列：
+乾淨的 Git 安裝可直接於 Sidecar **設定 → 版本與更新** 中切換 **`stable`** / **`dev`**，亦可使用命令列：
 
 ```bash
 # 直接複製 dev 分支

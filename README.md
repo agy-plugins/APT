@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.3.0--rc.2-38BDF8?style=flat-square" alt="Version v1.3.0-rc.2" />
+    <img src="https://img.shields.io/badge/version-v1.3.0-38BDF8?style=flat-square" alt="Version v1.3.0" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -92,7 +92,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### Development & Pre-Release Channel (`dev`)
 
-You can switch between **`stable`** and **`dev`** inside Sidecar **Settings → Version & Updates** (for clean Git installs) to test pre-releases such as **`v1.3.0-rc.2`**, or use Git directly:
+You can switch between **`stable`** and **`dev`** inside Sidecar **Settings → Version & Updates** (for clean Git installs), or use Git directly:
 
 ```bash
 # Clone dev branch directly
