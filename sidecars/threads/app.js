@@ -2677,6 +2677,8 @@
   const wdBusyThreadIds = new Set();
   let dispatchEngineOverride = ''; // '' (follow mode default) | 'antigravity' | 'codex'
   let lastCodexProbe = null;
+  let codexProbeLoadedAt = 0;
+  let codexProbeReqSeq = 0;
   let codexProbeLoading = false;
   let codexProbeInFlight = null;
   let codexSaving = false;
@@ -9237,7 +9239,7 @@
   function setDispatchEngine(nextEngine) {
     dispatchEngineOverride = nextEngine === 'codex' ? 'codex' : 'antigravity';
     populateDispatchModelSelect();
-    if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+    if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function') {
       loadCodexProbe(false);
     }
   }
@@ -10045,7 +10047,7 @@
           : getSavedCodexModePair(kind, settingsScope);
       setSettingsGroupsForKind(kind, []);
       populateSettingsCodexModelPair(kind, settingsScope, targetPair);
-      if (typeof loadCodexProbe === 'function' && typeof lastCodexProbe !== 'undefined' && !lastCodexProbe) {
+      if (typeof loadCodexProbe === 'function') {
         loadCodexProbe(false);
       }
     } else {
@@ -13857,7 +13859,7 @@
       populateDispatchModelSelect();
       loadSelectableModels(false);
       loadSettingsData();
-      if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
+      if (supportsCodexEngine() && typeof loadCodexProbe === 'function') {
         loadCodexProbe(false);
       }
       document.getElementById('f-title').focus();
@@ -14672,6 +14674,13 @@
         }
         if (res.probe && typeof lastCodexProbe !== 'undefined') {
           lastCodexProbe = res.probe;
+          if (typeof codexProbeLoadedAt !== 'undefined') {
+            const probeHealthy =
+              res.probe.ok !== false &&
+              !res.probe.probeError &&
+              !res.probe.loginStatus?.error;
+            codexProbeLoadedAt = probeHealthy ? Date.now() : 0;
+          }
         }
         if (!res.npmAvailable) {
           ctx.busy = false;
@@ -14693,6 +14702,9 @@
         closePtModal(true);
         if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(true);
         if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
+        if (!res.probe && typeof loadCodexProbe === 'function') {
+          loadCodexProbe(true);
+        }
         if (res.staleConfiguredPath && typeof L().codexInstallStalePathWarn === 'function') {
           flashToast(L().codexInstallStalePathWarn(res.staleConfiguredPath), 'warn', 5200);
         } else {
@@ -16023,7 +16035,50 @@
 
   async function loadCodexProbe(forceRefresh = false) {
     if (!supportsCodexEngine()) return null;
+    const isHealthyProbeData = (p) =>
+      Boolean(
+        p &&
+          typeof p === 'object' &&
+          'installed' in p &&
+          p.ok !== false &&
+          !p.probeError &&
+          !p.loginStatus?.error,
+      );
+    const syncCodexProbeUi = () => {
+      if (typeof populateDispatchModelSelect === 'function') {
+        populateDispatchModelSelect();
+      }
+      if (settingsScreenOpen) {
+        if (typeof renderSettingsScreen === 'function') {
+          renderSettingsScreen(false);
+        } else if (typeof renderCodexSettingsCard === 'function') {
+          renderCodexSettingsCard(!codexDirtyByUser);
+        }
+      }
+      if (
+        modelMenuOpen &&
+        openThreadObj &&
+        typeof isCodexThread === 'function' &&
+        isCodexThread(openThreadObj) &&
+        typeof renderModelMenu === 'function'
+      ) {
+        renderModelMenu();
+      }
+    };
+    const cacheTtlMs = 60_000;
+    const loadedAt = typeof codexProbeLoadedAt !== 'undefined' ? Number(codexProbeLoadedAt) || 0 : 0;
+    if (
+      !forceRefresh &&
+      isHealthyProbeData(lastCodexProbe) &&
+      loadedAt > 0 &&
+      Date.now() - loadedAt < cacheTtlMs
+    ) {
+      syncCodexProbeUi();
+      return lastCodexProbe;
+    }
     if (codexProbeInFlight && !forceRefresh) return codexProbeInFlight;
+    const seq = typeof codexProbeReqSeq !== 'undefined' ? ++codexProbeReqSeq : 0;
+    const isLatestReq = () => typeof codexProbeReqSeq === 'undefined' || seq === codexProbeReqSeq;
     codexProbeLoading = true;
     const req = (async () => {
       try {
@@ -16034,27 +16089,25 @@
           { method: 'GET' },
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
+        if (!isLatestReq()) {
+          return lastCodexProbe || data;
+        }
         if (data?.locale) applyLocale(data.locale);
         inspectServerInfo(data, { expectServerInfo: false });
         if (data && typeof data === 'object' && 'installed' in data) {
           lastCodexProbe = data;
-          populateDispatchModelSelect();
-          if (settingsScreenOpen) {
-            if (typeof renderSettingsScreen === 'function') {
-              renderSettingsScreen(false);
-            } else {
-              renderCodexSettingsCard(!codexDirtyByUser);
-            }
+          if (typeof codexProbeLoadedAt !== 'undefined') {
+            codexProbeLoadedAt = isHealthyProbeData(data) ? Date.now() : 0;
           }
-          if (modelMenuOpen && openThreadObj && isCodexThread(openThreadObj)) {
-            renderModelMenu();
-          }
+          syncCodexProbeUi();
         }
         return data;
       } catch {
         return null;
       } finally {
-        codexProbeLoading = false;
+        if (isLatestReq()) {
+          codexProbeLoading = false;
+        }
         if (codexProbeInFlight === req) {
           codexProbeInFlight = null;
         }
@@ -16200,6 +16253,9 @@
       }
       const nextBinaryPath = String(res.effective?.codex?.binaryPath || '').trim();
       if (reset || nextBinaryPath !== prevBinaryPath) {
+        if (typeof codexProbeLoadedAt !== 'undefined') {
+          codexProbeLoadedAt = 0;
+        }
         loadCodexProbe(true);
       }
       flashCodexToast(
