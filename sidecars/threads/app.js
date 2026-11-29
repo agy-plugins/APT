@@ -2954,6 +2954,10 @@
     if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
       closePtModal(true);
     }
+    if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+    if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
+    if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+    if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     clearToast();
     return true;
   }
@@ -2989,6 +2993,10 @@
         if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
           closePtModal(true);
         }
+        if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+        if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
+        if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+        if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         clearToast({ onlyTone: 'err' });
       } else if (openThreadId && lastRenderedItems === null && !threadRefreshInFlight) {
         Promise.resolve().then(() => {
@@ -9588,6 +9596,9 @@
         },
         meta.codexKey,
       );
+      if (settingsScope === 'project' && pair.model && !pair.reasoningEffort) {
+        displayModelText = `${displayModelText} - ${t.codexEffortFollowConfig}`;
+      }
     }
     const probe = typeof lastCodexProbe !== 'undefined' ? lastCodexProbe : null;
     const src = String(probe?.modelsSource || '').trim();
@@ -9665,7 +9676,7 @@
     const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
     const levels = getSupportedCodexEffortsForSlug(selectedModel, fallbackSlug, cleanDesired);
     let autoLabel = t.codexEffortFollowConfig;
-    if (scope === 'project') {
+    if (scope === 'project' && !String(selectedModel || '').trim()) {
       const globalEffLabel = globalPair?.reasoningEffort
         ? formatCodexEffortDisplay(globalPair.reasoningEffort)
         : t.codexEffortFollowConfig;
@@ -13210,9 +13221,23 @@
         settingsNeedsRefresh = true;
       }
       if (mustRefreshSettingsNow) {
+        const crossProjectSwitch = Boolean(
+          scopeChanged ||
+            (loadedSettingsData?.scopeKey &&
+              nextScopeKey &&
+              nextScopeKey !== String(loadedSettingsData.scopeKey || '')),
+        );
+        if (crossProjectSwitch) {
+          if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+          if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
+          if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+          if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
+        }
         if (coordChanged) loadedSettingsData = null;
         loadSettingsData({
-          syncInputs: settingsScreenOpen && !settingsDirtyByUser && !isSettingsDraftDirty(),
+          syncInputs:
+            settingsScreenOpen &&
+            (crossProjectSwitch || (!settingsDirtyByUser && !isSettingsDraftDirty())),
         });
       } else if (
         settingsNeedsRefresh &&

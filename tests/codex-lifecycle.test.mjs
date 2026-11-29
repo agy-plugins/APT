@@ -1175,5 +1175,74 @@ test('Issue #30: codex.modeModels persistence, bottom runtime save isolation, se
   assert.deepEqual(resetModels.settings.codex.modeModels.worktree, { model: '', reasoningEffort: '' });
   assert.equal(resetModels.settings.codex.binaryPath, cliCmd, 'Resetting section="models" must preserve Codex binaryPath');
   assert.equal(resetModels.settings.codex.worktreeSandboxMode, 'danger-full-access', 'Resetting section="models" must preserve Codex sandbox policy');
+
+  // 6. [P1-1] Legacy project override (defaultModel/defaultReasoningEffort without modeModels) overrides new global modeModels,
+  //    and project section="models" reset cleanly reverts inheritance to global modeModels!
+  await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'models',
+    workspace: repoDir,
+    codex: {
+      defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+      modeModels: {
+        worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+      },
+      defaultModel: '',
+      defaultReasoningEffort: '',
+    },
+  });
+  await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'codex',
+    workspace: repoDir,
+    workspaceKey: key,
+    codex: {
+      defaultModel: 'gpt-5.3-codex',
+      defaultReasoningEffort: 'low',
+    },
+  });
+
+  const effLegacyProj = await getEffectiveSettings({ workspacePath: repoDir, workspaceKey: key });
+  assert.deepEqual(
+    effLegacyProj.codex.modeModels.worktree,
+    { model: 'gpt-5.3-codex', reasoningEffort: 'low' },
+    'P1-1: Legacy project defaultModel/defaultReasoningEffort must override new global modeModels',
+  );
+
+  const tLegacyProjDispatch = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'P1-1 legacy project override dispatch',
+    taskPrompt: 'Check legacy project override wins over global modeModels',
+    threadType: 'worktree',
+    createWorktree: true,
+  });
+  assert.equal(tLegacyProjDispatch.codex.model, 'gpt-5.3-codex');
+  assert.equal(tLegacyProjDispatch.codex.reasoningEffort, 'low');
+
+  const resetLegacyProj = await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'models',
+    workspace: repoDir,
+    workspaceKey: key,
+    reset: true,
+  });
+  assert.equal(resetLegacyProj.ok, true);
+  assert.deepEqual(
+    resetLegacyProj.effective.codex.modeModels.worktree,
+    { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+    'P1-1: Project models reset must restore inheritance of global modeModels',
+  );
+
+  const tAfterResetDispatch = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'P1-1 post-reset inherits global modeModels',
+    taskPrompt: 'Check reset inheritance',
+    threadType: 'worktree',
+    createWorktree: true,
+  });
+  assert.equal(tAfterResetDispatch.codex.model, 'gpt-5.4');
+  assert.equal(tAfterResetDispatch.codex.reasoningEffort, 'xhigh');
 });
 

@@ -1668,7 +1668,7 @@ test('Issue #30: Unified Settings Card links [Engine]+[Model]+[Effort], atomic s
   assert.equal(posted[1].payload.section, 'codex_runtime');
   assert.equal(posted[1].payload.reset, true);
 
-  // 8. Project scope renders Follow Global options for Engine + Model + Effort cleanly
+  // 8. Project scope renders Follow Global options when inheriting global model, and switches to model default when explicit model is selected (P2-1)
   probeReply = {
     ...probeReply,
     models: [
@@ -1678,14 +1678,191 @@ test('Issue #30: Unified Settings Card links [Engine]+[Model]+[Effort], atomic s
         defaultReasoningLevel: 'medium',
         supportedReasoningLevels: [{ effort: 'minimal' }, { effort: 'low' }, { effort: 'medium' }, { effort: 'high' }],
       },
+      {
+        slug: 'gpt-5.4',
+        displayName: 'GPT-5.4',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }],
+      },
     ],
   };
   await ctx.ui.loadCodexProbe(true);
+  ctx.ui.setLocale('zh-CN');
   ctx.ui.setScope('project');
   ctx.ui.renderSettingsScreen(true);
   assert.equal(getEl('set-worktree-engine').value, '');
   assert.ok(getEl('set-worktree-engine').options[0].textContent.includes('Codex CLI'));
   assert.equal(getEl('set-worktree-model').value, '');
   assert.ok(getEl('set-worktree-model').options[0].textContent.includes('GPT-5.3 Codex'));
+  assert.ok(
+    getEl('set-worktree-tier').options[0].textContent.includes('跟随全局'),
+    'P2-1: Empty project model (following global) must show Follow Global on empty effort option',
+  );
+
+  // Explicit project model override must switch empty effort option to model default (Auto), NOT Follow Global
+  getEl('set-worktree-model').value = 'gpt-5.4';
+  ctx.ui.onSettingsRowModelChange('worktree');
+  assert.equal(getEl('set-worktree-tier').value, '');
+  assert.equal(
+    getEl('set-worktree-tier').options[0].textContent,
+    '自动（按模型默认）',
+    'P2-1: Explicit project Codex model override must use model-default label on empty effort option',
+  );
+  assert.ok(
+    getEl('desc-set-worktree').textContent.includes('自动（按模型默认）'),
+    'P2-1: Row hint for explicit project model + empty effort must reflect model default rather than global effort',
+  );
+});
+
+test('Issue #30 P2-2: resetScopeOnWorkspaceChange and cross-project resetScopeOnConversationChange clear project settings drafts & dirty flags without affecting intra-project switches', () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const setStart = appJs.indexOf('function getCurrentEffectiveSettings(');
+  const setEnd = appJs.indexOf('async function loadSettingsData(', setStart);
+  assert.notEqual(setStart, -1);
+  assert.notEqual(setEnd, -1);
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeFakeElement(id));
+    return elements.get(id);
+  };
+  const ctx = {
+    Date,
+    Math,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    Promise,
+    document: { getElementById: getEl, activeElement: null },
+    esc: (s) => String(s || ''),
+  };
+
+  vm.runInNewContext(
+    `
+    let workspace = '/repo-a';
+    let scopeEpoch = 0;
+    let lastSnapScopeEpoch = 0;
+    let hostProjectId = 'p-a';
+    let manualPopoutConvId = '';
+    let lastBoardKey = 'k';
+    let archivedFilterMode = 'all';
+    const syncArchivedFilterBar = () => {};
+    let lastHasGitRepo = true;
+    const threadOpenState = new Map();
+    const expandedCustomDecisionIds = new Set();
+    const decisionCustomDrafts = new Map();
+    const decisionImeComposingIds = new Set();
+    let deferredDecisionsList = null;
+    let lastDecisionsRenderKey = '';
+    const expandedUserMsgIds = new Set();
+    const openTraceIds = new Set();
+    const closedLiveTraceIds = new Set();
+    const openSubDetailIds = new Set();
+    const pendingModelByThread = new Map();
+    let cachedArchivedThreads = [];
+    let cachedArchivedScopeKey = '';
+    let cachedArchivedDigest = '';
+    let cachedArchivedLoaded = false;
+    let lastArchivedRenderKey = '';
+    let lastLibWtRenderKey = '';
+    const cancelingThreadIds = new Set();
+    const resetSlashComposerState = () => {};
+    let openThreadId = '';
+    const closeThreadDrawer = () => {};
+    let activeModalCtx = null;
+    const closePtModal = () => {};
+    const clearToast = () => {};
+    let eventHostConvId = '';
+    let lastSdkConvId = '';
+    let lastHostConvId = 'conv-a';
+    const getHostConvId = () => 'conv-a';
+    const readRawSidecarConvId = () => '';
+    let lastSnap = {
+      coordinator: { conversationId: 'conv-coord-a' },
+      threads: [{ conversationId: 'conv-worker-a' }],
+    };
+    let lastRenderedItems = [];
+    let threadRefreshInFlight = false;
+    const refreshOpenThread = () => {};
+
+    let settingsDirtyByUser = false;
+    let wdDirtyByUser = false;
+    let codexDirtyByUser = false;
+    let settingsScope = 'project';
+    let settingsScreenOpen = true;
+    let loadedSettingsData = null;
+    let activeScopeKey = '/repo-a';
+    let dispatchThreadMode = 'worktree';
+    let selectableModels = [];
+    let settingsWorktreeGroups = [];
+    let settingsReadOnlyGroups = [];
+    let settingsReviewGroups = [];
+    let dispatchModelGroups = [];
+    const L = () => ({ settingsInheritOption: 'Inherit', settingsInheritShort: 'Inherit' });
+    const getModelByIdFromCatalog = () => null;
+    const formatModelDisplay = (s) => String(s || '');
+    const sanitizeModelDisplayText = (s) => String(s || '');
+    const buildModelFamilyGroups = () => [];
+    const resolveModelFamilySelection = (_v, g) => ({ groups: g, groupKey: '', group: null, value: '' });
+
+    ${appJs.slice(setStart, setEnd)}
+    ${extractBalancedFn(appJs, 'resetScopeOnWorkspaceChange')}
+    ${extractBalancedFn(appJs, 'resetScopeOnConversationChange')}
+
+    this.api = {
+      markDirty: () => {
+        settingsDirtyByUser = true;
+        wdDirtyByUser = true;
+        codexDirtyByUser = true;
+        getSettingsRowDraft('project', 'worktree').engine = 'codex';
+        getSettingsRowDraft('project', 'worktree').codexModel = 'gpt-5.4';
+        getSettingsRowDraft('global', 'worktree').codexModel = 'gpt-5.3-codex';
+      },
+      getState: () => ({
+        settingsDirtyByUser,
+        wdDirtyByUser,
+        codexDirtyByUser,
+        projDraftModel: getSettingsRowDraft('project', 'worktree').codexModel,
+        globalDraftModel: getSettingsRowDraft('global', 'worktree').codexModel,
+      }),
+      setWorkspace: (w) => { workspace = w; },
+      resetScopeOnWorkspaceChange,
+      resetScopeOnConversationChange,
+    };
+    `,
+    ctx,
+  );
+
+  // 1. Workspace change clears all settings dirty flags & project row drafts while preserving global drafts
+  ctx.api.markDirty();
+  assert.equal(ctx.api.resetScopeOnWorkspaceChange('/repo-b'), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.api.getState())), {
+    settingsDirtyByUser: false,
+    wdDirtyByUser: false,
+    codexDirtyByUser: false,
+    projDraftModel: null,
+    globalDraftModel: 'gpt-5.3-codex',
+  });
+
+  // 2. Intra-project conversation switch (belongsToCurrentBoard=true) without workspace preserves project drafts
+  ctx.api.setWorkspace('');
+  ctx.api.markDirty();
+  ctx.api.resetScopeOnConversationChange('conv-worker-a');
+  assert.equal(ctx.api.getState().settingsDirtyByUser, true);
+  assert.equal(ctx.api.getState().projDraftModel, 'gpt-5.4');
+
+  // 3. Cross-project conversation switch (belongsToCurrentBoard=false) clears dirty flags & project drafts
+  ctx.api.resetScopeOnConversationChange('conv-other-project');
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.api.getState())), {
+    settingsDirtyByUser: false,
+    wdDirtyByUser: false,
+    codexDirtyByUser: false,
+    projDraftModel: null,
+    globalDraftModel: 'gpt-5.3-codex',
+  });
 });
 
