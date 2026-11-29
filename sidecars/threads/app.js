@@ -270,6 +270,7 @@
       waking: 'Waking background thread…',
       thinkingOnly: 'Thinking',
       thinkingLive: 'Thinking…',
+      taskResultFallbackTitle: 'Background task finished',
       traceSummary: (total, parts) =>
         `${total} step${total === 1 ? '' : 's'} (${parts.join(' / ')})`,
       traceCat: {
@@ -802,6 +803,7 @@
       waking: '正在唤醒后台线程…',
       thinkingOnly: '思考过程',
       thinkingLive: '正在思考…',
+      taskResultFallbackTitle: '后台任务已完成',
       traceSummary: (total, parts) => `已执行 ${total} 步（${parts.join(' / ')}）`,
       traceCat: {
         read: '读取',
@@ -1337,6 +1339,7 @@
       waking: '正在喚醒背景執行緒…',
       thinkingOnly: '思考過程',
       thinkingLive: '正在思考…',
+      taskResultFallbackTitle: '背景任務已完成',
       traceSummary: (total, parts) => `已執行 ${total} 步（${parts.join(' / ')}）`,
       traceCat: {
         read: '讀取',
@@ -3925,8 +3928,14 @@
   function localizeActiveTraceHeader(raw) {
     const norm = normalizeActivityText(raw);
     if (!norm) return '';
-    if (curLocale !== 'en' && norm.startsWith('Running ')) {
-      return `${L().traceVerb.runningCmd} ${norm.slice(8)}`;
+    if (norm.startsWith('Running ')) {
+      const rest = norm.slice(8).trim();
+      const deduped = rest.replace(/^(?:running|run)\s+/i, '').trim() || rest;
+      const normalizedRest = deduped === rest ? rest : lowerFirst(deduped);
+      if (curLocale !== 'en') {
+        return `${L().traceVerb.runningCmd} ${normalizedRest}`;
+      }
+      return `Running ${normalizedRest}`;
     }
     return norm;
   }
@@ -7987,7 +7996,7 @@
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || Boolean(openThreadObj.hasPendingBgTask)),
     );
 
-    elChatStream.innerHTML = items
+    const renderedHtml = items
       .map((it, idx) => {
         if (it.kind === 'task_brief') {
           const rawTask = it.taskText || '';
@@ -8042,15 +8051,19 @@
         }
 
         if (it.kind === 'task_result') {
+          const rawTitle = String(it.title || '').trim();
+          const rawOutput = String(it.output || '').trim();
+          if (!rawTitle && !rawOutput) return '';
+          const bannerTitle = rawTitle || t.taskResultFallbackTitle;
           const detId = `banner-${it.id}`;
           const isOpen = openSubDetailIds.has(detId) ? ' open' : '';
           return `
             <details class="task-banner" data-det-id="${esc(detId)}"${isOpen}>
               <summary>
-                <span>${esc(it.title || '')}</span>
+                <span>${esc(bannerTitle)}</span>
                 <span class="trace-chev">${ICONS.chevronRight}</span>
               </summary>
-              ${it.output ? `<pre>${esc(it.output)}</pre>` : ''}
+              ${rawOutput ? `<pre>${esc(it.output)}</pre>` : ''}
             </details>
           `;
         }
@@ -8096,10 +8109,28 @@
             }
           }
 
+          let liveHeaderText = '';
+          if (isLiveTail) {
+            const toolEntries =
+              Array.isArray(it.calls) && it.calls.length > 0
+                ? it.calls
+                : Array.isArray(it.entries)
+                  ? it.entries.filter((e) => e && e.kind === 'tool')
+                  : [];
+            const hasRunningTool = toolEntries.some((e) => Boolean(e && e.running));
+            const allToolsDone =
+              toolEntries.length > 0 &&
+              !hasRunningTool &&
+              toolEntries.every((e) => Boolean(e && e.done));
+            liveHeaderText = allToolsDone
+              ? localizeActiveTraceHeader(it.lastFocus) || t.thinkingLive
+              : localizeActiveTraceHeader(it.activeHeader) ||
+                localizeActiveTraceHeader(it.lastFocus) ||
+                t.thinkingLive;
+          }
+
           const summaryInner = isLiveTail
-            ? `<span class="animate-shimmer-text">${esc(
-                localizeActiveTraceHeader(it.activeHeader) || t.thinkingLive,
-              )}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`
+            ? `<span class="animate-shimmer-text">${esc(liveHeaderText)}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`
             : `<span>${esc(t.workedFor(fmtWorkedDuration(durSec)))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`;
 
           return `
@@ -8138,6 +8169,12 @@
         return '';
       })
       .join('');
+
+    if (!renderedHtml.trim()) {
+      elChatStream.innerHTML = `<div class="empty">${esc(t.emptyChat)}</div>`;
+      return;
+    }
+    elChatStream.innerHTML = renderedHtml;
 
     bindStreamInteractiveElements(elChatStream);
 

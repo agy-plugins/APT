@@ -854,6 +854,8 @@ button.row-act.away:hover:not(:disabled) {
   border-bottom: 1px solid var(--pt-line);
   background: color-mix(in srgb, var(--pt-surface-1) 88%, var(--pt-bg));
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 .thread-toast-bar[hidden] {
   display: none;
@@ -2478,15 +2480,24 @@ select option {
 .chat-stream,
 #thread-screen .chat-stream {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   padding: 16px 20px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
+.chat-stream > *,
+#thread-screen .chat-stream > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
 
 /* Task Brief Card */
 .brief-card {
+  flex-shrink: 0;
+  min-width: 0;
   background: var(--pt-surface-1);
   border: 1px solid var(--pt-line);
   border-radius: var(--pt-r-lg);
@@ -2549,9 +2560,11 @@ select option {
   cursor: pointer;
   user-select: none;
   list-style: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
+  width: fit-content;
+  max-width: 100%;
   color: var(--pt-fg-2);
 }
 .brief-ctx summary::-webkit-details-marker {
@@ -2581,6 +2594,8 @@ select option {
 .user-wrap {
   align-self: flex-end;
   max-width: min(88%, 580px);
+  min-width: 0;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2595,7 +2610,9 @@ select option {
   color: var(--pt-fg);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   width: 100%;
+  min-width: 0;
 }
 .msg-user.clamped {
   max-height: 180px;
@@ -2629,6 +2646,9 @@ select option {
 
 /* Background Task Completion Banner (.task-banner, exact Native Chat match) */
 .task-banner {
+  flex-shrink: 0;
+  min-width: 0;
+  min-height: fit-content;
   border: 1px solid color-mix(in srgb, var(--pt-accent) 28%, var(--pt-line));
   border-radius: 8px;
   background: color-mix(in srgb, var(--pt-surface-1) 80%, transparent);
@@ -2640,6 +2660,7 @@ select option {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
   font-size: 13px;
   line-height: 1.4;
   color: var(--pt-sub);
@@ -2681,6 +2702,8 @@ select option {
 
 /* Native update_steps Checklist Card (.steps-card) */
 .steps-card {
+  flex-shrink: 0;
+  min-width: 0;
   border: 1px solid var(--pt-line);
   border-radius: 10px;
   background: color-mix(in srgb, var(--pt-surface-1) 55%, transparent);
@@ -2693,9 +2716,15 @@ select option {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   font-size: 13px;
   line-height: 1.4;
   color: var(--pt-fg-2);
+}
+.steps-row > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .steps-row.active,
 .steps-row.in_progress {
@@ -2759,7 +2788,9 @@ select option {
 /* Native "Worked for Xm Ys ›" & Live Expanded Step Tree (.trace-box) */
 .trace-box {
   font-size: 13px;
-  margin: -2px 0;
+  margin: 0;
+  flex-shrink: 0;
+  min-width: 0;
 }
 .trace-box > summary {
   padding: 3px 6px;
@@ -2768,11 +2799,12 @@ select option {
   cursor: pointer;
   color: var(--pt-sub);
   font-size: 13px;
-  line-height: 1.42;
+  line-height: 1.45;
   user-select: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
+  width: fit-content;
   max-width: 100%;
   list-style: none;
   transition: background-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
@@ -2818,6 +2850,11 @@ select option {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+}
+.trace-body > * {
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .trace-body .file-pill {
@@ -2831,6 +2868,7 @@ select option {
 .trace-step {
   font-size: 12.5px;
   color: var(--pt-sub);
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -2839,12 +2877,13 @@ select option {
   cursor: pointer;
   user-select: none;
   list-style: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
+  width: fit-content;
   max-width: 100%;
   font-size: 12.5px;
-  line-height: 1.42;
+  line-height: 1.55;
   color: var(--pt-sub);
   border-radius: var(--pt-r-xs);
   padding: 1.5px 5px;
@@ -2873,8 +2912,14 @@ select option {
   align-items: center;
   gap: 5px;
   font-size: 12.5px;
-  line-height: 1.42;
+  line-height: 1.55;
   color: var(--pt-sub);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.trace-step-line > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2886,6 +2931,8 @@ select option {
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .trace-thought > .trace-think {
   margin: 4px 0 3px 2px;
@@ -2905,6 +2952,9 @@ select option {
   color: var(--pt-fg-2);
   white-space: pre-wrap;
   word-break: break-all;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
   max-height: 165px;
   overflow-y: auto;
 }
@@ -2914,19 +2964,27 @@ select option {
 .msg-turn {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .msg-progress {
   font-size: var(--pt-text-xs);
   color: var(--pt-sub);
-  line-height: 1.5;
+  line-height: 1.58;
+  flex-shrink: 0;
+  min-width: 0;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .msg-assistant {
   font-size: 13.5px;
   line-height: 1.62;
   color: var(--pt-fg);
+  min-width: 0;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .msg-assistant > *:first-child {
   margin-top: 0;
@@ -2987,6 +3045,8 @@ select option {
   border: 0;
   border-radius: 4px;
   padding: 1.5px 5.5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Native clickable file:/// reference pill (soft blue) */
@@ -3085,6 +3145,8 @@ select option {
   border-radius: var(--pt-r-md);
   overflow: hidden;
   background: var(--pt-surface-1);
+  max-width: 100%;
+  min-width: 0;
 }
 .code-hdr {
   display: flex;
@@ -3117,6 +3179,11 @@ select option {
 .code-block pre {
   margin: 0;
   padding: 10px 12px;
+  max-width: 100%;
+  min-width: 0;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
   overflow-x: auto;
   background: transparent;
 }
@@ -3139,6 +3206,8 @@ select option {
 }
 .msg-assistant table {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border-collapse: collapse;
   margin: 8px 0;
   font-size: var(--pt-text-xs);
@@ -3158,6 +3227,8 @@ select option {
 }
 
 .msg-err {
+  flex-shrink: 0;
+  min-width: 0;
   background: var(--pt-danger-soft);
   border: 1px solid color-mix(in srgb, var(--pt-danger) 36%, transparent);
   color: var(--pt-danger);
@@ -3165,9 +3236,13 @@ select option {
   padding: 8px 12px;
   font-size: var(--pt-text-xs);
   white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .thread-load-err {
+  flex-shrink: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -3210,10 +3285,16 @@ select option {
 
 /* Shimmer Skeleton Placeholders */
 .skel-wrap {
+  flex-shrink: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 4px 0;
+}
+.skel-wrap > * {
+  flex-shrink: 0;
+  min-width: 0;
 }
 .shimmer-skeleton {
   position: relative;
@@ -3830,6 +3911,19 @@ button.send-circle.running-stop.is-canceling:disabled {
 @media (max-width: 420px) {
   :root { --pt-pad-x: 14px; }
 }
+@media (max-width: 360px) {
+  .thread-toast-bar {
+    padding: 6px 12px;
+  }
+  .chat-stream,
+  #thread-screen .chat-stream {
+    padding: 14px 14px 14px;
+  }
+  .composer-wrap,
+  #thread-screen .composer-wrap {
+    padding: 6px 14px 12px;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -4081,11 +4175,17 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
 
 .settings-body {
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   padding: 12px var(--pt-inline) 32px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.settings-body > * {
+  flex-shrink: 0;
+  min-width: 0;
 }
 .settings-body .pt-card {
   margin-bottom: 0;
