@@ -119,7 +119,7 @@ function loadBoardDriftUiHarness({ locale = 'zh-CN' } = {}) {
   const apiEnd = appJs.indexOf('// ---------- Rich Markdown', apiStart);
   const updStart = appJs.indexOf('// ---------- Plugin Version & Update Checker ----------');
   const updEnd = appJs.indexOf('function openPluginUpdateModal(', updStart);
-  const bindStart = appJs.indexOf('if (elBoardDriftPill) {');
+  const bindStart = appJs.indexOf('const boardDriftDomInit = getBoardDriftDom();');
   const bindEnd = appJs.indexOf('// ---------- Boot & Reactive Polling ----------', bindStart);
 
   assert.notEqual(constStart, -1);
@@ -353,9 +353,15 @@ test('Issue #18: createDriftMonitor detects same-version core module changes, ma
   // 4. Backward clock jump (e.g. NTP adjustment) bypasses throttle rather than getting stuck on stale cache
   clock = 500;
   writeFileSync(join(pluginDir, 'lib/transcript.mjs'), '// updated after backward clock jump\n', 'utf8');
+  writeFileSync(join(pluginDir, 'lib/memory.mjs'), '// updated memory module\n', 'utf8');
+  writeFileSync(join(pluginDir, 'scripts/run-hook.cmd'), '@echo off\nREM updated hook\n', 'utf8');
+  writeFileSync(join(pluginDir, 'scripts/run-hook.sh'), '#!/usr/bin/env sh\n# updated hook\n', 'utf8');
   const rBackwardClock = monitor.check();
   assert.equal(rBackwardClock.drifted, true);
   assert.ok(rBackwardClock.changedFiles.includes('lib/transcript.mjs'));
+  assert.ok(rBackwardClock.changedFiles.includes('lib/memory.mjs'));
+  assert.ok(rBackwardClock.changedFiles.includes('scripts/run-hook.cmd'));
+  assert.ok(rBackwardClock.changedFiles.includes('scripts/run-hook.sh'));
   assert.notEqual(rBackwardClock.diskFingerprint, rVer.diskFingerprint);
 });
 
@@ -643,7 +649,7 @@ test('Issue #18: Board header drift banner & compact pill render immediately, su
   assert.equal(getEl('btn-board-drift-pill').hidden, false, 'Collapsed pill must NOT pop open on stale_backend reason transition');
   assert.equal(getEl('board-drift-banner').hidden, true);
 
-  // 10. One-click update applied version marks .is-applied on board banner
+  // 10. One-click update applied version (including same-commit branch switch via serverInfo.appliedUpdate) marks .is-applied & Reload required badge
   api.inspectServerInfo(
     {
       threads: [],
@@ -652,16 +658,30 @@ test('Issue #18: Board header drift banner & compact pill render immediately, su
         diskVersion: '1.2.0-rc.1',
         apiRevision: api.EXPECTED_SERVER_API_REVISION,
         capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
-        versionDrifted: false,
+        versionDrifted: true,
+        driftReason: 'applied_update',
+        changedFiles: [],
         diskFingerprint: 'fp-clean-2',
+        appliedUpdate: {
+          currentVersion: '1.3.0',
+          previousBranch: 'main',
+          currentBranch: 'dev',
+        },
       },
     },
     { fromState: true },
   );
-  api.setAppliedVersion('1.3.0');
+  assert.equal(api.getState().pluginUpdateAppliedVersion, '1.3.0');
   assert.equal(getEl('board-drift-banner').hidden, false);
   assert.equal(getEl('board-drift-banner').classList.contains('is-applied'), true);
   assert.match(getEl('board-drift-title').textContent, /v1\.3\.0/);
+  assert.match(getEl('board-drift-desc').textContent, /main -> dev/);
+  api.setSettingsOpen(true);
+  api.renderUpdateCard();
+  assert.equal(getEl('update-status-badge').textContent, '需重新載入');
+  assert.equal(getEl('update-status-badge').className, 'update-badge warn');
+  assert.equal(getEl('update-reload-banner').hidden, false);
+  assert.match(getEl('update-reload-banner').textContent, /v1\.3\.0/);
 });
 
 test('Issue #18: mcp/server.mjs detects disk drift and attaches deduplicated one-time reload notice per snapshot fingerprint', async (t) => {

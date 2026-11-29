@@ -383,7 +383,9 @@
           ? `Updated to v${appliedVer} — reload required`
           : mismatch?.kind === 'stale_backend'
             ? 'Sidecar backend outdated — reload required'
-            : 'Plugin files updated — reload required',
+            : mismatch?.reason === 'applied_update'
+              ? 'Plugin update applied — reload required'
+              : 'Plugin files updated — reload required',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -392,6 +394,9 @@
           mismatch.startedVersion !== mismatch.diskVersion
         ) {
           parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        if (mismatch?.appliedBranchTransition) {
+          parts.push(`branch: ${mismatch.appliedBranchTransition}`);
         }
         const files = Array.isArray(mismatch?.changedFiles)
           ? mismatch.changedFiles.filter(Boolean)
@@ -1028,7 +1033,9 @@
           ? `已更新至 v${appliedVer}，请重载插件以生效`
           : mismatch?.kind === 'stale_backend'
             ? '侧边栏后端版本滞后，请重载插件'
-            : '检测到插件版本漂移，请重载以生效',
+            : mismatch?.reason === 'applied_update'
+              ? '已应用插件更新，请重载以生效'
+              : '检测到插件版本漂移，请重载以生效',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -1037,6 +1044,9 @@
           mismatch.startedVersion !== mismatch.diskVersion
         ) {
           parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        if (mismatch?.appliedBranchTransition) {
+          parts.push(`分支 ${mismatch.appliedBranchTransition}`);
         }
         const files = Array.isArray(mismatch?.changedFiles)
           ? mismatch.changedFiles.filter(Boolean)
@@ -1673,7 +1683,9 @@
           ? `已更新至 v${appliedVer}，請重新載入外掛以生效`
           : mismatch?.kind === 'stale_backend'
             ? '側邊欄後端版本滯後，請重新載入外掛'
-            : '偵測到外掛版本漂移，請重新載入以生效',
+            : mismatch?.reason === 'applied_update'
+              ? '已套用外掛更新，請重新載入以生效'
+              : '偵測到外掛版本漂移，請重新載入以生效',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -1682,6 +1694,9 @@
           mismatch.startedVersion !== mismatch.diskVersion
         ) {
           parts.push(`v${mismatch.startedVersion} -> v${mismatch.diskVersion}`);
+        }
+        if (mismatch?.appliedBranchTransition) {
+          parts.push(`分支 ${mismatch.appliedBranchTransition}`);
         }
         const files = Array.isArray(mismatch?.changedFiles)
           ? mismatch.changedFiles.filter(Boolean)
@@ -4785,7 +4800,7 @@
     if (!m) return '';
     const filesCount = Array.isArray(m.changedFiles) ? m.changedFiles.length : 0;
     const reasonPart = m.kind === 'stale_backend' ? 'stale_backend' : m.reason || '';
-    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}`;
+    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}|${m.appliedBranchTransition || ''}`;
   }
 
   function markStaleBackendMismatch(reason = 'route_not_found') {
@@ -4799,6 +4814,7 @@
         : [],
       driftSummary: String(backendVersionMismatch?.driftSummary || ''),
       diskFingerprint: String(backendVersionMismatch?.diskFingerprint || ''),
+      appliedBranchTransition: String(backendVersionMismatch?.appliedBranchTransition || ''),
     };
     if (typeof syncSettingsUpdateDot === 'function') syncSettingsUpdateDot();
     if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
@@ -4823,15 +4839,27 @@
       serverCapabilities = new Set(caps.map((c) => String(c || '').trim()).filter(Boolean));
       const rev = Number(info.apiRevision) || 0;
       const missingCaps = REQUIRED_UPDATE_CAPABILITIES.some((c) => !caps.includes(c));
+      const infoFiles = Array.isArray(info.changedFiles)
+        ? info.changedFiles
+        : Array.isArray(info.driftedFiles)
+          ? info.driftedFiles
+          : [];
+      const appliedBranchTransition =
+        info.appliedUpdate?.previousBranch &&
+        info.appliedUpdate?.currentBranch &&
+        info.appliedUpdate.previousBranch !== info.appliedUpdate.currentBranch
+          ? `${info.appliedUpdate.previousBranch} -> ${info.appliedUpdate.currentBranch}`
+          : '';
       if (rev < EXPECTED_SERVER_API_REVISION || missingCaps) {
         backendVersionMismatch = {
           kind: 'stale_backend',
           startedVersion: String(info.startedVersion || ''),
           diskVersion: String(info.diskVersion || ''),
           reason: 'missing_capabilities',
-          changedFiles: Array.isArray(info.changedFiles) ? info.changedFiles.slice(0, 20) : [],
+          changedFiles: infoFiles.slice(0, 20),
           driftSummary: String(info.driftSummary || ''),
           diskFingerprint: String(info.diskFingerprint || ''),
+          appliedBranchTransition,
         };
       } else if (info.versionDrifted) {
         backendVersionMismatch = {
@@ -4839,9 +4867,10 @@
           startedVersion: String(info.startedVersion || ''),
           diskVersion: String(info.diskVersion || ''),
           reason: String(info.driftReason || 'version_drifted'),
-          changedFiles: Array.isArray(info.changedFiles) ? info.changedFiles.slice(0, 20) : [],
+          changedFiles: infoFiles.slice(0, 20),
           driftSummary: String(info.driftSummary || ''),
           diskFingerprint: String(info.diskFingerprint || ''),
+          appliedBranchTransition,
         };
       } else {
         backendVersionMismatch = null;
@@ -13299,19 +13328,20 @@
       openPluginUpdateModal(ev.currentTarget);
     });
   }
-  if (elBoardDriftPill) {
-    elBoardDriftPill.addEventListener('click', () => {
+  const boardDriftDomInit = getBoardDriftDom();
+  if (boardDriftDomInit.pill) {
+    boardDriftDomInit.pill.addEventListener('click', () => {
       setBoardDriftCollapsed(false);
     });
   }
-  if (elBtnBoardDriftCollapse) {
-    elBtnBoardDriftCollapse.addEventListener('click', () => {
+  if (boardDriftDomInit.collapseBtn) {
+    boardDriftDomInit.collapseBtn.addEventListener('click', () => {
       setBoardDriftCollapsed(true);
     });
   }
-  if (elBtnBoardDriftDetails) {
-    elBtnBoardDriftDetails.addEventListener('click', () => {
-      openSettingsScreen();
+  if (boardDriftDomInit.detailsBtn) {
+    boardDriftDomInit.detailsBtn.addEventListener('click', () => {
+      if (typeof openSettingsScreen === 'function') openSettingsScreen();
       elUpdateCard?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
     });
   }
