@@ -9,6 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -16,14 +17,19 @@ import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
+import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
+  addDecision,
   buildBoardDecisions,
+  dispatchThread,
   inspectWorktreeGit,
   isArchivableWorktreeThread,
   listArchivableWorktreeThreads,
   loadRegistry,
   normalizeKey,
+  rebindCoordinator,
   requestBatchArchiveWorktreesToCoordinator,
+  resolveDecision,
   saveRegistry,
 } from '../lib/store.mjs';
 
@@ -51,16 +57,49 @@ function createTempEnv(t, prefix = 'pt-batch-arch-') {
   delete process.env.ANTIGRAVITY_AGENTAPI_EXE;
   delete process.env.ANTIGRAVITY_LS_ADDRESS;
   delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  resetLsEndpointCache();
 
   t.after(() => {
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+    resetLsEndpointCache();
     rmSync(tempRoot, { recursive: true, force: true });
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
+}
+
+function startMockLsServer(t, handler) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let rawBody = '';
+    req.on('data', (chunk) => {
+      rawBody += chunk;
+    });
+    req.on('end', () => {
+      let parsed = {};
+      try {
+        parsed = rawBody ? JSON.parse(rawBody) : {};
+      } catch {
+        parsed = {};
+      }
+      requests.push({ method: req.method, url: req.url, body: parsed });
+      handler(req, res, parsed, requests);
+    });
+  });
+
+  return new Promise((resolveListen) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = `127.0.0.1:${server.address().port}`;
+      process.env.ANTIGRAVITY_LS_ADDRESS = address;
+      process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-batch-arch-test';
+      resetLsEndpointCache();
+      t.after(() => new Promise((r) => server.close(r)));
+      resolveListen({ address, requests });
+    });
+  });
 }
 
 function initGitRepo(dir, initialBranch = 'dev') {
@@ -773,7 +812,10 @@ test('Frontend UI renders header batch-archive button (ready/empty/no-coord/capa
   );
   assert.match(appJs, /!res\?\.ok\s*\|\|\s*res\.action\s*!==\s*['"]coordinator_archive_worktrees['"]/);
   assert.match(appJs, /batchArchiveCapable:\s*supportsBatchArchiveWorktrees\(\)/);
-  assert.match(appJs, /archivableWorktreeSig:/);
+  assert.match(
+    appJs,
+    /archivableWorktreeSig:\s*getArchivableWorktreeThreads\(data\.threads\s*\|\|\s*\[\],\s*data\)/,
+  );
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   assert.match(htmlSource, /id="pt-modal-batch-list"/);
@@ -909,6 +951,8 @@ test('Frontend UI renders header batch-archive button (ready/empty/no-coord/capa
       getLastBoardKey: () => lastBoardKey,
       setLastBoardKey: (k) => { lastBoardKey = k; },
       getActiveModalCtx: () => activeModalCtx,
+      isArchivableWorktreeThread,
+      getArchivableWorktreeThreads,
       renderO2ThreadsSection,
       openBatchArchiveWorktreesModal,
       submitBatchArchiveWorktrees,
@@ -1080,4 +1124,349 @@ test('Frontend UI renders header batch-archive button (ready/empty/no-coord/capa
     /没有可安全归档/,
   );
   assert.equal(boardRefreshes.length, 2);
+
+  // 8. P1-1 Frontend alignment: exclude canceledAt, waitingReason=confirm, needsUserAction, watchdog.stalled, merged=false+cherry-pick, and explicit pending decisions (while keeping auto hints)
+  const blockedVariants = [
+    { ...readyThread1, threadId: 'pt-1-thr-cxl', localId: 'thr-010', canceledAt: '2026-11-29T00:00:00.000Z' },
+    { ...readyThread1, threadId: 'pt-1-thr-cfm', localId: 'thr-011', bucket: 'waiting', waitingReason: 'confirm' },
+    { ...readyThread1, threadId: 'pt-1-thr-nua', localId: 'thr-012', needsUserAction: true },
+    { ...readyThread1, threadId: 'pt-1-thr-stl', localId: 'thr-013', watchdog: { stalled: true } },
+    {
+      ...readyThread1,
+      threadId: 'pt-1-thr-cp-false',
+      localId: 'thr-014',
+      git: { exists: true, dirtyCount: 0, aheadCount: 1, merged: false, mergeMethod: 'cherry-pick' },
+    },
+    { ...readyThread1, threadId: 'pt-1-thr-dec', localId: 'thr-015' },
+  ];
+  for (let i = 0; i < 5; i++) {
+    assert.equal(api.isArchivableWorktreeThread(blockedVariants[i]), false);
+  }
+  const snapWithMixedDecisions = {
+    scopeKey: '/repo',
+    coordinator: { conversationId: 'coord-1' },
+    threads: [readyThread1, ...blockedVariants],
+    decisions: [
+      { id: 'dec-001', source: 'explicit', status: 'pending', threadId: 'pt-1-thr-dec' },
+      { id: 'auto:worktree_archive_ready:pt-1-thr-001', source: 'auto', status: 'pending', threadId: 'pt-1-thr-001' },
+    ],
+  };
+  const filteredUiList = api.getArchivableWorktreeThreads(snapWithMixedDecisions.threads, snapWithMixedDecisions);
+  assert.deepEqual(filteredUiList.map((x) => x.threadId), ['pt-1-thr-001']);
+  const htmlAligned = api.renderO2ThreadsSection([], [], snapWithMixedDecisions.threads, snapWithMixedDecisions.threads, null, {
+    snap: snapWithMixedDecisions,
+  });
+  assert.ok(htmlAligned.includes('一键归档 (1)'));
+});
+
+test('P0-1, P1-1 & P2-1 regressions: live Mock LS GetConversation unwrap & fail-closed, dispatchThread fallback runState, explicit/watchdog/guard boundaries, and mid-verification coordinator rebind guard', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-review-p0p1p2-');
+  const { exePath, captureFile, countFile } = createFakeAgentApi(tempRoot);
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = exePath;
+
+  const repoDir = join(tempRoot, 'repo-review');
+  initGitRepo(repoDir, 'dev');
+  const key = normalizeKey(repoDir);
+
+  const wtReady = join(tempRoot, 'wt-rev-1');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-001-ready', wtReady, 'dev'], {
+    cwd: repoDir,
+  });
+  writeFileSync(join(wtReady, 'ok.txt'), 'ok\n', 'utf8');
+  execFileSync('git', ['add', 'ok.txt'], { cwd: wtReady });
+  execFileSync('git', ['commit', '-m', 'ok'], { cwd: wtReady });
+  execFileSync('git', ['merge', '--ff-only', 'thread/thr-001-ready'], { cwd: repoDir });
+
+  // Mock LS state controller
+  let lsMode = 'running'; // 'running' | 'archived' | 'error500' | 'empty_obj' | 'idle' | 'rebind_during_probe'
+  let rebindTriggered = false;
+  const mockLs = await startMockLsServer(t, (req, res, body) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData') {
+      res.end(
+        JSON.stringify({
+          clientModelConfigs: [
+            {
+              label: 'Gemini 4 Hydrogen (XHigh)',
+              modelOrAlias: { model: 'MODEL_PLACEHOLDER_M528' },
+              modelId: 'gemini-4-hydrogen-xhigh',
+              quotaInfo: { remainingFraction: 0.9 },
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    if (req.url === '/product.v1.ConversationService/CreateConversation') {
+      if (body.model && body.model !== 'pro') {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ message: `invalid model: ${body.model}` }));
+        return;
+      }
+      // Return RUN_STATE_IDLE intentionally on empty-prompt fallback creation to test P1-1 fix
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: 'conv-new-fallback',
+            state: { runState: 'RUN_STATE_IDLE' },
+          },
+        }),
+      );
+      return;
+    }
+    if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.url === '/product.v1.ConversationService/UpdateConversation') {
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.url === '/product.v1.ConversationService/GetConversation') {
+      if (lsMode === 'error500') {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ error: 'internal error' }));
+        return;
+      }
+      if (lsMode === 'empty_obj') {
+        res.end(JSON.stringify({ conversation: { id: body.conversationId } }));
+        return;
+      }
+      if (lsMode === 'rebind_during_probe') {
+        if (!rebindTriggered) {
+          rebindTriggered = true;
+          const r = loadRegistry();
+          const c = r.coordinators[key];
+          c.retiredCoordinatorIds = [...(c.retiredCoordinatorIds || []), c.conversationId];
+          c.conversationId = 'coord-new-after-rebind';
+          saveRegistry(r);
+        }
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: body.conversationId,
+              state: { runState: 'RUN_STATE_IDLE' },
+              annotations: { archived: false },
+            },
+          }),
+        );
+        return;
+      }
+      if (lsMode === 'archived') {
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: body.conversationId,
+              state: { runState: 'RUN_STATE_IDLE' },
+              annotations: { archived: true },
+            },
+          }),
+        );
+        return;
+      }
+      if (lsMode === 'idle') {
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: body.conversationId,
+              state: { runState: 'RUN_STATE_IDLE' },
+              annotations: { archived: false },
+            },
+          }),
+        );
+        return;
+      }
+      // default 'running'
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: body.conversationId,
+            state: { runState: 'RUN_STATE_RUNNING' },
+            annotations: { archived: false },
+          },
+        }),
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  resetModelConfigCache();
+
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'coord-rev-old',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    projectId: 'proj-rev',
+    defaultBranch: 'dev',
+    title: '[Coordinator] Review Repo',
+  };
+  reg.threads['pt-rev-thr-001'] = {
+    threadId: 'pt-rev-thr-001',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: 'conv-rev-worker-1',
+    coordinatorId: 'coord-rev-old',
+    workspaceKey: key,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtReady,
+    branch: 'thread/thr-001-ready',
+    baseRef: 'dev',
+    title: 'Ready Subject',
+    runState: 'RUN_STATE_IDLE', // stale cache says IDLE
+    bucket: 'idle',
+    archived: false,
+    git: { exists: true, aheadCount: 0, dirtyCount: 0, merged: true, mergeMethod: '' },
+  };
+  saveRegistry(reg);
+
+  // P0-1a: Mock LS returns wrapped { conversation: { state: { runState: 'RUN_STATE_RUNNING' } } } -> MUST intercept!
+  lsMode = 'running';
+  const resRunning = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    threadIds: ['pt-rev-thr-001'],
+  });
+  assert.equal(resRunning.ok, false);
+  assert.equal(resRunning.count, 0);
+
+  // P0-1b: Mock LS returns wrapped { conversation: { annotations: { archived: true } } } -> MUST intercept!
+  lsMode = 'archived';
+  const resArchived = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    threadIds: ['pt-rev-thr-001'],
+  });
+  assert.equal(resArchived.ok, false);
+  assert.equal(resArchived.count, 0);
+
+  // P0-1c: Mock LS returns HTTP 500 or missing state.runState -> MUST fail-closed (never trust stale IDLE)!
+  lsMode = 'error500';
+  const resErr500 = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    threadIds: ['pt-rev-thr-001'],
+  });
+  assert.equal(resErr500.ok, false);
+  assert.equal(resErr500.count, 0);
+
+  lsMode = 'empty_obj';
+  const resEmptyObj = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    threadIds: ['pt-rev-thr-001'],
+  });
+  assert.equal(resEmptyObj.ok, false);
+  assert.equal(resEmptyObj.count, 0);
+  assert.equal(existsSync(captureFile), false, 'P0-1 blocks must never call agentapi');
+
+  // P1-1a: dispatchThread with usedCascadePromptFallback=true + createWorktree=true MUST persist RUN_STATE_RUNNING
+  const dispatchedFallback = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-rev-old',
+    title: 'Fallback Empty Worktree',
+    taskPrompt: 'Implement feature safely.',
+    createWorktree: true,
+    model: 'gemini-4-hydrogen-xhigh',
+  });
+  assert.equal(dispatchedFallback.runState, 'RUN_STATE_RUNNING');
+  assert.equal(isArchivableWorktreeThread(dispatchedFallback), false);
+  assert.equal(
+    mockLs.requests.some(
+      (r) => r.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage',
+    ),
+    true,
+    'fallback dispatch must invoke SendUserCascadeMessage',
+  );
+  assert.ok(
+    mockLs.requests.filter((r) => r.url === '/product.v1.ConversationService/GetConversation')
+      .length >= 4,
+    'GetConversation must have been hit for all P0-1 checks',
+  );
+
+  // P1-1b: Backend boundaries: canceledAt, waitingReason=confirm, needsUserAction, merged=false+cherry-pick, explicit pending decision, watchdog stalled
+  const baseIdleRec = { ...loadRegistry().threads['pt-rev-thr-001'] };
+  assert.equal(
+    isArchivableWorktreeThread({ ...baseIdleRec, canceledAt: '2026-11-29T01:00:00.000Z' }),
+    false,
+  );
+  assert.equal(isArchivableWorktreeThread({ ...baseIdleRec, waitingReason: 'confirm' }), false);
+  assert.equal(isArchivableWorktreeThread({ ...baseIdleRec, needsUserAction: true }), false);
+  assert.equal(
+    isArchivableWorktreeThread({
+      ...baseIdleRec,
+      git: { exists: true, aheadCount: 1, dirtyCount: 0, merged: false, mergeMethod: 'cherry-pick' },
+    }),
+    false,
+  );
+  assert.equal(
+    buildBoardDecisions({ workspacePath: repoDir }, [{ ...baseIdleRec, waitingReason: 'confirm' }]).length,
+    0,
+  );
+
+  // Watchdog stalled excludes thread in listArchivableWorktreeThreads
+  const nowWdMs = Date.now();
+  const regWd = loadRegistry();
+  regWd.watchdogState = {
+    [key]: {
+      threads: {
+        'pt-rev-thr-001': {
+          state: 'stalled',
+          stalled: true,
+          stalledSinceAt: new Date(nowWdMs - 5000).toISOString(),
+          updatedAt: new Date(nowWdMs - 5000).toISOString(),
+        },
+      },
+    },
+  };
+  saveRegistry(regWd);
+  assert.deepEqual(listArchivableWorktreeThreads({ workspacePath: repoDir }), []);
+  const regWdClear = loadRegistry();
+  regWdClear.watchdogState[key].threads['pt-rev-thr-001'] = {
+    state: 'cleared',
+    stalled: false,
+    clearedAt: new Date(nowWdMs + 1000).toISOString(),
+    updatedAt: new Date(nowWdMs + 1000).toISOString(),
+  };
+  saveRegistry(regWdClear);
+
+  // Explicit pending decision excludes thread in listArchivableWorktreeThreads; resolving restores it
+  const dec = addDecision({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-rev-old',
+    threadId: 'pt-rev-thr-001',
+    title: 'Hold before archiving',
+  });
+  assert.deepEqual(listArchivableWorktreeThreads({ workspacePath: repoDir }), []);
+  resolveDecision({ decisionId: dec.id, optionId: dec.options[0].id });
+  assert.deepEqual(
+    listArchivableWorktreeThreads({ workspacePath: repoDir }).map((x) => x.threadId),
+    ['pt-rev-thr-001'],
+  );
+
+  // P2-1: Coordinator rebind / retirement during async refreshArchivableCandidateState window MUST reject before agentapi send!
+  lsMode = 'rebind_during_probe';
+  await assert.rejects(
+    () =>
+      requestBatchArchiveWorktreesToCoordinator({
+        workspacePath: repoDir,
+        coordinatorId: 'coord-rev-old',
+        threadIds: ['pt-rev-thr-001'],
+      }),
+    /retired|changed during verification/i,
+  );
+  assert.equal(existsSync(captureFile), false, 'P2-1 rebind guard must prevent sending to retired coordinator');
+
+  // Finally: healthy LS IDLE against new active coordinator succeeds cleanly
+  lsMode = 'idle';
+  const okAfterRebind = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-new-after-rebind',
+    threadIds: ['pt-rev-thr-001'],
+    locale: 'zh-CN',
+  });
+  assert.equal(okAfterRebind.ok, true);
+  assert.equal(okAfterRebind.coordinatorId, 'coord-new-after-rebind');
+  assert.equal(okAfterRebind.count, 1);
+  assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').length, 1);
 });

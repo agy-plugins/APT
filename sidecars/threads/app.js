@@ -3633,19 +3633,40 @@
     if (th.archived) return false;
     if (!th.worktreePath) return false;
     if (!th.git || th.git.exists === false) return false;
+    if (Boolean(th.canceledAt)) return false;
+    if (th.waitingReason === 'confirm' || Boolean(th.needsUserAction)) return false;
+    if (th.watchdog?.stalled === true) return false;
     if (th.runState !== 'RUN_STATE_IDLE' || Boolean(th.hasPendingBgTask) || th.bucket === 'working') {
       return false;
     }
     const dirtyCount = Number(th.git.dirtyCount) || 0;
     if (dirtyCount !== 0) return false;
     const mergeMethod = String(th.git.mergeMethod || '').trim();
-    return th.git.merged === true || mergeMethod === 'cherry-pick';
+    return th.git.merged === true || (th.git.merged !== false && mergeMethod === 'cherry-pick');
   }
 
-  function getArchivableWorktreeThreads(threads = null) {
-    const list = Array.isArray(threads) ? threads : lastSnap?.threads || cachedThreads || [];
+  function getArchivableWorktreeThreads(threads = null, snap = null) {
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const list = Array.isArray(threads)
+      ? threads
+      : effectiveSnap?.threads || cachedThreads || [];
+    const decisions = Array.isArray(effectiveSnap?.decisions) ? effectiveSnap.decisions : [];
+    const blockedExplicitIds = new Set(
+      decisions
+        .filter((d) => d && d.source !== 'auto' && (!d.status || d.status === 'pending') && d.threadId)
+        .map((d) => String(d.threadId).trim()),
+    );
     return list
-      .filter((th) => isArchivableWorktreeThread(th))
+      .filter((th) => {
+        if (!isArchivableWorktreeThread(th)) return false;
+        if (blockedExplicitIds.has(String(th.threadId || '').trim())) return false;
+        return true;
+      })
       .sort((a, b) => {
         const seqDiff = (Number(a.projectSeq) || 0) - (Number(b.projectSeq) || 0);
         if (seqDiff !== 0) return seqDiff;
@@ -3688,7 +3709,10 @@
       flashToast(t.batchArchiveNoCoordTip, 'warn', 3600);
       return false;
     }
-    const archivable = getArchivableWorktreeThreads(lastSnap?.threads || cachedThreads || []);
+    const archivable = getArchivableWorktreeThreads(
+      lastSnap?.threads || cachedThreads || [],
+      lastSnap,
+    );
     if (!archivable.length) {
       flashToast(t.batchArchiveEmptyTip, 'warn', 3000);
       return false;
@@ -7224,7 +7248,13 @@
           )
         : [...waiting, ...working, ...idle];
 
-    const archivable = getArchivableWorktreeThreads(active);
+    const effectiveSnap =
+      opts?.snap && typeof opts.snap === 'object'
+        ? opts.snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const archivable = getArchivableWorktreeThreads(active, effectiveSnap);
     const readyCount = archivable.length;
     const hasCap =
       typeof opts?.batchArchiveCapable === 'boolean'
@@ -7233,7 +7263,7 @@
     const hasCoord =
       typeof opts?.hasCoordinator === 'boolean'
         ? opts.hasCoordinator
-        : Boolean(typeof lastSnap !== 'undefined' && lastSnap?.coordinator?.conversationId);
+        : Boolean(effectiveSnap?.coordinator?.conversationId);
     const canClick = hasCap && hasCoord && readyCount > 0;
     const readyIdsText = archivable
       .map((th) => resolveThreadDisplayId(th))
@@ -7738,7 +7768,7 @@
       cardsEl.innerHTML = [
         renderRunningCard(working),
         renderTasksCard(waiting, idle, working.length, active.length),
-        renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds),
+        renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
       ].join('');
       bindOverviewEvents(cardsEl);
     }
@@ -11567,7 +11597,7 @@
         decisions: data.decisions || [],
         watchdog: data.watchdog || null,
         batchArchiveCapable: supportsBatchArchiveWorktrees(),
-        archivableWorktreeSig: getArchivableWorktreeThreads(data.threads || [])
+        archivableWorktreeSig: getArchivableWorktreeThreads(data.threads || [], data)
           .map((x) => x.threadId)
           .join(','),
       });
