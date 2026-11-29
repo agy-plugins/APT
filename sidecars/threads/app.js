@@ -3183,12 +3183,19 @@
     };
   }
 
+  function hideMigrationTransitionBanner() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const elMigBanner = document.getElementById('migration-transition-banner');
+    if (elMigBanner) elMigBanner.hidden = true;
+  }
+
   function resetScopeOnWorkspaceChange(nextWs) {
     const cleanNext = String(nextWs || '');
     if (cleanNext === workspace) return false;
     workspace = cleanNext;
     scopeEpoch += 1;
     lastSnapScopeEpoch = -1;
+    if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
     hostProjectId = '';
     manualPopoutConvId = '';
     lastBoardKey = '';
@@ -3257,6 +3264,7 @@
               lastSnap.threads.some((th) => th && th.conversationId === cleanNext))),
       );
       if (!belongsToCurrentBoard) {
+        if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
         if (typeof resetSlashComposerState === 'function') {
           resetSlashComposerState({ resetCatalog: true });
@@ -6003,6 +6011,8 @@
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
     const prevCodexCap = supportsCodexEngine();
     const prevExtCodexCap = supportsExternalCodexSessions();
+    const prevDualGuardCap =
+      typeof supportsDualInstallGuard === 'function' && supportsDualInstallGuard();
     const prevMigCap =
       typeof supportsMigrationTransitionNotice === 'function' &&
       supportsMigrationTransitionNotice();
@@ -6250,10 +6260,12 @@
         renderExternalCodexSection(lastSnap);
       }
     }
+    const nextDualGuardCap =
+      typeof supportsDualInstallGuard === 'function' && supportsDualInstallGuard();
     const nextInstallGuardSig = JSON.stringify(
       (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
     );
-    if (nextInstallGuardSig !== prevInstallGuardSig) {
+    if (nextInstallGuardSig !== prevInstallGuardSig || nextDualGuardCap !== prevDualGuardCap) {
       if (typeof renderBoardConflictNotice === 'function') renderBoardConflictNotice();
       if (
         typeof settingsScreenOpen !== 'undefined' &&
@@ -17995,7 +18007,9 @@
     const guard = getInstallGuardSnapshot();
     const t = L();
 
-    const active = Boolean(guard && guard.status === 'dual_install' && guard.hasConflict);
+    const active = Boolean(
+      supportsDualInstallGuard() && guard && guard.status === 'dual_install' && guard.hasConflict,
+    );
     if (!active) {
       lastBoardConflictKey = '';
       boardConflictCollapsed = false;
@@ -18050,7 +18064,9 @@
     if (!card) return;
     const guard = getInstallGuardSnapshot();
     const shouldShow = Boolean(
-      guard && (guard.status === 'dual_install' || guard.status === 'legacy_dir_inplace'),
+      supportsDualInstallGuard() &&
+        guard &&
+        (guard.status === 'dual_install' || guard.status === 'legacy_dir_inplace'),
     );
     if (!shouldShow) {
       card.hidden = true;
@@ -18085,8 +18101,7 @@
               ? t.installGuardTagDisabled
               : t.installGuardTagUnknown;
         const showCmd = Boolean(
-          item.removeCommand &&
-            (!item.isCurrent || guard.status === 'legacy_dir_inplace' || item.dirName !== item.manifestName),
+          guard.status === 'dual_install' && !item.isCurrent && item.removeCommand,
         );
         const cmdBlock = showCmd
           ? `<div class="install-guard-cmd-row">` +
@@ -18127,7 +18142,7 @@
     const banner = document.getElementById('migration-transition-banner');
     if (!banner) return;
     const notice = snap?.migrationNotice;
-    if (!notice || !notice.visible) {
+    if (!supportsMigrationTransitionNotice() || !notice || !notice.visible) {
       banner.hidden = true;
       return;
     }
@@ -18155,12 +18170,19 @@
       }
       return;
     }
+    if (!lastSnap || lastSnapScopeEpoch !== scopeEpoch || !lastSnap.scopeKey) {
+      if (typeof flashToast === 'function') {
+        flashToast(t.migrationDismissErr, 'err', 3000);
+      }
+      return;
+    }
+    const reqEpoch = scopeEpoch;
     migrationDismissInFlight = true;
     if (triggerBtn) triggerBtn.disabled = true;
     try {
       const payload = buildScopePayload({
-        scopeKey: lastSnap?.scopeKey || '',
-        coordinatorId: lastSnap?.coordinator?.conversationId || '',
+        scopeKey: lastSnap.scopeKey,
+        coordinatorId: lastSnap.coordinator?.conversationId || '',
       });
       const res = await postApi(
         '/api/migration_notice_dismiss',
@@ -18171,7 +18193,7 @@
       if (!res || res.ok === false || res.action !== 'migration_notice_dismiss') {
         throw new Error(res?.error || t.migrationDismissErr);
       }
-      if (lastSnap) {
+      if (reqEpoch === scopeEpoch && lastSnap) {
         lastSnap = {
           ...lastSnap,
           migrationNotice: res.migrationNotice || { visible: false, dismissed: true },

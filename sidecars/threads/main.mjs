@@ -25,12 +25,14 @@ import {
 } from '../../lib/watchdog.mjs';
 import {
   archiveThread,
+  assertNotRetiredCoordinator,
   cancelThread,
   cleanupThreadWorktree,
   CODEX_INSTALL_COMMAND,
   CODEX_LOGIN_COMMAND,
   dispatchThread,
   executeDecisionAction,
+  finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetail,
   getThreadMessages,
@@ -39,9 +41,11 @@ import {
   listCoordinatorCandidates,
   listExternalCodexSessions,
   listScopedSlashCommands,
+  loadRegistry,
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
+  parseAndValidateRawScopeInputs,
   probeCodexEnvironment,
   readMemoryTopic,
   readProjectMemory,
@@ -940,25 +944,33 @@ registerDualApi('/api/settings', handleSettings);
 
 async function handleMigrationNoticeDismiss(data = {}) {
   try {
-    let scopeKey = String(data.scopeKey || data.workspaceKey || '').trim();
-    const coordinatorId = String(data.coordinatorId || '').trim();
-    if (!scopeKey && (data.workspacePath || data.workspace || coordinatorId || data.projectId)) {
-      try {
-        const resolved = resolveProjectScope({
-          workspacePath: data.workspacePath || data.workspace || '',
-          coordinatorId,
-          projectId: data.projectId || '',
-        });
-        scopeKey = String(resolved?.scopeKey || resolved?.key || '').trim();
-      } catch {
-        // Fallback cleanly to scopeKey/dismissAll
-      }
-    }
+    const rawInputs = parseAndValidateRawScopeInputs(data, 'migration notice dismiss');
+    const reg = loadRegistry({ bypassCache: true });
+    assertNotRetiredCoordinator(reg, {
+      coordinatorId: rawInputs.rawCoordId,
+      conversationId: rawInputs.rawConvId,
+    });
+
+    const initialScope = await resolveProjectScope({
+      workspacePath: rawInputs.rawWsPath,
+      conversationId: rawInputs.rawConvId || rawInputs.rawCoordId,
+      coordinatorId: rawInputs.rawCoordId,
+      projectId: rawInputs.rawProjId,
+      reg,
+    });
+
+    const auth = await finalizeAuthorizedCoordinatorScope({
+      reg,
+      scope: initialScope,
+      ...rawInputs,
+      actionLabel: 'migration notice dismiss',
+    });
+
     const res = dismissMigrationNotice({
       appDataDir: getAppDataDir(),
-      scopeKey,
-      coordinatorId,
-      dismissAll: parseBool(data.dismissAll, false),
+      scopeKey: auth.scopeKey,
+      coordinatorId: auth.registeredCoordId,
+      dismissAll: false,
     });
     return {
       ...res,
