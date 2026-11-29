@@ -257,7 +257,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     /postApi\(\s*['"]\/api\/settings_save['"]\s*,\s*['"]\/api\/settings_save_get['"]\s*,\s*payload\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
   );
 
-  // 2. HTML DOM & responsive Theme CSS hooks
+  // 2. HTML DOM & responsive Theme CSS hooks (including Issue #30 unified top card deduplication)
   for (const id of [
     'f-engine-field',
     'f-engine-seg',
@@ -266,13 +266,11 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'btn-f-codex-install',
     'btn-f-codex-copy-login',
     'chat-engine-badge',
+    'set-worktree-engine',
+    'set-readonly-engine',
+    'set-review-engine',
     'settings-codex-card',
     'set-codex-binary',
-    'set-codex-eng-worktree',
-    'set-codex-eng-readonly',
-    'set-codex-eng-review',
-    'set-codex-model',
-    'set-codex-effort',
     'btn-codex-sb-workspace',
     'btn-codex-sb-danger',
     'btn-codex-save',
@@ -282,13 +280,25 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
   ]) {
     assert.ok(indexHtml.includes(`id="${id}"`), `Missing DOM element #${id} in index.html`);
   }
+  for (const deadId of [
+    'set-codex-eng-worktree',
+    'set-codex-eng-readonly',
+    'set-codex-eng-review',
+    'set-codex-model',
+    'set-codex-effort',
+  ]) {
+    assert.equal(indexHtml.includes(deadId), false, `Deduplicated ID #${deadId} must be removed from index.html`);
+    assert.equal(appJs.includes(deadId), false, `Deduplicated ID #${deadId} must be removed from app.js`);
+  }
+  assert.equal(themeCss.includes('.codex-engines-grid'), false, 'Dead .codex-engines-grid must be removed from theme.css');
 
   for (const cls of [
     '.o2-engine-badge',
     ':root[data-theme="light"] .o2-engine-badge',
     '.codex-inline-banner',
     '.codex-card',
-    '.codex-engines-grid',
+    '.settings-model-row.has-engine',
+    '.settings-col-engine',
     '.codex-sandbox-seg',
     '.codex-login-hint-row',
   ]) {
@@ -298,6 +308,11 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     themeCss,
     /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.codex-sandbox-seg\s*\{[\s\S]*?flex-direction:\s*column/,
     'Narrow responsive media query must stack .codex-sandbox-seg vertically',
+  );
+  assert.match(
+    themeCss,
+    /@media\s*\(max-width:\s*320px\)\s*\{[\s\S]*?\.settings-model-row\.has-engine\s*\{[\s\S]*?grid-template-columns:\s*1fr/,
+    'Extra-narrow media query must stack .settings-model-row.has-engine cleanly',
   );
 
   // 3. Zero native alert/confirm/prompt dialogs
@@ -331,6 +346,12 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'codexAuthOk',
     'codexAuthMissing',
     'codexEngFollowGlobal',
+    'codexConfigTomlLabel',
+    'codexCatalogSrcCache',
+    'codexCatalogSrcBundled',
+    'codexCatalogSrcConfig',
+    'codexModeRowDesc',
+    'settingsEngineColLabel',
     'codexSandboxWorkspace',
     'codexSandboxDanger',
     'codexDangerModalTitle',
@@ -925,11 +946,6 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
     const elBtnCodexInstall = document.getElementById('btn-codex-install');
     const elSetCodexBinary = document.getElementById('set-codex-binary');
-    const elSetCodexEngWorktree = document.getElementById('set-codex-eng-worktree');
-    const elSetCodexEngReadOnly = document.getElementById('set-codex-eng-readonly');
-    const elSetCodexEngReview = document.getElementById('set-codex-eng-review');
-    const elSetCodexModel = document.getElementById('set-codex-model');
-    const elSetCodexEffort = document.getElementById('set-codex-effort');
     const elBtnCodexSave = document.getElementById('btn-codex-save');
     const elBtnCodexReset = document.getElementById('btn-codex-reset');
     let settingsScope = 'global';
@@ -937,7 +953,6 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     let activeScopeKey = '';
     let codexSaving = false;
     let codexProbeInFlight = null;
-    const syncCodexSettingsEffortOptions = () => {};
     const syncCodexSandboxButtons = () => {};
     const closePtModal = (ok) => { elModalBackdrop.hidden = true; activeModalCtx = null; };
     const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || { worktreeModel: 'inherit', codex: {} };
@@ -952,10 +967,16 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     ${extractBalancedFn(appJs, 'syncModalConfirmButton')}
     ${extractBalancedFn(appJs, 'renderSwarmRow')}
     ${extractBalancedFn(appJs, 'renderO2ThreadCard')}
+    ${extractBalancedFn(appJs, 'normalizeSettingsModeKind')}
+    ${extractBalancedFn(appJs, 'settingsModeToCodexKey')}
+    ${extractBalancedFn(appJs, 'resolveEffectiveCodexModePair')}
     ${extractBalancedFn(appJs, 'getDispatchThreadMode')}
     ${extractBalancedFn(appJs, 'getDispatchEngine')}
     ${extractBalancedFn(appJs, 'formatCodexEffortDisplay')}
     ${extractBalancedFn(appJs, 'getCodexCatalogModelsList')}
+    ${extractBalancedFn(appJs, 'formatCodexModelWithEffortLabel')}
+    ${extractBalancedFn(appJs, 'formatCodexAutoDisplayForMode')}
+    ${extractBalancedFn(appJs, 'getSupportedCodexEffortsForSlug')}
     ${extractBalancedFn(appJs, 'syncDispatchCodexBanner')}
     ${extractBalancedFn(appJs, 'syncDispatchModeUi')}
     ${extractBalancedFn(appJs, 'syncDispatchCodexEffortSelect')}
@@ -1239,3 +1260,432 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     );
   }
 });
+
+test('Issue #30: Unified Settings Card links [Engine]+[Model]+[Effort], atomic save avoids runtime overwrite, probe refresh preserves drafts, and +New hint tracks Codex defaults', async () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const fmtStart = appJs.indexOf('function formatModelDisplay(');
+  const fmtEnd = appJs.indexOf('function normalizeActivityText(', fmtStart);
+  const catStart = appJs.indexOf('function matchesLiveThreadModel(');
+  const catEnd = appJs.indexOf('const MODEL_MENU_SUB_WIDTH', catStart);
+  const setStart = appJs.indexOf('function getCurrentEffectiveSettings(');
+  const setEnd = appJs.indexOf('async function loadSettingsData(', setStart);
+  const saveStart = appJs.indexOf('async function submitSettingsSave(');
+  const saveEnd = appJs.indexOf('async function loadSelectableModels(', saveStart);
+
+  for (const [label, idx] of [
+    ['i18n', i18nStart],
+    ['fmt', fmtStart],
+    ['cat', catStart],
+    ['set', setStart],
+    ['save', saveStart],
+  ]) {
+    assert.notEqual(idx, -1, `Missing marker ${label}`);
+  }
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, makeFakeElement(id));
+    return elements.get(id);
+  };
+  const posted = [];
+  let probeReply = {
+    ok: true,
+    installed: true,
+    version: '0.120.0',
+    binaryPath: 'C:/bin/codex.cmd',
+    loginStatus: { loggedIn: true, authMode: 'ChatGPT' },
+    modelsSource: 'bundled',
+    config: { model: 'gpt-5.4', model_reasoning_effort: 'medium' },
+    models: [
+      {
+        slug: 'gpt-5.4',
+        displayName: 'GPT-5.4',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }],
+      },
+      {
+        slug: 'gpt-5.3-codex',
+        displayName: 'GPT-5.3 Codex',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'minimal' }, { effort: 'low' }, { effort: 'medium' }, { effort: 'high' }],
+      },
+    ],
+  };
+
+  let curStateEffective = {
+    scopeKey: 'C:/repo',
+    scopeKind: 'workspace',
+    projectName: 'repo',
+    scopeLabel: 'repo',
+    hasProjectOverride: false,
+    coordinatorId: 'coord-1',
+    coordinatorModel: 'MODEL_CLAUDE_OPUS',
+    coordinatorModelDisplayName: 'Claude Opus 4.6',
+    worktreeModel: 'MODEL_CLAUDE_OPUS',
+    readOnlyModel: 'inherit',
+    reviewModel: 'MODEL_CLAUDE_OPUS',
+    worktreeModelLabel: 'Claude Opus 4.6',
+    readOnlyModelLabel: 'Inherit',
+    reviewModelLabel: 'Claude Opus 4.6',
+    global: {
+      worktreeModel: 'MODEL_CLAUDE_OPUS',
+      readOnlyModel: 'inherit',
+      reviewModel: 'MODEL_CLAUDE_OPUS',
+      worktreeModelLabel: 'Claude Opus 4.6',
+      readOnlyModelLabel: 'Inherit',
+      reviewModelLabel: 'Claude Opus 4.6',
+    },
+    project: { worktreeModel: '', readOnlyModel: '', reviewModel: '' },
+    codex: {
+      binaryPath: 'C:/bin/codex.cmd',
+      defaultModel: '',
+      defaultReasoningEffort: '',
+      worktreeSandboxMode: 'workspace-write',
+      defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+      modeModels: {
+        worktree: { model: '', reasoningEffort: '' },
+        readonly: { model: '', reasoningEffort: '' },
+        review: { model: '', reasoningEffort: '' },
+      },
+      hasProjectOverride: false,
+      hasModeOverride: false,
+      hasRuntimeOverride: false,
+      global: {
+        binaryPath: 'C:/bin/codex.cmd',
+        defaultModel: '',
+        defaultReasoningEffort: '',
+        worktreeSandboxMode: 'workspace-write',
+        defaultEngines: { worktree: 'antigravity', readonly: 'antigravity', review: 'antigravity' },
+        modeModels: {
+          worktree: { model: '', reasoningEffort: '' },
+          readonly: { model: '', reasoningEffort: '' },
+          review: { model: '', reasoningEffort: '' },
+        },
+      },
+      project: {},
+    },
+  };
+
+  const agyCatalog = [
+    { id: 'MODEL_CLAUDE_OPUS', modelId: 'MODEL_CLAUDE_OPUS', label: 'Claude Opus 4.6', familyName: 'Claude 4.6', thinkingLevel: 'Standard', isDefault: true },
+    { id: 'MODEL_GEMINI_PRO', modelId: 'MODEL_GEMINI_PRO', label: 'Gemini Pro (High)', familyName: 'Gemini Pro', thinkingLevel: 'High', isDefault: true },
+  ];
+
+  const ctx = {
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    JSON,
+    Promise,
+    URLSearchParams,
+    document: { getElementById: getEl, activeElement: null },
+    esc: (s) =>
+      String(s || '').replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]),
+      ),
+    API_WRITE_TIMEOUT_MS: 0,
+    API_READ_TIMEOUT_MS: 8000,
+    flashToast: () => {},
+    syncHostConversationScope: async () => false,
+    buildScopePayload: (extra = {}) => ({ workspace: 'C:/repo', ...extra }),
+    loadSettingsData: () => Promise.resolve(true),
+    applyLocale: () => {},
+    inspectServerInfo: () => {},
+    postApi: async (postUrl, getUrl, payload, opts) => {
+      posted.push({ postUrl, payload: JSON.parse(JSON.stringify(payload)), opts });
+      if (postUrl === '/api/settings_save' && payload.section === 'models' && !payload.reset && payload.codex) {
+        curStateEffective = {
+          ...curStateEffective,
+          worktreeModel: payload.worktreeModel ?? curStateEffective.worktreeModel,
+          readOnlyModel: payload.readOnlyModel ?? curStateEffective.readOnlyModel,
+          reviewModel: payload.reviewModel ?? curStateEffective.reviewModel,
+          codex: {
+            ...curStateEffective.codex,
+            defaultEngines: { ...payload.codex.defaultEngines },
+            modeModels: { ...payload.codex.modeModels },
+            global: {
+              ...curStateEffective.codex.global,
+              defaultEngines: { ...payload.codex.defaultEngines },
+              modeModels: { ...payload.codex.modeModels },
+            },
+          },
+        };
+      }
+      return {
+        ok: true,
+        scopeKey: 'C:/repo',
+        settings: { defaults: { worktreeModel: curStateEffective.worktreeModel, readOnlyModel: curStateEffective.readOnlyModel, reviewModel: curStateEffective.reviewModel }, codex: curStateEffective.codex.global, projects: {} },
+        effective: curStateEffective,
+        coordinatorModelDisplayName: 'Claude Opus 4.6',
+        coordinatorModel: 'MODEL_CLAUDE_OPUS',
+        serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
+      };
+    },
+    fetchJsonWithTimeout: async () => ({
+      data: { ...probeReply, locale: curLocaleHolder.v, serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] } },
+    }),
+    setTimeout,
+    clearTimeout,
+  };
+  const curLocaleHolder = { v: 'zh-CN' };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    function sanitizeModelDisplayText(s) { return String(s || '').trim(); }
+    let selectableModels = ${JSON.stringify(agyCatalog)};
+    let settingsScope = 'global';
+    let settingsScreenOpen = true;
+    let settingsSaving = false;
+    let settingsDirtyByUser = false;
+    let activeScopeKey = 'C:/repo';
+    let workspace = 'C:/repo';
+    let lastSnap = { projectName: 'repo', coordinator: { conversationId: 'coord-1' } };
+    let loadedSettingsData = { settings: { labels: {} }, effective: ${JSON.stringify(curStateEffective)}, scopeKey: 'C:/repo', coordinatorModelDisplayName: 'Claude Opus 4.6', coordinatorModel: 'MODEL_CLAUDE_OPUS' };
+    let settingsWorktreeGroups = [];
+    let settingsReadOnlyGroups = [];
+    let settingsReviewGroups = [];
+    let dispatchModelGroups = [];
+    let dispatchThreadMode = 'worktree';
+    let dispatchEngineOverride = '';
+    let lastHasGitRepo = true;
+    let lastCodexProbe = ${JSON.stringify(probeReply)};
+    let codexProbeLoading = false;
+    let codexProbeInFlight = null;
+    let codexSaving = false;
+    let codexInstallInFlight = false;
+    let codexDirtyByUser = false;
+    let codexDraftSandbox = 'workspace-write';
+    let codexToastTimer = null;
+    let modelMenuOpen = false;
+    let openThreadObj = null;
+    let serverCapabilities = new Set(['codex_engine']);
+
+    const elSettingsScreen = document.getElementById('settings-screen');
+    const elSettingsScopeToggle = document.getElementById('settings-scope-toggle');
+    const elBtnScopeGlobal = document.getElementById('btn-scope-global');
+    const elBtnScopeProject = document.getElementById('btn-scope-project');
+    const elSetWorktreeEngine = document.getElementById('set-worktree-engine');
+    const elSetWorktree = document.getElementById('set-worktree-model');
+    const elSetWorktreeTier = document.getElementById('set-worktree-tier');
+    const elSetReadOnlyEngine = document.getElementById('set-readonly-engine');
+    const elSetReadOnly = document.getElementById('set-readonly-model');
+    const elSetReadOnlyTier = document.getElementById('set-readonly-tier');
+    const elSetReviewEngine = document.getElementById('set-review-engine');
+    const elSetReview = document.getElementById('set-review-model');
+    const elSetReviewTier = document.getElementById('set-review-tier');
+    const elFModel = document.getElementById('f-model');
+    const elFTier = document.getElementById('f-tier');
+    const elFBranchField = document.getElementById('f-branch-field');
+    const elBtnModeWorktree = document.getElementById('btn-mode-worktree');
+    const elBtnModeReadOnly = document.getElementById('btn-mode-readonly');
+    const elBtnModeReview = document.getElementById('btn-mode-review');
+    const elLblFModeHint = document.getElementById('lbl-f-mode-hint');
+    const elBtnEngineAgy = document.getElementById('btn-engine-agy');
+    const elBtnEngineCodex = document.getElementById('btn-engine-codex');
+    const elBtnSettingsSave = document.getElementById('btn-settings-save');
+    const elBtnSettingsReset = document.getElementById('btn-settings-reset');
+    const elBtnSettingsRefreshModels = document.getElementById('btn-settings-refresh-models');
+    const elSettingsErr = document.getElementById('settings-err');
+    const elSettingsInheritNote = document.getElementById('settings-inherit-note');
+    const elCodexCard = document.getElementById('settings-codex-card');
+    const elCodexStatusBadge = document.getElementById('codex-status-badge');
+    const elValCodexBinStatus = document.getElementById('val-codex-bin-status');
+    const elValCodexAuthStatus = document.getElementById('val-codex-auth-status');
+    const elCodexLoginHintRow = document.getElementById('codex-login-hint-row');
+    const elCodexLoginCmdCode = document.getElementById('codex-login-cmd-code');
+    const elBtnCodexCopyLogin = document.getElementById('btn-codex-copy-login');
+    const elSetCodexBinary = document.getElementById('set-codex-binary');
+    const elBtnCodexSbFollow = document.getElementById('btn-codex-sb-follow');
+    const elBtnCodexSbWorkspace = document.getElementById('btn-codex-sb-workspace');
+    const elBtnCodexSbDanger = document.getElementById('btn-codex-sb-danger');
+    const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
+    const elBtnCodexSave = document.getElementById('btn-codex-save');
+    const elBtnCodexReset = document.getElementById('btn-codex-reset');
+    const elBtnCodexInstall = document.getElementById('btn-codex-install');
+    const elCodexSettingsToast = document.getElementById('codex-settings-toast');
+    const elCodexSettingsErr = document.getElementById('codex-settings-err');
+
+    ${extractBalancedFn(appJs, 'supportsCodexEngine')}
+    ${extractBalancedFn(appJs, 'buildModelFamilyGroups')}
+    ${extractBalancedFn(appJs, 'resolveModelFamilySelection')}
+    ${appJs.slice(fmtStart, fmtEnd)}
+    ${appJs.slice(catStart, catEnd)}
+    ${appJs.slice(setStart, setEnd)}
+    ${appJs.slice(saveStart, saveEnd)}
+    ${extractBalancedFn(appJs, 'clearCodexToast')}
+    ${extractBalancedFn(appJs, 'flashCodexToast')}
+    ${extractBalancedFn(appJs, 'syncCodexSandboxButtons')}
+    ${extractBalancedFn(appJs, 'renderCodexSettingsCard')}
+    ${extractBalancedFn(appJs, 'loadCodexProbe')}
+    ${extractBalancedFn(appJs, 'submitCodexSettingsSave')}
+
+    this.ui = {
+      setLocale: (l) => { curLocale = l; },
+      setScope: (s) => { settingsScope = s; },
+      setCodexDraftSandbox: (sb) => { codexDraftSandbox = sb; },
+      renderSettingsScreen,
+      onSettingsRowEngineChange,
+      onSettingsRowModelChange,
+      onSettingsRowTierChange,
+      submitSettingsSave,
+      submitCodexSettingsSave,
+      loadCodexProbe,
+      isSettingsDraftDirty,
+      setDispatchThreadMode,
+      setDispatchEngine,
+      populateDispatchModelSelect,
+      getEffectiveDefaultDisplayForMode,
+    };
+    `,
+    ctx,
+  );
+
+  // 1. Initial render: all 3 rows Antigravity; #settings-inherit-note visible (readonly follows coordinator)
+  ctx.ui.renderSettingsScreen(true);
+  assert.equal(getEl('set-worktree-engine').value, 'antigravity');
+  assert.equal(getEl('set-worktree-model').value, 'family:claude 4.6');
+  assert.equal(getEl('settings-inherit-note').hidden, false);
+
+  // Switching Engine -> Codex -> Antigravity preserves inactive Antigravity selection
+  getEl('set-worktree-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('worktree');
+  assert.ok(
+    getEl('set-worktree-model').options.some((o) => o.value === 'gpt-5.4'),
+    'Switching Engine to Codex must populate Codex 3-tier models into #set-worktree-model',
+  );
+  getEl('set-worktree-engine').value = 'antigravity';
+  ctx.ui.onSettingsRowEngineChange('worktree');
+  assert.equal(getEl('set-worktree-model').value, 'family:claude 4.6', 'Switching back to Antigravity must restore previous Antigravity selection');
+
+  // 2. Switch Worktree row Engine -> 'codex', pick 'gpt-5.3-codex' -> dynamic effort includes 'minimal'
+  getEl('set-worktree-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('worktree');
+  getEl('set-worktree-model').value = 'gpt-5.3-codex';
+  ctx.ui.onSettingsRowModelChange('worktree');
+  assert.ok(
+    getEl('set-worktree-tier').options.some((o) => o.value === 'minimal'),
+    'Selecting gpt-5.3-codex dynamically shows model-specific minimal effort option',
+  );
+  getEl('set-worktree-tier').value = 'high';
+  ctx.ui.onSettingsRowTierChange('worktree');
+  assert.match(getEl('desc-set-worktree').textContent, /GPT-5\.3 Codex \(High\).*CLI 内置目录/);
+
+  // 3. Switch Readonly & Review also to Codex; confirm Coordinator inherit banner hides cleanly!
+  getEl('set-readonly-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('readOnly');
+  getEl('set-review-engine').value = 'codex';
+  ctx.ui.onSettingsRowEngineChange('review');
+  assert.equal(
+    getEl('settings-inherit-note').hidden,
+    true,
+    'When all rows use Codex CLI, Antigravity Coordinator inherit banner must hide',
+  );
+
+  // 4. Refresh live Codex probe while dirty (`gpt-5.3-codex` + `high` unsaved):
+  // MUST rebuild options with newly discovered `o3-fresh` WITHOUT overwriting user's unsaved `gpt-5.3-codex` draft!
+  probeReply = {
+    ...probeReply,
+    modelsSource: 'bundled',
+    models: [
+      ...probeReply.models,
+      {
+        slug: 'o3-fresh',
+        displayName: 'O3 Fresh',
+        defaultReasoningLevel: 'xhigh',
+        supportedReasoningLevels: [{ effort: 'medium' }, { effort: 'xhigh' }],
+      },
+    ],
+  };
+  await ctx.ui.loadCodexProbe(true);
+  assert.ok(
+    getEl('set-worktree-model').options.some((o) => o.value === 'o3-fresh'),
+    'Refreshing probe must rebuild top card Codex options even while settingsDirtyByUser=true',
+  );
+  assert.equal(getEl('set-worktree-model').value, 'gpt-5.3-codex', 'Unsaved model draft must NOT be clobbered on probe refresh');
+  assert.equal(getEl('set-worktree-tier').value, 'high', 'Unsaved effort draft must NOT be clobbered on probe refresh');
+
+  // 5. Atomic save preserves Antigravity worktreeModel draft alongside codex.defaultEngines + codex.modeModels
+  await ctx.ui.submitSettingsSave(false);
+  const topSave = posted.find((p) => p.postUrl === '/api/settings_save' && p.payload.section === 'models');
+  assert.ok(topSave);
+  assert.equal(topSave.payload.worktreeModel, 'MODEL_CLAUDE_OPUS', 'Must preserve previous Antigravity worktreeModel when row uses Codex');
+  assert.deepEqual(topSave.payload.codex, {
+    defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+    modeModels: {
+      worktree: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+      readonly: { model: '', reasoningEffort: '' },
+      review: { model: '', reasoningEffort: '' },
+    },
+    defaultModel: '',
+    defaultReasoningEffort: '',
+  });
+
+  // 6. + New drawer hint shows Codex default model/effort (or Follow Codex config.toml), never Antigravity Coordinator!
+  ctx.ui.setDispatchThreadMode('worktree');
+  assert.match(getEl('lbl-f-mode-hint').textContent, /Codex CLI: GPT-5\.3 Codex \(High\)/);
+  assert.equal(getEl('lbl-f-mode-hint').textContent.includes('跟随主会话模型'), false);
+  ctx.ui.setDispatchThreadMode('readonly');
+  assert.match(getEl('lbl-f-mode-hint').textContent, /Codex CLI: .*GPT-5\.4 \(Medium\)/);
+
+  // When probe config.toml is empty too, shows Follow Codex config.toml cleanly in 3 locales
+  probeReply = { ...probeReply, config: { model: '', model_reasoning_effort: '' }, models: [] };
+  await ctx.ui.loadCodexProbe(true);
+  for (const [loc, expectedSub] of [
+    ['zh-CN', '跟随 Codex config.toml'],
+    ['en', 'Follow Codex config.toml'],
+    ['zh-TW', '跟隨 Codex config.toml'],
+  ]) {
+    ctx.ui.setLocale(loc);
+    ctx.ui.setDispatchThreadMode('readonly');
+    assert.ok(
+      getEl('lbl-f-mode-hint').textContent.includes(expectedSub),
+      `Expected +New Codex readonly hint for ${loc} to include "${expectedSub}", got: ${getEl('lbl-f-mode-hint').textContent}`,
+    );
+  }
+
+  // 7. Bottom Codex runtime card save omits defaultEngines/modeModels, and reset sends section="codex_runtime"
+  posted.length = 0;
+  getEl('set-codex-binary').value = 'D:/tools/codex.exe';
+  ctx.ui.setCodexDraftSandbox('danger-full-access');
+  await ctx.ui.submitCodexSettingsSave(false);
+  assert.deepEqual(posted[0].payload.codex, {
+    worktreeSandboxMode: 'danger-full-access',
+    binaryPath: 'D:/tools/codex.exe',
+  });
+  await ctx.ui.submitCodexSettingsSave(true);
+  assert.equal(posted[1].payload.section, 'codex_runtime');
+  assert.equal(posted[1].payload.reset, true);
+
+  // 8. Project scope renders Follow Global options for Engine + Model + Effort cleanly
+  probeReply = {
+    ...probeReply,
+    models: [
+      {
+        slug: 'gpt-5.3-codex',
+        displayName: 'GPT-5.3 Codex',
+        defaultReasoningLevel: 'medium',
+        supportedReasoningLevels: [{ effort: 'minimal' }, { effort: 'low' }, { effort: 'medium' }, { effort: 'high' }],
+      },
+    ],
+  };
+  await ctx.ui.loadCodexProbe(true);
+  ctx.ui.setScope('project');
+  ctx.ui.renderSettingsScreen(true);
+  assert.equal(getEl('set-worktree-engine').value, '');
+  assert.ok(getEl('set-worktree-engine').options[0].textContent.includes('Codex CLI'));
+  assert.equal(getEl('set-worktree-model').value, '');
+  assert.ok(getEl('set-worktree-model').options[0].textContent.includes('GPT-5.3 Codex'));
+});
+

@@ -370,7 +370,7 @@
 
       <div class="pt-card settings-card">
         <div class="settings-card-hdr">
-          <span id="lbl-settings-models-hdr" class="settings-card-title">Default Worker Thread Models</span>
+          <span id="lbl-settings-models-hdr" class="settings-card-title">Default Worker Thread Models &amp; Engines</span>
           <button type="button" id="btn-settings-refresh-models" class="icon-ghost-btn" title="Refresh live model catalog">
             <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
@@ -378,7 +378,11 @@
 
         <div class="field settings-model-group">
           <div id="lbl-set-worktree" class="settings-group-label">Code-Editing / Worktree Threads</div>
-          <div class="settings-model-row">
+          <div class="settings-model-row has-engine">
+            <div class="settings-col-engine">
+              <label id="lbl-set-worktree-engine" for="set-worktree-engine" class="settings-sublabel">Engine</label>
+              <select id="set-worktree-engine"></select>
+            </div>
             <div class="settings-col-model">
               <label id="lbl-set-worktree-model" for="set-worktree-model" class="settings-sublabel">Model</label>
               <select id="set-worktree-model"></select>
@@ -393,7 +397,11 @@
 
         <div class="field settings-model-group">
           <div id="lbl-set-readonly" class="settings-group-label">Read-Only / Investigation Threads</div>
-          <div class="settings-model-row">
+          <div class="settings-model-row has-engine">
+            <div class="settings-col-engine">
+              <label id="lbl-set-readonly-engine" for="set-readonly-engine" class="settings-sublabel">Engine</label>
+              <select id="set-readonly-engine"></select>
+            </div>
             <div class="settings-col-model">
               <label id="lbl-set-readonly-model" for="set-readonly-model" class="settings-sublabel">Model</label>
               <select id="set-readonly-model"></select>
@@ -408,7 +416,11 @@
 
         <div class="field settings-model-group">
           <div id="lbl-set-review" class="settings-group-label">Code Review Threads</div>
-          <div class="settings-model-row">
+          <div class="settings-model-row has-engine">
+            <div class="settings-col-engine">
+              <label id="lbl-set-review-engine" for="set-review-engine" class="settings-sublabel">Engine</label>
+              <select id="set-review-engine"></select>
+            </div>
             <div class="settings-col-model">
               <label id="lbl-set-review-model" for="set-review-model" class="settings-sublabel">Model</label>
               <select id="set-review-model"></select>
@@ -516,39 +528,6 @@
           <label id="lbl-set-codex-binary" for="set-codex-binary" class="settings-sublabel">Binary path override (optional)</label>
           <input id="set-codex-binary" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect codex / PATH / npm shim">
           <div id="desc-set-codex-binary" class="settings-field-hint"></div>
-        </div>
-
-        <div class="field settings-model-group">
-          <div id="lbl-codex-default-engines" class="settings-group-label">Default Execution Engine per Mode</div>
-          <div class="codex-engines-grid">
-            <div class="codex-engine-col">
-              <label id="lbl-codex-eng-worktree" for="set-codex-eng-worktree" class="settings-sublabel">Worktree</label>
-              <select id="set-codex-eng-worktree"></select>
-            </div>
-            <div class="codex-engine-col">
-              <label id="lbl-codex-eng-readonly" for="set-codex-eng-readonly" class="settings-sublabel">Read-only</label>
-              <select id="set-codex-eng-readonly"></select>
-            </div>
-            <div class="codex-engine-col">
-              <label id="lbl-codex-eng-review" for="set-codex-eng-review" class="settings-sublabel">Review</label>
-              <select id="set-codex-eng-review"></select>
-            </div>
-          </div>
-        </div>
-
-        <div class="field settings-model-group">
-          <div id="lbl-codex-default-model-grp" class="settings-group-label">Default Codex Model &amp; Reasoning Effort</div>
-          <div class="settings-model-row">
-            <div class="settings-col-model">
-              <label id="lbl-set-codex-model" for="set-codex-model" class="settings-sublabel">Model</label>
-              <select id="set-codex-model"></select>
-            </div>
-            <div class="settings-col-tier">
-              <label id="lbl-set-codex-effort" for="set-codex-effort" class="settings-sublabel">Reasoning</label>
-              <select id="set-codex-effort"></select>
-            </div>
-          </div>
-          <div id="desc-set-codex-model" class="settings-field-hint"></div>
         </div>
 
         <div class="field settings-model-group">

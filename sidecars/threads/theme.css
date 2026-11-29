@@ -5145,10 +5145,14 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   gap: 8px;
   align-items: end;
 }
+.settings-model-row.has-engine {
+  grid-template-columns: minmax(96px, 112px) minmax(0, 1fr) minmax(82px, 98px);
+}
 .settings-model-row > div {
   min-width: 0;
 }
 .settings-model-row select {
+  width: 100%;
   text-overflow: ellipsis;
 }
 .settings-model-row select:disabled {
@@ -5213,10 +5217,20 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
     padding: 0 6px;
     font-size: 10.5px;
   }
+  .settings-model-row.has-engine {
+    grid-template-columns: minmax(0, 62fr) minmax(88px, 38fr);
+  }
+  .settings-model-row.has-engine .settings-col-engine {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 320px) {
-  .settings-model-row {
+  .settings-model-row,
+  .settings-model-row.has-engine {
     grid-template-columns: 1fr;
+  }
+  .settings-model-row.has-engine .settings-col-engine {
+    grid-column: auto;
   }
 }
 
@@ -6831,7 +6845,7 @@ button.row-act.act-legacy-split:disabled {
   margin-top: 4px;
   padding: 6px 8px;
   border-radius: var(--pt-r-sm);
-  background: color-mix(in srgb, var(--pt-surface) 75%, transparent);
+  background: color-mix(in srgb, var(--pt-surface-1) 80%, transparent);
   border: 1px solid var(--pt-line);
 }
 .codex-login-cmd {
@@ -6850,20 +6864,6 @@ button.row-act.act-legacy-split:disabled {
   color: var(--pt-fg);
   font-size: 12px;
 }
-.codex-engines-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.codex-engine-col {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.codex-engine-col select {
-  width: 100%;
-}
 .codex-sandbox-seg {
   display: flex;
   flex-wrap: wrap;
@@ -6873,9 +6873,6 @@ button.row-act.act-legacy-split:disabled {
   flex: 1 1 auto;
 }
 @media (max-width: 360px) {
-  .codex-engines-grid {
-    grid-template-columns: 1fr;
-  }
   .codex-sandbox-seg {
     flex-direction: column;
   }

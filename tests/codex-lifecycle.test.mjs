@@ -19,6 +19,7 @@ import {
   archiveThread,
   cancelThread,
   dispatchThread,
+  getEffectiveSettings,
   getThreadMessages,
   isCodexThreadProcessRunning,
   loadRegistry,
@@ -28,6 +29,7 @@ import {
   rebindCoordinator,
   saveRegistry,
   saveSettings,
+  saveSettingsWithFastResponse,
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
@@ -922,3 +924,256 @@ test('P1-4: rebindCoordinator baselines historical idle Codex threads to prevent
   assert.equal(deliveredEntries.length, 1);
   assert.ok(deliveredEntries[0].args.includes('coord-new-2'));
 });
+
+test('Issue #30: codex.modeModels persistence, bottom runtime save isolation, section resets, and dispatch resolution precedence', async (t) => {
+  const { tempRoot, codexHome } = makeEnv(t, 'pt-codex-mode-models-');
+  const repoDir = join(tempRoot, 'mode-models-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-mm-1');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+
+  // Mock Codex CLI that ALSO responds to `debug models --bundled` while codexHome has NO models_cache.json
+  const codexLog = join(tempRoot, 'codex-invocations.jsonl');
+  const binDir = join(tempRoot, 'bin');
+  mkdirSync(binDir, { recursive: true });
+  const mockCliJs = join(binDir, 'mock-codex-mm.mjs');
+  writeFileSync(
+    mockCliJs,
+    [
+      'import { appendFileSync } from "node:fs";',
+      'const argv = process.argv.slice(2);',
+      'if (argv[0] === "--version") { process.stdout.write("codex-cli 0.120.0\\n"); process.exit(0); }',
+      'if (argv[0] === "login" && argv[1] === "status") { process.stderr.write("Logged in\\n"); process.exit(0); }',
+      'if (argv[0] === "debug" && argv[1] === "models") {',
+      '  process.stdout.write(JSON.stringify({ models: [',
+      '    { slug: "gpt-5.4", display_name: "GPT-5.4", visibility: "list", default_reasoning_level: "xhigh", supported_reasoning_levels: [{ effort: "low" }, { effort: "high" }, { effort: "xhigh" }], context_window: 1000000, auto_compact_token_limit: 900000 },',
+      '    { slug: "gpt-5.3-codex", display_name: "GPT-5.3 Codex", visibility: "list", default_reasoning_level: "medium", supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }, { effort: "high" }] }',
+      '  ] }));',
+      '  process.exit(0);',
+      '}',
+      `appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ argv }) + "\\n", "utf8");`,
+      'process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "sess-mm-1" }) + "\\n");',
+      'process.stdout.write(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } }) + "\\n");',
+      'process.exit(0);',
+    ].join('\n'),
+    'utf8',
+  );
+  let cliCmd = mockCliJs;
+  if (process.platform === 'win32') {
+    cliCmd = join(binDir, 'codex.cmd');
+    writeFileSync(cliCmd, `@echo off\r\n"${process.execPath}" "${mockCliJs}" %*\r\n`, 'utf8');
+  } else {
+    chmodSync(cliCmd, 0o755);
+  }
+
+  // Remove pre-seeded models_cache.json and keep config.toml ONLY to prove dispatch triggers Tier 2 bundled catalog + Tier 3 config floor
+  rmSync(join(codexHome, 'models_cache.json'), { force: true });
+  resetCodexProbeCache();
+  writeFileSync(
+    join(codexHome, 'config.toml'),
+    'model = "config-floor-model"\nmodel_reasoning_effort = "low"\n',
+    'utf8',
+  );
+
+  // 1. Save top unified settings atomically (`defaults` + `codex.defaultEngines` + `codex.modeModels` + legacy `defaultModel`)
+  const key = normalizeKey(repoDir);
+  const saveTop = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'models',
+    workspace: repoDir,
+    worktreeModel: 'pro',
+    readOnlyModel: 'flash',
+    reviewModel: 'inherit',
+    codex: {
+      defaultEngines: { worktree: 'codex', readonly: 'codex', review: 'codex' },
+      modeModels: {
+        worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+        readonly: { model: '', reasoningEffort: '' },
+        review: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+      },
+      defaultModel: 'legacy-fallback-model',
+      defaultReasoningEffort: 'medium',
+    },
+  });
+  assert.equal(saveTop.ok, true);
+  assert.deepEqual(saveTop.settings.codex.modeModels, {
+    worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+    readonly: { model: '', reasoningEffort: '' },
+    review: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+  });
+
+  // 2. Save bottom Codex runtime card (binaryPath + worktreeSandboxMode ONLY) must NEVER overwrite defaultEngines or modeModels
+  const saveRuntime = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'codex',
+    workspace: repoDir,
+    codex: {
+      binaryPath: cliCmd,
+      worktreeSandboxMode: 'danger-full-access',
+    },
+  });
+  assert.equal(saveRuntime.ok, true);
+  assert.equal(saveRuntime.settings.codex.binaryPath, cliCmd);
+  assert.equal(saveRuntime.settings.codex.worktreeSandboxMode, 'danger-full-access');
+  assert.deepEqual(saveRuntime.settings.codex.defaultEngines, {
+    worktree: 'codex',
+    readonly: 'codex',
+    review: 'codex',
+  });
+  assert.deepEqual(saveRuntime.settings.codex.modeModels, {
+    worktree: { model: 'gpt-5.4', reasoningEffort: 'xhigh' },
+    readonly: { model: '', reasoningEffort: '' },
+    review: { model: 'gpt-5.3-codex', reasoningEffort: 'high' },
+  });
+
+  // 3. Project override on worktree model without effort clears global effort cleanly
+  const saveProj = await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'models',
+    workspace: repoDir,
+    workspaceKey: key,
+    codex: {
+      modeModels: {
+        worktree: { model: 'gpt-5.3-codex', reasoningEffort: '' },
+      },
+    },
+  });
+  assert.equal(saveProj.ok, true);
+  const effProj = await getEffectiveSettings({ workspacePath: repoDir, workspaceKey: key });
+  assert.deepEqual(effProj.codex.modeModels.worktree, {
+    model: 'gpt-5.3-codex',
+    reasoningEffort: '',
+  });
+  assert.deepEqual(effProj.codex.modeModels.review, {
+    model: 'gpt-5.3-codex',
+    reasoningEffort: 'high',
+  });
+
+  // Clear project override for dispatch checks on global rules
+  await saveSettingsWithFastResponse({
+    scope: 'project',
+    section: 'models',
+    workspace: repoDir,
+    workspaceKey: key,
+    reset: true,
+  });
+
+  // 4. Verify dispatch precedence:
+  // (a) worktree uses modeModels.worktree -> gpt-5.4 + xhigh (beating legacy defaultModel!)
+  const tWt = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'WT modeModels',
+    taskPrompt: 'Edit file',
+    threadType: 'worktree',
+    createWorktree: true,
+  });
+  assert.equal(tWt.codex.model, 'gpt-5.4');
+  assert.equal(tWt.codex.reasoningEffort, 'xhigh');
+
+  // (b) review uses modeModels.review -> gpt-5.3-codex + high
+  const tRev = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Review modeModels',
+    taskPrompt: 'Review file',
+    threadType: 'review',
+    createWorktree: false,
+  });
+  assert.equal(tRev.codex.model, 'gpt-5.3-codex');
+  assert.equal(tRev.codex.reasoningEffort, 'high');
+
+  // (c) readonly has empty modeModels.readonly -> legacy fallback defaultModel + defaultReasoningEffort
+  const tRoLegacy = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Readonly legacy fallback',
+    taskPrompt: 'Inspect',
+    threadType: 'readonly',
+    createWorktree: false,
+  });
+  assert.equal(tRoLegacy.codex.model, 'legacy-fallback-model');
+  assert.equal(tRoLegacy.codex.reasoningEffort, 'medium');
+
+  // (d) Explicit caller args override modeModels
+  const tExplicit = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Explicit override',
+    taskPrompt: 'Check explicit',
+    threadType: 'worktree',
+    createWorktree: true,
+    model: 'gpt-5.3-codex',
+    reasoningEffort: 'low',
+  });
+  assert.equal(tExplicit.codex.model, 'gpt-5.3-codex');
+  assert.equal(tExplicit.codex.reasoningEffort, 'low');
+
+  // (e) Clear legacy defaultModel -> readonly falls back to config.toml floor AND Tier 2 bundled lookup works
+  saveSettings({
+    scope: 'global',
+    section: 'models',
+    codex: {
+      defaultModel: '',
+      defaultReasoningEffort: '',
+    },
+  });
+  const tRoCfg = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Readonly config floor',
+    taskPrompt: 'Check config',
+    threadType: 'readonly',
+    createWorktree: false,
+  });
+  assert.equal(tRoCfg.codex.model, 'config-floor-model');
+  assert.equal(tRoCfg.codex.reasoningEffort, 'low');
+
+  // (f) Explicit Tier 2 bundled model without effort picks bundled model's default_reasoning_level (override config.toml only when config.toml has no effort; with config effort present keeps config effort, so remove config effort briefly)
+  writeFileSync(join(codexHome, 'config.toml'), '', 'utf8');
+  const tBundledEffort = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-mm-1',
+    title: 'Bundled default effort check',
+    taskPrompt: 'Check bundled catalog',
+    threadType: 'readonly',
+    createWorktree: false,
+    model: 'gpt-5.4',
+  });
+  assert.equal(tBundledEffort.codex.model, 'gpt-5.4');
+  assert.equal(tBundledEffort.codex.reasoningEffort, 'xhigh', 'Dispatch must resolve default_reasoning_level from Tier 2 debug models --bundled when cache & config lack it');
+
+  // 5. Reset section="codex_runtime" preserves defaultEngines & modeModels while resetting binaryPath & worktreeSandboxMode;
+  //    Reset section="models" resets defaults + defaultEngines + modeModels while preserving binaryPath & worktreeSandboxMode!
+  const resetRt = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'codex_runtime',
+    workspace: repoDir,
+    reset: true,
+  });
+  assert.equal(resetRt.ok, true);
+  assert.equal(resetRt.settings.codex.binaryPath, '');
+  assert.equal(resetRt.settings.codex.worktreeSandboxMode, 'workspace-write');
+  assert.equal(resetRt.settings.codex.defaultEngines.worktree, 'codex');
+  assert.deepEqual(resetRt.settings.codex.modeModels.worktree, { model: 'gpt-5.4', reasoningEffort: 'xhigh' });
+
+  saveSettings({
+    scope: 'global',
+    codex: { binaryPath: cliCmd, worktreeSandboxMode: 'danger-full-access' },
+  });
+  const resetModels = await saveSettingsWithFastResponse({
+    scope: 'global',
+    section: 'models',
+    workspace: repoDir,
+    reset: true,
+  });
+  assert.equal(resetModels.ok, true);
+  assert.equal(resetModels.settings.defaults.worktreeModel, 'inherit');
+  assert.equal(resetModels.settings.codex.defaultEngines.worktree, 'antigravity');
+  assert.deepEqual(resetModels.settings.codex.modeModels.worktree, { model: '', reasoningEffort: '' });
+  assert.equal(resetModels.settings.codex.binaryPath, cliCmd, 'Resetting section="models" must preserve Codex binaryPath');
+  assert.equal(resetModels.settings.codex.worktreeSandboxMode, 'danger-full-access', 'Resetting section="models" must preserve Codex sandbox policy');
+});
+
