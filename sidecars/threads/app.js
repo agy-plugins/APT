@@ -4,7 +4,9 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 11;
+  const EXPECTED_SERVER_API_REVISION = 12;
+  const THREAD_HISTORY_PAGE_SIZE = 40;
+  const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
   const HOST_MAIN_WINDOW_COMMAND_NAMES = new Set([
@@ -240,6 +242,9 @@
           ? `Show ${k} archived ${k === 1 ? 'thread' : 'threads'} with leftover worktrees pending cleanup`
           : 'No archived threads with pending worktree cleanup',
       emptyArchivedPendingWt: 'No pending worktrees to clean up.',
+      loadingArchived: 'Loading archived threads…',
+      loadEarlierMessages: (remaining, batch) =>
+        `Load earlier messages (${batch} of ${remaining} hidden)`,
       emptyWt: 'No isolated Git worktrees active.',
       fTitle: 'Thread title',
       fTitlePh: 'e.g., Fix OAuth token refresh race',
@@ -888,6 +893,9 @@
           ? `仅显示仍挂有待清理 Worktree 的 ${k} 条已归档线程`
           : '当前没有仍挂有待清理 Worktree 的已归档线程',
       emptyArchivedPendingWt: '当前暂无待清理的 Worktree。',
+      loadingArchived: '正在加载已归档线程…',
+      loadEarlierMessages: (remaining, batch) =>
+        `加载更早记录（再加载 ${batch} 条，剩余 ${remaining} 条）`,
       emptyWt: '当前暂无独立 Git Worktree 目录。',
       fTitle: '线程标题',
       fTitlePh: '例如：排查提前建单未触发自动清关的前置条件',
@@ -1538,6 +1546,9 @@
           ? `僅顯示仍掛有待清理 Worktree 的 ${k} 筆已封存執行緒`
           : '目前沒有仍掛有待清理 Worktree 的已封存執行緒',
       emptyArchivedPendingWt: '目前暫無待清理的 Worktree。',
+      loadingArchived: '正在載入已封存執行緒…',
+      loadEarlierMessages: (remaining, batch) =>
+        `載入更早記錄（再載入 ${batch} 條，剩餘 ${remaining} 條）`,
       emptyWt: '目前尚無獨立 Git Worktree 目錄。',
       fTitle: '執行緒標題',
       fTitlePh: '例如：排查提前建單未觸發自動清關的前置條件',
@@ -2059,6 +2070,13 @@
   let lastBoardKey = '';
   let lastSnap = null;
   let cachedThreads = [];
+  let cachedArchivedThreads = [];
+  let cachedArchivedScopeKey = '';
+  let cachedArchivedDigest = '';
+  let cachedArchivedLoaded = false;
+  let archivedLoadInFlight = false;
+  let lastArchivedRenderKey = '';
+  let lastLibWtRenderKey = '';
   let cachedDecisions = [];
   let boardScrollTop = 0;
   let boardRefreshInFlight = false;
@@ -2077,6 +2095,7 @@
   const closedLiveTraceIds = new Set();
   const openSubDetailIds = new Set();
   const expandedUserMsgIds = new Set();
+  let threadVisibleCount = THREAD_HISTORY_PAGE_SIZE;
   let briefExpanded = false;
   let isImeComposing = false;
   const boardToastState = {
@@ -2465,6 +2484,17 @@
     decisionImeComposingIds.clear();
     deferredDecisionsList = null;
     lastDecisionsRenderKey = '';
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof openTraceIds !== 'undefined') openTraceIds.clear();
+    if (typeof closedLiveTraceIds !== 'undefined') closedLiveTraceIds.clear();
+    if (typeof openSubDetailIds !== 'undefined') openSubDetailIds.clear();
+    if (typeof pendingModelByThread !== 'undefined') pendingModelByThread.clear();
+    if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
+    if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = '';
+    if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = '';
+    if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    if (typeof lastLibWtRenderKey !== 'undefined') lastLibWtRenderKey = '';
     if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: true });
@@ -2783,7 +2813,14 @@
     document.getElementById('lbl-tab-library').textContent = t.tabLibrary;
     document.getElementById('lbl-tab-archived').textContent = t.tabArchived;
     if (typeof syncArchivedFilterBar === 'function') {
-      const archSnapshot = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+      const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+      const archSnapshot =
+        inlineArch.length > 0
+          ? inlineArch
+          : typeof cachedArchivedThreads !== 'undefined' &&
+              (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+            ? cachedArchivedThreads
+            : [];
       const pendingSnapshotCount =
         typeof hasPendingCleanupWorktree === 'function'
           ? archSnapshot.filter(hasPendingCleanupWorktree).length
@@ -3324,7 +3361,10 @@
     if (oldCoordId && targetId === oldCoordId) {
       return { ok: false, targetId, error: t.rebindErrSame };
     }
-    const allThreads = lastSnap?.threads || cachedThreads || [];
+    const allThreads = [
+      ...(lastSnap?.threads || cachedThreads || []),
+      ...(typeof cachedArchivedThreads !== 'undefined' ? cachedArchivedThreads : []),
+    ];
     if (allThreads.some((x) => x.conversationId === targetId)) {
       return { ok: false, targetId, error: t.rebindErrWorker };
     }
@@ -4385,7 +4425,7 @@
   }
 
   function cleanGoalSnippet(th) {
-    const raw = String(th.taskPrompt || '').trim();
+    const raw = String(th.taskSnippet ?? th.taskPrompt ?? '').trim();
     if (raw) {
       const cleaned = raw
         .replace(/^#{1,6}\s+/gm, '')
@@ -4446,7 +4486,11 @@
 
   function popoutThreadToMain(threadId) {
     if (!threadId) return;
-    const th = cachedThreads.find((x) => x.threadId === threadId);
+    const th =
+      cachedThreads.find((x) => x.threadId === threadId) ||
+      (typeof cachedArchivedThreads !== 'undefined'
+        ? cachedArchivedThreads.find((x) => x.threadId === threadId)
+        : null);
     if (!th) return;
     if (th.bucket === 'waiting') {
       optimisticallyMarkThreadIdle(threadId);
@@ -4820,6 +4864,13 @@
     if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
   }
 
+  function supportsCompactStatePayload() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('compact_state_payload')
+    );
+  }
+
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
     if (!data || typeof data !== 'object') return;
     const info = data.serverInfo && typeof data.serverInfo === 'object' ? data.serverInfo : null;
@@ -4833,6 +4884,7 @@
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
     const prevSlashCap = supportsSlashCommands();
+    const prevCompactCap = supportsCompactStatePayload();
 
     if (info) {
       const caps = Array.isArray(info.capabilities) ? info.capabilities : [];
@@ -4948,6 +5000,10 @@
       if (!supportsSlashCommands() && typeof resetSlashComposerState === 'function') {
         resetSlashComposerState({ resetCatalog: true });
       }
+    }
+    if (supportsCompactStatePayload() !== prevCompactCap) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
     }
   }
 
@@ -5513,16 +5569,31 @@
     if (archivedFilterMode === normalized) return false;
     archivedFilterMode = normalized;
     lastBoardKey = '';
-    const archived = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archived =
+      inlineArch.length > 0
+        ? inlineArch
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
     if (typeof renderArchivedPane === 'function') {
-      renderArchivedPane(archived);
+      const archCnt =
+        lastSnap?.archivedCount !== null &&
+        lastSnap?.archivedCount !== undefined &&
+        lastSnap?.archivedCount !== '' &&
+        Number.isFinite(Number(lastSnap.archivedCount))
+          ? Math.max(0, Number(lastSnap.archivedCount))
+          : archived.length;
+      renderArchivedPane(archived, archCnt, lastSnap);
     } else if (lastSnap) {
       renderBoard(lastSnap);
     }
     return true;
   }
 
-  function renderArchivedPane(archivedList) {
+  function renderArchivedPane(archivedList, archivedCount, snap = lastSnap) {
     const t = L();
     const archived = Array.isArray(archivedList) ? archivedList : [];
     const archEmptyEl = document.getElementById('archived-empty');
@@ -5530,10 +5601,90 @@
     const archEl = document.getElementById('archived-list');
     if (!archEl) return;
 
+    const hasExplicitArchivedCount =
+      archivedCount !== null &&
+      archivedCount !== undefined &&
+      archivedCount !== '' &&
+      Number.isFinite(Number(archivedCount));
+    const displayCount = hasExplicitArchivedCount
+      ? Math.max(0, Number(archivedCount))
+      : archived.length;
+    const isLoadedForScope = Boolean(
+      archived.length > 0 ||
+        displayCount === 0 ||
+        (typeof cachedArchivedLoaded !== 'undefined' &&
+          cachedArchivedLoaded &&
+          cachedArchivedScopeKey === String(snap?.scopeKey || '')),
+    );
+    const activeFilter = archivedFilterMode === 'pending_worktree' ? 'pending_worktree' : 'all';
+
+    if (!isLoadedForScope && displayCount > 0) {
+      const loadingKey = `loading:${curLocale}:${snap?.scopeKey || ''}:${displayCount}`;
+      if (typeof lastArchivedRenderKey !== 'undefined' && lastArchivedRenderKey === loadingKey) {
+        return;
+      }
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = loadingKey;
+      if (archCardEl) {
+        if (archEmptyEl) {
+          archEmptyEl.hidden = false;
+          archEmptyEl.textContent = t.loadingArchived || t.loadingChat;
+        }
+        archCardEl.hidden = true;
+        archEl.innerHTML = '';
+        syncArchivedFilterBar(displayCount, 0, activeFilter);
+      } else {
+        archEl.innerHTML = `<div class="empty">${esc(t.loadingArchived || t.loadingChat)}</div>`;
+      }
+      return;
+    }
+
     const pendingThreads = archived.filter(hasPendingCleanupWorktree);
     const pendingCount = pendingThreads.length;
-    const activeFilter = archivedFilterMode === 'pending_worktree' ? 'pending_worktree' : 'all';
     const filtered = activeFilter === 'pending_worktree' ? pendingThreads : archived;
+
+    const nextKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: String(snap?.scopeKey || ''),
+      hostConvId: getHostConvId(),
+      manualPopoutConvId,
+      displayCount,
+      activeFilter,
+      pendingCount,
+      archivedDigest: String(
+        snap?.archivedDigest || (typeof cachedArchivedDigest !== 'undefined' ? cachedArchivedDigest : ''),
+      ),
+      items: archived.map((x) => [
+        x.threadId,
+        x.localId || '',
+        x.projectSeq || 0,
+        x.updatedAt || '',
+        x.title || '',
+        x.branch || '',
+        x.lastSummary || '',
+        x.completionSummary || '',
+        typeof cleanGoalSnippet === 'function' ? cleanGoalSnippet(x) : String(x.taskSnippet || ''),
+        x.worktreePath || '',
+        x.git?.exists !== false,
+        x.git?.lastCommit || '',
+        x.git?.aheadCount || 0,
+        x.git?.dirtyCount || 0,
+        Boolean(x.git?.merged),
+        x.git?.mergeMethod || '',
+        x.pushedToCoordinatorAt || '',
+        x.notifiedCoordinatorAt || '',
+        x.modelDisplayName || '',
+        x.usage?.totalTokens || 0,
+        x.duration?.totalMs ?? '',
+        x.duration?.frozenAt || '',
+        x.bucket || '',
+      ]),
+    });
+    if (typeof lastArchivedRenderKey !== 'undefined' && nextKey === lastArchivedRenderKey) {
+      return;
+    }
+    if (typeof lastArchivedRenderKey !== 'undefined') {
+      lastArchivedRenderKey = nextKey;
+    }
 
     if (archCardEl) {
       if (!archived.length) {
@@ -6944,7 +7095,10 @@
         e.stopPropagation();
         const tid = btn.dataset.id;
         const th =
-          cachedThreads.find((x) => x.threadId === tid) || {
+          cachedThreads.find((x) => x.threadId === tid) ||
+          (typeof cachedArchivedThreads !== 'undefined'
+            ? cachedArchivedThreads.find((x) => x.threadId === tid)
+            : null) || {
             threadId: tid,
             title: tid,
             worktreePath: btn.dataset.wt === '1' ? 'worktree' : '',
@@ -6957,7 +7111,11 @@
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const tid = btn.dataset.id;
-        const th = cachedThreads.find((x) => x.threadId === tid);
+        const th =
+          cachedThreads.find((x) => x.threadId === tid) ||
+          (typeof cachedArchivedThreads !== 'undefined'
+            ? cachedArchivedThreads.find((x) => x.threadId === tid)
+            : null);
         if (th && th.worktreePath) {
           requestCleanWorktree(th, { triggerBtn: btn });
         }
@@ -7166,8 +7324,24 @@
     const allThreads = snap.threads || [];
     cachedThreads = allThreads;
 
+    const snapScopeKey = String(snap?.scopeKey || '');
     const active = allThreads.filter((x) => !x.archived);
-    const archived = allThreads.filter((x) => x.archived);
+    const inlineArchived = allThreads.filter((x) => x.archived);
+    if (inlineArchived.length > 0 && typeof cachedArchivedThreads !== 'undefined') {
+      cachedArchivedThreads = inlineArchived;
+      cachedArchivedScopeKey = snapScopeKey;
+      cachedArchivedDigest = String(snap?.archivedDigest || cachedArchivedDigest || '');
+      cachedArchivedLoaded = true;
+    }
+    const archived =
+      inlineArchived.length > 0
+        ? inlineArchived
+        : typeof cachedArchivedThreads !== 'undefined' && cachedArchivedScopeKey === snapScopeKey
+          ? cachedArchivedThreads
+          : [];
+    const archivedCount = Number.isFinite(Number(snap?.archivedCount))
+      ? Math.max(Number(snap.archivedCount), archived.length)
+      : archived.length;
     const waiting = active.filter((x) => x.bucket === 'waiting');
     const working = active.filter((x) => x.bucket === 'working');
     const idle = active.filter((x) => x.bucket === 'idle');
@@ -7181,16 +7355,18 @@
       waiting.length > 0 ? String(waiting.length) : '';
     document.getElementById('cnt-threads').textContent =
       active.length > 0 ? String(active.length) : '';
-    const topicCount = Array.isArray(snap?.memory?.topics)
-      ? snap.memory.topics.length
-      : Array.isArray(memorySnapshot?.topics)
-        ? memorySnapshot.topics.length
-        : 0;
+    const topicCount = Number.isFinite(Number(snap?.memory?.topicsCount))
+      ? Number(snap.memory.topicsCount)
+      : Array.isArray(snap?.memory?.topics)
+        ? snap.memory.topics.length
+        : Array.isArray(memorySnapshot?.topics)
+          ? memorySnapshot.topics.length
+          : 0;
     const libraryBadgeCount = wtThreads.length + topicCount;
     document.getElementById('cnt-library').textContent =
       libraryBadgeCount > 0 ? String(libraryBadgeCount) : '';
     document.getElementById('cnt-archived').textContent =
-      archived.length > 0 ? String(archived.length) : '';
+      archivedCount > 0 ? String(archivedCount) : '';
 
     // Card A: Project / Coordinator Goal Summary Card
     document.getElementById('goal-kicker-text').textContent = hasCoord
@@ -7244,44 +7420,50 @@
       bindOverviewEvents(cardsEl);
     }
 
-    // 2. Archived Pane
-    if (typeof renderArchivedPane === 'function') {
-      renderArchivedPane(archived);
-    } else {
-      const archEl = document.getElementById('archived-list');
-      if (archEl) {
-        if (!archived.length) {
-          archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
-        } else {
-          archEl.innerHTML = `
-            <div class="pt-card">
-              <div class="tasks-subhead">${esc(t.subheadArchived(archived.length))}</div>
-              <div class="running-list">${archived.map(renderSwarmRow).join('')}</div>
-            </div>
-          `;
-          bindOverviewEvents(archEl);
-        }
-      }
+    // 2. Archived Pane: only rebuild DOM when the Archived tab is active (never rebuild on 30s timeBucket ticks!)
+    if (currentTab === 'archived' && typeof renderArchivedPane === 'function') {
+      renderArchivedPane(archived, archivedCount, snap);
     }
 
     // 3. Library Active Git Worktree Cards
     const wtCountEl = document.getElementById('wt-count');
     if (wtCountEl) wtCountEl.textContent = wtThreads.length > 0 ? String(wtThreads.length) : '';
 
-    const wtEl = document.getElementById('lib-wt-list');
-    if (!wtThreads.length) {
-      wtEl.innerHTML = `<div class="empty">${esc(t.emptyWt)}</div>`;
-    } else {
-      wtEl.innerHTML = `<div class="wt-grid">${wtThreads.map(renderWorktreeCard).join('')}</div>`;
-      wtEl.querySelectorAll('button[data-action="copy-wt"]').forEach((btn) => {
-        btn.addEventListener('click', () => copyText(btn.dataset.wt, L().copiedPath));
-      });
-      wtEl.querySelectorAll('button[data-action="popout"]').forEach((btn) => {
-        btn.addEventListener('click', () => popoutThreadToMain(btn.dataset.id));
-      });
-      wtEl.querySelectorAll('button[data-action="open-wt"]').forEach((btn) => {
-        btn.addEventListener('click', () => openThreadDrawer(btn.dataset.id));
-      });
+    const nextLibWtKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: snapScopeKey,
+      wt: wtThreads.map((x) => [
+        x.threadId,
+        x.title,
+        x.worktreePath,
+        x.branch,
+        x.git?.aheadCount || 0,
+        x.git?.dirtyCount || 0,
+        Boolean(x.git?.merged),
+        x.git?.mergeMethod || '',
+        x.git?.lastCommit || '',
+      ]),
+    });
+    if (
+      (currentTab === 'library' || !lastLibWtRenderKey) &&
+      nextLibWtKey !== lastLibWtRenderKey
+    ) {
+      lastLibWtRenderKey = nextLibWtKey;
+      const wtEl = document.getElementById('lib-wt-list');
+      if (!wtThreads.length) {
+        wtEl.innerHTML = `<div class="empty">${esc(t.emptyWt)}</div>`;
+      } else {
+        wtEl.innerHTML = `<div class="wt-grid">${wtThreads.map(renderWorktreeCard).join('')}</div>`;
+        wtEl.querySelectorAll('button[data-action="copy-wt"]').forEach((btn) => {
+          btn.addEventListener('click', () => copyText(btn.dataset.wt, L().copiedPath));
+        });
+        wtEl.querySelectorAll('button[data-action="popout"]').forEach((btn) => {
+          btn.addEventListener('click', () => popoutThreadToMain(btn.dataset.id));
+        });
+        wtEl.querySelectorAll('button[data-action="open-wt"]').forEach((btn) => {
+          btn.addEventListener('click', () => openThreadDrawer(btn.dataset.id));
+        });
+      }
     }
   }
 
@@ -9090,12 +9272,56 @@
     syncSendButtonState();
   }
 
-  function renderThreadItems(items, scrollForceBottom = false) {
+  function addExpandedUserMsgId(uid) {
+    const id = String(uid || '').trim();
+    if (!id || typeof expandedUserMsgIds === 'undefined') return;
+    if (expandedUserMsgIds.has(id)) {
+      expandedUserMsgIds.delete(id);
+    }
+    expandedUserMsgIds.add(id);
+    const maxCap = typeof EXPANDED_USER_MSG_MAX === 'number' ? EXPANDED_USER_MSG_MAX : 200;
+    while (expandedUserMsgIds.size > maxCap) {
+      const oldest = expandedUserMsgIds.values().next().value;
+      expandedUserMsgIds.delete(oldest);
+    }
+  }
+
+  function bindSubDetailsToggleEvents(container) {
+    if (!container || typeof container.querySelectorAll !== 'function') return;
+    container.querySelectorAll('details[data-det-id]').forEach((det) => {
+      det.addEventListener('toggle', () => {
+        const id = det.dataset.detId;
+        if (!id) return;
+        if (det.open) openSubDetailIds.add(id);
+        else openSubDetailIds.delete(id);
+      });
+    });
+  }
+
+  function hydrateTraceBox(det) {
+    const traceId = det?.dataset?.traceId;
+    if (!traceId) return;
+    const bodyEl =
+      typeof det.querySelector === 'function' ? det.querySelector('.trace-body') : null;
+    if (!bodyEl || bodyEl.dataset?.traceHydrated === '1') return;
+    const traceItem = (lastRenderedItems || []).find(
+      (x) => x && x.kind === 'trace' && x.id === traceId,
+    );
+    if (!traceItem) return;
+    bodyEl.innerHTML = renderTraceEntriesHtml(traceItem);
+    if (bodyEl.dataset) bodyEl.dataset.traceHydrated = '1';
+    bindStreamInteractiveElements(bodyEl);
+    bindSubDetailsToggleEvents(bodyEl);
+  }
+
+  function renderThreadItems(items, scrollForceBottom = false, opts = {}) {
     lastRenderedItems = items;
     const t = L();
+    const preserveScrollFromBottom = Boolean(opts && opts.preserveScrollFromBottom);
     const wasNearBottom =
-      scrollForceBottom ||
-      elChatStream.scrollHeight - elChatStream.scrollTop - elChatStream.clientHeight < 76;
+      !preserveScrollFromBottom &&
+      (scrollForceBottom ||
+        elChatStream.scrollHeight - elChatStream.scrollTop - elChatStream.clientHeight < 76);
     const prevScrollTop = elChatStream.scrollTop;
 
     if (!items || !items.length) {
@@ -9109,8 +9335,25 @@
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || Boolean(openThreadObj.hasPendingBgTask)),
     );
 
-    const renderedHtml = items
-      .map((it, idx) => {
+    const pageSize = typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    const visibleLimit =
+      typeof threadVisibleCount === 'number' && threadVisibleCount > 0
+        ? threadVisibleCount
+        : pageSize;
+    const startIdx = Math.max(0, items.length - visibleLimit);
+    const visibleItems = startIdx > 0 ? items.slice(startIdx) : items;
+    const loadEarlierHtml =
+      startIdx > 0
+        ? `<div class="history-load-more-wrap"><button type="button" id="btn-load-earlier" class="btn-load-earlier" data-action="load-earlier">${esc(
+            typeof t.loadEarlierMessages === 'function'
+              ? t.loadEarlierMessages(startIdx, Math.min(pageSize, startIdx))
+              : `Load earlier (${Math.min(pageSize, startIdx)})`,
+          )}</button></div>`
+        : '';
+
+    const itemsHtml = visibleItems
+      .map((it, vIdx) => {
+        const idx = startIdx + vIdx;
         if (it.kind === 'task_brief') {
           const rawTask = it.taskText || '';
           const isLongBrief = rawTask.length > 260 || rawTask.split('\n').length > 6;
@@ -9249,9 +9492,9 @@
           return `
             <details class="trace-box${isLiveTail ? ' live-open' : ''}" data-trace-id="${esc(it.id)}" data-live-tail="${isLiveTail ? '1' : '0'}"${shouldOpen ? ' open' : ''}>
               <summary>${summaryInner}</summary>
-              <div class="trace-body">
-                ${renderTraceEntriesHtml(it)}
-              </div>
+              <div class="trace-body" data-trace-hydrated="${shouldOpen ? '1' : '0'}">${
+                shouldOpen ? renderTraceEntriesHtml(it) : ''
+              }</div>
             </details>
           `;
         }
@@ -9283,11 +9526,31 @@
       })
       .join('');
 
-    if (!renderedHtml.trim()) {
+    if (!loadEarlierHtml && !itemsHtml.trim()) {
       elChatStream.innerHTML = `<div class="empty">${esc(t.emptyChat)}</div>`;
       return;
     }
-    elChatStream.innerHTML = renderedHtml;
+    elChatStream.innerHTML = loadEarlierHtml + itemsHtml;
+
+    const loadEarlierBtn =
+      typeof elChatStream.querySelector === 'function'
+        ? elChatStream.querySelector('button[data-action="load-earlier"]')
+        : null;
+    if (loadEarlierBtn) {
+      loadEarlierBtn.addEventListener('click', () => {
+        if (!Array.isArray(lastRenderedItems) || !lastRenderedItems.length) return;
+        const prevH = elChatStream.scrollHeight;
+        const prevTop = elChatStream.scrollTop;
+        if (typeof threadVisibleCount === 'number') {
+          threadVisibleCount += pageSize;
+        }
+        renderThreadItems(lastRenderedItems, false, {
+          preserveScrollFromBottom: true,
+          prevScrollHeight: prevH,
+          prevScrollTop: prevTop,
+        });
+      });
+    }
 
     bindStreamInteractiveElements(elChatStream);
 
@@ -9304,13 +9567,17 @@
     elChatStream.querySelectorAll('.user-toggle').forEach((btn) => {
       btn.addEventListener('click', () => {
         const uid = btn.dataset.uid;
-        const box = elChatStream.querySelector(`.msg-user[data-uid="${CSS.escape(uid)}"]`);
+        const escapedUid =
+          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(uid)
+            : String(uid).replace(/["\\]/g, '\\$&');
+        const box = elChatStream.querySelector(`.msg-user[data-uid="${escapedUid}"]`);
         if (expandedUserMsgIds.has(uid)) {
           expandedUserMsgIds.delete(uid);
           if (box) box.classList.add('clamped');
           btn.textContent = L().userExpand(btn.dataset.lines);
         } else {
-          expandedUserMsgIds.add(uid);
+          addExpandedUserMsgId(uid);
           if (box) box.classList.remove('clamped');
           btn.textContent = L().userCollapse;
         }
@@ -9328,19 +9595,18 @@
           if (det.open) openTraceIds.add(id);
           else openTraceIds.delete(id);
         }
+        if (det.open) {
+          hydrateTraceBox(det);
+        }
       });
     });
 
-    elChatStream.querySelectorAll('details[data-det-id]').forEach((det) => {
-      det.addEventListener('toggle', () => {
-        const id = det.dataset.detId;
-        if (!id) return;
-        if (det.open) openSubDetailIds.add(id);
-        else openSubDetailIds.delete(id);
-      });
-    });
+    bindSubDetailsToggleEvents(elChatStream);
 
-    if (wasNearBottom) {
+    if (preserveScrollFromBottom && Number.isFinite(opts.prevScrollHeight)) {
+      const deltaH = elChatStream.scrollHeight - opts.prevScrollHeight;
+      elChatStream.scrollTop = Math.max(0, (opts.prevScrollTop || 0) + deltaH);
+    } else if (wasNearBottom) {
       elChatStream.scrollTop = elChatStream.scrollHeight;
     } else {
       elChatStream.scrollTop = prevScrollTop;
@@ -9372,9 +9638,18 @@
     openTraceIds.clear();
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof threadVisibleCount !== 'undefined') {
+      threadVisibleCount =
+        typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    }
     briefExpanded = false;
 
-    const preview = cachedThreads.find((x) => x.threadId === threadId);
+    const preview =
+      cachedThreads.find((x) => x.threadId === threadId) ||
+      (typeof cachedArchivedThreads !== 'undefined'
+        ? cachedArchivedThreads.find((x) => x.threadId === threadId)
+        : null);
     const wasWaiting = preview && preview.bucket === 'waiting';
     if (wasWaiting) {
       optimisticallyMarkThreadIdle(threadId);
@@ -9429,6 +9704,11 @@
     openTraceIds.clear();
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
+    if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof threadVisibleCount !== 'undefined') {
+      threadVisibleCount =
+        typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+    }
     lastBoardKey = '';
     const bannerEl = document.getElementById('composer-model-banner');
     if (bannerEl) {
@@ -10752,9 +11032,11 @@
     try {
       const convChanged = await syncHostConversationScope();
       if (reqEpoch !== scopeEpoch) return;
+      const wantLegacyArchived = Boolean(lastSnap?.serverInfo && !supportsCompactStatePayload());
       const qs = new URLSearchParams(
         buildScopePayload({
-          includeArchived: '1',
+          includeArchived: wantLegacyArchived ? '1' : '0',
+          compact: '1',
           allWorkspaces: '0',
         }),
       );
@@ -10820,6 +11102,14 @@
           decisionImeComposingIds.clear();
           deferredDecisionsList = null;
           lastDecisionsRenderKey = '';
+          if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+          if (typeof pendingModelByThread !== 'undefined') pendingModelByThread.clear();
+          if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
+          if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = '';
+          if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = '';
+          if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
+          if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+          if (typeof lastLibWtRenderKey !== 'undefined') lastLibWtRenderKey = '';
           memoryActiveView = 'index';
           memoryActiveTopicId = '';
           memoryActiveTopicData = null;
@@ -10843,6 +11133,8 @@
           }
         }
       }
+
+      pruneThreadUiCaches(data);
 
       const drawerOpen = Boolean(elDrawer && elDrawer.classList?.contains('open'));
       const mustRefreshSettingsNow =
@@ -10870,10 +11162,18 @@
       }
 
       // Immediately close any open thread drawer that does not belong to the active project scope
-      if (
+      const isOpenInActiveSnap = (data.threads || []).some((x) => x.threadId === openThreadId);
+      const isOpenArchivedInSameScope = Boolean(
         openThreadId &&
-        !(data.threads || []).some((x) => x.threadId === openThreadId)
-      ) {
+          !scopeChanged &&
+          ((typeof cachedArchivedThreads !== 'undefined' &&
+            cachedArchivedScopeKey === nextScopeKey &&
+            cachedArchivedThreads.some((x) => x.threadId === openThreadId)) ||
+            (openThreadObj?.threadId === openThreadId &&
+              openThreadObj?.archived &&
+              Number(data.archivedCount) > 0)),
+      );
+      if (openThreadId && !isOpenInActiveSnap && !isOpenArchivedInSameScope) {
         abortOpenThreadRequest();
         closeModelMenu({ restoreHeader: false });
         openThreadId = '';
@@ -10884,6 +11184,11 @@
         openTraceIds.clear();
         closedLiveTraceIds.clear();
         openSubDetailIds.clear();
+        if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+        if (typeof threadVisibleCount !== 'undefined') {
+          threadVisibleCount =
+            typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
+        }
         elThreadScreen.hidden = true;
         elBoardScreen.hidden = false;
       }
@@ -10895,6 +11200,7 @@
           !th.archived &&
           d &&
           typeof d === 'object' &&
+          typeof parseDurationEpochMs === 'function' &&
           Number.isFinite(parseDurationEpochMs(d.activeRunStartedAt))
         ) {
           return {
@@ -10909,7 +11215,13 @@
         }
         return th;
       };
-      const timeBucket = Math.floor(Date.now() / 30000);
+      const nextArchivedCount = Number.isFinite(Number(data.archivedCount))
+        ? Number(data.archivedCount)
+        : (data.threads || []).filter((x) => x && x.archived).length;
+      const nextArchivedDigest = String(data.archivedDigest || '');
+      const hasActiveRelTime =
+        Array.isArray(data.threads) && data.threads.some((x) => x && !x.archived);
+      const timeBucket = hasActiveRelTime ? Math.floor(Date.now() / 30000) : 0;
       const key = JSON.stringify({
         locale: curLocale,
         scopeKey: nextScopeKey,
@@ -10925,6 +11237,8 @@
         archivedFilterMode: typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all',
         decisionsPanelCollapsed,
         timeBucket,
+        archivedCount: nextArchivedCount,
+        archivedDigest: nextArchivedDigest,
         coordinator: data.coordinator,
         threads: (data.threads || []).map(sanitizeThreadForBoardKey),
         decisions: data.decisions || [],
@@ -10932,11 +11246,36 @@
       });
       if (!force && !scopeChanged && !convChanged && key === lastBoardKey) {
         lastSnap = data;
-        refreshLiveThreadDurations();
-        return;
+        if (typeof refreshLiveThreadDurations === 'function') {
+          refreshLiveThreadDurations();
+        }
+      } else {
+        lastBoardKey = key;
+        renderBoard(data);
       }
-      lastBoardKey = key;
-      renderBoard(data);
+
+      if (
+        currentTab === 'archived' &&
+        typeof supportsCompactStatePayload === 'function' &&
+        supportsCompactStatePayload() &&
+        nextScopeKey &&
+        (typeof cachedArchivedLoaded === 'undefined' ||
+          !cachedArchivedLoaded ||
+          cachedArchivedScopeKey !== nextScopeKey ||
+          cachedArchivedDigest !== nextArchivedDigest)
+      ) {
+        if (nextArchivedCount === 0) {
+          if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
+          if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = nextScopeKey;
+          if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = nextArchivedDigest;
+          if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = true;
+          if (typeof renderArchivedPane === 'function') {
+            renderArchivedPane([], 0, data);
+          }
+        } else if (typeof loadArchivedThreads === 'function') {
+          loadArchivedThreads({ scopeKey: nextScopeKey, expectedDigest: nextArchivedDigest });
+        }
+      }
     } catch {
       setLiveStatus(false);
     } finally {
@@ -10946,6 +11285,82 @@
         boardRefreshQueuedForce = false;
         Promise.resolve().then(() => refreshBoard(true));
       }
+    }
+  }
+
+  function pruneThreadUiCaches(snap) {
+    const activeIds = new Set(
+      (Array.isArray(snap?.threads) ? snap.threads : [])
+        .filter((x) => x && !x.archived && x.threadId)
+        .map((x) => x.threadId),
+    );
+    if (typeof threadOpenState !== 'undefined') {
+      for (const tid of [...threadOpenState.keys()]) {
+        if (!activeIds.has(tid)) {
+          threadOpenState.delete(tid);
+        }
+      }
+    }
+    if (typeof pendingModelByThread !== 'undefined') {
+      for (const tid of [...pendingModelByThread.keys()]) {
+        if (!activeIds.has(tid)) {
+          pendingModelByThread.delete(tid);
+        }
+      }
+    }
+  }
+
+  async function loadArchivedThreads({ scopeKey = '', expectedDigest = '' } = {}) {
+    if (typeof archivedLoadInFlight !== 'undefined' && archivedLoadInFlight) return;
+    if (typeof archivedLoadInFlight !== 'undefined') archivedLoadInFlight = true;
+    const reqEpoch = scopeEpoch;
+    try {
+      const qs = new URLSearchParams(
+        buildScopePayload({
+          archivedOnly: '1',
+          compact: '1',
+          allWorkspaces: '0',
+        }),
+      );
+      const { data } = await fetchJsonWithTimeout(
+        `/api/state?${qs}`,
+        { method: 'GET' },
+        { timeoutMs: API_READ_TIMEOUT_MS },
+      );
+      if (reqEpoch !== scopeEpoch) return;
+      if (!data || data.error) return;
+      const list = Array.isArray(data.archivedThreads)
+        ? data.archivedThreads
+        : Array.isArray(data.threads)
+          ? data.threads.filter((x) => x && x.archived)
+          : [];
+      const resolvedKey = String(data.scopeKey || scopeKey || activeScopeKey || '');
+      if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = list;
+      if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = resolvedKey;
+      if (typeof cachedArchivedDigest !== 'undefined') {
+        cachedArchivedDigest = String(data.archivedDigest || expectedDigest || '');
+      }
+      if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = true;
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (lastSnap && String(lastSnap.scopeKey || '') === resolvedKey) {
+        if (Number.isFinite(Number(data.archivedCount))) {
+          lastSnap.archivedCount = Number(data.archivedCount);
+        }
+        if (data.archivedDigest) {
+          lastSnap.archivedDigest = data.archivedDigest;
+        }
+      }
+      if (currentTab === 'archived' && typeof renderArchivedPane === 'function') {
+        renderArchivedPane(
+          list,
+          Number.isFinite(Number(data.archivedCount)) ? Number(data.archivedCount) : list.length,
+          lastSnap || data,
+        );
+      }
+    } catch {
+      // Ignore transient errors on optional archived fetch; next poll/tab click retries
+    } finally {
+      if (typeof archivedLoadInFlight !== 'undefined') archivedLoadInFlight = false;
     }
   }
 
@@ -10984,6 +11399,29 @@
       if (currentTab === 'library') {
         loadMemory();
         refreshBoard(true);
+      } else if (currentTab === 'archived') {
+        if (lastSnap) {
+          renderBoard(lastSnap);
+        }
+        const snapScopeKey = String(lastSnap?.scopeKey || activeScopeKey || '');
+        const snapDigest = String(lastSnap?.archivedDigest || '');
+        const archLoadedFresh =
+          cachedArchivedLoaded &&
+          cachedArchivedScopeKey === snapScopeKey &&
+          cachedArchivedDigest === snapDigest;
+        if (!archLoadedFresh && snapScopeKey && supportsCompactStatePayload()) {
+          if (Number(lastSnap?.archivedCount) === 0) {
+            cachedArchivedThreads = [];
+            cachedArchivedScopeKey = snapScopeKey;
+            cachedArchivedDigest = snapDigest;
+            cachedArchivedLoaded = true;
+            renderArchivedPane([], 0, lastSnap);
+          } else {
+            loadArchivedThreads({ scopeKey: snapScopeKey, expectedDigest: snapDigest });
+          }
+        } else if (!supportsCompactStatePayload()) {
+          refreshBoard(true);
+        }
       } else {
         refreshBoard(true);
       }

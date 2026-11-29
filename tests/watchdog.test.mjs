@@ -954,7 +954,7 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
   const hookMjs = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
 
-  // 1. Backend routes, rev 8, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=18 preserved
+  // 1. Backend routes, rev 10, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=18 preserved
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*10\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);

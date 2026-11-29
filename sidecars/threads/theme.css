@@ -2668,6 +2668,31 @@ select option {
   min-width: 0;
 }
 
+.history-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 4px;
+}
+
+.btn-load-earlier {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-sub);
+  font-size: var(--pt-text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
+}
+
+.btn-load-earlier:hover:not(:disabled) {
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line-strong);
+  color: var(--pt-fg);
+}
+
 /* Task Brief Card */
 .brief-card {
   flex-shrink: 0;

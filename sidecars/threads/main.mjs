@@ -53,7 +53,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 11;
+const SERVER_API_REVISION = 12;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -71,6 +71,7 @@ const SERVER_CAPABILITIES = [
   'thread_cancel',
   'slash_commands',
   'version_drift_details',
+  'compact_state_payload',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -194,14 +195,24 @@ app.api(
     const conversationId = data.conversationId || '';
     const coordinatorId = data.coordinatorId || '';
     const projectId = data.projectId || '';
-    const includeArchived = data.includeArchived === '1' || data.includeArchived === 'true';
-    const allWorkspaces = data.allWorkspaces === '1' || data.allWorkspaces === 'true';
+    const includeArchived =
+      data.includeArchived === '1' || data.includeArchived === 'true' || data.includeArchived === true;
+    const archivedOnly =
+      data.archivedOnly === '1' || data.archivedOnly === 'true' || data.archivedOnly === true;
+    const compact =
+      data.compact === undefined || data.compact === ''
+        ? true
+        : data.compact === '1' || data.compact === 'true' || data.compact === true;
+    const allWorkspaces =
+      data.allWorkspaces === '1' || data.allWorkspaces === 'true' || data.allWorkspaces === true;
     const scopeSig = JSON.stringify([
       String(workspacePath || '').trim().toLowerCase(),
       String(conversationId || '').trim(),
       String(coordinatorId || '').trim(),
       String(projectId || '').trim(),
       includeArchived,
+      archivedOnly,
+      compact,
       allWorkspaces,
     ]);
     const existing = stateApiInFlight.get(scopeSig);
@@ -217,6 +228,8 @@ app.api(
           coordinatorId,
           projectId,
           includeArchived,
+          archivedOnly,
+          compact,
           allWorkspaces,
           backgroundSideEffects: true,
         });
