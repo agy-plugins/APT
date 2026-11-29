@@ -392,7 +392,7 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
   vm.runInNewContext(
     `
     ${extractI18nSource(appJsLf)}
-    const EXPECTED_SERVER_API_REVISION = 10;
+    const EXPECTED_SERVER_API_REVISION = 14;
     const API_READ_TIMEOUT_MS = 10000;
     let curLocale = ${JSON.stringify(initialLocale)};
     const L = () => I18N[curLocale] || I18N.en;
@@ -491,6 +491,8 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
     const loadSettingsData = () => {};
     const isSettingsDraftDirty = () => false;
     const supportsTopicMemory = () => true;
+    const supportsBatchArchiveWorktrees = () => false;
+    const getArchivableWorktreeThreads = () => [];
     const updateCoordinatorControls = () => {};
     const renderBoardWatchdogChip = () => {};
     const populateDispatchModelSelect = () => {};
@@ -953,9 +955,9 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
   const storeMjs = readFileSync(STORE_MJS_PATH, 'utf8');
   const selfTest = readFileSync(new URL(import.meta.url), 'utf8');
 
-  // API revision & capabilities untouched (remain 10)
-  assert.match(mainMjs, /const SERVER_API_REVISION = 10;/);
-  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 10;/);
+  // API revision & capabilities aligned to rev 14
+  assert.match(mainMjs, /const SERVER_API_REVISION = 14;/);
+  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 14;/);
 
   // Required index.html DOM IDs
   for (const id of [

@@ -84,7 +84,7 @@ function createPreviewRendererSandbox() {
   const traceHdrBlock = sliceBetween('function normalizeActivityText(raw) {', '\n  function formatToolLabel(');
   const mdBlock = sliceBetween('function extractFileExtBadge(label, uri) {', '\n  function bindStreamInteractiveElements(');
   const traceBodyBlock = sliceBetween('function renderTraceToolInnerHtml(e) {', '\n  function getCurrentEffectiveSettings(');
-  const renderItemsBlock = sliceBetween('function renderThreadItems(items, scrollForceBottom = false) {', '\n  function autoResizeInput(');
+  const renderItemsBlock = sliceBetween('function renderThreadItems(items, scrollForceBottom = false, opts = {}) {', '\n  function autoResizeInput(');
 
   const elChatStream = {
     innerHTML: '',
@@ -468,9 +468,10 @@ test('Issue #15 Transcript: parseThreadTranscript aligns activeHeader with tool 
   const tailRunning = parsedRunning.items.at(-1);
   assert.equal(tailRunning.kind, 'trace');
   assert.equal(tailRunning.activeHeader, 'Running stage and commit changes on thread branch');
-  assert.equal(tailRunning.calls.length, 1);
-  assert.equal(tailRunning.calls[0].running, true);
-  assert.equal(tailRunning.calls[0].done, false);
+  const tailRunningTools = (tailRunning.calls || tailRunning.entries || []).filter((e) => e.kind !== 'thought' && e.kind !== 'note');
+  assert.equal(tailRunningTools.length, 1);
+  assert.equal(tailRunningTools[0].running, true);
+  assert.equal(tailRunningTools[0].done, false);
 
   // (b) Tail run_command with GENERIC status=DONE -> activeHeader clears (or falls back to lastFocus), no Running/Done conflict
   const convDone = 'conv-issue15-done';
@@ -504,8 +505,9 @@ test('Issue #15 Transcript: parseThreadTranscript aligns activeHeader with tool 
   const tailDone = parsedDone.items.at(-1);
   assert.equal(tailDone.kind, 'trace');
   assert.equal(tailDone.activeHeader, '');
-  assert.equal(tailDone.calls[0].running, false);
-  assert.equal(tailDone.calls[0].done, true);
+  const tailDoneTools = (tailDone.calls || tailDone.entries || []).filter((e) => e.kind !== 'thought' && e.kind !== 'note');
+  assert.equal(tailDoneTools[0].running, false);
+  assert.equal(tailDoneTools[0].done, true);
 
   // (b2) With explicit update_focus before completed tool -> activeHeader falls back to lastFocus
   const convDoneFocus = 'conv-issue15-done-focus';
@@ -530,7 +532,8 @@ test('Issue #15 Transcript: parseThreadTranscript aligns activeHeader with tool 
   const parsedDoneFocus = parseThreadTranscript(convDoneFocus);
   const tailDoneFocus = parsedDoneFocus.items.at(-1);
   assert.equal(tailDoneFocus.activeHeader, 'Preparing final summary');
-  assert.equal(tailDoneFocus.calls[0].done, true);
+  const tailDoneFocusTools = (tailDoneFocus.calls || tailDoneFocus.entries || []).filter((e) => e.kind !== 'thought' && e.kind !== 'note');
+  assert.equal(tailDoneFocusTools[0].done, true);
 
   // (c) toolSummary starting with "Run " or "Running " must NOT produce "Running run ..." / "Running running ...", while preserving task_result title
   const convDedup = 'conv-issue15-dedup';
@@ -678,8 +681,9 @@ test('Issue #15 Transcript: parseThreadTranscript aligns activeHeader with tool 
   resetTranscriptCaches();
   const parsedBgKilled = parseThreadTranscript(convBg);
   assert.equal(parsedBgKilled.items.at(-1).activeHeader, '');
-  assert.equal(parsedBgKilled.items.at(-1).calls[0].running, false);
-  assert.equal(parsedBgKilled.items.at(-1).calls[0].done, true);
+  const bgKilledTools = (parsedBgKilled.items.at(-1).calls || parsedBgKilled.items.at(-1).entries || []).filter((e) => e.kind !== 'thought' && e.kind !== 'note');
+  assert.equal(bgKilledTools[0].running, false);
+  assert.equal(bgKilledTools[0].done, true);
 
   // When background task finishes and delivers SYSTEM_MESSAGE, task_result keeps original toolSummary + " finished"
   writeTranscript(appDataDir, convBg, [

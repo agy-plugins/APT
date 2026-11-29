@@ -308,7 +308,7 @@ function createFakeAppDomContext(src) {
   const userMsgCode = sliceBetween(
     src,
     'function addExpandedUserMsgId(',
-    '  async function sendChatFollowUp()',
+    '  async function sendChatFollowUp(',
   );
   const refreshCode = sliceBetween(
     src,
@@ -440,7 +440,7 @@ function createFakeAppDomContext(src) {
 
   const stateCalls = [];
   let apiStateImpl = async () => ({
-    serverInfo: { apiRevision: 10, capabilities: ['compact_state_payload'] },
+    serverInfo: { apiRevision: 14, capabilities: ['compact_state_payload'] },
     scopeKey: '/repo',
     projectId: 'proj-1',
     coordinatorId: 'conv-coord',
@@ -512,6 +512,8 @@ function createFakeAppDomContext(src) {
     renderBoardStatusBar: () => {},
     renderBoardWatchdogChip: () => {},
     renderO2ThreadsSection: () => '',
+    supportsBatchArchiveWorktrees: () => false,
+    getArchivableWorktreeThreads: () => [],
     renderRunningCard: () => '',
     renderTasksCard: () => '',
     bindOverviewEvents: () => {},
@@ -735,7 +737,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 10);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 14);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);
@@ -785,7 +787,7 @@ test('Issue #19 P1-1 Frontend VM: skips archived DOM rebuilds on 30s timeBucket 
   sb.setApiStateImpl(async (q) => {
     if (String(q.archivedOnly || '') === '1') {
       return {
-        serverInfo: { apiRevision: 10, capabilities: ['compact_state_payload'] },
+        serverInfo: { apiRevision: 14, capabilities: ['compact_state_payload'] },
         scopeKey: '/repo',
         projectId: 'proj-1',
         coordinatorId: 'conv-coord',
@@ -796,7 +798,7 @@ test('Issue #19 P1-1 Frontend VM: skips archived DOM rebuilds on 30s timeBucket 
       };
     }
     return {
-      serverInfo: { apiRevision: 10, capabilities: ['compact_state_payload'] },
+      serverInfo: { apiRevision: 14, capabilities: ['compact_state_payload'] },
       scopeKey: '/repo',
       projectId: 'proj-1',
       coordinatorId: 'conv-coord',
@@ -1361,7 +1363,7 @@ test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, ar
     sb.setApiStateImpl(async (q) => {
       if (String(q.archivedOnly || '') === '1') {
         return {
-          serverInfo: { apiRevision: 10, capabilities: ['compact_state_payload'] },
+          serverInfo: { apiRevision: 14, capabilities: ['compact_state_payload'] },
           scopeKey: '/repo',
           projectId: 'proj-1',
           coordinatorId: 'conv-coord',
@@ -1372,7 +1374,7 @@ test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, ar
         };
       }
       return {
-        serverInfo: { apiRevision: 10, capabilities: ['compact_state_payload'] },
+        serverInfo: { apiRevision: 14, capabilities: ['compact_state_payload'] },
         scopeKey: '/repo',
         projectId: 'proj-1',
         coordinatorId: 'conv-coord',
