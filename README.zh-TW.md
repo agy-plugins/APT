@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v1.2.0--rc.1-38BDF8?style=flat-square" alt="Version v1.2.0-rc.1" />
+    <img src="https://img.shields.io/badge/version-v1.2.0-38BDF8?style=flat-square" alt="Version v1.2.0" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -28,7 +28,7 @@
 | 🧭 **總控專注決策** | 主窗常駐總控專攻拆解與拍板，遠離檢索日誌洗版。 |
 | 🌿 **三軌隔離並行** | Worktree 改程式、唯讀零拷貝調研與獨立 Review 模型審查三軌並行。 |
 | 📥 **待決策一鍵收口** | 完工自動彙總置頂，支援快捷按鈕一鍵回應或直接輸入自訂指令。 |
-| 👀 **內嵌預覽與防卡死** | 側欄 1:1 預覽進度、追問與切模型，背景非阻塞看門狗自動巡檢防卡死。 |
+| 👀 **內嵌預覽與防卡死** | 側欄 1:1 預覽進度、追問、中止執行與切模型，背景非阻塞看門狗自動巡檢防卡死。 |
 | 🧠 **分層共享記憶** | 多專案獨立 `thr-NNN` 隔離，薄索引配按需專題知識庫同步規範且防上下文膨脹。 |
 | 🔄 **換綁與安全更新** | 一鍵換綁總控，內建穩定版與開發版雙渠道安全升級。 |
 
@@ -80,7 +80,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 - **依模式封存與待決策收口**：唯讀與 Review 執行緒回報後可自主封存；Worktree 程式碼執行緒（位於 `../.worktrees/<repo>/<thread-slug>`）保留至使用者驗收通過後自動封存，並相容一般合併與 `cherry-pick` 清理。顯式決策支援 `send_coordinator` / `archive_thread` / `dismiss` 快捷按鈕與內嵌 `custom_reply` 自訂指令回覆（具備冪等認領與解決後 `merge_ready` 回彈抑制），並與 Worktree 自動提示依執行緒去重。
 - **雙層共享專案記憶**：將 `.agents/rules/project-memory.md` 保持為常駐薄索引（`<= 60` 行 / `~4KB`），模組細節沉澱至按需 `.agents/memory/<topic>.md` 並於派發時依關鍵字自動推薦。支援存量單檔記憶一鍵無損升級（保留驗證通過的 `legacy` 封存與原子回滾）、受控預設合併規範以及跨程序檔案鎖保護。
 - **Fail-Closed 隔離、背景看門狗與步驟追蹤**：基於即時 `GetConversation` 中繼資料與 Git 主儲存庫根執行跨專案隔離（`get_thread_detail` / `send_thread_message` / `archive_thread` 預設強制檢核作用域，除非顯式傳入 `scope: "*"`；專案內 `thr-NNN` 與相容舊 `#N` 檢索均嚴格限定於目前專案）。內建依專案獨立運作的非阻塞背景看門狗（`lib/watchdog.mjs`），巡檢長時卡滯、非同步 `run_command` 任務與狀態失配並支援靜默、冷卻與原子認領去重；子執行緒提示詞聯動 `update_steps` 實現目前輪次即時步驟追蹤。
-- **三檔預設模型、遙測與原生預覽**：兩級模型家族 + 思考檔位懸浮選擇器，支援執行緒中途切模型、`Extra High` 全鏈路正規化、三檔獨立預設模型（Worktree / 唯讀 / Review）與原生 **`inherit`（跟隨總控）**；零額外 RPC 顯示 Token 總計、壓縮線進度與壓縮次數（支援快取離線日誌回退）。Swarm 風格看板採用 `--pt-*` 獨立權杖、`ReadProject` 真實專案名、1:1 內嵌 **`Preview`** 抽屜與 **`Open ↗`** 彈出，介面自動跟隨 `English / 简体中文 / 繁體中文`。
+- **三檔預設模型、遙測與原生預覽**：兩級模型家族 + 思考檔位懸浮選擇器，支援執行緒中途切模型、`Extra High` 全鏈路正規化、三檔獨立預設模型（Worktree / 唯讀 / Review）與原生 **`inherit`（跟隨總控）**；零額外 RPC 顯示 Token 總計、壓縮線進度與壓縮次數（支援快取離線日誌回退）。Swarm 風格看板採用 `--pt-*` 獨立權杖、`ReadProject` 真實專案名、1:1 內嵌 **`Preview`** 抽屜（支援即時停止取消）與 **`Open ↗`** 彈出，介面自動跟隨 `English / 简体中文 / 繁體中文`。
 - **雙渠道安全更新器**：可於 Sidecar **設定 → 版本與更新** 中切換 **`stable`**（`origin/main` / `vX.Y.Z`）與 **`dev`**（`origin/dev` 先行版）；Git 一鍵更新嚴格檢查乾淨工作區並僅執行 `--ff-only` 快進（絕不執行 `git reset --hard`），非 Git 安裝安全引導前往 Releases，並內建版本漂移偵測與請求逾時保護。
 
 </details>

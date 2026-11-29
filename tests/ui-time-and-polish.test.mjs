@@ -785,12 +785,21 @@ test('thr-106 P2-1: sendThreadMessage() bounds UpdateConversation({ archived: fa
   assert.ok(elapsedMs < 2400, `Expected bounded soft timeout (~800ms) to prevent 3500ms stall, took ${elapsedMs}ms`);
 });
 
-test('v1.2.0 polish: trilingual READMEs align on thr-NNN and v18 while preserving v1.2.0--rc.1 badge and invariants', () => {
+test('v1.2.0 polish: trilingual READMEs align on thr-NNN, v18, and synced version badge invariants', () => {
   const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const appJs = loadAppJsLf();
   const storeMjs = readFileSync(join(REPO_ROOT, 'lib', 'store.mjs'), 'utf8');
+  const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
+  const sidecarPkg = JSON.parse(readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'package.json'), 'utf8'));
+  const mcpServerMjs = readFileSync(join(REPO_ROOT, 'mcp', 'server.mjs'), 'utf8');
+  const badgeSegment = `version-v${pluginJson.version.replace(/-/g, '--')}-`;
 
+  assert.equal(sidecarPkg.version, pluginJson.version, 'sidecars/threads/package.json version must match plugin.json');
+  assert.ok(
+    mcpServerMjs.includes(`version: '${pluginJson.version}'`),
+    'mcp/server.mjs SERVER_INFO.version must match plugin.json',
+  );
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*18\s*;/);
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*9\s*;/);
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*9\s*;/);
@@ -805,7 +814,7 @@ test('v1.2.0 polish: trilingual READMEs align on thr-NNN and v18 while preservin
     const lines = content.replace(/\r\n/g, '\n').split('\n');
     const detailsIdx = lines.findIndex((l) => l.trim().startsWith('<details>'));
     assert.ok(detailsIdx > 0 && detailsIdx <= 70, `${name} above-the-fold must stay <= 70 lines (got ${detailsIdx})`);
-    assert.ok(content.includes('version-v1.2.0--rc.1-'), `${name} must preserve v1.2.0--rc.1 version badge`);
+    assert.ok(content.includes(badgeSegment), `${name} must match plugin.json version badge (${badgeSegment})`);
     assert.equal(content.includes('v17'), false, `${name} must not have leftover v17 protocol references`);
     assert.equal(content.includes('thr-xxx'), false, `${name} must not have leftover thr-xxx references`);
     assert.ok(content.includes('thr-NNN'), `${name} must reference unified thr-NNN IDs`);
