@@ -802,6 +802,8 @@
       codexInstallWorking: 'Installing…',
       codexInstallSuccessToast: 'Codex CLI installed successfully',
       codexInstallNeedsLoginToast: 'Codex CLI installed; run `codex login` in terminal to sign in',
+      codexInstallStalePathWarn: (p) =>
+        `Codex CLI was installed on PATH, but custom path "${p}" is missing; clear Binary path override in Settings.`,
       codexInstallNoNpmErr:
         'npm was not found on this host. Install Node.js (nodejs.org) first, then run npm install -g @openai/codex.',
       codexInstallInvalidActionErr:
@@ -1554,6 +1556,8 @@
       codexInstallWorking: '正在安装…',
       codexInstallSuccessToast: 'Codex CLI 安装成功',
       codexInstallNeedsLoginToast: '安装成功！请继续在终端运行 `codex login` 完成登录',
+      codexInstallStalePathWarn: (p) =>
+        `全局 Codex CLI 已安装，但设置的覆盖路径 "${p}" 不存在；请到设置中清空自定义路径。`,
       codexInstallNoNpmErr:
         '当前主机未检测到 npm。请先从官网安装 Node.js (nodejs.org)，再执行 npm install -g @openai/codex。',
       codexInstallInvalidActionErr:
@@ -2306,6 +2310,8 @@
       codexInstallWorking: '正在安裝…',
       codexInstallSuccessToast: 'Codex CLI 安裝成功',
       codexInstallNeedsLoginToast: '安裝成功！請繼續於終端機執行 `codex login` 完成登入',
+      codexInstallStalePathWarn: (p) =>
+        `全域 Codex CLI 已安裝，但設定的自訂路徑 "${p}" 不存在；請至設定清空覆蓋路徑。`,
       codexInstallNoNpmErr:
         '目前主機未偵測到 npm。請先自官網安裝 Node.js (nodejs.org)，再執行 npm install -g @openai/codex。',
       codexInstallInvalidActionErr:
@@ -13159,11 +13165,7 @@
         if (!res?.ok) {
           ctx.busy = false;
           const errMsg = res?.error || L().rebindErrToast;
-          if (ctx.mode === 'codex_install') {
-        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
-        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
-      }
-      elModalErr.hidden = false;
+          elModalErr.hidden = false;
           elModalErr.textContent = errMsg;
           elModalConfirm.disabled = false;
           elModalCancel.disabled = false;
@@ -13202,11 +13204,7 @@
         if (!res?.ok) {
           ctx.busy = false;
           const errMsg = res?.error || L().updateToastApplyErr;
-          if (ctx.mode === 'codex_install') {
-        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
-        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
-      }
-      elModalErr.hidden = false;
+          elModalErr.hidden = false;
           elModalErr.textContent = errMsg;
           elModalConfirm.disabled = false;
           elModalCancel.disabled = false;
@@ -13364,12 +13362,10 @@
       if (ctx.mode === 'codex_install') {
         if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = true;
         if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
-        const cfgInputEl = document.getElementById('set-codex-binary');
-        const configuredPath = cfgInputEl ? String(cfgInputEl.value || '').trim() : '';
         const res = await postApi(
           '/api/codex_install',
           '',
-          buildScopePayload(configuredPath ? { configuredPath } : {}),
+          buildScopePayload({}),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
         if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
@@ -13381,11 +13377,7 @@
         }
         if (!res.npmAvailable) {
           ctx.busy = false;
-          if (ctx.mode === 'codex_install') {
-        if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
-        if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
-      }
-      elModalErr.hidden = false;
+          elModalErr.hidden = false;
           elModalErr.textContent = res.error || L().codexInstallNoNpmErr;
           if (elModalCodexCopyRow) elModalCodexCopyRow.hidden = false;
           if (elModalCodexCmd) elModalCodexCmd.textContent = res.installCommand || 'npm install -g @openai/codex';
@@ -13403,11 +13395,15 @@
         closePtModal(true);
         if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(true);
         if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
-        flashToast(
-          res.needsLogin ? L().codexInstallNeedsLoginToast : L().codexInstallSuccessToast,
-          res.needsLogin ? 'warn' : 'ok',
-          4200,
-        );
+        if (res.staleConfiguredPath && typeof L().codexInstallStalePathWarn === 'function') {
+          flashToast(L().codexInstallStalePathWarn(res.staleConfiguredPath), 'warn', 5200);
+        } else {
+          flashToast(
+            res.needsLogin ? L().codexInstallNeedsLoginToast : L().codexInstallSuccessToast,
+            res.needsLogin ? 'warn' : 'ok',
+            4200,
+          );
+        }
         return;
       }
       if (ctx.mode === 'archive') {
@@ -14714,7 +14710,7 @@
     if (descModel) descModel.textContent = t.codexDefaultModelDesc;
     const lblSbGrp = document.getElementById('lbl-codex-sandbox-grp');
     if (lblSbGrp) lblSbGrp.textContent = t.codexSandboxGrp;
-    const descSb = document.getElementById('desc-set-codex-sandbox');
+    const descSb = document.getElementById('desc-codex-sandbox');
     if (descSb) descSb.textContent = t.codexSandboxDesc;
 
     if (elCodexStatusBadge) {
@@ -14853,8 +14849,6 @@
     const req = (async () => {
       try {
         const qs = new URLSearchParams(forceRefresh ? { refresh: '1' } : {});
-        const cfgVal = elSetCodexBinary ? String(elSetCodexBinary.value || '').trim() : '';
-        if (cfgVal) qs.set('configuredPath', cfgVal);
         const url = `/api/codex_probe${qs.toString() ? `?${qs}` : ''}`;
         const { data } = await fetchJsonWithTimeout(
           url,

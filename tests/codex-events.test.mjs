@@ -19,7 +19,7 @@ function makeTempDir(t, prefix = 'pt-codex-events-') {
     resetCodexEventsCache();
     setCodexEventsCacheLimitsForTest();
     try {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
     } catch {
       // Ignore cleanup failures
     }
@@ -182,9 +182,12 @@ test('codex-events maps full ThreadEvent/ThreadItem stream, merges item updates,
   });
   assert.equal(act.stepsList.length, 3);
   assert.equal(act.stepsList[0].title.includes('\u00b7'), false);
-  assert.equal(act.usage.totalTokens, 16500);
-  assert.equal(act.usage.contextTokens, 15000);
-  assert.equal(act.usage.compactPercent, 50);
+  assert.equal(act.usage.inputTokens, 9000);
+  assert.equal(act.usage.cacheReadTokens, 3000);
+  assert.equal(act.usage.outputTokens, 1500);
+  assert.equal(act.usage.totalTokens, 13500);
+  assert.equal(act.usage.contextTokens, 12000);
+  assert.equal(act.usage.compactPercent, 40);
   assert.equal(act.lastSummary.includes('\u00b7'), false);
   assert.match(act.lastSummary, /已完成事件流解析/);
 
@@ -248,4 +251,65 @@ test('codex-events handles malformed lines, incomplete trailing partial JSON lin
   const stats = getCodexEventsCacheStats();
   assert.ok(stats.entries <= 2, `Expected LRU entries <= 2, got ${stats.entries}`);
   assert.ok(stats.totalBytes <= 1500, `Expected LRU bytes <= 1500, got ${stats.totalBytes}`);
+});
+
+
+test('P1-3 & P2-1: codex-events accumulates multi-turn usage without double-counting cached tokens and redacts secrets from errors', (t) => {
+  const root = makeTempDir(t, 'pt-codex-p13-p21-');
+  const eventsPath = join(root, 'usage-err-events.jsonl');
+  writeFileSync(
+    eventsPath,
+    [
+      JSON.stringify({ type: 'thread.started', thread_id: '0199a213-sec-1' }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1' }),
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          id: 'err-item-1',
+          type: 'error',
+          message: 'Upstream header Authorization: Bearer secretToken123 and sk-proj-topsecret9999 failed',
+        },
+      }),
+      JSON.stringify({
+        type: 'turn.completed',
+        usage: { input_tokens: 12000, cached_input_tokens: 3000, output_tokens: 1500 },
+      }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2' }),
+      JSON.stringify({
+        type: 'turn.completed',
+        usage: { input_tokens: 15000, cached_input_tokens: 10000, output_tokens: 500 },
+      }),
+      JSON.stringify({
+        type: 'turn.failed',
+        error: { message: 'Rejected key OPENAI_API_KEY=sk-live-secret123456 in request' },
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const tl = parseCodexThreadTimeline('thr-sec', [], {
+    overrideEventsPath: eventsPath,
+    compactLimit: 30000,
+  });
+  const u = tl.reduced.usage;
+  assert.ok(u);
+  // Turn 1 uncached: 12000-3000=9000, Turn 2 uncached: 15000-10000=5000 -> total uncached=14000
+  assert.equal(u.inputTokens, 14000);
+  assert.equal(u.cacheReadTokens, 13000);
+  assert.equal(u.outputTokens, 2000);
+  assert.equal(u.totalTokens, 29000);
+  assert.equal(u.contextTokens, 15000);
+  assert.equal(u.compactPercent, 50);
+
+  const errItems = tl.items.filter((it) => it.kind === 'error');
+  assert.equal(errItems.length, 2);
+  for (const item of errItems) {
+    assert.equal(item.text.includes('secretToken123'), false);
+    assert.equal(item.text.includes('topsecret9999'), false);
+    assert.equal(item.text.includes('sk-live-secret123456'), false);
+    assert.match(item.text, /\[redacted\]/);
+  }
+  const act = peekCodexLiveActivity('thr-sec', { overrideEventsPath: eventsPath, compactLimit: 30000 });
+  assert.equal(act.lastError.includes('sk-live-secret123456'), false);
+  assert.match(act.lastError, /\[redacted\]/);
 });

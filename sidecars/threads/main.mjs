@@ -859,10 +859,7 @@ registerDualApi('/api/settings_save', handleSaveSettings);
 async function handleCodexProbe(data = {}) {
   try {
     const forceRefresh = parseBool(data.refresh, false);
-    const configuredPath =
-      data.configuredPath !== undefined
-        ? String(data.configuredPath || '').replace(/[\r\n\u0000]/g, '').trim()
-        : String(loadSettings()?.codex?.binaryPath || '').trim();
+    const configuredPath = String(loadSettings()?.codex?.binaryPath || '').trim();
     if (forceRefresh) {
       resetCodexProbeCache();
     }

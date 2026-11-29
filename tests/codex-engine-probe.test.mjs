@@ -1,28 +1,33 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import {
   buildCodexExecArgs,
   buildCodexResumeArgs,
+  buildSanitizedSubprocessEnv,
   discoverCodexCandidates,
+  killCodexProcessTree,
   parseCodexLoginOutput,
   probeCodexEnvironment,
   readCodexConfigSummary,
   readCodexModelsCatalog,
+  redactPotentialSecrets,
+  resetCodexModelsCatalogCache,
   resetCodexProbeCache,
   resolveCodexExecutable,
   resolveCodexSpawnTarget,
   resolveNpmCmdShimTarget,
   resolveNpmSpawnTarget,
+  spawnCodexTurn,
 } from '../lib/engines/codex-client.mjs';
 
 function makeTempDir(t, prefix = 'pt-codex-probe-') {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
     } catch {
       // Ignore cleanup failures
     }
@@ -367,3 +372,247 @@ test('probeCodexEnvironment parses stderr login status via mock Node shim and en
   assert.throws(() => buildCodexExecArgs({ reasoningEffort: 'bogus' }), /Invalid Codex reasoning effort/);
   assert.throws(() => buildCodexExecArgs({ sandboxMode: 'evil' }), /Invalid Codex sandbox mode/);
 });
+
+
+test('P0-1 & P2-2 & P2-3: sanitized subprocess env strips host credentials, custom CODEX_HOME + catalog mtime cache works, and Windows shim platform arg works cross-host', async (t) => {
+  const root = makeTempDir(t, 'pt-codex-p01-p2-');
+  const customHomeA = join(root, 'codex-home-a');
+  const customHomeB = join(root, 'codex-home-b');
+  mkdirSync(customHomeA, { recursive: true });
+  mkdirSync(customHomeB, { recursive: true });
+  writeFileSync(join(customHomeA, 'config.toml'), 'model = "gpt-5.4-a"\n', 'utf8');
+  writeFileSync(join(customHomeB, 'config.toml'), 'model = "gpt-5.4-b"\n', 'utf8');
+
+  // P2-2: readCodexConfigSummary respects { env } with custom CODEX_HOME
+  const cfgA = readCodexConfigSummary({ env: { CODEX_HOME: customHomeA } });
+  const cfgB = readCodexConfigSummary({ env: { CODEX_HOME: customHomeB } });
+  assert.equal(cfgA.model, 'gpt-5.4-a');
+  assert.equal(cfgB.model, 'gpt-5.4-b');
+
+  // P2-2: readCodexModelsCatalog uses mtimeMs:size cache and invalidates when file changes
+  resetCodexModelsCatalogCache();
+  const catPath = join(customHomeA, 'models_cache.json');
+  writeFileSync(
+    catPath,
+    JSON.stringify({
+      client_version: '0.1.0',
+      models: [{ slug: 'gpt-5.4-alpha', display_name: 'GPT-5.4 Alpha', visibility: 'list', priority: 1 }],
+    }),
+    'utf8',
+  );
+  const catPass1 = readCodexModelsCatalog({ env: { CODEX_HOME: customHomeA } });
+  assert.equal(catPass1.models.map((m) => m.slug).join(','), 'gpt-5.4-alpha');
+  const catPass2Cached = readCodexModelsCatalog({ env: { CODEX_HOME: customHomeA } });
+  assert.equal(catPass2Cached.models.map((m) => m.slug).join(','), 'gpt-5.4-alpha');
+
+  writeFileSync(
+    catPath,
+    JSON.stringify({
+      client_version: '0.2.0',
+      models: [
+        { slug: 'gpt-5.4-alpha', display_name: 'GPT-5.4 Alpha', visibility: 'list', priority: 1 },
+        { slug: 'gpt-5.4-beta', display_name: 'GPT-5.4 Beta', visibility: 'list', priority: 2 },
+      ],
+    }),
+    'utf8',
+  );
+  const futureDate = new Date(Date.now() + 5000);
+  utimesSync(catPath, futureDate, futureDate);
+  const catPass3Refreshed = readCodexModelsCatalog({ env: { CODEX_HOME: customHomeA } });
+  assert.equal(catPass3Refreshed.clientVersion, '0.2.0');
+  assert.equal(catPass3Refreshed.models.map((m) => m.slug).join(','), 'gpt-5.4-alpha,gpt-5.4-beta');
+
+  // P2-3: resolveNpmCmdShimTarget passes platform='win32' into backslash path normalization
+  const winShimDir = join(root, 'win-shim');
+  const winEntryDir = join(winShimDir, 'node_modules', '@openai', 'codex', 'bin');
+  mkdirSync(winEntryDir, { recursive: true });
+  const winEntryJs = join(winEntryDir, 'codex.js');
+  writeFileSync(winEntryJs, 'console.log("ok");\n', 'utf8');
+  const winCmd = join(winShimDir, 'codex.cmd');
+  writeFileSync(
+    winCmd,
+    '@ECHO off\r\n"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
+    'utf8',
+  );
+  const resolvedWinShim = resolveNpmCmdShimTarget(winCmd, 'codex', { platform: 'win32' });
+  assert.ok(resolvedWinShim);
+  assert.equal(resolvedWinShim.type, 'script');
+  assert.equal(resolvedWinShim.path.toLowerCase(), resolve(winEntryJs).toLowerCase());
+
+  // P0-1: buildSanitizedSubprocessEnv strips host Antigravity IPC secrets before probeCodexEnvironment & spawnCodexTurn
+  const dirtyEnv = {
+    ...process.env,
+    CODEX_HOME: customHomeA,
+    ANTIGRAVITY_CSRF_TOKEN: 'secret-csrf-token-999',
+    ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:41234',
+    ANTIGRAVITY_AGENTAPI_EXE: 'C:\\secret\\agentapi.exe',
+    SAFE_CUSTOM_VAR: 'keep-me',
+  };
+  const cleanEnv = buildSanitizedSubprocessEnv(dirtyEnv);
+  assert.equal('ANTIGRAVITY_CSRF_TOKEN' in cleanEnv, false);
+  assert.equal('ANTIGRAVITY_LS_ADDRESS' in cleanEnv, false);
+  assert.equal('ANTIGRAVITY_AGENTAPI_EXE' in cleanEnv, false);
+  assert.equal(cleanEnv.SAFE_CUSTOM_VAR, 'keep-me');
+
+  const binDir = join(root, 'env-bin');
+  mkdirSync(binDir, { recursive: true });
+  const envSpyJs = join(binDir, 'spy-codex.mjs');
+  const capturedEnvFile = join(root, 'captured-spawn-env.json');
+  writeFileSync(
+    envSpyJs,
+    [
+      'import { writeFileSync } from "node:fs";',
+      'const args = process.argv.slice(2);',
+      'if (args[0] === "--version") { process.stdout.write("codex-cli 0.99.9\\n"); process.exit(0); }',
+      'if (args[0] === "login" && args[1] === "status") { process.stderr.write("Logged in\\n"); process.exit(0); }',
+      `writeFileSync(${JSON.stringify(capturedEnvFile)}, JSON.stringify({`,
+      '  csrf: process.env.ANTIGRAVITY_CSRF_TOKEN ?? null,',
+      '  ls: process.env.ANTIGRAVITY_LS_ADDRESS ?? null,',
+      '  agentapi: process.env.ANTIGRAVITY_AGENTAPI_EXE ?? null,',
+      '  safe: process.env.SAFE_CUSTOM_VAR ?? null,',
+      '}), "utf8");',
+      'process.stdout.write(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }) + "\\n");',
+      'process.exit(0);',
+    ].join('\n'),
+    'utf8',
+  );
+
+  resetCodexProbeCache();
+  let seenProbeExecEnv = null;
+  const probeWithSpy = await probeCodexEnvironment({
+    configuredPath: envSpyJs,
+    env: dirtyEnv,
+    forceRefresh: true,
+    disableCache: true,
+    skipSystemPathLookup: true,
+    execFileFn: (cmd, args, opts, cb) => {
+      seenProbeExecEnv = opts.env;
+      cb(null, 'codex-cli 0.99.9\n', 'Logged in\n');
+    },
+  });
+  assert.equal(probeWithSpy.installed, true);
+  assert.equal('ANTIGRAVITY_CSRF_TOKEN' in seenProbeExecEnv, false);
+  assert.equal('ANTIGRAVITY_LS_ADDRESS' in seenProbeExecEnv, false);
+  assert.equal('ANTIGRAVITY_AGENTAPI_EXE' in seenProbeExecEnv, false);
+
+  const spawnTarget = resolveCodexSpawnTarget(envSpyJs);
+  const eventsOut = join(root, 'turn-events.jsonl');
+  const stderrOut = join(root, 'turn-stderr.log');
+  await new Promise((resolveDone, rejectDone) => {
+    spawnCodexTurn({
+      spawnTarget,
+      args: ['exec', '--json', '-'],
+      cwd: root,
+      promptText: 'hi',
+      eventsFilePath: eventsOut,
+      stderrFilePath: stderrOut,
+      env: dirtyEnv,
+      onExit: () => resolveDone(),
+    });
+    setTimeout(() => rejectDone(new Error('Timed out waiting for spy-codex exit')), 5000).unref();
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  const capturedEnv = JSON.parse(readFileSync(capturedEnvFile, 'utf8'));
+  assert.equal(capturedEnv.csrf, null);
+  assert.equal(capturedEnv.ls, null);
+  assert.equal(capturedEnv.agentapi, null);
+  assert.equal(capturedEnv.safe, 'keep-me');
+});
+
+test('P1-2: killCodexProcessTree enforces fail-closed identity verification on Windows and POSIX', async () => {
+  // Windows: tasklist error (known: false) must NEVER penetrate to taskkill
+  let winTaskkillCalls = 0;
+  const winFailClosed = await killCodexProcessTree(4242, {
+    platform: 'win32',
+    isTrackedLive: false,
+    isPidAliveFn: () => true,
+    execFileFn: (cmd, args, opts, cb) => {
+      if (cmd === 'tasklist.exe') {
+        cb(new Error('tasklist access denied'), '', 'ERROR');
+        return;
+      }
+      if (cmd === 'taskkill.exe') {
+        winTaskkillCalls += 1;
+      }
+      cb(null, '', '');
+    },
+  });
+  assert.equal(winFailClosed.killed, false);
+  assert.equal(winFailClosed.alreadyExited, false);
+  assert.equal(winFailClosed.verificationFailed, true);
+  assert.equal(winTaskkillCalls, 0);
+
+  // Windows: mismatched process name must refuse taskkill cleanly
+  const winMismatch = await killCodexProcessTree(4242, {
+    platform: 'win32',
+    isTrackedLive: false,
+    isPidAliveFn: () => true,
+    execFileFn: (cmd, args, opts, cb) => {
+      if (cmd === 'tasklist.exe') {
+        cb(null, '"notepad.exe","4242","Console","1","12,000 K"\r\n', '');
+        return;
+      }
+      if (cmd === 'taskkill.exe') winTaskkillCalls += 1;
+      cb(null, '', '');
+    },
+  });
+  assert.equal(winMismatch.killed, false);
+  assert.equal(winMismatch.alreadyExited, true);
+  assert.equal(winMismatch.pidMismatch, true);
+  assert.equal(winTaskkillCalls, 0);
+
+  // POSIX: untracked PID verifies via `ps -p <pid> -o comm=` with shell: false
+  let killSignals = [];
+  let psCalls = [];
+  const posixFailClosed = await killCodexProcessTree(5353, {
+    platform: 'linux',
+    isTrackedLive: false,
+    isPidAliveFn: () => true,
+    killFn: (pid, sig) => killSignals.push({ pid, sig }),
+    execFileFn: (cmd, args, opts, cb) => {
+      psCalls.push({ cmd, args, shell: opts.shell });
+      cb(new Error('ps failed'), '', 'error');
+    },
+  });
+  assert.equal(psCalls[0].cmd, 'ps');
+  assert.deepEqual(psCalls[0].args, ['-p', '5353', '-o', 'comm=']);
+  assert.equal(psCalls[0].shell, false);
+  assert.equal(posixFailClosed.killed, false);
+  assert.equal(posixFailClosed.alreadyExited, false);
+  assert.equal(posixFailClosed.verificationFailed, true);
+  assert.equal(killSignals.length, 0);
+
+  // POSIX: mismatched comm must NOT send signal
+  const posixMismatch = await killCodexProcessTree(5353, {
+    platform: 'linux',
+    isTrackedLive: false,
+    isPidAliveFn: () => true,
+    killFn: (pid, sig) => killSignals.push({ pid, sig }),
+    execFileFn: (cmd, args, opts, cb) => {
+      cb(null, 'python3\n', '');
+    },
+  });
+  assert.equal(posixMismatch.killed, false);
+  assert.equal(posixMismatch.alreadyExited, true);
+  assert.equal(posixMismatch.pidMismatch, true);
+  assert.equal(killSignals.length, 0);
+
+  // POSIX: matching process name terminates process group cleanly
+  let alive = true;
+  const posixOk = await killCodexProcessTree(5353, {
+    platform: 'linux',
+    spawnCommand: 'codex',
+    isTrackedLive: false,
+    isPidAliveFn: () => alive,
+    killFn: (pid, sig) => {
+      killSignals.push({ pid, sig });
+      alive = false;
+    },
+    execFileFn: (cmd, args, opts, cb) => {
+      cb(null, '/usr/local/bin/codex\n', '');
+    },
+  });
+  assert.equal(posixOk.killed, true);
+  assert.deepEqual(killSignals, [{ pid: -5353, sig: 'SIGTERM' }]);
+});
+

@@ -64,7 +64,11 @@ function createTempEnv(t, prefix = 'pt-codex-ui-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    try {
+      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    } catch {
+      // Ignore transient Windows directory lock after child exit
+    }
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, codexHome };
@@ -209,14 +213,40 @@ test('Issue #27: Sidecar static contracts, rev 11 codex_engine capability, HTML/
   assert.match(mainJs, /registerDualApi\(\s*['"]\/api\/codex_probe['"]/);
   assert.match(mainJs, /app\.api\(\s*['"]\/api\/codex_install['"]\s*,\s*handleCodexInstall\s*,\s*['"]POST['"]\s*\)/);
   assert.doesNotMatch(mainJs, /\/api\/codex_install_get/);
+  assert.doesNotMatch(
+    mainJs,
+    /async function handleCodexProbe[\s\S]*?data\.configuredPath/,
+    'handleCodexProbe must strictly ignore unpersisted configuredPath query/body parameter',
+  );
 
   assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*11\b/);
   assert.match(appJs, /supportsCodexEngine\(\)/);
   assert.match(
     appJs,
+    /postApi\(\s*['"]\/api\/codex_install['"]\s*,\s*['"]['"]\s*,\s*buildScopePayload\(\{\}\)/,
+    'codex_install modal must not send unpersisted configuredPath draft',
+  );
+  assert.match(
+    appJs,
     /postApi\(\s*['"]\/api\/codex_install['"][\s\S]*allowGetFallback:\s*false[\s\S]*expectServerInfo:\s*true/,
   );
   assert.match(appJs, /res\.action\s*!==\s*['"]codex_install['"]/);
+  assert.doesNotMatch(appJs, /desc-set-codex-sandbox/, 'Stale DOM ID desc-set-codex-sandbox must not exist');
+  assert.ok(appJs.includes("document.getElementById('desc-codex-sandbox')"));
+  const rebindBlockStart = appJs.indexOf("if (ctx.mode === 'rebind_coordinator')");
+  const pluginBlockStart = appJs.indexOf("if (ctx.mode === 'plugin_update')", rebindBlockStart);
+  const dangerBlockStart = appJs.indexOf("if (ctx.mode === 'codex_danger_sandbox')", pluginBlockStart);
+  assert.ok(rebindBlockStart !== -1 && pluginBlockStart !== -1 && dangerBlockStart !== -1);
+  assert.equal(
+    appJs.slice(rebindBlockStart, pluginBlockStart).includes("ctx.mode === 'codex_install'"),
+    false,
+    'Dead codex_install guard must be removed from rebind_coordinator error branch',
+  );
+  assert.equal(
+    appJs.slice(pluginBlockStart, dangerBlockStart).includes("ctx.mode === 'codex_install'"),
+    false,
+    'Dead codex_install guard must be removed from plugin_update error branch',
+  );
   assert.match(
     appJs,
     /postApi\(\s*['"]\/api\/settings_save['"]\s*,\s*['"]\/api\/settings_save_get['"]\s*,\s*payload\s*,\s*\{\s*timeoutMs:\s*0\s*,\s*allowGetFallback:\s*false\s*,\s*expectServerInfo:\s*true\s*\}/,
@@ -259,6 +289,11 @@ test('Issue #27: Sidecar static contracts, rev 11 codex_engine capability, HTML/
   ]) {
     assert.ok(themeCss.includes(cls), `Missing CSS selector ${cls} in theme.css`);
   }
+  assert.match(
+    themeCss,
+    /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.codex-sandbox-seg\s*\{[\s\S]*?flex-direction:\s*column/,
+    'Narrow responsive media query must stack .codex-sandbox-seg vertically',
+  );
 
   // 3. Zero native alert/confirm/prompt dialogs
   const appLines = appJs.split(/\r?\n/);
@@ -298,6 +333,7 @@ test('Issue #27: Sidecar static contracts, rev 11 codex_engine capability, HTML/
     'codexInstallModalTitle',
     'codexInstallNoNpmErr',
     'codexInstallNeedsLoginToast',
+    'codexInstallStalePathWarn',
     'codexInstallSuccessToast',
     'codexInstallInvalidActionErr',
     'codexDrawerMissingWarn',
@@ -555,7 +591,7 @@ for (let i = 0; i < 40; i++) {
       coordinatorId: 'coord-sc-ui',
       threadId: tid,
     });
-    if (msgs?.thread?.runState === 'RUN_STATE_IDLE' || msgs?.items?.some((x) => x.kind === 'assistant')) {
+    if (msgs?.thread?.runState === 'RUN_STATE_IDLE' && Boolean(msgs?.thread?.codex?.exitedAt)) {
       break;
     }
   }
@@ -760,13 +796,30 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
       throw new Error('Codex thread must NOT trigger showHostCommandBanner');
     },
     clearHostCommandBanner: () => {},
+    URLSearchParams,
+    API_READ_TIMEOUT_MS: 8000,
     buildScopePayload: (extra = {}) => ({ workspacePath: 'C:/repo', coordinatorId: 'coord-1', ...extra }),
     postApi: async (postUrl, getUrl, payload, opts) => {
       apiCalls.push({ postUrl, getUrl, payload, opts });
       return nextPostApiRes(postUrl, payload, opts);
     },
+    fetchJsonWithTimeout: async (url, fetchOpts, opts) => {
+      apiCalls.push({ getUrl: url, fetchOpts, opts });
+      return {
+        data: {
+          ok: true,
+          installed: true,
+          loginStatus: { loggedIn: true },
+          models: [],
+          config: {},
+          locale: 'en',
+          serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+        },
+      };
+    },
+    applyLocale: () => {},
+    inspectServerInfo: () => {},
     flashToast: (msg, tone, dur) => toasts.push({ msg, tone, dur }),
-    renderCodexSettingsCard: () => {},
     renderModelMenuSectionCalls: 0,
     updatePendingModel: (tid, m) => {
       ctx.setPendingModel(tid, m);
@@ -857,6 +910,29 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     const elModalForceWt = document.getElementById('pt-modal-force-wt');
     const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
     const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+    const elCodexCard = document.getElementById('settings-codex-card');
+    const elCodexStatusBadge = document.getElementById('codex-status-badge');
+    const elValCodexBinStatus = document.getElementById('val-codex-bin-status');
+    const elValCodexAuthStatus = document.getElementById('val-codex-auth-status');
+    const elCodexLoginHintRow = document.getElementById('codex-login-hint-row');
+    const elCodexLoginCmdCode = document.getElementById('codex-login-cmd-code');
+    const elBtnCodexCopyLogin = document.getElementById('btn-codex-copy-login');
+    const elCodexUnsupportedHint = document.getElementById('codex-unsupported-hint');
+    const elBtnCodexInstall = document.getElementById('btn-codex-install');
+    const elSetCodexBinary = document.getElementById('set-codex-binary');
+    const elSetCodexEngWorktree = document.getElementById('set-codex-eng-worktree');
+    const elSetCodexEngReadOnly = document.getElementById('set-codex-eng-readonly');
+    const elSetCodexEngReview = document.getElementById('set-codex-eng-review');
+    const elSetCodexModel = document.getElementById('set-codex-model');
+    const elSetCodexEffort = document.getElementById('set-codex-effort');
+    const elBtnCodexSave = document.getElementById('btn-codex-save');
+    const elBtnCodexReset = document.getElementById('btn-codex-reset');
+    let settingsScope = 'global';
+    let settingsScreenOpen = false;
+    let activeScopeKey = '';
+    let codexSaving = false;
+    let codexProbeInFlight = null;
+    const syncCodexSettingsEffortOptions = () => {};
     const syncCodexSandboxButtons = () => {};
     const closePtModal = (ok) => { elModalBackdrop.hidden = true; activeModalCtx = null; };
     const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || { worktreeModel: 'inherit', codex: {} };
@@ -887,12 +963,15 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     ${extractBalancedFn(appJs, 'filterAndSortSlashCommands')}
     ${extractBalancedFn(appJs, 'scrollActiveSlashOptionIntoView')}
     ${extractBalancedFn(appJs, 'renderSlashMenu')}
+    ${extractBalancedFn(appJs, 'renderCodexSettingsCard')}
+    ${extractBalancedFn(appJs, 'loadCodexProbe')}
     ${extractBalancedFn(appJs, 'openCodexDangerSandboxModal')}
     ${extractBalancedFn(appJs, 'openCodexInstallModal')}
     ${appJs.slice(confirmBindStart, confirmBindEnd)}
 
     this.api = {
       I18N,
+      setLocale: (loc) => { curLocale = loc; },
       setCaps: (arr) => { serverCapabilities = new Set(arr); },
       setCodexProbe: (p) => { lastCodexProbe = p; },
       setLoadedSettings: (s) => { loadedSettingsData = s; },
@@ -920,6 +999,8 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
       renderModelMenu,
       sendChatFollowUp,
       renderSlashMenu,
+      renderCodexSettingsCard,
+      loadCodexProbe,
       openCodexDangerSandboxModal,
       openCodexInstallModal,
       closePtModal,
@@ -1104,10 +1185,11 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
   await modalConfirmEl.dispatchEvent('click');
   assert.equal(modalBackdropEl.hidden, true);
   assert.ok(toasts.some((t) => t.tone === 'warn' && /login/i.test(t.msg)));
-  // Verify write API discipline passed to postApi for codex_install
-  const installCalls = apiCalls.filter((c) => c.postUrl === '/api/codex_install');
-  assert.equal(installCalls.length, 3);
-  for (const call of installCalls) {
+
+  const installCallsBeforeReset = apiCalls.filter((c) => c.postUrl === '/api/codex_install');
+  assert.equal(installCallsBeforeReset.length, 3);
+  for (const call of installCallsBeforeReset) {
+    assert.equal('configuredPath' in call.payload, false, 'codex_install must not transmit unpersisted configuredPath');
     assert.deepEqual(
       {
         timeoutMs: call.opts.timeoutMs,
@@ -1115,6 +1197,40 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
         expectServerInfo: call.opts.expectServerInfo,
       },
       { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+    );
+  }
+
+  getEl('set-codex-binary').value = 'C:/unsaved/draft/codex.exe';
+  apiCalls.length = 0;
+  await ctx.api.loadCodexProbe(true);
+  const probeReq = apiCalls.find((c) => typeof c.getUrl === 'string' && c.getUrl.startsWith('/api/codex_probe'));
+  assert.ok(probeReq, 'loadCodexProbe must query /api/codex_probe');
+  assert.equal(probeReq.getUrl.includes('configuredPath'), false, 'loadCodexProbe must not transmit unsaved #set-codex-binary draft');
+
+  toasts.length = 0;
+  nextPostApiRes = async () => ({
+    ok: true,
+    action: 'codex_install',
+    npmAvailable: true,
+    installed: true,
+    needsLogin: true,
+    staleConfiguredPath: 'C:/stale/codex.exe',
+    probe: { installed: true, loginStatus: { loggedIn: false }, models: [] },
+    serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+  });
+  ctx.api.openCodexInstallModal();
+  await modalConfirmEl.dispatchEvent('click');
+  assert.equal(modalBackdropEl.hidden, true);
+  assert.ok(toasts.some((t) => t.tone === 'warn' && t.msg.includes('C:/stale/codex.exe')));
+
+  // 7. P1-5: Settings sandbox description renders cleanly to #desc-codex-sandbox across 3 locales
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    ctx.api.setLocale(loc);
+    ctx.api.renderCodexSettingsCard(false);
+    assert.equal(
+      getEl('desc-codex-sandbox').textContent,
+      ctx.api.I18N[loc].codexSandboxDesc,
+      `Sandbox description must bind to #desc-codex-sandbox for locale ${loc}`,
     );
   }
 });

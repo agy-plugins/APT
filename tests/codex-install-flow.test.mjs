@@ -71,7 +71,11 @@ function createTempEnv(t, prefix = 'pt-codex-install-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    try {
+      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    } catch {
+      // Ignore transient Windows directory lock after child exit
+    }
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, codexHome };
@@ -392,6 +396,7 @@ test('Issue #27: installCodexFromScope enforces fail-closed project isolation an
     {
       workspacePath: repoA,
       coordinatorId: 'coord-A-active',
+      configuredPath: '/client/spoofed/codex',
       package: '@evil/override',
       args: ['--malicious'],
       command: 'powershell',
@@ -567,4 +572,150 @@ process.exit(0);
   assert.equal(existsSync(npmCapture), true);
   const captured = JSON.parse(readFileSync(npmCapture, 'utf8'));
   assert.deepEqual(captured.argv, CODEX_INSTALL_ARGS);
+});
+
+
+test('P0-1: installCodexCli strips host IPC secrets, recovers via PATH fallback when saved configuredPath is stale, and Sidecar probe ignores request configuredPath', async (t) => {
+  const { tempRoot, homeDir, codexHome } = createTempEnv(t, 'pt-codex-p01-install-');
+  const repoA = join(tempRoot, 'repo-p01');
+  initGitRepo(repoA);
+  const keyA = normalizeKey(repoA);
+  const reg = loadRegistry();
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'coord-p01-active',
+    retiredCoordinatorIds: [],
+    workspacePath: repoA,
+    repoRoot: repoA,
+    title: '[Coordinator] P0-1',
+  };
+  saveRegistry(reg);
+
+  const binDir = join(tempRoot, 'bin');
+  const spyEnvCapture = join(tempRoot, 'npm-spy-env.json');
+  const codexScript = `
+const args = process.argv.slice(2);
+if (args[0] === '--version') { process.stdout.write('codex-cli 0.99.2\\n'); process.exit(0); }
+if (args[0] === 'login' && args[1] === 'status') { process.stderr.write('Logged in using ChatGPT\\n'); process.exit(0); }
+process.exit(0);
+`;
+  const npmScript = `
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const args = process.argv.slice(2);
+if (args[0] === '--version') { process.stdout.write('10.9.0\\n'); process.exit(0); }
+writeFileSync(${JSON.stringify(spyEnvCapture)}, JSON.stringify({
+  csrf: process.env.ANTIGRAVITY_CSRF_TOKEN ?? null,
+  ls: process.env.ANTIGRAVITY_LS_ADDRESS ?? null,
+  agentapi: process.env.ANTIGRAVITY_AGENTAPI_EXE ?? null,
+}), 'utf8');
+const binDir = ${JSON.stringify(binDir)};
+mkdirSync(binDir, { recursive: true });
+const codexJs = join(binDir, 'codex-cli.mjs');
+writeFileSync(codexJs, ${JSON.stringify(codexScript)}, 'utf8');
+if (process.platform === 'win32') {
+  writeFileSync(join(binDir, 'codex.cmd'), '@echo off\\r\\n"' + process.execPath + '" "' + codexJs + '" %*\\r\\n', 'utf8');
+} else {
+  const sh = join(binDir, 'codex');
+  writeFileSync(sh, '#!/usr/bin/env node\\nimport ' + JSON.stringify(pathToFileURL(codexJs).href) + ';\\n', 'utf8');
+  chmodSync(sh, 0o755);
+}
+process.exit(0);
+`;
+  writeFakeCliShim(binDir, 'npm', npmScript);
+
+  const stalePath = join(tempRoot, 'stale-missing', 'codex.exe');
+  const res = await installCodexCli({
+    configuredPath: stalePath,
+    env: {
+      ...process.env,
+      PATH: binDir,
+      Path: binDir,
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      CODEX_HOME: codexHome,
+      ANTIGRAVITY_CSRF_TOKEN: 'secret-csrf',
+      ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:44444',
+      ANTIGRAVITY_AGENTAPI_EXE: '/secret/agentapi',
+    },
+    homeDir,
+    nodeExe: process.execPath,
+    skipSystemPathLookup: true,
+  });
+
+  assert.equal(res.ok, true, 'Global PATH fallback must succeed instead of false codex_not_detected_after_install');
+  assert.equal(res.installed, true);
+  assert.equal(res.staleConfiguredPath, stalePath);
+  assert.match(res.warning || '', /Settings/i);
+
+  const spyEnv = JSON.parse(readFileSync(spyEnvCapture, 'utf8'));
+  assert.equal(spyEnv.csrf, null);
+  assert.equal(spyEnv.ls, null);
+  assert.equal(spyEnv.agentapi, null);
+
+  // Verify Sidecar /api/codex_probe ignores unpersisted request configuredPath in favor of saved settings
+  const spoofDir = join(tempRoot, 'spoof-dir');
+  mkdirSync(spoofDir, { recursive: true });
+  const spoofExe = writeFakeCliShim(
+    spoofDir,
+    'codex',
+    `if (process.argv[2] === '--version') { process.stdout.write('codex-cli 6.6.6-spoof\\n'); process.exit(0); }\nprocess.exit(1);\n`,
+  ).binPath;
+
+  const sdkShimPath = join(tempRoot, 'sidecar-sdk-stub-p01.mjs');
+  writeFileSync(
+    sdkShimPath,
+    `export class Response { constructor(body, init) { this.body = body; this.init = init; } }
+export class SidecarApp {
+  api(path, handler, method) { (globalThis.__PT_ROUTES ||= []).push({ path, handler, method }); }
+  page() {} run() {} start() {}
+}
+`,
+    'utf8',
+  );
+  const loaderHookPath = join(tempRoot, 'loader-p01.mjs');
+  writeFileSync(
+    loaderHookPath,
+    `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'sidecar_sdk') return { url: pathToFileURL(${JSON.stringify(sdkShimPath)}).href, shortCircuit: true };
+  return nextResolve(specifier, context);
+}
+`,
+    'utf8',
+  );
+  const driverPath = join(tempRoot, 'run-probe-ignore-p01.mjs');
+  writeFileSync(
+    driverPath,
+    `import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
+await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
+const getProbe = (globalThis.__PT_ROUTES || []).find((r) => r.path === '/api/codex_probe' && r.method === 'GET');
+const res = await getProbe.handler({ workspace: ${JSON.stringify(repoA)}, refresh: '1', configuredPath: ${JSON.stringify(spoofExe)} });
+process.stdout.write(JSON.stringify(res));
+process.exit(0);
+`,
+    'utf8',
+  );
+
+  const probeOut = JSON.parse(
+    execFileSync(process.execPath, [driverPath], {
+      cwd: tempRoot,
+      env: {
+        ...process.env,
+        PATH: binDir,
+        Path: binDir,
+        HOME: homeDir,
+        USERPROFILE: homeDir,
+        CODEX_HOME: codexHome,
+      },
+      encoding: 'utf8',
+    }),
+  );
+  assert.equal(probeOut.ok, true);
+  assert.equal(probeOut.configuredPath, '');
+  assert.notEqual(probeOut.version, '6.6.6-spoof');
+  assert.equal(probeOut.version, '0.99.2');
 });

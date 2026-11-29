@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -19,10 +20,12 @@ import {
   cancelThread,
   dispatchThread,
   getThreadMessages,
+  isCodexThreadProcessRunning,
   loadRegistry,
   loadSettings,
   mutateRegistry,
   normalizeKey,
+  rebindCoordinator,
   saveRegistry,
   saveSettings,
   sendThreadMessage,
@@ -108,7 +111,7 @@ function makeEnv(t, prefix = 'pt-codex-life-') {
       else process.env[k] = v;
     }
     try {
-      rmSync(tempRoot, { recursive: true, force: true });
+      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
     } catch {
       // Ignore Windows temp file lock
     }
@@ -424,9 +427,11 @@ test('Issue #27 Codex lifecycle: Worktree + memory injection + >12KB Chinese std
   assert.equal(msgRes.ok, true);
   assert.equal(msgRes.thread.engine, 'codex');
   assert.equal(msgRes.thread.codex.sessionId, '019cf001-aaaa-7bbb-cccc-1234567890ab');
-  assert.equal(msgRes.thread.usage.inputTokens, 1500); // input_tokens includes cached_input_tokens
+  assert.equal(msgRes.thread.usage.inputTokens, 1200); // input_tokens (1500) - cached_input_tokens (300)
   assert.equal(msgRes.thread.usage.cacheReadTokens, 300);
   assert.equal(msgRes.thread.usage.outputTokens, 420);
+  assert.equal(msgRes.thread.usage.totalTokens, 1920);
+  assert.equal(msgRes.thread.usage.contextTokens, 1500);
   assert.ok(
     msgRes.items.some(
       (it) =>
@@ -706,4 +711,214 @@ test('Issue #27 Watchdog detects Codex abnormal exit (codex_process_failed) and 
   assert.equal(healed.runState, 'RUN_STATE_IDLE');
   assert.equal(healed.bucket, 'idle');
   assert.equal(healed.codex.abnormalExit, true);
+});
+
+
+test('P0-2: concurrent sendThreadMessage triggers single-flight lock + disk re-check and prevents double exec resume spawn', async (t) => {
+  const { tempRoot } = makeEnv(t, 'pt-codex-p02-race-');
+  const repoDir = join(tempRoot, 'race-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-race-1');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+  const codexLog = join(tempRoot, 'codex-invocations.jsonl');
+  const mockCodexBin = writeMockCodexCli(tempRoot, codexLog);
+
+  const settings = loadSettings();
+  settings.codex.binaryPath = mockCodexBin;
+  saveSettings(settings);
+
+  const thread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-race-1',
+    title: 'Single flight resume test',
+    taskPrompt: 'Initial short run',
+    createWorktree: false,
+    threadType: 'readonly',
+    engine: 'codex',
+  });
+
+  await waitFor(() => loadRegistry().threads[thread.threadId]?.notifiedCoordinatorAt || null, {
+    label: 'initial turn completion before race follow-up',
+  });
+
+  // Reset invocation count tracking before concurrent resume test
+  const preCount = readFileSync(codexLog, 'utf8').trim().split(/\r?\n/).filter(Boolean).length;
+  assert.equal(preCount, 1);
+
+  // Fire two concurrent sendThreadMessage calls simultaneously with [SLEEP]
+  const p1 = sendThreadMessage({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-race-1',
+    requireScope: true,
+    message: 'Concurrent follow-up 1 [SLEEP]',
+  });
+  const p2 = sendThreadMessage({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-race-1',
+    requireScope: true,
+    message: 'Concurrent follow-up 2 [SLEEP]',
+  });
+
+  const settled = await Promise.allSettled([p1, p2]);
+  const fulfilled = settled.filter((r) => r.status === 'fulfilled');
+  const rejected = settled.filter((r) => r.status === 'rejected');
+  assert.equal(fulfilled.length, 1, 'Exactly one concurrent sendThreadMessage must win single-flight lock');
+  assert.equal(rejected.length, 1, 'Second concurrent sendThreadMessage must reject fail-closed');
+  assert.match(rejected[0].reason.message, /already has a follow-up turn|currently running/i);
+
+  // Even a stale snapshot with older turnSeq & pid=0 must report running via mem tracker
+  assert.equal(
+    isCodexThreadProcessRunning({
+      threadId: thread.threadId,
+      archived: false,
+      codex: { pid: 0, turnSeq: 1 },
+    }),
+    true,
+    'isCodexThreadProcessRunning must return true whenever activeCodexChildren has !exited handle',
+  );
+
+  // Even after Call 1 completes & releases single-flight lock, Call 3 sees RUN_STATE_RUNNING / active handle
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: thread.displayId,
+        workspacePath: repoDir,
+        coordinatorId: 'coord-race-1',
+        requireScope: true,
+        message: 'Third attempt while still running',
+      }),
+    /currently running/i,
+  );
+
+  const postCalls = await waitFor(() => {
+    const lines = readFileSync(codexLog, 'utf8').trim().split(/\r?\n/).filter(Boolean);
+    return lines.length >= 2 ? lines.length : null;
+  }, { label: 'single exec resume invocation recorded' });
+  await new Promise((r) => setTimeout(r, 120));
+  const finalCalls = readFileSync(codexLog, 'utf8').trim().split(/\r?\n/).filter(Boolean).length;
+  assert.equal(postCalls, 2);
+  assert.equal(finalCalls, 2, 'Only ONE exec resume subprocess must have spawned');
+
+  // Cancel sleeping follow-up cleanly before temp cleanup
+  await cancelThread({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-race-1',
+  });
+});
+
+test('P1-4: rebindCoordinator baselines historical idle Codex threads to prevent callback avalanche while preserving post-rebind turns', async (t) => {
+  const { tempRoot, stateDir } = makeEnv(t, 'pt-codex-p14-rebind-');
+  const repoDir = join(tempRoot, 'rebind-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-old-1');
+
+  // Use a fast-failing mock agentapi so turn 1 completes into historical IDLE without .claim / lastSyncedStepIndex
+  const failAgentJs = join(tempRoot, 'fail-agentapi.mjs');
+  writeFileSync(failAgentJs, 'process.stderr.write("coordinator offline");\nprocess.exit(1);\n', 'utf8');
+  if (process.platform === 'win32') {
+    const failCmd = join(tempRoot, 'fail-agentapi.cmd');
+    writeFileSync(failCmd, `@echo off\r\n"${process.execPath}" "${failAgentJs}" %*\r\n`, 'utf8');
+    process.env.ANTIGRAVITY_AGENTAPI_EXE = failCmd;
+  } else {
+    const failSh = join(tempRoot, 'fail-agentapi.sh');
+    writeFileSync(failSh, `#!/bin/sh\nexec "${process.execPath}" "${failAgentJs}" "$@"\n`, 'utf8');
+    chmodSync(failSh, 0o755);
+    process.env.ANTIGRAVITY_AGENTAPI_EXE = failSh;
+  }
+
+  const codexLog = join(tempRoot, 'codex-invocations.jsonl');
+  const mockCodexBin = writeMockCodexCli(tempRoot, codexLog);
+
+  const settings = loadSettings();
+  settings.codex.binaryPath = mockCodexBin;
+  saveSettings(settings);
+
+  const dispatched = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-old-1',
+    title: 'Historical idle Codex worker',
+    taskPrompt: 'Complete initial turn cleanly',
+    createWorktree: false,
+    threadType: 'readonly',
+    engine: 'codex',
+  });
+  const claimsDir = join(stateDir, 'sync-claims');
+  await waitFor(() => {
+    const th = loadRegistry().threads[dispatched.threadId];
+    const hasClaim =
+      existsSync(claimsDir) &&
+      readdirSync(claimsDir).some((n) => n.startsWith(`${dispatched.threadId}-`) && n.endsWith('.claim'));
+    return th?.codex?.exitedAt && th.runState === 'RUN_STATE_IDLE' && !hasClaim ? th : null;
+  }, { label: 'initial turn exited idle and released failed delivery claim' });
+
+  // Backdate thread completion beyond STALE_IDLE_REBIND_GRACE_MS (300s > 120s)
+  const oldIso = new Date(Date.now() - 300_000).toISOString();
+  mutateRegistry((freshReg) => {
+    const ft = freshReg.threads[dispatched.threadId];
+    ft.lastCompletedAt = oldIso;
+    ft.updatedAt = oldIso;
+    delete ft.lastSyncedStepIndex;
+    ft.notifiedCoordinatorAt = '';
+  });
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+
+  const rebindRes = await rebindCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-old-1',
+    newCoordinatorId: 'coord-new-2',
+    migrateActiveThreads: true,
+  });
+  assert.equal(rebindRes.ok, true);
+
+  const afterRebind = loadRegistry().threads[dispatched.threadId];
+  assert.equal(afterRebind.coordinatorId, 'coord-new-2');
+  assert.ok(
+    Number.isInteger(afterRebind.reboundBaselineStepIndex) && afterRebind.reboundBaselineStepIndex >= 0,
+    'Codex thread must record reboundBaselineStepIndex during rebind',
+  );
+  assert.ok(afterRebind.reboundBaselineAt);
+
+  // Syncing threads under new Coordinator must NOT avalanche historical turn 1 completion
+  await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-new-2',
+    requireScope: true,
+  });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(
+    readAgentApiLog(agentApiLog).length,
+    0,
+    'reboundBaselineStepIndex must suppress stale pre-rebind Codex completion callback',
+  );
+
+  // Direct syncCompletionToCoordinator for old step must also be suppressed
+  const suppressedSync = await syncCompletionToCoordinator({
+    threadId: dispatched.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-new-2',
+  });
+  assert.equal(suppressedSync.reason, 'suppressed_by_rebind_baseline');
+
+  // Sending a NEW post-rebind turn advances stepIndex above reboundBaselineStepIndex and delivers callback cleanly!
+  await sendThreadMessage({
+    threadId: dispatched.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-new-2',
+    requireScope: true,
+    message: 'Post-rebind follow-up turn',
+  });
+  const deliveredEntries = await waitFor(() => {
+    const entries = readAgentApiLog(agentApiLog);
+    const curT = loadRegistry().threads[dispatched.threadId];
+    return entries.length >= 1 && curT?.notifiedCoordinatorAt ? entries : null;
+  }, { label: 'post-rebind Codex follow-up callback delivered to coord-new-2' });
+  assert.equal(deliveredEntries.length, 1);
+  assert.ok(deliveredEntries[0].args.includes('coord-new-2'));
 });

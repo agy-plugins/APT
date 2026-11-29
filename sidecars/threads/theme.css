@@ -6859,4 +6859,7 @@ button.row-act.act-legacy-split:disabled {
   .codex-engines-grid {
     grid-template-columns: 1fr;
   }
+  .codex-sandbox-seg {
+    flex-direction: column;
+  }
 }
