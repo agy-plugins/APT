@@ -22,6 +22,7 @@ import { loadRegistry, normalizeKey, saveRegistry } from '../lib/store.mjs';
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const APP_JS_PATH = join(REPO_ROOT, 'sidecars/threads/app.js');
 const MAIN_MJS_PATH = join(REPO_ROOT, 'sidecars/threads/main.mjs');
+const VERSION_DRIFT_PATH = join(REPO_ROOT, 'lib/version-drift.mjs');
 const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars/threads/index.html');
 const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars/threads/theme.css');
 
@@ -200,16 +201,20 @@ function makeFakeElement(id = '') {
   return el;
 }
 
-test('Issue #27: Sidecar static contracts, rev 11 codex_engine capability, HTML/CSS coverage, 3-locale I18N, zero middle dots, and strict LF', () => {
+test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/CSS coverage, 3-locale I18N, zero middle dots, and strict LF', () => {
   const mainJs = readFileSync(MAIN_MJS_PATH, 'utf8');
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const versionDriftJs = readFileSync(VERSION_DRIFT_PATH, 'utf8');
   const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
 
   // 1. Backend & Frontend API revision + capability alignment
-  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*11\b/);
+  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*15\b/);
   assert.match(mainJs, /['"]codex_engine['"]/);
-  assert.match(mainJs, /DRIFT_MONITORED_FILES[\s\S]*lib\/engines\//);
+  assert.match(
+    versionDriftJs,
+    /DEFAULT_DRIFT_WATCH_FILES[\s\S]*lib\/engines\/index\.mjs[\s\S]*lib\/engines\/antigravity-engine\.mjs[\s\S]*lib\/engines\/codex-engine\.mjs[\s\S]*lib\/engines\/codex-client\.mjs[\s\S]*lib\/engines\/codex-events\.mjs/,
+  );
   assert.match(mainJs, /registerDualApi\(\s*['"]\/api\/codex_probe['"]/);
   assert.match(mainJs, /app\.api\(\s*['"]\/api\/codex_install['"]\s*,\s*handleCodexInstall\s*,\s*['"]POST['"]\s*\)/);
   assert.doesNotMatch(mainJs, /\/api\/codex_install_get/);
@@ -219,7 +224,7 @@ test('Issue #27: Sidecar static contracts, rev 11 codex_engine capability, HTML/
     'handleCodexProbe must strictly ignore unpersisted configuredPath query/body parameter',
   );
 
-  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*11\b/);
+  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*15\b/);
   assert.match(appJs, /supportsCodexEngine\(\)/);
   assert.match(
     appJs,
@@ -625,7 +630,7 @@ process.exit(0);
 
   const payload = JSON.parse(out);
   assert.equal(payload.saveGlobalCodex.ok, true);
-  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 11);
+  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 15);
   assert.equal(payload.saveProjectCodex.ok, true);
   assert.equal(payload.afterProjGet.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26');
   assert.equal(payload.afterProjGet.effective.watchdog.stallThresholdMin, 12);
@@ -642,7 +647,7 @@ process.exit(0);
   assert.equal(payload.dispatchRes.ok, true);
   assert.equal(payload.dispatchRes.thread.engine, 'codex');
   assert.ok(payload.dispatchRes.thread.conversationId.startsWith('codex:'));
-  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 11);
+  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 15);
 
   assert.equal(existsSync(codexCaptureFile), true);
   const codexCapture = JSON.parse(readFileSync(codexCaptureFile, 'utf8'));
@@ -813,7 +818,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
           models: [],
           config: {},
           locale: 'en',
-          serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+          serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
         },
       };
     },
@@ -1114,7 +1119,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
   nextPostApiRes = async () => ({
     ok: true,
     action: 'send',
-    serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
   });
   await ctx.api.sendChatFollowUp();
   const sendCall = apiCalls.find((c) => c.postUrl === '/api/thread_send');
@@ -1154,7 +1159,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     npmAvailable: false,
     installCommand: 'npm install -g @openai/codex',
     error: 'npm not detected on PATH',
-    serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
   });
   await modalConfirmEl.dispatchEvent('click');
   assert.equal(modalErrEl.hidden, false);
@@ -1165,7 +1170,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
   nextPostApiRes = async () => ({
     ok: true,
     action: 'unexpected_action',
-    serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
   });
   await modalConfirmEl.dispatchEvent('click');
   assert.equal(modalErrEl.hidden, false);
@@ -1180,7 +1185,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     installed: true,
     needsLogin: true,
     probe: { installed: true, loginStatus: { loggedIn: false }, models: [] },
-    serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
   });
   await modalConfirmEl.dispatchEvent('click');
   assert.equal(modalBackdropEl.hidden, true);
@@ -1216,7 +1221,7 @@ test('Issue #27: Frontend VM validates capability gating, +New engine banner/cat
     needsLogin: true,
     staleConfiguredPath: 'C:/stale/codex.exe',
     probe: { installed: true, loginStatus: { loggedIn: false }, models: [] },
-    serverInfo: { apiRevision: 11, capabilities: ['codex_engine'] },
+    serverInfo: { apiRevision: 15, capabilities: ['codex_engine'] },
   });
   ctx.api.openCodexInstallModal();
   await modalConfirmEl.dispatchEvent('click');

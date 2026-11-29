@@ -4,7 +4,7 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 14;
+  const EXPECTED_SERVER_API_REVISION = 15;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
@@ -4092,7 +4092,7 @@
 
   function openWorktreeModal({ mode, thread, triggerBtn = null, onDone = null }) {
     if (typeof resetExtraModalBoxes === 'function') {
-      if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+      resetExtraModalBoxes();
     } else {
       if (elModalRebindBox) elModalRebindBox.hidden = true;
       if (typeof elModalBatchList !== 'undefined' && elModalBatchList) {

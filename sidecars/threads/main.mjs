@@ -59,7 +59,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 14;
+const SERVER_API_REVISION = 15;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',

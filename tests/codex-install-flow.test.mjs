@@ -556,18 +556,18 @@ process.exit(0);
   assert.equal(payload.probeBefore.ok, true);
   assert.equal(payload.probeBefore.installed, false);
   assert.equal(payload.probeBefore.installCommand, CODEX_INSTALL_COMMAND);
-  assert.equal(payload.probeBefore.serverInfo.apiRevision, 11);
+  assert.equal(payload.probeBefore.serverInfo.apiRevision, 15);
   assert.ok(payload.probeBefore.serverInfo.capabilities.includes('codex_engine'));
 
   assert.equal(payload.emptyScopeErr.ok, false);
   assert.equal(payload.emptyScopeErr.action, 'codex_install');
-  assert.equal(payload.emptyScopeErr.serverInfo.apiRevision, 11);
+  assert.equal(payload.emptyScopeErr.serverInfo.apiRevision, 15);
 
   assert.equal(payload.installOk.ok, true);
   assert.equal(payload.installOk.action, 'codex_install');
   assert.equal(payload.installOk.installed, true);
   assert.equal(payload.installOk.needsLogin, true);
-  assert.equal(payload.installOk.serverInfo.apiRevision, 11);
+  assert.equal(payload.installOk.serverInfo.apiRevision, 15);
 
   assert.equal(existsSync(npmCapture), true);
   const captured = JSON.parse(readFileSync(npmCapture, 'utf8'));

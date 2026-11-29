@@ -687,7 +687,7 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
 
   // Verify backend serverInfo directly
   const statusAfterApply = await bridge.getJson('/api/update_status?bg=0');
-  assert.equal(statusAfterApply.serverInfo.apiRevision, 14);
+  assert.equal(statusAfterApply.serverInfo.apiRevision, 15);
   assert.equal(statusAfterApply.serverInfo.versionDrifted, true);
   assert.equal(statusAfterApply.serverInfo.driftReason, 'applied_update');
   assert.ok(statusAfterApply.serverInfo.appliedUpdate);
@@ -866,7 +866,7 @@ test('3-locale I18N reload/update prompts, zero middle dots (U+00B7), zero nativ
     serverInfo: {
       startedVersion: '1.2.0',
       diskVersion: '1.2.0',
-      apiRevision: 14,
+      apiRevision: 15,
       capabilities: ['update_status', 'update_check', 'update_apply'],
       versionDrifted: true,
       appliedUpdate: {
