@@ -8315,6 +8315,7 @@
       }
       if (typeof elBtnExtDetailRefresh !== 'undefined' && elBtnExtDetailRefresh) {
         elBtnExtDetailRefresh.hidden = true;
+        elBtnExtDetailRefresh.disabled = false;
       }
     }
   }

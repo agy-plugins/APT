@@ -612,14 +612,17 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
     const sessionsRoot = join(codexHome, 'sessions');
     const repoA = join(tempRoot, 'repo-a');
     const repoB = join(tempRoot, 'repo-b');
+    const repoUninit = join(tempRoot, 'repo-uninit-git');
     mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
     mkdirSync(join(appDataDir, 'brain', 'coord-a'), { recursive: true });
     mkdirSync(join(repoA, '.git'), { recursive: true });
     mkdirSync(join(repoB, '.git'), { recursive: true });
+    mkdirSync(join(repoUninit, '.git'), { recursive: true });
 
     const managedSid = '019a0000-4444-7000-8000-000000000041';
     const extASid = '019a0000-4444-7000-8000-000000000042';
     const extBSid = '019a0000-4444-7000-8000-000000000043';
+    const extUninitSid = '019a0000-4444-7000-8000-000000000044';
 
     writeRollout(sessionsRoot, join('2026', '11', '29'), `rollout-2026-11-29T01-00-00-${managedSid}.jsonl`, [
       { timestamp: '2026-11-29T01:00:00Z', type: 'session_meta', payload: { id: managedSid, cwd: repoA } },
@@ -632,6 +635,10 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
     writeRollout(sessionsRoot, join('2026', '11', '29'), `rollout-2026-11-29T03-00-00-${extBSid}.jsonl`, [
       { timestamp: '2026-11-29T03:00:00Z', type: 'session_meta', payload: { id: extBSid, cwd: repoB, git: { branch: 'main' } } },
       { timestamp: '2026-11-29T03:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Secret Repo B session' }] } },
+    ]);
+    writeRollout(sessionsRoot, join('2026', '11', '29'), `rollout-2026-11-29T04-00-00-${extUninitSid}.jsonl`, [
+      { timestamp: '2026-11-29T04:00:00Z', type: 'session_meta', payload: { id: extUninitSid, cwd: repoUninit, git: { branch: 'main' } } },
+      { timestamp: '2026-11-29T04:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Uninit Git Repo external session' }] } },
     ]);
 
     // Register coordinator (with retiredCoordinatorIds + projectId) + second repoB coordinator + managed codex thread
@@ -690,6 +697,7 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
             repoRoot: repoB,
             coordinatorId: 'coord-b',
             conversationId: 'conv-worker-b',
+            projectId: 'proj-thread-b',
             title: 'Worker B',
             createdAt: '2026-11-29T01:00:00Z',
           },
@@ -755,6 +763,15 @@ const detailNonExistent = await detailRoute.handler({ workspace: ${JSON.stringif
 const listNonGitUnbound = await listRoute.handler({ workspace: ${JSON.stringify(nonGitPlainDir)} });
 const detailNonGitUnbound = await detailRoute.handler({ workspace: ${JSON.stringify(nonGitPlainDir)}, sessionId: ${JSON.stringify(extASid)} });
 
+// thr-209 [P1-Regression]: Uninitialized Git repo carrying unregistered host projectId MUST succeed;
+// while registered foreign projectId (coord or thread) MUST still deny 403, and projId-only stays scope_required
+const listUninitWithHostProj = await listRoute.handler({ workspace: ${JSON.stringify(repoUninit)}, projectId: 'proj-unregistered-host', refresh: '1' });
+const detailUninitWithHostProj = await detailRoute.handler({ workspace: ${JSON.stringify(repoUninit)}, projectId: 'proj-unregistered-host', sessionId: ${JSON.stringify(extUninitSid)} });
+const listUninitCrossProjCoord = await listRoute.handler({ workspace: ${JSON.stringify(repoUninit)}, projectId: 'proj-b' });
+const listUninitCrossProjThread = await listRoute.handler({ workspace: ${JSON.stringify(repoUninit)}, projectId: 'proj-thread-b' });
+const listOnlyUnknownProjId = await listRoute.handler({ projectId: 'proj-unregistered-host' });
+const detailOnlyUnknownProjId = await detailRoute.handler({ projectId: 'proj-unregistered-host', sessionId: ${JSON.stringify(extUninitSid)} });
+
 process.stdout.write(JSON.stringify({
   hasListRoute: Boolean(listRoute),
   hasDetailRoute: Boolean(detailRoute),
@@ -778,6 +795,12 @@ process.stdout.write(JSON.stringify({
   detailNonExistent,
   listNonGitUnbound,
   detailNonGitUnbound,
+  listUninitWithHostProj,
+  detailUninitWithHostProj,
+  listUninitCrossProjCoord,
+  listUninitCrossProjThread,
+  listOnlyUnknownProjId,
+  detailOnlyUnknownProjId,
 }));
 process.exit(0);
 `,
@@ -858,6 +881,31 @@ process.exit(0);
     assert.equal(parsed.detailNonGitUnbound.ok, false);
     assert.equal(parsed.detailNonGitUnbound.statusCode, 403);
     assert.equal(parsed.detailNonGitUnbound.errorCode, 'git_repo_required');
+
+    // thr-209 [P1-Regression] assertions
+    assert.equal(parsed.listUninitWithHostProj.ok, true);
+    assert.equal(parsed.listUninitWithHostProj.scoped, true);
+    assert.deepEqual(
+      parsed.listUninitWithHostProj.sessions.map((s) => s.sessionId),
+      [extUninitSid],
+      'Unregistered host projectId on valid Git repo must NOT false-403',
+    );
+    assert.equal(parsed.detailUninitWithHostProj.ok, true);
+    assert.equal(parsed.detailUninitWithHostProj.session.sessionId, extUninitSid);
+
+    assert.equal(parsed.listUninitCrossProjCoord.ok, false);
+    assert.equal(parsed.listUninitCrossProjCoord.statusCode, 403);
+    assert.equal(parsed.listUninitCrossProjCoord.errorCode, 'forbidden_cross_project');
+
+    assert.equal(parsed.listUninitCrossProjThread.ok, false);
+    assert.equal(parsed.listUninitCrossProjThread.statusCode, 403);
+    assert.equal(parsed.listUninitCrossProjThread.errorCode, 'forbidden_cross_project');
+
+    assert.equal(parsed.listOnlyUnknownProjId.scoped, false);
+    assert.deepEqual(parsed.listOnlyUnknownProjId.sessions, []);
+    assert.equal(parsed.detailOnlyUnknownProjId.ok, false);
+    assert.equal(parsed.detailOnlyUnknownProjId.statusCode, 403);
+    assert.equal(parsed.detailOnlyUnknownProjId.errorCode, 'scope_required');
 
     // Direct store checks verify export signatures work identically
     assert.equal(typeof listExternalCodexSessions, 'function');
@@ -1481,12 +1529,14 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
   assert.equal(getEl('ext-session-meta-bar').innerHTML.includes('copy-ext-meta-path'), false);
 
   // Switch directly from external preview to an uncached managed thread (preview === null) -> no leftover header/badges (P1-4)
+  getEl('btn-ext-detail-refresh').disabled = true; // Simulate interrupted in-flight refresh disabled state
   await vmCtx.api.openThreadDrawer('pt-uncached-thread');
   assert.equal(getEl('chat-tid').textContent, '', 'P1-4: #chat-tid cleared before uncached load');
   assert.equal(getEl('chat-title-text').textContent, '', 'P1-4: #chat-title-text cleared before uncached load');
   assert.equal(getEl('chat-engine-badge').hidden, true, 'P1-4: #chat-engine-badge reset cleanly');
   assert.equal(getEl('btn-copy-codex-resume').hidden, true, 'P1-4: #btn-copy-codex-resume hidden cleanly');
   assert.equal(getEl('btn-copy-codex-resume').disabled, true);
+  assert.equal(getEl('btn-ext-detail-refresh').disabled, false, 'thr-209: disabled refresh btn reset cleanly when exiting external preview');
   assert.equal(getEl('composer-wrap').hidden, false);
 
   // Reject CLI flag-like sessionId & shell-injection sessionId (P0-2)
@@ -1652,6 +1702,66 @@ test('Issue #32 Audit Fix (thr-208): forged .git hijack, flag/CRLF Pastejacking,
     assert.equal(managedBlocked.ok, false);
     assert.equal(managedBlocked.statusCode, 403);
     assert.equal(managedBlocked.errorCode, 'managed_thread_session');
+
+    // thr-209 [P1-1 residual]: Deleted subdirectory UNDER an in-repo symlink/junction escaping outside repoA MUST be rejected
+    const outsideTarget = join(root, 'outside-repo-b');
+    mkdirSync(outsideTarget, { recursive: true });
+    const escapeLink = join(repoA, 'escape-sub-link');
+    let escapeLinkCreated = false;
+    try {
+      symlinkSync(outsideTarget, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
+      escapeLinkCreated = true;
+    } catch {
+      // Ignore if environment forbids
+    }
+    if (escapeLinkCreated) {
+      assert.equal(
+        matcher.match(join(escapeLink, 'deleted-child', 'deep')).matched,
+        false,
+        'P1-1 residual: deleted subdir inside in-repo escaping symlink MUST resolve ancestor realpath and reject',
+      );
+    }
+
+    // thr-209 [P1-5 residual]: Multi-file same UUID > 64KB chunks where older file has newer mtimeMs,
+    // while newer file has older head timestamp ('2026-11-01T01:00:00Z') and latest tail updatedAt ('2026-11-29T18:00:00Z')
+    resetExternalCodexSessionsCache();
+    const sidTailPick = '019a0000-7777-7000-8000-000000000074';
+    const filler = 'P'.repeat(2500);
+    const oldChunkLines = [
+      { timestamp: '2026-11-01T01:00:00Z', type: 'session_meta', payload: { id: sidTailPick, cwd: repoA } },
+      { timestamp: '2026-11-01T01:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Older tail prompt' }] } },
+    ];
+    for (let i = 0; i < 36; i += 1) {
+      oldChunkLines.push({ timestamp: '2026-11-02T01:00:00Z', type: 'response_item', payload: { type: 'function_call_output', call_id: `o-${i}`, output: filler } });
+    }
+    oldChunkLines.push({ timestamp: '2026-11-05T01:00:00Z', type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Stale reply from Nov 5' }] } });
+
+    const newChunkLines = [
+      { timestamp: '2026-11-01T01:00:00Z', type: 'session_meta', payload: { id: sidTailPick, cwd: repoA } },
+      { timestamp: '2026-11-01T01:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Latest tail prompt' }] } },
+    ];
+    for (let i = 0; i < 36; i += 1) {
+      newChunkLines.push({ timestamp: '2026-11-03T01:00:00Z', type: 'response_item', payload: { type: 'function_call_output', call_id: `n-${i}`, output: filler } });
+    }
+    newChunkLines.push({ timestamp: '2026-11-29T18:00:00Z', type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Newest reply from Nov 29 tail!' }] } });
+
+    const oldFile = writeRollout(sessionsRoot, join('2026', '11', '05'), `rollout-2026-11-05T01-00-00-${sidTailPick}.jsonl`, oldChunkLines);
+    const newFile = writeRollout(sessionsRoot, join('2026', '11', '28'), `rollout-2026-11-28T01-00-00-${sidTailPick}.jsonl`, newChunkLines);
+    // Deliberately set newer mtimeMs on the stale file to ensure tail updatedAt wins over mtimeMs
+    const tOlder = new Date('2026-11-28T02:00:00Z');
+    const tNewerTouch = new Date('2026-11-29T20:00:00Z');
+    utimesSync(newFile, tOlder, tOlder);
+    utimesSync(oldFile, tNewerTouch, tNewerTouch);
+
+    // Call loadExternalCodexSessionDetail FIRST (cold cache -> tests head-cache upgrade to full tail scan!)
+    const tailDetailFirst = loadExternalCodexSessionDetail({ sessionId: sidTailPick, repoRoot: repoA, sessionsDir: sessionsRoot });
+    assert.equal(tailDetailFirst.ok, true);
+    assert.equal(tailDetailFirst.session.updatedAt, '2026-11-29T18:00:00Z', 'P1-5 residual: detail must upgrade candidate scan to pick newest tail updatedAt');
+    assert.equal(tailDetailFirst.items.at(-1).text, 'Newest reply from Nov 29 tail!');
+
+    const tailListMatch = discoverExternalCodexSessions({ repoRoot: repoA, sessionsDir: sessionsRoot, forceRefresh: true });
+    const tailListItem = tailListMatch.sessions.find((s) => s.sessionId === sidTailPick);
+    assert.equal(tailListItem?.updatedAt, tailDetailFirst.session.updatedAt, 'Discovery and detail must agree on winning rollout candidate');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
