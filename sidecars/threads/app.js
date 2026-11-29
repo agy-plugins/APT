@@ -466,6 +466,9 @@
       usageCompactLine: 'Compact line',
       usageCompacts: (n) => `${n} ${n === 1 ? 'compact' : 'compacts'}`,
       usageDetailTip: (inp, out, cache) => `Input ${inp} | Output ${out} | Cache ${cache}`,
+      usageDurationLabel: 'Runtime',
+      usageDurationTip: ({ total, turn, turns, created }) =>
+        `Total ${total} | Current turn ${turn} | ${turns} ${turns === 1 ? 'turn' : 'turns'}${created ? ` | Created ${created}` : ''}`,
       decisionsTitle: 'Pending Decisions',
       decisionBadge: 'Decision',
       decisionAutoTag: 'Auto hint',
@@ -1055,6 +1058,9 @@
       usageCompactLine: '压缩线',
       usageCompacts: (n) => `${n} 次压缩`,
       usageDetailTip: (inp, out, cache) => `输入 ${inp} | 输出 ${out} | 缓存 ${cache}`,
+      usageDurationLabel: '耗时',
+      usageDurationTip: ({ total, turn, turns, created }) =>
+        `累计 ${total} | 本轮 ${turn} | 共 ${turns} 轮${created ? ` | 创建于 ${created}` : ''}`,
       decisionsTitle: '待决策',
       decisionBadge: '待决策',
       decisionAutoTag: '自动提示',
@@ -1644,6 +1650,9 @@
       usageCompactLine: '壓縮線',
       usageCompacts: (n) => `${n} 次壓縮`,
       usageDetailTip: (inp, out, cache) => `輸入 ${inp} | 輸出 ${out} | 快取 ${cache}`,
+      usageDurationLabel: '耗時',
+      usageDurationTip: ({ total, turn, turns, created }) =>
+        `累計 ${total} | 本輪 ${turn} | 共 ${turns} 輪${created ? ` | 建立於 ${created}` : ''}`,
       decisionsTitle: '待決策',
       decisionBadge: '待決策',
       decisionAutoTag: '自動提示',
@@ -5328,62 +5337,201 @@
     return `${formatted}M`;
   }
 
-  function renderThreadUsageRow(th) {
-    const u = th?.usage;
-    if (!u || typeof u !== 'object') return '';
-    const totalTokens = Number(u.totalTokens) || 0;
-    const contextTokens = Number(u.contextTokens) || 0;
-    if (totalTokens <= 0 && contextTokens <= 0) return '';
-
-    const t = L();
-    const inputTokens = Number(u.inputTokens) || 0;
-    const outputTokens = Number(u.outputTokens) || 0;
-    const cacheReadTokens = Number(u.cacheReadTokens) || 0;
-    const compactLimit = Number(u.compactLimit) || 0;
-    const compactCount = Math.max(0, Math.floor(Number(u.compactCount) || 0));
-
-    let compactPercent = null;
-    if (compactLimit > 0) {
-      const rawPct =
-        u.compactPercent !== null && u.compactPercent !== undefined && Number.isFinite(Number(u.compactPercent))
-          ? Number(u.compactPercent)
-          : Math.round((contextTokens / compactLimit) * 100);
-      compactPercent = Math.min(100, Math.max(0, Math.round(rawPct)));
+  function formatDuration(ms, t = null) {
+    const raw = Number(ms);
+    if (!Number.isFinite(raw) || raw <= 0) return '0s';
+    if (raw < 1000) return '<1s';
+    const totalSec = Math.floor(raw / 1000);
+    if (totalSec < 60) return `${totalSec}s`;
+    const totalMin = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    if (totalMin < 60) {
+      return sec > 0 ? `${totalMin}m ${sec}s` : `${totalMin}m`;
     }
+    const hr = Math.floor(totalMin / 60);
+    const min = totalMin % 60;
+    return min > 0 ? `${hr}h ${min}m` : `${hr}h`;
+  }
 
-    const totalText = formatTokenCount(totalTokens);
-    const detailTip = t.usageDetailTip(
-      formatTokenCount(inputTokens, { millionThreshold: 1_000_000 }),
-      formatTokenCount(outputTokens, { millionThreshold: 1_000_000 }),
-      formatTokenCount(cacheReadTokens, { millionThreshold: 1_000_000 }),
-    );
-
-    const parts = [];
-    if (totalTokens > 0) {
-      parts.push(
-        `<span class="o2-usage-item o2-usage-tokens" title="${esc(detailTip)}"><span class="o2-usage-lbl">${esc(t.usageTokensLabel)}</span><b class="o2-usage-val tabular">${esc(totalText)}</b></span>`,
-      );
+  function parseDurationEpochMs(value) {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) && value > 0 ? value : NaN;
     }
+    if (typeof value === 'string' && value.trim()) {
+      const ts = Date.parse(value);
+      return Number.isFinite(ts) && ts > 0 ? ts : NaN;
+    }
+    return NaN;
+  }
 
-    if (contextTokens > 0) {
-      const ctxText = formatTokenCount(contextTokens, { millionThreshold: 1_000_000 });
-      if (compactLimit > 0 && compactPercent !== null) {
-        const limitText = formatTokenCount(compactLimit, { millionThreshold: 1_000_000 });
-        const toneCls = compactPercent >= 90 ? 'danger' : compactPercent >= 70 ? 'warn' : 'ok';
-        const emptyAttr = compactPercent === 0 ? ' data-empty="true"' : '';
-        parts.push(
-          `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-bar" aria-hidden="true"><i class="${toneCls}" style="width:${compactPercent}%"${emptyAttr}></i></span><span class="o2-usage-val tabular">${esc(ctxText)} / ${esc(limitText)} (${compactPercent}%)</span></span>`,
-        );
-      } else {
-        parts.push(
-          `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-val tabular">${esc(ctxText)}</span></span>`,
-        );
+  function computeLiveDurationMs(th, nowMs = Date.now()) {
+    if (!th || typeof th !== 'object') return null;
+    const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+    const d = th.duration;
+    const isArchived = Boolean(th.archived);
+    const isRunning =
+      !isArchived &&
+      (th.bucket === 'working' ||
+        th.runState === 'RUN_STATE_RUNNING' ||
+        Boolean(th.hasPendingBgTask));
+
+    if (d && typeof d === 'object') {
+      const activeStartMs = parseDurationEpochMs(d.activeRunStartedAt);
+      if (isRunning && Number.isFinite(activeStartMs)) {
+        const completedMs = Math.max(0, Number(d.completedMs) || 0);
+        const currentTurnMs = Math.max(0, safeNow - activeStartMs);
+        return completedMs + currentTurnMs;
+      }
+      const totalMs = Number(d.totalMs);
+      if (Number.isFinite(totalMs) && totalMs >= 0) {
+        return totalMs;
+      }
+      const completedMs = Number(d.completedMs);
+      if (Number.isFinite(completedMs) && completedMs >= 0) {
+        return completedMs;
       }
     }
 
-    parts.push(
-      `<span class="o2-usage-pill${compactCount > 0 ? ' has-compacts' : ''} tabular">${esc(t.usageCompacts(compactCount))}</span>`,
-    );
+    const createdMs = parseDurationEpochMs(th.createdAt);
+    if (Number.isFinite(createdMs)) {
+      if (isRunning) {
+        return Math.max(0, safeNow - createdMs);
+      }
+      const endMs = parseDurationEpochMs(th.lastCompletedAt || th.updatedAt);
+      if (Number.isFinite(endMs)) {
+        return Math.max(0, endMs - createdMs);
+      }
+    }
+    return null;
+  }
+
+  function formatDurationCreatedAt(isoStr) {
+    if (!isoStr) return '';
+    const ts = Date.parse(String(isoStr));
+    if (!Number.isFinite(ts)) return '';
+    const d = new Date(ts);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  }
+
+  function buildThreadDurationTelemetry(th, nowMs = Date.now(), t = L()) {
+    const liveMs = computeLiveDurationMs(th, nowMs);
+    if (liveMs === null || !Number.isFinite(liveMs) || liveMs < 0) {
+      return null;
+    }
+    const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+    const d = th?.duration && typeof th.duration === 'object' ? th.duration : null;
+    const isArchived = Boolean(th?.archived);
+    const isRunning =
+      !isArchived &&
+      (th?.bucket === 'working' ||
+        th?.runState === 'RUN_STATE_RUNNING' ||
+        Boolean(th?.hasPendingBgTask));
+    const activeStartMs = d ? parseDurationEpochMs(d.activeRunStartedAt) : NaN;
+
+    let turnMs = liveMs;
+    if (d) {
+      if (isRunning && Number.isFinite(activeStartMs)) {
+        turnMs = Math.max(0, safeNow - activeStartMs);
+      } else {
+        const rawTurn = Number(d.currentTurnMs);
+        turnMs = Number.isFinite(rawTurn) && rawTurn >= 0 ? rawTurn : liveMs;
+      }
+    }
+    const rawTurns = d ? Number(d.turns) : 1;
+    const turns = Number.isFinite(rawTurns) && rawTurns > 0 ? Math.floor(rawTurns) : 1;
+    const created = formatDurationCreatedAt(th?.createdAt);
+    const totalText = formatDuration(liveMs, t);
+    const turnText = formatDuration(turnMs, t);
+    const tip =
+      typeof t.usageDurationTip === 'function'
+        ? t.usageDurationTip({ total: totalText, turn: turnText, turns, created })
+        : `${totalText} | ${turnText} | ${turns}`;
+
+    return {
+      liveMs,
+      turnMs,
+      turns,
+      isRunning,
+      text: totalText,
+      tip,
+    };
+  }
+
+  function renderThreadUsageRow(th, nowMs = Date.now()) {
+    if (!th || typeof th !== 'object') return '';
+    const t = L();
+    const u = th.usage;
+    const totalTokens = u && typeof u === 'object' ? Number(u.totalTokens) || 0 : 0;
+    const contextTokens = u && typeof u === 'object' ? Number(u.contextTokens) || 0 : 0;
+    const hasUsage = Boolean(u && typeof u === 'object' && (totalTokens > 0 || contextTokens > 0));
+    const durInfo =
+      typeof buildThreadDurationTelemetry === 'function'
+        ? buildThreadDurationTelemetry(th, nowMs, t)
+        : null;
+
+    if (!hasUsage && !durInfo) return '';
+
+    const parts = [];
+    if (hasUsage) {
+      const inputTokens = Number(u.inputTokens) || 0;
+      const outputTokens = Number(u.outputTokens) || 0;
+      const cacheReadTokens = Number(u.cacheReadTokens) || 0;
+      const compactLimit = Number(u.compactLimit) || 0;
+      const compactCount = Math.max(0, Math.floor(Number(u.compactCount) || 0));
+
+      let compactPercent = null;
+      if (compactLimit > 0) {
+        const rawPct =
+          u.compactPercent !== null &&
+          u.compactPercent !== undefined &&
+          Number.isFinite(Number(u.compactPercent))
+            ? Number(u.compactPercent)
+            : Math.round((contextTokens / compactLimit) * 100);
+        compactPercent = Math.min(100, Math.max(0, Math.round(rawPct)));
+      }
+
+      const totalText = formatTokenCount(totalTokens);
+      const detailTip = t.usageDetailTip(
+        formatTokenCount(inputTokens, { millionThreshold: 1_000_000 }),
+        formatTokenCount(outputTokens, { millionThreshold: 1_000_000 }),
+        formatTokenCount(cacheReadTokens, { millionThreshold: 1_000_000 }),
+      );
+
+      if (totalTokens > 0) {
+        parts.push(
+          `<span class="o2-usage-item o2-usage-tokens" title="${esc(detailTip)}"><span class="o2-usage-lbl">${esc(t.usageTokensLabel)}</span><b class="o2-usage-val tabular">${esc(totalText)}</b></span>`,
+        );
+      }
+
+      if (contextTokens > 0) {
+        const ctxText = formatTokenCount(contextTokens, { millionThreshold: 1_000_000 });
+        if (compactLimit > 0 && compactPercent !== null) {
+          const limitText = formatTokenCount(compactLimit, { millionThreshold: 1_000_000 });
+          const toneCls = compactPercent >= 90 ? 'danger' : compactPercent >= 70 ? 'warn' : 'ok';
+          const emptyAttr = compactPercent === 0 ? ' data-empty="true"' : '';
+          parts.push(
+            `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-bar" aria-hidden="true"><i class="${toneCls}" style="width:${compactPercent}%"${emptyAttr}></i></span><span class="o2-usage-val tabular">${esc(ctxText)} / ${esc(limitText)} (${compactPercent}%)</span></span>`,
+          );
+        } else {
+          parts.push(
+            `<span class="o2-usage-item o2-usage-compact"><span class="o2-usage-lbl">${esc(t.usageCompactLine)}</span><span class="o2-usage-val tabular">${esc(ctxText)}</span></span>`,
+          );
+        }
+      }
+
+      parts.push(
+        `<span class="o2-usage-pill${compactCount > 0 ? ' has-compacts' : ''} tabular">${esc(t.usageCompacts(compactCount))}</span>`,
+      );
+    }
+
+    if (durInfo) {
+      const runCls = durInfo.isRunning ? ' is-running' : '';
+      const tidAttr = th.threadId ? ` data-duration-thread="${esc(th.threadId)}"` : '';
+      parts.push(
+        `<span class="o2-usage-item o2-usage-duration${runCls}"${tidAttr} title="${esc(durInfo.tip)}"><span class="o2-usage-lbl">${esc(t.usageDurationLabel || 'Runtime')}</span><b class="o2-usage-val tabular">${esc(durInfo.text)}</b></span>`,
+      );
+    }
 
     return `<div class="o2-th-usage">${parts.join('')}</div>`;
   }
@@ -10329,6 +10477,27 @@
         elBoardScreen.hidden = false;
       }
 
+      const sanitizeThreadForBoardKey = (th) => {
+        if (!th || typeof th !== 'object') return th;
+        const d = th.duration;
+        if (
+          !th.archived &&
+          d &&
+          typeof d === 'object' &&
+          Number.isFinite(parseDurationEpochMs(d.activeRunStartedAt))
+        ) {
+          return {
+            ...th,
+            duration: {
+              completedMs: Math.max(0, Number(d.completedMs) || 0),
+              activeRunStartedAt: d.activeRunStartedAt,
+              turns: Math.max(0, Number(d.turns) || 0),
+              source: d.source || '',
+            },
+          };
+        }
+        return th;
+      };
       const timeBucket = Math.floor(Date.now() / 30000);
       const key = JSON.stringify({
         locale: curLocale,
@@ -10345,11 +10514,15 @@
         decisionsPanelCollapsed,
         timeBucket,
         coordinator: data.coordinator,
-        threads: data.threads,
+        threads: (data.threads || []).map(sanitizeThreadForBoardKey),
         decisions: data.decisions || [],
         watchdog: data.watchdog || null,
       });
-      if (!force && !scopeChanged && !convChanged && key === lastBoardKey) return;
+      if (!force && !scopeChanged && !convChanged && key === lastBoardKey) {
+        lastSnap = data;
+        refreshLiveThreadDurations();
+        return;
+      }
       lastBoardKey = key;
       renderBoard(data);
     } catch {
@@ -12662,6 +12835,30 @@
     });
   }
 
+  function refreshLiveThreadDurations(nowMs = Date.now()) {
+    if (!lastSnap || !Array.isArray(lastSnap.threads) || !lastSnap.threads.length) return;
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const cardsEl = document.getElementById('threads-cards');
+    if (!cardsEl || typeof cardsEl.querySelectorAll !== 'function') return;
+    const t = L();
+    const byId = new Map(lastSnap.threads.map((x) => [x.threadId, x]));
+    cardsEl.querySelectorAll('.o2-usage-duration[data-duration-thread]').forEach((el) => {
+      const tid = el.getAttribute('data-duration-thread') || '';
+      const th = byId.get(tid);
+      if (!th || th.archived) return;
+      const info = buildThreadDurationTelemetry(th, nowMs, t);
+      if (!info) return;
+      if (el.classList && typeof el.classList.toggle === 'function') {
+        el.classList.toggle('is-running', info.isRunning);
+      }
+      if (el.title !== info.tip) el.title = info.tip;
+      const valEl = typeof el.querySelector === 'function' ? el.querySelector('.o2-usage-val') : null;
+      if (valEl && valEl.textContent !== info.text) {
+        valEl.textContent = info.text;
+      }
+    });
+  }
+
   // ---------- Boot & Reactive Polling ----------
   async function start() {
     applyLocale('en');
@@ -12706,6 +12903,11 @@
     setInterval(() => {
       if (openThreadId) refreshOpenThread(false, false);
     }, CHAT_POLL_MS);
+    setInterval(() => {
+      if (currentTab === 'threads' && elBoardScreen && !elBoardScreen.hidden) {
+        refreshLiveThreadDurations();
+      }
+    }, 1000);
   }
 
   start();

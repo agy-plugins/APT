@@ -1761,7 +1761,8 @@ button.o2-tht:active:not(:disabled) {
 .o2-usage-item.o2-usage-compact {
   gap: 6px;
 }
-.o2-usage-item + .o2-usage-item::before {
+.o2-usage-item + .o2-usage-item::before,
+.o2-usage-pill + .o2-usage-item::before {
   content: "";
   display: inline-block;
   width: 1px;
@@ -1770,6 +1771,9 @@ button.o2-tht:active:not(:disabled) {
   background: currentColor;
   opacity: 0.24;
   flex: none;
+}
+.o2-usage-item.o2-usage-duration.is-running .o2-usage-val {
+  color: color-mix(in srgb, var(--pt-accent) 88%, var(--pt-fg));
 }
 .o2-usage-lbl {
   color: var(--pt-dim);
@@ -1832,6 +1836,9 @@ button.o2-tht:active:not(:disabled) {
 :root[data-theme="light"] .o2-usage-val {
   color: color-mix(in srgb, var(--pt-fg) 74%, var(--pt-bg));
 }
+:root[data-theme="light"] .o2-usage-item.o2-usage-duration.is-running .o2-usage-val {
+  color: color-mix(in srgb, var(--pt-accent) 84%, var(--pt-fg));
+}
 :root[data-theme="light"] .o2-usage-bar {
   background: color-mix(in srgb, var(--pt-fg) 9.5%, transparent);
 }
@@ -1844,7 +1851,8 @@ button.o2-tht:active:not(:disabled) {
   background: color-mix(in srgb, var(--pt-warn) 12%, transparent);
 }
 @media (max-width: 400px) {
-  .o2-usage-item + .o2-usage-item::before {
+  .o2-usage-item + .o2-usage-item::before,
+  .o2-usage-pill + .o2-usage-item::before {
     display: none;
   }
 }
