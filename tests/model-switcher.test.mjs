@@ -1140,7 +1140,7 @@ function loadUiDraftLifecycleContext(initialLocale = 'zh-CN') {
     const openSubDetailIds = new Set();
     const counters = { metaWrites: 0, bannerWrites: 0, inputFocuses: 0, refreshCalls: 0 };
     const postApiCalls = [];
-    let nextPostApiHandler = async () => ({ ok: true });
+    let nextPostApiHandler = async () => ({ ok: true, action: 'send' });
 
     function makeTrackedEl(id, extra = {}) {
       let html = '';
@@ -1568,6 +1568,7 @@ test('Issue #13: draft pill micro-badge, comparison banner, one-click reset + fo
       assert.equal(payload.modelEnum, 'MODEL_PLACEHOLDER_M532');
       return {
         ok: true,
+        action: 'send',
         thread: {
           ...threadLive,
           runState: 'RUN_STATE_RUNNING',
@@ -1679,6 +1680,7 @@ test('Issue #13 review follow-ups (P2-1, P2-2, P2-3): canonical threadId keying,
       assert.equal(payload.model, 'gemini-4-neon-high');
       return {
         ok: true,
+        action: 'send',
         thread: {
           ...canonicalThread,
           modelEnum: 'MODEL_PLACEHOLDER_M532',
@@ -1718,6 +1720,7 @@ test('Issue #13 review follow-ups (P2-1, P2-2, P2-3): canonical threadId keying,
   // Original request resolves for Neon High -> must NOT delete newer Flash draft
   resolvePostApi({
     ok: true,
+    action: 'send',
     thread: {
       ...liveHydroThread,
       runState: 'RUN_STATE_RUNNING',
