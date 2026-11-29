@@ -850,6 +850,28 @@
         'Installation aborted: backend did not confirm action="codex_install".',
       codexCopyBtn: 'Copy command',
       codexCopyDoneBtn: 'Copied',
+      codexRunningPlaceholder:
+        'Current Codex turn is running. Stop it or wait for completion before sending a follow-up…',
+      codexRunningFollowUpWarn:
+        'Current Codex turn is running. Stop it or wait for completion before sending a follow-up.',
+      codexSendWorktreeRemovedErr:
+        'Isolated worktree was removed; direct writes to the main repository are blocked. Create a new Worktree thread instead.',
+      stError: 'Failed',
+      errBadgeLabel: 'Exited abnormally',
+      subErrorDefault: 'Codex process exited abnormally (open preview for details)',
+      traceExitCode: (code) => `exit ${code}`,
+      traceMoreFiles: (n) => `+${n} more`,
+      traceDiffLabel: 'Diff',
+      codexResumeBtn: 'Copy resume',
+      codexResumeBtnTip: (sid) =>
+        sid
+          ? `Copy: codex resume ${sid}`
+          : 'No Codex session ID recorded yet (retry to start session)',
+      codexResumeCopiedToast: 'Copied `codex resume` command',
+      codexResumeMissingToast: 'No Codex session ID recorded yet',
+      codexSandboxTitle: (mode) => `Codex sandbox policy: ${mode}`,
+      slashCodexEmptyHint:
+        'No Codex-compatible workspace skills matched (host IDE commands hidden).',
     },
 
     'zh-CN': {
@@ -1644,6 +1666,25 @@
         '安装异常：后端未返回预期的 action="codex_install" 校验标记。',
       codexCopyBtn: '复制命令',
       codexCopyDoneBtn: '已复制',
+      codexRunningPlaceholder: '当前回合运行中，请先停止或等待完成后追问…',
+      codexRunningFollowUpWarn: '当前回合运行中，请先停止或等待完成后追问',
+      codexSendWorktreeRemovedErr:
+        '该线程的隔离 Worktree 已清理，禁止直接写入主仓，请新建 Worktree 线程',
+      stError: '异常',
+      errBadgeLabel: '异常退出',
+      subErrorDefault: 'Codex 进程异常退出（点击预览查看详情）',
+      traceExitCode: (code) => `退出码 ${code}`,
+      traceMoreFiles: (n) => `另有 ${n} 个文件`,
+      traceDiffLabel: '变更补丁',
+      codexResumeBtn: '复制 resume',
+      codexResumeBtnTip: (sid) =>
+        sid
+          ? `复制恢复命令: codex resume ${sid}`
+          : '尚无 Codex 会话 ID，重试或首轮启动后自动生成',
+      codexResumeCopiedToast: '已复制 `codex resume` 恢复命令',
+      codexResumeMissingToast: '尚无 Codex 会话 ID，请先重试或完成首轮启动',
+      codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
+      slashCodexEmptyHint: '未匹配到 Codex 可用的项目技能（已过滤宿主专用命令）',
     },
 
     'zh-TW': {
@@ -2438,6 +2479,25 @@
         '安裝異常：後端未回傳預期的 action="codex_install" 檢核標記。',
       codexCopyBtn: '複製指令',
       codexCopyDoneBtn: '已複製',
+      codexRunningPlaceholder: '目前回合執行中，請先停止或等待完成後追問…',
+      codexRunningFollowUpWarn: '目前回合執行中，請先停止或等待完成後追問',
+      codexSendWorktreeRemovedErr:
+        '此執行緒的隔離 Worktree 已清理，禁止直接寫入主倉，請新建 Worktree 執行緒',
+      stError: '異常',
+      errBadgeLabel: '異常結束',
+      subErrorDefault: 'Codex 程序異常結束（開啟預覽查看詳情）',
+      traceExitCode: (code) => `結束碼 ${code}`,
+      traceMoreFiles: (n) => `另有 ${n} 個檔案`,
+      traceDiffLabel: '變更補丁',
+      codexResumeBtn: '複製 resume',
+      codexResumeBtnTip: (sid) =>
+        sid
+          ? `複製恢復指令: codex resume ${sid}`
+          : '尚無 Codex 會話 ID，重試或首輪啟動後自動產生',
+      codexResumeCopiedToast: '已複製 `codex resume` 恢復指令',
+      codexResumeMissingToast: '尚無 Codex 會話 ID，請先重試或完成首輪啟動',
+      codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
+      slashCodexEmptyHint: '未匹配到 Codex 可用的專案技能（已過濾宿主專用指令）',
     },
   };
 
@@ -3222,7 +3282,16 @@
         !openThreadObj.archived &&
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || openThreadObj.hasPendingBgTask === true),
     );
+    const isCodexRunning =
+      isRunning && typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
     const t = L();
+    if (elChatInput) {
+      elChatInput.placeholder =
+        (isCodexRunning ? t.codexRunningPlaceholder : '') ||
+        t.composerPh ||
+        elChatInput.placeholder ||
+        '';
+    }
     if (isRunning && !hasText) {
       const isCanceling = Boolean(
         typeof cancelingThreadIds !== 'undefined' &&
@@ -3236,6 +3305,7 @@
           ? t.stopThreadTip
           : t.stopThreadUnsupportedTip;
       elSendBtn.classList.remove('ready');
+      elSendBtn.classList.toggle?.('is-blocked', false);
       elSendBtn.classList.add('running-stop');
       elSendBtn.classList.toggle?.('is-canceling', isCanceling);
       elSendBtn.disabled = isCanceling;
@@ -3247,14 +3317,17 @@
       elSendBtn.setAttribute?.('aria-label', stopTip);
     } else {
       elSendBtn.classList.remove('running-stop', 'is-canceling');
-      elSendBtn.classList.toggle('ready', hasText);
+      elSendBtn.classList.toggle('ready', hasText && !isCodexRunning);
+      elSendBtn.classList?.toggle?.('is-blocked', Boolean(isCodexRunning && hasText));
       elSendBtn.disabled = Boolean(typeof sendFollowUpInFlight !== 'undefined' && sendFollowUpInFlight);
       if (elSendBtn.dataset) elSendBtn.dataset.mode = 'send';
       if (elSendBtn.querySelector?.('.stop-sq') || !elSendBtn.querySelector?.('svg')) {
         elSendBtn.innerHTML = ICONS.arrowUp;
       }
-      elSendBtn.title = t.sendTip;
-      elSendBtn.setAttribute?.('aria-label', t.sendTip);
+      const sendBtnTip =
+        isCodexRunning && hasText ? t.codexRunningFollowUpWarn || t.sendTip : t.sendTip;
+      elSendBtn.title = sendBtnTip;
+      elSendBtn.setAttribute?.('aria-label', sendBtnTip);
     }
   }
 
@@ -3483,12 +3556,18 @@
     if (!state.text || state.hoverPaused || state.detailOpen) {
       return;
     }
+    if (state.persistent || durationMs === 0 || durationMs === Infinity || durationMs === null) {
+      state.persistent = true;
+      state.remainingMs = 0;
+      state.expiresAt = 0;
+      return;
+    }
     const ms = Math.max(800, Number(durationMs) || 2400);
     state.remainingMs = ms;
     state.expiresAt = Date.now() + ms;
     state.timer = setTimeout(() => {
       state.timer = null;
-      if (state.hoverPaused || state.detailOpen) return;
+      if (state.hoverPaused || state.detailOpen || state.persistent) return;
       clearToast({ target: clearTarget });
     }, ms);
   }
@@ -3498,7 +3577,7 @@
     const state = isThread ? threadToastState : boardToastState;
     if (!state.text || state.hoverPaused) return;
     state.hoverPaused = true;
-    if (state.expiresAt > 0) {
+    if (!state.persistent && state.expiresAt > 0) {
       state.remainingMs = Math.max(800, state.expiresAt - Date.now());
     }
     if (state.timer) {
@@ -3513,7 +3592,7 @@
     const channel = isThread ? 'thread' : 'board';
     if (!state.hoverPaused) return;
     state.hoverPaused = false;
-    if (!state.text || state.detailOpen) return;
+    if (!state.text || state.detailOpen || state.persistent) return;
     scheduleBoardToastTimer(Math.max(800, state.remainingMs || 2400), channel);
   }
 
@@ -3526,14 +3605,14 @@
       typeof forceOpen === 'boolean' ? forceOpen : !state.detailOpen;
     state.detailOpen = nextOpen;
     if (nextOpen) {
-      if (state.expiresAt > 0) {
+      if (!state.persistent && state.expiresAt > 0) {
         state.remainingMs = Math.max(1200, state.expiresAt - Date.now());
       }
       if (state.timer) {
         clearTimeout(state.timer);
         state.timer = null;
       }
-    } else if (!state.hoverPaused) {
+    } else if (!state.hoverPaused && !state.persistent) {
       scheduleBoardToastTimer(Math.max(1200, state.remainingMs || 2400), channel);
     }
     renderBoardToast(channel);
@@ -3568,6 +3647,7 @@
         }
         boardToastState.text = '';
         boardToastState.tone = 'ok';
+        boardToastState.persistent = false;
         boardToastState.expiresAt = 0;
         boardToastState.remainingMs = 0;
         boardToastState.hoverPaused = false;
@@ -3588,6 +3668,7 @@
         }
         threadToastState.text = '';
         threadToastState.tone = 'ok';
+        threadToastState.persistent = false;
         threadToastState.expiresAt = 0;
         threadToastState.remainingMs = 0;
         threadToastState.hoverPaused = false;
@@ -3622,7 +3703,7 @@
       channels.push(['thread', threadToastState]);
     }
     for (const [channel, state] of channels) {
-      if (!state.text || state.hoverPaused || state.detailOpen) continue;
+      if (!state.text || state.hoverPaused || state.detailOpen || state.persistent) continue;
       if (!prevLiveOk && state.tone === 'err') {
         clearToast({ target: channel, onlyTone: 'err' });
         cleared = true;
@@ -3637,7 +3718,8 @@
   function flashToast(msg, tone = 'ok', durationMs = 2400) {
     const text = String(msg || '').trim();
     const normTone = tone === 'err' ? 'err' : tone === 'warn' ? 'warn' : 'ok';
-    const effectiveDuration = Math.max(800, Number(durationMs) || 2400);
+    const isPersistent = durationMs === 0 || durationMs === Infinity || durationMs === null;
+    const effectiveDuration = isPersistent ? 0 : Math.max(800, Number(durationMs) || 2400);
     const useSettingsTarget = Boolean(settingsScreenOpen && elSettingsToast);
     const useThreadTarget = Boolean(
       !useSettingsTarget &&
@@ -3662,14 +3744,16 @@
       const cls = normTone === 'err' ? 'toast err' : normTone === 'warn' ? 'toast warn' : 'toast';
       settingsToastState.text = text;
       settingsToastState.tone = normTone;
-      settingsToastState.expiresAt = Date.now() + effectiveDuration;
+      settingsToastState.expiresAt = isPersistent ? 0 : Date.now() + effectiveDuration;
       elSettingsToast.className = cls;
       elSettingsToast.textContent = text;
       elSettingsToast.title = text;
-      settingsToastState.timer = setTimeout(() => {
-        settingsToastState.timer = null;
-        clearToast({ target: 'settings' });
-      }, effectiveDuration);
+      if (!isPersistent) {
+        settingsToastState.timer = setTimeout(() => {
+          settingsToastState.timer = null;
+          clearToast({ target: 'settings' });
+        }, effectiveDuration);
+      }
       return;
     }
 
@@ -3684,10 +3768,11 @@
       }
       threadToastState.text = text;
       threadToastState.tone = normTone;
+      threadToastState.persistent = isPersistent;
       threadToastState.hoverPaused = false;
       threadToastState.detailOpen = false;
       threadToastState.remainingMs = effectiveDuration;
-      threadToastState.expiresAt = Date.now() + effectiveDuration;
+      threadToastState.expiresAt = isPersistent ? 0 : Date.now() + effectiveDuration;
       renderBoardToast('thread');
       scheduleBoardToastTimer(effectiveDuration, 'thread');
       return;
@@ -3703,10 +3788,11 @@
     }
     boardToastState.text = text;
     boardToastState.tone = normTone;
+    boardToastState.persistent = isPersistent;
     boardToastState.hoverPaused = false;
     boardToastState.detailOpen = false;
     boardToastState.remainingMs = effectiveDuration;
-    boardToastState.expiresAt = Date.now() + effectiveDuration;
+    boardToastState.expiresAt = isPersistent ? 0 : Date.now() + effectiveDuration;
     renderBoardToast('board');
     scheduleBoardToastTimer(effectiveDuration, 'board');
   }
@@ -4059,7 +4145,14 @@
     if (!th.worktreePath) return false;
     if (!th.git || th.git.exists === false) return false;
     if (Boolean(th.canceledAt)) return false;
-    if (th.waitingReason === 'confirm' || Boolean(th.needsUserAction)) return false;
+    if (
+      th.waitingReason === 'confirm' ||
+      th.waitingReason === 'error' ||
+      Boolean(th.needsUserAction) ||
+      (Boolean(th.codex?.abnormalExit) && !th.canceledAt)
+    ) {
+      return false;
+    }
     if (th.watchdog?.stalled === true) return false;
     if (th.runState !== 'RUN_STATE_IDLE' || Boolean(th.hasPendingBgTask) || th.bucket === 'working') {
       return false;
@@ -6120,7 +6213,12 @@
   function optimisticallyMarkThreadIdle(threadId) {
     if (!lastSnap || !Array.isArray(lastSnap.threads)) return;
     const item = lastSnap.threads.find((x) => x.threadId === threadId);
-    if (item && item.bucket === 'waiting') {
+    if (
+      item &&
+      item.bucket === 'waiting' &&
+      item.waitingReason !== 'error' &&
+      !(item.codex?.abnormalExit && !item.canceledAt)
+    ) {
       item.bucket = 'idle';
       item.waitingReason = '';
       item.viewedAt = new Date().toISOString();
@@ -6153,6 +6251,12 @@
       return [{ kind: 'activity', text: t.subWorkingDefault }];
     }
     if (th.bucket === 'waiting') {
+      if (th.waitingReason === 'error' || (th.codex?.abnormalExit && !th.canceledAt)) {
+        const firstErrLine = sanitizeModelDisplayText(
+          String(th.codex?.lastError || '').split(/\r?\n/)[0] || '',
+        ).trim();
+        return [{ kind: 'status-err', text: firstErrLine || t.subErrorDefault }];
+      }
       if (th.waitingReason === 'confirm') {
         return [{ kind: 'status-warn', text: t.subWaitingConfirm }];
       }
@@ -6263,6 +6367,10 @@
     const isWorking = th.bucket === 'working';
     const isWaiting = th.bucket === 'waiting';
     const isArchived = Boolean(th.archived);
+    const isErrorState =
+      !isArchived &&
+      !isWorking &&
+      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
     const activeWorkerId = getActiveMainWorkerConvId();
     const isActiveMain = Boolean(
       activeWorkerId && th.conversationId && th.conversationId === activeWorkerId,
@@ -6277,7 +6385,7 @@
     let leftIco = ICONS.doneCheck;
     if (isArchived) leftIco = ICONS.archCheck;
     else if (isWorking) leftIco = ICONS.rowSpinner;
-    else if (isWaiting) leftIco = ICONS.waitAlert;
+    else if (isWaiting || isErrorState) leftIco = ICONS.waitAlert;
 
     const rawLocalId = String(th.localId || th.displayId || '').trim();
     const displayId = /^thr-\d+$/i.test(rawLocalId)
@@ -6310,7 +6418,7 @@
     }
 
     const acts = [];
-    if (isWaiting && !isArchived) {
+    if (isWaiting && !isArchived && !isErrorState) {
       acts.push(
         `<button type="button" class="row-act act-mark-read" data-action="mark-read" data-id="${esc(th.threadId)}" title="${esc(t.actMarkReadTip)}">${ICONS.check}</button>`,
       );
@@ -6343,7 +6451,7 @@
     }
 
     const subCls = isWorking ? 'qrow-sub animate-shimmer-text' : 'qrow-sub';
-    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
+    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
 
     const rowTitleTip = displayId ? `[${displayId}] ${th.title || ''}` : th.displayTitle || th.title;
     return `
@@ -7380,7 +7488,17 @@
     const t = L();
     const isWorking = th.bucket === 'working';
     const isWaiting = th.bucket === 'waiting';
-    const stateCls = isWorking ? 'running' : isWaiting ? 'waiting' : 'done';
+    const isErrorState =
+      !th.archived &&
+      !isWorking &&
+      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+    const stateCls = isWorking
+      ? 'running'
+      : isErrorState
+        ? 'error'
+        : isWaiting
+          ? 'waiting'
+          : 'done';
     const isOpen = isThreadCardOpen(th);
     const activeWorkerId = getActiveMainWorkerConvId();
     const isActiveMain = Boolean(
@@ -7394,11 +7512,13 @@
 
     const statusWord = isWorking
       ? t.stRunning
-      : isWaiting
-        ? th.waitingReason === 'confirm'
-          ? t.stConfirm
-          : t.stReview
-        : t.stReady;
+      : isErrorState
+        ? t.stError
+        : isWaiting
+          ? th.waitingReason === 'confirm'
+            ? t.stConfirm
+            : t.stReview
+          : t.stReady;
 
     const sp = th.stepsProgress;
     const ago = relTime(th.updatedAt || th.createdAt);
@@ -7446,8 +7566,8 @@
     let nowHtml = '';
     if (isWorking) {
       nowHtml = `<div class="o2-thn"><span>${esc(t.nowLabel)}</span><span class="o2-thn-val animate-shimmer-text" aria-label="${esc(sub)}">${subHtml}</span></div>`;
-    } else if (isWaiting) {
-      nowHtml = `<div class="o2-thn"><span>${esc(t.waitLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
+    } else if (isWaiting || isErrorState) {
+      nowHtml = `<div class="o2-thn${isErrorState ? ' is-err' : ''}"><span>${esc(t.waitLabel)}</span><span class="o2-thn-val" aria-label="${esc(sub)}">${subHtml}</span></div>`;
     } else if (
       th.branch ||
       th.pushedToCoordinatorAt ||
@@ -7486,7 +7606,7 @@
         `<button type="button" class="row-act" data-action="popout" data-id="${esc(th.threadId)}" title="${esc(t.popoutTip)}">${esc(t.actPopoutMain)}</button>`,
       );
     }
-    if (isWaiting) {
+    if (isWaiting && !isErrorState) {
       actions.push(
         `<button type="button" class="row-act act-mark-read" data-action="mark-read" data-id="${esc(th.threadId)}" title="${esc(t.actMarkReadTip)}">${ICONS.check}</button>`,
       );
@@ -7564,6 +7684,9 @@
     const decisionBadgeHtml = hasPendingDecision
       ? `<span class="o2-dec-badge">${esc(t.decisionBadge)}</span>`
       : '';
+    const errBadgeHtml = isErrorState
+      ? `<span class="o2-err-badge">${esc(t.errBadgeLabel || 'Failed')}</span>`
+      : '';
     const dotCls = isStalled ? 'stalled' : stateCls;
     const cardCls = `o2-th ${stateCls}${isStalled ? ' stalled' : ''}${isOpen ? ' open' : ''}${isActiveMain ? ' active-main' : ''}${hasPendingDecision ? ' has-decision' : ''}`;
 
@@ -7574,6 +7697,7 @@
           <button type="button" class="o2-tht" data-action="open-primary" data-id="${esc(th.threadId)}" title="${esc(cardTitleTip)}">
             <b>${esc(th.title)}</b>
             <em>${esc(statusWord)}</em>
+            ${errBadgeHtml}
             ${stallBadgeHtml}
             ${decisionBadgeHtml}
           </button>
@@ -8553,6 +8677,23 @@
 
     if (cat === 'edit') {
       const verb = e.running ? t.traceVerb.editing : t.traceVerb.edited;
+      if (Array.isArray(e.files) && e.files.length > 0) {
+        const pills = e.files
+          .map((f) => {
+            const label = f?.shortName || f?.path || 'file';
+            if (f?.fileUri) {
+              return renderFilePillHtml(label, f.fileUri);
+            }
+            const titleAttr = f?.path ? ` title="${esc(f.path)}"` : '';
+            return `<span class="file-pill pt-file-chip"${titleAttr}>${esc(label)}</span>`;
+          })
+          .join('');
+        const moreText =
+          Number(e.moreFilesCount) > 0
+            ? ` <span class="trace-dur">${esc(typeof t.traceMoreFiles === 'function' ? t.traceMoreFiles(e.moreFilesCount) : `+${e.moreFilesCount} more`)}</span>`
+            : '';
+        return `${esc(verb)} <span class="pt-file-pills">${pills}</span>${moreText}`;
+      }
       if (e.fileUri && e.shortFile) {
         const pill = renderFilePillHtml(e.shortFile, e.fileUri);
         return `${esc(verb)} ${pill}`;
@@ -8562,7 +8703,15 @@
 
     if (cat === 'cmd') {
       const verb = e.running ? t.traceVerb.runningCmd : t.traceVerb.ranCmd;
-      return `${esc(verb)} ${esc(lowerFirst(raw))}`;
+      const exitCode =
+        e.exitCode !== undefined && e.exitCode !== null && Number.isFinite(Number(e.exitCode))
+          ? Number(e.exitCode)
+          : null;
+      const exitBadge =
+        exitCode !== null && exitCode !== 0
+          ? ` <span class="pt-exit-badge">${esc(typeof t.traceExitCode === 'function' ? t.traceExitCode(exitCode) : `exit ${exitCode}`)}</span>`
+          : '';
+      return `${esc(verb)} ${esc(lowerFirst(raw))}${exitBadge}`;
     }
 
     if (cat === 'search') {
@@ -8577,6 +8726,26 @@
 
     const verb = e.running ? t.traceVerb.using : t.traceVerb.used;
     return `${esc(verb)} ${esc(raw)}`;
+  }
+
+  function renderTraceDiffHtml(diffText) {
+    const raw = String(diffText || '').trim();
+    if (!raw) return '';
+    const lines = raw.split(/\r?\n/);
+    const body = lines
+      .map((line) => {
+        let cls = 'diff-ctx';
+        if (line.startsWith('@@') || line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('diff --git')) {
+          cls = 'diff-hunk';
+        } else if (line.startsWith('+')) {
+          cls = 'diff-add';
+        } else if (line.startsWith('-')) {
+          cls = 'diff-del';
+        }
+        return `<div class="pt-diff-line ${cls}">${esc(line)}</div>`;
+      })
+      .join('');
+    return `<div class="pt-trace-diff">${body}</div>`;
   }
 
   function renderTraceEntriesHtml(it) {
@@ -8610,16 +8779,31 @@
         }
 
         const innerHtml = renderTraceToolInnerHtml(e);
-        if (e.outputPreview) {
+        const hasDiff = Boolean(e.diffPreview);
+        const hasCmdDetail =
+          e.category === 'cmd' &&
+          Boolean(e.detail) &&
+          (String(e.detail).trim() !== String(e.rawTarget || e.target || '').trim() ||
+            String(e.detail).includes('\n') ||
+            String(e.detail).length > 72);
+        if (e.outputPreview || hasDiff || hasCmdDetail) {
           const detId = `${it.id}-tl-${eIdx}`;
           const subOpen = openSubDetailIds.has(detId) ? ' open' : '';
+          const cmdHtml = hasCmdDetail
+            ? `<div class="pt-trace-cmd">$ ${esc(e.detail)}</div>`
+            : '';
+          const bodyHtml = hasDiff
+            ? renderTraceDiffHtml(e.diffPreview)
+            : e.outputPreview
+              ? `<pre>${esc(e.outputPreview)}</pre>`
+              : '';
           return `
             <details class="trace-step" data-det-id="${esc(detId)}"${subOpen}>
               <summary>
                 <span>${innerHtml}</span>
                 <span class="trace-chev">${ICONS.chevronRight}</span>
               </summary>
-              <pre>${esc(e.outputPreview)}</pre>
+              ${cmdHtml}${bodyHtml}
             </details>
           `;
         }
@@ -10274,9 +10458,37 @@
       const liveEffort = String(th.codex?.reasoningEffort || '').trim().toLowerCase();
       const itemSlug = String(m.modelId || m.id || '').replace(/^codex:/i, '').split('@')[0].trim();
       const itemEffort = String(m.reasoningEffort || '').trim().toLowerCase();
-      if (!liveSlug || !itemSlug || liveSlug !== itemSlug) return false;
-      if (liveEffort || itemEffort) return liveEffort === itemEffort;
-      return true;
+      if (!liveSlug || !itemSlug || liveSlug.toLowerCase() !== itemSlug.toLowerCase()) return false;
+      if (liveEffort) return liveEffort === itemEffort;
+      if (!itemEffort) return true;
+      if (m.isDefault) return true;
+      const catalogDefaultEffort = String(
+        (typeof lastCodexProbe !== 'undefined' && lastCodexProbe?.config?.modelReasoningEffort) ||
+          th.codex?.defaultReasoningEffort ||
+          '',
+      )
+        .trim()
+        .toLowerCase();
+      if (catalogDefaultEffort) return itemEffort === catalogDefaultEffort;
+      const activeList =
+        typeof getEffectiveCatalogForThread === 'function' ? getEffectiveCatalogForThread(th) : [];
+      const siblings = activeList.filter(
+        (x) =>
+          String(x?.modelId || x?.id || '')
+            .replace(/^codex:/i, '')
+            .split('@')[0]
+            .trim()
+            .toLowerCase() === itemSlug.toLowerCase(),
+      );
+      if (siblings.length > 0 && !siblings.some((x) => x.isDefault)) {
+        const med =
+          siblings.find((x) => String(x.reasoningEffort || '').trim().toLowerCase() === 'medium') ||
+          siblings[0];
+        return Boolean(
+          med && String(med.reasoningEffort || '').trim().toLowerCase() === itemEffort,
+        );
+      }
+      return false;
     }
     if (th.modelEnum && m.modelEnum && m.modelEnum === th.modelEnum) return true;
     const resolvedRef = String(
@@ -11118,6 +11330,46 @@
       hdrEngineBadge.textContent = t.codexBadgeLabel;
       hdrEngineBadge.title = t.fEngineCodex;
     }
+    const hdrSandboxBadge = document.getElementById('chat-sandbox-badge');
+    if (hdrSandboxBadge) {
+      if (codexHdrFlag) {
+        const sandboxMode = String(
+          th.codex?.sandboxMode ||
+            (th.threadType === 'readonly' || th.threadType === 'review' || !th.worktreePath
+              ? 'read-only'
+              : 'workspace-write'),
+        ).trim();
+        hdrSandboxBadge.hidden = false;
+        hdrSandboxBadge.textContent = sandboxMode;
+        hdrSandboxBadge.className = `o2-sandbox-badge${sandboxMode === 'danger-full-access' ? ' is-danger' : ''}`;
+        hdrSandboxBadge.title =
+          typeof t.codexSandboxTitle === 'function'
+            ? t.codexSandboxTitle(sandboxMode)
+            : sandboxMode;
+      } else {
+        hdrSandboxBadge.hidden = true;
+        hdrSandboxBadge.textContent = '';
+      }
+    }
+    const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
+    if (hdrCopyResumeBtn) {
+      if (codexHdrFlag) {
+        const sid = String(th.codex?.sessionId || '').trim();
+        hdrCopyResumeBtn.hidden = false;
+        hdrCopyResumeBtn.disabled = !sid;
+        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = sid;
+        hdrCopyResumeBtn.title =
+          typeof t.codexResumeBtnTip === 'function'
+            ? t.codexResumeBtnTip(sid)
+            : sid
+              ? `codex resume ${sid}`
+              : '';
+        hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.codexResumeBtn || 'Copy resume')}</span>`;
+      } else {
+        hdrCopyResumeBtn.hidden = true;
+        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = '';
+      }
+    }
     const hdrPopoutBtn = document.getElementById('btn-popout-cur');
     if (hdrPopoutBtn) {
       hdrPopoutBtn.hidden = !(
@@ -11129,9 +11381,13 @@
 
     const isRunning =
       !th.archived && (th.runState === 'RUN_STATE_RUNNING' || Boolean(th.hasPendingBgTask));
+    const isError =
+      !th.archived &&
+      !isRunning &&
+      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
     const isWaiting = !th.archived && th.bucket === 'waiting';
     document.getElementById('chat-status-dot').className = `sdot ${
-      th.archived ? '' : isRunning ? 'run' : isWaiting ? 'warn' : 'ok'
+      th.archived ? '' : isRunning ? 'run' : isError ? 'err' : isWaiting ? 'warn' : 'ok'
     }`;
 
     const archBtn = document.getElementById('btn-archive-cur');
@@ -11673,7 +11929,43 @@
     elThreadScreen.classList.add('screen-slide');
 
     elChatStream.innerHTML = renderSkeletonLoader();
+    const previewIsCodex = typeof isCodexThread === 'function' && isCodexThread(preview);
+    let prewarmedProbe = false;
+    if (
+      previewIsCodex &&
+      typeof loadCodexProbe === 'function' &&
+      (typeof lastCodexProbe === 'undefined' || !lastCodexProbe)
+    ) {
+      prewarmedProbe = true;
+      Promise.resolve(loadCodexProbe(false)).then(() => {
+        if (
+          openThreadId === threadId &&
+          modelMenuOpen &&
+          typeof renderModelMenu === 'function'
+        ) {
+          renderModelMenu();
+        }
+      });
+    }
     await refreshOpenThread(true, true);
+    if (
+      !prewarmedProbe &&
+      openThreadId === threadId &&
+      typeof isCodexThread === 'function' &&
+      isCodexThread(openThreadObj) &&
+      typeof loadCodexProbe === 'function' &&
+      (typeof lastCodexProbe === 'undefined' || !lastCodexProbe)
+    ) {
+      Promise.resolve(loadCodexProbe(false)).then(() => {
+        if (
+          openThreadId === threadId &&
+          modelMenuOpen &&
+          typeof renderModelMenu === 'function'
+        ) {
+          renderModelMenu();
+        }
+      });
+    }
     if (typeof supportsSlashCommands === 'function' && supportsSlashCommands() && typeof loadSlashCatalog === 'function') {
       loadSlashCatalog(false);
     }
@@ -11831,13 +12123,27 @@
   async function sendChatFollowUp(options = {}) {
     if (!openThreadId) return;
     const { bypassHostCmdCheck = false } = options || {};
-    const text = elChatInput.value.trim();
+    const draftRawValue = elChatInput.value;
+    const text = draftRawValue.trim();
     if (!text) return;
     const t = L();
     const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
     if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: false });
 
     const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    const isRunningNow = Boolean(
+      openThreadObj &&
+        !openThreadObj.archived &&
+        (openThreadObj.runState === 'RUN_STATE_RUNNING' || openThreadObj.hasPendingBgTask === true),
+    );
+    if (isCodexActive && isRunningNow) {
+      if (typeof flashToast === 'function') {
+        flashToast(t.codexRunningFollowUpWarn || 'Current Codex turn is running.', 'warn', 4200);
+      }
+      if (typeof syncSendButtonState === 'function') syncSendButtonState();
+      return;
+    }
+
     if (
       !bypassHostCmdCheck &&
       !isCodexActive &&
@@ -11861,6 +12167,8 @@
       slashCapOk && typeof getAuthorizedActiveSkillName === 'function'
         ? getAuthorizedActiveSkillName(text)
         : '';
+    const savedActiveSlashSkill =
+      typeof activeSlashSkill !== 'undefined' ? activeSlashSkill : null;
 
     const targetThreadId = openThreadId;
     const tid = openThreadObj?.threadId || targetThreadId;
@@ -11884,6 +12192,29 @@
     elChatStream.appendChild(tempWrap);
     elChatStream.scrollTop = elChatStream.scrollHeight;
     elLiveBar.hidden = true;
+
+    const removeTempBubble = () => {
+      if (typeof tempWrap.remove === 'function') {
+        tempWrap.remove();
+      } else if (tempWrap.parentNode && typeof tempWrap.parentNode.removeChild === 'function') {
+        tempWrap.parentNode.removeChild(tempWrap);
+      }
+    };
+    const restoreDraftOnFailure = () => {
+      if (elChatInput && !String(elChatInput.value || '').trim()) {
+        elChatInput.value = draftRawValue;
+      }
+      if (
+        savedActiveSlashSkill &&
+        typeof activeSlashSkill !== 'undefined' &&
+        !activeSlashSkill
+      ) {
+        activeSlashSkill = savedActiveSlashSkill;
+        if (typeof renderComposerSkillBar === 'function') {
+          renderComposerSkillBar();
+        }
+      }
+    };
 
     try {
       const sendPayload = buildScopePayload({
@@ -11913,8 +12244,15 @@
         expectServerInfo: true,
       });
       if (!res?.ok || res.action !== 'send') {
-        const errText = res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
-        tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(errText)}</div>`;
+        const errText =
+          res?.errorCode === 'worktree_removed'
+            ? res?.error || t.codexSendWorktreeRemovedErr || 'Worktree removed'
+            : res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
+        removeTempBubble();
+        restoreDraftOnFailure();
+        if (typeof flashToast === 'function') {
+          flashToast(errText, 'err', 0);
+        }
       } else {
         if (chosenModel) {
           for (const key of new Set([tid, targetThreadId, res.thread?.threadId].filter(Boolean))) {
@@ -11934,10 +12272,18 @@
         await refreshOpenThread(true, false);
       }
     } catch (e) {
-      tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="err">${esc(e.message)}</div>`;
+      removeTempBubble();
+      restoreDraftOnFailure();
+      if (typeof flashToast === 'function') {
+        flashToast(String(e?.message || e || 'Error'), 'err', 0);
+      }
     } finally {
       sendFollowUpInFlight = false;
-      elSendBtn.disabled = false;
+      if (typeof syncSendButtonState === 'function') {
+        syncSendButtonState();
+      } else {
+        elSendBtn.disabled = false;
+      }
       autoResizeInput();
       elChatInput.focus();
     }
@@ -12410,11 +12756,40 @@
       return;
     }
     const t = L();
+    const isCodexCtx = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    const codexSkipNames = new Set([
+      'branch-session',
+      'coord',
+      'swarm',
+      'swarm_monitor',
+      'run-workflow',
+      'teamwork',
+      'goal',
+      'compact',
+      'schedule',
+      'browser',
+      'plan',
+      'grill-me',
+      'learn',
+      'boost',
+    ]);
+    const rawSkills = Array.isArray(slashCatalogState.skills) ? slashCatalogState.skills : [];
+    const skillsForMenu = isCodexCtx
+      ? rawSkills.filter((item) => {
+          if (!item || typeof item !== 'object' || item.kind === 'host_command') return false;
+          const cname = String(item.name || item.command || '')
+            .trim()
+            .replace(/^\//, '')
+            .toLowerCase();
+          if (!cname || codexSkipNames.has(cname)) return false;
+          const pLow = String(item.pluginName || '').trim().toLowerCase();
+          if (pLow === 'agy-powertools' || pLow === 'project-threads') return false;
+          return true;
+        })
+      : rawSkills;
     const filtered = filterAndSortSlashCommands(
-      slashCatalogState.skills,
-      typeof isCodexThread === 'function' && isCodexThread(openThreadObj)
-        ? []
-        : slashCatalogState.hostCommands,
+      skillsForMenu,
+      isCodexCtx ? [] : slashCatalogState.hostCommands,
       slashMenuQuery,
     );
     slashMenuFilteredItems = filtered.flat;
@@ -12424,6 +12799,7 @@
 
     const renderKey = JSON.stringify([
       curLocale,
+      isCodexCtx,
       slashCatalogState.loading && !slashCatalogState.loadedAt,
       slashMenuQuery,
       slashMenuActiveIndex,
@@ -12458,7 +12834,11 @@
     if (slashCatalogState.loading && !slashCatalogState.loadedAt && slashMenuFilteredItems.length === 0) {
       listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuLoading)}</div>`;
     } else if (slashMenuFilteredItems.length === 0) {
-      listHtml = `<div class="pt-slash-empty">${esc(t.slashMenuEmpty)}</div>`;
+      const emptyMsg =
+        isCodexCtx && !slashMenuQuery && t.slashCodexEmptyHint
+          ? t.slashCodexEmptyHint
+          : t.slashMenuEmpty;
+      listHtml = `<div class="pt-slash-empty">${esc(emptyMsg)}</div>`;
     } else {
       const parts = [];
       let flatIdx = 0;
@@ -13589,6 +13969,21 @@
       popoutToMainCanvas(openThreadObj.conversationId);
     }
   });
+
+  const btnCopyCodexResume = document.getElementById('btn-copy-codex-resume');
+  if (btnCopyCodexResume) {
+    btnCopyCodexResume.addEventListener('click', () => {
+      const sid = String(
+        openThreadObj?.codex?.sessionId || btnCopyCodexResume.dataset?.sessionId || '',
+      ).trim();
+      const t = L();
+      if (!sid) {
+        flashToast(t.codexResumeMissingToast, 'warn', 3000);
+        return;
+      }
+      copyText(`codex resume ${sid}`, t.codexResumeCopiedToast);
+    });
+  }
 
   document.getElementById('btn-archive-cur').addEventListener('click', () => {
     if (!openThreadObj) return;

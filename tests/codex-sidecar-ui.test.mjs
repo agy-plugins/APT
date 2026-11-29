@@ -1866,3 +1866,499 @@ test('Issue #30 P2-2: resetScopeOnWorkspaceChange and cross-project resetScopeOn
   });
 });
 
+test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zero draft loss, persistent toast, trace diffs/exits, empty-effort match, and Codex slash filtering', async () => {
+  const html = readFileSync(INDEX_HTML_PATH, 'utf8');
+  const css = readFileSync(THEME_CSS_PATH, 'utf8');
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const mainMjs = readFileSync(MAIN_MJS_PATH, 'utf8');
+  const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
+
+  // Version & layout boundaries (#30 / release discipline)
+  assert.match(mainMjs, /const SERVER_API_REVISION = 15;/);
+  assert.equal(pluginJson.version, '1.3.1');
+  for (const [label, src] of [
+    ['index.html', html],
+    ['theme.css', css],
+    ['app.js', appJs],
+    ['main.mjs', mainMjs],
+  ]) {
+    assert.equal(src.includes('\u00b7'), false, `${label} must contain zero U+00B7 middle dots`);
+  }
+
+  // G9 & G5 & G6 & G7 HTML/CSS anchors (including light theme & <= 320px responsive)
+  assert.match(html, /id="chat-sandbox-badge"/);
+  assert.match(html, /id="btn-copy-codex-resume"/);
+  assert.match(css, /\.o2-err-badge\s*\{/);
+  assert.match(css, /\.pt-trace-diff\s*\{/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.pt-trace-diff/);
+  assert.match(css, /\.pt-exit-badge\s*\{/);
+  assert.match(css, /@media\s*\(max-width:\s*320px\)/);
+
+  const elements = new Map();
+  const makeEl = (id, tag = 'div') => {
+    const classSet = new Set();
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      hidden: false,
+      disabled: false,
+      value: '',
+      placeholder: '',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      scrollTop: 0,
+      scrollHeight: 200,
+      dataset: {},
+      children: [],
+      parentNode: null,
+      attrs: {},
+      classList: {
+        add: (...names) => names.forEach((n) => classSet.add(n)),
+        remove: (...names) => names.forEach((n) => classSet.delete(n)),
+        toggle: (n, force) => {
+          const next = force === undefined ? !classSet.has(n) : Boolean(force);
+          if (next) classSet.add(n);
+          else classSet.delete(n);
+          return next;
+        },
+        contains: (n) => classSet.has(n),
+      },
+      setAttribute: (k, v) => {
+        el.attrs[k] = String(v);
+      },
+      getAttribute: (k) => el.attrs[k] ?? null,
+      removeAttribute: (k) => {
+        delete el.attrs[k];
+      },
+      appendChild: (c) => {
+        c.parentNode = el;
+        el.children.push(c);
+        return c;
+      },
+      removeChild: (c) => {
+        const idx = el.children.indexOf(c);
+        if (idx >= 0) el.children.splice(idx, 1);
+        c.parentNode = null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      focus: () => {},
+      addEventListener: () => {},
+    };
+    Object.defineProperty(el, 'className', {
+      get: () => [...classSet].join(' '),
+      set: (val) => {
+        classSet.clear();
+        String(val || '')
+          .split(/\s+/)
+          .filter(Boolean)
+          .forEach((c) => classSet.add(c));
+      },
+    });
+    elements.set(id, el);
+    return el;
+  };
+  const getEl = (id) => {
+    if (!elements.has(id)) makeEl(id);
+    return elements.get(id);
+  };
+  for (const id of [
+    'board-screen',
+    'board-body',
+    'thread-screen',
+    'settings-screen',
+    'other-running-badge',
+    'chat-tid',
+    'chat-title-text',
+    'chat-engine-badge',
+    'chat-sandbox-badge',
+    'btn-copy-codex-resume',
+    'btn-popout-cur',
+    'chat-status-dot',
+    'btn-archive-cur',
+    'btn-clean-wt-cur',
+    'composer-meta',
+    'composer-model-banner',
+    'chat-input',
+    'btn-send',
+    'chat-stream',
+    'live-bar',
+    'pt-slash-menu',
+    'pt-model-menu',
+    'toast',
+    'thread-toast',
+    'thread-toast-bar',
+    'thread-toast-detail',
+    'thread-toast-detail-msg',
+    'thread-toast-detail-copy',
+    'thread-toast-detail-close',
+  ]) {
+    makeEl(id, id === 'chat-input' ? 'textarea' : id.startsWith('btn-') ? 'button' : 'div');
+  }
+
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =');
+  const msStart = appJs.indexOf('function matchesLiveThreadModel(');
+  const msEnd = appJs.indexOf('function renderThreadHeader(');
+  const toastStart = appJs.indexOf('function renderBoardToast(');
+  const toastEnd = appJs.indexOf('function showArchiveResultToast(');
+
+  const apiCalls = [];
+  let nextSendRes = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 15 } });
+  let probePrewarmCalls = 0;
+
+  const ctx = {
+    document: {
+      documentElement: { lang: 'en', dataset: {} },
+      getElementById: (id) => getEl(id),
+      createElement: (tag) => makeEl(`dyn-${Math.random()}`, tag),
+    },
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    JSON,
+    Set,
+    Map,
+    Array,
+    Promise,
+    String,
+    Number,
+    Boolean,
+    Object,
+    RegExp,
+    esc: (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;'),
+    fmtWorkedDuration: (sec) => `${sec}s`,
+    lowerFirst: (s) => (s ? s[0].toLowerCase() + s.slice(1) : ''),
+    renderFilePillHtml: (label, uri) => `<a class="file-pill" href="${uri}">${label}</a>`,
+    normalizeActivityText: (s) => String(s || ''),
+    renderInlineMd: (s) => String(s || ''),
+    relTime: () => '1m ago',
+    cleanGoalSnippet: (th) => th.title || '',
+    renderSegmentedMbar: () => '',
+    renderThreadUsageRow: () => '',
+    formatModelDisplay: (s) => String(s || 'Codex'),
+    sanitizeModelDisplayText: (s) => String(s || '').trim(),
+    renderMarkdown: (s) => String(s || ''),
+    renderSkeletonLoader: () => '<div class="skel"></div>',
+    abortOpenThreadRequest: () => {},
+    closeModelMenu: () => {},
+    resetSlashComposerState: () => {},
+    updateCoordinatorControls: () => {},
+    autoResizeInput: () => {},
+    supportsThreadCancel: () => true,
+    supportsSlashCommands: () => true,
+    loadSlashCatalog: () => {},
+    filterAndSortSlashCommands: (skills = [], hosts = [], q = '') => {
+      const ql = String(q || '').toLowerCase();
+      const s = skills.filter((x) => String(x.name || '').toLowerCase().includes(ql));
+      const h = hosts.filter((x) => String(x.name || '').toLowerCase().includes(ql));
+      return { skills: s, hostCommands: h, flat: [...s, ...h] };
+    },
+    scrollActiveSlashOptionIntoView: () => {},
+    getActiveMainWorkerConvId: () => '',
+    isThreadCardOpen: () => false,
+    formatToolLabel: (cat, t) => `${cat}:${t}`,
+    detectHostCommandTrigger: () => null,
+    showHostCommandBanner: () => {},
+    clearHostCommandBanner: () => {},
+    loadCodexProbe: async (force) => {
+      probePrewarmCalls += 1;
+      return { force };
+    },
+    refreshOpenThread: async () => {},
+    buildScopePayload: (extra = {}) => ({ workspacePath: 'C:/repo', ...extra }),
+    postApi: async (url, getUrl, payload, opts) => {
+      apiCalls.push({ url, payload, opts });
+      return nextSendRes(url, payload, opts);
+    },
+  };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    const ICONS = { chevronRight: '>', chevronDown: 'v', check: 'ok', plus: '+', copy: 'cp', arrowUp: '^', folder: 'fd', rowSpinner: 'sp', doneCheck: 'dn', archCheck: 'ar', waitAlert: '!', popout: 'po', close: 'x' };
+    let curLocale = 'en';
+    const L = () => I18N[curLocale] || I18N.en;
+    let boardScrollTop = 0;
+    let scopeEpoch = 1;
+    let openThreadId = '';
+    let openThreadObj = null;
+    let openThreadEpochRetryCount = 0;
+    let lastThreadStamp = '';
+    let lastRenderedItems = null;
+    let briefExpanded = false;
+    let settingsScreenOpen = false;
+    let lastCodexProbe = null;
+    let lastSnap = { threads: [] };
+    let cachedThreads = [];
+    let cachedArchivedThreads = [];
+    let sendFollowUpInFlight = false;
+    let modelMenuOpen = false;
+    let slashMenuOpen = false;
+    let slashMenuQuery = '';
+    let slashMenuActiveIndex = 0;
+    let slashMenuFilteredItems = [];
+    let activeSlashSkill = null;
+    const openTraceIds = new Set();
+    const closedLiveTraceIds = new Set();
+    const openSubDetailIds = new Set();
+    const expandedUserMsgIds = new Set();
+    const cancelingThreadIds = new Set();
+    const pendingModelByThread = new Map();
+    const slashCatalogState = { loading: false, loadedAt: 100, scopeKey: 'k', skills: [], hostCommands: [], error: '' };
+    const boardToastState = { text: '', tone: 'ok', persistent: false, timer: null, expiresAt: 0, remainingMs: 0, hoverPaused: false, detailOpen: false };
+    const threadToastState = { text: '', tone: 'ok', persistent: false, timer: null, expiresAt: 0, remainingMs: 0, hoverPaused: false, detailOpen: false };
+    const settingsToastState = { text: '', tone: 'ok', timer: null, expiresAt: 0 };
+    let toastCopyResetTimer = null;
+    let threadToastCopyResetTimer = null;
+    const elBoardScreen = document.getElementById('board-screen');
+    const elBoardBody = document.getElementById('board-body');
+    const elThreadScreen = document.getElementById('thread-screen');
+    const elSettingsScreen = document.getElementById('settings-screen');
+    const elChatInput = document.getElementById('chat-input');
+    const elSendBtn = document.getElementById('btn-send');
+    const elChatStream = document.getElementById('chat-stream');
+    const elLiveBar = document.getElementById('live-bar');
+    const elSlashMenu = document.getElementById('pt-slash-menu');
+    const elToast = document.getElementById('toast');
+    const elSettingsToast = null;
+    const elToastDetail = null;
+    const elToastDetailMsg = null;
+    const elToastDetailCopy = null;
+    const elToastDetailClose = null;
+    const elThreadToast = document.getElementById('thread-toast');
+    const elThreadToastBar = document.getElementById('thread-toast-bar');
+    const elThreadToastDetail = document.getElementById('thread-toast-detail');
+    const elThreadToastDetailMsg = document.getElementById('thread-toast-detail-msg');
+    const elThreadToastDetailCopy = document.getElementById('thread-toast-detail-copy');
+    const elThreadToastDetailClose = document.getElementById('thread-toast-detail-close');
+    const elComposerSkillBar = null;
+    const renderBoard = () => {};
+    const renderModelMenu = () => {};
+    const renderComposerSkillBar = () => {};
+    const clearActiveSlashSkill = () => { activeSlashSkill = null; };
+    const getAuthorizedActiveSkillName = () => activeSlashSkill?.name || '';
+    const getEffectiveCatalogForThread = () => [];
+
+    ${appJs.slice(toastStart, toastEnd)}
+    ${extractBalancedFn(appJs, 'isCodexThread')}
+    ${extractBalancedFn(appJs, 'canOpenThreadInMain')}
+    ${extractBalancedFn(appJs, 'syncSendButtonState')}
+    ${extractBalancedFn(appJs, 'isSendButtonStopMode')}
+    ${extractBalancedFn(appJs, 'optimisticallyMarkThreadIdle')}
+    ${extractBalancedFn(appJs, 'computeInlineSubtitleParts')}
+    ${extractBalancedFn(appJs, 'computeInlineSubtitle')}
+    ${extractBalancedFn(appJs, 'renderInlineSubtitleHtml')}
+    ${extractBalancedFn(appJs, 'renderSwarmRow')}
+    ${extractBalancedFn(appJs, 'renderO2ThreadCard')}
+    ${extractBalancedFn(appJs, 'renderTraceToolInnerHtml')}
+    ${extractBalancedFn(appJs, 'renderTraceDiffHtml')}
+    ${extractBalancedFn(appJs, 'renderTraceEntriesHtml')}
+    ${extractBalancedFn(appJs, 'matchesLiveThreadModel')}
+    ${extractBalancedFn(appJs, 'renderThreadHeader')}
+    ${extractBalancedFn(appJs, 'openThreadDrawer')}
+    ${extractBalancedFn(appJs, 'sendChatFollowUp')}
+    ${extractBalancedFn(appJs, 'renderSlashMenu')}
+
+    this.api = {
+      setLocale: (loc) => { curLocale = loc; },
+      setCodexProbe: (p) => { lastCodexProbe = p; },
+      setSnapThreads: (arr) => { lastSnap = { threads: arr }; cachedThreads = arr; },
+      setOpenThread: (th) => { openThreadObj = th; openThreadId = th?.threadId || ''; },
+      setActiveSlashSkill: (sk) => { activeSlashSkill = sk; },
+      getActiveSlashSkill: () => activeSlashSkill,
+      setSlashMenuState: (skills, q = '') => {
+        slashMenuOpen = true;
+        slashMenuQuery = q;
+        slashCatalogState.skills = skills;
+        slashCatalogState.hostCommands = [{ kind: 'host_command', name: 'compact', command: '/compact', source: 'host' }];
+      },
+      syncSendButtonState,
+      isSendButtonStopMode,
+      sendChatFollowUp,
+      flashToast,
+      clearExpiredToastOnRecovery,
+      getThreadToastState: () => ({ ...threadToastState }),
+      optimisticallyMarkThreadIdle,
+      renderO2ThreadCard,
+      renderSwarmRow,
+      renderTraceToolInnerHtml,
+      renderTraceEntriesHtml,
+      matchesLiveThreadModel,
+      renderThreadHeader,
+      openThreadDrawer,
+      renderSlashMenu,
+      getLastSnap: () => lastSnap,
+    };
+    `,
+    ctx,
+  );
+
+  // G1: Running Codex blocks follow-up cleanly while keeping Stop usable on empty input
+  const runningCodex = {
+    threadId: 'pt-codex-run',
+    localId: 'thr-190',
+    engine: 'codex',
+    conversationId: 'codex:pt-codex-run',
+    title: 'Running Codex',
+    bucket: 'working',
+    runState: 'RUN_STATE_RUNNING',
+    codex: { sessionId: '019cf001-1111', sandboxMode: 'workspace-write', model: 'gpt-5.3-codex' },
+  };
+  ctx.api.setOpenThread(runningCodex);
+  getEl('chat-input').value = '';
+  ctx.api.syncSendButtonState();
+  assert.equal(ctx.api.isSendButtonStopMode(), true);
+  assert.match(getEl('chat-input').placeholder, /Stop it|running/i);
+
+  getEl('chat-input').value = 'concurrent message';
+  ctx.api.syncSendButtonState();
+  assert.equal(getEl('btn-send').classList.contains('is-blocked'), true);
+  await ctx.api.sendChatFollowUp();
+  assert.equal(apiCalls.length, 0, 'Running Codex thread must NOT send /api/thread_send');
+  assert.equal(getEl('chat-input').value, 'concurrent message', 'Blocked follow-up must preserve draft');
+  assert.equal(ctx.api.getThreadToastState().tone, 'warn');
+
+  // G1: /api/thread_send error (worktree_removed) & network throw preserve draft + skill + persistent toast across polling recovery
+  const idleAgy = {
+    threadId: 'pt-agy-err',
+    conversationId: 'conv-agy-err',
+    bucket: 'idle',
+    runState: 'RUN_STATE_IDLE',
+  };
+  ctx.api.setOpenThread(idleAgy);
+  ctx.api.setActiveSlashSkill({ kind: 'skill', name: 'my-skill', command: '/my-skill', source: 'project' });
+  getEl('chat-input').value = '/my-skill keep this draft on error';
+  nextSendRes = async () => ({
+    ok: false,
+    action: 'send',
+    errorCode: 'worktree_removed',
+    error: 'Worktree cleaned up',
+  });
+  await ctx.api.sendChatFollowUp();
+  assert.equal(getEl('chat-input').value, '/my-skill keep this draft on error');
+  assert.equal(ctx.api.getActiveSlashSkill()?.name, 'my-skill');
+  assert.equal(getEl('chat-stream').children.length, 0, 'Failed send must remove temp bubble');
+  assert.equal(ctx.api.getThreadToastState().tone, 'err');
+  assert.equal(ctx.api.getThreadToastState().persistent, true);
+  assert.equal(ctx.api.clearExpiredToastOnRecovery({ prevLiveOk: false }), false, 'Persistent error toast must survive poll recovery');
+
+  nextSendRes = async () => {
+    throw new Error('Network disconnected');
+  };
+  await ctx.api.sendChatFollowUp();
+  assert.equal(getEl('chat-input').value, '/my-skill keep this draft on error');
+  assert.match(ctx.api.getThreadToastState().text, /Network disconnected/);
+
+  // G5: Error card state + status badge + refusing optimistic idle demotion
+  const errCodex = {
+    threadId: 'pt-codex-err',
+    localId: 'thr-191',
+    engine: 'codex',
+    conversationId: 'codex:pt-codex-err',
+    title: 'Errored Codex',
+    bucket: 'waiting',
+    waitingReason: 'error',
+    runState: 'RUN_STATE_IDLE',
+    codex: { abnormalExit: true, lastError: 'Fatal stack trace line\nDetail 2', sandboxMode: 'danger-full-access' },
+  };
+  ctx.api.setSnapThreads([errCodex]);
+  ctx.api.optimisticallyMarkThreadIdle('pt-codex-err');
+  assert.equal(ctx.api.getLastSnap().threads[0].bucket, 'waiting', 'Errored thread must stay out of green idle');
+  const errCardHtml = ctx.api.renderO2ThreadCard(errCodex);
+  assert.match(errCardHtml, /o2-th error/);
+  assert.match(errCardHtml, /o2-err-badge/);
+  assert.doesNotMatch(errCardHtml, /act-mark-read/);
+  const errSwarmHtml = ctx.api.renderSwarmRow(errCodex);
+  assert.match(errSwarmHtml, /is-error/);
+  assert.doesNotMatch(errSwarmHtml, /act-mark-read/);
+
+  // G9: Header sandbox badge, copy codex resume state, probe pre-warm, empty effort match, slash filtering
+  ctx.api.setCodexProbe(null);
+  await ctx.api.openThreadDrawer('pt-codex-err');
+  assert.ok(probePrewarmCalls >= 1, 'openThreadDrawer must pre-warm Codex probe for Codex threads');
+  assert.equal(getEl('chat-sandbox-badge').hidden, false);
+  assert.equal(getEl('chat-sandbox-badge').textContent, 'danger-full-access');
+  assert.equal(getEl('chat-sandbox-badge').classList.contains('is-danger'), true);
+  assert.equal(getEl('chat-status-dot').className, 'sdot err');
+  assert.equal(getEl('btn-copy-codex-resume').hidden, false);
+  assert.equal(getEl('btn-copy-codex-resume').disabled, true);
+
+  ctx.api.renderThreadHeader(runningCodex);
+  assert.equal(getEl('btn-copy-codex-resume').disabled, false);
+  assert.equal(getEl('btn-copy-codex-resume').dataset.sessionId, '019cf001-1111');
+
+  assert.equal(
+    ctx.api.matchesLiveThreadModel(
+      { modelId: 'gpt-5.3-codex', reasoningEffort: 'medium', isDefault: true, isCodex: true },
+      { engine: 'codex', codex: { model: 'gpt-5.3-codex', reasoningEffort: '' } },
+    ),
+    true,
+    'Empty thread reasoningEffort must match default model effort variant',
+  );
+  assert.equal(
+    ctx.api.matchesLiveThreadModel(
+      { modelId: 'gpt-5.3-codex', reasoningEffort: 'xhigh', isDefault: false, isCodex: true },
+      { engine: 'codex', codex: { model: 'gpt-5.3-codex', reasoningEffort: '' } },
+    ),
+    false,
+  );
+
+  ctx.api.setOpenThread(runningCodex);
+  ctx.api.setSlashMenuState([
+    { kind: 'skill', name: 'branch-session', command: '/branch-session', source: 'plugin', pluginName: 'agy-powertools' },
+    { kind: 'skill', name: 'coord', command: '/coord', source: 'plugin', pluginName: 'project-threads' },
+    { kind: 'skill', name: 'swarm', command: '/swarm', source: 'builtin' },
+    { kind: 'skill', name: 'project-lint', command: '/project-lint', source: 'project' },
+  ]);
+  ctx.api.renderSlashMenu();
+  const slashHtml = getEl('pt-slash-menu').innerHTML;
+  assert.match(slashHtml, /\/project-lint/);
+  assert.doesNotMatch(slashHtml, /\/branch-session/);
+  assert.doesNotMatch(slashHtml, /\/coord/);
+  assert.doesNotMatch(slashHtml, /\/swarm/);
+  assert.doesNotMatch(slashHtml, /\/compact/);
+
+  // G6 & G7: Trace UI multi-file pills + chip + colored diff + full cmd + exit badge
+  const traceHtml = ctx.api.renderTraceEntriesHtml({
+    id: 'tr-1',
+    entries: [
+      {
+        kind: 'tool',
+        category: 'edit',
+        rawTarget: 'a.mjs (+2)',
+        files: [
+          { shortName: 'a.mjs', path: 'src/a.mjs', fileUri: 'file:///C:/wt/src/a.mjs' },
+          { shortName: 'b.mjs', path: 'src/b.mjs', fileUri: 'file:///C:/wt/src/b.mjs' },
+          { shortName: 'bad.txt', path: '../bad.txt', fileUri: '' },
+        ],
+        diffPreview: '@@ -1 +1 @@\n-old\n+new',
+        outputPreview: '@@ -1 +1 @@\n-old\n+new',
+      },
+      {
+        kind: 'tool',
+        category: 'cmd',
+        rawTarget: 'node --test ...',
+        detail: 'node --test tests/codex-events.test.mjs tests/codex-lifecycle.test.mjs --very-long-flag',
+        outputPreview: '[exit 2]\nFAILED assertion',
+        exitCode: 2,
+      },
+    ],
+  });
+  assert.match(traceHtml, /href="file:\/\/\/C:\/wt\/src\/a\.mjs"/);
+  assert.match(traceHtml, /href="file:\/\/\/C:\/wt\/src\/b\.mjs"/);
+  assert.match(traceHtml, /pt-file-chip/);
+  assert.match(traceHtml, /pt-trace-diff/);
+  assert.match(traceHtml, /diff-add/);
+  assert.match(traceHtml, /diff-del/);
+  assert.match(traceHtml, /pt-exit-badge/);
+  assert.match(traceHtml, /pt-trace-cmd/);
+  assert.match(traceHtml, /--very-long-flag/);
+});

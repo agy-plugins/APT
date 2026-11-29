@@ -21,9 +21,11 @@ import {
   dispatchThread,
   getEffectiveSettings,
   getThreadMessages,
+  isArchivableWorktreeThread,
   isCodexThreadProcessRunning,
   loadRegistry,
   loadSettings,
+  markThreadRead,
   mutateRegistry,
   normalizeKey,
   rebindCoordinator,
@@ -35,6 +37,8 @@ import {
   syncThreads,
   updateProjectMemory,
 } from '../lib/store.mjs';
+import { createCodexEngineAdapter } from '../lib/engines/index.mjs';
+import { getCodexEventsPath, parseCodexThreadTimeline } from '../lib/engines/codex-events.mjs';
 import { resetTranscriptCaches } from '../lib/transcript.mjs';
 import { patrolProjectScope } from '../lib/watchdog.mjs';
 
@@ -711,7 +715,8 @@ test('Issue #27 Watchdog detects Codex abnormal exit (codex_process_failed) and 
   assert.equal(patrolDead.stalledCount, 1);
   const healed = loadRegistry().threads[deadPidTid];
   assert.equal(healed.runState, 'RUN_STATE_IDLE');
-  assert.equal(healed.bucket, 'idle');
+  assert.equal(healed.bucket, 'waiting');
+  assert.equal(healed.waitingReason, 'error');
   assert.equal(healed.codex.abnormalExit, true);
 });
 
@@ -1246,3 +1251,230 @@ test('Issue #30: codex.modeModels persistence, bottom runtime save isolation, se
   assert.equal(tAfterResetDispatch.codex.reasoningEffort, 'xhigh');
 });
 
+test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed with worktree_removed and zero spawn while readonly succeeds', async (t) => {
+  const { tempRoot } = makeEnv(t, 'pt-codex-g4-');
+  const repoDir = join(tempRoot, 'g4-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-g4');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+  const codexLog = join(tempRoot, 'codex-invocations.jsonl');
+  const mockCodexBin = writeMockCodexCli(tempRoot, codexLog);
+
+  const settings = loadSettings();
+  settings.codex.binaryPath = mockCodexBin;
+  saveSettings(settings);
+
+  const wtThread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    title: 'G4 isolated worktree thread',
+    taskPrompt: 'Implement fix in worktree',
+    createWorktree: true,
+    threadType: 'worktree',
+    engine: 'codex',
+  });
+  await waitFor(() => {
+    const cur = loadRegistry().threads[wtThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.sessionId ? cur : null;
+  }, { label: 'wtThread turn 1 completed' });
+
+  const callsBeforeDelete = readAgentApiLog(codexLog).length;
+  // Simulate pruned / cleaned worktree folder on disk
+  execFileSync('git', ['worktree', 'remove', '--force', wtThread.worktreePath], { cwd: repoDir });
+  assert.equal(existsSync(wtThread.worktreePath), false);
+
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: wtThread.displayId,
+        workspacePath: repoDir,
+        coordinatorId: 'coord-g4',
+        requireScope: true,
+        message: 'Try editing deleted worktree',
+      }),
+    (err) => err?.code === 'worktree_removed' && /Worktree/.test(err.message),
+  );
+  assert.equal(
+    readAgentApiLog(codexLog).length,
+    callsBeforeDelete,
+    'Removed worktree follow-up must fail-closed before spawning Codex in repoRoot',
+  );
+
+  // Direct adapter call even when passed workDir: repoDir must also reject fail-closed
+  const adapter = createCodexEngineAdapter();
+  const latestWt = loadRegistry().threads[wtThread.threadId];
+  await assert.rejects(
+    () =>
+      adapter.sendMessage({
+        thread: latestWt,
+        deliveredText: 'Force write to repoDir',
+        workDir: repoDir,
+        settingsCodex: { binaryPath: mockCodexBin },
+      }),
+    (err) => err?.code === 'worktree_removed',
+  );
+  assert.equal(readAgentApiLog(codexLog).length, callsBeforeDelete);
+
+  // Non-regression: readonly thread without worktreePath continues follow-up normally
+  const roThread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    title: 'G4 readonly thread',
+    taskPrompt: 'Inspect repo safely',
+    createWorktree: false,
+    threadType: 'readonly',
+    engine: 'codex',
+  });
+  await waitFor(() => {
+    const cur = loadRegistry().threads[roThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.sessionId ? cur : null;
+  }, { label: 'readonly turn 1 completed' });
+
+  await sendThreadMessage({
+    threadId: roThread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g4',
+    requireScope: true,
+    message: 'Follow up readonly check',
+  });
+  await waitFor(() => {
+    const cur = loadRegistry().threads[roThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.turnSeq === 2 ? cur : null;
+  }, { label: 'readonly turn 2 completed' });
+});
+
+test('Issue #31 G2/G3/G5/G8: turn-1 crash without sessionId surfaces redacted stderr + waiting/error bucket, retries via exec, clears on success, and stamps ptTimestamp', async (t) => {
+  const { tempRoot } = makeEnv(t, 'pt-codex-g2358-');
+  const repoDir = join(tempRoot, 'g2358-repo');
+  initGitRepo(repoDir);
+  seedCoordinator(repoDir, 'coord-g2358');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+  const codexLog = join(tempRoot, 'codex-retry-invocations.jsonl');
+
+  const customJs = join(tempRoot, 'mock-codex-g2358.mjs');
+  writeFileSync(
+    customJs,
+    `import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+const argv = process.argv.slice(2);
+if (argv[0] === '--version') { process.stdout.write('codex-cli 0.173.0\\n'); process.exit(0); }
+if (argv[0] === 'login' && argv[1] === 'status') { process.stderr.write('Logged in using ChatGPT\\n'); process.exit(0); }
+let promptText = '';
+process.stdin.setEncoding('utf8');
+for await (const c of process.stdin) promptText += c;
+let out = '';
+for (let i = 0; i < argv.length; i++) if (argv[i] === '-o') out = argv[i + 1];
+appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ argv, promptText }) + '\\n', 'utf8');
+
+if (!promptText.includes('[RETRY_OK]')) {
+  process.stderr.write('Fatal CLI crash before thread.started\\nBearer sk-proj-crashToken99999\\n');
+  process.exit(3);
+}
+const emit = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+emit({ type: 'thread.started', thread_id: '019cf002-retry-7bbb-cccc-1234567890ab' });
+emit({ type: 'turn.started' });
+await new Promise((r) => setTimeout(r, 1100));
+const msg = 'Recovered cleanly via fresh codex exec.\\n\\n### 线程总结\\n- 首轮早退已重试恢复。';
+emit({ type: 'item.completed', item: { id: 'msg-ok', type: 'agent_message', text: msg } });
+emit({ type: 'turn.completed', usage: { input_tokens: 100, output_tokens: 20 } });
+if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, msg, 'utf8'); }
+`,
+    'utf8',
+  );
+  let customBin;
+  if (process.platform === 'win32') {
+    customBin = join(tempRoot, 'mock-codex-g2358.cmd');
+    writeFileSync(customBin, `@echo off\r\n"${process.execPath}" "${customJs}" %*\r\n`, 'utf8');
+  } else {
+    customBin = join(tempRoot, 'mock-codex-g2358.sh');
+    writeFileSync(customBin, `#!/bin/sh\nexec "${process.execPath}" "${customJs}" "$@"\n`, 'utf8');
+    chmodSync(customBin, 0o755);
+  }
+
+  const settings = loadSettings();
+  settings.codex.binaryPath = customBin;
+  saveSettings(settings);
+
+  const thread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+    title: 'Turn-1 early failure + retry',
+    taskPrompt: 'Initial prompt fails before thread.started',
+    createWorktree: true,
+    threadType: 'worktree',
+    engine: 'codex',
+  });
+
+  // G2 + G5: crashed turn 1 -> idle, waiting/error bucket, non-archivable, redacted stderr tail
+  const crashed = await waitFor(() => {
+    const cur = loadRegistry().threads[thread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.abnormalExit ? cur : null;
+  }, { label: 'turn 1 early crash recorded' });
+
+  assert.equal(crashed.codex.sessionId, '');
+  assert.equal(crashed.bucket, 'waiting');
+  assert.equal(crashed.waitingReason, 'error');
+  assert.equal(crashed.codex.lastError.includes('sk-proj-crashToken99999'), false);
+  assert.match(crashed.codex.lastError, /\[redacted\]/);
+  assert.match(crashed.codex.lastError, /Fatal CLI crash before thread\.started/);
+  assert.equal(isArchivableWorktreeThread(crashed), false);
+
+  // Even marking read must NOT demote an errored thread into green idle (G5)
+  const afterRead = await markThreadRead({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+  });
+  assert.equal(afterRead.bucket, 'waiting');
+  assert.equal(afterRead.waitingReason, 'error');
+
+  // Timeline shows redacted error item
+  const tlCrashed = parseCodexThreadTimeline(crashed, [], {
+    overrideEventsPath: getCodexEventsPath(crashed),
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.ok(tlCrashed.items.some((it) => it.kind === 'error' && /Fatal CLI crash/.test(it.text)));
+
+  // G3: Retry follow-up with model change when sessionId is empty degrades cleanly to `codex exec`
+  await sendThreadMessage({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-g2358',
+    requireScope: true,
+    model: 'gpt-5.4-mini',
+    reasoningEffort: 'high',
+    message: '[RETRY_OK] Retry using gpt-5.4-mini',
+  });
+
+  const recovered = await waitFor(() => {
+    const cur = loadRegistry().threads[thread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.turnSeq === 2 && !cur.codex?.abnormalExit
+      ? cur
+      : null;
+  }, { label: 'turn 2 retry recovered cleanly' });
+
+  assert.equal(recovered.codex.sessionId, '019cf002-retry-7bbb-cccc-1234567890ab');
+  assert.equal(recovered.codex.abnormalExit, false);
+  assert.equal(recovered.codex.lastError, '');
+
+  const calls = readAgentApiLog(codexLog);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].argv[0], 'exec');
+  assert.notEqual(calls[1].argv[1], 'resume', 'Retry without sessionId must use fresh codex exec, not resume');
+  assert.ok(calls[1].argv.includes('gpt-5.4-mini'));
+  assert.ok(calls[1].argv.includes('model_reasoning_effort="high"'));
+  assert.match(calls[1].promptText, /Initial prompt fails before thread\.started/);
+
+  // G8: Relay stamped ptTimestamp on real spawned stdout events >= 1s apart
+  const evFile = getCodexEventsPath(recovered);
+  const rawLines = readFileSync(evFile, 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
+  const threadStarted2 = rawLines.find((e) => e.type === 'thread.started');
+  const turnCompleted2 = rawLines.find((e) => e.type === 'turn.completed');
+  assert.ok(threadStarted2?.ptTimestamp, 'Relay must stamp ptTimestamp on thread.started');
+  assert.ok(turnCompleted2?.ptTimestamp, 'Relay must stamp ptTimestamp on turn.completed');
+  assert.ok(Date.parse(turnCompleted2.ptTimestamp) - Date.parse(threadStarted2.ptTimestamp) >= 900);
+});
