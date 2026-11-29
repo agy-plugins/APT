@@ -3304,10 +3304,17 @@
   }
 
   function formatModelDisplay(input) {
-    const raw =
+    const rawInput =
       input && typeof input === 'object'
         ? String(input.modelDisplayName || input.resolvedModel || input.model || '').trim()
         : String(input || '').trim();
+    const raw = rawInput.includes('\u00b7')
+      ? rawInput
+          .replace(/^\s*\u00b7+\s*|\s*\u00b7+\s*$/g, ' ')
+          .replace(/\s*\u00b7+\s*/g, ' - ')
+          .replace(/\s{2,}/g, ' ')
+          .trim()
+      : rawInput;
     if (!raw) return 'Gemini Pro';
 
     const lower = raw.toLowerCase();
@@ -3327,9 +3334,9 @@
       'gemini-flash-lite': 'Gemini Flash Lite',
     };
     if (tierLabels[lower]) return tierLabels[lower];
-    if (/^MODEL_PLACEHOLDER_/i.test(raw)) return 'Gemini Pro';
+    if (/^MODEL_PLACEHOLDER_/i.test(raw)) return raw;
 
-    if (!/^MODEL_[A-Z0-9_]+$/i.test(raw) && (/\s/.test(raw) || /[A-Z]/.test(raw))) {
+    if (!/^MODEL_[A-Z0-9_]+$/i.test(raw) && (/\s/.test(raw) || /[A-Z]/.test(raw) || /[/:]/.test(raw))) {
       return raw;
     }
 
@@ -3378,6 +3385,17 @@
     const baseName = words.join(' ').trim();
     if (!baseName) return 'Gemini Pro';
     return effortSuffix ? `${baseName} (${effortSuffix})` : baseName;
+  }
+
+  function sanitizeModelDisplayText(raw) {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    if (!s.includes('\u00b7')) return s;
+    return s
+      .replace(/^\s*\u00b7+\s*|\s*\u00b7+\s*$/g, ' ')
+      .replace(/\s*\u00b7+\s*/g, ' - ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
   }
 
   function normalizeComparableTokens(str) {
@@ -3450,11 +3468,13 @@
     } = options || {};
 
     const groups = [];
+    const cleanFollowGlobalLabel = sanitizeModelDisplayText(followGlobalLabel);
+    const cleanInheritLabel = sanitizeModelDisplayText(inheritLabel);
 
     if (includeFollowGlobal) {
       groups.push({
         key: '__follow_global__',
-        label: followGlobalLabel,
+        label: cleanFollowGlobalLabel,
         kind: 'follow_global',
         hasTiers: false,
         defaultValue: '',
@@ -3462,7 +3482,7 @@
           {
             value: '',
             label: followGlobalTierLabel,
-            rawLabel: followGlobalLabel,
+            rawLabel: cleanFollowGlobalLabel,
             modelId: '',
             modelEnum: '',
             modelAlias: '',
@@ -3475,7 +3495,7 @@
     if (includeInherit) {
       groups.push({
         key: '__inherit__',
-        label: inheritLabel,
+        label: cleanInheritLabel,
         kind: 'inherit',
         hasTiers: false,
         defaultValue: 'inherit',
@@ -3483,7 +3503,7 @@
           {
             value: 'inherit',
             label: inheritTierLabel,
-            rawLabel: inheritLabel,
+            rawLabel: cleanInheritLabel,
             modelId: '',
             modelEnum: '',
             modelAlias: '',
@@ -3500,9 +3520,9 @@
       if (!m || typeof m !== 'object') continue;
       const val = String(m.id || m.modelId || m.modelEnum || m.modelAlias || '').trim();
       if (!val) continue;
-      const rawLabel = String(m.label || formatModelDisplay(val)).trim();
+      const rawLabel = sanitizeModelDisplayText(m.label || formatModelDisplay(val));
       const parenMatch = rawLabel.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
-      const famName = String(m.familyName || '').trim();
+      const famName = sanitizeModelDisplayText(m.familyName || '');
 
       let baseName = '';
       let tierCandidate = '';
@@ -3511,7 +3531,7 @@
         if (parenMatch && parenMatch[1].trim().toLowerCase() === famName.toLowerCase()) {
           tierCandidate = parenMatch[2].trim();
         } else if (m.thinkingLevel) {
-          tierCandidate = String(m.thinkingLevel).trim();
+          tierCandidate = sanitizeModelDisplayText(m.thinkingLevel);
         } else if (parenMatch) {
           tierCandidate = parenMatch[2].trim();
         }
@@ -3542,9 +3562,9 @@
         modelEnum: String(m.modelEnum || '').trim(),
         modelAlias: String(m.modelAlias || '').trim(),
         isDefault: Boolean(m.isDefault),
-        tagTitle: String(m.tagTitle || '').trim(),
-        tagDescription: String(m.tagDescription || '').trim(),
-        description: String(m.description || '').trim(),
+        tagTitle: sanitizeModelDisplayText(m.tagTitle || ''),
+        tagDescription: sanitizeModelDisplayText(m.tagDescription || ''),
+        description: sanitizeModelDisplayText(m.description || ''),
         quotaInfo: m.quotaInfo && typeof m.quotaInfo === 'object' ? m.quotaInfo : null,
         idx: bucket.items.length,
       });
@@ -3673,7 +3693,8 @@
     const { savedLabels = {}, defaultTierLabel = 'Default', fallbackValue = 'inherit' } = options || {};
     const list = Array.isArray(groups) ? groups : [];
     const raw = String(rawValue || '').trim();
-    const low = raw.toLowerCase();
+    const cleanRaw = sanitizeModelDisplayText(raw);
+    const low = cleanRaw.toLowerCase();
 
     if (!raw || low === 'default' || low === 'auto') {
       const followGlobalGroup = list.find((g) => g.kind === 'follow_global');
@@ -3764,7 +3785,7 @@
             (t.modelId && t.modelId === raw) ||
             (t.modelEnum && t.modelEnum === raw) ||
             (t.modelAlias && t.modelAlias === raw) ||
-            (t.rawLabel && t.rawLabel === raw)
+            (t.rawLabel && (t.rawLabel === raw || t.rawLabel === cleanRaw))
           ) {
             return { groups: list, groupKey: g.key, value: t.value, group: g, tier: t, isFallback: false };
           }
@@ -3809,9 +3830,10 @@
     }
 
     if (raw) {
-      const customLabel =
+      const customLabel = sanitizeModelDisplayText(
         (savedLabels && savedLabels[raw]) ||
-        (/^MODEL_PLACEHOLDER_/i.test(raw) ? raw : formatModelDisplay(raw));
+          (/^MODEL_PLACEHOLDER_/i.test(raw) ? raw : formatModelDisplay(raw)),
+      );
       const customGroup = {
         key: `custom:${raw}`,
         label: customLabel,
@@ -5852,7 +5874,13 @@
       `<button type="button" class="row-act" data-action="archive" data-id="${esc(th.threadId)}" data-wt="${th.worktreePath ? '1' : '0'}">${esc(t.actArchive)}</button>`,
     );
 
-    const modelLabel = formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
+    const rawCardModelRef = th.modelDisplayName || th.resolvedModel || th.model;
+    const modelLabel =
+      (!th.modelDisplayName &&
+      typeof resolveSettingsModelDisplay === 'function' &&
+      /^MODEL_PLACEHOLDER_/i.test(String(rawCardModelRef || '').trim())
+        ? resolveSettingsModelDisplay(th.modelEnum || rawCardModelRef)
+        : '') || formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
     const modelChip = `<span class="o2-wchips"><span class="o2-wchip" title="${esc(modelLabel)}">${esc(modelLabel)}</span></span>`;
     const usageHtml = renderThreadUsageRow(th);
     const wdInfo = !th.archived && th.watchdog && typeof th.watchdog === 'object' ? th.watchdog : null;
@@ -6595,16 +6623,16 @@
     const val = String(rawVal || '').trim();
     if (!val || val.toLowerCase() === 'inherit') {
       const t = L();
-      const coordName = getCoordinatorModelDisplayName();
+      const coordName = sanitizeModelDisplayText(getCoordinatorModelDisplayName());
       if (compactInherit) {
         return coordName ? `${t.settingsInheritShort}: ${coordName}` : t.settingsInheritShort;
       }
       return getSettingsInheritOptionLabel();
     }
     const matched = getModelByIdFromCatalog(val);
-    if (matched?.label) return matched.label;
+    if (matched?.label) return sanitizeModelDisplayText(matched.label);
     const savedLabels = loadedSettingsData?.settings?.labels;
-    if (savedLabels && savedLabels[val]) return savedLabels[val];
+    if (savedLabels && savedLabels[val]) return sanitizeModelDisplayText(savedLabels[val]);
     return formatModelDisplay(val);
   }
 
@@ -6689,6 +6717,8 @@
     if (elFModel.value === '__follow_global__') return '';
     if (elFModel.value === '__inherit__' || elFModel.value === 'inherit') return 'inherit';
     if (elFTier && elFTier.options.length > 0) return elFTier.value;
+    const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
+    if (grp?.defaultValue !== undefined) return grp.defaultValue;
     return resolveSettingsOptionValue(elFModel.value);
   }
 
@@ -6817,6 +6847,14 @@
     if (elModel.value === '__follow_global__') return '';
     if (elModel.value === '__inherit__') return 'inherit';
     if (elTier && elTier.options.length > 0) return elTier.value;
+    const groups =
+      kind === 'worktree'
+        ? settingsWorktreeGroups
+        : kind === 'review'
+          ? settingsReviewGroups
+          : settingsReadOnlyGroups;
+    const grp = groups.find((g) => g.key === elModel.value) || null;
+    if (grp?.defaultValue !== undefined) return grp.defaultValue;
     return settingsScope === 'project' ? '' : 'inherit';
   }
 
@@ -7177,6 +7215,30 @@
         payload.worktreeModel = readSettingsSlotValue('worktree');
         payload.readOnlyModel = readSettingsSlotValue('readOnly');
         payload.reviewModel = readSettingsSlotValue('review');
+        const payloadLabels = {};
+        for (const val of [payload.worktreeModel, payload.readOnlyModel, payload.reviewModel]) {
+          const cleanVal = String(val || '').trim();
+          if (!cleanVal || cleanVal.toLowerCase() === 'inherit') continue;
+          const catHit =
+            typeof getModelByIdFromCatalog === 'function'
+              ? getModelByIdFromCatalog(cleanVal)
+              : null;
+          const savedLbl =
+            typeof loadedSettingsData !== 'undefined'
+              ? loadedSettingsData?.settings?.labels?.[cleanVal]
+              : '';
+          const rawLbl = String(catHit?.label || savedLbl || '').trim();
+          if (rawLbl) {
+            const cleanLbl =
+              typeof sanitizeModelDisplayText === 'function'
+                ? sanitizeModelDisplayText(rawLbl)
+                : rawLbl.replace(/\s*\u00b7+\s*/g, ' - ').trim();
+            if (cleanLbl) payloadLabels[cleanVal] = cleanLbl;
+          }
+        }
+        if (Object.keys(payloadLabels).length > 0) {
+          payload.labels = payloadLabels;
+        }
       }
       const res = await postApi(
         '/api/settings_save',
@@ -7279,23 +7341,34 @@
   function matchesLiveThreadModel(m, th) {
     if (!m || !th) return false;
     if (th.modelEnum && m.modelEnum && m.modelEnum === th.modelEnum) return true;
-    if (th.resolvedModel) {
-      const resLow = String(th.resolvedModel).toLowerCase();
+    const resolvedRef = String(
+      th.resolvedModel || (!th.modelDisplayName ? th.model || '' : ''),
+    ).trim();
+    if (resolvedRef) {
+      const resLow = resolvedRef.toLowerCase();
       const resUntiered = resLow.replace(/-tiered-/g, '-');
-      if (
-        m.modelId &&
-        (m.modelId.toLowerCase() === resLow || m.modelId.toLowerCase() === resUntiered)
-      ) {
-        return true;
+      for (const candidateId of [m.modelId, m.id]) {
+        if (!candidateId) continue;
+        const cidLow = String(candidateId).toLowerCase();
+        if (
+          cidLow === resLow ||
+          cidLow === resUntiered ||
+          cidLow.replace(/-tiered-/g, '-') === resUntiered
+        ) {
+          return true;
+        }
       }
-      if (m.modelEnum && m.modelEnum === th.resolvedModel) return true;
+      if (m.modelEnum && m.modelEnum === resolvedRef) return true;
     }
-    const liveLabel = formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
+    const liveLabel = sanitizeModelDisplayText(
+      th.modelDisplayName || formatModelDisplay(th.resolvedModel || th.model),
+    );
     if (!liveLabel) return false;
-    if (m.label === liveLabel) return true;
+    const mLabel = sanitizeModelDisplayText(m.label || '');
+    if (mLabel && mLabel === liveLabel) return true;
     return Boolean(
-      isSameModelVariant(liveLabel, m.modelId || m.id || m.label) ||
-        (m.label && isSameModelVariant(liveLabel, m.label)),
+      isSameModelVariant(liveLabel, m.modelId || m.id || mLabel) ||
+        (mLabel && isSameModelVariant(liveLabel, mLabel)),
     );
   }
 
@@ -7304,7 +7377,12 @@
     const pending = pendingModelByThread.get(th.threadId);
     if (pending) {
       if (pending.modelEnum && m.modelEnum) return m.modelEnum === pending.modelEnum;
-      return (pending.id && m.id === pending.id) || (pending.label && m.label === pending.label);
+      return (
+        (pending.id && (m.id === pending.id || m.modelId === pending.id)) ||
+        (pending.modelId && (m.modelId === pending.modelId || m.id === pending.modelId)) ||
+        (pending.label &&
+          sanitizeModelDisplayText(m.label) === sanitizeModelDisplayText(pending.label))
+      );
     }
     return matchesLiveThreadModel(m, th);
   }
@@ -7312,7 +7390,9 @@
   function getModelByIdFromCatalog(modelKey) {
     const raw = String(modelKey || '').trim();
     if (!raw) return null;
+    const cleanRaw = sanitizeModelDisplayText(raw);
     const low = raw.toLowerCase();
+    const cleanLow = cleanRaw.toLowerCase();
     const untiered = low.replace(/-tiered-/g, '-');
     const exact =
       selectableModels.find(
@@ -7320,22 +7400,25 @@
           m.id === raw ||
           m.modelId === raw ||
           m.modelEnum === raw ||
-          m.label === raw,
+          m.label === raw ||
+          (cleanRaw && sanitizeModelDisplayText(m.label) === cleanRaw),
       ) ||
       selectableModels.find(
         (m) =>
           (m.id && m.id.toLowerCase() === low) ||
           (m.modelId && m.modelId.toLowerCase() === low) ||
           (m.modelId && m.modelId.toLowerCase().replace(/-tiered-/g, '-') === untiered) ||
-          (m.label && m.label.toLowerCase() === low),
+          (m.label &&
+            (m.label.toLowerCase() === low ||
+              sanitizeModelDisplayText(m.label).toLowerCase() === cleanLow)),
       ) ||
       null;
     if (exact) return exact;
     if (!/^MODEL_PLACEHOLDER_/i.test(raw)) {
       const variantMatches = selectableModels.filter(
         (m) =>
-          isSameModelVariant(raw, m.modelId || m.id || m.label) ||
-          (m.label && isSameModelVariant(raw, m.label)),
+          isSameModelVariant(cleanRaw, m.modelId || m.id || m.label) ||
+          (m.label && isSameModelVariant(cleanRaw, m.label)),
       );
       if (variantMatches.length === 1) return variantMatches[0];
     }
@@ -7939,10 +8022,16 @@
     updateCoordinatorControls();
 
     const compMeta = document.getElementById('composer-meta');
-    const liveModelLabel = formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
+    const rawHdrModelRef = th.modelDisplayName || th.resolvedModel || th.model;
+    const liveModelLabel =
+      (!th.modelDisplayName &&
+      typeof resolveSettingsModelDisplay === 'function' &&
+      /^MODEL_PLACEHOLDER_/i.test(String(rawHdrModelRef || '').trim())
+        ? resolveSettingsModelDisplay(th.modelEnum || rawHdrModelRef)
+        : '') || formatModelDisplay(th.modelDisplayName || th.resolvedModel || th.model);
     const pendingModel = th.threadId ? pendingModelByThread.get(th.threadId) || null : null;
     const modelLabel = pendingModel
-      ? pendingModel.label || formatModelDisplay(pendingModel)
+      ? sanitizeModelDisplayText(pendingModel.label || '') || formatModelDisplay(pendingModel)
       : liveModelLabel;
     const switchHint = pendingModel ? t.modelPendingTip : t.modelSwitchTip;
     const modelTitle = th.archived ? modelLabel : `${modelLabel} — ${switchHint}`;
@@ -8448,7 +8537,7 @@
         sendPayload.model = chosenModel.id || chosenModel.modelId || chosenModel.modelEnum || '';
         sendPayload.modelEnum = chosenModel.modelEnum || '';
         if (chosenModel.modelOrAlias) sendPayload.modelOrAlias = chosenModel.modelOrAlias;
-        sendPayload.modelDisplayName = chosenModel.label || '';
+        sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
       }
       const res = await postApi('/api/thread_send', '/api/thread_send_get', sendPayload);
       if (!res.ok) {
