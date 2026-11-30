@@ -2200,7 +2200,7 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
 });
 
 test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, saveRegistry guard, and MODEL_ALIAS_AUTO expiration safety', async (t) => {
-  const { tempRoot } = createTempEnv(t, 'pt-p1-r2-');
+  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-p1-r2-');
   const repoDir = join(tempRoot, 'repo-p1-r2');
   initGitRepo(repoDir);
   const scopeKey = normalizeKey(repoDir);
@@ -2413,11 +2413,63 @@ test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, s
   assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
   assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
 
+  // [P1-R3b] Write Turn-1 MODEL_PLACEHOLDER_M319 into conv-r2a-custom transcript.jsonl while LS returns live enum-less Custom Alpha:
+  // Step 4a must short-circuit null directly without falling back to Turn-1 transcript.jsonl slug
+  const r2aTxDir = join(appDataDir, 'brain', 'conv-r2a-custom', '.system_generated', 'logs');
+  mkdirSync(r2aTxDir, { recursive: true });
+  const r2aTxPath = join(r2aTxDir, 'transcript.jsonl');
+  writeFileSync(
+    r2aTxPath,
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>t1</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', model: 'MODEL_PLACEHOLDER_M319', content: 'done1' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
   await sendThreadMessage({
     threadId: 'thr-r2a-custom',
     workspacePath: repoDir,
     coordinatorId: coordId,
-    message: 'Follow-up after Custom Alpha displayName-only switch',
+    message: 'Follow-up after Custom Alpha displayName-only switch (live Step 4a short-circuit)',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // Also test Step 4b & offline resolveThreadModelInfo() when transcript.jsonl contains Turn-1 M319 + Turn-2 empty-model Custom Alpha
+  writeFileSync(
+    r2aTxPath,
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>t1</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', model: 'MODEL_PLACEHOLDER_M319', content: 'done1' }),
+      JSON.stringify({ step_index: 2, type: 'USER_INPUT', content: '<USER_REQUEST>t2</USER_REQUEST>' }),
+      JSON.stringify({
+        step_index: 3,
+        type: 'PLANNER_RESPONSE',
+        model: '',
+        modelDisplayName: 'Custom Alpha',
+        content: 'done2',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const savedLsAddrR3b = process.env.ANTIGRAVITY_LS_ADDRESS;
+  process.env.ANTIGRAVITY_LS_ADDRESS = '127.0.0.1:1';
+  resetLsEndpointCache();
+  await syncThreads({ workspacePath: repoDir, forceLsCheck: true });
+  const offlineCustomSync = loadRegistry({ bypassCache: true }).threads['thr-r2a-custom'];
+  assert.equal(offlineCustomSync.modelDisplayName, 'Custom Alpha');
+  assert.equal(offlineCustomSync.resolvedModel, '');
+  assert.equal(offlineCustomSync.modelEnum, '');
+
+  process.env.ANTIGRAVITY_LS_ADDRESS = savedLsAddrR3b;
+  resetLsEndpointCache();
+  ls.genMetaByCascade.set('conv-r2a-custom', []);
+  await sendThreadMessage({
+    threadId: 'thr-r2a-custom',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up after Custom Alpha with empty genMeta + mixed transcript.jsonl (Step 4b)',
   });
   assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
   assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
@@ -2488,16 +2540,70 @@ test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, s
   assert.equal(afterExpireInCat.resolvedModel, '');
   assert.equal(afterExpireInCat.modelEnum, '');
   assert.equal(afterExpireInCat.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.equal(afterExpireInCat.modelSwitchBaselineGenCount, 1);
   assert.notEqual(afterExpireInCat.modelDisplayName, 'Gemini Pro');
+
+  // [P1-R3a] First-paint getThreadMessages() (bypassDebounce) after pendingModelSwitch expiration must keep 'Auto' and NOT revert to Turn-1 Hydrogen
+  const firstPaintInCat = await getThreadMessages({
+    threadId: 'thr-r2b-in-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    lsSoftTimeoutMs: 1200,
+  });
+  assert.equal(firstPaintInCat.thread.resolvedModel, '');
+  assert.equal(firstPaintInCat.thread.modelEnum, '');
+  assert.equal(firstPaintInCat.thread.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.equal(firstPaintInCat.thread.modelDisplayName, 'Auto');
+  assert.equal(firstPaintInCat.thread.modelSwitchBaselineGenCount, 1);
 
   await sendThreadMessage({
     threadId: 'thr-r2b-in-catalog',
     workspacePath: repoDir,
     coordinatorId: coordId,
-    message: 'Plain follow-up after expired Auto switch',
+    message: 'Plain follow-up after expired Auto switch + getThreadMessages',
   });
   assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
   assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // When Turn 2 eventually advances genMetaCount > baseline with only a different displayName, release watermark (-1) & clear modelAlias
+  ls.genMetaByCascade.set('conv-r2b-in-catalog', [
+    ...ls.genMetaByCascade.get('conv-r2b-in-catalog'),
+    {
+      stepIndices: [2],
+      chatModel: {
+        model: '',
+        responseModel: '',
+        modelDisplayName: 'Custom Next',
+      },
+    },
+  ]);
+  const r2bTurn2Clear = await getThreadMessages({
+    threadId: 'thr-r2b-in-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    lsSoftTimeoutMs: 1200,
+  });
+  assert.equal(r2bTurn2Clear.thread.modelSwitchBaselineGenCount, -1);
+  assert.equal(r2bTurn2Clear.thread.modelAlias, '');
+  assert.equal(r2bTurn2Clear.thread.modelDisplayName, 'Custom Next');
+  assert.equal(r2bTurn2Clear.thread.resolvedModel, '');
+  assert.equal(r2bTurn2Clear.thread.modelEnum, '');
+
+  // Explicitly verify saveRegistry() watermark immunity: -1 must NOT be backfilled to 1 from disk, while missing integer inherits disk watermark
+  const wmDiskReg = loadRegistry({ bypassCache: true });
+  wmDiskReg.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount = 1;
+  saveRegistry(wmDiskReg);
+  const wmReleasedMem = loadRegistry({ bypassCache: true });
+  wmReleasedMem.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount = -1;
+  saveRegistry(wmReleasedMem);
+  assert.equal(loadRegistry({ bypassCache: true }).threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount, -1);
+  const wmSetReg = loadRegistry({ bypassCache: true });
+  wmSetReg.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount = 1;
+  saveRegistry(wmSetReg);
+  const wmOmittedMem = loadRegistry({ bypassCache: true });
+  delete wmOmittedMem.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount;
+  saveRegistry(wmOmittedMem);
+  assert.equal(loadRegistry({ bypassCache: true }).threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount, 1);
 
   // [P1-R2b] 2b. Out-of-catalog MODEL_ALIAS_AUTO switch, grace expiration in syncThreads(), and follow-up non-rollback
   includeAutoInCatalog = false;
@@ -2538,13 +2644,26 @@ test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, s
   assert.equal(afterExpireOutCat.resolvedModel, '');
   assert.equal(afterExpireOutCat.modelEnum, '');
   assert.equal(afterExpireOutCat.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.equal(afterExpireOutCat.modelSwitchBaselineGenCount, 1);
   assert.notEqual(afterExpireOutCat.modelDisplayName, 'Gemini Pro');
+
+  const firstPaintOutCat = await getThreadMessages({
+    threadId: 'thr-r2b-out-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    lsSoftTimeoutMs: 1200,
+  });
+  assert.equal(firstPaintOutCat.thread.resolvedModel, '');
+  assert.equal(firstPaintOutCat.thread.modelEnum, '');
+  assert.equal(firstPaintOutCat.thread.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.notEqual(firstPaintOutCat.thread.modelDisplayName, 'Gemini Pro');
+  assert.equal(firstPaintOutCat.thread.modelSwitchBaselineGenCount, 1);
 
   await sendThreadMessage({
     threadId: 'thr-r2b-out-catalog',
     workspacePath: repoDir,
     coordinatorId: coordId,
-    message: 'Plain follow-up after expired out-of-catalog MODEL_ALIAS_AUTO switch',
+    message: 'Plain follow-up after expired out-of-catalog MODEL_ALIAS_AUTO switch + getThreadMessages',
   });
   assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
   assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
