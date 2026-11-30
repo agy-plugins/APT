@@ -26,10 +26,12 @@ import {
 import {
   archiveThread,
   assertNotRetiredCoordinator,
+  assertValidConversationIdFormat,
   cancelThread,
   cleanupThreadWorktree,
   CODEX_INSTALL_COMMAND,
   CODEX_LOGIN_COMMAND,
+  createAndRebindCoordinator,
   dispatchThread,
   executeDecisionAction,
   finalizeAuthorizedCoordinatorScope,
@@ -74,7 +76,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 17;
+const SERVER_API_REVISION = 18;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -84,6 +86,7 @@ const SERVER_CAPABILITIES = [
   'decisions',
   'decision_custom_reply',
   'rebind_coordinator',
+  'create_and_rebind_coordinator',
   'coordinator_candidates',
   'review_model',
   'topic_memory',
@@ -576,21 +579,31 @@ registerDualApi('/api/init', handleInit);
 
 async function handleRebindCoordinator(data = {}) {
   try {
+    const newCoordinatorId = assertValidConversationIdFormat(
+      data.newCoordinatorId,
+      'newCoordinatorId',
+    );
     const res = await rebindCoordinator({
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || '',
       projectId: data.projectId || '',
       coordinatorId: data.coordinatorId || '',
       conversationId: data.conversationId || '',
-      newCoordinatorId: data.newCoordinatorId || '',
+      newCoordinatorId,
       title: data.title || '',
       migrateActiveThreads: parseBool(data.migrateActiveThreads, true),
     });
     watchdogScheduler.reconcile();
-    return { ...res, locale: resolveAppLocale(), serverInfo: buildServerInfo() };
+    return {
+      ...res,
+      action: res?.action || 'rebind_coordinator',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   } catch (err) {
     return {
       ok: false,
+      action: 'rebind_coordinator',
       error: err.message,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
@@ -598,6 +611,39 @@ async function handleRebindCoordinator(data = {}) {
   }
 }
 registerDualApi('/api/rebind_coordinator', handleRebindCoordinator);
+
+async function handleCreateAndRebindCoordinator(data = {}) {
+  try {
+    const res = await createAndRebindCoordinator({
+      workspacePath: data.workspacePath || data.workspace || '',
+      scopeKey: data.scopeKey || '',
+      workspaceKey: data.workspaceKey || '',
+      projectId: data.projectId || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      title: data.title || '',
+      migrateActiveThreads: parseBool(data.migrateActiveThreads, true),
+    });
+    watchdogScheduler.reconcile();
+    return {
+      ...res,
+      action: res?.action || 'create_and_rebind_coordinator',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'create_and_rebind_coordinator',
+      error: err.message,
+      ...(err?.code ? { errorCode: err.code } : {}),
+      ...(err?.code === 'in_progress' ? { deduplicated: true, inProgress: true } : {}),
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/create_and_rebind_coordinator', handleCreateAndRebindCoordinator, 'POST');
 
 async function handleCoordinatorCandidates(data = {}) {
   try {

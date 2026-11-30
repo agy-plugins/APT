@@ -392,7 +392,7 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
   vm.runInNewContext(
     `
     ${extractI18nSource(appJsLf)}
-    const EXPECTED_SERVER_API_REVISION = 17;
+    const EXPECTED_SERVER_API_REVISION = 18;
     const API_READ_TIMEOUT_MS = 10000;
     let curLocale = ${JSON.stringify(initialLocale)};
     const L = () => I18N[curLocale] || I18N.en;
@@ -956,8 +956,8 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
   const selfTest = readFileSync(new URL(import.meta.url), 'utf8');
 
   // API revision & capabilities aligned to rev 14
-  assert.match(mainMjs, /const SERVER_API_REVISION = 17;/);
-  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 17;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 18;/);
+  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 18;/);
 
   // Required index.html DOM IDs
   for (const id of [

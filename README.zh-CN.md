@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.0.0-38BDF8?style=flat-square" alt="Version v2.0.0" />
+    <img src="https://img.shields.io/badge/version-v2.0.1-38BDF8?style=flat-square" alt="Version v2.0.1" />
     <img src="https://img.shields.io/badge/dependencies-零依赖%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依赖" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -31,7 +31,7 @@
 | 📥 **待决策一键收口** | 完工自动汇总置顶，支持快捷按钮一键响应或直接输入自定义指令。 |
 | 👀 **内联预览与 / 技能** | 侧栏 1:1 预览与 `/` 补全 Skill，支持中止运行、切模型「下条生效」还原与看门狗巡检。 |
 | 🧠 **分层共享记忆** | 多工程独立 `thr-NNN` 隔离，薄索引配按需专题知识库，支持 `legacy` 一键 AI 智能拆分。 |
-| 🔄 **原子迁移与双装守卫** | 从 v1.x（`project-threads` -> `apt`）跨进程原子无损迁移，提供双装冲突识别、安全升级与漂移重载提示（`#33`）。 |
+| 🔄 **原子迁移与双装守卫** | 从 v1.x（`project-threads` -> `apt`）跨进程原子无损迁移，支持双装冲突识别、切换总控弹窗一键新建总控会话并切换与漂移重载提示（`#33`、`#35`）。 |
 
 ## 核心工作流
 
@@ -66,7 +66,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 2. **原地升级与全新目录升级兼容**：
    - 在已有 `~/.gemini/config/plugins/project-threads` 目录直接 `git pull` 原地升级完全兼容，守卫识别为 `legacy_dir_inplace`，绝不误报红字冲突。
    - 若另外新克隆至 `~/.gemini/config/plugins/apt` 而旧目录并存，看板顶栏、设置页卡片及 MCP 工具响应会自动发出去重冲突提醒，并提供可复制的一键手动清理命令（插件永不自动删除任何目录）。
-3. **存量总控无缝过渡**：迁移前已绑定的老总控会话会在下次对话时一次性收到 `[APT v2.0 Migration Notice]`（提示已更名为 `apt_coordinator`），并在看板线程页展示可「切换总控」或「永久关闭」的过渡引导卡片。
+3. **存量总控无缝过渡**：迁移前已绑定的老总控会话会在下次对话时一次性收到 `[APT v2.0 Migration Notice]`（提示已更名为 `apt_coordinator`），并在看板线程页展示可「切换总控」（弹窗支持一键新建总控会话并切换）或「永久关闭」的过渡引导卡片。
 
 </details>
 
@@ -151,7 +151,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 视图配置（APT）
 │   ├── package.json
-│   ├── main.mjs                            # 本地 API 服务（rev 17）、双装守卫、迁移关闭与 Codex 路由
+│   ├── main.mjs                            # 本地 API 服务（rev 18）、双装守卫、一键换绑与 Codex 路由
 │   ├── index.html                          # Swarm 风格 APT 看板、冲突/迁移引导卡片、设置页与预览抽屉
 │   ├── theme.css                           # --pt-* 独立命名空间样式表（深浅色主题）
 │   └── app.js                              # 实时轮询、斜杠菜单、模型草稿态、双装守卫与迁移引导交互
