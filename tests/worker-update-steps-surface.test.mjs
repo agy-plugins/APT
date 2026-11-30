@@ -1324,11 +1324,11 @@ test('Issue #40 P1/P2 review regressions: initialRunState/duration when empty Cr
   assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
 });
 
-test('Issue #40 static & hygiene invariants: API rev 19, DIRECTIVE_VERSION 19, LF line endings, and zero U+00B7', () => {
+test('Issue #40 static & hygiene invariants: API rev 19, DIRECTIVE_VERSION 20, LF line endings, and zero U+00B7', () => {
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*19\s*;/);
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
 
   for (const rel of [
     'lib/ls-client.mjs',

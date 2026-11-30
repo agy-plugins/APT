@@ -137,6 +137,7 @@ function writeTranscript(appDataDir, convId, steps) {
 
 async function startMockLs(t, { conversations = {}, onGetConversation = null } = {}) {
   const createCalls = [];
+  const sendCalls = [];
   const getCalls = [];
   const updateCalls = [];
   const server = http.createServer((req, res) => {
@@ -195,6 +196,11 @@ async function startMockLs(t, { conversations = {}, onGetConversation = null } =
         res.end(JSON.stringify({ generatorMetadata: [] }));
         return;
       }
+      if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+        sendCalls.push(payload);
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
       res.statusCode = 404;
       res.end('{}');
     });
@@ -209,7 +215,7 @@ async function startMockLs(t, { conversations = {}, onGetConversation = null } =
     server.close(() => r());
     server.unref?.();
   }));
-  return { createCalls, getCalls, updateCalls, conversations };
+  return { createCalls, sendCalls, getCalls, updateCalls, conversations };
 }
 
 function spawnProcAsync(command, args, { cwd, env, input = '', timeoutMs = 15000 } = {}) {
@@ -969,7 +975,9 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
   });
   assert.equal(agyThread.taskId, taskA1.taskKey);
   assert.equal(agyThread.taskLocalId, 'tsk-001');
-  assert.match(ls.createCalls[0].prompt?.[0]?.text || '', /所属任务.*\[tsk-001\].*Implement OAuth Tasks/);
+  const dispatchedPrompt =
+    ls.sendCalls[0]?.items?.[0]?.text || ls.createCalls[0]?.prompt?.[0]?.text || '';
+  assert.match(dispatchedPrompt, /所属任务.*\[tsk-001\].*Implement OAuth Tasks/);
 
   const ungroupedThread = await dispatchThread({
     workspacePath: repoA,
