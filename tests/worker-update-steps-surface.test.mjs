@@ -2199,6 +2199,357 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
   assert.equal(specWithoutPlannerViolations.length, 0);
 });
 
+test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, saveRegistry guard, and MODEL_ALIAS_AUTO expiration safety', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-p1-r2-');
+  const repoDir = join(tempRoot, 'repo-p1-r2');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-p1-r2';
+
+  let includeAutoInCatalog = true;
+  const idleConversations = new Set([
+    'conv-r2a-openai',
+    'conv-r2a-custom',
+    'conv-r2a-corrupt',
+    'conv-r2b-in-catalog',
+    'conv-r2b-out-catalog',
+  ]);
+
+  const ls = await startMockLs(t, {
+    onGetModelConfig: (req, res) => {
+      const clientModelConfigs = [
+        ...SAMPLE_CATALOG.clientModelConfigs,
+        ...(includeAutoInCatalog
+          ? [{ label: 'Auto', modelOrAlias: { alias: 'MODEL_ALIAS_AUTO' } }]
+          : []),
+      ];
+      res.end(
+        JSON.stringify({
+          ...SAMPLE_CATALOG,
+          clientModelConfigs,
+        }),
+      );
+    },
+    onGetConversation: (req, res, payload) => {
+      const isIdle = idleConversations.has(payload.conversationId);
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: payload.conversationId,
+            metadata: { projectId: 'proj-surf-1' },
+            state: { runState: isIdle ? 'RUN_STATE_IDLE' : 'RUN_STATE_RUNNING' },
+          },
+        }),
+      );
+    },
+  });
+
+  const baseReg = loadRegistry({ bypassCache: true });
+  baseReg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: coordId,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] P1-R2',
+  };
+  baseReg.threads['thr-r2a-openai'] = {
+    threadId: 'thr-r2a-openai',
+    localId: 'thr-070',
+    displayId: 'thr-070',
+    conversationId: 'conv-r2a-openai',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'gemini-4-hydrogen-xhigh',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  baseReg.threads['thr-r2a-custom'] = {
+    threadId: 'thr-r2a-custom',
+    localId: 'thr-071',
+    displayId: 'thr-071',
+    conversationId: 'conv-r2a-custom',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'MODEL_PLACEHOLDER_M319',
+    resolvedModel: 'MODEL_PLACEHOLDER_M319',
+    modelDisplayName: 'Gemini 3.8 Flash (Medium)',
+    modelEnum: 'MODEL_PLACEHOLDER_M319',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  baseReg.threads['thr-r2a-corrupt'] = {
+    threadId: 'thr-r2a-corrupt',
+    localId: 'thr-072',
+    displayId: 'thr-072',
+    conversationId: 'conv-r2a-corrupt',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'MODEL_PLACEHOLDER_M319',
+    resolvedModel: 'MODEL_PLACEHOLDER_M319',
+    modelDisplayName: 'Custom Alpha',
+    modelEnum: 'MODEL_PLACEHOLDER_M319',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  baseReg.threads['thr-r2b-in-catalog'] = {
+    threadId: 'thr-r2b-in-catalog',
+    localId: 'thr-073',
+    displayId: 'thr-073',
+    conversationId: 'conv-r2b-in-catalog',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'gemini-4-hydrogen-xhigh',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  baseReg.threads['thr-r2b-out-catalog'] = {
+    threadId: 'thr-r2b-out-catalog',
+    localId: 'thr-074',
+    displayId: 'thr-074',
+    conversationId: 'conv-r2b-out-catalog',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'gemini-4-hydrogen-xhigh',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  saveRegistry(baseReg);
+
+  // [P1-R2a] 1. saveRegistry() must NEVER resurrect stale diskT.resolvedModel / modelEnum when modelDisplayName diverged
+  const clearedReg = loadRegistry({ bypassCache: true });
+  clearedReg.threads['thr-r2a-openai'].modelDisplayName = 'OpenAI o3-pro';
+  clearedReg.threads['thr-r2a-openai'].resolvedModel = '';
+  clearedReg.threads['thr-r2a-openai'].modelEnum = '';
+  saveRegistry(clearedReg);
+  const afterSaveR2a = loadRegistry({ bypassCache: true }).threads['thr-r2a-openai'];
+  assert.equal(afterSaveR2a.modelDisplayName, 'OpenAI o3-pro');
+  assert.equal(afterSaveR2a.resolvedModel, '');
+  assert.equal(afterSaveR2a.modelEnum, '');
+
+  // Restore initial state and verify syncThreads() native displayName-only switch clears both resolvedModel and modelEnum
+  saveRegistry(baseReg);
+  ls.genMetaByCascade.set('conv-r2a-openai', [
+    {
+      stepIndices: [1],
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M528',
+        responseModel: 'gemini-4-hydrogen-xhigh',
+        modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+      },
+    },
+    {
+      stepIndices: [2],
+      chatModel: {
+        model: '',
+        responseModel: '',
+        modelDisplayName: 'OpenAI o3-pro',
+      },
+    },
+  ]);
+  ls.genMetaByCascade.set('conv-r2a-custom', [
+    {
+      stepIndices: [1],
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M319',
+        responseModel: '',
+        modelDisplayName: 'Gemini 3.8 Flash (Medium)',
+      },
+    },
+    {
+      stepIndices: [2],
+      chatModel: {
+        model: '',
+        responseModel: '',
+        modelDisplayName: 'Custom Alpha',
+      },
+    },
+  ]);
+
+  await syncThreads({ workspacePath: repoDir, forceLsCheck: true });
+
+  const afterSyncOpenAi = loadRegistry({ bypassCache: true }).threads['thr-r2a-openai'];
+  assert.equal(afterSyncOpenAi.modelDisplayName, 'OpenAI o3-pro');
+  assert.equal(afterSyncOpenAi.resolvedModel, '');
+  assert.equal(afterSyncOpenAi.modelEnum, '');
+
+  const afterSyncCustom = loadRegistry({ bypassCache: true }).threads['thr-r2a-custom'];
+  assert.equal(afterSyncCustom.modelDisplayName, 'Custom Alpha');
+  assert.equal(afterSyncCustom.resolvedModel, '');
+  assert.equal(afterSyncCustom.modelEnum, '');
+
+  // Follow-ups after both native switches must omit customAgentSpec & cascadeConfig (no fallback to Hydrogen / M319)
+  await sendThreadMessage({
+    threadId: 'thr-r2a-openai',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up after OpenAI o3-pro displayName-only switch',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  await sendThreadMessage({
+    threadId: 'thr-r2a-custom',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up after Custom Alpha displayName-only switch',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // Even when a persisted record directly has conflicting placeholder resolvedModel alongside Custom Alpha displayName, displayName wins
+  await sendThreadMessage({
+    threadId: 'thr-r2a-corrupt',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up on conflicting displayName Custom Alpha vs M319',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // [P1-R2b] 2a. In-catalog alias switch ('Auto' -> MODEL_ALIAS_AUTO), grace expiration in syncThreads(), and follow-up non-rollback
+  includeAutoInCatalog = true;
+  resetModelConfigCache();
+  ls.genMetaByCascade.set('conv-r2b-in-catalog', [
+    {
+      stepIndices: [1],
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M528',
+        responseModel: 'gemini-4-hydrogen-xhigh',
+        modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+      },
+    },
+  ]);
+
+  const inCatSwitch = await sendThreadMessage({
+    threadId: 'thr-r2b-in-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Switch in-catalog to MODEL_ALIAS_AUTO',
+    model: 'MODEL_ALIAS_AUTO',
+  });
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig?.plannerConfig?.requestedModel?.alias, 'MODEL_ALIAS_AUTO');
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(inCatSwitch.thread.resolvedModel, '');
+  assert.equal(inCatSwitch.thread.modelEnum, '');
+  assert.equal(inCatSwitch.thread.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.equal(inCatSwitch.thread.modelDisplayName, 'Auto');
+  assert.notEqual(inCatSwitch.thread.modelDisplayName, 'Gemini Pro');
+  assert.equal(inCatSwitch.thread.pendingModelSwitch?.modelAlias, 'MODEL_ALIAS_AUTO');
+
+  // Also test composer-style modelOrAlias-only alias switch (in-catalog) -> identical non-polluting fields
+  const composerAliasSwitch = await sendThreadMessage({
+    threadId: 'thr-r2b-in-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Switch via modelOrAlias object',
+    modelOrAlias: { alias: 'MODEL_ALIAS_AUTO' },
+  });
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig?.plannerConfig?.requestedModel?.alias, 'MODEL_ALIAS_AUTO');
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(composerAliasSwitch.thread.resolvedModel, '');
+  assert.equal(composerAliasSwitch.thread.modelEnum, '');
+  assert.equal(composerAliasSwitch.thread.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.equal(composerAliasSwitch.thread.modelDisplayName, 'Auto');
+
+  // Age pendingModelSwitch past THREAD_PENDING_MODEL_IDLE_GRACE_MS (15s) while LS has RUN_STATE_IDLE and only Turn-1 metadata
+  const r2bInAged = loadRegistry({ bypassCache: true });
+  r2bInAged.threads['thr-r2b-in-catalog'].pendingModelSwitch.requestedAt = new Date(Date.now() - 25_000).toISOString();
+  saveRegistry(r2bInAged);
+
+  await syncThreads({ workspacePath: repoDir, forceLsCheck: true });
+  const afterExpireInCat = loadRegistry({ bypassCache: true }).threads['thr-r2b-in-catalog'];
+  assert.equal(afterExpireInCat.pendingModelSwitch, undefined);
+  assert.equal(afterExpireInCat.resolvedModel, '');
+  assert.equal(afterExpireInCat.modelEnum, '');
+  assert.equal(afterExpireInCat.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.notEqual(afterExpireInCat.modelDisplayName, 'Gemini Pro');
+
+  await sendThreadMessage({
+    threadId: 'thr-r2b-in-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Plain follow-up after expired Auto switch',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // [P1-R2b] 2b. Out-of-catalog MODEL_ALIAS_AUTO switch, grace expiration in syncThreads(), and follow-up non-rollback
+  includeAutoInCatalog = false;
+  resetModelConfigCache();
+  ls.genMetaByCascade.set('conv-r2b-out-catalog', [
+    {
+      stepIndices: [1],
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M528',
+        responseModel: 'gemini-4-hydrogen-xhigh',
+        modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+      },
+    },
+  ]);
+
+  const outCatSwitch = await sendThreadMessage({
+    threadId: 'thr-r2b-out-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Switch out-of-catalog to MODEL_ALIAS_AUTO',
+    model: 'MODEL_ALIAS_AUTO',
+  });
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig?.plannerConfig?.requestedModel?.alias, 'MODEL_ALIAS_AUTO');
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(outCatSwitch.thread.resolvedModel, '');
+  assert.equal(outCatSwitch.thread.modelEnum, '');
+  assert.equal(outCatSwitch.thread.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.notEqual(outCatSwitch.thread.modelDisplayName, 'Gemini Pro');
+  assert.equal(outCatSwitch.thread.pendingModelSwitch?.modelAlias, 'MODEL_ALIAS_AUTO');
+
+  const r2bOutAged = loadRegistry({ bypassCache: true });
+  r2bOutAged.threads['thr-r2b-out-catalog'].pendingModelSwitch.requestedAt = new Date(Date.now() - 25_000).toISOString();
+  saveRegistry(r2bOutAged);
+
+  await syncThreads({ workspacePath: repoDir, forceLsCheck: true });
+  const afterExpireOutCat = loadRegistry({ bypassCache: true }).threads['thr-r2b-out-catalog'];
+  assert.equal(afterExpireOutCat.pendingModelSwitch, undefined);
+  assert.equal(afterExpireOutCat.resolvedModel, '');
+  assert.equal(afterExpireOutCat.modelEnum, '');
+  assert.equal(afterExpireOutCat.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.notEqual(afterExpireOutCat.modelDisplayName, 'Gemini Pro');
+
+  await sendThreadMessage({
+    threadId: 'thr-r2b-out-catalog',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Plain follow-up after expired out-of-catalog MODEL_ALIAS_AUTO switch',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+});
+
 test('Issue #40 static & hygiene invariants: API rev 20, DIRECTIVE_VERSION 20, LF line endings, and zero U+00B7', () => {
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
