@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import {
   isCustomAgentSpecRejectionError,
   isEmptyPromptRejectionError,
   isExplicitEmptyPromptRejectionError,
+  isModelRejectionError,
   resetLsEndpointCache,
   resetModelConfigCache,
   sendUserCascadeMessage,
@@ -138,6 +139,7 @@ function startMockLs(t, handlers = {}) {
   const createRequests = [];
   const sendRequests = [];
   const deleteRequests = [];
+  const updateRequests = [];
   const genMetaByCascade = handlers.generatorMetadataByCascade || new Map();
 
   const server = http.createServer((req, res) => {
@@ -194,11 +196,20 @@ function startMockLs(t, handlers = {}) {
 
       if (req.url === '/product.v1.ConversationService/DeleteConversation') {
         deleteRequests.push(payload);
+        if (typeof handlers.onDeleteConversation === 'function') {
+          handlers.onDeleteConversation(req, res, payload);
+          return;
+        }
         res.end(JSON.stringify({}));
         return;
       }
 
       if (req.url === '/product.v1.ConversationService/UpdateConversation') {
+        updateRequests.push(payload);
+        if (typeof handlers.onUpdateConversation === 'function') {
+          handlers.onUpdateConversation(req, res, payload);
+          return;
+        }
         res.end(JSON.stringify({}));
         return;
       }
@@ -238,6 +249,7 @@ function startMockLs(t, handlers = {}) {
         createRequests,
         sendRequests,
         deleteRequests,
+        updateRequests,
         genMetaByCascade,
       });
     });
@@ -294,8 +306,10 @@ test('Issue #40 unit: WORKER_UPDATE_STEPS_AGENT_SPEC, buildSendUserCascadeMessag
     'SendUserCascadeMessage failed (HTTP 400): unknown field "customAgentSpec"',
     'SendUserCascadeMessage failed (HTTP 400): jsonpb: cannot find field "builtinAgent"',
     'SendUserCascadeMessage failed (HTTP 500): proto: cannot unmarshal customAgentSpec',
+    'SendUserCascadeMessage failed (HTTP 500): jsonpb: unknown field "customAgentSpec"',
     'SendUserCascadeMessage failed (HTTP 400): invalid_argument',
     'SendUserCascadeMessage failed (HTTP 400): {"code":"invalid_argument","message":"invalid_argument"}',
+    'SendUserCascadeMessage failed (HTTP 400): {"code":"invalid_argument","message":"bad cascade option"}',
     'SendUserCascadeMessage failed (HTTP 400): invalid argument in request',
     'SendUserCascadeMessage failed (HTTP 422): schema validation failed',
     'SendUserCascadeMessage failed (HTTP 501): unimplemented',
@@ -304,13 +318,21 @@ test('Issue #40 unit: WORKER_UPDATE_STEPS_AGENT_SPEC, buildSendUserCascadeMessag
     assert.equal(isCustomAgentSpecRejectionError(new Error(msg)), true, `expected retryable: ${msg}`);
   }
 
-  // Timeouts, sockets, auth, 502/503/504, 404, generic 500, and non-spec entity errors -> NEVER retry
+  // Timeouts, aborts, sockets, auth, 502/503/504, 404, runtime HTTP 500, and model/non-spec entity errors -> NEVER retry
   assert.equal(
     isCustomAgentSpecRejectionError(Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' })),
     false,
   );
   assert.equal(
     isCustomAgentSpecRejectionError(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })),
+    false,
+  );
+  assert.equal(
+    isCustomAgentSpecRejectionError(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })),
+    false,
+  );
+  assert.equal(
+    isCustomAgentSpecRejectionError(Object.assign(new Error('Aborted'), { code: 'ABORT_ERR' })),
     false,
   );
   for (const msg of [
@@ -320,22 +342,56 @@ test('Issue #40 unit: WORKER_UPDATE_STEPS_AGENT_SPEC, buildSendUserCascadeMessag
     'SendUserCascadeMessage failed (HTTP 404): 404 page not found',
     'SendUserCascadeMessage failed (HTTP 404): cascade not found',
     'SendUserCascadeMessage failed (HTTP 500): cascade dispatch failed',
+    'SendUserCascadeMessage failed (HTTP 500): failed to load MCP tool schema',
+    'SendUserCascadeMessage failed (HTTP 500): failed to unmarshal model response',
+    'SendUserCascadeMessage failed (HTTP 500): defaultAgent execution error',
+    'SendUserCascadeMessage failed (HTTP 500): {"code":"internal","message":"failed to load MCP tool schema"}',
+    'SendUserCascadeMessage failed (HTTP 500): {"code":"internal","message":"failed to unmarshal model response"}',
+    'SendUserCascadeMessage failed (HTTP 500): {"code":"internal","message":"defaultAgent execution error"}',
+    'SendUserCascadeMessage failed (HTTP 504): {"code":"deadline_exceeded","message":"deadline_exceeded"}',
+    'SendUserCascadeMessage failed (HTTP 499): {"code":"canceled","message":"canceled"}',
+    'SendUserCascadeMessage failed (HTTP 499): {"code":"cancelled","message":"cancelled"}',
+    'SendUserCascadeMessage failed (HTTP 409): {"code":"aborted","message":"aborted"}',
+    'SendUserCascadeMessage failed (HTTP 503): {"code":"unavailable","message":"unavailable"}',
+    'SendUserCascadeMessage failed (HTTP 429): {"code":"resource_exhausted","message":"resource_exhausted"}',
     'SendUserCascadeMessage failed (HTTP 502): bad gateway',
     'SendUserCascadeMessage failed (HTTP 503): service unavailable',
     'SendUserCascadeMessage failed (HTTP 400): failed_precondition: cascade already idle',
     'SendUserCascadeMessage failed (HTTP 400): {"code":"invalid_argument","message":"unknown model"}',
+    'SendUserCascadeMessage failed (HTTP 400): {"code":"invalid_argument","message":"unrecognized enum MODEL_X for planModel"}',
+    'SendUserCascadeMessage failed (HTTP 400): {"code":"invalid_argument","message":"model gemini-x is not supported"}',
     'SendUserCascadeMessage failed (HTTP 400): cascadeId is required',
   ]) {
     assert.equal(isCustomAgentSpecRejectionError(new Error(msg)), false, `must NOT retry: ${msg}`);
   }
 
-  // Empty prompt classifiers
+  // Empty prompt & model classifiers (no Connect JSON cross-field pollution or word-boundary leaks)
   assert.equal(isExplicitEmptyPromptRejectionError(new Error('HTTP 400: prompt is required')), true);
+  assert.equal(
+    isExplicitEmptyPromptRejectionError(
+      new Error('CreateConversation failed (HTTP 400): {"code":"invalid_argument","message":"prompt must be non-empty enumerated item"}'),
+    ),
+    true,
+  );
   assert.equal(isExplicitEmptyPromptRejectionError(new Error('HTTP 400: invalid_argument')), false);
   assert.equal(isEmptyPromptRejectionError(new Error('HTTP 400: invalid_argument')), true);
+  assert.equal(
+    isEmptyPromptRejectionError(
+      new Error('CreateConversation failed (HTTP 400): {"code":"invalid_argument","message":"prompt must be non-empty enumerated item"}'),
+    ),
+    true,
+  );
   assert.equal(isEmptyPromptRejectionError(new Error('HTTP 400: invalid model')), false);
   assert.equal(isEmptyPromptRejectionError(new Error('HTTP 400: project not found')), false);
   assert.equal(isEmptyPromptRejectionError(new Error('HTTP 401: unauthenticated')), false);
+  assert.equal(
+    isModelRejectionError(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+    false,
+  );
+  assert.equal(
+    isModelRejectionError(new Error('CreateConversation failed (HTTP 504): {"code":"deadline_exceeded","message":"deadline_exceeded"}')),
+    false,
+  );
 });
 
 test('Issue #40 initial dispatch & follow-up: CreateConversation(promptText:"") + SendUserCascadeMessage(AGENT_SURFACE_CLI) preserves all model modes', async (t) => {
@@ -520,6 +576,10 @@ test('Issue #40 scope red line: Coordinator callbacks, decisions, batch archive,
   const agentLog = join(tempRoot, 'agentapi-coord.jsonl');
   process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentLog);
 
+  const baseMs = Date.now();
+  const staleMs = baseMs - 25 * 60_000;
+  const staleIso = new Date(staleMs).toISOString();
+
   const ls = await startMockLs(t, {
     onGetConversation: (req, res, payload) => {
       const isRunningWorker =
@@ -532,7 +592,7 @@ test('Issue #40 scope red line: Coordinator callbacks, decisions, batch archive,
             metadata: { projectId: 'proj-surf-1' },
             state: {
               runState: isRunningWorker ? 'RUN_STATE_RUNNING' : 'RUN_STATE_IDLE',
-              updateTime: new Date(Date.now() - 25 * 60_000).toISOString(),
+              updateTime: staleIso,
             },
           },
         }),
@@ -565,8 +625,8 @@ test('Issue #40 scope red line: Coordinator callbacks, decisions, batch archive,
     runState: 'RUN_STATE_IDLE',
     bucket: 'idle',
     archived: false,
-    createdAt: new Date(Date.now() - 25 * 60_000).toISOString(),
-    updatedAt: new Date(Date.now() - 25 * 60_000).toISOString(),
+    createdAt: staleIso,
+    updatedAt: staleIso,
   };
   saveRegistry(reg);
 
@@ -579,14 +639,14 @@ test('Issue #40 scope red line: Coordinator callbacks, decisions, batch archive,
         step_index: 0,
         type: 'USER_INPUT',
         status: 'DONE',
-        created_at: '2026-11-30T10:00:00Z',
+        created_at: staleIso,
         content: 'Check repo',
       }),
       JSON.stringify({
         step_index: 1,
         type: 'PLANNER_RESPONSE',
         status: 'DONE',
-        created_at: '2026-11-30T10:01:00Z',
+        created_at: new Date(staleMs + 60_000).toISOString(),
         content: '### 线程总结\n- 检查完成',
       }),
     ].join('\n'),
@@ -652,21 +712,19 @@ test('Issue #40 scope red line: Coordinator callbacks, decisions, batch archive,
   assert.equal(batchRes.ok, true);
   assert.equal(ls.sendRequests.length, 0);
 
-  // 4. Watchdog patrol alert to Coordinator -> delivers via agentapi, zero SendUserCascadeMessage
-  const staleIso = new Date(Date.now() - 25 * 60_000).toISOString();
+  // 4. Watchdog patrol alert to Coordinator -> delivers via agentapi with deterministic virtual clock, zero SendUserCascadeMessage
   const txStaleDir = join(appDataDir, 'brain', 'conv-worker-guard-3', '.system_generated', 'logs');
   mkdirSync(txStaleDir, { recursive: true });
-  writeFileSync(
-    join(txStaleDir, 'transcript.jsonl'),
-    JSON.stringify({
-      step_index: 0,
-      type: 'USER_INPUT',
-      status: 'DONE',
-      created_at: staleIso,
-      content: 'Stalled worker task',
-    }),
-    'utf8',
-  );
+  const txStalePath = join(txStaleDir, 'transcript.jsonl');
+  const txStaleBody = JSON.stringify({
+    step_index: 0,
+    type: 'USER_INPUT',
+    status: 'DONE',
+    created_at: staleIso,
+    content: 'Stalled worker task',
+  });
+  writeFileSync(txStalePath, txStaleBody, 'utf8');
+  utimesSync(txStalePath, new Date(staleMs), new Date(staleMs));
   const reg3 = loadRegistry({ bypassCache: true });
   reg3.threads['thr-coord-guard-3'] = {
     threadId: 'thr-coord-guard-3',
@@ -692,7 +750,12 @@ test('Issue #40 scope red line: Coordinator callbacks, decisions, batch archive,
     workspaceKey: scopeKey,
     coordinatorId: coordId,
     deps: {
-      now: () => Date.now() + 25 * 60_000,
+      now: () => baseMs,
+      statTranscript: () => ({
+        exists: true,
+        size: Buffer.byteLength(txStaleBody, 'utf8'),
+        mtimeMs: staleMs,
+      }),
     },
   });
   assert.equal(wdRes.ok, true);
@@ -997,6 +1060,268 @@ test('Issue #40 CreateConversation(promptText:"") rejection safely falls back to
     execFileSync('git', ['branch', '--list', 'thread/*'], { cwd: repoDir, encoding: 'utf8' }).trim(),
     '',
   );
+});
+
+test('Issue #40 P1/P2 review regressions: initialRunState/duration when empty CreateConversation returns IDLE, pure-slug & catalog-timeout requestedModel, runtime HTTP 500/model/abort no-retry, deleteConversation archive fallback, and Connect JSON non-pollution', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-surface-p1p2-');
+  const repoDir = join(tempRoot, 'repo-p1p2');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-p1p2';
+
+  let catalogFailFirst = false;
+  let catalogHits = 0;
+  let onCatalogFetch = null;
+  let createReturnsIdle = false;
+  let createEmptyPromptMode = '';
+  let sendBehavior = 'ok';
+  let deleteFails = false;
+  let timeoutHoldRes = null;
+
+  const ls = await startMockLs(t, {
+    onGetModelConfig: (req, res) => {
+      catalogHits++;
+      if (typeof onCatalogFetch === 'function') {
+        onCatalogFetch();
+      }
+      if (catalogFailFirst && catalogHits === 1) {
+        res.statusCode = 503;
+        res.end(JSON.stringify({ message: 'temporary catalog timeout' }));
+        return;
+      }
+      res.end(JSON.stringify(SAMPLE_CATALOG));
+    },
+    onCreateConversation: (req, res, payload, seq) => {
+      if (createEmptyPromptMode === 'non_empty_enum_item' && (!payload.prompt || !payload.prompt.length)) {
+        res.statusCode = 400;
+        res.end(
+          JSON.stringify({
+            code: 'invalid_argument',
+            message: 'prompt must be non-empty enumerated item',
+          }),
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: `conv-p1p2-${seq}`,
+            state: { runState: createReturnsIdle ? 'RUN_STATE_IDLE' : 'RUN_STATE_RUNNING' },
+          },
+        }),
+      );
+    },
+    onSendUserCascadeMessage: (req, res, payload) => {
+      if (sendBehavior === 'http_500_mcp_schema') {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ code: 'internal', message: 'failed to load MCP tool schema' }));
+        return;
+      }
+      if (sendBehavior === 'http_500_default_agent') {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ message: 'defaultAgent execution error' }));
+        return;
+      }
+      if (sendBehavior === 'http_400_plan_model_enum') {
+        res.statusCode = 400;
+        res.end(
+          JSON.stringify({
+            code: 'invalid_argument',
+            message: 'unrecognized enum MODEL_X for planModel',
+          }),
+        );
+        return;
+      }
+      if (sendBehavior === 'http_400_bad_cascade_option' && payload.customAgentSpec) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ code: 'invalid_argument', message: 'bad cascade option' }));
+        return;
+      }
+      if (sendBehavior === 'http_504_deadline_exceeded') {
+        res.statusCode = 504;
+        res.end(JSON.stringify({ code: 'deadline_exceeded', message: 'deadline_exceeded' }));
+        return;
+      }
+      if (sendBehavior === 'http_499_canceled') {
+        res.statusCode = 499;
+        res.end(JSON.stringify({ code: 'canceled', message: 'canceled' }));
+        return;
+      }
+      if (sendBehavior === 'hang_for_abort') {
+        timeoutHoldRes = res;
+        return;
+      }
+      res.end(JSON.stringify({ queued: true }));
+    },
+    onDeleteConversation: (req, res) => {
+      if (deleteFails) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ message: 'delete unavailable' }));
+        return;
+      }
+      res.end(JSON.stringify({}));
+    },
+  });
+  t.after(() => {
+    try {
+      timeoutHoldRes?.end?.();
+    } catch {
+      // Ignore cleanup
+    }
+  });
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: coordId,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] P1P2',
+  };
+  saveRegistry(reg);
+
+  // 1. [P1-3] Empty CreateConversation returning RUN_STATE_IDLE still initializes initialRunState=RUN_STATE_RUNNING & active turn 1 duration
+  createReturnsIdle = true;
+  const thrIdleInit = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'IDLE empty create duration check',
+    taskPrompt: 'Ensure duration starts turn 1 even when empty CreateConversation returns IDLE.',
+    model: 'pro',
+    createWorktree: false,
+  });
+  assert.equal(thrIdleInit.runState, 'RUN_STATE_RUNNING');
+  assert.ok(thrIdleInit.duration?.activeRunStartedAt > 0, 'duration.activeRunStartedAt must be initialized (> 0)');
+  assert.equal(thrIdleInit.duration?.turns, 1, 'duration.turns must equal 1 on initial dispatch');
+  createReturnsIdle = false;
+
+  // 2. [P2-1] Pure-slug accepted directly by CreateConversation (no fallback) STILL sends requestedModel on SendUserCascadeMessage
+  const thrPureDirect = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Pure slug direct acceptance',
+    taskPrompt: 'Check requestedModel preserved without CreateConversation fallback.',
+    model: 'OpenAI/o3-pro',
+    createWorktree: false,
+  });
+  assert.equal(thrPureDirect.model, 'OpenAI/o3-pro');
+  assert.deepEqual(ls.sendRequests.at(-1).cascadeConfig, {
+    plannerConfig: {
+      requestedModel: { model: 'OpenAI/o3-pro' },
+    },
+  });
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+
+  // 3. [P2-1] Catalog failure during dispatchThread still passes concrete model slug into SendUserCascadeMessage
+  resetModelConfigCache();
+  catalogFailFirst = true;
+  catalogHits = 0;
+  await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Catalog fail first dispatch',
+    taskPrompt: 'Ensure model is still passed on initial SendUserCascadeMessage.',
+    model: 'gemini-4-hydrogen-xhigh',
+    createWorktree: false,
+  });
+  assert.deepEqual(ls.sendRequests.at(-1).cascadeConfig, {
+    plannerConfig: {
+      requestedModel: { model: 'gemini-4-hydrogen-xhigh' },
+    },
+  });
+  catalogFailFirst = false;
+
+  // 4. [P1-1 & P1-2] Runtime HTTP 500, planModel enum, and Connect deadline_exceeded/canceled NEVER retry; bad cascade option allows fail-open; delete failure triggers archive fallback [P2-2]
+  for (const mode of [
+    'http_500_mcp_schema',
+    'http_500_default_agent',
+    'http_400_plan_model_enum',
+    'http_504_deadline_exceeded',
+    'http_499_canceled',
+  ]) {
+    sendBehavior = mode;
+    const beforeSendCount = ls.sendRequests.length;
+    ls.deleteRequests.length = 0;
+    ls.updateRequests.length = 0;
+    deleteFails = mode === 'http_500_mcp_schema';
+    await assert.rejects(
+      () =>
+        dispatchThread({
+          workspacePath: repoDir,
+          coordinatorId: coordId,
+          title: `No retry ${mode}`,
+          taskPrompt: 'Must fail after 1 attempt without double send.',
+          model: 'gemini-4-hydrogen-xhigh',
+          createWorktree: false,
+        }),
+    );
+    assert.equal(ls.sendRequests.length, beforeSendCount + 1, `${mode} must execute strictly 1 SendUserCascadeMessage`);
+    assert.equal(ls.deleteRequests.length, 1);
+    if (deleteFails) {
+      assert.equal(
+        ls.updateRequests.some((u) => u.annotations?.archived === true),
+        true,
+        'When DeleteConversation fails, UpdateConversation({ archived: true }) fallback must run',
+      );
+    }
+    deleteFails = false;
+  }
+
+  // "bad cascade option" with code=invalid_argument -> strips customAgentSpec and succeeds on retry
+  sendBehavior = 'http_400_bad_cascade_option';
+  const beforeBadCascade = ls.sendRequests.length;
+  const thrBadOpt = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Bad cascade option fail-open',
+    taskPrompt: 'Verify Connect JSON envelope does not block fail-open retry.',
+    model: 'gemini-4-hydrogen-xhigh',
+    createWorktree: false,
+  });
+  assert.ok(thrBadOpt.threadId);
+  assert.equal(ls.sendRequests.length, beforeBadCascade + 2);
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+
+  // 5. [P1-2 & P2-3] Connect JSON {"code":"invalid_argument","message":"prompt must be non-empty enumerated item"} preserves concrete model on empty-prompt fallback
+  sendBehavior = 'ok';
+  createEmptyPromptMode = 'non_empty_enum_item';
+  const beforeEnumItem = ls.createRequests.length;
+  const beforeSendsEnumItem = ls.sendRequests.length;
+  const thrEnumItem = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Prompt non-empty enumerated item fallback',
+    taskPrompt: 'Verify enumerated does not trigger model fallback.',
+    model: 'gemini-4-hydrogen-xhigh',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.length, beforeEnumItem + 2);
+  assert.equal(ls.createRequests.at(-1).model, 'gemini-4-hydrogen-xhigh');
+  assert.equal(ls.sendRequests.length, beforeSendsEnumItem, 'Fallback CreateConversation with prompt must not send duplicate SendUserCascadeMessage');
+  assert.equal(thrEnumItem.model, 'gemini-4-hydrogen-xhigh');
+
+  // 6. [P2-2] sendThreadMessage reads fresh registry after async steps so concurrent coordinator binding is never injected with CLI surface
+  createEmptyPromptMode = '';
+  resetModelConfigCache();
+  onCatalogFetch = () => {
+    const r = loadRegistry({ bypassCache: true });
+    r.coordinators[scopeKey].retiredCoordinatorIds = [
+      ...(r.coordinators[scopeKey].retiredCoordinatorIds || []),
+      thrIdleInit.conversationId,
+    ];
+    saveRegistry(r);
+  };
+  await sendThreadMessage({
+    threadId: thrIdleInit.threadId,
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Check fresh registry guard during async model resolution',
+    model: 'gemini-4-neon-low',
+  });
+  onCatalogFetch = null;
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
 });
 
 test('Issue #40 static & hygiene invariants: API rev 19, DIRECTIVE_VERSION 19, LF line endings, and zero U+00B7', () => {
