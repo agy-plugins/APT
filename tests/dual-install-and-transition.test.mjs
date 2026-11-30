@@ -449,10 +449,10 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
 
   assert.match(run1.stderr, /WARNING: Duplicate APT/);
   const { sBefore, setRes, dismissRes, sAfter } = run1.parsed;
-  assert.equal(sBefore.serverInfo.apiRevision, 18);
+  assert.equal(sBefore.serverInfo.apiRevision, 19);
   assert.equal(sBefore.serverInfo.capabilities.includes('dual_install_guard'), true);
   assert.equal(sBefore.serverInfo.capabilities.includes('migration_transition_notice'), true);
-  assert.equal(sBefore.serverInfo.capabilities.length, 24);
+  assert.equal(sBefore.serverInfo.capabilities.length, 25);
   assert.equal(sBefore.serverInfo.installGuard.status, 'dual_install');
   assert.equal(sBefore.serverInfo.installGuard.severity, 'critical');
   assert.equal(setRes.serverInfo.installGuard.status, 'dual_install');
@@ -852,10 +852,11 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(appJs.includes('\u00b7'), false);
   assert.equal(/execFileSync/.test(mainMjs), false);
 
-  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (28 files)
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 28);
+  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (29 files)
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 29);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/install-guard.mjs'));
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/codex-external-archives.mjs'));
   const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
   const sidecarPkg = JSON.parse(readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'package.json'), 'utf8'));
   const mcpServerMjs = readFileSync(join(REPO_ROOT, 'mcp', 'server.mjs'), 'utf8');

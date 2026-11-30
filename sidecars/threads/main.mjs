@@ -24,6 +24,7 @@ import {
   triggerWatchdogPatrol,
 } from '../../lib/watchdog.mjs';
 import {
+  archiveExternalCodexSessions,
   archiveThread,
   assertNotRetiredCoordinator,
   assertValidConversationIdFormat,
@@ -61,6 +62,7 @@ import {
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
+  unarchiveExternalCodexSessions,
   updateProjectMemory,
 } from '../../lib/store.mjs';
 
@@ -76,7 +78,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 18;
+const SERVER_API_REVISION = 19;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -100,6 +102,7 @@ const SERVER_CAPABILITIES = [
   'batch_archive_worktrees',
   'codex_engine',
   'external_codex_sessions',
+  'external_codex_archive',
   'dual_install_guard',
   'migration_transition_notice',
 ];
@@ -1114,11 +1117,15 @@ async function handleExternalCodexSessions(data = {}) {
   try {
     const res = listExternalCodexSessions({
       workspacePath: data.workspacePath || data.workspace || '',
-      workspaceKey: data.workspaceKey || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || '',
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
       refresh: parseBool(data.refresh, false),
+      view: data.view || 'active',
+      includeArchived: parseBool(data.includeArchived, false),
+      ...(data.limit !== undefined && data.limit !== '' ? { limit: data.limit } : {}),
+      ...(data.offset !== undefined && data.offset !== '' ? { offset: data.offset } : {}),
     });
     return {
       ...res,
@@ -1131,6 +1138,9 @@ async function handleExternalCodexSessions(data = {}) {
       statusCode: 500,
       error: err?.message || 'Failed to discover external Codex sessions.',
       sessions: [],
+      activeCount: 0,
+      archivedCount: 0,
+      totalCount: 0,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
@@ -1142,8 +1152,9 @@ async function handleExternalCodexSessionDetail(data = {}) {
   try {
     const res = getExternalCodexSessionDetail({
       sessionId: data.sessionId || '',
+      clientStamp: data.stamp || data.clientStamp || '',
       workspacePath: data.workspacePath || data.workspace || '',
-      workspaceKey: data.workspaceKey || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || '',
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
@@ -1164,6 +1175,72 @@ async function handleExternalCodexSessionDetail(data = {}) {
   }
 }
 app.api('/api/external_codex_session_detail', handleExternalCodexSessionDetail, 'GET');
+
+async function handleExternalCodexArchive(data = {}) {
+  try {
+    const res = archiveExternalCodexSessions({
+      sessionId: data.sessionId || '',
+      sessionIds: data.sessionIds,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'external_codex_archive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_codex_archive',
+      statusCode: err?.statusCode || 500,
+      errorCode: err?.code || 'external_codex_archive_failed',
+      error: err?.message || 'Failed to archive external Codex session(s).',
+      archivedIds: [],
+      archivedCount: 0,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_archive', handleExternalCodexArchive, 'POST');
+
+async function handleExternalCodexUnarchive(data = {}) {
+  try {
+    const res = unarchiveExternalCodexSessions({
+      sessionId: data.sessionId || '',
+      sessionIds: data.sessionIds,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'external_codex_unarchive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_codex_unarchive',
+      statusCode: err?.statusCode || 500,
+      errorCode: err?.code || 'external_codex_unarchive_failed',
+      error: err?.message || 'Failed to unarchive external Codex session(s).',
+      unarchivedIds: [],
+      archivedCount: 0,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_unarchive', handleExternalCodexUnarchive, 'POST');
 
 async function handleWatchdogStatus(data = {}) {
   try {
