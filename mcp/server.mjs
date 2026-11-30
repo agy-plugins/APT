@@ -14,6 +14,7 @@ import {
   initCoordinator,
   listDecisions,
   resolveDecision,
+  resolveFastKnownDecisionScopeSync,
   resolveProjectScope,
   sendThreadMessage,
   syncThreads,
@@ -877,12 +878,17 @@ async function handleToolCall(name, args = {}) {
       }
 
       if (action === 'list') {
-        const scope = await resolveProjectScope({
+        const scopeInput = {
           workspacePath: args.workspacePath || '',
           conversationId: args.conversationId || args.coordinatorId || '',
           coordinatorId: args.coordinatorId || '',
           projectId: args.projectId || '',
-        });
+        };
+        // Fast path: resolve known scope synchronously via resolveDecisionScopeSync() when registry.json hits
+        // (skipping slow LS RPCs & git spawns while preserving retiredCoordinatorIds & fail-closed checks).
+        const scope =
+          resolveFastKnownDecisionScopeSync(scopeInput) ||
+          (await resolveProjectScope(scopeInput));
         const scopeParams = {
           workspaceKey: scope.scopeKey || '',
           workspacePath: args.workspacePath || scope.baseDir || '',
@@ -981,6 +987,9 @@ async function handleToolCall(name, args = {}) {
         projectId: args.projectId || dismissScope?.projectId || '',
         coordinatorId: args.coordinatorId || '',
         conversationId: args.conversationId || '',
+        dismissedBy: 'mcp_dismiss',
+        ...(args.optionId ? { optionId: args.optionId } : {}),
+        ...(args.optionLabel ? { optionLabel: args.optionLabel } : {}),
       };
       const dismissed = dismissDecision(
         decisionId || { threadId: args.threadId },

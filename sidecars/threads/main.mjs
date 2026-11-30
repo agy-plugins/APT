@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
@@ -28,6 +28,7 @@ import {
   archiveThread,
   assertNotRetiredCoordinator,
   assertValidConversationIdFormat,
+  buildCachedStateSnapshot,
   cancelThread,
   cleanupThreadWorktree,
   CODEX_INSTALL_COMMAND,
@@ -298,7 +299,20 @@ app.page('/app.js', () =>
   }),
 );
 
-const stateApiInFlight = new Map(); // scopeSig -> Promise
+const STATE_SYNC_BUDGET_MS = 7000;
+const STATE_INFLIGHT_STALE_MS = 8000;
+const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
+const stateApiInFlight = new Map(); // scopeSig -> { promise, startedAt }
+
+function logSidecarStderr(message) {
+  const ts = new Date().toISOString();
+  process.stderr.write(`[${ts}] ${message}\n`);
+}
+
+function resolvePositiveMs(raw, fallback) {
+  const val = Number(raw);
+  return Number.isFinite(val) && val > 0 ? val : fallback;
+}
 
 app.api(
   '/api/state',
@@ -328,14 +342,29 @@ app.api(
       compact,
       allWorkspaces,
     ]);
+    const reqStartedAt = Date.now();
+    const staleMs = resolvePositiveMs(
+      process.env.APT_STATE_INFLIGHT_STALE_MS,
+      STATE_INFLIGHT_STALE_MS,
+    );
     const existing = stateApiInFlight.get(scopeSig);
     if (existing) {
-      return existing;
+      if (reqStartedAt - existing.startedAt < staleMs) {
+        return existing.promise;
+      }
+      stateApiInFlight.delete(scopeSig);
     }
 
+    let entry = null;
     const flight = (async () => {
+      const budgetMs = resolvePositiveMs(
+        process.env.APT_STATE_SYNC_BUDGET_MS,
+        STATE_SYNC_BUDGET_MS,
+      );
+      let timedOut = false;
+      let budgetTimer = null;
       try {
-        const snap = await syncThreads({
+        const syncPromise = syncThreads({
           workspacePath,
           conversationId,
           coordinatorId,
@@ -345,7 +374,62 @@ app.api(
           compact,
           allWorkspaces,
           backgroundSideEffects: true,
+          inflightStaleMs: staleMs,
         });
+        syncPromise.catch((bgErr) => {
+          if (timedOut) {
+            logSidecarStderr(
+              `[apt sidecar] ERROR: /api/state background sync rejected after ${Date.now() - reqStartedAt}ms timeout: ${bgErr?.stack || bgErr?.message || bgErr}`,
+            );
+          }
+        });
+        const timeoutPromise = new Promise((resolveTimeout) => {
+          budgetTimer = setTimeout(() => {
+            timedOut = true;
+            resolveTimeout({ __ptSyncBudgetTimedOut: true });
+          }, budgetMs);
+          budgetTimer.unref?.();
+        });
+        const raceResult = await Promise.race([syncPromise, timeoutPromise]);
+        if (budgetTimer) {
+          clearTimeout(budgetTimer);
+          budgetTimer = null;
+        }
+        const elapsedMs = Date.now() - reqStartedAt;
+        if (raceResult && raceResult.__ptSyncBudgetTimedOut) {
+          logSidecarStderr(
+            `[apt sidecar] WARNING: /api/state sync exceeded ${budgetMs}ms budget (${elapsedMs}ms); returning cached snapshot`,
+          );
+          const fallbackSnap = buildCachedStateSnapshot({
+            workspacePath,
+            conversationId,
+            coordinatorId,
+            projectId,
+            includeArchived,
+            archivedOnly,
+            compact,
+            allWorkspaces,
+            degradedReason: 'sync_timeout',
+          });
+          const migrationNotice = getMigrationNoticeState({
+            appDataDir: getAppDataDir(),
+            scopeKey: fallbackSnap?.scopeKey || '',
+            coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
+          });
+          return {
+            ...fallbackSnap,
+            degraded: true,
+            degradedReason: 'sync_timeout',
+            migrationNotice,
+            serverInfo: buildServerInfo(),
+          };
+        }
+        if (elapsedMs > SLOW_STATE_LOG_THRESHOLD_MS) {
+          logSidecarStderr(
+            `[apt sidecar] WARNING: /api/state slow response (${elapsedMs}ms)`,
+          );
+        }
+        const snap = raceResult;
         const migrationNotice = getMigrationNoticeState({
           appDataDir: getAppDataDir(),
           scopeKey: snap?.scopeKey || '',
@@ -353,6 +437,14 @@ app.api(
         });
         return { ...snap, migrationNotice, serverInfo: buildServerInfo() };
       } catch (err) {
+        if (budgetTimer) {
+          clearTimeout(budgetTimer);
+          budgetTimer = null;
+        }
+        const elapsedMs = Date.now() - reqStartedAt;
+        logSidecarStderr(
+          `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
+        );
         return {
           error: 'sync_failed',
           message: err.message,
@@ -361,11 +453,13 @@ app.api(
         };
       }
     })().finally(() => {
-      if (stateApiInFlight.get(scopeSig) === flight) {
+      if (stateApiInFlight.get(scopeSig) === entry) {
         stateApiInFlight.delete(scopeSig);
       }
     });
-    stateApiInFlight.set(scopeSig, flight);
+    flight.catch(() => {});
+    entry = { promise: flight, startedAt: reqStartedAt };
+    stateApiInFlight.set(scopeSig, entry);
     return flight;
   },
   'GET',
@@ -776,10 +870,20 @@ registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees);
 
 async function handleDecisionAction(data = {}) {
   try {
+    const rawAction = String(data.action || '').trim();
+    const rawDismissedBy = String(data.dismissedBy || '').trim();
+    const inferredDismissedBy =
+      rawDismissedBy ||
+      (rawAction === 'dismiss' || (!rawAction && data.decisionId && !data.customMessage && !data.customReply)
+        ? data.optionId
+          ? 'board_option'
+          : 'board_dismiss_btn'
+        : '');
     const res = await executeDecisionAction({
       decisionId: data.decisionId || '',
       optionId: data.optionId || '',
-      action: data.action || '',
+      action: rawAction,
+      ...(inferredDismissedBy ? { dismissedBy: inferredDismissedBy } : {}),
       threadId: data.threadId || '',
       autoKind: data.autoKind || '',
       lastCommit: data.lastCommit || '',
@@ -1392,7 +1496,11 @@ const completionSyncTimer = setInterval(() => {
   if (completionSyncInFlight) return;
   completionSyncInFlight = true;
   syncThreads({ allWorkspaces: true, backgroundSideEffects: true })
-    .catch(() => {})
+    .catch((err) => {
+      logSidecarStderr(
+        `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
+      );
+    })
     .finally(() => {
       completionSyncInFlight = false;
     });
@@ -1407,13 +1515,56 @@ function shutdownBackgroundLoops() {
   watchdogScheduler.stop();
 }
 process.once('exit', shutdownBackgroundLoops);
-process.once('SIGINT', () => {
-  shutdownBackgroundLoops();
-  process.exit(0);
-});
-process.once('SIGTERM', () => {
-  shutdownBackgroundLoops();
-  process.exit(0);
-});
+
+let processDiagnosticsRegistered = false;
+
+function isMainModuleEntry() {
+  const entryPath = String(process.argv?.[1] || '').trim();
+  if (!entryPath) return false;
+  try {
+    const resolvedEntry = realpathSync(resolve(entryPath));
+    const resolvedSelf = realpathSync(resolve(THIS_FILE));
+    return process.platform === 'win32'
+      ? resolvedEntry.toLowerCase() === resolvedSelf.toLowerCase()
+      : resolvedEntry === resolvedSelf;
+  } catch {
+    const resolvedEntry = resolve(entryPath);
+    const resolvedSelf = resolve(THIS_FILE);
+    return process.platform === 'win32'
+      ? resolvedEntry.toLowerCase() === resolvedSelf.toLowerCase()
+      : resolvedEntry === resolvedSelf;
+  }
+}
+
+export function registerProcessDiagnostics() {
+  if (processDiagnosticsRegistered) return false;
+  processDiagnosticsRegistered = true;
+  process.once('SIGINT', () => {
+    logSidecarStderr('[apt sidecar] received SIGINT; shutting down');
+    shutdownBackgroundLoops();
+    process.exit(0);
+  });
+  process.once('SIGTERM', () => {
+    logSidecarStderr('[apt sidecar] received SIGTERM; shutting down');
+    shutdownBackgroundLoops();
+    process.exit(0);
+  });
+  process.on('uncaughtException', (err) => {
+    logSidecarStderr(
+      `[apt sidecar] FATAL uncaughtException: ${err?.stack || err?.message || err}`,
+    );
+    shutdownBackgroundLoops();
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    const detail = reason instanceof Error ? reason.stack || reason.message : String(reason);
+    logSidecarStderr(`[apt sidecar] ERROR unhandledRejection: ${detail}`);
+  });
+  return true;
+}
+
+if (isMainModuleEntry()) {
+  registerProcessDiagnostics();
+}
 
 app.run();

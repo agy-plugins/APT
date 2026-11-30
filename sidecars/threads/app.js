@@ -39,6 +39,7 @@
   const API_WRITE_TIMEOUT_MS = 12_000;
   const API_UPDATE_TIMEOUT_MS = 30_000;
   const HOST_META_TIMEOUT_MS = 2000;
+  const WORKSPACE_URIS_TIMEOUT_MS = 3500;
   const SETTINGS_AUTO_REFRESH_MIN_MS = 10_000;
   const params = new URLSearchParams(location.search);
   let lastSdkConvId = '';
@@ -1025,6 +1026,12 @@
       migrationDismissErr: 'Failed to dismiss migration notice',
       migrationDismissUnsupportedErr:
         'Sidecar backend is outdated (missing migration dismiss route). Toggle "APT" off and back on, or reload the Antigravity window.',
+      boardInitErrTitle: 'Unable to load project board',
+      boardInitErrDesc: 'Sidecar state sync timed out or is temporarily unavailable.',
+      boardInitErrReasonLabel: (msg) => `Reason: ${msg}`,
+      boardInitErrFallback: 'Connection timed out or returned an error',
+      boardInitRetryBtn: 'Retry Now',
+      boardInitRetryingBtn: 'Retrying…',
     },
 
     'zh-CN': {
@@ -1969,6 +1976,12 @@
       migrationDismissErr: '关闭迁移提示失败',
       migrationDismissUnsupportedErr:
         '当前 Sidecar 后端版本滞后（缺少迁移提示关闭路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
+      boardInitErrTitle: '暂未获取到项目看板状态',
+      boardInitErrDesc: '侧边栏状态同步超时或暂时不可用，后台服务可能仍在恢复连接。',
+      boardInitErrReasonLabel: (msg) => `原因：${msg}`,
+      boardInitErrFallback: '侧边栏连接超时或返回异常',
+      boardInitRetryBtn: '立即重试',
+      boardInitRetryingBtn: '重试中…',
     },
 
     'zh-TW': {
@@ -2913,6 +2926,12 @@
       migrationDismissErr: '關閉遷移提示失敗',
       migrationDismissUnsupportedErr:
         '目前 Sidecar 後端版本滯後（缺少遷移提示關閉路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
+      boardInitErrTitle: '暫未取得專案看板狀態',
+      boardInitErrDesc: '側邊欄狀態同步逾時或暫時無法使用，背景服務可能仍在恢復連線。',
+      boardInitErrReasonLabel: (msg) => `原因：${msg}`,
+      boardInitErrFallback: '側邊欄連線逾時或回傳異常',
+      boardInitRetryBtn: '立即重試',
+      boardInitRetryingBtn: '重試中…',
     },
   };
 
@@ -3025,6 +3044,8 @@
   let boardRefreshInFlight = false;
   let boardRefreshQueuedForce = false;
   let lastBoardRefreshAt = 0;
+  let boardInitErrorActive = false;
+  let boardInitErrorMessage = '';
   let lastRelTimeRefreshAt = 0;
   let liveDurationTimer = null;
   let dispatchModelSelectDirty = true;
@@ -3518,6 +3539,7 @@
     workspace = cleanNext;
     scopeEpoch += 1;
     lastSnapScopeEpoch = -1;
+    if (typeof clearBoardInitErrorCard === 'function') clearBoardInitErrorCard();
     if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
     hostProjectId = '';
     manualPopoutConvId = '';
@@ -3961,6 +3983,15 @@
       const goalTitleEl = document.getElementById('goal-title');
       goalTitleEl.textContent = t.defaultProjTitle;
       goalTitleEl.title = '';
+      if (
+        typeof boardInitErrorActive !== 'undefined' &&
+        boardInitErrorActive &&
+        typeof renderBoardInitErrorCard === 'function'
+      ) {
+        renderBoardInitErrorCard(
+          typeof boardInitErrorMessage !== 'undefined' ? boardInitErrorMessage : '',
+        );
+      }
     }
 
     document.getElementById('lbl-drawer-title').textContent = t.drawerTitle;
@@ -8790,6 +8821,9 @@
         decisionId: dec.id,
         optionId: opt?.id || '',
         action,
+        ...(action === 'dismiss'
+          ? { dismissedBy: String(opt?.dismissedBy || '').trim() || 'board_option' }
+          : {}),
         threadId: dec.threadId || '',
         autoKind: dec.autoKind || '',
         lastCommit: dec.lastCommit || '',
@@ -9062,7 +9096,16 @@
         const did = btn.dataset.decDismiss;
         const dec = cachedDecisions.find((x) => x.id === did);
         if (dec) {
-          handleDecisionActionTrigger(dec, { id: 'dismiss', action: 'dismiss', label: L().decisionDismissBtn }, btn);
+          handleDecisionActionTrigger(
+            dec,
+            {
+              id: 'dismiss',
+              action: 'dismiss',
+              label: L().decisionDismissBtn,
+              dismissedBy: 'board_dismiss_btn',
+            },
+            btn,
+          );
         }
       });
     });
@@ -11114,6 +11157,24 @@
         (e.target?.dataset?.action ? e.target : null);
       if (actionEl) {
         const action = actionEl.dataset?.action || '';
+        if (action === 'board-init-retry' || actionEl.id === 'btn-board-init-retry') {
+          e.stopPropagation?.();
+          if (actionEl.disabled) return;
+          actionEl.disabled = true;
+          const retryT = L();
+          if (retryT.boardInitRetryingBtn) actionEl.textContent = retryT.boardInitRetryingBtn;
+          Promise.resolve(refreshBoard(true)).finally(() => {
+            const liveBtn =
+              typeof document !== 'undefined' && typeof document.getElementById === 'function'
+                ? document.getElementById('btn-board-init-retry')
+                : null;
+            if (liveBtn && liveBtn === actionEl) {
+              liveBtn.disabled = false;
+              liveBtn.textContent = L().boardInitRetryBtn;
+            }
+          });
+          return;
+        }
         if (action === 'batch-archive-worktrees' || actionEl.id === 'btn-batch-archive-worktrees') {
           e.stopPropagation?.();
           openBatchArchiveWorktreesModal({ triggerBtn: actionEl });
@@ -11967,8 +12028,58 @@
     });
   }
 
+  function clearBoardInitErrorCard() {
+    if (typeof boardInitErrorActive !== 'undefined') boardInitErrorActive = false;
+    if (typeof boardInitErrorMessage !== 'undefined') boardInitErrorMessage = '';
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const cardsEl = document.getElementById('threads-cards');
+    if (!cardsEl) return;
+    if (cardsEl.dataset?.initError === '1') {
+      delete cardsEl.dataset.initError;
+      if (!lastSnap) cardsEl.innerHTML = '';
+    }
+  }
+
+  function renderBoardInitErrorCard(errMessage = '') {
+    const cleanMsg = String(errMessage || '').trim().slice(0, 180);
+    if (typeof boardInitErrorActive !== 'undefined') boardInitErrorActive = true;
+    if (typeof boardInitErrorMessage !== 'undefined') boardInitErrorMessage = cleanMsg;
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const cardsEl = document.getElementById('threads-cards');
+    if (!cardsEl) return;
+    const t = L();
+    const reasonText = cleanMsg || t.boardInitErrFallback;
+    if (cardsEl.dataset) cardsEl.dataset.initError = '1';
+    cardsEl.innerHTML = `
+      <div id="board-init-error-card" class="pt-card board-init-error-card" role="alert">
+        <div class="board-init-error-head">
+          <span class="board-init-error-dot" aria-hidden="true"></span>
+          <span class="board-init-error-title">${esc(t.boardInitErrTitle)}</span>
+        </div>
+        <p class="board-init-error-desc">${esc(t.boardInitErrDesc)}</p>
+        <div class="board-init-error-reason">${esc(t.boardInitErrReasonLabel(reasonText))}</div>
+        <div class="board-init-error-actions">
+          <button type="button" id="btn-board-init-retry" class="btn-solid btn-xs" data-action="board-init-retry">${esc(t.boardInitRetryBtn)}</button>
+        </div>
+      </div>
+    `;
+    if (typeof bindOverviewEvents === 'function') {
+      bindOverviewEvents(cardsEl);
+    }
+  }
+
   function renderBoard(snap) {
     lastSnap = snap;
+    if (typeof boardInitErrorActive !== 'undefined') boardInitErrorActive = false;
+    if (typeof boardInitErrorMessage !== 'undefined') boardInitErrorMessage = '';
+    const initErrCardsEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('threads-cards')
+        : null;
+    if (initErrCardsEl?.dataset?.initError === '1') {
+      delete initErrCardsEl.dataset.initError;
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    }
     const t = L();
     const c = snap.coordinator;
     const bindBtn = document.getElementById('btn-bind');
@@ -17753,7 +17864,13 @@
       inspectServerInfo(data, { fromState: true });
       if (data.error) {
         setLiveStatus(false);
+        if (!lastSnap && typeof renderBoardInitErrorCard === 'function') {
+          renderBoardInitErrorCard(data.message || data.error || '');
+        }
         return;
+      }
+      if (typeof clearBoardInitErrorCard === 'function') {
+        clearBoardInitErrorCard();
       }
       const prevLiveOk = isLiveOk;
       setLiveStatus(true);
@@ -18047,8 +18164,11 @@
           loadArchivedThreads({ scopeKey: nextScopeKey, expectedDigest: nextArchivedDigest });
         }
       }
-    } catch {
+    } catch (err) {
       setLiveStatus(false);
+      if (!lastSnap && typeof renderBoardInitErrorCard === 'function') {
+        renderBoardInitErrorCard(err?.message || '');
+      }
     } finally {
       boardRefreshInFlight = false;
       lastBoardRefreshAt = Date.now();
@@ -22044,23 +22164,60 @@
   }
 
   // ---------- Boot & Reactive Polling ----------
+  async function readInitialWorkspaceUrisWithTimeout(
+    sidecarApi = typeof window !== 'undefined' ? window.sidecar : null,
+    timeoutMs = WORKSPACE_URIS_TIMEOUT_MS,
+  ) {
+    if (!sidecarApi || typeof sidecarApi.getWorkspaceUris !== 'function') {
+      return [];
+    }
+    const ms = Math.max(50, Number(timeoutMs) || WORKSPACE_URIS_TIMEOUT_MS);
+    let timer = null;
+    try {
+      const urisPromise = Promise.resolve(sidecarApi.getWorkspaceUris());
+      urisPromise.catch(() => {});
+      const uris = await Promise.race([
+        urisPromise,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('workspace_uris_timeout')), ms);
+        }),
+      ]);
+      return Array.isArray(uris) ? uris : [];
+    } catch {
+      return [];
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+  }
+
   async function start() {
     applyLocale('en');
     await syncHostConversationScope();
+    const fallbackParamWs = String(params.get('workspace') || '').trim();
     if (window.sidecar && window.sidecar.getWorkspaceUris) {
       try {
-        const uris = await window.sidecar.getWorkspaceUris();
-        workspace = uris[0] || '';
-        window.sidecar.onWorkspaceChange((next) => {
-          const nextWs = (next && next[0]) || '';
-          if (resetScopeOnWorkspaceChange(nextWs)) {
-            if (currentTab === 'library') loadMemory();
-            refreshBoard(true);
-          }
-        });
+        const uris = await readInitialWorkspaceUrisWithTimeout(
+          window.sidecar,
+          WORKSPACE_URIS_TIMEOUT_MS,
+        );
+        workspace = (Array.isArray(uris) && uris[0]) || fallbackParamWs || '';
+        if (typeof window.sidecar.onWorkspaceChange === 'function') {
+          window.sidecar.onWorkspaceChange((next) => {
+            const nextWs = (next && next[0]) || '';
+            if (resetScopeOnWorkspaceChange(nextWs)) {
+              if (currentTab === 'library') loadMemory();
+              refreshBoard(true);
+            }
+          });
+        }
       } catch {
-        // Ignore workspace URI errors
+        if (!workspace && fallbackParamWs) workspace = fallbackParamWs;
       }
+    } else if (!workspace && fallbackParamWs) {
+      workspace = fallbackParamWs;
     }
     if (window.sidecar && typeof window.sidecar.onConversationChange === 'function') {
       try {
