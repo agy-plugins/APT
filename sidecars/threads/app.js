@@ -1032,6 +1032,100 @@
       boardInitErrFallback: 'Connection timed out or returned an error',
       boardInitRetryBtn: 'Retry Now',
       boardInitRetryingBtn: 'Retrying…',
+      fTaskLabel: 'Task (optional)',
+      fTaskUngrouped: 'Ungrouped (no task)',
+      coordTasksViewAria: 'Switch thread list layout',
+      coordTasksViewGrouped: 'By Task',
+      coordTasksViewFlat: 'Flat List',
+      coordTasksNewBtn: '+ New Task',
+      coordTasksNewShortBtn: '+ Task',
+      coordTasksNewTip: 'Create a new Coordinator task to group related threads',
+      coordTasksUngroupedTitle: 'Ungrouped Threads',
+      coordTasksUngroupedTip: 'Expand or collapse ungrouped active threads',
+      coordTasksNoActiveForFlat:
+        'No active threads yet. Switch to By Task view to manage tasks or click "+ New" above.',
+      coordTaskStatusActive: 'Active',
+      coordTaskStatusBlocked: 'Blocked',
+      coordTaskStatusCompleted: 'Completed',
+      coordTaskStatusArchived: 'Archived',
+      coordTaskCountRunning: (n) => `${n} running`,
+      coordTaskCountWaiting: (n) => `${n} waiting`,
+      coordTaskCountActive: (n) => `${n} active`,
+      coordTaskCountArchived: (n) => `${n} archived`,
+      coordTaskEmptyThreads: 'No active threads linked to this task yet.',
+      coordTaskBadgeTip: (id) => `Belongs to task ${id} — click to locate`,
+      coordTaskActDispatch: '+ Thread',
+      coordTaskActDispatchTip: 'Dispatch a new thread linked to this task',
+      coordTaskActEdit: 'Edit',
+      coordTaskActLink: 'Link',
+      coordTaskActComplete: 'Complete',
+      coordTaskActReopen: 'Reopen',
+      coordTaskActArchive: 'Archive',
+      coordThreadAssignTaskBtn: 'Task',
+      coordThreadAssignTaskTip: 'Assign to or unlink from a task',
+      coordThreadTaskUnlinkOpt: 'Unlink from current task (ungrouped)',
+      coordTaskArchToggleLabel: (n) => `Archived linked threads (${n})`,
+      coordTaskArchLoading: 'Loading linked archived threads…',
+      coordTaskArchEmpty: 'No archived threads linked to this task.',
+      coordTaskArchLoadErr: 'Failed to load linked archived threads',
+      coordTaskArchRetryBtn: 'Retry',
+      archivedTaskFilterLabel: 'Filter by task',
+      archivedTaskFilterAll: 'All tasks',
+      archivedTaskFilterUngrouped: 'Ungrouped',
+      archivedTaskArchivedSuffix: 'archived',
+      emptyArchivedForTask: 'No archived threads match the selected task filter.',
+      archivedTasksSecTitle: 'Archived Tasks',
+      archivedTasksSecLoading: 'Loading archived tasks…',
+      archivedTasksSecEmpty: 'No archived tasks yet.',
+      archivedTasksSecLoadErr: 'Failed to load archived tasks',
+      coordTaskModalCreateTitle: 'New Coordinator Task',
+      coordTaskModalEditTitle: (id) => `Edit Task ${id}`,
+      coordTaskModalLinkTitle: (id) => `Link Threads to ${id}`,
+      coordTaskModalArchiveTitle: (id) => `Archive Task ${id}`,
+      coordThreadAssignModalTitle: (id) => `Assign Task for ${id}`,
+      coordTaskModalCreateConfirm: 'Create Task',
+      coordTaskModalSaveConfirm: 'Save Changes',
+      coordTaskModalLinkConfirm: 'Apply Links',
+      coordTaskModalArchiveConfirm: 'Archive Task',
+      coordThreadAssignConfirm: 'Update Task',
+      coordTaskFieldTitle: 'Task title',
+      coordTaskFieldTitlePh: 'e.g., Implement OAuth PKCE login flow',
+      coordTaskFieldIssue: 'Issue / PR reference (optional)',
+      coordTaskFieldIssuePh: 'e.g., #39, owner/repo#39, or https://github.com/...',
+      coordTaskFieldIssueHint: 'Supports #N, owner/repo#N, short issue ID, or an https:// URL.',
+      coordTaskFieldStatus: 'Status',
+      coordTaskFieldSummary: 'Summary (optional)',
+      coordTaskFieldSummaryPh: 'Current progress, key decisions, or wrap-up notes…',
+      coordTaskErrTitleReq: 'Task title is required.',
+      coordTaskErrIssueInvalid:
+        'Invalid issue reference: use #N, owner/repo#N, a short ID, or an https:// URL without spaces.',
+      coordTaskErrUnsupported:
+        'Sidecar backend is outdated (missing coordinator_tasks capability). Reload the plugin or Antigravity window.',
+      coordTaskErrActionFailed: 'Task action failed',
+      coordTaskLinkHint:
+        'Select threads to link to this task. Checked threads currently in another task will be reassigned here; unchecking a currently linked thread unlinks it.',
+      coordTaskLinkEmpty: 'No threads available in this project yet.',
+      coordTaskLinkAlreadyIn: (id) => `In ${id}`,
+      coordTaskLinkArchivedTag: 'Archived',
+      coordThreadAssignLabel: 'Target task',
+      coordThreadAssignHint:
+        'Choose a task to link this thread to, or unlink it to move it back to Ungrouped.',
+      coordThreadAssignNoTasks:
+        'No active tasks available. Create a task first or unlink this thread.',
+      coordTaskArchiveNotice:
+        'Archiving a task moves it out of the active board into Archived Tasks. Linked threads and their Git worktrees are preserved untouched (not closed or force-deleted).',
+      coordTaskArchiveActiveWarn: (n) =>
+        `Note: ${n} active ${n === 1 ? 'thread is' : 'threads are'} still linked to this task and will remain active.`,
+      coordTaskCreatedToast: (id) => `Created task ${id}`,
+      coordTaskUpdatedToast: (id) => `Updated task ${id}`,
+      coordTaskCompletedToast: (id) => `Completed task ${id}`,
+      coordTaskCompletedActiveWarnToast: (id, n) =>
+        `Completed ${id} (${n} active ${n === 1 ? 'thread remains' : 'threads remain'})`,
+      coordTaskReopenedToast: (id) => `Reopened task ${id}`,
+      coordTaskArchivedToast: (id) => `Archived task ${id}`,
+      coordTaskLinkedToast: (id) => `Updated thread links for ${id}`,
+      coordThreadAssignedToast: (tid, taskId) =>
+        taskId ? `Linked ${tid} to ${taskId}` : `Unlinked ${tid} from task`,
     },
 
     'zh-CN': {
@@ -1982,6 +2076,97 @@
       boardInitErrFallback: '侧边栏连接超时或返回异常',
       boardInitRetryBtn: '立即重试',
       boardInitRetryingBtn: '重试中…',
+      fTaskLabel: '所属任务（可选）',
+      fTaskUngrouped: '不关联任务（未分组）',
+      coordTasksViewAria: '切换线程列表视图',
+      coordTasksViewGrouped: '按任务分组',
+      coordTasksViewFlat: '平铺列表',
+      coordTasksNewBtn: '+ 新建任务',
+      coordTasksNewShortBtn: '+ 任务',
+      coordTasksNewTip: '新建 Coordinator 任务以按需求聚合管理子线程',
+      coordTasksUngroupedTitle: '未归类线程',
+      coordTasksUngroupedTip: '展开或收起未关联任务的活跃线程',
+      coordTasksNoActiveForFlat:
+        '暂无活跃线程。可切换为「按任务分组」查看任务或点击上方「+ 新建」。',
+      coordTaskStatusActive: '进行中',
+      coordTaskStatusBlocked: '阻塞',
+      coordTaskStatusCompleted: '已完成',
+      coordTaskStatusArchived: '已归档',
+      coordTaskCountRunning: (n) => `${n} 运行中`,
+      coordTaskCountWaiting: (n) => `${n} 待关注`,
+      coordTaskCountActive: (n) => `${n} 活跃`,
+      coordTaskCountArchived: (n) => `${n} 已归档`,
+      coordTaskEmptyThreads: '该任务下暂无关联的活跃线程。',
+      coordTaskBadgeTip: (id) => `所属任务 ${id}（点击定位到任务分组）`,
+      coordTaskActDispatch: '+ 派发线程',
+      coordTaskActDispatchTip: '直接派发一条关联到此任务的新子线程',
+      coordTaskActEdit: '编辑',
+      coordTaskActLink: '关联线程',
+      coordTaskActComplete: '完成',
+      coordTaskActReopen: '重新打开',
+      coordTaskActArchive: '归档',
+      coordThreadAssignTaskBtn: '归属任务',
+      coordThreadAssignTaskTip: '为当前线程绑定、切换或解绑所属任务',
+      coordThreadTaskUnlinkOpt: '从当前任务解绑（设为未归类）',
+      coordTaskArchToggleLabel: (n) => `已归档关联线程 (${n})`,
+      coordTaskArchLoading: '正在加载已归档关联线程…',
+      coordTaskArchEmpty: '该任务下暂无已归档关联线程。',
+      coordTaskArchLoadErr: '加载已归档关联线程失败',
+      coordTaskArchRetryBtn: '重试',
+      archivedTaskFilterLabel: '按任务筛选',
+      archivedTaskFilterAll: '全部任务',
+      archivedTaskFilterUngrouped: '未归类',
+      archivedTaskArchivedSuffix: '已归档',
+      emptyArchivedForTask: '当前任务筛选条件下暂无已归档线程。',
+      archivedTasksSecTitle: '已归档任务',
+      archivedTasksSecLoading: '正在加载已归档任务…',
+      archivedTasksSecEmpty: '暂无已归档任务。',
+      archivedTasksSecLoadErr: '加载已归档任务失败',
+      coordTaskModalCreateTitle: '新建 Coordinator 任务',
+      coordTaskModalEditTitle: (id) => `编辑任务 ${id}`,
+      coordTaskModalLinkTitle: (id) => `为 ${id} 关联线程`,
+      coordTaskModalArchiveTitle: (id) => `归档任务 ${id}`,
+      coordThreadAssignModalTitle: (id) => `设置 ${id} 所属任务`,
+      coordTaskModalCreateConfirm: '创建任务',
+      coordTaskModalSaveConfirm: '保存修改',
+      coordTaskModalLinkConfirm: '保存关联',
+      coordTaskModalArchiveConfirm: '确认归档',
+      coordThreadAssignConfirm: '更新归属',
+      coordTaskFieldTitle: '任务标题',
+      coordTaskFieldTitlePh: '例如：实现 OAuth PKCE 登录流程',
+      coordTaskFieldIssue: '关联 Issue / PR（可选）',
+      coordTaskFieldIssuePh: '例如：#39、owner/repo#39 或 https://github.com/...',
+      coordTaskFieldIssueHint: '支持 #N、owner/repo#N、短编号或无空白的 https:// 链接。',
+      coordTaskFieldStatus: '任务状态',
+      coordTaskFieldSummary: '阶段摘要（可选）',
+      coordTaskFieldSummaryPh: '记录当前进展、阻塞原因或收口结论…',
+      coordTaskErrTitleReq: '请填写任务标题。',
+      coordTaskErrIssueInvalid:
+        'Issue 引用格式无效：仅支持 #N、owner/repo#N、短标识或无空白的 https:// 链接。',
+      coordTaskErrUnsupported:
+        '当前 Sidecar 后端版本滞后（缺少 coordinator_tasks 能力）。请在插件管理器中重开 APT 或重载 Antigravity 窗口。',
+      coordTaskErrActionFailed: '任务操作失败',
+      coordTaskLinkHint:
+        '勾选要归属到此任务的线程。已归属其他任务的线程勾选后会自动改绑到此任务；取消勾选当前已关联线程则会解绑。',
+      coordTaskLinkEmpty: '当前项目暂无可关联的线程。',
+      coordTaskLinkAlreadyIn: (id) => `当前在 ${id}`,
+      coordTaskLinkArchivedTag: '已归档',
+      coordThreadAssignLabel: '目标任务',
+      coordThreadAssignHint: '选择要绑定的目标任务，或选择解绑将线程移回「未归类」。',
+      coordThreadAssignNoTasks: '当前暂无可用活跃任务，请先创建任务或对已绑定线程执行解绑。',
+      coordTaskArchiveNotice:
+        '归档任务仅从主看板收纳至「已归档任务」，不会自动关闭线程，也不会强制删除关联线程的 Git Worktree 目录。',
+      coordTaskArchiveActiveWarn: (n) =>
+        `注意：该任务名下仍有 ${n} 条活跃线程，归档任务后这些线程将继续保持活跃。`,
+      coordTaskCreatedToast: (id) => `已创建任务 ${id}`,
+      coordTaskUpdatedToast: (id) => `已更新任务 ${id}`,
+      coordTaskCompletedToast: (id) => `已完成任务 ${id}`,
+      coordTaskCompletedActiveWarnToast: (id, n) => `已完成 ${id}（仍有 ${n} 条活跃线程）`,
+      coordTaskReopenedToast: (id) => `已重新打开任务 ${id}`,
+      coordTaskArchivedToast: (id) => `已归档任务 ${id}`,
+      coordTaskLinkedToast: (id) => `已更新 ${id} 的线程关联`,
+      coordThreadAssignedToast: (tid, taskId) =>
+        taskId ? `已将 ${tid} 关联到 ${taskId}` : `已解除 ${tid} 的任务关联`,
     },
 
     'zh-TW': {
@@ -2932,6 +3117,97 @@
       boardInitErrFallback: '側邊欄連線逾時或回傳異常',
       boardInitRetryBtn: '立即重試',
       boardInitRetryingBtn: '重試中…',
+      fTaskLabel: '所屬任務（可選）',
+      fTaskUngrouped: '不關聯任務（未分組）',
+      coordTasksViewAria: '切換執行緒清單檢視',
+      coordTasksViewGrouped: '依任務分組',
+      coordTasksViewFlat: '平鋪清單',
+      coordTasksNewBtn: '+ 新增任務',
+      coordTasksNewShortBtn: '+ 任務',
+      coordTasksNewTip: '新增 Coordinator 任務以依需求聚合管理子執行緒',
+      coordTasksUngroupedTitle: '未歸類執行緒',
+      coordTasksUngroupedTip: '展開或收起未關聯任務的活躍執行緒',
+      coordTasksNoActiveForFlat:
+        '暫無活躍執行緒。可切換為「依任務分組」檢視任務或點擊上方「+ 新增」。',
+      coordTaskStatusActive: '進行中',
+      coordTaskStatusBlocked: '阻塞',
+      coordTaskStatusCompleted: '已完成',
+      coordTaskStatusArchived: '已封存',
+      coordTaskCountRunning: (n) => `${n} 執行中`,
+      coordTaskCountWaiting: (n) => `${n} 待關注`,
+      coordTaskCountActive: (n) => `${n} 活躍`,
+      coordTaskCountArchived: (n) => `${n} 已封存`,
+      coordTaskEmptyThreads: '此任務下暫無關聯的活躍執行緒。',
+      coordTaskBadgeTip: (id) => `所屬任務 ${id}（點擊定位到任務分組）`,
+      coordTaskActDispatch: '+ 派發執行緒',
+      coordTaskActDispatchTip: '直接派發一條關聯到此任務的新子執行緒',
+      coordTaskActEdit: '編輯',
+      coordTaskActLink: '關聯執行緒',
+      coordTaskActComplete: '完成',
+      coordTaskActReopen: '重新開啟',
+      coordTaskActArchive: '封存',
+      coordThreadAssignTaskBtn: '歸屬任務',
+      coordThreadAssignTaskTip: '為目前執行緒綁定、切換或解除所屬任務',
+      coordThreadTaskUnlinkOpt: '從目前任務解除綁定（設為未歸類）',
+      coordTaskArchToggleLabel: (n) => `已封存關聯執行緒 (${n})`,
+      coordTaskArchLoading: '正在載入已封存關聯執行緒…',
+      coordTaskArchEmpty: '此任務下暫無已封存關聯執行緒。',
+      coordTaskArchLoadErr: '載入已封存關聯執行緒失敗',
+      coordTaskArchRetryBtn: '重試',
+      archivedTaskFilterLabel: '依任務篩選',
+      archivedTaskFilterAll: '全部任務',
+      archivedTaskFilterUngrouped: '未歸類',
+      archivedTaskArchivedSuffix: '已封存',
+      emptyArchivedForTask: '目前任務篩選條件下暫無已封存執行緒。',
+      archivedTasksSecTitle: '已封存任務',
+      archivedTasksSecLoading: '正在載入已封存任務…',
+      archivedTasksSecEmpty: '暫無已封存任務。',
+      archivedTasksSecLoadErr: '載入已封存任務失敗',
+      coordTaskModalCreateTitle: '新增 Coordinator 任務',
+      coordTaskModalEditTitle: (id) => `編輯任務 ${id}`,
+      coordTaskModalLinkTitle: (id) => `為 ${id} 關聯執行緒`,
+      coordTaskModalArchiveTitle: (id) => `封存任務 ${id}`,
+      coordThreadAssignModalTitle: (id) => `設定 ${id} 所屬任務`,
+      coordTaskModalCreateConfirm: '建立任務',
+      coordTaskModalSaveConfirm: '儲存修改',
+      coordTaskModalLinkConfirm: '儲存關聯',
+      coordTaskModalArchiveConfirm: '確認封存',
+      coordThreadAssignConfirm: '更新歸屬',
+      coordTaskFieldTitle: '任務標題',
+      coordTaskFieldTitlePh: '例如：實作 OAuth PKCE 登入流程',
+      coordTaskFieldIssue: '關聯 Issue / PR（可選）',
+      coordTaskFieldIssuePh: '例如：#39、owner/repo#39 或 https://github.com/...',
+      coordTaskFieldIssueHint: '支援 #N、owner/repo#N、短編號或無空白的 https:// 連結。',
+      coordTaskFieldStatus: '任務狀態',
+      coordTaskFieldSummary: '階段摘要（可選）',
+      coordTaskFieldSummaryPh: '記錄目前進展、阻塞原因或收口結論…',
+      coordTaskErrTitleReq: '請填寫任務標題。',
+      coordTaskErrIssueInvalid:
+        'Issue 引用格式無效：僅支援 #N、owner/repo#N、短識別或無空白的 https:// 連結。',
+      coordTaskErrUnsupported:
+        '目前 Sidecar 後端版本滯後（缺少 coordinator_tasks 能力）。請在外掛管理器中重開 APT 或重新載入 Antigravity 視窗。',
+      coordTaskErrActionFailed: '任務操作失敗',
+      coordTaskLinkHint:
+        '勾選要歸屬到此任務的執行緒。已歸屬其他任務的執行緒勾選後會自動改綁到此任務；取消勾選目前已關聯執行緒則會解除綁定。',
+      coordTaskLinkEmpty: '目前專案暫無可關聯的執行緒。',
+      coordTaskLinkAlreadyIn: (id) => `目前在 ${id}`,
+      coordTaskLinkArchivedTag: '已封存',
+      coordThreadAssignLabel: '目標任務',
+      coordThreadAssignHint: '選擇要綁定的目標任務，或選擇解除綁定將執行緒移回「未歸類」。',
+      coordThreadAssignNoTasks: '目前暫無可用活躍任務，請先建立任務或對已綁定執行緒執行解除綁定。',
+      coordTaskArchiveNotice:
+        '封存任務僅從主看板收納至「已封存任務」，不會自動關閉執行緒，也不會強制刪除關聯執行緒的 Git Worktree 目錄。',
+      coordTaskArchiveActiveWarn: (n) =>
+        `注意：此任務名下仍有 ${n} 條活躍執行緒，封存任務後這些執行緒將繼續保持活躍。`,
+      coordTaskCreatedToast: (id) => `已建立任務 ${id}`,
+      coordTaskUpdatedToast: (id) => `已更新任務 ${id}`,
+      coordTaskCompletedToast: (id) => `已完成任務 ${id}`,
+      coordTaskCompletedActiveWarnToast: (id, n) => `已完成 ${id}（仍有 ${n} 條活躍執行緒）`,
+      coordTaskReopenedToast: (id) => `已重新開啟任務 ${id}`,
+      coordTaskArchivedToast: (id) => `已封存任務 ${id}`,
+      coordTaskLinkedToast: (id) => `已更新 ${id} 的執行緒關聯`,
+      coordThreadAssignedToast: (tid, taskId) =>
+        taskId ? `已將 ${tid} 關聯到 ${taskId}` : `已解除 ${tid} 的任務關聯`,
     },
   };
 
@@ -3015,6 +3291,45 @@
   }
   let tasksCardCollapsed = true; // Compact 1-line summary bar by default (like Swarm o2-prog)
   let threadsSectionCollapsed = readThreadsSectionCollapsedPref();
+  const BOARD_GROUP_MODE_STORAGE_KEY = 'apt.boardGroupMode';
+  function readBoardGroupModePref() {
+    try {
+      const storage = getSafeLocalStorage();
+      if (!storage) return 'grouped';
+      const raw = storage.getItem(BOARD_GROUP_MODE_STORAGE_KEY);
+      return raw === 'flat' ? 'flat' : 'grouped';
+    } catch {
+      return 'grouped';
+    }
+  }
+  function writeBoardGroupModePref(mode) {
+    try {
+      const storage = getSafeLocalStorage();
+      if (!storage) return false;
+      storage.setItem(BOARD_GROUP_MODE_STORAGE_KEY, mode === 'flat' ? 'flat' : 'grouped');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let boardGroupMode = readBoardGroupModePref(); // 'grouped' | 'flat'
+  const collapsedTaskIds = new Set();
+  const expandedArchivedTaskThreadIds = new Set();
+  let ungroupedTasksCollapsed = false;
+  let archivedTaskFilter = 'all'; // 'all' | 'ungrouped' | <taskKey>
+  let archivedTasksSectionExpanded = false;
+  let archivedTasksListLoading = false;
+  let archivedTasksListLoaded = false;
+  let archivedTasksListError = '';
+  let archivedTasksListScopeKey = '';
+  let archivedTasksListDigest = '';
+  let cachedAllTasks = [];
+  const cachedTaskDetailByKey = new Map();
+  let taskMutationToken = 0;
+  const taskBusyKeys = new Set();
+  let lastDispatchTaskSelectKey = '';
+  let lastArchivedTaskFilterSelectKey = '';
+  let archivedTasksInFlightPromise = null;
   let decisionsPanelCollapsed = false;
   const pendingDecisionIds = new Set();
   const expandedCustomDecisionIds = new Set();
@@ -3231,6 +3546,8 @@
   const elSetReviewTier = document.getElementById('set-review-tier');
   const elFModel = document.getElementById('f-model');
   const elFTier = document.getElementById('f-tier');
+  const elFTaskField = document.getElementById('f-task-field');
+  const elFTask = document.getElementById('f-task');
   const elFBranchField = document.getElementById('f-branch-field');
   const elFModeSeg = document.getElementById('f-mode-seg');
   const elBtnModeWorktree = document.getElementById('btn-mode-worktree');
@@ -3383,6 +3700,23 @@
   const elExtReadonlyFooter = document.getElementById('ext-readonly-footer');
   const elBtnExtArchiveCur = document.getElementById('btn-ext-archive-cur');
   const elBtnExtDetailRefresh = document.getElementById('btn-ext-detail-refresh');
+  const elArchivedTaskFilterWrap = document.getElementById('archived-task-filter-wrap');
+  const elArchivedTaskFilter = document.getElementById('archived-task-filter');
+  const elArchivedTasksSection = document.getElementById('archived-tasks-section');
+  const elModalTaskBox = document.getElementById('coord-tasks-modal-box');
+  const elModalTaskForm = document.getElementById('coord-tasks-modal-form');
+  const elModalTaskTitleInput = document.getElementById('coord-tasks-modal-title-input');
+  const elModalTaskIssueInput = document.getElementById('coord-tasks-modal-issue-input');
+  const elModalTaskIssueHint = document.getElementById('coord-tasks-modal-issue-hint');
+  const elModalTaskStatusWrap = document.getElementById('coord-tasks-modal-status-wrap');
+  const elModalTaskStatus = document.getElementById('coord-tasks-modal-status');
+  const elModalTaskSummaryInput = document.getElementById('coord-tasks-modal-summary-input');
+  const elModalTaskLinkBox = document.getElementById('coord-tasks-modal-link-box');
+  const elModalTaskLinkHint = document.getElementById('coord-tasks-modal-link-hint');
+  const elModalTaskAssignWrap = document.getElementById('coord-tasks-modal-assign-wrap');
+  const elModalTaskAssignSelect = document.getElementById('coord-tasks-modal-assign-select');
+  const elModalTaskLinkList = document.getElementById('coord-tasks-modal-link-list');
+  const elModalTaskArchiveInfo = document.getElementById('coord-tasks-modal-archive-info');
 
   const esc = (s) =>
     String(s || '').replace(
@@ -3593,6 +3927,9 @@
     if (typeof resetExternalCodexState === 'function') {
       resetExternalCodexState({ closePreview: false });
     }
+    if (typeof resetTasksUiState === 'function') {
+      resetTasksUiState();
+    }
     if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
       closePtModal(true);
     }
@@ -3643,6 +3980,9 @@
         }
         if (typeof resetExternalCodexState === 'function') {
           resetExternalCodexState({ closePreview: false });
+        }
+        if (typeof resetTasksUiState === 'function') {
+          resetTasksUiState();
         }
         if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
           closePtModal(true);
@@ -3998,6 +4338,21 @@
     document.getElementById('btn-close-drawer').title = t.closeTip;
     document.getElementById('lbl-f-title').textContent = t.fTitle;
     document.getElementById('f-title').placeholder = t.fTitlePh;
+    const lblFTask = document.getElementById('lbl-f-task');
+    if (lblFTask) lblFTask.textContent = t.fTaskLabel;
+    if (typeof syncDispatchTaskSelect === 'function') {
+      syncDispatchTaskSelect({ onlyIfChanged: true });
+    }
+    const lblArchTaskFilter = document.getElementById('lbl-archived-task-filter');
+    if (lblArchTaskFilter) lblArchTaskFilter.textContent = t.archivedTaskFilterLabel;
+    const lblArchTasksSec = document.getElementById('lbl-coord-tasks-arch-sec');
+    if (lblArchTasksSec) lblArchTasksSec.textContent = t.archivedTasksSecTitle;
+    if (typeof syncArchivedTaskFilterSelect === 'function') {
+      syncArchivedTaskFilterSelect();
+    }
+    if (typeof renderArchivedTasksSection === 'function') {
+      renderArchivedTasksSection(lastSnap);
+    }
     const lblFMode = document.getElementById('lbl-f-mode');
     if (lblFMode) lblFMode.textContent = t.fMode;
     const lblFEngine = document.getElementById('lbl-f-engine');
@@ -4057,6 +4412,9 @@
     syncSendButtonState();
     if (typeof isDispatchDrawerOpen === 'function' ? isDispatchDrawerOpen() : false) {
       populateDispatchModelSelect({ onlyIfChanged: true });
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect();
+      }
     } else if (typeof dispatchModelSelectDirty !== 'undefined') {
       dispatchModelSelectDirty = true;
     }
@@ -4071,6 +4429,16 @@
       typeof renderPluginUpdateModalContent === 'function'
     ) {
       renderPluginUpdateModalContent();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx &&
+      !activeModalCtx.busy &&
+      typeof isCoordTaskModalMode === 'function' &&
+      isCoordTaskModalMode(activeModalCtx.mode) &&
+      typeof syncCoordTaskModalLocale === 'function'
+    ) {
+      syncCoordTaskModalLocale();
     }
 
     if (changed) {
@@ -4555,6 +4923,41 @@
         : t.codexInstallModalConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'coord_task_create') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalCreateConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_task_edit') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalSaveConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_task_link') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalLinkConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_thread_assign_task') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordThreadAssignConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_task_archive') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalArchiveConfirm;
+      return;
+    }
     const isForce = !elModalForceRow.hidden && elModalForceWt.checked;
     elModalConfirm.className = isForce ? 'btn-danger' : 'btn-solid';
     if (activeModalCtx.busy) {
@@ -4615,6 +5018,95 @@
     }
     if (typeof elModalCodexCopyRow !== 'undefined' && elModalCodexCopyRow) {
       elModalCodexCopyRow.hidden = true;
+    }
+    const getModalNode = (ref, id) =>
+      ref !== undefined
+        ? ref
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById(id)
+          : null;
+    const taskBox = getModalNode(
+      typeof elModalTaskBox !== 'undefined' ? elModalTaskBox : undefined,
+      'coord-tasks-modal-box',
+    );
+    if (taskBox) taskBox.hidden = true;
+    const taskForm = getModalNode(
+      typeof elModalTaskForm !== 'undefined' ? elModalTaskForm : undefined,
+      'coord-tasks-modal-form',
+    );
+    if (taskForm) taskForm.hidden = true;
+    const taskTitleIn = getModalNode(
+      typeof elModalTaskTitleInput !== 'undefined' ? elModalTaskTitleInput : undefined,
+      'coord-tasks-modal-title-input',
+    );
+    if (taskTitleIn) {
+      taskTitleIn.value = '';
+      taskTitleIn.disabled = false;
+    }
+    const taskIssueIn = getModalNode(
+      typeof elModalTaskIssueInput !== 'undefined' ? elModalTaskIssueInput : undefined,
+      'coord-tasks-modal-issue-input',
+    );
+    if (taskIssueIn) {
+      taskIssueIn.value = '';
+      taskIssueIn.disabled = false;
+    }
+    const taskStatusWrap = getModalNode(
+      typeof elModalTaskStatusWrap !== 'undefined' ? elModalTaskStatusWrap : undefined,
+      'coord-tasks-modal-status-wrap',
+    );
+    if (taskStatusWrap) taskStatusWrap.hidden = true;
+    const taskStatusSel = getModalNode(
+      typeof elModalTaskStatus !== 'undefined' ? elModalTaskStatus : undefined,
+      'coord-tasks-modal-status',
+    );
+    if (taskStatusSel) {
+      taskStatusSel.value = 'active';
+      taskStatusSel.disabled = false;
+    }
+    const taskSummaryIn = getModalNode(
+      typeof elModalTaskSummaryInput !== 'undefined' ? elModalTaskSummaryInput : undefined,
+      'coord-tasks-modal-summary-input',
+    );
+    if (taskSummaryIn) {
+      taskSummaryIn.value = '';
+      taskSummaryIn.disabled = false;
+    }
+    const taskLinkBox = getModalNode(
+      typeof elModalTaskLinkBox !== 'undefined' ? elModalTaskLinkBox : undefined,
+      'coord-tasks-modal-link-box',
+    );
+    if (taskLinkBox) taskLinkBox.hidden = true;
+    const taskLinkHint = getModalNode(
+      typeof elModalTaskLinkHint !== 'undefined' ? elModalTaskLinkHint : undefined,
+      'coord-tasks-modal-link-hint',
+    );
+    if (taskLinkHint) taskLinkHint.textContent = '';
+    const taskAssignWrap = getModalNode(
+      typeof elModalTaskAssignWrap !== 'undefined' ? elModalTaskAssignWrap : undefined,
+      'coord-tasks-modal-assign-wrap',
+    );
+    if (taskAssignWrap) taskAssignWrap.hidden = true;
+    const taskAssignSel = getModalNode(
+      typeof elModalTaskAssignSelect !== 'undefined' ? elModalTaskAssignSelect : undefined,
+      'coord-tasks-modal-assign-select',
+    );
+    if (taskAssignSel) {
+      taskAssignSel.innerHTML = '';
+      taskAssignSel.disabled = false;
+    }
+    const taskLinkList = getModalNode(
+      typeof elModalTaskLinkList !== 'undefined' ? elModalTaskLinkList : undefined,
+      'coord-tasks-modal-link-list',
+    );
+    if (taskLinkList) taskLinkList.innerHTML = '';
+    const taskArchInfo = getModalNode(
+      typeof elModalTaskArchiveInfo !== 'undefined' ? elModalTaskArchiveInfo : undefined,
+      'coord-tasks-modal-archive-info',
+    );
+    if (taskArchInfo) {
+      taskArchInfo.hidden = true;
+      taskArchInfo.textContent = '';
     }
   }
 
@@ -5901,6 +6393,1739 @@
       triggerBtn,
       onDone: onCleaned,
     });
+  }
+
+  // ---------- Coordinator Tasks UI Helpers & Modals ----------
+  const COORD_TASK_MODAL_MODES = new Set([
+    'coord_task_create',
+    'coord_task_edit',
+    'coord_task_link',
+    'coord_task_archive',
+    'coord_thread_assign_task',
+  ]);
+
+  function isCoordTaskModalMode(mode) {
+    return COORD_TASK_MODAL_MODES.has(String(mode || ''));
+  }
+
+  function resetTasksUiState() {
+    if (typeof taskMutationToken === 'number') {
+      taskMutationToken += 1;
+    }
+    if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.clear();
+    if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.clear();
+    if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
+      expandedArchivedTaskThreadIds.clear();
+    }
+    if (typeof ungroupedTasksCollapsed !== 'undefined') ungroupedTasksCollapsed = false;
+    if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+    if (typeof archivedTasksSectionExpanded !== 'undefined') {
+      archivedTasksSectionExpanded = false;
+    }
+    if (typeof archivedTasksListLoading !== 'undefined') archivedTasksListLoading = false;
+    if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+    if (typeof archivedTasksListError !== 'undefined') archivedTasksListError = '';
+    if (typeof archivedTasksListScopeKey !== 'undefined') archivedTasksListScopeKey = '';
+    if (typeof archivedTasksListDigest !== 'undefined') archivedTasksListDigest = '';
+    if (typeof cachedAllTasks !== 'undefined') cachedAllTasks = [];
+    if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.clear();
+    if (typeof archivedTasksInFlightPromise !== 'undefined') {
+      archivedTasksInFlightPromise = null;
+    }
+    if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+    if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+      lastArchivedTaskFilterSelectKey = '';
+    }
+    if (typeof elFTask !== 'undefined' && elFTask) elFTask.value = '';
+    if (typeof elFTaskField !== 'undefined' && elFTaskField) elFTaskField.hidden = true;
+    if (typeof elArchivedTaskFilter !== 'undefined' && elArchivedTaskFilter) {
+      elArchivedTaskFilter.value = 'all';
+    }
+    if (typeof elArchivedTaskFilterWrap !== 'undefined' && elArchivedTaskFilterWrap) {
+      elArchivedTaskFilterWrap.hidden = true;
+    }
+    if (typeof elArchivedTasksSection !== 'undefined' && elArchivedTasksSection) {
+      elArchivedTasksSection.hidden = true;
+      elArchivedTasksSection.classList?.add?.('collapsed');
+      const bodyEl =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('coord-tasks-arch-sec-body')
+          : null;
+      if (bodyEl) {
+        bodyEl.hidden = true;
+        bodyEl.innerHTML = '';
+      }
+      const toggleBtn =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('coord-tasks-arch-sec-toggle')
+          : null;
+      if (toggleBtn) toggleBtn.setAttribute?.('aria-expanded', 'false');
+    }
+  }
+
+  function getTaskLocalDisplayId(task) {
+    if (!task || typeof task !== 'object') return '';
+    const raw = String(task.localId || task.id || '').trim();
+    if (/^tsk-\d+$/i.test(raw)) return raw.toLowerCase();
+    const seq = Number(task.projectSeq);
+    if (Number.isInteger(seq) && seq > 0) {
+      return `tsk-${String(seq).padStart(3, '0')}`;
+    }
+    return raw || String(task.taskKey || '').trim();
+  }
+
+  function getActiveSnapTasks(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (!snap || !Array.isArray(snap.tasks)) return [];
+    return snap.tasks.filter((tk) => tk && typeof tk === 'object' && tk.status !== 'archived');
+  }
+
+  function resolveBoardGroupMode(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return 'flat';
+    }
+    if (!getActiveSnapTasks(snap).length) return 'flat';
+    return typeof boardGroupMode !== 'undefined' && boardGroupMode === 'flat' ? 'flat' : 'grouped';
+  }
+
+  function setBoardGroupMode(nextMode) {
+    const normalized = nextMode === 'flat' ? 'flat' : 'grouped';
+    if (typeof boardGroupMode !== 'undefined' && boardGroupMode === normalized) {
+      return false;
+    }
+    if (typeof boardGroupMode !== 'undefined') boardGroupMode = normalized;
+    writeBoardGroupModePref(normalized);
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+      renderBoard(lastSnap);
+    }
+    return true;
+  }
+
+  function validateClientTaskIssueRefInput(raw) {
+    if (raw === undefined || raw === null) return { ok: true, value: '', isHttps: false };
+    const rawStr = String(raw);
+    // eslint-disable-next-line no-control-regex
+    if (/[\x00-\x1f\x7f]/.test(rawStr)) {
+      return { ok: false, value: '', isHttps: false };
+    }
+    const s = rawStr.trim();
+    if (!s) return { ok: true, value: '', isHttps: false };
+    if (s.length > 200) return { ok: false, value: '', isHttps: false };
+    if (/^https:\/\//i.test(s)) {
+      if (/[\s"'<>`\\]/.test(s)) return { ok: false, value: '', isHttps: false };
+      if (typeof URL === 'function') {
+        try {
+          const parsed = new URL(s);
+          if (parsed.protocol !== 'https:' || !parsed.hostname) {
+            return { ok: false, value: '', isHttps: false };
+          }
+          return { ok: true, value: s, isHttps: true };
+        } catch {
+          return { ok: false, value: '', isHttps: false };
+        }
+      }
+      if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/[^\s"'<>`\\]*)?$/i.test(s)) {
+        return { ok: false, value: '', isHttps: false };
+      }
+      return { ok: true, value: s, isHttps: true };
+    }
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) {
+      return { ok: false, value: '', isHttps: false };
+    }
+    if (
+      /^#\d{1,12}$/.test(s) ||
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}#\d{1,12}$/.test(s) ||
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:#\d{1,12})?$/.test(s)
+    ) {
+      return { ok: true, value: s, isHttps: false };
+    }
+    return { ok: false, value: '', isHttps: false };
+  }
+
+  function formatIssueRefDisplayText(safeHttpsUrl) {
+    const ghIssue = String(safeHttpsUrl).match(
+      /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/(?:issues|pull)\/(\d+)(?:[?#].*)?$/i,
+    );
+    if (ghIssue) return `${ghIssue[1]}#${ghIssue[2]}`;
+    if (typeof URL === 'function') {
+      try {
+        const u = new URL(safeHttpsUrl);
+        const pathPart = u.pathname && u.pathname !== '/' ? u.pathname : '';
+        const compact = `${u.hostname}${pathPart}`;
+        return compact.length > 36 ? `${compact.slice(0, 33)}...` : compact;
+      } catch {
+        // Fallback to trimmed text
+      }
+    }
+    return safeHttpsUrl.length > 36 ? `${safeHttpsUrl.slice(0, 33)}...` : safeHttpsUrl;
+  }
+
+  function renderTaskIssueRefHtml(rawIssueRef) {
+    const raw = String(rawIssueRef || '').trim();
+    if (!raw) return '';
+    const check = validateClientTaskIssueRefInput(raw);
+    if (check.ok && check.isHttps) {
+      const display = formatIssueRefDisplayText(check.value);
+      return `<a class="pt-ctask-issue is-link" href="${esc(check.value)}" target="_blank" rel="noopener noreferrer" title="${esc(check.value)}">${esc(display)} ↗</a>`;
+    }
+    if (!check.ok && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+      // Never render unsafe schemes (e.g. javascript:, data:) as a link or executable text
+      return '';
+    }
+    // eslint-disable-next-line no-control-regex
+    const safePlain = raw.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+    if (!safePlain) return '';
+    return `<span class="pt-ctask-issue" title="${esc(safePlain)}">${esc(safePlain)}</span>`;
+  }
+
+  function getTaskStatusBadgeInfo(status, t = L()) {
+    const st = String(status || 'active').trim().toLowerCase();
+    if (st === 'blocked') return { cls: 'is-blocked', label: t.coordTaskStatusBlocked };
+    if (st === 'completed') return { cls: 'is-completed', label: t.coordTaskStatusCompleted };
+    if (st === 'archived') return { cls: 'is-archived', label: t.coordTaskStatusArchived };
+    return { cls: 'is-active', label: t.coordTaskStatusActive };
+  }
+
+  function findTaskByRefInBoard(taskRef, snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const ref = String(taskRef || '').trim();
+    if (!ref) return null;
+    const pools = [
+      ...getActiveSnapTasks(snap),
+      ...(typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks) ? cachedAllTasks : []),
+    ];
+    for (const tk of pools) {
+      if (!tk || typeof tk !== 'object') continue;
+      if (tk.taskKey === ref || tk.localId === ref || tk.id === ref) return tk;
+    }
+    if (typeof cachedTaskDetailByKey !== 'undefined') {
+      const direct = cachedTaskDetailByKey.get(ref);
+      if (direct?.task) return direct.task;
+      for (const entry of cachedTaskDetailByKey.values()) {
+        const tk = entry?.task;
+        if (tk && (tk.taskKey === ref || tk.localId === ref || tk.id === ref)) return tk;
+      }
+    }
+    return null;
+  }
+
+  function findThreadInTaskDetailCaches(threadId) {
+    const tid = String(threadId || '').trim();
+    if (!tid || typeof cachedTaskDetailByKey === 'undefined') return null;
+    for (const entry of cachedTaskDetailByKey.values()) {
+      const list = Array.isArray(entry?.task?.threads) ? entry.task.threads : [];
+      const hit = list.find((th) => th && th.threadId === tid);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function buildTaskDetailCacheStamp(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    return `${String(snap?.scopeKey || activeScopeKey || '')}|${String(snap?.tasksDigest || '')}|${String(snap?.archivedDigest || '')}`;
+  }
+
+  function buildCoordTaskDetailsSig() {
+    if (
+      typeof expandedArchivedTaskThreadIds === 'undefined' ||
+      typeof cachedTaskDetailByKey === 'undefined' ||
+      expandedArchivedTaskThreadIds.size === 0
+    ) {
+      return '';
+    }
+    const items = [];
+    for (const tkKey of [...expandedArchivedTaskThreadIds].sort()) {
+      const entry = cachedTaskDetailByKey.get(tkKey);
+      items.push([
+        tkKey,
+        entry?.loading ? 1 : 0,
+        entry?.loaded ? 1 : 0,
+        entry?.error || '',
+        entry?.stamp || '',
+        Array.isArray(entry?.task?.threads) ? entry.task.threads.length : 0,
+      ]);
+    }
+    return JSON.stringify(items);
+  }
+
+  async function loadCoordTaskDetail(taskKey, { force = false } = {}) {
+    const cleanKey = String(taskKey || '').trim();
+    if (!cleanKey || typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return null;
+    }
+    const stamp = buildTaskDetailCacheStamp(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const existing = cachedTaskDetailByKey.get(cleanKey) || null;
+    if (!force && existing && existing.loaded && existing.stamp === stamp) {
+      return existing.task;
+    }
+    if (existing?.loading && existing?.promise && !force) {
+      return existing.promise;
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+
+    const entry = {
+      stamp,
+      loading: true,
+      loaded: false,
+      error: '',
+      task: existing?.task || null,
+      promise: null,
+    };
+    const promise = (async () => {
+      try {
+        const qs = new URLSearchParams(
+          buildScopePayload({
+            taskId: cleanKey,
+            includeArchived: '1',
+            includeThreads: '1',
+          }),
+        );
+        const { data } = await fetchJsonWithTimeout(
+          `/api/tasks?${qs}`,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return null;
+        }
+        inspectServerInfo(data, { expectServerInfo: true });
+        if (!data?.ok || !data.task) {
+          throw new Error(data?.error || L().coordTaskArchLoadErr);
+        }
+        cachedTaskDetailByKey.set(cleanKey, {
+          stamp: buildTaskDetailCacheStamp(typeof lastSnap !== 'undefined' ? lastSnap : null),
+          loading: false,
+          loaded: true,
+          error: '',
+          task: data.task,
+          promise: null,
+        });
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (
+          typeof lastSnap !== 'undefined' &&
+          lastSnap &&
+          typeof renderBoard === 'function' &&
+          currentTab === 'threads'
+        ) {
+          renderBoard(lastSnap);
+        }
+        if (
+          typeof archivedTasksSectionExpanded !== 'undefined' &&
+          archivedTasksSectionExpanded &&
+          typeof renderArchivedTasksSection === 'function'
+        ) {
+          renderArchivedTasksSection(lastSnap);
+        }
+        return data.task;
+      } catch (err) {
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return null;
+        }
+        cachedTaskDetailByKey.set(cleanKey, {
+          stamp,
+          loading: false,
+          loaded: false,
+          error: err?.message || L().coordTaskArchLoadErr,
+          task: existing?.task || null,
+          promise: null,
+        });
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (
+          typeof lastSnap !== 'undefined' &&
+          lastSnap &&
+          typeof renderBoard === 'function' &&
+          currentTab === 'threads'
+        ) {
+          renderBoard(lastSnap);
+        }
+        if (
+          typeof archivedTasksSectionExpanded !== 'undefined' &&
+          archivedTasksSectionExpanded &&
+          typeof renderArchivedTasksSection === 'function'
+        ) {
+          renderArchivedTasksSection(lastSnap);
+        }
+        return null;
+      }
+    })();
+
+    entry.promise = promise;
+    cachedTaskDetailByKey.set(cleanKey, entry);
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (
+      typeof lastSnap !== 'undefined' &&
+      lastSnap &&
+      typeof renderBoard === 'function' &&
+      currentTab === 'threads'
+    ) {
+      renderBoard(lastSnap);
+    }
+    return promise;
+  }
+
+  async function loadAllTasksForArchivedScope({ force = false } = {}) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return [];
+    }
+    const curScope = String(lastSnap?.scopeKey || activeScopeKey || '');
+    const curDigest = String(lastSnap?.tasksDigest || '');
+    if (
+      !force &&
+      archivedTasksListLoaded &&
+      archivedTasksListScopeKey === curScope &&
+      archivedTasksListDigest === curDigest
+    ) {
+      return cachedAllTasks;
+    }
+    if (archivedTasksInFlightPromise && !force) {
+      return archivedTasksInFlightPromise;
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+    archivedTasksListLoading = true;
+    archivedTasksListError = '';
+    renderArchivedTasksSection(lastSnap);
+
+    const p = (async () => {
+      try {
+        const qs = new URLSearchParams(buildScopePayload({ includeArchived: '1' }));
+        const { data } = await fetchJsonWithTimeout(
+          `/api/tasks?${qs}`,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return [];
+        }
+        inspectServerInfo(data, { expectServerInfo: true });
+        if (!data?.ok) {
+          throw new Error(data?.error || L().archivedTasksSecLoadErr);
+        }
+        cachedAllTasks = Array.isArray(data.tasks) ? data.tasks : [];
+        archivedTasksListScopeKey = String(data.scopeKey || curScope || '');
+        archivedTasksListDigest = String(data.tasksDigest || curDigest || '');
+        archivedTasksListLoaded = true;
+        archivedTasksListError = '';
+        syncArchivedTaskFilterSelect();
+        if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+        if (currentTab === 'archived' && lastSnap && typeof renderBoard === 'function') {
+          const inlineArch = (lastSnap.threads || []).filter((x) => x && x.archived);
+          const arch =
+            inlineArch.length > 0
+              ? inlineArch
+              : typeof cachedArchivedThreads !== 'undefined' &&
+                  cachedArchivedScopeKey === String(lastSnap.scopeKey || '')
+                ? cachedArchivedThreads
+                : [];
+          const archCnt = Number.isFinite(Number(lastSnap.archivedCount))
+            ? Number(lastSnap.archivedCount)
+            : arch.length;
+          renderArchivedPane(arch, archCnt, lastSnap);
+        }
+        renderArchivedTasksSection(lastSnap);
+        return cachedAllTasks;
+      } catch (err) {
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return [];
+        }
+        archivedTasksListError = err?.message || L().archivedTasksSecLoadErr;
+        renderArchivedTasksSection(lastSnap);
+        return [];
+      } finally {
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          myToken === (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          archivedTasksListLoading = false;
+          if (archivedTasksInFlightPromise === p) {
+            archivedTasksInFlightPromise = null;
+          }
+          renderArchivedTasksSection(lastSnap);
+        }
+      }
+    })();
+
+    archivedTasksInFlightPromise = p;
+    return p;
+  }
+
+  function renderCoordTaskControlsHtml({ hasTasks = false, activeGroupMode = 'grouped' } = {}) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return '';
+    }
+    const t = L();
+    const newBtnHtml = `<button type="button" id="coord-tasks-btn-new" class="pt-ctask-new-btn" data-action="coord-task-create" title="${esc(t.coordTasksNewTip)}">${esc(t.coordTasksNewShortBtn)}</button>`;
+    if (!hasTasks) {
+      return newBtnHtml;
+    }
+    const isGrouped = activeGroupMode !== 'flat';
+    return `
+      <div id="coord-tasks-view-seg" class="pt-ctask-view-seg" role="tablist" aria-label="${esc(t.coordTasksViewAria)}">
+        <button type="button" role="tab" id="coord-tasks-btn-view-grouped" class="pt-ctask-view-btn${isGrouped ? ' active' : ''}" data-action="coord-tasks-view" data-view="grouped" aria-selected="${isGrouped ? 'true' : 'false'}">${esc(t.coordTasksViewGrouped)}</button>
+        <button type="button" role="tab" id="coord-tasks-btn-view-flat" class="pt-ctask-view-btn${!isGrouped ? ' active' : ''}" data-action="coord-tasks-view" data-view="flat" aria-selected="${!isGrouped ? 'true' : 'false'}">${esc(t.coordTasksViewFlat)}</button>
+      </div>
+      ${newBtnHtml}
+    `;
+  }
+
+  function renderCoordTaskCardHtml(task, threadsForTask = [], decisionThreadIds = null) {
+    const t = L();
+    const taskKey = String(task.taskKey || '').trim();
+    const localId = getTaskLocalDisplayId(task);
+    const isCollapsed =
+      typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(taskKey);
+    const isBusy = typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(taskKey);
+    const stInfo = getTaskStatusBadgeInfo(task.status, t);
+    const issueHtml = renderTaskIssueRefHtml(task.issueRef);
+    const runningCnt = threadsForTask.filter((x) => x.bucket === 'working').length;
+    const waitingCnt = threadsForTask.filter((x) => x.bucket === 'waiting').length;
+    const activeCnt = threadsForTask.length;
+    const archivedCnt = Math.max(0, Number(task.counts?.archived) || 0);
+
+    const countChips = [];
+    if (runningCnt > 0) {
+      countChips.push(
+        `<span class="pt-ctask-cnt is-running tabular">${esc(t.coordTaskCountRunning(runningCnt))}</span>`,
+      );
+    }
+    if (waitingCnt > 0) {
+      countChips.push(
+        `<span class="pt-ctask-cnt is-waiting tabular">${esc(t.coordTaskCountWaiting(waitingCnt))}</span>`,
+      );
+    }
+    countChips.push(
+      `<span class="pt-ctask-cnt is-active tabular">${esc(t.coordTaskCountActive(activeCnt))}</span>`,
+    );
+    if (archivedCnt > 0) {
+      countChips.push(
+        `<span class="pt-ctask-cnt is-arch tabular">${esc(t.coordTaskCountArchived(archivedCnt))}</span>`,
+      );
+    }
+
+    const summaryHtml = task.summary
+      ? `<div class="pt-ctask-summary">${esc(task.summary)}</div>`
+      : '';
+
+    const actions = [
+      `<button type="button" class="row-act act-primary" data-action="coord-task-dispatch" data-task-key="${esc(taskKey)}" title="${esc(t.coordTaskActDispatchTip)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActDispatch)}</button>`,
+      `<button type="button" class="row-act" data-action="coord-task-edit" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActEdit)}</button>`,
+      `<button type="button" class="row-act" data-action="coord-task-link" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActLink)}</button>`,
+    ];
+    if (String(task.status || '').toLowerCase() === 'completed') {
+      actions.push(
+        `<button type="button" class="row-act" data-action="coord-task-reopen" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActReopen)}</button>`,
+      );
+    } else {
+      actions.push(
+        `<button type="button" class="row-act act-check" data-action="coord-task-complete" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActComplete)}</button>`,
+      );
+    }
+    actions.push(
+      `<button type="button" class="row-act" data-action="coord-task-archive" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActArchive)}</button>`,
+    );
+
+    const threadsHtml = threadsForTask.length
+      ? `<div class="pt-ctask-threads">${threadsForTask.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}</div>`
+      : `<div class="pt-ctask-empty-threads">${esc(t.coordTaskEmptyThreads)}</div>`;
+
+    let archSubHtml = '';
+    if (archivedCnt > 0) {
+      const isArchExpanded =
+        typeof expandedArchivedTaskThreadIds !== 'undefined' &&
+        expandedArchivedTaskThreadIds.has(taskKey);
+      const detailEntry =
+        typeof cachedTaskDetailByKey !== 'undefined'
+          ? cachedTaskDetailByKey.get(taskKey) || null
+          : null;
+      let archBodyHtml = '';
+      if (isArchExpanded) {
+        if (detailEntry?.loading) {
+          archBodyHtml = `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchLoading)}</div>`;
+        } else if (detailEntry?.error) {
+          archBodyHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(taskKey)}">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
+        } else if (detailEntry?.loaded) {
+          const archThreads = (Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []).filter(
+            (th) => th && th.archived,
+          );
+          archBodyHtml = archThreads.length
+            ? archThreads.map(renderSwarmRow).join('')
+            : `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchEmpty)}</div>`;
+        }
+      }
+      archSubHtml = `
+        <div class="pt-ctask-arch-sub${isArchExpanded ? '' : ' collapsed'}" data-task-key="${esc(taskKey)}">
+          <button type="button" class="pt-ctask-arch-toggle" data-action="coord-task-arch-toggle" data-task-key="${esc(taskKey)}" aria-expanded="${isArchExpanded ? 'true' : 'false'}">
+            <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+            <span>${esc(t.coordTaskArchToggleLabel(archivedCnt))}</span>
+          </button>
+          <div class="pt-ctask-arch-list"${isArchExpanded ? '' : ' hidden'}>
+            ${archBodyHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    const statusSlug = String(task.status || 'active').trim().toLowerCase();
+    return `
+      <div class="pt-ctask-card is-${esc(statusSlug)}${isCollapsed ? ' collapsed' : ''}" data-task-key="${esc(taskKey)}" data-task-local-id="${esc(localId)}">
+        <div class="pt-ctask-hdr" data-action="coord-task-toggle" data-task-key="${esc(taskKey)}" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+          <div class="pt-ctask-hdr-main">
+            <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+            <span class="pt-ctask-id mono">${esc(localId)}</span>
+            <span class="pt-ctask-title" title="${esc(task.title || localId)}">${esc(task.title || localId)}</span>
+            <span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>
+            ${issueHtml}
+          </div>
+          <div class="pt-ctask-counts">
+            ${countChips.join('')}
+          </div>
+        </div>
+        <div class="pt-ctask-body"${isCollapsed ? ' hidden' : ''}>
+          ${summaryHtml}
+          <div class="pt-ctask-actions">
+            ${actions.join('')}
+          </div>
+          ${threadsHtml}
+          ${archSubHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCoordTasksGroupedHtml(
+    orderedActiveThreads = [],
+    activeTasks = [],
+    decisionThreadIds = null,
+  ) {
+    const t = L();
+    const activeTaskKeySet = new Set(activeTasks.map((tk) => tk.taskKey).filter(Boolean));
+    const threadsByTask = new Map();
+    for (const tk of activeTasks) {
+      threadsByTask.set(tk.taskKey, []);
+    }
+    const ungrouped = [];
+    for (const th of orderedActiveThreads) {
+      const tidKey = String(th?.taskId || '').trim();
+      if (tidKey && activeTaskKeySet.has(tidKey)) {
+        threadsByTask.get(tidKey).push(th);
+      } else {
+        ungrouped.push(th);
+      }
+    }
+    const cardsHtml = activeTasks
+      .map((tk) =>
+        renderCoordTaskCardHtml(tk, threadsByTask.get(tk.taskKey) || [], decisionThreadIds),
+      )
+      .join('');
+
+    let ungroupedHtml = '';
+    if (ungrouped.length > 0) {
+      const isUngroupedCollapsed = Boolean(
+        typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
+      );
+      ungroupedHtml = `
+        <div id="coord-tasks-ungrouped" class="pt-ctask-ungrouped${isUngroupedCollapsed ? ' collapsed' : ''}">
+          <div class="pt-ctask-ungrouped-hdr">
+            <button type="button" class="pt-ctask-ungrouped-toggle" data-action="coord-tasks-ungrouped-toggle" aria-expanded="${isUngroupedCollapsed ? 'false' : 'true'}" title="${esc(t.coordTasksUngroupedTip)}">
+              <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+              <span>${esc(t.coordTasksUngroupedTitle)}</span>
+              <em class="tabular">${ungrouped.length}</em>
+            </button>
+          </div>
+          <div class="pt-ctask-ungrouped-list"${isUngroupedCollapsed ? ' hidden' : ''}>
+            ${ungrouped.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}
+          </div>
+        </div>
+      `;
+    }
+    return `<div id="coord-tasks-groups" class="pt-ctask-groups">${cardsHtml}</div>${ungroupedHtml}`;
+  }
+
+  function syncDispatchTaskSelect({ presetTaskId = '', force = false } = {}) {
+    const fieldEl =
+      typeof elFTaskField !== 'undefined'
+        ? elFTaskField
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-task-field')
+          : null;
+    const selectEl =
+      typeof elFTask !== 'undefined'
+        ? elFTask
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-task')
+          : null;
+    const lblEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('lbl-f-task')
+        : null;
+    const t = L();
+    if (lblEl) lblEl.textContent = t.fTaskLabel;
+
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      if (fieldEl) fieldEl.hidden = true;
+      if (selectEl) selectEl.value = '';
+      if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+      return;
+    }
+
+    const activeTasks = getActiveSnapTasks(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const cleanPreset = String(presetTaskId || '').trim();
+    if (!activeTasks.length && !cleanPreset) {
+      if (fieldEl) fieldEl.hidden = true;
+      if (selectEl) selectEl.value = '';
+      if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+      return;
+    }
+    if (fieldEl) fieldEl.hidden = false;
+    if (!selectEl) return;
+
+    const sig = JSON.stringify({
+      locale: curLocale,
+      tasks: activeTasks.map((tk) => [
+        tk.taskKey,
+        getTaskLocalDisplayId(tk),
+        tk.title || '',
+        tk.status || '',
+      ]),
+    });
+
+    const curSelected = String(selectEl.value || '').trim();
+    const targetValue = cleanPreset || curSelected;
+    if (
+      !force &&
+      typeof lastDispatchTaskSelectKey !== 'undefined' &&
+      lastDispatchTaskSelectKey === sig &&
+      selectEl.options?.length > 0
+    ) {
+      if (cleanPreset && [...selectEl.options].some((o) => o.value === cleanPreset)) {
+        selectEl.value = cleanPreset;
+      }
+      return;
+    }
+    if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = sig;
+
+    const opts = [`<option value="">${esc(t.fTaskUngrouped)}</option>`];
+    for (const tk of activeTasks) {
+      const lid = getTaskLocalDisplayId(tk);
+      const statusSuffix =
+        tk.status === 'blocked'
+          ? ` (${t.coordTaskStatusBlocked})`
+          : tk.status === 'completed'
+            ? ` (${t.coordTaskStatusCompleted})`
+            : '';
+      const label = `[${lid}] ${tk.title || lid}${statusSuffix}`;
+      opts.push(`<option value="${esc(tk.taskKey)}">${esc(label)}</option>`);
+    }
+    selectEl.innerHTML = opts.join('');
+    if (targetValue && [...selectEl.options].some((o) => o.value === targetValue)) {
+      selectEl.value = targetValue;
+    } else {
+      selectEl.value = '';
+    }
+  }
+
+  function openDispatchDrawerForTask(taskKey = '') {
+    const cleanKey = String(taskKey || '').trim();
+    if (typeof setDrawerOpen === 'function') {
+      setDrawerOpen(true, { presetTaskId: cleanKey });
+    }
+  }
+
+  function collectMergedTasksForArchiveFilter(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const byKey = new Map();
+    for (const tk of getActiveSnapTasks(snap)) {
+      if (tk?.taskKey) byKey.set(tk.taskKey, tk);
+    }
+    if (typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks)) {
+      for (const tk of cachedAllTasks) {
+        if (tk?.taskKey) byKey.set(tk.taskKey, tk);
+      }
+    }
+    const inlineArch = (snap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archList =
+      inlineArch.length > 0
+        ? inlineArch
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!snap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(snap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
+    for (const th of archList) {
+      const tkKey = String(th?.taskId || '').trim();
+      if (tkKey && !byKey.has(tkKey)) {
+        const lid = String(th?.taskLocalId || '').trim() || tkKey;
+        byKey.set(tkKey, { taskKey: tkKey, localId: lid, id: lid, title: lid, status: 'archived' });
+      }
+    }
+    return [...byKey.values()];
+  }
+
+  function syncArchivedTaskFilterSelect(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const wrapEl =
+      typeof elArchivedTaskFilterWrap !== 'undefined'
+        ? elArchivedTaskFilterWrap
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-task-filter-wrap')
+          : null;
+    const selectEl =
+      typeof elArchivedTaskFilter !== 'undefined'
+        ? elArchivedTaskFilter
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-task-filter')
+          : null;
+    const lblEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('lbl-archived-task-filter')
+        : null;
+    const t = L();
+    if (lblEl) lblEl.textContent = t.archivedTaskFilterLabel;
+
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      if (wrapEl) wrapEl.hidden = true;
+      if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+      if (selectEl) selectEl.value = 'all';
+      if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+        lastArchivedTaskFilterSelectKey = '';
+      }
+      return;
+    }
+
+    const mergedTasks = collectMergedTasksForArchiveFilter(snap);
+    const hasAnyTaskHistory =
+      mergedTasks.length > 0 || (Number(snap?.archivedTasksCount) || 0) > 0;
+    if (!hasAnyTaskHistory) {
+      if (wrapEl) wrapEl.hidden = true;
+      if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+      if (selectEl) selectEl.value = 'all';
+      if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+        lastArchivedTaskFilterSelectKey = '';
+      }
+      return;
+    }
+
+    if (wrapEl) wrapEl.hidden = false;
+    if (!selectEl) return;
+
+    const sig = JSON.stringify({
+      locale: curLocale,
+      tasks: mergedTasks.map((tk) => [
+        tk.taskKey,
+        getTaskLocalDisplayId(tk),
+        tk.title || '',
+        tk.status || '',
+      ]),
+    });
+    const curVal =
+      typeof archivedTaskFilter !== 'undefined' ? String(archivedTaskFilter || 'all') : 'all';
+    if (
+      typeof lastArchivedTaskFilterSelectKey !== 'undefined' &&
+      lastArchivedTaskFilterSelectKey === sig &&
+      selectEl.options?.length > 0
+    ) {
+      if ([...selectEl.options].some((o) => o.value === curVal)) {
+        selectEl.value = curVal;
+      }
+      return;
+    }
+    if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+      lastArchivedTaskFilterSelectKey = sig;
+    }
+
+    const opts = [
+      `<option value="all">${esc(t.archivedTaskFilterAll)}</option>`,
+      `<option value="ungrouped">${esc(t.archivedTaskFilterUngrouped)}</option>`,
+    ];
+    for (const tk of mergedTasks) {
+      const lid = getTaskLocalDisplayId(tk);
+      const isArch = String(tk.status || '').toLowerCase() === 'archived';
+      const titlePart = tk.title && tk.title !== lid ? `${lid} ${tk.title}` : lid;
+      const label = isArch ? `[${titlePart}] (${t.archivedTaskArchivedSuffix})` : `[${titlePart}]`;
+      opts.push(`<option value="${esc(tk.taskKey)}">${esc(label)}</option>`);
+    }
+    selectEl.innerHTML = opts.join('');
+    if ([...selectEl.options].some((o) => o.value === curVal)) {
+      selectEl.value = curVal;
+    } else {
+      selectEl.value = 'all';
+      if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+    }
+  }
+
+  function setArchivedTaskFilter(nextFilter) {
+    const clean = String(nextFilter || 'all').trim() || 'all';
+    if (typeof archivedTaskFilter !== 'undefined' && archivedTaskFilter === clean) return false;
+    if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = clean;
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    const resetPageSize =
+      typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0
+        ? ARCHIVED_PAGE_SIZE
+        : 40;
+    if (typeof archivedVisibleLimit !== 'undefined') archivedVisibleLimit = resetPageSize;
+    if (typeof renderArchivedPane === 'function') {
+      renderArchivedPane._visLimit = resetPageSize;
+      renderArchivedPane._renderKey = '';
+    }
+    const selectEl =
+      typeof elArchivedTaskFilter !== 'undefined'
+        ? elArchivedTaskFilter
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-task-filter')
+          : null;
+    if (selectEl && selectEl.value !== clean) selectEl.value = clean;
+    const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archived =
+      inlineArch.length > 0
+        ? inlineArch
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
+    if (typeof renderArchivedPane === 'function') {
+      const archCnt =
+        lastSnap?.archivedCount !== null &&
+        lastSnap?.archivedCount !== undefined &&
+        lastSnap?.archivedCount !== '' &&
+        Number.isFinite(Number(lastSnap.archivedCount))
+          ? Math.max(0, Number(lastSnap.archivedCount))
+          : archived.length;
+      renderArchivedPane(archived, archCnt, lastSnap);
+    }
+    return true;
+  }
+
+  function renderArchivedTasksSection(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const secEl =
+      typeof elArchivedTasksSection !== 'undefined'
+        ? elArchivedTasksSection
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-tasks-section')
+          : null;
+    if (!secEl) return;
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      secEl.hidden = true;
+      return;
+    }
+    const archivedTasks = (
+      typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks) ? cachedAllTasks : []
+    ).filter((tk) => tk && tk.status === 'archived');
+    const archCount = archivedTasksListLoaded
+      ? archivedTasks.length
+      : Math.max(Number(snap?.archivedTasksCount) || 0, archivedTasks.length);
+    if (archCount <= 0) {
+      secEl.hidden = true;
+      return;
+    }
+    secEl.hidden = false;
+    const t = L();
+    const isExpanded = Boolean(
+      typeof archivedTasksSectionExpanded !== 'undefined' && archivedTasksSectionExpanded,
+    );
+    secEl.classList?.toggle?.('collapsed', !isExpanded);
+    const toggleBtn = secEl.querySelector?.('#coord-tasks-arch-sec-toggle');
+    const lblEl = secEl.querySelector?.('#lbl-coord-tasks-arch-sec');
+    const cntEl = secEl.querySelector?.('#cnt-coord-tasks-arch-sec');
+    const bodyEl = secEl.querySelector?.('#coord-tasks-arch-sec-body');
+    if (toggleBtn) toggleBtn.setAttribute?.('aria-expanded', isExpanded ? 'true' : 'false');
+    if (lblEl) lblEl.textContent = t.archivedTasksSecTitle;
+    if (cntEl) cntEl.textContent = String(archCount);
+    if (!bodyEl) return;
+    bodyEl.hidden = !isExpanded;
+    if (!isExpanded) return;
+
+    if (archivedTasksListLoading) {
+      bodyEl.innerHTML = `<div class="pt-ctask-arch-state">${esc(t.archivedTasksSecLoading)}</div>`;
+      return;
+    }
+    if (archivedTasksListError) {
+      bodyEl.innerHTML = `<div class="pt-ctask-arch-state is-err">${esc(archivedTasksListError)} <button type="button" class="row-act" data-action="coord-arch-tasks-retry">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
+      return;
+    }
+    if (!archivedTasks.length) {
+      bodyEl.innerHTML = `<div class="pt-ctask-arch-state">${esc(t.archivedTasksSecEmpty)}</div>`;
+      return;
+    }
+
+    bodyEl.innerHTML = archivedTasks
+      .map((tk) => {
+        const lid = getTaskLocalDisplayId(tk);
+        const tkKey = String(tk.taskKey || '');
+        const isBusy = typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(tkKey);
+        const issueHtml = renderTaskIssueRefHtml(tk.issueRef);
+        const relTs = String(tk.archivedAt || tk.updatedAt || '').trim();
+        const ago = relTs ? relTime(relTs) : '';
+        const threadCnt = Math.max(0, Number(tk.counts?.total) || 0);
+        const isThreadsExpanded =
+          typeof expandedArchivedTaskThreadIds !== 'undefined' &&
+          expandedArchivedTaskThreadIds.has(tkKey);
+        const detailEntry =
+          typeof cachedTaskDetailByKey !== 'undefined'
+            ? cachedTaskDetailByKey.get(tkKey) || null
+            : null;
+        let threadsHtml = '';
+        if (isThreadsExpanded) {
+          if (detailEntry?.loading) {
+            threadsHtml = `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchLoading)}</div>`;
+          } else if (detailEntry?.error) {
+            threadsHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)}</div>`;
+          } else if (detailEntry?.loaded) {
+            const list = Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : [];
+            threadsHtml = list.length
+              ? list.map(renderSwarmRow).join('')
+              : `<div class="pt-ctask-arch-state">${esc(t.coordTaskNoThreads || t.coordTaskArchEmpty)}</div>`;
+          }
+        }
+        return `
+          <div class="pt-ctask-arch-task-item" data-task-key="${esc(tkKey)}">
+            <div class="pt-ctask-arch-task-top">
+              <span class="pt-ctask-id mono">${esc(lid)}</span>
+              <span class="pt-ctask-title" title="${esc(tk.title || lid)}">${esc(tk.title || lid)}</span>
+              <span class="pt-ctask-status is-archived">${esc(t.coordTaskStatusArchived)}</span>
+              ${issueHtml}
+              ${ago ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>` : ''}
+            </div>
+            ${tk.summary ? `<div class="pt-ctask-summary">${esc(tk.summary)}</div>` : ''}
+            <div class="pt-ctask-arch-task-acts">
+              <button type="button" class="row-act act-primary" data-action="coord-task-reopen" data-task-key="${esc(tkKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActReopen)}</button>
+              <button type="button" class="row-act" data-action="coord-arch-task-threads" data-task-key="${esc(tkKey)}">${esc(t.coordTaskArchToggleLabel(threadCnt))}</button>
+            </div>
+            ${isThreadsExpanded ? `<div class="pt-ctask-arch-list">${threadsHtml}</div>` : ''}
+          </div>
+        `;
+      })
+      .join('');
+    if (typeof bindOverviewEvents === 'function') bindOverviewEvents(bodyEl);
+  }
+
+  async function runQuickTaskAction({ action, taskKey, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return null;
+    }
+    const cleanKey = String(taskKey || '').trim();
+    if (!cleanKey) return null;
+    if (typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(cleanKey)) {
+      return null;
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+    if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.add(cleanKey);
+    if (triggerBtn) triggerBtn.disabled = true;
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (lastSnap && currentTab === 'threads' && typeof renderBoard === 'function') {
+      renderBoard(lastSnap);
+    }
+
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      const res = await postApi(
+        '/api/task_action',
+        '',
+        buildScopePayload(
+          {
+            action,
+            taskId: cleanKey,
+          },
+          { stripUnmatchedHostConv: true },
+        ),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (!res?.ok || res.action !== action) {
+        throw new Error(res?.error || L().coordTaskErrActionFailed);
+      }
+      const displayId = getTaskLocalDisplayId(res.task || { taskKey: cleanKey });
+      if (action === 'task_reopen') {
+        if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+        if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.delete(cleanKey);
+      }
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      await refreshBoard(true);
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return res;
+      }
+      if (currentTab === 'archived') {
+        await loadAllTasksForArchivedScope({ force: true });
+      }
+      if (action === 'task_complete') {
+        const rem = Number(res.remainingActiveCount) || 0;
+        flashToast(
+          rem > 0
+            ? L().coordTaskCompletedActiveWarnToast(displayId, rem)
+            : L().coordTaskCompletedToast(displayId),
+          rem > 0 ? 'warn' : 'ok',
+          3200,
+        );
+      } else if (action === 'task_reopen') {
+        flashToast(L().coordTaskReopenedToast(displayId), 'ok', 2800);
+      } else {
+        flashToast(L().coordTaskUpdatedToast(displayId), 'ok', 2600);
+      }
+      return res;
+    } catch (err) {
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        flashToast(err?.message || L().coordTaskErrActionFailed, 'err', 4200);
+      }
+      return null;
+    } finally {
+      if (typeof taskMutationToken !== 'number' || myToken === taskMutationToken) {
+        if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.delete(cleanKey);
+      }
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (triggerBtn) triggerBtn.disabled = false;
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (lastSnap && currentTab === 'threads' && typeof renderBoard === 'function') {
+          renderBoard(lastSnap);
+        }
+        if (currentTab === 'archived' && typeof renderArchivedTasksSection === 'function') {
+          renderArchivedTasksSection(lastSnap);
+        }
+      }
+    }
+  }
+
+  function syncCoordTaskModalLocale() {
+    if (!activeModalCtx || !isCoordTaskModalMode(activeModalCtx.mode)) return;
+    const t = L();
+    elModalClose.title = t.closeTip;
+    elModalCancel.textContent = t.fCancel;
+    const lblTitle = document.getElementById('lbl-coord-tasks-modal-title');
+    const lblIssue = document.getElementById('lbl-coord-tasks-modal-issue');
+    const lblStatus = document.getElementById('lbl-coord-tasks-modal-status');
+    const lblSummary = document.getElementById('lbl-coord-tasks-modal-summary');
+    const lblAssign = document.getElementById('lbl-coord-tasks-modal-assign');
+    if (lblTitle) lblTitle.textContent = t.coordTaskFieldTitle;
+    if (elModalTaskTitleInput) elModalTaskTitleInput.placeholder = t.coordTaskFieldTitlePh;
+    if (lblIssue) lblIssue.textContent = t.coordTaskFieldIssue;
+    if (elModalTaskIssueInput) elModalTaskIssueInput.placeholder = t.coordTaskFieldIssuePh;
+    if (elModalTaskIssueHint) elModalTaskIssueHint.textContent = t.coordTaskFieldIssueHint;
+    if (lblStatus) lblStatus.textContent = t.coordTaskFieldStatus;
+    if (lblSummary) lblSummary.textContent = t.coordTaskFieldSummary;
+    if (elModalTaskSummaryInput) elModalTaskSummaryInput.placeholder = t.coordTaskFieldSummaryPh;
+    if (lblAssign) lblAssign.textContent = t.coordThreadAssignLabel;
+    if (elModalTaskStatus) {
+      const curSt = elModalTaskStatus.value;
+      const allowCompleted = activeModalCtx.mode === 'coord_task_edit';
+      const opts = [
+        `<option value="active">${esc(t.coordTaskStatusActive)}</option>`,
+        `<option value="blocked">${esc(t.coordTaskStatusBlocked)}</option>`,
+      ];
+      if (allowCompleted) {
+        opts.push(`<option value="completed">${esc(t.coordTaskStatusCompleted)}</option>`);
+      }
+      elModalTaskStatus.innerHTML = opts.join('');
+      if ([...elModalTaskStatus.options].some((o) => o.value === curSt)) {
+        elModalTaskStatus.value = curSt;
+      }
+    }
+
+    const mode = activeModalCtx.mode;
+    if (mode === 'coord_task_create') {
+      elModalTitle.textContent = t.coordTaskModalCreateTitle;
+    } else if (mode === 'coord_task_edit') {
+      const lid = getTaskLocalDisplayId(activeModalCtx.task);
+      elModalTitle.textContent = t.coordTaskModalEditTitle(lid);
+    } else if (mode === 'coord_task_link') {
+      const lid = getTaskLocalDisplayId(activeModalCtx.task);
+      elModalTitle.textContent = t.coordTaskModalLinkTitle(lid);
+      if (elModalTaskLinkHint) elModalTaskLinkHint.textContent = t.coordTaskLinkHint;
+    } else if (mode === 'coord_thread_assign_task') {
+      const tid = activeModalCtx.threadDisplayId || activeModalCtx.thread?.localId || activeModalCtx.thread?.threadId || '';
+      elModalTitle.textContent = t.coordThreadAssignModalTitle(tid);
+      if (elModalTaskLinkHint) elModalTaskLinkHint.textContent = t.coordThreadAssignHint;
+    } else if (mode === 'coord_task_archive') {
+      const lid = getTaskLocalDisplayId(activeModalCtx.task);
+      elModalTitle.textContent = t.coordTaskModalArchiveTitle(lid);
+      if (elModalWarn) elModalWarn.textContent = t.coordTaskArchiveNotice;
+      if (elModalTaskArchiveInfo) {
+        const activeCnt = Number(activeModalCtx.activeCount) || 0;
+        elModalTaskArchiveInfo.hidden = activeCnt <= 0;
+        elModalTaskArchiveInfo.textContent =
+          activeCnt > 0 ? t.coordTaskArchiveActiveWarn(activeCnt) : '';
+      }
+    }
+    syncModalConfirmButton();
+  }
+
+  function prepareCoordTaskBaseModalChrome({ mode, triggerBtn = null, extra = {} }) {
+    elModalThread.textContent = '';
+    elModalWtInfo.innerHTML = '';
+    elModalWarn.hidden = true;
+    elModalWarn.textContent = '';
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    if (elModalTaskBox) elModalTaskBox.hidden = false;
+    activeModalCtx = {
+      mode,
+      triggerBtn,
+      busy: false,
+      ...extra,
+    };
+  }
+
+  function openCoordTaskCreateModal({ triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    prepareCoordTaskBaseModalChrome({ mode: 'coord_task_create', triggerBtn });
+    if (elModalTaskForm) elModalTaskForm.hidden = false;
+    if (elModalTaskStatusWrap) elModalTaskStatusWrap.hidden = false;
+    if (elModalTaskStatus) elModalTaskStatus.value = 'active';
+    syncCoordTaskModalLocale();
+    elModalBackdrop.hidden = false;
+    elModalTaskTitleInput?.focus?.();
+    return true;
+  }
+
+  function openCoordTaskEditModal({ task, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!task || !task.taskKey) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    prepareCoordTaskBaseModalChrome({ mode: 'coord_task_edit', triggerBtn, extra: { task } });
+    if (elModalTaskForm) elModalTaskForm.hidden = false;
+    if (elModalTaskStatusWrap) elModalTaskStatusWrap.hidden = false;
+    if (elModalTaskTitleInput) elModalTaskTitleInput.value = String(task.title || '');
+    if (elModalTaskIssueInput) elModalTaskIssueInput.value = String(task.issueRef || '');
+    if (elModalTaskSummaryInput) elModalTaskSummaryInput.value = String(task.summary || '');
+    if (elModalTaskStatus) {
+      const curSt = String(task.status || 'active').toLowerCase();
+      elModalTaskStatus.value =
+        curSt === 'blocked' || curSt === 'completed' ? curSt : 'active';
+    }
+    syncCoordTaskModalLocale();
+    elModalBackdrop.hidden = false;
+    elModalTaskTitleInput?.focus?.();
+    return true;
+  }
+
+  function openCoordTaskLinkModal({ task, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!task || !task.taskKey) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+
+    const activeList = (lastSnap?.threads || cachedThreads || []).filter((x) => x && !x.archived);
+    const archivedInline = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archivedCached =
+      archivedInline.length > 0
+        ? archivedInline
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
+    const seen = new Set();
+    const candidates = [];
+    for (const th of [...activeList, ...archivedCached]) {
+      if (!th?.threadId || seen.has(th.threadId)) continue;
+      seen.add(th.threadId);
+      candidates.push(th);
+    }
+
+    const initialLinkedIds = new Set(
+      candidates
+        .filter((th) => th.taskId === task.taskKey)
+        .map((th) => th.threadId),
+    );
+    for (const tid of Array.isArray(task.threadIds) ? task.threadIds : []) {
+      if (seen.has(tid)) initialLinkedIds.add(tid);
+    }
+
+    prepareCoordTaskBaseModalChrome({
+      mode: 'coord_task_link',
+      triggerBtn,
+      extra: { task, initialLinkedIds: [...initialLinkedIds] },
+    });
+    const lid = getTaskLocalDisplayId(task);
+    elModalThread.textContent = `[${lid}] ${task.title || lid}`;
+    if (elModalTaskLinkBox) elModalTaskLinkBox.hidden = false;
+    if (elModalTaskAssignWrap) elModalTaskAssignWrap.hidden = true;
+    if (elModalTaskLinkList) {
+      elModalTaskLinkList.hidden = false;
+      if (!candidates.length) {
+        elModalTaskLinkList.innerHTML = `<div class="pt-ctask-empty-threads">${esc(t.coordTaskLinkEmpty)}</div>`;
+      } else {
+        elModalTaskLinkList.innerHTML = candidates
+          .map((th) => {
+            const isChecked = initialLinkedIds.has(th.threadId);
+            const dispId =
+              String(th.localId || th.displayId || '').trim() || th.threadId;
+            const otherTaskLid =
+              th.taskId && th.taskId !== task.taskKey
+                ? String(
+                    th.taskLocalId ||
+                      getTaskLocalDisplayId(findTaskByRefInBoard(th.taskId) || { taskKey: th.taskId }),
+                  ).trim()
+                : '';
+            const metaTags = [];
+            if (th.archived) {
+              metaTags.push(`<span class="wt-pill">${esc(t.coordTaskLinkArchivedTag)}</span>`);
+            }
+            if (otherTaskLid) {
+              metaTags.push(
+                `<span class="wt-pill">${esc(t.coordTaskLinkAlreadyIn(otherTaskLid))}</span>`,
+              );
+            }
+            return `
+              <label class="pt-ctask-modal-link-item">
+                <input type="checkbox" class="pt-ctask-link-chk" value="${esc(th.threadId)}"${isChecked ? ' checked' : ''}>
+                <span class="pt-ctask-modal-link-main">
+                  <span class="pt-ctask-modal-link-row1">
+                    <span class="tid-pill mono">${esc(dispId)}</span>
+                    <span class="pt-ctask-modal-link-title" title="${esc(th.title || dispId)}">${esc(th.title || dispId)}</span>
+                  </span>
+                  ${metaTags.length ? `<span class="pt-ctask-modal-link-meta">${metaTags.join('')}</span>` : ''}
+                </span>
+              </label>
+            `;
+          })
+          .join('');
+      }
+    }
+    syncCoordTaskModalLocale();
+    elModalConfirm.disabled = candidates.length === 0;
+    elModalBackdrop.hidden = false;
+    (elModalConfirm.disabled ? elModalCancel : elModalConfirm).focus();
+    return true;
+  }
+
+  function openCoordThreadAssignTaskModal({ thread, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!thread || !thread.threadId) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+
+    const activeTasks = getActiveSnapTasks(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const curTaskKey = String(thread.taskId || '').trim();
+    const dispId = String(thread.localId || thread.displayId || '').trim() || thread.threadId;
+
+    prepareCoordTaskBaseModalChrome({
+      mode: 'coord_thread_assign_task',
+      triggerBtn,
+      extra: {
+        thread,
+        threadDisplayId: dispId,
+        currentTaskKey: curTaskKey,
+      },
+    });
+    elModalThread.textContent = `[${dispId}] ${thread.title || dispId}`;
+    if (elModalTaskLinkBox) elModalTaskLinkBox.hidden = false;
+    if (elModalTaskAssignWrap) elModalTaskAssignWrap.hidden = false;
+    if (elModalTaskLinkList) {
+      elModalTaskLinkList.innerHTML = '';
+      elModalTaskLinkList.hidden = true;
+    }
+    if (elModalTaskAssignSelect) {
+      const opts = [`<option value="">${esc(t.coordThreadTaskUnlinkOpt)}</option>`];
+      for (const tk of activeTasks) {
+        const lid = getTaskLocalDisplayId(tk);
+        opts.push(`<option value="${esc(tk.taskKey)}">${esc(`[${lid}] ${tk.title || lid}`)}</option>`);
+      }
+      elModalTaskAssignSelect.innerHTML = opts.join('');
+      if (curTaskKey && activeTasks.some((tk) => tk.taskKey === curTaskKey)) {
+        elModalTaskAssignSelect.value = curTaskKey;
+      } else {
+        elModalTaskAssignSelect.value = '';
+      }
+    }
+    const canSubmit = activeTasks.length > 0 || Boolean(curTaskKey);
+    if (!canSubmit && elModalWarn) {
+      elModalWarn.hidden = false;
+      elModalWarn.textContent = t.coordThreadAssignNoTasks;
+    }
+    syncCoordTaskModalLocale();
+    elModalConfirm.disabled = !canSubmit;
+    elModalBackdrop.hidden = false;
+    (elModalTaskAssignSelect && !elModalConfirm.disabled ? elModalTaskAssignSelect : elModalCancel).focus();
+    return true;
+  }
+
+  function openCoordTaskArchiveModal({ task, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!task || !task.taskKey) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+
+    const activeThreads = (lastSnap?.threads || cachedThreads || []).filter(
+      (th) => th && !th.archived && th.taskId === task.taskKey,
+    );
+    const activeCount = Math.max(activeThreads.length, Number(task.counts?.active) || 0);
+    const archivedCount = Number(task.counts?.archived) || 0;
+    const lid = getTaskLocalDisplayId(task);
+    const stInfo = getTaskStatusBadgeInfo(task.status, t);
+
+    prepareCoordTaskBaseModalChrome({
+      mode: 'coord_task_archive',
+      triggerBtn,
+      extra: { task, activeCount },
+    });
+    elModalThread.textContent = `[${lid}] ${task.title || lid}`;
+    const pills = [
+      `<span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>`,
+      `<span class="pt-ctask-cnt is-active tabular">${esc(t.coordTaskCountActive(activeCount))}</span>`,
+    ];
+    if (archivedCount > 0) {
+      pills.push(
+        `<span class="pt-ctask-cnt is-arch tabular">${esc(t.coordTaskCountArchived(archivedCount))}</span>`,
+      );
+    }
+    elModalWtInfo.innerHTML = pills.join('');
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.coordTaskArchiveNotice;
+    syncCoordTaskModalLocale();
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+    return true;
+  }
+
+  function setCoordTaskModalInputsDisabled(disabled) {
+    if (elModalTaskTitleInput) elModalTaskTitleInput.disabled = disabled;
+    if (elModalTaskIssueInput) elModalTaskIssueInput.disabled = disabled;
+    if (elModalTaskStatus) elModalTaskStatus.disabled = disabled;
+    if (elModalTaskSummaryInput) elModalTaskSummaryInput.disabled = disabled;
+    if (elModalTaskAssignSelect) elModalTaskAssignSelect.disabled = disabled;
+    if (elModalTaskLinkList && typeof elModalTaskLinkList.querySelectorAll === 'function') {
+      elModalTaskLinkList.querySelectorAll('input[type="checkbox"]').forEach((chk) => {
+        chk.disabled = disabled;
+      });
+    }
+  }
+
+  function restoreModalControlsAfterTaskError(errMsg) {
+    if (!activeModalCtx) return;
+    activeModalCtx.busy = false;
+    elModalErr.hidden = false;
+    elModalErr.textContent = errMsg;
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    setCoordTaskModalInputsDisabled(false);
+    syncModalConfirmButton();
+  }
+
+  async function submitCoordTaskModal(ctx) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      throw new Error(t.coordTaskErrUnsupported);
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+    const targetTaskKey = String(ctx?.task?.taskKey || '').trim();
+    if (targetTaskKey && typeof taskBusyKeys !== 'undefined') {
+      taskBusyKeys.add(targetTaskKey);
+    }
+    setCoordTaskModalInputsDisabled(true);
+
+    const callTaskAction = async (actionName, extraBody) => {
+      const res = await postApi(
+        '/api/task_action',
+        '',
+        buildScopePayload({ action: actionName, ...extraBody }, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (reqEpoch !== curEpoch || myToken !== taskMutationToken) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return { stale: true, res: null };
+      }
+      if (!res?.ok || res.action !== actionName) {
+        throw new Error(res?.error || L().coordTaskErrActionFailed);
+      }
+      return { stale: false, res };
+    };
+
+    try {
+      if (ctx.mode === 'coord_task_create' || ctx.mode === 'coord_task_edit') {
+        const title = String(elModalTaskTitleInput?.value || '').trim();
+        const rawIssue = String(elModalTaskIssueInput?.value || '').trim();
+        const summary = String(elModalTaskSummaryInput?.value || '').trim();
+        const status = String(elModalTaskStatus?.value || 'active').trim().toLowerCase();
+        if (!title) {
+          restoreModalControlsAfterTaskError(t.coordTaskErrTitleReq);
+          elModalTaskTitleInput?.focus?.();
+          return null;
+        }
+        const issueCheck = validateClientTaskIssueRefInput(rawIssue);
+        if (!issueCheck.ok) {
+          restoreModalControlsAfterTaskError(t.coordTaskErrIssueInvalid);
+          elModalTaskIssueInput?.focus?.();
+          return null;
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        const expectedAction = ctx.mode === 'coord_task_create' ? 'task_create' : 'task_update';
+        const body =
+          expectedAction === 'task_create'
+            ? {
+                title,
+                issueRef: issueCheck.value,
+                summary,
+                status: status === 'blocked' ? 'blocked' : 'active',
+              }
+            : {
+                taskId: targetTaskKey,
+                title,
+                issueRef: issueCheck.value,
+                summary,
+                status,
+              };
+        const { stale, res } = await callTaskAction(expectedAction, body);
+        if (stale) return null;
+        if (activeModalCtx === ctx) closePtModal(true);
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+        await refreshBoard(true);
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+        const lid = getTaskLocalDisplayId(res.task || { taskKey: targetTaskKey });
+        flashToast(
+          expectedAction === 'task_create'
+            ? L().coordTaskCreatedToast(lid)
+            : L().coordTaskUpdatedToast(lid),
+          'ok',
+          2800,
+        );
+        return res;
+      }
+
+      if (ctx.mode === 'coord_task_link') {
+        const chks = elModalTaskLinkList?.querySelectorAll
+          ? [...elModalTaskLinkList.querySelectorAll('input[type="checkbox"]')]
+          : [];
+        const checkedSet = new Set(
+          chks.filter((c) => Boolean(c.checked)).map((c) => String(c.value || '').trim()).filter(Boolean),
+        );
+        const initialSet = new Set(Array.isArray(ctx.initialLinkedIds) ? ctx.initialLinkedIds : []);
+        const toLink = [...checkedSet].filter((id) => !initialSet.has(id));
+        const toUnlink = [...initialSet].filter((id) => !checkedSet.has(id));
+        if (!toLink.length && !toUnlink.length) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        let lastRes = null;
+        if (toLink.length > 0) {
+          const rLink = await callTaskAction('task_link_thread', {
+            taskId: targetTaskKey,
+            threadIds: toLink,
+            forceReassign: true,
+          });
+          if (rLink.stale) return null;
+          lastRes = rLink.res;
+        }
+        if (toUnlink.length > 0) {
+          const rUnlink = await callTaskAction('task_unlink_thread', {
+            taskId: targetTaskKey,
+            threadIds: toUnlink,
+          });
+          if (rUnlink.stale) return null;
+          lastRes = rUnlink.res;
+        }
+        if (activeModalCtx === ctx) closePtModal(true);
+        if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.delete(targetTaskKey);
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        await refreshBoard(true);
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return lastRes;
+        const lid = getTaskLocalDisplayId(ctx.task);
+        flashToast(L().coordTaskLinkedToast(lid), 'ok', 2800);
+        return lastRes;
+      }
+
+      if (ctx.mode === 'coord_thread_assign_task') {
+        const chosenTaskKey = String(elModalTaskAssignSelect?.value || '').trim();
+        const prevTaskKey = String(ctx.currentTaskKey || '').trim();
+        const tid = String(ctx.thread?.threadId || '').trim();
+        if (!tid || chosenTaskKey === prevTaskKey) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        const actionName = chosenTaskKey ? 'task_link_thread' : 'task_unlink_thread';
+        const body = chosenTaskKey
+          ? { taskId: chosenTaskKey, threadId: tid, forceReassign: true }
+          : { threadId: tid, ...(prevTaskKey ? { taskId: prevTaskKey } : {}) };
+        const { stale, res } = await callTaskAction(actionName, body);
+        if (stale) return null;
+        if (activeModalCtx === ctx) closePtModal(true);
+        if (typeof cachedTaskDetailByKey !== 'undefined') {
+          if (chosenTaskKey) cachedTaskDetailByKey.delete(chosenTaskKey);
+          if (prevTaskKey) cachedTaskDetailByKey.delete(prevTaskKey);
+        }
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        await refreshBoard(true);
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+        const targetLid = chosenTaskKey
+          ? getTaskLocalDisplayId(res.task || findTaskByRefInBoard(chosenTaskKey) || { taskKey: chosenTaskKey })
+          : '';
+        flashToast(
+          L().coordThreadAssignedToast(ctx.threadDisplayId || tid, targetLid),
+          'ok',
+          2800,
+        );
+        return res;
+      }
+
+      // coord_task_archive
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+      const { stale, res } = await callTaskAction('task_archive', { taskId: targetTaskKey });
+      if (stale) return null;
+      if (activeModalCtx === ctx) closePtModal(true);
+      if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.delete(targetTaskKey);
+      if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
+        expandedArchivedTaskThreadIds.delete(targetTaskKey);
+      }
+      if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.delete(targetTaskKey);
+      if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      await refreshBoard(true);
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+      const lid = getTaskLocalDisplayId(res.task || ctx.task);
+      flashToast(L().coordTaskArchivedToast(lid), 'ok', 2800);
+      return res;
+    } finally {
+      if (
+        targetTaskKey &&
+        (typeof taskMutationToken !== 'number' || myToken === taskMutationToken) &&
+        typeof taskBusyKeys !== 'undefined'
+      ) {
+        taskBusyKeys.delete(targetTaskKey);
+      }
+    }
+  }
+
+  function bindCoordinatorTasksEvents(root = document) {
+    const taskFilterSel = root?.getElementById
+      ? root.getElementById('archived-task-filter')
+      : root?.querySelector?.('#archived-task-filter');
+    if (taskFilterSel && taskFilterSel.dataset?.boundCoordTaskFilter !== '1') {
+      if (taskFilterSel.dataset) taskFilterSel.dataset.boundCoordTaskFilter = '1';
+      taskFilterSel.addEventListener('change', () => {
+        setArchivedTaskFilter(taskFilterSel.value);
+      });
+    }
+    const archTasksSec = root?.getElementById
+      ? root.getElementById('archived-tasks-section')
+      : root?.querySelector?.('#archived-tasks-section');
+    if (archTasksSec && archTasksSec.dataset?.boundCoordArchSec !== '1') {
+      if (archTasksSec.dataset) archTasksSec.dataset.boundCoordArchSec = '1';
+      archTasksSec.addEventListener('click', async (e) => {
+        const actionEl =
+          e.target?.closest?.('button[data-action]') ||
+          e.target?.closest?.('[data-action]') ||
+          (e.target?.dataset?.action ? e.target : null);
+        if (!actionEl) return;
+        const action = actionEl.dataset?.action || '';
+        if (action === 'coord-arch-tasks-toggle') {
+          e.stopPropagation?.();
+          archivedTasksSectionExpanded = !archivedTasksSectionExpanded;
+          renderArchivedTasksSection(lastSnap);
+          if (archivedTasksSectionExpanded) {
+            loadAllTasksForArchivedScope({ force: false });
+          }
+          return;
+        }
+        if (action === 'coord-arch-tasks-retry') {
+          e.stopPropagation?.();
+          loadAllTasksForArchivedScope({ force: true });
+          return;
+        }
+        if (action === 'coord-task-reopen') {
+          e.stopPropagation?.();
+          const tkKey = actionEl.dataset?.taskKey || '';
+          if (tkKey) runQuickTaskAction({ action: 'task_reopen', taskKey: tkKey, triggerBtn: actionEl });
+          return;
+        }
+        if (action === 'coord-arch-task-threads') {
+          e.stopPropagation?.();
+          const tkKey = actionEl.dataset?.taskKey || '';
+          if (!tkKey) return;
+          if (expandedArchivedTaskThreadIds.has(tkKey)) {
+            expandedArchivedTaskThreadIds.delete(tkKey);
+            renderArchivedTasksSection(lastSnap);
+          } else {
+            expandedArchivedTaskThreadIds.add(tkKey);
+            renderArchivedTasksSection(lastSnap);
+            loadCoordTaskDetail(tkKey, { force: false });
+          }
+        }
+      });
+    }
+    const cardsEl = root?.getElementById
+      ? root.getElementById('threads-cards')
+      : root?.querySelector?.('#threads-cards');
+    if (cardsEl && cardsEl.dataset?.boundCoordTasksKeydown !== '1') {
+      if (cardsEl.dataset) cardsEl.dataset.boundCoordTasksKeydown = '1';
+      cardsEl.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const hdrEl = e.target?.closest?.('.pt-ctask-hdr[data-action="coord-task-toggle"]');
+        if (!hdrEl || e.target?.closest?.('a.pt-ctask-issue')) return;
+        e.preventDefault();
+        hdrEl.click?.();
+      });
+    }
   }
 
   function relTime(isoStr) {
@@ -7264,6 +9489,13 @@
     );
   }
 
+  function supportsCoordinatorTasks() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('coordinator_tasks')
+    );
+  }
+
   function isCodexThread(th) {
     return Boolean(
       th &&
@@ -7305,6 +9537,8 @@
     const prevMigCap =
       typeof supportsMigrationTransitionNotice === 'function' &&
       supportsMigrationTransitionNotice();
+    const prevCoordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
     const prevInstallGuardSig = JSON.stringify(
       (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
     );
@@ -7584,6 +9818,27 @@
         supportsMigrationTransitionNotice()) !== prevMigCap
     ) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+    }
+    if (
+      (typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks()) !==
+      prevCoordTasksCap
+    ) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+      if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+        lastArchivedTaskFilterSelectKey = '';
+      }
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect({ onlyIfChanged: false });
+      }
+      if (typeof syncArchivedTaskFilterSelect === 'function') {
+        syncArchivedTaskFilterSelect();
+      }
       if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
         renderBoard(lastSnap);
       }
@@ -9320,11 +11575,30 @@
     const engineBadgeHtml = isCodex
       ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
       : '';
+    const coordTasksEnabled =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const rawThreadTaskId = String(th?.taskId || '').trim();
+    let taskBadgeHtml = '';
+    if (coordTasksEnabled && rawThreadTaskId) {
+      const taskObj =
+        typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(rawThreadTaskId) : null;
+      const taskLocalId =
+        String(th?.taskLocalId || '').trim() ||
+        (typeof getTaskLocalDisplayId === 'function'
+          ? getTaskLocalDisplayId(taskObj || { taskKey: rawThreadTaskId })
+          : rawThreadTaskId);
+      const taskBadgeTitle = taskObj?.title
+        ? `[${taskLocalId}] ${taskObj.title}`
+        : typeof t.coordTaskBadgeTip === 'function'
+          ? t.coordTaskBadgeTip(taskLocalId)
+          : taskLocalId;
+      taskBadgeHtml = `<button type="button" class="pt-ctask-thread-badge mono" data-action="coord-task-thread-badge" data-task-key="${esc(taskObj?.taskKey || rawThreadTaskId)}" data-id="${esc(th.threadId)}" title="${esc(taskBadgeTitle)}">${esc(taskLocalId)}</button>`;
+    }
     let rightMetaHtml = '';
     if (sp && sp.total > 0) {
-      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${engineBadgeHtml}${o2TidHtml}`;
+      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${taskBadgeHtml}${engineBadgeHtml}${o2TidHtml}`;
     } else {
-      rightMetaHtml = `${engineBadgeHtml}${o2TidHtml}${
+      rightMetaHtml = `${taskBadgeHtml}${engineBadgeHtml}${o2TidHtml}${
         ago
           ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>`
           : ''
@@ -9391,6 +11665,11 @@
     if (th.worktreePath) {
       actions.push(
         `<button type="button" class="row-act" data-action="copy-wt" data-wt="${esc(th.worktreePath)}">${esc(t.actFolder)}</button>`,
+      );
+    }
+    if (coordTasksEnabled && !th.archived) {
+      actions.push(
+        `<button type="button" class="row-act" data-action="coord-thread-task-modal" data-id="${esc(th.threadId)}" title="${esc(t.coordThreadAssignTaskTip)}">${esc(t.coordThreadAssignTaskBtn)}</button>`,
       );
     }
     actions.push(
@@ -9502,7 +11781,25 @@
     decisionThreadIds = null,
     opts = {},
   ) {
-    if (!active.length) return opts?.metaOnly ? null : '';
+    const effectiveSnap =
+      opts?.snap && typeof opts.snap === 'object'
+        ? opts.snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const activeTasks =
+      coordTasksCap && typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(effectiveSnap)
+        : [];
+    const hasActiveTasks = activeTasks.length > 0;
+    const activeGroupMode =
+      coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
+        ? resolveBoardGroupMode(effectiveSnap)
+        : 'flat';
+
+    if (!active.length && !hasActiveTasks) return opts?.metaOnly ? null : '';
     const t = L();
 
     const buildOrderedCardsHtml = () => {
@@ -9512,6 +11809,17 @@
               String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)),
             )
           : [...waiting, ...working, ...idle];
+      if (
+        coordTasksCap &&
+        hasActiveTasks &&
+        activeGroupMode === 'grouped' &&
+        typeof renderCoordTasksGroupedHtml === 'function'
+      ) {
+        return renderCoordTasksGroupedHtml(ordered, activeTasks, decisionThreadIds);
+      }
+      if (!ordered.length && coordTasksCap && hasActiveTasks) {
+        return `<div class="pt-ctask-empty-threads">${esc(t.coordTasksNoActiveForFlat)}</div>`;
+      }
       return ordered.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('');
     };
 
@@ -9519,12 +11827,6 @@
       return buildOrderedCardsHtml();
     }
 
-    const effectiveSnap =
-      opts?.snap && typeof opts.snap === 'object'
-        ? opts.snap
-        : typeof lastSnap !== 'undefined'
-          ? lastSnap
-          : null;
     const archivable =
       typeof getArchivableWorktreeThreads === 'function'
         ? getArchivableWorktreeThreads(active, effectiveSnap)
@@ -9585,10 +11887,24 @@
         btnTitle,
         btnCls,
         canClick,
+        coordTasksCap,
+        hasActiveTasks,
+        activeGroupMode,
       };
     }
 
     const bodyCardsHtml = isCollapsed ? '' : buildOrderedCardsHtml();
+    const batchBtnHtml = `
+          <button type="button" id="btn-batch-archive-worktrees" class="${btnCls}" data-action="batch-archive-worktrees" title="${esc(btnTitle)}" aria-label="${esc(btnTitle)}"${canClick ? '' : ' disabled'}>
+            <span class="o2-batch-archive-lbl">${esc(btnLabel)}</span>
+          </button>`;
+    const controlsHtml =
+      coordTasksCap && typeof renderCoordTaskControlsHtml === 'function'
+        ? renderCoordTaskControlsHtml({ hasTasks: hasActiveTasks, activeGroupMode })
+        : '';
+    const rightHdrHtml = coordTasksCap
+      ? `<div class="pt-ctask-hdr-right">${controlsHtml}${batchBtnHtml}</div>`
+      : batchBtnHtml;
 
     return `
       <section id="o2-threads-section" class="o2-threads${isCollapsed ? ' collapsed' : ''}">
@@ -9600,9 +11916,7 @@
               <em class="tabular">${active.length}</em>
             </button>
           </h3>
-          <button type="button" id="btn-batch-archive-worktrees" class="${btnCls}" data-action="batch-archive-worktrees" title="${esc(btnTitle)}" aria-label="${esc(btnTitle)}"${canClick ? '' : ' disabled'}>
-            <span class="o2-batch-archive-lbl">${esc(btnLabel)}</span>
-          </button>
+          ${rightHdrHtml}
         </div>
         <div id="o2-threads-list" class="o2-threads-list"${isCollapsed ? ' hidden' : ''}>
           ${bodyCardsHtml}
@@ -9612,8 +11926,15 @@
   }
 
   function syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap) {
-    if (!cardsEl || typeof cardsEl.querySelector !== 'function' || !active?.length) return;
-    const meta = renderO2ThreadsSection([], [], [], active, decisionThreadIds, {
+    if (!cardsEl || typeof cardsEl.querySelector !== 'function') return;
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const hasActiveTasks =
+      coordTasksCap &&
+      typeof getActiveSnapTasks === 'function' &&
+      getActiveSnapTasks(snap).length > 0;
+    if (!active?.length && !hasActiveTasks) return;
+    const meta = renderO2ThreadsSection([], [], [], active || [], decisionThreadIds, {
       snap,
       metaOnly: true,
     });
@@ -9636,6 +11957,29 @@
       batchBtn.setAttribute?.('aria-label', meta.btnTitle);
       const lblEl = batchBtn.querySelector?.('.o2-batch-archive-lbl');
       if (lblEl) lblEl.textContent = meta.btnLabel;
+    }
+    const t = L();
+    const newTaskBtn = cardsEl.querySelector('#coord-tasks-btn-new');
+    if (newTaskBtn) {
+      newTaskBtn.textContent = t.coordTasksNewShortBtn;
+      newTaskBtn.title = t.coordTasksNewTip;
+    }
+    const viewSeg = cardsEl.querySelector('#coord-tasks-view-seg');
+    if (viewSeg) {
+      viewSeg.setAttribute?.('aria-label', t.coordTasksViewAria);
+      const isGrouped = meta.activeGroupMode !== 'flat';
+      const groupedBtn = cardsEl.querySelector('#coord-tasks-btn-view-grouped');
+      const flatBtn = cardsEl.querySelector('#coord-tasks-btn-view-flat');
+      if (groupedBtn) {
+        groupedBtn.textContent = t.coordTasksViewGrouped;
+        groupedBtn.classList?.toggle?.('active', isGrouped);
+        groupedBtn.setAttribute?.('aria-selected', isGrouped ? 'true' : 'false');
+      }
+      if (flatBtn) {
+        flatBtn.textContent = t.coordTasksViewFlat;
+        flatBtn.classList?.toggle?.('active', !isGrouped);
+        flatBtn.setAttribute?.('aria-selected', !isGrouped ? 'true' : 'false');
+      }
     }
   }
 
@@ -11261,6 +13605,192 @@
           card?.classList?.toggle?.('collapsed', tasksCardCollapsed);
           return;
         }
+        if (action === 'coord-tasks-view') {
+          e.stopPropagation?.();
+          if (typeof setBoardGroupMode === 'function') {
+            setBoardGroupMode(actionEl.dataset?.view || 'grouped');
+          }
+          return;
+        }
+        if (action === 'coord-tasks-ungrouped-toggle') {
+          e.stopPropagation?.();
+          if (typeof ungroupedTasksCollapsed !== 'undefined') {
+            ungroupedTasksCollapsed = !ungroupedTasksCollapsed;
+          }
+          const isCollapsed = Boolean(
+            typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
+          );
+          const groupEl =
+            actionEl.closest?.('.pt-ctask-ungrouped') ||
+            container.querySelector?.('#coord-tasks-ungrouped');
+          groupEl?.classList?.toggle?.('collapsed', isCollapsed);
+          actionEl.setAttribute?.('aria-expanded', isCollapsed ? 'false' : 'true');
+          const listEl = groupEl?.querySelector?.('.pt-ctask-ungrouped-list');
+          if (listEl) listEl.hidden = isCollapsed;
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (!isCollapsed && typeof refreshRelativeTimeElements === 'function') {
+            refreshRelativeTimeElements(groupEl || container);
+          }
+          return;
+        }
+        if (action === 'coord-task-toggle') {
+          if (e.target?.closest?.('a.pt-ctask-issue')) {
+            return;
+          }
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (!tkKey) return;
+          const nextCollapsed =
+            typeof collapsedTaskIds !== 'undefined' ? !collapsedTaskIds.has(tkKey) : false;
+          if (typeof collapsedTaskIds !== 'undefined') {
+            if (nextCollapsed) collapsedTaskIds.add(tkKey);
+            else collapsedTaskIds.delete(tkKey);
+          }
+          const cardEl = actionEl.closest?.('.pt-ctask-card');
+          cardEl?.classList?.toggle?.('collapsed', nextCollapsed);
+          actionEl.setAttribute?.('aria-expanded', nextCollapsed ? 'false' : 'true');
+          const bodyEl = cardEl?.querySelector?.('.pt-ctask-body');
+          if (bodyEl) bodyEl.hidden = nextCollapsed;
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (!nextCollapsed && typeof refreshRelativeTimeElements === 'function') {
+            refreshRelativeTimeElements(cardEl || container);
+          }
+          return;
+        }
+        if (action === 'coord-task-create') {
+          e.stopPropagation?.();
+          if (typeof openCoordTaskCreateModal === 'function') {
+            openCoordTaskCreateModal({ triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-dispatch') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (typeof openDispatchDrawerForTask === 'function') {
+            openDispatchDrawerForTask(tkKey);
+          }
+          return;
+        }
+        if (action === 'coord-task-edit') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          if (tk && typeof openCoordTaskEditModal === 'function') {
+            openCoordTaskEditModal({ task: tk, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-link') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          if (tk && typeof openCoordTaskLinkModal === 'function') {
+            openCoordTaskLinkModal({ task: tk, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-complete') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof runQuickTaskAction === 'function') {
+            runQuickTaskAction({ action: 'task_complete', taskKey: tkKey, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-reopen') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof runQuickTaskAction === 'function') {
+            runQuickTaskAction({ action: 'task_reopen', taskKey: tkKey, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-archive') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          if (tk && typeof openCoordTaskArchiveModal === 'function') {
+            openCoordTaskArchiveModal({ task: tk, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-arch-toggle') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (!tkKey || typeof expandedArchivedTaskThreadIds === 'undefined') return;
+          const nextExpanded = !expandedArchivedTaskThreadIds.has(tkKey);
+          if (nextExpanded) expandedArchivedTaskThreadIds.add(tkKey);
+          else expandedArchivedTaskThreadIds.delete(tkKey);
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (lastSnap && typeof renderBoard === 'function') {
+            renderBoard(lastSnap);
+          }
+          if (nextExpanded && typeof loadCoordTaskDetail === 'function') {
+            loadCoordTaskDetail(tkKey, { force: false });
+          }
+          return;
+        }
+        if (action === 'coord-task-arch-retry') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof loadCoordTaskDetail === 'function') {
+            loadCoordTaskDetail(tkKey, { force: true });
+          }
+          return;
+        }
+        if (action === 'coord-thread-task-modal') {
+          e.stopPropagation?.();
+          const tid = String(actionEl.dataset?.id || '').trim();
+          const th =
+            cachedThreads.find((x) => x.threadId === tid) ||
+            (typeof cachedArchivedThreads !== 'undefined'
+              ? cachedArchivedThreads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
+              : null);
+          if (th && typeof openCoordThreadAssignTaskModal === 'function') {
+            openCoordThreadAssignTaskModal({ thread: th, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-thread-badge') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          const targetKey = tk?.taskKey || tkKey;
+          if (!targetKey) return;
+          if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.delete(targetKey);
+          if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) {
+            threadsSectionCollapsed = false;
+            if (typeof writeThreadsSectionCollapsedPref === 'function') {
+              writeThreadsSectionCollapsedPref(false);
+            }
+          }
+          const switched =
+            typeof setBoardGroupMode === 'function' ? setBoardGroupMode('grouped') : false;
+          if (!switched) {
+            if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+            if (lastSnap && typeof renderBoard === 'function') renderBoard(lastSnap);
+          }
+          const targetCard =
+            typeof document !== 'undefined' && typeof document.querySelector === 'function'
+              ? [...document.querySelectorAll('.pt-ctask-card')].find(
+                  (el) => el.dataset?.taskKey === targetKey,
+                )
+              : null;
+          const targetHdr = targetCard?.querySelector?.('.pt-ctask-hdr');
+          if (targetHdr && typeof targetHdr.scrollIntoView === 'function') {
+            try {
+              targetHdr.scrollIntoView({ block: 'nearest' });
+            } catch {
+              targetHdr.scrollIntoView();
+            }
+          }
+          targetHdr?.focus?.();
+          return;
+        }
         if (action === 'arch-load-more') {
           e.stopPropagation?.();
           const pageSize =
@@ -11292,9 +13822,19 @@
             typeof archivedFilterMode !== 'undefined' && archivedFilterMode === 'pending_worktree'
               ? 'pending_worktree'
               : 'all';
+          const activeTaskFilter =
+            typeof supportsCoordinatorTasks === 'function' &&
+            supportsCoordinatorTasks() &&
+            typeof archivedTaskFilter !== 'undefined'
+              ? String(archivedTaskFilter || 'all').trim() || 'all'
+              : 'all';
+          const taskFiltered =
+            typeof filterArchivedThreads === 'function'
+              ? filterArchivedThreads(archived, 'all', activeTaskFilter)
+              : archived;
           const filtered =
             typeof filterArchivedThreads === 'function'
-              ? filterArchivedThreads(archived, activeFilter)
+              ? filterArchivedThreads(archived, activeFilter, activeTaskFilter)
               : archived;
           const hasExplicitArchivedCount =
             lastSnap?.archivedCount !== null &&
@@ -11338,7 +13878,7 @@
             const pendingCount =
               activeFilter === 'pending_worktree'
                 ? filtered.length
-                : archived.filter(isPendingWt).length;
+                : taskFiltered.filter(isPendingWt).length;
             const visibleAfter =
               filtered.length > nextLimit ? filtered.slice(0, nextLimit) : filtered;
             const syncedKey =
@@ -11349,6 +13889,7 @@
                     displayCount: archCnt,
                     snap: lastSnap,
                     activeFilter,
+                    activeTaskFilter,
                     pendingCount,
                     visibleItems: visibleAfter,
                   })
@@ -11439,6 +13980,9 @@
             cachedThreads.find((x) => x.threadId === tid) ||
             (typeof cachedArchivedThreads !== 'undefined'
               ? cachedArchivedThreads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
               : null) || {
               threadId: tid,
               title: tid,
@@ -11454,6 +13998,9 @@
             cachedThreads.find((x) => x.threadId === tid) ||
             (typeof cachedArchivedThreads !== 'undefined'
               ? cachedArchivedThreads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
               : null);
           if (th && th.worktreePath) {
             requestCleanWorktree(th, { triggerBtn: actionEl });
@@ -11491,7 +14038,8 @@
         if (
           e.target?.closest?.('.o2-fold-btn') ||
           e.target?.closest?.('.o2-th-actions') ||
-          e.target?.closest?.('.o2-stall-acts')
+          e.target?.closest?.('.o2-stall-acts') ||
+          e.target?.closest?.('.pt-ctask-thread-badge')
         ) {
           return;
         }
@@ -11657,12 +14205,23 @@
     );
   }
 
-  function filterArchivedThreads(archivedList, mode = archivedFilterMode) {
+  function filterArchivedThreads(
+    archivedList,
+    mode = archivedFilterMode,
+    taskFilter = typeof archivedTaskFilter !== 'undefined' ? archivedTaskFilter : 'all',
+  ) {
     const list = Array.isArray(archivedList) ? archivedList : [];
+    const normalizedTask = String(taskFilter || 'all').trim() || 'all';
+    const taskFiltered =
+      normalizedTask === 'ungrouped'
+        ? list.filter((th) => th && !String(th.taskId || '').trim())
+        : normalizedTask !== 'all'
+          ? list.filter((th) => th && String(th.taskId || '').trim() === normalizedTask)
+          : list;
     if (mode === 'pending_worktree') {
-      return list.filter(hasPendingCleanupWorktree);
+      return taskFiltered.filter(hasPendingCleanupWorktree);
     }
-    return list;
+    return taskFiltered;
   }
 
   function syncArchivedFilterBar(totalArchivedCount, pendingCount, activeFilter = archivedFilterMode) {
@@ -11780,6 +14339,15 @@
     const archEl = document.getElementById('archived-list');
     if (!archEl) return;
 
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    if (typeof syncArchivedTaskFilterSelect === 'function') {
+      syncArchivedTaskFilterSelect(snap);
+    }
+    if (typeof renderArchivedTasksSection === 'function') {
+      renderArchivedTasksSection(snap);
+    }
+
     const hasExplicitArchivedCount =
       archivedCount !== null &&
       archivedCount !== undefined &&
@@ -11799,9 +14367,13 @@
       typeof archivedFilterMode !== 'undefined' && archivedFilterMode === 'pending_worktree'
         ? 'pending_worktree'
         : 'all';
+    const activeTaskFilter =
+      coordTasksCap && typeof archivedTaskFilter !== 'undefined'
+        ? String(archivedTaskFilter || 'all').trim() || 'all'
+        : 'all';
 
     if (!isLoadedForScope && displayCount > 0) {
-      const loadingKey = `loading:${curLocale}:${snap?.scopeKey || ''}:${displayCount}`;
+      const loadingKey = `loading:${curLocale}:${snap?.scopeKey || ''}:${displayCount}:${activeFilter}:${activeTaskFilter}`;
       if (typeof lastArchivedRenderKey !== 'undefined' && lastArchivedRenderKey === loadingKey) {
         return;
       }
@@ -11832,9 +14404,15 @@
                 String(th.worktreePath || '').trim() &&
                 th.git?.exists !== false,
             );
-    const pendingThreads = archived.filter(isPendingWt);
+    const taskFiltered =
+      activeTaskFilter === 'ungrouped'
+        ? archived.filter((th) => th && !String(th.taskId || '').trim())
+        : activeTaskFilter !== 'all'
+          ? archived.filter((th) => th && String(th.taskId || '').trim() === activeTaskFilter)
+          : archived;
+    const pendingThreads = taskFiltered.filter(isPendingWt);
     const pendingCount = pendingThreads.length;
-    const filtered = activeFilter === 'pending_worktree' ? pendingThreads : archived;
+    const filtered = activeFilter === 'pending_worktree' ? pendingThreads : taskFiltered;
     const pageSize =
       typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0
         ? ARCHIVED_PAGE_SIZE
@@ -11856,6 +14434,7 @@
       displayCount,
       snap,
       activeFilter,
+      activeTaskFilter,
       pendingCount,
       visibleItems,
     });
@@ -11879,6 +14458,10 @@
               : `Load more (${nextBatchCount} of ${remainingCount})`,
           )}</button></div>`
         : '';
+    const emptyFilteredText =
+      activeTaskFilter !== 'all' && activeFilter !== 'pending_worktree'
+        ? t.emptyArchivedForTask || t.emptyArchived
+        : t.emptyArchivedPendingWt;
 
     if (archCardEl) {
       if (!archived.length) {
@@ -11905,7 +14488,7 @@
         syncArchivedFilterBar(archived.length, pendingCount, activeFilter);
       }
       if (!filtered.length) {
-        archEl.innerHTML = `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`;
+        archEl.innerHTML = `<div class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`;
       } else {
         archEl.innerHTML = `<div class="running-list">${visibleItems.map(renderSwarmRow).join('')}</div>${loadMoreHtml}`;
         bindOverviewEvents(archEl);
@@ -11919,7 +14502,7 @@
       archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
     } else {
       const listHtml = !filtered.length
-        ? `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`
+        ? `<div class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`
         : `<div class="running-list">${visibleItems.map(renderSwarmRow).join('')}</div>${loadMoreHtml}`;
       archEl.innerHTML = `
         <div class="pt-card archived-card">
@@ -11951,6 +14534,7 @@
     displayCount = 0,
     snap = lastSnap,
     activeFilter = 'all',
+    activeTaskFilter = 'all',
     pendingCount = 0,
     visibleItems = [],
   } = {}) {
@@ -11958,16 +14542,23 @@
       snap?.archivedDigest ||
         (typeof cachedArchivedDigest !== 'undefined' ? cachedArchivedDigest : ''),
     ).trim();
+    const normTaskFilter = String(activeTaskFilter || 'all').trim() || 'all';
     // O(1) signature when backend archivedDigest is present; bounded visible-slice signature fallback otherwise
     let listFingerprint = effectiveDigest;
     if (!listFingerprint) {
       const archivedArr = Array.isArray(archived) ? archived : [];
       const visArr = Array.isArray(visibleItems) ? visibleItems : [];
       const activeMode = activeFilter === 'pending_worktree' ? 'pending_worktree' : 'all';
+      const taskFilteredArr =
+        normTaskFilter === 'ungrouped'
+          ? archivedArr.filter((th) => th && !String(th.taskId || '').trim())
+          : normTaskFilter !== 'all'
+            ? archivedArr.filter((th) => th && String(th.taskId || '').trim() === normTaskFilter)
+            : archivedArr;
       const filteredArr = Array.isArray(filtered)
         ? filtered
         : activeMode === 'pending_worktree'
-          ? archivedArr.filter(
+          ? taskFilteredArr.filter(
               typeof hasPendingCleanupWorktree === 'function'
                 ? hasPendingCleanupWorktree
                 : (th) =>
@@ -11978,7 +14569,7 @@
                         th.git?.exists !== false,
                     ),
             )
-          : archivedArr;
+          : taskFilteredArr;
       const head = filteredArr[0];
       const tail = filteredArr[filteredArr.length - 1];
       listFingerprint = JSON.stringify({
@@ -11992,6 +14583,8 @@
           x.threadId,
           x.localId || '',
           x.projectSeq || 0,
+          x.taskId || '',
+          x.taskLocalId || '',
           x.title || '',
           x.branch || '',
           x.lastSummary || '',
@@ -12022,6 +14615,7 @@
       displayCount,
       archivedLen: Array.isArray(archived) ? archived.length : 0,
       activeFilter,
+      activeTaskFilter: normTaskFilter,
       pendingCount,
       visibleCount: Array.isArray(visibleItems) ? visibleItems.length : 0,
       listFingerprint,
@@ -12107,6 +14701,9 @@
     lastHasGitRepo = hasGit;
     if (typeof isDispatchDrawerOpen === 'function' ? isDispatchDrawerOpen() : false) {
       populateDispatchModelSelect({ onlyIfChanged: true });
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect();
+      }
     } else if (typeof dispatchModelSelectDirty !== 'undefined') {
       dispatchModelSelectDirty = true;
     }
@@ -12248,6 +14845,17 @@
     const cardsEl = document.getElementById('threads-cards');
     const hostConvIdForCards = typeof getHostConvId === 'function' ? getHostConvId() : '';
     const manualPopForCards = typeof manualPopoutConvId !== 'undefined' ? manualPopoutConvId : '';
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const activeTasksList =
+      coordTasksCap && typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(snap)
+        : [];
+    const hasActiveTasks = activeTasksList.length > 0;
+    const activeGroupMode =
+      coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
+        ? resolveBoardGroupMode(snap)
+        : 'flat';
     const nextCardsKey = JSON.stringify({
       locale: curLocale,
       scopeKey: snapScopeKey,
@@ -12255,6 +14863,33 @@
       hostConvId: hostConvIdForCards,
       manualPopoutConvId: manualPopForCards,
       hasCoord,
+      coordTasksCap,
+      boardGroupMode: activeGroupMode,
+      tasksDigest: String(snap?.tasksDigest || ''),
+      archivedTasksCount: Number(snap?.archivedTasksCount) || 0,
+      collapsedTaskIds: typeof collapsedTaskIds !== 'undefined' ? [...collapsedTaskIds].sort() : [],
+      expandedArchivedTaskThreadIds:
+        typeof expandedArchivedTaskThreadIds !== 'undefined'
+          ? [...expandedArchivedTaskThreadIds].sort()
+          : [],
+      ungroupedTasksCollapsed: Boolean(
+        typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
+      ),
+      taskBusyKeys: typeof taskBusyKeys !== 'undefined' ? [...taskBusyKeys].sort() : [],
+      taskDetailsSig:
+        typeof buildCoordTaskDetailsSig === 'function' ? buildCoordTaskDetailsSig() : '',
+      tasks: activeTasksList.map((tk) => [
+        tk.taskKey,
+        tk.localId || tk.id || '',
+        tk.title || '',
+        tk.status || '',
+        tk.issueRef || '',
+        tk.summary || '',
+        tk.counts?.active || 0,
+        tk.counts?.archived || 0,
+        tk.counts?.total || 0,
+        tk.updatedAt || '',
+      ]),
       batchCap:
         typeof supportsBatchArchiveWorktrees === 'function' && supportsBatchArchiveWorktrees(),
       wdCap: typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol'),
@@ -12306,6 +14941,8 @@
         Boolean(x.codex?.abnormalExit),
         x.codex?.lastError || '',
         Boolean(x.canceledAt),
+        x.taskId || '',
+        x.taskLocalId || '',
       ]),
     });
     const nextOverviewTopKey = JSON.stringify({
@@ -12369,6 +15006,16 @@
         : cardsEl && typeof cardsEl.querySelector === 'function'
           ? cardsEl.querySelector('#o2-threads-list')
           : null;
+    const prevHasViewSeg = Boolean(secEl?.querySelector?.('#coord-tasks-view-seg'));
+    const prevHasRightHdr = Boolean(secEl?.querySelector?.('.pt-ctask-hdr-right'));
+    if (
+      typeof archivedTasksListLoaded !== 'undefined' &&
+      archivedTasksListLoaded &&
+      (archivedTasksListScopeKey !== snapScopeKey ||
+        archivedTasksListDigest !== String(snap?.tasksDigest || ''))
+    ) {
+      archivedTasksListLoaded = false;
+    }
     if (activeBoardTab === 'threads') {
       if (
         active.length > 0 &&
@@ -12376,7 +15023,9 @@
         secEl &&
         listEl &&
         hasCardsCache &&
-        lastThreadsCardsRenderKey
+        lastThreadsCardsRenderKey &&
+        prevHasRightHdr === coordTasksCap &&
+        (!coordTasksCap || prevHasViewSeg === hasActiveTasks)
       ) {
         if (!hasOverviewTopCache || lastOverviewTopRenderKey !== nextOverviewTopKey || !topEl.innerHTML) {
           if (hasOverviewTopCache) lastOverviewTopRenderKey = nextOverviewTopKey;
@@ -12432,20 +15081,29 @@
           if (hasOverviewTopCache) lastOverviewTopRenderKey = nextOverviewTopKey;
           if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = false;
           if (typeof threadsCardsRenderedExpanded !== 'undefined') {
-            threadsCardsRenderedExpanded = !isThreadsSecCollapsed && active.length > 0;
+            threadsCardsRenderedExpanded = !isThreadsSecCollapsed && (active.length > 0 || hasActiveTasks);
           }
-          if (!active.length) {
+          if (!active.length && !hasActiveTasks) {
+            const emptyTaskBarHtml = coordTasksCap
+              ? `<div class="pt-ctask-empty-bar"><button type="button" id="coord-tasks-btn-new" class="pt-ctask-new-btn" data-action="coord-task-create" title="${esc(t.coordTasksNewTip)}">${esc(t.coordTasksNewBtn)}</button></div>`
+              : '';
             cardsEl.innerHTML = `
               <div class="empty">
                 <div class="empty-title">${esc(t.emptyThreadsTitle)}</div>
                 <p class="empty-body">${esc(t.emptyThreadsBody)}</p>
+                ${emptyTaskBarHtml}
               </div>
             `;
+            if (coordTasksCap) bindOverviewEvents(cardsEl);
           } else {
             cardsEl.innerHTML = [
-              `<div id="o2-overview-top" class="o2-overview-top">${renderRunningCard(working)}${renderTasksCard(waiting, idle, working.length, active.length)}</div>`,
+              active.length > 0
+                ? `<div id="o2-overview-top" class="o2-overview-top">${renderRunningCard(working)}${renderTasksCard(waiting, idle, working.length, active.length)}</div>`
+                : '',
               renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
-            ].join('');
+            ]
+              .filter(Boolean)
+              .join('');
             bindOverviewEvents(cardsEl);
           }
         }
@@ -16187,6 +18845,9 @@
       cachedThreads.find((x) => x.threadId === threadId) ||
       (typeof cachedArchivedThreads !== 'undefined'
         ? cachedArchivedThreads.find((x) => x.threadId === threadId)
+        : null) ||
+      (typeof findThreadInTaskDetailCaches === 'function'
+        ? findThreadInTaskDetailCaches(threadId)
         : null);
     const wasWaiting = preview && preview.bucket === 'waiting';
     if (wasWaiting) {
@@ -17916,6 +20577,7 @@
         if (scopeChanged) {
           if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
           if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
+          if (typeof resetTasksUiState === 'function') resetTasksUiState();
           expandedCustomDecisionIds.clear();
           decisionCustomDrafts.clear();
           decisionImeComposingIds.clear();
@@ -18086,6 +20748,14 @@
         projectLabel: data.projectLabel || '',
         sortMode,
         archivedFilterMode: typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all',
+        archivedTaskFilter: typeof archivedTaskFilter !== 'undefined' ? archivedTaskFilter : 'all',
+        coordTasksCap:
+          typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks(),
+        boardGroupMode:
+          typeof resolveBoardGroupMode === 'function' ? resolveBoardGroupMode(data) : 'flat',
+        tasksDigest: String(data.tasksDigest || ''),
+        archivedTasksCount: Number(data.archivedTasksCount) || 0,
+        tasks: Array.isArray(data.tasks) ? data.tasks : [],
         decisionsPanelCollapsed,
         archivedCount: nextArchivedCount,
         archivedDigest: nextArchivedDigest,
@@ -18163,6 +20833,20 @@
         } else if (typeof loadArchivedThreads === 'function') {
           loadArchivedThreads({ scopeKey: nextScopeKey, expectedDigest: nextArchivedDigest });
         }
+      }
+      if (
+        currentTab === 'archived' &&
+        typeof supportsCoordinatorTasks === 'function' &&
+        supportsCoordinatorTasks() &&
+        typeof archivedTasksSectionExpanded !== 'undefined' &&
+        archivedTasksSectionExpanded &&
+        nextScopeKey &&
+        typeof loadAllTasksForArchivedScope === 'function' &&
+        (!archivedTasksListLoaded ||
+          archivedTasksListScopeKey !== nextScopeKey ||
+          archivedTasksListDigest !== String(data.tasksDigest || ''))
+      ) {
+        loadAllTasksForArchivedScope({ force: false });
       }
     } catch (err) {
       setLiveStatus(false);
@@ -18256,7 +20940,7 @@
     }
   }
 
-  function setDrawerOpen(open) {
+  function setDrawerOpen(open, { presetTaskId = '' } = {}) {
     elDrawer.classList.toggle('open', open);
     elNewBtn.classList.toggle('active', open);
     document.getElementById('dispatch-msg').textContent = '';
@@ -18267,6 +20951,9 @@
       }
       dispatchEngineOverride = '';
       populateDispatchModelSelect({ onlyIfChanged: true });
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect({ presetTaskId });
+      }
       loadSelectableModels(false);
       loadSettingsData();
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function') {
@@ -18338,6 +21025,25 @@
       } else {
         refreshBoard(true);
       }
+      if (typeof syncArchivedTaskFilterSelect === 'function') {
+        syncArchivedTaskFilterSelect(lastSnap);
+      }
+      if (typeof renderArchivedTasksSection === 'function') {
+        renderArchivedTasksSection(lastSnap);
+      }
+      if (
+        typeof supportsCoordinatorTasks === 'function' &&
+        supportsCoordinatorTasks() &&
+        typeof archivedTasksSectionExpanded !== 'undefined' &&
+        archivedTasksSectionExpanded &&
+        snapScopeKey &&
+        typeof loadAllTasksForArchivedScope === 'function' &&
+        (!archivedTasksListLoaded ||
+          archivedTasksListScopeKey !== snapScopeKey ||
+          archivedTasksListDigest !== String(lastSnap?.tasksDigest || ''))
+      ) {
+        loadAllTasksForArchivedScope({ force: false });
+      }
     } else {
       const cardsEl = document.getElementById('threads-cards');
       const cardsEmpty = !cardsEl || !(cardsEl.children?.length || cardsEl.innerHTML);
@@ -18390,6 +21096,9 @@
   });
 
   bindArchivedFilterEvents(document);
+  if (typeof bindCoordinatorTasksEvents === 'function') {
+    bindCoordinatorTasksEvents(document);
+  }
 
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
 
@@ -19279,6 +21988,10 @@
         }
         return;
       }
+      if (typeof isCoordTaskModalMode === 'function' && isCoordTaskModalMode(ctx.mode)) {
+        await submitCoordTaskModal(ctx);
+        return;
+      }
       if (ctx.mode === 'archive') {
         const removeWorktree = elModalRemoveWt.checked;
         const forceWorktree = removeWorktree && elModalForceWt.checked;
@@ -19354,6 +22067,16 @@
       if (ctx.mode === 'codex_install') {
         if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
         if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+      }
+      if (
+        typeof isCoordTaskModalMode === 'function' &&
+        isCoordTaskModalMode(ctx.mode) &&
+        modalStillActive
+      ) {
+        flashToast(err?.message || L().coordTaskErrActionFailed, 'err', 4200);
+        if (typeof setCoordTaskModalInputsDisabled === 'function') {
+          setCoordTaskModalInputsDisabled(false);
+        }
       }
       if (!modalStillActive) return;
       elModalErr.hidden = false;
@@ -19633,6 +22356,14 @@
     const branch = createWorktree ? document.getElementById('f-branch').value.trim() : '';
     const model = readDispatchModelValue();
     const reasoningEffort = readDispatchReasoningEffortValue();
+    const selectedTaskId =
+      typeof supportsCoordinatorTasks === 'function' &&
+      supportsCoordinatorTasks() &&
+      typeof elFTask !== 'undefined' &&
+      elFTask &&
+      !(typeof elFTaskField !== 'undefined' && elFTaskField?.hidden)
+        ? String(elFTask.value || '').trim()
+        : '';
     const errEl = document.getElementById('dispatch-msg');
     errEl.textContent = '';
 
@@ -19657,6 +22388,7 @@
           branch,
           model,
           ...(reasoningEffort ? { reasoningEffort } : {}),
+          ...(selectedTaskId ? { taskId: selectedTaskId } : {}),
           engine,
           threadType,
           createWorktree,
@@ -19669,6 +22401,9 @@
         document.getElementById('f-title').value = '';
         document.getElementById('f-branch').value = '';
         document.getElementById('f-prompt').value = '';
+        if (typeof elFTask !== 'undefined' && elFTask) {
+          elFTask.value = '';
+        }
         dispatchThreadMode = lastHasGitRepo !== false ? 'worktree' : 'readonly';
         dispatchEngineOverride = '';
         resetDispatchModelSelect();

@@ -111,6 +111,12 @@
           <label id="lbl-f-title" for="f-title">Thread title</label>
           <input id="f-title" type="text" autocomplete="off">
         </div>
+        <div id="f-task-field" class="field" hidden>
+          <label id="lbl-f-task" for="f-task">Task (optional)</label>
+          <select id="f-task">
+            <option value="">Ungrouped (no task)</option>
+          </select>
+        </div>
         <div class="field">
           <label id="lbl-f-mode">Thread mode</label>
           <div id="f-mode-seg" class="seg-group dispatch-mode-seg" role="tablist">
@@ -304,9 +310,26 @@
                 <span id="cnt-arch-pending-wt" class="arch-filter-count tabular">0</span>
               </button>
             </div>
+            <div id="archived-task-filter-wrap" class="pt-ctask-arch-filter-wrap" hidden>
+              <label id="lbl-archived-task-filter" class="pt-ctask-arch-filter-lbl" for="archived-task-filter">Task</label>
+              <select id="archived-task-filter" class="pt-ctask-arch-filter-select">
+                <option value="all">All tasks</option>
+                <option value="ungrouped">Ungrouped</option>
+              </select>
+            </div>
           </div>
           <div id="archived-list"></div>
         </div>
+        <section id="archived-tasks-section" class="pt-card pt-ctask-arch-sec collapsed" hidden>
+          <div class="pt-ctask-arch-sec-hdr">
+            <button type="button" id="coord-tasks-arch-sec-toggle" class="pt-ctask-arch-sec-toggle" data-action="coord-arch-tasks-toggle" aria-expanded="false" aria-controls="coord-tasks-arch-sec-body">
+              <span class="pt-ctask-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-coord-tasks-arch-sec" class="pt-ctask-arch-sec-title">Archived Tasks</span>
+              <span id="cnt-coord-tasks-arch-sec" class="pt-ctask-arch-sec-cnt tabular">0</span>
+            </button>
+          </div>
+          <div id="coord-tasks-arch-sec-body" class="pt-ctask-arch-sec-body" hidden></div>
+        </section>
       </div>
     </div>
   </section>
@@ -703,6 +726,40 @@
           </div>
           <div id="pt-modal-release-notes-body" class="pt-modal-release-notes-body msg-assistant"></div>
           <ul id="pt-modal-commits-list" class="update-commits-list pt-modal-commits-list" hidden></ul>
+        </div>
+        <div id="coord-tasks-modal-box" class="pt-ctask-modal-box" hidden>
+          <div id="coord-tasks-modal-form" class="pt-ctask-modal-form" hidden>
+            <div class="field pt-ctask-modal-field">
+              <label id="lbl-coord-tasks-modal-title" for="coord-tasks-modal-title-input">Task title</label>
+              <input id="coord-tasks-modal-title-input" type="text" maxlength="140" autocomplete="off">
+            </div>
+            <div class="field pt-ctask-modal-field">
+              <label id="lbl-coord-tasks-modal-issue" for="coord-tasks-modal-issue-input">Issue / PR reference (optional)</label>
+              <input id="coord-tasks-modal-issue-input" type="text" maxlength="200" autocomplete="off" spellcheck="false">
+              <div id="coord-tasks-modal-issue-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+            </div>
+            <div id="coord-tasks-modal-status-wrap" class="field pt-ctask-modal-field" hidden>
+              <label id="lbl-coord-tasks-modal-status" for="coord-tasks-modal-status">Status</label>
+              <select id="coord-tasks-modal-status">
+                <option value="active">Active</option>
+                <option value="blocked">Blocked</option>
+                <option value="completed">Completed</option>
+              </select>
+            </div>
+            <div class="field pt-ctask-modal-field">
+              <label id="lbl-coord-tasks-modal-summary" for="coord-tasks-modal-summary-input">Summary (optional)</label>
+              <textarea id="coord-tasks-modal-summary-input" rows="3" maxlength="400"></textarea>
+            </div>
+          </div>
+          <div id="coord-tasks-modal-link-box" class="pt-ctask-modal-link-box" hidden>
+            <div id="coord-tasks-modal-link-hint" class="pt-ctask-modal-link-hint"></div>
+            <div id="coord-tasks-modal-assign-wrap" class="field pt-ctask-modal-field" hidden>
+              <label id="lbl-coord-tasks-modal-assign" for="coord-tasks-modal-assign-select">Target task</label>
+              <select id="coord-tasks-modal-assign-select"></select>
+            </div>
+            <div id="coord-tasks-modal-link-list" class="pt-ctask-modal-link-list"></div>
+          </div>
+          <div id="coord-tasks-modal-archive-info" class="pt-ctask-modal-archive-info" hidden></div>
         </div>
         <div id="pt-modal-warn" class="pt-modal-warn" hidden></div>
         <label id="pt-modal-remove-row" class="chk pt-modal-chk" hidden>
