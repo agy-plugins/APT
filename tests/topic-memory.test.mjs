@@ -792,7 +792,7 @@ test('static checks: protocol v17, API rev 7, topic_memory gating, dec-022 wordi
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
 
   // 1. Version & capability alignment
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*19\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]legacy_topic_split['"]/);
@@ -937,7 +937,7 @@ test('static checks: protocol v17, API rev 7, topic_memory gating, dec-022 wordi
   assert.equal(hookOut.status, 0);
   const parsedHook = JSON.parse(hookOut.stdout.trim());
   assert.match(parsedHook.injectSteps[0].systemMessage.systemMessage, /project-memory\.md/);
-  assert.equal(loadRegistry().coordinators['__v17_check__'].directiveVersion, 19);
+  assert.equal(loadRegistry().coordinators['__v17_check__'].directiveVersion, 20);
 });
 
 test('Sidecar UI behavior: topic_memory capability gating, migration banner, topic list rendering, and draft/IME preservation across refreshes', async () => {

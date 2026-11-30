@@ -817,7 +817,7 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     mcpServerMjs.includes(`version: '${pluginJson.version}'`),
     'mcp/server.mjs SERVER_INFO.version must match plugin.json',
   );
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*19\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
@@ -854,9 +854,10 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     assert.ok(detailsIdx > 0 && detailsIdx <= 70, `${name} above-the-fold must stay <= 70 lines (got ${detailsIdx})`);
     assert.ok(content.includes(badgeSegment), `${name} must match plugin.json version badge (${badgeSegment})`);
     assert.equal(content.includes('v18'), false, `${name} must not have leftover v18 protocol references`);
+    assert.equal(content.includes('v19'), false, `${name} must not have leftover v19 protocol references`);
     assert.equal(content.includes('thr-xxx'), false, `${name} must not have leftover thr-xxx references`);
     assert.ok(content.includes('thr-NNN'), `${name} must reference unified thr-NNN IDs`);
-    assert.ok(content.includes('v19'), `${name} must reference v19 protocol`);
+    assert.ok(content.includes('v20'), `${name} must reference v20 protocol`);
     assert.equal(content.includes('Claude Projects-style'), false, `${name} must not contain Claude Projects-style`);
     assert.equal(content.includes('\u00B7'), false, `${name} must not contain U+00B7 middle dot`);
 

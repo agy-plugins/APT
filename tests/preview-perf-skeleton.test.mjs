@@ -1364,7 +1364,7 @@ test('Issue #14 static hygiene: main.mjs single-flight, rev 8 / directive v18 pr
   assert.match(mainMjs, /stateApiInFlight\s*=\s*new Map\(\)/);
   assert.match(mainMjs, /completionSyncInFlight/);
   assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*19\b/);
-  assert.match(hookMjs, /DIRECTIVE_VERSION\s*=\s*19\b/);
+  assert.match(hookMjs, /DIRECTIVE_VERSION\s*=\s*20\b/);
   assert.equal(
     /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs),
     false,

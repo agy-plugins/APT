@@ -9,10 +9,13 @@ import {
   buildBoardDecisions,
   dismissDecision,
   dispatchThread,
+  getTaskDisplayId,
   getThreadDetail,
   getThreadDisplayId,
   initCoordinator,
   listDecisions,
+  loadRegistry,
+  manageTasks,
   resolveDecision,
   resolveFastKnownDecisionScopeSync,
   resolveProjectScope,
@@ -70,6 +73,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
   'send_thread_message',
   'archive_thread',
   'manage_decisions',
+  'manage_tasks',
   'update_project_memory',
 ]);
 
@@ -191,6 +195,11 @@ const TOOLS = [
           description:
             'Optional Codex CLI sandbox mode override for worktree threads (readonly/review threads always run read-only).',
         },
+        taskId: {
+          type: 'string',
+          description:
+            'Optional parent Coordinator task ID (e.g., "tsk-001" or internal taskKey) in the same project scope to validate pre-dispatch and atomically link the new thread to.',
+        },
       },
       required: ['title', 'taskPrompt'],
     },
@@ -217,6 +226,11 @@ const TOOLS = [
         projectId: {
           type: 'string',
           description: 'Optional Antigravity Project ID to filter by.',
+        },
+        taskId: {
+          type: 'string',
+          description:
+            'Optional parent task ID filter (e.g., "tsk-001", internal taskKey, or "ungrouped" for threads without a parent task).',
         },
         includeArchived: {
           type: 'boolean',
@@ -524,6 +538,90 @@ const TOOLS = [
       required: ['action'],
     },
   },
+  {
+    name: 'manage_tasks',
+    description:
+      'Create, update, list, link/unlink threads, complete, or archive project-scoped Coordinator tasks (tsk-NNN) for multi-thread workstreams and Issue tracking. Enforces strict fail-closed project isolation and retired-coordinator rejection; archiving a task never deletes unmerged or dirty Worktrees.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['create', 'update', 'list', 'link_thread', 'unlink_thread', 'complete', 'archive'],
+          description:
+            'Operation to perform: "create", "update", "list", "link_thread", "unlink_thread", "complete", or "archive".',
+        },
+        coordinatorId: {
+          type: 'string',
+          description: 'Coordinator conversation ID to scope tasks to the active project.',
+        },
+        conversationId: {
+          type: 'string',
+          description: 'Current conversation ID when resolving project scope.',
+        },
+        workspacePath: {
+          type: 'string',
+          description: 'Absolute path of the project repository.',
+        },
+        workspaceKey: {
+          type: 'string',
+          description: 'Normalized project workspaceKey when workspacePath is omitted.',
+        },
+        projectId: {
+          type: 'string',
+          description: 'Optional Antigravity Project ID for strict project isolation.',
+        },
+        taskId: {
+          type: 'string',
+          description:
+            'Project-local task ID (e.g. "tsk-001") or internal taskKey (required for update, link_thread, complete, archive; optional check for unlink_thread; optional filter for list).',
+        },
+        title: {
+          type: 'string',
+          description: 'Concise task title (<= 140 chars; required for create, optional for update).',
+        },
+        summary: {
+          type: 'string',
+          description: 'Optional progress note or completion summary (<= 400 chars).',
+        },
+        issueRef: {
+          type: 'string',
+          description: 'Optional issue reference (#N, owner/repo#N, short ID, or https:// URL; <= 200 chars).',
+        },
+        status: {
+          type: 'string',
+          enum: ['active', 'blocked', 'completed', 'archived'],
+          description:
+            'Task status (for create: "active" or "blocked"; for update: any status including explicit reopen to "active"; for list: status filter).',
+        },
+        threadId: {
+          type: 'string',
+          description:
+            'Single thread reference (thr-NNN, legacy #N, internal threadId, or conversation UUID) for link_thread / unlink_thread.',
+        },
+        threadIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Array of thread references (thr-NNN, legacy #N, internal threadId, or conversation UUID) for create, link_thread, or unlink_thread.',
+        },
+        forceReassign: {
+          type: 'boolean',
+          description:
+            'For link_thread: atomically reassign threads already linked to another task (default: true).',
+        },
+        includeArchived: {
+          type: 'boolean',
+          description: 'For list: include archived tasks (default: false).',
+        },
+        includeThreads: {
+          type: 'boolean',
+          description: 'For list: include compact thread summaries per task (default: false).',
+        },
+      },
+      required: ['action'],
+    },
+  },
 ];
 
 function formatThreadIdLabel(t) {
@@ -547,7 +645,20 @@ function formatThreadsMarkdown(snapshot) {
     return lines.join('\n');
   }
 
-  lines.push('', '| ID | Engine | Status | Thread | Branch / Worktree | Git | Summary |', '|---|---|---|---|---|---|---|');
+  const showTaskCol = snapshot.threads.some((t) => Boolean(t?.taskLocalId || t?.taskId));
+  if (showTaskCol) {
+    lines.push(
+      '',
+      '| ID | Task | Engine | Status | Thread | Branch / Worktree | Git | Summary |',
+      '|---|---|---|---|---|---|---|---|',
+    );
+  } else {
+    lines.push(
+      '',
+      '| ID | Engine | Status | Thread | Branch / Worktree | Git | Summary |',
+      '|---|---|---|---|---|---|---|',
+    );
+  }
   for (const t of snapshot.threads) {
     const isCodex = t.engine === 'codex' || String(t.conversationId || '').startsWith('codex:');
     const engineCell = isCodex ? '`codex`' : '`agy`';
@@ -559,13 +670,19 @@ function formatThreadsMarkdown(snapshot) {
           ? 'IDLE'
           : t.runState;
     const idCell = formatThreadIdLabel(t) || '-';
+    const taskLabel = t.taskLocalId || t.taskId;
+    const taskCell = taskLabel ? `\`${taskLabel}\`` : '-';
     const link = isCodex ? `${t.title}` : `[${t.title}](conversation://${t.conversationId})`;
     const br = t.branch ? `\`${t.branch}\`` : '-';
     const git = t.git
       ? `+${t.git.aheadCount || 0} commits${t.git.merged && t.git.aheadCount > 0 ? ` (${t.git.mergeMethod || 'merged'})` : ''}, ${t.git.dirtyCount || 0} dirty`
       : '-';
     const sum = (t.lastSummary || '').replace(/\r?\n+/g, ' ').slice(0, 90);
-    lines.push(`| ${idCell} | ${engineCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
+    if (showTaskCol) {
+      lines.push(`| ${idCell} | ${taskCell} | ${engineCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
+    } else {
+      lines.push(`| ${idCell} | ${engineCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
+    }
   }
   return lines.join('\n');
 }
@@ -607,11 +724,16 @@ async function handleToolCall(name, args = {}) {
       const threadTypeLabel = t.threadType || (t.worktreePath ? 'worktree' : 'readonly');
       const isCodex = t.engine === 'codex';
       const titlePart = isCodex ? `${t.title} (\`Codex CLI\`)` : `[${t.title}](conversation://${t.conversationId})`;
+      const linkedTask = t.taskId ? loadRegistry().tasks?.[t.taskId] || null : null;
+      const linkedTaskLabel = linkedTask
+        ? `${getTaskDisplayId(linkedTask) || t.taskLocalId || t.taskId} (${linkedTask.title})`
+        : t.taskLocalId || t.taskId || '';
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
         `- Engine: \`${t.engine || 'antigravity'}\`${isCodex && t.codex?.sandboxMode ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})` : ''}`,
         `- Conversation ID: \`${t.conversationId}\``,
         `- Project Scope: \`${t.workspaceKey}\`${t.projectId ? ` (projectId: \`${t.projectId}\`)` : ''}`,
+        linkedTaskLabel ? `- Linked Task: \`${linkedTaskLabel}\`` : '',
         `- Model: \`${t.modelDisplayName || t.model}\` | Type: \`${threadTypeLabel}\` | Initial State: \`${t.runState}\``,
         t.worktreePath ? `- Isolated Git Worktree: \`${t.worktreePath}\`` : '- Git Worktree: (disabled or non-git workspace)',
         t.branch ? `- Assigned Branch: \`${t.branch}\` (from \`${t.baseRef}\`)` : '',
@@ -1002,6 +1124,134 @@ async function handleToolCall(name, args = {}) {
           : dismissed.key || decisionId);
       const text = `Dismissed decision \`${dismissedLabel}\`.`;
       return { content: [{ type: 'text', text }], structuredContent: dismissed };
+    }
+
+    case 'manage_tasks': {
+      try {
+        const res = await manageTasks(args);
+        const action = res.action || String(args.action || '').trim().toLowerCase();
+        if (action === 'list') {
+          const tasks = Array.isArray(res.tasks) ? res.tasks : [];
+          if (!tasks.length) {
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: `No tasks found for this project scope (archived tasks: ${res.archivedTasksCount || 0}).`,
+                },
+              ],
+              structuredContent: res,
+            };
+          }
+          const lines = [
+            '| ID | Status | Issue | Threads (Run/Wait/Idle/Arch) | Title |',
+            '|---|---|---|---|---|',
+          ];
+          for (const task of tasks) {
+            const c = task.counts || {};
+            const issueCell = task.issueRef ? `\`${String(task.issueRef).replace(/\|/g, '\\|')}\`` : '-';
+            const countsCell = `${c.running || 0}/${c.waiting || 0}/${c.idle || 0}/${c.archived || 0}`;
+            const titleCell = String(task.title || '').replace(/\|/g, '\\|');
+            lines.push(`| \`${task.localId}\` | ${task.status} | ${issueCell} | ${countsCell} | ${titleCell} |`);
+          }
+          if (args.includeThreads) {
+            for (const task of tasks) {
+              if (Array.isArray(task.threads) && task.threads.length > 0) {
+                lines.push(
+                  '',
+                  `**${task.localId}** threads: ${task.threads
+                    .map((th) => `\`${th.localId || th.threadId}\` (${th.archived ? 'ARCHIVED' : th.bucket || th.runState || 'idle'})`)
+                    .join(', ')}`,
+                );
+              }
+            }
+          }
+          if (res.archivedTasksCount > 0 && !args.includeArchived) {
+            lines.push('', `_${res.archivedTasksCount} archived task(s) hidden (pass \`includeArchived: true\` to view)._`);
+          }
+          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        if (action === 'create') {
+          const t = res.task;
+          const lines = [
+            `Created task **\`${t.localId}\`**: ${t.title} (status: \`${t.status}\`)`,
+            t.issueRef ? `- Issue: \`${t.issueRef}\`` : '',
+            t.summary ? `- Summary: ${t.summary}` : '',
+            res.linkedThreadIds?.length ? `- Linked threads: ${res.linkedThreadIds.length}` : '',
+          ].filter(Boolean);
+          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        if (action === 'update') {
+          const t = res.task;
+          const lines = [
+            `Updated task **\`${t.localId}\`**: ${t.title} (status: \`${t.status}\`)`,
+            t.issueRef ? `- Issue: \`${t.issueRef}\`` : '',
+            t.summary ? `- Summary: ${t.summary}` : '',
+          ].filter(Boolean);
+          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        if (action === 'link_thread') {
+          const t = res.task;
+          const linkedLabel = (res.linkedThreadLocalIds || []).map((id) => `\`${id}\``).join(', ');
+          const lines = [`Linked ${linkedLabel} to task **\`${t.localId}\`** (${t.title}).`];
+          if (Array.isArray(res.reassigned) && res.reassigned.length > 0) {
+            lines.push(
+              `- Reassigned from: ${res.reassigned
+                .map((r) => `\`${r.localId}\` (was \`${r.previousTaskLocalId || r.previousTaskId}\`)`)
+                .join(', ')}`,
+            );
+          }
+          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        if (action === 'unlink_thread') {
+          const unlinkedLabel = (res.unlinkedThreadLocalIds || []).map((id) => `\`${id}\``).join(', ');
+          const text = res.task
+            ? `Unlinked ${unlinkedLabel} from task **\`${res.task.localId}\`** (${res.task.title}).`
+            : `Unlinked ${unlinkedLabel}.`;
+          return { content: [{ type: 'text', text }], structuredContent: res };
+        }
+
+        if (action === 'complete') {
+          const t = res.task;
+          const lines = [`Completed task **\`${t.localId}\`**: ${t.title}.`];
+          if (t.summary) lines.push(`- Summary: ${t.summary}`);
+          if (Array.isArray(res.remainingActiveThreads) && res.remainingActiveThreads.length > 0) {
+            lines.push(
+              `- Notice: ${res.remainingActiveThreads.length} active thread(s) remain unarchived: ${res.remainingActiveThreads
+                .map((th) => `\`${th.localId}\``)
+                .join(', ')}.`,
+            );
+          }
+          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        // archive
+        const t = res.task;
+        const lines = [
+          `Archived task **\`${t.localId}\`**: ${t.title} (linked thread Worktrees were NOT modified).`,
+        ];
+        if (t.summary) lines.push(`- Summary: ${t.summary}`);
+        if (Array.isArray(res.remainingActiveThreads) && res.remainingActiveThreads.length > 0) {
+          lines.push(
+            `- Remaining unarchived threads (archive individually via \`archive_thread\`): ${res.remainingActiveThreads
+              .map(
+                (th) =>
+                  `\`${th.localId}\`${th.hasWorktree ? ` (worktree: \`${th.branch || th.worktreePath}\`)` : ''}`,
+              )
+              .join(', ')}.`,
+          );
+        }
+        return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: err.message }],
+        };
+      }
     }
 
     default:

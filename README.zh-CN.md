@@ -73,7 +73,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 <details>
 <summary><strong>MCP 工具与底层机制（开发者参考）</strong></summary>
 
-### MCP 总控工具（`apt_coordinator`，8 个）
+### MCP 总控工具（`apt_coordinator`，9 个）
 
 | 工具名 | 作用说明 |
 | --- | --- |
@@ -85,16 +85,17 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 | `archive_thread` | 归档已完成或废弃的线程，并在工作区干净且已合并（含 `cherry-pick` 等价提交）时安全移除 Worktree 与分支。 |
 | `update_project_memory` | 读取、列出、追加、重写或删除双层共享记忆：薄索引（`.agents/rules/project-memory.md`，`<= 60` 行）与按需专题（`.agents/memory/<topic>.md`），自动同步至所有活跃 Worktree。 |
 | `manage_decisions` | 登记（`add`）、列出（`list`）、解决（`resolve`）或忽略（`dismiss`）置顶于右侧看板的 **待决策** 卡片，支持 1–3 个快捷按钮与自定义指令直接回复（`custom_reply`）。 |
+| `manage_tasks` | 创建（`create`）、更新（`update`）、列出（`list`）、关联/解绑线程（`link_thread` / `unlink_thread`）、完成（`complete`）或归档（`archive`）按项目隔离的总控任务（`tsk-NNN`），聚合活跃与已归档线程。 |
 
 ### 核心机制与工程约定
 
-- **`v19` 协议、无损迁移与双装守卫（`#33`）**：由 `PreInvocation` / `PreToolUse` / `Stop` 钩子守护；`lib/migration.mjs` 在 MCP / Sidecar / Hook 并发首启下以原子锁完成只读拷贝、符号链接拒跟、路径重写与全量校验（配合 `loadRegistry()` 与 `codex-events.mjs` 运行时路径兜底自愈）；`lib/install-guard.mjs` 精确区分单份正常安装、原地升级（`legacy_dir_inplace` 零误报）与双装冲突（`dual_install`），并通过 `POST /api/migration_notice_dismiss` 支持总控过渡卡片永久关闭。
+- **`v20` 协议、无损迁移与双装守卫（`#33`）**：由 `PreInvocation` / `PreToolUse` / `Stop` 钩子守护；`lib/migration.mjs` 在 MCP / Sidecar / Hook 并发首启下以原子锁完成只读拷贝、符号链接拒跟、路径重写与全量校验（配合 `loadRegistry()` 与 `codex-events.mjs` 运行时路径兜底自愈）；`lib/install-guard.mjs` 精确区分单份正常安装、原地升级（`legacy_dir_inplace` 零误报）与双装冲突（`dual_install`），并通过 `POST /api/migration_notice_dismiss` 支持总控过渡卡片永久关闭。
 - **按模式归档、批量清理与待决策收口**：只读与 Review 线程汇报后可自主归档；Worktree 代码线程（位于 `../.worktrees/<repo>/<thread-slug>`）保留至用户验收通过后自动归档，并兼容常规合并与 `cherry-pick` 清理。工作线程标题栏提供总控级 **`一键归档`** 按钮，经 `#pt-modal` 确认并由服务端实时复核后向总控发送结构化 `[BOARD_ACTION]` 批量清理干净已合入 Worktree；已归档页签新增 **`全部 / 待清理 Worktree`** 胶囊筛选器与实时计数（对无工作树归档保持零 LS/Git 轮询开销）。显式决策支持 `send_coordinator` / `archive_thread` / `dismiss` 快捷按钮与内联 `custom_reply` 自定义指令回复（具备幂等认领与解决后 `merge_ready` 回弹抑制），并与 Worktree 自动提示按线程去重。
 - **双层共享项目记忆与 AI 智能拆分**：将 `.agents/rules/project-memory.md` 保持为常驻薄索引（`<= 60` 行 / `~4KB`），模块细节沉淀至按需 `.agents/memory/<topic>.md` 并在派发时按关键词自动推荐。支持存量单文件记忆一键无损升级（保留校验通过的 `legacy` 归档与原子回滚，并明确归档弹窗仅重置本地状态）、在 `legacy` 专题卡片一键触发 **`智能拆分`**（`[LEGACY_TOPIC_SPLIT_REQUEST]`，由总控语义拆分并自动清理旧归档）、受控默认合入规范以及跨进程文件锁保护。
 - **Fail-Closed 隔离、后台看门狗与前置步骤引导**：基于实时 `GetConversation` 元数据与 Git 主仓库根执行跨项目隔离（`get_thread_detail` / `send_thread_message` / `archive_thread` 默认强制校验作用域，除非显式传 `scope: "*"`；项目内 `thr-NNN` 与兼容旧 `#N` 检索均严格限定于当前项目）。内置按项目独立运行的非阻塞后台看门狗（`lib/watchdog.mjs`），巡检长时卡滞、异步 `run_command` 任务与状态失配并支持静默、冷却与原子认领去重；`buildWorkerPrompt` 顶部前置 `update_steps` 首轮并行引导，让实时进度清单更稳定可见。
 - **三档默认模型、斜杠技能、时长遥测与原生预览**：两级模型家族 + 思考档位悬浮选择器支持线程中途切模型，明确展示「下一条消息生效」草稿态横幅与一键还原，配合 `Extra High` 全链路归一化、三档独立默认模型（Worktree / 只读 / Review）与原生 **`inherit`（跟随总控）**；内联预览支持 `/` 斜杠指令与 Skill 补全（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 触发块注入及主窗口专属命令接力横幅）；零额外 RPC 展示 Token 总量、压缩线进度、压缩次数以及多轮累计/运行中实时递增/归档冻结时长统计。Swarm 风格看板采用 `--pt-*` 独立令牌、结构化状态摘要与卡片元信息徽章、`ReadProject` 真实项目名、防折叠裁剪的 `.chat-stream` / `.trace-box` 布局、1:1 内联 **`Preview`** 抽屉（支持实时停止取消）与 **`Open ↗`** 弹出，界面自动跟随 `English / 简体中文 / 繁體中文`。
 - **独立 Codex CLI 引擎、统一设置与外部原生会话（`#27`、`#30`、`#31`、`#32`、`#34`）**：脱离 Antigravity LS 在隔离 Git Worktree（或只读/审查作用域）调度 `codex exec` / `codex exec resume`，在 Windows 下静态解包 npm `codex.js` shim 直连原生 `codex.exe` 并优选真 CUI `node.exe` 消除黑框闪烁；新增 `lib/engines/codex-external-sessions.mjs`（`#32`），按当前工程主仓及 Worktree 作用域安全发现并只读预览未托管的外部 `~/.codex/sessions` 会话与可复制 `codex resume` 指令。设置页顶部统一配置 `worktree` / `readonly` / `review` 的 `[引擎] + [模型] + [档位]`，配合三层离线目录兜底、`worktree_removed` 隔离、`danger-full-access` 风险确认及白名单 `@openai/codex` 一键安装（`POST /api/codex_install`）。
-- **载荷瘦身、内存上限与版本漂移守护**：精简高频 `/api/state` 载荷并实施懒加载与懒渲染，为 Transcript 与 Codex 事件缓存设置 48 MB / 256 与 16 MB / 128 双上限；双渠道 **`stable`** / **`dev`** 安全 `--ff-only` 升级，配合覆盖 `28` 个核心文件的 `lib/version-drift.mjs` 监控与 `<meta name="pt-client-boot">` 双向漂移检测，在看板顶栏与 MCP 响应中同步提示重载。
+- **载荷瘦身、内存上限与版本漂移守护**：精简高频 `/api/state` 载荷并实施懒加载与懒渲染，为 Transcript 与 Codex 事件缓存设置 48 MB / 256 与 16 MB / 128 双上限；双渠道 **`stable`** / **`dev`** 安全 `--ff-only` 升级，配合覆盖 `30` 个核心文件的 `lib/version-drift.mjs` 监控与 `<meta name="pt-client-boot">` 双向漂移检测，在看板顶栏与 MCP 响应中同步提示重载。
 
 </details>
 
@@ -125,9 +126,9 @@ apt/
 │   └── workflow-*.svg                      # 深浅色自适应三语三轨工作流配图
 ├── rules/AGENTS.md                         # Coordinator 与 Worktree 隔离规则
 ├── skills/coord/SKILL.md                   # /coord 技能工作流指引
-├── mcp/server.mjs                          # Stdio MCP Server（apt-coordinator、8 工具、漂移与双装提醒）
+├── mcp/server.mjs                          # Stdio MCP Server（apt-coordinator、9 工具、漂移与双装提醒）
 ├── scripts/
-│   ├── hook-handler.mjs                    # 完成提取、原子去重、迁移提示与 v19 指令续期
+│   ├── hook-handler.mjs                    # 完成提取、原子去重、迁移提示与 v20 指令续期
 │   └── run-hook.{sh,cmd}                   # 跨平台生命周期钩子启动封装脚本
 ├── lib/
 │   ├── engines/
@@ -144,9 +145,10 @@ apt/
 │   ├── model-format.mjs                    # 两级模型目录、思考档位格式化与 inherit 解析
 │   ├── slash-commands.mjs                  # 内联 / 指令与 Skill 扫描发现、缓存与双层触发注入
 │   ├── store.mjs                           # 工程隔离注册表、thr-NNN 序号、待决策、时长与批量动作
+│   ├── tasks.mjs                           # 工程隔离总控任务列表（tsk-NNN）、线程关联与释放态墓碑合并
 │   ├── transcript.mjs                      # 会话日志解析、48MB LRU 缓存、异步任务与运行时长遥测
 │   ├── updater.mjs                         # 双渠道插件版本检查与安全快进本地更新器
-│   ├── version-drift.mjs                   # 28 文件启动指纹与版本漂移重载检测器
+│   ├── version-drift.mjs                   # 30 文件启动指纹与版本漂移重载检测器
 │   └── watchdog.mjs                        # 按项目独立非阻塞后台看门狗巡检与卡滞恢复
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 视图配置（APT）

@@ -803,7 +803,7 @@ test('hook-handler PreInvocation delivers one-time [APT v2.0 Migration Notice] s
   const turn1Msgs = (turn1.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(turn1Msgs, /apt_coordinator/);
   assert.match(turn1Msgs, /\[APT v2\.0 Migration Notice\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 19);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 20);
 
   // Turn 2: must NOT emit migration notice again (even after compaction simulation)
   const turn2Raw = await runHook('PreInvocation', {
@@ -852,11 +852,12 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(appJs.includes('\u00b7'), false);
   assert.equal(/execFileSync/.test(mainMjs), false);
 
-  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (29 files)
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 29);
+  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (30 files)
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 30);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/install-guard.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/codex-external-archives.mjs'));
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/tasks.mjs'));
   const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
   const sidecarPkg = JSON.parse(readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'package.json'), 'utf8'));
   const mcpServerMjs = readFileSync(join(REPO_ROOT, 'mcp', 'server.mjs'), 'utf8');
@@ -889,9 +890,11 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     assert.equal(readmeText.includes('\u00b7'), false, `${readmeName} must not contain U+00B7 middle dot`);
     assert.equal(readmeText.includes('Claude Projects-style'), false, `${readmeName} must not contain Claude Projects-style`);
     assert.equal(readmeText.includes('v18'), false, `${readmeName} must not contain v18`);
+    assert.equal(readmeText.includes('v19'), false, `${readmeName} must not contain v19`);
     assert.equal(readmeText.includes('thr-xxx'), false, `${readmeName} must not contain thr-xxx`);
     assert.ok(readmeText.includes('thr-NNN'), `${readmeName} must reference thr-NNN`);
-    assert.ok(readmeText.includes('v19'), `${readmeName} must reference v19`);
+    assert.ok(readmeText.includes('v20'), `${readmeName} must reference v20`);
+    assert.ok(readmeText.includes('manage_tasks'), `${readmeName} must document manage_tasks`);
 
     const headerBlock = readmeText.slice(0, readmeText.indexOf('</div>'));
     const pBlocks = [...headerBlock.matchAll(/<p>\s*([\s\S]*?)\s*<\/p>/g)].map((m) => m[1]);
