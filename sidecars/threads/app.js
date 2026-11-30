@@ -505,6 +505,9 @@
       updateSwitchApplyBtn: 'Switch & Update',
       updateApplyingBtn: 'Updating…',
       updateReleaseBtn: 'Open GitHub Releases ↗',
+      updateReleaseNotesTitle: 'Release Notes',
+      updateReleaseNotesLink: 'GitHub Release ↗',
+      updateReleasePreBadge: 'Pre-release',
       updateDirtyWarn: (n) =>
         `Local plugin directory has ${n} uncommitted change${n === 1 ? '' : 's'}. One-click update is blocked to protect local edits (git reset --hard is never used).`,
       updateNonGitHint:
@@ -1455,6 +1458,9 @@
       updateSwitchApplyBtn: '切换渠道并更新',
       updateApplyingBtn: '更新中…',
       updateReleaseBtn: '前往 GitHub Release ↗',
+      updateReleaseNotesTitle: '更新日志',
+      updateReleaseNotesLink: 'GitHub Release ↗',
+      updateReleasePreBadge: '先行版',
       updateDirtyWarn: (n) =>
         `检测到本地插件目录存在 ${n} 处未提交修改。为防止覆盖本地改动，已禁用一键更新（绝不执行 git reset --hard）。请先提交或清理改动后重试。`,
       updateNonGitHint:
@@ -2396,6 +2402,9 @@
       updateSwitchApplyBtn: '切換渠道並更新',
       updateApplyingBtn: '更新中…',
       updateReleaseBtn: '前往 GitHub Release ↗',
+      updateReleaseNotesTitle: '更新日誌',
+      updateReleaseNotesLink: 'GitHub Release ↗',
+      updateReleasePreBadge: '先行版',
       updateDirtyWarn: (n) =>
         `偵測到本地外掛目錄存在 ${n} 處未提交修改。為防止覆寫本地改動，已停用一鍵更新（絕不執行 git reset --hard）。請先提交或清理改動後重試。`,
       updateNonGitHint:
@@ -4537,6 +4546,28 @@
     if (typeof elModalBatchList !== 'undefined' && elModalBatchList) {
       elModalBatchList.hidden = true;
       elModalBatchList.innerHTML = '';
+    }
+    const modalRelBox =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-modal-release-notes')
+        : null;
+    if (modalRelBox) {
+      modalRelBox.hidden = true;
+      const modalRelBody = document.getElementById('pt-modal-release-notes-body');
+      const modalRelTag = document.getElementById('pt-modal-release-notes-tag');
+      const modalRelPre = document.getElementById('pt-modal-release-notes-pre');
+      const modalRelLink = document.getElementById('pt-modal-release-notes-link');
+      if (modalRelBody) modalRelBody.innerHTML = '';
+      if (modalRelTag) {
+        modalRelTag.hidden = true;
+        modalRelTag.textContent = '';
+      }
+      if (modalRelPre) modalRelPre.hidden = true;
+      if (modalRelLink) {
+        modalRelLink.hidden = true;
+        modalRelLink.removeAttribute?.('href');
+        modalRelLink.href = '';
+      }
     }
     if (typeof elModalCodexCopyRow !== 'undefined' && elModalCodexCopyRow) {
       elModalCodexCopyRow.hidden = true;
@@ -20958,6 +20989,130 @@
     elBtnSettings.setAttribute('aria-label', tip);
   }
 
+  function sanitizeGithubReleaseUrl(rawUrl) {
+    const raw = String(rawUrl || '').trim();
+    if (!raw || raw.length > 2048 || /[\x00-\x20\x7f"'<>\\]/.test(raw)) return '';
+    if (typeof URL === 'function') {
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'https:') return '';
+        if (parsed.hostname.toLowerCase() !== 'github.com') return '';
+        if (parsed.username || parsed.password) return '';
+        if (!parsed.pathname || parsed.pathname === '/') return '';
+        return parsed.toString();
+      } catch {
+        return '';
+      }
+    }
+    if (
+      /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[^\s"'<>?#]*)*(?:[?#][^\s"'<>]*)?$/i.test(
+        raw,
+      )
+    ) {
+      return raw;
+    }
+    return '';
+  }
+
+  function selectLocalizedReleaseNotes(
+    st,
+    locale = typeof curLocale === 'string' ? curLocale : 'en',
+  ) {
+    const empty = {
+      hasNotes: false,
+      text: '',
+      tag: '',
+      name: '',
+      url: '',
+      isPrerelease: false,
+      publishedAt: '',
+    };
+    if (!st || st.releaseNotesSource !== 'github_release') return empty;
+    const byLang =
+      st.releaseNotesByLang && typeof st.releaseNotesByLang === 'object'
+        ? st.releaseNotesByLang
+        : {};
+    const enText = String(byLang.en || '').trim();
+    const zhText = String(byLang.zh || '').trim();
+    const bodyText = String(st.releaseBody || '').trim();
+    const isZh = locale === 'zh-CN' || locale === 'zh-TW';
+    const text = isZh ? zhText || enText || bodyText : enText || zhText || bodyText;
+    if (!text) return empty;
+    return {
+      hasNotes: true,
+      text,
+      tag: String(st.releaseTag || st.latestTag || '').trim(),
+      name: String(st.releaseName || '').trim(),
+      url: sanitizeGithubReleaseUrl(st.releaseUrl),
+      isPrerelease: Boolean(st.releaseIsPrerelease),
+      publishedAt: String(st.releasePublishedAt || '').trim(),
+    };
+  }
+
+  function renderReleaseNotesHtml(md) {
+    const text = String(md || '').trim();
+    if (!text) return '';
+    if (typeof renderMarkdown === 'function') {
+      return renderMarkdown(text);
+    }
+    return `<p>${esc(text).replace(/\n+/g, '<br>')}</p>`;
+  }
+
+  function renderReleaseNotesSection(ids, releaseNotes, t) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return false;
+    }
+    const box = document.getElementById(ids.box);
+    const bodyEl = document.getElementById(ids.body);
+    const labelEl = document.getElementById(ids.label);
+    const tagEl = document.getElementById(ids.tag);
+    const preEl = document.getElementById(ids.pre);
+    const linkEl = document.getElementById(ids.link);
+
+    if (!releaseNotes?.hasNotes) {
+      if (box) box.hidden = true;
+      if (bodyEl) bodyEl.innerHTML = '';
+      if (tagEl) {
+        tagEl.hidden = true;
+        tagEl.textContent = '';
+      }
+      if (preEl) preEl.hidden = true;
+      if (linkEl) {
+        linkEl.hidden = true;
+        linkEl.removeAttribute?.('href');
+        linkEl.href = '';
+      }
+      return false;
+    }
+
+    if (labelEl) labelEl.textContent = t.updateReleaseNotesTitle;
+    if (tagEl) {
+      tagEl.hidden = !releaseNotes.tag;
+      tagEl.textContent = releaseNotes.tag;
+      if (releaseNotes.name) tagEl.title = releaseNotes.name;
+    }
+    if (preEl) {
+      preEl.hidden = !releaseNotes.isPrerelease;
+      if (releaseNotes.isPrerelease) preEl.textContent = t.updateReleasePreBadge;
+    }
+    if (linkEl) {
+      const safeUrl = sanitizeGithubReleaseUrl(releaseNotes.url);
+      linkEl.hidden = !safeUrl;
+      if (safeUrl) {
+        linkEl.href = safeUrl;
+        linkEl.textContent = t.updateReleaseNotesLink;
+      } else {
+        linkEl.removeAttribute?.('href');
+        linkEl.href = '';
+      }
+    }
+    if (bodyEl) {
+      bodyEl.innerHTML = renderReleaseNotesHtml(releaseNotes.text);
+    }
+    if (box) box.hidden = false;
+    return true;
+  }
+
   function renderUpdateCard() {
     if (!elUpdateCard) return;
     const t = L();
@@ -21119,16 +21274,31 @@
       valTgt.innerHTML = tgtPills.join('');
     }
 
+    const releaseNotes = selectLocalizedReleaseNotes(st);
+    const showingReleaseNotes = renderReleaseNotesSection(
+      {
+        box: 'update-release-notes',
+        body: 'update-release-notes-body',
+        label: 'update-release-notes-label',
+        tag: 'update-release-notes-tag',
+        pre: 'update-release-notes-pre',
+        link: 'update-release-notes-link',
+      },
+      releaseNotes,
+      t,
+    );
+
     const elSummary = document.getElementById('update-summary-text');
     if (elSummary) {
-      const summaryText = String(st?.summary || '').trim();
+      const summaryText = showingReleaseNotes ? '' : String(st?.summary || '').trim();
       elSummary.hidden = !summaryText;
       elSummary.textContent = summaryText;
     }
 
     const elCommits = document.getElementById('update-commits-list');
     if (elCommits) {
-      const commits = Array.isArray(st?.recentCommits) ? st.recentCommits : [];
+      const commits =
+        !showingReleaseNotes && Array.isArray(st?.recentCommits) ? st.recentCommits : [];
       elCommits.hidden = commits.length === 0;
       elCommits.innerHTML = commits.map((c) => `<li title="${esc(c)}">${esc(c)}</li>`).join('');
     }
@@ -21210,12 +21380,16 @@
     }
 
     if (elBtnUpdateRelease) {
-      const showRelease = Boolean(st && !isGit && st.releaseUrl);
+      const safeReleaseUrl = sanitizeGithubReleaseUrl(st?.releaseUrl);
+      const showRelease = Boolean(st && !isGit && safeReleaseUrl);
       elBtnUpdateRelease.hidden = !showRelease;
       if (showRelease) {
-        elBtnUpdateRelease.href = st.releaseUrl;
+        elBtnUpdateRelease.href = safeReleaseUrl;
         elBtnUpdateRelease.textContent = t.updateReleaseBtn;
         elBtnUpdateRelease.className = st.hasUpdate ? 'btn-link-primary' : 'btn-link-secondary';
+      } else {
+        elBtnUpdateRelease.removeAttribute?.('href');
+        elBtnUpdateRelease.href = '';
       }
     }
   }
@@ -21347,8 +21521,22 @@
     }
     elModalWtInfo.innerHTML = pills.join('');
 
+    const releaseNotes = selectLocalizedReleaseNotes(st);
+    const showingReleaseNotes = renderReleaseNotesSection(
+      {
+        box: 'pt-modal-release-notes',
+        body: 'pt-modal-release-notes-body',
+        label: 'pt-modal-release-notes-label',
+        tag: 'pt-modal-release-notes-tag',
+        pre: 'pt-modal-release-notes-pre',
+        link: 'pt-modal-release-notes-link',
+      },
+      releaseNotes,
+      t,
+    );
+
     const warnLines = [t.updateModalNote];
-    if (st.summary) warnLines.unshift(st.summary);
+    if (!showingReleaseNotes && st.summary) warnLines.unshift(st.summary);
     elModalWarn.hidden = false;
     elModalWarn.textContent = warnLines.join(' ');
 
