@@ -7,6 +7,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 import {
+  WORKER_UPDATE_STEPS_AGENT_SPEC,
   buildSendUserCascadeMessagePayload,
   extractSelectableModels,
   getCascadeModelCatalog,
@@ -473,10 +474,19 @@ test('sendThreadMessage routes model switches through SendUserCascadeMessage, su
     /tier alias/i,
   );
 
-  // 5. Un-overridden send uses SendUserCascadeMessage when LS is live (no agentapi spawn)
-  await sendThreadMessage({ threadId: 'thr-101', message: 'Normal follow-up' });
+  // 5. Un-overridden Worker follow-up uses SendUserCascadeMessage (no agentapi spawn),
+  // carrying saved concrete plannerConfig alongside WORKER_UPDATE_STEPS_AGENT_SPEC without mutating model
+  const followUpRes = await sendThreadMessage({ threadId: 'thr-101', message: 'Normal follow-up' });
   assert.equal(mockState.cascadeSendPayloads.length, 2);
-  assert.equal(mockState.cascadeSendPayloads[1].cascadeConfig, undefined);
+  assert.deepEqual(mockState.cascadeSendPayloads[1].cascadeConfig, {
+    plannerConfig: {
+      planModel: 'MODEL_PLACEHOLDER_M532',
+      requestedModel: { model: 'MODEL_PLACEHOLDER_M532' },
+    },
+  });
+  assert.deepEqual(mockState.cascadeSendPayloads[1].customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.equal(followUpRes.thread.pendingModelSwitch, undefined);
+  assert.equal(followUpRes.thread.modelDisplayName, 'Gemini 4 Neon (High)');
 
   // 6. Un-overridden send falls back cleanly to invokeAgentApiSend when LS is offline
   process.env.ANTIGRAVITY_LS_ADDRESS = '127.0.0.1:1';
