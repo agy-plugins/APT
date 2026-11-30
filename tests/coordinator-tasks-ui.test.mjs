@@ -751,6 +751,7 @@ function bootCoordinatorTasksSandbox({
     };
   };
 
+  const toggledConversations = [];
   const windowObj = {
     location: { search: '' },
     localStorage: localStorageObj,
@@ -766,6 +767,11 @@ function bootCoordinatorTasksSandbox({
       },
       async getConversationId() {
         return 'conv-coord-1';
+      },
+      ui: {
+        toggleConversation(id) {
+          toggledConversations.push(id);
+        },
       },
       openUrl() {},
       openFolder() {},
@@ -865,6 +871,11 @@ function bootCoordinatorTasksSandbox({
     closePtModal: typeof closePtModal === 'function' ? closePtModal : null,
     inspectServerInfo: typeof inspectServerInfo === 'function' ? inspectServerInfo : null,
     openArchiveModal: typeof requestArchiveThread === 'function' ? requestArchiveThread : null,
+    submitCoordTaskModal: typeof submitCoordTaskModal === 'function' ? submitCoordTaskModal : null,
+    popoutThreadToMain: typeof popoutThreadToMain === 'function' ? popoutThreadToMain : null,
+    clearTaskDetailCacheKey: (k) => cachedTaskDetailByKey.delete(k),
+    addTaskBusyKey: (k) => taskBusyKeys.add(k),
+    deleteTaskBusyKey: (k) => taskBusyKeys.delete(k),
     getState: () => ({
       curLocale,
       boardGroupMode,
@@ -876,8 +887,11 @@ function bootCoordinatorTasksSandbox({
       expandedArchivedTaskThreadIds: [...expandedArchivedTaskThreadIds],
       activeModalCtx,
       scopeEpoch,
+      openThreadId,
       currentTab,
       archivedTasksListLoaded,
+      archivedTasksListError,
+      cachedTaskDetailKeys: [...cachedTaskDetailByKey.keys()],
       cachedAllTasks,
     }),
   };
@@ -894,6 +908,7 @@ function bootCoordinatorTasksSandbox({
     doc: docProxy,
     fetchCalls,
     memStore,
+    toggledConversations,
     triggerWorkspaceChange(ws) {
       curWorkspace = ws;
       if (workspaceListener) workspaceListener([ws]);
@@ -974,6 +989,11 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
     assert.ok(css.includes(cssMarker), `Missing CSS rule/token ${cssMarker} in theme.css`);
   }
   assert.match(css, /\.o2-time\s*\{\s*color:\s*var\(--pt-dim\);/);
+  assert.match(
+    css,
+    /@media \(max-width: 360px\)\s*\{[\s\S]*?\.o2-threads\s*>\s*\.o2-h\s*\{[\s\S]*?flex-wrap:\s*wrap;/,
+    '@media (max-width: 360px) must allow .o2-threads > .o2-h flex-wrap',
+  );
 
   assert.ok(app.includes('[elToast, elSettingsToast]'), 'Must preserve [elToast, elSettingsToast]');
   assert.ok(app.includes('tasks-progress-card'), 'Must preserve #tasks-progress-card');
@@ -1012,6 +1032,19 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
     assert.ok(body.includes('res.action'), `${fnName} must validate res.action`);
     assert.ok(body.includes('scopeEpoch'), `${fnName} must guard scopeEpoch`);
   }
+
+  const dispatchSlice = sliceBetween(
+    app,
+    "document.getElementById('btn-submit-dispatch').addEventListener('click'",
+    "for (const memField of [",
+  );
+  assert.ok(dispatchSlice.includes("postApi(\n        '/api/dispatch',\n        ''") || dispatchSlice.includes("'/api/dispatch'"));
+  assert.ok(!dispatchSlice.includes('/api/dispatch_get'), 'Dispatch must forbid /api/dispatch_get fallback');
+  assert.ok(dispatchSlice.includes('allowGetFallback: false'), 'Dispatch must set allowGetFallback: false');
+  assert.ok(dispatchSlice.includes('timeoutMs: 0'), 'Dispatch must set timeoutMs: 0');
+  assert.ok(dispatchSlice.includes('expectServerInfo: true'), 'Dispatch must expectServerInfo');
+  assert.ok(dispatchSlice.includes('reqEpoch') && dispatchSlice.includes('scopeEpoch'), 'Dispatch must guard scopeEpoch');
+  assert.ok(!app.includes('coordTaskNoThreads'), 'Removed undefined coordTaskNoThreads fallback');
 
   const sandbox = { Map, Set, Array, Object, String, Number, Boolean, Date };
   vm.createContext(sandbox);
@@ -1263,6 +1296,13 @@ test('Stage 3 VM 3: XSS escaping, issueRef rendering, ungrouped bucket, badge lo
         issueRef: '#42',
         counts: { active: 0, archived: 0, total: 0 },
       },
+      {
+        taskKey: 'tsk-004',
+        localId: 'tsk-004',
+        title: 'Status Whitelist Check',
+        status: 'bogus" onclick="alert(1)',
+        counts: { active: 0, archived: 0, total: 0 },
+      },
     ],
     tasksDigest: 'dig-xss',
     archivedTasksCount: 0,
@@ -1287,7 +1327,14 @@ test('Stage 3 VM 3: XSS escaping, issueRef rendering, ungrouped bucket, badge lo
   const safeLink = cardsEl.querySelector('a.pt-ctask-issue.is-link');
   assert.ok(safeLink);
   assert.equal(safeLink.href, 'https://github.com/agy-plugins/APT/issues/39');
+  assert.equal(safeLink.getAttribute('target'), '_blank');
+  assert.equal(safeLink.getAttribute('rel'), 'noopener noreferrer');
   assert.equal(safeLink.textContent, 'agy-plugins/APT#39 ↗');
+
+  const bogusCard = cardsEl.querySelector('.pt-ctask-card[data-task-key="tsk-004"]');
+  assert.ok(bogusCard);
+  assert.equal(bogusCard.classList.contains('is-active'), true, 'Unknown statusSlug must normalize to active');
+  assert.equal(bogusCard.getAttribute('onclick'), null);
 
   const card1 = cardsEl.querySelector('.pt-ctask-card[data-task-key="tsk-001"]');
   assert.ok(card1);
@@ -1313,6 +1360,8 @@ test('Stage 3 VM 3: XSS escaping, issueRef rendering, ungrouped bucket, badge lo
 
   assert.equal(api.renderTaskIssueRefHtml('owner/repo#99').includes('<span class="pt-ctask-issue"'), true);
   assert.equal(api.renderTaskIssueRefHtml('javascript:alert(9)'), '');
+  assert.equal(api.renderTaskIssueRefHtml('http://example.com/issue/1'), '');
+  assert.equal(api.validateClientTaskIssueRefInput('http://example.com/issue/1').ok, false);
   assert.equal(api.validateClientTaskIssueRefInput('data:text/html,hi').ok, false);
   assert.equal(api.validateClientTaskIssueRefInput('https://github.com/agy-plugins/APT/issues/39').isHttps, true);
 });
@@ -1657,4 +1706,392 @@ test('Stage 3 VM 5: #f-task preservation & dispatch, #pt-modal create/edit/link/
   if (typeof holdActionResolve === 'function') holdActionResolve();
   await inflight;
   assert.equal(api.getState().taskBusyKeys.length, 0, 'Stale in-flight action must cleanly remain drained');
+});
+
+test('Stage 3 VM 6: P1-3 heterogeneous tasksDigest & error backoff + P2-1 popout/detail auto-reload + P2-3 archived task threads retry/count consistency', async () => {
+  let stateSnap = {
+    ok: true,
+    locale: 'en',
+    scopeKey: 'ws:/repo/app',
+    projectId: 'proj-1',
+    hasGitRepo: true,
+    coordinator: { conversationId: 'conv-coord-1' },
+    threads: [
+      { threadId: 'th-act', localId: 'thr-001', title: 'Active thread', bucket: 'working', taskId: 'tsk-001', taskLocalId: 'tsk-001' },
+    ],
+    tasks: [
+      {
+        taskKey: 'tsk-001',
+        localId: 'tsk-001',
+        title: 'Task With Archived',
+        status: 'active',
+        updatedAt: '2026-12-01T00:00:00Z',
+        counts: { active: 1, archived: 1, total: 2 },
+      },
+    ],
+    tasksDigest: 'state-dig-A',
+    archivedTasksCount: 1,
+    archivedCount: 1,
+    archivedDigest: 'arch-dig-1',
+    decisions: [],
+    serverInfo: {
+      apiRevision: 20,
+      capabilities: ['compact_state_payload', 'coordinator_tasks'],
+    },
+  };
+
+  const allTasksList = [
+    ...stateSnap.tasks,
+    {
+      taskKey: 'tsk-arch-1',
+      localId: 'tsk-002',
+      title: 'Archived Task Two Threads',
+      status: 'archived',
+      archivedAt: '2026-11-30T10:00:00Z',
+      counts: { active: 1, archived: 1, total: 2 },
+    },
+  ];
+  const detailOnlyArchivedThread = {
+    threadId: 'th-detail-only',
+    localId: 'thr-099',
+    title: 'Detail-only Popout Arch Thread',
+    archived: true,
+    taskId: 'tsk-001',
+    conversationId: 'conv-detail-arch-99',
+    engine: 'antigravity',
+  };
+  const archTaskThreads = [
+    { threadId: 'th-arch-only', localId: 'thr-012', title: 'Archived Row', archived: true, taskId: 'tsk-arch-1', conversationId: 'conv-arch-12' },
+    { threadId: 'th-nonarch', localId: 'thr-013', title: 'Non-archived Row', archived: false, taskId: 'tsk-arch-1' },
+  ];
+
+  let allTasksFetchCount = 0;
+  let tsk1DetailFetchCount = 0;
+  let failAllTasks = false;
+  let failArchDetail = true;
+
+  const { api, doc, toggledConversations } = bootCoordinatorTasksSandbox({
+    initialCapabilities: ['coordinator_tasks', 'batch_archive_worktrees', 'compact_state_payload'],
+    onFetch: ({ url }) => {
+      if (url.startsWith('/api/state') && url.includes('archivedOnly=1')) {
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo/app',
+            archivedThreads: [],
+            archivedCount: 0,
+            archivedDigest: stateSnap.archivedDigest,
+          },
+        };
+      }
+      if (url.startsWith('/api/state')) {
+        return { json: stateSnap };
+      }
+      if (url.startsWith('/api/tasks')) {
+        if (url.includes('taskId=tsk-arch-1')) {
+          if (failArchDetail) {
+            return { json: { ok: false, error: 'detail temp fail' } };
+          }
+          return {
+            json: {
+              ok: true,
+              scopeKey: 'ws:/repo/app',
+              tasksDigest: 'heterogeneous-detail-dig',
+              task: { ...allTasksList[1], threads: archTaskThreads },
+            },
+          };
+        }
+        if (url.includes('taskId=tsk-001')) {
+          tsk1DetailFetchCount += 1;
+          return {
+            json: {
+              ok: true,
+              scopeKey: 'ws:/repo/app',
+              tasksDigest: 'heterogeneous-tsk1-dig',
+              task: { ...stateSnap.tasks[0], threads: [detailOnlyArchivedThread] },
+            },
+          };
+        }
+        allTasksFetchCount += 1;
+        if (failAllTasks) {
+          return { json: { ok: false, error: 'all tasks failed' } };
+        }
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo/app',
+            tasksDigest: 'heterogeneous-tasks-endpoint-dig-999',
+            tasks: allTasksList,
+          },
+        };
+      }
+      return { json: { ok: true, settings: { coordinator: {}, workers: {} }, models: [], memory: { indexContent: '', topics: [] } } };
+    },
+  });
+
+  await new Promise((r) => setTimeout(r, 30));
+
+  // P1-3: Expand archived tasks section and verify heterogeneous data.tasksDigest does NOT loop
+  api.switchBoardTab('archived');
+  await new Promise((r) => setTimeout(r, 20));
+  await doc.getElementById('coord-tasks-arch-sec-toggle').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(allTasksFetchCount, 1);
+
+  await api.refreshBoard(true);
+  await api.refreshBoard(true);
+  assert.equal(allTasksFetchCount, 1, 'Heterogeneous data.tasksDigest must not trigger repeated /api/tasks polls');
+
+  // P2-3: Button count matches archived count (1), error Retry button renders & recovers, and non-archived threads are filtered out
+  const archSecBody = doc.getElementById('coord-tasks-arch-sec-body');
+  const threadsBtn = archSecBody.querySelector('button[data-action="coord-arch-task-threads"]');
+  assert.ok(threadsBtn);
+  assert.equal(threadsBtn.textContent, api.I18N.en.coordTaskArchToggleLabel(1));
+
+  await threadsBtn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const detailRetryBtn = archSecBody.querySelector('button[data-action="coord-task-arch-retry"]');
+  assert.ok(detailRetryBtn, 'Archived task detail failure must show Retry button');
+
+  failArchDetail = false;
+  await detailRetryBtn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(archSecBody.querySelectorAll('.pt-ctask-arch-list .qrow').length, 1);
+  assert.ok(archSecBody.querySelector('.pt-ctask-arch-list').innerHTML.includes('Archived Row'));
+  assert.ok(!archSecBody.querySelector('.pt-ctask-arch-list').innerHTML.includes('Non-archived Row'));
+
+  // P1-3 Error backoff on changed state digest, then manual Retry
+  failAllTasks = true;
+  stateSnap = { ...stateSnap, tasksDigest: 'state-dig-B' };
+  await api.refreshBoard(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(allTasksFetchCount, 2);
+  assert.ok(api.getState().archivedTasksListError);
+
+  await api.refreshBoard(true);
+  await api.refreshBoard(true);
+  assert.equal(allTasksFetchCount, 2, 'Error state on unchanged source stamp must back off polling');
+
+  failAllTasks = false;
+  const listRetryBtn = archSecBody.querySelector('button[data-action="coord-arch-tasks-retry"]');
+  assert.ok(listRetryBtn);
+  await listRetryBtn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(allTasksFetchCount, 3);
+  assert.equal(api.getState().archivedTasksListError, '');
+
+  // P2-1: Switch back to threads, load task detail, verify popoutThreadToMain & auto-reload on cache clear
+  api.switchBoardTab('threads');
+  await new Promise((r) => setTimeout(r, 20));
+  await doc.getElementById('threads-cards').querySelector('button[data-action="coord-task-arch-toggle"]').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(tsk1DetailFetchCount, 1);
+
+  api.popoutThreadToMain('th-detail-only');
+  assert.deepEqual(toggledConversations, ['conv-detail-arch-99'], 'popoutThreadToMain must find threads in task detail caches');
+
+  api.clearTaskDetailCacheKey('tsk-001');
+  await api.refreshBoard(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(tsk1DetailFetchCount, 2, 'Expanded task archived list must auto-reload when detail cache is invalidated');
+  assert.ok(doc.getElementById('threads-cards').querySelector('.pt-ctask-arch-list .qrow'));
+});
+
+test('Stage 3 VM 7: P1-1 dispatch write security/epoch + P1-2 completed edit + P1-4 partial link retry & lock + P2-2 modal locale sync', async () => {
+  const tasksList = [
+    {
+      taskKey: 'tsk-001',
+      localId: 'tsk-001',
+      title: 'Alpha Task',
+      status: 'active',
+      counts: { active: 1, archived: 1, total: 2 },
+    },
+    {
+      taskKey: 'tsk-done',
+      localId: 'tsk-002',
+      title: 'Completed Task',
+      status: 'completed',
+      counts: { active: 0, archived: 0, total: 0 },
+    },
+  ];
+  const threadsList = [
+    { threadId: 'th-1', localId: 'thr-001', title: 'Linked One', bucket: 'working', taskId: 'tsk-001', taskLocalId: 'tsk-001' },
+    { threadId: 'th-2', localId: 'thr-002', title: 'Free Two', bucket: 'idle' },
+  ];
+  const archivedList = [
+    { threadId: 'th-arch-9', localId: 'thr-009', title: 'Archived Candidate', archived: true },
+  ];
+
+  const postedActions = [];
+  let dispatchBehavior = 'ok';
+  let dispatchHoldResolve = null;
+  let linkHoldResolve = null;
+  let failUnlinkOnce = false;
+
+  const { api, doc, fetchCalls, triggerWorkspaceChange } = bootCoordinatorTasksSandbox({
+    initialCapabilities: ['coordinator_tasks', 'compact_state_payload'],
+    onFetch: ({ url, body }) => {
+      if (url.startsWith('/api/state') && url.includes('archivedOnly=1')) {
+        return { json: { ok: true, scopeKey: 'ws:/repo/app', archivedThreads: archivedList, archivedCount: 1, archivedDigest: 'ad-1' } };
+      }
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo/app',
+            projectId: 'proj-1',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1' },
+            threads: [...threadsList, ...archivedList],
+            tasks: tasksList,
+            tasksDigest: 'dig-vm7',
+            archivedTasksCount: 0,
+            archivedCount: 1,
+            decisions: [],
+            serverInfo: { apiRevision: 20, capabilities: ['compact_state_payload', 'coordinator_tasks'] },
+          },
+        };
+      }
+      if (url === '/api/dispatch') {
+        if (dispatchBehavior === 'throw') {
+          throw new Error('network error');
+        }
+        if (dispatchBehavior === 'hold') {
+          return new Promise((resolve) => {
+            dispatchHoldResolve = () => resolve({ json: { ok: true, thread: { threadId: 'th-stale-99', localId: 'thr-099', title: 'Stale', bucket: 'working' } } });
+          });
+        }
+        return { json: { ok: true, thread: { threadId: 'th-9', title: body.title, bucket: 'working' } } };
+      }
+      if (url === '/api/task_action') {
+        postedActions.push(body);
+        if (body.action === 'task_link_thread' && linkHoldResolve === true) {
+          return new Promise((resolve) => {
+            linkHoldResolve = () => resolve({ json: { ok: true, action: 'task_link_thread', task: tasksList[0] } });
+          });
+        }
+        if (body.action === 'task_unlink_thread' && failUnlinkOnce) {
+          failUnlinkOnce = false;
+          return { json: { ok: false, action: 'task_unlink_thread', error: 'unlink failed' } };
+        }
+        return { json: { ok: true, action: body.action, task: { taskKey: body.taskId || 'tsk-001', localId: 'tsk-001', status: body.status || 'active', counts: { active: 1, archived: 0, total: 1 } } } };
+      }
+      return { json: { ok: true, settings: { coordinator: {}, workers: {} }, models: [], memory: { indexContent: '', topics: [] } } };
+    },
+  });
+
+  await new Promise((r) => setTimeout(r, 30));
+
+  // P1-1: POST /api/dispatch must NOT fall back to /api/dispatch_get on failure, and must drop stale scopeEpoch responses
+  api.setDrawerOpen(true);
+  doc.getElementById('f-title').value = 'Fail Dispatch';
+  doc.getElementById('f-prompt').value = 'Should not GET fallback';
+  dispatchBehavior = 'throw';
+  await doc.getElementById('btn-submit-dispatch').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchCalls.some((c) => c.url.includes('/api/dispatch_get')), false);
+  assert.ok(doc.getElementById('dispatch-msg').textContent.includes('network error'));
+
+  dispatchBehavior = 'hold';
+  doc.getElementById('f-title').value = 'Old Epoch Draft';
+  doc.getElementById('f-prompt').value = 'Old prompt';
+  doc.getElementById('dispatch-msg').textContent = '';
+  const pendingDispatch = doc.getElementById('btn-submit-dispatch').click();
+  await new Promise((r) => setTimeout(r, 15));
+  triggerWorkspaceChange('/repo/other');
+  doc.getElementById('f-title').value = 'New Workspace Draft';
+  doc.getElementById('dispatch-msg').textContent = '';
+  if (typeof dispatchHoldResolve === 'function') dispatchHoldResolve();
+  await pendingDispatch;
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(doc.getElementById('f-title').value, 'New Workspace Draft');
+  assert.equal(doc.getElementById('dispatch-msg').textContent, '');
+  assert.equal(api.getState().openThreadId, '');
+  api.setDrawerOpen(false);
+  dispatchBehavior = 'ok';
+
+  // P1-2: create -> edit(completed) must keep status === 'completed' and submit 'completed'
+  api.openCoordTaskCreateModal({});
+  api.closePtModal(true);
+  api.openCoordTaskEditModal({ task: tasksList[1] });
+  assert.equal(doc.getElementById('coord-tasks-modal-status').value, 'completed');
+  await doc.getElementById('pt-modal-confirm').click();
+  await new Promise((r) => setTimeout(r, 20));
+  const editPost = postedActions.find((b) => b.action === 'task_update');
+  assert.ok(editPost);
+  assert.equal(editPost.status, 'completed');
+
+  // P1-4: Partial failure baseline sync in coord_task_link
+  postedActions.length = 0;
+  failUnlinkOnce = true;
+  api.openCoordTaskLinkModal({ task: tasksList[0] });
+  const linkListEl = doc.getElementById('coord-tasks-modal-link-list');
+  linkListEl.querySelector('input[value="th-1"]').checked = false;
+  linkListEl.querySelector('input[value="th-2"]').checked = true;
+  await doc.getElementById('pt-modal-confirm').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false, 'Modal remains open when step 2 unlink fails');
+  assert.equal(doc.getElementById('pt-modal-err').hidden, false);
+  assert.ok(api.getState().activeModalCtx.initialLinkedIds.includes('th-2'), 'Step 1 link baseline synced on partial failure');
+
+  // User unchecks th-2 on retry -> unlink must now remove both th-1 and th-2 without re-linking th-2
+  linkListEl.querySelector('input[value="th-2"]').checked = false;
+  postedActions.length = 0;
+  await doc.getElementById('pt-modal-confirm').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(postedActions.some((b) => b.action === 'task_link_thread'), false);
+  const retryUnlink = postedActions.find((b) => b.action === 'task_unlink_thread');
+  assert.ok(retryUnlink);
+  assert.equal(retryUnlink.threadIds.includes('th-1'), true);
+  assert.equal(retryUnlink.threadIds.includes('th-2'), true);
+
+  // P1-4: Modal closed mid-flight aborts step 2
+  postedActions.length = 0;
+  linkHoldResolve = true;
+  api.openCoordTaskLinkModal({ task: tasksList[0] });
+  linkListEl.querySelector('input[value="th-1"]').checked = false;
+  linkListEl.querySelector('input[value="th-2"]').checked = true;
+  const inflightLinkClick = doc.getElementById('pt-modal-confirm').click();
+  await new Promise((r) => setTimeout(r, 15));
+  api.closePtModal(true);
+  if (typeof linkHoldResolve === 'function') linkHoldResolve();
+  await inflightLinkClick;
+  assert.equal(postedActions.some((b) => b.action === 'task_unlink_thread'), false, 'Closed modal must abort step 2 unlink');
+
+  // P1-4: Re-entrant taskBusyKeys lock must reject without clearing owner busy key
+  postedActions.length = 0;
+  api.addTaskBusyKey('tsk-001');
+  api.openCoordTaskEditModal({ task: tasksList[0] });
+  await api.submitCoordTaskModal(api.getState().activeModalCtx);
+  assert.equal(postedActions.length, 0);
+  assert.equal(api.getState().taskBusyKeys.includes('tsk-001'), true);
+  api.deleteTaskBusyKey('tsk-001');
+  api.closePtModal(true);
+
+  // P2-2: Live applyLocale() refreshes link / assign / archive open modal internals while preserving selections
+  api.openCoordTaskLinkModal({ task: tasksList[0] });
+  linkListEl.querySelector('input[value="th-2"]').checked = true;
+  api.applyLocale('zh-CN');
+  assert.ok(linkListEl.innerHTML.includes(api.I18N['zh-CN'].coordTaskLinkArchivedTag));
+  assert.equal(linkListEl.querySelector('input[value="th-2"]').checked, true);
+  api.closePtModal(true);
+
+  api.openCoordThreadAssignTaskModal({ thread: threadsList[1] });
+  api.applyLocale('zh-TW');
+  assert.equal(
+    doc.getElementById('coord-tasks-modal-assign-select').options[0].textContent,
+    api.I18N['zh-TW'].coordThreadTaskUnlinkOpt,
+  );
+  api.closePtModal(true);
+
+  api.openCoordTaskArchiveModal({ task: tasksList[0] });
+  api.applyLocale('zh-CN');
+  assert.ok(doc.getElementById('pt-modal-wt-info').innerHTML.includes(api.I18N['zh-CN'].coordTaskCountArchived(1)));
+  assert.equal(
+    doc.getElementById('coord-tasks-modal-archive-info').textContent,
+    api.I18N['zh-CN'].coordTaskArchiveActiveWarn(1),
+  );
+  api.applyLocale('en');
+  api.closePtModal(true);
 });

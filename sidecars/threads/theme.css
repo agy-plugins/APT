@@ -8858,6 +8858,10 @@ button.row-act.act-legacy-split:disabled {
 }
 
 @media (max-width: 360px) {
+  .o2-threads > .o2-h {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .pt-ctask-hdr {
     flex-direction: column;
     align-items: stretch;
