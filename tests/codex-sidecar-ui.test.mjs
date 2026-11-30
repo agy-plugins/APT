@@ -228,7 +228,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
   assert.match(appJs, /supportsCodexEngine\(\)/);
   assert.match(
     appJs,
-    /postApi\(\s*['"]\/api\/codex_install['"]\s*,\s*['"]['"]\s*,\s*buildScopePayload\(\{\}\)/,
+    /postApi\(\s*['"]\/api\/codex_install['"]\s*,\s*['"]['"]\s*,\s*buildScopePayload\(\{\}(?:,\s*\{\s*stripUnmatchedHostConv:\s*true\s*\})?\)/,
     'codex_install modal must not send unpersisted configuredPath draft',
   );
   assert.match(

@@ -3234,22 +3234,27 @@
       : '';
     let effectiveProjectId = getEffectiveScopeProjectId();
     const explicitCoordId = String(extra?.coordinatorId || '').trim();
-    const explicitScopeAnchor = Boolean(
-      hasWs || String(extra?.workspaceKey || extra?.scopeKey || '').trim(),
+    const targetCoordId =
+      explicitCoordId ||
+      (boardSnapValid ? String(lastSnap.coordinator?.conversationId || '').trim() : '');
+    const explicitKeyRaw = String(extra?.workspaceKey || extra?.scopeKey || '').trim();
+    const boardKeyRaw = boardSnapValid ? String(lastSnap.scopeKey || '').trim() : '';
+    const anchorKey = explicitKeyRaw || boardKeyRaw;
+    const nonConvExplicitKey = Boolean(anchorKey && !/^conv:/i.test(anchorKey));
+    const hasBoardProjectAnchor = Boolean(
+      hasWs ||
+        targetCoordId ||
+        (boardProjectId && boardProjectId !== 'outside-of-project') ||
+        nonConvExplicitKey,
     );
     let effectiveConvId = hostConvId;
-    if (
-      hostConvId &&
-      hostConvId !== explicitCoordId &&
-      ((stripUnmatchedHostConv && (explicitScopeAnchor || explicitCoordId)) ||
-        (!hasWs && explicitCoordId))
-    ) {
-      if (stripUnmatchedHostConv && (explicitScopeAnchor || explicitCoordId)) {
+    if (hostConvId && hostConvId !== targetCoordId) {
+      if (stripUnmatchedHostConv && hasBoardProjectAnchor) {
         effectiveConvId = '';
         if (!hasWs && boardProjectId && boardProjectId !== 'outside-of-project') {
           effectiveProjectId = boardProjectId;
         }
-      } else {
+      } else if (!hasWs && explicitCoordId) {
         const belongsToBoard = Boolean(
           boardSnapValid &&
             Array.isArray(lastSnap.threads) &&
@@ -4698,7 +4703,7 @@
         populateRebindCandidateSelect(modalRef.candidates, curInput, { loading: false });
         syncRebindModalPreview({
           showEmptyError: false,
-          preserveError: !elModalErr.hidden && !curInput,
+          preserveError: !elModalErr.hidden,
         });
       })
       .catch(() => {
@@ -5016,10 +5021,13 @@
         const res = await postApi(
           '/api/archive',
           '/api/archive_get',
-          buildScopePayload({
-            threadId: th.threadId,
-            removeWorktree: false,
-          }),
+          buildScopePayload(
+            {
+              threadId: th.threadId,
+              removeWorktree: false,
+            },
+            { stripUnmatchedHostConv: true },
+          ),
         );
         lastBoardKey = '';
         if (res?.ok && typeof onArchived === 'function') await onArchived(res);
@@ -7718,19 +7726,22 @@
 
     const view = getLocalizedDecisionDisplay(dec);
     const action = opt?.action || 'dismiss';
-    const payload = buildScopePayload({
-      decisionId: dec.id,
-      optionId: opt?.id || '',
-      action,
-      threadId: dec.threadId || '',
-      autoKind: dec.autoKind || '',
-      lastCommit: dec.lastCommit || '',
-      message: opt?.message || '',
-      label: opt?.label || '',
-      title: view.title || dec.title || '',
-      summary: view.summary || dec.summary || '',
-      coordinatorId: lastSnap?.coordinator?.conversationId || dec.coordinatorId || '',
-    });
+    const payload = buildScopePayload(
+      {
+        decisionId: dec.id,
+        optionId: opt?.id || '',
+        action,
+        threadId: dec.threadId || '',
+        autoKind: dec.autoKind || '',
+        lastCommit: dec.lastCommit || '',
+        message: opt?.message || '',
+        label: opt?.label || '',
+        title: view.title || dec.title || '',
+        summary: view.summary || dec.summary || '',
+        coordinatorId: lastSnap?.coordinator?.conversationId || dec.coordinatorId || '',
+      },
+      { stripUnmatchedHostConv: true },
+    );
 
     try {
       const res = await postApi('/api/decision_action', '/api/decision_action_get', payload, {
@@ -7817,17 +7828,20 @@
     }
 
     const view = getLocalizedDecisionDisplay(dec);
-    const payload = buildScopePayload({
-      decisionId: dec.id,
-      action: 'custom_reply',
-      customMessage,
-      threadId: dec.threadId || '',
-      autoKind: dec.autoKind || '',
-      lastCommit: dec.lastCommit || '',
-      title: view.title || dec.title || '',
-      summary: view.summary || dec.summary || '',
-      coordinatorId: lastSnap?.coordinator?.conversationId || dec.coordinatorId || '',
-    });
+    const payload = buildScopePayload(
+      {
+        decisionId: dec.id,
+        action: 'custom_reply',
+        customMessage,
+        threadId: dec.threadId || '',
+        autoKind: dec.autoKind || '',
+        lastCommit: dec.lastCommit || '',
+        title: view.title || dec.title || '',
+        summary: view.summary || dec.summary || '',
+        coordinatorId: lastSnap?.coordinator?.conversationId || dec.coordinatorId || '',
+      },
+      { stripUnmatchedHostConv: true },
+    );
 
     try {
       const res = await postApi('/api/decision_action', '/api/decision_action_get', payload, {
@@ -8714,9 +8728,12 @@
 
     try {
       const qs = new URLSearchParams(
-        buildScopePayload({
-          refresh: forceRefresh ? '1' : '0',
-        }),
+        buildScopePayload(
+          {
+            refresh: forceRefresh ? '1' : '0',
+          },
+          { stripUnmatchedHostConv: true },
+        ),
       );
       const { data } = await fetchJsonWithTimeout(
         `/api/external_codex_sessions?${qs}`,
@@ -9030,9 +9047,12 @@
 
     try {
       const qs = new URLSearchParams(
-        buildScopePayload({
-          sessionId: sid,
-        }),
+        buildScopePayload(
+          {
+            sessionId: sid,
+          },
+          { stripUnmatchedHostConv: true },
+        ),
       );
       const url = `/api/external_codex_session_detail?${qs}`;
       const { data } = await fetchJsonWithTimeout(
@@ -9176,7 +9196,7 @@
           const res = await postApi(
             '/api/thread_sync_coord',
             '/api/thread_sync_coord_get',
-            buildScopePayload({ threadId: tid }),
+            buildScopePayload({ threadId: tid }, { stripUnmatchedHostConv: true }),
             { timeoutMs: 0, allowGetFallback: false },
           );
           btn.textContent = res.ok && res.synced ? L().syncedOk : L().syncNone;
@@ -13581,7 +13601,7 @@
       const sendPayload = buildScopePayload({
         threadId: targetThreadId,
         message: text,
-      });
+      }, { stripUnmatchedHostConv: true });
       if (chosenSkillName) {
         sendPayload.skillName = chosenSkillName;
       }
@@ -13696,7 +13716,7 @@
       const payload = buildScopePayload({
         threadId: targetThreadId,
         killBackgroundTasks: true,
-      });
+      }, { stripUnmatchedHostConv: true });
       const res = await postApi('/api/thread_cancel', '/api/thread_cancel_get', payload, {
         timeoutMs: 0,
         allowGetFallback: false,
@@ -13934,7 +13954,7 @@
           buildScopePayload({
             ...(reqThreadId ? { threadId: reqThreadId } : {}),
             ...(forceRefresh ? { refresh: '1' } : {}),
-          }),
+          }, { stripUnmatchedHostConv: true }),
         );
         const { data } = await fetchJsonWithTimeout(
           `/api/commands?${qs}`,
@@ -15349,7 +15369,7 @@
       const res = await postApi(
         '/api/thread_sync_coord',
         '/api/thread_sync_coord_get',
-        buildScopePayload({ threadId: openThreadObj.threadId }),
+        buildScopePayload({ threadId: openThreadObj.threadId }, { stripUnmatchedHostConv: true }),
         { timeoutMs: 0, allowGetFallback: false },
       );
       btn.textContent = res.ok && res.synced ? L().syncedOk : L().syncNone;
@@ -16010,7 +16030,7 @@
           buildScopePayload({
             mode: 'delete',
             topic: tid,
-          }),
+          }, { stripUnmatchedHostConv: true }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
         if (!res?.ok || res.action !== 'delete_topic') {
@@ -16038,7 +16058,7 @@
           '/api/memory_migrate_get',
           buildScopePayload({
             action: 'archive_legacy',
-          }),
+          }, { stripUnmatchedHostConv: true }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
         if (!res?.ok || res.action !== 'archive_legacy') {
@@ -16128,7 +16148,7 @@
         const res = await postApi(
           '/api/codex_install',
           '',
-          buildScopePayload({}),
+          buildScopePayload({}, { stripUnmatchedHostConv: true }),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
         if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
@@ -16190,7 +16210,7 @@
             removeWorktree,
             forceWorktree,
             deleteBranch: true,
-          }),
+          }, { stripUnmatchedHostConv: true }),
         );
         closePtModal(true);
         lastBoardKey = '';
@@ -16207,7 +16227,7 @@
             threadId: th.threadId,
             forceWorktree,
             deleteBranch,
-          }),
+          }, { stripUnmatchedHostConv: true }),
         );
         closePtModal(true);
         lastBoardKey = '';
@@ -16538,6 +16558,10 @@
     btn.textContent = L().fCreating;
     try {
       await syncHostConversationScope();
+      const boardCoordId =
+        lastSnap && lastSnapScopeEpoch === scopeEpoch && lastSnap.scopeKey
+          ? String(lastSnap.coordinator?.conversationId || '').trim()
+          : '';
       const res = await postApi(
         '/api/dispatch',
         '/api/dispatch_get',
@@ -16550,7 +16574,8 @@
           engine,
           threadType,
           createWorktree,
-        }),
+          ...(boardCoordId ? { coordinatorId: boardCoordId } : {}),
+        }, { stripUnmatchedHostConv: true }),
       );
       if (!res.ok) {
         errEl.textContent = res.error || 'Error';
@@ -16678,11 +16703,11 @@
             summary: topicSummary,
             content,
             createOnly: memoryActiveView === 'new_topic',
-          })
+          }, { stripUnmatchedHostConv: true })
         : buildScopePayload({
             mode: 'replace',
             content,
-          });
+          }, { stripUnmatchedHostConv: true });
       const res = await postApi(
         '/api/memory_save',
         '/api/memory_save_get',

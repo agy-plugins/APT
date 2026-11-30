@@ -3273,16 +3273,18 @@ test('Issue #35 review P1-1, P1-2, P2-2 & P2-3 Frontend VM: cross-project epoch 
   assert.equal(ctx.api.getState().activeModalCtx.candidates.length, 0, 'Must skip candidate populate while modalRef.busy is true');
   assert.equal(getEl('pt-modal-err').hidden, false);
 
-  // Now test not busy + empty input + existing error -> error preserved after candidates resolve
-  nextFetchPromise = () => new Promise((r) => { resolveSlowCands = r; });
-  ctx.api.openRebindCoordinatorModal();
-  getEl('pt-modal-rebind-input').value = '';
-  getEl('pt-modal-err').hidden = false;
-  getEl('pt-modal-err').textContent = 'Keep me visible';
-  resolveSlowCands({ status: 200, data: { ok: true, activeThreadCount: 2, candidates: [{ id: 'conv-y', title: 'Y' }] } });
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(getEl('pt-modal-err').hidden, false, 'Slow candidates callback must preserve visible error when input is empty');
-  assert.equal(getEl('pt-modal-err').textContent, 'Keep me visible');
+  // Now test not busy + empty input & prefilled valid non-empty input + existing error -> error preserved after candidates resolve
+  for (const prefill of ['', 'conv-prefilled-valid']) {
+    nextFetchPromise = () => new Promise((r) => { resolveSlowCands = r; });
+    ctx.api.openRebindCoordinatorModal();
+    getEl('pt-modal-rebind-input').value = prefill;
+    getEl('pt-modal-err').hidden = false;
+    getEl('pt-modal-err').textContent = 'Keep me visible';
+    resolveSlowCands({ status: 200, data: { ok: true, activeThreadCount: 2, candidates: [{ id: 'conv-y', title: 'Y' }] } });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(getEl('pt-modal-err').hidden, false, `Slow candidates callback must preserve visible error when input="${prefill}"`);
+    assert.equal(getEl('pt-modal-err').textContent, 'Keep me visible');
+  }
 
   // [P1-1] In-flight scopeEpoch & activeModalCtx race guards on triggerCreateAndRebindCoordinator & elModalConfirm
   // Case A: Switch scope & open new modal while POST /api/create_and_rebind_coordinator is in flight
@@ -3380,4 +3382,342 @@ test('Issue #35 review P1-1, P1-2, P2-2 & P2-3 Frontend VM: cross-project epoch 
     assert.equal(ctx.api.getState().manualPopoutConvId, 'keep-pop-d');
     assert.deepEqual(toasts, []);
   }
+});
+
+test('Issue #35 review thr-215 closure: buildScopePayload anchor/conv: exclusion and board/thread write + guard routes strip retired/unrelated hostConvId while dispatch carries active coordinatorId', async () => {
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+
+  const els = new Map();
+  const makeEl = (id) => {
+    const listeners = {};
+    const el = {
+      id,
+      hidden: false,
+      disabled: false,
+      checked: false,
+      value: '',
+      textContent: '',
+      classList: { add: () => {}, remove: () => {}, contains: () => false },
+      addEventListener: (ev, fn) => {
+        (listeners[ev] ||= []).push(fn);
+      },
+      click: async () => {
+        for (const fn of listeners.click || []) {
+          await fn({ currentTarget: el, preventDefault: () => {}, stopPropagation: () => {} });
+        }
+      },
+      closest: () => null,
+      focus: () => {},
+    };
+    return el;
+  };
+  const getEl = (id) => {
+    if (!els.has(id)) els.set(id, makeEl(id));
+    return els.get(id);
+  };
+  for (const id of ['btn-bind', 'btn-submit-dispatch', 'btn-save-mem', 'f-title', 'f-prompt', 'f-branch', 'dispatch-msg']) {
+    getEl(id);
+  }
+
+  const sliceBetween = (startMarker, endMarker) => {
+    const s = appJs.indexOf(startMarker);
+    const e = appJs.indexOf(endMarker, s);
+    assert.ok(s >= 0 && e > s, `Failed to locate slice: ${startMarker}`);
+    return appJs.slice(s, e);
+  };
+
+  const fnCode = [
+    'isValidConversationIdFormat',
+    'normalizeValidConversationId',
+    'getEffectiveScopeProjectId',
+    'buildScopePayload',
+    'handleDecisionActionTrigger',
+    'handleDecisionCustomSubmit',
+    'requestArchiveThread',
+    'buildSlashCatalogScopeKey',
+    'loadSlashCatalog',
+  ]
+    .map((n) => extractFunctionSource(appJs, n))
+    .join('\n');
+
+  const bindHandlerSrc = sliceBetween(
+    "document.getElementById('btn-bind').addEventListener('click',",
+    "  document.getElementById('btn-submit-dispatch')",
+  );
+  const dispatchHandlerSrc = sliceBetween(
+    "document.getElementById('btn-submit-dispatch').addEventListener('click',",
+    '  for (const memField of [',
+  );
+  const saveMemHandlerSrc = sliceBetween(
+    "document.getElementById('btn-save-mem').addEventListener('click',",
+    "  document.getElementById('btn-reload-mem')",
+  );
+  const hostEntryStart = appJs.indexOf('const readRawSidecarConvId = () =>');
+  const hostEntryEnd = appJs.indexOf('const doFetch =', hostEntryStart);
+
+  const postCalls = [];
+  const fetchCalls = [];
+  let nextPostRes = { ok: true, action: 'send_coordinator', thread: { threadId: 'thr-900' } };
+
+  const sandbox = {
+    URLSearchParams,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Boolean,
+    Number,
+    JSON,
+    Date,
+    Promise,
+    document: { getElementById: getEl },
+  };
+
+  vm.runInNewContext(
+    `
+    const API_READ_TIMEOUT_MS = 10000;
+    let curLocale = 'zh-CN';
+    const L = () => ({
+      decisionWorking: 'Working',
+      decisionCustomEmptyToast: 'empty',
+      decisionCustomUnsupportedErr: 'unsupported',
+      decisionCustomTooLongToast: () => 'too long',
+      decisionAlreadyResolvedToast: 'resolved',
+      decisionActionErrToast: 'err',
+      decisionSentCoordToast: 'sent',
+      decisionCustomSentToast: 'sent',
+      decisionDismissedToast: 'dismissed',
+      fErrReq: 'req',
+      fCreating: 'creating',
+      fSubmit: 'submit',
+      boundToast: 'bound',
+      libSaving: 'saving',
+      libSave: 'save',
+      libSaved: 'saved',
+      memSaveTopicBtn: 'save',
+      memSaveErrToast: 'err',
+      archiveErrToast: 'err',
+    });
+    let window = { sidecar: { conversationId: 'conv-retired-host' } };
+    let params = new URLSearchParams('');
+    let lastSdkConvId = 'conv-retired-host';
+    let eventHostConvId = 'conv-retired-host';
+    let hostProjectId = 'proj-other';
+    let workspace = '/repo-a';
+    let activeScopeKey = '/repo-a';
+    let scopeEpoch = 1;
+    let lastSnapScopeEpoch = 1;
+    let lastHasGitRepo = true;
+    let manualPopoutConvId = '';
+    let lastBoardKey = '';
+    let openThreadId = '';
+    let openThreadObj = null;
+    let dispatchThreadMode = 'worktree';
+    let dispatchEngineOverride = '';
+    let lastSnap = {
+      scopeKey: '/repo-a',
+      projectId: 'proj-a',
+      coordinator: { conversationId: 'conv-coord-active-a', projectId: 'proj-a' },
+      threads: [],
+    };
+    ${appJs.slice(hostEntryStart, hostEntryEnd)}
+    const pendingDecisionIds = new Set();
+    const expandedCustomDecisionIds = new Set();
+    const decisionCustomDrafts = new Map();
+    const decisionImeComposingIds = new Set();
+    let cachedDecisions = [];
+    const getLocalizedDecisionDisplay = (d) => ({ title: d.title || '', summary: d.summary || '' });
+    const renderDecisionsPanel = () => {};
+    const supportsDecisionCustomReply = () => true;
+    const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
+    const showArchiveResultToast = () => {};
+    const syncHostConversationScope = async () => false;
+    const refreshBoard = async () => {};
+    const flashToast = () => {};
+    const openWorktreeModal = () => {};
+    const getDispatchThreadMode = () => 'worktree';
+    const getDispatchEngine = () => 'antigravity';
+    const readDispatchModelValue = () => 'pro';
+    const readDispatchReasoningEffortValue = () => '';
+    const resetDispatchModelSelect = () => {};
+    const populateDispatchModelSelect = () => {};
+    const setDrawerOpen = () => {};
+    const openThreadPrimary = () => {};
+    let elMemEditor = { value: '# Memory' };
+    let elMemTopicId = { value: '' };
+    let elMemTopicTitle = { value: '' };
+    let elMemTopicKeywords = { value: '' };
+    let elMemTopicSummary = { value: '' };
+    let memoryActiveView = 'index';
+    let memoryActiveTopicId = '';
+    let memoryActiveTopicData = null;
+    let memorySnapshot = null;
+    let lastMemoryTopicsKey = '';
+    const clearMemoryError = () => {};
+    const supportsTopicMemory = () => true;
+    const showMemoryError = () => {};
+    const setMemoryDirty = () => {};
+    const renderMemoryUi = () => {};
+    const supportsSlashCommands = () => true;
+    let slashCatalogState = { key: '', loading: false, loadedAt: 0, error: '', skills: [], hostCommands: [] };
+    let slashCatalogPromise = null;
+    let slashMenuOpen = false;
+    const renderSlashMenu = () => {};
+    const applyLocale = () => {};
+    const inspectServerInfo = () => {};
+    const fetchJsonWithTimeout = async (url) => { _fetchCalls.push(url); return { data: { ok: true, skills: [], hostCommands: [] } }; };
+    const postApi = async (postPath, getPath, payload, options) => {
+      _postCalls.push({ postPath, getPath, payload, options });
+      return _getNextPostRes(postPath);
+    };
+    ${fnCode}
+    ${bindHandlerSrc}
+    ${dispatchHandlerSrc}
+    ${saveMemHandlerSrc}
+    this.api = {
+      setState: (p) => {
+        if ('workspace' in p) workspace = p.workspace;
+        if ('activeScopeKey' in p) activeScopeKey = p.activeScopeKey;
+        if ('hostProjectId' in p) hostProjectId = p.hostProjectId;
+        if ('scopeEpoch' in p) scopeEpoch = p.scopeEpoch;
+        if ('lastSnapScopeEpoch' in p) lastSnapScopeEpoch = p.lastSnapScopeEpoch;
+        if ('lastSnap' in p) lastSnap = p.lastSnap;
+        if ('sidecarConv' in p) window.sidecar.conversationId = p.sidecarConv;
+        if ('eventHostConvId' in p) eventHostConvId = p.eventHostConvId;
+        if ('lastSdkConvId' in p) lastSdkConvId = p.lastSdkConvId;
+      },
+      buildScopePayload,
+      handleDecisionActionTrigger,
+      handleDecisionCustomSubmit,
+      requestArchiveThread,
+      loadSlashCatalog,
+    };
+    `,
+    Object.assign(sandbox, {
+      _postCalls: postCalls,
+      _fetchCalls: fetchCalls,
+      _getNextPostRes: (p) =>
+        p === '/api/dispatch'
+          ? { ok: true, thread: { threadId: 'thr-900' } }
+          : p === '/api/memory_save'
+            ? { ok: true, action: 'save_index' }
+            : nextPostRes,
+    }),
+  );
+
+  // 1. buildScopePayload anchor/conv: rules
+  // (a) With stripUnmatchedHostConv=true and workspace anchor, strips retired hostConvId even when explicit coordinatorId omitted
+  const strippedWsPayload = sandbox.api.buildScopePayload({ mode: 'replace' }, { stripUnmatchedHostConv: true });
+  assert.equal(strippedWsPayload.conversationId, '');
+  // (b) Without stripUnmatchedHostConv (reads/init), hostConvId stays preserved
+  const unstrippedPayload = sandbox.api.buildScopePayload({ mode: 'read' });
+  assert.equal(unstrippedPayload.conversationId, 'conv-retired-host');
+  // (c) Standalone unbound conv: scope (no workspace, no bound coordinator, no boardProjectId) keeps conversationId even with stripUnmatchedHostConv=true!
+  sandbox.api.setState({
+    workspace: '',
+    activeScopeKey: 'conv:conv-solo-1',
+    hostProjectId: '',
+    sidecarConv: 'conv-solo-1',
+    eventHostConvId: 'conv-solo-1',
+    lastSdkConvId: 'conv-solo-1',
+    lastSnap: { scopeKey: 'conv:conv-solo-1', projectId: '', coordinator: null, threads: [] },
+  });
+  const convScopePayload = sandbox.api.buildScopePayload({ threadId: 'thr-1' }, { stripUnmatchedHostConv: true });
+  assert.equal(convScopePayload.conversationId, 'conv-solo-1', 'Unbound conv: scope must NEVER strip conversationId');
+
+  // 2. Restore repo-a anchored board while main window is on retired host 'conv-retired-host'
+  sandbox.api.setState({
+    workspace: '/repo-a',
+    activeScopeKey: '/repo-a',
+    hostProjectId: 'proj-other',
+    sidecarConv: 'conv-retired-host',
+    eventHostConvId: 'conv-retired-host',
+    lastSdkConvId: 'conv-retired-host',
+    scopeEpoch: 1,
+    lastSnapScopeEpoch: 1,
+    lastSnap: {
+      scopeKey: '/repo-a',
+      projectId: 'proj-a',
+      coordinator: { conversationId: 'conv-coord-active-a', projectId: 'proj-a' },
+      threads: [],
+    },
+  });
+
+  // (a) handleDecisionAction & handleDecisionCustomSubmit strip retired hostConvId
+  postCalls.length = 0;
+  await sandbox.api.handleDecisionActionTrigger(
+    { id: 'dec-1', threadId: 'thr-1', title: 'Merge?' },
+    { id: 'opt-1', action: 'send_coordinator', label: 'Yes', message: 'Merge now' },
+    null,
+  );
+  assert.equal(postCalls[0].postPath, '/api/decision_action');
+  assert.equal(postCalls[0].payload.conversationId, '');
+  assert.equal(postCalls[0].payload.coordinatorId, 'conv-coord-active-a');
+
+  await sandbox.api.handleDecisionCustomSubmit(
+    { id: 'dec-2', threadId: 'thr-1', title: 'Reply?' },
+    { value: 'Custom answer', focus: () => {} },
+    null,
+  );
+  assert.equal(postCalls[1].postPath, '/api/decision_action');
+  assert.equal(postCalls[1].payload.conversationId, '');
+
+  // (b) #btn-submit-dispatch strips retired hostConvId AND explicitly carries active coordinatorId when boardSnapValid
+  postCalls.length = 0;
+  getEl('f-title').value = 'Fix bug';
+  getEl('f-prompt').value = 'Please fix';
+  await getEl('btn-submit-dispatch').click();
+  assert.equal(postCalls[0].postPath, '/api/dispatch');
+  assert.equal(postCalls[0].payload.conversationId, '');
+  assert.equal(postCalls[0].payload.coordinatorId, 'conv-coord-active-a');
+
+  // When lastSnapScopeEpoch is stale (boardSnapValid=false), dispatch omits stale coordinatorId while still stripping hostConvId via hasWs
+  postCalls.length = 0;
+  sandbox.api.setState({ lastSnapScopeEpoch: -1 });
+  getEl('f-title').value = 'Fix bug 2';
+  getEl('f-prompt').value = 'Please fix 2';
+  await getEl('btn-submit-dispatch').click();
+  assert.equal(postCalls[0].payload.conversationId, '');
+  assert.equal('coordinatorId' in postCalls[0].payload, false);
+  sandbox.api.setState({ lastSnapScopeEpoch: 1 });
+
+  // (c) #btn-save-mem, requestArchiveThread, and loadSlashCatalog (/api/commands) strip retired hostConvId
+  postCalls.length = 0;
+  fetchCalls.length = 0;
+  await getEl('btn-save-mem').click();
+  assert.equal(postCalls[0].postPath, '/api/memory_save');
+  assert.equal(postCalls[0].payload.conversationId, '');
+
+  await sandbox.api.requestArchiveThread({ threadId: 'thr-1', worktreePath: '' });
+  assert.equal(postCalls[1].postPath, '/api/archive');
+  assert.equal(postCalls[1].payload.conversationId, '');
+
+  await sandbox.api.loadSlashCatalog(true);
+  const cmdQs = new URLSearchParams(fetchCalls.at(-1).split('?')[1]);
+  assert.equal(cmdQs.get('conversationId'), '');
+
+  // (d) #btn-bind (/api/init) must remain UNTOUCHED and still forward hostConvId
+  postCalls.length = 0;
+  await getEl('btn-bind').click();
+  assert.equal(postCalls[0].postPath, '/api/init');
+  assert.equal(postCalls[0].payload.conversationId, 'conv-retired-host');
+
+  // 3. Static assertions verifying all remaining endpoints in thr-215 closure checklist
+  for (const snippet of [
+    /buildScopePayload\(\s*\{\s*refresh:\s*forceRefresh\s*\?\s*'1'\s*:\s*'0',?\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\},?\s*\)[\s\S]{0,180}\/api\/external_codex_sessions\?/,
+    /buildScopePayload\(\s*\{\s*sessionId:\s*sid,?\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\},?\s*\)[\s\S]{0,180}\/api\/external_codex_session_detail\?/,
+    /const sendPayload = buildScopePayload\(\{\s*threadId:\s*targetThreadId,[\s\S]{0,80}stripUnmatchedHostConv:\s*true/,
+    /const payload = buildScopePayload\(\{\s*threadId:\s*targetThreadId,\s*killBackgroundTasks:\s*true,\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\}\);[\s\S]{0,80}\/api\/thread_cancel/,
+    /data-action="sync-th"[\s\S]{0,360}postApi\(\s*['"]\/api\/thread_sync_coord['"][\s\S]{0,140}stripUnmatchedHostConv:\s*true/,
+    /btn-sync-coord[\s\S]{0,320}postApi\(\s*['"]\/api\/thread_sync_coord['"][\s\S]{0,140}stripUnmatchedHostConv:\s*true/,
+    /mode:\s*['"]delete['"][\s\S]{0,60}stripUnmatchedHostConv:\s*true/,
+    /action:\s*['"]archive_legacy['"][\s\S]{0,40}stripUnmatchedHostConv:\s*true/,
+    /postApi\(\s*['"]\/api\/codex_install['"]\s*,\s*['"]['"]\s*,\s*buildScopePayload\(\{\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\}\)/,
+    /ctx\.mode === ['"]archive['"][\s\S]{0,420}deleteBranch:\s*true,\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\}/,
+    /\/api\/cleanup_worktree[\s\S]{0,220}deleteBranch,[\s\S]{0,40}stripUnmatchedHostConv:\s*true/,
+  ]) {
+    assert.match(appJs, snippet);
+  }
+  assert.doesNotMatch(appJs, /\/api\/state\?[^`]*stripUnmatchedHostConv/);
 });
