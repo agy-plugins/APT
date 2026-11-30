@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -1078,7 +1079,19 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
     const setMemoryDirty = () => {};
     const closePtModal = () => {};
     const clearToast = () => {};
-    const loadMemory = () => {};
+    let loadMemoryCalls = 0;
+    const loadMemory = () => { loadMemoryCalls++; };
+    const resetScopeCalls = [];
+    const resetScopeOnWorkspaceChange = (nextWs) => {
+      const cleanNext = String(nextWs || '');
+      if (cleanNext === workspace) return false;
+      resetScopeCalls.push(cleanNext);
+      workspace = cleanNext;
+      scopeEpoch += 1;
+      lastSnapScopeEpoch = -1;
+      clearBoardInitErrorCard();
+      return true;
+    };
     const abortOpenThreadRequest = () => {};
     const closeModelMenu = () => {};
     const setLiveStatus = (ok) => { isLiveOk = ok; };
@@ -1105,7 +1118,27 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
       readInitialWorkspaceUrisWithTimeout,
       refreshBoard,
       applyLocale,
-      getState: () => ({ isLiveOk, lastSnap, boardInitErrorActive, boardInitErrorMessage, curLocale }),
+      setTestWorkspace: (ws, tab = 'threads') => {
+        workspace = String(ws || '');
+        currentTab = tab;
+        lastSnap = null;
+        isLiveOk = true;
+        boardInitErrorActive = false;
+        boardInitErrorMessage = '';
+        resetScopeCalls.length = 0;
+        loadMemoryCalls = 0;
+      },
+      getState: () => ({
+        isLiveOk,
+        lastSnap,
+        boardInitErrorActive,
+        boardInitErrorMessage,
+        curLocale,
+        workspace,
+        currentTab,
+        resetScopeCalls: [...resetScopeCalls],
+        loadMemoryCalls,
+      }),
     };
     `,
     sandbox,
@@ -1140,6 +1173,57 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
   );
   assert.deepEqual([...lateRejectUris], []);
   assert.ok(sandbox.__getClearTimeoutCalls() > clearCallsBeforeReject);
+
+  // [P2-1] Late-arriving initial URI after timeout recovers workspace, library memory, and board; never overwrites active workspace
+  sandbox.__setFetchResponder(async () => ({
+    data: {
+      locale: 'en',
+      scopeKey: 'c:\\late-init-repo',
+      threads: [],
+      decisions: [],
+      serverInfo: { apiRevision: 19, capabilities: ['compact_state_payload'] },
+    },
+  }));
+  sandbox.api.setTestWorkspace('', 'library');
+  const beforeLateRenderCount = sandbox.__getRenderBoardCalls();
+  const lateFallback = await sandbox.api.readInitialWorkspaceUrisWithTimeout(
+    {
+      getWorkspaceUris: () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve(['C:\\late-init-repo']), 80);
+        }),
+    },
+    30,
+  );
+  assert.deepEqual([...lateFallback], []);
+  await new Promise((r) => setTimeout(r, 120));
+  const lateState = sandbox.api.getState();
+  assert.equal(lateState.workspace, 'C:\\late-init-repo');
+  assert.deepEqual([...lateState.resetScopeCalls], ['C:\\late-init-repo']);
+  assert.equal(lateState.loadMemoryCalls, 1);
+  assert.ok(sandbox.__getRenderBoardCalls() > beforeLateRenderCount);
+
+  // Must NOT overwrite workspace if another non-empty workspace is already bound
+  sandbox.api.setTestWorkspace('C:\\already-active-repo', 'threads');
+  await sandbox.api.readInitialWorkspaceUrisWithTimeout(
+    {
+      getWorkspaceUris: () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve(['C:\\stale-late-repo']), 60);
+        }),
+    },
+    25,
+  );
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(sandbox.api.getState().workspace, 'C:\\already-active-repo');
+  assert.deepEqual([...sandbox.api.getState().resetScopeCalls], []);
+
+  // Reset harness to initial blank error-card state before Section 2 checks
+  sandbox.__setFetchResponder(async () => ({
+    data: { error: 'sync_failed', message: 'LS offline', locale: 'zh-CN' },
+  }));
+  sandbox.api.setTestWorkspace('', 'threads');
+  renderBoardCalls = 0;
 
   // 2. Initial blank-state recovery card on error response & zh-CN/zh-TW/en locale switching
   await sandbox.api.refreshBoard(true);
@@ -1402,4 +1486,392 @@ test('Issue #38 Item 4b: dismissDecision() records dismissedBy & resolvedOptionI
   const appJs = readFileSync(join(WORKTREE_ROOT, 'sidecars/threads/app.js'), 'utf8');
   assert.match(appJs, /dismissedBy:\s*['"]board_dismiss_btn['"]/);
   assert.match(appJs, /dismissedBy:\s*String\(opt\?\.dismissedBy\s*\|\|\s*['"]['"]\)\.trim\(\)\s*\|\|\s*['"]board_option['"]/);
+});
+
+test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & symlink/junction containment, malformed file: URI rejection, cross-project coordinator guard, cross-commit auto-decision merge, handleDecisionAction default passthrough, and pure-decision baseDir/path claims', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createTempEnv(t, 'pt-i38-rev-');
+  const repoA = join(tempRoot, 'repo-a');
+  const repoB = join(tempRoot, 'repo-b');
+  const repoC = join(tempRoot, 'repo-c-unreg');
+  const repoD = join(tempRoot, 'repo-d-deconly');
+  const nestedRepo = join(repoA, 'nested-subrepo');
+  const pkgADir = join(repoA, 'packages');
+  const subBDir = join(repoB, 'packages', 'sub');
+  const subDDir = join(repoD, 'src', 'sub');
+  const nestedSubD = join(repoD, 'packages', 'subpkg');
+
+  initGitRepo(repoA);
+  initGitRepo(repoB);
+  initGitRepo(repoC);
+  initGitRepo(repoD);
+  initGitRepo(nestedRepo);
+  mkdirSync(pkgADir, { recursive: true });
+  mkdirSync(subBDir, { recursive: true });
+  mkdirSync(subDDir, { recursive: true });
+  mkdirSync(nestedSubD, { recursive: true });
+
+  // Secret parent memory inside repoA to verify nested-subrepo degraded snapshot never reads it
+  mkdirSync(join(repoA, '.agents', 'rules'), { recursive: true });
+  writeFileSync(
+    join(repoA, '.agents', 'rules', 'project-memory.md'),
+    '# Parent RepoA Secret Memory\n- secret-alpha-only\n',
+    'utf8',
+  );
+
+  // Windows Junction / POSIX directory symlink inside repoA escaping to repoB subdir & nestedRepo
+  const linkToRepoB = join(pkgADir, 'linked-beta');
+  const linkToNested = join(pkgADir, 'linked-nested');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  symlinkSync(subBDir, linkToRepoB, linkType);
+  symlinkSync(nestedRepo, linkToNested, linkType);
+
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+  const keyC = normalizeKey(repoC);
+  const keyD = normalizeKey(repoD);
+  const keyNested = normalizeKey(nestedRepo);
+  const keyDSub = normalizeKey(nestedSubD);
+
+  const ls = await startMockLsServer(t, (req, payload, res) => {
+    if (req.url.endsWith('/GetConversation')) {
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: payload.conversationId,
+            metadata: { projectId: 'proj-alpha' },
+            state: { runState: 'RUN_STATE_IDLE' },
+          },
+        }),
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  const { exePath } = createFakeAgentApi(tempRoot);
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = exePath;
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-rev';
+
+  const reg = loadRegistry({ bypassCache: true });
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'coord-rev-alpha',
+    retiredCoordinatorIds: ['coord-rev-alpha-retired'],
+    projectId: 'proj-alpha',
+    projectName: 'Alpha Review Project',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    title: '[Coordinator] Alpha',
+  };
+  reg.coordinators[keyB] = {
+    key: keyB,
+    conversationId: 'coord-rev-beta',
+    projectId: 'proj-beta',
+    projectName: 'Beta Review Project',
+    workspacePath: repoB,
+    repoRoot: repoB,
+    title: '[Coordinator] Beta',
+  };
+  reg.threads['pt-rev-a1'] = {
+    threadId: 'pt-rev-a1',
+    localId: 'thr-001',
+    projectSeq: 1,
+    conversationId: 'conv-rev-worker-a1',
+    coordinatorId: 'coord-rev-alpha',
+    workspaceKey: keyA,
+    projectId: 'proj-alpha',
+    worktreePath: repoA,
+    repoRoot: repoA,
+    branch: 'thread/thr-001-a1',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    git: { exists: true, aheadCount: 1, dirtyCount: 0, merged: false, lastCommit: 'c-a1' },
+  };
+  saveRegistry(reg);
+
+  const decAlpha = addDecision({
+    workspacePath: repoA,
+    coordinatorId: 'coord-rev-alpha',
+    title: 'Alpha secret decision',
+    options: [
+      { id: 'go', label: 'Proceed', action: 'send_coordinator' },
+      { id: 'hold', label: 'Hold', action: 'dismiss' },
+    ],
+  });
+  const decBeta = addDecision({
+    workspacePath: repoB,
+    coordinatorId: 'coord-rev-beta',
+    title: 'Beta secret decision',
+  });
+  // Decision-only scope for P2-3
+  const regOnlyDec = loadRegistry({ bypassCache: true });
+  regOnlyDec.decisions['dec-901'] = {
+    id: 'dec-901',
+    workspaceKey: keyD,
+    projectId: 'proj-delta',
+    title: 'Root D decision only',
+    status: 'pending',
+    createdAt: '2026-11-30T10:00:00Z',
+    updatedAt: '2026-11-30T10:00:00Z',
+    options: [],
+  };
+  regOnlyDec.decisions['dec-902'] = {
+    id: 'dec-902',
+    workspaceKey: keyDSub,
+    projectId: 'proj-delta-sub',
+    title: 'Nested subpkg decision only',
+    status: 'pending',
+    createdAt: '2026-11-30T10:01:00Z',
+    updatedAt: '2026-11-30T10:01:00Z',
+    options: [],
+  };
+  saveRegistry(regOnlyDec);
+
+  // 1. [P0-1] buildCachedStateSnapshot(): nested subrepo isolation, retired/conflict fail-closed, no cross-key projectId coordinator binding
+  const nestedSnap = buildCachedStateSnapshot({ workspacePath: nestedRepo });
+  assert.equal(nestedSnap.degraded, true);
+  assert.equal(nestedSnap.scopeKey, keyNested, 'Nested git repo must resolve its own scopeKey, never parent repoA');
+  assert.equal(nestedSnap.coordinator, null, 'Nested repo must not inherit parent repoA coordinator');
+  assert.deepEqual(nestedSnap.threads, []);
+  assert.deepEqual(nestedSnap.decisions, []);
+  assert.equal(nestedSnap.watchdog?.hasProjectOverride, false);
+  assert.equal(nestedSnap.watchdog?.stalledCount, 0);
+  assert.equal(nestedSnap.memory.content, '', 'Nested repo must not leak parent repoA project-memory.md');
+
+  const retiredSnap = buildCachedStateSnapshot({
+    workspacePath: repoA,
+    coordinatorId: 'coord-rev-alpha-retired',
+  });
+  assert.equal(retiredSnap.scopeKey, '', 'Retired coordinator must fail closed to empty scope');
+  assert.equal(retiredSnap.coordinator, null);
+  assert.deepEqual(retiredSnap.threads, []);
+  assert.deepEqual(retiredSnap.decisions, []);
+  assert.equal(retiredSnap.watchdog, null);
+  assert.equal(retiredSnap.memory.content, '');
+
+  const conflictCoordSnap = buildCachedStateSnapshot({
+    workspacePath: repoA,
+    coordinatorId: 'coord-rev-beta',
+  });
+  assert.equal(conflictCoordSnap.scopeKey, '', 'Cross-project coordinatorId must fail closed');
+  assert.equal(conflictCoordSnap.coordinator, null);
+  assert.deepEqual(conflictCoordSnap.decisions, []);
+
+  const conflictProjSnap = buildCachedStateSnapshot({
+    workspacePath: repoA,
+    projectId: 'proj-beta',
+  });
+  assert.equal(conflictProjSnap.scopeKey, '', 'Cross-project projectId must fail closed');
+  assert.deepEqual(conflictProjSnap.threads, []);
+
+  const unregSameProjSnap = buildCachedStateSnapshot({
+    workspacePath: repoC,
+    projectId: 'proj-beta',
+  });
+  assert.equal(unregSameProjSnap.scopeKey, keyC);
+  assert.equal(
+    unregSameProjSnap.coordinator,
+    null,
+    'Filesystem scopeKey must never bind coordinator from another key via projectId fallback',
+  );
+  assert.deepEqual(unregSameProjSnap.decisions, []);
+
+  // 2. [P0-2] resolveFastKnownDecisionScopeSync(): reject symlink/junction escapes and malformed/relative file: URIs
+  assert.equal(
+    resolveFastKnownDecisionScopeSync({ workspacePath: linkToRepoB }),
+    null,
+    'Junction escaping repoA -> repoB/packages/sub must fail physical containment and return null',
+  );
+  assert.equal(
+    resolveFastKnownDecisionScopeSync({ workspacePath: pathToFileURL(linkToRepoB).href }),
+    null,
+    'file:// URI to escaping junction must fail physical containment',
+  );
+  assert.equal(
+    resolveFastKnownDecisionScopeSync({ workspacePath: linkToNested }),
+    null,
+    'Junction pointing to nested-subrepo must fail physical nested-.git walk',
+  );
+  const linkWithAlphaCoordSnap = buildCachedStateSnapshot({
+    workspacePath: linkToRepoB,
+    coordinatorId: 'coord-rev-alpha',
+  });
+  assert.equal(linkWithAlphaCoordSnap.scopeKey, '', 'Escaping symlink + repoA coordinator must fail closed');
+  assert.deepEqual(linkWithAlphaCoordSnap.decisions, []);
+
+  const linkDirectSnap = buildCachedStateSnapshot({ workspacePath: linkToRepoB });
+  assert.equal(linkDirectSnap.scopeKey, keyB, 'Degraded snapshot for escaping junction resolves physical repoB, never repoA');
+  assert.equal(linkDirectSnap.decisions.some((d) => d.id === decAlpha.id), false);
+
+  for (const badInput of [
+    'file://relative-host/sub',
+    'file:sub',
+    'file:///C:/repo/%ZZ',
+    'file:///C:/repo/%00bad',
+    `${repoA}\nbad`,
+    'relative/subdir',
+    './nested',
+  ]) {
+    assert.equal(
+      resolveFastKnownDecisionScopeSync({ workspacePath: badInput }),
+      null,
+      `Malformed/relative input ${JSON.stringify(badInput)} must fail closed`,
+    );
+    const badSnap = buildCachedStateSnapshot({ workspacePath: badInput });
+    assert.equal(badSnap.scopeKey, '', `Cached snapshot for bad input ${JSON.stringify(badInput)} must be empty`);
+    assert.equal(badSnap.coordinator, null);
+    assert.deepEqual(badSnap.decisions, []);
+  }
+
+  // 3. [P1-1] saveRegistry(): dismissedAutoDecisions must NOT merge stale audit fields across different lastCommit
+  const staleCommitReg = loadRegistry({ bypassCache: true });
+  staleCommitReg.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'] = {
+    key: 'pt-rev-a1:worktree_merge_ready',
+    workspaceKey: keyA,
+    threadId: 'pt-rev-a1',
+    autoKind: 'worktree_merge_ready',
+    lastCommit: 'commit-111',
+    dismissedAt: '2026-11-30T09:00:00.000Z',
+    dismissedBy: 'auto_dismiss',
+    resolution: 'custom_reply',
+    customMessage: 'stale reply for commit-111',
+    resolvedOptionId: 'opt-old',
+    resolvedOptionLabel: 'Old Reply',
+  };
+  saveRegistry(staleCommitReg);
+
+  // Newer entry for commit-222 is pure dismiss without resolution/customMessage/resolvedOptionId
+  const newCommitReg = loadRegistry({ bypassCache: true });
+  newCommitReg.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'] = {
+    key: 'pt-rev-a1:worktree_merge_ready',
+    workspaceKey: keyA,
+    threadId: 'pt-rev-a1',
+    autoKind: 'worktree_merge_ready',
+    lastCommit: 'commit-222',
+    dismissedAt: '2026-11-30T10:00:00.000Z',
+    dismissedBy: 'mcp_dismiss',
+  };
+  saveRegistry(newCommitReg);
+
+  const afterDiffCommit = loadRegistry({ bypassCache: true }).dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'];
+  assert.equal(afterDiffCommit.lastCommit, 'commit-222');
+  assert.equal(afterDiffCommit.dismissedBy, 'mcp_dismiss');
+  assert.equal(afterDiffCommit.resolution, undefined, 'Must not inherit old resolution across lastCommit');
+  assert.equal(afterDiffCommit.customMessage, undefined, 'Must not inherit old customMessage across lastCommit');
+  assert.equal(afterDiffCommit.resolvedOptionId, undefined);
+  assert.equal(afterDiffCommit.resolvedOptionLabel, undefined);
+
+  // Same lastCommit MUST still backfill missing audit fields
+  const sameCommitNewer = loadRegistry({ bypassCache: true });
+  sameCommitNewer.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].resolvedOptionId = 'opt-222';
+  saveRegistry(sameCommitNewer);
+  const sameCommitMissingField = loadRegistry({ bypassCache: true });
+  delete sameCommitMissingField.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].resolvedOptionId;
+  sameCommitMissingField.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].dismissedAt =
+    '2026-11-30T11:00:00.000Z';
+  saveRegistry(sameCommitMissingField);
+  assert.equal(
+    loadRegistry({ bypassCache: true }).dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].resolvedOptionId,
+    'opt-222',
+    'Same lastCommit should preserve audit field backfill',
+  );
+
+  // 4. [P2-3] Pure-decision branch baseDir prefers normKey over subdir, and hasOtherScopePathClaim blocks overlapping decisions scope
+  resetStorePerfCaches();
+  const fastOnlyDecSubdir = resolveFastKnownDecisionScopeSync({
+    workspaceKey: keyD,
+    workspacePath: subDDir,
+  });
+  assert.equal(fastOnlyDecSubdir?.scopeKey, keyD);
+  assert.equal(fastOnlyDecSubdir?.baseDir, keyD, 'Pure decision branch baseDir must prefer root normKey over subdir cleanWsPath');
+  assert.equal(normalizeKey(fastOnlyDecSubdir?.info?.workspacePath), normalizeKey(subDDir));
+  assert.equal(
+    resolveFastKnownDecisionScopeSync({
+      workspaceKey: keyD,
+      workspacePath: nestedSubD,
+    }),
+    null,
+    'hasOtherScopePathClaim() must inspect decisions workspaceKey and fail closed on overlap',
+  );
+
+  // 5. [P2-2] handleDecisionAction() in main.mjs must not infer dismissedBy prematurely when action is omitted
+  const shimPath = join(tempRoot, 'sdk-shim-action.mjs');
+  writeFileSync(
+    shimPath,
+    `export class Response {
+  constructor(body, init = {}) { this.body = body; this.status = init.status || 200; this.headers = init.headers || {}; }
+}
+export class SidecarApp {
+  constructor() { globalThis.__PT_ROUTES = []; }
+  page() {}
+  api(path, handler, method) { globalThis.__PT_ROUTES.push({ path, handler, method }); }
+  run() {}
+}
+`,
+    'utf8',
+  );
+  const hookLoaderPath = join(tempRoot, 'loader-action.mjs');
+  writeFileSync(
+    hookLoaderPath,
+    `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'sidecar_sdk') return { url: pathToFileURL(${JSON.stringify(shimPath)}).href, shortCircuit: true };
+  return nextResolve(specifier, ctx);
+}
+`,
+    'utf8',
+  );
+  const actionDriverPath = join(tempRoot, 'driver-action.mjs');
+  const mainHref = pathToFileURL(join(WORKTREE_ROOT, 'sidecars/threads/main.mjs')).href;
+  writeFileSync(
+    actionDriverPath,
+    `import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(hookLoaderPath)}).href);
+await import(${JSON.stringify(mainHref)});
+const postAction = globalThis.__PT_ROUTES.find((r) => r.path === '/api/decision_action' && r.method === 'POST').handler;
+const sendRes = await postAction({
+  decisionId: ${JSON.stringify(decAlpha.id)},
+  optionId: 'go',
+  workspacePath: ${JSON.stringify(repoA)},
+  coordinatorId: 'coord-rev-alpha',
+});
+const autoDismissRes = await postAction({
+  decisionId: 'pt-rev-a1:worktree_merge_ready',
+  workspacePath: ${JSON.stringify(repoA)},
+  coordinatorId: 'coord-rev-alpha',
+});
+process.stdout.write(JSON.stringify({ sendRes, autoDismissRes }));
+`,
+    'utf8',
+  );
+  const childOut = execFileSync(process.execPath, [actionDriverPath], {
+    cwd: WORKTREE_ROOT,
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      ANTIGRAVITY_AGENTAPI_EXE: exePath,
+      ANTIGRAVITY_LS_ADDRESS: ls.address,
+      ANTIGRAVITY_CSRF_TOKEN: 'csrf-rev',
+    },
+    encoding: 'utf8',
+  });
+  const parsedActionOut = JSON.parse(childOut.trim());
+  assert.equal(parsedActionOut.sendRes.ok, true);
+  assert.equal(parsedActionOut.sendRes.action, 'send_coordinator');
+  assert.equal(
+    parsedActionOut.sendRes.decision.dismissedBy || '',
+    '',
+    'send_coordinator option without explicit action must NOT receive dismissedBy',
+  );
+  assert.equal(parsedActionOut.autoDismissRes.ok, true);
+  assert.equal(parsedActionOut.autoDismissRes.action, 'dismiss');
+  assert.equal(
+    parsedActionOut.autoDismissRes.result.dismissedBy,
+    'board_dismiss_btn',
+    'Omitted action auto-dismiss delegates dismissedBy fallback cleanly to executeDecisionAction',
+  );
 });

@@ -22167,21 +22167,55 @@
   async function readInitialWorkspaceUrisWithTimeout(
     sidecarApi = typeof window !== 'undefined' ? window.sidecar : null,
     timeoutMs = WORKSPACE_URIS_TIMEOUT_MS,
+    onLateResolve = null,
   ) {
     if (!sidecarApi || typeof sidecarApi.getWorkspaceUris !== 'function') {
       return [];
     }
     const ms = Math.max(50, Number(timeoutMs) || WORKSPACE_URIS_TIMEOUT_MS);
     let timer = null;
+    let settled = false;
+    let timedOut = false;
     try {
       const urisPromise = Promise.resolve(sidecarApi.getWorkspaceUris());
-      urisPromise.catch(() => {});
+      urisPromise
+        .then((lateUris) => {
+          if (!timedOut || settled) return;
+          const normalizedLate = Array.isArray(lateUris) ? lateUris : [];
+          if (typeof onLateResolve === 'function') {
+            onLateResolve(normalizedLate);
+            return;
+          }
+          const lateWs = String(normalizedLate[0] || '').trim();
+          if (
+            lateWs &&
+            (typeof workspace === 'undefined' || !String(workspace || '').trim()) &&
+            typeof resetScopeOnWorkspaceChange === 'function' &&
+            resetScopeOnWorkspaceChange(lateWs)
+          ) {
+            if (
+              typeof currentTab !== 'undefined' &&
+              currentTab === 'library' &&
+              typeof loadMemory === 'function'
+            ) {
+              loadMemory();
+            }
+            if (typeof refreshBoard === 'function') {
+              refreshBoard(true);
+            }
+          }
+        })
+        .catch(() => {});
       const uris = await Promise.race([
         urisPromise,
         new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('workspace_uris_timeout')), ms);
+          timer = setTimeout(() => {
+            timedOut = true;
+            reject(new Error('workspace_uris_timeout'));
+          }, ms);
         }),
       ]);
+      settled = true;
       return Array.isArray(uris) ? uris : [];
     } catch {
       return [];

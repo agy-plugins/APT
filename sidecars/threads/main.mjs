@@ -874,11 +874,7 @@ async function handleDecisionAction(data = {}) {
     const rawDismissedBy = String(data.dismissedBy || '').trim();
     const inferredDismissedBy =
       rawDismissedBy ||
-      (rawAction === 'dismiss' || (!rawAction && data.decisionId && !data.customMessage && !data.customReply)
-        ? data.optionId
-          ? 'board_option'
-          : 'board_dismiss_btn'
-        : '');
+      (rawAction === 'dismiss' ? (data.optionId ? 'board_option' : 'board_dismiss_btn') : '');
     const res = await executeDecisionAction({
       decisionId: data.decisionId || '',
       optionId: data.optionId || '',

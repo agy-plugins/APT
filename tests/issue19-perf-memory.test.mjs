@@ -1546,8 +1546,10 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, co
                 export const {
                   copyFileSync,
                   existsSync,
+                  lstatSync,
                   mkdirSync,
                   readdirSync,
+                  realpathSync,
                   renameSync,
                   rmSync,
                   unlinkSync,
