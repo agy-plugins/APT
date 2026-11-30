@@ -865,11 +865,56 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(sidecarPkg.version, pluginJson.version);
   assert.ok(mcpServerMjs.includes(`version: '${pluginJson.version}'`));
   const expectedBadge = `version-v${pluginJson.version.replace(/-/g, '--')}-`;
-  for (const readmeName of ['README.md', 'README.zh-CN.md', 'README.zh-TW.md']) {
-    const readmeText = readFileSync(join(REPO_ROOT, readmeName), 'utf8');
+  const readmeLocales = [
+    { file: 'README.md', label: 'English' },
+    { file: 'README.zh-CN.md', label: '简体中文' },
+    { file: 'README.zh-TW.md', label: '繁體中文' },
+    { file: 'README.ja.md', label: '日本語' },
+    { file: 'README.ko.md', label: '한국어' },
+    { file: 'README.pt.md', label: 'Português' },
+    { file: 'README.es.md', label: 'Español' },
+    { file: 'README.fr.md', label: 'Français' },
+    { file: 'README.it.md', label: 'Italiano' },
+    { file: 'README.ru.md', label: 'Русский' },
+  ];
+  for (const entry of readmeLocales) {
+    const readmeName = entry.file;
+    const rawBuf = readFileSync(join(REPO_ROOT, readmeName));
+    assert.equal(rawBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), false, `${readmeName} must not have UTF-8 BOM`);
+    const readmeText = rawBuf.toString('utf8');
+    const detailsIdx = readmeText.replace(/\r\n/g, '\n').split('\n').findIndex((l) => l.trim().startsWith('<details>'));
+    assert.ok(detailsIdx > 0 && detailsIdx <= 70, `${readmeName} above-the-fold must stay <= 70 lines (got ${detailsIdx})`);
     assert.ok(readmeText.includes(expectedBadge), `${readmeName} version badge must match plugin.json (${expectedBadge})`);
-    assert.equal(readmeText.includes('\u00b7'), false);
-    assert.equal(readmeText.includes('Claude Projects-style'), false);
+    assert.equal(readmeText.includes('\u00b7'), false, `${readmeName} must not contain U+00B7 middle dot`);
+    assert.equal(readmeText.includes('Claude Projects-style'), false, `${readmeName} must not contain Claude Projects-style`);
+    assert.equal(readmeText.includes('v18'), false, `${readmeName} must not contain v18`);
+    assert.equal(readmeText.includes('thr-xxx'), false, `${readmeName} must not contain thr-xxx`);
+    assert.ok(readmeText.includes('thr-NNN'), `${readmeName} must reference thr-NNN`);
+    assert.ok(readmeText.includes('v19'), `${readmeName} must reference v19`);
+
+    const headerBlock = readmeText.slice(0, readmeText.indexOf('</div>'));
+    const pBlocks = [...headerBlock.matchAll(/<p>\s*([\s\S]*?)\s*<\/p>/g)].map((m) => m[1]);
+    const langBarRaw = pBlocks.find((p) => p.includes('./README.zh-CN.md') || p.includes('./README.zh-TW.md'));
+    assert.ok(langBarRaw, `${readmeName} must contain top language switcher`);
+    const langItems = langBarRaw.replace(/\s+/g, ' ').trim().split(' | ');
+    assert.equal(langItems.length, readmeLocales.length);
+    const selfLinks = langItems.filter((item) => item.includes(`href="./${readmeName}"`));
+    assert.equal(selfLinks.length, 0, `${readmeName} language switcher must not self-link`);
+    const strongItems = langItems.filter((item) => item.startsWith('<strong>') && item.endsWith('</strong>'));
+    assert.equal(strongItems.length, 1, `${readmeName} language switcher must highlight only itself with <strong>`);
+    for (let i = 0; i < readmeLocales.length; i++) {
+      const target = readmeLocales[i];
+      const expected =
+        target.file === readmeName
+          ? `<strong>${target.label}</strong>`
+          : `<a href="./${target.file}">${target.label}</a>`;
+      assert.equal(langItems[i], expected, `${readmeName} language switcher slot ${i} mismatch`);
+    }
+    const assetRefs = [...readmeText.matchAll(/(?:src|href)="(\.\/assets\/[^"#?]+)(?:[#?][^"]*)?"/g)].map((m) => m[1]);
+    assert.ok(assetRefs.length >= 3, `${readmeName} must reference logo and workflow assets`);
+    for (const relAsset of assetRefs) {
+      assert.equal(existsSync(join(REPO_ROOT, relAsset)), true, `${readmeName} missing asset ${relAsset}`);
+    }
   }
 
   // Exercise UI functions in VM sandbox
