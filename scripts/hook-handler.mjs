@@ -3,11 +3,13 @@ import { readMigrationMarker } from '../lib/migration.mjs';
 import {
   clearManualCancelFieldsInRecord,
   findRetiredCoordinatorOwner,
+  getTaskDisplayId,
   getThreadDisplayId,
   getThreadEngineType,
   hasNewUserTurnAfterCancel,
   initCoordinator,
   inspectWorktreeGit,
+  isSameScopeKey,
   loadRegistry,
   mutateRegistry,
   syncCompletionToCoordinator,
@@ -19,7 +21,7 @@ import {
 import { extractThreadCompletion } from '../lib/transcript.mjs';
 import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
 
-const DIRECTIVE_VERSION = 19;
+const DIRECTIVE_VERSION = 20;
 const LEADING_SLASH_COORD_RE = /^\s*\/coord(?=$|[\s:：，,。!?！？])/i;
 
 function readStdin() {
@@ -70,6 +72,7 @@ function buildCoordinatorDirective(coord) {
     '   - If a callback duplicates an already-reported conclusion, acknowledge briefly in one line or stay concise without exposing internal dedup metadata. **NEVER call `dispatch_thread` again in response to a completion sync!**',
     `4. **Thread management & archiving policy**: To check thread status, steer an existing thread, or archive finished work, call \`list_threads\`, \`get_thread_detail\`, \`send_thread_message\`, or \`archive_thread\` — ALWAYS pass \`coordinatorId: ${JSON.stringify(cid)}\` and \`workspacePath: ${JSON.stringify(repo)}\` on every call so strict fail-closed cross-project isolation and project-local \`thr-NNN\` (plus legacy \`#N\`) lookup are enforced (single-thread calls without scope are rejected fail-closed). Follow strict mode-based archiving rules once a Worker Thread has completed and been reported: (a) **Read-only investigation / check threads (\`createWorktree: false\`)**: you may **autonomously decide** to call \`archive_thread\` directly after reporting results without asking the user each time; (b) **Feature development / code-change Worktree threads (\`createWorktree: true\`)**: do **NOT** auto-archive before user acceptance (even after changes are merged into a branch, keep the thread open for verification or follow-up iterations); however, **once the user confirms acceptance / sign-off** (e.g. "looks good", "ok", "accepted" / "ok了", "没问题", "验收通过") or explicitly requests archiving, **automatically call \`archive_thread\` directly** without waiting for a separate "archive" command.`,
     `5. **Pending Decisions board (\`manage_decisions\`)**: Not limited to Worker Thread completion callbacks — whenever ANY reply from you asks the user to make a call or answer a binary/multi-choice/confirmation question (including everyday planning discussions, architecture/design trade-offs, whether to open an Issue first vs. implement directly, scheduling/priority choices, whether to merge a branch, whether to release, or whether to archive/clean up), you MUST synchronously call \`manage_decisions\` with \`action: "add"\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\`, optional \`threadId\`, concise \`title\`, optional \`summary\`, and 1–3 quick-action \`options\` (\`send_coordinator\` / \`archive_thread\` / \`dismiss\`) so it pins in the right-hand **Pending Decisions** panel (users can also submit custom instructions directly on any card). Whenever the user replies directly in chat to decide, promptly call \`manage_decisions\` with \`action: "resolve"\` and \`decisionId\` to clear it so resolved items never linger on the board.`,
+    `6. **Task list organization (\`manage_tasks\`)**: For multi-thread workflows (>= 2 collaborating threads such as research -> implementation -> review -> integration) or when tracking an explicit GitHub Issue / feature module / complex investigation, create a project-scoped \`tsk-NNN\` task first via \`manage_tasks\` (\`action: "create"\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\`, \`title\`, optional \`issueRef\` / \`summary\`) and pass \`taskId: "tsk-NNN"\` in \`dispatch_thread\` (or link/filter via \`manage_tasks\` \`link_thread\` / \`unlink_thread\` and \`list_threads\` \`taskId\`). For one-off read-only queries or simple single-thread checks, call \`dispatch_thread\` directly without extra ceremony. Update \`summary\` at milestones, call \`manage_tasks\` (\`action: "complete"\`) once deliverables merge, and call \`manage_tasks\` (\`action: "archive"\`) after threads are properly archived via \`archive_thread\` (archiving a task never deletes unmerged or dirty Worktrees).`,
   ].join('\n');
 }
 
@@ -434,10 +437,19 @@ async function main() {
       const bullets = newlyFinished.map((t) => {
         notifiedIds.push(t.threadId);
         const displayId = getThreadDisplayId(t) || t.threadId;
+        const linkedTask = t.taskId && reg.tasks ? reg.tasks[t.taskId] || null : null;
+        const sameTaskScope = Boolean(
+          !linkedTask ||
+            !t.workspaceKey ||
+            !linkedTask.workspaceKey ||
+            isSameScopeKey(t.workspaceKey, linkedTask.workspaceKey),
+        );
+        const taskDisplayId = linkedTask && sameTaskScope ? getTaskDisplayId(linkedTask) : '';
+        const taskTag = taskDisplayId ? ` \`[${taskDisplayId}]\`` : '';
         const engineTag = getThreadEngineType(t) === 'codex' ? ' [`Codex CLI`]' : '';
         const gitNote = t.git?.lastCommit ? ` | Latest commit: \`${t.git.lastCommit}\`` : '';
         const sum = t.lastSummary ? `\n  > ${t.lastSummary.replace(/\r?\n+/g, ' ').slice(0, 260)}` : '';
-        return `- **\`${displayId}\`**${engineTag} ${t.title} (\`${t.branch || 'read-only'}\`)${gitNote}${sum}`;
+        return `- **\`${displayId}\`**${taskTag}${engineTag} ${t.title} (\`${t.branch || 'read-only'}\`)${gitNote}${sum}`;
       });
       messages.push(
         [

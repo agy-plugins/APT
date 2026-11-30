@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
@@ -24,9 +24,11 @@ import {
   triggerWatchdogPatrol,
 } from '../../lib/watchdog.mjs';
 import {
+  archiveExternalCodexSessions,
   archiveThread,
   assertNotRetiredCoordinator,
   assertValidConversationIdFormat,
+  buildCachedStateSnapshot,
   cancelThread,
   cleanupThreadWorktree,
   CODEX_INSTALL_COMMAND,
@@ -34,6 +36,7 @@ import {
   createAndRebindCoordinator,
   dispatchThread,
   executeDecisionAction,
+  executeTaskAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetail,
@@ -43,6 +46,7 @@ import {
   listCoordinatorCandidates,
   listExternalCodexSessions,
   listScopedSlashCommands,
+  listTasksForScope,
   loadRegistry,
   loadSettings,
   markThreadRead,
@@ -61,6 +65,7 @@ import {
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
+  unarchiveExternalCodexSessions,
   updateProjectMemory,
 } from '../../lib/store.mjs';
 
@@ -76,7 +81,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 18;
+const SERVER_API_REVISION = 20;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -100,8 +105,10 @@ const SERVER_CAPABILITIES = [
   'batch_archive_worktrees',
   'codex_engine',
   'external_codex_sessions',
+  'external_codex_archive',
   'dual_install_guard',
   'migration_transition_notice',
+  'coordinator_tasks',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -295,7 +302,33 @@ app.page('/app.js', () =>
   }),
 );
 
-const stateApiInFlight = new Map(); // scopeSig -> Promise
+const STATE_SYNC_BUDGET_MS = 7000;
+const STATE_INFLIGHT_STALE_MS = 8000;
+const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
+const stateApiInFlight = new Map(); // scopeSig -> { promise, startedAt }
+
+function logSidecarStderr(message) {
+  const ts = new Date().toISOString();
+  process.stderr.write(`[${ts}] ${message}\n`);
+}
+
+function resolvePositiveMs(raw, fallback) {
+  const val = Number(raw);
+  return Number.isFinite(val) && val > 0 ? val : fallback;
+}
+
+function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
+  if (!snap || typeof snap !== 'object' || archivedOnly || snap.error) return snap;
+  return {
+    ...snap,
+    tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
+    tasksDigest:
+      typeof snap.tasksDigest === 'string' && snap.tasksDigest ? snap.tasksDigest : '0:0:empty',
+    archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
+      ? Number(snap.archivedTasksCount)
+      : 0,
+  };
+}
 
 app.api(
   '/api/state',
@@ -325,14 +358,29 @@ app.api(
       compact,
       allWorkspaces,
     ]);
+    const reqStartedAt = Date.now();
+    const staleMs = resolvePositiveMs(
+      process.env.APT_STATE_INFLIGHT_STALE_MS,
+      STATE_INFLIGHT_STALE_MS,
+    );
     const existing = stateApiInFlight.get(scopeSig);
     if (existing) {
-      return existing;
+      if (reqStartedAt - existing.startedAt < staleMs) {
+        return existing.promise;
+      }
+      stateApiInFlight.delete(scopeSig);
     }
 
+    let entry = null;
     const flight = (async () => {
+      const budgetMs = resolvePositiveMs(
+        process.env.APT_STATE_SYNC_BUDGET_MS,
+        STATE_SYNC_BUDGET_MS,
+      );
+      let timedOut = false;
+      let budgetTimer = null;
       try {
-        const snap = await syncThreads({
+        const syncPromise = syncThreads({
           workspacePath,
           conversationId,
           coordinatorId,
@@ -342,14 +390,81 @@ app.api(
           compact,
           allWorkspaces,
           backgroundSideEffects: true,
+          inflightStaleMs: staleMs,
         });
+        syncPromise.catch((bgErr) => {
+          if (timedOut) {
+            logSidecarStderr(
+              `[apt sidecar] ERROR: /api/state background sync rejected after ${Date.now() - reqStartedAt}ms timeout: ${bgErr?.stack || bgErr?.message || bgErr}`,
+            );
+          }
+        });
+        const timeoutPromise = new Promise((resolveTimeout) => {
+          budgetTimer = setTimeout(() => {
+            timedOut = true;
+            resolveTimeout({ __ptSyncBudgetTimedOut: true });
+          }, budgetMs);
+          budgetTimer.unref?.();
+        });
+        const raceResult = await Promise.race([syncPromise, timeoutPromise]);
+        if (budgetTimer) {
+          clearTimeout(budgetTimer);
+          budgetTimer = null;
+        }
+        const elapsedMs = Date.now() - reqStartedAt;
+        if (raceResult && raceResult.__ptSyncBudgetTimedOut) {
+          logSidecarStderr(
+            `[apt sidecar] WARNING: /api/state sync exceeded ${budgetMs}ms budget (${elapsedMs}ms); returning cached snapshot`,
+          );
+          const fallbackSnap = buildCachedStateSnapshot({
+            workspacePath,
+            conversationId,
+            coordinatorId,
+            projectId,
+            includeArchived,
+            archivedOnly,
+            compact,
+            allWorkspaces,
+            degradedReason: 'sync_timeout',
+          });
+          const migrationNotice = getMigrationNoticeState({
+            appDataDir: getAppDataDir(),
+            scopeKey: fallbackSnap?.scopeKey || '',
+            coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
+          });
+          return {
+            ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+            degraded: true,
+            degradedReason: 'sync_timeout',
+            migrationNotice,
+            serverInfo: buildServerInfo(),
+          };
+        }
+        if (elapsedMs > SLOW_STATE_LOG_THRESHOLD_MS) {
+          logSidecarStderr(
+            `[apt sidecar] WARNING: /api/state slow response (${elapsedMs}ms)`,
+          );
+        }
+        const snap = raceResult;
         const migrationNotice = getMigrationNoticeState({
           appDataDir: getAppDataDir(),
           scopeKey: snap?.scopeKey || '',
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
-        return { ...snap, migrationNotice, serverInfo: buildServerInfo() };
+        return {
+          ...ensureStateTasksFields(snap, { archivedOnly }),
+          migrationNotice,
+          serverInfo: buildServerInfo(),
+        };
       } catch (err) {
+        if (budgetTimer) {
+          clearTimeout(budgetTimer);
+          budgetTimer = null;
+        }
+        const elapsedMs = Date.now() - reqStartedAt;
+        logSidecarStderr(
+          `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
+        );
         return {
           error: 'sync_failed',
           message: err.message,
@@ -358,11 +473,13 @@ app.api(
         };
       }
     })().finally(() => {
-      if (stateApiInFlight.get(scopeSig) === flight) {
+      if (stateApiInFlight.get(scopeSig) === entry) {
         stateApiInFlight.delete(scopeSig);
       }
     });
-    stateApiInFlight.set(scopeSig, flight);
+    flight.catch(() => {});
+    entry = { promise: flight, startedAt: reqStartedAt };
+    stateApiInFlight.set(scopeSig, entry);
     return flight;
   },
   'GET',
@@ -672,7 +789,8 @@ async function handleDispatch(data = {}) {
     const hasExplicitCreateWt =
       data.createWorktree !== undefined && data.createWorktree !== null && data.createWorktree !== '';
     const thread = await dispatchThread({
-      workspacePath: data.workspace || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || data.conversationId || '',
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
@@ -686,11 +804,19 @@ async function handleDispatch(data = {}) {
       engine: data.engine || '',
       reasoningEffort: data.reasoningEffort || '',
       sandboxMode: data.sandboxMode || '',
+      taskId: data.taskId || '',
       ...(hasExplicitCreateWt ? { createWorktree: parseBool(data.createWorktree, true) } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
   } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   }
 }
 registerDualApi('/api/dispatch', handleDispatch);
@@ -773,10 +899,16 @@ registerDualApi('/api/archive_ready_worktrees', handleArchiveReadyWorktrees);
 
 async function handleDecisionAction(data = {}) {
   try {
+    const rawAction = String(data.action || '').trim();
+    const rawDismissedBy = String(data.dismissedBy || '').trim();
+    const inferredDismissedBy =
+      rawDismissedBy ||
+      (rawAction === 'dismiss' ? (data.optionId ? 'board_option' : 'board_dismiss_btn') : '');
     const res = await executeDecisionAction({
       decisionId: data.decisionId || '',
       optionId: data.optionId || '',
-      action: data.action || '',
+      action: rawAction,
+      ...(inferredDismissedBy ? { dismissedBy: inferredDismissedBy } : {}),
       threadId: data.threadId || '',
       autoKind: data.autoKind || '',
       lastCommit: data.lastCommit || '',
@@ -1114,11 +1246,15 @@ async function handleExternalCodexSessions(data = {}) {
   try {
     const res = listExternalCodexSessions({
       workspacePath: data.workspacePath || data.workspace || '',
-      workspaceKey: data.workspaceKey || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || '',
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
       refresh: parseBool(data.refresh, false),
+      view: data.view || 'active',
+      includeArchived: parseBool(data.includeArchived, false),
+      ...(data.limit !== undefined && data.limit !== '' ? { limit: data.limit } : {}),
+      ...(data.offset !== undefined && data.offset !== '' ? { offset: data.offset } : {}),
     });
     return {
       ...res,
@@ -1131,6 +1267,9 @@ async function handleExternalCodexSessions(data = {}) {
       statusCode: 500,
       error: err?.message || 'Failed to discover external Codex sessions.',
       sessions: [],
+      activeCount: 0,
+      archivedCount: 0,
+      totalCount: 0,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
@@ -1142,8 +1281,9 @@ async function handleExternalCodexSessionDetail(data = {}) {
   try {
     const res = getExternalCodexSessionDetail({
       sessionId: data.sessionId || '',
+      clientStamp: data.stamp || data.clientStamp || '',
       workspacePath: data.workspacePath || data.workspace || '',
-      workspaceKey: data.workspaceKey || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || '',
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
@@ -1164,6 +1304,218 @@ async function handleExternalCodexSessionDetail(data = {}) {
   }
 }
 app.api('/api/external_codex_session_detail', handleExternalCodexSessionDetail, 'GET');
+
+async function handleExternalCodexArchive(data = {}) {
+  try {
+    const res = archiveExternalCodexSessions({
+      sessionId: data.sessionId || '',
+      sessionIds: data.sessionIds,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'external_codex_archive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_codex_archive',
+      statusCode: err?.statusCode || 500,
+      errorCode: err?.code || 'external_codex_archive_failed',
+      error: err?.message || 'Failed to archive external Codex session(s).',
+      archivedIds: [],
+      archivedCount: 0,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_archive', handleExternalCodexArchive, 'POST');
+
+async function handleExternalCodexUnarchive(data = {}) {
+  try {
+    const res = unarchiveExternalCodexSessions({
+      sessionId: data.sessionId || '',
+      sessionIds: data.sessionIds,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'external_codex_unarchive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_codex_unarchive',
+      statusCode: err?.statusCode || 500,
+      errorCode: err?.code || 'external_codex_unarchive_failed',
+      error: err?.message || 'Failed to unarchive external Codex session(s).',
+      unarchivedIds: [],
+      archivedCount: 0,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_codex_unarchive', handleExternalCodexUnarchive, 'POST');
+
+function inferTaskErrorStatusCode(err) {
+  const explicit = Number(err?.statusCode);
+  if (Number.isInteger(explicit) && explicit >= 400 && explicit < 600) {
+    return explicit;
+  }
+  if (err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError) {
+    return 500;
+  }
+  const msg = String(err?.message || '');
+  if (
+    /Cross-project access denied|retired|has been retired|worker thread|Worker Thread|Project scope is required|Unable to resolve project scope|No active Coordinator|does not match the active Coordinator|cannot authorize|forbidden|unauthorized/i.test(
+      msg,
+    )
+  ) {
+    return 403;
+  }
+  if (/not found/i.test(msg)) {
+    return 404;
+  }
+  return 400;
+}
+
+function inferTaskErrorCode(err) {
+  if (err?.code) return String(err.code);
+  const msg = String(err?.message || '');
+  if (/Cross-project access denied/i.test(msg)) return 'forbidden_cross_project';
+  if (/retired/i.test(msg)) return 'coordinator_retired';
+  if (/worker thread|Worker Thread/i.test(msg)) return 'worker_session_forbidden';
+  if (/Project scope is required|Unable to resolve project scope/i.test(msg)) return 'scope_required';
+  if (/No active Coordinator|does not match the active Coordinator/i.test(msg)) {
+    return 'coordinator_required';
+  }
+  if (/Task not found/i.test(msg)) return 'task_not_found';
+  if (/Thread not found/i.test(msg)) return 'thread_not_found';
+  if (/archived/i.test(msg)) return 'task_archived';
+  if (/Invalid workspace|Invalid workspaceKey|Invalid issueRef|Invalid task status|Invalid/i.test(msg)) {
+    return 'invalid_request';
+  }
+  return 'task_error';
+}
+
+async function handleTasks(data = {}) {
+  try {
+    const hasIncludeArchived =
+      data.includeArchived !== undefined &&
+      data.includeArchived !== null &&
+      data.includeArchived !== '';
+    const hasIncludeThreads =
+      data.includeThreads !== undefined &&
+      data.includeThreads !== null &&
+      data.includeThreads !== '';
+    const res = await listTasksForScope({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      taskId: data.taskId || '',
+      status: data.status || '',
+      ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
+      ...(hasIncludeThreads ? { includeThreads: parseBool(data.includeThreads, false) } : {}),
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      tasks: [],
+      total: 0,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/tasks', handleTasks, 'GET');
+
+async function handleTaskAction(data = {}) {
+  const normAction = String(data?.action || '').trim().toLowerCase();
+  try {
+    let threadIds = data.threadIds;
+    if (typeof threadIds === 'string') {
+      const trimmed = threadIds.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          threadIds = JSON.parse(trimmed);
+        } catch {
+          // Let executeTaskAction reject malformed JSON array cleanly
+        }
+      }
+    }
+    const hasForceReassign =
+      data.forceReassign !== undefined &&
+      data.forceReassign !== null &&
+      data.forceReassign !== '';
+    const hasIncludeArchived =
+      data.includeArchived !== undefined &&
+      data.includeArchived !== null &&
+      data.includeArchived !== '';
+    const hasIncludeThreads =
+      data.includeThreads !== undefined &&
+      data.includeThreads !== null &&
+      data.includeThreads !== '';
+    const res = await executeTaskAction({
+      action: data.action || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      taskId: data.taskId || '',
+      threadId: data.threadId || '',
+      ...(threadIds !== undefined ? { threadIds } : {}),
+      ...(data.title !== undefined ? { title: data.title } : {}),
+      ...(data.summary !== undefined ? { summary: data.summary } : {}),
+      ...(data.issueRef !== undefined ? { issueRef: data.issueRef } : {}),
+      ...(data.status !== undefined ? { status: data.status } : {}),
+      ...(hasForceReassign ? { forceReassign: parseBool(data.forceReassign, true) } : {}),
+      ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
+      ...(hasIncludeThreads ? { includeThreads: parseBool(data.includeThreads, false) } : {}),
+    });
+    return {
+      ...res,
+      action: res?.action || normAction,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      ...(normAction ? { action: normAction } : {}),
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_action', handleTaskAction, 'POST');
 
 async function handleWatchdogStatus(data = {}) {
   try {
@@ -1315,7 +1667,11 @@ const completionSyncTimer = setInterval(() => {
   if (completionSyncInFlight) return;
   completionSyncInFlight = true;
   syncThreads({ allWorkspaces: true, backgroundSideEffects: true })
-    .catch(() => {})
+    .catch((err) => {
+      logSidecarStderr(
+        `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
+      );
+    })
     .finally(() => {
       completionSyncInFlight = false;
     });
@@ -1330,13 +1686,56 @@ function shutdownBackgroundLoops() {
   watchdogScheduler.stop();
 }
 process.once('exit', shutdownBackgroundLoops);
-process.once('SIGINT', () => {
-  shutdownBackgroundLoops();
-  process.exit(0);
-});
-process.once('SIGTERM', () => {
-  shutdownBackgroundLoops();
-  process.exit(0);
-});
+
+let processDiagnosticsRegistered = false;
+
+function isMainModuleEntry() {
+  const entryPath = String(process.argv?.[1] || '').trim();
+  if (!entryPath) return false;
+  try {
+    const resolvedEntry = realpathSync(resolve(entryPath));
+    const resolvedSelf = realpathSync(resolve(THIS_FILE));
+    return process.platform === 'win32'
+      ? resolvedEntry.toLowerCase() === resolvedSelf.toLowerCase()
+      : resolvedEntry === resolvedSelf;
+  } catch {
+    const resolvedEntry = resolve(entryPath);
+    const resolvedSelf = resolve(THIS_FILE);
+    return process.platform === 'win32'
+      ? resolvedEntry.toLowerCase() === resolvedSelf.toLowerCase()
+      : resolvedEntry === resolvedSelf;
+  }
+}
+
+export function registerProcessDiagnostics() {
+  if (processDiagnosticsRegistered) return false;
+  processDiagnosticsRegistered = true;
+  process.once('SIGINT', () => {
+    logSidecarStderr('[apt sidecar] received SIGINT; shutting down');
+    shutdownBackgroundLoops();
+    process.exit(0);
+  });
+  process.once('SIGTERM', () => {
+    logSidecarStderr('[apt sidecar] received SIGTERM; shutting down');
+    shutdownBackgroundLoops();
+    process.exit(0);
+  });
+  process.on('uncaughtException', (err) => {
+    logSidecarStderr(
+      `[apt sidecar] FATAL uncaughtException: ${err?.stack || err?.message || err}`,
+    );
+    shutdownBackgroundLoops();
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    const detail = reason instanceof Error ? reason.stack || reason.message : String(reason);
+    logSidecarStderr(`[apt sidecar] ERROR unhandledRejection: ${detail}`);
+  });
+  return true;
+}
+
+if (isMainModuleEntry()) {
+  registerProcessDiagnostics();
+}
 
 app.run();

@@ -785,14 +785,14 @@ process.exit(0);
   assert.equal(parsed.resOk.action, 'coordinator_archive_worktrees');
   assert.equal(parsed.resOk.count, 1);
   assert.deepEqual(parsed.resOk.displayIds, ['thr-001']);
-  assert.equal(parsed.resOk.serverInfo.apiRevision, 18);
+  assert.equal(parsed.resOk.serverInfo.apiRevision, 20);
   assert.equal(parsed.resOk.serverInfo.capabilities.includes('batch_archive_worktrees'), true);
 
   assert.equal(parsed.resErr.ok, false);
   assert.equal(parsed.resErr.action, 'coordinator_archive_worktrees');
   assert.equal(parsed.resErr.count, 0);
   assert.match(parsed.resErr.error, /scope is required/i);
-  assert.equal(parsed.resErr.serverInfo.apiRevision, 18);
+  assert.equal(parsed.resErr.serverInfo.apiRevision, 20);
 });
 
 test('Frontend UI renders header batch-archive button (ready/empty/no-coord/capability-gated), #pt-modal preview, write-safe POST, 3-locale I18N, zero U+00B7, and strict LF', async () => {
@@ -803,10 +803,10 @@ test('Frontend UI renders header batch-archive button (ready/empty/no-coord/capa
   const storeMjs = readFileSync(join(REPO_ROOT, 'lib/store.mjs'), 'utf8');
 
   // Static checks
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
   assert.match(mainMjs, /['"]batch_archive_worktrees['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/archive_ready_worktrees['"]/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
   assert.match(appJs, /function\s+supportsBatchArchiveWorktrees\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]batch_archive_worktrees['"]\)/);
   assert.match(

@@ -988,7 +988,7 @@ test('P1-2 & P0-1 hook-handler PreInvocation: blocks /coord hijack in retired se
   const updateMsg = newTurn1.injectSteps[1].systemMessage.systemMessage;
   assert.match(updateMsg, /thr-051/);
   assert.doesNotMatch(updateMsg, /thr-050/);
-  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 19);
+  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 20);
 
   // 6. Rebinding again to conv-hook-third updates retirement notice for conv-hook-old
   await rebindCoordinator({ workspacePath: repoA, newCoordinatorId: 'conv-hook-third' });
@@ -1307,7 +1307,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/rebind_coordinator['"]/);
   assert.match(mainMjs, /app\.api\(['"]\/api\/create_and_rebind_coordinator['"]\s*,\s*handleCreateAndRebindCoordinator\s*,\s*['"]POST['"]\)/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/coordinator_candidates['"]/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
   assert.match(mainMjs, /['"]rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]create_and_rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]coordinator_candidates['"]/);
@@ -1320,7 +1320,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /handleCreateAndRebindCoordinator[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /handleCoordinatorCandidates[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.equal(/execFileSync/.test(mainMjs), false, 'sidecars/threads/main.mjs must never use execFileSync');
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
   assert.match(appJs, /function\s+supportsCreateAndRebindCoordinator\s*\(/);
   assert.match(appJs, /fetchJsonWithTimeout\(\s*`\/api\/coordinator_candidates\?\$\{qs\}`/);
   assert.match(
@@ -1333,7 +1333,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
     /postApi\(\s*['"]\/api\/create_and_rebind_coordinator['"][\s\S]*?timeoutMs:\s*0[\s\S]*?allowGetFallback:\s*false[\s\S]*?expectServerInfo:\s*true/,
   );
   assert.match(appJs, /res\.action\s*!==\s*['"]create_and_rebind_coordinator['"]/);
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.doesNotMatch(hookMjs, /\bsaveRegistry\b/, 'hook-handler must use mutateRegistry exclusively');
 
   // 2. HTML structure & message event source validation
@@ -1906,9 +1906,9 @@ process.exit(0);
 
   // Route is strictly POST-only
   assert.deepEqual(probe.createRoutes, ['POST']);
-  assert.equal(probe.stateBefore.serverInfo.apiRevision, 18);
+  assert.equal(probe.stateBefore.serverInfo.apiRevision, 20);
   assert.equal(probe.stateBefore.serverInfo.capabilities.includes('create_and_rebind_coordinator'), true);
-  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 24);
+  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 26);
   assert.equal(probe.stateBefore.migrationNotice.visible, true);
 
   // Rejections fail closed before hitting CreateConversation
@@ -2001,7 +2001,7 @@ process.exit(0);
   const sysMsg = hookOut?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
   assert.match(sysMsg, /Project Coordinator Standing Protocol/);
   assert.match(sysMsg, /apt_coordinator/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 19);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 20);
 
   // LS CreateConversation failure (500 and empty id) -> fail-closed, existing Coordinator untouched!
   const beforeFailUpdates = updateCalls.length;

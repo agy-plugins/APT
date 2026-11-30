@@ -737,7 +737,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 18);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 20);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);
@@ -824,11 +824,15 @@ test('Issue #19 P1-1 Frontend VM: skips archived DOM rebuilds on 30s timeBucket 
   assert.equal(sb.elThreadsCards.writeCount, cardsWritesAfterInit);
   assert.equal(sb.elArchivedList.writeCount, 0);
 
-  // Advance clock by 35s to cross a 30s timeBucket boundary while staying on Board tab
+  // Advance clock by 35s to cross a 30s tick while staying on Board tab (#36: relative times update in-place via data-rel-ts, zero full DOM rebuild)
   sb.advanceClock(35000);
   await sb.refreshBoard(false);
-  assert.equal(sb.elArchivedList.writeCount, 0, '#archived-list must NOT rebuild on 30s timeBucket ticks');
-  assert.equal(sb.elThreadsCards.writeCount, cardsWritesAfterInit + 1);
+  assert.equal(sb.elArchivedList.writeCount, 0, '#archived-list must NOT rebuild on 30s ticks');
+  assert.equal(
+    sb.elThreadsCards.writeCount,
+    cardsWritesAfterInit,
+    '#threads-cards must NOT rebuild across 30s boundaries (#36 in-place relative time)',
+  );
 
   // Open an archived thread drawer and confirm steady-state poll does not close it
   await sb.openThreadDrawer('thr-015');
@@ -844,7 +848,11 @@ test('Issue #19 P1-1 Frontend VM: skips archived DOM rebuilds on 30s timeBucket 
   assert.equal(sb.getStateCalls().length, callsBeforeArch + 1);
   assert.equal(sb.getStateCalls()[sb.getStateCalls().length - 1].archivedOnly, '1');
   assert.equal(sb.elArchivedList.writeCount, 1);
-  assert.ok(sb.elArchivedList.innerHTML.includes('thr-114'));
+  // #36: initial archived batch renders first 40 items (thr-010..thr-049) + Load more button, deferring tail (thr-114)
+  assert.ok(sb.elArchivedList.innerHTML.includes('thr-010'));
+  assert.ok(sb.elArchivedList.innerHTML.includes('thr-049'));
+  assert.equal(sb.elArchivedList.innerHTML.includes('thr-114'), false);
+  assert.ok(sb.elArchivedList.innerHTML.includes('btn-arch-load-more'));
 
   // Calling refreshBoard while digest unchanged must not refetch archivedOnly or rebuild #archived-list
   const callsAfterArchLoad = sb.getStateCalls().length;
@@ -1538,8 +1546,10 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, co
                 export const {
                   copyFileSync,
                   existsSync,
+                  lstatSync,
                   mkdirSync,
                   readdirSync,
+                  realpathSync,
                   renameSync,
                   rmSync,
                   unlinkSync,

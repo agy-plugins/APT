@@ -97,6 +97,7 @@ const REVIEW_SAMPLE_MODEL_CONFIG = {
 
 function startMockLs(t, { withCatalog = true, generatorMetadataByCascade = null } = {}) {
   const createRequests = [];
+  const cascadeSendPayloads = [];
   const genMetaByCascade = generatorMetadataByCascade || new Map();
   const server = http.createServer((req, res) => {
     let body = '';
@@ -160,6 +161,11 @@ function startMockLs(t, { withCatalog = true, generatorMetadataByCascade = null 
         );
         return;
       }
+      if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+        cascadeSendPayloads.push(payload);
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
       res.statusCode = 404;
       res.end('{}');
     });
@@ -171,7 +177,7 @@ function startMockLs(t, { withCatalog = true, generatorMetadataByCascade = null 
       process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${port}`;
       process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-review-test';
       t.after(() => new Promise((r) => server.close(r)));
-      resolveListen({ port, createRequests, genMetaByCascade });
+      resolveListen({ port, createRequests, cascadeSendPayloads, genMetaByCascade });
     });
   });
 }
@@ -883,15 +889,15 @@ test('Issue #7: MCP schema, protocol docs, Sidecar capabilities/revision, 3-loca
   const hookMjs = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
 
   // 1. Revision & capability alignment
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
   assert.match(mainMjs, /['"]review_model['"]/);
   assert.match(mainMjs, /['"]decision_custom_reply['"]/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
   assert.match(mainMjs, /threadType:\s*data\.threadType\s*\|\|\s*''/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*18\s*;/);
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(hookMjs, /threadType:\s*"review"/);
   assert.match(skillMd, /threadType:\s*"review"/);
   assert.match(rulesMd, /threadType:\s*"review"/);

@@ -1169,7 +1169,7 @@ test('Opus P1-1/P1-4/P1-5 regressions: DIRECTIVE_VERSION=18 enforces scope param
   const hookHandler = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
   const skillMd = readFileSync(new URL('../skills/coord/SKILL.md', import.meta.url), 'utf8');
   const rulesMd = readFileSync(new URL('../rules/AGENTS.md', import.meta.url), 'utf8');
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(skillMd, /get_thread_detail.*send_thread_message.*archive_thread/i);
   assert.match(skillMd, /coordinatorId.*workspacePath/i);
   assert.match(rulesMd, /Single-Thread Scope Isolation/i);
@@ -1242,7 +1242,7 @@ test('Opus P1-1/P1-4/P1-5 regressions: DIRECTIVE_VERSION=18 enforces scope param
   const hookOut = JSON.parse(hookProc.stdout.trim());
   const injected = hookOut?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
   assert.match(injected, /`get_thread_detail`, `send_thread_message`, or `archive_thread`.*ALWAYS pass `coordinatorId:/);
-  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 19);
+  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 20);
 
   // 2. P1-4: Decision dismissed mid-syncThreads (when dirty===false) must NOT flicker back in snapshot
   const dec = addDecision({ workspacePath: repoA, threadId: 'thr-001', title: 'Flicker test decision' });
@@ -1678,9 +1678,9 @@ test('Bug #11: URI-safe normalizeKey/uriToPath, deleted worktree fallback, unrel
   const mainSource = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
   const hookSource = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
   const appSource = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
-  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*18\s*;/);
-  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*18\s*;/);
-  assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(mainSource, /\/api\/thread_messages[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);
   assert.match(mainSource, /handleThreadSend[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);
   assert.match(mainSource, /handleThreadMarkRead[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);

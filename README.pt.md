@@ -1,0 +1,176 @@
+<div align="center">
+  <img src="./assets/logo.svg" width="96" height="96" alt="APT Logo" />
+
+  <h1>APT (Antigravity Project Threads)</h1>
+
+  <p>
+    Proteja sua atenção e mantenha o desenvolvimento paralelo com IA calmo e organizado no <strong>Antigravity 2.0 Desktop</strong>.
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/version-v2.1.0-38BDF8?style=flat-square" alt="Version v2.1.0" />
+    <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero dependências" />
+    <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
+  </p>
+
+  <p>
+    <a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.zh-TW.md">繁體中文</a> | <a href="./README.ja.md">日本語</a> | <a href="./README.ko.md">한국어</a> | <strong>Português</strong> | <a href="./README.es.md">Español</a> | <a href="./README.fr.md">Français</a> | <a href="./README.it.md">Italiano</a> | <a href="./README.ru.md">Русский</a>
+  </p>
+</div>
+
+---
+
+## Destaques
+
+| Recurso | O que você ganha |
+| --- | --- |
+| 🧭 **Coordinator Calmo** | Mantenha a janela principal focada em escopo e decisões, com arquivamento em lote em um clique para Worktrees prontas. |
+| 📋 **Tarefas do Coordinator (`#39`)** | Agrupe threads ativas e arquivadas sob tarefas `tsk-NNN` por projeto com visões agrupada/plana e carregamento sob demanda. |
+| 🌿 **Paralelismo em 3 Trilhas** | Execute edições em Worktree, pesquisas somente leitura sem cópia e revisões entre modelos com duração em tempo real e padrões dedicados. |
+| 🤖 **Antigravity + Codex CLI** | Execute tarefas no Antigravity ou no **Codex CLI** externo com padrões por modo, descoberta de sessões externas e soft-archive local (`#32`, `#36`). |
+| 📥 **Decisões Pendentes** | Threads concluídas reportam automaticamente; aja com botões rápidos, respostas personalizadas e leitura síncrona ultrarrápida (`#38`). |
+| 👀 **Pré-visualização & Etapas (`#40`)** | Desbloqueie `update_steps` para workers, acione `/skills`, recolha a lista de threads, pagine arquivos grandes e troque modelos em rascunho. |
+| 🧠 **Memória de Projeto em Camadas** | Isolamento estrito `thr-NNN` por projeto com índice enxuto, tópicos sob demanda e divisão com IA em um clique para memória legada. |
+| 🔄 **Migração, Guarda e Atualizador** | Migração sem perdas v1.x, guarda de instalação dupla, recuperação de tela em branco por timeout (`#38`), alertas de desvio e notas bilíngues 1:1. |
+
+## Fluxo de Trabalho Principal
+
+<p align="center">
+  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="Fluxo de Trabalho Principal do APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="Fluxo de Trabalho Principal do APT (Antigravity Project Threads)" />
+</p>
+<p align="center"><sub>Você decide, o Coordinator distribui entre as trilhas Worktree, Somente Leitura e Revisão, e os resultados voltam para o painel para ação em um clique.</sub></p>
+
+## Início Rápido
+
+> Zero dependências externas — executa nativamente no runtime Node.js ESM integrado ao Antigravity 2.0 (sem `npm install`).
+
+```bash
+# macOS / Linux (branch estável main)
+mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
+```
+
+```powershell
+# Windows PowerShell (branch estável main)
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\apt"
+```
+
+| 1️⃣ Ativar Plugin | 2️⃣ Fixar Coordinator | 3️⃣ Abrir o Painel |
+| :---: | :---: | :---: |
+| Ative **APT** em **Customizations → Plugins**. | Digite `/coord` no chat principal para fixá-lo como Coordinator permanente. | Clique em **`+`** na barra lateral superior direita para ver status ao vivo, pré-visualização e decisões. |
+
+<details>
+<summary><strong>Guia de Atualização e Migração da v1.x para v2.0.0</strong></summary>
+
+1. **Migração de Estado Sem Configuração**: Na primeira inicialização do APT `v2.0.0`, `lib/migration.mjs` adquire um bloqueio atômico entre processos (`.apt-state-migration.lock`) e copia o estado persistente em modo somente leitura de `~/.gemini/antigravity/project-threads/` para `~/.gemini/antigravity/apt/` (reescrevendo caminhos `codex-runs/` e `memories/` dentro de `registry.json`, verificando contagens/tamanhos/integridade JSON e preservando o diretório legado intacto como backup somente leitura).
+2. **Atualização In-Place vs. Diretório Limpo**:
+   - Executar `git pull` dentro do diretório existente `~/.gemini/config/plugins/project-threads` funciona normalmente sem falsos alertas de conflito (`legacy_dir_inplace`).
+   - Se você clonar do zero em `~/.gemini/config/plugins/apt` enquanto `~/.gemini/config/plugins/project-threads` ainda existir, a guarda de instalação dupla alerta no cabeçalho, no cartão de Configurações e nos avisos MCP com um comando copiável de remoção manual (o APT nunca exclui diretórios de plugin automaticamente).
+3. **Transição de Coordinator Legado**: Coordinators existentes vinculados na v1.x recebem um aviso único `[APT v2.0 Migration Notice]` apresentando `apt_coordinator`, além de um banner dispensável no painel Threads para trocar de Coordinator (incluindo criação e troca de novo Coordinator em um clique dentro do modal de revinculação) ou dispensar permanentemente.
+
+</details>
+
+<details>
+<summary><strong>Ferramentas MCP e Detalhes Técnicos</strong></summary>
+
+### Ferramentas MCP (`apt_coordinator`, 9 Ferramentas)
+
+| Ferramenta | Finalidade |
+| --- | --- |
+| `init_project_coordinator` | Vincula a sessão atual como `[Coordinator]`, anexa hooks de ciclo de vida e inicializa o índice enxuto `.agents/rules/project-memory.md` com regras padrão de merge e arquivamento. |
+| `dispatch_thread` | Inicia uma thread isolada em segundo plano (`worktree` / `readonly` / `review`) via `ConversationService` do Antigravity ou `codex` CLI externa (`engine`, `reasoningEffort`, `sandboxMode`), criando uma Git Worktree quando necessário e injetando recomendações de tópicos correspondentes. |
+| `list_threads` | Sincroniza e lista threads ativas ou arquivadas no escopo do projeto atual com IDs `thr-NNN` por projeto, `runState`, progresso de etapas, status Git e resumo mais recente. |
+| `get_thread_detail` | Atualiza e inspeciona metadados completos, status Git e resumo de uma única thread por `thr-NNN` local do projeto (`#N` legado compatível) ou UUID da conversa. |
+| `send_thread_message` | Envia uma instrução de acompanhamento para uma Worker Thread existente em segundo plano sem sair de `[Coordinator]`. |
+| `archive_thread` | Arquiva uma thread e remove com segurança sua Git Worktree limpa e já mesclada (incluindo commits equivalentes via `cherry-pick`) e sua branch. |
+| `update_project_memory` | Lê, lista, acrescenta, substitui ou exclui memória compartilhada em duas camadas: índice enxuto (`.agents/rules/project-memory.md`, `<= 60` linhas) e arquivos de tópico sob demanda (`.agents/memory/<topic>.md`), sincronizando Worktrees ativas automaticamente. |
+| `manage_decisions` | Registra (`add`), lista (`list`), resolve (`resolve`) ou oculta (`dismiss`) cartões fixados de **Pending Decisions** com suporte a 1–3 botões rápidos e respostas personalizadas em texto livre (`custom_reply`). |
+| `manage_tasks` | Cria (`create`), atualiza (`update`), lista (`list`), vincula/desvincula threads (`link_thread` / `unlink_thread`), conclui (`complete`) ou arquiva (`archive`) tarefas do Coordinator isoladas por projeto (`tsk-NNN`) agregando threads ativas e arquivadas. |
+
+### Arquitetura e Mecânica do Fluxo
+
+- **Protocolo `v20`, Migração Atômica e Guarda de Instalação Dupla (`#33`)**: Protegido por hooks `PreInvocation` / `PreToolUse` / `Stop`. `lib/migration.mjs` executa migração atômica sem perdas entre processos do estado `project-threads` para `apt` com verificação em staging, rollback em estado corrompido e autorreparação em tempo de execução em `loadRegistry()` / `codex-events.mjs`. `lib/install-guard.mjs` analisa `~/.gemini/config/plugins/` para distinguir instalações únicas limpas, `legacy_dir_inplace` benigno e cópias conflitantes `dual_install` sem excluir arquivos automaticamente, enquanto Coordinators legados recebem um aviso único `apt_coordinator` e um cartão de transição dispensável no painel (`POST /api/migration_notice_dismiss`).
+- **Tarefas do Coordinator e Painel Agrupado (`#39`)**: Gerenciamento de tarefas `tsk-NNN` isoladas por projeto (`lib/tasks.mjs` e a 9ª ferramenta MCP `manage_tasks`) suportando `create`, `update`, `list`, `link_thread` / `unlink_thread`, `complete` e `archive` com segurança de mesclagem com lápides. A `API rev 20` do Sidecar (`26` capacidades incluindo `coordinator_tasks`) adiciona visões agrupada/plana, vínculo `taskId` na gaveta de despacho, modais de tarefa e carregamento sob demanda de threads arquivadas vinculadas.
+- **Arquivamento por Modo, Limpeza em Lote e Decisões**: Threads somente leitura e Review podem arquivar de forma autônoma após o relatório; threads Worktree permanecem abertas até a aceitação do usuário e reconhecem tanto merges comuns quanto commits `cherry-pick` antes de remover Worktrees limpas em `../.worktrees/<repo>/<thread-slug>`. Um botão de cabeçalho **`Archive Ready`** no nível do Coordinator revalida Worktrees limpas e mescladas no servidor e envia uma solicitação estruturada `[BOARD_ACTION]` de arquivamento em lote via `#pt-modal`, enquanto a aba Arquivadas adiciona um filtro **`All / Pending Worktree`** com contagens ao vivo (zero sobrecarga de subprocesso LS/Git para threads arquivadas). Cartões de decisão explícitos suportam `send_coordinator`, `archive_thread`, `dismiss` e `custom_reply` inline (com reivindicação idempotente, auditoria `dismissReason` / `dismissSource` e supressão de `merge_ready` após resolução), deduplicados contra dicas automáticas de Worktree.
+- **Memória Compartilhada em Duas Camadas e Divisão com IA**: Mantém `.agents/rules/project-memory.md` como índice enxuto conciso (`<= 60` linhas / `~4KB`) com detalhes de módulo em arquivos `.agents/memory/<topic>.md` sob demanda, combinados por palavras-chave no despacho. Suporta migração sem perdas em um clique da memória plana legada (preservando um arquivo `legacy` verificado com rollback atômico e modal esclarecendo o escopo apenas local), ação **`Split with AI`** em cartões do tópico `legacy` (`[LEGACY_TOPIC_SPLIT_REQUEST]`) para decompor em tópicos semânticos e limpar `legacy`, convenções gerenciadas de merge/arquivamento e bloqueios de arquivo por repositório.
+- **Isolamento Fail-Closed, Watchdog e Desbloqueio de `update_steps` (`#40`)**: Isola threads, vínculos, decisões e memória por projeto usando metadados ao vivo de `GetConversation` e a raiz do repositório Git (`get_thread_detail`, `send_thread_message` e `archive_thread` exigem escopo de projeto salvo ao passar `scope: "*"`; buscas por `thr-NNN` local do projeto e `#N` legado são estritamente limitadas ao projeto). Um watchdog não bloqueante em segundo plano por projeto (`lib/watchdog.mjs`) vigia execuções travadas, tarefas longas de `run_command` em segundo plano e divergências de estado com soneca, cooldown e deduplicação por reivindicação atômica. Em `dispatch_thread` e turnos seguintes, `SendUserCascadeMessage` anexa `customAgentSpec` (`AGENT_SURFACE_CLI`) junto a um `plannerConfig` concreto (com retentativa fail-open se rejeitado pelo LS) para desbloquear listas ao vivo `update_steps` exclusivamente em threads Worker sem poluir Coordinators.
+- **Modelos em 3 Modos, Slash Skills, Telemetria de Duração e Desempenho da UI (`#36`)**: Seletor em dois níveis de família de modelo + esforço de raciocínio com troca no meio da thread exibindo pílula de rascunho **"Next message uses ..."** e restauração em um clique, normalização unificada **`Extra High`**, três padrões de modo independentes (Worktree / Read-Only / Review), resolução nativa **`inherit` (Seguir Coordinator)**, autocompletar inline de comandos `/` e Skills (`lib/slash-commands.mjs`) com injeção `[pt-skill-trigger]` e banners de transferência para a janela principal, além de telemetria sem RPC extra de tokens/compactação e duração acumulada multi-turno, em tempo real e congelada no arquivamento. O painel estilo Swarm usa tokens isolados `--pt-*`, chips estruturados de status e metadados de cartão, nomes reais de projeto via `ReadProject`, layouts estabilizados `.chat-stream` / `.trace-box`, seção de threads recolhível persistida em `localStorage` mantendo `#o2-overview-top` ao vivo, paginação incremental de 40 itens em arquivadas, atualização in-place `data-rel-ts`, gavetas inline 1:1 **`Preview`** com controle de parada/cancelamento, abertura externa **`Open ↗`** e sincronização automática de idioma `English / 简体中文 / 繁體中文`.
+- **Engine Codex CLI Independente, Configurações Unificadas e Soft-Archive Externo (`#27`, `#30`-`#32`, `#34`, `#36`)**: Executa fora do Antigravity LS diretamente em Git Worktrees isoladas (ou escopos somente leitura/revisão) via `codex exec` / `codex exec resume` locais (`lib/engines/`), desempacotando estaticamente shims npm `codex.js` no Windows direto para `codex.exe` nativo (`native-from-shim`) e priorizando `node.exe` CUI genuíno sobre hosts GUI (com cache de sonda alinhado de 60s). `lib/engines/codex-external-sessions.mjs` (`#32`) descobre sessões nativas externas `~/.codex/sessions` restritas ao repositório e worktrees com pré-visualização somente leitura e dicas copiáveis de `codex resume`, enquanto `lib/engines/codex-external-archives.mjs` (`#36`) persiste marcadores reversíveis de soft-archive por projeto em `<stateDir>/external-codex-archives.json` (com lock, sem tocar em `~/.codex/`), curto-circuito `stamp` pós-autorização e ações em lote. Unifica salvamentos atômicos por modo (`worktree` / `readonly` / `review`) de `[Engine] + [Model] + [Effort]` (`codex.modeModels.*`), catálogo offline de contingência (`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`), isolamento `worktree_removed`, confirmação `danger-full-access` e instalação autorizada de `@openai/codex` (`POST /api/codex_install`).
+- **Polling Resiliente, Caminho Rápido de Leitura, Observabilidade e Atualizador Bilíngue (`#38`)**: Enxuga `/api/state` com orçamento de tempo de 7s para snapshot degradado e cartão de recuperação por timeout inicial (**`Retry Now`**), acelera MCP `manage_decisions(list)` com leitura local síncrona (zero LS RPC / processos Git), registra requisições lentas e diagnósticos de processo em `sidecar.log`, e aplica caches LRU de Transcript (48 MB / 256) e Codex (16 MB / 128) com limpeza automática de `sync-claims/`. Combina atualizações seguras em dois canais **`stable`** / **`dev`** via `--ff-only` e notas bilíngues 1:1 inglês/chinês do GitHub Release em `lib/updater.mjs` (com guarda de piso SemVer e `git_commit_fallback`) ao monitoramento de `30` arquivos em `lib/version-drift.mjs` e detecção bidirecional `<meta name="pt-client-boot">`.
+
+</details>
+
+<details>
+<summary><strong>Canal Dev, Estrutura do Projeto e Testes</strong></summary>
+
+### Canal de Desenvolvimento e Pré-lançamento (`dev`)
+
+Você pode alternar entre **`stable`** e **`dev`** em Sidecar **Settings → Version & Updates** (para instalações Git limpas) ou usar o Git diretamente:
+
+```bash
+# Clonar a branch dev diretamente
+git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
+
+# Ou alternar uma instalação existente para dev
+cd ~/.gemini/config/plugins/apt && git fetch origin && git checkout dev && git pull
+```
+
+### Estrutura do Projeto
+
+```text
+apt/
+├── plugin.json                             # Manifesto do plugin Antigravity 2.0
+├── mcp_config.json                         # Registro do servidor MCP Coordinator
+├── hooks.json                              # Hooks de ciclo de vida PreInvocation / PreToolUse / Stop
+├── assets/
+│   ├── logo.svg                            # Logotipo vetorial do plugin e do repositório
+│   └── workflow-*.svg                      # Diagramas de fluxo em 3 trilhas adaptáveis ao tema (claro/escuro)
+├── rules/AGENTS.md                         # Regras persistentes de Coordinator e isolamento em Worktree
+├── skills/coord/SKILL.md                   # Instruções do fluxo de trabalho da skill /coord
+├── mcp/server.mjs                          # Servidor MCP stdio (apt-coordinator, 9 ferramentas, avisos de desvio e conflito)
+├── scripts/
+│   ├── hook-handler.mjs                    # Extração de conclusão, deduplicação, aviso de migração e renovação v20
+│   └── run-hook.{sh,cmd}                   # Wrappers multiplataforma para disparo dos hooks
+├── lib/
+│   ├── engines/
+│   │   ├── index.mjs                       # Registro de engines de execução, flags de capacidade e normalização
+│   │   ├── antigravity-engine.mjs          # Adaptador de execução de threads no Antigravity LS
+│   │   ├── codex-engine.mjs                # Executor Codex CLI exec/resume, rastreamento de PID e formatação de rótulos
+│   │   ├── codex-client.mjs                # Sonda de ambiente sem custo, catálogo offline, autenticação e instalador npm seguro
+│   │   ├── codex-events.mjs                # Parser de fluxo JSONL, cache LRU de 16MB e autorreparação de caminhos
+│   │   ├── codex-external-archives.mjs     # Armazenamento local reversível de soft-archive por projeto para Codex externo
+│   │   └── codex-external-sessions.mjs     # Descoberta e pré-visualização somente leitura por escopo de ~/.codex/sessions
+│   ├── install-guard.mjs                   # Detector de instalação dupla e guia copiável de remoção manual
+│   ├── ls-client.mjs                       # Cliente local ConversationService e resolução do diretório de estado apt
+│   ├── memory.mjs                          # Índice enxuto em duas camadas, tópicos sob demanda, bloqueios e migração sem perdas
+│   ├── migration.mjs                       # Migração atômica sem perdas entre processos (project-threads -> apt)
+│   ├── model-format.mjs                    # Catálogo de modelos em dois níveis, formatação de esforço e resolução inherit
+│   ├── slash-commands.mjs                  # Descoberta inline de comandos / e Skills, cache de catálogo e construtor de gatilhos
+│   ├── store.mjs                           # Registro por escopo, sequências thr-NNN, decisões, duração e ações em lote
+│   ├── tasks.mjs                           # Lista de tarefas do Coordinator por escopo (tsk-NNN), vínculos e merge com lápides
+│   ├── transcript.mjs                      # Parser de Transcript, cache LRU de 48MB, tarefas/etapas assíncronas e duração
+│   ├── updater.mjs                         # Verificador de atualizações em dois canais e atualizador local fast-forward seguro
+│   ├── version-drift.mjs                   # Impressão digital de inicialização em 30 arquivos e detector de recarga por desvio
+│   └── watchdog.mjs                        # Patrulha em segundo plano não bloqueante por projeto e recuperação de travamentos
+├── sidecars/threads/
+│   ├── sidecar.json                        # Manifesto Auxiliary Pane Sidecar (APT)
+│   ├── package.json
+│   ├── main.mjs                            # Servidor API local (rev 20), estado compacto, guarda de instalação e rotas de revinculação
+│   ├── index.html                          # Painel APT estilo Swarm, banners de conflito/migração, configurações e pré-visualização
+│   ├── theme.css                           # Tokens de design com escopo --pt-* (temas claro e escuro)
+│   └── app.js                              # Polling ao vivo, menu slash, modelo em rascunho, Codex e UI de transição de migração
+└── tests/*.test.mjs                        # Suíte de testes Node.js com zero dependências
+```
+
+### Testes
+
+```bash
+node --test tests/*.test.mjs
+```
+
+</details>
+
+---
+
+Comunidade: [LINUX DO](https://linux.do) | Licença: [MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)

@@ -4,7 +4,7 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 18;
+  const EXPECTED_SERVER_API_REVISION = 20;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -16,6 +16,11 @@
     return isValidConversationIdFormat(s) ? s : '';
   }
   const THREAD_HISTORY_PAGE_SIZE = 40;
+  const ARCHIVED_PAGE_SIZE = 40;
+  const EXTERNAL_CODEX_PAGE_SIZE = 40;
+  const EXTERNAL_CODEX_REFRESH_DEBOUNCE_MS = 800;
+  const REL_TIME_REFRESH_MIN_MS = 15_000;
+  const LIVE_DURATION_TICK_MS = 1000;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
@@ -34,6 +39,7 @@
   const API_WRITE_TIMEOUT_MS = 12_000;
   const API_UPDATE_TIMEOUT_MS = 30_000;
   const HOST_META_TIMEOUT_MS = 2000;
+  const WORKSPACE_URIS_TIMEOUT_MS = 3500;
   const SETTINGS_AUTO_REFRESH_MIN_MS = 10_000;
   const params = new URLSearchParams(location.search);
   let lastSdkConvId = '';
@@ -156,6 +162,8 @@
       sortRecent: 'Recent',
       cardRunning: 'Running',
       secThreads: 'Threads',
+      threadsToggleTip: 'Expand or collapse threads',
+      threadsToggleAria: (n) => `Threads (${n}), expand or collapse`,
       stRunning: 'running',
       stConfirm: 'needs input',
       stReview: 'review',
@@ -279,6 +287,10 @@
           : 'No archived threads with pending worktree cleanup',
       emptyArchivedPendingWt: 'No pending worktrees to clean up.',
       loadingArchived: 'Loading archived threads…',
+      loadMoreArchived: (remaining, batch) =>
+        `Load more archived (${batch} of ${remaining} remaining)`,
+      loadMoreExternalCodex: (remaining, batch) =>
+        `Load more sessions (${batch} of ${remaining} remaining)`,
       loadEarlierMessages: (remaining, batch) =>
         `Load earlier messages (${batch} of ${remaining} hidden)`,
       emptyWt: 'No isolated Git worktrees active.',
@@ -494,6 +506,9 @@
       updateSwitchApplyBtn: 'Switch & Update',
       updateApplyingBtn: 'Updating…',
       updateReleaseBtn: 'Open GitHub Releases ↗',
+      updateReleaseNotesTitle: 'Release Notes',
+      updateReleaseNotesLink: 'GitHub Release ↗',
+      updateReleasePreBadge: 'Pre-release',
       updateDirtyWarn: (n) =>
         `Local plugin directory has ${n} uncommitted change${n === 1 ? '' : 's'}. One-click update is blocked to protect local edits (git reset --hard is never used).`,
       updateNonGitHint:
@@ -928,6 +943,49 @@
         `Head + latest ~${shownMb}MB of ${totalMb}MB log`,
       extCodexRefreshDetailTip: 'Reload external session timeline',
       extCodexCopyPathBtn: 'Path',
+      extCodexLocalArchiveBadge: 'Local archive',
+      extCodexLocalArchiveBadgeTip:
+        'Read-only conversation preview; archiving is soft-stored locally in APT and never modifies or deletes files under ~/.codex/.',
+      extCodexViewActive: 'Active',
+      extCodexViewArchived: 'Archived',
+      extCodexArchivedBadge: 'Archived',
+      extCodexArchivedLoading: 'Loading archived external Codex sessions…',
+      extCodexArchivedEmpty: 'No archived external Codex sessions for this project.',
+      extCodexMissingOnDiskBadge: 'Log missing',
+      extCodexMissingOnDiskTip:
+        'Original rollout JSONL file was deleted or moved on disk; only the local APT archive record remains.',
+      extCodexArchiveBtn: 'Archive',
+      extCodexArchiveBtnTip: 'Soft-archive locally in APT (never modifies ~/.codex/ files)',
+      extCodexBatchArchiveBtn: (n) => `Archive All (${n})`,
+      extCodexBatchArchiveTip:
+        'Soft-archive all active external Codex sessions for this project locally in APT',
+      extCodexUnarchiveBtn: 'Restore',
+      extCodexUnarchiveBtnTip: 'Restore this session back to the active external Codex list',
+      extCodexBatchUnarchiveBtn: (n) => `Restore All (${n})`,
+      extCodexBatchUnarchiveTip:
+        'Restore all archived external Codex sessions for this project back to active',
+      extCodexArchiveModalTitleSingle: 'Archive External Codex Session',
+      extCodexArchiveModalTitleBatch: 'Batch Archive External Codex Sessions',
+      extCodexArchiveModalHeadlineBatch: (n) =>
+        `Soft-archive ${n} active external Codex sessions for this project?`,
+      extCodexLocalArchivePill: 'APT local soft-archive only',
+      extCodexArchiveModalNotice:
+        'This only records a reversible archive marker inside APT local state and never modifies, moves, or deletes any native files or databases under ~/.codex/.',
+      extCodexArchiveModalConfirmSingle: 'Archive Locally',
+      extCodexArchiveModalConfirmBatch: (n) => `Archive All (${n})`,
+      extCodexArchiveModalOverflow: (n) => `And ${n} more external Codex sessions`,
+      extCodexArchiveSuccessSingleToast: 'Archived locally in APT (~/.codex/ unchanged)',
+      extCodexArchiveSuccessBatchToast: (n) =>
+        `Archived ${n} external Codex session(s) locally in APT`,
+      extCodexUnarchiveSuccessSingleToast: 'Restored to active external Codex sessions',
+      extCodexUnarchiveSuccessBatchToast: (n) =>
+        `Restored ${n} external Codex session(s) to active`,
+      extCodexArchiveErrToast: 'Failed to archive external Codex session(s)',
+      extCodexUnarchiveErrToast: 'Failed to restore external Codex session(s)',
+      extCodexArchiveUnsupportedErr:
+        'External Codex archive requires reloading the sidecar backend (API rev 19).',
+      extCodexMetaLocalArchiveNotice:
+        'Read-only preview of an external native Codex CLI session (local archive never modifies ~/.codex/)',
       boardConflictPillLabel: 'Conflict',
       boardConflictPillTip: 'Duplicate APT / project-threads plugin install detected. Click for details.',
       boardConflictInspectBtn: 'Inspect',
@@ -968,6 +1026,106 @@
       migrationDismissErr: 'Failed to dismiss migration notice',
       migrationDismissUnsupportedErr:
         'Sidecar backend is outdated (missing migration dismiss route). Toggle "APT" off and back on, or reload the Antigravity window.',
+      boardInitErrTitle: 'Unable to load project board',
+      boardInitErrDesc: 'Sidecar state sync timed out or is temporarily unavailable.',
+      boardInitErrReasonLabel: (msg) => `Reason: ${msg}`,
+      boardInitErrFallback: 'Connection timed out or returned an error',
+      boardInitRetryBtn: 'Retry Now',
+      boardInitRetryingBtn: 'Retrying…',
+      fTaskLabel: 'Task (optional)',
+      fTaskUngrouped: 'Ungrouped (no task)',
+      coordTasksViewAria: 'Switch thread list layout',
+      coordTasksViewGrouped: 'By Task',
+      coordTasksViewFlat: 'Flat List',
+      coordTasksNewBtn: '+ New Task',
+      coordTasksNewShortBtn: '+ Task',
+      coordTasksNewTip: 'Create a new Coordinator task to group related threads',
+      coordTasksUngroupedTitle: 'Ungrouped Threads',
+      coordTasksUngroupedTip: 'Expand or collapse ungrouped active threads',
+      coordTasksNoActiveForFlat:
+        'No active threads yet. Switch to By Task view to manage tasks or click "+ New" above.',
+      coordTaskStatusActive: 'Active',
+      coordTaskStatusBlocked: 'Blocked',
+      coordTaskStatusCompleted: 'Completed',
+      coordTaskStatusArchived: 'Archived',
+      coordTaskCountRunning: (n) => `${n} running`,
+      coordTaskCountWaiting: (n) => `${n} waiting`,
+      coordTaskCountActive: (n) => `${n} active`,
+      coordTaskCountArchived: (n) => `${n} archived`,
+      coordTaskEmptyThreads: 'No active threads linked to this task yet.',
+      coordTaskBadgeTip: (id) => `Belongs to task ${id} — click to locate`,
+      coordTaskActDispatch: '+ Thread',
+      coordTaskActDispatchTip: 'Dispatch a new thread linked to this task',
+      coordTaskActEdit: 'Edit',
+      coordTaskActLink: 'Link',
+      coordTaskActComplete: 'Complete',
+      coordTaskActReopen: 'Reopen',
+      coordTaskActArchive: 'Archive',
+      coordThreadAssignTaskBtn: 'Task',
+      coordThreadAssignTaskTip: 'Assign to or unlink from a task',
+      coordThreadTaskUnlinkOpt: 'Unlink from current task (ungrouped)',
+      coordTaskArchToggleLabel: (n) => `Archived linked threads (${n})`,
+      coordTaskArchLoading: 'Loading linked archived threads…',
+      coordTaskArchEmpty: 'No archived threads linked to this task.',
+      coordTaskArchLoadErr: 'Failed to load linked archived threads',
+      coordTaskArchRetryBtn: 'Retry',
+      archivedTaskFilterLabel: 'Filter by task',
+      archivedTaskFilterAll: 'All tasks',
+      archivedTaskFilterUngrouped: 'Ungrouped',
+      archivedTaskArchivedSuffix: 'archived',
+      emptyArchivedForTask: 'No archived threads match the selected task filter.',
+      archivedTasksSecTitle: 'Archived Tasks',
+      archivedTasksSecLoading: 'Loading archived tasks…',
+      archivedTasksSecEmpty: 'No archived tasks yet.',
+      archivedTasksSecLoadErr: 'Failed to load archived tasks',
+      coordTaskModalCreateTitle: 'New Coordinator Task',
+      coordTaskModalEditTitle: (id) => `Edit Task ${id}`,
+      coordTaskModalLinkTitle: (id) => `Link Threads to ${id}`,
+      coordTaskModalArchiveTitle: (id) => `Archive Task ${id}`,
+      coordThreadAssignModalTitle: (id) => `Assign Task for ${id}`,
+      coordTaskModalCreateConfirm: 'Create Task',
+      coordTaskModalSaveConfirm: 'Save Changes',
+      coordTaskModalLinkConfirm: 'Apply Links',
+      coordTaskModalArchiveConfirm: 'Archive Task',
+      coordThreadAssignConfirm: 'Update Task',
+      coordTaskFieldTitle: 'Task title',
+      coordTaskFieldTitlePh: 'e.g., Implement OAuth PKCE login flow',
+      coordTaskFieldIssue: 'Issue / PR reference (optional)',
+      coordTaskFieldIssuePh: 'e.g., #39, owner/repo#39, or https://github.com/...',
+      coordTaskFieldIssueHint: 'Supports #N, owner/repo#N, short issue ID, or an https:// URL.',
+      coordTaskFieldStatus: 'Status',
+      coordTaskFieldSummary: 'Summary (optional)',
+      coordTaskFieldSummaryPh: 'Current progress, key decisions, or wrap-up notes…',
+      coordTaskErrTitleReq: 'Task title is required.',
+      coordTaskErrIssueInvalid:
+        'Invalid issue reference: use #N, owner/repo#N, a short ID, or an https:// URL without spaces.',
+      coordTaskErrUnsupported:
+        'Sidecar backend is outdated (missing coordinator_tasks capability). Reload the plugin or Antigravity window.',
+      coordTaskErrActionFailed: 'Task action failed',
+      coordTaskLinkHint:
+        'Select threads to link to this task. Checked threads currently in another task will be reassigned here; unchecking a currently linked thread unlinks it.',
+      coordTaskLinkEmpty: 'No threads available in this project yet.',
+      coordTaskLinkAlreadyIn: (id) => `In ${id}`,
+      coordTaskLinkArchivedTag: 'Archived',
+      coordThreadAssignLabel: 'Target task',
+      coordThreadAssignHint:
+        'Choose a task to link this thread to, or unlink it to move it back to Ungrouped.',
+      coordThreadAssignNoTasks:
+        'No active tasks available. Create a task first or unlink this thread.',
+      coordTaskArchiveNotice:
+        'Archiving a task moves it out of the active board into Archived Tasks. Linked threads and their Git worktrees are preserved untouched (not closed or force-deleted).',
+      coordTaskArchiveActiveWarn: (n) =>
+        `Note: ${n} active ${n === 1 ? 'thread is' : 'threads are'} still linked to this task and will remain active.`,
+      coordTaskCreatedToast: (id) => `Created task ${id}`,
+      coordTaskUpdatedToast: (id) => `Updated task ${id}`,
+      coordTaskCompletedToast: (id) => `Completed task ${id}`,
+      coordTaskCompletedActiveWarnToast: (id, n) =>
+        `Completed ${id} (${n} active ${n === 1 ? 'thread remains' : 'threads remain'})`,
+      coordTaskReopenedToast: (id) => `Reopened task ${id}`,
+      coordTaskArchivedToast: (id) => `Archived task ${id}`,
+      coordTaskLinkedToast: (id) => `Updated thread links for ${id}`,
+      coordThreadAssignedToast: (tid, taskId) =>
+        taskId ? `Linked ${tid} to ${taskId}` : `Unlinked ${tid} from task`,
     },
 
     'zh-CN': {
@@ -1061,6 +1219,8 @@
       sortRecent: '按最新',
       cardRunning: '执行中',
       secThreads: '工作线程',
+      threadsToggleTip: '展开或收起工作线程',
+      threadsToggleAria: (n) => `工作线程 (${n})，展开或收起`,
       stRunning: '执行中',
       stConfirm: '待确认',
       stReview: '待审阅',
@@ -1178,6 +1338,10 @@
           : '当前没有仍挂有待清理 Worktree 的已归档线程',
       emptyArchivedPendingWt: '当前暂无待清理的 Worktree。',
       loadingArchived: '正在加载已归档线程…',
+      loadMoreArchived: (remaining, batch) =>
+        `加载更多已归档（再加载 ${batch} 条，剩余 ${remaining} 条）`,
+      loadMoreExternalCodex: (remaining, batch) =>
+        `加载更多会话（再加载 ${batch} 条，剩余 ${remaining} 条）`,
       loadEarlierMessages: (remaining, batch) =>
         `加载更早记录（再加载 ${batch} 条，剩余 ${remaining} 条）`,
       emptyWt: '当前暂无独立 Git Worktree 目录。',
@@ -1395,6 +1559,9 @@
       updateSwitchApplyBtn: '切换渠道并更新',
       updateApplyingBtn: '更新中…',
       updateReleaseBtn: '前往 GitHub Release ↗',
+      updateReleaseNotesTitle: '更新日志',
+      updateReleaseNotesLink: 'GitHub Release ↗',
+      updateReleasePreBadge: '先行版',
       updateDirtyWarn: (n) =>
         `检测到本地插件目录存在 ${n} 处未提交修改。为防止覆盖本地改动，已禁用一键更新（绝不执行 git reset --hard）。请先提交或清理改动后重试。`,
       updateNonGitHint:
@@ -1825,6 +1992,44 @@
         `仅展示首尾约 ${shownMb}MB（总大小 ${totalMb}MB）`,
       extCodexRefreshDetailTip: '刷新该外部会话的只读时间线',
       extCodexCopyPathBtn: '目录',
+      extCodexLocalArchiveBadge: '仅本地归档',
+      extCodexLocalArchiveBadgeTip:
+        '对话内容只读；归档仅在 APT 本地可逆收纳，不会修改或删除 ~/.codex/ 原生文件。',
+      extCodexViewActive: '活跃',
+      extCodexViewArchived: '已归档',
+      extCodexArchivedBadge: '已归档',
+      extCodexArchivedLoading: '正在加载已归档的外部 Codex 会话…',
+      extCodexArchivedEmpty: '当前项目暂无已归档的外部 Codex 会话。',
+      extCodexMissingOnDiskBadge: '原文件缺失',
+      extCodexMissingOnDiskTip:
+        '磁盘上的原始 rollout JSONL 文件已移动或删除，仅保留 APT 本地归档快照（可恢复移除归档标记）。',
+      extCodexArchiveBtn: '归档',
+      extCodexArchiveBtnTip: '仅在 APT 本地可逆软归档（不会修改或删除 ~/.codex/ 原文件）',
+      extCodexBatchArchiveBtn: (n) => `全部归档 (${n})`,
+      extCodexBatchArchiveTip: '将当前项目的活跃外部 Codex 会话批量在 APT 本地软归档',
+      extCodexUnarchiveBtn: '恢复',
+      extCodexUnarchiveBtnTip: '无损恢复至外部 Codex 活跃列表',
+      extCodexBatchUnarchiveBtn: (n) => `全部恢复 (${n})`,
+      extCodexBatchUnarchiveTip: '一键无损恢复当前项目全部已归档外部 Codex 会话',
+      extCodexArchiveModalTitleSingle: '归档外部 Codex 会话',
+      extCodexArchiveModalTitleBatch: '批量归档外部 Codex 会话',
+      extCodexArchiveModalHeadlineBatch: (n) =>
+        `确认在本地归档当前项目的 ${n} 个活跃外部 Codex 会话？`,
+      extCodexLocalArchivePill: '仅 APT 本地可逆软归档',
+      extCodexArchiveModalNotice:
+        '此操作仅在 APT 自有本地状态中记录可逆归档标记，随时可在已归档视图中无损恢复，绝不会修改、移动或删除 ~/.codex/ 下的原生文件或数据库。',
+      extCodexArchiveModalConfirmSingle: '确认本地归档',
+      extCodexArchiveModalConfirmBatch: (n) => `确认全部归档 (${n})`,
+      extCodexArchiveModalOverflow: (n) => `另有 ${n} 个外部 Codex 会话`,
+      extCodexArchiveSuccessSingleToast: '已在 APT 本地归档（未改动 ~/.codex/ 原文件）',
+      extCodexArchiveSuccessBatchToast: (n) => `已在 APT 本地批量归档 ${n} 个外部 Codex 会话`,
+      extCodexUnarchiveSuccessSingleToast: '已无损恢复至外部 Codex 活跃列表',
+      extCodexUnarchiveSuccessBatchToast: (n) => `已无损恢复 ${n} 个外部 Codex 会话`,
+      extCodexArchiveErrToast: '归档外部 Codex 会话失败',
+      extCodexUnarchiveErrToast: '恢复外部 Codex 会话失败',
+      extCodexArchiveUnsupportedErr: '外部 Codex 归档需要重载侧边栏后端插件（API rev 19）。',
+      extCodexMetaLocalArchiveNotice:
+        '外部原生 Codex CLI 会话只读预览（本地归档不修改 ~/.codex/ 原文件）',
       boardConflictPillLabel: '双装冲突',
       boardConflictPillTip: '检测到重复安装的 APT / project-threads 插件副本，点击展开说明',
       boardConflictInspectBtn: '查看详情',
@@ -1865,6 +2070,103 @@
       migrationDismissErr: '关闭迁移提示失败',
       migrationDismissUnsupportedErr:
         '当前 Sidecar 后端版本滞后（缺少迁移提示关闭路由）。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。',
+      boardInitErrTitle: '暂未获取到项目看板状态',
+      boardInitErrDesc: '侧边栏状态同步超时或暂时不可用，后台服务可能仍在恢复连接。',
+      boardInitErrReasonLabel: (msg) => `原因：${msg}`,
+      boardInitErrFallback: '侧边栏连接超时或返回异常',
+      boardInitRetryBtn: '立即重试',
+      boardInitRetryingBtn: '重试中…',
+      fTaskLabel: '所属任务（可选）',
+      fTaskUngrouped: '不关联任务（未分组）',
+      coordTasksViewAria: '切换线程列表视图',
+      coordTasksViewGrouped: '按任务分组',
+      coordTasksViewFlat: '平铺列表',
+      coordTasksNewBtn: '+ 新建任务',
+      coordTasksNewShortBtn: '+ 任务',
+      coordTasksNewTip: '新建 Coordinator 任务以按需求聚合管理子线程',
+      coordTasksUngroupedTitle: '未归类线程',
+      coordTasksUngroupedTip: '展开或收起未关联任务的活跃线程',
+      coordTasksNoActiveForFlat:
+        '暂无活跃线程。可切换为「按任务分组」查看任务或点击上方「+ 新建」。',
+      coordTaskStatusActive: '进行中',
+      coordTaskStatusBlocked: '阻塞',
+      coordTaskStatusCompleted: '已完成',
+      coordTaskStatusArchived: '已归档',
+      coordTaskCountRunning: (n) => `${n} 运行中`,
+      coordTaskCountWaiting: (n) => `${n} 待关注`,
+      coordTaskCountActive: (n) => `${n} 活跃`,
+      coordTaskCountArchived: (n) => `${n} 已归档`,
+      coordTaskEmptyThreads: '该任务下暂无关联的活跃线程。',
+      coordTaskBadgeTip: (id) => `所属任务 ${id}（点击定位到任务分组）`,
+      coordTaskActDispatch: '+ 派发线程',
+      coordTaskActDispatchTip: '直接派发一条关联到此任务的新子线程',
+      coordTaskActEdit: '编辑',
+      coordTaskActLink: '关联线程',
+      coordTaskActComplete: '完成',
+      coordTaskActReopen: '重新打开',
+      coordTaskActArchive: '归档',
+      coordThreadAssignTaskBtn: '归属任务',
+      coordThreadAssignTaskTip: '为当前线程绑定、切换或解绑所属任务',
+      coordThreadTaskUnlinkOpt: '从当前任务解绑（设为未归类）',
+      coordTaskArchToggleLabel: (n) => `已归档关联线程 (${n})`,
+      coordTaskArchLoading: '正在加载已归档关联线程…',
+      coordTaskArchEmpty: '该任务下暂无已归档关联线程。',
+      coordTaskArchLoadErr: '加载已归档关联线程失败',
+      coordTaskArchRetryBtn: '重试',
+      archivedTaskFilterLabel: '按任务筛选',
+      archivedTaskFilterAll: '全部任务',
+      archivedTaskFilterUngrouped: '未归类',
+      archivedTaskArchivedSuffix: '已归档',
+      emptyArchivedForTask: '当前任务筛选条件下暂无已归档线程。',
+      archivedTasksSecTitle: '已归档任务',
+      archivedTasksSecLoading: '正在加载已归档任务…',
+      archivedTasksSecEmpty: '暂无已归档任务。',
+      archivedTasksSecLoadErr: '加载已归档任务失败',
+      coordTaskModalCreateTitle: '新建 Coordinator 任务',
+      coordTaskModalEditTitle: (id) => `编辑任务 ${id}`,
+      coordTaskModalLinkTitle: (id) => `为 ${id} 关联线程`,
+      coordTaskModalArchiveTitle: (id) => `归档任务 ${id}`,
+      coordThreadAssignModalTitle: (id) => `设置 ${id} 所属任务`,
+      coordTaskModalCreateConfirm: '创建任务',
+      coordTaskModalSaveConfirm: '保存修改',
+      coordTaskModalLinkConfirm: '保存关联',
+      coordTaskModalArchiveConfirm: '确认归档',
+      coordThreadAssignConfirm: '更新归属',
+      coordTaskFieldTitle: '任务标题',
+      coordTaskFieldTitlePh: '例如：实现 OAuth PKCE 登录流程',
+      coordTaskFieldIssue: '关联 Issue / PR（可选）',
+      coordTaskFieldIssuePh: '例如：#39、owner/repo#39 或 https://github.com/...',
+      coordTaskFieldIssueHint: '支持 #N、owner/repo#N、短编号或无空白的 https:// 链接。',
+      coordTaskFieldStatus: '任务状态',
+      coordTaskFieldSummary: '阶段摘要（可选）',
+      coordTaskFieldSummaryPh: '记录当前进展、阻塞原因或收口结论…',
+      coordTaskErrTitleReq: '请填写任务标题。',
+      coordTaskErrIssueInvalid:
+        'Issue 引用格式无效：仅支持 #N、owner/repo#N、短标识或无空白的 https:// 链接。',
+      coordTaskErrUnsupported:
+        '当前 Sidecar 后端版本滞后（缺少 coordinator_tasks 能力）。请在插件管理器中重开 APT 或重载 Antigravity 窗口。',
+      coordTaskErrActionFailed: '任务操作失败',
+      coordTaskLinkHint:
+        '勾选要归属到此任务的线程。已归属其他任务的线程勾选后会自动改绑到此任务；取消勾选当前已关联线程则会解绑。',
+      coordTaskLinkEmpty: '当前项目暂无可关联的线程。',
+      coordTaskLinkAlreadyIn: (id) => `当前在 ${id}`,
+      coordTaskLinkArchivedTag: '已归档',
+      coordThreadAssignLabel: '目标任务',
+      coordThreadAssignHint: '选择要绑定的目标任务，或选择解绑将线程移回「未归类」。',
+      coordThreadAssignNoTasks: '当前暂无可用活跃任务，请先创建任务或对已绑定线程执行解绑。',
+      coordTaskArchiveNotice:
+        '归档任务仅从主看板收纳至「已归档任务」，不会自动关闭线程，也不会强制删除关联线程的 Git Worktree 目录。',
+      coordTaskArchiveActiveWarn: (n) =>
+        `注意：该任务名下仍有 ${n} 条活跃线程，归档任务后这些线程将继续保持活跃。`,
+      coordTaskCreatedToast: (id) => `已创建任务 ${id}`,
+      coordTaskUpdatedToast: (id) => `已更新任务 ${id}`,
+      coordTaskCompletedToast: (id) => `已完成任务 ${id}`,
+      coordTaskCompletedActiveWarnToast: (id, n) => `已完成 ${id}（仍有 ${n} 条活跃线程）`,
+      coordTaskReopenedToast: (id) => `已重新打开任务 ${id}`,
+      coordTaskArchivedToast: (id) => `已归档任务 ${id}`,
+      coordTaskLinkedToast: (id) => `已更新 ${id} 的线程关联`,
+      coordThreadAssignedToast: (tid, taskId) =>
+        taskId ? `已将 ${tid} 关联到 ${taskId}` : `已解除 ${tid} 的任务关联`,
     },
 
     'zh-TW': {
@@ -1958,6 +2260,8 @@
       sortRecent: '依最新',
       cardRunning: '執行中',
       secThreads: '工作執行緒',
+      threadsToggleTip: '展開或收起工作執行緒',
+      threadsToggleAria: (n) => `工作執行緒 (${n})，展開或收起`,
       stRunning: '執行中',
       stConfirm: '待確認',
       stReview: '待審閱',
@@ -2075,6 +2379,10 @@
           : '目前沒有仍掛有待清理 Worktree 的已封存執行緒',
       emptyArchivedPendingWt: '目前暫無待清理的 Worktree。',
       loadingArchived: '正在載入已封存執行緒…',
+      loadMoreArchived: (remaining, batch) =>
+        `載入更多已封存（再載入 ${batch} 條，剩餘 ${remaining} 條）`,
+      loadMoreExternalCodex: (remaining, batch) =>
+        `載入更多會話（再載入 ${batch} 條，剩餘 ${remaining} 條）`,
       loadEarlierMessages: (remaining, batch) =>
         `載入更早記錄（再載入 ${batch} 條，剩餘 ${remaining} 條）`,
       emptyWt: '目前尚無獨立 Git Worktree 目錄。',
@@ -2292,6 +2600,9 @@
       updateSwitchApplyBtn: '切換渠道並更新',
       updateApplyingBtn: '更新中…',
       updateReleaseBtn: '前往 GitHub Release ↗',
+      updateReleaseNotesTitle: '更新日誌',
+      updateReleaseNotesLink: 'GitHub Release ↗',
+      updateReleasePreBadge: '先行版',
       updateDirtyWarn: (n) =>
         `偵測到本地外掛目錄存在 ${n} 處未提交修改。為防止覆寫本地改動，已停用一鍵更新（絕不執行 git reset --hard）。請先提交或清理改動後重試。`,
       updateNonGitHint:
@@ -2722,6 +3033,44 @@
         `僅顯示首尾約 ${shownMb}MB（總大小 ${totalMb}MB）`,
       extCodexRefreshDetailTip: '重新整理此外部會話的唯讀時間線',
       extCodexCopyPathBtn: '目錄',
+      extCodexLocalArchiveBadge: '僅本機封存',
+      extCodexLocalArchiveBadgeTip:
+        '對話內容唯讀；封存僅於 APT 本機可逆收納，不會修改或刪除 ~/.codex/ 原生檔案。',
+      extCodexViewActive: '活躍',
+      extCodexViewArchived: '已封存',
+      extCodexArchivedBadge: '已封存',
+      extCodexArchivedLoading: '正在載入已封存的外部 Codex 會話…',
+      extCodexArchivedEmpty: '目前專案尚無已封存的外部 Codex 會話。',
+      extCodexMissingOnDiskBadge: '原檔缺失',
+      extCodexMissingOnDiskTip:
+        '磁碟上的原始 rollout JSONL 檔案已移動或刪除，僅保留 APT 本機封存快照（可恢復移除封存標記）。',
+      extCodexArchiveBtn: '封存',
+      extCodexArchiveBtnTip: '僅於 APT 本機可逆軟封存（不會修改或刪除 ~/.codex/ 原檔案）',
+      extCodexBatchArchiveBtn: (n) => `全部封存 (${n})`,
+      extCodexBatchArchiveTip: '將目前專案的活躍外部 Codex 會話批次於 APT 本機軟封存',
+      extCodexUnarchiveBtn: '恢復',
+      extCodexUnarchiveBtnTip: '無損恢復至外部 Codex 活躍清單',
+      extCodexBatchUnarchiveBtn: (n) => `全部恢復 (${n})`,
+      extCodexBatchUnarchiveTip: '一鍵無損恢復目前專案全部已封存外部 Codex 會話',
+      extCodexArchiveModalTitleSingle: '封存外部 Codex 會話',
+      extCodexArchiveModalTitleBatch: '批次封存外部 Codex 會話',
+      extCodexArchiveModalHeadlineBatch: (n) =>
+        `確認於本機封存目前專案的 ${n} 個活躍外部 Codex 會話？`,
+      extCodexLocalArchivePill: '僅 APT 本機可逆軟封存',
+      extCodexArchiveModalNotice:
+        '此操作僅於 APT 自有本機狀態中記錄可逆封存標記，隨時可於已封存檢視中無損恢復，絕不會修改、移動或刪除 ~/.codex/ 下的原生檔案或資料庫。',
+      extCodexArchiveModalConfirmSingle: '確認本機封存',
+      extCodexArchiveModalConfirmBatch: (n) => `確認全部封存 (${n})`,
+      extCodexArchiveModalOverflow: (n) => `另有 ${n} 個外部 Codex 會話`,
+      extCodexArchiveSuccessSingleToast: '已於 APT 本機封存（未變動 ~/.codex/ 原檔案）',
+      extCodexArchiveSuccessBatchToast: (n) => `已於 APT 本機批次封存 ${n} 個外部 Codex 會話`,
+      extCodexUnarchiveSuccessSingleToast: '已無損恢復至外部 Codex 活躍清單',
+      extCodexUnarchiveSuccessBatchToast: (n) => `已無損恢復 ${n} 個外部 Codex 會話`,
+      extCodexArchiveErrToast: '封存外部 Codex 會話失敗',
+      extCodexUnarchiveErrToast: '恢復外部 Codex 會話失敗',
+      extCodexArchiveUnsupportedErr: '外部 Codex 封存需要重新載入側邊欄後端外掛（API rev 19）。',
+      extCodexMetaLocalArchiveNotice:
+        '外部原生 Codex CLI 會話唯讀預覽（本機封存不修改 ~/.codex/ 原檔案）',
       boardConflictPillLabel: '雙裝衝突',
       boardConflictPillTip: '偵測到重複安裝的 APT / project-threads 外掛副本，點擊展開說明',
       boardConflictInspectBtn: '查看詳情',
@@ -2762,6 +3111,103 @@
       migrationDismissErr: '關閉遷移提示失敗',
       migrationDismissUnsupportedErr:
         '目前 Sidecar 後端版本滯後（缺少遷移提示關閉路由）。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。',
+      boardInitErrTitle: '暫未取得專案看板狀態',
+      boardInitErrDesc: '側邊欄狀態同步逾時或暫時無法使用，背景服務可能仍在恢復連線。',
+      boardInitErrReasonLabel: (msg) => `原因：${msg}`,
+      boardInitErrFallback: '側邊欄連線逾時或回傳異常',
+      boardInitRetryBtn: '立即重試',
+      boardInitRetryingBtn: '重試中…',
+      fTaskLabel: '所屬任務（可選）',
+      fTaskUngrouped: '不關聯任務（未分組）',
+      coordTasksViewAria: '切換執行緒清單檢視',
+      coordTasksViewGrouped: '依任務分組',
+      coordTasksViewFlat: '平鋪清單',
+      coordTasksNewBtn: '+ 新增任務',
+      coordTasksNewShortBtn: '+ 任務',
+      coordTasksNewTip: '新增 Coordinator 任務以依需求聚合管理子執行緒',
+      coordTasksUngroupedTitle: '未歸類執行緒',
+      coordTasksUngroupedTip: '展開或收起未關聯任務的活躍執行緒',
+      coordTasksNoActiveForFlat:
+        '暫無活躍執行緒。可切換為「依任務分組」檢視任務或點擊上方「+ 新增」。',
+      coordTaskStatusActive: '進行中',
+      coordTaskStatusBlocked: '阻塞',
+      coordTaskStatusCompleted: '已完成',
+      coordTaskStatusArchived: '已封存',
+      coordTaskCountRunning: (n) => `${n} 執行中`,
+      coordTaskCountWaiting: (n) => `${n} 待關注`,
+      coordTaskCountActive: (n) => `${n} 活躍`,
+      coordTaskCountArchived: (n) => `${n} 已封存`,
+      coordTaskEmptyThreads: '此任務下暫無關聯的活躍執行緒。',
+      coordTaskBadgeTip: (id) => `所屬任務 ${id}（點擊定位到任務分組）`,
+      coordTaskActDispatch: '+ 派發執行緒',
+      coordTaskActDispatchTip: '直接派發一條關聯到此任務的新子執行緒',
+      coordTaskActEdit: '編輯',
+      coordTaskActLink: '關聯執行緒',
+      coordTaskActComplete: '完成',
+      coordTaskActReopen: '重新開啟',
+      coordTaskActArchive: '封存',
+      coordThreadAssignTaskBtn: '歸屬任務',
+      coordThreadAssignTaskTip: '為目前執行緒綁定、切換或解除所屬任務',
+      coordThreadTaskUnlinkOpt: '從目前任務解除綁定（設為未歸類）',
+      coordTaskArchToggleLabel: (n) => `已封存關聯執行緒 (${n})`,
+      coordTaskArchLoading: '正在載入已封存關聯執行緒…',
+      coordTaskArchEmpty: '此任務下暫無已封存關聯執行緒。',
+      coordTaskArchLoadErr: '載入已封存關聯執行緒失敗',
+      coordTaskArchRetryBtn: '重試',
+      archivedTaskFilterLabel: '依任務篩選',
+      archivedTaskFilterAll: '全部任務',
+      archivedTaskFilterUngrouped: '未歸類',
+      archivedTaskArchivedSuffix: '已封存',
+      emptyArchivedForTask: '目前任務篩選條件下暫無已封存執行緒。',
+      archivedTasksSecTitle: '已封存任務',
+      archivedTasksSecLoading: '正在載入已封存任務…',
+      archivedTasksSecEmpty: '暫無已封存任務。',
+      archivedTasksSecLoadErr: '載入已封存任務失敗',
+      coordTaskModalCreateTitle: '新增 Coordinator 任務',
+      coordTaskModalEditTitle: (id) => `編輯任務 ${id}`,
+      coordTaskModalLinkTitle: (id) => `為 ${id} 關聯執行緒`,
+      coordTaskModalArchiveTitle: (id) => `封存任務 ${id}`,
+      coordThreadAssignModalTitle: (id) => `設定 ${id} 所屬任務`,
+      coordTaskModalCreateConfirm: '建立任務',
+      coordTaskModalSaveConfirm: '儲存修改',
+      coordTaskModalLinkConfirm: '儲存關聯',
+      coordTaskModalArchiveConfirm: '確認封存',
+      coordThreadAssignConfirm: '更新歸屬',
+      coordTaskFieldTitle: '任務標題',
+      coordTaskFieldTitlePh: '例如：實作 OAuth PKCE 登入流程',
+      coordTaskFieldIssue: '關聯 Issue / PR（可選）',
+      coordTaskFieldIssuePh: '例如：#39、owner/repo#39 或 https://github.com/...',
+      coordTaskFieldIssueHint: '支援 #N、owner/repo#N、短編號或無空白的 https:// 連結。',
+      coordTaskFieldStatus: '任務狀態',
+      coordTaskFieldSummary: '階段摘要（可選）',
+      coordTaskFieldSummaryPh: '記錄目前進展、阻塞原因或收口結論…',
+      coordTaskErrTitleReq: '請填寫任務標題。',
+      coordTaskErrIssueInvalid:
+        'Issue 引用格式無效：僅支援 #N、owner/repo#N、短識別或無空白的 https:// 連結。',
+      coordTaskErrUnsupported:
+        '目前 Sidecar 後端版本滯後（缺少 coordinator_tasks 能力）。請在外掛管理器中重開 APT 或重新載入 Antigravity 視窗。',
+      coordTaskErrActionFailed: '任務操作失敗',
+      coordTaskLinkHint:
+        '勾選要歸屬到此任務的執行緒。已歸屬其他任務的執行緒勾選後會自動改綁到此任務；取消勾選目前已關聯執行緒則會解除綁定。',
+      coordTaskLinkEmpty: '目前專案暫無可關聯的執行緒。',
+      coordTaskLinkAlreadyIn: (id) => `目前在 ${id}`,
+      coordTaskLinkArchivedTag: '已封存',
+      coordThreadAssignLabel: '目標任務',
+      coordThreadAssignHint: '選擇要綁定的目標任務，或選擇解除綁定將執行緒移回「未歸類」。',
+      coordThreadAssignNoTasks: '目前暫無可用活躍任務，請先建立任務或對已綁定執行緒執行解除綁定。',
+      coordTaskArchiveNotice:
+        '封存任務僅從主看板收納至「已封存任務」，不會自動關閉執行緒，也不會強制刪除關聯執行緒的 Git Worktree 目錄。',
+      coordTaskArchiveActiveWarn: (n) =>
+        `注意：此任務名下仍有 ${n} 條活躍執行緒，封存任務後這些執行緒將繼續保持活躍。`,
+      coordTaskCreatedToast: (id) => `已建立任務 ${id}`,
+      coordTaskUpdatedToast: (id) => `已更新任務 ${id}`,
+      coordTaskCompletedToast: (id) => `已完成任務 ${id}`,
+      coordTaskCompletedActiveWarnToast: (id, n) => `已完成 ${id}（仍有 ${n} 條活躍執行緒）`,
+      coordTaskReopenedToast: (id) => `已重新開啟任務 ${id}`,
+      coordTaskArchivedToast: (id) => `已封存任務 ${id}`,
+      coordTaskLinkedToast: (id) => `已更新 ${id} 的執行緒關聯`,
+      coordThreadAssignedToast: (tid, taskId) =>
+        taskId ? `已將 ${tid} 關聯到 ${taskId}` : `已解除 ${tid} 的任務關聯`,
     },
   };
 
@@ -2809,7 +3255,83 @@
   let currentTab = 'threads';
   let sortMode = 'priority'; // 'priority' | 'recent'
   let archivedFilterMode = 'all'; // 'all' | 'pending_worktree'
+  const THREADS_SECTION_COLLAPSED_STORAGE_KEY = 'apt.threadsSectionCollapsed';
+  function getSafeLocalStorage() {
+    try {
+      const s =
+        typeof localStorage !== 'undefined'
+          ? localStorage
+          : typeof window !== 'undefined' && window && window.localStorage
+            ? window.localStorage
+            : null;
+      return s && typeof s.getItem === 'function' && typeof s.setItem === 'function' ? s : null;
+    } catch {
+      return null;
+    }
+  }
+  function readThreadsSectionCollapsedPref() {
+    try {
+      const storage = getSafeLocalStorage();
+      if (!storage) return false;
+      const raw = storage.getItem(THREADS_SECTION_COLLAPSED_STORAGE_KEY);
+      return raw === '1' || raw === 'true';
+    } catch {
+      return false;
+    }
+  }
+  function writeThreadsSectionCollapsedPref(collapsed) {
+    try {
+      const storage = getSafeLocalStorage();
+      if (!storage) return false;
+      storage.setItem(THREADS_SECTION_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+      return true;
+    } catch {
+      return false;
+    }
+  }
   let tasksCardCollapsed = true; // Compact 1-line summary bar by default (like Swarm o2-prog)
+  let threadsSectionCollapsed = readThreadsSectionCollapsedPref();
+  const BOARD_GROUP_MODE_STORAGE_KEY = 'apt.boardGroupMode';
+  function readBoardGroupModePref() {
+    try {
+      const storage = getSafeLocalStorage();
+      if (!storage) return 'grouped';
+      const raw = storage.getItem(BOARD_GROUP_MODE_STORAGE_KEY);
+      return raw === 'flat' ? 'flat' : 'grouped';
+    } catch {
+      return 'grouped';
+    }
+  }
+  function writeBoardGroupModePref(mode) {
+    try {
+      const storage = getSafeLocalStorage();
+      if (!storage) return false;
+      storage.setItem(BOARD_GROUP_MODE_STORAGE_KEY, mode === 'flat' ? 'flat' : 'grouped');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let boardGroupMode = readBoardGroupModePref(); // 'grouped' | 'flat'
+  const collapsedTaskIds = new Set();
+  const expandedArchivedTaskThreadIds = new Set();
+  let ungroupedTasksCollapsed = false;
+  let archivedTaskFilter = 'all'; // 'all' | 'ungrouped' | <taskKey>
+  let archivedTasksSectionExpanded = false;
+  let archivedTasksListLoading = false;
+  let archivedTasksListLoaded = false;
+  let archivedTasksListError = '';
+  let archivedTasksListScopeKey = '';
+  let archivedTasksListDigest = '';
+  let archivedTasksListErrorScope = '';
+  let archivedTasksListErrorStamp = '';
+  let cachedAllTasks = [];
+  const cachedTaskDetailByKey = new Map();
+  let taskMutationToken = 0;
+  const taskBusyKeys = new Set();
+  let lastDispatchTaskSelectKey = '';
+  let lastArchivedTaskFilterSelectKey = '';
+  let archivedTasksInFlightPromise = null;
   let decisionsPanelCollapsed = false;
   const pendingDecisionIds = new Set();
   const expandedCustomDecisionIds = new Set();
@@ -2819,6 +3341,11 @@
   let deferredDecisionsList = null;
   const threadOpenState = new Map(); // threadId -> boolean
   let lastBoardKey = '';
+  let lastBoardHeaderKey = '';
+  let lastOverviewTopRenderKey = '';
+  let lastThreadsCardsRenderKey = '';
+  let threadsCardsDirty = false;
+  let threadsCardsRenderedExpanded = false;
   let lastSnap = null;
   let cachedThreads = [];
   let cachedArchivedThreads = [];
@@ -2826,6 +3353,7 @@
   let cachedArchivedDigest = '';
   let cachedArchivedLoaded = false;
   let archivedLoadInFlight = false;
+  let archivedVisibleLimit = ARCHIVED_PAGE_SIZE;
   let lastArchivedRenderKey = '';
   let lastLibWtRenderKey = '';
   let cachedDecisions = [];
@@ -2833,6 +3361,12 @@
   let boardRefreshInFlight = false;
   let boardRefreshQueuedForce = false;
   let lastBoardRefreshAt = 0;
+  let boardInitErrorActive = false;
+  let boardInitErrorMessage = '';
+  let lastRelTimeRefreshAt = 0;
+  let liveDurationTimer = null;
+  let dispatchModelSelectDirty = true;
+  let lastDispatchModelSelectKey = '';
 
   let openThreadId = '';
   let openThreadObj = null;
@@ -2959,9 +3493,30 @@
   let externalCodexScopeKey = '';
   let externalCodexReqSeq = 0;
   let externalCodexAbortController = null;
+  let externalCodexVisibleLimit = EXTERNAL_CODEX_PAGE_SIZE;
+  let externalCodexRefreshLastAt = 0;
+  let externalCodexInFlightPromise = null;
+  let externalCodexInFlightForce = false;
+  let externalCodexInFlightIncludeArchived = false;
+  let externalCodexInFlightScopeKey = '';
+  let externalCodexInFlightEpoch = -1;
+  let externalCodexView = 'active'; // 'active' | 'archived'
+  let externalCodexArchivedSessions = [];
+  let externalCodexArchivedLoaded = false;
+  let externalCodexArchivedLoading = false;
+  let externalCodexArchivedError = '';
+  let externalCodexActiveCount = 0;
+  let externalCodexArchivedCount = 0;
+  let externalCodexArchivedVisibleLimit = EXTERNAL_CODEX_PAGE_SIZE;
+  let externalCodexArchiveMutationInFlight = false;
+  let externalCodexMutationToken = 0;
+  const externalCodexBusySessionIds = new Set();
   let lastExternalCodexRenderKey = '';
+  let lastExternalCodexHeaderKey = '';
+  let lastExternalCodexListKey = '';
   let openExternalCodexSessionId = '';
   let openExternalCodexSessionObj = null;
+  let openExternalCodexStamp = '';
   let openExternalCodexReqSeq = 0;
   let openExternalCodexAbortController = null;
 
@@ -2993,6 +3548,8 @@
   const elSetReviewTier = document.getElementById('set-review-tier');
   const elFModel = document.getElementById('f-model');
   const elFTier = document.getElementById('f-tier');
+  const elFTaskField = document.getElementById('f-task-field');
+  const elFTask = document.getElementById('f-task');
   const elFBranchField = document.getElementById('f-branch-field');
   const elFModeSeg = document.getElementById('f-mode-seg');
   const elBtnModeWorktree = document.getElementById('btn-mode-worktree');
@@ -3143,7 +3700,25 @@
     (typeof document.querySelector === 'function' && document.querySelector('.composer-wrap')) ||
     document.getElementById('composer-wrap');
   const elExtReadonlyFooter = document.getElementById('ext-readonly-footer');
+  const elBtnExtArchiveCur = document.getElementById('btn-ext-archive-cur');
   const elBtnExtDetailRefresh = document.getElementById('btn-ext-detail-refresh');
+  const elArchivedTaskFilterWrap = document.getElementById('archived-task-filter-wrap');
+  const elArchivedTaskFilter = document.getElementById('archived-task-filter');
+  const elArchivedTasksSection = document.getElementById('archived-tasks-section');
+  const elModalTaskBox = document.getElementById('coord-tasks-modal-box');
+  const elModalTaskForm = document.getElementById('coord-tasks-modal-form');
+  const elModalTaskTitleInput = document.getElementById('coord-tasks-modal-title-input');
+  const elModalTaskIssueInput = document.getElementById('coord-tasks-modal-issue-input');
+  const elModalTaskIssueHint = document.getElementById('coord-tasks-modal-issue-hint');
+  const elModalTaskStatusWrap = document.getElementById('coord-tasks-modal-status-wrap');
+  const elModalTaskStatus = document.getElementById('coord-tasks-modal-status');
+  const elModalTaskSummaryInput = document.getElementById('coord-tasks-modal-summary-input');
+  const elModalTaskLinkBox = document.getElementById('coord-tasks-modal-link-box');
+  const elModalTaskLinkHint = document.getElementById('coord-tasks-modal-link-hint');
+  const elModalTaskAssignWrap = document.getElementById('coord-tasks-modal-assign-wrap');
+  const elModalTaskAssignSelect = document.getElementById('coord-tasks-modal-assign-select');
+  const elModalTaskLinkList = document.getElementById('coord-tasks-modal-link-list');
+  const elModalTaskArchiveInfo = document.getElementById('coord-tasks-modal-archive-info');
 
   const esc = (s) =>
     String(s || '').replace(
@@ -3300,10 +3875,27 @@
     workspace = cleanNext;
     scopeEpoch += 1;
     lastSnapScopeEpoch = -1;
+    if (typeof clearBoardInitErrorCard === 'function') clearBoardInitErrorCard();
     if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
     hostProjectId = '';
     manualPopoutConvId = '';
     lastBoardKey = '';
+    if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
+    if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = false;
+    if (typeof threadsCardsRenderedExpanded !== 'undefined') {
+      threadsCardsRenderedExpanded = false;
+    }
+    if (typeof dispatchModelSelectDirty !== 'undefined') dispatchModelSelectDirty = true;
+    if (typeof lastDispatchModelSelectKey !== 'undefined') lastDispatchModelSelectKey = '';
+    if (typeof archivedVisibleLimit !== 'undefined') {
+      archivedVisibleLimit = typeof ARCHIVED_PAGE_SIZE === 'number' ? ARCHIVED_PAGE_SIZE : 40;
+    }
+    if (typeof renderArchivedPane === 'function') {
+      renderArchivedPane._visLimit = typeof ARCHIVED_PAGE_SIZE === 'number' ? ARCHIVED_PAGE_SIZE : 40;
+      renderArchivedPane._renderKey = '';
+    }
     if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
     if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
     lastHasGitRepo = null;
@@ -3336,6 +3928,9 @@
     }
     if (typeof resetExternalCodexState === 'function') {
       resetExternalCodexState({ closePreview: false });
+    }
+    if (typeof resetTasksUiState === 'function') {
+      resetTasksUiState();
     }
     if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
       closePtModal(true);
@@ -3387,6 +3982,9 @@
         }
         if (typeof resetExternalCodexState === 'function') {
           resetExternalCodexState({ closePreview: false });
+        }
+        if (typeof resetTasksUiState === 'function') {
+          resetTasksUiState();
         }
         if (activeModalCtx && activeModalCtx.mode !== 'plugin_update') {
           closePtModal(true);
@@ -3727,12 +4325,36 @@
       const goalTitleEl = document.getElementById('goal-title');
       goalTitleEl.textContent = t.defaultProjTitle;
       goalTitleEl.title = '';
+      if (
+        typeof boardInitErrorActive !== 'undefined' &&
+        boardInitErrorActive &&
+        typeof renderBoardInitErrorCard === 'function'
+      ) {
+        renderBoardInitErrorCard(
+          typeof boardInitErrorMessage !== 'undefined' ? boardInitErrorMessage : '',
+        );
+      }
     }
 
     document.getElementById('lbl-drawer-title').textContent = t.drawerTitle;
     document.getElementById('btn-close-drawer').title = t.closeTip;
     document.getElementById('lbl-f-title').textContent = t.fTitle;
     document.getElementById('f-title').placeholder = t.fTitlePh;
+    const lblFTask = document.getElementById('lbl-f-task');
+    if (lblFTask) lblFTask.textContent = t.fTaskLabel;
+    if (typeof syncDispatchTaskSelect === 'function') {
+      syncDispatchTaskSelect({ onlyIfChanged: true });
+    }
+    const lblArchTaskFilter = document.getElementById('lbl-archived-task-filter');
+    if (lblArchTaskFilter) lblArchTaskFilter.textContent = t.archivedTaskFilterLabel;
+    const lblArchTasksSec = document.getElementById('lbl-coord-tasks-arch-sec');
+    if (lblArchTasksSec) lblArchTasksSec.textContent = t.archivedTasksSecTitle;
+    if (typeof syncArchivedTaskFilterSelect === 'function') {
+      syncArchivedTaskFilterSelect();
+    }
+    if (typeof renderArchivedTasksSection === 'function') {
+      renderArchivedTasksSection(lastSnap);
+    }
     const lblFMode = document.getElementById('lbl-f-mode');
     if (lblFMode) lblFMode.textContent = t.fMode;
     const lblFEngine = document.getElementById('lbl-f-engine');
@@ -3790,13 +4412,39 @@
 
     updateCoordinatorControls();
     syncSendButtonState();
-    populateDispatchModelSelect();
+    if (typeof isDispatchDrawerOpen === 'function' ? isDispatchDrawerOpen() : false) {
+      populateDispatchModelSelect({ onlyIfChanged: true });
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect();
+      }
+    } else if (typeof dispatchModelSelectDirty !== 'undefined') {
+      dispatchModelSelectDirty = true;
+    }
     if (settingsScreenOpen && elSettingsScreen) {
       renderSettingsScreen(false);
       renderUpdateCard();
     }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'plugin_update' &&
+      !activeModalCtx.busy &&
+      typeof renderPluginUpdateModalContent === 'function'
+    ) {
+      renderPluginUpdateModalContent();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx &&
+      !activeModalCtx.busy &&
+      typeof isCoordTaskModalMode === 'function' &&
+      isCoordTaskModalMode(activeModalCtx.mode) &&
+      typeof syncCoordTaskModalLocale === 'function'
+    ) {
+      syncCoordTaskModalLocale();
+    }
 
     if (changed) {
+      if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
       if (lastSnap) renderBoard(lastSnap);
       if (
         typeof openExternalCodexSessionObj !== 'undefined' &&
@@ -4087,8 +4735,8 @@
     const useSettingsTarget = Boolean(settingsScreenOpen && elSettingsToast);
     const useThreadTarget = Boolean(
       !useSettingsTarget &&
-        typeof openThreadId !== 'undefined' &&
-        openThreadId &&
+        ((typeof openThreadId !== 'undefined' && openThreadId) ||
+          (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) &&
         typeof elThreadToast !== 'undefined' &&
         elThreadToast &&
         typeof threadToastState !== 'undefined' &&
@@ -4245,6 +4893,21 @@
         : t.batchArchiveModalConfirm(cnt);
       return;
     }
+    if (activeModalCtx.mode === 'external_codex_archive') {
+      elModalConfirm.className = 'btn-solid';
+      const cnt = Array.isArray(activeModalCtx.sessionIds) ? activeModalCtx.sessionIds.length : 0;
+      if (activeModalCtx.busy) {
+        elModalConfirm.textContent = t.modalWorking;
+      } else if (activeModalCtx.isBatch || cnt > 1) {
+        elModalConfirm.textContent =
+          typeof t.extCodexArchiveModalConfirmBatch === 'function'
+            ? t.extCodexArchiveModalConfirmBatch(cnt)
+            : `Archive All (${cnt})`;
+      } else {
+        elModalConfirm.textContent = t.extCodexArchiveModalConfirmSingle || 'Archive Locally';
+      }
+      return;
+    }
     if (activeModalCtx.mode === 'split_legacy_topic') {
       elModalConfirm.className = 'btn-solid';
       elModalConfirm.textContent = activeModalCtx.busy ? t.modalWorking : t.memModalLegacySplitConfirm;
@@ -4260,6 +4923,41 @@
       elModalConfirm.textContent = activeModalCtx.busy
         ? t.codexInstallWorking
         : t.codexInstallModalConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_task_create') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalCreateConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_task_edit') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalSaveConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_task_link') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalLinkConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_thread_assign_task') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordThreadAssignConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'coord_task_archive') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.coordTaskModalArchiveConfirm;
       return;
     }
     const isForce = !elModalForceRow.hidden && elModalForceWt.checked;
@@ -4293,8 +4991,124 @@
       elModalBatchList.hidden = true;
       elModalBatchList.innerHTML = '';
     }
+    const modalRelBox =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-modal-release-notes')
+        : null;
+    if (modalRelBox) {
+      modalRelBox.hidden = true;
+      const modalRelBody = document.getElementById('pt-modal-release-notes-body');
+      const modalRelCommits = document.getElementById('pt-modal-commits-list');
+      const modalRelTag = document.getElementById('pt-modal-release-notes-tag');
+      const modalRelPre = document.getElementById('pt-modal-release-notes-pre');
+      const modalRelLink = document.getElementById('pt-modal-release-notes-link');
+      if (modalRelBody) modalRelBody.innerHTML = '';
+      if (modalRelCommits) {
+        modalRelCommits.hidden = true;
+        modalRelCommits.innerHTML = '';
+      }
+      if (modalRelTag) {
+        modalRelTag.hidden = true;
+        modalRelTag.textContent = '';
+      }
+      if (modalRelPre) modalRelPre.hidden = true;
+      if (modalRelLink) {
+        modalRelLink.hidden = true;
+        modalRelLink.removeAttribute?.('href');
+        modalRelLink.href = '';
+      }
+    }
     if (typeof elModalCodexCopyRow !== 'undefined' && elModalCodexCopyRow) {
       elModalCodexCopyRow.hidden = true;
+    }
+    const getModalNode = (ref, id) =>
+      ref !== undefined
+        ? ref
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById(id)
+          : null;
+    const taskBox = getModalNode(
+      typeof elModalTaskBox !== 'undefined' ? elModalTaskBox : undefined,
+      'coord-tasks-modal-box',
+    );
+    if (taskBox) taskBox.hidden = true;
+    const taskForm = getModalNode(
+      typeof elModalTaskForm !== 'undefined' ? elModalTaskForm : undefined,
+      'coord-tasks-modal-form',
+    );
+    if (taskForm) taskForm.hidden = true;
+    const taskTitleIn = getModalNode(
+      typeof elModalTaskTitleInput !== 'undefined' ? elModalTaskTitleInput : undefined,
+      'coord-tasks-modal-title-input',
+    );
+    if (taskTitleIn) {
+      taskTitleIn.value = '';
+      taskTitleIn.disabled = false;
+    }
+    const taskIssueIn = getModalNode(
+      typeof elModalTaskIssueInput !== 'undefined' ? elModalTaskIssueInput : undefined,
+      'coord-tasks-modal-issue-input',
+    );
+    if (taskIssueIn) {
+      taskIssueIn.value = '';
+      taskIssueIn.disabled = false;
+    }
+    const taskStatusWrap = getModalNode(
+      typeof elModalTaskStatusWrap !== 'undefined' ? elModalTaskStatusWrap : undefined,
+      'coord-tasks-modal-status-wrap',
+    );
+    if (taskStatusWrap) taskStatusWrap.hidden = true;
+    const taskStatusSel = getModalNode(
+      typeof elModalTaskStatus !== 'undefined' ? elModalTaskStatus : undefined,
+      'coord-tasks-modal-status',
+    );
+    if (taskStatusSel) {
+      taskStatusSel.value = 'active';
+      taskStatusSel.disabled = false;
+    }
+    const taskSummaryIn = getModalNode(
+      typeof elModalTaskSummaryInput !== 'undefined' ? elModalTaskSummaryInput : undefined,
+      'coord-tasks-modal-summary-input',
+    );
+    if (taskSummaryIn) {
+      taskSummaryIn.value = '';
+      taskSummaryIn.disabled = false;
+    }
+    const taskLinkBox = getModalNode(
+      typeof elModalTaskLinkBox !== 'undefined' ? elModalTaskLinkBox : undefined,
+      'coord-tasks-modal-link-box',
+    );
+    if (taskLinkBox) taskLinkBox.hidden = true;
+    const taskLinkHint = getModalNode(
+      typeof elModalTaskLinkHint !== 'undefined' ? elModalTaskLinkHint : undefined,
+      'coord-tasks-modal-link-hint',
+    );
+    if (taskLinkHint) taskLinkHint.textContent = '';
+    const taskAssignWrap = getModalNode(
+      typeof elModalTaskAssignWrap !== 'undefined' ? elModalTaskAssignWrap : undefined,
+      'coord-tasks-modal-assign-wrap',
+    );
+    if (taskAssignWrap) taskAssignWrap.hidden = true;
+    const taskAssignSel = getModalNode(
+      typeof elModalTaskAssignSelect !== 'undefined' ? elModalTaskAssignSelect : undefined,
+      'coord-tasks-modal-assign-select',
+    );
+    if (taskAssignSel) {
+      taskAssignSel.innerHTML = '';
+      taskAssignSel.disabled = false;
+    }
+    const taskLinkList = getModalNode(
+      typeof elModalTaskLinkList !== 'undefined' ? elModalTaskLinkList : undefined,
+      'coord-tasks-modal-link-list',
+    );
+    if (taskLinkList) taskLinkList.innerHTML = '';
+    const taskArchInfo = getModalNode(
+      typeof elModalTaskArchiveInfo !== 'undefined' ? elModalTaskArchiveInfo : undefined,
+      'coord-tasks-modal-archive-info',
+    );
+    if (taskArchInfo) {
+      taskArchInfo.hidden = true;
+      taskArchInfo.textContent = '';
     }
   }
 
@@ -4905,6 +5719,531 @@
     return res;
   }
 
+  function renderExternalCodexBatchModalListHtml(sessions = []) {
+    const t = L();
+    const list = Array.isArray(sessions) ? sessions : [];
+    const maxPreview = 80;
+    const shown = list.slice(0, maxPreview);
+    const overflow = Math.max(0, list.length - shown.length);
+    const rows = shown
+      .map((s) => {
+        const sid = String(s?.sessionId || '').trim();
+        const shortSid = sid ? sid.slice(0, 8) : '';
+        const title = String(s?.title || shortSid || 'Codex').trim();
+        const branchName = String(s?.branch || '').trim();
+        const originLabel =
+          String(s?.matchedVia || '') === 'worktree'
+            ? t.extCodexOriginWorktree
+            : t.extCodexOriginRepo;
+        return `
+          <div class="pt-batch-item" data-ext-sid="${esc(sid)}">
+            <div class="pt-batch-item-top">
+              ${shortSid ? `<span class="pt-batch-item-tid mono">${esc(shortSid)}</span>` : ''}
+              <span class="pt-batch-item-title" title="${esc(title)}">${esc(title)}</span>
+            </div>
+            <div class="pt-batch-item-meta">
+              ${branchName ? `<span class="branch-pill">${ICONS.branch} <span>${esc(branchName)}</span></span>` : ''}
+              <span class="wt-pill">${esc(originLabel)}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+    if (!overflow) return rows;
+    const moreText =
+      typeof t.extCodexArchiveModalOverflow === 'function'
+        ? t.extCodexArchiveModalOverflow(overflow)
+        : `+${overflow} more`;
+    return `${rows}<div class="pt-batch-item"><div class="pt-batch-item-top"><span class="pt-batch-item-title">${esc(moreText)}</span></div></div>`;
+  }
+
+  function collectSafeExternalCodexEntries(rawList = [], { checkBusy = true } = {}) {
+    const sidRe =
+      typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+        ? SAFE_CODEX_SESSION_ID_RE
+        : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+    const entries = [];
+    const seen = new Set();
+    for (const item of Array.isArray(rawList) ? rawList : []) {
+      const obj = typeof item === 'string' ? { sessionId: item } : item;
+      const sid = String(obj?.sessionId || '').trim();
+      if (!sidRe.test(sid)) continue;
+      const lower = sid.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      if (
+        checkBusy &&
+        typeof externalCodexBusySessionIds !== 'undefined' &&
+        externalCodexBusySessionIds.has(lower)
+      ) {
+        return { blocked: true, entries: [] };
+      }
+      entries.push({ ...obj, sessionId: sid });
+    }
+    return { blocked: false, entries };
+  }
+
+  function mergeUniqueExternalSessions(primary = [], secondary = []) {
+    const mergedMap = new Map();
+    for (const s of [...primary, ...secondary]) {
+      const k = String(s?.sessionId || '').trim().toLowerCase();
+      if (k && !mergedMap.has(k)) mergedMap.set(k, s);
+    }
+    return [...mergedMap.values()];
+  }
+
+  function syncExternalCodexViewAfterMutation({ lowerSet, archived, archivedAt = '' }) {
+    if (
+      typeof openExternalCodexSessionId !== 'undefined' &&
+      openExternalCodexSessionId &&
+      lowerSet.has(openExternalCodexSessionId.toLowerCase()) &&
+      typeof openExternalCodexSessionObj !== 'undefined' &&
+      openExternalCodexSessionObj &&
+      typeof renderExternalCodexHeader === 'function'
+    ) {
+      renderExternalCodexHeader({
+        ...openExternalCodexSessionObj,
+        archived: Boolean(archived),
+        archivedAt: archived ? String(archivedAt || '') : '',
+      });
+    }
+    lastExternalCodexRenderKey = '';
+    if (typeof lastExternalCodexHeaderKey !== 'undefined') lastExternalCodexHeaderKey = '';
+    if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
+    if (typeof renderExternalCodexSection === 'function') {
+      renderExternalCodexSection(lastSnap);
+    }
+  }
+
+  function openExternalCodexArchiveModal({
+    sessions = [],
+    isBatch = false,
+    triggerBtn = null,
+    onDone = null,
+  } = {}) {
+    const t = L();
+    if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
+      flashToast(t.extCodexArchiveUnsupportedErr, 'warn', 4200);
+      return false;
+    }
+    if (
+      (typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+        externalCodexArchiveMutationInFlight) ||
+      activeModalCtx?.busy
+    ) {
+      return false;
+    }
+    const collected = collectSafeExternalCodexEntries(sessions, { checkBusy: true });
+    if (collected.blocked || !collected.entries.length) return false;
+    const validSessions = collected.entries;
+
+    const batchMode = Boolean(isBatch || validSessions.length > 1);
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'external_codex_archive',
+      sessionIds: validSessions.map((s) => s.sessionId),
+      sessions: validSessions,
+      isBatch: batchMode,
+      triggerBtn,
+      busy: false,
+      onDone,
+    };
+
+    elModalTitle.textContent = batchMode
+      ? t.extCodexArchiveModalTitleBatch
+      : t.extCodexArchiveModalTitleSingle;
+    elModalClose.title = t.closeTip;
+    elModalCancel.textContent = t.fCancel;
+
+    if (batchMode) {
+      elModalThread.textContent =
+        typeof t.extCodexArchiveModalHeadlineBatch === 'function'
+          ? t.extCodexArchiveModalHeadlineBatch(validSessions.length)
+          : `Archive ${validSessions.length} external Codex sessions locally?`;
+      const pills = [
+        `<span class="wt-pill">${esc(t.extCodexLocalArchivePill)}</span>`,
+        `<span class="tid-pill tabular">${esc(String(validSessions.length))}</span>`,
+      ];
+      elModalWtInfo.innerHTML = pills.join('');
+      if (elModalBatchList) {
+        elModalBatchList.innerHTML = renderExternalCodexBatchModalListHtml(validSessions);
+        elModalBatchList.hidden = false;
+      }
+    } else {
+      const only = validSessions[0];
+      const shortSid = only.sessionId.slice(0, 8);
+      const titleStr = String(only.title || shortSid || 'Codex').trim();
+      elModalThread.textContent = `[${shortSid}] ${titleStr}`;
+      const pills = [`<span class="wt-pill">${esc(t.extCodexLocalArchivePill)}</span>`];
+      if (only.branch) {
+        pills.push(`<span class="branch-pill">${ICONS.branch} <span>${esc(only.branch)}</span></span>`);
+      }
+      const originLabel =
+        String(only.matchedVia || '') === 'worktree'
+          ? t.extCodexOriginWorktree
+          : t.extCodexOriginRepo;
+      pills.push(`<span class="tid-pill">${esc(originLabel)}</span>`);
+      elModalWtInfo.innerHTML = pills.join('');
+    }
+
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.extCodexArchiveModalNotice;
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+
+    syncModalConfirmButton();
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+    return true;
+  }
+
+  function applyExternalCodexArchiveLocalState(archivedIds = [], res = null) {
+    const idList = Array.isArray(archivedIds) ? archivedIds : [];
+    const lowerSet = new Set(
+      idList.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean),
+    );
+    if (!lowerSet.size) return;
+
+    const archivedAtIso = String(res?.archivedAt || new Date().toISOString());
+    const movedSessions = [];
+    const nextActive = [];
+    for (const sess of Array.isArray(externalCodexSessions) ? externalCodexSessions : []) {
+      const sidLower = String(sess?.sessionId || '').trim().toLowerCase();
+      if (sidLower && lowerSet.has(sidLower)) {
+        movedSessions.push({
+          ...sess,
+          archived: true,
+          archivedAt: archivedAtIso,
+        });
+      } else {
+        nextActive.push(sess);
+      }
+    }
+    externalCodexSessions = nextActive;
+    if (typeof externalCodexActiveCount === 'number') {
+      externalCodexActiveCount = nextActive.length;
+    }
+    if (typeof externalCodexArchivedCount === 'number') {
+      if (res && Number.isFinite(Number(res.archivedCount))) {
+        externalCodexArchivedCount = Math.max(0, Number(res.archivedCount));
+      } else {
+        externalCodexArchivedCount = Math.max(
+          movedSessions.length,
+          externalCodexArchivedCount + movedSessions.length,
+        );
+      }
+    }
+
+    if (
+      typeof externalCodexArchivedLoaded !== 'undefined' &&
+      externalCodexArchivedLoaded &&
+      movedSessions.length
+    ) {
+      const existingArch = Array.isArray(externalCodexArchivedSessions)
+        ? externalCodexArchivedSessions
+        : [];
+      externalCodexArchivedSessions = mergeUniqueExternalSessions(movedSessions, existingArch);
+    }
+
+    syncExternalCodexViewAfterMutation({
+      lowerSet,
+      archived: true,
+      archivedAt: archivedAtIso,
+    });
+  }
+
+  function applyExternalCodexUnarchiveLocalState(unarchivedIds = [], res = null) {
+    const idList = Array.isArray(unarchivedIds) ? unarchivedIds : [];
+    const lowerSet = new Set(
+      idList.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean),
+    );
+    if (!lowerSet.size) return;
+
+    const restoredForActive = [];
+    const nextArchived = [];
+    const prevArchivedList =
+      typeof externalCodexArchivedSessions !== 'undefined' &&
+      Array.isArray(externalCodexArchivedSessions)
+        ? externalCodexArchivedSessions
+        : [];
+    for (const sess of prevArchivedList) {
+      const sidLower = String(sess?.sessionId || '').trim().toLowerCase();
+      if (sidLower && lowerSet.has(sidLower)) {
+        if (!sess.missingOnDisk) {
+          restoredForActive.push({
+            ...sess,
+            archived: false,
+            archivedAt: '',
+          });
+        }
+      } else {
+        nextArchived.push(sess);
+      }
+    }
+    if (typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded) {
+      externalCodexArchivedSessions = nextArchived;
+    }
+
+    if (
+      !restoredForActive.length &&
+      typeof openExternalCodexSessionId !== 'undefined' &&
+      openExternalCodexSessionId &&
+      lowerSet.has(openExternalCodexSessionId.toLowerCase()) &&
+      typeof openExternalCodexSessionObj !== 'undefined' &&
+      openExternalCodexSessionObj &&
+      !openExternalCodexSessionObj.missingOnDisk
+    ) {
+      restoredForActive.push({
+        ...openExternalCodexSessionObj,
+        archived: false,
+        archivedAt: '',
+      });
+    }
+
+    if (restoredForActive.length && externalCodexLoaded) {
+      externalCodexSessions = mergeUniqueExternalSessions(
+        restoredForActive,
+        Array.isArray(externalCodexSessions) ? externalCodexSessions : [],
+      ).sort((a, b) => {
+        const tb = Date.parse(b?.updatedAt || b?.createdAt || '') || 0;
+        const ta = Date.parse(a?.updatedAt || a?.createdAt || '') || 0;
+        if (tb !== ta) return tb - ta;
+        return String(b?.sessionId || '').localeCompare(String(a?.sessionId || ''));
+      });
+      if (typeof externalCodexActiveCount === 'number') {
+        externalCodexActiveCount = externalCodexSessions.length;
+      }
+    }
+
+    if (typeof externalCodexArchivedCount === 'number') {
+      if (res && Number.isFinite(Number(res.archivedCount))) {
+        externalCodexArchivedCount = Math.max(0, Number(res.archivedCount));
+      } else if (typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded) {
+        externalCodexArchivedCount = nextArchived.length;
+      } else {
+        externalCodexArchivedCount = Math.max(0, externalCodexArchivedCount - lowerSet.size);
+      }
+    }
+
+    syncExternalCodexViewAfterMutation({ lowerSet, archived: false });
+  }
+
+  async function submitExternalCodexArchiveModal(ctx) {
+    const t = L();
+    if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
+      throw new Error(t.extCodexArchiveUnsupportedErr);
+    }
+    const ids = Array.isArray(ctx?.sessionIds) ? ctx.sessionIds.filter(Boolean) : [];
+    if (!ids.length) {
+      if (activeModalCtx === ctx) closePtModal(true);
+      return null;
+    }
+    if (
+      typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+      externalCodexArchiveMutationInFlight
+    ) {
+      return null;
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken =
+      typeof externalCodexMutationToken === 'number'
+        ? externalCodexMutationToken
+        : 0;
+    if (typeof externalCodexArchiveMutationInFlight !== 'undefined') {
+      externalCodexArchiveMutationInFlight = true;
+    }
+    const addedLower = [];
+    if (typeof externalCodexBusySessionIds !== 'undefined') {
+      for (const id of ids) {
+        const lower = String(id || '').trim().toLowerCase();
+        if (lower && !externalCodexBusySessionIds.has(lower)) {
+          externalCodexBusySessionIds.add(lower);
+          addedLower.push(lower);
+        }
+      }
+    }
+
+    try {
+      await syncHostConversationScope();
+      const curEpochAfterSync = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (reqEpoch !== curEpochAfterSync || activeModalCtx !== ctx) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+
+      const body = !ctx.isBatch && ids.length === 1 ? { sessionId: ids[0] } : { sessionIds: ids };
+      const res = await postApi(
+        '/api/external_codex_archive',
+        '',
+        buildScopePayload(body, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+
+      const curEpochAfterPost = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (reqEpoch !== curEpochAfterPost) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+      if (!res || !res.ok || res.action !== 'external_codex_archive') {
+        throw new Error(res?.error || L().extCodexArchiveErrToast);
+      }
+
+      if (activeModalCtx === ctx) closePtModal(true);
+      const effectiveIds =
+        Array.isArray(res.archivedIds) && res.archivedIds.length ? res.archivedIds : ids;
+      applyExternalCodexArchiveLocalState(effectiveIds, res);
+      if (typeof ctx.onDone === 'function') await ctx.onDone(res);
+      const countDone =
+        Array.isArray(res.newlyArchivedIds) && res.newlyArchivedIds.length > 0
+          ? res.newlyArchivedIds.length
+          : effectiveIds.length;
+      flashToast(
+        ctx.isBatch || ids.length > 1
+          ? L().extCodexArchiveSuccessBatchToast(countDone)
+          : L().extCodexArchiveSuccessSingleToast,
+        'ok',
+        3400,
+      );
+      return res;
+    } finally {
+      if (
+        typeof externalCodexMutationToken !== 'number' ||
+        myToken === externalCodexMutationToken
+      ) {
+        if (typeof externalCodexArchiveMutationInFlight !== 'undefined') {
+          externalCodexArchiveMutationInFlight = false;
+        }
+        if (typeof externalCodexBusySessionIds !== 'undefined') {
+          for (const lower of addedLower) externalCodexBusySessionIds.delete(lower);
+        }
+      }
+    }
+  }
+
+  async function unarchiveExternalCodexSessionsRequest(
+    rawIds = [],
+    { triggerBtn = null, isBatch = false, onDone = null } = {},
+  ) {
+    const t = L();
+    if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
+      flashToast(t.extCodexArchiveUnsupportedErr, 'warn', 4200);
+      return null;
+    }
+    const collected = collectSafeExternalCodexEntries(rawIds, { checkBusy: true });
+    if (collected.blocked || !collected.entries.length) return null;
+    const cleanIds = collected.entries.map((e) => e.sessionId);
+    if (
+      typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+      externalCodexArchiveMutationInFlight
+    ) {
+      return null;
+    }
+
+    const batchMode = Boolean(isBatch || cleanIds.length > 1);
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken =
+      typeof externalCodexMutationToken === 'number'
+        ? externalCodexMutationToken
+        : 0;
+    if (batchMode && typeof externalCodexArchiveMutationInFlight !== 'undefined') {
+      externalCodexArchiveMutationInFlight = true;
+    }
+    const addedLower = [];
+    if (typeof externalCodexBusySessionIds !== 'undefined') {
+      for (const id of cleanIds) {
+        const lower = id.toLowerCase();
+        externalCodexBusySessionIds.add(lower);
+        addedLower.push(lower);
+      }
+    }
+    if (triggerBtn) triggerBtn.disabled = true;
+    if (typeof renderExternalCodexSection === 'function') {
+      lastExternalCodexRenderKey = '';
+      renderExternalCodexSection(lastSnap);
+    }
+
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+
+      const body = !batchMode && cleanIds.length === 1 ? { sessionId: cleanIds[0] } : { sessionIds: cleanIds };
+      const res = await postApi(
+        '/api/external_codex_unarchive',
+        '',
+        buildScopePayload(body, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (!res || !res.ok || res.action !== 'external_codex_unarchive') {
+        throw new Error(res?.error || L().extCodexUnarchiveErrToast);
+      }
+
+      const effectiveIds =
+        Array.isArray(res.unarchivedIds) && res.unarchivedIds.length
+          ? res.unarchivedIds
+          : cleanIds;
+      applyExternalCodexUnarchiveLocalState(effectiveIds, res);
+      if (typeof onDone === 'function') await onDone(res);
+      const countDone =
+        Array.isArray(res.newlyUnarchivedIds) && res.newlyUnarchivedIds.length > 0
+          ? res.newlyUnarchivedIds.length
+          : effectiveIds.length;
+      flashToast(
+        batchMode
+          ? L().extCodexUnarchiveSuccessBatchToast(countDone)
+          : L().extCodexUnarchiveSuccessSingleToast,
+        'ok',
+        3200,
+      );
+      return res;
+    } catch (err) {
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        flashToast(err?.message || L().extCodexUnarchiveErrToast, 'err', 4200);
+      }
+      return null;
+    } finally {
+      const stillSameToken =
+        typeof externalCodexMutationToken !== 'number' ||
+        myToken === externalCodexMutationToken;
+      if (stillSameToken) {
+        if (batchMode && typeof externalCodexArchiveMutationInFlight !== 'undefined') {
+          externalCodexArchiveMutationInFlight = false;
+        }
+        if (typeof externalCodexBusySessionIds !== 'undefined') {
+          for (const lower of addedLower) externalCodexBusySessionIds.delete(lower);
+        }
+      }
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (triggerBtn) triggerBtn.disabled = false;
+        if (
+          typeof openExternalCodexSessionId !== 'undefined' &&
+          openExternalCodexSessionId &&
+          typeof openExternalCodexSessionObj !== 'undefined' &&
+          openExternalCodexSessionObj &&
+          typeof renderExternalCodexHeader === 'function'
+        ) {
+          renderExternalCodexHeader(openExternalCodexSessionObj);
+        }
+        if (typeof renderExternalCodexSection === 'function') {
+          lastExternalCodexRenderKey = '';
+          renderExternalCodexSection(lastSnap);
+        }
+      }
+    }
+  }
+
   function openWorktreeModal({ mode, thread, triggerBtn = null, onDone = null }) {
     if (typeof resetExtraModalBoxes === 'function') {
       resetExtraModalBoxes();
@@ -5058,9 +6397,1910 @@
     });
   }
 
+  // ---------- Coordinator Tasks UI Helpers & Modals ----------
+  const COORD_TASK_MODAL_MODES = new Set([
+    'coord_task_create',
+    'coord_task_edit',
+    'coord_task_link',
+    'coord_task_archive',
+    'coord_thread_assign_task',
+  ]);
+
+  function isCoordTaskModalMode(mode) {
+    return COORD_TASK_MODAL_MODES.has(String(mode || ''));
+  }
+
+  function resetTasksUiState() {
+    if (typeof taskMutationToken === 'number') {
+      taskMutationToken += 1;
+    }
+    if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.clear();
+    if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.clear();
+    if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
+      expandedArchivedTaskThreadIds.clear();
+    }
+    if (typeof ungroupedTasksCollapsed !== 'undefined') ungroupedTasksCollapsed = false;
+    if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+    if (typeof archivedTasksSectionExpanded !== 'undefined') {
+      archivedTasksSectionExpanded = false;
+    }
+    if (typeof archivedTasksListLoading !== 'undefined') archivedTasksListLoading = false;
+    if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+    if (typeof archivedTasksListError !== 'undefined') archivedTasksListError = '';
+    if (typeof archivedTasksListScopeKey !== 'undefined') archivedTasksListScopeKey = '';
+    if (typeof archivedTasksListDigest !== 'undefined') archivedTasksListDigest = '';
+    if (typeof archivedTasksListErrorScope !== 'undefined') archivedTasksListErrorScope = '';
+    if (typeof archivedTasksListErrorStamp !== 'undefined') archivedTasksListErrorStamp = '';
+    if (typeof cachedAllTasks !== 'undefined') cachedAllTasks = [];
+    if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.clear();
+    if (typeof archivedTasksInFlightPromise !== 'undefined') {
+      archivedTasksInFlightPromise = null;
+    }
+    if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+    if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+      lastArchivedTaskFilterSelectKey = '';
+    }
+    if (typeof elFTask !== 'undefined' && elFTask) elFTask.value = '';
+    if (typeof elFTaskField !== 'undefined' && elFTaskField) elFTaskField.hidden = true;
+    if (typeof elArchivedTaskFilter !== 'undefined' && elArchivedTaskFilter) {
+      elArchivedTaskFilter.value = 'all';
+    }
+    if (typeof elArchivedTaskFilterWrap !== 'undefined' && elArchivedTaskFilterWrap) {
+      elArchivedTaskFilterWrap.hidden = true;
+    }
+    if (typeof elArchivedTasksSection !== 'undefined' && elArchivedTasksSection) {
+      elArchivedTasksSection.hidden = true;
+      elArchivedTasksSection.classList?.add?.('collapsed');
+      const bodyEl =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('coord-tasks-arch-sec-body')
+          : null;
+      if (bodyEl) {
+        bodyEl.hidden = true;
+        bodyEl.innerHTML = '';
+      }
+      const toggleBtn =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('coord-tasks-arch-sec-toggle')
+          : null;
+      if (toggleBtn) toggleBtn.setAttribute?.('aria-expanded', 'false');
+    }
+  }
+
+  function getTaskLocalDisplayId(task) {
+    if (!task || typeof task !== 'object') return '';
+    const raw = String(task.localId || task.id || '').trim();
+    if (/^tsk-\d+$/i.test(raw)) return raw.toLowerCase();
+    const seq = Number(task.projectSeq);
+    if (Number.isInteger(seq) && seq > 0) {
+      return `tsk-${String(seq).padStart(3, '0')}`;
+    }
+    return raw || String(task.taskKey || '').trim();
+  }
+
+  function getActiveSnapTasks(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (!snap || !Array.isArray(snap.tasks)) return [];
+    return snap.tasks.filter((tk) => tk && typeof tk === 'object' && tk.status !== 'archived');
+  }
+
+  function resolveBoardGroupMode(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return 'flat';
+    }
+    if (!getActiveSnapTasks(snap).length) return 'flat';
+    return typeof boardGroupMode !== 'undefined' && boardGroupMode === 'flat' ? 'flat' : 'grouped';
+  }
+
+  function setBoardGroupMode(nextMode) {
+    const normalized = nextMode === 'flat' ? 'flat' : 'grouped';
+    if (typeof boardGroupMode !== 'undefined' && boardGroupMode === normalized) {
+      return false;
+    }
+    if (typeof boardGroupMode !== 'undefined') boardGroupMode = normalized;
+    writeBoardGroupModePref(normalized);
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+      renderBoard(lastSnap);
+    }
+    return true;
+  }
+
+  function validateClientTaskIssueRefInput(raw) {
+    if (raw === undefined || raw === null) return { ok: true, value: '', isHttps: false };
+    const rawStr = String(raw);
+    // eslint-disable-next-line no-control-regex
+    if (/[\x00-\x1f\x7f]/.test(rawStr)) {
+      return { ok: false, value: '', isHttps: false };
+    }
+    const s = rawStr.trim();
+    if (!s) return { ok: true, value: '', isHttps: false };
+    if (s.length > 200) return { ok: false, value: '', isHttps: false };
+    if (/^https:\/\//i.test(s)) {
+      if (/[\s"'<>`\\]/.test(s)) return { ok: false, value: '', isHttps: false };
+      if (typeof URL === 'function') {
+        try {
+          const parsed = new URL(s);
+          if (parsed.protocol !== 'https:' || !parsed.hostname) {
+            return { ok: false, value: '', isHttps: false };
+          }
+          return { ok: true, value: s, isHttps: true };
+        } catch {
+          return { ok: false, value: '', isHttps: false };
+        }
+      }
+      if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/[^\s"'<>`\\]*)?$/i.test(s)) {
+        return { ok: false, value: '', isHttps: false };
+      }
+      return { ok: true, value: s, isHttps: true };
+    }
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) {
+      return { ok: false, value: '', isHttps: false };
+    }
+    if (
+      /^#\d{1,12}$/.test(s) ||
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}#\d{1,12}$/.test(s) ||
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:#\d{1,12})?$/.test(s)
+    ) {
+      return { ok: true, value: s, isHttps: false };
+    }
+    return { ok: false, value: '', isHttps: false };
+  }
+
+  function formatIssueRefDisplayText(safeHttpsUrl) {
+    const ghIssue = String(safeHttpsUrl).match(
+      /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/(?:issues|pull)\/(\d+)(?:[?#].*)?$/i,
+    );
+    if (ghIssue) return `${ghIssue[1]}#${ghIssue[2]}`;
+    if (typeof URL === 'function') {
+      try {
+        const u = new URL(safeHttpsUrl);
+        const pathPart = u.pathname && u.pathname !== '/' ? u.pathname : '';
+        const compact = `${u.hostname}${pathPart}`;
+        return compact.length > 36 ? `${compact.slice(0, 33)}...` : compact;
+      } catch {
+        // Fallback to trimmed text
+      }
+    }
+    return safeHttpsUrl.length > 36 ? `${safeHttpsUrl.slice(0, 33)}...` : safeHttpsUrl;
+  }
+
+  function renderTaskIssueRefHtml(rawIssueRef) {
+    const raw = String(rawIssueRef || '').trim();
+    if (!raw) return '';
+    const check = validateClientTaskIssueRefInput(raw);
+    if (check.ok && check.isHttps) {
+      const display = formatIssueRefDisplayText(check.value);
+      return `<a class="pt-ctask-issue is-link" href="${esc(check.value)}" target="_blank" rel="noopener noreferrer" title="${esc(check.value)}">${esc(display)} ↗</a>`;
+    }
+    if (!check.ok && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+      // Never render unsafe schemes (e.g. javascript:, data:) as a link or executable text
+      return '';
+    }
+    // eslint-disable-next-line no-control-regex
+    const safePlain = raw.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+    if (!safePlain) return '';
+    return `<span class="pt-ctask-issue" title="${esc(safePlain)}">${esc(safePlain)}</span>`;
+  }
+
+  function getTaskStatusBadgeInfo(status, t = L()) {
+    const st = String(status || 'active').trim().toLowerCase();
+    if (st === 'blocked') return { cls: 'is-blocked', label: t.coordTaskStatusBlocked };
+    if (st === 'completed') return { cls: 'is-completed', label: t.coordTaskStatusCompleted };
+    if (st === 'archived') return { cls: 'is-archived', label: t.coordTaskStatusArchived };
+    return { cls: 'is-active', label: t.coordTaskStatusActive };
+  }
+
+  function findTaskByRefInBoard(taskRef, snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const ref = String(taskRef || '').trim();
+    if (!ref) return null;
+    const pools = [
+      ...getActiveSnapTasks(snap),
+      ...(typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks) ? cachedAllTasks : []),
+    ];
+    for (const tk of pools) {
+      if (!tk || typeof tk !== 'object') continue;
+      if (tk.taskKey === ref || tk.localId === ref || tk.id === ref) return tk;
+    }
+    if (typeof cachedTaskDetailByKey !== 'undefined') {
+      const direct = cachedTaskDetailByKey.get(ref);
+      if (direct?.task) return direct.task;
+      for (const entry of cachedTaskDetailByKey.values()) {
+        const tk = entry?.task;
+        if (tk && (tk.taskKey === ref || tk.localId === ref || tk.id === ref)) return tk;
+      }
+    }
+    return null;
+  }
+
+  function findThreadInTaskDetailCaches(threadId) {
+    const tid = String(threadId || '').trim();
+    if (!tid || typeof cachedTaskDetailByKey === 'undefined') return null;
+    for (const entry of cachedTaskDetailByKey.values()) {
+      const list = Array.isArray(entry?.task?.threads) ? entry.task.threads : [];
+      const hit = list.find((th) => th && th.threadId === tid);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function buildTaskDetailCacheStamp(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    return `${String(snap?.scopeKey || activeScopeKey || '')}|${String(snap?.tasksDigest || '')}|${String(snap?.archivedDigest || '')}`;
+  }
+
+  function buildCoordTaskDetailsSig() {
+    if (
+      typeof expandedArchivedTaskThreadIds === 'undefined' ||
+      typeof cachedTaskDetailByKey === 'undefined' ||
+      expandedArchivedTaskThreadIds.size === 0
+    ) {
+      return '';
+    }
+    const items = [];
+    for (const tkKey of [...expandedArchivedTaskThreadIds].sort()) {
+      const entry = cachedTaskDetailByKey.get(tkKey);
+      items.push([
+        tkKey,
+        entry?.loading ? 1 : 0,
+        entry?.loaded ? 1 : 0,
+        entry?.error || '',
+        entry?.stamp || '',
+        Array.isArray(entry?.task?.threads) ? entry.task.threads.length : 0,
+      ]);
+    }
+    return JSON.stringify(items);
+  }
+
+  function needsCoordTaskDetailReload(taskKey, snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const cleanKey = String(taskKey || '').trim();
+    if (!cleanKey || typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return false;
+    }
+    const curStamp = buildTaskDetailCacheStamp(snap);
+    const entry = cachedTaskDetailByKey.get(cleanKey) || null;
+    if (!entry) return true;
+    if (entry.loading) return false;
+    if (entry.error && entry.stamp === curStamp) return false;
+    return !entry.loaded || entry.stamp !== curStamp;
+  }
+
+  let scheduledTaskDetailsMicrotask = false;
+  function scheduleExpandedTaskDetailsRefresh(taskKeys = null, snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) return;
+    if (typeof expandedArchivedTaskThreadIds === 'undefined' || expandedArchivedTaskThreadIds.size === 0) {
+      return;
+    }
+    const targetList = Array.isArray(taskKeys) ? taskKeys : [...expandedArchivedTaskThreadIds];
+    const staleKeys = targetList.filter(
+      (k) => expandedArchivedTaskThreadIds.has(k) && needsCoordTaskDetailReload(k, snap),
+    );
+    if (!staleKeys.length || scheduledTaskDetailsMicrotask) return;
+    scheduledTaskDetailsMicrotask = true;
+    Promise.resolve().then(() => {
+      scheduledTaskDetailsMicrotask = false;
+      const latestSnap = typeof lastSnap !== 'undefined' ? lastSnap : snap;
+      if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) return;
+      for (const tkKey of staleKeys) {
+        if (!expandedArchivedTaskThreadIds.has(tkKey)) continue;
+        if (!needsCoordTaskDetailReload(tkKey, latestSnap)) continue;
+        loadCoordTaskDetail(tkKey, { force: false });
+      }
+    });
+  }
+
+  async function loadCoordTaskDetail(taskKey, { force = false } = {}) {
+    const cleanKey = String(taskKey || '').trim();
+    if (!cleanKey || typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return null;
+    }
+    const stamp = buildTaskDetailCacheStamp(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const existing = cachedTaskDetailByKey.get(cleanKey) || null;
+    if (!force && existing && existing.loaded && existing.stamp === stamp) {
+      return existing.task;
+    }
+    if (existing?.loading && existing?.promise && !force) {
+      return existing.promise;
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+
+    const entry = {
+      stamp,
+      loading: true,
+      loaded: false,
+      error: '',
+      task: existing?.task || null,
+      promise: null,
+    };
+    cachedTaskDetailByKey.set(cleanKey, entry);
+    const promise = (async () => {
+      try {
+        const qs = new URLSearchParams(
+          buildScopePayload({
+            taskId: cleanKey,
+            includeArchived: '1',
+            includeThreads: '1',
+          }),
+        );
+        const { data } = await fetchJsonWithTimeout(
+          `/api/tasks?${qs}`,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return null;
+        }
+        inspectServerInfo(data, { expectServerInfo: true });
+        if (!data?.ok || !data.task) {
+          throw new Error(data?.error || L().coordTaskArchLoadErr);
+        }
+        cachedTaskDetailByKey.set(cleanKey, {
+          stamp: buildTaskDetailCacheStamp(typeof lastSnap !== 'undefined' ? lastSnap : null),
+          loading: false,
+          loaded: true,
+          error: '',
+          task: data.task,
+          promise: null,
+        });
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (
+          typeof lastSnap !== 'undefined' &&
+          lastSnap &&
+          typeof renderBoard === 'function' &&
+          currentTab === 'threads'
+        ) {
+          renderBoard(lastSnap);
+        }
+        if (
+          typeof archivedTasksSectionExpanded !== 'undefined' &&
+          archivedTasksSectionExpanded &&
+          typeof renderArchivedTasksSection === 'function'
+        ) {
+          renderArchivedTasksSection(lastSnap);
+        }
+        return data.task;
+      } catch (err) {
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return null;
+        }
+        cachedTaskDetailByKey.set(cleanKey, {
+          stamp,
+          loading: false,
+          loaded: false,
+          error: err?.message || L().coordTaskArchLoadErr,
+          task: existing?.task || null,
+          promise: null,
+        });
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (
+          typeof lastSnap !== 'undefined' &&
+          lastSnap &&
+          typeof renderBoard === 'function' &&
+          currentTab === 'threads'
+        ) {
+          renderBoard(lastSnap);
+        }
+        if (
+          typeof archivedTasksSectionExpanded !== 'undefined' &&
+          archivedTasksSectionExpanded &&
+          typeof renderArchivedTasksSection === 'function'
+        ) {
+          renderArchivedTasksSection(lastSnap);
+        }
+        return null;
+      }
+    })();
+
+    entry.promise = promise;
+    cachedTaskDetailByKey.set(cleanKey, entry);
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (
+      typeof lastSnap !== 'undefined' &&
+      lastSnap &&
+      typeof renderBoard === 'function' &&
+      currentTab === 'threads'
+    ) {
+      renderBoard(lastSnap);
+    }
+    return promise;
+  }
+
+  function getArchivedTasksSourceStamp(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    return `${String(snap?.tasksDigest || '')}|${Math.max(0, Number(snap?.archivedTasksCount) || 0)}`;
+  }
+
+  function shouldAutoRefreshArchivedTasksSection(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) return false;
+    if (typeof archivedTasksSectionExpanded === 'undefined' || !archivedTasksSectionExpanded) {
+      return false;
+    }
+    const scopeKey = String(snap?.scopeKey || activeScopeKey || '');
+    if (!scopeKey) return false;
+    const sourceStamp = getArchivedTasksSourceStamp(snap);
+    if (
+      archivedTasksListError &&
+      archivedTasksListErrorScope === scopeKey &&
+      archivedTasksListErrorStamp === sourceStamp
+    ) {
+      return false;
+    }
+    return (
+      !archivedTasksListLoaded ||
+      archivedTasksListScopeKey !== scopeKey ||
+      archivedTasksListDigest !== sourceStamp
+    );
+  }
+
+  async function loadAllTasksForArchivedScope({ force = false } = {}) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return [];
+    }
+    const curScope = String(lastSnap?.scopeKey || activeScopeKey || '');
+    const curStamp = getArchivedTasksSourceStamp(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    if (
+      !force &&
+      archivedTasksListLoaded &&
+      archivedTasksListScopeKey === curScope &&
+      archivedTasksListDigest === curStamp
+    ) {
+      return cachedAllTasks;
+    }
+    if (
+      !force &&
+      archivedTasksListError &&
+      archivedTasksListErrorScope === curScope &&
+      archivedTasksListErrorStamp === curStamp
+    ) {
+      return cachedAllTasks;
+    }
+    if (archivedTasksInFlightPromise && !force) {
+      return archivedTasksInFlightPromise;
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+    archivedTasksListLoading = true;
+    archivedTasksListError = '';
+    archivedTasksListErrorScope = '';
+    archivedTasksListErrorStamp = '';
+    renderArchivedTasksSection(lastSnap);
+
+    const p = (async () => {
+      try {
+        const qs = new URLSearchParams(buildScopePayload({ includeArchived: '1' }));
+        const { data } = await fetchJsonWithTimeout(
+          `/api/tasks?${qs}`,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return [];
+        }
+        inspectServerInfo(data, { expectServerInfo: true });
+        if (!data?.ok) {
+          throw new Error(data?.error || L().archivedTasksSecLoadErr);
+        }
+        cachedAllTasks = Array.isArray(data.tasks) ? data.tasks : [];
+        archivedTasksListScopeKey = String(data.scopeKey || curScope || '');
+        // Always track /api/state's source stamp (tasksDigest|archivedTasksCount), never data.tasksDigest
+        archivedTasksListDigest = curStamp;
+        archivedTasksListLoaded = true;
+        archivedTasksListError = '';
+        archivedTasksListErrorScope = '';
+        archivedTasksListErrorStamp = '';
+        syncArchivedTaskFilterSelect();
+        if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+        if (currentTab === 'archived' && lastSnap && typeof renderBoard === 'function') {
+          const inlineArch = (lastSnap.threads || []).filter((x) => x && x.archived);
+          const arch =
+            inlineArch.length > 0
+              ? inlineArch
+              : typeof cachedArchivedThreads !== 'undefined' &&
+                  cachedArchivedScopeKey === String(lastSnap.scopeKey || '')
+                ? cachedArchivedThreads
+                : [];
+          const archCnt = Number.isFinite(Number(lastSnap.archivedCount))
+            ? Number(lastSnap.archivedCount)
+            : arch.length;
+          renderArchivedPane(arch, archCnt, lastSnap);
+        }
+        renderArchivedTasksSection(lastSnap);
+        return cachedAllTasks;
+      } catch (err) {
+        if (
+          reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
+          myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          return [];
+        }
+        archivedTasksListError = err?.message || L().archivedTasksSecLoadErr;
+        archivedTasksListErrorScope = curScope;
+        archivedTasksListErrorStamp = curStamp;
+        renderArchivedTasksSection(lastSnap);
+        return [];
+      } finally {
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          myToken === (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
+        ) {
+          archivedTasksListLoading = false;
+          if (archivedTasksInFlightPromise === p) {
+            archivedTasksInFlightPromise = null;
+          }
+          renderArchivedTasksSection(lastSnap);
+        }
+      }
+    })();
+
+    archivedTasksInFlightPromise = p;
+    return p;
+  }
+
+  function renderCoordTaskControlsHtml({ hasTasks = false, activeGroupMode = 'grouped' } = {}) {
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      return '';
+    }
+    const t = L();
+    const newBtnHtml = `<button type="button" id="coord-tasks-btn-new" class="pt-ctask-new-btn" data-action="coord-task-create" title="${esc(t.coordTasksNewTip)}">${esc(t.coordTasksNewShortBtn)}</button>`;
+    if (!hasTasks) {
+      return newBtnHtml;
+    }
+    const isGrouped = activeGroupMode !== 'flat';
+    return `
+      <div id="coord-tasks-view-seg" class="pt-ctask-view-seg" role="tablist" aria-label="${esc(t.coordTasksViewAria)}">
+        <button type="button" role="tab" id="coord-tasks-btn-view-grouped" class="pt-ctask-view-btn${isGrouped ? ' active' : ''}" data-action="coord-tasks-view" data-view="grouped" aria-selected="${isGrouped ? 'true' : 'false'}">${esc(t.coordTasksViewGrouped)}</button>
+        <button type="button" role="tab" id="coord-tasks-btn-view-flat" class="pt-ctask-view-btn${!isGrouped ? ' active' : ''}" data-action="coord-tasks-view" data-view="flat" aria-selected="${!isGrouped ? 'true' : 'false'}">${esc(t.coordTasksViewFlat)}</button>
+      </div>
+      ${newBtnHtml}
+    `;
+  }
+
+  function renderCoordTaskCardHtml(task, threadsForTask = [], decisionThreadIds = null) {
+    const t = L();
+    const taskKey = String(task.taskKey || '').trim();
+    const localId = getTaskLocalDisplayId(task);
+    const isCollapsed =
+      typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(taskKey);
+    const isBusy = typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(taskKey);
+    const stInfo = getTaskStatusBadgeInfo(task.status, t);
+    const issueHtml = renderTaskIssueRefHtml(task.issueRef);
+    const runningCnt = threadsForTask.filter((x) => x.bucket === 'working').length;
+    const waitingCnt = threadsForTask.filter((x) => x.bucket === 'waiting').length;
+    const activeCnt = threadsForTask.length;
+    const archivedCnt = Math.max(0, Number(task.counts?.archived) || 0);
+
+    const countChips = [];
+    if (runningCnt > 0) {
+      countChips.push(
+        `<span class="pt-ctask-cnt is-running tabular">${esc(t.coordTaskCountRunning(runningCnt))}</span>`,
+      );
+    }
+    if (waitingCnt > 0) {
+      countChips.push(
+        `<span class="pt-ctask-cnt is-waiting tabular">${esc(t.coordTaskCountWaiting(waitingCnt))}</span>`,
+      );
+    }
+    countChips.push(
+      `<span class="pt-ctask-cnt is-active tabular">${esc(t.coordTaskCountActive(activeCnt))}</span>`,
+    );
+    if (archivedCnt > 0) {
+      countChips.push(
+        `<span class="pt-ctask-cnt is-arch tabular">${esc(t.coordTaskCountArchived(archivedCnt))}</span>`,
+      );
+    }
+
+    const summaryHtml = task.summary
+      ? `<div class="pt-ctask-summary">${esc(task.summary)}</div>`
+      : '';
+
+    const actions = [
+      `<button type="button" class="row-act act-primary" data-action="coord-task-dispatch" data-task-key="${esc(taskKey)}" title="${esc(t.coordTaskActDispatchTip)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActDispatch)}</button>`,
+      `<button type="button" class="row-act" data-action="coord-task-edit" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActEdit)}</button>`,
+      `<button type="button" class="row-act" data-action="coord-task-link" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActLink)}</button>`,
+    ];
+    if (String(task.status || '').toLowerCase() === 'completed') {
+      actions.push(
+        `<button type="button" class="row-act" data-action="coord-task-reopen" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActReopen)}</button>`,
+      );
+    } else {
+      actions.push(
+        `<button type="button" class="row-act act-check" data-action="coord-task-complete" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActComplete)}</button>`,
+      );
+    }
+    actions.push(
+      `<button type="button" class="row-act" data-action="coord-task-archive" data-task-key="${esc(taskKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActArchive)}</button>`,
+    );
+
+    const threadsHtml = threadsForTask.length
+      ? `<div class="pt-ctask-threads">${threadsForTask.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}</div>`
+      : `<div class="pt-ctask-empty-threads">${esc(t.coordTaskEmptyThreads)}</div>`;
+
+    let archSubHtml = '';
+    if (archivedCnt > 0) {
+      const isArchExpanded =
+        typeof expandedArchivedTaskThreadIds !== 'undefined' &&
+        expandedArchivedTaskThreadIds.has(taskKey);
+      const detailEntry =
+        typeof cachedTaskDetailByKey !== 'undefined'
+          ? cachedTaskDetailByKey.get(taskKey) || null
+          : null;
+      const curStamp = buildTaskDetailCacheStamp(
+        typeof lastSnap !== 'undefined' ? lastSnap : null,
+      );
+      let archBodyHtml = '';
+      if (isArchExpanded) {
+        if (detailEntry?.loading || !detailEntry || (!detailEntry.error && detailEntry.stamp !== curStamp)) {
+          archBodyHtml = `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchLoading)}</div>`;
+        } else if (detailEntry?.error) {
+          archBodyHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(taskKey)}">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
+        } else if (detailEntry?.loaded) {
+          const archThreads = (Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []).filter(
+            (th) => th && th.archived,
+          );
+          archBodyHtml = archThreads.length
+            ? archThreads.map(renderSwarmRow).join('')
+            : `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchEmpty)}</div>`;
+        }
+      }
+      archSubHtml = `
+        <div class="pt-ctask-arch-sub${isArchExpanded ? '' : ' collapsed'}" data-task-key="${esc(taskKey)}">
+          <button type="button" class="pt-ctask-arch-toggle" data-action="coord-task-arch-toggle" data-task-key="${esc(taskKey)}" aria-expanded="${isArchExpanded ? 'true' : 'false'}">
+            <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+            <span>${esc(t.coordTaskArchToggleLabel(archivedCnt))}</span>
+          </button>
+          <div class="pt-ctask-arch-list"${isArchExpanded ? '' : ' hidden'}>
+            ${archBodyHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    const rawStatus = String(task.status || 'active').trim().toLowerCase();
+    const statusSlug =
+      rawStatus === 'blocked' || rawStatus === 'completed' || rawStatus === 'archived'
+        ? rawStatus
+        : 'active';
+    return `
+      <div class="pt-ctask-card is-${esc(statusSlug)}${isCollapsed ? ' collapsed' : ''}" data-task-key="${esc(taskKey)}" data-task-local-id="${esc(localId)}">
+        <div class="pt-ctask-hdr" data-action="coord-task-toggle" data-task-key="${esc(taskKey)}" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+          <div class="pt-ctask-hdr-main">
+            <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+            <span class="pt-ctask-id mono">${esc(localId)}</span>
+            <span class="pt-ctask-title" title="${esc(task.title || localId)}">${esc(task.title || localId)}</span>
+            <span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>
+            ${issueHtml}
+          </div>
+          <div class="pt-ctask-counts">
+            ${countChips.join('')}
+          </div>
+        </div>
+        <div class="pt-ctask-body"${isCollapsed ? ' hidden' : ''}>
+          ${summaryHtml}
+          <div class="pt-ctask-actions">
+            ${actions.join('')}
+          </div>
+          ${threadsHtml}
+          ${archSubHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCoordTasksGroupedHtml(
+    orderedActiveThreads = [],
+    activeTasks = [],
+    decisionThreadIds = null,
+  ) {
+    const t = L();
+    const activeTaskKeySet = new Set(activeTasks.map((tk) => tk.taskKey).filter(Boolean));
+    const threadsByTask = new Map();
+    for (const tk of activeTasks) {
+      threadsByTask.set(tk.taskKey, []);
+    }
+    const ungrouped = [];
+    for (const th of orderedActiveThreads) {
+      const tidKey = String(th?.taskId || '').trim();
+      if (tidKey && activeTaskKeySet.has(tidKey)) {
+        threadsByTask.get(tidKey).push(th);
+      } else {
+        ungrouped.push(th);
+      }
+    }
+    const cardsHtml = activeTasks
+      .map((tk) =>
+        renderCoordTaskCardHtml(tk, threadsByTask.get(tk.taskKey) || [], decisionThreadIds),
+      )
+      .join('');
+
+    let ungroupedHtml = '';
+    if (ungrouped.length > 0) {
+      const isUngroupedCollapsed = Boolean(
+        typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
+      );
+      ungroupedHtml = `
+        <div id="coord-tasks-ungrouped" class="pt-ctask-ungrouped${isUngroupedCollapsed ? ' collapsed' : ''}">
+          <div class="pt-ctask-ungrouped-hdr">
+            <button type="button" class="pt-ctask-ungrouped-toggle" data-action="coord-tasks-ungrouped-toggle" aria-expanded="${isUngroupedCollapsed ? 'false' : 'true'}" title="${esc(t.coordTasksUngroupedTip)}">
+              <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+              <span>${esc(t.coordTasksUngroupedTitle)}</span>
+              <em class="tabular">${ungrouped.length}</em>
+            </button>
+          </div>
+          <div class="pt-ctask-ungrouped-list"${isUngroupedCollapsed ? ' hidden' : ''}>
+            ${ungrouped.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}
+          </div>
+        </div>
+      `;
+    }
+    return `<div id="coord-tasks-groups" class="pt-ctask-groups">${cardsHtml}</div>${ungroupedHtml}`;
+  }
+
+  function syncDispatchTaskSelect({ presetTaskId = '', force = false } = {}) {
+    const fieldEl =
+      typeof elFTaskField !== 'undefined'
+        ? elFTaskField
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-task-field')
+          : null;
+    const selectEl =
+      typeof elFTask !== 'undefined'
+        ? elFTask
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-task')
+          : null;
+    const lblEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('lbl-f-task')
+        : null;
+    const t = L();
+    if (lblEl) lblEl.textContent = t.fTaskLabel;
+
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      if (fieldEl) fieldEl.hidden = true;
+      if (selectEl) selectEl.value = '';
+      if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+      return;
+    }
+
+    const activeTasks = getActiveSnapTasks(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const cleanPreset = String(presetTaskId || '').trim();
+    if (!activeTasks.length && !cleanPreset) {
+      if (fieldEl) fieldEl.hidden = true;
+      if (selectEl) selectEl.value = '';
+      if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+      return;
+    }
+    if (fieldEl) fieldEl.hidden = false;
+    if (!selectEl) return;
+
+    const sig = JSON.stringify({
+      locale: curLocale,
+      tasks: activeTasks.map((tk) => [
+        tk.taskKey,
+        getTaskLocalDisplayId(tk),
+        tk.title || '',
+        tk.status || '',
+      ]),
+    });
+
+    const curSelected = String(selectEl.value || '').trim();
+    const targetValue = cleanPreset || curSelected;
+    if (
+      !force &&
+      typeof lastDispatchTaskSelectKey !== 'undefined' &&
+      lastDispatchTaskSelectKey === sig &&
+      selectEl.options?.length > 0
+    ) {
+      if (cleanPreset && [...selectEl.options].some((o) => o.value === cleanPreset)) {
+        selectEl.value = cleanPreset;
+      }
+      return;
+    }
+    if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = sig;
+
+    const opts = [`<option value="">${esc(t.fTaskUngrouped)}</option>`];
+    for (const tk of activeTasks) {
+      const lid = getTaskLocalDisplayId(tk);
+      const statusSuffix =
+        tk.status === 'blocked'
+          ? ` (${t.coordTaskStatusBlocked})`
+          : tk.status === 'completed'
+            ? ` (${t.coordTaskStatusCompleted})`
+            : '';
+      const label = `[${lid}] ${tk.title || lid}${statusSuffix}`;
+      opts.push(`<option value="${esc(tk.taskKey)}">${esc(label)}</option>`);
+    }
+    selectEl.innerHTML = opts.join('');
+    if (targetValue && [...selectEl.options].some((o) => o.value === targetValue)) {
+      selectEl.value = targetValue;
+    } else {
+      selectEl.value = '';
+    }
+  }
+
+  function openDispatchDrawerForTask(taskKey = '') {
+    const cleanKey = String(taskKey || '').trim();
+    if (typeof setDrawerOpen === 'function') {
+      setDrawerOpen(true, { presetTaskId: cleanKey });
+    }
+  }
+
+  function collectMergedTasksForArchiveFilter(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const byKey = new Map();
+    for (const tk of getActiveSnapTasks(snap)) {
+      if (tk?.taskKey) byKey.set(tk.taskKey, tk);
+    }
+    if (typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks)) {
+      for (const tk of cachedAllTasks) {
+        if (tk?.taskKey) byKey.set(tk.taskKey, tk);
+      }
+    }
+    const inlineArch = (snap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archList =
+      inlineArch.length > 0
+        ? inlineArch
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!snap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(snap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
+    for (const th of archList) {
+      const tkKey = String(th?.taskId || '').trim();
+      if (tkKey && !byKey.has(tkKey)) {
+        const lid = String(th?.taskLocalId || '').trim() || tkKey;
+        byKey.set(tkKey, { taskKey: tkKey, localId: lid, id: lid, title: lid, status: 'archived' });
+      }
+    }
+    return [...byKey.values()];
+  }
+
+  function syncArchivedTaskFilterSelect(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const wrapEl =
+      typeof elArchivedTaskFilterWrap !== 'undefined'
+        ? elArchivedTaskFilterWrap
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-task-filter-wrap')
+          : null;
+    const selectEl =
+      typeof elArchivedTaskFilter !== 'undefined'
+        ? elArchivedTaskFilter
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-task-filter')
+          : null;
+    const lblEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('lbl-archived-task-filter')
+        : null;
+    const t = L();
+    if (lblEl) lblEl.textContent = t.archivedTaskFilterLabel;
+
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      if (wrapEl) wrapEl.hidden = true;
+      if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+      if (selectEl) selectEl.value = 'all';
+      if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+        lastArchivedTaskFilterSelectKey = '';
+      }
+      return;
+    }
+
+    const mergedTasks = collectMergedTasksForArchiveFilter(snap);
+    const hasAnyTaskHistory =
+      mergedTasks.length > 0 || (Number(snap?.archivedTasksCount) || 0) > 0;
+    if (!hasAnyTaskHistory) {
+      if (wrapEl) wrapEl.hidden = true;
+      if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+      if (selectEl) selectEl.value = 'all';
+      if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+        lastArchivedTaskFilterSelectKey = '';
+      }
+      return;
+    }
+
+    if (wrapEl) wrapEl.hidden = false;
+    if (!selectEl) return;
+
+    const sig = JSON.stringify({
+      locale: curLocale,
+      tasks: mergedTasks.map((tk) => [
+        tk.taskKey,
+        getTaskLocalDisplayId(tk),
+        tk.title || '',
+        tk.status || '',
+      ]),
+    });
+    const curVal =
+      typeof archivedTaskFilter !== 'undefined' ? String(archivedTaskFilter || 'all') : 'all';
+    if (
+      typeof lastArchivedTaskFilterSelectKey !== 'undefined' &&
+      lastArchivedTaskFilterSelectKey === sig &&
+      selectEl.options?.length > 0
+    ) {
+      if ([...selectEl.options].some((o) => o.value === curVal)) {
+        selectEl.value = curVal;
+      }
+      return;
+    }
+    if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+      lastArchivedTaskFilterSelectKey = sig;
+    }
+
+    const opts = [
+      `<option value="all">${esc(t.archivedTaskFilterAll)}</option>`,
+      `<option value="ungrouped">${esc(t.archivedTaskFilterUngrouped)}</option>`,
+    ];
+    for (const tk of mergedTasks) {
+      const lid = getTaskLocalDisplayId(tk);
+      const isArch = String(tk.status || '').toLowerCase() === 'archived';
+      const titlePart = tk.title && tk.title !== lid ? `${lid} ${tk.title}` : lid;
+      const label = isArch ? `[${titlePart}] (${t.archivedTaskArchivedSuffix})` : `[${titlePart}]`;
+      opts.push(`<option value="${esc(tk.taskKey)}">${esc(label)}</option>`);
+    }
+    selectEl.innerHTML = opts.join('');
+    if ([...selectEl.options].some((o) => o.value === curVal)) {
+      selectEl.value = curVal;
+    } else {
+      selectEl.value = 'all';
+      if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
+    }
+  }
+
+  function setArchivedTaskFilter(nextFilter) {
+    const clean = String(nextFilter || 'all').trim() || 'all';
+    if (typeof archivedTaskFilter !== 'undefined' && archivedTaskFilter === clean) return false;
+    if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = clean;
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    const resetPageSize =
+      typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0
+        ? ARCHIVED_PAGE_SIZE
+        : 40;
+    if (typeof archivedVisibleLimit !== 'undefined') archivedVisibleLimit = resetPageSize;
+    if (typeof renderArchivedPane === 'function') {
+      renderArchivedPane._visLimit = resetPageSize;
+      renderArchivedPane._renderKey = '';
+    }
+    const selectEl =
+      typeof elArchivedTaskFilter !== 'undefined'
+        ? elArchivedTaskFilter
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-task-filter')
+          : null;
+    if (selectEl && selectEl.value !== clean) selectEl.value = clean;
+    const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archived =
+      inlineArch.length > 0
+        ? inlineArch
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
+    if (typeof renderArchivedPane === 'function') {
+      const archCnt =
+        lastSnap?.archivedCount !== null &&
+        lastSnap?.archivedCount !== undefined &&
+        lastSnap?.archivedCount !== '' &&
+        Number.isFinite(Number(lastSnap.archivedCount))
+          ? Math.max(0, Number(lastSnap.archivedCount))
+          : archived.length;
+      renderArchivedPane(archived, archCnt, lastSnap);
+    }
+    return true;
+  }
+
+  function renderArchivedTasksSection(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const secEl =
+      typeof elArchivedTasksSection !== 'undefined'
+        ? elArchivedTasksSection
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('archived-tasks-section')
+          : null;
+    if (!secEl) return;
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      secEl.hidden = true;
+      return;
+    }
+    const archivedTasks = (
+      typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks) ? cachedAllTasks : []
+    ).filter((tk) => tk && tk.status === 'archived');
+    const archCount = archivedTasksListLoaded
+      ? archivedTasks.length
+      : Math.max(Number(snap?.archivedTasksCount) || 0, archivedTasks.length);
+    if (archCount <= 0) {
+      secEl.hidden = true;
+      return;
+    }
+    secEl.hidden = false;
+    const t = L();
+    const isExpanded = Boolean(
+      typeof archivedTasksSectionExpanded !== 'undefined' && archivedTasksSectionExpanded,
+    );
+    secEl.classList?.toggle?.('collapsed', !isExpanded);
+    const toggleBtn = secEl.querySelector?.('#coord-tasks-arch-sec-toggle');
+    const lblEl = secEl.querySelector?.('#lbl-coord-tasks-arch-sec');
+    const cntEl = secEl.querySelector?.('#cnt-coord-tasks-arch-sec');
+    const bodyEl = secEl.querySelector?.('#coord-tasks-arch-sec-body');
+    if (toggleBtn) toggleBtn.setAttribute?.('aria-expanded', isExpanded ? 'true' : 'false');
+    if (lblEl) lblEl.textContent = t.archivedTasksSecTitle;
+    if (cntEl) cntEl.textContent = String(archCount);
+    if (!bodyEl) return;
+    bodyEl.hidden = !isExpanded;
+    if (!isExpanded) return;
+
+    if (archivedTasksListLoading) {
+      bodyEl.innerHTML = `<div class="pt-ctask-arch-state">${esc(t.archivedTasksSecLoading)}</div>`;
+      return;
+    }
+    if (archivedTasksListError) {
+      bodyEl.innerHTML = `<div class="pt-ctask-arch-state is-err">${esc(archivedTasksListError)} <button type="button" class="row-act" data-action="coord-arch-tasks-retry">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
+      return;
+    }
+    if (!archivedTasks.length) {
+      bodyEl.innerHTML = `<div class="pt-ctask-arch-state">${esc(t.archivedTasksSecEmpty)}</div>`;
+      return;
+    }
+
+    const curDetailStamp = buildTaskDetailCacheStamp(snap);
+    bodyEl.innerHTML = archivedTasks
+      .map((tk) => {
+        const lid = getTaskLocalDisplayId(tk);
+        const tkKey = String(tk.taskKey || '');
+        const isBusy = typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(tkKey);
+        const issueHtml = renderTaskIssueRefHtml(tk.issueRef);
+        const relTs = String(tk.archivedAt || tk.updatedAt || '').trim();
+        const ago = relTs ? relTime(relTs) : '';
+        const archThreadCnt = Number.isFinite(Number(tk.counts?.archived))
+          ? Math.max(0, Number(tk.counts.archived))
+          : Math.max(0, Number(tk.counts?.total) || 0);
+        const isThreadsExpanded =
+          typeof expandedArchivedTaskThreadIds !== 'undefined' &&
+          expandedArchivedTaskThreadIds.has(tkKey);
+        const detailEntry =
+          typeof cachedTaskDetailByKey !== 'undefined'
+            ? cachedTaskDetailByKey.get(tkKey) || null
+            : null;
+        let threadsHtml = '';
+        if (isThreadsExpanded) {
+          if (detailEntry?.loading || !detailEntry || (!detailEntry.error && detailEntry.stamp !== curDetailStamp)) {
+            threadsHtml = `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchLoading)}</div>`;
+          } else if (detailEntry?.error) {
+            threadsHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(tkKey)}">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
+          } else if (detailEntry?.loaded) {
+            const archThreads = (Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []).filter(
+              (th) => th && th.archived,
+            );
+            threadsHtml = archThreads.length
+              ? archThreads.map(renderSwarmRow).join('')
+              : `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchEmpty)}</div>`;
+          }
+        }
+        return `
+          <div class="pt-ctask-arch-task-item" data-task-key="${esc(tkKey)}">
+            <div class="pt-ctask-arch-task-top">
+              <span class="pt-ctask-id mono">${esc(lid)}</span>
+              <span class="pt-ctask-title" title="${esc(tk.title || lid)}">${esc(tk.title || lid)}</span>
+              <span class="pt-ctask-status is-archived">${esc(t.coordTaskStatusArchived)}</span>
+              ${issueHtml}
+              ${ago ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>` : ''}
+            </div>
+            ${tk.summary ? `<div class="pt-ctask-summary">${esc(tk.summary)}</div>` : ''}
+            <div class="pt-ctask-arch-task-acts">
+              <button type="button" class="row-act act-primary" data-action="coord-task-reopen" data-task-key="${esc(tkKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActReopen)}</button>
+              <button type="button" class="row-act" data-action="coord-arch-task-threads" data-task-key="${esc(tkKey)}">${esc(t.coordTaskArchToggleLabel(archThreadCnt))}</button>
+            </div>
+            ${isThreadsExpanded ? `<div class="pt-ctask-arch-list">${threadsHtml}</div>` : ''}
+          </div>
+        `;
+      })
+      .join('');
+    if (typeof bindOverviewEvents === 'function') bindOverviewEvents(bodyEl);
+    scheduleExpandedTaskDetailsRefresh(
+      archivedTasks.map((tk) => tk.taskKey),
+      snap,
+    );
+  }
+
+  async function runQuickTaskAction({ action, taskKey, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return null;
+    }
+    const cleanKey = String(taskKey || '').trim();
+    if (!cleanKey) return null;
+    if (typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(cleanKey)) {
+      return null;
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+    if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.add(cleanKey);
+    if (triggerBtn) triggerBtn.disabled = true;
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (lastSnap && currentTab === 'threads' && typeof renderBoard === 'function') {
+      renderBoard(lastSnap);
+    }
+
+    try {
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      const res = await postApi(
+        '/api/task_action',
+        '',
+        buildScopePayload(
+          {
+            action,
+            taskId: cleanKey,
+          },
+          { stripUnmatchedHostConv: true },
+        ),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (!res?.ok || res.action !== action) {
+        throw new Error(res?.error || L().coordTaskErrActionFailed);
+      }
+      const displayId = getTaskLocalDisplayId(res.task || { taskKey: cleanKey });
+      if (action === 'task_reopen') {
+        if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+        if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.delete(cleanKey);
+      }
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      await refreshBoard(true);
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return res;
+      }
+      if (currentTab === 'archived') {
+        await loadAllTasksForArchivedScope({ force: true });
+      }
+      if (action === 'task_complete') {
+        const rem = Number(res.remainingActiveCount) || 0;
+        flashToast(
+          rem > 0
+            ? L().coordTaskCompletedActiveWarnToast(displayId, rem)
+            : L().coordTaskCompletedToast(displayId),
+          rem > 0 ? 'warn' : 'ok',
+          3200,
+        );
+      } else if (action === 'task_reopen') {
+        flashToast(L().coordTaskReopenedToast(displayId), 'ok', 2800);
+      } else {
+        flashToast(L().coordTaskUpdatedToast(displayId), 'ok', 2600);
+      }
+      return res;
+    } catch (err) {
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        flashToast(err?.message || L().coordTaskErrActionFailed, 'err', 4200);
+      }
+      return null;
+    } finally {
+      if (typeof taskMutationToken !== 'number' || myToken === taskMutationToken) {
+        if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.delete(cleanKey);
+      }
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (triggerBtn) triggerBtn.disabled = false;
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (lastSnap && currentTab === 'threads' && typeof renderBoard === 'function') {
+          renderBoard(lastSnap);
+        }
+        if (currentTab === 'archived' && typeof renderArchivedTasksSection === 'function') {
+          renderArchivedTasksSection(lastSnap);
+        }
+      }
+    }
+  }
+
+  function renderCoordTaskLinkListHtml(task, candidates, checkedSet, t = L()) {
+    if (!Array.isArray(candidates) || !candidates.length) {
+      return `<div class="pt-ctask-empty-threads">${esc(t.coordTaskLinkEmpty)}</div>`;
+    }
+    const targetKey = String(task?.taskKey || '');
+    return candidates
+      .map((th) => {
+        const isChecked = checkedSet.has(th.threadId);
+        const dispId = String(th.localId || th.displayId || '').trim() || th.threadId;
+        const otherTaskLid =
+          th.taskId && th.taskId !== targetKey
+            ? String(
+                th.taskLocalId ||
+                  getTaskLocalDisplayId(findTaskByRefInBoard(th.taskId) || { taskKey: th.taskId }),
+              ).trim()
+            : '';
+        const metaTags = [];
+        if (th.archived) {
+          metaTags.push(`<span class="wt-pill">${esc(t.coordTaskLinkArchivedTag)}</span>`);
+        }
+        if (otherTaskLid) {
+          metaTags.push(
+            `<span class="wt-pill">${esc(t.coordTaskLinkAlreadyIn(otherTaskLid))}</span>`,
+          );
+        }
+        return `
+          <label class="pt-ctask-modal-link-item">
+            <input type="checkbox" class="pt-ctask-link-chk" value="${esc(th.threadId)}"${isChecked ? ' checked' : ''}>
+            <span class="pt-ctask-modal-link-main">
+              <span class="pt-ctask-modal-link-row1">
+                <span class="tid-pill mono">${esc(dispId)}</span>
+                <span class="pt-ctask-modal-link-title" title="${esc(th.title || dispId)}">${esc(th.title || dispId)}</span>
+              </span>
+              ${metaTags.length ? `<span class="pt-ctask-modal-link-meta">${metaTags.join('')}</span>` : ''}
+            </span>
+          </label>
+        `;
+      })
+      .join('');
+  }
+
+  function buildCoordTaskArchivePillsHtml(task, activeCount, archivedCount, t = L()) {
+    const stInfo = getTaskStatusBadgeInfo(task?.status, t);
+    const pills = [
+      `<span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>`,
+      `<span class="pt-ctask-cnt is-active tabular">${esc(t.coordTaskCountActive(activeCount))}</span>`,
+    ];
+    if (archivedCount > 0) {
+      pills.push(
+        `<span class="pt-ctask-cnt is-arch tabular">${esc(t.coordTaskCountArchived(archivedCount))}</span>`,
+      );
+    }
+    return pills.join('');
+  }
+
+  function syncCoordTaskModalLocale() {
+    if (!activeModalCtx || !isCoordTaskModalMode(activeModalCtx.mode)) return;
+    const t = L();
+    elModalClose.title = t.closeTip;
+    elModalCancel.textContent = t.fCancel;
+    const lblTitle = document.getElementById('lbl-coord-tasks-modal-title');
+    const lblIssue = document.getElementById('lbl-coord-tasks-modal-issue');
+    const lblStatus = document.getElementById('lbl-coord-tasks-modal-status');
+    const lblSummary = document.getElementById('lbl-coord-tasks-modal-summary');
+    const lblAssign = document.getElementById('lbl-coord-tasks-modal-assign');
+    if (lblTitle) lblTitle.textContent = t.coordTaskFieldTitle;
+    if (elModalTaskTitleInput) elModalTaskTitleInput.placeholder = t.coordTaskFieldTitlePh;
+    if (lblIssue) lblIssue.textContent = t.coordTaskFieldIssue;
+    if (elModalTaskIssueInput) elModalTaskIssueInput.placeholder = t.coordTaskFieldIssuePh;
+    if (elModalTaskIssueHint) elModalTaskIssueHint.textContent = t.coordTaskFieldIssueHint;
+    if (lblStatus) lblStatus.textContent = t.coordTaskFieldStatus;
+    if (lblSummary) lblSummary.textContent = t.coordTaskFieldSummary;
+    if (elModalTaskSummaryInput) elModalTaskSummaryInput.placeholder = t.coordTaskFieldSummaryPh;
+    if (lblAssign) lblAssign.textContent = t.coordThreadAssignLabel;
+    if (elModalTaskStatus) {
+      const curSt = elModalTaskStatus.value;
+      const allowCompleted = activeModalCtx.mode === 'coord_task_edit';
+      const opts = [
+        `<option value="active">${esc(t.coordTaskStatusActive)}</option>`,
+        `<option value="blocked">${esc(t.coordTaskStatusBlocked)}</option>`,
+      ];
+      if (allowCompleted) {
+        opts.push(`<option value="completed">${esc(t.coordTaskStatusCompleted)}</option>`);
+      }
+      elModalTaskStatus.innerHTML = opts.join('');
+      if ([...elModalTaskStatus.options].some((o) => o.value === curSt)) {
+        elModalTaskStatus.value = curSt;
+      }
+    }
+
+    const mode = activeModalCtx.mode;
+    if (mode === 'coord_task_create') {
+      elModalTitle.textContent = t.coordTaskModalCreateTitle;
+    } else if (mode === 'coord_task_edit') {
+      const lid = getTaskLocalDisplayId(activeModalCtx.task);
+      elModalTitle.textContent = t.coordTaskModalEditTitle(lid);
+    } else if (mode === 'coord_task_link') {
+      const lid = getTaskLocalDisplayId(activeModalCtx.task);
+      elModalTitle.textContent = t.coordTaskModalLinkTitle(lid);
+      if (elModalTaskLinkHint) elModalTaskLinkHint.textContent = t.coordTaskLinkHint;
+      if (elModalTaskLinkList && Array.isArray(activeModalCtx.linkCandidates)) {
+        const curChecked = elModalTaskLinkList.querySelectorAll
+          ? new Set(
+              [...elModalTaskLinkList.querySelectorAll('input[type="checkbox"]')]
+                .filter((c) => Boolean(c.checked))
+                .map((c) => String(c.value || '').trim())
+                .filter(Boolean),
+            )
+          : new Set(activeModalCtx.initialLinkedIds || []);
+        elModalTaskLinkList.innerHTML = renderCoordTaskLinkListHtml(
+          activeModalCtx.task,
+          activeModalCtx.linkCandidates,
+          curChecked,
+          t,
+        );
+      }
+    } else if (mode === 'coord_thread_assign_task') {
+      const tid = activeModalCtx.threadDisplayId || activeModalCtx.thread?.localId || activeModalCtx.thread?.threadId || '';
+      elModalTitle.textContent = t.coordThreadAssignModalTitle(tid);
+      if (elModalTaskLinkHint) elModalTaskLinkHint.textContent = t.coordThreadAssignHint;
+      if (elModalTaskAssignSelect) {
+        const firstOpt = elModalTaskAssignSelect.options?.[0] || null;
+        if (firstOpt && firstOpt.value === '') {
+          firstOpt.textContent = t.coordThreadTaskUnlinkOpt;
+        }
+      }
+      if (elModalWarn && activeModalCtx.canSubmit === false) {
+        elModalWarn.hidden = false;
+        elModalWarn.textContent = t.coordThreadAssignNoTasks;
+      }
+    } else if (mode === 'coord_task_archive') {
+      const lid = getTaskLocalDisplayId(activeModalCtx.task);
+      elModalTitle.textContent = t.coordTaskModalArchiveTitle(lid);
+      const activeCnt = Number(activeModalCtx.activeCount) || 0;
+      const archivedCnt = Number(activeModalCtx.archivedCount) || 0;
+      elModalWtInfo.innerHTML = buildCoordTaskArchivePillsHtml(
+        activeModalCtx.task,
+        activeCnt,
+        archivedCnt,
+        t,
+      );
+      if (elModalWarn) elModalWarn.textContent = t.coordTaskArchiveNotice;
+      if (elModalTaskArchiveInfo) {
+        elModalTaskArchiveInfo.hidden = activeCnt <= 0;
+        elModalTaskArchiveInfo.textContent =
+          activeCnt > 0 ? t.coordTaskArchiveActiveWarn(activeCnt) : '';
+      }
+    }
+    syncModalConfirmButton();
+  }
+
+  function prepareCoordTaskBaseModalChrome({ mode, triggerBtn = null, extra = {} }) {
+    elModalThread.textContent = '';
+    elModalWtInfo.innerHTML = '';
+    elModalWarn.hidden = true;
+    elModalWarn.textContent = '';
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    if (elModalTaskBox) elModalTaskBox.hidden = false;
+    activeModalCtx = {
+      mode,
+      triggerBtn,
+      busy: false,
+      ...extra,
+    };
+  }
+
+  function openCoordTaskCreateModal({ triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    prepareCoordTaskBaseModalChrome({ mode: 'coord_task_create', triggerBtn });
+    if (elModalTaskForm) elModalTaskForm.hidden = false;
+    if (elModalTaskStatusWrap) elModalTaskStatusWrap.hidden = false;
+    syncCoordTaskModalLocale();
+    if (elModalTaskStatus) elModalTaskStatus.value = 'active';
+    elModalBackdrop.hidden = false;
+    elModalTaskTitleInput?.focus?.();
+    return true;
+  }
+
+  function openCoordTaskEditModal({ task, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!task || !task.taskKey) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    prepareCoordTaskBaseModalChrome({ mode: 'coord_task_edit', triggerBtn, extra: { task } });
+    if (elModalTaskForm) elModalTaskForm.hidden = false;
+    if (elModalTaskStatusWrap) elModalTaskStatusWrap.hidden = false;
+    if (elModalTaskTitleInput) elModalTaskTitleInput.value = String(task.title || '');
+    if (elModalTaskIssueInput) elModalTaskIssueInput.value = String(task.issueRef || '');
+    if (elModalTaskSummaryInput) elModalTaskSummaryInput.value = String(task.summary || '');
+    syncCoordTaskModalLocale();
+    if (elModalTaskStatus) {
+      const curSt = String(task.status || 'active').toLowerCase();
+      elModalTaskStatus.value =
+        curSt === 'blocked' || curSt === 'completed' ? curSt : 'active';
+    }
+    elModalBackdrop.hidden = false;
+    elModalTaskTitleInput?.focus?.();
+    return true;
+  }
+
+  function openCoordTaskLinkModal({ task, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!task || !task.taskKey) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+
+    const activeList = (lastSnap?.threads || cachedThreads || []).filter((x) => x && !x.archived);
+    const archivedInline = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+    const archivedCached =
+      archivedInline.length > 0
+        ? archivedInline
+        : typeof cachedArchivedThreads !== 'undefined' &&
+            (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+          ? cachedArchivedThreads
+          : [];
+    const seen = new Set();
+    const candidates = [];
+    for (const th of [...activeList, ...archivedCached]) {
+      if (!th?.threadId || seen.has(th.threadId)) continue;
+      seen.add(th.threadId);
+      candidates.push(th);
+    }
+
+    const initialLinkedIds = new Set(
+      candidates
+        .filter((th) => th.taskId === task.taskKey)
+        .map((th) => th.threadId),
+    );
+    for (const tid of Array.isArray(task.threadIds) ? task.threadIds : []) {
+      if (seen.has(tid)) initialLinkedIds.add(tid);
+    }
+
+    prepareCoordTaskBaseModalChrome({
+      mode: 'coord_task_link',
+      triggerBtn,
+      extra: { task, initialLinkedIds: [...initialLinkedIds], linkCandidates: candidates },
+    });
+    const lid = getTaskLocalDisplayId(task);
+    elModalThread.textContent = `[${lid}] ${task.title || lid}`;
+    if (elModalTaskLinkBox) elModalTaskLinkBox.hidden = false;
+    if (elModalTaskAssignWrap) elModalTaskAssignWrap.hidden = true;
+    if (elModalTaskLinkList) {
+      elModalTaskLinkList.hidden = false;
+      elModalTaskLinkList.innerHTML = renderCoordTaskLinkListHtml(
+        task,
+        candidates,
+        initialLinkedIds,
+        t,
+      );
+    }
+    syncCoordTaskModalLocale();
+    elModalConfirm.disabled = candidates.length === 0;
+    elModalBackdrop.hidden = false;
+    (elModalConfirm.disabled ? elModalCancel : elModalConfirm).focus();
+    return true;
+  }
+
+  function openCoordThreadAssignTaskModal({ thread, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!thread || !thread.threadId) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+
+    const activeTasks = getActiveSnapTasks(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const curTaskKey = String(thread.taskId || '').trim();
+    const dispId = String(thread.localId || thread.displayId || '').trim() || thread.threadId;
+    const canSubmit = activeTasks.length > 0 || Boolean(curTaskKey);
+
+    prepareCoordTaskBaseModalChrome({
+      mode: 'coord_thread_assign_task',
+      triggerBtn,
+      extra: {
+        thread,
+        threadDisplayId: dispId,
+        currentTaskKey: curTaskKey,
+        canSubmit,
+      },
+    });
+    elModalThread.textContent = `[${dispId}] ${thread.title || dispId}`;
+    if (elModalTaskLinkBox) elModalTaskLinkBox.hidden = false;
+    if (elModalTaskAssignWrap) elModalTaskAssignWrap.hidden = false;
+    if (elModalTaskLinkList) {
+      elModalTaskLinkList.innerHTML = '';
+      elModalTaskLinkList.hidden = true;
+    }
+    if (elModalTaskAssignSelect) {
+      const opts = [`<option value="">${esc(t.coordThreadTaskUnlinkOpt)}</option>`];
+      for (const tk of activeTasks) {
+        const lid = getTaskLocalDisplayId(tk);
+        opts.push(`<option value="${esc(tk.taskKey)}">${esc(`[${lid}] ${tk.title || lid}`)}</option>`);
+      }
+      elModalTaskAssignSelect.innerHTML = opts.join('');
+      if (curTaskKey && activeTasks.some((tk) => tk.taskKey === curTaskKey)) {
+        elModalTaskAssignSelect.value = curTaskKey;
+      } else {
+        elModalTaskAssignSelect.value = '';
+      }
+    }
+    if (!canSubmit && elModalWarn) {
+      elModalWarn.hidden = false;
+      elModalWarn.textContent = t.coordThreadAssignNoTasks;
+    }
+    syncCoordTaskModalLocale();
+    elModalConfirm.disabled = !canSubmit;
+    elModalBackdrop.hidden = false;
+    (elModalTaskAssignSelect && !elModalConfirm.disabled ? elModalTaskAssignSelect : elModalCancel).focus();
+    return true;
+  }
+
+  function openCoordTaskArchiveModal({ task, triggerBtn = null } = {}) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      flashToast(t.coordTaskErrUnsupported, 'warn', 4200);
+      return false;
+    }
+    if (activeModalCtx?.busy) return false;
+    if (!task || !task.taskKey) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+
+    const activeThreads = (lastSnap?.threads || cachedThreads || []).filter(
+      (th) => th && !th.archived && th.taskId === task.taskKey,
+    );
+    const activeCount = Math.max(activeThreads.length, Number(task.counts?.active) || 0);
+    const archivedCount = Number(task.counts?.archived) || 0;
+    const lid = getTaskLocalDisplayId(task);
+
+    prepareCoordTaskBaseModalChrome({
+      mode: 'coord_task_archive',
+      triggerBtn,
+      extra: { task, activeCount, archivedCount },
+    });
+    elModalThread.textContent = `[${lid}] ${task.title || lid}`;
+    elModalWtInfo.innerHTML = buildCoordTaskArchivePillsHtml(task, activeCount, archivedCount, t);
+    elModalWarn.hidden = false;
+    elModalWarn.textContent = t.coordTaskArchiveNotice;
+    syncCoordTaskModalLocale();
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+    return true;
+  }
+
+  function setCoordTaskModalInputsDisabled(disabled) {
+    if (elModalTaskTitleInput) elModalTaskTitleInput.disabled = disabled;
+    if (elModalTaskIssueInput) elModalTaskIssueInput.disabled = disabled;
+    if (elModalTaskStatus) elModalTaskStatus.disabled = disabled;
+    if (elModalTaskSummaryInput) elModalTaskSummaryInput.disabled = disabled;
+    if (elModalTaskAssignSelect) elModalTaskAssignSelect.disabled = disabled;
+    if (elModalTaskLinkList && typeof elModalTaskLinkList.querySelectorAll === 'function') {
+      elModalTaskLinkList.querySelectorAll('input[type="checkbox"]').forEach((chk) => {
+        chk.disabled = disabled;
+      });
+    }
+  }
+
+  function restoreModalControlsAfterTaskError(errMsg) {
+    if (!activeModalCtx) return;
+    activeModalCtx.busy = false;
+    elModalErr.hidden = false;
+    elModalErr.textContent = errMsg;
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    setCoordTaskModalInputsDisabled(false);
+    syncModalConfirmButton();
+  }
+
+  async function submitCoordTaskModal(ctx) {
+    const t = L();
+    if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
+      throw new Error(t.coordTaskErrUnsupported);
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+    const targetTaskKey = String(ctx?.task?.taskKey || '').trim();
+    let acquiredBusyKey = false;
+    if (targetTaskKey && typeof taskBusyKeys !== 'undefined') {
+      if (taskBusyKeys.has(targetTaskKey)) {
+        if (activeModalCtx === ctx) {
+          restoreModalControlsAfterTaskError(t.coordTaskErrActionFailed);
+        }
+        return null;
+      }
+      taskBusyKeys.add(targetTaskKey);
+      acquiredBusyKey = true;
+    }
+    setCoordTaskModalInputsDisabled(true);
+
+    const callTaskAction = async (actionName, extraBody) => {
+      const res = await postApi(
+        '/api/task_action',
+        '',
+        buildScopePayload({ action: actionName, ...extraBody }, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (reqEpoch !== curEpoch || myToken !== taskMutationToken || activeModalCtx !== ctx) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return { stale: true, res: null };
+      }
+      if (!res?.ok || res.action !== actionName) {
+        throw new Error(res?.error || L().coordTaskErrActionFailed);
+      }
+      return { stale: false, res };
+    };
+
+    try {
+      if (ctx.mode === 'coord_task_create' || ctx.mode === 'coord_task_edit') {
+        const title = String(elModalTaskTitleInput?.value || '').trim();
+        const rawIssue = String(elModalTaskIssueInput?.value || '').trim();
+        const summary = String(elModalTaskSummaryInput?.value || '').trim();
+        const status = String(elModalTaskStatus?.value || 'active').trim().toLowerCase();
+        if (!title) {
+          restoreModalControlsAfterTaskError(t.coordTaskErrTitleReq);
+          elModalTaskTitleInput?.focus?.();
+          return null;
+        }
+        const issueCheck = validateClientTaskIssueRefInput(rawIssue);
+        if (!issueCheck.ok) {
+          restoreModalControlsAfterTaskError(t.coordTaskErrIssueInvalid);
+          elModalTaskIssueInput?.focus?.();
+          return null;
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        const expectedAction = ctx.mode === 'coord_task_create' ? 'task_create' : 'task_update';
+        const body =
+          expectedAction === 'task_create'
+            ? {
+                title,
+                issueRef: issueCheck.value,
+                summary,
+                status: status === 'blocked' ? 'blocked' : 'active',
+              }
+            : {
+                taskId: targetTaskKey,
+                title,
+                issueRef: issueCheck.value,
+                summary,
+                status,
+              };
+        const { stale, res } = await callTaskAction(expectedAction, body);
+        if (stale) return null;
+        if (activeModalCtx === ctx) closePtModal(true);
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+        await refreshBoard(true);
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+        const lid = getTaskLocalDisplayId(res.task || { taskKey: targetTaskKey });
+        flashToast(
+          expectedAction === 'task_create'
+            ? L().coordTaskCreatedToast(lid)
+            : L().coordTaskUpdatedToast(lid),
+          'ok',
+          2800,
+        );
+        return res;
+      }
+
+      if (ctx.mode === 'coord_task_link') {
+        const chks = elModalTaskLinkList?.querySelectorAll
+          ? [...elModalTaskLinkList.querySelectorAll('input[type="checkbox"]')]
+          : [];
+        const checkedSet = new Set(
+          chks.filter((c) => Boolean(c.checked)).map((c) => String(c.value || '').trim()).filter(Boolean),
+        );
+        const initialSet = new Set(Array.isArray(ctx.initialLinkedIds) ? ctx.initialLinkedIds : []);
+        const toLink = [...checkedSet].filter((id) => !initialSet.has(id));
+        const toUnlink = [...initialSet].filter((id) => !checkedSet.has(id));
+        if (!toLink.length && !toUnlink.length) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        let lastRes = null;
+        if (toLink.length > 0) {
+          const rLink = await callTaskAction('task_link_thread', {
+            taskId: targetTaskKey,
+            threadIds: toLink,
+            forceReassign: true,
+          });
+          if (rLink.stale) return null;
+          ctx.initialLinkedIds = [...new Set([...initialSet, ...toLink])];
+          if (typeof cachedTaskDetailByKey !== 'undefined') {
+            cachedTaskDetailByKey.delete(targetTaskKey);
+          }
+          if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          lastRes = rLink.res;
+        }
+        if (toUnlink.length > 0) {
+          const rUnlink = await callTaskAction('task_unlink_thread', {
+            taskId: targetTaskKey,
+            threadIds: toUnlink,
+          });
+          if (rUnlink.stale) return null;
+          lastRes = rUnlink.res;
+        }
+        if (activeModalCtx === ctx) closePtModal(true);
+        if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.delete(targetTaskKey);
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        await refreshBoard(true);
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return lastRes;
+        const lid = getTaskLocalDisplayId(ctx.task);
+        flashToast(L().coordTaskLinkedToast(lid), 'ok', 2800);
+        return lastRes;
+      }
+
+      if (ctx.mode === 'coord_thread_assign_task') {
+        const chosenTaskKey = String(elModalTaskAssignSelect?.value || '').trim();
+        const prevTaskKey = String(ctx.currentTaskKey || '').trim();
+        const tid = String(ctx.thread?.threadId || '').trim();
+        if (!tid || chosenTaskKey === prevTaskKey) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return null;
+        }
+        const actionName = chosenTaskKey ? 'task_link_thread' : 'task_unlink_thread';
+        const body = chosenTaskKey
+          ? { taskId: chosenTaskKey, threadId: tid, forceReassign: true }
+          : { threadId: tid, ...(prevTaskKey ? { taskId: prevTaskKey } : {}) };
+        const { stale, res } = await callTaskAction(actionName, body);
+        if (stale) return null;
+        if (activeModalCtx === ctx) closePtModal(true);
+        if (typeof cachedTaskDetailByKey !== 'undefined') {
+          if (chosenTaskKey) cachedTaskDetailByKey.delete(chosenTaskKey);
+          if (prevTaskKey) cachedTaskDetailByKey.delete(prevTaskKey);
+        }
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        await refreshBoard(true);
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+        const targetLid = chosenTaskKey
+          ? getTaskLocalDisplayId(res.task || findTaskByRefInBoard(chosenTaskKey) || { taskKey: chosenTaskKey })
+          : '';
+        flashToast(
+          L().coordThreadAssignedToast(ctx.threadDisplayId || tid, targetLid),
+          'ok',
+          2800,
+        );
+        return res;
+      }
+
+      // coord_task_archive
+      await syncHostConversationScope();
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return null;
+      }
+      const { stale, res } = await callTaskAction('task_archive', { taskId: targetTaskKey });
+      if (stale) return null;
+      if (activeModalCtx === ctx) closePtModal(true);
+      if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.delete(targetTaskKey);
+      if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
+        expandedArchivedTaskThreadIds.delete(targetTaskKey);
+      }
+      if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.delete(targetTaskKey);
+      if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      await refreshBoard(true);
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+      const lid = getTaskLocalDisplayId(res.task || ctx.task);
+      flashToast(L().coordTaskArchivedToast(lid), 'ok', 2800);
+      return res;
+    } finally {
+      if (
+        acquiredBusyKey &&
+        targetTaskKey &&
+        (typeof taskMutationToken !== 'number' || myToken === taskMutationToken) &&
+        typeof taskBusyKeys !== 'undefined'
+      ) {
+        taskBusyKeys.delete(targetTaskKey);
+      }
+    }
+  }
+
+  function bindCoordinatorTasksEvents(root = document) {
+    const taskFilterSel = root?.getElementById
+      ? root.getElementById('archived-task-filter')
+      : root?.querySelector?.('#archived-task-filter');
+    if (taskFilterSel && taskFilterSel.dataset?.boundCoordTaskFilter !== '1') {
+      if (taskFilterSel.dataset) taskFilterSel.dataset.boundCoordTaskFilter = '1';
+      taskFilterSel.addEventListener('change', () => {
+        setArchivedTaskFilter(taskFilterSel.value);
+      });
+    }
+    const archTasksSec = root?.getElementById
+      ? root.getElementById('archived-tasks-section')
+      : root?.querySelector?.('#archived-tasks-section');
+    if (archTasksSec && archTasksSec.dataset?.boundCoordArchSec !== '1') {
+      if (archTasksSec.dataset) archTasksSec.dataset.boundCoordArchSec = '1';
+      archTasksSec.addEventListener('click', async (e) => {
+        const actionEl =
+          e.target?.closest?.('button[data-action]') ||
+          e.target?.closest?.('[data-action]') ||
+          (e.target?.dataset?.action ? e.target : null);
+        if (!actionEl) return;
+        const action = actionEl.dataset?.action || '';
+        if (action === 'coord-arch-tasks-toggle') {
+          e.stopPropagation?.();
+          archivedTasksSectionExpanded = !archivedTasksSectionExpanded;
+          renderArchivedTasksSection(lastSnap);
+          if (archivedTasksSectionExpanded) {
+            loadAllTasksForArchivedScope({ force: false });
+          }
+          return;
+        }
+        if (action === 'coord-arch-tasks-retry') {
+          e.stopPropagation?.();
+          loadAllTasksForArchivedScope({ force: true });
+          return;
+        }
+        if (action === 'coord-task-arch-retry') {
+          e.stopPropagation?.();
+          const tkKey = actionEl.dataset?.taskKey || '';
+          if (tkKey) loadCoordTaskDetail(tkKey, { force: true });
+          return;
+        }
+        if (action === 'coord-task-reopen') {
+          e.stopPropagation?.();
+          const tkKey = actionEl.dataset?.taskKey || '';
+          if (tkKey) runQuickTaskAction({ action: 'task_reopen', taskKey: tkKey, triggerBtn: actionEl });
+          return;
+        }
+        if (action === 'coord-arch-task-threads') {
+          e.stopPropagation?.();
+          const tkKey = actionEl.dataset?.taskKey || '';
+          if (!tkKey) return;
+          if (expandedArchivedTaskThreadIds.has(tkKey)) {
+            expandedArchivedTaskThreadIds.delete(tkKey);
+            renderArchivedTasksSection(lastSnap);
+          } else {
+            expandedArchivedTaskThreadIds.add(tkKey);
+            renderArchivedTasksSection(lastSnap);
+            loadCoordTaskDetail(tkKey, { force: false });
+          }
+        }
+      });
+    }
+    const cardsEl = root?.getElementById
+      ? root.getElementById('threads-cards')
+      : root?.querySelector?.('#threads-cards');
+    if (cardsEl && cardsEl.dataset?.boundCoordTasksKeydown !== '1') {
+      if (cardsEl.dataset) cardsEl.dataset.boundCoordTasksKeydown = '1';
+      cardsEl.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const hdrEl = e.target?.closest?.('.pt-ctask-hdr[data-action="coord-task-toggle"]');
+        if (!hdrEl || e.target?.closest?.('a.pt-ctask-issue')) return;
+        e.preventDefault();
+        hdrEl.click?.();
+      });
+    }
+  }
+
   function relTime(isoStr) {
     if (!isoStr) return '';
-    const ms = Date.now() - Date.parse(isoStr);
+    const nowMs =
+      arguments.length > 1 && Number.isFinite(Number(arguments[1]))
+        ? Number(arguments[1])
+        : Date.now();
+    const ms = nowMs - Date.parse(isoStr);
     if (!Number.isFinite(ms) || ms < 0) return L().justNow;
     const sec = Math.floor(ms / 1000);
     if (sec < 60) return L().justNow;
@@ -5074,7 +8314,11 @@
   function relTimeAgo(isoStr) {
     if (!isoStr) return '';
     const t = L();
-    const ms = Date.now() - Date.parse(isoStr);
+    const nowMs =
+      arguments.length > 1 && Number.isFinite(Number(arguments[1]))
+        ? Number(arguments[1])
+        : Date.now();
+    const ms = nowMs - Date.parse(isoStr);
     if (!Number.isFinite(ms) || ms < 0) return t.justNowAgo;
     const sec = Math.floor(ms / 1000);
     if (sec < 60) return t.justNowAgo;
@@ -5083,6 +8327,83 @@
     const hr = Math.floor(min / 60);
     if (hr < 24) return t.agoTime(hr, 'h');
     return t.agoTime(Math.floor(hr / 24), 'd');
+  }
+
+  function refreshRelativeTimeElements(rootEl = null, nowMs = Date.now()) {
+    if (typeof document === 'undefined' || document.hidden) return 0;
+    const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+    const targets = [];
+    if (rootEl) {
+      targets.push(rootEl);
+    } else if (typeof document.getElementById === 'function') {
+      const threadOpen = Boolean(
+        (typeof openThreadId !== 'undefined' && openThreadId) ||
+          (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId),
+      );
+      if (
+        threadOpen &&
+        typeof elThreadScreen !== 'undefined' &&
+        elThreadScreen &&
+        !elThreadScreen.hidden
+      ) {
+        const streamEl =
+          (typeof elChatStream !== 'undefined' && elChatStream) ||
+          document.getElementById('chat-stream');
+        if (streamEl) targets.push(streamEl);
+      } else if (
+        typeof elBoardScreen === 'undefined' ||
+        !elBoardScreen ||
+        !elBoardScreen.hidden
+      ) {
+        const tab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
+        if (tab === 'threads') {
+          const cardsEl = document.getElementById('threads-cards');
+          if (cardsEl) targets.push(cardsEl);
+          if (typeof externalCodexExpanded !== 'undefined' && externalCodexExpanded) {
+            const extSec =
+              (typeof elExternalCodexSection !== 'undefined' && elExternalCodexSection) ||
+              document.getElementById('external-codex-section');
+            if (extSec && !extSec.hidden) targets.push(extSec);
+          }
+        } else if (tab === 'archived') {
+          const archEl = document.getElementById('archived-list');
+          if (archEl) targets.push(archEl);
+        }
+      }
+    }
+    let updatedCount = 0;
+    for (const container of targets) {
+      if (!container || typeof container.querySelectorAll !== 'function') continue;
+      const nodes = container.querySelectorAll('[data-rel-ts]') || [];
+      for (const el of nodes) {
+        if (!el) continue;
+        if (
+          typeof threadsSectionCollapsed !== 'undefined' &&
+          threadsSectionCollapsed &&
+          el.closest?.('#o2-threads-list')
+        ) {
+          continue;
+        }
+        const ts =
+          (typeof el.getAttribute === 'function' ? el.getAttribute('data-rel-ts') : '') ||
+          el.dataset?.relTs ||
+          '';
+        if (!ts) continue;
+        const fmt =
+          (typeof el.getAttribute === 'function' ? el.getAttribute('data-rel-fmt') : '') ||
+          el.dataset?.relFmt ||
+          'short';
+        const nextText = fmt === 'ago' ? relTimeAgo(ts, safeNow) : relTime(ts, safeNow);
+        if (nextText && el.textContent !== nextText) {
+          el.textContent = nextText;
+          updatedCount += 1;
+        }
+      }
+    }
+    if (typeof lastRelTimeRefreshAt !== 'undefined') {
+      lastRelTimeRefreshAt = safeNow;
+    }
+    return updatedCount;
   }
 
   function formatWatchdogPatrolTime(isoStr, t = L(), nowMs = Date.now()) {
@@ -5863,6 +9184,9 @@
       cachedThreads.find((x) => x.threadId === threadId) ||
       (typeof cachedArchivedThreads !== 'undefined'
         ? cachedArchivedThreads.find((x) => x.threadId === threadId)
+        : null) ||
+      (typeof findThreadInTaskDetailCaches === 'function'
+        ? findThreadInTaskDetailCaches(threadId)
         : null);
     if (!th) return;
     if (th.bucket === 'waiting') {
@@ -6306,6 +9630,13 @@
     );
   }
 
+  function supportsExternalCodexArchive() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('external_codex_archive')
+    );
+  }
+
   function supportsDualInstallGuard() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -6324,6 +9655,13 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('create_and_rebind_coordinator')
+    );
+  }
+
+  function supportsCoordinatorTasks() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('coordinator_tasks')
     );
   }
 
@@ -6361,11 +9699,15 @@
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
     const prevCodexCap = supportsCodexEngine();
     const prevExtCodexCap = supportsExternalCodexSessions();
+    const prevExtCodexArchiveCap =
+      typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
     const prevDualGuardCap =
       typeof supportsDualInstallGuard === 'function' && supportsDualInstallGuard();
     const prevMigCap =
       typeof supportsMigrationTransitionNotice === 'function' &&
       supportsMigrationTransitionNotice();
+    const prevCoordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
     const prevInstallGuardSig = JSON.stringify(
       (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
     );
@@ -6604,10 +9946,25 @@
         loadCodexProbe(false);
       }
     }
-    if (supportsExternalCodexSessions() !== prevExtCodexCap) {
+    if (
+      supportsExternalCodexSessions() !== prevExtCodexCap ||
+      (typeof supportsExternalCodexArchive === 'function' &&
+        supportsExternalCodexArchive()) !== prevExtCodexArchiveCap
+    ) {
       if (typeof lastExternalCodexRenderKey !== 'undefined') lastExternalCodexRenderKey = '';
+      if (typeof lastExternalCodexHeaderKey !== 'undefined') lastExternalCodexHeaderKey = '';
+      if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
       if (typeof renderExternalCodexSection === 'function') {
         renderExternalCodexSection(lastSnap);
+      }
+      if (
+        typeof openExternalCodexSessionId !== 'undefined' &&
+        openExternalCodexSessionId &&
+        typeof openExternalCodexSessionObj !== 'undefined' &&
+        openExternalCodexSessionObj &&
+        typeof renderExternalCodexHeader === 'function'
+      ) {
+        renderExternalCodexHeader(openExternalCodexSessionObj);
       }
     }
     const nextDualGuardCap =
@@ -6630,6 +9987,27 @@
         supportsMigrationTransitionNotice()) !== prevMigCap
     ) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+    }
+    if (
+      (typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks()) !==
+      prevCoordTasksCap
+    ) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (typeof lastDispatchTaskSelectKey !== 'undefined') lastDispatchTaskSelectKey = '';
+      if (typeof lastArchivedTaskFilterSelectKey !== 'undefined') {
+        lastArchivedTaskFilterSelectKey = '';
+      }
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect({ onlyIfChanged: false });
+      }
+      if (typeof syncArchivedTaskFilterSelect === 'function') {
+        syncArchivedTaskFilterSelect();
+      }
       if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
         renderBoard(lastSnap);
       }
@@ -6707,17 +10085,66 @@
     return s;
   }
 
+  const RENDER_MD_CACHE_MAX_ENTRIES = 240;
+  const RENDER_MD_CACHE_MAX_ITEM_CHARS = 32_000;
+  const RENDER_MD_CACHE_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
+  const renderMdCache = new Map();
+  let renderMdCacheBytes = 0;
+  const renderMdCacheStats = { hits: 0, misses: 0, evictions: 0, bypassed: 0 };
+
+  function resetRenderMarkdownCache() {
+    renderMdCache.clear();
+    renderMdCacheBytes = 0;
+    renderMdCacheStats.hits = 0;
+    renderMdCacheStats.misses = 0;
+    renderMdCacheStats.evictions = 0;
+    renderMdCacheStats.bypassed = 0;
+  }
+
+  function getRenderMarkdownCacheStats() {
+    return {
+      size: renderMdCache.size,
+      bytes: renderMdCacheBytes,
+      hits: renderMdCacheStats.hits,
+      misses: renderMdCacheStats.misses,
+      evictions: renderMdCacheStats.evictions,
+      bypassed: renderMdCacheStats.bypassed,
+    };
+  }
+
+  function hashMarkdownSnippet(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i += 1) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
   let codeBlockSeq = 0;
   function renderMarkdown(md) {
     if (!md) return '';
+    const rawMd = String(md);
+    const cacheLocale = typeof curLocale === 'string' && curLocale ? curLocale : 'en';
+    const cacheKey = `${cacheLocale}\u0000${rawMd}`;
+    if (renderMdCache.has(cacheKey)) {
+      const hit = renderMdCache.get(cacheKey);
+      renderMdCache.delete(cacheKey);
+      renderMdCache.set(cacheKey, hit);
+      renderMdCacheStats.hits += 1;
+      return hit.html;
+    }
+    renderMdCacheStats.misses += 1;
+
     const t = L();
-    const lines = String(md).replace(/\r\n/g, '\n').split('\n');
+    const lines = rawMd.replace(/\r\n/g, '\n').split('\n');
     let html = '';
     let inCode = false;
     let codeLang = '';
     let codeBuf = [];
     let listType = '';
     let tableRows = [];
+    let localCodeIdx = 0;
 
     const flushList = () => {
       if (listType) {
@@ -6757,7 +10184,8 @@
           codeBuf = [];
         } else {
           const rawCode = codeBuf.join('\n');
-          const cid = `cb-${++codeBlockSeq}`;
+          const cid = `cb-${hashMarkdownSnippet(rawCode)}-${++localCodeIdx}`;
+          codeBlockSeq += 1;
           html += `<div class="code-block"><div class="code-hdr"><span>${esc(codeLang)}</span><button type="button" class="code-copy" data-target="${cid}">${esc(t.copyBtn)}</button></div><pre><code id="${cid}">${esc(rawCode)}</code></pre></div>`;
           inCode = false;
           codeLang = '';
@@ -6816,18 +10244,99 @@
 
     if (inCode) {
       const rawCode = codeBuf.join('\n');
-      const cid = `cb-${++codeBlockSeq}`;
+      const cid = `cb-${hashMarkdownSnippet(rawCode)}-${++localCodeIdx}`;
+      codeBlockSeq += 1;
       html += `<div class="code-block"><div class="code-hdr"><span>${esc(codeLang || 'code')}</span><button type="button" class="code-copy" data-target="${cid}">${esc(t.copyBtn)}</button></div><pre><code id="${cid}">${esc(rawCode)}</code></pre></div>`;
     }
     flushList();
     flushTable();
+
+    const entryBytes = (cacheKey.length + html.length) * 2;
+    const maxItemBytes = RENDER_MD_CACHE_MAX_ITEM_CHARS * 4;
+    if (rawMd.length <= RENDER_MD_CACHE_MAX_ITEM_CHARS && entryBytes <= maxItemBytes) {
+      while (
+        renderMdCache.size >= RENDER_MD_CACHE_MAX_ENTRIES ||
+        (renderMdCache.size > 0 &&
+          renderMdCacheBytes + entryBytes > RENDER_MD_CACHE_MAX_TOTAL_BYTES)
+      ) {
+        const oldestKey = renderMdCache.keys().next().value;
+        const oldestVal = renderMdCache.get(oldestKey);
+        renderMdCache.delete(oldestKey);
+        renderMdCacheBytes = Math.max(0, renderMdCacheBytes - (oldestVal?.bytes || 0));
+        renderMdCacheStats.evictions += 1;
+      }
+      renderMdCache.set(cacheKey, { html, bytes: entryBytes });
+      renderMdCacheBytes += entryBytes;
+    } else {
+      renderMdCacheStats.bypassed += 1;
+    }
     return html;
   }
 
   function bindStreamInteractiveElements(container) {
+    if (!container) return;
+    if (
+      container.dataset?.streamClickDelegated === '1' ||
+      container.closest?.('[data-stream-click-delegated="1"]')
+    ) {
+      return;
+    }
+    if (typeof container.addEventListener === 'function' && container.dataset) {
+      container.dataset.streamClickDelegated = '1';
+      container.addEventListener('click', (e) => {
+        const copyBtn = e.target?.closest?.('.code-copy');
+        if (copyBtn) {
+          const codeEl =
+            copyBtn.closest?.('.code-block')?.querySelector?.('pre > code, code') ||
+            (copyBtn.dataset?.target && typeof document !== 'undefined'
+              ? document.getElementById(copyBtn.dataset.target)
+              : null);
+          if (!codeEl) return;
+          copyText(codeEl.textContent || '');
+          const t = L();
+          copyBtn.textContent = `✓ ${t.copiedCode}`;
+          setTimeout(() => {
+            copyBtn.textContent = L().copyBtn;
+          }, 1400);
+          return;
+        }
+        const pill = e.target?.closest?.('.file-pill');
+        if (pill) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const uri = pill.dataset?.fileUri || '';
+          if (!uri) return;
+          if (typeof window !== 'undefined' && window.sidecar?.ui?.toggleAuxPane) {
+            try {
+              window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri });
+              return;
+            } catch {
+              // Fallback to clipboard copy
+            }
+          }
+          copyText(uri, L().copiedPath);
+          return;
+        }
+        const msgCopyBtn = e.target?.closest?.('[data-copy-msg]');
+        if (msgCopyBtn) {
+          const msgId = msgCopyBtn.dataset?.copyMsg;
+          const item = (lastRenderedItems || []).find((x) => x.id === msgId);
+          if (!item?.text) return;
+          copyText(item.text, L().copiedCode);
+          msgCopyBtn.innerHTML = ICONS.check;
+          setTimeout(() => {
+            msgCopyBtn.innerHTML = ICONS.copy;
+          }, 1200);
+        }
+      });
+      return;
+    }
+
     container.querySelectorAll('.code-copy').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const codeEl = document.getElementById(btn.dataset.target);
+        const codeEl =
+          btn.closest?.('.code-block')?.querySelector?.('pre > code, code') ||
+          document.getElementById(btn.dataset.target);
         if (!codeEl) return;
         copyText(codeEl.textContent || '');
         const t = L();
@@ -7041,7 +10550,8 @@
       typeof renderInlineSubtitleHtml === 'function'
         ? renderInlineSubtitleHtml(th)
         : `<span class="sub-frag"><span class="sub-frag-text">${esc(sub)}</span></span>`;
-    const ago = relTime(th.updatedAt || th.createdAt);
+    const relTs = String(th.updatedAt || th.createdAt || '').trim();
+    const ago = relTime(relTs);
 
     let leftIco = ICONS.doneCheck;
     if (isArchived) leftIco = ICONS.archCheck;
@@ -7074,7 +10584,9 @@
       }
     } else {
       restRight = `${enginePillHtml}${tidPillHtml}${
-        ago ? `<span class="time-lbl">${esc(ago)}</span>` : ''
+        ago
+          ? `<span class="time-lbl" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>`
+          : ''
       }`;
     }
 
@@ -7688,9 +11200,11 @@
   function focusOrPreviewDecisionThread(threadId) {
     if (!threadId) return;
     let targetCard = null;
-    document.querySelectorAll('.o2-th[data-th-card]').forEach((node) => {
-      if (!targetCard && node.dataset.thCard === threadId) targetCard = node;
-    });
+    if (!(typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed)) {
+      document.querySelectorAll('.o2-th[data-th-card]').forEach((node) => {
+        if (!targetCard && node.dataset.thCard === threadId) targetCard = node;
+      });
+    }
     if (targetCard) {
       threadOpenState.set(threadId, true);
       targetCard.classList.add('open');
@@ -7731,6 +11245,9 @@
         decisionId: dec.id,
         optionId: opt?.id || '',
         action,
+        ...(action === 'dismiss'
+          ? { dismissedBy: String(opt?.dismissedBy || '').trim() || 'board_option' }
+          : {}),
         threadId: dec.threadId || '',
         autoKind: dec.autoKind || '',
         lastCommit: dec.lastCommit || '',
@@ -8003,7 +11520,16 @@
         const did = btn.dataset.decDismiss;
         const dec = cachedDecisions.find((x) => x.id === did);
         if (dec) {
-          handleDecisionActionTrigger(dec, { id: 'dismiss', action: 'dismiss', label: L().decisionDismissBtn }, btn);
+          handleDecisionActionTrigger(
+            dec,
+            {
+              id: 'dismiss',
+              action: 'dismiss',
+              label: L().decisionDismissBtn,
+              dismissedBy: 'board_dismiss_btn',
+            },
+            btn,
+          );
         }
       });
     });
@@ -8188,7 +11714,8 @@
           : t.stReady;
 
     const sp = th.stepsProgress;
-    const ago = relTime(th.updatedAt || th.createdAt);
+    const relTs = String(th.updatedAt || th.createdAt || '').trim();
+    const ago = relTime(relTs);
     const mbarHtml = renderSegmentedMbar(th, isWorking);
     const rawLocalId = String(th.localId || th.displayId || '').trim();
     const displayId = /^thr-\d+$/i.test(rawLocalId)
@@ -8217,11 +11744,34 @@
     const engineBadgeHtml = isCodex
       ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
       : '';
+    const coordTasksEnabled =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const rawThreadTaskId = String(th?.taskId || '').trim();
+    let taskBadgeHtml = '';
+    if (coordTasksEnabled && rawThreadTaskId) {
+      const taskObj =
+        typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(rawThreadTaskId) : null;
+      const taskLocalId =
+        String(th?.taskLocalId || '').trim() ||
+        (typeof getTaskLocalDisplayId === 'function'
+          ? getTaskLocalDisplayId(taskObj || { taskKey: rawThreadTaskId })
+          : rawThreadTaskId);
+      const taskBadgeTitle = taskObj?.title
+        ? `[${taskLocalId}] ${taskObj.title}`
+        : typeof t.coordTaskBadgeTip === 'function'
+          ? t.coordTaskBadgeTip(taskLocalId)
+          : taskLocalId;
+      taskBadgeHtml = `<button type="button" class="pt-ctask-thread-badge mono" data-action="coord-task-thread-badge" data-task-key="${esc(taskObj?.taskKey || rawThreadTaskId)}" data-id="${esc(th.threadId)}" title="${esc(taskBadgeTitle)}">${esc(taskLocalId)}</button>`;
+    }
     let rightMetaHtml = '';
     if (sp && sp.total > 0) {
-      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${engineBadgeHtml}${o2TidHtml}`;
+      rightMetaHtml = `${mbarHtml}<span>${sp.done}/${sp.total}</span>${taskBadgeHtml}${engineBadgeHtml}${o2TidHtml}`;
     } else {
-      rightMetaHtml = `${engineBadgeHtml}${o2TidHtml}${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}`;
+      rightMetaHtml = `${taskBadgeHtml}${engineBadgeHtml}${o2TidHtml}${
+        ago
+          ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>`
+          : ''
+      }`;
     }
 
     const goalLine = cleanGoalSnippet(th);
@@ -8284,6 +11834,11 @@
     if (th.worktreePath) {
       actions.push(
         `<button type="button" class="row-act" data-action="copy-wt" data-wt="${esc(th.worktreePath)}">${esc(t.actFolder)}</button>`,
+      );
+    }
+    if (coordTasksEnabled && !th.archived) {
+      actions.push(
+        `<button type="button" class="row-act" data-action="coord-thread-task-modal" data-id="${esc(th.threadId)}" title="${esc(t.coordThreadAssignTaskTip)}">${esc(t.coordThreadAssignTaskBtn)}</button>`,
       );
     }
     actions.push(
@@ -8395,21 +11950,52 @@
     decisionThreadIds = null,
     opts = {},
   ) {
-    if (!active.length) return '';
-    const t = L();
-    const ordered =
-      sortMode === 'recent'
-        ? [...active].sort((a, b) =>
-            String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)),
-          )
-        : [...waiting, ...working, ...idle];
-
     const effectiveSnap =
       opts?.snap && typeof opts.snap === 'object'
         ? opts.snap
         : typeof lastSnap !== 'undefined'
           ? lastSnap
           : null;
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const activeTasks =
+      coordTasksCap && typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(effectiveSnap)
+        : [];
+    const hasActiveTasks = activeTasks.length > 0;
+    const activeGroupMode =
+      coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
+        ? resolveBoardGroupMode(effectiveSnap)
+        : 'flat';
+
+    if (!active.length && !hasActiveTasks) return opts?.metaOnly ? null : '';
+    const t = L();
+
+    const buildOrderedCardsHtml = () => {
+      const ordered =
+        sortMode === 'recent'
+          ? [...active].sort((a, b) =>
+              String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)),
+            )
+          : [...waiting, ...working, ...idle];
+      if (
+        coordTasksCap &&
+        hasActiveTasks &&
+        activeGroupMode === 'grouped' &&
+        typeof renderCoordTasksGroupedHtml === 'function'
+      ) {
+        return renderCoordTasksGroupedHtml(ordered, activeTasks, decisionThreadIds);
+      }
+      if (!ordered.length && coordTasksCap && hasActiveTasks) {
+        return `<div class="pt-ctask-empty-threads">${esc(t.coordTasksNoActiveForFlat)}</div>`;
+      }
+      return ordered.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('');
+    };
+
+    if (opts?.cardsOnly) {
+      return buildOrderedCardsHtml();
+    }
+
     const archivable =
       typeof getArchivableWorktreeThreads === 'function'
         ? getArchivableWorktreeThreads(active, effectiveSnap)
@@ -8451,20 +12037,119 @@
       .filter(Boolean)
       .join(' ');
 
-    return `
-      <section class="o2-threads">
-        <div class="o2-h">
-          <h3 class="o2-h-title">
-            <span>${esc(t.secThreads)}</span>
-            <em>${active.length}</em>
-          </h3>
+    const isCollapsed =
+      typeof threadsSectionCollapsed !== 'undefined' && Boolean(threadsSectionCollapsed);
+    const toggleTip = t.threadsToggleTip || t.secThreads;
+    const toggleAriaLabel =
+      typeof t.threadsToggleAria === 'function'
+        ? t.threadsToggleAria(active.length)
+        : `${t.secThreads} (${active.length})`;
+
+    if (opts?.metaOnly) {
+      return {
+        secThreads: t.secThreads,
+        count: active.length,
+        isCollapsed,
+        toggleTip,
+        toggleAriaLabel,
+        btnLabel,
+        btnTitle,
+        btnCls,
+        canClick,
+        coordTasksCap,
+        hasActiveTasks,
+        activeGroupMode,
+      };
+    }
+
+    const bodyCardsHtml = isCollapsed ? '' : buildOrderedCardsHtml();
+    const batchBtnHtml = `
           <button type="button" id="btn-batch-archive-worktrees" class="${btnCls}" data-action="batch-archive-worktrees" title="${esc(btnTitle)}" aria-label="${esc(btnTitle)}"${canClick ? '' : ' disabled'}>
             <span class="o2-batch-archive-lbl">${esc(btnLabel)}</span>
-          </button>
+          </button>`;
+    const controlsHtml =
+      coordTasksCap && typeof renderCoordTaskControlsHtml === 'function'
+        ? renderCoordTaskControlsHtml({ hasTasks: hasActiveTasks, activeGroupMode })
+        : '';
+    const rightHdrHtml = coordTasksCap
+      ? `<div class="pt-ctask-hdr-right">${controlsHtml}${batchBtnHtml}</div>`
+      : batchBtnHtml;
+
+    return `
+      <section id="o2-threads-section" class="o2-threads${isCollapsed ? ' collapsed' : ''}">
+        <div class="o2-h">
+          <h3 class="o2-h-title">
+            <button type="button" id="btn-threads-toggle" class="o2-h-toggle" data-action="toggle-threads-section" aria-expanded="${isCollapsed ? 'false' : 'true'}" aria-controls="o2-threads-list" title="${esc(toggleTip)}" aria-label="${esc(toggleAriaLabel)}">
+              <span class="o2-h-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
+              <span class="o2-h-text">${esc(t.secThreads)}</span>
+              <em class="tabular">${active.length}</em>
+            </button>
+          </h3>
+          ${rightHdrHtml}
         </div>
-        ${ordered.map((th) => renderO2ThreadCard(th, decisionThreadIds)).join('')}
+        <div id="o2-threads-list" class="o2-threads-list"${isCollapsed ? ' hidden' : ''}>
+          ${bodyCardsHtml}
+        </div>
       </section>
     `;
+  }
+
+  function syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap) {
+    if (!cardsEl || typeof cardsEl.querySelector !== 'function') return;
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const hasActiveTasks =
+      coordTasksCap &&
+      typeof getActiveSnapTasks === 'function' &&
+      getActiveSnapTasks(snap).length > 0;
+    if (!active?.length && !hasActiveTasks) return;
+    const meta = renderO2ThreadsSection([], [], [], active || [], decisionThreadIds, {
+      snap,
+      metaOnly: true,
+    });
+    if (!meta) return;
+    const toggleBtn = cardsEl.querySelector('#btn-threads-toggle');
+    if (toggleBtn) {
+      toggleBtn.title = meta.toggleTip;
+      toggleBtn.setAttribute?.('aria-label', meta.toggleAriaLabel);
+      toggleBtn.setAttribute?.('aria-expanded', meta.isCollapsed ? 'false' : 'true');
+      const textEl = toggleBtn.querySelector?.('.o2-h-text');
+      if (textEl) textEl.textContent = meta.secThreads;
+      const countEl = toggleBtn.querySelector?.('em');
+      if (countEl) countEl.textContent = String(meta.count);
+    }
+    const batchBtn = cardsEl.querySelector('#btn-batch-archive-worktrees');
+    if (batchBtn) {
+      batchBtn.className = meta.btnCls;
+      batchBtn.disabled = !meta.canClick;
+      batchBtn.title = meta.btnTitle;
+      batchBtn.setAttribute?.('aria-label', meta.btnTitle);
+      const lblEl = batchBtn.querySelector?.('.o2-batch-archive-lbl');
+      if (lblEl) lblEl.textContent = meta.btnLabel;
+    }
+    const t = L();
+    const newTaskBtn = cardsEl.querySelector('#coord-tasks-btn-new');
+    if (newTaskBtn) {
+      newTaskBtn.textContent = t.coordTasksNewShortBtn;
+      newTaskBtn.title = t.coordTasksNewTip;
+    }
+    const viewSeg = cardsEl.querySelector('#coord-tasks-view-seg');
+    if (viewSeg) {
+      viewSeg.setAttribute?.('aria-label', t.coordTasksViewAria);
+      const isGrouped = meta.activeGroupMode !== 'flat';
+      const groupedBtn = cardsEl.querySelector('#coord-tasks-btn-view-grouped');
+      const flatBtn = cardsEl.querySelector('#coord-tasks-btn-view-flat');
+      if (groupedBtn) {
+        groupedBtn.textContent = t.coordTasksViewGrouped;
+        groupedBtn.classList?.toggle?.('active', isGrouped);
+        groupedBtn.setAttribute?.('aria-selected', isGrouped ? 'true' : 'false');
+      }
+      if (flatBtn) {
+        flatBtn.textContent = t.coordTasksViewFlat;
+        flatBtn.classList?.toggle?.('active', !isGrouped);
+        flatBtn.setAttribute?.('aria-selected', !isGrouped ? 'true' : 'false');
+      }
+    }
   }
 
   function resetExternalCodexState({ closePreview = true } = {}) {
@@ -8483,7 +12168,42 @@
     externalCodexError = '';
     externalCodexSessions = [];
     externalCodexScopeKey = '';
+    if (typeof externalCodexView !== 'undefined') externalCodexView = 'active';
+    if (typeof externalCodexArchivedSessions !== 'undefined') externalCodexArchivedSessions = [];
+    if (typeof externalCodexArchivedLoaded !== 'undefined') externalCodexArchivedLoaded = false;
+    if (typeof externalCodexArchivedLoading !== 'undefined') externalCodexArchivedLoading = false;
+    if (typeof externalCodexArchivedError !== 'undefined') externalCodexArchivedError = '';
+    if (typeof externalCodexActiveCount !== 'undefined') externalCodexActiveCount = 0;
+    if (typeof externalCodexArchivedCount !== 'undefined') externalCodexArchivedCount = 0;
+    if (typeof externalCodexArchivedVisibleLimit !== 'undefined') {
+      externalCodexArchivedVisibleLimit =
+        typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' ? EXTERNAL_CODEX_PAGE_SIZE : 40;
+    }
+    if (typeof externalCodexArchiveMutationInFlight !== 'undefined') {
+      externalCodexArchiveMutationInFlight = false;
+    }
+    if (typeof externalCodexMutationToken === 'number') {
+      externalCodexMutationToken += 1;
+    }
+    if (typeof externalCodexBusySessionIds !== 'undefined') {
+      externalCodexBusySessionIds.clear();
+    }
+    if (typeof openExternalCodexStamp !== 'undefined') openExternalCodexStamp = '';
     lastExternalCodexRenderKey = '';
+    if (typeof externalCodexVisibleLimit !== 'undefined') {
+      externalCodexVisibleLimit =
+        typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' ? EXTERNAL_CODEX_PAGE_SIZE : 40;
+    }
+    if (typeof externalCodexRefreshLastAt !== 'undefined') externalCodexRefreshLastAt = 0;
+    if (typeof externalCodexInFlightPromise !== 'undefined') externalCodexInFlightPromise = null;
+    if (typeof externalCodexInFlightForce !== 'undefined') externalCodexInFlightForce = false;
+    if (typeof externalCodexInFlightIncludeArchived !== 'undefined') {
+      externalCodexInFlightIncludeArchived = false;
+    }
+    if (typeof externalCodexInFlightScopeKey !== 'undefined') externalCodexInFlightScopeKey = '';
+    if (typeof externalCodexInFlightEpoch !== 'undefined') externalCodexInFlightEpoch = -1;
+    if (typeof lastExternalCodexHeaderKey !== 'undefined') lastExternalCodexHeaderKey = '';
+    if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
     if (closePreview && typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
       if (typeof closeThreadDrawer === 'function') {
         closeThreadDrawer({ refresh: false });
@@ -8494,8 +12214,10 @@
     }
   }
 
-  function renderExternalCodexCard(sess) {
+  function renderExternalCodexCard(sess, opts = {}) {
     const t = L();
+    const canArchive =
+      typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
     const rawSid = String(sess?.sessionId || '').trim();
     const sid = (
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
@@ -8508,7 +12230,18 @@
     const titleText = String(sess?.title || shortSid || 'Codex').trim();
     const isWt = String(sess?.matchedVia || '') === 'worktree';
     const originLabel = isWt ? t.extCodexOriginWorktree : t.extCodexOriginRepo;
-    const ago = relTime(sess?.updatedAt || sess?.createdAt || '');
+    const isArchived = Boolean(sess?.archived || opts?.view === 'archived');
+    const isMissingOnDisk = Boolean(sess?.missingOnDisk);
+    const sidLower = sid.toLowerCase();
+    const isBusy = Boolean(
+      (typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+        externalCodexArchiveMutationInFlight) ||
+        (typeof externalCodexBusySessionIds !== 'undefined' &&
+          sidLower &&
+          externalCodexBusySessionIds.has(sidLower)),
+    );
+    const relTs = String(sess?.updatedAt || sess?.createdAt || sess?.archivedAt || '').trim();
+    const ago = relTime(relTs);
     const branchHtml = sess?.branch
       ? `<span class="ext-codex-branch-pill" title="${esc(sess.branch)}">${ICONS.branch}<span>${esc(sess.branch)}</span></span>`
       : '';
@@ -8527,12 +12260,29 @@
     const cwdHtml = cwdText
       ? `<span class="ext-codex-cwd" title="${esc(cwdText)}">${esc(cwdText)}</span>`
       : '';
+    const archivedBadgeHtml = isArchived
+      ? `<span class="ext-archived-badge">${esc(t.extCodexArchivedBadge || 'Archived')}</span>`
+      : '';
+    const missingBadgeHtml = isMissingOnDisk
+      ? `<span class="ext-missing-badge" title="${esc(t.extCodexMissingOnDiskTip || '')}">${esc(t.extCodexMissingOnDiskBadge || 'Log missing')}</span>`
+      : '';
+    const archiveActionHtml =
+      canArchive && sid
+        ? isArchived
+          ? `<button type="button" class="row-act act-ext-unarchive" data-action="ext-unarchive" data-sid="${esc(sid)}" title="${esc(t.extCodexUnarchiveBtnTip || '')}"${isBusy ? ' disabled' : ''}>${esc(t.extCodexUnarchiveBtn || 'Restore')}</button>`
+          : `<button type="button" class="row-act act-ext-archive" data-action="ext-archive" data-sid="${esc(sid)}" title="${esc(t.extCodexArchiveBtnTip || '')}"${isBusy ? ' disabled' : ''}>${esc(t.extCodexArchiveBtn || 'Archive')}</button>`
+        : '';
+    const previewDisabledAttr = isMissingOnDisk
+      ? ` disabled title="${esc(t.extCodexMissingOnDiskTip || '')}"`
+      : '';
 
     return `
-      <div class="ext-codex-card" data-ext-sid="${esc(sid)}">
+      <div class="ext-codex-card${isArchived ? ' is-archived' : ''}" data-ext-sid="${esc(sid)}">
         <div class="ext-codex-card-top">
-          <button type="button" class="ext-codex-card-title-btn" data-action="ext-preview" data-sid="${esc(sid)}" title="${esc(titleText)}">${esc(titleText)}</button>
+          <button type="button" class="ext-codex-card-title-btn" data-action="ext-preview" data-sid="${esc(sid)}" title="${esc(isMissingOnDisk ? (t.extCodexMissingOnDiskTip || titleText) : titleText)}"${isMissingOnDisk ? ' disabled' : ''}>${esc(titleText)}</button>
           <div class="ext-codex-card-badges">
+            ${archivedBadgeHtml}
+            ${missingBadgeHtml}
             <span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge)}</span>
             <span class="ext-codex-badge">${esc(t.extCodexExternalBadge)}</span>
           </div>
@@ -8541,13 +12291,14 @@
           <span class="ext-origin-badge${isWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>
           ${branchHtml}
           ${shortSid ? `<span class="ext-codex-sid-pill" title="${esc(sid)}">${esc(shortSid)}</span>` : ''}
-          ${ago ? `<span class="o2-time">${esc(ago)}</span>` : ''}
+          ${ago ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>` : ''}
           ${cwdHtml}
         </div>
         <div class="ext-codex-actions">
-          <button type="button" class="row-act act-primary" data-action="ext-preview" data-sid="${esc(sid)}">${esc(t.extCodexPreviewBtn)}</button>
+          <button type="button" class="row-act act-primary" data-action="ext-preview" data-sid="${esc(sid)}"${previewDisabledAttr}>${esc(t.extCodexPreviewBtn)}</button>
           <button type="button" class="row-act act-copy-resume" data-action="ext-copy-resume" data-sid="${esc(sid)}" title="${esc(resumeTip)}"${sid ? '' : ' disabled'}>${ICONS.copy}<span>${esc(t.codexResumeBtn)}</span></button>
           ${cwdText ? `<button type="button" class="row-act" data-action="ext-copy-cwd" data-cwd="${esc(cwdText)}">${esc(t.extCodexCopyPathBtn)}</button>` : ''}
+          ${archiveActionHtml}
           <span class="spacer"></span>
           ${modelHtml}
         </div>
@@ -8562,6 +12313,8 @@
     if (!elSec) return;
     const supported =
       typeof supportsExternalCodexSessions === 'function' && supportsExternalCodexSessions();
+    const canArchive =
+      typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
     const hasWorkspaceScope = Boolean(
       snap &&
         snap.scopeKey &&
@@ -8572,143 +12325,709 @@
       elSec.hidden = true;
       if (elSec.innerHTML) elSec.innerHTML = '';
       lastExternalCodexRenderKey = '';
+      if (typeof lastExternalCodexHeaderKey !== 'undefined') lastExternalCodexHeaderKey = '';
+      if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
       return;
     }
+
+    if (!canArchive && typeof externalCodexView !== 'undefined' && externalCodexView !== 'active') {
+      externalCodexView = 'active';
+    }
+    const curView =
+      canArchive && typeof externalCodexView !== 'undefined' && externalCodexView === 'archived'
+        ? 'archived'
+        : 'active';
 
     elSec.hidden = false;
     elSec.classList?.toggle?.('is-expanded', Boolean(externalCodexExpanded));
     const t = L();
-    const timeBucket = externalCodexExpanded && externalCodexSessions.length
-      ? Math.floor(Date.now() / 30_000)
-      : 0;
-    const renderKey = JSON.stringify({
-      locale: curLocale,
-      scopeKey: String(snap.scopeKey || ''),
-      expanded: externalCodexExpanded,
-      loading: externalCodexLoading,
-      loaded: externalCodexLoaded,
-      error: externalCodexError,
-      timeBucket,
-      sessions: externalCodexExpanded ? externalCodexSessions : externalCodexSessions.length,
-    });
-    if (renderKey === lastExternalCodexRenderKey) return;
-    lastExternalCodexRenderKey = renderKey;
+    const pageSize =
+      typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' && EXTERNAL_CODEX_PAGE_SIZE > 0
+        ? EXTERNAL_CODEX_PAGE_SIZE
+        : 40;
+    const activeList = Array.isArray(externalCodexSessions) ? externalCodexSessions : [];
+    const archivedList =
+      typeof externalCodexArchivedSessions !== 'undefined' &&
+      Array.isArray(externalCodexArchivedSessions)
+        ? externalCodexArchivedSessions
+        : [];
+    const curList = curView === 'archived' ? archivedList : activeList;
+    const curLoading =
+      curView === 'archived'
+        ? Boolean(typeof externalCodexArchivedLoading !== 'undefined' && externalCodexArchivedLoading)
+        : Boolean(externalCodexLoading);
+    const curLoaded =
+      curView === 'archived'
+        ? Boolean(typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded)
+        : Boolean(externalCodexLoaded);
+    const curError =
+      curView === 'archived'
+        ? String(typeof externalCodexArchivedError !== 'undefined' ? externalCodexArchivedError : '')
+        : String(externalCodexError || '');
+    const activeCountNum = externalCodexLoaded
+      ? activeList.length
+      : typeof externalCodexActiveCount === 'number'
+        ? externalCodexActiveCount
+        : 0;
+    const archivedCountNum =
+      typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded
+        ? archivedList.length
+        : typeof externalCodexArchivedCount === 'number'
+          ? externalCodexArchivedCount
+          : 0;
+    const mutationBusy = Boolean(
+      typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+        externalCodexArchiveMutationInFlight,
+    );
 
-    const countHtml = externalCodexLoaded
-      ? `<span class="ext-codex-count tabular">${externalCodexSessions.length}</span>`
-      : '';
+    const rawVisLimit =
+      curView === 'archived'
+        ? typeof externalCodexArchivedVisibleLimit === 'number'
+          ? externalCodexArchivedVisibleLimit
+          : pageSize
+        : typeof externalCodexVisibleLimit === 'number'
+          ? externalCodexVisibleLimit
+          : pageSize;
+    const visLimit = rawVisLimit > 0 ? rawVisLimit : pageSize;
+    const visibleSessions =
+      externalCodexExpanded && curList.length > visLimit ? curList.slice(0, visLimit) : curList;
+    const remainingCount = Math.max(0, curList.length - visibleSessions.length);
+    const nextBatchCount = Math.min(pageSize, remainingCount);
 
-    let bodyHtml = '';
-    if (externalCodexExpanded) {
-      if (externalCodexLoading) {
-        bodyHtml = `<div class="ext-codex-state">${esc(t.extCodexLoading)}</div>`;
-      } else if (externalCodexError) {
-        bodyHtml = `
+    const buildSubbarHtml = () => {
+      if (!canArchive || !externalCodexExpanded) return '';
+      const hasAnyMeta =
+        externalCodexLoaded ||
+        (typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded) ||
+        curView === 'archived';
+      if (!hasAnyMeta) return '';
+      if (curView === 'active' && (externalCodexLoading || externalCodexError)) return '';
+      const activeLbl = t.extCodexViewActive || 'Active';
+      const archivedLbl = t.extCodexViewArchived || 'Archived';
+      const batchUnarchiveHtml =
+        curView === 'archived' && curLoaded && !curLoading && !curError && curList.length > 0
+          ? `<button type="button" id="btn-ext-codex-batch-unarchive" class="row-act act-ext-unarchive ext-codex-batch-unarchive-btn" data-action="ext-unarchive-all" title="${esc(t.extCodexBatchUnarchiveTip || '')}"${mutationBusy ? ' disabled' : ''}>${esc(
+              typeof t.extCodexBatchUnarchiveBtn === 'function'
+                ? t.extCodexBatchUnarchiveBtn(curList.length)
+                : `Restore All (${curList.length})`,
+            )}</button>`
+          : '';
+      return `
+        <div class="ext-codex-subbar">
+          <div class="seg-group ext-codex-view-seg" role="tablist">
+            <button type="button" role="tab" id="btn-ext-codex-view-active" class="seg-btn${curView === 'active' ? ' active' : ''}" data-action="ext-view-active" aria-selected="${curView === 'active' ? 'true' : 'false'}">
+              <span>${esc(activeLbl)}</span>
+              <span class="ext-codex-seg-cnt tabular">${esc(String(activeCountNum))}</span>
+            </button>
+            <button type="button" role="tab" id="btn-ext-codex-view-archived" class="seg-btn${curView === 'archived' ? ' active' : ''}" data-action="ext-view-archived" aria-selected="${curView === 'archived' ? 'true' : 'false'}">
+              <span>${esc(archivedLbl)}</span>
+              <span class="ext-codex-seg-cnt tabular">${esc(String(archivedCountNum))}</span>
+            </button>
+          </div>
+          ${batchUnarchiveHtml}
+        </div>
+      `;
+    };
+
+    const buildBodyInnerHtml = () => {
+      if (!externalCodexExpanded) return '';
+      const subbarHtml = buildSubbarHtml();
+      if (curLoading) {
+        const loadingMsg =
+          curView === 'archived'
+            ? t.extCodexArchivedLoading || t.extCodexLoading
+            : t.extCodexLoading;
+        return `${subbarHtml}<div class="ext-codex-state">${esc(loadingMsg)}</div>`;
+      }
+      if (curError) {
+        return `
+          ${subbarHtml}
           <div class="ext-codex-state is-err" role="alert">
-            <span>${esc(externalCodexError)}</span>
+            <span>${esc(curError)}</span>
             <button type="button" class="row-act" data-action="ext-retry">${esc(t.extCodexRetryBtn)}</button>
           </div>
         `;
-      } else if (!externalCodexSessions.length) {
-        bodyHtml = `<div class="ext-codex-state">${esc(t.extCodexEmpty)}</div>`;
-      } else {
-        bodyHtml = `<div class="ext-codex-list">${externalCodexSessions.map(renderExternalCodexCard).join('')}</div>`;
       }
+      if (!curList.length) {
+        const emptyMsg =
+          curView === 'archived'
+            ? t.extCodexArchivedEmpty || t.extCodexEmpty
+            : t.extCodexEmpty;
+        return `${subbarHtml}<div class="ext-codex-state">${esc(emptyMsg)}</div>`;
+      }
+      const loadMoreHtml =
+        remainingCount > 0
+          ? `<div class="list-load-more-wrap"><button type="button" id="btn-ext-codex-load-more" class="btn-list-load-more" data-action="ext-load-more">${esc(
+              typeof t.loadMoreExternalCodex === 'function'
+                ? t.loadMoreExternalCodex(remainingCount, nextBatchCount)
+                : `Load more (${nextBatchCount} of ${remainingCount})`,
+            )}</button></div>`
+          : '';
+      return `${subbarHtml}<div class="ext-codex-list">${visibleSessions.map((s) => renderExternalCodexCard(s, { view: curView })).join('')}</div>${loadMoreHtml}`;
+    };
+
+    const buildSessionsSignature = (list, busyOverride = mutationBusy) =>
+      list.map((s) => {
+        const sidLower = String(s?.sessionId || '').trim().toLowerCase();
+        const busyFlag = Boolean(
+          busyOverride ||
+            (typeof externalCodexBusySessionIds !== 'undefined' &&
+              sidLower &&
+              externalCodexBusySessionIds.has(sidLower)),
+        );
+        return [
+          s?.sessionId || '',
+          s?.updatedAt || '',
+          s?.title || '',
+          s?.branch || '',
+          s?.cwd || '',
+          s?.model || '',
+          s?.matchedVia || '',
+          s?.archived ? '1' : '0',
+          s?.archivedAt || '',
+          s?.missingOnDisk ? '1' : '0',
+          busyFlag ? '1' : '0',
+        ];
+      });
+
+    const buildExternalRenderKey = ({
+      scopeKeyStr,
+      canArchiveFlag,
+      viewName,
+      expandedFlag,
+      loadingFlag,
+      loadedFlag,
+      errorStr,
+      activeCnt,
+      archivedCnt,
+      mutBusyFlag,
+      visCount,
+      listRef,
+    }) =>
+      JSON.stringify({
+        locale: curLocale,
+        scopeKey: scopeKeyStr,
+        canArchive: canArchiveFlag,
+        view: viewName,
+        expanded: expandedFlag,
+        loading: loadingFlag,
+        loaded: loadedFlag,
+        error: errorStr,
+        activeCount: activeCnt,
+        archivedCount: archivedCnt,
+        mutationBusy: mutBusyFlag,
+        visibleCount: expandedFlag ? visCount : 0,
+        sessions: expandedFlag ? buildSessionsSignature(listRef, mutBusyFlag) : listRef.length,
+      });
+
+    const computeRenderKey = (visCount) =>
+      buildExternalRenderKey({
+        scopeKeyStr: String(snap?.scopeKey || ''),
+        canArchiveFlag: canArchive,
+        viewName: curView,
+        expandedFlag: externalCodexExpanded,
+        loadingFlag: curLoading,
+        loadedFlag: curLoaded,
+        errorStr: curError,
+        activeCnt: activeCountNum,
+        archivedCnt: archivedCountNum,
+        mutBusyFlag: mutationBusy,
+        visCount,
+        listRef: curList,
+      });
+
+    const appendNextExternalCodexBatch = () => {
+      const liveCanArchive =
+        typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
+      const liveView =
+        liveCanArchive && typeof externalCodexView !== 'undefined' && externalCodexView === 'archived'
+          ? 'archived'
+          : 'active';
+      const liveActiveList = Array.isArray(externalCodexSessions) ? externalCodexSessions : [];
+      const liveArchivedList =
+        typeof externalCodexArchivedSessions !== 'undefined' &&
+        Array.isArray(externalCodexArchivedSessions)
+          ? externalCodexArchivedSessions
+          : [];
+      const liveList = liveView === 'archived' ? liveArchivedList : liveActiveList;
+      if (!externalCodexExpanded || !liveList.length) return;
+      const livePageSize =
+        typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' && EXTERNAL_CODEX_PAGE_SIZE > 0
+          ? EXTERNAL_CODEX_PAGE_SIZE
+          : 40;
+      const rawPrevLimit =
+        liveView === 'archived'
+          ? typeof externalCodexArchivedVisibleLimit === 'number'
+            ? externalCodexArchivedVisibleLimit
+            : livePageSize
+          : typeof externalCodexVisibleLimit === 'number'
+            ? externalCodexVisibleLimit
+            : livePageSize;
+      const prevCount = rawPrevLimit > 0 ? rawPrevLimit : livePageSize;
+      if (liveView === 'archived') {
+        if (typeof externalCodexArchivedVisibleLimit === 'number') {
+          externalCodexArchivedVisibleLimit = prevCount + livePageSize;
+        }
+      } else if (typeof externalCodexVisibleLimit === 'number') {
+        externalCodexVisibleLimit = prevCount + livePageSize;
+      }
+      const nextLimit = prevCount + livePageSize;
+      const liveT = L();
+      const bodyNode = elSec.querySelector?.('.ext-codex-body');
+      const listNode =
+        bodyNode?.querySelector?.('.ext-codex-list') || elSec.querySelector?.('.ext-codex-list');
+      if (bodyNode && listNode && typeof listNode.insertAdjacentHTML === 'function') {
+        const addedSlice = liveList.slice(prevCount, nextLimit);
+        if (addedSlice.length) {
+          listNode.insertAdjacentHTML(
+            'beforeend',
+            addedSlice.map((s) => renderExternalCodexCard(s, { view: liveView })).join(''),
+          );
+        }
+        const remAfter = Math.max(0, liveList.length - nextLimit);
+        const batchAfter = Math.min(livePageSize, remAfter);
+        const wrapEl = bodyNode.querySelector?.('.list-load-more-wrap');
+        if (remAfter > 0) {
+          const btnEl = wrapEl?.querySelector?.('#btn-ext-codex-load-more');
+          const lbl =
+            typeof liveT.loadMoreExternalCodex === 'function'
+              ? liveT.loadMoreExternalCodex(remAfter, batchAfter)
+              : `Load more (${batchAfter} of ${remAfter})`;
+          if (btnEl) btnEl.textContent = lbl;
+        } else if (wrapEl && typeof wrapEl.remove === 'function') {
+          wrapEl.remove();
+        }
+        const liveMutBusy = Boolean(
+          typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+            externalCodexArchiveMutationInFlight,
+        );
+        const liveActiveCnt = externalCodexLoaded
+          ? liveActiveList.length
+          : typeof externalCodexActiveCount === 'number'
+            ? externalCodexActiveCount
+            : 0;
+        const liveArchCnt =
+          typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded
+            ? liveArchivedList.length
+            : typeof externalCodexArchivedCount === 'number'
+              ? externalCodexArchivedCount
+              : 0;
+        const nextKey = buildExternalRenderKey({
+          scopeKeyStr: String(lastSnap?.scopeKey || ''),
+          canArchiveFlag: liveCanArchive,
+          viewName: liveView,
+          expandedFlag: externalCodexExpanded,
+          loadingFlag:
+            liveView === 'archived'
+              ? Boolean(
+                  typeof externalCodexArchivedLoading !== 'undefined' &&
+                    externalCodexArchivedLoading,
+                )
+              : Boolean(externalCodexLoading),
+          loadedFlag:
+            liveView === 'archived'
+              ? Boolean(
+                  typeof externalCodexArchivedLoaded !== 'undefined' &&
+                    externalCodexArchivedLoaded,
+                )
+              : Boolean(externalCodexLoaded),
+          errorStr:
+            liveView === 'archived'
+              ? String(
+                  typeof externalCodexArchivedError !== 'undefined'
+                    ? externalCodexArchivedError
+                    : '',
+                )
+              : String(externalCodexError || ''),
+          activeCnt: liveActiveCnt,
+          archivedCnt: liveArchCnt,
+          mutBusyFlag: liveMutBusy,
+          visCount: Math.min(liveList.length, nextLimit),
+          listRef: liveList,
+        });
+        lastExternalCodexRenderKey = nextKey;
+        if (typeof lastExternalCodexListKey !== 'undefined') {
+          lastExternalCodexListKey = nextKey;
+        }
+        return;
+      }
+      renderExternalCodexSection(lastSnap);
+    };
+
+    // Bind a single container-level delegated click listener once
+    if (typeof elSec.addEventListener === 'function' && elSec.dataset?.extCodexDelegated !== '1') {
+      if (elSec.dataset) elSec.dataset.extCodexDelegated = '1';
+      elSec.addEventListener('click', (e) => {
+        const toggleHit =
+          e.target?.closest?.('#btn-ext-codex-toggle') ||
+          (e.target?.id === 'btn-ext-codex-toggle' ? e.target : null);
+        if (toggleHit) {
+          externalCodexExpanded = !externalCodexExpanded;
+          if (externalCodexExpanded) {
+            const curScope = String(lastSnap?.scopeKey || '');
+            const inArchView =
+              typeof externalCodexView !== 'undefined' && externalCodexView === 'archived';
+            const needLoad = inArchView
+              ? !(typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded)
+              : !externalCodexLoaded;
+            if (needLoad || (curScope && curScope !== externalCodexScopeKey)) {
+              loadExternalCodexSessions({
+                forceRefresh: false,
+                includeArchived: inArchView,
+              });
+              return;
+            }
+          }
+          renderExternalCodexSection(lastSnap);
+          return;
+        }
+
+        const refreshHit =
+          e.target?.closest?.('#btn-ext-codex-refresh') ||
+          (e.target?.id === 'btn-ext-codex-refresh' ? e.target : null);
+        if (refreshHit) {
+          e.stopPropagation?.();
+          externalCodexExpanded = true;
+          const inArchView =
+            typeof externalCodexView !== 'undefined' && externalCodexView === 'archived';
+          loadExternalCodexSessions({
+            forceRefresh: true,
+            fromUserClick: true,
+            includeArchived: inArchView,
+          });
+          return;
+        }
+
+        const actionBtn =
+          e.target?.closest?.('button[data-action]') ||
+          (e.target?.dataset?.action ? e.target : null);
+        if (!actionBtn) return;
+        const action = actionBtn.dataset?.action || '';
+        if (action === 'ext-retry') {
+          e.stopPropagation?.();
+          const inArchView =
+            typeof externalCodexView !== 'undefined' && externalCodexView === 'archived';
+          loadExternalCodexSessions({
+            forceRefresh: true,
+            fromUserClick: true,
+            includeArchived: inArchView,
+          });
+          return;
+        }
+        if (action === 'ext-view-active') {
+          e.stopPropagation?.();
+          if (typeof externalCodexView !== 'undefined') externalCodexView = 'active';
+          lastExternalCodexRenderKey = '';
+          if (!externalCodexLoaded || (lastSnap?.scopeKey && lastSnap.scopeKey !== externalCodexScopeKey)) {
+            loadExternalCodexSessions({ forceRefresh: false, includeArchived: false });
+          } else {
+            renderExternalCodexSection(lastSnap);
+          }
+          return;
+        }
+        if (action === 'ext-view-archived') {
+          e.stopPropagation?.();
+          if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
+            return;
+          }
+          if (typeof externalCodexView !== 'undefined') externalCodexView = 'archived';
+          externalCodexExpanded = true;
+          lastExternalCodexRenderKey = '';
+          const archReady =
+            typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded;
+          if (!archReady || (lastSnap?.scopeKey && lastSnap.scopeKey !== externalCodexScopeKey)) {
+            loadExternalCodexSessions({ forceRefresh: false, includeArchived: true });
+          } else {
+            renderExternalCodexSection(lastSnap);
+          }
+          return;
+        }
+        if (action === 'ext-archive-all') {
+          e.stopPropagation?.();
+          if (typeof openExternalCodexArchiveModal === 'function') {
+            openExternalCodexArchiveModal({
+              sessions: externalCodexSessions,
+              isBatch: true,
+              triggerBtn: actionBtn,
+            });
+          }
+          return;
+        }
+        if (action === 'ext-unarchive-all') {
+          e.stopPropagation?.();
+          if (typeof unarchiveExternalCodexSessionsRequest === 'function') {
+            const archList =
+              typeof externalCodexArchivedSessions !== 'undefined' &&
+              Array.isArray(externalCodexArchivedSessions)
+                ? externalCodexArchivedSessions
+                : [];
+            unarchiveExternalCodexSessionsRequest(
+              archList.map((s) => s?.sessionId).filter(Boolean),
+              { isBatch: true, triggerBtn: actionBtn },
+            );
+          }
+          return;
+        }
+        if (action === 'ext-archive') {
+          e.stopPropagation?.();
+          const sid = String(actionBtn.dataset?.sid || '').trim();
+          const validRe =
+            typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+              ? SAFE_CODEX_SESSION_ID_RE
+              : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+          if (!validRe.test(sid) || typeof openExternalCodexArchiveModal !== 'function') return;
+          const sess =
+            (Array.isArray(externalCodexSessions) &&
+              externalCodexSessions.find((s) => s && s.sessionId === sid)) || {
+              sessionId: sid,
+              title: sid,
+              matchedVia: 'repo',
+            };
+          openExternalCodexArchiveModal({
+            sessions: [sess],
+            isBatch: false,
+            triggerBtn: actionBtn,
+          });
+          return;
+        }
+        if (action === 'ext-unarchive') {
+          e.stopPropagation?.();
+          const sid = String(actionBtn.dataset?.sid || '').trim();
+          const validRe =
+            typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+              ? SAFE_CODEX_SESSION_ID_RE
+              : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+          if (!validRe.test(sid) || typeof unarchiveExternalCodexSessionsRequest !== 'function') {
+            return;
+          }
+          unarchiveExternalCodexSessionsRequest([sid], {
+            isBatch: false,
+            triggerBtn: actionBtn,
+          });
+          return;
+        }
+        if (action === 'ext-load-more') {
+          e.stopPropagation?.();
+          appendNextExternalCodexBatch();
+          return;
+        }
+        if (action === 'ext-preview') {
+          e.stopPropagation?.();
+          const sid = String(actionBtn.dataset?.sid || '').trim();
+          if (sid && typeof openExternalCodexSessionDrawer === 'function') {
+            openExternalCodexSessionDrawer(sid);
+          }
+          return;
+        }
+        if (action === 'ext-copy-resume') {
+          e.stopPropagation?.();
+          const sid = String(actionBtn.dataset?.sid || '').trim();
+          const lt = L();
+          const validRe =
+            typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+              ? SAFE_CODEX_SESSION_ID_RE
+              : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+          if (!validRe.test(sid)) {
+            if (typeof flashToast === 'function') {
+              flashToast(lt.codexResumeMissingToast, 'warn', 3000);
+            }
+            return;
+          }
+          copyText(`codex resume ${sid}`, lt.codexResumeCopiedToast);
+          return;
+        }
+        if (action === 'ext-copy-cwd') {
+          e.stopPropagation?.();
+          const cwd = String(actionBtn.dataset?.cwd || '').trim();
+          // eslint-disable-next-line no-control-regex
+          if (!cwd || /[\r\n\x00-\x1f\x7f]/.test(cwd)) return;
+          copyText(cwd, L().copiedPath);
+        }
+      });
     }
+
+    const renderKey = computeRenderKey(visibleSessions.length);
+    if (renderKey === lastExternalCodexRenderKey) return;
+    lastExternalCodexRenderKey = renderKey;
+
+    const showBatchArchiveBtn = Boolean(
+      canArchive && externalCodexLoaded && activeList.length > 0 && curView === 'active',
+    );
+    const batchArchiveLbl =
+      typeof t.extCodexBatchArchiveBtn === 'function'
+        ? t.extCodexBatchArchiveBtn(activeList.length)
+        : `Archive All (${activeList.length})`;
+    const badgeText = canArchive
+      ? t.extCodexLocalArchiveBadge || 'Local archive'
+      : t.extCodexReadOnlyBadge;
+    const badgeTip = canArchive ? t.extCodexLocalArchiveBadgeTip || '' : '';
+
+    const hdrEl = elSec.querySelector?.('.ext-codex-hdr');
+    const bodyEl = elSec.querySelector?.('.ext-codex-body');
+    const existingBatchBtn = hdrEl?.querySelector?.('#btn-ext-codex-batch-archive') || null;
+    const canReuseHeader = Boolean(hdrEl && bodyEl && (!canArchive || existingBatchBtn));
+
+    if (canReuseHeader) {
+      const nextHeaderStateKey = JSON.stringify({
+        locale: String(curLocale || 'en'),
+        canArchive,
+        badgeText,
+        badgeTip,
+      });
+      const toggleBtn = hdrEl.querySelector?.('#btn-ext-codex-toggle');
+      const refreshBtn = hdrEl.querySelector?.('#btn-ext-codex-refresh');
+      if (toggleBtn) {
+        toggleBtn.setAttribute?.('aria-expanded', externalCodexExpanded ? 'true' : 'false');
+        if (typeof lastExternalCodexHeaderKey !== 'undefined' && lastExternalCodexHeaderKey !== nextHeaderStateKey) {
+          toggleBtn.title = t.extCodexToggleTip;
+          const titleSpan = toggleBtn.querySelector?.('.ext-codex-title-text');
+          if (titleSpan) titleSpan.textContent = t.extCodexSecTitle;
+          const roSpan = toggleBtn.querySelector?.('.ext-readonly-badge');
+          if (roSpan) {
+            roSpan.textContent = badgeText;
+            roSpan.title = badgeTip;
+            roSpan.classList?.toggle?.('is-local-archive', canArchive);
+          }
+        }
+      }
+      const countEl = hdrEl.querySelector?.('.ext-codex-count');
+      if (countEl) {
+        countEl.hidden = !externalCodexLoaded;
+        if (externalCodexLoaded) countEl.textContent = String(activeList.length);
+      }
+      if (existingBatchBtn) {
+        existingBatchBtn.hidden = !showBatchArchiveBtn;
+        existingBatchBtn.disabled = mutationBusy;
+        existingBatchBtn.title = t.extCodexBatchArchiveTip || '';
+        const batchLblSpan = existingBatchBtn.querySelector?.('span');
+        if (batchLblSpan) batchLblSpan.textContent = batchArchiveLbl;
+        else existingBatchBtn.textContent = batchArchiveLbl;
+      }
+      if (refreshBtn) {
+        refreshBtn.disabled = Boolean(externalCodexLoading || curLoading);
+        if (typeof lastExternalCodexHeaderKey !== 'undefined' && lastExternalCodexHeaderKey !== nextHeaderStateKey) {
+          refreshBtn.title = t.extCodexRefreshTip;
+          const lblSpan = refreshBtn.querySelector?.('span');
+          if (lblSpan) lblSpan.textContent = t.extCodexRefreshBtn;
+        }
+      }
+      if (typeof lastExternalCodexHeaderKey !== 'undefined') {
+        lastExternalCodexHeaderKey = nextHeaderStateKey;
+      }
+
+      const listKey = renderKey;
+      const hasListKey = typeof lastExternalCodexListKey !== 'undefined';
+      if (!externalCodexExpanded) {
+        if (bodyEl.innerHTML) bodyEl.innerHTML = '';
+        if (hasListKey) lastExternalCodexListKey = '';
+      } else if (!hasListKey || listKey !== lastExternalCodexListKey || !bodyEl.innerHTML) {
+        if (hasListKey) lastExternalCodexListKey = listKey;
+        bodyEl.innerHTML = buildBodyInnerHtml();
+      }
+      return;
+    }
+
+    const bodyHtml = buildBodyInnerHtml();
+    const countSpan = `<span class="ext-codex-count tabular"${externalCodexLoaded ? '' : ' hidden'}>${externalCodexLoaded ? activeList.length : ''}</span>`;
+    if (typeof lastExternalCodexHeaderKey !== 'undefined') {
+      lastExternalCodexHeaderKey = JSON.stringify({
+        locale: String(curLocale || 'en'),
+        canArchive,
+        badgeText,
+        badgeTip,
+      });
+    }
+    if (typeof lastExternalCodexListKey !== 'undefined') {
+      lastExternalCodexListKey = externalCodexExpanded ? renderKey : '';
+    }
+    const batchArchiveBtnHtml = canArchive
+      ? `<button type="button" id="btn-ext-codex-batch-archive" class="row-act act-ext-archive ext-codex-batch-archive-btn" data-action="ext-archive-all" title="${esc(t.extCodexBatchArchiveTip || '')}"${showBatchArchiveBtn ? '' : ' hidden'}${mutationBusy ? ' disabled' : ''}><span>${esc(batchArchiveLbl)}</span></button>`
+      : '';
 
     elSec.innerHTML = `
       <div class="ext-codex-hdr">
         <button type="button" id="btn-ext-codex-toggle" class="ext-codex-toggle" aria-expanded="${externalCodexExpanded ? 'true' : 'false'}" title="${esc(t.extCodexToggleTip)}">
           <span class="ext-codex-toggle-chev" aria-hidden="true">${ICONS.chevronRight}</span>
           <span class="ext-codex-title-text">${esc(t.extCodexSecTitle)}</span>
-          ${countHtml}
-          <span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge)}</span>
+          ${countSpan}
+          <span class="ext-readonly-badge${canArchive ? ' is-local-archive' : ''}"${badgeTip ? ` title="${esc(badgeTip)}"` : ''}>${esc(badgeText)}</span>
         </button>
         <div class="ext-codex-hdr-actions">
-          <button type="button" id="btn-ext-codex-refresh" class="row-act ext-codex-refresh-btn" title="${esc(t.extCodexRefreshTip)}"${externalCodexLoading ? ' disabled' : ''}>
+          ${batchArchiveBtnHtml}
+          <button type="button" id="btn-ext-codex-refresh" class="row-act ext-codex-refresh-btn" title="${esc(t.extCodexRefreshTip)}"${externalCodexLoading || curLoading ? ' disabled' : ''}>
             ${ICONS.refresh}
             <span>${esc(t.extCodexRefreshBtn)}</span>
           </button>
         </div>
       </div>
-      ${bodyHtml}
+      <div class="ext-codex-body">${bodyHtml}</div>
     `;
-
-    const toggleBtn = elSec.querySelector?.('#btn-ext-codex-toggle');
-    if (toggleBtn) {
-      toggleBtn.addEventListener('click', () => {
-        externalCodexExpanded = !externalCodexExpanded;
-        if (externalCodexExpanded) {
-          const curScope = String(lastSnap?.scopeKey || '');
-          if (!externalCodexLoaded || (curScope && curScope !== externalCodexScopeKey)) {
-            loadExternalCodexSessions({ forceRefresh: false });
-            return;
-          }
-        }
-        renderExternalCodexSection(lastSnap);
-      });
-    }
-
-    const refreshBtn = elSec.querySelector?.('#btn-ext-codex-refresh');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        externalCodexExpanded = true;
-        loadExternalCodexSessions({ forceRefresh: true });
-      });
-    }
-
-    const retryBtn = elSec.querySelector?.('button[data-action="ext-retry"]');
-    if (retryBtn) {
-      retryBtn.addEventListener('click', () => {
-        loadExternalCodexSessions({ forceRefresh: true });
-      });
-    }
-
-    elSec.querySelectorAll?.('button[data-action="ext-preview"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const sid = String(btn.dataset?.sid || '').trim();
-        if (sid && typeof openExternalCodexSessionDrawer === 'function') {
-          openExternalCodexSessionDrawer(sid);
-        }
-      });
-    });
-
-    elSec.querySelectorAll?.('button[data-action="ext-copy-resume"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const sid = String(btn.dataset?.sid || '').trim();
-        const lt = L();
-        const validRe =
-          typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
-            ? SAFE_CODEX_SESSION_ID_RE
-            : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
-        if (!validRe.test(sid)) {
-          if (typeof flashToast === 'function') {
-            flashToast(lt.codexResumeMissingToast, 'warn', 3000);
-          }
-          return;
-        }
-        copyText(`codex resume ${sid}`, lt.codexResumeCopiedToast);
-      });
-    });
-
-    elSec.querySelectorAll?.('button[data-action="ext-copy-cwd"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const cwd = String(btn.dataset?.cwd || '').trim();
-        // eslint-disable-next-line no-control-regex
-        if (!cwd || /[\r\n\x00-\x1f\x7f]/.test(cwd)) return;
-        copyText(cwd, L().copiedPath);
-      });
-    });
   }
 
-  async function loadExternalCodexSessions({ forceRefresh = false } = {}) {
+  async function loadExternalCodexSessions({
+    forceRefresh = false,
+    fromUserClick = false,
+    includeArchived = false,
+  } = {}) {
     if (typeof supportsExternalCodexSessions !== 'function' || !supportsExternalCodexSessions()) {
-      return;
+      return null;
     }
+    const reqEpoch = scopeEpoch;
+    const reqScopeKey = String(lastSnap?.scopeKey || '');
+    const nowMs = Date.now();
+    const debounceMs =
+      typeof EXTERNAL_CODEX_REFRESH_DEBOUNCE_MS === 'number'
+        ? EXTERNAL_CODEX_REFRESH_DEBOUNCE_MS
+        : 800;
+    const canArchive =
+      typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
+    const wantArchived = Boolean(
+      canArchive &&
+        (includeArchived ||
+          (typeof externalCodexView !== 'undefined' && externalCodexView === 'archived')),
+    );
+
+    if (!forceRefresh && !externalCodexExpanded) {
+      return null;
+    }
+
+    if (
+      typeof externalCodexInFlightPromise !== 'undefined' &&
+      externalCodexInFlightPromise &&
+      typeof externalCodexInFlightScopeKey !== 'undefined' &&
+      externalCodexInFlightScopeKey === reqScopeKey &&
+      typeof externalCodexInFlightEpoch !== 'undefined' &&
+      externalCodexInFlightEpoch === reqEpoch &&
+      (!forceRefresh || (typeof externalCodexInFlightForce !== 'undefined' && externalCodexInFlightForce)) &&
+      (!wantArchived ||
+        (typeof externalCodexInFlightIncludeArchived !== 'undefined' &&
+          externalCodexInFlightIncludeArchived))
+    ) {
+      return externalCodexInFlightPromise;
+    }
+
+    const targetLoaded = wantArchived
+      ? Boolean(typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded)
+      : externalCodexLoaded;
+    const targetError = wantArchived
+      ? String(typeof externalCodexArchivedError !== 'undefined' ? externalCodexArchivedError : '')
+      : externalCodexError;
+
+    if (
+      forceRefresh &&
+      fromUserClick &&
+      !targetError &&
+      targetLoaded &&
+      externalCodexScopeKey === reqScopeKey &&
+      typeof externalCodexRefreshLastAt === 'number' &&
+      externalCodexRefreshLastAt > 0 &&
+      nowMs - externalCodexRefreshLastAt < debounceMs
+    ) {
+      return wantArchived && typeof externalCodexArchivedSessions !== 'undefined'
+        ? externalCodexArchivedSessions
+        : externalCodexSessions;
+    }
+
     if (externalCodexAbortController) {
       try {
         externalCodexAbortController.abort();
@@ -8718,71 +13037,177 @@
       externalCodexAbortController = null;
     }
     const reqSeq = ++externalCodexReqSeq;
-    const reqEpoch = scopeEpoch;
-    const reqScopeKey = String(lastSnap?.scopeKey || '');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     externalCodexAbortController = controller;
-    externalCodexLoading = true;
-    externalCodexError = '';
-    renderExternalCodexSection(lastSnap);
-
-    try {
-      const qs = new URLSearchParams(
-        buildScopePayload(
-          {
-            refresh: forceRefresh ? '1' : '0',
-          },
-          { stripUnmatchedHostConv: true },
-        ),
-      );
-      const { data } = await fetchJsonWithTimeout(
-        `/api/external_codex_sessions?${qs}`,
-        { method: 'GET' },
-        {
-          timeoutMs: API_READ_TIMEOUT_MS,
-          signal: controller ? controller.signal : null,
-        },
-      );
-      if (reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) return;
-      if (data?.locale && typeof applyLocale === 'function') {
-        applyLocale(data.locale);
+    if (wantArchived && externalCodexLoaded && !forceRefresh) {
+      if (typeof externalCodexArchivedLoading !== 'undefined') externalCodexArchivedLoading = true;
+      if (typeof externalCodexArchivedError !== 'undefined') externalCodexArchivedError = '';
+    } else {
+      externalCodexLoading = true;
+      externalCodexError = '';
+      if (wantArchived && typeof externalCodexArchivedLoading !== 'undefined') {
+        externalCodexArchivedLoading = true;
       }
-      if (typeof inspectServerInfo === 'function') {
-        inspectServerInfo(data);
-      }
-      if (!data || data.ok === false) {
-        externalCodexError = String(data?.error || L().extCodexLoadErr);
-      } else if (data.scoped === false) {
-        externalCodexSessions = [];
-        externalCodexLoaded = false;
-        externalCodexScopeKey = '';
-        externalCodexError = '';
-        if (data.hasGitRepo === false && lastSnap && typeof lastSnap === 'object') {
-          lastSnap = { ...lastSnap, hasGitRepo: false };
-          externalCodexExpanded = false;
-        }
-      } else {
-        externalCodexSessions = Array.isArray(data.sessions) ? data.sessions : [];
-        externalCodexLoaded = true;
-        externalCodexScopeKey = String(data.scopeKey || reqScopeKey);
-        externalCodexError = '';
-      }
-    } catch (err) {
-      if (err?.code === 'aborted' || reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) {
-        return;
-      }
-      externalCodexError = String(err?.message || L().extCodexLoadErr);
-    } finally {
-      if (reqSeq === externalCodexReqSeq) {
-        externalCodexLoading = false;
-        if (externalCodexAbortController === controller) {
-          externalCodexAbortController = null;
-        }
-        if (reqEpoch === scopeEpoch) {
-          renderExternalCodexSection(lastSnap);
-        }
+      if (wantArchived && typeof externalCodexArchivedError !== 'undefined') {
+        externalCodexArchivedError = '';
       }
     }
+    if (typeof externalCodexInFlightForce !== 'undefined') externalCodexInFlightForce = Boolean(forceRefresh);
+    if (typeof externalCodexInFlightIncludeArchived !== 'undefined') {
+      externalCodexInFlightIncludeArchived = wantArchived;
+    }
+    if (typeof externalCodexInFlightScopeKey !== 'undefined') externalCodexInFlightScopeKey = reqScopeKey;
+    if (typeof externalCodexInFlightEpoch !== 'undefined') externalCodexInFlightEpoch = reqEpoch;
+    renderExternalCodexSection(lastSnap);
+
+    const runPromise = (async () => {
+      try {
+        const qs = new URLSearchParams(
+          buildScopePayload(
+            {
+              refresh: forceRefresh ? '1' : '0',
+            },
+            { stripUnmatchedHostConv: true },
+          ),
+        );
+        if (wantArchived) qs.set('includeArchived', '1');
+        const { data } = await fetchJsonWithTimeout(
+          `/api/external_codex_sessions?${qs}`,
+          { method: 'GET' },
+          {
+            timeoutMs: API_READ_TIMEOUT_MS,
+            signal: controller ? controller.signal : null,
+          },
+        );
+        if (reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) return null;
+        if (data?.locale && typeof applyLocale === 'function') {
+          applyLocale(data.locale);
+        }
+        if (typeof inspectServerInfo === 'function') {
+          inspectServerInfo(data);
+        }
+        if (!data || data.ok === false) {
+          const errStr = String(data?.error || L().extCodexLoadErr);
+          if (wantArchived && typeof externalCodexArchivedError !== 'undefined') {
+            externalCodexArchivedError = errStr;
+          }
+          if (!wantArchived || !externalCodexLoaded) {
+            externalCodexError = errStr;
+          }
+        } else if (data.scoped === false) {
+          externalCodexSessions = [];
+          externalCodexLoaded = false;
+          externalCodexScopeKey = '';
+          externalCodexError = '';
+          if (typeof externalCodexArchivedSessions !== 'undefined') externalCodexArchivedSessions = [];
+          if (typeof externalCodexArchivedLoaded !== 'undefined') externalCodexArchivedLoaded = false;
+          if (typeof externalCodexArchivedError !== 'undefined') externalCodexArchivedError = '';
+          if (typeof externalCodexActiveCount !== 'undefined') externalCodexActiveCount = 0;
+          if (typeof externalCodexArchivedCount !== 'undefined') externalCodexArchivedCount = 0;
+          if (typeof externalCodexVisibleLimit !== 'undefined') {
+            externalCodexVisibleLimit =
+              typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' ? EXTERNAL_CODEX_PAGE_SIZE : 40;
+          }
+          if (typeof externalCodexArchivedVisibleLimit !== 'undefined') {
+            externalCodexArchivedVisibleLimit =
+              typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' ? EXTERNAL_CODEX_PAGE_SIZE : 40;
+          }
+          if (data.hasGitRepo === false && lastSnap && typeof lastSnap === 'object') {
+            lastSnap = { ...lastSnap, hasGitRepo: false };
+            externalCodexExpanded = false;
+          }
+        } else {
+          const nextList = Array.isArray(data.sessions) ? data.sessions : [];
+          const nextScopeKey = String(data.scopeKey || reqScopeKey);
+          const scopeChangedHere = externalCodexScopeKey !== nextScopeKey;
+          if (scopeChangedHere && typeof externalCodexVisibleLimit !== 'undefined') {
+            externalCodexVisibleLimit =
+              typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' ? EXTERNAL_CODEX_PAGE_SIZE : 40;
+          }
+          if (scopeChangedHere && typeof externalCodexArchivedVisibleLimit !== 'undefined') {
+            externalCodexArchivedVisibleLimit =
+              typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' ? EXTERNAL_CODEX_PAGE_SIZE : 40;
+          }
+          externalCodexSessions = nextList;
+          externalCodexLoaded = true;
+          externalCodexScopeKey = nextScopeKey;
+          externalCodexError = '';
+          if (typeof externalCodexActiveCount === 'number') {
+            externalCodexActiveCount = Number.isFinite(Number(data.activeCount))
+              ? Number(data.activeCount)
+              : nextList.length;
+          }
+          const respArchivedCount = Number.isFinite(Number(data.archivedCount))
+            ? Number(data.archivedCount)
+            : Array.isArray(data.archivedSessions)
+              ? data.archivedSessions.length
+              : 0;
+          if (Array.isArray(data.archivedSessions)) {
+            if (typeof externalCodexArchivedSessions !== 'undefined') {
+              externalCodexArchivedSessions = data.archivedSessions;
+            }
+            if (typeof externalCodexArchivedLoaded !== 'undefined') externalCodexArchivedLoaded = true;
+            if (typeof externalCodexArchivedError !== 'undefined') externalCodexArchivedError = '';
+          } else if (
+            typeof externalCodexArchivedLoaded !== 'undefined' &&
+            externalCodexArchivedLoaded &&
+            (scopeChangedHere ||
+              (typeof externalCodexArchivedSessions !== 'undefined' &&
+                respArchivedCount !== externalCodexArchivedSessions.length))
+          ) {
+            externalCodexArchivedLoaded = false;
+          }
+          if (typeof externalCodexArchivedCount === 'number') {
+            externalCodexArchivedCount = respArchivedCount;
+          }
+          if (forceRefresh && typeof externalCodexRefreshLastAt !== 'undefined') {
+            externalCodexRefreshLastAt = Date.now();
+          }
+        }
+        return wantArchived && typeof externalCodexArchivedSessions !== 'undefined'
+          ? externalCodexArchivedSessions
+          : externalCodexSessions;
+      } catch (err) {
+        if (err?.code === 'aborted' || reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) {
+          return null;
+        }
+        const errStr = String(err?.message || L().extCodexLoadErr);
+        if (wantArchived && typeof externalCodexArchivedError !== 'undefined') {
+          externalCodexArchivedError = errStr;
+        }
+        if (!wantArchived || !externalCodexLoaded) {
+          externalCodexError = errStr;
+        }
+        return null;
+      } finally {
+        if (reqSeq === externalCodexReqSeq) {
+          externalCodexLoading = false;
+          if (typeof externalCodexArchivedLoading !== 'undefined') {
+            externalCodexArchivedLoading = false;
+          }
+          if (externalCodexAbortController === controller) {
+            externalCodexAbortController = null;
+          }
+          if (typeof externalCodexInFlightPromise !== 'undefined') {
+            externalCodexInFlightPromise = null;
+            externalCodexInFlightForce = false;
+            if (typeof externalCodexInFlightIncludeArchived !== 'undefined') {
+              externalCodexInFlightIncludeArchived = false;
+            }
+            externalCodexInFlightScopeKey = '';
+            externalCodexInFlightEpoch = -1;
+          }
+          if (reqEpoch === scopeEpoch) {
+            renderExternalCodexSection(lastSnap);
+          }
+        }
+      }
+    })();
+
+    if (typeof externalCodexInFlightPromise !== 'undefined') {
+      externalCodexInFlightPromise = runPromise;
+    }
+    return runPromise;
   }
 
   function abortOpenExternalCodexRequest() {
@@ -8853,6 +13278,18 @@
         hdrCopyResumeBtn.disabled = true;
         if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = '';
       }
+      const extArchBtn =
+        (typeof elBtnExtArchiveCur !== 'undefined' && elBtnExtArchiveCur) ||
+        (typeof document !== 'undefined' ? document.getElementById('btn-ext-archive-cur') : null);
+      if (extArchBtn) {
+        extArchBtn.hidden = true;
+        extArchBtn.disabled = true;
+        extArchBtn.className = 'row-act';
+        if (extArchBtn.dataset) {
+          extArchBtn.dataset.sessionId = '';
+          extArchBtn.dataset.extAction = '';
+        }
+      }
       if (typeof elBtnExtDetailRefresh !== 'undefined' && elBtnExtDetailRefresh) {
         elBtnExtDetailRefresh.hidden = true;
         elBtnExtDetailRefresh.disabled = false;
@@ -8867,12 +13304,23 @@
     openThreadObj = null;
     applyExternalReadOnlyUiState(true);
 
+    const canArchive =
+      typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
+    const isArchived = Boolean(sess.archived);
     const sidRe =
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
         ? SAFE_CODEX_SESSION_ID_RE
         : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const rawSid = String(sess.sessionId || openExternalCodexSessionId || '').trim();
     const safeSid = sidRe.test(rawSid) ? rawSid : '';
+    const sidLower = safeSid.toLowerCase();
+    const isBusy = Boolean(
+      (typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+        externalCodexArchiveMutationInFlight) ||
+        (typeof externalCodexBusySessionIds !== 'undefined' &&
+          sidLower &&
+          externalCodexBusySessionIds.has(sidLower)),
+    );
 
     const chatTidEl = document.getElementById('chat-tid');
     if (chatTidEl) {
@@ -8915,11 +13363,43 @@
       hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.codexResumeBtn || 'Copy resume')}</span>`;
     }
 
+    const extArchBtn =
+      (typeof elBtnExtArchiveCur !== 'undefined' && elBtnExtArchiveCur) ||
+      (typeof document !== 'undefined' ? document.getElementById('btn-ext-archive-cur') : null);
+    if (extArchBtn) {
+      if (!canArchive || !safeSid) {
+        extArchBtn.hidden = true;
+        extArchBtn.disabled = true;
+        extArchBtn.className = 'row-act';
+        if (extArchBtn.dataset) {
+          extArchBtn.dataset.sessionId = '';
+          extArchBtn.dataset.extAction = '';
+        }
+      } else {
+        extArchBtn.hidden = false;
+        extArchBtn.disabled = isBusy;
+        extArchBtn.className = isArchived ? 'row-act act-ext-unarchive' : 'row-act act-ext-archive';
+        extArchBtn.textContent = isArchived
+          ? t.extCodexUnarchiveBtn || 'Restore'
+          : t.extCodexArchiveBtn || 'Archive';
+        extArchBtn.title = isArchived
+          ? t.extCodexUnarchiveBtnTip || ''
+          : t.extCodexArchiveBtnTip || '';
+        if (extArchBtn.dataset) {
+          extArchBtn.dataset.sessionId = safeSid;
+          extArchBtn.dataset.extAction = isArchived ? 'unarchive' : 'archive';
+        }
+      }
+    }
+
     if (typeof elExtSessionMetaBar !== 'undefined' && elExtSessionMetaBar) {
       const originIsWt = sess.matchedVia === 'worktree';
       const originLabel = originIsWt
         ? t.extCodexOriginWorktree || 'Worktree'
         : t.extCodexOriginRepo || 'Main Repo';
+      const archivedBadgeHtml = isArchived
+        ? `<span class="ext-archived-badge">${esc(t.extCodexArchivedBadge || 'Archived')}</span>`
+        : '';
       const branchPill = sess.branch
         ? `<span class="ext-codex-branch-pill" title="${esc(sess.branch)}">${esc(sess.branch)}</span>`
         : '';
@@ -8939,7 +13419,11 @@
       const pathBtnHtml = cwdStr
         ? `<button type="button" class="row-act" data-action="copy-ext-meta-path" title="${esc(cwdStr)}">${ICONS.copy}<span>${esc(t.extCodexCopyPathBtn || 'Path')}</span></button>`
         : '';
-      elExtSessionMetaBar.innerHTML = `<span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge || 'Read-only')}</span><span class="ext-origin-badge${originIsWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>${branchPill}${cwdHtml}${truncHtml}${pathBtnHtml}<span class="ext-session-meta-notice">${esc(t.extCodexMetaReadOnlyNotice || '')}</span>`;
+      const metaNoticeText =
+        canArchive && t.extCodexMetaLocalArchiveNotice
+          ? t.extCodexMetaLocalArchiveNotice
+          : t.extCodexMetaReadOnlyNotice || '';
+      elExtSessionMetaBar.innerHTML = `<span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge || 'Read-only')}</span>${archivedBadgeHtml}<span class="ext-origin-badge${originIsWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>${branchPill}${cwdHtml}${truncHtml}${pathBtnHtml}<span class="ext-session-meta-notice">${esc(metaNoticeText)}</span>`;
       elExtSessionMetaBar.hidden = false;
       if (typeof elExtSessionMetaBar.querySelector === 'function') {
         const pathBtn = elExtSessionMetaBar.querySelector('[data-action="copy-ext-meta-path"]');
@@ -8984,6 +13468,7 @@
     openThreadObj = null;
     openThreadEpochRetryCount = 0;
     openExternalCodexSessionId = sid;
+    if (typeof openExternalCodexStamp !== 'undefined') openExternalCodexStamp = '';
     lastThreadStamp = '';
     lastRenderedItems = null;
     openTraceIds.clear();
@@ -8996,10 +13481,13 @@
     }
     briefExpanded = false;
 
+    const findExtPreview = (list) =>
+      Array.isArray(list) ? list.find((s) => s && s.sessionId === sid) || null : null;
     const preview =
-      Array.isArray(externalCodexSessions)
-        ? externalCodexSessions.find((s) => s && s.sessionId === sid) || null
-        : null;
+      findExtPreview(externalCodexSessions) ||
+      (typeof externalCodexArchivedSessions !== 'undefined'
+        ? findExtPreview(externalCodexArchivedSessions)
+        : null);
     renderExternalCodexHeader(
       preview || {
         sessionId: sid,
@@ -9017,10 +13505,19 @@
     }
 
     elBoardScreen.hidden = true;
-    elThreadScreen.classList.remove('screen-slide');
+    const wasThreadHidden = Boolean(elThreadScreen.hidden);
     elThreadScreen.hidden = false;
-    void elThreadScreen.offsetWidth;
-    elThreadScreen.classList.add('screen-slide');
+    if (!wasThreadHidden) {
+      elThreadScreen.classList.remove('screen-slide');
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => elThreadScreen.classList.add('screen-slide'));
+      } else {
+        elThreadScreen.classList.add('screen-slide');
+      }
+    } else {
+      elThreadScreen.classList.add('screen-slide');
+    }
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
 
     elChatStream.innerHTML = renderSkeletonLoader();
     await refreshOpenExternalCodexSession({ forceBottom: true });
@@ -9046,6 +13543,12 @@
     if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = true;
 
     try {
+      const curStamp =
+        !forceBottom &&
+        Array.isArray(lastRenderedItems) &&
+        typeof openExternalCodexStamp === 'string'
+          ? openExternalCodexStamp
+          : '';
       const qs = new URLSearchParams(
         buildScopePayload(
           {
@@ -9054,6 +13557,7 @@
           { stripUnmatchedHostConv: true },
         ),
       );
+      if (curStamp) qs.set('stamp', curStamp);
       const url = `/api/external_codex_session_detail?${qs}`;
       const { data } = await fetchJsonWithTimeout(
         url,
@@ -9083,13 +13587,50 @@
       if (typeof clearExpiredToastOnRecovery === 'function') {
         clearExpiredToastOnRecovery({ prevLiveOk: true });
       }
+      if (data.unchanged === true && Array.isArray(lastRenderedItems)) {
+        const nextStamp = String(data.stamp || curStamp || '');
+        if (typeof openExternalCodexStamp !== 'undefined') openExternalCodexStamp = nextStamp;
+        lastThreadStamp = nextStamp;
+        if (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj) {
+          const nextArchived =
+            typeof data.archived === 'boolean'
+              ? data.archived
+              : Boolean(openExternalCodexSessionObj.archived);
+          const nextArchivedAt =
+            typeof data.archivedAt === 'string'
+              ? data.archivedAt
+              : String(openExternalCodexSessionObj.archivedAt || '');
+          if (
+            Boolean(openExternalCodexSessionObj.archived) !== nextArchived ||
+            String(openExternalCodexSessionObj.archivedAt || '') !== nextArchivedAt
+          ) {
+            renderExternalCodexHeader({
+              ...openExternalCodexSessionObj,
+              archived: nextArchived,
+              archivedAt: nextArchivedAt,
+            });
+          }
+        }
+        if (typeof refreshRelativeTimeElements === 'function' && elChatStream) {
+          refreshRelativeTimeElements(elChatStream);
+        }
+        return;
+      }
       if (data.session) {
-        renderExternalCodexHeader(data.session);
+        renderExternalCodexHeader({
+          ...data.session,
+          ...(typeof data.archived === 'boolean' ? { archived: data.archived } : {}),
+          ...(typeof data.archivedAt === 'string' ? { archivedAt: data.archivedAt } : {}),
+        });
       }
       if (Array.isArray(data.items)) {
-        lastThreadStamp = data.stamp || '';
+        const nextStamp = String(data.stamp || '');
+        if (typeof openExternalCodexStamp !== 'undefined') openExternalCodexStamp = nextStamp;
+        lastThreadStamp = nextStamp;
         renderThreadItems(data.items, forceBottom);
+        if (elChatStream) elChatStream._lastRelRefreshAt = Date.now();
       } else if (lastRenderedItems === null) {
+        if (typeof openExternalCodexStamp !== 'undefined') openExternalCodexStamp = '';
         lastThreadStamp = '';
         renderThreadLoadError(L().extCodexLoadErr || L().threadLoadErrFallback);
       }
@@ -9118,176 +13659,561 @@
   }
 
   function bindOverviewEvents(container) {
-    const batchArchBtn = container.querySelector('#btn-batch-archive-worktrees');
-    if (batchArchBtn) {
-      batchArchBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openBatchArchiveWorktreesModal({ triggerBtn: batchArchBtn });
-      });
-    }
-    const toggleHdr = container.querySelector('button[data-action="toggle-tasks"]');
-    if (toggleHdr) {
-      toggleHdr.addEventListener('click', () => {
-        tasksCardCollapsed = !tasksCardCollapsed;
-        const card = container.querySelector('#tasks-progress-card');
-        card?.classList.toggle('collapsed', tasksCardCollapsed);
-      });
-    }
+    if (!container || typeof container.addEventListener !== 'function') return;
+    if (container.dataset?.overviewDelegated === '1') return;
+    if (container.dataset) container.dataset.overviewDelegated = '1';
 
-    container.querySelectorAll('.qrow').forEach((row) => {
-      row.addEventListener('click', () => openThreadDrawer(row.dataset.tid));
-    });
+    container.addEventListener('click', async (e) => {
+      const actionEl =
+        e.target?.closest?.('button[data-action]') ||
+        e.target?.closest?.('[data-action]') ||
+        (e.target?.dataset?.action ? e.target : null);
+      if (actionEl) {
+        const action = actionEl.dataset?.action || '';
+        if (action === 'board-init-retry' || actionEl.id === 'btn-board-init-retry') {
+          e.stopPropagation?.();
+          if (actionEl.disabled) return;
+          actionEl.disabled = true;
+          const retryT = L();
+          if (retryT.boardInitRetryingBtn) actionEl.textContent = retryT.boardInitRetryingBtn;
+          Promise.resolve(refreshBoard(true)).finally(() => {
+            const liveBtn =
+              typeof document !== 'undefined' && typeof document.getElementById === 'function'
+                ? document.getElementById('btn-board-init-retry')
+                : null;
+            if (liveBtn && liveBtn === actionEl) {
+              liveBtn.disabled = false;
+              liveBtn.textContent = L().boardInitRetryBtn;
+            }
+          });
+          return;
+        }
+        if (action === 'batch-archive-worktrees' || actionEl.id === 'btn-batch-archive-worktrees') {
+          e.stopPropagation?.();
+          openBatchArchiveWorktreesModal({ triggerBtn: actionEl });
+          return;
+        }
+        if (action === 'toggle-threads-section' || actionEl.id === 'btn-threads-toggle') {
+          e.stopPropagation?.();
+          const shouldRestoreFocus =
+            typeof document !== 'undefined' && document.activeElement === actionEl;
+          const curCollapsed =
+            typeof threadsSectionCollapsed !== 'undefined'
+              ? Boolean(threadsSectionCollapsed)
+              : false;
+          const nextCollapsed = !curCollapsed;
+          if (typeof threadsSectionCollapsed !== 'undefined') {
+            threadsSectionCollapsed = nextCollapsed;
+          }
+          if (typeof writeThreadsSectionCollapsedPref === 'function') {
+            writeThreadsSectionCollapsedPref(nextCollapsed);
+          }
+          const sec =
+            actionEl.closest?.('.o2-threads') ||
+            container.querySelector?.('#o2-threads-section') ||
+            container.querySelector?.('.o2-threads');
+          sec?.classList?.toggle?.('collapsed', nextCollapsed);
+          actionEl.setAttribute?.('aria-expanded', nextCollapsed ? 'false' : 'true');
+          const listEl =
+            sec?.querySelector?.('#o2-threads-list') ||
+            sec?.querySelector?.('.o2-threads-list') ||
+            container.querySelector?.('#o2-threads-list') ||
+            container.querySelector?.('.o2-threads-list');
+          if (listEl) listEl.hidden = nextCollapsed;
+          if (!nextCollapsed) {
+            const hasDirty =
+              typeof threadsCardsDirty !== 'undefined' && Boolean(threadsCardsDirty);
+            const hasExpandedList =
+              typeof threadsCardsRenderedExpanded !== 'undefined'
+                ? Boolean(threadsCardsRenderedExpanded)
+                : true;
+            const listEmpty = Boolean(
+              listEl &&
+                !(listEl.children && listEl.children.length > 0) &&
+                !String(listEl.innerHTML || '').trim(),
+            );
+            const needsHydrate =
+              typeof threadsCardsRenderedExpanded !== 'undefined' ? !hasExpandedList : listEmpty;
+            if (
+              typeof lastSnap !== 'undefined' &&
+              lastSnap &&
+              typeof renderBoard === 'function' &&
+              (hasDirty || needsHydrate)
+            ) {
+              renderBoard(lastSnap);
+            }
+            if (shouldRestoreFocus) {
+              const nextToggleBtn =
+                container.querySelector?.('#btn-threads-toggle') ||
+                (typeof document !== 'undefined'
+                  ? document.getElementById('btn-threads-toggle')
+                  : null);
+              if (nextToggleBtn && typeof nextToggleBtn.focus === 'function') {
+                try {
+                  nextToggleBtn.focus({ preventScroll: true });
+                } catch {
+                  nextToggleBtn.focus();
+                }
+              }
+            }
+            if (typeof refreshRelativeTimeElements === 'function') {
+              refreshRelativeTimeElements(container);
+            }
+            if (typeof refreshLiveThreadDurations === 'function') {
+              refreshLiveThreadDurations();
+            }
+          }
+          if (typeof syncLiveDurationTimer === 'function') {
+            syncLiveDurationTimer();
+          }
+          return;
+        }
+        if (action === 'toggle-tasks') {
+          tasksCardCollapsed = !tasksCardCollapsed;
+          const card = container.querySelector?.('#tasks-progress-card');
+          card?.classList?.toggle?.('collapsed', tasksCardCollapsed);
+          return;
+        }
+        if (action === 'coord-tasks-view') {
+          e.stopPropagation?.();
+          if (typeof setBoardGroupMode === 'function') {
+            setBoardGroupMode(actionEl.dataset?.view || 'grouped');
+          }
+          return;
+        }
+        if (action === 'coord-tasks-ungrouped-toggle') {
+          e.stopPropagation?.();
+          if (typeof ungroupedTasksCollapsed !== 'undefined') {
+            ungroupedTasksCollapsed = !ungroupedTasksCollapsed;
+          }
+          const isCollapsed = Boolean(
+            typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
+          );
+          const groupEl =
+            actionEl.closest?.('.pt-ctask-ungrouped') ||
+            container.querySelector?.('#coord-tasks-ungrouped');
+          groupEl?.classList?.toggle?.('collapsed', isCollapsed);
+          actionEl.setAttribute?.('aria-expanded', isCollapsed ? 'false' : 'true');
+          const listEl = groupEl?.querySelector?.('.pt-ctask-ungrouped-list');
+          if (listEl) listEl.hidden = isCollapsed;
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (!isCollapsed && typeof refreshRelativeTimeElements === 'function') {
+            refreshRelativeTimeElements(groupEl || container);
+          }
+          return;
+        }
+        if (action === 'coord-task-toggle') {
+          if (e.target?.closest?.('a.pt-ctask-issue')) {
+            return;
+          }
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (!tkKey) return;
+          const nextCollapsed =
+            typeof collapsedTaskIds !== 'undefined' ? !collapsedTaskIds.has(tkKey) : false;
+          if (typeof collapsedTaskIds !== 'undefined') {
+            if (nextCollapsed) collapsedTaskIds.add(tkKey);
+            else collapsedTaskIds.delete(tkKey);
+          }
+          const cardEl = actionEl.closest?.('.pt-ctask-card');
+          cardEl?.classList?.toggle?.('collapsed', nextCollapsed);
+          actionEl.setAttribute?.('aria-expanded', nextCollapsed ? 'false' : 'true');
+          const bodyEl = cardEl?.querySelector?.('.pt-ctask-body');
+          if (bodyEl) bodyEl.hidden = nextCollapsed;
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (!nextCollapsed && typeof refreshRelativeTimeElements === 'function') {
+            refreshRelativeTimeElements(cardEl || container);
+          }
+          return;
+        }
+        if (action === 'coord-task-create') {
+          e.stopPropagation?.();
+          if (typeof openCoordTaskCreateModal === 'function') {
+            openCoordTaskCreateModal({ triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-dispatch') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (typeof openDispatchDrawerForTask === 'function') {
+            openDispatchDrawerForTask(tkKey);
+          }
+          return;
+        }
+        if (action === 'coord-task-edit') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          if (tk && typeof openCoordTaskEditModal === 'function') {
+            openCoordTaskEditModal({ task: tk, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-link') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          if (tk && typeof openCoordTaskLinkModal === 'function') {
+            openCoordTaskLinkModal({ task: tk, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-complete') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof runQuickTaskAction === 'function') {
+            runQuickTaskAction({ action: 'task_complete', taskKey: tkKey, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-reopen') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof runQuickTaskAction === 'function') {
+            runQuickTaskAction({ action: 'task_reopen', taskKey: tkKey, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-archive') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          if (tk && typeof openCoordTaskArchiveModal === 'function') {
+            openCoordTaskArchiveModal({ task: tk, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-arch-toggle') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (!tkKey || typeof expandedArchivedTaskThreadIds === 'undefined') return;
+          const nextExpanded = !expandedArchivedTaskThreadIds.has(tkKey);
+          if (nextExpanded) expandedArchivedTaskThreadIds.add(tkKey);
+          else expandedArchivedTaskThreadIds.delete(tkKey);
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (lastSnap && typeof renderBoard === 'function') {
+            renderBoard(lastSnap);
+          }
+          if (nextExpanded && typeof loadCoordTaskDetail === 'function') {
+            loadCoordTaskDetail(tkKey, { force: false });
+          }
+          return;
+        }
+        if (action === 'coord-task-arch-retry') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof loadCoordTaskDetail === 'function') {
+            loadCoordTaskDetail(tkKey, { force: true });
+          }
+          return;
+        }
+        if (action === 'coord-thread-task-modal') {
+          e.stopPropagation?.();
+          const tid = String(actionEl.dataset?.id || '').trim();
+          const th =
+            cachedThreads.find((x) => x.threadId === tid) ||
+            (typeof cachedArchivedThreads !== 'undefined'
+              ? cachedArchivedThreads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
+              : null);
+          if (th && typeof openCoordThreadAssignTaskModal === 'function') {
+            openCoordThreadAssignTaskModal({ thread: th, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-thread-badge') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
+          const targetKey = tk?.taskKey || tkKey;
+          if (!targetKey) return;
+          if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.delete(targetKey);
+          if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) {
+            threadsSectionCollapsed = false;
+            if (typeof writeThreadsSectionCollapsedPref === 'function') {
+              writeThreadsSectionCollapsedPref(false);
+            }
+          }
+          const switched =
+            typeof setBoardGroupMode === 'function' ? setBoardGroupMode('grouped') : false;
+          if (!switched) {
+            if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+            if (lastSnap && typeof renderBoard === 'function') renderBoard(lastSnap);
+          }
+          const targetCard =
+            typeof document !== 'undefined' && typeof document.querySelector === 'function'
+              ? [...document.querySelectorAll('.pt-ctask-card')].find(
+                  (el) => el.dataset?.taskKey === targetKey,
+                )
+              : null;
+          const targetHdr = targetCard?.querySelector?.('.pt-ctask-hdr');
+          if (targetHdr && typeof targetHdr.scrollIntoView === 'function') {
+            try {
+              targetHdr.scrollIntoView({ block: 'nearest' });
+            } catch {
+              targetHdr.scrollIntoView();
+            }
+          }
+          targetHdr?.focus?.();
+          return;
+        }
+        if (action === 'arch-load-more') {
+          e.stopPropagation?.();
+          const pageSize =
+            typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0
+              ? ARCHIVED_PAGE_SIZE
+              : 40;
+          const prevLimit =
+            typeof archivedVisibleLimit === 'number' && archivedVisibleLimit > 0
+              ? archivedVisibleLimit
+              : typeof renderArchivedPane === 'function' && renderArchivedPane._visLimit > 0
+                ? renderArchivedPane._visLimit
+                : pageSize;
+          const nextLimit = prevLimit + pageSize;
+          if (typeof archivedVisibleLimit === 'number') {
+            archivedVisibleLimit = nextLimit;
+          }
+          if (typeof renderArchivedPane === 'function') {
+            renderArchivedPane._visLimit = nextLimit;
+          }
+          const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
+          const archived =
+            inlineArch.length > 0
+              ? inlineArch
+              : typeof cachedArchivedThreads !== 'undefined' &&
+                  (!lastSnap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(lastSnap.scopeKey))
+                ? cachedArchivedThreads
+                : [];
+          const activeFilter =
+            typeof archivedFilterMode !== 'undefined' && archivedFilterMode === 'pending_worktree'
+              ? 'pending_worktree'
+              : 'all';
+          const activeTaskFilter =
+            typeof supportsCoordinatorTasks === 'function' &&
+            supportsCoordinatorTasks() &&
+            typeof archivedTaskFilter !== 'undefined'
+              ? String(archivedTaskFilter || 'all').trim() || 'all'
+              : 'all';
+          const taskFiltered =
+            typeof filterArchivedThreads === 'function'
+              ? filterArchivedThreads(archived, 'all', activeTaskFilter)
+              : archived;
+          const filtered =
+            typeof filterArchivedThreads === 'function'
+              ? filterArchivedThreads(archived, activeFilter, activeTaskFilter)
+              : archived;
+          const hasExplicitArchivedCount =
+            lastSnap?.archivedCount !== null &&
+            lastSnap?.archivedCount !== undefined &&
+            lastSnap?.archivedCount !== '' &&
+            Number.isFinite(Number(lastSnap.archivedCount));
+          const archCnt = hasExplicitArchivedCount
+            ? Math.max(0, Number(lastSnap.archivedCount))
+            : archived.length;
+          const listNode = container.querySelector?.('.running-list');
+          if (listNode && typeof listNode.insertAdjacentHTML === 'function') {
+            const addedSlice = filtered.slice(prevLimit, nextLimit);
+            if (addedSlice.length) {
+              listNode.insertAdjacentHTML('beforeend', addedSlice.map(renderSwarmRow).join(''));
+            }
+            const remAfter = Math.max(0, filtered.length - nextLimit);
+            const batchAfter = Math.min(pageSize, remAfter);
+            const wrapEl = container.querySelector?.('.list-load-more-wrap');
+            if (remAfter > 0) {
+              const btnEl = wrapEl?.querySelector?.('#btn-arch-load-more');
+              if (btnEl) {
+                const lt = L();
+                btnEl.textContent =
+                  typeof lt.loadMoreArchived === 'function'
+                    ? lt.loadMoreArchived(remAfter, batchAfter)
+                    : `Load more (${batchAfter} of ${remAfter})`;
+              }
+            } else if (wrapEl && typeof wrapEl.remove === 'function') {
+              wrapEl.remove();
+            }
+            const isPendingWt =
+              typeof hasPendingCleanupWorktree === 'function'
+                ? hasPendingCleanupWorktree
+                : (th) =>
+                    Boolean(
+                      th &&
+                        th.archived &&
+                        String(th.worktreePath || '').trim() &&
+                        th.git?.exists !== false,
+                    );
+            const pendingCount =
+              activeFilter === 'pending_worktree'
+                ? filtered.length
+                : taskFiltered.filter(isPendingWt).length;
+            const visibleAfter =
+              filtered.length > nextLimit ? filtered.slice(0, nextLimit) : filtered;
+            const syncedKey =
+              typeof buildArchivedRenderKey === 'function'
+                ? buildArchivedRenderKey({
+                    archived,
+                    filtered,
+                    displayCount: archCnt,
+                    snap: lastSnap,
+                    activeFilter,
+                    activeTaskFilter,
+                    pendingCount,
+                    visibleItems: visibleAfter,
+                  })
+                : '';
+            if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = syncedKey;
+            if (typeof renderArchivedPane === 'function') {
+              renderArchivedPane._renderKey = syncedKey;
+            }
+            return;
+          }
+          if (typeof renderArchivedPane === 'function') {
+            renderArchivedPane._renderKey = '';
+          }
+          if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+          if (typeof renderArchivedPane === 'function') {
+            renderArchivedPane(archived, archCnt, lastSnap);
+          }
+          return;
+        }
+        if (action === 'open-primary' || action === 'preview' || action === 'open-wt') {
+          e.stopPropagation?.();
+          openThreadDrawer(actionEl.dataset?.id);
+          return;
+        }
+        if (action === 'popout') {
+          e.stopPropagation?.();
+          popoutThreadToMain(actionEl.dataset?.id);
+          return;
+        }
+        if (action === 'fold-th') {
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          const card = actionEl.closest?.('.o2-th');
+          if (!card || !tid) return;
+          const nextOpen = !card.classList.contains('open');
+          threadOpenState.set(tid, nextOpen);
+          card.classList.toggle('open', nextOpen);
+          actionEl.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+          return;
+        }
+        if (action === 'sync-th') { // button[data-action="sync-th"]
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          if (!tid) return;
+          actionEl.disabled = true;
+          actionEl.textContent = L().syncing;
+          try {
+            const res = await postApi(
+              '/api/thread_sync_coord',
+              '/api/thread_sync_coord_get',
+              buildScopePayload({ threadId: tid }, { stripUnmatchedHostConv: true }),
+              { timeoutMs: 0, allowGetFallback: false },
+            );
+            actionEl.textContent = res.ok && res.synced ? L().syncedOk : L().syncNone;
+          } catch {
+            actionEl.textContent = L().syncErr;
+          }
+          setTimeout(() => {
+            actionEl.textContent = L().syncCoord;
+            actionEl.disabled = false;
+          }, 1600);
+          return;
+        }
+        if (action === 'mark-read') {
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          actionEl.disabled = true;
+          optimisticallyMarkThreadIdle(tid);
+          flashToast(L().markedReadToast);
+          await postApi(
+            '/api/thread_mark_read',
+            '/api/thread_mark_read_get',
+            buildScopePayload({ threadId: tid }),
+          );
+          lastBoardKey = '';
+          refreshBoard(true);
+          return;
+        }
+        if (action === 'copy-wt') {
+          e.stopPropagation?.();
+          copyText(actionEl.dataset?.wt, L().copiedPath);
+          return;
+        }
+        if (action === 'archive') {
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          const th =
+            cachedThreads.find((x) => x.threadId === tid) ||
+            (typeof cachedArchivedThreads !== 'undefined'
+              ? cachedArchivedThreads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
+              : null) || {
+              threadId: tid,
+              title: tid,
+              worktreePath: actionEl.dataset?.wt === '1' ? 'worktree' : '',
+            };
+          requestArchiveThread(th, { triggerBtn: actionEl });
+          return;
+        }
+        if (action === 'clean-wt') {
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          const th =
+            cachedThreads.find((x) => x.threadId === tid) ||
+            (typeof cachedArchivedThreads !== 'undefined'
+              ? cachedArchivedThreads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
+              : null);
+          if (th && th.worktreePath) {
+            requestCleanWorktree(th, { triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'wd-wake') {
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          if (tid) runWatchdogManualPatrol({ threadId: tid, wakeCheck: true, triggerBtn: actionEl });
+          return;
+        }
+        if (action === 'wd-snooze') {
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          if (tid) runWatchdogThreadSnooze(tid, { clear: false, triggerBtn: actionEl });
+          return;
+        }
+        if (action === 'wd-unsnooze') {
+          e.stopPropagation?.();
+          const tid = actionEl.dataset?.id;
+          if (tid) runWatchdogThreadSnooze(tid, { clear: true, triggerBtn: actionEl });
+          return;
+        }
+      }
 
-    container.querySelectorAll('.o2-th').forEach((card) => {
-      card.addEventListener('click', (e) => {
+      const row = e.target?.closest?.('.qrow');
+      if (row && row.dataset?.tid) {
+        openThreadDrawer(row.dataset.tid);
+        return;
+      }
+
+      const card = e.target?.closest?.('.o2-th');
+      if (card && card.dataset?.thCard) {
         if (
-          e.target.closest('.o2-fold-btn') ||
-          e.target.closest('.o2-th-actions') ||
-          e.target.closest('.o2-stall-acts')
+          e.target?.closest?.('.o2-fold-btn') ||
+          e.target?.closest?.('.o2-th-actions') ||
+          e.target?.closest?.('.o2-stall-acts') ||
+          e.target?.closest?.('.pt-ctask-thread-badge')
         ) {
           return;
         }
         openThreadDrawer(card.dataset.thCard);
-      });
-    });
-
-    container.querySelectorAll('[data-action="open-primary"]').forEach((el) => {
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openThreadDrawer(el.dataset.id);
-      });
-    });
-
-    container.querySelectorAll('button[data-action="preview"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openThreadDrawer(btn.dataset.id);
-      });
-    });
-
-    container.querySelectorAll('button[data-action="popout"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        popoutThreadToMain(btn.dataset.id);
-      });
-    });
-
-    container.querySelectorAll('button[data-action="fold-th"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        const card = btn.closest('.o2-th');
-        if (!card || !tid) return;
-        const nextOpen = !card.classList.contains('open');
-        threadOpenState.set(tid, nextOpen);
-        card.classList.toggle('open', nextOpen);
-        btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
-      });
-    });
-
-    container.querySelectorAll('button[data-action="sync-th"]').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        if (!tid) return;
-        btn.disabled = true;
-        btn.textContent = L().syncing;
-        try {
-          const res = await postApi(
-            '/api/thread_sync_coord',
-            '/api/thread_sync_coord_get',
-            buildScopePayload({ threadId: tid }, { stripUnmatchedHostConv: true }),
-            { timeoutMs: 0, allowGetFallback: false },
-          );
-          btn.textContent = res.ok && res.synced ? L().syncedOk : L().syncNone;
-        } catch {
-          btn.textContent = L().syncErr;
-        }
-        setTimeout(() => {
-          btn.textContent = L().syncCoord;
-          btn.disabled = false;
-        }, 1600);
-      });
-    });
-
-    container.querySelectorAll('button[data-action="mark-read"]').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        btn.disabled = true;
-        optimisticallyMarkThreadIdle(tid);
-        flashToast(L().markedReadToast);
-        await postApi(
-          '/api/thread_mark_read',
-          '/api/thread_mark_read_get',
-          buildScopePayload({ threadId: tid }),
-        );
-        lastBoardKey = '';
-        refreshBoard(true);
-      });
-    });
-
-    container.querySelectorAll('button[data-action="copy-wt"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        copyText(btn.dataset.wt, L().copiedPath);
-      });
-    });
-
-    container.querySelectorAll('button[data-action="archive"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        const th =
-          cachedThreads.find((x) => x.threadId === tid) ||
-          (typeof cachedArchivedThreads !== 'undefined'
-            ? cachedArchivedThreads.find((x) => x.threadId === tid)
-            : null) || {
-            threadId: tid,
-            title: tid,
-            worktreePath: btn.dataset.wt === '1' ? 'worktree' : '',
-          };
-        requestArchiveThread(th, { triggerBtn: btn });
-      });
-    });
-
-    container.querySelectorAll('button[data-action="clean-wt"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        const th =
-          cachedThreads.find((x) => x.threadId === tid) ||
-          (typeof cachedArchivedThreads !== 'undefined'
-            ? cachedArchivedThreads.find((x) => x.threadId === tid)
-            : null);
-        if (th && th.worktreePath) {
-          requestCleanWorktree(th, { triggerBtn: btn });
-        }
-      });
-    });
-
-    container.querySelectorAll('button[data-action="wd-wake"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        if (tid) runWatchdogManualPatrol({ threadId: tid, wakeCheck: true, triggerBtn: btn });
-      });
-    });
-
-    container.querySelectorAll('button[data-action="wd-snooze"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        if (tid) runWatchdogThreadSnooze(tid, { clear: false, triggerBtn: btn });
-      });
-    });
-
-    container.querySelectorAll('button[data-action="wd-unsnooze"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const tid = btn.dataset.id;
-        if (tid) runWatchdogThreadSnooze(tid, { clear: true, triggerBtn: btn });
-      });
+      }
     });
   }
 
@@ -9448,12 +14374,23 @@
     );
   }
 
-  function filterArchivedThreads(archivedList, mode = archivedFilterMode) {
+  function filterArchivedThreads(
+    archivedList,
+    mode = archivedFilterMode,
+    taskFilter = typeof archivedTaskFilter !== 'undefined' ? archivedTaskFilter : 'all',
+  ) {
     const list = Array.isArray(archivedList) ? archivedList : [];
+    const normalizedTask = String(taskFilter || 'all').trim() || 'all';
+    const taskFiltered =
+      normalizedTask === 'ungrouped'
+        ? list.filter((th) => th && !String(th.taskId || '').trim())
+        : normalizedTask !== 'all'
+          ? list.filter((th) => th && String(th.taskId || '').trim() === normalizedTask)
+          : list;
     if (mode === 'pending_worktree') {
-      return list.filter(hasPendingCleanupWorktree);
+      return taskFiltered.filter(hasPendingCleanupWorktree);
     }
-    return list;
+    return taskFiltered;
   }
 
   function syncArchivedFilterBar(totalArchivedCount, pendingCount, activeFilter = archivedFilterMode) {
@@ -9529,6 +14466,17 @@
     archivedFilterMode = normalized;
     lastBoardKey = '';
     if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    const resetPageSize =
+      typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0
+        ? ARCHIVED_PAGE_SIZE
+        : 40;
+    if (typeof archivedVisibleLimit !== 'undefined') {
+      archivedVisibleLimit = resetPageSize;
+    }
+    if (typeof renderArchivedPane === 'function') {
+      renderArchivedPane._visLimit = resetPageSize;
+      renderArchivedPane._renderKey = '';
+    }
     const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
     const archived =
       inlineArch.length > 0
@@ -9560,6 +14508,15 @@
     const archEl = document.getElementById('archived-list');
     if (!archEl) return;
 
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    if (typeof syncArchivedTaskFilterSelect === 'function') {
+      syncArchivedTaskFilterSelect(snap);
+    }
+    if (typeof renderArchivedTasksSection === 'function') {
+      renderArchivedTasksSection(snap);
+    }
+
     const hasExplicitArchivedCount =
       archivedCount !== null &&
       archivedCount !== undefined &&
@@ -9579,9 +14536,13 @@
       typeof archivedFilterMode !== 'undefined' && archivedFilterMode === 'pending_worktree'
         ? 'pending_worktree'
         : 'all';
+    const activeTaskFilter =
+      coordTasksCap && typeof archivedTaskFilter !== 'undefined'
+        ? String(archivedTaskFilter || 'all').trim() || 'all'
+        : 'all';
 
     if (!isLoadedForScope && displayCount > 0) {
-      const loadingKey = `loading:${curLocale}:${snap?.scopeKey || ''}:${displayCount}`;
+      const loadingKey = `loading:${curLocale}:${snap?.scopeKey || ''}:${displayCount}:${activeFilter}:${activeTaskFilter}`;
       if (typeof lastArchivedRenderKey !== 'undefined' && lastArchivedRenderKey === loadingKey) {
         return;
       }
@@ -9612,56 +14573,69 @@
                 String(th.worktreePath || '').trim() &&
                 th.git?.exists !== false,
             );
-    const pendingThreads = archived.filter(isPendingWt);
+    const taskFiltered =
+      activeTaskFilter === 'ungrouped'
+        ? archived.filter((th) => th && !String(th.taskId || '').trim())
+        : activeTaskFilter !== 'all'
+          ? archived.filter((th) => th && String(th.taskId || '').trim() === activeTaskFilter)
+          : archived;
+    const pendingThreads = taskFiltered.filter(isPendingWt);
     const pendingCount = pendingThreads.length;
-    const filtered = activeFilter === 'pending_worktree' ? pendingThreads : archived;
+    const filtered = activeFilter === 'pending_worktree' ? pendingThreads : taskFiltered;
+    const pageSize =
+      typeof ARCHIVED_PAGE_SIZE === 'number' && ARCHIVED_PAGE_SIZE > 0
+        ? ARCHIVED_PAGE_SIZE
+        : 40;
+    const visLimit =
+      typeof archivedVisibleLimit === 'number' && archivedVisibleLimit > 0
+        ? archivedVisibleLimit
+        : renderArchivedPane._visLimit > 0
+          ? renderArchivedPane._visLimit
+          : pageSize;
+    const visibleItems =
+      filtered.length > visLimit ? filtered.slice(0, visLimit) : filtered;
+    const remainingCount = Math.max(0, filtered.length - visibleItems.length);
+    const nextBatchCount = Math.min(pageSize, remainingCount);
 
-    const nextKey = JSON.stringify({
-      locale: curLocale,
-      scopeKey: String(snap?.scopeKey || ''),
-      hostConvId: getHostConvId(),
-      manualPopoutConvId,
+    const nextKey = buildArchivedRenderKey({
+      archived,
+      filtered,
       displayCount,
+      snap,
       activeFilter,
+      activeTaskFilter,
       pendingCount,
-      archivedDigest: String(
-        snap?.archivedDigest || (typeof cachedArchivedDigest !== 'undefined' ? cachedArchivedDigest : ''),
-      ),
-      items: archived.map((x) => [
-        x.threadId,
-        x.localId || '',
-        x.projectSeq || 0,
-        x.updatedAt || '',
-        x.title || '',
-        x.branch || '',
-        x.lastSummary || '',
-        x.completionSummary || '',
-        typeof cleanGoalSnippet === 'function' ? cleanGoalSnippet(x) : String(x.taskSnippet || ''),
-        x.worktreePath || '',
-        x.git?.exists !== false,
-        x.git?.lastCommit || '',
-        x.git?.aheadCount || 0,
-        x.git?.dirtyCount || 0,
-        Boolean(x.git?.merged),
-        x.git?.mergeMethod || '',
-        x.pushedToCoordinatorAt || '',
-        x.notifiedCoordinatorAt || '',
-        x.modelDisplayName || '',
-        x.usage?.totalTokens || 0,
-        x.duration?.totalMs ?? '',
-        x.duration?.frozenAt || '',
-        x.bucket || '',
-      ]),
+      visibleItems,
     });
-    if (typeof lastArchivedRenderKey !== 'undefined' && nextKey === lastArchivedRenderKey) {
+    const prevArchKey =
+      typeof lastArchivedRenderKey !== 'undefined'
+        ? lastArchivedRenderKey
+        : renderArchivedPane._renderKey || '';
+    if (nextKey === prevArchKey) {
       return;
     }
     if (typeof lastArchivedRenderKey !== 'undefined') {
       lastArchivedRenderKey = nextKey;
     }
+    renderArchivedPane._renderKey = nextKey;
+
+    const loadMoreHtml =
+      remainingCount > 0
+        ? `<div class="list-load-more-wrap"><button type="button" id="btn-arch-load-more" class="btn-list-load-more" data-action="arch-load-more">${esc(
+            typeof t.loadMoreArchived === 'function'
+              ? t.loadMoreArchived(remainingCount, nextBatchCount)
+              : `Load more (${nextBatchCount} of ${remainingCount})`,
+          )}</button></div>`
+        : '';
+    const emptyFilteredText =
+      activeTaskFilter !== 'all' && activeFilter !== 'pending_worktree'
+        ? t.emptyArchivedForTask || t.emptyArchived
+        : t.emptyArchivedPendingWt;
 
     if (archCardEl) {
       if (!archived.length) {
+        if (typeof archivedVisibleLimit !== 'undefined') archivedVisibleLimit = pageSize;
+        renderArchivedPane._visLimit = pageSize;
         if (archEmptyEl) {
           archEmptyEl.hidden = false;
           archEmptyEl.textContent = t.emptyArchived;
@@ -9683,20 +14657,22 @@
         syncArchivedFilterBar(archived.length, pendingCount, activeFilter);
       }
       if (!filtered.length) {
-        archEl.innerHTML = `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`;
+        archEl.innerHTML = `<div class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`;
       } else {
-        archEl.innerHTML = `<div class="running-list">${filtered.map(renderSwarmRow).join('')}</div>`;
+        archEl.innerHTML = `<div class="running-list">${visibleItems.map(renderSwarmRow).join('')}</div>${loadMoreHtml}`;
         bindOverviewEvents(archEl);
       }
       return;
     }
 
     if (!archived.length) {
+      if (typeof archivedVisibleLimit !== 'undefined') archivedVisibleLimit = pageSize;
+      renderArchivedPane._visLimit = pageSize;
       archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
     } else {
       const listHtml = !filtered.length
-        ? `<div class="empty archived-filter-empty">${esc(t.emptyArchivedPendingWt)}</div>`
-        : `<div class="running-list">${filtered.map(renderSwarmRow).join('')}</div>`;
+        ? `<div class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`
+        : `<div class="running-list">${visibleItems.map(renderSwarmRow).join('')}</div>${loadMoreHtml}`;
       archEl.innerHTML = `
         <div class="pt-card archived-card">
           <div class="archived-card-hdr">
@@ -9721,8 +14697,152 @@
     }
   }
 
+  function buildArchivedRenderKey({
+    archived,
+    filtered = null,
+    displayCount = 0,
+    snap = lastSnap,
+    activeFilter = 'all',
+    activeTaskFilter = 'all',
+    pendingCount = 0,
+    visibleItems = [],
+  } = {}) {
+    const effectiveDigest = String(
+      snap?.archivedDigest ||
+        (typeof cachedArchivedDigest !== 'undefined' ? cachedArchivedDigest : ''),
+    ).trim();
+    const normTaskFilter = String(activeTaskFilter || 'all').trim() || 'all';
+    // O(1) signature when backend archivedDigest is present; bounded visible-slice signature fallback otherwise
+    let listFingerprint = effectiveDigest;
+    if (!listFingerprint) {
+      const archivedArr = Array.isArray(archived) ? archived : [];
+      const visArr = Array.isArray(visibleItems) ? visibleItems : [];
+      const activeMode = activeFilter === 'pending_worktree' ? 'pending_worktree' : 'all';
+      const taskFilteredArr =
+        normTaskFilter === 'ungrouped'
+          ? archivedArr.filter((th) => th && !String(th.taskId || '').trim())
+          : normTaskFilter !== 'all'
+            ? archivedArr.filter((th) => th && String(th.taskId || '').trim() === normTaskFilter)
+            : archivedArr;
+      const filteredArr = Array.isArray(filtered)
+        ? filtered
+        : activeMode === 'pending_worktree'
+          ? taskFilteredArr.filter(
+              typeof hasPendingCleanupWorktree === 'function'
+                ? hasPendingCleanupWorktree
+                : (th) =>
+                    Boolean(
+                      th &&
+                        th.archived &&
+                        String(th.worktreePath || '').trim() &&
+                        th.git?.exists !== false,
+                    ),
+            )
+          : taskFilteredArr;
+      const head = filteredArr[0];
+      const tail = filteredArr[filteredArr.length - 1];
+      listFingerprint = JSON.stringify({
+        totalLen: archivedArr.length,
+        filteredLen: filteredArr.length,
+        head: head ? [head.threadId, head.updatedAt || ''] : null,
+        tail: tail
+          ? [tail.threadId, tail.updatedAt || '', tail.worktreePath || '', tail.git?.exists !== false]
+          : null,
+        vis: visArr.map((x) => [
+          x.threadId,
+          x.localId || '',
+          x.projectSeq || 0,
+          x.taskId || '',
+          x.taskLocalId || '',
+          x.title || '',
+          x.branch || '',
+          x.lastSummary || '',
+          x.completionSummary || '',
+          x.worktreePath || '',
+          x.git?.exists !== false,
+          x.git?.lastCommit || '',
+          x.git?.aheadCount || 0,
+          x.git?.dirtyCount || 0,
+          Boolean(x.git?.merged),
+          x.git?.mergeMethod || '',
+          x.pushedToCoordinatorAt || '',
+          x.notifiedCoordinatorAt || '',
+          x.modelDisplayName || '',
+          x.usage?.totalTokens || 0,
+          x.duration?.totalMs ?? '',
+          x.duration?.frozenAt || '',
+          x.bucket || '',
+        ]),
+      });
+    }
+
+    return JSON.stringify({
+      locale: curLocale,
+      scopeKey: String(snap?.scopeKey || ''),
+      hostConvId: typeof getHostConvId === 'function' ? getHostConvId() : '',
+      manualPopoutConvId: typeof manualPopoutConvId !== 'undefined' ? manualPopoutConvId : '',
+      displayCount,
+      archivedLen: Array.isArray(archived) ? archived.length : 0,
+      activeFilter,
+      activeTaskFilter: normTaskFilter,
+      pendingCount,
+      visibleCount: Array.isArray(visibleItems) ? visibleItems.length : 0,
+      listFingerprint,
+    });
+  }
+
+  function clearBoardInitErrorCard() {
+    if (typeof boardInitErrorActive !== 'undefined') boardInitErrorActive = false;
+    if (typeof boardInitErrorMessage !== 'undefined') boardInitErrorMessage = '';
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const cardsEl = document.getElementById('threads-cards');
+    if (!cardsEl) return;
+    if (cardsEl.dataset?.initError === '1') {
+      delete cardsEl.dataset.initError;
+      if (!lastSnap) cardsEl.innerHTML = '';
+    }
+  }
+
+  function renderBoardInitErrorCard(errMessage = '') {
+    const cleanMsg = String(errMessage || '').trim().slice(0, 180);
+    if (typeof boardInitErrorActive !== 'undefined') boardInitErrorActive = true;
+    if (typeof boardInitErrorMessage !== 'undefined') boardInitErrorMessage = cleanMsg;
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const cardsEl = document.getElementById('threads-cards');
+    if (!cardsEl) return;
+    const t = L();
+    const reasonText = cleanMsg || t.boardInitErrFallback;
+    if (cardsEl.dataset) cardsEl.dataset.initError = '1';
+    cardsEl.innerHTML = `
+      <div id="board-init-error-card" class="pt-card board-init-error-card" role="alert">
+        <div class="board-init-error-head">
+          <span class="board-init-error-dot" aria-hidden="true"></span>
+          <span class="board-init-error-title">${esc(t.boardInitErrTitle)}</span>
+        </div>
+        <p class="board-init-error-desc">${esc(t.boardInitErrDesc)}</p>
+        <div class="board-init-error-reason">${esc(t.boardInitErrReasonLabel(reasonText))}</div>
+        <div class="board-init-error-actions">
+          <button type="button" id="btn-board-init-retry" class="btn-solid btn-xs" data-action="board-init-retry">${esc(t.boardInitRetryBtn)}</button>
+        </div>
+      </div>
+    `;
+    if (typeof bindOverviewEvents === 'function') {
+      bindOverviewEvents(cardsEl);
+    }
+  }
+
   function renderBoard(snap) {
     lastSnap = snap;
+    if (typeof boardInitErrorActive !== 'undefined') boardInitErrorActive = false;
+    if (typeof boardInitErrorMessage !== 'undefined') boardInitErrorMessage = '';
+    const initErrCardsEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('threads-cards')
+        : null;
+    if (initErrCardsEl?.dataset?.initError === '1') {
+      delete initErrCardsEl.dataset.initError;
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    }
     const t = L();
     const c = snap.coordinator;
     const bindBtn = document.getElementById('btn-bind');
@@ -9748,7 +14868,14 @@
       dispatchThreadMode = 'worktree';
     }
     lastHasGitRepo = hasGit;
-    populateDispatchModelSelect();
+    if (typeof isDispatchDrawerOpen === 'function' ? isDispatchDrawerOpen() : false) {
+      populateDispatchModelSelect({ onlyIfChanged: true });
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect();
+      }
+    } else if (typeof dispatchModelSelectDirty !== 'undefined') {
+      dispatchModelSelectDirty = true;
+    }
 
     const allThreads = snap.threads || [];
     cachedThreads = allThreads;
@@ -9800,14 +14927,7 @@
     const idle = active.filter((x) => x.bucket === 'idle');
     const wtThreads = active.filter((x) => x.worktreePath);
 
-    // Header title & Underline tab counts/badges
-    const panelTitleEl = document.getElementById('panel-title');
-    panelTitleEl.textContent = headerMeta.panelTitle;
-    panelTitleEl.title = headerMeta.panelTooltip;
-    document.getElementById('badge-waiting').textContent =
-      waiting.length > 0 ? String(waiting.length) : '';
-    document.getElementById('cnt-threads').textContent =
-      active.length > 0 ? String(active.length) : '';
+    // Header title, tab counts/badges & Card A Goal Summary Card (independent render signature)
     const topicCount = Number.isFinite(Number(snap?.memory?.topicsCount))
       ? Number(snap.memory.topicsCount)
       : Array.isArray(snap?.memory?.topics)
@@ -9816,40 +14936,71 @@
           ? memorySnapshot.topics.length
           : 0;
     const libraryBadgeCount = wtThreads.length + topicCount;
-    document.getElementById('cnt-library').textContent =
-      libraryBadgeCount > 0 ? String(libraryBadgeCount) : '';
-    document.getElementById('cnt-archived').textContent =
-      archivedCount > 0 ? String(archivedCount) : '';
-
-    // Card A: Project / Coordinator Goal Summary Card
-    document.getElementById('goal-kicker-text').textContent = hasCoord
-      ? t.kickerCoord
-      : t.kickerProject;
-    const goalTitleEl = document.getElementById('goal-title');
-    goalTitleEl.textContent = headerMeta.goalTitle;
-    goalTitleEl.title = headerMeta.goalTooltip;
-    const goalSubEl = document.getElementById('goal-sub');
-    if (goalSubEl) {
-      const goalSummary =
-        typeof renderGoalSummary === 'function'
-          ? renderGoalSummary(waiting.length, working.length, idle.length)
-          : { html: '', text: '', isEmpty: true };
-      goalSubEl.classList.toggle('is-empty', goalSummary.isEmpty);
-      goalSubEl.innerHTML = goalSummary.html;
-      if (typeof goalSubEl.setAttribute === 'function') {
-        goalSubEl.setAttribute('aria-label', goalSummary.text);
-      }
-    }
-
-    const sortBtn = document.getElementById('btn-sort');
-    sortBtn.hidden = active.length < 2;
-    document.getElementById('lbl-sort').textContent =
-      sortMode === 'priority' ? t.sortPriority : t.sortRecent;
-
-    // Other-running count pill in inline chat header
     const otherRunning = working.filter((x) => x.threadId !== openThreadId).length;
-    const badgeEl = document.getElementById('other-running-badge');
-    if (badgeEl) badgeEl.textContent = otherRunning > 0 ? `${otherRunning}` : '';
+    const nextHeaderKey = JSON.stringify([
+      curLocale,
+      snapScopeKey,
+      hasCoord,
+      headerMeta.panelTitle,
+      headerMeta.panelTooltip,
+      headerMeta.goalTitle,
+      headerMeta.goalTooltip,
+      waiting.length,
+      working.length,
+      idle.length,
+      active.length,
+      libraryBadgeCount,
+      archivedCount,
+      sortMode,
+      otherRunning,
+    ]);
+    const goalSubEl = document.getElementById('goal-sub');
+    const hasHeaderCache = typeof lastBoardHeaderKey !== 'undefined';
+    const shouldRenderHeader =
+      !hasHeaderCache ||
+      lastBoardHeaderKey !== nextHeaderKey ||
+      !goalSubEl ||
+      !goalSubEl.innerHTML;
+    if (shouldRenderHeader) {
+      if (hasHeaderCache) lastBoardHeaderKey = nextHeaderKey;
+      const panelTitleEl = document.getElementById('panel-title');
+      panelTitleEl.textContent = headerMeta.panelTitle;
+      panelTitleEl.title = headerMeta.panelTooltip;
+      document.getElementById('badge-waiting').textContent =
+        waiting.length > 0 ? String(waiting.length) : '';
+      document.getElementById('cnt-threads').textContent =
+        active.length > 0 ? String(active.length) : '';
+      document.getElementById('cnt-library').textContent =
+        libraryBadgeCount > 0 ? String(libraryBadgeCount) : '';
+      document.getElementById('cnt-archived').textContent =
+        archivedCount > 0 ? String(archivedCount) : '';
+
+      document.getElementById('goal-kicker-text').textContent = hasCoord
+        ? t.kickerCoord
+        : t.kickerProject;
+      const goalTitleEl = document.getElementById('goal-title');
+      goalTitleEl.textContent = headerMeta.goalTitle;
+      goalTitleEl.title = headerMeta.goalTooltip;
+      if (goalSubEl) {
+        const goalSummary =
+          typeof renderGoalSummary === 'function'
+            ? renderGoalSummary(waiting.length, working.length, idle.length)
+            : { html: '', text: '', isEmpty: true };
+        goalSubEl.classList.toggle('is-empty', goalSummary.isEmpty);
+        goalSubEl.innerHTML = goalSummary.html;
+        if (typeof goalSubEl.setAttribute === 'function') {
+          goalSubEl.setAttribute('aria-label', goalSummary.text);
+        }
+      }
+
+      const sortBtn = document.getElementById('btn-sort');
+      sortBtn.hidden = active.length < 2;
+      document.getElementById('lbl-sort').textContent =
+        sortMode === 'priority' ? t.sortPriority : t.sortRecent;
+
+      const badgeEl = document.getElementById('other-running-badge');
+      if (badgeEl) badgeEl.textContent = otherRunning > 0 ? `${otherRunning}` : '';
+    }
 
     // 0. Pinned Pending Decisions panel (above Running section; zero footprint when empty)
     const decisions = Array.isArray(snap.decisions) ? snap.decisions : [];
@@ -9858,26 +15009,306 @@
     );
     renderDecisionsPanel(decisions);
 
-    // 1. Threads Pane (Card B Running + Card C Compact Progress + Section D Swarm .o2-th Cards)
+    // 1. Threads Pane (independent signature; skip rebuilding while viewing Archived/Library)
+    const activeBoardTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
     const cardsEl = document.getElementById('threads-cards');
-    if (!active.length) {
-      cardsEl.innerHTML = `
-        <div class="empty">
-          <div class="empty-title">${esc(t.emptyThreadsTitle)}</div>
-          <p class="empty-body">${esc(t.emptyThreadsBody)}</p>
-        </div>
-      `;
-    } else {
-      cardsEl.innerHTML = [
-        renderRunningCard(working),
-        renderTasksCard(waiting, idle, working.length, active.length),
-        renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
-      ].join('');
-      bindOverviewEvents(cardsEl);
+    const hostConvIdForCards = typeof getHostConvId === 'function' ? getHostConvId() : '';
+    const manualPopForCards = typeof manualPopoutConvId !== 'undefined' ? manualPopoutConvId : '';
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const activeTasksList =
+      coordTasksCap && typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(snap)
+        : [];
+    const hasActiveTasks = activeTasksList.length > 0;
+    const activeGroupMode =
+      coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
+        ? resolveBoardGroupMode(snap)
+        : 'flat';
+    const nextCardsKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: snapScopeKey,
+      sortMode,
+      hostConvId: hostConvIdForCards,
+      manualPopoutConvId: manualPopForCards,
+      hasCoord,
+      coordTasksCap,
+      boardGroupMode: activeGroupMode,
+      tasksDigest: String(snap?.tasksDigest || ''),
+      archivedTasksCount: Number(snap?.archivedTasksCount) || 0,
+      collapsedTaskIds: typeof collapsedTaskIds !== 'undefined' ? [...collapsedTaskIds].sort() : [],
+      expandedArchivedTaskThreadIds:
+        typeof expandedArchivedTaskThreadIds !== 'undefined'
+          ? [...expandedArchivedTaskThreadIds].sort()
+          : [],
+      ungroupedTasksCollapsed: Boolean(
+        typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
+      ),
+      taskBusyKeys: typeof taskBusyKeys !== 'undefined' ? [...taskBusyKeys].sort() : [],
+      taskDetailsSig:
+        typeof buildCoordTaskDetailsSig === 'function' ? buildCoordTaskDetailsSig() : '',
+      tasks: activeTasksList.map((tk) => [
+        tk.taskKey,
+        tk.localId || tk.id || '',
+        tk.title || '',
+        tk.status || '',
+        tk.issueRef || '',
+        tk.summary || '',
+        tk.counts?.active || 0,
+        tk.counts?.archived || 0,
+        tk.counts?.total || 0,
+        tk.updatedAt || '',
+      ]),
+      batchCap:
+        typeof supportsBatchArchiveWorktrees === 'function' && supportsBatchArchiveWorktrees(),
+      wdCap: typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol'),
+      wdSnoozeMin: Number(snap?.watchdog?.defaultSnoozeMin) || 30,
+      decIds: [...decisionThreadIds].sort(),
+      openStates: active.map((x) =>
+        typeof threadOpenState !== 'undefined' && threadOpenState.has(x.threadId)
+          ? threadOpenState.get(x.threadId)
+          : x.bucket === 'working' || x.bucket === 'waiting',
+      ),
+      active: active.map((x) => [
+        x.threadId,
+        x.localId || '',
+        x.projectSeq || 0,
+        x.title || '',
+        x.bucket || '',
+        x.waitingReason || '',
+        x.activeTool || '',
+        x.activeToolObj?.category || '',
+        x.activeToolObj?.target || '',
+        x.stepsProgress?.done || 0,
+        x.stepsProgress?.total || 0,
+        Array.isArray(x.stepsList) ? x.stepsList.map((s) => `${s.status}:${s.title}`) : null,
+        x.toolStepCount || 0,
+        x.updatedAt || '',
+        x.createdAt || '',
+        x.branch || '',
+        x.worktreePath || '',
+        x.pushedToCoordinatorAt || '',
+        x.notifiedCoordinatorAt || '',
+        x.modelDisplayName || x.resolvedModel || x.model || '',
+        x.usage?.totalTokens || 0,
+        x.usage?.contextTokens || 0,
+        x.usage?.compactPercent ?? '',
+        x.usage?.compactCount || 0,
+        x.duration?.totalMs ?? '',
+        x.duration?.completedMs ?? '',
+        x.duration?.activeRunStartedAt || '',
+        x.duration?.turns || 0,
+        x.git?.aheadCount || 0,
+        x.git?.dirtyCount || 0,
+        Boolean(x.git?.merged),
+        x.git?.mergeMethod || '',
+        x.watchdog?.stalled ? 1 : 0,
+        x.watchdog?.stalledDurationMs || 0,
+        x.watchdog?.pendingDelivery ? 1 : 0,
+        x.watchdog?.snoozed ? 1 : 0,
+        x.watchdog?.snoozedUntil || '',
+        Boolean(x.codex?.abnormalExit),
+        x.codex?.lastError || '',
+        Boolean(x.canceledAt),
+        x.taskId || '',
+        x.taskLocalId || '',
+      ]),
+    });
+    const nextOverviewTopKey = JSON.stringify({
+      locale: curLocale,
+      scopeKey: snapScopeKey,
+      sortMode,
+      hostConvId: hostConvIdForCards,
+      manualPopoutConvId: manualPopForCards,
+      active: active.map((x) => [
+        x.threadId,
+        x.localId || '',
+        x.displayId || '',
+        x.projectSeq || 0,
+        x.title || '',
+        x.displayTitle || '',
+        x.bucket || '',
+        x.waitingReason || '',
+        x.engine || '',
+        x.conversationId || '',
+        Boolean(x.engineCapabilities?.openInMain),
+        x.activeTool || '',
+        x.activeToolObj?.category || '',
+        x.activeToolObj?.target || '',
+        x.stepsProgress?.done || 0,
+        x.stepsProgress?.total || 0,
+        x.toolStepCount || 0,
+        x.branch || '',
+        x.worktreePath || '',
+        x.pushedToCoordinatorAt || '',
+        x.notifiedCoordinatorAt || '',
+        x.git?.aheadCount || 0,
+        x.git?.dirtyCount || 0,
+        Boolean(x.git?.merged),
+        x.git?.mergeMethod || '',
+        Boolean(x.codex?.abnormalExit),
+        x.codex?.lastError || '',
+        Boolean(x.canceledAt),
+        x.updatedAt || '',
+        x.createdAt || '',
+      ]),
+    });
+    const hasCardsCache = typeof lastThreadsCardsRenderKey !== 'undefined';
+    const hasOverviewTopCache = typeof lastOverviewTopRenderKey !== 'undefined';
+    const isThreadsSecCollapsed =
+      typeof threadsSectionCollapsed !== 'undefined' && Boolean(threadsSectionCollapsed);
+    const hasRenderedThreadsList =
+      typeof threadsCardsRenderedExpanded !== 'undefined'
+        ? Boolean(threadsCardsRenderedExpanded)
+        : true;
+    const topEl =
+      cardsEl && typeof cardsEl.querySelector === 'function'
+        ? cardsEl.querySelector('#o2-overview-top')
+        : null;
+    const secEl =
+      cardsEl && typeof cardsEl.querySelector === 'function'
+        ? cardsEl.querySelector('#o2-threads-section')
+        : null;
+    const listEl =
+      secEl && typeof secEl.querySelector === 'function'
+        ? secEl.querySelector('#o2-threads-list')
+        : cardsEl && typeof cardsEl.querySelector === 'function'
+          ? cardsEl.querySelector('#o2-threads-list')
+          : null;
+    const prevHasViewSeg = Boolean(secEl?.querySelector?.('#coord-tasks-view-seg'));
+    const prevHasRightHdr = Boolean(secEl?.querySelector?.('.pt-ctask-hdr-right'));
+    if (
+      typeof archivedTasksListLoaded !== 'undefined' &&
+      archivedTasksListLoaded &&
+      (archivedTasksListScopeKey !== snapScopeKey ||
+        archivedTasksListDigest !==
+          (typeof getArchivedTasksSourceStamp === 'function'
+            ? getArchivedTasksSourceStamp(snap)
+            : String(snap?.tasksDigest || '')))
+    ) {
+      archivedTasksListLoaded = false;
+    }
+    if (
+      typeof archivedTasksListError !== 'undefined' &&
+      archivedTasksListError &&
+      (archivedTasksListErrorScope !== snapScopeKey ||
+        archivedTasksListErrorStamp !==
+          (typeof getArchivedTasksSourceStamp === 'function'
+            ? getArchivedTasksSourceStamp(snap)
+            : String(snap?.tasksDigest || '')))
+    ) {
+      archivedTasksListError = '';
+      archivedTasksListErrorScope = '';
+      archivedTasksListErrorStamp = '';
+    }
+    if (activeBoardTab === 'threads') {
+      if (
+        active.length > 0 &&
+        topEl &&
+        secEl &&
+        listEl &&
+        hasCardsCache &&
+        lastThreadsCardsRenderKey &&
+        prevHasRightHdr === coordTasksCap &&
+        (!coordTasksCap || prevHasViewSeg === hasActiveTasks)
+      ) {
+        if (!hasOverviewTopCache || lastOverviewTopRenderKey !== nextOverviewTopKey || !topEl.innerHTML) {
+          if (hasOverviewTopCache) lastOverviewTopRenderKey = nextOverviewTopKey;
+          topEl.innerHTML = [
+            renderRunningCard(working),
+            renderTasksCard(waiting, idle, working.length, active.length),
+          ].join('');
+        }
+        if (isThreadsSecCollapsed) {
+          if (lastThreadsCardsRenderKey !== nextCardsKey) {
+            if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
+            if (typeof syncO2ThreadsHeaderInPlace === 'function') {
+              syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap);
+            }
+          }
+        } else {
+          const shouldUpdateThreadsList =
+            lastThreadsCardsRenderKey !== nextCardsKey ||
+            !hasRenderedThreadsList ||
+            (typeof threadsCardsDirty !== 'undefined' && Boolean(threadsCardsDirty));
+          if (shouldUpdateThreadsList) {
+            lastThreadsCardsRenderKey = nextCardsKey;
+            if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = false;
+            if (typeof threadsCardsRenderedExpanded !== 'undefined') {
+              threadsCardsRenderedExpanded = true;
+            }
+            if (typeof syncO2ThreadsHeaderInPlace === 'function') {
+              syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap);
+            }
+            secEl.classList?.toggle?.('collapsed', false);
+            listEl.hidden = false;
+            listEl.innerHTML = renderO2ThreadsSection(
+              waiting,
+              working,
+              idle,
+              active,
+              decisionThreadIds,
+              { snap, cardsOnly: true },
+            );
+          }
+        }
+      } else {
+        const shouldRenderCards =
+          !hasCardsCache ||
+          lastThreadsCardsRenderKey !== nextCardsKey ||
+          !cardsEl.innerHTML ||
+          (!isThreadsSecCollapsed && !hasRenderedThreadsList) ||
+          (!isThreadsSecCollapsed &&
+            typeof threadsCardsDirty !== 'undefined' &&
+            Boolean(threadsCardsDirty));
+        if (shouldRenderCards) {
+          if (hasCardsCache) lastThreadsCardsRenderKey = nextCardsKey;
+          if (hasOverviewTopCache) lastOverviewTopRenderKey = nextOverviewTopKey;
+          if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = false;
+          if (typeof threadsCardsRenderedExpanded !== 'undefined') {
+            threadsCardsRenderedExpanded = !isThreadsSecCollapsed && (active.length > 0 || hasActiveTasks);
+          }
+          if (!active.length && !hasActiveTasks) {
+            const emptyTaskBarHtml = coordTasksCap
+              ? `<div class="pt-ctask-empty-bar"><button type="button" id="coord-tasks-btn-new" class="pt-ctask-new-btn" data-action="coord-task-create" title="${esc(t.coordTasksNewTip)}">${esc(t.coordTasksNewBtn)}</button></div>`
+              : '';
+            cardsEl.innerHTML = `
+              <div class="empty">
+                <div class="empty-title">${esc(t.emptyThreadsTitle)}</div>
+                <p class="empty-body">${esc(t.emptyThreadsBody)}</p>
+                ${emptyTaskBarHtml}
+              </div>
+            `;
+            if (coordTasksCap) bindOverviewEvents(cardsEl);
+          } else {
+            cardsEl.innerHTML = [
+              active.length > 0
+                ? `<div id="o2-overview-top" class="o2-overview-top">${renderRunningCard(working)}${renderTasksCard(waiting, idle, working.length, active.length)}</div>`
+                : '',
+              renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
+            ]
+              .filter(Boolean)
+              .join('');
+            bindOverviewEvents(cardsEl);
+          }
+        }
+      }
+      if (
+        coordTasksCap &&
+        hasActiveTasks &&
+        !isThreadsSecCollapsed &&
+        typeof scheduleExpandedTaskDetailsRefresh === 'function'
+      ) {
+        scheduleExpandedTaskDetailsRefresh(
+          activeTasksList.map((tk) => tk.taskKey),
+          snap,
+        );
+      }
+    } else if (typeof threadsCardsDirty !== 'undefined' && nextCardsKey !== lastThreadsCardsRenderKey) {
+      threadsCardsDirty = true;
     }
 
-    // 2. Archived Pane: only rebuild DOM when the Archived tab is active (never rebuild on 30s timeBucket ticks!)
-    const activeBoardTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
+    // 2. Archived Pane: only rebuild DOM when the Archived tab is active (never rebuild on 30s ticks!)
     if (activeBoardTab === 'archived' && typeof renderArchivedPane === 'function') {
       renderArchivedPane(archived, archivedCount, snap);
     }
@@ -9912,15 +15343,7 @@
         wtEl.innerHTML = `<div class="empty">${esc(t.emptyWt)}</div>`;
       } else {
         wtEl.innerHTML = `<div class="wt-grid">${wtThreads.map(renderWorktreeCard).join('')}</div>`;
-        wtEl.querySelectorAll('button[data-action="copy-wt"]').forEach((btn) => {
-          btn.addEventListener('click', () => copyText(btn.dataset.wt, L().copiedPath));
-        });
-        wtEl.querySelectorAll('button[data-action="popout"]').forEach((btn) => {
-          btn.addEventListener('click', () => popoutThreadToMain(btn.dataset.id));
-        });
-        wtEl.querySelectorAll('button[data-action="open-wt"]').forEach((btn) => {
-          btn.addEventListener('click', () => openThreadDrawer(btn.dataset.id));
-        });
+        bindOverviewEvents(wtEl);
       }
     }
     if (typeof memorySnapshot !== 'undefined' && memorySnapshot && typeof renderMemoryTopicsList === 'function') {
@@ -9928,6 +15351,9 @@
     }
     if (typeof renderExternalCodexSection === 'function') {
       renderExternalCodexSection(snap);
+    }
+    if (typeof syncLiveDurationTimer === 'function') {
+      syncLiveDurationTimer(snap);
     }
   }
 
@@ -10614,7 +16040,24 @@
     }
   }
 
-  function populateDispatchModelSelect() {
+  function isDispatchDrawerOpen() {
+    return Boolean(typeof elDrawer !== 'undefined' && elDrawer && elDrawer.classList?.contains?.('open'));
+  }
+
+  function syncDispatchModelSelectForState({ onlyIfChanged = true } = {}) {
+    if (isDispatchDrawerOpen()) {
+      populateDispatchModelSelect({ onlyIfChanged });
+    } else {
+      if (typeof dispatchModelSelectDirty !== 'undefined') {
+        dispatchModelSelectDirty = true;
+      }
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
+      }
+    }
+  }
+
+  function populateDispatchModelSelect(opts = {}) {
     if (!elFModel) {
       syncDispatchModeUi();
       return;
@@ -10624,6 +16067,56 @@
     const sameEngine = (populateDispatchModelSelect._lastEngine || '') === curEngine;
     populateDispatchModelSelect._lastEngine = curEngine;
     const mode = getDispatchThreadMode();
+
+    const wantOnlyIfChanged = Boolean(opts && opts.onlyIfChanged);
+    let nextDispatchKey = '';
+    if (typeof lastDispatchModelSelectKey !== 'undefined') {
+      const prevSelModel =
+        curEngine === 'codex'
+          ? sameEngine && elFModel.options?.length && elFModel.value !== '__follow_global__'
+            ? elFModel.value
+            : '__follow_global__'
+          : sameEngine && elFModel.options?.length
+            ? readDispatchModelValue()
+            : '';
+      const prevSelEffort =
+        curEngine === 'codex' && sameEngine && elFTier && !elFTier.disabled ? elFTier.value : '';
+      nextDispatchKey = JSON.stringify({
+        locale: typeof curLocale !== 'undefined' ? curLocale : 'en',
+        hasGit: typeof lastHasGitRepo !== 'undefined' ? lastHasGitRepo !== false : true,
+        engine: curEngine,
+        mode,
+        prevSelModel,
+        prevSelEffort,
+        codexEff: curEngine === 'codex' ? getCurrentEffectiveSettings()?.codex || null : null,
+        codexModels:
+          curEngine === 'codex' && typeof getCodexCatalogModelsList === 'function'
+            ? getCodexCatalogModelsList().map((m) => `${m.slug}:${m.displayName || ''}`)
+            : null,
+        effLabel:
+          curEngine !== 'codex' ? getEffectiveDefaultDisplayForMode(mode, 'antigravity') : '',
+        inheritLabel: curEngine !== 'codex' ? getSettingsInheritOptionLabel() : '',
+        modelsSig:
+          curEngine !== 'codex' &&
+          typeof selectableModels !== 'undefined' &&
+          Array.isArray(selectableModels)
+            ? selectableModels.map(
+                (m) =>
+                  `${m?.modelOrAlias?.model || m?.model || m?.id || ''}:${m?.label || ''}:${m?.tagTitle || ''}`,
+              )
+            : [],
+      });
+      if (
+        wantOnlyIfChanged &&
+        typeof dispatchModelSelectDirty !== 'undefined' &&
+        !dispatchModelSelectDirty &&
+        lastDispatchModelSelectKey === nextDispatchKey &&
+        elFModel.options?.length > 0
+      ) {
+        syncDispatchModeUi();
+        return;
+      }
+    }
 
     if (curEngine === 'codex') {
       const prevSlug =
@@ -10650,6 +16143,12 @@
       dispatchModelGroups = [];
       syncDispatchCodexEffortSelect(elFModel.value, prevEffort);
       syncDispatchModeUi();
+      if (typeof lastDispatchModelSelectKey !== 'undefined') {
+        lastDispatchModelSelectKey = nextDispatchKey;
+      }
+      if (typeof dispatchModelSelectDirty !== 'undefined') {
+        dispatchModelSelectDirty = false;
+      }
       return;
     }
     const prevVal = sameEngine && elFModel.options.length ? readDispatchModelValue() : '';
@@ -10675,6 +16174,12 @@
       '',
     );
     syncDispatchModeUi();
+    if (typeof lastDispatchModelSelectKey !== 'undefined') {
+      lastDispatchModelSelectKey = nextDispatchKey;
+    }
+    if (typeof dispatchModelSelectDirty !== 'undefined') {
+      dispatchModelSelectDirty = false;
+    }
   }
 
   function buildSettingsSlotGroups(scope, followGlobalLabel = '') {
@@ -11545,7 +17050,11 @@
               data.coordinatorModelDisplayName || data.effective?.coordinatorModelDisplayName || '',
             coordinatorModel: data.coordinatorModel || data.effective?.coordinatorModel || '',
           };
-          populateDispatchModelSelect();
+          if (typeof syncDispatchModelSelectForState === 'function') {
+            syncDispatchModelSelectForState({ onlyIfChanged: true });
+          } else if (typeof populateDispatchModelSelect === 'function') {
+            populateDispatchModelSelect();
+          }
           if (settingsScreenOpen) {
             renderSettingsScreen(syncInputs);
           }
@@ -11579,6 +17088,7 @@
     clearToast({ target: 'board' });
     boardScrollTop = elBoardBody.scrollTop;
     settingsScreenOpen = true;
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     settingsDirtyByUser = false;
     wdDirtyByUser = false;
     codexDirtyByUser = false;
@@ -11596,10 +17106,18 @@
     clearUpdateCardNotice();
     elBoardScreen.hidden = true;
     elThreadScreen.hidden = true;
-    elSettingsScreen.classList.remove('screen-slide');
+    const wasSettingsHidden = Boolean(elSettingsScreen.hidden);
     elSettingsScreen.hidden = false;
-    void elSettingsScreen.offsetWidth;
-    elSettingsScreen.classList.add('screen-slide');
+    if (!wasSettingsHidden) {
+      elSettingsScreen.classList.remove('screen-slide');
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => elSettingsScreen.classList.add('screen-slide'));
+      } else {
+        elSettingsScreen.classList.add('screen-slide');
+      }
+    } else {
+      elSettingsScreen.classList.add('screen-slide');
+    }
 
     renderSettingsScreen(true);
     renderUpdateCard();
@@ -11618,7 +17136,12 @@
     elSettingsScreen.hidden = true;
     elBoardScreen.hidden = false;
     elBoardBody.scrollTop = boardScrollTop;
-    populateDispatchModelSelect();
+    if (typeof syncDispatchModelSelectForState === 'function') {
+      syncDispatchModelSelectForState({ onlyIfChanged: true });
+    } else if (typeof populateDispatchModelSelect === 'function') {
+      populateDispatchModelSelect();
+    }
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     refreshBoard(true);
   }
 
@@ -11722,7 +17245,11 @@
       if (typeof resetSettingsRowDrafts === 'function') {
         resetSettingsRowDrafts(activeScope);
       }
-      populateDispatchModelSelect();
+      if (typeof syncDispatchModelSelectForState === 'function') {
+        syncDispatchModelSelectForState({ onlyIfChanged: true });
+      } else if (typeof populateDispatchModelSelect === 'function') {
+        populateDispatchModelSelect();
+      }
       renderSettingsScreen(true);
       if (res.degraded) {
         loadSettingsData({ syncInputs: false });
@@ -11771,7 +17298,11 @@
         if (Array.isArray(data?.models)) {
           selectableModels = data.models;
           selectableModelsLoadedAt = Date.now();
-          populateDispatchModelSelect();
+          if (typeof syncDispatchModelSelectForState === 'function') {
+            syncDispatchModelSelectForState({ onlyIfChanged: true });
+          } else if (typeof populateDispatchModelSelect === 'function') {
+            populateDispatchModelSelect();
+          }
           if (settingsScreenOpen) renderSettingsScreen(!settingsDirtyByUser);
         }
       } catch {
@@ -12889,6 +18420,12 @@
 
   function bindSubDetailsToggleEvents(container) {
     if (!container || typeof container.querySelectorAll !== 'function') return;
+    if (
+      container.dataset?.streamToggleDelegated === '1' ||
+      container.closest?.('[data-stream-toggle-delegated="1"]')
+    ) {
+      return;
+    }
     container.querySelectorAll('details[data-det-id]').forEach((det) => {
       det.addEventListener('toggle', () => {
         const id = det.dataset.detId;
@@ -12918,12 +18455,14 @@
   function renderThreadItems(items, scrollForceBottom = false, opts = {}) {
     lastRenderedItems = items;
     const t = L();
+    const loc = typeof curLocale !== 'undefined' ? curLocale : 'en';
     const preserveScrollFromBottom = Boolean(opts && opts.preserveScrollFromBottom);
     const wasNearBottom =
       !preserveScrollFromBottom &&
       (scrollForceBottom ||
         elChatStream.scrollHeight - elChatStream.scrollTop - elChatStream.clientHeight < 76);
     const prevScrollTop = elChatStream.scrollTop;
+    const pageSize = typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
 
     if (!items || !items.length) {
       elChatStream.innerHTML = `<div class="empty">${esc(t.emptyChat)}</div>`;
@@ -12936,33 +18475,45 @@
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || Boolean(openThreadObj.hasPendingBgTask)),
     );
 
-    const pageSize = typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
     const visibleLimit =
       typeof threadVisibleCount === 'number' && threadVisibleCount > 0
         ? threadVisibleCount
         : pageSize;
     const startIdx = Math.max(0, items.length - visibleLimit);
     const visibleItems = startIdx > 0 ? items.slice(startIdx) : items;
-    const loadEarlierHtml =
-      startIdx > 0
-        ? `<div class="history-load-more-wrap"><button type="button" id="btn-load-earlier" class="btn-load-earlier" data-action="load-earlier">${esc(
-            typeof t.loadEarlierMessages === 'function'
-              ? t.loadEarlierMessages(startIdx, Math.min(pageSize, startIdx))
-              : `Load earlier (${Math.min(pageSize, startIdx)})`,
-          )}</button></div>`
-        : '';
 
-    const itemsHtml = visibleItems
-      .map((it, vIdx) => {
-        const idx = startIdx + vIdx;
-        if (it.kind === 'task_brief') {
-          const rawTask = it.taskText || '';
-          const isLongBrief = rawTask.length > 260 || rawTask.split('\n').length > 6;
-          const clampCls = isLongBrief && !briefExpanded ? ' clamped' : '';
-          const ctxId = `ctx-${it.id}`;
-          const ctxOpen = openSubDetailIds.has(ctxId) ? ' open' : '';
-          return `
-            <div class="brief-card">
+    const itemSpecs = [];
+    if (startIdx > 0) {
+      const loadLabel =
+        typeof t.loadEarlierMessages === 'function'
+          ? t.loadEarlierMessages(startIdx, Math.min(pageSize, startIdx))
+          : `Load earlier (${Math.min(pageSize, startIdx)})`;
+      itemSpecs.push({
+        key: '__load_earlier__',
+        sig: `${loc}|${startIdx}|${Math.min(pageSize, startIdx)}`,
+        renderHtml: () =>
+          `<div class="history-load-more-wrap"><button type="button" id="btn-load-earlier" class="btn-load-earlier" data-action="load-earlier">${esc(loadLabel)}</button></div>`,
+      });
+    }
+
+    for (let vIdx = 0; vIdx < visibleItems.length; vIdx += 1) {
+      const it = visibleItems[vIdx];
+      if (!it || typeof it !== 'object') continue;
+      const idx = startIdx + vIdx;
+      const rawKeyId = it.id !== undefined && it.id !== null && it.id !== '' ? String(it.id) : String(idx);
+
+      if (it.kind === 'task_brief') {
+        const rawTask = it.taskText || '';
+        const ctxText = it.contextText || '';
+        itemSpecs.push({
+          key: `brief:${rawKeyId}`,
+          sig: `${loc}|${rawTask}|${ctxText}`,
+          renderHtml: () => {
+            const isLongBrief = rawTask.length > 260 || rawTask.split('\n').length > 6;
+            const clampCls = isLongBrief && !briefExpanded ? ' clamped' : '';
+            const ctxId = `ctx-${it.id}`;
+            const ctxOpen = openSubDetailIds.has(ctxId) ? ' open' : '';
+            return `<div class="brief-card">
               <div class="brief-head">
                 <span>${esc(t.briefTitle)}</span>
                 ${
@@ -12975,25 +18526,31 @@
               </div>
               <div id="brief-body" class="msg-assistant brief-body${clampCls}">${renderMarkdown(rawTask)}</div>
               ${
-                it.contextText
+                ctxText
                   ? `<details class="brief-ctx" data-det-id="${esc(ctxId)}"${ctxOpen}>
                       <summary>${ICONS.chevronRight} <span>${esc(t.briefCtx)}</span></summary>
-                      <pre>${esc(it.contextText)}</pre>
+                      <pre>${esc(ctxText)}</pre>
                     </details>`
                   : ''
               }
-            </div>
-          `;
-        }
+            </div>`;
+          },
+        });
+        continue;
+      }
 
-        if (it.kind === 'user') {
-          const txt = it.text || '';
-          const lineCount = txt.split('\n').length;
-          const isLongUser = lineCount > 20 || txt.length > 1000;
-          const isExpanded = expandedUserMsgIds.has(it.id);
-          const clampCls = isLongUser && !isExpanded ? ' clamped' : '';
-          return `
-            <div class="user-wrap">
+      if (it.kind === 'user') {
+        const txt = it.text || '';
+        const pendingFlag = Boolean(it.pending);
+        itemSpecs.push({
+          key: `user:${rawKeyId}`,
+          sig: `${loc}|${pendingFlag ? '1' : '0'}|${txt}`,
+          renderHtml: () => {
+            const lineCount = txt.split('\n').length;
+            const isLongUser = lineCount > 20 || txt.length > 1000;
+            const isExpanded = expandedUserMsgIds.has(it.id);
+            const clampCls = isLongUser && !isExpanded ? ' clamped' : '';
+            return `<div class="user-wrap">
               <div class="msg-user${clampCls}" data-uid="${esc(it.id)}">${esc(txt)}</div>
               ${
                 isLongUser
@@ -13002,208 +18559,427 @@
                     )}</button>`
                   : ''
               }
-              ${it.pending ? `<div class="msg-pending">${esc(t.pendingSend)}</div>` : ''}
-            </div>
-          `;
-        }
+              ${pendingFlag ? `<div class="msg-pending">${esc(t.pendingSend)}</div>` : ''}
+            </div>`;
+          },
+        });
+        continue;
+      }
 
-        if (it.kind === 'task_result') {
-          const rawTitle = String(it.title || '').trim();
-          const rawOutput = String(it.output || '').trim();
-          if (!rawTitle && !rawOutput) return '';
-          const bannerTitle = rawTitle || t.taskResultFallbackTitle;
-          const detId = `banner-${it.id}`;
-          const isOpen = openSubDetailIds.has(detId) ? ' open' : '';
-          return `
-            <details class="task-banner" data-det-id="${esc(detId)}"${isOpen}>
+      if (it.kind === 'task_result') {
+        const rawTitle = String(it.title || '').trim();
+        const rawOutput = String(it.output || '').trim();
+        if (!rawTitle && !rawOutput) continue;
+        itemSpecs.push({
+          key: `tres:${rawKeyId}`,
+          sig: `${loc}|${rawTitle}|${it.output || ''}`,
+          renderHtml: () => {
+            const bannerTitle = rawTitle || t.taskResultFallbackTitle;
+            const detId = `banner-${it.id}`;
+            const isOpen = openSubDetailIds.has(detId) ? ' open' : '';
+            return `<details class="task-banner" data-det-id="${esc(detId)}"${isOpen}>
               <summary>
                 <span>${esc(bannerTitle)}</span>
                 <span class="trace-chev">${ICONS.chevronRight}</span>
               </summary>
               ${rawOutput ? `<pre>${esc(it.output)}</pre>` : ''}
-            </details>
-          `;
-        }
+            </details>`;
+          },
+        });
+        continue;
+      }
 
-        if (it.kind === 'steps_card') {
-          const steps = Array.isArray(it.steps) ? it.steps : [];
-          if (!steps.length) return '';
-          const rowsHtml = steps
-            .map((s) => {
-              const st = String(s.status || 'pending');
-              let rowCls = 'pending';
-              let icoHtml = '<span class="step-ico pending" aria-hidden="true"></span>';
-              if (st === 'in_progress' || st === 'active') {
-                rowCls = 'active';
-                icoHtml = '<span class="step-ico active" aria-hidden="true">⠿</span>';
-              } else if (st === 'done') {
-                rowCls = 'done';
-                icoHtml = '<span class="step-ico done" aria-hidden="true">✓</span>';
-              } else if (st === 'failed') {
-                rowCls = 'failed';
-                icoHtml = '<span class="step-ico failed" aria-hidden="true">!</span>';
-              } else if (st === 'skipped') {
-                rowCls = 'skipped';
-                icoHtml = '<span class="step-ico skipped" aria-hidden="true">–</span>';
+      if (it.kind === 'steps_card') {
+        const steps = Array.isArray(it.steps) ? it.steps : [];
+        if (!steps.length) continue;
+        const stepsSig = JSON.stringify(steps);
+        itemSpecs.push({
+          key: `steps:${rawKeyId}`,
+          sig: `${loc}|${stepsSig}`,
+          renderHtml: () => {
+            const rowsHtml = steps
+              .map((s) => {
+                const st = String(s.status || 'pending');
+                let rowCls = 'pending';
+                let icoHtml = '<span class="step-ico pending" aria-hidden="true"></span>';
+                if (st === 'in_progress' || st === 'active') {
+                  rowCls = 'active';
+                  icoHtml = '<span class="step-ico active" aria-hidden="true">⠿</span>';
+                } else if (st === 'done') {
+                  rowCls = 'done';
+                  icoHtml = '<span class="step-ico done" aria-hidden="true">✓</span>';
+                } else if (st === 'failed') {
+                  rowCls = 'failed';
+                  icoHtml = '<span class="step-ico failed" aria-hidden="true">!</span>';
+                } else if (st === 'skipped') {
+                  rowCls = 'skipped';
+                  icoHtml = '<span class="step-ico skipped" aria-hidden="true">–</span>';
+                }
+                return `<div class="steps-row ${rowCls}">${icoHtml}<span>${esc(s.title)}</span></div>`;
+              })
+              .join('');
+            return `<div class="steps-card">${rowsHtml}</div>`;
+          },
+        });
+        continue;
+      }
+
+      if (it.kind === 'trace') {
+        const isLiveTail = isThreadRunning && idx === items.length - 1;
+        const baseDur = Math.max(1, Number(it.durationSec) || 1);
+        const lastCall =
+          Array.isArray(it.calls) && it.calls.length > 0 ? it.calls[it.calls.length - 1] : null;
+        const lastEntry =
+          Array.isArray(it.entries) && it.entries.length > 0
+            ? it.entries[it.entries.length - 1]
+            : null;
+        const summarizeTraceTailItem = (item) =>
+          item
+            ? `${item.running ? 1 : 0}:${item.done ? 1 : 0}:${item.exitCode ?? ''}:${(item.outputPreview || '').length}:${(item.diffPreview || '').length}:${(item.text || '').length}`
+            : '';
+        const traceSig = isLiveTail
+          ? `${loc}|live|${baseDur}|${it.startedAt || ''}|${JSON.stringify([
+              it.activeHeader || '',
+              it.lastFocus || '',
+              it.calls || null,
+              it.entries || null,
+            ])}`
+          : `${loc}|hist|${baseDur}|${it.calls?.length || 0}|${it.entries?.length || 0}|${summarizeTraceTailItem(lastCall)}|${summarizeTraceTailItem(lastEntry)}`;
+        itemSpecs.push({
+          key: `trace:${rawKeyId}`,
+          sig: traceSig,
+          renderHtml: () => {
+            const shouldOpen = isLiveTail
+              ? !closedLiveTraceIds.has(it.id)
+              : openTraceIds.has(it.id);
+
+            let durSec = baseDur;
+            if (isLiveTail && it.startedAt) {
+              const elapsed = Math.round((Date.now() - Date.parse(it.startedAt)) / 1000);
+              if (Number.isFinite(elapsed) && elapsed > durSec) {
+                durSec = Math.min(86400, elapsed);
               }
-              return `<div class="steps-row ${rowCls}">${icoHtml}<span>${esc(s.title)}</span></div>`;
-            })
-            .join('');
-          return `<div class="steps-card">${rowsHtml}</div>`;
-        }
-
-        if (it.kind === 'trace') {
-          const isLiveTail = isThreadRunning && idx === items.length - 1;
-          const shouldOpen = isLiveTail
-            ? !closedLiveTraceIds.has(it.id)
-            : openTraceIds.has(it.id);
-
-          let durSec = Math.max(1, Number(it.durationSec) || 1);
-          if (isLiveTail && it.startedAt) {
-            const elapsed = Math.round((Date.now() - Date.parse(it.startedAt)) / 1000);
-            if (Number.isFinite(elapsed) && elapsed > durSec) {
-              durSec = Math.min(86400, elapsed);
             }
-          }
 
-          let liveHeaderText = '';
-          if (isLiveTail) {
-            const toolEntries =
-              Array.isArray(it.calls) && it.calls.length > 0
-                ? it.calls
-                : Array.isArray(it.entries)
-                  ? it.entries.filter((e) => e && e.kind === 'tool')
-                  : [];
-            const hasRunningTool = toolEntries.some((e) => Boolean(e && e.running));
-            const allToolsDone =
-              toolEntries.length > 0 &&
-              !hasRunningTool &&
-              toolEntries.every((e) => Boolean(e && e.done));
-            liveHeaderText = allToolsDone
-              ? localizeActiveTraceHeader(it.lastFocus) || t.thinkingLive
-              : localizeActiveTraceHeader(it.activeHeader) ||
-                localizeActiveTraceHeader(it.lastFocus) ||
-                t.thinkingLive;
-          }
+            let liveHeaderText = '';
+            if (isLiveTail) {
+              const toolEntries =
+                Array.isArray(it.calls) && it.calls.length > 0
+                  ? it.calls
+                  : Array.isArray(it.entries)
+                    ? it.entries.filter((e) => e && e.kind === 'tool')
+                    : [];
+              const hasRunningTool = toolEntries.some((e) => Boolean(e && e.running));
+              const allToolsDone =
+                toolEntries.length > 0 &&
+                !hasRunningTool &&
+                toolEntries.every((e) => Boolean(e && e.done));
+              liveHeaderText = allToolsDone
+                ? localizeActiveTraceHeader(it.lastFocus) || t.thinkingLive
+                : localizeActiveTraceHeader(it.activeHeader) ||
+                  localizeActiveTraceHeader(it.lastFocus) ||
+                  t.thinkingLive;
+            }
 
-          const summaryInner = isLiveTail
-            ? `<span class="animate-shimmer-text">${esc(liveHeaderText)}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`
-            : `<span>${esc(t.workedFor(fmtWorkedDuration(durSec)))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`;
+            const summaryInner = isLiveTail
+              ? `<span class="animate-shimmer-text">${esc(liveHeaderText)}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`
+              : `<span>${esc(t.workedFor(fmtWorkedDuration(durSec)))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`;
 
-          return `
-            <details class="trace-box${isLiveTail ? ' live-open' : ''}" data-trace-id="${esc(it.id)}" data-live-tail="${isLiveTail ? '1' : '0'}"${shouldOpen ? ' open' : ''}>
+            return `<details class="trace-box${isLiveTail ? ' live-open' : ''}" data-trace-id="${esc(it.id)}" data-live-tail="${isLiveTail ? '1' : '0'}"${shouldOpen ? ' open' : ''}>
               <summary>${summaryInner}</summary>
               <div class="trace-body" data-trace-hydrated="${shouldOpen ? '1' : '0'}">${
                 shouldOpen ? renderTraceEntriesHtml(it) : ''
               }</div>
-            </details>
-          `;
-        }
+            </details>`;
+          },
+        });
+        continue;
+      }
 
-        if (it.kind === 'assistant') {
-          if (it.isProgress) {
-            return `<div class="msg-progress">${renderInlineMd(it.text)}</div>`;
-          }
-          const showFoot = Boolean(it.showFooter);
-          const turnAgo = showFoot ? relTimeAgo(it.createdAt) : '';
-          const footHtml = showFoot
-            ? `<div class="msg-foot">
+      if (it.kind === 'assistant') {
+        if (it.isProgress) {
+          const progTxt = it.text || '';
+          itemSpecs.push({
+            key: `ast:${rawKeyId}:p`,
+            sig: `${loc}|p|${progTxt}`,
+            renderHtml: () => `<div class="msg-progress">${renderInlineMd(progTxt)}</div>`,
+          });
+          continue;
+        }
+        const showFoot = Boolean(it.showFooter);
+        const turnTs = showFoot ? String(it.createdAt || '').trim() : '';
+        const astText = it.text || '';
+        itemSpecs.push({
+          key: `ast:${rawKeyId}:f`,
+          sig: `${loc}|f|${showFoot ? '1' : '0'}|${turnTs}|${astText}`,
+          renderHtml: () => {
+            const turnAgo = showFoot ? relTimeAgo(it.createdAt) : '';
+            const footHtml = showFoot
+              ? `<div class="msg-foot">
                 <button type="button" class="msg-copy-ico" data-copy-msg="${esc(it.id)}" title="${esc(t.copyBtn)}">${ICONS.copy}</button>
-                ${turnAgo ? `<span class="msg-foot-time">${esc(turnAgo)}</span>` : ''}
+                ${
+                  turnAgo
+                    ? `<span class="msg-foot-time"${turnTs ? ` data-rel-ts="${esc(turnTs)}" data-rel-fmt="ago"` : ''}>${esc(turnAgo)}</span>`
+                    : ''
+                }
               </div>`
-            : '';
-          return `
-            <div class="assistant-wrap">
-              <div class="msg-assistant">${renderMarkdown(it.text)}</div>
+              : '';
+            return `<div class="assistant-wrap">
+              <div class="msg-assistant">${renderMarkdown(astText)}</div>
               ${footHtml}
-            </div>
-          `;
-        }
+            </div>`;
+          },
+        });
+        continue;
+      }
 
-        if (it.kind === 'error') {
-          return `<div class="msg-err">${esc(it.text)}</div>`;
-        }
-        return '';
-      })
-      .join('');
+      if (it.kind === 'error') {
+        const errTxt = it.text || '';
+        itemSpecs.push({
+          key: `err:${rawKeyId}`,
+          sig: `${loc}|${errTxt}`,
+          renderHtml: () => `<div class="msg-err">${esc(errTxt)}</div>`,
+        });
+      }
+    }
 
-    if (!loadEarlierHtml && !itemsHtml.trim()) {
+    if (!itemSpecs.length) {
       elChatStream.innerHTML = `<div class="empty">${esc(t.emptyChat)}</div>`;
       return;
     }
-    elChatStream.innerHTML = loadEarlierHtml + itemsHtml;
 
-    const loadEarlierBtn =
-      typeof elChatStream.querySelector === 'function'
-        ? elChatStream.querySelector('button[data-action="load-earlier"]')
-        : null;
-    if (loadEarlierBtn) {
-      loadEarlierBtn.addEventListener('click', () => {
-        if (!Array.isArray(lastRenderedItems) || !lastRenderedItems.length) return;
-        const prevH = elChatStream.scrollHeight;
-        const prevTop = elChatStream.scrollTop;
-        if (typeof threadVisibleCount === 'number') {
-          threadVisibleCount += pageSize;
+    const triggerLoadEarlier = () => {
+      if (!Array.isArray(lastRenderedItems) || !lastRenderedItems.length) return;
+      const prevH = elChatStream.scrollHeight;
+      const prevTop = elChatStream.scrollTop;
+      if (typeof threadVisibleCount === 'number') {
+        threadVisibleCount += pageSize;
+      }
+      renderThreadItems(lastRenderedItems, false, {
+        preserveScrollFromBottom: true,
+        prevScrollHeight: prevH,
+        prevScrollTop: prevTop,
+      });
+    };
+
+    const toggleBriefCard = (btn) => {
+      briefExpanded = !briefExpanded;
+      const bodyEl = document.getElementById('brief-body');
+      if (bodyEl) bodyEl.classList.toggle('clamped', !briefExpanded);
+      if (btn) btn.textContent = briefExpanded ? L().briefCollapse : L().briefExpand;
+    };
+
+    const toggleUserMessage = (btn) => {
+      const uid = btn?.dataset?.uid;
+      if (!uid) return;
+      const escapedUid =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(uid)
+          : String(uid).replace(/["\\]/g, '\\$&');
+      const box = elChatStream.querySelector(`.msg-user[data-uid="${escapedUid}"]`);
+      if (expandedUserMsgIds.has(uid)) {
+        expandedUserMsgIds.delete(uid);
+        if (box) box.classList.add('clamped');
+        btn.textContent = L().userExpand(btn.dataset.lines);
+      } else {
+        addExpandedUserMsgId(uid);
+        if (box) box.classList.remove('clamped');
+        btn.textContent = L().userCollapse;
+      }
+    };
+
+    const isRealStreamDom = Boolean(
+      typeof elChatStream.nodeType === 'number' &&
+        typeof elChatStream.addEventListener === 'function' &&
+        typeof elChatStream.insertBefore === 'function' &&
+        typeof elChatStream.replaceChildren === 'function' &&
+        typeof document !== 'undefined' &&
+        typeof document.createElement === 'function' &&
+        typeof document.createDocumentFragment === 'function',
+    );
+
+    if (isRealStreamDom) {
+      if (elChatStream.dataset && elChatStream.dataset.streamItemDelegated !== '1') {
+        elChatStream.dataset.streamItemDelegated = '1';
+        elChatStream.addEventListener('click', (e) => {
+          const loadBtn = e.target?.closest?.('button[data-action="load-earlier"]');
+          if (loadBtn) {
+            triggerLoadEarlier();
+            return;
+          }
+          const briefBtn = e.target?.closest?.('#btn-toggle-brief');
+          if (briefBtn) {
+            toggleBriefCard(briefBtn);
+            return;
+          }
+          const userToggleBtn = e.target?.closest?.('.user-toggle');
+          if (userToggleBtn) {
+            toggleUserMessage(userToggleBtn);
+          }
+        });
+      }
+      if (elChatStream.dataset && elChatStream.dataset.streamToggleDelegated !== '1') {
+        elChatStream.dataset.streamToggleDelegated = '1';
+        elChatStream.addEventListener(
+          'toggle',
+          (e) => {
+            const det = e.target;
+            if (!det) return;
+            if (det.classList?.contains?.('trace-box')) {
+              const id = det.dataset?.traceId;
+              if (!id) return;
+              if (det.dataset?.liveTail === '1') {
+                if (det.open) closedLiveTraceIds.delete(id);
+                else closedLiveTraceIds.add(id);
+              } else {
+                if (det.open) openTraceIds.add(id);
+                else openTraceIds.delete(id);
+              }
+              if (det.open) {
+                hydrateTraceBox(det);
+              }
+              return;
+            }
+            const detId = det.dataset?.detId;
+            if (detId) {
+              if (det.open) openSubDetailIds.add(detId);
+              else openSubDetailIds.delete(detId);
+            }
+          },
+          true,
+        );
+      }
+
+      bindStreamInteractiveElements(elChatStream);
+
+      const createSpecNode = (spec) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = spec.renderHtml().trim();
+        const node = tmp.firstElementChild;
+        if (node && node.dataset) {
+          node.dataset.streamKey = spec.key;
+          node.dataset.streamSig = spec.sig;
         }
-        renderThreadItems(lastRenderedItems, false, {
-          preserveScrollFromBottom: true,
-          prevScrollHeight: prevH,
-          prevScrollTop: prevTop,
+        return node;
+      };
+
+      const existingChildren = elChatStream.children ? [...elChatStream.children] : [];
+      let allMatchExactly = existingChildren.length === itemSpecs.length;
+      if (allMatchExactly) {
+        for (let i = 0; i < itemSpecs.length; i += 1) {
+          const ch = existingChildren[i];
+          const sp = itemSpecs[i];
+          if (!ch?.dataset || ch.dataset.streamKey !== sp.key || ch.dataset.streamSig !== sp.sig) {
+            allMatchExactly = false;
+            break;
+          }
+        }
+      }
+
+      if (!allMatchExactly) {
+        const desiredKeys = new Set(itemSpecs.map((s) => s.key));
+        const existingByKey = new Map();
+        for (const ch of existingChildren) {
+          const k = ch?.dataset?.streamKey || '';
+          if (k && desiredKeys.has(k) && !existingByKey.has(k)) {
+            existingByKey.set(k, ch);
+          } else {
+            ch?.remove?.();
+          }
+        }
+
+        let cursor = elChatStream.firstElementChild || null;
+        let pendingFrag = null;
+        const flushFragBefore = (refNode) => {
+          if (!pendingFrag) return;
+          elChatStream.insertBefore(pendingFrag, refNode || null);
+          pendingFrag = null;
+        };
+
+        for (let i = 0; i < itemSpecs.length; i += 1) {
+          const spec = itemSpecs[i];
+          const existingNode = existingByKey.get(spec.key);
+          if (!existingNode) {
+            const freshNode = createSpecNode(spec);
+            if (freshNode) {
+              if (!pendingFrag) pendingFrag = document.createDocumentFragment();
+              pendingFrag.appendChild(freshNode);
+            }
+            continue;
+          }
+
+          flushFragBefore(cursor);
+          let activeNode = existingNode;
+          if (existingNode.dataset?.streamSig !== spec.sig) {
+            const replacedNode = createSpecNode(spec);
+            if (replacedNode) {
+              const wasCursor = cursor === existingNode;
+              const nextSib = wasCursor ? existingNode.nextElementSibling || null : cursor;
+              if (typeof elChatStream.replaceChild === 'function') {
+                elChatStream.replaceChild(replacedNode, existingNode);
+              } else {
+                existingNode.remove?.();
+                elChatStream.insertBefore(replacedNode, nextSib);
+              }
+              activeNode = replacedNode;
+              if (wasCursor) cursor = replacedNode;
+            }
+          }
+
+          if (activeNode === cursor) {
+            cursor = activeNode.nextElementSibling || null;
+          } else {
+            elChatStream.insertBefore(activeNode, cursor || null);
+          }
+        }
+        flushFragBefore(null);
+      }
+    } else {
+      elChatStream.innerHTML = itemSpecs.map((s) => s.renderHtml()).join('');
+
+      const loadEarlierBtn =
+        typeof elChatStream.querySelector === 'function'
+          ? elChatStream.querySelector('button[data-action="load-earlier"]')
+          : null;
+      if (loadEarlierBtn) {
+        loadEarlierBtn.addEventListener('click', triggerLoadEarlier);
+      }
+
+      bindStreamInteractiveElements(elChatStream);
+
+      const briefBtn = document.getElementById('btn-toggle-brief');
+      if (briefBtn) {
+        briefBtn.addEventListener('click', () => {
+          toggleBriefCard(briefBtn);
+        });
+      }
+
+      elChatStream.querySelectorAll('.user-toggle').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          toggleUserMessage(btn);
         });
       });
-    }
 
-    bindStreamInteractiveElements(elChatStream);
-
-    const briefBtn = document.getElementById('btn-toggle-brief');
-    if (briefBtn) {
-      briefBtn.addEventListener('click', () => {
-        briefExpanded = !briefExpanded;
-        const bodyEl = document.getElementById('brief-body');
-        if (bodyEl) bodyEl.classList.toggle('clamped', !briefExpanded);
-        briefBtn.textContent = briefExpanded ? L().briefCollapse : L().briefExpand;
+      elChatStream.querySelectorAll('details.trace-box').forEach((det) => {
+        det.addEventListener('toggle', () => {
+          const id = det.dataset.traceId;
+          if (!id) return;
+          if (det.dataset.liveTail === '1') {
+            if (det.open) closedLiveTraceIds.delete(id);
+            else closedLiveTraceIds.add(id);
+          } else {
+            if (det.open) openTraceIds.add(id);
+            else openTraceIds.delete(id);
+          }
+          if (det.open) {
+            hydrateTraceBox(det);
+          }
+        });
       });
-    }
 
-    elChatStream.querySelectorAll('.user-toggle').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const uid = btn.dataset.uid;
-        const escapedUid =
-          typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-            ? CSS.escape(uid)
-            : String(uid).replace(/["\\]/g, '\\$&');
-        const box = elChatStream.querySelector(`.msg-user[data-uid="${escapedUid}"]`);
-        if (expandedUserMsgIds.has(uid)) {
-          expandedUserMsgIds.delete(uid);
-          if (box) box.classList.add('clamped');
-          btn.textContent = L().userExpand(btn.dataset.lines);
-        } else {
-          addExpandedUserMsgId(uid);
-          if (box) box.classList.remove('clamped');
-          btn.textContent = L().userCollapse;
-        }
-      });
-    });
-
-    elChatStream.querySelectorAll('details.trace-box').forEach((det) => {
-      det.addEventListener('toggle', () => {
-        const id = det.dataset.traceId;
-        if (!id) return;
-        if (det.dataset.liveTail === '1') {
-          if (det.open) closedLiveTraceIds.delete(id);
-          else closedLiveTraceIds.add(id);
-        } else {
-          if (det.open) openTraceIds.add(id);
-          else openTraceIds.delete(id);
-        }
-        if (det.open) {
-          hydrateTraceBox(det);
-        }
-      });
-    });
-
-    if (typeof bindSubDetailsToggleEvents === 'function') {
-      bindSubDetailsToggleEvents(elChatStream);
+      if (typeof bindSubDetailsToggleEvents === 'function') {
+        bindSubDetailsToggleEvents(elChatStream);
+      }
     }
 
     if (preserveScrollFromBottom && Number.isFinite(opts.prevScrollHeight)) {
@@ -13230,6 +19006,9 @@
     if (typeof openExternalCodexSessionId !== 'undefined') {
       openExternalCodexSessionId = '';
       openExternalCodexSessionObj = null;
+    }
+    if (typeof openExternalCodexStamp !== 'undefined') {
+      openExternalCodexStamp = '';
     }
     if (typeof applyExternalReadOnlyUiState === 'function') {
       applyExternalReadOnlyUiState(false);
@@ -13262,6 +19041,9 @@
       cachedThreads.find((x) => x.threadId === threadId) ||
       (typeof cachedArchivedThreads !== 'undefined'
         ? cachedArchivedThreads.find((x) => x.threadId === threadId)
+        : null) ||
+      (typeof findThreadInTaskDetailCaches === 'function'
+        ? findThreadInTaskDetailCaches(threadId)
         : null);
     const wasWaiting = preview && preview.bucket === 'waiting';
     if (wasWaiting) {
@@ -13298,10 +19080,19 @@
     }
 
     elBoardScreen.hidden = true;
-    elThreadScreen.classList.remove('screen-slide');
+    const wasThreadHidden = Boolean(elThreadScreen.hidden);
     elThreadScreen.hidden = false;
-    void elThreadScreen.offsetWidth;
-    elThreadScreen.classList.add('screen-slide');
+    if (!wasThreadHidden) {
+      elThreadScreen.classList.remove('screen-slide');
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => elThreadScreen.classList.add('screen-slide'));
+      } else {
+        elThreadScreen.classList.add('screen-slide');
+      }
+    } else {
+      elThreadScreen.classList.add('screen-slide');
+    }
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
 
     elChatStream.innerHTML = renderSkeletonLoader();
     const previewIsCodex = typeof isCodexThread === 'function' && isCodexThread(preview);
@@ -13360,6 +19151,9 @@
       openExternalCodexSessionId = '';
       openExternalCodexSessionObj = null;
     }
+    if (typeof openExternalCodexStamp !== 'undefined') {
+      openExternalCodexStamp = '';
+    }
     if (typeof applyExternalReadOnlyUiState === 'function') {
       applyExternalReadOnlyUiState(false);
     }
@@ -13384,6 +19178,8 @@
     elThreadScreen.hidden = true;
     elBoardScreen.hidden = false;
     elBoardBody.scrollTop = boardScrollTop;
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
+    if (typeof refreshRelativeTimeElements === 'function') refreshRelativeTimeElements();
     if (refresh !== false) {
       refreshBoard(true);
     }
@@ -13444,6 +19240,7 @@
       if (!data.unchanged && Array.isArray(data.items)) {
         lastThreadStamp = data.stamp || '';
         renderThreadItems(data.items, forceBottom);
+        if (elChatStream) elChatStream._lastRelRefreshAt = Date.now();
       } else if (
         data.unchanged &&
         Array.isArray(lastRenderedItems) &&
@@ -13459,6 +19256,23 @@
           if (Number.isFinite(elapsed) && elapsed > 0) {
             liveDurEl.textContent = fmtWorkedDuration(Math.min(86400, elapsed));
           }
+        }
+        if (
+          typeof refreshRelativeTimeElements === 'function' &&
+          Date.now() - (elChatStream._lastRelRefreshAt || 0) >=
+            (typeof REL_TIME_REFRESH_MIN_MS === 'number' ? REL_TIME_REFRESH_MIN_MS : 15_000)
+        ) {
+          refreshRelativeTimeElements(elChatStream);
+          elChatStream._lastRelRefreshAt = Date.now();
+        }
+      } else if (data.unchanged && Array.isArray(lastRenderedItems)) {
+        if (
+          typeof refreshRelativeTimeElements === 'function' &&
+          Date.now() - (elChatStream._lastRelRefreshAt || 0) >=
+            (typeof REL_TIME_REFRESH_MIN_MS === 'number' ? REL_TIME_REFRESH_MIN_MS : 15_000)
+        ) {
+          refreshRelativeTimeElements(elChatStream);
+          elChatStream._lastRelRefreshAt = Date.now();
         }
       } else if (lastRenderedItems === null) {
         lastThreadStamp = '';
@@ -14867,9 +20681,13 @@
 
   async function refreshBoard(force = false) {
     if (isPanelHidden() && !force) return;
+    const isDetailOpen = Boolean(
+      openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId),
+    );
+    const isSettingsActive = Boolean(typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen);
     if (
       !force &&
-      (openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) &&
+      (isDetailOpen || isSettingsActive) &&
       lastBoardRefreshAt > 0 &&
       Date.now() - lastBoardRefreshAt < BOARD_POLL_WHILE_THREAD_OPEN_MS
     ) {
@@ -14903,7 +20721,13 @@
       inspectServerInfo(data, { fromState: true });
       if (data.error) {
         setLiveStatus(false);
+        if (!lastSnap && typeof renderBoardInitErrorCard === 'function') {
+          renderBoardInitErrorCard(data.message || data.error || '');
+        }
         return;
+      }
+      if (typeof clearBoardInitErrorCard === 'function') {
+        clearBoardInitErrorCard();
       }
       const prevLiveOk = isLiveOk;
       setLiveStatus(true);
@@ -14949,6 +20773,7 @@
         if (scopeChanged) {
           if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
           if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
+          if (typeof resetTasksUiState === 'function') resetTasksUiState();
           expandedCustomDecisionIds.clear();
           decisionCustomDrafts.clear();
           decisionImeComposingIds.clear();
@@ -14962,6 +20787,19 @@
           if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
           if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
           if (typeof lastLibWtRenderKey !== 'undefined') lastLibWtRenderKey = '';
+          if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
+          if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
+          if (typeof threadsCardsRenderedExpanded !== 'undefined') {
+            threadsCardsRenderedExpanded = false;
+          }
+          if (typeof archivedVisibleLimit !== 'undefined') {
+            archivedVisibleLimit = typeof ARCHIVED_PAGE_SIZE === 'number' ? ARCHIVED_PAGE_SIZE : 40;
+          }
+          if (typeof lastRelTimeRefreshAt !== 'undefined') lastRelTimeRefreshAt = 0;
+          if (typeof dispatchModelSelectDirty !== 'undefined') dispatchModelSelectDirty = true;
+          if (typeof lastDispatchModelSelectKey !== 'undefined') lastDispatchModelSelectKey = '';
           memoryActiveView = 'index';
           memoryActiveTopicId = '';
           memoryActiveTopicData = null;
@@ -15093,9 +20931,6 @@
         ? Number(data.archivedCount)
         : (data.threads || []).filter((x) => x && x.archived).length;
       const nextArchivedDigest = String(data.archivedDigest || '');
-      const hasActiveRelTime =
-        Array.isArray(data.threads) && data.threads.some((x) => x && !x.archived);
-      const timeBucket = hasActiveRelTime ? Math.floor(Date.now() / 30000) : 0;
       const key = JSON.stringify({
         locale: curLocale,
         scopeKey: nextScopeKey,
@@ -15109,8 +20944,15 @@
         projectLabel: data.projectLabel || '',
         sortMode,
         archivedFilterMode: typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all',
+        archivedTaskFilter: typeof archivedTaskFilter !== 'undefined' ? archivedTaskFilter : 'all',
+        coordTasksCap:
+          typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks(),
+        boardGroupMode:
+          typeof resolveBoardGroupMode === 'function' ? resolveBoardGroupMode(data) : 'flat',
+        tasksDigest: String(data.tasksDigest || ''),
+        archivedTasksCount: Number(data.archivedTasksCount) || 0,
+        tasks: Array.isArray(data.tasks) ? data.tasks : [],
         decisionsPanelCollapsed,
-        timeBucket,
         archivedCount: nextArchivedCount,
         archivedDigest: nextArchivedDigest,
         coordinator: data.coordinator,
@@ -15136,8 +20978,30 @@
       });
       if (!force && !scopeChanged && !convChanged && key === lastBoardKey) {
         lastSnap = data;
-        if (typeof refreshLiveThreadDurations === 'function') {
-          refreshLiveThreadDurations();
+        if (
+          typeof currentTab !== 'undefined' &&
+          currentTab === 'threads' &&
+          typeof threadsCardsDirty !== 'undefined' &&
+          threadsCardsDirty &&
+          !(typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed)
+        ) {
+          renderBoard(data);
+        } else {
+          if (typeof refreshLiveThreadDurations === 'function') {
+            refreshLiveThreadDurations();
+          }
+          if (typeof syncLiveDurationTimer === 'function') {
+            syncLiveDurationTimer(data);
+          }
+          const relMinMs =
+            typeof REL_TIME_REFRESH_MIN_MS === 'number' ? REL_TIME_REFRESH_MIN_MS : 15_000;
+          if (
+            typeof refreshRelativeTimeElements === 'function' &&
+            Date.now() - (typeof lastRelTimeRefreshAt !== 'undefined' ? lastRelTimeRefreshAt : 0) >=
+              relMinMs
+          ) {
+            refreshRelativeTimeElements(null, Date.now());
+          }
         }
       } else {
         lastBoardKey = key;
@@ -15166,8 +21030,19 @@
           loadArchivedThreads({ scopeKey: nextScopeKey, expectedDigest: nextArchivedDigest });
         }
       }
-    } catch {
+      if (
+        currentTab === 'archived' &&
+        typeof shouldAutoRefreshArchivedTasksSection === 'function' &&
+        shouldAutoRefreshArchivedTasksSection(data) &&
+        typeof loadAllTasksForArchivedScope === 'function'
+      ) {
+        loadAllTasksForArchivedScope({ force: false });
+      }
+    } catch (err) {
       setLiveStatus(false);
+      if (!lastSnap && typeof renderBoardInitErrorCard === 'function') {
+        renderBoardInitErrorCard(err?.message || '');
+      }
     } finally {
       boardRefreshInFlight = false;
       lastBoardRefreshAt = Date.now();
@@ -15255,16 +21130,20 @@
     }
   }
 
-  function setDrawerOpen(open) {
+  function setDrawerOpen(open, { presetTaskId = '' } = {}) {
     elDrawer.classList.toggle('open', open);
     elNewBtn.classList.toggle('active', open);
     document.getElementById('dispatch-msg').textContent = '';
     if (open) {
       if (currentTab !== 'threads') {
-        document.getElementById('tab-threads').click();
+        if (typeof switchBoardTab === 'function') switchBoardTab('threads');
+        else document.getElementById('tab-threads').click();
       }
       dispatchEngineOverride = '';
-      populateDispatchModelSelect();
+      populateDispatchModelSelect({ onlyIfChanged: true });
+      if (typeof syncDispatchTaskSelect === 'function') {
+        syncDispatchTaskSelect({ presetTaskId });
+      }
       loadSelectableModels(false);
       loadSettingsData();
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function') {
@@ -15275,51 +21154,95 @@
   }
 
   // ---------- UI Event Bindings ----------
-  document.querySelectorAll('.nav-tab').forEach((tabBtn) => {
-    tabBtn.addEventListener('click', () => {
-      document.querySelectorAll('.nav-tab').forEach((b) => {
-        b.classList.remove('active');
-        b.setAttribute('aria-selected', 'false');
-      });
-      tabBtn.classList.add('active');
-      tabBtn.setAttribute('aria-selected', 'true');
-      currentTab = tabBtn.dataset.tab;
-      document.getElementById('threads-pane').hidden = currentTab !== 'threads';
-      document.getElementById('library-pane').hidden = currentTab !== 'library';
-      document.getElementById('archived-pane').hidden = currentTab !== 'archived';
-      if (currentTab !== 'threads' && elDrawer.classList.contains('open')) {
-        elDrawer.classList.remove('open');
-        elNewBtn.classList.remove('active');
-      }
-      if (currentTab === 'library') {
-        loadMemory();
-        refreshBoard(true);
-      } else if (currentTab === 'archived') {
+  function switchBoardTab(nextTab) {
+    const targetTab = nextTab === 'library' || nextTab === 'archived' ? nextTab : 'threads';
+    document.querySelectorAll('.nav-tab').forEach((b) => {
+      const isAct = b.dataset?.tab === targetTab;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+    currentTab = targetTab;
+    const threadsPane = document.getElementById('threads-pane');
+    const libraryPane = document.getElementById('library-pane');
+    const archivedPane = document.getElementById('archived-pane');
+    if (threadsPane) threadsPane.hidden = currentTab !== 'threads';
+    if (libraryPane) libraryPane.hidden = currentTab !== 'library';
+    if (archivedPane) archivedPane.hidden = currentTab !== 'archived';
+    if (currentTab !== 'threads' && elDrawer && elDrawer.classList?.contains?.('open')) {
+      elDrawer.classList.remove('open');
+      if (elNewBtn) elNewBtn.classList.remove('active');
+    }
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
+    if (currentTab === 'library') {
+      loadMemory();
+      refreshBoard(true);
+    } else if (currentTab === 'archived') {
+      const snapScopeKey = String(lastSnap?.scopeKey || activeScopeKey || '');
+      const snapDigest = String(lastSnap?.archivedDigest || '');
+      const archLoadedFresh =
+        cachedArchivedLoaded &&
+        cachedArchivedScopeKey === snapScopeKey &&
+        cachedArchivedDigest === snapDigest;
+      if (!supportsCompactStatePayload()) {
         if (lastSnap) {
-          renderBoard(lastSnap);
-        }
-        const snapScopeKey = String(lastSnap?.scopeKey || activeScopeKey || '');
-        const snapDigest = String(lastSnap?.archivedDigest || '');
-        const archLoadedFresh =
-          cachedArchivedLoaded &&
-          cachedArchivedScopeKey === snapScopeKey &&
-          cachedArchivedDigest === snapDigest;
-        if (!archLoadedFresh && snapScopeKey && supportsCompactStatePayload()) {
-          if (Number(lastSnap?.archivedCount) === 0) {
-            cachedArchivedThreads = [];
-            cachedArchivedScopeKey = snapScopeKey;
-            cachedArchivedDigest = snapDigest;
-            cachedArchivedLoaded = true;
-            renderArchivedPane([], 0, lastSnap);
-          } else {
-            loadArchivedThreads({ scopeKey: snapScopeKey, expectedDigest: snapDigest });
+          const inlineArch = (lastSnap.threads || []).filter((x) => x && x.archived);
+          if (typeof renderArchivedPane === 'function') {
+            renderArchivedPane(inlineArch, inlineArch.length, lastSnap);
           }
-        } else if (!supportsCompactStatePayload()) {
+        } else {
           refreshBoard(true);
+        }
+      } else if (archLoadedFresh) {
+        const totalArch = Number.isFinite(Number(lastSnap?.archivedCount))
+          ? Number(lastSnap.archivedCount)
+          : cachedArchivedThreads.length;
+        if (typeof renderArchivedPane === 'function') {
+          renderArchivedPane(cachedArchivedThreads, totalArch, lastSnap);
+        }
+        if (typeof refreshRelativeTimeElements === 'function') {
+          refreshRelativeTimeElements(document.getElementById('archived-list'));
+        }
+      } else if (snapScopeKey) {
+        if (Number(lastSnap?.archivedCount) === 0) {
+          cachedArchivedThreads = [];
+          cachedArchivedScopeKey = snapScopeKey;
+          cachedArchivedDigest = snapDigest;
+          cachedArchivedLoaded = true;
+          renderArchivedPane([], 0, lastSnap);
+        } else {
+          loadArchivedThreads({ scopeKey: snapScopeKey, expectedDigest: snapDigest });
         }
       } else {
         refreshBoard(true);
       }
+      if (typeof syncArchivedTaskFilterSelect === 'function') {
+        syncArchivedTaskFilterSelect(lastSnap);
+      }
+      if (typeof renderArchivedTasksSection === 'function') {
+        renderArchivedTasksSection(lastSnap);
+      }
+      if (
+        typeof shouldAutoRefreshArchivedTasksSection === 'function' &&
+        shouldAutoRefreshArchivedTasksSection(lastSnap) &&
+        typeof loadAllTasksForArchivedScope === 'function'
+      ) {
+        loadAllTasksForArchivedScope({ force: false });
+      }
+    } else {
+      const cardsEl = document.getElementById('threads-cards');
+      const cardsEmpty = !cardsEl || !(cardsEl.children?.length || cardsEl.innerHTML);
+      if (lastSnap && ((typeof threadsCardsDirty !== 'undefined' && threadsCardsDirty) || cardsEmpty)) {
+        renderBoard(lastSnap);
+      } else if (typeof refreshRelativeTimeElements === 'function') {
+        refreshRelativeTimeElements();
+      }
+      refreshBoard(true);
+    }
+  }
+
+  document.querySelectorAll('.nav-tab').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      switchBoardTab(tabBtn.dataset?.tab || 'threads');
     });
   });
 
@@ -15357,6 +21280,9 @@
   });
 
   bindArchivedFilterEvents(document);
+  if (typeof bindCoordinatorTasksEvents === 'function') {
+    bindCoordinatorTasksEvents(document);
+  }
 
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
 
@@ -15433,6 +21359,41 @@
     elBtnExtDetailRefresh.addEventListener('click', () => {
       if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
         refreshOpenExternalCodexSession({ forceBottom: false });
+      }
+    });
+  }
+
+  if (typeof elBtnExtArchiveCur !== 'undefined' && elBtnExtArchiveCur) {
+    elBtnExtArchiveCur.addEventListener('click', () => {
+      if (typeof openExternalCodexSessionId === 'undefined' || !openExternalCodexSessionId) return;
+      if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
+        return;
+      }
+      const sid = String(openExternalCodexSessionId || '').trim();
+      const findIn = (arr) => (Array.isArray(arr) ? arr.find((s) => s && s.sessionId === sid) : null);
+      const sess =
+        (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj) ||
+        findIn(externalCodexSessions) ||
+        (typeof externalCodexArchivedSessions !== 'undefined'
+          ? findIn(externalCodexArchivedSessions)
+          : null) || {
+          sessionId: sid,
+          title: sid,
+          matchedVia: 'repo',
+        };
+      if (sess.archived) {
+        if (typeof unarchiveExternalCodexSessionsRequest === 'function') {
+          unarchiveExternalCodexSessionsRequest([sid], {
+            isBatch: false,
+            triggerBtn: elBtnExtArchiveCur,
+          });
+        }
+      } else if (typeof openExternalCodexArchiveModal === 'function') {
+        openExternalCodexArchiveModal({
+          sessions: [sess],
+          isBatch: false,
+          triggerBtn: elBtnExtArchiveCur,
+        });
       }
     });
   }
@@ -16104,6 +22065,10 @@
         await submitBatchArchiveWorktrees(ctx);
         return;
       }
+      if (ctx.mode === 'external_codex_archive') {
+        await submitExternalCodexArchiveModal(ctx);
+        return;
+      }
       if (ctx.mode === 'split_legacy_topic') {
         const tid = String(ctx.topic?.id || '').trim();
         if (!tid) {
@@ -16176,7 +22141,11 @@
           elModalClose.disabled = false;
           syncModalConfirmButton();
           if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
-          if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
+          if (typeof syncDispatchModelSelectForState === 'function') {
+            syncDispatchModelSelectForState({ onlyIfChanged: true });
+          } else if (typeof populateDispatchModelSelect === 'function') {
+            populateDispatchModelSelect();
+          }
           return;
         }
         if (!res.ok || !res.installed) {
@@ -16184,7 +22153,11 @@
         }
         closePtModal(true);
         if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(true);
-        if (typeof populateDispatchModelSelect === 'function') populateDispatchModelSelect();
+        if (typeof syncDispatchModelSelectForState === 'function') {
+          syncDispatchModelSelectForState({ onlyIfChanged: true });
+        } else if (typeof populateDispatchModelSelect === 'function') {
+          populateDispatchModelSelect();
+        }
         if (!res.probe && typeof loadCodexProbe === 'function') {
           loadCodexProbe(true);
         }
@@ -16197,6 +22170,10 @@
             4200,
           );
         }
+        return;
+      }
+      if (typeof isCoordTaskModalMode === 'function' && isCoordTaskModalMode(ctx.mode)) {
+        await submitCoordTaskModal(ctx);
         return;
       }
       if (ctx.mode === 'archive') {
@@ -16265,9 +22242,25 @@
         }
         flashToast(err?.message || L().batchArchiveErrToast, 'err', 4200);
       }
+      if (ctx.mode === 'external_codex_archive' && modalStillActive) {
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
+        }
+        flashToast(err?.message || L().extCodexArchiveErrToast, 'err', 4200);
+      }
       if (ctx.mode === 'codex_install') {
         if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
         if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
+      }
+      if (
+        typeof isCoordTaskModalMode === 'function' &&
+        isCoordTaskModalMode(ctx.mode) &&
+        modalStillActive
+      ) {
+        flashToast(err?.message || L().coordTaskErrActionFailed, 'err', 4200);
+        if (typeof setCoordTaskModalInputsDisabled === 'function') {
+          setCoordTaskModalInputsDisabled(false);
+        }
       }
       if (!modalStillActive) return;
       elModalErr.hidden = false;
@@ -16539,6 +22532,8 @@
 
   document.getElementById('btn-submit-dispatch').addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const isReqStale = () => reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0);
     const title = document.getElementById('f-title').value.trim();
     const taskPrompt = document.getElementById('f-prompt').value.trim();
     const threadType = getDispatchThreadMode();
@@ -16547,6 +22542,14 @@
     const branch = createWorktree ? document.getElementById('f-branch').value.trim() : '';
     const model = readDispatchModelValue();
     const reasoningEffort = readDispatchReasoningEffortValue();
+    const selectedTaskId =
+      typeof supportsCoordinatorTasks === 'function' &&
+      supportsCoordinatorTasks() &&
+      typeof elFTask !== 'undefined' &&
+      elFTask &&
+      !(typeof elFTaskField !== 'undefined' && elFTaskField?.hidden)
+        ? String(elFTask.value || '').trim()
+        : '';
     const errEl = document.getElementById('dispatch-msg');
     errEl.textContent = '';
 
@@ -16558,41 +22561,52 @@
     btn.textContent = L().fCreating;
     try {
       await syncHostConversationScope();
+      if (isReqStale()) return;
       const boardCoordId =
         lastSnap && lastSnapScopeEpoch === scopeEpoch && lastSnap.scopeKey
           ? String(lastSnap.coordinator?.conversationId || '').trim()
           : '';
       const res = await postApi(
         '/api/dispatch',
-        '/api/dispatch_get',
+        '',
         buildScopePayload({
           title,
           taskPrompt,
           branch,
           model,
           ...(reasoningEffort ? { reasoningEffort } : {}),
+          ...(selectedTaskId ? { taskId: selectedTaskId } : {}),
           engine,
           threadType,
           createWorktree,
           ...(boardCoordId ? { coordinatorId: boardCoordId } : {}),
         }, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
+      if (isReqStale()) return;
       if (!res.ok) {
         errEl.textContent = res.error || 'Error';
       } else {
         document.getElementById('f-title').value = '';
         document.getElementById('f-branch').value = '';
         document.getElementById('f-prompt').value = '';
+        if (typeof elFTask !== 'undefined' && elFTask) {
+          elFTask.value = '';
+        }
         dispatchThreadMode = lastHasGitRepo !== false ? 'worktree' : 'readonly';
         dispatchEngineOverride = '';
         resetDispatchModelSelect();
-        populateDispatchModelSelect();
         setDrawerOpen(false);
+        if (typeof dispatchModelSelectDirty !== 'undefined') {
+          dispatchModelSelectDirty = true;
+        }
         lastBoardKey = '';
         await refreshBoard(true);
+        if (isReqStale()) return;
         openThreadPrimary(res.thread.threadId);
       }
     } catch (e) {
+      if (isReqStale()) return;
       errEl.textContent = e.message;
     } finally {
       btn.disabled = false;
@@ -16760,7 +22774,11 @@
   });
 
   document.addEventListener('visibilitychange', () => {
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (!document.hidden) {
+      if (typeof refreshRelativeTimeElements === 'function') {
+        refreshRelativeTimeElements();
+      }
       if (openThreadId) refreshOpenThread(false, false);
       if (settingsScreenOpen) {
         loadSettingsData({
@@ -17552,7 +23570,9 @@
           !p.loginStatus?.error,
       );
     const syncCodexProbeUi = () => {
-      if (typeof populateDispatchModelSelect === 'function') {
+      if (typeof syncDispatchModelSelectForState === 'function') {
+        syncDispatchModelSelectForState({ onlyIfChanged: true });
+      } else if (typeof populateDispatchModelSelect === 'function') {
         populateDispatchModelSelect();
       }
       if (settingsScreenOpen) {
@@ -17625,6 +23645,7 @@
   }
 
   function openCodexDangerSandboxModal(triggerBtn = null) {
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const t = L();
     if (triggerBtn) triggerBtn.disabled = true;
     activeModalCtx = {
@@ -17658,6 +23679,7 @@
       flashToast(t.codexUnsupportedHint, 'warn', 4200);
       return;
     }
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     if (triggerBtn) triggerBtn.disabled = true;
     activeModalCtx = {
       mode: 'codex_install',
@@ -17753,7 +23775,11 @@
         coordinatorModel: res.coordinatorModel || res.effective?.coordinatorModel || '',
       };
       codexDirtyByUser = false;
-      populateDispatchModelSelect();
+      if (typeof syncDispatchModelSelectForState === 'function') {
+        syncDispatchModelSelectForState({ onlyIfChanged: true });
+      } else if (typeof populateDispatchModelSelect === 'function') {
+        populateDispatchModelSelect();
+      }
       renderCodexSettingsCard(true);
       if (settingsScreenOpen && typeof renderSettingsScreen === 'function') {
         renderSettingsScreen(false);
@@ -18024,6 +24050,134 @@
     elBtnSettings.setAttribute('aria-label', tip);
   }
 
+  function sanitizeGithubReleaseUrl(rawUrl) {
+    const raw = String(rawUrl || '').trim();
+    if (!raw || raw.length > 2048 || /[\x00-\x20\x7f"'<>\\]/.test(raw)) return '';
+    if (typeof URL === 'function') {
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'https:') return '';
+        if (parsed.hostname.toLowerCase() !== 'github.com') return '';
+        if (parsed.port) return '';
+        if (parsed.username || parsed.password) return '';
+        if (!parsed.pathname || parsed.pathname === '/') return '';
+        return parsed.toString();
+      } catch {
+        return '';
+      }
+    }
+    if (
+      /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[^\s"'<>?#]*)*(?:[?#][^\s"'<>]*)?$/i.test(
+        raw,
+      )
+    ) {
+      return raw;
+    }
+    return '';
+  }
+
+  function selectLocalizedReleaseNotes(
+    st,
+    locale = typeof curLocale === 'string' ? curLocale : 'en',
+  ) {
+    const empty = {
+      hasNotes: false,
+      text: '',
+      tag: '',
+      name: '',
+      url: '',
+      isPrerelease: false,
+      publishedAt: '',
+    };
+    if (!st || st.releaseNotesSource !== 'github_release') return empty;
+    const byLang =
+      st.releaseNotesByLang && typeof st.releaseNotesByLang === 'object'
+        ? st.releaseNotesByLang
+        : {};
+    const enText = String(byLang.en || '').trim();
+    const zhText = String(byLang.zh || '').trim();
+    const bodyText = String(st.releaseBody || '').trim();
+    const isZh = locale === 'zh-CN' || locale === 'zh-TW';
+    const text = isZh ? zhText || enText || bodyText : enText || zhText || bodyText;
+    if (!text) return empty;
+    return {
+      hasNotes: true,
+      text,
+      tag: String(st.releaseTag || st.latestTag || '').trim(),
+      name: String(st.releaseName || '').trim(),
+      url: sanitizeGithubReleaseUrl(st.releaseUrl),
+      isPrerelease: Boolean(st.releaseIsPrerelease),
+      publishedAt: String(st.releasePublishedAt || '').trim(),
+    };
+  }
+
+  function renderReleaseNotesHtml(md) {
+    const text = String(md || '').trim();
+    if (!text) return '';
+    if (typeof renderMarkdown === 'function') {
+      return renderMarkdown(text);
+    }
+    return `<p>${esc(text).replace(/\n+/g, '<br>')}</p>`;
+  }
+
+  function renderReleaseNotesSection(ids, releaseNotes, t) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return false;
+    }
+    const box = document.getElementById(ids.box);
+    const bodyEl = document.getElementById(ids.body);
+    const labelEl = document.getElementById(ids.label);
+    const tagEl = document.getElementById(ids.tag);
+    const preEl = document.getElementById(ids.pre);
+    const linkEl = document.getElementById(ids.link);
+
+    if (!releaseNotes?.hasNotes) {
+      if (box) box.hidden = true;
+      if (bodyEl) bodyEl.innerHTML = '';
+      if (tagEl) {
+        tagEl.hidden = true;
+        tagEl.textContent = '';
+      }
+      if (preEl) preEl.hidden = true;
+      if (linkEl) {
+        linkEl.hidden = true;
+        linkEl.removeAttribute?.('href');
+        linkEl.href = '';
+      }
+      return false;
+    }
+
+    if (labelEl) labelEl.textContent = t.updateReleaseNotesTitle;
+    if (tagEl) {
+      tagEl.hidden = !releaseNotes.tag;
+      tagEl.textContent = releaseNotes.tag;
+      if (releaseNotes.name) tagEl.title = releaseNotes.name;
+    }
+    if (preEl) {
+      preEl.hidden = !releaseNotes.isPrerelease;
+      if (releaseNotes.isPrerelease) preEl.textContent = t.updateReleasePreBadge;
+    }
+    if (linkEl) {
+      const safeUrl = sanitizeGithubReleaseUrl(releaseNotes.url);
+      linkEl.hidden = !safeUrl;
+      if (safeUrl) {
+        linkEl.href = safeUrl;
+        linkEl.textContent = t.updateReleaseNotesLink;
+      } else {
+        linkEl.removeAttribute?.('href');
+        linkEl.href = '';
+      }
+    }
+    if (bodyEl) {
+      bodyEl.innerHTML = renderReleaseNotesHtml(releaseNotes.text);
+      if (typeof bindStreamInteractiveElements === 'function') {
+        bindStreamInteractiveElements(bodyEl);
+      }
+    }
+    if (box) box.hidden = false;
+    return true;
+  }
+
   function renderUpdateCard() {
     if (!elUpdateCard) return;
     const t = L();
@@ -18185,16 +24339,34 @@
       valTgt.innerHTML = tgtPills.join('');
     }
 
+    const releaseNotes = selectLocalizedReleaseNotes(st);
+    const showingReleaseNotes = renderReleaseNotesSection(
+      {
+        box: 'update-release-notes',
+        body: 'update-release-notes-body',
+        label: 'update-release-notes-label',
+        tag: 'update-release-notes-tag',
+        pre: 'update-release-notes-pre',
+        link: 'update-release-notes-link',
+      },
+      releaseNotes,
+      t,
+    );
+
     const elSummary = document.getElementById('update-summary-text');
     if (elSummary) {
-      const summaryText = String(st?.summary || '').trim();
+      const summaryText = showingReleaseNotes ? '' : String(st?.summary || '').trim();
       elSummary.hidden = !summaryText;
       elSummary.textContent = summaryText;
     }
 
     const elCommits = document.getElementById('update-commits-list');
     if (elCommits) {
-      const commits = Array.isArray(st?.recentCommits) ? st.recentCommits : [];
+      const commits =
+        (!showingReleaseNotes || Boolean(st?.hasCommitsBeyondRelease)) &&
+        Array.isArray(st?.recentCommits)
+          ? st.recentCommits
+          : [];
       elCommits.hidden = commits.length === 0;
       elCommits.innerHTML = commits.map((c) => `<li title="${esc(c)}">${esc(c)}</li>`).join('');
     }
@@ -18276,12 +24448,16 @@
     }
 
     if (elBtnUpdateRelease) {
-      const showRelease = Boolean(st && !isGit && st.releaseUrl);
+      const safeReleaseUrl = sanitizeGithubReleaseUrl(st?.releaseUrl);
+      const showRelease = Boolean(st && !isGit && safeReleaseUrl);
       elBtnUpdateRelease.hidden = !showRelease;
       if (showRelease) {
-        elBtnUpdateRelease.href = st.releaseUrl;
+        elBtnUpdateRelease.href = safeReleaseUrl;
         elBtnUpdateRelease.textContent = t.updateReleaseBtn;
         elBtnUpdateRelease.className = st.hasUpdate ? 'btn-link-primary' : 'btn-link-secondary';
+      } else {
+        elBtnUpdateRelease.removeAttribute?.('href');
+        elBtnUpdateRelease.href = '';
       }
     }
   }
@@ -18374,10 +24550,9 @@
   }
 
   function openPluginUpdateModal(triggerBtn = null) {
-    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const st = pluginUpdateState;
     if (!st || !st.isGitInstall || st.isDirty || pluginUpdateApplying) return;
-    const t = L();
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const targetChannel = st.channel === 'dev' ? 'dev' : 'stable';
 
     activeModalCtx = {
@@ -18387,6 +24562,36 @@
       busy: false,
       onDone: null,
     };
+
+    renderPluginUpdateModalContent();
+
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+  }
+
+  function renderPluginUpdateModalContent() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.mode !== 'plugin_update'
+    ) {
+      return;
+    }
+    const st = pluginUpdateState;
+    if (!st) return;
+    const t = L();
+    const targetChannel =
+      activeModalCtx.channel === 'dev' || st.channel === 'dev' ? 'dev' : 'stable';
 
     elModalTitle.textContent = t.updateModalTitle;
     elModalClose.title = t.closeTip;
@@ -18413,24 +24618,44 @@
     }
     elModalWtInfo.innerHTML = pills.join('');
 
+    const releaseNotes = selectLocalizedReleaseNotes(st);
+    const showingReleaseNotes = renderReleaseNotesSection(
+      {
+        box: 'pt-modal-release-notes',
+        body: 'pt-modal-release-notes-body',
+        label: 'pt-modal-release-notes-label',
+        tag: 'pt-modal-release-notes-tag',
+        pre: 'pt-modal-release-notes-pre',
+        link: 'pt-modal-release-notes-link',
+      },
+      releaseNotes,
+      t,
+    );
+
+    const modalCommitsEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-modal-commits-list')
+        : null;
+    if (modalCommitsEl) {
+      const showModalCommits =
+        showingReleaseNotes &&
+        Boolean(st.hasCommitsBeyondRelease) &&
+        Array.isArray(st.recentCommits) &&
+        st.recentCommits.length > 0;
+      modalCommitsEl.hidden = !showModalCommits;
+      modalCommitsEl.innerHTML = showModalCommits
+        ? st.recentCommits.map((c) => `<li title="${esc(c)}">${esc(c)}</li>`).join('')
+        : '';
+    }
+
     const warnLines = [t.updateModalNote];
-    if (st.summary) warnLines.unshift(st.summary);
+    if (!showingReleaseNotes && st.summary) warnLines.unshift(st.summary);
     elModalWarn.hidden = false;
     elModalWarn.textContent = warnLines.join(' ');
 
-    elModalRemoveRow.hidden = true;
-    elModalBranchRow.hidden = true;
-    elModalForceRow.hidden = true;
-
-    elModalErr.hidden = true;
-    elModalErr.textContent = '';
-    elModalConfirm.disabled = false;
-    elModalCancel.disabled = false;
-    elModalClose.disabled = false;
-
-    syncModalConfirmButton();
-    elModalBackdrop.hidden = false;
-    elModalConfirm.focus();
+    if (typeof syncModalConfirmButton === 'function') {
+      syncModalConfirmButton();
+    }
   }
 
   // ---------- Dual-Install Guard & Legacy Migration Transition ----------
@@ -18774,6 +24999,7 @@
   }
 
   function refreshLiveThreadDurations(nowMs = Date.now()) {
+    if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) return;
     if (!lastSnap || !Array.isArray(lastSnap.threads) || !lastSnap.threads.length) return;
     if (typeof document === 'undefined' || document.hidden) return;
     if (typeof document.getElementById !== 'function') return;
@@ -18813,24 +25039,165 @@
     });
   }
 
+  function hasActiveRunningThreads(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const list = snap && Array.isArray(snap.threads) ? snap.threads : null;
+    if (!list || !list.length) return false;
+    return list.some(
+      (th) =>
+        th &&
+        !th.archived &&
+        (th.bucket === 'working' ||
+          th.runState === 'RUN_STATE_RUNNING' ||
+          Boolean(th.hasPendingBgTask)),
+    );
+  }
+
+  function shouldRunLiveDurationTimer(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof document === 'undefined' || document.hidden) return false;
+    if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) return false;
+    if (typeof openThreadId !== 'undefined' && openThreadId) return false;
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return false;
+    if (typeof currentTab !== 'undefined' && currentTab !== 'threads') return false;
+    if (typeof elBoardScreen !== 'undefined' && (!elBoardScreen || elBoardScreen.hidden)) return false;
+    if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) return false;
+    return hasActiveRunningThreads(snap);
+  }
+
+  function syncLiveDurationTimer(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const wantRun = shouldRunLiveDurationTimer(snap);
+    if (!wantRun) {
+      if (typeof liveDurationTimer !== 'undefined' && liveDurationTimer !== null) {
+        clearInterval(liveDurationTimer);
+        liveDurationTimer = null;
+      }
+      return false;
+    }
+    if (typeof liveDurationTimer !== 'undefined' && liveDurationTimer !== null) {
+      return true;
+    }
+    const tickMs = typeof LIVE_DURATION_TICK_MS === 'number' ? LIVE_DURATION_TICK_MS : 1000;
+    liveDurationTimer = setInterval(() => {
+      if (!shouldRunLiveDurationTimer()) {
+        syncLiveDurationTimer();
+        return;
+      }
+      refreshLiveThreadDurations();
+      if (!hasActiveRunningThreads()) {
+        syncLiveDurationTimer();
+      }
+    }, tickMs);
+    return true;
+  }
+
   // ---------- Boot & Reactive Polling ----------
+  async function readInitialWorkspaceUrisWithTimeout(
+    sidecarApi = typeof window !== 'undefined' ? window.sidecar : null,
+    timeoutMs = WORKSPACE_URIS_TIMEOUT_MS,
+    lateOptions = null,
+  ) {
+    if (!sidecarApi || typeof sidecarApi.getWorkspaceUris !== 'function') {
+      return [];
+    }
+    const ms = Math.max(50, Number(timeoutMs) || WORKSPACE_URIS_TIMEOUT_MS);
+    const shouldIgnoreLate =
+      typeof lateOptions === 'function'
+        ? null
+        : typeof lateOptions?.shouldIgnoreLate === 'function'
+          ? lateOptions.shouldIgnoreLate
+          : null;
+    const onLateResolve =
+      typeof lateOptions === 'function'
+        ? lateOptions
+        : typeof lateOptions?.onLateResolve === 'function'
+          ? lateOptions.onLateResolve
+          : null;
+    let timer = null;
+    let settled = false;
+    let timedOut = false;
+    try {
+      const urisPromise = Promise.resolve(sidecarApi.getWorkspaceUris());
+      urisPromise
+        .then((lateUris) => {
+          if (!timedOut || settled) return;
+          if (shouldIgnoreLate && shouldIgnoreLate()) return;
+          const normalizedLate = Array.isArray(lateUris) ? lateUris : [];
+          if (typeof onLateResolve === 'function') {
+            onLateResolve(normalizedLate);
+            return;
+          }
+          const lateWs = String(normalizedLate[0] || '').trim();
+          if (
+            lateWs &&
+            (typeof workspace === 'undefined' || !String(workspace || '').trim()) &&
+            typeof resetScopeOnWorkspaceChange === 'function' &&
+            resetScopeOnWorkspaceChange(lateWs)
+          ) {
+            if (
+              typeof currentTab !== 'undefined' &&
+              currentTab === 'library' &&
+              typeof loadMemory === 'function'
+            ) {
+              loadMemory();
+            }
+            if (typeof refreshBoard === 'function') {
+              refreshBoard(true);
+            }
+          }
+        })
+        .catch(() => {});
+      const uris = await Promise.race([
+        urisPromise,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            reject(new Error('workspace_uris_timeout'));
+          }, ms);
+        }),
+      ]);
+      settled = true;
+      return Array.isArray(uris) ? uris : [];
+    } catch {
+      return [];
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+  }
+
   async function start() {
     applyLocale('en');
     await syncHostConversationScope();
+    const fallbackParamWs = String(params.get('workspace') || '').trim();
+    let hostWorkspaceEventSeen = false;
     if (window.sidecar && window.sidecar.getWorkspaceUris) {
       try {
-        const uris = await window.sidecar.getWorkspaceUris();
-        workspace = uris[0] || '';
-        window.sidecar.onWorkspaceChange((next) => {
-          const nextWs = (next && next[0]) || '';
-          if (resetScopeOnWorkspaceChange(nextWs)) {
-            if (currentTab === 'library') loadMemory();
-            refreshBoard(true);
-          }
-        });
+        if (typeof window.sidecar.onWorkspaceChange === 'function') {
+          window.sidecar.onWorkspaceChange((next) => {
+            hostWorkspaceEventSeen = true;
+            const nextWs = (next && next[0]) || '';
+            if (resetScopeOnWorkspaceChange(nextWs)) {
+              if (currentTab === 'library') loadMemory();
+              refreshBoard(true);
+            }
+          });
+        }
+        const uris = await readInitialWorkspaceUrisWithTimeout(
+          window.sidecar,
+          WORKSPACE_URIS_TIMEOUT_MS,
+          { shouldIgnoreLate: () => hostWorkspaceEventSeen },
+        );
+        if (!hostWorkspaceEventSeen) {
+          workspace = (Array.isArray(uris) && uris[0]) || fallbackParamWs || '';
+        }
       } catch {
-        // Ignore workspace URI errors
+        if (!hostWorkspaceEventSeen && !workspace && fallbackParamWs) {
+          workspace = fallbackParamWs;
+        }
       }
+    } else if (!workspace && fallbackParamWs) {
+      workspace = fallbackParamWs;
     }
     if (window.sidecar && typeof window.sidecar.onConversationChange === 'function') {
       try {
@@ -18850,7 +25217,7 @@
         // Ignore optional listener errors
       }
     }
-    populateDispatchModelSelect();
+    syncDispatchModelSelectForState({ onlyIfChanged: true });
     loadSelectableModels(false);
     loadPluginUpdateStatus({ bg: true });
     await refreshBoard(true);
@@ -18860,17 +25227,7 @@
     setInterval(() => {
       if (openThreadId) refreshOpenThread(false, false);
     }, CHAT_POLL_MS);
-    setInterval(() => {
-      if (
-        typeof document !== 'undefined' &&
-        !document.hidden &&
-        currentTab === 'threads' &&
-        elBoardScreen &&
-        !elBoardScreen.hidden
-      ) {
-        refreshLiveThreadDurations();
-      }
-    }, 1000);
+    syncLiveDurationTimer(lastSnap);
   }
 
   start();

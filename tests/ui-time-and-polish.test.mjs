@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -802,7 +802,7 @@ test('thr-106 P2-1: sendThreadMessage() bounds UpdateConversation({ archived: fa
   assert.ok(elapsedMs < 2400, `Expected bounded soft timeout (~800ms) to prevent 3500ms stall, took ${elapsedMs}ms`);
 });
 
-test('v1.2.0 polish: trilingual READMEs align on thr-NNN, v18, and synced version badge invariants', () => {
+test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced version badge, language switcher, and asset invariants', () => {
   const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const appJs = loadAppJsLf();
@@ -817,33 +817,85 @@ test('v1.2.0 polish: trilingual READMEs align on thr-NNN, v18, and synced versio
     mcpServerMjs.includes(`version: '${pluginJson.version}'`),
     'mcp/server.mjs SERVER_INFO.version must match plugin.json',
   );
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(
     storeMjs,
     /await\s+withSoftTimeout\(\s*updateConversation\(t\.conversationId,\s*\{\s*archived:\s*false\s*\}\)\.catch\(\(\)\s*=>\s*null\),\s*800,\s*null,?\s*\)/,
   );
 
-  for (const name of ['README.md', 'README.zh-CN.md', 'README.zh-TW.md']) {
-    const content = readFileSync(join(REPO_ROOT, name), 'utf8');
+  const readmeLocales = [
+    { file: 'README.md', label: 'English' },
+    { file: 'README.zh-CN.md', label: '简体中文' },
+    { file: 'README.zh-TW.md', label: '繁體中文' },
+    { file: 'README.ja.md', label: '日本語' },
+    { file: 'README.ko.md', label: '한국어' },
+    { file: 'README.pt.md', label: 'Português' },
+    { file: 'README.es.md', label: 'Español' },
+    { file: 'README.fr.md', label: 'Français' },
+    { file: 'README.it.md', label: 'Italiano' },
+    { file: 'README.ru.md', label: 'Русский' },
+  ];
+
+  for (const entry of readmeLocales) {
+    const name = entry.file;
+    const rawBuf = readFileSync(join(REPO_ROOT, name));
+    assert.equal(rawBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), false, `${name} must not contain UTF-8 BOM`);
+    const content = rawBuf.toString('utf8');
+    assert.equal(content.startsWith('\uFEFF'), false, `${name} must not start with UTF-8 BOM`);
+
     const lines = content.replace(/\r\n/g, '\n').split('\n');
     const detailsIdx = lines.findIndex((l) => l.trim().startsWith('<details>'));
     assert.ok(detailsIdx > 0 && detailsIdx <= 70, `${name} above-the-fold must stay <= 70 lines (got ${detailsIdx})`);
     assert.ok(content.includes(badgeSegment), `${name} must match plugin.json version badge (${badgeSegment})`);
     assert.equal(content.includes('v18'), false, `${name} must not have leftover v18 protocol references`);
+    assert.equal(content.includes('v19'), false, `${name} must not have leftover v19 protocol references`);
     assert.equal(content.includes('thr-xxx'), false, `${name} must not have leftover thr-xxx references`);
     assert.ok(content.includes('thr-NNN'), `${name} must reference unified thr-NNN IDs`);
-    assert.ok(content.includes('v19'), `${name} must reference v19 protocol`);
+    assert.ok(content.includes('v20'), `${name} must reference v20 protocol`);
     assert.equal(content.includes('Claude Projects-style'), false, `${name} must not contain Claude Projects-style`);
     assert.equal(content.includes('\u00B7'), false, `${name} must not contain U+00B7 middle dot`);
+
+    const headerEndIdx = content.indexOf('</div>');
+    assert.ok(headerEndIdx > 0, `${name} must contain centered header block`);
+    const headerBlock = content.slice(0, headerEndIdx);
+    const pBlocks = [...headerBlock.matchAll(/<p>\s*([\s\S]*?)\s*<\/p>/g)].map((m) => m[1]);
+    const langBarRaw = pBlocks.find((p) => p.includes('./README.zh-CN.md') || p.includes('./README.zh-TW.md'));
+    assert.ok(langBarRaw, `${name} header must contain top language switcher <p>`);
+    const langItems = langBarRaw.replace(/\s+/g, ' ').trim().split(' | ');
+    assert.equal(
+      langItems.length,
+      readmeLocales.length,
+      `${name} language switcher must list all ${readmeLocales.length} languages separated by " | "`,
+    );
+    const selfLinks = langItems.filter((item) => item.includes(`href="./${name}"`));
+    assert.equal(selfLinks.length, 0, `${name} language switcher must not self-link`);
+    const strongItems = langItems.filter((item) => item.startsWith('<strong>') && item.endsWith('</strong>'));
+    assert.equal(strongItems.length, 1, `${name} language switcher must highlight only itself with <strong>`);
+
+    for (let i = 0; i < readmeLocales.length; i++) {
+      const target = readmeLocales[i];
+      const expectedToken =
+        target.file === name
+          ? `<strong>${target.label}</strong>`
+          : `<a href="./${target.file}">${target.label}</a>`;
+      assert.equal(langItems[i], expectedToken, `${name} language switcher slot ${i} must be ${expectedToken}`);
+    }
+
+    const assetRefs = [...content.matchAll(/(?:src|href)="(\.\/assets\/[^"#?]+)(?:[#?][^"]*)?"/g)].map((m) => m[1]);
+    assert.ok(assetRefs.includes('./assets/logo.svg'), `${name} must reference ./assets/logo.svg`);
+    assert.ok(assetRefs.length >= 3, `${name} must reference logo and light/dark workflow SVGs`);
+    for (const relAsset of assetRefs) {
+      assert.equal(existsSync(join(REPO_ROOT, relAsset)), true, `${name} local asset must exist: ${relAsset}`);
+    }
   }
 
-  for (const rel of ['lib/store.mjs', 'tests/ui-time-and-polish.test.mjs']) {
+  for (const rel of ['lib/store.mjs', 'tests/ui-time-and-polish.test.mjs', 'tests/dual-install-and-transition.test.mjs']) {
     const raw = readFileSync(join(REPO_ROOT, rel));
     assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF line endings`);
   }
