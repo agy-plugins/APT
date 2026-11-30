@@ -4,9 +4,17 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 17;
+  const EXPECTED_SERVER_API_REVISION = 18;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+  function isValidConversationIdFormat(raw) {
+    const s = String(raw || '').trim();
+    return Boolean(s && s.length <= 200 && !/[\r\n\t\s]/.test(s));
+  }
+  function normalizeValidConversationId(raw) {
+    const s = String(raw || '').trim();
+    return isValidConversationIdFormat(s) ? s : '';
+  }
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
@@ -31,21 +39,21 @@
   let lastSdkConvId = '';
   let eventHostConvId = '';
   const readRawSidecarConvId = () =>
-    String(
+    normalizeValidConversationId(
       (window.sidecar &&
         (window.sidecar.conversationId || window.sidecar.activeConversationId)) ||
         '',
-    ).trim();
+    );
+  const readParamConvId = () => normalizeValidConversationId(params.get('conversationId') || '');
   const getLiveHostConvId = () => {
     const sdkId = readRawSidecarConvId();
     if (sdkId && sdkId !== lastSdkConvId) {
       lastSdkConvId = sdkId;
       eventHostConvId = '';
     }
-    return String(eventHostConvId || sdkId || '').trim();
+    return normalizeValidConversationId(eventHostConvId || sdkId || '');
   };
-  const getHostConvId = () =>
-    getLiveHostConvId() || String(params.get('conversationId') || '').trim();
+  const getHostConvId = () => getLiveHostConvId() || readParamConvId();
   const doFetch = (window.sidecar && window.sidecar.fetch) || fetch;
 
   // ---------- Global App-Controlled Localization (en / zh-CN / zh-TW) ----------
@@ -78,12 +86,36 @@
       rebindModalNewLabel: 'New Coordinator',
       rebindModalUnselected: 'Select or enter session ID',
       rebindModalSelectLabel: 'Available project sessions',
+      rebindModalSelectPlaceholder: 'Select an existing session in this project…',
       rebindModalSelectManual: 'Enter conversation ID manually…',
       rebindModalInputLabel: 'Target conversation ID',
       rebindModalInputPh: 'Paste target conversation UUID…',
       rebindModalCurrentTag: 'Current window',
       rebindModalRetiredTag: 'Retired',
       rebindModalHostHint: 'Prefilled with the current main window session for one-click switching.',
+      rebindModalOnOldCoordHint:
+        'The main window is currently on the existing Coordinator. Click "Create New Coordinator & Switch" below for a fresh Coordinator, or open another chat in the main window and select it here.',
+      rebindModalOnWorkerHint:
+        'The main window is currently viewing a Worker Thread, which cannot be bound as Coordinator. Create a new Coordinator session below or select another project session.',
+      rebindModalNoHostHint:
+        'Click "Create New Coordinator & Switch" below to start a fresh Coordinator, or select a project session / paste its conversation UUID.',
+      rebindCreateBoxTitle: 'Quick Action: New Coordinator Session',
+      rebindCreateBoxDesc:
+        'Creates a new session in this project, migrates active threads, and switches the main window to it.',
+      rebindCreateBtn: '+ Create New Coordinator & Switch',
+      rebindCreateWorking: 'Creating & Switching…',
+      rebindCreateSuccessToast: (n) =>
+        n > 0
+          ? `Created new Coordinator & switched (${n} active ${n === 1 ? 'thread' : 'threads'} migrated)`
+          : 'Created new Coordinator & switched',
+      rebindCreateErrToast: 'Failed to create and switch Coordinator',
+      rebindCreateUnsupportedErr:
+        'Sidecar backend is outdated; reload the panel to use one-click create & switch.',
+      rebindCandidatesLoading: 'Loading available project sessions…',
+      rebindCandidatesEmptyWithCreate:
+        'No other non-worker sessions found in this project. Click "Create New Coordinator & Switch" above, or start a new chat in the main window and click "Switch to This".',
+      rebindCandidatesEmptyLegacy:
+        'No other non-worker sessions found in this project. Start a new chat in the main window and click "Switch to This", or paste a target conversation UUID below.',
       rebindModalMigratePill: (n) =>
         n > 0
           ? `Migrates ${n} active ${n === 1 ? 'thread' : 'threads'}`
@@ -93,6 +125,8 @@
       rebindModalConfirm: 'Confirm Switch',
       rebindModalSwitching: 'Switching…',
       rebindErrEmpty: 'Enter or select a target conversation ID.',
+      rebindErrInvalidFormat:
+        'Invalid conversation ID: spaces or whitespace are not allowed (max 200 chars). Do not enter a session title; use Create New above, pick from the list, or paste a pure UUID.',
       rebindErrSame: 'Target conversation is already the active Coordinator.',
       rebindErrWorker: 'Cannot bind a Worker Thread as the Project Coordinator.',
       rebindErrToast: 'Failed to switch Coordinator',
@@ -964,12 +998,33 @@
       rebindModalNewLabel: '新总控会话',
       rebindModalUnselected: '请选择或输入会话 ID',
       rebindModalSelectLabel: '选择本项目会话',
+      rebindModalSelectPlaceholder: '请选择本项目已有会话…',
       rebindModalSelectManual: '手动输入目标会话 ID…',
       rebindModalInputLabel: '目标会话 ID',
       rebindModalInputPh: '输入或粘贴新总控会话 UUID…',
       rebindModalCurrentTag: '当前主窗口',
       rebindModalRetiredTag: '已退场',
       rebindModalHostHint: '已自动预填当前主窗口会话，确认即可一键换绑。',
+      rebindModalOnOldCoordHint:
+        '当前主窗口仍停留在原总控会话。如需新建干净总控，请直接点击下方「一键新建总控会话并切换」；或先在左侧新建/打开另一个对话后再点「换绑当前」。',
+      rebindModalOnWorkerHint:
+        '当前主窗口正在查看工作线程，工作线程不能绑定为总控。可直接点击下方「一键新建总控会话并切换」，或从列表选择其他项目会话。',
+      rebindModalNoHostHint:
+        '可点击下方「一键新建总控会话并切换」创建新总控，或从本项目已有会话中选择 / 粘贴目标会话 UUID。',
+      rebindCreateBoxTitle: '快捷操作：新建干净总控会话',
+      rebindCreateBoxDesc:
+        '将在当前项目自动创建空白新会话，迁移所有活跃工作线程，并自动将左侧主窗口切换过去。',
+      rebindCreateBtn: '+ 一键新建总控会话并切换',
+      rebindCreateWorking: '正在新建并切换…',
+      rebindCreateSuccessToast: (n) =>
+        n > 0 ? `已新建总控会话并切换（迁移 ${n} 个活跃线程）` : '已新建总控会话并切换',
+      rebindCreateErrToast: '新建并切换总控失败',
+      rebindCreateUnsupportedErr: '后台服务版本较旧，请重载插件面板后再试。',
+      rebindCandidatesLoading: '正在检索本项目可用会话…',
+      rebindCandidatesEmptyWithCreate:
+        '当前项目下暂无其他非工作线程会话。建议直接点击上方「一键新建总控会话并切换」，或先新建对话后再点「换绑当前」。',
+      rebindCandidatesEmptyLegacy:
+        '当前项目下暂无其他非工作线程会话。请先在左侧主窗口新建一个对话再点「换绑当前」，或在下方粘贴目标会话 UUID。',
       rebindModalMigratePill: (n) =>
         n > 0 ? `将同步迁移 ${n} 个活跃线程` : '当前无待迁移活跃线程',
       rebindModalNotice:
@@ -977,6 +1032,8 @@
       rebindModalConfirm: '确认切换',
       rebindModalSwitching: '切换中…',
       rebindErrEmpty: '请输入或选择目标会话 ID。',
+      rebindErrInvalidFormat:
+        '会话 ID 格式无效：不能包含空格或换行，且长度不超过 200。请勿填写会话标题，可点击上方一键新建总控、从列表选择或粘贴纯 UUID。',
       rebindErrSame: '目标会话已是当前活跃总控。',
       rebindErrWorker: '不能将工作线程（Worker Thread）绑定为项目总控。',
       rebindErrToast: '切换总控失败',
@@ -1838,12 +1895,33 @@
       rebindModalNewLabel: '新總控會話',
       rebindModalUnselected: '請選擇或輸入會話 ID',
       rebindModalSelectLabel: '選擇本專案會話',
+      rebindModalSelectPlaceholder: '請選擇本專案已有會話…',
       rebindModalSelectManual: '手動輸入目標會話 ID…',
       rebindModalInputLabel: '目標會話 ID',
       rebindModalInputPh: '輸入或貼上新總控會話 UUID…',
       rebindModalCurrentTag: '目前主視窗',
       rebindModalRetiredTag: '已退場',
       rebindModalHostHint: '已自動預填目前主視窗會話，確認即可一鍵換綁。',
+      rebindModalOnOldCoordHint:
+        '目前主視窗仍停留在原總控會話。如需建立乾淨總控，請直接點擊下方「一鍵新建總控會話並切換」；或先在左側新建/開啟另一個對話後再點「換綁目前」。',
+      rebindModalOnWorkerHint:
+        '目前主視窗正在檢視工作執行緒，工作執行緒不能綁定為總控。可直接點擊下方「一鍵新建總控會話並切換」，或從列表選擇其他專案會話。',
+      rebindModalNoHostHint:
+        '可點擊下方「一鍵新建總控會話並切換」建立新總控，或從本專案已有會話中選擇 / 貼上目標會話 UUID。',
+      rebindCreateBoxTitle: '快捷操作：建立乾淨總控會話',
+      rebindCreateBoxDesc:
+        '將在目前專案自動建立空白新會話，遷移所有活躍工作執行緒，並自動將左側主視窗切換過去。',
+      rebindCreateBtn: '+ 一鍵新建總控會話並切換',
+      rebindCreateWorking: '正在建立並切換…',
+      rebindCreateSuccessToast: (n) =>
+        n > 0 ? `已新建總控會話並切換（遷移 ${n} 個活躍執行緒）` : '已新建總控會話並切換',
+      rebindCreateErrToast: '建立並切換總控失敗',
+      rebindCreateUnsupportedErr: '背景服務版本較舊，請重載外掛面板後再試。',
+      rebindCandidatesLoading: '正在檢索本專案可用會話…',
+      rebindCandidatesEmptyWithCreate:
+        '目前專案下暫無其他非工作執行緒會話。建議直接點擊上方「一鍵新建總控會話並切換」，或先新建對話後再點「換綁目前」。',
+      rebindCandidatesEmptyLegacy:
+        '目前專案下暫無其他非工作執行緒會話。請先在左側主視窗新建一個對話再點「換綁目前」，或在下方貼上目標會話 UUID。',
       rebindModalMigratePill: (n) =>
         n > 0 ? `將同步遷移 ${n} 個活躍執行緒` : '目前無待遷移活躍執行緒',
       rebindModalNotice:
@@ -1851,6 +1929,8 @@
       rebindModalConfirm: '確認切換',
       rebindModalSwitching: '切換中…',
       rebindErrEmpty: '請輸入或選擇目標會話 ID。',
+      rebindErrInvalidFormat:
+        '會話 ID 格式無效：不能包含空白或換行，且長度不超過 200。請勿填寫會話標題，可點擊上方一鍵新建總控、從列表選擇或貼上純 UUID。',
       rebindErrSame: '目標會話已是目前活躍總控。',
       rebindErrWorker: '不能將工作執行緒（Worker Thread）綁定為專案總控。',
       rebindErrToast: '切換總控失敗',
@@ -3010,9 +3090,14 @@
   const elLblRebindNew = document.getElementById('lbl-rebind-new');
   const elValRebindNew = document.getElementById('val-rebind-new');
   const elRebindHint = document.getElementById('pt-rebind-hint');
+  const elRebindCreateBox = document.getElementById('pt-rebind-create-box');
+  const elLblRebindCreateTitle = document.getElementById('lbl-rebind-create-title');
+  const elLblRebindCreateDesc = document.getElementById('lbl-rebind-create-desc');
+  const elBtnRebindCreate = document.getElementById('btn-pt-modal-rebind-create');
   const elRebindSelectWrap = document.getElementById('pt-rebind-select-wrap');
   const elLblRebindSelect = document.getElementById('lbl-rebind-select');
   const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+  const elRebindEmptyCandidates = document.getElementById('pt-rebind-empty-candidates');
   const elLblRebindInput = document.getElementById('lbl-rebind-input');
   const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
   const elModalWarn = document.getElementById('pt-modal-warn');
@@ -3244,7 +3329,9 @@
   }
 
   function resetScopeOnConversationChange(nextConvId) {
-    const cleanNext = String(nextConvId || '').trim();
+    const rawNext = String(nextConvId || '').trim();
+    const cleanNext =
+      rawNext && rawNext.length <= 200 && !/[\r\n\t\s]/.test(rawNext) ? rawNext : '';
     const hasWs = Boolean(String(workspace || '').trim());
     const prevHostId = lastHostConvId || getHostConvId();
     if (cleanNext) {
@@ -3321,7 +3408,7 @@
       const nextId = String(
         e.data.conversationId || e.data.payload?.conversationId || readRawSidecarConvId() || '',
       ).trim();
-      const validId = nextId && nextId.length <= 200 && !/[\r\n\t\s]/.test(nextId) ? nextId : '';
+      const validId = normalizeValidConversationId(nextId);
       resetScopeOnConversationChange(validId);
       refreshBoard(true);
     }
@@ -3440,7 +3527,7 @@
     const liveHostId = getLiveHostConvId();
     return computeCoordinatorUiState({
       coordConvId: lastSnap?.coordinator?.conversationId || '',
-      hostConvId: liveHostId || String(params.get('conversationId') || '').trim(),
+      hostConvId: liveHostId || readParamConvId(),
       hasLiveHostConvId: Boolean(liveHostId),
       manualPopoutConvId,
       threads: lastSnap?.threads || cachedThreads || [],
@@ -4166,6 +4253,16 @@
     if (typeof elModalRebindBox !== 'undefined' && elModalRebindBox) {
       elModalRebindBox.hidden = true;
     }
+    if (typeof elRebindCreateBox !== 'undefined' && elRebindCreateBox) {
+      elRebindCreateBox.hidden = true;
+    }
+    if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
+      elBtnRebindCreate.disabled = false;
+    }
+    if (typeof elRebindEmptyCandidates !== 'undefined' && elRebindEmptyCandidates) {
+      elRebindEmptyCandidates.hidden = true;
+      elRebindEmptyCandidates.textContent = '';
+    }
     if (typeof elModalBatchList !== 'undefined' && elModalBatchList) {
       elModalBatchList.hidden = true;
       elModalBatchList.innerHTML = '';
@@ -4195,6 +4292,13 @@
     const t = L();
     const targetId = String(rawTargetId || '').trim();
     if (!targetId) return { ok: false, targetId: '', error: t.rebindErrEmpty };
+    const formatOk =
+      typeof isValidConversationIdFormat === 'function'
+        ? isValidConversationIdFormat(targetId)
+        : targetId.length <= 200 && !/[\r\n\t\s]/.test(targetId);
+    if (!formatOk) {
+      return { ok: false, targetId, error: t.rebindErrInvalidFormat };
+    }
     if (oldCoordId && targetId === oldCoordId) {
       return { ok: false, targetId, error: t.rebindErrSame };
     }
@@ -4208,7 +4312,7 @@
     return { ok: true, targetId, error: '' };
   }
 
-  function syncRebindModalPreview({ showEmptyError = false } = {}) {
+  function syncRebindModalPreview({ showEmptyError = false, preserveError = false } = {}) {
     if (!activeModalCtx || activeModalCtx.mode !== 'rebind_coordinator') return;
     const t = L();
     const rawVal = String(elModalRebindInput?.value || '').trim();
@@ -4228,24 +4332,67 @@
         elValRebindNew.classList.add('is-placeholder');
       }
     }
-    const showErr = !check.ok && (Boolean(rawVal) || showEmptyError);
-    elModalErr.hidden = !showErr;
-    elModalErr.textContent = showErr ? check.error : '';
+    if (!preserveError) {
+      const showErr = !check.ok && (Boolean(rawVal) || showEmptyError);
+      elModalErr.hidden = !showErr;
+      elModalErr.textContent = showErr ? check.error : '';
+    }
     if (!activeModalCtx.busy) {
       elModalConfirm.disabled = !check.ok;
     }
   }
 
-  function populateRebindCandidateSelect(candidates = [], selectedId = '') {
+  function syncRebindCreateBoxUi() {
+    if (typeof elRebindCreateBox === 'undefined' || !elRebindCreateBox) return;
+    const t = L();
+    const canCreate =
+      typeof supportsCreateAndRebindCoordinator === 'function' &&
+      supportsCreateAndRebindCoordinator();
+    elRebindCreateBox.hidden = !canCreate;
+    if (!canCreate) return;
+    if (typeof elLblRebindCreateTitle !== 'undefined' && elLblRebindCreateTitle) {
+      elLblRebindCreateTitle.textContent = t.rebindCreateBoxTitle;
+    }
+    if (typeof elLblRebindCreateDesc !== 'undefined' && elLblRebindCreateDesc) {
+      elLblRebindCreateDesc.textContent = t.rebindCreateBoxDesc;
+    }
+    if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
+      const createBusy = Boolean(activeModalCtx?.createBusy);
+      elBtnRebindCreate.textContent = createBusy ? t.rebindCreateWorking : t.rebindCreateBtn;
+      elBtnRebindCreate.disabled = Boolean(activeModalCtx?.busy);
+    }
+  }
+
+  function populateRebindCandidateSelect(
+    candidates = [],
+    selectedId = '',
+    { loading = false } = {},
+  ) {
     if (!elRebindSelectWrap || !elModalRebindSelect) return;
     const t = L();
     const list = Array.isArray(candidates) ? candidates : [];
+    const canCreate =
+      typeof supportsCreateAndRebindCoordinator === 'function' &&
+      supportsCreateAndRebindCoordinator();
     if (!list.length) {
       elRebindSelectWrap.hidden = true;
       elModalRebindSelect.innerHTML = '';
+      if (typeof elRebindEmptyCandidates !== 'undefined' && elRebindEmptyCandidates) {
+        elRebindEmptyCandidates.hidden = false;
+        elRebindEmptyCandidates.textContent = loading
+          ? t.rebindCandidatesLoading
+          : canCreate
+            ? t.rebindCandidatesEmptyWithCreate
+            : t.rebindCandidatesEmptyLegacy;
+      }
       return;
     }
+    if (typeof elRebindEmptyCandidates !== 'undefined' && elRebindEmptyCandidates) {
+      elRebindEmptyCandidates.hidden = true;
+      elRebindEmptyCandidates.textContent = '';
+    }
     const optsHtml = [
+      `<option value="">${esc(t.rebindModalSelectPlaceholder)}</option>`,
       ...list.map((c) => {
         const tags = [];
         if (c.isCurrentHost) tags.push(t.rebindModalCurrentTag);
@@ -4254,11 +4401,103 @@
         const baseLabel = c.title ? `${c.title} (${shortConvId(c.id)})` : shortConvId(c.id);
         return `<option value="${esc(c.id)}">${esc(baseLabel + tagSuffix)}</option>`;
       }),
-      `<option value="">${esc(t.rebindModalSelectManual)}</option>`,
+      `<option value="__manual__">${esc(t.rebindModalSelectManual)}</option>`,
     ];
     elModalRebindSelect.innerHTML = optsHtml.join('');
-    elModalRebindSelect.value = list.some((c) => c.id === selectedId) ? selectedId : '';
+    const cleanSelected = String(selectedId || '').trim();
+    if (cleanSelected && list.some((c) => c.id === cleanSelected)) {
+      elModalRebindSelect.value = cleanSelected;
+    } else if (cleanSelected) {
+      elModalRebindSelect.value = '__manual__';
+    } else {
+      elModalRebindSelect.value = '';
+    }
     elRebindSelectWrap.hidden = false;
+  }
+
+  async function triggerCreateAndRebindCoordinator() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'rebind_coordinator' || activeModalCtx.busy) {
+      return;
+    }
+    const ctx = activeModalCtx;
+    const t = L();
+    if (
+      typeof supportsCreateAndRebindCoordinator !== 'function' ||
+      !supportsCreateAndRebindCoordinator()
+    ) {
+      elModalErr.hidden = false;
+      elModalErr.textContent = t.rebindCreateUnsupportedErr;
+      if (typeof flashToast === 'function') {
+        flashToast(t.rebindCreateUnsupportedErr, 'err', 3600);
+      }
+      return;
+    }
+    ctx.busy = true;
+    ctx.createBusy = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = true;
+    elModalCancel.disabled = true;
+    elModalClose.disabled = true;
+    if (elModalRebindInput) elModalRebindInput.disabled = true;
+    if (elModalRebindSelect) elModalRebindSelect.disabled = true;
+    syncRebindCreateBoxUi();
+
+    try {
+      const res = await postApi(
+        '/api/create_and_rebind_coordinator',
+        '',
+        buildScopePayload({
+          workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
+          coordinatorId: ctx.oldCoordId || '',
+          migrateActiveThreads: true,
+        }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (
+        !res?.ok ||
+        res.action !== 'create_and_rebind_coordinator' ||
+        !res.coordinatorId
+      ) {
+        throw new Error(res?.error || L().rebindCreateErrToast);
+      }
+      const nextCoordId = String(res.coordinatorId || '').trim();
+      const migratedCount = Number(res.migratedCount) || 0;
+      closePtModal(true);
+      manualPopoutConvId = '';
+      lastBoardKey = '';
+      loadedSettingsData = null;
+      await refreshBoard(true);
+      if (typeof loadSettingsData === 'function') {
+        loadSettingsData({
+          syncInputs: settingsScreenOpen && !settingsDirtyByUser && !isSettingsDraftDirty(),
+        });
+      }
+      if (nextCoordId && typeof popoutToMainCanvas === 'function') {
+        popoutToMainCanvas(nextCoordId);
+      }
+      flashToast(L().rebindCreateSuccessToast(migratedCount), 'ok', 3400);
+    } catch (err) {
+      if (activeModalCtx === ctx) {
+        ctx.busy = false;
+        ctx.createBusy = false;
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
+        }
+        const errMsg = err?.message || L().rebindCreateErrToast;
+        elModalErr.hidden = false;
+        elModalErr.textContent = errMsg;
+        elModalCancel.disabled = false;
+        elModalClose.disabled = false;
+        if (elModalRebindInput) elModalRebindInput.disabled = false;
+        if (elModalRebindSelect) elModalRebindSelect.disabled = false;
+        syncRebindCreateBoxUi();
+        syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+        if (typeof flashToast === 'function') {
+          flashToast(errMsg, 'err', 4200);
+        }
+      }
+    }
   }
 
   function openRebindCoordinatorModal(triggerBtn = null) {
@@ -4267,7 +4506,12 @@
     if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const t = L();
     const oldCoordId = String(coord.conversationId || '').trim();
-    const switchableHostId = getSwitchableHostConvId();
+    const ui =
+      typeof getCoordinatorUiState === 'function'
+        ? getCoordinatorUiState()
+        : { switchableHostConvId: getSwitchableHostConvId(), activeMainWorkerConvId: '' };
+    const switchableHostId = ui.switchableHostConvId || '';
+    const hostConvId = typeof getHostConvId === 'function' ? getHostConvId() : '';
     const activeThreadsCount = (lastSnap?.threads || cachedThreads || []).filter(
       (x) => !x.archived,
     ).length;
@@ -4279,6 +4523,7 @@
       candidates: [],
       triggerBtn,
       busy: false,
+      createBusy: false,
       onDone: null,
     };
 
@@ -4317,10 +4562,23 @@
       elModalRebindInput.disabled = false;
     }
     if (elRebindHint) {
-      elRebindHint.hidden = !switchableHostId;
-      elRebindHint.textContent = switchableHostId ? t.rebindModalHostHint : '';
+      elRebindHint.hidden = false;
+      if (switchableHostId) {
+        elRebindHint.textContent = t.rebindModalHostHint;
+        elRebindHint.classList?.remove('is-guide');
+      } else if (hostConvId && hostConvId === oldCoordId) {
+        elRebindHint.textContent = t.rebindModalOnOldCoordHint;
+        elRebindHint.classList?.add('is-guide');
+      } else if (ui.activeMainWorkerConvId) {
+        elRebindHint.textContent = t.rebindModalOnWorkerHint;
+        elRebindHint.classList?.add('is-guide');
+      } else {
+        elRebindHint.textContent = t.rebindModalNoHostHint;
+        elRebindHint.classList?.add('is-guide');
+      }
     }
-    populateRebindCandidateSelect([], switchableHostId);
+    syncRebindCreateBoxUi();
+    populateRebindCandidateSelect([], switchableHostId, { loading: true });
 
     elModalWarn.hidden = false;
     elModalWarn.textContent = t.rebindModalNotice;
@@ -4337,7 +4595,18 @@
     syncModalConfirmButton();
     syncRebindModalPreview({ showEmptyError: false });
     elModalBackdrop.hidden = false;
-    (switchableHostId ? elModalConfirm : elModalRebindInput || elModalCancel).focus();
+    const canCreateFocus =
+      typeof supportsCreateAndRebindCoordinator === 'function' &&
+      supportsCreateAndRebindCoordinator() &&
+      typeof elBtnRebindCreate !== 'undefined' &&
+      elBtnRebindCreate &&
+      !elRebindCreateBox?.hidden;
+    (switchableHostId
+      ? elModalConfirm
+      : canCreateFocus
+        ? elBtnRebindCreate
+        : elModalRebindInput || elModalCancel
+    ).focus();
 
     // Asynchronously load same-project non-worker candidate sessions without blocking modal open
     const modalRef = activeModalCtx;
@@ -4354,7 +4623,13 @@
     )
       .then(({ data }) => {
         inspectServerInfo(data);
-        if (activeModalCtx !== modalRef || !data?.ok) return;
+        if (activeModalCtx !== modalRef) return;
+        syncRebindCreateBoxUi();
+        if (!data?.ok) {
+          const curInput = String(elModalRebindInput?.value || '').trim();
+          populateRebindCandidateSelect([], curInput, { loading: false });
+          return;
+        }
         modalRef.candidates = Array.isArray(data.candidates) ? data.candidates : [];
         if (typeof data.activeThreadCount === 'number') {
           modalRef.activeThreadsCount = data.activeThreadCount;
@@ -4369,11 +4644,13 @@
           elModalWtInfo.innerHTML = nextPills.join('');
         }
         const curInput = String(elModalRebindInput?.value || '').trim();
-        populateRebindCandidateSelect(modalRef.candidates, curInput);
+        populateRebindCandidateSelect(modalRef.candidates, curInput, { loading: false });
         syncRebindModalPreview({ showEmptyError: false });
       })
       .catch(() => {
-        // Offline or unsupported; manual input and prefilled host session remain available
+        if (activeModalCtx !== modalRef) return;
+        const curInput = String(elModalRebindInput?.value || '').trim();
+        populateRebindCandidateSelect([], curInput, { loading: false });
       });
   }
 
@@ -5974,6 +6251,13 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('migration_transition_notice')
+    );
+  }
+
+  function supportsCreateAndRebindCoordinator() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('create_and_rebind_coordinator')
     );
   }
 
@@ -15093,12 +15377,25 @@
     elModalRebindSelect.addEventListener('change', () => {
       if (!activeModalCtx || activeModalCtx.mode !== 'rebind_coordinator') return;
       const chosen = String(elModalRebindSelect.value || '').trim();
-      if (chosen && elModalRebindInput) {
+      if (chosen === '__manual__') {
+        if (elModalRebindInput) {
+          const curVal = String(elModalRebindInput.value || '').trim();
+          const isFromCandidates = (activeModalCtx.candidates || []).some((c) => c.id === curVal);
+          if (isFromCandidates) elModalRebindInput.value = '';
+          elModalRebindInput.focus();
+        }
+      } else if (chosen && elModalRebindInput) {
         elModalRebindInput.value = chosen;
       } else if (!chosen && elModalRebindInput) {
-        elModalRebindInput.focus();
+        elModalRebindInput.value = '';
       }
       syncRebindModalPreview({ showEmptyError: false });
+    });
+  }
+
+  if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
+    elBtnRebindCreate.addEventListener('click', () => {
+      triggerCreateAndRebindCoordinator();
     });
   }
 
@@ -15107,8 +15404,14 @@
       if (!activeModalCtx || activeModalCtx.mode !== 'rebind_coordinator') return;
       const raw = String(elModalRebindInput.value || '').trim();
       if (elModalRebindSelect && !elRebindSelectWrap?.hidden) {
-        const hasOpt = [...elModalRebindSelect.options].some((o) => o.value === raw);
-        elModalRebindSelect.value = hasOpt ? raw : '';
+        if (!raw) {
+          elModalRebindSelect.value = '';
+        } else {
+          const hasOpt = [...elModalRebindSelect.options].some(
+            (o) => o.value === raw && o.value !== '__manual__',
+          );
+          elModalRebindSelect.value = hasOpt ? raw : '__manual__';
+        }
       }
       syncRebindModalPreview({ showEmptyError: false });
     });
@@ -15504,6 +15807,9 @@
     elModalForceWt.disabled = true;
     if (elModalRebindInput) elModalRebindInput.disabled = true;
     if (elModalRebindSelect) elModalRebindSelect.disabled = true;
+    if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
+      elBtnRebindCreate.disabled = true;
+    }
     syncModalConfirmButton();
 
     try {
@@ -15517,19 +15823,22 @@
             newCoordinatorId: ctx.targetId || '',
             migrateActiveThreads: true,
           }),
-          { allowGetFallback: false, expectServerInfo: true },
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
-        if (!res?.ok) {
+        if (!res?.ok || res.action !== 'rebind_coordinator') {
           ctx.busy = false;
           const errMsg = res?.error || L().rebindErrToast;
           elModalErr.hidden = false;
           elModalErr.textContent = errMsg;
-          elModalConfirm.disabled = false;
           elModalCancel.disabled = false;
           elModalClose.disabled = false;
           if (elModalRebindInput) elModalRebindInput.disabled = false;
           if (elModalRebindSelect) elModalRebindSelect.disabled = false;
+          if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
+            elBtnRebindCreate.disabled = false;
+          }
           syncModalConfirmButton();
+          syncRebindModalPreview({ showEmptyError: false, preserveError: true });
           flashToast(errMsg, 'err', 4200);
           return;
         }
@@ -15850,7 +16159,13 @@
       elModalForceWt.disabled = false;
       if (elModalRebindInput) elModalRebindInput.disabled = false;
       if (elModalRebindSelect) elModalRebindSelect.disabled = false;
+      if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
+        elBtnRebindCreate.disabled = false;
+      }
       syncModalConfirmButton();
+      if (ctx.mode === 'rebind_coordinator') {
+        syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+      }
     }
   });
 
@@ -18374,10 +18689,13 @@
     if (window.sidecar && typeof window.sidecar.onConversationChange === 'function') {
       try {
         window.sidecar.onConversationChange((next) => {
-          const nextId =
+          const rawNext =
             typeof next === 'string'
-              ? next.trim()
-              : String(next?.conversationId || next?.id || readRawSidecarConvId() || '').trim();
+              ? next
+              : next?.conversationId || next?.id || '';
+          const nextId =
+            normalizeValidConversationId(rawNext) ||
+            (rawNext && String(rawNext).trim() ? '' : readRawSidecarConvId());
           resetScopeOnConversationChange(nextId);
           if (currentTab === 'library') loadMemory();
           refreshBoard(true);

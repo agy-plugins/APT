@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -14,7 +14,8 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import vm from 'node:vm';
 
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
@@ -22,10 +23,12 @@ import {
   addDecision,
   archiveThread,
   cleanupThreadWorktree,
+  createAndRebindCoordinator,
   dismissDecision,
   dispatchThread,
   getEffectiveSettings,
   initCoordinator,
+  isValidConversationIdFormat,
   listCoordinatorCandidates,
   loadRegistry,
   markThreadRead,
@@ -41,6 +44,8 @@ import {
   syncThreads,
   updateProjectMemory,
 } from '../lib/store.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -222,6 +227,7 @@ function startMockLs(
 function extractFunctionSource(source, fnName) {
   const start = source.indexOf(`function ${fnName}(`);
   assert.notEqual(start, -1, `${fnName} must exist in sidecars/threads/app.js`);
+  const actualStart = source.slice(Math.max(0, start - 6), start) === 'async ' ? start - 6 : start;
   const bodyStart = source.indexOf('{', source.indexOf(')', start));
   assert.notEqual(bodyStart, -1, `Could not find body brace for ${fnName}`);
   let depth = 0;
@@ -229,7 +235,7 @@ function extractFunctionSource(source, fnName) {
     if (source[i] === '{') depth++;
     else if (source[i] === '}') {
       depth--;
-      if (depth === 0) return source.slice(start, i + 1);
+      if (depth === 0) return source.slice(actualStart, i + 1);
     }
   }
   throw new Error(`Could not find closing brace for ${fnName}`);
@@ -1299,9 +1305,11 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
 
   // 1. Backend routes, API revision/capabilities, & hook-handler lock discipline
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/rebind_coordinator['"]/);
+  assert.match(mainMjs, /app\.api\(['"]\/api\/create_and_rebind_coordinator['"]\s*,\s*handleCreateAndRebindCoordinator\s*,\s*['"]POST['"]\)/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/coordinator_candidates['"]/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*17\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*18\s*;/);
   assert.match(mainMjs, /['"]rebind_coordinator['"]/);
+  assert.match(mainMjs, /['"]create_and_rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]coordinator_candidates['"]/);
   assert.match(mainMjs, /['"]review_model['"]/);
   assert.match(mainMjs, /['"]decision_custom_reply['"]/);
@@ -1309,33 +1317,51 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
   assert.match(mainMjs, /handleRebindCoordinator[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
+  assert.match(mainMjs, /handleCreateAndRebindCoordinator[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /handleCoordinatorCandidates[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*17\s*;/);
+  assert.equal(/execFileSync/.test(mainMjs), false, 'sidecars/threads/main.mjs must never use execFileSync');
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*18\s*;/);
+  assert.match(appJs, /function\s+supportsCreateAndRebindCoordinator\s*\(/);
   assert.match(appJs, /fetchJsonWithTimeout\(\s*`\/api\/coordinator_candidates\?\$\{qs\}`/);
   assert.match(
     appJs,
-    /postApi\(\s*['"]\/api\/rebind_coordinator['"][\s\S]*?allowGetFallback:\s*false/,
+    /postApi\(\s*['"]\/api\/rebind_coordinator['"][\s\S]*?timeoutMs:\s*0[\s\S]*?allowGetFallback:\s*false[\s\S]*?expectServerInfo:\s*true/,
   );
+  assert.match(appJs, /!res\?\.ok\s*\|\|\s*res\.action\s*!==\s*['"]rebind_coordinator['"]/);
+  assert.match(
+    appJs,
+    /postApi\(\s*['"]\/api\/create_and_rebind_coordinator['"][\s\S]*?timeoutMs:\s*0[\s\S]*?allowGetFallback:\s*false[\s\S]*?expectServerInfo:\s*true/,
+  );
+  assert.match(appJs, /res\.action\s*!==\s*['"]create_and_rebind_coordinator['"]/);
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
   assert.doesNotMatch(hookMjs, /\bsaveRegistry\b/, 'hook-handler must use mutateRegistry exclusively');
 
   // 2. HTML structure & message event source validation
   assert.match(indexHtml, /id="btn-rebind-coord"/);
   assert.match(indexHtml, /id="pt-modal-rebind-box"/);
+  assert.match(indexHtml, /id="pt-rebind-create-box"/);
+  assert.match(indexHtml, /id="btn-pt-modal-rebind-create"/);
+  assert.match(indexHtml, /id="pt-rebind-empty-candidates"/);
   assert.match(indexHtml, /id="pt-modal-rebind-input"/);
   assert.match(indexHtml, /id="pt-modal-rebind-select"/);
   assert.match(appJs, /e\.source\s*!==\s*window\.parent\s*&&\s*e\.source\s*!==\s*window/);
 
-  // 3. App wiring: /api/rebind_coordinator, settings cache clear, zero native confirm/alert/prompt
+  // 3. App wiring: /api/rebind_coordinator, /api/create_and_rebind_coordinator, settings cache clear, zero native confirm/alert/prompt
   assert.match(appJs, /\/api\/rebind_coordinator/);
+  assert.match(appJs, /\/api\/create_and_rebind_coordinator/);
   assert.match(appJs, /loadedSettingsData\s*=\s*null/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   // 4. CSS rules
   assert.match(themeCss, /\.coord-switch-btn\s*\{/);
   assert.match(themeCss, /\.pt-modal-rebind-box\s*\{/);
+  assert.match(themeCss, /\.pt-rebind-create-box\s*\{/);
+  assert.match(themeCss, /\.pt-rebind-empty\s*\{/);
+  assert.match(themeCss, /\.pt-rebind-hint\.is-guide\s*\{/);
   assert.match(themeCss, /\.pt-rebind-route\s*\{/);
   assert.match(themeCss, /:root\[data-theme="light"\]\s+\.pt-rebind-route\s*\{/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\s+\.pt-rebind-create-box\s*\{/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\s+\.pt-rebind-empty\s*\{/);
 
   // 5. 3-locale I18N completeness and zero middle dot in all new rebind strings
   const i18nStart = appJs.indexOf('const I18N = {');
@@ -1376,17 +1402,32 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
     'rebindModalNewLabel',
     'rebindModalUnselected',
     'rebindModalSelectLabel',
+    'rebindModalSelectPlaceholder',
     'rebindModalSelectManual',
     'rebindModalInputLabel',
     'rebindModalInputPh',
     'rebindModalCurrentTag',
     'rebindModalRetiredTag',
     'rebindModalHostHint',
+    'rebindModalOnOldCoordHint',
+    'rebindModalOnWorkerHint',
+    'rebindModalNoHostHint',
+    'rebindCreateBoxTitle',
+    'rebindCreateBoxDesc',
+    'rebindCreateBtn',
+    'rebindCreateWorking',
+    'rebindCreateSuccessToast',
+    'rebindCreateErrToast',
+    'rebindCreateUnsupportedErr',
+    'rebindCandidatesLoading',
+    'rebindCandidatesEmptyWithCreate',
+    'rebindCandidatesEmptyLegacy',
     'rebindModalMigratePill',
     'rebindModalNotice',
     'rebindModalConfirm',
     'rebindModalSwitching',
     'rebindErrEmpty',
+    'rebindErrInvalidFormat',
     'rebindErrSame',
     'rebindErrWorker',
     'rebindErrToast',
@@ -1397,7 +1438,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
       const val = ctx.I18N[loc][k];
       assert.ok(val !== undefined, `Missing ${loc}.${k}`);
       const rendered = typeof val === 'function' ? val(2) : val;
-      assert.equal(String(rendered).includes('·'), false, `${loc}.${k} must not use middle dot`);
+      assert.equal(String(rendered).includes('\u00b7'), false, `${loc}.${k} must not use middle dot`);
     }
   }
 
@@ -1516,6 +1557,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
 
   // 7. LF line endings check on all modified/added .mjs files
   for (const rel of [
+    '../lib/ls-client.mjs',
     '../lib/store.mjs',
     '../scripts/hook-handler.mjs',
     '../sidecars/threads/main.mjs',
@@ -1524,4 +1566,1070 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
     const raw = readFileSync(new URL(rel, import.meta.url));
     assert.ok(!raw.includes(Buffer.from('\r')), `${rel} must use LF line endings`);
   }
+});
+
+test('Issue #35: POST /api/create_and_rebind_coordinator full lifecycle, migration notice auto-clear, v19 injection, concurrency lock, LS failure fail-closed, orphan cleanup, and POST /api/rebind_coordinator hardening', async (t) => {
+  const env = createTempEnv(t, 'pt-issue35-create-');
+  const repoA = join(env.tempRoot, 'apt-alpha');
+  const repoB = join(env.tempRoot, 'apt-beta');
+  const repoUnbound = join(env.tempRoot, 'apt-unbound');
+  mkdirSync(repoA, { recursive: true });
+  mkdirSync(repoB, { recursive: true });
+  mkdirSync(repoUnbound, { recursive: true });
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+
+  const createCalls = [];
+  const updateCalls = [];
+  const deleteCalls = [];
+  const conversations = [
+    {
+      id: 'conv-legacy-coord-a',
+      annotations: { title: '[Coordinator] Alpha', pinned: true },
+      metadata: { projectId: 'proj-alpha', environmentId: 'env-alpha' },
+      state: { runState: 'RUN_STATE_IDLE' },
+    },
+    {
+      id: 'conv-coord-b',
+      annotations: { title: '[Coordinator] Beta', pinned: true },
+      metadata: { projectId: 'proj-beta', environmentId: 'env-beta' },
+      state: { runState: 'RUN_STATE_IDLE' },
+    },
+    {
+      id: 'conv-valid-manual-a',
+      annotations: { title: 'Existing Alpha Session' },
+      metadata: { projectId: 'proj-alpha', environmentId: 'env-alpha' },
+      state: { runState: 'RUN_STATE_IDLE' },
+    },
+  ];
+
+  let createMode = 'ok_slow'; // 'ok_slow' | 'fail_500' | 'empty_id' | 'orphan_wrong_project'
+  let createSeq = 0;
+
+  const lsServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+    });
+    req.on('end', () => {
+      const payload = body ? JSON.parse(body) : {};
+      res.setHeader('Content-Type', 'application/json');
+
+      if (req.url === '/exa.language_server_pb.LanguageServerService/ReadProject') {
+        if (payload.id === 'proj-alpha') {
+          res.end(
+            JSON.stringify({
+              project: {
+                id: 'proj-alpha',
+                name: 'Alpha Studio',
+                projectResources: {
+                  resources: [{ gitFolder: { folderUri: pathToFileURL(repoA).href } }],
+                },
+              },
+            }),
+          );
+          return;
+        }
+        if (payload.id === 'proj-beta') {
+          res.end(JSON.stringify({ project: { id: 'proj-beta', name: 'Beta Studio' } }));
+          return;
+        }
+        res.end(JSON.stringify({ notFoundOnDisk: true }));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/CreateConversation') {
+        createCalls.push(payload);
+        const respond = () => {
+          if (createMode === 'fail_500') {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ message: 'LS CreateConversation unavailable' }));
+            return;
+          }
+          if (createMode === 'empty_id') {
+            res.end(JSON.stringify({ conversation: {} }));
+            return;
+          }
+          createSeq += 1;
+          const newId =
+            createMode === 'orphan_wrong_project'
+              ? `conv-orphan-${createSeq}`
+              : `conv-created-coord-${createSeq}`;
+          conversations.push({
+            id: newId,
+            annotations: { title: payload.title || '[Coordinator] Alpha Studio' },
+            metadata: {
+              projectId:
+                createMode === 'orphan_wrong_project' ? 'proj-other-hijack' : payload.projectId || '',
+              environmentId: payload.environmentId || '',
+              workspaceUris: payload.workspaceUris || [],
+            },
+            state: { runState: 'RUN_STATE_IDLE' },
+          });
+          res.end(JSON.stringify({ conversation: { id: newId, state: { runState: 'RUN_STATE_IDLE' } } }));
+        };
+        if (createMode === 'ok_slow') {
+          setTimeout(respond, 140);
+        } else {
+          respond();
+        }
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/GetConversation') {
+        const hit = conversations.find((c) => c.id === payload.conversationId);
+        if (!hit) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ code: 'not_found', message: 'conversation not found' }));
+          return;
+        }
+        res.end(JSON.stringify({ conversation: hit }));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/UpdateConversation') {
+        updateCalls.push(payload);
+        res.end(JSON.stringify({}));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/DeleteConversation') {
+        deleteCalls.push(payload);
+        res.end(JSON.stringify({}));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/ListConversations') {
+        res.end(JSON.stringify({ conversations }));
+        return;
+      }
+
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+
+  await new Promise((r) => lsServer.listen(0, '127.0.0.1', r));
+  process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${lsServer.address().port}`;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-issue35-test';
+  t.after(() => new Promise((r) => lsServer.close(r)));
+
+  // Seed migrated legacy marker + Repo A (with legacy coordinator + active/archived threads + decision) + Repo B
+  writeFileSync(
+    join(env.stateDir, '.migrated-from-project-threads.json'),
+    JSON.stringify({
+      version: 1,
+      migratedAt: '2026-11-29T01:00:00Z',
+      legacyCoordinatorIds: ['conv-legacy-coord-a'],
+      dismissedScopes: {},
+    }),
+    'utf8',
+  );
+
+  const reg = loadRegistry();
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'conv-legacy-coord-a',
+    retiredCoordinatorIds: ['conv-retired-a'],
+    projectId: 'proj-alpha',
+    environmentId: 'env-alpha',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    groupId: 'proj-grp-alpha',
+    title: '[Coordinator] Alpha Studio',
+    directiveVersion: 18,
+    createdAt: '2026-11-29T01:00:00Z',
+    updatedAt: '2026-11-29T01:00:00Z',
+  };
+  reg.coordinators[keyB] = {
+    key: keyB,
+    conversationId: 'conv-coord-b',
+    projectId: 'proj-beta',
+    environmentId: 'env-beta',
+    workspacePath: repoB,
+    repoRoot: repoB,
+    groupId: 'proj-grp-beta',
+    title: '[Coordinator] Beta Studio',
+    directiveVersion: 19,
+  };
+  reg.threads['thr-a-1'] = {
+    threadId: 'thr-a-1',
+    conversationId: 'conv-wa-1',
+    coordinatorId: 'conv-legacy-coord-a',
+    workspaceKey: keyA,
+    title: 'Active thread 1',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+  };
+  reg.threads['thr-a-2'] = {
+    threadId: 'thr-a-2',
+    conversationId: 'conv-wa-2',
+    coordinatorId: 'conv-legacy-coord-a',
+    workspaceKey: keyA,
+    title: 'Active thread 2',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  reg.threads['thr-a-arch'] = {
+    threadId: 'thr-a-arch',
+    conversationId: 'conv-wa-arch',
+    coordinatorId: 'conv-legacy-coord-a',
+    workspaceKey: keyA,
+    title: 'Archived thread',
+    runState: 'RUN_STATE_IDLE',
+    archived: true,
+  };
+  saveRegistry(reg);
+
+  const decA = addDecision({
+    workspacePath: repoA,
+    coordinatorId: 'conv-legacy-coord-a',
+    threadId: 'thr-a-1',
+    title: '待切走决策',
+  });
+
+  // Setup Sidecar main.mjs shim + probe server
+  const sdkShimPath = join(env.tempRoot, 'sidecar-sdk-stub.mjs');
+  writeFileSync(
+    sdkShimPath,
+    `export class Response { constructor(body, opts = {}) { this.body = body; this.opts = opts; } }
+export class SidecarApp {
+  constructor() { this.routes = []; globalThis.__LAST_SIDECAR_APP = this; }
+  page(path, handler) { this.routes.push({ method: 'PAGE', path, handler }); }
+  api(path, handler, method = 'GET') { this.routes.push({ method, path, handler }); }
+  run() {}
+  listen() {}
+  start() {}
+}
+`,
+    'utf8',
+  );
+  const loaderHookPath = join(env.tempRoot, 'sdk-loader.mjs');
+  writeFileSync(
+    loaderHookPath,
+    `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'sidecar_sdk') {
+    return { url: pathToFileURL(${JSON.stringify(sdkShimPath)}).href, shortCircuit: true };
+  }
+  return nextResolve(specifier, context);
+}
+`,
+    'utf8',
+  );
+
+  const mainUrl = pathToFileURL(join(REPO_ROOT, 'sidecars/threads/main.mjs')).href;
+  const driverPath = join(env.tempRoot, 'probe-issue35-routes.mjs');
+  writeFileSync(
+    driverPath,
+    `import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loaderHookPath)}).href);
+await import(${JSON.stringify(mainUrl)});
+const app = globalThis.__LAST_SIDECAR_APP;
+const findRoute = (method, path) => app.routes.find((r) => r.method === method && r.path === path)?.handler;
+const createRoutes = app.routes.filter((r) => r.path === '/api/create_and_rebind_coordinator').map((r) => r.method);
+const stateH = findRoute('GET', '/api/state');
+const createPost = findRoute('POST', '/api/create_and_rebind_coordinator');
+const rebindPost = findRoute('POST', '/api/rebind_coordinator');
+
+const repoA = ${JSON.stringify(repoA)};
+const repoB = ${JSON.stringify(repoB)};
+const repoUnbound = ${JSON.stringify(repoUnbound)};
+const keyB = ${JSON.stringify(keyB)};
+
+const stateBefore = await stateH({ workspace: repoA });
+
+// 1. Fail-closed rejections (empty scope, wildcard, proto, cross-project, retired, unbound)
+const rEmpty = await createPost({});
+const rWild = await createPost({ workspaceKey: '*' });
+const rProto = await createPost({ workspaceKey: '__proto__' });
+const rCrossKey = await createPost({ workspace: repoA, workspaceKey: keyB });
+const rCrossCoord = await createPost({ workspace: repoA, coordinatorId: 'conv-coord-b' });
+const rCrossProj = await createPost({ workspace: repoA, projectId: 'proj-beta' });
+const rRetired = await createPost({ workspace: repoA, coordinatorId: 'conv-retired-a' });
+const rUnbound = await createPost({ workspace: repoUnbound });
+
+// 2. Missing newCoordinatorId on /api/rebind_coordinator MUST NOT silently treat conversationId as newCoordinatorId
+const rRebindNoNewId = await rebindPost({
+  workspace: repoA,
+  coordinatorId: 'conv-legacy-coord-a',
+  conversationId: 'conv-valid-manual-a',
+});
+
+// 3. Concurrent calls to POST /api/create_and_rebind_coordinator on same scope -> 1 succeeds, 1 deduplicated
+const [c1, c2] = await Promise.all([
+  createPost({ workspace: repoA, coordinatorId: 'conv-legacy-coord-a' }),
+  createPost({ workspace: repoA, coordinatorId: 'conv-legacy-coord-a' }),
+]);
+const stateAfter = await stateH({ workspace: repoA });
+
+// 4. Valid explicit /api/rebind_coordinator returns action: 'rebind_coordinator'
+const rRebindOk = await rebindPost({
+  workspace: repoA,
+  coordinatorId: c1.ok ? c1.coordinatorId : c2.coordinatorId,
+  newCoordinatorId: 'conv-valid-manual-a',
+});
+
+process.stdout.write(JSON.stringify({
+  createRoutes,
+  stateBefore,
+  rEmpty,
+  rWild,
+  rProto,
+  rCrossKey,
+  rCrossCoord,
+  rCrossProj,
+  rRetired,
+  rUnbound,
+  rRebindNoNewId,
+  c1,
+  c2,
+  stateAfter,
+  rRebindOk,
+}));
+process.exit(0);
+`,
+    'utf8',
+  );
+
+  const { stdout } = await execFileAsync(process.execPath, [driverPath], {
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+      APT_PLUGIN_ROOT: REPO_ROOT,
+    },
+    encoding: 'utf8',
+  });
+  const probe = JSON.parse(stdout);
+
+  // Route is strictly POST-only
+  assert.deepEqual(probe.createRoutes, ['POST']);
+  assert.equal(probe.stateBefore.serverInfo.apiRevision, 18);
+  assert.equal(probe.stateBefore.serverInfo.capabilities.includes('create_and_rebind_coordinator'), true);
+  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 24);
+  assert.equal(probe.stateBefore.migrationNotice.visible, true);
+
+  // Rejections fail closed before hitting CreateConversation
+  for (const rej of [
+    probe.rEmpty,
+    probe.rWild,
+    probe.rProto,
+    probe.rCrossKey,
+    probe.rCrossCoord,
+    probe.rCrossProj,
+    probe.rRetired,
+    probe.rUnbound,
+  ]) {
+    assert.equal(rej.ok, false);
+    assert.equal(rej.action, 'create_and_rebind_coordinator');
+    assert.ok(rej.error);
+  }
+  assert.match(probe.rCrossKey.error, /Cross-project/i);
+  assert.match(probe.rCrossCoord.error, /Cross-project|does not match/i);
+  assert.match(probe.rCrossProj.error, /Cross-project/i);
+  assert.match(probe.rRetired.error, /retired/i);
+  assert.match(probe.rUnbound.error, /No active Coordinator/i);
+
+  // /api/rebind_coordinator rejects missing newCoordinatorId (does NOT hijack via conversationId)
+  assert.equal(probe.rRebindNoNewId.ok, false);
+  assert.equal(probe.rRebindNoNewId.action, 'rebind_coordinator');
+  assert.match(probe.rRebindNoNewId.error, /required/i);
+
+  // Concurrency guard: exactly 1 succeeded, 1 deduplicated; CreateConversation called ONLY ONCE across all calls above!
+  const pair = [probe.c1, probe.c2];
+  const winner = pair.find((x) => x.ok === true);
+  const dup = pair.find((x) => x.ok === false);
+  assert.ok(winner, 'One concurrent request must succeed');
+  assert.ok(dup, 'Second concurrent request must be deduplicated');
+  assert.equal(dup.action, 'create_and_rebind_coordinator');
+  assert.equal(dup.inProgress, true);
+  assert.equal(dup.deduplicated, true);
+  assert.equal(dup.errorCode, 'in_progress');
+  assert.equal(createCalls.length, 1, 'CreateConversation must be invoked exactly once');
+
+  // Verify CreateConversation payload (projectId, environmentId, workspaceUris, groupId, title, tags, zero LLM prompt)
+  const cc = createCalls[0];
+  assert.equal(cc.projectId, 'proj-alpha');
+  assert.equal(cc.environmentId, 'env-alpha');
+  assert.deepEqual(cc.workspaceUris, [pathToFileURL(repoA).href]);
+  assert.equal(cc.conversationGroupId, 'proj-grp-alpha');
+  assert.equal(cc.title, '[Coordinator] Alpha Studio');
+  assert.ok(Array.isArray(cc.tags) && cc.tags.includes('project-coordinator'));
+  assert.ok(cc.tags.includes('group:proj-grp-alpha'));
+  assert.equal(cc.prompt, undefined, 'Must NOT send an initial LLM prompt turn');
+
+  assert.equal(winner.action, 'create_and_rebind_coordinator');
+  assert.equal(winner.coordinatorId, 'conv-created-coord-1');
+  assert.equal(winner.title, '[Coordinator] Alpha Studio');
+  assert.equal(winner.migratedCount, 2);
+
+  // Migration banner naturally clears because new UUID is not in legacyCoordinatorIds
+  assert.equal(probe.stateAfter.migrationNotice.visible, false);
+  assert.equal(probe.stateAfter.migrationNotice.activeCoordinatorIsLegacy, false);
+
+  // Explicit rebind_coordinator returns action: 'rebind_coordinator'
+  assert.equal(probe.rRebindOk.ok, true);
+  assert.equal(probe.rRebindOk.action, 'rebind_coordinator');
+  assert.equal(probe.rRebindOk.coordinatorId, 'conv-valid-manual-a');
+
+  // Direct store test: verify directiveVersion: 0 after createAndRebindCoordinator & PreInvocation injects v19
+  createMode = 'ok_fast';
+  const resDirect = await createAndRebindCoordinator({
+    workspacePath: repoA,
+    coordinatorId: 'conv-valid-manual-a',
+  });
+  assert.equal(resDirect.ok, true);
+  assert.equal(resDirect.action, 'create_and_rebind_coordinator');
+  const createdId = resDirect.coordinatorId;
+  const regAfterCreate = loadRegistry({ bypassCache: true });
+  assert.equal(regAfterCreate.coordinators[keyA].conversationId, createdId);
+  assert.equal(regAfterCreate.coordinators[keyA].directiveVersion, 0);
+  assert.equal(regAfterCreate.threads['thr-a-1'].coordinatorId, createdId);
+  assert.equal(regAfterCreate.threads['thr-a-2'].coordinatorId, createdId);
+  assert.equal(regAfterCreate.threads['thr-a-arch'].coordinatorId, 'conv-legacy-coord-a');
+  assert.equal(regAfterCreate.decisions[decA.id].coordinatorId, createdId);
+  assert.equal(regAfterCreate.coordinators[keyB].conversationId, 'conv-coord-b');
+
+  // New Coordinator first turn auto-injects v19 apt_coordinator protocol
+  const hookOut = runHook(
+    'PreInvocation',
+    { conversationId: createdId, initialNumSteps: 1, lastUserInput: '<USER_REQUEST>开始协调</USER_REQUEST>' },
+    env,
+  );
+  const sysMsg = hookOut?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
+  assert.match(sysMsg, /Project Coordinator Standing Protocol/);
+  assert.match(sysMsg, /apt_coordinator/);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 19);
+
+  // LS CreateConversation failure (500 and empty id) -> fail-closed, existing Coordinator untouched!
+  const beforeFailUpdates = updateCalls.length;
+  createMode = 'fail_500';
+  await assert.rejects(
+    () => createAndRebindCoordinator({ workspacePath: repoA, coordinatorId: createdId }),
+    /HTTP 500|unavailable/,
+  );
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].conversationId, createdId);
+  assert.equal(updateCalls.length, beforeFailUpdates);
+
+  createMode = 'empty_id';
+  await assert.rejects(
+    () => createAndRebindCoordinator({ workspacePath: repoA, coordinatorId: createdId }),
+    /required/,
+  );
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].conversationId, createdId);
+
+  // Create succeeds, but rebindCoordinator fails (e.g. created conv belongs to wrong project) ->
+  // existing Coordinator untouched AND orphan conversation is deleted!
+  deleteCalls.length = 0;
+  createMode = 'orphan_wrong_project';
+  await assert.rejects(
+    () => createAndRebindCoordinator({ workspacePath: repoA, coordinatorId: createdId }),
+    /failed to switch Coordinator.*different project/i,
+  );
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].conversationId, createdId);
+  assert.equal(deleteCalls.length, 1);
+  assert.match(deleteCalls[0].conversationId, /^conv-orphan-/);
+
+  // Direct rebindCoordinator also refuses silent fallback from conversationId
+  await assert.rejects(
+    () => rebindCoordinator({ workspacePath: repoA, conversationId: 'conv-valid-manual-a' }),
+    /required/,
+  );
+});
+
+test('Issue #35: listCoordinatorCandidates validates hostConvId format, falls back on ListConversations({ projectId }) error/empty, and strictly filters cross-project sessions', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-issue35-cands-');
+  const repoA = join(tempRoot, 'cand-repo-a');
+  const repoB = join(tempRoot, 'cand-repo-b');
+  const repoLocal = join(tempRoot, 'cand-repo-local');
+  mkdirSync(repoA, { recursive: true });
+  mkdirSync(repoB, { recursive: true });
+  mkdirSync(repoLocal, { recursive: true });
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+  const keyLocal = normalizeKey(repoLocal);
+
+  let listMode = 'throw_on_proj'; // 'throw_on_proj' | 'empty_on_proj'
+  const getCalls = [];
+  const allConversations = [
+    {
+      id: 'conv-a-coord',
+      annotations: { title: '[Coordinator] Repo A' },
+      metadata: { projectId: 'proj-a' },
+      state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-11-30T01:00:00Z' },
+    },
+    {
+      id: 'conv-a-cand-by-proj',
+      annotations: { title: 'Alpha Planning' },
+      metadata: { projectId: 'proj-a' },
+      state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-11-30T02:00:00Z' },
+    },
+    {
+      id: 'conv-a-cand-by-ws',
+      annotations: { title: 'Alpha Local Workspace Chat' },
+      metadata: {
+        workspaces: [{ workspaceFolderAbsoluteUri: pathToFileURL(repoA).href }],
+      },
+      state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-11-30T02:10:00Z' },
+    },
+    {
+      id: 'conv-b-foreign-proj',
+      annotations: { title: 'Beta Secret Chat' },
+      metadata: { projectId: 'proj-b' },
+      state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-11-30T03:00:00Z' },
+    },
+    {
+      id: 'conv-b-foreign-ws',
+      annotations: { title: 'Beta Workspace Chat' },
+      metadata: {
+        workspaces: [{ workspaceFolderAbsoluteUri: pathToFileURL(repoB).href }],
+      },
+      state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-11-30T03:10:00Z' },
+    },
+    {
+      id: 'conv-unscoped-mystery',
+      annotations: { title: 'Unattributed Chat' },
+      metadata: {},
+      state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-11-30T04:00:00Z' },
+    },
+    {
+      id: 'conv-local-match',
+      annotations: { title: 'Local Repo Chat' },
+      metadata: { workspaceUris: [pathToFileURL(repoLocal).href] },
+      state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-11-30T02:30:00Z' },
+    },
+  ];
+
+  const lsServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+    });
+    req.on('end', () => {
+      const payload = body ? JSON.parse(body) : {};
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/product.v1.ConversationService/GetConversation') {
+        getCalls.push(payload.conversationId);
+        const hit = allConversations.find((c) => c.id === payload.conversationId);
+        if (!hit) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ message: 'not found' }));
+          return;
+        }
+        res.end(JSON.stringify({ conversation: hit }));
+        return;
+      }
+      if (req.url === '/product.v1.ConversationService/ListConversations') {
+        if (payload.projectId) {
+          if (listMode === 'throw_on_proj') {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ message: 'projectId filter unsupported' }));
+            return;
+          }
+          if (listMode === 'empty_on_proj') {
+            res.end(JSON.stringify({ conversations: [] }));
+            return;
+          }
+        }
+        res.end(JSON.stringify({ conversations: allConversations }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+
+  await new Promise((r) => lsServer.listen(0, '127.0.0.1', r));
+  process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${lsServer.address().port}`;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-cands-test';
+  t.after(() => new Promise((r) => lsServer.close(r)));
+
+  const reg = loadRegistry();
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'conv-a-coord',
+    retiredCoordinatorIds: ['conv-a-retired'],
+    projectId: 'proj-a',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    title: '[Coordinator] Repo A',
+  };
+  reg.coordinators[keyB] = {
+    key: keyB,
+    conversationId: 'conv-b-coord',
+    projectId: 'proj-b',
+    workspacePath: repoB,
+    repoRoot: repoB,
+    title: '[Coordinator] Repo B',
+  };
+  reg.coordinators[keyLocal] = {
+    key: keyLocal,
+    conversationId: 'conv-local-coord',
+    workspacePath: repoLocal,
+    repoRoot: repoLocal,
+    title: '[Coordinator] Local Repo',
+  };
+  saveRegistry(reg);
+
+  // 1. Invalid hostConvId like "[Coordinator] APT" is NOT passed to GetConversation and NOT pushed into candidates
+  assert.equal(isValidConversationIdFormat('[Coordinator] APT'), false);
+  assert.equal(isValidConversationIdFormat('conv-valid-123'), true);
+
+  // Fallback when ListConversations({ projectId }) throws
+  listMode = 'throw_on_proj';
+  const resThrow = await listCoordinatorCandidates({
+    workspacePath: repoA,
+    coordinatorId: 'conv-a-coord',
+    conversationId: '[Coordinator] APT',
+  });
+  assert.equal(getCalls.includes('[Coordinator] APT'), false);
+  assert.deepEqual(
+    resThrow.candidates.map((c) => c.id).sort(),
+    ['conv-a-cand-by-proj', 'conv-a-cand-by-ws'],
+    'Must strictly isolate to Project A sessions and exclude Project B / unattributed sessions',
+  );
+
+  // 2. Fallback when ListConversations({ projectId }) returns empty array []
+  listMode = 'empty_on_proj';
+  const resEmpty = await listCoordinatorCandidates({
+    workspacePath: repoA,
+    coordinatorId: 'conv-a-coord',
+    conversationId: 'conv-b-foreign-proj', // cross-project hostConvId must ALSO be filtered out!
+  });
+  assert.deepEqual(
+    resEmpty.candidates.map((c) => c.id).sort(),
+    ['conv-a-cand-by-proj', 'conv-a-cand-by-ws'],
+  );
+
+  // 3. Workspace-only project (no projectId) strictly matches workspaceUris and rejects other projects & mystery sessions
+  const resLocal = await listCoordinatorCandidates({
+    workspacePath: repoLocal,
+    coordinatorId: 'conv-local-coord',
+  });
+  assert.deepEqual(
+    resLocal.candidates.map((c) => c.id),
+    ['conv-local-match'],
+  );
+});
+
+test('Issue #35 Frontend VM: unified ID validation, host entry guards, create_and_rebind modal flow, empty/placeholder select, old-coord hint, and capability downgrade', async () => {
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  let depth = 0;
+  let inBrace = false;
+  let i18nEnd = -1;
+  for (let i = i18nStart; i < appJs.length; i++) {
+    if (appJs[i] === '{') {
+      depth++;
+      inBrace = true;
+    } else if (appJs[i] === '}') {
+      depth--;
+      if (inBrace && depth === 0) {
+        i18nEnd = i + 1;
+        break;
+      }
+    }
+  }
+
+  const makeMockEl = (id) => {
+    const listeners = {};
+    const classes = new Set();
+    const el = {
+      id,
+      hidden: false,
+      disabled: false,
+      checked: false,
+      textContent: '',
+      title: '',
+      placeholder: '',
+      options: [],
+      selectedIndex: -1,
+      _value: '',
+      _innerHTML: '',
+      get value() {
+        return this._value;
+      },
+      set value(v) {
+        const s = String(v ?? '');
+        if (id === 'pt-modal-rebind-select') {
+          const idx = this.options.findIndex((o) => o.value === s);
+          if (idx >= 0) {
+            this._value = s;
+            this.selectedIndex = idx;
+          }
+        } else {
+          this._value = s;
+        }
+      },
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(v) {
+        this._innerHTML = String(v || '');
+        if (id === 'pt-modal-rebind-select') {
+          const opts = [];
+          const re = /<option\s+value="([^"]*)"[^>]*>([\s\S]*?)<\/option>/gi;
+          let m;
+          while ((m = re.exec(this._innerHTML)) !== null) {
+            opts.push({ value: m[1], text: m[2] });
+          }
+          this.options = opts;
+          this.selectedIndex = opts.length > 0 ? 0 : -1;
+          this._value = opts.length > 0 ? opts[0].value : '';
+        }
+      },
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : f ? classes.add(c) : classes.delete(c)),
+      },
+      addEventListener: (ev, fn) => {
+        (listeners[ev] ||= []).push(fn);
+      },
+      dispatchEvent: (ev, extra = {}) => {
+        for (const fn of listeners[ev] || []) {
+          fn({ preventDefault: () => {}, stopPropagation: () => {}, ...extra });
+        }
+      },
+      click: () => {
+        for (const fn of listeners.click || []) fn({ preventDefault: () => {}, stopPropagation: () => {} });
+      },
+      focus: () => {},
+    };
+    return el;
+  };
+
+  const els = new Map();
+  const getEl = (id) => {
+    if (!els.has(id)) els.set(id, makeMockEl(id));
+    return els.get(id);
+  };
+  for (const id of [
+    'pt-modal-backdrop',
+    'pt-modal-title',
+    'pt-modal-close',
+    'pt-modal-thread',
+    'pt-modal-wt-info',
+    'pt-modal-rebind-box',
+    'pt-modal-batch-list',
+    'lbl-rebind-old',
+    'val-rebind-old',
+    'lbl-rebind-new',
+    'val-rebind-new',
+    'pt-rebind-hint',
+    'pt-rebind-create-box',
+    'lbl-rebind-create-title',
+    'lbl-rebind-create-desc',
+    'btn-pt-modal-rebind-create',
+    'pt-rebind-select-wrap',
+    'lbl-rebind-select',
+    'pt-modal-rebind-select',
+    'pt-rebind-empty-candidates',
+    'lbl-rebind-input',
+    'pt-modal-rebind-input',
+    'pt-modal-warn',
+    'pt-modal-remove-row',
+    'pt-modal-remove-wt',
+    'lbl-modal-remove-wt',
+    'pt-modal-branch-row',
+    'pt-modal-del-branch',
+    'lbl-modal-del-branch',
+    'pt-modal-force-row',
+    'pt-modal-force-wt',
+    'lbl-modal-force-wt',
+    'pt-modal-err',
+    'pt-modal-codex-copy-row',
+    'pt-modal-cancel',
+    'pt-modal-confirm',
+  ]) {
+    getEl(id);
+  }
+
+  const fnCode = [
+    'isValidConversationIdFormat',
+    'normalizeValidConversationId',
+    'resetScopeOnConversationChange',
+    'computeCoordinatorUiState',
+    'getCoordinatorUiState',
+    'shortConvId',
+    'getSwitchableHostConvId',
+    'syncModalConfirmButton',
+    'resetExtraModalBoxes',
+    'closePtModal',
+    'validateRebindTargetId',
+    'syncRebindModalPreview',
+    'syncRebindCreateBoxUi',
+    'populateRebindCandidateSelect',
+    'triggerCreateAndRebindCoordinator',
+    'openRebindCoordinatorModal',
+    'supportsCreateAndRebindCoordinator',
+  ]
+    .map((n) => extractFunctionSource(appJs, n))
+    .join('\n');
+
+  const postCalls = [];
+  const toasts = [];
+  const popouts = [];
+  let refreshCount = 0;
+  let nextCandidateResp = { ok: true, activeThreadCount: 1, candidates: [] };
+  let nextPostHandler = async () => ({ ok: true });
+
+  const ctx = {
+    URLSearchParams,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Boolean,
+    Number,
+    Error,
+    Promise,
+    JSON,
+    document: { getElementById: getEl },
+  };
+
+  const hostEntryStart = appJs.indexOf('const readRawSidecarConvId = () =>');
+  const hostEntryEnd = appJs.indexOf('const doFetch =', hostEntryStart);
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    const API_READ_TIMEOUT_MS = 10000;
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    let serverCapabilities = new Set(['rebind_coordinator', 'create_and_rebind_coordinator', 'coordinator_candidates']);
+    let window = { sidecar: { conversationId: '' } };
+    let params = new URLSearchParams('');
+    let lastSdkConvId = '';
+    let eventHostConvId = '';
+    let lastHostConvId = '';
+    let hostProjectId = '';
+    let workspace = '/repo-a';
+    let activeScopeKey = '/repo-a';
+    let scopeEpoch = 1;
+    let lastSnapScopeEpoch = 1;
+    let manualPopoutConvId = '';
+    let lastBoardKey = '';
+    let openThreadId = '';
+    let loadedSettingsData = { ok: true };
+    let settingsScreenOpen = false;
+    let settingsDirtyByUser = false;
+    let cachedThreads = [];
+    let cachedArchivedThreads = [];
+    let activeModalCtx = null;
+    let lastSnap = {
+      scopeKey: '/repo-a',
+      coordinator: { conversationId: 'conv-old-coord', title: '[Coordinator] APT' },
+      threads: [{ threadId: 'thr-1', conversationId: 'conv-w-1', archived: false }],
+    };
+    ${appJs.slice(hostEntryStart, hostEntryEnd)}
+    const elModalBackdrop = document.getElementById('pt-modal-backdrop');
+    const elModalTitle = document.getElementById('pt-modal-title');
+    const elModalClose = document.getElementById('pt-modal-close');
+    const elModalThread = document.getElementById('pt-modal-thread');
+    const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+    const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+    const elModalBatchList = document.getElementById('pt-modal-batch-list');
+    const elLblRebindOld = document.getElementById('lbl-rebind-old');
+    const elValRebindOld = document.getElementById('val-rebind-old');
+    const elLblRebindNew = document.getElementById('lbl-rebind-new');
+    const elValRebindNew = document.getElementById('val-rebind-new');
+    const elRebindHint = document.getElementById('pt-rebind-hint');
+    const elRebindCreateBox = document.getElementById('pt-rebind-create-box');
+    const elLblRebindCreateTitle = document.getElementById('lbl-rebind-create-title');
+    const elLblRebindCreateDesc = document.getElementById('lbl-rebind-create-desc');
+    const elBtnRebindCreate = document.getElementById('btn-pt-modal-rebind-create');
+    const elRebindSelectWrap = document.getElementById('pt-rebind-select-wrap');
+    const elLblRebindSelect = document.getElementById('lbl-rebind-select');
+    const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+    const elRebindEmptyCandidates = document.getElementById('pt-rebind-empty-candidates');
+    const elLblRebindInput = document.getElementById('lbl-rebind-input');
+    const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
+    const elModalWarn = document.getElementById('pt-modal-warn');
+    const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
+    const elModalRemoveWt = document.getElementById('pt-modal-remove-wt');
+    const elModalBranchRow = document.getElementById('pt-modal-branch-row');
+    const elModalDelBranch = document.getElementById('pt-modal-del-branch');
+    const elModalForceRow = document.getElementById('pt-modal-force-row');
+    const elModalForceWt = document.getElementById('pt-modal-force-wt');
+    const elModalErr = document.getElementById('pt-modal-err');
+    const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
+    const elModalCancel = document.getElementById('pt-modal-cancel');
+    const elModalConfirm = document.getElementById('pt-modal-confirm');
+    const resolveBoardHeaderDisplay = () => ({ goalTitle: 'APT', panelTitle: 'APT' });
+    const stripCoordinatorPrefix = (s) => String(s || '').replace(/^\\[Coordinator\\]\\s*/i, '').trim();
+    const buildScopePayload = (extra = {}) => ({ workspace, conversationId: getHostConvId(), ...extra });
+    const inspectServerInfo = () => {};
+    const markStaleBackendMismatch = () => {};
+    const clearToast = () => {};
+    const isSettingsDraftDirty = () => false;
+    const loadSettingsData = () => {};
+    const refreshBoard = async () => { _refreshed(); };
+    const popoutToMainCanvas = (id) => { _popout(id); };
+    const flashToast = (msg, tone) => { _toast({ msg, tone }); };
+    const fetchJsonWithTimeout = async () => ({ status: 200, data: _getCandidates() });
+    const postApi = async (postPath, getPath, payload, options) => {
+      _postCalls.push({ postPath, getPath, payload, options });
+      return _postHandler(postPath, payload, options);
+    };
+    ${fnCode}
+    this.api = {
+      setLocale: (l) => { curLocale = l; },
+      setCapabilities: (caps) => { serverCapabilities = new Set(caps); },
+      setSidecarConv: (id) => { window.sidecar.conversationId = id; },
+      setParamConv: (id) => { params = new URLSearchParams(id ? 'conversationId=' + encodeURIComponent(id) : ''); },
+      readRawSidecarConvId,
+      readParamConvId,
+      getHostConvId,
+      resetScopeOnConversationChange,
+      validateRebindTargetId,
+      syncRebindModalPreview,
+      populateRebindCandidateSelect,
+      openRebindCoordinatorModal,
+      triggerCreateAndRebindCoordinator,
+      getModalCtx: () => activeModalCtx,
+      setLastHostOnCoord: () => {
+        window.sidecar.conversationId = 'conv-old-coord';
+        eventHostConvId = '';
+        lastSdkConvId = '';
+      },
+    };
+    `,
+    Object.assign(ctx, {
+      _postCalls: postCalls,
+      _toast: (x) => toasts.push(x),
+      _popout: (id) => popouts.push(id),
+      _refreshed: () => { refreshCount += 1; },
+      _getCandidates: () => nextCandidateResp,
+      _postHandler: (...args) => nextPostHandler(...args),
+    }),
+  );
+
+  // 1. Host conversationId readers reject whitespace titles & overlong strings
+  ctx.api.setSidecarConv('[Coordinator] APT');
+  assert.equal(ctx.api.readRawSidecarConvId(), '');
+  ctx.api.setSidecarConv('');
+  ctx.api.setParamConv('[Coordinator] APT');
+  assert.equal(ctx.api.readParamConvId(), '');
+  assert.equal(ctx.api.getHostConvId(), '');
+  ctx.api.resetScopeOnConversationChange('bad id\nwith whitespace');
+  assert.equal(ctx.api.getHostConvId(), '');
+  ctx.api.setParamConv('x'.repeat(201));
+  assert.equal(ctx.api.readParamConvId(), '');
+
+  // 2. validateRebindTargetId blocks "[Coordinator] APT" with localized message in all 3 locales
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    ctx.api.setLocale(loc);
+    const badCheck = ctx.api.validateRebindTargetId('[Coordinator] APT', 'conv-old-coord');
+    assert.equal(badCheck.ok, false);
+    assert.ok(badCheck.error.length > 0);
+    assert.equal(badCheck.error.includes('\u00b7'), false);
+  }
+  ctx.api.setLocale('zh-CN');
+
+  // 3. Staying on old Coordinator -> hint stays visible (NOT hidden!), empty candidates show friendly guide, create box visible
+  ctx.api.setLastHostOnCoord();
+  nextCandidateResp = { ok: true, activeThreadCount: 1, candidates: [] };
+  ctx.api.openRebindCoordinatorModal();
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(getEl('pt-rebind-hint').hidden, false, 'Staying on old Coordinator must show guidance hint');
+  assert.equal(getEl('pt-rebind-hint').classList.contains('is-guide'), true);
+  assert.equal(getEl('pt-rebind-create-box').hidden, false);
+  assert.equal(getEl('pt-rebind-select-wrap').hidden, true);
+  assert.equal(getEl('pt-rebind-empty-candidates').hidden, false);
+  assert.match(getEl('pt-rebind-empty-candidates').textContent, /一键新建总控会话并切换/);
+
+  // Entering "[Coordinator] APT" shows real-time error and disables Confirm Switch
+  getEl('pt-modal-rebind-input').value = '[Coordinator] APT';
+  ctx.api.syncRebindModalPreview({ showEmptyError: false });
+  assert.equal(getEl('pt-modal-err').hidden, false);
+  assert.match(getEl('pt-modal-err').textContent, /不能包含空格|会话标题/);
+  assert.equal(getEl('pt-modal-confirm').disabled, true);
+  getEl('pt-modal-rebind-input').value = '';
+  ctx.api.syncRebindModalPreview({ showEmptyError: false });
+
+  // 4. Non-empty candidates + empty input -> select defaults to top placeholder (index 0, value=""), NOT "__manual__"
+  nextCandidateResp = {
+    ok: true,
+    activeThreadCount: 1,
+    candidates: [
+      { id: 'conv-cand-1', title: 'Candidate 1', isCurrentHost: false, isRetired: false },
+    ],
+  };
+  ctx.api.openRebindCoordinatorModal();
+  await new Promise((r) => setTimeout(r, 15));
+  const sel = getEl('pt-modal-rebind-select');
+  assert.equal(getEl('pt-rebind-select-wrap').hidden, false);
+  assert.equal(getEl('pt-rebind-empty-candidates').hidden, true);
+  assert.equal(sel.selectedIndex, 0, 'Must select top placeholder instead of last manual option');
+  assert.equal(sel.value, '');
+  assert.equal(sel.options[sel.options.length - 1].value, '__manual__');
+
+  // 5. One-click Create New Coordinator & Switch: write-safe options, anti-reentrancy, action validation, popoutToMainCanvas
+  let resolveSlowPost = null;
+  postCalls.length = 0;
+  nextPostHandler = () =>
+    new Promise((resolve) => {
+      resolveSlowPost = resolve;
+    });
+  const pCreate1 = ctx.api.triggerCreateAndRebindCoordinator();
+  assert.equal(getEl('btn-pt-modal-rebind-create').disabled, true);
+  assert.equal(getEl('pt-modal-confirm').disabled, true);
+  // Second concurrent click while busy is ignored
+  await ctx.api.triggerCreateAndRebindCoordinator();
+  assert.equal(postCalls.length, 1);
+  assert.equal(postCalls[0].postPath, '/api/create_and_rebind_coordinator');
+  assert.deepEqual(JSON.parse(JSON.stringify(postCalls[0].options)), {
+    timeoutMs: 0,
+    allowGetFallback: false,
+    expectServerInfo: true,
+  });
+
+  // Missing res.action must fail closed and show error (even when input holds a valid ID!)
+  getEl('pt-modal-rebind-input').value = 'conv-valid-keep-err';
+  resolveSlowPost({ ok: true, coordinatorId: 'conv-missing-action' });
+  await pCreate1;
+  assert.equal(getEl('pt-modal-err').hidden, false, 'Backend error must not be cleared when input has valid format');
+  assert.equal(getEl('pt-modal-confirm').disabled, false, 'Confirm button restores enabled for valid manual input');
+  assert.equal(getEl('btn-pt-modal-rebind-create').disabled, false);
+  assert.equal(popouts.length, 0);
+  getEl('pt-modal-rebind-input').value = '';
+
+  // Healthy response with action: 'create_and_rebind_coordinator'
+  postCalls.length = 0;
+  nextPostHandler = async () => ({
+    ok: true,
+    action: 'create_and_rebind_coordinator',
+    coordinatorId: 'conv-new-created-uuid',
+    migratedCount: 1,
+  });
+  await ctx.api.triggerCreateAndRebindCoordinator();
+  assert.equal(getEl('pt-modal-backdrop').hidden, true);
+  assert.equal(refreshCount, 1);
+  assert.deepEqual(popouts, ['conv-new-created-uuid']);
+  assert.match(toasts.at(-1).msg, /已新建总控会话并切换/);
+
+  // 6. Capability downgrade (rev < 18 without create_and_rebind_coordinator): hides create box, shows legacy empty hint, blocks POST
+  ctx.api.setCapabilities(['rebind_coordinator', 'coordinator_candidates']);
+  nextCandidateResp = { ok: true, activeThreadCount: 1, candidates: [] };
+  ctx.api.openRebindCoordinatorModal();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(getEl('pt-rebind-create-box').hidden, true);
+  assert.match(getEl('pt-rebind-empty-candidates').textContent, /换绑当前/);
+  const callsBeforeUnsupported = postCalls.length;
+  await ctx.api.triggerCreateAndRebindCoordinator();
+  assert.equal(postCalls.length, callsBeforeUnsupported);
+  assert.equal(getEl('pt-modal-err').hidden, false);
+
+  // 7. Static check on window.sidecar.onConversationChange guard in app.js
+  assert.match(
+    appJs,
+    /window\.sidecar\.onConversationChange\([\s\S]*?normalizeValidConversationId\(rawNext\)[\s\S]*?resetScopeOnConversationChange\(nextId\)/,
+  );
 });
