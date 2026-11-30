@@ -7153,10 +7153,11 @@ button.row-act.act-legacy-split:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 .ext-codex-toggle {
-  flex: 1 1 auto;
+  flex: 1 1 160px;
   min-width: 0;
   border: 0;
   background: transparent;
@@ -7213,6 +7214,70 @@ button.row-act.act-legacy-split:disabled {
   height: 22px;
   padding: 0 8px;
   font-size: 11px;
+}
+.ext-codex-batch-archive-btn,
+.ext-codex-batch-unarchive-btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ext-codex-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 2px 0;
+}
+.ext-codex-view-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--pt-r-md);
+  background: var(--pt-surface-2);
+  border: 1px solid var(--pt-line);
+}
+.ext-codex-view-seg .seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--pt-r-sm);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pt-sub);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  white-space: nowrap;
+}
+.ext-codex-view-seg .seg-btn:hover:not(:disabled) {
+  color: var(--pt-fg);
+  background: var(--pt-hover);
+}
+.ext-codex-view-seg .seg-btn.active {
+  color: var(--pt-fg);
+  background: var(--pt-surface-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.ext-codex-seg-cnt {
+  font-family: var(--pt-mono);
+  font-size: 10px;
+  padding: 0 4px;
+  min-width: 16px;
+  height: 15px;
+  line-height: 15px;
+  text-align: center;
+  border-radius: var(--pt-r-pill);
+  background: color-mix(in srgb, var(--pt-fg) 8%, transparent);
+  color: var(--pt-sub);
+}
+.ext-codex-view-seg .seg-btn.active .ext-codex-seg-cnt {
+  background: color-mix(in srgb, var(--pt-accent) 16%, transparent);
+  color: color-mix(in srgb, var(--pt-accent) 88%, var(--pt-fg));
 }
 .ext-codex-body {
   display: flex;
@@ -7312,6 +7377,53 @@ button.row-act.act-legacy-split:disabled {
   color: var(--pt-sub);
   border: 1px solid var(--pt-line-strong);
   white-space: nowrap;
+}
+.ext-readonly-badge.is-local-archive {
+  background: color-mix(in srgb, var(--pt-accent) 9%, var(--pt-surface-2));
+  color: color-mix(in srgb, var(--pt-accent) 78%, var(--pt-fg));
+  border-color: color-mix(in srgb, var(--pt-accent) 26%, var(--pt-line-strong));
+}
+.ext-archived-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: var(--pt-r-pill);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--pt-warn-soft);
+  color: var(--pt-warn);
+  border: 1px solid color-mix(in srgb, var(--pt-warn) 28%, transparent);
+  white-space: nowrap;
+}
+.ext-missing-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: var(--pt-r-pill);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  background: transparent;
+  color: var(--pt-dim);
+  border: 1px dashed var(--pt-line-strong);
+  white-space: nowrap;
+}
+.row-act.act-ext-archive:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pt-warn) 42%, var(--pt-line-strong));
+  color: var(--pt-fg);
+  background: color-mix(in srgb, var(--pt-warn) 9%, transparent);
+}
+.row-act.act-ext-unarchive {
+  color: color-mix(in srgb, var(--pt-ok) 85%, var(--pt-fg));
+  border-color: color-mix(in srgb, var(--pt-ok) 28%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-ok) 8%, transparent);
+}
+.row-act.act-ext-unarchive:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pt-ok) 48%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-ok) 15%, transparent);
 }
 .ext-codex-badge {
   display: inline-flex;
@@ -7460,7 +7572,20 @@ button.row-act.act-legacy-split:disabled {
 :root[data-theme="light"] .ext-origin-badge.is-worktree {
   color: color-mix(in srgb, var(--pt-ok) 74%, #0f172a);
 }
+:root[data-theme="light"] .ext-readonly-badge.is-local-archive {
+  color: color-mix(in srgb, var(--pt-accent) 78%, #0f172a);
+}
+:root[data-theme="light"] .row-act.act-ext-unarchive {
+  color: color-mix(in srgb, var(--pt-ok) 74%, #0f172a);
+}
+:root[data-theme="light"] .ext-codex-view-seg .seg-btn.active {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
 @media (max-width: 360px) {
+  .ext-codex-hdr-actions {
+    margin-left: auto;
+  }
   .ext-readonly-footer {
     flex-direction: column;
     align-items: stretch;
