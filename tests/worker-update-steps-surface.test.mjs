@@ -1,0 +1,1020 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import {
+  WORKER_UPDATE_STEPS_AGENT_SPEC,
+  buildSendUserCascadeMessagePayload,
+  isCustomAgentSpecRejectionError,
+  isEmptyPromptRejectionError,
+  isExplicitEmptyPromptRejectionError,
+  resetLsEndpointCache,
+  resetModelConfigCache,
+  sendUserCascadeMessage,
+} from '../lib/ls-client.mjs';
+import {
+  addDecision,
+  createAndRebindCoordinator,
+  dispatchThread,
+  executeDecisionAction,
+  loadRegistry,
+  normalizeKey,
+  requestBatchArchiveWorktreesToCoordinator,
+  saveRegistry,
+  saveSettings,
+  sendThreadMessage,
+  syncCompletionToCoordinator,
+} from '../lib/store.mjs';
+import { triggerWatchdogPatrol } from '../lib/watchdog.mjs';
+
+const REPO_ROOT = process.cwd();
+
+const SAMPLE_CATALOG = {
+  clientModelConfigs: [
+    {
+      label: 'Gemini 4 Hydrogen (XHigh)',
+      modelId: 'gemini-4-hydrogen-xhigh',
+      modelOrAlias: { model: 'MODEL_PLACEHOLDER_M528' },
+      quotaInfo: { remainingFraction: 0.9 },
+    },
+    {
+      label: 'Gemini 4 Neon (Low)',
+      modelId: 'gemini-4-neon-low',
+      modelOrAlias: { model: 'MODEL_PLACEHOLDER_M534' },
+      quotaInfo: { remainingFraction: 0.95 },
+    },
+    {
+      label: 'Claude Opus 4.6 (Thinking)',
+      modelId: 'claude-opus-4-6-thinking',
+      modelOrAlias: { model: 'MODEL_PLACEHOLDER_M401' },
+      quotaInfo: { remainingFraction: 0.85 },
+    },
+    {
+      label: 'OpenAI o3-pro',
+      modelId: 'OpenAI/o3-pro',
+    },
+  ],
+  defaultOverrideModelConfig: {
+    modelOrAlias: { model: 'MODEL_PLACEHOLDER_M528' },
+  },
+};
+
+function createTempEnv(t, prefix = 'pt-surface-') {
+  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'apt');
+  mkdirSync(stateDir, { recursive: true });
+
+  const envKeys = [
+    'ANTIGRAVITY_GEMINI_DIR',
+    'ANTIGRAVITY_APP_DATA_DIR',
+    'ANTIGRAVITY_LS_ADDRESS',
+    'ANTIGRAVITY_CSRF_TOKEN',
+    'ANTIGRAVITY_AGENTAPI_EXE',
+  ];
+  const prevEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  delete process.env.ANTIGRAVITY_AGENTAPI_EXE;
+  resetLsEndpointCache();
+  resetModelConfigCache();
+
+  t.after(() => {
+    resetLsEndpointCache();
+    resetModelConfigCache();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  return { tempRoot, geminiDir, appDataDir, stateDir };
+}
+
+function writeMockAgentApi(tempRoot, logFile) {
+  const scriptPath = join(tempRoot, 'mock-agentapi.mjs');
+  writeFileSync(
+    scriptPath,
+    `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+process.stdout.write(JSON.stringify({ response: { sendMessage: { ok: true } } }));
+`,
+    'utf8',
+  );
+  if (process.platform === 'win32') {
+    const cmdPath = join(tempRoot, 'agentapi.cmd');
+    writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${scriptPath}" %*\r\n`, 'utf8');
+    return cmdPath;
+  }
+  const shPath = join(tempRoot, 'agentapi');
+  writeFileSync(shPath, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, {
+    encoding: 'utf8',
+    mode: 0o755,
+  });
+  return shPath;
+}
+
+function initGitRepo(dir) {
+  mkdirSync(dir, { recursive: true });
+  execFileSync('git', ['init', '-b', 'main'], { cwd: dir });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir });
+  writeFileSync(join(dir, 'README.md'), '# Surface Test\n', 'utf8');
+  execFileSync('git', ['add', 'README.md'], { cwd: dir });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir });
+}
+
+function startMockLs(t, handlers = {}) {
+  const requests = [];
+  const createRequests = [];
+  const sendRequests = [];
+  const deleteRequests = [];
+  const genMetaByCascade = handlers.generatorMetadataByCascade || new Map();
+
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => {
+      raw += c;
+    });
+    req.on('end', () => {
+      const payload = raw ? JSON.parse(raw) : {};
+      requests.push({ url: req.url, payload });
+      res.setHeader('Content-Type', 'application/json');
+
+      if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData') {
+        if (typeof handlers.onGetModelConfig === 'function') {
+          handlers.onGetModelConfig(req, res, payload);
+          return;
+        }
+        res.end(JSON.stringify(SAMPLE_CATALOG));
+        return;
+      }
+
+      if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata') {
+        const entry = genMetaByCascade.get(payload.cascadeId);
+        res.end(JSON.stringify({ generatorMetadata: Array.isArray(entry) ? entry : [] }));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/CreateConversation') {
+        createRequests.push(payload);
+        if (typeof handlers.onCreateConversation === 'function') {
+          handlers.onCreateConversation(req, res, payload, createRequests.length);
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: `conv-surf-${createRequests.length}`,
+              state: { runState: 'RUN_STATE_RUNNING' },
+            },
+          }),
+        );
+        return;
+      }
+
+      if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+        sendRequests.push(payload);
+        if (typeof handlers.onSendUserCascadeMessage === 'function') {
+          handlers.onSendUserCascadeMessage(req, res, payload, sendRequests.length);
+          return;
+        }
+        res.end(JSON.stringify({ queued: true }));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/DeleteConversation') {
+        deleteRequests.push(payload);
+        res.end(JSON.stringify({}));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/UpdateConversation') {
+        res.end(JSON.stringify({}));
+        return;
+      }
+
+      if (req.url === '/product.v1.ConversationService/GetConversation') {
+        if (typeof handlers.onGetConversation === 'function') {
+          handlers.onGetConversation(req, res, payload);
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            conversation: {
+              id: payload.conversationId,
+              metadata: { projectId: 'proj-surf-1' },
+              state: { runState: 'RUN_STATE_RUNNING' },
+            },
+          }),
+        );
+        return;
+      }
+
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+
+  return new Promise((resolveListen) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = `127.0.0.1:${server.address().port}`;
+      process.env.ANTIGRAVITY_LS_ADDRESS = address;
+      process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-surface-test';
+      resetLsEndpointCache();
+      t.after(() => new Promise((r) => server.close(r)));
+      resolveListen({
+        address,
+        requests,
+        createRequests,
+        sendRequests,
+        deleteRequests,
+        genMetaByCascade,
+      });
+    });
+  });
+}
+
+test('Issue #40 unit: WORKER_UPDATE_STEPS_AGENT_SPEC, buildSendUserCascadeMessagePayload cloning, and error classifiers', () => {
+  assert.deepEqual(WORKER_UPDATE_STEPS_AGENT_SPEC, {
+    builtinAgent: {
+      defaultAgent: {
+        surface: 'AGENT_SURFACE_CLI',
+        isInteractive: true,
+      },
+    },
+  });
+  assert.equal(Object.isFrozen(WORKER_UPDATE_STEPS_AGENT_SPEC), true);
+
+  // Default payload omits customAgentSpec
+  const plainPayload = buildSendUserCascadeMessagePayload('conv-1', 'Plain message');
+  assert.equal('customAgentSpec' in plainPayload, false);
+
+  // Empty / falsy customAgentSpec is ignored
+  const emptySpecPayload = buildSendUserCascadeMessagePayload('conv-1', 'Empty spec', {
+    customAgentSpec: {},
+  });
+  assert.equal('customAgentSpec' in emptySpecPayload, false);
+
+  // Explicit spec is deep-cloned alongside cascadeConfig & metadata
+  const withSpec = buildSendUserCascadeMessagePayload('conv-1', 'Worker turn', {
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    metadata: { source: 'test' },
+    customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC,
+  });
+  assert.deepEqual(withSpec.customAgentSpec, {
+    builtinAgent: {
+      defaultAgent: {
+        surface: 'AGENT_SURFACE_CLI',
+        isInteractive: true,
+      },
+    },
+  });
+  assert.deepEqual(withSpec.cascadeConfig, {
+    plannerConfig: {
+      planModel: 'MODEL_PLACEHOLDER_M528',
+      requestedModel: { model: 'MODEL_PLACEHOLDER_M528' },
+    },
+  });
+  assert.deepEqual(withSpec.metadata, { source: 'test' });
+  withSpec.customAgentSpec.builtinAgent.defaultAgent.surface = 'MUTATED';
+  assert.equal(WORKER_UPDATE_STEPS_AGENT_SPEC.builtinAgent.defaultAgent.surface, 'AGENT_SURFACE_CLI');
+
+  // Schema / field / invalid_argument / unimplemented rejections -> fail-open safe
+  for (const msg of [
+    'SendUserCascadeMessage failed (HTTP 400): unknown field "customAgentSpec"',
+    'SendUserCascadeMessage failed (HTTP 400): jsonpb: cannot find field "builtinAgent"',
+    'SendUserCascadeMessage failed (HTTP 500): proto: cannot unmarshal customAgentSpec',
+    'SendUserCascadeMessage failed (HTTP 400): invalid_argument',
+    'SendUserCascadeMessage failed (HTTP 400): {"code":"invalid_argument","message":"invalid_argument"}',
+    'SendUserCascadeMessage failed (HTTP 400): invalid argument in request',
+    'SendUserCascadeMessage failed (HTTP 422): schema validation failed',
+    'SendUserCascadeMessage failed (HTTP 501): unimplemented',
+    'SendUserCascadeMessage failed (HTTP 400): AGENT_SURFACE_CLI unrecognized enum',
+  ]) {
+    assert.equal(isCustomAgentSpecRejectionError(new Error(msg)), true, `expected retryable: ${msg}`);
+  }
+
+  // Timeouts, sockets, auth, 502/503/504, 404, generic 500, and non-spec entity errors -> NEVER retry
+  assert.equal(
+    isCustomAgentSpecRejectionError(Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' })),
+    false,
+  );
+  assert.equal(
+    isCustomAgentSpecRejectionError(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })),
+    false,
+  );
+  for (const msg of [
+    'SendUserCascadeMessage timed out after 10000ms',
+    'SendUserCascadeMessage failed (HTTP 401): unauthenticated',
+    'SendUserCascadeMessage failed (HTTP 403): permission_denied',
+    'SendUserCascadeMessage failed (HTTP 404): 404 page not found',
+    'SendUserCascadeMessage failed (HTTP 404): cascade not found',
+    'SendUserCascadeMessage failed (HTTP 500): cascade dispatch failed',
+    'SendUserCascadeMessage failed (HTTP 502): bad gateway',
+    'SendUserCascadeMessage failed (HTTP 503): service unavailable',
+    'SendUserCascadeMessage failed (HTTP 400): failed_precondition: cascade already idle',
+    'SendUserCascadeMessage failed (HTTP 400): {"code":"invalid_argument","message":"unknown model"}',
+    'SendUserCascadeMessage failed (HTTP 400): cascadeId is required',
+  ]) {
+    assert.equal(isCustomAgentSpecRejectionError(new Error(msg)), false, `must NOT retry: ${msg}`);
+  }
+
+  // Empty prompt classifiers
+  assert.equal(isExplicitEmptyPromptRejectionError(new Error('HTTP 400: prompt is required')), true);
+  assert.equal(isExplicitEmptyPromptRejectionError(new Error('HTTP 400: invalid_argument')), false);
+  assert.equal(isEmptyPromptRejectionError(new Error('HTTP 400: invalid_argument')), true);
+  assert.equal(isEmptyPromptRejectionError(new Error('HTTP 400: invalid model')), false);
+  assert.equal(isEmptyPromptRejectionError(new Error('HTTP 400: project not found')), false);
+  assert.equal(isEmptyPromptRejectionError(new Error('HTTP 401: unauthenticated')), false);
+});
+
+test('Issue #40 initial dispatch & follow-up: CreateConversation(promptText:"") + SendUserCascadeMessage(AGENT_SURFACE_CLI) preserves all model modes', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-surface-disp-');
+  const repoDir = join(tempRoot, 'repo-disp');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-surf-1';
+
+  const ls = await startMockLs(t, {
+    onCreateConversation: (req, res, payload, seq) => {
+      if (payload.model === 'OpenAI/o3-pro') {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ code: 'invalid_argument', message: 'invalid_argument: unknown model' }));
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: `conv-surf-${seq}`,
+            state: { runState: 'RUN_STATE_RUNNING' },
+          },
+        }),
+      );
+    },
+  });
+
+  ls.genMetaByCascade.set(coordId, [
+    {
+      stepIndices: [1],
+      chatModel: {
+        model: 'MODEL_PLACEHOLDER_M534',
+        responseModel: 'gemini-4-neon-low',
+        modelDisplayName: 'Gemini 4 Neon (Low)',
+      },
+    },
+  ]);
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: coordId,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] SurfaceDemo',
+  };
+  saveRegistry(reg);
+
+  saveSettings({
+    defaults: {
+      worktreeModel: 'inherit',
+      readOnlyModel: 'flash',
+      reviewModel: 'claude-opus-4-6-thinking',
+    },
+  });
+
+  // 1. Explicit concrete model -> empty CreateConversation + SendUserCascadeMessage(customAgentSpec + planModel)
+  const thrExplicit = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Explicit Hydrogen dispatch',
+    taskPrompt: 'Inspect lib/ls-client.mjs.',
+    model: 'gemini-4-hydrogen-xhigh',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.at(-1).prompt, undefined);
+  assert.equal(ls.createRequests.at(-1).model, 'gemini-4-hydrogen-xhigh');
+  assert.equal(ls.sendRequests.at(-1).cascadeId, thrExplicit.conversationId);
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.deepEqual(ls.sendRequests.at(-1).cascadeConfig, {
+    plannerConfig: {
+      planModel: 'MODEL_PLACEHOLDER_M528',
+      requestedModel: { model: 'MODEL_PLACEHOLDER_M528' },
+    },
+  });
+  assert.equal(thrExplicit.model, 'gemini-4-hydrogen-xhigh');
+  assert.equal(thrExplicit.modelDisplayName, 'Gemini 4 Hydrogen (XHigh)');
+
+  // 2. ReadOnly Settings tier alias ("flash") -> CreateConversation(flash) + SendUserCascadeMessage(customAgentSpec, NO cascadeConfig overwrite)
+  const thrTier = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Tier flash readonly',
+    taskPrompt: 'Check config quickly.',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.at(-1).prompt, undefined);
+  assert.equal(ls.createRequests.at(-1).model, 'flash');
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.equal(thrTier.model, 'flash');
+
+  // 3. Worktree Settings "inherit" -> inherits Coordinator's Gemini 4 Neon (Low) cleanly
+  const thrInherit = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Inherited worktree task',
+    taskPrompt: 'Implement feature cleanly.',
+    createWorktree: true,
+  });
+  assert.equal(ls.createRequests.at(-1).prompt, undefined);
+  assert.equal(ls.createRequests.at(-1).model, 'gemini-4-neon-low');
+  assert.deepEqual(ls.sendRequests.at(-1).cascadeConfig, {
+    plannerConfig: {
+      planModel: 'MODEL_PLACEHOLDER_M534',
+      requestedModel: { model: 'MODEL_PLACEHOLDER_M534' },
+    },
+  });
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.equal(thrInherit.modelDisplayName, 'Gemini 4 Neon (Low)');
+
+  // 4. Review threadType -> uses reviewModel + injects customAgentSpec
+  const thrReview = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Review changes',
+    taskPrompt: 'Review diff thoroughly.',
+    threadType: 'review',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.at(-1).model, 'claude-opus-4-6-thinking');
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig?.plannerConfig?.planModel, 'MODEL_PLACEHOLDER_M401');
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.equal(thrReview.modelDisplayName, 'Claude Opus 4.6 (Thinking)');
+
+  // 5. CreateConversation rejecting pure slug -> StartCascade fallback carries BOTH requestedModel AND customAgentSpec
+  const thrPureSlug = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Pure slug fallback',
+    taskPrompt: 'Analyze architecture.',
+    model: 'OpenAI/o3-pro',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.at(-2).model, 'OpenAI/o3-pro');
+  assert.equal(ls.createRequests.at(-1).model, 'pro');
+  assert.equal(ls.createRequests.at(-1).prompt, undefined);
+  assert.deepEqual(ls.sendRequests.at(-1).cascadeConfig, {
+    plannerConfig: {
+      requestedModel: { model: 'OpenAI/o3-pro' },
+    },
+  });
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.equal(thrPureSlug.model, 'OpenAI/o3-pro');
+
+  // 6. Follow-up turns (both plain and model-override) continue injecting customAgentSpec
+  await sendThreadMessage({
+    threadId: thrExplicit.threadId,
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up turn 2 without model switch',
+  });
+  assert.equal(ls.sendRequests.at(-1).cascadeId, thrExplicit.conversationId);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+
+  await sendThreadMessage({
+    threadId: thrExplicit.threadId,
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up turn 3 switching to Neon Low',
+    model: 'gemini-4-neon-low',
+  });
+  assert.deepEqual(ls.sendRequests.at(-1).cascadeConfig, {
+    plannerConfig: {
+      planModel: 'MODEL_PLACEHOLDER_M534',
+      requestedModel: { model: 'MODEL_PLACEHOLDER_M534' },
+    },
+  });
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+});
+
+test('Issue #40 scope red line: Coordinator callbacks, decisions, batch archive, watchdog, and rebind NEVER inject customAgentSpec', async (t) => {
+  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-surface-coord-');
+  const repoDir = join(tempRoot, 'repo-coord-guard');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-hub-only';
+
+  const agentLog = join(tempRoot, 'agentapi-coord.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentLog);
+
+  const ls = await startMockLs(t, {
+    onGetConversation: (req, res, payload) => {
+      const isRunningWorker =
+        payload.conversationId === 'conv-worker-guard-1' ||
+        payload.conversationId === 'conv-worker-guard-3';
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: payload.conversationId,
+            metadata: { projectId: 'proj-surf-1' },
+            state: {
+              runState: isRunningWorker ? 'RUN_STATE_RUNNING' : 'RUN_STATE_IDLE',
+              updateTime: new Date(Date.now() - 25 * 60_000).toISOString(),
+            },
+          },
+        }),
+      );
+    },
+  });
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: coordId,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] HubProtected',
+  };
+  reg.threads['thr-coord-guard-1'] = {
+    threadId: 'thr-coord-guard-1',
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: 'conv-worker-guard-1',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: '',
+    title: 'Guard worker',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    createdAt: new Date(Date.now() - 25 * 60_000).toISOString(),
+    updatedAt: new Date(Date.now() - 25 * 60_000).toISOString(),
+  };
+  saveRegistry(reg);
+
+  const txDir = join(appDataDir, 'brain', 'conv-worker-guard-1', '.system_generated', 'logs');
+  mkdirSync(txDir, { recursive: true });
+  writeFileSync(
+    join(txDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({
+        step_index: 0,
+        type: 'USER_INPUT',
+        status: 'DONE',
+        created_at: '2026-11-30T10:00:00Z',
+        content: 'Check repo',
+      }),
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: '2026-11-30T10:01:00Z',
+        content: '### 线程总结\n- 检查完成',
+      }),
+    ].join('\n'),
+    'utf8',
+  );
+
+  // 1. syncCompletionToCoordinator -> must NOT hit SendUserCascadeMessage with customAgentSpec
+  const syncRes = await syncCompletionToCoordinator({
+    threadId: 'thr-coord-guard-1',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    force: true,
+  });
+  assert.equal(syncRes.ok, true);
+  assert.equal(ls.sendRequests.length, 0);
+
+  // 2. executeDecisionAction (send_coordinator & custom_reply) -> zero SendUserCascadeMessage
+  const dec = addDecision({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    threadId: 'thr-coord-guard-1',
+    title: 'Confirm next step?',
+  });
+  const decRes = await executeDecisionAction({
+    decisionId: dec.id,
+    optionId: dec.options[0].id,
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+  });
+  assert.equal(decRes.ok, true);
+  assert.equal(ls.sendRequests.length, 0);
+
+  // 3. requestBatchArchiveWorktreesToCoordinator -> create an archivable worktree thread and send batch archive
+  const wtDir = join(tempRoot, '.worktrees', 'repo-coord-guard', 'thr-002-clean');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-002-clean', wtDir, 'main'], { cwd: repoDir });
+  const reg2 = loadRegistry({ bypassCache: true });
+  reg2.threads['thr-coord-guard-2'] = {
+    threadId: 'thr-coord-guard-2',
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: 'conv-worker-guard-2',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: wtDir,
+    branch: 'thread/thr-002-clean',
+    baseRef: 'main',
+    title: 'Clean merged worktree',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    git: { exists: true, aheadCount: 0, dirtyCount: 0, merged: true, mergeMethod: '' },
+  };
+  saveRegistry(reg2);
+
+  const batchRes = await requestBatchArchiveWorktreesToCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    threadIds: ['thr-coord-guard-2'],
+  });
+  assert.equal(batchRes.ok, true);
+  assert.equal(ls.sendRequests.length, 0);
+
+  // 4. Watchdog patrol alert to Coordinator -> delivers via agentapi, zero SendUserCascadeMessage
+  const staleIso = new Date(Date.now() - 25 * 60_000).toISOString();
+  const txStaleDir = join(appDataDir, 'brain', 'conv-worker-guard-3', '.system_generated', 'logs');
+  mkdirSync(txStaleDir, { recursive: true });
+  writeFileSync(
+    join(txStaleDir, 'transcript.jsonl'),
+    JSON.stringify({
+      step_index: 0,
+      type: 'USER_INPUT',
+      status: 'DONE',
+      created_at: staleIso,
+      content: 'Stalled worker task',
+    }),
+    'utf8',
+  );
+  const reg3 = loadRegistry({ bypassCache: true });
+  reg3.threads['thr-coord-guard-3'] = {
+    threadId: 'thr-coord-guard-3',
+    localId: 'thr-003',
+    displayId: 'thr-003',
+    conversationId: 'conv-worker-guard-3',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: '',
+    title: 'Stalled guard worker',
+    runState: 'RUN_STATE_RUNNING',
+    bucket: 'working',
+    archived: false,
+    createdAt: staleIso,
+    updatedAt: staleIso,
+  };
+  saveRegistry(reg3);
+  const wdRes = await triggerWatchdogPatrol({
+    workspacePath: repoDir,
+    workspaceKey: scopeKey,
+    coordinatorId: coordId,
+    deps: {
+      now: () => Date.now() + 25 * 60_000,
+    },
+  });
+  assert.equal(wdRes.ok, true);
+  assert.equal(wdRes.alertedCount, 1);
+  assert.equal(ls.sendRequests.length, 0);
+
+  // 5. createAndRebindCoordinator -> zero SendUserCascadeMessage
+  const rebindRes = await createAndRebindCoordinator({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Fresh Hub',
+  });
+  assert.equal(rebindRes.ok, true);
+  assert.equal(ls.sendRequests.length, 0);
+
+  // 6. Direct sendUserCascadeMessage without customAgentSpec omits customAgentSpec
+  await sendUserCascadeMessage(rebindRes.coordinatorId, 'Direct hub message');
+  assert.equal(ls.sendRequests.length, 1);
+  assert.equal('customAgentSpec' in ls.sendRequests[0], false);
+
+  // 7. Defensive guard: if a thread record somehow pointed at an active Coordinator conversationId, sendThreadMessage must NOT inject CLI surface
+  const reg4 = loadRegistry({ bypassCache: true });
+  reg4.threads['thr-coord-guard-1'].coordinatorId = rebindRes.coordinatorId;
+  reg4.threads['thr-coord-guard-1'].conversationId = rebindRes.coordinatorId;
+  saveRegistry(reg4);
+  await sendThreadMessage({
+    threadId: 'thr-coord-guard-1',
+    workspacePath: repoDir,
+    coordinatorId: rebindRes.coordinatorId,
+    message: 'Should never downgrade active coordinator',
+  });
+  assert.equal(ls.sendRequests.length, 2);
+  assert.equal('customAgentSpec' in ls.sendRequests[1], false);
+});
+
+test('Issue #40 fail-open & anti-duplicate: strips customAgentSpec on schema/invalid_argument/unimplemented errors while never double-sending on timeouts/5xx', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-surface-failopen-');
+  const repoDir = join(tempRoot, 'repo-failopen');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-failopen';
+
+  let sendMode = 'reject_unknown_field';
+  let timeoutHoldRes = null;
+  const ls = await startMockLs(t, {
+    onSendUserCascadeMessage: (req, res, payload) => {
+      if (sendMode === 'reject_unknown_field' && payload.customAgentSpec) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ message: 'unknown field "customAgentSpec"' }));
+        return;
+      }
+      if (sendMode === 'reject_unimplemented' && payload.customAgentSpec) {
+        res.statusCode = 501;
+        res.end(JSON.stringify({ code: 'unimplemented', message: 'unimplemented' }));
+        return;
+      }
+      if (sendMode === 'reject_invalid_arg' && payload.customAgentSpec) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ code: 'invalid_argument', message: 'invalid_argument' }));
+        return;
+      }
+      if (sendMode === 'timeout_hang') {
+        // Hold response until client timeout triggers; verify only 1 request hits LS
+        timeoutHoldRes = res;
+        return;
+      }
+      if (sendMode === 'server_500') {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ message: 'internal execution error' }));
+        return;
+      }
+      res.end(JSON.stringify({ queued: true }));
+    },
+  });
+  t.after(() => {
+    try {
+      timeoutHoldRes?.end?.();
+    } catch {
+      // Ignore cleanup
+    }
+  });
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: coordId,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] FailOpen',
+  };
+  saveRegistry(reg);
+
+  // 1. dispatchThread initial turn: unknown field "customAgentSpec" -> retries cleanly without customAgentSpec and preserves model!
+  sendMode = 'reject_unknown_field';
+  const thr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Fail-open initial dispatch',
+    taskPrompt: 'Test fail-open on old LS.',
+    model: 'gemini-4-hydrogen-xhigh',
+    createWorktree: false,
+  });
+  assert.equal(ls.sendRequests.length, 2);
+  assert.deepEqual(ls.sendRequests[0].customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.equal('customAgentSpec' in ls.sendRequests[1], false);
+  assert.deepEqual(ls.sendRequests[1].cascadeConfig, {
+    plannerConfig: {
+      planModel: 'MODEL_PLACEHOLDER_M528',
+      requestedModel: { model: 'MODEL_PLACEHOLDER_M528' },
+    },
+  });
+
+  // 2. sendThreadMessage plain follow-up: unimplemented -> strips customAgentSpec and succeeds via ConnectRPC (no agentapi needed)
+  sendMode = 'reject_unimplemented';
+  const beforeFollow = ls.sendRequests.length;
+  const followRes = await sendThreadMessage({
+    threadId: thr.threadId,
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Plain follow-up fail-open',
+  });
+  assert.equal(followRes.ok, true);
+  assert.equal(ls.sendRequests.length, beforeFollow + 2);
+  assert.ok(ls.sendRequests[beforeFollow].customAgentSpec);
+  assert.equal('customAgentSpec' in ls.sendRequests[beforeFollow + 1], false);
+
+  // 3. sendThreadMessage with model override: invalid_argument -> strips customAgentSpec and preserves model switch
+  sendMode = 'reject_invalid_arg';
+  const beforeSwitch = ls.sendRequests.length;
+  const switchRes = await sendThreadMessage({
+    threadId: thr.threadId,
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Switch model fail-open',
+    model: 'gemini-4-neon-low',
+  });
+  assert.equal(switchRes.ok, true);
+  assert.equal(ls.sendRequests.length, beforeSwitch + 2);
+  assert.equal('customAgentSpec' in ls.sendRequests[beforeSwitch + 1], false);
+  assert.equal(
+    ls.sendRequests[beforeSwitch + 1].cascadeConfig?.plannerConfig?.planModel,
+    'MODEL_PLACEHOLDER_M534',
+  );
+
+  // 4. Generic HTTP 500 during SendUserCascadeMessage -> MUST NOT retry (no duplicate send!) and dispatchThread deletes orphan conversation & rolls back worktree
+  sendMode = 'server_500';
+  const before500 = ls.sendRequests.length;
+  ls.deleteRequests.length = 0;
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        workspacePath: repoDir,
+        coordinatorId: coordId,
+        title: '500 no double send',
+        taskPrompt: 'Should fail cleanly without double message.',
+        model: 'gemini-4-hydrogen-xhigh',
+        createWorktree: true,
+      }),
+    /HTTP 500/,
+  );
+  assert.equal(ls.sendRequests.length, before500 + 1, 'HTTP 500 must NOT retry SendUserCascadeMessage');
+  assert.equal(ls.deleteRequests.length, 1, 'Orphan empty conversation must be deleted on send failure');
+  assert.equal(
+    execFileSync('git', ['branch', '--list', 'thread/*'], { cwd: repoDir, encoding: 'utf8' }).trim(),
+    '',
+    'Fresh worktree branch must be rolled back on send failure',
+  );
+
+  // 5. Real network timeout on sendUserCascadeMessage -> MUST NOT retry (no duplicate send!)
+  sendMode = 'timeout_hang';
+  const beforeTimeout = ls.sendRequests.length;
+  await assert.rejects(
+    () =>
+      sendUserCascadeMessage('conv-timeout-1', 'Do not double send on timeout', {
+        customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC,
+        timeoutMs: 120,
+      }),
+    /timed out/i,
+  );
+  assert.equal(ls.sendRequests.length, beforeTimeout + 1, 'Timeout must NEVER retry SendUserCascadeMessage');
+});
+
+test('Issue #40 CreateConversation(promptText:"") rejection safely falls back to CreateConversation(promptText:fullPrompt) without orphans', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-surface-empty-fb-');
+  const repoDir = join(tempRoot, 'repo-empty-fb');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-empty-fb';
+
+  let createMode = 'explicit_empty_prompt_err';
+  const ls = await startMockLs(t, {
+    onCreateConversation: (req, res, payload, seq) => {
+      if (createMode === 'auth_401') {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ message: 'unauthenticated' }));
+        return;
+      }
+      if (!payload.prompt || payload.prompt.length === 0) {
+        res.statusCode = 400;
+        if (createMode === 'explicit_empty_prompt_err') {
+          res.end(JSON.stringify({ message: 'prompt is required when creating conversation' }));
+          return;
+        }
+        res.end(JSON.stringify({ code: 'invalid_argument', message: 'invalid_argument' }));
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: `conv-prompt-fb-${seq}`,
+            state: { runState: 'RUN_STATE_RUNNING' },
+          },
+        }),
+      );
+    },
+  });
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: coordId,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'main',
+    title: '[Coordinator] EmptyFallback',
+  };
+  saveRegistry(reg);
+
+  // 1. Explicit "prompt is required" on concrete model -> keeps exact concrete model and falls back to CreateConversation(promptText: fullPrompt) without sending duplicate SendUserCascadeMessage
+  createMode = 'explicit_empty_prompt_err';
+  const t1 = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Explicit empty prompt fallback',
+    taskPrompt: 'Fallback keeping concrete model.',
+    model: 'gemini-4-hydrogen-xhigh',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.length, 2);
+  assert.equal(ls.createRequests[0].prompt, undefined);
+  assert.equal(ls.createRequests[0].model, 'gemini-4-hydrogen-xhigh');
+  assert.equal(ls.createRequests[1].model, 'gemini-4-hydrogen-xhigh');
+  assert.match(ls.createRequests[1].prompt?.[0]?.text || '', /Fallback keeping concrete model/);
+  assert.equal(ls.sendRequests.length, 0, 'Must NOT double-send via SendUserCascadeMessage after CreateConversation with prompt');
+  assert.equal(t1.model, 'gemini-4-hydrogen-xhigh');
+
+  // 2. Generic HTTP 400 invalid_argument on tier alias ('flash') -> after createConversation's projectId retry, falls back cleanly to CreateConversation(flash, fullPrompt) with projectId intact
+  createMode = 'generic_400_empty_prompt';
+  const beforeTier = ls.createRequests.length;
+  const t2 = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Tier empty prompt fallback',
+    taskPrompt: 'Fallback with flash tier.',
+    model: 'flash',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.length, beforeTier + 3);
+  assert.equal(ls.createRequests.at(-1).projectId, 'proj-surf-1');
+  assert.equal(ls.createRequests.at(-1).model, 'flash');
+  assert.match(ls.createRequests.at(-1).prompt?.[0]?.text || '', /Fallback with flash tier/);
+  assert.equal(ls.sendRequests.length, 0);
+  assert.equal(t2.model, 'flash');
+
+  // 3. Generic HTTP 400 invalid_argument on concrete model (empty prompt unsupported even on 'pro') -> falls back to CreateConversation(concreteModel, fullPrompt)
+  const beforeConc = ls.createRequests.length;
+  const t3 = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Concrete generic empty prompt fallback',
+    taskPrompt: 'Fallback after pro empty also failed.',
+    model: 'gemini-4-neon-low',
+    createWorktree: false,
+  });
+  assert.equal(ls.createRequests.length, beforeConc + 4);
+  assert.equal(ls.createRequests.at(-1).projectId, 'proj-surf-1');
+  assert.equal(ls.createRequests.at(-1).model, 'gemini-4-neon-low');
+  assert.match(ls.createRequests.at(-1).prompt?.[0]?.text || '', /Fallback after pro empty also failed/);
+  assert.equal(ls.sendRequests.length, 0);
+  assert.equal(t3.model, 'gemini-4-neon-low');
+
+  // 4. HTTP 401 auth error -> MUST NOT fall back, rolls back worktree immediately
+  createMode = 'auth_401';
+  const beforeAuth = ls.createRequests.length;
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        workspacePath: repoDir,
+        coordinatorId: coordId,
+        title: 'Auth error no retry',
+        taskPrompt: 'Must fail closed.',
+        model: 'pro',
+        createWorktree: true,
+      }),
+    /401|unauthenticated/,
+  );
+  assert.equal(ls.createRequests.length, beforeAuth + 1);
+  assert.equal(
+    execFileSync('git', ['branch', '--list', 'thread/*'], { cwd: repoDir, encoding: 'utf8' }).trim(),
+    '',
+  );
+});
+
+test('Issue #40 static & hygiene invariants: API rev 19, DIRECTIVE_VERSION 19, LF line endings, and zero U+00B7', () => {
+  const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
+  const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*19\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+
+  for (const rel of [
+    'lib/ls-client.mjs',
+    'lib/store.mjs',
+    'tests/review-model.test.mjs',
+    'tests/worker-update-steps-surface.test.mjs',
+  ]) {
+    const raw = readFileSync(join(REPO_ROOT, rel));
+    assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF line endings`);
+    if (rel !== 'tests/review-model.test.mjs') {
+      assert.equal(raw.toString('utf8').includes('\u00B7'), false, `${rel} must not contain U+00B7 middle dot`);
+    }
+  }
+});

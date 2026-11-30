@@ -97,6 +97,7 @@ const REVIEW_SAMPLE_MODEL_CONFIG = {
 
 function startMockLs(t, { withCatalog = true, generatorMetadataByCascade = null } = {}) {
   const createRequests = [];
+  const cascadeSendPayloads = [];
   const genMetaByCascade = generatorMetadataByCascade || new Map();
   const server = http.createServer((req, res) => {
     let body = '';
@@ -160,6 +161,11 @@ function startMockLs(t, { withCatalog = true, generatorMetadataByCascade = null 
         );
         return;
       }
+      if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+        cascadeSendPayloads.push(payload);
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
       res.statusCode = 404;
       res.end('{}');
     });
@@ -171,7 +177,7 @@ function startMockLs(t, { withCatalog = true, generatorMetadataByCascade = null 
       process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${port}`;
       process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-review-test';
       t.after(() => new Promise((r) => server.close(r)));
-      resolveListen({ port, createRequests, genMetaByCascade });
+      resolveListen({ port, createRequests, cascadeSendPayloads, genMetaByCascade });
     });
   });
 }
