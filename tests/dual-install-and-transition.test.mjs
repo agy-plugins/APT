@@ -715,8 +715,10 @@ test('MCP server exposes apt-coordinator 2.0.0, sidecar://apt/threads/, and dedu
     });
 
   const initResp = await callRpc('initialize', { protocolVersion: '2025-03-26' });
+  const expectedVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8')).version;
   assert.equal(initResp.result.serverInfo.name, 'apt-coordinator');
-  assert.equal(initResp.result.serverInfo.version, '2.0.0');
+  assert.equal(initResp.result.serverInfo.version, expectedVersion);
+  assert.match(initResp.result.serverInfo.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
   assert.match(stderrOut, /Duplicate APT/);
 
   const coordResp = await callRpc('tools/call', {
@@ -850,7 +852,7 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(appJs.includes('\u00b7'), false);
   assert.equal(/execFileSync/.test(mainMjs), false);
 
-  // Verify 6-way version sync (2.0.0) & DEFAULT_DRIFT_WATCH_FILES (28 files)
+  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (28 files)
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 28);
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/install-guard.mjs'));
@@ -859,12 +861,13 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   const mcpServerMjs = readFileSync(join(REPO_ROOT, 'mcp', 'server.mjs'), 'utf8');
   assert.equal(pluginJson.name, 'apt');
   assert.equal(pluginJson.displayName, 'APT');
-  assert.equal(pluginJson.version, '2.0.0');
-  assert.equal(sidecarPkg.version, '2.0.0');
-  assert.ok(mcpServerMjs.includes("version: '2.0.0'"));
+  assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+  assert.equal(sidecarPkg.version, pluginJson.version);
+  assert.ok(mcpServerMjs.includes(`version: '${pluginJson.version}'`));
+  const expectedBadge = `version-v${pluginJson.version.replace(/-/g, '--')}-`;
   for (const readmeName of ['README.md', 'README.zh-CN.md', 'README.zh-TW.md']) {
     const readmeText = readFileSync(join(REPO_ROOT, readmeName), 'utf8');
-    assert.ok(readmeText.includes('version-v2.0.0-'), `${readmeName} version badge must be v2.0.0`);
+    assert.ok(readmeText.includes(expectedBadge), `${readmeName} version badge must match plugin.json (${expectedBadge})`);
     assert.equal(readmeText.includes('\u00b7'), false);
     assert.equal(readmeText.includes('Claude Projects-style'), false);
   }

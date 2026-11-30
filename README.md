@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.0.0-38BDF8?style=flat-square" alt="Version v2.0.0" />
+    <img src="https://img.shields.io/badge/version-v2.0.1-38BDF8?style=flat-square" alt="Version v2.0.1" />
     <img src="https://img.shields.io/badge/dependencies-zero%20(Node.js%20ESM)-34D399?style=flat-square" alt="Zero Dependencies" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -31,7 +31,7 @@
 | 📥 **Pending Decisions** | Completed threads report back automatically; act with quick buttons or send custom instructions directly. |
 | 👀 **Inline Preview & / Skills** | Inspect live steps, trigger `/skills` and commands, stop runs, or switch models with next-message draft cues while watchdog patrols stalls. |
 | 🧠 **Layered Project Memory** | Strict per-project `thr-NNN` isolation with a lean index, on-demand topics, and one-click AI splitting for legacy memory. |
-| 🔄 **Atomic Migration & Guard** | Lossless cross-process upgrade from v1.x (`project-threads` -> `apt`), dual-install conflict guard, safe updates, and reload drift banners (`#33`). |
+| 🔄 **Atomic Migration & Guard** | Lossless cross-process upgrade from v1.x (`project-threads` -> `apt`), dual-install conflict guard, one-click new Coordinator switching, and reload drift banners (`#33`, `#35`). |
 
 ## Core Workflow
 
@@ -66,7 +66,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 2. **In-Place vs. Clean Directory Upgrade**:
    - Running `git pull` inside existing `~/.gemini/config/plugins/project-threads` works cleanly with zero false conflict warnings (`legacy_dir_inplace`).
    - If you clone fresh into `~/.gemini/config/plugins/apt` while `~/.gemini/config/plugins/project-threads` still exists, the dual-install guard alerts you in the header, Settings card, and MCP notice with a copyable manual removal command (APT never deletes plugin directories automatically).
-3. **Legacy Coordinator Transition**: Existing Coordinators bound in v1.x receive a one-time `[APT v2.0 Migration Notice]` introducing `apt_coordinator` plus a dismissible transition banner on the Threads pane to switch Coordinator or dismiss permanently.
+3. **Legacy Coordinator Transition**: Existing Coordinators bound in v1.x receive a one-time `[APT v2.0 Migration Notice]` introducing `apt_coordinator` plus a dismissible transition banner on the Threads pane to switch Coordinator (including one-click new Coordinator creation and switching right inside the rebind modal) or dismiss permanently.
 
 </details>
 
@@ -151,7 +151,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar manifest (APT)
 │   ├── package.json
-│   ├── main.mjs                            # Local API server (rev 17), compact state, install guard & dismiss routes
+│   ├── main.mjs                            # Local API server (rev 18), compact state, install guard & rebind routes
 │   ├── index.html                          # Swarm-styled APT board, conflict/migration banners, settings & preview
 │   ├── theme.css                           # --pt-* scoped design tokens (light & dark themes)
 │   └── app.js                              # Live polling, slash menu, draft model, Codex & migration transition UI
