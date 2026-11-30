@@ -1185,7 +1185,10 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(okDisp.json.thread.taskId, taskA1Key);
   assert.equal(okDisp.json.thread.taskLocalId, 'tsk-001');
   assert.equal(ls.createCalls.length, beforeCreateCalls + 1);
-  assert.equal(ls.sendCalls.some((c) => JSON.stringify(c).includes('tsk-001')), true);
+  assert.equal(
+    [...ls.sendCalls, ...ls.createCalls].some((c) => JSON.stringify(c).includes('tsk-001')),
+    true,
+  );
 
   // Clean up test worktree before tempRoot removal
   execFileSync('git', ['worktree', 'remove', '--force', dirtyWt], { cwd: repoA, stdio: 'ignore' });

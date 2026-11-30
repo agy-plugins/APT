@@ -8,8 +8,10 @@ import test from 'node:test';
 
 import {
   WORKER_UPDATE_STEPS_AGENT_SPEC,
+  buildModelConfigLookup,
   buildSendUserCascadeMessagePayload,
   extractModelInfoFromGeneratorMetadata,
+  extractSelectableModels,
   hasConcretePlannerConfig,
   isCustomAgentSpecRejectionError,
   isEmptyPromptRejectionError,
@@ -24,6 +26,7 @@ import {
   createAndRebindCoordinator,
   dispatchThread,
   executeDecisionAction,
+  getThreadMessages,
   loadRegistry,
   normalizeKey,
   requestBatchArchiveWorktreesToCoordinator,
@@ -31,6 +34,7 @@ import {
   saveSettings,
   sendThreadMessage,
   syncCompletionToCoordinator,
+  syncThreads,
 } from '../lib/store.mjs';
 import { triggerWatchdogPatrol } from '../lib/watchdog.mjs';
 
@@ -280,7 +284,7 @@ test('Issue #40 unit: WORKER_UPDATE_STEPS_AGENT_SPEC, buildSendUserCascadeMessag
   });
   assert.equal('customAgentSpec' in emptySpecPayload, false);
 
-  // P0/P1-2 invariant: customAgentSpec MUST be omitted whenever concrete plannerConfig is absent, non-string, alias, UNSPECIFIED, or mixed invalid
+  // P0/P1-2 & P2-R1 invariant: customAgentSpec omitted without concrete plannerConfig; MODEL_UNSPECIFIED never shadows usage.model or dedups custom models
   assert.equal(
     extractModelInfoFromGeneratorMetadata({
       generatorMetadata: [
@@ -289,6 +293,44 @@ test('Issue #40 unit: WORKER_UPDATE_STEPS_AGENT_SPEC, buildSendUserCascadeMessag
     })?.modelEnum,
     '',
   );
+  assert.equal(
+    extractModelInfoFromGeneratorMetadata({
+      generatorMetadata: [
+        {
+          chatModel: {
+            model: 'MODEL_UNSPECIFIED',
+            usage: { model: 'MODEL_PLACEHOLDER_M528' },
+            modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+          },
+        },
+      ],
+    })?.modelEnum,
+    'MODEL_PLACEHOLDER_M528',
+  );
+  const unspecCatalog = {
+    clientModelConfigs: [
+      {
+        label: 'Custom Alpha',
+        modelId: 'custom/alpha',
+        modelOrAlias: { model: 'MODEL_UNSPECIFIED' },
+      },
+      {
+        label: 'Custom Beta',
+        modelId: 'custom/beta',
+        modelOrAlias: { model: 'MODEL_UNSPECIFIED' },
+      },
+    ],
+    defaultOverrideModelConfig: { modelOrAlias: { model: 'MODEL_UNSPECIFIED' } },
+  };
+  const unspecLookup = buildModelConfigLookup(unspecCatalog);
+  assert.equal(unspecLookup.byEnum.has('MODEL_UNSPECIFIED'), false);
+  const unspecModels = extractSelectableModels(unspecCatalog);
+  assert.equal(unspecModels.length, 2);
+  assert.deepEqual(
+    unspecModels.map((m) => m.modelId),
+    ['custom/alpha', 'custom/beta'],
+  );
+  assert.equal(unspecModels.every((m) => m.modelEnum === '' && !m.isDefault), true);
   for (const unsafePlanner of [
     null,
     [],
@@ -1984,6 +2026,174 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
   });
   assert.equal(ls.sendRequests.at(-1).cascadeConfig?.plannerConfig?.planModel, 'MODEL_PLACEHOLDER_M319');
   assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+
+  // 4h. [P1-R1] syncThreads() & getThreadMessages() persist modelEnum='' on enum-less switch and avoid stale cache pollution
+  const r4h = loadRegistry({ bypassCache: true });
+  r4h.threads['thr-sync-clear-1'] = {
+    threadId: 'thr-sync-clear-1',
+    localId: 'thr-057',
+    conversationId: 'conv-sync-clear-1',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'gemini-4-hydrogen-xhigh',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+  };
+  r4h.threads['thr-sync-clear-2'] = {
+    threadId: 'thr-sync-clear-2',
+    localId: 'thr-058',
+    conversationId: 'conv-sync-clear-2',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'gemini-4-hydrogen-xhigh',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+  };
+  saveRegistry(r4h);
+  ls.genMetaByCascade.set('conv-sync-clear-1', [
+    {
+      stepIndices: [1, 2],
+      chatModel: {
+        model: 'MODEL_UNSPECIFIED',
+        responseModel: 'OpenAI/o3-pro',
+        modelDisplayName: 'OpenAI o3-pro',
+      },
+    },
+  ]);
+  ls.genMetaByCascade.set('conv-sync-clear-2', [
+    {
+      stepIndices: [1, 2],
+      chatModel: {
+        model: 'MODEL_UNSPECIFIED',
+        responseModel: 'OpenAI/o3-pro',
+        modelDisplayName: 'OpenAI o3-pro',
+      },
+    },
+  ]);
+  await syncThreads({ workspacePath: repoDir, forceLsCheck: true });
+  const afterSync4h = loadRegistry({ bypassCache: true }).threads['thr-sync-clear-1'];
+  assert.equal(afterSync4h.resolvedModel, 'OpenAI/o3-pro');
+  assert.equal(afterSync4h.modelDisplayName, 'OpenAI o3-pro');
+  assert.equal(afterSync4h.modelEnum, '');
+
+  // Simulate stale threadModelCache vs diverged thread record on getThreadMessages -> cache debounce hit must NOT pull stale t.modelEnum
+  const msg4h = await getThreadMessages({
+    threadId: 'thr-sync-clear-2',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    lsSoftTimeoutMs: 1200,
+  });
+  assert.equal(msg4h.thread.resolvedModel, 'OpenAI/o3-pro');
+  assert.equal(msg4h.thread.modelEnum, '');
+  assert.equal(loadRegistry({ bypassCache: true }).threads['thr-sync-clear-2'].modelEnum, '');
+  await sendThreadMessage({
+    threadId: 'thr-sync-clear-2',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Plain follow-up after getThreadMessages cleared enum',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // 4i. [P1-R1] Native sidebar switch updating only modelDisplayName from { resolvedModel:'', modelEnum:'MODEL_PLACEHOLDER_M319' }
+  const r4i = loadRegistry({ bypassCache: true });
+  r4i.threads['thr-display-switch-1'] = {
+    threadId: 'thr-display-switch-1',
+    localId: 'thr-059',
+    conversationId: 'conv-display-switch-1',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'flash',
+    resolvedModel: '',
+    modelDisplayName: '',
+    modelEnum: 'MODEL_PLACEHOLDER_M319',
+    runState: 'RUN_STATE_RUNNING',
+    archived: false,
+  };
+  saveRegistry(r4i);
+  ls.genMetaByCascade.set('conv-display-switch-1', [
+    {
+      stepIndices: [1, 2],
+      chatModel: {
+        model: '',
+        responseModel: '',
+        modelDisplayName: 'OpenAI o3-pro',
+      },
+    },
+  ]);
+  await syncThreads({ workspacePath: repoDir, forceLsCheck: true });
+  const afterSync4i = loadRegistry({ bypassCache: true }).threads['thr-display-switch-1'];
+  assert.equal(afterSync4i.modelDisplayName, 'OpenAI o3-pro');
+  assert.equal(afterSync4i.modelEnum, '');
+  // Even if corrupted pre-sync state still had { resolvedModel:'', modelDisplayName:'OpenAI o3-pro', modelEnum:'MODEL_PLACEHOLDER_M319' }, never roll back to M319
+  const r4iCorrupt = loadRegistry({ bypassCache: true });
+  r4iCorrupt.threads['thr-display-switch-1'].modelEnum = 'MODEL_PLACEHOLDER_M319';
+  saveRegistry(r4iCorrupt);
+  await sendThreadMessage({
+    threadId: 'thr-display-switch-1',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up after displayName-only native switch',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // 4j. [P1-R1] Switching explicitly to pure MODEL_ALIAS_AUTO clears resolvedModel/modelEnum and prevents rollback on next plain follow-up
+  const r4j = loadRegistry({ bypassCache: true });
+  r4j.threads['thr-alias-switch'] = {
+    threadId: 'thr-alias-switch',
+    localId: 'thr-060',
+    conversationId: 'conv-alias-switch',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'gemini-4-hydrogen-xhigh',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  saveRegistry(r4j);
+  const aliasRes = await sendThreadMessage({
+    threadId: 'thr-alias-switch',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Switch to pure MODEL_ALIAS_AUTO',
+    model: 'MODEL_ALIAS_AUTO',
+  });
+  assert.equal(aliasRes.thread.modelEnum, '');
+  assert.equal(aliasRes.thread.resolvedModel, '');
+  assert.equal(aliasRes.thread.pendingModelSwitch?.modelAlias, 'MODEL_ALIAS_AUTO');
+  assert.equal(aliasRes.thread.pendingModelSwitch?.resolvedModel, '');
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig?.plannerConfig?.requestedModel?.alias, 'MODEL_ALIAS_AUTO');
+
+  await sendThreadMessage({
+    threadId: 'thr-alias-switch',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Plain follow-up after switching to MODEL_ALIAS_AUTO',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
 
   // 5. Global P0 hard assertion: ZERO SendUserCascadeMessage calls carried customAgentSpec without concrete plannerConfig
   assert.equal(specWithoutPlannerViolations.length, 0);
