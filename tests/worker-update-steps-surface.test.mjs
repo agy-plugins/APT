@@ -9,6 +9,7 @@ import test from 'node:test';
 import {
   WORKER_UPDATE_STEPS_AGENT_SPEC,
   buildSendUserCascadeMessagePayload,
+  extractModelInfoFromGeneratorMetadata,
   hasConcretePlannerConfig,
   isCustomAgentSpecRejectionError,
   isEmptyPromptRejectionError,
@@ -279,22 +280,61 @@ test('Issue #40 unit: WORKER_UPDATE_STEPS_AGENT_SPEC, buildSendUserCascadeMessag
   });
   assert.equal('customAgentSpec' in emptySpecPayload, false);
 
-  // P0 invariant: customAgentSpec MUST be omitted whenever concrete plannerConfig is absent or non-concrete
+  // P0/P1-2 invariant: customAgentSpec MUST be omitted whenever concrete plannerConfig is absent, non-string, alias, UNSPECIFIED, or mixed invalid
+  assert.equal(
+    extractModelInfoFromGeneratorMetadata({
+      generatorMetadata: [
+        { chatModel: { model: 'MODEL_UNSPECIFIED', responseModel: 'gemini-4-neon-low' } },
+      ],
+    })?.modelEnum,
+    '',
+  );
+  for (const unsafePlanner of [
+    null,
+    [],
+    { plannerConfig: [] },
+    { plannerConfig: {} },
+    { plannerConfig: { planModel: 123 } },
+    { plannerConfig: { planModel: 'default' } },
+    { plannerConfig: { planModel: 'gemini-pro' } },
+    { plannerConfig: { planModel: 'gemini-flash' } },
+    { plannerConfig: { planModel: 'gemini-flash-lite' } },
+    { plannerConfig: { planModel: 'MODEL_UNSPECIFIED' } },
+    { plannerConfig: { planModel: 'MODEL_GOOGLE_UNSPECIFIED' } },
+    { plannerConfig: { planModel: 'GPT-5.3 \u00B7 Codex' } },
+    { plannerConfig: { planModel: 'MODEL_PLACEHOLDER_M528', requestedModel: { model: 'flash' } } },
+    { plannerConfig: { planModel: 'MODEL_PLACEHOLDER_M528', requestedModel: { model: 'gemini-flash' } } },
+    { plannerConfig: { planModel: 'MODEL_PLACEHOLDER_M528', requestedModel: { alias: 'MODEL_ALIAS_AUTO' } } },
+    { plannerConfig: { planModel: 'MODEL_UNSPECIFIED', requestedModel: { model: 'gemini-4-hydrogen-xhigh' } } },
+  ]) {
+    assert.equal(hasConcretePlannerConfig(unsafePlanner), false, `unsafe plannerConfig: ${JSON.stringify(unsafePlanner)}`);
+  }
+
   for (const unsafeOpts of [
     { customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     { model: 'pro', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     { model: 'flash', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     { model: 'flash_lite', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     { model: 'inherit', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: 'default', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: 'gemini-pro', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: 'gemini-flash', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: 'gemini-flash-lite', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: 'MODEL_UNSPECIFIED', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { modelEnum: 'MODEL_GOOGLE_UNSPECIFIED', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: 123, customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: { bogus: 1 }, customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { model: 'GPT-5.3 \u00B7 Codex', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     { model: 'Gemini 4 Hydrogen (XHigh)', customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     { modelOrAlias: { alias: 'MODEL_ALIAS_AUTO' }, customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
+    { cascadeConfig: [], customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     { cascadeConfig: { plannerConfig: {} }, customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC },
     {
-      cascadeConfig: { plannerConfig: { planModel: 'flash' } },
+      cascadeConfig: { plannerConfig: { planModel: 'MODEL_PLACEHOLDER_M528', requestedModel: { model: 'flash' } } },
       customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC,
     },
     {
-      cascadeConfig: { plannerConfig: { requestedModel: { alias: 'MODEL_ALIAS_AUTO' } } },
+      cascadeConfig: { plannerConfig: { planModel: 'MODEL_PLACEHOLDER_M528', requestedModel: { alias: 'MODEL_ALIAS_AUTO' } } },
       customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC,
     },
   ]) {
@@ -1391,7 +1431,7 @@ test('Issue #40 P1/P2 review regressions: initialRunState/duration when empty Cr
 });
 
 test('Issue #40 P0 runtime invariant: never send customAgentSpec without concrete plannerConfig across sendUserCascadeMessage, tier aliases, offline catalog, and legacy thread follow-ups', async (t) => {
-  const { tempRoot } = createTempEnv(t, 'pt-surface-p0-guard-');
+  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-surface-p0-guard-');
   const repoDir = join(tempRoot, 'repo-p0-guard');
   initGitRepo(repoDir);
   const scopeKey = normalizeKey(repoDir);
@@ -1403,6 +1443,12 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
         label: 'Gemini 4 Neon (High)',
         modelId: 'gemini-4-neon-high',
         modelOrAlias: { model: 'MODEL_PLACEHOLDER_M532' },
+        quotaInfo: { remainingFraction: 0.9 },
+      },
+      {
+        label: 'Gemini 4 Hydrogen (XHigh)',
+        modelId: 'gemini-4-hydrogen-xhigh',
+        modelOrAlias: { model: 'MODEL_PLACEHOLDER_M528' },
         quotaInfo: { remainingFraction: 0.9 },
       },
       {
@@ -1422,6 +1468,10 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
         modelId: 'claude-opus-4-6-thinking',
         modelOrAlias: { model: 'MODEL_PLACEHOLDER_M401' },
         quotaInfo: { remainingFraction: 0.8 },
+      },
+      {
+        label: 'OpenAI o3-pro',
+        modelId: 'OpenAI/o3-pro',
       },
     ],
     defaultOverrideModelConfig: {
@@ -1447,13 +1497,7 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
       res.end(JSON.stringify(activeCatalog));
     },
     onSendUserCascadeMessage: (req, res, payload) => {
-      const planner = payload.cascadeConfig?.plannerConfig;
-      const hasPlanner = Boolean(
-        planner &&
-          ((typeof planner.planModel === 'string' && planner.planModel.trim()) ||
-            (typeof planner.requestedModel?.model === 'string' && planner.requestedModel.model.trim())),
-      );
-      if (payload.customAgentSpec && !hasPlanner) {
+      if (payload.customAgentSpec && !hasConcretePlannerConfig(payload.cascadeConfig)) {
         // Real LS returns HTTP 200 then crashes asynchronously with "plan model not specified"
         specWithoutPlannerViolations.push(payload);
       }
@@ -1597,10 +1641,25 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
   assert.equal(ls.sendRequests.length, sendsBeforeAmbig);
   assert.equal(thrAmbigFlash.model, 'flash');
 
-  // Non-Gemini vendors with "Flash" or "-pro" (Qwen Flash / OpenAI o3-pro) -> pro/flash must NEVER drift to third-party models
+  // Non-Gemini vendors with "Flash" or "-pro" (GLM-4.5-Flash / GPT-Flash / Qwen Flash / OpenAI o3-pro) -> pro/flash/flash_lite must NEVER drift to third-party models
   resetModelConfigCache();
   activeCatalog = {
     clientModelConfigs: [
+      {
+        label: 'GLM-4.5-Flash',
+        modelId: 'glm-4.5-flash',
+        modelOrAlias: { model: 'MODEL_PLACEHOLDER_GLM' },
+      },
+      {
+        label: 'GLM-Flash-Lite',
+        modelId: 'glm-flash-lite',
+        modelOrAlias: { model: 'MODEL_PLACEHOLDER_GLMLITE' },
+      },
+      {
+        label: 'GPT-Flash',
+        modelId: 'gpt-flash',
+        modelOrAlias: { model: 'MODEL_PLACEHOLDER_GPTF' },
+      },
       {
         label: 'Qwen 3 Flash',
         modelId: 'qwen-3-flash',
@@ -1616,22 +1675,29 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
     defaultOverrideModelConfig: { modelOrAlias: { model: 'MODEL_PLACEHOLDER_O3PRO' } },
   };
   const sendsBeforeVendor = ls.sendRequests.length;
-  await dispatchThread({
-    workspacePath: repoDir,
-    coordinatorId: coordId,
-    title: 'No Gemini Flash vendor guard',
-    taskPrompt: 'Must not drift flash to Qwen.',
-    model: 'flash',
-    createWorktree: false,
-  });
-  await dispatchThread({
-    workspacePath: repoDir,
-    coordinatorId: coordId,
-    title: 'No Gemini Pro vendor guard',
-    taskPrompt: 'Must not drift pro to OpenAI o3-pro.',
-    model: 'pro',
-    createWorktree: false,
-  });
+  for (const tier of ['flash', 'flash_lite', 'pro']) {
+    await dispatchThread({
+      workspacePath: repoDir,
+      coordinatorId: coordId,
+      title: `No Gemini ${tier} vendor guard`,
+      taskPrompt: `Must not drift ${tier} to non-Gemini vendors.`,
+      model: tier,
+      createWorktree: false,
+    });
+    assert.match(ls.createRequests.at(-1).prompt?.[0]?.text || '', /Must not drift/);
+  }
+  // [P2-1] MODEL_ALIAS_* and *_UNSPECIFIED bypass empty-create directly into CreateConversation(fullPrompt)
+  for (const rawUnsafeEnum of ['MODEL_ALIAS_AUTO', 'MODEL_UNSPECIFIED']) {
+    await dispatchThread({
+      workspacePath: repoDir,
+      coordinatorId: coordId,
+      title: `Guard ${rawUnsafeEnum}`,
+      taskPrompt: `Direct create for ${rawUnsafeEnum}.`,
+      model: rawUnsafeEnum,
+      createWorktree: false,
+    });
+    assert.match(ls.createRequests.at(-1).prompt?.[0]?.text || '', /Direct create for/);
+  }
   assert.equal(ls.sendRequests.length, sendsBeforeVendor);
 
   // Offline catalog across pro / flash / flash_lite / inherit -> direct CreateConversation, zero SendUserCascadeMessage
@@ -1811,6 +1877,113 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
   onFollowUpCatalogOrGen = null;
   assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
   assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // 4f. [P1-1] Switching from concrete modelEnum to pure slug 'OpenAI/o3-pro' clears stale modelEnum,
+  // prevents saveRegistry disk resurrection, and never rolls back next plain follow-up to old enum
+  const regPreSwitch = loadRegistry({ bypassCache: true });
+  regPreSwitch.threads['thr-switch-to-slug'] = {
+    threadId: 'thr-switch-to-slug',
+    localId: 'thr-055',
+    conversationId: 'conv-switch-to-slug',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'gemini-4-hydrogen-xhigh',
+    resolvedModel: 'gemini-4-hydrogen-xhigh',
+    modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  saveRegistry(regPreSwitch);
+
+  const switchToSlugRes = await sendThreadMessage({
+    threadId: 'thr-switch-to-slug',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Switch to pure slug OpenAI/o3-pro',
+    model: 'OpenAI/o3-pro',
+    modelDisplayName: 'OpenAI o3-pro',
+  });
+  assert.equal(switchToSlugRes.thread.modelEnum, '');
+  assert.equal(switchToSlugRes.thread.resolvedModel, 'OpenAI/o3-pro');
+
+  // Simulate stale disk snapshot race: saveRegistry must NOT resurrect diskT.modelEnum when resolvedModel diverged or pendingModelSwitch is set
+  const staleDiskSnap = loadRegistry({ bypassCache: true });
+  const inMemBeforeRace = loadRegistry({ bypassCache: true });
+  staleDiskSnap.threads['thr-switch-to-slug'].modelEnum = 'MODEL_PLACEHOLDER_M528';
+  staleDiskSnap.threads['thr-switch-to-slug'].resolvedModel = 'gemini-4-hydrogen-xhigh';
+  saveRegistry(staleDiskSnap);
+  saveRegistry(inMemBeforeRace);
+  assert.equal(loadRegistry({ bypassCache: true }).threads['thr-switch-to-slug'].modelEnum, '');
+
+  // Next plain follow-up immediately after switch -> MUST NOT roll back to MODEL_PLACEHOLDER_M528
+  await sendThreadMessage({
+    threadId: 'thr-switch-to-slug',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Plain follow-up after switching to OpenAI/o3-pro',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // Even a corrupted pre-existing record with BOTH old modelEnum and new resolvedModel ('OpenAI/o3-pro') refuses stale enum
+  const corruptReg = loadRegistry({ bypassCache: true });
+  corruptReg.threads['thr-switch-to-slug'].pendingModelSwitch = undefined;
+  corruptReg.threads['thr-switch-to-slug'].modelEnum = 'MODEL_PLACEHOLDER_M528';
+  corruptReg.threads['thr-switch-to-slug'].resolvedModel = 'OpenAI/o3-pro';
+  saveRegistry(corruptReg);
+  await sendThreadMessage({
+    threadId: 'thr-switch-to-slug',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Plain follow-up on inconsistent enum+resolvedModel',
+  });
+  assert.equal('customAgentSpec' in ls.sendRequests.at(-1), false);
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
+
+  // 4g. [P2-2] Cross-restart zero-RPC extractTranscriptModel fallback unlocks update_steps when generatorMetadata is empty
+  const txOnlyDir = join(appDataDir, 'brain', 'conv-legacy-tx-only', '.system_generated', 'logs');
+  mkdirSync(txOnlyDir, { recursive: true });
+  writeFileSync(
+    join(txOnlyDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'Check flash logs' }),
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        model: 'gemini-3.8-flash-medium',
+        content: '### 线程总结\nDone.',
+      }),
+    ].join('\n'),
+    'utf8',
+  );
+  const txReg = loadRegistry({ bypassCache: true });
+  txReg.threads['thr-legacy-tx-only'] = {
+    threadId: 'thr-legacy-tx-only',
+    localId: 'thr-056',
+    conversationId: 'conv-legacy-tx-only',
+    coordinatorId: coordId,
+    workspaceKey: scopeKey,
+    projectId: 'proj-surf-1',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    model: 'flash',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  };
+  saveRegistry(txReg);
+  await sendThreadMessage({
+    threadId: 'thr-legacy-tx-only',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    message: 'Follow-up after LS restart with empty generatorMetadata',
+  });
+  assert.equal(ls.sendRequests.at(-1).cascadeConfig?.plannerConfig?.planModel, 'MODEL_PLACEHOLDER_M319');
+  assert.deepEqual(ls.sendRequests.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
 
   // 5. Global P0 hard assertion: ZERO SendUserCascadeMessage calls carried customAgentSpec without concrete plannerConfig
   assert.equal(specWithoutPlannerViolations.length, 0);
