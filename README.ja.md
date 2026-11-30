@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.0.1-38BDF8?style=flat-square" alt="Version v2.0.1" />
+    <img src="https://img.shields.io/badge/version-v2.1.0-38BDF8?style=flat-square" alt="Version v2.1.0" />
     <img src="https://img.shields.io/badge/dependencies-ゼロ依存%20(Node.js%20ESM)-34D399?style=flat-square" alt="ゼロ依存" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -26,12 +26,13 @@
 | 機能 | 得られる体験 |
 | --- | --- |
 | 🧭 **落ち着いた Coordinator** | メインウィンドウをスコープ設計と意思決定に集中させ、マージ済みのクリーンな Worktree をワンクリックで一括アーカイブできます。 |
-| 🌿 **3 トラック並列実行** | Worktree でのコード編集、ゼロコピーの読み取り専用リサーチ、モデル横断レビューを並列実行し、リアルタイムの実行時間や専用デフォルト設定を管理できます。 |
-| 🤖 **Antigravity + Codex CLI** | Antigravity または外部 **Codex CLI** 上でモード別デフォルト、オフラインカタログのフォールバック、インラインプレビュー、外部 CLI セッション監視（`#32`）付きでタスクを実行します。 |
-| 📥 **保留中の決定（Pending Decisions）** | 完了したスレッドは自動で報告が戻り、クイックボタンやカスタム指示の直接送信ですぐに対応できます。 |
-| 👀 **インラインプレビュー & / スキル** | ライブステップを確認し、`/skills` やコマンドを起動し、実行を停止したり、ウォッチドッグの巡回下で「次のメッセージから適用」下書き表示付きのモデル切替を行えます。 |
+| 📋 **Coordinator タスク一覧 (`#39`)** | プロジェクト単位の `tsk-NNN` タスクでアクティブ/アーカイブ済みスレッドを集約し、グループ/フラット表示や遅延読込に対応します。 |
+| 🌿 **3 トラック並列実行** | Worktree でのコード編集、ゼロコピーの読み取り専用リサーチ、モデル横断レビューをリアルタイムの実行時間や専用デフォルト設定と並行実行できます。 |
+| 🤖 **Antigravity + Codex CLI** | Antigravity または外部 **Codex CLI** でモード別デフォルト、外部セッション検出、ローカル可逆ソフトアーカイブを実行できます（`#32`、`#36`）。 |
+| 📥 **保留中の決定（Pending Decisions）** | 完了したスレッドは自動で報告が戻り、クイックボタン、カスタム指示、ローカル同期高速読取り（`#38`）ですぐに対応できます。 |
+| 👀 **インラインプレビュー & ライブ手順 (`#40`)** | ワーカー専用の `update_steps` 進捗、`/skills` 補完、スレッド一覧の折りたたみ、大規模アーカイブの段階読込と下書きモデル切替に対応します。 |
 | 🧠 **階層型プロジェクトメモリ** | プロジェクトごとの厳密な `thr-NNN` 分離により、軽量インデックス、オンデマンドトピック、レガシーメモリのワンクリック AI 分割を提供します。 |
-| 🔄 **アトミック移行と二重導入ガード** | v1.x（`project-threads` -> `apt`）からのプロセス間ロスレス移行、二重インストール競合ガード、ワンクリックでの新規 Coordinator 作成・切替、リロードドリフトバナー（`#33`、`#35`）を備えています。 |
+| 🔄 **移行・ガード & バイリンガル更新** | v1.x ロスレス移行、二重導入ガード、空白画面タイムアウト復旧カード（`#38`）、ドリフトバナー、1:1 日英/中英対訳 Release Notes 更新を備えます。 |
 
 ## コアワークフロー
 
@@ -90,12 +91,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### アーキテクチャとワークフロー機構
 
 - **プロトコル `v20`、アトミック移行 & 二重導入ガード（`#33`）**: `PreInvocation` / `PreToolUse` / `Stop` フックで保護されます。`lib/migration.mjs` は `project-threads` 状態から `apt` へのプロセス間アトミック・ロスレス移行をステージング検証、破損時ロールバック、`loadRegistry()` / `codex-events.mjs` での実行時自己修復とともに実行します。`lib/install-guard.mjs` は `~/.gemini/config/plugins/` を走査してクリーンな単一導入、無害な `legacy_dir_inplace`、競合する `dual_install` を自動削除なしで判別し、既存 Coordinator には 1 回限りの `apt_coordinator` 通知と非表示化可能なボード移行カード（`POST /api/migration_notice_dismiss`）を提供します。
-- **モード別アーカイブ、一括クリーンアップ & 決定事項**: 読み取り専用スレッドと Review スレッドは報告後に自律アーカイブできます。Worktree スレッドはユーザー検収まで維持され、`../.worktrees/<repo>/<thread-slug>` 配下のクリーンな Worktree を削除する前に通常マージと `cherry-pick` コミットの双方を認識します。Coordinator レベルの **`Archive Ready`** ヘッダーボタンはサーバー側でクリーンかつマージ済みの Worktree を再検証し、`#pt-modal` 経由で構造化された `[BOARD_ACTION]` 一括アーカイブ要求を送信します。また、Archived タブにはライブ件数付きの **`All / Pending Worktree`** フィルターピルが追加されました（Worktree を持たないアーカイブ済みスレッドに対する LS/Git サブプロセス負荷はゼロ）。明示的な決定カードは `send_coordinator`、`archive_thread`、`dismiss`、インライン `custom_reply`（冪等クレームと解決後の `merge_ready` 抑止付き）に対応し、Worktree の自動ヒントとの重複を排除します。
+- **Coordinator タスク一覧 & グループ表示（`#39`）**: プロジェクト単位で分離された `tsk-NNN` タスク管理（`lib/tasks.mjs` および第 9 MCP ツール `manage_tasks`）により、`create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` とトゥームストーン統合保護を提供します。Sidecar `API rev 20`（`coordinator_tasks` を含む 26 機能フラグ）はグループ/フラット切替、ディスパッチドロワーでの `taskId` 紐付け、タスクモーダル、アーカイブ済み関連スレッドのオンデマンド読込に対応します。
+- **モード別アーカイブ、一括クリーンアップ & 決定事項**: 読み取り専用スレッドと Review スレッドは報告後に自律アーカイブできます。Worktree スレッドはユーザー検収まで維持され、`../.worktrees/<repo>/<thread-slug>` 配下のクリーンな Worktree を削除する前に通常マージと `cherry-pick` コミットの双方を認識します。Coordinator レベルの **`Archive Ready`** ヘッダーボタンはサーバー側でクリーンかつマージ済みの Worktree を再検証し、`#pt-modal` 経由で構造化された `[BOARD_ACTION]` 一括アーカイブ要求を送信します。また、Archived タブにはライブ件数付きの **`All / Pending Worktree`** フィルターピルが追加されました（Worktree を持たないアーカイブ済みスレッドに対する LS/Git サブプロセス負荷はゼロ）。明示的な決定カードは `send_coordinator`、`archive_thread`、`dismiss`、インライン `custom_reply`（冪等クレーム、監査用 `dismissReason` / `dismissSource`、解決後の `merge_ready` 抑止付き）に対応し、Worktree の自動ヒントとの重複を排除します。
 - **2 層共有プロジェクトメモリ & AI 分割**: `.agents/rules/project-memory.md` を簡潔な軽量インデックス（`<= 60` 行 / `~4KB`）に保ち、モジュール詳細はディスパッチ時にキーワード一致するオンデマンド `.agents/memory/<topic>.md` ファイルへ分離します。従来のフラットメモリのワンクリック・ロスレス移行（検証済み `legacy` アーカイブとアトミックロールバック、ローカル状態のみをリセットする旨を明示したモーダル付き）、`legacy` トピックカード上の **`Split with AI`** アクション（`[LEGACY_TOPIC_SPLIT_REQUEST]` により意味単位のトピックへ分解し `legacy` を整理）、管理されたマージ/アーカイブ規約、リポジトリ単位ファイルロックをサポートします。
-- **Fail-Closed 分離、ウォッチドッグ & 先行ライブステップ**: リアルタイムの `GetConversation` メタデータと Git リポジトリルートにより、スレッド・バインディング・決定事項・メモリを厳密にスコープ分離します（`get_thread_detail`、`send_thread_message`、`archive_thread` は `scope: "*"` を渡さない限りプロジェクトスコープを要求し、プロジェクト内 `thr-NNN` および従来の `#N` 検索は対象プロジェクトに厳密限定）。プロジェクト単位の非ブロッキング背景ウォッチドッグ（`lib/watchdog.mjs`）が停滞実行、長時間バックグラウンド `run_command` タスク、状態不整合をスヌーズ・クールダウン・アトミッククレーム重複排除付きで監視し、ワーカープロンプトの先頭で `update_steps` 初回並列チェックリストを案内してライブ進捗追跡を安定させます。
-- **3 モード別モデル、スラッシュスキル、実行時間テレメトリ & ネイティブプレビュー**: 2 階層モデルファミリー + 思考レベルセレクターによりスレッド途中でのモデル切替時に **"Next message uses ..."** 下書きピルとワンクリック戻しを表示し、統一された **`Extra High`** 正規化、3 つの独立モードデフォルト（Worktree / Read-Only / Review）、ファーストクラスの **`inherit`（Coordinator に追従）** 解決、インライン `/` スラッシュコマンド・Skill 補完（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 注入、ホストコマンド用のメインウィンドウ引き継ぎバナー）、追加 RPC ゼロのトークン/コンパクション表示、さらにマルチターン累積・実行中ライブ加算・アーカイブ時凍結の実行時間テレメトリを提供します。Swarm スタイルのボードは `--pt-*` スコープトークン、構造化ステータスチップとカードメタデータ、`ReadProject` による実プロジェクト名、安定した `.chat-stream` / `.trace-box` レイアウト、ライブ停止/キャンセル対応の 1:1 インライン **`Preview`** ドロワー、**`Open ↗`** ポップアウト、`English / 简体中文 / 繁體中文` の自動ロケール同期を備えています。
-- **独立 Codex CLI エンジン、統合設定 & 外部セッション（`#27`、`#30`、`#31`、`#32`、`#34`）**: Antigravity LS 外の隔離 Git Worktree（または読み取り専用/レビュー範囲）でローカル `codex exec` / `codex exec resume`（`lib/engines/`）を直接実行し、Windows の npm `codex.js` shim を静的展開してネイティブ `codex.exe`（`native-from-shim`）を直接起動し GUI ホストより真の CUI `node.exe` を優先します（60 秒整合プローブキャッシュ付き）。`lib/engines/codex-external-sessions.mjs`（`#32`）は対象プロジェクトと Worktree に厳密スコープした上で未管理の外部ネイティブ `~/.codex/sessions` を安全に検出し、読み取り専用プレビューとコピー可能な `codex resume` ヒントを提供します。さらにモード別（`worktree` / `readonly` / `review`）の `[Engine] + [Model] + [Effort]` アトミック保存（`codex.modeModels.*`）、オフラインカタログフォールバック（`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`）、`worktree_removed` 分離、`danger-full-access` 確認、ホワイトリスト `@openai/codex` インストール（`POST /api/codex_install`）を統合しています。
-- **コンパクトポーリング、メモリ上限 & バージョンドリフト保護**: 高頻度 `/api/state` ペイロードから重い `taskPrompt` / アーカイブ一覧 / メモリ本文を省略して軽量化（オンデマンド取得と遅延 UI 描画）し、Transcript 向けに 48 MB + 256 エントリ LRU キャッシュ、Codex イベント向けに 16 MB + 128 エントリ LRU キャッシュ、および `sync-claims/` 自動クリーンアップを適用します。また安全なデュアルチャンネル **`stable`**（`origin/main` / `vX.Y.Z`）・**`dev`**（`origin/dev` プレリリース）更新（`--ff-only`、`git reset --hard` は不使用）と、30 ファイルを監視する `lib/version-drift.mjs` および `<meta name="pt-client-boot">` 双方向リロードドリフト検出を組み合わせ、永続ボードバナーと重複排除済み MCP リロード通知を提示します。
+- **Fail-Closed 分離、ウォッチドッグ & `update_steps` 解禁（`#40`）**: リアルタイムの `GetConversation` メタデータと Git リポジトリルートにより、スレッド・バインディング・決定事項・メモリを厳密にスコープ分離します（`get_thread_detail`、`send_thread_message`、`archive_thread` は `scope: "*"` を渡さない限りプロジェクトスコープを要求し、プロジェクト内 `thr-NNN` および従来の `#N` 検索は対象プロジェクトに厳密限定）。プロジェクト単位の非ブロッキング背景ウォッチドッグ（`lib/watchdog.mjs`）が停滞実行、長時間バックグラウンド `run_command` タスク、状態不整合をスヌーズ・クールダウン・アトミッククレーム重複排除付きで監視します。`dispatch_thread` および継続ターンでは `SendUserCascadeMessage` に `customAgentSpec`（`AGENT_SURFACE_CLI`）と具体的な `plannerConfig` ガードを付与し（LS 拒否時は fail-open リトライ）、Coordinator を汚染せずワーカー専用に `update_steps` ライブ進捗チェックリストを解禁します。
+- **3 モード別モデル、スラッシュスキル、実行時間テレメトリ & UI 高速化（`#36`）**: 2 階層モデルファミリー + 思考レベルセレクターによりスレッド途中でのモデル切替時に **"Next message uses ..."** 下書きピルとワンクリック戻しを表示し、統一された **`Extra High`** 正規化、3 つの独立モードデフォルト（Worktree / Read-Only / Review）、ファーストクラスの **`inherit`（Coordinator に追従）** 解決、インライン `/` スラッシュコマンド・Skill 補完（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 注入、ホストコマンド用のメインウィンドウ引き継ぎバナー）、追加 RPC ゼロのトークン/コンパクション表示、さらにマルチターン累積・実行中ライブ加算・アーカイブ時凍結の実行時間テレメトリを提供します。Swarm スタイルのボードは `--pt-*` スコープトークン、構造化ステータスチップとカードメタデータ、`ReadProject` による実プロジェクト名、安定した `.chat-stream` / `.trace-box` レイアウト、作業スレッド領域の折りたたみ（`#o2-overview-top` をライブ維持しつつ `localStorage` 保存）、40 件単位のアーカイブ段階ページネーションと `data-rel-ts` 原地相対時刻更新、ライブ停止/キャンセル対応の 1:1 インライン **`Preview`** ドロワー、**`Open ↗`** ポップアウト、`English / 简体中文 / 繁體中文` の自動ロケール同期を備えています。
+- **独立 Codex CLI エンジン、統合設定 & 外部ソフトアーカイブ（`#27`、`#30`-`#32`、`#34`、`#36`）**: Antigravity LS 外の隔離 Git Worktree（または読み取り専用/レビュー範囲）でローカル `codex exec` / `codex exec resume`（`lib/engines/`）を直接実行し、Windows の npm `codex.js` shim を静的展開してネイティブ `codex.exe`（`native-from-shim`）を直接起動し GUI ホストより真の CUI `node.exe` を優先します（60 秒整合プローブキャッシュ付き）。`lib/engines/codex-external-sessions.mjs`（`#32`）は対象プロジェクトと Worktree に厳密スコープした上で未管理の外部ネイティブ `~/.codex/sessions` を安全に検出して読み取り専用プレビューとコピー可能な `codex resume` ヒントを提供し、`lib/engines/codex-external-archives.mjs`（`#36`）はプロジェクト別の可逆ローカルソフトアーカイブを `<stateDir>/external-codex-archives.json` に永続化（ロック保護・`~/.codex/` 非改変）し、認可後 `stamp` 短絡と一括アーカイブ/復元に対応します。モード別（`worktree` / `readonly` / `review`）の `[Engine] + [Model] + [Effort]` アトミック保存（`codex.modeModels.*`）、オフラインカタログフォールバック（`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`）、`worktree_removed` 分離、`danger-full-access` 確認、ホワイトリスト `@openai/codex` インストール（`POST /api/codex_install`）を統合しています。
+- **高耐性ポーリング、MCP 高速読取、可観測性 & バイリンガル更新器（`#38`）**: 高頻度 `/api/state` ペイロードを軽量化し 7 秒時間予算の縮退スナップショットと初回 `getWorkspaceUris` タイムアウト復旧カード（**`Retry Now`**）を提供し、MCP `manage_decisions(list)` はローカル同期読取高速パス（LS RPC・Git 起動ゼロ）を採用、`sidecar.log` に低速要求とプロセス診断を記録します。Transcript（48 MB / 256）と Codex イベント（16 MB / 128）の LRU 上限に加え、安全なデュアルチャンネル **`stable`** / **`dev`** 更新（`--ff-only`）と `lib/updater.mjs` による 1:1 英中バイリンガル GitHub Release Notes 表示（SemVer 下限検証・`git_commit_fallback` 付き）、30 ファイル監視の `lib/version-drift.mjs` と `<meta name="pt-client-boot">` 双方向ドリフト検出を組み合わせます。
 
 </details>
 
@@ -137,6 +139,7 @@ apt/
 │   │   ├── codex-engine.mjs                # Codex CLI exec/resume ランナー、PID 追跡 & ラベル整形
 │   │   ├── codex-client.mjs                # ゼロコスト環境プローブ、オフラインカタログ、認証 & 安全な npm 導入
 │   │   ├── codex-events.mjs                # JSONL イベントストリーム解析、16MB LRU キャッシュ & パス自己修復
+│   │   ├── codex-external-archives.mjs     # 外部 Codex セッションのプロジェクト別可逆ローカルソフトアーカイブ
 │   │   └── codex-external-sessions.mjs     # 外部 ~/.codex/sessions のスコープ付き読み取り専用検出 & プレビュー
 │   ├── install-guard.mjs                   # 二重インストール検出 & コピー可能な手動削除ガイド
 │   ├── ls-client.mjs                       # ローカル ConversationService クライアント & apt 状態ディレクトリ解決
