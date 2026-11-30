@@ -1218,6 +1218,94 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
   assert.equal(sandbox.api.getState().workspace, 'C:\\already-active-repo');
   assert.deepEqual([...sandbox.api.getState().resetScopeCalls], []);
 
+  // [thr-252 P2] Real start() + hostWorkspaceEventSeen guard:
+  // Timeout -> onWorkspaceChange(['file:///B']) -> onWorkspaceChange([]) -> late getWorkspaceUris() ['file:///A'] must be IGNORED
+  const startFn = extractFunctionSource(appJs, 'start');
+  const startIntervals = [];
+  let emitHostWsChange = null;
+  const startSandbox = {
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    setInterval: (fn, ms) => {
+      const id = globalThis.setInterval(fn, ms);
+      startIntervals.push(id);
+      return id;
+    },
+    clearInterval: globalThis.clearInterval,
+    window: {
+      sidecar: {
+        getWorkspaceUris: () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve(['file:///C:/stale-repo-A']), 140);
+          }),
+        onWorkspaceChange: (cb) => {
+          emitHostWsChange = cb;
+        },
+        onConversationChange: () => {},
+      },
+    },
+  };
+  vm.runInNewContext(
+    `
+    const WORKSPACE_URIS_TIMEOUT_MS = 50;
+    const BOARD_POLL_MS = 60000;
+    const CHAT_POLL_MS = 60000;
+    const params = new URLSearchParams('');
+    let workspace = '';
+    let currentTab = 'threads';
+    let openThreadId = '';
+    let lastSnap = null;
+    const resetCalls = [];
+    const refreshCalls = [];
+    const loadMemCalls = [];
+    const applyLocale = () => {};
+    const syncHostConversationScope = async () => false;
+    const resetScopeOnWorkspaceChange = (nextWs) => {
+      const clean = String(nextWs || '');
+      if (clean === workspace) return false;
+      resetCalls.push(clean);
+      workspace = clean;
+      return true;
+    };
+    const loadMemory = () => { loadMemCalls.push(workspace); };
+    const refreshBoard = async (force) => { refreshCalls.push({ workspace, force: Boolean(force) }); };
+    const normalizeValidConversationId = (x) => String(x || '').trim();
+    const readRawSidecarConvId = () => '';
+    const resetScopeOnConversationChange = () => {};
+    const syncDispatchModelSelectForState = () => {};
+    const loadSelectableModels = () => {};
+    const loadPluginUpdateStatus = () => {};
+    const syncLiveDurationTimer = () => {};
+    ${readWsFn}
+    ${startFn}
+    this.startApi = {
+      start,
+      getState: () => ({ workspace, resetCalls: [...resetCalls], refreshCalls: [...refreshCalls] }),
+    };
+    `,
+    startSandbox,
+  );
+  try {
+    await startSandbox.startApi.start();
+    assert.equal(startSandbox.startApi.getState().workspace, '');
+    assert.equal(typeof emitHostWsChange, 'function');
+    emitHostWsChange(['file:///C:/repo-B']);
+    assert.equal(startSandbox.startApi.getState().workspace, 'file:///C:/repo-B');
+    emitHostWsChange([]);
+    assert.equal(startSandbox.startApi.getState().workspace, '');
+    await new Promise((r) => setTimeout(r, 170));
+    const afterStaleResolve = startSandbox.startApi.getState();
+    assert.equal(
+      afterStaleResolve.workspace,
+      '',
+      'Late getWorkspaceUris() must NEVER write back stale repo-A after hostWorkspaceEventSeen is true',
+    );
+    assert.deepEqual([...afterStaleResolve.resetCalls], ['file:///C:/repo-B', '']);
+  } finally {
+    for (const id of startIntervals) globalThis.clearInterval(id);
+  }
+
   // Reset harness to initial blank error-card state before Section 2 checks
   sandbox.__setFetchResponder(async () => ({
     data: { error: 'sync_failed', message: 'LS offline', locale: 'zh-CN' },
@@ -1494,6 +1582,7 @@ test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & syml
   const repoB = join(tempRoot, 'repo-b');
   const repoC = join(tempRoot, 'repo-c-unreg');
   const repoD = join(tempRoot, 'repo-d-deconly');
+  const repoHash = join(tempRoot, 'repo#encoded');
   const nestedRepo = join(repoA, 'nested-subrepo');
   const pkgADir = join(repoA, 'packages');
   const subBDir = join(repoB, 'packages', 'sub');
@@ -1504,6 +1593,7 @@ test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & syml
   initGitRepo(repoB);
   initGitRepo(repoC);
   initGitRepo(repoD);
+  initGitRepo(repoHash);
   initGitRepo(nestedRepo);
   mkdirSync(pkgADir, { recursive: true });
   mkdirSync(subBDir, { recursive: true });
@@ -1529,6 +1619,7 @@ test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & syml
   const keyB = normalizeKey(repoB);
   const keyC = normalizeKey(repoC);
   const keyD = normalizeKey(repoD);
+  const keyHash = normalizeKey(repoHash);
   const keyNested = normalizeKey(nestedRepo);
   const keyDSub = normalizeKey(nestedSubD);
 
@@ -1572,6 +1663,15 @@ test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & syml
     workspacePath: repoB,
     repoRoot: repoB,
     title: '[Coordinator] Beta',
+  };
+  reg.coordinators[keyHash] = {
+    key: keyHash,
+    conversationId: 'coord-rev-hash',
+    projectId: 'proj-hash',
+    projectName: 'Encoded Hash Project',
+    workspacePath: repoHash,
+    repoRoot: repoHash,
+    title: '[Coordinator] Encoded Hash',
   };
   reg.threads['pt-rev-a1'] = {
     threadId: 'pt-rev-a1',
@@ -1705,11 +1805,28 @@ test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & syml
   assert.equal(linkDirectSnap.scopeKey, keyB, 'Degraded snapshot for escaping junction resolves physical repoB, never repoA');
   assert.equal(linkDirectSnap.decisions.some((d) => d.id === decAlpha.id), false);
 
+  const rawRepoAUrl = pathToFileURL(repoA).href;
+  const encodedHashUri = pathToFileURL(repoHash).href;
+  assert.equal(encodedHashUri.includes('%23') && !encodedHashUri.includes('#'), true);
+  assert.equal(
+    resolveFastKnownDecisionScopeSync({ workspacePath: encodedHashUri })?.scopeKey,
+    keyHash,
+    'Percent-encoded %23 in valid file: URI must succeed cleanly',
+  );
+  assert.equal(
+    buildCachedStateSnapshot({ workspacePath: encodedHashUri }).scopeKey,
+    keyHash,
+  );
+
   for (const badInput of [
     'file://relative-host/sub',
     'file:sub',
     'file:///C:/repo/%ZZ',
     'file:///C:/repo/%00bad',
+    `${rawRepoAUrl}?foo=bar`,
+    `${rawRepoAUrl}#frag`,
+    `${rawRepoAUrl}?sub=1#frag`,
+    `${encodedHashUri}?extra=1`,
     `${repoA}\nbad`,
     'relative/subdir',
     './nested',
@@ -1717,11 +1834,12 @@ test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & syml
     assert.equal(
       resolveFastKnownDecisionScopeSync({ workspacePath: badInput }),
       null,
-      `Malformed/relative input ${JSON.stringify(badInput)} must fail closed`,
+      `Malformed/relative/query-or-hash input ${JSON.stringify(badInput)} must fail closed`,
     );
     const badSnap = buildCachedStateSnapshot({ workspacePath: badInput });
     assert.equal(badSnap.scopeKey, '', `Cached snapshot for bad input ${JSON.stringify(badInput)} must be empty`);
     assert.equal(badSnap.coordinator, null);
+    assert.deepEqual(badSnap.threads, []);
     assert.deepEqual(badSnap.decisions, []);
   }
 

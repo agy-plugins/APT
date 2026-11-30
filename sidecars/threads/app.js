@@ -22167,12 +22167,24 @@
   async function readInitialWorkspaceUrisWithTimeout(
     sidecarApi = typeof window !== 'undefined' ? window.sidecar : null,
     timeoutMs = WORKSPACE_URIS_TIMEOUT_MS,
-    onLateResolve = null,
+    lateOptions = null,
   ) {
     if (!sidecarApi || typeof sidecarApi.getWorkspaceUris !== 'function') {
       return [];
     }
     const ms = Math.max(50, Number(timeoutMs) || WORKSPACE_URIS_TIMEOUT_MS);
+    const shouldIgnoreLate =
+      typeof lateOptions === 'function'
+        ? null
+        : typeof lateOptions?.shouldIgnoreLate === 'function'
+          ? lateOptions.shouldIgnoreLate
+          : null;
+    const onLateResolve =
+      typeof lateOptions === 'function'
+        ? lateOptions
+        : typeof lateOptions?.onLateResolve === 'function'
+          ? lateOptions.onLateResolve
+          : null;
     let timer = null;
     let settled = false;
     let timedOut = false;
@@ -22181,6 +22193,7 @@
       urisPromise
         .then((lateUris) => {
           if (!timedOut || settled) return;
+          if (shouldIgnoreLate && shouldIgnoreLate()) return;
           const normalizedLate = Array.isArray(lateUris) ? lateUris : [];
           if (typeof onLateResolve === 'function') {
             onLateResolve(normalizedLate);
@@ -22231,15 +22244,12 @@
     applyLocale('en');
     await syncHostConversationScope();
     const fallbackParamWs = String(params.get('workspace') || '').trim();
+    let hostWorkspaceEventSeen = false;
     if (window.sidecar && window.sidecar.getWorkspaceUris) {
       try {
-        const uris = await readInitialWorkspaceUrisWithTimeout(
-          window.sidecar,
-          WORKSPACE_URIS_TIMEOUT_MS,
-        );
-        workspace = (Array.isArray(uris) && uris[0]) || fallbackParamWs || '';
         if (typeof window.sidecar.onWorkspaceChange === 'function') {
           window.sidecar.onWorkspaceChange((next) => {
+            hostWorkspaceEventSeen = true;
             const nextWs = (next && next[0]) || '';
             if (resetScopeOnWorkspaceChange(nextWs)) {
               if (currentTab === 'library') loadMemory();
@@ -22247,8 +22257,18 @@
             }
           });
         }
+        const uris = await readInitialWorkspaceUrisWithTimeout(
+          window.sidecar,
+          WORKSPACE_URIS_TIMEOUT_MS,
+          { shouldIgnoreLate: () => hostWorkspaceEventSeen },
+        );
+        if (!hostWorkspaceEventSeen) {
+          workspace = (Array.isArray(uris) && uris[0]) || fallbackParamWs || '';
+        }
       } catch {
-        if (!workspace && fallbackParamWs) workspace = fallbackParamWs;
+        if (!hostWorkspaceEventSeen && !workspace && fallbackParamWs) {
+          workspace = fallbackParamWs;
+        }
       }
     } else if (!workspace && fallbackParamWs) {
       workspace = fallbackParamWs;
