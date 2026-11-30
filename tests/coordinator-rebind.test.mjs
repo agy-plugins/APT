@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
 
-import { resetModelConfigCache } from '../lib/ls-client.mjs';
+import { createConversation, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   addDecision,
   archiveThread,
@@ -2632,4 +2632,752 @@ test('Issue #35 Frontend VM: unified ID validation, host entry guards, create_an
     appJs,
     /window\.sidecar\.onConversationChange\([\s\S]*?normalizeValidConversationId\(rawNext\)[\s\S]*?resetScopeOnConversationChange\(nextId\)/,
   );
+});
+
+test('Issue #35 review P1-3, P2-1 & P2-3 Backend: hostConvId & unfiltered LS filtering, bidirectional CreateConversation fallback + auth fail-closed, and concurrent rebindCoordinator conflict guard', async (t) => {
+  const { tempRoot } = createTempEnv(t, 'pt-issue35-rev-be-');
+  const repoA = join(tempRoot, 'rev-repo-a');
+  mkdirSync(repoA, { recursive: true });
+  const keyA = normalizeKey(repoA);
+
+  let createErrMode = ''; // '' | 'key_unknown' | 'cannot_find' | 'no_field_named' | 'auth_401'
+  const createBodies = [];
+  let releaseSlowGetC = null;
+  const slowGetCPause = new Promise((r) => {
+    releaseSlowGetC = r;
+  });
+
+  const lsConvs = new Map([
+    [
+      'conv-coord-a',
+      {
+        id: 'conv-coord-a',
+        annotations: { title: '[Coordinator] Rev A' },
+        metadata: { projectId: 'proj-rev-a' },
+      },
+    ],
+    [
+      'conv-a-ok',
+      {
+        id: 'conv-a-ok',
+        annotations: { title: 'Healthy Candidate A' },
+        metadata: { projectId: 'proj-rev-a' },
+      },
+    ],
+    [
+      'conv-host-archived',
+      {
+        id: 'conv-host-archived',
+        annotations: { title: 'Archived Chat', archived: true },
+        metadata: { projectId: 'proj-rev-a' },
+      },
+    ],
+    [
+      'conv-host-tagged-worker',
+      {
+        id: 'conv-host-tagged-worker',
+        annotations: { title: 'Worker Tag Chat', tags: ['project-thread'] },
+        metadata: { projectId: 'proj-rev-a' },
+      },
+    ],
+    [
+      'conv-mystery-unscoped',
+      {
+        id: 'conv-mystery-unscoped',
+        annotations: { title: 'Unattributed Chat From Broken Project Filter' },
+        metadata: {},
+      },
+    ],
+    [
+      'conv-fast-b',
+      {
+        id: 'conv-fast-b',
+        annotations: { title: 'Fast B' },
+        metadata: { projectId: 'proj-rev-a' },
+      },
+    ],
+    [
+      'conv-slow-c',
+      {
+        id: 'conv-slow-c',
+        annotations: { title: 'Slow C' },
+        metadata: { projectId: 'proj-rev-a' },
+      },
+    ],
+  ]);
+  const lsUpdatedIds = [];
+
+  const lsServer = http.createServer(async (req, res) => {
+    let body = '';
+    req.on('data', (c) => {
+      body += c;
+    });
+    req.on('end', async () => {
+      const payload = body ? JSON.parse(body) : {};
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/product.v1.ConversationService/CreateConversation') {
+        createBodies.push(payload);
+        if (payload.workspaceUris && createErrMode) {
+          if (createErrMode === 'auth_401') {
+            res.statusCode = 401;
+            res.end(JSON.stringify({ message: 'HTTP 401 unauthorized even on workspaceUris' }));
+            return;
+          }
+          res.statusCode = 400;
+          const msg =
+            createErrMode === 'key_unknown'
+              ? 'invalid json: key "workspaceUris" is unknown'
+              : createErrMode === 'cannot_find'
+                ? 'proto: (workspaceUris): Cannot find field'
+                : 'jsonpb: no field named conversationGroupId';
+          res.end(JSON.stringify({ message: msg }));
+          return;
+        }
+        const createdId = `conv-created-fallback-${createBodies.length}`;
+        const createdConv = {
+          id: createdId,
+          annotations: { title: payload.title || '[Coordinator] Fallback' },
+          metadata: { projectId: payload.projectId || 'proj-rev-a' },
+        };
+        lsConvs.set(createdId, createdConv);
+        res.end(JSON.stringify({ conversation: createdConv }));
+        return;
+      }
+      if (req.url === '/product.v1.ConversationService/GetConversation') {
+        if (payload.conversationId === 'conv-slow-c') {
+          await slowGetCPause;
+        }
+        const hit = lsConvs.get(payload.conversationId);
+        if (!hit) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ message: 'not found' }));
+          return;
+        }
+        res.end(JSON.stringify({ conversation: hit }));
+        return;
+      }
+      if (req.url === '/product.v1.ConversationService/ListConversations') {
+        // Buggy LS ignores payload.projectId filter and returns non-empty array including unscoped conv!
+        res.end(JSON.stringify({ conversations: [...lsConvs.values()] }));
+        return;
+      }
+      if (req.url === '/product.v1.ConversationService/UpdateConversation') {
+        lsUpdatedIds.push(payload.conversationId);
+        res.end('{}');
+        return;
+      }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+
+  await new Promise((r) => lsServer.listen(0, '127.0.0.1', r));
+  process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${lsServer.address().port}`;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-rev-be';
+  t.after(() => new Promise((r) => lsServer.close(r)));
+
+  const reg = loadRegistry();
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'conv-coord-a',
+    retiredCoordinatorIds: ['conv-retired-a'],
+    projectId: 'proj-rev-a',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    title: '[Coordinator] Rev A',
+  };
+  saveRegistry(reg);
+
+  // [P1-3] hostConvId as archived / project-thread / 404 notFound must ALL be excluded, AND unscoped sessions excluded even when ListConversations({ projectId }) returns non-empty!
+  for (const badHostId of ['conv-host-archived', 'conv-host-tagged-worker', 'conv-404-ghost']) {
+    const cands = await listCoordinatorCandidates({
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      conversationId: badHostId,
+    });
+    const ids = cands.candidates.map((c) => c.id);
+    assert.equal(ids.includes(badHostId), false, `Must exclude hostConvId=${badHostId}`);
+    assert.equal(ids.includes('conv-mystery-unscoped'), false, 'Must exclude unscoped session even on non-empty ListConversations');
+    assert.equal(ids.includes('conv-a-ok'), true);
+  }
+
+  // [P2-1] CreateConversation bidirectional unknown-field retry & fail-closed 401
+  for (const mode of ['key_unknown', 'cannot_find', 'no_field_named']) {
+    createBodies.length = 0;
+    createErrMode = mode;
+    const conv = await createConversation({
+      projectId: 'proj-rev-a',
+      workspacePath: repoA,
+      conversationGroupId: 'grp-1',
+      title: '[Coordinator] Fallback Test',
+    });
+    assert.match(conv.id, /^conv-created-fallback-\d+$/);
+    assert.equal(createBodies.length, 2, `Mode ${mode} should retry without optional fields`);
+    assert.ok(Array.isArray(createBodies[0].workspaceUris));
+    assert.equal(createBodies[1].workspaceUris, undefined);
+    assert.equal(createBodies[1].conversationGroupId, undefined);
+  }
+
+  createBodies.length = 0;
+  createErrMode = 'auth_401';
+  await assert.rejects(
+    () =>
+      createConversation({
+        projectId: 'proj-rev-a',
+        workspacePath: repoA,
+        conversationGroupId: 'grp-1',
+        title: '[Coordinator] Auth Fail Test',
+      }),
+    /401|unauthorized/i,
+  );
+  assert.equal(createBodies.length, 1, 'Auth error 401 must fail closed without retrying');
+
+  // [P2-3] Stale explicit coordinatorId fails fast AND concurrent TOCTOU fails atomically inside mutateRegistry
+  await assert.rejects(
+    () =>
+      rebindCoordinator({
+        workspacePath: repoA,
+        coordinatorId: 'conv-stale-wrong',
+        newCoordinatorId: 'conv-a-ok',
+      }),
+    /has changed/,
+  );
+
+  lsUpdatedIds.length = 0;
+  const pRebindSlow = rebindCoordinator({
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-a',
+    newCoordinatorId: 'conv-slow-c',
+  });
+  await new Promise((r) => setTimeout(r, 25));
+  const fastWin = await rebindCoordinator({
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-a',
+    newCoordinatorId: 'conv-fast-b',
+  });
+  assert.equal(fastWin.ok, true);
+  assert.equal(fastWin.coordinatorId, 'conv-fast-b');
+
+  releaseSlowGetC();
+  await assert.rejects(() => pRebindSlow, /changed concurrently/);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].conversationId, 'conv-fast-b');
+  assert.equal(lsUpdatedIds.includes('conv-slow-c'), false, 'UpdateConversation must never run for rejected concurrent rebind');
+
+  // [P1-2] Backend createAndRebindCoordinator keeps fail-closed rejection if retired conversationId IS passed, while stripped conversationId='' succeeds
+  createErrMode = '';
+  await assert.rejects(
+    () =>
+      createAndRebindCoordinator({
+        workspacePath: repoA,
+        coordinatorId: 'conv-fast-b',
+        conversationId: 'conv-coord-a',
+      }),
+    /retired/i,
+  );
+  const okStrippedCreate = await createAndRebindCoordinator({
+    workspacePath: repoA,
+    coordinatorId: 'conv-fast-b',
+    conversationId: '',
+  });
+  assert.equal(okStrippedCreate.ok, true);
+  assert.equal(okStrippedCreate.action, 'create_and_rebind_coordinator');
+});
+
+test('Issue #35 review P1-1, P1-2, P2-2 & P2-3 Frontend VM: cross-project epoch guards on create/rebind, board-write hostConvId stripping on retired/foreign views, resetScopeOnConversationChange fallback, and slow candidate error preservation', async () => {
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  let depth = 0;
+  let inBrace = false;
+  let i18nEnd = -1;
+  for (let i = i18nStart; i < appJs.length; i++) {
+    if (appJs[i] === '{') {
+      depth++;
+      inBrace = true;
+    } else if (appJs[i] === '}') {
+      depth--;
+      if (inBrace && depth === 0) {
+        i18nEnd = i + 1;
+        break;
+      }
+    }
+  }
+
+  const els = new Map();
+  const makeMockEl = (id) => {
+    const listeners = {};
+    const classes = new Set();
+    return {
+      id,
+      hidden: false,
+      disabled: false,
+      checked: false,
+      textContent: '',
+      title: '',
+      placeholder: '',
+      options: [],
+      selectedIndex: -1,
+      _value: '',
+      _innerHTML: '',
+      get value() {
+        return this._value;
+      },
+      set value(v) {
+        this._value = String(v ?? '');
+      },
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(v) {
+        this._innerHTML = String(v || '');
+        if (id === 'pt-modal-rebind-select') {
+          const opts = [];
+          const re = /<option\s+value="([^"]*)"[^>]*>([\s\S]*?)<\/option>/gi;
+          let m;
+          while ((m = re.exec(this._innerHTML)) !== null) {
+            opts.push({ value: m[1], text: m[2] });
+          }
+          this.options = opts;
+          this.selectedIndex = opts.length > 0 ? 0 : -1;
+          this._value = opts.length > 0 ? opts[0].value : '';
+        }
+      },
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      addEventListener: (ev, fn) => {
+        (listeners[ev] ||= []).push(fn);
+      },
+      click: async () => {
+        for (const fn of listeners.click || []) {
+          await fn({ preventDefault: () => {}, stopPropagation: () => {} });
+        }
+      },
+      focus: () => {},
+    };
+  };
+  const getEl = (id) => {
+    if (!els.has(id)) els.set(id, makeMockEl(id));
+    return els.get(id);
+  };
+  for (const id of [
+    'pt-modal-backdrop',
+    'pt-modal-title',
+    'pt-modal-close',
+    'pt-modal-thread',
+    'pt-modal-wt-info',
+    'pt-modal-rebind-box',
+    'pt-modal-batch-list',
+    'lbl-rebind-old',
+    'val-rebind-old',
+    'lbl-rebind-new',
+    'val-rebind-new',
+    'pt-rebind-hint',
+    'pt-rebind-create-box',
+    'lbl-rebind-create-title',
+    'lbl-rebind-create-desc',
+    'btn-pt-modal-rebind-create',
+    'pt-rebind-select-wrap',
+    'lbl-rebind-select',
+    'pt-modal-rebind-select',
+    'pt-rebind-empty-candidates',
+    'lbl-rebind-input',
+    'pt-modal-rebind-input',
+    'pt-modal-warn',
+    'pt-modal-remove-row',
+    'pt-modal-remove-wt',
+    'pt-modal-branch-row',
+    'pt-modal-del-branch',
+    'pt-modal-force-row',
+    'pt-modal-force-wt',
+    'pt-modal-err',
+    'pt-modal-codex-copy-row',
+    'pt-modal-cancel',
+    'pt-modal-confirm',
+    'migration-transition-banner',
+    'lbl-mig-title',
+    'lbl-mig-desc',
+    'btn-mig-dismiss',
+    'btn-mig-rebind',
+  ]) {
+    getEl(id);
+  }
+
+  const fnCode = [
+    'isValidConversationIdFormat',
+    'normalizeValidConversationId',
+    'getEffectiveScopeProjectId',
+    'buildScopePayload',
+    'resetScopeOnConversationChange',
+    'computeCoordinatorUiState',
+    'getCoordinatorUiState',
+    'shortConvId',
+    'getSwitchableHostConvId',
+    'syncModalConfirmButton',
+    'resetExtraModalBoxes',
+    'closePtModal',
+    'validateRebindTargetId',
+    'syncRebindModalPreview',
+    'syncRebindCreateBoxUi',
+    'populateRebindCandidateSelect',
+    'triggerCreateAndRebindCoordinator',
+    'openRebindCoordinatorModal',
+    'supportsCreateAndRebindCoordinator',
+    'supportsMigrationTransitionNotice',
+    'dismissMigrationTransitionNotice',
+  ]
+    .map((n) => extractFunctionSource(appJs, n))
+    .join('\n');
+
+  const confirmStart = appJs.indexOf("elModalConfirm.addEventListener('click', async () => {");
+  const confirmEnd = appJs.indexOf('  function handleChatInputKeydown', confirmStart);
+  assert.ok(confirmStart > 0 && confirmEnd > confirmStart);
+  const confirmHandlerSrc = appJs.slice(confirmStart, confirmEnd);
+
+  const hostEntryStart = appJs.indexOf('const readRawSidecarConvId = () =>');
+  const hostEntryEnd = appJs.indexOf('const doFetch =', hostEntryStart);
+
+  const postCalls = [];
+  const fetchCalls = [];
+  const toasts = [];
+  const popouts = [];
+  let refreshCount = 0;
+  let loadSettingsCount = 0;
+  let nextFetchPromise = () => Promise.resolve({ status: 200, data: { ok: true, activeThreadCount: 1, candidates: [] } });
+  let nextPostHandler = async () => ({ ok: true });
+  let nextRefreshHandler = async () => { refreshCount += 1; };
+
+  const ctx = {
+    URLSearchParams,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Boolean,
+    Number,
+    Error,
+    Promise,
+    JSON,
+    document: { getElementById: getEl },
+  };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    const API_READ_TIMEOUT_MS = 10000;
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    let serverCapabilities = new Set(['rebind_coordinator', 'create_and_rebind_coordinator', 'coordinator_candidates', 'migration_transition_notice']);
+    let window = { sidecar: { conversationId: '' } };
+    let params = new URLSearchParams('');
+    let lastSdkConvId = '';
+    let eventHostConvId = '';
+    let lastHostConvId = '';
+    let hostProjectId = '';
+    let workspace = '/repo-a';
+    let activeScopeKey = '/repo-a';
+    let scopeEpoch = 1;
+    let lastSnapScopeEpoch = 1;
+    let manualPopoutConvId = 'conv-init-pop';
+    let lastBoardKey = 'k1';
+    let openThreadId = '';
+    let loadedSettingsData = { ok: true };
+    let settingsScreenOpen = false;
+    let settingsDirtyByUser = false;
+    let migrationDismissInFlight = false;
+    let cachedThreads = [];
+    let cachedArchivedThreads = [];
+    let activeModalCtx = null;
+    let lastSnap = {
+      scopeKey: '/repo-a',
+      projectId: 'proj-a',
+      coordinator: { conversationId: 'conv-coord-active-a', projectId: 'proj-a', title: '[Coordinator] Repo A' },
+      threads: [{ threadId: 'thr-1', conversationId: 'conv-w-1', archived: false }],
+    };
+    ${appJs.slice(hostEntryStart, hostEntryEnd)}
+    const elModalBackdrop = document.getElementById('pt-modal-backdrop');
+    const elModalTitle = document.getElementById('pt-modal-title');
+    const elModalClose = document.getElementById('pt-modal-close');
+    const elModalThread = document.getElementById('pt-modal-thread');
+    const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+    const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+    const elModalBatchList = document.getElementById('pt-modal-batch-list');
+    const elLblRebindOld = document.getElementById('lbl-rebind-old');
+    const elValRebindOld = document.getElementById('val-rebind-old');
+    const elLblRebindNew = document.getElementById('lbl-rebind-new');
+    const elValRebindNew = document.getElementById('val-rebind-new');
+    const elRebindHint = document.getElementById('pt-rebind-hint');
+    const elRebindCreateBox = document.getElementById('pt-rebind-create-box');
+    const elLblRebindCreateTitle = document.getElementById('lbl-rebind-create-title');
+    const elLblRebindCreateDesc = document.getElementById('lbl-rebind-create-desc');
+    const elBtnRebindCreate = document.getElementById('btn-pt-modal-rebind-create');
+    const elRebindSelectWrap = document.getElementById('pt-rebind-select-wrap');
+    const elLblRebindSelect = document.getElementById('lbl-rebind-select');
+    const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+    const elRebindEmptyCandidates = document.getElementById('pt-rebind-empty-candidates');
+    const elLblRebindInput = document.getElementById('lbl-rebind-input');
+    const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
+    const elModalWarn = document.getElementById('pt-modal-warn');
+    const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
+    const elModalRemoveWt = document.getElementById('pt-modal-remove-wt');
+    const elModalBranchRow = document.getElementById('pt-modal-branch-row');
+    const elModalDelBranch = document.getElementById('pt-modal-del-branch');
+    const elModalForceRow = document.getElementById('pt-modal-force-row');
+    const elModalForceWt = document.getElementById('pt-modal-force-wt');
+    const elModalErr = document.getElementById('pt-modal-err');
+    const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
+    const elModalCancel = document.getElementById('pt-modal-cancel');
+    const elModalConfirm = document.getElementById('pt-modal-confirm');
+    const resolveBoardHeaderDisplay = () => ({ goalTitle: 'APT', panelTitle: 'APT' });
+    const stripCoordinatorPrefix = (s) => String(s || '').replace(/^\\[Coordinator\\]\\s*/i, '').trim();
+    const inspectServerInfo = () => {};
+    const markStaleBackendMismatch = () => {};
+    const clearToast = () => {};
+    const isSettingsDraftDirty = () => false;
+    const loadSettingsData = () => { _incLoadSettings(); };
+    const refreshBoard = async (f) => { await _refreshHandler(f); };
+    const popoutToMainCanvas = (id) => { _popout(id); };
+    const flashToast = (msg, tone) => { _toast({ msg, tone }); };
+    const renderBoard = (snap) => { lastSnap = snap; };
+    const fetchJsonWithTimeout = async (url) => { _fetchCalls.push(url); return _fetchHandler(url); };
+    const postApi = async (postPath, getPath, payload, options) => {
+      _postCalls.push({ postPath, getPath, payload, options });
+      return _postHandler(postPath, payload, options);
+    };
+    ${fnCode}
+    ${confirmHandlerSrc}
+    this.api = {
+      setState: (p) => {
+        if ('workspace' in p) workspace = p.workspace;
+        if ('activeScopeKey' in p) activeScopeKey = p.activeScopeKey;
+        if ('hostProjectId' in p) hostProjectId = p.hostProjectId;
+        if ('scopeEpoch' in p) scopeEpoch = p.scopeEpoch;
+        if ('lastSnapScopeEpoch' in p) lastSnapScopeEpoch = p.lastSnapScopeEpoch;
+        if ('manualPopoutConvId' in p) manualPopoutConvId = p.manualPopoutConvId;
+        if ('lastBoardKey' in p) lastBoardKey = p.lastBoardKey;
+        if ('loadedSettingsData' in p) loadedSettingsData = p.loadedSettingsData;
+        if ('activeModalCtx' in p) activeModalCtx = p.activeModalCtx;
+        if ('lastSnap' in p) lastSnap = p.lastSnap;
+        if ('sidecarConv' in p) window.sidecar.conversationId = p.sidecarConv;
+        if ('eventHostConvId' in p) eventHostConvId = p.eventHostConvId;
+        if ('lastSdkConvId' in p) lastSdkConvId = p.lastSdkConvId;
+      },
+      getState: () => ({
+        scopeEpoch,
+        manualPopoutConvId,
+        lastBoardKey,
+        loadedSettingsData,
+        activeModalCtx,
+        hostConvId: getHostConvId(),
+        liveHostConvId: getLiveHostConvId(),
+      }),
+      buildScopePayload,
+      resetScopeOnConversationChange,
+      openRebindCoordinatorModal,
+      triggerCreateAndRebindCoordinator,
+      dismissMigrationTransitionNotice,
+    };
+    `,
+    Object.assign(ctx, {
+      _postCalls: postCalls,
+      _fetchCalls: fetchCalls,
+      _toast: (x) => toasts.push(x),
+      _popout: (id) => popouts.push(id),
+      _incLoadSettings: () => { loadSettingsCount += 1; },
+      _fetchHandler: (...args) => nextFetchPromise(...args),
+      _postHandler: (...args) => nextPostHandler(...args),
+      _refreshHandler: (...args) => nextRefreshHandler(...args),
+    }),
+  );
+
+  // [P2-2] resetScopeOnConversationChange('') and invalid title clear stale eventHostConvId so getLiveHostConvId falls back to readRawSidecarConvId
+  ctx.api.setState({ sidecarConv: 'conv-old-sdk', eventHostConvId: '', lastSdkConvId: 'conv-old-sdk' });
+  ctx.api.resetScopeOnConversationChange('conv-old-event');
+  assert.equal(ctx.api.getState().liveHostConvId, 'conv-old-event');
+  ctx.api.setState({ sidecarConv: 'conv-live-fallback' });
+  ctx.api.resetScopeOnConversationChange('');
+  assert.equal(ctx.api.getState().liveHostConvId, 'conv-live-fallback');
+  ctx.api.resetScopeOnConversationChange('conv-old-event-2');
+  ctx.api.setState({ sidecarConv: '' });
+  ctx.api.resetScopeOnConversationChange('[Coordinator] APT');
+  assert.equal(ctx.api.getState().liveHostConvId, '');
+  assert.equal(ctx.api.getState().hostConvId, '');
+
+  // [P1-2] Board-level writes strip unrelated/retired hostConvId while workspace or workspaceKey/coordinatorId anchors current project
+  ctx.api.setState({
+    workspace: '/repo-a',
+    activeScopeKey: '/repo-a',
+    sidecarConv: 'conv-retired-old',
+    eventHostConvId: 'conv-retired-old',
+    lastSdkConvId: 'conv-retired-old',
+    scopeEpoch: 1,
+    lastSnapScopeEpoch: 1,
+  });
+  ctx.api.openRebindCoordinatorModal();
+  await new Promise((r) => setTimeout(r, 10));
+  const candQuery = new URLSearchParams(fetchCalls.at(-1).split('?')[1]);
+  assert.equal(candQuery.get('conversationId'), 'conv-retired-old', 'GET /api/coordinator_candidates retains hostConvId for current-tab tag');
+
+  postCalls.length = 0;
+  nextPostHandler = async () => ({
+    ok: true,
+    action: 'create_and_rebind_coordinator',
+    coordinatorId: 'conv-new-1',
+    migratedCount: 0,
+  });
+  await ctx.api.triggerCreateAndRebindCoordinator();
+  assert.equal(postCalls[0].payload.conversationId, '', 'triggerCreateAndRebindCoordinator must strip retired hostConvId');
+  assert.equal(postCalls[0].payload.coordinatorId, 'conv-coord-active-a');
+
+  // Foreign session in pure-project mode (!workspace) also strips hostConvId and keeps projectId='proj-a' (not foreign hostProjectId)
+  postCalls.length = 0;
+  ctx.api.setState({
+    workspace: '',
+    activeScopeKey: 'project:proj-a',
+    hostProjectId: 'proj-b',
+    sidecarConv: 'conv-foreign-b',
+    eventHostConvId: 'conv-foreign-b',
+    lastSdkConvId: 'conv-foreign-b',
+    scopeEpoch: 2,
+    lastSnapScopeEpoch: 2,
+    lastSnap: {
+      scopeKey: 'project:proj-a',
+      projectId: 'proj-a',
+      coordinator: { conversationId: 'conv-coord-active-a', projectId: 'proj-a' },
+      threads: [],
+    },
+  });
+  nextPostHandler = async () => ({
+    ok: true,
+    action: 'migration_notice_dismiss',
+    migrationNotice: { visible: false, dismissed: true },
+  });
+  await ctx.api.dismissMigrationTransitionNotice(getEl('btn-mig-dismiss'));
+  assert.equal(postCalls[0].payload.conversationId, '', 'dismissMigrationTransitionNotice must strip foreign hostConvId');
+  assert.equal(postCalls[0].payload.projectId, 'proj-a');
+
+  // [P2-3] Slow candidate callback skips updates during busy and preserves visible modal error when input empty
+  let resolveSlowCands = null;
+  nextFetchPromise = () => new Promise((r) => { resolveSlowCands = r; });
+  ctx.api.setState({ workspace: '/repo-a', activeScopeKey: '/repo-a', sidecarConv: '', eventHostConvId: '' });
+  ctx.api.openRebindCoordinatorModal();
+  getEl('pt-modal-rebind-input').value = '';
+  getEl('pt-modal-err').hidden = false;
+  getEl('pt-modal-err').textContent = 'Persistent create error';
+  ctx.api.getState().activeModalCtx.busy = true;
+  resolveSlowCands({ status: 200, data: { ok: true, activeThreadCount: 1, candidates: [{ id: 'conv-x', title: 'X' }] } });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(ctx.api.getState().activeModalCtx.candidates.length, 0, 'Must skip candidate populate while modalRef.busy is true');
+  assert.equal(getEl('pt-modal-err').hidden, false);
+
+  // Now test not busy + empty input + existing error -> error preserved after candidates resolve
+  nextFetchPromise = () => new Promise((r) => { resolveSlowCands = r; });
+  ctx.api.openRebindCoordinatorModal();
+  getEl('pt-modal-rebind-input').value = '';
+  getEl('pt-modal-err').hidden = false;
+  getEl('pt-modal-err').textContent = 'Keep me visible';
+  resolveSlowCands({ status: 200, data: { ok: true, activeThreadCount: 2, candidates: [{ id: 'conv-y', title: 'Y' }] } });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(getEl('pt-modal-err').hidden, false, 'Slow candidates callback must preserve visible error when input is empty');
+  assert.equal(getEl('pt-modal-err').textContent, 'Keep me visible');
+
+  // [P1-1] In-flight scopeEpoch & activeModalCtx race guards on triggerCreateAndRebindCoordinator & elModalConfirm
+  // Case A: Switch scope & open new modal while POST /api/create_and_rebind_coordinator is in flight
+  let resolveSlowPost = null;
+  nextFetchPromise = () => Promise.resolve({ status: 200, data: { ok: true, activeThreadCount: 1, candidates: [] } });
+  ctx.api.openRebindCoordinatorModal();
+  await new Promise((r) => setTimeout(r, 10));
+  ctx.api.setState({ manualPopoutConvId: 'keep-pop', loadedSettingsData: { kept: true }, lastBoardKey: 'keep-bk' });
+  popouts.length = 0;
+  toasts.length = 0;
+  refreshCount = 0;
+  nextPostHandler = () => new Promise((r) => { resolveSlowPost = r; });
+  const pStaleCreate = ctx.api.triggerCreateAndRebindCoordinator();
+  const foreignModal = { mode: 'delete_topic', busy: false };
+  ctx.api.setState({ scopeEpoch: 99, activeModalCtx: foreignModal });
+  getEl('pt-modal-backdrop').hidden = false;
+  resolveSlowPost({ ok: true, action: 'create_and_rebind_coordinator', coordinatorId: 'conv-stale-created', migratedCount: 1 });
+  await pStaleCreate;
+  assert.equal(ctx.api.getState().activeModalCtx, foreignModal, 'Must NOT close newly opened foreign modal');
+  assert.equal(getEl('pt-modal-backdrop').hidden, false);
+  assert.equal(ctx.api.getState().manualPopoutConvId, 'keep-pop');
+  assert.deepEqual(ctx.api.getState().loadedSettingsData, { kept: true });
+  assert.equal(refreshCount, 0);
+  assert.deepEqual(popouts, []);
+  assert.deepEqual(toasts, []);
+
+  // Case B: Switch scopeEpoch while await refreshBoard(true) is in flight after POST resolved -> must NOT popoutToMainCanvas or toast!
+  ctx.api.setState({ scopeEpoch: 100, lastSnapScopeEpoch: 100 });
+  ctx.api.openRebindCoordinatorModal();
+  await new Promise((r) => setTimeout(r, 10));
+  let resolveSlowRefresh = null;
+  nextPostHandler = async () => ({
+    ok: true,
+    action: 'create_and_rebind_coordinator',
+    coordinatorId: 'conv-created-mid-refresh',
+    migratedCount: 1,
+  });
+  nextRefreshHandler = () =>
+    new Promise((r) => {
+      resolveSlowRefresh = r;
+    });
+  const pMidRefresh = ctx.api.triggerCreateAndRebindCoordinator();
+  await new Promise((r) => setTimeout(r, 10));
+  ctx.api.setState({ scopeEpoch: 101 });
+  resolveSlowRefresh();
+  await pMidRefresh;
+  assert.deepEqual(popouts, [], 'Must NOT popoutToMainCanvas after scopeEpoch changed during refreshBoard');
+  assert.deepEqual(toasts, [], 'Must NOT emit success toast after scopeEpoch changed during refreshBoard');
+
+  // Case C: elModalConfirm rebind_coordinator error/reject after activeModalCtx switched -> must NOT corrupt new modal error UI
+  nextRefreshHandler = async () => { refreshCount += 1; };
+  ctx.api.setState({ scopeEpoch: 102, lastSnapScopeEpoch: 102 });
+  ctx.api.openRebindCoordinatorModal();
+  await new Promise((r) => setTimeout(r, 10));
+  getEl('pt-modal-rebind-input').value = 'conv-valid-target';
+  let rejectSlowConfirm = null;
+  nextPostHandler = () => new Promise((_, rej) => { rejectSlowConfirm = rej; });
+  const pConfirmRej = getEl('pt-modal-confirm').click();
+  await new Promise((r) => setTimeout(r, 10));
+  const nextModalCtx = { mode: 'delete_topic', busy: false };
+  ctx.api.setState({ scopeEpoch: 103, activeModalCtx: nextModalCtx });
+  getEl('pt-modal-err').hidden = true;
+  getEl('pt-modal-err').textContent = '';
+  getEl('pt-modal-confirm').disabled = true;
+  rejectSlowConfirm(new Error('late stale failure'));
+  await pConfirmRej;
+  assert.equal(getEl('pt-modal-err').hidden, true, 'Late reject must not show error on newly opened modal');
+  assert.equal(getEl('pt-modal-confirm').disabled, true, 'Late reject must not alter new modal button state');
+  assert.deepEqual(toasts, []);
+
+  // Case D: elModalConfirm rebind_coordinator { ok: true } & { ok: false } after scopeEpoch changed -> must NOT close new modal, refresh, or toast
+  for (const staleResp of [
+    { ok: true, action: 'rebind_coordinator', migratedCount: 1 },
+    { ok: false, error: 'stale server err' },
+  ]) {
+    ctx.api.setState({ scopeEpoch: 104, lastSnapScopeEpoch: 104, manualPopoutConvId: 'keep-pop-d', loadedSettingsData: { keptD: true } });
+    ctx.api.openRebindCoordinatorModal();
+    await new Promise((r) => setTimeout(r, 10));
+    getEl('pt-modal-rebind-input').value = 'conv-valid-target';
+    let resolveConfirm = null;
+    nextPostHandler = () => new Promise((res) => { resolveConfirm = res; });
+    refreshCount = 0;
+    const pConfirm = getEl('pt-modal-confirm').click();
+    await new Promise((r) => setTimeout(r, 10));
+    const foreign2 = { mode: 'delete_topic', busy: false };
+    ctx.api.setState({ scopeEpoch: 105, activeModalCtx: foreign2 });
+    getEl('pt-modal-backdrop').hidden = false;
+    getEl('pt-modal-err').hidden = true;
+    resolveConfirm(staleResp);
+    await pConfirm;
+    assert.equal(ctx.api.getState().activeModalCtx, foreign2);
+    assert.equal(getEl('pt-modal-backdrop').hidden, false);
+    assert.equal(getEl('pt-modal-err').hidden, true);
+    assert.equal(refreshCount, 0);
+    assert.equal(ctx.api.getState().manualPopoutConvId, 'keep-pop-d');
+    assert.deepEqual(toasts, []);
+  }
 });

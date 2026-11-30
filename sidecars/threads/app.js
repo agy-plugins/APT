@@ -3223,9 +3223,9 @@
     return hostProjectId && hostProjectId !== 'outside-of-project' ? hostProjectId : '';
   }
 
-  function buildScopePayload(extra = {}) {
+  function buildScopePayload(extra = {}, { stripUnmatchedHostConv = false } = {}) {
     const hasWs = Boolean(String(workspace || '').trim());
-    const hostConvId = getHostConvId();
+    const hostConvId = typeof getHostConvId === 'function' ? getHostConvId() : '';
     const boardSnapValid = Boolean(
       lastSnap && lastSnapScopeEpoch === scopeEpoch && lastSnap.scopeKey,
     );
@@ -3234,23 +3234,38 @@
       : '';
     let effectiveProjectId = getEffectiveScopeProjectId();
     const explicitCoordId = String(extra?.coordinatorId || '').trim();
+    const explicitScopeAnchor = Boolean(
+      hasWs || String(extra?.workspaceKey || extra?.scopeKey || '').trim(),
+    );
     let effectiveConvId = hostConvId;
-    if (!hasWs && explicitCoordId && hostConvId && hostConvId !== explicitCoordId) {
-      const belongsToBoard = Boolean(
-        boardSnapValid &&
-          Array.isArray(lastSnap.threads) &&
-          lastSnap.threads.some((th) => th && th.conversationId === hostConvId),
-      );
-      const sameBoardProject = Boolean(
-        boardProjectId &&
-          boardProjectId !== 'outside-of-project' &&
-          hostProjectId &&
-          boardProjectId === hostProjectId,
-      );
-      if (!belongsToBoard && !sameBoardProject) {
+    if (
+      hostConvId &&
+      hostConvId !== explicitCoordId &&
+      ((stripUnmatchedHostConv && (explicitScopeAnchor || explicitCoordId)) ||
+        (!hasWs && explicitCoordId))
+    ) {
+      if (stripUnmatchedHostConv && (explicitScopeAnchor || explicitCoordId)) {
         effectiveConvId = '';
-        if (boardProjectId && boardProjectId !== 'outside-of-project') {
+        if (!hasWs && boardProjectId && boardProjectId !== 'outside-of-project') {
           effectiveProjectId = boardProjectId;
+        }
+      } else {
+        const belongsToBoard = Boolean(
+          boardSnapValid &&
+            Array.isArray(lastSnap.threads) &&
+            lastSnap.threads.some((th) => th && th.conversationId === hostConvId),
+        );
+        const sameBoardProject = Boolean(
+          boardProjectId &&
+            boardProjectId !== 'outside-of-project' &&
+            hostProjectId &&
+            boardProjectId === hostProjectId,
+        );
+        if (!belongsToBoard && !sameBoardProject) {
+          effectiveConvId = '';
+          if (boardProjectId && boardProjectId !== 'outside-of-project') {
+            effectiveProjectId = boardProjectId;
+          }
         }
       }
     }
@@ -3336,7 +3351,13 @@
     const prevHostId = lastHostConvId || getHostConvId();
     if (cleanNext) {
       eventHostConvId = cleanNext;
-      lastSdkConvId = readRawSidecarConvId() || lastSdkConvId;
+      lastSdkConvId =
+        (typeof readRawSidecarConvId === 'function' ? readRawSidecarConvId() : '') ||
+        lastSdkConvId;
+    } else {
+      eventHostConvId = '';
+      lastSdkConvId =
+        typeof readRawSidecarConvId === 'function' ? readRawSidecarConvId() : '';
     }
     manualPopoutConvId = '';
     lastBoardKey = '';
@@ -4420,6 +4441,7 @@
       return;
     }
     const ctx = activeModalCtx;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const t = L();
     if (
       typeof supportsCreateAndRebindCoordinator !== 'function' ||
@@ -4444,16 +4466,37 @@
     syncRebindCreateBoxUi();
 
     try {
+      const targetWsKey = String(
+        (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || lastSnap?.scopeKey || '',
+      ).trim();
+      const targetCoordId = String(ctx.oldCoordId || '').trim();
+      const liveHostId = typeof getHostConvId === 'function' ? getHostConvId() : '';
+      const hasBoardAnchor = Boolean(
+        (typeof workspace !== 'undefined' ? String(workspace || '').trim() : '') ||
+          targetWsKey ||
+          targetCoordId,
+      );
       const res = await postApi(
         '/api/create_and_rebind_coordinator',
         '',
-        buildScopePayload({
-          workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
-          coordinatorId: ctx.oldCoordId || '',
-          migrateActiveThreads: true,
-        }),
+        buildScopePayload(
+          {
+            workspaceKey: targetWsKey,
+            coordinatorId: targetCoordId,
+            migrateActiveThreads: true,
+            ...(hasBoardAnchor && liveHostId && liveHostId !== targetCoordId
+              ? { conversationId: '' }
+              : {}),
+          },
+          { stripUnmatchedHostConv: true },
+        ),
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (reqEpoch !== curEpoch) {
+        if (activeModalCtx === ctx) closePtModal(true);
+        return;
+      }
       if (
         !res?.ok ||
         res.action !== 'create_and_rebind_coordinator' ||
@@ -4463,11 +4506,16 @@
       }
       const nextCoordId = String(res.coordinatorId || '').trim();
       const migratedCount = Number(res.migratedCount) || 0;
-      closePtModal(true);
+      if (activeModalCtx === ctx) {
+        closePtModal(true);
+      }
       manualPopoutConvId = '';
       lastBoardKey = '';
       loadedSettingsData = null;
       await refreshBoard(true);
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return;
+      }
       if (typeof loadSettingsData === 'function') {
         loadSettingsData({
           syncInputs: settingsScreenOpen && !settingsDirtyByUser && !isSettingsDraftDirty(),
@@ -4478,9 +4526,10 @@
       }
       flashToast(L().rebindCreateSuccessToast(migratedCount), 'ok', 3400);
     } catch (err) {
-      if (activeModalCtx === ctx) {
-        ctx.busy = false;
-        ctx.createBusy = false;
+      ctx.busy = false;
+      ctx.createBusy = false;
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (activeModalCtx === ctx && reqEpoch === curEpoch) {
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
         }
@@ -4610,6 +4659,7 @@
 
     // Asynchronously load same-project non-worker candidate sessions without blocking modal open
     const modalRef = activeModalCtx;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const qs = new URLSearchParams(
       buildScopePayload({
         workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
@@ -4623,7 +4673,8 @@
     )
       .then(({ data }) => {
         inspectServerInfo(data);
-        if (activeModalCtx !== modalRef) return;
+        const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+        if (activeModalCtx !== modalRef || curEpoch !== reqEpoch || modalRef.busy) return;
         syncRebindCreateBoxUi();
         if (!data?.ok) {
           const curInput = String(elModalRebindInput?.value || '').trim();
@@ -4645,10 +4696,14 @@
         }
         const curInput = String(elModalRebindInput?.value || '').trim();
         populateRebindCandidateSelect(modalRef.candidates, curInput, { loading: false });
-        syncRebindModalPreview({ showEmptyError: false });
+        syncRebindModalPreview({
+          showEmptyError: false,
+          preserveError: !elModalErr.hidden && !curInput,
+        });
       })
       .catch(() => {
-        if (activeModalCtx !== modalRef) return;
+        const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+        if (activeModalCtx !== modalRef || curEpoch !== reqEpoch || modalRef.busy) return;
         const curInput = String(elModalRebindInput?.value || '').trim();
         populateRebindCandidateSelect([], curInput, { loading: false });
       });
@@ -4817,11 +4872,14 @@
     const res = await postApi(
       '/api/archive_ready_worktrees',
       '/api/archive_ready_worktrees_get',
-      buildScopePayload({
-        coordinatorId: ctx?.coordinatorId || lastSnap?.coordinator?.conversationId || '',
-        threadIds: Array.isArray(ctx?.threadIds) ? ctx.threadIds : [],
-        locale: curLocale,
-      }),
+      buildScopePayload(
+        {
+          coordinatorId: ctx?.coordinatorId || lastSnap?.coordinator?.conversationId || '',
+          threadIds: Array.isArray(ctx?.threadIds) ? ctx.threadIds : [],
+          locale: curLocale,
+        },
+        { stripUnmatchedHostConv: true },
+      ),
       { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
     );
     if (!res?.ok || res.action !== 'coordinator_archive_worktrees') {
@@ -15788,6 +15846,7 @@
     if (!activeModalCtx || activeModalCtx.busy) return;
     const ctx = activeModalCtx;
     const th = ctx.thread;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     if (ctx.mode === 'rebind_coordinator') {
       const check = validateRebindTargetId(elModalRebindInput?.value || '', ctx.oldCoordId);
       if (!check.ok) {
@@ -15814,42 +15873,74 @@
 
     try {
       if (ctx.mode === 'rebind_coordinator') {
+        const targetWsKey = String(
+          (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+            lastSnap?.scopeKey ||
+            '',
+        ).trim();
+        const targetCoordId = String(ctx.oldCoordId || '').trim();
+        const liveHostId = typeof getHostConvId === 'function' ? getHostConvId() : '';
+        const hasBoardAnchor = Boolean(
+          (typeof workspace !== 'undefined' ? String(workspace || '').trim() : '') ||
+            targetWsKey ||
+            targetCoordId,
+        );
         const res = await postApi(
           '/api/rebind_coordinator',
           '/api/rebind_coordinator_get',
-          buildScopePayload({
-            workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
-            coordinatorId: ctx.oldCoordId || '',
-            newCoordinatorId: ctx.targetId || '',
-            migrateActiveThreads: true,
-          }),
+          buildScopePayload(
+            {
+              workspaceKey: targetWsKey,
+              coordinatorId: targetCoordId,
+              newCoordinatorId: ctx.targetId || '',
+              migrateActiveThreads: true,
+              ...(hasBoardAnchor && liveHostId && liveHostId !== targetCoordId
+                ? { conversationId: '' }
+                : {}),
+            },
+            { stripUnmatchedHostConv: true },
+          ),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
-        if (!res?.ok || res.action !== 'rebind_coordinator') {
-          ctx.busy = false;
-          const errMsg = res?.error || L().rebindErrToast;
-          elModalErr.hidden = false;
-          elModalErr.textContent = errMsg;
-          elModalCancel.disabled = false;
-          elModalClose.disabled = false;
-          if (elModalRebindInput) elModalRebindInput.disabled = false;
-          if (elModalRebindSelect) elModalRebindSelect.disabled = false;
-          if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
-            elBtnRebindCreate.disabled = false;
-          }
-          syncModalConfirmButton();
-          syncRebindModalPreview({ showEmptyError: false, preserveError: true });
-          flashToast(errMsg, 'err', 4200);
+        const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+        if (reqEpoch !== curEpoch) {
+          if (activeModalCtx === ctx) closePtModal(true);
           return;
         }
-        closePtModal(true);
+        if (!res?.ok || res.action !== 'rebind_coordinator') {
+          ctx.busy = false;
+          if (activeModalCtx === ctx) {
+            const errMsg = res?.error || L().rebindErrToast;
+            elModalErr.hidden = false;
+            elModalErr.textContent = errMsg;
+            elModalCancel.disabled = false;
+            elModalClose.disabled = false;
+            if (elModalRebindInput) elModalRebindInput.disabled = false;
+            if (elModalRebindSelect) elModalRebindSelect.disabled = false;
+            if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
+              elBtnRebindCreate.disabled = false;
+            }
+            syncModalConfirmButton();
+            syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+            flashToast(errMsg, 'err', 4200);
+          }
+          return;
+        }
+        if (activeModalCtx === ctx) {
+          closePtModal(true);
+        }
         manualPopoutConvId = '';
         lastBoardKey = '';
         loadedSettingsData = null;
         await refreshBoard(true);
-        loadSettingsData({
-          syncInputs: settingsScreenOpen && !settingsDirtyByUser && !isSettingsDraftDirty(),
-        });
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          return;
+        }
+        if (typeof loadSettingsData === 'function') {
+          loadSettingsData({
+            syncInputs: settingsScreenOpen && !settingsDirtyByUser && !isSettingsDraftDirty(),
+          });
+        }
         flashToast(L().rebindSuccessToast(Number(res.migratedCount) || 0), 'ok', 3200);
         return;
       }
@@ -15973,10 +16064,13 @@
         const res = await postApi(
           '/api/memory_migrate',
           '/api/memory_migrate_get',
-          buildScopePayload({
-            action: 'request_coordinator_split',
-            coordinatorId: ctx.coordinatorId || '',
-          }),
+          buildScopePayload(
+            {
+              action: 'request_coordinator_split',
+              coordinatorId: ctx.coordinatorId || '',
+            },
+            { stripUnmatchedHostConv: true },
+          ),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
         if (!res?.ok || res.action !== 'request_coordinator_split') {
@@ -16003,11 +16097,14 @@
         const res = await postApi(
           '/api/memory_migrate',
           '/api/memory_migrate_get',
-          buildScopePayload({
-            action: 'split_legacy_topic',
-            topicId: tid,
-            coordinatorId: ctx.coordinatorId || '',
-          }),
+          buildScopePayload(
+            {
+              action: 'split_legacy_topic',
+              topicId: tid,
+              coordinatorId: ctx.coordinatorId || '',
+            },
+            { stripUnmatchedHostConv: true },
+          ),
           { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
         );
         if (!res?.ok || res.action !== 'split_legacy_topic') {
@@ -16120,21 +16217,24 @@
       }
     } catch (err) {
       ctx.busy = false;
-      if (ctx.mode === 'rebind_coordinator') {
-        if (err?.isBackendMismatch) {
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      const modalStillActive =
+        activeModalCtx === ctx && (ctx.mode === 'plugin_update' || reqEpoch === curEpoch);
+      if (ctx.mode === 'rebind_coordinator' && modalStillActive) {
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
         }
         flashToast(err?.message || L().rebindErrToast, 'err', 4200);
       }
       if (ctx.mode === 'plugin_update') {
         pluginUpdateApplying = false;
-        if (err?.isBackendMismatch) {
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
           markStaleBackendMismatch(err.code || 'route_not_found');
         }
         setUpdateCardNotice(err?.message || L().updateToastApplyErr, 'err');
         renderUpdateCard();
       }
-      if (ctx.mode === 'batch_archive_worktrees') {
+      if (ctx.mode === 'batch_archive_worktrees' && modalStillActive) {
         if (err?.isBackendMismatch) {
           backendVersionMismatch = {
             kind: 'stale_backend',
@@ -16149,6 +16249,7 @@
         if (typeof codexInstallInFlight !== 'undefined') codexInstallInFlight = false;
         if (typeof renderCodexSettingsCard === 'function') renderCodexSettingsCard(false);
       }
+      if (!modalStillActive) return;
       elModalErr.hidden = false;
       elModalErr.textContent = err?.message || 'Request failed';
       elModalConfirm.disabled = false;
@@ -17076,12 +17177,15 @@
     try {
       await syncHostConversationScope();
       const expectedAction = wakeCheck && threadId ? 'wake_check' : 'patrol';
-      const payload = buildScopePayload({
-        workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
-        coordinatorId: lastSnap?.coordinator?.conversationId || '',
-        ...(threadId ? { threadId } : {}),
-        ...(wakeCheck ? { wakeCheck: true } : {}),
-      });
+      const payload = buildScopePayload(
+        {
+          workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
+          coordinatorId: lastSnap?.coordinator?.conversationId || '',
+          ...(threadId ? { threadId } : {}),
+          ...(wakeCheck ? { wakeCheck: true } : {}),
+        },
+        { stripUnmatchedHostConv: true },
+      );
       const res = await postApi(
         '/api/watchdog_patrol',
         '/api/watchdog_patrol_get',
@@ -17137,12 +17241,15 @@
     try {
       await syncHostConversationScope();
       const expectedAction = clear ? 'unsnooze' : 'snooze';
-      const payload = buildScopePayload({
-        threadId,
-        clear: Boolean(clear),
-        workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
-        coordinatorId: lastSnap?.coordinator?.conversationId || '',
-      });
+      const payload = buildScopePayload(
+        {
+          threadId,
+          clear: Boolean(clear),
+          workspaceKey: activeScopeKey || lastSnap?.scopeKey || '',
+          coordinatorId: lastSnap?.coordinator?.conversationId || '',
+        },
+        { stripUnmatchedHostConv: true },
+      );
       const res = await postApi(
         '/api/watchdog_snooze',
         '/api/watchdog_snooze_get',
@@ -18495,10 +18602,24 @@
     migrationDismissInFlight = true;
     if (triggerBtn) triggerBtn.disabled = true;
     try {
-      const payload = buildScopePayload({
-        scopeKey: lastSnap.scopeKey,
-        coordinatorId: lastSnap.coordinator?.conversationId || '',
-      });
+      const dismissScopeKey = String(lastSnap.scopeKey || '').trim();
+      const dismissCoordId = String(lastSnap.coordinator?.conversationId || '').trim();
+      const liveHostId = typeof getHostConvId === 'function' ? getHostConvId() : '';
+      const hasBoardAnchor = Boolean(
+        (typeof workspace !== 'undefined' ? String(workspace || '').trim() : '') ||
+          dismissScopeKey ||
+          dismissCoordId,
+      );
+      const payload = buildScopePayload(
+        {
+          scopeKey: dismissScopeKey,
+          coordinatorId: dismissCoordId,
+          ...(hasBoardAnchor && liveHostId && liveHostId !== dismissCoordId
+            ? { conversationId: '' }
+            : {}),
+        },
+        { stripUnmatchedHostConv: true },
+      );
       const res = await postApi(
         '/api/migration_notice_dismiss',
         '/api/migration_notice_dismiss_get',
