@@ -9,9 +9,9 @@ import {
   hasNewUserTurnAfterCancel,
   initCoordinator,
   inspectWorktreeGit,
+  isSameScopeKey,
   loadRegistry,
   mutateRegistry,
-  normalizeKey,
   syncCompletionToCoordinator,
 } from '../lib/store.mjs';
 import {
@@ -442,7 +442,7 @@ async function main() {
           !linkedTask ||
             !t.workspaceKey ||
             !linkedTask.workspaceKey ||
-            normalizeKey(t.workspaceKey) === normalizeKey(linkedTask.workspaceKey),
+            isSameScopeKey(t.workspaceKey, linkedTask.workspaceKey),
         );
         const taskDisplayId = linkedTask && sameTaskScope ? getTaskDisplayId(linkedTask) : '';
         const taskTag = taskDisplayId ? ` \`[${taskDisplayId}]\`` : '';

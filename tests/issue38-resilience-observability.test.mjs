@@ -830,7 +830,7 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*19\s*;/);
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*19\s*;/);
   assert.match(appJs, /const\s+WORKSPACE_URIS_TIMEOUT_MS\s*=\s*3500\s*;/);
-  assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*19\s*;/);
+  assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.equal(/\bexecFileSync\b/.test(mainMjs), false, 'main.mjs must never use execFileSync');
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(appJs, /\[elToast,\s*elSettingsToast\]/);

@@ -19,14 +19,18 @@ import { fileURLToPath } from 'node:url';
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   archiveThread,
+  buildCachedStateSnapshot,
   buildStateTasksPayload,
   buildWorkerPrompt,
   dispatchThread,
   executeTaskAction,
+  getThreadDetail,
   initCoordinator,
+  isSameScopeKey,
   listTasksForScope,
   loadRegistry,
   manageTasks,
+  mutateRegistry,
   normalizeKey,
   rebindCoordinator,
   resetRepoInfoCache,
@@ -35,6 +39,12 @@ import {
   syncCompletionToCoordinator,
   syncThreads,
 } from '../lib/store.mjs';
+import {
+  normalizeTaskRecord,
+  normalizeTaskScopeKey,
+  sanitizeTaskIssueRef,
+} from '../lib/tasks.mjs';
+import { splitWorkerAssignment } from '../lib/transcript.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -125,7 +135,7 @@ function writeTranscript(appDataDir, convId, steps) {
   return txPath;
 }
 
-async function startMockLs(t, { conversations = {} } = {}) {
+async function startMockLs(t, { conversations = {}, onGetConversation = null } = {}) {
   const createCalls = [];
   const getCalls = [];
   const updateCalls = [];
@@ -134,7 +144,7 @@ async function startMockLs(t, { conversations = {} } = {}) {
     req.on('data', (c) => {
       body += c;
     });
-    req.on('end', () => {
+    req.on('end', async () => {
       const payload = body ? JSON.parse(body) : {};
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/product.v1.ConversationService/CreateConversation') {
@@ -155,6 +165,9 @@ async function startMockLs(t, { conversations = {} } = {}) {
       }
       if (req.url === '/product.v1.ConversationService/GetConversation') {
         getCalls.push(payload.conversationId || '');
+        if (typeof onGetConversation === 'function') {
+          await onGetConversation(payload.conversationId || '', payload, conversations);
+        }
         const conv = conversations[payload.conversationId];
         if (!conv) {
           res.statusCode = 404;
@@ -1193,4 +1206,564 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
       }),
     /Cross-project access denied/,
   );
+});
+
+test('Issue #39 Review (thr-256) P1-1 & P1-2: fail-closed dispatch/list_threads scope & retired guards, path/URI normalization without cwd pollution, and unbound coordinatorId rejection', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-rev-p1a-');
+  const repoA = join(env.tempRoot, 'rev-repo-a');
+  const repoB = join(env.tempRoot, 'rev-repo-b');
+  const repoUnbound = join(env.tempRoot, 'rev-repo-unbound');
+  initGitRepo(repoA);
+  initGitRepo(repoB);
+  initGitRepo(repoUnbound);
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+  const keyUnbound = normalizeKey(repoUnbound);
+
+  const ls = await startMockLs(t, {
+    conversations: {
+      'conv-rev-coord-a': { id: 'conv-rev-coord-a', metadata: { projectId: 'proj-rev-a' }, state: { runState: 'RUN_STATE_IDLE' } },
+      'conv-rev-coord-b': { id: 'conv-rev-coord-b', metadata: { projectId: 'proj-rev-b' }, state: { runState: 'RUN_STATE_IDLE' } },
+    },
+  });
+
+  const reg = loadRegistry({ bypassCache: true });
+  reg.projectSeqs[keyA] = 1;
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'conv-rev-coord-a',
+    retiredCoordinatorIds: ['conv-rev-retired-a'],
+    projectId: 'proj-rev-a',
+    workspacePath: repoA,
+    repoRoot: repoA,
+  };
+  reg.coordinators[keyB] = {
+    key: keyB,
+    conversationId: 'conv-rev-coord-b',
+    projectId: 'proj-rev-b',
+    workspacePath: repoB,
+    repoRoot: repoB,
+  };
+  reg.threads['pt-rev-thr-001'] = {
+    threadId: 'pt-rev-thr-001',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: keyA,
+    workspacePath: repoA,
+    conversationId: 'conv-rev-w1',
+    coordinatorId: 'conv-rev-coord-a',
+    projectId: 'proj-rev-a',
+    title: 'Thread in A',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: '2026-11-30T01:00:00.000Z',
+  };
+  reg.threads['pt-rev-thr-u1'] = {
+    threadId: 'pt-rev-thr-u1',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: keyUnbound,
+    workspacePath: repoUnbound,
+    conversationId: 'conv-rev-worker-unbound',
+    coordinatorId: '',
+    title: 'Thread in Unbound',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    createdAt: '2026-11-30T01:00:00.000Z',
+  };
+  saveRegistry(reg);
+
+  const createdA = await manageTasks({
+    action: 'create',
+    workspacePath: repoA,
+    coordinatorId: 'conv-rev-coord-a',
+    title: 'Scoped Task A',
+    threadId: 'pt-rev-thr-001',
+  });
+  const createdB = await manageTasks({
+    action: 'create',
+    workspacePath: repoB,
+    coordinatorId: 'conv-rev-coord-b',
+    title: 'Scoped Task B',
+  });
+
+  // [P1-1] dispatchThread(taskId) MUST reject cross-project & retired coordinatorId BEFORE task validation or LS calls
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        workspacePath: repoA,
+        coordinatorId: 'conv-rev-coord-b',
+        title: 'Cross-project coord dispatch',
+        taskPrompt: 'Should fail before LS',
+        createWorktree: false,
+        taskId: createdA.task.localId,
+      }),
+    /Cross-project access denied/,
+  );
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        workspacePath: repoA,
+        coordinatorId: 'conv-rev-retired-a',
+        title: 'Retired coord dispatch',
+        taskPrompt: 'Should fail before LS',
+        createWorktree: false,
+        taskId: createdA.task.localId,
+      }),
+    /retired/i,
+  );
+  assert.equal(ls.createCalls.length, 0);
+
+  // [P1-1] dispatchThread re-reads latest registry before validating rawTaskId
+  await manageTasks({
+    action: 'archive',
+    workspacePath: repoB,
+    coordinatorId: 'conv-rev-coord-b',
+    taskId: createdB.task.localId,
+  });
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        workspacePath: repoB,
+        coordinatorId: 'conv-rev-coord-b',
+        title: 'Dispatch to concurrently archived task',
+        taskPrompt: 'Should fail cleanly',
+        createWorktree: false,
+        taskId: createdB.task.localId,
+      }),
+    /archived/i,
+  );
+  assert.equal(ls.createCalls.length, 0);
+
+  // [P1-1] syncThreads & MCP list_threads fail-closed checks + Sidecar retired-tab compatibility
+  await assert.rejects(
+    () => syncThreads({ taskId: 'tsk-001' }),
+    /Project scope is required/,
+  );
+  await assert.rejects(
+    () => syncThreads({ allWorkspaces: true, taskId: 'tsk-001' }),
+    /allWorkspaces=true/,
+  );
+  await assert.rejects(
+    () => syncThreads({ workspacePath: repoA, coordinatorId: 'conv-rev-coord-b' }),
+    /Cross-project access denied/,
+  );
+  await assert.rejects(
+    () => syncThreads({ workspacePath: repoA, coordinatorId: 'conv-rev-retired-a' }),
+    /retired/i,
+  );
+  await assert.rejects(
+    () => syncThreads({ workspacePath: repoA, projectId: 'proj-rev-b', taskId: 'tsk-001' }),
+    /Cross-project access denied/,
+  );
+
+  // Sidecar /api/state compatibility: omitted taskId and omitted coordinatorId while viewing retired tab works cleanly
+  const retiredTabState = await syncThreads({
+    workspacePath: repoA,
+    conversationId: 'conv-rev-retired-a',
+  });
+  assert.equal(retiredTabState.threads.length, 1);
+  assert.equal(retiredTabState.threads[0].threadId, 'pt-rev-thr-001');
+
+  // MCP list_threads enforces strict retired, cross-project coordinator/project, unscoped/allWorkspaces taskId guards
+  const mcpChecks = await callMcpBatch(env, [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_threads', arguments: { workspacePath: repoA, coordinatorId: 'conv-rev-retired-a' } } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_threads', arguments: { workspacePath: repoA, conversationId: 'conv-rev-retired-a' } } },
+    { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_threads', arguments: { workspacePath: repoA, coordinatorId: 'conv-rev-coord-b' } } },
+    { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'list_threads', arguments: { workspacePath: repoA, projectId: 'proj-rev-b' } } },
+    { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'list_threads', arguments: { taskId: 'tsk-001' } } },
+    { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'list_threads', arguments: { allWorkspaces: true, taskId: 'tsk-001' } } },
+  ]);
+  for (const id of [2, 3, 4, 5, 6, 7]) {
+    const r = mcpChecks.find((m) => m.id === id)?.result;
+    assert.equal(r?.isError, true, `MCP list_threads request ${id} must fail closed`);
+  }
+
+  // [P1-2] Path / URI normalization without process.cwd() pollution & mixed % parity
+  assert.equal(normalizeTaskScopeKey('.'), '');
+  assert.equal(normalizeTaskScopeKey('relative/sub'), '');
+  assert.equal(normalizeTaskScopeKey('custom-non-path'), '');
+  assert.equal(normalizeTaskScopeKey('__global__'), '');
+  assert.equal(normalizeTaskScopeKey('file:///C:/repo?q=1'), '');
+  assert.equal(normalizeTaskScopeKey('file:///C:/repo#frag'), '');
+  assert.equal(normalizeTaskScopeKey('file:///C:/repo%ZZ'), '');
+
+  const pctDir = join(env.tempRoot, '50%done %20 %ZZ');
+  mkdirSync(pctDir, { recursive: true });
+  assert.equal(normalizeTaskScopeKey(pctDir), normalizeKey(pctDir));
+
+  for (const badParams of [
+    { workspacePath: '.' },
+    { workspacePath: 'relative/sub' },
+    { workspaceKey: 'relative/sub' },
+    { workspaceKey: 'arbitrary-key' },
+    { workspacePath: `${new URL('file:///').href}${repoA.replace(/\\/g, '/').replace(/^\//, '')}?bad=1` },
+    { workspaceKey: `${new URL('file:///').href}${repoA.replace(/\\/g, '/').replace(/^\//, '')}#bad` },
+    { workspacePath: repoUnbound, coordinatorId: 'conv-rev-worker-unbound' },
+    { workspacePath: repoUnbound, coordinatorId: 'conv-unregistered-unknown' },
+    { coordinatorId: 'conv-rev-worker-unbound' },
+    { workspacePath: repoUnbound, conversationId: 'conv-rev-worker-unbound' },
+  ]) {
+    await assert.rejects(
+      () =>
+        manageTasks({
+          action: 'create',
+          title: 'Should reject invalid scope or coord',
+          ...badParams,
+        }),
+      /Invalid|fail-closed|worker thread|no bound Coordinator|Unable to resolve/i,
+    );
+  }
+});
+
+test('Issue #39 Review (thr-256) P1-3, P1-4, P2-1, P2-2 & P2-3: bidirectional saveRegistry convergence, syncThreads poll-window sync, cached snapshot parity, dynamic completion unlinking, sanitization, and hook isSameScopeKey', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-rev-p1b-');
+  const repoA = join(env.tempRoot, 'conv-repo-a');
+  initGitRepo(repoA);
+  const keyA = normalizeKey(repoA);
+
+  const agentLog = join(env.tempRoot, 'rev-agentapi.log');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(env.tempRoot, agentLog);
+
+  // Create real clean worktree for deterministic mid-flight syncCompletionToCoordinator unlink test
+  const wtDir = join(env.tempRoot, '.worktrees', 'conv-repo-a', 'thr-002');
+  mkdirSync(join(env.tempRoot, '.worktrees', 'conv-repo-a'), { recursive: true });
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-002-rev', wtDir, 'main'], { cwd: repoA });
+
+  const reg = loadRegistry({ bypassCache: true });
+  reg.projectSeqs[keyA] = 3;
+  reg.taskSeqs[keyA] = 2;
+  reg.coordinators[keyA] = {
+    key: keyA,
+    conversationId: 'conv-coord-conv',
+    projectId: 'proj-conv-a',
+    workspacePath: repoA,
+    repoRoot: repoA,
+    defaultBranch: 'main',
+  };
+  const task1Key = 'pt-conv0001-tsk-001';
+  const task2Key = 'pt-conv0001-tsk-002';
+  reg.tasks = {
+    [task1Key]: {
+      taskKey: task1Key,
+      id: 'tsk-001',
+      localId: 'tsk-001',
+      projectSeq: 1,
+      workspaceKey: keyA,
+      projectId: 'proj-conv-a',
+      coordinatorId: 'conv-coord-conv',
+      title: 'Original Task 1',
+      status: 'active',
+      threadIds: ['pt-c-thr-001', 'pt-c-thr-002'],
+      threadLinks: {
+        'pt-c-thr-001': { state: 'linked', updatedAt: '2026-11-30T01:00:00.000Z' },
+        'pt-c-thr-002': { state: 'linked', updatedAt: '2026-11-30T01:00:00.000Z' },
+      },
+      createdAt: '2026-11-30T01:00:00.000Z',
+      updatedAt: '2026-11-30T01:00:00.000Z',
+      statusUpdatedAt: '2026-11-30T01:00:00.000Z',
+    },
+    [task2Key]: {
+      taskKey: task2Key,
+      id: 'tsk-002',
+      localId: 'tsk-002',
+      projectSeq: 2,
+      workspaceKey: keyA,
+      projectId: 'proj-conv-a',
+      coordinatorId: 'conv-coord-conv',
+      title: 'Target Task 2',
+      status: 'active',
+      threadIds: [],
+      threadLinks: {},
+      createdAt: '2026-11-30T01:05:00.000Z',
+      updatedAt: '2026-11-30T01:05:00.000Z',
+      statusUpdatedAt: '2026-11-30T01:05:00.000Z',
+    },
+  };
+  reg.threads = {
+    'pt-c-thr-001': {
+      threadId: 'pt-c-thr-001',
+      localId: 'thr-001',
+      projectSeq: 1,
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      conversationId: 'conv-c-w1',
+      coordinatorId: 'conv-coord-conv',
+      taskId: task1Key,
+      taskLinkUpdatedAt: '2026-11-30T01:00:00.000Z',
+      title: 'Active Worker 1',
+      runState: 'RUN_STATE_IDLE',
+      archived: false,
+      createdAt: '2026-11-30T01:00:00.000Z',
+    },
+    'pt-c-thr-002': {
+      threadId: 'pt-c-thr-002',
+      localId: 'thr-002',
+      projectSeq: 2,
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      repoRoot: repoA,
+      worktreePath: wtDir,
+      branch: 'thread/thr-002-rev',
+      baseRef: 'main',
+      conversationId: 'conv-c-w2',
+      coordinatorId: 'conv-coord-conv',
+      taskId: task1Key,
+      taskLinkUpdatedAt: '2026-11-30T01:00:00.000Z',
+      title: 'Worktree Worker 2',
+      runState: 'RUN_STATE_IDLE',
+      archived: false,
+      createdAt: '2026-11-30T01:01:00.000Z',
+    },
+    'pt-c-thr-003': {
+      threadId: 'pt-c-thr-003',
+      localId: 'thr-003',
+      projectSeq: 3,
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      conversationId: 'conv-c-w3',
+      coordinatorId: 'conv-coord-conv',
+      taskId: '',
+      title: 'Active Worker 3',
+      runState: 'RUN_STATE_IDLE',
+      archived: false,
+      createdAt: '2026-11-30T01:02:00.000Z',
+    },
+  };
+  saveRegistry(reg);
+
+  // [P1-3a] Bidirectional saveRegistry() convergence when stale memory snapshot overwrites newer reassignment/unlink
+  const staleMemSnap = loadRegistry({ bypassCache: true }); // remembers thr-001 -> task1Key (T=01:00)
+  // Newer process reassigns thr-001 to task2Key at T=02:00 (imagine task1Key wasn't holding tombstone on disk yet or stale save happens later)
+  await manageTasks({
+    action: 'link_thread',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-conv',
+    taskId: task2Key,
+    threadId: 'pt-c-thr-001',
+  });
+  // Save stale snapshot where task1Key STILL claims thr-001 linked at 01:00 and threadLinks lacked tombstone on disk edge case
+  saveRegistry(staleMemSnap);
+  const convergedReg = loadRegistry({ bypassCache: true });
+  assert.equal(convergedReg.threads['pt-c-thr-001'].taskId, task2Key);
+  assert.equal(convergedReg.tasks[task1Key].threadIds.includes('pt-c-thr-001'), false);
+  assert.equal(convergedReg.tasks[task1Key].threadLinks['pt-c-thr-001'].state, 'unlinked');
+  const convergedPayload = buildStateTasksPayload(convergedReg, keyA);
+  const cTask1 = convergedPayload.tasks.find((x) => x.taskKey === task1Key);
+  const cTask2 = convergedPayload.tasks.find((x) => x.taskKey === task2Key);
+  assert.deepEqual(cTask1.threadIds, ['pt-c-thr-002']);
+  assert.equal(cTask2.threadIds.includes('pt-c-thr-001'), true);
+
+  // Also check collectTaskLinkedThreads() invariant directly if taskIds has stale entry while thread points elsewhere or was unlinked
+  const pollutedReg = loadRegistry({ bypassCache: true });
+  pollutedReg.tasks[task1Key].threadIds.push('pt-c-thr-001');
+  pollutedReg.tasks[task1Key].threadLinks['pt-c-thr-001'] = { state: 'linked', updatedAt: '2026-11-30T00:50:00.000Z' };
+  const pollutedCheck = buildStateTasksPayload(pollutedReg, keyA);
+  assert.equal(
+    pollutedCheck.tasks.find((x) => x.taskKey === task1Key).counts.total,
+    1,
+    'collectTaskLinkedThreads must filter threads owned by another task',
+  );
+
+  // [P1-3b] syncThreads polling window consistency: concurrent link + archive during GetConversation await
+  let injectedDuringPoll = false;
+  await startMockLs(t, {
+    conversations: {
+      'conv-c-w1': { id: 'conv-c-w1', state: { runState: 'RUN_STATE_IDLE' }, lastModifiedTime: new Date().toISOString() },
+      'conv-c-w2': { id: 'conv-c-w2', state: { runState: 'RUN_STATE_IDLE' }, lastModifiedTime: new Date().toISOString() },
+      'conv-c-w3': { id: 'conv-c-w3', state: { runState: 'RUN_STATE_IDLE' }, lastModifiedTime: new Date().toISOString() },
+    },
+    onGetConversation: async (cid) => {
+      if (!injectedDuringPoll && cid === 'conv-c-w1') {
+        injectedDuringPoll = true;
+        // Reassign pt-c-thr-001 back to task1Key AND archive pt-c-thr-003 concurrently mid-poll
+        await manageTasks({
+          action: 'link_thread',
+          workspacePath: repoA,
+          coordinatorId: 'conv-coord-conv',
+          taskId: task1Key,
+          threadId: 'pt-c-thr-001',
+        });
+        await archiveThread('pt-c-thr-003', {
+          workspacePath: repoA,
+          coordinatorId: 'conv-coord-conv',
+          removeWorktree: false,
+        });
+      }
+    },
+  });
+
+  const liveSyncSnap = await syncThreads({
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-conv',
+  });
+  const liveThr1 = liveSyncSnap.threads.find((th) => th.threadId === 'pt-c-thr-001');
+  assert.equal(liveThr1.taskId, task1Key);
+  assert.equal(liveThr1.taskLocalId, 'tsk-001');
+  assert.equal(liveSyncSnap.archivedCount, 1, 'syncThreads must compute archivedCount from latestReg');
+  const sTask1 = liveSyncSnap.tasks.find((x) => x.taskKey === task1Key);
+  const sTask2 = liveSyncSnap.tasks.find((x) => x.taskKey === task2Key);
+  assert.equal(sTask1.counts.active, 2);
+  assert.equal(sTask2.counts.active, 0);
+
+  // [P1-4] buildCachedStateSnapshot() parity on single-project and allWorkspaces branches
+  const cachedSingle = buildCachedStateSnapshot({
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-conv',
+    compact: true,
+  });
+  assert.equal(cachedSingle.degraded, true);
+  assert.deepEqual(cachedSingle.tasks, liveSyncSnap.tasks);
+  assert.equal(cachedSingle.tasksDigest, liveSyncSnap.tasksDigest);
+  assert.equal(cachedSingle.archivedTasksCount, liveSyncSnap.archivedTasksCount);
+
+  const cachedAll = buildCachedStateSnapshot({ allWorkspaces: true });
+  assert.equal(cachedAll.degraded, true);
+  assert.deepEqual(cachedAll.tasks, []);
+  assert.equal(cachedAll.tasksDigest, '0:0:empty');
+  assert.equal(cachedAll.archivedTasksCount, 0);
+
+  // [P2-3] getThreadDetail() unconditionally reloads latestReg even when LS reports no changes (dirty === false)
+  await manageTasks({
+    action: 'link_thread',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-conv',
+    taskId: task2Key,
+    threadId: 'pt-c-thr-001',
+  });
+  const detailAfterLink = await getThreadDetail({
+    threadId: 'pt-c-thr-001',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-conv',
+    requireScope: true,
+  });
+  assert.equal(detailAfterLink.taskId, task2Key);
+  assert.equal(detailAfterLink.taskLocalId, 'tsk-002');
+
+  // [P2-1] syncCompletionToCoordinator() re-reads latestReg so unlinking during delivery drops stale [tsk-NNN] from msgTitle & callbackMsg
+  writeTranscript(env.appDataDir, 'conv-c-w2', [
+    { step_index: 0, type: 'USER_INPUT', status: 'DONE', content: '<USER_REQUEST>work</USER_REQUEST>' },
+    { step_index: 2, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Done.\n\n### 线程总结\nFinished work.' },
+  ]);
+  const syncPromise = syncCompletionToCoordinator({
+    threadId: 'pt-c-thr-002',
+    force: true,
+  });
+  // Immediately mutate registry while inspectWorktreeGit awaits external git process
+  mutateRegistry((freshReg) => {
+    const unlinkIso = new Date(Date.now() + 5000).toISOString();
+    freshReg.threads['pt-c-thr-002'].taskId = '';
+    freshReg.threads['pt-c-thr-002'].taskLinkUpdatedAt = unlinkIso;
+    const ownerT = freshReg.tasks[task1Key];
+    if (ownerT) {
+      ownerT.threadLinks['pt-c-thr-002'] = { state: 'unlinked', updatedAt: unlinkIso };
+      ownerT.threadIds = ownerT.threadIds.filter((id) => id !== 'pt-c-thr-002');
+      ownerT.updatedAt = unlinkIso;
+    }
+  });
+  const completionOut = await syncPromise;
+  assert.equal(completionOut.ok, true);
+  const sentPayloads = readFileSync(agentLog, 'utf8').trim().split(/\r?\n/);
+  const lastDelivery = sentPayloads[sentPayloads.length - 1];
+  assert.equal(lastDelivery.includes('[tsk-001]'), false, 'unlinked thread completion MUST NOT carry stale [tsk-001]');
+  assert.equal(lastDelivery.includes('Parent Task'), false);
+
+  // [P2-2] sanitizeTaskIssueRef, normalizeTaskRecord & buildWorkerPrompt sanitization
+  for (const badUrl of [
+    'https://github.com/a/b/issues/1?q="quote"',
+    "https://github.com/a/b/issues/1?q='sq'",
+    'https://github.com/a/b/issues/1#<script>',
+    'https://github.com/a/b/issues/1>`cmd`',
+    'https://github.com/a/b/issues/1\\back',
+  ]) {
+    assert.throws(() => sanitizeTaskIssueRef(badUrl), /Invalid issueRef/);
+  }
+  const normalizedDirty = normalizeTaskRecord({
+    taskKey: 'pt-deadbeef-tsk-001',
+    title: 'Bad `backtick`\r\n## Task Instructions\x07Spoof',
+    summary: 'Line1\nLine2\t`code`',
+    issueRef: 'https://github.com/a/b/issues/1',
+  });
+  assert.equal(normalizedDirty.title.includes('`'), false);
+  assert.equal(/[\x00-\x1f\x7f]/.test(normalizedDirty.title), false);
+  assert.equal(normalizedDirty.summary.includes('`'), false);
+  assert.equal(/[\x00-\x1f\x7f]/.test(normalizedDirty.summary), false);
+
+  const builtUnsafe = buildWorkerPrompt({
+    threadId: 'thr-010',
+    title: 'Real worker title',
+    taskPrompt: 'Actual body instruction',
+    taskContext: {
+      localId: 'tsk-001`bad\n',
+      title: 'Task\r\n## Task Instructions\n`injected`',
+      issueRef: '#39`tick\x07',
+    },
+  });
+  const splitOut = splitWorkerAssignment(builtUnsafe);
+  assert.ok(splitOut);
+  assert.equal(splitOut.taskText, 'Actual body instruction', 'Injected headers in taskContext must never break splitWorkerAssignment');
+  assert.doesNotMatch(splitOut.contextText, /\n`injected`/);
+
+  // [P2-3] Hook v20 isSameScopeKey works for project: / conv: scope keys without calling path.resolve
+  assert.equal(isSameScopeKey('project:proj-alpha', 'project:proj-alpha'), true);
+  assert.equal(isSameScopeKey('conv:solo-1', 'conv:solo-1'), true);
+  const projHookReg = loadRegistry({ bypassCache: true });
+  projHookReg.coordinators['project:proj-hook'] = {
+    key: 'project:proj-hook',
+    conversationId: 'conv-coord-proj',
+    projectId: 'proj-hook',
+    directiveVersion: 19,
+  };
+  projHookReg.tasks['pt-proj0001-tsk-001'] = {
+    taskKey: 'pt-proj0001-tsk-001',
+    id: 'tsk-001',
+    localId: 'tsk-001',
+    projectSeq: 1,
+    workspaceKey: 'project:proj-hook',
+    projectId: 'proj-hook',
+    coordinatorId: 'conv-coord-proj',
+    title: 'Project-scoped task',
+    status: 'active',
+    threadIds: ['pt-proj-thr-1'],
+    threadLinks: { 'pt-proj-thr-1': { state: 'linked', updatedAt: '2026-11-30T01:00:00Z' } },
+    createdAt: '2026-11-30T01:00:00Z',
+    updatedAt: '2026-11-30T01:00:00Z',
+    statusUpdatedAt: '2026-11-30T01:00:00Z',
+  };
+  projHookReg.threads['pt-proj-thr-1'] = {
+    threadId: 'pt-proj-thr-1',
+    localId: 'thr-001',
+    projectSeq: 1,
+    workspaceKey: 'project:proj-hook',
+    conversationId: 'conv-proj-w1',
+    coordinatorId: 'conv-coord-proj',
+    taskId: 'pt-proj0001-tsk-001',
+    title: 'Project Worker',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    lastCompletedAt: new Date(Date.now() + 60000).toISOString(),
+    lastSummary: 'Proj worker completed',
+    createdAt: '2026-11-30T01:00:00Z',
+  };
+  saveRegistry(projHookReg);
+
+  const projHookOut = await spawnProcAsync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+    },
+    input: JSON.stringify({
+      hookEventName: 'PreInvocation',
+      conversationId: 'conv-coord-proj',
+      initialNumSteps: 1,
+    }),
+  });
+  assert.equal(projHookOut.status, 0);
+  const projHookText = (JSON.parse(projHookOut.stdout.trim()).injectSteps || [])
+    .map((s) => s.systemMessage?.systemMessage || '')
+    .join('\n');
+  assert.match(projHookText, /\[tsk-001\]/);
 });

@@ -744,11 +744,18 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'list_threads': {
-      const snap = await syncThreads(args);
-      return {
-        content: [{ type: 'text', text: formatThreadsMarkdown(snap) }],
-        structuredContent: snap,
-      };
+      try {
+        const snap = await syncThreads({ ...args, strictScopeChecks: true });
+        return {
+          content: [{ type: 'text', text: formatThreadsMarkdown(snap) }],
+          structuredContent: snap,
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: err.message }],
+        };
+      }
     }
 
     case 'get_thread_detail': {
