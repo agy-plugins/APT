@@ -36,6 +36,7 @@ import {
   createAndRebindCoordinator,
   dispatchThread,
   executeDecisionAction,
+  executeTaskAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetail,
@@ -45,6 +46,7 @@ import {
   listCoordinatorCandidates,
   listExternalCodexSessions,
   listScopedSlashCommands,
+  listTasksForScope,
   loadRegistry,
   loadSettings,
   markThreadRead,
@@ -79,7 +81,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 19;
+const SERVER_API_REVISION = 20;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -106,6 +108,7 @@ const SERVER_CAPABILITIES = [
   'external_codex_archive',
   'dual_install_guard',
   'migration_transition_notice',
+  'coordinator_tasks',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -314,6 +317,19 @@ function resolvePositiveMs(raw, fallback) {
   return Number.isFinite(val) && val > 0 ? val : fallback;
 }
 
+function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
+  if (!snap || typeof snap !== 'object' || archivedOnly || snap.error) return snap;
+  return {
+    ...snap,
+    tasks: Array.isArray(snap.tasks) ? snap.tasks : [],
+    tasksDigest:
+      typeof snap.tasksDigest === 'string' && snap.tasksDigest ? snap.tasksDigest : '0:0:empty',
+    archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
+      ? Number(snap.archivedTasksCount)
+      : 0,
+  };
+}
+
 app.api(
   '/api/state',
   async (data = {}) => {
@@ -417,7 +433,7 @@ app.api(
             coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
           });
           return {
-            ...fallbackSnap,
+            ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
             degraded: true,
             degradedReason: 'sync_timeout',
             migrationNotice,
@@ -435,7 +451,11 @@ app.api(
           scopeKey: snap?.scopeKey || '',
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
-        return { ...snap, migrationNotice, serverInfo: buildServerInfo() };
+        return {
+          ...ensureStateTasksFields(snap, { archivedOnly }),
+          migrationNotice,
+          serverInfo: buildServerInfo(),
+        };
       } catch (err) {
         if (budgetTimer) {
           clearTimeout(budgetTimer);
@@ -769,7 +789,8 @@ async function handleDispatch(data = {}) {
     const hasExplicitCreateWt =
       data.createWorktree !== undefined && data.createWorktree !== null && data.createWorktree !== '';
     const thread = await dispatchThread({
-      workspacePath: data.workspace || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || data.conversationId || '',
       conversationId: data.conversationId || '',
       projectId: data.projectId || '',
@@ -783,11 +804,19 @@ async function handleDispatch(data = {}) {
       engine: data.engine || '',
       reasoningEffort: data.reasoningEffort || '',
       sandboxMode: data.sandboxMode || '',
+      taskId: data.taskId || '',
       ...(hasExplicitCreateWt ? { createWorktree: parseBool(data.createWorktree, true) } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
   } catch (err) {
-    return { ok: false, error: err.message, locale: resolveAppLocale() };
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
   }
 }
 registerDualApi('/api/dispatch', handleDispatch);
@@ -1341,6 +1370,152 @@ async function handleExternalCodexUnarchive(data = {}) {
   }
 }
 app.api('/api/external_codex_unarchive', handleExternalCodexUnarchive, 'POST');
+
+function inferTaskErrorStatusCode(err) {
+  const explicit = Number(err?.statusCode);
+  if (Number.isInteger(explicit) && explicit >= 400 && explicit < 600) {
+    return explicit;
+  }
+  if (err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError) {
+    return 500;
+  }
+  const msg = String(err?.message || '');
+  if (
+    /Cross-project access denied|retired|has been retired|worker thread|Worker Thread|Project scope is required|Unable to resolve project scope|No active Coordinator|does not match the active Coordinator|cannot authorize|forbidden|unauthorized/i.test(
+      msg,
+    )
+  ) {
+    return 403;
+  }
+  if (/not found/i.test(msg)) {
+    return 404;
+  }
+  return 400;
+}
+
+function inferTaskErrorCode(err) {
+  if (err?.code) return String(err.code);
+  const msg = String(err?.message || '');
+  if (/Cross-project access denied/i.test(msg)) return 'forbidden_cross_project';
+  if (/retired/i.test(msg)) return 'coordinator_retired';
+  if (/worker thread|Worker Thread/i.test(msg)) return 'worker_session_forbidden';
+  if (/Project scope is required|Unable to resolve project scope/i.test(msg)) return 'scope_required';
+  if (/No active Coordinator|does not match the active Coordinator/i.test(msg)) {
+    return 'coordinator_required';
+  }
+  if (/Task not found/i.test(msg)) return 'task_not_found';
+  if (/Thread not found/i.test(msg)) return 'thread_not_found';
+  if (/archived/i.test(msg)) return 'task_archived';
+  if (/Invalid workspace|Invalid workspaceKey|Invalid issueRef|Invalid task status|Invalid/i.test(msg)) {
+    return 'invalid_request';
+  }
+  return 'task_error';
+}
+
+async function handleTasks(data = {}) {
+  try {
+    const hasIncludeArchived =
+      data.includeArchived !== undefined &&
+      data.includeArchived !== null &&
+      data.includeArchived !== '';
+    const hasIncludeThreads =
+      data.includeThreads !== undefined &&
+      data.includeThreads !== null &&
+      data.includeThreads !== '';
+    const res = await listTasksForScope({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      taskId: data.taskId || '',
+      status: data.status || '',
+      ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
+      ...(hasIncludeThreads ? { includeThreads: parseBool(data.includeThreads, false) } : {}),
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      tasks: [],
+      total: 0,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/tasks', handleTasks, 'GET');
+
+async function handleTaskAction(data = {}) {
+  const normAction = String(data?.action || '').trim().toLowerCase();
+  try {
+    let threadIds = data.threadIds;
+    if (typeof threadIds === 'string') {
+      const trimmed = threadIds.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          threadIds = JSON.parse(trimmed);
+        } catch {
+          // Let executeTaskAction reject malformed JSON array cleanly
+        }
+      }
+    }
+    const hasForceReassign =
+      data.forceReassign !== undefined &&
+      data.forceReassign !== null &&
+      data.forceReassign !== '';
+    const hasIncludeArchived =
+      data.includeArchived !== undefined &&
+      data.includeArchived !== null &&
+      data.includeArchived !== '';
+    const hasIncludeThreads =
+      data.includeThreads !== undefined &&
+      data.includeThreads !== null &&
+      data.includeThreads !== '';
+    const res = await executeTaskAction({
+      action: data.action || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      taskId: data.taskId || '',
+      threadId: data.threadId || '',
+      ...(threadIds !== undefined ? { threadIds } : {}),
+      ...(data.title !== undefined ? { title: data.title } : {}),
+      ...(data.summary !== undefined ? { summary: data.summary } : {}),
+      ...(data.issueRef !== undefined ? { issueRef: data.issueRef } : {}),
+      ...(data.status !== undefined ? { status: data.status } : {}),
+      ...(hasForceReassign ? { forceReassign: parseBool(data.forceReassign, true) } : {}),
+      ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
+      ...(hasIncludeThreads ? { includeThreads: parseBool(data.includeThreads, false) } : {}),
+    });
+    return {
+      ...res,
+      action: res?.action || normAction,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      ...(normAction ? { action: normAction } : {}),
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_action', handleTaskAction, 'POST');
 
 async function handleWatchdogStatus(data = {}) {
   try {

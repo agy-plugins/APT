@@ -153,7 +153,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar manifest (APT)
 │   ├── package.json
-│   ├── main.mjs                            # Local API server (rev 18), compact state, install guard & rebind routes
+│   ├── main.mjs                            # Local API server (rev 20), compact state, install guard & rebind routes
 │   ├── index.html                          # Swarm-styled APT board, conflict/migration banners, settings & preview
 │   ├── theme.css                           # --pt-* scoped design tokens (light & dark themes)
 │   └── app.js                              # Live polling, slash menu, draft model, Codex & migration transition UI

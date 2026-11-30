@@ -153,7 +153,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 매니페스트 (APT)
 │   ├── package.json
-│   ├── main.mjs                            # 로컬 API 서버 (rev 18), 컴팩트 상태, 설치 가드 & 재바인딩 라우트
+│   ├── main.mjs                            # 로컬 API 서버 (rev 20), 컴팩트 상태, 설치 가드 & 재바인딩 라우트
 │   ├── index.html                          # Swarm 스타일 APT 보드, 충돌/마이그레이션 배너, 설정 & 미리보기
 │   ├── theme.css                           # --pt-* 스코프 디자인 토큰 (라이트 & 다크 테마)
 │   └── app.js                              # 실시간 폴링, 슬래시 메뉴, 초안 모델, Codex & 마이그레이션 전환 UI

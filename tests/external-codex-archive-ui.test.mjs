@@ -751,7 +751,7 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must contain zero U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 19;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 20;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /\[elToast,\s*elSettingsToast\]/);
 
@@ -927,7 +927,7 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
     const serverInfo = {
       startedVersion: '2.0.1',
       diskVersion: '2.0.1',
-      apiRevision: 19,
+      apiRevision: 20,
       capabilities: [...capabilities],
     };
 
@@ -1363,7 +1363,7 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
         archivedIds: [sid1],
         newlyArchivedIds: [sid1],
         archivedCount: 99,
-        serverInfo: { apiRevision: 19, capabilities },
+        serverInfo: { apiRevision: 20, capabilities },
       }),
     );
     await new Promise((r) => setTimeout(r, 20));
@@ -1489,7 +1489,7 @@ process.exit(0);
       encoding: 'utf8',
     });
     const out = JSON.parse(rawOut);
-    assert.equal(out.listInit.serverInfo.apiRevision, 19);
+    assert.equal(out.listInit.serverInfo.apiRevision, 20);
     assert.ok(out.listInit.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(out.listInit.activeCount, 2);
     assert.equal(out.detail1.ok, true);
@@ -1551,7 +1551,7 @@ test('Issue #36 Part 3 edge guards: 45-item archived pagination, session switch 
   });
 
   const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
-  const serverInfo = { startedVersion: '2.0.1', diskVersion: '2.0.1', apiRevision: 19, capabilities: caps };
+  const serverInfo = { startedVersion: '2.0.1', diskVersion: '2.0.1', apiRevision: 20, capabilities: caps };
 
   const fetchHandler = async (rawUrl, opts = {}) => {
     const url = String(rawUrl || '');
@@ -1718,7 +1718,7 @@ test('Issue #36 P1-1 regression: concurrent single ext-unarchive clicks drain ex
   ];
 
   const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
-  const serverInfo = { startedVersion: '2.0.1', diskVersion: '2.0.1', apiRevision: 19, capabilities: caps };
+  const serverInfo = { startedVersion: '2.0.1', diskVersion: '2.0.1', apiRevision: 20, capabilities: caps };
   const makeJson = (obj) => ({
     ok: true,
     status: 200,

@@ -630,7 +630,7 @@ function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
   return { doc, MockElement, elementsById };
 }
 
-test('Issue #36 Part 2 static hygiene: API rev 19 aligned, content-visibility CSS, 3-locale pagination keys, zero U+00B7, zero native dialogs, strict LF', () => {
+test('Issue #36 Part 2 static hygiene: API rev 20 aligned, content-visibility CSS, 3-locale pagination keys, zero U+00B7, zero native dialogs, strict LF', () => {
   const appRaw = readFileSync(APP_JS_PATH, 'utf8');
   const appSrc = appRaw.replace(/\r\n/g, '\n');
   const cssSrc = readLf(CSS_PATH);
@@ -642,8 +642,8 @@ test('Issue #36 Part 2 static hygiene: API rev 19 aligned, content-visibility CS
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
   assert.equal(selfRaw.includes('\u00B7'), false, 'test file must contain zero U+00B7');
 
-  // Aligned with backend API rev 19 (#36)
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 19;/);
+  // Aligned with backend API rev 20
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 20;/);
 
   // Zero native dialogs in app.js
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
@@ -878,7 +878,7 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
     serverInfo: {
       startedVersion: '2.0.1',
       diskVersion: '2.0.1',
-      apiRevision: 19,
+      apiRevision: 20,
       capabilities: [
         'compact_state_payload',
         'codex_engine',
@@ -1422,7 +1422,7 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
       serverInfo: {
         startedVersion: '2.0.1',
         diskVersion: '2.0.1',
-        apiRevision: 19,
+        apiRevision: 20,
         capabilities: [
           'compact_state_payload',
           'codex_engine',

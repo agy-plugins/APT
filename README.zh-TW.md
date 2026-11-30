@@ -153,7 +153,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 檢視設定（APT）
 │   ├── package.json
-│   ├── main.mjs                            # 本地 API 服務（rev 18）、雙裝守衛、一鍵換綁與 Codex 路由
+│   ├── main.mjs                            # 本地 API 服務（rev 20）、雙裝守衛、一鍵換綁與 Codex 路由
 │   ├── index.html                          # Swarm 風格 APT 看板、衝突/遷移引導卡片、設定頁與預覽抽屜
 │   ├── theme.css                           # --pt-* 獨立命名空間樣式表（深淺色主題）
 │   └── app.js                              # 即時輪詢、斜線選單、模型草稿態、雙裝守衛與遷移引導互動
