@@ -1375,6 +1375,7 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
   assert.match(cssSrc, /\.o2-threads\.collapsed\s+\.o2-h-chev\s*\{/);
   assert.match(cssSrc, /\.o2-threads-list\s*\{/);
   assert.match(cssSrc, /\.o2-threads\.collapsed\s+\.o2-threads-list/);
+  assert.match(cssSrc, /\.o2-overview-top:empty/);
   assert.match(cssSrc, /:root\[data-theme="light"\]\s+\.o2-h-toggle:hover:not\(:disabled\)/);
   assert.match(cssSrc, /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.o2-h-toggle/);
 
@@ -1435,7 +1436,15 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
 
   async function bootBoardInstance({ getSnap, storageMode = 'memory' } = {}) {
     const { doc } = createMiniDom({ initialLocale: 'en', initialHtml: htmlSrc });
-    const activeIntervals = new Set();
+    let nextIntervalId = 1;
+    const activeIntervals = new Map();
+    const countIntervalsAtMs = (ms) => {
+      let n = 0;
+      for (const intervalMs of activeIntervals.values()) {
+        if (intervalMs === ms) n += 1;
+      }
+      return n;
+    };
     const instrumentedAppSrc = appSrc.replace(
       /\n\s*start\(\);\s*\n\s*\}\)\(\);\s*$/,
       `\n  globalThis.__PT_FOLD_HOOKS = {\n` +
@@ -1445,9 +1454,12 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
         `    applyLocale,\n` +
         `    getState: () => ({\n` +
         `      curLocale,\n` +
+        `      openThreadId,\n` +
+        `      liveDurationTimer,\n` +
         `      threadsSectionCollapsed,\n` +
         `      threadsCardsDirty,\n` +
         `      threadsCardsRenderedExpanded,\n` +
+        `      lastOverviewTopRenderKey,\n` +
         `      lastThreadsCardsRenderKey,\n` +
         `    }),\n` +
         `  };\n})();\n`,
@@ -1464,6 +1476,19 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
       });
       if (url.startsWith('/api/state')) return makeRes(getSnap());
       if (url.startsWith('/api/models')) return makeRes({ ok: true, locale: getSnap().locale || 'en', models: [] });
+      if (url.startsWith('/api/thread_messages')) {
+        const qs = new URLSearchParams(url.split('?')[1] || '');
+        const tid = qs.get('threadId') || '';
+        const snap = getSnap();
+        const th = (snap.threads || []).find((x) => x.threadId === tid) || snap.threads?.[0] || {};
+        return makeRes({
+          ok: true,
+          stamp: `msg:${tid}:1`,
+          thread: { ...th, items: [{ id: 'm1', kind: 'assistant', text: 'Working', createdAt: new Date(fakeNow).toISOString() }] },
+          items: [{ id: 'm1', kind: 'assistant', text: 'Working', createdAt: new Date(fakeNow).toISOString() }],
+          serverInfo: snap.serverInfo,
+        });
+      }
       if (url.startsWith('/api/settings')) {
         return makeRes({
           ok: true,
@@ -1556,15 +1581,13 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
       Uint32Array,
       encodeURIComponent,
       decodeURIComponent,
-      setInterval: (fn, ms) => {
-        const id = setInterval(fn, ms);
-        if (typeof id?.unref === 'function') id.unref();
-        activeIntervals.add(id);
+      setInterval: (_fn, ms) => {
+        const id = nextIntervalId++;
+        activeIntervals.set(id, ms);
         return id;
       },
       clearInterval: (id) => {
         activeIntervals.delete(id);
-        clearInterval(id);
       },
       setTimeout,
       clearTimeout,
@@ -1592,8 +1615,8 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
     return {
       doc,
       hooks,
+      countIntervalsAtMs,
       cleanup: () => {
-        for (const id of activeIntervals) clearInterval(id);
         activeIntervals.clear();
       },
     };
@@ -1695,11 +1718,19 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
     assert.equal(cardsEl._innerHTMLWrites, writesBeforeCollapse, 'Expanding unchanged list reuses mounted DOM');
     assert.equal(cardsEl.querySelector('#o2-threads-list').querySelector('[data-rel-ts]').textContent, '4m');
 
-    // Sub-case B: Collapse again, mutate threads while collapsed -> skips #threads-cards rebuild, marks dirty, updates header in-place, and redraws on expand!
+    // Sub-case B: Collapse again, add RUNNING thread & mutate while collapsed ->
+    //   #o2-overview-top (.running-card + #tasks-progress-card) stays live & clickable,
+    //   applyLocale('zh-CN') refreshes #o2-overview-top + header synchronously,
+    //   #o2-threads-list skips rebuilds (0 writes), 1s timer stays stopped while collapsed,
+    //   and focused #btn-threads-toggle expands dirty list while keeping focus and resuming 1s timer!
     cardsEl.querySelector('#btn-threads-toggle').click(); // collapse
     assert.equal(hooks.getState().threadsSectionCollapsed, true);
     assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1');
-    const writesWhileCollapsed = cardsEl._innerHTMLWrites;
+    const cardsWritesWhileCollapsed = cardsEl._innerHTMLWrites;
+    const listElRef = cardsEl.querySelector('#o2-threads-list');
+    const listWritesWhileCollapsed = listElRef._innerHTMLWrites;
+    const topElRef = cardsEl.querySelector('#o2-overview-top');
+    assert.ok(topElRef, '#o2-overview-top container must exist');
 
     const thread2Added = {
       threadId: 'pt-fold-2',
@@ -1709,6 +1740,7 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
       status: 'RUNNING',
       bucket: 'working',
       runState: 'RUN_STATE_RUNNING',
+      duration: { completedMs: 0, activeRunStartedAt: new Date(fakeNow - 5000).toISOString(), turns: 1 },
       archived: false,
       updatedAt: new Date(fakeNow - 30_000).toISOString(),
       createdAt: new Date(fakeNow - 30_000).toISOString(),
@@ -1720,22 +1752,74 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
     await hooks.refreshBoard(true);
     assert.equal(
       cardsEl._innerHTMLWrites,
-      writesWhileCollapsed,
-      'Collapsed working threads section must skip #threads-cards full rebuild on data updates',
+      cardsWritesWhileCollapsed,
+      'Collapsed working threads section must not rewrite #threads-cards container',
     );
-    assert.equal(hooks.getState().threadsCardsDirty, true, 'Dirty flag must be set when collapsed skips rebuild');
+    assert.equal(
+      listElRef._innerHTMLWrites,
+      listWritesWhileCollapsed,
+      'Collapsed working threads section must skip #o2-threads-list card rebuilds',
+    );
+    assert.equal(hooks.getState().threadsCardsDirty, true, 'Dirty flag must be set when collapsed skips #o2-threads-list rebuild');
+    assert.equal(inst1.countIntervalsAtMs(1000), 0, '1s live duration timer must stay stopped while working threads section is collapsed');
     assert.equal(cardsEl.querySelector('#btn-threads-toggle').querySelector('em').textContent, '2', 'Header count updates in-place while collapsed');
     assert.equal(cardsEl.querySelector('#btn-batch-archive-worktrees').disabled, false, 'Batch archive button state updates in-place while collapsed');
 
-    // Advance time again and expand -> immediately triggers on-demand redraw with 2 fresh cards & updated timestamps
+    // Top overview (.running-card & #tasks-progress-card) stays live while collapsed
+    const runningCard = topElRef.querySelector('.running-card');
+    assert.ok(runningCard, '.running-card must appear live while working threads section is collapsed');
+    assert.equal(runningCard.querySelector('.running-count').textContent, '1');
+    const tasksTitleEn = topElRef.querySelector('#tasks-progress-card').querySelector('.tasks-hdr-title').textContent;
+    assert.match(tasksTitleEn, /1 of 2/, '#tasks-progress-card progress count updates live while collapsed');
+
+    // Clicking .qrow[data-tid] inside .running-card opens #thread-screen preview cleanly
+    const runningRow = runningCard.querySelector('.qrow[data-tid="pt-fold-2"]');
+    assert.ok(runningRow, '.running-card must render clickable .qrow[data-tid]');
+    runningRow.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(hooks.getState().openThreadId, 'pt-fold-2', 'Clicking running row while collapsed opens thread preview');
+    assert.equal(doc.getElementById('thread-screen').hidden, false);
+    doc.getElementById('btn-back').click();
+    assert.equal(hooks.getState().openThreadId, '');
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Switching locale while collapsed synchronously refreshes #o2-overview-top + header without touching #o2-threads-list
+    activeSnap = makeThreadsSnap(
+      [{ ...thread1Initial, title: 'Renamed While Collapsed' }, thread2Added],
+      'zh-CN',
+    );
+    hooks.applyLocale('zh-CN');
+    assert.equal(topElRef.querySelector('.running-card').querySelector('.running-title').textContent, '执行中');
+    assert.match(topElRef.querySelector('#tasks-progress-card').querySelector('.tasks-hdr-title').textContent, /1 \/ 2/);
+    assert.equal(cardsEl.querySelector('#btn-threads-toggle').querySelector('.o2-h-text').textContent, '工作线程');
+    assert.equal(listElRef._innerHTMLWrites, listWritesWhileCollapsed, 'Locale switch while collapsed still skips #o2-threads-list rebuild');
+    activeSnap = makeThreadsSnap(
+      [{ ...thread1Initial, title: 'Renamed While Collapsed' }, thread2Added],
+      'en',
+    );
+    hooks.applyLocale('en');
+
+    // Focus #btn-threads-toggle, advance time, and expand -> redraws #o2-threads-list, preserves focus, and resumes 1s timer
     fakeNow += 120_000;
-    cardsEl.querySelector('#btn-threads-toggle').click();
+    const toggleBeforeExpand = cardsEl.querySelector('#btn-threads-toggle');
+    toggleBeforeExpand.focus();
+    assert.equal(doc.activeElement, toggleBeforeExpand);
+    toggleBeforeExpand.click();
     assert.equal(hooks.getState().threadsSectionCollapsed, false);
     assert.equal(hooks.getState().threadsCardsDirty, false);
     assert.equal(hooks.getState().threadsCardsRenderedExpanded, true);
-    assert.equal(cardsEl._innerHTMLWrites, writesWhileCollapsed + 1, 'Expanding dirty section must trigger immediate redraw');
-    const renderedTitles = cardsEl.querySelector('#o2-threads-list').querySelectorAll('.o2-tht').map((el) => el.querySelector('b')?.textContent);
+    assert.equal(cardsEl._innerHTMLWrites, cardsWritesWhileCollapsed, 'Expanding updates #o2-threads-list in-place without rebuilding #threads-cards');
+    assert.equal(listElRef._innerHTMLWrites, listWritesWhileCollapsed + 1, 'Expanding dirty section triggers #o2-threads-list redraw');
+    assert.equal(doc.activeElement, cardsEl.querySelector('#btn-threads-toggle'), 'Focus must stay on #btn-threads-toggle after expanding dirty list');
+    assert.equal(inst1.countIntervalsAtMs(1000), 1, '1s live duration timer resumes immediately when expanding with running thread');
+    const renderedTitles = listElRef.querySelectorAll('.o2-tht').map((el) => el.querySelector('b')?.textContent);
     assert.deepEqual(renderedTitles, ['Added While Collapsed', 'Renamed While Collapsed']);
+
+    // Re-collapse with running thread active -> 1s timer stops immediately; re-expand -> resumes
+    cardsEl.querySelector('#btn-threads-toggle').click();
+    assert.equal(inst1.countIntervalsAtMs(1000), 0, '1s timer stops immediately on collapse');
+    cardsEl.querySelector('#btn-threads-toggle').click();
+    assert.equal(inst1.countIntervalsAtMs(1000), 1, '1s timer resumes immediately on expand');
 
     // Sub-case C: Collapse again -> active drops to 0 -> restores >0 -> keeps collapsed state with toggle button accessible
     cardsEl.querySelector('#btn-threads-toggle').click();
@@ -1771,13 +1855,18 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
     assert.equal(listEl.hidden, true);
     assert.equal(cardsEl.querySelectorAll('.o2-th').length, 0, 'Booting collapsed avoids eagerly rendering thread cards');
 
-    const writesBeforeHydrate = cardsEl._innerHTMLWrites;
-    toggleBtn.click(); // user expands
+    const cardsWritesBeforeHydrate = cardsEl._innerHTMLWrites;
+    const listWritesBeforeHydrate = listEl._innerHTMLWrites;
+    toggleBtn.focus();
+    assert.equal(doc.activeElement, toggleBtn);
+    toggleBtn.click(); // user expands lazy-hydrated collapsed list
     assert.equal(hooks.getState().threadsSectionCollapsed, false);
     assert.equal(hooks.getState().threadsCardsRenderedExpanded, true);
     assert.equal(hooks.getState().threadsCardsDirty, false);
     assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '0');
-    assert.equal(cardsEl._innerHTMLWrites, writesBeforeHydrate + 1, 'Expanding lazily hydrates thread cards');
+    assert.equal(cardsEl._innerHTMLWrites, cardsWritesBeforeHydrate, 'Lazy hydrate updates #o2-threads-list without rebuilding #threads-cards');
+    assert.equal(listEl._innerHTMLWrites, listWritesBeforeHydrate + 1, 'Expanding lazily hydrates #o2-threads-list thread cards');
+    assert.equal(doc.activeElement, cardsEl.querySelector('#btn-threads-toggle'), 'Focus remains on #btn-threads-toggle after lazy hydrate');
     assert.equal(cardsEl.querySelectorAll('.o2-th').length, 1);
     assert.equal(cardsEl.querySelector('#btn-threads-toggle').getAttribute('aria-expanded'), 'true');
   } finally {

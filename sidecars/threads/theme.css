@@ -1422,6 +1422,9 @@ button.row-act.away:hover:not(:disabled) {
   flex-direction: column;
   gap: 8px;
 }
+.o2-overview-top:empty {
+  display: none;
+}
 .o2-threads > .o2-h {
   margin-bottom: 2px;
 }
