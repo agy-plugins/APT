@@ -1361,3 +1361,444 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
     mockClearInterval(id);
   }
 });
+
+test('Issue #36 supplement: working threads section collapse/expand toggle, localStorage persistence, isolated batch-archive click, and collapsed dirty-skip perf synergy', async () => {
+  const htmlSrc = readLf(HTML_PATH);
+  const appSrc = readLf(APP_JS_PATH);
+  const cssSrc = readLf(CSS_PATH);
+
+  // 1. Static CSS & 3-locale I18N & EOF blank line hygiene
+  assert.match(cssSrc, /\.o2-h-toggle\s*\{/);
+  assert.match(cssSrc, /\.o2-h-toggle:hover:not\(:disabled\)\s*\{/);
+  assert.match(cssSrc, /\.o2-h-toggle:focus-visible\s*\{/);
+  assert.match(cssSrc, /\.o2-h-chev\s*\{/);
+  assert.match(cssSrc, /\.o2-threads\.collapsed\s+\.o2-h-chev\s*\{/);
+  assert.match(cssSrc, /\.o2-threads-list\s*\{/);
+  assert.match(cssSrc, /\.o2-threads\.collapsed\s+\.o2-threads-list/);
+  assert.match(cssSrc, /:root\[data-theme="light"\]\s+\.o2-h-toggle:hover:not\(:disabled\)/);
+  assert.match(cssSrc, /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.o2-h-toggle/);
+
+  const i18nSrc = sliceBetween(appSrc, 'const I18N = {', 'let curLocale =');
+  const i18nCtx = { String, Number, Math };
+  vm.runInNewContext(`${i18nSrc}; this.I18N = I18N;`, i18nCtx);
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    const tip = i18nCtx.I18N[loc].threadsToggleTip;
+    const aria = i18nCtx.I18N[loc].threadsToggleAria(3);
+    assert.ok(typeof tip === 'string' && tip.length > 0 && !tip.includes('\u00B7'), `${loc} threadsToggleTip valid`);
+    assert.ok(typeof aria === 'string' && aria.includes('3') && !aria.includes('\u00B7'), `${loc} threadsToggleAria valid`);
+  }
+
+  const extTestRaw = readFileSync(join(WORKTREE_ROOT, 'tests', 'external-codex-archive-ui.test.mjs'), 'utf8');
+  assert.equal(extTestRaw.includes('\r\n'), false, 'external-codex-archive-ui.test.mjs must use strict LF');
+  assert.equal(extTestRaw.endsWith('\n\n'), false, 'external-codex-archive-ui.test.mjs must not have trailing blank line at EOF');
+
+  // Helper to boot an isolated app.js VM instance with configurable storage & state
+  const storageStore = new Map();
+  let fakeNow = Date.UTC(2026, 10, 30, 9, 0, 0);
+  const FakeDate = class extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [fakeNow]));
+    }
+    static now() {
+      return fakeNow;
+    }
+  };
+
+  function makeThreadsSnap(threads, locale = 'en') {
+    return {
+      scopeKey: '/repo-sec-fold',
+      scopeKind: 'workspace',
+      projectId: 'proj-sec-fold',
+      workspacePath: '/repo-sec-fold',
+      workspaceName: 'repo-sec-fold',
+      hasGitRepo: true,
+      locale,
+      coordinator: { conversationId: 'conv-coord-fold', title: 'Coordinator', runState: 'RUN_STATE_IDLE' },
+      threads,
+      archivedCount: 0,
+      archivedDigest: '0:empty',
+      decisions: [],
+      serverInfo: {
+        startedVersion: '2.0.1',
+        diskVersion: '2.0.1',
+        apiRevision: 19,
+        capabilities: [
+          'compact_state_payload',
+          'codex_engine',
+          'external_codex_sessions',
+          'thread_duration',
+          'batch_archive_worktrees',
+        ],
+      },
+    };
+  }
+
+  async function bootBoardInstance({ getSnap, storageMode = 'memory' } = {}) {
+    const { doc } = createMiniDom({ initialLocale: 'en', initialHtml: htmlSrc });
+    const activeIntervals = new Set();
+    const instrumentedAppSrc = appSrc.replace(
+      /\n\s*start\(\);\s*\n\s*\}\)\(\);\s*$/,
+      `\n  globalThis.__PT_FOLD_HOOKS = {\n` +
+        `    startPromise: start(),\n` +
+        `    refreshBoard,\n` +
+        `    renderBoard,\n` +
+        `    applyLocale,\n` +
+        `    getState: () => ({\n` +
+        `      curLocale,\n` +
+        `      threadsSectionCollapsed,\n` +
+        `      threadsCardsDirty,\n` +
+        `      threadsCardsRenderedExpanded,\n` +
+        `      lastThreadsCardsRenderKey,\n` +
+        `    }),\n` +
+        `  };\n})();\n`,
+    );
+
+    const fetchStub = async (rawUrl) => {
+      const url = String(rawUrl || '');
+      const makeRes = (obj) => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () => JSON.stringify(obj),
+        json: async () => obj,
+      });
+      if (url.startsWith('/api/state')) return makeRes(getSnap());
+      if (url.startsWith('/api/models')) return makeRes({ ok: true, locale: getSnap().locale || 'en', models: [] });
+      if (url.startsWith('/api/settings')) {
+        return makeRes({
+          ok: true,
+          scopeKey: '/repo-sec-fold',
+          settings: { defaults: {}, projects: {} },
+          effective: { scopeKey: '/repo-sec-fold', codex: {} },
+          serverInfo: getSnap().serverInfo,
+        });
+      }
+      if (url.startsWith('/api/plugin_update')) {
+        return makeRes({ ok: true, supported: true, channel: 'stable', checkedAt: '', serverInfo: getSnap().serverInfo });
+      }
+      if (url.startsWith('/api/codex_probe')) {
+        return makeRes({ ok: true, installed: false, loginStatus: { loggedIn: false }, serverInfo: getSnap().serverInfo });
+      }
+      return makeRes({ ok: true });
+    };
+
+    const windowObj = {
+      location: { search: '' },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      getComputedStyle: () => ({ color: 'rgb(0, 0, 0)', display: 'block' }),
+      sidecar: {
+        getWorkspaceUris: async () => ['/repo-sec-fold'],
+        getConversationId: async () => 'conv-coord-fold',
+        onWorkspaceChange: () => {},
+        onConversationChange: () => {},
+      },
+      marked: { parse: (md) => `<p>${md}</p>`, use: () => {} },
+      DOMPurify: { sanitize: (h) => h },
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    };
+
+    if (storageMode === 'memory') {
+      const storageMock = {
+        getItem: (k) => (storageStore.has(String(k)) ? storageStore.get(String(k)) : null),
+        setItem: (k, v) => {
+          storageStore.set(String(k), String(v));
+        },
+        removeItem: (k) => {
+          storageStore.delete(String(k));
+        },
+      };
+      windowObj.localStorage = storageMock;
+    } else if (storageMode === 'throwing-getter') {
+      Object.defineProperty(windowObj, 'localStorage', {
+        get() {
+          throw new Error('SecurityError: restricted webview storage');
+        },
+      });
+    } else if (storageMode === 'throwing-methods') {
+      windowObj.localStorage = {
+        getItem() {
+          throw new Error('SecurityError: getItem denied');
+        },
+        setItem() {
+          throw new Error('QuotaExceededError: setItem denied');
+        },
+      };
+    }
+
+    const sandbox = {
+      window: windowObj,
+      document: doc,
+      location: { search: '' },
+      navigator: { clipboard: { writeText: async () => {} }, language: 'en-US' },
+      getComputedStyle: () => ({ color: 'rgb(0, 0, 0)', display: 'block' }),
+      MutationObserver: class {
+        observe() {}
+        disconnect() {}
+      },
+      CSS: { escape: (s) => String(s) },
+      fetch: fetchStub,
+      Date: FakeDate,
+      AbortController,
+      URLSearchParams,
+      Math,
+      JSON,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      Set,
+      Map,
+      Error,
+      Promise,
+      RegExp,
+      Uint32Array,
+      encodeURIComponent,
+      decodeURIComponent,
+      setInterval: (fn, ms) => {
+        const id = setInterval(fn, ms);
+        if (typeof id?.unref === 'function') id.unref();
+        activeIntervals.add(id);
+        return id;
+      },
+      clearInterval: (id) => {
+        activeIntervals.delete(id);
+        clearInterval(id);
+      },
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (fn) => fn(),
+      console,
+      globalThis: null,
+    };
+    if (storageMode === 'memory') {
+      sandbox.localStorage = windowObj.localStorage;
+    } else if (storageMode === 'throwing-getter') {
+      Object.defineProperty(sandbox, 'localStorage', {
+        get() {
+          throw new Error('SecurityError: restricted global storage');
+        },
+      });
+    } else if (storageMode === 'throwing-methods') {
+      sandbox.localStorage = windowObj.localStorage;
+    }
+    sandbox.globalThis = sandbox;
+    sandbox.window.window = sandbox.window;
+
+    vm.runInNewContext(instrumentedAppSrc, sandbox);
+    const hooks = sandbox.__PT_FOLD_HOOKS;
+    await hooks.startPromise;
+    return {
+      doc,
+      hooks,
+      cleanup: () => {
+        for (const id of activeIntervals) clearInterval(id);
+        activeIntervals.clear();
+      },
+    };
+  }
+
+  const thread1Initial = {
+    threadId: 'pt-fold-1',
+    localId: 'thr-101',
+    projectSeq: 101,
+    title: 'Initial Thread One',
+    status: 'IDLE',
+    bucket: 'idle',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+    branch: 'thread/thr-101-one',
+    worktreePath: '/repo-sec-fold/.worktrees/thr-101',
+    git: { exists: true, dirtyCount: 0, aheadCount: 1, merged: true, mergeMethod: 'merge' },
+    updatedAt: new Date(fakeNow - 60_000).toISOString(),
+    createdAt: new Date(fakeNow - 120_000).toISOString(),
+  };
+
+  let activeSnap = makeThreadsSnap([thread1Initial], 'en');
+
+  // 2. Default expanded, sibling isolation with batch-archive, toggle collapse/expand & persistence
+  const inst1 = await bootBoardInstance({ getSnap: () => activeSnap, storageMode: 'memory' });
+  try {
+    const { doc, hooks } = inst1;
+    const cardsEl = doc.getElementById('threads-cards');
+    const secEl = cardsEl.querySelector('#o2-threads-section');
+    const toggleBtn = cardsEl.querySelector('#btn-threads-toggle');
+    const batchBtn = cardsEl.querySelector('#btn-batch-archive-worktrees');
+    const listEl = cardsEl.querySelector('#o2-threads-list');
+
+    assert.ok(secEl && toggleBtn && batchBtn && listEl);
+    assert.equal(hooks.getState().threadsSectionCollapsed, false, 'Working threads section defaults to expanded');
+    assert.equal(secEl.classList.contains('collapsed'), false);
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+    assert.equal(toggleBtn.getAttribute('aria-controls'), 'o2-threads-list');
+    assert.equal(listEl.hidden, false);
+    assert.equal(listEl.querySelectorAll('.o2-th').length, 1);
+    assert.equal(toggleBtn.contains(batchBtn), false, 'Batch archive button must NOT be nested inside toggle button');
+    assert.equal(batchBtn.contains(toggleBtn), false);
+
+    // 3-locale tooltip / aria-label verification
+    for (const [loc, expectedTip, expectedText] of [
+      ['en', 'Expand or collapse threads', 'Threads'],
+      ['zh-CN', '展开或收起工作线程', '工作线程'],
+      ['zh-TW', '展開或收起工作執行緒', '工作執行緒'],
+    ]) {
+      activeSnap = makeThreadsSnap([thread1Initial], loc);
+      hooks.applyLocale(loc);
+      const curToggle = cardsEl.querySelector('#btn-threads-toggle');
+      assert.equal(curToggle.title, expectedTip);
+      assert.ok(curToggle.getAttribute('aria-label').includes(expectedText));
+      assert.ok(curToggle.getAttribute('aria-label').includes('1'));
+      assert.equal(curToggle.querySelector('.o2-h-text').textContent, expectedText);
+    }
+    activeSnap = makeThreadsSnap([thread1Initial], 'en');
+    hooks.applyLocale('en');
+
+    // Clicking right-side batch archive button (and its child span) MUST NOT collapse the section
+    const curBatchBtn = cardsEl.querySelector('#btn-batch-archive-worktrees');
+    const curBatchLbl = curBatchBtn.querySelector('.o2-batch-archive-lbl');
+    curBatchLbl.click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, false, 'Clicking batch archive label must not collapse section');
+    assert.equal(cardsEl.querySelector('#btn-threads-toggle').getAttribute('aria-expanded'), 'true');
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false, 'Batch archive modal opens cleanly');
+    doc.getElementById('pt-modal-cancel').click();
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, true);
+
+    // Also verify disabled batch archive button click does not toggle section collapse
+    activeSnap = makeThreadsSnap([{ ...thread1Initial, git: { exists: true, dirtyCount: 2, merged: false } }], 'en');
+    await hooks.refreshBoard(true);
+    const disabledBatchBtn = cardsEl.querySelector('#btn-batch-archive-worktrees');
+    assert.equal(disabledBatchBtn.disabled, true);
+    disabledBatchBtn.click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, false);
+    assert.equal(cardsEl.querySelector('#btn-threads-toggle').getAttribute('aria-expanded'), 'true');
+
+    // Reset back to thread1Initial and click toggle to collapse -> zero innerHTML rebuild & persisted in localStorage
+    activeSnap = makeThreadsSnap([thread1Initial], 'en');
+    await hooks.refreshBoard(true);
+    const writesBeforeCollapse = cardsEl._innerHTMLWrites;
+    cardsEl.querySelector('#btn-threads-toggle').click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, true);
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1');
+    assert.equal(cardsEl.querySelector('#o2-threads-section').classList.contains('collapsed'), true);
+    assert.equal(cardsEl.querySelector('#btn-threads-toggle').getAttribute('aria-expanded'), 'false');
+    assert.equal(cardsEl.querySelector('#o2-threads-list').hidden, true);
+    assert.equal(cardsEl._innerHTMLWrites, writesBeforeCollapse, 'Toggling collapse must not rewrite #threads-cards');
+
+    // Sub-case A: Time advances while collapsed with NO data change -> expanding does not rebuild DOM, but refreshes data-rel-ts
+    fakeNow += 180_000; // 1m -> 4m
+    await hooks.refreshBoard(false);
+    assert.equal(cardsEl._innerHTMLWrites, writesBeforeCollapse);
+    cardsEl.querySelector('#btn-threads-toggle').click(); // expand
+    assert.equal(hooks.getState().threadsSectionCollapsed, false);
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '0');
+    assert.equal(cardsEl._innerHTMLWrites, writesBeforeCollapse, 'Expanding unchanged list reuses mounted DOM');
+    assert.equal(cardsEl.querySelector('#o2-threads-list').querySelector('[data-rel-ts]').textContent, '4m');
+
+    // Sub-case B: Collapse again, mutate threads while collapsed -> skips #threads-cards rebuild, marks dirty, updates header in-place, and redraws on expand!
+    cardsEl.querySelector('#btn-threads-toggle').click(); // collapse
+    assert.equal(hooks.getState().threadsSectionCollapsed, true);
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1');
+    const writesWhileCollapsed = cardsEl._innerHTMLWrites;
+
+    const thread2Added = {
+      threadId: 'pt-fold-2',
+      localId: 'thr-102',
+      projectSeq: 102,
+      title: 'Added While Collapsed',
+      status: 'RUNNING',
+      bucket: 'working',
+      runState: 'RUN_STATE_RUNNING',
+      archived: false,
+      updatedAt: new Date(fakeNow - 30_000).toISOString(),
+      createdAt: new Date(fakeNow - 30_000).toISOString(),
+    };
+    activeSnap = makeThreadsSnap(
+      [{ ...thread1Initial, title: 'Renamed While Collapsed' }, thread2Added],
+      'en',
+    );
+    await hooks.refreshBoard(true);
+    assert.equal(
+      cardsEl._innerHTMLWrites,
+      writesWhileCollapsed,
+      'Collapsed working threads section must skip #threads-cards full rebuild on data updates',
+    );
+    assert.equal(hooks.getState().threadsCardsDirty, true, 'Dirty flag must be set when collapsed skips rebuild');
+    assert.equal(cardsEl.querySelector('#btn-threads-toggle').querySelector('em').textContent, '2', 'Header count updates in-place while collapsed');
+    assert.equal(cardsEl.querySelector('#btn-batch-archive-worktrees').disabled, false, 'Batch archive button state updates in-place while collapsed');
+
+    // Advance time again and expand -> immediately triggers on-demand redraw with 2 fresh cards & updated timestamps
+    fakeNow += 120_000;
+    cardsEl.querySelector('#btn-threads-toggle').click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, false);
+    assert.equal(hooks.getState().threadsCardsDirty, false);
+    assert.equal(hooks.getState().threadsCardsRenderedExpanded, true);
+    assert.equal(cardsEl._innerHTMLWrites, writesWhileCollapsed + 1, 'Expanding dirty section must trigger immediate redraw');
+    const renderedTitles = cardsEl.querySelector('#o2-threads-list').querySelectorAll('.o2-tht').map((el) => el.querySelector('b')?.textContent);
+    assert.deepEqual(renderedTitles, ['Added While Collapsed', 'Renamed While Collapsed']);
+
+    // Sub-case C: Collapse again -> active drops to 0 -> restores >0 -> keeps collapsed state with toggle button accessible
+    cardsEl.querySelector('#btn-threads-toggle').click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, true);
+    activeSnap = makeThreadsSnap([], 'en');
+    await hooks.refreshBoard(true);
+    assert.ok(cardsEl.querySelector('.empty'), 'Empty state renders when active threads drop to 0');
+    activeSnap = makeThreadsSnap([thread1Initial], 'en');
+    await hooks.refreshBoard(true);
+    assert.ok(cardsEl.querySelector('#btn-threads-toggle'), 'Toggle button mounts cleanly when threads reappear while collapsed');
+    assert.equal(cardsEl.querySelector('#o2-threads-section').classList.contains('collapsed'), true);
+    assert.equal(cardsEl.querySelector('#o2-threads-list').hidden, true);
+    assert.equal(cardsEl.querySelectorAll('.o2-th').length, 0);
+  } finally {
+    inst1.cleanup();
+  }
+
+  // 3. Re-open panel (fresh VM instance sharing persisted storageStore='1') -> restores collapsed preference & hydrates on expand
+  assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1');
+  activeSnap = makeThreadsSnap([thread1Initial], 'en');
+  const inst2 = await bootBoardInstance({ getSnap: () => activeSnap, storageMode: 'memory' });
+  try {
+    const { doc, hooks } = inst2;
+    const cardsEl = doc.getElementById('threads-cards');
+    const secEl = cardsEl.querySelector('#o2-threads-section');
+    const toggleBtn = cardsEl.querySelector('#btn-threads-toggle');
+    const listEl = cardsEl.querySelector('#o2-threads-list');
+
+    assert.equal(hooks.getState().threadsSectionCollapsed, true, 'Fresh instance restores collapsed preference from localStorage');
+    assert.equal(hooks.getState().threadsCardsRenderedExpanded, false);
+    assert.equal(secEl.classList.contains('collapsed'), true);
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(listEl.hidden, true);
+    assert.equal(cardsEl.querySelectorAll('.o2-th').length, 0, 'Booting collapsed avoids eagerly rendering thread cards');
+
+    const writesBeforeHydrate = cardsEl._innerHTMLWrites;
+    toggleBtn.click(); // user expands
+    assert.equal(hooks.getState().threadsSectionCollapsed, false);
+    assert.equal(hooks.getState().threadsCardsRenderedExpanded, true);
+    assert.equal(hooks.getState().threadsCardsDirty, false);
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '0');
+    assert.equal(cardsEl._innerHTMLWrites, writesBeforeHydrate + 1, 'Expanding lazily hydrates thread cards');
+    assert.equal(cardsEl.querySelectorAll('.o2-th').length, 1);
+    assert.equal(cardsEl.querySelector('#btn-threads-toggle').getAttribute('aria-expanded'), 'true');
+  } finally {
+    inst2.cleanup();
+  }
+
+  // 4. Restricted / throwing localStorage environments (getter throws & setItem/getItem throw) fail safely to expanded & toggle in-memory
+  for (const mode of ['throwing-getter', 'throwing-methods']) {
+    const restrictedInst = await bootBoardInstance({ getSnap: () => activeSnap, storageMode: mode });
+    try {
+      const { doc, hooks } = restrictedInst;
+      const cardsEl = doc.getElementById('threads-cards');
+      assert.equal(hooks.getState().threadsSectionCollapsed, false, `${mode} safely defaults to expanded`);
+      assert.equal(cardsEl.querySelectorAll('.o2-th').length, 1);
+      cardsEl.querySelector('#btn-threads-toggle').click();
+      assert.equal(hooks.getState().threadsSectionCollapsed, true, `${mode} toggles in-memory without throwing`);
+      assert.equal(cardsEl.querySelector('#btn-threads-toggle').getAttribute('aria-expanded'), 'false');
+      cardsEl.querySelector('#btn-threads-toggle').click();
+      assert.equal(hooks.getState().threadsSectionCollapsed, false);
+    } finally {
+      restrictedInst.cleanup();
+    }
+  }
+});

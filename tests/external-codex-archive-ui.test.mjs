@@ -1897,4 +1897,3 @@ test('Issue #36 P1-1 regression: concurrent single ext-unarchive clicks drain ex
     app.cleanup();
   }
 });
-
