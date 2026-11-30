@@ -5828,6 +5828,10 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   max-height: 220px;
   background: var(--pt-bg);
 }
+.pt-modal-commits-list {
+  padding-top: 2px;
+  border-top: 1px solid var(--pt-line);
+}
 :root[data-theme="light"] .update-release-notes-body {
   background: var(--pt-bg);
 }

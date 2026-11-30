@@ -107,12 +107,14 @@ function createGithubBackedGitFixture(
   git(['config', 'user.email', 'local@example.com'], pluginClone);
   git(['config', 'user.name', 'Local User'], pluginClone);
 
-  // Advance upstream main to mainVersion
-  writeManifest(upstreamWork, mainVersion);
-  writeFileSync(join(upstreamWork, 'CHANGELOG.md'), `## ${mainVersion}\n`, 'utf8');
-  git(['add', '.'], upstreamWork);
-  git(['commit', '-m', `chore(release): v${mainVersion}`], upstreamWork);
-  git(['tag', `v${mainVersion}`], upstreamWork);
+  // Advance upstream main to mainVersion when different from localVersion
+  if (mainVersion !== localVersion) {
+    writeManifest(upstreamWork, mainVersion);
+    writeFileSync(join(upstreamWork, 'CHANGELOG.md'), `## ${mainVersion}\n`, 'utf8');
+    git(['add', '.'], upstreamWork);
+    git(['commit', '-m', `chore(release): v${mainVersion}`], upstreamWork);
+    git(['tag', `v${mainVersion}`], upstreamWork);
+  }
   git(['tag', '-f', 'stable'], upstreamWork);
   git(['push', 'origin', 'main'], upstreamWork);
   git(['push', 'origin', `v${mainVersion}`], upstreamWork);
@@ -128,6 +130,9 @@ function createGithubBackedGitFixture(
     git(['tag', `v${devVersion}`], upstreamWork);
     git(['push', '-u', 'origin', 'dev', '--tags'], upstreamWork);
   } else {
+    if (devVersion !== mainVersion && devVersion !== localVersion) {
+      git(['tag', `v${devVersion}`], upstreamWork);
+    }
     writeFileSync(join(upstreamWork, 'DEV_EXTRA.md'), 'extra commit\n', 'utf8');
     git(['add', '.'], upstreamWork);
     git(['commit', '-m', 'feat(dev): unreleased dev commit'], upstreamWork);
@@ -210,6 +215,49 @@ function makeMockElement(id = '') {
   };
 }
 
+function extractNamedFunction(source, fnName) {
+  const sig = `function ${fnName}(`;
+  const start = source.indexOf(sig);
+  assert.notEqual(start, -1, `Missing function ${fnName} in app.js`);
+  const braceStart = source.indexOf('{', start);
+  assert.notEqual(braceStart, -1, `Missing opening brace for ${fnName}`);
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+  let escaped = false;
+  for (let i = braceStart; i < source.length; i += 1) {
+    const ch = source[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && (inSingle || inDouble || inTemplate)) {
+      escaped = true;
+      continue;
+    }
+    if (!inDouble && !inTemplate && ch === "'") {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (!inSingle && !inTemplate && ch === '"') {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === '`') {
+      inTemplate = !inTemplate;
+      continue;
+    }
+    if (inSingle || inDouble || inTemplate) continue;
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`Unclosed function ${fnName}`);
+}
+
 function createReleaseNotesUiVm({ locale = 'en', settingsScreenOpen = true } = {}) {
   const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8').replace(
     /\r\n/g,
@@ -227,6 +275,10 @@ function createReleaseNotesUiVm({ locale = 'en', settingsScreenOpen = true } = {
   const mdEnd = appJs.indexOf('  function bindStreamInteractiveElements(', mdStart);
   const updStart = appJs.indexOf('// ---------- Plugin Version & Update Checker ----------');
   const updEnd = appJs.indexOf('  // ---------- Boot & Reactive Polling ----------', updStart);
+  const applyLocaleFn = extractNamedFunction(appJs, 'applyLocale');
+  const syncModalConfirmFn = extractNamedFunction(appJs, 'syncModalConfirmButton');
+  const openCodexDangerFn = extractNamedFunction(appJs, 'openCodexDangerSandboxModal');
+  const openCodexInstallFn = extractNamedFunction(appJs, 'openCodexInstallModal');
 
   for (const [label, pos] of [
     ['constStart', constStart],
@@ -250,6 +302,7 @@ function createReleaseNotesUiVm({ locale = 'en', settingsScreenOpen = true } = {
     if (!elements.has(id)) elements.set(id, makeMockElement(id));
     return elements.get(id);
   };
+  const bindCalls = [];
 
   const ctx = {
     console,
@@ -274,6 +327,7 @@ function createReleaseNotesUiVm({ locale = 'en', settingsScreenOpen = true } = {
       throw new Error('unexpected network fetch');
     },
     document: {
+      documentElement: { lang: locale },
       getElementById: getEl,
       activeElement: null,
     },
@@ -281,10 +335,19 @@ function createReleaseNotesUiVm({ locale = 'en', settingsScreenOpen = true } = {
     relTimeAgo: () => '2m ago',
     inspectServerInfo: () => {},
     markStaleBackendMismatch: () => {},
-    applyLocale: () => {},
     postApi: async () => ({}),
     fetchJsonWithTimeout: async () => ({ data: {} }),
-    syncModalConfirmButton: () => {},
+    bindStreamInteractiveElements: (el) => bindCalls.push(el?.id || ''),
+    setLiveStatus: () => {},
+    supportsTopicMemory: () => false,
+    supportsCodexEngine: () => true,
+    supportsDualInstallGuard: () => false,
+    supportsMigrationTransitionNotice: () => false,
+    flashToast: () => {},
+    updateCoordinatorControls: () => {},
+    syncSendButtonState: () => {},
+    renderSettingsScreen: () => {},
+    renderBoard: () => {},
   };
 
   vm.runInNewContext(
@@ -305,6 +368,29 @@ function createReleaseNotesUiVm({ locale = 'en', settingsScreenOpen = true } = {
     let updateStatusTimer = null;
     let updateStatusNotice = { text: '', tone: 'ok' };
     let activeModalCtx = null;
+    let codexInstallInFlight = false;
+    let lastSnap = null;
+    let cachedThreads = [];
+    let isLiveOk = true;
+    let sortMode = 'recent';
+    let memoryActiveView = 'index';
+    let openThreadId = '';
+    let openThreadObj = null;
+    let modelMenuOpen = false;
+    let slashMenuOpen = false;
+    let lastRenderedItems = null;
+    let boardToastState = { text: '', tone: 'ok' };
+
+    const elSettingsScreen = document.getElementById('settings-screen');
+    const elChatInput = document.getElementById('chat-input');
+    const elBtnMemNewTopic = document.getElementById('btn-mem-new-topic');
+    const elBtnMemBackIndex = document.getElementById('btn-mem-back-index');
+    const elBtnMemDelTopic = document.getElementById('btn-mem-del-topic');
+    const elMemTopicId = document.getElementById('mem-topic-id');
+    const elMemTopicTitle = document.getElementById('mem-topic-title');
+    const elMemTopicKeywords = document.getElementById('mem-topic-keywords');
+    const elMemTopicSummary = document.getElementById('mem-topic-summary');
+    const elMemDirtyPill = document.getElementById('mem-dirty-pill');
 
     const elBtnSettings = document.getElementById('btn-settings');
     const elSettingsUpdateDot = document.getElementById('settings-update-dot');
@@ -328,34 +414,44 @@ function createReleaseNotesUiVm({ locale = 'en', settingsScreenOpen = true } = {
     const elModalWtInfo = document.getElementById('pt-modal-wt-info');
     const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
     const elModalBatchList = document.getElementById('pt-modal-batch-list');
+    const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
     const elModalWarn = document.getElementById('pt-modal-warn');
     const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
     const elModalBranchRow = document.getElementById('pt-modal-branch-row');
     const elModalForceRow = document.getElementById('pt-modal-force-row');
+    const elModalForceWt = document.getElementById('pt-modal-force-wt');
     const elModalErr = document.getElementById('pt-modal-err');
     const elModalCancel = document.getElementById('pt-modal-cancel');
     const elModalConfirm = document.getElementById('pt-modal-confirm');
 
     ${appJs.slice(escStart, escEnd)}
     ${appJs.slice(resetStart, resetEnd)}
+    ${syncModalConfirmFn}
     ${appJs.slice(mdStart, mdEnd)}
+    ${applyLocaleFn}
+    ${openCodexDangerFn}
+    ${openCodexInstallFn}
     ${appJs.slice(updStart, updEnd)}
 
     this.api = {
       I18N,
+      applyLocale,
       renderUpdateCard,
       openPluginUpdateModal,
+      openCodexDangerSandboxModal,
+      openCodexInstallModal,
       resetExtraModalBoxes,
       sanitizeGithubReleaseUrl,
       selectLocalizedReleaseNotes,
       setLocale(loc) { curLocale = loc; },
       setUpdateState(st) { pluginUpdateState = st; },
+      getActiveModalCtx() { return activeModalCtx; },
     };
     `,
     ctx,
   );
 
-  return { api: ctx.api, getEl };
+  return { api: ctx.api, getEl, bindCalls };
 }
 
 test('parseBilingualReleaseNotes splits 1:1 bilingual notes, handles single-language & empty bodies, and strips Full Changelog', () => {
@@ -991,4 +1087,296 @@ test('Static hygiene: zero U+00B7, strict LF on .mjs, SERVER_API_REVISION = 19, 
     assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF line endings`);
     assert.equal(raw.toString('utf8').includes('\u00b7'), false, `${rel} must not contain U+00B7`);
   }
+});
+
+test('P2-1 regression: parseBilingualReleaseNotes handles inline triple backticks, nested 4-backtick fences, and optional/Traditional Chinese headers', () => {
+  // 1. Single-line inline triple-backtick code must not flip fence state
+  const inlineCodeMd = [
+    '## Release Notes (English)',
+    '',
+    '- Supports ```inline-code``` safely.',
+    '',
+    '---',
+    '',
+    '## 更新日志',
+    '',
+    '- 支持无括号简体中文标题',
+  ].join('\n');
+  const parsedInline = parseBilingualReleaseNotes(inlineCodeMd);
+  assert.equal(parsedInline.en, '- Supports ```inline-code``` safely.');
+  assert.equal(parsedInline.zh, '- 支持无括号简体中文标题');
+
+  // 2. 4-backtick outer fence containing inner 3-backtick fence and heading must stay inside fence
+  const nestedFenceMd = [
+    '## Release Notes (English)',
+    '',
+    '````markdown',
+    '```',
+    '## 更新日志（中文）',
+    'Full Changelog: https://example.com/fake',
+    '```',
+    '````',
+    '',
+    '---',
+    '',
+    '## 更新日誌',
+    '',
+    '- 支援繁體中文「更新日誌」標題',
+    '',
+    '**Full Changelog**: https://github.com/agy-plugins/APT/compare/v2.0.1...v2.1.0',
+  ].join('\n');
+  const parsedNested = parseBilingualReleaseNotes(nestedFenceMd);
+  assert.match(parsedNested.en, /^````markdown[\s\S]*## 更新日志（中文）[\s\S]*````$/);
+  assert.equal(parsedNested.zh, '- 支援繁體中文「更新日誌」標題');
+  assert.equal(parsedNested.full.includes('v2.0.1...v2.1.0'), false);
+});
+
+test('P1-2 regression: parseGithubRepoSlug and sanitizeGithubReleaseUrl strictly anchor github.com, reject non-standard ports and bad segments', async (t) => {
+  // Host boundary & traversal rejections
+  for (const badRemote of [
+    'https://notgithub.com/corp/apt.git',
+    'https://my-github.company.com/sec/plugin.git',
+    'https://gitlab.example.com/mirror/github.com/corp/apt.git',
+    'git@notgithub.com:corp/apt.git',
+    'https://github.com/..%2f/APT',
+    'https://github.com/owner/..',
+    'https://github.com/owner/.',
+    'https://github.com:8443/agy-plugins/APT.git',
+    'ssh://git@github.com:9999/agy-plugins/APT.git',
+  ]) {
+    assert.equal(parseGithubRepoSlug(badRemote), '', `Expected empty slug for ${badRemote}`);
+  }
+
+  // Valid GitHub remote variants still work
+  assert.equal(parseGithubRepoSlug('ssh://git@github.com:443/agy-plugins/APT.git'), 'agy-plugins/APT');
+  assert.equal(parseGithubRepoSlug('git+https://github.com/agy-plugins/APT.git'), 'agy-plugins/APT');
+  assert.equal(canonicalizeGithubRepoSlug('..%2f/APT'), '');
+
+  // Backend & frontend sanitizeGithubReleaseUrl reject non-standard port URLs
+  assert.equal(
+    sanitizeGithubReleaseUrl('https://github.com:8443/agy-plugins/APT/releases/tag/v2.0.1'),
+    '',
+  );
+  const vmUi = createReleaseNotesUiVm();
+  assert.equal(
+    vmUi.api.sanitizeGithubReleaseUrl('https://github.com:8443/agy-plugins/APT/releases/tag/v2.0.1'),
+    '',
+  );
+
+  // Mirror/fake-host GitHub path inside non-GitHub URL must make 0 GitHub API calls
+  const { tempRoot, stateDir } = createTempEnv(t, 'pt-p12-host-');
+  const { pluginClone } = createGithubBackedGitFixture(tempRoot, {
+    remoteUrl: 'https://gitlab.example.com/mirror/github.com/corp/apt.git',
+  });
+  let fetchCalls = 0;
+  const res = await checkPluginUpdate({
+    pluginDir: pluginClone,
+    stateDir,
+    channel: 'stable',
+    force: true,
+    skipFetch: true,
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      throw new Error('must not fetch');
+    },
+  });
+  assert.equal(fetchCalls, 0);
+  assert.equal(res.ok, true);
+  assert.equal(res.releaseNotesSource, 'git_commit_fallback');
+});
+
+test('P1-1 regression: stale fallback releases are rejected on dev and stable, while RC + extra dev commits preserve recentCommits', async (t) => {
+  // 1. dev daily commits on top of v2.0.1 (plugin.json still 2.0.1, local at v2.0.1) must NOT show old v2.0.1 notes
+  const envDaily = createTempEnv(t, 'pt-p11-daily-');
+  const dailyFix = createGithubBackedGitFixture(envDaily.tempRoot, {
+    mainVersion: '2.0.1',
+    localVersion: '2.0.1',
+    devVersion: '2.0.1',
+    tagDevHead: false,
+    remoteUrl: 'https://github.com/agy-plugins/APT.git',
+  });
+  const dailyRes = await checkPluginUpdate({
+    pluginDir: dailyFix.pluginClone,
+    stateDir: envDaily.stateDir,
+    channel: 'dev',
+    force: true,
+    skipFetch: true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => [
+        {
+          tag_name: 'v2.0.1',
+          name: 'v2.0.1 Stable',
+          draft: false,
+          prerelease: false,
+          html_url: 'https://github.com/agy-plugins/APT/releases/tag/v2.0.1',
+          published_at: '2026-11-30T02:52:56Z',
+          body: SAMPLE_BILINGUAL_BODY,
+        },
+      ],
+    }),
+  });
+  assert.equal(dailyRes.ok, true);
+  assert.equal(dailyRes.hasUpdate, true);
+  assert.equal(dailyRes.releaseNotesSource, 'git_commit_fallback');
+  assert.equal(dailyRes.releaseTag, '');
+  assert.match(dailyRes.summary, /unreleased dev commit/);
+  assert.ok(dailyRes.recentCommits.length >= 1);
+
+  // 2. stable channel: origin/main tagged v2.0.2 (tags/v2.0.2 returns 404), /releases/latest returns older v2.0.1 -> fallback
+  const envStable = createTempEnv(t, 'pt-p11-stable-');
+  const stableFix = createGithubBackedGitFixture(envStable.tempRoot, {
+    mainVersion: '2.0.2',
+    localVersion: '2.0.1',
+    devVersion: '2.1.0-rc.1',
+    tagDevHead: false,
+    remoteUrl: 'https://github.com/agy-plugins/APT.git',
+  });
+  const stableRes = await checkPluginUpdate({
+    pluginDir: stableFix.pluginClone,
+    stateDir: envStable.stateDir,
+    channel: 'stable',
+    force: true,
+    skipFetch: true,
+    fetchImpl: async (url) => {
+      if (String(url).includes('/releases/tags/v2.0.2')) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tag_name: 'v2.0.1',
+          name: 'Old v2.0.1',
+          draft: false,
+          prerelease: false,
+          html_url: 'https://github.com/agy-plugins/APT/releases/tag/v2.0.1',
+          body: 'Old v2.0.1 release notes',
+        }),
+      };
+    },
+  });
+  assert.equal(stableRes.ok, true);
+  assert.equal(stableRes.targetVersion, '2.0.2');
+  assert.equal(stableRes.releaseNotesSource, 'git_commit_fallback');
+  assert.equal(stableRes.releaseTag, '');
+  assert.match(stableRes.summary, /v2\.0\.2/);
+
+  // 3. dev channel with matching v2.1.0-rc.1 prerelease + extra unreleased commits beyond tag sets hasCommitsBeyondRelease
+  const envPartial = createTempEnv(t, 'pt-p11-partial-');
+  const partialFix = createGithubBackedGitFixture(envPartial.tempRoot, {
+    mainVersion: '2.0.1',
+    localVersion: '2.0.1',
+    devVersion: '2.1.0-rc.1',
+    tagDevHead: false,
+    remoteUrl: 'https://github.com/agy-plugins/APT.git',
+  });
+  const partialRes = await checkPluginUpdate({
+    pluginDir: partialFix.pluginClone,
+    stateDir: envPartial.stateDir,
+    channel: 'dev',
+    force: true,
+    skipFetch: true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => [
+        {
+          tag_name: 'v2.1.0-rc.1',
+          name: 'v2.1.0-rc.1',
+          draft: false,
+          prerelease: true,
+          html_url: 'https://github.com/agy-plugins/APT/releases/tag/v2.1.0-rc.1',
+          published_at: '2026-11-30T06:00:00Z',
+          body: '## 更新日志\n\n- RC 预览内容',
+        },
+      ],
+    }),
+  });
+  assert.equal(partialRes.ok, true);
+  assert.equal(partialRes.releaseNotesSource, 'github_release');
+  assert.equal(partialRes.releaseTag, 'v2.1.0-rc.1');
+  assert.equal(partialRes.hasCommitsBeyondRelease, true);
+  assert.ok(partialRes.recentCommits.length >= 1);
+});
+
+test('P1-1 / P2-2 / P2-3 UI regression: recentCommits alongside RC notes, Codex modal cleanup, openPluginUpdateModal guard, bindStreamInteractiveElements, and applyLocale modal sync', () => {
+  const vmUi = createReleaseNotesUiVm({ locale: 'zh-CN', settingsScreenOpen: true });
+  const partialStatus = {
+    ok: true,
+    isGitInstall: true,
+    channel: 'dev',
+    currentVersion: '2.0.1',
+    currentBranch: 'main',
+    currentShortSha: 'aaa1111',
+    targetChannel: 'dev',
+    targetBranch: 'dev',
+    targetRef: 'origin/dev',
+    targetVersion: '2.1.0-rc.1',
+    targetShortSha: 'ccc3333',
+    latestTag: 'v2.1.0-rc.1',
+    targetExactTag: '',
+    behindCount: 2,
+    channelMismatch: true,
+    hasUpdate: true,
+    canApplyUpdate: true,
+    hasCommitsBeyondRelease: true,
+    summary: 'feat(dev): unreleased commit beyond rc.1',
+    recentCommits: ['ccc3333 feat(dev): unreleased commit beyond rc.1', 'bbb2222 prepare rc.1'],
+    releaseTag: 'v2.1.0-rc.1',
+    releaseName: 'v2.1.0-rc.1',
+    releaseUrl: 'https://github.com/agy-plugins/APT/releases/tag/v2.1.0-rc.1',
+    releaseIsPrerelease: true,
+    releaseNotesByLang: {
+      en: '### RC Preview\n- Preview build',
+      zh: '### 先行版\n- 预览构建',
+    },
+    releaseNotesSource: 'github_release',
+    checkedAt: '2026-11-30T06:10:00Z',
+  };
+
+  // 1. Card & modal show BOTH Release Notes and recentCommits when hasCommitsBeyondRelease is true, and bindStreamInteractiveElements runs
+  vmUi.api.setUpdateState(partialStatus);
+  vmUi.api.renderUpdateCard();
+  assert.equal(vmUi.getEl('update-release-notes').hidden, false);
+  assert.equal(vmUi.getEl('update-commits-list').hidden, false);
+  assert.match(vmUi.getEl('update-commits-list').innerHTML, /unreleased commit beyond rc\.1/);
+  assert.equal(vmUi.bindCalls.includes('update-release-notes-body'), true);
+
+  vmUi.api.openPluginUpdateModal();
+  assert.equal(vmUi.getEl('pt-modal-release-notes').hidden, false);
+  assert.equal(vmUi.getEl('pt-modal-commits-list').hidden, false);
+  assert.match(vmUi.getEl('pt-modal-commits-list').innerHTML, /unreleased commit beyond rc\.1/);
+  assert.equal(vmUi.bindCalls.includes('pt-modal-release-notes-body'), true);
+  assert.equal(vmUi.getEl('pt-modal-title').textContent, '确认更新插件');
+  assert.equal(vmUi.getEl('pt-modal-confirm').textContent, '确认更新');
+
+  // 2. P2-3: applyLocale('en') refreshes open plugin_update modal live
+  vmUi.api.applyLocale('en');
+  assert.equal(vmUi.getEl('pt-modal-title').textContent, 'Confirm Plugin Update');
+  assert.equal(vmUi.getEl('pt-modal-release-notes-label').textContent, 'Release Notes');
+  assert.equal(vmUi.getEl('pt-modal-release-notes-pre').textContent, 'Pre-release');
+  assert.match(vmUi.getEl('pt-modal-release-notes-body').innerHTML, /<h3>RC Preview<\/h3>/);
+  assert.equal(vmUi.getEl('pt-modal-confirm').textContent, 'Update Now');
+
+  // 3. P2-2: openCodexDangerSandboxModal & openCodexInstallModal reset #pt-modal-release-notes
+  vmUi.api.openCodexDangerSandboxModal();
+  assert.equal(vmUi.getEl('pt-modal-release-notes').hidden, true);
+  assert.equal(vmUi.getEl('pt-modal-release-notes-body').innerHTML, '');
+  assert.equal(vmUi.getEl('pt-modal-commits-list').hidden, true);
+  assert.equal(vmUi.getEl('pt-modal-warn').hidden, false);
+
+  vmUi.api.openPluginUpdateModal();
+  assert.equal(vmUi.getEl('pt-modal-release-notes').hidden, false);
+  vmUi.api.openCodexInstallModal();
+  assert.equal(vmUi.getEl('pt-modal-release-notes').hidden, true);
+  assert.equal(vmUi.getEl('pt-modal-release-notes-body').innerHTML, '');
+
+  // 4. P2-2: openPluginUpdateModal early return (dirty or null state) must NOT wipe active modal boxes
+  vmUi.api.openPluginUpdateModal();
+  assert.equal(vmUi.getEl('pt-modal-release-notes').hidden, false);
+  vmUi.api.setUpdateState({ ...partialStatus, isDirty: true });
+  vmUi.api.openPluginUpdateModal();
+  assert.equal(vmUi.getEl('pt-modal-release-notes').hidden, false);
 });

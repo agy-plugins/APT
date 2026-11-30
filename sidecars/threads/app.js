@@ -4033,6 +4033,14 @@
       renderSettingsScreen(false);
       renderUpdateCard();
     }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'plugin_update' &&
+      !activeModalCtx.busy &&
+      typeof renderPluginUpdateModalContent === 'function'
+    ) {
+      renderPluginUpdateModalContent();
+    }
 
     if (changed) {
       if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
@@ -4554,10 +4562,15 @@
     if (modalRelBox) {
       modalRelBox.hidden = true;
       const modalRelBody = document.getElementById('pt-modal-release-notes-body');
+      const modalRelCommits = document.getElementById('pt-modal-commits-list');
       const modalRelTag = document.getElementById('pt-modal-release-notes-tag');
       const modalRelPre = document.getElementById('pt-modal-release-notes-pre');
       const modalRelLink = document.getElementById('pt-modal-release-notes-link');
       if (modalRelBody) modalRelBody.innerHTML = '';
+      if (modalRelCommits) {
+        modalRelCommits.hidden = true;
+        modalRelCommits.innerHTML = '';
+      }
       if (modalRelTag) {
         modalRelTag.hidden = true;
         modalRelTag.textContent = '';
@@ -20586,6 +20599,7 @@
   }
 
   function openCodexDangerSandboxModal(triggerBtn = null) {
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const t = L();
     if (triggerBtn) triggerBtn.disabled = true;
     activeModalCtx = {
@@ -20619,6 +20633,7 @@
       flashToast(t.codexUnsupportedHint, 'warn', 4200);
       return;
     }
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     if (triggerBtn) triggerBtn.disabled = true;
     activeModalCtx = {
       mode: 'codex_install',
@@ -20997,6 +21012,7 @@
         const parsed = new URL(raw);
         if (parsed.protocol !== 'https:') return '';
         if (parsed.hostname.toLowerCase() !== 'github.com') return '';
+        if (parsed.port) return '';
         if (parsed.username || parsed.password) return '';
         if (!parsed.pathname || parsed.pathname === '/') return '';
         return parsed.toString();
@@ -21108,6 +21124,9 @@
     }
     if (bodyEl) {
       bodyEl.innerHTML = renderReleaseNotesHtml(releaseNotes.text);
+      if (typeof bindStreamInteractiveElements === 'function') {
+        bindStreamInteractiveElements(bodyEl);
+      }
     }
     if (box) box.hidden = false;
     return true;
@@ -21298,7 +21317,10 @@
     const elCommits = document.getElementById('update-commits-list');
     if (elCommits) {
       const commits =
-        !showingReleaseNotes && Array.isArray(st?.recentCommits) ? st.recentCommits : [];
+        (!showingReleaseNotes || Boolean(st?.hasCommitsBeyondRelease)) &&
+        Array.isArray(st?.recentCommits)
+          ? st.recentCommits
+          : [];
       elCommits.hidden = commits.length === 0;
       elCommits.innerHTML = commits.map((c) => `<li title="${esc(c)}">${esc(c)}</li>`).join('');
     }
@@ -21482,10 +21504,9 @@
   }
 
   function openPluginUpdateModal(triggerBtn = null) {
-    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const st = pluginUpdateState;
     if (!st || !st.isGitInstall || st.isDirty || pluginUpdateApplying) return;
-    const t = L();
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     const targetChannel = st.channel === 'dev' ? 'dev' : 'stable';
 
     activeModalCtx = {
@@ -21495,6 +21516,36 @@
       busy: false,
       onDone: null,
     };
+
+    renderPluginUpdateModalContent();
+
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+  }
+
+  function renderPluginUpdateModalContent() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.mode !== 'plugin_update'
+    ) {
+      return;
+    }
+    const st = pluginUpdateState;
+    if (!st) return;
+    const t = L();
+    const targetChannel =
+      activeModalCtx.channel === 'dev' || st.channel === 'dev' ? 'dev' : 'stable';
 
     elModalTitle.textContent = t.updateModalTitle;
     elModalClose.title = t.closeTip;
@@ -21535,24 +21586,30 @@
       t,
     );
 
+    const modalCommitsEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-modal-commits-list')
+        : null;
+    if (modalCommitsEl) {
+      const showModalCommits =
+        showingReleaseNotes &&
+        Boolean(st.hasCommitsBeyondRelease) &&
+        Array.isArray(st.recentCommits) &&
+        st.recentCommits.length > 0;
+      modalCommitsEl.hidden = !showModalCommits;
+      modalCommitsEl.innerHTML = showModalCommits
+        ? st.recentCommits.map((c) => `<li title="${esc(c)}">${esc(c)}</li>`).join('')
+        : '';
+    }
+
     const warnLines = [t.updateModalNote];
     if (!showingReleaseNotes && st.summary) warnLines.unshift(st.summary);
     elModalWarn.hidden = false;
     elModalWarn.textContent = warnLines.join(' ');
 
-    elModalRemoveRow.hidden = true;
-    elModalBranchRow.hidden = true;
-    elModalForceRow.hidden = true;
-
-    elModalErr.hidden = true;
-    elModalErr.textContent = '';
-    elModalConfirm.disabled = false;
-    elModalCancel.disabled = false;
-    elModalClose.disabled = false;
-
-    syncModalConfirmButton();
-    elModalBackdrop.hidden = false;
-    elModalConfirm.focus();
+    if (typeof syncModalConfirmButton === 'function') {
+      syncModalConfirmButton();
+    }
   }
 
   // ---------- Dual-Install Guard & Legacy Migration Transition ----------
