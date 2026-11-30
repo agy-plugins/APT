@@ -166,6 +166,26 @@ test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, ide
     assert.equal(normalizeArchiveScopeKey('prototype'), '');
     assert.equal(normalizeArchiveScopeKey('project:abc'), '');
     assert.equal(normalizeArchiveScopeKey('conv:123'), '');
+    assert.equal(normalizeArchiveScopeKey('file://'), '');
+    assert.equal(normalizeArchiveScopeKey('file:///'), '');
+    assert.equal(normalizeArchiveScopeKey('file://localhost'), '');
+    assert.equal(normalizeArchiveScopeKey('file://localhost/'), '');
+    assert.equal(normalizeArchiveScopeKey('file:relative/path'), '');
+    assert.equal(normalizeArchiveScopeKey('file://relative/path'), '');
+    assert.equal(normalizeArchiveScopeKey('file:///tmp/100%ZZ/repo'), '');
+    assert.equal(normalizeArchiveScopeKey('file:///tmp/repo%00evil'), '');
+    assert.equal(
+      normalizeArchiveScopeKey('file:///c%3A/Users/dev/repo-a/'),
+      normalizeArchiveScopeKey('C:\\Users\\dev\\repo-a'),
+    );
+    assert.equal(
+      normalizeArchiveScopeKey('file:///tmp/repo-a/'),
+      normalizeArchiveScopeKey('/tmp/repo-a'),
+    );
+    assert.equal(
+      normalizeArchiveScopeKey('file://localhost/tmp/repo-a/'),
+      normalizeArchiveScopeKey('/tmp/repo-a'),
+    );
     assert.ok(normalizeArchiveScopeKey(scopeA));
 
     assert.equal(
@@ -874,6 +894,239 @@ process.exit(0);
     assert.equal(listArchivedExternalCodexSessions(normRepoB, { stateDir }).size, 1);
     assert.equal(typeof getExternalCodexSessionDetail, 'function');
     assert.equal(typeof archiveExternalCodexSessions, 'function');
+  } finally {
+    delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    delete process.env.CODEX_HOME;
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archivedCount 100% consistent across list/archive/unarchive, unarchives cleanly, and rejects foreign entries fail-closed', () => {
+  resetExternalCodexSessionsCache();
+  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-ext-arch-wt-del-'));
+  try {
+    const geminiDir = join(tempRoot, 'gemini');
+    const appDataDir = join(tempRoot, 'appdata');
+    const stateDir = join(appDataDir, 'apt');
+    const codexHome = join(tempRoot, 'codex-home');
+    const sessionsRoot = join(codexHome, 'sessions');
+    const repoA = join(tempRoot, 'repo-a');
+    const repoB = join(tempRoot, 'repo-b');
+    const wtExtA = join(tempRoot, 'out-worktrees', 'repo-a', 'wt-ext-a');
+    const wtExtB = join(tempRoot, 'out-worktrees', 'repo-b', 'wt-ext-b');
+
+    mkdirSync(geminiDir, { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(sessionsRoot, { recursive: true });
+    mkdirSync(repoA, { recursive: true });
+    mkdirSync(repoB, { recursive: true });
+
+    const gitExec = (cwd, args) =>
+      execFileSync('git', ['-c', 'user.name=APT', '-c', 'user.email=apt@example.com', ...args], {
+        cwd,
+        encoding: 'utf8',
+      });
+    gitExec(repoA, ['init']);
+    gitExec(repoA, ['commit', '--allow-empty', '-m', 'init a']);
+    gitExec(repoA, ['worktree', 'add', '-b', 'feat/ext-a', wtExtA]);
+
+    gitExec(repoB, ['init']);
+    gitExec(repoB, ['commit', '--allow-empty', '-m', 'init b']);
+    gitExec(repoB, ['worktree', 'add', '-b', 'feat/ext-b', wtExtB]);
+
+    const sidRepoA = '019a0000-4444-7000-8000-000000000401';
+    const sidWtAOnDisk = '019a0000-4444-7000-8000-000000000402';
+    const sidWtADeletedRollout = '019a0000-4444-7000-8000-000000000403';
+    const sidWtB = '019a0000-4444-7000-8000-000000000404';
+    const sidRepoB = '019a0000-4444-7000-8000-000000000405';
+
+    writeRollout(sessionsRoot, join('2026', '11', '30'), `rollout-2026-11-30T01-00-00-${sidRepoA}.jsonl`, [
+      { timestamp: '2026-11-30T01:00:00Z', type: 'session_meta', payload: { id: sidRepoA, cwd: repoA } },
+      { timestamp: '2026-11-30T01:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Main repo A session' }] } },
+    ]);
+    writeRollout(sessionsRoot, join('2026', '11', '30'), `rollout-2026-11-30T02-00-00-${sidWtAOnDisk}.jsonl`, [
+      { timestamp: '2026-11-30T02:00:00Z', type: 'session_meta', payload: { id: sidWtAOnDisk, cwd: wtExtA, git: { branch: 'feat/ext-a' } } },
+      { timestamp: '2026-11-30T02:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Worktree A session keeping rollout' }] } },
+    ]);
+    const fileWtADeleted = writeRollout(
+      sessionsRoot,
+      join('2026', '11', '30'),
+      `rollout-2026-11-30T03-00-00-${sidWtADeletedRollout}.jsonl`,
+      [
+        { timestamp: '2026-11-30T03:00:00Z', type: 'session_meta', payload: { id: sidWtADeletedRollout, cwd: wtExtA, git: { branch: 'feat/ext-a' } } },
+        { timestamp: '2026-11-30T03:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Worktree A session rollout deleted too' }] } },
+      ],
+    );
+    writeRollout(sessionsRoot, join('2026', '11', '30'), `rollout-2026-11-30T04-00-00-${sidWtB}.jsonl`, [
+      { timestamp: '2026-11-30T04:00:00Z', type: 'session_meta', payload: { id: sidWtB, cwd: wtExtB, git: { branch: 'feat/ext-b' } } },
+      { timestamp: '2026-11-30T04:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Foreign repo B worktree session' }] } },
+    ]);
+    const fileRepoB = writeRollout(sessionsRoot, join('2026', '11', '30'), `rollout-2026-11-30T05-00-00-${sidRepoB}.jsonl`, [
+      { timestamp: '2026-11-30T05:00:00Z', type: 'session_meta', payload: { id: sidRepoB, cwd: repoB } },
+      { timestamp: '2026-11-30T05:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Foreign repo B session' }] } },
+    ]);
+
+    const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const normRepoB = normalizePathForProjectMatch(repoB).norm;
+    writeFileSync(
+      join(stateDir, 'registry.json'),
+      JSON.stringify({
+        coordinators: {
+          [normRepoA]: {
+            coordinatorId: 'coord-wt-a',
+            conversationId: 'coord-wt-a',
+            key: normRepoA,
+            workspacePath: repoA,
+            repoRoot: repoA,
+            scopeKey: normRepoA,
+          },
+          [normRepoB]: {
+            coordinatorId: 'coord-wt-b',
+            conversationId: 'coord-wt-b',
+            key: normRepoB,
+            workspacePath: repoB,
+            repoRoot: repoB,
+            scopeKey: normRepoB,
+          },
+        },
+        threads: {},
+      }),
+      'utf8',
+    );
+
+    process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+    process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+    process.env.CODEX_HOME = codexHome;
+
+    // 1. Archive both external worktree sessions BEFORE removing the out-of-repo Git worktree
+    const initialArch = archiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      sessionIds: [sidWtAOnDisk, sidWtADeletedRollout],
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(initialArch.ok, true);
+    assert.equal(initialArch.archivedCount, 2);
+
+    // 2. Remove out-of-repo Git worktree (and remove one of its rollout files, keeping the other rollout on disk)
+    gitExec(repoA, ['worktree', 'remove', '--force', wtExtA]);
+    rmSync(wtExtA, { recursive: true, force: true });
+    rmSync(fileWtADeleted, { force: true });
+    resetExternalCodexSessionsCache();
+
+    // 3. Also test fail-closed immunity against any foreign wtExtB entry manually injected in repoA's bucket
+    archiveExternalCodexSessionsInStore({
+      scopeKey: normRepoA,
+      stateDir,
+      entries: [{ sessionId: sidWtB, cwd: wtExtB, matchedVia: 'worktree', title: 'Foreign wtB' }],
+    });
+
+    // 4. listExternalCodexSessions MUST display both deleted-worktree archived snapshots (never foreign sidWtB) and count === 2
+    const listedArchived = listExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      view: 'archived',
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(listedArchived.ok, true);
+    assert.equal(listedArchived.archivedCount, 2);
+    assert.deepEqual(
+      listedArchived.sessions.map((s) => s.sessionId).sort(),
+      [sidWtAOnDisk, sidWtADeletedRollout].sort(),
+    );
+    for (const snap of listedArchived.sessions) {
+      assert.equal(snap.archived, true);
+      assert.equal(snap.matchedVia, 'worktree');
+      assert.equal(snap.missingOnDisk, true);
+    }
+
+    // 5. archiveExternalCodexSessions MUST return identical archivedCount === 3 (consistent with listExternalCodexSessions)
+    const archMain = archiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      sessionId: sidRepoA,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(archMain.ok, true);
+    assert.equal(archMain.archivedCount, 3);
+    const listedAfterMainArch = listExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      view: 'archived',
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(listedAfterMainArch.archivedCount, archMain.archivedCount);
+
+    // 6. unarchiveExternalCodexSessions on sidWtAOnDisk (rollout STILL exists on disk!) MUST succeed & decrement count cleanly (3 -> 2)
+    const unarchOnDisk = unarchiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      sessionId: sidWtAOnDisk,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(unarchOnDisk.ok, true);
+    assert.deepEqual(unarchOnDisk.unarchivedIds, [sidWtAOnDisk]);
+    assert.equal(unarchOnDisk.archivedCount, 2);
+
+    const listAfterFirstUnarch = listExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      view: 'all',
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(listAfterFirstUnarch.archivedCount, unarchOnDisk.archivedCount);
+    assert.equal(listAfterFirstUnarch.activeCount, 0, 'Deleted-worktree rollout must NOT enter active list');
+
+    // 7. unarchiveExternalCodexSessions on sidWtADeletedRollout (rollout deleted too) succeeds cleanly (2 -> 1)
+    const unarchMissing = unarchiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      sessionId: sidWtADeletedRollout,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(unarchMissing.ok, true);
+    assert.equal(unarchMissing.archivedCount, 1);
+
+    // 8. Cross-project foreign sessions remain strictly fail-closed 403/404
+    const denyForeignInBucket = unarchiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      sessionId: sidWtB,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(denyForeignInBucket.ok, false);
+    assert.equal(denyForeignInBucket.statusCode, 403);
+    assert.equal(denyForeignInBucket.errorCode, 'forbidden_cross_project');
+
+    rmSync(fileRepoB, { force: true });
+    const denyForeignMissing = unarchiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-wt-a',
+      sessionId: sidRepoB,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(denyForeignMissing.ok, false);
+    assert.equal(denyForeignMissing.statusCode, 404);
+    assert.equal(denyForeignMissing.errorCode, 'session_not_found');
   } finally {
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;

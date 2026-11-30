@@ -649,6 +649,8 @@ function bootFullAppSandbox({
       `      externalCodexActiveCount,\n` +
       `      externalCodexArchivedCount,\n` +
       `      externalCodexArchiveMutationInFlight,\n` +
+      `      externalCodexMutationToken,\n` +
+      `      externalCodexBusySessionIds: [...externalCodexBusySessionIds],\n` +
       `      openExternalCodexSessionId,\n` +
       `      openExternalCodexSessionObj,\n` +
       `      openExternalCodexStamp,\n` +
@@ -1670,6 +1672,227 @@ test('Issue #36 Part 3 edge guards: 45-item archived pagination, session switch 
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(hooks.getState().externalCodexArchivedCount, 0, 'Stale unarchive response discarded after scopeEpoch switch');
     assert.equal(boardToast.textContent, '', 'Stale unarchive toast must not show after switching workspace');
+  } finally {
+    app.cleanup();
+  }
+});
+
+test('Issue #36 P1-1 regression: concurrent single ext-unarchive clicks drain externalCodexBusySessionIds cleanly without locking subsequent archive actions', async () => {
+  const sidA = '019a0000-3333-7000-8000-000000000001';
+  const sidB = '019a0000-3333-7000-8000-000000000002';
+  const sidC = '019a0000-3333-7000-8000-000000000003';
+
+  const activePool = [
+    {
+      sessionId: sidC,
+      title: 'Active C',
+      cwd: '/repo-conc',
+      branch: 'main',
+      matchedVia: 'repo',
+      updatedAt: '2026-11-30T08:00:00Z',
+    },
+  ];
+  const archivedPool = [
+    {
+      sessionId: sidA,
+      title: 'Archived A',
+      cwd: '/repo-conc',
+      branch: 'feat/a',
+      matchedVia: 'repo',
+      archived: true,
+      archivedAt: '2026-11-30T07:00:00Z',
+      updatedAt: '2026-11-30T06:00:00Z',
+      missingOnDisk: false,
+    },
+    {
+      sessionId: sidB,
+      title: 'Archived B',
+      cwd: '/repo-conc',
+      branch: 'feat/b',
+      matchedVia: 'repo',
+      archived: true,
+      archivedAt: '2026-11-30T07:10:00Z',
+      updatedAt: '2026-11-30T06:10:00Z',
+      missingOnDisk: false,
+    },
+  ];
+
+  const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
+  const serverInfo = { startedVersion: '2.0.1', diskVersion: '2.0.1', apiRevision: 19, capabilities: caps };
+  const makeJson = (obj) => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify(obj),
+    json: async () => obj,
+  });
+
+  const pendingUnarchive = new Map();
+  const archiveRequests = [];
+
+  const fetchHandler = async (rawUrl, opts = {}) => {
+    const url = String(rawUrl || '');
+    const bodyObj = opts?.body ? JSON.parse(opts.body) : {};
+    if (url.startsWith('/api/state')) {
+      return makeJson({
+        ok: true,
+        scopeKey: '/repo-conc',
+        scopeKind: 'workspace',
+        workspacePath: '/repo-conc',
+        hasGitRepo: true,
+        locale: 'en',
+        coordinator: { conversationId: 'coord-conc', title: 'Coordinator', runState: 'RUN_STATE_IDLE' },
+        threads: [],
+        archivedCount: 0,
+        archivedDigest: '0:',
+        decisions: [],
+        serverInfo,
+      });
+    }
+    if (url.startsWith('/api/external_codex_sessions')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      const includeArch = qs.get('includeArchived') === '1';
+      return makeJson({
+        ok: true,
+        scoped: true,
+        hasGitRepo: true,
+        scopeKey: '/repo-conc',
+        sessions: activePool.map((x) => ({ ...x, archived: false })),
+        ...(includeArch ? { archivedSessions: archivedPool.map((x) => ({ ...x })) } : {}),
+        activeCount: activePool.length,
+        archivedCount: archivedPool.length,
+        totalCount: activePool.length + archivedPool.length,
+        locale: 'en',
+        serverInfo,
+      });
+    }
+    if (url === '/api/external_codex_unarchive') {
+      const targetId = String(bodyObj.sessionId || '');
+      return await new Promise((resolve) => {
+        pendingUnarchive.set(targetId, resolve);
+      });
+    }
+    if (url === '/api/external_codex_archive') {
+      archiveRequests.push(bodyObj);
+      const reqIds = Array.isArray(bodyObj.sessionIds)
+        ? bodyObj.sessionIds
+        : bodyObj.sessionId
+          ? [bodyObj.sessionId]
+          : [];
+      for (const id of reqIds) {
+        const idx = activePool.findIndex((x) => x.sessionId === id);
+        if (idx >= 0) {
+          const [moved] = activePool.splice(idx, 1);
+          archivedPool.unshift({ ...moved, archived: true, archivedAt: '2026-11-30T09:00:00Z' });
+        }
+      }
+      return makeJson({
+        ok: true,
+        action: 'external_codex_archive',
+        scopeKey: '/repo-conc',
+        archivedIds: reqIds,
+        newlyArchivedIds: reqIds,
+        archivedCount: archivedPool.length,
+        archivedAt: '2026-11-30T09:00:00Z',
+        serverInfo,
+      });
+    }
+    return makeJson({ ok: true, serverInfo });
+  };
+
+  const app = bootFullAppSandbox({
+    fetchHandler,
+    workspaceUris: ['/repo-conc'],
+    conversationId: 'coord-conc',
+  });
+  try {
+    await app.hooks.startPromise;
+    const { doc, hooks } = app;
+    const extSec = doc.getElementById('external-codex-section');
+
+    doc.getElementById('btn-ext-codex-toggle').click();
+    await new Promise((r) => setTimeout(r, 15));
+    extSec.querySelector('#btn-ext-codex-view-archived').click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    const initialToken = hooks.getState().externalCodexMutationToken;
+
+    // Click single ext-unarchive on sidA first, then concurrently click sidB before sidA settles
+    extSec.querySelector(`button[data-action="ext-unarchive"][data-sid="${sidA}"]`).click();
+    extSec.querySelector(`button[data-action="ext-unarchive"][data-sid="${sidB}"]`).click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    assert.equal(pendingUnarchive.size, 2, 'Both concurrent single ext-unarchive calls must stay in flight simultaneously');
+    assert.deepEqual(
+      Array.from(hooks.getState().externalCodexBusySessionIds).sort(),
+      [sidA, sidB].sort(),
+    );
+    assert.equal(
+      hooks.getState().externalCodexMutationToken,
+      initialToken,
+      'Mutation token must NOT increment during same-epoch concurrent requests',
+    );
+
+    // Resolve the SECOND request (sidB) first, then the FIRST request (sidA) — exercises out-of-order finally cleanup
+    const settleUnarchive = (sid) => {
+      const idx = archivedPool.findIndex((x) => x.sessionId === sid);
+      if (idx >= 0) {
+        const [moved] = archivedPool.splice(idx, 1);
+        activePool.push({ ...moved, archived: false, archivedAt: '' });
+      }
+      pendingUnarchive.get(sid)(
+        makeJson({
+          ok: true,
+          action: 'external_codex_unarchive',
+          scopeKey: '/repo-conc',
+          unarchivedIds: [sid],
+          newlyUnarchivedIds: [sid],
+          archivedCount: archivedPool.length,
+          serverInfo,
+        }),
+      );
+    };
+    settleUnarchive(sidB);
+    await new Promise((r) => setTimeout(r, 15));
+    assert.deepEqual(
+      Array.from(hooks.getState().externalCodexBusySessionIds),
+      [sidA],
+      'Finishing sidB leaves only in-flight sidA busy',
+    );
+
+    settleUnarchive(sidA);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(
+      Array.from(hooks.getState().externalCodexBusySessionIds),
+      [],
+      'Finishing both concurrent single ext-unarchive requests must completely drain externalCodexBusySessionIds',
+    );
+
+    // Switch back to Active view -> all restored sessions must NOT be stuck disabled, and single + batch archive work cleanly
+    extSec.querySelector('#btn-ext-codex-view-active').click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    const btnArchA = extSec.querySelector(`button[data-action="ext-archive"][data-sid="${sidA}"]`);
+    const btnArchB = extSec.querySelector(`button[data-action="ext-archive"][data-sid="${sidB}"]`);
+    assert.ok(btnArchA && btnArchB);
+    assert.equal(btnArchA.disabled, false, 'sidA single Archive button must not stay disabled');
+    assert.equal(btnArchB.disabled, false, 'sidB single Archive button must not stay disabled');
+
+    // Single archive sidA via modal
+    btnArchA.click();
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false);
+    doc.getElementById('pt-modal-confirm').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(archiveRequests.at(-1).sessionId, sidA);
+    assert.equal(archiveRequests.at(-1).workspace, '/repo-conc');
+
+    // Batch archive remaining [sidB, sidC] -> both collected without sidB being silently dropped
+    extSec.querySelector('#btn-ext-codex-batch-archive').click();
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false);
+    doc.getElementById('pt-modal-confirm').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(Array.from(archiveRequests.at(-1).sessionIds).sort(), [sidB, sidC].sort());
+    assert.equal(hooks.getState().externalCodexArchivedCount, 3);
   } finally {
     app.cleanup();
   }

@@ -5437,7 +5437,7 @@
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const myToken =
       typeof externalCodexMutationToken === 'number'
-        ? ++externalCodexMutationToken
+        ? externalCodexMutationToken
         : 0;
     if (typeof externalCodexArchiveMutationInFlight !== 'undefined') {
       externalCodexArchiveMutationInFlight = true;
@@ -5533,7 +5533,7 @@
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const myToken =
       typeof externalCodexMutationToken === 'number'
-        ? ++externalCodexMutationToken
+        ? externalCodexMutationToken
         : 0;
     if (batchMode && typeof externalCodexArchiveMutationInFlight !== 'undefined') {
       externalCodexArchiveMutationInFlight = true;
@@ -10977,7 +10977,6 @@
           }
           if (typeof renderArchivedPane === 'function') {
             renderArchivedPane._visLimit = nextLimit;
-            renderArchivedPane._renderKey = '';
           }
           const inlineArch = (lastSnap?.threads || cachedThreads || []).filter((x) => x && x.archived);
           const archived =
@@ -10995,6 +10994,14 @@
             typeof filterArchivedThreads === 'function'
               ? filterArchivedThreads(archived, activeFilter)
               : archived;
+          const hasExplicitArchivedCount =
+            lastSnap?.archivedCount !== null &&
+            lastSnap?.archivedCount !== undefined &&
+            lastSnap?.archivedCount !== '' &&
+            Number.isFinite(Number(lastSnap.archivedCount));
+          const archCnt = hasExplicitArchivedCount
+            ? Math.max(0, Number(lastSnap.archivedCount))
+            : archived.length;
           const listNode = container.querySelector?.('.running-list');
           if (listNode && typeof listNode.insertAdjacentHTML === 'function') {
             const addedSlice = filtered.slice(prevLimit, nextLimit);
@@ -11016,14 +11023,45 @@
             } else if (wrapEl && typeof wrapEl.remove === 'function') {
               wrapEl.remove();
             }
-            if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+            const isPendingWt =
+              typeof hasPendingCleanupWorktree === 'function'
+                ? hasPendingCleanupWorktree
+                : (th) =>
+                    Boolean(
+                      th &&
+                        th.archived &&
+                        String(th.worktreePath || '').trim() &&
+                        th.git?.exists !== false,
+                    );
+            const pendingCount =
+              activeFilter === 'pending_worktree'
+                ? filtered.length
+                : archived.filter(isPendingWt).length;
+            const visibleAfter =
+              filtered.length > nextLimit ? filtered.slice(0, nextLimit) : filtered;
+            const syncedKey =
+              typeof buildArchivedRenderKey === 'function'
+                ? buildArchivedRenderKey({
+                    archived,
+                    filtered,
+                    displayCount: archCnt,
+                    snap: lastSnap,
+                    activeFilter,
+                    pendingCount,
+                    visibleItems: visibleAfter,
+                  })
+                : '';
+            if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = syncedKey;
+            if (typeof renderArchivedPane === 'function') {
+              renderArchivedPane._renderKey = syncedKey;
+            }
             return;
+          }
+          if (typeof renderArchivedPane === 'function') {
+            renderArchivedPane._renderKey = '';
           }
           if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
           if (typeof renderArchivedPane === 'function') {
-            const archCnt = Number.isFinite(Number(lastSnap?.archivedCount))
-              ? Math.max(0, Number(lastSnap.archivedCount))
-              : archived.length;
             renderArchivedPane(archived, archCnt, lastSnap);
           }
           return;
@@ -11510,59 +11548,14 @@
     const remainingCount = Math.max(0, filtered.length - visibleItems.length);
     const nextBatchCount = Math.min(pageSize, remainingCount);
 
-    const effectiveDigest = String(
-      snap?.archivedDigest ||
-        (typeof cachedArchivedDigest !== 'undefined' ? cachedArchivedDigest : ''),
-    ).trim();
-    // O(1) signature when backend archivedDigest is present; bounded visible-slice signature fallback otherwise
-    let listFingerprint = effectiveDigest;
-    if (!listFingerprint) {
-      const head = filtered[0];
-      const tail = filtered[filtered.length - 1];
-      listFingerprint = JSON.stringify({
-        totalLen: archived.length,
-        filteredLen: filtered.length,
-        head: head ? [head.threadId, head.updatedAt || ''] : null,
-        tail: tail
-          ? [tail.threadId, tail.updatedAt || '', tail.worktreePath || '', tail.git?.exists !== false]
-          : null,
-        vis: visibleItems.map((x) => [
-          x.threadId,
-          x.localId || '',
-          x.projectSeq || 0,
-          x.title || '',
-          x.branch || '',
-          x.lastSummary || '',
-          x.completionSummary || '',
-          x.worktreePath || '',
-          x.git?.exists !== false,
-          x.git?.lastCommit || '',
-          x.git?.aheadCount || 0,
-          x.git?.dirtyCount || 0,
-          Boolean(x.git?.merged),
-          x.git?.mergeMethod || '',
-          x.pushedToCoordinatorAt || '',
-          x.notifiedCoordinatorAt || '',
-          x.modelDisplayName || '',
-          x.usage?.totalTokens || 0,
-          x.duration?.totalMs ?? '',
-          x.duration?.frozenAt || '',
-          x.bucket || '',
-        ]),
-      });
-    }
-
-    const nextKey = JSON.stringify({
-      locale: curLocale,
-      scopeKey: String(snap?.scopeKey || ''),
-      hostConvId: getHostConvId(),
-      manualPopoutConvId,
+    const nextKey = buildArchivedRenderKey({
+      archived,
+      filtered,
       displayCount,
-      archivedLen: archived.length,
+      snap,
       activeFilter,
       pendingCount,
-      visibleCount: visibleItems.length,
-      listFingerprint,
+      visibleItems,
     });
     const prevArchKey =
       typeof lastArchivedRenderKey !== 'undefined'
@@ -11648,6 +11641,89 @@
       }
       if (filtered.length) bindOverviewEvents(archEl);
     }
+  }
+
+  function buildArchivedRenderKey({
+    archived,
+    filtered = null,
+    displayCount = 0,
+    snap = lastSnap,
+    activeFilter = 'all',
+    pendingCount = 0,
+    visibleItems = [],
+  } = {}) {
+    const effectiveDigest = String(
+      snap?.archivedDigest ||
+        (typeof cachedArchivedDigest !== 'undefined' ? cachedArchivedDigest : ''),
+    ).trim();
+    // O(1) signature when backend archivedDigest is present; bounded visible-slice signature fallback otherwise
+    let listFingerprint = effectiveDigest;
+    if (!listFingerprint) {
+      const archivedArr = Array.isArray(archived) ? archived : [];
+      const visArr = Array.isArray(visibleItems) ? visibleItems : [];
+      const activeMode = activeFilter === 'pending_worktree' ? 'pending_worktree' : 'all';
+      const filteredArr = Array.isArray(filtered)
+        ? filtered
+        : activeMode === 'pending_worktree'
+          ? archivedArr.filter(
+              typeof hasPendingCleanupWorktree === 'function'
+                ? hasPendingCleanupWorktree
+                : (th) =>
+                    Boolean(
+                      th &&
+                        th.archived &&
+                        String(th.worktreePath || '').trim() &&
+                        th.git?.exists !== false,
+                    ),
+            )
+          : archivedArr;
+      const head = filteredArr[0];
+      const tail = filteredArr[filteredArr.length - 1];
+      listFingerprint = JSON.stringify({
+        totalLen: archivedArr.length,
+        filteredLen: filteredArr.length,
+        head: head ? [head.threadId, head.updatedAt || ''] : null,
+        tail: tail
+          ? [tail.threadId, tail.updatedAt || '', tail.worktreePath || '', tail.git?.exists !== false]
+          : null,
+        vis: visArr.map((x) => [
+          x.threadId,
+          x.localId || '',
+          x.projectSeq || 0,
+          x.title || '',
+          x.branch || '',
+          x.lastSummary || '',
+          x.completionSummary || '',
+          x.worktreePath || '',
+          x.git?.exists !== false,
+          x.git?.lastCommit || '',
+          x.git?.aheadCount || 0,
+          x.git?.dirtyCount || 0,
+          Boolean(x.git?.merged),
+          x.git?.mergeMethod || '',
+          x.pushedToCoordinatorAt || '',
+          x.notifiedCoordinatorAt || '',
+          x.modelDisplayName || '',
+          x.usage?.totalTokens || 0,
+          x.duration?.totalMs ?? '',
+          x.duration?.frozenAt || '',
+          x.bucket || '',
+        ]),
+      });
+    }
+
+    return JSON.stringify({
+      locale: curLocale,
+      scopeKey: String(snap?.scopeKey || ''),
+      hostConvId: typeof getHostConvId === 'function' ? getHostConvId() : '',
+      manualPopoutConvId: typeof manualPopoutConvId !== 'undefined' ? manualPopoutConvId : '',
+      displayCount,
+      archivedLen: Array.isArray(archived) ? archived.length : 0,
+      activeFilter,
+      pendingCount,
+      visibleCount: Array.isArray(visibleItems) ? visibleItems.length : 0,
+      listFingerprint,
+    });
   }
 
   function renderBoard(snap) {
@@ -15228,6 +15304,16 @@
       if (it.kind === 'trace') {
         const isLiveTail = isThreadRunning && idx === items.length - 1;
         const baseDur = Math.max(1, Number(it.durationSec) || 1);
+        const lastCall =
+          Array.isArray(it.calls) && it.calls.length > 0 ? it.calls[it.calls.length - 1] : null;
+        const lastEntry =
+          Array.isArray(it.entries) && it.entries.length > 0
+            ? it.entries[it.entries.length - 1]
+            : null;
+        const summarizeTraceTailItem = (item) =>
+          item
+            ? `${item.running ? 1 : 0}:${item.done ? 1 : 0}:${item.exitCode ?? ''}:${(item.outputPreview || '').length}:${(item.diffPreview || '').length}:${(item.text || '').length}`
+            : '';
         const traceSig = isLiveTail
           ? `${loc}|live|${baseDur}|${it.startedAt || ''}|${JSON.stringify([
               it.activeHeader || '',
@@ -15235,7 +15321,7 @@
               it.calls || null,
               it.entries || null,
             ])}`
-          : `${loc}|hist|${baseDur}|${it.calls?.length || 0}|${it.entries?.length || 0}`;
+          : `${loc}|hist|${baseDur}|${it.calls?.length || 0}|${it.entries?.length || 0}|${summarizeTraceTailItem(lastCall)}|${summarizeTraceTailItem(lastEntry)}`;
         itemSpecs.push({
           key: `trace:${rawKeyId}`,
           sig: traceSig,

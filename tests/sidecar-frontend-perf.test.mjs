@@ -889,6 +889,7 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
     },
   };
 
+  let threadStampExtra = 'v1';
   let thread95Items = Array.from({ length: 95 }, (_, i) => ({
     id: `msg-${i}`,
     kind: i % 2 === 0 ? 'user' : 'assistant',
@@ -951,7 +952,7 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
     if (url.startsWith('/api/thread_messages')) {
       return makeRes({
         ok: true,
-        stamp: `95:${thread95Items.length}`,
+        stamp: `95:${thread95Items.length}:${threadStampExtra}`,
         thread: { ...baseActiveThread, items: thread95Items },
         items: thread95Items,
         serverInfo: statePayload.serverInfo,
@@ -1131,6 +1132,27 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
   assert.equal(archivedListEl._innerHTMLWrites, writesAfterArchBatch1, 'Batch load-more uses incremental append without rewriting container innerHTML');
   assert.equal(archivedListEl.querySelector('.qrow'), firstArchRow, 'Existing archived rows preserved across load-more');
 
+  // P2-1 regression: after arch-load-more, renderArchivedPane with unchanged digest (and tab switch) skips full DOM rebuild
+  const lastArchRowAfterLoadMore = archivedListEl.querySelectorAll('.qrow').at(-1);
+  hooks.renderArchivedPane(archived220, archived220.length, statePayload);
+  assert.equal(
+    archivedListEl._innerHTMLWrites,
+    writesAfterArchBatch1,
+    'Subsequent renderArchivedPane after arch-load-more with unchanged digest must preserve DOM',
+  );
+  assert.equal(
+    archivedListEl.querySelectorAll('.qrow').at(-1),
+    lastArchRowAfterLoadMore,
+    'Loaded archived rows remain intact across unchanged polls',
+  );
+  hooks.switchBoardTab('threads');
+  hooks.switchBoardTab('archived');
+  assert.equal(
+    archivedListEl._innerHTMLWrites,
+    writesAfterArchBatch1,
+    'Tab round-trip after arch-load-more with unchanged digest must not rebuild #archived-list',
+  );
+
   // 7. Switching back to Threads tab + External Codex split header, pagination (120 -> 40/80/120), debounce & in-flight reuse
   hooks.switchBoardTab('threads');
   await new Promise((r) => setTimeout(r, 15));
@@ -1182,6 +1204,88 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
   fakeNow += 120_000;
   hooks.refreshRelativeTimeElements(chatStreamEl);
   assert.notEqual(footTimeBefore.textContent, prevFootText, '.msg-foot-time updates in-place via refreshRelativeTimeElements');
+
+  // 8b. P2-2 regression: non-isLiveTail expanded <details class="trace-box"> updates when tail item finishes within same durationSec & length
+  thread95Items.push({
+    id: 'tr-ext-hist-1',
+    kind: 'trace',
+    durationSec: 1,
+    calls: [
+      {
+        category: 'cmd',
+        rawTarget: 'node --test',
+        detail: 'node --test',
+        running: true,
+        done: false,
+        exitCode: null,
+        outputPreview: '',
+      },
+    ],
+    entries: [
+      {
+        kind: 'tool',
+        category: 'cmd',
+        rawTarget: 'node --test',
+        detail: 'node --test',
+        running: true,
+        done: false,
+        exitCode: null,
+        outputPreview: '',
+      },
+    ],
+  });
+  threadStampExtra = 'v2-running';
+  await hooks.refreshOpenThread(true, true);
+  const extTraceBox = chatStreamEl.querySelector('details.trace-box[data-trace-id="tr-ext-hist-1"]');
+  assert.ok(extTraceBox, 'Non-live-tail trace item rendered cleanly');
+  assert.equal(extTraceBox.dataset.liveTail, '0');
+  extTraceBox.open = true;
+  extTraceBox.dispatchEvent({ type: 'toggle' });
+  const traceBodyBefore = extTraceBox.querySelector('.trace-body');
+  assert.equal(traceBodyBefore.dataset.traceHydrated, '1');
+  assert.doesNotMatch(traceBodyBefore.innerHTML, /All tests passed/);
+
+  thread95Items[thread95Items.length - 1] = {
+    id: 'tr-ext-hist-1',
+    kind: 'trace',
+    durationSec: 1,
+    calls: [
+      {
+        category: 'cmd',
+        rawTarget: 'node --test',
+        detail: 'node --test',
+        running: false,
+        done: true,
+        exitCode: 0,
+        outputPreview: 'All tests passed',
+      },
+    ],
+    entries: [
+      {
+        kind: 'tool',
+        category: 'cmd',
+        rawTarget: 'node --test',
+        detail: 'node --test',
+        running: false,
+        done: true,
+        exitCode: 0,
+        outputPreview: 'All tests passed',
+      },
+    ],
+  };
+  threadStampExtra = 'v3-done';
+  await hooks.refreshOpenThread(true, true);
+  const extTraceAfter = chatStreamEl.querySelector('details.trace-box[data-trace-id="tr-ext-hist-1"]');
+  assert.ok(extTraceAfter);
+  assert.equal(extTraceAfter.open, true, 'Expanded non-live trace box stays open');
+  assert.match(
+    extTraceAfter.querySelector('.trace-body').innerHTML,
+    /All tests passed/,
+    'Completed tail command output must refresh even when durationSec & calls/entries counts stay unchanged',
+  );
+  thread95Items.pop();
+  threadStampExtra = 'v1';
+
   hooks.closeThreadDrawer({ refresh: false });
 
   // 9. Settings screen throttles background polling (10s) and immediately refreshes on close

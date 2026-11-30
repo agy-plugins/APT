@@ -340,6 +340,7 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
     'bindArchivedFilterEvents',
     'setArchivedFilterMode',
     'renderArchivedPane',
+    'buildArchivedRenderKey',
     'resetScopeOnWorkspaceChange',
     'applyLocale',
     'normalizeActivityText',
