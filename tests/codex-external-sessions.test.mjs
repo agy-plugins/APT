@@ -988,6 +988,40 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
 
   // Track delegation cleanly on elExternalCodexSection
   const extSectionEl = getEl('external-codex-section');
+  const wireExtChildBtn = (bid, actionName = '') => {
+    const btn = getEl(bid);
+    if (actionName) btn.dataset.action = actionName;
+    btn.closest = (sel) => {
+      if (sel === `#${bid}` || (bid === 'btn-ext-codex-toggle' && sel === '#btn-ext-codex-toggle') || (bid === 'btn-ext-codex-refresh' && sel === '#btn-ext-codex-refresh')) {
+        return btn;
+      }
+      if (actionName && (sel === `button[data-action="${actionName}"]` || sel === 'button[data-action]')) {
+        return btn;
+      }
+      return null;
+    };
+    const origDispatch = btn.dispatchEvent;
+    btn.dispatchEvent = (evObj) => {
+      origDispatch(evObj);
+      if (typeof evObj !== 'object' || evObj.bubbles !== false) {
+        const type = typeof evObj === 'string' ? evObj : evObj?.type || '';
+        extSectionEl.dispatchEvent({
+          ...(typeof evObj === 'object' ? evObj : {}),
+          type,
+          target: (typeof evObj === 'object' && evObj?.target) || btn,
+          stopPropagation: typeof evObj === 'object' && typeof evObj?.stopPropagation === 'function' ? evObj.stopPropagation : () => {},
+          preventDefault: typeof evObj === 'object' && typeof evObj?.preventDefault === 'function' ? evObj.preventDefault : () => {},
+        });
+      }
+    };
+  };
+  wireExtChildBtn('btn-ext-codex-toggle', '');
+  wireExtChildBtn('btn-ext-codex-refresh', '');
+  wireExtChildBtn('btn-ext-codex-retry', 'ext-retry');
+  wireExtChildBtn('dyn-preview-btn', 'ext-preview');
+  wireExtChildBtn('dyn-copy-resume-btn', 'ext-copy-resume');
+  wireExtChildBtn('dyn-copy-cwd-btn', 'ext-copy-cwd');
+
   let extSectionHtmlBacking = '';
   Object.defineProperty(extSectionEl, 'innerHTML', {
     get: () => extSectionHtmlBacking,

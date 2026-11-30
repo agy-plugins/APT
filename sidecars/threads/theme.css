@@ -1350,6 +1350,8 @@ button.row-act.away:hover:not(:disabled) {
   border: 1px solid var(--pt-line);
   margin: 0;
   --pt-row-hover: var(--pt-surface-2);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 136px;
   transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease);
 }
 .o2-th:not(.open) {
@@ -2111,6 +2113,8 @@ svg.done-check-ico {
   cursor: pointer;
   min-height: 36px;
   position: relative;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
   transition: background-color 0.14s var(--pt-ease);
 }
 
@@ -7210,6 +7214,14 @@ button.row-act.act-legacy-split:disabled {
   padding: 0 8px;
   font-size: 11px;
 }
+.ext-codex-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ext-codex-body:empty {
+  display: none;
+}
 .ext-codex-list {
   display: flex;
   flex-direction: column;
@@ -7239,6 +7251,8 @@ button.row-act.act-legacy-split:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
   transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease);
 }
 .ext-codex-card:hover {
@@ -7710,5 +7724,44 @@ button.row-act.act-legacy-split:disabled {
   .board-conflict-banner {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+/* ==================== Issue #36: Batched Long List Load-More Bar ==================== */
+.list-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 2px;
+}
+.btn-list-load-more {
+  height: 26px;
+  max-width: 100%;
+  padding: 0 12px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-sub);
+  font-size: var(--pt-text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
+}
+.btn-list-load-more:hover:not(:disabled) {
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line-strong);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"] .btn-list-load-more {
+  background: #ffffff;
+  border-color: var(--pt-line-strong);
+}
+@media (max-width: 320px) {
+  .btn-list-load-more {
+    width: 100%;
+    padding: 0 10px;
+    font-size: 11px;
   }
 }
