@@ -16,8 +16,12 @@ import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import {
+  claimCompletionSyncLocksInDb,
+  claimInFlightLockInDb,
   DB_FILENAME,
   openRawDatabase,
+  openStoreDb,
+  queryCompletionSyncLocksByThread,
   runInWriteTransaction,
   writeRegistrySnapshotToDb,
 } from '../lib/db.mjs';
@@ -1148,29 +1152,14 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
     writeFileSync(regPath, JSON.stringify(seedReg), 'utf8');
 
     const claimsDir = join(env.stateDir, 'sync-claims');
-    mkdirSync(claimsDir, { recursive: true });
     const nowMs = Date.now();
-    const oneHourAgo = new Date(nowMs - 60 * 60 * 1000);
-    const eightDaysAgo = new Date(nowMs - 8 * 24 * 60 * 60 * 1000);
-
-    const activeRecentClaim = join(claimsDir, 'thr-001-step-5.claim');
-    const activeOldClaim = join(claimsDir, 'thr-001-step-0.claim');
-    const archivedRecentClaim = join(claimsDir, 'thr-003-hash-abcdef12.claim');
-    const orphanOldClaim = join(claimsDir, 'thr-999-step-2.claim');
-    for (const [p, dt] of [
-      [activeRecentClaim, oneHourAgo],
-      [activeOldClaim, eightDaysAgo],
-      [archivedRecentClaim, oneHourAgo],
-      [orphanOldClaim, eightDaysAgo],
-    ]) {
-      writeFileSync(p, JSON.stringify({ stepIndex: 1, at: dt.toISOString() }), 'utf8');
-      utimesSync(p, dt, dt);
-    }
+    const oneHourAgoMs = nowMs - 60 * 60 * 1000;
+    const eightDaysAgoMs = nowMs - 8 * 24 * 60 * 60 * 1000;
 
     await withEnv(
       { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
       async () => {
-        // Settle initial schema defaults on disk, then reset perf counters for cold/warm read verification
+        // Settle initial schema defaults on disk, then reset perf counters for Stage 2 hot-path & loadRegistry cache verification
         await store.syncThreads({
           workspacePath: env.repoDir,
           coordinatorId: 'conv-coord-19',
@@ -1183,14 +1172,17 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
           coordinatorId: 'conv-coord-19',
           compact: true,
         });
-        const afterFirst = store.getStorePerfCounters();
-        assert.equal(afterFirst.registryDiskReads, 1, `Expected 1 cold disk read, got ${afterFirst.registryDiskReads}`);
+        const afterSyncPerf = store.getStorePerfCounters();
+        assert.equal(afterSyncPerf.dbFullSnapshotReads, 0, 'Stage 2 syncThreads must avoid full snapshot reads');
+        assert.equal(afterSyncPerf.dbFullSnapshotWrites, 0, 'Stage 2 syncThreads must avoid full snapshot writes');
+        assert.ok(afterSyncPerf.dbQueries > 0);
 
-        await store.syncThreads({
-          workspacePath: env.repoDir,
-          coordinatorId: 'conv-coord-19',
-          compact: true,
-        });
+        store.resetStorePerfCaches();
+        store.loadRegistry();
+        const afterFirst = store.getStorePerfCounters();
+        assert.equal(afterFirst.registryDiskReads, 1, `Expected 1 cold snapshot read, got ${afterFirst.registryDiskReads}`);
+
+        store.loadRegistry();
         const afterSecond = store.getStorePerfCounters();
         assert.equal(afterSecond.registryDiskReads, afterFirst.registryDiskReads);
         assert.ok(afterSecond.registryCacheHits >= afterFirst.registryCacheHits + 1);
@@ -1214,15 +1206,69 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
         }
         assert.equal(store.loadRegistry().threads['thr-001'].title, 'EXTERNAL_UPDATED');
 
-        // Prune expired (>7d), archived, and orphan claims while preserving active recent lock
+        // Seed SQLite in_flight_locks sync_claim rows & verify pruning preserves active recent lock while cleaning expired/archived/orphan
+        const db = openStoreDb();
+        assert.equal(
+          claimInFlightLockInDb(db, {
+            lockKind: 'sync_claim',
+            lockKey: 'thr-001:step:5',
+            ownerPid: process.pid,
+            claimToken: 'tok-act-recent',
+            state: 'active',
+            meta: { threadId: 'thr-001', stepIndex: 5 },
+            nowMs: oneHourAgoMs,
+            ttlMs: 7 * 24 * 60 * 60 * 1000,
+          }).claimed,
+          true,
+        );
+        assert.equal(
+          claimInFlightLockInDb(db, {
+            lockKind: 'sync_claim',
+            lockKey: 'thr-001:step:0',
+            ownerPid: process.pid,
+            claimToken: 'tok-act-old',
+            state: 'active',
+            meta: { threadId: 'thr-001', stepIndex: 0 },
+            nowMs: eightDaysAgoMs,
+            ttlMs: 30_000,
+          }).claimed,
+          true,
+        );
+        assert.equal(
+          claimInFlightLockInDb(db, {
+            lockKind: 'sync_claim',
+            lockKey: 'thr-003:hash:abcdef12',
+            ownerPid: process.pid,
+            claimToken: 'tok-arch-recent',
+            state: 'active',
+            meta: { threadId: 'thr-003', bodyHash: 'abcdef12' },
+            nowMs: oneHourAgoMs,
+            ttlMs: 30_000,
+          }).claimed,
+          true,
+        );
+        assert.equal(
+          claimInFlightLockInDb(db, {
+            lockKind: 'sync_claim',
+            lockKey: 'thr-999:step:2',
+            ownerPid: process.pid,
+            claimToken: 'tok-orphan-old',
+            state: 'active',
+            meta: { threadId: 'thr-999', stepIndex: 2 },
+            nowMs: eightDaysAgoMs,
+            ttlMs: 30_000,
+          }).claimed,
+          true,
+        );
+
         const pruneRes = store.pruneSyncClaims({ reg: diskMod, nowMs, force: true });
         assert.equal(pruneRes.pruned, 3);
-        assert.equal(existsSync(activeRecentClaim), true);
-        assert.equal(existsSync(activeOldClaim), false);
-        assert.equal(existsSync(archivedRecentClaim), false);
-        assert.equal(existsSync(orphanOldClaim), false);
+        assert.equal(queryCompletionSyncLocksByThread(db, 'thr-001').map((r) => r.lock_key).join(','), 'thr-001:step:5');
+        assert.equal(queryCompletionSyncLocksByThread(db, 'thr-003').length, 0);
+        assert.equal(queryCompletionSyncLocksByThread(db, 'thr-999').length, 0);
+        assert.equal(existsSync(claimsDir), false, 'Stage 2 must not create sync-claims disk directory');
 
-        // Periodic claim pruning inside syncThreads is throttled across back-to-back polls
+        // Periodic claim pruning inside syncThreads has ZERO disk readdir scans
         store.resetStorePerfCaches();
         await store.syncThreads({
           workspacePath: env.repoDir,
@@ -1238,8 +1284,8 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
           backgroundSideEffects: true,
         });
         const readdirSecond = store.getStorePerfCounters().claimsReaddirCount;
-        assert.equal(readdirFirst, 1);
-        assert.equal(readdirSecond, 1, 'Expected 10m throttle on periodic sync-claims readdir');
+        assert.equal(readdirFirst, 0, 'Stage 2 eliminates disk sync-claims readdir completely');
+        assert.equal(readdirSecond, 0);
 
         // Anti-replay intact while thr-001 is active; archiving thr-001 removes its remaining claim
         writeConversationTranscript(env.brainDir, 'conv-issue19-001', {
@@ -1260,7 +1306,7 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
           coordinatorId: 'conv-coord-19',
         });
         assert.equal(archRes.ok, true);
-        assert.equal(existsSync(activeRecentClaim), false);
+        assert.equal(queryCompletionSyncLocksByThread(openStoreDb(), 'thr-001').length, 0);
       },
     );
 
@@ -1523,8 +1569,10 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
     const hookSrc = readWorktreeFile('scripts/hook-handler.mjs');
     assert.match(storeSrc, /getDbCacheStamp\s*\(/);
     assert.match(dbSrc, /PRAGMA data_version/);
-    assert.ok(watchdogSrc.match(/d\.loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/g)?.length >= 3);
-    assert.match(hookSrc, /initCoordinator[\s\S]{0,180}loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/);
+    assert.match(watchdogSrc, /queryWatchdogStateByScope\s*\(/);
+    assert.match(watchdogSrc, /persistWatchdogPatrolInDb\s*\(/);
+    assert.doesNotMatch(hookSrc, /loadRegistry\s*\(/);
+    assert.match(hookSrc, /openStoreDbIfExists\s*\(/);
 
     // 2. Subprocess test using node:module register() mock on ./db.mjs for lib/store.mjs to prove:
     //    (a) cold-read TOCTOU: stamp !== postStamp discards cache so subsequent loadRegistry() hits SQLite
@@ -1564,12 +1612,66 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
               source: \\\`
                 import * as real from ${JSON.stringify(DB_URL)};
                 export const {
+                  allocateAndInsertThreadInDb,
+                  claimCompletionSyncLocksInDb,
+                  claimExplicitDecisionInDb,
+                  claimInFlightLockInDb,
                   closeStoreDb,
+                  countArchivedThreadsByScope,
+                  createDecisionInDb,
                   getDbPath,
                   getDbPerfStats,
+                  hasActiveSyncClaimInDb,
+                  hasAnyThreadOrDecisionInScope,
+                  hasScopeProjectIdConflictInDb,
+                  hasThreadWithLocalSeqGloballyInDb,
+                  markCompletionSyncLocksSyncedInDb,
+                  markThreadReadInDb,
+                  mutateWatchdogThreadInDb,
                   openStoreDb,
+                  pruneSyncClaimsInDb,
+                  queryActiveThreadsByScope,
+                  queryAllCoordinators,
+                  queryAllThreadPathDescriptors,
+                  queryArchivedDigestRowsByScope,
+                  queryArchivedLinkedThreadsForActiveTasks,
+                  queryArchivedTasksCountByScope,
+                  queryArchivedThreadsPage,
+                  queryCompletionSyncLocksByThread,
+                  queryCoordinatorByConversationId,
+                  queryCoordinatorByProjectId,
+                  queryCoordinatorByScope,
+                  queryDecisionById,
+                  queryDecisionsByScope,
+                  queryDismissedAutoDecisionsByScope,
+                  queryDismissedAutoDecisionsByThreadKind,
+                  queryDistinctScopesByProjectIdInDb,
+                  queryInFlightAutoDecisions,
+                  queryPendingDecisionsByScope,
+                  queryResolvedExplicitDecisionForCommit,
+                  queryRetiredCoordinator,
+                  querySequencesForScope,
+                  queryTaskByRefInScope,
+                  queryTasksByKeys,
+                  queryTasksByScope,
+                  queryThreadByConversationId,
+                  queryThreadById,
+                  queryThreadByLocalIdInScope,
+                  queryThreadByProjectSeqInScope,
+                  queryThreadProjectSeqSlotsInScope,
+                  queryWatchdogStateByScope,
+                  releaseCompletionSyncLocksInDb,
+                  releaseExplicitDecisionClaimInDb,
+                  releaseInFlightLockInDb,
                   resetDbPerfStats,
+                  resolveDecisionInDb,
                   runInWriteTransaction,
+                  updateCoordinatorStepCount,
+                  updateThreadFieldsOptimistic,
+                  upsertCoordinator,
+                  upsertDecisionInDb,
+                  upsertDismissedAutoDecisionInDb,
+                  upsertThreadInDb,
                   writeRegistrySnapshotToDb,
                 } = real;
                 export function getDbCacheStamp(db, stateDir) {
@@ -1709,9 +1811,8 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
         assert.ok(store.getStorePerfCounters().registryDiskReads >= preReads + 1);
         assert.equal(store.getStorePerfCounters().registryCacheHits, preHits);
 
-        // patrolProjectScope reads with bypassCache: true
-        const readsBeforePatrol = store.getStorePerfCounters().registryDiskReads;
-        const hitsBeforePatrol = store.getStorePerfCounters().registryCacheHits;
+        // patrolProjectScope & consumePendingWatchdogAlertsForPreInvocation read live SQLite directly without full-snapshot reads
+        const perfBeforePatrol = store.getStorePerfCounters();
         const scopeKey = store.normalizeKey(env.repoDir);
         await watchdog.patrolProjectScope(scopeKey, {
           deps: {
@@ -1719,18 +1820,20 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
             getConversation: async () => null,
           },
         });
-        assert.ok(store.getStorePerfCounters().registryDiskReads >= readsBeforePatrol + 1);
-        assert.equal(store.getStorePerfCounters().registryCacheHits, hitsBeforePatrol);
+        const perfAfterPatrol = store.getStorePerfCounters();
+        assert.equal(perfAfterPatrol.dbFullSnapshotReads, perfBeforePatrol.dbFullSnapshotReads);
+        assert.equal(perfAfterPatrol.dbFullSnapshotWrites, perfBeforePatrol.dbFullSnapshotWrites);
+        assert.ok(perfAfterPatrol.dbQueries > perfBeforePatrol.dbQueries);
 
-        // consumePendingWatchdogAlertsForPreInvocation reads with bypassCache: true
-        const readsBeforePre = store.getStorePerfCounters().registryDiskReads;
-        const hitsBeforePre = store.getStorePerfCounters().registryCacheHits;
+        const perfBeforePre = store.getStorePerfCounters();
         watchdog.consumePendingWatchdogAlertsForPreInvocation({
           key: scopeKey,
           conversationId: 'conv-coord-19',
         });
-        assert.ok(store.getStorePerfCounters().registryDiskReads >= readsBeforePre + 1);
-        assert.equal(store.getStorePerfCounters().registryCacheHits, hitsBeforePre);
+        const perfAfterPre = store.getStorePerfCounters();
+        assert.equal(perfAfterPre.dbFullSnapshotReads, perfBeforePre.dbFullSnapshotReads);
+        assert.equal(perfAfterPre.dbFullSnapshotWrites, perfBeforePre.dbFullSnapshotWrites);
+        assert.ok(perfAfterPre.dbQueries > perfBeforePre.dbQueries);
       },
     );
   } finally {
@@ -1777,68 +1880,151 @@ test('Issue #19 thr-156 P1-3 regression: pruneSyncClaims & pruneSyncClaimsForThr
     });
 
     const claimsDir = join(env.stateDir, 'sync-claims');
-    mkdirSync(claimsDir, { recursive: true });
     const nowReal = Date.now();
-    const recent3sAgo = new Date(nowReal - 3000);
-    const expired35sAgo = new Date(nowReal - 35000);
-
-    // 1. Archived thread thr-002 has an in-flight live-PID claim (< 30s) AND a corrupt claim (< 30s) AND stale (> 30s) claim
-    const archLiveClaim = join(claimsDir, 'thr-002-step-1.claim');
-    const archCorruptClaim = join(claimsDir, 'thr-002-hash-deadbeef.claim');
-    const archDeadPidClaim = join(claimsDir, 'thr-002-step-2.claim');
-    const archStaleClaim = join(claimsDir, 'thr-002-step-3.claim');
-    writeFileSync(archLiveClaim, JSON.stringify({ pid: liveChild.pid, at: recent3sAgo.toISOString() }), 'utf8');
-    utimesSync(archLiveClaim, recent3sAgo, recent3sAgo);
-    writeFileSync(archCorruptClaim, '{corrupt-in-flight', 'utf8');
-    utimesSync(archCorruptClaim, recent3sAgo, recent3sAgo);
-    writeFileSync(archDeadPidClaim, JSON.stringify({ pid: deadChildPid, at: recent3sAgo.toISOString() }), 'utf8');
-    utimesSync(archDeadPidClaim, recent3sAgo, recent3sAgo);
-    writeFileSync(archStaleClaim, JSON.stringify({ pid: liveChild.pid, at: expired35sAgo.toISOString() }), 'utf8');
-    utimesSync(archStaleClaim, expired35sAgo, expired35sAgo);
-
-    // 2. Active thread thr-001 also has claims right before archiveThread() calls pruneSyncClaimsForThread()
-    const actLiveClaim = join(claimsDir, 'thr-001-step-10.claim');
-    const actCorruptClaim = join(claimsDir, 'thr-001-hash-deadc0de.claim');
-    const actSelfPidClaim = join(claimsDir, 'thr-001-step-11.claim');
-    const actDeadPidClaim = join(claimsDir, 'thr-001-step-12.claim');
-    const actStaleLiveClaim = join(claimsDir, 'thr-001-step-13.claim');
-    writeFileSync(actLiveClaim, JSON.stringify({ pid: liveChild.pid, at: recent3sAgo.toISOString() }), 'utf8');
-    utimesSync(actLiveClaim, recent3sAgo, recent3sAgo);
-    writeFileSync(actCorruptClaim, 'not-json-claim', 'utf8');
-    utimesSync(actCorruptClaim, recent3sAgo, recent3sAgo);
-    writeFileSync(actSelfPidClaim, JSON.stringify({ pid: process.pid, at: recent3sAgo.toISOString() }), 'utf8');
-    utimesSync(actSelfPidClaim, recent3sAgo, recent3sAgo);
-    writeFileSync(actDeadPidClaim, JSON.stringify({ pid: deadChildPid, at: recent3sAgo.toISOString() }), 'utf8');
-    utimesSync(actDeadPidClaim, recent3sAgo, recent3sAgo);
-    writeFileSync(actStaleLiveClaim, JSON.stringify({ pid: liveChild.pid, at: expired35sAgo.toISOString() }), 'utf8');
-    utimesSync(actStaleLiveClaim, expired35sAgo, expired35sAgo);
+    const recent3sMs = nowReal - 3000;
+    const expired35sMs = nowReal - 35_000;
 
     await withEnv(
       { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
       async () => {
         store.resetStorePerfCaches();
         const reg = store.loadRegistry();
+        const db = openStoreDb();
+        const hasLockKey = (tid, key) => queryCompletionSyncLocksByThread(db, tid).some((r) => r.lock_key === key);
 
-        // pruneSyncClaims: must NOT delete live-PID or corrupt claims within 30s CLAIM_STALE_MS even on archived threads
+        // 1. Archived thread thr-002 has an in-flight live-PID claim (< 30s) AND an unowned/corrupt-PID claim (< 30s) AND stale (> 30s) claim
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-002:step:1'],
+          threadId: 'thr-002',
+          stepIndex: 1,
+          ownerPid: liveChild.pid,
+          claimToken: 'tok-arch-live',
+          nowMs: recent3sMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-002:hash:deadbeef'],
+          threadId: 'thr-002',
+          bodyHash: 'deadbeef',
+          ownerPid: 0,
+          claimToken: 'tok-arch-corrupt',
+          nowMs: recent3sMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-002:step:2'],
+          threadId: 'thr-002',
+          stepIndex: 2,
+          ownerPid: deadChildPid,
+          claimToken: 'tok-arch-dead',
+          nowMs: recent3sMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-002:step:3'],
+          threadId: 'thr-002',
+          stepIndex: 3,
+          ownerPid: liveChild.pid,
+          claimToken: 'tok-arch-stale',
+          nowMs: expired35sMs,
+          ttlMs: 30_000,
+        });
+
+        // 2. Active thread thr-001 also has claims right before archiveThread() calls pruneSyncClaimsForThread()
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:step:10'],
+          threadId: 'thr-001',
+          stepIndex: 10,
+          ownerPid: liveChild.pid,
+          claimToken: 'tok-act-live',
+          nowMs: recent3sMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:hash:deadc0de'],
+          threadId: 'thr-001',
+          bodyHash: 'deadc0de',
+          ownerPid: 0,
+          claimToken: 'tok-act-corrupt',
+          nowMs: recent3sMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:step:11'],
+          threadId: 'thr-001',
+          stepIndex: 11,
+          ownerPid: process.pid,
+          claimToken: 'tok-act-self',
+          nowMs: recent3sMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:step:12'],
+          threadId: 'thr-001',
+          stepIndex: 12,
+          ownerPid: deadChildPid,
+          claimToken: 'tok-act-dead',
+          nowMs: recent3sMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:step:13'],
+          threadId: 'thr-001',
+          stepIndex: 13,
+          ownerPid: liveChild.pid,
+          claimToken: 'tok-act-stale',
+          nowMs: expired35sMs,
+          ttlMs: 30_000,
+        });
+
+        // pruneSyncClaims: must NOT delete live-PID or unknown-PID (0) claims within 30s TTL even on archived threads
         const p1 = store.pruneSyncClaims({ reg, maxAgeMs: 1000, nowMs: nowReal, force: true });
-        assert.equal(existsSync(archLiveClaim), true, 'must keep <30s live-PID claim on archived thread');
-        assert.equal(existsSync(archCorruptClaim), true, 'must keep <30s unparseable claim on archived thread');
-        assert.equal(existsSync(archDeadPidClaim), false, 'dead-PID claim can be reclaimed safely');
-        assert.equal(existsSync(archStaleClaim), false, '>30s archived claim must be pruned');
-        assert.equal(existsSync(actLiveClaim), true);
-        assert.equal(existsSync(actCorruptClaim), true);
-        assert.ok(p1.pruned >= 4); // archDead, archStale, actDead (>1000ms), actSelf (>1000ms), actStale
+        assert.equal(hasLockKey('thr-002', 'thr-002:step:1'), true, 'must keep <30s live-PID lock on archived thread');
+        assert.equal(hasLockKey('thr-002', 'thr-002:hash:deadbeef'), true, 'must keep <30s unknown-PID lock on archived thread');
+        assert.equal(hasLockKey('thr-002', 'thr-002:step:2'), false, 'dead-PID lock can be reclaimed safely');
+        assert.equal(hasLockKey('thr-002', 'thr-002:step:3'), false, '>30s archived lock must be pruned');
+        assert.equal(hasLockKey('thr-001', 'thr-001:step:10'), true);
+        assert.equal(hasLockKey('thr-001', 'thr-001:hash:deadc0de'), true);
+        assert.ok(p1.pruned >= 4);
 
-        // Re-create actDeadPidClaim & actSelfPidClaim (<30s) and archive thr-001 -> verify pruneSyncClaimsForThread behavior
-        const justNow = new Date(Date.now() - 1500);
-        writeFileSync(actSelfPidClaim, JSON.stringify({ pid: process.pid, at: justNow.toISOString() }), 'utf8');
-        utimesSync(actSelfPidClaim, justNow, justNow);
-        writeFileSync(actDeadPidClaim, JSON.stringify({ pid: deadChildPid, at: justNow.toISOString() }), 'utf8');
-        utimesSync(actDeadPidClaim, justNow, justNow);
-        writeFileSync(actLiveClaim, JSON.stringify({ pid: liveChild.pid, at: justNow.toISOString() }), 'utf8');
-        utimesSync(actLiveClaim, justNow, justNow);
-        writeFileSync(actCorruptClaim, 'not-json-claim', 'utf8');
-        utimesSync(actCorruptClaim, justNow, justNow);
+        // Re-create thr-001:step:12 & thr-001:step:11 (<30s) and archive thr-001 -> verify pruneSyncClaimsForThread behavior
+        const justNowMs = Date.now() - 1500;
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:step:11'],
+          threadId: 'thr-001',
+          stepIndex: 11,
+          ownerPid: process.pid,
+          claimToken: 'tok-act-self-2',
+          nowMs: justNowMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:step:12'],
+          threadId: 'thr-001',
+          stepIndex: 12,
+          ownerPid: deadChildPid,
+          claimToken: 'tok-act-dead-2',
+          nowMs: justNowMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:step:10'],
+          threadId: 'thr-001',
+          stepIndex: 10,
+          ownerPid: liveChild.pid,
+          claimToken: 'tok-act-live-2',
+          nowMs: justNowMs,
+          ttlMs: 30_000,
+        });
+        claimCompletionSyncLocksInDb(db, {
+          keys: ['thr-001:hash:deadc0de'],
+          threadId: 'thr-001',
+          bodyHash: 'deadc0de',
+          ownerPid: 0,
+          claimToken: 'tok-act-corrupt-2',
+          nowMs: justNowMs,
+          ttlMs: 30_000,
+        });
 
         const archRes = await store.archiveThread({
           threadId: 'thr-001',
@@ -1846,19 +2032,20 @@ test('Issue #19 thr-156 P1-3 regression: pruneSyncClaims & pruneSyncClaimsForThr
           coordinatorId: 'conv-coord-19',
         });
         assert.equal(archRes.ok, true);
-        assert.equal(existsSync(actLiveClaim), true, 'archiveThread must not delete <30s live-PID claim');
-        assert.equal(existsSync(actCorruptClaim), true, 'archiveThread must not delete <30s unparseable claim');
-        assert.equal(existsSync(actSelfPidClaim), false, 'same-process claim is cleaned on archiveThread');
-        assert.equal(existsSync(actDeadPidClaim), false, 'dead-PID claim is cleaned on archiveThread');
+        assert.equal(hasLockKey('thr-001', 'thr-001:step:10'), true, 'archiveThread must not delete <30s live-PID lock');
+        assert.equal(hasLockKey('thr-001', 'thr-001:hash:deadc0de'), true, 'archiveThread must not delete <30s unknown-PID lock');
+        assert.equal(hasLockKey('thr-001', 'thr-001:step:11'), false, 'same-process lock is cleaned on archiveThread');
+        assert.equal(hasLockKey('thr-001', 'thr-001:step:12'), false, 'dead-PID lock is cleaned on archiveThread');
 
-        // Once > 30s (35s later) passes, periodic pruneSyncClaims cleans previously protected claims
+        // Once > 30s (35s later) passes, periodic pruneSyncClaims cleans previously protected locks
         const laterMs = Date.now() + 35_000;
         const p2 = store.pruneSyncClaims({ nowMs: laterMs, force: true });
         assert.ok(p2.pruned >= 4);
-        assert.equal(existsSync(archLiveClaim), false);
-        assert.equal(existsSync(archCorruptClaim), false);
-        assert.equal(existsSync(actLiveClaim), false);
-        assert.equal(existsSync(actCorruptClaim), false);
+        assert.equal(hasLockKey('thr-002', 'thr-002:step:1'), false);
+        assert.equal(hasLockKey('thr-002', 'thr-002:hash:deadbeef'), false);
+        assert.equal(hasLockKey('thr-001', 'thr-001:step:10'), false);
+        assert.equal(hasLockKey('thr-001', 'thr-001:hash:deadc0de'), false);
+        assert.equal(existsSync(claimsDir), false, 'Stage 2 must not create sync-claims directory on disk');
       },
     );
   } finally {

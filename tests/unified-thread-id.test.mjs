@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import { openStoreDb, queryCompletionSyncLocksByThread } from '../lib/db.mjs';
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   addDecision,
@@ -440,11 +441,14 @@ test('Issue #12 (dec-034): Two brand-new projects + non-Git project each start a
   assert.equal(syncB.localId, 'thr-001');
   assert.equal(syncB.coordinatorId, 'coord-beta');
 
-  // Inspect claim files: two distinct scope-hashed claim files, zero collision
+  // Inspect SQLite in_flight_locks sync_claim rows: two distinct scope-hashed locks, zero .claim files on disk
   const claimsDir = join(stateDir, 'sync-claims');
-  const claimFiles = readdirSync(claimsDir);
-  assert.ok(claimFiles.some((f) => f.startsWith(`${a1.threadId}-step-3`)));
-  assert.ok(claimFiles.some((f) => f.startsWith(`${b1.threadId}-step-3`)));
+  assert.equal(existsSync(claimsDir), false, 'Stage 2 must not write disk sync-claims files');
+  const dbLocks = openStoreDb();
+  const locksA = queryCompletionSyncLocksByThread(dbLocks, a1.threadId);
+  const locksB = queryCompletionSyncLocksByThread(dbLocks, b1.threadId);
+  assert.ok(locksA.some((r) => r.lock_key === `${a1.threadId}:step:3` && r.state === 'synced'));
+  assert.ok(locksB.some((r) => r.lock_key === `${b1.threadId}:step:3` && r.state === 'synced'));
 
   // Inspect sent agentapi payloads: unified thr-001, zero middle dots, zero internal pt-... leakage
   const rawSends = readFileSync(sendLog, 'utf8')

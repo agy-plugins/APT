@@ -17,6 +17,11 @@ import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import {
+  claimCompletionSyncLocksInDb,
+  openStoreDb,
+  queryCompletionSyncLocksByThread,
+} from '../lib/db.mjs';
 import { createConversation, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   addDecision,
@@ -267,15 +272,6 @@ test('P0-1 & core rebind: migrates active threads, uses independent baseline ONL
     { step_index: 2, type: 'PLANNER_RESPONSE', content: '### 线程总结\n已有活跃 claim 锁的线程。' },
   ]);
 
-  // Create active .claim file for thr-006
-  const claimsDir = join(stateDir, 'sync-claims');
-  mkdirSync(claimsDir, { recursive: true });
-  writeFileSync(
-    join(claimsDir, 'thr-006-step-2.claim'),
-    JSON.stringify({ pid: process.pid, at: new Date().toISOString() }),
-    'utf8',
-  );
-
   const reg = loadRegistry();
   reg.coordinators[keyA] = {
     key: keyA,
@@ -389,6 +385,18 @@ test('P0-1 & core rebind: migrates active threads, uses independent baseline ONL
     updatedAt: recentIso,
   };
   saveRegistry(reg);
+
+  // Seed active SQLite sync_claim lock for thr-006 in in_flight_locks
+  const claimSeedRes = claimCompletionSyncLocksInDb(openStoreDb(), {
+    keys: ['thr-006:step:2'],
+    threadId: 'thr-006',
+    stepIndex: 2,
+    ownerPid: process.pid,
+    claimToken: 'tok-rebind-thr006',
+    nowMs: Date.now(),
+    ttlMs: 30_000,
+  });
+  assert.equal(claimSeedRes.claimed, true);
 
   const decA = addDecision({
     workspacePath: repoA,
@@ -842,16 +850,20 @@ test('P0-1 & P1-1 syncCompletionToCoordinator: suppresses stale baseline, delive
   assert.equal(midDeliveryRes.deliveredCoordinatorId, 'conv-sync-coord-new');
   assert.equal(midDeliveryRes.coordinatorId, 'conv-sync-coord-v3');
 
-  // Delivery markers MUST NOT be written and .claim files MUST be released!
+  // Delivery markers MUST NOT be written and SQLite sync_claim locks MUST be released (zero .claim files)!
   const afterMid = loadRegistry();
   assert.equal(afterMid.threads['thr-044'].lastSyncedStepIndex, undefined);
   assert.equal(afterMid.threads['thr-044'].notifiedCoordinatorAt || '', '');
   assert.equal(afterMid.threads['thr-044'].pushedToCoordinatorAt || '', '');
+  const activeSqlLocks = queryCompletionSyncLocksByThread(openStoreDb(), 'thr-044').filter(
+    (r) => r.state === 'active',
+  );
+  assert.deepEqual(activeSqlLocks, [], 'SQLite sync_claim locks must be released after mid-delivery rebind');
   const claimsDir = join(stateDir, 'sync-claims');
   const remainingThr044Claims = existsSync(claimsDir)
     ? readdirSync(claimsDir).filter((f) => f.startsWith('thr-044-'))
     : [];
-  assert.deepEqual(remainingThr044Claims, [], 'claims must be released after mid-delivery rebind');
+  assert.deepEqual(remainingThr044Claims, [], 'Stage 2 must not leave .claim files on disk');
 
   // Retry immediately delivers cleanly to conv-sync-coord-v3 and persists markers
   rmSync(triggerFile, { force: true });

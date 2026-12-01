@@ -13,6 +13,7 @@ import {
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { openStoreDb, queryCompletionSyncLocksByThread } from '../lib/db.mjs';
 import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -863,10 +864,13 @@ test('P1-4: rebindCoordinator baselines historical idle Codex threads to prevent
   const claimsDir = join(stateDir, 'sync-claims');
   await waitFor(() => {
     const th = loadRegistry().threads[dispatched.threadId];
-    const hasClaim =
+    const hasActiveSqlClaim = queryCompletionSyncLocksByThread(openStoreDb(), dispatched.threadId).some(
+      (r) => r.state === 'active',
+    );
+    const hasDiskClaim =
       existsSync(claimsDir) &&
       readdirSync(claimsDir).some((n) => n.startsWith(`${dispatched.threadId}-`) && n.endsWith('.claim'));
-    return th?.codex?.exitedAt && th.runState === 'RUN_STATE_IDLE' && !hasClaim ? th : null;
+    return th?.codex?.exitedAt && th.runState === 'RUN_STATE_IDLE' && !hasActiveSqlClaim && !hasDiskClaim ? th : null;
   }, { label: 'initial turn exited idle and released failed delivery claim' });
 
   // Backdate thread completion beyond STALE_IDLE_REBIND_GRACE_MS (300s > 120s)
