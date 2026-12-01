@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.1.0-38BDF8?style=flat-square" alt="Version v2.1.0" />
+    <img src="https://img.shields.io/badge/version-v2.1.1-38BDF8?style=flat-square" alt="Version v2.1.1" />
     <img src="https://img.shields.io/badge/dependencies-零依赖%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依赖" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -32,7 +32,7 @@
 | 📥 **待决策一键收口** | 完工自动汇总置顶，支持快捷按钮、自定义指令直接回复与本地同步极速读取（`#38`）。 |
 | 👀 **内联预览与实时步骤（`#40`）** | 侧栏 1:1 预览并精准解锁子线程 `update_steps` 清单，支持 `/` 技能补全、折叠工作线程区与大归档分批加载。 |
 | 🧠 **分层共享记忆** | 多工程独立 `thr-NNN` 隔离，薄索引配按需专题知识库，支持 `legacy` 一键 AI 智能拆分。 |
-| 🔄 **迁移、守卫与双语更新** | v1.x 跨进程原子无损迁移、双装冲突守卫、首屏超时恢复卡（`#38`）、漂移重载与 1:1 双语 GitHub Release 日志更新器。 |
+| 🔄 **迁移、守卫与双语更新** | v1.x 跨进程无损迁移、双装冲突守卫、首屏超时恢复（`#38`）、跨进程 MCP 漂移与热重启待重载持久化（`#41`）及 1:1 中英更新日志。 |
 
 ## 核心工作流
 
@@ -97,7 +97,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 - **Fail-Closed 隔离、后台看门狗与 `update_steps` 解锁（`#40`）**：基于实时 `GetConversation` 元数据与 Git 主仓库根执行跨项目隔离（`get_thread_detail` / `send_thread_message` / `archive_thread` 默认强制校验作用域，除非显式传 `scope: "*"`；项目内 `thr-NNN` 与兼容旧 `#N` 检索均严格限定于当前项目）。内置按项目独立运行的非阻塞后台看门狗（`lib/watchdog.mjs`），巡检长时卡滞、异步 `run_command` 任务与状态失配并支持静默、冷却与原子认领去重；`dispatch_thread` 与后续续跑经 `SendUserCascadeMessage` 携带 `customAgentSpec`（`AGENT_SURFACE_CLI`）及具体 `plannerConfig` 硬护栏（遇字段拒绝自动 fail-open 重试），为 Worker 线程精准解锁 `update_steps` 实时进度清单且对 Coordinator 零污染。
 - **三档默认模型、斜杠技能、时长遥测与前端性能（`#36`）**：两级模型家族 + 思考档位悬浮选择器支持线程中途切模型，明确展示「下一条消息生效」草稿态横幅与一键还原，配合 `Extra High` 全链路归一化、三档独立默认模型（Worktree / 只读 / Review）与原生 **`inherit`（跟随总控）**；内联预览支持 `/` 斜杠指令与 Skill 补全（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 触发块注入及主窗口专属命令接力横幅）；零额外 RPC 展示 Token 总量、压缩线进度、压缩次数以及多轮累计/运行中实时递增/归档冻结时长统计。Swarm 风格看板采用 `--pt-*` 独立令牌、结构化状态摘要与卡片元信息徽章、`ReadProject` 真实项目名、防折叠裁剪的 `.chat-stream` / `.trace-box` 布局、工作线程区可折叠开关（`localStorage` 持久化且保持 `#o2-overview-top` 实时活跃）、大归档 40 条/批增量分页与 `data-rel-ts` 原地相对时间刷新、1:1 内联 **`Preview`** 抽屉（支持实时停止取消）与 **`Open ↗`** 弹出，界面自动跟随 `English / 简体中文 / 繁體中文`。
 - **独立 Codex CLI 引擎、统一设置与外部软归档（`#27`、`#30`-`#32`、`#34`、`#36`）**：脱离 Antigravity LS 在隔离 Git Worktree（或只读/审查作用域）调度 `codex exec` / `codex exec resume`，在 Windows 下静态解包 npm `codex.js` shim 直连原生 `codex.exe` 并优选真 CUI `node.exe` 消除黑框闪烁；`lib/engines/codex-external-sessions.mjs`（`#32`）按当前工程主仓及 Worktree 作用域安全发现并只读预览未托管的外部 `~/.codex/sessions` 会话与可复制 `codex resume` 指令，而 `lib/engines/codex-external-archives.mjs`（`#36`）将本地可逆软归档持久化至 `<stateDir>/external-codex-archives.json`（带锁与按项目隔离，零修改 `~/.codex/` 原生文件与数据库），配合鉴权后 `stamp` 增量短路及批量归档/恢复交互。设置页顶部统一配置 `worktree` / `readonly` / `review` 的 `[引擎] + [模型] + [档位]`，配合三层离线目录兜底、`worktree_removed` 隔离、`danger-full-access` 风险确认及白名单 `@openai/codex` 一键安装（`POST /api/codex_install`）。
-- **防卡重连降级、读快路径、可观测性与双语更新器（`#38`）**：精简高频 `/api/state` 载荷并设定 7 秒时间预算降级快照与首屏 `getWorkspaceUris` 超时恢复卡（**`Retry Now`**），MCP `manage_decisions(list)` 走本地同步读快路径（零 LS RPC 与零 Git 子进程开销），`sidecar.log` 记录慢请求与进程异常诊断日志；Transcript 与 Codex 事件缓存设 48 MB / 256 与 16 MB / 128 双上限；双渠道 **`stable`** / **`dev`** 安全 `--ff-only` 升级与 `lib/updater.mjs` 1:1 中英双语 GitHub Release 日志展示（含 SemVer 下界校验与 `git_commit_fallback`），配合覆盖 `30` 个核心文件的 `lib/version-drift.mjs` 监控与 `<meta name="pt-client-boot">` 双向漂移检测同步提示重载。
+- **防卡重连降级、读快路径、可观测性与双语更新器（`#38`）**：精简高频 `/api/state` 载荷并设定 7 秒时间预算降级快照与首屏 `getWorkspaceUris` 超时恢复卡（**`Retry Now`**），MCP `manage_decisions(list)` 走本地同步读快路径（零 LS RPC 与零 Git 子进程开销），`sidecar.log` 记录慢请求与进程异常诊断日志；Transcript 与 Codex 事件缓存设 48 MB / 256 与 16 MB / 128 双上限；双渠道 **`stable`** / **`dev`** 安全 `--ff-only` 升级与 `lib/updater.mjs` 1:1 中英双语 GitHub Release 日志展示（含 SemVer 下界校验与 `git_commit_fallback`），配合覆盖 `30` 个核心文件的 `lib/version-drift.mjs` 监控、`<meta name="pt-client-boot">` 双向漂移检测，以及 `v2.1.1`（`#41`）跨进程 MCP 运行快照（`runtime/mcp-<pid>.json`）与 Sidecar 热重启持久化 `pending-reload.json` 待重载提醒。
 
 </details>
 
@@ -151,7 +151,7 @@ apt/
 │   ├── tasks.mjs                           # 工程隔离总控任务列表（tsk-NNN）、线程关联与释放态墓碑合并
 │   ├── transcript.mjs                      # 会话日志解析、48MB LRU 缓存、异步任务与运行时长遥测
 │   ├── updater.mjs                         # 双渠道插件版本检查与安全快进本地更新器
-│   ├── version-drift.mjs                   # 30 文件启动指纹与版本漂移重载检测器
+│   ├── version-drift.mjs                   # 30 文件启动指纹、跨进程 MCP 漂移与热重启待重载检测器
 │   └── watchdog.mjs                        # 按项目独立非阻塞后台看门狗巡检与卡滞恢复
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 视图配置（APT）
