@@ -446,6 +446,7 @@ function loadSlashUiVm() {
     'composer-host-cmd-banner',
     'pt-slash-menu',
     'chat-input',
+    'chat-stream',
     'btn-send',
     'live-bar',
   ]) {
@@ -542,11 +543,13 @@ function loadSlashUiVm() {
     let activeSlashSkill = null;
     let pendingHostCmdPrompt = null;
     const elChatInput = document.getElementById('chat-input');
+    const elChatStream = document.getElementById('chat-stream');
     const elSendBtn = document.getElementById('btn-send');
     const elLiveBar = document.getElementById('live-bar');
     const elSlashMenu = document.getElementById('pt-slash-menu');
     const elComposerSkillBar = document.getElementById('composer-skill-bar');
     const elComposerHostCmdBanner = document.getElementById('composer-host-cmd-banner');
+    let lastThreadStamp = '';
     const supportsSlashCommands = () => serverCapabilities.has('slash_commands');
     const isCodexThread = () => false;
     const closeModelMenu = () => {};
@@ -561,7 +564,9 @@ function loadSlashUiVm() {
     const copyText = async () => {};
     const popoutToMainCanvas = () => {};
     const flashToast = () => {};
-    const sendChatFollowUp = async () => {};
+    const clearToast = () => {};
+    const postApi = async () => ({ ok: true, action: 'send', serverInfo: { apiRevision: 20 } });
+    const refreshOpenThread = async () => {};
     const handleComposerPrimaryAction = () => {};
     const elNewBtn = { addEventListener: () => {} };
     const elBtnModeWorktree = null;
@@ -571,6 +576,7 @@ function loadSlashUiVm() {
     const elBtnEngineCodex = null;
 
     ${extractFn('renderThreadHeader')}
+    ${extractFn('sendChatFollowUp')}
     ${appJs.slice(slashFnsStart, slashFnsEnd)}
     ${appJs.slice(compMetaBindStart, compMetaBindEnd)}
     ${appJs.slice(docMoveBindStart, docClickEnd)}
@@ -582,6 +588,9 @@ function loadSlashUiVm() {
       renderSlashMenu,
       moveSlashMenuSelection,
       closeSlashMenu,
+      sendChatFollowUp,
+      setOpenThread: (th) => { openThreadObj = th; openThreadId = th?.threadId || ''; },
+      setCapabilities: (caps) => { serverCapabilities = new Set(caps); },
       resetPointerPos: () => { slashMenuPointerPos = null; },
       setCatalogSkills: (skills, hostCommands = slashCatalogState.hostCommands) => {
         slashCatalogState = {
@@ -599,6 +608,7 @@ function loadSlashUiVm() {
         slashMenuKbNav,
         slashMenuPointerPos,
         activeSlashSkill,
+        pendingHostCmdPrompt,
         filteredCount: slashMenuFilteredItems.length,
       }),
     };
@@ -660,6 +670,8 @@ test('Slash menu in-place selection updates reuse identical DOM option nodes wit
   assert.equal(api.getState().slashMenuOpen, true);
   assert.equal(slashMenu.hidden, false);
   assert.equal(slashMenu.classList.contains('is-entering'), true, 'Initial closed -> open sets .is-entering');
+  assert.equal(chatInput.getAttribute('aria-controls'), 'pt-slash-menu');
+  assert.equal(chatInput.getAttribute('aria-expanded'), 'true');
 
   const cardRef = slashMenu.querySelector('.pt-slash-menu-card');
   const listRef = slashMenu.querySelector('.pt-slash-list');
@@ -720,11 +732,13 @@ test('Slash menu in-place selection updates reuse identical DOM option nodes wit
   assert.strictEqual(slashMenu.querySelectorAll('.pt-slash-opt')[3], opt3);
 });
 
-test('Keyboard navigation suppresses synthetic mouseenter/mousemove focus stealing until real pointer displacement occurs', () => {
+test('Keyboard navigation and initial open suppress synthetic mouseenter/mousemove focus stealing until real pointer displacement occurs', () => {
   const { dom, api } = loadSlashUiVm();
   const chatInput = dom.getEl('chat-input');
   const slashMenu = dom.getEl('pt-slash-menu');
 
+  // Cursor was parked at (140, 210) BEFORE opening / menu
+  dom.dispatchDomEvent(chatInput, 'mousemove', { clientX: 140, clientY: 210 });
   chatInput.value = '/';
   chatInput.setSelectionRange(1, 1);
   dom.dispatchDomEvent(chatInput, 'input');
@@ -732,39 +746,68 @@ test('Keyboard navigation suppresses synthetic mouseenter/mousemove focus steali
   const listRef = slashMenu.querySelector('.pt-slash-list');
   const opts = slashMenu.querySelectorAll('.pt-slash-opt');
 
-  // 1. User hovers option 0 at (100, 100)
-  dom.dispatchDomEvent(opts[0], 'mousemove', { clientX: 100, clientY: 100 });
+  // 1a. Initial open (!wasOpen) MUST enable is-kb-nav so stationary cursor over option 2 cannot steal index 0
+  assert.equal(api.getState().slashMenuActiveIndex, 0);
+  assert.equal(api.getState().slashMenuKbNav, true);
+  assert.equal(slashMenu.classList.contains('is-kb-nav'), true);
+  dom.dispatchDomEvent(opts[2], 'mouseenter', {}, { bubbles: false });
+  dom.dispatchDomEvent(opts[2], 'mouseover', { clientX: 140, clientY: 210 });
+  dom.dispatchDomEvent(opts[2], 'mousemove', { clientX: 140, clientY: 210 });
+  assert.equal(api.getState().slashMenuActiveIndex, 0, 'Initial open stationary synthetic hover must not steal index 0');
+  assert.equal(slashMenu.classList.contains('is-kb-nav'), true);
+
+  // 1b. Startup null-pointer initial open also suppresses first synthetic hover within 120ms guard window
+  api.closeSlashMenu();
+  api.resetPointerPos();
+  chatInput.value = '/';
+  chatInput.setSelectionRange(1, 1);
+  dom.dispatchDomEvent(chatInput, 'input');
+  const optsNull = slashMenu.querySelectorAll('.pt-slash-opt');
+  dom.dispatchDomEvent(optsNull[2], 'mouseenter', {}, { bubbles: false });
+  dom.dispatchDomEvent(optsNull[2], 'mousemove', { clientX: 130, clientY: 195 });
+  assert.equal(api.getState().slashMenuActiveIndex, 0, 'Null-pointer initial open synthetic mousemove must only seed pointerPos');
+  assert.equal(slashMenu.classList.contains('is-kb-nav'), true);
+
+  // 1c. Real pointer displacement after initial open immediately unlocks hover tracking
+  dom.dispatchDomEvent(optsNull[0], 'mousemove', { clientX: 100, clientY: 100 });
   assert.equal(api.getState().slashMenuActiveIndex, 0);
   assert.equal(api.getState().slashMenuKbNav, false);
+  assert.equal(slashMenu.classList.contains('is-kb-nav'), false);
+  dom.dispatchDomEvent(optsNull[2], 'mousemove', { clientX: 100, clientY: 180 });
+  assert.equal(api.getState().slashMenuActiveIndex, 2);
+  assert.equal(api.getState().slashMenuKbNav, false);
 
-  // 2. Keyboard ArrowDown moves to option 1 (simulate scrollIntoView scrolling listRef under stationary cursor)
-  listRef._scrollOnIntoView = true;
+  // 2. Keyboard ArrowDown moves from index 2 to 3 (simulate scrollIntoView scrolling listRef under stationary cursor)
+  const listRef2 = slashMenu.querySelector('.pt-slash-list');
+  listRef2._scrollOnIntoView = true;
   dom.dispatchDomEvent(chatInput, 'keydown', { key: 'ArrowDown' });
-  assert.equal(api.getState().slashMenuActiveIndex, 1);
+  assert.equal(api.getState().slashMenuActiveIndex, 3);
   assert.equal(api.getState().slashMenuKbNav, true);
   assert.equal(slashMenu.classList.contains('is-kb-nav'), true);
 
-  // 3. Synthetic mouseenter / mouseover / zero-delta mousemove on option 0 must NOT steal focus
-  dom.dispatchDomEvent(opts[0], 'mouseenter', {}, { bubbles: false });
-  dom.dispatchDomEvent(opts[0], 'mouseover', { clientX: 100, clientY: 100 });
-  dom.dispatchDomEvent(opts[0], 'mousemove', { clientX: 100, clientY: 100 });
-  dom.dispatchDomEvent(opts[0], 'mousemove', {});
-  assert.equal(api.getState().slashMenuActiveIndex, 1, 'Synthetic stationary hover must not steal keyboard selection');
+  // 3. Synthetic mouseenter / mouseover / zero-delta mousemove on option 2 must NOT steal focus
+  dom.dispatchDomEvent(optsNull[2], 'mouseenter', {}, { bubbles: false });
+  dom.dispatchDomEvent(optsNull[2], 'mouseover', { clientX: 100, clientY: 180 });
+  dom.dispatchDomEvent(optsNull[2], 'mousemove', { clientX: 100, clientY: 180 });
+  dom.dispatchDomEvent(optsNull[2], 'mousemove', {});
+  assert.equal(api.getState().slashMenuActiveIndex, 3, 'Synthetic stationary hover must not steal keyboard selection');
   assert.equal(slashMenu.classList.contains('is-kb-nav'), true);
 
   // 4. Even when pointer position starts null before keyboard scroll, immediate scroll-induced mousemove only seeds pointer pos
   api.resetPointerPos();
   dom.dispatchDomEvent(chatInput, 'keydown', { key: 'ArrowDown' });
-  assert.equal(api.getState().slashMenuActiveIndex, 2);
-  dom.dispatchDomEvent(opts[0], 'mousemove', { clientX: 105, clientY: 115 });
-  assert.equal(api.getState().slashMenuActiveIndex, 2, 'First scroll-induced mousemove when pointerPos was null must not steal focus');
+  assert.equal(api.getState().slashMenuActiveIndex, 4);
+  dom.dispatchDomEvent(optsNull[0], 'mousemove', { clientX: 105, clientY: 115 });
+  assert.equal(api.getState().slashMenuActiveIndex, 4, 'First scroll-induced mousemove when pointerPos was null must not steal focus');
   assert.equal(slashMenu.classList.contains('is-kb-nav'), true);
 
   // 5. Real pointer movement (coordinate displacement) restores hover tracking cleanly
-  dom.dispatchDomEvent(opts[4], 'mousemove', { clientX: 125, clientY: 260 });
+  dom.dispatchDomEvent(optsNull[1], 'mousemove', { clientX: 125, clientY: 145 });
   assert.equal(api.getState().slashMenuKbNav, false);
   assert.equal(slashMenu.classList.contains('is-kb-nav'), false);
-  assert.equal(api.getState().slashMenuActiveIndex, 4);
+  assert.equal(api.getState().slashMenuActiveIndex, 1);
+
+  api.closeSlashMenu();
 });
 
 test('Query filtering updates .pt-slash-list in place (card preserved, no entrance replay), polling does not interfere, and mousedown preventDefault prevents focus loss', () => {
@@ -853,12 +896,14 @@ test('Query filtering updates .pt-slash-list in place (card preserved, no entran
   const mdScrollbarEvt = dom.dispatchDomEvent(listRef, 'mousedown', { button: 0, offsetX: 224 });
   assert.equal(mdScrollbarEvt.defaultPrevented, false, 'mousedown on vertical scrollbar gutter must allow dragging');
 
-  // Clicking option selects it, closes menu, clears aria-activedescendant, and reopening plays entrance once
+  // Clicking option selects it, closes menu, clears aria-activedescendant, sets aria-expanded="false", and reopening plays entrance once
   dom.dispatchDomEvent(optSkill1Ref, 'click');
   assert.equal(api.getState().slashMenuOpen, false);
   assert.equal(slashMenu.hidden, true);
   assert.equal(slashMenu.classList.contains('is-entering'), false);
   assert.equal(chatInput.getAttribute('aria-activedescendant'), null);
+  assert.equal(chatInput.getAttribute('aria-expanded'), 'false');
+  assert.equal(chatInput.getAttribute('aria-controls'), 'pt-slash-menu');
   assert.equal(api.getState().activeSlashSkill?.name, 'commit-msg');
 
   chatInput.value = '/';
@@ -866,4 +911,72 @@ test('Query filtering updates .pt-slash-list in place (card preserved, no entran
   dom.dispatchDomEvent(chatInput, 'input');
   assert.equal(slashMenu.hidden, false);
   assert.equal(slashMenu.classList.contains('is-entering'), true, 'Re-opening from closed state restores .is-entering once');
+  assert.equal(chatInput.getAttribute('aria-expanded'), 'true');
+  api.closeSlashMenu();
+});
+
+test('prefers-reduced-motion .is-entering 180ms timeout fallback, renderSlashMenu early-exit cleanup, and sendChatFollowUp header button sync', async () => {
+  const { dom, api } = loadSlashUiVm();
+  const chatInput = dom.getEl('chat-input');
+  const slashMenu = dom.getEl('pt-slash-menu');
+  const compMeta = dom.getEl('composer-meta');
+
+  // 1. Reduced-motion fallback: without animationend, ~180ms timer clears .is-entering automatically
+  chatInput.value = '/';
+  chatInput.setSelectionRange(1, 1);
+  dom.dispatchDomEvent(chatInput, 'input');
+  assert.equal(slashMenu.classList.contains('is-entering'), true);
+  assert.equal(compMeta.querySelector('#btn-comp-slash').classList.contains('open'), true);
+  assert.equal(compMeta.querySelector('#btn-comp-slash').getAttribute('aria-expanded'), 'true');
+
+  await new Promise((r) => setTimeout(r, 230));
+  assert.equal(slashMenu.classList.contains('is-entering'), false, '180ms fallback must clear .is-entering without animationend');
+  assert.equal(slashMenu.hidden, false);
+
+  // 2. renderSlashMenu early-exit (e.g. thread becomes archived) clears kb-nav, entering, and ARIA state
+  api.setOpenThread({
+    threadId: 'pt-ui-thr-001',
+    localId: 'thr-001',
+    conversationId: 'conv-ui-1',
+    runState: 'RUN_STATE_IDLE',
+    archived: true,
+  });
+  api.renderSlashMenu();
+  assert.equal(slashMenu.hidden, true);
+  assert.equal(api.getState().slashMenuKbNav, false);
+  assert.equal(slashMenu.classList.contains('is-kb-nav'), false);
+  assert.equal(slashMenu.classList.contains('is-entering'), false);
+  assert.equal(chatInput.getAttribute('aria-controls'), 'pt-slash-menu');
+  assert.equal(chatInput.getAttribute('aria-expanded'), 'false');
+  assert.equal(chatInput.getAttribute('aria-activedescendant'), null);
+
+  // 3. sendChatFollowUp early-return (e.g. host command banner interception) closes slash menu AND restores #btn-comp-slash
+  api.closeSlashMenu({ restoreHeader: false });
+  api.setOpenThread({
+    threadId: 'pt-ui-thr-001',
+    localId: 'thr-001',
+    conversationId: 'conv-ui-1',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  });
+  api.renderThreadHeader({
+    threadId: 'pt-ui-thr-001',
+    localId: 'thr-001',
+    conversationId: 'conv-ui-1',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  });
+  chatInput.value = '/compact';
+  chatInput.setSelectionRange(8, 8);
+  dom.dispatchDomEvent(chatInput, 'input');
+  assert.equal(api.getState().slashMenuOpen, true);
+  assert.equal(compMeta.querySelector('#btn-comp-slash').classList.contains('open'), true);
+  assert.equal(compMeta.querySelector('#btn-comp-slash').getAttribute('aria-expanded'), 'true');
+
+  await api.sendChatFollowUp();
+  assert.equal(api.getState().slashMenuOpen, false);
+  assert.equal(api.getState().pendingHostCmdPrompt?.name, 'compact');
+  assert.equal(compMeta.querySelector('#btn-comp-slash').classList.contains('open'), false, 'sendChatFollowUp early return must clear .open on #btn-comp-slash');
+  assert.equal(compMeta.querySelector('#btn-comp-slash').getAttribute('aria-expanded'), 'false');
+  assert.equal(chatInput.getAttribute('aria-expanded'), 'false');
 });

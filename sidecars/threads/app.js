@@ -19503,7 +19503,7 @@
     if (!text) return;
     const t = L();
     const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
-    if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: false });
+    if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: true });
 
     const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
     const isRunningNow = Boolean(
@@ -19785,6 +19785,14 @@
   let slashMenuPointerPos = null;
   let slashMenuSuppressNullMoveUntil = 0;
   let slashMenuLastAutoScrollAt = 0;
+  let slashMenuEnterTimer = null;
+
+  function clearSlashMenuEnterTimer() {
+    if (slashMenuEnterTimer !== null) {
+      clearTimeout(slashMenuEnterTimer);
+      slashMenuEnterTimer = null;
+    }
+  }
 
   function setSlashMenuKbNav(enabled) {
     slashMenuKbNav = Boolean(enabled);
@@ -20095,6 +20103,7 @@
   }
 
   function closeSlashMenu({ keepFocus = false, restoreHeader = true } = {}) {
+    clearSlashMenuEnterTimer();
     if (!slashMenuOpen && (!elSlashMenu || elSlashMenu.hidden)) return;
     slashMenuOpen = false;
     slashMenuQuery = '';
@@ -20113,8 +20122,14 @@
         delete elSlashMenu.dataset.listRenderKey;
       }
     }
-    if (elChatInput && typeof elChatInput.removeAttribute === 'function') {
-      elChatInput.removeAttribute('aria-activedescendant');
+    if (elChatInput) {
+      if (typeof elChatInput.setAttribute === 'function') {
+        elChatInput.setAttribute('aria-controls', 'pt-slash-menu');
+        elChatInput.setAttribute('aria-expanded', 'false');
+      }
+      if (typeof elChatInput.removeAttribute === 'function') {
+        elChatInput.removeAttribute('aria-activedescendant');
+      }
     }
     if (restoreHeader && openThreadObj && typeof renderThreadHeader === 'function') {
       renderThreadHeader(openThreadObj);
@@ -20186,8 +20201,27 @@
   function renderSlashMenu(options = {}) {
     if (!elSlashMenu) return;
     const shouldScroll = options?.scrollIntoView !== false;
+    const syncChatInputAria = (expanded, activeOptId = '') => {
+      if (typeof elChatInput === 'undefined' || !elChatInput) return;
+      if (typeof elChatInput.setAttribute === 'function') {
+        elChatInput.setAttribute('aria-controls', 'pt-slash-menu');
+        elChatInput.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        if (expanded && activeOptId) {
+          elChatInput.setAttribute('aria-activedescendant', activeOptId);
+        }
+      }
+      if ((!expanded || !activeOptId) && typeof elChatInput.removeAttribute === 'function') {
+        elChatInput.removeAttribute('aria-activedescendant');
+      }
+    };
     if (!slashMenuOpen || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) {
       elSlashMenu.hidden = true;
+      if (typeof clearSlashMenuEnterTimer === 'function') {
+        clearSlashMenuEnterTimer();
+      }
+      if (typeof setSlashMenuKbNav === 'function') {
+        setSlashMenuKbNav(false);
+      }
       if (elSlashMenu.classList && typeof elSlashMenu.classList.remove === 'function') {
         elSlashMenu.classList.remove('is-entering', 'is-kb-nav');
       }
@@ -20195,9 +20229,7 @@
         delete elSlashMenu.dataset.renderKey;
         delete elSlashMenu.dataset.listRenderKey;
       }
-      if (typeof elChatInput !== 'undefined' && elChatInput && typeof elChatInput.removeAttribute === 'function') {
-        elChatInput.removeAttribute('aria-activedescendant');
-      }
+      syncChatInputAria(false);
       return;
     }
     const t = L();
@@ -20320,13 +20352,7 @@
           activeOptId = opt.id;
         }
       }
-      if (typeof elChatInput !== 'undefined' && elChatInput) {
-        if (activeOptId && typeof elChatInput.setAttribute === 'function') {
-          elChatInput.setAttribute('aria-activedescendant', activeOptId);
-        } else if (!activeOptId && typeof elChatInput.removeAttribute === 'function') {
-          elChatInput.removeAttribute('aria-activedescendant');
-        }
-      }
+      syncChatInputAria(true, activeOptId);
       return true;
     };
 
@@ -20391,7 +20417,23 @@
     }
 
     if (wasHidden && elSlashMenu.classList && typeof elSlashMenu.classList.add === 'function') {
+      if (typeof clearSlashMenuEnterTimer === 'function') {
+        clearSlashMenuEnterTimer();
+      }
       elSlashMenu.classList.add('is-entering');
+      if (typeof slashMenuEnterTimer !== 'undefined' && typeof setTimeout === 'function') {
+        slashMenuEnterTimer = setTimeout(() => {
+          slashMenuEnterTimer = null;
+          elSlashMenu?.classList?.remove?.('is-entering');
+        }, 180);
+      }
+    }
+    if (
+      typeof slashMenuKbNav !== 'undefined' &&
+      slashMenuKbNav &&
+      typeof slashMenuSuppressNullMoveUntil !== 'undefined'
+    ) {
+      slashMenuSuppressNullMoveUntil = Math.max(slashMenuSuppressNullMoveUntil, Date.now() + 120);
     }
     if (existingListEl) {
       existingListEl.innerHTML = listHtml;
@@ -20484,9 +20526,11 @@
     slashMenuReplaceRange = { start: trigger.replaceStart, end: trigger.replaceEnd };
     if (queryChanged) {
       slashMenuActiveIndex = 0;
-      if (wasOpen) {
-        setSlashMenuKbNav(true);
-      }
+      setSlashMenuKbNav(true);
+      slashMenuSuppressNullMoveUntil = Math.max(
+        slashMenuSuppressNullMoveUntil,
+        Date.now() + 120,
+      );
     }
     if (!wasOpen) {
       renderThreadHeader(openThreadObj);
@@ -21925,6 +21969,7 @@
         e?.target?.classList?.contains?.('pt-slash-menu-card') ||
         e?.animationName === 'ptSlashMenuIn'
       ) {
+        clearSlashMenuEnterTimer();
         elSlashMenu.classList?.remove?.('is-entering');
       }
     });
