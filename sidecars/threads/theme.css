@@ -881,7 +881,22 @@ button.row-act.away:hover:not(:disabled) {
 .main {
   flex: 1;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 12px var(--pt-inline) 32px;
+}
+
+/* Disable Chromium scroll anchoring inside dynamic board subtrees (never affects #chat-stream) */
+.decisions-panel,
+.o2-overview-top,
+.o2-threads-list,
+.pt-ctask-groups,
+.pt-ctask-ungrouped,
+.ext-codex-section,
+#archived-list,
+#coord-tasks-arch-sec-body,
+#lib-wt-list,
+#mem-topics-list {
+  overflow-anchor: none;
 }
 
 /* ==================== SWARM-STYLE SECTION CARDS (.pt-card) ==================== */
@@ -8341,8 +8356,6 @@ button.row-act.act-legacy-split:disabled {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 112px;
   transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease);
 }
 .pt-ctask-card:hover {
