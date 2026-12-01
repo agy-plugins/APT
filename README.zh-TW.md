@@ -50,7 +50,7 @@ https://github.com/user-attachments/assets/2aebdcf9-6c44-4e5d-83f7-0d29c2e1d100
 
 ## 快速開始
 
-> 零外部依賴，直接基於 Antigravity 2.0 內建 Node.js ESM 執行，無需 `npm install`。
+> 零外部依賴——需 Node.js >= 22.13.0 以啟用原生 `node:sqlite` WAL（`apt.db`），鉤子指令碼（`run-hook.{sh,cmd}`）內建 `agy-node` 自動回退，無需 `npm install`。
 
 ```bash
 # macOS / Linux（穩定版 main 分支）
@@ -97,13 +97,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 核心機制與工程約定
 
 - **`v20` 協定、無損遷移與雙裝守衛（`#33`）**：由 `PreInvocation` / `PreToolUse` / `Stop` 鉤子守護；`lib/migration.mjs` 於 MCP / Sidecar / Hook 並發首啟下以原子鎖完成唯讀拷貝、符號連結拒跟、路徑重寫與全量驗證（配合 `loadRegistry()` 與 `codex-events.mjs` 執行期路徑兜底自癒）；`lib/install-guard.mjs` 精確區分單份正常安裝、原地升級（`legacy_dir_inplace` 零誤報）與雙裝衝突（`dual_install`），並透過 `POST /api/migration_notice_dismiss` 支援總控過渡卡片永久關閉。
-- **總控任務清單與分組看板（`#39`）**：提供依專案隔離的 `tsk-NNN` 任務管理（`lib/tasks.mjs` 與第 9 個 MCP 工具 `manage_tasks`），支援 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 及釋放態墓碑合併保護；Sidecar `API rev 21`（`27` 項 `SERVER_CAPABILITIES` 含 `coordinator_tasks` 與 `coordinator_task_archive_threads`）新增分組/平鋪看板檢視、派發抽屜 `taskId` 綁定、任務管理彈窗、封存關聯執行緒隨需載入，以及封存任務彈窗雙按鈕（**`僅歸檔任務`** vs **`歸檔任務並歸檔執行緒 (N)`**），經 Fail-Closed 即時 `GetConversation` `runState` 預檢（並行上限 6 與 `archive_thread` `forceWorktree: false`）安全清理乾淨已合併 Worktree 並保留未合併/有改動的 Worktree。
+- **總控任務清單與分組看板（`#39`）**：提供依專案隔離的 `tsk-NNN` 任務管理（`lib/tasks.mjs` 與第 9 個 MCP 工具 `manage_tasks`），支援 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 並由原生 `node:sqlite` WAL（`lib/db.mjs`）保障單事務原子一致性；Sidecar `API rev 21`（`27` 項 `SERVER_CAPABILITIES` 含 `coordinator_tasks` 與 `coordinator_task_archive_threads`）新增分組/平鋪看板檢視、派發抽屜 `taskId` 綁定、任務管理彈窗、封存關聯執行緒隨需載入，以及封存任務彈窗雙按鈕（**`僅歸檔任務`** vs **`歸檔任務並歸檔執行緒 (N)`**），經 Fail-Closed 即時 `GetConversation` `runState` 預檢（並行上限 6 與 `archive_thread` `forceWorktree: false`）安全清理乾淨已合併 Worktree 並保留未合併/有改動的 Worktree。
 - **依模式封存、批次清理與待決策收口**：唯讀與 Review 執行緒回報後可自主封存；Worktree 程式碼執行緒（位於 `../.worktrees/<repo>/<thread-slug>`）保留至使用者驗收通過後自動封存，並相容一般合併與 `cherry-pick` 清理。工作執行緒標題列提供總控級 **`一鍵封存`** 按鈕，經 `#pt-modal` 確認並由後端即時覆核後向總控發送結構化 `[BOARD_ACTION]` 批次清理乾淨已合併 Worktree；已封存頁籤新增 **`全部 / 待清理 Worktree`** 膠囊篩選器與即時計數（對無工作樹封存保持零 LS/Git 輪詢開銷）。顯式決策支援 `send_coordinator` / `archive_thread` / `dismiss` 快捷按鈕與內嵌 `custom_reply` 自訂指令回覆（具備冪等認領、忽略稽核欄位 `dismissReason` / `dismissSource` 與解決後 `merge_ready` 回彈抑制），並與 Worktree 自動提示依執行緒去重。
 - **雙層共享專案記憶與 AI 智慧拆分**：將 `.agents/rules/project-memory.md` 保持為常駐薄索引（`<= 60` 行 / `~4KB`），模組細節沉澱至按需 `.agents/memory/<topic>.md` 並於派發時依關鍵字自動推薦。支援存量單檔記憶一鍵無損升級（保留驗證通過的 `legacy` 封存與原子回滾，並明確封存彈窗僅重設本地狀態）、在 `legacy` 專題卡片一鍵觸發 **`智慧拆分`**（`[LEGACY_TOPIC_SPLIT_REQUEST]`，由總控語意拆分並自動清理舊封存）、受控預設合併規範以及跨程序檔案鎖保護。
 - **Fail-Closed 隔離、背景看門狗與 `update_steps` 解鎖（`#40`）**：基於即時 `GetConversation` 中繼資料與 Git 主儲存庫根執行跨專案隔離（`get_thread_detail` / `send_thread_message` / `archive_thread` 預設強制檢核作用域，除非顯式傳入 `scope: "*"`；專案內 `thr-NNN` 與相容舊 `#N` 檢索均嚴格限定於目前專案）。內建依專案獨立運作的非阻塞背景看門狗（`lib/watchdog.mjs`），巡檢長時卡滯、非同步 `run_command` 任務與狀態失配並支援靜默、冷卻與原子認領去重；`dispatch_thread` 與後續續跑經 `SendUserCascadeMessage` 攜帶 `customAgentSpec`（`AGENT_SURFACE_CLI`）及具體 `plannerConfig` 硬護欄（遇欄位拒絕自動 fail-open 重試），為 Worker 執行緒精準解鎖 `update_steps` 即時進度清單且對 Coordinator 零污染。
 - **三檔預設模型、斜線技能、時長遙測與前端效能（`#36`）**：兩級模型家族 + 思考檔位懸浮選擇器支援執行緒中途切模型，明確展示「下一則訊息生效」草稿態橫幅與一鍵還原，配合 `Extra High` 全鏈路正規化、三檔獨立預設模型（Worktree / 唯讀 / Review）與原生 **`inherit`（跟隨總控）**；內嵌預覽支援 `/` 斜線指令與 Skill 補全（`lib/slash-commands.mjs`、`#pt-slash-menu` 鍵控原地無閃爍高亮、`.is-kb-nav` 防靜止游標搶焦、`[pt-skill-trigger]` 觸發區塊注入及主視窗專屬命令接力橫幅）；零額外 RPC 顯示 Token 總計、壓縮線進度、壓縮次數以及多輪累計/執行中即時遞增/封存凍結時長統計。Swarm 風格看板採用 `--pt-*` 獨立權杖、結構化狀態摘要與卡片中繼資料徽章、`ReadProject` 真實專案名、防摺疊裁剪的 `.chat-stream` / `.trace-box` 版面、主看板輪詢捲動保活（`beginBoardScrollPreserve`）與鍵控原地 DOM 調和（`#o2-overview-top` / `#o2-threads-list`）、工作執行緒區可摺疊開關（`localStorage` 持久化且保持 `#o2-overview-top` 即時活躍）、大封存 40 筆/批增量分頁與 `data-rel-ts` 原地相對時間更新、1:1 內嵌 **`Preview`** 抽屜（支援即時停止取消）與 **`Open ↗`** 彈出，介面自動跟隨 `English / 简体中文 / 繁體中文` 並配齊 10 語種共 20 張深淺色工作流 SVG。
-- **獨立 Codex CLI 引擎、統一設定與外部軟封存（`#27`、`#30`-`#32`、`#34`、`#36`）**：脫離 Antigravity LS 於隔離 Git Worktree（或唯讀/審查作用域）調度 `codex exec` / `codex exec resume`，於 Windows 下靜態解包 npm `codex.js` shim 直連原生 `codex.exe` 並優選真 CUI `node.exe` 消除黑框閃爍；`lib/engines/codex-external-sessions.mjs`（`#32`）依目前專案主倉與 Worktree 作用域安全發現並唯讀預覽未託管的外部 `~/.codex/sessions` 會話與可複製 `codex resume` 指令，而 `lib/engines/codex-external-archives.mjs`（`#36`）將本地可逆軟封存持久化至 `<stateDir>/external-codex-archives.json`（含鎖與依專案隔離，零修改 `~/.codex/` 原生檔案與資料庫），配合鑑權後 `stamp` 增量短路及批次封存/還原互動。設定頁頂部統一配置 `worktree` / `readonly` / `review` 的 `[引擎] + [模型] + [檔位]`，配合三層離線目錄兜底、`worktree_removed` 隔離、`danger-full-access` 風險確認及白名單 `@openai/codex` 一鍵安裝（`POST /api/codex_install`）。
-- **防卡重連降級、讀快路徑、可觀測性與雙語更新器（`#38`）**：精簡高頻 `/api/state` 載荷並設定 7 秒時間預算降級快照與首屏 `getWorkspaceUris` 逾時恢復卡（**`Retry Now`**），MCP `manage_decisions(list)` 走本地同步讀快路徑（零 LS RPC 與零 Git 子程序開銷），`sidecar.log` 記錄慢請求與程序異常診斷日誌；Transcript 與 Codex 事件快取設 48 MB / 256 與 16 MB / 128 雙上限；雙渠道 **`stable`** / **`dev`** 安全 `--ff-only` 升級與 `lib/updater.mjs` 1:1 中英雙語 GitHub Release 日誌展示（含 SemVer 下界校驗與 `git_commit_fallback`），配合涵蓋 `30` 個核心檔案的 `lib/version-drift.mjs` 監控、`<meta name="pt-client-boot">` 雙向漂移偵測，以及 `v2.1.1`（`#41`）跨程序 MCP 執行快照（`runtime/mcp-<pid>.json`）與 Sidecar 熱重啟持久化 `pending-reload.json` 待重載提醒。
+- **獨立 Codex CLI 引擎、統一設定與外部軟封存（`#27`、`#30`-`#32`、`#34`、`#36`）**：脫離 Antigravity LS 於隔離 Git Worktree（或唯讀/審查作用域）調度 `codex exec` / `codex exec resume`，於 Windows 下靜態解包 npm `codex.js` shim 直連原生 `codex.exe` 並優選真 CUI `node.exe` 消除黑框閃爍；`lib/engines/codex-external-sessions.mjs`（`#32`）依目前專案主倉與 Worktree 作用域安全發現並唯讀預覽未託管的外部 `~/.codex/sessions` 會話與可複製 `codex resume` 指令，而 `lib/engines/codex-external-archives.mjs`（`#36`）將本地可逆軟封存持久化至 SQLite `apt.db`（`external_codex_archives` 資料表，依專案隔離且零修改 `~/.codex/` 原生檔案與資料庫），配合鑑權後 `stamp` 增量短路及批次封存/還原互動。設定頁頂部統一配置 `worktree` / `readonly` / `review` 的 `[引擎] + [模型] + [檔位]`，配合三層離線目錄兜底、`worktree_removed` 隔離、`danger-full-access` 風險確認及白名單 `@openai/codex` 一鍵安裝（`POST /api/codex_install`）。
+- **防卡重連降級、讀快路徑、可觀測性與雙語更新器（`#38`）**：精簡高頻 `/api/state` 載荷並設定 7 秒時間預算降級快照與首屏 `getWorkspaceUris` 逾時恢復卡（**`Retry Now`**），MCP `manage_decisions(list)` 走本地同步讀快路徑（零 LS RPC 與零 Git 子程序開銷），`sidecar.log` 記錄慢請求與程序異常診斷日誌；Transcript 與 Codex 事件快取設 48 MB / 256 與 16 MB / 128 雙上限，並由 `node:sqlite` WAL `apt.db`（`lib/db.mjs`、`lib/sqlite-migration.mjs`）接管狀態與無損遷移以淘汰舊檔鎖及 `sync-claims/` 目錄；雙渠道 **`stable`** / **`dev`** 安全 `--ff-only` 升級與 `lib/updater.mjs` 1:1 中英雙語 GitHub Release 日誌展示（含 SemVer 下界校驗與 `git_commit_fallback`），配合涵蓋 `32` 個核心檔案的 `lib/version-drift.mjs` 監控、`<meta name="pt-client-boot">` 雙向漂移偵測，以及 `v2.1.1`（`#41`）跨程序 MCP 執行快照（`runtime/mcp-<pid>.json`）與 Sidecar 熱重啟持久化 `pending-reload.json` 待重載提醒。
 
 </details>
 
@@ -139,6 +139,7 @@ apt/
 │   ├── hook-handler.mjs                    # 完成擷取、原子去重、遷移提示與 v20 指令續期
 │   └── run-hook.{sh,cmd}                   # 跨平台生命週期鉤子啟動封裝腳本
 ├── lib/
+│   ├── db.mjs                              # 原生 node:sqlite WAL 資料表、預編譯查詢、寫入事務、CAS 鎖與效能統計
 │   ├── engines/
 │   │   ├── index.mjs                       # 執行引擎註冊表、能力旗標與型別正規化
 │   │   ├── antigravity-engine.mjs          # Antigravity LS 執行緒配接器
@@ -153,11 +154,12 @@ apt/
 │   ├── migration.mjs                       # 跨程序原子無損遷移（project-threads -> apt）與過渡態管理
 │   ├── model-format.mjs                    # 兩級模型目錄、思考檔位格式化與 inherit 解析
 │   ├── slash-commands.mjs                  # 內嵌 / 指令與 Skill 掃描發現、快取與雙層觸發注入
+│   ├── sqlite-migration.mjs                # 舊版 JSON 至 apt.db WAL 的跨程序原子無損遷移與備份校驗
 │   ├── store.mjs                           # 專案隔離註冊表、thr-NNN 序號、待決策、時長與批次動作
-│   ├── tasks.mjs                           # 專案隔離總控任務清單（tsk-NNN）、執行緒關聯與釋放態墓碑合併
+│   ├── tasks.mjs                           # 專案隔離總控任務清單（tsk-NNN）、執行緒關聯與SQLite 1:N 一致性
 │   ├── transcript.mjs                      # 對話日誌解析、48MB LRU 快取、非同步任務與執行時長遙測
 │   ├── updater.mjs                         # 雙渠道外掛版本檢查與安全快進本地更新器
-│   ├── version-drift.mjs                   # 30 檔啟動指紋、跨程序 MCP 漂移與熱重啟待重載偵測器
+│   ├── version-drift.mjs                   # 32 檔啟動指紋、跨程序 MCP 漂移與熱重啟待重載偵測器
 │   └── watchdog.mjs                        # 依專案獨立非阻塞背景看門狗巡檢與卡滯恢復
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 檢視設定（APT）
