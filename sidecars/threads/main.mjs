@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
+import { assertNodeSqliteRuntime, checkpointStoreDb, closeStoreDb } from '../../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
 import { getAppDataDir, getCascadeModelCatalog, getStateDir, resolveLsEndpoint } from '../../lib/ls-client.mjs';
 import {
@@ -111,6 +112,13 @@ const SERVER_CAPABILITIES = [
   'coordinator_tasks',
   'coordinator_task_archive_threads',
 ];
+try {
+  assertNodeSqliteRuntime('sidecar');
+} catch (err) {
+  process.stderr.write(`[apt sidecar] FATAL: ${err?.message || err}\n`);
+  process.exit(1);
+}
+
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
 
@@ -1710,9 +1718,26 @@ completionSyncTimer.unref?.();
 // Per-project non-blocking Watchdog patrol scheduler (zero LLM token idle loop)
 watchdogScheduler.start();
 
+// Periodic non-blocking WAL PASSIVE checkpoint (every 5 minutes) to prevent unbounded -wal growth
+const WAL_PASSIVE_CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
+const walCheckpointTimer = setInterval(() => {
+  try {
+    checkpointStoreDb('', 'PASSIVE');
+  } catch {
+    // Periodic checkpoint failure is non-fatal
+  }
+}, WAL_PASSIVE_CHECKPOINT_INTERVAL_MS);
+walCheckpointTimer.unref?.();
+
 function shutdownBackgroundLoops() {
   clearInterval(completionSyncTimer);
+  clearInterval(walCheckpointTimer);
   watchdogScheduler.stop();
+  try {
+    closeStoreDb('', { checkpoint: 'TRUNCATE' });
+  } catch {
+    // Shutdown checkpoint/close must not throw or affect exit code
+  }
 }
 process.once('exit', shutdownBackgroundLoops);
 

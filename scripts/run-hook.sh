@@ -1,18 +1,28 @@
 #!/bin/sh
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 HANDLER="$SCRIPT_DIR/hook-handler.mjs"
+NODE_PROBE='const [a,b]=process.versions.node.split(".").map(Number),ok=a===22?Math.sign(b-12.5)===1:Math.sign(a-22.5)===1;process.exit(ok?(typeof require("node:sqlite").DatabaseSync==="function"?0:1):1)'
 
-if command -v node >/dev/null 2>&1; then
-  exec node "$HANDLER" "$@"
+is_node_sqlite_ready() {
+  [ -n "$1" ] && [ -x "$1" ] && "$1" -e "$NODE_PROBE" </dev/null >/dev/null 2>&1
+}
+
+is_electron_sqlite_ready() {
+  [ -n "$1" ] && [ -x "$1" ] && ELECTRON_RUN_AS_NODE=1 "$1" -e "$NODE_PROBE" </dev/null >/dev/null 2>&1
+}
+
+PATH_NODE=$(command -v node 2>/dev/null || true)
+if [ -n "$PATH_NODE" ] && is_node_sqlite_ready "$PATH_NODE"; then
+  exec "$PATH_NODE" "$HANDLER" "$@"
 fi
 
-if [ -n "${NVM_BIN:-}" ] && [ -x "$NVM_BIN/node" ]; then
+if [ -n "${NVM_BIN:-}" ] && is_node_sqlite_ready "$NVM_BIN/node"; then
   exec "$NVM_BIN/node" "$HANDLER" "$@"
 fi
 
 if [ -n "${NVM_DIR:-}" ]; then
   for NODE_BIN in "$NVM_DIR/versions/node/"*/bin/node; do
-    if [ -x "$NODE_BIN" ]; then
+    if is_node_sqlite_ready "$NODE_BIN"; then
       exec "$NODE_BIN" "$HANDLER" "$@"
     fi
   done
@@ -39,7 +49,7 @@ for NODE_BIN in \
   "/snap/bin/node" \
   "/usr/bin/node"
 do
-  if [ -n "$NODE_BIN" ] && [ -x "$NODE_BIN" ]; then
+  if is_node_sqlite_ready "$NODE_BIN"; then
     exec "$NODE_BIN" "$HANDLER" "$@"
   fi
 done
@@ -50,13 +60,14 @@ for CANDIDATE in \
   "${XDG_CONFIG_HOME:-$HOME/.config}/Antigravity/bin/agy-node" \
   "$HOME/.gemini/antigravity/bin/agy-node"
 do
-  if [ -n "$CANDIDATE" ] && [ -x "$CANDIDATE" ]; then
+  if is_node_sqlite_ready "$CANDIDATE"; then
     exec "$CANDIDATE" "$HANDLER" "$@"
   fi
 done
 
-if command -v agy-node >/dev/null 2>&1; then
-  exec agy-node "$HANDLER" "$@"
+PATH_AGY_NODE=$(command -v agy-node 2>/dev/null || true)
+if [ -n "$PATH_AGY_NODE" ] && is_node_sqlite_ready "$PATH_AGY_NODE"; then
+  exec "$PATH_AGY_NODE" "$HANDLER" "$@"
 fi
 
 for APP_BIN in \
@@ -72,7 +83,7 @@ for APP_BIN in \
   "$HOME/Applications/antigravity/antigravity" \
   "/snap/antigravity/current/usr/share/antigravity/antigravity"
 do
-  if [ -x "$APP_BIN" ]; then
+  if is_electron_sqlite_ready "$APP_BIN"; then
     ELECTRON_RUN_AS_NODE=1 exec "$APP_BIN" "$HANDLER" "$@"
   fi
 done

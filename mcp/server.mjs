@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertNodeSqliteRuntime, closeStoreDb } from '../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../lib/install-guard.mjs';
 import { getStateDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
@@ -30,6 +31,13 @@ import {
   writeMcpRuntimeSnapshot,
 } from '../lib/version-drift.mjs';
 
+try {
+  assertNodeSqliteRuntime('mcp');
+} catch (err) {
+  process.stderr.write(`[apt mcp] FATAL: ${err?.message || err}\n`);
+  process.exit(1);
+}
+
 // Warm endpoint cache if env vars are present
 resolveLsEndpoint();
 
@@ -54,6 +62,11 @@ try {
 function cleanupMcpRuntimeSnapshot() {
   if (mcpRuntimeSnapshotCleaned) return;
   mcpRuntimeSnapshotCleaned = true;
+  try {
+    closeStoreDb('', { checkpoint: 'TRUNCATE' });
+  } catch {
+    // Never throw or block shutdown during SQLite WAL close
+  }
   try {
     if (mcpRuntimeStateDir) {
       removeMcpRuntimeSnapshot({
