@@ -844,9 +844,13 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
 
   const extractSvgTextList = (svgText) =>
     [...svgText.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].trim());
+  const extractSvgTitle = (svgText) =>
+    svgText.match(/<title\b[^>]*id="title"[^>]*>([\s\S]*?)<\/title>/)?.[1]?.trim() || '';
 
   const enLightSvg = readFileSync(join(REPO_ROOT, 'assets', 'workflow-en-light.svg'), 'utf8');
   const enTexts = extractSvgTextList(enLightSvg);
+  const enTitle = extractSvgTitle(enLightSvg);
+  assert.ok(enTitle.length > 0, 'English workflow SVG must have non-empty <title id="title">');
 
   for (const entry of readmeLocales) {
     const name = entry.file;
@@ -865,6 +869,7 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     assert.ok(content.includes('thr-NNN'), `${name} must reference unified thr-NNN IDs`);
     assert.ok(content.includes('v20'), `${name} must reference v20 protocol`);
     assert.equal(content.includes('Claude Projects-style'), false, `${name} must not contain Claude Projects-style`);
+    assert.equal(content.includes('品牌'), false, `${name} must not contain 品牌`);
     assert.equal(content.includes('\u00B7'), false, `${name} must not contain U+00B7 middle dot`);
 
     const headerEndIdx = content.indexOf('</div>');
@@ -917,6 +922,7 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     );
 
     const svgTextsByTheme = {};
+    const svgTitlesByTheme = {};
     for (const theme of ['light', 'dark']) {
       const svgPath = join(REPO_ROOT, 'assets', `workflow-${entry.lang}-${theme}.svg`);
       assert.equal(existsSync(svgPath), true, `Missing workflow SVG: ${svgPath}`);
@@ -933,15 +939,36 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
         false,
         `${svgPath} must not contain unescaped ampersands`,
       );
+      svgTitlesByTheme[theme] = extractSvgTitle(svgStr);
+      assert.ok(svgTitlesByTheme[theme].length > 0, `${svgPath} must contain non-empty <title id="title">`);
       svgTextsByTheme[theme] = extractSvgTextList(svgStr);
-      assert.ok(svgTextsByTheme[theme].length >= 25, `${svgPath} expected >= 25 <text> elements`);
+      assert.equal(
+        svgTextsByTheme[theme].length,
+        enTexts.length,
+        `${svgPath} must match English <text> count (${enTexts.length})`,
+      );
     }
+    assert.equal(
+      svgTitlesByTheme.light,
+      svgTitlesByTheme.dark,
+      `workflow-${entry.lang}-light.svg and dark.svg must keep identical <title id="title">`,
+    );
     assert.deepEqual(
       svgTextsByTheme.light,
       svgTextsByTheme.dark,
       `workflow-${entry.lang}-light.svg and dark.svg must keep 100% identical <text> content`,
     );
     if (entry.lang !== 'en') {
+      assert.notEqual(
+        svgTitlesByTheme.light,
+        enTitle,
+        `workflow-${entry.lang}-light.svg <title id="title"> must be localized, not English copy`,
+      );
+      const localizedTextDiffCount = svgTextsByTheme.light.filter((t, i) => t !== enTexts[i]).length;
+      assert.ok(
+        localizedTextDiffCount >= 25,
+        `workflow-${entry.lang}-light.svg must localize at least 25 <text> elements (got ${localizedTextDiffCount})`,
+      );
       assert.notDeepEqual(svgTextsByTheme.light, enTexts, `workflow-${entry.lang}-light.svg must be localized, not English copy`);
       assert.equal(
         svgTextsByTheme.light.includes('Protect your focus. Let parallel threads execute.'),

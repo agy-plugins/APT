@@ -881,9 +881,12 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   ];
   const extractSvgTexts = (svgSrc) =>
     [...svgSrc.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].trim());
-  const enWorkflowTexts = extractSvgTexts(
-    readFileSync(join(REPO_ROOT, 'assets', 'workflow-en-light.svg'), 'utf8'),
-  );
+  const extractSvgTitle = (svgSrc) =>
+    svgSrc.match(/<title\b[^>]*id="title"[^>]*>([\s\S]*?)<\/title>/)?.[1]?.trim() || '';
+  const enLightSvgSrc = readFileSync(join(REPO_ROOT, 'assets', 'workflow-en-light.svg'), 'utf8');
+  const enWorkflowTexts = extractSvgTexts(enLightSvgSrc);
+  const enWorkflowTitle = extractSvgTitle(enLightSvgSrc);
+  assert.ok(enWorkflowTitle.length > 0);
   for (const entry of readmeLocales) {
     const readmeName = entry.file;
     const rawBuf = readFileSync(join(REPO_ROOT, readmeName));
@@ -894,6 +897,7 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     assert.ok(readmeText.includes(expectedBadge), `${readmeName} version badge must match plugin.json (${expectedBadge})`);
     assert.equal(readmeText.includes('\u00b7'), false, `${readmeName} must not contain U+00B7 middle dot`);
     assert.equal(readmeText.includes('Claude Projects-style'), false, `${readmeName} must not contain Claude Projects-style`);
+    assert.equal(readmeText.includes('品牌'), false, `${readmeName} must not contain 品牌`);
     assert.equal(readmeText.includes('v18'), false, `${readmeName} must not contain v18`);
     assert.equal(readmeText.includes('v19'), false, `${readmeName} must not contain v19`);
     assert.equal(readmeText.includes('thr-xxx'), false, `${readmeName} must not contain thr-xxx`);
@@ -942,11 +946,22 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
       assert.match(svgSrc, new RegExp(`^<svg\\b[^>]*\\blang="${entry.lang}"[^>]*>`), `${entry.lang}-${themeLabel} SVG invalid root`);
       assert.match(svgSrc.trimEnd(), /<\/svg>$/);
       assert.equal(svgSrc.includes('\u00b7'), false);
+      assert.equal(svgSrc.includes('Claude Projects-style'), false);
+      assert.equal(svgSrc.includes('品牌'), false);
+      assert.equal(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/.test(svgSrc), false);
     }
     const lightTexts = extractSvgTexts(lightSvg);
     const darkTexts = extractSvgTexts(darkSvg);
+    const lightTitle = extractSvgTitle(lightSvg);
+    const darkTitle = extractSvgTitle(darkSvg);
+    assert.ok(lightTitle.length > 0, `${entry.lang} workflow SVG must have <title id="title">`);
+    assert.equal(lightTitle, darkTitle, `${entry.lang} light/dark SVG <title> mismatch`);
+    assert.equal(lightTexts.length, enWorkflowTexts.length, `${entry.lang} SVG must match English <text> count`);
     assert.deepEqual(lightTexts, darkTexts, `${entry.lang} light/dark SVG text mismatch`);
     if (entry.lang !== 'en') {
+      assert.notEqual(lightTitle, enWorkflowTitle, `${entry.lang} <title id="title"> must be localized`);
+      const localizedDiffCount = lightTexts.filter((t, i) => t !== enWorkflowTexts[i]).length;
+      assert.ok(localizedDiffCount >= 25, `${entry.lang} must localize at least 25 <text> nodes (got ${localizedDiffCount})`);
       assert.notDeepEqual(lightTexts, enWorkflowTexts, `${entry.lang} workflow SVG must not reuse English copy`);
     }
   }

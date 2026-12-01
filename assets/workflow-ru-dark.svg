@@ -136,7 +136,7 @@
     <rect x="424" y="284" width="5" height="120" fill="#60A5FA" clip-path="url(#clip-search)"/>
     <rect x="448" y="305" width="42" height="42" rx="12" fill="#10263F"/>
     <g transform="translate(457 314) scale(1)" fill="none" stroke="#60A5FA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:#60A5FA"><circle cx="11" cy="11" r="7"/><line x1="20.5" y1="20.5" x2="16" y2="16"/></g>
-    <text x="504" y="324" font-size="18" font-weight="700" fill="#E6EDF3" text-anchor="start">Потоки только чтения</text>
+    <text x="504" y="324" font-size="17" font-weight="700" fill="#E6EDF3" text-anchor="start">Потоки только для чтения</text>
     <text x="504" y="345" font-size="13.5" font-weight="400" fill="#8B949E" text-anchor="start">Поиск и разбор без копий</text>
     <g>
     <rect x="448" y="363" width="153.3" height="28" rx="14" fill="#0D1117" stroke="#30363D"/>
