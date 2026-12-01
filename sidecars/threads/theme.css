@@ -4048,7 +4048,14 @@ button.composer-skill-clear:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: ptModelMenuIn 0.14s var(--pt-ease) both;
+  contain: layout style;
+}
+.pt-slash-menu.is-entering .pt-slash-menu-card {
+  animation: ptSlashMenuIn 0.12s var(--pt-ease) both;
+}
+@keyframes ptSlashMenuIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 :root[data-theme="light"] .pt-slash-menu-card {
   background: #ffffff;
@@ -4059,6 +4066,8 @@ button.composer-skill-clear:hover {
 .pt-slash-list {
   max-height: min(296px, 50vh);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 4px;
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -4075,6 +4084,12 @@ button.composer-skill-clear:hover {
   font-weight: 600;
   color: var(--pt-dim);
   letter-spacing: 0.01em;
+  flex-shrink: 0;
+}
+.pt-slash-group-hdr > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pt-slash-group-hdr.is-host {
   margin-top: 3px;
@@ -4087,11 +4102,13 @@ button.composer-skill-clear:hover {
   text-align: center;
   font-size: var(--pt-text-xs);
   color: var(--pt-sub);
+  flex-shrink: 0;
 }
 
 button.pt-slash-opt {
   width: 100%;
   height: auto;
+  flex: 0 0 auto;
   padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 7px;
@@ -4103,21 +4120,45 @@ button.pt-slash-opt {
   gap: 2px;
   text-align: left;
   box-shadow: none;
+  transition: none;
 }
-button.pt-slash-opt:hover:not(:disabled),
-button.pt-slash-opt.active:not(:disabled) {
+button.pt-slash-opt:active:not(:disabled) {
+  transform: none;
+}
+.pt-slash-menu:not(.is-kb-nav) button.pt-slash-opt:hover:not(:disabled) {
   background: var(--pt-hover);
-  border-color: color-mix(in srgb, var(--pt-accent) 26%, transparent);
+  border-color: color-mix(in srgb, var(--pt-accent) 22%, transparent);
   color: var(--pt-fg);
 }
-button.pt-slash-opt.active:not(:disabled) {
-  background: color-mix(in srgb, var(--pt-accent) 12%, var(--pt-surface-2));
+.pt-slash-menu.is-kb-nav button.pt-slash-opt:hover:not(.active):not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--pt-fg-2);
 }
-:root[data-theme="light"] button.pt-slash-opt:hover:not(:disabled) {
+button.pt-slash-opt.active:not(:disabled),
+.pt-slash-menu:not(.is-kb-nav) button.pt-slash-opt.active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-accent) 13%, var(--pt-surface-2));
+  border-color: color-mix(in srgb, var(--pt-accent) 32%, transparent);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"] .pt-slash-menu:not(.is-kb-nav) button.pt-slash-opt:hover:not(:disabled) {
   background: rgba(15, 23, 42, 0.055);
+  border-color: color-mix(in srgb, var(--pt-accent) 20%, transparent);
+  color: var(--pt-fg);
 }
-:root[data-theme="light"] button.pt-slash-opt.active:not(:disabled) {
-  background: color-mix(in srgb, var(--pt-accent) 10%, #f8fafc);
+:root[data-theme="light"] .pt-slash-menu.is-kb-nav button.pt-slash-opt:hover:not(.active):not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--pt-fg-2);
+}
+:root[data-theme="light"] button.pt-slash-opt.active:not(:disabled),
+:root[data-theme="light"] .pt-slash-menu:not(.is-kb-nav) button.pt-slash-opt.active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-accent) 11%, #f8fafc);
+  border-color: color-mix(in srgb, var(--pt-accent) 34%, transparent);
+  color: var(--pt-fg);
+}
+button.pt-slash-opt.active:not(:disabled) .pt-slash-desc {
+  color: var(--pt-fg-2);
 }
 
 .pt-slash-opt-top {
@@ -4237,6 +4278,11 @@ button.pt-slash-opt.active:not(:disabled) {
     left: 10px;
     right: 10px;
     max-width: none;
+  }
+}
+@media (max-width: 360px) {
+  .pt-slash-plugin {
+    max-width: 84px;
   }
 }
 @media (max-width: 320px) {
