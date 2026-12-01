@@ -868,17 +868,22 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.ok(mcpServerMjs.includes(`version: '${pluginJson.version}'`));
   const expectedBadge = `version-v${pluginJson.version.replace(/-/g, '--')}-`;
   const readmeLocales = [
-    { file: 'README.md', label: 'English' },
-    { file: 'README.zh-CN.md', label: '简体中文' },
-    { file: 'README.zh-TW.md', label: '繁體中文' },
-    { file: 'README.ja.md', label: '日本語' },
-    { file: 'README.ko.md', label: '한국어' },
-    { file: 'README.pt.md', label: 'Português' },
-    { file: 'README.es.md', label: 'Español' },
-    { file: 'README.fr.md', label: 'Français' },
-    { file: 'README.it.md', label: 'Italiano' },
-    { file: 'README.ru.md', label: 'Русский' },
+    { file: 'README.md', label: 'English', lang: 'en' },
+    { file: 'README.zh-CN.md', label: '简体中文', lang: 'zh-CN' },
+    { file: 'README.zh-TW.md', label: '繁體中文', lang: 'zh-TW' },
+    { file: 'README.ja.md', label: '日本語', lang: 'ja' },
+    { file: 'README.ko.md', label: '한국어', lang: 'ko' },
+    { file: 'README.pt.md', label: 'Português', lang: 'pt' },
+    { file: 'README.es.md', label: 'Español', lang: 'es' },
+    { file: 'README.fr.md', label: 'Français', lang: 'fr' },
+    { file: 'README.it.md', label: 'Italiano', lang: 'it' },
+    { file: 'README.ru.md', label: 'Русский', lang: 'ru' },
   ];
+  const extractSvgTexts = (svgSrc) =>
+    [...svgSrc.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].trim());
+  const enWorkflowTexts = extractSvgTexts(
+    readFileSync(join(REPO_ROOT, 'assets', 'workflow-en-light.svg'), 'utf8'),
+  );
   for (const entry of readmeLocales) {
     const readmeName = entry.file;
     const rawBuf = readFileSync(join(REPO_ROOT, readmeName));
@@ -918,6 +923,31 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     assert.ok(assetRefs.length >= 3, `${readmeName} must reference logo and workflow assets`);
     for (const relAsset of assetRefs) {
       assert.equal(existsSync(join(REPO_ROOT, relAsset)), true, `${readmeName} missing asset ${relAsset}`);
+    }
+    assert.ok(
+      readmeText.includes(`./assets/workflow-${entry.lang}-light.svg#gh-light-mode-only`),
+      `${readmeName} must reference localized light workflow SVG`,
+    );
+    assert.ok(
+      readmeText.includes(`./assets/workflow-${entry.lang}-dark.svg#gh-dark-mode-only`),
+      `${readmeName} must reference localized dark workflow SVG`,
+    );
+    if (entry.lang !== 'en') {
+      assert.equal(readmeText.includes('./assets/workflow-en-light.svg'), false);
+      assert.equal(readmeText.includes('./assets/workflow-en-dark.svg'), false);
+    }
+    const lightSvg = readFileSync(join(REPO_ROOT, 'assets', `workflow-${entry.lang}-light.svg`), 'utf8');
+    const darkSvg = readFileSync(join(REPO_ROOT, 'assets', `workflow-${entry.lang}-dark.svg`), 'utf8');
+    for (const [themeLabel, svgSrc] of [['light', lightSvg], ['dark', darkSvg]]) {
+      assert.match(svgSrc, new RegExp(`^<svg\\b[^>]*\\blang="${entry.lang}"[^>]*>`), `${entry.lang}-${themeLabel} SVG invalid root`);
+      assert.match(svgSrc.trimEnd(), /<\/svg>$/);
+      assert.equal(svgSrc.includes('\u00b7'), false);
+    }
+    const lightTexts = extractSvgTexts(lightSvg);
+    const darkTexts = extractSvgTexts(darkSvg);
+    assert.deepEqual(lightTexts, darkTexts, `${entry.lang} light/dark SVG text mismatch`);
+    if (entry.lang !== 'en') {
+      assert.notDeepEqual(lightTexts, enWorkflowTexts, `${entry.lang} workflow SVG must not reuse English copy`);
     }
   }
 

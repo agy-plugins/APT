@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # PreInvocation / PreToolUse / Stop lifecycle hooks
 ├── assets/
 │   ├── logo.svg                            # Vector plugin & repository logo
-│   └── workflow-*.svg                      # Theme-aware trilingual 3-track workflow diagrams
+│   └── workflow-*.svg                      # Theme-aware 10-language 3-track workflow diagrams
 ├── rules/AGENTS.md                         # Persistent Coordinator & Worktree isolation rules
 ├── skills/coord/SKILL.md                   # /coord skill workflow instructions
 ├── mcp/server.mjs                          # Stdio MCP server (apt-coordinator, 9 tools, drift & conflict notices)

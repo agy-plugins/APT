@@ -37,8 +37,8 @@
 ## Flux de Travail Principal
 
 <p align="center">
-  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
-  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-fr-light.svg#gh-light-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-fr-dark.svg#gh-dark-mode-only" width="100%" alt="Flux de Travail Principal de APT (Antigravity Project Threads)" />
 </p>
 <p align="center"><sub>Vous décidez, le Coordinator répartit sur les voies Worktree, Lecture seule et Revue, puis les résultats reviennent au tableau pour une action en un clic.</sub></p>
 
@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # Hooks de cycle de vie PreInvocation / PreToolUse / Stop
 ├── assets/
 │   ├── logo.svg                            # Logo vectoriel du plugin et du dépôt
-│   └── workflow-*.svg                      # Diagrammes trilingues à 3 voies adaptés aux thèmes clair/sombre
+│   └── workflow-*.svg                      # Diagrammes en 10 langues à 3 voies adaptés aux thèmes clair/sombre
 ├── rules/AGENTS.md                         # Règles persistantes de Coordinator et d'isolation Worktree
 ├── skills/coord/SKILL.md                   # Instructions de flux de la skill /coord
 ├── mcp/server.mjs                          # Serveur MCP stdio (apt-coordinator, 9 outils, avis dérive & conflit)

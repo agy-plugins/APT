@@ -37,8 +37,8 @@
 ## Основной рабочий процесс
 
 <p align="center">
-  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="Основной рабочий процесс APT (Antigravity Project Threads)" />
-  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="Основной рабочий процесс APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-ru-light.svg#gh-light-mode-only" width="100%" alt="Основной рабочий процесс APT (Antigravity Project Threads)" />
+  <img src="./assets/workflow-ru-dark.svg#gh-dark-mode-only" width="100%" alt="Основной рабочий процесс APT (Antigravity Project Threads)" />
 </p>
 <p align="center"><sub>Вы принимаете решения, Coordinator распределяет задачи по трекам Worktree, Только чтение и Ревью, а результаты возвращаются на панель для действия в один клик.</sub></p>
 
@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # Хуки жизненного цикла PreInvocation / PreToolUse / Stop
 ├── assets/
 │   ├── logo.svg                            # Векторный логотип плагина и репозитория
-│   └── workflow-*.svg                      # Адаптивные к светлой/тёмной теме трёхъязычные схемы 3-трекового процесса
+│   └── workflow-*.svg                      # Адаптивные к светлой/тёмной теме схемы 3-трекового процесса на 10 языках
 ├── rules/AGENTS.md                         # Постоянные правила Coordinator и изоляции Worktree
 ├── skills/coord/SKILL.md                   # Инструкции рабочего процесса для навыка /coord
 ├── mcp/server.mjs                          # Stdio MCP-сервер (apt-coordinator, 9 инструментов, уведомления о дрейфе и конфликтах)

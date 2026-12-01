@@ -37,8 +37,8 @@
 ## コアワークフロー
 
 <p align="center">
-  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) コアワークフロー" />
-  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) コアワークフロー" />
+  <img src="./assets/workflow-ja-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) コアワークフロー" />
+  <img src="./assets/workflow-ja-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) コアワークフロー" />
 </p>
 <p align="center"><sub>あなたが意思決定を行い、Coordinator が Worktree・読み取り専用・レビューの各トラックへディスパッチし、結果がボードへ戻ってワンクリックで処理できます。</sub></p>
 
@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # PreInvocation / PreToolUse / Stop ライフサイクルフック
 ├── assets/
 │   ├── logo.svg                            # ベクタープラグイン & リポジトリロゴ
-│   └── workflow-*.svg                      # ライト/ダーク対応 3 言語 3 トラックワークフロー図
+│   └── workflow-*.svg                      # ライト/ダーク対応 10 言語 3 トラックワークフロー図
 ├── rules/AGENTS.md                         # 常駐 Coordinator & Worktree 分離ルール
 ├── skills/coord/SKILL.md                   # /coord スキルワークフロー手順
 ├── mcp/server.mjs                          # Stdio MCP サーバー（apt-coordinator、9 ツール、ドリフト & 競合通知）

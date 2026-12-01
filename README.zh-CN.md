@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # PreInvocation / PreToolUse / Stop 生命周期钩子
 ├── assets/
 │   ├── logo.svg                            # 矢量插件与仓库 Logo
-│   └── workflow-*.svg                      # 深浅色自适应三语三轨工作流配图
+│   └── workflow-*.svg                      # 深浅色自适应 10 语三轨工作流配图
 ├── rules/AGENTS.md                         # Coordinator 与 Worktree 隔离规则
 ├── skills/coord/SKILL.md                   # /coord 技能工作流指引
 ├── mcp/server.mjs                          # Stdio MCP Server（apt-coordinator、9 工具、漂移与双装提醒）

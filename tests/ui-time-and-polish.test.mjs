@@ -830,17 +830,23 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
   );
 
   const readmeLocales = [
-    { file: 'README.md', label: 'English' },
-    { file: 'README.zh-CN.md', label: '简体中文' },
-    { file: 'README.zh-TW.md', label: '繁體中文' },
-    { file: 'README.ja.md', label: '日本語' },
-    { file: 'README.ko.md', label: '한국어' },
-    { file: 'README.pt.md', label: 'Português' },
-    { file: 'README.es.md', label: 'Español' },
-    { file: 'README.fr.md', label: 'Français' },
-    { file: 'README.it.md', label: 'Italiano' },
-    { file: 'README.ru.md', label: 'Русский' },
+    { file: 'README.md', label: 'English', lang: 'en' },
+    { file: 'README.zh-CN.md', label: '简体中文', lang: 'zh-CN' },
+    { file: 'README.zh-TW.md', label: '繁體中文', lang: 'zh-TW' },
+    { file: 'README.ja.md', label: '日本語', lang: 'ja' },
+    { file: 'README.ko.md', label: '한국어', lang: 'ko' },
+    { file: 'README.pt.md', label: 'Português', lang: 'pt' },
+    { file: 'README.es.md', label: 'Español', lang: 'es' },
+    { file: 'README.fr.md', label: 'Français', lang: 'fr' },
+    { file: 'README.it.md', label: 'Italiano', lang: 'it' },
+    { file: 'README.ru.md', label: 'Русский', lang: 'ru' },
   ];
+
+  const extractSvgTextList = (svgText) =>
+    [...svgText.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].trim());
+
+  const enLightSvg = readFileSync(join(REPO_ROOT, 'assets', 'workflow-en-light.svg'), 'utf8');
+  const enTexts = extractSvgTextList(enLightSvg);
 
   for (const entry of readmeLocales) {
     const name = entry.file;
@@ -892,6 +898,61 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     assert.ok(assetRefs.length >= 3, `${name} must reference logo and light/dark workflow SVGs`);
     for (const relAsset of assetRefs) {
       assert.equal(existsSync(join(REPO_ROOT, relAsset)), true, `${name} local asset must exist: ${relAsset}`);
+    }
+
+    const expectedLightRef = `./assets/workflow-${entry.lang}-light.svg#gh-light-mode-only`;
+    const expectedDarkRef = `./assets/workflow-${entry.lang}-dark.svg#gh-dark-mode-only`;
+    assert.ok(content.includes(expectedLightRef), `${name} must reference localized ${expectedLightRef}`);
+    assert.ok(content.includes(expectedDarkRef), `${name} must reference localized ${expectedDarkRef}`);
+    if (entry.lang !== 'en') {
+      assert.equal(content.includes('./assets/workflow-en-light.svg'), false, `${name} must not fall back to English light SVG`);
+      assert.equal(content.includes('./assets/workflow-en-dark.svg'), false, `${name} must not fall back to English dark SVG`);
+    }
+
+    const treeWorkflowLine = lines.find((l) => l.includes('workflow-*.svg')) || '';
+    assert.equal(
+      /trilingual|三语|三語|3 言語|3개 국어|trilingues|trilingue|трёхъязычные/i.test(treeWorkflowLine),
+      false,
+      `${name} directory tree must not keep stale 3-language description: ${treeWorkflowLine}`,
+    );
+
+    const svgTextsByTheme = {};
+    for (const theme of ['light', 'dark']) {
+      const svgPath = join(REPO_ROOT, 'assets', `workflow-${entry.lang}-${theme}.svg`);
+      assert.equal(existsSync(svgPath), true, `Missing workflow SVG: ${svgPath}`);
+      const svgRaw = readFileSync(svgPath);
+      assert.equal(svgRaw.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), false, `${svgPath} must not have UTF-8 BOM`);
+      const svgStr = svgRaw.toString('utf8');
+      assert.equal(svgStr.includes('\u00B7'), false, `${svgPath} must not contain U+00B7 middle dot`);
+      assert.equal(svgStr.includes('Claude Projects-style'), false, `${svgPath} must not contain Claude Projects-style`);
+      assert.equal(svgStr.includes('品牌'), false, `${svgPath} must not contain 品牌`);
+      assert.match(svgStr, new RegExp(`^<svg\\b[^>]*\\blang="${entry.lang}"[^>]*>`));
+      assert.match(svgStr.trimEnd(), /<\/svg>$/);
+      assert.equal(
+        /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/.test(svgStr),
+        false,
+        `${svgPath} must not contain unescaped ampersands`,
+      );
+      svgTextsByTheme[theme] = extractSvgTextList(svgStr);
+      assert.ok(svgTextsByTheme[theme].length >= 25, `${svgPath} expected >= 25 <text> elements`);
+    }
+    assert.deepEqual(
+      svgTextsByTheme.light,
+      svgTextsByTheme.dark,
+      `workflow-${entry.lang}-light.svg and dark.svg must keep 100% identical <text> content`,
+    );
+    if (entry.lang !== 'en') {
+      assert.notDeepEqual(svgTextsByTheme.light, enTexts, `workflow-${entry.lang}-light.svg must be localized, not English copy`);
+      assert.equal(
+        svgTextsByTheme.light.includes('Protect your focus. Let parallel threads execute.'),
+        false,
+        `workflow-${entry.lang}-light.svg must not contain English headline`,
+      );
+      assert.equal(
+        svgTextsByTheme.light.includes('Auto summaries return, one-click accept &amp; archive'),
+        false,
+        `workflow-${entry.lang}-light.svg must not contain English step 4 label`,
+      );
     }
   }
 

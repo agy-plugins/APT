@@ -37,8 +37,8 @@
 ## 핵심 워크플로
 
 <p align="center">
-  <img src="./assets/workflow-en-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) 핵심 워크플로" />
-  <img src="./assets/workflow-en-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) 핵심 워크플로" />
+  <img src="./assets/workflow-ko-light.svg#gh-light-mode-only" width="100%" alt="APT (Antigravity Project Threads) 핵심 워크플로" />
+  <img src="./assets/workflow-ko-dark.svg#gh-dark-mode-only" width="100%" alt="APT (Antigravity Project Threads) 핵심 워크플로" />
 </p>
 <p align="center"><sub>사용자가 결정하면 Coordinator 가 Worktree, 읽기 전용, 리뷰 트랙으로 분배하고 결과가 보드로 돌아와 원클릭으로 처리됩니다.</sub></p>
 
@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # PreInvocation / PreToolUse / Stop 수명 주기 훅
 ├── assets/
 │   ├── logo.svg                            # 벡터 플러그인 & 저장소 로고
-│   └── workflow-*.svg                      # 라이트/다크 테마 지원 3개 국어 3-트랙 워크플로 다이어그램
+│   └── workflow-*.svg                      # 라이트/다크 테마 지원 10개 국어 3-트랙 워크플로 다이어그램
 ├── rules/AGENTS.md                         # 상시 Coordinator & Worktree 격리 규칙
 ├── skills/coord/SKILL.md                   # /coord 스킬 워크플로 지침
 ├── mcp/server.mjs                          # Stdio MCP 서버 (apt-coordinator, 9개 도구, 드리프트 & 충돌 알림)
