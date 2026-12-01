@@ -438,9 +438,15 @@
             ? `Updated to v${appliedVer} — reload required`
             : mismatch?.kind === 'stale_backend'
               ? 'Sidecar backend outdated — reload required'
-              : mismatch?.reason === 'applied_update'
-                ? 'Plugin update applied — reload required'
-                : 'Plugin files updated — reload required',
+              : mismatch?.driftSource === 'mcp'
+                ? 'Sidecar hot-reloaded, MCP coordinator outdated — reload required'
+                : mismatch?.driftSource === 'both'
+                  ? 'Sidecar backend & MCP coordinator outdated — reload required'
+                  : mismatch?.driftSource === 'pending_reload'
+                    ? 'Plugin updated — reload required to sync MCP coordinator'
+                    : mismatch?.reason === 'applied_update'
+                      ? 'Plugin update applied — reload required'
+                      : 'Plugin files updated — reload required',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -474,7 +480,13 @@
         const guide =
           mismatch?.kind === 'stale_frontend'
             ? 'Panel UI lags behind the updated backend. Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.'
-            : 'Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.';
+            : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'mcp'
+              ? 'Sidebar has hot-reloaded, but the MCP coordinator is still running an older version. Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.'
+              : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'both'
+                ? 'Both the sidecar backend and MCP coordinator are running older startup code. Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.'
+                : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'pending_reload'
+                  ? 'Sidebar has hot-reloaded, while the background MCP coordinator may still be running an older version. Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.'
+                  : 'Toggle "APT" off/on in Plugin Manager or reload the Antigravity window.';
         return parts.length > 0 ? `${parts.join('; ')} — ${guide}` : guide;
       },
       updateHdr: 'Version & Updates',
@@ -563,6 +575,33 @@
           files.length > 0
             ? ` (${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''})`
             : '';
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'mcp') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? ` (v${startedVer} -> v${diskVer})`
+              : startedVer
+                ? ` (v${startedVer})`
+                : '';
+          return `Sidebar has hot-reloaded, but the MCP coordinator is still running an older version${verPart}${filesPreview}. Toggle "APT" off and back on in Plugin Manager, or reload the Antigravity window to take effect.`;
+        }
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'both') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? ` (v${startedVer} -> v${diskVer})`
+              : startedVer
+                ? ` (v${startedVer})`
+                : '';
+          return `Both the sidecar backend and MCP coordinator${verPart} lag behind installed plugin files${filesPreview}. Toggle "APT" off and back on in Plugin Manager, or reload the Antigravity window to take effect.`;
+        }
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'pending_reload') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? ` (v${startedVer} -> v${diskVer})`
+              : diskVer
+                ? ` (v${diskVer})`
+                : '';
+          return `Sidebar has hot-reloaded, while the background MCP coordinator may still be running an older version${verPart}. Toggle "APT" off and back on in Plugin Manager, or reload the Antigravity window to take effect.`;
+        }
         if (startedVer && diskVer && startedVer !== diskVer) {
           return `Sidecar backend process (v${startedVer}) lags behind installed plugin files (v${diskVer})${filesPreview}. Toggle "APT" off and back on in the plugin manager, or reload the Antigravity window.`;
         }
@@ -1491,9 +1530,15 @@
             ? `已更新至 v${appliedVer}，请重载插件以生效`
             : mismatch?.kind === 'stale_backend'
               ? '侧边栏后端版本滞后，请重载插件'
-              : mismatch?.reason === 'applied_update'
-                ? '已应用插件更新，请重载以生效'
-                : '检测到插件版本漂移，请重载以生效',
+              : mismatch?.driftSource === 'mcp'
+                ? '侧边栏已热更新，MCP 协调器仍运行旧版本 — 需重载插件'
+                : mismatch?.driftSource === 'both'
+                  ? '侧边栏后端与 MCP 协调器均已滞后 — 请重载插件'
+                  : mismatch?.driftSource === 'pending_reload'
+                    ? '插件已更新，待确认 MCP 协调器重载 — 请重载插件'
+                    : mismatch?.reason === 'applied_update'
+                      ? '已应用插件更新，请重载以生效'
+                      : '检测到插件版本漂移，请重载以生效',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -1527,7 +1572,13 @@
         const guide =
           mismatch?.kind === 'stale_frontend'
             ? '当前侧边栏页面仍停留在旧版本快照，请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口。'
-            : '请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口。';
+            : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'mcp'
+              ? '侧边栏已热更新，但 MCP 协调器仍运行旧版本，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。'
+              : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'both'
+                ? '侧边栏后端与 MCP 协调器均运行旧版本代码，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。'
+                : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'pending_reload'
+                  ? '侧边栏已热更新，后台 MCP 协调器可能仍运行旧版本，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。'
+                  : '请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本与更新',
@@ -1616,6 +1667,33 @@
           files.length > 0
             ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
             : '';
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'mcp') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? `（v${startedVer} -> v${diskVer}）`
+              : startedVer
+                ? `（v${startedVer}）`
+                : '';
+          return `侧边栏已热更新，但 MCP 协调器仍运行旧版本${verPart}${filesPreview}，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。`;
+        }
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'both') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? `（v${startedVer} -> v${diskVer}）`
+              : startedVer
+                ? `（v${startedVer}）`
+                : '';
+          return `侧边栏后端与 MCP 协调器均落后于磁盘插件版本${verPart}${filesPreview}，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。`;
+        }
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'pending_reload') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? `（v${startedVer} -> v${diskVer}）`
+              : diskVer
+                ? `（v${diskVer}）`
+                : '';
+          return `侧边栏已热更新，后台 MCP 协调器可能仍运行旧版本${verPart}，请在插件管理器中关闭再开启 APT 或重载 Antigravity 窗口生效。`;
+        }
         if (startedVer && diskVer && startedVer !== diskVer) {
           return `当前常驻后端进程（v${startedVer}）落后于磁盘插件版本（v${diskVer}）${filesPreview}。请在插件管理器中关闭再开启 APT，或重载 Antigravity 窗口生效。`;
         }
@@ -2532,9 +2610,15 @@
             ? `已更新至 v${appliedVer}，請重新載入外掛以生效`
             : mismatch?.kind === 'stale_backend'
               ? '側邊欄後端版本滯後，請重新載入外掛'
-              : mismatch?.reason === 'applied_update'
-                ? '已套用外掛更新，請重新載入以生效'
-                : '偵測到外掛版本漂移，請重新載入以生效',
+              : mismatch?.driftSource === 'mcp'
+                ? '側邊欄已熱更新，MCP 協調器仍執行舊版本 — 需重新載入外掛'
+                : mismatch?.driftSource === 'both'
+                  ? '側邊欄後端與 MCP 協調器皆已滯後 — 請重新載入外掛'
+                  : mismatch?.driftSource === 'pending_reload'
+                    ? '外掛已更新，待確認 MCP 協調器重載 — 請重新載入外掛'
+                    : mismatch?.reason === 'applied_update'
+                      ? '已套用外掛更新，請重新載入以生效'
+                      : '偵測到外掛版本漂移，請重新載入以生效',
       boardDriftBannerDesc: (mismatch) => {
         const parts = [];
         if (
@@ -2568,7 +2652,13 @@
         const guide =
           mismatch?.kind === 'stale_frontend'
             ? '目前側邊欄頁面仍停留在舊版本快照，請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗。'
-            : '請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗。';
+            : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'mcp'
+              ? '側邊欄已熱更新，但 MCP 協調器仍執行舊版本，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。'
+              : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'both'
+                ? '側邊欄後端與 MCP 協調器皆執行舊版本程式碼，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。'
+                : mismatch?.kind !== 'stale_backend' && mismatch?.driftSource === 'pending_reload'
+                  ? '側邊欄已熱更新，背景 MCP 協調器可能仍執行舊版本，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。'
+                  : '請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗。';
         return parts.length > 0 ? `${parts.join('；')} — ${guide}` : guide;
       },
       updateHdr: '版本與更新',
@@ -2657,6 +2747,33 @@
           files.length > 0
             ? `（${files.slice(0, 2).join(', ')}${files.length > 2 ? ` +${files.length - 2}` : ''}）`
             : '';
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'mcp') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? `（v${startedVer} -> v${diskVer}）`
+              : startedVer
+                ? `（v${startedVer}）`
+                : '';
+          return `側邊欄已熱更新，但 MCP 協調器仍執行舊版本${verPart}${filesPreview}，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。`;
+        }
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'both') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? `（v${startedVer} -> v${diskVer}）`
+              : startedVer
+                ? `（v${startedVer}）`
+                : '';
+          return `側邊欄後端與 MCP 協調器皆落後於磁碟外掛版本${verPart}${filesPreview}，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。`;
+        }
+        if (detail?.kind !== 'stale_backend' && detail?.driftSource === 'pending_reload') {
+          const verPart =
+            startedVer && diskVer && startedVer !== diskVer
+              ? `（v${startedVer} -> v${diskVer}）`
+              : diskVer
+                ? `（v${diskVer}）`
+                : '';
+          return `側邊欄已熱更新，背景 MCP 協調器可能仍執行舊版本${verPart}，請在外掛管理器中關閉再開啟 APT 或重新載入 Antigravity 視窗生效。`;
+        }
         if (startedVer && diskVer && startedVer !== diskVer) {
           return `目前常駐後端程序（v${startedVer}）落後於磁碟外掛版本（v${diskVer}）${filesPreview}。請在外掛管理器中關閉再開啟 APT，或重新載入 Antigravity 視窗生效。`;
         }
@@ -9581,14 +9698,16 @@
   function buildBackendMismatchSignature(m) {
     if (!m) return '';
     const filesCount = Array.isArray(m.changedFiles) ? m.changedFiles.length : 0;
+    const mcpStaleCount = Array.isArray(m.mcpDrift?.stalePids) ? m.mcpDrift.stalePids.length : 0;
     const reasonPart =
       m.kind === 'stale_backend' || m.kind === 'stale_frontend' ? m.kind : m.reason || '';
-    return `${m.kind || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}|${m.appliedBranchTransition || ''}|${m.startedGitSha || ''}|${m.diskGitSha || ''}`;
+    return `${m.kind || ''}|${m.driftSource || ''}|${m.startedVersion || ''}|${m.diskVersion || ''}|${reasonPart}|${m.diskFingerprint || ''}|${filesCount}|${mcpStaleCount}|${m.appliedBranchTransition || ''}|${m.startedGitSha || ''}|${m.diskGitSha || ''}`;
   }
 
   function markStaleBackendMismatch(reason = 'route_not_found') {
     backendVersionMismatch = {
       kind: 'stale_backend',
+      driftSource: String(backendVersionMismatch?.driftSource || ''),
       startedVersion: backendVersionMismatch?.startedVersion || '',
       diskVersion: backendVersionMismatch?.diskVersion || '',
       startedGitSha: backendVersionMismatch?.startedGitSha || '',
@@ -9600,6 +9719,8 @@
       driftSummary: String(backendVersionMismatch?.driftSummary || ''),
       diskFingerprint: String(backendVersionMismatch?.diskFingerprint || ''),
       appliedBranchTransition: String(backendVersionMismatch?.appliedBranchTransition || ''),
+      mcpDrift: backendVersionMismatch?.mcpDrift || null,
+      pendingReload: backendVersionMismatch?.pendingReload || null,
     };
     if (typeof syncSettingsUpdateDot === 'function') syncSettingsUpdateDot();
     if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
@@ -9719,9 +9840,14 @@
       const rev = Number(info.apiRevision) || 0;
       const missingCaps = REQUIRED_UPDATE_CAPABILITIES.some((c) => !caps.includes(c));
       const infoStartedVer = String(info.startedVersion || '').trim();
-      const infoDiskVer = String(info.diskVersion || '').trim();
+      const infoSidecarStartedVer = String(info.sidecarStartedVersion || infoStartedVer).trim();
+      const infoDiskVer = String(info.diskVersion || info.currentVersion || '').trim();
       const infoStartedSha = String(info.startedGitSha || '').trim();
       const infoBootToken = String(info.bootToken || '').trim();
+      const infoDriftSource = String(info.driftSource || '').trim();
+      const infoMcpDrift = info.mcpDrift && typeof info.mcpDrift === 'object' ? info.mcpDrift : null;
+      const infoPendingReload =
+        info.pendingReload && typeof info.pendingReload === 'object' ? info.pendingReload : null;
       const diskShortSha = String(
         data.currentShortSha ||
           (typeof pluginUpdateState !== 'undefined' ? pluginUpdateState?.currentShortSha : '') ||
@@ -9735,7 +9861,7 @@
 
       if (!clientBootAnchor) {
         clientBootAnchor = {
-          startedVersion: infoStartedVer,
+          startedVersion: infoSidecarStartedVer,
           startedGitSha: infoStartedSha,
           apiRevision: rev,
           bootToken: infoBootToken,
@@ -9760,12 +9886,16 @@
         info.appliedUpdate?.currentBranch &&
         info.appliedUpdate.previousBranch !== info.appliedUpdate.currentBranch
           ? `${info.appliedUpdate.previousBranch} -> ${info.appliedUpdate.currentBranch}`
-          : '';
+          : infoPendingReload?.previousBranch &&
+              infoPendingReload?.currentBranch &&
+              infoPendingReload.previousBranch !== infoPendingReload.currentBranch
+            ? `${infoPendingReload.previousBranch} -> ${infoPendingReload.currentBranch}`
+            : '';
 
       const anchorVersionChanged = Boolean(
         clientBootAnchor.startedVersion &&
-          infoStartedVer &&
-          infoStartedVer !== clientBootAnchor.startedVersion,
+          infoSidecarStartedVer &&
+          infoSidecarStartedVer !== clientBootAnchor.startedVersion,
       );
       const anchorShaChanged = Boolean(
         clientBootAnchor.startedGitSha &&
@@ -9811,7 +9941,8 @@
       if (rev < EXPECTED_SERVER_API_REVISION || missingCaps) {
         backendVersionMismatch = {
           kind: 'stale_backend',
-          startedVersion: infoStartedVer,
+          driftSource: infoDriftSource,
+          startedVersion: infoSidecarStartedVer || infoStartedVer,
           diskVersion: infoDiskVer,
           startedGitSha: infoStartedSha,
           diskGitSha: diskShortSha,
@@ -9820,12 +9951,15 @@
           driftSummary: String(info.driftSummary || ''),
           diskFingerprint: String(info.diskFingerprint || ''),
           appliedBranchTransition,
+          mcpDrift: infoMcpDrift,
+          pendingReload: infoPendingReload,
         };
       } else if (frontendStaleReason) {
         backendVersionMismatch = {
           kind: 'stale_frontend',
-          startedVersion: clientBootAnchor.startedVersion || infoStartedVer,
-          diskVersion: diskCurrentVer || infoDiskVer || infoStartedVer,
+          driftSource: infoDriftSource,
+          startedVersion: clientBootAnchor.startedVersion || infoSidecarStartedVer || infoStartedVer,
+          diskVersion: diskCurrentVer || infoDiskVer || infoSidecarStartedVer || infoStartedVer,
           startedGitSha: clientBootAnchor.startedGitSha || infoStartedSha,
           diskGitSha: diskShortSha || infoStartedSha,
           apiRevision: rev,
@@ -9834,22 +9968,60 @@
           driftSummary: String(info.driftSummary || ''),
           diskFingerprint: String(info.diskFingerprint || ''),
           appliedBranchTransition,
+          mcpDrift: infoMcpDrift,
+          pendingReload: infoPendingReload,
         };
       } else if (info.versionDrifted) {
+        const mcpFiles = Array.isArray(infoMcpDrift?.changedFiles)
+          ? infoMcpDrift.changedFiles
+          : [];
+        const mergedFiles = infoFiles.length > 0 ? infoFiles : mcpFiles;
+        const effectiveStartedVer =
+          infoDriftSource === 'mcp'
+            ? String(infoMcpDrift?.startedVersion || infoStartedVer || '').trim()
+            : infoDriftSource === 'pending_reload'
+              ? String(infoPendingReload?.fromVersion || infoStartedVer || '').trim()
+              : infoStartedVer;
+        const effectiveDiskVer =
+          infoDriftSource === 'mcp'
+            ? String(infoMcpDrift?.currentVersion || infoDiskVer || '').trim()
+            : infoDriftSource === 'pending_reload'
+              ? String(infoPendingReload?.toVersion || infoDiskVer || '').trim()
+              : infoDiskVer;
+        const pendingFromSha = String(infoPendingReload?.fromCommit || '').trim().slice(0, 7);
+        const pendingToSha = String(infoPendingReload?.toCommit || '').trim().slice(0, 7);
+        const effectiveStartedSha =
+          infoDriftSource === 'pending_reload' && pendingFromSha
+            ? pendingFromSha
+            : infoStartedSha;
+        const effectiveDiskSha =
+          infoDriftSource === 'pending_reload' && !diskShortSha && pendingToSha
+            ? pendingToSha
+            : diskShortSha;
         backendVersionMismatch = {
           kind: 'version_drifted',
-          startedVersion: infoStartedVer,
-          diskVersion: infoDiskVer,
-          startedGitSha: infoStartedSha,
-          diskGitSha: diskShortSha,
+          driftSource: infoDriftSource || (infoMcpDrift?.drifted ? 'mcp' : 'sidecar'),
+          startedVersion: effectiveStartedVer,
+          diskVersion: effectiveDiskVer,
+          startedGitSha: effectiveStartedSha,
+          diskGitSha: effectiveDiskSha,
           reason: String(info.driftReason || 'version_drifted'),
-          changedFiles: infoFiles.slice(0, 20),
+          changedFiles: mergedFiles.slice(0, 20),
           driftSummary: String(info.driftSummary || ''),
           diskFingerprint: String(info.diskFingerprint || ''),
           appliedBranchTransition,
+          mcpDrift: infoMcpDrift,
+          pendingReload: infoPendingReload,
         };
       } else {
         backendVersionMismatch = null;
+        if (
+          infoDriftSource === 'none' &&
+          !info.appliedUpdate &&
+          typeof pluginUpdateAppliedVersion !== 'undefined'
+        ) {
+          pluginUpdateAppliedVersion = '';
+        }
       }
       const appliedCurVer = String(info.appliedUpdate?.currentVersion || '')
         .trim()
@@ -22232,13 +22404,8 @@
         renderUpdateCard();
       }
       if (ctx.mode === 'batch_archive_worktrees' && modalStillActive) {
-        if (err?.isBackendMismatch) {
-          backendVersionMismatch = {
-            kind: 'stale_backend',
-            startedVersion: '',
-            diskVersion: '',
-            reason: err.code || 'route_not_found',
-          };
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
         }
         flashToast(err?.message || L().batchArchiveErrToast, 'err', 4200);
       }
@@ -24283,6 +24450,21 @@
         curPills.push(`<span class="update-pill">v${esc(st.currentVersion)}</span>`);
       } else if (runningVer || diskVer) {
         curPills.push(`<span class="update-pill">v${esc(runningVer || diskVer)}</span>`);
+      }
+      if (
+        needsReload &&
+        (!runningVer || !diskVer || runningVer === diskVer) &&
+        (mismatch?.driftSource === 'mcp' ||
+          mismatch?.driftSource === 'both' ||
+          (mismatch?.driftSource === 'pending_reload' && (!runningSha || !diskSha || sameSha)))
+      ) {
+        const pillLabel =
+          mismatch.driftSource === 'both'
+            ? 'Sidecar + MCP'
+            : mismatch.driftSource === 'pending_reload'
+              ? t.updateBadgeReloadRequired
+              : 'MCP';
+        curPills.push(`<span class="update-pill warn">${esc(pillLabel)}</span>`);
       }
       if (st) {
         if (isGit) {

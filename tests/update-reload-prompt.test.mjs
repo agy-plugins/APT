@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,12 +17,16 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 import {
+  applyPluginUpdate,
   resetUpdateCache,
   resolveDefaultPluginDir,
 } from '../lib/updater.mjs';
 import {
   createDriftMonitor,
   DEFAULT_DRIFT_WATCH_FILES,
+  getMcpRuntimeSnapshotPath,
+  getPendingReloadPath,
+  readPendingReload,
 } from '../lib/version-drift.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1292,4 +1297,481 @@ test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on man
   assert.match(appJs, /elUpdateCard\?\.scrollIntoView\?\.\(\{\s*block:\s*'end',\s*behavior:\s*'smooth'\s*\}\)/);
   assert.equal(themeCss.includes('\u00b7'), false, 'theme.css must not contain U+00B7');
   assert.equal(appJs.includes('\u00b7'), false, 'app.js must not contain U+00B7');
+});
+
+test('Issue #41: applyPluginUpdate writes pending-reload.json immediately after git merge (before checkPluginUpdate), survives Sidecar hot-restart with stale MCP, and auto-clears after MCP restart', async (t) => {
+  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-issue41-e2e-'));
+  const geminiDir = join(sandboxRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'apt');
+  mkdirSync(stateDir, { recursive: true });
+
+  t.after(() => {
+    resetUpdateCache();
+    try {
+      rmSync(sandboxRoot, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup lock
+    }
+  });
+
+  // 1. Create bare remote + pluginSandbox at v2.0.1, then push v2.1.0 to origin/main
+  const { upstreamWork, pluginSandbox } = createSameCommitChannelSandbox(sandboxRoot, '2.0.1');
+  writeManifest(upstreamWork, '2.1.0');
+  writeFileSync(join(upstreamWork, 'mcp', 'server.mjs'), '// updated mcp server v2.1.0\n', 'utf8');
+  writeFileSync(join(upstreamWork, 'sidecars', 'threads', 'main.mjs'), '// updated sidecar v2.1.0\n', 'utf8');
+  git(['add', '.'], upstreamWork);
+  git(['commit', '-m', 'chore(release): v2.1.0'], upstreamWork);
+  git(['tag', 'v2.1.0'], upstreamWork);
+  git(['tag', '-f', 'stable'], upstreamWork);
+  git(['push', 'origin', 'main', '--tags', '--force'], upstreamWork);
+
+  // 2. Start real old MCP process on v2.0.1 (simulating persistent stdio MCP left running across Sidecar hot-restart)
+  const spawnMcp = (envExtra = {}) => {
+    const child = spawn(process.execPath, [join(REPO_ROOT, 'mcp', 'server.mjs')], {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        PROJECT_THREADS_PLUGIN_ROOT: pluginSandbox,
+        ...envExtra,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    return child;
+  };
+
+  const oldMcp = spawnMcp();
+  t.after(() => {
+    try {
+      if (oldMcp.exitCode === null) oldMcp.kill();
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+
+  let oldMcpInitOut = '';
+  oldMcp.stdout.setEncoding('utf8');
+  await new Promise((resolveInit, rejectInit) => {
+    const timer = setTimeout(() => rejectInit(new Error('old MCP init timeout')), 8000);
+    oldMcp.stdout.on('data', (chunk) => {
+      oldMcpInitOut += chunk;
+      if (oldMcpInitOut.includes('\n')) {
+        clearTimeout(timer);
+        resolveInit();
+      }
+    });
+    oldMcp.stdin.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } })}\n`,
+    );
+  });
+  const oldMcpSnapPath = getMcpRuntimeSnapshotPath({ stateDir, pid: oldMcp.pid });
+  assert.equal(existsSync(oldMcpSnapPath), true, 'Old MCP snapshot must exist before update');
+
+  // 3. Run applyPluginUpdate() and verify pending-reload.json is written synchronously right after git merge (before checkPluginUpdate)
+  const applyRes = await applyPluginUpdate({
+    channel: 'stable',
+    pluginDir: pluginSandbox,
+    stateDir,
+  });
+  assert.equal(applyRes.ok, true);
+  assert.equal(applyRes.updated, true);
+  assert.equal(applyRes.currentVersion, '2.1.0');
+  const pendingAfterApply = readPendingReload({
+    pluginRoot: pluginSandbox,
+    stateDir,
+  });
+  assert.ok(
+    pendingAfterApply,
+    'pending-reload.json MUST be persisted immediately after git merge',
+  );
+  assert.equal(pendingAfterApply.fromVersion, '2.0.1');
+  assert.equal(pendingAfterApply.toVersion, '2.1.0');
+  assert.deepEqual(pendingAfterApply.staleMcpPids, [oldMcp.pid]);
+  if (applyRes.status?.checkedAt) {
+    assert.ok(
+      Date.parse(pendingAfterApply.appliedAt) <= Date.parse(applyRes.status.checkedAt),
+      'pending-reload.json timestamp must not lag behind checkPluginUpdate completion',
+    );
+  }
+  const updaterSrc = readFileSync(new URL('../lib/updater.mjs', import.meta.url), 'utf8');
+  const applyStart = updaterSrc.indexOf('export async function applyPluginUpdate');
+  const writeIdx = updaterSrc.indexOf('writePendingReload(', applyStart);
+  const checkIdx = updaterSrc.indexOf('await checkPluginUpdate(', applyStart);
+  assert.ok(writeIdx !== -1 && checkIdx !== -1 && writeIdx < checkIdx, 'writePendingReload must execute before checkPluginUpdate');
+
+  // 4. Simulate Sidecar hot-restart onto v2.1.0 (fresh main.mjs process, empty appliedPluginUpdate memory)
+  const bridgeEnv = {
+    ANTIGRAVITY_GEMINI_DIR: geminiDir,
+    ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+    PROJECT_THREADS_PLUGIN_ROOT: pluginSandbox,
+    PROJECT_THREADS_DRIFT_THROTTLE_MS: '0',
+  };
+  const lsAddress = await startStubLsServer(t);
+
+  const startBridgeOnExistingState = async (tag) => {
+    const driverDir = join(sandboxRoot, `driver-${tag}`);
+    mkdirSync(driverDir, { recursive: true });
+    const sdkShimPath = join(driverDir, 'sidecar-sdk-stub.mjs');
+    writeFileSync(
+      sdkShimPath,
+      `export class Response { constructor(body, init) { this.body = body; this.init = init; } }
+export class SidecarApp {
+  constructor() { this.routes = []; this.pages = []; globalThis.__PT_ROUTES = this.routes; globalThis.__PT_PAGES = this.pages; }
+  page(path, handler) { this.pages.push({ path, handler }); }
+  api(path, handler, method) { this.routes.push({ path, handler, method: String(method || 'GET').toUpperCase() }); }
+  run() {}
+  start() {}
+}`,
+      'utf8',
+    );
+    const loaderPath = join(driverDir, 'loader.mjs');
+    writeFileSync(
+      loaderPath,
+      `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'sidecar_sdk') return { url: pathToFileURL(${JSON.stringify(sdkShimPath)}).href, shortCircuit: true };
+  return nextResolve(specifier, context);
+}`,
+      'utf8',
+    );
+    const driverPath = join(driverDir, 'driver.mjs');
+    writeFileSync(
+      driverPath,
+      `import http from 'node:http';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loaderPath)}).href);
+await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
+const routes = globalThis.__PT_ROUTES || [];
+const pages = globalThis.__PT_PAGES || [];
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url || '/', 'http://127.0.0.1');
+  const method = String(req.method || 'GET').toUpperCase();
+  const route = routes.find((r) => r.path === u.pathname && r.method === method);
+  if (!route) {
+    const page = method === 'GET' ? pages.find((p) => p.path === u.pathname) : null;
+    if (page) {
+      const out = await page.handler({});
+      res.statusCode = 200;
+      res.setHeader('Content-Type', out?.init?.contentType || 'text/html; charset=utf-8');
+      res.end(String(out?.body || ''));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('Not found');
+    return;
+  }
+  const data = Object.fromEntries(u.searchParams.entries());
+  const out = await route.handler(data);
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(out));
+});
+server.listen(0, '127.0.0.1', () => process.stdout.write('READY ' + server.address().port + '\\n'));
+process.stdin.resume();
+process.stdin.on('end', () => server.close(() => process.exit(0)));`,
+      'utf8',
+    );
+    const proc = spawn(process.execPath, [driverPath], {
+      cwd: driverDir,
+      env: { ...process.env, ...bridgeEnv, ANTIGRAVITY_LS_ADDRESS: lsAddress, ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const port = await new Promise((resolvePort, rejectPort) => {
+      let buf = '';
+      const timer = setTimeout(() => rejectPort(new Error('bridge start timeout')), 10_000);
+      proc.stdout.on('data', (d) => {
+        buf += d.toString('utf8');
+        const m = buf.match(/READY (\d+)/);
+        if (m) {
+          clearTimeout(timer);
+          resolvePort(Number(m[1]));
+        }
+      });
+    });
+    t.after(() => {
+      try {
+        proc.stdin.end();
+      } catch {
+        // Ignore cleanup errors
+      }
+    });
+    const baseUrl = `http://127.0.0.1:${port}`;
+    return {
+      baseUrl,
+      fetchBridge: (url, opts) => fetch(`${baseUrl}${url}`, opts),
+      getJson: async (p) => (await fetch(`${baseUrl}${p}`)).json(),
+      getText: async (p) => (await fetch(`${baseUrl}${p}`)).text(),
+    };
+  };
+
+  const hotBridge = await startBridgeOnExistingState('hot-restarted');
+  const htmlText = await hotBridge.getText('/');
+  const metaMatch = htmlText.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
+  assert.ok(metaMatch);
+  const hotBootMeta = JSON.parse(
+    metaMatch[1]
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&'),
+  );
+  assert.equal(hotBootMeta.startedVersion, '2.1.0');
+
+  // New Webview + hot-restarted Sidecar STILL detects stale v2.0.1 MCP!
+  const hotStatus = await hotBridge.getJson('/api/update_status?bg=0');
+  assert.equal(hotStatus.serverInfo.versionDrifted, true);
+  assert.equal(hotStatus.serverInfo.driftSource, 'mcp');
+  assert.equal(hotStatus.serverInfo.startedVersion, '2.0.1');
+  assert.equal(hotStatus.serverInfo.sidecarStartedVersion, '2.1.0');
+  assert.equal(hotStatus.serverInfo.diskVersion, '2.1.0');
+  assert.equal(hotStatus.serverInfo.appliedUpdate, null);
+  assert.equal(hotStatus.serverInfo.mcpDrift?.drifted, true);
+  assert.deepEqual(hotStatus.serverInfo.mcpDrift?.stalePids, [oldMcp.pid]);
+
+  const hotVm = createFrontendUpdateVm({
+    fetchImpl: hotBridge.fetchBridge,
+    locale: 'zh-CN',
+    bootMeta: hotBootMeta,
+    settingsScreenOpen: true,
+  });
+  await hotVm.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(hotVm.api.getState().backendVersionMismatch?.kind, 'version_drifted', 'Must NOT misclassify MCP drift as stale_frontend');
+  assert.equal(hotVm.api.getState().backendVersionMismatch?.driftSource, 'mcp');
+  assert.equal(hotVm.getEl('update-status-badge').textContent, '需重载插件');
+  assert.equal(hotVm.getEl('update-reload-banner').hidden, false);
+  assert.match(hotVm.getEl('update-reload-banner').textContent, /MCP 协调器.*v2\.0\.1 -> v2\.1\.0/);
+  assert.match(hotVm.getEl('val-update-current').innerHTML, /update-pill warn.*v2\.0\.1 -&gt; v2\.1\.0|update-pill warn.*v2\.0\.1 -> v2\.1\.0/);
+  assert.equal(hotVm.getEl('settings-update-dot').hidden, false);
+
+  // 5. Terminate old v2.0.1 MCP and launch new v2.1.0 MCP -> pending-reload.json auto-clears & status returns Up to date!
+  const oldMcpDone = new Promise((resolveExit) => oldMcp.once('exit', resolveExit));
+  oldMcp.stdin.end();
+  await oldMcpDone;
+
+  const newMcp = spawnMcp();
+  t.after(() => {
+    try {
+      if (newMcp.exitCode === null) newMcp.kill();
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+  let newMcpOut = '';
+  newMcp.stdout.setEncoding('utf8');
+  await new Promise((resolveInit, rejectInit) => {
+    const timer = setTimeout(() => rejectInit(new Error('new MCP init timeout')), 8000);
+    newMcp.stdout.on('data', (chunk) => {
+      newMcpOut += chunk;
+      if (newMcpOut.includes('\n')) {
+        clearTimeout(timer);
+        resolveInit();
+      }
+    });
+    newMcp.stdin.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } })}\n`,
+    );
+  });
+
+  const cleanStatus = await hotBridge.getJson('/api/update_status?bg=0');
+  assert.equal(cleanStatus.serverInfo.versionDrifted, false);
+  assert.equal(cleanStatus.serverInfo.driftSource, 'none');
+  assert.equal(cleanStatus.serverInfo.mcpDrift?.drifted, false);
+  assert.deepEqual(cleanStatus.serverInfo.mcpDrift?.activePids, [newMcp.pid]);
+  assert.equal(existsSync(getPendingReloadPath({ stateDir })), false, 'pending-reload.json must auto-clear once all processes align');
+
+  await hotVm.api.loadPluginUpdateStatus({ bg: false });
+  assert.equal(hotVm.api.getState().backendVersionMismatch, null);
+  assert.equal(hotVm.getEl('update-reload-banner').hidden, true);
+  assert.equal(hotVm.getEl('settings-update-dot').hidden, true);
+
+  const newMcpDone = new Promise((resolveExit) => newMcp.once('exit', resolveExit));
+  newMcp.stdin.end();
+  await newMcpDone;
+});
+
+test('Issue #41: batch_archive_worktrees modal mismatch invokes markStaleBackendMismatch() and preserves mismatch state + lights dot/banner', async () => {
+  const { api, getEl } = createFrontendUpdateVm({
+    fetchImpl: async () => ({}),
+    locale: 'zh-CN',
+    settingsScreenOpen: false,
+  });
+
+  // Seed prior drift details so we prove markStaleBackendMismatch() preserves them instead of wiping to ''
+  api.inspectServerInfo({
+    threads: [],
+    serverInfo: {
+      startedVersion: '2.0.1',
+      sidecarStartedVersion: '2.0.1',
+      diskVersion: '2.1.0',
+      apiRevision: api.EXPECTED_SERVER_API_REVISION,
+      capabilities: ['update_status', 'update_check', 'update_apply'],
+      versionDrifted: true,
+      driftSource: 'sidecar',
+      changedFiles: ['sidecars/threads/main.mjs'],
+    },
+  });
+
+  // Override submitBatchArchiveWorktrees inside the VM via modal test using same-scope helper
+  const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const constStart = appJs.indexOf('const EXPECTED_SERVER_API_REVISION');
+  const constEnd = appJs.indexOf('const params =', constStart);
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const apiStart = appJs.indexOf('function createApiError(');
+  const apiEnd = appJs.indexOf('// ---------- Rich Markdown', apiStart);
+  const modalConfirmStart = appJs.indexOf("elModalConfirm.addEventListener('click', async () => {");
+  const modalConfirmEnd = appJs.indexOf('  // Composer auto-grow', modalConfirmStart);
+  const updStart = appJs.indexOf('// ---------- Plugin Version & Update Checker ----------');
+  const updEnd = appJs.indexOf('  // ---------- Boot & Reactive Polling ----------', updStart);
+
+  const els = new Map();
+  const getEl2 = (id) => {
+    if (!els.has(id)) els.set(id, makeMockElement(id));
+    return els.get(id);
+  };
+  const toastCalls = [];
+  const ctx2 = {
+    console,
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Promise,
+    Error,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Math,
+    JSON,
+    doFetch: async () => ({}),
+    document: { getElementById: getEl2, activeElement: null },
+    ICONS: { branch: '<svg/>' },
+    flashToast: (msg, tone) => toastCalls.push({ msg, tone }),
+    applyLocale: () => {},
+    esc: (s) => String(s ?? ''),
+    relTimeAgo: () => 'just now',
+    syncHostConversationScope: async () => false,
+    buildScopePayload: (extra = {}) => ({ workspace: '/demo/repo', ...extra }),
+    populateDispatchModelSelect: () => {},
+    renderSettingsScreen: () => {},
+    syncSettingsActionState: () => {},
+    readSettingsSlotValue: () => 'inherit',
+    loadSettingsData: async () => true,
+    refreshBoard: async () => {},
+    isSettingsDraftDirty: () => false,
+    validateRebindTargetId: () => ({ ok: true, targetId: '' }),
+    syncRebindModalPreview: () => {},
+    setMemoryDirty: () => {},
+    renderMemoryUi: () => {},
+    showCleanupResultToast: () => {},
+    syncModalConfirmButton: () => {},
+    submitBatchArchiveWorktrees: async () => {
+      const err = new Error('Sidecar route missing');
+      err.isBackendMismatch = true;
+      err.code = 'sidecar_route_not_found';
+      throw err;
+    },
+  };
+
+  vm.runInNewContext(
+    `
+    ${appJs.slice(constStart, constEnd)}
+    ${appJs.slice(i18nStart, i18nEnd)}
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    let settingsScreenOpen = false;
+    let sidecarFetchSupportsSignal = null;
+    let pluginUpdateState = null;
+    let pluginUpdateChecking = false;
+    let pluginUpdateApplying = false;
+    let pluginUpdateAppliedVersion = '';
+    let pluginUpdatePollTimer = null;
+    let backendVersionMismatch = null;
+    let serverCapabilities = new Set();
+    let updateCardError = '';
+    let updateStatusTimer = null;
+    let updateStatusNotice = { text: '', tone: 'ok' };
+    let activeModalCtx = null;
+    const elBtnSettings = document.getElementById('btn-settings');
+    const elSettingsUpdateDot = document.getElementById('settings-update-dot');
+    const elUpdateCard = document.getElementById('settings-update-card');
+    const elUpdateBadge = document.getElementById('update-status-badge');
+    const elBtnChannelStable = document.getElementById('btn-channel-stable');
+    const elBtnChannelDev = document.getElementById('btn-channel-dev');
+    const elBtnUpdateCheck = document.getElementById('btn-update-check');
+    const elBtnUpdateApply = document.getElementById('btn-update-apply');
+    const elBtnUpdateRelease = document.getElementById('btn-update-release');
+    const elUpdateDirtyWarn = document.getElementById('update-dirty-warn');
+    const elUpdateNonGitHint = document.getElementById('update-nongit-hint');
+    const elUpdateReloadBanner = document.getElementById('update-reload-banner');
+    const elUpdateErr = document.getElementById('update-err');
+    const elUpdateStatusMsg = document.getElementById('update-status-msg');
+    const elModalBackdrop = document.getElementById('pt-modal-backdrop');
+    const elModalTitle = document.getElementById('pt-modal-title');
+    const elModalClose = document.getElementById('pt-modal-close');
+    const elModalThread = document.getElementById('pt-modal-thread');
+    const elModalWtInfo = document.getElementById('pt-modal-wt-info');
+    const elModalRebindBox = document.getElementById('pt-modal-rebind-box');
+    const elModalRebindInput = document.getElementById('pt-modal-rebind-input');
+    const elModalRebindSelect = document.getElementById('pt-modal-rebind-select');
+    const elModalWarn = document.getElementById('pt-modal-warn');
+    const elModalRemoveRow = document.getElementById('pt-modal-remove-row');
+    const elModalBranchRow = document.getElementById('pt-modal-branch-row');
+    const elModalForceRow = document.getElementById('pt-modal-force-row');
+    const elModalRemoveWt = document.getElementById('pt-modal-remove-wt');
+    const elModalDelBranch = document.getElementById('pt-modal-del-branch');
+    const elModalForceWt = document.getElementById('pt-modal-force-wt');
+    const elModalErr = document.getElementById('pt-modal-err');
+    const elModalCancel = document.getElementById('pt-modal-cancel');
+    const elModalConfirm = document.getElementById('pt-modal-confirm');
+    function closePtModal() { activeModalCtx = null; elModalBackdrop.hidden = true; }
+    ${appJs.slice(apiStart, apiEnd)}
+    ${appJs.slice(modalConfirmStart, modalConfirmEnd)}
+    ${appJs.slice(updStart, updEnd)}
+    this.testApi = {
+      EXPECTED_SERVER_API_REVISION,
+      inspectServerInfo,
+      setActiveModalCtx(v) { activeModalCtx = v; },
+      async triggerConfirm() { return elModalConfirm.trigger('click'); },
+      getMismatch() { return backendVersionMismatch; },
+    };
+    `,
+    ctx2,
+  );
+
+  ctx2.testApi.inspectServerInfo({
+    threads: [],
+    serverInfo: {
+      startedVersion: '2.0.1',
+      sidecarStartedVersion: '2.0.1',
+      diskVersion: '2.1.0',
+      apiRevision: ctx2.testApi.EXPECTED_SERVER_API_REVISION,
+      capabilities: ['update_status', 'update_check', 'update_apply'],
+      versionDrifted: true,
+      driftSource: 'sidecar',
+      changedFiles: ['sidecars/threads/main.mjs'],
+    },
+  });
+  ctx2.testApi.setActiveModalCtx({ mode: 'batch_archive_worktrees', busy: false });
+  await ctx2.testApi.triggerConfirm();
+
+  const mm = ctx2.testApi.getMismatch();
+  assert.equal(mm?.kind, 'stale_backend');
+  assert.equal(mm?.reason, 'sidecar_route_not_found');
+  assert.equal(mm?.startedVersion, '2.0.1', 'markStaleBackendMismatch must preserve startedVersion');
+  assert.equal(mm?.diskVersion, '2.1.0', 'markStaleBackendMismatch must preserve diskVersion');
+  assert.deepEqual(mm?.changedFiles, ['sidecars/threads/main.mjs']);
+  assert.equal(getEl2('settings-update-dot').hidden, false);
+  assert.equal(getEl2('board-drift-banner').hidden, false);
+  assert.equal(toastCalls[0]?.tone, 'err');
+  assert.ok(api.getState().backendVersionMismatch);
+  assert.equal(getEl('settings-update-dot').hidden, false);
 });

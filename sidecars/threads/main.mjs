@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
 import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
-import { getAppDataDir, getCascadeModelCatalog, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import { getAppDataDir, getCascadeModelCatalog, getStateDir, resolveLsEndpoint } from '../../lib/ls-client.mjs';
 import {
   dismissMigrationNotice,
   getLastMigrationError,
@@ -16,7 +16,7 @@ import {
   checkPluginUpdate,
   getPluginUpdateStatus,
 } from '../../lib/updater.mjs';
-import { createDriftMonitor } from '../../lib/version-drift.mjs';
+import { createDriftMonitor, evaluatePluginDriftState } from '../../lib/version-drift.mjs';
 import {
   createWatchdogScheduler,
   getWatchdogStatus,
@@ -171,6 +171,15 @@ const STARTED_AT = new Date().toISOString();
 const BOOT_TOKEN = randomUUID();
 let startedGitSha = '';
 let appliedPluginUpdate = null;
+let cachedAggregateDrift = null;
+
+function resolvePendingReloadTtlMs() {
+  const raw = String(process.env.APT_PENDING_RELOAD_TTL_MS ?? '').trim();
+  if (raw !== '' && Number.isFinite(Number(raw))) {
+    return Math.max(0, Number(raw));
+  }
+  return undefined;
+}
 
 execFile(
   'git',
@@ -190,36 +199,54 @@ function buildServerInfo(opts = {}) {
   const installGuard = getInstallGuardCached({ force: forceInstallGuard });
   const migrationError = getLastMigrationError(getAppDataDir());
   const applied = appliedPluginUpdate ? { ...appliedPluginUpdate } : null;
-  const versionDrifted = Boolean(drift.drifted || applied);
-  const branchTransition =
-    applied?.previousBranch &&
-    applied?.currentBranch &&
-    applied.previousBranch !== applied.currentBranch
-      ? `${applied.previousBranch} -> ${applied.currentBranch}`
-      : '';
-  const driftReason = drift.drifted
-    ? drift.driftReason
-    : applied
-      ? 'applied_update'
-      : '';
-  const driftSummary = drift.drifted
-    ? drift.driftSummary
-    : branchTransition || (applied?.currentVersion ? `v${applied.currentVersion}` : '');
-  const diskFiles = [...drift.changedFiles];
+
+  let agg = null;
+  if (
+    !force &&
+    DRIFT_THROTTLE_MS > 0 &&
+    cachedAggregateDrift &&
+    cachedAggregateDrift.checkedAt === drift.checkedAt &&
+    cachedAggregateDrift.appliedRef === appliedPluginUpdate
+  ) {
+    agg = cachedAggregateDrift.value;
+  } else {
+    const ttlOverride = resolvePendingReloadTtlMs();
+    agg = evaluatePluginDriftState({
+      pluginRoot: PLUGIN_ROOT,
+      stateDir: getStateDir(),
+      driftMonitor,
+      sidecarDrift: drift,
+      force,
+      appliedUpdate: applied,
+      ...(ttlOverride !== undefined ? { pendingReloadTtlMs: ttlOverride } : {}),
+    });
+    cachedAggregateDrift = {
+      checkedAt: drift.checkedAt,
+      appliedRef: appliedPluginUpdate,
+      value: agg,
+    };
+  }
+
+  const diskFiles = [...(agg.changedFiles || drift.changedFiles || [])];
   return {
-    startedVersion: drift.startedVersion,
-    diskVersion: drift.diskVersion || applied?.currentVersion || drift.startedVersion,
+    startedVersion: agg.startedVersion || drift.startedVersion,
+    sidecarStartedVersion: agg.sidecarStartedVersion || drift.startedVersion,
+    diskVersion: agg.diskVersion || drift.diskVersion || applied?.currentVersion || drift.startedVersion,
+    currentVersion: agg.currentVersion || agg.diskVersion || drift.diskVersion || drift.startedVersion,
     startedGitSha,
     startedAt: STARTED_AT,
     bootToken: BOOT_TOKEN,
     apiRevision: SERVER_API_REVISION,
     capabilities: SERVER_CAPABILITIES,
-    versionDrifted,
-    driftReason,
+    versionDrifted: Boolean(agg.versionDrifted),
+    driftSource: agg.driftSource || 'none',
+    driftReason: agg.driftReason || '',
     changedFiles: diskFiles,
     driftedFiles: [...diskFiles],
-    driftSummary,
-    diskFingerprint: drift.diskFingerprint,
+    driftSummary: agg.driftSummary || '',
+    diskFingerprint: agg.diskFingerprint || drift.diskFingerprint,
+    mcpDrift: agg.mcpDrift || null,
+    pendingReload: agg.pendingReload || null,
     appliedUpdate: applied,
     installGuard,
     migrationError,

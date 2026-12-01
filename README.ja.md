@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.1.0-38BDF8?style=flat-square" alt="Version v2.1.0" />
+    <img src="https://img.shields.io/badge/version-v2.1.1-38BDF8?style=flat-square" alt="Version v2.1.1" />
     <img src="https://img.shields.io/badge/dependencies-ゼロ依存%20(Node.js%20ESM)-34D399?style=flat-square" alt="ゼロ依存" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -32,7 +32,7 @@
 | 📥 **保留中の決定（Pending Decisions）** | 完了したスレッドは自動で報告が戻り、クイックボタン、カスタム指示、ローカル同期高速読取り（`#38`）ですぐに対応できます。 |
 | 👀 **インラインプレビュー & ライブ手順 (`#40`)** | ワーカー専用の `update_steps` 進捗、`/skills` 補完、スレッド一覧の折りたたみ、大規模アーカイブの段階読込と下書きモデル切替に対応します。 |
 | 🧠 **階層型プロジェクトメモリ** | プロジェクトごとの厳密な `thr-NNN` 分離により、軽量インデックス、オンデマンドトピック、レガシーメモリのワンクリック AI 分割を提供します。 |
-| 🔄 **移行・ガード & バイリンガル更新** | v1.x ロスレス移行、二重導入ガード、空白画面タイムアウト復旧カード（`#38`）、ドリフトバナー、1:1 英中対訳 GitHub Release Notes 更新を備えます。 |
+| 🔄 **移行・ガード & バイリンガル更新** | v1.x ロスレス移行、二重導入ガード、タイムアウト復旧（`#38`）、プロセス間 MCP ドリフト検出と再起動耐性リロード通知（`#41`）、1:1 英中対訳 Release Notes を備えます。 |
 
 ## コアワークフロー
 
@@ -97,7 +97,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 - **Fail-Closed 分離、ウォッチドッグ & `update_steps` 解禁（`#40`）**: リアルタイムの `GetConversation` メタデータと Git リポジトリルートにより、スレッド・バインディング・決定事項・メモリを厳密にスコープ分離します（`get_thread_detail`、`send_thread_message`、`archive_thread` は `scope: "*"` を渡さない限りプロジェクトスコープを要求し、プロジェクト内 `thr-NNN` および従来の `#N` 検索は対象プロジェクトに厳密限定）。プロジェクト単位の非ブロッキング背景ウォッチドッグ（`lib/watchdog.mjs`）が停滞実行、長時間バックグラウンド `run_command` タスク、状態不整合をスヌーズ・クールダウン・アトミッククレーム重複排除付きで監視します。`dispatch_thread` および継続ターンでは `SendUserCascadeMessage` に `customAgentSpec`（`AGENT_SURFACE_CLI`）と具体的な `plannerConfig` ガードを付与し（LS 拒否時は fail-open リトライ）、Coordinator を汚染せずワーカー専用に `update_steps` ライブ進捗チェックリストを解禁します。
 - **3 モード別モデル、スラッシュスキル、実行時間テレメトリ & UI 高速化（`#36`）**: 2 階層モデルファミリー + 思考レベルセレクターによりスレッド途中でのモデル切替時に **"Next message uses ..."** 下書きピルとワンクリック戻しを表示し、統一された **`Extra High`** 正規化、3 つの独立モードデフォルト（Worktree / Read-Only / Review）、ファーストクラスの **`inherit`（Coordinator に追従）** 解決、インライン `/` スラッシュコマンド・Skill 補完（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 注入、ホストコマンド用のメインウィンドウ引き継ぎバナー）、追加 RPC ゼロのトークン/コンパクション表示、さらにマルチターン累積・実行中ライブ加算・アーカイブ時凍結の実行時間テレメトリを提供します。Swarm スタイルのボードは `--pt-*` スコープトークン、構造化ステータスチップとカードメタデータ、`ReadProject` による実プロジェクト名、安定した `.chat-stream` / `.trace-box` レイアウト、作業スレッド領域の折りたたみ（`#o2-overview-top` をライブ維持しつつ `localStorage` 保存）、40 件単位のアーカイブ段階ページネーションと `data-rel-ts` 原地相対時刻更新、ライブ停止/キャンセル対応の 1:1 インライン **`Preview`** ドロワー、**`Open ↗`** ポップアウト、`English / 简体中文 / 繁體中文` の自動ロケール同期を備えています。
 - **独立 Codex CLI エンジン、統合設定 & 外部ソフトアーカイブ（`#27`、`#30`-`#32`、`#34`、`#36`）**: Antigravity LS 外の隔離 Git Worktree（または読み取り専用/レビュー範囲）でローカル `codex exec` / `codex exec resume`（`lib/engines/`）を直接実行し、Windows の npm `codex.js` shim を静的展開してネイティブ `codex.exe`（`native-from-shim`）を直接起動し GUI ホストより真の CUI `node.exe` を優先します（60 秒整合プローブキャッシュ付き）。`lib/engines/codex-external-sessions.mjs`（`#32`）は対象プロジェクトと Worktree に厳密スコープした上で未管理の外部ネイティブ `~/.codex/sessions` を安全に検出して読み取り専用プレビューとコピー可能な `codex resume` ヒントを提供し、`lib/engines/codex-external-archives.mjs`（`#36`）はプロジェクト別の可逆ローカルソフトアーカイブを `<stateDir>/external-codex-archives.json` に永続化（ロック保護・`~/.codex/` 非改変）し、認可後 `stamp` 短絡と一括アーカイブ/復元に対応します。モード別（`worktree` / `readonly` / `review`）の `[Engine] + [Model] + [Effort]` アトミック保存（`codex.modeModels.*`）、オフラインカタログフォールバック（`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`）、`worktree_removed` 分離、`danger-full-access` 確認、ホワイトリスト `@openai/codex` インストール（`POST /api/codex_install`）を統合しています。
-- **高耐性ポーリング、MCP 高速読取、可観測性 & バイリンガル更新器（`#38`）**: 高頻度 `/api/state` ペイロードを軽量化し 7 秒時間予算の縮退スナップショットと初回 `getWorkspaceUris` タイムアウト復旧カード（**`Retry Now`**）を提供し、MCP `manage_decisions(list)` はローカル同期読取高速パス（LS RPC・Git 起動ゼロ）を採用、`sidecar.log` に低速要求とプロセス診断を記録します。Transcript（48 MB / 256）と Codex イベント（16 MB / 128）の LRU 上限に加え、安全なデュアルチャンネル **`stable`** / **`dev`** 更新（`--ff-only`）と `lib/updater.mjs` による 1:1 英中バイリンガル GitHub Release Notes 表示（SemVer 下限検証・`git_commit_fallback` 付き）、30 ファイル監視の `lib/version-drift.mjs` と `<meta name="pt-client-boot">` 双方向ドリフト検出を組み合わせます。
+- **高耐性ポーリング、MCP 高速読取、可観測性 & バイリンガル更新器（`#38`）**: 高頻度 `/api/state` ペイロードを軽量化し 7 秒時間予算の縮退スナップショットと初回 `getWorkspaceUris` タイムアウト復旧カード（**`Retry Now`**）を提供し、MCP `manage_decisions(list)` はローカル同期読取高速パス（LS RPC・Git 起動ゼロ）を採用、`sidecar.log` に低速要求とプロセス診断を記録します。Transcript（48 MB / 256）と Codex イベント（16 MB / 128）の LRU 上限に加え、安全なデュアルチャンネル **`stable`** / **`dev`** 更新（`--ff-only`）と `lib/updater.mjs` による 1:1 英中バイリンガル GitHub Release Notes 表示（SemVer 下限検証・`git_commit_fallback` 付き）、30 ファイル監視の `lib/version-drift.mjs`、`<meta name="pt-client-boot">` 双方向ドリフト検出、さらに `v2.1.1`（`#41`）のプロセス間 MCP 実行スナップショット（`runtime/mcp-<pid>.json`）と Sidecar ホットリスタート跨ぎの永続 `pending-reload.json` 通知を組み合わせます。
 
 </details>
 
@@ -151,7 +151,7 @@ apt/
 │   ├── tasks.mjs                           # スコープ分離 Coordinator タスク一覧（tsk-NNN）、スレッド紐付け & トゥームストーン統合
 │   ├── transcript.mjs                      # Transcript 解析、48MB LRU キャッシュ、非同期タスク/ステップ & 実行時間計測
 │   ├── updater.mjs                         # デュアルチャンネル更新チェック & 安全な fast-forward ローカル更新
-│   ├── version-drift.mjs                   # 30 ファイル起動時フィンガープリント & バージョンドリフトリロード検出
+│   ├── version-drift.mjs                   # 30 ファイル起動時指紋、プロセス間 MCP ドリフト & 永続リロード検出
 │   └── watchdog.mjs                        # プロジェクト単位の非ブロッキング背景監視 & 停滞復旧
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar マニフェスト（APT）
