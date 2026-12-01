@@ -5,6 +5,7 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   WORKER_UPDATE_STEPS_AGENT_SPEC,
@@ -38,7 +39,7 @@ import {
 } from '../lib/store.mjs';
 import { triggerWatchdogPatrol } from '../lib/watchdog.mjs';
 
-const REPO_ROOT = process.cwd();
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const SAMPLE_CATALOG = {
   clientModelConfigs: [

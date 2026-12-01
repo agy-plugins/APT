@@ -22516,6 +22516,9 @@
         const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
         const modalStillActive = activeModalCtx === ctx && reqEpoch === curEpoch;
         if (modalStillActive) {
+          if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+            markStaleBackendMismatch(err.code || 'route_not_found');
+          }
           flashToast(err?.message || L().coordTaskErrActionFailed, 'err', 4200);
           if (typeof setCoordTaskModalInputsDisabled === 'function') {
             setCoordTaskModalInputsDisabled(false);
@@ -23018,6 +23021,9 @@
         isCoordTaskModalMode(ctx.mode) &&
         modalStillActive
       ) {
+        if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+          markStaleBackendMismatch(err.code || 'route_not_found');
+        }
         flashToast(err?.message || L().coordTaskErrActionFailed, 'err', 4200);
         if (typeof setCoordTaskModalInputsDisabled === 'function') {
           setCoordTaskModalInputsDisabled(false);

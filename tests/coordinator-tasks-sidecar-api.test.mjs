@@ -83,6 +83,14 @@ function startMockLs(t, { conversations = {}, projects = {}, delayMs = 0 } = {})
           res.end(JSON.stringify({ error: 'not found' }));
           return;
         }
+        if (Number(conv.__delayMs) > 0) {
+          await new Promise((r) => setTimeout(r, Number(conv.__delayMs)));
+        }
+        if (Number(conv.__status) >= 400) {
+          res.statusCode = Number(conv.__status);
+          res.end(JSON.stringify(conv.__rawBody || { error: `HTTP ${conv.__status}` }));
+          return;
+        }
         res.end(JSON.stringify({ conversation: conv }));
         return;
       }
@@ -129,6 +137,7 @@ function startMockLs(t, { conversations = {}, projects = {}, delayMs = 0 } = {})
       const addr = server.address();
       t.after(() => {
         try {
+          server.closeAllConnections?.();
           server.close();
         } catch {
           // Ignore close error
@@ -1708,4 +1717,300 @@ test('POST /api/task_action archiveThreads=true safely archives idle/clean-merge
   assert.equal(regFinal.threads['pt-aaaa1111-thr-005'].archived, false);
   assert.equal(regFinal.threads['pt-aaaa1111-thr-006'].archived, false);
   assert.equal(withThreadsRes.json.remainingActiveCount, 3);
+});
+
+test('POST /api/task_action archiveThreads=true Fail-Closed on LS timeout/500/unspecified runState and accurate canceled->resumed idle vs running handling ([P1-1][P1-2])', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-p1-probe-');
+  const repoA = join(env.tempRoot, 'repo-probe');
+  initGitRepo(repoA);
+
+  const makeCleanMergedWt = (name) => {
+    const wt = join(env.tempRoot, '.worktrees', 'repo-probe', name);
+    mkdirSync(dirname(wt), { recursive: true });
+    const branch = `thread/${name}`;
+    execFileSync('git', ['worktree', 'add', '-b', branch, wt, 'main'], {
+      cwd: repoA,
+      stdio: 'ignore',
+    });
+    writeFileSync(join(wt, `${name}.txt`), `${name}\n`, 'utf8');
+    execFileSync('git', ['add', `${name}.txt`], { cwd: wt, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', `work ${name}`], { cwd: wt, stdio: 'ignore' });
+    execFileSync('git', ['merge', '--no-ff', branch, '-m', `merge ${name}`], {
+      cwd: repoA,
+      stdio: 'ignore',
+    });
+    return { wt, branch };
+  };
+
+  const wtTimeout = makeCleanMergedWt('thr-201-timeout');
+  const wt500 = makeCleanMergedWt('thr-202-http500');
+  const wtUnspec = makeCleanMergedWt('thr-203-unspec');
+  const wt404 = makeCleanMergedWt('thr-204-notfound');
+  const wtCancelResumedIdle = makeCleanMergedWt('thr-205-cancel-idle');
+  const wtCancelResumedRun = makeCleanMergedWt('thr-206-cancel-run');
+
+  t.after(() => {
+    for (const wt of [
+      wtTimeout.wt,
+      wt500.wt,
+      wtUnspec.wt,
+      wt404.wt,
+      wtCancelResumedIdle.wt,
+      wtCancelResumedRun.wt,
+    ]) {
+      try {
+        if (existsSync(wt)) {
+          execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: repoA, stdio: 'ignore' });
+        }
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  });
+
+  const nowMs = Date.now();
+  const tOld = new Date(nowMs - 60000).toISOString();
+  const tCancel = new Date(nowMs - 40000).toISOString();
+  const tResumedUser = new Date(nowMs - 20000).toISOString();
+  const tResumedDone = new Date(nowMs - 10000).toISOString();
+  const tRecentCancel = new Date(nowMs - 2000).toISOString();
+  const tBeforeRecentCancel = new Date(nowMs - 3000).toISOString();
+
+  // Transcript for conv-cancel-resumed-idle: canceled earlier, resumed in native session, and finished (now RUN_STATE_IDLE)
+  const dirCancelIdle = join(env.appDataDir, 'brain', 'conv-cancel-resumed-idle', '.system_generated', 'logs');
+  mkdirSync(dirCancelIdle, { recursive: true });
+  writeFileSync(
+    join(dirCancelIdle, 'transcript.jsonl'),
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'initial task', created_at: tOld }),
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: 'resumed follow-up', created_at: tResumedUser }),
+      JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', content: 'Resumed turn completed.', created_at: tResumedDone }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  // Transcript for conv-cancel-resumed-run: canceled earlier, resumed with background task + interim planner summary;
+  // registry cached RUN_STATE_IDLE, but live LS reports RUN_STATE_RUNNING so peekLiveActivity MUST receive RUN_STATE_RUNNING
+  // first (clearOnFinalSummary: false) and detect the active turn / background task!
+  const dirCancelRun = join(env.appDataDir, 'brain', 'conv-cancel-resumed-run', '.system_generated', 'logs');
+  mkdirSync(dirCancelRun, { recursive: true });
+  writeFileSync(
+    join(dirCancelRun, 'transcript.jsonl'),
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'initial task', created_at: tOld }),
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: 'resumed long work', created_at: tResumedUser }),
+      JSON.stringify({
+        step_index: 2,
+        type: 'GENERIC',
+        status: 'RUNNING',
+        content: 'Tool is running as a background task with task id: conv-cancel-resumed-run/task-1\nStill running',
+        created_at: tResumedUser,
+      }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', content: 'Interim note', created_at: tResumedDone }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const ls = await startMockLs(t, {
+    projects: { 'proj-probe': 'Project Probe' },
+    conversations: {
+      'conv-coord-p': {
+        id: 'conv-coord-p',
+        metadata: { projectId: 'proj-probe' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-timeout': {
+        __delayMs: 2200,
+        id: 'conv-timeout',
+        metadata: { projectId: 'proj-probe' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-500': {
+        __status: 500,
+        __rawBody: { error: 'mock 500 error' },
+      },
+      'conv-missing-rs': {
+        id: 'conv-missing-rs',
+        metadata: { projectId: 'proj-probe' },
+        state: {},
+      },
+      'conv-unspec-rs': {
+        id: 'conv-unspec-rs',
+        metadata: { projectId: 'proj-probe' },
+        state: { runState: 'RUN_STATE_UNSPECIFIED' },
+      },
+      // conv-404 intentionally omitted -> HTTP 404
+      'conv-ls-archived': {
+        id: 'conv-ls-archived',
+        metadata: { projectId: 'proj-probe' },
+        annotations: { archived: true },
+        state: {},
+      },
+      'conv-cancel-resumed-idle': {
+        id: 'conv-cancel-resumed-idle',
+        metadata: { projectId: 'proj-probe' },
+        state: { runState: 'RUN_STATE_IDLE', updateTime: tResumedDone },
+      },
+      'conv-cancel-resumed-run': {
+        id: 'conv-cancel-resumed-run',
+        metadata: { projectId: 'proj-probe' },
+        state: { runState: 'RUN_STATE_RUNNING', updateTime: tResumedDone },
+      },
+      'conv-cancel-stale-run': {
+        id: 'conv-cancel-stale-run',
+        metadata: { projectId: 'proj-probe' },
+        state: { runState: 'RUN_STATE_RUNNING', updateTime: tBeforeRecentCancel },
+      },
+      'conv-unconsumed-pending': {
+        id: 'conv-unconsumed-pending',
+        metadata: { projectId: 'proj-probe' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+    },
+  });
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = env.geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = env.appDataDir;
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  const store = await import('../lib/store.mjs');
+  const keyP = store.normalizeKey(repoA);
+  const taskKey = 'pt-pppp1111-tsk-001';
+
+  const makeThread = (seq, id, lid, extra) => ({
+    threadId: id,
+    localId: lid,
+    displayId: lid,
+    projectSeq: seq,
+    workspaceKey: keyP,
+    workspacePath: repoA,
+    repoRoot: repoA,
+    coordinatorId: 'conv-coord-p',
+    projectId: 'proj-probe',
+    taskId: taskKey,
+    taskLinkUpdatedAt: tOld,
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    createdAt: tOld,
+    ...extra,
+  });
+
+  const ids = [
+    ['pt-pppp1111-thr-001', 'thr-001', { title: 'Timeout', conversationId: 'conv-timeout', worktreePath: wtTimeout.wt, branch: wtTimeout.branch, baseRef: 'main' }],
+    ['pt-pppp1111-thr-002', 'thr-002', { title: 'HTTP 500', conversationId: 'conv-500', worktreePath: wt500.wt, branch: wt500.branch, baseRef: 'main' }],
+    ['pt-pppp1111-thr-003', 'thr-003', { title: 'Missing runState', conversationId: 'conv-missing-rs' }],
+    ['pt-pppp1111-thr-004', 'thr-004', { title: 'Unspecified runState', conversationId: 'conv-unspec-rs', worktreePath: wtUnspec.wt, branch: wtUnspec.branch, baseRef: 'main' }],
+    ['pt-pppp1111-thr-005', 'thr-005', { title: '404 Missing Conv', conversationId: 'conv-404', worktreePath: wt404.wt, branch: wt404.branch, baseRef: 'main' }],
+    ['pt-pppp1111-thr-006', 'thr-006', { title: 'LS Archived Conv', conversationId: 'conv-ls-archived' }],
+    ['pt-pppp1111-thr-007', 'thr-007', { title: 'Canceled Resumed Idle', conversationId: 'conv-cancel-resumed-idle', canceledAt: tCancel, canceledStepIndex: 0, worktreePath: wtCancelResumedIdle.wt, branch: wtCancelResumedIdle.branch, baseRef: 'main' }],
+    ['pt-pppp1111-thr-008', 'thr-008', { title: 'Canceled Resumed Running', conversationId: 'conv-cancel-resumed-run', canceledAt: tCancel, canceledStepIndex: 0, worktreePath: wtCancelResumedRun.wt, branch: wtCancelResumedRun.branch, baseRef: 'main' }],
+    ['pt-pppp1111-thr-009', 'thr-009', { title: 'Canceled Stale Running', conversationId: 'conv-cancel-stale-run', canceledAt: tRecentCancel, canceledStepIndex: 0 }],
+    ['pt-pppp1111-thr-010', 'thr-010', { title: 'Unconsumed Pending', conversationId: 'conv-unconsumed-pending', pendingUserMessages: [{ id: 'pm-1', text: 'Not in transcript yet', createdAt: tResumedDone }] }],
+  ];
+
+  const threadsMap = {};
+  const linksMap = {};
+  ids.forEach(([id, lid, extra], idx) => {
+    threadsMap[id] = makeThread(idx + 1, id, lid, extra);
+    linksMap[id] = { state: 'linked', updatedAt: tOld };
+  });
+
+  store.saveRegistry({
+    version: 1,
+    seq: ids.length,
+    decisionSeq: 0,
+    projectSeqs: { [keyP]: ids.length },
+    taskSeqs: { [keyP]: 1 },
+    coordinators: {
+      [keyP]: {
+        key: keyP,
+        conversationId: 'conv-coord-p',
+        projectId: 'proj-probe',
+        workspacePath: repoA,
+        repoRoot: repoA,
+        defaultBranch: 'main',
+      },
+    },
+    threads: threadsMap,
+    tasks: {
+      [taskKey]: {
+        taskKey,
+        id: 'tsk-001',
+        localId: 'tsk-001',
+        projectSeq: 1,
+        workspaceKey: keyP,
+        projectId: 'proj-probe',
+        coordinatorId: 'conv-coord-p',
+        title: 'Fail-Closed Probe & Cancel Resume Task',
+        status: 'active',
+        threadIds: ids.map(([id]) => id),
+        threadLinks: linksMap,
+        createdAt: tOld,
+        updatedAt: tOld,
+        statusUpdatedAt: tOld,
+      },
+    },
+    decisions: {},
+    dismissedAutoDecisions: {},
+    inFlightAutoDecisions: {},
+    watchdogState: {},
+  });
+
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    lsAddress: ls.address,
+    cwd: REPO_ROOT,
+  });
+
+  const res = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_archive',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-p',
+      taskId: 'tsk-001',
+      archiveThreads: true,
+    },
+  });
+  assert.equal(res.json.ok, true, JSON.stringify(res.json));
+  assert.equal(res.json.task.status, 'archived');
+
+  const summary = res.json.threadArchiveSummary;
+  assert.deepEqual(
+    summary.archivedThreadIds.sort(),
+    ['thr-005', 'thr-006', 'thr-007', 'thr-009'],
+    JSON.stringify(summary),
+  );
+  assert.deepEqual(
+    summary.skippedRunningThreadIds.sort(),
+    ['thr-008', 'thr-010'],
+    JSON.stringify(summary),
+  );
+  assert.deepEqual(
+    summary.failedThreads.map((f) => f.threadId).sort(),
+    ['thr-001', 'thr-002', 'thr-003', 'thr-004'],
+    JSON.stringify(summary),
+  );
+  assert.equal(summary.worktreeRemovedCount, 2);
+  assert.equal(summary.worktreePreservedCount, 0);
+
+  // Fail-closed / running worktrees MUST NOT be deleted or archived
+  assert.equal(existsSync(wtTimeout.wt), true);
+  assert.equal(existsSync(wt500.wt), true);
+  assert.equal(existsSync(wtUnspec.wt), true);
+  assert.equal(existsSync(wtCancelResumedRun.wt), true);
+
+  // Safe clean merged worktrees for 404 & canceled->resumed->idle MUST be removed
+  assert.equal(existsSync(wt404.wt), false);
+  assert.equal(existsSync(wtCancelResumedIdle.wt), false);
+
+  const regAfter = store.loadRegistry({ bypassCache: true });
+  for (const id of ['pt-pppp1111-thr-001', 'pt-pppp1111-thr-002', 'pt-pppp1111-thr-003', 'pt-pppp1111-thr-004', 'pt-pppp1111-thr-008', 'pt-pppp1111-thr-010']) {
+    assert.equal(regAfter.threads[id].archived, false, `${id} must stay unarchived`);
+  }
+  for (const id of ['pt-pppp1111-thr-005', 'pt-pppp1111-thr-006', 'pt-pppp1111-thr-007', 'pt-pppp1111-thr-009']) {
+    assert.equal(regAfter.threads[id].archived, true, `${id} must be archived`);
+  }
 });

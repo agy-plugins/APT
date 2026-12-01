@@ -893,6 +893,8 @@ function bootCoordinatorTasksSandbox({
       openThreadId,
       currentTab,
       archivedTasksListLoaded,
+      backendVersionMismatch:
+        typeof backendVersionMismatch !== 'undefined' ? backendVersionMismatch : null,
       archivedTasksListError,
       cachedTaskDetailKeys: [...cachedTaskDetailByKey.keys()],
       cachedAllTasks,
@@ -2569,5 +2571,56 @@ test('Stage 3 VM 8: archive task modal dual buttons, running skip, capability ga
     assert.equal(altBtn.hidden, true);
     assert.equal(readToastText(sb.doc), toastAfterSwitch);
     assert.equal(sb.doc.getElementById('pt-modal-backdrop').hidden, true);
+  }
+
+  // 4) [P2-2] HTTP 404 route mismatch triggers markStaleBackendMismatch on BOTH #pt-modal-confirm and #pt-modal-alt
+  for (const buttonId of ['pt-modal-confirm', 'pt-modal-alt']) {
+    const task = {
+      taskKey: 'tsk-001',
+      localId: 'tsk-001',
+      title: 'Mismatch Task',
+      status: 'active',
+      workspacePath: '/repo',
+      threadIds: ['th-1'],
+      counts: { total: 1, active: 1, archived: 0, running: 0 },
+    };
+    const sb = setupVm8({
+      capabilities: [
+        'coordinator_tasks',
+        'batch_archive_worktrees',
+        'compact_state',
+        'coordinator_task_archive_threads',
+      ],
+      apiRevision: 21,
+      tasks: [task],
+      threads: [
+        {
+          conversationId: 'th-1',
+          threadId: 'th-1',
+          localId: 'thr-001',
+          projectThreadId: 'thr-001',
+          title: 'Idle thread',
+          workspacePath: '/repo',
+          taskId: 'tsk-001',
+          archived: false,
+          runState: 'RUN_STATE_IDLE',
+          bucket: 'idle',
+        },
+      ],
+    });
+    await sb.api.refreshBoard(true);
+    sb.setTaskActionResponder(async () => ({
+      status: 404,
+      json: { ok: false, error: 'Not Found' },
+    }));
+    sb.api.openCoordTaskArchiveModal({ task });
+    assert.notEqual(sb.api.getState().backendVersionMismatch?.reason, 'sidecar_route_not_found');
+    sb.doc.getElementById(buttonId).click();
+    await flushAsync();
+    const mismatch = sb.api.getState().backendVersionMismatch;
+    assert.equal(mismatch && mismatch.kind, 'stale_backend', `${buttonId} must mark stale_backend mismatch`);
+    assert.equal(mismatch.reason, 'sidecar_route_not_found');
+    assert.equal(sb.doc.getElementById(buttonId).disabled, false);
+    assert.equal(sb.api.getTaskBusyKeysSize(), 0);
   }
 });
