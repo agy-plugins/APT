@@ -776,3 +776,151 @@ test('P0-1 crash recovery: repairs 0-byte apt.db + corrupt target sidecars from 
   assert.equal(finalizedMarker.finalizedPostCutover, true);
   assert.equal(finalizedMarker.counts.threads, 1);
 });
+
+test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges stale thread.taskId conflicts, and writeRegistrySnapshotToDb guards unlinked/cross-scope links', (t) => {
+  const env = makeIsolatedEnv(t, 'pt-sqlite-mig-links-');
+  const scopeA = normalizeKey(join(env.root, 'repo-links-a'));
+  const scopeB = normalizeKey(join(env.root, 'repo-links-b'));
+  const eightDaysAgoIso = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+  const oneHourAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+  const legacyReg = {
+    version: 1,
+    seq: 4,
+    decisionSeq: 0,
+    projectSeqs: { [scopeA]: 3, [scopeB]: 1 },
+    taskSeqs: { [scopeA]: 2 },
+    coordinators: {
+      [scopeA]: { key: scopeA, conversationId: 'coord-links-a', workspacePath: scopeA, repoRoot: scopeA },
+      [scopeB]: { key: scopeB, conversationId: 'coord-links-b', workspacePath: scopeB, repoRoot: scopeB },
+    },
+    threads: {
+      'thr-keep': {
+        threadId: 'thr-keep',
+        projectSeq: 1,
+        localId: 'thr-001',
+        workspaceKey: scopeA,
+        coordinatorId: 'coord-links-a',
+        taskId: 'pt-mig-tsk-001',
+        taskLinkUpdatedAt: '2026-11-30T10:00:00.000Z',
+        title: 'Kept linked thread',
+        archived: false,
+      },
+      'thr-stale-unlinked': {
+        threadId: 'thr-stale-unlinked',
+        projectSeq: 2,
+        localId: 'thr-002',
+        workspaceKey: scopeA,
+        coordinatorId: 'coord-links-a',
+        taskId: 'pt-mig-tsk-001',
+        taskLinkUpdatedAt: '2026-11-30T09:00:00.000Z',
+        title: 'Stale thread pointer vs newer task unlink tombstone',
+        archived: false,
+      },
+      'thr-rebind': {
+        threadId: 'thr-rebind',
+        projectSeq: 3,
+        localId: 'thr-003',
+        workspaceKey: scopeA,
+        coordinatorId: 'coord-links-a',
+        taskId: 'pt-mig-tsk-002',
+        taskLinkUpdatedAt: '2026-11-30T12:00:00.000Z',
+        title: 'Thread moved to task 2 cleanly',
+        archived: false,
+      },
+      'thr-cross-scope': {
+        threadId: 'thr-cross-scope',
+        projectSeq: 1,
+        localId: 'thr-001',
+        workspaceKey: scopeB,
+        coordinatorId: 'coord-links-b',
+        taskId: 'pt-mig-tsk-001',
+        taskLinkUpdatedAt: '2026-11-30T13:00:00.000Z',
+        title: 'Cross-scope thread must never attach to scopeA task',
+        archived: false,
+      },
+    },
+    tasks: {
+      'pt-mig-tsk-001': {
+        taskKey: 'pt-mig-tsk-001',
+        id: 'tsk-001',
+        localId: 'tsk-001',
+        projectSeq: 1,
+        workspaceKey: scopeA,
+        coordinatorId: 'coord-links-a',
+        title: 'Task 1',
+        status: 'active',
+        threadIds: ['thr-keep', 'thr-rebind'],
+        threadLinks: {
+          'thr-keep': { state: 'linked', updatedAt: '2026-11-30T10:00:00.000Z' },
+          'thr-rebind': { state: 'linked', updatedAt: '2026-11-30T10:00:00.000Z' },
+          'thr-stale-unlinked': { state: 'unlinked', updatedAt: '2026-11-30T12:00:00.000Z' },
+          'thr-expired-tombstone': { state: 'unlinked', updatedAt: eightDaysAgoIso },
+          'thr-recent-tombstone': { state: 'unlinked', updatedAt: oneHourAgoIso },
+        },
+        createdAt: '2026-11-30T08:00:00.000Z',
+        updatedAt: '2026-11-30T12:00:00.000Z',
+        statusUpdatedAt: '2026-11-30T08:00:00.000Z',
+      },
+      'pt-mig-tsk-002': {
+        taskKey: 'pt-mig-tsk-002',
+        id: 'tsk-002',
+        localId: 'tsk-002',
+        projectSeq: 2,
+        workspaceKey: scopeA,
+        coordinatorId: 'coord-links-a',
+        title: 'Task 2',
+        status: 'active',
+        threadIds: ['thr-rebind'],
+        threadLinks: {
+          'thr-rebind': { state: 'linked', updatedAt: '2026-11-30T12:00:00.000Z' },
+        },
+        createdAt: '2026-11-30T11:00:00.000Z',
+        updatedAt: '2026-11-30T12:00:00.000Z',
+        statusUpdatedAt: '2026-11-30T11:00:00.000Z',
+      },
+    },
+    decisions: {},
+  };
+
+  writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(legacyReg, null, 2), 'utf8');
+  const migratedReg = loadRegistry({ bypassCache: true });
+
+  // >7d tombstone pruned; <7d tombstone retained
+  assert.equal(migratedReg.tasks['pt-mig-tsk-001'].threadLinks['thr-expired-tombstone'], undefined);
+  assert.equal(migratedReg.tasks['pt-mig-tsk-001'].threadLinks['thr-recent-tombstone']?.state, 'unlinked');
+
+  // Bidirectional conflict convergence: thr-stale-unlinked cleared; thr-rebind owned exclusively by tsk-002
+  assert.equal(migratedReg.threads['thr-stale-unlinked'].taskId, '');
+  assert.equal(migratedReg.threads['thr-rebind'].taskId, 'pt-mig-tsk-002');
+  assert.deepEqual(migratedReg.tasks['pt-mig-tsk-001'].threadIds, ['thr-keep']);
+  assert.equal(migratedReg.tasks['pt-mig-tsk-001'].threadLinks['thr-rebind']?.state, 'unlinked');
+  assert.deepEqual(migratedReg.tasks['pt-mig-tsk-002'].threadIds, ['thr-rebind']);
+
+  // Direct writeRegistrySnapshotToDb guard: unlinked threadLink & cross-scope thread.taskId never resurrect task_thread_links
+  const db = openStoreDb(env.stateDir);
+  writeRegistrySnapshotToDb(db, {
+    ...migratedReg,
+    threads: {
+      ...migratedReg.threads,
+      'thr-stale-unlinked': {
+        ...migratedReg.threads['thr-stale-unlinked'],
+        taskId: 'pt-mig-tsk-001',
+      },
+    },
+    tasks: {
+      ...migratedReg.tasks,
+      'pt-mig-tsk-001': {
+        ...migratedReg.tasks['pt-mig-tsk-001'],
+        threadIds: ['thr-keep'],
+        threadLinks: {
+          ...migratedReg.tasks['pt-mig-tsk-001'].threadLinks,
+          'thr-stale-unlinked': { state: 'unlinked', updatedAt: oneHourAgoIso },
+        },
+      },
+    },
+  });
+  const sqlLinks = db.prepare('SELECT thread_id, task_key FROM task_thread_links').all();
+  assert.equal(sqlLinks.some((r) => r.thread_id === 'thr-stale-unlinked'), false);
+  assert.equal(sqlLinks.some((r) => r.thread_id === 'thr-cross-scope'), false);
+});

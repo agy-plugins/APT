@@ -10,9 +10,11 @@ import {
   allocateAndInsertThreadInDb,
   claimCompletionSyncLocksInDb,
   claimWatchdogDeliveryInDb,
+  closeStoreDb,
   countArchivedThreadsByScope,
   DB_FILENAME,
   deleteExternalCodexArchivesInDb,
+  hasScopeThreadMatchingCallerInDb,
   openRawDatabase,
   openStoreDb,
   queryActiveThreadsByScope,
@@ -21,17 +23,21 @@ import {
   queryArchivedThreadsPage,
   queryCompletionSyncLocksByThread,
   queryCoordinatorByScope,
+  queryDecisionsByScope,
   queryDismissedAutoDecisionsByScope,
   queryExternalArchivesByScope,
   queryTaskByRefInScope,
   queryTasksByScope,
   queryThreadById,
+  queryWatchdogStateByScope,
   queryWatchdogThread,
   resetDbPerfStats,
   rollbackWatchdogDeliveryInDb,
   runInWriteTransaction,
   updateThreadFieldsOptimistic,
   upsertCoordinator,
+  upsertDecisionInDb,
+  upsertDismissedAutoDecisionInDb,
   upsertExternalCodexArchivesInDb,
   upsertTaskInDb,
   upsertWatchdogScopeInDb,
@@ -42,17 +48,22 @@ import {
   archiveExternalCodexSessionsInStore,
   unarchiveExternalCodexSessionsInStore,
 } from '../lib/engines/codex-external-archives.mjs';
-import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
+import { resetLsEndpointCache, resetModelConfigCache, WORKER_UPDATE_STEPS_AGENT_SPEC } from '../lib/ls-client.mjs';
 import {
   archiveThread,
   assertNotRetiredCoordinator,
   buildCachedStateSnapshot,
+  cancelThread,
+  dispatchThread,
   getStorePerfCounters,
   getThreadDetail,
+  loadRegistry,
   manageTasks,
   markThreadRead,
+  mutateRegistry,
   normalizeKey,
   resetStorePerfCaches,
+  saveRegistry,
   saveSettingsWithFastResponse,
   sendThreadMessage,
   syncCompletionToCoordinator,
@@ -1405,6 +1416,494 @@ test('Review fixes [P2-1] & [P2-3]: saveSettingsWithFastResponse & clearThreadWo
         const restored6 = queryThreadById(openStoreDb(), 'thr-006');
         assert.equal(restored6.archived, false);
         assert.equal(restored6.archivedAt, '');
+      },
+    );
+  } finally {
+    removeTestTempDir(env.root);
+  }
+});
+
+test('Review thr-337 Round 1 fixes [P1-1][P1-2][P1-3][P2-1]: targeted SQLite self-heal, zero-snapshot send/cancel/codex-exit, Win32 watchdog/decision variants, and O(1) caller lookup', async () => {
+  const env = makeHotpathEnv('pt-hp-r337-');
+  try {
+    await withEnv(
+      { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
+      async () => {
+        const keyA = normalizeKey(env.repoA);
+        const nowIso = '2026-12-01T12:00:00.000Z';
+
+        // 1. [P1-1] loadRegistry() self-healing uses targeted SQL updates with zero full-snapshot writes
+        //    and never overwrites concurrent sibling thread or decision rows
+        const targetMemPath = join(env.stateDir, 'memories', 'alpha.md');
+        const legacyMemPath = join(env.appDataDir, 'project-threads', 'memories', 'alpha.md');
+        const targetRunDir = join(env.stateDir, 'codex-runs', 'thr-heal-codex');
+        const targetEventsFile = join(targetRunDir, 'events.jsonl');
+        const legacyRunDir = join(env.appDataDir, 'project-threads', 'codex-runs', 'thr-heal-codex');
+        const legacyEventsFile = join(legacyRunDir, 'events.jsonl');
+        mkdirSync(join(env.stateDir, 'memories'), { recursive: true });
+        writeFileSync(targetMemPath, '# Memory\n', 'utf8');
+        mkdirSync(targetRunDir, { recursive: true });
+        writeFileSync(
+          targetEventsFile,
+          JSON.stringify({ type: 'turn.completed', createdAt: nowIso }) + '\n',
+          'utf8',
+        );
+
+        const pollutedKey = join(env.geminiDir, 'config', 'plugins', 'apt');
+        const db = openStoreDb();
+        writeRegistrySnapshotToDb(
+          db,
+          {
+            seq: 10,
+            decisionSeq: 1,
+            coordinators: {
+              [pollutedKey]: {
+                key: pollutedKey,
+                conversationId: 'conv-polluted',
+                workspacePath: pollutedKey,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+              [keyA]: {
+                key: keyA,
+                conversationId: 'conv-coord-heal',
+                projectId: 'proj-heal',
+                workspacePath: env.repoA,
+                repoRoot: env.repoA,
+                memoryPath: legacyMemPath,
+                title: '[Coordinator] Heal',
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+            },
+            threads: {
+              'thr-heal-codex': {
+                threadId: 'thr-heal-codex',
+                projectSeq: 1,
+                localId: 'thr-001',
+                conversationId: 'codex:thr-heal-codex',
+                coordinatorId: 'conv-coord-heal',
+                workspaceKey: keyA,
+                workspacePath: env.repoA,
+                repoRoot: env.repoA,
+                engine: 'codex',
+                title: 'Codex Heal Thread',
+                runState: 'RUN_STATE_IDLE',
+                bucket: 'idle',
+                archived: false,
+                codex: {
+                  runDir: legacyRunDir,
+                  eventsFile: legacyEventsFile,
+                  turnSeq: 1,
+                  exitedTurnSeq: 1,
+                  exitedAt: nowIso,
+                },
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+              'thr-heal-sibling': {
+                threadId: 'thr-heal-sibling',
+                projectSeq: 2,
+                localId: 'thr-002',
+                conversationId: 'conv-heal-sib',
+                coordinatorId: 'conv-coord-heal',
+                workspaceKey: keyA,
+                workspacePath: env.repoA,
+                repoRoot: env.repoA,
+                engine: 'antigravity',
+                title: 'Sibling Concurrent Title',
+                runState: 'RUN_STATE_RUNNING',
+                bucket: 'working',
+                archived: false,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+            },
+            decisions: {
+              'dec-keep-001': {
+                id: 'dec-keep-001',
+                workspaceKey: keyA,
+                coordinatorId: 'conv-coord-heal',
+                threadId: 'thr-heal-sibling',
+                source: 'explicit',
+                title: 'Keep concurrent decision',
+                status: 'pending',
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+            },
+          },
+          { countPerf: false },
+        );
+
+        // Update sibling row & decision in raw connection right before loadRegistry() self-heal runs
+        const dbFilePath = join(env.stateDir, DB_FILENAME);
+        const rawDb = openRawDatabase(dbFilePath);
+        try {
+          runInWriteTransaction(rawDb, (txRaw) => {
+            txRaw
+              .prepare('UPDATE threads SET title = ?, row_version = 99 WHERE thread_id = ?')
+              .run('Concurrent Raw Sibling Update', 'thr-heal-sibling');
+          });
+        } finally {
+          rawDb.close();
+        }
+
+        resetDbPerfStats();
+        resetStorePerfCaches();
+        const healedReg = loadRegistry({ bypassCache: true });
+        const healPerf = getStorePerfCounters();
+        assert.equal(
+          healPerf.dbFullSnapshotWrites,
+          0,
+          'loadRegistry() self-healing must NOT call full-snapshot saveRegistry / writeRegistrySnapshotToDb',
+        );
+        assert.equal(pollutedKey in healedReg.coordinators, false);
+        assert.equal(healedReg.coordinators[keyA].memoryPath, targetMemPath);
+        assert.equal(healedReg.threads['thr-heal-codex'].codex.runDir, targetRunDir);
+        assert.equal(healedReg.threads['thr-heal-codex'].codex.eventsFile, targetEventsFile);
+        assert.equal(queryCoordinatorByScope(openStoreDb(), pollutedKey), null);
+        assert.equal(queryCoordinatorByScope(openStoreDb(), keyA)?.memoryPath, targetMemPath);
+        const sibAfter = queryThreadById(openStoreDb(), 'thr-heal-sibling');
+        assert.equal(sibAfter.title, 'Concurrent Raw Sibling Update');
+        assert.equal(sibAfter.rowVersion, 99);
+        assert.equal(queryDecisionsByScope(openStoreDb(), keyA).length, 1);
+
+        // Inside mutateRegistry() (registryWriteDepth > 0), self-heal skips extra inner write before outer saveRegistry()
+        updateThreadFieldsOptimistic(openStoreDb(), 'thr-heal-codex', {
+          codex: { runDir: legacyRunDir, eventsFile: legacyEventsFile, turnSeq: 1, exitedTurnSeq: 1, exitedAt: nowIso },
+        });
+        resetDbPerfStats();
+        resetStorePerfCaches();
+        mutateRegistry((r) => {
+          assert.equal(r.threads['thr-heal-codex'].codex.runDir, targetRunDir);
+        });
+        assert.equal(getStorePerfCounters().dbFullSnapshotWrites, 1);
+
+        // 2. [P1-2] sendThreadMessage (Antigravity plain + override + Codex) & cancelThread & handleCodexTurnExit
+        //    all execute with ZERO full-snapshot reads or writes and indexed coordinator checks
+        const capturedSendReqs = [];
+        const lsServer = http.createServer((req, res) => {
+          let body = '';
+          req.on('data', (c) => {
+            body += c;
+          });
+          req.on('end', () => {
+            const payload = body ? JSON.parse(body) : {};
+            res.setHeader('Content-Type', 'application/json');
+            if (req.url === '/product.v1.ConversationService/GetConversation') {
+              const cid = String(payload.conversationId || '');
+              res.end(
+                JSON.stringify({
+                  conversation: {
+                    id: cid,
+                    state: { runState: 'RUN_STATE_IDLE', updateTime: nowIso },
+                    annotations: { archived: false },
+                  },
+                }),
+              );
+              return;
+            }
+            if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+              capturedSendReqs.push(payload);
+              res.end(JSON.stringify({}));
+              return;
+            }
+            if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata') {
+              res.end(
+                JSON.stringify({
+                  generatorMetadata: [
+                    {
+                      stepIndices: [1],
+                      chatModel: {
+                        model: 'MODEL_PLACEHOLDER_M528',
+                        responseModel: 'gemini-4-hydrogen-xhigh',
+                        modelDisplayName: 'Gemini 4 Hydrogen (XHigh)',
+                      },
+                    },
+                  ],
+                }),
+              );
+              return;
+            }
+            if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData') {
+              res.end(
+                JSON.stringify({
+                  clientModelConfigs: [
+                    {
+                      label: 'Gemini 4 Hydrogen (XHigh)',
+                      modelOrAlias: { model: 'MODEL_PLACEHOLDER_M528' },
+                      supportsImages: true,
+                    },
+                  ],
+                }),
+              );
+              return;
+            }
+            if (req.url === '/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation') {
+              res.end(JSON.stringify({}));
+              return;
+            }
+            res.statusCode = 404;
+            res.end('{}');
+          });
+        });
+        await new Promise((r) => lsServer.listen(0, '127.0.0.1', r));
+        const prevAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
+        const prevCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+        try {
+          process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${lsServer.address().port}`;
+          process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-thr337';
+          resetLsEndpointCache();
+          resetModelConfigCache();
+
+          // Plain follow-up on worker thread -> unlocks customAgentSpec with 0 full-snapshot I/O
+          resetDbPerfStats();
+          resetStorePerfCaches();
+          await sendThreadMessage({
+            threadId: 'thr-heal-sibling',
+            message: 'Plain hotpath follow-up',
+            workspacePath: env.repoA,
+            coordinatorId: 'conv-coord-heal',
+          });
+          let sendPerf = getStorePerfCounters();
+          assert.equal(sendPerf.dbFullSnapshotReads, 0, 'sendThreadMessage plain must avoid full snapshot reads');
+          assert.equal(sendPerf.dbFullSnapshotWrites, 0, 'sendThreadMessage plain must avoid full snapshot writes');
+          assert.deepEqual(capturedSendReqs.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+
+          // Model-override follow-up -> 0 full-snapshot I/O
+          resetDbPerfStats();
+          resetStorePerfCaches();
+          await sendThreadMessage({
+            threadId: 'thr-heal-sibling',
+            message: 'Override hotpath follow-up',
+            model: 'MODEL_PLACEHOLDER_M528',
+            modelEnum: 'MODEL_PLACEHOLDER_M528',
+            workspacePath: env.repoA,
+            coordinatorId: 'conv-coord-heal',
+          });
+          sendPerf = getStorePerfCounters();
+          assert.equal(sendPerf.dbFullSnapshotReads, 0, 'sendThreadMessage override must avoid full snapshot reads');
+          assert.equal(sendPerf.dbFullSnapshotWrites, 0, 'sendThreadMessage override must avoid full snapshot writes');
+          assert.deepEqual(capturedSendReqs.at(-1).customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+
+          // Worker thread whose conversationId matches retired coordinator gets customAgentSpec stripped without full read
+          upsertCoordinator(openStoreDb(), keyA, {
+            ...queryCoordinatorByScope(openStoreDb(), keyA),
+            retiredCoordinatorIds: ['conv-heal-sib'],
+          });
+          await sendThreadMessage({
+            threadId: 'thr-heal-sibling',
+            message: 'Retired coordinator check',
+            workspacePath: env.repoA,
+            coordinatorId: 'conv-coord-heal',
+          });
+          assert.equal('customAgentSpec' in capturedSendReqs.at(-1), false);
+
+          // cancelThread -> 0 full-snapshot I/O
+          resetDbPerfStats();
+          resetStorePerfCaches();
+          const cancelRes = await cancelThread({
+            threadId: 'thr-heal-sibling',
+            workspacePath: env.repoA,
+            coordinatorId: 'conv-coord-heal',
+          });
+          assert.equal(cancelRes.ok, true);
+          const cancelPerf = getStorePerfCounters();
+          assert.equal(cancelPerf.dbFullSnapshotReads, 0, 'cancelThread must avoid full snapshot reads');
+          assert.equal(cancelPerf.dbFullSnapshotWrites, 0, 'cancelThread must avoid full snapshot writes');
+        } finally {
+          if (prevAddr === undefined) delete process.env.ANTIGRAVITY_LS_ADDRESS;
+          else process.env.ANTIGRAVITY_LS_ADDRESS = prevAddr;
+          if (prevCsrf === undefined) delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+          else process.env.ANTIGRAVITY_CSRF_TOKEN = prevCsrf;
+          resetLsEndpointCache();
+          resetModelConfigCache();
+          await new Promise((r) => lsServer.close(r));
+        }
+
+        // Codex sendThreadMessage + handleCodexTurnExit -> 0 full-snapshot reads/writes
+        let capturedOnExit = null;
+        resetDbPerfStats();
+        resetStorePerfCaches();
+        const codexSendRes = await sendThreadMessage({
+          threadId: 'thr-heal-codex',
+          message: 'Codex hotpath turn',
+          workspacePath: env.repoA,
+          coordinatorId: 'conv-coord-heal',
+          codexDeps: {
+            resolveCodexExecutable: () => ({
+              found: true,
+              binaryPath: 'codex',
+              spawnTarget: { command: 'codex', argsPrefix: [] },
+            }),
+            execFileFn: (_cmd, _args, _opts, cb) =>
+              cb(null, JSON.stringify({ models: [{ slug: 'gpt-5.3-codex' }] }), ''),
+            isPidAlive: () => false,
+            spawnCodexTurn: ({ onExit, eventsFilePath }) => {
+              capturedOnExit = async () => {
+                writeFileSync(
+                  eventsFilePath,
+                  JSON.stringify({
+                    type: 'item.completed',
+                    item: { type: 'agent_message', text: 'Done\n\n### Thread Summary\nCodex ok.' },
+                  }) +
+                    '\n' +
+                    JSON.stringify({ type: 'turn.completed', createdAt: new Date().toISOString() }) +
+                    '\n',
+                  'utf8',
+                );
+                onExit({ code: 0, signal: '' });
+              };
+              return { pid: 445566, pidStartedAt: new Date().toISOString(), spawnCommand: 'codex exec' };
+            },
+          },
+        });
+        assert.equal(codexSendRes.ok, true);
+        let codexPerf = getStorePerfCounters();
+        assert.equal(codexPerf.dbFullSnapshotReads, 0);
+        assert.equal(codexPerf.dbFullSnapshotWrites, 0);
+
+        resetDbPerfStats();
+        resetStorePerfCaches();
+        await capturedOnExit();
+        await new Promise((r) => setTimeout(r, 80));
+        codexPerf = getStorePerfCounters();
+        assert.equal(codexPerf.dbFullSnapshotReads, 0, 'handleCodexTurnExit must avoid full snapshot reads');
+        assert.equal(codexPerf.dbFullSnapshotWrites, 0, 'handleCodexTurnExit must avoid full snapshot writes');
+        const exitedCodex = queryThreadById(openStoreDb(), 'thr-heal-codex');
+        assert.equal(exitedCodex.runState, 'RUN_STATE_IDLE');
+
+        // 3. [P2-1] hasScopeThreadMatchingCallerInDb covers both active & archived threads cleanly with O(1) query
+        await archiveThread('thr-heal-codex', {
+          workspacePath: env.repoA,
+          coordinatorId: 'conv-coord-heal',
+          removeWorktree: false,
+        });
+        assert.equal(hasScopeThreadMatchingCallerInDb(openStoreDb(), keyA, 'codex:thr-heal-codex'), true);
+        assert.equal(hasScopeThreadMatchingCallerInDb(openStoreDb(), keyA, 'conv-coord-heal'), true);
+        assert.equal(hasScopeThreadMatchingCallerInDb(openStoreDb(), env.repoB, 'conv-coord-heal'), false);
+
+        // 4. [P1-3] Win32 mixed-case resolveScopeKeyVariants across watchdog_scopes/threads, decisions, dismissed_auto_decisions
+        if (process.platform === 'win32') {
+          const mixedScopeA = 'C:\\Users\\Mixed\\WatchdogCaseRepo';
+          const lowerScopeA = 'c:\\users\\mixed\\watchdogcaserepo';
+          const mixedScopeB = 'C:\\Users\\Mixed\\ReverseCaseRepo';
+          const lowerScopeB = 'c:\\users\\mixed\\reversecaserepo';
+
+          upsertCoordinator(openStoreDb(), mixedScopeA, {
+            key: mixedScopeA,
+            conversationId: 'coord-wd-mix-a',
+            workspacePath: mixedScopeA,
+            repoRoot: mixedScopeA,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          upsertCoordinator(openStoreDb(), lowerScopeB, {
+            key: lowerScopeB,
+            conversationId: 'coord-wd-rev-b',
+            workspacePath: lowerScopeB,
+            repoRoot: lowerScopeB,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+
+          runInWriteTransaction(openStoreDb(), (txDb) => {
+            txDb
+              .prepare(
+                `INSERT INTO threads (thread_id, project_seq, local_id, conversation_id, coordinator_id, workspace_key, run_state, bucket, archived, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'RUN_STATE_RUNNING', 'working', 0, ?, ?)`,
+              )
+              .run('thr-wd-mix-a', 1, 'thr-001', 'conv-wd-mix-a', 'coord-wd-mix-a', mixedScopeA, nowIso, nowIso);
+            txDb
+              .prepare(
+                `INSERT INTO threads (thread_id, project_seq, local_id, conversation_id, coordinator_id, workspace_key, run_state, bucket, archived, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'RUN_STATE_RUNNING', 'working', 0, ?, ?)`,
+              )
+              .run('thr-wd-rev-b', 1, 'thr-001', 'conv-wd-rev-b', 'coord-wd-rev-b', lowerScopeB, nowIso, nowIso);
+          });
+
+          // Case A: thread uses MixedCase while watchdog_scopes & watchdog_threads use lowercase
+          upsertWatchdogScopeInDb(openStoreDb(), lowerScopeA, {
+            coordinatorId: 'coord-wd-mix-a',
+            updatedAt: nowIso,
+          });
+          upsertWatchdogThreadInDb(openStoreDb(), lowerScopeA, 'thr-wd-mix-a', {
+            state: 'stalled',
+            stalled: true,
+            stallReason: 'no_progress_running',
+            pendingDelivery: true,
+            deliveryClaimToken: 'tok-stale-a',
+            updatedAt: nowIso,
+          });
+          // Case B: thread uses lowercase while watchdog_scopes, watchdog_threads, decisions & dismissed_auto use MixedCase
+          upsertWatchdogScopeInDb(openStoreDb(), mixedScopeB, {
+            coordinatorId: 'coord-wd-rev-b',
+            updatedAt: nowIso,
+          });
+          upsertWatchdogThreadInDb(openStoreDb(), mixedScopeB, 'thr-wd-rev-b', {
+            state: 'stalled',
+            stalled: true,
+            stallReason: 'no_progress_running',
+            pendingDelivery: true,
+            deliveryClaimToken: 'tok-stale-b',
+            updatedAt: nowIso,
+          });
+          upsertDecisionInDb(openStoreDb(), {
+            id: 'dec-wd-rev-1',
+            workspaceKey: mixedScopeB,
+            coordinatorId: 'coord-wd-rev-b',
+            threadId: 'thr-wd-rev-b',
+            source: 'explicit',
+            title: 'Mixed case decision',
+            status: 'pending',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          upsertDismissedAutoDecisionInDb(openStoreDb(), 'thr-wd-rev-b:worktree_merge_ready', {
+            key: 'thr-wd-rev-b:worktree_merge_ready',
+            workspaceKey: mixedScopeB,
+            threadId: 'thr-wd-rev-b',
+            autoKind: 'worktree_merge_ready',
+            lastCommit: 'abc123',
+            dismissedAt: nowIso,
+          });
+
+          // Queries by lowercase OR drive-flipped scope keys must match mixed-case rows cleanly
+          assert.equal(queryWatchdogStateByScope(openStoreDb(), mixedScopeA)?.threads?.['thr-wd-mix-a']?.stalled, true);
+          assert.equal(queryWatchdogStateByScope(openStoreDb(), lowerScopeB)?.threads?.['thr-wd-rev-b']?.stalled, true);
+          assert.equal(queryDecisionsByScope(openStoreDb(), lowerScopeB).length, 1);
+          assert.equal(
+            Object.keys(queryDismissedAutoDecisionsByScope(openStoreDb(), lowerScopeB)).length,
+            1,
+          );
+          assert.equal(hasScopeThreadMatchingCallerInDb(openStoreDb(), lowerScopeA, 'conv-wd-mix-a'), true);
+
+          // Cancel BOTH threads -> must clear stalled, pendingDelivery & deliveryClaimToken cleanly despite casing difference
+          await cancelThread({
+            threadId: 'thr-wd-mix-a',
+            workspaceKey: mixedScopeA,
+            coordinatorId: 'coord-wd-mix-a',
+            deps: { resolveLsEndpoint: () => null, getConversation: async () => null },
+          });
+          await cancelThread({
+            threadId: 'thr-wd-rev-b',
+            workspaceKey: lowerScopeB,
+            coordinatorId: 'coord-wd-rev-b',
+            deps: { resolveLsEndpoint: () => null, getConversation: async () => null },
+          });
+
+          const wdAfterCancelA = queryWatchdogStateByScope(openStoreDb(), mixedScopeA)?.threads?.['thr-wd-mix-a'];
+          const wdAfterCancelB = queryWatchdogStateByScope(openStoreDb(), lowerScopeB)?.threads?.['thr-wd-rev-b'];
+          assert.equal(wdAfterCancelA?.state, 'cleared');
+          assert.equal(wdAfterCancelA?.stalled, false);
+          assert.equal(wdAfterCancelA?.pendingDelivery, false);
+          assert.equal(wdAfterCancelA?.deliveryClaimToken, '');
+          assert.equal(wdAfterCancelB?.state, 'cleared');
+          assert.equal(wdAfterCancelB?.stalled, false);
+          assert.equal(wdAfterCancelB?.pendingDelivery, false);
+          assert.equal(wdAfterCancelB?.deliveryClaimToken, '');
+        }
       },
     );
   } finally {

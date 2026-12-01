@@ -156,7 +156,7 @@ apt/
 │   ├── slash-commands.mjs                  # 內嵌 / 指令與 Skill 掃描發現、快取與雙層觸發注入
 │   ├── sqlite-migration.mjs                # 舊版 JSON 至 apt.db WAL 的跨程序原子無損遷移與備份校驗
 │   ├── store.mjs                           # 專案隔離註冊表、thr-NNN 序號、待決策、時長與批次動作
-│   ├── tasks.mjs                           # 專案隔離總控任務清單（tsk-NNN）、執行緒關聯與SQLite 1:N 一致性
+│   ├── tasks.mjs                           # 專案隔離總控任務清單（tsk-NNN）、執行緒關聯與 SQLite 1:N 一致性
 │   ├── transcript.mjs                      # 對話日誌解析、48MB LRU 快取、非同步任務與執行時長遙測
 │   ├── updater.mjs                         # 雙渠道外掛版本檢查與安全快進本地更新器
 │   ├── version-drift.mjs                   # 32 檔啟動指紋、跨程序 MCP 漂移與熱重啟待重載偵測器
