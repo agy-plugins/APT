@@ -303,32 +303,27 @@ test('Issue #39 Stage 1: project-scoped tsk-NNN allocation, legacy registry comp
   const keyA = normalizeKey(repoA);
   const keyB = normalizeKey(repoB);
 
-  // Legacy registry without taskSeqs / tasks loads cleanly
-  const legacyRegPath = join(env.stateDir, 'registry.json');
-  writeFileSync(
-    legacyRegPath,
-    JSON.stringify({
-      version: 1,
-      seq: 2,
-      coordinators: {
-        [keyA]: { key: keyA, conversationId: 'coord-a', workspacePath: repoA, repoRoot: repoA },
-        [keyB]: { key: keyB, conversationId: 'coord-b', workspacePath: repoB, repoRoot: repoB },
+  // Registry without taskSeqs / tasks loads cleanly from SQLite
+  saveRegistry({
+    version: 1,
+    seq: 2,
+    coordinators: {
+      [keyA]: { key: keyA, conversationId: 'coord-a', workspacePath: repoA, repoRoot: repoA },
+      [keyB]: { key: keyB, conversationId: 'coord-b', workspacePath: repoB, repoRoot: repoB },
+    },
+    threads: {
+      'thr-legacy-1': {
+        threadId: 'thr-legacy-1',
+        workspaceKey: keyA,
+        conversationId: 'conv-legacy-1',
+        coordinatorId: 'coord-a',
+        title: 'Legacy ungrouped thread',
+        runState: 'RUN_STATE_IDLE',
+        archived: false,
+        createdAt: '2026-11-29T00:00:00.000Z',
       },
-      threads: {
-        'thr-legacy-1': {
-          threadId: 'thr-legacy-1',
-          workspaceKey: keyA,
-          conversationId: 'conv-legacy-1',
-          coordinatorId: 'coord-a',
-          title: 'Legacy ungrouped thread',
-          runState: 'RUN_STATE_IDLE',
-          archived: false,
-          createdAt: '2026-11-29T00:00:00.000Z',
-        },
-      },
-    }),
-    'utf8',
-  );
+    },
+  });
   const initialReg = loadRegistry({ bypassCache: true });
   assert.deepEqual(initialReg.taskSeqs, {});
   assert.deepEqual(initialReg.tasks, {});
@@ -410,7 +405,7 @@ test('Issue #39 Stage 1: project-scoped tsk-NNN allocation, legacy registry comp
   }
 });
 
-test('Issue #39 Stage 1: concurrent saveRegistry merges taskSeqs max, threadLinks tombstones (7d prune), thread.taskId, and monotonic statusUpdatedAt', async (t) => {
+test('Issue #39 SQLite: atomic manageTasks preserves monotonic taskSeqs, status transitions, and 1 Task : N Threads integrity under concurrent ops', async (t) => {
   const env = createTempEnv(t, 'pt-tasks-merge-');
   const repoA = join(env.tempRoot, 'repo-merge');
   initGitRepo(repoA);
@@ -455,14 +450,14 @@ test('Issue #39 Stage 1: concurrent saveRegistry merges taskSeqs max, threadLink
     action: 'create',
     workspacePath: repoA,
     coordinatorId: 'coord-merge',
-    title: 'Concurrent merge task',
+    title: 'Atomic SQL task',
     threadIds: ['thr-001', 'thr-002'],
   });
   const tk = created.task.taskKey;
-
-  // Take a stale snapshot while both threads are linked and task is active
-  const staleSnap = loadRegistry({ bypassCache: true });
-  assert.deepEqual(staleSnap.tasks[tk].threadIds, ['pt-m-thr-001', 'pt-m-thr-002']);
+  assert.deepEqual(loadRegistry({ bypassCache: true }).tasks[tk].threadIds, [
+    'pt-m-thr-001',
+    'pt-m-thr-002',
+  ]);
 
   // Process B unlinks thr-002 and completes the task
   await manageTasks({
@@ -480,32 +475,21 @@ test('Issue #39 Stage 1: concurrent saveRegistry merges taskSeqs max, threadLink
     summary: 'Done on disk',
   });
 
-  // Stale snapshot tries to update title with newer updatedAt, WITHOUT updating statusUpdatedAt or knowing about unlink
-  const futureMetaIso = new Date(Date.now() + 5000).toISOString();
-  staleSnap.tasks[tk].title = 'Updated title from stale snapshot';
-  staleSnap.tasks[tk].updatedAt = futureMetaIso;
-  staleSnap.taskSeqs[keyA] = 0; // stale lower seq must not regress disk seq
-  saveRegistry(staleSnap);
+  // Updating title via manageTasks must preserve completed status and never resurrect unlinked thr-002 or regress taskSeqs
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoA,
+    coordinatorId: 'coord-merge',
+    taskId: tk,
+    title: 'Updated title after completion',
+  });
 
-  const afterStaleSave = loadRegistry({ bypassCache: true });
-  assert.equal(afterStaleSave.taskSeqs[keyA], 1);
-  assert.equal(afterStaleSave.tasks[tk].title, 'Updated title from stale snapshot');
-  assert.equal(
-    afterStaleSave.tasks[tk].status,
-    'completed',
-    'stale active snapshot must NOT roll back terminal completed status',
-  );
-  assert.deepEqual(
-    afterStaleSave.tasks[tk].threadIds,
-    ['pt-m-thr-001'],
-    'unlinked tombstone must prevent stale snapshot from resurrecting thr-002 in task.threadIds',
-  );
-  assert.equal(afterStaleSave.tasks[tk].threadLinks['pt-m-thr-002'].state, 'unlinked');
-  assert.equal(
-    afterStaleSave.threads['pt-m-thr-002'].taskId,
-    '',
-    'stale snapshot must NOT resurrect thread.taskId after unlink',
-  );
+  const afterComplete = loadRegistry({ bypassCache: true });
+  assert.equal(afterComplete.taskSeqs[keyA], 1);
+  assert.equal(afterComplete.tasks[tk].title, 'Updated title after completion');
+  assert.equal(afterComplete.tasks[tk].status, 'completed');
+  assert.deepEqual(afterComplete.tasks[tk].threadIds, ['pt-m-thr-001']);
+  assert.equal(afterComplete.threads['pt-m-thr-002'].taskId, '');
 
   // Explicit reopen advances statusUpdatedAt strictly and MUST override completed status
   const reopened = await manageTasks({
@@ -518,30 +502,35 @@ test('Issue #39 Stage 1: concurrent saveRegistry merges taskSeqs max, threadLink
   assert.equal(reopened.task.status, 'active');
   assert.equal(reopened.task.completedAt, '');
 
-  // Archive task, then verify stale completed snapshot cannot overwrite archived
+  // Create second task and concurrently link thr-001 -> SQLite task_thread_links enforces single owner
+  const created2 = await manageTasks({
+    action: 'create',
+    workspacePath: repoA,
+    coordinatorId: 'coord-merge',
+    title: 'Second SQL task',
+  });
+  const tk2 = created2.task.taskKey;
+  await manageTasks({
+    action: 'link_thread',
+    workspacePath: repoA,
+    coordinatorId: 'coord-merge',
+    taskId: tk2,
+    threadId: 'thr-001',
+  });
+  const afterTransfer = loadRegistry({ bypassCache: true });
+  assert.equal(afterTransfer.taskSeqs[keyA], 2);
+  assert.equal(afterTransfer.threads['pt-m-thr-001'].taskId, tk2);
+  assert.deepEqual(afterTransfer.tasks[tk].threadIds, []);
+  assert.deepEqual(afterTransfer.tasks[tk2].threadIds, ['pt-m-thr-001']);
+
+  // Archive task and verify archived status persists cleanly
   await manageTasks({
     action: 'archive',
     workspacePath: repoA,
     coordinatorId: 'coord-merge',
     taskId: tk,
   });
-  const staleCompleted = loadRegistry({ bypassCache: true });
-  staleCompleted.tasks[tk].status = 'active';
-  staleCompleted.tasks[tk].statusUpdatedAt = '2026-11-30T00:00:00.000Z';
-  saveRegistry(staleCompleted);
   assert.equal(loadRegistry({ bypassCache: true }).tasks[tk].status, 'archived');
-
-  // Verify 7-day tombstone pruning vs recent tombstone retention
-  const regPrune = loadRegistry({ bypassCache: true });
-  const eightDaysAgoIso = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
-  const oneHourAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  regPrune.tasks[tk].threadLinks['pt-m-expired'] = { state: 'unlinked', updatedAt: eightDaysAgoIso };
-  regPrune.tasks[tk].threadLinks['pt-m-recent'] = { state: 'unlinked', updatedAt: oneHourAgoIso };
-  saveRegistry(regPrune);
-
-  const afterPrune = loadRegistry({ bypassCache: true });
-  assert.equal(afterPrune.tasks[tk].threadLinks['pt-m-expired'], undefined, 'expired >7d tombstone must be pruned');
-  assert.equal(afterPrune.tasks[tk].threadLinks['pt-m-recent']?.state, 'unlinked', 'recent <7d tombstone must stay');
 });
 
 test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation, retired guard, atomic batch create, archive safety, and drift notice', async (t) => {
@@ -1561,9 +1550,7 @@ test('Issue #39 Review (thr-256) P1-3, P1-4, P2-1, P2-2 & P2-3: bidirectional sa
   };
   saveRegistry(reg);
 
-  // [P1-3a] Bidirectional saveRegistry() convergence when stale memory snapshot overwrites newer reassignment/unlink
-  const staleMemSnap = loadRegistry({ bypassCache: true }); // remembers thr-001 -> task1Key (T=01:00)
-  // Newer process reassigns thr-001 to task2Key at T=02:00 (imagine task1Key wasn't holding tombstone on disk yet or stale save happens later)
+  // [P1-3a] Atomic SQL link_thread reassignment preserves strict 1 Task : N Threads ownership
   await manageTasks({
     action: 'link_thread',
     workspacePath: repoA,
@@ -1571,12 +1558,9 @@ test('Issue #39 Review (thr-256) P1-3, P1-4, P2-1, P2-2 & P2-3: bidirectional sa
     taskId: task2Key,
     threadId: 'pt-c-thr-001',
   });
-  // Save stale snapshot where task1Key STILL claims thr-001 linked at 01:00 and threadLinks lacked tombstone on disk edge case
-  saveRegistry(staleMemSnap);
   const convergedReg = loadRegistry({ bypassCache: true });
   assert.equal(convergedReg.threads['pt-c-thr-001'].taskId, task2Key);
   assert.equal(convergedReg.tasks[task1Key].threadIds.includes('pt-c-thr-001'), false);
-  assert.equal(convergedReg.tasks[task1Key].threadLinks['pt-c-thr-001'].state, 'unlinked');
   const convergedPayload = buildStateTasksPayload(convergedReg, keyA);
   const cTask1 = convergedPayload.tasks.find((x) => x.taskKey === task1Key);
   const cTask2 = convergedPayload.tasks.find((x) => x.taskKey === task2Key);

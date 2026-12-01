@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
-import { DB_FILENAME } from '../lib/db.mjs';
+import { closeStoreDb, DB_FILENAME, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 import {
   archiveExternalCodexSessionsInStore,
@@ -567,50 +567,55 @@ test('Issue #36 Sidecar rev 19 routes & store E2E: archive/unarchive, view filte
 
     const normRepoA = normalizePathForProjectMatch(repoA).norm;
     const normRepoB = normalizePathForProjectMatch(repoB).norm;
-    writeFileSync(
-      join(stateDir, 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [normRepoA]: {
-            coordinatorId: 'coord-a',
-            conversationId: 'coord-a',
-            key: normRepoA,
-            projectId: 'proj-a',
-            workspacePath: repoA,
-            repoRoot: repoA,
-            scopeKey: normRepoA,
-            retiredCoordinatorIds: ['coord-retired-a'],
+    const seedDb = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-a',
+              conversationId: 'coord-a',
+              key: normRepoA,
+              projectId: 'proj-a',
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+              retiredCoordinatorIds: ['coord-retired-a'],
+            },
+            [normRepoB]: {
+              coordinatorId: 'coord-b',
+              conversationId: 'coord-b',
+              key: normRepoB,
+              projectId: 'proj-b',
+              workspacePath: repoB,
+              repoRoot: repoB,
+              scopeKey: normRepoB,
+            },
           },
-          [normRepoB]: {
-            coordinatorId: 'coord-b',
-            conversationId: 'coord-b',
-            key: normRepoB,
-            projectId: 'proj-b',
-            workspacePath: repoB,
-            repoRoot: repoB,
-            scopeKey: normRepoB,
+          threads: {
+            'pt-managed-codex': {
+              threadId: 'pt-managed-codex',
+              localId: 'thr-001',
+              projectSeq: 1,
+              scopeKey: normRepoA,
+              workspaceKey: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              coordinatorId: 'coord-a',
+              title: 'Managed thread',
+              engine: 'codex',
+              archived: false,
+              codex: { sessionId: managedSid },
+              createdAt: '2026-11-29T01:00:00Z',
+            },
           },
         },
-        threads: {
-          'pt-managed-codex': {
-            threadId: 'pt-managed-codex',
-            localId: 'thr-001',
-            projectSeq: 1,
-            scopeKey: normRepoA,
-            workspaceKey: normRepoA,
-            workspacePath: repoA,
-            repoRoot: repoA,
-            coordinatorId: 'coord-a',
-            title: 'Managed thread',
-            engine: 'codex',
-            archived: false,
-            codex: { sessionId: managedSid },
-            createdAt: '2026-11-29T01:00:00Z',
-          },
-        },
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
 
     const beforeCodexDigest = snapshotTreeDigests(codexHome);
 
@@ -1004,31 +1009,36 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
 
     const normRepoA = normalizePathForProjectMatch(repoA).norm;
     const normRepoB = normalizePathForProjectMatch(repoB).norm;
-    writeFileSync(
-      join(stateDir, 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [normRepoA]: {
-            coordinatorId: 'coord-wt-a',
-            conversationId: 'coord-wt-a',
-            key: normRepoA,
-            workspacePath: repoA,
-            repoRoot: repoA,
-            scopeKey: normRepoA,
+    const seedDbWt = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDbWt,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-wt-a',
+              conversationId: 'coord-wt-a',
+              key: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+            },
+            [normRepoB]: {
+              coordinatorId: 'coord-wt-b',
+              conversationId: 'coord-wt-b',
+              key: normRepoB,
+              workspacePath: repoB,
+              repoRoot: repoB,
+              scopeKey: normRepoB,
+            },
           },
-          [normRepoB]: {
-            coordinatorId: 'coord-wt-b',
-            conversationId: 'coord-wt-b',
-            key: normRepoB,
-            workspacePath: repoB,
-            repoRoot: repoB,
-            scopeKey: normRepoB,
-          },
+          threads: {},
         },
-        threads: {},
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
 
     process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
     process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;

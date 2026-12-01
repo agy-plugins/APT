@@ -11,6 +11,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { closeStoreDb, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -145,9 +146,14 @@ test('v1.3.0 Batch 2 integration (#18+#19+#24+#25+#26+#28): sidecar /api/state p
         archivedAt: '2026-11-29T02:05:00.000Z',
       },
     },
-    decisions: [],
+    decisions: {},
   };
-  writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(reg, null, 2), 'utf8');
+  const seedDb = openStoreDb(env.stateDir);
+  try {
+    writeRegistrySnapshotToDb(seedDb, reg, { countPerf: false });
+  } finally {
+    closeStoreDb(env.stateDir);
+  }
 
   writeTranscript(env.brainDir, 'conv-b2-active', [
     { step_index: 0, type: 'USER_INPUT', content: 'Run check', created_at: '2026-11-29T01:00:00.000Z' },

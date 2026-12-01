@@ -18,6 +18,7 @@ import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers
 import {
   claimCompletionSyncLocksInDb,
   claimInFlightLockInDb,
+  closeStoreDb,
   DB_FILENAME,
   openRawDatabase,
   openStoreDb,
@@ -31,6 +32,15 @@ const WORKTREE_ROOT = resolve(import.meta.dirname, '..');
 const DB_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'db.mjs')).href;
 const STORE_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'store.mjs')).href;
 const TRANSCRIPT_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'transcript.mjs')).href;
+
+function seedSqliteRegistry(stateDir, reg) {
+  const db = openStoreDb(stateDir);
+  try {
+    writeRegistrySnapshotToDb(db, reg, { countPerf: false });
+  } finally {
+    closeStoreDb(stateDir);
+  }
+}
 
 function makeIsolatedEnv(prefix = 'pt-issue19-') {
   const root = makeTestTempDir(prefix);
@@ -661,7 +671,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
       archivedCount: 105,
       promptChars: 3400,
     });
-    writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(seedReg), 'utf8');
+    seedSqliteRegistry(env.stateDir, seedReg);
 
     const store = await import(STORE_URL);
     await withEnv(
@@ -1007,7 +1017,7 @@ test('Issue #19 P1-3 Zero trace.calls double serialization + Frontend lazy hydra
       archivedCount: 0,
       promptChars: 3200,
     });
-    writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(seedReg), 'utf8');
+    seedSqliteRegistry(env.stateDir, seedReg);
     const toolSteps = buildToolHeavyTranscriptEntries(24);
     writeConversationTranscript(env.brainDir, 'conv-issue19-001', { entries: toolSteps });
 
@@ -1148,8 +1158,7 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
       promptChars: 200,
       allIdle: true,
     });
-    const regPath = join(env.stateDir, 'registry.json');
-    writeFileSync(regPath, JSON.stringify(seedReg), 'utf8');
+    seedSqliteRegistry(env.stateDir, seedReg);
 
     const claimsDir = join(env.stateDir, 'sync-claims');
     const nowMs = Date.now();
@@ -1781,8 +1790,7 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
       promptChars: 200,
       allIdle: true,
     });
-    const regPath = join(env.stateDir, 'registry.json');
-    writeFileSync(regPath, JSON.stringify(seedReg), 'utf8');
+    seedSqliteRegistry(env.stateDir, seedReg);
     const store = await import(STORE_URL);
     const watchdogUrl = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'watchdog.mjs')).href;
     const watchdog = await import(watchdogUrl);
@@ -1794,11 +1802,9 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
         await store.syncThreads({ workspacePath: env.repoDir, coordinatorId: 'conv-coord-19', compact: true });
         store.resetStorePerfCaches();
         store.loadRegistry(); // disk read 1 -> cached
-        const preReads = store.getStorePerfCounters().registryDiskReads;
-        const preHits = store.getStorePerfCounters().registryCacheHits;
-        assert.equal(preReads, 1);
+        const perfBeforeCancel = store.getStorePerfCounters();
 
-        // cancelThread reads with bypassCache: true
+        // cancelThread queries & writes live SQLite directly without full-snapshot reads or writes
         await store.cancelThread({
           threadId: 'thr-001',
           workspacePath: env.repoDir,
@@ -1808,8 +1814,12 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
             getConversation: async () => null,
           },
         });
-        assert.ok(store.getStorePerfCounters().registryDiskReads >= preReads + 1);
-        assert.equal(store.getStorePerfCounters().registryCacheHits, preHits);
+        const perfAfterCancel = store.getStorePerfCounters();
+        assert.equal(perfAfterCancel.dbFullSnapshotReads, perfBeforeCancel.dbFullSnapshotReads);
+        assert.equal(perfAfterCancel.dbFullSnapshotWrites, perfBeforeCancel.dbFullSnapshotWrites);
+        assert.ok(perfAfterCancel.dbQueries > perfBeforeCancel.dbQueries);
+        assert.ok(perfAfterCancel.dbWriteTxns > perfBeforeCancel.dbWriteTxns);
+        assert.equal(perfAfterCancel.registryCacheHits, perfBeforeCancel.registryCacheHits);
 
         // patrolProjectScope & consumePendingWatchdogAlertsForPreInvocation read live SQLite directly without full-snapshot reads
         const perfBeforePatrol = store.getStorePerfCounters();
@@ -1865,7 +1875,7 @@ test('Issue #19 thr-156 P1-3 regression: pruneSyncClaims & pruneSyncClaimsForThr
       promptChars: 200,
       allIdle: true,
     });
-    writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(seedReg), 'utf8');
+    seedSqliteRegistry(env.stateDir, seedReg);
     writeConversationTranscript(env.brainDir, 'conv-issue19-001', {
       entries: [
         { role: 'user', type: 'USER_INPUT', content: 'hi', timestamp: '2026-11-29T00:00:00.000Z' },

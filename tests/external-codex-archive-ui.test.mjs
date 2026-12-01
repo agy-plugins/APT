@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { closeStoreDb, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 
 const WORKTREE_ROOT = join(import.meta.dirname, '..');
 const APP_JS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'app.js');
@@ -1406,23 +1407,29 @@ test('Issue #36 Part 3 E2E integration: real main.mjs routes + store.mjs + app.j
     writeRollout(sidA, 'E2E Task A');
     writeRollout(sidB, 'E2E Task B');
 
-    writeFileSync(
-      join(appDataDir, 'apt', 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [repo]: {
-            coordinatorId: 'coord-e2e',
-            conversationId: 'coord-e2e',
-            key: repo,
-            workspacePath: repo,
-            repoRoot: repo,
-            scopeKey: repo,
+    const uiStateDir = join(appDataDir, 'apt');
+    const seedDb = openStoreDb(uiStateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [repo]: {
+              coordinatorId: 'coord-e2e',
+              conversationId: 'coord-e2e',
+              key: repo,
+              workspacePath: repo,
+              repoRoot: repo,
+              scopeKey: repo,
+            },
           },
+          threads: {},
         },
-        threads: {},
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(uiStateDir);
+    }
 
     const sdkStub = join(tempRoot, 'sdk-stub.mjs');
     writeFileSync(

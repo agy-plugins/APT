@@ -22,6 +22,7 @@ import {
   resetModelConfigCache,
   sendUserCascadeMessage,
 } from '../lib/ls-client.mjs';
+import { openStoreDb, updateThreadFieldsOptimistic } from '../lib/db.mjs';
 import {
   addDecision,
   createAndRebindCoordinator,
@@ -1953,13 +1954,8 @@ test('Issue #40 P0 runtime invariant: never send customAgentSpec without concret
   assert.equal(switchToSlugRes.thread.modelEnum, '');
   assert.equal(switchToSlugRes.thread.resolvedModel, 'OpenAI/o3-pro');
 
-  // Simulate stale disk snapshot race: saveRegistry must NOT resurrect diskT.modelEnum when resolvedModel diverged or pendingModelSwitch is set
-  const staleDiskSnap = loadRegistry({ bypassCache: true });
-  const inMemBeforeRace = loadRegistry({ bypassCache: true });
-  staleDiskSnap.threads['thr-switch-to-slug'].modelEnum = 'MODEL_PLACEHOLDER_M528';
-  staleDiskSnap.threads['thr-switch-to-slug'].resolvedModel = 'gemini-4-hydrogen-xhigh';
-  saveRegistry(staleDiskSnap);
-  saveRegistry(inMemBeforeRace);
+  // Concurrent syncThreads must NOT resurrect stale modelEnum while pendingModelSwitch is set
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordId, compact: false });
   assert.equal(loadRegistry({ bypassCache: true }).threads['thr-switch-to-slug'].modelEnum, '');
 
   // Next plain follow-up immediately after switch -> MUST NOT roll back to MODEL_PLACEHOLDER_M528
@@ -2590,21 +2586,17 @@ test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, s
   assert.equal(r2bTurn2Clear.thread.resolvedModel, '');
   assert.equal(r2bTurn2Clear.thread.modelEnum, '');
 
-  // Explicitly verify saveRegistry() watermark immunity: -1 must NOT be backfilled to 1 from disk, while missing integer inherits disk watermark
+  // Explicitly verify SQLite negative watermark (-1) persistence and partial SQLite update preservation of integer watermark (1)
   const wmDiskReg = loadRegistry({ bypassCache: true });
   wmDiskReg.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount = 1;
   saveRegistry(wmDiskReg);
+  assert.equal(loadRegistry({ bypassCache: true }).threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount, 1);
+  updateThreadFieldsOptimistic(openStoreDb(), 'thr-r2b-in-catalog', { updatedAt: new Date().toISOString() });
+  assert.equal(loadRegistry({ bypassCache: true }).threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount, 1);
   const wmReleasedMem = loadRegistry({ bypassCache: true });
   wmReleasedMem.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount = -1;
   saveRegistry(wmReleasedMem);
   assert.equal(loadRegistry({ bypassCache: true }).threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount, -1);
-  const wmSetReg = loadRegistry({ bypassCache: true });
-  wmSetReg.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount = 1;
-  saveRegistry(wmSetReg);
-  const wmOmittedMem = loadRegistry({ bypassCache: true });
-  delete wmOmittedMem.threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount;
-  saveRegistry(wmOmittedMem);
-  assert.equal(loadRegistry({ bypassCache: true }).threads['thr-r2b-in-catalog'].modelSwitchBaselineGenCount, 1);
 
   // [P1-R2b] 2b. Out-of-catalog MODEL_ALIAS_AUTO switch, grace expiration in syncThreads(), and follow-up non-rollback
   includeAutoInCatalog = false;

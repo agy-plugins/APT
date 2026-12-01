@@ -595,7 +595,7 @@ test('P1-2 & conv: scope: initCoordinator rejects retired hijack while rebindCoo
   );
 });
 
-test('concurrent stale saveRegistry, markThreadRead (including concurrent RUN_STATE_RUNNING restart), and archiveThread preserve integrity', async (t) => {
+test('concurrent syncThreads, markThreadRead (including concurrent RUN_STATE_RUNNING restart), and archiveThread preserve rebind integrity', async (t) => {
   const { tempRoot } = createTempEnv(t, 'pt-rebind-race-');
   const repoA = join(tempRoot, 'race-repo');
   mkdirSync(repoA, { recursive: true });
@@ -657,15 +657,13 @@ test('concurrent stale saveRegistry, markThreadRead (including concurrent RUN_ST
   };
   saveRegistry(seed);
 
-  const staleBeforeRebind = loadRegistry();
-
   await rebindCoordinator({
     workspacePath: repoA,
     newCoordinatorId: 'conv-race-new',
   });
 
-  // Stale writer calls saveRegistry(staleBeforeRebind) -> must NOT revert coordinator or thread bindings
-  saveRegistry(staleBeforeRebind);
+  // SQLite syncThreads() immediately after rebind must preserve coordinatorId and retiredCoordinatorIds
+  await syncThreads({ workspacePath: repoA, coordinatorId: 'conv-race-new' });
 
   let current = loadRegistry();
   assert.equal(current.coordinators[keyA].conversationId, 'conv-race-new');

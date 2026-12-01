@@ -13,6 +13,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { closeStoreDb, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -28,6 +29,15 @@ function makeEnv(prefix = 'pt-codex-integ-') {
   mkdirSync(brainDir, { recursive: true });
   mkdirSync(repoDir, { recursive: true });
   return { root, geminiDir, appDataDir, stateDir, brainDir, repoDir };
+}
+
+function seedSqliteRegistry(stateDir, reg) {
+  const db = openStoreDb(stateDir);
+  try {
+    writeRegistrySnapshotToDb(db, reg, { countPerf: false });
+  } finally {
+    closeStoreDb(stateDir);
+  }
 }
 
 function writeCodexEvents(stateDir, threadId, events) {
@@ -217,7 +227,7 @@ test('v1.3.0 Codex Integration (#27+#18+#19+#25+#28): rev 15, 20 capabilities, d
     },
     decisions: {},
   };
-  writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(reg, null, 2), 'utf8');
+  seedSqliteRegistry(env.stateDir, reg);
 
   const mainUrl = pathToFileURL(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs')).href;
   const storeUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'store.mjs')).href;
@@ -532,7 +542,7 @@ process.exit(0);
     },
     decisions: {},
   };
-  writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(reg, null, 2), 'utf8');
+  seedSqliteRegistry(env.stateDir, reg);
 
   const runnerScript = `
     import { pathToFileURL } from 'node:url';
@@ -592,12 +602,12 @@ test('v1.3.0 Codex Integration (#27+#19+#25): bypassCache:true contracts, getThr
   t.after(() => removeTestTempDir(env.root));
 
   const storeSrc = readFileSync(join(REPO_ROOT, 'lib', 'store.mjs'), 'utf8');
-  for (const fnMarker of [
-    'export async function sendThreadMessage',
-    'export async function installCodexFromScope',
-    'async function handleCodexTurnExit',
-    'export async function migrateProjectMemory',
-    'export async function requestBatchArchiveWorktreesToCoordinator',
+  for (const [fnMarker, expectedRe] of [
+    ['export async function sendThreadMessage', /queryThreadById\(/],
+    ['export async function installCodexFromScope', /loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/],
+    ['async function handleCodexTurnExit', /queryThreadById\(/],
+    ['export async function migrateProjectMemory', /loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/],
+    ['export async function requestBatchArchiveWorktreesToCoordinator', /loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/],
   ]) {
     const idx = storeSrc.indexOf(fnMarker);
     assert.notEqual(idx, -1, `Expected ${fnMarker} in lib/store.mjs`);
@@ -605,8 +615,8 @@ test('v1.3.0 Codex Integration (#27+#19+#25): bypassCache:true contracts, getThr
     const block = storeSrc.slice(idx, nextIdx > idx ? nextIdx : storeSrc.length);
     assert.match(
       block,
-      /loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/,
-      `${fnMarker} must call loadRegistry({ bypassCache: true })`,
+      expectedRe,
+      `${fnMarker} must bypass stale registry cache when reading live thread state`,
     );
   }
 
@@ -684,7 +694,7 @@ test('v1.3.0 Codex Integration (#27+#19+#25): bypassCache:true contracts, getThr
     },
     decisions: {},
   };
-  writeFileSync(join(env.stateDir, 'registry.json'), JSON.stringify(reg, null, 2), 'utf8');
+  seedSqliteRegistry(env.stateDir, reg);
 
   const script = `
     import { pathToFileURL } from 'node:url';

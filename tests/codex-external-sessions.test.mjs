@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import { closeStoreDb, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 import {
   DEFAULT_DRIFT_WATCH_FILES,
 } from '../lib/version-drift.mjs';
@@ -646,63 +647,68 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
     const normRepoB = normalizePathForProjectMatch(repoB).norm;
     const nonGitPlainDir = join(tempRoot, 'plain-no-git');
     mkdirSync(nonGitPlainDir, { recursive: true });
-    writeFileSync(
-      join(regDir, 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [normRepoA]: {
-            coordinatorId: 'coord-a',
-            conversationId: 'coord-a',
-            key: normRepoA,
-            projectId: 'proj-a',
-            workspacePath: repoA,
-            repoRoot: repoA,
-            scopeKey: normRepoA,
-            retiredCoordinatorIds: ['coord-retired-a'],
+    const seedDb = openStoreDb(regDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-a',
+              conversationId: 'coord-a',
+              key: normRepoA,
+              projectId: 'proj-a',
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+              retiredCoordinatorIds: ['coord-retired-a'],
+            },
+            [normRepoB]: {
+              coordinatorId: 'coord-b',
+              conversationId: 'coord-b',
+              key: normRepoB,
+              projectId: 'proj-b',
+              workspacePath: repoB,
+              repoRoot: repoB,
+              scopeKey: normRepoB,
+            },
           },
-          [normRepoB]: {
-            coordinatorId: 'coord-b',
-            conversationId: 'coord-b',
-            key: normRepoB,
-            projectId: 'proj-b',
-            workspacePath: repoB,
-            repoRoot: repoB,
-            scopeKey: normRepoB,
+          threads: {
+            'pt-managed-codex': {
+              threadId: 'pt-managed-codex',
+              localId: 'thr-001',
+              projectSeq: 1,
+              scopeKey: normRepoA,
+              workspaceKey: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              coordinatorId: 'coord-a',
+              title: 'Managed thread',
+              engine: 'codex',
+              codex: { sessionId: managedSid },
+              createdAt: '2026-11-29T01:00:00Z',
+            },
+            'pt-repo-b-worker': {
+              threadId: 'pt-repo-b-worker',
+              localId: 'thr-001',
+              projectSeq: 1,
+              scopeKey: normRepoB,
+              workspaceKey: normRepoB,
+              workspacePath: repoB,
+              repoRoot: repoB,
+              coordinatorId: 'coord-b',
+              conversationId: 'conv-worker-b',
+              projectId: 'proj-thread-b',
+              title: 'Worker B',
+              createdAt: '2026-11-29T01:00:00Z',
+            },
           },
         },
-        threads: {
-          'pt-managed-codex': {
-            threadId: 'pt-managed-codex',
-            localId: 'thr-001',
-            projectSeq: 1,
-            scopeKey: normRepoA,
-            workspaceKey: normRepoA,
-            workspacePath: repoA,
-            repoRoot: repoA,
-            coordinatorId: 'coord-a',
-            title: 'Managed thread',
-            engine: 'codex',
-            codex: { sessionId: managedSid },
-            createdAt: '2026-11-29T01:00:00Z',
-          },
-          'pt-repo-b-worker': {
-            threadId: 'pt-repo-b-worker',
-            localId: 'thr-001',
-            projectSeq: 1,
-            scopeKey: normRepoB,
-            workspaceKey: normRepoB,
-            workspacePath: repoB,
-            repoRoot: repoB,
-            coordinatorId: 'coord-b',
-            conversationId: 'conv-worker-b',
-            projectId: 'proj-thread-b',
-            title: 'Worker B',
-            createdAt: '2026-11-29T01:00:00Z',
-          },
-        },
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(regDir);
+    }
 
     const sdkStub = join(tempRoot, 'sdk-stub.mjs');
     writeFileSync(

@@ -17,7 +17,6 @@ import {
   evaluateThreadWatchdogState,
   getThreadWatchdogSummary,
   getWatchdogStatus,
-  mergeWatchdogStateMaps,
   normalizeWatchdogConfig,
   patrolProjectScope,
   resolveEffectiveWatchdogConfig,
@@ -488,40 +487,16 @@ test('Issue #6: Real stall triggers alert, respects stepped cooldown (10m -> 30m
     'Auto stall decision card must clear once thread recovers',
   );
 
-  // 7. Tombstone merge invariant: stale disk stalled snapshot cannot resurrect newer cleared entry
-  const staleDisk = {
-    [wkA]: {
-      scopeKey: wkA,
-      coordinatorId: 'conv-coord-life',
-      updatedAt: '2026-11-28T11:00:00.000Z',
-      threads: {
-        'thr-stuck': {
-          state: 'stalled',
-          stalled: true,
-          stallReason: 'no_progress_running',
-          updatedAt: '2026-11-28T11:00:00.000Z',
-        },
-      },
-    },
-  };
-  const newerMem = {
-    [wkA]: {
-      scopeKey: wkA,
-      coordinatorId: 'conv-coord-life',
-      updatedAt: '2026-11-28T11:05:00.000Z',
-      threads: {
-        'thr-stuck': {
-          state: 'cleared',
-          stalled: false,
-          stallReason: '',
-          updatedAt: '2026-11-28T11:05:00.000Z',
-        },
-      },
-    },
-  };
-  const merged = mergeWatchdogStateMaps(newerMem, staleDisk, Date.parse('2026-11-28T11:06:00.000Z'));
-  assert.equal(merged[wkA].threads['thr-stuck'].state, 'cleared', 'Newer cleared tombstone must beat stale disk stalled state');
-  assert.equal(merged[wkA].threads['thr-stuck'].stalled, false);
+  // 7. SQLite cleared state invariant: once archived, cleared state stays cleared and patrol never resurrects stalled
+  await archiveThread('thr-stuck', { removeWorktree: false });
+  nowRef.ms += 5 * 60_000;
+  const rAfterArchive = await patrolProjectScope(wkA, {
+    deps: makeDeps('RUN_STATE_IDLE', nowRef.ms),
+  });
+  assert.equal(rAfterArchive.stalledCount, 0);
+  const afterArchiveWd = loadRegistry({ bypassCache: true }).watchdogState[wkA]?.threads?.['thr-stuck'];
+  assert.equal(afterArchiveWd?.state, 'cleared');
+  assert.equal(afterArchiveWd?.stalled, false);
 });
 
 test('Issue #6: State mismatch (IDLE + working without bg task) and silent exit detection work cleanly', async (t) => {
