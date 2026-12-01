@@ -20,6 +20,12 @@ import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers
 const execFileAsync = promisify(execFile);
 
 import {
+  DB_FILENAME,
+  openRawDatabase,
+  runInWriteTransaction,
+  writeRegistrySnapshotToDb,
+} from '../lib/db.mjs';
+import {
   cancelCascadeInvocation,
   forceStopCascadeTree,
   isCascadeNotRunningError,
@@ -1717,14 +1723,21 @@ test('5. P0-1: saveRegistry merge uses monotonic cancelClearedAt tombstone and n
 
   // Simulate another writer flushing a stale disk snapshot with canceledAt=t0 & no cancelClearedAt,
   // then saving our resumed memReg (with stale updatedAt < t0): cancelClearedAt must win cleanly!
-  const regPath = join(tempRoot, '.gemini', 'antigravity', 'apt', 'registry.json');
+  const dbPath = join(tempRoot, '.gemini', 'antigravity', 'apt', DB_FILENAME);
   const staleDisk = loadRegistry();
   staleDisk.threads['pt-p01-thr-001'].canceledAt = t0;
   staleDisk.threads['pt-p01-thr-001'].canceledStepIndex = 1;
   delete staleDisk.threads['pt-p01-thr-001'].cancelClearedAt;
   staleDisk.threads['pt-p01-thr-001'].runState = 'RUN_STATE_IDLE';
   staleDisk.threads['pt-p01-thr-001'].updatedAt = t0;
-  writeFileSync(regPath, JSON.stringify(staleDisk, null, 2), 'utf8');
+  const rawDb = openRawDatabase(dbPath);
+  try {
+    runInWriteTransaction(rawDb, (txDb) => {
+      writeRegistrySnapshotToDb(txDb, staleDisk);
+    });
+  } finally {
+    rawDb.close();
+  }
 
   saveRegistry(memReg);
   const afterMerge = loadRegistry();

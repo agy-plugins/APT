@@ -15,9 +15,16 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import {
+  DB_FILENAME,
+  openRawDatabase,
+  runInWriteTransaction,
+  writeRegistrySnapshotToDb,
+} from '../lib/db.mjs';
 
 const execFileAsync = promisify(execFile);
 const WORKTREE_ROOT = resolve(import.meta.dirname, '..');
+const DB_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'db.mjs')).href;
 const STORE_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'store.mjs')).href;
 const TRANSCRIPT_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'transcript.mjs')).href;
 
@@ -1193,12 +1200,18 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
         regCopy.threads['thr-001'].title = 'MUTATED_LOCALLY';
         assert.notEqual(store.loadRegistry().threads['thr-001'].title, 'MUTATED_LOCALLY');
 
-        // External atomic write invalidates statSync cache immediately
-        const diskMod = JSON.parse(readFileSync(regPath, 'utf8'));
+        // External SQLite WAL write invalidates PRAGMA data_version cache immediately
+        const dbPath = join(env.stateDir, DB_FILENAME);
+        const diskMod = structuredClone(store.loadRegistry({ bypassCache: true }));
         diskMod.threads['thr-001'].title = 'EXTERNAL_UPDATED';
-        const tmpReg = `${regPath}.tmp-ext`;
-        writeFileSync(tmpReg, JSON.stringify(diskMod), 'utf8');
-        renameSync(tmpReg, regPath);
+        const extDb = openRawDatabase(dbPath);
+        try {
+          runInWriteTransaction(extDb, (txDb) => {
+            writeRegistrySnapshotToDb(txDb, diskMod);
+          });
+        } finally {
+          extDb.close();
+        }
         assert.equal(store.loadRegistry().threads['thr-001'].title, 'EXTERNAL_UPDATED');
 
         // Prune expired (>7d), archived, and orphan claims while preserving active recent lock
@@ -1307,12 +1320,19 @@ test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, ar
       promptChars: 300,
       allIdle: true,
     });
-    const regPath = join(env.stateDir, 'registry.json');
+    const dbPath = join(env.stateDir, DB_FILENAME);
     const writeArchReg = (mutateFn) => {
       const copy = structuredClone(seedReg);
       mutateFn(copy);
-      writeFileSync(regPath, JSON.stringify(copy), 'utf8');
       store.resetStorePerfCaches();
+      const rawDb = openRawDatabase(dbPath);
+      try {
+        runInWriteTransaction(rawDb, (txDb) => {
+          writeRegistrySnapshotToDb(txDb, copy);
+        });
+      } finally {
+        rawDb.close();
+      }
     };
 
     await withEnv(
@@ -1493,113 +1513,95 @@ test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, ar
   }
 });
 
-test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, cold-read TOCTOU rejection, and bypassCache: true callers', async () => {
+test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision, cold-read TOCTOU rejection, and bypassCache: true callers', async () => {
   const env = makeIsolatedEnv('pt-issue19-thr156-p1-2-');
   try {
-    // 1. Static check for explicit { bypassCache: true } and statSync(..., { bigint: true })
+    // 1. Static check for explicit { bypassCache: true } and SQLite WAL cache stamp
     const storeSrc = readWorktreeFile('lib/store.mjs');
+    const dbSrc = readWorktreeFile('lib/db.mjs');
     const watchdogSrc = readWorktreeFile('lib/watchdog.mjs');
     const hookSrc = readWorktreeFile('scripts/hook-handler.mjs');
-    assert.match(storeSrc, /statSync\([^)]*\{\s*bigint:\s*true\s*\}/);
-    assert.match(storeSrc, /\$\{st\.mtimeNs\}:\$\{st\.ctimeNs\}:\$\{st\.size\}:\$\{st\.ino\}/);
+    assert.match(storeSrc, /getDbCacheStamp\s*\(/);
+    assert.match(dbSrc, /PRAGMA data_version/);
     assert.ok(watchdogSrc.match(/d\.loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/g)?.length >= 3);
     assert.match(hookSrc, /initCoordinator[\s\S]{0,180}loadRegistry\(\s*\{\s*bypassCache:\s*true\s*\}\s*\)/);
 
-    // 2. Subprocess test using node:module register() mock on node:fs to prove:
-    //    (a) 64-bit >53-bit bigint ino truncation protection (Number.MAX_SAFE_INTEGER + 1 vs + 2)
-    //    (b) cold-read TOCTOU: stamp !== postStamp discards cache so subsequent loadRegistry() hits disk
+    // 2. Subprocess test using node:module register() mock on ./db.mjs for lib/store.mjs to prove:
+    //    (a) cold-read TOCTOU: stamp !== postStamp discards cache so subsequent loadRegistry() hits SQLite
+    //    (b) real SQLite WAL PRAGMA data_version cross-connection invalidation & perf counters
+    const probeAppData = join(env.root, 'probe-appdata');
+    const probeStateDir = join(probeAppData, 'apt');
+    mkdirSync(probeStateDir, { recursive: true });
     const probeScript = `
       import assert from 'node:assert/strict';
       import { register } from 'node:module';
       import { join } from 'node:path';
 
-      const targetReg = ${JSON.stringify(join(env.stateDir, 'registry.json'))};
-      const norm = (p) => String(p || '').toLowerCase();
+      const targetDb = ${JSON.stringify(join(probeStateDir, DB_FILENAME))};
+      const dbMod = await import(${JSON.stringify(DB_URL)});
+      const initDb = dbMod.openRawDatabase(targetDb);
+      initDb.close();
 
-      globalThis.__fsMockState = {
-        targetLower: norm(targetReg),
+      globalThis.__dbMockState = {
+        targetDb,
         phase: 'toctou',
         readCount: 0,
-        statCount: 0,
-        inoVal: 9007199254740992n,
-        title: 'INITIAL',
+        stampCount: 0,
       };
 
       const loaderSrc = \`
         export async function resolve(specifier, context, nextResolve) {
-          if (specifier === 'node:fs' && context.parentURL && context.parentURL.endsWith('/lib/store.mjs')) {
-            return { shortCircuit: true, url: 'pt-mock-fs:store' };
+          if (specifier === './db.mjs' && context.parentURL && context.parentURL.endsWith('/lib/store.mjs')) {
+            return { shortCircuit: true, url: 'pt-mock-db:store' };
           }
           return nextResolve(specifier, context);
         }
         export async function load(url, context, nextLoad) {
-          if (url === 'pt-mock-fs:store') {
+          if (url === 'pt-mock-db:store') {
             return {
               format: 'module',
               shortCircuit: true,
               source: \\\`
-                import { createRequire } from 'node:module';
-                const real = createRequire(${JSON.stringify(STORE_URL)})('node:fs');
+                import * as real from ${JSON.stringify(DB_URL)};
                 export const {
-                  copyFileSync,
-                  existsSync,
-                  lstatSync,
-                  mkdirSync,
-                  readdirSync,
-                  realpathSync,
-                  renameSync,
-                  rmSync,
-                  unlinkSync,
-                  writeFileSync,
+                  closeStoreDb,
+                  getDbPath,
+                  getDbPerfStats,
+                  openStoreDb,
+                  resetDbPerfStats,
+                  runInWriteTransaction,
+                  writeRegistrySnapshotToDb,
                 } = real;
-                const match = (p) => String(p || '').toLowerCase() === globalThis.__fsMockState.targetLower;
-                export function statSync(p, opts) {
-                  if (match(p)) {
-                    const s = globalThis.__fsMockState;
-                    s.statCount += 1;
-                    if (s.phase === 'toctou') {
-                      const mNs = s.statCount === 1 ? 1700000000000000001n : 1700000000000000002n;
-                      return {
-                        mtimeMs: Number(mNs / 1000000n),
-                        ctimeMs: 1700000000000,
-                        size: 512,
-                        ino: Number(s.inoVal),
-                        mtimeNs: mNs,
-                        ctimeNs: 1700000000000000000n,
-                      };
-                    }
+                export function getDbCacheStamp(db, stateDir) {
+                  const s = globalThis.__dbMockState;
+                  if (s.phase === 'toctou') {
+                    s.stampCount += 1;
+                    const dv = s.stampCount === 1 ? 101 : 102;
+                    return s.targetDb + '|dv:' + dv + '|we:0|oe:1';
+                  }
+                  return real.getDbCacheStamp(db, stateDir);
+                }
+                export function readRegistrySnapshotFromDb(db) {
+                  const s = globalThis.__dbMockState;
+                  if (s.phase === 'toctou') {
+                    s.readCount += 1;
+                    const bodyTitle = s.readCount === 1 ? 'OLD_TOCTOU_DATA' : 'FRESH_AFTER_RACE';
                     return {
-                      mtimeMs: 1700000000001,
-                      ctimeMs: 1700000000000,
-                      size: 512,
-                      ino: opts?.bigint ? s.inoVal : Number(s.inoVal),
-                      mtimeNs: 1700000000001000000n,
-                      ctimeNs: 1700000000000000000n,
+                      version: 1,
+                      seq: 0,
+                      decisionSeq: 0,
+                      projectSeqs: {},
+                      taskSeqs: {},
+                      coordinators: {},
+                      threads: { 'thr-1': { threadId: 'thr-1', title: bodyTitle } },
+                      tasks: {},
+                      decisions: {},
+                      dismissedAutoDecisions: {},
+                      inFlightAutoDecisions: {},
+                      watchdogState: {},
                     };
                   }
-                  return real.statSync(p, opts);
-                }
-                export function readFileSync(p, enc) {
-                  if (match(p)) {
-                    const s = globalThis.__fsMockState;
-                    s.readCount += 1;
-                    if (s.phase === 'toctou') {
-                      const bodyTitle = s.readCount === 1 ? 'OLD_TOCTOU_DATA' : 'FRESH_AFTER_RACE';
-                      return JSON.stringify({
-                        version: 1,
-                        coordinators: {},
-                        threads: { 'thr-1': { threadId: 'thr-1', title: bodyTitle } },
-                        decisions: {},
-                      });
-                    }
-                    return JSON.stringify({
-                      version: 1,
-                      coordinators: {},
-                      threads: { 'thr-1': { threadId: 'thr-1', title: 'INO_' + String(s.inoVal) } },
-                      decisions: {},
-                    });
-                  }
-                  return real.readFileSync(p, enc);
+                  return real.readRegistrySnapshotFromDb(db);
                 }
               \\\`,
             };
@@ -1611,36 +1613,51 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, co
       const store = await import(${JSON.stringify(STORE_URL)});
       store.resetStorePerfCaches();
 
-      // (a) Cold-read TOCTOU: stamp (ns ...001) != postStamp (ns ...002) -> MUST NOT cache OLD_TOCTOU_DATA under ...002!
+      // (a) Cold-read TOCTOU: stamp (dv:101) != postStamp (dv:102) -> MUST NOT cache OLD_TOCTOU_DATA under dv:102!
       const r1 = store.loadRegistry();
       assert.equal(r1.threads['thr-1'].title, 'OLD_TOCTOU_DATA');
       assert.equal(store.getStorePerfCounters().registryDiskReads, 1);
 
-      // Next loadRegistry() sees same ...002 stamp, but must miss cache and read FRESH_AFTER_RACE from disk
+      // Next loadRegistry() sees same dv:102 stamp, but must miss cache and read FRESH_AFTER_RACE from SQLite
       const r2 = store.loadRegistry();
       assert.equal(r2.threads['thr-1'].title, 'FRESH_AFTER_RACE');
       assert.equal(store.getStorePerfCounters().registryDiskReads, 2);
       assert.equal(store.getStorePerfCounters().registryCacheHits, 0);
 
-      // Next read stabilizes under ...002 -> now cache hits cleanly
+      // Next read stabilizes under dv:102 -> now cache hits cleanly
       const r3 = store.loadRegistry();
       assert.equal(r3.threads['thr-1'].title, 'FRESH_AFTER_RACE');
       assert.equal(store.getStorePerfCounters().registryCacheHits, 1);
 
-      // (b) 64-bit bigint ino truncation boundary: 2^53 (9007199254740992n) vs 2^53+1 (9007199254740993n)
-      //     Number(...) loses the +1 bit for both, whereas BigInt statSync preserves distinct ino stamp!
+      // (b) Real SQLite WAL PRAGMA data_version invalidation & perf counters
       store.resetStorePerfCaches();
-      globalThis.__fsMockState.phase = 'bigint';
-      globalThis.__fsMockState.inoVal = 9007199254740992n;
-      const b1 = store.loadRegistry();
-      assert.equal(b1.threads['thr-1'].title, 'INO_9007199254740992');
+      globalThis.__dbMockState.phase = 'real';
+      store.saveRegistry({
+        version: 1,
+        coordinators: {},
+        threads: { 'thr-1': { threadId: 'thr-1', title: 'REAL_V1', workspaceKey: '/repo', coordinatorId: 'c1', archived: false } },
+        decisions: {},
+      });
+      const real1 = store.loadRegistry();
+      assert.equal(real1.threads['thr-1'].title, 'REAL_V1');
 
-      globalThis.__fsMockState.inoVal = 9007199254740993n;
-      const b2 = store.loadRegistry();
-      assert.equal(b2.threads['thr-1'].title, 'INO_9007199254740993');
-      assert.equal(store.getStorePerfCounters().registryDiskReads, 2);
-      assert.equal(store.getStorePerfCounters().registryCacheHits, 0);
-      console.log('TOCTOU_AND_BIGINT_OK');
+      const extConn = dbMod.openRawDatabase(targetDb);
+      try {
+        dbMod.runInWriteTransaction(extConn, (txDb) => {
+          const cur = dbMod.readRegistrySnapshotFromDb(txDb);
+          cur.threads['thr-1'].title = 'REAL_V2_EXT';
+          dbMod.writeRegistrySnapshotToDb(txDb, cur);
+        });
+      } finally {
+        extConn.close();
+      }
+      const real2 = store.loadRegistry();
+      assert.equal(real2.threads['thr-1'].title, 'REAL_V2_EXT');
+      const perf = store.getStorePerfCounters();
+      assert.ok(perf.dbQueries > 0);
+      assert.ok(perf.dbWriteTxns >= 1);
+      assert.ok(perf.dbFullSnapshotReads >= 1);
+      console.log('TOCTOU_AND_WAL_STAMP_OK');
     `;
     const { stdout } = await execFileAsync(
       process.execPath,
@@ -1648,11 +1665,11 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, co
       {
         env: buildTestChildEnv({
           ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
-          ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+          ANTIGRAVITY_APP_DATA_DIR: probeAppData,
         }),
       },
     );
-    assert.match(stdout, /TOCTOU_AND_BIGINT_OK/);
+    assert.match(stdout, /TOCTOU_AND_WAL_STAMP_OK/);
 
     // 3. Runtime verification: cancelThread() and watchdog.patrolProjectScope() bypass warm cache
     const seedReg = buildSeedRegistry({

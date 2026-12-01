@@ -24,9 +24,20 @@ import {
 
 function makeTempDir(t, prefix = 'pt-codex-events-') {
   const dir = makeTestTempDir(prefix);
+  const geminiDir = join(dir, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  mkdirSync(join(appDataDir, 'apt'), { recursive: true });
+  const prevGemini = process.env.ANTIGRAVITY_GEMINI_DIR;
+  const prevAppData = process.env.ANTIGRAVITY_APP_DATA_DIR;
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
   t.after(() => {
     resetCodexEventsCache();
     setCodexEventsCacheLimitsForTest();
+    if (prevGemini === undefined) delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    else process.env.ANTIGRAVITY_GEMINI_DIR = prevGemini;
+    if (prevAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
     removeTestTempDir(dir);
   });
   return dir;

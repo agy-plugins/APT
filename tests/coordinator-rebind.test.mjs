@@ -704,23 +704,24 @@ test('P0-1 & P1-1 syncCompletionToCoordinator: suppresses stale baseline, delive
   execFileSync('git', ['commit', '-m', 'init'], { cwd: repoA });
 
   const keyA = normalizeKey(repoA);
-  const regPath = join(stateDir, 'registry.json');
+  const storeUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'store.mjs')).href;
   const triggerFile = join(tempRoot, 'trigger-mid-delivery-rebind.flag');
 
   // Mock agentapi that simulates a concurrent coordinator rebind DURING delivery when triggerFile exists
   const midDeliveryRebindCode = `
     if (existsSync(${JSON.stringify(triggerFile)})) {
-      const r = JSON.parse(readFileSync(${JSON.stringify(regPath)}, "utf8"));
-      const c = r.coordinators[${JSON.stringify(keyA)}];
-      if (c && c.conversationId === "conv-sync-coord-new") {
-        c.retiredCoordinatorIds = [...(c.retiredCoordinatorIds || []), "conv-sync-coord-new"];
-        c.conversationId = "conv-sync-coord-v3";
-        c.rebindSeq = (Number(c.rebindSeq) || 0) + 1;
-        if (r.threads["thr-044"]) {
-          r.threads["thr-044"].coordinatorId = "conv-sync-coord-v3";
+      const { mutateRegistry } = await import(${JSON.stringify(storeUrl)});
+      mutateRegistry((r) => {
+        const c = r.coordinators[${JSON.stringify(keyA)}];
+        if (c && c.conversationId === "conv-sync-coord-new") {
+          c.retiredCoordinatorIds = [...(c.retiredCoordinatorIds || []), "conv-sync-coord-new"];
+          c.conversationId = "conv-sync-coord-v3";
+          c.rebindSeq = (Number(c.rebindSeq) || 0) + 1;
+          if (r.threads["thr-044"]) {
+            r.threads["thr-044"].coordinatorId = "conv-sync-coord-v3";
+          }
         }
-        writeFileSync(${JSON.stringify(regPath)}, JSON.stringify(r, null, 2) + "\\n", "utf8");
-      }
+      });
     }
   `;
   const mockApi = createMockAgentApi(tempRoot, 'agentapi', { extraScript: midDeliveryRebindCode });

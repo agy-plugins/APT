@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import { DB_FILENAME } from '../lib/db.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 import {
   archiveExternalCodexSessionsInStore,
@@ -217,7 +218,7 @@ test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, ide
     assert.deepEqual(firstWrite.newlyArchivedIds, [sid1]);
     assert.deepEqual(firstWrite.alreadyArchivedIds, []);
     assert.equal(firstWrite.archivedCount, 1);
-    assert.equal(existsSync(join(stateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME)), true);
+    assert.equal(existsSync(join(stateDir, DB_FILENAME)), true);
 
     // Idempotent repeat archive preserves original archivedAt and adds batch sid2 cleanly
     const secondWrite = archiveExternalCodexSessionsInStore({
@@ -268,39 +269,75 @@ test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, ide
     assert.equal(unarchRepeat.archivedCount, 0);
     assert.equal(listArchivedExternalCodexSessions(scopeB, { stateDir }).size, 1);
 
-    // Corrupt JSON tolerance
-    const storeFile = join(stateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME);
-    writeFileSync(storeFile, '{corrupted_json_truncated', 'utf8');
-    const recoveredDoc = readExternalCodexArchives({ stateDir });
+    // Corrupt legacy JSON tolerance during SQLite migration
+    const corruptStateDir = join(root, 'corrupt-state');
+    mkdirSync(corruptStateDir, { recursive: true });
+    writeFileSync(
+      join(corruptStateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME),
+      '{corrupted_json_truncated',
+      'utf8',
+    );
+    const recoveredDoc = readExternalCodexArchives({ stateDir: corruptStateDir });
     assert.deepEqual(Object.keys(recoveredDoc.scopes), []);
     const healWrite = archiveExternalCodexSessionsInStore({
       scopeKey: scopeA,
-      stateDir,
+      stateDir: corruptStateDir,
       entries: [{ sessionId: sid1, cwd: scopeA }],
     });
     assert.equal(healWrite.archivedCount, 1);
 
-    // Symlink escape guard on external-codex-archives.json
+    // Symlink escape guard on external-codex-archives.json (legacy) & apt.db
     const outsideTarget = join(root, 'outside-target.json');
     writeFileSync(outsideTarget, '{"version":1,"scopes":{}}\n', 'utf8');
-    unlinkSync(storeFile);
-    let linked = false;
+    const symStateDir = join(root, 'sym-state');
+    mkdirSync(symStateDir, { recursive: true });
+    const symLegacyFile = join(symStateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME);
+    let linkedLegacy = false;
     try {
-      symlinkSync(outsideTarget, storeFile, 'file');
-      linked = true;
+      symlinkSync(outsideTarget, symLegacyFile, 'file');
+      linkedLegacy = true;
     } catch {
       // Ignore if environment forbids file symlinks without elevated privilege
     }
-    if (linked) {
-      assert.throws(() => readExternalCodexArchives({ stateDir }), /Unsafe external Codex archive store/);
+    if (linkedLegacy) {
+      assert.throws(
+        () => readExternalCodexArchives({ stateDir: symStateDir }),
+        /Unsafe (?:external Codex archive|APT)/,
+      );
       assert.throws(
         () =>
           archiveExternalCodexSessionsInStore({
             scopeKey: scopeA,
-            stateDir,
+            stateDir: symStateDir,
             entries: [{ sessionId: sid2, cwd: scopeA }],
           }),
-        /Unsafe external Codex archive store/,
+        /Unsafe (?:external Codex archive|APT)/,
+      );
+    }
+
+    const symDbStateDir = join(root, 'sym-db-state');
+    mkdirSync(symDbStateDir, { recursive: true });
+    const symDbFile = join(symDbStateDir, DB_FILENAME);
+    let linkedDb = false;
+    try {
+      symlinkSync(outsideTarget, symDbFile, 'file');
+      linkedDb = true;
+    } catch {
+      // Ignore if environment forbids file symlinks without elevated privilege
+    }
+    if (linkedDb) {
+      assert.throws(
+        () => readExternalCodexArchives({ stateDir: symDbStateDir }),
+        /Unsafe (?:external Codex archive|APT)/,
+      );
+      assert.throws(
+        () =>
+          archiveExternalCodexSessionsInStore({
+            scopeKey: scopeA,
+            stateDir: symDbStateDir,
+            entries: [{ sessionId: sid2, cwd: scopeA }],
+          }),
+        /Unsafe (?:external Codex archive|APT)/,
       );
     }
   } finally {

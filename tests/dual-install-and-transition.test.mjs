@@ -877,8 +877,10 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.equal(appJs.includes('\u00b7'), false);
   assert.equal(/execFileSync/.test(mainMjs), false);
 
-  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (30 files)
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 30);
+  // Verify 6-way version sync & DEFAULT_DRIFT_WATCH_FILES (32 files)
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 32);
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/db.mjs'));
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/sqlite-migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/install-guard.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/codex-external-archives.mjs'));

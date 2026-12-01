@@ -442,6 +442,11 @@ function ensureExitHookRegistered() {
       for (const dirPath of remaining.values()) {
         try {
           if (!dirPath || isProtectedRootPath(dirPath) || !pathExistsNoFollow(dirPath)) continue;
+          try {
+            globalThis[Symbol.for('apt.closeStoreDbForPathSync')]?.(dirPath);
+          } catch {
+            // Best-effort SQLite handle release before directory removal
+          }
           const retryOpts =
             Date.now() >= deadlineMs
               ? { maxRetries: 0, retryDelay: 0 }
@@ -556,6 +561,11 @@ export function removeTestTempDir(dirPath, options = {}) {
   const isTracked = trackedTempDirs.has(key);
 
   if (isTracked) {
+    try {
+      globalThis[Symbol.for('apt.closeStoreDbForPathSync')]?.(resolved);
+    } catch {
+      // Best-effort SQLite handle release before directory removal
+    }
     if (!pathExistsNoFollow(resolved)) {
       trackedTempDirs.delete(key);
       pendingExitRetryDirs.delete(key);
@@ -580,6 +590,11 @@ export function removeTestTempDir(dirPath, options = {}) {
     }
     if (!childCheck.allowed) {
       return false;
+    }
+    try {
+      globalThis[Symbol.for('apt.closeStoreDbForPathSync')]?.(resolved);
+    } catch {
+      // Best-effort SQLite handle release before directory removal
     }
     if (!pathExistsNoFollow(resolved)) {
       pendingExitRetryDirs.delete(key);
@@ -625,6 +640,15 @@ export function buildTestChildEnv(
     platform = process.platform,
   } = {},
 ) {
+  if (
+    extraEnv !== null &&
+    extraEnv !== undefined &&
+    (typeof extraEnv !== 'object' || Array.isArray(extraEnv))
+  ) {
+    throw new TypeError(
+      'buildTestChildEnv(extraEnv, options) expects extraEnv as a plain object (pass tempRoot inside options).',
+    );
+  }
   const out = { ...(baseEnv || process.env) };
   for (const key of Object.keys(out)) {
     const upper = key.toUpperCase();
@@ -642,6 +666,9 @@ export function buildTestChildEnv(
   out.TEMP = childTmpDir;
   out.TMP = childTmpDir;
   out.TMPDIR = childTmpDir;
+  if (!Object.keys(out).some((k) => k.toUpperCase() === 'APT_FORBID_DEFAULT_HOST_STATE_DIR')) {
+    out.APT_FORBID_DEFAULT_HOST_STATE_DIR = '1';
+  }
 
   for (const [k, v] of Object.entries(extraEnv || {})) {
     setEnvKeySafe(out, k, v, platform);

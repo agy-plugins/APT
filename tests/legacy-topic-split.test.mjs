@@ -1437,18 +1437,19 @@ test('Issue #26 P1-2: explicit projectId conflict checks and registry re-read be
   assert.equal(shim.readCalls().length, 1);
 
   // 2. Fallback retry re-reads registry: if coordinator rebounds/retires during first send failure, fallback retry is aborted fail-closed
-  const registryFile = join(appDataDir, 'apt', 'registry.json');
+  const storeUrl = new URL('../lib/store.mjs', import.meta.url).href;
   const mutatingLog = join(tempRoot, 'rebind-shim-calls.jsonl');
   const mutatingScript = join(tempRoot, 'rebind-mutating-agentapi.mjs');
   writeFileSync(
     mutatingScript,
-    `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+    `import { appendFileSync } from 'node:fs';
+import { mutateRegistry } from ${JSON.stringify(storeUrl)};
 appendFileSync(${JSON.stringify(mutatingLog)}, JSON.stringify(process.argv.slice(2)) + '\\n', 'utf8');
-const reg = JSON.parse(readFileSync(${JSON.stringify(registryFile)}, 'utf8'));
-const rec = reg.coordinators[${JSON.stringify(keyA)}];
-rec.retiredCoordinatorIds = ['coord-a-1'];
-rec.conversationId = 'coord-a-2-rebound';
-writeFileSync(${JSON.stringify(registryFile)}, JSON.stringify(reg, null, 2), 'utf8');
+mutateRegistry((reg) => {
+  const rec = reg.coordinators[${JSON.stringify(keyA)}];
+  rec.retiredCoordinatorIds = ['coord-a-1'];
+  rec.conversationId = 'coord-a-2-rebound';
+});
 process.stderr.write('transient projectId error');
 process.exit(1);
 `,

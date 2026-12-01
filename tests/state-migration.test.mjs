@@ -19,6 +19,7 @@ import {
   removeTestTempDir,
 } from './helpers/test-tmp.mjs';
 
+import { DB_FILENAME } from '../lib/db.mjs';
 import { getCodexEventsPath, getCodexRunDir } from '../lib/engines/codex-events.mjs';
 import { getStateDir } from '../lib/ls-client.mjs';
 import {
@@ -33,6 +34,7 @@ import {
   remapLegacyStatePath,
   resetStateMigrationCache,
 } from '../lib/migration.mjs';
+import { exportDatabaseToLegacyJson } from '../lib/sqlite-migration.mjs';
 import { loadRegistry, loadSettings, saveRegistry } from '../lib/store.mjs';
 
 function makeTempDir(t, prefix = 'apt-mig-') {
@@ -471,8 +473,9 @@ test('loadRegistry and codex-events self-heal remaining legacy path references a
   assert.equal(resolve(healed.threads['thr-009'].codex.runDir), resolve(newRunDir));
   assert.equal(resolve(healed.threads['thr-009'].codex.eventsFile), resolve(newEventsFile));
 
-  const onDisk = JSON.parse(readFileSync(join(targetDir, 'registry.json'), 'utf8'));
-  assert.equal(resolve(onDisk.coordinators['k-heal'].memoryPath), resolve(newMemFile));
+  assert.equal(existsSync(join(targetDir, DB_FILENAME)), true);
+  const exportedOnDisk = exportDatabaseToLegacyJson(targetDir);
+  assert.equal(resolve(exportedOnDisk.registry.coordinators['k-heal'].memoryPath), resolve(newMemFile));
 });
 
 test('P0-2 & P2-3(2): orphaned paths, symlinked/transient registry targets do not trigger false rollback', (t) => {

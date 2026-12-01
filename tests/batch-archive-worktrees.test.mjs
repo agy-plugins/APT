@@ -16,6 +16,13 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import {
+  DB_FILENAME,
+  openRawDatabase,
+  readRegistrySnapshotFromDb,
+  runInWriteTransaction,
+  writeRegistrySnapshotToDb,
+} from '../lib/db.mjs';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   addDecision,
@@ -1578,18 +1585,24 @@ test('thr-166 final review regressions: acknowledgedStepIndex clears needsUserAc
 
     if (!probeHookFired && lsMode === 'concurrent_mutations_during_probe') {
       probeHookFired = true;
-      const regFile = join(stateDir, 'registry.json');
-      const r = JSON.parse(readFileSync(regFile, 'utf8'));
-      if (r.threads?.['pt-fin-thr-002']) {
-        r.threads['pt-fin-thr-002'].canceledAt = '2026-11-29T12:00:00.000Z';
+      const rawDb = openRawDatabase(join(stateDir, DB_FILENAME));
+      try {
+        runInWriteTransaction(rawDb, (txDb) => {
+          const r = readRegistrySnapshotFromDb(txDb);
+          if (r.threads?.['pt-fin-thr-002']) {
+            r.threads['pt-fin-thr-002'].canceledAt = '2026-11-29T12:00:00.000Z';
+          }
+          if (r.threads?.['pt-fin-thr-003']) {
+            r.threads['pt-fin-thr-003'].archived = true;
+          }
+          if (r.threads?.['pt-fin-thr-004']) {
+            delete r.threads['pt-fin-thr-004'];
+          }
+          writeRegistrySnapshotToDb(txDb, r);
+        });
+      } finally {
+        rawDb.close();
       }
-      if (r.threads?.['pt-fin-thr-003']) {
-        r.threads['pt-fin-thr-003'].archived = true;
-      }
-      if (r.threads?.['pt-fin-thr-004']) {
-        delete r.threads['pt-fin-thr-004'];
-      }
-      writeFileSync(regFile, JSON.stringify(r, null, 2), 'utf8');
     }
 
     res.end(

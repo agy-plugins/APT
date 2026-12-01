@@ -888,7 +888,9 @@ test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation
     if (rel === 'plugin.json') continue;
     writeFileSync(join(fakePluginRoot, rel), '// stub\n', 'utf8');
   }
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 30);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 32);
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/db.mjs'));
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/sqlite-migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/tasks.mjs'));
 });
 
