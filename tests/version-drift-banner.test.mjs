@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
 
@@ -20,6 +21,7 @@ import {
   readMcpRuntimeSnapshots,
   readPendingReload,
   removeMcpRuntimeSnapshot,
+  resolveSystemBootTimeMs,
   writeMcpRuntimeSnapshot,
   writePendingReload,
 } from '../lib/version-drift.mjs';
@@ -27,7 +29,7 @@ import { applyPluginUpdate, getPluginUpdateStatus, resetUpdateCache } from '../l
 import { normalizeKey, saveRegistry, loadRegistry } from '../lib/store.mjs';
 
 const execFileAsync = promisify(execFile);
-const REPO_ROOT = process.cwd();
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function createTempEnv(t, prefix = 'pt-drift-') {
   const tempRoot = mkdtempSync(join(tmpdir(), prefix));
@@ -1047,24 +1049,32 @@ test('Issue #41: mcp/server.mjs writes & cleans runtime snapshot, and cross-proc
   // Calling removeMcpRuntimeSnapshot again is idempotent
   assert.equal(removeMcpRuntimeSnapshot({ stateDir, pid: child.pid }), false);
 
-  // 2. Deterministic offline isolation & stale/corrupt/symlink cleanup test
+  // 2. Deterministic offline isolation, dead-parent preservation, cross-boot cleanup, corrupt/symlink guards
   const aliveMcpPid = 41001;
   const aliveParentPid = 41000;
   const deadPid = 41002;
-  const orphanPid = 41003;
+  const deadParentAliveChildPid = 41003;
   const deadParentPid = 41999;
+  const crossBootReusedPid = 41006;
   const otherRootPid = 41004;
   const corruptDeadPid = 41005;
-  const aliveSet = new Set([aliveMcpPid, aliveParentPid, orphanPid, otherRootPid]);
+  const aliveSet = new Set([aliveMcpPid, aliveParentPid, deadParentAliveChildPid, crossBootReusedPid, otherRootPid]);
   const isAlive = (p) => aliveSet.has(Number(p));
 
+  const nowMs = Date.parse('2026-12-01T12:00:00.000Z');
+  const uptimeSec = 3600; // Host booted at 11:00:00Z
+  const bootTimeMs = resolveSystemBootTimeMs({ nowMs, uptimeSec });
+  const currentBootStartedAt = '2026-12-01T11:30:00.000Z';
+  const previousBootStartedAt = '2026-12-01T10:50:00.000Z'; // < bootTimeMs - 5000 (cross-boot PID reuse)
+
   const monOld = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0 });
-  // Active MCP on pluginDir started at v2.0.1
+  // Active MCP on pluginDir started at v2.0.1 in current boot
   writeMcpRuntimeSnapshot({
     pluginRoot: pluginDir,
     stateDir,
     pid: aliveMcpPid,
     ppid: aliveParentPid,
+    startedAt: currentBootStartedAt,
     driftMonitor: monOld,
   });
   // Dead PID residue
@@ -1073,14 +1083,25 @@ test('Issue #41: mcp/server.mjs writes & cleans runtime snapshot, and cross-proc
     stateDir,
     pid: deadPid,
     ppid: aliveParentPid,
+    startedAt: currentBootStartedAt,
     driftMonitor: monOld,
   });
-  // Orphan PID (pid alive, ppid > 1 dead)
+  // Alive MCP whose ppid exited (e.g. Windows wrapper/shim exit) -> MUST BE PRESERVED and detect drift!
   writeMcpRuntimeSnapshot({
     pluginRoot: pluginDir,
     stateDir,
-    pid: orphanPid,
+    pid: deadParentAliveChildPid,
     ppid: deadParentPid,
+    startedAt: currentBootStartedAt,
+    driftMonitor: monOld,
+  });
+  // Cross-boot stale snapshot (even if pid happens to be alive after PID reuse) -> MUST BE CLEANED!
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir,
+    pid: crossBootReusedPid,
+    ppid: aliveParentPid,
+    startedAt: previousBootStartedAt,
     driftMonitor: monOld,
   });
   // Different pluginRoot active MCP (must be isolated & NOT removed)
@@ -1090,6 +1111,7 @@ test('Issue #41: mcp/server.mjs writes & cleans runtime snapshot, and cross-proc
     stateDir,
     pid: otherRootPid,
     ppid: aliveParentPid,
+    startedAt: currentBootStartedAt,
     driftMonitor: monOther,
   });
   // Corrupt JSON with dead PID & invalid filename
@@ -1123,19 +1145,22 @@ test('Issue #41: mcp/server.mjs writes & cleans runtime snapshot, and cross-proc
     pluginRoot: variantRoot,
     stateDir,
     isProcessAlive: isAlive,
+    nowFn: () => nowMs,
+    bootTimeMs,
   });
 
   assert.equal(probe.drifted, true);
   assert.equal(probe.startedVersion, '2.0.1');
   assert.equal(probe.currentVersion, '2.1.0');
-  assert.deepEqual(probe.activePids, [aliveMcpPid]);
-  assert.deepEqual(probe.stalePids, [aliveMcpPid]);
+  assert.deepEqual(probe.activePids, [aliveMcpPid, deadParentAliveChildPid]);
+  assert.deepEqual(probe.stalePids, [aliveMcpPid, deadParentAliveChildPid]);
   assert.ok(probe.changedFiles.includes('plugin.json'));
   assert.ok(probe.changedFiles.includes('mcp/server.mjs'));
 
-  // Dead PID, orphan PPID, and dead corrupt JSON must be auto-cleaned; otherPluginDir & symlink target untouched
+  // Alive PID with dead PPID MUST remain intact; dead PID, cross-boot snapshot & dead corrupt JSON auto-cleaned
+  assert.equal(existsSync(join(runtimeDir, `mcp-${deadParentAliveChildPid}.json`)), true, 'Alive MCP with dead PPID must NEVER be deleted');
   assert.equal(existsSync(join(runtimeDir, `mcp-${deadPid}.json`)), false);
-  assert.equal(existsSync(join(runtimeDir, `mcp-${orphanPid}.json`)), false);
+  assert.equal(existsSync(join(runtimeDir, `mcp-${crossBootReusedPid}.json`)), false, 'Cross-boot stale snapshot must be cleaned');
   assert.equal(existsSync(join(runtimeDir, `mcp-${corruptDeadPid}.json`)), false);
   assert.equal(existsSync(join(runtimeDir, `mcp-${otherRootPid}.json`)), true);
   assert.equal(existsSync(externalSecretPath), true);
@@ -1149,20 +1174,26 @@ test('Issue #41: mcp/server.mjs writes & cleans runtime snapshot, and cross-proc
     pluginRoot: otherPluginDir,
     stateDir,
     isProcessAlive: isAlive,
+    nowFn: () => nowMs,
+    bootTimeMs,
   });
   assert.equal(otherProbe.drifted, false);
   assert.deepEqual(otherProbe.activePids, [otherRootPid]);
 
-  // If only dead/orphan/corrupt files remain (aliveMcpPid also exits), drift returns false
+  // Once all alive MCPs on pluginDir exit, drift returns false and snapshots clean up
   aliveSet.delete(aliveMcpPid);
+  aliveSet.delete(deadParentAliveChildPid);
   const afterAllDead = detectMcpRuntimeDrift({
     pluginRoot: pluginDir,
     stateDir,
     isProcessAlive: isAlive,
+    nowFn: () => nowMs,
+    bootTimeMs,
   });
   assert.equal(afterAllDead.drifted, false);
   assert.equal(afterAllDead.activeCount, 0);
   assert.equal(existsSync(join(runtimeDir, `mcp-${aliveMcpPid}.json`)), false);
+  assert.equal(existsSync(join(runtimeDir, `mcp-${deadParentAliveChildPid}.json`)), false);
 });
 
 test('Issue #41: Sidecar hot-restarted on new version + stale MCP lights up board banner, settings dot, badge, vX -> vY pill, 3-locale MCP copy, and auto-recovers when MCP restarts', () => {
@@ -1284,15 +1315,17 @@ test('Issue #41: Sidecar hot-restarted on new version + stale MCP lights up boar
   assert.equal(getEl('update-reload-banner').hidden, true);
 });
 
-test('Issue #41: evaluatePluginDriftState handles pending-reload transition fallback (v2.0.1 -> v2.1.1 without old MCP snapshot) and auto-clears safely', (t) => {
+test('Issue #41: evaluatePluginDriftState handles pending-reload transition fallback (hotRestartedPid, >=2.1.1 fast-clear, sequential merge) and auto-clears safely', (t) => {
   const { tempRoot, stateDir } = createTempEnv(t, 'pt-pending-trans-');
   const pluginDir = join(tempRoot, 'plugin');
   createFakePluginTree(pluginDir, '2.1.1');
 
-  const sidecarPid = 61001;
+  const sidecarPid1 = 60999;
+  const sidecarPid2 = 61001;
+  const sidecarPid3 = 61002;
   const hostPpid = 61000;
   let nowClock = Date.parse('2026-12-01T10:00:00.000Z');
-  const alivePids = new Set([sidecarPid, hostPpid]);
+  const alivePids = new Set([sidecarPid2, sidecarPid3, hostPpid]);
   const isAlive = (p) => alivePids.has(Number(p));
 
   // Transition scenario: v2.0.1 old MCP wrote NO snapshot, so staleMcpPids is []
@@ -1305,14 +1338,16 @@ test('Issue #41: evaluatePluginDriftState handles pending-reload transition fall
     toCommit: 'bbb2222',
     codeChanged: true,
     appliedAt: new Date(nowClock).toISOString(),
-    appliedByPid: 60999,
+    appliedByPid: sidecarPid1,
     appliedByPpid: hostPpid,
     staleMcpPids: [],
     isProcessAlive: isAlive,
   });
-  assert.ok(readPendingReload({ pluginRoot: pluginDir, stateDir }));
+  const initialPending = readPendingReload({ pluginRoot: pluginDir, stateDir });
+  assert.ok(initialPending);
+  assert.equal(initialPending.hotRestartedPid, 0);
 
-  // Hot-restarted Sidecar (2.1.1) checks drift while same host PPID is alive & within TTL
+  // Hot-restarted Sidecar P2 (2.1.1) checks drift: stamps hotRestartedPid = P2 ONCE and keeps pending_reload
   const monSidecar = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0, nowFn: () => nowClock });
   const eval1 = evaluatePluginDriftState({
     pluginRoot: pluginDir,
@@ -1321,14 +1356,31 @@ test('Issue #41: evaluatePluginDriftState handles pending-reload transition fall
     force: true,
     isProcessAlive: isAlive,
     nowFn: () => nowClock,
-    currentPid: sidecarPid,
+    currentPid: sidecarPid2,
   });
   assert.equal(eval1.versionDrifted, true);
   assert.equal(eval1.driftSource, 'pending_reload');
   assert.equal(eval1.startedVersion, '2.0.1');
   assert.equal(eval1.diskVersion, '2.1.1');
   assert.equal(eval1.sidecarStartedVersion, '2.1.1');
-  assert.ok(readPendingReload({ pluginRoot: pluginDir, stateDir }));
+  assert.equal(eval1.pendingReload?.hotRestartedPid, sidecarPid2);
+
+  // Even if host PPID exits on P2's subsequent polls, P2 MUST NOT prematurely clear or rewrite disk repeatedly
+  alivePids.delete(hostPpid);
+  const pendingPath = getPendingReloadPath({ stateDir });
+  const mtimeAfterStamp = statSync(pendingPath).mtimeMs;
+  const eval2 = evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock + 2000,
+    currentPid: sidecarPid2,
+  });
+  assert.equal(eval2.versionDrifted, true);
+  assert.equal(eval2.driftSource, 'pending_reload');
+  assert.equal(statSync(pendingPath).mtimeMs, mtimeAfterStamp, 'P2 subsequent polls must not rewrite pending-reload.json');
 
   // Path A: New v2.1.1 MCP starts and writes aligned snapshot -> immediately clears pending-reload.json!
   const newMcpPid = 61005;
@@ -1338,6 +1390,7 @@ test('Issue #41: evaluatePluginDriftState handles pending-reload transition fall
     stateDir,
     pid: newMcpPid,
     ppid: hostPpid,
+    startedAt: new Date(nowClock).toISOString(),
     driftMonitor: monSidecar,
   });
   const evalAfterNewMcp = evaluatePluginDriftState({
@@ -1347,13 +1400,16 @@ test('Issue #41: evaluatePluginDriftState handles pending-reload transition fall
     force: true,
     isProcessAlive: isAlive,
     nowFn: () => nowClock,
-    currentPid: sidecarPid,
+    uptimeSec: 3600,
+    currentPid: sidecarPid2,
   });
   assert.equal(evalAfterNewMcp.versionDrifted, false);
   assert.equal(evalAfterNewMcp.driftSource, 'none');
   assert.equal(readPendingReload({ pluginRoot: pluginDir, stateDir }), null);
 
-  // Path B: If no MCP starts at all, exiting host PPID auto-clears pending-reload.json (no permanent false positive)
+  // Path B: User manually toggles plugin / reloads window -> second restart P3 (P3 !== P1 && P3 !== P2) immediately clears!
+  alivePids.delete(newMcpPid);
+  removeMcpRuntimeSnapshot({ stateDir, pid: newMcpPid });
   writePendingReload({
     pluginRoot: pluginDir,
     stateDir,
@@ -1363,29 +1419,70 @@ test('Issue #41: evaluatePluginDriftState handles pending-reload transition fall
     toCommit: 'bbb2222',
     codeChanged: true,
     appliedAt: new Date(nowClock).toISOString(),
-    appliedByPid: 60999,
+    appliedByPid: sidecarPid1,
     appliedByPpid: hostPpid,
     staleMcpPids: [],
     isProcessAlive: isAlive,
   });
-  alivePids.delete(newMcpPid);
-  removeMcpRuntimeSnapshot({ stateDir, pid: newMcpPid });
-  alivePids.delete(hostPpid);
-  const evalAfterHostExit = evaluatePluginDriftState({
+  // P2 observes first hot-restart
+  const evalP2 = evaluatePluginDriftState({
     pluginRoot: pluginDir,
     stateDir,
     driftMonitor: monSidecar,
     force: true,
     isProcessAlive: isAlive,
     nowFn: () => nowClock,
-    currentPid: sidecarPid,
+    currentPid: sidecarPid2,
   });
-  assert.equal(evalAfterHostExit.versionDrifted, false);
-  assert.equal(evalAfterHostExit.driftSource, 'none');
+  assert.equal(evalP2.versionDrifted, true);
+  // P3 restarts after user manually toggled APT -> immediately clears even without MCP snapshot
+  const evalP3 = evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock + 3000,
+    currentPid: sidecarPid3,
+  });
+  assert.equal(evalP3.versionDrifted, false);
+  assert.equal(evalP3.driftSource, 'none');
   assert.equal(readPendingReload({ pluginRoot: pluginDir, stateDir }), null);
 
-  // Path C: Even if host PPID stays alive without MCP, TTL expiration auto-clears pending-reload.json
-  alivePids.add(hostPpid);
+  // Path C: When fromVersion >= 2.1.1 (snapshot-capable) & activeCount === 0 at apply, P2 auto-clears immediately (no 15m lock!)
+  createFakePluginTree(pluginDir, '2.1.2');
+  const monSidecar212 = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0, nowFn: () => nowClock });
+  writePendingReload({
+    pluginRoot: pluginDir,
+    stateDir,
+    fromVersion: '2.1.1',
+    toVersion: '2.1.2',
+    fromCommit: 'bbb2222',
+    toCommit: 'ccc3333',
+    codeChanged: true,
+    appliedAt: new Date(nowClock).toISOString(),
+    appliedByPid: sidecarPid1,
+    appliedByPpid: hostPpid,
+    staleMcpPids: [],
+    activeMcpCountAtApply: 0,
+    isProcessAlive: isAlive,
+  });
+  const eval212 = evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar212,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock + 1000,
+    currentPid: sidecarPid2,
+  });
+  assert.equal(eval212.versionDrifted, false);
+  assert.equal(eval212.driftSource, 'none');
+  assert.equal(readPendingReload({ pluginRoot: pluginDir, stateDir }), null);
+
+  // Path D: TTL expiration fallback auto-clears pending-reload.json for older transition builds
+  createFakePluginTree(pluginDir, '2.1.1');
+  const monSidecar211 = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0, nowFn: () => nowClock });
   writePendingReload({
     pluginRoot: pluginDir,
     stateDir,
@@ -1395,7 +1492,7 @@ test('Issue #41: evaluatePluginDriftState handles pending-reload transition fall
     toCommit: 'bbb2222',
     codeChanged: true,
     appliedAt: new Date(nowClock).toISOString(),
-    appliedByPid: 60999,
+    appliedByPid: sidecarPid1,
     appliedByPpid: hostPpid,
     staleMcpPids: [],
     isProcessAlive: isAlive,
@@ -1404,15 +1501,274 @@ test('Issue #41: evaluatePluginDriftState handles pending-reload transition fall
   const evalAfterTtl = evaluatePluginDriftState({
     pluginRoot: pluginDir,
     stateDir,
-    driftMonitor: monSidecar,
+    driftMonitor: monSidecar211,
     force: true,
     isProcessAlive: isAlive,
     nowFn: () => nowClock,
-    currentPid: sidecarPid,
+    currentPid: sidecarPid2,
     pendingReloadTtlMs: 15 * 60 * 1000,
   });
   assert.equal(evalAfterTtl.versionDrifted, false);
   assert.equal(evalAfterTtl.driftSource, 'none');
   assert.equal(existsSync(getPendingReloadPath({ stateDir })), false);
+
+  // Path E: Sequential updates merge preserves earliest fromVersion, fromCommit, previousBranch, codeChanged and resets hotRestartedPid
+  createFakePluginTree(pluginDir, '2.1.0');
+  const monSidecar210 = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0, nowFn: () => nowClock });
+  writePendingReload({
+    pluginRoot: pluginDir,
+    stateDir,
+    fromVersion: '2.0.1',
+    toVersion: '2.1.0',
+    fromCommit: 'aaa1111',
+    toCommit: 'bbb2222',
+    previousBranch: 'main',
+    currentBranch: 'dev',
+    codeChanged: true,
+    appliedAt: new Date(nowClock).toISOString(),
+    appliedByPid: sidecarPid1,
+    staleMcpPids: [],
+    isProcessAlive: isAlive,
+  });
+  // Simulate hot-restart stamp before second update arrives
+  evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar210,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock,
+    currentPid: sidecarPid2,
+  });
+  assert.equal(readPendingReload({ pluginRoot: pluginDir, stateDir })?.hotRestartedPid, sidecarPid2);
+  createFakePluginTree(pluginDir, '2.1.1');
+  writePendingReload({
+    pluginRoot: pluginDir,
+    stateDir,
+    fromVersion: '2.1.0',
+    toVersion: '2.1.1',
+    fromCommit: 'bbb2222',
+    toCommit: 'ccc3333',
+    previousBranch: 'dev',
+    currentBranch: 'dev',
+    codeChanged: false,
+    appliedAt: new Date(nowClock + 5000).toISOString(),
+    appliedByPid: sidecarPid2,
+    staleMcpPids: [],
+    isProcessAlive: isAlive,
+  });
+  const merged = readPendingReload({ pluginRoot: pluginDir, stateDir });
+  assert.equal(merged?.fromVersion, '2.0.1');
+  assert.equal(merged?.fromCommit, 'aaa1111');
+  assert.equal(merged?.previousBranch, 'main');
+  assert.equal(merged?.toVersion, '2.1.1');
+  assert.equal(merged?.toCommit, 'ccc3333');
+  assert.equal(merged?.codeChanged, true);
+  assert.equal(merged?.hotRestartedPid, 0);
   clearPendingReload({ pluginRoot: pluginDir, stateDir });
+});
+
+test('Issue #41 review regressions: Windows extended/UNC/file URI normalization, safe runtime dir symlink guard, non-truncating atomic writes, startedAt sorting, signal exit codes, and same-version pending_reload SHA pills', (t) => {
+  // 1. P1-3: normalizePluginRootPath handles \\?\C:\..., \\?\UNC\..., file:// URIs and rejects malformed/control URIs
+  assert.equal(
+    normalizePluginRootPath('\\\\?\\C:\\Users\\Demo\\APT\\'),
+    normalizePluginRootPath('C:\\Users\\Demo\\APT'),
+  );
+  assert.equal(
+    normalizePluginRootPath('\\\\?\\UNC\\Server\\Share\\APT\\'),
+    '//server/share/apt',
+  );
+  assert.equal(
+    normalizePluginRootPath('\\\\Server\\Share\\APT/'),
+    '//server/share/apt',
+  );
+  assert.equal(
+    normalizePluginRootPath('file:///C:/Users/Demo/APT/'),
+    normalizePluginRootPath('C:\\Users\\Demo\\APT'),
+  );
+  assert.equal(
+    normalizePluginRootPath('file://localhost/C:/Users/Demo/APT'),
+    normalizePluginRootPath('C:\\Users\\Demo\\APT'),
+  );
+  assert.equal(normalizePluginRootPath('file:relative/path'), '');
+  assert.equal(normalizePluginRootPath('file://relative/path'), '');
+  assert.equal(normalizePluginRootPath('file:///C:/bad%ZZpath'), '');
+  assert.equal(normalizePluginRootPath('file:///C:/valid?query=1'), '');
+  assert.equal(normalizePluginRootPath('C:\\bad\u0007path'), '');
+
+  // 2. P1-4: ensureSafeRuntimeDir blocks symlinked stateDir/runtime escape and writeJsonAtomicSafe never truncates target directly
+  const { tempRoot } = createTempEnv(t, 'pt-safe-rt-');
+  const outsideDir = join(tempRoot, 'outside-target');
+  mkdirSync(outsideDir, { recursive: true });
+  const linkStateDir = join(tempRoot, 'symlink-state');
+  let dirSymlinkCreated = false;
+  try {
+    symlinkSync(outsideDir, linkStateDir, process.platform === 'win32' ? 'junction' : 'dir');
+    dirSymlinkCreated = true;
+  } catch {
+    // Skip directory symlink test if OS blocks creation
+  }
+  const normalStateWithLinkRuntime = join(tempRoot, 'normal-state-link-rt');
+  mkdirSync(normalStateWithLinkRuntime, { recursive: true });
+  let rtSubSymlinkCreated = false;
+  try {
+    symlinkSync(
+      outsideDir,
+      join(normalStateWithLinkRuntime, 'runtime'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    rtSubSymlinkCreated = true;
+  } catch {
+    // Skip runtime symlink test if OS blocks creation
+  }
+  const pluginDir = join(tempRoot, 'plugin');
+  createFakePluginTree(pluginDir, '2.0.1');
+  if (dirSymlinkCreated) {
+    const blockedWrite = writeMcpRuntimeSnapshot({
+      pluginRoot: pluginDir,
+      stateDir: linkStateDir,
+      pid: 71001,
+      ppid: 1,
+    });
+    assert.equal(blockedWrite.ok, false, 'Must refuse writing into symlink/junction stateDir');
+    assert.equal(existsSync(join(outsideDir, 'runtime', 'mcp-71001.json')), false);
+  }
+  if (rtSubSymlinkCreated) {
+    writeFileSync(
+      join(outsideDir, 'mcp-71002.json'),
+      JSON.stringify({ kind: 'mcp', pid: 71002, ppid: 1, pluginRoot: pluginDir, version: '1.0.0' }),
+      'utf8',
+    );
+    const blockedRtWrite = writeMcpRuntimeSnapshot({
+      pluginRoot: pluginDir,
+      stateDir: normalStateWithLinkRuntime,
+      pid: 71003,
+      ppid: 1,
+    });
+    assert.equal(blockedRtWrite.ok, false, 'Must refuse writing into symlink/junction runtime subdir');
+    assert.equal(existsSync(join(outsideDir, 'mcp-71003.json')), false);
+    const blockedRtRead = readMcpRuntimeSnapshots({
+      pluginRoot: pluginDir,
+      stateDir: normalStateWithLinkRuntime,
+      isProcessAlive: (p) => Number(p) === 71002,
+    });
+    assert.deepEqual(blockedRtRead.snapshots, [], 'Must refuse reading escaped symlink/junction runtime subdir');
+  }
+  const driftMjs = readFileSync(new URL('../lib/version-drift.mjs', import.meta.url), 'utf8');
+  const atomicStart = driftMjs.indexOf('function writeJsonAtomicSafe(');
+  const atomicEnd = driftMjs.indexOf('function readJsonRegularFileSafe(', atomicStart);
+  const atomicBody = driftMjs.slice(atomicStart, atomicEnd);
+  assert.equal(
+    atomicBody.includes('writeFileSync(targetPath') || atomicBody.includes('writeFileSync(safeTarget'),
+    false,
+    'writeJsonAtomicSafe must NEVER fall back to truncating targetPath directly',
+  );
+
+  // 3. P2-8: Multi-stale MCP selection sorts by earliest startedAt (not smaller wrapped PID)
+  const { stateDir: sortStateDir } = createTempEnv(t, 'pt-sort-mcp-');
+  const aliveSortPids = new Set([10002, 50001]);
+  const monSortOld = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0 });
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir: sortStateDir,
+    pid: 10002,
+    ppid: 1,
+    startedAt: '2026-12-01T09:00:00.000Z',
+    version: '2.0.1',
+    driftMonitor: monSortOld,
+  });
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir: sortStateDir,
+    pid: 50001,
+    ppid: 1,
+    startedAt: '2026-12-01T08:00:00.000Z',
+    version: '2.0.0',
+    driftMonitor: monSortOld,
+  });
+  writeFileSync(join(pluginDir, 'plugin.json'), JSON.stringify({ name: 'apt', version: '2.1.0' }), 'utf8');
+  const sortProbe = detectMcpRuntimeDrift({
+    pluginRoot: pluginDir,
+    stateDir: sortStateDir,
+    isProcessAlive: (p) => aliveSortPids.has(Number(p)),
+    nowFn: () => Date.parse('2026-12-01T10:00:00.000Z'),
+    uptimeSec: 10800,
+  });
+  assert.deepEqual(sortProbe.activePids, [50001, 10002]);
+  assert.equal(sortProbe.startedVersion, '2.0.0', 'Must pick earliest startedAt MCP version regardless of smaller wrapped PID');
+
+  // 4. P2-5: mcp/server.mjs preserves exitCode and uses standard 130/143 signal exit codes
+  const mcpSrc = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
+  assert.match(mcpSrc, /process\.once\('SIGINT'[\s\S]*?process\.exit\(process\.exitCode\s*\?\?\s*130\)/);
+  assert.match(mcpSrc, /process\.once\('SIGTERM'[\s\S]*?process\.exit\(process\.exitCode\s*\?\?\s*143\)/);
+
+  // 5. P2-6: Frontend same-version pending_reload renders SHA diff pills and same-version+same-SHA warn pill
+  const { api, getEl } = loadBoardDriftUiHarness({ locale: 'zh-CN' });
+  api.setSettingsOpen(true);
+  api.inspectServerInfo(
+    {
+      threads: [],
+      currentVersion: '2.1.0',
+      isGitInstall: true,
+      currentBranch: 'dev',
+      currentShortSha: 'bbb2222',
+      serverInfo: {
+        startedVersion: '2.1.0',
+        sidecarStartedVersion: '2.1.0',
+        diskVersion: '2.1.0',
+        currentVersion: '2.1.0',
+        startedGitSha: 'bbb2222',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: true,
+        driftSource: 'pending_reload',
+        driftReason: 'pending_reload',
+        changedFiles: [],
+        pendingReload: {
+          fromVersion: '2.1.0',
+          toVersion: '2.1.0',
+          fromCommit: 'aaa111199999',
+          toCommit: 'bbb222288888',
+          codeChanged: true,
+        },
+        appliedUpdate: null,
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(api.getState().backendVersionMismatch?.startedGitSha, 'aaa1111');
+  assert.match(getEl('board-drift-desc').textContent, /aaa1111 -> bbb2222/);
+  api.renderUpdateCard();
+  assert.match(getEl('val-update-current').innerHTML, /update-pill warn.*aaa1111 -&gt; bbb2222|update-pill warn.*aaa1111 -> bbb2222/);
+
+  // Same-version + same-SHA (non-git or missing commit diff) pending_reload still shows warn pill
+  api.inspectServerInfo(
+    {
+      threads: [],
+      currentVersion: '2.1.0',
+      serverInfo: {
+        startedVersion: '2.1.0',
+        sidecarStartedVersion: '2.1.0',
+        diskVersion: '2.1.0',
+        currentVersion: '2.1.0',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: true,
+        driftSource: 'pending_reload',
+        driftReason: 'pending_reload',
+        changedFiles: [],
+        pendingReload: {
+          fromVersion: '2.1.0',
+          toVersion: '2.1.0',
+          fromCommit: '',
+          toCommit: '',
+          codeChanged: true,
+        },
+        appliedUpdate: null,
+      },
+    },
+    { fromState: true },
+  );
+  api.renderUpdateCard();
+  assert.match(getEl('val-update-current').innerHTML, /update-pill warn.*需重载插件/);
 });

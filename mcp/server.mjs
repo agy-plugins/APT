@@ -69,11 +69,11 @@ function cleanupMcpRuntimeSnapshot() {
 process.once('exit', cleanupMcpRuntimeSnapshot);
 process.once('SIGINT', () => {
   cleanupMcpRuntimeSnapshot();
-  process.exit(0);
+  process.exit(process.exitCode ?? 130);
 });
 process.once('SIGTERM', () => {
   cleanupMcpRuntimeSnapshot();
-  process.exit(0);
+  process.exit(process.exitCode ?? 143);
 });
 let lastNotifiedDriftFingerprint = '';
 let lastNotifiedConflictFingerprint = '';

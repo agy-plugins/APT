@@ -9988,13 +9988,23 @@
             : infoDriftSource === 'pending_reload'
               ? String(infoPendingReload?.toVersion || infoDiskVer || '').trim()
               : infoDiskVer;
+        const pendingFromSha = String(infoPendingReload?.fromCommit || '').trim().slice(0, 7);
+        const pendingToSha = String(infoPendingReload?.toCommit || '').trim().slice(0, 7);
+        const effectiveStartedSha =
+          infoDriftSource === 'pending_reload' && pendingFromSha
+            ? pendingFromSha
+            : infoStartedSha;
+        const effectiveDiskSha =
+          infoDriftSource === 'pending_reload' && !diskShortSha && pendingToSha
+            ? pendingToSha
+            : diskShortSha;
         backendVersionMismatch = {
           kind: 'version_drifted',
           driftSource: infoDriftSource || (infoMcpDrift?.drifted ? 'mcp' : 'sidecar'),
           startedVersion: effectiveStartedVer,
           diskVersion: effectiveDiskVer,
-          startedGitSha: infoStartedSha,
-          diskGitSha: diskShortSha,
+          startedGitSha: effectiveStartedSha,
+          diskGitSha: effectiveDiskSha,
           reason: String(info.driftReason || 'version_drifted'),
           changedFiles: mergedFiles.slice(0, 20),
           driftSummary: String(info.driftSummary || ''),
@@ -24444,11 +24454,17 @@
       if (
         needsReload &&
         (!runningVer || !diskVer || runningVer === diskVer) &&
-        (mismatch?.driftSource === 'mcp' || mismatch?.driftSource === 'both')
+        (mismatch?.driftSource === 'mcp' ||
+          mismatch?.driftSource === 'both' ||
+          (mismatch?.driftSource === 'pending_reload' && (!runningSha || !diskSha || sameSha)))
       ) {
-        curPills.push(
-          `<span class="update-pill warn">${mismatch.driftSource === 'both' ? 'Sidecar + MCP' : 'MCP'}</span>`,
-        );
+        const pillLabel =
+          mismatch.driftSource === 'both'
+            ? 'Sidecar + MCP'
+            : mismatch.driftSource === 'pending_reload'
+              ? t.updateBadgeReloadRequired
+              : 'MCP';
+        curPills.push(`<span class="update-pill warn">${esc(pillLabel)}</span>`);
       }
       if (st) {
         if (isGit) {
