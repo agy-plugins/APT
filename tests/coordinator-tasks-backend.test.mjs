@@ -40,6 +40,7 @@ import {
   syncThreads,
 } from '../lib/store.mjs';
 import {
+  createTaskService,
   normalizeTaskRecord,
   normalizeTaskScopeKey,
   sanitizeTaskIssueRef,
@@ -1774,4 +1775,219 @@ test('Issue #39 Review (thr-256) P1-3, P1-4, P2-1, P2-2 & P2-3: bidirectional sa
     .map((s) => s.systemMessage?.systemMessage || '')
     .join('\n');
   assert.match(projHookText, /\[tsk-001\]/);
+});
+
+test('Coordinator task archive: MCP manageTasks(action="archive") stays container-only while executeTaskAction/createTaskService isolates per-thread errors', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-arch-iso-');
+  const repoDir = join(env.tempRoot, 'repo-iso');
+  initGitRepo(repoDir);
+  const key = normalizeKey(repoDir);
+
+  const mockReg = {
+    version: 1,
+    seq: 3,
+    decisionSeq: 0,
+    projectSeqs: { [key]: 3 },
+    taskSeqs: { [key]: 2 },
+    coordinators: {
+      [key]: {
+        key,
+        conversationId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        defaultBranch: 'main',
+      },
+    },
+    threads: {
+      'pt-iso00001-thr-001': {
+        threadId: 'pt-iso00001-thr-001',
+        localId: 'thr-001',
+        displayId: 'thr-001',
+        projectSeq: 1,
+        workspaceKey: key,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        conversationId: 'conv-iso-1',
+        coordinatorId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        taskId: 'pt-iso00001-tsk-001',
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'MCP container preserved thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-iso00001-thr-002': {
+        threadId: 'pt-iso00001-thr-002',
+        localId: 'thr-002',
+        displayId: 'thr-002',
+        projectSeq: 2,
+        workspaceKey: key,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        conversationId: 'conv-iso-2',
+        coordinatorId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        taskId: 'pt-iso00001-tsk-002',
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Failing thread in task 2',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-iso00001-thr-003': {
+        threadId: 'pt-iso00001-thr-003',
+        localId: 'thr-003',
+        displayId: 'thr-003',
+        projectSeq: 3,
+        workspaceKey: key,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        conversationId: 'conv-iso-3',
+        coordinatorId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        taskId: 'pt-iso00001-tsk-002',
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Healthy thread in task 2',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    tasks: {
+      'pt-iso00001-tsk-001': {
+        taskKey: 'pt-iso00001-tsk-001',
+        id: 'tsk-001',
+        localId: 'tsk-001',
+        projectSeq: 1,
+        workspaceKey: key,
+        projectId: 'proj-iso',
+        coordinatorId: 'conv-coord-iso',
+        title: 'MCP archive container task',
+        status: 'active',
+        threadIds: ['pt-iso00001-thr-001'],
+        threadLinks: {
+          'pt-iso00001-thr-001': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+        },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-iso00001-tsk-002': {
+        taskKey: 'pt-iso00001-tsk-002',
+        id: 'tsk-002',
+        localId: 'tsk-002',
+        projectSeq: 2,
+        workspaceKey: key,
+        projectId: 'proj-iso',
+        coordinatorId: 'conv-coord-iso',
+        title: 'Error isolation task',
+        status: 'active',
+        threadIds: ['pt-iso00001-thr-002', 'pt-iso00001-thr-003'],
+        threadLinks: {
+          'pt-iso00001-thr-002': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+          'pt-iso00001-thr-003': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+        },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    decisions: {},
+    dismissedAutoDecisions: {},
+    inFlightAutoDecisions: {},
+    watchdogState: {},
+  };
+  saveRegistry(mockReg);
+
+  // 1. MCP manageTasks(action="archive") MUST remain container-only even if archiveThreads: true is passed
+  const mcpArchRes = await manageTasks({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-iso',
+    taskId: 'tsk-001',
+    archiveThreads: true,
+  });
+  assert.equal(mcpArchRes.ok, true);
+  assert.equal(mcpArchRes.task.status, 'archived');
+  assert.equal('archiveThreads' in mcpArchRes, false);
+  assert.equal('threadArchiveSummary' in mcpArchRes, false);
+  const regAfterMcp = loadRegistry({ bypassCache: true });
+  assert.equal(regAfterMcp.threads['pt-iso00001-thr-001'].archived, false);
+
+  // 2. Single-thread error isolation via createTaskService: failing one thread must not block sibling thread or task archiving
+  const isolatedSvc = createTaskService({
+    loadRegistry,
+    mutateRegistry,
+    resolveProjectScope: async () => ({ scopeKey: key, scopeKind: 'workspace', baseDir: repoDir, projectId: 'proj-iso' }),
+    resolveScopedThreadTarget: async ({ threadId }) => ({ thread: loadRegistry().threads[threadId] }),
+    assertNotRetiredCoordinator: () => {},
+    decorateThreadRecord: (th) => th,
+    toCompactThreadRecord: (th) => th,
+    getThreadDisplayId: (th) => th.localId || th.threadId,
+    hasPendingCleanupWorktree: () => false,
+    parseAndValidateRawScopeInputs: (input) => ({
+      rawWsPath: input.workspacePath || '',
+      rawWsKey: input.workspaceKey || '',
+      rawCoordId: input.coordinatorId || '',
+      rawConvId: input.conversationId || '',
+      rawProjId: input.projectId || '',
+    }),
+    finalizeAuthorizedCoordinatorScope: async ({ reg }) => ({
+      reg,
+      scopeKey: key,
+      coordRecord: reg.coordinators[key],
+      registeredCoordId: 'conv-coord-iso',
+      scope: { scopeKey: key, baseDir: repoDir, projectId: 'proj-iso' },
+    }),
+    assertValidConversationIdFormat: () => {},
+    lookupCoordinatorForScope: (reg) => reg.coordinators[key],
+    inferScopeKeyFromRegistry: () => key,
+    archiveThread: async (tid, opts) => {
+      assert.equal(opts.forceWorktree, false);
+      assert.equal(opts.removeWorktree, true);
+      assert.equal(opts.deleteBranch, true);
+      if (tid === 'pt-iso00001-thr-002') {
+        throw new Error('simulated archive failure for thr-002');
+      }
+      mutateRegistry((r) => {
+        if (r.threads[tid]) r.threads[tid].archived = true;
+      });
+      return {
+        ok: true,
+        threadId: tid,
+        localId: loadRegistry({ bypassCache: true }).threads[tid].localId,
+        archived: true,
+        worktreeRemoved: false,
+        branchDeleted: false,
+        pruned: false,
+      };
+    },
+  });
+
+  const isoActionRes = await isolatedSvc.executeTaskAction({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-iso',
+    taskId: 'tsk-002',
+    archiveThreads: true,
+  });
+  assert.equal(isoActionRes.ok, true);
+  assert.equal(isoActionRes.action, 'archive');
+  assert.equal(isoActionRes.archiveThreads, true);
+  assert.equal(isoActionRes.task.status, 'archived');
+  assert.deepEqual(isoActionRes.threadArchiveSummary.archivedThreadIds, ['thr-003']);
+  assert.deepEqual(isoActionRes.threadArchiveSummary.skippedRunningThreadIds, []);
+  assert.equal(isoActionRes.threadArchiveSummary.failedThreads.length, 1);
+  assert.equal(isoActionRes.threadArchiveSummary.failedThreads[0].threadId, 'thr-002');
+  assert.match(isoActionRes.threadArchiveSummary.failedThreads[0].error, /simulated archive failure/);
+  assert.equal(isoActionRes.threadArchiveSummary.worktreeRemovedCount, 0);
+  assert.equal(isoActionRes.threadArchiveSummary.worktreePreservedCount, 0);
+  const regAfterIso = loadRegistry({ bypassCache: true });
+  assert.equal(regAfterIso.threads['pt-iso00001-thr-002'].archived, false);
+  assert.equal(regAfterIso.threads['pt-iso00001-thr-003'].archived, true);
 });

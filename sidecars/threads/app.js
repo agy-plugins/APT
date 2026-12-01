@@ -4,7 +4,7 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
   const CHAT_POLL_MS = 1200;
-  const EXPECTED_SERVER_API_REVISION = 20;
+  const EXPECTED_SERVER_API_REVISION = 21;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1126,6 +1126,8 @@
       coordTaskModalSaveConfirm: 'Save Changes',
       coordTaskModalLinkConfirm: 'Apply Links',
       coordTaskModalArchiveConfirm: 'Archive Task',
+      coordTaskModalArchiveOnlyBtn: 'Archive Task Only',
+      coordTaskModalArchiveAndThreadsBtn: (n) => `Archive Task & Threads (${n})`,
       coordThreadAssignConfirm: 'Update Task',
       coordTaskFieldTitle: 'Task title',
       coordTaskFieldTitlePh: 'e.g., Implement OAuth PKCE login flow',
@@ -1153,8 +1155,16 @@
         'No active tasks available. Create a task first or unlink this thread.',
       coordTaskArchiveNotice:
         'Archiving a task moves it out of the active board into Archived Tasks. Linked threads and their Git worktrees are preserved untouched (not closed or force-deleted).',
+      coordTaskArchiveWithThreadsNotice:
+        'Choose "Archive Task Only" to preserve all threads, or "Archive Task & Threads" to archive idle linked threads safely: clean, merged Git worktrees and branches are removed, while unmerged or dirty worktrees preserve their directories and branches.',
       coordTaskArchiveActiveWarn: (n) =>
         `Note: ${n} active ${n === 1 ? 'thread is' : 'threads are'} still linked to this task and will remain active.`,
+      coordTaskArchiveIdleInfo: (n) =>
+        `${n} idle linked ${n === 1 ? 'thread is' : 'threads are'} ready to archive safely with this task.`,
+      coordTaskArchiveIdleSkipRunningInfo: (idleN, runN) =>
+        `${idleN} idle ${idleN === 1 ? 'thread' : 'threads'} will be archived; ${runN} running ${runN === 1 ? 'thread' : 'threads'} will be skipped automatically.`,
+      coordTaskArchiveRunningOnlyWarn: (n) =>
+        `Note: All ${n} active linked ${n === 1 ? 'thread is' : 'threads are'} currently running and will not be archived automatically.`,
       coordTaskCreatedToast: (id) => `Created task ${id}`,
       coordTaskUpdatedToast: (id) => `Updated task ${id}`,
       coordTaskCompletedToast: (id) => `Completed task ${id}`,
@@ -1162,6 +1172,28 @@
         `Completed ${id} (${n} active ${n === 1 ? 'thread remains' : 'threads remain'})`,
       coordTaskReopenedToast: (id) => `Reopened task ${id}`,
       coordTaskArchivedToast: (id) => `Archived task ${id}`,
+      coordTaskArchivedWithThreadsToast: (id, summary) => {
+        const s = summary && typeof summary === 'object' ? summary : {};
+        const archived = Array.isArray(s.archivedThreadIds) ? s.archivedThreadIds.length : 0;
+        const wtRemoved = Number(s.worktreeRemovedCount) || 0;
+        const wtPreserved = Number(s.worktreePreservedCount) || 0;
+        const skipped = Array.isArray(s.skippedRunningThreadIds) ? s.skippedRunningThreadIds.length : 0;
+        const failed = Array.isArray(s.failedThreads) ? s.failedThreads.length : 0;
+        const notes = [];
+        if (wtRemoved > 0) {
+          notes.push(`cleaned ${wtRemoved} clean ${wtRemoved === 1 ? 'Worktree' : 'Worktrees'}`);
+        }
+        if (wtPreserved > 0) {
+          notes.push(`preserved ${wtPreserved} dirty/unmerged ${wtPreserved === 1 ? 'Worktree' : 'Worktrees'}`);
+        }
+        if (skipped > 0) notes.push(`skipped ${skipped} running`);
+        if (failed > 0) notes.push(`${failed} failed`);
+        const base =
+          archived > 0
+            ? `Archived task ${id} and ${archived} ${archived === 1 ? 'thread' : 'threads'}`
+            : `Archived task ${id}`;
+        return notes.length ? `${base} (${notes.join(', ')})` : base;
+      },
       coordTaskLinkedToast: (id) => `Updated thread links for ${id}`,
       coordThreadAssignedToast: (tid, taskId) =>
         taskId ? `Linked ${tid} to ${taskId}` : `Unlinked ${tid} from task`,
@@ -2209,6 +2241,8 @@
       coordTaskModalSaveConfirm: '保存修改',
       coordTaskModalLinkConfirm: '保存关联',
       coordTaskModalArchiveConfirm: '确认归档',
+      coordTaskModalArchiveOnlyBtn: '仅归档任务',
+      coordTaskModalArchiveAndThreadsBtn: (n) => `归档任务并归档线程 (${n})`,
       coordThreadAssignConfirm: '更新归属',
       coordTaskFieldTitle: '任务标题',
       coordTaskFieldTitlePh: '例如：实现 OAuth PKCE 登录流程',
@@ -2234,14 +2268,38 @@
       coordThreadAssignNoTasks: '当前暂无可用活跃任务，请先创建任务或对已绑定线程执行解绑。',
       coordTaskArchiveNotice:
         '归档任务仅从主看板收纳至「已归档任务」，不会自动关闭线程，也不会强制删除关联线程的 Git Worktree 目录。',
+      coordTaskArchiveWithThreadsNotice:
+        '可选择「仅归档任务」保留全部线程，或「归档任务并归档线程」一并收口空闲关联线程：已合并且干净的 Worktree 将安全清理目录与分支；未合并或有未提交改动的 Worktree 仅归档会话记录并保留目录与分支。',
       coordTaskArchiveActiveWarn: (n) =>
         `注意：该任务名下仍有 ${n} 条活跃线程，归档任务后这些线程将继续保持活跃。`,
+      coordTaskArchiveIdleInfo: (n) =>
+        `当前有 ${n} 个空闲关联线程，可随任务一并安全归档。`,
+      coordTaskArchiveIdleSkipRunningInfo: (idleN, runN) =>
+        `将归档 ${idleN} 个空闲关联线程；其余 ${runN} 个运行中线程将自动跳过（不会强杀或静默归档）。`,
+      coordTaskArchiveRunningOnlyWarn: (n) =>
+        `注意：当前 ${n} 个关联线程均在运行中，不会自动归档。`,
       coordTaskCreatedToast: (id) => `已创建任务 ${id}`,
       coordTaskUpdatedToast: (id) => `已更新任务 ${id}`,
       coordTaskCompletedToast: (id) => `已完成任务 ${id}`,
       coordTaskCompletedActiveWarnToast: (id, n) => `已完成 ${id}（仍有 ${n} 条活跃线程）`,
       coordTaskReopenedToast: (id) => `已重新打开任务 ${id}`,
       coordTaskArchivedToast: (id) => `已归档任务 ${id}`,
+      coordTaskArchivedWithThreadsToast: (id, summary) => {
+        const s = summary && typeof summary === 'object' ? summary : {};
+        const archived = Array.isArray(s.archivedThreadIds) ? s.archivedThreadIds.length : 0;
+        const wtRemoved = Number(s.worktreeRemovedCount) || 0;
+        const wtPreserved = Number(s.worktreePreservedCount) || 0;
+        const skipped = Array.isArray(s.skippedRunningThreadIds) ? s.skippedRunningThreadIds.length : 0;
+        const failed = Array.isArray(s.failedThreads) ? s.failedThreads.length : 0;
+        const notes = [];
+        if (wtRemoved > 0) notes.push(`清理 ${wtRemoved} 个干净 Worktree`);
+        if (wtPreserved > 0) notes.push(`保留 ${wtPreserved} 个未合并/有改动 Worktree`);
+        if (skipped > 0) notes.push(`跳过 ${skipped} 个运行中线程`);
+        if (failed > 0) notes.push(`${failed} 个线程归档失败`);
+        const base =
+          archived > 0 ? `已归档任务 ${id}，并归档 ${archived} 个线程` : `已归档任务 ${id}`;
+        return notes.length ? `${base}（${notes.join('，')}）` : base;
+      },
       coordTaskLinkedToast: (id) => `已更新 ${id} 的线程关联`,
       coordThreadAssignedToast: (tid, taskId) =>
         taskId ? `已将 ${tid} 关联到 ${taskId}` : `已解除 ${tid} 的任务关联`,
@@ -3289,6 +3347,8 @@
       coordTaskModalSaveConfirm: '儲存修改',
       coordTaskModalLinkConfirm: '儲存關聯',
       coordTaskModalArchiveConfirm: '確認封存',
+      coordTaskModalArchiveOnlyBtn: '僅歸檔任務',
+      coordTaskModalArchiveAndThreadsBtn: (n) => `歸檔任務並歸檔執行緒 (${n})`,
       coordThreadAssignConfirm: '更新歸屬',
       coordTaskFieldTitle: '任務標題',
       coordTaskFieldTitlePh: '例如：實作 OAuth PKCE 登入流程',
@@ -3314,14 +3374,38 @@
       coordThreadAssignNoTasks: '目前暫無可用活躍任務，請先建立任務或對已綁定執行緒執行解除綁定。',
       coordTaskArchiveNotice:
         '封存任務僅從主看板收納至「已封存任務」，不會自動關閉執行緒，也不會強制刪除關聯執行緒的 Git Worktree 目錄。',
+      coordTaskArchiveWithThreadsNotice:
+        '可選擇「僅歸檔任務」保留全部執行緒，或「歸檔任務並歸檔執行緒」一併收口空閒關聯執行緒：已合併且乾淨的 Worktree 將安全清理目錄與分支；未合併或有未提交改動的 Worktree 僅封存會話記錄並保留目錄與分支。',
       coordTaskArchiveActiveWarn: (n) =>
         `注意：此任務名下仍有 ${n} 條活躍執行緒，封存任務後這些執行緒將繼續保持活躍。`,
+      coordTaskArchiveIdleInfo: (n) =>
+        `目前有 ${n} 個空閒關聯執行緒，可隨任務一併安全歸檔。`,
+      coordTaskArchiveIdleSkipRunningInfo: (idleN, runN) =>
+        `將歸檔 ${idleN} 個空閒關聯執行緒；其餘 ${runN} 個執行中執行緒將自動略過（不會強殺或靜默歸檔）。`,
+      coordTaskArchiveRunningOnlyWarn: (n) =>
+        `注意：目前 ${n} 個關聯執行緒均在執行中，不會自動歸檔。`,
       coordTaskCreatedToast: (id) => `已建立任務 ${id}`,
       coordTaskUpdatedToast: (id) => `已更新任務 ${id}`,
       coordTaskCompletedToast: (id) => `已完成任務 ${id}`,
       coordTaskCompletedActiveWarnToast: (id, n) => `已完成 ${id}（仍有 ${n} 條活躍執行緒）`,
       coordTaskReopenedToast: (id) => `已重新開啟任務 ${id}`,
       coordTaskArchivedToast: (id) => `已封存任務 ${id}`,
+      coordTaskArchivedWithThreadsToast: (id, summary) => {
+        const s = summary && typeof summary === 'object' ? summary : {};
+        const archived = Array.isArray(s.archivedThreadIds) ? s.archivedThreadIds.length : 0;
+        const wtRemoved = Number(s.worktreeRemovedCount) || 0;
+        const wtPreserved = Number(s.worktreePreservedCount) || 0;
+        const skipped = Array.isArray(s.skippedRunningThreadIds) ? s.skippedRunningThreadIds.length : 0;
+        const failed = Array.isArray(s.failedThreads) ? s.failedThreads.length : 0;
+        const notes = [];
+        if (wtRemoved > 0) notes.push(`清理 ${wtRemoved} 個乾淨 Worktree`);
+        if (wtPreserved > 0) notes.push(`保留 ${wtPreserved} 個未合併/有改動 Worktree`);
+        if (skipped > 0) notes.push(`略過 ${skipped} 個執行中執行緒`);
+        if (failed > 0) notes.push(`${failed} 個執行緒歸檔失敗`);
+        const base =
+          archived > 0 ? `已歸檔任務 ${id}，並歸檔 ${archived} 個執行緒` : `已歸檔任務 ${id}`;
+        return notes.length ? `${base}（${notes.join('，')}）` : base;
+      },
       coordTaskLinkedToast: (id) => `已更新 ${id} 的執行緒關聯`,
       coordThreadAssignedToast: (tid, taskId) =>
         taskId ? `已將 ${tid} 關聯到 ${taskId}` : `已解除 ${tid} 的任務關聯`,
@@ -3786,6 +3870,7 @@
   const elLblModalForceWt = document.getElementById('lbl-modal-force-wt');
   const elModalErr = document.getElementById('pt-modal-err');
   const elModalCancel = document.getElementById('pt-modal-cancel');
+  const elModalAlt = document.getElementById('pt-modal-alt');
   const elModalConfirm = document.getElementById('pt-modal-confirm');
   const elMemMigrateBanner = document.getElementById('mem-migrate-banner');
   const elLblMemMigrateTitle = document.getElementById('lbl-mem-migrate-title');
@@ -4975,6 +5060,16 @@
   function syncModalConfirmButton() {
     if (!activeModalCtx) return;
     const t = L();
+    const modalAltBtn =
+      typeof elModalAlt !== 'undefined' && elModalAlt
+        ? elModalAlt
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('pt-modal-alt')
+          : null;
+    if (activeModalCtx.mode !== 'coord_task_archive' && modalAltBtn) {
+      modalAltBtn.hidden = true;
+      modalAltBtn.textContent = '';
+    }
     if (activeModalCtx.mode === 'plugin_update') {
       elModalConfirm.className = 'btn-solid';
       elModalConfirm.textContent = activeModalCtx.busy ? t.updateApplyingBtn : t.updateModalConfirm;
@@ -5071,10 +5166,29 @@
       return;
     }
     if (activeModalCtx.mode === 'coord_task_archive') {
+      const idleCnt = Math.max(0, Number(activeModalCtx.idleCount) || 0);
+      const showDual = Boolean(activeModalCtx.canArchiveThreads && idleCnt > 0);
+      if (modalAltBtn) {
+        if (showDual) {
+          modalAltBtn.hidden = false;
+          modalAltBtn.className = 'btn-secondary';
+          modalAltBtn.textContent =
+            activeModalCtx.busy && activeModalCtx.submittingAction === 'archive_task_only'
+              ? t.modalWorking
+              : t.coordTaskModalArchiveOnlyBtn;
+        } else {
+          modalAltBtn.hidden = true;
+          modalAltBtn.textContent = '';
+        }
+      }
       elModalConfirm.className = 'btn-solid';
-      elModalConfirm.textContent = activeModalCtx.busy
-        ? t.modalWorking
-        : t.coordTaskModalArchiveConfirm;
+      if (activeModalCtx.busy && activeModalCtx.submittingAction !== 'archive_task_only') {
+        elModalConfirm.textContent = t.modalWorking;
+      } else if (showDual) {
+        elModalConfirm.textContent = t.coordTaskModalArchiveAndThreadsBtn(idleCnt);
+      } else {
+        elModalConfirm.textContent = t.coordTaskModalArchiveConfirm;
+      }
       return;
     }
     const isForce = !elModalForceRow.hidden && elModalForceWt.checked;
@@ -5226,6 +5340,15 @@
     if (taskArchInfo) {
       taskArchInfo.hidden = true;
       taskArchInfo.textContent = '';
+    }
+    const modalAltBtn = getModalNode(
+      typeof elModalAlt !== 'undefined' ? elModalAlt : undefined,
+      'pt-modal-alt',
+    );
+    if (modalAltBtn) {
+      modalAltBtn.hidden = true;
+      modalAltBtn.disabled = false;
+      modalAltBtn.textContent = '';
     }
   }
 
@@ -7853,18 +7976,41 @@
       const lid = getTaskLocalDisplayId(activeModalCtx.task);
       elModalTitle.textContent = t.coordTaskModalArchiveTitle(lid);
       const activeCnt = Number(activeModalCtx.activeCount) || 0;
+      const idleCnt = Math.max(0, Number(activeModalCtx.idleCount) || 0);
+      const runningCnt = Math.max(0, Number(activeModalCtx.runningCount) || 0);
       const archivedCnt = Number(activeModalCtx.archivedCount) || 0;
+      const showDual = Boolean(activeModalCtx.canArchiveThreads && idleCnt > 0);
       elModalWtInfo.innerHTML = buildCoordTaskArchivePillsHtml(
         activeModalCtx.task,
         activeCnt,
         archivedCnt,
         t,
       );
-      if (elModalWarn) elModalWarn.textContent = t.coordTaskArchiveNotice;
-      if (elModalTaskArchiveInfo) {
-        elModalTaskArchiveInfo.hidden = activeCnt <= 0;
-        elModalTaskArchiveInfo.textContent =
-          activeCnt > 0 ? t.coordTaskArchiveActiveWarn(activeCnt) : '';
+      if (showDual) {
+        if (elModalWarn) elModalWarn.textContent = t.coordTaskArchiveWithThreadsNotice;
+        if (elModalTaskArchiveInfo) {
+          elModalTaskArchiveInfo.hidden = false;
+          elModalTaskArchiveInfo.textContent =
+            runningCnt > 0
+              ? t.coordTaskArchiveIdleSkipRunningInfo(idleCnt, runningCnt)
+              : t.coordTaskArchiveIdleInfo(idleCnt);
+        }
+      } else {
+        if (elModalWarn) elModalWarn.textContent = t.coordTaskArchiveNotice;
+        if (elModalTaskArchiveInfo) {
+          elModalTaskArchiveInfo.hidden = activeCnt <= 0;
+          if (activeCnt > 0) {
+            const hasCap =
+              typeof supportsCoordinatorTaskArchiveThreads === 'function' &&
+              supportsCoordinatorTaskArchiveThreads();
+            elModalTaskArchiveInfo.textContent =
+              hasCap && runningCnt > 0 && idleCnt === 0
+                ? t.coordTaskArchiveRunningOnlyWarn(runningCnt)
+                : t.coordTaskArchiveActiveWarn(activeCnt);
+          } else {
+            elModalTaskArchiveInfo.textContent = '';
+          }
+        }
       }
     }
     syncModalConfirmButton();
@@ -7883,11 +8029,19 @@
     elModalConfirm.disabled = false;
     elModalCancel.disabled = false;
     elModalClose.disabled = false;
+    const modalAltBtn =
+      typeof elModalAlt !== 'undefined' && elModalAlt
+        ? elModalAlt
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('pt-modal-alt')
+          : null;
+    if (modalAltBtn) modalAltBtn.disabled = false;
     if (elModalTaskBox) elModalTaskBox.hidden = false;
     activeModalCtx = {
       mode,
       triggerBtn,
       busy: false,
+      submittingAction: '',
       ...extra,
     };
   }
@@ -8067,18 +8221,44 @@
       (th) => th && !th.archived && th.taskId === task.taskKey,
     );
     const activeCount = Math.max(activeThreads.length, Number(task.counts?.active) || 0);
+    const runningFromThreads = activeThreads.filter(
+      (th) =>
+        th.runState === 'RUN_STATE_RUNNING' ||
+        th.bucket === 'working' ||
+        th.hasPendingBgTask === true,
+    ).length;
+    const runningCount =
+      activeThreads.length > 0
+        ? Math.min(
+            activeCount,
+            Math.max(
+              runningFromThreads,
+              activeThreads.length < activeCount ? Number(task.counts?.running) || 0 : runningFromThreads,
+            ),
+          )
+        : Math.min(activeCount, Number(task.counts?.running) || 0);
+    const idleCount = Math.max(0, activeCount - runningCount);
     const archivedCount = Number(task.counts?.archived) || 0;
+    const canArchiveThreads =
+      idleCount > 0 &&
+      typeof supportsCoordinatorTaskArchiveThreads === 'function' &&
+      supportsCoordinatorTaskArchiveThreads();
     const lid = getTaskLocalDisplayId(task);
 
     prepareCoordTaskBaseModalChrome({
       mode: 'coord_task_archive',
       triggerBtn,
-      extra: { task, activeCount, archivedCount },
+      extra: {
+        task,
+        activeCount,
+        idleCount,
+        runningCount,
+        archivedCount,
+        canArchiveThreads,
+      },
     });
     elModalThread.textContent = `[${lid}] ${task.title || lid}`;
-    elModalWtInfo.innerHTML = buildCoordTaskArchivePillsHtml(task, activeCount, archivedCount, t);
     elModalWarn.hidden = false;
-    elModalWarn.textContent = t.coordTaskArchiveNotice;
     syncCoordTaskModalLocale();
     elModalBackdrop.hidden = false;
     elModalConfirm.focus();
@@ -8101,16 +8281,24 @@
   function restoreModalControlsAfterTaskError(errMsg) {
     if (!activeModalCtx) return;
     activeModalCtx.busy = false;
+    activeModalCtx.submittingAction = '';
     elModalErr.hidden = false;
     elModalErr.textContent = errMsg;
     elModalConfirm.disabled = false;
     elModalCancel.disabled = false;
     elModalClose.disabled = false;
+    const modalAltBtn =
+      typeof elModalAlt !== 'undefined' && elModalAlt
+        ? elModalAlt
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('pt-modal-alt')
+          : null;
+    if (modalAltBtn) modalAltBtn.disabled = false;
     setCoordTaskModalInputsDisabled(false);
     syncModalConfirmButton();
   }
 
-  async function submitCoordTaskModal(ctx) {
+  async function submitCoordTaskModal(ctx, opts = {}) {
     const t = L();
     if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
       throw new Error(t.coordTaskErrUnsupported);
@@ -8300,12 +8488,19 @@
       }
 
       // coord_task_archive
+      const includeThreads =
+        typeof opts?.archiveThreads === 'boolean'
+          ? opts.archiveThreads
+          : Boolean(ctx?.canArchiveThreads);
       await syncHostConversationScope();
       if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
         if (activeModalCtx === ctx) closePtModal(true);
         return null;
       }
-      const { stale, res } = await callTaskAction('task_archive', { taskId: targetTaskKey });
+      const actionPayload = includeThreads
+        ? { taskId: targetTaskKey, archiveThreads: true }
+        : { taskId: targetTaskKey };
+      const { stale, res } = await callTaskAction('task_archive', actionPayload);
       if (stale) return null;
       if (activeModalCtx === ctx) closePtModal(true);
       if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.delete(targetTaskKey);
@@ -8314,12 +8509,26 @@
       }
       if (typeof cachedTaskDetailByKey !== 'undefined') cachedTaskDetailByKey.delete(targetTaskKey);
       if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+      if (includeThreads && typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = '';
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
       await refreshBoard(true);
       if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
       const lid = getTaskLocalDisplayId(res.task || ctx.task);
-      flashToast(L().coordTaskArchivedToast(lid), 'ok', 2800);
+      if (res.archiveThreads === true && res.threadArchiveSummary) {
+        const s = res.threadArchiveSummary;
+        const hasNotes =
+          (Array.isArray(s.skippedRunningThreadIds) && s.skippedRunningThreadIds.length > 0) ||
+          (Array.isArray(s.failedThreads) && s.failedThreads.length > 0) ||
+          (Number(s.worktreePreservedCount) || 0) > 0;
+        flashToast(
+          L().coordTaskArchivedWithThreadsToast(lid, s),
+          hasNotes ? 'warn' : 'ok',
+          hasNotes ? 4400 : 3200,
+        );
+      } else {
+        flashToast(L().coordTaskArchivedToast(lid), 'ok', 2800);
+      }
       return res;
     } finally {
       if (
@@ -9783,6 +9992,13 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('coordinator_tasks')
+    );
+  }
+
+  function supportsCoordinatorTaskArchiveThreads() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('coordinator_task_archive_threads')
     );
   }
 
@@ -22265,6 +22481,56 @@
 
   elModalCancel.addEventListener('click', () => closePtModal());
   elModalClose.addEventListener('click', () => closePtModal());
+  const modalAltBtnInit =
+    typeof elModalAlt !== 'undefined' && elModalAlt
+      ? elModalAlt
+      : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-modal-alt')
+        : null;
+  if (modalAltBtnInit) {
+    modalAltBtnInit.addEventListener('click', async () => {
+      if (
+        !activeModalCtx ||
+        activeModalCtx.busy ||
+        activeModalCtx.mode !== 'coord_task_archive' ||
+        !activeModalCtx.canArchiveThreads
+      ) {
+        return;
+      }
+      const ctx = activeModalCtx;
+      const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      ctx.busy = true;
+      ctx.submittingAction = 'archive_task_only';
+      elModalErr.hidden = true;
+      elModalErr.textContent = '';
+      elModalConfirm.disabled = true;
+      elModalCancel.disabled = true;
+      elModalClose.disabled = true;
+      modalAltBtnInit.disabled = true;
+      syncModalConfirmButton();
+      try {
+        await submitCoordTaskModal(ctx, { archiveThreads: false });
+      } catch (err) {
+        ctx.busy = false;
+        ctx.submittingAction = '';
+        const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+        const modalStillActive = activeModalCtx === ctx && reqEpoch === curEpoch;
+        if (modalStillActive) {
+          flashToast(err?.message || L().coordTaskErrActionFailed, 'err', 4200);
+          if (typeof setCoordTaskModalInputsDisabled === 'function') {
+            setCoordTaskModalInputsDisabled(false);
+          }
+          elModalErr.hidden = false;
+          elModalErr.textContent = err?.message || 'Request failed';
+          elModalConfirm.disabled = false;
+          elModalCancel.disabled = false;
+          elModalClose.disabled = false;
+          modalAltBtnInit.disabled = false;
+          syncModalConfirmButton();
+        }
+      }
+    });
+  }
   elModalBackdrop.addEventListener('click', (e) => {
     if (e.target === elModalBackdrop) closePtModal();
   });
@@ -22327,11 +22593,20 @@
       ctx.targetId = check.targetId;
     }
     ctx.busy = true;
+    ctx.submittingAction =
+      ctx.mode === 'coord_task_archive' && ctx.canArchiveThreads ? 'archive_task_and_threads' : '';
     elModalErr.hidden = true;
     elModalErr.textContent = '';
     elModalConfirm.disabled = true;
     elModalCancel.disabled = true;
     elModalClose.disabled = true;
+    const modalAltBtn =
+      typeof elModalAlt !== 'undefined' && elModalAlt
+        ? elModalAlt
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('pt-modal-alt')
+          : null;
+    if (modalAltBtn) modalAltBtn.disabled = true;
     elModalRemoveWt.disabled = true;
     elModalDelBranch.disabled = true;
     elModalForceWt.disabled = true;
@@ -22704,6 +22979,7 @@
       }
     } catch (err) {
       ctx.busy = false;
+      ctx.submittingAction = '';
       const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
       const modalStillActive =
         activeModalCtx === ctx && (ctx.mode === 'plugin_update' || reqEpoch === curEpoch);
@@ -22753,6 +23029,13 @@
       elModalConfirm.disabled = false;
       elModalCancel.disabled = false;
       elModalClose.disabled = false;
+      const modalAltBtnErr =
+        typeof elModalAlt !== 'undefined' && elModalAlt
+          ? elModalAlt
+          : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('pt-modal-alt')
+            : null;
+      if (modalAltBtnErr) modalAltBtnErr.disabled = false;
       elModalRemoveWt.disabled = false;
       elModalDelBranch.disabled = false;
       elModalForceWt.disabled = false;

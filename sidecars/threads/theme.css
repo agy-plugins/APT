@@ -5301,12 +5301,17 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
 .pt-modal-foot {
   flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   padding: 10px 14px 12px;
   border-top: 1px solid var(--pt-line);
   background: var(--pt-surface-1);
+}
+.pt-modal-foot > button {
+  max-width: 100%;
+  flex: 0 1 auto;
 }
 
 /* ==================== SETTINGS SLIDE-OVER SCREEN (#settings-screen) ==================== */
@@ -8937,6 +8942,15 @@ button.row-act.act-legacy-split:disabled {
   .pt-ctask-arch-filter-select {
     flex: 1 1 auto;
     max-width: none;
+  }
+  .pt-modal-foot {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .pt-modal-foot > button {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
   }
 }
 

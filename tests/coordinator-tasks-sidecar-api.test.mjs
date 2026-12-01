@@ -351,22 +351,23 @@ process.on('SIGINT', shutdown);
   };
 }
 
-test('Issue #39 Stage 2 static contracts: API rev 20, 26 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 20', () => {
+test('Issue #39 Stage 2 static contracts: API rev 21, 27 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 20', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const appSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/app.js'), 'utf8');
   const tasksSrc = readFileSync(join(REPO_ROOT, 'lib/tasks.mjs'), 'utf8');
   const storeSrc = readFileSync(join(REPO_ROOT, 'lib/store.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainSrc, /['"]coordinator_tasks['"]/);
+  assert.match(mainSrc, /['"]coordinator_task_archive_threads['"]/);
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'sidecars/threads/main.mjs must never use execFileSync');
   assert.match(mainSrc, /app\.api\(\s*['"]\/api\/tasks['"]\s*,\s*handleTasks\s*,\s*['"]GET['"]\s*\)/);
   assert.match(mainSrc, /app\.api\(\s*['"]\/api\/task_action['"]\s*,\s*handleTaskAction\s*,\s*['"]POST['"]\s*\)/);
   assert.doesNotMatch(mainSrc, /\/api\/task_action_get/);
   assert.match(mainSrc, /handleDispatch[\s\S]*?taskId:\s*data\.taskId\s*\|\|\s*''/);
 
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
 
   for (const [label, src] of [
     ['sidecars/threads/main.mjs', mainSrc],
@@ -688,10 +689,10 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     cwd: REPO_ROOT,
   });
 
-  // 1. Static HTML boot meta & headers reflect rev 20
+  // 1. Static HTML boot meta & headers reflect rev 21
   const pageRes = await sidecar.request('/');
   assert.equal(pageRes.status, 200);
-  assert.equal(pageRes.headers.get('x-pt-api-revision'), '20');
+  assert.equal(pageRes.headers.get('x-pt-api-revision'), '21');
   const metaMatch = pageRes.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
   assert.ok(metaMatch);
   const bootMeta = JSON.parse(
@@ -702,16 +703,17 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
       .replace(/&gt;/g, '>')
       .replace(/&amp;/g, '&'),
   );
-  assert.equal(bootMeta.apiRevision, 20);
+  assert.equal(bootMeta.apiRevision, 21);
 
   // 2. GET /api/state (live + degraded timeout parity)
   const stateLive = await sidecar.request(
     `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-a`,
   );
   assert.equal(stateLive.status, 200);
-  assert.equal(stateLive.json.serverInfo.apiRevision, 20);
-  assert.equal(stateLive.json.serverInfo.capabilities.length, 26);
+  assert.equal(stateLive.json.serverInfo.apiRevision, 21);
+  assert.equal(stateLive.json.serverInfo.capabilities.length, 27);
   assert.equal(stateLive.json.serverInfo.capabilities.includes('coordinator_tasks'), true);
+  assert.equal(stateLive.json.serverInfo.capabilities.includes('coordinator_task_archive_threads'), true);
   assert.equal(stateLive.json.archivedTasksCount, 1);
   assert.ok(stateLive.json.tasksDigest);
   assert.equal(stateLive.json.tasks.length, 1, '/api/state must omit archived tasks');
@@ -735,9 +737,10 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(stateDegraded.status, 200);
   assert.equal(stateDegraded.json.degraded, true);
   assert.equal(stateDegraded.json.degradedReason, 'sync_timeout');
-  assert.equal(stateDegraded.json.serverInfo.apiRevision, 20);
-  assert.equal(stateDegraded.json.serverInfo.capabilities.length, 26);
+  assert.equal(stateDegraded.json.serverInfo.apiRevision, 21);
+  assert.equal(stateDegraded.json.serverInfo.capabilities.length, 27);
   assert.equal(stateDegraded.json.serverInfo.capabilities.includes('coordinator_tasks'), true);
+  assert.equal(stateDegraded.json.serverInfo.capabilities.includes('coordinator_task_archive_threads'), true);
   assert.deepEqual(stateDegraded.json.tasks, stateLive.json.tasks);
   assert.equal(stateDegraded.json.tasksDigest, stateLive.json.tasksDigest);
   assert.equal(stateDegraded.json.archivedTasksCount, stateLive.json.archivedTasksCount);
@@ -747,7 +750,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     `/api/tasks?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-a`,
   );
   assert.equal(tasksDefault.json.ok, true);
-  assert.equal(tasksDefault.json.serverInfo.apiRevision, 20);
+  assert.equal(tasksDefault.json.serverInfo.apiRevision, 21);
   assert.equal(tasksDefault.json.total, 1);
   assert.equal(tasksDefault.json.archivedTasksCount, 1);
   assert.equal(tasksDefault.json.tasks[0].localId, 'tsk-001');
@@ -816,7 +819,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     const r = await sidecar.request(url);
     assert.equal(r.json.ok, false, `GET ${label} must fail closed`);
     assert.ok(r.json.statusCode >= 400 && r.json.statusCode < 500, `GET ${label} must return 4xx statusCode`);
-    assert.equal(r.json.serverInfo.apiRevision, 20);
+    assert.equal(r.json.serverInfo.apiRevision, 21);
   }
 
   // 4. POST /api/task_action is strictly POST-only (GET -> 405, _get -> 404)
@@ -862,7 +865,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     assert.equal(r.json.ok, false, `POST ${label} must fail closed`);
     assert.equal(r.json.action, body.action, `POST ${label} error response must echo action`);
     assert.ok(r.json.statusCode >= 400 && r.json.statusCode < 500, `POST ${label} must return 4xx statusCode`);
-    assert.equal(r.json.serverInfo.apiRevision, 20);
+    assert.equal(r.json.serverInfo.apiRevision, 21);
   }
 
   // Also test rejectWorkerTarget: true when a coordinator slot itself points to a worker conversationId
@@ -904,7 +907,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(createRes.json.ok, true);
   assert.equal(createRes.json.action, 'task_create');
   assert.equal(createRes.json.task.localId, 'tsk-003');
-  assert.equal(createRes.json.serverInfo.apiRevision, 20);
+  assert.equal(createRes.json.serverInfo.apiRevision, 21);
   const task3Id = createRes.json.task.localId;
 
   const updateRes = await sidecar.request('/api/task_action', {
@@ -922,7 +925,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(updateRes.json.ok, true);
   assert.equal(updateRes.json.action, 'task_update');
   assert.equal(updateRes.json.task.status, 'blocked');
-  assert.equal(updateRes.json.serverInfo.apiRevision, 20);
+  assert.equal(updateRes.json.serverInfo.apiRevision, 21);
 
   // Link the dirty, unmerged worktree thread thr-002 to tsk-003
   const linkRes = await sidecar.request('/api/task_action', {
@@ -938,7 +941,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(linkRes.json.ok, true);
   assert.equal(linkRes.json.action, 'task_link_thread');
   assert.deepEqual(linkRes.json.linkedThreadLocalIds, ['thr-002']);
-  assert.equal(linkRes.json.serverInfo.apiRevision, 20);
+  assert.equal(linkRes.json.serverInfo.apiRevision, 21);
 
   const completeRes = await sidecar.request('/api/task_action', {
     method: 'POST',
@@ -954,7 +957,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(completeRes.json.action, 'task_complete');
   assert.equal(completeRes.json.task.status, 'completed');
   assert.equal(completeRes.json.remainingActiveCount, 1);
-  assert.equal(completeRes.json.serverInfo.apiRevision, 20);
+  assert.equal(completeRes.json.serverInfo.apiRevision, 21);
 
   // Archive task while dirty/unmerged worktree thread thr-002 is still linked -> MUST NOT delete worktree!
   const archiveRes = await sidecar.request('/api/task_action', {
@@ -971,7 +974,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(archiveRes.json.task.status, 'archived');
   assert.equal(archiveRes.json.remainingActiveCount, 1);
   assert.equal(archiveRes.json.remainingActiveThreads[0].localId, 'thr-002');
-  assert.equal(archiveRes.json.serverInfo.apiRevision, 20);
+  assert.equal(archiveRes.json.serverInfo.apiRevision, 21);
   assert.equal(existsSync(dirtyWt), true, 'Archiving task MUST NOT delete dirty/unmerged worktree directory');
   assert.equal(
     readFileSync(join(dirtyWt, 'dirty-untracked.txt'), 'utf8'),
@@ -993,7 +996,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(reopenRes.json.ok, true);
   assert.equal(reopenRes.json.action, 'task_reopen');
   assert.equal(reopenRes.json.task.status, 'active');
-  assert.equal(reopenRes.json.serverInfo.apiRevision, 20);
+  assert.equal(reopenRes.json.serverInfo.apiRevision, 21);
 
   const unlinkRes = await sidecar.request('/api/task_action', {
     method: 'POST',
@@ -1008,7 +1011,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(unlinkRes.json.ok, true);
   assert.equal(unlinkRes.json.action, 'task_unlink_thread');
   assert.deepEqual(unlinkRes.json.unlinkedThreadLocalIds, ['thr-002']);
-  assert.equal(unlinkRes.json.serverInfo.apiRevision, 20);
+  assert.equal(unlinkRes.json.serverInfo.apiRevision, 21);
 
   // Unprefixed action aliases (create, update, list, link_thread, unlink_thread, complete, archive)
   const aliasCreate = await sidecar.request('/api/task_action', {
@@ -1048,7 +1051,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(aliasList.json.ok, true);
   assert.equal(aliasList.json.action, 'list');
   assert.equal(aliasList.json.tasks.some((x) => x.localId === aliasTaskId), true);
-  assert.equal(aliasList.json.serverInfo.apiRevision, 20);
+  assert.equal(aliasList.json.serverInfo.apiRevision, 21);
 
   const aliasLink = await sidecar.request('/api/task_action', {
     method: 'POST',
@@ -1159,7 +1162,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
       errDisp.json.statusCode >= 400 && errDisp.json.statusCode < 500,
       `POST /api/dispatch (${label}) must return 4xx statusCode (got ${errDisp.json.statusCode})`,
     );
-    assert.equal(errDisp.json.serverInfo.apiRevision, 20);
+    assert.equal(errDisp.json.serverInfo.apiRevision, 21);
   }
   assert.equal(ls.createCalls.length, beforeCreateCalls, 'Fail-fast dispatch MUST NOT call LS CreateConversation');
   assert.deepEqual(
@@ -1181,7 +1184,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     },
   });
   assert.equal(okDisp.json.ok, true, JSON.stringify(okDisp.json));
-  assert.equal(okDisp.json.serverInfo.apiRevision, 20);
+  assert.equal(okDisp.json.serverInfo.apiRevision, 21);
   assert.equal(okDisp.json.thread.taskId, taskA1Key);
   assert.equal(okDisp.json.thread.taskLocalId, 'tsk-001');
   assert.equal(ls.createCalls.length, beforeCreateCalls + 1);
@@ -1192,4 +1195,517 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
 
   // Clean up test worktree before tempRoot removal
   execFileSync('git', ['worktree', 'remove', '--force', dirtyWt], { cwd: repoA, stdio: 'ignore' });
+});
+
+test('POST /api/task_action archiveThreads=true safely archives idle/clean-merged worktrees, preserves dirty/unmerged, skips running/bg-task threads, and keeps default archiveThreads=false container-only', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-arch-threads-');
+  const repoA = join(env.tempRoot, 'repo-a');
+  const repoB = join(env.tempRoot, 'repo-b');
+  initGitRepo(repoA);
+  initGitRepo(repoB);
+
+  // 1. Clean & merged worktree (MUST be safely removed + branch deleted)
+  const cleanWt = join(env.tempRoot, '.worktrees', 'repo-a', 'thr-101');
+  mkdirSync(dirname(cleanWt), { recursive: true });
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-101-clean', cleanWt, 'main'], {
+    cwd: repoA,
+    stdio: 'ignore',
+  });
+  writeFileSync(join(cleanWt, 'clean-merged.txt'), 'merged cleanly\n', 'utf8');
+  execFileSync('git', ['add', 'clean-merged.txt'], { cwd: cleanWt, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'clean work'], { cwd: cleanWt, stdio: 'ignore' });
+  execFileSync('git', ['merge', '--no-ff', 'thread/thr-101-clean', '-m', 'merge clean branch'], {
+    cwd: repoA,
+    stdio: 'ignore',
+  });
+
+  // 2. Dirty & unmerged worktree (MUST archive thread record ONLY, keeping directory & branch intact)
+  const dirtyWt = join(env.tempRoot, '.worktrees', 'repo-a', 'thr-102');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-102-dirty', dirtyWt, 'main'], {
+    cwd: repoA,
+    stdio: 'ignore',
+  });
+  writeFileSync(join(dirtyWt, 'unmerged.txt'), 'not merged yet\n', 'utf8');
+  execFileSync('git', ['add', 'unmerged.txt'], { cwd: dirtyWt, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'unmerged commit'], { cwd: dirtyWt, stdio: 'ignore' });
+  writeFileSync(join(dirtyWt, 'dirty.txt'), 'uncommitted change\n', 'utf8');
+
+  // 3. Running worktree (MUST be skipped strictly and never archived or deleted)
+  const runningWt = join(env.tempRoot, '.worktrees', 'repo-a', 'thr-104');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-104-run', runningWt, 'main'], {
+    cwd: repoA,
+    stdio: 'ignore',
+  });
+
+  t.after(() => {
+    for (const wt of [cleanWt, dirtyWt, runningWt]) {
+      try {
+        if (existsSync(wt)) {
+          execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: repoA, stdio: 'ignore' });
+        }
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  });
+
+  // Transcript with a live pending background task for conv-bg-a6 (even though cached registry claims IDLE)
+  const bgLogDir = join(env.appDataDir, 'brain', 'conv-bg-a6', '.system_generated', 'logs');
+  mkdirSync(bgLogDir, { recursive: true });
+  const nowIso = new Date().toISOString();
+  writeFileSync(
+    join(bgLogDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'Run long test', created_at: nowIso }),
+      JSON.stringify({
+        step_index: 1,
+        type: 'GENERIC',
+        status: 'RUNNING',
+        content: 'Tool is running as a background task with task id: conv-bg-a6/task-1\nRunning tests...',
+        created_at: nowIso,
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const ls = await startMockLs(t, {
+    projects: { 'proj-a': 'Project Alpha', 'proj-b': 'Project Beta' },
+    conversations: {
+      'conv-coord-a': {
+        id: 'conv-coord-a',
+        metadata: { projectId: 'proj-a' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-coord-b': {
+        id: 'conv-coord-b',
+        metadata: { projectId: 'proj-b' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-clean-a1': {
+        id: 'conv-clean-a1',
+        metadata: { projectId: 'proj-a' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-dirty-a2': {
+        id: 'conv-dirty-a2',
+        metadata: { projectId: 'proj-a' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-ro-a3': {
+        id: 'conv-ro-a3',
+        metadata: { projectId: 'proj-a' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-run-a4': {
+        id: 'conv-run-a4',
+        metadata: { projectId: 'proj-a' },
+        state: { runState: 'RUN_STATE_RUNNING' },
+      },
+      'conv-live-run-a5': {
+        id: 'conv-live-run-a5',
+        metadata: { projectId: 'proj-a' },
+        // Registry appears IDLE, but live LS reports RUNNING -> MUST skip
+        state: { runState: 'RUN_STATE_RUNNING' },
+      },
+      'conv-bg-a6': {
+        id: 'conv-bg-a6',
+        metadata: { projectId: 'proj-a' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-default-a7': {
+        id: 'conv-default-a7',
+        metadata: { projectId: 'proj-a' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+    },
+  });
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = env.geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = env.appDataDir;
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  const store = await import('../lib/store.mjs');
+  const keyA = store.normalizeKey(repoA);
+  const keyB = store.normalizeKey(repoB);
+
+  const taskDefaultKey = 'pt-aaaa1111-tsk-001';
+  const taskArchiveAllKey = 'pt-aaaa1111-tsk-002';
+  const taskBKey = 'pt-bbbb2222-tsk-001';
+
+  store.saveRegistry({
+    version: 1,
+    seq: 8,
+    decisionSeq: 0,
+    projectSeqs: { [keyA]: 7, [keyB]: 1 },
+    taskSeqs: { [keyA]: 2, [keyB]: 1 },
+    coordinators: {
+      [keyA]: {
+        key: keyA,
+        conversationId: 'conv-coord-a',
+        retiredCoordinatorIds: ['conv-coord-retired'],
+        projectId: 'proj-a',
+        workspacePath: repoA,
+        repoRoot: repoA,
+        defaultBranch: 'main',
+      },
+      [keyB]: {
+        key: keyB,
+        conversationId: 'conv-coord-b',
+        projectId: 'proj-b',
+        workspacePath: repoB,
+        repoRoot: repoB,
+        defaultBranch: 'main',
+      },
+    },
+    threads: {
+      'pt-aaaa1111-thr-001': {
+        threadId: 'pt-aaaa1111-thr-001',
+        localId: 'thr-001',
+        displayId: 'thr-001',
+        projectSeq: 1,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        worktreePath: cleanWt,
+        branch: 'thread/thr-101-clean',
+        baseRef: 'main',
+        conversationId: 'conv-clean-a1',
+        coordinatorId: 'conv-coord-a',
+        projectId: 'proj-a',
+        taskId: taskArchiveAllKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Clean merged worktree thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-aaaa1111-thr-002': {
+        threadId: 'pt-aaaa1111-thr-002',
+        localId: 'thr-002',
+        displayId: 'thr-002',
+        projectSeq: 2,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        worktreePath: dirtyWt,
+        branch: 'thread/thr-102-dirty',
+        baseRef: 'main',
+        conversationId: 'conv-dirty-a2',
+        coordinatorId: 'conv-coord-a',
+        projectId: 'proj-a',
+        taskId: taskArchiveAllKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Dirty unmerged worktree thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-aaaa1111-thr-003': {
+        threadId: 'pt-aaaa1111-thr-003',
+        localId: 'thr-003',
+        displayId: 'thr-003',
+        projectSeq: 3,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: 'conv-ro-a3',
+        coordinatorId: 'conv-coord-a',
+        projectId: 'proj-a',
+        taskId: taskArchiveAllKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Read-only idle thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-aaaa1111-thr-004': {
+        threadId: 'pt-aaaa1111-thr-004',
+        localId: 'thr-004',
+        displayId: 'thr-004',
+        projectSeq: 4,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        worktreePath: runningWt,
+        branch: 'thread/thr-104-run',
+        baseRef: 'main',
+        conversationId: 'conv-run-a4',
+        coordinatorId: 'conv-coord-a',
+        projectId: 'proj-a',
+        taskId: taskArchiveAllKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Running thread in registry',
+        runState: 'RUN_STATE_RUNNING',
+        bucket: 'working',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-aaaa1111-thr-005': {
+        threadId: 'pt-aaaa1111-thr-005',
+        localId: 'thr-005',
+        displayId: 'thr-005',
+        projectSeq: 5,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: 'conv-live-run-a5',
+        coordinatorId: 'conv-coord-a',
+        projectId: 'proj-a',
+        taskId: taskArchiveAllKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Live LS running thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-aaaa1111-thr-006': {
+        threadId: 'pt-aaaa1111-thr-006',
+        localId: 'thr-006',
+        displayId: 'thr-006',
+        projectSeq: 6,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: 'conv-bg-a6',
+        coordinatorId: 'conv-coord-a',
+        projectId: 'proj-a',
+        taskId: taskArchiveAllKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Pending bg-task thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-aaaa1111-thr-007': {
+        threadId: 'pt-aaaa1111-thr-007',
+        localId: 'thr-007',
+        displayId: 'thr-007',
+        projectSeq: 7,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: 'conv-default-a7',
+        coordinatorId: 'conv-coord-a',
+        projectId: 'proj-a',
+        taskId: taskDefaultKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Container-only task thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-bbbb2222-thr-001': {
+        threadId: 'pt-bbbb2222-thr-001',
+        localId: 'thr-001',
+        displayId: 'thr-001',
+        projectSeq: 1,
+        workspaceKey: keyB,
+        workspacePath: repoB,
+        repoRoot: repoB,
+        conversationId: 'conv-worker-b1',
+        coordinatorId: 'conv-coord-b',
+        projectId: 'proj-b',
+        taskId: taskBKey,
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Thread in B',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    tasks: {
+      [taskDefaultKey]: {
+        taskKey: taskDefaultKey,
+        id: 'tsk-001',
+        localId: 'tsk-001',
+        projectSeq: 1,
+        workspaceKey: keyA,
+        projectId: 'proj-a',
+        coordinatorId: 'conv-coord-a',
+        title: 'Container-Only Task',
+        status: 'active',
+        threadIds: ['pt-aaaa1111-thr-007'],
+        threadLinks: {
+          'pt-aaaa1111-thr-007': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+        },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      [taskArchiveAllKey]: {
+        taskKey: taskArchiveAllKey,
+        id: 'tsk-002',
+        localId: 'tsk-002',
+        projectSeq: 2,
+        workspaceKey: keyA,
+        projectId: 'proj-a',
+        coordinatorId: 'conv-coord-a',
+        title: 'Archive With Threads Task',
+        status: 'active',
+        threadIds: [
+          'pt-aaaa1111-thr-001',
+          'pt-aaaa1111-thr-002',
+          'pt-aaaa1111-thr-003',
+          'pt-aaaa1111-thr-004',
+          'pt-aaaa1111-thr-005',
+          'pt-aaaa1111-thr-006',
+        ],
+        threadLinks: {
+          'pt-aaaa1111-thr-001': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+          'pt-aaaa1111-thr-002': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+          'pt-aaaa1111-thr-003': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+          'pt-aaaa1111-thr-004': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+          'pt-aaaa1111-thr-005': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+          'pt-aaaa1111-thr-006': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+        },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      [taskBKey]: {
+        taskKey: taskBKey,
+        id: 'tsk-001',
+        localId: 'tsk-001',
+        projectSeq: 1,
+        workspaceKey: keyB,
+        projectId: 'proj-b',
+        coordinatorId: 'conv-coord-b',
+        title: 'Task B',
+        status: 'active',
+        threadIds: ['pt-bbbb2222-thr-001'],
+        threadLinks: {
+          'pt-bbbb2222-thr-001': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+        },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    decisions: {},
+    dismissedAutoDecisions: {},
+    inFlightAutoDecisions: {},
+    watchdogState: {},
+  });
+
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    lsAddress: ls.address,
+    cwd: REPO_ROOT,
+  });
+
+  // A. Fail-closed checks with archiveThreads: true (cross-project, retired coord, worker session)
+  for (const [body, label] of [
+    [
+      {
+        action: 'archive',
+        workspace: repoA,
+        coordinatorId: 'conv-coord-a',
+        taskId: taskBKey,
+        archiveThreads: true,
+      },
+      'cross-project task',
+    ],
+    [
+      {
+        action: 'archive',
+        workspace: repoA,
+        coordinatorId: 'conv-coord-retired',
+        taskId: 'tsk-002',
+        archiveThreads: true,
+      },
+      'retired coordinator',
+    ],
+    [
+      {
+        action: 'archive',
+        workspace: repoA,
+        coordinatorId: 'conv-ro-a3',
+        taskId: 'tsk-002',
+        archiveThreads: true,
+      },
+      'worker impersonating coordinator',
+    ],
+  ]) {
+    const rej = await sidecar.request('/api/task_action', { method: 'POST', body });
+    assert.equal(rej.json.ok, false, `archiveThreads=true ${label} must fail closed`);
+    assert.ok(rej.json.statusCode >= 400 && rej.json.statusCode < 500);
+    assert.equal(rej.json.serverInfo.apiRevision, 21);
+  }
+  const regAfterFailClosed = store.loadRegistry({ bypassCache: true });
+  assert.equal(regAfterFailClosed.tasks[taskBKey].status, 'active');
+  assert.equal(regAfterFailClosed.threads['pt-bbbb2222-thr-001'].archived, false);
+  assert.equal(regAfterFailClosed.threads['pt-aaaa1111-thr-001'].archived, false);
+
+  // B. Default archiveThreads: false keeps container-only archive behavior
+  const defaultRes = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_archive',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-a',
+      taskId: 'tsk-001',
+      archiveThreads: false,
+    },
+  });
+  assert.equal(defaultRes.json.ok, true);
+  assert.equal(defaultRes.json.action, 'task_archive');
+  assert.equal(defaultRes.json.task.status, 'archived');
+  assert.equal(defaultRes.json.archiveThreads, undefined);
+  assert.equal(defaultRes.json.threadArchiveSummary, undefined);
+  assert.equal(defaultRes.json.serverInfo.apiRevision, 21);
+  assert.equal(store.loadRegistry({ bypassCache: true }).threads['pt-aaaa1111-thr-007'].archived, false);
+
+  // C. archiveThreads: true archives idle readonly + clean merged worktree, preserves dirty/unmerged worktree, skips running/live-running/bg-task threads
+  const withThreadsRes = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'archive',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-a',
+      taskId: 'tsk-002',
+      archiveThreads: true,
+    },
+  });
+  assert.equal(withThreadsRes.json.ok, true, JSON.stringify(withThreadsRes.json));
+  assert.equal(withThreadsRes.json.action, 'archive');
+  assert.equal(withThreadsRes.json.archiveThreads, true);
+  assert.equal(withThreadsRes.json.task.status, 'archived');
+  assert.equal(withThreadsRes.json.serverInfo.apiRevision, 21);
+
+  const summary = withThreadsRes.json.threadArchiveSummary;
+  assert.ok(summary);
+  assert.deepEqual(summary.archivedThreadIds.sort(), ['thr-001', 'thr-002', 'thr-003']);
+  assert.deepEqual(summary.skippedRunningThreadIds.sort(), ['thr-004', 'thr-005', 'thr-006']);
+  assert.deepEqual(summary.failedThreads, []);
+  assert.equal(summary.worktreeRemovedCount, 1);
+  assert.equal(summary.worktreePreservedCount, 1);
+
+  // Clean merged worktree directory & branch must be removed
+  assert.equal(existsSync(cleanWt), false, 'Clean merged worktree directory must be removed');
+  const branchesAfter = execFileSync('git', ['branch', '--list'], { cwd: repoA, encoding: 'utf8' });
+  assert.equal(branchesAfter.includes('thread/thr-101-clean'), false, 'Clean merged branch must be deleted');
+
+  // Dirty/unmerged worktree directory & branch must remain intact
+  assert.equal(existsSync(dirtyWt), true, 'Dirty/unmerged worktree directory must be preserved');
+  assert.equal(readFileSync(join(dirtyWt, 'dirty.txt'), 'utf8'), 'uncommitted change\n');
+  assert.equal(branchesAfter.includes('thread/thr-102-dirty'), true, 'Unmerged branch must be preserved');
+
+  // Running worktree & threads must remain untouched and unarchived
+  assert.equal(existsSync(runningWt), true, 'Running thread worktree must remain untouched');
+  const regFinal = store.loadRegistry({ bypassCache: true });
+  assert.equal(regFinal.threads['pt-aaaa1111-thr-001'].archived, true);
+  assert.equal(regFinal.threads['pt-aaaa1111-thr-002'].archived, true);
+  assert.equal(regFinal.threads['pt-aaaa1111-thr-003'].archived, true);
+  assert.equal(regFinal.threads['pt-aaaa1111-thr-004'].archived, false);
+  assert.equal(regFinal.threads['pt-aaaa1111-thr-005'].archived, false);
+  assert.equal(regFinal.threads['pt-aaaa1111-thr-006'].archived, false);
+  assert.equal(withThreadsRes.json.remainingActiveCount, 3);
 });

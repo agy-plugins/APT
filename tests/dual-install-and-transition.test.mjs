@@ -449,10 +449,10 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
 
   assert.match(run1.stderr, /WARNING: Duplicate APT/);
   const { sBefore, setRes, dismissRes, sAfter } = run1.parsed;
-  assert.equal(sBefore.serverInfo.apiRevision, 20);
+  assert.equal(sBefore.serverInfo.apiRevision, 21);
   assert.equal(sBefore.serverInfo.capabilities.includes('dual_install_guard'), true);
   assert.equal(sBefore.serverInfo.capabilities.includes('migration_transition_notice'), true);
-  assert.equal(sBefore.serverInfo.capabilities.length, 26);
+  assert.equal(sBefore.serverInfo.capabilities.length, 27);
   assert.equal(sBefore.serverInfo.installGuard.status, 'dual_install');
   assert.equal(sBefore.serverInfo.installGuard.severity, 'critical');
   assert.equal(setRes.serverInfo.installGuard.status, 'dual_install');
