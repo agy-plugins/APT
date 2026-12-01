@@ -540,7 +540,8 @@ test('resolveLsEndpoint falls back to live daemon/hub_*.json when ls-endpoint.js
   assert.equal(epFresh?.csrfToken, 'session-token');
 });
 
-test('hooks.json and hook runner scripts satisfy cross-platform invocation and line-ending requirements', () => {
+test('hooks.json and hook runner scripts satisfy cross-platform invocation and line-ending requirements', (t) => {
+  const env = createTempAntigravityEnv(t, 'pt-cb-hooks-');
   const hooks = JSON.parse(readFileSync(new URL('../hooks.json', import.meta.url), 'utf8'));
   const lifecycle = hooks['apt-lifecycle'];
   assert.equal(lifecycle.enabled, true);
@@ -583,6 +584,13 @@ test('hooks.json and hook runner scripts satisfy cross-platform invocation and l
 
   if (process.platform === 'win32') {
     const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+    const hookChildEnv = buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+      },
+      { tempRoot: env.tempRoot },
+    );
     for (const [cmd, expectedOut] of [
       [lifecycle.PreInvocation[0].command, '{}'],
       [lifecycle.PreToolUse[0].hooks[0].command, '{"decision":"allow"}'],
@@ -591,6 +599,7 @@ test('hooks.json and hook runner scripts satisfy cross-platform invocation and l
       const res = spawnSync(cmd, {
         shell: true,
         cwd: repoRoot,
+        env: hookChildEnv,
         input: '{}',
         encoding: 'utf8',
       });
@@ -600,9 +609,14 @@ test('hooks.json and hook runner scripts satisfy cross-platform invocation and l
     }
 
     // Also verify run-hook.cmd works cleanly when PATH lacks node (standard paths / fallback)
-    const cleanPathEnv = buildTestChildEnv({
-      PATH: join(process.env.SystemRoot || 'C:\\Windows', 'System32'),
-    });
+    const cleanPathEnv = buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+        PATH: join(process.env.SystemRoot || 'C:\\Windows', 'System32'),
+      },
+      { tempRoot: env.tempRoot },
+    );
     const noPathRes = spawnSync(
       'cmd.exe',
       ['/d', '/c', join(repoRoot, 'scripts', 'run-hook.cmd'), 'Stop'],

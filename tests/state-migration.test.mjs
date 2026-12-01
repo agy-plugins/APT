@@ -12,7 +12,6 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import {
   buildTestChildEnv,
@@ -285,8 +284,8 @@ test('multi-process concurrent startup acquires lock cleanly and completes lossl
   const wsDir = join(appDataDir, 'ws-conc');
   seedLegacyState(appDataDir, wsDir);
 
-  const lsClientUrl = pathToFileURL(join(process.cwd(), 'lib', 'ls-client.mjs')).href;
-  const storeUrl = pathToFileURL(join(process.cwd(), 'lib', 'store.mjs')).href;
+  const lsClientUrl = new URL('../lib/ls-client.mjs', import.meta.url).href;
+  const storeUrl = new URL('../lib/store.mjs', import.meta.url).href;
   const workerScript = `
     import { getStateDir } from ${JSON.stringify(lsClientUrl)};
     import { loadRegistry, loadSettings } from ${JSON.stringify(storeUrl)};

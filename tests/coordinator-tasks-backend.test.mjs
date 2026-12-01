@@ -77,7 +77,15 @@ function createTempEnv(t, prefix = 'pt-tasks-stage1-') {
   resetRepoInfoCache();
   resetStorePerfCaches();
 
-  t.after(() => {
+  const preCleanups = [];
+  t.after(async () => {
+    for (const fn of preCleanups) {
+      try {
+        await fn();
+      } catch {
+        // Ignore pre-cleanup errors
+      }
+    }
     resetModelConfigCache();
     resetRepoInfoCache();
     resetStorePerfCaches();
@@ -88,7 +96,7 @@ function createTempEnv(t, prefix = 'pt-tasks-stage1-') {
     removeTestTempDir(tempRoot);
   });
 
-  return { tempRoot, geminiDir, appDataDir, stateDir };
+  return { tempRoot, geminiDir, appDataDir, stateDir, preCleanups };
 }
 
 function initGitRepo(repoDir) {
@@ -986,6 +994,21 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
   // 3. Codex engine dispatchThread(taskId) atomic binding
   let capturedCodexPrompt = '';
   let triggerCodexExit = null;
+  let codexThreadId = '';
+  env.preCleanups.push(async () => {
+    if (!triggerCodexExit) return;
+    const fn = triggerCodexExit;
+    triggerCodexExit = null;
+    fn({ code: 0, signal: '' });
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const th = codexThreadId ? loadRegistry({ bypassCache: true }).threads?.[codexThreadId] : null;
+      if (th?.codex?.exitedAt && (!th?.lastSummary || th?.notifiedCoordinatorAt)) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  });
   const codexThread = await dispatchThread({
     workspacePath: repoA,
     coordinatorId: 'conv-coord-a',
@@ -1012,6 +1035,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
       },
     },
   });
+  codexThreadId = codexThread.threadId;
   assert.equal(codexThread.taskId, taskA1.taskKey);
   assert.equal(codexThread.taskLocalId, 'tsk-001');
   assert.match(capturedCodexPrompt, /Parent Task.*\[tsk-001\].*Implement OAuth Tasks/);
@@ -1208,10 +1232,6 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
       }),
     /Cross-project access denied/,
   );
-
-  // Drain mocked Codex turn exit callback before createTempEnv t.after cleanup
-  triggerCodexExit?.({ code: 0, signal: '' });
-  await new Promise((r) => setTimeout(r, 120));
 });
 
 test('Issue #39 Review (thr-256) P1-1 & P1-2: fail-closed dispatch/list_threads scope & retired guards, path/URI normalization without cwd pollution, and unbound coordinatorId rejection', async (t) => {

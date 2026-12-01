@@ -1268,7 +1268,10 @@ test('Issue #30: codex.modeModels persistence, bottom runtime save isolation, se
   ];
   await waitFor(() => {
     const regNow = loadRegistry({ bypassCache: true });
-    return allDispatchedIds.every((tid) => regNow.threads[tid]?.codex?.exitedAt && !isCodexThreadProcessRunning(regNow.threads[tid]))
+    return allDispatchedIds.every((tid) => {
+      const th = regNow.threads[tid];
+      return th?.codex?.exitedAt && !isCodexThreadProcessRunning(th);
+    })
       ? true
       : null;
   }, { label: 'all modeModels codex child turns exited before temp cleanup', timeoutMs: 8000 });
@@ -1303,10 +1306,11 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
     return cur?.runState === 'RUN_STATE_IDLE' &&
       cur.codex?.sessionId &&
       cur.codex?.exitedAt &&
-      !isCodexThreadProcessRunning(cur)
+      !isCodexThreadProcessRunning(cur) &&
+      cur.notifiedCoordinatorAt
       ? cur
       : null;
-  }, { label: 'wtThread turn 1 completed' });
+  }, { label: 'wtThread turn 1 completed', timeoutMs: 10000 });
 
   const callsBeforeDelete = readAgentApiLog(codexLog).length;
   // Simulate pruned / cleaned worktree folder on disk
@@ -1355,10 +1359,16 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
     threadType: 'readonly',
     engine: 'codex',
   });
-  await waitFor(() => {
+  const roTurn1 = await waitFor(() => {
     const cur = loadRegistry().threads[roThread.threadId];
-    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.sessionId ? cur : null;
-  }, { label: 'readonly turn 1 completed' });
+    return cur?.runState === 'RUN_STATE_IDLE' &&
+      cur.codex?.sessionId &&
+      cur.codex?.exitedAt &&
+      !isCodexThreadProcessRunning(cur) &&
+      cur.notifiedCoordinatorAt
+      ? cur
+      : null;
+  }, { label: 'readonly turn 1 completed', timeoutMs: 10000 });
 
   await sendThreadMessage({
     threadId: roThread.displayId,
@@ -1370,13 +1380,20 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
   const roEventsPath = getCodexEventsPath(loadRegistry().threads[roThread.threadId]);
   await waitFor(() => {
     const cur = loadRegistry().threads[roThread.threadId];
-    if (cur?.runState !== 'RUN_STATE_IDLE' || cur.codex?.turnSeq !== 2 || isCodexThreadProcessRunning(cur)) {
+    if (
+      cur?.runState !== 'RUN_STATE_IDLE' ||
+      cur.codex?.turnSeq !== 2 ||
+      !cur.codex?.exitedAt ||
+      isCodexThreadProcessRunning(cur) ||
+      !cur.notifiedCoordinatorAt ||
+      cur.notifiedCoordinatorAt === roTurn1.notifiedCoordinatorAt
+    ) {
       return null;
     }
     if (!existsSync(roEventsPath)) return null;
     const raw = readFileSync(roEventsPath, 'utf8');
     return raw.includes('"pt.turn_exit"') && raw.includes('"turn":2') ? cur : null;
-  }, { label: 'readonly turn 2 completed' });
+  }, { label: 'readonly turn 2 completed', timeoutMs: 10000 });
 
   // P0-1 extra security guards:
   // (a) Empty fake directory without .git at old worktree path must be rejected
@@ -1598,10 +1615,15 @@ if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, msg,
 
   const recovered = await waitFor(() => {
     const cur = loadRegistry().threads[thread.threadId];
-    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.turnSeq === 2 && !cur.codex?.abnormalExit
+    return cur?.runState === 'RUN_STATE_IDLE' &&
+      cur.codex?.turnSeq === 2 &&
+      !cur.codex?.abnormalExit &&
+      cur.codex?.exitedAt &&
+      !isCodexThreadProcessRunning(cur) &&
+      cur.notifiedCoordinatorAt
       ? cur
       : null;
-  }, { label: 'turn 2 retry recovered cleanly' });
+  }, { label: 'turn 2 retry recovered cleanly', timeoutMs: 10000 });
 
   assert.equal(recovered.codex.sessionId, '019cf002-retry-7bbb-cccc-1234567890ab');
   assert.equal(recovered.codex.abnormalExit, false);

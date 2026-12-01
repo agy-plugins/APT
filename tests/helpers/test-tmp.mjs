@@ -19,13 +19,13 @@ import { fileURLToPath } from 'node:url';
 const HELPER_FILE = fileURLToPath(import.meta.url);
 const DEFAULT_REPO_ROOT = resolve(dirname(HELPER_FILE), '..', '..');
 const MANAGED_ENTRY_RE = /^(?:pt|apt)-/;
+const DEFAULT_STALE_AGE_MS = 24 * 60 * 60 * 1000;
+const EXIT_HOOK_BUDGET_MS = 1500;
 
 /** @type {Map<string, string>} */
 const trackedTempDirs = new Map();
 /** @type {Map<string, string>} */
 const pendingExitRetryDirs = new Map();
-/** @type {Map<string, string>} */
-const exitSweepDirs = new Map();
 
 let exitHookRegistered = false;
 let cachedDefaultRoot = null;
@@ -38,6 +38,31 @@ function normalizeComparePath(targetPath) {
 function isSameFsPath(a, b) {
   if (!a || !b) return false;
   return normalizeComparePath(a) === normalizeComparePath(b);
+}
+
+function tryRealpathStrict(targetPath) {
+  try {
+    if (typeof realpathSync.native === 'function') {
+      return realpathSync.native(targetPath);
+    }
+    return realpathSync(targetPath);
+  } catch {
+    return '';
+  }
+}
+
+function resolvePhysicalPath(targetPath) {
+  const resolved = resolve(targetPath);
+  return tryRealpathStrict(resolved) || resolved;
+}
+
+function safeOsPath(fn) {
+  try {
+    const val = fn();
+    return val ? resolve(val) : '';
+  } catch {
+    return '';
+  }
 }
 
 function pathExistsNoFollow(targetPath) {
@@ -58,6 +83,20 @@ function isStrictDescendant(parentPath, childPath) {
     !rel.startsWith('..\\') &&
     !isAbsolute(rel)
   );
+}
+
+function isValidExplicitTmpPath(rawPath) {
+  if (!rawPath || typeof rawPath !== 'string' || rawPath.includes('\0')) {
+    return false;
+  }
+  if (!isAbsolute(rawPath)) {
+    return false;
+  }
+  // Reject Windows drive-relative paths such as `C:tmp` or `d:foo\bar`
+  if (/^[A-Za-z]:(?![\\/])/.test(rawPath)) {
+    return false;
+  }
+  return true;
 }
 
 function hasDirectGitMarker(dirPath) {
@@ -84,6 +123,8 @@ function hasGitInLogicalChain(startDir) {
  * Returns true if `targetPath` or any directory in its ancestor chain
  * (including via symlink/junction realpath of the nearest existing ancestor)
  * contains a `.git` file, directory, or symlink.
+ * Fails closed (`true`) when an existing ancestor is a dangling symlink or
+ * unreachable reparse point whose realpath cannot be resolved.
  */
 export function hasGitInAncestors(targetPath) {
   if (!targetPath || typeof targetPath !== 'string' || targetPath.includes('\0')) {
@@ -92,16 +133,14 @@ export function hasGitInAncestors(targetPath) {
   const resolved = resolve(targetPath);
   if (hasGitInLogicalChain(resolved)) return true;
 
-  // Walk upward to nearest existing ancestor and also check its physical realpath chain
   let probe = resolved;
   while (true) {
     if (pathExistsNoFollow(probe)) {
-      try {
-        const real = realpathSync(probe);
-        if (hasGitInLogicalChain(real)) return true;
-      } catch {
-        // Ignore broken paths
+      const real = tryRealpathStrict(probe);
+      if (!real) {
+        return true;
       }
+      if (hasGitInLogicalChain(real)) return true;
       break;
     }
     const parent = dirname(probe);
@@ -137,8 +176,83 @@ export function resolveWorkspaceParent(repoRoot = DEFAULT_REPO_ROOT) {
   return directParent;
 }
 
-function ensureWritableNonGitDir(dirPath, { probeWritable } = {}) {
-  if (!dirPath || typeof dirPath !== 'string' || dirPath.includes('\0')) {
+function matchesAnyLogicalOrPhysical(candidatePaths, protectedBases) {
+  for (const base of protectedBases) {
+    if (!base) continue;
+    const logicalBase = resolve(base);
+    const physicalBase = resolvePhysicalPath(logicalBase);
+    for (const cand of candidatePaths) {
+      if (isSameFsPath(cand, logicalBase) || isSameFsPath(cand, physicalBase)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isDisallowedTempRootCandidate(targetPath, extraProtected = []) {
+  if (!targetPath) return true;
+  const logical = resolve(targetPath);
+  const physical = resolvePhysicalPath(logical);
+  if (dirname(logical) === logical || dirname(physical) === physical) {
+    return true;
+  }
+  const defaultWsParent = resolveWorkspaceParent(DEFAULT_REPO_ROOT);
+  const protectedBases = [
+    safeOsPath(homedir),
+    DEFAULT_REPO_ROOT,
+    defaultWsParent,
+    ...extraProtected,
+  ];
+  return matchesAnyLogicalOrPhysical([logical, physical], protectedBases);
+}
+
+function isProtectedRootPath(targetPath, extraProtected = []) {
+  if (!targetPath) return true;
+  const logical = resolve(targetPath);
+  const physical = resolvePhysicalPath(logical);
+  if (dirname(logical) === logical || dirname(physical) === physical) {
+    return true;
+  }
+  const defaultWsParent = resolveWorkspaceParent(DEFAULT_REPO_ROOT);
+  const rawEnvTmp = String(process.env.APT_TEST_TMPDIR ?? '').trim();
+  const protectedBases = [
+    safeOsPath(homedir),
+    safeOsPath(tmpdir),
+    DEFAULT_REPO_ROOT,
+    cachedDefaultRoot?.root || '',
+    isValidExplicitTmpPath(rawEnvTmp) ? resolve(rawEnvTmp) : '',
+    defaultWsParent,
+    defaultWsParent ? join(defaultWsParent, '.tmp-test') : '',
+    ...extraProtected,
+  ];
+  return matchesAnyLogicalOrPhysical([logical, physical], protectedBases);
+}
+
+function collectMissingDirChain(leafDir) {
+  const missing = [];
+  let cur = resolve(leafDir);
+  while (!pathExistsNoFollow(cur)) {
+    missing.push(cur);
+    const parent = dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return missing;
+}
+
+function rollbackCreatedEmptyDirs(missingChain) {
+  for (const dir of missingChain) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      // Stop on non-empty or inaccessible parent
+    }
+  }
+}
+
+function ensureWritableNonGitDir(dirPath, { probeWritable, workspaceParent = '' } = {}) {
+  if (!isValidExplicitTmpPath(dirPath)) {
     return false;
   }
   let resolved;
@@ -147,33 +261,29 @@ function ensureWritableNonGitDir(dirPath, { probeWritable } = {}) {
   } catch {
     return false;
   }
+  const extraProtected = workspaceParent ? [workspaceParent] : [];
+  if (isDisallowedTempRootCandidate(resolved, extraProtected)) {
+    return false;
+  }
   if (hasGitInAncestors(resolved)) {
     return false;
   }
 
-  const existedBefore = pathExistsNoFollow(resolved);
-  const cleanupNewEmptyDir = () => {
-    if (!existedBefore) {
-      try {
-        rmdirSync(resolved);
-      } catch {
-        // Ignore rollback failure
-      }
-    }
-  };
+  const missingChain = collectMissingDirChain(resolved);
   try {
     mkdirSync(resolved, { recursive: true });
     if (!statSync(resolved).isDirectory()) {
+      rollbackCreatedEmptyDirs(missingChain);
       return false;
     }
-    const real = realpathSync(resolved);
-    if (hasGitInLogicalChain(real)) {
-      cleanupNewEmptyDir();
+    const real = tryRealpathStrict(resolved);
+    if (!real || isDisallowedTempRootCandidate(real, extraProtected) || hasGitInLogicalChain(real)) {
+      rollbackCreatedEmptyDirs(missingChain);
       return false;
     }
     if (typeof probeWritable === 'function') {
       if (!probeWritable(resolved)) {
-        cleanupNewEmptyDir();
+        rollbackCreatedEmptyDirs(missingChain);
         return false;
       }
       return true;
@@ -186,12 +296,12 @@ function ensureWritableNonGitDir(dirPath, { probeWritable } = {}) {
     const back = readFileSync(probePath, 'utf8');
     rmSync(probePath, { force: true });
     if (back !== 'ok') {
-      cleanupNewEmptyDir();
+      rollbackCreatedEmptyDirs(missingChain);
       return false;
     }
     return true;
   } catch {
-    cleanupNewEmptyDir();
+    rollbackCreatedEmptyDirs(missingChain);
     return false;
   }
 }
@@ -202,8 +312,8 @@ export function resetTestTempRootCache() {
 
 /**
  * Resolves and caches a safe temporary root directory for tests:
- * 1. Explicit `APT_TEST_TMPDIR` env var (if writable and free of ancestor `.git`)
- * 2. Sibling `<workspaceParent>/.tmp-test` (if writable and free of ancestor `.git`)
+ * 1. Explicit `APT_TEST_TMPDIR` env var (absolute, writable, and free of ancestor `.git`)
+ * 2. Sibling `<workspaceParent>/.tmp-test` (writable and free of ancestor `.git`)
  * 3. Safe fallback to `os.tmpdir()`
  */
 export function resolveTestTempRoot(options = {}) {
@@ -225,18 +335,19 @@ export function resolveTestTempRoot(options = {}) {
     return cachedDefaultRoot.root;
   }
 
+  const workspaceParent = resolveWorkspaceParent(repoRoot);
   let resolvedRoot = '';
-  if (envTmp && ensureWritableNonGitDir(envTmp, { probeWritable })) {
+  if (
+    isValidExplicitTmpPath(envTmp) &&
+    ensureWritableNonGitDir(envTmp, { probeWritable, workspaceParent })
+  ) {
     resolvedRoot = resolve(envTmp);
   }
 
-  if (!resolvedRoot) {
-    const workspaceParent = resolveWorkspaceParent(repoRoot);
-    if (workspaceParent) {
-      const siblingCandidate = join(workspaceParent, '.tmp-test');
-      if (ensureWritableNonGitDir(siblingCandidate, { probeWritable })) {
-        resolvedRoot = resolve(siblingCandidate);
-      }
+  if (!resolvedRoot && workspaceParent) {
+    const siblingCandidate = join(workspaceParent, '.tmp-test');
+    if (ensureWritableNonGitDir(siblingCandidate, { probeWritable, workspaceParent })) {
+      resolvedRoot = resolve(siblingCandidate);
     }
   }
 
@@ -300,24 +411,9 @@ function clearReadOnlyRecursive(targetPath) {
   }
 }
 
-function isProtectedRootPath(resolvedPath) {
-  if (!resolvedPath) return true;
-  if (dirname(resolvedPath) === resolvedPath) return true;
-  if (isSameFsPath(resolvedPath, homedir())) return true;
-  if (isSameFsPath(resolvedPath, tmpdir())) return true;
-  if (isSameFsPath(resolvedPath, DEFAULT_REPO_ROOT)) return true;
-  if (cachedDefaultRoot?.root && isSameFsPath(resolvedPath, cachedDefaultRoot.root)) return true;
-  const workspaceParent = resolveWorkspaceParent(DEFAULT_REPO_ROOT);
-  if (workspaceParent) {
-    if (isSameFsPath(resolvedPath, workspaceParent)) return true;
-    if (isSameFsPath(resolvedPath, join(workspaceParent, '.tmp-test'))) return true;
-  }
-  return false;
-}
-
 function runSafeRmWithReadOnlyFallback(targetPath, { maxRetries = 8, retryDelay = 80, rmSyncFn = rmSync } = {}) {
   try {
-    rmSyncFn(targetPath, { recursive: true, force: true, maxRetries, retryDelay });
+    rmSyncFn(targetPath, { recursive: true, force: true, maxRetries: 0 });
     if (!pathExistsNoFollow(targetPath)) return true;
   } catch {
     // Retry after clearing Windows read-only attributes (e.g. .git/objects)
@@ -338,17 +434,25 @@ function ensureExitHookRegistered() {
   if (exitHookRegistered) return;
   exitHookRegistered = true;
   process.on('exit', () => {
-    const remaining = new Map([
-      ...exitSweepDirs.entries(),
-      ...trackedTempDirs.entries(),
-      ...pendingExitRetryDirs.entries(),
-    ]);
-    trackedTempDirs.clear();
-    pendingExitRetryDirs.clear();
-    exitSweepDirs.clear();
-    for (const dirPath of remaining.values()) {
-      if (!dirPath || isProtectedRootPath(dirPath) || !pathExistsNoFollow(dirPath)) continue;
-      runSafeRmWithReadOnlyFallback(dirPath, { maxRetries: 3, retryDelay: 40 });
+    try {
+      const remaining = new Map([...trackedTempDirs.entries(), ...pendingExitRetryDirs.entries()]);
+      trackedTempDirs.clear();
+      pendingExitRetryDirs.clear();
+      const deadlineMs = Date.now() + EXIT_HOOK_BUDGET_MS;
+      for (const dirPath of remaining.values()) {
+        try {
+          if (!dirPath || isProtectedRootPath(dirPath) || !pathExistsNoFollow(dirPath)) continue;
+          const retryOpts =
+            Date.now() >= deadlineMs
+              ? { maxRetries: 0, retryDelay: 0 }
+              : { maxRetries: 3, retryDelay: 40 };
+          runSafeRmWithReadOnlyFallback(dirPath, retryOpts);
+        } catch {
+          // Never throw from process exit hook
+        }
+      }
+    } catch {
+      // Never throw from process exit hook
     }
   });
 }
@@ -358,9 +462,7 @@ export function trackTestTempDir(dirPath) {
   const resolved = resolve(dirPath);
   if (isProtectedRootPath(resolved)) return '';
   ensureExitHookRegistered();
-  const key = normalizeComparePath(resolved);
-  trackedTempDirs.set(key, resolved);
-  exitSweepDirs.set(key, resolved);
+  trackedTempDirs.set(normalizeComparePath(resolved), resolved);
   return resolved;
 }
 
@@ -382,10 +484,59 @@ export function makeTestTempDir(prefix = 'pt-test-', options = {}) {
   return dirPath;
 }
 
+function validateTrackedChildPath(trackedDir, resolvedTarget) {
+  const resolvedTracked = resolve(trackedDir);
+  if (!isStrictDescendant(resolvedTracked, resolvedTarget)) {
+    return { allowed: false, missing: false };
+  }
+
+  let trackedStat;
+  try {
+    trackedStat = lstatSync(resolvedTracked);
+  } catch (err) {
+    if (err?.code === 'ENOENT') return { allowed: false, missing: true };
+    return { allowed: false, missing: false };
+  }
+  if (trackedStat.isSymbolicLink() || !trackedStat.isDirectory()) {
+    return { allowed: false, missing: false };
+  }
+
+  const parentOfTarget = dirname(resolvedTarget);
+  if (!isSameFsPath(parentOfTarget, resolvedTracked)) {
+    const parentRel = relative(resolvedTracked, parentOfTarget);
+    const segments = parentRel.split(/[\\/]+/).filter(Boolean);
+    let cur = resolvedTracked;
+    for (const seg of segments) {
+      cur = join(cur, seg);
+      let segStat;
+      try {
+        segStat = lstatSync(cur);
+      } catch (err) {
+        if (err?.code === 'ENOENT') return { allowed: false, missing: true };
+        return { allowed: false, missing: false };
+      }
+      if (segStat.isSymbolicLink() || !segStat.isDirectory()) {
+        return { allowed: false, missing: false };
+      }
+    }
+  }
+
+  const realTracked = tryRealpathStrict(resolvedTracked);
+  const realParent = tryRealpathStrict(parentOfTarget);
+  if (!realTracked || !realParent) {
+    return { allowed: false, missing: false };
+  }
+  if (!isSameFsPath(realParent, realTracked) && !isStrictDescendant(realTracked, realParent)) {
+    return { allowed: false, missing: false };
+  }
+
+  return { allowed: true, missing: false };
+}
+
 /**
- * Safely removes a test-created directory (or strict child of a tracked temp dir)
+ * Safely removes a test-created directory (or strict real-directory child of a tracked temp dir)
  * with Windows retry + read-only `.git/objects` attribute recovery.
- * Refuses to delete untracked or protected paths outside this process's temp dirs.
+ * Refuses to delete untracked, symlink-traversed, or protected paths outside this process's temp dirs.
  */
 export function removeTestTempDir(dirPath, options = {}) {
   if (!dirPath || typeof dirPath !== 'string' || dirPath.includes('\0')) {
@@ -403,43 +554,77 @@ export function removeTestTempDir(dirPath, options = {}) {
 
   const key = normalizeComparePath(resolved);
   const isTracked = trackedTempDirs.has(key);
-  let isTrackedChild = false;
-  if (!isTracked) {
-    for (const tracked of trackedTempDirs.values()) {
-      if (isStrictDescendant(tracked, resolved)) {
-        isTrackedChild = true;
-        break;
+
+  if (isTracked) {
+    if (!pathExistsNoFollow(resolved)) {
+      trackedTempDirs.delete(key);
+      pendingExitRetryDirs.delete(key);
+      return true;
+    }
+    const removed = runSafeRmWithReadOnlyFallback(resolved, options);
+    trackedTempDirs.delete(key);
+    if (removed) {
+      pendingExitRetryDirs.delete(key);
+    } else {
+      pendingExitRetryDirs.set(key, resolved);
+    }
+    return removed;
+  }
+
+  for (const tracked of trackedTempDirs.values()) {
+    if (!isStrictDescendant(tracked, resolved)) continue;
+    const childCheck = validateTrackedChildPath(tracked, resolved);
+    if (childCheck.missing) {
+      pendingExitRetryDirs.delete(key);
+      return true;
+    }
+    if (!childCheck.allowed) {
+      return false;
+    }
+    if (!pathExistsNoFollow(resolved)) {
+      pendingExitRetryDirs.delete(key);
+      return true;
+    }
+    const removed = runSafeRmWithReadOnlyFallback(resolved, options);
+    if (removed) {
+      pendingExitRetryDirs.delete(key);
+    }
+    return removed;
+  }
+
+  return false;
+}
+
+function setEnvKeySafe(envObj, key, value, platform = process.platform) {
+  if (platform === 'win32') {
+    const upper = key.toUpperCase();
+    for (const existing of Object.keys(envObj)) {
+      if (existing.toUpperCase() === upper) {
+        delete envObj[existing];
       }
     }
   }
-
-  if (!pathExistsNoFollow(resolved)) {
-    if (isTracked) trackedTempDirs.delete(key);
-    pendingExitRetryDirs.delete(key);
-    return true;
-  }
-
-  if (!isTracked && !isTrackedChild) {
-    return false;
-  }
-
-  const removed = runSafeRmWithReadOnlyFallback(resolved, options);
-  if (isTracked) {
-    trackedTempDirs.delete(key);
-  }
-  if (!removed && isTracked) {
-    pendingExitRetryDirs.set(key, resolved);
+  if (value === undefined || value === null) {
+    delete envObj[key];
   } else {
-    pendingExitRetryDirs.delete(key);
+    envObj[key] = String(value);
   }
-  return removed;
 }
 
 /**
  * Builds an environment object for spawned test child processes so TEMP/TMP/TMPDIR
- * point inside the safe managed temp root instead of system `%TEMP%`.
+ * point inside the safe managed temp root (or `<tempRoot>/.child-tmp` when `tempRoot`
+ * is provided) instead of system `%TEMP%`.
  */
-export function buildTestChildEnv(extraEnv = {}, { tempRoot = '', isolateChildTmp = false, baseEnv = process.env } = {}) {
+export function buildTestChildEnv(
+  extraEnv = {},
+  {
+    tempRoot = '',
+    isolateChildTmp = Boolean(tempRoot),
+    baseEnv = process.env,
+    platform = process.platform,
+  } = {},
+) {
   const out = { ...(baseEnv || process.env) };
   for (const key of Object.keys(out)) {
     const upper = key.toUpperCase();
@@ -459,29 +644,37 @@ export function buildTestChildEnv(extraEnv = {}, { tempRoot = '', isolateChildTm
   out.TMPDIR = childTmpDir;
 
   for (const [k, v] of Object.entries(extraEnv || {})) {
-    if (v === undefined || v === null) delete out[k];
-    else out[k] = String(v);
+    setEnvKeySafe(out, k, v, platform);
   }
   return out;
 }
 
 /**
  * Cleans up stale `pt-*` / `apt-*` directories solely inside the managed `.tmp-test`
- * directory when older than `maxAgeMs`. Never scans or touches system `os.tmpdir()`.
+ * directory when older than `maxAgeMs`. Never scans or touches system `os.tmpdir()`,
+ * `homedir()`, `workspaceParent`, or any git-owned directory.
  */
 export function cleanupStaleManagedTempDirs({
-  maxAgeMs = 24 * 60 * 60 * 1000,
+  maxAgeMs = DEFAULT_STALE_AGE_MS,
   nowMs = Date.now(),
   managedRoot,
 } = {}) {
   const targetRoot = managedRoot ? resolve(managedRoot) : resolveTestTempRoot();
+  const realTargetRoot = resolvePhysicalPath(targetRoot);
+  const wsParent = resolveWorkspaceParent(DEFAULT_REPO_ROOT);
+  const guardedBases = [
+    safeOsPath(tmpdir),
+    safeOsPath(homedir),
+    DEFAULT_REPO_ROOT,
+    wsParent,
+  ];
   if (
     !targetRoot ||
-    isSameFsPath(targetRoot, tmpdir()) ||
-    isSameFsPath(targetRoot, homedir()) ||
-    isSameFsPath(targetRoot, DEFAULT_REPO_ROOT) ||
     dirname(targetRoot) === targetRoot ||
-    hasGitInAncestors(targetRoot)
+    dirname(realTargetRoot) === realTargetRoot ||
+    matchesAnyLogicalOrPhysical([targetRoot, realTargetRoot], guardedBases) ||
+    hasGitInAncestors(targetRoot) ||
+    hasGitInAncestors(realTargetRoot)
   ) {
     return { scanned: 0, removed: [], skipped: ['unsafe_or_system_tmpdir_guard'] };
   }
@@ -496,7 +689,10 @@ export function cleanupStaleManagedTempDirs({
     return { scanned: 0, removed: [], skipped: ['not_a_real_directory'] };
   }
 
-  const thresholdMs = Number.isFinite(Number(maxAgeMs)) ? Math.max(0, Number(maxAgeMs)) : 24 * 60 * 60 * 1000;
+  const thresholdMs =
+    typeof maxAgeMs === 'number' && Number.isFinite(maxAgeMs)
+      ? Math.max(0, maxAgeMs)
+      : DEFAULT_STALE_AGE_MS;
   const entries = readdirSync(targetRoot, { withFileTypes: true });
   let scanned = 0;
   const removed = [];
