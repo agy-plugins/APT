@@ -23,14 +23,18 @@ if defined _APT_WIN_BIN goto :run_selected
 call :try_env_rel NVM_SYMLINK "\node.exe" exe
 if defined _APT_WIN_BIN goto :run_selected
 
+call :try_env_rel ANTIGRAVITY_USER_DATA_DIR "\bin\agy-node.exe" exe
+if defined _APT_WIN_BIN goto :run_selected
 call :try_env_rel ANTIGRAVITY_USER_DATA_DIR "\bin\agy-node.cmd" cmd
+if defined _APT_WIN_BIN goto :run_selected
+call :try_env_rel APPDATA "\Antigravity\bin\agy-node.exe" exe
 if defined _APT_WIN_BIN goto :run_selected
 call :try_env_rel APPDATA "\Antigravity\bin\agy-node.cmd" cmd
 if defined _APT_WIN_BIN goto :run_selected
 
 for /f "delims=" %%N in ('where agy-node 2^>nul') do (
   set "_APT_CAND=%%N"
-  call :probe_cand cmd
+  call :probe_cand exe
   if defined _APT_WIN_BIN goto :run_selected
 )
 
@@ -66,27 +70,27 @@ if /i "%~1"=="Stop" (
 )
 exit /b 0
 
-:is_safe_var
-if not defined %~1 exit /b 1
-set %~1 | "%SystemRoot%\System32\findstr.exe" /r /i "^%~1=.*[&|<>^%%!]" >nul
-if not errorlevel 1 exit /b 1
-set %~1 | "%SystemRoot%\System32\findstr.exe" /r /i "^%~1=" | "%SystemRoot%\System32\find.exe" """" >nul
-if not errorlevel 1 exit /b 1
-exit /b 0
-
 :try_env_rel
-call :is_safe_var %~1
-if errorlevel 1 exit /b 1
-call set "_APT_CAND=%%%~1%%%~2"
+if not defined %~1 exit /b 1
+setlocal EnableDelayedExpansion
+set "_APT_ENV=!%~1!"
+set _APT_NOQ=!_APT_ENV:"=!
+if not "!_APT_NOQ!"=="!_APT_ENV!" (endlocal & exit /b 1)
+set "_APT_CAND=!_APT_ENV!%~2"
+endlocal & set "_APT_CAND=%_APT_CAND%"
 call :probe_cand %~3
 exit /b %errorlevel%
 
 :probe_cand
-call :is_safe_var _APT_CAND
-if errorlevel 1 exit /b 1
+if not defined _APT_CAND exit /b 1
+setlocal EnableDelayedExpansion
+set _APT_NOQ=!_APT_CAND:"=!
+if not "!_APT_NOQ!"=="!_APT_CAND!" (endlocal & exit /b 1)
+endlocal
 if not exist "%_APT_CAND%" exit /b 1
 set "_APT_CAND_EXT="
 for %%X in ("%_APT_CAND%") do set "_APT_CAND_EXT=%%~xX"
+if "%_APT_CAND_EXT%"=="" exit /b 1
 if "%~1"=="electron" (
   set "ELECTRON_RUN_AS_NODE=1"
   "%_APT_CAND%" -e "%NODE_PROBE%" <nul >nul 2>nul
@@ -110,6 +114,10 @@ if not errorlevel 1 (
 exit /b 1
 
 :probe_cmd_shim
+setlocal EnableDelayedExpansion
+set _APT_NOP=!_APT_CAND:%%=!
+if not "!_APT_NOP!"=="!_APT_CAND!" (endlocal & exit /b 1)
+endlocal
 call "%_APT_CAND%" -e "%NODE_PROBE%" <nul >nul 2>nul
 if not errorlevel 1 (
   set "_APT_WIN_BIN=%_APT_CAND%"

@@ -20,6 +20,8 @@ import {
   DB_FILENAME,
   openRawDatabase,
   openStoreDb,
+  runInWriteTransaction,
+  writeRegistrySnapshotToDb,
 } from '../lib/db.mjs';
 import {
   archiveExternalCodexSessionsInStore,
@@ -203,7 +205,7 @@ function buildRichLegacyFixture(stateDir, root) {
         requestedModel: 'openai/gpt-5.3-codex',
         resolvedModel: 'openai/gpt-5.3-codex',
         modelDisplayName: 'GPT-5.3 Codex - High',
-        modelSwitchBaselineGen: -1,
+        modelSwitchBaselineGenCount: -1,
         pendingModelSwitch: { targetModel: 'gpt-5.4', requestedAt: nowIso },
         lastSummary: '### 线程总结\nMigrated cleanly',
         completionSummary: 'Done',
@@ -315,14 +317,14 @@ function buildRichLegacyFixture(stateDir, root) {
     inFlightAutoDecisions: {
       'inflight-fresh': {
         pid: process.pid,
-        claimToken: 'tok-fresh',
+        token: 'tok-fresh',
         state: 'sending',
         claimedAt: new Date(Date.now() - 1000).toISOString(),
         updatedAt: new Date(Date.now() - 1000).toISOString(),
       },
       'inflight-expired': {
         pid: 999999,
-        claimToken: 'tok-old',
+        token: 'tok-old',
         state: 'sending',
         claimedAt: '2020-01-01T00:00:00.000Z',
         updatedAt: '2020-01-01T00:00:00.000Z',
@@ -338,9 +340,10 @@ function buildRichLegacyFixture(stateDir, root) {
         threads: {
           'thr-alpha-1': {
             state: 'stalled',
-            firstDetectedAt: '2026-12-01T09:50:00.000Z',
-            lastActivityAt: '2026-12-01T09:49:00.000Z',
-            lastStallReason: 'silent_process',
+            stalled: true,
+            stalledSinceAt: '2026-12-01T09:50:00.000Z',
+            lastProgressAt: '2026-12-01T09:49:00.000Z',
+            stallReason: 'silent_process',
             pendingDelivery: true,
             deliveryState: 'pending',
             snoozedUntil: '',
@@ -436,7 +439,7 @@ test('7-step atomic lossless migration converts rich registry.json + external-co
 
   const expThr1 = exported.registry.threads['thr-alpha-1'];
   assert.equal(expThr1.title, registry.threads['thr-alpha-1'].title);
-  assert.equal(expThr1.modelSwitchBaselineGen, -1);
+  assert.equal(expThr1.modelSwitchBaselineGenCount, -1);
   assert.deepEqual(expThr1.pendingModelSwitch, registry.threads['thr-alpha-1'].pendingModelSwitch);
   assert.deepEqual(expThr1.git, registry.threads['thr-alpha-1'].git);
   assert.deepEqual(expThr1.codex, registry.threads['thr-alpha-1'].codex);
@@ -452,9 +455,40 @@ test('7-step atomic lossless migration converts rich registry.json + external-co
   assert.deepEqual(exported.registry.decisions['dec-011'], registry.decisions['dec-011']);
   assert.deepEqual(exported.registry.decisions['dec-012'], registry.decisions['dec-012']);
   assert.deepEqual(exported.registry.dismissedAutoDecisions, registry.dismissedAutoDecisions);
-  assert.equal(exported.registry.watchdogState[scopeKeyA].threads['thr-alpha-1'].pendingDelivery, true);
-  assert.ok('inflight-fresh' in exported.registry.inFlightAutoDecisions);
+  const expWdThr = exported.registry.watchdogState[scopeKeyA].threads['thr-alpha-1'];
+  assert.equal(expWdThr.stalled, true);
+  assert.equal(expWdThr.stalledSinceAt, '2026-12-01T09:50:00.000Z');
+  assert.equal(expWdThr.lastProgressAt, '2026-12-01T09:49:00.000Z');
+  assert.equal(expWdThr.stallReason, 'silent_process');
+  assert.equal(expWdThr.pendingDelivery, true);
+  assert.equal(exported.registry.inFlightAutoDecisions['inflight-fresh']?.token, 'tok-fresh');
   assert.equal('inflight-expired' in exported.registry.inFlightAutoDecisions, false);
+
+  // Verify underlying SQLite relational columns directly match production schema fields
+  const verifySqlDb = openRawDatabase(join(stateDir, DB_FILENAME), { readonly: true });
+  try {
+    const thrSql = verifySqlDb
+      .prepare('SELECT model_switch_baseline_gen FROM threads WHERE thread_id = ?')
+      .get('thr-alpha-1');
+    assert.equal(Number(thrSql.model_switch_baseline_gen), -1);
+
+    const lockSql = verifySqlDb
+      .prepare("SELECT claim_token, state FROM in_flight_locks WHERE lock_kind = 'auto_decision' AND lock_key = ?")
+      .get('inflight-fresh');
+    assert.equal(lockSql.claim_token, 'tok-fresh');
+    assert.equal(lockSql.state, 'sending');
+
+    const wdSql = verifySqlDb
+      .prepare('SELECT state, stalled, stalled_since_at, last_progress_at, stall_reason FROM watchdog_threads WHERE scope_key = ? AND thread_id = ?')
+      .get(scopeKeyA, 'thr-alpha-1');
+    assert.equal(wdSql.state, 'stalled');
+    assert.equal(Number(wdSql.stalled), 1);
+    assert.equal(wdSql.stalled_since_at, '2026-12-01T09:50:00.000Z');
+    assert.equal(wdSql.last_progress_at, '2026-12-01T09:49:00.000Z');
+    assert.equal(wdSql.stall_reason, 'silent_process');
+  } finally {
+    verifySqlDb.close();
+  }
   assert.deepEqual(
     JSON.parse(JSON.stringify(exported.externalCodexArchives.scopes[archiveScopeA])),
     archives.scopes[archiveScopeA],
@@ -611,7 +645,7 @@ test('SQLite migration fails safe on corrupt registry.json (refuses overwrite), 
     fileSymOk = false;
   }
   if (fileSymOk) {
-    assert.throws(() => ensureSqliteMigrated(regSymDir), /Unsafe legacy state file/);
+    assert.throws(() => ensureSqliteMigrated(regSymDir), /Unsafe registry\.json: symbolic link/);
     assert.equal(existsSync(join(regSymDir, DB_FILENAME)), false);
   }
 
@@ -619,4 +653,126 @@ test('SQLite migration fails safe on corrupt registry.json (refuses overwrite), 
   const checkDb = openRawDatabase(join(envB.stateDir, DB_FILENAME), { readonly: true });
   assert.ok(statSync(join(envB.stateDir, DB_FILENAME)).size > 0);
   checkDb.close();
+});
+
+test('P0-1 crash recovery: repairs 0-byte apt.db + corrupt target sidecars from legacy JSON, and finalizes post-cutover leftovers without overwriting newer apt.db writes', (t) => {
+  // Scenario A: 0-byte uninitialized apt.db + bogus target-side -wal/-shm/-journal + full registry.json
+  const envZero = makeIsolatedEnv(t, 'pt-sqlite-p0-zero-');
+  const zeroDbPath = join(envZero.stateDir, DB_FILENAME);
+  writeFileSync(zeroDbPath, '', 'utf8');
+  writeFileSync(`${zeroDbPath}-wal`, 'CORRUPT_WAL_BYTES_MUST_BE_CLEARED', 'utf8');
+  writeFileSync(`${zeroDbPath}-shm`, 'CORRUPT_SHM_BYTES_MUST_BE_CLEARED', 'utf8');
+  writeFileSync(`${zeroDbPath}-journal`, 'CORRUPT_JOURNAL_BYTES_MUST_BE_CLEARED', 'utf8');
+
+  const zeroLegacy = {
+    version: 1,
+    seq: 33,
+    coordinators: {},
+    threads: {
+      'thr-zero-recover': {
+        threadId: 'thr-zero-recover',
+        workspaceKey: '/repo-zero',
+        coordinatorId: 'coord-zero',
+        title: 'Recovered from 0-byte DB crash',
+        archived: false,
+      },
+    },
+    decisions: {},
+  };
+  writeFileSync(join(envZero.stateDir, 'registry.json'), JSON.stringify(zeroLegacy, null, 2), 'utf8');
+
+  // openStoreDb / loadRegistry MUST NOT initialize an empty DB over registry.json!
+  const recoveredZero = loadRegistry({ bypassCache: true });
+  assert.equal(recoveredZero.seq, 33);
+  assert.equal(recoveredZero.threads['thr-zero-recover']?.title, 'Recovered from 0-byte DB crash');
+  assert.equal(existsSync(join(envZero.stateDir, 'registry.json')), false);
+  assert.equal(existsSync(join(envZero.stateDir, `registry.json${LEGACY_PRE_SQLITE_BAK_SUFFIX}`)), true);
+  assert.ok(readSqliteMigrationMarker(envZero.stateDir));
+
+  const verifyZeroDb = openRawDatabase(zeroDbPath, { readonly: true });
+  try {
+    assert.equal(verifyZeroDb.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok');
+  } finally {
+    verifyZeroDb.close();
+  }
+
+  // Scenario B: Cross-step crash AFTER cutover rename (ready apt.db already holds newer writes,
+  // while leftover registry.json, external-codex-archives.json, registry.json.lock exist & .sqlite-migrated.json is missing)
+  const envPartial = makeIsolatedEnv(t, 'pt-sqlite-p0-postcutover-');
+  const partialDbPath = join(envPartial.stateDir, DB_FILENAME);
+  const seedReadyDb = openRawDatabase(partialDbPath);
+  try {
+    runInWriteTransaction(seedReadyDb, (txDb) => {
+      writeRegistrySnapshotToDb(txDb, {
+        version: 1,
+        seq: 120,
+        coordinators: {},
+        threads: {
+          'thr-post-cutover': {
+            threadId: 'thr-post-cutover',
+            workspaceKey: '/repo-partial',
+            coordinatorId: 'coord-partial',
+            title: 'New write written AFTER DB cutover',
+            archived: false,
+          },
+        },
+        decisions: {},
+      });
+      txDb
+        .prepare(
+          'INSERT OR REPLACE INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)',
+        )
+        .run(CURRENT_SCHEMA_VERSION, new Date().toISOString(), 'Ready post-cutover DB');
+    });
+  } finally {
+    seedReadyDb.close();
+  }
+
+  // Plant leftover legacy files & lock (lower stale seq=10 must NEVER overwrite newer apt.db seq=120!)
+  writeFileSync(
+    join(envPartial.stateDir, 'registry.json'),
+    JSON.stringify({
+      version: 1,
+      seq: 10,
+      coordinators: {},
+      threads: {
+        'thr-stale-json': {
+          threadId: 'thr-stale-json',
+          workspaceKey: '/repo-partial',
+          coordinatorId: 'coord-partial',
+          title: 'Stale JSON must not overwrite apt.db',
+          archived: false,
+        },
+      },
+      decisions: {},
+    }),
+    'utf8',
+  );
+  writeFileSync(
+    join(envPartial.stateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME),
+    JSON.stringify({ version: 1, scopes: {} }),
+    'utf8',
+  );
+  writeFileSync(join(envPartial.stateDir, 'registry.json.lock'), 'leftover-lock', 'utf8');
+
+  // Invoke openStoreDb() -> delegates to finalizePostCutoverMigration()
+  openStoreDb(envPartial.stateDir);
+  const afterFinalize = loadRegistry({ bypassCache: true });
+  assert.equal(afterFinalize.seq, 120, 'Post-cutover finalization MUST preserve newer apt.db data');
+  assert.equal(afterFinalize.threads['thr-post-cutover']?.title, 'New write written AFTER DB cutover');
+  assert.equal('thr-stale-json' in afterFinalize.threads, false);
+
+  // Leftover JSONs safely moved to *.pre-sqlite.bak, lock cleaned, marker written
+  assert.equal(existsSync(join(envPartial.stateDir, 'registry.json')), false);
+  assert.equal(existsSync(join(envPartial.stateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME)), false);
+  assert.equal(existsSync(join(envPartial.stateDir, 'registry.json.lock')), false);
+  assert.equal(existsSync(join(envPartial.stateDir, `registry.json${LEGACY_PRE_SQLITE_BAK_SUFFIX}`)), true);
+  assert.equal(
+    existsSync(join(envPartial.stateDir, `${EXTERNAL_CODEX_ARCHIVES_FILENAME}${LEGACY_PRE_SQLITE_BAK_SUFFIX}`)),
+    true,
+  );
+  const finalizedMarker = readSqliteMigrationMarker(envPartial.stateDir);
+  assert.ok(finalizedMarker);
+  assert.equal(finalizedMarker.finalizedPostCutover, true);
+  assert.equal(finalizedMarker.counts.threads, 1);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -16,6 +16,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   DB_FILENAME,
   getActiveStoreDbInfo,
+  getDbCacheStamp,
   getDbPerfStats,
   MIN_NODE_VERSION,
   openRawDatabase,
@@ -28,8 +29,12 @@ import {
   WAL_PASSIVE_WRITE_INTERVAL,
   writeRegistrySnapshotToDb,
 } from '../lib/db.mjs';
+import {
+  archiveExternalCodexSessionsInStore,
+  readExternalCodexArchives,
+} from '../lib/engines/codex-external-archives.mjs';
 import { getStateDir } from '../lib/ls-client.mjs';
-import { loadRegistry } from '../lib/store.mjs';
+import { loadRegistry, saveRegistry } from '../lib/store.mjs';
 
 const execFileAsync = promisify(execFile);
 const WORKTREE_ROOT = join(import.meta.dirname, '..');
@@ -576,7 +581,8 @@ test('run-hook wrappers probe Node >= 22.13 + node:sqlite without draining stdin
   assert.equal(shSrc.includes('\u00b7'), false);
   assert.match(cmdSrc, /node:sqlite/);
   assert.match(cmdSrc, /<nul >nul 2>nul/);
-  assert.match(cmdSrc, /:is_safe_var/);
+  assert.match(cmdSrc, /:try_env_rel/);
+  assert.equal(cmdSrc.includes('findstr.exe'), false, 'run-hook.cmd must avoid spawning findstr pipelines');
   assert.match(shSrc, /node:sqlite/);
   assert.match(shSrc, /<\/dev\/null >\/dev\/null 2>&1/);
 
@@ -607,6 +613,61 @@ test('run-hook wrappers probe Node >= 22.13 + node:sqlite without draining stdin
     assert.equal(runOut.code, 0, runOut.stderr);
     assert.equal(runOut.stdout.trim(), '{}');
     assert.equal(existsSync(pwnFile), false, 'Metacharacters in env-derived dirs MUST NOT execute');
+
+    // Legitimate Windows directory containing &, !, ^, spaces, and parentheses + agy-node.exe via where agy-node & env
+    const trickyUserData = join(root, 'user&amp!bang^car (x86)');
+    const trickyBin = join(trickyUserData, 'bin');
+    mkdirSync(trickyBin, { recursive: true });
+    copyFileSync(process.execPath, join(trickyBin, 'agy-node.exe'));
+
+    const trickyEnvViaVar = buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        PATH: `${fakeBin};${process.env.SystemRoot || 'C:\\Windows'}\\System32`,
+        PATHEXT: '.CMD;.EXE;.BAT',
+        ProgramFiles: join(root, 'empty-pf'),
+        'ProgramFiles(x86)': join(root, 'empty-pf86'),
+        LOCALAPPDATA: join(root, 'empty-local'),
+        APPDATA: join(root, 'empty-appdata'),
+        NVM_SYMLINK: join(root, 'empty-nvm'),
+        ANTIGRAVITY_USER_DATA_DIR: trickyUserData,
+      },
+      { tempRoot: root },
+    );
+    const trickyVarOut = await runWithStdin(
+      'cmd.exe',
+      ['/d', '/c', join(WORKTREE_ROOT, 'scripts', 'run-hook.cmd'), 'PreInvocation'],
+      trickyEnvViaVar,
+      JSON.stringify({ conversationId: 'conv-tricky-env', prompt: 'hello &' }),
+    );
+    assert.equal(trickyVarOut.code, 0, trickyVarOut.stderr);
+    assert.equal(trickyVarOut.stdout.trim(), '{}');
+
+    // Same agy-node.exe discovered through `where agy-node` (validates probe_cand exe compatibility)
+    const trickyWhereEnv = buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        PATH: `${fakeBin};${trickyBin};${process.env.SystemRoot || 'C:\\Windows'}\\System32`,
+        PATHEXT: '.EXE;.CMD;.BAT',
+        ProgramFiles: join(root, 'empty-pf'),
+        'ProgramFiles(x86)': join(root, 'empty-pf86'),
+        LOCALAPPDATA: join(root, 'empty-local'),
+        APPDATA: join(root, 'empty-appdata'),
+        NVM_SYMLINK: join(root, 'empty-nvm'),
+        ANTIGRAVITY_USER_DATA_DIR: join(root, 'empty-agy'),
+      },
+      { tempRoot: root },
+    );
+    const trickyWhereOut = await runWithStdin(
+      'cmd.exe',
+      ['/d', '/c', join(WORKTREE_ROOT, 'scripts', 'run-hook.cmd'), 'PreInvocation'],
+      trickyWhereEnv,
+      JSON.stringify({ conversationId: 'conv-tricky-where', prompt: 'hello ^' }),
+    );
+    assert.equal(trickyWhereOut.code, 0, trickyWhereOut.stderr);
+    assert.equal(trickyWhereOut.stdout.trim(), '{}');
 
     // Fallback to agy-node.cmd when no valid node.exe exists on PATH or fixed dirs (also verifies stdin preserved)
     const mockAgyAppData = join(root, 'mock-agy-appdata');
@@ -681,4 +742,94 @@ test('run-hook wrappers probe Node >= 22.13 + node:sqlite without draining stdin
 
   // Silence unused LS_CLIENT_URL import warning
   assert.ok(LS_CLIENT_URL.includes('ls-client.mjs'));
+});
+
+test('P2 review fixes: released inFlightAutoDecisions preserves empty claimedAt, openRawDatabase gets nonzero oe epoch, codex-external-archives blocks host dir early, and PASSIVE shutdown never hangs on concurrent lock', (t) => {
+  const { stateDir } = makeIsolatedEnv(t, 'pt-sqlite-p2-fixes-');
+
+  // [P2-1a] Released auto-decision tombstone retains claimedAt === '' cleanly across SQLite WAL round-trip
+  const relUpdatedAt = new Date().toISOString();
+  saveRegistry({
+    version: 1,
+    coordinators: {},
+    threads: {},
+    decisions: {},
+    inFlightAutoDecisions: {
+      'dec-rel-1': {
+        state: 'released',
+        token: 'tok-rel-1',
+        claimedAt: '',
+        updatedAt: relUpdatedAt,
+      },
+    },
+  });
+  const loadedReg = loadRegistry({ bypassCache: true });
+  assert.deepEqual(loadedReg.inFlightAutoDecisions['dec-rel-1'], {
+    state: 'released',
+    token: 'tok-rel-1',
+    claimedAt: '',
+    updatedAt: relUpdatedAt,
+  });
+
+  const dbPath = join(stateDir, DB_FILENAME);
+  const verifyRaw = openRawDatabase(dbPath, { readonly: true });
+  try {
+    const lockRow = verifyRaw
+      .prepare("SELECT claim_token, state, claimed_at FROM in_flight_locks WHERE lock_kind = 'auto_decision' AND lock_key = 'dec-rel-1'")
+      .get();
+    assert.equal(lockRow.claim_token, 'tok-rel-1');
+    assert.equal(lockRow.state, 'released');
+    assert.equal(lockRow.claimed_at, '');
+  } finally {
+    verifyRaw.close();
+  }
+
+  // [P2-1b] Distinct openRawDatabase instances get distinct positive oe epochs in getDbCacheStamp
+  const rawConnA = openRawDatabase(dbPath, { readonly: true });
+  const rawConnB = openRawDatabase(dbPath, { readonly: true });
+  try {
+    const stampA = getDbCacheStamp(rawConnA, stateDir);
+    const stampB = getDbCacheStamp(rawConnB, stateDir);
+    assert.notEqual(stampA, stampB);
+    assert.doesNotMatch(stampA, /\|oe:0$/);
+    assert.doesNotMatch(stampB, /\|oe:0$/);
+  } finally {
+    rawConnA.close();
+    rawConnB.close();
+  }
+
+  // [P2-2] codex-external-archives blocks default host state dir BEFORE mkdirSync/file access
+  const realHostApt = join(homedir(), '.gemini', 'antigravity', 'apt');
+  assert.throws(
+    () => readExternalCodexArchives({ stateDir: realHostApt }),
+    (err) => err?.code === 'FORBIDDEN_HOST_STATE_DIR_IN_TEST',
+  );
+  assert.throws(
+    () =>
+      archiveExternalCodexSessionsInStore({
+        scopeKey: '/repo-sec',
+        stateDir: realHostApt,
+        entries: [{ sessionId: '019a0000-5555-7000-8000-000000000501', cwd: '/repo-sec' }],
+      }),
+    (err) => err?.code === 'FORBIDDEN_HOST_STATE_DIR_IN_TEST',
+  );
+
+  // [P2-3] Non-blocking PASSIVE + 50ms busy_timeout close never waits 5000ms while another writer holds BEGIN IMMEDIATE
+  const lockerDb = openRawDatabase(dbPath);
+  try {
+    lockerDb.exec('BEGIN IMMEDIATE;');
+    openStoreDb(stateDir);
+    const tStart = Date.now();
+    const closed = closeStoreDb(stateDir, { checkpoint: 'PASSIVE', busyTimeoutMs: 50 });
+    const elapsedMs = Date.now() - tStart;
+    assert.equal(closed, true);
+    assert.ok(elapsedMs < 1000, `Expected non-blocking PASSIVE close < 1000ms, got ${elapsedMs}ms`);
+  } finally {
+    try {
+      lockerDb.exec('ROLLBACK;');
+    } catch {
+      // Ignore rollback errors
+    }
+    lockerDb.close();
+  }
 });
