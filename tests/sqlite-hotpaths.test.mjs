@@ -1,26 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import {
+  allocateAndCreateTaskWithLinksInDb,
+  allocateAndInsertThreadInDb,
   claimCompletionSyncLocksInDb,
   claimWatchdogDeliveryInDb,
   countArchivedThreadsByScope,
+  DB_FILENAME,
   deleteExternalCodexArchivesInDb,
+  openRawDatabase,
   openStoreDb,
   queryActiveThreadsByScope,
+  queryArchivedTasksCountByScope,
   queryArchivedThreadsPage,
   queryCompletionSyncLocksByThread,
   queryCoordinatorByScope,
+  queryDismissedAutoDecisionsByScope,
   queryExternalArchivesByScope,
+  queryTaskByRefInScope,
+  queryTasksByScope,
   queryThreadById,
   resetDbPerfStats,
   rollbackWatchdogDeliveryInDb,
+  runInWriteTransaction,
   updateThreadFieldsOptimistic,
   upsertCoordinator,
   upsertExternalCodexArchivesInDb,
+  upsertTaskInDb,
   upsertWatchdogScopeInDb,
   upsertWatchdogThreadInDb,
   writeRegistrySnapshotToDb,
@@ -31,6 +42,7 @@ import {
 } from '../lib/engines/codex-external-archives.mjs';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
+  archiveThread,
   assertNotRetiredCoordinator,
   buildCachedStateSnapshot,
   getStorePerfCounters,
@@ -39,12 +51,15 @@ import {
   markThreadRead,
   normalizeKey,
   resetStorePerfCaches,
+  saveSettingsWithFastResponse,
+  sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
 } from '../lib/store.mjs';
 import {
   consumePendingWatchdogAlertsForPreInvocation,
   patrolProjectScope,
+  snoozeWatchdogThread,
 } from '../lib/watchdog.mjs';
 
 const WORKTREE_ROOT = resolve(import.meta.dirname, '..');
@@ -855,6 +870,441 @@ test('SQLite Stage 2 invariants: #5 Rebind/retired, #20 Cancel/Kill watermarks, 
           { scopeKey: seeded.keyB, sessionIdLower: 'sess-beta' },
         ]);
         assert.deepEqual(queryExternalArchivesByScope(openStoreDb(), seeded.keyB), []);
+      },
+    );
+  } finally {
+    removeTestTempDir(env.root);
+  }
+});
+
+test('Review fixes [P1-1] & [P2-2]: snoozeWatchdogThread persists dismissed_auto_decisions and SQL fast-paths filter retired coordinators and worker sessions', async () => {
+  const env = makeHotpathEnv('pt-hp-wd-review-');
+  try {
+    await withEnv(
+      { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
+      async () => {
+        const seeded = seedProductionScaleDb(env);
+        resetDbPerfStats();
+        resetStorePerfCaches();
+
+        // [P1-1] snoozeWatchdogThread passes autoKey + entry to upsertDismissedAutoDecisionInDb
+        const snoozeRes = await snoozeWatchdogThread({
+          threadId: 'thr-001',
+          workspaceKey: seeded.keyA,
+          workspacePath: env.repoA,
+          coordinatorId: 'conv-coord-alpha',
+          minutes: 15,
+          deps: { now: () => Date.parse('2026-12-01T01:00:00.000Z') },
+        });
+        assert.equal(snoozeRes.ok, true);
+        assert.equal(snoozeRes.threadId, 'thr-001');
+        assert.equal(snoozeRes.minutes, 15);
+
+        const dismissed = queryDismissedAutoDecisionsByScope(openStoreDb(), seeded.keyA);
+        const expectedAutoKey = 'thr-001:watchdog_stalled';
+        assert.ok(dismissed[expectedAutoKey], 'snoozeWatchdogThread must persist row into dismissed_auto_decisions');
+        assert.equal(dismissed[expectedAutoKey].key, expectedAutoKey);
+        assert.equal(dismissed[expectedAutoKey].threadId, 'thr-001');
+        assert.equal(dismissed[expectedAutoKey].autoKind, 'watchdog_stalled');
+        assert.equal(dismissed[expectedAutoKey].resolution, 'snooze');
+
+        // [P2-2] Watchdog SQL fast-paths reject retired coordinators & worker sessions before LS RPC
+        const lsCalls = [];
+        const wdDeps = {
+          getCoordinatorTrajectory: () => {
+            lsCalls.push('getCoordinatorTrajectory');
+            return null;
+          },
+          getAllTrajectories: () => {
+            lsCalls.push('getAllTrajectories');
+            return {};
+          },
+          sendToCoordinator: () => {
+            lsCalls.push('sendToCoordinator');
+            return { ok: true };
+          },
+          loadSettings: () => ({ watchdog: { enabled: true } }),
+        };
+
+        const origCoord = queryCoordinatorByScope(openStoreDb(), seeded.keyA);
+        assert.ok(origCoord);
+
+        // Case A: Coordinator listed in retiredCoordinatorIds on coordinator record
+        upsertCoordinator(openStoreDb(), seeded.keyA, {
+          ...origCoord,
+          conversationId: 'conv-retired-old',
+          retiredCoordinatorIds: ['conv-retired-old'],
+        });
+        const patrolRetired = await patrolProjectScope(seeded.keyA, { manual: true, deps: wdDeps });
+        assert.equal(patrolRetired.ok, true);
+        assert.equal(patrolRetired.skipped, true);
+        assert.equal(patrolRetired.reason, 'no_coordinator');
+        assert.equal(lsCalls.length, 0);
+
+        // Pre-invocation SQL fast-path (resolveLiveCoordSqlOrLegacy) also skips retired coordinator cleanly
+        const preRetired = await consumePendingWatchdogAlertsForPreInvocation({
+          workspacePath: env.repoA,
+          conversationId: 'conv-retired-old',
+        });
+        assert.equal(preRetired, '');
+
+        // Case B: Coordinator conversationId belongs to a worker thread
+        upsertCoordinator(openStoreDb(), seeded.keyA, {
+          ...origCoord,
+          conversationId: 'conv-scale-001',
+        });
+        const patrolWorker = await patrolProjectScope(seeded.keyA, { manual: true, deps: wdDeps });
+        assert.equal(patrolWorker.ok, true);
+        assert.equal(patrolWorker.skipped, true);
+        assert.equal(patrolWorker.reason, 'no_coordinator');
+        assert.equal(lsCalls.length, 0);
+
+        const preWorker = await consumePendingWatchdogAlertsForPreInvocation({
+          workspacePath: env.repoA,
+          conversationId: 'conv-scale-001',
+        });
+        assert.equal(preWorker, '');
+      },
+    );
+  } finally {
+    removeTestTempDir(env.root);
+  }
+});
+
+test('Review fix [P1-2]: Win32 resolveScopeKeyVariants same-tx cache coherence, raw connection epoch sync, and all-archived mixed-case watermark protection', async () => {
+  const env = makeHotpathEnv('pt-hp-scope-variants-');
+  try {
+    await withEnv(
+      { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
+      async () => {
+        const db = openStoreDb();
+        const nowIso = '2026-12-01T02:00:00.000Z';
+
+        // Raw database connection write must invalidate openStoreDb() cache stamp on any platform
+        const rawCheckScope = normalizeKey(env.repoA);
+        assert.equal(queryCoordinatorByScope(db, rawCheckScope), null);
+        const dbFilePath = join(env.stateDir, DB_FILENAME);
+        const rawConn = openRawDatabase(dbFilePath);
+        try {
+          runInWriteTransaction(rawConn, (txRaw) => {
+            upsertCoordinator(txRaw, rawCheckScope, {
+              key: rawCheckScope,
+              conversationId: 'conv-raw-check',
+              projectId: 'proj-raw-check',
+              workspacePath: env.repoA,
+              repoRoot: env.repoA,
+              title: '[Coordinator] Raw Check',
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            });
+          });
+        } finally {
+          rawConn.close();
+        }
+        assert.equal(queryCoordinatorByScope(db, rawCheckScope)?.conversationId, 'conv-raw-check');
+
+        if (process.platform === 'win32') {
+          // 1. Same-transaction lowercase read -> mixed-case write -> same-tx lowercase read before COMMIT
+          const mixedTxScope = 'C:\\Users\\Mixed\\SameTxRepo';
+          const lowerTxScope = 'c:\\users\\mixed\\sametxrepo';
+          runInWriteTransaction(db, (txDb) => {
+            assert.equal(queryCoordinatorByScope(txDb, lowerTxScope), null);
+            assert.deepEqual(queryTasksByScope(txDb, lowerTxScope, { includeArchived: true }), []);
+
+            upsertCoordinator(txDb, mixedTxScope, {
+              key: mixedTxScope,
+              conversationId: 'conv-mixed-tx',
+              projectId: 'proj-mixed-tx',
+              workspacePath: mixedTxScope,
+              repoRoot: mixedTxScope,
+              title: '[Coordinator] Mixed Tx',
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            });
+            upsertTaskInDb(txDb, 'tsk-mixed-001', {
+              taskKey: 'tsk-mixed-001',
+              id: 'tsk-001',
+              localId: 'tsk-001',
+              projectSeq: 1,
+              workspaceKey: mixedTxScope,
+              projectId: 'proj-mixed-tx',
+              coordinatorId: 'conv-mixed-tx',
+              title: 'Mixed case tx task',
+              status: 'active',
+              threadIds: [],
+              threadLinks: {},
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              statusUpdatedAt: nowIso,
+            });
+
+            // Must observe mixed-case rows inside the same open write tx under lowercase key
+            assert.equal(queryCoordinatorByScope(txDb, lowerTxScope)?.conversationId, 'conv-mixed-tx');
+            const txTasks = queryTasksByScope(txDb, lowerTxScope, { includeArchived: true });
+            assert.equal(txTasks.length, 1);
+            assert.equal(txTasks[0].taskKey, 'tsk-mixed-001');
+          });
+
+          // Raw connection mixed-case write visible from cached store connection
+          const mixedRawScope = 'D:\\Work\\RawMixedRepo';
+          const lowerRawScope = 'd:\\work\\rawmixedrepo';
+          assert.equal(queryCoordinatorByScope(db, lowerRawScope), null);
+          const rawDb2 = openRawDatabase(dbFilePath);
+          try {
+            runInWriteTransaction(rawDb2, (txRaw) => {
+              upsertCoordinator(txRaw, mixedRawScope, {
+                key: mixedRawScope,
+                conversationId: 'conv-raw-mixed',
+                projectId: 'proj-raw-mixed',
+                workspacePath: mixedRawScope,
+                repoRoot: mixedRawScope,
+                title: '[Coordinator] Raw Mixed',
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              });
+            });
+          } finally {
+            rawDb2.close();
+          }
+          assert.equal(queryCoordinatorByScope(db, lowerRawScope)?.conversationId, 'conv-raw-mixed');
+
+          // 2. All-archived mixed-case historical scope (no active rows, no coordinator) + sequence watermarks
+          const histMixedThreadScope = 'C:\\Users\\Mixed\\ArchiveOnlyRepo';
+          const histMixedTaskScope = 'c:\\Users\\MiXeD\\ArchiveOnlyRepo';
+          const histUpperSeqScope = 'C:\\USERS\\MIXED\\ARCHIVEONLYREPO';
+          const histLowerScope = 'c:\\users\\mixed\\archiveonlyrepo';
+          runInWriteTransaction(db, (txDb) => {
+            txDb
+              .prepare(
+                `INSERT INTO threads (
+                  thread_id, project_seq, local_id, conversation_id, coordinator_id,
+                  workspace_key, workspace_path, repo_root, project_id, title,
+                  archived, archived_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+              )
+              .run(
+                'thr-hist-old-42',
+                42,
+                'thr-042',
+                'conv-hist-old-42',
+                'conv-hist-coord',
+                histMixedThreadScope,
+                histMixedThreadScope,
+                histMixedThreadScope,
+                'proj-hist',
+                'Historical archived thread',
+                nowIso,
+                nowIso,
+                nowIso,
+              );
+            upsertTaskInDb(txDb, 'tsk-hist-old-05', {
+              taskKey: 'tsk-hist-old-05',
+              id: 'tsk-005',
+              localId: 'tsk-005',
+              projectSeq: 5,
+              workspaceKey: histMixedTaskScope,
+              projectId: 'proj-hist',
+              coordinatorId: 'conv-hist-coord',
+              title: 'Historical archived task',
+              status: 'archived',
+              threadIds: ['thr-hist-old-42'],
+              threadLinks: { 'thr-hist-old-42': { state: 'linked', updatedAt: nowIso } },
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              statusUpdatedAt: nowIso,
+              archivedAt: nowIso,
+            });
+            txDb
+              .prepare("INSERT OR REPLACE INTO sequences (kind, scope_key, next_val, updated_at) VALUES ('project_thread', ?, 42, ?)")
+              .run(histUpperSeqScope, nowIso);
+            txDb
+              .prepare("INSERT OR REPLACE INTO sequences (kind, scope_key, next_val, updated_at) VALUES ('project_task', ?, 9, ?)")
+              .run(histUpperSeqScope, nowIso);
+          });
+
+          const histTasks = queryTasksByScope(db, histLowerScope, { includeArchived: true });
+          assert.equal(histTasks.length, 1);
+          assert.equal(histTasks[0].taskKey, 'tsk-hist-old-05');
+          assert.equal(queryArchivedTasksCountByScope(db, histLowerScope), 1);
+          assert.equal(
+            queryTaskByRefInScope(db, histLowerScope, 'tsk-005', { includeArchived: true })?.taskKey,
+            'tsk-hist-old-05',
+          );
+
+          const allocThr = allocateAndInsertThreadInDb(
+            db,
+            ({ projectSeq, localId }) => ({
+              threadId: `thr-hist-${projectSeq}`,
+              projectSeq,
+              localId,
+              conversationId: `conv-hist-${projectSeq}`,
+              coordinatorId: 'conv-hist-coord',
+              workspaceKey: histLowerScope,
+              workspacePath: histLowerScope,
+              repoRoot: histLowerScope,
+              title: 'Next hist thread',
+              archived: false,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            }),
+            { scopeKey: histLowerScope, nowIso },
+          );
+          assert.equal(allocThr.projectSeq, 43);
+          assert.equal(allocThr.localId, '#43');
+
+          const allocTsk = allocateAndCreateTaskWithLinksInDb(db, {
+            scopeKey: histLowerScope,
+            nowIso,
+            taskBuilderFn: ({ projectSeq, localId }) => ({
+              taskKey: `tsk-hist-${projectSeq}`,
+              id: localId,
+              localId,
+              projectSeq,
+              workspaceKey: histLowerScope,
+              coordinatorId: 'conv-hist-coord',
+              title: 'Next hist task',
+              status: 'active',
+              threadIds: [],
+              threadLinks: {},
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              statusUpdatedAt: nowIso,
+            }),
+          });
+          assert.equal(allocTsk.task.projectSeq, 10);
+          assert.equal(allocTsk.task.localId, 'tsk-010');
+        }
+      },
+    );
+  } finally {
+    removeTestTempDir(env.root);
+  }
+});
+
+test('Review fixes [P2-1] & [P2-3]: saveSettingsWithFastResponse & clearThreadWorktreeFields avoid full snapshots and archived_at stays consistent across archive/unarchive', async () => {
+  const env = makeHotpathEnv('pt-hp-p2-review-');
+  try {
+    await withEnv(
+      { ANTIGRAVITY_GEMINI_DIR: env.geminiDir, ANTIGRAVITY_APP_DATA_DIR: env.appDataDir },
+      async () => {
+        const seeded = seedProductionScaleDb(env);
+
+        // [P2-1] saveSettingsWithFastResponse runs with zero full-snapshot read/write
+        resetDbPerfStats();
+        resetStorePerfCaches();
+        const saveRes = await saveSettingsWithFastResponse(
+          { scope: 'global', watchdog: { patrolIntervalSec: 45 } },
+          { resolveScopeTimeoutMs: 50, catalogTimeoutMs: 50, effectiveTimeoutMs: 50 },
+        );
+        assert.equal(saveRes.ok, true);
+        let perf = getStorePerfCounters();
+        assert.equal(perf.dbFullSnapshotReads, 0, 'saveSettingsWithFastResponse must avoid full-snapshot reads');
+        assert.equal(perf.dbFullSnapshotWrites, 0, 'saveSettingsWithFastResponse must avoid full-snapshot writes');
+
+        // [P2-1] + [P2-3] archiveThread clears missing worktree fields via clearThreadWorktreeFields without full snapshot I/O and writes archived_at
+        updateThreadFieldsOptimistic(openStoreDb(), 'thr-005', {
+          worktreePath: join(env.root, 'missing-wt-005'),
+          worktreeBranch: 'thread/thr-005',
+        });
+        resetDbPerfStats();
+        resetStorePerfCaches();
+        const arch5 = await archiveThread('thr-005', {
+          workspacePath: env.repoA,
+          coordinatorId: 'conv-coord-alpha',
+          removeWorktree: true,
+          deleteBranch: false,
+        });
+        assert.equal(arch5.ok, true);
+        perf = getStorePerfCounters();
+        assert.equal(perf.dbFullSnapshotReads, 0, 'archiveThread + clearThreadWorktreeFields must avoid full-snapshot reads');
+        assert.equal(perf.dbFullSnapshotWrites, 0, 'archiveThread + clearThreadWorktreeFields must avoid full-snapshot writes');
+
+        const row5 = queryThreadById(openStoreDb(), 'thr-005');
+        assert.equal(row5.archived, true);
+        assert.ok(row5.archivedAt && !Number.isNaN(Date.parse(row5.archivedAt)));
+        assert.equal(row5.worktreePath, '');
+
+        // Archive thr-006 slightly later so archived_at strictly orders thr-006 first
+        await new Promise((r) => setTimeout(r, 25));
+        const arch6 = await archiveThread('thr-006', {
+          workspacePath: env.repoA,
+          coordinatorId: 'conv-coord-alpha',
+          removeWorktree: false,
+          deleteBranch: false,
+        });
+        assert.equal(arch6.ok, true);
+        const row6 = queryThreadById(openStoreDb(), 'thr-006');
+        assert.ok(row6.archivedAt && row6.archivedAt > row5.archivedAt);
+
+        const pageTop = queryArchivedThreadsPage(openStoreDb(), seeded.keyA, { offset: 0, limit: 3 });
+        assert.equal(pageTop[0].threadId, 'thr-006');
+        assert.equal(pageTop[1].threadId, 'thr-005');
+
+        // [P2-3] Restore thr-006 to active via sendThreadMessage follow-up -> clears archived_at
+        const lsServer = http.createServer((req, res) => {
+          let body = '';
+          req.on('data', (chunk) => {
+            body += chunk;
+          });
+          req.on('end', () => {
+            const payload = body ? JSON.parse(body) : {};
+            res.setHeader('Content-Type', 'application/json');
+            if (req.url === '/product.v1.ConversationService/GetConversation') {
+              const cid = String(payload.conversationId || '');
+              res.end(
+                JSON.stringify({
+                  conversation: {
+                    id: cid,
+                    state: {
+                      runState: 'RUN_STATE_IDLE',
+                      updateTime: '2026-12-01T00:30:00Z',
+                    },
+                    annotations: { archived: cid !== 'conv-scale-006' },
+                  },
+                }),
+              );
+              return;
+            }
+            if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+              res.end(JSON.stringify({}));
+              return;
+            }
+            if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata') {
+              res.end(JSON.stringify({ generatorMetadata: [] }));
+              return;
+            }
+            if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData') {
+              res.end(JSON.stringify({ clientModelConfigs: [] }));
+              return;
+            }
+            res.statusCode = 404;
+            res.end('{}');
+          });
+        });
+        await new Promise((resolveListen) => lsServer.listen(0, '127.0.0.1', resolveListen));
+        const prevLsAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
+        const prevCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+        try {
+          process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${lsServer.address().port}`;
+          process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-p2-review';
+          resetLsEndpointCache();
+          await sendThreadMessage({
+            threadId: 'thr-006',
+            message: 'Resume archived thread after inspection',
+            workspacePath: env.repoA,
+            coordinatorId: 'conv-coord-alpha',
+          });
+        } finally {
+          if (prevLsAddr === undefined) delete process.env.ANTIGRAVITY_LS_ADDRESS;
+          else process.env.ANTIGRAVITY_LS_ADDRESS = prevLsAddr;
+          if (prevCsrf === undefined) delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+          else process.env.ANTIGRAVITY_CSRF_TOKEN = prevCsrf;
+          resetLsEndpointCache();
+          await new Promise((resolveClose) => lsServer.close(resolveClose));
+        }
+        const restored6 = queryThreadById(openStoreDb(), 'thr-006');
+        assert.equal(restored6.archived, false);
+        assert.equal(restored6.archivedAt, '');
       },
     );
   } finally {
