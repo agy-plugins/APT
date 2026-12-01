@@ -21,6 +21,12 @@
 
 ---
 
+## Vídeo de Apresentação
+
+Assista à demonstração narrada de 52 segundos sobre o despacho pelo Coordinator, isolamento com Worktree e Decisões Pendentes.
+
+https://github.com/user-attachments/assets/a8952af0-701d-439c-94ca-8d07054f71a0
+
 ## Destaques
 
 | Recurso | O que você ganha |

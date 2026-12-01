@@ -21,6 +21,12 @@
 
 ---
 
+## 제품 소개 영상
+
+52초 음성 내레이션 데모 영상으로 Coordinator 작업 분배, Worktree 격리 병렬 개발 및 대기 중인 결정 처리 흐름을 확인해 보세요.
+
+https://github.com/user-attachments/assets/b22f0fee-a5d9-4268-a37c-f5f56aa09bb7
+
 ## 주요 기능
 
 | 기능 | 제공 가치 |

@@ -21,6 +21,12 @@
 
 ---
 
+## 产品宣传片
+
+观看 52 秒配音演示，快速了解总控任务派发、Worktree 隔离并行与待决策一键收口。
+
+https://github.com/user-attachments/assets/b691c168-ec53-41d0-af07-ba55aceb2612
+
 ## 核心亮点
 
 | 亮点 | 带来的体验 |

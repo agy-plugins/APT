@@ -21,6 +21,12 @@
 
 ---
 
+## 產品宣傳片
+
+觀看 52 秒配音演示，快速了解總控任務派發、Worktree 隔離平行開發與待決策一鍵收口。
+
+https://github.com/user-attachments/assets/191e9319-fda7-4a0d-8935-88c2effbdf5b
+
 ## 核心亮點
 
 | 亮點 | 帶來的體驗 |

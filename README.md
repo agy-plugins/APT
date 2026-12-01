@@ -21,6 +21,12 @@
 
 ---
 
+## 52-Second Overview Video
+
+Watch the 52-second narrated walkthrough covering Coordinator dispatch, Worktree isolation, and Pending Decisions.
+
+https://github.com/user-attachments/assets/e22c7292-4c80-4c88-9d09-d42ff9c0cae4
+
 ## Highlights
 
 | Feature | What You Get |

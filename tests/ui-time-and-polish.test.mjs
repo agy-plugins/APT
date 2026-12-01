@@ -984,3 +984,74 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF line endings`);
   }
 });
+
+test('all 10 localized READMEs embed unique standalone GitHub native promo video URLs', () => {
+  const readmeFiles = [
+    'README.md',
+    'README.zh-CN.md',
+    'README.zh-TW.md',
+    'README.ja.md',
+    'README.ko.md',
+    'README.pt.md',
+    'README.es.md',
+    'README.fr.md',
+    'README.it.md',
+    'README.ru.md',
+  ];
+  const standaloneAssetLineRe =
+    /^https:\/\/github\.com\/user-attachments\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+  const anyAssetRefRe = /user-attachments\/assets\//gi;
+  const seenUuids = new Map();
+
+  for (const readmeName of readmeFiles) {
+    const rawBuf = readFileSync(join(REPO_ROOT, readmeName));
+    assert.equal(
+      rawBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])),
+      false,
+      `${readmeName} must not have UTF-8 BOM`,
+    );
+    const text = rawBuf.toString('utf8').replace(/\r\n/g, '\n');
+    assert.equal(text.includes('\u00B7'), false, `${readmeName} must not contain U+00B7 middle dot`);
+
+    const allRefs = text.match(anyAssetRefRe) || [];
+    assert.equal(
+      allRefs.length,
+      1,
+      `${readmeName} must contain exactly 1 user-attachments video reference (got ${allRefs.length})`,
+    );
+
+    const lines = text.split('\n');
+    const standaloneIndices = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (standaloneAssetLineRe.test(lines[i])) {
+        standaloneIndices.push(i);
+      }
+    }
+    assert.equal(
+      standaloneIndices.length,
+      1,
+      `${readmeName} must place its bare GitHub promo video URL on a standalone line (no Markdown link or HTML wrapper)`,
+    );
+
+    const idx = standaloneIndices[0];
+    assert.equal(lines[idx - 1], '', `${readmeName} promo video URL must be preceded by a blank line`);
+    assert.equal(lines[idx + 1], '', `${readmeName} promo video URL must be followed by a blank line`);
+
+    const workflowImgIdx = lines.findIndex((l) => l.includes('./assets/workflow-'));
+    const detailsIdx = lines.findIndex((l) => l.trim().startsWith('<details>'));
+    assert.ok(
+      idx > 0 && idx < workflowImgIdx && idx < detailsIdx,
+      `${readmeName} promo video URL must appear before workflow diagram and <details>`,
+    );
+
+    const uuid = lines[idx].match(standaloneAssetLineRe)[1];
+    assert.equal(
+      seenUuids.has(uuid),
+      false,
+      `${readmeName} duplicates promo video UUID ${uuid} already used by ${seenUuids.get(uuid)}`,
+    );
+    seenUuids.set(uuid, readmeName);
+  }
+
+  assert.equal(seenUuids.size, readmeFiles.length, 'All 10 READMEs must use 10 distinct promo video UUIDs');
+});
