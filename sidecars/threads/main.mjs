@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
-import { assertNodeSqliteRuntime, checkpointStoreDb, closeStoreDb } from '../../lib/db.mjs';
+import { assertNodeSqliteRuntime, checkpointStoreDb, closeStoreDb, openStoreDb } from '../../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
 import { getAppDataDir, getCascadeModelCatalog, getStateDir, resolveLsEndpoint } from '../../lib/ls-client.mjs';
 import {
@@ -48,7 +48,6 @@ import {
   listExternalCodexSessions,
   listScopedSlashCommands,
   listTasksForScope,
-  loadRegistry,
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
@@ -1159,7 +1158,13 @@ registerDualApi('/api/settings', handleSettings);
 async function handleMigrationNoticeDismiss(data = {}) {
   try {
     const rawInputs = parseAndValidateRawScopeInputs(data, 'migration notice dismiss');
-    const reg = loadRegistry({ bypassCache: true });
+    const reg = {
+      __isDbScopeContext: true,
+      __db: openStoreDb(),
+      coordinators: {},
+      threads: {},
+      tasks: {},
+    };
     assertNotRetiredCoordinator(reg, {
       coordinatorId: rawInputs.rawCoordId,
       conversationId: rawInputs.rawConvId,

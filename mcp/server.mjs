@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertNodeSqliteRuntime, closeStoreDb } from '../lib/db.mjs';
+import { assertNodeSqliteRuntime, closeStoreDb, openStoreDb, queryTasksByKeys } from '../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../lib/install-guard.mjs';
 import { getStateDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
@@ -15,7 +15,6 @@ import {
   getThreadDisplayId,
   initCoordinator,
   listDecisions,
-  loadRegistry,
   manageTasks,
   resolveDecision,
   resolveFastKnownDecisionScopeSync,
@@ -779,7 +778,9 @@ async function handleToolCall(name, args = {}) {
       const threadTypeLabel = t.threadType || (t.worktreePath ? 'worktree' : 'readonly');
       const isCodex = t.engine === 'codex';
       const titlePart = isCodex ? `${t.title} (\`Codex CLI\`)` : `[${t.title}](conversation://${t.conversationId})`;
-      const linkedTask = t.taskId ? loadRegistry().tasks?.[t.taskId] || null : null;
+      const linkedTask = t.taskId
+        ? queryTasksByKeys(openStoreDb(), [t.taskId])[t.taskId] || null
+        : null;
       const linkedTaskLabel = linkedTask
         ? `${getTaskDisplayId(linkedTask) || t.taskLocalId || t.taskId} (${linkedTask.title})`
         : t.taskLocalId || t.taskId || '';
