@@ -360,7 +360,7 @@ process.on('SIGINT', shutdown);
   };
 }
 
-test('Issue #39 Stage 2 static contracts: API rev 21, 27 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 20', () => {
+test('Issue #39 Stage 2 static contracts: API rev 21, 27 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 21', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const appSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/app.js'), 'utf8');
   const tasksSrc = readFileSync(join(REPO_ROOT, 'lib/tasks.mjs'), 'utf8');
@@ -409,7 +409,8 @@ test('Issue #39 Stage 2 static contracts: API rev 21, 27 capabilities, POST-only
     assert.equal(txt.includes('\u00B7'), false, `${readmeName} must not contain U+00B7`);
     assert.equal(txt.includes('rev 18'), false, `${readmeName} must not have leftover rev 18`);
     assert.equal(txt.includes('rev 19'), false, `${readmeName} must not have leftover rev 19`);
-    assert.ok(txt.includes('rev 20'), `${readmeName} must document rev 20`);
+    assert.equal(txt.includes('rev 20'), false, `${readmeName} must not have leftover rev 20`);
+    assert.ok(txt.includes('rev 21'), `${readmeName} must document rev 21`);
   }
 });
 

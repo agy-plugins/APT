@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.1.1-38BDF8?style=flat-square" alt="Version v2.1.1" />
+    <img src="https://img.shields.io/badge/version-v2.2.0--rc.1-38BDF8?style=flat-square" alt="Version v2.2.0-rc.1" />
     <img src="https://img.shields.io/badge/dependencies-무의존%20(Node.js%20ESM)-34D399?style=flat-square" alt="무의존" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -26,11 +26,11 @@
 | 기능 | 제공 가치 |
 | --- | --- |
 | 🧭 **차분한 Coordinator** | 메인 창을 작업 범위 설정과 의사결정에 집중시키고, 병합된 깨끗한 Worktree 를 원클릭으로 일괄 보관합니다. |
-| 📋 **Coordinator 작업 목록 (`#39`)** | 프로젝트별 `tsk-NNN` 작업 아래 활성/보관 스레드를 묶어 그룹/평면 보드 보기와 지연 로딩을 제공합니다. |
+| 📋 **Coordinator 작업 목록 (`#39`)** | 프로젝트별 `tsk-NNN` 으로 활성/보관 스레드를 묶어 그룹/평면 보기, 지연 로딩, 작업+스레드 동시 보관 이중 버튼을 제공합니다. |
 | 🌿 **3-트랙 병렬 처리** | Worktree 코드 편집, 제로카피 읽기 전용 리서치, 교차 모델 리뷰를 실시간 실행 시간 추적 및 전용 기본값과 함께 병렬 실행합니다. |
 | 🤖 **Antigravity + Codex CLI** | Antigravity 또는 외부 **Codex CLI** 에서 모드별 기본값, 외부 세션 탐색 및 로컬 가역 소프트 아카이브(`#32`, `#36`)를 제공합니다. |
 | 📥 **대기 중인 결정 (Pending Decisions)** | 완료된 스레드가 자동으로 보고를 반환하며 빠른 버튼, 직접 지시 응답 및 로컬 동기 고속 조회(`#38`)로 즉시 처리할 수 있습니다. |
-| 👀 **인라인 미리보기 & 단계 (`#40`)** | 워커 전용 `update_steps` 진행률, `/skills` 자동완성, 스레드 목록 접기, 대용량 보관 분할 로드 및 초안 모델 전환을 지원합니다. |
+| 👀 **인라인 미리보기 & 단계 (`#40`)** | 워커 전용 `update_steps`, 깜빡임 없는 `/skills` 탐색, 폴링 중 스크롤 유지, 스레드 접기, 대용량 보관 분할 로드를 지원합니다. |
 | 🧠 **계층형 프로젝트 메모리** | 엄격한 프로젝트별 `thr-NNN` 격리, 슬림 인덱스, 온디맨드 토픽, 레거시 메모리의 원클릭 AI 분할을 제공합니다. |
 | 🔄 **마이그레이션, 가드 & 업데이터** | v1.x 무손실 업그레이드, 이중 설치 가드, 타임아웃 복구(`#38`), 프로세스 간 MCP 드리프트 및 재시작 지속 리로드 알림(`#41`), 1:1 영/중 Release Notes 를 지원합니다. |
 
@@ -91,11 +91,11 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 아키텍처 및 워크플로 메커니즘
 
 - **프로토콜 `v20`, 원자적 마이그레이션 & 이중 설치 가드(`#33`)**: `PreInvocation` / `PreToolUse` / `Stop` 훅으로 보호됩니다. `lib/migration.mjs` 는 스테이징 검증, 손상 시 롤백, `loadRegistry()` / `codex-events.mjs` 런타임 자가 복구와 함께 `project-threads` 상태를 `apt` 로 프로세스 간 원자적 무손실 마이그레이션합니다. `lib/install-guard.mjs` 는 `~/.gemini/config/plugins/` 를 스캔하여 클린 단일 설치, 무해한 `legacy_dir_inplace`, 충돌하는 `dual_install` 사본을 자동 삭제 없이 구분하며, 기존 Coordinator 에는 일회성 `apt_coordinator` 알림과 닫을 수 있는 보드 전환 카드(`POST /api/migration_notice_dismiss`)를 제공합니다.
-- **Coordinator 작업 목록 & 그룹화 보드(`#39`)**: 프로젝트 범위 `tsk-NNN` 작업 관리(`lib/tasks.mjs` 및 9번째 MCP 도구 `manage_tasks`)가 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 및 툼스톤 병합 안전성을 제공합니다. Sidecar `API rev 20`(`coordinator_tasks` 포함 26개 기능 플래그)은 그룹/평면 보드 전환, 디스패치 서랍 `taskId` 연결, 작업 모달, 보관된 연결 스레드의 온디맨드 로드를 지원합니다.
+- **Coordinator 작업 목록 & 그룹화 보드(`#39`)**: 프로젝트 범위 `tsk-NNN` 작업 관리(`lib/tasks.mjs` 및 9번째 MCP 도구 `manage_tasks`)가 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 및 툼스톤 병합 안전성을 제공합니다. Sidecar `API rev 21`(`coordinator_tasks` 와 `coordinator_task_archive_threads` 포함 27개 기능 플래그)은 그룹/평면 보드 전환, 디스패치 서랍 `taskId` 연결, 작업 모달, 보관된 연결 스레드의 온디맨드 로드에 더해 **`Archive Task Only`** vs **`Archive Task & Threads (N)`** 이중 버튼 모달을 제공하며, Fail-Closed 실시간 `GetConversation` `runState` 사전 검증(동시성 상한 6 및 `archive_thread` `forceWorktree: false`)으로 병합된 깨끗한 Worktree 만 안전하게 정리하고 미병합/변경/실행 중 Worktree 는 보존합니다.
 - **모드 인식 보관, 일괄 정리 & 결정 관리**: 읽기 전용 및 Review 스레드는 보고 후 자율적으로 보관할 수 있습니다. Worktree 스레드는 사용자 승인 전까지 유지되며 `../.worktrees/<repo>/<thread-slug>` 아래의 깨끗한 Worktree 를 제거하기 전에 일반 병합과 `cherry-pick` 커밋을 모두 인식합니다. Coordinator 수준의 **`Archive Ready`** 헤더 버튼은 서버에서 깨끗하고 병합된 Worktree 를 재검증하고 `#pt-modal` 을 통해 구조화된 `[BOARD_ACTION]` 일괄 보관 요청을 전달하며, Archived 탭에는 실시간 개수가 표시되는 **`All / Pending Worktree`** 필터 알약 버튼이 추가되었습니다(Worktree 가 없는 보관 스레드에 대한 LS/Git 서브프로세스 오버헤드 제로). 명시적 결정 카드는 `send_coordinator`, `archive_thread`, `dismiss` 및 인라인 `custom_reply`(멱등 클레임, 감사 필드 `dismissReason` / `dismissSource` 및 해결 후 `merge_ready` 억제 포함)를 지원하며 자동 Worktree 힌트와 중복 제거됩니다.
 - **2계층 공유 프로젝트 메모리 & AI 분할**: `.agents/rules/project-memory.md` 를 간결한 슬림 인덱스(`<= 60`줄 / `~4KB`)로 유지하고 모듈 세부 내용은 디스패치 시 키워드로 매칭되는 온디맨드 `.agents/memory/<topic>.md` 파일에 보관합니다. 기존 단일 파일 메모리의 원클릭 무손실 마이그레이션(검증된 `legacy` 보관, 원자적 롤백 및 로컬 상태만 재설정됨을 명확히 안내하는 모달 포함), `legacy` 토픽 카드의 **`Split with AI`** 작업(`[LEGACY_TOPIC_SPLIT_REQUEST]` 로 의미별 토픽 분할 후 `legacy` 정리), 관리형 병합/보관 규칙 및 저장소별 파일 잠금을 지원합니다.
 - **Fail-Closed 격리, 워치독 & `update_steps` 잠금 해제(`#40`)**: 실시간 `GetConversation` 메타데이터와 Git 저장소 루트로 스레드, 바인딩, 결정 및 메모리를 스코프 분리합니다(`get_thread_detail`, `send_thread_message`, `archive_thread` 는 `scope: "*"` 를 전달하지 않는 한 프로젝트 범위를 요구하며 프로젝트 로컬 `thr-NNN` 및 레거시 `#N` 조회는 해당 프로젝트로 엄격히 제한). 프로젝트별 논블로킹 백그라운드 워치독(`lib/watchdog.mjs`)이 스누즈, 쿨다운, 원자적 클레임 중복 제거를 적용해 중단된 실행, 장기 백그라운드 `run_command` 작업, 상태 불일치를 순찰합니다. `dispatch_thread` 와 후속 턴에서는 `SendUserCascadeMessage` 에 `customAgentSpec`(`AGENT_SURFACE_CLI`)과 구체적 `plannerConfig` 가드를 함께 전달해(LS 거부 시 fail-open 재시도) Coordinator 오염 없이 워커 전용으로 실시간 `update_steps` 체크리스트를 잠금 해제합니다.
-- **3-모드 모델, 슬래시 스킬, 실행 시간 텔레메트리 & UI 성능(`#36`)**: 2단계 모델 패밀리 + 사고 강도 선택기가 스레드 중간 모델 전환 시 **"Next message uses ..."** 초안 배지와 원클릭 초기화를 표시하며, 통합 **`Extra High`** 정규화, 3개의 독립 모드 기본값(Worktree / Read-Only / Review), 일급 **`inherit` (Coordinator 팔로우)** 해석, 인라인 `/` 슬래시 명령 및 Skill 자동완성(`lib/slash-commands.mjs`, `[pt-skill-trigger]` 주입, 호스트 명령용 메인 창 전달 배너), 추가 RPC 없는 토큰/압축 표시 및 멀티턴 누적/실행 중 실시간 증가/보관 시 동결 실행 시간 텔레메트리를 제공합니다. Swarm 스타일 보드는 `--pt-*` 스코프 토큰, 구조화된 상태 칩과 카드 메타데이터, `ReadProject` 기반 실제 프로젝트명, 안정화된 `.chat-stream` / `.trace-box` 레이아웃, 작업 스레드 섹션 접기 토글(`#o2-overview-top` 라이브 유지 및 `localStorage` 저장), 40개 단위 보관 목록 페이징과 `data-rel-ts` 인플레이스 상대 시간 갱신, 실시간 중지/취소 제어가 가능한 1:1 인라인 **`Preview`** 드로어, **`Open ↗`** 팝아웃 및 `English / 简体中文 / 繁體中文` 자동 로케일 동기화를 지원합니다.
+- **3-모드 모델, 슬래시 스킬, 실행 시간 텔레메트리 & UI 성능(`#36`)**: 2단계 모델 패밀리 + 사고 강도 선택기가 스레드 중간 모델 전환 시 **"Next message uses ..."** 초안 배지와 원클릭 초기화를 표시하며, 통합 **`Extra High`** 정규화, 3개의 독립 모드 기본값(Worktree / Read-Only / Review), 일급 **`inherit` (Coordinator 팔로우)** 해석, 인라인 `/` 슬래시 명령 및 Skill 자동완성(`lib/slash-commands.mjs`, `#pt-slash-menu` 키 기반 인플레이스 선택으로 깜빡임 제거 및 `.is-kb-nav` 포인터 가로채기 억제, `[pt-skill-trigger]` 주입, 호스트 명령용 메인 창 전달 배너), 추가 RPC 없는 토큰/압축 표시 및 멀티턴 누적/실행 중 실시간 증가/보관 시 동결 실행 시간 텔레메트리를 제공합니다. Swarm 스타일 보드는 `--pt-*` 스코프 토큰, 구조화된 상태 칩과 카드 메타데이터, `ReadProject` 기반 실제 프로젝트명, 안정화된 `.chat-stream` / `.trace-box` 레이아웃, `beginBoardScrollPreserve` 기반 폴링 스크롤 유지 및 키 기반 인플레이스 DOM 조정(`#o2-overview-top` / `#o2-threads-list`), 작업 스레드 섹션 접기 토글(`#o2-overview-top` 라이브 유지 및 `localStorage` 저장), 40개 단위 보관 목록 페이징과 `data-rel-ts` 인플레이스 상대 시간 갱신, 실시간 중지/취소 제어가 가능한 1:1 인라인 **`Preview`** 드로어, **`Open ↗`** 팝아웃, `English / 简体中文 / 繁體中文` 자동 로케일 동기화 및 10개 언어 20종 라이트/다크 워크플로 SVG 를 완전 지원합니다.
 - **독립 Codex CLI 엔진, 통합 설정 & 외부 소프트 아카이브(`#27`, `#30`-`#32`, `#34`, `#36`)**: Antigravity LS 외부의 격리된 Git Worktree(또는 읽기 전용/리뷰 범위)에서 로컬 `codex exec` / `codex exec resume`(`lib/engines/`)을 직접 실행하며, Windows npm `codex.js` shim 을 정적으로 언래핑해 네이티브 `codex.exe`(`native-from-shim`)를 직접 연결하고 GUI 호스트보다 실제 CUI `node.exe` 를 우선합니다(60초 정렬 프로브 캐시). `lib/engines/codex-external-sessions.mjs`(`#32`)는 프로젝트 저장소 및 Worktree 범위로 엄격히 제한해 관리되지 않는 외부 네이티브 `~/.codex/sessions` 를 탐색 및 미리보기하며, `lib/engines/codex-external-archives.mjs`(`#36`)는 `<stateDir>/external-codex-archives.json` 에 프로젝트별 가역 소프트 아카이브를 저장하고(잠금 보호, `~/.codex/` 무수정) 인가 후 `stamp` 단락 및 일괄 보관/복원을 지원합니다. 모드별(`worktree` / `readonly` / `review`) `[Engine] + [Model] + [Effort]` 원자적 저장(`codex.modeModels.*`), 오프라인 카탈로그 폴백(`$CODEX_HOME/models_cache.json` -> `codex debug models --bundled` -> `config.toml`), `worktree_removed` 격리, `danger-full-access` 확인 및 화이트리스트 `@openai/codex` 설치(`POST /api/codex_install`)를 통합합니다.
 - **복원력 있는 폴링, 빠른 읽기 경로, 관측성 & 이중 언어 업데이터(`#38`)**: 고빈도 `/api/state` 페이로드를 경량화하고 7초 시간 예산 저하 스냅샷과 초기 `getWorkspaceUris` 타임아웃 복구 카드(**`Retry Now`**)를 제공하며, MCP `manage_decisions(list)` 는 로컬 동기 읽기 고속 경로(LS RPC 및 Git 실행 0회)를 사용하고 `sidecar.log` 에 느린 요청과 프로세스 진단을 기록합니다. 48 MB / 256 Transcript 및 16 MB / 128 Codex LRU 상한과 함께 안전한 **`stable`** / **`dev`** `--ff-only` 업데이트, `lib/updater.mjs` 1:1 영/중 GitHub Release Notes 표시(SemVer 하한 검증 및 `git_commit_fallback`), 30개 파일 `lib/version-drift.mjs` 모니터링, `<meta name="pt-client-boot">` 양방향 드리프트 감지, 그리고 `v2.1.1`(`#41`)의 프로세스 간 MCP 런타임 스냅샷(`runtime/mcp-<pid>.json`) 및 Sidecar 핫 리스타트 간 영속 `pending-reload.json` 리로드 알림을 결합합니다.
 
@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # PreInvocation / PreToolUse / Stop 수명 주기 훅
 ├── assets/
 │   ├── logo.svg                            # 벡터 플러그인 & 저장소 로고
-│   └── workflow-*.svg                      # 라이트/다크 테마 지원 10개 국어 3-트랙 워크플로 다이어그램
+│   └── workflow-*.svg                      # 라이트/다크 테마 지원 전체 10개 언어 20종 3-트랙 워크플로 다이어그램
 ├── rules/AGENTS.md                         # 상시 Coordinator & Worktree 격리 규칙
 ├── skills/coord/SKILL.md                   # /coord 스킬 워크플로 지침
 ├── mcp/server.mjs                          # Stdio MCP 서버 (apt-coordinator, 9개 도구, 드리프트 & 충돌 알림)
@@ -156,7 +156,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 매니페스트 (APT)
 │   ├── package.json
-│   ├── main.mjs                            # 로컬 API 서버 (rev 20), 컴팩트 상태, 설치 가드 & 재바인딩 라우트
+│   ├── main.mjs                            # 로컬 API 서버 (rev 21), 컴팩트 상태, 설치 가드 & 재바인딩 라우트
 │   ├── index.html                          # Swarm 스타일 APT 보드, 충돌/마이그레이션 배너, 설정 & 미리보기
 │   ├── theme.css                           # --pt-* 스코프 디자인 토큰 (라이트 & 다크 테마)
 │   └── app.js                              # 실시간 폴링, 슬래시 메뉴, 초안 모델, Codex & 마이그레이션 전환 UI
