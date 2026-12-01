@@ -3,17 +3,15 @@ import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -66,7 +64,7 @@ function extractFunctionSource(appJsLf, fnName) {
 }
 
 function createTempEnv(t, prefix = 'pt-arch-filter-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -100,11 +98,7 @@ function createTempEnv(t, prefix = 'pt-arch-filter-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -393,7 +387,7 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
   vm.runInNewContext(
     `
     ${extractI18nSource(appJsLf)}
-    const EXPECTED_SERVER_API_REVISION = 20;
+    const EXPECTED_SERVER_API_REVISION = 21;
     const API_READ_TIMEOUT_MS = 10000;
     let curLocale = ${JSON.stringify(initialLocale)};
     const L = () => I18N[curLocale] || I18N.en;
@@ -627,7 +621,7 @@ test('syncThreads(includeArchived=true) reflects git.exists=false for externally
   execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-122-gone', wtDeletedExternally, 'main'], {
     cwd: repoDir,
   });
-  rmSync(wtDeletedExternally, { recursive: true, force: true });
+  removeTestTempDir(wtDeletedExternally);
   assert.equal(existsSync(wtExisting), true);
   assert.equal(existsSync(wtDeletedExternally), false);
 
@@ -969,9 +963,9 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
   const storeMjs = readFileSync(STORE_MJS_PATH, 'utf8');
   const selfTest = readFileSync(new URL(import.meta.url), 'utf8');
 
-  // API revision & capabilities aligned to rev 20
-  assert.match(mainMjs, /const SERVER_API_REVISION = 20;/);
-  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 20;/);
+  // API revision & capabilities aligned to rev 21
+  assert.match(mainMjs, /const SERVER_API_REVISION = 21;/);
+  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 21;/);
 
   // Required index.html DOM IDs
   for (const id of [

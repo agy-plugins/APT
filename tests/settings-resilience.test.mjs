@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   connectPost,
@@ -31,7 +31,7 @@ import {
 import { extractModelFromSteps } from '../lib/transcript.mjs';
 
 function createTempEnv(t, prefix = 'pt-resil-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -57,7 +57,7 @@ function createTempEnv(t, prefix = 'pt-resil-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };

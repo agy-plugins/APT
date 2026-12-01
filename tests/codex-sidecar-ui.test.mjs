@@ -4,17 +4,15 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
 import { loadRegistry, normalizeKey, saveRegistry } from '../lib/store.mjs';
@@ -27,7 +25,7 @@ const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars/threads/index.html');
 const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars/threads/theme.css');
 
 function createTempEnv(t, prefix = 'pt-codex-ui-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -65,11 +63,7 @@ function createTempEnv(t, prefix = 'pt-codex-ui-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
-    } catch {
-      // Ignore transient Windows directory lock after child exit
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, codexHome };
@@ -209,7 +203,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
 
   // 1. Backend & Frontend API revision + capability alignment
-  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*20\b/);
+  assert.match(mainJs, /SERVER_API_REVISION\s*=\s*21\b/);
   assert.match(mainJs, /['"]codex_engine['"]/);
   assert.match(
     versionDriftJs,
@@ -224,7 +218,7 @@ test('Issue #27: Sidecar static contracts, rev 15 codex_engine capability, HTML/
     'handleCodexProbe must strictly ignore unpersisted configuredPath query/body parameter',
   );
 
-  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*20\b/);
+  assert.match(appJs, /EXPECTED_SERVER_API_REVISION\s*=\s*21\b/);
   assert.match(appJs, /supportsCodexEngine\(\)/);
   assert.match(
     appJs,
@@ -654,19 +648,18 @@ process.exit(0);
 
   const out = execFileSync(process.execPath, [driverPath], {
     cwd: tempRoot,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       PATH: `${binDir};${process.env.PATH || ''}`,
       HOME: homeDir,
       USERPROFILE: homeDir,
       CODEX_HOME: codexHome,
-    },
+    }),
     encoding: 'utf8',
   });
 
   const payload = JSON.parse(out);
   assert.equal(payload.saveGlobalCodex.ok, true);
-  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 20);
+  assert.equal(payload.saveGlobalCodex.serverInfo.apiRevision, 21);
   assert.equal(payload.saveProjectCodex.ok, true);
   assert.equal(payload.afterProjGet.effective.worktreeModel, 'MODEL_PLACEHOLDER_M26');
   assert.equal(payload.afterProjGet.effective.watchdog.stallThresholdMin, 12);
@@ -683,7 +676,7 @@ process.exit(0);
   assert.equal(payload.dispatchRes.ok, true);
   assert.equal(payload.dispatchRes.thread.engine, 'codex');
   assert.ok(payload.dispatchRes.thread.conversationId.startsWith('codex:'));
-  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 20);
+  assert.equal(payload.dispatchRes.serverInfo.apiRevision, 21);
 
   assert.equal(existsSync(codexCaptureFile), true);
   const codexCapture = JSON.parse(readFileSync(codexCaptureFile, 'utf8'));
@@ -1890,7 +1883,7 @@ test('Issue #31 G1/G5/G6/G7/G9: static header/CSS contracts + running guard, zer
   const pluginJson = JSON.parse(readFileSync(join(REPO_ROOT, 'plugin.json'), 'utf8'));
 
   // Version & layout boundaries (#30 / release discipline)
-  assert.match(mainMjs, /const SERVER_API_REVISION = 20;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 21;/);
   assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
   for (const [label, src] of [
     ['index.html', html],

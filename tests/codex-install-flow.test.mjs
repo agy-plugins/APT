@@ -4,15 +4,13 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   CODEX_INSTALL_ARGS,
@@ -33,7 +31,7 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-codex-install-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -71,11 +69,7 @@ function createTempEnv(t, prefix = 'pt-codex-install-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
-    } catch {
-      // Ignore transient Windows directory lock after child exit
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, codexHome };
@@ -209,8 +203,7 @@ setTimeout(() => {
 
   writeFakeCliShim(binDir, 'npm', npmScript);
 
-  const isolatedEnv = {
-    ...process.env,
+  const isolatedEnv = buildTestChildEnv({
     PATH: binDir,
     Path: binDir,
     HOME: homeDir,
@@ -218,7 +211,7 @@ setTimeout(() => {
     CODEX_HOME: codexHome,
     APPDATA: join(tempRoot, 'empty-appdata'),
     LOCALAPPDATA: join(tempRoot, 'empty-localappdata'),
-  };
+  });
 
   // Start first install and immediately fire concurrent duplicate with injected dangerous keys
   const firstPromise = installCodexCli({
@@ -534,8 +527,7 @@ process.exit(0);
 
   const out = execFileSync(process.execPath, [driverPath], {
     cwd: tempRoot,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       PATH: binDir,
       Path: binDir,
       HOME: homeDir,
@@ -543,7 +535,7 @@ process.exit(0);
       CODEX_HOME: codexHome,
       APPDATA: join(tempRoot, 'empty-appdata'),
       LOCALAPPDATA: join(tempRoot, 'empty-localappdata'),
-    },
+    }),
     encoding: 'utf8',
   });
 
@@ -556,18 +548,18 @@ process.exit(0);
   assert.equal(payload.probeBefore.ok, true);
   assert.equal(payload.probeBefore.installed, false);
   assert.equal(payload.probeBefore.installCommand, CODEX_INSTALL_COMMAND);
-  assert.equal(payload.probeBefore.serverInfo.apiRevision, 20);
+  assert.equal(payload.probeBefore.serverInfo.apiRevision, 21);
   assert.ok(payload.probeBefore.serverInfo.capabilities.includes('codex_engine'));
 
   assert.equal(payload.emptyScopeErr.ok, false);
   assert.equal(payload.emptyScopeErr.action, 'codex_install');
-  assert.equal(payload.emptyScopeErr.serverInfo.apiRevision, 20);
+  assert.equal(payload.emptyScopeErr.serverInfo.apiRevision, 21);
 
   assert.equal(payload.installOk.ok, true);
   assert.equal(payload.installOk.action, 'codex_install');
   assert.equal(payload.installOk.installed, true);
   assert.equal(payload.installOk.needsLogin, true);
-  assert.equal(payload.installOk.serverInfo.apiRevision, 20);
+  assert.equal(payload.installOk.serverInfo.apiRevision, 21);
 
   assert.equal(existsSync(npmCapture), true);
   const captured = JSON.parse(readFileSync(npmCapture, 'utf8'));
@@ -628,8 +620,7 @@ process.exit(0);
   const stalePath = join(tempRoot, 'stale-missing', 'codex.exe');
   const res = await installCodexCli({
     configuredPath: stalePath,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       PATH: binDir,
       Path: binDir,
       HOME: homeDir,
@@ -638,7 +629,7 @@ process.exit(0);
       ANTIGRAVITY_CSRF_TOKEN: 'secret-csrf',
       ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:44444',
       ANTIGRAVITY_AGENTAPI_EXE: '/secret/agentapi',
-    },
+    }),
     homeDir,
     nodeExe: process.execPath,
     skipSystemPathLookup: true,
@@ -703,14 +694,13 @@ process.exit(0);
   const probeOut = JSON.parse(
     execFileSync(process.execPath, [driverPath], {
       cwd: tempRoot,
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         PATH: binDir,
         Path: binDir,
         HOME: homeDir,
         USERPROFILE: homeDir,
         CODEX_HOME: codexHome,
-      },
+      }),
       encoding: 'utf8',
     }),
   );

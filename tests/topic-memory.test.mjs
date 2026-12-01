@@ -3,16 +3,14 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   archiveMemoryToLegacyTopic,
@@ -51,7 +49,7 @@ import {
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-topic-mem-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, 'gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   mkdirSync(appDataDir, { recursive: true });
@@ -75,11 +73,7 @@ function createTempEnv(t, prefix = 'pt-topic-mem-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows transient cleanup lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir };
@@ -658,11 +652,10 @@ test('MCP stdio server supports update_project_memory topic CRUD, budget notices
 
   const child = spawn(process.execPath, ['mcp/server.mjs'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
-    },
+    }),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => {
@@ -793,7 +786,7 @@ test('static checks: protocol v17, API rev 7, topic_memory gating, dec-022 wordi
 
   // 1. Version & capability alignment
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]legacy_topic_split['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
@@ -802,7 +795,7 @@ test('static checks: protocol v17, API rev 7, topic_memory gating, dec-022 wordi
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/memory_migrate['"]/);
   assert.match(mainMjs, /handleSaveMemory[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /handleMigrateMemory[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(appJs, /function\s+supportsTopicMemory\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]topic_memory['"]\)/);
 
@@ -922,11 +915,10 @@ test('static checks: protocol v17, API rev 7, topic_memory gating, dec-022 wordi
   saveRegistry(reg);
   const hookOut = spawnSync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'conv-v17-test',

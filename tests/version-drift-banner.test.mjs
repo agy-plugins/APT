@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   DEFAULT_DRIFT_WATCH_FILES,
@@ -32,7 +32,7 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function createTempEnv(t, prefix = 'pt-drift-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -56,7 +56,7 @@ function createTempEnv(t, prefix = 'pt-drift-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -474,15 +474,14 @@ process.exit(0);
 
   const { stdout } = await execFileAsync(process.execPath, [driverPath], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       PROJECT_THREADS_PLUGIN_ROOT: fakePluginRoot,
       PROJECT_THREADS_DRIFT_THROTTLE_MS: '0',
-    },
+    }),
     encoding: 'utf8',
   });
   const parsed = JSON.parse(stdout);
-  assert.equal(parsed.s0.apiRevision, 20);
+  assert.equal(parsed.s0.apiRevision, 21);
   assert.ok(parsed.s0.capabilities.includes('version_drift_details'));
   assert.equal(parsed.s0.versionDrifted, false);
   assert.deepEqual(parsed.s0.changedFiles, []);
@@ -732,12 +731,11 @@ test('Issue #18: mcp/server.mjs detects disk drift and attaches deduplicated one
 
   const child = spawn(process.execPath, ['mcp/server.mjs'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       PROJECT_THREADS_PLUGIN_ROOT: fakePluginRoot,
-    },
+    }),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => {
@@ -881,12 +879,12 @@ test('Issue #18 static hygiene: 3-locale I18N keys, HTML/CSS board drift hooks, 
   assert.match(themeCss, /\.settings-update-dot\.is-warn\s*\{/);
 
   // Backend & MCP integration
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainMjs, /['"]version_drift_details['"]/);
   assert.match(mainMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /createDriftMonitor/);
   assert.match(mcpMjs, /maybeAttachDriftNotice/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   // Extract I18N and verify all Issue #18 keys in en / zh-CN / zh-TW with zero U+00B7
@@ -972,12 +970,11 @@ test('Issue #41: mcp/server.mjs writes & cleans runtime snapshot, and cross-proc
   // 1. Spawn real mcp/server.mjs -> writes runtime/mcp-<pid>.json -> clean stdin.end() removes it idempotently
   const child = spawn(process.execPath, ['mcp/server.mjs'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       PROJECT_THREADS_PLUGIN_ROOT: pluginDir,
-    },
+    }),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => {

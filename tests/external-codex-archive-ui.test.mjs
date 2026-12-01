@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const WORKTREE_ROOT = join(import.meta.dirname, '..');
 const APP_JS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'app.js');
@@ -751,7 +751,7 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must contain zero U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 20;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 21;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /\[elToast,\s*elSettingsToast\]/);
 
@@ -1375,7 +1375,7 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
 });
 
 test('Issue #36 Part 3 E2E integration: real main.mjs routes + store.mjs + app.js full archive/includeArchived/stamp/unarchive roundtrip', async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-ext-ui-e2e-'));
+  const tempRoot = makeTestTempDir('pt-ext-ui-e2e-');
   try {
     const geminiDir = join(tempRoot, 'gemini');
     const appDataDir = join(tempRoot, 'appdata');
@@ -1479,17 +1479,16 @@ process.exit(0);
 
     const rawOut = execFileSync(process.execPath, [driver], {
       cwd: tempRoot,
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         ANTIGRAVITY_GEMINI_DIR: geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: appDataDir,
         CODEX_HOME: codexHome,
         PROJECT_THREADS_PLUGIN_ROOT: WORKTREE_ROOT,
-      },
+      }),
       encoding: 'utf8',
     });
     const out = JSON.parse(rawOut);
-    assert.equal(out.listInit.serverInfo.apiRevision, 20);
+    assert.equal(out.listInit.serverInfo.apiRevision, 21);
     assert.ok(out.listInit.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(out.listInit.activeCount, 2);
     assert.equal(out.detail1.ok, true);
@@ -1505,7 +1504,7 @@ process.exit(0);
     assert.equal(out.listFinal.activeCount, 2);
     assert.equal(out.listFinal.archivedCount, 0);
   } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   }
 });
 

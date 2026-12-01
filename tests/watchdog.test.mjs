@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 // Import watchdog FIRST to also verify circular-safe ESM initialization order with store.mjs
 import {
@@ -43,7 +43,7 @@ import {
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 
 function createTempEnv(t, prefix = 'pt-wd-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -69,7 +69,7 @@ function createTempEnv(t, prefix = 'pt-wd-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -954,8 +954,8 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
   const hookMjs = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
 
-  // 1. Backend routes, rev 20, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=20 preserved
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  // 1. Backend routes, rev 21, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=20 preserved
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
@@ -970,8 +970,8 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(hookMjs, /consumePendingWatchdogAlertsForPreInvocation/);
 
-  // 2. Frontend rev 20, capability gating, write-API safety (timeoutMs: 0, allowGetFallback: false, res.action verification)
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  // 2. Frontend rev 21, capability gating, write-API safety (timeoutMs: 0, allowGetFallback: false, res.action verification)
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(appJs, /function\s+supportsWatchdogPatrol\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]watchdog_patrol['"]\)/);
   assert.match(

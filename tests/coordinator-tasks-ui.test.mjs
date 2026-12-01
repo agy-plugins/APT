@@ -846,6 +846,9 @@ function bootCoordinatorTasksSandbox({
     I18N,
     applyLocale: typeof applyLocale === 'function' ? applyLocale : null,
     supportsCoordinatorTasks: typeof supportsCoordinatorTasks === 'function' ? supportsCoordinatorTasks : null,
+    supportsCoordinatorTaskArchiveThreads:
+      typeof supportsCoordinatorTaskArchiveThreads === 'function' ? supportsCoordinatorTaskArchiveThreads : null,
+    getTaskBusyKeysSize: () => (typeof taskBusyKeys !== 'undefined' && taskBusyKeys ? taskBusyKeys.size : 0),
     renderBoard: typeof renderBoard === 'function' ? renderBoard : null,
     refreshBoard: typeof refreshBoard === 'function' ? refreshBoard : null,
     resetScopeOnWorkspaceChange: typeof resetScopeOnWorkspaceChange === 'function' ? resetScopeOnWorkspaceChange : null,
@@ -890,6 +893,8 @@ function bootCoordinatorTasksSandbox({
       openThreadId,
       currentTab,
       archivedTasksListLoaded,
+      backendVersionMismatch:
+        typeof backendVersionMismatch !== 'undefined' ? backendVersionMismatch : null,
       archivedTasksListError,
       cachedTaskDetailKeys: [...cachedTaskDetailByKey.keys()],
       cachedAllTasks,
@@ -939,10 +944,15 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
 
   execFileSync(process.execPath, ['--check', APP_JS_PATH]);
 
-  assert.ok(main.includes('const SERVER_API_REVISION = 20;'));
-  assert.ok(app.includes('const EXPECTED_SERVER_API_REVISION = 20;'));
+  assert.ok(main.includes('const SERVER_API_REVISION = 21;'));
+  assert.ok(app.includes('const EXPECTED_SERVER_API_REVISION = 21;'));
+  assert.ok(main.includes("'coordinator_task_archive_threads'"));
+  assert.ok(app.includes("serverCapabilities.has('coordinator_task_archive_threads')"));
+  assert.ok(app.includes('function supportsCoordinatorTaskArchiveThreads()'));
   assert.ok(hookHandler.includes('const DIRECTIVE_VERSION = 20;'));
   assert.ok(!main.includes('execFileSync'));
+
+  assert.ok(css.includes('.pt-modal-foot') && css.includes('flex-wrap: wrap'));
 
   assert.ok(!/\b(?:alert|confirm|prompt)\s*\(/.test(app), 'Forbidden native dialog call in app.js');
 
@@ -970,6 +980,7 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
     'coord-tasks-modal-assign-select',
     'coord-tasks-modal-link-list',
     'coord-tasks-modal-archive-info',
+    'pt-modal-alt',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing id="${id}" in index.html`);
   }
@@ -1078,6 +1089,13 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
     'coordTaskModalEditTitle',
     'coordTaskModalLinkTitle',
     'coordTaskModalArchiveTitle',
+    'coordTaskModalArchiveOnlyBtn',
+    'coordTaskModalArchiveAndThreadsBtn',
+    'coordTaskArchiveWithThreadsNotice',
+    'coordTaskArchiveIdleInfo',
+    'coordTaskArchiveIdleSkipRunningInfo',
+    'coordTaskArchiveRunningOnlyWarn',
+    'coordTaskArchivedWithThreadsToast',
     'coordThreadAssignModalTitle',
     'coordTaskErrTitleReq',
     'coordTaskErrIssueInvalid',
@@ -2094,4 +2112,515 @@ test('Stage 3 VM 7: P1-1 dispatch write security/epoch + P1-2 completed edit + P
   );
   api.applyLocale('en');
   api.closePtModal(true);
+});
+
+test('Stage 3 VM 8: archive task modal dual buttons, running skip, capability gating, busy lock, error restore & scopeEpoch race', async () => {
+  const flushAsync = async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  };
+  const readToastText = (doc) => {
+    const btn = doc.querySelector('.toast-msg-btn');
+    const toast = doc.getElementById('toast');
+    const detail = doc.getElementById('toast-detail-msg');
+    return (btn && btn.textContent) || (detail && detail.textContent) || (toast && toast.textContent) || '';
+  };
+
+  function setupVm8({ capabilities, apiRevision, threads, tasks }) {
+    const postedActions = [];
+    let taskActionResponder = null;
+    const serverInfo = { apiRevision, capabilities };
+    const sb = bootCoordinatorTasksSandbox({
+      initialCapabilities: capabilities,
+      initialApiRevision: apiRevision,
+      onFetch: ({ url, body }) => {
+        if (url.startsWith('/api/state')) {
+          return {
+            json: {
+              ok: true,
+              workspacePath: '/repo',
+              activeWorkspacePath: '/repo',
+              coordinatorId: 'coord-1',
+              coordinators: [
+                { coordinatorId: 'coord-1', title: '[Coordinator] Repo', workspacePath: '/repo', active: true },
+              ],
+              threads,
+              tasks,
+              tasksSummary: {
+                totalCount: tasks.length,
+                activeCount: tasks.filter((t) => t.status !== 'archived').length,
+                archivedCount: tasks.filter((t) => t.status === 'archived').length,
+                tasksDigest: `vm8-${tasks.map((t) => `${t.taskKey}:${t.status}`).join(',')}`,
+              },
+              serverInfo,
+            },
+          };
+        }
+        if (url.startsWith('/api/tasks')) {
+          return {
+            json: {
+              ok: true,
+              tasks,
+              summary: {
+                totalCount: tasks.length,
+                activeCount: tasks.filter((t) => t.status !== 'archived').length,
+                archivedCount: tasks.filter((t) => t.status === 'archived').length,
+              },
+              serverInfo,
+            },
+          };
+        }
+        if (url.startsWith('/api/task_action')) {
+          postedActions.push(body);
+          if (typeof taskActionResponder === 'function') {
+            return taskActionResponder(body);
+          }
+          return {
+            json: {
+              ok: true,
+              action: body.action,
+              task: { ...tasks[0], status: 'archived' },
+              serverInfo,
+            },
+          };
+        }
+        return {
+          json: {
+            ok: true,
+            settings: { coordinator: {}, workers: {} },
+            models: [],
+            memory: { indexContent: '', topics: [] },
+            serverInfo,
+          },
+        };
+      },
+    });
+    return {
+      ...sb,
+      postedActions,
+      setTaskActionResponder: (fn) => {
+        taskActionResponder = fn;
+      },
+    };
+  }
+
+  // 1) Missing capability: #pt-modal-alt stays hidden and archive posts without archiveThreads
+  {
+    const task = {
+      taskKey: 'tsk-001',
+      localId: 'tsk-001',
+      title: 'Missing Cap Task',
+      status: 'active',
+      workspacePath: '/repo',
+      threadIds: ['th-1'],
+      counts: { total: 1, active: 1, archived: 0, running: 0 },
+    };
+    const sb = setupVm8({
+      capabilities: ['coordinator_tasks', 'batch_archive_worktrees', 'compact_state'],
+      apiRevision: 20,
+      tasks: [task],
+      threads: [
+        {
+          conversationId: 'th-1',
+          threadId: 'th-1',
+          localId: 'thr-001',
+          projectThreadId: 'thr-001',
+          title: 'Idle thread',
+          workspacePath: '/repo',
+          taskId: 'tsk-001',
+          archived: false,
+          runState: 'RUN_STATE_IDLE',
+          bucket: 'idle',
+        },
+      ],
+    });
+    await sb.api.refreshBoard(true);
+    assert.equal(sb.api.supportsCoordinatorTaskArchiveThreads(), false);
+    sb.api.openCoordTaskArchiveModal({ task });
+    const altBtn = sb.doc.getElementById('pt-modal-alt');
+    const confirmBtn = sb.doc.getElementById('pt-modal-confirm');
+    assert.equal(altBtn.hidden, true);
+    assert.equal(confirmBtn.textContent, sb.api.I18N.en.coordTaskModalArchiveConfirm);
+    confirmBtn.click();
+    await flushAsync();
+    assert.equal(sb.postedActions.at(-1).action, 'task_archive');
+    assert.notEqual(sb.postedActions.at(-1).archiveThreads, true);
+  }
+
+  // 2) Capability enabled, 0 idle active threads (running + hasPendingBgTask): #pt-modal-alt hidden + running-only warning
+  {
+    const task = {
+      taskKey: 'tsk-001',
+      localId: 'tsk-001',
+      title: 'Running Only Task',
+      status: 'active',
+      workspacePath: '/repo',
+      threadIds: ['th-run-1', 'th-bg-2'],
+      counts: { total: 2, active: 2, archived: 0, running: 2 },
+    };
+    const sb = setupVm8({
+      capabilities: [
+        'coordinator_tasks',
+        'batch_archive_worktrees',
+        'compact_state',
+        'coordinator_task_archive_threads',
+      ],
+      apiRevision: 21,
+      tasks: [task],
+      threads: [
+        {
+          conversationId: 'th-run-1',
+          threadId: 'th-run-1',
+          localId: 'thr-001',
+          projectThreadId: 'thr-001',
+          title: 'Running thread',
+          workspacePath: '/repo',
+          taskId: 'tsk-001',
+          archived: false,
+          runState: 'RUN_STATE_RUNNING',
+          bucket: 'working',
+        },
+        {
+          conversationId: 'th-bg-2',
+          threadId: 'th-bg-2',
+          localId: 'thr-002',
+          projectThreadId: 'thr-002',
+          title: 'Pending BG thread',
+          workspacePath: '/repo',
+          taskId: 'tsk-001',
+          archived: false,
+          runState: 'RUN_STATE_IDLE',
+          bucket: 'idle',
+          hasPendingBgTask: true,
+        },
+      ],
+    });
+    await sb.api.refreshBoard(true);
+    assert.equal(sb.api.supportsCoordinatorTaskArchiveThreads(), true);
+    sb.api.openCoordTaskArchiveModal({ task });
+    const altBtn = sb.doc.getElementById('pt-modal-alt');
+    const confirmBtn = sb.doc.getElementById('pt-modal-confirm');
+    assert.equal(altBtn.hidden, true);
+    assert.equal(confirmBtn.textContent, sb.api.I18N.en.coordTaskModalArchiveConfirm);
+    assert.equal(
+      sb.doc.getElementById('coord-tasks-modal-archive-info').textContent,
+      sb.api.I18N.en.coordTaskArchiveRunningOnlyWarn(2),
+    );
+    sb.api.closePtModal(true);
+  }
+
+  // 3) Dual buttons, running skip count, 3-locale refresh, resetExtraModalBoxes, #pt-modal-alt vs #pt-modal-confirm submit, busy lock, error recovery & scopeEpoch race
+  {
+    const task = {
+      taskKey: 'tsk-001',
+      localId: 'tsk-001',
+      title: 'Dual Archive Task',
+      status: 'active',
+      workspacePath: '/repo',
+      threadIds: ['th-1', 'th-2', 'th-3', 'th-4'],
+      counts: { total: 4, active: 3, archived: 1, running: 1 },
+    };
+    const threads = [
+      {
+        conversationId: 'th-1',
+        threadId: 'th-1',
+        localId: 'thr-001',
+        projectThreadId: 'thr-001',
+        title: 'First idle thread',
+        workspacePath: '/repo',
+        taskId: 'tsk-001',
+        archived: false,
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+      },
+      {
+        conversationId: 'th-2',
+        threadId: 'th-2',
+        localId: 'thr-002',
+        projectThreadId: 'thr-002',
+        title: 'Second idle thread',
+        workspacePath: '/repo',
+        taskId: 'tsk-001',
+        archived: false,
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+      },
+      {
+        conversationId: 'th-3',
+        threadId: 'th-3',
+        localId: 'thr-003',
+        projectThreadId: 'thr-003',
+        title: 'Active running thread',
+        workspacePath: '/repo',
+        taskId: 'tsk-001',
+        archived: false,
+        runState: 'RUN_STATE_RUNNING',
+        bucket: 'working',
+      },
+      {
+        conversationId: 'th-4',
+        threadId: 'th-4',
+        localId: 'thr-004',
+        projectThreadId: 'thr-004',
+        title: 'Already archived thread',
+        workspacePath: '/repo',
+        taskId: 'tsk-001',
+        archived: true,
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+      },
+    ];
+    const sb = setupVm8({
+      capabilities: [
+        'coordinator_tasks',
+        'batch_archive_worktrees',
+        'compact_state',
+        'coordinator_task_archive_threads',
+      ],
+      apiRevision: 21,
+      tasks: [task],
+      threads,
+    });
+    await sb.api.refreshBoard(true);
+
+    sb.api.openCoordTaskArchiveModal({ task });
+    const altBtn = sb.doc.getElementById('pt-modal-alt');
+    const confirmBtn = sb.doc.getElementById('pt-modal-confirm');
+    const cancelBtn = sb.doc.getElementById('pt-modal-cancel');
+    const closeBtn = sb.doc.getElementById('pt-modal-close');
+    const modalWarn = sb.doc.getElementById('pt-modal-warn');
+    const archiveInfo = sb.doc.getElementById('coord-tasks-modal-archive-info');
+
+    assert.equal(altBtn.hidden, false);
+    assert.equal(altBtn.textContent, sb.api.I18N.en.coordTaskModalArchiveOnlyBtn);
+    assert.equal(confirmBtn.textContent, sb.api.I18N.en.coordTaskModalArchiveAndThreadsBtn(2));
+    assert.equal(modalWarn.textContent, sb.api.I18N.en.coordTaskArchiveWithThreadsNotice);
+    assert.equal(archiveInfo.textContent, sb.api.I18N.en.coordTaskArchiveIdleSkipRunningInfo(2, 1));
+
+    // Live 3-locale refresh while open
+    for (const locale of ['zh-CN', 'zh-TW', 'en']) {
+      sb.api.applyLocale(locale);
+      assert.equal(altBtn.textContent, sb.api.I18N[locale].coordTaskModalArchiveOnlyBtn);
+      assert.equal(confirmBtn.textContent, sb.api.I18N[locale].coordTaskModalArchiveAndThreadsBtn(2));
+      assert.equal(archiveInfo.textContent, sb.api.I18N[locale].coordTaskArchiveIdleSkipRunningInfo(2, 1));
+    }
+
+    // Closing resets #pt-modal-alt cleanly
+    sb.api.closePtModal(true);
+    assert.equal(altBtn.hidden, true);
+    assert.equal(altBtn.disabled, false);
+    assert.equal(altBtn.textContent, '');
+
+    // Clicking #pt-modal-alt sends Archive Task Only (without archiveThreads: true)
+    sb.api.openCoordTaskArchiveModal({ task });
+    altBtn.click();
+    await flushAsync();
+    assert.equal(sb.postedActions.at(-1).action, 'task_archive');
+    assert.notEqual(sb.postedActions.at(-1).archiveThreads, true);
+    assert.equal(sb.api.getTaskBusyKeysSize(), 0);
+
+    // Clicking #pt-modal-confirm locks all buttons while in-flight, deduplicates clicks, and warns on skipped/failed
+    task.status = 'active';
+    let resolveDeferred = null;
+    let callsDuringInFlight = 0;
+    sb.setTaskActionResponder(() => {
+      callsDuringInFlight += 1;
+      return new Promise((resolve) => {
+        resolveDeferred = resolve;
+      });
+    });
+    sb.api.openCoordTaskArchiveModal({ task });
+    confirmBtn.click();
+    await Promise.resolve();
+    assert.equal(cancelBtn.disabled, true);
+    assert.equal(altBtn.disabled, true);
+    assert.equal(confirmBtn.disabled, true);
+    assert.equal(closeBtn.disabled, true);
+    confirmBtn.click();
+    altBtn.click();
+    await Promise.resolve();
+    assert.equal(callsDuringInFlight, 1);
+
+    resolveDeferred({
+      json: {
+        ok: true,
+        action: 'task_archive',
+        task: { ...task, status: 'archived' },
+        archiveThreads: true,
+        threadArchiveSummary: {
+          archivedThreadIds: ['thr-001', 'thr-002'],
+          skippedRunningThreadIds: ['thr-003'],
+          failedThreads: [],
+          worktreeRemovedCount: 1,
+          worktreePreservedCount: 1,
+        },
+      },
+    });
+    await flushAsync();
+    assert.equal(sb.postedActions.at(-1).action, 'task_archive');
+    assert.equal(sb.postedActions.at(-1).archiveThreads, true);
+    const toastEl = sb.doc.getElementById('toast');
+    assert.equal(toastEl.dataset.tone, 'warn');
+    assert.ok(readToastText(sb.doc).length > 0);
+    assert.equal(altBtn.hidden, true);
+    assert.equal(sb.api.getTaskBusyKeysSize(), 0);
+
+    // Clean summary without skipped/failed uses non-warn tone
+    task.status = 'active';
+    sb.setTaskActionResponder(async () => ({
+      json: {
+        ok: true,
+        action: 'task_archive',
+        task: { ...task, status: 'archived' },
+        archiveThreads: true,
+        threadArchiveSummary: {
+          archivedThreadIds: ['thr-001', 'thr-002'],
+          skippedRunningThreadIds: [],
+          failedThreads: [],
+          worktreeRemovedCount: 1,
+          worktreePreservedCount: 0,
+        },
+      },
+    }));
+    sb.api.openCoordTaskArchiveModal({ task });
+    confirmBtn.click();
+    await flushAsync();
+    assert.notEqual(toastEl.dataset.tone, 'warn');
+
+    // Failure keeps modal open and restores #pt-modal-alt + confirm + cancel + close
+    task.status = 'active';
+    sb.setTaskActionResponder(async () => ({
+      status: 500,
+      json: { ok: false, error: 'Archive boom' },
+    }));
+    sb.api.openCoordTaskArchiveModal({ task });
+    confirmBtn.click();
+    await flushAsync();
+    assert.equal(sb.doc.getElementById('pt-modal-backdrop').hidden, false);
+    assert.equal(altBtn.hidden, false);
+    assert.equal(altBtn.disabled, false);
+    assert.equal(confirmBtn.disabled, false);
+    assert.equal(cancelBtn.disabled, false);
+    assert.equal(closeBtn.disabled, false);
+    assert.ok(sb.doc.getElementById('pt-modal-err').textContent.includes('Archive boom'));
+    assert.equal(sb.doc.getElementById('pt-modal-err').hidden, false);
+    assert.equal(sb.api.getTaskBusyKeysSize(), 0);
+    sb.api.closePtModal(true);
+
+    // failedThreads-only summary also uses warn tone; resetExtraModalBoxes clears #pt-modal-alt
+    task.status = 'active';
+    sb.setTaskActionResponder(async () => ({
+      json: {
+        ok: true,
+        action: 'task_archive',
+        task: { ...task, status: 'archived' },
+        archiveThreads: true,
+        threadArchiveSummary: {
+          archivedThreadIds: ['thr-001'],
+          skippedRunningThreadIds: [],
+          failedThreads: [{ threadId: 'thr-002', error: 'disk busy' }],
+          worktreeRemovedCount: 0,
+          worktreePreservedCount: 1,
+        },
+      },
+    }));
+    sb.api.openCoordTaskArchiveModal({ task });
+    confirmBtn.click();
+    await flushAsync();
+    assert.equal(toastEl.dataset.tone, 'warn');
+    altBtn.hidden = false;
+    altBtn.disabled = true;
+    altBtn.textContent = 'stale';
+    sb.api.resetExtraModalBoxes();
+    assert.equal(altBtn.hidden, true);
+    assert.equal(altBtn.disabled, false);
+    assert.equal(altBtn.textContent, '');
+
+    // scopeEpoch workspace change while in-flight discards stale completion and drains busy keys
+    let resolveRace = null;
+    sb.setTaskActionResponder(
+      () =>
+        new Promise((resolve) => {
+          resolveRace = resolve;
+        }),
+    );
+    sb.api.openCoordTaskArchiveModal({ task });
+    confirmBtn.click();
+    await Promise.resolve();
+    sb.triggerWorkspaceChange('/repo/other');
+    const toastAfterSwitch = readToastText(sb.doc);
+    resolveRace({
+      json: {
+        ok: true,
+        action: 'task_archive',
+        task: { ...task, status: 'archived' },
+        archiveThreads: true,
+        threadArchiveSummary: {
+          archivedThreadIds: ['thr-001'],
+          skippedRunningThreadIds: [],
+          failedThreads: [],
+          worktreeRemovedCount: 1,
+          worktreePreservedCount: 0,
+        },
+      },
+    });
+    await flushAsync();
+    assert.equal(sb.api.getTaskBusyKeysSize(), 0);
+    assert.equal(altBtn.hidden, true);
+    assert.equal(readToastText(sb.doc), toastAfterSwitch);
+    assert.equal(sb.doc.getElementById('pt-modal-backdrop').hidden, true);
+  }
+
+  // 4) [P2-2] HTTP 404 route mismatch triggers markStaleBackendMismatch on BOTH #pt-modal-confirm and #pt-modal-alt
+  for (const buttonId of ['pt-modal-confirm', 'pt-modal-alt']) {
+    const task = {
+      taskKey: 'tsk-001',
+      localId: 'tsk-001',
+      title: 'Mismatch Task',
+      status: 'active',
+      workspacePath: '/repo',
+      threadIds: ['th-1'],
+      counts: { total: 1, active: 1, archived: 0, running: 0 },
+    };
+    const sb = setupVm8({
+      capabilities: [
+        'coordinator_tasks',
+        'batch_archive_worktrees',
+        'compact_state',
+        'coordinator_task_archive_threads',
+      ],
+      apiRevision: 21,
+      tasks: [task],
+      threads: [
+        {
+          conversationId: 'th-1',
+          threadId: 'th-1',
+          localId: 'thr-001',
+          projectThreadId: 'thr-001',
+          title: 'Idle thread',
+          workspacePath: '/repo',
+          taskId: 'tsk-001',
+          archived: false,
+          runState: 'RUN_STATE_IDLE',
+          bucket: 'idle',
+        },
+      ],
+    });
+    await sb.api.refreshBoard(true);
+    sb.setTaskActionResponder(async () => ({
+      status: 404,
+      json: { ok: false, error: 'Not Found' },
+    }));
+    sb.api.openCoordTaskArchiveModal({ task });
+    assert.notEqual(sb.api.getState().backendVersionMismatch?.reason, 'sidecar_route_not_found');
+    sb.doc.getElementById(buttonId).click();
+    await flushAsync();
+    const mismatch = sb.api.getState().backendVersionMismatch;
+    assert.equal(mismatch && mismatch.kind, 'stale_backend', `${buttonId} must mark stale_backend mismatch`);
+    assert.equal(mismatch.reason, 'sidecar_route_not_found');
+    assert.equal(sb.doc.getElementById(buttonId).disabled, false);
+    assert.equal(sb.api.getTaskBusyKeysSize(), 0);
+  }
 });

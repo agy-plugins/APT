@@ -3,18 +3,21 @@ import { execFileSync, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+
+import {
+  buildTestChildEnv,
+  makeTestTempDir,
+  removeTestTempDir,
+} from './helpers/test-tmp.mjs';
 
 import {
   applyPluginUpdate,
@@ -131,7 +134,7 @@ async function startStubLsServer(t) {
 }
 
 async function startSidecarMainBridge(t, { pluginRoot, throttleMs = '0', prefix = 'pt-reload-' }) {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -269,15 +272,17 @@ process.on('SIGINT', shutdown);
 
   const child = spawn(process.execPath, [driverPath], {
     cwd: tempRoot,
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
-      ANTIGRAVITY_LS_ADDRESS: lsAddress,
-      ANTIGRAVITY_CSRF_TOKEN: 'test-csrf-token',
-      PROJECT_THREADS_PLUGIN_ROOT: actualPluginRoot,
-      PROJECT_THREADS_DRIFT_THROTTLE_MS: String(throttleMs),
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        ANTIGRAVITY_LS_ADDRESS: lsAddress,
+        ANTIGRAVITY_CSRF_TOKEN: 'test-csrf-token',
+        PROJECT_THREADS_PLUGIN_ROOT: actualPluginRoot,
+        PROJECT_THREADS_DRIFT_THROTTLE_MS: String(throttleMs),
+      },
+      { tempRoot },
+    ),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
@@ -331,11 +336,7 @@ process.on('SIGINT', shutdown);
         }
       });
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -642,16 +643,12 @@ test('PROJECT_THREADS_PLUGIN_ROOT dynamically isolates updater & Sidecar routes 
   const realHeadBefore = git(['rev-parse', 'HEAD'], REPO_ROOT);
 
   const prevEnvRoot = process.env.PROJECT_THREADS_PLUGIN_ROOT;
-  const tempSandbox = mkdtempSync(join(tmpdir(), 'pt-root-iso-'));
+  const tempSandbox = makeTestTempDir('pt-root-iso-');
   t.after(() => {
     resetUpdateCache();
     if (prevEnvRoot === undefined) delete process.env.PROJECT_THREADS_PLUGIN_ROOT;
     else process.env.PROJECT_THREADS_PLUGIN_ROOT = prevEnvRoot;
-    try {
-      rmSync(tempSandbox, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup lock
-    }
+    removeTestTempDir(tempSandbox);
   });
 
   // Dynamic resolveDefaultPluginDir() responds to runtime PROJECT_THREADS_PLUGIN_ROOT
@@ -688,13 +685,9 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
   const realBranchBefore = git(['symbolic-ref', '--short', 'HEAD'], REPO_ROOT);
   const realHeadBefore = git(['rev-parse', 'HEAD'], REPO_ROOT);
 
-  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-chan-switch-'));
+  const sandboxRoot = makeTestTempDir('pt-chan-switch-');
   t.after(() => {
-    try {
-      rmSync(sandboxRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup lock
-    }
+    removeTestTempDir(sandboxRoot);
   });
 
   const { pluginSandbox, headSha } = createSameCommitChannelSandbox(sandboxRoot, '1.2.0');
@@ -748,7 +741,7 @@ test('Same-commit channel switch (main@sha -> dev@sha) keeps Reload Required bad
 
   // Verify backend serverInfo directly
   const statusAfterApply = await bridge.getJson('/api/update_status?bg=0');
-  assert.equal(statusAfterApply.serverInfo.apiRevision, 20);
+  assert.equal(statusAfterApply.serverInfo.apiRevision, 21);
   assert.equal(statusAfterApply.serverInfo.versionDrifted, true);
   assert.equal(statusAfterApply.serverInfo.driftReason, 'applied_update');
   assert.ok(statusAfterApply.serverInfo.appliedUpdate);
@@ -868,13 +861,9 @@ test('Modifying non-main.mjs core runtime files triggers versionDrifted === true
 });
 
 test('No-op apply (updated: false) does NOT set appliedUpdate, versionDrifted, or Reload Required', async (t) => {
-  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-noop-upd-'));
+  const sandboxRoot = makeTestTempDir('pt-noop-upd-');
   t.after(() => {
-    try {
-      rmSync(sandboxRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup lock
-    }
+    removeTestTempDir(sandboxRoot);
   });
 
   const { pluginSandbox } = createSameCommitChannelSandbox(sandboxRoot, '1.2.0');
@@ -995,13 +984,9 @@ test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar
     );
   }
 
-  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-v131-watch-'));
+  const sandboxRoot = makeTestTempDir('pt-v131-watch-');
   t.after(() => {
-    try {
-      rmSync(sandboxRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup lock
-    }
+    removeTestTempDir(sandboxRoot);
   });
   const pluginDir = join(sandboxRoot, 'plugin');
   for (const rel of DEFAULT_DRIFT_WATCH_FILES) {
@@ -1051,7 +1036,7 @@ test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar
 
   const s0 = await bridge.getJson('/api/state');
   assert.equal(s0.serverInfo.versionDrifted, false);
-  assert.equal(s0.serverInfo.apiRevision, 20);
+  assert.equal(s0.serverInfo.apiRevision, 21);
   assert.ok(s0.serverInfo.bootToken);
 
   const slashAbs = join(pluginSandbox, 'lib', 'slash-commands.mjs');
@@ -1090,7 +1075,7 @@ test('v1.3.1: DEFAULT_DRIFT_WATCH_FILES covers sidecars/threads/{package,sidecar
     .replace(/&amp;/g, '&');
   const bootPayload = JSON.parse(unescaped);
   assert.equal(bootPayload.startedVersion, '1.3.0');
-  assert.equal(bootPayload.apiRevision, 20);
+  assert.equal(bootPayload.apiRevision, 21);
   assert.equal(bootPayload.bootToken, s0.serverInfo.bootToken);
   assert.equal('pluginRoot' in bootPayload, false);
   assert.equal('workspacePath' in bootPayload, false);
@@ -1121,8 +1106,8 @@ test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on man
         startedVersion: '1.4.0',
         diskVersion: '1.4.0',
         startedGitSha: 'eee5555',
-        bootToken: 'tok-rev21',
-        apiRevision: 21,
+        bootToken: 'tok-rev22',
+        apiRevision: 22,
         capabilities: ['update_status', 'update_check', 'update_apply'],
         versionDrifted: false,
       },
@@ -1130,8 +1115,8 @@ test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on man
     bootMeta: {
       startedVersion: '1.3.0',
       startedGitSha: 'aaa1111',
-      apiRevision: 20,
-      bootToken: 'tok-rev20',
+      apiRevision: 21,
+      bootToken: 'tok-rev21',
     },
     settingsScreenOpen: true,
   });
@@ -1170,7 +1155,7 @@ test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on man
     bootMeta: {
       startedVersion: '1.3.0-rc.2',
       startedGitSha: 'aaa1111',
-      apiRevision: 20,
+      apiRevision: 21,
       bootToken: 'tok-old-proc',
     },
     settingsScreenOpen: true,
@@ -1215,7 +1200,7 @@ test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on man
     bootMeta: {
       startedVersion: '1.3.0',
       startedGitSha: '',
-      apiRevision: 20,
+      apiRevision: 21,
       bootToken: 'tok-same-1',
     },
     settingsScreenOpen: true,
@@ -1300,7 +1285,7 @@ test('v1.3.1: Frontend bidirectional stale_frontend detection, warn toast on man
 });
 
 test('Issue #41: applyPluginUpdate writes pending-reload.json immediately after git merge (before checkPluginUpdate), survives Sidecar hot-restart with stale MCP, and auto-clears after MCP restart', async (t) => {
-  const sandboxRoot = mkdtempSync(join(tmpdir(), 'pt-issue41-e2e-'));
+  const sandboxRoot = makeTestTempDir('pt-issue41-e2e-');
   const geminiDir = join(sandboxRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -1308,11 +1293,7 @@ test('Issue #41: applyPluginUpdate writes pending-reload.json immediately after 
 
   t.after(() => {
     resetUpdateCache();
-    try {
-      rmSync(sandboxRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore cleanup lock
-    }
+    removeTestTempDir(sandboxRoot);
   });
 
   // 1. Create bare remote + pluginSandbox at v2.0.1, then push v2.1.0 to origin/main
@@ -1330,13 +1311,15 @@ test('Issue #41: applyPluginUpdate writes pending-reload.json immediately after 
   const spawnMcp = (envExtra = {}) => {
     const child = spawn(process.execPath, [join(REPO_ROOT, 'mcp', 'server.mjs')], {
       cwd: REPO_ROOT,
-      env: {
-        ...process.env,
-        ANTIGRAVITY_GEMINI_DIR: geminiDir,
-        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
-        PROJECT_THREADS_PLUGIN_ROOT: pluginSandbox,
-        ...envExtra,
-      },
+      env: buildTestChildEnv(
+        {
+          ANTIGRAVITY_GEMINI_DIR: geminiDir,
+          ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+          PROJECT_THREADS_PLUGIN_ROOT: pluginSandbox,
+          ...envExtra,
+        },
+        { tempRoot: sandboxRoot },
+      ),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     return child;
@@ -1476,7 +1459,10 @@ process.stdin.on('end', () => server.close(() => process.exit(0)));`,
     );
     const proc = spawn(process.execPath, [driverPath], {
       cwd: driverDir,
-      env: { ...process.env, ...bridgeEnv, ANTIGRAVITY_LS_ADDRESS: lsAddress, ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+      env: buildTestChildEnv(
+        { ...bridgeEnv, ANTIGRAVITY_LS_ADDRESS: lsAddress, ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+        { tempRoot: sandboxRoot },
+      ),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const port = await new Promise((resolvePort, rejectPort) => {

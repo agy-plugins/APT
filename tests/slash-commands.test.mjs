@@ -4,21 +4,19 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -47,7 +45,7 @@ import { parseThreadTranscript, resetTranscriptCaches } from '../lib/transcript.
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-slash-cmd-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const homeDir = join(tempRoot, 'home');
   const geminiDir = join(homeDir, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
@@ -84,11 +82,7 @@ function createTempEnv(t, prefix = 'pt-slash-cmd-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, homeDir, geminiDir, appDataDir, stateDir };
@@ -694,7 +688,7 @@ test('Issue #10 cache mtime invalidation, symlink escape rejection, and cross-pr
         false,
         'plugin/skills symlink escaping plugin boundary must be rejected',
       );
-      rmSync(pluginEscapeDir, { recursive: true, force: true });
+      removeTestTempDir(pluginEscapeDir);
       resetSlashCatalogCache();
     }
   }
@@ -1097,12 +1091,12 @@ test('Issue #10 Sidecar /api/commands, /api/thread_send action/serverInfo harden
   const slashMjs = readFileSync(join(REPO_ROOT, 'lib/slash-commands.mjs'), 'utf8');
 
   // 1. Static hygiene & API contract checks
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainMjs, /['"]slash_commands['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/commands['"],\s*handleCommands\)/);
   assert.match(mainMjs, /handleThreadSend[\s\S]*?action:\s*res\?\.action\s*\|\|\s*['"]send['"]/);
   assert.match(mainMjs, /handleThreadSend[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(appJs, /function\s+supportsSlashCommands\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]slash_commands['"]\)/);
   assert.match(
@@ -1257,13 +1251,13 @@ process.exit(0);
   );
   const { stdout: routeRun } = await execFileAsync(process.execPath, [driverPath], {
     cwd: REPO_ROOT,
-    env: process.env,
+    env: buildTestChildEnv(),
     encoding: 'utf8',
   });
   const rr = JSON.parse(routeRun);
   assert.equal(rr.hasCmdRoute, true);
   assert.equal(rr.cmdOk.ok, true);
-  assert.equal(rr.cmdOk.serverInfo.apiRevision, 20);
+  assert.equal(rr.cmdOk.serverInfo.apiRevision, 21);
   assert.equal(rr.cmdOk.serverInfo.capabilities.includes('slash_commands'), true);
   assert.equal(rr.cmdOk.skills.some((s) => s.name === 'sc-skill'), true);
   assert.equal(JSON.stringify(rr.cmdOk.skills).includes('SECRET BODY CONTENT'), false);
@@ -1272,10 +1266,10 @@ process.exit(0);
   assert.match(rr.cmdRetired.error, /retired/i);
   assert.equal(rr.sendOk.ok, true);
   assert.equal(rr.sendOk.action, 'send');
-  assert.equal(rr.sendOk.serverInfo.apiRevision, 20);
+  assert.equal(rr.sendOk.serverInfo.apiRevision, 21);
   assert.equal(rr.sendErr.ok, false);
   assert.equal(rr.sendErr.action, 'send');
-  assert.equal(rr.sendErr.serverInfo.apiRevision, 20);
+  assert.equal(rr.sendErr.serverInfo.apiRevision, 21);
   assert.ok(lsSent[0].includes(SKILL_TRIGGER_START));
 
   // 3. Frontend VM harness: triggers, fuzzy ranking, IME & Esc/Tab/Enter guards, 1.2s polling survival, A/B flows, capability gate, write safety

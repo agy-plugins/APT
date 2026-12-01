@@ -4,19 +4,18 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { createConversation, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -50,7 +49,7 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-rebind-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -78,7 +77,7 @@ function createTempEnv(t, prefix = 'pt-rebind-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -121,11 +120,10 @@ function createMockAgentApi(dir, name = 'agentapi', { extraScript = '' } = {}) {
 function runHook(event, payload, env) {
   const res = spawnSync(process.execPath, ['scripts/hook-handler.mjs', event], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({ hookEventName: event, ...payload }),
     encoding: 'utf8',
   });
@@ -1307,7 +1305,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/rebind_coordinator['"]/);
   assert.match(mainMjs, /app\.api\(['"]\/api\/create_and_rebind_coordinator['"]\s*,\s*handleCreateAndRebindCoordinator\s*,\s*['"]POST['"]\)/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/coordinator_candidates['"]/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainMjs, /['"]rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]create_and_rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]coordinator_candidates['"]/);
@@ -1320,7 +1318,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /handleCreateAndRebindCoordinator[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /handleCoordinatorCandidates[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.equal(/execFileSync/.test(mainMjs), false, 'sidecars/threads/main.mjs must never use execFileSync');
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(appJs, /function\s+supportsCreateAndRebindCoordinator\s*\(/);
   assert.match(appJs, /fetchJsonWithTimeout\(\s*`\/api\/coordinator_candidates\?\$\{qs\}`/);
   assert.match(
@@ -1894,21 +1892,20 @@ process.exit(0);
   );
 
   const { stdout } = await execFileAsync(process.execPath, [driverPath], {
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
       APT_PLUGIN_ROOT: REPO_ROOT,
-    },
+    }),
     encoding: 'utf8',
   });
   const probe = JSON.parse(stdout);
 
   // Route is strictly POST-only
   assert.deepEqual(probe.createRoutes, ['POST']);
-  assert.equal(probe.stateBefore.serverInfo.apiRevision, 20);
+  assert.equal(probe.stateBefore.serverInfo.apiRevision, 21);
   assert.equal(probe.stateBefore.serverInfo.capabilities.includes('create_and_rebind_coordinator'), true);
-  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 26);
+  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 27);
   assert.equal(probe.stateBefore.migrationNotice.visible, true);
 
   // Rejections fail closed before hitting CreateConversation

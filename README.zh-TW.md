@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.1.1-38BDF8?style=flat-square" alt="Version v2.1.1" />
+    <img src="https://img.shields.io/badge/version-v2.2.0-38BDF8?style=flat-square" alt="Version v2.2.0" />
     <img src="https://img.shields.io/badge/dependencies-零依賴%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依賴" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -26,11 +26,11 @@
 | 亮點 | 帶來的體驗 |
 | --- | --- |
 | 🧭 **總控專注決策** | 主窗常駐總控專攻拆解與拍板，支援一鍵喚起總控批次封存已合併的乾淨 Worktree。 |
-| 📋 **總控任務清單（`#39`）** | 依專案隔離的 `tsk-NNN` 任務聚合活躍與已封存執行緒，支援看板分組/平鋪檢視與隨需延遲載入。 |
+| 📋 **總控任務清單（`#39`）** | 依專案隔離的 `tsk-NNN` 任務聚合活躍與已封存執行緒，支援分組/平鋪檢視、隨需延遲載入與「歸檔任務並歸檔執行緒」雙按鈕。 |
 | 🌿 **三軌隔離並行** | Worktree 改程式、唯讀零拷貝調研與獨立 Review 審查三軌並行，即時統計多輪執行時長。 |
 | 🤖 **雙引擎與外部會話** | 支援 Antigravity 與獨立 **Codex CLI** 雙引擎執行，並支援專案內外部原生 `~/.codex/sessions` 發現與本地可逆軟封存（`#32`、`#36`）。 |
 | 📥 **待決策一鍵收口** | 完工自動彙總置頂，支援快捷按鈕、自訂指令直接回覆與本地同步極速讀取（`#38`）。 |
-| 👀 **內嵌預覽與即時步驟（`#40`）** | 側欄 1:1 預覽並精準解鎖子執行緒 `update_steps` 清單，支援 `/` 技能補全、摺疊工作執行緒區與大封存分批載入。 |
+| 👀 **內嵌預覽與即時步驟（`#40`）** | 側欄 1:1 預覽並精準解鎖 `update_steps`，支援 `/` Skills 無閃爍選單、輪詢捲動保活、摺疊工作執行緒區與大封存分批載入。 |
 | 🧠 **分層共享記憶** | 多專案獨立 `thr-NNN` 隔離，薄索引配按需專題知識庫，支援 `legacy` 一鍵 AI 智慧拆分。 |
 | 🔄 **遷移、守衛與雙語更新** | v1.x 跨程序無損遷移、雙裝衝突守衛、首屏逾時恢復（`#38`）、跨程序 MCP 漂移與熱重啟待重載持久化（`#41`）及 1:1 中英更新日誌。 |
 
@@ -91,11 +91,11 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 核心機制與工程約定
 
 - **`v20` 協定、無損遷移與雙裝守衛（`#33`）**：由 `PreInvocation` / `PreToolUse` / `Stop` 鉤子守護；`lib/migration.mjs` 於 MCP / Sidecar / Hook 並發首啟下以原子鎖完成唯讀拷貝、符號連結拒跟、路徑重寫與全量驗證（配合 `loadRegistry()` 與 `codex-events.mjs` 執行期路徑兜底自癒）；`lib/install-guard.mjs` 精確區分單份正常安裝、原地升級（`legacy_dir_inplace` 零誤報）與雙裝衝突（`dual_install`），並透過 `POST /api/migration_notice_dismiss` 支援總控過渡卡片永久關閉。
-- **總控任務清單與分組看板（`#39`）**：提供依專案隔離的 `tsk-NNN` 任務管理（`lib/tasks.mjs` 與第 9 個 MCP 工具 `manage_tasks`），支援 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 及釋放態墓碑合併保護；Sidecar `API rev 20`（`26` 項 `SERVER_CAPABILITIES` 含 `coordinator_tasks`）新增分組/平鋪看板檢視、派發抽屜 `taskId` 綁定、任務管理彈窗與封存關聯執行緒隨需載入。
+- **總控任務清單與分組看板（`#39`）**：提供依專案隔離的 `tsk-NNN` 任務管理（`lib/tasks.mjs` 與第 9 個 MCP 工具 `manage_tasks`），支援 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 及釋放態墓碑合併保護；Sidecar `API rev 21`（`27` 項 `SERVER_CAPABILITIES` 含 `coordinator_tasks` 與 `coordinator_task_archive_threads`）新增分組/平鋪看板檢視、派發抽屜 `taskId` 綁定、任務管理彈窗、封存關聯執行緒隨需載入，以及封存任務彈窗雙按鈕（**`僅歸檔任務`** vs **`歸檔任務並歸檔執行緒 (N)`**），經 Fail-Closed 即時 `GetConversation` `runState` 預檢（並行上限 6 與 `archive_thread` `forceWorktree: false`）安全清理乾淨已合併 Worktree 並保留未合併/有改動的 Worktree。
 - **依模式封存、批次清理與待決策收口**：唯讀與 Review 執行緒回報後可自主封存；Worktree 程式碼執行緒（位於 `../.worktrees/<repo>/<thread-slug>`）保留至使用者驗收通過後自動封存，並相容一般合併與 `cherry-pick` 清理。工作執行緒標題列提供總控級 **`一鍵封存`** 按鈕，經 `#pt-modal` 確認並由後端即時覆核後向總控發送結構化 `[BOARD_ACTION]` 批次清理乾淨已合併 Worktree；已封存頁籤新增 **`全部 / 待清理 Worktree`** 膠囊篩選器與即時計數（對無工作樹封存保持零 LS/Git 輪詢開銷）。顯式決策支援 `send_coordinator` / `archive_thread` / `dismiss` 快捷按鈕與內嵌 `custom_reply` 自訂指令回覆（具備冪等認領、忽略稽核欄位 `dismissReason` / `dismissSource` 與解決後 `merge_ready` 回彈抑制），並與 Worktree 自動提示依執行緒去重。
 - **雙層共享專案記憶與 AI 智慧拆分**：將 `.agents/rules/project-memory.md` 保持為常駐薄索引（`<= 60` 行 / `~4KB`），模組細節沉澱至按需 `.agents/memory/<topic>.md` 並於派發時依關鍵字自動推薦。支援存量單檔記憶一鍵無損升級（保留驗證通過的 `legacy` 封存與原子回滾，並明確封存彈窗僅重設本地狀態）、在 `legacy` 專題卡片一鍵觸發 **`智慧拆分`**（`[LEGACY_TOPIC_SPLIT_REQUEST]`，由總控語意拆分並自動清理舊封存）、受控預設合併規範以及跨程序檔案鎖保護。
 - **Fail-Closed 隔離、背景看門狗與 `update_steps` 解鎖（`#40`）**：基於即時 `GetConversation` 中繼資料與 Git 主儲存庫根執行跨專案隔離（`get_thread_detail` / `send_thread_message` / `archive_thread` 預設強制檢核作用域，除非顯式傳入 `scope: "*"`；專案內 `thr-NNN` 與相容舊 `#N` 檢索均嚴格限定於目前專案）。內建依專案獨立運作的非阻塞背景看門狗（`lib/watchdog.mjs`），巡檢長時卡滯、非同步 `run_command` 任務與狀態失配並支援靜默、冷卻與原子認領去重；`dispatch_thread` 與後續續跑經 `SendUserCascadeMessage` 攜帶 `customAgentSpec`（`AGENT_SURFACE_CLI`）及具體 `plannerConfig` 硬護欄（遇欄位拒絕自動 fail-open 重試），為 Worker 執行緒精準解鎖 `update_steps` 即時進度清單且對 Coordinator 零污染。
-- **三檔預設模型、斜線技能、時長遙測與前端效能（`#36`）**：兩級模型家族 + 思考檔位懸浮選擇器支援執行緒中途切模型，明確展示「下一則訊息生效」草稿態橫幅與一鍵還原，配合 `Extra High` 全鏈路正規化、三檔獨立預設模型（Worktree / 唯讀 / Review）與原生 **`inherit`（跟隨總控）**；內嵌預覽支援 `/` 斜線指令與 Skill 補全（`lib/slash-commands.mjs`、`[pt-skill-trigger]` 觸發區塊注入及主視窗專屬命令接力橫幅）；零額外 RPC 顯示 Token 總計、壓縮線進度、壓縮次數以及多輪累計/執行中即時遞增/封存凍結時長統計。Swarm 風格看板採用 `--pt-*` 獨立權杖、結構化狀態摘要與卡片中繼資料徽章、`ReadProject` 真實專案名、防摺疊裁剪的 `.chat-stream` / `.trace-box` 版面、工作執行緒區可摺疊開關（`localStorage` 持久化且保持 `#o2-overview-top` 即時活躍）、大封存 40 筆/批增量分頁與 `data-rel-ts` 原地相對時間更新、1:1 內嵌 **`Preview`** 抽屜（支援即時停止取消）與 **`Open ↗`** 彈出，介面自動跟隨 `English / 简体中文 / 繁體中文`。
+- **三檔預設模型、斜線技能、時長遙測與前端效能（`#36`）**：兩級模型家族 + 思考檔位懸浮選擇器支援執行緒中途切模型，明確展示「下一則訊息生效」草稿態橫幅與一鍵還原，配合 `Extra High` 全鏈路正規化、三檔獨立預設模型（Worktree / 唯讀 / Review）與原生 **`inherit`（跟隨總控）**；內嵌預覽支援 `/` 斜線指令與 Skill 補全（`lib/slash-commands.mjs`、`#pt-slash-menu` 鍵控原地無閃爍高亮、`.is-kb-nav` 防靜止游標搶焦、`[pt-skill-trigger]` 觸發區塊注入及主視窗專屬命令接力橫幅）；零額外 RPC 顯示 Token 總計、壓縮線進度、壓縮次數以及多輪累計/執行中即時遞增/封存凍結時長統計。Swarm 風格看板採用 `--pt-*` 獨立權杖、結構化狀態摘要與卡片中繼資料徽章、`ReadProject` 真實專案名、防摺疊裁剪的 `.chat-stream` / `.trace-box` 版面、主看板輪詢捲動保活（`beginBoardScrollPreserve`）與鍵控原地 DOM 調和（`#o2-overview-top` / `#o2-threads-list`）、工作執行緒區可摺疊開關（`localStorage` 持久化且保持 `#o2-overview-top` 即時活躍）、大封存 40 筆/批增量分頁與 `data-rel-ts` 原地相對時間更新、1:1 內嵌 **`Preview`** 抽屜（支援即時停止取消）與 **`Open ↗`** 彈出，介面自動跟隨 `English / 简体中文 / 繁體中文` 並配齊 10 語種共 20 張深淺色工作流 SVG。
 - **獨立 Codex CLI 引擎、統一設定與外部軟封存（`#27`、`#30`-`#32`、`#34`、`#36`）**：脫離 Antigravity LS 於隔離 Git Worktree（或唯讀/審查作用域）調度 `codex exec` / `codex exec resume`，於 Windows 下靜態解包 npm `codex.js` shim 直連原生 `codex.exe` 並優選真 CUI `node.exe` 消除黑框閃爍；`lib/engines/codex-external-sessions.mjs`（`#32`）依目前專案主倉與 Worktree 作用域安全發現並唯讀預覽未託管的外部 `~/.codex/sessions` 會話與可複製 `codex resume` 指令，而 `lib/engines/codex-external-archives.mjs`（`#36`）將本地可逆軟封存持久化至 `<stateDir>/external-codex-archives.json`（含鎖與依專案隔離，零修改 `~/.codex/` 原生檔案與資料庫），配合鑑權後 `stamp` 增量短路及批次封存/還原互動。設定頁頂部統一配置 `worktree` / `readonly` / `review` 的 `[引擎] + [模型] + [檔位]`，配合三層離線目錄兜底、`worktree_removed` 隔離、`danger-full-access` 風險確認及白名單 `@openai/codex` 一鍵安裝（`POST /api/codex_install`）。
 - **防卡重連降級、讀快路徑、可觀測性與雙語更新器（`#38`）**：精簡高頻 `/api/state` 載荷並設定 7 秒時間預算降級快照與首屏 `getWorkspaceUris` 逾時恢復卡（**`Retry Now`**），MCP `manage_decisions(list)` 走本地同步讀快路徑（零 LS RPC 與零 Git 子程序開銷），`sidecar.log` 記錄慢請求與程序異常診斷日誌；Transcript 與 Codex 事件快取設 48 MB / 256 與 16 MB / 128 雙上限；雙渠道 **`stable`** / **`dev`** 安全 `--ff-only` 升級與 `lib/updater.mjs` 1:1 中英雙語 GitHub Release 日誌展示（含 SemVer 下界校驗與 `git_commit_fallback`），配合涵蓋 `30` 個核心檔案的 `lib/version-drift.mjs` 監控、`<meta name="pt-client-boot">` 雙向漂移偵測，以及 `v2.1.1`（`#41`）跨程序 MCP 執行快照（`runtime/mcp-<pid>.json`）與 Sidecar 熱重啟持久化 `pending-reload.json` 待重載提醒。
 
@@ -125,7 +125,7 @@ apt/
 ├── hooks.json                              # PreInvocation / PreToolUse / Stop 生命週期鉤子
 ├── assets/
 │   ├── logo.svg                            # 向量外掛與儲存庫 Logo
-│   └── workflow-*.svg                      # 深淺色自適應三語三軌工作流配圖
+│   └── workflow-*.svg                      # 全 10 語種 20 張深淺色自適應三軌工作流配圖
 ├── rules/AGENTS.md                         # Coordinator 與 Worktree 隔離規則
 ├── skills/coord/SKILL.md                   # /coord 技能工作流指引
 ├── mcp/server.mjs                          # Stdio MCP Server（apt-coordinator、9 工具、漂移與雙裝提醒）
@@ -156,7 +156,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 檢視設定（APT）
 │   ├── package.json
-│   ├── main.mjs                            # 本地 API 服務（rev 20）、雙裝守衛、一鍵換綁與 Codex 路由
+│   ├── main.mjs                            # 本地 API 服務（rev 21）、雙裝守衛、一鍵換綁與 Codex 路由
 │   ├── index.html                          # Swarm 風格 APT 看板、衝突/遷移引導卡片、設定頁與預覽抽屜
 │   ├── theme.css                           # --pt-* 獨立命名空間樣式表（深淺色主題）
 │   └── app.js                              # 即時輪詢、斜線選單、模型草稿態、雙裝守衛與遷移引導互動

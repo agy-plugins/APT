@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   buildModelConfigLookup,
@@ -306,7 +306,7 @@ test('extractModelFromSteps handles USER_SETTINGS_CHANGE, dots in model names, q
 });
 
 test('syncThreads and getThreadMessages resolve live models, mid-thread switches, and offline transcript fallback', async (t) => {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-thr004-'));
+  const tempRoot = makeTestTempDir('pt-thr004-');
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -377,7 +377,7 @@ test('syncThreads and getThreadMessages resolve live models, mid-thread switches
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   const convLiveId = 'conv-live-00000001';

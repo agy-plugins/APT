@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   WORKER_UPDATE_STEPS_AGENT_SPEC,
@@ -38,7 +39,7 @@ import {
 } from '../lib/store.mjs';
 import { triggerWatchdogPatrol } from '../lib/watchdog.mjs';
 
-const REPO_ROOT = process.cwd();
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const SAMPLE_CATALOG = {
   clientModelConfigs: [
@@ -71,7 +72,7 @@ const SAMPLE_CATALOG = {
 };
 
 function createTempEnv(t, prefix = 'pt-surface-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -101,7 +102,7 @@ function createTempEnv(t, prefix = 'pt-surface-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -2669,10 +2670,10 @@ test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, s
   assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
 });
 
-test('Issue #40 static & hygiene invariants: API rev 20, DIRECTIVE_VERSION 20, LF line endings, and zero U+00B7', () => {
+test('Issue #40 static & hygiene invariants: API rev 21, DIRECTIVE_VERSION 20, LF line endings, and zero U+00B7', () => {
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
 
   for (const rel of [

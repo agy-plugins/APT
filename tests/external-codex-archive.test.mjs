@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -15,9 +14,9 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 import {
@@ -120,7 +119,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   }
 
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'main.mjs must never use execFileSync');
-  assert.match(mainSrc, /const SERVER_API_REVISION = 20;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 21;/);
   assert.match(mainSrc, /'external_codex_archive'/);
   assert.match(
     mainSrc,
@@ -132,7 +131,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   );
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_archive_get/);
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_unarchive_get/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 20;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 21;/);
 
   for (const [label, src] of [
     ['codex-external-archives.mjs', archivesSrc],
@@ -150,7 +149,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
 });
 
 test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, idempotency, corrupt recovery, and symlink rejection', () => {
-  const root = mkdtempSync(join(tmpdir(), 'pt-ext-arch-store-'));
+  const root = makeTestTempDir('pt-ext-arch-store-');
   try {
     const stateDir = join(root, 'state-apt');
     const scopeA = join(root, 'repo-a');
@@ -305,13 +304,13 @@ test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, ide
       );
     }
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTestTempDir(root);
   }
 });
 
 test('Issue #36 index cache & stamp short-circuit: index hit avoids re-walk, stamp unchanged short-circuits, invalidation falls back safely', () => {
   resetExternalCodexSessionsCache();
-  const root = mkdtempSync(join(tmpdir(), 'pt-ext-idx-'));
+  const root = makeTestTempDir('pt-ext-idx-');
   try {
     const repoA = join(root, 'repo-a');
     const repoB = join(root, 'repo-b');
@@ -476,12 +475,12 @@ test('Issue #36 index cache & stamp short-circuit: index hit avoids re-walk, sta
     assert.equal(reindexedRes.indexHit, true);
     assert.equal(getExternalCodexSessionCacheStats().walkCount, walkCountBeforeFallback + 1);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTestTempDir(root);
   }
 });
 
 test('Issue #36 Sidecar rev 19 routes & store E2E: archive/unarchive, view filtering, stamp short-circuit, fail-closed security, zero ~/.codex mutation & managed isolation', async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-ext-arch-e2e-'));
+  const tempRoot = makeTestTempDir('pt-ext-arch-e2e-');
   try {
     const geminiDir = join(tempRoot, 'gemini');
     const appDataDir = join(tempRoot, 'appdata');
@@ -717,21 +716,20 @@ process.exit(0);
 
     const out = execFileSync(process.execPath, [driver], {
       cwd: tempRoot,
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         ANTIGRAVITY_GEMINI_DIR: geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: appDataDir,
         CODEX_HOME: codexHome,
         PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
-      },
+      }),
       encoding: 'utf8',
     });
     const parsed = JSON.parse(out);
 
-    // 1. POST-only method checks & rev 20 capabilities
+    // 1. POST-only method checks & rev 21 capabilities
     assert.deepEqual(parsed.archMethods, ['POST']);
     assert.deepEqual(parsed.unarchMethods, ['POST']);
-    assert.equal(parsed.initList.serverInfo.apiRevision, 20);
+    assert.equal(parsed.initList.serverInfo.apiRevision, 21);
     assert.ok(parsed.initList.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(parsed.initList.activeCount, 3);
     assert.equal(parsed.initList.archivedCount, 0);
@@ -741,7 +739,7 @@ process.exit(0);
     assert.equal(parsed.archOne.action, 'external_codex_archive');
     assert.deepEqual(parsed.archOne.archivedIds, [extA1]);
     assert.equal(parsed.archOne.archivedCount, 1);
-    assert.equal(parsed.archOne.serverInfo.apiRevision, 20);
+    assert.equal(parsed.archOne.serverInfo.apiRevision, 21);
 
     assert.equal(parsed.archOneRepeat.ok, true);
     assert.equal(parsed.archOneRepeat.action, 'external_codex_archive');
@@ -898,13 +896,13 @@ process.exit(0);
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;
     delete process.env.CODEX_HOME;
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   }
 });
 
 test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archivedCount 100% consistent across list/archive/unarchive, unarchives cleanly, and rejects foreign entries fail-closed', () => {
   resetExternalCodexSessionsCache();
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-ext-arch-wt-del-'));
+  const tempRoot = makeTestTempDir('pt-ext-arch-wt-del-');
   try {
     const geminiDir = join(tempRoot, 'gemini');
     const appDataDir = join(tempRoot, 'appdata');
@@ -1013,7 +1011,7 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
 
     // 2. Remove out-of-repo Git worktree (and remove one of its rollout files, keeping the other rollout on disk)
     gitExec(repoA, ['worktree', 'remove', '--force', wtExtA]);
-    rmSync(wtExtA, { recursive: true, force: true });
+    removeTestTempDir(wtExtA);
     rmSync(fileWtADeleted, { force: true });
     resetExternalCodexSessionsCache();
 
@@ -1131,6 +1129,6 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;
     delete process.env.CODEX_HOME;
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   }
 });

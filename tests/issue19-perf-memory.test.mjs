@@ -3,20 +3,18 @@ import assert from 'node:assert/strict';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
-  rmSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { execFile, spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const execFileAsync = promisify(execFile);
 const WORKTREE_ROOT = resolve(import.meta.dirname, '..');
@@ -24,7 +22,7 @@ const STORE_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'store.mjs')).href;
 const TRANSCRIPT_URL = pathToFileURL(join(WORKTREE_ROOT, 'lib', 'transcript.mjs')).href;
 
 function makeIsolatedEnv(prefix = 'pt-issue19-') {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+  const root = makeTestTempDir(prefix);
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -251,12 +249,11 @@ async function runMainRouteProbe({ geminiDir, appDataDir, pluginRoot, requests }
     process.execPath,
     ['--input-type=module', '-e', script],
     {
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         ANTIGRAVITY_GEMINI_DIR: geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: appDataDir,
         PROJECT_THREADS_PLUGIN_ROOT: pluginRoot,
-      },
+      }),
       maxBuffer: 16 * 1024 * 1024,
     },
   );
@@ -737,7 +734,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 20);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 21);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);
@@ -755,7 +752,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     assert.equal(detailRes.json.ok, true);
     assert.ok(detailRes.json.thread.taskPrompt.length >= 3000);
   } finally {
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 
@@ -985,7 +982,7 @@ test('Issue #19 P1-2 Transcript dual-dimension LRU byte budget and GENERIC full-
       },
     );
   } finally {
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 
@@ -1125,7 +1122,7 @@ test('Issue #19 P1-3 Zero trace.calls double serialization + Frontend lazy hydra
     assert.ok(sb.elChatStream.innerHTML.includes('Message body #1'));
     assert.equal(sb.elChatStream.querySelector('button[data-action="load-earlier"]'), null);
   } finally {
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 
@@ -1295,7 +1292,7 @@ test('Issue #19 P2-1 & P2-2: loadRegistry statSync cache, safe sync-claims pruni
     assert.equal(sb.pendingModelByThread.has('thr-002'), true);
     assert.equal(sb.pendingModelByThread.has('thr-archived'), false);
   } finally {
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 
@@ -1492,7 +1489,7 @@ test('Issue #19 thr-156 P1-1 & P2-1 regression: unarchive counter/cache sync, ar
     assert.equal(sb.pendingModelByThread.has('thr-001'), true);
     assert.equal(sb.pendingModelByThread.has('thr-stale-x'), false);
   } finally {
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 
@@ -1649,11 +1646,10 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, co
       process.execPath,
       ['--input-type=module', '-e', probeScript],
       {
-        env: {
-          ...process.env,
+        env: buildTestChildEnv({
           ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
           ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-        },
+        }),
       },
     );
     assert.match(stdout, /TOCTOU_AND_BIGINT_OK/);
@@ -1721,7 +1717,7 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry bigint stamp precision, co
       },
     );
   } finally {
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 
@@ -1854,7 +1850,7 @@ test('Issue #19 thr-156 P1-3 regression: pruneSyncClaims & pruneSyncClaimsForThr
     } catch {
       // ignore
     }
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 

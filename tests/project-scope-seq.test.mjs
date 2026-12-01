@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -36,7 +36,7 @@ import {
 } from '../lib/store.mjs';
 
 function createTempEnv(t, prefix = 'pt-scope-seq-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -64,11 +64,7 @@ function createTempEnv(t, prefix = 'pt-scope-seq-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -1074,13 +1070,12 @@ test('MCP stdio server: schema scope params, fail-closed cross-project rejection
 
   const proc = await runMcpStdio(
     repoRoot,
-    {
-      ...process.env,
+    buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: mockLs.address,
       ANTIGRAVITY_CSRF_TOKEN: mockLs.csrfToken,
-    },
+    }),
     requests,
   );
 
@@ -1226,11 +1221,10 @@ test('Opus P1-1/P1-4/P1-5 regressions: DIRECTIVE_VERSION=18 enforces scope param
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
   const hookProc = spawnSync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: repoRoot,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'coord-v14-test',
@@ -1678,8 +1672,8 @@ test('Bug #11: URI-safe normalizeKey/uriToPath, deleted worktree fallback, unrel
   const mainSource = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
   const hookSource = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
   const appSource = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
-  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
-  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(mainSource, /\/api\/thread_messages[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);
   assert.match(mainSource, /handleThreadSend[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);

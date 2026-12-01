@@ -81,7 +81,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 20;
+const SERVER_API_REVISION = 21;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -109,6 +109,7 @@ const SERVER_CAPABILITIES = [
   'dual_install_guard',
   'migration_transition_notice',
   'coordinator_tasks',
+  'coordinator_task_archive_threads',
 ];
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -1523,6 +1524,7 @@ async function handleTaskAction(data = {}) {
       ...(hasForceReassign ? { forceReassign: parseBool(data.forceReassign, true) } : {}),
       ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
       ...(hasIncludeThreads ? { includeThreads: parseBool(data.includeThreads, false) } : {}),
+      ...(data.archiveThreads === true ? { archiveThreads: true } : {}),
     });
     return {
       ...res,

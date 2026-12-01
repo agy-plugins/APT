@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   getGeminiDir,
@@ -26,7 +26,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = dirname(HERE);
 
 function setupIsolatedEnv(t, { lsAddress = '', csrfToken = '' } = {}) {
-  const tmpRoot = mkdtempSync(join(tmpdir(), 'pt-project-name-test-'));
+  const tmpRoot = makeTestTempDir('pt-project-name-test-');
   const geminiDir = join(tmpRoot, 'gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   mkdirSync(join(geminiDir, 'config', 'projects'), { recursive: true });
@@ -55,11 +55,7 @@ function setupIsolatedEnv(t, { lsAddress = '', csrfToken = '' } = {}) {
       if (prevEnv[k] === undefined) delete process.env[k];
       else process.env[k] = prevEnv[k];
     }
-    try {
-      rmSync(tmpRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp cleanup locks
-    }
+    removeTestTempDir(tmpRoot);
   });
 
   return { tmpRoot, geminiDir, appDataDir };

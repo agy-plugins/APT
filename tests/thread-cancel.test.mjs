@@ -4,19 +4,18 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,7 +51,7 @@ import { mergeWatchdogStateMaps, patrolProjectScope } from '../lib/watchdog.mjs'
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-thread-cancel-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -84,11 +83,7 @@ function createTempEnv(t, prefix = 'pt-thread-cancel-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -815,7 +810,7 @@ test('Issue #20 callback safety: manual cancel suppresses false [THREAD_COMPLETI
       terminationReason: 'NO_TOOL_CALL',
     }),
     encoding: 'utf8',
-    env: process.env,
+    env: buildTestChildEnv(),
   });
   assert.equal(stopHookRes.status, 0);
 
@@ -830,7 +825,7 @@ test('Issue #20 callback safety: manual cancel suppresses false [THREAD_COMPLETI
         lastUserInput: 'Status check?',
       }),
       encoding: 'utf8',
-      env: process.env,
+      env: buildTestChildEnv(),
     },
   );
   assert.equal(preHookRes.status, 0);
@@ -897,12 +892,12 @@ test('Issue #20 Sidecar API & Frontend UI: rev 9, thread_cancel capability, clic
   const indexHtml = readFileSync(join(REPO_ROOT, 'sidecars/threads/index.html'), 'utf8');
   const themeCss = readFileSync(join(REPO_ROOT, 'sidecars/threads/theme.css'), 'utf8');
 
-  // 1. Server API revision 20 & capability wiring
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  // 1. Server API revision 21 & capability wiring
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainMjs, /['"]thread_cancel['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/thread_cancel['"],\s*handleThreadCancel\)/);
   assert.match(mainMjs, /handleThreadCancel[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(appJs, /function\s+supportsThreadCancel\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]thread_cancel['"]\)/);
   assert.match(
@@ -1008,7 +1003,7 @@ process.exit(0);
   );
   const { stdout: routeRun } = await execFileAsync(process.execPath, [driverPath], {
     cwd: REPO_ROOT,
-    env: process.env,
+    env: buildTestChildEnv(),
     encoding: 'utf8',
   });
   const routeResult = JSON.parse(routeRun);
@@ -1017,12 +1012,12 @@ process.exit(0);
   assert.equal(routeResult.resOk.ok, true, JSON.stringify(routeResult.resOk));
   assert.equal(routeResult.resOk.action, 'cancel');
   assert.equal(routeResult.resOk.canceled, true);
-  assert.equal(routeResult.resOk.serverInfo.apiRevision, 20);
+  assert.equal(routeResult.resOk.serverInfo.apiRevision, 21);
   assert.equal(routeResult.resOk.serverInfo.capabilities.includes('thread_cancel'), true);
   assert.equal(routeResult.resErr.ok, false);
   assert.equal(routeResult.resErr.action, 'cancel');
   assert.match(routeResult.resErr.error, /Project scope is required/);
-  assert.equal(routeResult.resErr.serverInfo.apiRevision, 20);
+  assert.equal(routeResult.resErr.serverInfo.apiRevision, 21);
 
   // 3. Frontend VM harness: button state, click vs Enter isolation, capability check, write safety, #thread-toast 3-way routing
   const i18nStart = appJs.indexOf('const I18N = {');
@@ -1888,7 +1883,7 @@ test('6. P0-2: Native sidebar resumption lifts cancel suppression across Stop, P
       const child = execFile(
         process.execPath,
         [join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), eventName],
-        { encoding: 'utf8', env: process.env },
+        { encoding: 'utf8', env: buildTestChildEnv() },
         (err, stdout, stderr) => {
           if (err) reject(err);
           else resolve({ stdout, stderr });

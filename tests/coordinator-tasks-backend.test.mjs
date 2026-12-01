@@ -4,17 +4,15 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -40,6 +38,7 @@ import {
   syncThreads,
 } from '../lib/store.mjs';
 import {
+  createTaskService,
   normalizeTaskRecord,
   normalizeTaskScopeKey,
   sanitizeTaskIssueRef,
@@ -50,7 +49,7 @@ import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-tasks-stage1-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -78,7 +77,15 @@ function createTempEnv(t, prefix = 'pt-tasks-stage1-') {
   resetRepoInfoCache();
   resetStorePerfCaches();
 
-  t.after(() => {
+  const preCleanups = [];
+  t.after(async () => {
+    for (const fn of preCleanups) {
+      try {
+        await fn();
+      } catch {
+        // Ignore pre-cleanup errors
+      }
+    }
     resetModelConfigCache();
     resetRepoInfoCache();
     resetStorePerfCaches();
@@ -86,14 +93,10 @@ function createTempEnv(t, prefix = 'pt-tasks-stage1-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp handle cleanup lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
-  return { tempRoot, geminiDir, appDataDir, stateDir };
+  return { tempRoot, geminiDir, appDataDir, stateDir, preCleanups };
 }
 
 function initGitRepo(repoDir) {
@@ -270,8 +273,7 @@ async function callMcpBatch(env, requests, pluginRootOverride = '') {
   const input = `${requests.map((r) => JSON.stringify(r)).join('\n')}\n`;
   const res = await spawnProcAsync(process.execPath, ['mcp/server.mjs'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
       ...(pluginRootOverride
@@ -280,7 +282,7 @@ async function callMcpBatch(env, requests, pluginRootOverride = '') {
             PROJECT_THREADS_PLUGIN_ROOT: pluginRootOverride,
           }
         : {}),
-    },
+    }),
     input,
   });
   assert.equal(res.status, 0, `MCP server exited with ${res.status}: ${res.stderr}`);
@@ -991,6 +993,22 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
 
   // 3. Codex engine dispatchThread(taskId) atomic binding
   let capturedCodexPrompt = '';
+  let triggerCodexExit = null;
+  let codexThreadId = '';
+  env.preCleanups.push(async () => {
+    if (!triggerCodexExit) return;
+    const fn = triggerCodexExit;
+    triggerCodexExit = null;
+    fn({ code: 0, signal: '' });
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const th = codexThreadId ? loadRegistry({ bypassCache: true }).threads?.[codexThreadId] : null;
+      if (th?.codex?.exitedAt && (!th?.lastSummary || th?.notifiedCoordinatorAt)) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  });
   const codexThread = await dispatchThread({
     workspacePath: repoA,
     coordinatorId: 'conv-coord-a',
@@ -1008,7 +1026,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
       execFileFn: (_cmd, _args, _opts, cb) => cb(null, '', ''),
       spawnCodexTurn: ({ promptText, onExit }) => {
         capturedCodexPrompt = promptText;
-        t.after(() => onExit?.({ code: 0, signal: '' }));
+        triggerCodexExit = onExit;
         return {
           pid: 99999,
           pidStartedAt: '2026-11-30T03:00:00.000Z',
@@ -1017,6 +1035,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
       },
     },
   });
+  codexThreadId = codexThread.threadId;
   assert.equal(codexThread.taskId, taskA1.taskKey);
   assert.equal(codexThread.taskLocalId, 'tsk-001');
   assert.match(capturedCodexPrompt, /Parent Task.*\[tsk-001\].*Implement OAuth Tasks/);
@@ -1133,11 +1152,10 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
 
   const hookOutRaw = await spawnProcAsync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'conv-coord-a2',
@@ -1758,11 +1776,10 @@ test('Issue #39 Review (thr-256) P1-3, P1-4, P2-1, P2-2 & P2-3: bidirectional sa
 
   const projHookOut = await spawnProcAsync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'conv-coord-proj',
@@ -1774,4 +1791,483 @@ test('Issue #39 Review (thr-256) P1-3, P1-4, P2-1, P2-2 & P2-3: bidirectional sa
     .map((s) => s.systemMessage?.systemMessage || '')
     .join('\n');
   assert.match(projHookText, /\[tsk-001\]/);
+});
+
+test('Coordinator task archive: MCP manageTasks(action="archive") stays container-only while executeTaskAction/createTaskService isolates per-thread errors', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-arch-iso-');
+  const repoDir = join(env.tempRoot, 'repo-iso');
+  initGitRepo(repoDir);
+  const key = normalizeKey(repoDir);
+
+  const mockReg = {
+    version: 1,
+    seq: 3,
+    decisionSeq: 0,
+    projectSeqs: { [key]: 3 },
+    taskSeqs: { [key]: 2 },
+    coordinators: {
+      [key]: {
+        key,
+        conversationId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        defaultBranch: 'main',
+      },
+    },
+    threads: {
+      'pt-iso00001-thr-001': {
+        threadId: 'pt-iso00001-thr-001',
+        localId: 'thr-001',
+        displayId: 'thr-001',
+        projectSeq: 1,
+        workspaceKey: key,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        conversationId: 'conv-iso-1',
+        coordinatorId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        taskId: 'pt-iso00001-tsk-001',
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'MCP container preserved thread',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-iso00001-thr-002': {
+        threadId: 'pt-iso00001-thr-002',
+        localId: 'thr-002',
+        displayId: 'thr-002',
+        projectSeq: 2,
+        workspaceKey: key,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        conversationId: 'conv-iso-2',
+        coordinatorId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        taskId: 'pt-iso00001-tsk-002',
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Failing thread in task 2',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-iso00001-thr-003': {
+        threadId: 'pt-iso00001-thr-003',
+        localId: 'thr-003',
+        displayId: 'thr-003',
+        projectSeq: 3,
+        workspaceKey: key,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        conversationId: 'conv-iso-3',
+        coordinatorId: 'conv-coord-iso',
+        projectId: 'proj-iso',
+        taskId: 'pt-iso00001-tsk-002',
+        taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+        title: 'Healthy thread in task 2',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    tasks: {
+      'pt-iso00001-tsk-001': {
+        taskKey: 'pt-iso00001-tsk-001',
+        id: 'tsk-001',
+        localId: 'tsk-001',
+        projectSeq: 1,
+        workspaceKey: key,
+        projectId: 'proj-iso',
+        coordinatorId: 'conv-coord-iso',
+        title: 'MCP archive container task',
+        status: 'active',
+        threadIds: ['pt-iso00001-thr-001'],
+        threadLinks: {
+          'pt-iso00001-thr-001': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+        },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-iso00001-tsk-002': {
+        taskKey: 'pt-iso00001-tsk-002',
+        id: 'tsk-002',
+        localId: 'tsk-002',
+        projectSeq: 2,
+        workspaceKey: key,
+        projectId: 'proj-iso',
+        coordinatorId: 'conv-coord-iso',
+        title: 'Error isolation task',
+        status: 'active',
+        threadIds: ['pt-iso00001-thr-002', 'pt-iso00001-thr-003'],
+        threadLinks: {
+          'pt-iso00001-thr-002': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+          'pt-iso00001-thr-003': { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' },
+        },
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    decisions: {},
+    dismissedAutoDecisions: {},
+    inFlightAutoDecisions: {},
+    watchdogState: {},
+  };
+  saveRegistry(mockReg);
+
+  // 1. MCP manageTasks(action="archive") MUST remain container-only even if archiveThreads: true is passed
+  const mcpArchRes = await manageTasks({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-iso',
+    taskId: 'tsk-001',
+    archiveThreads: true,
+  });
+  assert.equal(mcpArchRes.ok, true);
+  assert.equal(mcpArchRes.task.status, 'archived');
+  assert.equal('archiveThreads' in mcpArchRes, false);
+  assert.equal('threadArchiveSummary' in mcpArchRes, false);
+  const regAfterMcp = loadRegistry({ bypassCache: true });
+  assert.equal(regAfterMcp.threads['pt-iso00001-thr-001'].archived, false);
+
+  // 2. Single-thread error isolation via createTaskService: failing one thread must not block sibling thread or task archiving
+  const isolatedSvc = createTaskService({
+    loadRegistry,
+    mutateRegistry,
+    resolveProjectScope: async () => ({ scopeKey: key, scopeKind: 'workspace', baseDir: repoDir, projectId: 'proj-iso' }),
+    resolveScopedThreadTarget: async ({ threadId }) => ({ thread: loadRegistry().threads[threadId] }),
+    assertNotRetiredCoordinator: () => {},
+    decorateThreadRecord: (th) => th,
+    toCompactThreadRecord: (th) => th,
+    getThreadDisplayId: (th) => th.localId || th.threadId,
+    hasPendingCleanupWorktree: () => false,
+    parseAndValidateRawScopeInputs: (input) => ({
+      rawWsPath: input.workspacePath || '',
+      rawWsKey: input.workspaceKey || '',
+      rawCoordId: input.coordinatorId || '',
+      rawConvId: input.conversationId || '',
+      rawProjId: input.projectId || '',
+    }),
+    finalizeAuthorizedCoordinatorScope: async ({ reg }) => ({
+      reg,
+      scopeKey: key,
+      coordRecord: reg.coordinators[key],
+      registeredCoordId: 'conv-coord-iso',
+      scope: { scopeKey: key, baseDir: repoDir, projectId: 'proj-iso' },
+    }),
+    assertValidConversationIdFormat: () => {},
+    lookupCoordinatorForScope: (reg) => reg.coordinators[key],
+    inferScopeKeyFromRegistry: () => key,
+    archiveThread: async (tid, opts) => {
+      assert.equal(opts.forceWorktree, false);
+      assert.equal(opts.removeWorktree, true);
+      assert.equal(opts.deleteBranch, true);
+      if (tid === 'pt-iso00001-thr-002') {
+        throw new Error('simulated archive failure for thr-002');
+      }
+      mutateRegistry((r) => {
+        if (r.threads[tid]) r.threads[tid].archived = true;
+      });
+      return {
+        ok: true,
+        threadId: tid,
+        localId: loadRegistry({ bypassCache: true }).threads[tid].localId,
+        archived: true,
+        worktreeRemoved: false,
+        branchDeleted: false,
+        pruned: false,
+      };
+    },
+  });
+
+  const isoActionRes = await isolatedSvc.executeTaskAction({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-iso',
+    taskId: 'tsk-002',
+    archiveThreads: true,
+  });
+  assert.equal(isoActionRes.ok, true);
+  assert.equal(isoActionRes.action, 'archive');
+  assert.equal(isoActionRes.archiveThreads, true);
+  assert.equal(isoActionRes.task.status, 'archived');
+  assert.deepEqual(isoActionRes.threadArchiveSummary.archivedThreadIds, ['thr-003']);
+  assert.deepEqual(isoActionRes.threadArchiveSummary.skippedRunningThreadIds, []);
+  assert.equal(isoActionRes.threadArchiveSummary.failedThreads.length, 1);
+  assert.equal(isoActionRes.threadArchiveSummary.failedThreads[0].threadId, 'thr-002');
+  assert.match(isoActionRes.threadArchiveSummary.failedThreads[0].error, /simulated archive failure/);
+  assert.equal(isoActionRes.threadArchiveSummary.worktreeRemovedCount, 0);
+  assert.equal(isoActionRes.threadArchiveSummary.worktreePreservedCount, 0);
+  const regAfterIso = loadRegistry({ bypassCache: true });
+  assert.equal(regAfterIso.threads['pt-iso00001-thr-002'].archived, false);
+  assert.equal(regAfterIso.threads['pt-iso00001-thr-003'].archived, true);
+});
+
+test('Coordinator task archive [P1-1][P2-2]: inspectThreadRunningState throws isolate cleanly with bounded concurrency (<=6) and mutateUpdateTask re-verifies active coordinator inside mutateRegistry', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-p1p2-');
+  const repoDir = join(env.tempRoot, 'repo-p1p2');
+  initGitRepo(repoDir);
+  const key = normalizeKey(repoDir);
+
+  const threads = {};
+  const threadIds = [];
+  const threadLinks = {};
+  for (let i = 1; i <= 8; i += 1) {
+    const tid = `pt-p1p2-thr-${String(i).padStart(3, '0')}`;
+    const lid = `thr-${String(i).padStart(3, '0')}`;
+    threadIds.push(tid);
+    threadLinks[tid] = { state: 'linked', updatedAt: '2026-12-01T00:00:00.000Z' };
+    threads[tid] = {
+      threadId: tid,
+      localId: lid,
+      displayId: lid,
+      projectSeq: i,
+      workspaceKey: key,
+      workspacePath: repoDir,
+      repoRoot: repoDir,
+      conversationId: `conv-p1p2-${i}`,
+      coordinatorId: 'conv-coord-active',
+      projectId: 'proj-p1p2',
+      taskId: 'pt-p1p2-tsk-001',
+      taskLinkUpdatedAt: '2026-12-01T00:00:00.000Z',
+      title: `Worker ${i}`,
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'idle',
+      archived: false,
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+  }
+
+  saveRegistry({
+    version: 1,
+    seq: 8,
+    decisionSeq: 0,
+    projectSeqs: { [key]: 8 },
+    taskSeqs: { [key]: 2 },
+    coordinators: {
+      [key]: {
+        key,
+        conversationId: 'conv-coord-active',
+        projectId: 'proj-p1p2',
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        defaultBranch: 'main',
+      },
+    },
+    threads,
+    tasks: {
+      'pt-p1p2-tsk-001': {
+        taskKey: 'pt-p1p2-tsk-001',
+        id: 'tsk-001',
+        localId: 'tsk-001',
+        projectSeq: 1,
+        workspaceKey: key,
+        projectId: 'proj-p1p2',
+        coordinatorId: 'conv-coord-active',
+        title: 'Probe isolation + concurrency task',
+        status: 'active',
+        threadIds,
+        threadLinks,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      'pt-p1p2-tsk-002': {
+        taskKey: 'pt-p1p2-tsk-002',
+        id: 'tsk-002',
+        localId: 'tsk-002',
+        projectSeq: 2,
+        workspaceKey: key,
+        projectId: 'proj-p1p2',
+        coordinatorId: 'conv-coord-active',
+        title: 'Coordinator drift guard task',
+        status: 'active',
+        threadIds: [],
+        threadLinks: {},
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    decisions: {},
+    dismissedAutoDecisions: {},
+    inFlightAutoDecisions: {},
+    watchdogState: {},
+  });
+
+  let inFlightProbes = 0;
+  let maxObservedProbes = 0;
+  const archivedAttempted = [];
+  const svc = createTaskService({
+    loadRegistry,
+    mutateRegistry,
+    resolveProjectScope: async () => ({
+      scopeKey: key,
+      scopeKind: 'workspace',
+      baseDir: repoDir,
+      projectId: 'proj-p1p2',
+    }),
+    resolveScopedThreadTarget: async ({ threadId }) => ({ thread: loadRegistry().threads[threadId] }),
+    assertNotRetiredCoordinator: () => {},
+    decorateThreadRecord: (th) => th,
+    toCompactThreadRecord: (th) => th,
+    getThreadDisplayId: (th) => th.localId || th.threadId,
+    hasPendingCleanupWorktree: () => false,
+    parseAndValidateRawScopeInputs: (input) => ({
+      rawWsPath: input.workspacePath || '',
+      rawWsKey: input.workspaceKey || '',
+      rawCoordId: input.coordinatorId || '',
+      rawConvId: input.conversationId || '',
+      rawProjId: input.projectId || '',
+    }),
+    finalizeAuthorizedCoordinatorScope: async ({ reg }) => ({
+      reg,
+      scopeKey: key,
+      coordRecord: reg.coordinators[key],
+      registeredCoordId: 'conv-coord-active',
+      scope: { scopeKey: key, baseDir: repoDir, projectId: 'proj-p1p2' },
+    }),
+    assertValidConversationIdFormat: () => {},
+    lookupCoordinatorForScope: (reg) => reg.coordinators[key],
+    inferScopeKeyFromRegistry: () => key,
+    inspectThreadRunningState: async (th) => {
+      inFlightProbes += 1;
+      maxObservedProbes = Math.max(maxObservedProbes, inFlightProbes);
+      await new Promise((r) => setTimeout(r, 20));
+      try {
+        if (th.localId === 'thr-002') {
+          throw new Error('simulated inspect explosion for thr-002');
+        }
+        if (th.localId === 'thr-005') {
+          return {
+            exists: true,
+            archived: false,
+            running: true,
+            probeError: 'LS 503 unavailable',
+            thread: th,
+          };
+        }
+        return { exists: true, archived: false, running: th.localId === 'thr-003', thread: th };
+      } finally {
+        inFlightProbes -= 1;
+      }
+    },
+    archiveThread: async (tid) => {
+      archivedAttempted.push(tid);
+      mutateRegistry((r) => {
+        if (r.threads[tid]) r.threads[tid].archived = true;
+      });
+      return {
+        ok: true,
+        threadId: tid,
+        localId: loadRegistry({ bypassCache: true }).threads[tid].localId,
+        archived: true,
+        worktreeRemoved: false,
+        branchDeleted: false,
+        pruned: false,
+      };
+    },
+  });
+
+  const probeRes = await svc.executeTaskAction({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-active',
+    taskId: 'tsk-001',
+    archiveThreads: true,
+  });
+  assert.equal(probeRes.ok, true);
+  assert.equal(probeRes.task.status, 'archived');
+  assert.ok(maxObservedProbes >= 2 && maxObservedProbes <= 6, `Expected bounded concurrency 2..6, got ${maxObservedProbes}`);
+  assert.deepEqual(
+    probeRes.threadArchiveSummary.archivedThreadIds.sort(),
+    ['thr-001', 'thr-004', 'thr-006', 'thr-007', 'thr-008'],
+  );
+  assert.deepEqual(probeRes.threadArchiveSummary.skippedRunningThreadIds, ['thr-003']);
+  assert.equal(probeRes.threadArchiveSummary.failedThreads.length, 2);
+  assert.equal(probeRes.threadArchiveSummary.failedThreads[0].threadId, 'thr-002');
+  assert.match(probeRes.threadArchiveSummary.failedThreads[0].error, /simulated inspect explosion/);
+  assert.equal(probeRes.threadArchiveSummary.failedThreads[1].threadId, 'thr-005');
+  assert.match(probeRes.threadArchiveSummary.failedThreads[1].error, /LS 503/);
+  assert.equal(archivedAttempted.includes('pt-p1p2-thr-002'), false);
+  assert.equal(archivedAttempted.includes('pt-p1p2-thr-003'), false);
+  assert.equal(archivedAttempted.includes('pt-p1p2-thr-005'), false);
+
+  // [P2-2] Mutate-time coordinator drift guard: if coordinator changes to another ID or becomes a worker inside mutateRegistry, fail closed
+  let coordFlippedInEntry = false;
+  const driftSvc = createTaskService({
+    loadRegistry,
+    mutateRegistry: (fn) =>
+      mutateRegistry((freshReg) => {
+        if (!coordFlippedInEntry) {
+          coordFlippedInEntry = true;
+          freshReg.coordinators[key].conversationId = 'conv-coord-hijacked';
+        }
+        return fn(freshReg);
+      }),
+    resolveProjectScope: async () => ({
+      scopeKey: key,
+      scopeKind: 'workspace',
+      baseDir: repoDir,
+      projectId: 'proj-p1p2',
+    }),
+    resolveScopedThreadTarget: async ({ threadId }) => ({ thread: loadRegistry().threads[threadId] }),
+    assertNotRetiredCoordinator: () => {},
+    decorateThreadRecord: (th) => th,
+    toCompactThreadRecord: (th) => th,
+    getThreadDisplayId: (th) => th.localId || th.threadId,
+    hasPendingCleanupWorktree: () => false,
+    parseAndValidateRawScopeInputs: (input) => ({
+      rawWsPath: input.workspacePath || '',
+      rawWsKey: input.workspaceKey || '',
+      rawCoordId: input.coordinatorId || '',
+      rawConvId: input.conversationId || '',
+      rawProjId: input.projectId || '',
+    }),
+    finalizeAuthorizedCoordinatorScope: async ({ reg }) => ({
+      reg,
+      scopeKey: key,
+      coordRecord: reg.coordinators[key],
+      registeredCoordId: 'conv-coord-active',
+      scope: { scopeKey: key, baseDir: repoDir, projectId: 'proj-p1p2' },
+    }),
+    assertValidConversationIdFormat: () => {},
+    lookupCoordinatorForScope: (reg) => reg.coordinators[key],
+    inferScopeKeyFromRegistry: () => key,
+    archiveThread: async () => ({ ok: true }),
+  });
+
+  await assert.rejects(
+    () =>
+      driftSvc.executeTaskAction({
+        action: 'update',
+        workspacePath: repoDir,
+        coordinatorId: 'conv-coord-active',
+        taskId: 'tsk-002',
+        title: 'Should reject on coordinator drift',
+      }),
+    /does not match the active Coordinator/,
+  );
+
+  // Also reject if active coordinator session matches a worker thread conversation in freshReg
+  mutateRegistry((r) => {
+    r.coordinators[key].conversationId = 'conv-p1p2-1';
+  });
+  await assert.rejects(
+    () =>
+      svc.executeTaskAction({
+        action: 'update',
+        workspacePath: repoDir,
+        coordinatorId: 'conv-p1p2-1',
+        taskId: 'tsk-002',
+        title: 'Should reject when coordinator is a worker session',
+      }),
+    /worker thread session/,
+  );
+  assert.equal(loadRegistry({ bypassCache: true }).tasks['pt-p1p2-tsk-002'].title, 'Coordinator drift guard task');
 });

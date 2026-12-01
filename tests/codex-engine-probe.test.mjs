@@ -2,16 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import {
   buildCodexExecArgs,
   buildCodexResumeArgs,
@@ -40,13 +38,9 @@ import {
 } from '../lib/engines/codex-client.mjs';
 
 function makeTempDir(t, prefix = 'pt-codex-probe-') {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = makeTestTempDir(prefix);
   t.after(() => {
-    try {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
-    } catch {
-      // Ignore cleanup failures
-    }
+    removeTestTempDir(dir);
   });
   return dir;
 }

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -24,7 +24,7 @@ import {
 } from '../lib/store.mjs';
 
 function createTempEnv(t, prefix = 'pt-review-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -50,7 +50,7 @@ function createTempEnv(t, prefix = 'pt-review-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -878,7 +878,7 @@ test('Issue #7: Sidecar Settings UI renders/saves reviewModel and "+ New Thread"
   assert.match(getEl('lbl-f-mode-hint').textContent, /Claude Opus 4\.6 \(Thinking\)/);
 });
 
-test('Issue #7: MCP schema, protocol docs, Sidecar capabilities/revision, 3-locale I18N (zero middle dots), and LF endings', () => {
+test('Issue #7: MCP schema, protocol docs, Sidecar capabilities/revision, 3-locale I18N (zero middle dots), and LF endings', (t) => {
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
   const mainMjs = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
   const indexHtml = readFileSync(new URL('../sidecars/threads/index.html', import.meta.url), 'utf8');
@@ -889,14 +889,14 @@ test('Issue #7: MCP schema, protocol docs, Sidecar capabilities/revision, 3-loca
   const hookMjs = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
 
   // 1. Revision & capability alignment
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(mainMjs, /['"]review_model['"]/);
   assert.match(mainMjs, /['"]decision_custom_reply['"]/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
   assert.match(mainMjs, /threadType:\s*data\.threadType\s*\|\|\s*''/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(hookMjs, /threadType:\s*"review"/);
   assert.match(skillMd, /threadType:\s*"review"/);
@@ -922,8 +922,16 @@ test('Issue #7: MCP schema, protocol docs, Sidecar capabilities/revision, 3-loca
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   // 3. MCP tools/list exposes dispatch_thread.threadType enum
+  const rpcEnv = createTempEnv(t, 'pt-review-mcp-');
   const rpcRes = spawnSync(process.execPath, ['mcp/server.mjs'], {
     cwd: repoRoot,
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: rpcEnv.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: rpcEnv.appDataDir,
+      },
+      { tempRoot: rpcEnv.tempRoot },
+    ),
     input:
       `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n` +
       `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`,

@@ -3,19 +3,17 @@ import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   addDecision,
@@ -37,7 +35,7 @@ const execFileAsync = promisify(execFile);
 const WORKTREE_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-issue38-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -69,7 +67,7 @@ function createTempEnv(t, prefix = 'pt-issue38-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -337,13 +335,12 @@ test('Issue #38 Item 1a: MCP manage_decisions(list) uses sync fast path with 0 L
   const t0 = Date.now();
   const mcpRes = spawnSync(process.execPath, ['mcp/server.mjs'], {
     cwd: WORKTREE_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: ls.address,
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-i38-mcp',
-    },
+    }),
     input: `${requests.map((r) => JSON.stringify(r)).join('\n')}\n`,
     encoding: 'utf8',
   });
@@ -708,8 +705,7 @@ process.stdout.write(JSON.stringify({
 
   const { stdout, stderr } = await execFileAsync(process.execPath, [driverPath], {
     cwd: WORKTREE_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: ls2.address,
@@ -717,7 +713,7 @@ process.stdout.write(JSON.stringify({
       PROJECT_THREADS_PLUGIN_ROOT: WORKTREE_ROOT,
       APT_STATE_SYNC_BUDGET_MS: '140',
       APT_STATE_INFLIGHT_STALE_MS: '180',
-    },
+    }),
     encoding: 'utf8',
     timeout: 15000,
   });
@@ -737,7 +733,7 @@ process.stdout.write(JSON.stringify({
   assert.equal(out.degraded.degradedReason, 'sync_timeout');
   assert.equal(out.degraded.threads.length, 1);
   assert.equal(out.degraded.decisions.length, 1);
-  assert.equal(out.degraded.serverInfo.apiRevision, 20);
+  assert.equal(out.degraded.serverInfo.apiRevision, 21);
   assert.ok(out.degradedMs < 400, `Budget degradation took ${out.degradedMs}ms`);
 
   // Stale eviction allowed fast second request to succeed non-degraded
@@ -795,14 +791,13 @@ register(pathToFileURL(${JSON.stringify(mainEntryLoader)}).href);
     ['--import', pathToFileURL(preloadHook).href, join(WORKTREE_ROOT, 'sidecars/threads/main.mjs')],
     {
       cwd: WORKTREE_ROOT,
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         ANTIGRAVITY_GEMINI_DIR: geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: appDataDir,
         ANTIGRAVITY_LS_ADDRESS: ls2.address,
         ANTIGRAVITY_CSRF_TOKEN: 'csrf-main-sig',
         PROJECT_THREADS_PLUGIN_ROOT: WORKTREE_ROOT,
-      },
+      }),
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -827,8 +822,8 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
   const hookSrc = readFileSync(join(WORKTREE_ROOT, 'scripts/hook-handler.mjs'), 'utf8');
 
   // Static checks
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*20\s*;/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*20\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
   assert.match(appJs, /const\s+WORKSPACE_URIS_TIMEOUT_MS\s*=\s*3500\s*;/);
   assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.equal(/\bexecFileSync\b/.test(mainMjs), false, 'main.mjs must never use execFileSync');
@@ -1523,13 +1518,12 @@ test('Issue #38 Item 4b: dismissDecision() records dismissedBy & resolvedOptionI
   // 5. MCP manage_decisions(action="dismiss") persists dismissedBy: 'mcp_dismiss'
   const mcpDismissRes = spawnSync(process.execPath, ['mcp/server.mjs'], {
     cwd: WORKTREE_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: ls.address,
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-audit',
-    },
+    }),
     input: `${JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -1967,14 +1961,13 @@ process.stdout.write(JSON.stringify({ sendRes, autoDismissRes }));
   );
   const childOut = execFileSync(process.execPath, [actionDriverPath], {
     cwd: WORKTREE_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_AGENTAPI_EXE: exePath,
       ANTIGRAVITY_LS_ADDRESS: ls.address,
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-rev',
-    },
+    }),
     encoding: 'utf8',
   });
   const parsedActionOut = JSON.parse(childOut.trim());

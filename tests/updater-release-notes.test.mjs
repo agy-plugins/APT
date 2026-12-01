@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   canonicalizeGithubRepoSlug,
@@ -17,7 +17,7 @@ import {
 } from '../lib/updater.mjs';
 
 function createTempEnv(t, prefix = 'pt-relnotes-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -36,11 +36,7 @@ function createTempEnv(t, prefix = 'pt-relnotes-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -1055,14 +1051,14 @@ test('Frontend Settings card and plugin_update modal render locale-aware Markdow
   assert.match(vmUi.getEl('pt-modal-warn').textContent, /feat\(dev\): preview v2\.1\.0-rc\.1/);
 });
 
-test('Static hygiene: zero U+00B7, strict LF on .mjs, SERVER_API_REVISION = 20, and theme.css contracts', () => {
+test('Static hygiene: zero U+00B7, strict LF on .mjs, SERVER_API_REVISION = 21, and theme.css contracts', () => {
   const mainMjs = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
   const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
   const indexHtml = readFileSync(new URL('../sidecars/threads/index.html', import.meta.url), 'utf8');
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
 
-  assert.match(mainMjs, /const SERVER_API_REVISION = 20;/);
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 20;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 21;/);
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 21;/);
   assert.equal(/\bexecFileSync\b/.test(mainMjs), false);
   assert.match(themeCss, /\.o2-time\s*\{[^}]*color:\s*var\(--pt-dim\);/);
   assert.match(themeCss, /\.update-release-notes-body/);

@@ -6,12 +6,17 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+
+import {
+  buildTestChildEnv,
+  makeTestTempDir,
+  removeTestTempDir,
+} from './helpers/test-tmp.mjs';
 
 import {
   buildManualRemoveCommand,
@@ -29,10 +34,7 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 function makeTempSandbox(t, prefix = 'apt-guard-') {
-  const root = join(
-    tmpdir(),
-    `${prefix}${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
-  );
+  const root = makeTestTempDir(prefix);
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const configDir = join(geminiDir, 'config');
@@ -58,6 +60,7 @@ function makeTempSandbox(t, prefix = 'apt-guard-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+    removeTestTempDir(root);
   });
 
   return { root, geminiDir, appDataDir, configDir, pluginsDir };
@@ -421,12 +424,14 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
       'utf8',
     );
     const { stdout, stderr } = await execFileAsync(process.execPath, [driverPath], {
-      env: {
-        ...process.env,
-        ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-        ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-        APT_PLUGIN_ROOT: aptDir,
-      },
+      env: buildTestChildEnv(
+        {
+          ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+          ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+          APT_PLUGIN_ROOT: aptDir,
+        },
+        { tempRoot: box.root },
+      ),
       encoding: 'utf8',
     });
     return { parsed: JSON.parse(stdout), stderr };
@@ -449,10 +454,10 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
 
   assert.match(run1.stderr, /WARNING: Duplicate APT/);
   const { sBefore, setRes, dismissRes, sAfter } = run1.parsed;
-  assert.equal(sBefore.serverInfo.apiRevision, 20);
+  assert.equal(sBefore.serverInfo.apiRevision, 21);
   assert.equal(sBefore.serverInfo.capabilities.includes('dual_install_guard'), true);
   assert.equal(sBefore.serverInfo.capabilities.includes('migration_transition_notice'), true);
-  assert.equal(sBefore.serverInfo.capabilities.length, 26);
+  assert.equal(sBefore.serverInfo.capabilities.length, 27);
   assert.equal(sBefore.serverInfo.installGuard.status, 'dual_install');
   assert.equal(sBefore.serverInfo.installGuard.severity, 'critical');
   assert.equal(setRes.serverInfo.installGuard.status, 'dual_install');
@@ -613,12 +618,14 @@ test('P0-1(2) & P2-3(1): POST /api/migration_notice_dismiss awaits resolveProjec
   );
 
   const { stdout } = await execFileAsync(process.execPath, [driverPath], {
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-      APT_PLUGIN_ROOT: aptDir,
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+        APT_PLUGIN_ROOT: aptDir,
+      },
+      { tempRoot: box.root },
+    ),
     encoding: 'utf8',
   });
   const res = JSON.parse(stdout);
@@ -676,15 +683,31 @@ test('MCP server exposes apt-coordinator 2.0.0, sidecar://apt/threads/, and dedu
   mkdirSync(repoDir, { recursive: true });
 
   const child = spawn(process.execPath, [join(REPO_ROOT, 'mcp', 'server.mjs')], {
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-      APT_PLUGIN_ROOT: aptDir,
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+        APT_PLUGIN_ROOT: aptDir,
+      },
+      { tempRoot: box.root },
+    ),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  t.after(() => child.kill());
+  t.after(
+    () =>
+      new Promise((resolveExit) => {
+        if (child.exitCode !== null || child.killed) {
+          resolveExit();
+          return;
+        }
+        const timer = setTimeout(resolveExit, 1000);
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolveExit();
+        });
+        child.kill();
+      }),
+  );
 
   let stderrOut = '';
   let stdoutBuf = '';
@@ -776,11 +799,13 @@ test('hook-handler PreInvocation delivers one-time [APT v2.0 Migration Notice] s
         process.execPath,
         [join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), eventName],
         {
-          env: {
-            ...process.env,
-            ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-            ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-          },
+          env: buildTestChildEnv(
+            {
+              ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+              ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+            },
+            { tempRoot: box.root },
+          ),
           stdio: ['pipe', 'pipe', 'pipe'],
         },
       );
@@ -868,17 +893,25 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
   assert.ok(mcpServerMjs.includes(`version: '${pluginJson.version}'`));
   const expectedBadge = `version-v${pluginJson.version.replace(/-/g, '--')}-`;
   const readmeLocales = [
-    { file: 'README.md', label: 'English' },
-    { file: 'README.zh-CN.md', label: '简体中文' },
-    { file: 'README.zh-TW.md', label: '繁體中文' },
-    { file: 'README.ja.md', label: '日本語' },
-    { file: 'README.ko.md', label: '한국어' },
-    { file: 'README.pt.md', label: 'Português' },
-    { file: 'README.es.md', label: 'Español' },
-    { file: 'README.fr.md', label: 'Français' },
-    { file: 'README.it.md', label: 'Italiano' },
-    { file: 'README.ru.md', label: 'Русский' },
+    { file: 'README.md', label: 'English', lang: 'en' },
+    { file: 'README.zh-CN.md', label: '简体中文', lang: 'zh-CN' },
+    { file: 'README.zh-TW.md', label: '繁體中文', lang: 'zh-TW' },
+    { file: 'README.ja.md', label: '日本語', lang: 'ja' },
+    { file: 'README.ko.md', label: '한국어', lang: 'ko' },
+    { file: 'README.pt.md', label: 'Português', lang: 'pt' },
+    { file: 'README.es.md', label: 'Español', lang: 'es' },
+    { file: 'README.fr.md', label: 'Français', lang: 'fr' },
+    { file: 'README.it.md', label: 'Italiano', lang: 'it' },
+    { file: 'README.ru.md', label: 'Русский', lang: 'ru' },
   ];
+  const extractSvgTexts = (svgSrc) =>
+    [...svgSrc.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map((m) => m[1].trim());
+  const extractSvgTitle = (svgSrc) =>
+    svgSrc.match(/<title\b[^>]*id="title"[^>]*>([\s\S]*?)<\/title>/)?.[1]?.trim() || '';
+  const enLightSvgSrc = readFileSync(join(REPO_ROOT, 'assets', 'workflow-en-light.svg'), 'utf8');
+  const enWorkflowTexts = extractSvgTexts(enLightSvgSrc);
+  const enWorkflowTitle = extractSvgTitle(enLightSvgSrc);
+  assert.ok(enWorkflowTitle.length > 0);
   for (const entry of readmeLocales) {
     const readmeName = entry.file;
     const rawBuf = readFileSync(join(REPO_ROOT, readmeName));
@@ -889,6 +922,7 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     assert.ok(readmeText.includes(expectedBadge), `${readmeName} version badge must match plugin.json (${expectedBadge})`);
     assert.equal(readmeText.includes('\u00b7'), false, `${readmeName} must not contain U+00B7 middle dot`);
     assert.equal(readmeText.includes('Claude Projects-style'), false, `${readmeName} must not contain Claude Projects-style`);
+    assert.equal(readmeText.includes('品牌'), false, `${readmeName} must not contain 品牌`);
     assert.equal(readmeText.includes('v18'), false, `${readmeName} must not contain v18`);
     assert.equal(readmeText.includes('v19'), false, `${readmeName} must not contain v19`);
     assert.equal(readmeText.includes('thr-xxx'), false, `${readmeName} must not contain thr-xxx`);
@@ -918,6 +952,42 @@ test('Sidecar UI VM: conflict banner/card, zero false alarm on inplace, migratio
     assert.ok(assetRefs.length >= 3, `${readmeName} must reference logo and workflow assets`);
     for (const relAsset of assetRefs) {
       assert.equal(existsSync(join(REPO_ROOT, relAsset)), true, `${readmeName} missing asset ${relAsset}`);
+    }
+    assert.ok(
+      readmeText.includes(`./assets/workflow-${entry.lang}-light.svg#gh-light-mode-only`),
+      `${readmeName} must reference localized light workflow SVG`,
+    );
+    assert.ok(
+      readmeText.includes(`./assets/workflow-${entry.lang}-dark.svg#gh-dark-mode-only`),
+      `${readmeName} must reference localized dark workflow SVG`,
+    );
+    if (entry.lang !== 'en') {
+      assert.equal(readmeText.includes('./assets/workflow-en-light.svg'), false);
+      assert.equal(readmeText.includes('./assets/workflow-en-dark.svg'), false);
+    }
+    const lightSvg = readFileSync(join(REPO_ROOT, 'assets', `workflow-${entry.lang}-light.svg`), 'utf8');
+    const darkSvg = readFileSync(join(REPO_ROOT, 'assets', `workflow-${entry.lang}-dark.svg`), 'utf8');
+    for (const [themeLabel, svgSrc] of [['light', lightSvg], ['dark', darkSvg]]) {
+      assert.match(svgSrc, new RegExp(`^<svg\\b[^>]*\\blang="${entry.lang}"[^>]*>`), `${entry.lang}-${themeLabel} SVG invalid root`);
+      assert.match(svgSrc.trimEnd(), /<\/svg>$/);
+      assert.equal(svgSrc.includes('\u00b7'), false);
+      assert.equal(svgSrc.includes('Claude Projects-style'), false);
+      assert.equal(svgSrc.includes('品牌'), false);
+      assert.equal(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/.test(svgSrc), false);
+    }
+    const lightTexts = extractSvgTexts(lightSvg);
+    const darkTexts = extractSvgTexts(darkSvg);
+    const lightTitle = extractSvgTitle(lightSvg);
+    const darkTitle = extractSvgTitle(darkSvg);
+    assert.ok(lightTitle.length > 0, `${entry.lang} workflow SVG must have <title id="title">`);
+    assert.equal(lightTitle, darkTitle, `${entry.lang} light/dark SVG <title> mismatch`);
+    assert.equal(lightTexts.length, enWorkflowTexts.length, `${entry.lang} SVG must match English <text> count`);
+    assert.deepEqual(lightTexts, darkTexts, `${entry.lang} light/dark SVG text mismatch`);
+    if (entry.lang !== 'en') {
+      assert.notEqual(lightTitle, enWorkflowTitle, `${entry.lang} <title id="title"> must be localized`);
+      const localizedDiffCount = lightTexts.filter((t, i) => t !== enWorkflowTexts[i]).length;
+      assert.ok(localizedDiffCount >= 25, `${entry.lang} must localize at least 25 <text> nodes (got ${localizedDiffCount})`);
+      assert.notDeepEqual(lightTexts, enWorkflowTexts, `${entry.lang} workflow SVG must not reuse English copy`);
     }
   }
 

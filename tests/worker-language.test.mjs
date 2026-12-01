@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   buildWorkerPrompt,
@@ -21,7 +21,7 @@ import {
 } from '../lib/transcript.mjs';
 
 function createTempEnv(t, prefix = 'pt-lang-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -38,7 +38,7 @@ function createTempEnv(t, prefix = 'pt-lang-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -98,11 +98,10 @@ test('hook-handler v18 directive, SKILL.md, rules/AGENTS.md, and MCP schema enfo
     ['scripts/hook-handler.mjs', 'PreInvocation'],
     {
       cwd: repoRoot,
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-      },
+      }),
       input: JSON.stringify({
         hookEventName: 'PreInvocation',
         conversationId: 'conv-lang-coord-001',
