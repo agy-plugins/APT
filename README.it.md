@@ -25,7 +25,7 @@
 
 Guarda la demo commentata di 52 secondi dedicata alla distribuzione tramite Coordinator, all'isolamento Worktree e alle Decisioni in Sospeso.
 
-https://github.com/user-attachments/assets/5e578aa5-5d96-4b35-8856-9b720734f48d
+https://github.com/user-attachments/assets/7198ddff-1ff8-44e3-8e5e-ff631f6e0d06
 
 ## Punti di Forza
 

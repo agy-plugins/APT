@@ -25,7 +25,7 @@
 
 觀看 52 秒配音演示，快速了解總控任務派發、Worktree 隔離平行開發與待決策一鍵收口。
 
-https://github.com/user-attachments/assets/191e9319-fda7-4a0d-8935-88c2effbdf5b
+https://github.com/user-attachments/assets/2aebdcf9-6c44-4e5d-83f7-0d29c2e1d100
 
 ## 核心亮點
 

@@ -25,7 +25,7 @@
 
 52秒の音声ナレーション付きデモで、Coordinator によるディスパッチ、Worktree 分離並列実行、保留中の決定の処理フローをご紹介します。
 
-https://github.com/user-attachments/assets/7547636a-77a7-4400-9292-8193b8312e6a
+https://github.com/user-attachments/assets/9b7a960d-8965-416e-9efa-b4894208fde5
 
 ## 主な特長
 

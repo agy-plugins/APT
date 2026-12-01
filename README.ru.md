@@ -25,7 +25,7 @@
 
 Посмотрите 52-секундную озвученную демонстрацию распределения задач через Coordinator, изоляции Worktree и работы с ожидающими решениями.
 
-https://github.com/user-attachments/assets/b970f9e9-80cf-4725-9faf-1333b9a69320
+https://github.com/user-attachments/assets/5243b595-7299-4b1f-8a35-586024f5140c
 
 ## Ключевые возможности
 
