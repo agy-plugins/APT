@@ -40,8 +40,11 @@ function createGeometryMiniDom(initialHtml = '') {
       );
     }
     _syncToEl() {
-      this._el._className = [...this._set].join(' ');
-      this._el._attrs.set('class', this._el._className);
+      const next = [...this._set].join(' ');
+      this._el._className = next;
+      if (next || this._el._attrs.has('class')) {
+        this._el._attrs.set('class', next);
+      }
     }
     add(...tokens) {
       for (const t of tokens) if (t) this._set.add(t);
@@ -116,23 +119,103 @@ function createGeometryMiniDom(initialHtml = '') {
     return true;
   }
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const HTML_NS = 'http://www.w3.org/1999/xhtml';
+  const SVG_TAGS = new Set(['svg', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'g']);
+
+  function makeHtmlCollectionView(arr) {
+    return new Proxy(arr, {
+      get(target, prop) {
+        if (prop === 'length') return target.length;
+        if (prop === 'item') return (i) => target[Number(i)] || null;
+        if (prop === 'namedItem') {
+          return (name) => target.find((el) => el && (el.id === name || el.getAttribute?.('name') === name)) || null;
+        }
+        if (prop === Symbol.iterator) {
+          return function* () {
+            for (let i = 0; i < target.length; i += 1) yield target[i];
+          };
+        }
+        if (typeof prop === 'string' && /^(0|[1-9]\d*)$/.test(prop)) {
+          return target[Number(prop)];
+        }
+        return undefined;
+      },
+      set() {
+        return false;
+      },
+    });
+  }
+
+  function makeNodeListView(arr) {
+    return new Proxy(arr, {
+      get(target, prop) {
+        if (prop === 'length') return target.length;
+        if (prop === 'item') return (i) => target[Number(i)] || null;
+        if (prop === 'forEach') {
+          return (cb, thisArg) => {
+            for (let i = 0; i < target.length; i += 1) cb.call(thisArg, target[i], i, arr);
+          };
+        }
+        if (prop === Symbol.iterator) {
+          return function* () {
+            for (let i = 0; i < target.length; i += 1) yield target[i];
+          };
+        }
+        if (typeof prop === 'string' && /^(0|[1-9]\d*)$/.test(prop)) {
+          return target[Number(prop)];
+        }
+        return undefined;
+      },
+      set() {
+        return false;
+      },
+    });
+  }
+
+  function makeNamedNodeMapView(attrsMap) {
+    const entries = [...attrsMap.entries()].map(([name, value]) => ({ name, value }));
+    const view = {
+      length: entries.length,
+      item(i) {
+        return entries[Number(i)] || null;
+      },
+      getNamedItem(name) {
+        return entries.find((a) => a.name === String(name)) || null;
+      },
+      [Symbol.iterator]: function* () {
+        for (let i = 0; i < entries.length; i += 1) yield entries[i];
+      },
+    };
+    for (let i = 0; i < entries.length; i += 1) {
+      view[i] = entries[i];
+    }
+    return view;
+  }
+
   class MiniFragment {
     constructor() {
       this.nodeType = 11;
-      this.children = [];
+      this._children = [];
+      this._childrenView = makeHtmlCollectionView(this._children);
+    }
+    get children() {
+      return this._childrenView;
     }
     appendChild(node) {
       if (!node) return node;
-      this.children.push(node);
+      this._children.push(node);
       return node;
     }
   }
 
   class MiniElement {
-    constructor(tagName, ownerDoc) {
+    constructor(tagName, ownerDoc, namespaceURI = '') {
       this.nodeType = 1;
       this.tagName = String(tagName || 'div').toUpperCase();
       this.nodeName = this.tagName;
+      const lowerTag = String(tagName || 'div').toLowerCase();
+      this.namespaceURI = namespaceURI || (SVG_TAGS.has(lowerTag) ? SVG_NS : HTML_NS);
       this._ownerDoc = ownerDoc;
       this._id = '';
       this._className = '';
@@ -160,17 +243,19 @@ function createGeometryMiniDom(initialHtml = '') {
           },
         },
       );
-      this.children = [];
+      this._children = [];
+      this._childrenView = makeHtmlCollectionView(this._children);
+      this._childNodesView = makeNodeListView(this._children);
       this.parentNode = null;
       this._textContent = '';
       this._value = '';
       this._selectedIndex = 0;
-      this.hidden = false;
-      this.disabled = false;
+      this._hidden = false;
+      this._disabled = false;
       this.checked = false;
-      this.open = false;
+      this._open = false;
       this.style = {};
-      this.title = '';
+      this._title = '';
       this._scrollTop = 0;
       this.clientHeight = 600;
       this.offsetWidth = 380;
@@ -180,6 +265,55 @@ function createGeometryMiniDom(initialHtml = '') {
       this._listeners = [];
       this._innerHTMLWrites = 0;
       this._lastRawHtml = '';
+    }
+
+    get children() {
+      return this._childrenView;
+    }
+    get childNodes() {
+      return this._childNodesView;
+    }
+    get attributes() {
+      return makeNamedNodeMapView(this._attrs);
+    }
+
+    get hidden() {
+      return this._hidden;
+    }
+    set hidden(v) {
+      const next = Boolean(v);
+      this._hidden = next;
+      if (next) this._attrs.set('hidden', '');
+      else this._attrs.delete('hidden');
+    }
+
+    get disabled() {
+      return this._disabled;
+    }
+    set disabled(v) {
+      const next = Boolean(v);
+      this._disabled = next;
+      if (next) this._attrs.set('disabled', '');
+      else this._attrs.delete('disabled');
+    }
+
+    get open() {
+      return this._open;
+    }
+    set open(v) {
+      const next = Boolean(v);
+      this._open = next;
+      if (next) this._attrs.set('open', '');
+      else this._attrs.delete('open');
+    }
+
+    get title() {
+      return this._title;
+    }
+    set title(v) {
+      const next = String(v ?? '');
+      this._title = next;
+      this._attrs.set('title', next);
     }
 
     get scrollTop() {
@@ -226,18 +360,24 @@ function createGeometryMiniDom(initialHtml = '') {
       return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null;
     }
     get firstElementChild() {
-      return this.children[0] || null;
+      return this._children[0] || null;
     }
     get nextElementSibling() {
-      if (!this.parentNode || !Array.isArray(this.parentNode.children)) return null;
-      const idx = this.parentNode.children.indexOf(this);
-      return idx >= 0 ? this.parentNode.children[idx + 1] || null : null;
+      if (!this.parentNode || !Array.isArray(this.parentNode._children)) return null;
+      const idx = this.parentNode._children.indexOf(this);
+      return idx >= 0 ? this.parentNode._children[idx + 1] || null : null;
     }
 
     get className() {
+      if (this.namespaceURI === SVG_NS) {
+        return { baseVal: this._className, animVal: this._className };
+      }
       return this._className;
     }
     set className(v) {
+      if (this.namespaceURI === SVG_NS) {
+        throw new TypeError('Cannot assign to read only property className of SVGElement');
+      }
       this._className = String(v || '');
       this.classList._syncFromString(this._className);
       this._attrs.set('class', this._className);
@@ -257,37 +397,39 @@ function createGeometryMiniDom(initialHtml = '') {
     }
 
     get textContent() {
-      if (this.children.length === 0) return this._textContent;
+      if (this._children.length === 0) return this._textContent;
       const parts = [];
       if (this._textContent) parts.push(this._textContent);
-      for (const ch of this.children) {
+      for (const ch of this._children) {
         const sub = ch.textContent;
         if (sub) parts.push(sub);
       }
       return parts.join('');
     }
     set textContent(v) {
-      this.children = [];
+      for (const ch of this._children) ch.parentNode = null;
+      this._children.length = 0;
       this._textContent = String(v ?? '');
       this._lastRawHtml = '';
     }
 
     get innerHTML() {
-      if (this.children.length === 0) {
+      if (this._children.length === 0) {
         return this._lastRawHtml || this._textContent;
       }
-      return this.children.map((c) => c.outerHTML).join('');
+      return this._children.map((c) => c.outerHTML).join('');
     }
     set innerHTML(html) {
       this._innerHTMLWrites += 1;
       const raw = String(html ?? '');
       this._lastRawHtml = raw;
       this._textContent = '';
-      this.children = [];
+      for (const ch of this._children) ch.parentNode = null;
+      this._children.length = 0;
       if (typeof this._onBeforeInnerHtmlClear === 'function') {
         this._onBeforeInnerHtmlClear(this);
       }
-      const nodes = parseFragment(raw, this._ownerDoc);
+      const nodes = parseFragment(raw, this._ownerDoc, this.namespaceURI);
       for (const n of nodes) this.appendChild(n);
       if (typeof this._onAfterInnerHtmlSet === 'function') {
         this._onAfterInnerHtmlSet(this);
@@ -297,17 +439,15 @@ function createGeometryMiniDom(initialHtml = '') {
     get outerHTML() {
       const tag = this.tagName.toLowerCase();
       const attrParts = [];
-      if (this._id) attrParts.push(`id="${this._id}"`);
-      if (this._className) attrParts.push(`class="${this._className}"`);
-      if (this.open) attrParts.push('open');
-      if (this.hidden) attrParts.push('hidden');
-      if (this.disabled) attrParts.push('disabled');
       for (const [k, v] of this._attrs.entries()) {
-        if (k === 'id' || k === 'class' || k === 'open' || k === 'hidden' || k === 'disabled') continue;
-        attrParts.push(`${k}="${v}"`);
+        if (k === 'hidden' || k === 'disabled' || k === 'open') {
+          attrParts.push(k);
+        } else {
+          attrParts.push(`${k}="${v}"`);
+        }
       }
       const openTag = attrParts.length ? `<${tag} ${attrParts.join(' ')}>` : `<${tag}>`;
-      const inner = this.children.length > 0 ? this.children.map((c) => c.outerHTML).join('') : this._textContent;
+      const inner = this._children.length > 0 ? this._children.map((c) => c.outerHTML).join('') : this._textContent;
       return `${openTag}${inner}</${tag}>`;
     }
 
@@ -316,12 +456,14 @@ function createGeometryMiniDom(initialHtml = '') {
       const val = String(v ?? '');
       this._attrs.set(key, val);
       if (key === 'id') this.id = val;
-      else if (key === 'class') this.className = val;
-      else if (key === 'hidden') this.hidden = true;
-      else if (key === 'open') this.open = true;
+      else if (key === 'class') {
+        this._className = val;
+        this.classList._syncFromString(val);
+      } else if (key === 'hidden') this._hidden = true;
+      else if (key === 'open') this._open = true;
       else if (key === 'value') this._value = val;
-      else if (key === 'title') this.title = val;
-      else if (key === 'disabled') this.disabled = true;
+      else if (key === 'title') this._title = val;
+      else if (key === 'disabled') this._disabled = true;
     }
     getAttribute(k) {
       return this._attrs.has(String(k)) ? this._attrs.get(String(k)) : null;
@@ -332,14 +474,22 @@ function createGeometryMiniDom(initialHtml = '') {
     removeAttribute(k) {
       const key = String(k);
       this._attrs.delete(key);
-      if (key === 'hidden') this.hidden = false;
-      else if (key === 'disabled') this.disabled = false;
+      if (key === 'id') {
+        if (this._id && elementsById.get(this._id) === this) elementsById.delete(this._id);
+        this._id = '';
+      } else if (key === 'class') {
+        this._className = '';
+        this.classList._syncFromString('');
+      } else if (key === 'hidden') this._hidden = false;
+      else if (key === 'open') this._open = false;
+      else if (key === 'title') this._title = '';
+      else if (key === 'disabled') this._disabled = false;
     }
 
     _removeChild(node) {
-      const idx = this.children.indexOf(node);
+      const idx = this._children.indexOf(node);
       if (idx >= 0) {
-        this.children.splice(idx, 1);
+        this._children.splice(idx, 1);
         node.parentNode = null;
       }
       return node;
@@ -350,31 +500,31 @@ function createGeometryMiniDom(initialHtml = '') {
     appendChild(node) {
       if (!node) return node;
       if (node.nodeType === 11) {
-        for (const ch of [...node.children]) this.appendChild(ch);
-        node.children = [];
+        for (const ch of [...node._children]) this.appendChild(ch);
+        node._children.length = 0;
         return node;
       }
       if (node.parentNode && typeof node.parentNode._removeChild === 'function') {
         node.parentNode._removeChild(node);
       }
       node.parentNode = this;
-      this.children.push(node);
+      this._children.push(node);
       return node;
     }
     insertBefore(newNode, refNode) {
       if (!refNode) return this.appendChild(newNode);
-      const idx = this.children.indexOf(refNode);
+      const idx = this._children.indexOf(refNode);
       if (idx < 0) return this.appendChild(newNode);
       if (newNode.nodeType === 11) {
-        const list = [...newNode.children];
-        newNode.children = [];
+        const list = [...newNode._children];
+        newNode._children.length = 0;
         let cursor = idx;
         for (const ch of list) {
           if (ch.parentNode && typeof ch.parentNode._removeChild === 'function') {
             ch.parentNode._removeChild(ch);
           }
           ch.parentNode = this;
-          this.children.splice(cursor, 0, ch);
+          this._children.splice(cursor, 0, ch);
           cursor += 1;
         }
         return newNode;
@@ -382,25 +532,25 @@ function createGeometryMiniDom(initialHtml = '') {
       if (newNode.parentNode && typeof newNode.parentNode._removeChild === 'function') {
         newNode.parentNode._removeChild(newNode);
       }
-      const nextIdx = this.children.indexOf(refNode);
+      const nextIdx = this._children.indexOf(refNode);
       newNode.parentNode = this;
-      this.children.splice(nextIdx >= 0 ? nextIdx : this.children.length, 0, newNode);
+      this._children.splice(nextIdx >= 0 ? nextIdx : this._children.length, 0, newNode);
       return newNode;
     }
     replaceChild(newNode, oldNode) {
-      const idx = this.children.indexOf(oldNode);
+      const idx = this._children.indexOf(oldNode);
       if (idx < 0) return this.appendChild(newNode);
       if (newNode.parentNode && typeof newNode.parentNode._removeChild === 'function') {
         newNode.parentNode._removeChild(newNode);
       }
       oldNode.parentNode = null;
       newNode.parentNode = this;
-      this.children[idx] = newNode;
+      this._children[idx] = newNode;
       return oldNode;
     }
     replaceChildren(...nodes) {
-      for (const ch of this.children) ch.parentNode = null;
-      this.children = [];
+      for (const ch of this._children) ch.parentNode = null;
+      this._children.length = 0;
       for (const n of nodes) this.appendChild(n);
     }
     remove() {
@@ -410,7 +560,7 @@ function createGeometryMiniDom(initialHtml = '') {
     }
     insertAdjacentHTML(pos, html) {
       if (pos === 'beforeend') {
-        const nodes = parseFragment(String(html || ''), this._ownerDoc);
+        const nodes = parseFragment(String(html || ''), this._ownerDoc, this.namespaceURI);
         for (const n of nodes) this.appendChild(n);
       }
     }
@@ -438,7 +588,7 @@ function createGeometryMiniDom(initialHtml = '') {
       const out = [];
       const seen = new Set();
       const walk = (node) => {
-        for (const ch of node.children || []) {
+        for (const ch of node._children || []) {
           if (groups.some((g) => matchesSimpleSelector(ch, g)) && !seen.has(ch)) {
             seen.add(ch);
             out.push(ch);
@@ -500,8 +650,9 @@ function createGeometryMiniDom(initialHtml = '') {
   }
 
   const VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link']);
-  parseFragment = function parseFragmentImpl(html, ownerDoc) {
+  parseFragment = function parseFragmentImpl(html, ownerDoc, parentNs = HTML_NS) {
     const root = new MiniFragment();
+    root.namespaceURI = parentNs;
     const stack = [root];
     const tokenRe = /<(\/?)([A-Za-z0-9-]+)((?:\s+[^>]*?)?)\s*(\/?)>/g;
     let lastIdx = 0;
@@ -510,7 +661,7 @@ function createGeometryMiniDom(initialHtml = '') {
       const textBefore = html.slice(lastIdx, m.index);
       if (textBefore) {
         const parent = stack[stack.length - 1];
-        if (parent && parent.nodeType === 1 && parent.children.length === 0) {
+        if (parent && parent.nodeType === 1 && parent._children.length === 0) {
           parent._textContent += decodeEntities(textBefore);
         }
       }
@@ -528,7 +679,9 @@ function createGeometryMiniDom(initialHtml = '') {
         }
         continue;
       }
-      const el = new MiniElement(tag, ownerDoc);
+      const curParent = stack[stack.length - 1];
+      const ns = tag === 'svg' || curParent?.namespaceURI === SVG_NS || SVG_TAGS.has(tag) ? SVG_NS : HTML_NS;
+      const el = new MiniElement(tag, ownerDoc, ns);
       const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
       let am;
       while ((am = attrRe.exec(rawAttrs))) {
@@ -544,11 +697,11 @@ function createGeometryMiniDom(initialHtml = '') {
     const tailText = html.slice(lastIdx);
     if (tailText) {
       const parent = stack[stack.length - 1];
-      if (parent && parent.nodeType === 1 && parent.children.length === 0) {
+      if (parent && parent.nodeType === 1 && parent._children.length === 0) {
         parent._textContent += decodeEntities(tailText);
       }
     }
-    return root.children;
+    return root._children;
   };
 
   const bodyEl = new MiniElement('BODY', null);
@@ -562,6 +715,7 @@ function createGeometryMiniDom(initialHtml = '') {
     _computeElementHeight: null,
     _computeBoundingRect: null,
     createElement: (tag) => new MiniElement(tag, doc),
+    createElementNS: (ns, tag) => new MiniElement(tag, doc, ns),
     createDocumentFragment: () => new MiniFragment(),
     getElementById: (id) => {
       if (!id) return null;
@@ -634,8 +788,11 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
     }
     if (el.id === 'o2-threads-section') {
       if (el.hidden || !el.children.length) return 0;
-      const listEl = el.querySelector('#o2-threads-list');
-      return 38 + (listEl && !listEl.hidden ? measureNodeHeight(listEl) : 0);
+      let sum = 0;
+      for (const ch of el.children) {
+        if (!ch.hidden) sum += measureNodeHeight(ch);
+      }
+      return sum;
     }
     if (el.id === 'o2-threads-list') {
       if (el.hidden || !el.children.length) return 0;
@@ -654,7 +811,7 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
       return 42 + (list && !list.hidden ? measureNodeHeight(list) : 0);
     }
     if (el.classList.contains('pt-ctask-card')) {
-      const body = el.children.find((c) => c.classList.contains('pt-ctask-body'));
+      const body = [...el.children].find((c) => c.classList.contains('pt-ctask-body'));
       if (!body || body.hidden) return 46;
       const threads = body.querySelectorAll('.o2-th');
       if (threads.length) {
@@ -669,6 +826,7 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
     }
     if (el.classList.contains('qrow')) return 60;
     if (el.classList.contains('ext-codex-card')) return 100;
+    if (el.classList.contains('wt-card')) return 90;
     if (el.id === 'archived-card') {
       if (el.hidden) return 0;
       const rows = el.querySelectorAll('#archived-list .qrow').length;
@@ -723,22 +881,40 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
         node.id === 'coord-tasks-groups' ||
         node.id === 'archived-list' ||
         node.id === 'coord-tasks-arch-sec-body' ||
-        node.id === 'mem-topics-list'
+        node.id === 'mem-topics-section' ||
+        node.id === 'mem-topics-list' ||
+        (node.parentNode?.id === 'library-pane' && Boolean(node.querySelector('#lib-wt-list')))
       ) {
         let y = startY;
-        if (node.id === 'o2-threads-section') y += 38;
         for (const ch of node.children) {
           y = walkVertical(ch, y);
         }
         return startY + measureNodeHeight(node);
       }
       if (node.classList.contains('pt-ctask-card')) {
-        const body = node.children.find((c) => c.classList.contains('pt-ctask-body'));
+        const body = [...node.children].find((c) => c.classList.contains('pt-ctask-body'));
         if (body && !body.hidden) {
           let y = startY + 104;
           for (const th of body.querySelectorAll('.o2-th')) {
             y = walkVertical(th, y);
           }
+        }
+        return startY + measureNodeHeight(node);
+      }
+      if (node.id === 'external-codex-section') {
+        const list = node.querySelector('.ext-codex-list');
+        if (list) {
+          let y = startY + 48;
+          for (const card of list.querySelectorAll('.ext-codex-card')) {
+            y = walkVertical(card, y);
+          }
+        }
+        return startY + measureNodeHeight(node);
+      }
+      if (node.id === 'lib-wt-list') {
+        let y = startY;
+        for (const wt of node.querySelectorAll('.wt-card')) {
+          y = walkVertical(wt, y);
         }
         return startY + measureNodeHeight(node);
       }
@@ -780,7 +956,7 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
 
   doc._computeElementHeight = (el) => {
     if (el === boardBody) {
-      const activePane = boardBody.children.find(
+      const activePane = [...boardBody.children].find(
         (ch) => !ch.hidden && (ch.id === 'threads-pane' || ch.id === 'library-pane' || ch.id === 'archived-pane'),
       );
       return activePane ? Math.max(boardBody.clientHeight, measureNodeHeight(activePane) + 44) : boardBody.clientHeight;
@@ -822,7 +998,10 @@ async function bootScrollBoardSandbox({
   getStateSnap,
   getAllTasks = null,
   getArchivedThreads = null,
+  getExternalCodex = null,
+  getThreadDetail = null,
   overviewTopHeightFn = null,
+  workspaceUris = null,
   allowReconcileMethods = true,
 } = {}) {
   const htmlSrc = readLf(INDEX_HTML_PATH);
@@ -853,16 +1032,41 @@ async function bootScrollBoardSandbox({
       `    refreshBoard,\n` +
       `    renderBoard,\n` +
       `    renderO2ThreadsSection,\n` +
+      `    renderArchivedPane,\n` +
+      `    renderArchivedTasksSection,\n` +
+      `    renderDecisionsPanel,\n` +
+      `    renderExternalCodexSection,\n` +
       `    switchBoardTab,\n` +
+      `    openThreadDrawer,\n` +
+      `    closeThreadDrawer,\n` +
+      `    openSettingsScreen,\n` +
+      `    closeSettingsScreen,\n` +
+      `    resetScopeOnConversationChange,\n` +
+      `    syncElementAttributes,\n` +
+      `    reconcileKeyedChildren,\n` +
+      `    patchCoordTaskCard,\n` +
+      `    updateOverviewTopDom,\n` +
+      `    updateThreadsListDom,\n` +
+      `    beginBoardScrollPreserve,\n` +
+      `    endBoardScrollPreserve,\n` +
+      `    markBoardDomMutated,\n` +
+      `    getScrollPreserveDepth: () => beginBoardScrollPreserve._depth || 0,\n` +
       `    getState: () => ({\n` +
       `      boardScrollTop,\n` +
       `      currentTab,\n` +
       `      activeScopeKey,\n` +
+      `      openThreadId,\n` +
+      `      settingsScreenOpen,\n` +
+      `      externalCodexExpanded,\n` +
       `      lastOverviewTopRenderKey,\n` +
       `      lastThreadsCardsRenderKey,\n` +
+      `      lastArchivedRenderKey,\n` +
+      `      lastArchivedTasksSecRenderKey,\n` +
       `      archivedTasksSectionExpanded,\n` +
       `    }),\n` +
       `    setArchivedTasksExpanded: (v) => { archivedTasksSectionExpanded = Boolean(v); },\n` +
+      `    setExternalCodexExpanded: (v) => { externalCodexExpanded = Boolean(v); },\n` +
+      `    setBoardScrollTopState: (v) => { boardScrollTop = v; },\n` +
       `  };\n})();\n`,
   );
 
@@ -881,6 +1085,27 @@ async function bootScrollBoardSandbox({
         return makeRes(getArchivedThreads(getStateSnap()));
       }
       return makeRes(getStateSnap());
+    }
+    if (url.startsWith('/api/thread?')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      const tid = qs.get('threadId') || '';
+      if (typeof getThreadDetail === 'function') {
+        return makeRes(getThreadDetail(tid, getStateSnap()));
+      }
+      const th = (getStateSnap().threads || []).find((x) => x.threadId === tid) || {
+        threadId: tid,
+        title: tid,
+        status: 'IDLE',
+        bucket: 'idle',
+      };
+      return makeRes({ ok: true, scopeKey: getStateSnap().scopeKey, thread: th, items: [], history: [] });
+    }
+    if (url.startsWith('/api/external_codex_sessions')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      if (typeof getExternalCodex === 'function') {
+        return makeRes(getExternalCodex(qs, getStateSnap()));
+      }
+      return makeRes({ ok: true, scopeKey: getStateSnap().scopeKey, sessions: [] });
     }
     if (url.startsWith('/api/tasks')) {
       return makeRes({
@@ -937,7 +1162,12 @@ async function bootScrollBoardSandbox({
         removeItem: (k) => storageStore.delete(String(k)),
       },
       sidecar: {
-        getWorkspaceUris: async () => [getStateSnap().workspacePath || '/repo-scroll'],
+        getWorkspaceUris: async () =>
+          typeof workspaceUris === 'function'
+            ? workspaceUris()
+            : Array.isArray(workspaceUris)
+              ? workspaceUris
+              : [getStateSnap().workspacePath || '/repo-scroll'],
         getConversationId: async () => 'conv-coord-scroll',
         onWorkspaceChange: () => {},
         onConversationChange: () => {},
@@ -1333,9 +1563,10 @@ test('Tab switches and project scopeChanged reset scroll cleanly without interfe
     assert.equal(boardBody.scrollTop, 0, 'Switching to Archived tab must reset board scrollTop to 0');
 
     // Expand archived tasks and scroll down in Archived tab; background poll must keep scrollTop stable
-    hooks.setArchivedTasksExpanded(true);
     doc.getElementById('coord-tasks-arch-sec-toggle').click();
     await new Promise((r) => setTimeout(r, 20));
+    assert.equal(hooks.getState().archivedTasksSectionExpanded, true);
+    assert.equal(doc.getElementById('coord-tasks-arch-sec-body').hidden, false);
     const archMax = Math.max(0, boardBody.scrollHeight - boardBody.clientHeight);
     assert.ok(archMax >= 300, `Expected scrollable archived pane, got ${archMax}`);
     boardBody.scrollTop = 300;
@@ -1386,5 +1617,370 @@ test('Tab switches and project scopeChanged reset scroll cleanly without interfe
     assert.equal(hooks.getState().boardScrollTop, 0);
   } finally {
     env.cleanup();
+  }
+});
+
+test('Reconciliation enforces HTMLCollection/NamedNodeMap safety, SVG/style/class sync, cross-tag swap, and post-DOM renderKey updates', async () => {
+  let curSnap = makeGroupedBoardSnap({ toolTick: 1, workingCount: 3, totalThreads: 6 });
+  const env = await bootScrollBoardSandbox({ getStateSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const listEl = doc.getElementById('o2-threads-list');
+
+    // 1. MiniElement.children behaves like real HTMLCollection (no .find/.map) & exposes iterable NamedNodeMap .attributes
+    assert.equal(typeof listEl.children.find, 'undefined');
+    assert.equal(typeof listEl.children.map, 'undefined');
+    assert.ok(listEl.attributes && typeof listEl.attributes[Symbol.iterator] === 'function');
+
+    // 2. syncElementAttributes cleans up removed/changed disabled, hidden, aria-expanded, data-rel-ts, title, class (no stray class=""), and style
+    const tEl = doc.createElement('div');
+    tEl.disabled = true;
+    tEl.hidden = true;
+    tEl.setAttribute('aria-expanded', 'true');
+    tEl.setAttribute('data-rel-ts', '1700000000');
+    tEl.title = 'old-tip';
+    tEl.className = 'alpha beta';
+    tEl.setAttribute('style', 'color: red; margin-top: 4px;');
+
+    const nEl = doc.createElement('div');
+    nEl.setAttribute('aria-expanded', 'false');
+    nEl.setAttribute('style', 'color: blue; opacity: 0.9;');
+
+    hooks.syncElementAttributes(tEl, nEl);
+    assert.equal(tEl.disabled, false);
+    assert.equal(tEl.hasAttribute('disabled'), false);
+    assert.equal(tEl.hidden, false);
+    assert.equal(tEl.hasAttribute('hidden'), false);
+    assert.equal(tEl.getAttribute('aria-expanded'), 'false');
+    assert.equal(tEl.getAttribute('data-rel-ts'), null);
+    assert.equal(tEl.title, '');
+    assert.equal(tEl.hasAttribute('title'), false);
+    assert.equal(tEl.hasAttribute('class'), false);
+    assert.equal(tEl.outerHTML.includes('class='), false);
+    assert.equal(tEl.getAttribute('style'), 'color: blue; opacity: 0.9;');
+
+    const emptyDiv = doc.createElement('div');
+    hooks.syncElementAttributes(tEl, emptyDiv);
+    assert.equal(tEl.getAttribute('style'), null);
+    assert.equal(tEl.getAttribute('aria-expanded'), null);
+    assert.equal(tEl.outerHTML, emptyDiv.outerHTML);
+
+    // 3. SVG readonly SVGAnimatedString className protection + SVG style/attribute sync
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const svgOld = doc.createElementNS(SVG_NS, 'svg');
+    svgOld.setAttribute('class', 'ico old-ico');
+    svgOld.setAttribute('viewBox', '0 0 16 16');
+    svgOld.setAttribute('style', 'fill: currentColor');
+    assert.throws(() => {
+      svgOld.className = 'boom';
+    }, /read only/i);
+
+    const svgNew = doc.createElementNS(SVG_NS, 'svg');
+    svgNew.setAttribute('class', 'ico new-ico');
+    svgNew.setAttribute('viewBox', '0 0 24 24');
+    hooks.syncElementAttributes(svgOld, svgNew);
+    assert.equal(svgOld.getAttribute('class'), 'ico new-ico');
+    assert.equal(svgOld.getAttribute('viewBox'), '0 0 24 24');
+    assert.equal(svgOld.getAttribute('style'), null);
+
+    const svgPlain = doc.createElementNS(SVG_NS, 'svg');
+    hooks.syncElementAttributes(svgOld, svgPlain);
+    assert.equal(svgOld.getAttribute('class'), null);
+
+    // 4. reconcileKeyedChildren swaps tagName (even at cursor), namespaceURI, and reorders remaining siblings cleanly
+    const container = doc.createElement('div');
+    container.innerHTML =
+      '<div data-k="k1" class="c1">one</div>' +
+      '<div data-k="k2" class="c2">two</div>' +
+      '<p data-k="k3">three</p>' +
+      '<div data-k="ns">html</div>';
+    const k2Orig = container.children[1];
+    const k3Orig = container.children[2];
+
+    const spanK1 = doc.createElement('span');
+    spanK1.setAttribute('data-k', 'k1');
+    spanK1.textContent = 'ONE';
+    const pK3 = doc.createElement('p');
+    pK3.setAttribute('data-k', 'k3');
+    pK3.textContent = 'THREE';
+    const divK2 = doc.createElement('div');
+    divK2.setAttribute('data-k', 'k2');
+    divK2.className = 'c2 updated';
+    divK2.textContent = 'TWO';
+    const svgNs = doc.createElementNS(SVG_NS, 'svg');
+    svgNs.setAttribute('data-k', 'ns');
+    svgNs.setAttribute('class', 'svg-node');
+
+    hooks.reconcileKeyedChildren(
+      container,
+      [spanK1, pK3, divK2, svgNs],
+      (el) => el.getAttribute('data-k') || '',
+      (existEl, nextEl) => {
+        hooks.syncElementAttributes(existEl, nextEl);
+        existEl.textContent = nextEl.textContent;
+      },
+    );
+    const outKids = [...container.children];
+    assert.deepEqual(
+      outKids.map((el) => `${el.tagName}:${el.getAttribute('data-k')}`),
+      ['SPAN:k1', 'P:k3', 'DIV:k2', 'SVG:ns'],
+    );
+    assert.equal(outKids[0], spanK1);
+    assert.equal(outKids[1], k3Orig);
+    assert.equal(outKids[2], k2Orig);
+    assert.equal(outKids[2].className, 'c2 updated');
+    assert.equal(outKids[3], svgNs);
+    assert.equal(outKids[3].namespaceURI, SVG_NS);
+
+    // 5. Throwing inside updateThreadsListDom must NOT advance lastThreadsCardsRenderKey so next poll recovers
+    const keyBeforeErr = hooks.getState().lastThreadsCardsRenderKey;
+    const origInsertBefore = listEl.insertBefore.bind(listEl);
+    const errSnap = makeGroupedBoardSnap({ toolTick: 50, workingCount: 1, totalThreads: 6 });
+    // Force reorder/insert in listEl with broken insertBefore
+    const groupsEl = listEl.querySelector('#coord-tasks-groups');
+    groupsEl.insertBefore = () => {
+      throw new Error('injected dom failure');
+    };
+    const origReplaceChild = listEl.replaceChild.bind(listEl);
+    assert.throws(() => {
+      // Remove first task in next snapshot order / swap order to hit groupsEl.insertBefore
+      const flipped = makeGroupedBoardSnap({ toolTick: 50, workingCount: 3, totalThreads: 6 });
+      flipped.tasks = [...flipped.tasks].reverse();
+      hooks.renderBoard(flipped);
+    }, /injected dom failure/);
+    assert.equal(hooks.getState().lastThreadsCardsRenderKey, keyBeforeErr);
+    // Delete poisoned own property so MiniElement prototype method works again
+    delete groupsEl.insertBefore;
+    assert.equal(typeof listEl.insertBefore, 'function');
+    assert.equal(typeof origInsertBefore, 'function');
+    assert.equal(typeof origReplaceChild, 'function');
+    hooks.renderBoard(errSnap);
+    assert.notEqual(hooks.getState().lastThreadsCardsRenderKey, keyBeforeErr);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Precision scroll invariants: 12px above bottom is not pulled down, capture error does not leak _depth, ext-codex & wt anchors work, cached polls skip reflow, and tasks-progress-card keeps subsec:normal', async () => {
+  let extSessions = Array.from({ length: 6 }, (_, i) => ({
+    sessionId: `codex-sess-${String(i + 1).padStart(4, '0')}`,
+    title: `External Session ${i + 1}`,
+    cwd: '/repo-scroll',
+    updatedAt: '2026-12-01T08:05:00.000Z',
+    matchedVia: 'repo',
+  }));
+  const sampleArchivedThreads = Array.from({ length: 4 }, (_, i) => ({
+    threadId: `thr-a-${i + 1}`,
+    localId: `thr-${90 + i}`,
+    title: `Archived ${i + 1}`,
+    status: 'IDLE',
+    bucket: 'idle',
+    archived: true,
+    updatedAt: '2026-12-01T07:00:00.000Z',
+  }));
+  let curSnap = makeGroupedBoardSnap({ toolTick: 1, workingCount: 1, totalThreads: 6, archivedCount: 4 });
+  const env = await bootScrollBoardSandbox({
+    getStateSnap: () => curSnap,
+    getExternalCodex: () => ({ ok: true, scopeKey: curSnap.scopeKey, sessions: extSessions }),
+    getAllTasks: () => [
+      { taskKey: 'tsk-arch-1', localId: 'tsk-000', title: 'Arch', status: 'archived', counts: { active: 0, archived: 4, total: 4 }, archivedAt: '2026-12-01T07:00:00.000Z' },
+    ],
+    getArchivedThreads: () => ({
+      ok: true,
+      scopeKey: curSnap.scopeKey,
+      archivedCount: 4,
+      archivedDigest: curSnap.archivedDigest,
+      archivedThreads: sampleArchivedThreads,
+    }),
+  });
+  try {
+    const { doc, boardBody, hooks } = env;
+
+    // [P2-3] #tasks-progress-card preserves normal subsection node when waiting changes 0 <-> 1
+    const normalSubBefore = doc.querySelector('#tasks-progress-card .tasks-body .tasks-subsec');
+    assert.ok(normalSubBefore);
+    curSnap = makeGroupedBoardSnap({ toolTick: 2, workingCount: 1, totalThreads: 6, archivedCount: 4 });
+    curSnap.threads[0].bucket = 'waiting';
+    curSnap.threads[0].status = 'WAITING';
+    await hooks.refreshBoard(false);
+    const subsecsWithWait = doc.querySelectorAll('#tasks-progress-card .tasks-body .tasks-subsec');
+    assert.equal(subsecsWithWait.length, 2);
+    assert.equal(subsecsWithWait[1], normalSubBefore, 'Normal subsection DOM node must stay identical when waiting flips 0 -> 1');
+
+    // Reset waiting back to 0 and check [P1-1] 12px above bottom is NOT pulled down when bottom grows
+    curSnap = makeGroupedBoardSnap({ toolTick: 3, workingCount: 1, totalThreads: 6, archivedCount: 4 });
+    await hooks.refreshBoard(false);
+    const baseMax = Math.max(0, boardBody.scrollHeight - boardBody.clientHeight);
+    boardBody.clientHeight = Math.max(240, boardBody.scrollHeight - 700);
+    const startMax = Math.max(0, boardBody.scrollHeight - boardBody.clientHeight);
+    assert.ok(baseMax >= 0 && startMax >= 600);
+    boardBody.scrollTop = startMax - 12;
+    assert.equal(boardBody.scrollTop, startMax - 12);
+
+    // 1a. Append empty task group at bottom (overview height unchanged): scrollTop must stay literally at startMax - 12
+    curSnap = makeGroupedBoardSnap({ toolTick: 4, workingCount: 1, totalThreads: 6, archivedCount: 4 });
+    curSnap.tasks = [
+      ...curSnap.tasks,
+      { taskKey: 'tsk-003', localId: 'tsk-003', title: 'Bottom Growth Task', status: 'active', counts: { active: 0, archived: 0, total: 0 } },
+    ];
+    curSnap.tasksDigest = `digest:${curSnap.scopeKey}:3`;
+    await hooks.refreshBoard(false);
+    const grownMax = Math.max(0, boardBody.scrollHeight - boardBody.clientHeight);
+    assert.ok(grownMax > startMax + 80, 'Expected bottom growth to increase maxScroll');
+    assert.equal(
+      boardBody.scrollTop,
+      startMax - 12,
+      'Scrolling 12px above bottom must stay anchored rather than being yanked down to bottom',
+    );
+
+    // [P1-3] captureBoardScrollState throwing inside beginBoardScrollPreserve never leaks _depth
+    const origGetRect = boardBody.getBoundingClientRect;
+    boardBody.getBoundingClientRect = () => {
+      throw new Error('simulated rect failure');
+    };
+    const safeCtx = hooks.beginBoardScrollPreserve();
+    assert.equal(hooks.getScrollPreserveDepth(), 1);
+    hooks.endBoardScrollPreserve(safeCtx);
+    assert.equal(hooks.getScrollPreserveDepth(), 0);
+    boardBody.getBoundingClientRect = origGetRect;
+
+    // Scroll should still preserve cleanly on subsequent poll
+    const savedBeforePoll = boardBody.scrollTop;
+    curSnap = makeGroupedBoardSnap({ toolTick: 5, workingCount: 1, totalThreads: 6, archivedCount: 4 });
+    await hooks.refreshBoard(false);
+    assert.equal(boardBody.scrollTop, savedBeforePoll);
+
+    // [P1-4] .ext-codex-card[data-ext-sid] acts as stable leaf anchor when #o2-overview-top grows above
+    doc.getElementById('btn-ext-codex-toggle').click();
+    await new Promise((r) => setTimeout(r, 20));
+    const targetExt = doc.querySelector('.ext-codex-card[data-ext-sid="codex-sess-0002"]');
+    assert.ok(targetExt, 'Expected .ext-codex-card[data-ext-sid] after expanding External Codex');
+    boardBody.clientHeight = 360;
+    const extTopOffsetInBoard = targetExt.getBoundingClientRect().top - boardBody.getBoundingClientRect().top + boardBody.scrollTop;
+    boardBody.scrollTop = Math.max(0, extTopOffsetInBoard - 60);
+    const extOffsetBefore = targetExt.getBoundingClientRect().top - boardBody.getBoundingClientRect().top;
+    assert.ok(extOffsetBefore >= 0 && extOffsetBefore < boardBody.clientHeight);
+
+    // Grow #o2-overview-top above (+92px when workingCount grows from 1 -> 3)
+    curSnap = makeGroupedBoardSnap({ toolTick: 6, workingCount: 3, totalThreads: 6, archivedCount: 4 });
+    await hooks.refreshBoard(false);
+    const extOffsetAfter =
+      doc.querySelector('.ext-codex-card[data-ext-sid="codex-sess-0002"]').getBoundingClientRect().top -
+      boardBody.getBoundingClientRect().top;
+    assert.equal(extOffsetAfter, extOffsetBefore, '.ext-codex-card[data-ext-sid] must preserve visual offset');
+
+    // [P1-4] .wt-card[data-wt-card] stamps threadId cleanly & acts as leaf anchor in Library tab
+    for (let i = 0; i < 6; i += 1) {
+      curSnap.threads[i].worktreePath = `/repo-scroll/.worktrees/thr-00${i + 1}`;
+      curSnap.threads[i].branch = `thread/thr-00${i + 1}`;
+    }
+    hooks.switchBoardTab('library');
+    await new Promise((r) => setTimeout(r, 20));
+    await hooks.refreshBoard(true);
+    const wtCard = doc.querySelector('.wt-card[data-wt-card="thr-003"]');
+    assert.ok(wtCard, 'renderWorktreeCard must render data-wt-card attribute');
+    boardBody.clientHeight = 280;
+    const wtTop = wtCard.getBoundingClientRect().top - boardBody.getBoundingClientRect().top + boardBody.scrollTop;
+    boardBody.scrollTop = Math.max(0, wtTop - 40);
+    const wtOffsetBefore = wtCard.getBoundingClientRect().top - boardBody.getBoundingClientRect().top;
+    assert.ok(wtOffsetBefore >= 0 && wtOffsetBefore < boardBody.clientHeight);
+    curSnap.threads[0].git = { aheadCount: 2, dirtyCount: 1, merged: false };
+    await hooks.refreshBoard(true);
+    const wtOffsetAfter =
+      doc.querySelector('.wt-card[data-wt-card="thr-003"]').getBoundingClientRect().top -
+      boardBody.getBoundingClientRect().top;
+    assert.equal(wtOffsetAfter, wtOffsetBefore, '.wt-card[data-wt-card] must preserve Library scroll position');
+
+    // [P1-5] Collapsed / cached renderArchivedPane & renderArchivedTasksSection trigger zero forced reflow measurements
+    hooks.switchBoardTab('archived');
+    await new Promise((r) => setTimeout(r, 20));
+    await hooks.refreshBoard(true);
+    hooks.renderArchivedPane(sampleArchivedThreads, 4, curSnap);
+    boardBody.scrollTop = 100;
+    let rectCalls = 0;
+    const countRect = boardBody.getBoundingClientRect;
+    boardBody.getBoundingClientRect = function () {
+      rectCalls += 1;
+      return countRect.apply(this, arguments);
+    };
+    hooks.renderArchivedTasksSection(curSnap);
+    hooks.renderArchivedPane(sampleArchivedThreads, 4, curSnap);
+    assert.equal(rectCalls, 0, 'Cached/collapsed Archived renders must not force layout reflow');
+    // Unchanged renderBoard also skips post-render reflow measurement when DOM did not mutate
+    hooks.switchBoardTab('threads');
+    await new Promise((r) => setTimeout(r, 20));
+    boardBody.scrollTop = 120;
+    rectCalls = 0;
+    hooks.renderBoard(curSnap);
+    assert.ok(rectCalls <= 2, 'No-op renderBoard captures pre-state once and skips restore measurement');
+    boardBody.getBoundingClientRect = countRect;
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('View switches enforce symmetric boardScrollTop save/restore across Thread A->B, Settings, auto-closed drawer, and conversation reset', async () => {
+  let curSnap = makeGroupedBoardSnap({ toolTick: 1, workingCount: 2, totalThreads: 6 });
+  const env = await bootScrollBoardSandbox({ getStateSnap: () => curSnap });
+  try {
+    const { doc, boardBody, hooks } = env;
+    const boardScreen = doc.getElementById('board-screen');
+    boardBody.clientHeight = 380;
+    boardBody.scrollTop = 540;
+    assert.equal(boardBody.scrollTop, 540);
+
+    // 1. Open Thread A -> Thread B while board is hidden: boardScrollTop must remain 540 (not clobbered to 0)
+    await hooks.openThreadDrawer('thr-001');
+    assert.equal(boardScreen.hidden, true);
+    assert.equal(hooks.getState().boardScrollTop, 540);
+
+    boardBody._scrollTop = 0; // simulate hidden container scrollTop reading 0 while screen is hidden
+    await hooks.openThreadDrawer('thr-002');
+    assert.equal(hooks.getState().boardScrollTop, 540);
+
+    hooks.closeThreadDrawer({ refresh: false });
+    assert.equal(boardScreen.hidden, false);
+    assert.equal(boardBody.scrollTop, 540);
+
+    // 2. Settings roundtrip keeps boardScrollTop = 540
+    hooks.openSettingsScreen();
+    assert.equal(hooks.getState().boardScrollTop, 540);
+    assert.equal(hooks.getState().settingsScreenOpen, true);
+    hooks.closeSettingsScreen();
+    assert.equal(hooks.getState().settingsScreenOpen, false);
+    assert.equal(boardBody.scrollTop, 540);
+
+    // 3. Auto-closing stale openThreadId on same-scope refreshBoard restores boardScrollTop = 540
+    await hooks.openThreadDrawer('thr-003');
+    assert.equal(hooks.getState().boardScrollTop, 540);
+    curSnap = {
+      ...makeGroupedBoardSnap({ toolTick: 2, workingCount: 2, totalThreads: 6 }),
+      threads: makeGroupedBoardSnap({ toolTick: 2, workingCount: 2, totalThreads: 6 }).threads.filter(
+        (t) => t.threadId !== 'thr-003',
+      ),
+    };
+    boardBody._scrollTop = 0;
+    await hooks.refreshBoard(true);
+    assert.equal(boardScreen.hidden, false);
+    assert.equal(boardBody.scrollTop, 540, 'Auto-closing missing thread on same scope must restore boardScrollTop');
+  } finally {
+    env.cleanup();
+  }
+
+  // 4. Cross-conversation project switch resetScopeOnConversationChange resets boardScrollTop & scrollTop to 0 when !hasWs
+  const envNoWs = await bootScrollBoardSandbox({
+    getStateSnap: () => curSnap,
+    workspaceUris: [],
+  });
+  try {
+    const { boardBody, hooks } = envNoWs;
+    boardBody.clientHeight = 380;
+    boardBody.scrollTop = 540;
+    hooks.setBoardScrollTopState(540);
+    hooks.resetScopeOnConversationChange('conv-other-workspace-999');
+    assert.equal(hooks.getState().boardScrollTop, 0);
+    assert.equal(boardBody.scrollTop, 0);
+  } finally {
+    envNoWs.cleanup();
   }
 });
