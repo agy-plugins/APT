@@ -4,16 +4,15 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -47,7 +46,7 @@ import { resetTranscriptCaches } from '../lib/transcript.mjs';
 import { patrolProjectScope } from '../lib/watchdog.mjs';
 
 function makeEnv(t, prefix = 'pt-codex-life-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -120,11 +119,7 @@ function makeEnv(t, prefix = 'pt-codex-life-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
-    } catch {
-      // Ignore Windows temp file lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir, codexHome };
@@ -820,6 +815,13 @@ test('P0-2: concurrent sendThreadMessage triggers single-flight lock + disk re-c
     workspacePath: repoDir,
     coordinatorId: 'coord-race-1',
   });
+  const eventsPath = getCodexEventsPath(loadRegistry({ bypassCache: true }).threads[thread.threadId]);
+  await waitFor(() => {
+    if (!existsSync(eventsPath)) return null;
+    const raw = readFileSync(eventsPath, 'utf8');
+    return raw.includes('"pt.turn_exit"') && raw.includes('"turn":2') ? true : null;
+  }, { label: 'codex cancel turn 2 pt.turn_exit recorded before temp cleanup' });
+  await new Promise((r) => setTimeout(r, 80));
 });
 
 test('P1-4: rebindCoordinator baselines historical idle Codex threads to prevent callback avalanche while preserving post-rebind turns', async (t) => {
@@ -1253,6 +1255,23 @@ test('Issue #30: codex.modeModels persistence, bottom runtime save isolation, se
   });
   assert.equal(tAfterResetDispatch.codex.model, 'gpt-5.4');
   assert.equal(tAfterResetDispatch.codex.reasoningEffort, 'xhigh');
+
+  const allDispatchedIds = [
+    tWt.threadId,
+    tRev.threadId,
+    tRoLegacy.threadId,
+    tExplicit.threadId,
+    tRoCfg.threadId,
+    tBundledEffort.threadId,
+    tLegacyProjDispatch.threadId,
+    tAfterResetDispatch.threadId,
+  ];
+  await waitFor(() => {
+    const regNow = loadRegistry({ bypassCache: true });
+    return allDispatchedIds.every((tid) => regNow.threads[tid]?.codex?.exitedAt && !isCodexThreadProcessRunning(regNow.threads[tid]))
+      ? true
+      : null;
+  }, { label: 'all modeModels codex child turns exited before temp cleanup', timeoutMs: 8000 });
 });
 
 test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed with worktree_removed and zero spawn while readonly succeeds', async (t) => {
@@ -1281,7 +1300,12 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
   });
   await waitFor(() => {
     const cur = loadRegistry().threads[wtThread.threadId];
-    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.sessionId ? cur : null;
+    return cur?.runState === 'RUN_STATE_IDLE' &&
+      cur.codex?.sessionId &&
+      cur.codex?.exitedAt &&
+      !isCodexThreadProcessRunning(cur)
+      ? cur
+      : null;
   }, { label: 'wtThread turn 1 completed' });
 
   const callsBeforeDelete = readAgentApiLog(codexLog).length;
@@ -1343,9 +1367,15 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
     requireScope: true,
     message: 'Follow up readonly check',
   });
+  const roEventsPath = getCodexEventsPath(loadRegistry().threads[roThread.threadId]);
   await waitFor(() => {
     const cur = loadRegistry().threads[roThread.threadId];
-    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.turnSeq === 2 ? cur : null;
+    if (cur?.runState !== 'RUN_STATE_IDLE' || cur.codex?.turnSeq !== 2 || isCodexThreadProcessRunning(cur)) {
+      return null;
+    }
+    if (!existsSync(roEventsPath)) return null;
+    const raw = readFileSync(roEventsPath, 'utf8');
+    return raw.includes('"pt.turn_exit"') && raw.includes('"turn":2') ? cur : null;
   }, { label: 'readonly turn 2 completed' });
 
   // P0-1 extra security guards:
@@ -1362,7 +1392,7 @@ test('Issue #31 G4 & non-regression: removed Worktree follow-up fails closed wit
       }),
     (err) => err?.code === 'worktree_removed',
   );
-  rmSync(wtThread.worktreePath, { recursive: true, force: true });
+  removeTestTempDir(wtThread.worktreePath);
 
   // (b) Symlink / Win32 Junction pointing to repoRoot must be rejected fail-closed
   const junctionWt = join(tempRoot, 'junction-wt');

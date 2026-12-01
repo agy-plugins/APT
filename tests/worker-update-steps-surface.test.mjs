@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   WORKER_UPDATE_STEPS_AGENT_SPEC,
@@ -72,7 +72,7 @@ const SAMPLE_CATALOG = {
 };
 
 function createTempEnv(t, prefix = 'pt-surface-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -102,7 +102,7 @@ function createTempEnv(t, prefix = 'pt-surface-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };

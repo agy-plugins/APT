@@ -3,14 +3,12 @@ import { execFileSync, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   archiveThread,
@@ -22,7 +20,7 @@ import {
 } from '../lib/store.mjs';
 
 function createTempGitAndStateEnv(t, prefix = 'pt-arch-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -66,7 +64,7 @@ function createTempGitAndStateEnv(t, prefix = 'pt-arch-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, repoRoot, worktreesBase, cleanups };
@@ -380,7 +378,7 @@ test('cleanupThreadWorktree() supports forceWorktree, deleteBranch=false, alread
     branch: 'thread/thr-022-missing',
   });
   // Delete folder manually on disk to simulate stale worktree entry
-  rmSync(wtMissing, { recursive: true, force: true });
+  removeTestTempDir(wtMissing);
 
   const wtLocked = createWorktreeForThread({
     repoRoot,

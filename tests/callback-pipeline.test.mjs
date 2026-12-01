@@ -3,7 +3,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -11,10 +10,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resolveAgentApiExe, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
@@ -26,7 +25,7 @@ import {
 } from '../lib/store.mjs';
 
 function createTempAntigravityEnv(t, prefix = 'pt-cb-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -52,7 +51,7 @@ function createTempAntigravityEnv(t, prefix = 'pt-cb-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -601,10 +600,9 @@ test('hooks.json and hook runner scripts satisfy cross-platform invocation and l
     }
 
     // Also verify run-hook.cmd works cleanly when PATH lacks node (standard paths / fallback)
-    const cleanPathEnv = {
-      ...process.env,
+    const cleanPathEnv = buildTestChildEnv({
       PATH: join(process.env.SystemRoot || 'C:\\Windows', 'System32'),
-    };
+    });
     const noPathRes = spawnSync(
       'cmd.exe',
       ['/d', '/c', join(repoRoot, 'scripts', 'run-hook.cmd'), 'Stop'],

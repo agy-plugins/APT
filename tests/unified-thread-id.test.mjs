@@ -4,20 +4,18 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -46,7 +44,7 @@ import { buildBatchStallAlertMessage, buildStallAlertMessage, patrolProjectScope
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-unified-id-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -74,11 +72,7 @@ function createTempEnv(t, prefix = 'pt-unified-id-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -549,11 +543,10 @@ test('Issue #12 (dec-034): Two brand-new projects + non-Git project each start a
   saveRegistry(latestReg);
   const hookRes = spawnSync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'coord-alpha',
@@ -818,13 +811,12 @@ test('Issue #12: All 4 lookup formats (thr-NNN, #N, global/internal threadId, co
 
   // 3. MCP stdio server outputs clean unified thr-NNN (zero dual-track `#N (thr-xxx)`, zero `pt-...`)
   const mcpRes = await runMcpStdio(
-    {
-      ...process.env,
+    buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: mockLs.address,
       ANTIGRAVITY_CSRF_TOKEN: mockLs.csrfToken,
-    },
+    }),
     [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
       {
@@ -1381,13 +1373,12 @@ test('Issue #12 review (thr-101) mixed-topology regression: legacy global thr-00
 
   // 2. P0-1: MCP manage_decisions(dismiss / resolve) enforces strict project scope under mixed topology
   const mcpRes = await runMcpStdio(
-    {
-      ...process.env,
+    buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: mockLs.address,
       ANTIGRAVITY_CSRF_TOKEN: mockLs.csrfToken,
-    },
+    }),
     [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
       // Dismiss Project B's thr-001 auto card via local ID `thr-001`

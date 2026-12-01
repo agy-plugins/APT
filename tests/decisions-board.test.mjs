@@ -4,16 +4,14 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resolveAgentApiShimTargetFile } from '../lib/ls-client.mjs';
 import {
@@ -30,7 +28,7 @@ import {
 } from '../lib/store.mjs';
 
 function createTempEnv(t, prefix = 'pt-dec-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -56,7 +54,7 @@ function createTempEnv(t, prefix = 'pt-dec-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -671,11 +669,10 @@ test('MCP server registers manage_decisions and handles add/list/resolve/dismiss
 
   const res = spawnSync(process.execPath, ['mcp/server.mjs'], {
     cwd: repoRoot,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
-    },
+    }),
     input: `${requests.map((r) => JSON.stringify(r)).join('\n')}\n`,
     encoding: 'utf8',
   });
@@ -1351,11 +1348,10 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
   const res = spawnSync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: repoRoot,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'conv-v15-coord',

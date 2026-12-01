@@ -4,17 +4,15 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -51,7 +49,7 @@ import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-tasks-stage1-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -87,11 +85,7 @@ function createTempEnv(t, prefix = 'pt-tasks-stage1-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp handle cleanup lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -271,8 +265,7 @@ async function callMcpBatch(env, requests, pluginRootOverride = '') {
   const input = `${requests.map((r) => JSON.stringify(r)).join('\n')}\n`;
   const res = await spawnProcAsync(process.execPath, ['mcp/server.mjs'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
       ...(pluginRootOverride
@@ -281,7 +274,7 @@ async function callMcpBatch(env, requests, pluginRootOverride = '') {
             PROJECT_THREADS_PLUGIN_ROOT: pluginRootOverride,
           }
         : {}),
-    },
+    }),
     input,
   });
   assert.equal(res.status, 0, `MCP server exited with ${res.status}: ${res.stderr}`);
@@ -992,6 +985,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
 
   // 3. Codex engine dispatchThread(taskId) atomic binding
   let capturedCodexPrompt = '';
+  let triggerCodexExit = null;
   const codexThread = await dispatchThread({
     workspacePath: repoA,
     coordinatorId: 'conv-coord-a',
@@ -1009,7 +1003,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
       execFileFn: (_cmd, _args, _opts, cb) => cb(null, '', ''),
       spawnCodexTurn: ({ promptText, onExit }) => {
         capturedCodexPrompt = promptText;
-        t.after(() => onExit?.({ code: 0, signal: '' }));
+        triggerCodexExit = onExit;
         return {
           pid: 99999,
           pidStartedAt: '2026-11-30T03:00:00.000Z',
@@ -1134,11 +1128,10 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
 
   const hookOutRaw = await spawnProcAsync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'conv-coord-a2',
@@ -1215,6 +1208,10 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
       }),
     /Cross-project access denied/,
   );
+
+  // Drain mocked Codex turn exit callback before createTempEnv t.after cleanup
+  triggerCodexExit?.({ code: 0, signal: '' });
+  await new Promise((r) => setTimeout(r, 120));
 });
 
 test('Issue #39 Review (thr-256) P1-1 & P1-2: fail-closed dispatch/list_threads scope & retired guards, path/URI normalization without cwd pollution, and unbound coordinatorId rejection', async (t) => {
@@ -1759,11 +1756,10 @@ test('Issue #39 Review (thr-256) P1-3, P1-4, P2-1, P2-2 & P2-3: bidirectional sa
 
   const projHookOut = await spawnProcAsync(process.execPath, ['scripts/hook-handler.mjs', 'PreInvocation'], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    }),
     input: JSON.stringify({
       hookEventName: 'PreInvocation',
       conversationId: 'conv-coord-proj',

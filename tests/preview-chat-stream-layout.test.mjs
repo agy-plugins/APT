@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { parseThreadTranscript, resetTranscriptCaches } from '../lib/transcript.mjs';
 
@@ -30,7 +30,7 @@ function extractCssRuleBlock(cssSource, selectorLiteral) {
 }
 
 function createTempTranscriptEnv(t, prefix = 'pt-issue15-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   mkdirSync(appDataDir, { recursive: true });
@@ -47,11 +47,7 @@ function createTempTranscriptEnv(t, prefix = 'pt-issue15-') {
     else process.env.ANTIGRAVITY_GEMINI_DIR = prevGemini;
     if (prevAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
     else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp handle locks
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, appDataDir };

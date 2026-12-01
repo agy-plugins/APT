@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   buildModelConfigLookup,
@@ -58,7 +60,7 @@ import {
 } from '../lib/transcript.mjs';
 
 function createTempSandbox(t, prefix = 'pt-tp-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const envKeys = [
     'ANTIGRAVITY_GEMINI_DIR',
     'ANTIGRAVITY_APP_DATA_DIR',
@@ -90,11 +92,7 @@ function createTempSandbox(t, prefix = 'pt-tp-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore transient Windows cleanup locks
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return tempRoot;
@@ -503,13 +501,9 @@ test('Issue #21 P0: isolated data dirs (agy-lab, custom sandbox, gemini-only, cr
   );
 
   // Direct tmpdir sandbox directory also stays self-contained
-  const directTmpSandbox = mkdtempSync(join(tmpdir(), 'pt-direct-tmp-'));
+  const directTmpSandbox = makeTestTempDir('pt-direct-tmp-', { baseDir: tmpdir() });
   t.after(() => {
-    try {
-      rmSync(directTmpSandbox, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(directTmpSandbox);
   });
   process.env.ANTIGRAVITY_APP_DATA_DIR = directTmpSandbox;
   assert.equal(getGeminiDir(), directTmpSandbox);

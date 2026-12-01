@@ -4,21 +4,19 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -47,7 +45,7 @@ import { parseThreadTranscript, resetTranscriptCaches } from '../lib/transcript.
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-slash-cmd-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const homeDir = join(tempRoot, 'home');
   const geminiDir = join(homeDir, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
@@ -84,11 +82,7 @@ function createTempEnv(t, prefix = 'pt-slash-cmd-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, homeDir, geminiDir, appDataDir, stateDir };
@@ -694,7 +688,7 @@ test('Issue #10 cache mtime invalidation, symlink escape rejection, and cross-pr
         false,
         'plugin/skills symlink escaping plugin boundary must be rejected',
       );
-      rmSync(pluginEscapeDir, { recursive: true, force: true });
+      removeTestTempDir(pluginEscapeDir);
       resetSlashCatalogCache();
     }
   }
@@ -1257,7 +1251,7 @@ process.exit(0);
   );
   const { stdout: routeRun } = await execFileAsync(process.execPath, [driverPath], {
     cwd: REPO_ROOT,
-    env: process.env,
+    env: buildTestChildEnv(),
     encoding: 'utf8',
   });
   const rr = JSON.parse(routeRun);

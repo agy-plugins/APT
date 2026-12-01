@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -28,7 +28,7 @@ import {
 } from '../lib/store.mjs';
 
 function createTempEnv(t, prefix = 'pt-set-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -54,7 +54,7 @@ function createTempEnv(t, prefix = 'pt-set-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -1046,11 +1046,19 @@ test('static and protocol checks: hook DIRECTIVE_VERSION=18, skill, MCP, Sidecar
 
   // 6. Verify MCP server tools/list reports updated dispatch_thread schema
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const hookEnv = createTempEnv(t, 'pt-set-hook-');
   const rpcRes = spawnSync(
     process.execPath,
     ['mcp/server.mjs'],
     {
       cwd: repoRoot,
+      env: buildTestChildEnv(
+        {
+          ANTIGRAVITY_GEMINI_DIR: hookEnv.geminiDir,
+          ANTIGRAVITY_APP_DATA_DIR: hookEnv.appDataDir,
+        },
+        { tempRoot: hookEnv.tempRoot },
+      ),
       input:
         `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n` +
         `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`,
@@ -1065,7 +1073,6 @@ test('static and protocol checks: hook DIRECTIVE_VERSION=18, skill, MCP, Sidecar
   assert.match(dispatchTool.inputSchema.properties.model.description, /Settings/i);
 
   // 7. Verify hook-handler PreInvocation emits updated v16 directive without hardcoded model: "pro"
-  const hookEnv = createTempEnv(t, 'pt-set-hook-');
   const hookWorkspace = join(hookEnv.tempRoot, 'hook-workspace');
   const hookReg = loadRegistry();
   hookReg.coordinators['__hook_test__'] = {
@@ -1083,11 +1090,13 @@ test('static and protocol checks: hook DIRECTIVE_VERSION=18, skill, MCP, Sidecar
     ['scripts/hook-handler.mjs', 'PreInvocation'],
     {
       cwd: repoRoot,
-      env: {
-        ...process.env,
-        ANTIGRAVITY_GEMINI_DIR: hookEnv.geminiDir,
-        ANTIGRAVITY_APP_DATA_DIR: hookEnv.appDataDir,
-      },
+      env: buildTestChildEnv(
+        {
+          ANTIGRAVITY_GEMINI_DIR: hookEnv.geminiDir,
+          ANTIGRAVITY_APP_DATA_DIR: hookEnv.appDataDir,
+        },
+        { tempRoot: hookEnv.tempRoot },
+      ),
       input: JSON.stringify({
         hookEventName: 'PreInvocation',
         conversationId: 'conv-hook-coord',

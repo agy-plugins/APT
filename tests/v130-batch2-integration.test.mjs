@@ -2,22 +2,21 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 function makeEnv(prefix = 'pt-batch2-') {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+  const root = makeTestTempDir(prefix);
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -226,12 +225,14 @@ test('v1.3.0 Batch 2 integration (#18+#19+#24+#25+#26+#28): sidecar /api/state p
 
   try {
     const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', probeScript], {
-      env: {
-        ...process.env,
-        ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
-        ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
-      },
+      env: buildTestChildEnv(
+        {
+          ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+          ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+          PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+        },
+        { tempRoot: env.root },
+      ),
       maxBuffer: 8 * 1024 * 1024,
     });
     const out = JSON.parse(stdout.trim());
@@ -283,7 +284,7 @@ test('v1.3.0 Batch 2 integration (#18+#19+#24+#25+#26+#28): sidecar /api/state p
     assert.equal(wtAfter.git?.exists, false, 'archivedOnly=1 must reflect git.exists=false after external deletion');
     assert.equal(wtAfter.duration?.totalMs, 42_000);
   } finally {
-    rmSync(env.root, { recursive: true, force: true });
+    removeTestTempDir(env.root);
   }
 });
 

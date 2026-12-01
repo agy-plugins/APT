@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -15,9 +14,9 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 import {
@@ -150,7 +149,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
 });
 
 test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, idempotency, corrupt recovery, and symlink rejection', () => {
-  const root = mkdtempSync(join(tmpdir(), 'pt-ext-arch-store-'));
+  const root = makeTestTempDir('pt-ext-arch-store-');
   try {
     const stateDir = join(root, 'state-apt');
     const scopeA = join(root, 'repo-a');
@@ -305,13 +304,13 @@ test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, ide
       );
     }
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTestTempDir(root);
   }
 });
 
 test('Issue #36 index cache & stamp short-circuit: index hit avoids re-walk, stamp unchanged short-circuits, invalidation falls back safely', () => {
   resetExternalCodexSessionsCache();
-  const root = mkdtempSync(join(tmpdir(), 'pt-ext-idx-'));
+  const root = makeTestTempDir('pt-ext-idx-');
   try {
     const repoA = join(root, 'repo-a');
     const repoB = join(root, 'repo-b');
@@ -476,12 +475,12 @@ test('Issue #36 index cache & stamp short-circuit: index hit avoids re-walk, sta
     assert.equal(reindexedRes.indexHit, true);
     assert.equal(getExternalCodexSessionCacheStats().walkCount, walkCountBeforeFallback + 1);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTestTempDir(root);
   }
 });
 
 test('Issue #36 Sidecar rev 19 routes & store E2E: archive/unarchive, view filtering, stamp short-circuit, fail-closed security, zero ~/.codex mutation & managed isolation', async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-ext-arch-e2e-'));
+  const tempRoot = makeTestTempDir('pt-ext-arch-e2e-');
   try {
     const geminiDir = join(tempRoot, 'gemini');
     const appDataDir = join(tempRoot, 'appdata');
@@ -717,13 +716,12 @@ process.exit(0);
 
     const out = execFileSync(process.execPath, [driver], {
       cwd: tempRoot,
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         ANTIGRAVITY_GEMINI_DIR: geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: appDataDir,
         CODEX_HOME: codexHome,
         PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
-      },
+      }),
       encoding: 'utf8',
     });
     const parsed = JSON.parse(out);
@@ -898,13 +896,13 @@ process.exit(0);
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;
     delete process.env.CODEX_HOME;
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   }
 });
 
 test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archivedCount 100% consistent across list/archive/unarchive, unarchives cleanly, and rejects foreign entries fail-closed', () => {
   resetExternalCodexSessionsCache();
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-ext-arch-wt-del-'));
+  const tempRoot = makeTestTempDir('pt-ext-arch-wt-del-');
   try {
     const geminiDir = join(tempRoot, 'gemini');
     const appDataDir = join(tempRoot, 'appdata');
@@ -1013,7 +1011,7 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
 
     // 2. Remove out-of-repo Git worktree (and remove one of its rollout files, keeping the other rollout on disk)
     gitExec(repoA, ['worktree', 'remove', '--force', wtExtA]);
-    rmSync(wtExtA, { recursive: true, force: true });
+    removeTestTempDir(wtExtA);
     rmSync(fileWtADeleted, { force: true });
     resetExternalCodexSessionsCache();
 
@@ -1131,6 +1129,6 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;
     delete process.env.CODEX_HOME;
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   }
 });

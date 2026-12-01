@@ -4,19 +4,18 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,7 +51,7 @@ import { mergeWatchdogStateMaps, patrolProjectScope } from '../lib/watchdog.mjs'
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function createTempEnv(t, prefix = 'pt-thread-cancel-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -84,11 +83,7 @@ function createTempEnv(t, prefix = 'pt-thread-cancel-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows temp lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -815,7 +810,7 @@ test('Issue #20 callback safety: manual cancel suppresses false [THREAD_COMPLETI
       terminationReason: 'NO_TOOL_CALL',
     }),
     encoding: 'utf8',
-    env: process.env,
+    env: buildTestChildEnv(),
   });
   assert.equal(stopHookRes.status, 0);
 
@@ -830,7 +825,7 @@ test('Issue #20 callback safety: manual cancel suppresses false [THREAD_COMPLETI
         lastUserInput: 'Status check?',
       }),
       encoding: 'utf8',
-      env: process.env,
+      env: buildTestChildEnv(),
     },
   );
   assert.equal(preHookRes.status, 0);
@@ -1008,7 +1003,7 @@ process.exit(0);
   );
   const { stdout: routeRun } = await execFileAsync(process.execPath, [driverPath], {
     cwd: REPO_ROOT,
-    env: process.env,
+    env: buildTestChildEnv(),
     encoding: 'utf8',
   });
   const routeResult = JSON.parse(routeRun);
@@ -1888,7 +1883,7 @@ test('6. P0-2: Native sidebar resumption lifts cancel suppression across Stop, P
       const child = execFile(
         process.execPath,
         [join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), eventName],
-        { encoding: 'utf8', env: process.env },
+        { encoding: 'utf8', env: buildTestChildEnv() },
         (err, stdout, stderr) => {
           if (err) reject(err);
           else resolve({ stdout, stderr });

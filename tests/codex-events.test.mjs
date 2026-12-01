@@ -2,14 +2,12 @@ import assert from 'node:assert/strict';
 import {
   appendFileSync,
   mkdirSync,
-  mkdtempSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import { redactPotentialSecrets } from '../lib/engines/codex-client.mjs';
 import {
   extractCodexDuration,
@@ -25,15 +23,11 @@ import {
 } from '../lib/engines/codex-events.mjs';
 
 function makeTempDir(t, prefix = 'pt-codex-events-') {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = makeTestTempDir(prefix);
   t.after(() => {
     resetCodexEventsCache();
     setCodexEventsCacheLimitsForTest();
-    try {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
-    } catch {
-      // Ignore cleanup failures
-    }
+    removeTestTempDir(dir);
   });
   return dir;
 }

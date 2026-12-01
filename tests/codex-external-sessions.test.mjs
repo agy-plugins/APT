@@ -5,16 +5,14 @@ import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   DEFAULT_DRIFT_WATCH_FILES,
@@ -307,7 +305,7 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
 
 test('Issue #32 path isolation: border-safe matching, Windows paths, worktree ownership, nested .git exclusion, symlink & junction escape guard', () => {
   resetExternalCodexSessionsCache();
-  const root = mkdtempSync(join(tmpdir(), 'pt-ext-iso-'));
+  const root = makeTestTempDir('pt-ext-iso-');
   try {
     // Normalize helpers
     assert.deepEqual(normalizePathForProjectMatch('\\\\?\\C:\\Repo\\Sub/'), normalizePathForProjectMatch('c:/repo/sub'));
@@ -483,13 +481,13 @@ test('Issue #32 path isolation: border-safe matching, Windows paths, worktree ow
     assert.equal(escapedDeny.ok, false);
     assert.ok(escapedDeny.statusCode === 403 || escapedDeny.statusCode === 404);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTestTempDir(root);
   }
 });
 
 test('Issue #32 multi-schema rollout parsing: >160KB preamble, dual-stream deduplication, legacy events, malformed lines, >4MB bounded head+tail read', () => {
   resetExternalCodexSessionsCache();
-  const root = mkdtempSync(join(tmpdir(), 'pt-ext-parse-'));
+  const root = makeTestTempDir('pt-ext-parse-');
   try {
     const repo = join(root, 'repo-main');
     const sessionsRoot = join(root, 'sessions');
@@ -599,12 +597,12 @@ test('Issue #32 multi-schema rollout parsing: >160KB preamble, dual-stream dedup
     assert.equal(reducedLegacy.items.filter((x) => x.kind === 'user').length, 1);
     assert.equal(reducedLegacy.items.filter((x) => x.kind === 'assistant').length, 1);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTestTempDir(root);
   }
 });
 
 test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero external scan', async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'pt-ext-routes-'));
+  const tempRoot = makeTestTempDir('pt-ext-routes-');
   try {
     const geminiDir = join(tempRoot, 'gemini');
     const appDataDir = join(tempRoot, 'appdata');
@@ -809,13 +807,12 @@ process.exit(0);
 
     const out = execFileSync(process.execPath, [driver], {
       cwd: tempRoot,
-      env: {
-        ...process.env,
+      env: buildTestChildEnv({
         ANTIGRAVITY_GEMINI_DIR: geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: appDataDir,
         CODEX_HOME: codexHome,
         PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
-      },
+      }),
       encoding: 'utf8',
     });
     const parsed = JSON.parse(out);
@@ -911,7 +908,7 @@ process.exit(0);
     assert.equal(typeof listExternalCodexSessions, 'function');
     assert.equal(typeof getExternalCodexSessionDetail, 'function');
   } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   }
 });
 
@@ -1607,7 +1604,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
 
 test('Issue #32 Audit Fix (thr-208): forged .git hijack, flag/CRLF Pastejacking, deleted nested .git & .worktrees isolation, secret redaction, newest multi-file selection & 512KB head preserve', () => {
   resetExternalCodexSessionsCache();
-  const root = mkdtempSync(join(tmpdir(), 'pt-ext-audit-'));
+  const root = makeTestTempDir('pt-ext-audit-');
   try {
     const repoA = join(root, 'repo-a');
     const repoOther = join(root, 'repo-other');
@@ -1797,6 +1794,6 @@ test('Issue #32 Audit Fix (thr-208): forged .git hijack, flag/CRLF Pastejacking,
     const tailListItem = tailListMatch.sessions.find((s) => s.sessionId === sidTailPick);
     assert.equal(tailListItem?.updatedAt, tailDetailFirst.session.updatedAt, 'Discovery and detail must agree on winning rollout candidate');
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    removeTestTempDir(root);
   }
 });

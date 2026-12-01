@@ -3,19 +3,17 @@ import { execFileSync, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   archiveMemoryToLegacyTopic,
@@ -34,7 +32,7 @@ const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MIDDLE_DOT = String.fromCharCode(0x00b7);
 
 function createTempEnv(t, prefix = 'pt-legacy-split-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, 'gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   mkdirSync(join(geminiDir, 'config'), { recursive: true });
@@ -59,11 +57,7 @@ function createTempEnv(t, prefix = 'pt-legacy-split-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Ignore Windows transient cleanup lock
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir };
@@ -260,14 +254,13 @@ process.on('SIGINT', shutdown);
 
   const child = spawn(process.execPath, [driverPath], {
     cwd: tempRoot,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: 'test-http-csrf',
       PROJECT_THREADS_PLUGIN_ROOT: pluginRoot,
-    },
+    }),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => {

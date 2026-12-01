@@ -6,12 +6,17 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import vm from 'node:vm';
+
+import {
+  buildTestChildEnv,
+  makeTestTempDir,
+  removeTestTempDir,
+} from './helpers/test-tmp.mjs';
 
 import {
   buildManualRemoveCommand,
@@ -29,10 +34,7 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 function makeTempSandbox(t, prefix = 'apt-guard-') {
-  const root = join(
-    tmpdir(),
-    `${prefix}${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
-  );
+  const root = makeTestTempDir(prefix);
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const configDir = join(geminiDir, 'config');
@@ -58,6 +60,7 @@ function makeTempSandbox(t, prefix = 'apt-guard-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+    removeTestTempDir(root);
   });
 
   return { root, geminiDir, appDataDir, configDir, pluginsDir };
@@ -421,12 +424,14 @@ test('Sidecar rev 17 exposes installGuard, migrationNotice, POST /api/migration_
       'utf8',
     );
     const { stdout, stderr } = await execFileAsync(process.execPath, [driverPath], {
-      env: {
-        ...process.env,
-        ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-        ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-        APT_PLUGIN_ROOT: aptDir,
-      },
+      env: buildTestChildEnv(
+        {
+          ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+          ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+          APT_PLUGIN_ROOT: aptDir,
+        },
+        { tempRoot: box.root },
+      ),
       encoding: 'utf8',
     });
     return { parsed: JSON.parse(stdout), stderr };
@@ -613,12 +618,14 @@ test('P0-1(2) & P2-3(1): POST /api/migration_notice_dismiss awaits resolveProjec
   );
 
   const { stdout } = await execFileAsync(process.execPath, [driverPath], {
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-      APT_PLUGIN_ROOT: aptDir,
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+        APT_PLUGIN_ROOT: aptDir,
+      },
+      { tempRoot: box.root },
+    ),
     encoding: 'utf8',
   });
   const res = JSON.parse(stdout);
@@ -676,15 +683,31 @@ test('MCP server exposes apt-coordinator 2.0.0, sidecar://apt/threads/, and dedu
   mkdirSync(repoDir, { recursive: true });
 
   const child = spawn(process.execPath, [join(REPO_ROOT, 'mcp', 'server.mjs')], {
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-      APT_PLUGIN_ROOT: aptDir,
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+        APT_PLUGIN_ROOT: aptDir,
+      },
+      { tempRoot: box.root },
+    ),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  t.after(() => child.kill());
+  t.after(
+    () =>
+      new Promise((resolveExit) => {
+        if (child.exitCode !== null || child.killed) {
+          resolveExit();
+          return;
+        }
+        const timer = setTimeout(resolveExit, 1000);
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolveExit();
+        });
+        child.kill();
+      }),
+  );
 
   let stderrOut = '';
   let stdoutBuf = '';
@@ -776,11 +799,13 @@ test('hook-handler PreInvocation delivers one-time [APT v2.0 Migration Notice] s
         process.execPath,
         [join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), eventName],
         {
-          env: {
-            ...process.env,
-            ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
-            ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
-          },
+          env: buildTestChildEnv(
+            {
+              ANTIGRAVITY_GEMINI_DIR: box.geminiDir,
+              ANTIGRAVITY_APP_DATA_DIR: box.appDataDir,
+            },
+            { tempRoot: box.root },
+          ),
           stdio: ['pipe', 'pipe', 'pipe'],
         },
       );

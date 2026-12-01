@@ -4,22 +4,21 @@ import { createServer } from 'node:http';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 function makeEnv(prefix = 'pt-codex-integ-') {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+  const root = makeTestTempDir(prefix);
   const geminiDir = join(root, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -58,7 +57,7 @@ function initGitRepoWithBranch(repoDir, baseBranch = 'dev') {
 
 test('v1.3.0 Codex Integration (#27+#18+#19+#25+#28): rev 15, 20 capabilities, drift watch on lib/engines/*, compact payload, cache isolation, and archived digest', async (t) => {
   const env = makeEnv('pt-codex-integ1-');
-  t.after(() => rmSync(env.root, { recursive: true, force: true }));
+  t.after(() => removeTestTempDir(env.root));
 
   const { createDriftMonitor, DEFAULT_DRIFT_WATCH_FILES } = await import(
     pathToFileURL(join(REPO_ROOT, 'lib', 'version-drift.mjs')).href
@@ -286,12 +285,14 @@ test('v1.3.0 Codex Integration (#27+#18+#19+#25+#28): rev 15, 20 capabilities, d
   `;
 
   const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', probeScript], {
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-      PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+      },
+      { tempRoot: env.root },
+    ),
     maxBuffer: 8 * 1024 * 1024,
   });
 
@@ -355,7 +356,7 @@ test('v1.3.0 Codex Integration (#27+#18+#19+#25+#28): rev 15, 20 capabilities, d
 
 test('v1.3.0 Codex Integration (#27+#24): refreshArchivableCandidateState routes Codex by engine without LS GetConversation and excludes running Codex worktrees', async (t) => {
   const env = makeEnv('pt-codex-integ2-');
-  t.after(() => rmSync(env.root, { recursive: true, force: true }));
+  t.after(() => removeTestTempDir(env.root));
 
   const git = initGitRepoWithBranch(env.repoDir, 'dev');
   const scopeKey =
@@ -544,14 +545,16 @@ process.exit(0);
     console.log(JSON.stringify(res));
   `;
   const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', runnerScript], {
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-      ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${port}`,
-      ANTIGRAVITY_CSRF_TOKEN: 'test-token',
-      ANTIGRAVITY_AGENTAPI_EXE: mockAgentExe,
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+        ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${port}`,
+        ANTIGRAVITY_CSRF_TOKEN: 'test-token',
+        ANTIGRAVITY_AGENTAPI_EXE: mockAgentExe,
+      },
+      { tempRoot: env.root },
+    ),
     maxBuffer: 4 * 1024 * 1024,
   });
 
@@ -586,7 +589,7 @@ process.exit(0);
 
 test('v1.3.0 Codex Integration (#27+#19+#25): bypassCache:true contracts, getThreadMessages, cancelThread, and archiveThread freeze Codex duration cleanly', async (t) => {
   const env = makeEnv('pt-codex-integ3-');
-  t.after(() => rmSync(env.root, { recursive: true, force: true }));
+  t.after(() => removeTestTempDir(env.root));
 
   const storeSrc = readFileSync(join(REPO_ROOT, 'lib', 'store.mjs'), 'utf8');
   for (const fnMarker of [
@@ -710,11 +713,13 @@ test('v1.3.0 Codex Integration (#27+#19+#25): bypassCache:true contracts, getThr
   `;
 
   const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {
-    env: {
-      ...process.env,
-      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
-      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
-    },
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+      },
+      { tempRoot: env.root },
+    ),
     maxBuffer: 4 * 1024 * 1024,
   });
 

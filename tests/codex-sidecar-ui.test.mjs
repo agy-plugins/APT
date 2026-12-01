@@ -4,17 +4,15 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
 import { loadRegistry, normalizeKey, saveRegistry } from '../lib/store.mjs';
@@ -27,7 +25,7 @@ const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars/threads/index.html');
 const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars/threads/theme.css');
 
 function createTempEnv(t, prefix = 'pt-codex-ui-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -65,11 +63,7 @@ function createTempEnv(t, prefix = 'pt-codex-ui-') {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    try {
-      rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
-    } catch {
-      // Ignore transient Windows directory lock after child exit
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, codexHome };
@@ -654,13 +648,12 @@ process.exit(0);
 
   const out = execFileSync(process.execPath, [driverPath], {
     cwd: tempRoot,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       PATH: `${binDir};${process.env.PATH || ''}`,
       HOME: homeDir,
       USERPROFILE: homeDir,
       CODEX_HOME: codexHome,
-    },
+    }),
     encoding: 'utf8',
   });
 

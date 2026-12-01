@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { extractUsageFromGeneratorMetadata } from '../lib/ls-client.mjs';
 import { extractTranscriptUsage, extractUsageFromSteps } from '../lib/transcript.mjs';
@@ -217,14 +217,14 @@ test('extractUsageFromSteps and extractTranscriptUsage aggregate transcript.json
     source: 'transcript',
   });
 
-  const dir = mkdtempSync(join(tmpdir(), 'pt-usage-tx-'));
+  const dir = makeTestTempDir('pt-usage-tx-');
   try {
     const txFile = join(dir, 'transcript.jsonl');
     writeFileSync(txFile, steps.map((s) => JSON.stringify(s)).join('\n') + '\n', 'utf8');
     const fromFile = extractTranscriptUsage('conv-test-usage', txFile);
     assert.deepEqual(fromFile, parsed);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTestTempDir(dir);
   }
 });
 

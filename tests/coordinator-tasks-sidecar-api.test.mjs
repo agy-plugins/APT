@@ -3,24 +3,22 @@ import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(THIS_DIR, '..');
 
 function createTempEnv(t, prefix = 'pt-sidecar-tasks-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, 'gemini');
   const appDataDir = join(tempRoot, 'appdata');
   const stateDir = join(appDataDir, 'apt');
@@ -29,11 +27,7 @@ function createTempEnv(t, prefix = 'pt-sidecar-tasks-') {
   mkdirSync(stateDir, { recursive: true });
 
   t.after(() => {
-    try {
-      rmSync(tempRoot, { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup
-    }
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -294,15 +288,14 @@ process.on('SIGINT', shutdown);
 
   const child = spawn(process.execPath, [driver], {
     cwd,
-    env: {
-      ...process.env,
+    env: buildTestChildEnv({
       ANTIGRAVITY_GEMINI_DIR: geminiDir,
       ANTIGRAVITY_APP_DATA_DIR: appDataDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: 'test-sidecar-tasks-csrf',
       PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
       APT_STATE_SYNC_BUDGET_MS: String(syncBudgetMs),
-    },
+    }),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => {

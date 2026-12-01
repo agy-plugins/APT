@@ -4,18 +4,17 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -40,7 +39,7 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = join(import.meta.dirname, '..');
 
 function createTempEnv(t, prefix = 'pt-batch-arch-') {
-  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
+  const tempRoot = makeTestTempDir(prefix);
   const geminiDir = join(tempRoot, '.gemini');
   const appDataDir = join(geminiDir, 'antigravity');
   const stateDir = join(appDataDir, 'apt');
@@ -68,7 +67,7 @@ function createTempEnv(t, prefix = 'pt-batch-arch-') {
       else process.env[k] = v;
     }
     resetLsEndpointCache();
-    rmSync(tempRoot, { recursive: true, force: true });
+    removeTestTempDir(tempRoot);
   });
 
   return { tempRoot, geminiDir, appDataDir, stateDir };
@@ -775,7 +774,7 @@ process.exit(0);
 
   const { stdout } = await execFileAsync(process.execPath, [driverPath], {
     cwd: REPO_ROOT,
-    env: process.env,
+    env: buildTestChildEnv(),
     encoding: 'utf8',
   });
   const parsed = JSON.parse(stdout);
