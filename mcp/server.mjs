@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectPluginInstallGuard } from '../lib/install-guard.mjs';
-import { resolveLsEndpoint } from '../lib/ls-client.mjs';
+import { getStateDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
   addDecision,
   archiveThread,
@@ -23,7 +23,12 @@ import {
   syncThreads,
   updateProjectMemory,
 } from '../lib/store.mjs';
-import { createDriftMonitor, formatChangedFilesPreview } from '../lib/version-drift.mjs';
+import {
+  createDriftMonitor,
+  formatChangedFilesPreview,
+  removeMcpRuntimeSnapshot,
+  writeMcpRuntimeSnapshot,
+} from '../lib/version-drift.mjs';
 
 // Warm endpoint cache if env vars are present
 resolveLsEndpoint();
@@ -33,6 +38,43 @@ const PLUGIN_ROOT =
   String(process.env.APT_PLUGIN_ROOT || process.env.PROJECT_THREADS_PLUGIN_ROOT || '').trim() ||
   resolve(dirname(THIS_FILE), '..');
 const driftMonitor = createDriftMonitor({ pluginRoot: PLUGIN_ROOT, throttleMs: 0 });
+let mcpRuntimeStateDir = '';
+let mcpRuntimeSnapshotCleaned = false;
+try {
+  mcpRuntimeStateDir = getStateDir();
+  writeMcpRuntimeSnapshot({
+    pluginRoot: PLUGIN_ROOT,
+    stateDir: mcpRuntimeStateDir,
+    driftMonitor,
+  });
+} catch {
+  // Never block MCP startup on runtime snapshot persistence
+}
+
+function cleanupMcpRuntimeSnapshot() {
+  if (mcpRuntimeSnapshotCleaned) return;
+  mcpRuntimeSnapshotCleaned = true;
+  try {
+    if (mcpRuntimeStateDir) {
+      removeMcpRuntimeSnapshot({
+        stateDir: mcpRuntimeStateDir,
+        pid: process.pid,
+      });
+    }
+  } catch {
+    // Never throw or block shutdown during snapshot cleanup
+  }
+}
+
+process.once('exit', cleanupMcpRuntimeSnapshot);
+process.once('SIGINT', () => {
+  cleanupMcpRuntimeSnapshot();
+  process.exit(0);
+});
+process.once('SIGTERM', () => {
+  cleanupMcpRuntimeSnapshot();
+  process.exit(0);
+});
 let lastNotifiedDriftFingerprint = '';
 let lastNotifiedConflictFingerprint = '';
 
@@ -1475,3 +1517,12 @@ process.stdin.on('data', (chunk) => {
     }
   }
 });
+
+const scheduleStdinSnapshotCleanup = () => {
+  rpcQueue = rpcQueue.then(
+    () => cleanupMcpRuntimeSnapshot(),
+    () => cleanupMcpRuntimeSnapshot(),
+  );
+};
+process.stdin.once('end', scheduleStdinSnapshotCleanup);
+process.stdin.once('close', scheduleStdinSnapshotCleanup);

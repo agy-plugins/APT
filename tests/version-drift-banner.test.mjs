@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,8 +9,19 @@ import vm from 'node:vm';
 
 import {
   DEFAULT_DRIFT_WATCH_FILES,
+  clearPendingReload,
   createDriftMonitor,
+  detectMcpRuntimeDrift,
+  evaluatePluginDriftState,
   formatChangedFilesPreview,
+  getMcpRuntimeSnapshotPath,
+  getPendingReloadPath,
+  normalizePluginRootPath,
+  readMcpRuntimeSnapshots,
+  readPendingReload,
+  removeMcpRuntimeSnapshot,
+  writeMcpRuntimeSnapshot,
+  writePendingReload,
 } from '../lib/version-drift.mjs';
 import { applyPluginUpdate, getPluginUpdateStatus, resetUpdateCache } from '../lib/updater.mjs';
 import { normalizeKey, saveRegistry, loadRegistry } from '../lib/store.mjs';
@@ -945,4 +956,463 @@ test('Issue #18 static hygiene: 3-locale I18N keys, HTML/CSS board drift hooks, 
     const raw = readFileSync(new URL(rel, import.meta.url));
     assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must strictly use LF`);
   }
+});
+
+test('Issue #41: mcp/server.mjs writes & cleans runtime snapshot, and cross-process drift isolates pluginRoot, dead PIDs/PPIDs, symlinks & corrupt JSON', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, stateDir } = createTempEnv(t, 'pt-mcp-snap-');
+  const pluginDir = join(tempRoot, 'plugin-v210');
+  const otherPluginDir = join(tempRoot, 'other-plugin');
+  createFakePluginTree(pluginDir, '2.0.1');
+  createFakePluginTree(otherPluginDir, '9.9.9');
+
+  const runtimeDir = join(stateDir, 'runtime');
+
+  // 1. Spawn real mcp/server.mjs -> writes runtime/mcp-<pid>.json -> clean stdin.end() removes it idempotently
+  const child = spawn(process.execPath, ['mcp/server.mjs'], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      ANTIGRAVITY_GEMINI_DIR: geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      PROJECT_THREADS_PLUGIN_ROOT: pluginDir,
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  t.after(() => {
+    try {
+      if (child.exitCode === null) child.kill();
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+
+  let stdoutBuf = '';
+  const waiters = new Map();
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    stdoutBuf += chunk;
+    let idx;
+    while ((idx = stdoutBuf.indexOf('\n')) !== -1) {
+      const line = stdoutBuf.slice(0, idx).trim();
+      stdoutBuf = stdoutBuf.slice(idx + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      const resolver = waiters.get(msg.id);
+      if (resolver) {
+        waiters.delete(msg.id);
+        resolver(msg);
+      }
+    }
+  });
+
+  const initMsg = await new Promise((resolveInit, rejectInit) => {
+    const timer = setTimeout(() => rejectInit(new Error('MCP init timeout')), 8000);
+    waiters.set(1, (msg) => {
+      clearTimeout(timer);
+      resolveInit(msg);
+    });
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } })}\n`,
+    );
+  });
+  assert.equal(initMsg.result?.serverInfo?.name, 'apt-coordinator');
+
+  const snapPath = getMcpRuntimeSnapshotPath({ stateDir, pid: child.pid });
+  assert.equal(existsSync(snapPath), true, 'mcp/server.mjs must write runtime/mcp-<pid>.json on startup');
+  const writtenSnap = JSON.parse(readFileSync(snapPath, 'utf8'));
+  assert.equal(writtenSnap.kind, 'mcp');
+  assert.equal(writtenSnap.pid, child.pid);
+  assert.equal(writtenSnap.ppid, process.pid);
+  assert.equal(writtenSnap.version, '2.0.1');
+  assert.equal(writtenSnap.pluginRootNorm, normalizePluginRootPath(pluginDir));
+  assert.equal(writtenSnap.baseline?.version, '2.0.1');
+  assert.ok(writtenSnap.baseline?.fingerprint);
+
+  // Disk unmodified -> detectMcpRuntimeDrift reports zero drift
+  const cleanProbe = detectMcpRuntimeDrift({
+    pluginRoot: pluginDir,
+    stateDir,
+  });
+  assert.equal(cleanProbe.drifted, false);
+  assert.equal(cleanProbe.activeCount, 1);
+  assert.deepEqual(cleanProbe.activePids, [child.pid]);
+  assert.deepEqual(cleanProbe.stalePids, []);
+
+  // Graceful stdin end triggers idempotent cleanup of mcp-<pid>.json
+  const exitDone = new Promise((resolveExit) => child.once('exit', resolveExit));
+  child.stdin.end();
+  await exitDone;
+  assert.equal(existsSync(snapPath), false, 'mcp/server.mjs must remove runtime/mcp-<pid>.json on clean exit');
+
+  // Calling removeMcpRuntimeSnapshot again is idempotent
+  assert.equal(removeMcpRuntimeSnapshot({ stateDir, pid: child.pid }), false);
+
+  // 2. Deterministic offline isolation & stale/corrupt/symlink cleanup test
+  const aliveMcpPid = 41001;
+  const aliveParentPid = 41000;
+  const deadPid = 41002;
+  const orphanPid = 41003;
+  const deadParentPid = 41999;
+  const otherRootPid = 41004;
+  const corruptDeadPid = 41005;
+  const aliveSet = new Set([aliveMcpPid, aliveParentPid, orphanPid, otherRootPid]);
+  const isAlive = (p) => aliveSet.has(Number(p));
+
+  const monOld = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0 });
+  // Active MCP on pluginDir started at v2.0.1
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir,
+    pid: aliveMcpPid,
+    ppid: aliveParentPid,
+    driftMonitor: monOld,
+  });
+  // Dead PID residue
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir,
+    pid: deadPid,
+    ppid: aliveParentPid,
+    driftMonitor: monOld,
+  });
+  // Orphan PID (pid alive, ppid > 1 dead)
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir,
+    pid: orphanPid,
+    ppid: deadParentPid,
+    driftMonitor: monOld,
+  });
+  // Different pluginRoot active MCP (must be isolated & NOT removed)
+  const monOther = createDriftMonitor({ pluginRoot: otherPluginDir, throttleMs: 0 });
+  writeMcpRuntimeSnapshot({
+    pluginRoot: otherPluginDir,
+    stateDir,
+    pid: otherRootPid,
+    ppid: aliveParentPid,
+    driftMonitor: monOther,
+  });
+  // Corrupt JSON with dead PID & invalid filename
+  writeFileSync(join(runtimeDir, `mcp-${corruptDeadPid}.json`), '{not-valid-json', 'utf8');
+  writeFileSync(join(runtimeDir, 'mcp-badname.json'), JSON.stringify({ kind: 'mcp', pid: 41099 }), 'utf8');
+
+  // Symlink guard (create symlink if OS permits)
+  const externalSecretPath = join(tempRoot, 'secret-outside.json');
+  writeFileSync(
+    externalSecretPath,
+    JSON.stringify({ kind: 'mcp', pid: 41088, ppid: 1, pluginRoot: pluginDir, version: '0.0.1' }),
+    'utf8',
+  );
+  let symlinkCreated = false;
+  try {
+    symlinkSync(externalSecretPath, join(runtimeDir, 'mcp-41088.json'));
+    symlinkCreated = true;
+  } catch {
+    // Windows without Developer Mode / symlink privilege skips symlink creation cleanly
+  }
+
+  // Upgrade pluginDir on disk to v2.1.0 + modify mcp/server.mjs, while otherPluginDir stays at 9.9.9
+  writeFileSync(join(pluginDir, 'plugin.json'), JSON.stringify({ name: 'apt', version: '2.1.0' }, null, 2), 'utf8');
+  writeFileSync(join(pluginDir, 'mcp/server.mjs'), '// upgraded v2.1.0\n', 'utf8');
+
+  // Case-insensitive & slash variant pluginRoot matching on Windows
+  const variantRoot =
+    process.platform === 'win32' ? pluginDir.toUpperCase().replace(/\\/g, '/') + '/' : pluginDir + '/';
+
+  const probe = detectMcpRuntimeDrift({
+    pluginRoot: variantRoot,
+    stateDir,
+    isProcessAlive: isAlive,
+  });
+
+  assert.equal(probe.drifted, true);
+  assert.equal(probe.startedVersion, '2.0.1');
+  assert.equal(probe.currentVersion, '2.1.0');
+  assert.deepEqual(probe.activePids, [aliveMcpPid]);
+  assert.deepEqual(probe.stalePids, [aliveMcpPid]);
+  assert.ok(probe.changedFiles.includes('plugin.json'));
+  assert.ok(probe.changedFiles.includes('mcp/server.mjs'));
+
+  // Dead PID, orphan PPID, and dead corrupt JSON must be auto-cleaned; otherPluginDir & symlink target untouched
+  assert.equal(existsSync(join(runtimeDir, `mcp-${deadPid}.json`)), false);
+  assert.equal(existsSync(join(runtimeDir, `mcp-${orphanPid}.json`)), false);
+  assert.equal(existsSync(join(runtimeDir, `mcp-${corruptDeadPid}.json`)), false);
+  assert.equal(existsSync(join(runtimeDir, `mcp-${otherRootPid}.json`)), true);
+  assert.equal(existsSync(externalSecretPath), true);
+  if (symlinkCreated) {
+    assert.equal(probe.activePids.includes(41088), false);
+    assert.equal(probe.stalePids.includes(41088), false);
+  }
+
+  // Other pluginRoot stays 100% clean (zero cross-root contamination)
+  const otherProbe = detectMcpRuntimeDrift({
+    pluginRoot: otherPluginDir,
+    stateDir,
+    isProcessAlive: isAlive,
+  });
+  assert.equal(otherProbe.drifted, false);
+  assert.deepEqual(otherProbe.activePids, [otherRootPid]);
+
+  // If only dead/orphan/corrupt files remain (aliveMcpPid also exits), drift returns false
+  aliveSet.delete(aliveMcpPid);
+  const afterAllDead = detectMcpRuntimeDrift({
+    pluginRoot: pluginDir,
+    stateDir,
+    isProcessAlive: isAlive,
+  });
+  assert.equal(afterAllDead.drifted, false);
+  assert.equal(afterAllDead.activeCount, 0);
+  assert.equal(existsSync(join(runtimeDir, `mcp-${aliveMcpPid}.json`)), false);
+});
+
+test('Issue #41: Sidecar hot-restarted on new version + stale MCP lights up board banner, settings dot, badge, vX -> vY pill, 3-locale MCP copy, and auto-recovers when MCP restarts', () => {
+  const { api, getEl } = loadBoardDriftUiHarness({ locale: 'zh-CN' });
+
+  // 1. Hot-restarted Sidecar (2.1.0) + reloaded Webview + stale MCP (2.0.1)
+  api.inspectServerInfo(
+    {
+      threads: [],
+      serverInfo: {
+        startedVersion: '2.0.1',
+        sidecarStartedVersion: '2.1.0',
+        diskVersion: '2.1.0',
+        currentVersion: '2.1.0',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: true,
+        driftSource: 'mcp',
+        driftReason: 'mcp_version_and_modules_changed',
+        changedFiles: ['plugin.json', 'mcp/server.mjs'],
+        diskFingerprint: 'fp-mcp-210',
+        mcpDrift: {
+          drifted: true,
+          startedVersion: '2.0.1',
+          currentVersion: '2.1.0',
+          changedFiles: ['plugin.json', 'mcp/server.mjs'],
+          stalePids: [52001],
+          activePids: [52001],
+          activeCount: 1,
+          staleCount: 1,
+        },
+        appliedUpdate: null,
+      },
+    },
+    { fromState: true },
+  );
+
+  assert.equal(api.getState().backendVersionMismatch?.kind, 'version_drifted');
+  assert.equal(api.getState().backendVersionMismatch?.driftSource, 'mcp');
+  assert.equal(getEl('board-drift-banner').hidden, false);
+  assert.equal(getEl('board-drift-banner').classList.contains('is-applied'), false);
+  assert.match(getEl('board-drift-title').textContent, /MCP/);
+  assert.match(getEl('board-drift-desc').textContent, /v2\.0\.1 -> v2\.1\.0/);
+  assert.equal(getEl('settings-update-dot').hidden, false);
+  assert.equal(getEl('settings-update-dot').classList.contains('is-warn'), true);
+
+  api.setSettingsOpen(true);
+  api.renderUpdateCard();
+  assert.equal(getEl('update-status-badge').textContent, '需重载插件');
+  assert.equal(getEl('update-status-badge').className, 'update-badge warn');
+  assert.match(getEl('val-update-current').innerHTML, /update-pill warn.*v2\.0\.1 -&gt; v2\.1\.0|update-pill warn.*v2\.0\.1 -> v2\.1\.0/);
+  assert.equal(getEl('update-reload-banner').hidden, false);
+  assert.equal(getEl('update-reload-banner').classList.contains('warn'), true);
+  assert.match(getEl('update-reload-banner').textContent, /侧边栏已热更新.*MCP 协调器.*v2\.0\.1 -> v2\.1\.0/);
+
+  // 2. Verify en & zh-TW MCP copy and pending_reload / both copy with zero U+00B7
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    api.setLocale(loc);
+    api.renderBoardDriftNotice();
+    api.renderUpdateCard();
+    const bannerText = getEl('update-reload-banner').textContent;
+    const titleText = getEl('board-drift-title').textContent;
+    const descText = getEl('board-drift-desc').textContent;
+    for (const s of [bannerText, titleText, descText]) {
+      assert.match(s, /MCP/);
+      assert.equal(s.includes('\u00b7'), false, `${loc} MCP copy must not contain U+00B7`);
+    }
+    const bothText = api.I18N[loc].updateBackendMismatchBanner('2.0.1', '2.1.0', {
+      driftSource: 'both',
+      changedFiles: ['mcp/server.mjs'],
+    });
+    const pendingText = api.I18N[loc].updateBackendMismatchBanner('2.0.1', '2.1.0', {
+      driftSource: 'pending_reload',
+      changedFiles: [],
+    });
+    for (const s of [bothText, pendingText]) {
+      assert.match(s, /MCP/);
+      assert.equal(s.includes('\u00b7'), false);
+    }
+  }
+
+  // 3. MCP restarts on new version -> server returns driftSource: 'none', versionDrifted: false -> UI auto-recovers
+  api.setLocale('zh-CN');
+  api.inspectServerInfo(
+    {
+      threads: [],
+      currentVersion: '2.1.0',
+      checkedAt: '2026-12-01T00:00:00Z',
+      serverInfo: {
+        startedVersion: '2.1.0',
+        sidecarStartedVersion: '2.1.0',
+        diskVersion: '2.1.0',
+        currentVersion: '2.1.0',
+        apiRevision: api.EXPECTED_SERVER_API_REVISION,
+        capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details'],
+        versionDrifted: false,
+        driftSource: 'none',
+        changedFiles: [],
+        diskFingerprint: 'fp-mcp-210',
+        mcpDrift: {
+          drifted: false,
+          startedVersion: '2.1.0',
+          currentVersion: '2.1.0',
+          changedFiles: [],
+          stalePids: [],
+          activePids: [52002],
+          activeCount: 1,
+          staleCount: 0,
+        },
+        appliedUpdate: null,
+      },
+    },
+    { fromState: true },
+  );
+  assert.equal(api.getState().backendVersionMismatch, null);
+  assert.equal(getEl('board-drift-banner').hidden, true);
+  assert.equal(getEl('btn-board-drift-pill').hidden, true);
+  assert.equal(getEl('settings-update-dot').hidden, true);
+  assert.equal(getEl('update-reload-banner').hidden, true);
+});
+
+test('Issue #41: evaluatePluginDriftState handles pending-reload transition fallback (v2.0.1 -> v2.1.1 without old MCP snapshot) and auto-clears safely', (t) => {
+  const { tempRoot, stateDir } = createTempEnv(t, 'pt-pending-trans-');
+  const pluginDir = join(tempRoot, 'plugin');
+  createFakePluginTree(pluginDir, '2.1.1');
+
+  const sidecarPid = 61001;
+  const hostPpid = 61000;
+  let nowClock = Date.parse('2026-12-01T10:00:00.000Z');
+  const alivePids = new Set([sidecarPid, hostPpid]);
+  const isAlive = (p) => alivePids.has(Number(p));
+
+  // Transition scenario: v2.0.1 old MCP wrote NO snapshot, so staleMcpPids is []
+  writePendingReload({
+    pluginRoot: pluginDir,
+    stateDir,
+    fromVersion: '2.0.1',
+    toVersion: '2.1.1',
+    fromCommit: 'aaa1111',
+    toCommit: 'bbb2222',
+    codeChanged: true,
+    appliedAt: new Date(nowClock).toISOString(),
+    appliedByPid: 60999,
+    appliedByPpid: hostPpid,
+    staleMcpPids: [],
+    isProcessAlive: isAlive,
+  });
+  assert.ok(readPendingReload({ pluginRoot: pluginDir, stateDir }));
+
+  // Hot-restarted Sidecar (2.1.1) checks drift while same host PPID is alive & within TTL
+  const monSidecar = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0, nowFn: () => nowClock });
+  const eval1 = evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock,
+    currentPid: sidecarPid,
+  });
+  assert.equal(eval1.versionDrifted, true);
+  assert.equal(eval1.driftSource, 'pending_reload');
+  assert.equal(eval1.startedVersion, '2.0.1');
+  assert.equal(eval1.diskVersion, '2.1.1');
+  assert.equal(eval1.sidecarStartedVersion, '2.1.1');
+  assert.ok(readPendingReload({ pluginRoot: pluginDir, stateDir }));
+
+  // Path A: New v2.1.1 MCP starts and writes aligned snapshot -> immediately clears pending-reload.json!
+  const newMcpPid = 61005;
+  alivePids.add(newMcpPid);
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir,
+    pid: newMcpPid,
+    ppid: hostPpid,
+    driftMonitor: monSidecar,
+  });
+  const evalAfterNewMcp = evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock,
+    currentPid: sidecarPid,
+  });
+  assert.equal(evalAfterNewMcp.versionDrifted, false);
+  assert.equal(evalAfterNewMcp.driftSource, 'none');
+  assert.equal(readPendingReload({ pluginRoot: pluginDir, stateDir }), null);
+
+  // Path B: If no MCP starts at all, exiting host PPID auto-clears pending-reload.json (no permanent false positive)
+  writePendingReload({
+    pluginRoot: pluginDir,
+    stateDir,
+    fromVersion: '2.0.1',
+    toVersion: '2.1.1',
+    fromCommit: 'aaa1111',
+    toCommit: 'bbb2222',
+    codeChanged: true,
+    appliedAt: new Date(nowClock).toISOString(),
+    appliedByPid: 60999,
+    appliedByPpid: hostPpid,
+    staleMcpPids: [],
+    isProcessAlive: isAlive,
+  });
+  alivePids.delete(newMcpPid);
+  removeMcpRuntimeSnapshot({ stateDir, pid: newMcpPid });
+  alivePids.delete(hostPpid);
+  const evalAfterHostExit = evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock,
+    currentPid: sidecarPid,
+  });
+  assert.equal(evalAfterHostExit.versionDrifted, false);
+  assert.equal(evalAfterHostExit.driftSource, 'none');
+  assert.equal(readPendingReload({ pluginRoot: pluginDir, stateDir }), null);
+
+  // Path C: Even if host PPID stays alive without MCP, TTL expiration auto-clears pending-reload.json
+  alivePids.add(hostPpid);
+  writePendingReload({
+    pluginRoot: pluginDir,
+    stateDir,
+    fromVersion: '2.0.1',
+    toVersion: '2.1.1',
+    fromCommit: 'aaa1111',
+    toCommit: 'bbb2222',
+    codeChanged: true,
+    appliedAt: new Date(nowClock).toISOString(),
+    appliedByPid: 60999,
+    appliedByPpid: hostPpid,
+    staleMcpPids: [],
+    isProcessAlive: isAlive,
+  });
+  nowClock += 20 * 60 * 1000;
+  const evalAfterTtl = evaluatePluginDriftState({
+    pluginRoot: pluginDir,
+    stateDir,
+    driftMonitor: monSidecar,
+    force: true,
+    isProcessAlive: isAlive,
+    nowFn: () => nowClock,
+    currentPid: sidecarPid,
+    pendingReloadTtlMs: 15 * 60 * 1000,
+  });
+  assert.equal(evalAfterTtl.versionDrifted, false);
+  assert.equal(evalAfterTtl.driftSource, 'none');
+  assert.equal(existsSync(getPendingReloadPath({ stateDir })), false);
+  clearPendingReload({ pluginRoot: pluginDir, stateDir });
 });
