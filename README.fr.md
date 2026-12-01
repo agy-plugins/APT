@@ -25,7 +25,7 @@
 
 Découvrez la démonstration commentée de 52 secondes présentant la répartition par le Coordinator, l'isolation Worktree et les Décisions en Attente.
 
-https://github.com/user-attachments/assets/c880d17a-571e-4050-9936-08be939c330d
+https://github.com/user-attachments/assets/56eb5b33-3a30-4787-b021-05840e671e81
 
 ## Points Forts
 

@@ -25,7 +25,7 @@
 
 Mira la demostración narrada de 52 segundos sobre el envío de tareas con Coordinator, aislamiento en Worktree y Decisiones Pendientes.
 
-https://github.com/user-attachments/assets/1d100490-208e-47e4-a145-2f18d352e09c
+https://github.com/user-attachments/assets/fd7a6a78-ef67-4e7a-821c-0dea3c6d7dee
 
 ## Aspectos Destacados
 

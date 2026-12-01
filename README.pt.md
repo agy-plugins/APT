@@ -25,7 +25,7 @@
 
 Assista à demonstração narrada de 52 segundos sobre o despacho pelo Coordinator, isolamento com Worktree e Decisões Pendentes.
 
-https://github.com/user-attachments/assets/a8952af0-701d-439c-94ca-8d07054f71a0
+https://github.com/user-attachments/assets/0afb7c4b-b6fa-4685-8439-e3a7d2b9e5c9
 
 ## Destaques
 
