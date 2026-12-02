@@ -752,7 +752,7 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must contain zero U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 22;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 23;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /\[elToast,\s*elSettingsToast\]/);
 
@@ -819,12 +819,20 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   ];
   const fnKeys = [
     ['extCodexBatchArchiveBtn', [5]],
+    ['extCodexBatchArchiveBtn', [500, 782]],
+    ['extCodexBatchArchiveCappedTip', [500, 782]],
     ['extCodexBatchUnarchiveBtn', [3]],
+    ['extCodexBatchUnarchiveBtn', [500, 782]],
+    ['extCodexBatchUnarchiveCappedTip', [500, 782]],
     ['extCodexArchiveModalHeadlineBatch', [5]],
+    ['extCodexArchiveModalHeadlineBatch', [500, 782]],
     ['extCodexArchiveModalConfirmBatch', [5]],
+    ['extCodexArchiveModalConfirmBatch', [500, 782]],
     ['extCodexArchiveModalOverflow', [4]],
     ['extCodexArchiveSuccessBatchToast', [5]],
+    ['extCodexArchiveSuccessBatchToast', [500, 282]],
     ['extCodexUnarchiveSuccessBatchToast', [3]],
+    ['extCodexUnarchiveSuccessBatchToast', [500, 282]],
   ];
   for (const loc of ['en', 'zh-CN', 'zh-TW']) {
     const dict = ctx.I18N[loc];
@@ -841,7 +849,32 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
       assert.ok(rendered.length > 0);
       assert.equal(rendered.includes('\u00B7'), false, `U+00B7 found in ${loc}.${k}(...)`);
     }
+    // Single-arg backward compatibility & capped batch copy assertions
+    assert.equal(dict.extCodexBatchArchiveBtn(500), dict.extCodexBatchArchiveBtn(500, 500));
+    assert.equal(dict.extCodexBatchUnarchiveBtn(500), dict.extCodexBatchUnarchiveBtn(500, 500));
+    assert.equal(dict.extCodexArchiveModalConfirmBatch(500), dict.extCodexArchiveModalConfirmBatch(500, 500));
+    assert.equal(dict.extCodexArchiveModalHeadlineBatch(500), dict.extCodexArchiveModalHeadlineBatch(500, 500));
+    assert.equal(dict.extCodexArchiveSuccessBatchToast(500), dict.extCodexArchiveSuccessBatchToast(500, 0));
+    assert.equal(dict.extCodexUnarchiveSuccessBatchToast(500), dict.extCodexUnarchiveSuccessBatchToast(500, 0));
+    assert.ok(dict.extCodexBatchArchiveBtn(500, 782).includes('500/782'));
+    assert.ok(dict.extCodexBatchUnarchiveBtn(500, 782).includes('500/782'));
+    assert.ok(dict.extCodexArchiveModalHeadlineBatch(500, 782).includes('500'));
+    assert.ok(dict.extCodexArchiveModalHeadlineBatch(500, 782).includes('782'));
+    assert.ok(dict.extCodexArchiveModalHeadlineBatch(500, 782).includes('282'));
+    assert.ok(dict.extCodexArchiveSuccessBatchToast(500, 282).includes('500'));
+    assert.ok(dict.extCodexArchiveSuccessBatchToast(500, 282).includes('282'));
+    assert.ok(dict.extCodexUnarchiveSuccessBatchToast(500, 282).includes('500'));
+    assert.ok(dict.extCodexUnarchiveSuccessBatchToast(500, 282).includes('282'));
   }
+  assert.equal(ctx.I18N.en.extCodexBatchArchiveBtn(500, 782), 'Archive (500/782)');
+  assert.equal(ctx.I18N['zh-CN'].extCodexBatchArchiveBtn(500, 782), '批量归档 (500/782)');
+  assert.equal(ctx.I18N['zh-TW'].extCodexBatchArchiveBtn(500, 782), '批次歸檔 (500/782)');
+  assert.equal(ctx.I18N.en.extCodexBatchUnarchiveBtn(500, 782), 'Restore (500/782)');
+  assert.equal(ctx.I18N['zh-CN'].extCodexBatchUnarchiveBtn(500, 782), '恢复 (500/782)');
+  assert.equal(ctx.I18N['zh-TW'].extCodexBatchUnarchiveBtn(500, 782), '復原 (500/782)');
+  assert.equal(ctx.I18N.en.extCodexArchiveModalConfirmBatch(500, 782), 'Archive First 500');
+  assert.equal(ctx.I18N['zh-CN'].extCodexArchiveModalConfirmBatch(500, 782), '确认归档前 500 个');
+  assert.equal(ctx.I18N['zh-TW'].extCodexArchiveModalConfirmBatch(500, 782), '確認歸檔前 500 個');
 });
 
 test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchived=1, #pt-modal archive/batch/restore, stamp short-circuit, and scopeEpoch race isolation', async () => {
@@ -1035,7 +1068,9 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
         : bodyObj?.sessionId
           ? [bodyObj.sessionId]
           : [];
-      const archivedNow = [];
+      const archivedAll = [];
+      const newlyArchived = [];
+      const alreadyArchived = [];
       for (const id of reqIds) {
         const idx = activePool.findIndex((x) => x.sessionId === id);
         if (idx >= 0) {
@@ -1046,16 +1081,20 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
             archivedAt: '2026-11-30T07:30:00Z',
             missingOnDisk: false,
           });
-          archivedNow.push(id);
+          archivedAll.push(id);
+          newlyArchived.push(id);
+        } else if (archivedPool.some((x) => x.sessionId === id)) {
+          archivedAll.push(id);
+          alreadyArchived.push(id);
         }
       }
       return makeJsonRes({
         ok: true,
         action: 'external_codex_archive',
         scopeKey: '/repo-a',
-        archivedIds: archivedNow,
-        newlyArchivedIds: archivedNow,
-        alreadyArchivedIds: [],
+        archivedIds: archivedAll,
+        newlyArchivedIds: newlyArchived,
+        alreadyArchivedIds: alreadyArchived,
         archivedCount: archivedPool.length,
         archivedAt: '2026-11-30T07:30:00Z',
         locale: 'en',
@@ -1071,7 +1110,9 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
         : bodyObj?.sessionId
           ? [bodyObj.sessionId]
           : [];
-      const restoredNow = [];
+      const restoredAll = [];
+      const newlyRestored = [];
+      const alreadyRestored = [];
       for (const id of reqIds) {
         const idx = archivedPool.findIndex((x) => x.sessionId === id);
         if (idx >= 0) {
@@ -1079,16 +1120,20 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
           if (!removed.missingOnDisk) {
             activePool.push({ ...removed, archived: false, archivedAt: '' });
           }
-          restoredNow.push(id);
+          restoredAll.push(id);
+          newlyRestored.push(id);
+        } else if (activePool.some((x) => x.sessionId === id)) {
+          restoredAll.push(id);
+          alreadyRestored.push(id);
         }
       }
       return makeJsonRes({
         ok: true,
         action: 'external_codex_unarchive',
         scopeKey: '/repo-a',
-        unarchivedIds: restoredNow,
-        newlyUnarchivedIds: restoredNow,
-        alreadyUnarchivedIds: [],
+        unarchivedIds: restoredAll,
+        newlyUnarchivedIds: newlyRestored,
+        alreadyUnarchivedIds: alreadyRestored,
         archivedCount: archivedPool.length,
         locale: 'en',
         serverInfo,
@@ -1495,7 +1540,7 @@ process.exit(0);
       encoding: 'utf8',
     });
     const out = JSON.parse(rawOut);
-    assert.equal(out.listInit.serverInfo.apiRevision, 22);
+    assert.equal(out.listInit.serverInfo.apiRevision, 23);
     assert.ok(out.listInit.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(out.listInit.activeCount, 2);
     assert.equal(out.detail1.ok, true);
@@ -1899,6 +1944,616 @@ test('Issue #36 P1-1 regression: concurrent single ext-unarchive clicks drain ex
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(Array.from(archiveRequests.at(-1).sessionIds).sort(), [sidB, sidC].sort());
     assert.equal(hooks.getState().externalCodexArchivedCount, 3);
+  } finally {
+    app.cleanup();
+  }
+});
+
+test('tsk-021 Frontend VM E2E: 782-session two-stage capped batch archive & restore (500 + 282), post-archive button unlock, and 500-session exact boundary', async () => {
+  const createBulkBatchHarness = (totalCount) => {
+    const activePool = Array.from({ length: totalCount }, (_, i) => ({
+      sessionId: `019d0000-1111-7000-8000-${String(i + 1).padStart(12, '0')}`,
+      title: `Bulk Session #${i + 1}`,
+      cwd: '/repo-bulk',
+      branch: `feat/bulk-${(i % 10) + 1}`,
+      matchedVia: i % 5 === 0 ? 'worktree' : 'repo',
+      updatedAt: new Date(Date.UTC(2026, 11, 1, 0, 0, 0) - i * 1000).toISOString(),
+    }));
+    const archivedPool = [];
+    const archiveRequests = [];
+    const unarchiveRequests = [];
+    let failNextArchive = false;
+
+    const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
+    const serverInfo = { startedVersion: '2.3.1-rc.1', diskVersion: '2.3.1-rc.1', apiRevision: 23, capabilities: caps };
+    const makeJson = (obj, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify(obj),
+      json: async () => obj,
+    });
+
+    const fetchHandler = async (rawUrl, opts = {}) => {
+      const url = String(rawUrl || '');
+      const bodyObj = opts?.body ? JSON.parse(opts.body) : {};
+      if (url.startsWith('/api/state')) {
+        return makeJson({
+          ok: true,
+          scopeKey: '/repo-bulk',
+          scopeKind: 'workspace',
+          workspacePath: '/repo-bulk',
+          hasGitRepo: true,
+          locale: 'en',
+          coordinator: { conversationId: 'coord-bulk', title: 'Coordinator', runState: 'RUN_STATE_IDLE' },
+          threads: [],
+          archivedCount: 0,
+          archivedDigest: '0:',
+          decisions: [],
+          serverInfo,
+        });
+      }
+      if (url.startsWith('/api/models')) {
+        return makeJson({ ok: true, locale: 'en', models: [], serverInfo });
+      }
+      if (url.startsWith('/api/settings')) {
+        return makeJson({ ok: true, scopeKey: '/repo-bulk', settings: { defaults: {}, projects: {} }, effective: {}, serverInfo });
+      }
+      if (url.startsWith('/api/plugin_update')) {
+        return makeJson({ ok: true, supported: true, channel: 'stable', serverInfo });
+      }
+      if (url.startsWith('/api/codex_probe')) {
+        return makeJson({ ok: true, installed: false, loginStatus: { loggedIn: false }, serverInfo });
+      }
+      if (url.startsWith('/api/external_codex_sessions')) {
+        const qs = new URLSearchParams(url.split('?')[1] || '');
+        const includeArch = qs.get('includeArchived') === '1';
+        return makeJson({
+          ok: true,
+          scoped: true,
+          hasGitRepo: true,
+          scopeKey: '/repo-bulk',
+          sessions: activePool.map((x) => ({ ...x, archived: false, archivedAt: '' })),
+          ...(includeArch ? { archivedSessions: archivedPool.map((x) => ({ ...x })) } : {}),
+          activeCount: activePool.length,
+          archivedCount: archivedPool.length,
+          totalCount: activePool.length + archivedPool.length,
+          locale: 'en',
+          serverInfo,
+        });
+      }
+      if (url === '/api/external_codex_archive') {
+        const reqIds = Array.isArray(bodyObj.sessionIds)
+          ? bodyObj.sessionIds
+          : bodyObj.sessionId
+            ? [bodyObj.sessionId]
+            : [];
+        if (reqIds.length > 500) {
+          return makeJson(
+            {
+              ok: false,
+              action: 'external_codex_archive',
+              statusCode: 400,
+              errorCode: 'batch_limit_exceeded',
+              error: 'Batch limit exceeded (max 500 session IDs).',
+              serverInfo,
+            },
+            400,
+          );
+        }
+        if (failNextArchive) {
+          failNextArchive = false;
+          return makeJson(
+            {
+              ok: false,
+              action: 'external_codex_archive',
+              statusCode: 500,
+              error: 'Simulated archive error',
+              serverInfo,
+            },
+            500,
+          );
+        }
+        archiveRequests.push([...reqIds]);
+        const reqSet = new Set(reqIds);
+        const archivedNow = [];
+        const remaining = [];
+        for (const s of activePool) {
+          if (reqSet.has(s.sessionId)) {
+            archivedPool.push({
+              ...s,
+              archived: true,
+              archivedAt: '2026-12-03T01:00:00Z',
+              missingOnDisk: false,
+            });
+            archivedNow.push(s.sessionId);
+          } else {
+            remaining.push(s);
+          }
+        }
+        activePool.length = 0;
+        activePool.push(...remaining);
+        return makeJson({
+          ok: true,
+          action: 'external_codex_archive',
+          scopeKey: '/repo-bulk',
+          archivedIds: archivedNow,
+          newlyArchivedIds: archivedNow,
+          alreadyArchivedIds: [],
+          archivedCount: archivedPool.length,
+          archivedAt: '2026-12-03T01:00:00Z',
+          locale: 'en',
+          serverInfo,
+        });
+      }
+      if (url === '/api/external_codex_unarchive') {
+        const reqIds = Array.isArray(bodyObj.sessionIds)
+          ? bodyObj.sessionIds
+          : bodyObj.sessionId
+            ? [bodyObj.sessionId]
+            : [];
+        if (reqIds.length > 500) {
+          return makeJson(
+            {
+              ok: false,
+              action: 'external_codex_unarchive',
+              statusCode: 400,
+              errorCode: 'batch_limit_exceeded',
+              error: 'Batch limit exceeded (max 500 session IDs).',
+              serverInfo,
+            },
+            400,
+          );
+        }
+        unarchiveRequests.push([...reqIds]);
+        const reqSet = new Set(reqIds);
+        const restoredNow = [];
+        const remainingArch = [];
+        for (const s of archivedPool) {
+          if (reqSet.has(s.sessionId)) {
+            activePool.push({ ...s, archived: false, archivedAt: '' });
+            restoredNow.push(s.sessionId);
+          } else {
+            remainingArch.push(s);
+          }
+        }
+        archivedPool.length = 0;
+        archivedPool.push(...remainingArch);
+        return makeJson({
+          ok: true,
+          action: 'external_codex_unarchive',
+          scopeKey: '/repo-bulk',
+          unarchivedIds: restoredNow,
+          newlyUnarchivedIds: restoredNow,
+          alreadyUnarchivedIds: [],
+          archivedCount: archivedPool.length,
+          locale: 'en',
+          serverInfo,
+        });
+      }
+      return makeJson({ ok: true, serverInfo });
+    };
+
+    const app = bootFullAppSandbox({
+      fetchHandler,
+      workspaceUris: ['/repo-bulk'],
+      conversationId: 'coord-bulk',
+    });
+    return {
+      app,
+      activePool,
+      archivedPool,
+      archiveRequests,
+      unarchiveRequests,
+      setFailNextArchive: (v) => {
+        failNextArchive = Boolean(v);
+      },
+    };
+  };
+
+  // Scenario A: 782 sessions two-stage batch archive (500 + 282) & two-stage batch restore (500 + 282)
+  const h782 = createBulkBatchHarness(782);
+  try {
+    await h782.app.hooks.startPromise;
+    const { doc, hooks } = h782.app;
+    const extSec = doc.getElementById('external-codex-section');
+    const modalBackdrop = doc.getElementById('pt-modal-backdrop');
+    const modalTitle = doc.getElementById('pt-modal-title');
+    const modalCancel = doc.getElementById('pt-modal-cancel');
+    const modalThread = doc.getElementById('pt-modal-thread');
+    const modalWtInfo = doc.getElementById('pt-modal-wt-info');
+    const modalWarn = doc.getElementById('pt-modal-warn');
+    const modalBatchList = doc.getElementById('pt-modal-batch-list');
+    const modalConfirm = doc.getElementById('pt-modal-confirm');
+    const boardToast = doc.getElementById('toast');
+
+    doc.getElementById('btn-ext-codex-toggle').click();
+    await new Promise((r) => setTimeout(r, 25));
+
+    const batchArchBtnInit = extSec.querySelector('#btn-ext-codex-batch-archive');
+    assert.ok(batchArchBtnInit && !batchArchBtnInit.hidden);
+    assert.equal(batchArchBtnInit.textContent, 'Archive (500/782)');
+    assert.ok(batchArchBtnInit.title.includes('500') && batchArchBtnInit.title.includes('782'));
+
+    // Verify zh-CN & zh-TW entry button labels dynamically
+    hooks.applyLocale('zh-CN');
+    hooks.renderExternalCodexSection();
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').textContent, '批量归档 (500/782)');
+    hooks.applyLocale('zh-TW');
+    hooks.renderExternalCodexSection();
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').textContent, '批次歸檔 (500/782)');
+    hooks.applyLocale('en');
+    hooks.renderExternalCodexSection();
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').textContent, 'Archive (500/782)');
+
+    // Open batch archive modal -> capped at first 500 of 782, preview shows 80 + overflow 420
+    extSec.querySelector('#btn-ext-codex-batch-archive').click();
+    assert.equal(modalBackdrop.hidden, false);
+    assert.ok(modalThread.textContent.includes('500'));
+    assert.ok(modalThread.textContent.includes('782'));
+    assert.ok(modalThread.textContent.includes('282'));
+    assert.ok(modalWtInfo.textContent.includes('500 / 782'));
+    assert.equal(modalConfirm.textContent, 'Archive First 500');
+    const batchItems1 = modalBatchList.querySelectorAll('.pt-batch-item');
+    assert.equal(batchItems1.length, 81, 'Preview list must render 80 items + 1 overflow item');
+    assert.ok(batchItems1[80].textContent.includes('420'), '500 - 80 = 420 overflow');
+    assert.equal(hooks.getState().activeModalCtx.sessionIds.length, 500);
+    assert.equal(hooks.getState().activeModalCtx.totalCount, 782);
+    assert.equal(hooks.getState().activeModalCtx.remainingCount, 282);
+
+    // P1 regression: live applyLocale() updates open 500/782 modal without losing count badge, 420 overflow, or confirm label
+    hooks.applyLocale('zh-CN');
+    assert.equal(modalTitle.textContent, '批量归档外部 Codex 会话');
+    assert.equal(modalCancel.textContent, '取消');
+    assert.ok(modalThread.textContent.includes('前 500 个') && modalThread.textContent.includes('782') && modalThread.textContent.includes('282'));
+    assert.ok(modalWtInfo.textContent.includes('仅 APT 本地可逆软归档') && modalWtInfo.textContent.includes('500 / 782'));
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item').length, 81);
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item')[80].textContent, '另有 420 个外部 Codex 会话');
+    assert.ok(modalWarn.textContent.includes('~/.codex/'));
+    assert.equal(modalConfirm.textContent, '确认归档前 500 个');
+
+    hooks.applyLocale('zh-TW');
+    assert.equal(modalTitle.textContent, '批次封存外部 Codex 會話');
+    assert.ok(modalThread.textContent.includes('前 500 個') && modalThread.textContent.includes('782') && modalThread.textContent.includes('282'));
+    assert.ok(modalWtInfo.textContent.includes('僅 APT 本機可逆軟封存') && modalWtInfo.textContent.includes('500 / 782'));
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item').length, 81);
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item')[80].textContent, '另有 420 個外部 Codex 會話');
+    assert.equal(modalConfirm.textContent, '確認歸檔前 500 個');
+
+    hooks.applyLocale('en');
+    assert.equal(modalTitle.textContent, 'Batch Archive External Codex Sessions');
+    assert.ok(modalThread.textContent.includes('first 500 of 782') && modalThread.textContent.includes('282'));
+    assert.ok(modalWtInfo.textContent.includes('APT local soft-archive only') && modalWtInfo.textContent.includes('500 / 782'));
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item').length, 81);
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item')[80].textContent, 'And 420 more external Codex sessions');
+    assert.equal(modalConfirm.textContent, 'Archive First 500');
+
+    // Stage 0 error check: failed request must close nothing and unlock buttons in finally
+    h782.setFailNextArchive(true);
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(modalBackdrop.hidden, false);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').disabled, false);
+
+    // Stage 1: Confirm first batch (exactly 500 IDs)
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.archiveRequests.length, 1);
+    assert.equal(h782.archiveRequests[0].length, 500);
+    assert.equal(modalBackdrop.hidden, true);
+    assert.equal(hooks.getState().externalCodexSessions.length, 282);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 500);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.deepEqual([...hooks.getState().externalCodexBusySessionIds], []);
+    assert.ok(boardToast.textContent.includes('500') && boardToast.textContent.includes('282'));
+
+    // Crucial unlock assertions: header batch button and all rendered card Archive buttons MUST be enabled
+    const batchArchBtnAfter1 = extSec.querySelector('#btn-ext-codex-batch-archive');
+    assert.ok(batchArchBtnAfter1);
+    assert.equal(batchArchBtnAfter1.disabled, false, '#btn-ext-codex-batch-archive must NOT remain disabled after batch 1');
+    assert.equal(batchArchBtnAfter1.textContent, 'Archive All (282)');
+    const cardArchBtnsAfter1 = extSec.querySelectorAll('button[data-action="ext-archive"]');
+    assert.equal(cardArchBtnsAfter1.length, 40);
+    assert.equal(
+      cardArchBtnsAfter1.every((btn) => btn.disabled === false),
+      true,
+      'Remaining active card ext-archive buttons must NOT remain disabled after batch 1',
+    );
+
+    // Stage 2: Second click archives the remaining 282 sessions cleanly
+    batchArchBtnAfter1.click();
+    assert.equal(modalBackdrop.hidden, false);
+    assert.ok(modalWtInfo.textContent.includes('282') && !modalWtInfo.textContent.includes('/'));
+    assert.equal(modalConfirm.textContent, 'Archive All (282)');
+    const batchItems2 = modalBatchList.querySelectorAll('.pt-batch-item');
+    assert.equal(batchItems2.length, 81);
+    assert.ok(batchItems2[80].textContent.includes('202'), '282 - 80 = 202 overflow');
+
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.archiveRequests.length, 2);
+    assert.equal(h782.archiveRequests[1].length, 282);
+    assert.equal(hooks.getState().externalCodexSessions.length, 0);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 782);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').hidden, true);
+    assert.ok(boardToast.textContent.includes('282') && !boardToast.textContent.includes('remaining'));
+
+    // Two-stage batch restore (500 + 282) on Archived tab
+    extSec.querySelector('#btn-ext-codex-view-archived').click();
+    await new Promise((r) => setTimeout(r, 25));
+    const batchUnarchInit = extSec.querySelector('#btn-ext-codex-batch-unarchive');
+    assert.ok(batchUnarchInit);
+    assert.equal(batchUnarchInit.disabled, false);
+    assert.equal(batchUnarchInit.textContent, 'Restore (500/782)');
+    assert.ok(batchUnarchInit.title.includes('500') && batchUnarchInit.title.includes('782'));
+
+    // Restore batch 1 (500 IDs)
+    batchUnarchInit.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.unarchiveRequests.length, 1);
+    assert.equal(h782.unarchiveRequests[0].length, 500);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 282);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.ok(boardToast.textContent.includes('500') && boardToast.textContent.includes('282'));
+
+    const batchUnarchAfter1 = extSec.querySelector('#btn-ext-codex-batch-unarchive');
+    assert.ok(batchUnarchAfter1);
+    assert.equal(batchUnarchAfter1.disabled, false, '#btn-ext-codex-batch-unarchive must unlock after batch 1');
+    assert.equal(batchUnarchAfter1.textContent, 'Restore All (282)');
+    const cardUnarchBtnsAfter1 = extSec.querySelectorAll('button[data-action="ext-unarchive"]');
+    assert.equal(cardUnarchBtnsAfter1.length, 40);
+    assert.equal(
+      cardUnarchBtnsAfter1.every((btn) => btn.disabled === false),
+      true,
+      'Remaining archived card ext-unarchive buttons must be unlocked after batch 1',
+    );
+
+    // Restore batch 2 (remaining 282 IDs)
+    batchUnarchAfter1.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.unarchiveRequests.length, 2);
+    assert.equal(h782.unarchiveRequests[1].length, 282);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 0);
+    assert.equal(hooks.getState().externalCodexSessions.length, 782);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.ok(boardToast.textContent.includes('282') && !boardToast.textContent.includes('remaining'));
+  } finally {
+    h782.app.cleanup();
+  }
+
+  // Scenario B: Exact 500-session boundary -> no batch truncation UI, single archive & single restore of all 500
+  const h500 = createBulkBatchHarness(500);
+  try {
+    await h500.app.hooks.startPromise;
+    const { doc, hooks } = h500.app;
+    const extSec = doc.getElementById('external-codex-section');
+    const modalThread = doc.getElementById('pt-modal-thread');
+    const modalWtInfo = doc.getElementById('pt-modal-wt-info');
+    const modalBatchList = doc.getElementById('pt-modal-batch-list');
+    const modalConfirm = doc.getElementById('pt-modal-confirm');
+    const boardToast = doc.getElementById('toast');
+
+    doc.getElementById('btn-ext-codex-toggle').click();
+    await new Promise((r) => setTimeout(r, 25));
+
+    const batchArchBtn500 = extSec.querySelector('#btn-ext-codex-batch-archive');
+    assert.equal(batchArchBtn500.textContent, 'Archive All (500)');
+    batchArchBtn500.click();
+    assert.equal(modalThread.textContent, 'Soft-archive 500 active external Codex sessions for this project?');
+    assert.ok(modalWtInfo.textContent.includes('500') && !modalWtInfo.textContent.includes('/'));
+    assert.equal(modalConfirm.textContent, 'Archive All (500)');
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item').length, 81);
+    assert.ok(modalBatchList.querySelectorAll('.pt-batch-item')[80].textContent.includes('420'));
+
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h500.archiveRequests.length, 1);
+    assert.equal(h500.archiveRequests[0].length, 500);
+    assert.equal(hooks.getState().externalCodexSessions.length, 0);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 500);
+    assert.ok(boardToast.textContent.includes('500') && !boardToast.textContent.includes('remaining'));
+
+    extSec.querySelector('#btn-ext-codex-view-archived').click();
+    await new Promise((r) => setTimeout(r, 25));
+    const batchUnarchBtn500 = extSec.querySelector('#btn-ext-codex-batch-unarchive');
+    assert.equal(batchUnarchBtn500.textContent, 'Restore All (500)');
+    batchUnarchBtn500.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h500.unarchiveRequests.length, 1);
+    assert.equal(h500.unarchiveRequests[0].length, 500);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 0);
+    assert.equal(hooks.getState().externalCodexSessions.length, 500);
+    assert.ok(boardToast.textContent.includes('500') && !boardToast.textContent.includes('remaining'));
+  } finally {
+    h500.app.cleanup();
+  }
+});
+
+test('tsk-021 P2 regression: explicit empty archivedIds/unarchivedIds arrays preserve local lists, and unloaded archive adopts res.activeCount', async () => {
+  const sid1 = '019e0000-1111-7000-8000-000000000001';
+  const sid2 = '019e0000-1111-7000-8000-000000000002';
+  const sid3 = '019e0000-1111-7000-8000-000000000003';
+  const sid4 = '019e0000-1111-7000-8000-000000000004';
+
+  const activePool = [
+    { sessionId: sid1, title: 'Active 1', cwd: '/repo-p2', branch: 'dev', matchedVia: 'repo', updatedAt: '2026-12-03T01:00:00Z' },
+    { sessionId: sid2, title: 'Active 2', cwd: '/repo-p2', branch: 'dev', matchedVia: 'repo', updatedAt: '2026-12-03T00:50:00Z' },
+  ];
+  const archivedPool = [
+    { sessionId: sid3, title: 'Archived 3', cwd: '/repo-p2', branch: 'old', matchedVia: 'repo', archived: true, archivedAt: '2026-12-02T12:00:00Z', updatedAt: '2026-12-02T11:00:00Z' },
+    { sessionId: sid4, title: 'Archived 4', cwd: '/repo-p2', branch: 'old', matchedVia: 'repo', archived: true, archivedAt: '2026-12-02T12:00:00Z', updatedAt: '2026-12-02T10:00:00Z' },
+  ];
+
+  const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
+  const serverInfo = { startedVersion: '2.3.1-rc.1', diskVersion: '2.3.1-rc.1', apiRevision: 23, capabilities: caps };
+  const makeJson = (obj, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify(obj),
+    json: async () => obj,
+  });
+
+  let nextArchivePayload = null;
+  let nextUnarchivePayload = null;
+
+  const fetchHandler = async (rawUrl) => {
+    const url = String(rawUrl || '');
+    if (url.startsWith('/api/state')) {
+      return makeJson({
+        ok: true,
+        scopeKey: '/repo-p2',
+        scopeKind: 'workspace',
+        workspacePath: '/repo-p2',
+        hasGitRepo: true,
+        locale: 'en',
+        coordinator: { conversationId: 'coord-p2', title: 'Coordinator', runState: 'RUN_STATE_IDLE' },
+        threads: [],
+        archivedCount: 0,
+        archivedDigest: '0:',
+        decisions: [],
+        serverInfo,
+      });
+    }
+    if (url.startsWith('/api/models')) {
+      return makeJson({ ok: true, locale: 'en', models: [], serverInfo });
+    }
+    if (url.startsWith('/api/settings')) {
+      return makeJson({ ok: true, scopeKey: '/repo-p2', settings: { defaults: {}, projects: {} }, effective: {}, serverInfo });
+    }
+    if (url.startsWith('/api/plugin_update')) {
+      return makeJson({ ok: true, supported: true, channel: 'stable', serverInfo });
+    }
+    if (url.startsWith('/api/codex_probe')) {
+      return makeJson({ ok: true, installed: false, loginStatus: { loggedIn: false }, serverInfo });
+    }
+    if (url.startsWith('/api/external_codex_sessions')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      const includeArch = qs.get('includeArchived') === '1';
+      return makeJson({
+        ok: true,
+        scoped: true,
+        hasGitRepo: true,
+        scopeKey: '/repo-p2',
+        sessions: activePool.map((x) => ({ ...x, archived: false, archivedAt: '' })),
+        ...(includeArch ? { archivedSessions: archivedPool.map((x) => ({ ...x })) } : {}),
+        activeCount: activePool.length,
+        archivedCount: archivedPool.length,
+        totalCount: activePool.length + archivedPool.length,
+        locale: 'en',
+        serverInfo,
+      });
+    }
+    if (url.startsWith('/api/external_codex_session_detail')) {
+      return makeJson({
+        ok: true,
+        unchanged: false,
+        stamp: 'p2-stamp-1',
+        archived: false,
+        archivedAt: '',
+        session: { sessionId: sid1, title: 'Active 1', cwd: '/repo-p2', branch: 'dev', matchedVia: 'repo', archived: false },
+        items: [{ id: 'u1', kind: 'user', text: 'Preview while list unloaded' }],
+        locale: 'en',
+        serverInfo,
+      });
+    }
+    if (url === '/api/external_codex_archive') {
+      const out = nextArchivePayload || {
+        ok: true,
+        action: 'external_codex_archive',
+        scopeKey: '/repo-p2',
+        archivedIds: [],
+        newlyArchivedIds: [],
+        archivedCount: archivedPool.length,
+      };
+      nextArchivePayload = null;
+      return makeJson({ ...out, serverInfo });
+    }
+    if (url === '/api/external_codex_unarchive') {
+      const out = nextUnarchivePayload || {
+        ok: true,
+        action: 'external_codex_unarchive',
+        scopeKey: '/repo-p2',
+        unarchivedIds: [],
+        newlyUnarchivedIds: [],
+        archivedCount: archivedPool.length,
+      };
+      nextUnarchivePayload = null;
+      return makeJson({ ...out, serverInfo });
+    }
+    return makeJson({ ok: true, serverInfo });
+  };
+
+  const app = bootFullAppSandbox({
+    fetchHandler,
+    workspaceUris: ['/repo-p2'],
+    conversationId: 'coord-p2',
+  });
+  try {
+    await app.hooks.startPromise;
+    const { doc, hooks } = app;
+    const extSec = doc.getElementById('external-codex-section');
+    const modalConfirm = doc.getElementById('pt-modal-confirm');
+
+    // 1. Before externalCodexLoaded becomes true, archive via preview drawer and verify res.activeCount is adopted instead of 0
+    assert.equal(hooks.getState().externalCodexLoaded, false);
+    await hooks.openExternalCodexSessionDrawer(sid1);
+    nextArchivePayload = {
+      ok: true,
+      action: 'external_codex_archive',
+      scopeKey: '/repo-p2',
+      archivedIds: [sid1],
+      newlyArchivedIds: [sid1],
+      archivedCount: 3,
+      activeCount: 9,
+    };
+    doc.getElementById('btn-ext-archive-cur').click();
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(hooks.getState().externalCodexLoaded, false);
+    assert.equal(hooks.getState().externalCodexActiveCount, 9, 'Unloaded archive must adopt res.activeCount instead of resetting to 0');
+    assert.equal(hooks.getState().externalCodexArchivedCount, 3);
+    hooks.closeThreadDrawer({ refresh: false });
+
+    // 2. Load active list (2 items) and return explicit archivedIds: [] -> must NOT remove local active items
+    doc.getElementById('btn-ext-codex-toggle').click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(hooks.getState().externalCodexLoaded, true);
+    assert.equal(hooks.getState().externalCodexSessions.length, 2);
+
+    nextArchivePayload = {
+      ok: true,
+      action: 'external_codex_archive',
+      scopeKey: '/repo-p2',
+      archivedIds: [],
+      newlyArchivedIds: [],
+      archivedCount: 2,
+    };
+    extSec.querySelector('#btn-ext-codex-batch-archive').click();
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(hooks.getState().externalCodexSessions.length, 2, 'Explicit empty archivedIds: [] must NOT deduct local active sessions');
+    assert.equal(hooks.getState().externalCodexActiveCount, 2);
+
+    // 3. Switch to Archived view (2 items) and return explicit unarchivedIds: [] -> must NOT remove local archived items
+    extSec.querySelector('#btn-ext-codex-view-archived').click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(hooks.getState().externalCodexArchivedSessions.length, 2);
+
+    nextUnarchivePayload = {
+      ok: true,
+      action: 'external_codex_unarchive',
+      scopeKey: '/repo-p2',
+      unarchivedIds: [],
+      newlyUnarchivedIds: [],
+      archivedCount: 2,
+    };
+    extSec.querySelector('#btn-ext-codex-batch-unarchive').click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(hooks.getState().externalCodexArchivedSessions.length, 2, 'Explicit empty unarchivedIds: [] must NOT deduct local archived sessions');
+    assert.equal(hooks.getState().externalCodexArchivedCount, 2);
   } finally {
     app.cleanup();
   }

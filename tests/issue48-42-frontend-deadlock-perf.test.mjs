@@ -877,7 +877,7 @@ function makeBaseStateSnap({
     serverInfo: {
       startedVersion: '2.3.0-rc.1',
       diskVersion: '2.3.0-rc.1',
-      apiRevision: 22,
+      apiRevision: 23,
       capabilities: [
         'compact_state_payload',
         'coordinator_tasks',

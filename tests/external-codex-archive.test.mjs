@@ -132,7 +132,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   }
 
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'main.mjs must never use execFileSync');
-  assert.match(mainSrc, /const SERVER_API_REVISION = 22;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 23;/);
   assert.match(mainSrc, /'external_codex_archive'/);
   assert.match(
     mainSrc,
@@ -144,7 +144,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   );
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_archive_get/);
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_unarchive_get/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 22;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 23;/);
 
   for (const [label, src] of [
     ['codex-external-archives.mjs', archivesSrc],
@@ -780,10 +780,10 @@ process.exit(0);
     });
     const parsed = JSON.parse(out);
 
-    // 1. POST-only method checks & rev 22 capabilities
+    // 1. POST-only method checks & rev 23 capabilities
     assert.deepEqual(parsed.archMethods, ['POST']);
     assert.deepEqual(parsed.unarchMethods, ['POST']);
-    assert.equal(parsed.initList.serverInfo.apiRevision, 22);
+    assert.equal(parsed.initList.serverInfo.apiRevision, 23);
     assert.ok(parsed.initList.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(parsed.initList.activeCount, 3);
     assert.equal(parsed.initList.archivedCount, 0);
@@ -793,7 +793,7 @@ process.exit(0);
     assert.equal(parsed.archOne.action, 'external_codex_archive');
     assert.deepEqual(parsed.archOne.archivedIds, [extA1]);
     assert.equal(parsed.archOne.archivedCount, 1);
-    assert.equal(parsed.archOne.serverInfo.apiRevision, 22);
+    assert.equal(parsed.archOne.serverInfo.apiRevision, 23);
 
     assert.equal(parsed.archOneRepeat.ok, true);
     assert.equal(parsed.archOneRepeat.action, 'external_codex_archive');
@@ -1430,6 +1430,117 @@ process.exit(0);
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;
     delete process.env.CODEX_HOME;
+    removeTestTempDir(tempRoot);
+  }
+});
+
+test('tsk-021 backend guard: archiveExternalCodexSessions & unarchiveExternalCodexSessions reject 501 sessionIds with 400 batch_limit_exceeded', async () => {
+  resetExternalCodexSessionsCache();
+  const tempRoot = makeTestTempDir('pt-ext-batch-cap-');
+  const prevGemini = process.env.ANTIGRAVITY_GEMINI_DIR;
+  const prevAppData = process.env.ANTIGRAVITY_APP_DATA_DIR;
+  const prevCodexHome = process.env.CODEX_HOME;
+  try {
+    const geminiDir = join(tempRoot, 'gemini');
+    const appDataDir = join(tempRoot, 'appdata');
+    const stateDir = join(appDataDir, 'apt');
+    const codexHome = join(tempRoot, 'codex-home');
+    const sessionsRoot = join(codexHome, 'sessions');
+    const repoA = join(tempRoot, 'repo-cap');
+    mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(sessionsRoot, { recursive: true });
+    mkdirSync(join(repoA, '.git'), { recursive: true });
+
+    const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const seedDb = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-cap',
+              conversationId: 'coord-cap',
+              key: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+            },
+          },
+          threads: {},
+        },
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
+
+    process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+    process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+    process.env.CODEX_HOME = codexHome;
+
+    const overLimitIds = Array.from(
+      { length: 501 },
+      (_, i) => `019c0000-7777-7000-8000-${String(i + 1).padStart(12, '0')}`,
+    );
+
+    const archSyncOver = archiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-cap',
+      sessionIds: overLimitIds,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(archSyncOver.ok, false);
+    assert.equal(archSyncOver.statusCode, 400);
+    assert.equal(archSyncOver.errorCode, 'batch_limit_exceeded');
+    assert.match(archSyncOver.error, /500/);
+
+    const unarchSyncOver = unarchiveExternalCodexSessions({
+      workspacePath: repoA,
+      coordinatorId: 'coord-cap',
+      sessionIds: overLimitIds,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(unarchSyncOver.ok, false);
+    assert.equal(unarchSyncOver.statusCode, 400);
+    assert.equal(unarchSyncOver.errorCode, 'batch_limit_exceeded');
+    assert.match(unarchSyncOver.error, /500/);
+
+    const archAsyncOver = await storeMod.archiveExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-cap',
+      sessionIds: overLimitIds,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(archAsyncOver.ok, false);
+    assert.equal(archAsyncOver.statusCode, 400);
+    assert.equal(archAsyncOver.errorCode, 'batch_limit_exceeded');
+
+    const unarchAsyncOver = await storeMod.unarchiveExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-cap',
+      sessionIds: overLimitIds,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(unarchAsyncOver.ok, false);
+    assert.equal(unarchAsyncOver.statusCode, 400);
+    assert.equal(unarchAsyncOver.errorCode, 'batch_limit_exceeded');
+  } finally {
+    if (prevGemini === undefined) delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    else process.env.ANTIGRAVITY_GEMINI_DIR = prevGemini;
+    if (prevAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
+    if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prevCodexHome;
     removeTestTempDir(tempRoot);
   }
 });

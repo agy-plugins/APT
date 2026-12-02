@@ -305,11 +305,11 @@ process.on('SIGINT', shutdown);
   };
 }
 
-test('Task Dossier Sidecar static contracts: rev 22 preserved, 3 new routes, POST-only task_dossier_action, zero execFileSync/U+00B7, strict LF', () => {
+test('Task Dossier Sidecar static contracts: rev 23 preserved, 3 new routes, POST-only task_dossier_action, zero execFileSync/U+00B7, strict LF', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*22\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*23\s*;/);
   assert.match(mainSrc, /'coordinator_task_dossier'/);
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'sidecars/threads/main.mjs must never use execFileSync');
   assert.match(mainSrc, /app\.api\(\s*['"]\/api\/task_dossier['"]\s*,\s*handleTaskDossier\s*,\s*['"]GET['"]\s*\)/);

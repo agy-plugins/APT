@@ -133,7 +133,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
 
 const SERVER_INFO = {
   name: 'apt-coordinator',
-  version: '2.3.0',
+  version: '2.3.1',
 };
 
 const TOOLS = [
@@ -289,6 +289,10 @@ const TOOLS = [
         includeArchived: {
           type: 'boolean',
           description: 'Whether to include archived threads (default: false).',
+        },
+        includeInternal: {
+          type: 'boolean',
+          description: 'Whether to include internal background dossier-refresh side threads (default: false).',
         },
         allWorkspaces: {
           type: 'boolean',

@@ -17,6 +17,7 @@ import { getAppDataDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import { readMigrationMarker } from '../lib/migration.mjs';
 import {
   clearManualCancelFieldsInRecord,
+  finalizeTaskDossierRefreshThread,
   findRetiredCoordinatorOwner,
   getTaskDisplayId,
   getThreadDisplayId,
@@ -25,6 +26,7 @@ import {
   initCoordinator,
   inspectWorktreeGit,
   isSameScopeKey,
+  isTaskDossierRefreshThread,
   syncCompletionToCoordinator,
 } from '../lib/store.mjs';
 import {
@@ -158,6 +160,44 @@ async function main() {
     if (event === 'Stop') {
       const thread = db ? queryThreadByConversationId(db, convId, { includeTaskPrompt: false }) : null;
       if (thread && !thread.archived) {
+        if (isTaskDossierRefreshThread(thread)) {
+          const reason = String(input.terminationReason || 'NO_TOOL_CALL');
+          const isUserCanceled =
+            reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
+          if (isUserCanceled && !thread.canceledAt) {
+            const canceledAt = new Date().toISOString();
+            updateThreadFieldsOptimistic(
+              db,
+              thread.threadId,
+              (freshT) => {
+                if (freshT.archived) return null;
+                freshT.runState = 'RUN_STATE_IDLE';
+                freshT.hasPendingBgTask = false;
+                freshT.activeTool = '';
+                freshT.activeToolObj = null;
+                freshT.bucket = 'idle';
+                freshT.waitingReason = '';
+                if (!freshT.canceledAt) freshT.canceledAt = canceledAt;
+                if (!freshT.updatedAt || canceledAt > freshT.updatedAt) {
+                  freshT.updatedAt = canceledAt;
+                }
+                return freshT;
+              },
+              { nowIso: canceledAt },
+            );
+          }
+          try {
+            await finalizeTaskDossierRefreshThread({
+              threadId: thread.threadId,
+              transcriptPath: input.transcriptPath || '',
+              canceled: isUserCanceled || Boolean(thread.canceledAt),
+            });
+          } catch {
+            // Non-fatal: GET /api/task_dossier probe or syncSingleThreadRecord can recover
+          }
+          process.stdout.write('{"decision":"stop"}\n');
+          return;
+        }
         const reason = String(input.terminationReason || 'NO_TOOL_CALL');
         const isUserCanceled =
           reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
@@ -405,6 +445,7 @@ async function main() {
       });
       const resumedCancelClearMap = new Map();
       const newlyFinished = activeCoordThreads.filter((t) => {
+        if (isTaskDossierRefreshThread(t)) return false;
         if (t.archived || t.coordinatorId !== convId || !t.lastCompletedAt) return false;
         if (t.pushedToCoordinatorAt || t.notifiedCoordinatorAt) return false;
         const isCodex = getThreadEngineType(t) === 'codex';
