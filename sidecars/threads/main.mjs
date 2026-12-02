@@ -4,7 +4,13 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Response, SidecarApp } from 'sidecar_sdk';
-import { assertNodeSqliteRuntime, checkpointStoreDb, closeStoreDb, openStoreDb } from '../../lib/db.mjs';
+import {
+  assertNodeSqliteRuntime,
+  checkpointStoreDb,
+  closeStoreDb,
+  configureStoreDbRuntime,
+  openStoreDb,
+} from '../../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
 import { getAppDataDir, getCascadeModelCatalog, getStateDir, resolveLsEndpoint } from '../../lib/ls-client.mjs';
 import {
@@ -42,6 +48,7 @@ import {
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
   getThreadMessages,
+  hasActiveSyncThreadsInFlight,
   initCoordinator,
   installCodexFromScope,
   listCoordinatorCandidates,
@@ -117,6 +124,31 @@ try {
   process.stderr.write(`[apt sidecar] FATAL: ${err?.message || err}\n`);
   process.exit(1);
 }
+
+configureStoreDbRuntime({
+  busyTimeoutMs: 750,
+  slowWriteLogMs: 500,
+  onSlowWrite: ({ elapsedMs, async: isAsync, attempts }) => {
+    logSidecarStderr(
+      `[apt sidecar] WARNING: slow SQLite write transaction (${elapsedMs}ms, async=${Boolean(isAsync)}, attempts=${attempts})`,
+    );
+  },
+});
+
+const EVENT_LOOP_LAG_CHECK_MS = 1000;
+const EVENT_LOOP_LAG_WARN_MS = 500;
+let lastEventLoopTickAt = Date.now();
+const eventLoopLagTimer = setInterval(() => {
+  const now = Date.now();
+  const lagMs = now - lastEventLoopTickAt - EVENT_LOOP_LAG_CHECK_MS;
+  lastEventLoopTickAt = now;
+  if (lagMs > EVENT_LOOP_LAG_WARN_MS) {
+    logSidecarStderr(
+      `[apt sidecar] WARNING: event loop lag ${lagMs}ms (>${EVENT_LOOP_LAG_WARN_MS}ms)`,
+    );
+  }
+}, EVENT_LOOP_LAG_CHECK_MS);
+eventLoopLagTimer.unref?.();
 
 const app = new SidecarApp();
 const watchdogScheduler = createWatchdogScheduler();
@@ -338,9 +370,10 @@ app.page('/app.js', () =>
 );
 
 const STATE_SYNC_BUDGET_MS = 7000;
-const STATE_INFLIGHT_STALE_MS = 8000;
+const STATE_INFLIGHT_STALE_MS = 30_000;
 const SLOW_STATE_LOG_THRESHOLD_MS = 5000;
 const stateApiInFlight = new Map(); // scopeSig -> { promise, startedAt }
+const stateBgSyncInFlight = new Map(); // scopeSig -> { promise, startedAt, settled }
 
 function logSidecarStderr(message) {
   const ts = new Date().toISOString();
@@ -350,6 +383,20 @@ function logSidecarStderr(message) {
 function resolvePositiveMs(raw, fallback) {
   const val = Number(raw);
   return Number.isFinite(val) && val > 0 ? val : fallback;
+}
+
+function hasActiveBgStateSync() {
+  const now = Date.now();
+  const staleMs = resolvePositiveMs(
+    process.env.APT_STATE_INFLIGHT_STALE_MS,
+    STATE_INFLIGHT_STALE_MS,
+  );
+  for (const entry of stateBgSyncInFlight.values()) {
+    if (entry && !entry.settled && now - entry.startedAt < staleMs) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
@@ -362,6 +409,42 @@ function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
     archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
       ? Number(snap.archivedTasksCount)
       : 0,
+  };
+}
+
+function buildDegradedStateResponse({
+  workspacePath,
+  conversationId,
+  coordinatorId,
+  projectId,
+  includeArchived,
+  archivedOnly,
+  compact,
+  allWorkspaces,
+  degradedReason = 'sync_timeout',
+}) {
+  const fallbackSnap = buildCachedStateSnapshot({
+    workspacePath,
+    conversationId,
+    coordinatorId,
+    projectId,
+    includeArchived,
+    archivedOnly,
+    compact,
+    allWorkspaces,
+    degradedReason,
+  });
+  const migrationNotice = getMigrationNoticeState({
+    appDataDir: getAppDataDir(),
+    scopeKey: fallbackSnap?.scopeKey || '',
+    coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
+  });
+  return {
+    ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+    degraded: true,
+    degradedReason,
+    migrationNotice,
+    serverInfo: buildServerInfo(),
   };
 }
 
@@ -406,6 +489,24 @@ app.api(
       stateApiInFlight.delete(scopeSig);
     }
 
+    const bgExisting = stateBgSyncInFlight.get(scopeSig);
+    if (bgExisting) {
+      if (!bgExisting.settled && reqStartedAt - bgExisting.startedAt < staleMs) {
+        return buildDegradedStateResponse({
+          workspacePath,
+          conversationId,
+          coordinatorId,
+          projectId,
+          includeArchived,
+          archivedOnly,
+          compact,
+          allWorkspaces,
+          degradedReason: 'sync_timeout',
+        });
+      }
+      stateBgSyncInFlight.delete(scopeSig);
+    }
+
     let entry = null;
     const flight = (async () => {
       const budgetMs = resolvePositiveMs(
@@ -427,13 +528,22 @@ app.api(
           backgroundSideEffects: true,
           inflightStaleMs: staleMs,
         });
-        syncPromise.catch((bgErr) => {
-          if (timedOut) {
-            logSidecarStderr(
-              `[apt sidecar] ERROR: /api/state background sync rejected after ${Date.now() - reqStartedAt}ms timeout: ${bgErr?.stack || bgErr?.message || bgErr}`,
-            );
-          }
-        });
+        const bgEntry = { promise: syncPromise, startedAt: reqStartedAt, settled: false };
+        stateBgSyncInFlight.set(scopeSig, bgEntry);
+        syncPromise
+          .catch((bgErr) => {
+            if (timedOut) {
+              logSidecarStderr(
+                `[apt sidecar] ERROR: /api/state background sync rejected after ${Date.now() - reqStartedAt}ms timeout: ${bgErr?.stack || bgErr?.message || bgErr}`,
+              );
+            }
+          })
+          .finally(() => {
+            bgEntry.settled = true;
+            if (stateBgSyncInFlight.get(scopeSig) === bgEntry) {
+              stateBgSyncInFlight.delete(scopeSig);
+            }
+          });
         const timeoutPromise = new Promise((resolveTimeout) => {
           budgetTimer = setTimeout(() => {
             timedOut = true;
@@ -451,7 +561,7 @@ app.api(
           logSidecarStderr(
             `[apt sidecar] WARNING: /api/state sync exceeded ${budgetMs}ms budget (${elapsedMs}ms); returning cached snapshot`,
           );
-          const fallbackSnap = buildCachedStateSnapshot({
+          return buildDegradedStateResponse({
             workspacePath,
             conversationId,
             coordinatorId,
@@ -462,18 +572,6 @@ app.api(
             allWorkspaces,
             degradedReason: 'sync_timeout',
           });
-          const migrationNotice = getMigrationNoticeState({
-            appDataDir: getAppDataDir(),
-            scopeKey: fallbackSnap?.scopeKey || '',
-            coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
-          });
-          return {
-            ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
-            degraded: true,
-            degradedReason: 'sync_timeout',
-            migrationNotice,
-            serverInfo: buildServerInfo(),
-          };
         }
         if (elapsedMs > SLOW_STATE_LOG_THRESHOLD_MS) {
           logSidecarStderr(
@@ -1706,9 +1804,16 @@ registerDualApi('/api/update_apply', handleUpdateApply);
 // Background watcher: ensures thread completions sync back to Coordinator even when side panel is collapsed
 let completionSyncInFlight = false;
 const completionSyncTimer = setInterval(() => {
-  if (completionSyncInFlight) return;
+  if (
+    completionSyncInFlight ||
+    stateApiInFlight.size > 0 ||
+    hasActiveBgStateSync() ||
+    hasActiveSyncThreadsInFlight()
+  ) {
+    return;
+  }
   completionSyncInFlight = true;
-  syncThreads({ allWorkspaces: true, backgroundSideEffects: true })
+  syncThreads({ allWorkspaces: true, backgroundSideEffects: true, skipGitInspect: true })
     .catch((err) => {
       logSidecarStderr(
         `[apt sidecar] ERROR: background completion sync failed: ${err?.stack || err?.message || err}`,
@@ -1735,6 +1840,7 @@ const walCheckpointTimer = setInterval(() => {
 walCheckpointTimer.unref?.();
 
 function shutdownBackgroundLoops() {
+  clearInterval(eventLoopLagTimer);
   clearInterval(completionSyncTimer);
   clearInterval(walCheckpointTimer);
   watchdogScheduler.stop();
