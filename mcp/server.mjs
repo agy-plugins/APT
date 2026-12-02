@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertNodeSqliteRuntime, closeStoreDb, openStoreDb, queryTasksByKeys } from '../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../lib/install-guard.mjs';
 import { getStateDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import {
@@ -14,7 +15,6 @@ import {
   getThreadDisplayId,
   initCoordinator,
   listDecisions,
-  loadRegistry,
   manageTasks,
   resolveDecision,
   resolveFastKnownDecisionScopeSync,
@@ -29,6 +29,13 @@ import {
   removeMcpRuntimeSnapshot,
   writeMcpRuntimeSnapshot,
 } from '../lib/version-drift.mjs';
+
+try {
+  assertNodeSqliteRuntime('mcp');
+} catch (err) {
+  process.stderr.write(`[apt mcp] FATAL: ${err?.message || err}\n`);
+  process.exit(1);
+}
 
 // Warm endpoint cache if env vars are present
 resolveLsEndpoint();
@@ -54,6 +61,11 @@ try {
 function cleanupMcpRuntimeSnapshot() {
   if (mcpRuntimeSnapshotCleaned) return;
   mcpRuntimeSnapshotCleaned = true;
+  try {
+    closeStoreDb('', { checkpoint: 'TRUNCATE' });
+  } catch {
+    // Never throw or block shutdown during SQLite WAL close
+  }
   try {
     if (mcpRuntimeStateDir) {
       removeMcpRuntimeSnapshot({
@@ -121,7 +133,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
 
 const SERVER_INFO = {
   name: 'apt-coordinator',
-  version: '2.2.0',
+  version: '2.3.0',
 };
 
 const TOOLS = [
@@ -583,15 +595,27 @@ const TOOLS = [
   {
     name: 'manage_tasks',
     description:
-      'Create, update, list, link/unlink threads, complete, or archive project-scoped Coordinator tasks (tsk-NNN) for multi-thread workstreams and Issue tracking. Enforces strict fail-closed project isolation and retired-coordinator rejection; archiving a task never deletes unmerged or dirty Worktrees.',
+      'Create, update, list, link/unlink threads, complete, archive, or manage task dossiers & linked docs for project-scoped Coordinator tasks (tsk-NNN). Enforces strict fail-closed project isolation and retired-coordinator rejection; archiving a task never deletes unmerged or dirty Worktrees.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['create', 'update', 'list', 'link_thread', 'unlink_thread', 'complete', 'archive'],
+          enum: [
+            'create',
+            'update',
+            'list',
+            'link_thread',
+            'unlink_thread',
+            'complete',
+            'archive',
+            'get_dossier',
+            'update_dossier',
+            'attach_doc',
+            'detach_doc',
+          ],
           description:
-            'Operation to perform: "create", "update", "list", "link_thread", "unlink_thread", "complete", or "archive".',
+            'Operation to perform: "create", "update", "list", "link_thread", "unlink_thread", "complete", "archive", "get_dossier", "update_dossier", "attach_doc", or "detach_doc".',
         },
         coordinatorId: {
           type: 'string',
@@ -659,6 +683,49 @@ const TOOLS = [
         includeThreads: {
           type: 'boolean',
           description: 'For list: include compact thread summaries per task (default: false).',
+        },
+        briefPath: {
+          type: 'string',
+          description:
+            'Optional workspace-relative path for the task dossier Markdown file (default: .agents/tasks/<localId>.md).',
+        },
+        section: {
+          type: 'string',
+          enum: ['background', 'solution', 'timeline', 'todos', 'docs', 'full'],
+          description:
+            'Target section for update_dossier: "background", "solution", "timeline", "todos", "docs", or "full".',
+        },
+        mode: {
+          type: 'string',
+          enum: ['append', 'replace'],
+          description:
+            'Write mode for update_dossier ("append" or "replace"; timeline defaults to "append").',
+        },
+        content: {
+          type: 'string',
+          description: 'Markdown content to write or append for update_dossier (max 256 KB total file).',
+        },
+        docId: {
+          type: 'string',
+          description: 'Document ID for detach_doc or optional custom ID for attach_doc.',
+        },
+        docKind: {
+          type: 'string',
+          enum: ['file', 'doc', 'plan', 'spec', 'reference', 'memory', 'dossier', 'url'],
+          description: 'Document kind for attach_doc (defaults to "url" for https:// targets, otherwise "file").',
+        },
+        label: {
+          type: 'string',
+          description: 'Optional display label for attach_doc (<= 120 chars).',
+        },
+        target: {
+          type: 'string',
+          description: 'Workspace-relative file path or https:// URL for attach_doc / detach_doc.',
+        },
+        createIfMissing: {
+          type: 'boolean',
+          description:
+            'For get_dossier / update_dossier: scaffold the 5-section template if missing (default: false for get_dossier, true for update_dossier).',
         },
       },
       required: ['action'],
@@ -766,7 +833,9 @@ async function handleToolCall(name, args = {}) {
       const threadTypeLabel = t.threadType || (t.worktreePath ? 'worktree' : 'readonly');
       const isCodex = t.engine === 'codex';
       const titlePart = isCodex ? `${t.title} (\`Codex CLI\`)` : `[${t.title}](conversation://${t.conversationId})`;
-      const linkedTask = t.taskId ? loadRegistry().tasks?.[t.taskId] || null : null;
+      const linkedTask = t.taskId
+        ? queryTasksByKeys(openStoreDb(), [t.taskId])[t.taskId] || null
+        : null;
       const linkedTaskLabel = linkedTask
         ? `${getTaskDisplayId(linkedTask) || t.taskLocalId || t.taskId} (${linkedTask.title})`
         : t.taskLocalId || t.taskId || '';
@@ -1276,6 +1345,53 @@ async function handleToolCall(name, args = {}) {
             );
           }
           return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        if (action === 'get_dossier') {
+          const t = res.task;
+          const d = res.dossier || {};
+          const lines = [
+            `Task Dossier **\`${t.localId}\`**: ${t.title} (status: \`${t.status}\`)`,
+            `- File: \`${d.briefPath || d.defaultBriefPath || ''}\` (${d.exists ? `${d.byteSize} bytes` : 'not initialized'})`,
+            d.roadmapSummary
+              ? `- Roadmap: ${d.roadmapSummary.done}/${d.roadmapSummary.total}${d.roadmapSummary.nextTodo ? ` (next: ${d.roadmapSummary.nextTodo})` : ''}`
+              : '',
+            Array.isArray(d.docs) && d.docs.length > 0
+              ? `- Linked docs: ${d.docs.map((doc) => `\`${doc.label || doc.target}\``).join(', ')}`
+              : '',
+            Array.isArray(res.timeline) ? `- Linked threads: ${res.timeline.length}` : '',
+            d.exists && d.content ? `\n---\n\n${d.content}` : '',
+          ].filter(Boolean);
+          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        if (action === 'update_dossier') {
+          const t = res.task;
+          const d = res.dossier || {};
+          const lines = [
+            `Updated dossier for task **\`${t.localId}\`** (section: \`${res.section}\`, mode: \`${res.mode}\`).`,
+            `- File: \`${d.briefPath || ''}\` (${d.byteSize || 0} bytes)`,
+            d.roadmapSummary
+              ? `- Roadmap: ${d.roadmapSummary.done}/${d.roadmapSummary.total}${d.roadmapSummary.nextTodo ? ` (next: ${d.roadmapSummary.nextTodo})` : ''}`
+              : '',
+          ].filter(Boolean);
+          return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+        }
+
+        if (action === 'attach_doc') {
+          const t = res.task;
+          const doc = res.doc || {};
+          const text = res.deduplicated
+            ? `Document \`${doc.target}\` (${doc.id}) is already attached to task **\`${t.localId}\`**.`
+            : `Attached ${doc.kind} \`${doc.target}\` (${doc.id}) to task **\`${t.localId}\`**.`;
+          return { content: [{ type: 'text', text }], structuredContent: res };
+        }
+
+        if (action === 'detach_doc') {
+          const t = res.task;
+          const doc = res.detachedDoc || {};
+          const text = `Detached document \`${doc.id || ''}\` (${doc.target || ''}) from task **\`${t.localId}\`**.`;
+          return { content: [{ type: 'text', text }], structuredContent: res };
         }
 
         // archive

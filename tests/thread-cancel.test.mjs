@@ -20,6 +20,13 @@ import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers
 const execFileAsync = promisify(execFile);
 
 import {
+  DB_FILENAME,
+  openRawDatabase,
+  runInWriteTransaction,
+  updateThreadFieldsOptimistic,
+  writeRegistrySnapshotToDb,
+} from '../lib/db.mjs';
+import {
   cancelCascadeInvocation,
   forceStopCascadeTree,
   isCascadeNotRunningError,
@@ -46,7 +53,7 @@ import {
   peekLiveActivity,
   resetTranscriptCaches,
 } from '../lib/transcript.mjs';
-import { mergeWatchdogStateMaps, patrolProjectScope } from '../lib/watchdog.mjs';
+import { patrolProjectScope } from '../lib/watchdog.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -549,20 +556,18 @@ test('Issue #20 store cancelThread: fail-closed scope isolation, retired coordin
   const wdEntry = regAfterCancelA.watchdogState[keyA].threads['thr-001'];
   assert.equal(wdEntry.state, 'cleared');
   assert.equal(wdEntry.updatedAt, tCancelA);
-  // Tombstone prevents stale memory map from resurrecting old stalled state
-  const mergedWd = mergeWatchdogStateMaps(
-    {
-      [keyA]: {
-        coordinatorId: 'coord-a-active',
-        updatedAt: now0,
-        threads: {
-          'thr-001': { state: 'stalled', stalled: true, updatedAt: now0 },
-        },
-      },
+  // Patrol in SQLite keeps manually canceled IDLE thread cleared instead of resurrecting stalled state
+  await patrolProjectScope(keyA, {
+    deps: {
+      now: () => Date.parse(tCancelA) + 120_000,
+      getConversation: async (cid) => ({
+        conversation: { id: cid, state: { runState: 'RUN_STATE_IDLE', updateTime: tCancelA } },
+      }),
+      loadSettings: () => ({}),
     },
-    regAfterCancelA.watchdogState,
-  );
-  assert.equal(mergedWd[keyA].threads['thr-001'].state, 'cleared');
+  });
+  const regAfterPatrol = loadRegistry({ bypassCache: true });
+  assert.equal(regAfterPatrol.watchdogState[keyA].threads['thr-001'].state, 'cleared');
 
   // Stale transcript bg task before canceledAt must not resurrect hasPendingBgTask
   const liveActAfterCancel = peekLiveActivity('conv-a-1', {
@@ -893,11 +898,11 @@ test('Issue #20 Sidecar API & Frontend UI: rev 9, thread_cancel capability, clic
   const themeCss = readFileSync(join(REPO_ROOT, 'sidecars/threads/theme.css'), 'utf8');
 
   // 1. Server API revision 21 & capability wiring
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*22\s*;/);
   assert.match(mainMjs, /['"]thread_cancel['"]/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/thread_cancel['"],\s*handleThreadCancel\)/);
   assert.match(mainMjs, /handleThreadCancel[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*22\s*;/);
   assert.match(appJs, /function\s+supportsThreadCancel\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]thread_cancel['"]\)/);
   assert.match(
@@ -1012,12 +1017,12 @@ process.exit(0);
   assert.equal(routeResult.resOk.ok, true, JSON.stringify(routeResult.resOk));
   assert.equal(routeResult.resOk.action, 'cancel');
   assert.equal(routeResult.resOk.canceled, true);
-  assert.equal(routeResult.resOk.serverInfo.apiRevision, 21);
+  assert.equal(routeResult.resOk.serverInfo.apiRevision, 22);
   assert.equal(routeResult.resOk.serverInfo.capabilities.includes('thread_cancel'), true);
   assert.equal(routeResult.resErr.ok, false);
   assert.equal(routeResult.resErr.action, 'cancel');
   assert.match(routeResult.resErr.error, /Project scope is required/);
-  assert.equal(routeResult.resErr.serverInfo.apiRevision, 21);
+  assert.equal(routeResult.resErr.serverInfo.apiRevision, 22);
 
   // 3. Frontend VM harness: button state, click vs Enter isolation, capability check, write safety, #thread-toast 3-way routing
   const i18nStart = appJs.indexOf('const I18N = {');
@@ -1624,7 +1629,7 @@ process.exit(0);
   }
 });
 
-test('5. P0-1: saveRegistry merge uses monotonic cancelClearedAt tombstone and never resurrects canceledAt', async (t) => {
+test('5. P0-1: atomic SQLite transactions use monotonic cancelClearedAt watermark and never resurrect canceledAt', async (t) => {
   const { tempRoot, appDataDir } = createTempEnv(t, 'pt-cancel-p0-1-');
   const repoDir = join(tempRoot, 'repo-p0-1');
   initGitRepo(repoDir);
@@ -1715,19 +1720,23 @@ test('5. P0-1: saveRegistry merge uses monotonic cancelClearedAt tombstone and n
   assert.equal(mergedSameMs.threads['pt-p01-thr-001'].runState, 'RUN_STATE_RUNNING');
   assert.equal(mergedSameMs.threads['pt-p01-thr-001'].cancelClearedAt > t0, true);
 
-  // Simulate another writer flushing a stale disk snapshot with canceledAt=t0 & no cancelClearedAt,
-  // then saving our resumed memReg (with stale updatedAt < t0): cancelClearedAt must win cleanly!
-  const regPath = join(tempRoot, '.gemini', 'antigravity', 'apt', 'registry.json');
-  const staleDisk = loadRegistry();
-  staleDisk.threads['pt-p01-thr-001'].canceledAt = t0;
-  staleDisk.threads['pt-p01-thr-001'].canceledStepIndex = 1;
-  delete staleDisk.threads['pt-p01-thr-001'].cancelClearedAt;
-  staleDisk.threads['pt-p01-thr-001'].runState = 'RUN_STATE_IDLE';
-  staleDisk.threads['pt-p01-thr-001'].updatedAt = t0;
-  writeFileSync(regPath, JSON.stringify(staleDisk, null, 2), 'utf8');
+  // Verify SQLite atomic updateThreadFieldsOptimistic & CAS reject stale cancel overwrite after cancelClearedAt
+  const dbPath = join(tempRoot, '.gemini', 'antigravity', 'apt', DB_FILENAME);
+  const resumedRowVersion = Number(mergedSameMs.threads['pt-p01-thr-001'].rowVersion) || 1;
+  const staleRaw = openRawDatabase(dbPath);
+  try {
+    const staleCas = updateThreadFieldsOptimistic(
+      staleRaw,
+      'pt-p01-thr-001',
+      { canceledAt: t0, canceledStepIndex: 1, runState: 'RUN_STATE_IDLE' },
+      { expectedRowVersion: Math.max(0, resumedRowVersion - 1) },
+    );
+    assert.equal(staleCas.conflict, true, 'stale optimistic CAS must refuse resurrecting canceledAt');
+  } finally {
+    staleRaw.close();
+  }
 
-  saveRegistry(memReg);
-  const afterMerge = loadRegistry();
+  const afterMerge = loadRegistry({ bypassCache: true });
   assert.equal(afterMerge.threads['pt-p01-thr-001'].canceledAt, undefined);
   assert.equal(afterMerge.threads['pt-p01-thr-001'].runState, 'RUN_STATE_RUNNING');
   assert.equal(afterMerge.threads['pt-p01-thr-001'].cancelClearedAt > t0, true);

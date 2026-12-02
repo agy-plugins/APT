@@ -672,6 +672,52 @@
     </div>
   </section>
 
+  <!-- ==================== VIEW D: TASK DOSSIER SLIDE-OVER ==================== -->
+  <section id="task-dossier-screen" class="screen screen-slide" hidden>
+    <header class="chat-hdr pt-dossier-hdr">
+      <div class="chat-hdr-left">
+        <button type="button" id="btn-dossier-back" class="back-btn">
+          <svg class="ico" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+          <span id="lbl-dossier-back">Back</span>
+        </button>
+        <span id="dossier-task-id" class="hdr-tid mono"></span>
+        <span id="dossier-status-badge" class="pt-ctask-status is-active"></span>
+        <span id="dossier-title-text" class="hdr-title"></span>
+      </div>
+      <div class="chat-hdr-right pt-dossier-hdr-right">
+        <button type="button" id="btn-dossier-refresh" class="icon-ghost-btn" title="Refresh dossier" aria-label="Refresh dossier">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+        <button type="button" id="btn-dossier-edit-main" class="row-act" hidden>Edit in Main</button>
+        <button type="button" id="btn-dossier-coord-summarize" class="row-act act-primary">Summarize via Coordinator</button>
+      </div>
+    </header>
+
+    <div id="dossier-toast-bar" class="thread-toast-bar pt-dossier-toast-bar" hidden>
+      <span id="dossier-toast" class="toast" role="status" aria-live="polite"></span>
+    </div>
+
+    <nav id="dossier-nav-tabs" class="nav-tabs pt-dossier-tabs" role="tablist">
+      <button type="button" role="tab" class="nav-tab active" data-dossier-view="overview" id="tab-dossier-overview" aria-selected="true">
+        <span id="lbl-tab-dossier-overview">Overview &amp; Roadmap</span>
+      </button>
+      <button type="button" role="tab" class="nav-tab" data-dossier-view="timeline" id="tab-dossier-timeline" aria-selected="false">
+        <span id="lbl-tab-dossier-timeline">Timeline</span>
+        <span id="cnt-dossier-timeline" class="tab-count tabular"></span>
+      </button>
+      <button type="button" role="tab" class="nav-tab" data-dossier-view="docs" id="tab-dossier-docs" aria-selected="false">
+        <span id="lbl-tab-dossier-docs">Linked Docs</span>
+        <span id="cnt-dossier-docs" class="tab-count tabular"></span>
+      </button>
+    </nav>
+
+    <div id="dossier-body" class="pt-dossier-body">
+      <div id="dossier-pane-overview" class="pt-dossier-pane"></div>
+      <div id="dossier-pane-timeline" class="pt-dossier-pane" hidden></div>
+      <div id="dossier-pane-docs" class="pt-dossier-pane" hidden></div>
+    </div>
+  </section>
+
   <!-- ==================== IN-DOM CONFIRMATION MODAL (ARCHIVE / WORKTREE CLEANUP) ==================== -->
   <div id="pt-modal-backdrop" class="pt-modal-backdrop" hidden>
     <div id="pt-modal" class="pt-modal" role="dialog" aria-modal="true" aria-labelledby="pt-modal-title">

@@ -733,7 +733,7 @@ process.stdout.write(JSON.stringify({
   assert.equal(out.degraded.degradedReason, 'sync_timeout');
   assert.equal(out.degraded.threads.length, 1);
   assert.equal(out.degraded.decisions.length, 1);
-  assert.equal(out.degraded.serverInfo.apiRevision, 21);
+  assert.equal(out.degraded.serverInfo.apiRevision, 22);
   assert.ok(out.degradedMs < 400, `Budget degradation took ${out.degradedMs}ms`);
 
   // Stale eviction allowed fast second request to succeed non-degraded
@@ -822,8 +822,8 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
   const hookSrc = readFileSync(join(WORKTREE_ROOT, 'scripts/hook-handler.mjs'), 'utf8');
 
   // Static checks
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*22\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*22\s*;/);
   assert.match(appJs, /const\s+WORKSPACE_URIS_TIMEOUT_MS\s*=\s*3500\s*;/);
   assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.equal(/\bexecFileSync\b/.test(mainMjs), false, 'main.mjs must never use execFileSync');
@@ -1544,15 +1544,8 @@ test('Issue #38 Item 4b: dismissDecision() records dismissedBy & resolvedOptionI
   const mcpMsg = JSON.parse(mcpDismissRes.stdout.trim());
   assert.equal(mcpMsg.result.structuredContent.decision.dismissedBy, 'mcp_dismiss');
 
-  // 6. Concurrent stale saveRegistry() preserves audit fields on both explicit & auto decisions
-  const staleReg = loadRegistry({ bypassCache: true });
-  staleReg.decisions[dOpt.id].dismissedBy = '';
-  staleReg.decisions[dOpt.id].resolvedOptionId = '';
-  staleReg.decisions[dOpt.id].resolvedOptionLabel = '';
-  staleReg.decisions[dOpt.id].updatedAt = '2099-01-01T00:00:00Z';
-  delete staleReg.dismissedAutoDecisions['pt-au-thr-001:worktree_merge_ready'].dismissedBy;
-  saveRegistry(staleReg);
-
+  // 6. Repeated dismissDecision() & SQLite persistence preserve original audit fields on explicit & auto decisions
+  assert.equal(dismissDecision(dOpt.id).decision.dismissedBy, 'board_option');
   const afterMerge = loadRegistry({ bypassCache: true });
   assert.equal(afterMerge.decisions[dOpt.id].dismissedBy, 'board_option');
   assert.equal(afterMerge.decisions[dOpt.id].resolvedOptionId, 'hold');
@@ -1875,19 +1868,20 @@ test('Issue #38 Review Regression (P0-1/P0-2/P1-1/P2-2/P2-3): nested repo & syml
   assert.equal(afterDiffCommit.resolvedOptionId, undefined);
   assert.equal(afterDiffCommit.resolvedOptionLabel, undefined);
 
-  // Same lastCommit MUST still backfill missing audit fields
+  // SQLite round-trip for same lastCommit preserves audit fields cleanly across concurrent decision writes
   const sameCommitNewer = loadRegistry({ bypassCache: true });
   sameCommitNewer.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].resolvedOptionId = 'opt-222';
   saveRegistry(sameCommitNewer);
-  const sameCommitMissingField = loadRegistry({ bypassCache: true });
-  delete sameCommitMissingField.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].resolvedOptionId;
-  sameCommitMissingField.dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].dismissedAt =
-    '2026-11-30T11:00:00.000Z';
-  saveRegistry(sameCommitMissingField);
+  const extraDec = addDecision({
+    workspacePath: repoA,
+    coordinatorId: 'conv-rev-a',
+    title: 'Concurrent SQLite check',
+  });
+  dismissDecision(extraDec.id);
   assert.equal(
     loadRegistry({ bypassCache: true }).dismissedAutoDecisions['pt-rev-a1:worktree_merge_ready'].resolvedOptionId,
     'opt-222',
-    'Same lastCommit should preserve audit field backfill',
+    'SQLite dismissed_auto_decisions must preserve audit fields across unrelated writes',
   );
 
   // 4. [P2-3] Pure-decision branch baseDir prefers normKey over subdir, and hasOtherScopePathClaim blocks overlapping decisions scope

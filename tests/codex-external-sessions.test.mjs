@@ -12,12 +12,16 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import * as zlib from 'node:zlib';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import { closeStoreDb, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 import {
   DEFAULT_DRIFT_WATCH_FILES,
 } from '../lib/version-drift.mjs';
 import { CODEX_SESSION_ID_RE } from '../lib/engines/codex-client.mjs';
+import * as extSessionsMod from '../lib/engines/codex-external-sessions.mjs';
+import * as storeMod from '../lib/store.mjs';
 import {
   DETAIL_HEAD_PRESERVE_BYTES,
   MAX_ROLLOUT_DETAIL_BYTES,
@@ -25,6 +29,7 @@ import {
   collectGitWorktreePathsFromDotGit,
   discoverExternalCodexSessions,
   getCodexSessionsDir,
+  getExternalCodexSessionCacheStats,
   isPathEqualOrDescendantCrossPlatform,
   loadExternalCodexSessionDetail,
   normalizePathForProjectMatch,
@@ -204,6 +209,18 @@ function writeRollout(sessionsRoot, relDateDir, filename, lines) {
   return filePath;
 }
 
+function writeZstRollout(sessionsRoot, relDateDir, filename, linesOrBuf) {
+  const dir = join(sessionsRoot, relDateDir);
+  mkdirSync(dir, { recursive: true });
+  const filePath = join(dir, filename);
+  const rawBuf = Buffer.isBuffer(linesOrBuf)
+    ? linesOrBuf
+    : Buffer.from(`${linesOrBuf.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n')}\n`, 'utf8');
+  const compressed = zlib.zstdCompressSync(rawBuf);
+  writeFileSync(filePath, compressed);
+  return { filePath, rawBytes: rawBuf.length, compressedBytes: compressed.length };
+}
+
 test('Issue #32 static contracts: zero child_process, no auth.json read, drift watch, rev 16 capability, I18N, zero U+00B7, LF', () => {
   const extModSrc = readFileSync(join(REPO_ROOT, 'lib', 'engines', 'codex-external-sessions.mjs'), 'utf8');
   const storeSrc = readFileSync(join(REPO_ROOT, 'lib', 'store.mjs'), 'utf8');
@@ -225,13 +242,13 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   assert.doesNotMatch(extModCodeOnly, /auth\.json/);
 
   // Backend API revision & routes
-  assert.match(mainSrc, /const SERVER_API_REVISION = 21;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 22;/);
   assert.match(mainSrc, /'external_codex_sessions'/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_sessions['"]/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_session_detail['"]/);
 
   // Frontend revision & HTML/CSS anchors
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 21;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 22;/);
   for (const id of [
     'external-codex-section',
     'btn-ext-detail-refresh',
@@ -646,63 +663,68 @@ test('Issue #32 Sidecar routes & store fail-closed isolation + /api/state zero e
     const normRepoB = normalizePathForProjectMatch(repoB).norm;
     const nonGitPlainDir = join(tempRoot, 'plain-no-git');
     mkdirSync(nonGitPlainDir, { recursive: true });
-    writeFileSync(
-      join(regDir, 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [normRepoA]: {
-            coordinatorId: 'coord-a',
-            conversationId: 'coord-a',
-            key: normRepoA,
-            projectId: 'proj-a',
-            workspacePath: repoA,
-            repoRoot: repoA,
-            scopeKey: normRepoA,
-            retiredCoordinatorIds: ['coord-retired-a'],
+    const seedDb = openStoreDb(regDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-a',
+              conversationId: 'coord-a',
+              key: normRepoA,
+              projectId: 'proj-a',
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+              retiredCoordinatorIds: ['coord-retired-a'],
+            },
+            [normRepoB]: {
+              coordinatorId: 'coord-b',
+              conversationId: 'coord-b',
+              key: normRepoB,
+              projectId: 'proj-b',
+              workspacePath: repoB,
+              repoRoot: repoB,
+              scopeKey: normRepoB,
+            },
           },
-          [normRepoB]: {
-            coordinatorId: 'coord-b',
-            conversationId: 'coord-b',
-            key: normRepoB,
-            projectId: 'proj-b',
-            workspacePath: repoB,
-            repoRoot: repoB,
-            scopeKey: normRepoB,
+          threads: {
+            'pt-managed-codex': {
+              threadId: 'pt-managed-codex',
+              localId: 'thr-001',
+              projectSeq: 1,
+              scopeKey: normRepoA,
+              workspaceKey: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              coordinatorId: 'coord-a',
+              title: 'Managed thread',
+              engine: 'codex',
+              codex: { sessionId: managedSid },
+              createdAt: '2026-11-29T01:00:00Z',
+            },
+            'pt-repo-b-worker': {
+              threadId: 'pt-repo-b-worker',
+              localId: 'thr-001',
+              projectSeq: 1,
+              scopeKey: normRepoB,
+              workspaceKey: normRepoB,
+              workspacePath: repoB,
+              repoRoot: repoB,
+              coordinatorId: 'coord-b',
+              conversationId: 'conv-worker-b',
+              projectId: 'proj-thread-b',
+              title: 'Worker B',
+              createdAt: '2026-11-29T01:00:00Z',
+            },
           },
         },
-        threads: {
-          'pt-managed-codex': {
-            threadId: 'pt-managed-codex',
-            localId: 'thr-001',
-            projectSeq: 1,
-            scopeKey: normRepoA,
-            workspaceKey: normRepoA,
-            workspacePath: repoA,
-            repoRoot: repoA,
-            coordinatorId: 'coord-a',
-            title: 'Managed thread',
-            engine: 'codex',
-            codex: { sessionId: managedSid },
-            createdAt: '2026-11-29T01:00:00Z',
-          },
-          'pt-repo-b-worker': {
-            threadId: 'pt-repo-b-worker',
-            localId: 'thr-001',
-            projectSeq: 1,
-            scopeKey: normRepoB,
-            workspaceKey: normRepoB,
-            workspacePath: repoB,
-            repoRoot: repoB,
-            coordinatorId: 'coord-b',
-            conversationId: 'conv-worker-b',
-            projectId: 'proj-thread-b',
-            title: 'Worker B',
-            createdAt: '2026-11-29T01:00:00Z',
-          },
-        },
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(regDir);
+    }
 
     const sdkStub = join(tempRoot, 'sdk-stub.mjs');
     writeFileSync(
@@ -819,7 +841,7 @@ process.exit(0);
     assert.equal(parsed.hasListRoute, true);
     assert.equal(parsed.hasDetailRoute, true);
     assert.equal(parsed.stateHasExt, false, '/api/state must never embed or scan external Codex sessions');
-    assert.equal(parsed.rev, 21);
+    assert.equal(parsed.rev, 22);
     assert.ok(parsed.caps.includes('external_codex_sessions'));
 
     assert.equal(parsed.unscopedList.scoped, false);
@@ -1199,7 +1221,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
   vm.runInNewContext(
     `
     ${appJs.slice(i18nStart, i18nEnd)}
-    const EXPECTED_SERVER_API_REVISION = 21;
+    const EXPECTED_SERVER_API_REVISION = 22;
     const API_READ_TIMEOUT_MS = 10000;
     const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const THREAD_HISTORY_PAGE_SIZE = 40;
@@ -1795,5 +1817,641 @@ test('Issue #32 Audit Fix (thr-208): forged .git hijack, flag/CRLF Pastejacking,
     assert.equal(tailListItem?.updatedAt, tailDetailFirst.session.updatedAt, 'Discovery and detail must agree on winning rollout candidate');
   } finally {
     removeTestTempDir(root);
+  }
+});
+
+test('Issue #44 [1/2/3]: .jsonl.zst sync+async discovery/detail, dual-UUID primary extraction & payload.id precedence, cross-project/symlink/managed isolation', async () => {
+  resetExternalCodexSessionsCache();
+  assert.equal(typeof extSessionsMod.discoverExternalCodexSessionsAsync, 'function');
+  assert.equal(typeof extSessionsMod.loadExternalCodexSessionDetailAsync, 'function');
+  assert.equal(typeof extSessionsMod.resolveExternalCodexSessionSummariesByIdsAsync, 'function');
+  assert.equal(typeof extSessionsMod.readRolloutFileDetailSafeAsync, 'function');
+
+  const root = makeTestTempDir('pt-ext-zst-core-');
+  try {
+    const repoA = join(root, 'repo-a');
+    const repoB = join(root, 'repo-b');
+    const outsideDir = join(root, 'outside-zst');
+    const sessionsRoot = join(root, 'codex-home', 'sessions');
+    mkdirSync(join(repoA, '.git'), { recursive: true });
+    mkdirSync(join(repoB, '.git'), { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    mkdirSync(sessionsRoot, { recursive: true });
+
+    const sidStdZst = '019b0000-1111-7000-8000-000000000001';
+    const sidDualPrimary = '019b0000-1111-7000-8000-000000000002';
+    const sidDualSecondary = '019b0000-1111-7000-8000-999999999999';
+    const sidPayloadWins = '019b0000-1111-7000-8000-000000000003';
+    const sidPayloadFileA = '019b0000-1111-7000-8000-888888888881';
+    const sidPayloadFileB = '019b0000-1111-7000-8000-888888888882';
+    const sidForeignZst = '019b0000-1111-7000-8000-000000000004';
+    const sidManagedZst = '019b0000-1111-7000-8000-000000000005';
+    const sidEscapedZst = '019b0000-1111-7000-8000-000000000006';
+
+    // 1. Standard .jsonl.zst
+    const stdInfo = writeZstRollout(sessionsRoot, join('2026', '12', '01'), `rollout-2026-12-01T01-00-00-${sidStdZst}.jsonl.zst`, [
+      {
+        timestamp: '2026-12-01T01:00:00Z',
+        type: 'session_meta',
+        payload: { id: sidStdZst, cwd: repoA, cli_version: '0.92.0', source: 'cli', git: { branch: 'feat/zst-std' } },
+      },
+      { timestamp: '2026-12-01T01:00:01Z', type: 'turn_context', payload: { model: 'gpt-5.4-codex', effort: 'high' } },
+      { timestamp: '2026-12-01T01:00:02Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Inspect zst rollout support' }] } },
+      { timestamp: '2026-12-01T01:00:04Z', type: 'response_item', payload: { type: 'function_call', name: 'shell_command', call_id: 'c1', arguments: JSON.stringify({ command: 'ls -la' }) } },
+      { timestamp: '2026-12-01T01:00:05Z', type: 'response_item', payload: { type: 'function_call_output', call_id: 'c1', output: 'ok' } },
+      { timestamp: '2026-12-01T01:00:06Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 1500, input_tokens: 1000, output_tokens: 500 } } } },
+      { timestamp: '2026-12-01T01:00:08Z', type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Zstd rollout parsed!' }] } },
+    ]);
+
+    // 2A. Dual-UUID filename WITHOUT payload.id -> MUST extract primary <uuid1>, NEVER <uuid2>
+    writeZstRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T02-00-00-${sidDualPrimary}_${sidDualSecondary}.jsonl.zst`,
+      [
+        { timestamp: '2026-12-01T02:00:00Z', type: 'session_meta', payload: { cwd: repoA, source: 'vscode' } },
+        { timestamp: '2026-12-01T02:00:03Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Dual UUID fallback prompt' }] } },
+      ],
+    );
+
+    // 2B. Dual-UUID filename WITH payload.id -> payload.id MUST take precedence
+    writeZstRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T03-00-00-${sidPayloadFileA}_${sidPayloadFileB}.jsonl.zst`,
+      [
+        { timestamp: '2026-12-01T03:00:00Z', type: 'session_meta', payload: { id: sidPayloadWins, cwd: repoA } },
+        { timestamp: '2026-12-01T03:00:03Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Payload ID wins over dual filename' }] } },
+      ],
+    );
+
+    // 3. Cross-project, managed, and symlink-escaped .jsonl.zst
+    writeZstRollout(sessionsRoot, join('2026', '12', '01'), `rollout-2026-12-01T04-00-00-${sidForeignZst}.jsonl.zst`, [
+      { timestamp: '2026-12-01T04:00:00Z', type: 'session_meta', payload: { id: sidForeignZst, cwd: repoB } },
+      { timestamp: '2026-12-01T04:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Repo B secret zst' }] } },
+    ]);
+    writeZstRollout(sessionsRoot, join('2026', '12', '01'), `rollout-2026-12-01T05-00-00-${sidManagedZst}.jsonl.zst`, [
+      { timestamp: '2026-12-01T05:00:00Z', type: 'session_meta', payload: { id: sidManagedZst, cwd: repoA } },
+      { timestamp: '2026-12-01T05:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Managed zst session' }] } },
+    ]);
+    const escapedTarget = writeZstRollout(outsideDir, '.', `rollout-2026-12-01T06-00-00-${sidEscapedZst}.jsonl.zst`, [
+      { timestamp: '2026-12-01T06:00:00Z', type: 'session_meta', payload: { id: sidEscapedZst, cwd: repoA } },
+      { timestamp: '2026-12-01T06:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Symlink escaped zst' }] } },
+    ]).filePath;
+    const dayDir = join(sessionsRoot, '2026', '12', '01');
+    try {
+      symlinkSync(escapedTarget, join(dayDir, `rollout-2026-12-01T06-00-00-${sidEscapedZst}.jsonl.zst`), 'file');
+    } catch {
+      // Ignore if environment forbids file symlinks; directory junction fallback still tested below
+    }
+    try {
+      symlinkSync(outsideDir, join(sessionsRoot, '2026', '12', '02'), process.platform === 'win32' ? 'junction' : 'dir');
+    } catch {
+      // Ignore if environment forbids junction
+    }
+
+    // Verify sync discovery
+    const syncList = discoverExternalCodexSessions({
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      managedSessionIds: [sidManagedZst],
+      forceRefresh: true,
+    });
+    assert.equal(syncList.ok, true);
+    assert.deepEqual(syncList.sessions.map((s) => s.sessionId), [sidPayloadWins, sidDualPrimary, sidStdZst]);
+    assert.equal(syncList.sessions.some((s) => s.sessionId === sidDualSecondary), false, 'Must NEVER use secondary dual-UUID');
+
+    // Verify async discovery matches sync 1:1
+    resetExternalCodexSessionsCache();
+    const asyncList = await extSessionsMod.discoverExternalCodexSessionsAsync({
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      managedSessionIds: [sidManagedZst],
+      forceRefresh: true,
+    });
+    assert.equal(asyncList.ok, true);
+    assert.deepEqual(asyncList.sessions.map((s) => s.sessionId), [sidPayloadWins, sidDualPrimary, sidStdZst]);
+
+    // Verify sync & async detail loading
+    const syncDetail = loadExternalCodexSessionDetail({
+      sessionId: sidStdZst,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      managedSessionIds: [sidManagedZst],
+    });
+    assert.equal(syncDetail.ok, true);
+    assert.equal(syncDetail.session.branch, 'feat/zst-std');
+    assert.equal(syncDetail.session.model, 'gpt-5.4-codex');
+    assert.equal(syncDetail.session.source, 'cli');
+    assert.equal(syncDetail.session.usage?.totalTokens, 1500);
+    assert.ok(syncDetail.session.fileSize >= stdInfo.rawBytes);
+    assert.equal(syncDetail.items[0].text, 'Inspect zst rollout support');
+    assert.equal(syncDetail.items.at(-1).text, 'Zstd rollout parsed!');
+
+    const asyncDetail = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidDualPrimary,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      managedSessionIds: [sidManagedZst],
+    });
+    assert.equal(asyncDetail.ok, true);
+    assert.equal(asyncDetail.session.sessionId, sidDualPrimary);
+    assert.equal(asyncDetail.session.source, 'vscode');
+    assert.equal(asyncDetail.items[0].text, 'Dual UUID fallback prompt');
+
+    // Verify fail-closed isolation (async + sync)
+    const crossAsync = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidForeignZst,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+    });
+    assert.equal(crossAsync.ok, false);
+    assert.equal(crossAsync.statusCode, 403);
+    assert.equal(crossAsync.errorCode, 'forbidden_cross_project');
+
+    const managedAsync = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidManagedZst,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      managedSessionIds: [sidManagedZst],
+    });
+    assert.equal(managedAsync.ok, false);
+    assert.equal(managedAsync.statusCode, 403);
+    assert.equal(managedAsync.errorCode, 'managed_thread_session');
+
+    const escapedAsync = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidEscapedZst,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+    });
+    assert.equal(escapedAsync.ok, false);
+    assert.ok(escapedAsync.statusCode === 403 || escapedAsync.statusCode === 404);
+  } finally {
+    removeTestTempDir(root);
+  }
+});
+
+test('Issue #44 [5/6/7]: large .zst truncation + consistent stamp short-circuit, 50MB zstd bomb & corrupt/truncated stream tolerance, low-Node graceful degradation', async () => {
+  resetExternalCodexSessionsCache();
+  assert.equal(typeof extSessionsMod.buildDetailStamp, 'function');
+  assert.equal(typeof extSessionsMod.isZstdSyncSupported, 'function');
+  assert.equal(typeof extSessionsMod.isZstdStreamSupported, 'function');
+
+  const root = makeTestTempDir('pt-ext-zst-guard-');
+  try {
+    const repo = join(root, 'repo-guard');
+    const sessionsRoot = join(root, 'sessions');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    mkdirSync(sessionsRoot, { recursive: true });
+
+    // 5. Large > 4MB .zst rollout -> truncated head+tail, uncompressed fileSize, consistent stamp short-circuit
+    const sidLargeZst = '019b0000-2222-7000-8000-000000000011';
+    const largeLines = [
+      { timestamp: '2026-12-01T01:00:00Z', type: 'session_meta', payload: { id: sidLargeZst, cwd: repo } },
+      { timestamp: '2026-12-01T01:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Large zst head prompt' }] } },
+    ];
+    const padChunk = 'Q'.repeat(8192);
+    for (let i = 0; i < 650; i += 1) {
+      largeLines.push({
+        timestamp: '2026-12-01T01:05:00Z',
+        type: 'response_item',
+        payload: { type: 'function_call_output', call_id: `lz-${i}`, output: padChunk },
+      });
+    }
+    largeLines.push({
+      timestamp: '2026-12-01T08:00:00Z',
+      type: 'response_item',
+      payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'Large zst tail summary!' }] },
+    });
+    const largeInfo = writeZstRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T01-00-00-${sidLargeZst}.jsonl.zst`,
+      largeLines,
+    );
+    assert.ok(largeInfo.rawBytes > MAX_ROLLOUT_DETAIL_BYTES);
+    assert.ok(largeInfo.compressedBytes < 256 * 1024);
+
+    // Sync & Async detail reads
+    const largeSyncDetail = loadExternalCodexSessionDetail({
+      sessionId: sidLargeZst,
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+    });
+    assert.equal(largeSyncDetail.ok, true);
+    assert.equal(largeSyncDetail.session.truncated, true);
+    assert.equal(largeSyncDetail.session.fileSize, largeInfo.rawBytes);
+    assert.equal(largeSyncDetail.session.totalFileBytes, largeInfo.rawBytes);
+    assert.equal(largeSyncDetail.items[0].text, 'Large zst head prompt');
+    assert.equal(largeSyncDetail.items.at(-1).text, 'Large zst tail summary!');
+    assert.match(largeSyncDetail.stamp, /:zst:/);
+
+    const largeAsyncDetail = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidLargeZst,
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+    });
+    assert.equal(largeAsyncDetail.ok, true);
+    assert.equal(largeAsyncDetail.session.truncated, true);
+    assert.equal(largeAsyncDetail.session.fileSize, largeInfo.rawBytes);
+    assert.equal(largeAsyncDetail.session.totalFileBytes, largeInfo.rawBytes);
+    assert.equal(largeAsyncDetail.stamp, largeSyncDetail.stamp);
+    assert.equal(largeAsyncDetail.items[0].text, 'Large zst head prompt');
+    assert.equal(largeAsyncDetail.items.at(-1).text, 'Large zst tail summary!');
+
+    // Stamp short-circuit MUST hit unchanged: true with exact same stamp
+    const stampHit = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidLargeZst,
+      clientStamp: largeAsyncDetail.stamp,
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+    });
+    assert.equal(stampHit.ok, true);
+    assert.equal(stampHit.unchanged, true);
+    assert.equal(stampHit.stamp, largeAsyncDetail.stamp);
+    assert.equal('items' in stampHit, false);
+
+    // 6. 50MB zstd bomb (with valid session_meta prefix so it exercises decompression limits) + corrupt/truncated files
+    const sidBombRaw = '019b0000-2222-7000-8000-000000000012';
+    const bombBuf = Buffer.concat([
+      Buffer.from(`${JSON.stringify({ timestamp: '2026-12-01T02:00:00Z', type: 'session_meta', payload: { id: sidBombRaw, cwd: repo } })}\n`, 'utf8'),
+      Buffer.alloc(50 * 1024 * 1024, 0x41),
+    ]);
+    const bombInfo = writeZstRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T02-00-00-${sidBombRaw}.jsonl.zst`,
+      bombBuf,
+    );
+    assert.ok(bombInfo.compressedBytes < 256 * 1024);
+
+    assert.equal(readRolloutFileDetailSafe(bombInfo.filePath, sessionsRoot), null, 'Sync detail read MUST reject 50MB zstd bomb');
+    assert.equal(await extSessionsMod.readRolloutFileDetailSafeAsync(bombInfo.filePath, sessionsRoot), null, 'Async detail read MUST reject 50MB zstd bomb');
+    assert.equal(extSessionsMod.MAX_ZST_COMPRESSED_BYTES, 16 * 1024 * 1024);
+
+    // Separate limits directory: 10MB (>8MB summary ceiling, <32MB detail ceiling) works end-to-end,
+    // while 34MB valid JSONL lines exceeding 32MB MAX_ZST_UNCOMPRESSED_BYTES is rejected by detail readers
+    const limitSessionsRoot = join(root, 'sessions-limits');
+    mkdirSync(limitSessionsRoot, { recursive: true });
+    const sid10MbValid = '019b0000-2222-7000-8000-000000000018';
+    const valid10MbRow = `${JSON.stringify({ timestamp: '2026-12-01T02:05:00Z', type: 'response_item', payload: { type: 'function_call_output', call_id: 'v10', output: 'V'.repeat(8000) } })}\n`;
+    const valid10MbBuf = Buffer.concat([
+      Buffer.from(`${JSON.stringify({ timestamp: '2026-12-01T02:05:00Z', type: 'session_meta', payload: { id: sid10MbValid, cwd: repo } })}\n`, 'utf8'),
+      Buffer.from(`${JSON.stringify({ timestamp: '2026-12-01T02:05:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '10MB head prompt' }] } })}\n`, 'utf8'),
+      Buffer.from(valid10MbRow.repeat(1250), 'utf8'),
+      Buffer.from(`${JSON.stringify({ timestamp: '2026-12-01T09:00:00Z', type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: '10MB tail reply!' }] } })}\n`, 'utf8'),
+    ]);
+    assert.ok(valid10MbBuf.length > 8 * 1024 * 1024 && valid10MbBuf.length < 32 * 1024 * 1024);
+    writeZstRollout(
+      limitSessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T02-05-00-${sid10MbValid}.jsonl.zst`,
+      valid10MbBuf,
+    );
+
+    const sidJsonlBomb = '019b0000-2222-7000-8000-000000000017';
+    const jsonlBombRow = `${JSON.stringify({ timestamp: '2026-12-01T02:10:00Z', type: 'response_item', payload: { type: 'function_call_output', call_id: 'jb', output: 'B'.repeat(8000) } })}\n`;
+    const jsonlBombBuf = Buffer.concat([
+      Buffer.from(`${JSON.stringify({ timestamp: '2026-12-01T02:10:00Z', type: 'session_meta', payload: { id: sidJsonlBomb, cwd: repo } })}\n`, 'utf8'),
+      Buffer.from(jsonlBombRow.repeat(4300), 'utf8'),
+    ]);
+    assert.ok(jsonlBombBuf.length > 32 * 1024 * 1024);
+    const jsonlBombInfo = writeZstRollout(
+      limitSessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T02-10-00-${sidJsonlBomb}.jsonl.zst`,
+      jsonlBombBuf,
+    );
+    assert.equal(readRolloutFileDetailSafe(jsonlBombInfo.filePath, limitSessionsRoot), null);
+    assert.equal(await extSessionsMod.readRolloutFileDetailSafeAsync(jsonlBombInfo.filePath, limitSessionsRoot), null);
+    const over32DetailAsync = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidJsonlBomb,
+      repoRoot: repo,
+      sessionsDir: limitSessionsRoot,
+    });
+    assert.equal(over32DetailAsync.ok, false);
+    assert.equal(over32DetailAsync.statusCode, 404);
+
+    const valid10MbList = await extSessionsMod.discoverExternalCodexSessionsAsync({
+      repoRoot: repo,
+      sessionsDir: limitSessionsRoot,
+      forceRefresh: true,
+    });
+    assert.ok(valid10MbList.sessions.some((s) => s.sessionId === sid10MbValid));
+    const valid10MbDetail = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sid10MbValid,
+      repoRoot: repo,
+      sessionsDir: limitSessionsRoot,
+    });
+    assert.equal(valid10MbDetail.ok, true);
+    assert.equal(valid10MbDetail.session.truncated, true);
+    assert.equal(valid10MbDetail.session.fileSize, valid10MbBuf.length);
+    assert.equal(valid10MbDetail.items[0].text, '10MB head prompt');
+    assert.equal(valid10MbDetail.items.at(-1).text, '10MB tail reply!');
+
+    // Corrupt matrix: 0-byte .zst, invalid magic, truncated stream
+    const sidEmptyZst = '019b0000-2222-7000-8000-000000000013';
+    const sidBadMagic = '019b0000-2222-7000-8000-000000000014';
+    const sidTruncStream = '019b0000-2222-7000-8000-000000000015';
+    const dayDir = join(sessionsRoot, '2026', '12', '01');
+    writeFileSync(join(dayDir, `rollout-2026-12-01T03-00-00-${sidEmptyZst}.jsonl.zst`), Buffer.alloc(0));
+    writeFileSync(join(dayDir, `rollout-2026-12-01T03-01-00-${sidBadMagic}.jsonl.zst`), Buffer.from('NOT-ZSTD-MAGIC-CORRUPT-DATA'));
+    const validForTrunc = zlib.zstdCompressSync(
+      Buffer.from(`${JSON.stringify({ timestamp: '2026-12-01T03:02:00Z', type: 'session_meta', payload: { id: sidTruncStream, cwd: repo } })}\n${'{"x":1}\n'.repeat(200)}`, 'utf8'),
+    );
+    writeFileSync(
+      join(dayDir, `rollout-2026-12-01T03-02-00-${sidTruncStream}.jsonl.zst`),
+      validForTrunc.subarray(0, Math.max(8, validForTrunc.length - 8)),
+    );
+
+    // Also include a healthy plain .jsonl file alongside corrupt files
+    const sidHealthyPlain = '019b0000-2222-7000-8000-000000000016';
+    writeRollout(sessionsRoot, join('2026', '12', '01'), `rollout-2026-12-01T04-00-00-${sidHealthyPlain}.jsonl`, [
+      { timestamp: '2026-12-01T04:00:00Z', type: 'session_meta', payload: { id: sidHealthyPlain, cwd: repo } },
+      { timestamp: '2026-12-01T04:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Healthy plain session survives' }] } },
+    ]);
+
+    resetExternalCodexSessionsCache();
+    const afterCorruptSync = discoverExternalCodexSessions({ repoRoot: repo, sessionsDir: sessionsRoot, forceRefresh: true });
+    assert.deepEqual(
+      afterCorruptSync.sessions.map((s) => s.sessionId),
+      [sidLargeZst, sidHealthyPlain],
+      'Corrupt/bomb .zst must be skipped silently without blocking healthy sessions (sync)',
+    );
+    const metaCountSync = getExternalCodexSessionCacheStats().fileMetaSize;
+
+    resetExternalCodexSessionsCache();
+    const afterCorruptAsync = await extSessionsMod.discoverExternalCodexSessionsAsync({
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+      forceRefresh: true,
+    });
+    assert.deepEqual(
+      afterCorruptAsync.sessions.map((s) => s.sessionId),
+      [sidLargeZst, sidHealthyPlain],
+      'Corrupt/bomb .zst must be skipped silently without blocking healthy sessions (async)',
+    );
+    const metaCountAsync = getExternalCodexSessionCacheStats().fileMetaSize;
+    assert.equal(metaCountSync, 2, 'Corrupt/bomb files must NOT pollute fileMetaCache (sync)');
+    assert.equal(metaCountAsync, 2, 'Corrupt/bomb files must NOT pollute fileMetaCache (async)');
+
+    // 7. Simulated older Node runtime (missing zstd APIs): graceful skip of .jsonl.zst, plain .jsonl still works
+    assert.equal(extSessionsMod.isZstdSyncSupported({}), false);
+    assert.equal(extSessionsMod.isZstdStreamSupported({}), false);
+    assert.equal(extSessionsMod.isZstdSyncSupported(zlib), true);
+    assert.equal(extSessionsMod.isZstdStreamSupported(zlib), true);
+
+    resetExternalCodexSessionsCache();
+    const fakeNoZstd = {};
+    const legacySyncList = discoverExternalCodexSessions({
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+      forceRefresh: true,
+      zlibImpl: fakeNoZstd,
+    });
+    assert.deepEqual(legacySyncList.sessions.map((s) => s.sessionId), [sidHealthyPlain]);
+
+    const legacyAsyncList = await extSessionsMod.discoverExternalCodexSessionsAsync({
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+      forceRefresh: true,
+      zlibImpl: fakeNoZstd,
+    });
+    assert.deepEqual(legacyAsyncList.sessions.map((s) => s.sessionId), [sidHealthyPlain]);
+
+    const legacyDetailZst = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidLargeZst,
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+      zlibImpl: fakeNoZstd,
+    });
+    assert.equal(legacyDetailZst.ok, false);
+    assert.equal(legacyDetailZst.statusCode, 404);
+
+    const legacyDetailPlain = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidHealthyPlain,
+      repoRoot: repo,
+      sessionsDir: sessionsRoot,
+      zlibImpl: fakeNoZstd,
+    });
+    assert.equal(legacyDetailPlain.ok, true);
+    assert.equal(legacyDetailPlain.items[0].text, 'Healthy plain session survives');
+  } finally {
+    removeTestTempDir(root);
+  }
+});
+
+test('Issue #44 [8/9]: object-shaped payload.source normalization matrix, async chunked non-blocking scan + dirScanInFlight coalescing & Sidecar E2E', async () => {
+  resetExternalCodexSessionsCache();
+  assert.equal(typeof extSessionsMod.normalizeSessionSource, 'function');
+  const norm = extSessionsMod.normalizeSessionSource;
+
+  // 8. Pure normalization matrix
+  assert.equal(norm('cli', undefined), 'cli');
+  assert.equal(norm('', 'subagent'), 'subagent');
+  assert.equal(norm({ subagent: 'review' }, undefined), 'subagent:review');
+  assert.equal(
+    norm({ subagent: { thread_spawn: { parent_thread_id: '019a0000-0000-7000-8000-000000000001', depth: 1 } } }, undefined),
+    'subagent:thread_spawn',
+  );
+  assert.equal(norm({ custom: { a: 1, b: 2 } }, undefined), 'custom');
+  assert.equal(norm({ custom: { nested: 'val' } }, undefined), 'custom');
+  assert.equal(norm({ custom: 123 }, undefined), 'custom');
+  assert.equal(norm(JSON.parse('{"__proto__":{"evil":1},"constructor":"bad","exec":"run"}'), undefined), 'exec:run');
+  assert.equal(norm(JSON.parse('{"__proto__":{"evil":1},"constructor":"bad","exec":{}}'), undefined), 'exec');
+  assert.equal(norm(JSON.parse('{"__proto__":{"evil":1},"constructor":"bad","prototype":{}}'), undefined), '');
+  assert.equal(norm(['not', 'plain'], undefined), '');
+  assert.equal(norm(42, undefined), '');
+  assert.equal(norm(null, undefined), '');
+  assert.equal(norm('alpha\u00b7beta', undefined).includes('\u00b7'), false);
+  assert.ok(norm('x'.repeat(100), undefined).length <= 64);
+  assert.ok(norm({ ['k'.repeat(50)]: 'v'.repeat(50) }, undefined).length <= 64);
+  assert.equal(norm({ any: 1 }, undefined).includes('[object Object]'), false);
+
+  const tempRoot = makeTestTempDir('pt-ext-async-e2e-');
+  try {
+    const geminiDir = join(tempRoot, 'gemini');
+    const appDataDir = join(tempRoot, 'appdata');
+    const stateDir = join(appDataDir, 'apt');
+    const codexHome = join(tempRoot, 'codex-home');
+    const sessionsRoot = join(codexHome, 'sessions');
+    const repoA = join(tempRoot, 'repo-a');
+    mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+    mkdirSync(join(appDataDir, 'brain', 'coord-a'), { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(join(repoA, '.git'), { recursive: true });
+
+    // Seed 72 mixed .jsonl and .jsonl.zst files across multiple day dirs to test chunked yielding & coalescing
+    const objSrcSid = '019b0000-3333-7000-8000-000000000099';
+    for (let i = 0; i < 71; i += 1) {
+      const sid = `019b0000-3333-7000-8000-${String(i + 1).padStart(12, '0')}`;
+      const day = String((i % 28) + 1).padStart(2, '0');
+      const lines = [
+        { timestamp: `2026-12-01T00:00:${String(i % 60).padStart(2, '0')}Z`, type: 'session_meta', payload: { id: sid, cwd: repoA, source: i % 2 === 0 ? { subagent: 'review' } : 'cli' } },
+        { timestamp: `2026-12-01T00:01:${String(i % 60).padStart(2, '0')}Z`, type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `Batch session #${i}` }] } },
+      ];
+      if (i % 3 === 0) {
+        writeZstRollout(sessionsRoot, join('2026', '12', day), `rollout-2026-12-${day}T00-00-00-${sid}.jsonl.zst`, lines);
+      } else {
+        writeRollout(sessionsRoot, join('2026', '12', day), `rollout-2026-12-${day}T00-00-00-${sid}.jsonl`, lines);
+      }
+    }
+    writeZstRollout(sessionsRoot, join('2026', '12', '28'), `rollout-2026-12-28T23-59-59-${objSrcSid}.jsonl.zst`, [
+      {
+        timestamp: '2026-12-28T23:59:58Z',
+        type: 'session_meta',
+        payload: {
+          id: objSrcSid,
+          cwd: repoA,
+          source: { subagent: { thread_spawn: { parent_thread_id: '019b0000-0000-7000-8000-000000000001', depth: 1 } } },
+          git: { branch: 'feat/obj-source' },
+        },
+      },
+      { timestamp: '2026-12-28T23:59:59Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Nested object source zst session' }] } },
+    ]);
+
+    // 9A. Non-blocking event loop probe + dirScanInFlight coalescing + shallow copy isolation
+    resetExternalCodexSessionsCache();
+    let probeTicks = 0;
+    let scanning = true;
+    const tickLoop = () => {
+      if (!scanning) return;
+      probeTicks += 1;
+      setImmediate(tickLoop);
+    };
+    setImmediate(tickLoop);
+
+    const walkBefore = getExternalCodexSessionCacheStats().walkCount;
+    const p1 = extSessionsMod.discoverExternalCodexSessionsAsync({
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      forceRefresh: false,
+    });
+    const p2 = extSessionsMod.discoverExternalCodexSessionsAsync({
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+      forceRefresh: false,
+    });
+    const [r1, r2] = await Promise.all([p1, p2]);
+    scanning = false;
+
+    assert.equal(r1.ok, true);
+    assert.equal(r2.ok, true);
+    assert.equal(r1.sessions.length, 72);
+    assert.equal(r2.sessions.length, 72);
+    assert.equal(
+      getExternalCodexSessionCacheStats().walkCount,
+      walkBefore + 1,
+      'Concurrent discoverExternalCodexSessionsAsync with same scopeSig must coalesce via dirScanInFlight',
+    );
+    assert.ok(probeTicks >= 2, `Async chunked scan must yield event loop repeatedly (got ${probeTicks} ticks)`);
+
+    // Shallow copy isolation check
+    r1.sessions[0].title = 'MUTATED-BY-CALLER';
+    assert.notEqual(r2.sessions[0].title, 'MUTATED-BY-CALLER', 'Coalesced response must return shallow copies');
+
+    const objSess = r2.sessions.find((s) => s.sessionId === objSrcSid);
+    assert.equal(objSess?.source, 'subagent:thread_spawn');
+    assert.equal(objSess?.source.includes('[object Object]'), false);
+
+    // 9B. Sidecar routes E2E with async store handlers (.jsonl.zst + object source)
+    const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const seedDb = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-a',
+              conversationId: 'coord-a',
+              key: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+            },
+          },
+          threads: {},
+        },
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
+
+    assert.equal(typeof storeMod.listExternalCodexSessionsAsync, 'function');
+    assert.equal(typeof storeMod.getExternalCodexSessionDetailAsync, 'function');
+    assert.equal(typeof storeMod.archiveExternalCodexSessionsAsync, 'function');
+    assert.equal(typeof storeMod.unarchiveExternalCodexSessionsAsync, 'function');
+
+    const sdkStub = join(tempRoot, 'sdk-stub.mjs');
+    writeFileSync(
+      sdkStub,
+      `export class Response { constructor(body, init) { this.body = body; this.init = init; } }
+export class SidecarApp {
+  constructor() { this.routes = []; globalThis.__PT_ROUTES = this.routes; }
+  page() {}
+  api(path, handler, method) { this.routes.push({ path, handler, method }); }
+  run() {}
+  start() {}
+}
+`,
+      'utf8',
+    );
+    const loader = join(tempRoot, 'loader.mjs');
+    writeFileSync(
+      loader,
+      `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'sidecar_sdk') return { url: pathToFileURL(${JSON.stringify(sdkStub)}).href, shortCircuit: true };
+  return nextResolve(specifier, ctx);
+}
+`,
+      'utf8',
+    );
+    const driver = join(tempRoot, 'driver.mjs');
+    writeFileSync(
+      driver,
+      `import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loader)}).href);
+await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
+const routes = globalThis.__PT_ROUTES || [];
+const listRoute = routes.find((r) => r.path === '/api/external_codex_sessions' && r.method === 'GET');
+const detailRoute = routes.find((r) => r.path === '/api/external_codex_session_detail' && r.method === 'GET');
+const scopeA = { workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a' };
+
+const listRes = await listRoute.handler({ ...scopeA, refresh: '1', limit: '5' });
+const detailRes = await detailRoute.handler({ ...scopeA, sessionId: ${JSON.stringify(objSrcSid)} });
+const detailStampRes = await detailRoute.handler({ ...scopeA, sessionId: ${JSON.stringify(objSrcSid)}, stamp: detailRes.stamp });
+
+process.stdout.write(JSON.stringify({ listRes, detailRes, detailStampRes }));
+process.exit(0);
+`,
+      'utf8',
+    );
+
+    const out = execFileSync(process.execPath, [driver], {
+      cwd: tempRoot,
+      env: buildTestChildEnv({
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        CODEX_HOME: codexHome,
+        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+      }),
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.listRes.ok, true);
+    assert.equal(parsed.listRes.activeCount, 72);
+    assert.equal(parsed.listRes.sessions[0].sessionId, objSrcSid);
+    assert.equal(parsed.listRes.sessions[0].source, 'subagent:thread_spawn');
+    assert.equal(parsed.detailRes.ok, true);
+    assert.equal(parsed.detailRes.session.source, 'subagent:thread_spawn');
+    assert.equal(parsed.detailRes.items[0].text, 'Nested object source zst session');
+    assert.equal(parsed.detailStampRes.ok, true);
+    assert.equal(parsed.detailStampRes.unchanged, true);
+  } finally {
+    removeTestTempDir(tempRoot);
   }
 });

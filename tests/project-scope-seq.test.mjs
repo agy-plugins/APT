@@ -195,7 +195,7 @@ function extractFunctionSource(source, fnName) {
   throw new Error(`Could not find closing brace for ${fnName}`);
 }
 
-test('Plan A: per-project independent continuous projectSeq/localId keeps global thr-xxx primary key intact and survives concurrent saveRegistry merges', async (t) => {
+test('Plan A: per-project independent continuous projectSeq/localId keeps global thr-xxx primary key intact across concurrent SQLite writes', async (t) => {
   const { tempRoot } = createTempEnv(t, 'pt-seq-plan-a-');
   await startMockLs(t);
 
@@ -223,9 +223,6 @@ test('Plan A: per-project independent continuous projectSeq/localId keeps global
     createWorktree: false,
     model: 'pro',
   });
-
-  // Capture a stale snapshot before Project B and Project A #3 are created
-  const staleSnapshot = loadRegistry();
 
   // Dispatch 3 threads in Project B -> must start from #1 independently
   const b1 = await dispatchThread({
@@ -309,12 +306,10 @@ test('Plan A: per-project independent continuous projectSeq/localId keeps global
   assert.equal(a4.projectSeq, 4);
   assert.equal(a4.localId, 'thr-004');
 
-  // Stale concurrent saveRegistry() must preserve max projectSeqs and existing thread projectSeq/localId
-  delete staleSnapshot.threads[a1.threadId].projectSeq;
-  delete staleSnapshot.threads[a1.threadId].localId;
-  saveRegistry(staleSnapshot);
+  // SQLite syncThreads() preserves max projectSeqs and existing thread projectSeq/localId
+  await syncThreads({ workspacePath: repoA, coordinatorId: 'coord-a' });
 
-  const afterMerge = loadRegistry();
+  const afterMerge = loadRegistry({ bypassCache: true });
   assert.equal(afterMerge.projectSeqs[keyA], 4);
   assert.equal(afterMerge.projectSeqs[keyB], 3);
   assert.equal(afterMerge.threads[a1.threadId].projectSeq, 1);
@@ -1672,8 +1667,8 @@ test('Bug #11: URI-safe normalizeKey/uriToPath, deleted worktree fallback, unrel
   const mainSource = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
   const hookSource = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
   const appSource = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
-  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
-  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*22\s*;/);
+  assert.match(appSource, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*22\s*;/);
   assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
   assert.match(mainSource, /\/api\/thread_messages[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);
   assert.match(mainSource, /handleThreadSend[\s\S]*?workspaceKey:\s*data\.workspaceKey \|\| ''/);

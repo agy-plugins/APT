@@ -8,6 +8,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { exportDatabaseToLegacyJson } from '../lib/sqlite-migration.mjs';
 
 import {
   buildModelConfigLookup,
@@ -38,6 +39,7 @@ import {
   canonicalizeModelForSettings,
   dispatchThread,
   getEffectiveSettings,
+  getStorePerfCounters,
   getThreadDetail,
   getThreadMessages,
   loadRegistry,
@@ -734,11 +736,12 @@ test('Issue #21 P1 + P2: placeholder enums never misdisplay as Gemini Pro, and U
   assert.equal(persistedAfterSync.threads['thr-ph-dirty'].modelDisplayName, 'GPT-5.3 Codex - High');
   assert.equal(persistedAfterSync.threads['thr-ph-dots'].modelDisplayName, '');
 
-  // Second getThreadDetail/syncThreads pass after healing must NOT keep dirty=true or rewrite registry.json
+  // Second getThreadDetail/syncThreads pass after healing must NOT keep dirty=true or issue extra DB writes
   const regPathAfterSync = join(getStateDir(), 'registry.json');
-  const mtimeAfterFirstHeal = statSync(regPathAfterSync).mtimeMs;
+  assert.equal(existsSync(regPathAfterSync), false);
+  const dbWritesAfterFirstHeal = getStorePerfCounters().dbWriteTxns;
   await getThreadDetail({ threadId: 'thr-ph-dots', workspaceKey: '__test_ph__', requireScope: true });
-  assert.equal(statSync(regPathAfterSync).mtimeMs, mtimeAfterFirstHeal);
+  assert.equal(getStorePerfCounters().dbWriteTxns, dbWritesAfterFirstHeal);
 
   // Inspecting archived dirty threads via getThreadDetail / getThreadMessages also heals disk to ''
   await getThreadDetail({ threadId: 'thr-ph-arch-dirty', workspaceKey: '__test_ph__', requireScope: true });
@@ -781,8 +784,8 @@ test('Issue #21 P1 + P2: placeholder enums never misdisplay as Gemini Pro, and U
   assert.equal(persistedAfterMsgs.threads['thr-ph-arch-dots'].modelDisplayName, '');
   assert.equal(persistedAfterMsgs.threads['thr-msg-active-dots'].modelDisplayName, '');
   assert.equal(persistedAfterMsgs.threads['thr-msg-arch-dots'].modelDisplayName, '');
-  const rawRegistryAfterMsgs = readFileSync(regPathAfterSync, 'utf8');
-  assert.equal(rawRegistryAfterMsgs.includes('\u00b7'), false);
+  const exportedAfterMsgs = exportDatabaseToLegacyJson(getStateDir());
+  assert.equal(JSON.stringify(exportedAfterMsgs.registry).includes('\u00b7'), false);
 });
 
 test('Issue #21 P1: hasKnownModelConflict and offline resolveInheritedCoordinatorModel preserve third-party models instead of dropping to pro', async (t) => {

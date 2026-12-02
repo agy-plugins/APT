@@ -16,8 +16,10 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as zlib from 'node:zlib';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import { closeStoreDb, DB_FILENAME, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 import {
   archiveExternalCodexSessionsInStore,
@@ -28,6 +30,8 @@ import {
   readExternalCodexArchives,
   unarchiveExternalCodexSessionsInStore,
 } from '../lib/engines/codex-external-archives.mjs';
+import * as extSessionsMod from '../lib/engines/codex-external-sessions.mjs';
+import * as storeMod from '../lib/store.mjs';
 import {
   getExternalCodexSessionCacheStats,
   loadExternalCodexSessionDetail,
@@ -49,6 +53,15 @@ function writeRollout(sessionsRoot, relDateDir, filename, lines) {
   const filePath = join(dir, filename);
   const body = `${lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n')}\n`;
   writeFileSync(filePath, body, 'utf8');
+  return filePath;
+}
+
+function writeZstRollout(sessionsRoot, relDateDir, filename, lines) {
+  const dir = join(sessionsRoot, relDateDir);
+  mkdirSync(dir, { recursive: true });
+  const filePath = join(dir, filename);
+  const body = Buffer.from(`${lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n')}\n`, 'utf8');
+  writeFileSync(filePath, zlib.zstdCompressSync(body));
   return filePath;
 }
 
@@ -119,7 +132,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   }
 
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'main.mjs must never use execFileSync');
-  assert.match(mainSrc, /const SERVER_API_REVISION = 21;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 22;/);
   assert.match(mainSrc, /'external_codex_archive'/);
   assert.match(
     mainSrc,
@@ -131,7 +144,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   );
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_archive_get/);
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_unarchive_get/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 21;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 22;/);
 
   for (const [label, src] of [
     ['codex-external-archives.mjs', archivesSrc],
@@ -217,7 +230,7 @@ test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, ide
     assert.deepEqual(firstWrite.newlyArchivedIds, [sid1]);
     assert.deepEqual(firstWrite.alreadyArchivedIds, []);
     assert.equal(firstWrite.archivedCount, 1);
-    assert.equal(existsSync(join(stateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME)), true);
+    assert.equal(existsSync(join(stateDir, DB_FILENAME)), true);
 
     // Idempotent repeat archive preserves original archivedAt and adds batch sid2 cleanly
     const secondWrite = archiveExternalCodexSessionsInStore({
@@ -268,39 +281,75 @@ test('Issue #36 APT soft-archive store: atomic persistence, scope isolation, ide
     assert.equal(unarchRepeat.archivedCount, 0);
     assert.equal(listArchivedExternalCodexSessions(scopeB, { stateDir }).size, 1);
 
-    // Corrupt JSON tolerance
-    const storeFile = join(stateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME);
-    writeFileSync(storeFile, '{corrupted_json_truncated', 'utf8');
-    const recoveredDoc = readExternalCodexArchives({ stateDir });
+    // Corrupt legacy JSON tolerance during SQLite migration
+    const corruptStateDir = join(root, 'corrupt-state');
+    mkdirSync(corruptStateDir, { recursive: true });
+    writeFileSync(
+      join(corruptStateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME),
+      '{corrupted_json_truncated',
+      'utf8',
+    );
+    const recoveredDoc = readExternalCodexArchives({ stateDir: corruptStateDir });
     assert.deepEqual(Object.keys(recoveredDoc.scopes), []);
     const healWrite = archiveExternalCodexSessionsInStore({
       scopeKey: scopeA,
-      stateDir,
+      stateDir: corruptStateDir,
       entries: [{ sessionId: sid1, cwd: scopeA }],
     });
     assert.equal(healWrite.archivedCount, 1);
 
-    // Symlink escape guard on external-codex-archives.json
+    // Symlink escape guard on external-codex-archives.json (legacy) & apt.db
     const outsideTarget = join(root, 'outside-target.json');
     writeFileSync(outsideTarget, '{"version":1,"scopes":{}}\n', 'utf8');
-    unlinkSync(storeFile);
-    let linked = false;
+    const symStateDir = join(root, 'sym-state');
+    mkdirSync(symStateDir, { recursive: true });
+    const symLegacyFile = join(symStateDir, EXTERNAL_CODEX_ARCHIVES_FILENAME);
+    let linkedLegacy = false;
     try {
-      symlinkSync(outsideTarget, storeFile, 'file');
-      linked = true;
+      symlinkSync(outsideTarget, symLegacyFile, 'file');
+      linkedLegacy = true;
     } catch {
       // Ignore if environment forbids file symlinks without elevated privilege
     }
-    if (linked) {
-      assert.throws(() => readExternalCodexArchives({ stateDir }), /Unsafe external Codex archive store/);
+    if (linkedLegacy) {
+      assert.throws(
+        () => readExternalCodexArchives({ stateDir: symStateDir }),
+        /Unsafe (?:external Codex archive|APT)/,
+      );
       assert.throws(
         () =>
           archiveExternalCodexSessionsInStore({
             scopeKey: scopeA,
-            stateDir,
+            stateDir: symStateDir,
             entries: [{ sessionId: sid2, cwd: scopeA }],
           }),
-        /Unsafe external Codex archive store/,
+        /Unsafe (?:external Codex archive|APT)/,
+      );
+    }
+
+    const symDbStateDir = join(root, 'sym-db-state');
+    mkdirSync(symDbStateDir, { recursive: true });
+    const symDbFile = join(symDbStateDir, DB_FILENAME);
+    let linkedDb = false;
+    try {
+      symlinkSync(outsideTarget, symDbFile, 'file');
+      linkedDb = true;
+    } catch {
+      // Ignore if environment forbids file symlinks without elevated privilege
+    }
+    if (linkedDb) {
+      assert.throws(
+        () => readExternalCodexArchives({ stateDir: symDbStateDir }),
+        /Unsafe (?:external Codex archive|APT)/,
+      );
+      assert.throws(
+        () =>
+          archiveExternalCodexSessionsInStore({
+            scopeKey: scopeA,
+            stateDir: symDbStateDir,
+            entries: [{ sessionId: sid2, cwd: scopeA }],
+          }),
+        /Unsafe (?:external Codex archive|APT)/,
       );
     }
   } finally {
@@ -530,50 +579,55 @@ test('Issue #36 Sidecar rev 19 routes & store E2E: archive/unarchive, view filte
 
     const normRepoA = normalizePathForProjectMatch(repoA).norm;
     const normRepoB = normalizePathForProjectMatch(repoB).norm;
-    writeFileSync(
-      join(stateDir, 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [normRepoA]: {
-            coordinatorId: 'coord-a',
-            conversationId: 'coord-a',
-            key: normRepoA,
-            projectId: 'proj-a',
-            workspacePath: repoA,
-            repoRoot: repoA,
-            scopeKey: normRepoA,
-            retiredCoordinatorIds: ['coord-retired-a'],
+    const seedDb = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-a',
+              conversationId: 'coord-a',
+              key: normRepoA,
+              projectId: 'proj-a',
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+              retiredCoordinatorIds: ['coord-retired-a'],
+            },
+            [normRepoB]: {
+              coordinatorId: 'coord-b',
+              conversationId: 'coord-b',
+              key: normRepoB,
+              projectId: 'proj-b',
+              workspacePath: repoB,
+              repoRoot: repoB,
+              scopeKey: normRepoB,
+            },
           },
-          [normRepoB]: {
-            coordinatorId: 'coord-b',
-            conversationId: 'coord-b',
-            key: normRepoB,
-            projectId: 'proj-b',
-            workspacePath: repoB,
-            repoRoot: repoB,
-            scopeKey: normRepoB,
+          threads: {
+            'pt-managed-codex': {
+              threadId: 'pt-managed-codex',
+              localId: 'thr-001',
+              projectSeq: 1,
+              scopeKey: normRepoA,
+              workspaceKey: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              coordinatorId: 'coord-a',
+              title: 'Managed thread',
+              engine: 'codex',
+              archived: false,
+              codex: { sessionId: managedSid },
+              createdAt: '2026-11-29T01:00:00Z',
+            },
           },
         },
-        threads: {
-          'pt-managed-codex': {
-            threadId: 'pt-managed-codex',
-            localId: 'thr-001',
-            projectSeq: 1,
-            scopeKey: normRepoA,
-            workspaceKey: normRepoA,
-            workspacePath: repoA,
-            repoRoot: repoA,
-            coordinatorId: 'coord-a',
-            title: 'Managed thread',
-            engine: 'codex',
-            archived: false,
-            codex: { sessionId: managedSid },
-            createdAt: '2026-11-29T01:00:00Z',
-          },
-        },
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
 
     const beforeCodexDigest = snapshotTreeDigests(codexHome);
 
@@ -726,10 +780,10 @@ process.exit(0);
     });
     const parsed = JSON.parse(out);
 
-    // 1. POST-only method checks & rev 21 capabilities
+    // 1. POST-only method checks & rev 22 capabilities
     assert.deepEqual(parsed.archMethods, ['POST']);
     assert.deepEqual(parsed.unarchMethods, ['POST']);
-    assert.equal(parsed.initList.serverInfo.apiRevision, 21);
+    assert.equal(parsed.initList.serverInfo.apiRevision, 22);
     assert.ok(parsed.initList.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(parsed.initList.activeCount, 3);
     assert.equal(parsed.initList.archivedCount, 0);
@@ -739,7 +793,7 @@ process.exit(0);
     assert.equal(parsed.archOne.action, 'external_codex_archive');
     assert.deepEqual(parsed.archOne.archivedIds, [extA1]);
     assert.equal(parsed.archOne.archivedCount, 1);
-    assert.equal(parsed.archOne.serverInfo.apiRevision, 21);
+    assert.equal(parsed.archOne.serverInfo.apiRevision, 22);
 
     assert.equal(parsed.archOneRepeat.ok, true);
     assert.equal(parsed.archOneRepeat.action, 'external_codex_archive');
@@ -967,31 +1021,36 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
 
     const normRepoA = normalizePathForProjectMatch(repoA).norm;
     const normRepoB = normalizePathForProjectMatch(repoB).norm;
-    writeFileSync(
-      join(stateDir, 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [normRepoA]: {
-            coordinatorId: 'coord-wt-a',
-            conversationId: 'coord-wt-a',
-            key: normRepoA,
-            workspacePath: repoA,
-            repoRoot: repoA,
-            scopeKey: normRepoA,
+    const seedDbWt = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDbWt,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-wt-a',
+              conversationId: 'coord-wt-a',
+              key: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+            },
+            [normRepoB]: {
+              coordinatorId: 'coord-wt-b',
+              conversationId: 'coord-wt-b',
+              key: normRepoB,
+              workspacePath: repoB,
+              repoRoot: repoB,
+              scopeKey: normRepoB,
+            },
           },
-          [normRepoB]: {
-            coordinatorId: 'coord-wt-b',
-            conversationId: 'coord-wt-b',
-            key: normRepoB,
-            workspacePath: repoB,
-            repoRoot: repoB,
-            scopeKey: normRepoB,
-          },
+          threads: {},
         },
-        threads: {},
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
 
     process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
     process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
@@ -1125,6 +1184,248 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
     assert.equal(denyForeignMissing.ok, false);
     assert.equal(denyForeignMissing.statusCode, 404);
     assert.equal(denyForeignMissing.errorCode, 'session_not_found');
+  } finally {
+    delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    delete process.env.CODEX_HOME;
+    removeTestTempDir(tempRoot);
+  }
+});
+
+test('Issue #44 [4/9]: in-place .jsonl -> .jsonl.zst index self-healing, coexisting .jsonl/.jsonl.zst dedup preferring plain .jsonl, and Sidecar async archive/unarchive E2E', async () => {
+  resetExternalCodexSessionsCache();
+  assert.equal(typeof extSessionsMod.loadExternalCodexSessionDetailAsync, 'function');
+  assert.equal(typeof storeMod.archiveExternalCodexSessionsAsync, 'function');
+  assert.equal(typeof storeMod.unarchiveExternalCodexSessionsAsync, 'function');
+  assert.equal(typeof storeMod.listExternalCodexSessionsAsync, 'function');
+  assert.equal(typeof storeMod.getExternalCodexSessionDetailAsync, 'function');
+
+  const tempRoot = makeTestTempDir('pt-ext-zst-arch-');
+  try {
+    const geminiDir = join(tempRoot, 'gemini');
+    const appDataDir = join(tempRoot, 'appdata');
+    const stateDir = join(appDataDir, 'apt');
+    const codexHome = join(tempRoot, 'codex-home');
+    const sessionsRoot = join(codexHome, 'sessions');
+    const repoA = join(tempRoot, 'repo-a');
+    mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+    mkdirSync(join(appDataDir, 'brain', 'coord-a'), { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(sessionsRoot, { recursive: true });
+    mkdirSync(join(repoA, '.git'), { recursive: true });
+
+    writeFileSync(join(codexHome, 'auth.json'), '{"OPENAI_API_KEY":"sk-trap-do-not-read"}', 'utf8');
+    writeFileSync(join(codexHome, 'state_5.sqlite'), 'SQLITE-SENTINEL-DO-NOT-MODIFY', 'utf8');
+
+    const sidInPlace = '019b0000-5555-7000-8000-000000000501';
+    const sidCoexist = '019b0000-5555-7000-8000-000000000502';
+
+    const inPlaceLines = [
+      { timestamp: '2026-12-01T10:00:00Z', type: 'session_meta', payload: { id: sidInPlace, cwd: repoA, source: { subagent: 'review' }, git: { branch: 'feat/zst-inplace' } } },
+      { timestamp: '2026-12-01T10:00:02Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'In-place compressed session' }] } },
+    ];
+    const inPlacePlainFile = writeRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T10-00-00-${sidInPlace}.jsonl`,
+      inPlaceLines,
+    );
+
+    // Coexisting .jsonl and .jsonl.zst with identical timestamps -> plain .jsonl MUST win
+    const sameTs = new Date('2026-12-01T12:00:00Z');
+    const coexistPlain = writeRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T12-00-00-${sidCoexist}.jsonl`,
+      [
+        { timestamp: '2026-12-01T12:00:00Z', type: 'session_meta', payload: { id: sidCoexist, cwd: repoA } },
+        { timestamp: '2026-12-01T12:00:05Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Coexist plain wins' }] } },
+      ],
+    );
+    const coexistZst = writeZstRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T12-00-00-${sidCoexist}.jsonl.zst`,
+      [
+        { timestamp: '2026-12-01T12:00:00Z', type: 'session_meta', payload: { id: sidCoexist, cwd: repoA } },
+        { timestamp: '2026-12-01T12:00:05Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Coexist zst loses on tie' }] } },
+      ],
+    );
+    utimesSync(coexistPlain, sameTs, sameTs);
+    utimesSync(coexistZst, sameTs, sameTs);
+
+    const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const seedDb = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-a',
+              conversationId: 'coord-a',
+              key: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+            },
+          },
+          threads: {},
+        },
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
+
+    process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+    process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+    process.env.CODEX_HOME = codexHome;
+
+    // 1. Warm index with plain .jsonl and verify coexisting deduplication prefers plain .jsonl
+    const list1 = await storeMod.listExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      refresh: true,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(list1.ok, true);
+    assert.deepEqual(list1.sessions.map((s) => s.sessionId), [sidCoexist, sidInPlace]);
+    const coexistDetail = await storeMod.getExternalCodexSessionDetailAsync({
+      sessionId: sidCoexist,
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(coexistDetail.ok, true);
+    assert.equal(coexistDetail.items[0].text, 'Coexist plain wins');
+
+    // Load sidInPlace once to populate sessionFileIndex pointing to .jsonl, then archive it
+    const warmInPlace = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidInPlace,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+    });
+    assert.equal(warmInPlace.ok, true);
+    const archRes = await storeMod.archiveExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      sessionId: sidInPlace,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(archRes.ok, true);
+    assert.equal(archRes.archivedCount, 1);
+
+    // 2. Simulate Codex in-place compression: create .jsonl.zst and remove .jsonl WITHOUT resetting cache!
+    const walkBeforeHeal = getExternalCodexSessionCacheStats().walkCount;
+    const inPlaceZstFile = `${inPlacePlainFile}.zst`;
+    writeFileSync(
+      inPlaceZstFile,
+      zlib.zstdCompressSync(Buffer.from(`${inPlaceLines.map((l) => JSON.stringify(l)).join('\n')}\n`, 'utf8')),
+    );
+    unlinkSync(inPlacePlainFile);
+
+    const healedDetail = await storeMod.getExternalCodexSessionDetailAsync({
+      sessionId: sidInPlace,
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(healedDetail.ok, true);
+    assert.equal(healedDetail.indexHit, true, 'lookupIndexedSessionEntry MUST self-heal to .jsonl.zst without walk');
+    assert.equal(healedDetail.archived, true, 'Soft-archive status must survive in-place compression');
+    assert.equal(healedDetail.session.source, 'subagent:review');
+    assert.equal(healedDetail.items[0].text, 'In-place compressed session');
+    assert.equal(
+      getExternalCodexSessionCacheStats().walkCount,
+      walkBeforeHeal,
+      'In-place .jsonl -> .jsonl.zst self-healing must be O(1) with zero directory walks',
+    );
+
+    // 3. Unarchive compressed session cleanly and verify ~/.codex untouched via Sidecar E2E
+    const beforeCodexDigest = snapshotTreeDigests(codexHome);
+    const sdkStub = join(tempRoot, 'sdk-stub.mjs');
+    writeFileSync(
+      sdkStub,
+      `export class Response { constructor(body, init) { this.body = body; this.init = init; } }
+export class SidecarApp {
+  constructor() { this.routes = []; globalThis.__PT_ROUTES = this.routes; }
+  page() {}
+  api(path, handler, method) { this.routes.push({ path, handler, method }); }
+  run() {}
+  start() {}
+}
+`,
+      'utf8',
+    );
+    const loader = join(tempRoot, 'loader.mjs');
+    writeFileSync(
+      loader,
+      `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'sidecar_sdk') return { url: pathToFileURL(${JSON.stringify(sdkStub)}).href, shortCircuit: true };
+  return nextResolve(specifier, ctx);
+}
+`,
+      'utf8',
+    );
+    const driver = join(tempRoot, 'driver.mjs');
+    writeFileSync(
+      driver,
+      `import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loader)}).href);
+await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
+const routes = globalThis.__PT_ROUTES || [];
+const listRoute = routes.find((r) => r.path === '/api/external_codex_sessions' && r.method === 'GET');
+const detailRoute = routes.find((r) => r.path === '/api/external_codex_session_detail' && r.method === 'GET');
+const archRoute = routes.find((r) => r.path === '/api/external_codex_archive' && r.method === 'POST');
+const unarchRoute = routes.find((r) => r.path === '/api/external_codex_unarchive' && r.method === 'POST');
+const scopeA = { workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a' };
+
+const archivedView = await listRoute.handler({ ...scopeA, view: 'archived', refresh: '1' });
+const unarchRes = await unarchRoute.handler({ ...scopeA, sessionId: ${JSON.stringify(sidInPlace)} });
+const activeAfterUnarch = await listRoute.handler({ ...scopeA, refresh: '1' });
+const archBoth = await archRoute.handler({ ...scopeA, sessionIds: [${JSON.stringify(sidInPlace)}, ${JSON.stringify(sidCoexist)}] });
+const detailArchived = await detailRoute.handler({ ...scopeA, sessionId: ${JSON.stringify(sidInPlace)} });
+
+process.stdout.write(JSON.stringify({ archivedView, unarchRes, activeAfterUnarch, archBoth, detailArchived }));
+process.exit(0);
+`,
+      'utf8',
+    );
+
+    const out = execFileSync(process.execPath, [driver], {
+      cwd: tempRoot,
+      env: buildTestChildEnv({
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        CODEX_HOME: codexHome,
+        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+      }),
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.archivedView.archivedCount, 1);
+    assert.equal(parsed.archivedView.sessions[0].sessionId, sidInPlace);
+    assert.equal(parsed.archivedView.sessions[0].source, 'subagent:review');
+    assert.equal(parsed.unarchRes.ok, true);
+    assert.equal(parsed.unarchRes.archivedCount, 0);
+    assert.equal(parsed.activeAfterUnarch.activeCount, 2);
+    assert.equal(parsed.archBoth.ok, true);
+    assert.equal(parsed.archBoth.archivedCount, 2);
+    assert.equal(parsed.detailArchived.ok, true);
+    assert.equal(parsed.detailArchived.archived, true);
+
+    assert.deepEqual(snapshotTreeDigests(codexHome), beforeCodexDigest, '~/.codex must remain untouched');
   } finally {
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;

@@ -691,10 +691,10 @@ test('Issue #26 I18N & static checks: 3-locale archive modal warns zero-token lo
   const indexHtml = readFileSync(join(REPO_ROOT, 'sidecars/threads/index.html'), 'utf8');
   const storeMjs = readFileSync(join(REPO_ROOT, 'lib/store.mjs'), 'utf8');
 
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*22\s*;/);
   assert.match(mainMjs, /['"]legacy_topic_split['"]/);
   assert.match(mainMjs, /handleMigrateMemory[\s\S]*?topicId:\s*data\.topicId\s*\|\|\s*data\.topic\s*\|\|\s*''/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*21\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*22\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(
     appJs,
@@ -1212,7 +1212,7 @@ test('Issue #26 Sidecar HTTP routes: /api/state exposes rev 11 + legacy_topic_sp
   const client = await startSidecarMainBridge(t, env);
 
   const stateRes = await client.request(`/api/state?workspace=${encodeURIComponent(repoDir)}`);
-  assert.equal(stateRes.serverInfo?.apiRevision, 21);
+  assert.equal(stateRes.serverInfo?.apiRevision, 22);
   assert.ok(stateRes.serverInfo?.capabilities?.includes('legacy_topic_split'));
 
   const okRes = await client.request('/api/memory_migrate', {
@@ -1227,7 +1227,7 @@ test('Issue #26 Sidecar HTTP routes: /api/state exposes rev 11 + legacy_topic_sp
   assert.equal(okRes.action, 'split_legacy_topic');
   assert.equal(okRes.topicId, 'legacy');
   assert.equal(okRes.coordinatorId, 'coord-http-active');
-  assert.equal(okRes.serverInfo?.apiRevision, 21);
+  assert.equal(okRes.serverInfo?.apiRevision, 22);
   assert.equal(shim.readCalls().length, 1);
 
   const badRes = await client.request(
@@ -1236,7 +1236,7 @@ test('Issue #26 Sidecar HTTP routes: /api/state exposes rev 11 + legacy_topic_sp
   assert.equal(badRes.ok, false);
   assert.equal(badRes.action, 'split_legacy_topic', 'P2-2 error response must echo normalized action');
   assert.match(badRes.error, /Invalid legacy topic ID/);
-  assert.equal(badRes.serverInfo?.apiRevision, 21);
+  assert.equal(badRes.serverInfo?.apiRevision, 22);
   assert.equal(shim.readCalls().length, 1);
 
   const badPostRes = await client.request('/api/memory_migrate', {
@@ -1437,18 +1437,19 @@ test('Issue #26 P1-2: explicit projectId conflict checks and registry re-read be
   assert.equal(shim.readCalls().length, 1);
 
   // 2. Fallback retry re-reads registry: if coordinator rebounds/retires during first send failure, fallback retry is aborted fail-closed
-  const registryFile = join(appDataDir, 'apt', 'registry.json');
+  const storeUrl = new URL('../lib/store.mjs', import.meta.url).href;
   const mutatingLog = join(tempRoot, 'rebind-shim-calls.jsonl');
   const mutatingScript = join(tempRoot, 'rebind-mutating-agentapi.mjs');
   writeFileSync(
     mutatingScript,
-    `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+    `import { appendFileSync } from 'node:fs';
+import { mutateRegistry } from ${JSON.stringify(storeUrl)};
 appendFileSync(${JSON.stringify(mutatingLog)}, JSON.stringify(process.argv.slice(2)) + '\\n', 'utf8');
-const reg = JSON.parse(readFileSync(${JSON.stringify(registryFile)}, 'utf8'));
-const rec = reg.coordinators[${JSON.stringify(keyA)}];
-rec.retiredCoordinatorIds = ['coord-a-1'];
-rec.conversationId = 'coord-a-2-rebound';
-writeFileSync(${JSON.stringify(registryFile)}, JSON.stringify(reg, null, 2), 'utf8');
+mutateRegistry((reg) => {
+  const rec = reg.coordinators[${JSON.stringify(keyA)}];
+  rec.retiredCoordinatorIds = ['coord-a-1'];
+  rec.conversationId = 'coord-a-2-rebound';
+});
 process.stderr.write('transient projectId error');
 process.exit(1);
 `,

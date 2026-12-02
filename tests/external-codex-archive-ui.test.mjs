@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { closeStoreDb, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
 
 const WORKTREE_ROOT = join(import.meta.dirname, '..');
 const APP_JS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'app.js');
@@ -751,7 +752,7 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must contain zero U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 21;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 22;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /\[elToast,\s*elSettingsToast\]/);
 
@@ -1406,23 +1407,29 @@ test('Issue #36 Part 3 E2E integration: real main.mjs routes + store.mjs + app.j
     writeRollout(sidA, 'E2E Task A');
     writeRollout(sidB, 'E2E Task B');
 
-    writeFileSync(
-      join(appDataDir, 'apt', 'registry.json'),
-      JSON.stringify({
-        coordinators: {
-          [repo]: {
-            coordinatorId: 'coord-e2e',
-            conversationId: 'coord-e2e',
-            key: repo,
-            workspacePath: repo,
-            repoRoot: repo,
-            scopeKey: repo,
+    const uiStateDir = join(appDataDir, 'apt');
+    const seedDb = openStoreDb(uiStateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [repo]: {
+              coordinatorId: 'coord-e2e',
+              conversationId: 'coord-e2e',
+              key: repo,
+              workspacePath: repo,
+              repoRoot: repo,
+              scopeKey: repo,
+            },
           },
+          threads: {},
         },
-        threads: {},
-      }),
-      'utf8',
-    );
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(uiStateDir);
+    }
 
     const sdkStub = join(tempRoot, 'sdk-stub.mjs');
     writeFileSync(
@@ -1488,7 +1495,7 @@ process.exit(0);
       encoding: 'utf8',
     });
     const out = JSON.parse(rawOut);
-    assert.equal(out.listInit.serverInfo.apiRevision, 21);
+    assert.equal(out.listInit.serverInfo.apiRevision, 22);
     assert.ok(out.listInit.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(out.listInit.activeCount, 2);
     assert.equal(out.detail1.ok, true);
