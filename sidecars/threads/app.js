@@ -17505,14 +17505,76 @@
     return t.settingsInheritOption;
   }
 
+  const BARE_CODEX_EFFORT_RE = /^(?:minimal|low|medium|high|xhigh|max|ultra)$/i;
+
+  function isBareCodexEffortToken(rawVal) {
+    return BARE_CODEX_EFFORT_RE.test(String(rawVal || '').trim());
+  }
+
+  function setSelectRenderedEngine(el, engine) {
+    if (!el) return;
+    const val = engine === 'codex' || engine === 'antigravity' ? engine : '';
+    if (el.dataset && typeof el.dataset === 'object') {
+      if (val) el.dataset.renderedEngine = val;
+      else delete el.dataset.renderedEngine;
+    }
+    if (typeof el.setAttribute === 'function') {
+      if (val) el.setAttribute('data-rendered-engine', val);
+      else if (typeof el.removeAttribute === 'function') el.removeAttribute('data-rendered-engine');
+      else el.setAttribute('data-rendered-engine', '');
+    }
+    el._ptRenderedEngine = val;
+  }
+
+  function getSelectRenderedEngine(el) {
+    if (!el) return '';
+    const dsVal =
+      el.dataset && typeof el.dataset === 'object'
+        ? String(el.dataset.renderedEngine || '').trim()
+        : '';
+    if (dsVal === 'codex' || dsVal === 'antigravity') return dsVal;
+    const attrVal =
+      typeof el.getAttribute === 'function'
+        ? String(el.getAttribute('data-rendered-engine') || '').trim()
+        : '';
+    if (attrVal === 'codex' || attrVal === 'antigravity') return attrVal;
+    const propVal = String(el._ptRenderedEngine || '').trim();
+    return propVal === 'codex' || propVal === 'antigravity' ? propVal : '';
+  }
+
+  function sanitizeDraftCodexModel(rawVal) {
+    const val = String(rawVal || '').trim();
+    if (!val) return '';
+    const low = val.toLowerCase();
+    if (
+      val === '__inherit__' ||
+      val === '__follow_global__' ||
+      low === 'inherit' ||
+      low === 'default' ||
+      low === 'auto' ||
+      low === 'pro' ||
+      low === 'flash' ||
+      low === 'flash_lite' ||
+      low === 'flash-lite' ||
+      low === 'lite' ||
+      /^family:/i.test(val) ||
+      /^MODEL_/i.test(val) ||
+      isBareCodexEffortToken(val)
+    ) {
+      return '';
+    }
+    return val;
+  }
+
   function resolveSettingsOptionValue(rawVal) {
     const val = String(rawVal || '').trim();
     if (!val) return '';
     const low = val.toLowerCase();
-    if (low === 'inherit') return 'inherit';
+    if (low === 'inherit' || low === '__inherit__') return 'inherit';
     if (low === 'pro' || low === 'flash' || low === 'flash_lite') return low;
     if (low === 'flash-lite' || low === 'lite') return 'flash_lite';
-    if (low === 'default' || low === 'auto') return '';
+    if (low === 'default' || low === 'auto' || low === '__follow_global__') return '';
+    if (/^family:/i.test(val) || isBareCodexEffortToken(val)) return '';
     const matched = getModelByIdFromCatalog(val);
     if (matched) return matched.id || matched.modelId || matched.modelEnum || val;
     return val;
@@ -17849,6 +17911,17 @@
     elFTier.innerHTML = opts.join('');
     elFTier.disabled = isFollowSetting;
     elFTier.value = displayEffort && levels.includes(displayEffort) ? displayEffort : '';
+    if (typeof setSelectRenderedEngine === 'function') {
+      setSelectRenderedEngine(elFTier, 'codex');
+    } else {
+      if (elFTier.dataset && typeof elFTier.dataset === 'object') {
+        elFTier.dataset.renderedEngine = 'codex';
+      }
+      if (typeof elFTier.setAttribute === 'function') {
+        elFTier.setAttribute('data-rendered-engine', 'codex');
+      }
+      elFTier._ptRenderedEngine = 'codex';
+    }
   }
 
   function setDispatchThreadMode(nextMode) {
@@ -17869,20 +17942,46 @@
 
   function readDispatchModelValue() {
     if (!elFModel) return '';
-    if (elFModel.value === '__follow_global__') return '';
-    if (getDispatchEngine() === 'codex') {
-      return String(elFModel.value || '').trim();
+    const engine = getDispatchEngine();
+    const modelDomEngine = getSelectRenderedEngine(elFModel);
+    const tierDomEngine = getSelectRenderedEngine(elFTier);
+    const rawModelVal = String(elFModel.value || '').trim();
+    if (!rawModelVal || rawModelVal === '__follow_global__') return '';
+    if (engine === 'codex') {
+      if (modelDomEngine && modelDomEngine !== 'codex') return '';
+      if (
+        rawModelVal === '__inherit__' ||
+        rawModelVal.toLowerCase() === 'inherit' ||
+        /^family:/i.test(rawModelVal) ||
+        /^MODEL_/i.test(rawModelVal)
+      ) {
+        return '';
+      }
+      return rawModelVal;
     }
-    if (elFModel.value === '__inherit__' || elFModel.value === 'inherit') return 'inherit';
-    if (elFTier && elFTier.options.length > 0) return elFTier.value;
-    const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
-    if (grp?.defaultValue !== undefined) return grp.defaultValue;
-    return resolveSettingsOptionValue(elFModel.value);
+    if (modelDomEngine === 'codex') return '';
+    if (rawModelVal === '__inherit__' || rawModelVal.toLowerCase() === 'inherit') return 'inherit';
+    const grp = dispatchModelGroups.find((g) => g.key === rawModelVal) || null;
+    if (elFTier && elFTier.options?.length > 0 && tierDomEngine !== 'codex') {
+      const rawTierVal = String(elFTier.value || '').trim();
+      const tierBelongsToGroup =
+        dispatchModelGroups.length === 0 ||
+        Boolean(grp && Array.isArray(grp.tiers) && grp.tiers.some((t) => t.value === rawTierVal));
+      if (tierBelongsToGroup) {
+        if (!rawTierVal) return '';
+        const cleanTier = resolveSettingsOptionValue(rawTierVal);
+        if (cleanTier) return cleanTier;
+      }
+    }
+    if (grp?.defaultValue !== undefined) return resolveSettingsOptionValue(grp.defaultValue);
+    return resolveSettingsOptionValue(rawModelVal);
   }
 
   function readDispatchReasoningEffortValue() {
     if (getDispatchEngine() !== 'codex' || !elFTier || elFTier.disabled) return '';
-    return String(elFTier.value || '').trim();
+    if (getSelectRenderedEngine(elFTier) === 'antigravity') return '';
+    const raw = String(elFTier.value || '').trim().toLowerCase();
+    return raw && !isBareCodexEffortToken(raw) ? '' : raw;
   }
 
   function resetDispatchModelSelect() {
@@ -17893,9 +17992,11 @@
       elFModel.selectedIndex = 0;
     }
     if (getDispatchEngine() === 'codex') {
+      setSelectRenderedEngine(elFModel, 'codex');
       syncDispatchCodexEffortSelect(elFModel.value || '__follow_global__', '');
       return;
     }
+    setSelectRenderedEngine(elFModel, 'antigravity');
     const grp = dispatchModelGroups.find((g) => g.key === elFModel.value) || null;
     if (elFTier) {
       if (grp) {
@@ -17904,6 +18005,7 @@
         elFTier.innerHTML = `<option value="">${esc(L().settingsTierNone)}</option>`;
         elFTier.value = '';
         elFTier.disabled = true;
+        setSelectRenderedEngine(elFTier, 'antigravity');
       }
     }
   }
@@ -17932,7 +18034,20 @@
     }
     const t = L();
     const curEngine = getDispatchEngine();
-    const sameEngine = (populateDispatchModelSelect._lastEngine || '') === curEngine;
+    const modelDomEngine =
+      typeof getSelectRenderedEngine === 'function'
+        ? getSelectRenderedEngine(elFModel)
+        : String(
+            elFModel.dataset?.renderedEngine ||
+              (typeof elFModel.getAttribute === 'function'
+                ? elFModel.getAttribute('data-rendered-engine')
+                : '') ||
+              elFModel._ptRenderedEngine ||
+              '',
+          ).trim();
+    const sameEngine = modelDomEngine
+      ? modelDomEngine === curEngine
+      : (populateDispatchModelSelect._lastEngine || '') === curEngine;
     populateDispatchModelSelect._lastEngine = curEngine;
     const mode = getDispatchThreadMode();
 
@@ -17979,7 +18094,8 @@
         typeof dispatchModelSelectDirty !== 'undefined' &&
         !dispatchModelSelectDirty &&
         lastDispatchModelSelectKey === nextDispatchKey &&
-        elFModel.options?.length > 0
+        elFModel.options?.length > 0 &&
+        (!modelDomEngine || modelDomEngine === curEngine)
       ) {
         syncDispatchModeUi();
         return;
@@ -18009,6 +18125,17 @@
       const hasPrev = [...elFModel.options].some((o) => o.value === prevSlug);
       elFModel.value = hasPrev ? prevSlug : '__follow_global__';
       dispatchModelGroups = [];
+      if (typeof setSelectRenderedEngine === 'function') {
+        setSelectRenderedEngine(elFModel, 'codex');
+      } else {
+        if (elFModel.dataset && typeof elFModel.dataset === 'object') {
+          elFModel.dataset.renderedEngine = 'codex';
+        }
+        if (typeof elFModel.setAttribute === 'function') {
+          elFModel.setAttribute('data-rendered-engine', 'codex');
+        }
+        elFModel._ptRenderedEngine = 'codex';
+      }
       syncDispatchCodexEffortSelect(elFModel.value, prevEffort);
       syncDispatchModeUi();
       if (typeof lastDispatchModelSelectKey !== 'undefined') {
@@ -18080,6 +18207,7 @@
       elTier.value = tiers[0].value;
     }
     elTier.disabled = !group || !group.hasTiers || tiers.length <= 1;
+    setSelectRenderedEngine(elTier, 'antigravity');
   }
 
   function populateSettingsModelPair(
@@ -18097,7 +18225,11 @@
       fallbackValue,
     });
     const nextGroups = sel.groups;
+    const modelDomEngine = getSelectRenderedEngine(elModel);
+    const tierDomEngine = getSelectRenderedEngine(elTier);
+    const domAlreadyAgy = modelDomEngine === 'antigravity' && tierDomEngine !== 'codex';
     if (
+      domAlreadyAgy &&
       (isSelectElementFocused(elModel) || isSelectElementFocused(elTier)) &&
       elModel.options?.length > 0
     ) {
@@ -18107,6 +18239,7 @@
       .map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`)
       .join('');
     elModel.value = sel.groupKey;
+    setSelectRenderedEngine(elModel, 'antigravity');
     populateSettingsTierSelect(elTier, sel.group, sel.value);
     return nextGroups;
   }
@@ -18267,48 +18400,84 @@
     else settingsReadOnlyGroups = groups;
   }
 
+  function readCleanSettingsAgyDraftOrSaved(kind, scope = settingsScope) {
+    const meta = getSettingsRowMeta(kind);
+    const draft = getSettingsRowDraft(scope, meta.codexKey);
+    if (draft.agyModel !== null && draft.agyModel !== undefined) {
+      const rawDraft = String(draft.agyModel).trim();
+      if (!rawDraft && scope === 'project') return '';
+      const cleanDraft = resolveSettingsOptionValue(rawDraft);
+      if (cleanDraft) return cleanDraft;
+    }
+    return getSavedSettingForScope(kind, scope);
+  }
+
   function readSettingsSlotValue(kind) {
     const { meta, elModel, elTier } = getSettingsRowDom(kind);
     if (!elModel) return settingsScope === 'project' ? '' : 'inherit';
-    if (elModel.value === '__follow_global__') return '';
-    if (elModel.value === '__inherit__') return 'inherit';
-    if (elTier && elTier.options && elTier.options.length > 0) return elTier.value;
+    if (
+      getSelectRenderedEngine(elModel) === 'codex' ||
+      getSelectRenderedEngine(elTier) === 'codex'
+    ) {
+      return readCleanSettingsAgyDraftOrSaved(kind, settingsScope);
+    }
+    const rawModelVal = String(elModel.value || '').trim();
+    if (rawModelVal === '__follow_global__') return '';
+    if (rawModelVal === '__inherit__' || rawModelVal.toLowerCase() === 'inherit') return 'inherit';
     const groups = getSettingsGroupsForKind(meta.kind);
-    const grp = groups.find((g) => g.key === elModel.value) || null;
-    if (grp?.defaultValue !== undefined) return grp.defaultValue;
-    return settingsScope === 'project' ? '' : 'inherit';
+    const grp = groups.find((g) => g.key === rawModelVal) || null;
+    if (elTier && elTier.options && elTier.options.length > 0) {
+      const rawTierVal = String(elTier.value || '').trim();
+      const tierHitsGroup =
+        groups.length === 0 ||
+        groups.some((g) => Array.isArray(g?.tiers) && g.tiers.some((t) => t.value === rawTierVal));
+      if (rawTierVal && !isBareCodexEffortToken(rawTierVal) && tierHitsGroup) {
+        const cleanTier = resolveSettingsOptionValue(rawTierVal);
+        if (cleanTier) return cleanTier;
+      }
+      if (!rawTierVal && grp?.kind === 'follow_global') return '';
+    }
+    if (grp?.defaultValue !== undefined) return resolveSettingsOptionValue(grp.defaultValue);
+    return readCleanSettingsAgyDraftOrSaved(kind, settingsScope);
   }
 
   function readSettingsAgySlotValue(kind, scope = settingsScope) {
-    const meta = getSettingsRowMeta(kind);
     if (getEffectiveDraftEngineForRow(kind, scope) !== 'codex') {
       return readSettingsSlotValue(kind);
     }
-    const draft = getSettingsRowDraft(scope, meta.codexKey);
-    if (draft.agyModel !== null && draft.agyModel !== undefined) {
-      return String(draft.agyModel);
-    }
-    return getSavedSettingForScope(kind, scope);
+    return readCleanSettingsAgyDraftOrSaved(kind, scope);
   }
 
   function readSettingsCodexPair(kind, scope = settingsScope) {
     const { meta, elModel, elTier } = getSettingsRowDom(kind);
     if (getEffectiveDraftEngineForRow(kind, scope) === 'codex') {
-      if (elModel && elModel.options && elModel.options.length > 0) {
+      const modelDomEngine = getSelectRenderedEngine(elModel);
+      const tierDomEngine = getSelectRenderedEngine(elTier);
+      if (
+        elModel &&
+        elModel.options &&
+        elModel.options.length > 0 &&
+        modelDomEngine !== 'antigravity'
+      ) {
+        const rawEffort =
+          elTier &&
+          elTier.options &&
+          elTier.options.length > 0 &&
+          tierDomEngine !== 'antigravity'
+            ? String(elTier.value || '').trim().toLowerCase()
+            : '';
         return {
-          model: String(elModel.value || '').trim(),
-          reasoningEffort:
-            elTier && elTier.options && elTier.options.length > 0
-              ? String(elTier.value || '').trim().toLowerCase()
-              : '',
+          model: sanitizeDraftCodexModel(elModel.value),
+          reasoningEffort: isBareCodexEffortToken(rawEffort) ? rawEffort : '',
         };
       }
     }
     const draft = getSettingsRowDraft(scope, meta.codexKey);
     if (draft.codexModel !== null && draft.codexModel !== undefined) {
+      const rawEffort = String(draft.codexEffort || '').trim().toLowerCase();
       return {
-        model: String(draft.codexModel || '').trim(),
-        reasoningEffort: String(draft.codexEffort || '').trim().toLowerCase(),
+        model: sanitizeDraftCodexModel(draft.codexModel),
+        reasoningEffort: isBareCodexEffortToken(rawEffort) ? rawEffort : '',
       };
     }
     return getSavedCodexModePair(kind, scope);
@@ -18579,6 +18748,7 @@
     ].join('');
     elTier.disabled = false;
     elTier.value = cleanDesired && levels.includes(cleanDesired) ? cleanDesired : '';
+    setSelectRenderedEngine(elTier, 'codex');
   }
 
   function populateSettingsCodexModelPair(kind, scope, targetPair = {}) {
@@ -18609,7 +18779,7 @@
         `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
       );
     }
-    const targetSlug = String(targetPair.model || '').trim();
+    const targetSlug = sanitizeDraftCodexModel(targetPair.model);
     if (targetSlug && !slugSet.has(targetSlug)) {
       slugSet.add(targetSlug);
       optHtml.push(
@@ -18618,6 +18788,7 @@
     }
     elModel.innerHTML = optHtml.join('');
     elModel.value = targetSlug;
+    setSelectRenderedEngine(elModel, 'codex');
     populateSettingsCodexEffortSelect(
       elTier,
       kind,
@@ -18648,6 +18819,41 @@
     return eff.global?.[labelProp] || resolveSettingsModelDisplay(globalRaw);
   }
 
+  function captureSettingsRowDomIntoDraft(kind, draft, elModel, elTier) {
+    const domEngine = getSelectRenderedEngine(elModel) || getSelectRenderedEngine(elTier);
+    const prevRendered = domEngine || draft.lastRenderedEngine || '';
+    if (prevRendered === 'codex') {
+      if (elModel && elModel.options?.length > 0) {
+        draft.codexModel = sanitizeDraftCodexModel(elModel.value);
+      }
+      if (elTier && elTier.options?.length > 0) {
+        const effVal = String(elTier.value || '').trim().toLowerCase();
+        draft.codexEffort = isBareCodexEffortToken(effVal) ? effVal : '';
+      }
+    } else if (prevRendered === 'antigravity' && elModel && elModel.options?.length > 0) {
+      draft.agyModel = readSettingsSlotValue(kind);
+    }
+  }
+
+  function resolveCleanSettingsDraftAgyTarget(draft, scope, fallbackVal) {
+    if (draft.agyModel === null || draft.agyModel === undefined) return fallbackVal;
+    const rawDraftAgy = String(draft.agyModel).trim();
+    if (!rawDraftAgy && scope === 'project') return '';
+    const cleanDraftAgy = resolveSettingsOptionValue(rawDraftAgy);
+    return cleanDraftAgy || fallbackVal;
+  }
+
+  function resolveCleanSettingsDraftCodexPair(draft, fallbackPair) {
+    if (draft.codexModel === null || draft.codexModel === undefined) {
+      return { ...fallbackPair };
+    }
+    const cleanCodexEff = String(draft.codexEffort || '').trim().toLowerCase();
+    return {
+      model: sanitizeDraftCodexModel(draft.codexModel),
+      reasoningEffort: isBareCodexEffortToken(cleanCodexEff) ? cleanCodexEff : '',
+    };
+  }
+
   function renderSingleSettingsRow(kind, { syncInputs = false, preserveDrafts = true } = {}) {
     const t = L();
     const { meta, elEngine, elModel, elTier } = getSettingsRowDom(kind);
@@ -18666,35 +18872,16 @@
       } else if (draft.engine !== null && draft.engine !== undefined) {
         engineVal = String(draft.engine).trim();
       }
-      const prevRendered =
-        draft.lastRenderedEngine ||
-        (engineVal === 'codex' || engineVal === 'antigravity'
-          ? engineVal
-          : getGlobalCodexEngine(kind));
-      if (prevRendered === 'codex') {
-        if (elModel && elModel.options && elModel.options.length > 0) {
-          draft.codexModel = String(elModel.value || '').trim();
-        }
-        if (elTier && elTier.options && elTier.options.length > 0) {
-          draft.codexEffort = String(elTier.value || '').trim().toLowerCase();
-        }
-      } else if (elModel && elModel.options && elModel.options.length > 0) {
-        draft.agyModel = readSettingsSlotValue(kind);
-      }
-      if (draft.agyModel !== null && draft.agyModel !== undefined) {
-        agyTarget = String(draft.agyModel);
-      }
-      if (draft.codexModel !== null && draft.codexModel !== undefined) {
-        codexTarget = {
-          model: String(draft.codexModel || '').trim(),
-          reasoningEffort: String(draft.codexEffort || '').trim().toLowerCase(),
-        };
-      }
+      captureSettingsRowDomIntoDraft(kind, draft, elModel, elTier);
+      agyTarget = resolveCleanSettingsDraftAgyTarget(draft, settingsScope, savedAgyVal);
+      codexTarget = resolveCleanSettingsDraftCodexPair(draft, savedCodexPair);
     } else {
       draft.engine = engineVal;
       draft.agyModel = savedAgyVal;
-      draft.codexModel = savedCodexPair.model;
-      draft.codexEffort = savedCodexPair.reasoningEffort;
+      draft.codexModel = sanitizeDraftCodexModel(savedCodexPair.model);
+      draft.codexEffort = isBareCodexEffortToken(savedCodexPair.reasoningEffort)
+        ? String(savedCodexPair.reasoningEffort).trim().toLowerCase()
+        : '';
     }
 
     if (elEngine) {
@@ -18717,7 +18904,7 @@
       const nextGroups = populateSettingsModelPair(elModel, elTier, baseGroups, agyTarget);
       setSettingsGroupsForKind(kind, nextGroups);
     }
-    draft.lastRenderedEngine = effEngine;
+    draft.lastRenderedEngine = getSelectRenderedEngine(elModel) || effEngine;
     syncSettingsRowHint(kind);
   }
 
@@ -18725,17 +18912,7 @@
     settingsDirtyByUser = true;
     const { meta, elEngine, elModel, elTier } = getSettingsRowDom(kind);
     const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
-    const prevRendered = draft.lastRenderedEngine || getGlobalCodexEngine(kind);
-    if (prevRendered === 'codex') {
-      if (elModel && elModel.options?.length > 0) {
-        draft.codexModel = String(elModel.value || '').trim();
-      }
-      if (elTier && elTier.options?.length > 0) {
-        draft.codexEffort = String(elTier.value || '').trim().toLowerCase();
-      }
-    } else if (elModel && elModel.options?.length > 0) {
-      draft.agyModel = readSettingsSlotValue(kind);
-    }
+    captureSettingsRowDomIntoDraft(kind, draft, elModel, elTier);
     const nextEngineVal = elEngine ? String(elEngine.value || '').trim() : '';
     draft.engine = nextEngineVal;
     const nextEffEngine =
@@ -18743,20 +18920,21 @@
         ? nextEngineVal
         : getGlobalCodexEngine(kind);
     if (nextEffEngine === 'codex') {
-      const targetPair =
-        draft.codexModel !== null && draft.codexModel !== undefined
-          ? { model: draft.codexModel, reasoningEffort: draft.codexEffort || '' }
-          : getSavedCodexModePair(kind, settingsScope);
+      const targetPair = resolveCleanSettingsDraftCodexPair(
+        draft,
+        getSavedCodexModePair(kind, settingsScope),
+      );
       setSettingsGroupsForKind(kind, []);
       populateSettingsCodexModelPair(kind, settingsScope, targetPair);
       if (typeof loadCodexProbe === 'function') {
         loadCodexProbe(false);
       }
     } else {
-      const targetAgy =
-        draft.agyModel !== null && draft.agyModel !== undefined
-          ? String(draft.agyModel)
-          : getSavedSettingForScope(kind, settingsScope);
+      const targetAgy = resolveCleanSettingsDraftAgyTarget(
+        draft,
+        settingsScope,
+        getSavedSettingForScope(kind, settingsScope),
+      );
       const t = L();
       const baseGroups = buildSettingsSlotGroups(
         settingsScope,
@@ -18765,7 +18943,7 @@
       const nextGroups = populateSettingsModelPair(elModel, elTier, baseGroups, targetAgy);
       setSettingsGroupsForKind(kind, nextGroups);
     }
-    draft.lastRenderedEngine = nextEffEngine;
+    draft.lastRenderedEngine = getSelectRenderedEngine(elModel) || nextEffEngine;
     syncSettingsRowHint(kind);
     syncSettingsActionState();
   }
@@ -18776,9 +18954,10 @@
     const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
     const effEngine = getEffectiveDraftEngineForRow(kind, settingsScope);
     if (effEngine === 'codex') {
-      draft.codexModel = elModel ? String(elModel.value || '').trim() : '';
+      draft.codexModel = elModel ? sanitizeDraftCodexModel(elModel.value) : '';
       populateSettingsCodexEffortSelect(elTier, kind, settingsScope, draft.codexModel, '');
-      draft.codexEffort = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+      const effVal = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+      draft.codexEffort = isBareCodexEffortToken(effVal) ? effVal : '';
     } else {
       const groups = getSettingsGroupsForKind(meta.kind);
       const grp = elModel ? groups.find((g) => g.key === elModel.value) || null : null;
@@ -18794,7 +18973,8 @@
     const { meta, elTier } = getSettingsRowDom(kind);
     const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
     if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
-      draft.codexEffort = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+      const effVal = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+      draft.codexEffort = isBareCodexEffortToken(effVal) ? effVal : '';
     } else {
       draft.agyModel = readSettingsSlotValue(kind);
     }
@@ -18924,7 +19104,7 @@
             populateDispatchModelSelect();
           }
           if (settingsScreenOpen) {
-            renderSettingsScreen(syncInputs);
+            renderSettingsScreen(Boolean(syncInputs) && !settingsDirtyByUser);
           }
           return true;
         }
