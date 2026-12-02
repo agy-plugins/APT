@@ -8,12 +8,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
+  claimInFlightLockInDb,
   closeStoreDb,
   countArchivedThreadsByScope,
   getDbPerfStats,
@@ -23,7 +25,10 @@ import {
   queryScopeArchivedFingerprintInDb,
   queryTasksByScope,
   queryThreadById,
+  releaseInFlightLockInDb,
   resetDbPerfStats,
+  updateTaskLastDossierRefreshInDb,
+  updateThreadFieldsOptimistic,
 } from '../lib/db.mjs';
 import {
   extractCodexThreadCompletion,
@@ -44,8 +49,9 @@ import {
   mutateRegistry,
   probeTaskDossierRefreshThread,
   resetRepoInfoCache,
-  resetStorePerfCaches,
+    resetStorePerfCaches,
   saveSettings,
+  sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
 } from '../lib/store.mjs';
@@ -55,6 +61,7 @@ import {
   DOSSIER_END_MARKER,
   extractDossierBlockFromText,
   isTaskDossierRefreshThread,
+  parseDossierRoadmapSummary,
   TASK_DOSSIER_MAX_BYTES,
   THREAD_PURPOSE_TASK_DOSSIER_REFRESH,
   updateTaskDossierSection,
@@ -67,6 +74,8 @@ import {
 } from '../lib/watchdog.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const requireFromHere = createRequire(import.meta.url);
+const { DatabaseSync } = requireFromHere('node:sqlite');
 
 function createTempEnv(t, prefix = 'pt-dossier-bg-backend-') {
   const tempRoot = makeTestTempDir(prefix);
@@ -438,6 +447,14 @@ test('extractDossierBlockFromText handles CRLF, fenced examples, multiple blocks
 
   const huge = `${DOSSIER_BEGIN_MARKER}\n# Huge\n${'x'.repeat(TASK_DOSSIER_MAX_BYTES + 64)}\n${DOSSIER_END_MARKER}`;
   assert.equal(extractDossierBlockFromText(huge).errorCode, 'dossier_too_large');
+
+  // [P2-1] parseDossierRoadmapSummary strips U+00B7 middle dots from nextTodo
+  const roadmapWithMidDot = parseDossierRoadmapSummary(
+    '# [tsk-001] Demo\n\n## 当前待办与路线图\n- [ ] 检查 \u00b7 模块A \u00b7 回归项\n- [x] 已完成\n',
+  );
+  assert.ok(roadmapWithMidDot);
+  assert.equal(roadmapWithMidDot.nextTodo.includes('\u00b7'), false);
+  assert.equal(roadmapWithMidDot.nextTodo, '检查 - 模块A - 回归项');
 });
 
 test('dual-engine raw last-turn extraction preserves >4200 char untruncated output while leaving 4200-char summary reports intact', (t) => {
@@ -616,8 +633,11 @@ test('Antigravity full bg refresh cycle, 6 silent intercepts, Stop/PreInvocation
   const sideThreadId = winners[0].backgroundRefresh.threadId;
   const sideConvId = winners[0].backgroundRefresh.conversationId;
   assert.equal(losers[0].backgroundRefresh.status, 'running');
+  assert.notEqual(losers[0].backgroundRefresh.localId, taskId, 'Phase 1 dedup must never put tsk-NNN in localId');
   if (losers[0].backgroundRefresh.threadId) {
     assert.equal(losers[0].backgroundRefresh.threadId, sideThreadId);
+  } else {
+    assert.equal(losers[0].backgroundRefresh.localId, '');
   }
   assert.equal(ls.createCalls.length, 2, 'Phase 1 lock must prevent duplicate LS CreateConversation');
   assert.equal(winners[0].backgroundRefresh.status, 'running');
@@ -1123,6 +1143,327 @@ test('Codex bg refresh, handleCodexTurnExit (ok/bad/crash), Stop/probe 0-full-sn
     await new Promise((res) => setTimeout(res, 50));
   }
   assert.equal(queryThreadById(db, retryAfterErr.backgroundRefresh.threadId).dossierRefreshStatus, 'applied');
+
+  assert.equal(existsSync(sentLogPath), false);
+});
+
+test('Review thr-379 regressions: P1-1 dispatching cancel, P1-2 follow-up/link rejection, P1-3 LS 404/alreadyArchived heal, P1-4 same-turn native archive, P2-2 SQL NULL/corrupt JSON', async (t) => {
+  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-bg-thr379-regressions-');
+  const repoDir = join(tempRoot, 'repo-reg');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  const sentLogPath = join(tempRoot, 'agentapi-sent.jsonl');
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-bg-reg-csrf';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, sentLogPath);
+
+  const coordConvId = 'conv-coord-reg-01';
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConvId, title: '主控回归' });
+  const taskRes = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    title: '评审回归检查任务',
+  });
+  const taskId = taskRes.task.localId;
+  const taskKey = taskRes.task.taskKey;
+  const scopeKey = taskRes.scopeKey;
+  const db = openStoreDb();
+
+  await executeTaskDossierAction({
+    action: 'init',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+  });
+
+  // [P1-1] Phase-1 dispatching lock present (even when historical terminal lastDossierRefresh exists):
+  // cancel_background_refresh without threadId must return 409 refresh_dispatching
+  updateTaskLastDossierRefreshInDb(db, taskKey, {
+    status: 'canceled',
+    threadId: 'pt-old-canceled-thr',
+    localId: 'thr-900',
+    conversationId: 'conv-old-canceled',
+    engine: 'antigravity',
+    startedAt: '2026-12-02T00:00:00.000Z',
+    finishedAt: '2026-12-02T00:01:00.000Z',
+  });
+  const phase1Token = 'lock-phase1-token';
+  const phase1Claim = claimInFlightLockInDb(db, {
+    lockKind: 'task_dossier_refresh',
+    lockKey: taskKey,
+    ownerPid: process.pid,
+    claimToken: phase1Token,
+    state: 'active',
+    meta: { taskKey, taskLocalId: taskId, localId: '', startedAt: new Date().toISOString() },
+    nowMs: Date.now(),
+    ttlMs: 120_000,
+  });
+  assert.equal(phase1Claim.claimed, true);
+
+  const dedupPhase1 = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+  });
+  assert.equal(dedupPhase1.deduplicated, true);
+  assert.equal(dedupPhase1.backgroundRefresh.status, 'running');
+  assert.equal(dedupPhase1.backgroundRefresh.localId, '');
+
+  await assert.rejects(
+    () =>
+      executeTaskDossierAction({
+        action: 'cancel_background_refresh',
+        workspacePath: repoDir,
+        coordinatorId: coordConvId,
+        taskId,
+      }),
+    (err) => err.statusCode === 409 && err.code === 'refresh_dispatching',
+  );
+  releaseInFlightLockInDb(db, { lockKind: 'task_dossier_refresh', lockKey: taskKey, claimToken: phase1Token });
+
+  // [P1-2] Reject follow-up sendThreadMessage and task create/link_thread on internal dossier refresh threads
+  const rRun = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+    engine: 'antigravity',
+  });
+  const sideTid1 = rRun.backgroundRefresh.threadId;
+  const sideCid1 = rRun.backgroundRefresh.conversationId;
+
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: sideTid1,
+        workspacePath: repoDir,
+        coordinatorId: coordConvId,
+        message: 'Do not wake up side thread',
+      }),
+    /internal/i,
+  );
+  await assert.rejects(
+    () =>
+      manageTasks({
+        action: 'create',
+        workspacePath: repoDir,
+        coordinatorId: coordConvId,
+        title: 'Illegal link',
+        threadIds: [sideTid1],
+      }),
+    (err) => err.code === 'invalid_request' && err.statusCode === 400,
+  );
+  await assert.rejects(
+    () =>
+      manageTasks({
+        action: 'link_thread',
+        workspacePath: repoDir,
+        coordinatorId: coordConvId,
+        taskId,
+        threadIds: [sideTid1],
+      }),
+    (err) => err.code === 'invalid_request' && err.statusCode === 400,
+  );
+
+  // [P1-4] Same-turn conv.annotations.archived=true + RUN_STATE_IDLE still finalizes instead of skipping!
+  const sameTurnMd = `# [${taskId}] Same Turn Archived Finalize\n\n## 背景与目标\n同轮归档不跳过。\n\n## 当前待办与路线图\n- [x] 验证通过\n`;
+  writeTranscriptLogs(appDataDir, sideCid1, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-02T03:00:00Z', content: 'p' },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-02T03:00:05Z',
+      content: `${DOSSIER_BEGIN_MARKER}\n${sameTurnMd}${DOSSIER_END_MARKER}`,
+      tool_calls: [],
+    },
+  ]);
+  ls.conversations[sideCid1].state.runState = 'RUN_STATE_IDLE';
+  ls.conversations[sideCid1].annotations = { archived: true };
+
+  const afterSameTurn = await getTaskDossierForScope({
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+  });
+  assert.equal(afterSameTurn.backgroundRefresh.status, 'applied');
+  assert.equal(afterSameTurn.dossier.content, sameTurnMd);
+  assert.equal(queryThreadById(db, sideTid1).dossierRefreshStatus, 'applied');
+  assert.equal(queryInFlightLock(db, 'task_dossier_refresh', taskKey), null);
+
+  // Archived internal side thread must also reject follow-up sendThreadMessage (never unarchived)
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: sideTid1,
+        workspacePath: repoDir,
+        coordinatorId: coordConvId,
+        message: 'Must not unarchive settled side thread',
+      }),
+    /internal/i,
+  );
+  assert.equal(queryThreadById(db, sideTid1).archived, true);
+
+  // [P1-3a] LS HTTP 404 during running -> probe settles as failed (conversation_not_found), archives & releases lock
+  const r404Probe = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+    engine: 'antigravity',
+  });
+  const cid404a = r404Probe.backgroundRefresh.conversationId;
+  const tid404a = r404Probe.backgroundRefresh.threadId;
+  delete ls.conversations[cid404a];
+
+  const after404Probe = await getTaskDossierForScope({
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+  });
+  assert.equal(after404Probe.backgroundRefresh.status, 'failed');
+  assert.equal(after404Probe.backgroundRefresh.errorCode, 'conversation_not_found');
+  assert.equal(queryThreadById(db, tid404a).archived, true);
+  assert.equal(queryInFlightLock(db, 'task_dossier_refresh', taskKey), null);
+
+  // [P1-3b] LS HTTP 404 during cancel_background_refresh -> allows finalize({ canceled: true }) cleanly
+  const r404Cancel = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+    engine: 'antigravity',
+  });
+  const cid404b = r404Cancel.backgroundRefresh.conversationId;
+  const tid404b = r404Cancel.backgroundRefresh.threadId;
+  delete ls.conversations[cid404b];
+
+  const cancel404Out = await executeTaskDossierAction({
+    action: 'cancel_background_refresh',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+  });
+  assert.equal(cancel404Out.backgroundRefresh.status, 'canceled');
+  assert.equal(queryThreadById(db, tid404b).archived, true);
+  assert.equal(queryInFlightLock(db, 'task_dossier_refresh', taskKey), null);
+
+  // [P1-3c] Desynced state (thread archived + settled while task.lastDossierRefresh stayed running + active lock):
+  // getTaskDossierForScope / probe heals task.lastDossierRefresh and releases lock!
+  updateThreadFieldsOptimistic(
+    db,
+    sideTid1,
+    { dossierRefreshStatus: 'applied', archived: true },
+    { nowIso: new Date().toISOString() },
+  );
+  updateTaskLastDossierRefreshInDb(db, taskKey, {
+    status: 'running',
+    threadId: sideTid1,
+    localId: queryThreadById(db, sideTid1).localId || 'thr-001',
+    conversationId: sideCid1,
+    engine: 'antigravity',
+    startedAt: '2026-12-02T03:00:00.000Z',
+  });
+  claimInFlightLockInDb(db, {
+    lockKind: 'task_dossier_refresh',
+    lockKey: taskKey,
+    ownerPid: process.pid,
+    claimToken: String(queryThreadById(db, sideTid1).dossierRefreshLockToken || 'heal-tok'),
+    state: 'active',
+    nowMs: Date.now(),
+    ttlMs: 120_000,
+  });
+  const healedView = await getTaskDossierForScope({
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId,
+  });
+  assert.equal(healedView.backgroundRefresh.status, 'applied');
+  assert.equal(queryInFlightLock(db, 'task_dossier_refresh', taskKey), null);
+
+  // [P2-2] SQL EXCLUDE_INTERNAL_THREADS_SQL handles extra_json='', malformed JSON, and SQL NULL gracefully
+  db.prepare(
+    `INSERT INTO threads (thread_id, local_id, display_id, project_seq, workspace_key, workspace_path, repo_root, coordinator_id, conversation_id, engine, thread_type, title, archived, archived_at, created_at, updated_at, extra_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    'pt-empty-extra-thr-091',
+    'thr-091',
+    'thr-091',
+    91,
+    scopeKey,
+    repoDir,
+    repoDir,
+    coordConvId,
+    'conv-empty-extra-91',
+    'antigravity',
+    'worktree',
+    'Archived empty extra',
+    1,
+    '2026-12-02T04:00:00.000Z',
+    '2026-12-02T03:50:00.000Z',
+    '2026-12-02T04:00:00.000Z',
+    '',
+  );
+  db.prepare(
+    `INSERT INTO threads (thread_id, local_id, display_id, project_seq, workspace_key, workspace_path, repo_root, coordinator_id, conversation_id, engine, thread_type, title, archived, archived_at, created_at, updated_at, extra_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    'pt-bad-json-thr-092',
+    'thr-092',
+    'thr-092',
+    92,
+    scopeKey,
+    repoDir,
+    repoDir,
+    coordConvId,
+    'conv-bad-json-92',
+    'antigravity',
+    'worktree',
+    'Archived corrupt JSON extra',
+    1,
+    '2026-12-02T04:01:00.000Z',
+    '2026-12-02T03:51:00.000Z',
+    '2026-12-02T04:01:00.000Z',
+    '{corrupt-json',
+  );
+
+  assert.equal(countArchivedThreadsByScope(db, scopeKey), 2);
+  assert.equal(queryArchivedThreadsPage(db, scopeKey, { limit: 20 }).length, 2);
+  assert.equal(queryArchivedDigestRowsByScope(db, scopeKey).length, 2);
+  assert.equal(queryScopeArchivedFingerprintInDb(db, scopeKey).count, 2);
+  assert.equal(countArchivedThreadsByScope(db, scopeKey, { includeInternal: true }), 5);
+
+  // Relaxed nullable schema check for literal extra_json IS NULL branch
+  const memDb = new DatabaseSync(':memory:');
+  try {
+    const tableDdls = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL")
+      .all();
+    for (const { name, sql } of tableDdls) {
+      if (name === 'threads') {
+        memDb.exec(sql.replace(/extra_json\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+'\{\}'/i, 'extra_json TEXT'));
+      } else {
+        memDb.exec(sql);
+      }
+    }
+    const insMem = memDb.prepare(
+      `INSERT INTO threads (thread_id, local_id, display_id, project_seq, workspace_key, workspace_path, repo_root, coordinator_id, conversation_id, engine, thread_type, title, archived, archived_at, created_at, updated_at, extra_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insMem.run('pt-m1', 'thr-001', 'thr-001', 1, scopeKey, repoDir, repoDir, coordConvId, 'c-m1', 'antigravity', 'worktree', 'NULL extra', 1, '2026-12-02T04:00:00Z', '2026-12-02T03:50:00Z', '2026-12-02T04:00:00Z', null);
+    insMem.run('pt-m2', 'thr-002', 'thr-002', 2, scopeKey, repoDir, repoDir, coordConvId, 'c-m2', 'antigravity', 'worktree', 'Broken JSON', 1, '2026-12-02T04:01:00Z', '2026-12-02T03:51:00Z', '2026-12-02T04:01:00Z', '{bad');
+    insMem.run('pt-m3', 'thr-003', 'thr-003', 3, scopeKey, repoDir, repoDir, coordConvId, 'c-m3', 'antigravity', 'readonly', 'Internal bg', 1, '2026-12-02T04:02:00Z', '2026-12-02T03:52:00Z', '2026-12-02T04:02:00Z', JSON.stringify({ purpose: THREAD_PURPOSE_TASK_DOSSIER_REFRESH }));
+
+    assert.equal(countArchivedThreadsByScope(memDb, scopeKey), 2);
+    assert.equal(queryArchivedThreadsPage(memDb, scopeKey, { limit: 20 }).length, 2);
+    assert.equal(queryArchivedDigestRowsByScope(memDb, scopeKey).length, 2);
+    assert.equal(queryScopeArchivedFingerprintInDb(memDb, scopeKey).count, 2);
+    assert.equal(countArchivedThreadsByScope(memDb, scopeKey, { includeInternal: true }), 3);
+  } finally {
+    memDb.close();
+  }
 
   assert.equal(existsSync(sentLogPath), false);
 });

@@ -745,6 +745,11 @@ test('Sidecar HTTP E2E: refresh_background lifecycle, targeted GET probe, confli
   assert.equal(applyStale.json.statusCode, 409);
   assert.equal(applyStale.json.errorCode, 'dossier_conflict');
   assert.equal(applyStale.json.backgroundRefresh.currentSha256, manualSha2);
+  assert.ok(applyStale.json.dossier, '[P0-1] 409 response must carry latest dossier');
+  assert.equal(applyStale.json.dossier.contentSha256, manualSha2);
+  assert.equal(applyStale.json.dossier.content, manualEdit2);
+  assert.ok(applyStale.json.task, '[P0-1] 409 response must carry latest task');
+  assert.equal(applyStale.json.task.localId, 'tsk-001');
 
   const applyFresh = await sidecar.request('/api/task_dossier_action', {
     method: 'POST',
@@ -866,4 +871,62 @@ test('Sidecar HTTP E2E: refresh_background lifecycle, targeted GET probe, confli
 
   const finalState = await sidecar.request(`/api/state?workspacePath=${encodeURIComponent(repoA)}`);
   assert.equal(finalState.json.archivedCount, 0);
+
+  // [P1-2 & P1-3] Sidecar E2E: reject task_link_thread for side thread + LS 404 missing recovery on GET & Cancel
+  const rLsMissing = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'refresh_background',
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      taskId: 'tsk-001',
+      engine: 'antigravity',
+    },
+  });
+  const missingTid1 = rLsMissing.json.backgroundRefresh.threadId;
+  const missingCid1 = rLsMissing.json.backgroundRefresh.conversationId;
+
+  const linkInternalRejected = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_link_thread',
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      taskId: 'tsk-001',
+      threadIds: [missingTid1],
+    },
+  });
+  assert.equal(linkInternalRejected.json.ok, false);
+  assert.equal(linkInternalRejected.json.statusCode, 400);
+  assert.equal(linkInternalRejected.json.errorCode, 'invalid_request');
+
+  delete ls.conversations[missingCid1];
+  const probe404Get = await sidecar.request(
+    `/api/task_dossier?taskId=tsk-001&workspacePath=${encodeURIComponent(repoA)}`,
+  );
+  assert.equal(probe404Get.json.backgroundRefresh.status, 'failed');
+  assert.equal(probe404Get.json.backgroundRefresh.errorCode, 'conversation_not_found');
+
+  const rLsMissingCancel = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'refresh_background',
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      taskId: 'tsk-001',
+      engine: 'antigravity',
+    },
+  });
+  delete ls.conversations[rLsMissingCancel.json.backgroundRefresh.conversationId];
+  const cancel404Http = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'cancel_background_refresh',
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      taskId: 'tsk-001',
+    },
+  });
+  assert.equal(cancel404Http.json.ok, true);
+  assert.equal(cancel404Http.json.backgroundRefresh.status, 'canceled');
 });

@@ -1783,6 +1783,8 @@ async function handleTaskDossierAction(data = {}) {
       errorCode: inferTaskErrorCode(err),
       error: err.message,
       ...(err?.backgroundRefresh !== undefined ? { backgroundRefresh: err.backgroundRefresh } : {}),
+      ...(err?.dossier !== undefined ? { dossier: err.dossier } : {}),
+      ...(err?.task !== undefined ? { task: err.task } : {}),
       ...(err?.currentSha256 !== undefined ? { currentSha256: err.currentSha256 } : {}),
       ...(err?.expectedCurrentSha256 !== undefined
         ? { expectedCurrentSha256: err.expectedCurrentSha256 }
