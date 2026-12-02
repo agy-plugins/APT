@@ -34,6 +34,7 @@ import {
 import {
   archiveThread,
   buildCachedStateSnapshot,
+  cancelThread,
   getStorePerfCounters,
   initCoordinator,
   inspectWorktreeGit,
@@ -1104,5 +1105,273 @@ process.stdout.write(JSON.stringify({ r1, r2, r2Ms, r3, r3Ms, r4 }));
     lsWorkerGetCalls,
     2,
     `Anti-avalanche placeholder must only run 1 slow sync + 1 post-settle sync (got lsWorkerGetCalls=${lsWorkerGetCalls})`,
+  );
+});
+
+test('Issue #48 Review Fix Suite 4: resolveBaseBranchRef strict priority (Tag/SHA/remote ref vs advanced main), bgTask IDLE TTL preservation, cancelThread Git cache invalidation, and archived task single-query tasksDigest', async (t) => {
+  const { root, brainDir } = makeIsolatedEnv(t, 'pt-i48-r4-');
+  const repoDir = join(root, 'repo-r4');
+  initGitRepo(repoDir, 'main');
+  const c1Sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim();
+
+  // Create annotated tag v1.0.0 and remote tracking ref refs/remotes/origin/release pointing to C1
+  execFileSync('git', ['tag', '-a', 'v1.0.0', '-m', 'Release v1.0.0', c1Sha], {
+    cwd: repoDir,
+    env: gitDateEnv(5),
+  });
+  execFileSync('git', ['update-ref', 'refs/remotes/origin/release', c1Sha], { cwd: repoDir });
+
+  // Create worktree branched from C1 / v1.0.0 with 1 unique commit F1, then fast-forward main to F1
+  const wtTag = join(root, 'wt-tag');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-tag', wtTag, 'v1.0.0'], {
+    cwd: repoDir,
+  });
+  writeFileSync(join(wtTag, 'tag-feat.txt'), 'from tag base\n', 'utf8');
+  execFileSync('git', ['add', 'tag-feat.txt'], { cwd: wtTag });
+  execFileSync('git', ['commit', '-m', 'Feature on top of tag'], {
+    cwd: wtTag,
+    env: gitDateEnv(10),
+  });
+  execFileSync('git', ['merge', '--ff-only', 'thread/thr-tag'], { cwd: repoDir });
+
+  // P1-1: baseRef = annotated tag / commit SHA / origin/release / refs/remotes/origin/release MUST NOT slide to advanced main
+  for (const refCandidate of ['v1.0.0', c1Sha, 'origin/release', 'refs/remotes/origin/release']) {
+    resetStorePerfCaches();
+    const res = await inspectWorktreeGit(wtTag, {
+      baseRef: refCandidate,
+      defaultBranch: 'main',
+      repoRoot: repoDir,
+    });
+    assert.equal(res.exists, true);
+    assert.equal(
+      res.aheadCount,
+      1,
+      `baseRef=${refCandidate} must compare against C1 (aheadCount=1), not advanced main`,
+    );
+    assert.equal(
+      res.merged,
+      false,
+      `baseRef=${refCandidate} must report merged=false when only advanced main merged the commit`,
+    );
+  }
+
+  // Verify origin/release resolves via pure FS (0 rev-parse git spawn; only 1 git status when wt+pair SHAs are warm)
+  const spawnsBeforeRemoteWarm = getStorePerfCounters().worktreeGitSpawns;
+  await inspectWorktreeGit(wtTag, {
+    baseRef: 'origin/release',
+    defaultBranch: 'main',
+    repoRoot: repoDir,
+  });
+  assert.equal(
+    getStorePerfCounters().worktreeGitSpawns - spawnsBeforeRemoteWarm,
+    1,
+    'origin/release must hit pure FS refs/remotes/origin/release with 0 extra rev-parse git spawns',
+  );
+
+  // Verify genuinely missing baseRef cleanly degrades to lower-priority defaultBranch (main)
+  const missingFallback = await inspectWorktreeGit(wtTag, {
+    baseRef: 'nonexistent-deleted-branch',
+    defaultBranch: 'main',
+    repoRoot: repoDir,
+  });
+  assert.equal(missingFallback.aheadCount, 0);
+  assert.equal(missingFallback.merged, true);
+
+  // Setup LS & coordinator for P2-1, P2-2, P2-3
+  const ls = await startMockLs(t, {
+    getConvHandler: (body, res) => {
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: body.conversationId,
+            metadata: { projectId: 'proj-i48' },
+            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-02T00:00:00Z' },
+          },
+        }),
+      );
+    },
+  });
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-r4';
+
+  const coordConvId = 'conv-coord-r4';
+  const key = normalizeKey(repoDir);
+
+  const bgConvId = 'conv-w-bg-r4';
+  const bgLogsDir = join(brainDir, bgConvId, '.system_generated', 'logs');
+  mkdirSync(bgLogsDir, { recursive: true });
+  const bgTranscript = join(bgLogsDir, 'transcript.jsonl');
+  const nowIso = new Date().toISOString();
+  writeFileSync(
+    bgTranscript,
+    [
+      JSON.stringify({
+        step_index: 0,
+        type: 'USER_INPUT',
+        content: 'Run long bg task',
+        created_at: nowIso,
+      }),
+      JSON.stringify({
+        step_index: 1,
+        type: 'GENERIC',
+        status: 'RUNNING',
+        content: `Tool is running as a background task with task id: ${bgConvId}/task-1\n`,
+        created_at: nowIso,
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const reg = loadRegistry({ bypassCache: true });
+  reg.coordinators[key] = {
+    ...(reg.coordinators[key] || {}),
+    key,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    projectId: 'proj-i48',
+    conversationId: coordConvId,
+    defaultBranch: 'main',
+    title: '[Coordinator] Repo R4',
+  };
+  reg.threads['thr-001'] = {
+    threadId: 'thr-001',
+    localId: '#1',
+    projectSeq: 1,
+    workspaceKey: key,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    projectId: 'proj-i48',
+    coordinatorId: coordConvId,
+    conversationId: bgConvId,
+    title: 'BG IDLE thread',
+    worktreePath: wtTag,
+    branch: 'thread/thr-tag',
+    baseRef: 'origin/release',
+    runState: 'RUN_STATE_IDLE',
+    hasPendingBgTask: true,
+    archived: false,
+    git: {
+      exists: true,
+      branch: 'thread/thr-tag',
+      dirtyCount: 0,
+      aheadCount: 1,
+      merged: false,
+      mergeMethod: '',
+      lastCommit: '',
+    },
+    createdAt: '2026-12-02T00:00:00Z',
+    updatedAt: '2026-12-02T00:00:00Z',
+  };
+  saveRegistry(reg);
+
+  // P2-1: Warm cache once via regular syncThreads (IDLE + active bg task)
+  const snapBgWarm = await syncThreads({ workspacePath: repoDir, coordinatorId: coordConvId });
+  assert.equal(snapBgWarm.threads[0].runState, 'RUN_STATE_IDLE');
+  assert.equal(snapBgWarm.threads[0].hasPendingBgTask, true);
+
+  // Dirty wtTag externally while bg task is STILL running (runState=IDLE, liveAct.hasPendingBgTask=true)
+  writeFileSync(join(wtTag, 'bg-dirty.txt'), 'still running\n', 'utf8');
+  const spawnsBeforeBgPoll = getStorePerfCounters().worktreeGitSpawns;
+  const hitsBeforeBgPoll = getStorePerfCounters().worktreeGitCacheHits;
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordConvId, skipGitInspect: true });
+  assert.equal(
+    getStorePerfCounters().worktreeGitSpawns,
+    spawnsBeforeBgPoll,
+    'IDLE thread with live hasPendingBgTask=true must NOT trigger justTransitionedToIdle git bypass on skipGitInspect',
+  );
+  const snapBgCached = await syncThreads({ workspacePath: repoDir, coordinatorId: coordConvId });
+  assert.equal(
+    getStorePerfCounters().worktreeGitSpawns,
+    spawnsBeforeBgPoll,
+    'IDLE thread with live hasPendingBgTask=true must reuse 6s git TTL cache on regular syncThreads',
+  );
+  assert.ok(
+    getStorePerfCounters().worktreeGitCacheHits > hitsBeforeBgPoll,
+    'IDLE thread with live hasPendingBgTask=true must record git cache hit within 6s TTL',
+  );
+  assert.equal(snapBgCached.threads[0].git.dirtyCount, 0);
+
+  // Complete background task -> now hasPendingBgTask transitions true -> false while IDLE -> must refresh once
+  const doneIso = new Date().toISOString();
+  appendFileSync(
+    bgTranscript,
+    `${JSON.stringify({
+      step_index: 2,
+      type: 'SYSTEM_MESSAGE',
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${doneIso} sender=${bgConvId}/task-1 priority=MESSAGE_PRIORITY_HIGH content=Task id "${bgConvId}/task-1" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>`,
+      created_at: doneIso,
+    })}\n`,
+    'utf8',
+  );
+  const snapBgDone = await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    skipGitInspect: true,
+  });
+  assert.ok(
+    getStorePerfCounters().worktreeGitSpawns > spawnsBeforeBgPoll,
+    'Background task completion on IDLE thread must force one-shot git refresh',
+  );
+  assert.equal(snapBgDone.threads[0].git.dirtyCount, 1);
+
+  // P2-2: cancelThread must invalidate worktreeGitCache immediately
+  await inspectWorktreeGit(wtTag, {
+    baseRef: 'origin/release',
+    defaultBranch: 'main',
+    repoRoot: repoDir,
+    maxAgeMs: 25_000,
+  });
+  writeFileSync(join(wtTag, 'cancel-dirty.txt'), 'after edit before cancel\n', 'utf8');
+  await cancelThread(
+    {
+      threadId: 'thr-001',
+      workspacePath: repoDir,
+      coordinatorId: coordConvId,
+    },
+    {
+      cancelCascadeInvocation: async () => ({ ok: true }),
+      getConversation: async () => ({
+        conversation: { state: { runState: 'RUN_STATE_IDLE' } },
+      }),
+    },
+  );
+  const afterCancelGit = await inspectWorktreeGit(wtTag, {
+    baseRef: 'origin/release',
+    defaultBranch: 'main',
+    repoRoot: repoDir,
+    maxAgeMs: 25_000,
+  });
+  assert.equal(
+    afterCancelGit.dirtyCount,
+    2,
+    'cancelThread() must invalidate worktreeGitCache so 25s TTL cache does not serve stale dirtyCount',
+  );
+
+  // P2-3: listTasksForScope({ taskId }) for an archived task must compute tasksDigest with active slot = 0
+  const archTask = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoDir,
+      coordinatorId: coordConvId,
+      title: 'To Archive Task',
+    })
+  ).task;
+  await manageTasks({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId: archTask.localId,
+  });
+  const archSingle = await listTasksForScope({
+    workspacePath: repoDir,
+    coordinatorId: coordConvId,
+    taskId: archTask.localId,
+  });
+  assert.equal(archSingle.task.status, 'archived');
+  assert.equal(archSingle.archivedTasksCount, 1);
+  assert.match(
+    archSingle.tasksDigest,
+    /^0:1:/,
+    `Archived task single-query tasksDigest must not count archived item in active slot (got ${archSingle.tasksDigest})`,
   );
 });
