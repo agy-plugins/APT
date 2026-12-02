@@ -181,4 +181,4 @@ node --test tests/*.test.mjs
 
 ---
 
-Сообщество: [LINUX DO](https://linux.do) | Лицензия: [MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)
+Сообщество: [LINUX DO](https://linux.do) | Лицензия: [MIT License](./LICENSE)

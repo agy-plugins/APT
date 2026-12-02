@@ -181,4 +181,4 @@ node --test tests/*.test.mjs
 
 ---
 
-커뮤니티: [LINUX DO](https://linux.do) | 라이선스: [MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)
+커뮤니티: [LINUX DO](https://linux.do) | 라이선스: [MIT License](./LICENSE)

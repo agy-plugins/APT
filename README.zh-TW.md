@@ -181,4 +181,4 @@ node --test tests/*.test.mjs
 
 ---
 
-友情連結：[LINUX DO - 新的理想型社區](https://linux.do) | 開源協議：[MIT License](./LICENSE) © 2026 [ShawnJim](https://github.com/ShawnJim)
+友情連結：[LINUX DO - 新的理想型社區](https://linux.do) | 開源協議：[MIT License](./LICENSE)
