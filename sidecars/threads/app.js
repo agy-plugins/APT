@@ -13729,10 +13729,11 @@
         const action = actionBtn.dataset?.action || '';
         if (action === 'ext-retry') {
           e.stopPropagation?.();
+          externalCodexExpanded = true;
           const inArchView =
             typeof externalCodexView !== 'undefined' && externalCodexView === 'archived';
           loadExternalCodexSessions({
-            forceRefresh: true,
+            forceRefresh: false,
             fromUserClick: true,
             includeArchived: inArchView,
           });
