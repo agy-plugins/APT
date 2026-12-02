@@ -2,8 +2,14 @@
   'use strict';
 
   const BOARD_POLL_MS = 2200;
+  const BOARD_POLL_IDLE_MS = 6000;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
+  const BOARD_POLL_BLURRED_MS = 12_000;
+  const BOARD_POLL_BLURRED_IDLE_MS = 30_000;
   const CHAT_POLL_MS = 1200;
+  const CHAT_POLL_IDLE_MS = 6000;
+  const CHAT_POLL_BLURRED_MS = 10_000;
+  const CHAT_POLL_BLURRED_IDLE_MS = 30_000;
   const EXPECTED_SERVER_API_REVISION = 21;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
@@ -3585,6 +3591,7 @@
   let boardRefreshInFlight = false;
   let boardRefreshQueuedForce = false;
   let lastBoardRefreshAt = 0;
+  let isWindowBlurred = false;
   let boardInitErrorActive = false;
   let boardInitErrorMessage = '';
   let lastRelTimeRefreshAt = 0;
@@ -3597,6 +3604,7 @@
   let lastThreadStamp = '';
   let lastRenderedItems = null;
   let threadRefreshInFlight = false;
+  let lastThreadRefreshAt = 0;
   let openThreadReqSeq = 0;
   let openThreadAbortController = null;
   let openThreadEpochRetryCount = 0;
@@ -6972,7 +6980,7 @@
     });
   }
 
-  async function loadCoordTaskDetail(taskKey, { force = false } = {}) {
+  async function loadCoordTaskDetail(taskKey, { force = false, _epochRetry = 0 } = {}) {
     const cleanKey = String(taskKey || '').trim();
     if (!cleanKey || typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
       return null;
@@ -6997,6 +7005,67 @@
       promise: null,
     };
     cachedTaskDetailByKey.set(cleanKey, entry);
+
+    const cleanupStaleEntry = () => {
+      const curToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+      const isCurrentEntry = cachedTaskDetailByKey.get(cleanKey) === entry;
+      if (myToken !== curToken) {
+        if (isCurrentEntry) cachedTaskDetailByKey.delete(cleanKey);
+        return;
+      }
+      if (!isCurrentEntry) return;
+      if (existing?.task) {
+        cachedTaskDetailByKey.set(cleanKey, {
+          ...existing,
+          loading: false,
+          promise: null,
+        });
+      } else {
+        cachedTaskDetailByKey.delete(cleanKey);
+      }
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof currentTab !== 'undefined' && currentTab !== 'threads') {
+        if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
+      }
+      if (
+        typeof expandedArchivedTaskThreadIds !== 'undefined' &&
+        expandedArchivedTaskThreadIds.has(cleanKey) &&
+        _epochRetry < 2
+      ) {
+        Promise.resolve().then(() => {
+          if (typeof taskMutationToken === 'number' && myToken !== taskMutationToken) {
+            return;
+          }
+          if (
+            typeof expandedArchivedTaskThreadIds !== 'undefined' &&
+            expandedArchivedTaskThreadIds.has(cleanKey) &&
+            typeof supportsCoordinatorTasks === 'function' &&
+            supportsCoordinatorTasks()
+          ) {
+            loadCoordTaskDetail(cleanKey, { force: false, _epochRetry: _epochRetry + 1 });
+          }
+        });
+        return;
+      }
+      if (
+        typeof lastSnap !== 'undefined' &&
+        lastSnap &&
+        typeof renderBoard === 'function' &&
+        currentTab === 'threads'
+      ) {
+        renderBoard(lastSnap);
+      }
+      if (
+        typeof archivedTasksSectionExpanded !== 'undefined' &&
+        archivedTasksSectionExpanded &&
+        typeof renderArchivedTasksSection === 'function'
+      ) {
+        renderArchivedTasksSection(lastSnap);
+      }
+    };
+
+    let settled = false;
     const promise = (async () => {
       try {
         const qs = new URLSearchParams(
@@ -7015,12 +7084,15 @@
           reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
           myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
         ) {
+          settled = true;
+          cleanupStaleEntry();
           return null;
         }
         inspectServerInfo(data, { expectServerInfo: true });
         if (!data?.ok || !data.task) {
           throw new Error(data?.error || L().coordTaskArchLoadErr);
         }
+        settled = true;
         cachedTaskDetailByKey.set(cleanKey, {
           stamp: buildTaskDetailCacheStamp(typeof lastSnap !== 'undefined' ? lastSnap : null),
           loading: false,
@@ -7038,6 +7110,8 @@
           currentTab === 'threads'
         ) {
           renderBoard(lastSnap);
+        } else if (typeof currentTab !== 'undefined' && currentTab !== 'threads') {
+          if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
         }
         if (
           typeof archivedTasksSectionExpanded !== 'undefined' &&
@@ -7048,10 +7122,12 @@
         }
         return data.task;
       } catch (err) {
+        settled = true;
         if (
           reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
           myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
         ) {
+          cleanupStaleEntry();
           return null;
         }
         cachedTaskDetailByKey.set(cleanKey, {
@@ -7062,6 +7138,7 @@
           task: existing?.task || null,
           promise: null,
         });
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
         if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
         if (
           typeof lastSnap !== 'undefined' &&
@@ -7070,6 +7147,8 @@
           currentTab === 'threads'
         ) {
           renderBoard(lastSnap);
+        } else if (typeof currentTab !== 'undefined' && currentTab !== 'threads') {
+          if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
         }
         if (
           typeof archivedTasksSectionExpanded !== 'undefined' &&
@@ -7082,16 +7161,20 @@
       }
     })();
 
-    entry.promise = promise;
-    cachedTaskDetailByKey.set(cleanKey, entry);
-    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
-    if (
-      typeof lastSnap !== 'undefined' &&
-      lastSnap &&
-      typeof renderBoard === 'function' &&
-      currentTab === 'threads'
-    ) {
-      renderBoard(lastSnap);
+    if (!settled && cachedTaskDetailByKey.get(cleanKey) === entry) {
+      entry.promise = promise;
+      cachedTaskDetailByKey.set(cleanKey, entry);
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (
+        typeof lastSnap !== 'undefined' &&
+        lastSnap &&
+        typeof renderBoard === 'function' &&
+        currentTab === 'threads'
+      ) {
+        renderBoard(lastSnap);
+      } else if (typeof currentTab !== 'undefined' && currentTab !== 'threads') {
+        if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
+      }
     }
     return promise;
   }
@@ -7122,7 +7205,7 @@
     );
   }
 
-  async function loadAllTasksForArchivedScope({ force = false } = {}) {
+  async function loadAllTasksForArchivedScope({ force = false, _epochRetry = 0 } = {}) {
     if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
       return [];
     }
@@ -7155,9 +7238,14 @@
     archivedTasksListErrorStamp = '';
     renderArchivedTasksSection(lastSnap);
 
-    const p = (async () => {
+    let skippedDueToEpoch = false;
+    let pStarted = false;
+    let settled = false;
+    let p = null;
+    p = (async () => {
       try {
         const qs = new URLSearchParams(buildScopePayload({ includeArchived: '1' }));
+        pStarted = true;
         const { data } = await fetchJsonWithTimeout(
           `/api/tasks?${qs}`,
           { method: 'GET' },
@@ -7167,6 +7255,9 @@
           reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
           myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
         ) {
+          if (myToken === (typeof taskMutationToken === 'number' ? taskMutationToken : 0)) {
+            skippedDueToEpoch = true;
+          }
           return [];
         }
         inspectServerInfo(data, { expectServerInfo: true });
@@ -7204,6 +7295,9 @@
           reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) ||
           myToken !== (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
         ) {
+          if (myToken === (typeof taskMutationToken === 'number' ? taskMutationToken : 0)) {
+            skippedDueToEpoch = true;
+          }
           return [];
         }
         archivedTasksListError = err?.message || L().archivedTasksSecLoadErr;
@@ -7212,20 +7306,43 @@
         renderArchivedTasksSection(lastSnap);
         return [];
       } finally {
-        if (
-          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
-          myToken === (typeof taskMutationToken === 'number' ? taskMutationToken : 0)
-        ) {
+        settled = true;
+        const isCurrentInFlight = archivedTasksInFlightPromise === p;
+        if (isCurrentInFlight) {
           archivedTasksListLoading = false;
-          if (archivedTasksInFlightPromise === p) {
-            archivedTasksInFlightPromise = null;
+          archivedTasksInFlightPromise = null;
+        } else if (!pStarted && !archivedTasksInFlightPromise) {
+          archivedTasksListLoading = false;
+        }
+        const curToken = typeof taskMutationToken === 'number' ? taskMutationToken : 0;
+        if (myToken === curToken) {
+          if (
+            isCurrentInFlight &&
+            skippedDueToEpoch &&
+            typeof archivedTasksSectionExpanded !== 'undefined' &&
+            archivedTasksSectionExpanded &&
+            _epochRetry < 2
+          ) {
+            Promise.resolve().then(() => {
+              if (typeof taskMutationToken === 'number' && myToken !== taskMutationToken) {
+                return;
+              }
+              if (
+                typeof archivedTasksSectionExpanded !== 'undefined' &&
+                archivedTasksSectionExpanded
+              ) {
+                loadAllTasksForArchivedScope({ force: false, _epochRetry: _epochRetry + 1 });
+              }
+            });
           }
-          renderArchivedTasksSection(lastSnap);
+          renderArchivedTasksSection(typeof lastSnap !== 'undefined' ? lastSnap : null);
         }
       }
     })();
 
-    archivedTasksInFlightPromise = p;
+    if (!settled) {
+      archivedTasksInFlightPromise = p;
+    }
     return p;
   }
 
@@ -7322,11 +7439,15 @@
       );
       let archBodyHtml = '';
       if (isArchExpanded) {
-        if (detailEntry?.loading || !detailEntry || (!detailEntry.error && detailEntry.stamp !== curStamp)) {
+        if (
+          !detailEntry ||
+          (!detailEntry.task && detailEntry.loading) ||
+          (!detailEntry.task && !detailEntry.error && detailEntry.stamp !== curStamp)
+        ) {
           archBodyHtml = `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchLoading)}</div>`;
         } else if (detailEntry?.error) {
           archBodyHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(taskKey)}">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
-        } else if (detailEntry?.loaded) {
+        } else if (detailEntry?.loaded || detailEntry?.task) {
           const archThreads = (Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []).filter(
             (th) => th && th.archived,
           );
@@ -7887,11 +8008,15 @@
               : null;
           let threadsHtml = '';
           if (isThreadsExpanded) {
-            if (detailEntry?.loading || !detailEntry || (!detailEntry.error && detailEntry.stamp !== curDetailStamp)) {
+            if (
+              !detailEntry ||
+              (!detailEntry.task && detailEntry.loading) ||
+              (!detailEntry.task && !detailEntry.error && detailEntry.stamp !== curDetailStamp)
+            ) {
               threadsHtml = `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchLoading)}</div>`;
             } else if (detailEntry?.error) {
               threadsHtml = `<div class="pt-ctask-arch-state is-err">${esc(detailEntry.error)} <button type="button" class="row-act" data-action="coord-task-arch-retry" data-task-key="${esc(tkKey)}">${esc(t.coordTaskArchRetryBtn)}</button></div>`;
-            } else if (detailEntry?.loaded) {
+            } else if (detailEntry?.loaded || detailEntry?.task) {
               const archThreads = (Array.isArray(detailEntry.task?.threads) ? detailEntry.task.threads : []).filter(
                 (th) => th && th.archived,
               );
@@ -17215,6 +17340,9 @@
       if (typeof renderExternalCodexSection === 'function') {
         renderExternalCodexSection(snap);
       }
+      if (typeof syncPanelMotionState === 'function') {
+        syncPanelMotionState(snap);
+      }
       if (typeof syncLiveDurationTimer === 'function') {
         syncLiveDurationTimer(snap);
       }
@@ -21245,8 +21373,25 @@
     }
   }
 
-  async function refreshOpenThread(forceBottom = false, markRead = false) {
+  async function refreshOpenThread(forceBottom = false, markRead = false, opts = {}) {
     if (!openThreadId || (isPanelHidden() && !forceBottom)) return;
+    const fromPoll = Boolean(opts && opts.fromPoll);
+    const unfocusedNow =
+      typeof isWindowUnfocused === 'function' ? isWindowUnfocused() : isPanelHidden();
+    const baseChatPollFloor = typeof CHAT_POLL_MS === 'number' ? CHAT_POLL_MS : 1200;
+    const minChatPollMs =
+      typeof getEffectiveChatPollMs === 'function' ? getEffectiveChatPollMs() : baseChatPollFloor;
+    if (
+      !forceBottom &&
+      !markRead &&
+      (fromPoll || unfocusedNow) &&
+      minChatPollMs > baseChatPollFloor &&
+      typeof lastThreadRefreshAt === 'number' &&
+      lastThreadRefreshAt > 0 &&
+      Date.now() - lastThreadRefreshAt < minChatPollMs
+    ) {
+      return;
+    }
     if (threadRefreshInFlight) {
       if (!forceBottom) return;
       abortOpenThreadRequest();
@@ -21353,6 +21498,9 @@
       }
     } finally {
       if (reqSeq === openThreadReqSeq) {
+        if (typeof lastThreadRefreshAt === 'number') {
+          lastThreadRefreshAt = Date.now();
+        }
         threadRefreshInFlight = false;
         if (openThreadAbortController === controller) {
           openThreadAbortController = null;
@@ -23019,17 +23167,34 @@
     }
   }
 
-  async function refreshBoard(force = false) {
+  async function refreshBoard(force = false, opts = {}) {
     if (isPanelHidden() && !force) return;
+    const fromPoll = Boolean(opts && opts.fromPoll);
     const isDetailOpen = Boolean(
       openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId),
     );
     const isSettingsActive = Boolean(typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen);
+    const unfocusedNow =
+      typeof isWindowUnfocused === 'function' ? isWindowUnfocused() : isPanelHidden();
+    const basePollFloor = typeof BOARD_POLL_MS === 'number' ? BOARD_POLL_MS : 2200;
+    const whileOpenPollMs =
+      typeof BOARD_POLL_WHILE_THREAD_OPEN_MS === 'number' ? BOARD_POLL_WHILE_THREAD_OPEN_MS : 10_000;
+    const basePollMs =
+      typeof getEffectiveBoardPollMs === 'function' ? getEffectiveBoardPollMs() : basePollFloor;
+    const minBoardPollMs =
+      isDetailOpen || isSettingsActive
+        ? Math.max(whileOpenPollMs, basePollMs)
+        : basePollMs;
+    const shouldCheckBoardThrottle =
+      isDetailOpen ||
+      isSettingsActive ||
+      unfocusedNow ||
+      (fromPoll && minBoardPollMs > basePollFloor);
     if (
       !force &&
-      (isDetailOpen || isSettingsActive) &&
+      shouldCheckBoardThrottle &&
       lastBoardRefreshAt > 0 &&
-      Date.now() - lastBoardRefreshAt < BOARD_POLL_WHILE_THREAD_OPEN_MS
+      Date.now() - lastBoardRefreshAt < minBoardPollMs
     ) {
       return;
     }
@@ -23352,6 +23517,9 @@
         ) {
           renderBoard(data);
         } else {
+          if (typeof syncPanelMotionState === 'function') {
+            syncPanelMotionState(data);
+          }
           if (typeof refreshLiveThreadDurations === 'function') {
             refreshLiveThreadDurations();
           }
@@ -25278,10 +25446,15 @@
   });
 
   document.addEventListener('visibilitychange', () => {
+    if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (!document.hidden) {
       if (typeof refreshRelativeTimeElements === 'function') {
         refreshRelativeTimeElements();
+      }
+      if (typeof isWindowBlurred === 'undefined' || !isWindowBlurred) {
+        lastBoardRefreshAt = 0;
+        if (typeof lastThreadRefreshAt === 'number') lastThreadRefreshAt = 0;
       }
       if (openThreadId) refreshOpenThread(false, false);
       if (settingsScreenOpen) {
@@ -25292,6 +25465,33 @@
       refreshBoard(false);
     }
   });
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('blur', () => {
+      isWindowBlurred = true;
+      if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
+      if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
+    });
+    window.addEventListener('focus', () => {
+      isWindowBlurred = false;
+      if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
+      if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
+      if (!isPanelHidden()) {
+        if (typeof refreshRelativeTimeElements === 'function') {
+          refreshRelativeTimeElements();
+        }
+        lastBoardRefreshAt = 0;
+        if (typeof lastThreadRefreshAt === 'number') lastThreadRefreshAt = 0;
+        if (openThreadId) refreshOpenThread(false, false);
+        if (settingsScreenOpen) {
+          loadSettingsData({
+            syncInputs: !settingsDirtyByUser && !isSettingsDraftDirty(),
+          });
+        }
+        refreshBoard(false);
+      }
+    });
+  }
 
   // ---------- Background Watchdog Patrol UI & Settings ----------
   const WD_DEFAULT_VALS = {
@@ -27558,6 +27758,11 @@
     });
   }
 
+  function isWindowUnfocused() {
+    if (typeof isPanelHidden === 'function' && isPanelHidden()) return true;
+    return Boolean(typeof isWindowBlurred !== 'undefined' && isWindowBlurred);
+  }
+
   function hasActiveRunningThreads(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
     const list = snap && Array.isArray(snap.threads) ? snap.threads : null;
     if (!list || !list.length) return false;
@@ -27571,8 +27776,43 @@
     );
   }
 
+  function getEffectiveBoardPollMs(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const unfocused = isWindowUnfocused();
+    const running = hasActiveRunningThreads(snap);
+    if (unfocused) {
+      return running ? BOARD_POLL_BLURRED_MS : BOARD_POLL_BLURRED_IDLE_MS;
+    }
+    return running ? BOARD_POLL_MS : BOARD_POLL_IDLE_MS;
+  }
+
+  function getEffectiveChatPollMs(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const unfocused = isWindowUnfocused();
+    let running = hasActiveRunningThreads(snap);
+    if (!running && typeof openThreadObj !== 'undefined' && openThreadObj && !openThreadObj.archived) {
+      if (
+        openThreadObj.bucket === 'working' ||
+        openThreadObj.runState === 'RUN_STATE_RUNNING' ||
+        Boolean(openThreadObj.hasPendingBgTask)
+      ) {
+        running = true;
+      }
+    }
+    if (unfocused) {
+      return running ? CHAT_POLL_BLURRED_MS : CHAT_POLL_BLURRED_IDLE_MS;
+    }
+    return running ? CHAT_POLL_MS : CHAT_POLL_IDLE_MS;
+  }
+
+  function syncPanelMotionState(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root || !root.classList || typeof root.classList.toggle !== 'function') return;
+    root.classList.toggle('pt-anim-paused', isWindowUnfocused());
+    root.classList.toggle('pt-all-idle', !hasActiveRunningThreads(snap));
+  }
+
   function shouldRunLiveDurationTimer(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
     if (typeof document === 'undefined' || document.hidden) return false;
+    if (typeof isWindowBlurred !== 'undefined' && isWindowBlurred) return false;
     if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) return false;
     if (typeof openThreadId !== 'undefined' && openThreadId) return false;
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return false;
@@ -27741,12 +27981,17 @@
     loadPluginUpdateStatus({ bg: true });
     await refreshBoard(true);
     setInterval(() => {
-      refreshBoard(false);
+      refreshBoard(false, { fromPoll: true });
     }, BOARD_POLL_MS);
     setInterval(() => {
-      if (openThreadId) refreshOpenThread(false, false);
+      if (openThreadId) refreshOpenThread(false, false, { fromPoll: true });
     }, CHAT_POLL_MS);
-    syncLiveDurationTimer(lastSnap);
+    if (typeof syncPanelMotionState === 'function') {
+      syncPanelMotionState(lastSnap);
+    }
+    if (typeof syncLiveDurationTimer === 'function') {
+      syncLiveDurationTimer(lastSnap);
+    }
   }
 
   start();

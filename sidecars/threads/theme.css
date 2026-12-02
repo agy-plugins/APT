@@ -9073,3 +9073,30 @@ button.row-act.act-legacy-split:disabled {
     font-size: 10.5px;
   }
 }
+
+/* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */
+:root.pt-anim-paused .animate-shimmer-text,
+:root.pt-anim-paused .status-badge-dot.run,
+:root.pt-anim-paused .sdot.run,
+:root.pt-anim-paused .live-dot::after,
+:root.pt-anim-paused .goal-stat-chip.is-working .goal-stat-dot,
+:root.pt-anim-paused .run-dot,
+:root.pt-anim-paused .o2-thd.running,
+:root.pt-anim-paused .o2-ti.running,
+:root.pt-anim-paused .o2-ti.in_progress,
+:root.pt-anim-paused svg.row-spinner,
+:root.pt-anim-paused :not(svg).row-spinner,
+:root.pt-anim-paused .prog-svg.spin,
+:root.pt-anim-paused .step-ico.active,
+:root.pt-anim-paused .step-ico.in_progress,
+:root.pt-anim-paused .shimmer-skeleton,
+:root.pt-anim-paused #btn-settings-refresh-models.spinning svg,
+:root.pt-anim-paused .board-drift-dot,
+:root.pt-anim-paused .wd-patrol-chip.is-busy .wd-chip-dot {
+  animation-play-state: paused !important;
+}
+
+:root.pt-all-idle .live-dot::after {
+  animation: none;
+  opacity: 0;
+}
