@@ -44,9 +44,11 @@ import {
   dispatchThread,
   executeDecisionAction,
   executeTaskAction,
+  executeTaskDossierAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
+  getTaskDossierForScope,
   getThreadMessages,
   hasActiveSyncThreadsInFlight,
   initCoordinator,
@@ -62,6 +64,7 @@ import {
   probeCodexEnvironment,
   readMemoryTopic,
   readProjectMemory,
+  readTaskDossierDocForScope,
   rebindCoordinator,
   refreshExistingProjectMemoryHygiene,
   requestBatchArchiveWorktreesToCoordinator,
@@ -1656,6 +1659,109 @@ async function handleTaskAction(data = {}) {
   }
 }
 app.api('/api/task_action', handleTaskAction, 'POST');
+
+async function handleTaskDossier(data = {}) {
+  try {
+    const hasCreateIfMissing =
+      data.createIfMissing !== undefined &&
+      data.createIfMissing !== null &&
+      data.createIfMissing !== '';
+    const res = await getTaskDossierForScope({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      taskId: data.taskId || '',
+      ...(typeof data.briefPath === 'string' ? { briefPath: data.briefPath } : {}),
+      ...(hasCreateIfMissing ? { createIfMissing: parseBool(data.createIfMissing, false) } : {}),
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_dossier', handleTaskDossier, 'GET');
+
+async function handleTaskDossierDoc(data = {}) {
+  try {
+    const res = await readTaskDossierDocForScope({
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      taskId: data.taskId || '',
+      docId: data.docId || '',
+      target: data.target || '',
+    });
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_dossier_doc', handleTaskDossierDoc, 'GET');
+
+async function handleTaskDossierAction(data = {}) {
+  const normAction = String(data?.action || '').trim().toLowerCase();
+  try {
+    const res = await executeTaskDossierAction({
+      action: data.action || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      taskId: data.taskId || '',
+      ...(typeof data.briefPath === 'string' ? { briefPath: data.briefPath } : {}),
+      ...(data.docId !== undefined ? { docId: data.docId } : {}),
+      ...(data.docKind !== undefined ? { docKind: data.docKind } : {}),
+      ...(data.label !== undefined ? { label: data.label } : {}),
+      ...(data.target !== undefined ? { target: data.target } : {}),
+      ...(data.message !== undefined ? { message: data.message } : {}),
+      ...(data.reason !== undefined ? { reason: data.reason } : {}),
+    });
+    return {
+      ...res,
+      action: res?.action || normAction,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      ...(normAction ? { action: normAction } : {}),
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err.message,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/task_dossier_action', handleTaskDossierAction, 'POST');
 
 async function handleWatchdogStatus(data = {}) {
   try {

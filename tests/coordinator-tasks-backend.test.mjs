@@ -809,6 +809,10 @@ test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation
     'unlink_thread',
     'complete',
     'archive',
+    'get_dossier',
+    'update_dossier',
+    'attach_doc',
+    'detach_doc',
   ]);
   const dispatchTool = tools.find((x) => x.name === 'dispatch_thread');
   assert.ok(dispatchTool.inputSchema.properties.taskId, 'dispatch_thread must expose taskId');
