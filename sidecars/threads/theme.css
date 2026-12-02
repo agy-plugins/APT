@@ -9107,6 +9107,117 @@ button.row-act.act-legacy-split:disabled {
 .pt-dossier-toast-bar {
   margin: 0;
 }
+.pt-dossier-bg-bar {
+  flex-shrink: 0;
+  margin: 8px 16px 2px;
+  padding: 9px 11px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.pt-dossier-bg-bar[hidden] {
+  display: none;
+}
+.pt-dossier-bg-bar.is-running {
+  border-color: color-mix(in srgb, var(--pt-accent) 36%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-accent) 9%, var(--pt-surface-1));
+}
+.pt-dossier-bg-bar.is-conflict {
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-warn-soft) 72%, var(--pt-surface-1));
+}
+.pt-dossier-bg-bar.is-failed {
+  border-color: color-mix(in srgb, var(--pt-stop-red, #ef4444) 44%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-stop-red, #ef4444) 10%, var(--pt-surface-1));
+}
+.pt-dossier-bg-bar.is-canceled {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+}
+.pt-dossier-bg-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.pt-dossier-bg-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 4px;
+  flex: none;
+}
+.pt-dossier-bg-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pt-dossier-bg-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--pt-text-xs);
+  font-weight: 600;
+  color: var(--pt-fg);
+  line-height: 1.4;
+  word-break: break-word;
+}
+.pt-dossier-bg-bar.is-conflict .pt-dossier-bg-title {
+  color: var(--pt-warn);
+}
+.pt-dossier-bg-bar.is-failed .pt-dossier-bg-title {
+  color: var(--pt-stop-red, #f87171);
+}
+.pt-dossier-bg-meta {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--pt-sub);
+  font-family: var(--pt-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pt-dossier-bg-preview {
+  padding: 5px 8px;
+  border-radius: var(--pt-r-xs);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-fg-2);
+  font-size: 11px;
+  line-height: 1.42;
+  max-height: 64px;
+  overflow: hidden;
+  word-break: break-word;
+}
+.pt-dossier-bg-err {
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--pt-fg-2);
+  word-break: break-word;
+}
+.pt-dossier-bg-acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+button.row-act.act-warn {
+  color: var(--pt-warn);
+  border-color: color-mix(in srgb, var(--pt-warn) 42%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-warn) 12%, var(--pt-surface-1));
+}
+button.row-act.act-warn:hover:not(:disabled) {
+  background: var(--pt-warn-soft);
+  border-color: color-mix(in srgb, var(--pt-warn) 58%, transparent);
+  color: var(--pt-warn);
+}
 .pt-dossier-tabs {
   padding: 0 16px;
 }
@@ -9507,6 +9618,32 @@ button.row-act.act-legacy-split:disabled {
 :root[data-theme="light"] .pt-md-chk.is-checked {
   color: color-mix(in srgb, var(--pt-ok) 84%, #111827);
 }
+:root[data-theme="light"] .pt-dossier-bg-bar.is-running {
+  background: #f0f9ff;
+  border-color: color-mix(in srgb, var(--pt-accent) 34%, transparent);
+}
+:root[data-theme="light"] .pt-dossier-bg-bar.is-conflict {
+  background: #fffbeb;
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, transparent);
+}
+:root[data-theme="light"] .pt-dossier-bg-bar.is-conflict .pt-dossier-bg-title,
+:root[data-theme="light"] button.row-act.act-warn,
+:root[data-theme="light"] button.row-act.act-warn:hover:not(:disabled) {
+  color: #8a6108;
+}
+:root[data-theme="light"] .pt-dossier-bg-bar.is-failed {
+  background: #fef2f2;
+  border-color: color-mix(in srgb, #dc2626 36%, transparent);
+}
+:root[data-theme="light"] .pt-dossier-bg-bar.is-failed .pt-dossier-bg-title {
+  color: #b91c1c;
+}
+:root[data-theme="light"] .pt-dossier-bg-bar.is-canceled {
+  background: #ffffff;
+}
+:root[data-theme="light"] .pt-dossier-bg-preview {
+  background: rgba(255, 255, 255, 0.85);
+}
 
 @media (max-width: 360px) {
   .o2-threads > .o2-h {
@@ -9558,6 +9695,13 @@ button.row-act.act-legacy-split:disabled {
     padding: 6px 10px;
     flex-wrap: wrap;
   }
+  .pt-dossier-bg-bar {
+    margin: 6px 10px 2px;
+    padding: 8px 9px;
+  }
+  .pt-dossier-bg-acts {
+    gap: 5px;
+  }
   .pt-dossier-tabs {
     padding: 0 10px;
   }
@@ -9585,7 +9729,8 @@ button.row-act.act-legacy-split:disabled {
     max-width: 112px;
     padding: 0 5px;
   }
-  .pt-dossier-hdr-right .row-act {
+  .pt-dossier-hdr-right .row-act,
+  .pt-dossier-bg-acts .row-act {
     padding: 0 6px;
     font-size: 10.5px;
   }
