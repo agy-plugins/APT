@@ -5114,6 +5114,14 @@
     ) {
       syncDossierBgApplyModalLocale();
     }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'external_codex_archive' &&
+      !activeModalCtx.busy &&
+      typeof syncExternalCodexArchiveModalLocale === 'function'
+    ) {
+      syncExternalCodexArchiveModalLocale();
+    }
 
     if (changed) {
       if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
@@ -6611,49 +6619,15 @@
     }
   }
 
-  function openExternalCodexArchiveModal({
-    sessions = [],
-    isBatch = false,
-    triggerBtn = null,
-    onDone = null,
-  } = {}) {
+  function syncExternalCodexArchiveModalLocale() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'external_codex_archive') return;
     const t = L();
-    if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
-      flashToast(t.extCodexArchiveUnsupportedErr, 'warn', 4200);
-      return false;
-    }
-    if (
-      (typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
-        externalCodexArchiveMutationInFlight) ||
-      activeModalCtx?.busy
-    ) {
-      return false;
-    }
-    const collected = collectSafeExternalCodexEntries(sessions, { checkBusy: true });
-    if (collected.blocked || !collected.entries.length) return false;
-    const allValidSessions = collected.entries;
-    const maxBatch =
-      typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
-        ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
-        : 500;
-    const totalCount = allValidSessions.length;
-    const batchSessions = allValidSessions.slice(0, maxBatch);
-    const remainingCount = Math.max(0, totalCount - batchSessions.length);
-
-    const batchMode = Boolean(isBatch || batchSessions.length > 1 || totalCount > 1);
-    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
-    activeModalCtx = {
-      mode: 'external_codex_archive',
-      sessionIds: batchSessions.map((s) => s.sessionId),
-      sessions: batchSessions,
-      totalCount,
-      remainingCount,
-      batchLimit: maxBatch,
-      isBatch: batchMode,
-      triggerBtn,
-      busy: false,
-      onDone,
-    };
+    const batchSessions = Array.isArray(activeModalCtx.sessions) ? activeModalCtx.sessions : [];
+    if (!batchSessions.length) return;
+    const totalCount = Number(activeModalCtx.totalCount) || batchSessions.length;
+    const batchMode = Boolean(
+      activeModalCtx.isBatch || batchSessions.length > 1 || totalCount > 1,
+    );
 
     elModalTitle.textContent = batchMode
       ? t.extCodexArchiveModalTitleBatch
@@ -6698,6 +6672,54 @@
 
     elModalWarn.hidden = false;
     elModalWarn.textContent = t.extCodexArchiveModalNotice;
+    syncModalConfirmButton();
+  }
+
+  function openExternalCodexArchiveModal({
+    sessions = [],
+    isBatch = false,
+    triggerBtn = null,
+    onDone = null,
+  } = {}) {
+    const t = L();
+    if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
+      flashToast(t.extCodexArchiveUnsupportedErr, 'warn', 4200);
+      return false;
+    }
+    if (
+      (typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
+        externalCodexArchiveMutationInFlight) ||
+      activeModalCtx?.busy
+    ) {
+      return false;
+    }
+    const collected = collectSafeExternalCodexEntries(sessions, { checkBusy: true });
+    if (collected.blocked || !collected.entries.length) return false;
+    const allValidSessions = collected.entries;
+    const maxBatch =
+      typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
+        ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
+        : 500;
+    const totalCount = allValidSessions.length;
+    const batchSessions = allValidSessions.slice(0, maxBatch);
+    const remainingCount = Math.max(0, totalCount - batchSessions.length);
+
+    const batchMode = Boolean(isBatch || batchSessions.length > 1 || totalCount > 1);
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'external_codex_archive',
+      sessionIds: batchSessions.map((s) => s.sessionId),
+      sessions: batchSessions,
+      totalCount,
+      remainingCount,
+      batchLimit: maxBatch,
+      isBatch: batchMode,
+      triggerBtn,
+      busy: false,
+      onDone,
+    };
+
+    syncExternalCodexArchiveModalLocale();
     elModalRemoveRow.hidden = true;
     elModalBranchRow.hidden = true;
     elModalForceRow.hidden = true;
@@ -6708,7 +6730,6 @@
     elModalCancel.disabled = false;
     elModalClose.disabled = false;
 
-    syncModalConfirmButton();
     elModalBackdrop.hidden = false;
     elModalConfirm.focus();
     return true;
@@ -6738,7 +6759,13 @@
     }
     externalCodexSessions = nextActive;
     if (typeof externalCodexActiveCount === 'number') {
-      externalCodexActiveCount = nextActive.length;
+      if (!externalCodexLoaded && res && Number.isFinite(Number(res.activeCount))) {
+        externalCodexActiveCount = Math.max(0, Number(res.activeCount));
+      } else if (externalCodexLoaded) {
+        externalCodexActiveCount = nextActive.length;
+      } else {
+        externalCodexActiveCount = Math.max(0, externalCodexActiveCount - lowerSet.size);
+      }
     }
     if (typeof externalCodexArchivedCount === 'number') {
       if (res && Number.isFinite(Number(res.archivedCount))) {
@@ -6911,8 +6938,7 @@
       }
 
       if (activeModalCtx === ctx) closePtModal(true);
-      const effectiveIds =
-        Array.isArray(res.archivedIds) && res.archivedIds.length ? res.archivedIds : ids;
+      const effectiveIds = Array.isArray(res.archivedIds) ? res.archivedIds : ids;
       applyExternalCodexArchiveLocalState(effectiveIds, res);
       if (typeof ctx.onDone === 'function') await ctx.onDone(res);
       const countDone =
@@ -7032,10 +7058,7 @@
         throw new Error(res?.error || L().extCodexUnarchiveErrToast);
       }
 
-      const effectiveIds =
-        Array.isArray(res.unarchivedIds) && res.unarchivedIds.length
-          ? res.unarchivedIds
-          : cleanIds;
+      const effectiveIds = Array.isArray(res.unarchivedIds) ? res.unarchivedIds : cleanIds;
       applyExternalCodexUnarchiveLocalState(effectiveIds, res);
       if (typeof onDone === 'function') await onDone(res);
       const countDone =
