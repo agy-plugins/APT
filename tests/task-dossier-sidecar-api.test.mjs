@@ -519,6 +519,19 @@ test('Sidecar HTTP E2E: /api/task_dossier timeline aggregation, /api/task_dossie
     ['thr-003', 'thr-002', 'thr-001'],
     'timeline must sort descending by lastCompletedAt || archivedAt || updatedAt || createdAt',
   );
+  assert.deepEqual(
+    d0.json.timeline.map((th) => th.conversationId),
+    ['conv-thr-3', 'conv-thr-2', 'conv-thr-1'],
+    'timeline entries must project conversationId for active and archived threads',
+  );
+  assert.deepEqual(
+    d0.json.timeline.map((th) => th.summary),
+    ['', 'Completed API', 'Done step 1'],
+    'timeline entries must project summary alongside lastSummary',
+  );
+  for (const tlEntry of d0.json.timeline) {
+    assert.ok(tlEntry.engineCapabilities && typeof tlEntry.engineCapabilities === 'object', 'timeline entries must project engineCapabilities');
+  }
   assert.equal(d0.json.counts.total, 3);
   assert.equal(d0.json.counts.archived, 1);
 
@@ -617,7 +630,7 @@ test('Sidecar HTTP E2E: /api/task_dossier timeline aggregation, /api/task_dossie
   });
   assert.equal(attUrl.json.ok, true);
 
-  // Reading bound doc works
+  // Reading bound doc works (both fileUri & uri alias, plus path query alias)
   const docReadOk = await srv.request(
     `/api/task_dossier_doc?${scopeQs.toString()}&docId=${encodeURIComponent(boundDocId)}`,
   );
@@ -625,6 +638,60 @@ test('Sidecar HTTP E2E: /api/task_dossier timeline aggregation, /api/task_dossie
   assert.equal(docReadOk.json.doc.exists, true);
   assert.ok(docReadOk.json.doc.content.includes('# Bound Spec'));
   assert.ok(docReadOk.json.doc.fileUri.startsWith('file://'));
+  assert.equal(docReadOk.json.doc.uri, docReadOk.json.doc.fileUri);
+
+  const docReadPathAlias = await srv.request(
+    `/api/task_dossier_doc?${scopeQs.toString()}&path=${encodeURIComponent('docs/bound-spec.md')}`,
+  );
+  assert.equal(docReadPathAlias.json.ok, true);
+  assert.equal(docReadPathAlias.json.doc.id, boundDocId);
+
+  // Defensive path/url aliases & memory docKind on /api/task_dossier_action
+  mkdirSync(join(repoA, '.agents', 'memory'), { recursive: true });
+  writeFileSync(join(repoA, '.agents', 'memory', 'topic-1.md'), '# Topic 1\n', 'utf8');
+  const attMemoryAlias = await srv.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      projectId: 'proj-a',
+      taskId: 'tsk-001',
+      action: 'attach_doc',
+      docKind: 'memory',
+      path: '.agents/memory/topic-1.md',
+      label: 'Topic Memory',
+    },
+  });
+  assert.equal(attMemoryAlias.json.ok, true);
+  assert.equal(attMemoryAlias.json.doc.kind, 'memory');
+
+  const attUrlAlias = await srv.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      projectId: 'proj-a',
+      taskId: 'tsk-001',
+      action: 'attach_doc',
+      url: 'https://github.com/agy-plugins/APT/issues/50',
+      label: 'Issue #50',
+    },
+  });
+  assert.equal(attUrlAlias.json.ok, true);
+  assert.equal(attUrlAlias.json.doc.kind, 'url');
+
+  const detUrlAlias = await srv.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-a',
+      projectId: 'proj-a',
+      taskId: 'tsk-001',
+      action: 'detach_doc',
+      url: 'https://github.com/agy-plugins/APT/issues/50',
+    },
+  });
+  assert.equal(detUrlAlias.json.ok, true);
 
   // Reading bound briefPath works
   const briefDocRead = await srv.request(

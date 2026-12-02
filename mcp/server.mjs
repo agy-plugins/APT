@@ -711,7 +711,7 @@ const TOOLS = [
         },
         docKind: {
           type: 'string',
-          enum: ['file', 'doc', 'plan', 'spec', 'reference', 'url'],
+          enum: ['file', 'doc', 'plan', 'spec', 'reference', 'memory', 'dossier', 'url'],
           description: 'Document kind for attach_doc (defaults to "url" for https:// targets, otherwise "file").',
         },
         label: {

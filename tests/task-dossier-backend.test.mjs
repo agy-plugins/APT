@@ -859,8 +859,29 @@ test('resolveSafeWorkspaceFilePath & attach_doc / detach_doc enforce path/symlin
     '.git/config',
     '.GIT/HEAD',
     'docs/.git/info/exclude',
+    'docs/spec.md.',
+    'docs/spec.md ',
+    'docs./spec.md',
+    'docs /spec.md',
   ]) {
     assert.throws(() => resolveSafeWorkspaceFilePath(repoA, badPath), `Must reject unsafe path: ${badPath}`);
+  }
+
+  // In-workspace symlink/junction pointing into .git must also be rejected (SYMLINK_ESCAPE)
+  const gitAliasDir = join(repoA, 'docs', 'git-alias');
+  let gitAliasOk = false;
+  try {
+    symlinkSync(join(repoA, '.git'), gitAliasDir, process.platform === 'win32' ? 'junction' : 'dir');
+    gitAliasOk = true;
+  } catch {
+    gitAliasOk = false;
+  }
+  if (gitAliasOk) {
+    assert.throws(
+      () => resolveSafeWorkspaceFilePath(repoA, 'docs/git-alias/HEAD'),
+      (err) => err?.code === 'SYMLINK_ESCAPE',
+      'In-workspace symlink/junction into .git must be rejected with SYMLINK_ESCAPE',
+    );
   }
 
   // Oversize file rejection (> 256 KB)
@@ -1014,6 +1035,31 @@ test('resolveSafeWorkspaceFilePath & attach_doc / detach_doc enforce path/symlin
     target: 'https://github.com/agy-plugins/APT/issues/2',
   });
   assert.equal(det2.task.docs.length, 18);
+
+  // docKind 'memory' and 'dossier' are accepted
+  mkdirSync(join(repoA, '.agents', 'memory'), { recursive: true });
+  writeFileSync(join(repoA, '.agents', 'memory', 'arch.md'), '# Arch\n', 'utf8');
+  const memDoc = await manageTasks({
+    action: 'attach_doc',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-sec',
+    taskId: created.task.localId,
+    docKind: 'memory',
+    target: '.agents/memory/arch.md',
+    label: 'Architecture Memory',
+  });
+  assert.equal(memDoc.doc.kind, 'memory');
+
+  const dossierDoc = await manageTasks({
+    action: 'attach_doc',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-sec',
+    taskId: created.task.localId,
+    docKind: 'dossier',
+    target: 'docs/spec.md',
+    label: 'Dossier Spec',
+  });
+  assert.equal(dossierDoc.doc.kind, 'dossier');
 });
 
 test('dispatchThread(taskId) copies .agents/tasks/<localId>.md into clean Worktree (dirtyCount=0) and buildWorkerPrompt preserves baseline bytes when no dossier/docs', async (t) => {
@@ -1127,6 +1173,36 @@ test('dispatchThread(taskId) copies .agents/tasks/<localId>.md into clean Worktr
   const split = splitWorkerAssignment(sentText);
   assert.ok(split);
   assert.equal(split.taskText, '请实现后端接口。');
+
+  // Custom .agents/tasks/*.md briefPath is prioritized when copying into clean Worktree
+  const customTask = await manageTasks({
+    action: 'create',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-disp',
+    title: '自定义档案路径任务',
+  });
+  await manageTasks({
+    action: 'update_dossier',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-disp',
+    taskId: customTask.task.localId,
+    briefPath: '.agents/tasks/custom-brief.md',
+    section: 'background',
+    mode: 'replace',
+    content: 'Custom dossier content',
+  });
+  const customDispatched = await dispatchThread({
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-disp',
+    taskId: customTask.task.localId,
+    title: '自定义路径子任务',
+    taskPrompt: '请按自定义档案执行。',
+    createWorktree: true,
+  });
+  assert.equal(customDispatched.git.dirtyCount, 0);
+  const wtCustomBrief = join(customDispatched.worktreePath, '.agents', 'tasks', 'custom-brief.md');
+  assert.equal(existsSync(wtCustomBrief), true, 'syncRulesIntoWorktree must copy custom .agents/tasks/*.md briefPath');
+  assert.ok(readFileSync(wtCustomBrief, 'utf8').includes('Custom dossier content'));
 });
 
 test('MCP manage_tasks exposes 11 actions and enforces dossier ops + fail-closed cross-project & retired coordinator guards', async (t) => {
@@ -1290,6 +1366,8 @@ test('MCP manage_tasks exposes 11 actions and enforces dossier ops + fail-closed
   for (const prop of ['briefPath', 'section', 'mode', 'content', 'docId', 'docKind', 'label', 'target', 'createIfMissing']) {
     assert.ok(manageTasksTool.inputSchema.properties[prop], `manage_tasks schema must expose ${prop}`);
   }
+  assert.ok(manageTasksTool.inputSchema.properties.docKind.enum.includes('memory'));
+  assert.ok(manageTasksTool.inputSchema.properties.docKind.enum.includes('dossier'));
 
   assert.notEqual(byId.get(4).isError, true);
   assert.equal(byId.get(4).structuredContent.task.roadmapSummary.nextTodo, 'Next MCP step');

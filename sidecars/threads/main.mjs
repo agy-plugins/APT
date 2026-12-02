@@ -1704,7 +1704,7 @@ async function handleTaskDossierDoc(data = {}) {
       projectId: data.projectId || '',
       taskId: data.taskId || '',
       docId: data.docId || '',
-      target: data.target || '',
+      target: data.target || data.path || '',
     });
     return {
       ...res,
@@ -1727,6 +1727,23 @@ app.api('/api/task_dossier_doc', handleTaskDossierDoc, 'GET');
 async function handleTaskDossierAction(data = {}) {
   const normAction = String(data?.action || '').trim().toLowerCase();
   try {
+    const rawTarget =
+      data.target !== undefined
+        ? data.target
+        : data.path !== undefined
+          ? data.path
+          : data.url;
+    const hasExplicitUrlOnly =
+      data.url !== undefined &&
+      data.target === undefined &&
+      data.path === undefined &&
+      data.docKind === undefined;
+    const resolvedDocKind =
+      data.docKind !== undefined
+        ? data.docKind
+        : hasExplicitUrlOnly && String(data.url || '').trim()
+          ? 'url'
+          : undefined;
     const res = await executeTaskDossierAction({
       action: data.action || '',
       workspacePath: data.workspacePath || data.workspace || '',
@@ -1737,9 +1754,9 @@ async function handleTaskDossierAction(data = {}) {
       taskId: data.taskId || '',
       ...(typeof data.briefPath === 'string' ? { briefPath: data.briefPath } : {}),
       ...(data.docId !== undefined ? { docId: data.docId } : {}),
-      ...(data.docKind !== undefined ? { docKind: data.docKind } : {}),
+      ...(resolvedDocKind !== undefined ? { docKind: resolvedDocKind } : {}),
       ...(data.label !== undefined ? { label: data.label } : {}),
-      ...(data.target !== undefined ? { target: data.target } : {}),
+      ...(rawTarget !== undefined ? { target: rawTarget } : {}),
       ...(data.message !== undefined ? { message: data.message } : {}),
       ...(data.reason !== undefined ? { reason: data.reason } : {}),
     });
