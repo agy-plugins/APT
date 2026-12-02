@@ -1247,6 +1247,7 @@ button.row-act.away:hover:not(:disabled) {
   margin: 0;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-width: 0;
   flex: 1 1 auto;
   font-size: inherit;
@@ -1337,6 +1338,85 @@ button.row-act.away:hover:not(:disabled) {
   outline-offset: 1px;
 }
 
+.o2-bulk-fold-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-sub);
+  font-family: var(--pt-font);
+  font-size: var(--pt-text-2xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    background-color 0.14s var(--pt-ease),
+    border-color 0.14s var(--pt-ease),
+    color 0.14s var(--pt-ease),
+    opacity 0.14s var(--pt-ease);
+}
+.o2-bulk-fold-btn[hidden] {
+  display: none;
+}
+.o2-bulk-fold-btn:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+.o2-bulk-fold-btn:hover:not(:disabled) {
+  background: var(--pt-hover);
+  border-color: var(--pt-line-strong);
+  color: var(--pt-fg);
+}
+.o2-bulk-fold-btn:active:not(:disabled) {
+  transform: none;
+}
+.o2-bulk-fold-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+.o2-bulk-fold-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--pt-dim);
+  transition: color 0.14s var(--pt-ease);
+}
+.o2-bulk-fold-btn:hover:not(:disabled) .o2-bulk-fold-ico,
+.o2-bulk-fold-btn:focus-visible .o2-bulk-fold-ico {
+  color: var(--pt-fg);
+}
+.o2-bulk-fold-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-theme="light"] .o2-bulk-fold-btn {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+  color: var(--pt-sub);
+}
+:root[data-theme="light"] .o2-bulk-fold-btn:hover:not(:disabled) {
+  background: var(--pt-hover);
+  border-color: var(--pt-line-strong);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"] .o2-bulk-fold-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 75%, transparent);
+  outline-offset: 1px;
+}
+
 .o2-batch-archive-btn {
   flex: 0 1 auto;
   min-width: 0;
@@ -1412,9 +1492,16 @@ button.row-act.away:hover:not(:disabled) {
   .o2-h {
     gap: 6px;
   }
+  .o2-h-title {
+    gap: 4px;
+  }
   .o2-h-toggle {
     gap: 4px;
     padding: 2px 4px 2px 2px;
+  }
+  .o2-bulk-fold-btn {
+    padding: 0 7px;
+    font-size: 10.5px;
   }
   .o2-batch-archive-btn {
     padding: 0 7px;
@@ -1424,6 +1511,13 @@ button.row-act.away:hover:not(:disabled) {
 @media (max-width: 320px) {
   .o2-h {
     gap: 6px;
+  }
+  .o2-h-title {
+    gap: 4px;
+  }
+  .o2-bulk-fold-btn {
+    padding: 0 6px;
+    font-size: 10.5px;
   }
   .o2-batch-archive-btn {
     padding: 0 7px;

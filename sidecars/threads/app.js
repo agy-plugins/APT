@@ -164,6 +164,12 @@
       secThreads: 'Threads',
       threadsToggleTip: 'Expand or collapse threads',
       threadsToggleAria: (n) => `Threads (${n}), expand or collapse`,
+      threadsCollapseAllBtn: 'Collapse All',
+      threadsExpandAllBtn: 'Expand All',
+      threadsCollapseAllTip: 'Collapse all task groups and active thread cards',
+      threadsExpandAllTip: 'Expand all task groups and active thread cards (keeps archived drawers collapsed)',
+      threadsCollapseAllFlatTip: 'Collapse all active thread cards',
+      threadsExpandAllFlatTip: 'Expand all active thread cards',
       stRunning: 'running',
       stConfirm: 'needs input',
       stReview: 'review',
@@ -1292,6 +1298,12 @@
       secThreads: '工作线程',
       threadsToggleTip: '展开或收起工作线程',
       threadsToggleAria: (n) => `工作线程 (${n})，展开或收起`,
+      threadsCollapseAllBtn: '全部折叠',
+      threadsExpandAllBtn: '全部展开',
+      threadsCollapseAllTip: '折叠全部任务分组与活跃线程卡片',
+      threadsExpandAllTip: '展开全部任务分组与活跃线程卡片（不自动展开已归档抽屉）',
+      threadsCollapseAllFlatTip: '折叠全部活跃线程卡片',
+      threadsExpandAllFlatTip: '展开全部活跃线程卡片',
       stRunning: '执行中',
       stConfirm: '待确认',
       stReview: '待审阅',
@@ -2398,6 +2410,12 @@
       secThreads: '工作執行緒',
       threadsToggleTip: '展開或收起工作執行緒',
       threadsToggleAria: (n) => `工作執行緒 (${n})，展開或收起`,
+      threadsCollapseAllBtn: '全部收起',
+      threadsExpandAllBtn: '全部展開',
+      threadsCollapseAllTip: '收起全部任務分組與活躍執行緒卡片',
+      threadsExpandAllTip: '展開全部任務分組與活躍執行緒卡片（不自動展開已封存抽屜）',
+      threadsCollapseAllFlatTip: '收起全部活躍執行緒卡片',
+      threadsExpandAllFlatTip: '展開全部活躍執行緒卡片',
       stRunning: '執行中',
       stConfirm: '待確認',
       stReview: '待審閱',
@@ -3421,6 +3439,10 @@
     chevronDown: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
     chevronRight: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
     chevronLeft: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>',
+    foldAll:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 4 12 9 17 4"/><polyline points="7 20 12 15 17 20"/></svg>',
+    unfoldAll:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 10 12 5 17 10"/><polyline points="7 14 12 19 17 14"/></svg>',
     check: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
     plus: '<svg class="ico ico-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     arrowUp:
@@ -12521,6 +12543,258 @@
     `;
   }
 
+  function computeThreadsBulkFoldState(active = [], snap = null, opts = {}) {
+    const activeList = Array.isArray(active) ? active : [];
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const isSectionCollapsed =
+      typeof opts?.isSectionCollapsed === 'boolean'
+        ? opts.isSectionCollapsed
+        : typeof threadsSectionCollapsed !== 'undefined' && Boolean(threadsSectionCollapsed);
+    const coordTasksCap =
+      typeof opts?.coordTasksCap === 'boolean'
+        ? opts.coordTasksCap
+        : typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const activeTasks = Array.isArray(opts?.activeTasks)
+      ? opts.activeTasks
+      : coordTasksCap && typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(effectiveSnap)
+        : [];
+    const hasActiveTasks = activeTasks.length > 0;
+    const requestedGroupMode =
+      typeof opts?.activeGroupMode === 'string'
+        ? opts.activeGroupMode
+        : coordTasksCap && hasActiveTasks && typeof resolveBoardGroupMode === 'function'
+          ? resolveBoardGroupMode(effectiveSnap)
+          : 'flat';
+    const activeGroupMode =
+      coordTasksCap && hasActiveTasks && requestedGroupMode === 'grouped' ? 'grouped' : 'flat';
+
+    const activeTaskKeySet = new Set(activeTasks.map((tk) => tk?.taskKey).filter(Boolean));
+    const hasUngrouped =
+      activeGroupMode === 'grouped' &&
+      activeList.some((th) => {
+        const tidKey = String(th?.taskId || '').trim();
+        return !(tidKey && activeTaskKeySet.has(tidKey));
+      });
+    const hasTargets =
+      activeGroupMode === 'grouped'
+        ? activeTasks.length > 0 || activeList.length > 0
+        : activeList.length > 0;
+
+    let anyVisibleExpanded = false;
+    if (activeGroupMode === 'grouped') {
+      const anyTaskOpen = activeTasks.some(
+        (tk) =>
+          tk?.taskKey &&
+          (typeof collapsedTaskIds === 'undefined' || !collapsedTaskIds.has(tk.taskKey)),
+      );
+      const isUngroupedCollapsed =
+        typeof ungroupedTasksCollapsed !== 'undefined' && Boolean(ungroupedTasksCollapsed);
+      anyVisibleExpanded = anyTaskOpen || (hasUngrouped && !isUngroupedCollapsed);
+    } else {
+      anyVisibleExpanded = activeList.some((th) =>
+        typeof isThreadCardOpen === 'function'
+          ? Boolean(isThreadCardOpen(th))
+          : typeof threadOpenState !== 'undefined' && threadOpenState.has(th?.threadId)
+            ? Boolean(threadOpenState.get(th.threadId))
+            : th?.bucket === 'working' || th?.bucket === 'waiting',
+      );
+    }
+
+    const mode = anyVisibleExpanded ? 'collapse' : 'expand';
+    const hidden = isSectionCollapsed || !hasTargets;
+    const t = L();
+    const label = mode === 'collapse' ? t.threadsCollapseAllBtn : t.threadsExpandAllBtn;
+    const tip =
+      activeGroupMode === 'grouped'
+        ? mode === 'collapse'
+          ? t.threadsCollapseAllTip
+          : t.threadsExpandAllTip
+        : mode === 'collapse'
+          ? t.threadsCollapseAllFlatTip
+          : t.threadsExpandAllFlatTip;
+    const iconHtml =
+      mode === 'collapse'
+        ? (typeof ICONS !== 'undefined' && ICONS.foldAll) || ''
+        : (typeof ICONS !== 'undefined' && ICONS.unfoldAll) || '';
+
+    return {
+      mode,
+      hidden,
+      hasTargets,
+      activeGroupMode,
+      activeTasks,
+      hasUngrouped,
+      anyVisibleExpanded,
+      label,
+      tip,
+      iconHtml,
+    };
+  }
+
+  function syncThreadsBulkFoldButton(
+    rootEl = null,
+    snap = null,
+    activeOverride = null,
+    precomputedMeta = null,
+  ) {
+    const root =
+      rootEl && typeof rootEl.querySelector === 'function'
+        ? rootEl
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    if (!root) return false;
+    const bulkBtn =
+      root.id === 'btn-threads-bulk-fold' ? root : root.querySelector?.('#btn-threads-bulk-fold');
+    if (!bulkBtn) return false;
+
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const active = Array.isArray(activeOverride)
+      ? activeOverride
+      : (Array.isArray(effectiveSnap?.threads)
+          ? effectiveSnap.threads
+          : typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)
+            ? cachedThreads
+            : []
+        ).filter((x) => x && !x.archived);
+    const meta =
+      precomputedMeta ||
+      (typeof computeThreadsBulkFoldState === 'function'
+        ? computeThreadsBulkFoldState(active, effectiveSnap)
+        : null);
+    if (!meta) return false;
+
+    const prevMode = bulkBtn.dataset?.foldMode || bulkBtn.getAttribute?.('data-fold-mode') || '';
+    const isHidden = Boolean(meta.hidden);
+    if (Boolean(bulkBtn.hidden) !== isHidden) {
+      bulkBtn.hidden = isHidden;
+    }
+    if (Boolean(bulkBtn.disabled) !== isHidden) {
+      bulkBtn.disabled = isHidden;
+    }
+    if (isHidden) {
+      bulkBtn.setAttribute?.('hidden', '');
+      bulkBtn.setAttribute?.('disabled', '');
+    } else {
+      bulkBtn.removeAttribute?.('hidden');
+      bulkBtn.removeAttribute?.('disabled');
+    }
+
+    if (bulkBtn.dataset) bulkBtn.dataset.foldMode = meta.mode;
+    else bulkBtn.setAttribute?.('data-fold-mode', meta.mode);
+    bulkBtn.title = meta.tip;
+    bulkBtn.setAttribute?.('aria-label', meta.tip);
+    const lblEl = bulkBtn.querySelector?.('.o2-bulk-fold-lbl');
+    if (lblEl) lblEl.textContent = meta.label;
+    if (prevMode !== meta.mode) {
+      const icoEl = bulkBtn.querySelector?.('.o2-bulk-fold-ico');
+      if (icoEl) icoEl.innerHTML = meta.iconHtml;
+    }
+    return true;
+  }
+
+  function toggleAllThreadsFold({ container = null, triggerBtn = null } = {}) {
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    const isSectionCollapsed =
+      typeof threadsSectionCollapsed !== 'undefined' && Boolean(threadsSectionCollapsed);
+    if (!snap || isSectionCollapsed) return false;
+    const allThreads = Array.isArray(snap.threads) ? snap.threads : [];
+    const active = allThreads.filter((x) => x && !x.archived);
+    const state = computeThreadsBulkFoldState(active, snap);
+    if (!state.hasTargets) return false;
+
+    if (state.mode === 'collapse') {
+      if (state.activeGroupMode === 'grouped') {
+        for (const tk of state.activeTasks) {
+          if (!tk?.taskKey) continue;
+          if (typeof collapsedTaskIds !== 'undefined') {
+            collapsedTaskIds.add(tk.taskKey);
+          }
+          if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
+            expandedArchivedTaskThreadIds.delete(tk.taskKey);
+          }
+        }
+        if (state.hasUngrouped && typeof ungroupedTasksCollapsed !== 'undefined') {
+          ungroupedTasksCollapsed = true;
+        }
+      }
+      if (typeof threadOpenState !== 'undefined') {
+        for (const th of active) {
+          if (th?.threadId) threadOpenState.set(th.threadId, false);
+        }
+      }
+    } else {
+      if (state.activeGroupMode === 'grouped') {
+        for (const tk of state.activeTasks) {
+          if (!tk?.taskKey) continue;
+          if (typeof collapsedTaskIds !== 'undefined') {
+            collapsedTaskIds.delete(tk.taskKey);
+          }
+        }
+        if (typeof ungroupedTasksCollapsed !== 'undefined') {
+          ungroupedTasksCollapsed = false;
+        }
+      }
+      if (typeof threadOpenState !== 'undefined') {
+        for (const th of active) {
+          if (th?.threadId) threadOpenState.set(th.threadId, true);
+        }
+      }
+    }
+
+    const shouldRestoreFocus = Boolean(
+      triggerBtn && typeof document !== 'undefined' && document.activeElement === triggerBtn,
+    );
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') {
+      lastThreadsCardsRenderKey = '';
+    }
+    if (typeof renderBoard === 'function') {
+      renderBoard(snap);
+    }
+
+    const liveRoot =
+      container && typeof container.querySelector === 'function'
+        ? container
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('threads-cards')
+          : null;
+    if (state.mode === 'expand') {
+      if (typeof refreshRelativeTimeElements === 'function') {
+        refreshRelativeTimeElements(liveRoot || null);
+      }
+      if (typeof refreshLiveThreadDurations === 'function') {
+        refreshLiveThreadDurations();
+      }
+    }
+
+    if (shouldRestoreFocus) {
+      const nextBtn =
+        liveRoot?.querySelector?.('#btn-threads-bulk-fold') ||
+        (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('btn-threads-bulk-fold')
+          : null);
+      if (nextBtn && !nextBtn.hidden && !nextBtn.disabled && typeof nextBtn.focus === 'function') {
+        try {
+          nextBtn.focus({ preventScroll: true });
+        } catch {
+          nextBtn.focus();
+        }
+      }
+    }
+    return true;
+  }
+
   function renderO2ThreadsSection(
     waiting,
     working,
@@ -12623,6 +12897,22 @@
       typeof t.threadsToggleAria === 'function'
         ? t.threadsToggleAria(active.length)
         : `${t.secThreads} (${active.length})`;
+    const bulkMeta =
+      typeof computeThreadsBulkFoldState === 'function'
+        ? computeThreadsBulkFoldState(active, effectiveSnap, {
+            isSectionCollapsed: isCollapsed,
+            coordTasksCap,
+            activeTasks,
+            activeGroupMode,
+          })
+        : {
+            mode: 'collapse',
+            hidden: true,
+            hasTargets: false,
+            label: t.threadsCollapseAllBtn || '',
+            tip: t.threadsCollapseAllFlatTip || '',
+            iconHtml: (typeof ICONS !== 'undefined' && ICONS.foldAll) || '',
+          };
 
     if (opts?.metaOnly) {
       return {
@@ -12638,6 +12928,7 @@
         coordTasksCap,
         hasActiveTasks,
         activeGroupMode,
+        bulkMeta,
       };
     }
 
@@ -12662,6 +12953,10 @@
               <span class="o2-h-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
               <span class="o2-h-text">${esc(t.secThreads)}</span>
               <em class="tabular">${active.length}</em>
+            </button>
+            <button type="button" id="btn-threads-bulk-fold" class="o2-bulk-fold-btn" data-action="threads-bulk-fold" data-fold-mode="${esc(bulkMeta.mode)}" title="${esc(bulkMeta.tip)}" aria-label="${esc(bulkMeta.tip)}"${bulkMeta.hidden ? ' hidden disabled' : ''}>
+              <span class="o2-bulk-fold-ico" aria-hidden="true">${bulkMeta.iconHtml}</span>
+              <span class="o2-bulk-fold-lbl">${esc(bulkMeta.label)}</span>
             </button>
           </h3>
           ${rightHdrHtml}
@@ -12696,6 +12991,9 @@
       if (textEl) textEl.textContent = meta.secThreads;
       const countEl = toggleBtn.querySelector?.('em');
       if (countEl) countEl.textContent = String(meta.count);
+    }
+    if (typeof syncThreadsBulkFoldButton === 'function') {
+      syncThreadsBulkFoldButton(cardsEl, snap, active, meta.bulkMeta || null);
     }
     const batchBtn = cardsEl.querySelector('#btn-batch-archive-worktrees');
     if (batchBtn) {
@@ -14380,6 +14678,17 @@
           if (typeof syncLiveDurationTimer === 'function') {
             syncLiveDurationTimer();
           }
+          if (typeof syncThreadsBulkFoldButton === 'function') {
+            syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
+          }
+          return;
+        }
+        if (action === 'threads-bulk-fold' || actionEl.id === 'btn-threads-bulk-fold') {
+          e.stopPropagation?.();
+          if (actionEl.disabled || actionEl.hidden) return;
+          if (typeof toggleAllThreadsFold === 'function') {
+            toggleAllThreadsFold({ container, triggerBtn: actionEl });
+          }
           return;
         }
         if (action === 'toggle-tasks') {
@@ -14414,6 +14723,9 @@
           if (!isCollapsed && typeof refreshRelativeTimeElements === 'function') {
             refreshRelativeTimeElements(groupEl || container);
           }
+          if (typeof syncThreadsBulkFoldButton === 'function') {
+            syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
+          }
           return;
         }
         if (action === 'coord-task-toggle') {
@@ -14437,6 +14749,9 @@
           if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
           if (!nextCollapsed && typeof refreshRelativeTimeElements === 'function') {
             refreshRelativeTimeElements(cardEl || container);
+          }
+          if (typeof syncThreadsBulkFoldButton === 'function') {
+            syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
           }
           return;
         }
@@ -14711,6 +15026,9 @@
           threadOpenState.set(tid, nextOpen);
           card.classList.toggle('open', nextOpen);
           actionEl.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+          if (typeof syncThreadsBulkFoldButton === 'function') {
+            syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
+          }
           return;
         }
         if (action === 'sync-th') { // button[data-action="sync-th"]
@@ -16749,6 +17067,12 @@
                 syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap);
               }
               if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
+            } else if (
+              typeof threadsCardsDirty !== 'undefined' &&
+              threadsCardsDirty &&
+              typeof syncO2ThreadsHeaderInPlace === 'function'
+            ) {
+              syncO2ThreadsHeaderInPlace(cardsEl, active, decisionThreadIds, snap);
             }
           } else {
             const wasThreadsListDirty =
