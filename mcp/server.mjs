@@ -290,6 +290,10 @@ const TOOLS = [
           type: 'boolean',
           description: 'Whether to include archived threads (default: false).',
         },
+        includeInternal: {
+          type: 'boolean',
+          description: 'Whether to include internal background dossier-refresh side threads (default: false).',
+        },
         allWorkspaces: {
           type: 'boolean',
           description: 'List threads across all workspaces/projects on this machine (default: false).',

@@ -1754,6 +1754,14 @@ async function handleTaskDossierAction(data = {}) {
       projectId: data.projectId || '',
       taskId: data.taskId || '',
       ...(typeof data.briefPath === 'string' ? { briefPath: data.briefPath } : {}),
+      ...(data.threadId !== undefined ? { threadId: data.threadId } : {}),
+      ...(data.engine !== undefined ? { engine: data.engine } : {}),
+      ...(data.model !== undefined ? { model: data.model } : {}),
+      ...(data.reasoningEffort !== undefined ? { reasoningEffort: data.reasoningEffort } : {}),
+      ...(data.forceOverwrite !== undefined ? { forceOverwrite: data.forceOverwrite } : {}),
+      ...(data.expectedCurrentSha256 !== undefined
+        ? { expectedCurrentSha256: data.expectedCurrentSha256 }
+        : {}),
       ...(data.docId !== undefined ? { docId: data.docId } : {}),
       ...(resolvedDocKind !== undefined ? { docKind: resolvedDocKind } : {}),
       ...(data.label !== undefined ? { label: data.label } : {}),
@@ -1774,6 +1782,11 @@ async function handleTaskDossierAction(data = {}) {
       statusCode: inferTaskErrorStatusCode(err),
       errorCode: inferTaskErrorCode(err),
       error: err.message,
+      ...(err?.backgroundRefresh !== undefined ? { backgroundRefresh: err.backgroundRefresh } : {}),
+      ...(err?.currentSha256 !== undefined ? { currentSha256: err.currentSha256 } : {}),
+      ...(err?.expectedCurrentSha256 !== undefined
+        ? { expectedCurrentSha256: err.expectedCurrentSha256 }
+        : {}),
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
