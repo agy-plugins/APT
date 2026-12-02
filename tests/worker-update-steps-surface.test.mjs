@@ -2662,10 +2662,10 @@ test('Issue #40 P1-R2a & P1-R2b regressions: non-builtin displayName clearing, s
   assert.equal(ls.sendRequests.at(-1).cascadeConfig, undefined);
 });
 
-test('Issue #40 static & hygiene invariants: API rev 22, DIRECTIVE_VERSION 20, LF line endings, and zero U+00B7', () => {
+test('Issue #40 static & hygiene invariants: API rev 23, DIRECTIVE_VERSION 20, LF line endings, and zero U+00B7', () => {
   const mainMjs = readFileSync(join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
   const hookMjs = readFileSync(join(REPO_ROOT, 'scripts', 'hook-handler.mjs'), 'utf8');
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*22\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*23\s*;/);
   assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
 
   for (const rel of [

@@ -1316,7 +1316,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/rebind_coordinator['"]/);
   assert.match(mainMjs, /app\.api\(['"]\/api\/create_and_rebind_coordinator['"]\s*,\s*handleCreateAndRebindCoordinator\s*,\s*['"]POST['"]\)/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/coordinator_candidates['"]/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*22\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*23\s*;/);
   assert.match(mainMjs, /['"]rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]create_and_rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]coordinator_candidates['"]/);
@@ -1329,7 +1329,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /handleCreateAndRebindCoordinator[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /handleCoordinatorCandidates[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.equal(/execFileSync/.test(mainMjs), false, 'sidecars/threads/main.mjs must never use execFileSync');
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*22\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*23\s*;/);
   assert.match(appJs, /function\s+supportsCreateAndRebindCoordinator\s*\(/);
   assert.match(appJs, /fetchJsonWithTimeout\(\s*`\/api\/coordinator_candidates\?\$\{qs\}`/);
   assert.match(
@@ -1914,9 +1914,9 @@ process.exit(0);
 
   // Route is strictly POST-only
   assert.deepEqual(probe.createRoutes, ['POST']);
-  assert.equal(probe.stateBefore.serverInfo.apiRevision, 22);
+  assert.equal(probe.stateBefore.serverInfo.apiRevision, 23);
   assert.equal(probe.stateBefore.serverInfo.capabilities.includes('create_and_rebind_coordinator'), true);
-  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 28);
+  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 29);
   assert.equal(probe.stateBefore.migrationNotice.visible, true);
 
   // Rejections fail closed before hitting CreateConversation

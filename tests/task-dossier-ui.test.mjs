@@ -1042,8 +1042,8 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
   const main = readLf(MAIN_MJS_PATH);
 
   // Keep API revision 21 untouched on Worktree B branch
-  assert.match(main, /const SERVER_API_REVISION = 22;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 22;/);
+  assert.match(main, /const SERVER_API_REVISION = 23;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 23;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Preserved static contracts
@@ -1348,7 +1348,7 @@ test('Group 1 (#49): capability gating, roadmap badge, single-line doc pills, sl
     serverInfo: {
       startedVersion: '2.3.0-rc.2',
       diskVersion: '2.3.0-rc.2',
-      apiRevision: 22,
+      apiRevision: 23,
       capabilities: [
         'compact_state_payload',
         'coordinator_tasks',
@@ -1565,7 +1565,7 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
   };
 
   const serverInfo = {
-    apiRevision: 22,
+    apiRevision: 23,
     capabilities: [
       'compact_state_payload',
       'coordinator_tasks',
@@ -1827,7 +1827,7 @@ test('Group 3 (#49): Docs inline attach/detach contracts, error focus preservati
   const postedDocsActions = [];
   const docGetCalls = [];
   const serverInfo = {
-    apiRevision: 22,
+    apiRevision: 23,
     capabilities: ['compact_state_payload', 'coordinator_tasks', 'coordinator_task_dossier'],
   };
 
