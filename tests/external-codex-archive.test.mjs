@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as zlib from 'node:zlib';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import { closeStoreDb, DB_FILENAME, openStoreDb, writeRegistrySnapshotToDb } from '../lib/db.mjs';
@@ -29,6 +30,8 @@ import {
   readExternalCodexArchives,
   unarchiveExternalCodexSessionsInStore,
 } from '../lib/engines/codex-external-archives.mjs';
+import * as extSessionsMod from '../lib/engines/codex-external-sessions.mjs';
+import * as storeMod from '../lib/store.mjs';
 import {
   getExternalCodexSessionCacheStats,
   loadExternalCodexSessionDetail,
@@ -50,6 +53,15 @@ function writeRollout(sessionsRoot, relDateDir, filename, lines) {
   const filePath = join(dir, filename);
   const body = `${lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n')}\n`;
   writeFileSync(filePath, body, 'utf8');
+  return filePath;
+}
+
+function writeZstRollout(sessionsRoot, relDateDir, filename, lines) {
+  const dir = join(sessionsRoot, relDateDir);
+  mkdirSync(dir, { recursive: true });
+  const filePath = join(dir, filename);
+  const body = Buffer.from(`${lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n')}\n`, 'utf8');
+  writeFileSync(filePath, zlib.zstdCompressSync(body));
   return filePath;
 }
 
@@ -1172,6 +1184,248 @@ test('Issue #36 P1-2 regression: deleted out-of-repo Git worktree keeps archived
     assert.equal(denyForeignMissing.ok, false);
     assert.equal(denyForeignMissing.statusCode, 404);
     assert.equal(denyForeignMissing.errorCode, 'session_not_found');
+  } finally {
+    delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    delete process.env.CODEX_HOME;
+    removeTestTempDir(tempRoot);
+  }
+});
+
+test('Issue #44 [4/9]: in-place .jsonl -> .jsonl.zst index self-healing, coexisting .jsonl/.jsonl.zst dedup preferring plain .jsonl, and Sidecar async archive/unarchive E2E', async () => {
+  resetExternalCodexSessionsCache();
+  assert.equal(typeof extSessionsMod.loadExternalCodexSessionDetailAsync, 'function');
+  assert.equal(typeof storeMod.archiveExternalCodexSessionsAsync, 'function');
+  assert.equal(typeof storeMod.unarchiveExternalCodexSessionsAsync, 'function');
+  assert.equal(typeof storeMod.listExternalCodexSessionsAsync, 'function');
+  assert.equal(typeof storeMod.getExternalCodexSessionDetailAsync, 'function');
+
+  const tempRoot = makeTestTempDir('pt-ext-zst-arch-');
+  try {
+    const geminiDir = join(tempRoot, 'gemini');
+    const appDataDir = join(tempRoot, 'appdata');
+    const stateDir = join(appDataDir, 'apt');
+    const codexHome = join(tempRoot, 'codex-home');
+    const sessionsRoot = join(codexHome, 'sessions');
+    const repoA = join(tempRoot, 'repo-a');
+    mkdirSync(join(geminiDir, 'antigravity'), { recursive: true });
+    mkdirSync(join(appDataDir, 'brain', 'coord-a'), { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(sessionsRoot, { recursive: true });
+    mkdirSync(join(repoA, '.git'), { recursive: true });
+
+    writeFileSync(join(codexHome, 'auth.json'), '{"OPENAI_API_KEY":"sk-trap-do-not-read"}', 'utf8');
+    writeFileSync(join(codexHome, 'state_5.sqlite'), 'SQLITE-SENTINEL-DO-NOT-MODIFY', 'utf8');
+
+    const sidInPlace = '019b0000-5555-7000-8000-000000000501';
+    const sidCoexist = '019b0000-5555-7000-8000-000000000502';
+
+    const inPlaceLines = [
+      { timestamp: '2026-12-01T10:00:00Z', type: 'session_meta', payload: { id: sidInPlace, cwd: repoA, source: { subagent: 'review' }, git: { branch: 'feat/zst-inplace' } } },
+      { timestamp: '2026-12-01T10:00:02Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'In-place compressed session' }] } },
+    ];
+    const inPlacePlainFile = writeRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T10-00-00-${sidInPlace}.jsonl`,
+      inPlaceLines,
+    );
+
+    // Coexisting .jsonl and .jsonl.zst with identical timestamps -> plain .jsonl MUST win
+    const sameTs = new Date('2026-12-01T12:00:00Z');
+    const coexistPlain = writeRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T12-00-00-${sidCoexist}.jsonl`,
+      [
+        { timestamp: '2026-12-01T12:00:00Z', type: 'session_meta', payload: { id: sidCoexist, cwd: repoA } },
+        { timestamp: '2026-12-01T12:00:05Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Coexist plain wins' }] } },
+      ],
+    );
+    const coexistZst = writeZstRollout(
+      sessionsRoot,
+      join('2026', '12', '01'),
+      `rollout-2026-12-01T12-00-00-${sidCoexist}.jsonl.zst`,
+      [
+        { timestamp: '2026-12-01T12:00:00Z', type: 'session_meta', payload: { id: sidCoexist, cwd: repoA } },
+        { timestamp: '2026-12-01T12:00:05Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Coexist zst loses on tie' }] } },
+      ],
+    );
+    utimesSync(coexistPlain, sameTs, sameTs);
+    utimesSync(coexistZst, sameTs, sameTs);
+
+    const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const seedDb = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        seedDb,
+        {
+          coordinators: {
+            [normRepoA]: {
+              coordinatorId: 'coord-a',
+              conversationId: 'coord-a',
+              key: normRepoA,
+              workspacePath: repoA,
+              repoRoot: repoA,
+              scopeKey: normRepoA,
+            },
+          },
+          threads: {},
+        },
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
+
+    process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+    process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+    process.env.CODEX_HOME = codexHome;
+
+    // 1. Warm index with plain .jsonl and verify coexisting deduplication prefers plain .jsonl
+    const list1 = await storeMod.listExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      refresh: true,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(list1.ok, true);
+    assert.deepEqual(list1.sessions.map((s) => s.sessionId), [sidCoexist, sidInPlace]);
+    const coexistDetail = await storeMod.getExternalCodexSessionDetailAsync({
+      sessionId: sidCoexist,
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(coexistDetail.ok, true);
+    assert.equal(coexistDetail.items[0].text, 'Coexist plain wins');
+
+    // Load sidInPlace once to populate sessionFileIndex pointing to .jsonl, then archive it
+    const warmInPlace = await extSessionsMod.loadExternalCodexSessionDetailAsync({
+      sessionId: sidInPlace,
+      repoRoot: repoA,
+      sessionsDir: sessionsRoot,
+    });
+    assert.equal(warmInPlace.ok, true);
+    const archRes = await storeMod.archiveExternalCodexSessionsAsync({
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      sessionId: sidInPlace,
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(archRes.ok, true);
+    assert.equal(archRes.archivedCount, 1);
+
+    // 2. Simulate Codex in-place compression: create .jsonl.zst and remove .jsonl WITHOUT resetting cache!
+    const walkBeforeHeal = getExternalCodexSessionCacheStats().walkCount;
+    const inPlaceZstFile = `${inPlacePlainFile}.zst`;
+    writeFileSync(
+      inPlaceZstFile,
+      zlib.zstdCompressSync(Buffer.from(`${inPlaceLines.map((l) => JSON.stringify(l)).join('\n')}\n`, 'utf8')),
+    );
+    unlinkSync(inPlacePlainFile);
+
+    const healedDetail = await storeMod.getExternalCodexSessionDetailAsync({
+      sessionId: sidInPlace,
+      workspacePath: repoA,
+      coordinatorId: 'coord-a',
+      sessionsDir: sessionsRoot,
+      codexHome,
+      stateDir,
+    });
+    assert.equal(healedDetail.ok, true);
+    assert.equal(healedDetail.indexHit, true, 'lookupIndexedSessionEntry MUST self-heal to .jsonl.zst without walk');
+    assert.equal(healedDetail.archived, true, 'Soft-archive status must survive in-place compression');
+    assert.equal(healedDetail.session.source, 'subagent:review');
+    assert.equal(healedDetail.items[0].text, 'In-place compressed session');
+    assert.equal(
+      getExternalCodexSessionCacheStats().walkCount,
+      walkBeforeHeal,
+      'In-place .jsonl -> .jsonl.zst self-healing must be O(1) with zero directory walks',
+    );
+
+    // 3. Unarchive compressed session cleanly and verify ~/.codex untouched via Sidecar E2E
+    const beforeCodexDigest = snapshotTreeDigests(codexHome);
+    const sdkStub = join(tempRoot, 'sdk-stub.mjs');
+    writeFileSync(
+      sdkStub,
+      `export class Response { constructor(body, init) { this.body = body; this.init = init; } }
+export class SidecarApp {
+  constructor() { this.routes = []; globalThis.__PT_ROUTES = this.routes; }
+  page() {}
+  api(path, handler, method) { this.routes.push({ path, handler, method }); }
+  run() {}
+  start() {}
+}
+`,
+      'utf8',
+    );
+    const loader = join(tempRoot, 'loader.mjs');
+    writeFileSync(
+      loader,
+      `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'sidecar_sdk') return { url: pathToFileURL(${JSON.stringify(sdkStub)}).href, shortCircuit: true };
+  return nextResolve(specifier, ctx);
+}
+`,
+      'utf8',
+    );
+    const driver = join(tempRoot, 'driver.mjs');
+    writeFileSync(
+      driver,
+      `import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loader)}).href);
+await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'sidecars/threads/main.mjs'))}).href);
+const routes = globalThis.__PT_ROUTES || [];
+const listRoute = routes.find((r) => r.path === '/api/external_codex_sessions' && r.method === 'GET');
+const detailRoute = routes.find((r) => r.path === '/api/external_codex_session_detail' && r.method === 'GET');
+const archRoute = routes.find((r) => r.path === '/api/external_codex_archive' && r.method === 'POST');
+const unarchRoute = routes.find((r) => r.path === '/api/external_codex_unarchive' && r.method === 'POST');
+const scopeA = { workspace: ${JSON.stringify(repoA)}, coordinatorId: 'coord-a' };
+
+const archivedView = await listRoute.handler({ ...scopeA, view: 'archived', refresh: '1' });
+const unarchRes = await unarchRoute.handler({ ...scopeA, sessionId: ${JSON.stringify(sidInPlace)} });
+const activeAfterUnarch = await listRoute.handler({ ...scopeA, refresh: '1' });
+const archBoth = await archRoute.handler({ ...scopeA, sessionIds: [${JSON.stringify(sidInPlace)}, ${JSON.stringify(sidCoexist)}] });
+const detailArchived = await detailRoute.handler({ ...scopeA, sessionId: ${JSON.stringify(sidInPlace)} });
+
+process.stdout.write(JSON.stringify({ archivedView, unarchRes, activeAfterUnarch, archBoth, detailArchived }));
+process.exit(0);
+`,
+      'utf8',
+    );
+
+    const out = execFileSync(process.execPath, [driver], {
+      cwd: tempRoot,
+      env: buildTestChildEnv({
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        CODEX_HOME: codexHome,
+        PROJECT_THREADS_PLUGIN_ROOT: REPO_ROOT,
+      }),
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out);
+    assert.equal(parsed.archivedView.archivedCount, 1);
+    assert.equal(parsed.archivedView.sessions[0].sessionId, sidInPlace);
+    assert.equal(parsed.archivedView.sessions[0].source, 'subagent:review');
+    assert.equal(parsed.unarchRes.ok, true);
+    assert.equal(parsed.unarchRes.archivedCount, 0);
+    assert.equal(parsed.activeAfterUnarch.activeCount, 2);
+    assert.equal(parsed.archBoth.ok, true);
+    assert.equal(parsed.archBoth.archivedCount, 2);
+    assert.equal(parsed.detailArchived.ok, true);
+    assert.equal(parsed.detailArchived.archived, true);
+
+    assert.deepEqual(snapshotTreeDigests(codexHome), beforeCodexDigest, '~/.codex must remain untouched');
   } finally {
     delete process.env.ANTIGRAVITY_GEMINI_DIR;
     delete process.env.ANTIGRAVITY_APP_DATA_DIR;

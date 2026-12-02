@@ -25,7 +25,7 @@ import {
   triggerWatchdogPatrol,
 } from '../../lib/watchdog.mjs';
 import {
-  archiveExternalCodexSessions,
+  archiveExternalCodexSessionsAsync,
   archiveThread,
   assertNotRetiredCoordinator,
   assertValidConversationIdFormat,
@@ -40,12 +40,12 @@ import {
   executeTaskAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
-  getExternalCodexSessionDetail,
+  getExternalCodexSessionDetailAsync,
   getThreadMessages,
   initCoordinator,
   installCodexFromScope,
   listCoordinatorCandidates,
-  listExternalCodexSessions,
+  listExternalCodexSessionsAsync,
   listScopedSlashCommands,
   listTasksForScope,
   loadSettings,
@@ -65,7 +65,7 @@ import {
   sendThreadMessage,
   syncCompletionToCoordinator,
   syncThreads,
-  unarchiveExternalCodexSessions,
+  unarchiveExternalCodexSessionsAsync,
   updateProjectMemory,
 } from '../../lib/store.mjs';
 
@@ -1285,7 +1285,7 @@ app.api('/api/codex_install', handleCodexInstall, 'POST');
 
 async function handleExternalCodexSessions(data = {}) {
   try {
-    const res = listExternalCodexSessions({
+    const res = await listExternalCodexSessionsAsync({
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || '',
@@ -1320,7 +1320,7 @@ app.api('/api/external_codex_sessions', handleExternalCodexSessions, 'GET');
 
 async function handleExternalCodexSessionDetail(data = {}) {
   try {
-    const res = getExternalCodexSessionDetail({
+    const res = await getExternalCodexSessionDetailAsync({
       sessionId: data.sessionId || '',
       clientStamp: data.stamp || data.clientStamp || '',
       workspacePath: data.workspacePath || data.workspace || '',
@@ -1348,7 +1348,7 @@ app.api('/api/external_codex_session_detail', handleExternalCodexSessionDetail, 
 
 async function handleExternalCodexArchive(data = {}) {
   try {
-    const res = archiveExternalCodexSessions({
+    const res = await archiveExternalCodexSessionsAsync({
       sessionId: data.sessionId || '',
       sessionIds: data.sessionIds,
       workspacePath: data.workspacePath || data.workspace || '',
@@ -1381,7 +1381,7 @@ app.api('/api/external_codex_archive', handleExternalCodexArchive, 'POST');
 
 async function handleExternalCodexUnarchive(data = {}) {
   try {
-    const res = unarchiveExternalCodexSessions({
+    const res = await unarchiveExternalCodexSessionsAsync({
       sessionId: data.sessionId || '',
       sessionIds: data.sessionIds,
       workspacePath: data.workspacePath || data.workspace || '',
