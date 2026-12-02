@@ -26,6 +26,7 @@
   const THREAD_HISTORY_PAGE_SIZE = 40;
   const ARCHIVED_PAGE_SIZE = 40;
   const EXTERNAL_CODEX_PAGE_SIZE = 40;
+  const MAX_EXTERNAL_CODEX_BATCH_ARCHIVE = 500;
   const EXTERNAL_CODEX_REFRESH_DEBOUNCE_MS = 800;
   const REL_TIME_REFRESH_MIN_MS = 15_000;
   const LIVE_DURATION_TICK_MS = 1000;
@@ -1009,30 +1010,51 @@
         'Original rollout JSONL file was deleted or moved on disk; only the local APT archive record remains.',
       extCodexArchiveBtn: 'Archive',
       extCodexArchiveBtnTip: 'Soft-archive locally in APT (never modifies ~/.codex/ files)',
-      extCodexBatchArchiveBtn: (n) => `Archive All (${n})`,
+      extCodexBatchArchiveBtn: (n, totalCount) =>
+        Number(totalCount) > n ? `Archive (${n}/${Number(totalCount)})` : `Archive All (${n})`,
       extCodexBatchArchiveTip:
         'Soft-archive all active external Codex sessions for this project locally in APT',
+      extCodexBatchArchiveCappedTip: (n, total) =>
+        `Soft-archive the first ${n} of ${total} active external Codex sessions locally in APT (max ${n} per batch; ${Math.max(0, total - n)} remaining for the next click)`,
       extCodexUnarchiveBtn: 'Restore',
       extCodexUnarchiveBtnTip: 'Restore this session back to the active external Codex list',
-      extCodexBatchUnarchiveBtn: (n) => `Restore All (${n})`,
+      extCodexBatchUnarchiveBtn: (n, totalCount) =>
+        Number(totalCount) > n ? `Restore (${n}/${Number(totalCount)})` : `Restore All (${n})`,
       extCodexBatchUnarchiveTip:
         'Restore all archived external Codex sessions for this project back to active',
+      extCodexBatchUnarchiveCappedTip: (n, total) =>
+        `Restore the first ${n} of ${total} archived external Codex sessions back to active (max ${n} per batch; ${Math.max(0, total - n)} remaining for the next click)`,
       extCodexArchiveModalTitleSingle: 'Archive External Codex Session',
       extCodexArchiveModalTitleBatch: 'Batch Archive External Codex Sessions',
-      extCodexArchiveModalHeadlineBatch: (n) =>
-        `Soft-archive ${n} active external Codex sessions for this project?`,
+      extCodexArchiveModalHeadlineBatch: (n, totalCount) => {
+        const total = Number(totalCount);
+        if (Number.isFinite(total) && total > n) {
+          const rem = total - n;
+          return `Soft-archive the first ${n} of ${total} active external Codex sessions? (Max ${n} per batch; ${rem} remaining can be archived on the next click.)`;
+        }
+        return `Soft-archive ${n} active external Codex sessions for this project?`;
+      },
       extCodexLocalArchivePill: 'APT local soft-archive only',
       extCodexArchiveModalNotice:
         'This only records a reversible archive marker inside APT local state and never modifies, moves, or deletes any native files or databases under ~/.codex/.',
       extCodexArchiveModalConfirmSingle: 'Archive Locally',
-      extCodexArchiveModalConfirmBatch: (n) => `Archive All (${n})`,
+      extCodexArchiveModalConfirmBatch: (n, totalCount) =>
+        Number(totalCount) > n ? `Archive First ${n}` : `Archive All (${n})`,
       extCodexArchiveModalOverflow: (n) => `And ${n} more external Codex sessions`,
       extCodexArchiveSuccessSingleToast: 'Archived locally in APT (~/.codex/ unchanged)',
-      extCodexArchiveSuccessBatchToast: (n) =>
-        `Archived ${n} external Codex session(s) locally in APT`,
+      extCodexArchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `Archived ${n} external Codex session(s) locally in APT; ${rem} remaining (click Batch Archive again to continue)`
+          : `Archived ${n} external Codex session(s) locally in APT`;
+      },
       extCodexUnarchiveSuccessSingleToast: 'Restored to active external Codex sessions',
-      extCodexUnarchiveSuccessBatchToast: (n) =>
-        `Restored ${n} external Codex session(s) to active`,
+      extCodexUnarchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `Restored ${n} external Codex session(s) to active; ${rem} archived remaining (click Restore again to continue)`
+          : `Restored ${n} external Codex session(s) to active`;
+      },
       extCodexArchiveErrToast: 'Failed to archive external Codex session(s)',
       extCodexUnarchiveErrToast: 'Failed to restore external Codex session(s)',
       extCodexArchiveUnsupportedErr:
@@ -2222,26 +2244,49 @@
         '磁盘上的原始 rollout JSONL 文件已移动或删除，仅保留 APT 本地归档快照（可恢复移除归档标记）。',
       extCodexArchiveBtn: '归档',
       extCodexArchiveBtnTip: '仅在 APT 本地可逆软归档（不会修改或删除 ~/.codex/ 原文件）',
-      extCodexBatchArchiveBtn: (n) => `全部归档 (${n})`,
+      extCodexBatchArchiveBtn: (n, totalCount) =>
+        Number(totalCount) > n ? `批量归档 (${n}/${Number(totalCount)})` : `全部归档 (${n})`,
       extCodexBatchArchiveTip: '将当前项目的活跃外部 Codex 会话批量在 APT 本地软归档',
+      extCodexBatchArchiveCappedTip: (n, total) =>
+        `当前共 ${total} 个活跃外部 Codex 会话，单次最多在 APT 本地软归档 ${n} 个；本次将归档前 ${n} 个，剩余 ${Math.max(0, total - n)} 个可再次点击继续归档`,
       extCodexUnarchiveBtn: '恢复',
       extCodexUnarchiveBtnTip: '无损恢复至外部 Codex 活跃列表',
-      extCodexBatchUnarchiveBtn: (n) => `全部恢复 (${n})`,
+      extCodexBatchUnarchiveBtn: (n, totalCount) =>
+        Number(totalCount) > n ? `恢复 (${n}/${Number(totalCount)})` : `全部恢复 (${n})`,
       extCodexBatchUnarchiveTip: '一键无损恢复当前项目全部已归档外部 Codex 会话',
+      extCodexBatchUnarchiveCappedTip: (n, total) =>
+        `当前共 ${total} 个已归档外部 Codex 会话，单次最多无损恢复 ${n} 个；本次将恢复前 ${n} 个，剩余 ${Math.max(0, total - n)} 个可再次点击继续恢复`,
       extCodexArchiveModalTitleSingle: '归档外部 Codex 会话',
       extCodexArchiveModalTitleBatch: '批量归档外部 Codex 会话',
-      extCodexArchiveModalHeadlineBatch: (n) =>
-        `确认在本地归档当前项目的 ${n} 个活跃外部 Codex 会话？`,
+      extCodexArchiveModalHeadlineBatch: (n, totalCount) => {
+        const total = Number(totalCount);
+        if (Number.isFinite(total) && total > n) {
+          const rem = total - n;
+          return `确认在本地归档前 ${n} 个活跃外部 Codex 会话？（共 ${total} 个，单次最多 ${n} 个，剩余 ${rem} 个可再次点击继续归档）`;
+        }
+        return `确认在本地归档当前项目的 ${n} 个活跃外部 Codex 会话？`;
+      },
       extCodexLocalArchivePill: '仅 APT 本地可逆软归档',
       extCodexArchiveModalNotice:
         '此操作仅在 APT 自有本地状态中记录可逆归档标记，随时可在已归档视图中无损恢复，绝不会修改、移动或删除 ~/.codex/ 下的原生文件或数据库。',
       extCodexArchiveModalConfirmSingle: '确认本地归档',
-      extCodexArchiveModalConfirmBatch: (n) => `确认全部归档 (${n})`,
+      extCodexArchiveModalConfirmBatch: (n, totalCount) =>
+        Number(totalCount) > n ? `确认归档前 ${n} 个` : `确认全部归档 (${n})`,
       extCodexArchiveModalOverflow: (n) => `另有 ${n} 个外部 Codex 会话`,
       extCodexArchiveSuccessSingleToast: '已在 APT 本地归档（未改动 ~/.codex/ 原文件）',
-      extCodexArchiveSuccessBatchToast: (n) => `已在 APT 本地批量归档 ${n} 个外部 Codex 会话`,
+      extCodexArchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已归档 ${n} 个外部 Codex 会话，剩余 ${rem} 个可继续点击批量归档`
+          : `已在 APT 本地批量归档 ${n} 个外部 Codex 会话`;
+      },
       extCodexUnarchiveSuccessSingleToast: '已无损恢复至外部 Codex 活跃列表',
-      extCodexUnarchiveSuccessBatchToast: (n) => `已无损恢复 ${n} 个外部 Codex 会话`,
+      extCodexUnarchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已恢复 ${n} 个外部 Codex 会话，剩余 ${rem} 个已归档会话可继续点击批量恢复`
+          : `已无损恢复 ${n} 个外部 Codex 会话`;
+      },
       extCodexArchiveErrToast: '归档外部 Codex 会话失败',
       extCodexUnarchiveErrToast: '恢复外部 Codex 会话失败',
       extCodexArchiveUnsupportedErr: '外部 Codex 归档需要重载侧边栏后端插件（API rev 19）。',
@@ -3421,26 +3466,49 @@
         '磁碟上的原始 rollout JSONL 檔案已移動或刪除，僅保留 APT 本機封存快照（可恢復移除封存標記）。',
       extCodexArchiveBtn: '封存',
       extCodexArchiveBtnTip: '僅於 APT 本機可逆軟封存（不會修改或刪除 ~/.codex/ 原檔案）',
-      extCodexBatchArchiveBtn: (n) => `全部封存 (${n})`,
+      extCodexBatchArchiveBtn: (n, totalCount) =>
+        Number(totalCount) > n ? `批次歸檔 (${n}/${Number(totalCount)})` : `全部封存 (${n})`,
       extCodexBatchArchiveTip: '將目前專案的活躍外部 Codex 會話批次於 APT 本機軟封存',
+      extCodexBatchArchiveCappedTip: (n, total) =>
+        `目前共 ${total} 個活躍外部 Codex 會話，單次最多於 APT 本機軟封存 ${n} 個；本次將封存前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續歸檔`,
       extCodexUnarchiveBtn: '恢復',
       extCodexUnarchiveBtnTip: '無損恢復至外部 Codex 活躍清單',
-      extCodexBatchUnarchiveBtn: (n) => `全部恢復 (${n})`,
+      extCodexBatchUnarchiveBtn: (n, totalCount) =>
+        Number(totalCount) > n ? `復原 (${n}/${Number(totalCount)})` : `全部恢復 (${n})`,
       extCodexBatchUnarchiveTip: '一鍵無損恢復目前專案全部已封存外部 Codex 會話',
+      extCodexBatchUnarchiveCappedTip: (n, total) =>
+        `目前共 ${total} 個已封存外部 Codex 會話，單次最多無損復原 ${n} 個；本次將復原前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續復原`,
       extCodexArchiveModalTitleSingle: '封存外部 Codex 會話',
       extCodexArchiveModalTitleBatch: '批次封存外部 Codex 會話',
-      extCodexArchiveModalHeadlineBatch: (n) =>
-        `確認於本機封存目前專案的 ${n} 個活躍外部 Codex 會話？`,
+      extCodexArchiveModalHeadlineBatch: (n, totalCount) => {
+        const total = Number(totalCount);
+        if (Number.isFinite(total) && total > n) {
+          const rem = total - n;
+          return `確認於本機歸檔前 ${n} 個活躍外部 Codex 會話？（共 ${total} 個，單次最多 ${n} 個，剩餘 ${rem} 個可再次點擊繼續歸檔）`;
+        }
+        return `確認於本機封存目前專案的 ${n} 個活躍外部 Codex 會話？`;
+      },
       extCodexLocalArchivePill: '僅 APT 本機可逆軟封存',
       extCodexArchiveModalNotice:
         '此操作僅於 APT 自有本機狀態中記錄可逆封存標記，隨時可於已封存檢視中無損恢復，絕不會修改、移動或刪除 ~/.codex/ 下的原生檔案或資料庫。',
       extCodexArchiveModalConfirmSingle: '確認本機封存',
-      extCodexArchiveModalConfirmBatch: (n) => `確認全部封存 (${n})`,
+      extCodexArchiveModalConfirmBatch: (n, totalCount) =>
+        Number(totalCount) > n ? `確認歸檔前 ${n} 個` : `確認全部封存 (${n})`,
       extCodexArchiveModalOverflow: (n) => `另有 ${n} 個外部 Codex 會話`,
       extCodexArchiveSuccessSingleToast: '已於 APT 本機封存（未變動 ~/.codex/ 原檔案）',
-      extCodexArchiveSuccessBatchToast: (n) => `已於 APT 本機批次封存 ${n} 個外部 Codex 會話`,
+      extCodexArchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已歸檔 ${n} 個外部 Codex 會話，剩餘 ${rem} 個可繼續點擊批次歸檔`
+          : `已於 APT 本機批次封存 ${n} 個外部 Codex 會話`;
+      },
       extCodexUnarchiveSuccessSingleToast: '已無損恢復至外部 Codex 活躍清單',
-      extCodexUnarchiveSuccessBatchToast: (n) => `已無損恢復 ${n} 個外部 Codex 會話`,
+      extCodexUnarchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已復原 ${n} 個外部 Codex 會話，剩餘 ${rem} 個已封存會話可繼續點擊批次復原`
+          : `已無損恢復 ${n} 個外部 Codex 會話`;
+      },
       extCodexArchiveErrToast: '封存外部 Codex 會話失敗',
       extCodexUnarchiveErrToast: '恢復外部 Codex 會話失敗',
       extCodexArchiveUnsupportedErr: '外部 Codex 封存需要重新載入側邊欄後端外掛（API rev 19）。',
@@ -5580,14 +5648,22 @@
     }
     if (activeModalCtx.mode === 'external_codex_archive') {
       elModalConfirm.className = 'btn-solid';
-      const cnt = Array.isArray(activeModalCtx.sessionIds) ? activeModalCtx.sessionIds.length : 0;
+      const maxBatch =
+        typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
+          ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
+          : 500;
+      const rawCnt = Array.isArray(activeModalCtx.sessionIds) ? activeModalCtx.sessionIds.length : 0;
+      const cnt = Math.min(rawCnt, maxBatch);
+      const totalCnt = Number(activeModalCtx.totalCount) || cnt;
       if (activeModalCtx.busy) {
         elModalConfirm.textContent = t.modalWorking;
       } else if (activeModalCtx.isBatch || cnt > 1) {
         elModalConfirm.textContent =
           typeof t.extCodexArchiveModalConfirmBatch === 'function'
-            ? t.extCodexArchiveModalConfirmBatch(cnt)
-            : `Archive All (${cnt})`;
+            ? t.extCodexArchiveModalConfirmBatch(cnt, totalCnt)
+            : totalCnt > cnt
+              ? `Archive First ${cnt}`
+              : `Archive All (${cnt})`;
       } else {
         elModalConfirm.textContent = t.extCodexArchiveModalConfirmSingle || 'Archive Locally';
       }
@@ -6555,14 +6631,24 @@
     }
     const collected = collectSafeExternalCodexEntries(sessions, { checkBusy: true });
     if (collected.blocked || !collected.entries.length) return false;
-    const validSessions = collected.entries;
+    const allValidSessions = collected.entries;
+    const maxBatch =
+      typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
+        ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
+        : 500;
+    const totalCount = allValidSessions.length;
+    const batchSessions = allValidSessions.slice(0, maxBatch);
+    const remainingCount = Math.max(0, totalCount - batchSessions.length);
 
-    const batchMode = Boolean(isBatch || validSessions.length > 1);
+    const batchMode = Boolean(isBatch || batchSessions.length > 1 || totalCount > 1);
     if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
     activeModalCtx = {
       mode: 'external_codex_archive',
-      sessionIds: validSessions.map((s) => s.sessionId),
-      sessions: validSessions,
+      sessionIds: batchSessions.map((s) => s.sessionId),
+      sessions: batchSessions,
+      totalCount,
+      remainingCount,
+      batchLimit: maxBatch,
       isBatch: batchMode,
       triggerBtn,
       busy: false,
@@ -6578,19 +6664,23 @@
     if (batchMode) {
       elModalThread.textContent =
         typeof t.extCodexArchiveModalHeadlineBatch === 'function'
-          ? t.extCodexArchiveModalHeadlineBatch(validSessions.length)
-          : `Archive ${validSessions.length} external Codex sessions locally?`;
+          ? t.extCodexArchiveModalHeadlineBatch(batchSessions.length, totalCount)
+          : `Archive ${batchSessions.length} external Codex sessions locally?`;
+      const countBadgeText =
+        totalCount > batchSessions.length
+          ? `${batchSessions.length} / ${totalCount}`
+          : String(batchSessions.length);
       const pills = [
         `<span class="wt-pill">${esc(t.extCodexLocalArchivePill)}</span>`,
-        `<span class="tid-pill tabular">${esc(String(validSessions.length))}</span>`,
+        `<span class="tid-pill tabular">${esc(countBadgeText)}</span>`,
       ];
       elModalWtInfo.innerHTML = pills.join('');
       if (elModalBatchList) {
-        elModalBatchList.innerHTML = renderExternalCodexBatchModalListHtml(validSessions);
+        elModalBatchList.innerHTML = renderExternalCodexBatchModalListHtml(batchSessions);
         elModalBatchList.hidden = false;
       }
     } else {
-      const only = validSessions[0];
+      const only = batchSessions[0];
       const shortSid = only.sessionId.slice(0, 8);
       const titleStr = String(only.title || shortSid || 'Codex').trim();
       elModalThread.textContent = `[${shortSid}] ${titleStr}`;
@@ -6760,7 +6850,12 @@
     if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
       throw new Error(t.extCodexArchiveUnsupportedErr);
     }
-    const ids = Array.isArray(ctx?.sessionIds) ? ctx.sessionIds.filter(Boolean) : [];
+    const maxBatch =
+      typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
+        ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
+        : 500;
+    const rawIds = Array.isArray(ctx?.sessionIds) ? ctx.sessionIds.filter(Boolean) : [];
+    const ids = rawIds.slice(0, maxBatch);
     if (!ids.length) {
       if (activeModalCtx === ctx) closePtModal(true);
       return null;
@@ -6824,24 +6919,47 @@
         Array.isArray(res.newlyArchivedIds) && res.newlyArchivedIds.length > 0
           ? res.newlyArchivedIds.length
           : effectiveIds.length;
+      const remainingAfter =
+        typeof externalCodexActiveCount === 'number'
+          ? Math.max(0, externalCodexActiveCount)
+          : Array.isArray(externalCodexSessions)
+            ? externalCodexSessions.length
+            : 0;
       flashToast(
         ctx.isBatch || ids.length > 1
-          ? L().extCodexArchiveSuccessBatchToast(countDone)
+          ? L().extCodexArchiveSuccessBatchToast(countDone, remainingAfter)
           : L().extCodexArchiveSuccessSingleToast,
         'ok',
-        3400,
+        remainingAfter > 0 ? 4500 : 3400,
       );
       return res;
     } finally {
-      if (
+      const stillSameToken =
         typeof externalCodexMutationToken !== 'number' ||
-        myToken === externalCodexMutationToken
-      ) {
+        myToken === externalCodexMutationToken;
+      if (stillSameToken) {
         if (typeof externalCodexArchiveMutationInFlight !== 'undefined') {
           externalCodexArchiveMutationInFlight = false;
         }
         if (typeof externalCodexBusySessionIds !== 'undefined') {
           for (const lower of addedLower) externalCodexBusySessionIds.delete(lower);
+        }
+      }
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (ctx?.triggerBtn) ctx.triggerBtn.disabled = false;
+        if (
+          typeof openExternalCodexSessionId !== 'undefined' &&
+          openExternalCodexSessionId &&
+          typeof openExternalCodexSessionObj !== 'undefined' &&
+          openExternalCodexSessionObj &&
+          typeof renderExternalCodexHeader === 'function'
+        ) {
+          renderExternalCodexHeader(openExternalCodexSessionObj);
+        }
+        if (typeof renderExternalCodexSection === 'function') {
+          if (typeof lastExternalCodexRenderKey !== 'undefined') lastExternalCodexRenderKey = '';
+          if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
+          renderExternalCodexSection(lastSnap);
         }
       }
     }
@@ -6858,7 +6976,11 @@
     }
     const collected = collectSafeExternalCodexEntries(rawIds, { checkBusy: true });
     if (collected.blocked || !collected.entries.length) return null;
-    const cleanIds = collected.entries.map((e) => e.sessionId);
+    const maxBatch =
+      typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
+        ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
+        : 500;
+    const cleanIds = collected.entries.slice(0, maxBatch).map((e) => e.sessionId);
     if (
       typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
       externalCodexArchiveMutationInFlight
@@ -6920,12 +7042,19 @@
         Array.isArray(res.newlyUnarchivedIds) && res.newlyUnarchivedIds.length > 0
           ? res.newlyUnarchivedIds.length
           : effectiveIds.length;
+      const remainingArchived =
+        typeof externalCodexArchivedCount === 'number'
+          ? Math.max(0, externalCodexArchivedCount)
+          : typeof externalCodexArchivedSessions !== 'undefined' &&
+              Array.isArray(externalCodexArchivedSessions)
+            ? externalCodexArchivedSessions.length
+            : 0;
       flashToast(
         batchMode
-          ? L().extCodexUnarchiveSuccessBatchToast(countDone)
+          ? L().extCodexUnarchiveSuccessBatchToast(countDone, remainingArchived)
           : L().extCodexUnarchiveSuccessSingleToast,
         'ok',
-        3200,
+        remainingArchived > 0 ? 4500 : 3200,
       );
       return res;
     } catch (err) {
@@ -6958,6 +7087,7 @@
         }
         if (typeof renderExternalCodexSection === 'function') {
           lastExternalCodexRenderKey = '';
+          if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
           renderExternalCodexSection(lastSnap);
         }
       }
@@ -15853,6 +15983,10 @@
       typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' && EXTERNAL_CODEX_PAGE_SIZE > 0
         ? EXTERNAL_CODEX_PAGE_SIZE
         : 40;
+    const maxBatch =
+      typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
+        ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
+        : 500;
     const activeList = Array.isArray(externalCodexSessions) ? externalCodexSessions : [];
     const archivedList =
       typeof externalCodexArchivedSessions !== 'undefined' &&
@@ -15912,13 +16046,21 @@
       if (curView === 'active' && (externalCodexLoading || externalCodexError)) return '';
       const activeLbl = t.extCodexViewActive || 'Active';
       const archivedLbl = t.extCodexViewArchived || 'Archived';
+      const unarchiveTotal = curList.length;
+      const unarchiveBatchCount = Math.min(unarchiveTotal, maxBatch);
+      const batchUnarchiveLbl =
+        typeof t.extCodexBatchUnarchiveBtn === 'function'
+          ? t.extCodexBatchUnarchiveBtn(unarchiveBatchCount, unarchiveTotal)
+          : unarchiveTotal > unarchiveBatchCount
+            ? `Restore (${unarchiveBatchCount}/${unarchiveTotal})`
+            : `Restore All (${unarchiveTotal})`;
+      const batchUnarchiveTip =
+        unarchiveTotal > unarchiveBatchCount && typeof t.extCodexBatchUnarchiveCappedTip === 'function'
+          ? t.extCodexBatchUnarchiveCappedTip(unarchiveBatchCount, unarchiveTotal)
+          : t.extCodexBatchUnarchiveTip || '';
       const batchUnarchiveHtml =
-        curView === 'archived' && curLoaded && !curLoading && !curError && curList.length > 0
-          ? `<button type="button" id="btn-ext-codex-batch-unarchive" class="row-act act-ext-unarchive ext-codex-batch-unarchive-btn" data-action="ext-unarchive-all" title="${esc(t.extCodexBatchUnarchiveTip || '')}"${mutationBusy ? ' disabled' : ''}>${esc(
-              typeof t.extCodexBatchUnarchiveBtn === 'function'
-                ? t.extCodexBatchUnarchiveBtn(curList.length)
-                : `Restore All (${curList.length})`,
-            )}</button>`
+        curView === 'archived' && curLoaded && !curLoading && !curError && unarchiveTotal > 0
+          ? `<button type="button" id="btn-ext-codex-batch-unarchive" class="row-act act-ext-unarchive ext-codex-batch-unarchive-btn" data-action="ext-unarchive-all" title="${esc(batchUnarchiveTip)}"${mutationBusy ? ' disabled' : ''}>${esc(batchUnarchiveLbl)}</button>`
           : '';
       return `
         <div class="ext-codex-subbar">
@@ -16374,10 +16516,18 @@
       const showBatchArchiveBtn = Boolean(
         canArchive && externalCodexLoaded && activeList.length > 0 && curView === 'active',
       );
+      const batchArchiveTotal = activeList.length;
+      const batchArchiveCount = Math.min(batchArchiveTotal, maxBatch);
       const batchArchiveLbl =
         typeof t.extCodexBatchArchiveBtn === 'function'
-          ? t.extCodexBatchArchiveBtn(activeList.length)
-          : `Archive All (${activeList.length})`;
+          ? t.extCodexBatchArchiveBtn(batchArchiveCount, batchArchiveTotal)
+          : batchArchiveTotal > batchArchiveCount
+            ? `Archive (${batchArchiveCount}/${batchArchiveTotal})`
+            : `Archive All (${batchArchiveTotal})`;
+      const batchArchiveTip =
+        batchArchiveTotal > batchArchiveCount && typeof t.extCodexBatchArchiveCappedTip === 'function'
+          ? t.extCodexBatchArchiveCappedTip(batchArchiveCount, batchArchiveTotal)
+          : t.extCodexBatchArchiveTip || '';
       const badgeText = canArchive
         ? t.extCodexLocalArchiveBadge || 'Local archive'
         : t.extCodexReadOnlyBadge;
@@ -16419,7 +16569,7 @@
         if (existingBatchBtn) {
           existingBatchBtn.hidden = !showBatchArchiveBtn;
           existingBatchBtn.disabled = mutationBusy;
-          existingBatchBtn.title = t.extCodexBatchArchiveTip || '';
+          existingBatchBtn.title = batchArchiveTip;
           const batchLblSpan = existingBatchBtn.querySelector?.('span');
           if (batchLblSpan) batchLblSpan.textContent = batchArchiveLbl;
           else existingBatchBtn.textContent = batchArchiveLbl;
@@ -16466,7 +16616,7 @@
         lastExternalCodexListKey = externalCodexExpanded ? renderKey : '';
       }
       const batchArchiveBtnHtml = canArchive
-        ? `<button type="button" id="btn-ext-codex-batch-archive" class="row-act act-ext-archive ext-codex-batch-archive-btn" data-action="ext-archive-all" title="${esc(t.extCodexBatchArchiveTip || '')}"${showBatchArchiveBtn ? '' : ' hidden'}${mutationBusy ? ' disabled' : ''}><span>${esc(batchArchiveLbl)}</span></button>`
+        ? `<button type="button" id="btn-ext-codex-batch-archive" class="row-act act-ext-archive ext-codex-batch-archive-btn" data-action="ext-archive-all" title="${esc(batchArchiveTip)}"${showBatchArchiveBtn ? '' : ' hidden'}${mutationBusy ? ' disabled' : ''}><span>${esc(batchArchiveLbl)}</span></button>`
         : '';
 
       elSec.innerHTML = `

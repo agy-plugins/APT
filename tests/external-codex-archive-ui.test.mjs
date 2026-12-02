@@ -819,12 +819,20 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   ];
   const fnKeys = [
     ['extCodexBatchArchiveBtn', [5]],
+    ['extCodexBatchArchiveBtn', [500, 782]],
+    ['extCodexBatchArchiveCappedTip', [500, 782]],
     ['extCodexBatchUnarchiveBtn', [3]],
+    ['extCodexBatchUnarchiveBtn', [500, 782]],
+    ['extCodexBatchUnarchiveCappedTip', [500, 782]],
     ['extCodexArchiveModalHeadlineBatch', [5]],
+    ['extCodexArchiveModalHeadlineBatch', [500, 782]],
     ['extCodexArchiveModalConfirmBatch', [5]],
+    ['extCodexArchiveModalConfirmBatch', [500, 782]],
     ['extCodexArchiveModalOverflow', [4]],
     ['extCodexArchiveSuccessBatchToast', [5]],
+    ['extCodexArchiveSuccessBatchToast', [500, 282]],
     ['extCodexUnarchiveSuccessBatchToast', [3]],
+    ['extCodexUnarchiveSuccessBatchToast', [500, 282]],
   ];
   for (const loc of ['en', 'zh-CN', 'zh-TW']) {
     const dict = ctx.I18N[loc];
@@ -841,7 +849,32 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
       assert.ok(rendered.length > 0);
       assert.equal(rendered.includes('\u00B7'), false, `U+00B7 found in ${loc}.${k}(...)`);
     }
+    // Single-arg backward compatibility & capped batch copy assertions
+    assert.equal(dict.extCodexBatchArchiveBtn(500), dict.extCodexBatchArchiveBtn(500, 500));
+    assert.equal(dict.extCodexBatchUnarchiveBtn(500), dict.extCodexBatchUnarchiveBtn(500, 500));
+    assert.equal(dict.extCodexArchiveModalConfirmBatch(500), dict.extCodexArchiveModalConfirmBatch(500, 500));
+    assert.equal(dict.extCodexArchiveModalHeadlineBatch(500), dict.extCodexArchiveModalHeadlineBatch(500, 500));
+    assert.equal(dict.extCodexArchiveSuccessBatchToast(500), dict.extCodexArchiveSuccessBatchToast(500, 0));
+    assert.equal(dict.extCodexUnarchiveSuccessBatchToast(500), dict.extCodexUnarchiveSuccessBatchToast(500, 0));
+    assert.ok(dict.extCodexBatchArchiveBtn(500, 782).includes('500/782'));
+    assert.ok(dict.extCodexBatchUnarchiveBtn(500, 782).includes('500/782'));
+    assert.ok(dict.extCodexArchiveModalHeadlineBatch(500, 782).includes('500'));
+    assert.ok(dict.extCodexArchiveModalHeadlineBatch(500, 782).includes('782'));
+    assert.ok(dict.extCodexArchiveModalHeadlineBatch(500, 782).includes('282'));
+    assert.ok(dict.extCodexArchiveSuccessBatchToast(500, 282).includes('500'));
+    assert.ok(dict.extCodexArchiveSuccessBatchToast(500, 282).includes('282'));
+    assert.ok(dict.extCodexUnarchiveSuccessBatchToast(500, 282).includes('500'));
+    assert.ok(dict.extCodexUnarchiveSuccessBatchToast(500, 282).includes('282'));
   }
+  assert.equal(ctx.I18N.en.extCodexBatchArchiveBtn(500, 782), 'Archive (500/782)');
+  assert.equal(ctx.I18N['zh-CN'].extCodexBatchArchiveBtn(500, 782), '批量归档 (500/782)');
+  assert.equal(ctx.I18N['zh-TW'].extCodexBatchArchiveBtn(500, 782), '批次歸檔 (500/782)');
+  assert.equal(ctx.I18N.en.extCodexBatchUnarchiveBtn(500, 782), 'Restore (500/782)');
+  assert.equal(ctx.I18N['zh-CN'].extCodexBatchUnarchiveBtn(500, 782), '恢复 (500/782)');
+  assert.equal(ctx.I18N['zh-TW'].extCodexBatchUnarchiveBtn(500, 782), '復原 (500/782)');
+  assert.equal(ctx.I18N.en.extCodexArchiveModalConfirmBatch(500, 782), 'Archive First 500');
+  assert.equal(ctx.I18N['zh-CN'].extCodexArchiveModalConfirmBatch(500, 782), '确认归档前 500 个');
+  assert.equal(ctx.I18N['zh-TW'].extCodexArchiveModalConfirmBatch(500, 782), '確認歸檔前 500 個');
 });
 
 test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchived=1, #pt-modal archive/batch/restore, stamp short-circuit, and scopeEpoch race isolation', async () => {
@@ -1901,5 +1934,397 @@ test('Issue #36 P1-1 regression: concurrent single ext-unarchive clicks drain ex
     assert.equal(hooks.getState().externalCodexArchivedCount, 3);
   } finally {
     app.cleanup();
+  }
+});
+
+test('tsk-021 Frontend VM E2E: 782-session two-stage capped batch archive & restore (500 + 282), post-archive button unlock, and 500-session exact boundary', async () => {
+  const createBulkBatchHarness = (totalCount) => {
+    const activePool = Array.from({ length: totalCount }, (_, i) => ({
+      sessionId: `019d0000-1111-7000-8000-${String(i + 1).padStart(12, '0')}`,
+      title: `Bulk Session #${i + 1}`,
+      cwd: '/repo-bulk',
+      branch: `feat/bulk-${(i % 10) + 1}`,
+      matchedVia: i % 5 === 0 ? 'worktree' : 'repo',
+      updatedAt: new Date(Date.UTC(2026, 11, 1, 0, 0, 0) - i * 1000).toISOString(),
+    }));
+    const archivedPool = [];
+    const archiveRequests = [];
+    const unarchiveRequests = [];
+    let failNextArchive = false;
+
+    const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
+    const serverInfo = { startedVersion: '2.3.1-rc.1', diskVersion: '2.3.1-rc.1', apiRevision: 23, capabilities: caps };
+    const makeJson = (obj, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify(obj),
+      json: async () => obj,
+    });
+
+    const fetchHandler = async (rawUrl, opts = {}) => {
+      const url = String(rawUrl || '');
+      const bodyObj = opts?.body ? JSON.parse(opts.body) : {};
+      if (url.startsWith('/api/state')) {
+        return makeJson({
+          ok: true,
+          scopeKey: '/repo-bulk',
+          scopeKind: 'workspace',
+          workspacePath: '/repo-bulk',
+          hasGitRepo: true,
+          locale: 'en',
+          coordinator: { conversationId: 'coord-bulk', title: 'Coordinator', runState: 'RUN_STATE_IDLE' },
+          threads: [],
+          archivedCount: 0,
+          archivedDigest: '0:',
+          decisions: [],
+          serverInfo,
+        });
+      }
+      if (url.startsWith('/api/models')) {
+        return makeJson({ ok: true, locale: 'en', models: [], serverInfo });
+      }
+      if (url.startsWith('/api/settings')) {
+        return makeJson({ ok: true, scopeKey: '/repo-bulk', settings: { defaults: {}, projects: {} }, effective: {}, serverInfo });
+      }
+      if (url.startsWith('/api/plugin_update')) {
+        return makeJson({ ok: true, supported: true, channel: 'stable', serverInfo });
+      }
+      if (url.startsWith('/api/codex_probe')) {
+        return makeJson({ ok: true, installed: false, loginStatus: { loggedIn: false }, serverInfo });
+      }
+      if (url.startsWith('/api/external_codex_sessions')) {
+        const qs = new URLSearchParams(url.split('?')[1] || '');
+        const includeArch = qs.get('includeArchived') === '1';
+        return makeJson({
+          ok: true,
+          scoped: true,
+          hasGitRepo: true,
+          scopeKey: '/repo-bulk',
+          sessions: activePool.map((x) => ({ ...x, archived: false, archivedAt: '' })),
+          ...(includeArch ? { archivedSessions: archivedPool.map((x) => ({ ...x })) } : {}),
+          activeCount: activePool.length,
+          archivedCount: archivedPool.length,
+          totalCount: activePool.length + archivedPool.length,
+          locale: 'en',
+          serverInfo,
+        });
+      }
+      if (url === '/api/external_codex_archive') {
+        const reqIds = Array.isArray(bodyObj.sessionIds)
+          ? bodyObj.sessionIds
+          : bodyObj.sessionId
+            ? [bodyObj.sessionId]
+            : [];
+        if (reqIds.length > 500) {
+          return makeJson(
+            {
+              ok: false,
+              action: 'external_codex_archive',
+              statusCode: 400,
+              errorCode: 'batch_limit_exceeded',
+              error: 'Batch limit exceeded (max 500 session IDs).',
+              serverInfo,
+            },
+            400,
+          );
+        }
+        if (failNextArchive) {
+          failNextArchive = false;
+          return makeJson(
+            {
+              ok: false,
+              action: 'external_codex_archive',
+              statusCode: 500,
+              error: 'Simulated archive error',
+              serverInfo,
+            },
+            500,
+          );
+        }
+        archiveRequests.push([...reqIds]);
+        const reqSet = new Set(reqIds);
+        const archivedNow = [];
+        const remaining = [];
+        for (const s of activePool) {
+          if (reqSet.has(s.sessionId)) {
+            archivedPool.push({
+              ...s,
+              archived: true,
+              archivedAt: '2026-12-03T01:00:00Z',
+              missingOnDisk: false,
+            });
+            archivedNow.push(s.sessionId);
+          } else {
+            remaining.push(s);
+          }
+        }
+        activePool.length = 0;
+        activePool.push(...remaining);
+        return makeJson({
+          ok: true,
+          action: 'external_codex_archive',
+          scopeKey: '/repo-bulk',
+          archivedIds: archivedNow,
+          newlyArchivedIds: archivedNow,
+          alreadyArchivedIds: [],
+          archivedCount: archivedPool.length,
+          archivedAt: '2026-12-03T01:00:00Z',
+          locale: 'en',
+          serverInfo,
+        });
+      }
+      if (url === '/api/external_codex_unarchive') {
+        const reqIds = Array.isArray(bodyObj.sessionIds)
+          ? bodyObj.sessionIds
+          : bodyObj.sessionId
+            ? [bodyObj.sessionId]
+            : [];
+        if (reqIds.length > 500) {
+          return makeJson(
+            {
+              ok: false,
+              action: 'external_codex_unarchive',
+              statusCode: 400,
+              errorCode: 'batch_limit_exceeded',
+              error: 'Batch limit exceeded (max 500 session IDs).',
+              serverInfo,
+            },
+            400,
+          );
+        }
+        unarchiveRequests.push([...reqIds]);
+        const reqSet = new Set(reqIds);
+        const restoredNow = [];
+        const remainingArch = [];
+        for (const s of archivedPool) {
+          if (reqSet.has(s.sessionId)) {
+            activePool.push({ ...s, archived: false, archivedAt: '' });
+            restoredNow.push(s.sessionId);
+          } else {
+            remainingArch.push(s);
+          }
+        }
+        archivedPool.length = 0;
+        archivedPool.push(...remainingArch);
+        return makeJson({
+          ok: true,
+          action: 'external_codex_unarchive',
+          scopeKey: '/repo-bulk',
+          unarchivedIds: restoredNow,
+          newlyUnarchivedIds: restoredNow,
+          alreadyUnarchivedIds: [],
+          archivedCount: archivedPool.length,
+          locale: 'en',
+          serverInfo,
+        });
+      }
+      return makeJson({ ok: true, serverInfo });
+    };
+
+    const app = bootFullAppSandbox({
+      fetchHandler,
+      workspaceUris: ['/repo-bulk'],
+      conversationId: 'coord-bulk',
+    });
+    return {
+      app,
+      activePool,
+      archivedPool,
+      archiveRequests,
+      unarchiveRequests,
+      setFailNextArchive: (v) => {
+        failNextArchive = Boolean(v);
+      },
+    };
+  };
+
+  // Scenario A: 782 sessions two-stage batch archive (500 + 282) & two-stage batch restore (500 + 282)
+  const h782 = createBulkBatchHarness(782);
+  try {
+    await h782.app.hooks.startPromise;
+    const { doc, hooks } = h782.app;
+    const extSec = doc.getElementById('external-codex-section');
+    const modalBackdrop = doc.getElementById('pt-modal-backdrop');
+    const modalThread = doc.getElementById('pt-modal-thread');
+    const modalWtInfo = doc.getElementById('pt-modal-wt-info');
+    const modalBatchList = doc.getElementById('pt-modal-batch-list');
+    const modalConfirm = doc.getElementById('pt-modal-confirm');
+    const boardToast = doc.getElementById('toast');
+
+    doc.getElementById('btn-ext-codex-toggle').click();
+    await new Promise((r) => setTimeout(r, 25));
+
+    const batchArchBtnInit = extSec.querySelector('#btn-ext-codex-batch-archive');
+    assert.ok(batchArchBtnInit && !batchArchBtnInit.hidden);
+    assert.equal(batchArchBtnInit.textContent, 'Archive (500/782)');
+    assert.ok(batchArchBtnInit.title.includes('500') && batchArchBtnInit.title.includes('782'));
+
+    // Verify zh-CN & zh-TW entry button labels dynamically
+    hooks.applyLocale('zh-CN');
+    hooks.renderExternalCodexSection();
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').textContent, '批量归档 (500/782)');
+    hooks.applyLocale('zh-TW');
+    hooks.renderExternalCodexSection();
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').textContent, '批次歸檔 (500/782)');
+    hooks.applyLocale('en');
+    hooks.renderExternalCodexSection();
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').textContent, 'Archive (500/782)');
+
+    // Open batch archive modal -> capped at first 500 of 782, preview shows 80 + overflow 420
+    extSec.querySelector('#btn-ext-codex-batch-archive').click();
+    assert.equal(modalBackdrop.hidden, false);
+    assert.ok(modalThread.textContent.includes('500'));
+    assert.ok(modalThread.textContent.includes('782'));
+    assert.ok(modalThread.textContent.includes('282'));
+    assert.ok(modalWtInfo.textContent.includes('500 / 782'));
+    assert.equal(modalConfirm.textContent, 'Archive First 500');
+    const batchItems1 = modalBatchList.querySelectorAll('.pt-batch-item');
+    assert.equal(batchItems1.length, 81, 'Preview list must render 80 items + 1 overflow item');
+    assert.ok(batchItems1[80].textContent.includes('420'), '500 - 80 = 420 overflow');
+    assert.equal(hooks.getState().activeModalCtx.sessionIds.length, 500);
+    assert.equal(hooks.getState().activeModalCtx.totalCount, 782);
+    assert.equal(hooks.getState().activeModalCtx.remainingCount, 282);
+
+    // Stage 0 error check: failed request must close nothing and unlock buttons in finally
+    h782.setFailNextArchive(true);
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 25));
+    assert.equal(modalBackdrop.hidden, false);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').disabled, false);
+
+    // Stage 1: Confirm first batch (exactly 500 IDs)
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.archiveRequests.length, 1);
+    assert.equal(h782.archiveRequests[0].length, 500);
+    assert.equal(modalBackdrop.hidden, true);
+    assert.equal(hooks.getState().externalCodexSessions.length, 282);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 500);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.deepEqual([...hooks.getState().externalCodexBusySessionIds], []);
+    assert.ok(boardToast.textContent.includes('500') && boardToast.textContent.includes('282'));
+
+    // Crucial unlock assertions: header batch button and all rendered card Archive buttons MUST be enabled
+    const batchArchBtnAfter1 = extSec.querySelector('#btn-ext-codex-batch-archive');
+    assert.ok(batchArchBtnAfter1);
+    assert.equal(batchArchBtnAfter1.disabled, false, '#btn-ext-codex-batch-archive must NOT remain disabled after batch 1');
+    assert.equal(batchArchBtnAfter1.textContent, 'Archive All (282)');
+    const cardArchBtnsAfter1 = extSec.querySelectorAll('button[data-action="ext-archive"]');
+    assert.equal(cardArchBtnsAfter1.length, 40);
+    assert.equal(
+      cardArchBtnsAfter1.every((btn) => btn.disabled === false),
+      true,
+      'Remaining active card ext-archive buttons must NOT remain disabled after batch 1',
+    );
+
+    // Stage 2: Second click archives the remaining 282 sessions cleanly
+    batchArchBtnAfter1.click();
+    assert.equal(modalBackdrop.hidden, false);
+    assert.ok(modalWtInfo.textContent.includes('282') && !modalWtInfo.textContent.includes('/'));
+    assert.equal(modalConfirm.textContent, 'Archive All (282)');
+    const batchItems2 = modalBatchList.querySelectorAll('.pt-batch-item');
+    assert.equal(batchItems2.length, 81);
+    assert.ok(batchItems2[80].textContent.includes('202'), '282 - 80 = 202 overflow');
+
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.archiveRequests.length, 2);
+    assert.equal(h782.archiveRequests[1].length, 282);
+    assert.equal(hooks.getState().externalCodexSessions.length, 0);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 782);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.equal(extSec.querySelector('#btn-ext-codex-batch-archive').hidden, true);
+    assert.ok(boardToast.textContent.includes('282') && !boardToast.textContent.includes('remaining'));
+
+    // Two-stage batch restore (500 + 282) on Archived tab
+    extSec.querySelector('#btn-ext-codex-view-archived').click();
+    await new Promise((r) => setTimeout(r, 25));
+    const batchUnarchInit = extSec.querySelector('#btn-ext-codex-batch-unarchive');
+    assert.ok(batchUnarchInit);
+    assert.equal(batchUnarchInit.disabled, false);
+    assert.equal(batchUnarchInit.textContent, 'Restore (500/782)');
+    assert.ok(batchUnarchInit.title.includes('500') && batchUnarchInit.title.includes('782'));
+
+    // Restore batch 1 (500 IDs)
+    batchUnarchInit.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.unarchiveRequests.length, 1);
+    assert.equal(h782.unarchiveRequests[0].length, 500);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 282);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.ok(boardToast.textContent.includes('500') && boardToast.textContent.includes('282'));
+
+    const batchUnarchAfter1 = extSec.querySelector('#btn-ext-codex-batch-unarchive');
+    assert.ok(batchUnarchAfter1);
+    assert.equal(batchUnarchAfter1.disabled, false, '#btn-ext-codex-batch-unarchive must unlock after batch 1');
+    assert.equal(batchUnarchAfter1.textContent, 'Restore All (282)');
+    const cardUnarchBtnsAfter1 = extSec.querySelectorAll('button[data-action="ext-unarchive"]');
+    assert.equal(cardUnarchBtnsAfter1.length, 40);
+    assert.equal(
+      cardUnarchBtnsAfter1.every((btn) => btn.disabled === false),
+      true,
+      'Remaining archived card ext-unarchive buttons must be unlocked after batch 1',
+    );
+
+    // Restore batch 2 (remaining 282 IDs)
+    batchUnarchAfter1.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h782.unarchiveRequests.length, 2);
+    assert.equal(h782.unarchiveRequests[1].length, 282);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 0);
+    assert.equal(hooks.getState().externalCodexSessions.length, 782);
+    assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.ok(boardToast.textContent.includes('282') && !boardToast.textContent.includes('remaining'));
+  } finally {
+    h782.app.cleanup();
+  }
+
+  // Scenario B: Exact 500-session boundary -> no batch truncation UI, single archive & single restore of all 500
+  const h500 = createBulkBatchHarness(500);
+  try {
+    await h500.app.hooks.startPromise;
+    const { doc, hooks } = h500.app;
+    const extSec = doc.getElementById('external-codex-section');
+    const modalThread = doc.getElementById('pt-modal-thread');
+    const modalWtInfo = doc.getElementById('pt-modal-wt-info');
+    const modalBatchList = doc.getElementById('pt-modal-batch-list');
+    const modalConfirm = doc.getElementById('pt-modal-confirm');
+    const boardToast = doc.getElementById('toast');
+
+    doc.getElementById('btn-ext-codex-toggle').click();
+    await new Promise((r) => setTimeout(r, 25));
+
+    const batchArchBtn500 = extSec.querySelector('#btn-ext-codex-batch-archive');
+    assert.equal(batchArchBtn500.textContent, 'Archive All (500)');
+    batchArchBtn500.click();
+    assert.equal(modalThread.textContent, 'Soft-archive 500 active external Codex sessions for this project?');
+    assert.ok(modalWtInfo.textContent.includes('500') && !modalWtInfo.textContent.includes('/'));
+    assert.equal(modalConfirm.textContent, 'Archive All (500)');
+    assert.equal(modalBatchList.querySelectorAll('.pt-batch-item').length, 81);
+    assert.ok(modalBatchList.querySelectorAll('.pt-batch-item')[80].textContent.includes('420'));
+
+    modalConfirm.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h500.archiveRequests.length, 1);
+    assert.equal(h500.archiveRequests[0].length, 500);
+    assert.equal(hooks.getState().externalCodexSessions.length, 0);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 500);
+    assert.ok(boardToast.textContent.includes('500') && !boardToast.textContent.includes('remaining'));
+
+    extSec.querySelector('#btn-ext-codex-view-archived').click();
+    await new Promise((r) => setTimeout(r, 25));
+    const batchUnarchBtn500 = extSec.querySelector('#btn-ext-codex-batch-unarchive');
+    assert.equal(batchUnarchBtn500.textContent, 'Restore All (500)');
+    batchUnarchBtn500.click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(h500.unarchiveRequests.length, 1);
+    assert.equal(h500.unarchiveRequests[0].length, 500);
+    assert.equal(hooks.getState().externalCodexArchivedCount, 0);
+    assert.equal(hooks.getState().externalCodexSessions.length, 500);
+    assert.ok(boardToast.textContent.includes('500') && !boardToast.textContent.includes('remaining'));
+  } finally {
+    h500.app.cleanup();
   }
 });
