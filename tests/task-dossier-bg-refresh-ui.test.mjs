@@ -1394,6 +1394,7 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
   let contentSha256 = '';
   let roadmapSummary = null;
   let bgRefresh = null;
+  let bgStartCount = 0;
   let dossierGetCount = 0;
   let holdPendingDossierGet = null;
   const postedActions = [];
@@ -1463,18 +1464,33 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
       if (url.startsWith('/api/task_dossier_action')) {
         postedActions.push(body);
         if (body.action === 'refresh_background') {
-          bgRefresh = {
-            status: 'running',
-            threadId: 'pt-bg-9',
-            localId: 'thr-009',
-            engine: 'antigravity',
-            startedAt: '2026-12-02T16:00:00.000Z',
-            finishedAt: '',
-            activeTool: 'read_file',
-            toolStepCount: 2,
-            hasCandidate: false,
-            dismissedAt: '',
-          };
+          bgStartCount += 1;
+          bgRefresh =
+            bgStartCount === 1
+              ? {
+                  status: 'running',
+                  threadId: '',
+                  localId: '',
+                  engine: 'antigravity',
+                  startedAt: '2026-12-02T16:00:00.000Z',
+                  finishedAt: '',
+                  activeTool: '',
+                  toolStepCount: 0,
+                  hasCandidate: false,
+                  dismissedAt: '',
+                }
+              : {
+                  status: 'running',
+                  threadId: 'pt-bg-9',
+                  localId: 'thr-009',
+                  engine: 'antigravity',
+                  startedAt: '2026-12-02T16:00:00.000Z',
+                  finishedAt: '',
+                  activeTool: 'read_file',
+                  toolStepCount: 2,
+                  hasCandidate: false,
+                  dismissedAt: '',
+                };
         } else if (body.action === 'cancel_background_refresh') {
           bgRefresh = {
             ...bgRefresh,
@@ -1561,7 +1577,7 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
     await api.openTaskDossierDrawer('tsk-001');
     await flushMicrotasks(4);
 
-    // Click #btn-dossier-coord-summarize -> starts refresh_background
+    // Click #btn-dossier-coord-summarize -> starts refresh_background in Phase 1 window (threadId === '')
     const sumBtn = doc.getElementById('btn-dossier-coord-summarize');
     sumBtn.click();
     await flushMicrotasks(4);
@@ -1569,23 +1585,46 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
     const bgBar = doc.getElementById('dossier-bg-refresh-bar');
     assert.equal(bgBar.hidden, false);
     assert.equal(bgBar.classList.contains('is-running'), true);
-    assert.ok(bgBar.textContent.includes('thr-009'));
-    assert.ok(bgBar.textContent.includes('read_file'));
     assert.equal(sumBtn.disabled, true);
+    const phase1CancelBtn = bgBar.querySelector('[data-action="dossier-bg-cancel"]');
+    assert.ok(phase1CancelBtn);
+    assert.equal(phase1CancelBtn.disabled, true, 'Phase 1 running bar with empty threadId must disable cancel button');
+    assert.equal(
+      bgBar.querySelector('[data-action="dossier-bg-preview"]'),
+      null,
+      'Phase 1 running bar with empty threadId must hide View Progress button',
+    );
+    phase1CancelBtn.click();
+    await flushPromises();
+    assert.equal(
+      postedActions.filter((a) => a.action === 'cancel_background_refresh').length,
+      0,
+      'Disabled Phase 1 cancel button must not dispatch cancel_background_refresh',
+    );
 
-    // Focused polling cadence: 2200ms (< 2500ms) skips; advancing another 400ms (2600ms >= 2500ms) polls once
+    // Focused polling cadence: 2200ms (< 2500ms) skips; advancing another 400ms (2600ms >= 2500ms) polls once and binds threadId
     const countBeforeFocused = dossierGetCount;
     env.advanceClock(2200);
     boardPollFn();
     await flushPromises();
     assert.equal(dossierGetCount, countBeforeFocused, 'Focused tick at 2200ms must skip (< 2500ms)');
 
-    bgRefresh = { ...bgRefresh, activeTool: 'grep_search', toolStepCount: 4 };
+    bgRefresh = {
+      ...bgRefresh,
+      threadId: 'pt-bg-9',
+      localId: 'thr-009',
+      activeTool: 'grep_search',
+      toolStepCount: 4,
+    };
     env.advanceClock(400);
     boardPollFn();
     await flushMicrotasks(4);
     assert.equal(dossierGetCount, countBeforeFocused + 1, 'Focused tick at 2600ms must poll once');
+    assert.ok(bgBar.textContent.includes('thr-009'));
     assert.ok(bgBar.textContent.includes('grep_search'));
+    const boundCancelBtn = bgBar.querySelector('[data-action="dossier-bg-cancel"]');
+    assert.equal(boundCancelBtn.disabled, false, 'Cancel button must re-enable once poll receives non-empty threadId');
+    assert.ok(bgBar.querySelector('[data-action="dossier-bg-preview"]'));
 
     // Blurred polling cadence: 2500ms & 8000ms skip; 10_000ms polls once
     windowObj.dispatchEvent({ type: 'blur' });
@@ -1618,9 +1657,15 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
     await flushMicrotasks(4);
     assert.equal(dossierGetCount, countBeforeVisible + 1, 'visibilitychange visible while running must catch-up poll');
 
-    // View Progress from Timeline tab -> opens View B without auto-closing on board refresh, then Back returns seamlessly to View D Timeline
+    // View Progress from Timeline tab -> opens read-only View B without auto-closing on board refresh, then Back returns seamlessly to View D Timeline
     doc.getElementById('tab-dossier-timeline').click();
     assert.equal(api.getState().dossierActiveView, 'timeline');
+    const chatInputEl = doc.getElementById('chat-input');
+    const sendBtnEl = doc.getElementById('btn-send');
+    const composerWrapEl = doc.querySelector('.composer-wrap');
+    const syncCoordBtnEl = doc.getElementById('btn-sync-coord');
+    const archiveCurBtnEl = doc.getElementById('btn-archive-cur');
+    chatInputEl.value = 'should stay disabled in internal preview';
     bgBar.querySelector('[data-action="dossier-bg-preview"]').click();
     await flushMicrotasks(6);
     assert.equal(doc.getElementById('task-dossier-screen').hidden, true);
@@ -1629,20 +1674,35 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
     assert.equal(api.getState().dossierReturnTaskKey, 'tsk-001');
     assert.equal(api.getState().dossierReturnView, 'timeline');
     assert.equal(api.getState().dossierReturnInternalThreadId, 'pt-bg-9');
+    assert.equal(composerWrapEl.hidden, true, 'View B preview of internal refresh thread must hide .composer-wrap');
+    assert.equal(syncCoordBtnEl.hidden, true, 'View B preview of internal refresh thread must hide #btn-sync-coord');
+    assert.equal(archiveCurBtnEl.hidden, true, 'View B preview of internal refresh thread must hide #btn-archive-cur');
+    assert.equal(chatInputEl.disabled, true);
+    assert.equal(sendBtnEl.disabled, true);
 
-    // Board refresh while viewing internal thread omitted from /api/state MUST keep View B open!
+    // Board refresh while viewing internal thread omitted from /api/state MUST keep View B open & strictly read-only!
     await api.refreshBoard(true);
     assert.equal(doc.getElementById('thread-screen').hidden, false);
     assert.equal(api.getState().openThreadId, 'pt-bg-9');
+    assert.equal(composerWrapEl.hidden, true);
+    assert.equal(syncCoordBtnEl.hidden, true);
+    assert.equal(archiveCurBtnEl.hidden, true);
+    assert.equal(chatInputEl.disabled, true);
+    assert.equal(sendBtnEl.disabled, true);
 
     doc.getElementById('btn-back').click();
     await flushMicrotasks(6);
+    chatInputEl.value = '';
     assert.equal(doc.getElementById('thread-screen').hidden, true);
     assert.equal(doc.getElementById('task-dossier-screen').hidden, false);
     assert.equal(api.getState().openDossierTaskKey, 'tsk-001');
     assert.equal(api.getState().dossierActiveView, 'timeline');
     assert.equal(api.getState().dossierReturnTaskKey, '');
     assert.equal(api.getState().dossierReturnInternalThreadId, '');
+    assert.equal(composerWrapEl.hidden, false, 'Closing internal View B preview must restore .composer-wrap');
+    assert.equal(syncCoordBtnEl.hidden, false, 'Closing internal View B preview must restore #btn-sync-coord');
+    assert.equal(archiveCurBtnEl.hidden, false, 'Closing internal View B preview must restore #btn-archive-cur');
+    assert.equal(chatInputEl.disabled, false);
     doc.getElementById('tab-dossier-overview').click();
 
     // Transition running -> applied: renders updated overview & roadmap, pops toast, refreshes board badge, and STOPS polling
@@ -1719,10 +1779,12 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
   }
 });
 
-test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dismiss, failed retry & coordinator fallback, and defensive board filtering', async () => {
+test('Group 3 (#52): conflict #pt-modal confirm + 409 no-dossier/already_applied handling + dismiss, failed retry & coordinator fallback, View B normal restore, and defensive board filtering', async () => {
   let contentSha256 = 'sha-disk-v1';
   let dossierContent = '# Manual Edit v1';
   let applyConflictMode = true;
+  let applyAlreadyAppliedMode = false;
+  let dossierGetCount = 0;
   let bgRefresh = {
     status: 'conflict',
     threadId: 'pt-bg-c1',
@@ -1810,6 +1872,27 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dis
           },
         };
       }
+      if (url.startsWith('/api/thread_messages')) {
+        const qs = new URLSearchParams(url.split('?')[1] || '');
+        const reqTid = qs.get('threadId');
+        const threadObj = reqTid === 'th-vis-1' ? visibleThread : internalRunningThread;
+        return {
+          json: {
+            ok: true,
+            stamp: `st-${reqTid}`,
+            thread: threadObj,
+            items: [
+              {
+                id: `m-${reqTid}`,
+                kind: 'assistant',
+                text: `Messages for ${reqTid}`,
+                createdAt: '2026-12-02T16:00:05.000Z',
+              },
+            ],
+            serverInfo,
+          },
+        };
+      }
       if (url.startsWith('/api/task_dossier_action')) {
         postedActions.push(body);
         if (body.action === 'apply_background_refresh') {
@@ -1829,12 +1912,18 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dis
                 errorCode: 'dossier_conflict',
                 error: 'Dossier modified again since confirmation',
                 backgroundRefresh: bgRefresh,
-                dossier: {
-                  exists: true,
-                  briefPath: '.agents/tasks/tsk-001.md',
-                  contentSha256,
-                  content: dossierContent,
-                },
+                serverInfo,
+              },
+            };
+          }
+          if (applyAlreadyAppliedMode) {
+            applyAlreadyAppliedMode = false;
+            return {
+              status: 409,
+              json: {
+                ok: false,
+                errorCode: 'already_applied',
+                error: 'Candidate was already applied by another tab',
                 serverInfo,
               },
             };
@@ -1882,6 +1971,7 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dis
         };
       }
       if (url.startsWith('/api/task_dossier')) {
+        dossierGetCount += 1;
         return {
           json: {
             ok: true,
@@ -1957,6 +2047,22 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dis
     assert.ok(bgBar.textContent.includes('Candidate Dossier Preview Line'));
     assert.ok(bgBar.querySelector('[data-action="dossier-bg-preview"]'));
 
+    // Preview internal conflict thread -> verify all 3 controls hidden, return to View D, then verify normal active thread restores them
+    const composerWrapEl = doc.querySelector('.composer-wrap');
+    const syncCoordBtnEl = doc.getElementById('btn-sync-coord');
+    const archiveCurBtnEl = doc.getElementById('btn-archive-cur');
+    const chatInputEl = doc.getElementById('chat-input');
+    bgBar.querySelector('[data-action="dossier-bg-preview"]').click();
+    await flushMicrotasks(6);
+    assert.equal(doc.getElementById('thread-screen').hidden, false);
+    assert.equal(composerWrapEl.hidden, true);
+    assert.equal(syncCoordBtnEl.hidden, true);
+    assert.equal(archiveCurBtnEl.hidden, true);
+    assert.equal(chatInputEl.disabled, true);
+    doc.getElementById('btn-back').click();
+    await flushMicrotasks(6);
+    assert.equal(doc.getElementById('task-dossier-screen').hidden, false);
+
     // Click Apply Overwrite -> opens #pt-modal (NO native confirm!); Escape cancels without POST
     bgBar.querySelector('[data-action="dossier-bg-apply"]').click();
     assert.equal(env.nativeDialogs.length, 0);
@@ -1973,20 +2079,27 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dis
     assert.equal(doc.getElementById('pt-modal-backdrop').hidden, true);
     assert.equal(postedActions.length, postsBeforeEsc);
 
-    // Re-open Apply Overwrite modal -> first confirm triggers HTTP 409 dossier_conflict -> updates backgroundRefresh + sha & flashes conflict-again toast
+    // Re-open Apply Overwrite modal -> first confirm triggers HTTP 409 dossier_conflict WITHOUT dossier payload -> fallback loadTaskDossier syncs Manual Edit v2 + sha-disk-v2 & flashes conflict-again toast
+    const getsBeforeConflictFallback = dossierGetCount;
     bgBar.querySelector('[data-action="dossier-bg-apply"]').click();
     assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false);
     doc.getElementById('pt-modal-confirm').click();
-    await flushMicrotasks(6);
+    await flushMicrotasks(8);
     assert.equal(postedActions.at(-1).action, 'apply_background_refresh');
     assert.equal(postedActions.at(-1).expectedCurrentSha256, 'sha-disk-v1');
     assert.equal(postedActions.at(-1).forceOverwrite, true);
+    assert.equal(
+      dossierGetCount,
+      getsBeforeConflictFallback + 1,
+      '409 dossier_conflict without dossier payload must trigger loadTaskDossier fallback',
+    );
     assert.equal(doc.getElementById('pt-modal-backdrop').hidden, true);
     assert.equal(api.getState().dossierData?.dossier?.contentSha256, 'sha-disk-v2');
+    assert.ok(doc.getElementById('dossier-pane-overview').innerHTML.includes('Manual Edit v2'));
     assert.equal(api.getState().dossierToastText, api.I18N.en.dossierBgConflictAgainToast);
     assert.equal(bgBar.classList.contains('is-conflict'), true);
 
-    // Second confirm uses updated sha-disk-v2 and succeeds
+    // Second confirm uses synced sha-disk-v2 and succeeds (no 409 loop)
     bgBar.querySelector('[data-action="dossier-bg-apply"]').click();
     assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false);
     doc.getElementById('pt-modal-confirm').click();
@@ -1996,6 +2109,39 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dis
     assert.equal(bgBar.hidden, true);
     assert.ok(doc.getElementById('dossier-pane-overview').innerHTML.includes('Candidate Applied'));
     assert.equal(api.getState().dossierToastText, api.I18N.en.dossierBgAppliedToast);
+
+    // Non-conflict 409 (errorCode === 'already_applied') must display real error instead of misreporting disk conflict
+    applyAlreadyAppliedMode = true;
+    bgRefresh = {
+      status: 'conflict',
+      threadId: 'pt-bg-c-already',
+      localId: 'thr-016',
+      currentSha256: 'sha-disk-v3',
+      hasCandidate: true,
+      dismissedAt: '',
+    };
+    await api.loadTaskDossier('tsk-001');
+    bgBar.querySelector('[data-action="dossier-bg-apply"]').click();
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, false);
+    doc.getElementById('pt-modal-confirm').click();
+    await flushMicrotasks(6);
+    assert.equal(
+      doc.getElementById('pt-modal-backdrop').hidden,
+      false,
+      'Non-conflict 409 must keep modal open with real error message',
+    );
+    assert.equal(doc.getElementById('pt-modal-err').hidden, false);
+    assert.equal(
+      doc.getElementById('pt-modal-err').textContent,
+      'Candidate was already applied by another tab',
+    );
+    assert.equal(api.getState().dossierToastTone, 'err');
+    assert.equal(
+      api.getState().dossierToastText,
+      'Candidate was already applied by another tab',
+    );
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(doc.getElementById('pt-modal-backdrop').hidden, true);
 
     // 3. Conflict Dismiss
     bgRefresh = {
@@ -2066,6 +2212,16 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 re-conflict handling + dis
     };
     await api.loadTaskDossier('tsk-001');
     assert.equal(bgBar.hidden, true);
+
+    // 6. Switching from View D / internal read-only state to normal active thread restores .composer-wrap, #btn-sync-coord, #btn-archive-cur
+    await api.openThreadDrawer('th-vis-1');
+    await flushMicrotasks(6);
+    assert.equal(doc.getElementById('thread-screen').hidden, false);
+    assert.equal(composerWrapEl.hidden, false, 'Normal active thread must restore .composer-wrap');
+    assert.equal(syncCoordBtnEl.hidden, false, 'Normal active thread must restore #btn-sync-coord');
+    assert.equal(archiveCurBtnEl.hidden, false, 'Normal active thread must restore #btn-archive-cur');
+    assert.equal(chatInputEl.disabled, false);
+
     assert.equal(env.nativeDialogs.length, 0);
   } finally {
     env.cleanup();

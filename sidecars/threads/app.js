@@ -4792,6 +4792,19 @@
       if (typeof elSendBtn !== 'undefined' && elSendBtn) elSendBtn.disabled = true;
       return;
     }
+    if (
+      (typeof openThreadObj !== 'undefined' &&
+        openThreadObj?.purpose === 'task_dossier_refresh') ||
+      (typeof dossierReturnInternalThreadId !== 'undefined' &&
+        dossierReturnInternalThreadId &&
+        typeof openThreadId !== 'undefined' &&
+        openThreadId &&
+        dossierReturnInternalThreadId === openThreadId)
+    ) {
+      if (typeof elChatInput !== 'undefined' && elChatInput) elChatInput.disabled = true;
+      if (typeof elSendBtn !== 'undefined' && elSendBtn) elSendBtn.disabled = true;
+      return;
+    }
     const hasText = elChatInput.value.trim().length > 0;
     const isRunning = Boolean(
       openThreadObj &&
@@ -9909,7 +9922,7 @@
         tid
           ? `<button type="button" class="row-act act-primary" data-action="dossier-bg-preview" data-thread-id="${esc(tid)}">${esc(t.dossierBgViewProgressBtn)}</button>`
           : '',
-        `<button type="button" class="row-act act-danger" data-action="dossier-bg-cancel" data-thread-id="${esc(tid)}"${busyAttr}>${esc(t.dossierBgCancelBtn)}</button>`,
+        `<button type="button" class="row-act act-danger" data-action="dossier-bg-cancel" data-thread-id="${esc(tid)}"${dossierActionBusy || !tid ? ' disabled' : ''}>${esc(t.dossierBgCancelBtn)}</button>`,
       ]
         .filter(Boolean)
         .join('');
@@ -10719,7 +10732,8 @@
           ctx.taskKey,
           { allowTransitionToast: false },
         );
-      } else {
+      }
+      if (!payload || typeof payload !== 'object' || !payload.dossier) {
         await loadTaskDossier(ctx.taskKey, { silent: true });
       }
     }
@@ -11130,7 +11144,7 @@
         if (action === 'dossier-bg-apply') {
           if (!openDossierTaskKey || !tid) return;
           const expectedSha = String(
-            dossierData?.dossier?.contentSha256 ?? bg?.currentSha256 ?? '',
+            bg?.currentSha256 || dossierData?.dossier?.contentSha256 || '',
           ).trim();
           openDossierBgApplyConfirmModal({
             taskKey: openDossierTaskKey,
@@ -22897,12 +22911,64 @@
     return hadPending;
   }
 
+  function applyInternalDossierReadOnlyUiState(isInternal, { restoreArchiveBtn = false } = {}) {
+    const flag = Boolean(isInternal);
+    const compWrap =
+      (typeof elComposerWrap !== 'undefined' && elComposerWrap) ||
+      (typeof document !== 'undefined' && typeof document.querySelector === 'function'
+        ? document.querySelector('.composer-wrap')
+        : null);
+    if (compWrap) compWrap.hidden = flag;
+    if (typeof elChatInput !== 'undefined' && elChatInput) {
+      elChatInput.disabled = flag;
+    }
+    if (typeof elSendBtn !== 'undefined' && elSendBtn && flag) {
+      elSendBtn.disabled = true;
+    }
+    const syncBtn =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-sync-coord')
+        : null;
+    if (syncBtn) syncBtn.hidden = flag;
+    const archBtn =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-archive-cur')
+        : null;
+    if (archBtn && (flag || restoreArchiveBtn)) {
+      archBtn.hidden = flag;
+    }
+    if (flag) {
+      if (
+        typeof modelMenuOpen !== 'undefined' &&
+        modelMenuOpen &&
+        typeof closeModelMenu === 'function'
+      ) {
+        closeModelMenu({ restoreHeader: false });
+      }
+      if (
+        typeof slashMenuOpen !== 'undefined' &&
+        slashMenuOpen &&
+        typeof closeSlashMenu === 'function'
+      ) {
+        closeSlashMenu({ restoreHeader: false });
+      }
+    }
+  }
+
   function renderThreadHeader(th) {
     const t = L();
     if (typeof applyExternalReadOnlyUiState === 'function') {
       applyExternalReadOnlyUiState(false);
     }
     openThreadObj = th;
+    const isInternalDossierReadOnly = Boolean(
+      th?.purpose === 'task_dossier_refresh' ||
+        (typeof dossierReturnInternalThreadId !== 'undefined' &&
+          dossierReturnInternalThreadId &&
+          (th?.threadId || (typeof openThreadId !== 'undefined' ? openThreadId : '')) &&
+          dossierReturnInternalThreadId ===
+            (th?.threadId || (typeof openThreadId !== 'undefined' ? openThreadId : ''))),
+    );
     const chatTidEl = document.getElementById('chat-tid');
     const rawLocalId = String(th.localId || th.displayId || '').trim();
     const displayId = /^thr-\d+$/i.test(rawLocalId)
@@ -22993,14 +23059,17 @@
     }`;
 
     const archBtn = document.getElementById('btn-archive-cur');
-    archBtn.hidden = Boolean(th.archived);
+    archBtn.hidden = Boolean(th.archived || isInternalDossierReadOnly);
     const cleanWtCurBtn = document.getElementById('btn-clean-wt-cur');
     if (cleanWtCurBtn) {
-      cleanWtCurBtn.hidden = !(th.archived && th.worktreePath);
+      cleanWtCurBtn.hidden = isInternalDossierReadOnly || !(th.archived && th.worktreePath);
       cleanWtCurBtn.textContent = t.actCleanWt;
       cleanWtCurBtn.title = t.actCleanWtTip;
     }
     updateCoordinatorControls();
+    if (typeof applyInternalDossierReadOnlyUiState === 'function') {
+      applyInternalDossierReadOnlyUiState(isInternalDossierReadOnly);
+    }
 
     const compMeta = document.getElementById('composer-meta');
     const rawHdrModelRef = th.modelDisplayName || th.resolvedModel || th.model;
@@ -23756,6 +23825,13 @@
         dossierReturnInternalThreadId = '';
       }
     }
+    if (
+      typeof dossierReturnInternalThreadId !== 'undefined' &&
+      dossierReturnInternalThreadId &&
+      dossierReturnInternalThreadId !== threadId
+    ) {
+      dossierReturnInternalThreadId = '';
+    }
     if (comingFromDossier && typeof closeTaskDossierDrawer === 'function') {
       closeTaskDossierDrawer({ refresh: false, silent: true });
     }
@@ -23790,9 +23866,20 @@
     if (wasWaiting) {
       optimisticallyMarkThreadIdle(threadId);
     }
+    const isInternalFirstFrame = Boolean(
+      (preview && preview.purpose === 'task_dossier_refresh') ||
+        (typeof dossierReturnInternalThreadId !== 'undefined' &&
+          dossierReturnInternalThreadId &&
+          dossierReturnInternalThreadId === threadId),
+    );
     if (preview) {
       renderThreadHeader(preview);
     } else {
+      if (typeof applyInternalDossierReadOnlyUiState === 'function') {
+        applyInternalDossierReadOnlyUiState(isInternalFirstFrame, {
+          restoreArchiveBtn: !isInternalFirstFrame,
+        });
+      }
       const chatTidEl = document.getElementById('chat-tid');
       if (chatTidEl) {
         chatTidEl.textContent = '';
@@ -23871,8 +23958,15 @@
     if (typeof supportsSlashCommands === 'function' && supportsSlashCommands() && typeof loadSlashCatalog === 'function') {
       loadSlashCatalog(false);
     }
-    autoResizeInput();
-    elChatInput.focus();
+    if (
+      !isInternalFirstFrame &&
+      !(typeof openThreadObj !== 'undefined' && openThreadObj?.purpose === 'task_dossier_refresh')
+    ) {
+      autoResizeInput();
+      elChatInput.focus();
+    } else if (typeof syncSendButtonState === 'function') {
+      syncSendButtonState();
+    }
   }
 
   function closeThreadDrawer({ refresh = true } = {}) {
@@ -23897,6 +23991,12 @@
     }
     if (typeof applyExternalReadOnlyUiState === 'function') {
       applyExternalReadOnlyUiState(false);
+    }
+    if (typeof dossierReturnInternalThreadId !== 'undefined') {
+      dossierReturnInternalThreadId = '';
+    }
+    if (typeof applyInternalDossierReadOnlyUiState === 'function') {
+      applyInternalDossierReadOnlyUiState(false, { restoreArchiveBtn: true });
     }
     openThreadEpochRetryCount = 0;
     lastThreadStamp = '';
@@ -24104,6 +24204,9 @@
 
   async function sendChatFollowUp(options = {}) {
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
+    if (typeof openThreadObj !== 'undefined' && openThreadObj?.purpose === 'task_dossier_refresh') {
+      return;
+    }
     if (!openThreadId) return;
     const { bypassHostCmdCheck = false } = options || {};
     const draftRawValue = elChatInput.value;
@@ -27595,7 +27698,6 @@
       if (ctx.mode === 'dossier_bg_apply') {
         const errPayload = err?.data && typeof err.data === 'object' ? err.data : null;
         if (
-          err?.status === 409 ||
           err?.errorCode === 'dossier_conflict' ||
           errPayload?.errorCode === 'dossier_conflict'
         ) {
