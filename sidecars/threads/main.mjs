@@ -91,7 +91,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 21;
+const SERVER_API_REVISION = 22;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -120,6 +120,7 @@ const SERVER_CAPABILITIES = [
   'migration_transition_notice',
   'coordinator_tasks',
   'coordinator_task_archive_threads',
+  'coordinator_task_dossier',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');

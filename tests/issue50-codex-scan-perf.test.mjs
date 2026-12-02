@@ -1239,7 +1239,7 @@ test('Issue #50 T6: dirScanInFlight single-flight coalescing (false + true) & se
     vm.runInNewContext(
       `
       ${appJs.slice(i18nStart, i18nEnd)}
-      const EXPECTED_SERVER_API_REVISION = 21;
+      const EXPECTED_SERVER_API_REVISION = 22;
       const API_READ_TIMEOUT_MS = 10000;
       const EXTERNAL_CODEX_PAGE_SIZE = 40;
       const EXTERNAL_CODEX_REFRESH_DEBOUNCE_MS = 800;
@@ -1253,7 +1253,7 @@ test('Issue #50 T6: dirScanInFlight single-flight coalescing (false + true) & se
         scopeKind: 'workspace',
         workspacePath: '/repo',
         threads: [],
-        serverInfo: { apiRevision: 21, capabilities: ['codex_engine', 'external_codex_sessions'] },
+        serverInfo: { apiRevision: 22, capabilities: ['codex_engine', 'external_codex_sessions'] },
       };
       let scopeEpoch = 1;
       let externalCodexExpanded = false;

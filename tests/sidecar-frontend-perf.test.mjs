@@ -630,7 +630,7 @@ function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
   return { doc, MockElement, elementsById };
 }
 
-test('Issue #36 Part 2 static hygiene: API rev 21 aligned, content-visibility CSS, 3-locale pagination keys, zero U+00B7, zero native dialogs, strict LF', () => {
+test('Issue #36 Part 2 static hygiene: API rev 22 aligned, content-visibility CSS, 3-locale pagination keys, zero U+00B7, zero native dialogs, strict LF', () => {
   const appRaw = readFileSync(APP_JS_PATH, 'utf8');
   const appSrc = appRaw.replace(/\r\n/g, '\n');
   const cssSrc = readLf(CSS_PATH);
@@ -642,8 +642,8 @@ test('Issue #36 Part 2 static hygiene: API rev 21 aligned, content-visibility CS
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
   assert.equal(selfRaw.includes('\u00B7'), false, 'test file must contain zero U+00B7');
 
-  // Aligned with backend API rev 21
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 21;/);
+  // Aligned with backend API rev 22
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 22;/);
 
   // Zero native dialogs in app.js
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);

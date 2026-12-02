@@ -242,13 +242,13 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   assert.doesNotMatch(extModCodeOnly, /auth\.json/);
 
   // Backend API revision & routes
-  assert.match(mainSrc, /const SERVER_API_REVISION = 21;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 22;/);
   assert.match(mainSrc, /'external_codex_sessions'/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_sessions['"]/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_session_detail['"]/);
 
   // Frontend revision & HTML/CSS anchors
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 21;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 22;/);
   for (const id of [
     'external-codex-section',
     'btn-ext-detail-refresh',
@@ -841,7 +841,7 @@ process.exit(0);
     assert.equal(parsed.hasListRoute, true);
     assert.equal(parsed.hasDetailRoute, true);
     assert.equal(parsed.stateHasExt, false, '/api/state must never embed or scan external Codex sessions');
-    assert.equal(parsed.rev, 21);
+    assert.equal(parsed.rev, 22);
     assert.ok(parsed.caps.includes('external_codex_sessions'));
 
     assert.equal(parsed.unscopedList.scoped, false);
@@ -1221,7 +1221,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
   vm.runInNewContext(
     `
     ${appJs.slice(i18nStart, i18nEnd)}
-    const EXPECTED_SERVER_API_REVISION = 21;
+    const EXPECTED_SERVER_API_REVISION = 22;
     const API_READ_TIMEOUT_MS = 10000;
     const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const THREAD_HISTORY_PAGE_SIZE = 40;

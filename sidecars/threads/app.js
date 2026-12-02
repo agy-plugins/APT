@@ -10,7 +10,7 @@
   const CHAT_POLL_IDLE_MS = 6000;
   const CHAT_POLL_BLURRED_MS = 10_000;
   const CHAT_POLL_BLURRED_IDLE_MS = 30_000;
-  const EXPECTED_SERVER_API_REVISION = 21;
+  const EXPECTED_SERVER_API_REVISION = 22;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
