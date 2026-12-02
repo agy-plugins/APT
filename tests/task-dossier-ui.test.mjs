@@ -799,8 +799,13 @@ async function bootDossierSandbox({
       `    startPromise: start(),\n` +
       `    I18N,\n` +
       `    supportsCoordinatorTaskDossier: typeof supportsCoordinatorTaskDossier === 'function' ? supportsCoordinatorTaskDossier : null,\n` +
+      `    validateSafeRepoDocPath: typeof validateSafeRepoDocPath === 'function' ? validateSafeRepoDocPath : null,\n` +
+      `    clearExpiredToastOnRecovery: typeof clearExpiredToastOnRecovery === 'function' ? clearExpiredToastOnRecovery : null,\n` +
+      `    flashToast: typeof flashToast === 'function' ? flashToast : null,\n` +
       `    openTaskDossierDrawer: typeof openTaskDossierDrawer === 'function' ? openTaskDossierDrawer : null,\n` +
       `    closeTaskDossierDrawer: typeof closeTaskDossierDrawer === 'function' ? closeTaskDossierDrawer : null,\n` +
+      `    openExternalCodexSessionDrawer: typeof openExternalCodexSessionDrawer === 'function' ? openExternalCodexSessionDrawer : null,\n` +
+      `    openSettingsScreen: typeof openSettingsScreen === 'function' ? openSettingsScreen : null,\n` +
       `    loadTaskDossier: typeof loadTaskDossier === 'function' ? loadTaskDossier : null,\n` +
       `    loadTaskDossierDoc: typeof loadTaskDossierDoc === 'function' ? loadTaskDossierDoc : null,\n` +
       `    getCoordTaskBodySlotKey: typeof getCoordTaskBodySlotKey === 'function' ? getCoordTaskBodySlotKey : null,\n` +
@@ -828,9 +833,13 @@ async function bootDossierSandbox({
       `      openDossierTaskKey: typeof openDossierTaskKey !== 'undefined' ? openDossierTaskKey : '',\n` +
       `      dossierActiveView: typeof dossierActiveView !== 'undefined' ? dossierActiveView : '',\n` +
       `      dossierDocPath: typeof dossierDocPath !== 'undefined' ? dossierDocPath : '',\n` +
+      `      dossierDocId: typeof dossierDocId !== 'undefined' ? dossierDocId : '',\n` +
       `      dossierReqSeq: typeof dossierReqSeq !== 'undefined' ? dossierReqSeq : 0,\n` +
       `      dossierDocReqSeq: typeof dossierDocReqSeq !== 'undefined' ? dossierDocReqSeq : 0,\n` +
       `      dossierReturnTaskKey: typeof dossierReturnTaskKey !== 'undefined' ? dossierReturnTaskKey : '',\n` +
+      `      dossierReturnView: typeof dossierReturnView !== 'undefined' ? dossierReturnView : 'overview',\n` +
+      `      dossierReturnDocPath: typeof dossierReturnDocPath !== 'undefined' ? dossierReturnDocPath : '',\n` +
+      `      dossierToastText: typeof dossierToastState !== 'undefined' ? dossierToastState.text : '',\n` +
       `      dossierActionBusy: typeof dossierActionBusy !== 'undefined' ? dossierActionBusy : false,\n` +
       `    }),\n` +
       `  };\n})();\n`,
@@ -1009,6 +1018,7 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r\n'), false, 'Test file must use strict LF');
   assert.equal(selfRaw.charCodeAt(0) === 0xfeff, false, 'Test file must not have BOM');
+  assert.equal(selfRaw.endsWith('\n'), true, 'Test file must end with trailing LF newline');
   assert.equal(selfRaw.endsWith('\n\n'), false, 'Test file must not end with blank line');
   assert.equal(selfRaw.includes('\u00B7'), false, 'Test file must not contain U+00B7');
 
@@ -1281,9 +1291,15 @@ test('Group 1 (#49): capability gating, roadmap badge, single-line doc pills, sl
   let roadmapSummary = undefined;
   let briefPath = '.agents/tasks/tsk-001.md';
   let taskDocs = [
-    { path: 'docs/spec.md', label: 'Spec' },
-    { url: 'https://github.com/agy-plugins/APT/issues/49', label: 'Issue #49' },
-    { path: 'docs/plan.md', label: 'Plan' },
+    {
+      id: 'doc-spec',
+      kind: 'spec',
+      target: 'docs/spec.md',
+      label: 'Spec',
+      fileUri: 'file:///repo-dossier/docs/spec.md',
+    },
+    { kind: 'url', target: 'https://github.com/agy-plugins/APT/issues/49', label: 'Issue #49' },
+    { id: 'doc-plan', kind: 'plan', target: 'docs/plan.md', label: 'Plan' },
     { url: 'javascript:alert(1)', label: 'XSS' },
     { path: 'docs/extra.md', label: 'Extra' },
   ];
@@ -1349,7 +1365,30 @@ test('Group 1 (#49): capability gating, roadmap badge, single-line doc pills, sl
         return { json: { ok: true, tasks: [...buildSnap().tasks, archivedTask], serverInfo: buildSnap().serverInfo } };
       }
       if (url.startsWith('/api/task_dossier_doc')) {
-        return { json: { ok: true, exists: true, path: 'docs/spec.md', content: '# Spec Doc', serverInfo: buildSnap().serverInfo } };
+        const qs = new URLSearchParams(url.split('?')[1] || '');
+        assert.equal(qs.get('path'), null, 'GET /api/task_dossier_doc must use target, not path');
+        assert.equal(qs.get('target'), 'docs/spec.md');
+        assert.equal(qs.get('docId'), 'doc-spec');
+        return {
+          json: {
+            ok: true,
+            taskId: 'tsk-001',
+            doc: {
+              id: 'doc-spec',
+              label: 'Spec',
+              target: 'docs/spec.md',
+              kind: 'spec',
+              exists: true,
+              absPath: '/repo-dossier/docs/spec.md',
+              fileUri: 'file:///repo-dossier/docs/spec.md',
+              content: '# Spec Doc',
+              truncated: false,
+              byteSize: 10,
+              updatedAt: '2026-12-02T10:00:00.000Z',
+            },
+            serverInfo: buildSnap().serverInfo,
+          },
+        };
       }
       if (url.startsWith('/api/task_dossier')) {
         return {
@@ -1430,15 +1469,23 @@ test('Group 1 (#49): capability gating, roadmap badge, single-line doc pills, sl
     );
     api.switchBoardTab('threads');
 
-    // Clicking local doc pill inside task card opens View D directly on Docs view with that doc selected
+    // Clicking local doc pill inside task card opens View D directly on Docs view with that doc selected & unpacked from data.doc
     const localDocPill = docsRow.querySelector('button.pt-ctask-doc-pill[data-dossier-view="docs"]');
     assert.ok(localDocPill);
+    assert.equal(localDocPill.dataset.docId, 'doc-spec');
     localDocPill.click();
     await flushMicrotasks(6);
     assert.equal(doc.getElementById('task-dossier-screen').hidden, false);
     assert.equal(api.getState().openDossierTaskKey, 'tsk-001');
     assert.equal(api.getState().dossierActiveView, 'docs');
     assert.equal(api.getState().dossierDocPath, 'docs/spec.md');
+    assert.equal(api.getState().dossierDocId, 'doc-spec');
+    const docsPane = doc.getElementById('dossier-pane-docs');
+    assert.ok(docsPane.innerHTML.includes('Spec Doc'));
+    assert.equal(
+      docsPane.querySelector('.pt-dossier-doc-preview [data-action="dossier-open-doc-main"]')?.dataset?.docUri,
+      'file:///repo-dossier/docs/spec.md',
+    );
     // Card did not collapse accidentally
     assert.equal(cardNode.classList.contains('collapsed'), false);
   } finally {
@@ -1478,6 +1525,30 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
     updatedAt: '2026-12-02T12:00:00.000Z',
     summary: 'Implemented View D layout and CSS rules.',
   };
+  const fallbackCacheThread = {
+    threadId: 'th-act-fallback',
+    conversationId: 'conv-act-fallback',
+    localId: 'thr-003',
+    title: 'Fallback Cached Thread',
+    engine: 'antigravity',
+    bucket: 'idle',
+    status: 'IDLE',
+    taskId: 'tsk-001',
+    archived: false,
+    updatedAt: '2026-12-02T11:20:00.000Z',
+  };
+  const timelineFallbackThread = {
+    threadId: 'th-act-fallback',
+    localId: 'thr-003',
+    title: 'Fallback Cached Thread',
+    bucket: 'idle',
+    status: 'IDLE',
+    taskId: 'tsk-001',
+    archived: false,
+    lastCompletedAt: '2026-12-02T11:30:00.000Z',
+    lastSummary: 'Timeline lastSummary wins',
+    completionSummary: 'Older completionSummary',
+  };
   const archivedCodexThread = {
     threadId: 'th-arch-codex',
     conversationId: 'codex:sess-123',
@@ -1495,7 +1566,12 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
 
   const serverInfo = {
     apiRevision: 21,
-    capabilities: ['compact_state_payload', 'coordinator_tasks', 'coordinator_task_dossier'],
+    capabilities: [
+      'compact_state_payload',
+      'coordinator_tasks',
+      'coordinator_task_dossier',
+      'external_codex_sessions',
+    ],
   };
 
   const env = await bootDossierSandbox({
@@ -1512,7 +1588,7 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
             hasGitRepo: true,
             coordinator: { conversationId: 'conv-coord-1', title: '[Coordinator] Repo' },
             tasks: baseTasks,
-            threads: [activeThread],
+            threads: [activeThread, fallbackCacheThread],
             archivedCount: 1,
             decisions: [],
             serverInfo,
@@ -1578,7 +1654,7 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
               roadmapSummary,
               updatedAt: '2026-12-02T13:00:00.000Z',
             },
-            timeline: [activeThread, archivedCodexThread],
+            timeline: [activeThread, timelineFallbackThread, archivedCodexThread],
             docs: [],
             serverInfo,
           },
@@ -1665,17 +1741,24 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
     assert.ok(auxPaneCalls[0].uri.startsWith('file://'));
     assert.ok(auxPaneCalls[0].uri.includes('tsk-001.md'));
 
-    // Switch to Timeline tab -> shows both active & archived threads, hides Open in Main for Codex thread
+    // Switch to Timeline tab -> shows active, fallback cache merge, & archived Codex threads
     doc.getElementById('tab-dossier-timeline').click();
     const tlPane = doc.getElementById('dossier-pane-timeline');
     assert.equal(tlPane.hidden, false);
     const tlItems = tlPane.querySelectorAll('.pt-dossier-tl-item');
-    assert.equal(tlItems.length, 2);
+    assert.equal(tlItems.length, 3);
     assert.ok(tlItems[0].querySelector('[data-action="dossier-tl-popout"]'));
-    assert.equal(tlItems[1].querySelector('[data-action="dossier-tl-popout"]'), null);
+    assert.equal(
+      tlItems[1].querySelector('[data-action="dossier-tl-popout"]')?.dataset?.convId,
+      'conv-act-fallback',
+      'Timeline item without conversationId must fallback-merge conversationId from local thread cache',
+    );
+    assert.equal(tlItems[1].querySelector('.pt-dossier-tl-summary')?.textContent, 'Timeline lastSummary wins');
+    assert.equal(tlItems[1].querySelector('.o2-time')?.dataset?.relTs, '2026-12-02T11:30:00.000Z');
+    assert.equal(tlItems[2].querySelector('[data-action="dossier-tl-popout"]'), null);
     api.applyLocale('zh-CN');
     assert.equal(tlPane.querySelectorAll('.pt-dossier-tl-status')[0].textContent, api.I18N['zh-CN'].cardRunning);
-    assert.equal(tlPane.querySelectorAll('.pt-dossier-tl-status')[1].textContent, api.I18N['zh-CN'].coordTaskStatusArchived);
+    assert.equal(tlPane.querySelectorAll('.pt-dossier-tl-status')[2].textContent, api.I18N['zh-CN'].coordTaskStatusArchived);
     api.applyLocale('en');
 
     // Click Inline Preview -> opens #thread-screen -> click #btn-back -> seamlessly returns to View D Timeline!
@@ -1685,6 +1768,7 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
     assert.equal(doc.getElementById('thread-screen').hidden, false);
     assert.equal(api.getState().openThreadId, 'th-act-1');
     assert.equal(api.getState().dossierReturnTaskKey, 'tsk-001');
+    assert.equal(api.getState().dossierReturnView, 'timeline');
 
     doc.getElementById('btn-back').click();
     await flushMicrotasks(6);
@@ -1692,8 +1776,35 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
     assert.equal(doc.getElementById('task-dossier-screen').hidden, false);
     assert.equal(api.getState().openDossierTaskKey, 'tsk-001');
     assert.equal(api.getState().dossierActiveView, 'timeline');
+    assert.equal(api.getState().dossierReturnTaskKey, '');
+    assert.equal(api.getState().dossierReturnView, 'overview');
 
-    // Click dossier back button -> returns to board and restores boardScrollTop
+    // Opening Settings or External Codex clears dossierReturnTaskKey, dossierReturnView, and dossierReturnDocPath symmetrically
+    tlPane.querySelectorAll('.pt-dossier-tl-item')[0].querySelector('[data-action="dossier-tl-preview"]').click();
+    await flushMicrotasks(6);
+    assert.equal(api.getState().dossierReturnTaskKey, 'tsk-001');
+    assert.equal(api.getState().dossierReturnView, 'timeline');
+    api.openSettingsScreen();
+    assert.equal(api.getState().dossierReturnTaskKey, '');
+    assert.equal(api.getState().dossierReturnView, 'overview');
+    assert.equal(api.getState().dossierReturnDocPath, '');
+    doc.getElementById('btn-settings-back').click();
+    await flushMicrotasks(4);
+
+    // Click dossier back button after reopening from board -> returns to board and restores boardScrollTop
+    doc.getElementById('threads-cards').querySelector('[data-action="coord-task-dossier"]').click();
+    await flushMicrotasks(6);
+    doc.getElementById('tab-dossier-timeline').click();
+    doc.getElementById('dossier-pane-timeline').querySelector('[data-action="dossier-tl-preview"]').click();
+    await flushMicrotasks(6);
+    assert.equal(api.getState().dossierReturnTaskKey, 'tsk-001');
+    assert.equal(api.getState().dossierReturnView, 'timeline');
+    await api.openExternalCodexSessionDrawer('codex-sess-123456');
+    assert.equal(api.getState().dossierReturnTaskKey, '');
+    assert.equal(api.getState().dossierReturnView, 'overview');
+    assert.equal(api.getState().dossierReturnDocPath, '');
+    await api.openTaskDossierDrawer('tsk-001');
+    await flushMicrotasks(6);
     doc.getElementById('btn-dossier-back').click();
     await flushMicrotasks(4);
     assert.equal(doc.getElementById('task-dossier-screen').hidden, true);
@@ -1705,13 +1816,16 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
   }
 });
 
-test('Group 3 (#49): Docs inline attach/detach, read-only preview race guard (dossierDocReqSeq/AbortController), main fallback copy, 3-locale I18N, Escape close, and cross-workspace auto-close', async () => {
+test('Group 3 (#49): Docs inline attach/detach contracts, error focus preservation, strict path checks, read-only preview race guard, toast recovery, 3-locale I18N, Escape close, and cross-workspace auto-close', async () => {
   let docsList = [
-    { path: 'docs/a.md', label: 'Doc A' },
-    { path: 'docs/b.md', label: 'Doc B' },
+    { id: 'doc-a', kind: 'doc', target: 'docs/a.md', label: 'Doc A', fileUri: 'file:///repo-alpha/docs/a.md' },
+    { id: 'doc-b', kind: 'plan', target: 'docs/b.md', label: 'Doc B', fileUri: 'file:///repo-alpha/docs/b.md' },
   ];
   let docHoldA = null;
   let scopePath = '/repo-alpha';
+  let attachErrorMode = false;
+  const postedDocsActions = [];
+  const docGetCalls = [];
   const serverInfo = {
     apiRevision: 21,
     capabilities: ['compact_state_payload', 'coordinator_tasks', 'coordinator_task_dossier'],
@@ -1751,24 +1865,72 @@ test('Group 3 (#49): Docs inline attach/detach, read-only preview race guard (do
       }
       if (url.startsWith('/api/task_dossier_doc')) {
         const qs = new URLSearchParams(url.split('?')[1] || '');
-        const p = qs.get('path');
-        if (p === 'docs/a.md') {
+        assert.equal(qs.get('path'), null, 'GET /api/task_dossier_doc must send target, not legacy path');
+        const target = qs.get('target');
+        const docId = qs.get('docId') || '';
+        docGetCalls.push({ target, docId });
+        if (target === 'docs/a.md') {
           return new Promise((resolve) => {
             docHoldA = () =>
               resolve({
-                json: { ok: true, exists: true, path: 'docs/a.md', content: '# Stale Doc A Content', serverInfo },
+                json: {
+                  ok: true,
+                  taskId: 'tsk-001',
+                  doc: {
+                    id: docId || 'doc-a',
+                    target: 'docs/a.md',
+                    kind: 'doc',
+                    exists: true,
+                    absPath: '/repo-alpha/docs/a.md',
+                    fileUri: 'file:///repo-alpha/docs/a.md',
+                    content: '# Stale Doc A Content',
+                  },
+                  serverInfo,
+                },
               });
           });
         }
         return {
-          json: { ok: true, exists: true, path: p, content: `# Fresh Doc ${p}\n\n\`\`\`js\nhello();\n\`\`\``, serverInfo },
+          json: {
+            ok: true,
+            taskId: 'tsk-001',
+            doc: {
+              id: docId || 'doc-b',
+              target,
+              kind: 'plan',
+              exists: true,
+              absPath: `/repo-alpha/${target}`,
+              fileUri: `file:///repo-alpha/${target}`,
+              content: `# Fresh Doc ${target}\n\n\`\`\`js\nhello();\n\`\`\``,
+            },
+            serverInfo,
+          },
         };
       }
       if (url.startsWith('/api/task_dossier_action')) {
+        postedDocsActions.push(body);
         if (body.action === 'attach_doc') {
-          docsList = [...docsList, { ...(body.url ? { url: body.url } : { path: body.path }), ...(body.label ? { label: body.label } : {}) }];
+          assert.equal(body.path, undefined, 'attach_doc must send target/docKind, not legacy path');
+          assert.equal(body.url, undefined, 'attach_doc must send target/docKind, not legacy url');
+          if (attachErrorMode) {
+            return { status: 400, json: { ok: false, error: 'Blocked by backend doc policy', serverInfo } };
+          }
+          docsList = [
+            ...docsList,
+            {
+              id: `doc-${docsList.length + 1}`,
+              kind: body.docKind || 'file',
+              target: body.target,
+              ...(body.label ? { label: body.label } : {}),
+            },
+          ];
         } else if (body.action === 'detach_doc') {
-          docsList = docsList.filter((d) => (body.url ? d.url !== body.url : d.path !== body.path));
+          assert.equal(body.path, undefined, 'detach_doc must send target/docKind/docId, not legacy path');
+          assert.equal(body.url, undefined, 'detach_doc must send target/docKind/docId, not legacy url');
+          docsList = docsList.filter((d) => {
+            if (body.docId && d.id && d.id === body.docId) return false;
+            return (d.target || d.url || d.path) !== body.target;
+          });
         }
         return {
           json: {
@@ -1806,6 +1968,26 @@ test('Group 3 (#49): Docs inline attach/detach, read-only preview race guard (do
     await flushMicrotasks(2);
     assert.ok(copiedTexts.some((t) => t.includes('tsk-001.md')));
 
+    // Client-side path validation aligns with backend security checks (ADS ':', .git segments, Windows reserved devices)
+    for (const badPath of [
+      '../secret.txt',
+      'foo.txt:stream',
+      'docs/spec.md:Zone.Identifier',
+      'C:\\Windows\\win.ini',
+      '.git/config',
+      'packages/.GIT/HEAD',
+      'docs/CON.md',
+      'NUL',
+      'lpt1.txt',
+      'COM9',
+      '.',
+    ]) {
+      assert.equal(api.validateSafeRepoDocPath(badPath).ok, false, `Must reject unsafe doc path: ${badPath}`);
+    }
+    for (const okPath of ['.gitignore', 'docs/console.md', 'docs/com10.md', '.agents/tasks/tsk-001.md']) {
+      assert.equal(api.validateSafeRepoDocPath(okPath).ok, true, `Must allow safe doc path: ${okPath}`);
+    }
+
     const docsPane = doc.getElementById('dossier-pane-docs');
     // Open inline attach form (not #pt-modal, not native prompt)
     docsPane.querySelector('[data-action="dossier-toggle-attach"]').click();
@@ -1814,44 +1996,96 @@ test('Group 3 (#49): Docs inline attach/detach, read-only preview race guard (do
     const labelInput = doc.getElementById('dossier-attach-label');
     assert.ok(targetInput && labelInput);
 
-    // Reject path traversal & unsafe scheme client-side without network POST
+    // Reject path traversal, ADS ':', .git, reserved device name & unsafe scheme client-side without network POST
     const postsBeforeBad = fetchCalls.filter((c) => c.url === '/api/task_dossier_action').length;
-    targetInput.value = '../secret.txt';
-    docsPane.querySelector('[data-action="dossier-submit-attach"]').click();
-    assert.equal(doc.getElementById('dossier-attach-err').hidden, false);
-    targetInput.value = 'javascript:alert(1)';
-    docsPane.querySelector('[data-action="dossier-submit-attach"]').click();
-    assert.equal(doc.getElementById('dossier-attach-err').hidden, false);
+    for (const badInput of [
+      '../secret.txt',
+      'javascript:alert(1)',
+      'foo.txt:stream',
+      '.git/config',
+      'docs/CON.md',
+    ]) {
+      targetInput.value = badInput;
+      docsPane.querySelector('[data-action="dossier-submit-attach"]').click();
+      assert.equal(doc.getElementById('dossier-attach-err').hidden, false, `Form must block ${badInput}`);
+    }
     assert.equal(fetchCalls.filter((c) => c.url === '/api/task_dossier_action').length, postsBeforeBad);
 
-    // Submit valid https URL + label
+    // Backend attach_doc error updates #dossier-attach-err in-place WITHOUT wiping #dossier-attach-target DOM identity/focus
+    attachErrorMode = true;
+    targetInput.value = 'https://example.com/blocked';
+    docsPane.querySelector('[data-action="dossier-submit-attach"]').click();
+    await flushMicrotasks(6);
+    assert.equal(doc.getElementById('dossier-attach-target'), targetInput, 'Error recovery must NOT rebuild attach input node');
+    assert.equal(doc.activeElement, targetInput, 'Error recovery must keep/restore focus on #dossier-attach-target');
+    assert.equal(targetInput.disabled, false);
+    assert.equal(doc.getElementById('dossier-attach-err').hidden, false);
+    assert.ok(doc.getElementById('dossier-attach-err').textContent.includes('Blocked by backend doc policy'));
+    attachErrorMode = false;
+
+    // Submit valid https URL + label -> sends { target, docKind: 'url', label }
     targetInput.value = 'https://example.com/design-spec';
     labelInput.value = 'Design Spec';
     docsPane.querySelector('[data-action="dossier-submit-attach"]').click();
     await flushMicrotasks(6);
+    const urlAttachPost = postedDocsActions.at(-1);
+    assert.equal(urlAttachPost.action, 'attach_doc');
+    assert.equal(urlAttachPost.target, 'https://example.com/design-spec');
+    assert.equal(urlAttachPost.docKind, 'url');
+    assert.equal(urlAttachPost.label, 'Design Spec');
     assert.ok(docsPane.querySelector('a.pt-dossier-doc-link[href="https://example.com/design-spec"][target="_blank"][rel="noopener noreferrer"]'));
+
+    // Submit valid repo doc path -> sends { target, docKind: 'file' }
+    docsPane.querySelector('[data-action="dossier-toggle-attach"]').click();
+    doc.getElementById('dossier-attach-target').value = 'docs/local-note.md';
+    docsPane.querySelector('[data-action="dossier-submit-attach"]').click();
+    await flushMicrotasks(6);
+    const fileAttachPost = postedDocsActions.at(-1);
+    assert.equal(fileAttachPost.action, 'attach_doc');
+    assert.equal(fileAttachPost.target, 'docs/local-note.md');
+    assert.equal(fileAttachPost.docKind, 'file');
 
     // Race test: click Doc A (slow) then Doc B (fast), then let Doc A resolve late -> Doc B must remain displayed!
     const docABtn = docsPane.querySelector('[data-action="dossier-select-doc"][data-doc-path="docs/a.md"]');
     const docBBtn = docsPane.querySelector('[data-action="dossier-select-doc"][data-doc-path="docs/b.md"]');
     assert.ok(docABtn && docBBtn);
+    assert.equal(docBBtn.dataset.docId, 'doc-b');
     docABtn.click();
     await flushMicrotasks(2);
     docBBtn.click();
     await flushMicrotasks(6);
+    assert.deepEqual(docGetCalls.at(-1), { target: 'docs/b.md', docId: 'doc-b' });
     assert.ok(docsPane.innerHTML.includes('Fresh Doc docs/b.md'));
+    assert.equal(
+      docsPane.querySelector('.pt-dossier-doc-preview [data-action="dossier-open-doc-main"]')?.dataset?.docUri,
+      'file:///repo-alpha/docs/b.md',
+    );
     assert.equal(typeof docHoldA, 'function');
     docHoldA();
     await flushMicrotasks(6);
     assert.ok(docsPane.innerHTML.includes('Fresh Doc docs/b.md'), 'Late stale Doc A response must NOT overwrite Doc B');
     assert.equal(docsPane.innerHTML.includes('Stale Doc A Content'), false);
 
-    // Detach currently previewed Doc B -> clears preview & removes from list
+    // Detach currently previewed Doc B -> sends { target, docKind, docId } & clears preview/id + removes from list
     const detachB = docsPane.querySelector('[data-action="dossier-detach-doc"][data-doc-path="docs/b.md"]');
     detachB.click();
     await flushMicrotasks(6);
+    const detachPost = postedDocsActions.at(-1);
+    assert.equal(detachPost.action, 'detach_doc');
+    assert.equal(detachPost.target, 'docs/b.md');
+    assert.equal(detachPost.docKind, 'plan');
+    assert.equal(detachPost.docId, 'doc-b');
     assert.equal(api.getState().dossierDocPath, '');
+    assert.equal(api.getState().dossierDocId, '');
     assert.equal(docsPane.querySelector('[data-action="dossier-select-doc"][data-doc-path="docs/b.md"]'), null);
+
+    // View D expired toast cleanup via clearExpiredToastOnRecovery
+    api.flashToast('Dossier transient err', 'err', 1500);
+    assert.equal(api.getState().dossierToastText, 'Dossier transient err');
+    env.advanceClock(2000);
+    assert.equal(api.clearExpiredToastOnRecovery({ prevLiveOk: true }), true);
+    assert.equal(api.getState().dossierToastText, '');
+    assert.equal(doc.getElementById('dossier-toast-bar').hidden, true);
 
     // Live 3-locale refresh
     api.applyLocale('zh-CN');

@@ -3727,6 +3727,7 @@
   let dossierReqSeq = 0;
   let dossierAbortController = null;
   let dossierDocPath = '';
+  let dossierDocId = '';
   let dossierDocData = null;
   let dossierDocLoading = false;
   let dossierDocError = '';
@@ -5200,6 +5201,9 @@
     const channels = [['board', boardToastState]];
     if (typeof threadToastState !== 'undefined' && typeof elThreadToast !== 'undefined') {
       channels.push(['thread', threadToastState]);
+    }
+    if (typeof dossierToastState !== 'undefined' && typeof elDossierToast !== 'undefined') {
+      channels.push(['dossier', dossierToastState]);
     }
     for (const [channel, state] of channels) {
       if (!state.text || state.hoverPaused || state.detailOpen || state.persistent) continue;
@@ -7680,12 +7684,21 @@
     if (/[\x00-\x1f\x7f]/.test(rawStr)) return { ok: false, value: '' };
     const s = rawStr.trim();
     if (!s || s.length > 300) return { ok: false, value: '' };
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return { ok: false, value: '' };
-    if (/^[\\/]/.test(s) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(s)) {
-      return { ok: false, value: '' };
-    }
+    if (s.includes(':') || /^[\\/]/.test(s)) return { ok: false, value: '' };
     if (/["'<>`*]/.test(s)) return { ok: false, value: '' };
-    return { ok: true, value: s.replace(/\\/g, '/') };
+    const normalized = s.replace(/\\/g, '/');
+    if (normalized.endsWith('/')) return { ok: false, value: '' };
+    const segs = normalized.split('/').filter(Boolean);
+    if (!segs.length) return { ok: false, value: '' };
+    for (const seg of segs) {
+      if (seg === '.' || seg === '..' || seg.toLowerCase() === '.git') {
+        return { ok: false, value: '' };
+      }
+      if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(seg)) {
+        return { ok: false, value: '' };
+      }
+    }
+    return { ok: true, value: segs.join('/') };
   }
 
   function normalizeDossierDocsList(task = null, dossier = null) {
@@ -7705,12 +7718,30 @@
           const checkUrl = validateSafeDossierUrl(trimmed);
           if (!checkUrl.ok || seen.has(`url:${checkUrl.value}`)) continue;
           seen.add(`url:${checkUrl.value}`);
-          out.push({ key: `url:${checkUrl.value}`, kind: 'url', url: checkUrl.value, path: '', label: '' });
+          out.push({
+            key: `url:${checkUrl.value}`,
+            kind: 'url',
+            docKind: 'url',
+            url: checkUrl.value,
+            path: '',
+            label: '',
+            uri: '',
+            fileUri: '',
+          });
         } else {
           const checkPath = validateSafeRepoDocPath(trimmed);
           if (!checkPath.ok || seen.has(`file:${checkPath.value}`)) continue;
           seen.add(`file:${checkPath.value}`);
-          out.push({ key: `file:${checkPath.value}`, kind: 'file', path: checkPath.value, url: '', label: '' });
+          out.push({
+            key: `file:${checkPath.value}`,
+            kind: 'file',
+            docKind: 'file',
+            path: checkPath.value,
+            url: '',
+            label: '',
+            uri: '',
+            fileUri: '',
+          });
         }
         continue;
       }
@@ -7727,24 +7758,30 @@
           key: `url:${checkUrl.value}`,
           docId,
           kind: 'url',
+          docKind: 'url',
           url: checkUrl.value,
           path: '',
           label,
           uri: '',
+          fileUri: '',
         });
       } else if (rawPath) {
         const checkPath = validateSafeRepoDocPath(rawPath);
         if (!checkPath.ok || seen.has(`file:${checkPath.value}`)) continue;
         seen.add(`file:${checkPath.value}`);
+        const rawDocKind = String(item.docKind || item.kind || 'file').trim().toLowerCase() || 'file';
+        const docUri = String(item.fileUri || item.uri || '').trim();
         out.push({
           key: `file:${checkPath.value}`,
           docId,
           kind: 'file',
+          docKind: rawDocKind,
           path: checkPath.value,
           url: '',
           label,
           absPath: String(item.absPath || item.fullPath || '').trim(),
-          uri: String(item.uri || '').trim(),
+          uri: docUri,
+          fileUri: docUri,
           exists: item.exists !== false,
         });
       }
@@ -7797,7 +7834,7 @@
         );
       } else {
         pills.push(
-          `<button type="button" class="pt-ctask-doc-pill" data-action="coord-task-dossier-doc" data-task-key="${esc(taskKey)}" data-dossier-view="docs" data-doc-path="${esc(doc.path)}" title="${esc(doc.path)}">${ICONS.fileText || ''}<span>${esc(shortLabel)}</span></button>`,
+          `<button type="button" class="pt-ctask-doc-pill" data-action="coord-task-dossier-doc" data-task-key="${esc(taskKey)}" data-dossier-view="docs" data-doc-path="${esc(doc.path)}" data-doc-id="${esc(doc.docId || '')}" title="${esc(doc.path)}">${ICONS.fileText || ''}<span>${esc(shortLabel)}</span></button>`,
         );
       }
     }
@@ -9721,6 +9758,37 @@
     }
   }
 
+  function resolveDossierTimelineThreadMeta(th) {
+    if (!th || typeof th !== 'object') return th;
+    const tid = String(th.threadId || '').trim();
+    if (!tid) return th;
+    const needsConv = !String(th.conversationId || '').trim();
+    const needsCaps = !th.engineCapabilities || typeof th.engineCapabilities !== 'object';
+    if (!needsConv && !needsCaps) return th;
+    const snapList =
+      typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.threads) ? lastSnap.threads : [];
+    const activeList =
+      typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads) ? cachedThreads : [];
+    const archList =
+      typeof cachedArchivedThreads !== 'undefined' && Array.isArray(cachedArchivedThreads)
+        ? cachedArchivedThreads
+        : [];
+    const fallback =
+      snapList.find((x) => x && x.threadId === tid) ||
+      activeList.find((x) => x && x.threadId === tid) ||
+      archList.find((x) => x && x.threadId === tid) ||
+      (typeof findThreadInTaskDetailCaches === 'function' ? findThreadInTaskDetailCaches(tid) : null);
+    if (!fallback) return th;
+    return {
+      ...th,
+      ...(needsConv && fallback.conversationId ? { conversationId: fallback.conversationId } : {}),
+      ...(needsCaps && fallback.engineCapabilities
+        ? { engineCapabilities: fallback.engineCapabilities }
+        : {}),
+      ...(!th.engine && fallback.engine ? { engine: fallback.engine } : {}),
+    };
+  }
+
   function renderTaskDossierTimelinePane() {
     const pane =
       typeof elDossierPaneTimeline !== 'undefined' && elDossierPaneTimeline
@@ -9738,7 +9806,8 @@
       return;
     }
     pane.innerHTML = `<div class="pt-dossier-tl-list">${items
-      .map((th) => {
+      .map((rawTh) => {
+        const th = resolveDossierTimelineThreadMeta(rawTh);
         const tid = String(th?.threadId || '').trim();
         const dispId = String(th?.localId || th?.displayId || '').trim() || tid;
         const title = String(th?.title || dispId).trim();
@@ -9760,10 +9829,17 @@
             : bucket === 'waiting'
               ? 'is-waiting'
               : 'is-idle';
-        const relTs = String(th?.archivedAt || th?.updatedAt || th?.createdAt || '').trim();
+        const relTs = String(
+          th?.archivedAt || th?.lastCompletedAt || th?.updatedAt || th?.createdAt || '',
+        ).trim();
         const ago = relTs ? relTime(relTs) : '';
         const summaryText = String(
-          th?.summary || th?.completionSummary || th?.lastAssistantSnippet || th?.outcomeSummary || '',
+          th?.lastSummary ||
+            th?.completionSummary ||
+            th?.summary ||
+            th?.lastAssistantSnippet ||
+            th?.outcomeSummary ||
+            '',
         ).trim();
         const canMain = typeof canOpenThreadInMain === 'function' && canOpenThreadInMain(th);
         return `
@@ -9835,21 +9911,22 @@
                     <div class="pt-dossier-doc-sub mono">${esc(doc.url)}</div>
                   </div>
                   <div class="pt-dossier-doc-acts">
-                    <button type="button" class="row-act act-danger" data-action="dossier-detach-doc" data-doc-url="${esc(doc.url)}" data-doc-id="${esc(doc.docId || '')}"${busyAttr}>${esc(t.dossierDocDetachBtn)}</button>
+                    <button type="button" class="row-act act-danger" data-action="dossier-detach-doc" data-doc-target="${esc(doc.url)}" data-doc-url="${esc(doc.url)}" data-doc-kind="${esc(doc.docKind || 'url')}" data-doc-id="${esc(doc.docId || '')}"${busyAttr}>${esc(t.dossierDocDetachBtn)}</button>
                   </div>
                 </div>
               `;
             }
             const isSelected = Boolean(dossierDocPath && dossierDocPath === doc.path);
+            const rowUri = String(doc.fileUri || doc.uri || '').trim();
             return `
               <div class="pt-card pt-dossier-doc-item${isSelected ? ' is-selected' : ''}">
-                <button type="button" class="pt-dossier-doc-select-btn" data-action="dossier-select-doc" data-doc-path="${esc(doc.path)}" title="${esc(doc.path)}">
+                <button type="button" class="pt-dossier-doc-select-btn" data-action="dossier-select-doc" data-doc-path="${esc(doc.path)}" data-doc-id="${esc(doc.docId || '')}" title="${esc(doc.path)}">
                   <span class="pt-dossier-doc-title">${esc(label)}</span>
                   <span class="pt-dossier-doc-sub mono">${esc(doc.path)}</span>
                 </button>
                 <div class="pt-dossier-doc-acts">
-                  <button type="button" class="row-act" data-action="dossier-open-doc-main" data-doc-path="${esc(doc.path)}" data-doc-uri="${esc(doc.uri || '')}">${esc(t.dossierDocOpenMainBtn)}</button>
-                  <button type="button" class="row-act act-danger" data-action="dossier-detach-doc" data-doc-path="${esc(doc.path)}" data-doc-id="${esc(doc.docId || '')}"${busyAttr}>${esc(t.dossierDocDetachBtn)}</button>
+                  <button type="button" class="row-act" data-action="dossier-open-doc-main" data-doc-path="${esc(doc.absPath || doc.path)}" data-doc-uri="${esc(rowUri)}">${esc(t.dossierDocOpenMainBtn)}</button>
+                  <button type="button" class="row-act act-danger" data-action="dossier-detach-doc" data-doc-target="${esc(doc.path)}" data-doc-path="${esc(doc.path)}" data-doc-kind="${esc(doc.docKind || 'file')}" data-doc-id="${esc(doc.docId || '')}"${busyAttr}>${esc(t.dossierDocDetachBtn)}</button>
                 </div>
               </div>
             `;
@@ -9873,13 +9950,13 @@
           <div class="pt-card pt-dossier-doc-preview">
             <div class="pt-dossier-doc-preview-hdr">
               <code class="pt-dossier-path-pill mono">${esc(dossierDocPath)}</code>
-              <button type="button" class="row-act" data-action="dossier-retry-doc" data-doc-path="${esc(dossierDocPath)}">${esc(t.dossierRetryBtn)}</button>
+              <button type="button" class="row-act" data-action="dossier-retry-doc" data-doc-path="${esc(dossierDocPath)}" data-doc-id="${esc(dossierDocId || '')}">${esc(t.dossierRetryBtn)}</button>
             </div>
             <div class="msg-err">${esc(dossierDocError)}</div>
           </div>
         `;
       } else if (dossierDocData) {
-        const docUri = String(dossierDocData.uri || '').trim();
+        const docUri = String(dossierDocData.fileUri || dossierDocData.uri || '').trim();
         const docAbs = String(dossierDocData.absPath || dossierDocPath).trim();
         const bodyBlock =
           dossierDocData.exists === false
@@ -10009,8 +10086,25 @@
     }
   }
 
-  async function loadTaskDossierDoc(taskKey = openDossierTaskKey, docPath = '') {
+  function setDossierAttachFormBusy(busy) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+    const formEl = document.getElementById('dossier-attach-form');
+    if (!formEl) return false;
+    const flag = Boolean(busy);
+    const targetEl = document.getElementById('dossier-attach-target');
+    const labelEl = document.getElementById('dossier-attach-label');
+    if (targetEl) targetEl.disabled = flag;
+    if (labelEl) labelEl.disabled = flag;
+    const btns = formEl.querySelectorAll?.('button') || [];
+    for (const btn of btns) {
+      if (btn) btn.disabled = flag;
+    }
+    return true;
+  }
+
+  async function loadTaskDossierDoc(taskKey = openDossierTaskKey, docPath = '', docId = '') {
     const cleanKey = String(taskKey || '').trim();
+    const cleanDocId = String(docId || '').trim();
     const pathCheck = validateSafeRepoDocPath(docPath);
     if (!cleanKey || !pathCheck.ok) return null;
     const cleanPath = pathCheck.value;
@@ -10023,6 +10117,7 @@
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     dossierDocAbortController = controller;
     dossierDocPath = cleanPath;
+    dossierDocId = cleanDocId;
     dossierDocLoading = true;
     dossierDocError = '';
     dossierDocData = null;
@@ -10030,7 +10125,13 @@
       renderTaskDossierDocsPane();
     }
     try {
-      const qs = new URLSearchParams(buildScopePayload({ taskId: cleanKey, path: cleanPath }));
+      const qs = new URLSearchParams(
+        buildScopePayload({
+          taskId: cleanKey,
+          target: cleanPath,
+          ...(cleanDocId ? { docId: cleanDocId } : {}),
+        }),
+      );
       const { data } = await fetchJsonWithTimeout(
         `/api/task_dossier_doc?${qs}`,
         { method: 'GET' },
@@ -10048,11 +10149,12 @@
       if (!data?.ok) {
         throw new Error(data?.error || L().dossierActionFailed);
       }
-      dossierDocData = data;
+      const docPayload = data?.doc && typeof data.doc === 'object' ? data.doc : data;
+      dossierDocData = docPayload;
       dossierDocError = '';
       dossierDocLoading = false;
       if (dossierActiveView === 'docs') renderTaskDossierDocsPane();
-      return data;
+      return docPayload;
     } catch (err) {
       if (
         reqSeq !== dossierDocReqSeq ||
@@ -10091,8 +10193,11 @@
     const targetTaskKey = String(openDossierTaskKey || '').trim();
     if (!targetTaskKey || dossierActionBusy) return null;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    let didSucceed = false;
+    let updatedAttachErrInPlace = false;
     dossierActionBusy = true;
     if (triggerBtn) triggerBtn.disabled = true;
+    if (action === 'attach_doc') setDossierAttachFormBusy(true);
     syncTaskDossierHeader();
 
     try {
@@ -10116,17 +10221,23 @@
         throw new Error(res?.error || L().dossierActionFailed);
       }
 
+      didSucceed = true;
       if (action === 'attach_doc') {
         dossierAttachFormOpen = false;
         dossierAttachTargetDraft = '';
         dossierAttachLabelDraft = '';
         dossierAttachError = '';
       } else if (action === 'detach_doc') {
-        const detachedPath = String(extraPayload.path || '').trim();
-        if (detachedPath && detachedPath === dossierDocPath) {
+        const detachedTarget = String(extraPayload.target || extraPayload.path || '').trim();
+        const detachedDocId = String(extraPayload.docId || '').trim();
+        if (
+          (detachedTarget && detachedTarget === dossierDocPath) ||
+          (detachedDocId && dossierDocId && detachedDocId === dossierDocId)
+        ) {
           abortTaskDossierDocRequest();
           dossierDocReqSeq += 1;
           dossierDocPath = '';
+          dossierDocId = '';
           dossierDocData = null;
           dossierDocError = '';
         }
@@ -10152,7 +10263,17 @@
         const msg = err?.message || L().dossierActionFailed;
         if (action === 'attach_doc') {
           dossierAttachError = msg;
-          renderTaskDossierDocsPane();
+          const errEl =
+            typeof document !== 'undefined' && typeof document.getElementById === 'function'
+              ? document.getElementById('dossier-attach-err')
+              : null;
+          if (errEl && document.getElementById('dossier-attach-form')) {
+            errEl.hidden = false;
+            errEl.textContent = msg;
+            updatedAttachErrInPlace = true;
+          } else if (dossierActiveView === 'docs') {
+            renderTaskDossierDocsPane();
+          }
         }
         flashToast(msg, 'err', 4200);
       }
@@ -10161,14 +10282,20 @@
       dossierActionBusy = false;
       if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) && openDossierTaskKey === targetTaskKey) {
         if (triggerBtn) triggerBtn.disabled = false;
-        renderTaskDossierScreen();
+        if (action === 'attach_doc' && !didSucceed && updatedAttachErrInPlace && dossierAttachFormOpen) {
+          setDossierAttachFormBusy(false);
+          syncTaskDossierHeader();
+          document.getElementById('dossier-attach-target')?.focus?.();
+        } else {
+          renderTaskDossierScreen();
+        }
       }
     }
   }
 
   async function openTaskDossierDrawer(
     taskKey,
-    { view = 'overview', docPath = '', fromThreadReturn = false } = {},
+    { view = 'overview', docPath = '', docId = '', fromThreadReturn = false } = {},
   ) {
     const t = L();
     if (typeof supportsCoordinatorTaskDossier !== 'function' || !supportsCoordinatorTaskDossier()) {
@@ -10204,6 +10331,7 @@
     if (!isSameTask && !fromThreadReturn) {
       dossierData = null;
       dossierError = '';
+      dossierDocId = '';
       dossierDocData = null;
       dossierDocError = '';
       dossierAttachFormOpen = false;
@@ -10215,8 +10343,10 @@
     dossierActiveView = view === 'timeline' || view === 'docs' ? view : 'overview';
     if (docPath) {
       dossierDocPath = String(docPath).trim();
+      dossierDocId = String(docId || '').trim();
     } else if (!fromThreadReturn && !isSameTask) {
       dossierDocPath = '';
+      dossierDocId = '';
     }
 
     if (elBoardScreen) elBoardScreen.hidden = true;
@@ -10238,7 +10368,7 @@
     const docCheck = dossierDocPath ? validateSafeRepoDocPath(dossierDocPath) : { ok: false };
     const tasksToRun = [loadTaskDossier(cleanKey, { silent: Boolean(dossierData && fromThreadReturn) })];
     if (dossierActiveView === 'docs' && docCheck.ok) {
-      tasksToRun.push(loadTaskDossierDoc(cleanKey, docCheck.value));
+      tasksToRun.push(loadTaskDossierDoc(cleanKey, docCheck.value, dossierDocId));
     }
     await Promise.all(tasksToRun);
     return true;
@@ -10261,6 +10391,7 @@
     dossierLoading = false;
     dossierError = '';
     dossierDocPath = '';
+    dossierDocId = '';
     dossierDocData = null;
     dossierDocLoading = false;
     dossierDocError = '';
@@ -10456,7 +10587,7 @@
             dossierAttachError = '';
             await runTaskDossierAction(
               'attach_doc',
-              { url: urlCheck.value, ...(rawLabel ? { label: rawLabel } : {}) },
+              { target: urlCheck.value, docKind: 'url', ...(rawLabel ? { label: rawLabel } : {}) },
               actionEl,
             );
             return;
@@ -10470,15 +10601,16 @@
           dossierAttachError = '';
           await runTaskDossierAction(
             'attach_doc',
-            { path: pathCheck.value, ...(rawLabel ? { label: rawLabel } : {}) },
+            { target: pathCheck.value, docKind: 'file', ...(rawLabel ? { label: rawLabel } : {}) },
             actionEl,
           );
           return;
         }
         if (action === 'dossier-select-doc' || action === 'dossier-retry-doc') {
           const p = String(actionEl.dataset?.docPath || '').trim();
+          const docId = String(actionEl.dataset?.docId || '').trim();
           if (p && openDossierTaskKey) {
-            loadTaskDossierDoc(openDossierTaskKey, p);
+            loadTaskDossierDoc(openDossierTaskKey, p, docId);
           }
           return;
         }
@@ -10489,11 +10621,17 @@
           return;
         }
         if (action === 'dossier-detach-doc') {
-          const docPath = String(actionEl.dataset?.docPath || '').trim();
-          const docUrl = String(actionEl.dataset?.docUrl || '').trim();
+          const docTarget = String(
+            actionEl.dataset?.docTarget || actionEl.dataset?.docUrl || actionEl.dataset?.docPath || '',
+          ).trim();
+          const docKind = String(
+            actionEl.dataset?.docKind ||
+              (actionEl.dataset?.docUrl ? 'url' : actionEl.dataset?.docPath ? 'file' : ''),
+          ).trim();
           const docId = String(actionEl.dataset?.docId || '').trim();
           const payload = {
-            ...(docUrl ? { url: docUrl } : docPath ? { path: docPath } : {}),
+            ...(docTarget ? { target: docTarget } : {}),
+            ...(docKind ? { docKind } : {}),
             ...(docId ? { docId } : {}),
           };
           await runTaskDossierAction('detach_doc', payload, actionEl);
@@ -16115,6 +16253,8 @@
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
+    if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
+    if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
     if (typeof closeTaskDossierDrawer === 'function' && typeof openDossierTaskKey !== 'undefined' && openDossierTaskKey) {
       closeTaskDossierDrawer({ refresh: false, silent: true });
     }
@@ -16535,10 +16675,12 @@
           const tkKey = String(actionEl.dataset?.taskKey || '').trim();
           const view = actionEl.dataset?.dossierView === 'docs' ? 'docs' : 'overview';
           const docPath = String(actionEl.dataset?.docPath || '').trim();
+          const docId = String(actionEl.dataset?.docId || '').trim();
           if (tkKey && typeof openTaskDossierDrawer === 'function') {
             openTaskDossierDrawer(tkKey, {
               view,
               docPath: view === 'docs' ? docPath : '',
+              docId: view === 'docs' ? docId : '',
             });
           }
           return;
@@ -20913,6 +21055,8 @@
       if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
     }
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
+    if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
+    if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
     if (
       typeof closeTaskDossierDrawer === 'function' &&
       typeof openDossierTaskKey !== 'undefined' &&
