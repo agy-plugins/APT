@@ -368,6 +368,7 @@
         <span id="chat-status-dot" class="sdot ok"></span>
         <button type="button" id="btn-chat-coord" class="row-act" hidden></button>
         <button type="button" id="btn-sync-coord" class="row-act"></button>
+        <button type="button" id="btn-merge-wt-cur" class="row-act act-merge" hidden></button>
         <button type="button" id="btn-clean-wt-cur" class="row-act act-clean-wt" hidden></button>
         <button type="button" id="btn-archive-cur" class="row-act"></button>
         <button type="button" id="btn-popout-cur" class="icon-ghost-btn">
@@ -788,6 +789,38 @@
         </div>
         <div id="pt-modal-batch-list" class="pt-modal-batch-list" hidden></div>
         <div id="pt-modal-media-box" class="pt-modal-media-box" hidden></div>
+        <div id="pt-modal-merge-box" class="pt-modal-merge-box" hidden>
+          <div id="pt-modal-merge-route" class="pt-merge-route">
+            <div class="pt-merge-node">
+              <span id="lbl-merge-source" class="pt-merge-node-lbl">Source branch</span>
+              <span id="val-merge-source" class="pt-merge-node-branch mono"></span>
+            </div>
+            <span class="pt-merge-arrow" aria-hidden="true">→</span>
+            <div class="pt-merge-node is-target">
+              <span id="lbl-merge-target-preview" class="pt-merge-node-lbl">Target branch</span>
+              <span id="val-merge-target-preview" class="pt-merge-node-branch mono"></span>
+            </div>
+          </div>
+          <div class="field pt-merge-field">
+            <label id="lbl-merge-target" for="pt-modal-merge-target">Target branch</label>
+            <input id="pt-modal-merge-target" type="text" maxlength="120" autocomplete="off" spellcheck="false" />
+            <div id="pt-modal-merge-presets" class="pt-merge-presets" hidden></div>
+            <div id="pt-modal-merge-hint" class="pt-merge-hint" hidden></div>
+          </div>
+          <div class="field pt-merge-field">
+            <label id="lbl-merge-strategy" for="pt-modal-merge-strategy">Merge strategy</label>
+            <select id="pt-modal-merge-strategy">
+              <option value="auto">Auto (follow repo convention)</option>
+              <option value="merge">Linear merge (merge)</option>
+              <option value="cherry-pick">Cherry-pick commits</option>
+            </select>
+          </div>
+          <div class="field pt-merge-field">
+            <label id="lbl-merge-note" for="pt-modal-merge-note">Instructions for Coordinator (optional)</label>
+            <input id="pt-modal-merge-note" type="text" maxlength="300" autocomplete="off" />
+          </div>
+          <div id="pt-modal-merge-guard" class="pt-merge-guard"></div>
+        </div>
         <div id="pt-modal-release-notes" class="pt-modal-release-notes" hidden>
           <div class="update-release-notes-hdr">
             <div class="update-release-notes-meta">

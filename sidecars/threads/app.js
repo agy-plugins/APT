@@ -1445,6 +1445,46 @@
       attachUnsupportedBackendErr:
         'Sidecar backend is outdated (missing thread_attachments capability). Reload the plugin or Antigravity window.',
       attachDropOverlayHint: 'Drop files to attach',
+      btnMergeWt: 'Merge',
+      mergeWtTip: 'Request Coordinator to review and merge this worktree',
+      mergeWtReadyTip: (ahead) =>
+        `${ahead} unmerged commit${ahead === 1 ? '' : 's'} ready to merge into target branch`,
+      mergeWtDirtyTip: (dirty) =>
+        `${dirty} uncommitted change${dirty === 1 ? '' : 's'}; Coordinator will review and commit before merging`,
+      mergeWtRunningTip: 'Running; merge will be available once idle',
+      mergeWtModalTitle: 'Request Worktree Merge',
+      mergeWtModalConfirm: 'Send Merge Request',
+      mergeWtModalWorking: 'Sending…',
+      mergeWtSourceLabel: 'Source branch',
+      mergeWtTargetPreviewLabel: 'Target branch',
+      mergeWtTargetUnset: 'Unset',
+      mergeWtTargetLabel: 'Target branch',
+      mergeWtTargetPh: 'e.g. dev or main',
+      mergePresetBaseTag: 'Base',
+      mergePresetCurrentTag: 'Checked out',
+      mergePresetDefaultTag: 'Default',
+      mergeWtBranchDiffNotice: (baseRef, curBranch) =>
+        `Thread branched from ${baseRef}, while main repo is currently on ${curBranch}. Click a preset pill to switch.`,
+      mergeWtStrategyLabel: 'Merge strategy',
+      mergeWtStrategyAuto: 'Auto (follow repo convention)',
+      mergeWtStrategyMerge: 'Linear merge (merge)',
+      mergeWtStrategyCherryPick: 'Cherry-pick commits',
+      mergeWtNoteLabel: 'Instructions for Coordinator (optional)',
+      mergeWtNotePh: 'Optional review focus, conflict notes, or verification hints…',
+      mergeWtGuardNote:
+        'Local merge only: Coordinator will never run git push automatically and will keep this worktree until acceptance.',
+      mergeWtDirtyWarn: (n) =>
+        `Contains ${n} uncommitted change${n === 1 ? '' : 's'}. Confirming will ask the Coordinator to review and commit worktree changes before merging into the target branch.`,
+      mergeWtErrEmpty: 'Enter a target branch name',
+      mergeWtErrInvalidBranch:
+        'Invalid branch name (1-120 chars, alphanumeric start, no "..", "//", "/.", HEAD, refs/, or trailing "/", ".", ".lock")',
+      mergeWtErrSameBranch: 'Target branch cannot be the same as source branch',
+      mergeWtSuccessToast: (displayId, targetBranch) =>
+        `Sent merge request for ${displayId || 'thread'} -> ${targetBranch} to Coordinator`,
+      mergeWtErrToast: 'Failed to send worktree merge request',
+      mergeWtUnsupportedErr:
+        'Sidecar backend is outdated (missing thread_worktree_merge_request capability). Reload APT or the Antigravity window.',
+      mergeWtNoCoordErr: 'No active Coordinator is bound to handle this merge request.',
     },
 
     'zh-CN': {
@@ -2768,6 +2808,44 @@
       attachUnsupportedBackendErr:
         '当前 Sidecar 后端版本滞后（缺少 thread_attachments 能力）。请在插件管理器中重开 APT 或重载 Antigravity 窗口。',
       attachDropOverlayHint: '松开即可添加附件',
+      btnMergeWt: '合入',
+      mergeWtTip: '向总控发起合入请求，审查并合入目标分支',
+      mergeWtReadyTip: (ahead) => `有 ${ahead} 个未合入提交，点击发起合入请求`,
+      mergeWtDirtyTip: (dirty) => `含 ${dirty} 处未提交修改，点击由总控先审查提交再合入`,
+      mergeWtRunningTip: '运行中，完成后可合入',
+      mergeWtModalTitle: '发起 Worktree 合入请求',
+      mergeWtModalConfirm: '发送合入请求',
+      mergeWtModalWorking: '发送中…',
+      mergeWtSourceLabel: '源分支',
+      mergeWtTargetPreviewLabel: '目标分支',
+      mergeWtTargetUnset: '未指定',
+      mergeWtTargetLabel: '目标分支',
+      mergeWtTargetPh: '例如 dev 或 main',
+      mergePresetBaseTag: '基线',
+      mergePresetCurrentTag: '当前',
+      mergePresetDefaultTag: '默认',
+      mergeWtBranchDiffNotice: (baseRef, curBranch) =>
+        `该线程基于 ${baseRef} 派生，当前主仓检出分支为 ${curBranch}，可点击上方胶囊切换目标分支。`,
+      mergeWtStrategyLabel: '合入策略',
+      mergeWtStrategyAuto: '自动（按项目约定）',
+      mergeWtStrategyMerge: '线性合并 (merge)',
+      mergeWtStrategyCherryPick: '拣选提交 (cherry-pick)',
+      mergeWtNoteLabel: '补充说明（可选）',
+      mergeWtNotePh: '可选：提醒总控的审查重点、验证命令或注意事项…',
+      mergeWtGuardNote:
+        '安全保障：仅本地合入目标分支，不会自动执行 git push，合入后保留 Worktree 待验收。',
+      mergeWtDirtyWarn: (n) =>
+        `包含 ${n} 处未提交修改，确认后将指示总控先审查并提交 Worktree 改动后再合入目标分支。`,
+      mergeWtErrEmpty: '请输入目标分支名称',
+      mergeWtErrInvalidBranch:
+        '目标分支名称不合法（1-120 字符，字母或数字开头，禁止 ".."、"//"、"/."、"HEAD"、"refs/" 或以 "/"、"."、".lock" 结尾）',
+      mergeWtErrSameBranch: '目标分支不能与当前源分支相同',
+      mergeWtSuccessToast: (displayId, targetBranch) =>
+        `已向总控发送 ${displayId || '该线程'} -> ${targetBranch} 合入请求`,
+      mergeWtErrToast: '发送 Worktree 合入请求失败',
+      mergeWtUnsupportedErr:
+        '当前 Sidecar 后端版本滞后（缺少 thread_worktree_merge_request 能力）。请在插件管理器中重开 APT 或重载 Antigravity 窗口。',
+      mergeWtNoCoordErr: '当前项目尚未绑定活跃总控，无法发起合入请求。',
     },
 
     'zh-TW': {
@@ -4091,6 +4169,44 @@
       attachUnsupportedBackendErr:
         '目前 Sidecar 後端版本滯後（缺少 thread_attachments 能力）。請在外掛管理器中重開 APT 或重新載入 Antigravity 視窗。',
       attachDropOverlayHint: '放開即可新增附件',
+      btnMergeWt: '合入',
+      mergeWtTip: '向總控發起合入請求，審查並合入目標分支',
+      mergeWtReadyTip: (ahead) => `有 ${ahead} 個未合入提交，點擊發起合入請求`,
+      mergeWtDirtyTip: (dirty) => `含 ${dirty} 處未提交修改，點擊由總控先審查提交再合入`,
+      mergeWtRunningTip: '執行中，完成後可合入',
+      mergeWtModalTitle: '發起 Worktree 合入請求',
+      mergeWtModalConfirm: '發送合入請求',
+      mergeWtModalWorking: '發送中…',
+      mergeWtSourceLabel: '來源分支',
+      mergeWtTargetPreviewLabel: '目標分支',
+      mergeWtTargetUnset: '未指定',
+      mergeWtTargetLabel: '目標分支',
+      mergeWtTargetPh: '例如 dev 或 main',
+      mergePresetBaseTag: '基線',
+      mergePresetCurrentTag: '目前',
+      mergePresetDefaultTag: '預設',
+      mergeWtBranchDiffNotice: (baseRef, curBranch) =>
+        `此執行緒基於 ${baseRef} 派生，目前主倉檢出分支為 ${curBranch}，可點擊上方膠囊切換目標分支。`,
+      mergeWtStrategyLabel: '合入策略',
+      mergeWtStrategyAuto: '自動（依專案約定）',
+      mergeWtStrategyMerge: '線性合併 (merge)',
+      mergeWtStrategyCherryPick: '揀選提交 (cherry-pick)',
+      mergeWtNoteLabel: '補充說明（可選）',
+      mergeWtNotePh: '可選：提醒總控的審查重點、驗證指令或注意事項…',
+      mergeWtGuardNote:
+        '安全保障：僅本機合入目標分支，不會自動執行 git push，合入後保留 Worktree 待驗收。',
+      mergeWtDirtyWarn: (n) =>
+        `包含 ${n} 處未提交修改，確認後將指示總控先審查並提交 Worktree 變動後再合入目標分支。`,
+      mergeWtErrEmpty: '請輸入目標分支名稱',
+      mergeWtErrInvalidBranch:
+        '目標分支名稱不合法（1-120 字元，英數開頭，禁止 ".."、"//"、"/."、"HEAD"、"refs/" 或以 "/"、"."、".lock" 結尾）',
+      mergeWtErrSameBranch: '目標分支不能與來源分支相同',
+      mergeWtSuccessToast: (displayId, targetBranch) =>
+        `已向總控發送 ${displayId || '此執行緒'} -> ${targetBranch} 合入請求`,
+      mergeWtErrToast: '發送 Worktree 合入請求失敗',
+      mergeWtUnsupportedErr:
+        '目前 Sidecar 後端版本滯後（缺少 thread_worktree_merge_request 能力）。請在外掛管理器中重開 APT 或重新載入 Antigravity 視窗。',
+      mergeWtNoCoordErr: '目前專案尚未綁定活躍總控，無法發起合入請求。',
     },
   };
 
@@ -5466,6 +5582,26 @@
     const syncBtn = document.getElementById('btn-sync-coord');
     if (!syncBtn.disabled) syncBtn.textContent = t.syncCoord;
     syncBtn.title = t.syncTip;
+    const mergeWtCurBtnForLocale =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-merge-wt-cur')
+        : null;
+    if (mergeWtCurBtnForLocale) {
+      mergeWtCurBtnForLocale.textContent = t.btnMergeWt;
+      if (
+        typeof openThreadObj !== 'undefined' &&
+        openThreadObj &&
+        typeof getThreadMergeButtonState === 'function'
+      ) {
+        const mergeCurState = getThreadMergeButtonState(
+          openThreadObj,
+          typeof lastSnap !== 'undefined' ? lastSnap : null,
+        );
+        mergeWtCurBtnForLocale.title = mergeCurState.title || t.mergeWtTip;
+      } else {
+        mergeWtCurBtnForLocale.title = t.mergeWtTip;
+      }
+    }
     document.getElementById('btn-archive-cur').textContent = t.actArchive;
     document.getElementById('btn-popout-cur').title = t.popoutTip;
     elChatInput.placeholder = t.composerPh;
@@ -5549,6 +5685,14 @@
       typeof syncMediaPreviewModalLocale === 'function'
     ) {
       syncMediaPreviewModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'worktree_merge_request' &&
+      !activeModalCtx.busy &&
+      typeof syncWorktreeMergeModalLocale === 'function'
+    ) {
+      syncWorktreeMergeModalLocale();
     }
 
     if (changed) {
@@ -6179,6 +6323,26 @@
         : t.dossierBgApplyModalConfirm;
       return;
     }
+    if (activeModalCtx.mode === 'worktree_merge_request') {
+      elModalConfirm.className = 'btn-solid';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.mergeWtModalWorking || t.modalWorking
+        : t.mergeWtModalConfirm;
+      const targetEl =
+        typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('pt-modal-merge-target')
+          : null;
+      const rawBranch =
+        targetEl && typeof targetEl.value === 'string'
+          ? targetEl.value
+          : activeModalCtx.targetBranchDraft || '';
+      const branchCheck =
+        typeof validateMergeTargetBranchClient === 'function'
+          ? validateMergeTargetBranchClient(rawBranch, activeModalCtx.sourceBranch || '')
+          : { ok: Boolean(String(rawBranch || '').trim()) };
+      elModalConfirm.disabled = Boolean(activeModalCtx.busy) || !branchCheck.ok;
+      return;
+    }
     if (activeModalCtx.mode === 'coord_task_archive') {
       const idleCnt = Math.max(0, Number(activeModalCtx.idleCount) || 0);
       const showDual = Boolean(activeModalCtx.canArchiveThreads && idleCnt > 0);
@@ -6368,6 +6532,51 @@
     if (modalMediaBox) {
       modalMediaBox.hidden = true;
       modalMediaBox.innerHTML = '';
+    }
+    const modalMergeBox = getModalNode(undefined, 'pt-modal-merge-box');
+    if (modalMergeBox) {
+      modalMergeBox.hidden = true;
+    }
+    const modalMergeTarget = getModalNode(undefined, 'pt-modal-merge-target');
+    if (modalMergeTarget) {
+      modalMergeTarget.value = '';
+      modalMergeTarget.disabled = false;
+      modalMergeTarget.classList?.remove?.('is-invalid');
+      modalMergeTarget.removeAttribute?.('aria-invalid');
+    }
+    const modalMergePresets = getModalNode(undefined, 'pt-modal-merge-presets');
+    if (modalMergePresets) {
+      modalMergePresets.hidden = true;
+      modalMergePresets.innerHTML = '';
+    }
+    const modalMergeHint = getModalNode(undefined, 'pt-modal-merge-hint');
+    if (modalMergeHint) {
+      modalMergeHint.hidden = true;
+      modalMergeHint.textContent = '';
+      modalMergeHint.className = 'pt-merge-hint';
+    }
+    const modalMergeStrategy = getModalNode(undefined, 'pt-modal-merge-strategy');
+    if (modalMergeStrategy) {
+      modalMergeStrategy.value = 'auto';
+      modalMergeStrategy.disabled = false;
+    }
+    const modalMergeNote = getModalNode(undefined, 'pt-modal-merge-note');
+    if (modalMergeNote) {
+      modalMergeNote.value = '';
+      modalMergeNote.disabled = false;
+    }
+    const modalMergeSrcVal = getModalNode(undefined, 'val-merge-source');
+    if (modalMergeSrcVal) {
+      modalMergeSrcVal.textContent = '';
+    }
+    const modalMergeDstVal = getModalNode(undefined, 'val-merge-target-preview');
+    if (modalMergeDstVal) {
+      modalMergeDstVal.textContent = '';
+      modalMergeDstVal.classList?.remove?.('is-placeholder');
+    }
+    const modalMergeGuard = getModalNode(undefined, 'pt-modal-merge-guard');
+    if (modalMergeGuard) {
+      modalMergeGuard.textContent = '';
     }
     const modalDialogEl = getModalNode(undefined, 'pt-modal');
     if (modalDialogEl) {
@@ -7748,6 +7957,864 @@
       triggerBtn,
       onDone: onCleaned,
     });
+  }
+
+  // ---------- Worktree Merge Request Helpers & Shared #pt-modal Mode ----------
+  const MERGE_TARGET_BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
+
+  function isTaskDossierRefreshThread(th) {
+    if (!th || typeof th !== 'object') return false;
+    if (th.purpose === 'task_dossier_refresh') return true;
+    const tid = String(th.threadId || '').trim();
+    return Boolean(
+      typeof dossierReturnInternalThreadId !== 'undefined' &&
+        dossierReturnInternalThreadId &&
+        tid &&
+        dossierReturnInternalThreadId === tid,
+    );
+  }
+
+  function isExternalCodexThreadObj(th) {
+    if (!th || typeof th !== 'object') return false;
+    if (th.isExternal === true || th.isExternalCodex === true || th.external === true) {
+      return true;
+    }
+    const kind = String(th.source || th.kind || th.type || '').trim().toLowerCase();
+    if (kind === 'external_codex' || kind === 'external-codex') return true;
+    const hasThreadId = Boolean(String(th.threadId || '').trim());
+    const hasSessionId = Boolean(String(th.sessionId || '').trim());
+    if (!hasThreadId && hasSessionId) return true;
+    if (
+      typeof openExternalCodexSessionObj !== 'undefined' &&
+      openExternalCodexSessionObj &&
+      th === openExternalCodexSessionObj
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function getThreadMergeButtonState(
+    th,
+    snap = typeof lastSnap !== 'undefined' ? lastSnap : null,
+  ) {
+    const t = typeof L === 'function' ? L() : {};
+    const hiddenRes = (reason = '', extra = {}) => ({
+      visible: false,
+      disabled: true,
+      isDirty: false,
+      dirtyCount: 0,
+      aheadCount: 0,
+      isMerged: false,
+      hasUnmergedWork: false,
+      reason,
+      title: '',
+      ...extra,
+    });
+    const hasCap =
+      typeof supportsThreadWorktreeMergeRequest === 'function'
+        ? supportsThreadWorktreeMergeRequest()
+        : typeof serverCapabilities !== 'undefined' &&
+          serverCapabilities.has('thread_worktree_merge_request');
+    if (!hasCap) return hiddenRes('unsupported');
+    if (!th || typeof th !== 'object') return hiddenRes('no_thread');
+    if (!String(th.worktreePath || '').trim()) return hiddenRes('no_worktree');
+    if (th.archived) return hiddenRes('archived');
+    if (
+      typeof isTaskDossierRefreshThread === 'function'
+        ? isTaskDossierRefreshThread(th)
+        : th.purpose === 'task_dossier_refresh'
+    ) {
+      return hiddenRes('internal_dossier');
+    }
+    if (
+      typeof isExternalCodexThreadObj === 'function'
+        ? isExternalCodexThreadObj(th)
+        : !String(th.threadId || '').trim() && Boolean(String(th.sessionId || '').trim())
+    ) {
+      return hiddenRes('external_codex');
+    }
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    if (!String(effectiveSnap?.coordinator?.conversationId || '').trim()) {
+      return hiddenRes('no_coordinator');
+    }
+    if (th.git?.exists === false) {
+      return hiddenRes('worktree_missing');
+    }
+
+    const dirtyCount = Number(th?.git?.dirtyCount) || 0;
+    const aheadCount = Number(th?.git?.aheadCount) || 0;
+    const isMerged = typeof th?.git?.merged === 'boolean' ? th.git.merged : aheadCount === 0;
+    const hasUnmergedWork = dirtyCount > 0 || (!isMerged && aheadCount > 0);
+    if (!hasUnmergedWork) {
+      return hiddenRes('nothing_to_merge', {
+        dirtyCount,
+        aheadCount,
+        isMerged,
+        hasUnmergedWork: false,
+      });
+    }
+
+    const isRunning = Boolean(
+      th.runState === 'RUN_STATE_RUNNING' ||
+        th.hasPendingBgTask ||
+        th.bucket === 'working',
+    );
+    if (isRunning) {
+      return {
+        visible: true,
+        disabled: true,
+        isDirty: dirtyCount > 0,
+        dirtyCount,
+        aheadCount,
+        isMerged,
+        hasUnmergedWork: true,
+        reason: 'running',
+        title: t.mergeWtRunningTip || 'Running; merge will be available once idle',
+      };
+    }
+
+    if (dirtyCount > 0) {
+      const dirtyTip =
+        typeof t.mergeWtDirtyTip === 'function'
+          ? t.mergeWtDirtyTip(dirtyCount)
+          : `${dirtyCount} uncommitted changes; Coordinator will review and commit before merging`;
+      return {
+        visible: true,
+        disabled: false,
+        isDirty: true,
+        dirtyCount,
+        aheadCount,
+        isMerged,
+        hasUnmergedWork: true,
+        reason: 'dirty',
+        title: dirtyTip,
+      };
+    }
+
+    const readyTip =
+      typeof t.mergeWtReadyTip === 'function'
+        ? t.mergeWtReadyTip(aheadCount)
+        : t.mergeWtTip || 'Request Coordinator to merge this worktree branch';
+    return {
+      visible: true,
+      disabled: false,
+      isDirty: false,
+      dirtyCount,
+      aheadCount,
+      isMerged,
+      hasUnmergedWork: true,
+      reason: 'ready',
+      title: readyTip,
+    };
+  }
+
+  function validateMergeTargetBranchClient(rawBranch, sourceBranch = '') {
+    const t = typeof L === 'function' ? L() : {};
+    const branch = String(rawBranch ?? '').trim();
+    const src = String(sourceBranch ?? '').trim();
+    if (!branch) {
+      return {
+        ok: false,
+        branch: '',
+        errorCode: 'empty',
+        error: t.mergeWtErrEmpty || 'Enter a target branch name',
+      };
+    }
+    if (branch.length > 120 || branch.startsWith('-')) {
+      return {
+        ok: false,
+        branch,
+        errorCode: 'invalid_branch',
+        error: t.mergeWtErrInvalidBranch || 'Invalid target branch name',
+      };
+    }
+    if (!MERGE_TARGET_BRANCH_RE.test(branch)) {
+      return {
+        ok: false,
+        branch,
+        errorCode: 'invalid_branch',
+        error: t.mergeWtErrInvalidBranch || 'Invalid target branch name',
+      };
+    }
+    if (
+      branch.includes('..') ||
+      branch.includes('//') ||
+      branch.includes('/.') ||
+      branch.endsWith('/') ||
+      branch.endsWith('.') ||
+      branch.endsWith('.lock') ||
+      branch.startsWith('refs/') ||
+      branch.toUpperCase() === 'HEAD'
+    ) {
+      return {
+        ok: false,
+        branch,
+        errorCode: 'invalid_branch',
+        error: t.mergeWtErrInvalidBranch || 'Invalid target branch name',
+      };
+    }
+    if (src && branch === src) {
+      return {
+        ok: false,
+        branch,
+        errorCode: 'same_branch',
+        error: t.mergeWtErrSameBranch || 'Target branch cannot be the same as source branch',
+      };
+    }
+    return { ok: true, branch, errorCode: '', error: '' };
+  }
+
+  function buildWorktreeMergePresets({
+    sourceBranch = '',
+    baseRef = '',
+    currentBranch = '',
+    defaultBranch = '',
+  } = {}) {
+    const src = String(sourceBranch || '').trim();
+    const presets = [];
+    const addPreset = (rawBranch, role) => {
+      const branch = String(rawBranch || '').trim();
+      if (!branch || (src && branch === src)) return;
+      const existing = presets.find((p) => p.branch === branch);
+      if (existing) {
+        if (!existing.roles.includes(role)) existing.roles.push(role);
+        return;
+      }
+      presets.push({ branch, roles: [role] });
+    };
+    addPreset(baseRef, 'base');
+    addPreset(currentBranch, 'current');
+    addPreset(defaultBranch, 'default');
+    return presets;
+  }
+
+  function getMergeModalDomNode(id, fallbackRef = null) {
+    if (fallbackRef) return fallbackRef;
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      return document.getElementById(id) || null;
+    }
+    return null;
+  }
+
+  function buildWorktreeMergeModalPillsHtml(ctx, t) {
+    const th = ctx?.thread || {};
+    const pills = [];
+    const sourceBranch = String(ctx?.sourceBranch || th.git?.branch || th.branch || '').trim();
+    const dirtyCount = Number(ctx?.dirtyCount ?? th.git?.dirtyCount) || 0;
+    const aheadCount = Number(ctx?.aheadCount ?? th.git?.aheadCount) || 0;
+    const isMerged =
+      typeof ctx?.isMerged === 'boolean'
+        ? ctx.isMerged
+        : typeof th.git?.merged === 'boolean'
+          ? th.git.merged
+          : aheadCount === 0;
+    const unmergedAheadCount = isMerged ? 0 : aheadCount;
+    if (sourceBranch) {
+      pills.push(
+        `<span class="branch-pill">${ICONS.branch} <span>${esc(sourceBranch)}</span></span>`,
+      );
+    }
+    if (unmergedAheadCount > 0) {
+      pills.push(`<span class="commit-pill">${esc(t.subCommits(unmergedAheadCount))}</span>`);
+    }
+    if (dirtyCount > 0) {
+      pills.push(`<span class="dirty-pill">${esc(t.subDirty(dirtyCount))}</span>`);
+    }
+    if (th.worktreePath) {
+      pills.push(
+        `<span class="pt-modal-path" title="${esc(th.worktreePath)}">${esc(th.worktreePath)}</span>`,
+      );
+    }
+    return pills.join('');
+  }
+
+  function renderWorktreeMergePresetsHtml(ctx, selectedBranch, t) {
+    const presets = Array.isArray(ctx?.presets) ? ctx.presets : [];
+    if (!presets.length) return '';
+    const roleLabel = (role) => {
+      if (role === 'base') return t.mergePresetBaseTag || 'Base';
+      if (role === 'current') return t.mergePresetCurrentTag || 'Checked out';
+      return t.mergePresetDefaultTag || 'Default';
+    };
+    const selected = String(selectedBranch || '').trim();
+    return presets
+      .map((item) => {
+        const branch = String(item.branch || '').trim();
+        const tagsText = Array.isArray(item.roles)
+          ? item.roles.map(roleLabel).filter(Boolean).join(' / ')
+          : '';
+        const isActive = Boolean(selected && selected === branch);
+        return `<button type="button" class="pt-merge-preset-pill${isActive ? ' is-active' : ''}" data-branch="${esc(branch)}" aria-pressed="${isActive ? 'true' : 'false'}"${ctx?.busy ? ' disabled' : ''}><span class="mono">${esc(branch)}</span>${tagsText ? `<span class="pt-merge-preset-tag">${esc(tagsText)}</span>` : ''}</button>`;
+      })
+      .join('');
+  }
+
+  function setWorktreeMergeModalInputsDisabled(disabled) {
+    const flag = Boolean(disabled);
+    const targetEl = getMergeModalDomNode('pt-modal-merge-target');
+    if (targetEl) targetEl.disabled = flag;
+    const strategyEl = getMergeModalDomNode('pt-modal-merge-strategy');
+    if (strategyEl) strategyEl.disabled = flag;
+    const noteEl = getMergeModalDomNode('pt-modal-merge-note');
+    if (noteEl) noteEl.disabled = flag;
+    const presetsEl = getMergeModalDomNode('pt-modal-merge-presets');
+    if (presetsEl && typeof presetsEl.querySelectorAll === 'function') {
+      const btns = [...presetsEl.querySelectorAll('.pt-merge-preset-pill')];
+      for (const btn of btns) btn.disabled = flag;
+    }
+  }
+
+  function syncWorktreeMergeModalPreview({ showEmptyError = false } = {}) {
+    if (!activeModalCtx || activeModalCtx.mode !== 'worktree_merge_request') return;
+    const t = typeof L === 'function' ? L() : {};
+    const targetEl = getMergeModalDomNode('pt-modal-merge-target');
+    const rawVal =
+      targetEl && typeof targetEl.value === 'string'
+        ? targetEl.value
+        : String(activeModalCtx.targetBranchDraft || '');
+    const trimmedVal = String(rawVal || '').trim();
+    const check = validateMergeTargetBranchClient(rawVal, activeModalCtx.sourceBranch || '');
+
+    const previewTargetEl = getMergeModalDomNode('val-merge-target-preview');
+    if (previewTargetEl) {
+      if (trimmedVal) {
+        previewTargetEl.textContent = trimmedVal;
+        previewTargetEl.title = trimmedVal;
+        previewTargetEl.classList?.remove?.('is-placeholder');
+      } else {
+        previewTargetEl.textContent = t.mergeWtTargetUnset || 'Unset';
+        previewTargetEl.title = '';
+        previewTargetEl.classList?.add?.('is-placeholder');
+      }
+    }
+
+    const presetsEl = getMergeModalDomNode('pt-modal-merge-presets');
+    if (presetsEl && typeof presetsEl.querySelectorAll === 'function') {
+      const btns = [...presetsEl.querySelectorAll('.pt-merge-preset-pill')];
+      for (const btn of btns) {
+        const b = String(btn.dataset?.branch || '').trim();
+        const isActive = Boolean(trimmedVal && b === trimmedVal);
+        btn.classList?.toggle?.('is-active', isActive);
+        btn.setAttribute?.('aria-pressed', isActive ? 'true' : 'false');
+      }
+    }
+
+    const hintEl = getMergeModalDomNode('pt-modal-merge-hint');
+    const showInvalid = !check.ok && (Boolean(trimmedVal) || showEmptyError);
+    if (targetEl) {
+      targetEl.classList?.toggle?.('is-invalid', showInvalid);
+      targetEl.setAttribute?.('aria-invalid', showInvalid ? 'true' : 'false');
+    }
+    if (hintEl) {
+      if (showInvalid) {
+        hintEl.hidden = false;
+        hintEl.className = 'pt-merge-hint is-error';
+        hintEl.textContent = check.error;
+      } else if (
+        activeModalCtx.baseRef &&
+        activeModalCtx.currentBranch &&
+        activeModalCtx.baseRef !== activeModalCtx.currentBranch
+      ) {
+        hintEl.hidden = false;
+        hintEl.className = 'pt-merge-hint is-notice';
+        hintEl.textContent =
+          typeof t.mergeWtBranchDiffNotice === 'function'
+            ? t.mergeWtBranchDiffNotice(activeModalCtx.baseRef, activeModalCtx.currentBranch)
+            : `Thread branched from ${activeModalCtx.baseRef}, main repo is on ${activeModalCtx.currentBranch}.`;
+      } else {
+        hintEl.hidden = true;
+        hintEl.className = 'pt-merge-hint';
+        hintEl.textContent = '';
+      }
+    }
+
+    if (typeof syncModalConfirmButton === 'function') {
+      syncModalConfirmButton();
+    } else {
+      const confirmBtn = getMergeModalDomNode(
+        'pt-modal-confirm',
+        typeof elModalConfirm !== 'undefined' ? elModalConfirm : null,
+      );
+      if (confirmBtn) confirmBtn.disabled = Boolean(activeModalCtx.busy) || !check.ok;
+    }
+  }
+
+  function syncWorktreeMergeModalLocale() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'worktree_merge_request') return;
+    const t = typeof L === 'function' ? L() : {};
+    const titleEl = getMergeModalDomNode(
+      'pt-modal-title',
+      typeof elModalTitle !== 'undefined' ? elModalTitle : null,
+    );
+    if (titleEl) titleEl.textContent = t.mergeWtModalTitle;
+    const closeBtn = getMergeModalDomNode(
+      'pt-modal-close',
+      typeof elModalClose !== 'undefined' ? elModalClose : null,
+    );
+    if (closeBtn) closeBtn.title = t.closeTip;
+    const cancelBtn = getMergeModalDomNode(
+      'pt-modal-cancel',
+      typeof elModalCancel !== 'undefined' ? elModalCancel : null,
+    );
+    if (cancelBtn) cancelBtn.textContent = t.fCancel;
+
+    const modalThreadEl = getMergeModalDomNode(
+      'pt-modal-thread',
+      typeof elModalThread !== 'undefined' ? elModalThread : null,
+    );
+    if (modalThreadEl) {
+      const disp = activeModalCtx.displayId || '';
+      const thTitle = activeModalCtx.thread?.title || '';
+      modalThreadEl.textContent = disp ? `[${disp}] ${thTitle}` : thTitle;
+    }
+
+    const wtInfoEl = getMergeModalDomNode(
+      'pt-modal-wt-info',
+      typeof elModalWtInfo !== 'undefined' ? elModalWtInfo : null,
+    );
+    if (wtInfoEl) {
+      wtInfoEl.innerHTML = buildWorktreeMergeModalPillsHtml(activeModalCtx, t);
+    }
+
+    const warnEl = getMergeModalDomNode(
+      'pt-modal-warn',
+      typeof elModalWarn !== 'undefined' ? elModalWarn : null,
+    );
+    if (warnEl) {
+      const dirtyCount = Number(activeModalCtx.dirtyCount) || 0;
+      if (dirtyCount > 0) {
+        warnEl.hidden = false;
+        warnEl.textContent =
+          typeof t.mergeWtDirtyWarn === 'function'
+            ? t.mergeWtDirtyWarn(dirtyCount)
+            : `${dirtyCount} uncommitted changes will be reviewed and committed before merging.`;
+      } else {
+        warnEl.hidden = true;
+        warnEl.textContent = '';
+      }
+    }
+
+    const lblSource = getMergeModalDomNode('lbl-merge-source');
+    if (lblSource) lblSource.textContent = t.mergeWtSourceLabel;
+    const valSource = getMergeModalDomNode('val-merge-source');
+    if (valSource) {
+      const src = activeModalCtx.sourceBranch || '';
+      valSource.textContent = src || '-';
+      valSource.title = src;
+    }
+    const lblTargetPreview = getMergeModalDomNode('lbl-merge-target-preview');
+    if (lblTargetPreview) lblTargetPreview.textContent = t.mergeWtTargetPreviewLabel;
+
+    const lblTarget = getMergeModalDomNode('lbl-merge-target');
+    if (lblTarget) lblTarget.textContent = t.mergeWtTargetLabel;
+    const targetEl = getMergeModalDomNode('pt-modal-merge-target');
+    if (targetEl) targetEl.placeholder = t.mergeWtTargetPh;
+
+    const presetsEl = getMergeModalDomNode('pt-modal-merge-presets');
+    if (presetsEl) {
+      const curVal =
+        targetEl && typeof targetEl.value === 'string'
+          ? targetEl.value
+          : activeModalCtx.targetBranchDraft || '';
+      const presetsHtml = renderWorktreeMergePresetsHtml(activeModalCtx, curVal, t);
+      presetsEl.innerHTML = presetsHtml;
+      presetsEl.hidden = !presetsHtml;
+    }
+
+    const lblStrategy = getMergeModalDomNode('lbl-merge-strategy');
+    if (lblStrategy) lblStrategy.textContent = t.mergeWtStrategyLabel;
+    const strategyEl = getMergeModalDomNode('pt-modal-merge-strategy');
+    if (strategyEl && strategyEl.options) {
+      const savedVal = String(strategyEl.value || activeModalCtx.strategyDraft || 'auto');
+      for (const opt of [...strategyEl.options]) {
+        if (opt.value === 'auto') opt.textContent = t.mergeWtStrategyAuto;
+        else if (opt.value === 'merge') opt.textContent = t.mergeWtStrategyMerge;
+        else if (opt.value === 'cherry-pick') opt.textContent = t.mergeWtStrategyCherryPick;
+      }
+      strategyEl.value =
+        savedVal === 'merge' || savedVal === 'cherry-pick' ? savedVal : 'auto';
+    }
+
+    const lblNote = getMergeModalDomNode('lbl-merge-note');
+    if (lblNote) lblNote.textContent = t.mergeWtNoteLabel;
+    const noteEl = getMergeModalDomNode('pt-modal-merge-note');
+    if (noteEl) noteEl.placeholder = t.mergeWtNotePh;
+
+    const guardEl = getMergeModalDomNode('pt-modal-merge-guard');
+    if (guardEl) guardEl.textContent = t.mergeWtGuardNote;
+
+    syncWorktreeMergeModalPreview({ showEmptyError: false });
+  }
+
+  function bindWorktreeMergeModalEvents() {
+    const targetEl = getMergeModalDomNode('pt-modal-merge-target');
+    if (targetEl && typeof targetEl.addEventListener === 'function') {
+      const alreadyBound = targetEl.dataset
+        ? targetEl.dataset.mergeBound === '1'
+        : Boolean(targetEl._mergeBound);
+      if (!alreadyBound) {
+        if (targetEl.dataset) targetEl.dataset.mergeBound = '1';
+        else targetEl._mergeBound = true;
+        targetEl.addEventListener('input', () => {
+          if (!activeModalCtx || activeModalCtx.mode !== 'worktree_merge_request' || activeModalCtx.busy) {
+            return;
+          }
+          activeModalCtx.targetBranchDraft = targetEl.value;
+          const errEl = getMergeModalDomNode(
+            'pt-modal-err',
+            typeof elModalErr !== 'undefined' ? elModalErr : null,
+          );
+          if (errEl) {
+            errEl.hidden = true;
+            errEl.textContent = '';
+          }
+          syncWorktreeMergeModalPreview({ showEmptyError: true });
+        });
+      }
+    }
+
+    const presetsEl = getMergeModalDomNode('pt-modal-merge-presets');
+    if (presetsEl && typeof presetsEl.addEventListener === 'function') {
+      const alreadyBound = presetsEl.dataset
+        ? presetsEl.dataset.mergeBound === '1'
+        : Boolean(presetsEl._mergeBound);
+      if (!alreadyBound) {
+        if (presetsEl.dataset) presetsEl.dataset.mergeBound = '1';
+        else presetsEl._mergeBound = true;
+        presetsEl.addEventListener('click', (e) => {
+          if (!activeModalCtx || activeModalCtx.mode !== 'worktree_merge_request' || activeModalCtx.busy) {
+            return;
+          }
+          const btn = e.target?.closest?.('.pt-merge-preset-pill[data-branch]');
+          const branch = String(btn?.dataset?.branch || '').trim();
+          if (!branch) return;
+          const inEl = getMergeModalDomNode('pt-modal-merge-target');
+          if (inEl) {
+            inEl.value = branch;
+            inEl.focus?.();
+          }
+          activeModalCtx.targetBranchDraft = branch;
+          const errEl = getMergeModalDomNode(
+            'pt-modal-err',
+            typeof elModalErr !== 'undefined' ? elModalErr : null,
+          );
+          if (errEl) {
+            errEl.hidden = true;
+            errEl.textContent = '';
+          }
+          syncWorktreeMergeModalPreview({ showEmptyError: false });
+        });
+      }
+    }
+
+    const strategyEl = getMergeModalDomNode('pt-modal-merge-strategy');
+    if (strategyEl && typeof strategyEl.addEventListener === 'function') {
+      const alreadyBound = strategyEl.dataset
+        ? strategyEl.dataset.mergeBound === '1'
+        : Boolean(strategyEl._mergeBound);
+      if (!alreadyBound) {
+        if (strategyEl.dataset) strategyEl.dataset.mergeBound = '1';
+        else strategyEl._mergeBound = true;
+        strategyEl.addEventListener('change', () => {
+          if (!activeModalCtx || activeModalCtx.mode !== 'worktree_merge_request') return;
+          activeModalCtx.strategyDraft = String(strategyEl.value || 'auto');
+        });
+      }
+    }
+
+    const noteEl = getMergeModalDomNode('pt-modal-merge-note');
+    if (noteEl && typeof noteEl.addEventListener === 'function') {
+      const alreadyBound = noteEl.dataset
+        ? noteEl.dataset.mergeBound === '1'
+        : Boolean(noteEl._mergeBound);
+      if (!alreadyBound) {
+        if (noteEl.dataset) noteEl.dataset.mergeBound = '1';
+        else noteEl._mergeBound = true;
+        noteEl.addEventListener('input', () => {
+          if (!activeModalCtx || activeModalCtx.mode !== 'worktree_merge_request') return;
+          activeModalCtx.noteDraft = noteEl.value;
+        });
+      }
+    }
+  }
+
+  function openWorktreeMergeRequestModal({
+    thread,
+    snap = typeof lastSnap !== 'undefined' ? lastSnap : null,
+    triggerBtn = null,
+  } = {}) {
+    if (typeof activeModalCtx !== 'undefined' && activeModalCtx?.busy) return false;
+    if (!thread || typeof thread !== 'object' || !thread.threadId || !thread.worktreePath) {
+      return false;
+    }
+    const t = typeof L === 'function' ? L() : {};
+    const effectiveSnap =
+      snap && typeof snap === 'object'
+        ? snap
+        : typeof lastSnap !== 'undefined'
+          ? lastSnap
+          : null;
+    const hasCap =
+      typeof supportsThreadWorktreeMergeRequest === 'function'
+        ? supportsThreadWorktreeMergeRequest()
+        : typeof serverCapabilities !== 'undefined' &&
+          serverCapabilities.has('thread_worktree_merge_request');
+    if (!hasCap) {
+      if (typeof flashToast === 'function') flashToast(t.mergeWtUnsupportedErr, 'warn', 4200);
+      return false;
+    }
+    if (!String(effectiveSnap?.coordinator?.conversationId || '').trim()) {
+      if (typeof flashToast === 'function') flashToast(t.mergeWtNoCoordErr, 'warn', 3600);
+      return false;
+    }
+    const state = getThreadMergeButtonState(thread, effectiveSnap);
+    if (!state.visible || state.disabled) {
+      return false;
+    }
+
+    if (typeof resetExtraModalBoxes === 'function') {
+      resetExtraModalBoxes();
+    }
+    bindWorktreeMergeModalEvents();
+
+    const displayId =
+      typeof resolveThreadDisplayId === 'function'
+        ? resolveThreadDisplayId(thread)
+        : String(thread.localId || thread.displayId || thread.threadId || '').trim();
+    const sourceBranch = String(thread.git?.branch || thread.branch || '').trim();
+    const baseRef = String(thread.git?.baseRef || thread.baseRef || '').trim();
+    const currentBranch = String(effectiveSnap?.currentBranch || '').trim();
+    const defaultBranch = String(effectiveSnap?.coordinator?.defaultBranch || '').trim();
+    const presets = buildWorktreeMergePresets({
+      sourceBranch,
+      baseRef,
+      currentBranch,
+      defaultBranch,
+    });
+    const defaultTargetBranch = presets[0]?.branch || '';
+
+    activeModalCtx = {
+      mode: 'worktree_merge_request',
+      thread,
+      displayId,
+      sourceBranch,
+      baseRef,
+      currentBranch,
+      defaultBranch,
+      presets,
+      dirtyCount: state.dirtyCount,
+      aheadCount: state.aheadCount,
+      isMerged: state.isMerged,
+      targetBranchDraft: defaultTargetBranch,
+      strategyDraft: 'auto',
+      noteDraft: '',
+      triggerBtn,
+      busy: false,
+    };
+
+    const mergeBox = getMergeModalDomNode('pt-modal-merge-box');
+    if (mergeBox) mergeBox.hidden = false;
+
+    const targetEl = getMergeModalDomNode('pt-modal-merge-target');
+    if (targetEl) {
+      targetEl.value = defaultTargetBranch;
+      targetEl.disabled = false;
+    }
+    const strategyEl = getMergeModalDomNode('pt-modal-merge-strategy');
+    if (strategyEl) {
+      strategyEl.value = 'auto';
+      strategyEl.disabled = false;
+    }
+    const noteEl = getMergeModalDomNode('pt-modal-merge-note');
+    if (noteEl) {
+      noteEl.value = '';
+      noteEl.disabled = false;
+    }
+
+    const hideNode = (id, ref) => {
+      const n = getMergeModalDomNode(id, ref);
+      if (n) n.hidden = true;
+    };
+    hideNode('pt-modal-remove-row', typeof elModalRemoveRow !== 'undefined' ? elModalRemoveRow : null);
+    hideNode('pt-modal-branch-row', typeof elModalBranchRow !== 'undefined' ? elModalBranchRow : null);
+    hideNode('pt-modal-force-row', typeof elModalForceRow !== 'undefined' ? elModalForceRow : null);
+    const errEl = getMergeModalDomNode(
+      'pt-modal-err',
+      typeof elModalErr !== 'undefined' ? elModalErr : null,
+    );
+    if (errEl) {
+      errEl.hidden = true;
+      errEl.textContent = '';
+    }
+
+    const confirmBtn = getMergeModalDomNode(
+      'pt-modal-confirm',
+      typeof elModalConfirm !== 'undefined' ? elModalConfirm : null,
+    );
+    const cancelBtn = getMergeModalDomNode(
+      'pt-modal-cancel',
+      typeof elModalCancel !== 'undefined' ? elModalCancel : null,
+    );
+    const closeBtn = getMergeModalDomNode(
+      'pt-modal-close',
+      typeof elModalClose !== 'undefined' ? elModalClose : null,
+    );
+    if (cancelBtn) cancelBtn.disabled = false;
+    if (closeBtn) closeBtn.disabled = false;
+
+    syncWorktreeMergeModalLocale();
+
+    const backdropEl = getMergeModalDomNode(
+      'pt-modal-backdrop',
+      typeof elModalBackdrop !== 'undefined' ? elModalBackdrop : null,
+    );
+    if (backdropEl) backdropEl.hidden = false;
+    if (targetEl && typeof targetEl.focus === 'function') {
+      targetEl.focus();
+    } else {
+      (confirmBtn && !confirmBtn.disabled ? confirmBtn : cancelBtn)?.focus?.();
+    }
+    return true;
+  }
+
+  function handleWorktreeMergeNothingToMerge(threadId, payload = null) {
+    const cleanTid = String(threadId || '').trim();
+    const nextGit =
+      payload && typeof payload.git === 'object' && payload.git ? payload.git : null;
+    if (cleanTid && nextGit) {
+      const patchGit = (item) => {
+        if (item && item.threadId === cleanTid) {
+          item.git = { ...(item.git || {}), ...nextGit };
+        }
+      };
+      if (typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)) {
+        cachedThreads.forEach(patchGit);
+      }
+      if (typeof lastSnap !== 'undefined' && lastSnap && Array.isArray(lastSnap.threads)) {
+        lastSnap.threads.forEach(patchGit);
+      }
+      if (typeof openThreadObj !== 'undefined' && openThreadObj?.threadId === cleanTid) {
+        patchGit(openThreadObj);
+        if (typeof renderThreadHeader === 'function') {
+          renderThreadHeader(openThreadObj);
+        }
+      }
+    }
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (typeof refreshBoard === 'function') {
+      refreshBoard(true);
+    }
+  }
+
+  async function submitWorktreeMergeRequestModal(ctx) {
+    const t = typeof L === 'function' ? L() : {};
+    if (
+      typeof supportsThreadWorktreeMergeRequest !== 'function' ||
+      !supportsThreadWorktreeMergeRequest()
+    ) {
+      throw new Error(t.mergeWtUnsupportedErr);
+    }
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const th = ctx?.thread;
+    if (!th || !th.threadId) {
+      throw new Error(t.mergeWtErrToast);
+    }
+    const targetEl = getMergeModalDomNode('pt-modal-merge-target');
+    const rawBranch =
+      targetEl && typeof targetEl.value === 'string'
+        ? targetEl.value
+        : ctx.targetBranchDraft || '';
+    const check = validateMergeTargetBranchClient(rawBranch, ctx.sourceBranch || '');
+    if (!check.ok) {
+      throw new Error(check.error || t.mergeWtErrInvalidBranch);
+    }
+    const strategyEl = getMergeModalDomNode('pt-modal-merge-strategy');
+    const rawStrategy = String(
+      (strategyEl && strategyEl.value) || ctx.strategyDraft || 'auto',
+    ).trim();
+    const mergeStrategy =
+      rawStrategy === 'merge' || rawStrategy === 'cherry-pick' ? rawStrategy : 'auto';
+    const noteEl = getMergeModalDomNode('pt-modal-merge-note');
+    const note = String(
+      (noteEl && typeof noteEl.value === 'string' ? noteEl.value : ctx.noteDraft) || '',
+    )
+      .trim()
+      .slice(0, 300);
+
+    setWorktreeMergeModalInputsDisabled(true);
+    if (typeof syncHostConversationScope === 'function') {
+      await syncHostConversationScope();
+    }
+    if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || activeModalCtx !== ctx) {
+      if (activeModalCtx === ctx && typeof closePtModal === 'function') closePtModal(true);
+      return null;
+    }
+
+    const res = await postApi(
+      '/api/thread_merge_request',
+      '',
+      buildScopePayload(
+        {
+          threadId: th.threadId,
+          targetBranch: check.branch,
+          mergeStrategy,
+          note,
+          locale: typeof curLocale !== 'undefined' ? curLocale : 'en',
+        },
+        { stripUnmatchedHostConv: true },
+      ),
+      { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+    );
+
+    const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    if (reqEpoch !== curEpoch || activeModalCtx !== ctx) {
+      if (activeModalCtx === ctx && typeof closePtModal === 'function') closePtModal(true);
+      return null;
+    }
+
+    if (!res || res.action !== 'thread_worktree_merge_request') {
+      const badActionErr = new Error(res?.error || L().mergeWtErrToast);
+      if (res && typeof res === 'object') {
+        badActionErr.data = res;
+        if (res.errorCode) badActionErr.errorCode = String(res.errorCode);
+      }
+      throw badActionErr;
+    }
+
+    if (!res.ok) {
+      const failErr = new Error(res.error || L().mergeWtErrToast);
+      failErr.data = res;
+      if (res.errorCode) failErr.errorCode = String(res.errorCode);
+      throw failErr;
+    }
+
+    if (activeModalCtx === ctx && typeof closePtModal === 'function') {
+      closePtModal(true);
+    }
+    const dispId =
+      res.displayId ||
+      ctx.displayId ||
+      (typeof resolveThreadDisplayId === 'function' ? resolveThreadDisplayId(th) : th.threadId);
+    if (typeof flashToast === 'function') {
+      flashToast(
+        L().mergeWtSuccessToast(dispId, res.targetBranch || check.branch),
+        'ok',
+        3600,
+      );
+    }
+    if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (typeof refreshBoard === 'function') {
+      refreshBoard(true);
+    }
+    return res;
   }
 
   // ---------- Coordinator Tasks UI Helpers & Modals ----------
@@ -13615,6 +14682,13 @@
     );
   }
 
+  function supportsThreadWorktreeMergeRequest() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('thread_worktree_merge_request')
+    );
+  }
+
   function isCodexThread(th) {
     return Boolean(
       th &&
@@ -16334,6 +17408,15 @@
     actions.push(
       `<button type="button" class="row-act" data-action="sync-th" data-id="${esc(th.threadId)}" title="${esc(t.syncTip)}">${esc(t.syncCoord)}</button>`,
     );
+    const mergeBtnState =
+      typeof getThreadMergeButtonState === 'function'
+        ? getThreadMergeButtonState(th, typeof lastSnap !== 'undefined' ? lastSnap : null)
+        : { visible: false, disabled: true, isDirty: false, title: '' };
+    if (mergeBtnState.visible) {
+      actions.push(
+        `<button type="button" class="row-act act-merge${mergeBtnState.isDirty ? ' is-dirty' : ''}" data-action="merge-wt" data-id="${esc(th.threadId)}" title="${esc(mergeBtnState.title || t.mergeWtTip || '')}"${mergeBtnState.disabled ? ' disabled' : ''}>${esc(t.btnMergeWt)}</button>`,
+      );
+    }
     if (th.worktreePath) {
       actions.push(
         `<button type="button" class="row-act" data-action="copy-wt" data-wt="${esc(th.worktreePath)}">${esc(t.actFolder)}</button>`,
@@ -18133,6 +19216,7 @@
       toggleHidden('btn-sync-coord', true);
       toggleHidden('btn-chat-coord', true);
       toggleHidden('btn-archive-cur', true);
+      toggleHidden('btn-merge-wt-cur', true);
       toggleHidden('btn-clean-wt-cur', true);
       toggleHidden('btn-popout-cur', true);
       toggleHidden('chat-status-dot', true);
@@ -19119,6 +20203,25 @@
               : null);
           if (th && th.worktreePath) {
             requestCleanWorktree(th, { triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'merge-wt') {
+          e.stopPropagation?.();
+          if (actionEl.disabled) return;
+          const tid = actionEl.dataset?.id;
+          const th =
+            (typeof cachedThreads !== 'undefined' ? cachedThreads : []).find(
+              (x) => x.threadId === tid,
+            ) ||
+            (typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.threads)
+              ? lastSnap.threads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
+              : null);
+          if (th && th.worktreePath && typeof openWorktreeMergeRequestModal === 'function') {
+            openWorktreeMergeRequestModal({ thread: th, triggerBtn: actionEl });
           }
           return;
         }
@@ -21204,6 +22307,10 @@
         ]),
         batchCap:
           typeof supportsBatchArchiveWorktrees === 'function' && supportsBatchArchiveWorktrees(),
+        mergeReqCap:
+          typeof supportsThreadWorktreeMergeRequest === 'function' &&
+          supportsThreadWorktreeMergeRequest(),
+        currentBranch: String(snap?.currentBranch || ''),
         wdCap: typeof serverCapabilities !== 'undefined' && serverCapabilities.has('watchdog_patrol'),
         wdSnoozeMin: Number(snap?.watchdog?.defaultSnoozeMin) || 30,
         decIds: [...decisionThreadIds].sort(),
@@ -21245,6 +22352,10 @@
           x.git?.dirtyCount || 0,
           Boolean(x.git?.merged),
           x.git?.mergeMethod || '',
+          x.git?.exists !== false,
+          x.git?.baseRef || x.baseRef || '',
+          x.runState || '',
+          Boolean(x.hasPendingBgTask),
           x.watchdog?.stalled ? 1 : 0,
           x.watchdog?.stalledDurationMs || 0,
           x.watchdog?.pendingDelivery ? 1 : 0,
@@ -24599,6 +25710,13 @@
     if (archBtn && (flag || restoreArchiveBtn)) {
       archBtn.hidden = flag;
     }
+    const mergeWtBtn =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-merge-wt-cur')
+        : null;
+    if (mergeWtBtn && flag) {
+      mergeWtBtn.hidden = true;
+    }
     if (flag) {
       if (
         typeof modelMenuOpen !== 'undefined' &&
@@ -24735,6 +25853,21 @@
 
     const archBtn = document.getElementById('btn-archive-cur');
     archBtn.hidden = Boolean(th.archived || isInternalDossierReadOnly);
+    const mergeWtCurBtn =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-merge-wt-cur')
+        : null;
+    if (mergeWtCurBtn) {
+      const mergeBtnState =
+        typeof getThreadMergeButtonState === 'function'
+          ? getThreadMergeButtonState(th, typeof lastSnap !== 'undefined' ? lastSnap : null)
+          : { visible: false, disabled: true, isDirty: false, title: '' };
+      mergeWtCurBtn.hidden = isInternalDossierReadOnly || !mergeBtnState.visible;
+      mergeWtCurBtn.disabled = Boolean(mergeBtnState.disabled);
+      mergeWtCurBtn.className = `row-act act-merge${mergeBtnState.isDirty ? ' is-dirty' : ''}`;
+      mergeWtCurBtn.textContent = t.btnMergeWt;
+      mergeWtCurBtn.title = mergeBtnState.title || t.mergeWtTip;
+    }
     const cleanWtCurBtn = document.getElementById('btn-clean-wt-cur');
     if (cleanWtCurBtn) {
       cleanWtCurBtn.hidden = isInternalDossierReadOnly || !(th.archived && th.worktreePath);
@@ -31905,6 +33038,10 @@
         decisions: data.decisions || [],
         watchdog: data.watchdog || null,
         batchArchiveCapable: supportsBatchArchiveWorktrees(),
+        mergeReqCapable:
+          typeof supportsThreadWorktreeMergeRequest === 'function' &&
+          supportsThreadWorktreeMergeRequest(),
+        currentBranch: String(data.currentBranch || ''),
         migrationTransitionCapable:
           typeof supportsMigrationTransitionNotice === 'function' &&
           supportsMigrationTransitionNotice(),
@@ -32343,6 +33480,23 @@
       },
     });
   });
+
+  const btnMergeWtCur = document.getElementById('btn-merge-wt-cur');
+  if (btnMergeWtCur) {
+    btnMergeWtCur.addEventListener('click', () => {
+      if (!openThreadObj || !openThreadObj.worktreePath) return;
+      if (typeof openWorktreeMergeRequestModal === 'function') {
+        openWorktreeMergeRequestModal({
+          thread: openThreadObj,
+          triggerBtn: btnMergeWtCur,
+        });
+      }
+    });
+  }
+
+  if (typeof bindWorktreeMergeModalEvents === 'function') {
+    bindWorktreeMergeModalEvents();
+  }
 
   if (elBtnExtDetailRefresh) {
     elBtnExtDetailRefresh.addEventListener('click', () => {
@@ -33018,6 +34172,20 @@
       }
       ctx.targetId = check.targetId;
     }
+    if (ctx.mode === 'worktree_merge_request') {
+      const targetEl = getMergeModalDomNode('pt-modal-merge-target');
+      const rawBranch =
+        targetEl && typeof targetEl.value === 'string'
+          ? targetEl.value
+          : ctx.targetBranchDraft || '';
+      const check = validateMergeTargetBranchClient(rawBranch, ctx.sourceBranch || '');
+      if (!check.ok) {
+        syncWorktreeMergeModalPreview({ showEmptyError: true });
+        targetEl?.focus?.();
+        return;
+      }
+      ctx.targetBranchDraft = check.branch;
+    }
     ctx.busy = true;
     ctx.submittingAction =
       ctx.mode === 'coord_task_archive' && ctx.canArchiveThreads ? 'archive_task_and_threads' : '';
@@ -33040,6 +34208,12 @@
     if (elModalRebindSelect) elModalRebindSelect.disabled = true;
     if (typeof elBtnRebindCreate !== 'undefined' && elBtnRebindCreate) {
       elBtnRebindCreate.disabled = true;
+    }
+    if (
+      ctx.mode === 'worktree_merge_request' &&
+      typeof setWorktreeMergeModalInputsDisabled === 'function'
+    ) {
+      setWorktreeMergeModalInputsDisabled(true);
     }
     syncModalConfirmButton();
 
@@ -33254,6 +34428,10 @@
       }
       if (ctx.mode === 'batch_archive_worktrees') {
         await submitBatchArchiveWorktrees(ctx);
+        return;
+      }
+      if (ctx.mode === 'worktree_merge_request') {
+        await submitWorktreeMergeRequestModal(ctx);
         return;
       }
       if (ctx.mode === 'external_codex_archive') {
@@ -33484,6 +34662,26 @@
           markStaleBackendMismatch(err.code || 'route_not_found');
         }
         flashToast(err?.message || L().batchArchiveErrToast, 'err', 4200);
+      }
+      if (ctx.mode === 'worktree_merge_request') {
+        const errPayload = err?.data && typeof err.data === 'object' ? err.data : null;
+        const errCode = String(err?.errorCode || errPayload?.errorCode || '').trim();
+        if (
+          reqEpoch === curEpoch &&
+          errCode === 'nothing_to_merge' &&
+          typeof handleWorktreeMergeNothingToMerge === 'function'
+        ) {
+          handleWorktreeMergeNothingToMerge(th?.threadId, errPayload);
+        }
+        if (modalStillActive) {
+          if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+            markStaleBackendMismatch(err.code || 'route_not_found');
+          }
+          if (typeof setWorktreeMergeModalInputsDisabled === 'function') {
+            setWorktreeMergeModalInputsDisabled(false);
+          }
+          flashToast(err?.message || L().mergeWtErrToast, 'err', 4200);
+        }
       }
       if (ctx.mode === 'external_codex_archive' && modalStillActive) {
         if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
