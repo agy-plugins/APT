@@ -17347,29 +17347,373 @@
     `;
   }
 
-  function focusOrPreviewDecisionThread(threadId) {
-    if (!threadId) return;
-    let targetCard = null;
-    if (!(typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed)) {
-      document.querySelectorAll('.o2-th[data-th-card]').forEach((node) => {
-        if (!targetCard && node.dataset.thCard === threadId) targetCard = node;
+  function findThreadByFocusRef(list, rawRef) {
+    const ref = String(rawRef || '').trim();
+    if (!ref || !Array.isArray(list) || !list.length) return null;
+    const candidates = list.filter(
+      (th) => th && typeof th === 'object' && th.purpose !== 'task_dossier_refresh',
+    );
+    if (!candidates.length) return null;
+
+    const exactHit = candidates.find((th) => String(th.threadId || '').trim() === ref);
+    if (exactHit) return exactHit;
+
+    const convHit = candidates.find((th) => String(th.conversationId || '').trim() === ref);
+    if (convHit) return convHit;
+
+    const refLower = ref.toLowerCase();
+    const seqMatch = refLower.match(/^thr-0*(\d+)$/);
+    const targetSeq = seqMatch ? Number(seqMatch[1]) : 0;
+
+    return (
+      candidates.find((th) => {
+        const rawLocal = String(th.localId || '').trim().toLowerCase();
+        if (rawLocal && rawLocal === refLower) return true;
+        const rawDisp = String(th.displayId || '').trim().toLowerCase();
+        if (rawDisp && rawDisp === refLower) return true;
+        if (typeof resolveThreadDisplayId === 'function') {
+          const disp = String(resolveThreadDisplayId(th) || '').trim().toLowerCase();
+          if (disp && disp === refLower) return true;
+        }
+        return targetSeq > 0 && Number(th.projectSeq) === targetSeq;
+      }) || null
+    );
+  }
+
+  function collectDecisionThreadPools(snap) {
+    const activePool = [];
+    const archivedPool = [];
+    const seenActive = new Set();
+    const seenArchived = new Set();
+    const pushItem = (th, bucket, seen) => {
+      if (!th || typeof th !== 'object' || th.purpose === 'task_dossier_refresh') return;
+      const tid = String(th.threadId || '').trim();
+      if (tid) {
+        if (seen.has(tid)) return;
+        seen.add(tid);
+      }
+      bucket.push(th);
+    };
+    const primaryList = Array.isArray(snap?.threads)
+      ? snap.threads
+      : typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)
+        ? cachedThreads
+        : [];
+    for (const th of primaryList) {
+      if (!th || typeof th !== 'object' || th.purpose === 'task_dossier_refresh') continue;
+      if (th.archived) pushItem(th, archivedPool, seenArchived);
+      else pushItem(th, activePool, seenActive);
+    }
+    const snapScope = String(snap?.scopeKey || '');
+    if (
+      typeof cachedArchivedThreads !== 'undefined' &&
+      Array.isArray(cachedArchivedThreads) &&
+      (!snapScope ||
+        typeof cachedArchivedScopeKey === 'undefined' ||
+        !cachedArchivedScopeKey ||
+        cachedArchivedScopeKey === snapScope)
+    ) {
+      for (const th of cachedArchivedThreads) {
+        pushItem(th, archivedPool, seenArchived);
+      }
+    }
+    if (typeof cachedTaskDetailByKey !== 'undefined' && cachedTaskDetailByKey) {
+      for (const entry of cachedTaskDetailByKey.values()) {
+        const list = entry?.task?.threads;
+        if (!Array.isArray(list)) continue;
+        for (const th of list) {
+          if (th && th.archived) pushItem(th, archivedPool, seenArchived);
+        }
+      }
+    }
+    return { activePool, archivedPool };
+  }
+
+  function findThreadCardNodeByRef(targetTid, rawRef) {
+    if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
+      return null;
+    }
+    const cleanTid = String(targetTid || '').trim();
+    const cleanRef = String(rawRef || '').trim();
+    const refLower = cleanRef.toLowerCase();
+    const cards = [...(document.querySelectorAll('.o2-th[data-th-card]') || [])];
+    if (!cards.length) return null;
+
+    if (cleanTid) {
+      const byTarget = cards.find(
+        (node) => (node.dataset?.thCard || node.getAttribute?.('data-th-card') || '') === cleanTid,
+      );
+      if (byTarget) return byTarget;
+    }
+    if (cleanRef && cleanRef !== cleanTid) {
+      const byRaw = cards.find(
+        (node) => (node.dataset?.thCard || node.getAttribute?.('data-th-card') || '') === cleanRef,
+      );
+      if (byRaw) return byRaw;
+    }
+    if (refLower) {
+      const byBadge = cards.find((node) => {
+        const tidEl = node.querySelector?.('.o2-tid');
+        if (!tidEl) return false;
+        const attrTid = (tidEl.dataset?.threadId || tidEl.getAttribute?.('data-thread-id') || '').trim();
+        if (cleanRef && attrTid === cleanRef) return true;
+        const textTid = String(tidEl.textContent || '').trim().toLowerCase();
+        return Boolean(textTid && textTid === refLower);
       });
+      if (byBadge) return byBadge;
     }
-    if (targetCard) {
-      threadOpenState.set(threadId, true);
-      targetCard.classList.add('open');
-      const foldBtn = targetCard.querySelector('.o2-fold-btn');
-      if (foldBtn) foldBtn.setAttribute('aria-expanded', 'true');
-      targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      targetCard.classList.remove('dec-highlight');
-      void targetCard.offsetWidth;
-      targetCard.classList.add('dec-highlight');
-      setTimeout(() => {
-        targetCard.classList.remove('dec-highlight');
-      }, 1900);
-      return;
+    return null;
+  }
+
+  function expandThreadDomHierarchy(targetCard, targetTid) {
+    if (!targetCard) return;
+    const secEl =
+      targetCard.closest?.('#o2-threads-section') ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('o2-threads-section')
+        : null);
+    if (secEl) {
+      secEl.classList?.remove?.('collapsed');
+      const secToggleBtn =
+        secEl.querySelector?.('#btn-threads-toggle') ||
+        (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('btn-threads-toggle')
+          : null);
+      secToggleBtn?.setAttribute?.('aria-expanded', 'true');
+      const listEl =
+        secEl.querySelector?.('#o2-threads-list') ||
+        (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('o2-threads-list')
+          : null);
+      if (listEl) {
+        if ('hidden' in listEl) listEl.hidden = false;
+        listEl.removeAttribute?.('hidden');
+      }
     }
-    openThreadDrawer(threadId);
+
+    const taskCardEl = targetCard.closest?.('.pt-ctask-card');
+    if (taskCardEl) {
+      const tkKey = String(
+        taskCardEl.dataset?.taskKey || taskCardEl.getAttribute?.('data-task-key') || '',
+      ).trim();
+      if (tkKey && typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(tkKey)) {
+        collapsedTaskIds.delete(tkKey);
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      }
+      taskCardEl.classList?.remove?.('collapsed');
+      const taskHdr = taskCardEl.querySelector?.('.pt-ctask-hdr');
+      taskHdr?.setAttribute?.('aria-expanded', 'true');
+      const taskBody = taskCardEl.querySelector?.('.pt-ctask-body');
+      if (taskBody) {
+        if ('hidden' in taskBody) taskBody.hidden = false;
+        taskBody.removeAttribute?.('hidden');
+      }
+    }
+
+    const ungroupedEl =
+      targetCard.closest?.('.pt-ctask-ungrouped') ||
+      targetCard.closest?.('#coord-tasks-ungrouped');
+    if (ungroupedEl) {
+      if (typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed) {
+        ungroupedTasksCollapsed = false;
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      }
+      ungroupedEl.classList?.remove?.('collapsed');
+      const ungroupedToggle = ungroupedEl.querySelector?.('.pt-ctask-ungrouped-toggle');
+      ungroupedToggle?.setAttribute?.('aria-expanded', 'true');
+      const ungroupedList = ungroupedEl.querySelector?.('.pt-ctask-ungrouped-list');
+      if (ungroupedList) {
+        if ('hidden' in ungroupedList) ungroupedList.hidden = false;
+        ungroupedList.removeAttribute?.('hidden');
+      }
+    }
+
+    if (typeof threadOpenState !== 'undefined' && targetTid) {
+      threadOpenState.set(targetTid, true);
+    }
+    targetCard.classList?.add?.('open');
+    const foldBtn = targetCard.querySelector?.('.o2-fold-btn');
+    foldBtn?.setAttribute?.('aria-expanded', 'true');
+  }
+
+  function applyThreadLocateHighlight(targetCard) {
+    if (!targetCard) return;
+    if (typeof targetCard.scrollIntoView === 'function') {
+      try {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch {
+        targetCard.scrollIntoView();
+      }
+    }
+    if (focusOrPreviewDecisionThread._highlightTimer) {
+      clearTimeout(focusOrPreviewDecisionThread._highlightTimer);
+      focusOrPreviewDecisionThread._highlightTimer = null;
+    }
+    if (
+      focusOrPreviewDecisionThread._highlightedNode &&
+      focusOrPreviewDecisionThread._highlightedNode !== targetCard
+    ) {
+      focusOrPreviewDecisionThread._highlightedNode.classList?.remove?.('dec-highlight');
+    }
+    targetCard.classList?.remove?.('dec-highlight');
+    void targetCard.offsetWidth;
+    targetCard.classList?.add?.('dec-highlight');
+    focusOrPreviewDecisionThread._highlightedNode = targetCard;
+    const timer = setTimeout(() => {
+      targetCard.classList?.remove?.('dec-highlight');
+      if (focusOrPreviewDecisionThread._highlightedNode === targetCard) {
+        focusOrPreviewDecisionThread._highlightedNode = null;
+      }
+      focusOrPreviewDecisionThread._highlightTimer = null;
+    }, 1900);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    focusOrPreviewDecisionThread._highlightTimer = timer;
+  }
+
+  function focusOrPreviewDecisionThread(threadId) {
+    const ref = String(threadId || '').trim();
+    if (!ref) return false;
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    const { activePool, archivedPool } = collectDecisionThreadPools(snap);
+    const activeThread = findThreadByFocusRef(activePool, ref);
+    const archivedThread = !activeThread ? findThreadByFocusRef(archivedPool, ref) : null;
+    const fallbackDomCard =
+      !activeThread && !archivedThread ? findThreadCardNodeByRef(ref, ref) : null;
+
+    if (activeThread || fallbackDomCard) {
+      const targetTid = String(
+        activeThread?.threadId ||
+          fallbackDomCard?.dataset?.thCard ||
+          fallbackDomCard?.getAttribute?.('data-th-card') ||
+          ref,
+      ).trim();
+
+      if (
+        typeof currentTab !== 'undefined' &&
+        currentTab !== 'threads' &&
+        typeof switchBoardTab === 'function'
+      ) {
+        switchBoardTab('threads');
+      }
+
+      let stateChanged = false;
+      if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) {
+        threadsSectionCollapsed = false;
+        if (typeof writeThreadsSectionCollapsedPref === 'function') {
+          writeThreadsSectionCollapsedPref(false);
+        }
+        stateChanged = true;
+      }
+
+      const coordTasksCap =
+        typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+      const activeTasks =
+        coordTasksCap && typeof getActiveSnapTasks === 'function'
+          ? getActiveSnapTasks(snap)
+          : [];
+      const activeGroupMode =
+        coordTasksCap && activeTasks.length > 0 && typeof resolveBoardGroupMode === 'function'
+          ? resolveBoardGroupMode(snap)
+          : 'flat';
+
+      if (activeGroupMode === 'grouped' && activeThread) {
+        const activeTaskKeySet = new Set(activeTasks.map((tk) => tk?.taskKey).filter(Boolean));
+        const tidKey = String(activeThread.taskId || '').trim();
+        if (tidKey && activeTaskKeySet.has(tidKey)) {
+          if (typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(tidKey)) {
+            collapsedTaskIds.delete(tidKey);
+            stateChanged = true;
+          }
+        } else if (typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed) {
+          ungroupedTasksCollapsed = false;
+          stateChanged = true;
+        }
+      }
+
+      if (typeof threadOpenState !== 'undefined' && targetTid) {
+        const wasCardOpen = activeThread
+          ? typeof isThreadCardOpen === 'function'
+            ? Boolean(isThreadCardOpen(activeThread))
+            : threadOpenState.has(targetTid)
+              ? Boolean(threadOpenState.get(targetTid))
+              : activeThread.bucket === 'working' || activeThread.bucket === 'waiting'
+          : Boolean(threadOpenState.get(targetTid));
+        if (!wasCardOpen || threadOpenState.get(targetTid) !== true) {
+          threadOpenState.set(targetTid, true);
+          if (!wasCardOpen) stateChanged = true;
+        }
+      }
+
+      const needsBoardRender = Boolean(
+        snap &&
+          typeof renderBoard === 'function' &&
+          (stateChanged ||
+            (typeof threadsCardsDirty !== 'undefined' && threadsCardsDirty) ||
+            (typeof threadsCardsRenderedExpanded !== 'undefined' && !threadsCardsRenderedExpanded) ||
+            !findThreadCardNodeByRef(targetTid, ref)),
+      );
+      if (needsBoardRender) {
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') {
+          lastThreadsCardsRenderKey = '';
+        }
+        renderBoard(snap);
+        const liveCardsEl =
+          typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('threads-cards')
+            : null;
+        if (typeof refreshRelativeTimeElements === 'function') {
+          refreshRelativeTimeElements(liveCardsEl || null);
+        }
+        if (typeof refreshLiveThreadDurations === 'function') {
+          refreshLiveThreadDurations();
+        }
+      }
+
+      const targetCard = findThreadCardNodeByRef(targetTid, ref);
+      if (targetCard) {
+        expandThreadDomHierarchy(targetCard, targetTid);
+        if (!needsBoardRender && typeof syncThreadsBulkFoldButton === 'function') {
+          const cardsRoot =
+            typeof document !== 'undefined' && typeof document.getElementById === 'function'
+              ? document.getElementById('threads-cards')
+              : null;
+          syncThreadsBulkFoldButton(cardsRoot, snap);
+        }
+        if (!needsBoardRender && typeof syncLiveDurationTimer === 'function') {
+          syncLiveDurationTimer(snap);
+        }
+        applyThreadLocateHighlight(targetCard);
+        return true;
+      }
+    }
+
+    const resolvedPreviewId = String(
+      archivedThread?.threadId || activeThread?.threadId || ref,
+    ).trim();
+    if (typeof openThreadDrawer === 'function' && resolvedPreviewId) {
+      openThreadDrawer(resolvedPreviewId);
+      return true;
+    }
+    if (archivedThread && typeof switchBoardTab === 'function') {
+      if (
+        typeof archivedSubtab !== 'undefined' &&
+        archivedSubtab !== 'threads' &&
+        typeof setArchivedSubtab === 'function'
+      ) {
+        setArchivedSubtab('threads');
+      }
+      if (typeof archivedThreadsCollapsed !== 'undefined' && archivedThreadsCollapsed) {
+        if (typeof setArchivedThreadsCollapsed === 'function') setArchivedThreadsCollapsed(false);
+        else archivedThreadsCollapsed = false;
+      }
+      switchBoardTab('archived');
+      return true;
+    }
+    if (typeof flashToast === 'function' && typeof L === 'function') {
+      const t = L();
+      flashToast(t?.threadLoadErrFallback || t?.syncNone || resolvedPreviewId, 'warn', 2400);
+    }
+    return false;
   }
 
   async function handleDecisionActionTrigger(dec, opt, triggerBtn) {
@@ -17675,7 +18019,8 @@
       elDecisionsPanel.querySelectorAll('button[data-dec-thread]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          focusOrPreviewDecisionThread(btn.dataset.decThread);
+          const targetRef = btn.dataset?.decThread || btn.getAttribute?.('data-dec-thread') || '';
+          focusOrPreviewDecisionThread(targetRef);
         });
       });
 
