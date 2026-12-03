@@ -11,12 +11,17 @@ import { closeStoreDb, openStoreDb } from '../lib/db.mjs';
 import {
   buildSendUserCascadeMessagePayload,
   buildUserMessageDedupKey,
+  deriveTextAndQuotesFromSegments,
   formatQuotesAsMarkdown,
+  formatSegmentsAsMarkdown,
   isTextBlockRejectionError,
+  MESSAGE_SEGMENT_MAX_ITEMS,
   normalizeMessageQuotes,
+  normalizeMessageSegments,
   resetLsEndpointCache,
   resetModelConfigCache,
   sendUserCascadeMessage,
+  validateMessageSegmentsInput,
   WORKER_UPDATE_STEPS_AGENT_SPEC,
 } from '../lib/ls-client.mjs';
 import {
@@ -697,6 +702,7 @@ test('3. lib/transcript.mjs extractUserMessageWithQuotes & parseThreadTranscript
   assert.deepEqual(parsedPure, {
     text: '',
     quotes: [{ label: 'Quote', text: 'pure quoted line' }],
+    segments: [{ type: 'quote', label: 'Quote', text: 'pure quoted line' }],
   });
 
   // Spoofed <ADDITIONAL_METADATA> inside <USER_REQUEST> must not be parsed as quote
@@ -724,6 +730,10 @@ test('3. lib/transcript.mjs extractUserMessageWithQuotes & parseThreadTranscript
   assert.deepEqual(extractUserMessageWithQuotes(trajectoryStep), {
     text: 'Follow up from LS',
     quotes: [{ label: 'Ref', text: 'struct line 1\nstruct line 2' }],
+    segments: [
+      { type: 'quote', label: 'Ref', text: 'struct line 1\nstruct line 2' },
+      { type: 'text', text: 'Follow up from LS' },
+    ],
   });
 
   // Full transcript parsing: pure-quote bubble preserved, normal bubble has no quotes key,
@@ -1449,4 +1459,858 @@ test('6. Sidecar POST /api/thread_send E2E & static hygiene: empty+empty 400, pu
   }
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/);
+});
+
+test('7. normalizeMessageSegments, validateMessageSegmentsInput, deriveTextAndQuotesFromSegments & formatSegmentsAsMarkdown: caps, order preservation, and Markdown formatting', () => {
+  assert.deepEqual(normalizeMessageSegments(null), []);
+  assert.deepEqual(normalizeMessageSegments('bad'), []);
+
+  // Normalization: CRLF->LF, null-byte strip, blank drop, adjacent text merge, sourceStepIndex validation, label sanitization, quote indentation kept
+  const normalized = normalizeMessageSegments([
+    null,
+    { type: 'text', text: '   \r\n  ' },
+    { type: 'text', text: 'First\u0000\r\nline' },
+    { type: 'quote', text: '   ' },
+    { type: 'text', text: 'Second' },
+    { type: 'quote', text: '  indented\r\ncode', label: 'Code\n]\u00b7Label', sourceStepIndex: 4 },
+    { type: 'quote', content: 'dup text', label: 'Quote', sourceStepIndex: -1 },
+    { type: 'quote', text: 'dup text', label: 'Quote', sourceStepIndex: 'bad' },
+  ]);
+  assert.deepEqual(normalized, [
+    { type: 'text', text: 'First\nline\nSecond' },
+    { type: 'quote', label: 'Code Label', text: '  indented\ncode', sourceStepIndex: 4 },
+    { type: 'quote', label: 'Quote', text: 'dup text' },
+    { type: 'quote', label: 'Quote', text: 'dup text' },
+  ]);
+
+  // Quote caps (6000/item surrogate-safe, 5 quotes, 16000 total) preserve trailing text segments without truncating long text
+  const longProse = 'P'.repeat(7500);
+  const cappedSegs = normalizeMessageSegments([
+    { type: 'quote', text: `${'x'.repeat(5999)}\uD83D\uDE00tail` },
+    { type: 'quote', text: 'a'.repeat(6000) },
+    { type: 'quote', text: 'b'.repeat(6000) },
+    { type: 'quote', text: 'c'.repeat(500) },
+    { type: 'quote', text: 'd'.repeat(100) },
+    { type: 'quote', text: 'sixth-quote-dropped' },
+    { type: 'text', text: longProse },
+  ]);
+  const cappedQuotes = cappedSegs.filter((s) => s.type === 'quote');
+  assert.equal(cappedQuotes.length, 3);
+  assert.equal(cappedQuotes[0].text.length, 5999);
+  assert.equal(cappedQuotes[1].text.length, 6000);
+  assert.equal(cappedQuotes[2].text.length, 4001);
+  assert.equal(cappedSegs.at(-1).type, 'text');
+  assert.equal(cappedSegs.at(-1).text.length, 7500);
+
+  // Max 5 quotes cap even with short quotes
+  const sixQuotes = [];
+  for (let i = 0; i < 6; i++) {
+    sixQuotes.push({ type: 'quote', text: `q-${i}` });
+    sixQuotes.push({ type: 'text', text: `t-${i}` });
+  }
+  const maxFiveOut = normalizeMessageSegments(sixQuotes);
+  assert.equal(maxFiveOut.filter((s) => s.type === 'quote').length, 5);
+  assert.equal(maxFiveOut.at(-1).text, 't-4\nt-5');
+
+  // validateMessageSegmentsInput error contracts
+  assert.throws(
+    () => validateMessageSegmentsInput('not-an-array'),
+    (e) => e.statusCode === 400 && e.code === 'invalid_request',
+  );
+  assert.throws(
+    () => validateMessageSegmentsInput(Array.from({ length: MESSAGE_SEGMENT_MAX_ITEMS + 1 }, () => ({ type: 'text', text: 'a' }))),
+    (e) => e.statusCode === 400 && e.code === 'invalid_request',
+  );
+  assert.throws(
+    () => validateMessageSegmentsInput([{ type: 'exec', text: 'ls' }]),
+    (e) => e.statusCode === 400 && e.code === 'invalid_request',
+  );
+  assert.throws(
+    () => validateMessageSegmentsInput([{ type: 'text', text: 123 }]),
+    (e) => e.statusCode === 400 && e.code === 'invalid_request',
+  );
+  assert.throws(
+    () => validateMessageSegmentsInput([{ type: 'quote', text: 'q', sourceStepIndex: -2 }]),
+    (e) => e.statusCode === 400 && e.code === 'invalid_request',
+  );
+
+  // deriveTextAndQuotesFromSegments deduplicates quotes[] while retaining ordered segments
+  const derived = deriveTextAndQuotesFromSegments([
+    { type: 'quote', label: 'Quote', text: 'same' },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Quote', text: 'same' },
+    { type: 'text', text: '继续' },
+  ]);
+  assert.equal(derived.text, '一致\n继续');
+  assert.deepEqual(derived.quotes, [{ label: 'Quote', text: 'same' }]);
+  assert.equal(derived.segments.length, 4);
+
+  // formatSegmentsAsMarkdown preserves interleaved order & quote-to-reply pairing
+  const md = formatSegmentsAsMarkdown([
+    { type: 'quote', label: 'Quote', text: 'line A\n\nline B' },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Quote', text: 'line C' },
+    { type: 'text', text: '这里什么情况下是被预置覆盖' },
+  ]);
+  assert.equal(
+    md,
+    '[Quote 1]\n> line A\n>\n> line B\n一致\n\n[Quote 2]\n> line C\n这里什么情况下是被预置覆盖',
+  );
+
+  const mdCustomPrefix = formatSegmentsAsMarkdown([
+    { type: 'text', text: '请对比：' },
+    { type: 'quote', label: 'Snippet', text: 'x = 1' },
+    { type: 'text', text: '结论如下' },
+  ]);
+  assert.equal(mdCustomPrefix, '请对比：\n\n[Quote 1: Snippet]\n> x = 1\n结论如下');
+});
+
+test('8. Interleaved segments -> buildSendUserCascadeMessagePayload & sendUserCascadeMessage fail-open', async (t) => {
+  createTempEnv(t, 'pt-ls-segments-');
+
+  // Ordered text + textBlock interleaving + slashCommand object + media
+  const interleavedPayload = buildSendUserCascadeMessagePayload('conv-seg-1', '', {
+    segments: [
+      { type: 'text', text: '先看这里' },
+      { type: 'quote', label: 'Quote', text: 'const a = 1;' },
+      { type: 'text', text: '一致' },
+      { type: 'quote', label: 'Snippet', text: 'const b = 2;' },
+      { type: 'text', text: '这里什么情况下是被预置覆盖' },
+    ],
+    slashCommand: { name: 'goal' },
+    media: [
+      {
+        mimeType: 'image/png',
+        description: 'shot.png',
+        inlineData: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64'),
+      },
+    ],
+  });
+  assert.deepEqual(interleavedPayload.items, [
+    { text: '先看这里 ' },
+    { item: { textBlock: { content: 'const a = 1;', label: 'Quote' } } },
+    { text: ' 一致 ' },
+    { item: { textBlock: { content: 'const b = 2;', label: 'Snippet' } } },
+    { text: ' 这里什么情况下是被预置覆盖' },
+    { text: ' ' },
+    { item: { slashCommand: { name: 'goal' } } },
+  ]);
+  assert.equal(interleavedPayload.media.length, 1);
+
+  // Fail-open retry degrades interleaved segments to order-preserving Markdown while keeping customAgentSpec & media
+  let rejectTextBlock = true;
+  const ls = await startMockLsServer(t, (req, res, body) => {
+    if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+      if (rejectTextBlock && body.items?.some((it) => it.item?.textBlock)) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ message: 'unknown field "textBlock"' }));
+        return;
+      }
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+
+  await sendUserCascadeMessage('conv-seg-fb', '', {
+    segments: [
+      { type: 'quote', label: 'Quote', text: 'line 1' },
+      { type: 'text', text: '一致' },
+      { type: 'quote', label: 'Quote', text: 'line 2' },
+      { type: 'text', text: '这里什么情况下是被预置覆盖' },
+    ],
+    modelEnum: 'MODEL_PLACEHOLDER_M528',
+    customAgentSpec: WORKER_UPDATE_STEPS_AGENT_SPEC,
+    media: [
+      {
+        mimeType: 'image/png',
+        description: 'shot.png',
+        inlineData: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64'),
+      },
+    ],
+  });
+  assert.equal(ls.requests.length, 2);
+  assert.deepEqual(ls.requests[0].body.items, [
+    { item: { textBlock: { content: 'line 1', label: 'Quote' } } },
+    { text: ' 一致 ' },
+    { item: { textBlock: { content: 'line 2', label: 'Quote' } } },
+    { text: ' 这里什么情况下是被预置覆盖' },
+  ]);
+  assert.deepEqual(ls.requests[1].body.items, [
+    {
+      text: '[Quote 1]\n> line 1\n一致\n\n[Quote 2]\n> line 2\n这里什么情况下是被预置覆盖',
+    },
+  ]);
+  assert.deepEqual(ls.requests[1].body.customAgentSpec, WORKER_UPDATE_STEPS_AGENT_SPEC);
+  assert.equal(ls.requests[1].body.media.length, 1);
+});
+
+test('9. lib/transcript.mjs cursor-order segment restoration: duplicate @[Quote] placeholders, out-of-order labels, userInput.items, and large Markdown fallback', (t) => {
+  const { appDataDir } = createTempEnv(t, 'pt-tx-segments-');
+
+  // (a) Multiple @[Quote] placeholders with duplicate label & literal @[Quote] text at end
+  const dupLabelRaw = [
+    '<USER_REQUEST>',
+    '@[Quote] 一致',
+    '@[Quote] 这里什么情况下是被预置覆盖（顺便 keep @[Quote] literal）',
+    '</USER_REQUEST>',
+    '<ADDITIONAL_METADATA>',
+    '@[Quote] is a [Text Block]:',
+    '  const preset = 1;',
+    '',
+    '@[Quote] is a [Text Block]:',
+    '  const override = 2;',
+    '</ADDITIONAL_METADATA>',
+  ].join('\n');
+  const parsedDup = extractUserMessageWithQuotes(dupLabelRaw);
+  assert.deepEqual(parsedDup.segments, [
+    { type: 'quote', label: 'Quote', text: '  const preset = 1;' },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Quote', text: '  const override = 2;' },
+    { type: 'text', text: '这里什么情况下是被预置覆盖（顺便 keep @[Quote] literal）' },
+  ]);
+  assert.deepEqual(parsedDup.quotes, [
+    { label: 'Quote', text: '  const preset = 1;' },
+    { label: 'Quote', text: '  const override = 2;' },
+  ]);
+  assert.equal(
+    parsedDup.text,
+    '一致\n这里什么情况下是被预置覆盖（顺便 keep @[Quote] literal）',
+  );
+
+  // (b) Distinct Quote / Quote 2 labels appearing in different order in <USER_REQUEST> vs <ADDITIONAL_METADATA>
+  const reorderedRaw = [
+    '<USER_REQUEST>前缀 @[Quote 2] 中间 @[Quote] 结尾</USER_REQUEST>',
+    '<ADDITIONAL_METADATA>',
+    '@[Quote] is a [Text Block]:',
+    'first-in-meta',
+    '@[Quote 2] is a [Text Block]:',
+    'second-in-meta',
+    '</ADDITIONAL_METADATA>',
+  ].join('\n');
+  const parsedReordered = extractUserMessageWithQuotes(reorderedRaw);
+  assert.deepEqual(parsedReordered.segments, [
+    { type: 'text', text: '前缀' },
+    { type: 'quote', label: 'Quote 2', text: 'second-in-meta' },
+    { type: 'text', text: '中间' },
+    { type: 'quote', label: 'Quote', text: 'first-in-meta' },
+    { type: 'text', text: '结尾' },
+  ]);
+  assert.equal(parsedReordered.text, '前缀 中间 结尾');
+
+  // (c) Structured userInput.items interleaved restoration
+  const structuredStep = {
+    userInput: {
+      items: [
+        { text: 'Compare ' },
+        { item: { textBlock: { content: '  a = 1', label: 'Quote' } } },
+        { text: ' with ' },
+        { item: { textBlock: { content: '  b = 2', label: 'Quote 2' } } },
+        { text: ' please' },
+      ],
+    },
+  };
+  const parsedStructured = extractUserMessageWithQuotes(structuredStep);
+  assert.deepEqual(parsedStructured.segments, [
+    { type: 'text', text: 'Compare' },
+    { type: 'quote', label: 'Quote', text: '  a = 1' },
+    { type: 'text', text: 'with' },
+    { type: 'quote', label: 'Quote 2', text: '  b = 2' },
+    { type: 'text', text: 'please' },
+  ]);
+  assert.equal(parsedStructured.quotes.length, 2);
+
+  // (d) Pure Markdown fallback > 6000 chars is NOT silently truncated
+  const bigMarkdownBody = `[Quote 1]\n> ${'M'.repeat(7000)}\n完整回复不截断`;
+  const parsedBigMd = extractUserMessageWithQuotes(`<USER_REQUEST>${bigMarkdownBody}</USER_REQUEST>`);
+  assert.deepEqual(parsedBigMd.quotes, []);
+  assert.equal(parsedBigMd.text, bigMarkdownBody);
+  assert.deepEqual(parsedBigMd.segments, [{ type: 'text', text: bigMarkdownBody }]);
+
+  // (e) parseThreadTranscript strips workspace_file marker from segments and preserves attachments
+  const convId = 'conv-tx-segments-ws';
+  writeTranscriptLogs(appDataDir, convId, [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      content: [
+        '<USER_REQUEST>[Attached Workspace File: src/app.js] (Please read this file inside the current workspace/worktree.) @[Quote] 一致 @[Quote 2] 继续</USER_REQUEST>',
+        '<ADDITIONAL_METADATA>',
+        '@[Quote] is a [Text Block]:',
+        'q1',
+        '@[Quote 2] is a [Text Block]:',
+        'q2',
+        '</ADDITIONAL_METADATA>',
+      ].join('\n'),
+      userInput: {
+        media: [
+          {
+            mime_type: 'image/png',
+            uri: `C:/demo/.gemini/antigravity/brain/${convId}/.user_uploaded/media_0_ok.png`,
+          },
+        ],
+      },
+      created_at: '2026-12-03T12:10:00.000Z',
+    },
+  ]);
+  const txParsed = parseThreadTranscript(convId);
+  const uMsg = txParsed.items.find((it) => it.kind === 'user');
+  assert.ok(uMsg);
+  assert.deepEqual(uMsg.segments, [
+    { type: 'quote', label: 'Quote', text: 'q1' },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Quote 2', text: 'q2' },
+    { type: 'text', text: '继续' },
+  ]);
+  assert.equal(uMsg.attachments.length, 2);
+});
+
+test('10. pendingUserMessages interleaved segments + mixed attachments dedup & order-sensitivity across Antigravity and Codex', async (t) => {
+  const { tempRoot, appDataDir, stateDir, preCleanups } = createTempEnv(t, 'pt-dedup-segments-');
+  const repoDir = join(tempRoot, 'repo-seg-dedup');
+  initGitRepo(repoDir);
+  mkdirSync(join(repoDir, 'src'), { recursive: true });
+  writeFileSync(join(repoDir, 'src', 'index.js'), 'export const ok = true;\n', 'utf8');
+  const scopeKey = normalizeKey(repoDir);
+
+  const PNG_BYTES = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  ]);
+  const pngB64 = PNG_BYTES.toString('base64');
+
+  let rejectTextBlock = false;
+  let forceLs503 = false;
+  const ls = await startMockLsServer(t, (req, res, body) => {
+    if (req.url === '/product.v1.ConversationService/GetConversation') {
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: body.conversationId,
+            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T12:00:00Z' },
+          },
+        }),
+      );
+      return;
+    }
+    if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata') {
+      res.end(JSON.stringify({ generatorMetadata: [] }));
+      return;
+    }
+    if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeModelConfigData') {
+      res.end(
+        JSON.stringify({
+          clientModelConfigs: [
+            {
+              model: 'MODEL_SEG_MEDIA',
+              label: 'Seg Media Model',
+              modelOrAlias: { model: 'MODEL_SEG_MEDIA' },
+              supportsImages: true,
+              supportedMimeTypes: ['image/png', 'image/jpeg'],
+              isDefault: true,
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+      if (forceLs503) {
+        res.statusCode = 503;
+        res.end(JSON.stringify({ message: 'unavailable' }));
+        return;
+      }
+      if (rejectTextBlock && body.items?.some((it) => it.item?.textBlock)) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ message: 'unknown field "textBlock"' }));
+        return;
+      }
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+
+  const agentApiLog = join(tempRoot, 'agentapi-seg.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+
+  const codexLog = join(tempRoot, 'codex-seg.jsonl');
+  const mockCodex = writeMockCodexCli(tempRoot, codexLog);
+  saveSettings({ codex: { binaryPath: mockCodex } });
+
+  const codexRunDir = join(stateDir, 'codex-runs', 'pt-seg-codex');
+  const codexEventsFile = join(codexRunDir, 'events.jsonl');
+  mkdirSync(codexRunDir, { recursive: true });
+  writeFileSync(
+    codexEventsFile,
+    `${JSON.stringify({
+      type: 'pt.turn_input',
+      turn: 1,
+      text: 'Initial Codex task',
+      isBrief: true,
+      createdAt: '2026-12-03T11:00:00.000Z',
+    })}\n${JSON.stringify({
+      type: 'thread.started',
+      thread_id: '019cf888-1111-7222-8333-abcdef123456',
+    })}\n${JSON.stringify({
+      type: 'item.completed',
+      item: { id: 'm0', type: 'agent_message', text: 'Ready.' },
+    })}\n${JSON.stringify({
+      type: 'turn.completed',
+      usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5 },
+    })}\n${JSON.stringify({
+      type: 'pt.turn_exit',
+      turn: 1,
+      exitCode: 0,
+      endedAt: '2026-12-03T11:00:05.000Z',
+    })}\n`,
+    'utf8',
+  );
+
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    conversationId: 'conv-coord-seg',
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: '[Coordinator] Segments',
+  };
+  reg.threads['pt-seg-agy'] = {
+    threadId: 'pt-seg-agy',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: 'conv-seg-agy',
+    coordinatorId: 'conv-coord-seg',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    modelEnum: 'MODEL_SEG_MEDIA',
+    title: 'Segments AGY',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+  };
+  reg.threads['pt-seg-codex'] = {
+    threadId: 'pt-seg-codex',
+    projectSeq: 2,
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: 'codex:pt-seg-codex',
+    coordinatorId: 'conv-coord-seg',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    threadType: 'readonly',
+    engine: 'codex',
+    title: 'Segments Codex',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    codex: {
+      sessionId: '019cf888-1111-7222-8333-abcdef123456',
+      runDir: codexRunDir,
+      eventsFile: codexEventsFile,
+      turnSeq: 1,
+      exitedTurnSeq: 1,
+      exitedAt: '2026-12-03T11:00:05.000Z',
+      model: 'gpt-5.4',
+      reasoningEffort: 'medium',
+      sandboxMode: 'read-only',
+    },
+  };
+  saveRegistry(reg);
+
+  const db = openStoreDb();
+  preCleanups.push(async () => {
+    for (let i = 0; i < 60; i++) {
+      const row = db.prepare('SELECT codex_json FROM threads WHERE thread_id = ?').get('pt-seg-codex');
+      const parsed = row?.codex_json ? JSON.parse(row.codex_json) : null;
+      if (parsed?.turnSeq && parsed?.exitedTurnSeq >= parsed.turnSeq && parsed?.exitedAt) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  });
+
+  // (a) Antigravity native interleaved segments + mixed [workspace_file, image] attachments
+  const segsA = [
+    { type: 'quote', label: 'Quote', text: 'const x = 1;', sourceStepIndex: 2 },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Quote', text: 'const y = 2;', sourceStepIndex: 2 },
+    { type: 'text', text: '这里什么情况下是被预置覆盖' },
+  ];
+  await sendThreadMessage({
+    threadId: 'thr-001',
+    workspacePath: repoDir,
+    segments: segsA,
+    attachments: [
+      { kind: 'workspace_file', path: 'src/index.js' },
+      { kind: 'image', name: 'ui.png', mimeType: 'image/png', dataBase64: pngB64 },
+    ],
+  });
+  const pendingAgy1 = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
+  const pendingUser1 = pendingAgy1.items.filter((it) => it.kind === 'user');
+  assert.equal(pendingUser1.length, 1);
+  assert.equal(pendingUser1[0].pending, true);
+  assert.deepEqual(pendingUser1[0].segments, segsA);
+  assert.equal(pendingUser1[0].attachments.length, 2);
+
+  // Flush native transcript (note media returned with image/jpeg & reversed relative to workspace_file)
+  writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      content: [
+        '<USER_REQUEST>[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.) @[Quote] 一致 @[Quote 2] 这里什么情况下是被预置覆盖</USER_REQUEST>',
+        '<ADDITIONAL_METADATA>',
+        '@[Quote] is a [Text Block]:',
+        'const x = 1;',
+        '@[Quote 2] is a [Text Block]:',
+        'const y = 2;',
+        '</ADDITIONAL_METADATA>',
+      ].join('\n'),
+      userInput: {
+        media: [
+          {
+            mime_type: 'image/jpeg',
+            uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_1_reencoded.jpg',
+          },
+        ],
+      },
+      created_at: '2026-12-03T12:00:01.000Z',
+    },
+  ]);
+  const flushedAgy1 = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
+  const flushedUsers1 = flushedAgy1.items.filter((it) => it.kind === 'user');
+  assert.equal(flushedUsers1.length, 1, 'Interleaved segments + mixed attachments must deduplicate without double bubble');
+  assert.equal(Boolean(flushedUsers1[0].pending), false);
+  assert.equal(flushedAgy1.thread.pendingUserMessages.length, 0);
+
+  // (b) Same text + quotes in DIFFERENT segment order must NOT falsely deduplicate
+  const segsReordered = [
+    { type: 'text', text: '一致\n这里什么情况下是被预置覆盖' },
+    { type: 'quote', label: 'Quote', text: 'const x = 1;' },
+    { type: 'quote', label: 'Quote', text: 'const y = 2;' },
+  ];
+  await sendThreadMessage({
+    threadId: 'thr-001',
+    workspacePath: repoDir,
+    segments: segsReordered,
+    attachments: [
+      { kind: 'workspace_file', path: 'src/index.js' },
+      { kind: 'image', name: 'ui.png', mimeType: 'image/png', dataBase64: pngB64 },
+    ],
+  });
+  const pendingReordered = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
+  assert.equal(pendingReordered.items.filter((it) => it.kind === 'user').length, 2);
+  assert.equal(pendingReordered.items.at(-1).pending, true);
+
+  // Flush step 1 as LS textBlock fail-open Markdown (formatSegmentsAsMarkdown) -> still deduplicates!
+  writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      content: [
+        '<USER_REQUEST>[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.) @[Quote] 一致 @[Quote 2] 这里什么情况下是被预置覆盖</USER_REQUEST>',
+        '<ADDITIONAL_METADATA>',
+        '@[Quote] is a [Text Block]:',
+        'const x = 1;',
+        '@[Quote 2] is a [Text Block]:',
+        'const y = 2;',
+        '</ADDITIONAL_METADATA>',
+      ].join('\n'),
+      userInput: {
+        media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_1.png' }],
+      },
+      created_at: '2026-12-03T12:00:01.000Z',
+    },
+    {
+      step_index: 1,
+      type: 'USER_INPUT',
+      content: `<USER_REQUEST>[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.)\n\n${formatSegmentsAsMarkdown(segsReordered)}</USER_REQUEST>`,
+      userInput: {
+        media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_2.png' }],
+      },
+      created_at: '2026-12-03T12:00:10.000Z',
+    },
+  ]);
+  const flushedReordered = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
+  assert.equal(flushedReordered.items.filter((it) => it.kind === 'user').length, 2);
+  assert.equal(flushedReordered.thread.pendingUserMessages.length, 0);
+
+  // (c) agentapi fallback sends formatSegmentsAsMarkdown and deduplicates
+  forceLs503 = true;
+  const segsAgentApi = [
+    { type: 'quote', label: 'Quote', text: 'let k = 1;' },
+    { type: 'text', text: 'first' },
+    { type: 'quote', label: 'Quote', text: 'let m = 2;' },
+    { type: 'text', text: 'second' },
+  ];
+  await sendThreadMessage({
+    threadId: 'thr-001',
+    workspacePath: repoDir,
+    segments: segsAgentApi,
+  });
+  const sentAgentArg = JSON.parse(readFileSync(agentApiLog, 'utf8').trim().split('\n').at(-1)).at(-1);
+  assert.ok(sentAgentArg.includes('[Quote 1]') && sentAgentArg.includes('[Quote 2]'));
+
+  writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      content: [
+        '<USER_REQUEST>[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.) @[Quote] 一致 @[Quote 2] 这里什么情况下是被预置覆盖</USER_REQUEST>',
+        '<ADDITIONAL_METADATA>',
+        '@[Quote] is a [Text Block]:',
+        'const x = 1;',
+        '@[Quote 2] is a [Text Block]:',
+        'const y = 2;',
+        '</ADDITIONAL_METADATA>',
+      ].join('\n'),
+      userInput: {
+        media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_1.png' }],
+      },
+      created_at: '2026-12-03T12:00:01.000Z',
+    },
+    {
+      step_index: 1,
+      type: 'USER_INPUT',
+      content: `<USER_REQUEST>[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.)\n\n${formatSegmentsAsMarkdown(segsReordered)}</USER_REQUEST>`,
+      userInput: {
+        media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_2.png' }],
+      },
+      created_at: '2026-12-03T12:00:10.000Z',
+    },
+    {
+      step_index: 2,
+      type: 'SYSTEM_MESSAGE',
+      source: 'SYSTEM',
+      content: `[Message] timestamp=2026-12-03T12:00:20Z sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentAgentArg}</SYSTEM_MESSAGE>`,
+      created_at: '2026-12-03T12:00:20.000Z',
+    },
+  ]);
+  const flushedAgentApi = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
+  assert.equal(flushedAgentApi.items.filter((it) => it.kind === 'user').length, 3);
+  assert.equal(flushedAgentApi.thread.pendingUserMessages.length, 0);
+
+  // (d) Codex interleaved segments + mixed attachments: order-preserving Markdown prompt + pt.turn_input segments + dedup
+  const codexSegs = [
+    { type: 'quote', label: 'Quote', text: 'const a = 1;' },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Quote', text: 'const b = 2;' },
+    { type: 'text', text: '这里什么情况下是被预置覆盖' },
+  ];
+  await sendThreadMessage({
+    threadId: 'thr-002',
+    workspacePath: repoDir,
+    segments: codexSegs,
+    attachments: [
+      { kind: 'workspace_file', path: 'src/index.js' },
+      { kind: 'image', name: 'ui.png', mimeType: 'image/png', dataBase64: pngB64 },
+    ],
+  });
+  for (let i = 0; i < 60; i++) {
+    const row = db.prepare('SELECT codex_json FROM threads WHERE thread_id = ?').get('pt-seg-codex');
+    const parsed = row?.codex_json ? JSON.parse(row.codex_json) : null;
+    if (parsed?.exitedTurnSeq >= 2 && parsed?.exitedAt) break;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  const codexInvocations = readFileSync(codexLog, 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  assert.equal(
+    codexInvocations.at(-1).promptText,
+    '[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.)\n\n[Quote 1]\n> const a = 1;\n一致\n\n[Quote 2]\n> const b = 2;\n这里什么情况下是被预置覆盖',
+  );
+  const codexEvents = readFileSync(codexEventsFile, 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  const turn2Input = codexEvents.find((ev) => ev?.type === 'pt.turn_input' && ev.turn === 2);
+  assert.ok(turn2Input);
+  assert.deepEqual(turn2Input.segments, codexSegs);
+  assert.equal(turn2Input.attachments.length, 2);
+
+  const codexMsgOut = await getThreadMessages({ threadId: 'thr-002', workspacePath: repoDir });
+  const codexUsers = codexMsgOut.items.filter((it) => it.kind === 'user');
+  assert.equal(codexUsers.length, 2);
+  assert.equal(codexUsers[1].pending, undefined);
+  assert.deepEqual(codexUsers[1].segments, codexSegs);
+  assert.equal(codexUsers[1].attachments.length, 2);
+  assert.equal(codexMsgOut.thread.pendingUserMessages.length, 0);
+});
+
+test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved delivery, and backward compat with quotes[]', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, codexHome } = createTempEnv(t, 'pt-e2e-segments-');
+  const repoDir = join(tempRoot, 'repo-e2e-seg');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+
+  const ls = await startMockLsServer(t, (req, res, body) => {
+    if (req.url === '/product.v1.ConversationService/GetConversation') {
+      res.end(
+        JSON.stringify({
+          conversation: {
+            id: body.conversationId,
+            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T12:00:00Z' },
+          },
+        }),
+      );
+      return;
+    }
+    if (req.url === '/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata') {
+      res.end(JSON.stringify({ generatorMetadata: [] }));
+      return;
+    }
+    if (req.url === '/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage') {
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+
+  await initCoordinator({
+    workspacePath: repoDir,
+    conversationId: 'conv-coord-e2e-seg',
+    title: '[Coordinator] E2E Segments',
+  });
+  const reg = loadRegistry();
+  reg.threads['pt-e2e-seg-1'] = {
+    threadId: 'pt-e2e-seg-1',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: 'conv-e2e-seg-1',
+    coordinatorId: 'conv-coord-e2e-seg',
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'E2E Segments Thread',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+  };
+  saveRegistry(reg);
+  closeStoreDb();
+
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot,
+    geminiDir,
+    appDataDir,
+    codexHome,
+    lsAddress: ls.address,
+  });
+
+  // (a) Invalid segments rejected with 400 invalid_request while apiRevision=24 & capabilities=33 remain unchanged
+  const badCases = [
+    { segments: 'not-json' },
+    { segments: { type: 'text', text: 'obj' } },
+    { segments: [{ type: 'unknown', text: 'bad' }] },
+    { segments: [{ type: 'quote', text: 'q', sourceStepIndex: -1 }] },
+    { segments: Array.from({ length: MESSAGE_SEGMENT_MAX_ITEMS + 1 }, () => ({ type: 'text', text: 'x' })) },
+    { message: '', quotes: [], segments: [{ type: 'text', text: '   ' }] },
+  ];
+  for (const payload of badCases) {
+    const res = await sidecar.request('/api/thread_send', {
+      method: 'POST',
+      body: {
+        threadId: 'thr-001',
+        workspacePath: repoDir,
+        coordinatorId: 'conv-coord-e2e-seg',
+        ...payload,
+      },
+    });
+    assert.equal(res.json.ok, false);
+    assert.equal(res.json.statusCode, 400);
+    assert.equal(res.json.errorCode, 'invalid_request');
+    assert.equal(res.json.serverInfo.apiRevision, 24);
+    assert.equal(res.json.serverInfo.capabilities.length, 33);
+  }
+
+  // (b) Valid interleaved segments -> LS receives interleaved items, /api/thread_messages returns pending segments, then deduplicates after flush
+  const sentSegments = [
+    { type: 'quote', label: 'Quote', text: 'const x = 1;', sourceStepIndex: 1 },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Snippet', text: 'const y = 2;', sourceStepIndex: 3 },
+    { type: 'text', text: '这里什么情况下是被预置覆盖' },
+  ];
+  const segSend = await sidecar.request('/api/thread_send', {
+    method: 'POST',
+    body: {
+      threadId: 'thr-001',
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-e2e-seg',
+      segments: sentSegments,
+    },
+  });
+  assert.equal(segSend.json.ok, true, JSON.stringify(segSend.json));
+  const lsSendReq = ls.requests.find((r) => r.url.endsWith('/SendUserCascadeMessage'));
+  assert.ok(lsSendReq);
+  assert.deepEqual(lsSendReq.body.items, [
+    { item: { textBlock: { content: 'const x = 1;', label: 'Quote' } } },
+    { text: ' 一致 ' },
+    { item: { textBlock: { content: 'const y = 2;', label: 'Snippet' } } },
+    { text: ' 这里什么情况下是被预置覆盖' },
+  ]);
+
+  const pendingMsgs = await sidecar.request(
+    `/api/thread_messages?threadId=thr-001&workspacePath=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-e2e-seg`,
+  );
+  assert.equal(pendingMsgs.json.ok, true);
+  assert.equal(pendingMsgs.json.items.length, 1);
+  assert.equal(pendingMsgs.json.items[0].pending, true);
+  assert.deepEqual(pendingMsgs.json.items[0].segments, sentSegments);
+
+  writeTranscriptLogs(appDataDir, 'conv-e2e-seg-1', [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      content: [
+        '<USER_REQUEST>@[Quote] 一致 @[Snippet] 这里什么情况下是被预置覆盖</USER_REQUEST>',
+        '<ADDITIONAL_METADATA>',
+        '@[Quote] is a [Text Block]:',
+        'const x = 1;',
+        '@[Snippet] is a [Text Block]:',
+        'const y = 2;',
+        '</ADDITIONAL_METADATA>',
+      ].join('\n'),
+      created_at: '2026-12-03T12:00:01.000Z',
+    },
+  ]);
+
+  const flushedMsgs = await sidecar.request(
+    `/api/thread_messages?threadId=thr-001&workspacePath=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-e2e-seg`,
+  );
+  assert.equal(flushedMsgs.json.ok, true);
+  assert.equal(flushedMsgs.json.items.length, 1);
+  assert.equal(Boolean(flushedMsgs.json.items[0].pending), false);
+  assert.deepEqual(flushedMsgs.json.items[0].segments, [
+    { type: 'quote', label: 'Quote', text: 'const x = 1;' },
+    { type: 'text', text: '一致' },
+    { type: 'quote', label: 'Snippet', text: 'const y = 2;' },
+    { type: 'text', text: '这里什么情况下是被预置覆盖' },
+  ]);
+
+  // (c) Backward compatibility: legacy quotes[] + message without segments still works cleanly
+  ls.requests.length = 0;
+  const legacySend = await sidecar.request('/api/thread_send', {
+    method: 'POST',
+    body: {
+      threadId: 'thr-001',
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-e2e-seg',
+      message: 'Legacy follow-up',
+      quotes: [{ label: 'Quote', text: 'legacy q' }],
+    },
+  });
+  assert.equal(legacySend.json.ok, true);
+  const legacyReq = ls.requests.find((r) => r.url.endsWith('/SendUserCascadeMessage'));
+  assert.deepEqual(legacyReq.body.items, [
+    { item: { textBlock: { content: 'legacy q', label: 'Quote' } } },
+    { text: ' Legacy follow-up' },
+  ]);
 });

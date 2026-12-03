@@ -18,6 +18,7 @@ import {
   getStateDir,
   resolveLsEndpoint,
   THREAD_ATTACHMENT_MAX_COUNT,
+  validateMessageSegmentsInput,
 } from '../../lib/ls-client.mjs';
 import {
   dismissMigrationNotice,
@@ -845,6 +846,24 @@ async function handleThreadSend(data = {}) {
         parsedQuotes = [];
       }
     }
+    let parsedSegments = data.segments;
+    if (typeof parsedSegments === 'string') {
+      if (Buffer.byteLength(parsedSegments, 'utf8') > 2 * 1024 * 1024) {
+        const err = new Error('Segments payload exceeds 2 MB limit.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+      try {
+        parsedSegments = parsedSegments.trim() ? JSON.parse(parsedSegments) : [];
+      } catch {
+        const err = new Error('Invalid JSON in `segments`.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+    validateMessageSegmentsInput(parsedSegments);
     let parsedAttachments = data.attachments;
     if (typeof parsedAttachments === 'string') {
       if (Buffer.byteLength(parsedAttachments, 'utf8') > THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES) {
@@ -898,6 +917,7 @@ async function handleThreadSend(data = {}) {
       threadId: data.threadId || '',
       message: data.message ?? '',
       quotes: parsedQuotes,
+      segments: parsedSegments,
       attachments: parsedAttachments,
       skillName: data.skillName || '',
       model: data.model || '',
