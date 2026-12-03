@@ -5415,6 +5415,7 @@
   let settingsRefreshing = false;
   let settingsDirtyByUser = false;
   let settingsLoadInFlight = null;
+  let settingsLoadSeq = 0;
   let lastSettingsAutoLoadAt = 0;
   let settingsNeedsRefresh = false;
   let lastCoordinatorTurnStamp = '';
@@ -6025,6 +6026,8 @@
       closePtModal(true);
     }
     if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+    if (typeof settingsLoadSeq !== 'undefined') settingsLoadSeq += 1;
+    settingsLoadInFlight = null;
     if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
     if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
     if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
@@ -6123,6 +6126,8 @@
           closePtModal(true);
         }
         if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+        if (typeof settingsLoadSeq !== 'undefined') settingsLoadSeq += 1;
+        settingsLoadInFlight = null;
         if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
         if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
         if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
@@ -30954,9 +30959,28 @@
     if (settingsLoadInFlight && !forceRefresh) {
       return settingsLoadInFlight;
     }
+    const reqLoadSeq = (settingsLoadSeq += 1);
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const reqScopeHint = String(
+      (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+        loadedSettingsData?.scopeKey ||
+        loadedSettingsData?.effective?.scopeKey ||
+        '',
+    );
+    const isStaleSettingsLoad = (data = null) => {
+      if (reqLoadSeq !== settingsLoadSeq) return true;
+      if ((typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch) return true;
+      const curActive =
+        typeof activeScopeKey !== 'undefined' ? String(activeScopeKey || '') : '';
+      if (reqScopeHint && curActive && curActive !== reqScopeHint) return true;
+      const resScope = String(data?.scopeKey || data?.effective?.scopeKey || '');
+      if (curActive && resScope && curActive !== resScope) return true;
+      return false;
+    };
     const req = (async () => {
       try {
         await syncHostConversationScope();
+        if (isStaleSettingsLoad()) return false;
         const qs = new URLSearchParams(
           buildScopePayload(forceRefresh ? { refresh: '1' } : {}),
         );
@@ -30966,6 +30990,7 @@
           { method: 'GET' },
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
+        if (isStaleSettingsLoad(data)) return false;
         if (data?.locale) applyLocale(data.locale);
         inspectServerInfo(data, { expectServerInfo: Boolean(data?.ok) });
         if (data?.ok) {

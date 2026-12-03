@@ -1325,6 +1325,7 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
   let simulateLegacySettingsPayload = true;
   let forceSaveHttpStatus = 0;
   let deferredSettingsSave = null;
+  let deferredSettingsGet = null;
   let curRepo = repoA;
 
   const makeCaps = () => [
@@ -1381,6 +1382,13 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
         return { json: { ...saved, scopeKey: body.workspaceKey || curRepo, serverInfo } };
       }
       if (url.startsWith('/api/settings')) {
+        const snapshotRepo = curRepo;
+        if (deferredSettingsGet) {
+          const gate = deferredSettingsGet;
+          deferredSettingsGet = null;
+          gate.onRequestStart?.({ url, repo: snapshotRepo });
+          await gate.promise;
+        }
         const curSettings = loadSettings();
         if (simulateLegacySettingsPayload) {
           const legacySettings = JSON.parse(JSON.stringify(curSettings));
@@ -1389,11 +1397,11 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
             json: {
               ok: true,
               locale: 'en',
-              scopeKey: curRepo,
+              scopeKey: snapshotRepo,
               settings: legacySettings,
               effective: {
-                scopeKey: curRepo,
-                projectName: curRepo === repoA ? 'repo-a' : 'repo-b',
+                scopeKey: snapshotRepo,
+                projectName: snapshotRepo === repoA ? 'repo-a' : 'repo-b',
                 worktreeModel: 'gemini-4-neon-low',
                 readOnlyModel: 'inherit',
                 reviewModel: 'inherit',
@@ -1407,14 +1415,14 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
         const saved = await saveSettingsWithFastResponse({
           scope: 'global',
           section: 'noop',
-          workspacePath: curRepo,
-          workspaceKey: curRepo,
+          workspacePath: snapshotRepo,
+          workspaceKey: snapshotRepo,
         });
         return {
           json: {
             ok: true,
             locale: 'en',
-            scopeKey: curRepo,
+            scopeKey: snapshotRepo,
             settings: curSettings,
             effective: saved.effective,
             serverInfo,
@@ -1780,6 +1788,67 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     assert.equal(cooldownEl.value, '12');
     assert.equal(api.getState().dossierAutoSaving, false);
     assert.equal(saveBtn.disabled, false);
+
+    // Out-of-order concurrent saves across Project (delayed #1) & Global (fast #2) triggers forced GET /api/settings on repoB;
+    // holding repoB's forced GET until AFTER switching to repoA proves stale GET never overwrites repoA cache or screen!
+    curRepo = repoB;
+    await env.triggerWorkspaceChange(repoB);
+    doc.getElementById('btn-scope-project').click();
+    let resolveSlowSaveB = null;
+    let slowSaveStarted = false;
+    deferredSettingsSave = {
+      promise: new Promise((resolve) => {
+        resolveSlowSaveB = resolve;
+      }),
+      onRequestStart: () => {
+        slowSaveStarted = true;
+      },
+    };
+    modeEl.value = 'off';
+    modeEl.dispatchEvent({ type: 'change', bubbles: true });
+    cooldownEl.value = '29';
+    cooldownEl.dispatchEvent({ type: 'input', bubbles: true });
+    saveBtn.click();
+    await flushMicrotasks(4);
+    assert.equal(slowSaveStarted, true);
+
+    doc.getElementById('btn-scope-global').click();
+    modeEl.value = 'milestone';
+    modeEl.dispatchEvent({ type: 'change', bubbles: true });
+    cooldownEl.value = '7';
+    cooldownEl.dispatchEvent({ type: 'input', bubbles: true });
+    saveBtn.click();
+    await flushMicrotasks(6);
+    assert.equal(api.getState().dossierAutoSaving, false);
+
+    let resolveLateGetB = null;
+    let lateGetBStarted = false;
+    deferredSettingsGet = {
+      promise: new Promise((resolve) => {
+        resolveLateGetB = resolve;
+      }),
+      onRequestStart: ({ repo }) => {
+        if (repo === repoB) lateGetBStarted = true;
+      },
+    };
+    resolveSlowSaveB();
+    await flushMicrotasks(4);
+    assert.equal(lateGetBStarted, true, 'Out-of-order save resolution must trigger forced GET /api/settings');
+
+    // Switch workspace to repoA while repoB's forced GET is still pending (repoA loads its own /api/settings immediately)
+    curRepo = repoA;
+    await env.triggerWorkspaceChange(repoA);
+    doc.getElementById('btn-scope-project').click();
+    assert.equal(api.getState().loadedSettingsData.scopeKey, repoA);
+    const repoAModeBeforeLateGet = modeEl.value;
+    const repoACooldownBeforeLateGet = cooldownEl.value;
+
+    // Resolve stale repoB forced GET -> MUST be ignored completely!
+    resolveLateGetB();
+    await flushMicrotasks(8);
+    assert.equal(api.getState().loadedSettingsData.scopeKey, repoA, 'Stale repoB GET must never overwrite repoA loadedSettingsData');
+    assert.equal(modeEl.value, repoAModeBeforeLateGet);
+    assert.equal(cooldownEl.value, repoACooldownBeforeLateGet);
 
     assert.equal(fetchCalls.some((c) => c.url.includes('_get')), false);
     assert.equal(env.nativeDialogs.length, 0);

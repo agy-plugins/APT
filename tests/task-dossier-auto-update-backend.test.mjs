@@ -52,6 +52,7 @@ import {
 } from '../lib/store.mjs';
 import {
   computeDossierContentSha256,
+  createTaskService,
   DOSSIER_BEGIN_MARKER,
   DOSSIER_END_MARKER,
   isTaskDossierRefreshThread,
@@ -1526,6 +1527,122 @@ test('Atomic single-TX lock claim aborts when second SQLite connection claims si
     null,
     'Atomic TX abort must never persist task_dossier_refresh lock for Task B',
   );
+});
+
+test('SQLite writer lock remains held across sibling scan -> target claim boundary inside startBackgroundDossierRefreshLocked', async (t) => {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+  const { tempRoot, stateDir } = createTempEnv(t, 'pt-auto-tx-boundary-');
+  const repoDir = join(tempRoot, 'repo-tx-boundary');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  const sentLogPath = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-tx-boundary-csrf';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, sentLogPath);
+
+  const coordId = 'conv-coord-txb-01';
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '单事务写锁边界测试' });
+  const scopeKey = normalizeKey(repoDir);
+  const db = openStoreDb();
+
+  const taskARes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task A' });
+  const taskBRes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task B' });
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-001' });
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-002' });
+  // Temporarily mute store-level auto-refresh while completing Task B so customSvc drives the scheduled run cleanly
+  saveSettings({
+    scope: 'project',
+    workspaceKey: repoDir,
+    dossierAutoRefresh: { mode: 'off' },
+  });
+  await manageTasks({ action: 'complete', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-002' });
+
+  // Seed a dead-PID sibling lock row on Task A (>2s old) so sibling scan MUST evaluate isProcessAlive(999998)
+  const deadPidClaim = claimInFlightLockInDb(db, {
+    lockKind: 'task_dossier_refresh',
+    lockKey: taskARes.task.taskKey,
+    ownerPid: 999_998,
+    claimToken: 'dead-sibling-probe-token',
+    state: 'active',
+    nowMs: Date.now() - 10_000,
+    ttlMs: 120_000,
+  });
+  assert.equal(deadPidClaim.claimed, true);
+
+  let probeInvocations = 0;
+  let outerLoopWriterSucceeded = false;
+  let innerTxWriterBlocked = false;
+  let dispatchStarted = false;
+
+  const customSvc = createTaskService({
+    loadRegistry: () => ({}),
+    mutateRegistry: () => {},
+    resolveProjectScope: async () => ({}),
+    resolveScopedThreadTarget: async () => ({}),
+    assertNotRetiredCoordinator: () => {},
+    decorateThreadRecord: (r) => r,
+    toCompactThreadRecord: (r) => r,
+    getThreadDisplayId: (r) => r?.localId || 'thr-900',
+    hasPendingCleanupWorktree: () => false,
+    parseAndValidateRawScopeInputs: () => ({}),
+    finalizeAuthorizedCoordinatorScope: async () => ({}),
+    assertValidConversationIdFormat: () => {},
+    lookupCoordinatorForScope: () => null,
+    inferScopeKeyFromRegistry: () => scopeKey,
+    archiveThread: async () => ({}),
+    inspectThreadRunningState: async () => ({}),
+    dispatchThread: async (opts) => {
+      dispatchStarted = true;
+      return dispatchThread(opts);
+    },
+    getEffectiveDossierAutoRefreshSettings: () => ({ mode: 'milestone', cooldownMs: 300_000 }),
+    resolveAppLocale: () => 'en',
+    useSqliteDirect: true,
+    isProcessAlive: (pid) => {
+      if (pid === 999_998) {
+        probeInvocations += 1;
+        const db2 = new DatabaseSync(join(stateDir, DB_FILENAME));
+        try {
+          db2.exec('PRAGMA busy_timeout = 0;');
+          if (probeInvocations === 1) {
+            // Call #1 occurs during maybeScheduleAutoDossierRefresh outer scan (outside TX) -> writer lock is free
+            db2.exec('BEGIN IMMEDIATE; ROLLBACK;');
+            outerLoopWriterSucceeded = true;
+          } else if (probeInvocations === 2) {
+            // Call #2 occurs inside startBackgroundDossierRefreshLocked between renewBeforeClaim & target claim -> writer lock MUST be held!
+            let busyErr = null;
+            try {
+              db2.exec('BEGIN IMMEDIATE;');
+              db2.exec('ROLLBACK;');
+            } catch (err) {
+              busyErr = err;
+            }
+            assert.ok(busyErr, 'Second SQLite connection must fail BEGIN IMMEDIATE while single TX scans siblings');
+            assert.match(String(busyErr.message || busyErr), /locked|busy/i);
+            innerTxWriterBlocked = true;
+          }
+        } finally {
+          db2.close();
+        }
+        return false;
+      }
+      return true;
+    },
+  });
+
+  const res = await customSvc.maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey: taskBRes.task.taskKey,
+    reason: 'task_completed',
+    projectLockTtlMs: 5000,
+  });
+
+  assert.equal(res.scheduled, true);
+  assert.equal(dispatchStarted, true);
+  assert.equal(probeInvocations, 2, 'Sibling lock check must run in both outer scan and inner single TX');
+  assert.equal(outerLoopWriterSucceeded, true);
+  assert.equal(innerTxWriterBlocked, true);
 });
 
 test('Static hygiene: zero U+00B7, strict LF across touched .mjs files, and zero full-table task scans', () => {
