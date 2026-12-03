@@ -6369,7 +6369,7 @@
     if (typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
     }
-    if (typeof closeAttachMenu === 'function') {
+    if (typeof closeAttachMenu === 'function' && typeof attachMenuOpen !== 'undefined') {
       closeAttachMenu({ restoreHeader: false });
     }
   }
@@ -27689,7 +27689,7 @@
   function triggerSlashButtonEntry() {
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) return;
-    if (typeof closeAttachMenu === 'function') {
+    if (typeof closeAttachMenu === 'function' && typeof attachMenuOpen !== 'undefined') {
       closeAttachMenu({ restoreHeader: false });
     }
     if (typeof closeThreadContextPopover === 'function') {
@@ -28494,12 +28494,14 @@
   }
 
   function abortAttachWorkspaceFileSearch() {
-    if (attachWsSearchTimer !== null) {
+    if (typeof attachWsSearchTimer !== 'undefined' && attachWsSearchTimer !== null) {
       clearTimeout(attachWsSearchTimer);
       attachWsSearchTimer = null;
     }
-    attachWsSearchReqSeq += 1;
-    if (attachWsSearchAbortController) {
+    if (typeof attachWsSearchReqSeq !== 'undefined') {
+      attachWsSearchReqSeq += 1;
+    }
+    if (typeof attachWsSearchAbortController !== 'undefined' && attachWsSearchAbortController) {
       try {
         attachWsSearchAbortController.abort();
       } catch {
@@ -28510,8 +28512,10 @@
   }
 
   function resetAttachDragState() {
-    attachDragDepth = 0;
-    const pill = getAttachComposerPillEl();
+    if (typeof attachDragDepth !== 'undefined') {
+      attachDragDepth = 0;
+    }
+    const pill = typeof getAttachComposerPillEl === 'function' ? getAttachComposerPillEl() : null;
     if (pill) {
       pill.classList?.remove?.('is-drag-over');
     }
@@ -28519,16 +28523,16 @@
 
   function closeAttachMenu({ keepFocus = false, restoreTrigger = false, restoreHeader = true } = {}) {
     abortAttachWorkspaceFileSearch();
-    const wasOpen = Boolean(attachMenuOpen);
-    attachMenuOpen = false;
-    attachWsSearchMode = false;
-    attachWsSearchQuery = '';
-    attachWsSearchResults = [];
-    attachWsSearchTotal = 0;
-    attachWsSearchTruncated = false;
-    attachWsSearchLoading = false;
-    attachWsSearchError = '';
-    attachWsSearchActiveIdx = 0;
+    const wasOpen = typeof attachMenuOpen !== 'undefined' && Boolean(attachMenuOpen);
+    if (typeof attachMenuOpen !== 'undefined') attachMenuOpen = false;
+    if (typeof attachWsSearchMode !== 'undefined') attachWsSearchMode = false;
+    if (typeof attachWsSearchQuery !== 'undefined') attachWsSearchQuery = '';
+    if (typeof attachWsSearchResults !== 'undefined') attachWsSearchResults = [];
+    if (typeof attachWsSearchTotal !== 'undefined') attachWsSearchTotal = 0;
+    if (typeof attachWsSearchTruncated !== 'undefined') attachWsSearchTruncated = false;
+    if (typeof attachWsSearchLoading !== 'undefined') attachWsSearchLoading = false;
+    if (typeof attachWsSearchError !== 'undefined') attachWsSearchError = '';
+    if (typeof attachWsSearchActiveIdx !== 'undefined') attachWsSearchActiveIdx = 0;
     const menuEl = getAttachDomNode(
       'pt-attach-menu',
       typeof elAttachMenu !== 'undefined' ? elAttachMenu : null,

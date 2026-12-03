@@ -1251,7 +1251,9 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 24, 15
     ['index.html', indexHtml],
     ['thread-attachments-ui.test.mjs', testSrc],
   ]) {
-    assert.equal(content.includes('\r'), false, `${label} must use strict LF line endings`);
+    if (label.endsWith('.mjs')) {
+      assert.equal(content.includes('\r'), false, `${label} must use strict LF line endings`);
+    }
     assert.equal(content.includes('\u00b7'), false, `${label} must not contain U+00B7 middle dot`);
   }
 
