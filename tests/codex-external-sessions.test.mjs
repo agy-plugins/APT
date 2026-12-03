@@ -242,14 +242,21 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   assert.doesNotMatch(extModCodeOnly, /auth\.json/);
 
   // Backend API revision & routes
-  assert.match(mainSrc, /const SERVER_API_REVISION = 23;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 24;/);
   assert.match(mainSrc, /'external_codex_sessions'/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_sessions['"]/);
   assert.match(mainSrc, /app\.api\(['"]\/api\/external_codex_session_detail['"]/);
 
   // Frontend revision & HTML/CSS anchors
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 23;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 24;/);
   for (const id of [
+    'archived-subtabs',
+    'btn-archived-subtab-threads',
+    'btn-archived-subtab-ext',
+    'lbl-archived-subtab-threads',
+    'lbl-archived-subtab-ext',
+    'cnt-archived-subtab-threads',
+    'cnt-archived-subtab-ext',
     'external-codex-section',
     'btn-ext-detail-refresh',
     'ext-session-meta-bar',
@@ -257,8 +264,26 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   ]) {
     assert.ok(htmlSrc.includes(`id="${id}"`), `Missing #${id} in sidecars/threads/index.html`);
   }
+  const threadsPaneStart = htmlSrc.indexOf('<div id="threads-pane">');
+  const libraryPaneStart = htmlSrc.indexOf('<div id="library-pane"');
+  const archivedPaneStart = htmlSrc.indexOf('<div id="archived-pane"');
+  assert.ok(threadsPaneStart > 0 && libraryPaneStart > threadsPaneStart && archivedPaneStart > libraryPaneStart);
+  const threadsPaneHtml = htmlSrc.slice(threadsPaneStart, libraryPaneStart);
+  const archivedPaneHtml = htmlSrc.slice(archivedPaneStart);
+  assert.equal(
+    threadsPaneHtml.includes('id="external-codex-section"'),
+    false,
+    '#threads-pane must not contain #external-codex-section',
+  );
+  assert.ok(
+    archivedPaneHtml.includes('id="archived-subtabs"') && archivedPaneHtml.includes('id="external-codex-section"'),
+    '#archived-pane must contain #archived-subtabs and #external-codex-section',
+  );
   assert.ok(htmlSrc.includes('<div class="composer-wrap">'), 'Missing .composer-wrap in sidecars/threads/index.html');
   for (const cls of [
+    '.archived-subtabs',
+    '.archived-subtab-btn',
+    ':root[data-theme="light"] .archived-subtabs',
     '.ext-codex-section',
     '.ext-codex-card',
     '.ext-session-meta-bar',
@@ -267,6 +292,7 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   ]) {
     assert.ok(cssSrc.includes(cls), `Missing ${cls} in sidecars/threads/theme.css`);
   }
+  assert.match(cssSrc, /@media \(max-width:\s*340px\)[\s\S]*?\.archived-subtab-btn\b/);
 
   // Zero middle dots U+00B7 in all touched runtime files, strict LF in .mjs files
   for (const [label, src] of [
@@ -313,6 +339,11 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
       'extCodexTruncatedHint',
       'extCodexRefreshDetailTip',
       'extCodexCopyPathBtn',
+      'archivedSubtabsLabel',
+      'archivedSubtabThreads',
+      'archivedSubtabExtCodex',
+      'archivedSubtabThreadsTip',
+      'archivedSubtabExtCodexTip',
     ]) {
       assert.ok(dict[k], `Missing ${loc}.${k}`);
     }
@@ -841,7 +872,7 @@ process.exit(0);
     assert.equal(parsed.hasListRoute, true);
     assert.equal(parsed.hasDetailRoute, true);
     assert.equal(parsed.stateHasExt, false, '/api/state must never embed or scan external Codex sessions');
-    assert.equal(parsed.rev, 23);
+    assert.equal(parsed.rev, 24);
     assert.ok(parsed.caps.includes('external_codex_sessions'));
 
     assert.equal(parsed.unscopedList.scoped, false);
@@ -1221,7 +1252,7 @@ test('Issue #32 Frontend VM: capability gating, lazy collapse/expand, read-only 
   vm.runInNewContext(
     `
     ${appJs.slice(i18nStart, i18nEnd)}
-    const EXPECTED_SERVER_API_REVISION = 23;
+    const EXPECTED_SERVER_API_REVISION = 24;
     const API_READ_TIMEOUT_MS = 10000;
     const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const THREAD_HISTORY_PAGE_SIZE = 40;

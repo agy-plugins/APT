@@ -755,7 +755,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 23);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 24);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);

@@ -12,7 +12,14 @@ import {
   openStoreDb,
 } from '../../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
-import { getAppDataDir, getCascadeModelCatalog, getStateDir, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import {
+  getAppDataDir,
+  getCascadeModelCatalog,
+  getStateDir,
+  resolveLsEndpoint,
+  THREAD_ATTACHMENT_MAX_COUNT,
+  validateMessageSegmentsInput,
+} from '../../lib/ls-client.mjs';
 import {
   dismissMigrationNotice,
   getLastMigrationError,
@@ -49,6 +56,7 @@ import {
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
   getTaskDossierForScope,
+  getThreadContextDetailForScope,
   getThreadMessages,
   hasActiveSyncThreadsInFlight,
   initCoordinator,
@@ -56,6 +64,7 @@ import {
   listCoordinatorCandidates,
   listExternalCodexSessionsAsync,
   listScopedSlashCommands,
+  listScopedWorkspaceFiles,
   listTasksForScope,
   loadSettings,
   markThreadRead,
@@ -65,9 +74,11 @@ import {
   readMemoryTopic,
   readProjectMemory,
   readTaskDossierDocForScope,
+  readThreadMediaForScope,
   rebindCoordinator,
   refreshExistingProjectMemoryHygiene,
   requestBatchArchiveWorktreesToCoordinator,
+  requestWorktreeMergeToCoordinator,
   resetCodexProbeCache,
   resolveAppLocale,
   resolveProjectScope,
@@ -91,7 +102,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 23;
+const SERVER_API_REVISION = 24;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -122,6 +133,10 @@ const SERVER_CAPABILITIES = [
   'coordinator_task_archive_threads',
   'coordinator_task_dossier',
   'task_dossier_background_refresh',
+  'thread_context_detail',
+  'thread_message_quotes',
+  'thread_attachments',
+  'thread_worktree_merge_request',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -414,6 +429,8 @@ function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
     archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
       ? Number(snap.archivedTasksCount)
       : 0,
+    coordinatorLive:
+      snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
   };
 }
 
@@ -644,6 +661,118 @@ app.api(
   'GET',
 );
 
+async function handleThreadContextDetail(data = {}) {
+  try {
+    const res = await getThreadContextDetailForScope({
+      threadId: data.threadId ?? '',
+      externalCodexSessionId: data.externalCodexSessionId ?? '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      forceRefresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to load thread context detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/thread_context_detail', handleThreadContextDetail, 'GET');
+
+async function handleWorkspaceFiles(data = {}) {
+  try {
+    const res = await listScopedWorkspaceFiles({
+      threadId: data.threadId ?? '',
+      q: data.q ?? '',
+      limit: data.limit,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      forceRefresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to list workspace files.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/workspace_files', handleWorkspaceFiles, 'GET');
+
+function buildMediaJsonErrorResponse(status, errorCode, error) {
+  const payload = {
+    ok: false,
+    statusCode: status,
+    errorCode: errorCode || 'media_error',
+    error: error || 'Failed to load thread media.',
+    locale: resolveAppLocale(),
+    serverInfo: buildServerInfo(),
+  };
+  return new Response(JSON.stringify(payload), {
+    status,
+    contentType: 'application/json; charset=utf-8',
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function handleThreadMedia(data = {}) {
+  try {
+    const res = await readThreadMediaForScope({
+      threadId: data.threadId ?? '',
+      name: data.name ?? '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    if (res?.ok && Buffer.isBuffer(res.buffer)) {
+      return new Response(res.buffer, {
+        status: 200,
+        contentType: res.mimeType,
+        headers: {
+          'Content-Type': res.mimeType,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, max-age=300',
+        },
+      });
+    }
+    const status = inferTaskErrorStatusCode({ statusCode: res?.statusCode, message: res?.error });
+    return buildMediaJsonErrorResponse(status, res?.errorCode || 'media_error', res?.error);
+  } catch (err) {
+    const status = inferTaskErrorStatusCode(err);
+    return buildMediaJsonErrorResponse(status, inferTaskErrorCode(err), err?.message);
+  }
+}
+app.api('/api/thread_media', handleThreadMedia, 'GET');
+
 async function handleModels(data = {}) {
   try {
     const forceRefresh = parseBool(data.refresh, false);
@@ -699,6 +828,9 @@ async function handleCommands(data = {}) {
 }
 registerDualApi('/api/commands', handleCommands);
 
+const THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES = 12 * 1024 * 1024;
+const THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES = 2 * 1024 * 1024;
+
 async function handleThreadSend(data = {}) {
   try {
     let parsedModelOrAlias = data.modelOrAlias || null;
@@ -709,9 +841,107 @@ async function handleThreadSend(data = {}) {
         parsedModelOrAlias = null;
       }
     }
+    let parsedQuotes = data.quotes;
+    if (typeof parsedQuotes === 'string') {
+      try {
+        parsedQuotes = JSON.parse(parsedQuotes);
+      } catch {
+        parsedQuotes = [];
+      }
+    }
+    let parsedSegments = data.segments;
+    if (typeof parsedSegments === 'string') {
+      if (Buffer.byteLength(parsedSegments, 'utf8') > THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES) {
+        const err = new Error('Segments payload exceeds 2 MB limit.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+      try {
+        parsedSegments = parsedSegments.trim() ? JSON.parse(parsedSegments) : [];
+      } catch {
+        const err = new Error('Invalid JSON in `segments`.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+    validateMessageSegmentsInput(parsedSegments);
+    if (Array.isArray(parsedSegments) && parsedSegments.length > 0) {
+      let estimatedSegmentBytes = 0;
+      for (const seg of parsedSegments) {
+        const segText =
+          typeof seg?.text === 'string'
+            ? seg.text
+            : typeof seg?.content === 'string'
+              ? seg.content
+              : '';
+        const segLabel = typeof seg?.label === 'string' ? seg.label : '';
+        estimatedSegmentBytes +=
+          Buffer.byteLength(segText, 'utf8') + Buffer.byteLength(segLabel, 'utf8') + 64;
+        if (estimatedSegmentBytes > THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES) {
+          const err = new Error('Segments payload exceeds 2 MB limit.');
+          err.code = 'invalid_request';
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+    }
+    let parsedAttachments = data.attachments;
+    if (typeof parsedAttachments === 'string') {
+      if (Buffer.byteLength(parsedAttachments, 'utf8') > THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES) {
+        const err = new Error('Attachments payload exceeds 12 MB limit.');
+        err.code = 'attachment_limit_exceeded';
+        err.statusCode = 400;
+        throw err;
+      }
+      try {
+        parsedAttachments = parsedAttachments.trim() ? JSON.parse(parsedAttachments) : [];
+      } catch {
+        const err = new Error('Invalid JSON in `attachments`.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+    if (
+      parsedAttachments !== undefined &&
+      parsedAttachments !== null &&
+      !Array.isArray(parsedAttachments)
+    ) {
+      const err = new Error('`attachments` must be an array.');
+      err.code = 'invalid_request';
+      err.statusCode = 400;
+      throw err;
+    }
+    if (Array.isArray(parsedAttachments) && parsedAttachments.length > THREAD_ATTACHMENT_MAX_COUNT) {
+      const err = new Error(
+        `Too many attachments: maximum ${THREAD_ATTACHMENT_MAX_COUNT} per message.`,
+      );
+      err.code = 'attachment_limit_exceeded';
+      err.statusCode = 400;
+      throw err;
+    }
+    if (Array.isArray(parsedAttachments) && parsedAttachments.length > 0) {
+      let estimatedBase64Bytes = 0;
+      for (const item of parsedAttachments) {
+        if (typeof item?.dataBase64 === 'string') {
+          estimatedBase64Bytes += item.dataBase64.length;
+          if (estimatedBase64Bytes > THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES) {
+            const err = new Error('Attachments payload exceeds 12 MB limit.');
+            err.code = 'attachment_limit_exceeded';
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+      }
+    }
     const res = await sendThreadMessage({
       threadId: data.threadId || '',
-      message: data.message || '',
+      message: data.message ?? '',
+      quotes: parsedQuotes,
+      segments: parsedSegments,
+      attachments: parsedAttachments,
       skillName: data.skillName || '',
       model: data.model || '',
       modelEnum: data.modelEnum || '',
@@ -734,8 +964,9 @@ async function handleThreadSend(data = {}) {
     return {
       ok: false,
       action: 'send',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
       error: err.message,
-      ...(err?.code ? { errorCode: err.code } : {}),
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
@@ -814,6 +1045,44 @@ async function handleThreadMarkRead(data = {}) {
   }
 }
 registerDualApi('/api/thread_mark_read', handleThreadMarkRead);
+
+async function handleThreadMergeRequest(data = {}) {
+  const safeData = data && typeof data === 'object' ? data : {};
+  try {
+    const res = await requestWorktreeMergeToCoordinator({
+      threadId: safeData.threadId,
+      workspacePath: safeData.workspacePath || safeData.workspace || '',
+      workspaceKey: safeData.workspaceKey || '',
+      scopeKey: safeData.scopeKey || '',
+      projectId: safeData.projectId || '',
+      coordinatorId: safeData.coordinatorId || '',
+      conversationId: safeData.conversationId || '',
+      targetBranch: safeData.targetBranch,
+      mergeStrategy: safeData.mergeStrategy,
+      note: safeData.note,
+      locale: safeData.locale || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'thread_worktree_merge_request',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    const statusCode = inferTaskErrorStatusCode(err);
+    const errorCode = err?.code ? String(err.code) : inferTaskErrorCode(err);
+    return {
+      ok: false,
+      action: 'thread_worktree_merge_request',
+      statusCode: statusCode >= 400 && statusCode < 600 ? statusCode : 500,
+      errorCode: errorCode || 'merge_request_failed',
+      error: err?.message || 'Failed to request worktree merge.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/thread_merge_request', handleThreadMergeRequest, 'POST');
 
 async function handleInit(data = {}) {
   try {

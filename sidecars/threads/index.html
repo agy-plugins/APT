@@ -193,6 +193,7 @@
           </div>
           <div id="goal-title" class="goal-title">Current Project</div>
           <div id="goal-sub" class="goal-sub"></div>
+          <div id="goal-companion" class="goal-companion"></div>
         </div>
 
         <div id="migration-transition-banner" class="migration-transition-banner" hidden>
@@ -209,7 +210,6 @@
         <div id="decisions-panel" class="decisions-panel" hidden></div>
 
         <div id="threads-cards"></div>
-        <div id="external-codex-section" class="ext-codex-section" hidden></div>
       </div>
 
       <!-- Tab 2: Library (Two-Tier Shared Project Memory & Active Git Worktrees) -->
@@ -297,10 +297,33 @@
 
       <!-- Tab 3: Archived Threads -->
       <div id="archived-pane" hidden>
+        <div id="archived-subtabs" class="archived-subtabs" role="tablist" aria-label="Archived sections" hidden>
+          <button type="button" role="tab" id="btn-archived-subtab-threads" class="archived-subtab-btn active" data-archived-subtab="threads" aria-selected="true">
+            <span id="lbl-archived-subtab-threads" class="archived-subtab-lbl">Archived Threads</span>
+            <span id="cnt-archived-subtab-threads" class="archived-subtab-cnt tabular">0</span>
+          </button>
+          <button type="button" role="tab" id="btn-archived-subtab-ext" class="archived-subtab-btn" data-archived-subtab="external_codex" aria-selected="false">
+            <span id="lbl-archived-subtab-ext" class="archived-subtab-lbl">External Codex</span>
+            <span id="cnt-archived-subtab-ext" class="archived-subtab-cnt tabular" hidden>0</span>
+          </button>
+        </div>
+        <section id="archived-tasks-section" class="pt-card pt-ctask-arch-sec collapsed" hidden>
+          <div class="pt-ctask-arch-sec-hdr">
+            <button type="button" id="coord-tasks-arch-sec-toggle" class="pt-ctask-arch-sec-toggle" data-action="coord-arch-tasks-toggle" aria-expanded="false" aria-controls="coord-tasks-arch-sec-body">
+              <span class="pt-ctask-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="lbl-coord-tasks-arch-sec" class="pt-ctask-arch-sec-title">Archived Tasks</span>
+              <span id="cnt-coord-tasks-arch-sec" class="pt-ctask-arch-sec-cnt pt-count-pill tabular">0</span>
+            </button>
+          </div>
+          <div id="coord-tasks-arch-sec-body" class="pt-ctask-arch-sec-body" hidden></div>
+        </section>
         <div id="archived-empty" class="empty" hidden></div>
         <div id="archived-card" class="pt-card archived-card" hidden>
-          <div class="archived-card-hdr">
-            <div id="archived-subhead" class="tasks-subhead archived-subhead"></div>
+          <div class="archived-card-hdr card-head">
+            <button type="button" id="btn-archived-threads-toggle" class="archived-card-toggle" aria-expanded="true" aria-controls="archived-list">
+              <span class="sec-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
+              <span id="archived-subhead" class="tasks-subhead archived-subhead"><span id="archived-card-title">Archived</span> <span id="archived-card-count" class="archived-card-count pt-count-pill tabular">0</span></span>
+            </button>
             <div id="archived-filter-bar" class="archived-filter-bar" role="tablist" aria-label="Filter archived threads">
               <button type="button" role="tab" id="btn-arch-filter-all" class="arch-filter-btn active" data-arch-filter="all" aria-selected="true">
                 <span id="lbl-arch-filter-all" class="arch-filter-lbl">All</span>
@@ -320,16 +343,7 @@
           </div>
           <div id="archived-list"></div>
         </div>
-        <section id="archived-tasks-section" class="pt-card pt-ctask-arch-sec collapsed" hidden>
-          <div class="pt-ctask-arch-sec-hdr">
-            <button type="button" id="coord-tasks-arch-sec-toggle" class="pt-ctask-arch-sec-toggle" data-action="coord-arch-tasks-toggle" aria-expanded="false" aria-controls="coord-tasks-arch-sec-body">
-              <span class="pt-ctask-chev" aria-hidden="true"><svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></span>
-              <span id="lbl-coord-tasks-arch-sec" class="pt-ctask-arch-sec-title">Archived Tasks</span>
-              <span id="cnt-coord-tasks-arch-sec" class="pt-ctask-arch-sec-cnt tabular">0</span>
-            </button>
-          </div>
-          <div id="coord-tasks-arch-sec-body" class="pt-ctask-arch-sec-body" hidden></div>
-        </section>
+        <div id="external-codex-section" class="ext-codex-section" hidden></div>
       </div>
     </div>
   </section>
@@ -358,6 +372,7 @@
         <span id="chat-status-dot" class="sdot ok"></span>
         <button type="button" id="btn-chat-coord" class="row-act" hidden></button>
         <button type="button" id="btn-sync-coord" class="row-act"></button>
+        <button type="button" id="btn-merge-wt-cur" class="row-act act-merge" hidden></button>
         <button type="button" id="btn-clean-wt-cur" class="row-act act-clean-wt" hidden></button>
         <button type="button" id="btn-archive-cur" class="row-act"></button>
         <button type="button" id="btn-popout-cur" class="icon-ghost-btn">
@@ -388,11 +403,16 @@
       </div>
       <div id="pt-model-menu" class="pt-model-menu" role="listbox" hidden></div>
       <div id="pt-slash-menu" class="pt-slash-menu" role="listbox" hidden></div>
+      <div id="pt-attach-menu" class="pt-attach-menu" role="menu" hidden></div>
+      <div id="pt-composer-quote-preview" class="pt-composer-quote-preview" role="dialog" aria-label="Quote preview" hidden></div>
+      <input type="file" id="pt-attach-file-input" multiple hidden />
       <div id="composer-host-cmd-banner" class="composer-host-cmd-banner" hidden></div>
       <div class="composer-pill">
         <div id="composer-model-banner" class="composer-model-banner" role="status" aria-live="polite" hidden></div>
+        <div id="composer-quote-bar" class="composer-quote-bar" hidden></div>
+        <div id="composer-attach-bar" class="composer-attach-bar" hidden></div>
         <div id="composer-skill-bar" class="composer-skill-bar" hidden></div>
-        <textarea id="chat-input" rows="1"></textarea>
+        <div id="chat-input" class="chat-input-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder=""></div>
         <div class="composer-bar">
           <span id="composer-meta" class="composer-meta"></span>
           <button type="button" id="btn-send" class="send-circle">
@@ -402,6 +422,7 @@
       </div>
     </div>
     <div id="ext-readonly-footer" class="ext-readonly-footer" hidden></div>
+    <div id="pt-ctx-popover" class="pt-ctx-popover" role="dialog" aria-label="Context window" hidden></div>
   </section>
 
   <!-- ==================== VIEW C: DEFAULT MODEL SETTINGS SLIDE-OVER ==================== -->
@@ -617,6 +638,29 @@
         <div id="codex-settings-err" class="err" hidden></div>
       </div>
 
+      <div id="settings-appearance-card" class="pt-card appearance-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-appearance-hdr" class="settings-card-title">Companion &amp; Motion</span>
+          <button type="button" id="btn-appearance-reset" class="row-act">Reset Defaults</button>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-appearance-skin" class="settings-group-label">Companion Skin</div>
+          <div id="set-appearance-skin-grid" class="appearance-skin-grid" role="radiogroup" aria-labelledby="lbl-appearance-skin"></div>
+          <div id="desc-appearance-skin" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-appearance-motion" class="settings-group-label">Motion Intensity</div>
+          <div id="set-appearance-motion-seg" class="seg-group appearance-motion-seg" role="radiogroup" aria-labelledby="lbl-appearance-motion">
+            <button type="button" role="radio" class="seg-btn active" data-motion-pref="normal" id="btn-motion-normal" aria-checked="true">Standard</button>
+            <button type="button" role="radio" class="seg-btn" data-motion-pref="soft" id="btn-motion-soft" aria-checked="false">Soft</button>
+            <button type="button" role="radio" class="seg-btn" data-motion-pref="off" id="btn-motion-off" aria-checked="false">Off</button>
+          </div>
+          <div id="desc-appearance-motion" class="settings-field-hint"></div>
+        </div>
+      </div>
+
       <div id="settings-update-card" class="pt-card update-card">
         <div class="settings-card-hdr update-card-hdr">
           <span id="lbl-update-hdr" class="settings-card-title">Version &amp; Updates</span>
@@ -720,6 +764,15 @@
     </div>
   </section>
 
+  <!-- ==================== SELECTION QUOTE FLOATING POPOVER ==================== -->
+  <div id="pt-quote-popover" class="pt-quote-popover" role="toolbar" hidden>
+    <button type="button" id="btn-selection-quote" class="pt-quote-pop-btn" title="Quote selection (Ctrl+L)" aria-label="Quote selection (Ctrl+L)">
+      <svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/><path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/></svg>
+      <span id="lbl-selection-quote">Quote</span>
+      <kbd id="kbd-selection-quote" class="pt-quote-kbd">Ctrl+L</kbd>
+    </button>
+  </div>
+
   <!-- ==================== IN-DOM CONFIRMATION MODAL (ARCHIVE / WORKTREE CLEANUP) ==================== -->
   <div id="pt-modal-backdrop" class="pt-modal-backdrop" hidden>
     <div id="pt-modal" class="pt-modal" role="dialog" aria-modal="true" aria-labelledby="pt-modal-title">
@@ -763,6 +816,39 @@
           </div>
         </div>
         <div id="pt-modal-batch-list" class="pt-modal-batch-list" hidden></div>
+        <div id="pt-modal-media-box" class="pt-modal-media-box" hidden></div>
+        <div id="pt-modal-merge-box" class="pt-modal-merge-box" hidden>
+          <div id="pt-modal-merge-route" class="pt-merge-route">
+            <div class="pt-merge-node">
+              <span id="lbl-merge-source" class="pt-merge-node-lbl">Source branch</span>
+              <span id="val-merge-source" class="pt-merge-node-branch mono"></span>
+            </div>
+            <span class="pt-merge-arrow" aria-hidden="true">→</span>
+            <div class="pt-merge-node is-target">
+              <span id="lbl-merge-target-preview" class="pt-merge-node-lbl">Target branch</span>
+              <span id="val-merge-target-preview" class="pt-merge-node-branch mono"></span>
+            </div>
+          </div>
+          <div class="field pt-merge-field">
+            <label id="lbl-merge-target" for="pt-modal-merge-target">Target branch</label>
+            <input id="pt-modal-merge-target" type="text" maxlength="120" autocomplete="off" spellcheck="false" />
+            <div id="pt-modal-merge-presets" class="pt-merge-presets" hidden></div>
+            <div id="pt-modal-merge-hint" class="pt-merge-hint" hidden></div>
+          </div>
+          <div class="field pt-merge-field">
+            <label id="lbl-merge-strategy" for="pt-modal-merge-strategy">Merge strategy</label>
+            <select id="pt-modal-merge-strategy">
+              <option value="auto">Auto (follow repo convention)</option>
+              <option value="merge">Linear merge (merge)</option>
+              <option value="cherry-pick">Cherry-pick commits</option>
+            </select>
+          </div>
+          <div class="field pt-merge-field">
+            <label id="lbl-merge-note" for="pt-modal-merge-note">Instructions for Coordinator (optional)</label>
+            <input id="pt-modal-merge-note" type="text" maxlength="300" autocomplete="off" />
+          </div>
+          <div id="pt-modal-merge-guard" class="pt-merge-guard"></div>
+        </div>
         <div id="pt-modal-release-notes" class="pt-modal-release-notes" hidden>
           <div class="update-release-notes-hdr">
             <div class="update-release-notes-meta">

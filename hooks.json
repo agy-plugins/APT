@@ -10,7 +10,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "invoke_subagent|run_workflow",
+        "matcher": "invoke_subagent|run_workflow|edit_file|write_file",
         "hooks": [
           {
             "type": "command",

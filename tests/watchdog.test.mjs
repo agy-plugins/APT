@@ -40,6 +40,7 @@ import {
   syncThreads,
 } from '../lib/store.mjs';
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
+import { resetCodexEventsCache } from '../lib/engines/codex-events.mjs';
 
 function createTempEnv(t, prefix = 'pt-wd-') {
   const tempRoot = makeTestTempDir(prefix);
@@ -930,7 +931,7 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   const hookMjs = readFileSync(new URL('../scripts/hook-handler.mjs', import.meta.url), 'utf8');
 
   // 1. Backend routes, rev 23, capabilities union, lifecycle cleanup, and DIRECTIVE_VERSION=20 preserved
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*23\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*24\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
@@ -946,7 +947,7 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   assert.match(hookMjs, /consumePendingWatchdogAlertsForPreInvocation/);
 
   // 2. Frontend rev 23, capability gating, write-API safety (timeoutMs: 0, allowGetFallback: false, res.action verification)
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*23\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*24\s*;/);
   assert.match(appJs, /function\s+supportsWatchdogPatrol\s*\(/);
   assert.match(appJs, /serverCapabilities\.has\(['"]watchdog_patrol['"]\)/);
   assert.match(
@@ -1800,4 +1801,313 @@ test('Issue #6 P1-8: Threads waiting on user action (ask_question / confirmation
   assert.equal(waitEval.recovered, true);
   assert.equal(waitEval.skipReason, 'waiting_user_action');
   assert.equal(waitEval.entry.state, 'cleared');
+});
+
+test('Issue #55: evaluateThreadWatchdogState suppresses codex_process_failed when turn.completed + exitCode 0 + !hasTurnError are present, while preserving true failure alerts', () => {
+  const t0 = Date.UTC(2026, 11, 3, 8, 0, 0);
+
+  // 1. Stale abnormalExit + waitingReason=error on thread whose events confirm clean turn.completed + exitCode 0 -> must clear, zero stall
+  const cleanEval = evaluateThreadWatchdogState({
+    thread: {
+      threadId: 'thr-wd-55-clean',
+      engine: 'codex',
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      archived: false,
+      codex: {
+        abnormalExit: true,
+        exitCode: 0,
+        exitSignal: '',
+        exitedAt: new Date(t0 - 60_000).toISOString(),
+      },
+      createdAt: new Date(t0 - 120_000).toISOString(),
+      updatedAt: new Date(t0 - 60_000).toISOString(),
+    },
+    signals: {
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      codexAbnormalExit: true,
+      liveAct: {
+        turnCompletedInCurrentTurn: true,
+        hasTurnError: false,
+        turnExitCode: 0,
+        turnExitSignal: '',
+      },
+      completion: {
+        turnCompletedInCurrentTurn: true,
+        hasTurnError: false,
+        fullReport: '### 线程总结\n完成',
+        stepIndex: 5,
+      },
+      transcriptStat: { exists: true, size: 512, mtimeMs: t0 - 60_000 },
+    },
+    prevEntry: {
+      state: 'stalled',
+      stalled: true,
+      stallReason: 'codex_process_failed',
+      stallFingerprint: 'codex_process_failed|s:0|b:512|rs:RUN_STATE_IDLE|bg:0',
+      updatedAt: new Date(t0 - 30_000).toISOString(),
+    },
+    config: WATCHDOG_DEFAULTS,
+    nowMs: t0,
+  });
+  assert.equal(cleanEval.stalled, false);
+  assert.equal(cleanEval.shouldAlert, false);
+  assert.equal(cleanEval.recovered, true);
+  assert.equal(cleanEval.skipReason, 'idle');
+  assert.equal(cleanEval.entry.state, 'cleared');
+
+  // 2. Genuine failure (hasTurnError: true or non-zero exitCode) still raises codex_process_failed
+  const realFailEval = evaluateThreadWatchdogState({
+    thread: {
+      threadId: 'thr-wd-55-fail',
+      engine: 'codex',
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      archived: false,
+      codex: {
+        abnormalExit: true,
+        exitCode: 1,
+        exitSignal: '',
+        exitedAt: new Date(t0 - 60_000).toISOString(),
+      },
+      createdAt: new Date(t0 - 120_000).toISOString(),
+      updatedAt: new Date(t0 - 60_000).toISOString(),
+    },
+    signals: {
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      codexAbnormalExit: true,
+      liveAct: {
+        turnCompletedInCurrentTurn: false,
+        hasTurnError: true,
+        turnExitCode: 1,
+        turnExitSignal: '',
+      },
+      completion: {
+        turnCompletedInCurrentTurn: false,
+        hasTurnError: true,
+      },
+      transcriptStat: { exists: true, size: 512, mtimeMs: t0 - 60_000 },
+    },
+    config: WATCHDOG_DEFAULTS,
+    nowMs: t0,
+  });
+  assert.equal(realFailEval.stalled, true);
+  assert.equal(realFailEval.shouldAlert, true);
+  assert.equal(realFailEval.entry.stallReason, 'codex_process_failed');
+});
+
+test('Issue #55 Review thr-426 [P1-1][P1-2][P2-1]: intermediate agent_message crash triggers codex_process_failed without washout, multi-turn crash never backfills Turn-1 lastCompletedAt, and turn.completed+signal fails closed', async (t) => {
+  const { tempRoot, stateDir } = createTempEnv(t, 'pt-wd-55-rev-');
+  t.after(() => resetCodexEventsCache());
+  const repoA = join(tempRoot, 'proj-codex-rev');
+  mkdirSync(repoA, { recursive: true });
+  const wkA = normalizeKey(repoA);
+
+  const t1DoneIso = '2026-01-01T01:00:00.000Z';
+  const t2StartIso = '2026-01-02T00:00:00.000Z';
+  const nowMs = Date.parse('2026-01-02T00:10:00.000Z');
+  const nowIso = new Date(nowMs).toISOString();
+
+  // 1. [P1-1] Intermediate agent_message before tool call, then dead process without turn.completed / pt.turn_exit
+  const midTid = 'thr-wd-55-midmsg';
+  const midRunDir = join(stateDir, 'codex-runs', midTid);
+  const midEvPath = join(midRunDir, 'events.jsonl');
+  mkdirSync(midRunDir, { recursive: true });
+  writeFileSync(
+    midEvPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Analyze repo', createdAt: t2StartIso }),
+      JSON.stringify({ type: 'thread.started', thread_id: '019cf055-mid-1111' }),
+      JSON.stringify({ type: 'turn.started', ptTimestamp: t2StartIso }),
+      JSON.stringify({
+        type: 'item.completed',
+        ptTimestamp: '2026-01-02T00:00:15.000Z',
+        item: {
+          id: 'item_mid_msg',
+          type: 'agent_message',
+          text: 'Checking repository files first...\n\n### 线程总结\n准备调用工具检查源码。',
+        },
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  // 2. [P1-2] Multi-turn crash: Turn 1 had turn.completed at t1DoneIso, Turn 2 started at t2StartIso and died without turn.completed / pt.turn_exit
+  const multiTid = 'thr-wd-55-multicrash';
+  const multiRunDir = join(stateDir, 'codex-runs', multiTid);
+  const multiEvPath = join(multiRunDir, 'events.jsonl');
+  mkdirSync(multiRunDir, { recursive: true });
+  writeFileSync(
+    multiEvPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1 ok', createdAt: '2026-01-01T00:59:00.000Z' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '019cf055-multi-2222' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Turn 1 done' } }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: t1DoneIso }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '', endedAt: t1DoneIso }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2 crash', createdAt: t2StartIso }),
+      JSON.stringify({ type: 'turn.started', ptTimestamp: t2StartIso }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm2_mid', type: 'agent_message', text: 'Intermediate message in Turn 2' } }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  // 3. [P2-1] turn.completed + fatal SIGKILL signal must fail closed in Watchdog
+  const sigTid = 'thr-wd-55-sigkill';
+  const sigRunDir = join(stateDir, 'codex-runs', sigTid);
+  const sigEvPath = join(sigRunDir, 'events.jsonl');
+  mkdirSync(sigRunDir, { recursive: true });
+  writeFileSync(
+    sigEvPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn killed after turn.completed', createdAt: t2StartIso }),
+      JSON.stringify({ type: 'turn.started', ptTimestamp: t2StartIso }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm_sig', type: 'agent_message', text: 'Done before kill' } }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: '2026-01-02T00:01:00.000Z' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: null, signal: 'SIGKILL', endedAt: '2026-01-02T00:01:01.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const reg = loadRegistry();
+  seedProject(reg, { repoPath: repoA, coordConvId: 'conv-coord-55-rev' });
+  reg.threads[midTid] = {
+    threadId: midTid,
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: `codex:${midTid}`,
+    coordinatorId: 'conv-coord-55-rev',
+    workspaceKey: wkA,
+    workspacePath: repoA,
+    repoRoot: repoA,
+    engine: 'codex',
+    threadType: 'readonly',
+    title: 'Mid-message crash',
+    runState: 'RUN_STATE_RUNNING',
+    bucket: 'working',
+    archived: false,
+    codex: {
+      runDir: midRunDir,
+      eventsFile: midEvPath,
+      turnSeq: 1,
+      exitedAt: '',
+      exitCode: null,
+      exitSignal: '',
+    },
+    createdAt: t2StartIso,
+    updatedAt: '2026-01-02T00:00:15.000Z',
+  };
+  reg.threads[multiTid] = {
+    threadId: multiTid,
+    projectSeq: 2,
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: `codex:${multiTid}`,
+    coordinatorId: 'conv-coord-55-rev',
+    workspaceKey: wkA,
+    workspacePath: repoA,
+    repoRoot: repoA,
+    engine: 'codex',
+    threadType: 'readonly',
+    title: 'Multi-turn Turn 2 crash',
+    runState: 'RUN_STATE_RUNNING',
+    bucket: 'working',
+    archived: false,
+    lastCompletedAt: t1DoneIso,
+    lastSummary: 'Turn 1 done',
+    codex: {
+      runDir: multiRunDir,
+      eventsFile: multiEvPath,
+      turnSeq: 2,
+      exitedAt: '',
+      exitCode: null,
+      exitSignal: '',
+    },
+    createdAt: '2026-01-01T00:59:00.000Z',
+    updatedAt: t2StartIso,
+  };
+  reg.threads[sigTid] = {
+    threadId: sigTid,
+    projectSeq: 3,
+    localId: 'thr-003',
+    displayId: 'thr-003',
+    conversationId: `codex:${sigTid}`,
+    coordinatorId: 'conv-coord-55-rev',
+    workspaceKey: wkA,
+    workspacePath: repoA,
+    repoRoot: repoA,
+    engine: 'codex',
+    threadType: 'readonly',
+    title: 'Signal after turn.completed',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'waiting',
+    waitingReason: '',
+    archived: false,
+    codex: {
+      runDir: sigRunDir,
+      eventsFile: sigEvPath,
+      turnSeq: 1,
+      exitedAt: '2026-01-02T00:01:01.000Z',
+      exitCode: null,
+      exitSignal: 'SIGKILL',
+      abnormalExit: false,
+    },
+    createdAt: t2StartIso,
+    updatedAt: '2026-01-02T00:01:01.000Z',
+  };
+  saveRegistry(reg);
+
+  const sentAlerts = [];
+  const res = await patrolProjectScope(wkA, {
+    manual: true,
+    deps: {
+      now: () => nowMs,
+      isCodexThreadProcessRunning: () => false,
+      getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
+      invokeAgentApiSend: async (args) => {
+        sentAlerts.push(args);
+        return { queued: true };
+      },
+    },
+  });
+
+  assert.equal(res.stalledCount, 3, 'All 3 failed Codex scenarios must trigger codex_process_failed');
+  assert.equal(res.alertedCount, 3);
+  assert.equal(sentAlerts.length, 1);
+  assert.match(sentAlerts[0].message, /codex_process_failed/);
+  assert.match(sentAlerts[0].message, /thr-001/);
+  assert.match(sentAlerts[0].message, /thr-002/);
+  assert.match(sentAlerts[0].message, /thr-003/);
+
+  const afterReg = loadRegistry();
+  const healedMid = afterReg.threads[midTid];
+  assert.equal(healedMid.runState, 'RUN_STATE_IDLE');
+  assert.equal(healedMid.bucket, 'waiting');
+  assert.equal(healedMid.waitingReason, 'error');
+  assert.equal(healedMid.codex.abnormalExit, true);
+  assert.equal(healedMid.codex.exitedAt, nowIso);
+
+  const healedMulti = afterReg.threads[multiTid];
+  assert.equal(healedMulti.runState, 'RUN_STATE_IDLE');
+  assert.equal(healedMulti.bucket, 'waiting');
+  assert.equal(healedMulti.waitingReason, 'error');
+  assert.equal(healedMulti.codex.abnormalExit, true);
+  assert.equal(
+    healedMulti.codex.exitedAt,
+    nowIso,
+    'Turn 2 crash exitedAt must use nowIso, NEVER Turn 1 historical lastCompletedAt',
+  );
+  assert.notEqual(healedMulti.codex.exitedAt, t1DoneIso);
+  assert.equal(healedMulti.lastCompletedAt, t1DoneIso);
+
+  const healedSig = afterReg.threads[sigTid];
+  assert.equal(healedSig.codex.abnormalExit, true);
+  assert.equal(healedSig.waitingReason, 'error');
 });

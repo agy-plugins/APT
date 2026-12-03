@@ -1123,7 +1123,7 @@ function makeSnap({
     serverInfo: {
       startedVersion: '2.3.0-rc.1',
       diskVersion: '2.3.0-rc.1',
-      apiRevision: 23,
+      apiRevision: 24,
       capabilities,
     },
   };
@@ -1141,9 +1141,9 @@ test('Static hygiene & slice compatibility: 3-locale I18N, SVG icons, CSS dark/l
   const cssSrc = readLf(THEME_CSS_PATH);
   const mainSrc = readLf(MAIN_MJS_PATH);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 23;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 24;/);
   assert.equal(/\bexecFileSync\b/.test(mainSrc), false, 'main.mjs must not call execFileSync');
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 23;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 24;/);
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must not contain U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must not contain U+00B7');
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);

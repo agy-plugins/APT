@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.3.1-38BDF8?style=flat-square" alt="Version v2.3.1" />
+    <img src="https://img.shields.io/badge/version-v2.4.0-38BDF8?style=flat-square" alt="Version v2.4.0" />
     <img src="https://img.shields.io/badge/dependencies-零依赖%20(Node.js%20ESM)-34D399?style=flat-square" alt="零依赖" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
@@ -97,7 +97,7 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 ### 核心机制与工程约定
 
 - **`v20` 协议、无损迁移与双装守卫（`#33`）**：由 `PreInvocation` / `PreToolUse` / `Stop` 钩子守护；`lib/migration.mjs` 在 MCP / Sidecar / Hook 并发首启下以原子锁完成只读拷贝、符号链接拒跟、路径重写与全量校验（配合 `loadRegistry()` 与 `codex-events.mjs` 运行时路径兜底自愈）；`lib/install-guard.mjs` 精确区分单份正常安装、原地升级（`legacy_dir_inplace` 零误报）与双装冲突（`dual_install`），并通过 `POST /api/migration_notice_dismiss` 支持总控过渡卡片永久关闭。
-- **总控任务清单与分组看板（`#39`）**：提供按项目隔离的 `tsk-NNN` 任务管理（`lib/tasks.mjs` 与第 9 个 MCP 工具 `manage_tasks`），支持 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 并由原生 `node:sqlite` WAL（`lib/db.mjs`）保障单事务原子一致性；Sidecar `API rev 23`（`29` 项 `SERVER_CAPABILITIES` 含 `coordinator_tasks` 与 `coordinator_task_archive_threads`, `coordinator_task_dossier`, `task_dossier_background_refresh`）新增分组/平铺看板视图、派发抽屉 `taskId` 绑定、任务管理弹窗、归档关联线程按需加载，以及归档任务弹窗双按钮（**`仅归档任务`** vs **`归档任务并归档线程 (N)`**），经 Fail-Closed 实时 `GetConversation` `runState` 预检（并发上限 6 与 `archive_thread` `forceWorktree: false`）安全清理干净已合入 Worktree 并保留未合并/有改动的 Worktree。 新增**任务全貌档案抽屉（`#49`）**（SQLite `v2` + `.agents/tasks/<localId>.md`），提供「概览 / 线程时间线 / 关联文档」三页签视图、可勾选路线图待办、线程直达跳转与仓内受控 Markdown 内联预览。 支持后台只读 side 会话异步整理档案（`#52`），具备自动解析落盘、乐观并发防覆盖与静默归档，零阻塞主总控会话。
+- **总控任务清单与分组看板（`#39`）**：提供按项目隔离的 `tsk-NNN` 任务管理（`lib/tasks.mjs` 与第 9 个 MCP 工具 `manage_tasks`），支持 `create` / `update` / `list` / `link_thread` / `unlink_thread` / `complete` / `archive` 并由原生 `node:sqlite` WAL（`lib/db.mjs`）保障单事务原子一致性；Sidecar `API rev 24`（`33` 项 `SERVER_CAPABILITIES` 含 `coordinator_tasks`、`coordinator_task_archive_threads`、`coordinator_task_dossier`、`task_dossier_background_refresh`、`thread_context_detail`、`thread_message_quotes`、`thread_attachments` 与 `thread_worktree_merge_request`）新增分组/平铺看板视图、派发抽屉 `taskId` 绑定、任务管理弹窗、归档关联线程按需加载，以及归档任务弹窗双按钮（**`仅归档任务`** vs **`归档任务并归档线程 (N)`**），经 Fail-Closed 实时 `GetConversation` `runState` 预检（并发上限 6 与 `archive_thread` `forceWorktree: false`）安全清理干净已合入 Worktree 并保留未合并/有改动的 Worktree。 新增**任务全貌档案抽屉（`#49`）**（SQLite `v2` + `.agents/tasks/<localId>.md`），提供「概览 / 线程时间线 / 关联文档」三页签视图、可勾选路线图待办、线程直达跳转与仓内受控 Markdown 内联预览。 支持后台只读 side 会话异步整理档案（`#52`），具备自动解析落盘、乐观并发防覆盖与静默归档，零阻塞主总控会话。 侧边会话详情（`#54`）对齐原生主框，新增上下文窗口圆环与 9 类明细浮层 / `tok/s`、划词浮动引用（`Ctrl+L` 与原生 `item.textBlock` 双向互通）、双引擎附件（`+` 菜单、粘贴/拖拽、Worktree 文件与安全媒体预览）、Worktree 一键合入请求、裸路径/行号跳转以及「已归档」外部 Codex 子页签与上任务下线程可折叠布局。在此之上，`v2.4.0` 进一步带来首页 6 皮肤 `#goal-companion` 总控心情件与整卡情绪氛围、输入框行内蓝色原子引用令牌、待决策标签全层级折叠自动展开定位、21 处统一折叠微交互与三档正交动效偏好（正常/柔和/关闭），以及 Codex 非致命 `item.error` 隔离（`#55`）与 Coordinator 压缩重注及防越权改码护栏（`#56`）。
 - **按模式归档、批量清理与待决策收口**：只读与 Review 线程汇报后可自主归档；Worktree 代码线程（位于 `../.worktrees/<repo>/<thread-slug>`）保留至用户验收通过后自动归档，并兼容常规合并与 `cherry-pick` 清理。工作线程标题栏提供总控级 **`一键归档`** 按钮，经 `#pt-modal` 确认并由服务端实时复核后向总控发送结构化 `[BOARD_ACTION]` 批量清理干净已合入 Worktree；已归档页签新增 **`全部 / 待清理 Worktree`** 胶囊筛选器与实时计数（对无工作树归档保持零 LS/Git 轮询开销）。显式决策支持 `send_coordinator` / `archive_thread` / `dismiss` 快捷按钮与内联 `custom_reply` 自定义指令回复（具备幂等认领、忽略审计字段 `dismissReason` / `dismissSource` 与解决后 `merge_ready` 回弹抑制），并与 Worktree 自动提示按线程去重。
 - **双层共享项目记忆与 AI 智能拆分**：将 `.agents/rules/project-memory.md` 保持为常驻薄索引（`<= 60` 行 / `~4KB`），模块细节沉淀至按需 `.agents/memory/<topic>.md` 并在派发时按关键词自动推荐。支持存量单文件记忆一键无损升级（保留校验通过的 `legacy` 归档与原子回滚，并明确归档弹窗仅重置本地状态）、在 `legacy` 专题卡片一键触发 **`智能拆分`**（`[LEGACY_TOPIC_SPLIT_REQUEST]`，由总控语义拆分并自动清理旧归档）、受控默认合入规范以及跨进程文件锁保护。
 - **Fail-Closed 隔离、后台看门狗与 `update_steps` 解锁（`#40`）**：基于实时 `GetConversation` 元数据与 Git 主仓库根执行跨项目隔离（`get_thread_detail` / `send_thread_message` / `archive_thread` 默认强制校验作用域，除非显式传 `scope: "*"`；项目内 `thr-NNN` 与兼容旧 `#N` 检索均严格限定于当前项目）。内置按项目独立运行的非阻塞后台看门狗（`lib/watchdog.mjs`），巡检长时卡滞、异步 `run_command` 任务与状态失配并支持静默、冷却与原子认领去重；`dispatch_thread` 与后续续跑经 `SendUserCascadeMessage` 携带 `customAgentSpec`（`AGENT_SURFACE_CLI`）及具体 `plannerConfig` 硬护栏（遇字段拒绝自动 fail-open 重试），为 Worker 线程精准解锁 `update_steps` 实时进度清单且对 Coordinator 零污染。
@@ -164,7 +164,7 @@ apt/
 ├── sidecars/threads/
 │   ├── sidecar.json                        # Auxiliary Pane Sidecar 视图配置（APT）
 │   ├── package.json
-│   ├── main.mjs                            # 本地 API 服务（rev 23）、双装守卫、一键换绑与 Codex 路由
+│   ├── main.mjs                            # 本地 API 服务（rev 24）、双装守卫、一键换绑与 Codex 路由
 │   ├── index.html                          # Swarm 风格 APT 看板、冲突/迁移引导卡片、设置页与预览抽屉
 │   ├── theme.css                           # --pt-* 独立命名空间样式表（深浅色主题）
 │   └── app.js                              # 实时轮询、斜杠菜单、模型草稿态、双装守卫与迁移引导交互

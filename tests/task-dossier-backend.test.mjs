@@ -1382,3 +1382,83 @@ test('MCP manage_tasks exposes 11 actions and enforces dossier ops + fail-closed
   assert.equal(byId.get(8).isError, true, 'cross-project get_dossier must fail closed');
   assert.equal(byId.get(9).isError, true, 'retired coordinator update_dossier must fail closed');
 });
+
+test('DOSSIER_SECTION_DEFS.todos new English & Traditional Chinese aliases work in parseDossierRoadmapSummary and update_dossier(section="todos")', async (t) => {
+  const env = createTempEnv(t, 'pt-dossier-todos-aliases-');
+  const repoDir = join(env.tempRoot, 'repo-aliases');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const db = openStoreDb(env.stateDir);
+  runInWriteTransaction(db, (txDb) => {
+    txDb
+      .prepare(
+        'INSERT INTO coordinators (scope_key, conversation_id, workspace_path, repo_root) VALUES (?, ?, ?, ?)',
+      )
+      .run(scopeKey, 'conv-coord-alias', repoDir, repoDir);
+  });
+
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-alias',
+    title: 'Alias Coverage Task',
+  });
+  const taskId = created.task.localId;
+
+  const newAliases = [
+    'Current Todos & Roadmap',
+    'Current Roadmap & Todos',
+    '當前待辦與路線圖',
+    '待辦與路線圖',
+    '待辦事項',
+    '路線圖',
+  ];
+
+  for (const heading of newAliases) {
+    const sampleMd = [
+      `# [${taskId}] Alias Coverage`,
+      '',
+      '## Background & Goals',
+      '- [ ] Decoy outside todos section',
+      '',
+      `## ${heading}`,
+      '- [x] Done step',
+      '- [ ] Next alias item `thr-113`',
+      '',
+      '## Linked Docs & References',
+      '- Spec',
+      '',
+    ].join('\n');
+
+    const parsed = parseDossierRoadmapSummary(sampleMd, '2026-12-03T00:00:00.000Z');
+    assert.ok(parsed, `parseDossierRoadmapSummary should parse heading "${heading}"`);
+    assert.equal(parsed.done, 1, `done count for "${heading}"`);
+    assert.equal(parsed.total, 2, `total count for "${heading}"`);
+    assert.equal(parsed.nextTodo, 'Next alias item `thr-113`', `nextTodo for "${heading}"`);
+
+    await manageTasks({
+      action: 'update_dossier',
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-alias',
+      taskId,
+      section: 'full',
+      mode: 'replace',
+      content: sampleMd,
+    });
+    const updated = await manageTasks({
+      action: 'update_dossier',
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-alias',
+      taskId,
+      section: 'todos',
+      mode: 'append',
+      content: '- [ ] Appended step',
+    });
+    const nextContent = updated.dossier.content;
+    const h2Count = (nextContent.match(/^##\s+/gm) || []).length;
+    assert.equal(h2Count, 3, `update_dossier(section="todos") must update "${heading}" in place without adding a duplicate section`);
+    assert.ok(nextContent.includes(`## ${heading}\n\n- [x] Done step\n- [ ] Next alias item \`thr-113\`\n- [ ] Appended step`));
+    assert.equal(updated.task.roadmapSummary.total, 3);
+    assert.equal(updated.task.roadmapSummary.done, 1);
+  }
+});

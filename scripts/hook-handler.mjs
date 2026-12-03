@@ -1,3 +1,13 @@
+import { createHash } from 'node:crypto';
+import {
+  closeSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   closeStoreDb,
   openStoreDb,
@@ -8,6 +18,7 @@ import {
   queryTasksByKeys,
   queryThreadByConversationId,
   runInWriteTransaction,
+  updateCoordinatorHookState,
   updateCoordinatorStepCount,
   updateThreadFieldsOptimistic,
   upsertCoordinator,
@@ -29,15 +40,603 @@ import {
   isTaskDossierRefreshThread,
   syncCompletionToCoordinator,
 } from '../lib/store.mjs';
+import { uriToPath } from '../lib/tasks.mjs';
 import {
   extractCodexThreadCompletion,
   getCodexEventsPath,
 } from '../lib/engines/codex-events.mjs';
-import { extractThreadCompletion } from '../lib/transcript.mjs';
+import { extractThreadCompletion, getTranscriptPath } from '../lib/transcript.mjs';
 import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
 
 const DIRECTIVE_VERSION = 20;
 const LEADING_SLASH_COORD_RE = /^\s*\/coord(?=$|[\s:：，,。!?！？])/i;
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+const HOOK_TRANSCRIPT_CHUNK_BYTES = 64 * 1024;
+const HOOK_TRANSCRIPT_HEAD_SIG_BYTES = 256;
+const HOOK_TRANSCRIPT_MAX_SCAN_BYTES = 16 * 1024 * 1024;
+const HOOK_TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024;
+const HOOK_TRANSCRIPT_MAX_LINE_BYTES = 4 * 1024 * 1024;
+const COMPACTION_STEP_TYPE_RE =
+  /^(?:CHECKPOINT|COMPACTION|SUMMARIZATION|CORTEX_STEP_TYPE_CHECKPOINT|CORTEX_STEP_TYPE_COMPACTION|CORTEX_STEP_TYPE_SUMMARIZATION)$/i;
+const HOOK_TX_PREFILTER_RE =
+  /(?:CHECKPOINT|COMPACTION|SUMMARIZATION|"step_index"\s*:\s*0(?![0-9])|Project Coordinator Standing Protocol|Project Coordinator Retired|<CONTEXT_SUMMARY>)/i;
+
+function normalizePathCompare(p) {
+  const resolved = resolve(String(p || ''));
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function resolveRealpathOrNearestAncestor(targetPath) {
+  const clean = uriToPath(targetPath);
+  if (!clean) return '';
+  let cur = resolve(clean);
+  const tail = [];
+  for (let i = 0; i < 64; i++) {
+    try {
+      lstatSync(cur);
+      try {
+        const realBase = realpathSync(cur);
+        return tail.length > 0 ? join(realBase, ...tail) : realBase;
+      } catch {
+        return '';
+      }
+    } catch {
+      const parent = dirname(cur);
+      if (!parent || parent === cur) break;
+      tail.unshift(basename(cur));
+      cur = parent;
+    }
+  }
+  return '';
+}
+
+function isRelativeInside(normRoot, normTarget) {
+  const rel = relative(normRoot, normTarget);
+  if (!rel) return true;
+  return !rel.startsWith('..') && rel !== '..' && !isAbsolute(rel);
+}
+
+function unwrapQuotedString(val) {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed === 'string') return parsed.trim();
+    } catch {
+      // Keep trimmed literal
+    }
+  }
+  return trimmed;
+}
+
+function extractToolTargetPath(args) {
+  if (!args || typeof args !== 'object') return '';
+  const directKeys = [
+    'Path',
+    'path',
+    'file_path',
+    'filePath',
+    'TargetFile',
+    'targetFile',
+    'target_file',
+    'AbsolutePath',
+    'absolutePath',
+    'absolute_path',
+    'FilePath',
+  ];
+  for (const k of directKeys) {
+    const v = unwrapQuotedString(args[k]);
+    if (v) return v;
+  }
+  for (const [k, rawVal] of Object.entries(args)) {
+    if (/^(?:file_?path|target_?file|absolute_?path|path)$/i.test(k)) {
+      const v = unwrapQuotedString(rawVal);
+      if (v) return v;
+    }
+  }
+  return '';
+}
+
+function parseLocalTargetPath(rawTarget, baseDir) {
+  if (!rawTarget || CONTROL_CHAR_RE.test(rawTarget)) return '';
+  let decoded = rawTarget;
+  if (/^file:/i.test(rawTarget)) {
+    if (/[?#]/.test(rawTarget) || /%(?![0-9A-Fa-f]{2})/.test(rawTarget)) {
+      return '';
+    }
+    decoded = uriToPath(rawTarget);
+    if (!decoded || CONTROL_CHAR_RE.test(decoded)) return '';
+  } else if (SCHEME_PREFIX_RE.test(rawTarget) && !/^[A-Za-z]:/.test(rawTarget)) {
+    return '';
+  }
+  if (/^[A-Za-z]:(?![\\/])/.test(decoded)) return '';
+  if (isAbsolute(decoded)) return resolve(decoded);
+  if (baseDir) return resolve(baseDir, decoded);
+  return '';
+}
+
+function evaluateCoordinatorRepoEditGuard(coord, toolName, args, input) {
+  if (!coord || (toolName !== 'edit_file' && toolName !== 'write_file')) {
+    return { decision: 'allow' };
+  }
+  const rawTarget = extractToolTargetPath(args);
+  if (!rawTarget) {
+    return { decision: 'allow' };
+  }
+  const rawBase =
+    input?.cwd ||
+    (Array.isArray(input?.workspacePaths) && input.workspacePaths[0]) ||
+    coord.workspacePath ||
+    coord.repoRoot ||
+    '';
+  const baseDir = rawBase ? parseLocalTargetPath(String(rawBase).trim(), '') : '';
+  const absTarget = parseLocalTargetPath(rawTarget, baseDir);
+  if (!absTarget) {
+    return { decision: 'allow' };
+  }
+
+  const realTarget = resolveRealpathOrNearestAncestor(absTarget);
+  if (!realTarget) {
+    return { decision: 'allow' };
+  }
+  const normRealTarget = normalizePathCompare(realTarget);
+
+  const rawRoots = [];
+  for (const candidate of [coord.repoRoot, coord.workspacePath]) {
+    const cleanCand = parseLocalTargetPath(String(candidate || '').trim(), '');
+    if (cleanCand) rawRoots.push(cleanCand);
+  }
+  if (rawRoots.length === 0) {
+    return { decision: 'allow' };
+  }
+
+  const realRoots = [];
+  const seenRealRoots = new Set();
+  for (const r of rawRoots) {
+    const realR = resolveRealpathOrNearestAncestor(r) || r;
+    const normR = normalizePathCompare(realR);
+    if (normR && !seenRealRoots.has(normR)) {
+      seenRealRoots.add(normR);
+      realRoots.push(normR);
+    }
+  }
+
+  let insideBoundRoot = false;
+  let insideExemptSubdir = false;
+  for (const normRoot of realRoots) {
+    if (!isRelativeInside(normRoot, normRealTarget)) continue;
+    insideBoundRoot = true;
+    const rel = relative(normRoot, normRealTarget);
+    const firstSeg = rel ? rel.split(/[\\/]/)[0] : '';
+    const cmpSeg = process.platform === 'win32' ? firstSeg.toLowerCase() : firstSeg;
+    if (cmpSeg === '.agents' || cmpSeg === '.worktrees') {
+      insideExemptSubdir = true;
+      break;
+    }
+  }
+
+  if (!insideBoundRoot || insideExemptSubdir) {
+    return { decision: 'allow' };
+  }
+
+  const repo = coord.repoRoot || coord.workspacePath || '';
+  const cid = coord.conversationId || '';
+  const dispatchHint = coord.repoRoot
+    ? `createWorktree: true, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)}`
+    : `createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)}`;
+  return {
+    decision: 'deny',
+    reason:
+      `This conversation is bound as the Project Coordinator for ${repo}; direct ${toolName} edits to repository source files (${absTarget}) are blocked. ` +
+      `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" (${dispatchHint}) to create a tracked thr-NNN thread. ` +
+      'Only .agents/ (tasks/memory/rules), .worktrees/, and files outside the repository (such as Artifact or scratch files) may be edited directly.',
+  };
+}
+
+function readExactBytes(fd, buf, length, position) {
+  let total = 0;
+  while (total < length) {
+    const n = readSync(fd, buf, total, length - total, position + total);
+    if (n <= 0) break;
+    total += n;
+  }
+  return total;
+}
+
+function computeFileHeadHash(fd, size) {
+  const sigLen = Math.min(size, HOOK_TRANSCRIPT_HEAD_SIG_BYTES);
+  if (sigLen <= 0) return { headHash: '', headSigLen: 0 };
+  const buf = Buffer.allocUnsafe(sigLen);
+  const n = readExactBytes(fd, buf, sigLen, 0);
+  const slice = buf.subarray(0, n);
+  return {
+    headHash: createHash('sha1').update(slice).digest('hex'),
+    headSigLen: n,
+  };
+}
+
+function processHookTranscriptLine(state, line, lineByteOffset) {
+  if (!line || (!HOOK_TX_PREFILTER_RE.test(line) && !line.includes('\\u'))) {
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object') return;
+
+  if (parsed.step_index === 0) {
+    state.windowHasProtocol = false;
+    state.windowHasRetiredNotice = false;
+  }
+
+  if (typeof parsed.type === 'string' && COMPACTION_STEP_TYPE_RE.test(parsed.type)) {
+    state.windowHasProtocol = false;
+    state.windowHasRetiredNotice = false;
+    state.lastCheckpointOffset = lineByteOffset;
+    if (Number.isInteger(parsed.step_index) && parsed.step_index >= 0) {
+      state.latestCheckpointStep = parsed.step_index;
+    }
+    return;
+  }
+
+  if (
+    (parsed.type === 'USER_INPUT' || parsed.type === 'SYSTEM_MESSAGE') &&
+    typeof parsed.content === 'string'
+  ) {
+    const outer = parsed.content.replace(/<USER_REQUEST>[\s\S]*?<\/USER_REQUEST>/gi, '');
+    if (/<CONTEXT_SUMMARY>/i.test(outer)) {
+      state.windowHasProtocol = false;
+      state.windowHasRetiredNotice = false;
+      state.lastContextSummaryOffset = lineByteOffset;
+      if (Number.isInteger(parsed.step_index) && parsed.step_index >= 0) {
+        state.latestContextSummaryStep = parsed.step_index;
+      }
+    }
+  }
+
+  if (
+    parsed.type === 'SYSTEM_MESSAGE' &&
+    typeof parsed.content === 'string' &&
+    !parsed.content.includes('[Message]')
+  ) {
+    if (parsed.content.includes('[Project Coordinator Standing Protocol')) {
+      state.windowHasProtocol = true;
+    }
+    if (parsed.content.includes('[Project Coordinator Retired')) {
+      state.windowHasRetiredNotice = true;
+    }
+  }
+}
+
+function inspectTranscriptForHook(convId, overrideTranscriptPath = '', prevProbeState = null) {
+  const emptyState = {
+    latestCheckpointStep: -1,
+    latestContextSummaryStep: -1,
+    lastCheckpointOffset: -1,
+    lastContextSummaryOffset: -1,
+    windowHasProtocol: false,
+    windowHasRetiredNotice: false,
+  };
+  const rawOverride = String(overrideTranscriptPath || '').trim();
+  const targetPath = rawOverride
+    ? parseLocalTargetPath(rawOverride, '')
+    : getTranscriptPath(convId);
+  if (!targetPath) {
+    return {
+      exists: false,
+      resumedFromCursor: false,
+      effective: emptyState,
+      persistedProbeState: null,
+    };
+  }
+
+  let fd = -1;
+  try {
+    fd = openSync(targetPath, 'r');
+  } catch {
+    return {
+      exists: false,
+      resumedFromCursor: false,
+      effective: emptyState,
+      persistedProbeState: null,
+    };
+  }
+
+  try {
+    const st = fstatSync(fd);
+    const fileSize = Math.max(0, Number(st.size) || 0);
+    const ino = String(st.ino ?? '');
+    const { headHash, headSigLen } = computeFileHeadHash(fd, fileSize);
+
+    let headMatched = false;
+    if (
+      prevProbeState &&
+      typeof prevProbeState === 'object' &&
+      (!prevProbeState.path ||
+        normalizePathCompare(prevProbeState.path) === normalizePathCompare(targetPath)) &&
+      prevProbeState.ino === ino &&
+      Number.isFinite(prevProbeState.offset) &&
+      prevProbeState.offset >= 0 &&
+      prevProbeState.offset <= fileSize &&
+      typeof prevProbeState.headHash === 'string' &&
+      Number.isFinite(prevProbeState.headSigLen) &&
+      prevProbeState.headSigLen >= 0 &&
+      prevProbeState.headSigLen <= fileSize
+    ) {
+      if (prevProbeState.headSigLen === 0 && prevProbeState.headHash === '') {
+        headMatched = true;
+      } else if (prevProbeState.headSigLen === headSigLen) {
+        headMatched = prevProbeState.headHash === headHash;
+      } else {
+        const cmpLen = prevProbeState.headSigLen;
+        const cmpBuf = Buffer.allocUnsafe(cmpLen);
+        const nCmp = readExactBytes(fd, cmpBuf, cmpLen, 0);
+        headMatched =
+          nCmp === cmpLen &&
+          createHash('sha1').update(cmpBuf).digest('hex') === prevProbeState.headHash;
+      }
+    }
+
+    const resumedFromCursor = Boolean(headMatched);
+    const committedState = resumedFromCursor
+      ? {
+          latestCheckpointStep: Number.isInteger(prevProbeState.latestCheckpointStep)
+            ? prevProbeState.latestCheckpointStep
+            : -1,
+          latestContextSummaryStep: Number.isInteger(prevProbeState.latestContextSummaryStep)
+            ? prevProbeState.latestContextSummaryStep
+            : -1,
+          lastCheckpointOffset: Number.isFinite(prevProbeState.lastCheckpointOffset)
+            ? prevProbeState.lastCheckpointOffset
+            : -1,
+          lastContextSummaryOffset: Number.isFinite(prevProbeState.lastContextSummaryOffset)
+            ? prevProbeState.lastContextSummaryOffset
+            : -1,
+          windowHasProtocol: Boolean(prevProbeState.windowHasProtocol),
+          windowHasRetiredNotice: Boolean(prevProbeState.windowHasRetiredNotice),
+        }
+      : { ...emptyState };
+
+    let scanStart = resumedFromCursor ? Math.floor(prevProbeState.offset) : 0;
+    let dropFirstPartialLine = false;
+    if (fileSize - scanStart > HOOK_TRANSCRIPT_MAX_SCAN_BYTES) {
+      scanStart = Math.max(0, fileSize - HOOK_TRANSCRIPT_TAIL_BYTES);
+      if (scanStart > 0) {
+        const prevByte = Buffer.allocUnsafe(1);
+        const nPrev = readExactBytes(fd, prevByte, 1, scanStart - 1);
+        dropFirstPartialLine = nPrev !== 1 || prevByte[0] !== 0x0a;
+      }
+    }
+
+    let committedOffset = scanStart;
+    if (scanStart < fileSize) {
+      const chunkBuf = Buffer.allocUnsafe(HOOK_TRANSCRIPT_CHUNK_BYTES);
+      let pos = scanStart;
+      let carry = null;
+      let carryStartByteOffset = pos;
+      let skipOversizedLine = false;
+      let droppingFirst = dropFirstPartialLine;
+
+      while (pos < fileSize) {
+        const toRead = Math.min(HOOK_TRANSCRIPT_CHUNK_BYTES, fileSize - pos);
+        const n = readSync(fd, chunkBuf, 0, toRead, pos);
+        if (n <= 0) break;
+        const slice = chunkBuf.subarray(0, n);
+        let lineStart = 0;
+
+        while (lineStart < n) {
+          const nlIdx = slice.indexOf(0x0a, lineStart);
+          if (nlIdx === -1) break;
+          committedOffset = pos + nlIdx + 1;
+
+          if (skipOversizedLine || droppingFirst) {
+            skipOversizedLine = false;
+            droppingFirst = false;
+            carry = null;
+            lineStart = nlIdx + 1;
+            continue;
+          }
+
+          const lineByteOffset = carry ? carryStartByteOffset : pos + lineStart;
+          let seg = slice.subarray(lineStart, nlIdx);
+          if (carry) {
+            if (carry.length + seg.length > HOOK_TRANSCRIPT_MAX_LINE_BYTES) {
+              carry = null;
+              lineStart = nlIdx + 1;
+              continue;
+            }
+            seg = Buffer.concat([carry, seg]);
+            carry = null;
+          }
+          if (seg.length > 0 && seg[seg.length - 1] === 0x0d) {
+            seg = seg.subarray(0, seg.length - 1);
+          }
+          if (seg.length > 0) {
+            processHookTranscriptLine(committedState, seg.toString('utf8'), lineByteOffset);
+          }
+          lineStart = nlIdx + 1;
+        }
+
+        if (lineStart < n) {
+          const rem = slice.subarray(lineStart, n);
+          if (!skipOversizedLine) {
+            if (!carry) {
+              carryStartByteOffset = pos + lineStart;
+              if (rem.length > HOOK_TRANSCRIPT_MAX_LINE_BYTES) {
+                skipOversizedLine = true;
+              } else {
+                carry = Buffer.from(rem);
+              }
+            } else if (carry.length + rem.length > HOOK_TRANSCRIPT_MAX_LINE_BYTES) {
+              carry = null;
+              skipOversizedLine = true;
+            } else {
+              carry = Buffer.concat([carry, rem]);
+            }
+          }
+        }
+        pos += n;
+      }
+
+      const effectiveState = { ...committedState };
+      if (carry && carry.length > 0 && !droppingFirst && !skipOversizedLine) {
+        let seg = carry;
+        if (seg[seg.length - 1] === 0x0d) {
+          seg = seg.subarray(0, seg.length - 1);
+        }
+        if (seg.length > 0) {
+          processHookTranscriptLine(effectiveState, seg.toString('utf8'), carryStartByteOffset);
+        }
+      }
+
+      return {
+        exists: true,
+        resumedFromCursor,
+        effective: effectiveState,
+        persistedProbeState: {
+          path: targetPath,
+          ino,
+          size: fileSize,
+          offset: committedOffset,
+          headHash,
+          headSigLen,
+          latestCheckpointStep: committedState.latestCheckpointStep,
+          latestContextSummaryStep: committedState.latestContextSummaryStep,
+          lastCheckpointOffset: Math.max(
+            committedState.lastCheckpointOffset,
+            effectiveState.lastCheckpointOffset,
+          ),
+          lastContextSummaryOffset: Math.max(
+            committedState.lastContextSummaryOffset,
+            effectiveState.lastContextSummaryOffset,
+          ),
+          windowHasProtocol: committedState.windowHasProtocol,
+          windowHasRetiredNotice: committedState.windowHasRetiredNotice,
+        },
+      };
+    }
+
+    return {
+      exists: true,
+      resumedFromCursor,
+      effective: { ...committedState },
+      persistedProbeState: {
+        path: targetPath,
+        ino,
+        size: fileSize,
+        offset: committedOffset,
+        headHash,
+        headSigLen,
+        latestCheckpointStep: committedState.latestCheckpointStep,
+        latestContextSummaryStep: committedState.latestContextSummaryStep,
+        lastCheckpointOffset: committedState.lastCheckpointOffset,
+        lastContextSummaryOffset: committedState.lastContextSummaryOffset,
+        windowHasProtocol: committedState.windowHasProtocol,
+        windowHasRetiredNotice: committedState.windowHasRetiredNotice,
+      },
+    };
+  } catch {
+    return {
+      exists: false,
+      resumedFromCursor: false,
+      effective: emptyState,
+      persistedProbeState: null,
+    };
+  } finally {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
+function evaluateCompactionAndRollback({
+  txInspect,
+  prevLastStepCount = 0,
+  prevCheckpointStep = -1,
+  prevContextSummaryStep = -1,
+  prevProbeState = null,
+  hasStepCount = false,
+  stepCount = -1,
+  rawUserInput = '',
+  windowHasFlagName = 'windowHasProtocol',
+}) {
+  const prevStep = Number(prevLastStepCount) || 0;
+  const stepDropCompacted = Boolean(hasStepCount && prevStep > 0 && stepCount < prevStep);
+
+  const outerUserInput = String(rawUserInput || '').replace(
+    /<USER_REQUEST>[\s\S]*?<\/USER_REQUEST>/gi,
+    '',
+  );
+  const hasContextSummaryInInput = /<CONTEXT_SUMMARY>/i.test(outerUserInput);
+
+  const normPrevCpStep =
+    Number.isInteger(prevCheckpointStep) && prevCheckpointStep >= 0 ? prevCheckpointStep : -1;
+  const normPrevCpOffset = Number.isFinite(prevProbeState?.lastCheckpointOffset)
+    ? prevProbeState.lastCheckpointOffset
+    : -1;
+  const normPrevCsStep =
+    Number.isInteger(prevContextSummaryStep) && prevContextSummaryStep >= 0
+      ? prevContextSummaryStep
+      : -1;
+  const normPrevCsOffset = Number.isFinite(prevProbeState?.lastContextSummaryOffset)
+    ? prevProbeState.lastContextSummaryOffset
+    : -1;
+
+  const newCheckpointDetected = Boolean(
+    txInspect.exists &&
+      ((txInspect.effective.latestCheckpointStep >= 0 &&
+        txInspect.effective.latestCheckpointStep > normPrevCpStep) ||
+        (txInspect.resumedFromCursor &&
+          txInspect.effective.lastCheckpointOffset > normPrevCpOffset) ||
+        (!txInspect.resumedFromCursor &&
+          normPrevCpStep < 0 &&
+          txInspect.effective.latestCheckpointStep < 0 &&
+          txInspect.effective.lastCheckpointOffset >= 0)),
+  );
+
+  const newContextSummaryInTranscript = Boolean(
+    txInspect.exists &&
+      ((txInspect.effective.latestContextSummaryStep >= 0 &&
+        txInspect.effective.latestContextSummaryStep > normPrevCsStep) ||
+        (txInspect.resumedFromCursor &&
+          txInspect.effective.lastContextSummaryOffset > normPrevCsOffset) ||
+        (!txInspect.resumedFromCursor &&
+          normPrevCsStep < 0 &&
+          txInspect.effective.latestContextSummaryStep < 0 &&
+          txInspect.effective.lastContextSummaryOffset >= 0)),
+  );
+
+  const earlyWindowMissingNotice = Boolean(
+    hasStepCount &&
+      stepCount <= 2 &&
+      txInspect.exists &&
+      !txInspect.effective[windowHasFlagName],
+  );
+
+  const compacted = Boolean(
+    newCheckpointDetected ||
+      newContextSummaryInTranscript ||
+      hasContextSummaryInInput ||
+      stepDropCompacted,
+  );
+
+  return {
+    compacted,
+    earlyWindowMissingNotice,
+    needsNotice: compacted || earlyWindowMissingNotice,
+  };
+}
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -133,8 +732,9 @@ async function main() {
         return;
       }
 
-      const toolName = input?.toolCall?.name || '';
-      const subType = input?.toolCall?.args?.TypeName || '';
+      const toolName = String(input?.toolCall?.name || input?.toolName || '').trim();
+      const toolArgs = input?.toolCall?.args || input?.toolInput || {};
+      const subType = toolArgs?.TypeName || '';
       if (
         (toolName === 'invoke_subagent' && subType !== 'browser' && subType !== 'image-generator') ||
         toolName === 'run_workflow'
@@ -150,6 +750,12 @@ async function main() {
               `(pass createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only checks, or createWorktree: true for Git repository code changes).`,
           })}\n`,
         );
+        return;
+      }
+
+      if (toolName === 'edit_file' || toolName === 'write_file') {
+        const guardResult = evaluateCoordinatorRepoEditGuard(coord, toolName, toolArgs, input);
+        process.stdout.write(`${JSON.stringify(guardResult)}\n`);
         return;
       }
 
@@ -322,35 +928,87 @@ async function main() {
       let coord = db ? queryCoordinatorByConversationId(db, convId)?.coordinator || null : null;
       const directUserText = extractDirectUserMessage(input.lastUserInput);
       const hasSlashCoord = LEADING_SLASH_COORD_RE.test(directUserText);
+      const hasStepCount =
+        input.initialNumSteps !== undefined &&
+        input.initialNumSteps !== null &&
+        input.initialNumSteps !== '' &&
+        Number.isFinite(Number(input.initialNumSteps));
+      const stepCount = hasStepCount ? Math.max(0, Math.floor(Number(input.initialNumSteps))) : -1;
 
       // Check retired Coordinator BEFORE `/coord` auto-bootstrap so a retired session
       // can never silently hijack active Coordinator ownership via `/coord`.
       if (!coord && db) {
         const retiredOwner = findRetiredCoordinatorOwner({ __isDbScopeContext: true, __db: db }, convId);
         if (retiredOwner) {
-          const stepCount = Number(input.initialNumSteps) || 0;
           const ownerRebindSeq = Number(retiredOwner.rebindSeq) || 0;
           const prevNotice = retiredOwner.retiredNotified?.[convId] || null;
-          const compactedRetired = Boolean(
-            prevNotice?.lastStepCount && stepCount > 0 && stepCount < prevNotice.lastStepCount,
+          const txInspectRetired = inspectTranscriptForHook(
+            convId,
+            input.transcriptPath || '',
+            prevNotice?.transcriptProbeState || null,
           );
+          const retiredEval = evaluateCompactionAndRollback({
+            txInspect: txInspectRetired,
+            prevLastStepCount: prevNotice?.lastStepCount || 0,
+            prevCheckpointStep: prevNotice?.lastCheckpointStep ?? -1,
+            prevContextSummaryStep: prevNotice?.lastContextSummaryStep ?? -1,
+            prevProbeState: prevNotice?.transcriptProbeState || null,
+            hasStepCount,
+            stepCount,
+            rawUserInput: input.lastUserInput || '',
+            windowHasFlagName: 'windowHasRetiredNotice',
+          });
           const alreadyNotifiedForCurrentTarget = Boolean(
             prevNotice &&
               prevNotice.targetCoordinatorId === retiredOwner.conversationId &&
               (Number(prevNotice.rebindSeq) || 0) >= ownerRebindSeq &&
-              !compactedRetired &&
+              !retiredEval.needsNotice &&
               !hasSlashCoord,
           );
+          const nextRetiredCheckpointStep =
+            txInspectRetired.exists && txInspectRetired.effective.latestCheckpointStep >= 0
+              ? txInspectRetired.effective.latestCheckpointStep
+              : Number.isInteger(prevNotice?.lastCheckpointStep) &&
+                  prevNotice.lastCheckpointStep >= 0
+                ? prevNotice.lastCheckpointStep
+                : -1;
+          const nextRetiredContextSummaryStep =
+            txInspectRetired.exists && txInspectRetired.effective.latestContextSummaryStep >= 0
+              ? txInspectRetired.effective.latestContextSummaryStep
+              : Number.isInteger(prevNotice?.lastContextSummaryStep) &&
+                  prevNotice.lastContextSummaryStep >= 0
+                ? prevNotice.lastContextSummaryStep
+                : -1;
+          const retiredStepForSave = hasStepCount
+            ? stepCount
+            : Number(prevNotice?.lastStepCount) || 0;
 
           if (alreadyNotifiedForCurrentTarget) {
-            // Avoid writing SQLite on every retired turn; only checkpoint stepCount periodically for /compact detection
+            // Avoid writing SQLite on every retired turn; checkpoint stepCount/cursor periodically for /compact detection
+            const prevOffset = Number(prevNotice?.transcriptProbeState?.offset) || 0;
+            const nextOffset = txInspectRetired.persistedProbeState?.offset || 0;
+            const shouldCheckpointCursor = Boolean(
+              txInspectRetired.exists &&
+                (!prevNotice?.transcriptProbeState || nextOffset - prevOffset >= 64 * 1024),
+            );
             if (
-              stepCount > 0 &&
-              (!prevNotice.lastStepCount || stepCount >= prevNotice.lastStepCount + 6)
+              (hasStepCount &&
+                stepCount > 0 &&
+                (!prevNotice.lastStepCount || stepCount >= prevNotice.lastStepCount + 6)) ||
+              shouldCheckpointCursor
             ) {
               upsertRetiredCoordinatorNotice(db, retiredOwner.key, convId, {
                 ...prevNotice,
-                lastStepCount: stepCount,
+                lastStepCount: hasStepCount ? stepCount : prevNotice.lastStepCount || 0,
+                ...(nextRetiredCheckpointStep >= 0
+                  ? { lastCheckpointStep: nextRetiredCheckpointStep }
+                  : {}),
+                ...(nextRetiredContextSummaryStep >= 0
+                  ? { lastContextSummaryStep: nextRetiredContextSummaryStep }
+                  : {}),
+                ...(txInspectRetired.persistedProbeState
+                  ? { transcriptProbeState: txInspectRetired.persistedProbeState }
+                  : {}),
               });
             }
             process.stdout.write('{}\n');
@@ -363,7 +1021,16 @@ async function main() {
             notifiedAt,
             targetCoordinatorId: retiredOwner.conversationId,
             rebindSeq: Number(retiredOwner.rebindSeq) || 0,
-            lastStepCount: stepCount,
+            lastStepCount: retiredStepForSave,
+            ...(nextRetiredCheckpointStep >= 0
+              ? { lastCheckpointStep: nextRetiredCheckpointStep }
+              : {}),
+            ...(nextRetiredContextSummaryStep >= 0
+              ? { lastContextSummaryStep: nextRetiredContextSummaryStep }
+              : {}),
+            ...(txInspectRetired.persistedProbeState
+              ? { transcriptProbeState: txInspectRetired.persistedProbeState }
+              : {}),
           });
 
           process.stdout.write(
@@ -410,11 +1077,25 @@ async function main() {
       const messages = [];
       let shouldUpdateDirective = false;
       let shouldUpdateSteps = false;
-      const stepCount = Number(input.initialNumSteps) || 0;
-      const compacted = coord.lastStepCount && stepCount > 0 && stepCount < coord.lastStepCount;
+      const txInspect = inspectTranscriptForHook(
+        convId,
+        input.transcriptPath || '',
+        coord.transcriptProbeState || null,
+      );
+      const coordEval = evaluateCompactionAndRollback({
+        txInspect,
+        prevLastStepCount: coord.lastStepCount || 0,
+        prevCheckpointStep: coord.lastCheckpointStep ?? -1,
+        prevContextSummaryStep: coord.lastContextSummaryStep ?? -1,
+        prevProbeState: coord.transcriptProbeState || null,
+        hasStepCount,
+        stepCount,
+        rawUserInput: input.lastUserInput || '',
+        windowHasFlagName: 'windowHasProtocol',
+      });
 
-      // Push ONLY once on initial Coordinator bind (or after /compact) to prevent context bloat
-      if (coord.directiveVersion !== DIRECTIVE_VERSION || compacted) {
+      // Push on initial Coordinator bind, directive upgrade, /compact (CHECKPOINT or step drop), or first-turn rollback
+      if (coord.directiveVersion !== DIRECTIVE_VERSION || coordEval.needsNotice) {
         messages.push(buildCoordinatorDirective(coord));
         const prevDirectiveVer = Number(coord.directiveVersion) || 0;
         if (prevDirectiveVer < DIRECTIVE_VERSION) {
@@ -435,9 +1116,39 @@ async function main() {
         }
         shouldUpdateDirective = true;
       }
-      if (stepCount > 0 && stepCount !== coord.lastStepCount) {
+      if (hasStepCount && stepCount !== (Number(coord.lastStepCount) || 0)) {
         shouldUpdateSteps = true;
       }
+
+      const nextCheckpointStep =
+        txInspect.exists && txInspect.effective.latestCheckpointStep >= 0
+          ? txInspect.effective.latestCheckpointStep
+          : Number.isInteger(coord.lastCheckpointStep) && coord.lastCheckpointStep >= 0
+            ? coord.lastCheckpointStep
+            : -1;
+      const nextContextSummaryStep =
+        txInspect.exists && txInspect.effective.latestContextSummaryStep >= 0
+          ? txInspect.effective.latestContextSummaryStep
+          : Number.isInteger(coord.lastContextSummaryStep) && coord.lastContextSummaryStep >= 0
+            ? coord.lastContextSummaryStep
+            : -1;
+      const prevProbe = coord.transcriptProbeState;
+      const nextProbe = txInspect.persistedProbeState;
+      const probeChanged = Boolean(
+        txInspect.exists &&
+          (!prevProbe ||
+            prevProbe.offset !== nextProbe.offset ||
+            prevProbe.size !== nextProbe.size ||
+            prevProbe.ino !== nextProbe.ino ||
+            prevProbe.lastCheckpointOffset !== nextProbe.lastCheckpointOffset ||
+            prevProbe.lastContextSummaryOffset !== nextProbe.lastContextSummaryOffset ||
+            nextCheckpointStep !==
+              (Number.isInteger(coord.lastCheckpointStep) ? coord.lastCheckpointStep : -1) ||
+            nextContextSummaryStep !==
+              (Number.isInteger(coord.lastContextSummaryStep)
+                ? coord.lastContextSummaryStep
+                : -1)),
+      );
 
       // Fallback injection ONLY for active threads belonging to this coordinator (`idx_threads_coord_active`)
       const activeCoordThreads = queryActiveThreadsByCoordinator(db, convId, {
@@ -525,15 +1236,33 @@ async function main() {
       }
 
       if (
-        shouldUpdateSteps &&
+        (shouldUpdateSteps || probeChanged) &&
         !shouldUpdateDirective &&
         notifiedIds.length === 0 &&
         resumedCancelClearMap.size === 0
       ) {
-        updateCoordinatorStepCount(db, coord.key, stepCount, now);
+        if (probeChanged) {
+          updateCoordinatorHookState(
+            db,
+            coord.key,
+            {
+              stepCount,
+              hasStepCount: shouldUpdateSteps,
+              ...(nextCheckpointStep >= 0 ? { lastCheckpointStep: nextCheckpointStep } : {}),
+              ...(nextContextSummaryStep >= 0
+                ? { lastContextSummaryStep: nextContextSummaryStep }
+                : {}),
+              ...(nextProbe ? { transcriptProbeState: nextProbe } : {}),
+            },
+            now,
+          );
+        } else {
+          updateCoordinatorStepCount(db, coord.key, stepCount, now);
+        }
       } else if (
         shouldUpdateDirective ||
         shouldUpdateSteps ||
+        probeChanged ||
         notifiedIds.length > 0 ||
         resumedCancelClearMap.size > 0
       ) {
@@ -545,6 +1274,11 @@ async function main() {
           if (freshCoord && freshCoord.conversationId === convId) {
             if (shouldUpdateDirective) freshCoord.directiveVersion = DIRECTIVE_VERSION;
             if (shouldUpdateSteps) freshCoord.lastStepCount = stepCount;
+            if (nextCheckpointStep >= 0) freshCoord.lastCheckpointStep = nextCheckpointStep;
+            if (nextContextSummaryStep >= 0) {
+              freshCoord.lastContextSummaryStep = nextContextSummaryStep;
+            }
+            if (nextProbe) freshCoord.transcriptProbeState = nextProbe;
             freshCoord.updatedAt = now;
             upsertCoordinator(txDb, freshCoord.key || coord.key, freshCoord);
           }

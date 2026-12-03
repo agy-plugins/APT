@@ -877,7 +877,7 @@ function makeBaseStateSnap({
     serverInfo: {
       startedVersion: '2.3.0-rc.1',
       diskVersion: '2.3.0-rc.1',
-      apiRevision: 23,
+      apiRevision: 24,
       capabilities: [
         'compact_state_payload',
         'coordinator_tasks',
@@ -1295,7 +1295,7 @@ test('Group 3 (#48): Stale-While-Revalidate keeps cached archived threads visibl
   }
 });
 
-test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus catch-up refresh, 1s timer & root CSS motion classes, and 15 infinite CSS pause coverage', async () => {
+test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus catch-up refresh, 1s timer & root CSS motion classes, and 19 infinite CSS pause coverage', async () => {
   const cssSrc = readLf(CSS_PATH);
   const appSrc = readLf(APP_JS_PATH);
   const selfSrc = readFileSync(__filename, 'utf8');
@@ -1306,7 +1306,7 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must not contain U+00B7');
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must not contain U+00B7');
 
-  // 4a. Static CSS audit: all 15 infinite rules in theme.css are paused under :root.pt-anim-paused
+  // 4a. Static CSS audit: all 19 infinite rules in theme.css are paused under :root.pt-anim-paused
   const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
   const ruleBlocks = [];
   const blockRe = /([^{}]+)\{([^{}]*)\}/g;
@@ -1318,7 +1318,7 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
       ruleBlocks.push(sel);
     }
   }
-  assert.equal(ruleBlocks.length, 15, `Expected 15 infinite animation blocks in theme.css, got ${ruleBlocks.length}`);
+  assert.equal(ruleBlocks.length, 19, `Expected 19 infinite animation blocks in theme.css, got ${ruleBlocks.length}`);
 
   const pausedMatch = cssNoComments.match(/(:root\.pt-anim-paused[\s\S]*?)\{([^}]*animation-play-state:\s*paused\s*!important;[^}]*)\}/);
   assert.ok(pausedMatch, 'theme.css must define :root.pt-anim-paused selector group with animation-play-state: paused !important');

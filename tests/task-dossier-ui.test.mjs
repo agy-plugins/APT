@@ -11,6 +11,7 @@ const APP_JS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'app.js');
 const CSS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'theme.css');
 const HTML_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'index.html');
 const MAIN_MJS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs');
+const TASKS_MJS_PATH = join(WORKTREE_ROOT, 'lib', 'tasks.mjs');
 
 function readLf(filePath) {
   return readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
@@ -810,7 +811,9 @@ async function bootDossierSandbox({
       `    loadTaskDossierDoc: typeof loadTaskDossierDoc === 'function' ? loadTaskDossierDoc : null,\n` +
       `    getCoordTaskBodySlotKey: typeof getCoordTaskBodySlotKey === 'function' ? getCoordTaskBodySlotKey : null,\n` +
       `    renderCoordTaskCardHtml,\n` +
+      `    renderInlineMd,\n` +
       `    renderMarkdown,\n` +
+      `    splitTaskDossierTodosSection: typeof splitTaskDossierTodosSection === 'function' ? splitTaskDossierTodosSection : null,\n` +
       `    getRenderMarkdownCacheStats,\n` +
       `    resetRenderMarkdownCache,\n` +
       `    bindStreamInteractiveElements,\n` +
@@ -1042,8 +1045,8 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
   const main = readLf(MAIN_MJS_PATH);
 
   // Keep API revision 21 untouched on Worktree B branch
-  assert.match(main, /const SERVER_API_REVISION = 23;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 23;/);
+  assert.match(main, /const SERVER_API_REVISION = 24;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Preserved static contracts
@@ -1054,7 +1057,7 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
   const tokenIncrements = app.match(/taskMutationToken\s*\+=\s*1/g) || [];
   assert.equal(tokenIncrements.length, 1, 'taskMutationToken += 1 must occur ONLY in resetTasksUiState()');
 
-  // CSS infinite block count MUST remain strictly 15 (zero new infinite animations!)
+  // CSS infinite block count MUST remain strictly 19
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const infSelectors = [];
   const blockRe = /([^{}]+)\{([^{}]*)\}/g;
@@ -1064,7 +1067,7 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
       infSelectors.push(bm[1].trim());
     }
   }
-  assert.equal(infSelectors.length, 15, `theme.css must have exactly 15 infinite blocks, got ${infSelectors.length}`);
+  assert.equal(infSelectors.length, 19, `theme.css must have exactly 19 infinite blocks, got ${infSelectors.length}`);
 
   // View D HTML markers
   for (const id of [
@@ -1100,6 +1103,8 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
     '.pt-ctask-doc-pill',
     '.pt-dossier-body',
     '.pt-dossier-md',
+    '.pt-dossier-todos-body',
+    '.pt-dossier-roadmap-next code',
     '.pt-md-task-item',
     '.pt-md-chk',
     '.pt-dossier-tl-item',
@@ -1348,7 +1353,7 @@ test('Group 1 (#49): capability gating, roadmap badge, single-line doc pills, sl
     serverInfo: {
       startedVersion: '2.3.0-rc.2',
       diskVersion: '2.3.0-rc.2',
-      apiRevision: 23,
+      apiRevision: 24,
       capabilities: [
         'compact_state_payload',
         'coordinator_tasks',
@@ -1565,7 +1570,7 @@ test('Group 2 (#49): View D empty-state init, strict POST guard, GFM checkboxes,
   };
 
   const serverInfo = {
-    apiRevision: 23,
+    apiRevision: 24,
     capabilities: [
       'compact_state_payload',
       'coordinator_tasks',
@@ -1827,7 +1832,7 @@ test('Group 3 (#49): Docs inline attach/detach contracts, error focus preservati
   const postedDocsActions = [];
   const docGetCalls = [];
   const serverInfo = {
-    apiRevision: 23,
+    apiRevision: 24,
     capabilities: ['compact_state_payload', 'coordinator_tasks', 'coordinator_task_dossier'],
   };
 
@@ -2113,6 +2118,272 @@ test('Group 3 (#49): Docs inline attach/detach contracts, error focus preservati
     await flushMicrotasks(4);
     assert.equal(doc.getElementById('task-dossier-screen').hidden, true);
     assert.equal(env.nativeDialogs.length, 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Group 4 (#54 View D): pinned todos render, bottom deduplication, roadmap-next backtick fix, inline code/strike guard, and alias parity', async () => {
+  const app = readLf(APP_JS_PATH);
+  const tasksSrc = readLf(TASKS_MJS_PATH);
+
+  // 1. Static parity check between backend DOSSIER_SECTION_DEFS.todos.aliases and frontend DOSSIER_TODOS_HEADING_ALIASES
+  const backendDefsBlock = sliceBetween(tasksSrc, 'const DOSSIER_SECTION_DEFS = {', '\nconst DOSSIER_SECTION_ORDER');
+  const frontendAliasBlock = sliceBetween(app, 'const DOSSIER_TODOS_HEADING_ALIASES = new Set([', ']);');
+  const backendCtx = {};
+  const frontendCtx = { Set };
+  vm.runInNewContext(`${backendDefsBlock}\nthis.aliases = DOSSIER_SECTION_DEFS.todos.aliases;`, backendCtx);
+  vm.runInNewContext(`${frontendAliasBlock}]);\nthis.aliases = [...DOSSIER_TODOS_HEADING_ALIASES];`, frontendCtx);
+  assert.deepEqual(
+    [...frontendCtx.aliases].sort(),
+    [...backendCtx.aliases].sort(),
+    'Frontend DOSSIER_TODOS_HEADING_ALIASES must match backend DOSSIER_SECTION_DEFS.todos.aliases 100%',
+  );
+
+  // 2. Verify slice self-containment for extractFileExtBadge .. bindStreamInteractiveElements
+  const mdSlice = sliceBetween(app, 'function extractFileExtBadge(label, uri) {', '\n  function bindStreamInteractiveElements(');
+  const i18nSlice = sliceBetween(app, 'const I18N = {', 'let curLocale =');
+  const mdCtx = {
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Boolean,
+    Set,
+    Map,
+    RegExp,
+    Uint32Array,
+  };
+  vm.runInNewContext(
+    `${i18nSlice}
+    let curLocale = 'en';
+    const L = () => I18N[curLocale] || I18N.en;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    ${mdSlice}
+    this.api = { renderInlineMd, renderMarkdown };`,
+    mdCtx,
+  );
+  assert.equal(
+    mdCtx.api.renderInlineMd('Keep `a**b**c` and `~~no~~` and `$1$$`, parse **bold** and ~~strike~~'),
+    'Keep <code>a**b**c</code> and <code>~~no~~</code> and <code>$1$$</code>, parse <strong>bold</strong> and <del>strike</del>',
+  );
+  const plusListHtml = mdCtx.api.renderMarkdown('+ [x] Plus done\n+ Plus plain');
+  assert.ok(plusListHtml.includes('class="pt-md-task-item is-done"'));
+  assert.ok(plusListHtml.includes('<li>Plus plain</li>'));
+
+  // 3. End-to-end View D DOM tests across headings, locales, fences, placeholders, todos-only, and interactions
+  let activeContent = '';
+  let activeRoadmap = null;
+  const serverInfo = {
+    apiRevision: 24,
+    capabilities: ['compact_state_payload', 'coordinator_tasks', 'coordinator_task_dossier'],
+  };
+
+  const env = await bootDossierSandbox({
+    hasAuxPane: true,
+    onFetch: ({ url }) => {
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'zh-CN',
+            scopeKey: 'ws:/repo-view-d',
+            projectId: 'proj-view-d',
+            workspacePath: '/repo-view-d',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1', title: '[Coordinator]' },
+            tasks: [
+              {
+                taskKey: 'tsk-022',
+                localId: 'tsk-022',
+                title: 'View D Pinned Todos',
+                status: 'active',
+                briefPath: '.agents/tasks/tsk-022.md',
+                ...(activeRoadmap ? { roadmapSummary: activeRoadmap } : {}),
+                counts: { active: 0, archived: 0, total: 0 },
+              },
+            ],
+            threads: [],
+            archivedCount: 0,
+            decisions: [],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/task_dossier')) {
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo-view-d',
+            task: {
+              taskKey: 'tsk-022',
+              localId: 'tsk-022',
+              title: 'View D Pinned Todos',
+              status: 'active',
+              briefPath: '.agents/tasks/tsk-022.md',
+              ...(activeRoadmap ? { roadmapSummary: activeRoadmap } : {}),
+            },
+            dossier: {
+              exists: true,
+              briefPath: '.agents/tasks/tsk-022.md',
+              content: activeContent,
+              roadmapSummary: activeRoadmap,
+              updatedAt: '2026-12-03T12:00:00.000Z',
+            },
+            timeline: [],
+            docs: [],
+            serverInfo,
+          },
+        };
+      }
+      return { json: { ok: true, serverInfo } };
+    },
+  });
+
+  try {
+    const { api, doc, auxPaneCalls, copiedTexts } = env;
+    const loadContent = async (md, roadmap) => {
+      activeContent = md;
+      activeRoadmap = roadmap;
+      await api.refreshBoard(true);
+      await api.openTaskDossierDrawer('tsk-022', { view: 'overview' });
+      await flushMicrotasks(6);
+    };
+
+    // (a) Standard 5-section Chinese/English/Traditional dossiers: pinned at top, deduplicated at bottom, interactive pills & code copy work in pinned box
+    const headingSamples = [
+      { heading: '当前待办与路线图', locale: 'zh-CN' },
+      { heading: '待办与路线图', locale: 'zh-CN' },
+      { heading: 'Roadmap & Todos', locale: 'en' },
+      { heading: 'Current Todos & Roadmap', locale: 'en' },
+      { heading: '當前待辦與路線圖', locale: 'zh-TW' },
+    ];
+    for (const sample of headingSamples) {
+      api.applyLocale(sample.locale);
+      const md = [
+        '# [tsk-022] Demo',
+        '',
+        '## 背景与目标',
+        '保留在底部卡片的正文内容。',
+        '',
+        `## ${sample.heading}:`,
+        '### Phase 1',
+        '- [x] 完成 `thr-112` 与 [app.js](file:///repo-view-d/sidecars/threads/app.js)',
+        '- [ ] 完成 `thr-113` 与 **加粗** 和 ~~旧方案~~',
+        '',
+        '```js',
+        'const pinned = true;',
+        '```',
+        '',
+        '## 关联文档与链接',
+        '- Issue #54',
+      ].join('\n');
+      await loadContent(md, {
+        done: 1,
+        total: 2,
+        nextTodo: '完成 `thr-113` 与 **加粗** 和 ~~旧方案~~',
+      });
+
+      const pane = doc.getElementById('dossier-pane-overview');
+      const pinnedTodos = pane.querySelector('#dossier-overview-todos');
+      const bottomMd = pane.querySelector('#dossier-overview-md');
+      assert.ok(pinnedTodos, `Pinned todos must render for "${sample.heading}"`);
+      assert.equal(pinnedTodos.classList.contains('pt-dossier-todos-body'), true);
+      assert.equal(pinnedTodos.classList.contains('msg-assistant'), true);
+      assert.ok(pinnedTodos.innerHTML.includes('Phase 1'), 'Subheading ### inside todos must stay inside pinned todos');
+      assert.ok(pinnedTodos.innerHTML.includes('<code>thr-113</code>'));
+      assert.ok(pinnedTodos.innerHTML.includes('<del>旧方案</del>'));
+      assert.ok(bottomMd, 'Remaining sections must render in #dossier-overview-md');
+      assert.ok(bottomMd.innerHTML.includes('保留在底部卡片的正文内容'));
+      assert.ok(bottomMd.innerHTML.includes('Issue #54'));
+      assert.equal(bottomMd.innerHTML.includes('thr-113'), false, 'Todos section must NOT duplicate in bottom card');
+      assert.equal(pane.querySelectorAll('.pt-md-task-item').length, 2, 'Total .pt-md-task-item count must not double');
+
+      // Roadmap next-todo line renders <code> instead of raw backticks
+      const nextEl = pane.querySelector('.pt-dossier-roadmap-next');
+      assert.ok(nextEl);
+      assert.equal(nextEl.innerHTML.includes('`thr-113`'), false, 'No raw backticks allowed in .pt-dossier-roadmap-next');
+      assert.ok(nextEl.innerHTML.includes('<code>thr-113</code>'));
+      assert.ok(nextEl.innerHTML.includes('<strong>加粗</strong>'));
+      assert.ok(nextEl.innerHTML.includes('<del>旧方案</del>'));
+
+      // Board card tooltip strips raw backticks, **, and ~~
+      const badgeEl = doc.getElementById('threads-cards').querySelector('.pt-ctask-cnt.is-roadmap');
+      assert.ok(badgeEl);
+      assert.equal(badgeEl.title.includes('`'), false);
+      assert.equal(badgeEl.title.includes('**'), false);
+      assert.equal(badgeEl.title.includes('~~'), false);
+      assert.ok(badgeEl.title.includes('thr-113'));
+
+      // Interactive file pill & code copy inside pinned todos
+      const pinnedPill = pinnedTodos.querySelector('.file-pill');
+      assert.ok(pinnedPill);
+      const auxBefore = auxPaneCalls.length;
+      pinnedPill.click();
+      assert.equal(auxPaneCalls.length, auxBefore + 1);
+      assert.equal(auxPaneCalls.at(-1).uri, 'file:///repo-view-d/sidecars/threads/app.js');
+
+      const copyBtn = pinnedTodos.querySelector('.code-copy');
+      assert.ok(copyBtn);
+      const copyBefore = copiedTexts.length;
+      copyBtn.click();
+      assert.equal(copiedTexts.length, copyBefore + 1);
+      assert.ok(copiedTexts.at(-1).includes('const pinned = true;'));
+    }
+
+    // (b) Fenced fake ## Todos must NOT be split out
+    const fencedFakeMd = [
+      '# Demo',
+      '',
+      '## 背景与目标',
+      '```markdown',
+      '## Todos',
+      '- [ ] Fake fence todo',
+      '```',
+      '',
+      '~~~md',
+      '## Roadmap',
+      '- [ ] Another fence todo',
+      '~~~',
+    ].join('\n');
+    await loadContent(fencedFakeMd, null);
+    const paneFence = doc.getElementById('dossier-pane-overview');
+    assert.equal(paneFence.querySelector('#dossier-overview-todos'), null);
+    assert.ok(paneFence.querySelector('#dossier-overview-md').innerHTML.includes('Fake fence todo'));
+
+    // (c) Placeholder-only todos section or unheaded checkboxes must NOT render #dossier-overview-todos
+    for (const placeholder of [
+      '_暂无待办条目（使用 `- [ ] ...` 添加）_',
+      '_No roadmap items yet (add `- [ ] ...`)._',
+    ]) {
+      await loadContent(`## 背景与目标\n简介\n\n## 当前待办与路线图\n\n${placeholder}\n`, null);
+      const panePh = doc.getElementById('dossier-pane-overview');
+      assert.equal(panePh.querySelector('#dossier-overview-todos'), null, `Placeholder must not render pinned box: ${placeholder}`);
+      assert.ok(panePh.querySelector('#dossier-overview-md'));
+    }
+
+    await loadContent('# Unheaded\n\n- [x] A\n- [ ] B', { done: 1, total: 2, nextTodo: 'B' });
+    const paneUnheaded = doc.getElementById('dossier-pane-overview');
+    assert.equal(paneUnheaded.querySelector('#dossier-overview-todos'), null);
+    assert.equal(paneUnheaded.querySelector('#dossier-overview-md').querySelectorAll('.pt-md-task-item').length, 2);
+
+    // (d) Pure todos-only dossier must NOT render bottom .pt-dossier-md-card or fake empty title
+    await loadContent('## 当前待办与路线图\n\n- [ ] Only pinned task', { done: 0, total: 1, nextTodo: 'Only pinned task' });
+    const panePure = doc.getElementById('dossier-pane-overview');
+    assert.ok(panePure.querySelector('#dossier-overview-todos'));
+    assert.equal(panePure.querySelector('#dossier-overview-md'), null);
+    assert.equal(panePure.querySelector('.pt-dossier-md-card'), null);
+    for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+      assert.equal(panePure.innerHTML.includes(api.I18N[loc].dossierEmptyTitle), false);
+    }
+
+    // (e) rmTotal === 0 with non-checkbox bullet items still renders pinned #dossier-overview-todos
+    await loadContent('## 当前待办与路线图\n\n+ 普通路线条目\n\n## 背景与目标\n说明', null);
+    const panePlainBullets = doc.getElementById('dossier-pane-overview');
+    assert.ok(panePlainBullets.querySelector('#dossier-overview-todos'));
+    assert.ok(panePlainBullets.querySelector('#dossier-overview-todos').innerHTML.includes('普通路线条目'));
+    assert.equal(panePlainBullets.querySelector('#dossier-overview-md').innerHTML.includes('普通路线条目'), false);
   } finally {
     env.cleanup();
   }

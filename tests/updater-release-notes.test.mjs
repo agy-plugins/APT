@@ -1051,14 +1051,14 @@ test('Frontend Settings card and plugin_update modal render locale-aware Markdow
   assert.match(vmUi.getEl('pt-modal-warn').textContent, /feat\(dev\): preview v2\.1\.0-rc\.1/);
 });
 
-test('Static hygiene: zero U+00B7, strict LF on .mjs, SERVER_API_REVISION = 23, and theme.css contracts', () => {
+test('Static hygiene: zero U+00B7, strict LF on .mjs, SERVER_API_REVISION = 24, and theme.css contracts', () => {
   const mainMjs = readFileSync(new URL('../sidecars/threads/main.mjs', import.meta.url), 'utf8');
   const appJs = readFileSync(new URL('../sidecars/threads/app.js', import.meta.url), 'utf8');
   const indexHtml = readFileSync(new URL('../sidecars/threads/index.html', import.meta.url), 'utf8');
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
 
-  assert.match(mainMjs, /const SERVER_API_REVISION = 23;/);
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 23;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 24;/);
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 24;/);
   assert.equal(/\bexecFileSync\b/.test(mainMjs), false);
   assert.match(themeCss, /\.o2-time\s*\{[^}]*color:\s*var\(--pt-dim\);/);
   assert.match(themeCss, /\.update-release-notes-body/);

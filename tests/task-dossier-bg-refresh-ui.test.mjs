@@ -1015,7 +1015,7 @@ async function bootDossierBgSandbox({
   };
 }
 
-test('Static hygiene (#52): CSS infinite=15, zero U+00B7, zero native dialogs, HTML bar order, 3-locale I18N, and slice safety', () => {
+test('Static hygiene (#52): CSS infinite=19, zero U+00B7, zero native dialogs, HTML bar order, 3-locale I18N, and slice safety', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r\n'), false, 'Test file must use strict LF');
   assert.equal(selfRaw.charCodeAt(0) === 0xfeff, false, 'Test file must not have BOM');
@@ -1040,11 +1040,11 @@ test('Static hygiene (#52): CSS infinite=15, zero U+00B7, zero native dialogs, H
   }
 
   // Keep API revision 22 untouched on Worktree B
-  assert.match(main, /const SERVER_API_REVISION = 23;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 23;/);
+  assert.match(main, /const SERVER_API_REVISION = 24;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
-  // Exactly 15 infinite blocks in theme.css + full :root.pt-anim-paused coverage
+  // Exactly 19 infinite blocks in theme.css + full :root.pt-anim-paused coverage
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const infSelectors = [];
   const blockRe = /([^{}]+)\{([^{}]*)\}/g;
@@ -1052,7 +1052,7 @@ test('Static hygiene (#52): CSS infinite=15, zero U+00B7, zero native dialogs, H
   while ((bm = blockRe.exec(cssNoComments)) !== null) {
     if (/\binfinite\b/.test(bm[2])) infSelectors.push(bm[1].trim());
   }
-  assert.equal(infSelectors.length, 15, `Expected exactly 15 infinite blocks, got ${infSelectors.length}`);
+  assert.equal(infSelectors.length, 19, `Expected exactly 19 infinite blocks, got ${infSelectors.length}`);
   const pausedMatch = cssNoComments.match(/(:root\.pt-anim-paused[\s\S]*?)\{([^}]*animation-play-state:\s*paused\s*!important;[^}]*)\}/);
   assert.ok(pausedMatch, 'theme.css must define :root.pt-anim-paused selector group');
   const pausedSelectors = pausedMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
@@ -1258,7 +1258,7 @@ test('Group 1 (#52): capability gating keeps legacy coordinator summarize when u
 
   const env = await bootDossierBgSandbox({
     onFetch: ({ url, body }) => {
-      const serverInfo = { apiRevision: 23, capabilities: makeCaps() };
+      const serverInfo = { apiRevision: 24, capabilities: makeCaps() };
       if (url.startsWith('/api/state')) {
         return {
           json: {
@@ -1400,7 +1400,7 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
   const postedActions = [];
 
   const serverInfo = {
-    apiRevision: 23,
+    apiRevision: 24,
     capabilities: [
       'compact_state_payload',
       'coordinator_tasks',
@@ -1800,7 +1800,7 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 no-dossier/already_applied
   const postedActions = [];
 
   const serverInfo = {
-    apiRevision: 23,
+    apiRevision: 24,
     capabilities: [
       'compact_state_payload',
       'coordinator_tasks',
