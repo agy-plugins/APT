@@ -429,6 +429,8 @@ function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
     archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
       ? Number(snap.archivedTasksCount)
       : 0,
+    coordinatorLive:
+      snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
   };
 }
 
