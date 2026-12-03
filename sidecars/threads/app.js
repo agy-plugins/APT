@@ -12,7 +12,7 @@
   const CHAT_POLL_BLURRED_IDLE_MS = 30_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 24;
+  const EXPECTED_SERVER_API_REVISION = 25;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1355,6 +1355,47 @@
       dossierBgApplyModalWarn:
         'The dossier file on disk changed after background generation started. Confirming will overwrite the current dossier file with the generated candidate.',
       dossierBgApplyModalConfirm: 'Overwrite Dossier',
+      dossierTodoAddBtn: '+ Add Todo',
+      dossierTodoAddPh: 'Add a roadmap todo item…',
+      dossierTodoEditPh: 'Edit todo text…',
+      dossierTodoSaveBtn: 'Save',
+      dossierTodoEditBtn: 'Edit',
+      dossierTodoDeleteBtn: 'Delete',
+      dossierTodoAdvanceBtn: 'Advance',
+      dossierTodoSendCoordBtn: 'Send to Coordinator',
+      dossierTodoBulkAdvanceBtn: 'Advance to Coordinator',
+      dossierTodoClearBtn: 'Clear',
+      dossierTodoSelectedBadge: (n) => `Selected ${n}`,
+      dossierTodoAdvSingleHeader: (text) => `Advance: ${text}`,
+      dossierTodoAdvNotePh: 'Optional instruction for Coordinator…',
+      dossierTodoBulkNotePh: 'Optional note for selected todos…',
+      dossierTodoSelectTip: 'Select for batch advance',
+      dossierTodoSelectAria: (text) => `Select todo: ${text}`,
+      dossierTodoToggleAria: (text) => `Toggle todo: ${text}`,
+      dossierTodoEmptyHint: 'No checklist todos yet. Add one to start tracking.',
+      dossierTodoErrEmpty: 'Todo text cannot be empty.',
+      dossierTodoErrTooLong: 'Todo text must not exceed 500 characters.',
+      dossierTodoAdvNoteTooLong: 'Instruction note must not exceed 1200 characters.',
+      dossierTodoAdvTooMany: (max) => `Cannot advance more than ${max} todos at once.`,
+      dossierTodoAddedToast: 'Added todo item',
+      dossierTodoUpdatedToast: 'Updated todo item',
+      dossierTodoToggledToast: (done) => (done ? 'Marked todo completed' : 'Reopened todo item'),
+      dossierTodoDeletedToast: 'Deleted todo item',
+      dossierTodoAdvanceSuccessToast: (n) =>
+        `Sent ${n} todo item${n === 1 ? '' : 's'} to Coordinator`,
+      dossierTodoAdvanceDedupToast:
+        'An identical todo advance request was just sent to Coordinator.',
+      dossierTodoConflictNotice:
+        'The dossier changed on disk. Latest state was reloaded while preserving your draft.',
+      dossierTodoConflictToast: 'Dossier changed on disk; reloaded latest todos and kept your draft',
+      dossierTodoDeleteModalTitle: 'Delete Todo Item?',
+      dossierTodoDeleteModalWarn:
+        'This removes the checkbox line from the task dossier Markdown file on disk.',
+      dossierTodoDeleteModalConfirm: 'Delete Todo',
+      dossierTodoEditUnsupported:
+        'Sidecar backend is outdated (missing task_dossier_todo_edit capability). Reload the plugin or Antigravity window.',
+      dossierTodoAdvanceUnsupported:
+        'Sidecar backend is outdated (missing task_dossier_todo_advance capability). Reload the plugin or Antigravity window.',
       ctxWindowTitle: 'Context window',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -2865,6 +2906,45 @@
       dossierBgApplyModalWarn:
         '磁盘上的任务档案在后台整理启动后发生了手工修改。继续应用将使用后台生成的候选内容覆盖当前档案文件。',
       dossierBgApplyModalConfirm: '确认覆盖档案',
+      dossierTodoAddBtn: '+ 新增待办',
+      dossierTodoAddPh: '输入一条路线图待办…',
+      dossierTodoEditPh: '编辑待办内容…',
+      dossierTodoSaveBtn: '保存',
+      dossierTodoEditBtn: '编辑',
+      dossierTodoDeleteBtn: '删除',
+      dossierTodoAdvanceBtn: '推进',
+      dossierTodoSendCoordBtn: '发送给总控',
+      dossierTodoBulkAdvanceBtn: '批量推进给总控',
+      dossierTodoClearBtn: '清空',
+      dossierTodoSelectedBadge: (n) => `已选 ${n} 项`,
+      dossierTodoAdvSingleHeader: (text) => `推进待办：${text}`,
+      dossierTodoAdvNotePh: '可选：给总控的补充要求…',
+      dossierTodoBulkNotePh: '可选：为已选待办附加要求…',
+      dossierTodoSelectTip: '勾选加入批量推进',
+      dossierTodoSelectAria: (text) => `选择待办：${text}`,
+      dossierTodoToggleAria: (text) => `切换待办状态：${text}`,
+      dossierTodoEmptyHint: '暂无勾选待办，可点击下方新增条目。',
+      dossierTodoErrEmpty: '待办内容不能为空。',
+      dossierTodoErrTooLong: '待办内容不能超过 500 个字符。',
+      dossierTodoAdvNoteTooLong: '补充要求不能超过 1200 个字符。',
+      dossierTodoAdvTooMany: (max) => `单次最多只能推进 ${max} 条待办。`,
+      dossierTodoAddedToast: '已新增待办条目',
+      dossierTodoUpdatedToast: '已更新待办条目',
+      dossierTodoToggledToast: (done) => (done ? '已标记待办完成' : '已重新打开待办'),
+      dossierTodoDeletedToast: '已删除待办条目',
+      dossierTodoAdvanceSuccessToast: (n) => `已发送 ${n} 项待办给总控推进`,
+      dossierTodoAdvanceDedupToast: '相同待办推进请求刚刚已发送给总控，请勿重复提交。',
+      dossierTodoConflictNotice:
+        '任务档案在磁盘上已变更，已为您刷新最新内容并保留当前草稿。',
+      dossierTodoConflictToast: '档案已更新，已刷新最新待办并保留你的草稿',
+      dossierTodoDeleteModalTitle: '确认删除该待办条目？',
+      dossierTodoDeleteModalWarn:
+        '此操作将从磁盘上的任务档案 Markdown 文件中移除该待办勾选行。',
+      dossierTodoDeleteModalConfirm: '确认删除',
+      dossierTodoEditUnsupported:
+        '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_edit 能力）。请重开 APT 或重载 Antigravity 窗口。',
+      dossierTodoAdvanceUnsupported:
+        '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_advance 能力）。请重开 APT 或重载 Antigravity 窗口。',
       ctxWindowTitle: '上下文窗口',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -4366,6 +4446,45 @@
       dossierBgApplyModalWarn:
         '磁碟上的任務檔案在背景整理啟動後發生了手動修改。繼續套用將使用背景產生的候選內容覆蓋目前檔案。',
       dossierBgApplyModalConfirm: '確認覆蓋檔案',
+      dossierTodoAddBtn: '+ 新增待辦',
+      dossierTodoAddPh: '輸入一條路線圖待辦…',
+      dossierTodoEditPh: '編輯待辦內容…',
+      dossierTodoSaveBtn: '儲存',
+      dossierTodoEditBtn: '編輯',
+      dossierTodoDeleteBtn: '刪除',
+      dossierTodoAdvanceBtn: '推進',
+      dossierTodoSendCoordBtn: '傳送給總控',
+      dossierTodoBulkAdvanceBtn: '批次推進給總控',
+      dossierTodoClearBtn: '清空',
+      dossierTodoSelectedBadge: (n) => `已選 ${n} 項`,
+      dossierTodoAdvSingleHeader: (text) => `推進待辦：${text}`,
+      dossierTodoAdvNotePh: '可選：給總控的補充要求…',
+      dossierTodoBulkNotePh: '可選：為已選待辦附加要求…',
+      dossierTodoSelectTip: '勾選加入批次推進',
+      dossierTodoSelectAria: (text) => `選擇待辦：${text}`,
+      dossierTodoToggleAria: (text) => `切換待辦狀態：${text}`,
+      dossierTodoEmptyHint: '暫無勾選待辦，可點擊下方新增條目。',
+      dossierTodoErrEmpty: '待辦內容不能為空。',
+      dossierTodoErrTooLong: '待辦內容不能超過 500 個字元。',
+      dossierTodoAdvNoteTooLong: '補充要求不能超過 1200 個字元。',
+      dossierTodoAdvTooMany: (max) => `單次最多只能推進 ${max} 條待辦。`,
+      dossierTodoAddedToast: '已新增待辦條目',
+      dossierTodoUpdatedToast: '已更新待辦條目',
+      dossierTodoToggledToast: (done) => (done ? '已標記待辦完成' : '已重新開啟待辦'),
+      dossierTodoDeletedToast: '已刪除待辦條目',
+      dossierTodoAdvanceSuccessToast: (n) => `已傳送 ${n} 項待辦給總控推進`,
+      dossierTodoAdvanceDedupToast: '相同待辦推進請求剛剛已傳送給總控，請勿重複送出。',
+      dossierTodoConflictNotice:
+        '任務檔案在磁碟上已變更，已為您重新整理最新內容並保留目前草稿。',
+      dossierTodoConflictToast: '檔案已更新，已重新整理最新待辦並保留你的草稿',
+      dossierTodoDeleteModalTitle: '確認刪除此待辦條目？',
+      dossierTodoDeleteModalWarn:
+        '此操作將從磁碟上的任務檔案 Markdown 檔案中移除該待辦勾選行。',
+      dossierTodoDeleteModalConfirm: '確認刪除',
+      dossierTodoEditUnsupported:
+        '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_edit 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
+      dossierTodoAdvanceUnsupported:
+        '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_advance 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
       ctxWindowTitle: '上下文視窗',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -4819,6 +4938,17 @@
   let dossierAttachTargetDraft = '';
   let dossierAttachLabelDraft = '';
   let dossierAttachError = '';
+  let dossierTodoAddOpen = false;
+  let dossierTodoAddDraft = '';
+  let dossierTodoEditIndex = -1;
+  let dossierTodoEditHash = '';
+  let dossierTodoEditDraft = '';
+  let dossierTodoAdvanceOpenIndex = -1;
+  let dossierTodoAdvanceDraft = '';
+  const dossierTodoSelectedIndices = new Set();
+  let dossierTodoBulkDraft = '';
+  let dossierTodoConflictNotice = '';
+  let dossierTodoImeComposing = false;
   let dossierReturnTaskKey = '';
   let dossierReturnView = 'overview';
   let dossierReturnDocPath = '';
@@ -5682,6 +5812,9 @@
     if (typeof resetTasksUiState === 'function') {
       resetTasksUiState();
     }
+    if (typeof resetDossierTodoUiState === 'function') {
+      resetDossierTodoUiState();
+    }
     if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
       lastArchivedTasksSecRenderKey = '';
     }
@@ -6353,6 +6486,14 @@
     }
     if (
       typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'dossier_todo_delete' &&
+      !activeModalCtx.busy &&
+      typeof syncDossierTodoDeleteModalLocale === 'function'
+    ) {
+      syncDossierTodoDeleteModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
       activeModalCtx?.mode === 'external_codex_archive' &&
       !activeModalCtx.busy &&
       typeof syncExternalCodexArchiveModalLocale === 'function'
@@ -7005,6 +7146,13 @@
       elModalConfirm.textContent = activeModalCtx.busy
         ? t.modalWorking
         : t.dossierBgApplyModalConfirm;
+      return;
+    }
+    if (activeModalCtx.mode === 'dossier_todo_delete') {
+      elModalConfirm.className = 'btn-danger';
+      elModalConfirm.textContent = activeModalCtx.busy
+        ? t.modalWorking
+        : t.dossierTodoDeleteModalConfirm;
       return;
     }
     if (activeModalCtx.mode === 'worktree_merge_request') {
@@ -9532,6 +9680,7 @@
       taskMutationToken += 1;
     }
     if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.clear();
+    if (typeof resetDossierTodoUiState === 'function') resetDossierTodoUiState();
     if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.clear();
     if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
       expandedArchivedTaskThreadIds.clear();
@@ -12558,6 +12707,177 @@
     };
   }
 
+  function resetDossierTodoUiState() {
+    dossierTodoAddOpen = false;
+    dossierTodoAddDraft = '';
+    dossierTodoEditIndex = -1;
+    dossierTodoEditHash = '';
+    dossierTodoEditDraft = '';
+    dossierTodoAdvanceOpenIndex = -1;
+    dossierTodoAdvanceDraft = '';
+    dossierTodoSelectedIndices.clear();
+    dossierTodoBulkDraft = '';
+    dossierTodoConflictNotice = '';
+    dossierTodoImeComposing = false;
+  }
+
+  function syncDossierTodoUiWithTodos(todosList) {
+    if (!Array.isArray(todosList)) return;
+    const byIdx = new Map();
+    for (const td of todosList) {
+      if (td && Number.isInteger(Number(td.todoIndex))) {
+        byIdx.set(Number(td.todoIndex), td);
+      }
+    }
+    for (const selIdx of [...dossierTodoSelectedIndices]) {
+      const item = byIdx.get(selIdx);
+      if (!item || item.checked) {
+        dossierTodoSelectedIndices.delete(selIdx);
+      }
+    }
+    if (dossierTodoEditIndex >= 0 && !byIdx.has(dossierTodoEditIndex)) {
+      dossierTodoEditIndex = -1;
+      dossierTodoEditHash = '';
+      dossierTodoEditDraft = '';
+    }
+    if (dossierTodoAdvanceOpenIndex >= 0) {
+      const advItem = byIdx.get(dossierTodoAdvanceOpenIndex);
+      if (!advItem || advItem.checked) {
+        dossierTodoAdvanceOpenIndex = -1;
+        dossierTodoAdvanceDraft = '';
+      }
+    }
+  }
+
+  function renderTaskDossierInteractiveTodosHtml(
+    d,
+    split,
+    t,
+    { todoAdvCap = false, busyAttr = '' } = {},
+  ) {
+    const todosList = Array.isArray(d?.todos) ? d.todos : [];
+    const conflictBannerHtml = dossierTodoConflictNotice
+      ? `
+        <div class="pt-dossier-todo-conflict" role="alert">
+          <span class="pt-dossier-todo-conflict-text">${esc(dossierTodoConflictNotice)}</span>
+          <button type="button" class="row-act pt-dossier-todo-conflict-close" data-action="dossier-todo-dismiss-conflict" aria-label="${esc(t.closeTip)}">×</button>
+        </div>`
+      : '';
+    const staticFallbackHtml =
+      todosList.length === 0 && split.hasTodos && split.todosMarkdown
+        ? `<div class="pt-dossier-todos-static pt-dossier-md msg-assistant">${renderMarkdown(split.todosMarkdown)}</div>`
+        : '';
+    const toolbarHtml = dossierTodoAddOpen
+      ? `
+        <div class="pt-dossier-todo-toolbar is-adding">
+          <div class="pt-dossier-todo-add-row">
+            <input id="dossier-todo-add-input" class="pt-dossier-todo-input" type="text" maxlength="500" autocomplete="off" value="${esc(dossierTodoAddDraft)}" placeholder="${esc(t.dossierTodoAddPh)}" aria-label="${esc(t.dossierTodoAddPh)}"${busyAttr} />
+            <div class="pt-dossier-todo-add-acts">
+              <button type="button" class="btn-solid btn-xs" data-action="dossier-todo-save-add"${busyAttr}>${esc(t.dossierTodoSaveBtn)}</button>
+              <button type="button" class="btn-secondary btn-xs" data-action="dossier-todo-cancel-add"${busyAttr}>${esc(t.fCancel)}</button>
+            </div>
+          </div>
+        </div>`
+      : `
+        <div class="pt-dossier-todo-toolbar">
+          ${todosList.length === 0 && !split.hasTodos ? `<span class="pt-dossier-todo-empty-hint">${esc(t.dossierTodoEmptyHint)}</span>` : ''}
+          <button type="button" class="row-act act-primary pt-dossier-todo-add-btn" data-action="dossier-todo-open-add"${busyAttr}>${esc(t.dossierTodoAddBtn)}</button>
+        </div>`;
+
+    const rowsHtml = todosList.length
+      ? `<div class="pt-dossier-todo-list">${todosList
+          .map((todo) => {
+            const todoIdx = Number(todo.todoIndex);
+            const lineIdx = Number(todo.lineIndex);
+            const lineHash = String(todo.lineHash || '');
+            const rawText = String(todo.text || '');
+            const isDone = Boolean(todo.checked);
+            const isEditing = dossierTodoEditIndex === todoIdx;
+            const isSelected = Boolean(
+              todoAdvCap && !isDone && dossierTodoSelectedIndices.has(todoIdx),
+            );
+            const isAdvOpen = Boolean(
+              todoAdvCap && !isDone && dossierTodoAdvanceOpenIndex === todoIdx,
+            );
+            const rowClasses = [
+              'pt-dossier-todo-item',
+              isDone ? 'is-done' : '',
+              isEditing ? 'is-editing' : '',
+              isSelected ? 'is-selected' : '',
+              isAdvOpen ? 'is-advancing' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const selectPillHtml =
+              todoAdvCap && !isDone
+                ? `<button type="button" role="checkbox" aria-checked="${isSelected ? 'true' : 'false'}" class="pt-dossier-todo-select-pill${isSelected ? ' is-selected' : ''}" data-action="dossier-todo-select" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" title="${esc(t.dossierTodoSelectTip)}" aria-label="${esc(t.dossierTodoSelectAria(rawText))}"${busyAttr}><span class="pt-dossier-todo-select-box" aria-hidden="true">${isSelected ? '✓' : ''}</span></button>`
+                : '';
+            const mainBodyHtml = isEditing
+              ? `
+                <div class="pt-dossier-todo-edit-row">
+                  <input id="dossier-todo-edit-input" class="pt-dossier-todo-input" type="text" maxlength="500" autocomplete="off" value="${esc(dossierTodoEditDraft)}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(dossierTodoEditHash || lineHash)}" aria-label="${esc(t.dossierTodoEditPh)}"${busyAttr} />
+                  <div class="pt-dossier-todo-edit-acts">
+                    <button type="button" class="btn-solid btn-xs" data-action="dossier-todo-save-edit" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(dossierTodoEditHash || lineHash)}"${busyAttr}>${esc(t.dossierTodoSaveBtn)}</button>
+                    <button type="button" class="btn-secondary btn-xs" data-action="dossier-todo-cancel-edit"${busyAttr}>${esc(t.fCancel)}</button>
+                  </div>
+                </div>`
+              : `<div class="pt-dossier-todo-text${isDone ? ' is-done' : ''}">${renderInlineMd(rawText)}</div>`;
+            const actsHtml = isEditing
+              ? ''
+              : `
+                <div class="pt-dossier-todo-acts">
+                  ${todoAdvCap && !isDone ? `<button type="button" class="row-act act-primary pt-dossier-todo-act-adv${isAdvOpen ? ' is-active' : ''}" data-action="dossier-todo-open-advance" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoAdvanceBtn)}</button>` : ''}
+                  <button type="button" class="row-act" data-action="dossier-todo-start-edit" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoEditBtn)}</button>
+                  <button type="button" class="row-act act-danger" data-action="dossier-todo-delete" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoDeleteBtn)}</button>
+                </div>`;
+            const advTrayHtml = isAdvOpen
+              ? `
+                <div class="pt-dossier-todo-adv-tray">
+                  <div class="pt-dossier-todo-adv-hdr">${esc(t.dossierTodoAdvSingleHeader(rawText))}</div>
+                  <input id="dossier-todo-single-adv-note" class="pt-dossier-todo-input" type="text" maxlength="1200" autocomplete="off" value="${esc(dossierTodoAdvanceDraft)}" placeholder="${esc(t.dossierTodoAdvNotePh)}" aria-label="${esc(t.dossierTodoAdvNotePh)}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr} />
+                  <div class="pt-dossier-todo-adv-acts">
+                    <button type="button" class="btn-solid btn-xs" data-action="dossier-todo-confirm-advance" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}"${busyAttr}>${esc(t.dossierTodoSendCoordBtn)}</button>
+                    <button type="button" class="btn-secondary btn-xs" data-action="dossier-todo-cancel-advance"${busyAttr}>${esc(t.fCancel)}</button>
+                  </div>
+                </div>`
+              : '';
+            return `
+              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}">
+                <div class="pt-dossier-todo-row">
+                  <input type="checkbox" class="pt-dossier-todo-chk" data-action="dossier-todo-toggle" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-checked="${isDone ? '1' : '0'}" aria-label="${esc(t.dossierTodoToggleAria(rawText))}"${isDone ? ' checked' : ''}${busyAttr} />
+                  ${selectPillHtml}
+                  ${mainBodyHtml}
+                  ${actsHtml}
+                </div>
+                ${advTrayHtml}
+              </div>`;
+          })
+          .join('')}</div>`
+      : '';
+
+    const validSelectedCount = todoAdvCap
+      ? todosList.filter((td) => td && !td.checked && dossierTodoSelectedIndices.has(Number(td.todoIndex))).length
+      : 0;
+    const bulkBarHtml =
+      todoAdvCap && validSelectedCount > 0
+        ? `
+          <div class="pt-dossier-todo-bulkbar" role="region" aria-label="${esc(t.dossierTodoSelectedBadge(validSelectedCount))}">
+            <div class="pt-dossier-todo-bulkbar-top">
+              <span class="pt-dossier-todo-bulkbar-badge tabular">${esc(t.dossierTodoSelectedBadge(validSelectedCount))}</span>
+              <button type="button" class="row-act" data-action="dossier-todo-clear-select"${busyAttr}>${esc(t.dossierTodoClearBtn)}</button>
+            </div>
+            <div class="pt-dossier-todo-bulkbar-row">
+              <input id="dossier-todo-bulk-note" class="pt-dossier-todo-input" type="text" maxlength="1200" autocomplete="off" value="${esc(dossierTodoBulkDraft)}" placeholder="${esc(t.dossierTodoBulkNotePh)}" aria-label="${esc(t.dossierTodoBulkNotePh)}"${busyAttr} />
+              <div class="pt-dossier-todo-bulkbar-acts">
+                <button type="button" class="btn-solid btn-xs" data-action="dossier-todo-bulk-advance"${busyAttr}>${esc(t.dossierTodoBulkAdvanceBtn)}</button>
+              </div>
+            </div>
+          </div>`
+        : '';
+
+    return `<div id="dossier-overview-todos" class="pt-dossier-todos-body pt-dossier-todos-interactive">${conflictBannerHtml}${staticFallbackHtml}${toolbarHtml}${rowsHtml}${bulkBarHtml}</div>`;
+  }
+
   function renderTaskDossierOverviewPane() {
     const pane =
       typeof elDossierPaneOverview !== 'undefined' && elDossierPaneOverview
@@ -12585,7 +12905,27 @@
     const tk = getActiveDossierTaskObject();
     const d = dossierData?.dossier && typeof dossierData.dossier === 'object' ? dossierData.dossier : {};
     const brief = getActiveDossierBriefInfo();
-    const roadmap = d.roadmapSummary || tk?.roadmapSummary || null;
+    const todoEditCap =
+      typeof supportsTaskDossierTodoEdit === 'function' && supportsTaskDossierTodoEdit();
+    const todoAdvCap =
+      typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
+    const todosArrayPresent = Array.isArray(d.todos);
+    const useInteractiveTodos = Boolean(todoEditCap && d.exists && todosArrayPresent);
+    const todosList = todosArrayPresent ? d.todos : [];
+    if (useInteractiveTodos) {
+      syncDossierTodoUiWithTodos(todosList);
+    }
+
+    let roadmap = d.roadmapSummary || tk?.roadmapSummary || null;
+    if (!roadmap && useInteractiveTodos && todosList.length > 0) {
+      const doneCnt = todosList.filter((td) => td && td.checked).length;
+      const nextPending = todosList.find((td) => td && !td.checked);
+      roadmap = {
+        total: todosList.length,
+        done: doneCnt,
+        nextTodo: nextPending ? String(nextPending.text || '') : '',
+      };
+    }
     const rmTotal = Math.max(0, Number(roadmap?.total) || 0);
     const rmDone = Math.max(0, Math.min(rmTotal, Number(roadmap?.done) || 0));
     const rmPct = rmTotal > 0 ? Math.round((rmDone / rmTotal) * 100) : 0;
@@ -12596,6 +12936,20 @@
       supportsTaskDossierBackgroundRefresh();
     const bgRunning = Boolean(bgCap && getActiveDossierBgRefresh()?.status === 'running');
     const mdContent = String(d.content || d.markdown || '').trim();
+    const selectedSig = useInteractiveTodos
+      ? [...dossierTodoSelectedIndices].sort((a, b) => a - b).join(',')
+      : '';
+    const todosSig = useInteractiveTodos
+      ? JSON.stringify(
+          todosList.map((td) => [
+            Number(td?.todoIndex),
+            Number(td?.lineIndex),
+            String(td?.lineHash || ''),
+            Boolean(td?.checked),
+            String(td?.text || ''),
+          ]),
+        )
+      : '';
 
     const ovSig = JSON.stringify([
       curLocale,
@@ -12613,6 +12967,15 @@
       String(d.contentSha256 || ''),
       d.exists ? mdContent.length : 0,
       d.exists ? mdContent : '',
+      todoEditCap,
+      todoAdvCap,
+      todosSig,
+      Boolean(dossierTodoAddOpen),
+      Number(dossierTodoEditIndex),
+      String(dossierTodoEditHash || ''),
+      Number(dossierTodoAdvanceOpenIndex),
+      selectedSig,
+      String(dossierTodoConflictNotice || ''),
     ]);
     if (lastDossierOverviewSig === ovSig && pane.innerHTML) {
       return;
@@ -12634,7 +12997,7 @@
         `<div class="pt-dossier-meta-row"><span class="pt-dossier-meta-lbl">${esc(t.dossierMetaUpdatedLabel)}</span><span class="o2-time" data-rel-ts="${esc(updatedAt)}" data-rel-fmt="ago">${esc(ago)}</span></div>`,
       );
     }
-    if (rmTotal > 0 || split.hasTodos) {
+    if (useInteractiveTodos || rmTotal > 0 || split.hasTodos) {
       const rmNext = rmTotal > 0 ? String(roadmap?.nextTodo || '').trim() : '';
       let rmNextHtml = '';
       if (rmNext) {
@@ -12659,9 +13022,14 @@
           <div class="pt-dossier-progress-bar"><div class="pt-dossier-progress-fill${rmDone >= rmTotal ? ' is-done' : ''}" style="width:${rmPct}%"></div></div>
           ${rmNextHtml}`
           : `<div class="pt-dossier-roadmap-top"><span class="pt-dossier-meta-lbl">${esc(split.headingText || t.dossierRoadmapProgressLabel)}</span></div>`;
-      const todosPinnedHtml = split.hasTodos
-        ? `<div id="dossier-overview-todos" class="pt-dossier-todos-body pt-dossier-md msg-assistant">${renderMarkdown(split.todosMarkdown)}</div>`
-        : '';
+      const todosPinnedHtml = useInteractiveTodos
+        ? renderTaskDossierInteractiveTodosHtml(d, split, t, {
+            todoAdvCap,
+            busyAttr: dossierActionBusy ? ' disabled' : '',
+          })
+        : split.hasTodos
+          ? `<div id="dossier-overview-todos" class="pt-dossier-todos-body pt-dossier-md msg-assistant">${renderMarkdown(split.todosMarkdown)}</div>`
+          : '';
       metaParts.push(`
         <div class="pt-dossier-roadmap-box">
           ${roadmapTopHtml}
@@ -13351,6 +13719,170 @@
     if (toastMsg) flashToast(toastMsg, 'warn', 4200);
   }
 
+  function syncDossierTodoDeleteModalLocale() {
+    if (!activeModalCtx || activeModalCtx.mode !== 'dossier_todo_delete') return;
+    const t = L();
+    elModalTitle.textContent = t.dossierTodoDeleteModalTitle;
+    elModalClose.title = t.closeTip;
+    elModalCancel.textContent = t.fCancel;
+    const tk = typeof getActiveDossierTaskObject === 'function' ? getActiveDossierTaskObject() : null;
+    const taskLabel = tk ? getTaskLocalDisplayId(tk) : activeModalCtx.taskKey;
+    const numLabel = Number.isInteger(Number(activeModalCtx.todoIndex))
+      ? `#${Number(activeModalCtx.todoIndex) + 1}`
+      : '';
+    elModalThread.textContent = numLabel ? `${taskLabel} (${numLabel})` : taskLabel;
+    elModalWarn.textContent = t.dossierTodoDeleteModalWarn;
+    syncModalConfirmButton();
+  }
+
+  function openDossierTodoDeleteConfirmModal({
+    taskKey = '',
+    todoIndex = -1,
+    lineIndex = -1,
+    lineHash = '',
+    text = '',
+    expectedBaseSha256 = '',
+    triggerBtn = null,
+  } = {}) {
+    const cleanTask = String(taskKey || '').trim();
+    const idx = Number(todoIndex);
+    if (!cleanTask || !Number.isInteger(idx) || idx < 0) return false;
+    if (typeof resetExtraModalBoxes === 'function') resetExtraModalBoxes();
+    activeModalCtx = {
+      mode: 'dossier_todo_delete',
+      taskKey: cleanTask,
+      todoIndex: idx,
+      lineIndex: Number.isInteger(Number(lineIndex)) ? Number(lineIndex) : -1,
+      lineHash: String(lineHash || '').trim(),
+      todoText: String(text || '').trim(),
+      expectedBaseSha256: String(expectedBaseSha256 || '').trim(),
+      triggerBtn,
+      busy: false,
+    };
+    const rawTodoText = activeModalCtx.todoText;
+    const todoSnippet =
+      rawTodoText.length > 80 ? `${rawTodoText.slice(0, 77)}...` : rawTodoText;
+    const pills = [`<span class="tid-pill mono">#${idx + 1}</span>`];
+    if (todoSnippet) {
+      pills.push(`<span class="wt-pill">${esc(todoSnippet)}</span>`);
+    }
+    elModalWtInfo.innerHTML = pills.join('');
+    elModalWarn.hidden = false;
+    elModalRemoveRow.hidden = true;
+    elModalBranchRow.hidden = true;
+    elModalForceRow.hidden = true;
+    elModalErr.hidden = true;
+    elModalErr.textContent = '';
+    elModalConfirm.disabled = false;
+    elModalCancel.disabled = false;
+    elModalClose.disabled = false;
+    syncDossierTodoDeleteModalLocale();
+    elModalBackdrop.hidden = false;
+    elModalConfirm.focus();
+    return true;
+  }
+
+  async function handleDossierTodoConflict(targetTaskKey, payload = null, fallbackMsg = '') {
+    const cleanKey = String(targetTaskKey || '').trim();
+    if (payload && typeof payload === 'object') {
+      inspectServerInfo(payload, { expectServerInfo: false });
+    }
+    const noticeMsg = String(
+      L().dossierTodoConflictNotice || payload?.error || fallbackMsg || '',
+    ).trim();
+    dossierTodoConflictNotice = noticeMsg;
+    if (openDossierTaskKey === cleanKey) {
+      const nextTodos = Array.isArray(payload?.dossier?.todos) ? payload.dossier.todos : null;
+      if (nextTodos) {
+        if (dossierTodoEditIndex >= 0) {
+          const matchedEdit = nextTodos.find(
+            (td) => td && Number(td.todoIndex) === dossierTodoEditIndex,
+          );
+          if (matchedEdit) {
+            dossierTodoEditHash = String(matchedEdit.lineHash || '');
+          } else {
+            if (String(dossierTodoEditDraft || '').trim()) {
+              dossierTodoAddOpen = true;
+              dossierTodoAddDraft = dossierTodoEditDraft;
+            }
+            dossierTodoEditIndex = -1;
+            dossierTodoEditHash = '';
+            dossierTodoEditDraft = '';
+          }
+        }
+        if (dossierTodoAdvanceOpenIndex >= 0) {
+          const matchedAdv = nextTodos.find(
+            (td) =>
+              td && Number(td.todoIndex) === dossierTodoAdvanceOpenIndex && !td.checked,
+          );
+          if (!matchedAdv) {
+            if (String(dossierTodoAdvanceDraft || '').trim() && !dossierTodoBulkDraft) {
+              dossierTodoBulkDraft = dossierTodoAdvanceDraft;
+            }
+            dossierTodoAdvanceOpenIndex = -1;
+            dossierTodoAdvanceDraft = '';
+          }
+        }
+      }
+      if (payload && typeof payload === 'object' && (payload.task || payload.dossier)) {
+        applyDossierDataSnapshot(
+          {
+            ...(payload.task ? { task: payload.task } : {}),
+            ...(payload.dossier ? { dossier: payload.dossier } : {}),
+          },
+          cleanKey,
+          { allowTransitionToast: false },
+        );
+      } else {
+        await loadTaskDossier(cleanKey, { silent: true });
+      }
+    }
+    const toastMsg = String(L().dossierTodoConflictToast || noticeMsg || fallbackMsg || '').trim();
+    if (toastMsg) flashToast(toastMsg, 'warn', 4200);
+  }
+
+  function buildOptimisticTodoToggleSnapshot(baseData, { todoIndex, lineIndex, checked }) {
+    if (!baseData || typeof baseData !== 'object') return null;
+    const d = baseData.dossier && typeof baseData.dossier === 'object' ? baseData.dossier : null;
+    if (!d || !Array.isArray(d.todos)) return null;
+    let changed = false;
+    const nextTodos = d.todos.map((td) => {
+      if (!td) return td;
+      const idxMatch =
+        Number.isInteger(Number(todoIndex)) && Number(td.todoIndex) === Number(todoIndex);
+      const lineMatch =
+        Number.isInteger(Number(lineIndex)) && Number(td.lineIndex) === Number(lineIndex);
+      if (idxMatch || (!Number.isInteger(Number(todoIndex)) && lineMatch)) {
+        changed = true;
+        return { ...td, checked: Boolean(checked) };
+      }
+      return td;
+    });
+    if (!changed) return null;
+    const total = nextTodos.length;
+    const done = nextTodos.filter((td) => td && td.checked).length;
+    const nextPending = nextTodos.find((td) => td && !td.checked);
+    const nextRoadmap = {
+      ...(d.roadmapSummary && typeof d.roadmapSummary === 'object' ? d.roadmapSummary : {}),
+      total,
+      done,
+      nextTodo: nextPending ? String(nextPending.text || '') : '',
+    };
+    const nextTask =
+      baseData.task && typeof baseData.task === 'object'
+        ? { ...baseData.task, roadmapSummary: nextRoadmap }
+        : baseData.task;
+    return {
+      ...baseData,
+      ...(nextTask ? { task: nextTask } : {}),
+      dossier: {
+        ...d,
+        todos: nextTodos,
+        roadmapSummary: nextRoadmap,
+      },
+    };
+  }
+
   async function runTaskDossierAction(action, extraPayload = {}, triggerBtn = null) {
     const t = L();
     if (typeof supportsCoordinatorTaskDossier !== 'function' || !supportsCoordinatorTaskDossier()) {
@@ -13370,15 +13902,73 @@
       flashToast(t.dossierBgUnsupported, 'warn', 4200);
       return null;
     }
+    const isTodoEditAction =
+      action === 'toggle_todo' ||
+      action === 'add_todo' ||
+      action === 'edit_todo' ||
+      action === 'delete_todo';
+    if (
+      isTodoEditAction &&
+      (typeof supportsTaskDossierTodoEdit !== 'function' || !supportsTaskDossierTodoEdit())
+    ) {
+      flashToast(t.dossierTodoEditUnsupported, 'warn', 4200);
+      return null;
+    }
+    const isTodoAdvanceAction = action === 'advance_todos';
+    if (
+      isTodoAdvanceAction &&
+      (typeof supportsTaskDossierTodoAdvance !== 'function' || !supportsTaskDossierTodoAdvance())
+    ) {
+      flashToast(t.dossierTodoAdvanceUnsupported, 'warn', 4200);
+      return null;
+    }
     const targetTaskKey = String(openDossierTaskKey || '').trim();
     if (!targetTaskKey || dossierActionBusy) return null;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const advanceMode =
+      extraPayload && typeof extraPayload === 'object' && extraPayload.__advanceMode
+        ? String(extraPayload.__advanceMode)
+        : '';
+    const cleanExtraPayload =
+      extraPayload && typeof extraPayload === 'object' ? { ...extraPayload } : {};
+    delete cleanExtraPayload.__advanceMode;
+
+    const prevDossierData = dossierData;
+    const prevSelectedIndices = new Set(dossierTodoSelectedIndices);
+    let optimisticRef = null;
+    if (action === 'toggle_todo') {
+      optimisticRef = buildOptimisticTodoToggleSnapshot(prevDossierData, {
+        todoIndex: cleanExtraPayload.todoIndex,
+        lineIndex: cleanExtraPayload.lineIndex,
+        checked: cleanExtraPayload.checked,
+      });
+      if (optimisticRef) {
+        dossierData = optimisticRef;
+      }
+    }
+    const rollbackOptimisticToggle = () => {
+      if (
+        optimisticRef &&
+        reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+        openDossierTaskKey === targetTaskKey &&
+        dossierData === optimisticRef
+      ) {
+        dossierData = prevDossierData;
+        dossierTodoSelectedIndices.clear();
+        for (const idx of prevSelectedIndices) dossierTodoSelectedIndices.add(idx);
+      }
+    };
+
     let didSucceed = false;
     let updatedAttachErrInPlace = false;
     dossierActionBusy = true;
     if (triggerBtn) triggerBtn.disabled = true;
     if (action === 'attach_doc') setDossierAttachFormBusy(true);
-    syncTaskDossierHeader();
+    if (isTodoEditAction || isTodoAdvanceAction) {
+      renderTaskDossierScreen();
+    } else {
+      syncTaskDossierHeader();
+    }
 
     try {
       await syncHostConversationScope();
@@ -13386,7 +13976,7 @@
         return null;
       }
       const payload = buildScopePayload(
-        { action, taskId: targetTaskKey, ...extraPayload },
+        { action, taskId: targetTaskKey, ...cleanExtraPayload },
         { stripUnmatchedHostConv: true },
       );
       const res = await postApi('/api/task_dossier_action', '', payload, {
@@ -13395,6 +13985,28 @@
         expectServerInfo: true,
       });
       if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) || openDossierTaskKey !== targetTaskKey) {
+        return null;
+      }
+      if (
+        res?.errorCode === 'dossier_conflict' ||
+        (res?.statusCode === 409 && res?.dossier)
+      ) {
+        rollbackOptimisticToggle();
+        await handleDossierTodoConflict(targetTaskKey, res, res?.error);
+        return null;
+      }
+      if (
+        !res?.ok &&
+        (res?.errorCode === 'recently_requested' || res?.errorCode === 'in_progress')
+      ) {
+        rollbackOptimisticToggle();
+        flashToast(res?.error || L().dossierTodoAdvanceDedupToast, 'warn', 3200);
+        return null;
+      }
+      if (!res?.ok && res?.errorCode === 'todo_already_completed') {
+        rollbackOptimisticToggle();
+        await loadTaskDossier(targetTaskKey, { silent: true });
+        flashToast(res?.error || L().dossierActionFailed, 'warn', 3600);
         return null;
       }
       if (!res?.ok || res.action !== payload.action) {
@@ -13408,8 +14020,8 @@
         dossierAttachLabelDraft = '';
         dossierAttachError = '';
       } else if (action === 'detach_doc') {
-        const detachedTarget = String(extraPayload.target || extraPayload.path || '').trim();
-        const detachedDocId = String(extraPayload.docId || '').trim();
+        const detachedTarget = String(cleanExtraPayload.target || cleanExtraPayload.path || '').trim();
+        const detachedDocId = String(cleanExtraPayload.docId || '').trim();
         if (
           (detachedTarget && detachedTarget === dossierDocPath) ||
           (detachedDocId && dossierDocId && detachedDocId === dossierDocId)
@@ -13421,7 +14033,67 @@
           dossierDocData = null;
           dossierDocError = '';
         }
+      } else if (action === 'add_todo') {
+        dossierTodoAddOpen = false;
+        dossierTodoAddDraft = '';
+        dossierTodoConflictNotice = '';
+      } else if (action === 'edit_todo') {
+        dossierTodoEditIndex = -1;
+        dossierTodoEditHash = '';
+        dossierTodoEditDraft = '';
+        dossierTodoConflictNotice = '';
+      } else if (action === 'toggle_todo' || action === 'delete_todo') {
+        dossierTodoConflictNotice = '';
+      } else if (action === 'advance_todos') {
+        dossierTodoConflictNotice = '';
+        if (advanceMode === 'single') {
+          dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceDraft = '';
+        } else if (advanceMode === 'bulk') {
+          dossierTodoSelectedIndices.clear();
+          dossierTodoBulkDraft = '';
+        }
       }
+
+      if (isTodoEditAction) {
+        if (res.dossier || res.task) {
+          applyDossierDataSnapshot(
+            {
+              ...(res.task ? { task: res.task } : {}),
+              ...(res.dossier ? { dossier: res.dossier } : {}),
+            },
+            targetTaskKey,
+            { allowTransitionToast: false },
+          );
+        } else {
+          await loadTaskDossier(targetTaskKey, { silent: true });
+        }
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof refreshBoard === 'function') refreshBoard(true);
+        const todoToastMsg =
+          action === 'add_todo'
+            ? L().dossierTodoAddedToast
+            : action === 'edit_todo'
+              ? L().dossierTodoUpdatedToast
+              : action === 'delete_todo'
+                ? L().dossierTodoDeletedToast
+                : L().dossierTodoToggledToast(
+                    Boolean(res.todo ? res.todo.checked : cleanExtraPayload.checked),
+                  );
+        flashToast(todoToastMsg, 'ok', 2800);
+        return res;
+      }
+
+      if (isTodoAdvanceAction) {
+        const sentCnt =
+          Number(res.sentCount) ||
+          (Array.isArray(res.todoIndices) ? res.todoIndices.length : 1);
+        flashToast(L().dossierTodoAdvanceSuccessToast(sentCnt), 'ok', 3200);
+        return res;
+      }
+
       if (isBgAction && ('backgroundRefresh' in res || res.task || res.dossier)) {
         applyDossierDataSnapshot(
           {
@@ -13475,6 +14147,43 @@
       }
       return res;
     } catch (err) {
+      const errPayload = err?.data && typeof err.data === 'object' ? err.data : null;
+      const errCode = String(err?.errorCode || errPayload?.errorCode || '').trim();
+      if (
+        errCode === 'dossier_conflict' ||
+        (err?.status === 409 && errPayload?.dossier)
+      ) {
+        rollbackOptimisticToggle();
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === targetTaskKey
+        ) {
+          await handleDossierTodoConflict(targetTaskKey, errPayload, err?.message);
+        }
+        return null;
+      }
+      if (errCode === 'recently_requested' || errCode === 'in_progress') {
+        rollbackOptimisticToggle();
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === targetTaskKey
+        ) {
+          flashToast(err?.message || L().dossierTodoAdvanceDedupToast, 'warn', 3200);
+        }
+        return null;
+      }
+      if (errCode === 'todo_already_completed') {
+        rollbackOptimisticToggle();
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === targetTaskKey
+        ) {
+          await loadTaskDossier(targetTaskKey, { silent: true });
+          flashToast(err?.message || L().dossierActionFailed, 'warn', 3600);
+        }
+        return null;
+      }
+      rollbackOptimisticToggle();
       if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
         markStaleBackendMismatch(err.code || 'route_not_found');
       }
@@ -13567,6 +14276,7 @@
       dossierAttachTargetDraft = '';
       dossierAttachLabelDraft = '';
       dossierAttachError = '';
+      resetDossierTodoUiState();
       lastDossierBgBarSig = '';
       lastDossierOverviewSig = '';
       dossierBgPollPromise = null;
@@ -13638,6 +14348,7 @@
     dossierAttachTargetDraft = '';
     dossierAttachLabelDraft = '';
     dossierAttachError = '';
+    resetDossierTodoUiState();
     const bgBarEl =
       typeof elDossierBgRefreshBar !== 'undefined' && elDossierBgRefreshBar
         ? elDossierBgRefreshBar
@@ -13649,7 +14360,11 @@
       bgBarEl.className = 'pt-dossier-bg-bar';
       bgBarEl.innerHTML = '';
     }
-    if (typeof activeModalCtx !== 'undefined' && activeModalCtx?.mode === 'dossier_bg_apply') {
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      (activeModalCtx?.mode === 'dossier_bg_apply' ||
+        activeModalCtx?.mode === 'dossier_todo_delete')
+    ) {
       closePtModal(true);
     }
     clearToast({ target: 'dossier' });
@@ -13808,6 +14523,243 @@
       ? root.getElementById('dossier-body')
       : screenEl.querySelector?.('#dossier-body');
     if (bodyEl) {
+      const sanitizeTodoClientText = (rawVal) =>
+        String(rawVal || '')
+          .replace(/[\x00-\x1f\x7f]+/g, ' ')
+          .replace(/\u00b7+/g, '-')
+          .trim();
+
+      const sanitizeTodoAdvanceNote = (rawVal) =>
+        String(rawVal || '')
+          .replace(/\r\n?/g, '\n')
+          .replace(/\t/g, ' ')
+          .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+          .replace(/\u00b7+/g, '-')
+          .trim();
+
+      const findActiveDossierTodo = (todoIdxRaw, lineIdxRaw = null) => {
+        const todosList = Array.isArray(dossierData?.dossier?.todos)
+          ? dossierData.dossier.todos
+          : [];
+        const todoIdx = Number(todoIdxRaw);
+        if (Number.isInteger(todoIdx) && todoIdx >= 0) {
+          return todosList.find((td) => td && Number(td.todoIndex) === todoIdx) || null;
+        }
+        const lineIdx = Number(lineIdxRaw);
+        if (Number.isInteger(lineIdx) && lineIdx >= 0) {
+          return todosList.find((td) => td && Number(td.lineIndex) === lineIdx) || null;
+        }
+        return null;
+      };
+
+      const cancelDossierTodoAdd = () => {
+        dossierTodoAddOpen = false;
+        dossierTodoAddDraft = '';
+        dossierTodoImeComposing = false;
+        renderTaskDossierOverviewPane();
+      };
+
+      const submitDossierTodoAdd = async (triggerEl) => {
+        if (dossierActionBusy) return null;
+        const inputEl = document.getElementById('dossier-todo-add-input');
+        const raw = inputEl ? String(inputEl.value || '') : String(dossierTodoAddDraft || '');
+        dossierTodoAddDraft = raw;
+        const cleanText = sanitizeTodoClientText(raw);
+        if (!cleanText) {
+          flashToast(L().dossierTodoErrEmpty, 'warn', 2600);
+          inputEl?.focus?.();
+          return null;
+        }
+        if (cleanText.length > 500) {
+          flashToast(L().dossierTodoErrTooLong, 'warn', 3000);
+          inputEl?.focus?.();
+          return null;
+        }
+        const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
+        return await runTaskDossierAction(
+          'add_todo',
+          { text: cleanText, expectedBaseSha256 },
+          triggerEl,
+        );
+      };
+
+      const cancelDossierTodoEdit = () => {
+        dossierTodoEditIndex = -1;
+        dossierTodoEditHash = '';
+        dossierTodoEditDraft = '';
+        dossierTodoImeComposing = false;
+        renderTaskDossierOverviewPane();
+      };
+
+      const submitDossierTodoEdit = async (triggerEl) => {
+        if (dossierActionBusy) return null;
+        const inputEl = document.getElementById('dossier-todo-edit-input');
+        const raw = inputEl ? String(inputEl.value || '') : String(dossierTodoEditDraft || '');
+        dossierTodoEditDraft = raw;
+        const cleanText = sanitizeTodoClientText(raw);
+        if (!cleanText) {
+          flashToast(L().dossierTodoErrEmpty, 'warn', 2600);
+          inputEl?.focus?.();
+          return null;
+        }
+        if (cleanText.length > 500) {
+          flashToast(L().dossierTodoErrTooLong, 'warn', 3000);
+          inputEl?.focus?.();
+          return null;
+        }
+        const targetIdx =
+          dossierTodoEditIndex >= 0
+            ? dossierTodoEditIndex
+            : Number(triggerEl?.dataset?.todoIndex ?? inputEl?.dataset?.todoIndex);
+        const todo = findActiveDossierTodo(
+          targetIdx,
+          triggerEl?.dataset?.lineIndex ?? inputEl?.dataset?.lineIndex,
+        );
+        if (!todo) return null;
+        const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
+        const lineHash = String(
+          dossierTodoEditHash ||
+            triggerEl?.dataset?.lineHash ||
+            inputEl?.dataset?.lineHash ||
+            todo.lineHash ||
+            '',
+        );
+        return await runTaskDossierAction(
+          'edit_todo',
+          {
+            todoIndex: Number(todo.todoIndex),
+            lineIndex: Number(todo.lineIndex),
+            lineHash,
+            text: cleanText,
+            expectedBaseSha256,
+          },
+          triggerEl,
+        );
+      };
+
+      const cancelDossierTodoSingleAdvance = () => {
+        dossierTodoAdvanceOpenIndex = -1;
+        dossierTodoAdvanceDraft = '';
+        dossierTodoImeComposing = false;
+        renderTaskDossierOverviewPane();
+      };
+
+      const submitDossierTodoSingleAdvance = async (triggerEl) => {
+        if (dossierActionBusy) return null;
+        const targetIdx =
+          dossierTodoAdvanceOpenIndex >= 0
+            ? dossierTodoAdvanceOpenIndex
+            : Number(triggerEl?.dataset?.todoIndex);
+        const todo = findActiveDossierTodo(targetIdx, triggerEl?.dataset?.lineIndex);
+        if (!todo || todo.checked) return null;
+        const noteEl = document.getElementById('dossier-todo-single-adv-note');
+        const rawNote = noteEl
+          ? String(noteEl.value || '')
+          : String(dossierTodoAdvanceDraft || '');
+        dossierTodoAdvanceDraft = rawNote;
+        const cleanNote = sanitizeTodoAdvanceNote(rawNote);
+        if (cleanNote.length > 1200) {
+          flashToast(L().dossierTodoAdvNoteTooLong, 'warn', 3000);
+          noteEl?.focus?.();
+          return null;
+        }
+        const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
+        return await runTaskDossierAction(
+          'advance_todos',
+          {
+            todoIndices: [Number(todo.todoIndex)],
+            todoItems: [
+              {
+                todoIndex: Number(todo.todoIndex),
+                lineHash: String(todo.lineHash || ''),
+              },
+            ],
+            expectedBaseSha256,
+            note: cleanNote,
+            __advanceMode: 'single',
+          },
+          triggerEl,
+        );
+      };
+
+      const clearDossierTodoSelection = () => {
+        dossierTodoSelectedIndices.clear();
+        dossierTodoBulkDraft = '';
+        dossierTodoImeComposing = false;
+        renderTaskDossierOverviewPane();
+      };
+
+      const submitDossierTodoBulkAdvance = async (triggerEl) => {
+        if (dossierActionBusy) return null;
+        const todosList = Array.isArray(dossierData?.dossier?.todos)
+          ? dossierData.dossier.todos
+          : [];
+        const selectedTodos = todosList
+          .filter(
+            (td) =>
+              td && !td.checked && dossierTodoSelectedIndices.has(Number(td.todoIndex)),
+          )
+          .sort((a, b) => Number(a.todoIndex) - Number(b.todoIndex));
+        if (!selectedTodos.length) return null;
+        if (selectedTodos.length > 50) {
+          flashToast(L().dossierTodoAdvTooMany(50), 'warn', 3000);
+          return null;
+        }
+        const noteEl = document.getElementById('dossier-todo-bulk-note');
+        const rawNote = noteEl ? String(noteEl.value || '') : String(dossierTodoBulkDraft || '');
+        dossierTodoBulkDraft = rawNote;
+        const cleanNote = sanitizeTodoAdvanceNote(rawNote);
+        if (cleanNote.length > 1200) {
+          flashToast(L().dossierTodoAdvNoteTooLong, 'warn', 3000);
+          noteEl?.focus?.();
+          return null;
+        }
+        const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
+        return await runTaskDossierAction(
+          'advance_todos',
+          {
+            todoIndices: selectedTodos.map((td) => Number(td.todoIndex)),
+            todoItems: selectedTodos.map((td) => ({
+              todoIndex: Number(td.todoIndex),
+              lineHash: String(td.lineHash || ''),
+            })),
+            expectedBaseSha256,
+            note: cleanNote,
+            __advanceMode: 'bulk',
+          },
+          triggerEl,
+        );
+      };
+
+      bodyEl.addEventListener('compositionstart', (e) => {
+        const id = e.target?.id || '';
+        if (
+          id === 'dossier-todo-add-input' ||
+          id === 'dossier-todo-edit-input' ||
+          id === 'dossier-todo-single-adv-note' ||
+          id === 'dossier-todo-bulk-note'
+        ) {
+          dossierTodoImeComposing = true;
+        }
+      });
+
+      bodyEl.addEventListener('compositionend', (e) => {
+        const id = e.target?.id || '';
+        if (id === 'dossier-todo-add-input') {
+          dossierTodoImeComposing = false;
+          dossierTodoAddDraft = String(e.target.value || '');
+        } else if (id === 'dossier-todo-edit-input') {
+          dossierTodoImeComposing = false;
+          dossierTodoEditDraft = String(e.target.value || '');
+        } else if (id === 'dossier-todo-single-adv-note') {
+          dossierTodoImeComposing = false;
+          dossierTodoAdvanceDraft = String(e.target.value || '');
+        } else if (id === 'dossier-todo-bulk-note') {
+          dossierTodoImeComposing = false;
+          dossierTodoBulkDraft = String(e.target.value || '');
+        }
+      });
+
       bodyEl.addEventListener('input', (e) => {
         if (e.target?.id === 'dossier-attach-target') {
           dossierAttachTargetDraft = String(e.target.value || '');
@@ -13821,6 +14773,81 @@
           }
         } else if (e.target?.id === 'dossier-attach-label') {
           dossierAttachLabelDraft = String(e.target.value || '');
+        } else if (e.target?.id === 'dossier-todo-add-input') {
+          dossierTodoAddDraft = String(e.target.value || '');
+        } else if (e.target?.id === 'dossier-todo-edit-input') {
+          dossierTodoEditDraft = String(e.target.value || '');
+        } else if (e.target?.id === 'dossier-todo-single-adv-note') {
+          dossierTodoAdvanceDraft = String(e.target.value || '');
+        } else if (e.target?.id === 'dossier-todo-bulk-note') {
+          dossierTodoBulkDraft = String(e.target.value || '');
+        }
+      });
+
+      bodyEl.addEventListener('keydown', async (e) => {
+        const targetId = e.target?.id || '';
+        const composing = Boolean(
+          (typeof isImeComposing !== 'undefined' && isImeComposing) ||
+            dossierTodoImeComposing ||
+            e.isComposing ||
+            e.keyCode === 229,
+        );
+        if (targetId === 'dossier-todo-add-input') {
+          if (composing) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            await submitDossierTodoAdd(e.target);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelDossierTodoAdd();
+            return;
+          }
+        } else if (targetId === 'dossier-todo-edit-input') {
+          if (composing) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            await submitDossierTodoEdit(e.target);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelDossierTodoEdit();
+            return;
+          }
+        } else if (targetId === 'dossier-todo-single-adv-note') {
+          if (composing) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            await submitDossierTodoSingleAdvance(e.target);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            cancelDossierTodoSingleAdvance();
+            return;
+          }
+        } else if (targetId === 'dossier-todo-bulk-note') {
+          if (composing) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            await submitDossierTodoBulkAdvance(e.target);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            e.target?.blur?.();
+            return;
+          }
         }
       });
 
@@ -13845,6 +14872,162 @@
         }
         if (action === 'dossier-refresh-coord') {
           runTaskDossierAction('refresh_by_coordinator', {}, actionEl);
+          return;
+        }
+        if (action === 'dossier-todo-dismiss-conflict') {
+          dossierTodoConflictNotice = '';
+          renderTaskDossierOverviewPane();
+          return;
+        }
+        if (action === 'dossier-todo-open-add') {
+          if (dossierActionBusy) return;
+          dossierTodoAddOpen = true;
+          dossierTodoAddDraft = '';
+          dossierTodoEditIndex = -1;
+          dossierTodoEditHash = '';
+          dossierTodoEditDraft = '';
+          dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceDraft = '';
+          dossierTodoImeComposing = false;
+          renderTaskDossierOverviewPane();
+          document.getElementById('dossier-todo-add-input')?.focus?.();
+          return;
+        }
+        if (action === 'dossier-todo-save-add') {
+          await submitDossierTodoAdd(actionEl);
+          return;
+        }
+        if (action === 'dossier-todo-cancel-add') {
+          cancelDossierTodoAdd();
+          return;
+        }
+        if (action === 'dossier-todo-toggle') {
+          if (dossierActionBusy) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo) return;
+          const expectedBaseSha256 = String(dossierData?.dossier?.contentSha256 || '');
+          const nextChecked = !Boolean(todo.checked);
+          await runTaskDossierAction(
+            'toggle_todo',
+            {
+              todoIndex: Number(todo.todoIndex),
+              lineIndex: Number(todo.lineIndex),
+              lineHash: String(todo.lineHash || ''),
+              checked: nextChecked,
+              expectedBaseSha256,
+            },
+            actionEl,
+          );
+          return;
+        }
+        if (action === 'dossier-todo-select') {
+          if (dossierActionBusy) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo || todo.checked) return;
+          const idx = Number(todo.todoIndex);
+          if (dossierTodoSelectedIndices.has(idx)) {
+            dossierTodoSelectedIndices.delete(idx);
+          } else {
+            dossierTodoSelectedIndices.add(idx);
+          }
+          renderTaskDossierOverviewPane();
+          return;
+        }
+        if (action === 'dossier-todo-start-edit') {
+          if (dossierActionBusy) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo) return;
+          dossierTodoEditIndex = Number(todo.todoIndex);
+          dossierTodoEditHash = String(todo.lineHash || '');
+          dossierTodoEditDraft = String(todo.text || '');
+          dossierTodoAddOpen = false;
+          dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceDraft = '';
+          dossierTodoImeComposing = false;
+          renderTaskDossierOverviewPane();
+          const editEl = document.getElementById('dossier-todo-edit-input');
+          editEl?.focus?.();
+          editEl?.setSelectionRange?.(
+            dossierTodoEditDraft.length,
+            dossierTodoEditDraft.length,
+          );
+          return;
+        }
+        if (action === 'dossier-todo-save-edit') {
+          await submitDossierTodoEdit(actionEl);
+          return;
+        }
+        if (action === 'dossier-todo-cancel-edit') {
+          cancelDossierTodoEdit();
+          return;
+        }
+        if (action === 'dossier-todo-delete') {
+          if (dossierActionBusy) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo) return;
+          openDossierTodoDeleteConfirmModal({
+            taskKey: openDossierTaskKey,
+            todoIndex: Number(todo.todoIndex),
+            lineIndex: Number(todo.lineIndex),
+            lineHash: String(todo.lineHash || ''),
+            text: String(todo.text || ''),
+            expectedBaseSha256: String(dossierData?.dossier?.contentSha256 || ''),
+            triggerBtn: actionEl,
+          });
+          return;
+        }
+        if (action === 'dossier-todo-open-advance') {
+          if (dossierActionBusy) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo || todo.checked) return;
+          const idx = Number(todo.todoIndex);
+          if (dossierTodoAdvanceOpenIndex === idx) {
+            dossierTodoAdvanceOpenIndex = -1;
+            dossierTodoAdvanceDraft = '';
+          } else {
+            dossierTodoAdvanceOpenIndex = idx;
+            dossierTodoAdvanceDraft = '';
+            dossierTodoAddOpen = false;
+            dossierTodoEditIndex = -1;
+            dossierTodoEditHash = '';
+            dossierTodoEditDraft = '';
+          }
+          dossierTodoImeComposing = false;
+          renderTaskDossierOverviewPane();
+          if (dossierTodoAdvanceOpenIndex >= 0) {
+            document.getElementById('dossier-todo-single-adv-note')?.focus?.();
+          }
+          return;
+        }
+        if (action === 'dossier-todo-confirm-advance') {
+          await submitDossierTodoSingleAdvance(actionEl);
+          return;
+        }
+        if (action === 'dossier-todo-cancel-advance') {
+          cancelDossierTodoSingleAdvance();
+          return;
+        }
+        if (action === 'dossier-todo-clear-select') {
+          clearDossierTodoSelection();
+          return;
+        }
+        if (action === 'dossier-todo-bulk-advance') {
+          await submitDossierTodoBulkAdvance(actionEl);
           return;
         }
         if (action === 'dossier-tl-preview') {
@@ -15394,6 +16577,20 @@
     );
   }
 
+  function supportsTaskDossierTodoEdit() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('task_dossier_todo_edit')
+    );
+  }
+
+  function supportsTaskDossierTodoAdvance() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('task_dossier_todo_advance')
+    );
+  }
+
   function supportsThreadContextDetail() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -15470,6 +16667,10 @@
     const prevDossierBgCap =
       typeof supportsTaskDossierBackgroundRefresh === 'function' &&
       supportsTaskDossierBackgroundRefresh();
+    const prevDossierTodoEditCap =
+      typeof supportsTaskDossierTodoEdit === 'function' && supportsTaskDossierTodoEdit();
+    const prevDossierTodoAdvCap =
+      typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
     const prevAttachCap =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
     const prevMergeReqCap =
@@ -15871,7 +17072,11 @@
       (typeof supportsCoordinatorTaskDossier === 'function' &&
         supportsCoordinatorTaskDossier()) !== prevDossierCap ||
       (typeof supportsTaskDossierBackgroundRefresh === 'function' &&
-        supportsTaskDossierBackgroundRefresh()) !== prevDossierBgCap
+        supportsTaskDossierBackgroundRefresh()) !== prevDossierBgCap ||
+      (typeof supportsTaskDossierTodoEdit === 'function' &&
+        supportsTaskDossierTodoEdit()) !== prevDossierTodoEditCap ||
+      (typeof supportsTaskDossierTodoAdvance === 'function' &&
+        supportsTaskDossierTodoAdvance()) !== prevDossierTodoAdvCap
     ) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
@@ -41158,6 +42363,28 @@
         return;
       }
       if (typeof openDossierTaskKey !== 'undefined' && openDossierTaskKey) {
+        if (typeof dossierTodoEditIndex !== 'undefined' && dossierTodoEditIndex >= 0) {
+          dossierTodoEditIndex = -1;
+          dossierTodoEditHash = '';
+          dossierTodoEditDraft = '';
+          dossierTodoImeComposing = false;
+          if (typeof renderTaskDossierOverviewPane === 'function') renderTaskDossierOverviewPane();
+          return;
+        }
+        if (typeof dossierTodoAddOpen !== 'undefined' && dossierTodoAddOpen) {
+          dossierTodoAddOpen = false;
+          dossierTodoAddDraft = '';
+          dossierTodoImeComposing = false;
+          if (typeof renderTaskDossierOverviewPane === 'function') renderTaskDossierOverviewPane();
+          return;
+        }
+        if (typeof dossierTodoAdvanceOpenIndex !== 'undefined' && dossierTodoAdvanceOpenIndex >= 0) {
+          dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceDraft = '';
+          dossierTodoImeComposing = false;
+          if (typeof renderTaskDossierOverviewPane === 'function') renderTaskDossierOverviewPane();
+          return;
+        }
         if (typeof dossierAttachFormOpen !== 'undefined' && dossierAttachFormOpen) {
           dossierAttachFormOpen = false;
           dossierAttachError = '';
@@ -41617,6 +42844,94 @@
         flashToast(L().dossierBgAppliedToast, 'ok', 3200);
         return;
       }
+      if (ctx.mode === 'dossier_todo_delete') {
+        if (
+          typeof supportsTaskDossierTodoEdit !== 'function' ||
+          !supportsTaskDossierTodoEdit()
+        ) {
+          throw new Error(L().dossierTodoEditUnsupported);
+        }
+        await syncHostConversationScope();
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        const res = await postApi(
+          '/api/task_dossier_action',
+          '',
+          buildScopePayload(
+            {
+              action: 'delete_todo',
+              taskId: ctx.taskKey,
+              todoIndex: ctx.todoIndex,
+              lineIndex: ctx.lineIndex,
+              lineHash: ctx.lineHash || '',
+              expectedBaseSha256: ctx.expectedBaseSha256 || '',
+            },
+            { stripUnmatchedHostConv: true },
+          ),
+          { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+        );
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          return;
+        }
+        if (
+          res?.errorCode === 'dossier_conflict' ||
+          (res?.statusCode === 409 && res?.dossier)
+        ) {
+          if (activeModalCtx === ctx) closePtModal(true);
+          await handleDossierTodoConflict(ctx.taskKey, res, res?.error);
+          return;
+        }
+        if (!res?.ok || res.action !== 'delete_todo') {
+          throw new Error(res?.error || L().dossierActionFailed);
+        }
+        if (activeModalCtx === ctx) closePtModal(true);
+        if (openDossierTaskKey === ctx.taskKey) {
+          dossierTodoConflictNotice = '';
+          const delIdx = Number(ctx.todoIndex);
+          if (dossierTodoEditIndex === delIdx) {
+            dossierTodoEditIndex = -1;
+            dossierTodoEditHash = '';
+            dossierTodoEditDraft = '';
+          } else if (dossierTodoEditIndex > delIdx) {
+            dossierTodoEditIndex -= 1;
+          }
+          if (dossierTodoAdvanceOpenIndex === delIdx) {
+            dossierTodoAdvanceOpenIndex = -1;
+            dossierTodoAdvanceDraft = '';
+          } else if (dossierTodoAdvanceOpenIndex > delIdx) {
+            dossierTodoAdvanceOpenIndex -= 1;
+          }
+          if (dossierTodoSelectedIndices.size > 0) {
+            const remapped = [];
+            for (const sIdx of dossierTodoSelectedIndices) {
+              if (sIdx < delIdx) remapped.push(sIdx);
+              else if (sIdx > delIdx) remapped.push(sIdx - 1);
+            }
+            dossierTodoSelectedIndices.clear();
+            for (const nextIdx of remapped) dossierTodoSelectedIndices.add(nextIdx);
+          }
+          if (res.task || res.dossier) {
+            applyDossierDataSnapshot(
+              {
+                ...(res.task ? { task: res.task } : {}),
+                ...(res.dossier ? { dossier: res.dossier } : {}),
+              },
+              ctx.taskKey,
+              { allowTransitionToast: false },
+            );
+          } else {
+            await loadTaskDossier(ctx.taskKey, { silent: true });
+          }
+        }
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof refreshBoard === 'function') refreshBoard(true);
+        flashToast(L().dossierTodoDeletedToast, 'ok', 2800);
+        return;
+      }
       if (ctx.mode === 'archive') {
         const removeWorktree = elModalRemoveWt.checked;
         const forceWorktree = removeWorktree && elModalForceWt.checked;
@@ -41733,6 +43048,27 @@
             await handleDossierApplyConflict(ctx, errPayload, err?.message);
           } else if (activeModalCtx === ctx) {
             closePtModal(true);
+          }
+          return;
+        }
+        if (modalStillActive) {
+          if (err?.isBackendMismatch && typeof markStaleBackendMismatch === 'function') {
+            markStaleBackendMismatch(err.code || 'route_not_found');
+          }
+          flashToast(err?.message || L().dossierActionFailed, 'err', 4200);
+        }
+      }
+      if (ctx.mode === 'dossier_todo_delete') {
+        const errPayload = err?.data && typeof err.data === 'object' ? err.data : null;
+        const errCode = String(err?.errorCode || errPayload?.errorCode || '').trim();
+        if (
+          errCode === 'dossier_conflict' ||
+          (err?.status === 409 && errPayload?.dossier)
+        ) {
+          ctx.busy = false;
+          if (activeModalCtx === ctx) closePtModal(true);
+          if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+            await handleDossierTodoConflict(ctx.taskKey, errPayload, err?.message);
           }
           return;
         }

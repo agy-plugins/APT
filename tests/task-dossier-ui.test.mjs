@@ -1045,8 +1045,8 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
   const main = readLf(MAIN_MJS_PATH);
 
   // Keep API revision 21 untouched on Worktree B branch
-  assert.match(main, /const SERVER_API_REVISION = 24;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
+  assert.match(main, /const SERVER_API_REVISION = 25;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 25;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Preserved static contracts

@@ -1040,8 +1040,8 @@ test('Static hygiene (#52): CSS infinite=19, zero U+00B7, zero native dialogs, H
   }
 
   // Keep API revision 22 untouched on Worktree B
-  assert.match(main, /const SERVER_API_REVISION = 24;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
+  assert.match(main, /const SERVER_API_REVISION = 25;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 25;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Exactly 19 infinite blocks in theme.css + full :root.pt-anim-paused coverage
