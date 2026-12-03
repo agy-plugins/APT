@@ -1149,6 +1149,61 @@ test('GET /api/thread_context_detail E2E: fail-closed isolation, Antigravity LS 
   const d4 = await getThreadContextDetail('conv-agy-a', { nowFn });
   assert.equal(d4.cacheHit, false, 'Oldest entry beyond 64 LRU cap must be evicted');
 
+  // [P2-4] Cache key must isolate by scopeKey AND dynamic resolveLsEndpoint() port (even when ANTIGRAVITY_LS_ADDRESS env is unset)
+  const scoped1 = await getThreadContextDetail('conv-agy-a', { scopeKey: 'scope-alpha', nowFn });
+  const scoped1Hit = await getThreadContextDetail('conv-agy-a', { scopeKey: 'scope-alpha', nowFn });
+  const scoped2 = await getThreadContextDetail('conv-agy-a', { scopeKey: 'scope-beta', nowFn });
+  assert.equal(scoped1.cacheHit, false);
+  assert.equal(scoped1Hit.cacheHit, true);
+  assert.equal(scoped2.cacheHit, false, 'Different scopeKey must bypass cache');
+
+  const ls2 = await startMockLs(t, {
+    projects: { 'proj-a': 'Alpha' },
+    conversations: {},
+    generatorMetadataByCascade: genMetaByCascade,
+  });
+  const daemonDir = join(appDataDir, 'daemon');
+  mkdirSync(daemonDir, { recursive: true });
+  const ls1Port = Number(ls.address.split(':')[1]);
+  const ls2Port = Number(ls2.address.split(':')[1]);
+  const lsEpFile = join(appDataDir, 'apt', 'ls-endpoint.json');
+
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  writeFileSync(
+    join(daemonDir, 'hub_1.json'),
+    JSON.stringify({ pid: process.pid, httpPort: ls1Port, csrfToken: 'test-ctx-csrf' }),
+    'utf8',
+  );
+  writeFileSync(
+    lsEpFile,
+    JSON.stringify({ address: ls.address, csrfToken: 'test-ctx-csrf', updatedAt: new Date(Date.now() + 1000).toISOString() }),
+    'utf8',
+  );
+  resetLsEndpointCache();
+  const port1Res = await getThreadContextDetail('conv-agy-a', { scopeKey: 'scope-dyn', nowFn });
+  assert.equal(port1Res.cacheHit, false);
+
+  // Simulate LS hot-restart on a new port without changing ANTIGRAVITY_LS_ADDRESS
+  writeFileSync(
+    join(daemonDir, 'hub_1.json'),
+    JSON.stringify({ pid: process.pid, httpPort: ls2Port, csrfToken: 'test-ctx-csrf-2' }),
+    'utf8',
+  );
+  writeFileSync(
+    lsEpFile,
+    JSON.stringify({ address: ls2.address, csrfToken: 'test-ctx-csrf-2', updatedAt: new Date(Date.now() + 5000).toISOString() }),
+    'utf8',
+  );
+  resetLsEndpointCache();
+  const port2Res = await getThreadContextDetail('conv-agy-a', { scopeKey: 'scope-dyn', nowFn });
+  assert.equal(port2Res.cacheHit, false, 'Dynamic LS port change must bypass previous port cache');
+  assert.equal(ls2.getGenMetaRequests(), 1);
+
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-ctx-csrf';
+  resetLsEndpointCache();
+
   // Close DB handle before spawning Sidecar child on Windows SQLite
   closeStoreDb();
 
@@ -1182,6 +1237,14 @@ test('GET /api/thread_context_detail E2E: fail-closed isolation, Antigravity LS 
   const noScopeThread = await sidecar.get('/api/thread_context_detail?threadId=pt-a-agy-1');
   assert.equal(noScopeThread.json.ok, false);
   assert.equal(noScopeThread.json.statusCode, 403);
+
+  // [P2-3] outside-of-project alone is non-project sentinel and must fail closed immediately
+  const outsideOnlyThread = await sidecar.get(
+    '/api/thread_context_detail?threadId=pt-a-agy-1&projectId=outside-of-project',
+  );
+  assert.equal(outsideOnlyThread.json.ok, false);
+  assert.equal(outsideOnlyThread.json.statusCode, 403);
+  assert.equal(outsideOnlyThread.json.errorCode, 'scope_required');
 
   const wildcardScope = await sidecar.get('/api/thread_context_detail?threadId=pt-a-agy-1&workspaceKey=*');
   assert.equal(wildcardScope.json.ok, false);
