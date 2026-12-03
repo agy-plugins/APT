@@ -1236,7 +1236,7 @@ details > summary:active {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--gc-card-accent) 14%, transparent);
 }
 :root[data-theme="light"] .goal-card:not([data-mood="unbound"]) #goal-kicker-text {
-  color: color-mix(in srgb, var(--gc-card-accent) 58%, var(--pt-fg-2));
+  color: color-mix(in srgb, var(--gc-card-accent) 42%, var(--pt-fg));
 }
 .goal-card .coord-card-btn:not(.away):not(.highlight) {
   border-color: color-mix(in srgb, var(--gc-card-accent) 24%, var(--pt-line));
