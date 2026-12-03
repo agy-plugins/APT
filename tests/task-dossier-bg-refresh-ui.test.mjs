@@ -1040,8 +1040,8 @@ test('Static hygiene (#52): CSS infinite=15, zero U+00B7, zero native dialogs, H
   }
 
   // Keep API revision 22 untouched on Worktree B
-  assert.match(main, /const SERVER_API_REVISION = 23;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 23;/);
+  assert.match(main, /const SERVER_API_REVISION = 24;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Exactly 15 infinite blocks in theme.css + full :root.pt-anim-paused coverage
@@ -1258,7 +1258,7 @@ test('Group 1 (#52): capability gating keeps legacy coordinator summarize when u
 
   const env = await bootDossierBgSandbox({
     onFetch: ({ url, body }) => {
-      const serverInfo = { apiRevision: 23, capabilities: makeCaps() };
+      const serverInfo = { apiRevision: 24, capabilities: makeCaps() };
       if (url.startsWith('/api/state')) {
         return {
           json: {
@@ -1400,7 +1400,7 @@ test('Group 2 (#52): zero new timers, 2.5s/10s conditional polling, focus/visibi
   const postedActions = [];
 
   const serverInfo = {
-    apiRevision: 23,
+    apiRevision: 24,
     capabilities: [
       'compact_state_payload',
       'coordinator_tasks',
@@ -1800,7 +1800,7 @@ test('Group 3 (#52): conflict #pt-modal confirm + 409 no-dossier/already_applied
   const postedActions = [];
 
   const serverInfo = {
-    apiRevision: 23,
+    apiRevision: 24,
     capabilities: [
       'compact_state_payload',
       'coordinator_tasks',

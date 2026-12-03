@@ -752,7 +752,7 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must contain zero U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 23;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 24;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /\[elToast,\s*elSettingsToast\]/);
 
@@ -1540,7 +1540,7 @@ process.exit(0);
       encoding: 'utf8',
     });
     const out = JSON.parse(rawOut);
-    assert.equal(out.listInit.serverInfo.apiRevision, 23);
+    assert.equal(out.listInit.serverInfo.apiRevision, 24);
     assert.ok(out.listInit.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(out.listInit.activeCount, 2);
     assert.equal(out.detail1.ok, true);
@@ -1965,7 +1965,7 @@ test('tsk-021 Frontend VM E2E: 782-session two-stage capped batch archive & rest
     let failNextArchive = false;
 
     const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
-    const serverInfo = { startedVersion: '2.3.1-rc.1', diskVersion: '2.3.1-rc.1', apiRevision: 23, capabilities: caps };
+    const serverInfo = { startedVersion: '2.3.1-rc.1', diskVersion: '2.3.1-rc.1', apiRevision: 24, capabilities: caps };
     const makeJson = (obj, status = 200) => ({
       ok: status >= 200 && status < 300,
       status,
@@ -2387,7 +2387,7 @@ test('tsk-021 P2 regression: explicit empty archivedIds/unarchivedIds arrays pre
   ];
 
   const caps = ['compact_state_payload', 'codex_engine', 'external_codex_sessions', 'external_codex_archive'];
-  const serverInfo = { startedVersion: '2.3.1-rc.1', diskVersion: '2.3.1-rc.1', apiRevision: 23, capabilities: caps };
+  const serverInfo = { startedVersion: '2.3.1-rc.1', diskVersion: '2.3.1-rc.1', apiRevision: 24, capabilities: caps };
   const makeJson = (obj, status = 200) => ({
     ok: status >= 200 && status < 300,
     status,

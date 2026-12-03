@@ -92,7 +92,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 23;
+const SERVER_API_REVISION = 24;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -123,6 +123,7 @@ const SERVER_CAPABILITIES = [
   'coordinator_task_archive_threads',
   'coordinator_task_dossier',
   'task_dossier_background_refresh',
+  'thread_context_detail',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
