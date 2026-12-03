@@ -1,0 +1,1690 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const APP_JS_PATH = join(REPO_ROOT, 'sidecars/threads/app.js');
+const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars/threads/theme.css');
+const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars/threads/index.html');
+const TEST_SELF_PATH = fileURLToPath(import.meta.url);
+
+function extractBalancedFn(source, fnName) {
+  let start = source.indexOf(`async function ${fnName}(`);
+  if (start === -1) start = source.indexOf(`function ${fnName}(`);
+  assert.notEqual(start, -1, `Expected function ${fnName} in app.js`);
+  const bodyStart = source.indexOf('{', source.indexOf(')', start));
+  assert.notEqual(bodyStart, -1, `Expected body for ${fnName}`);
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTemplate = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let escaped = false;
+  for (let i = bodyStart; i < source.length; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1] || '';
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (inSingle) {
+      if (!escaped && ch === "'") inSingle = false;
+      escaped = !escaped && ch === '\\';
+      continue;
+    }
+    if (inDouble) {
+      if (!escaped && ch === '"') inDouble = false;
+      escaped = !escaped && ch === '\\';
+      continue;
+    }
+    if (inTemplate) {
+      if (!escaped && ch === '`') inTemplate = false;
+      escaped = !escaped && ch === '\\';
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      escaped = false;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      escaped = false;
+      continue;
+    }
+    if (ch === '`') {
+      inTemplate = true;
+      escaped = false;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`Unclosed function ${fnName}`);
+}
+
+function sliceBetween(src, startMarker, endMarker) {
+  const s = src.indexOf(startMarker);
+  assert.notEqual(s, -1, `Expected start marker: ${startMarker}`);
+  const e = src.indexOf(endMarker, s);
+  assert.notEqual(e, -1, `Expected end marker: ${endMarker}`);
+  return src.slice(s, e);
+}
+
+function createQuoteDom() {
+  const elementsById = new Map();
+  const docListeners = [];
+  const winListeners = [];
+
+  class MiniClassList {
+    constructor(owner) {
+      this.owner = owner;
+      this.set = new Set();
+    }
+    syncFrom(str) {
+      this.set = new Set(String(str || '').split(/\s+/).filter(Boolean));
+    }
+    syncTo() {
+      this.owner._className = [...this.set].join(' ');
+    }
+    add(...names) {
+      for (const n of names) if (n) this.set.add(n);
+      this.syncTo();
+    }
+    remove(...names) {
+      for (const n of names) this.set.delete(n);
+      this.syncTo();
+    }
+    toggle(name, force) {
+      const next = force === undefined ? !this.set.has(name) : Boolean(force);
+      if (next) this.set.add(name);
+      else this.set.delete(name);
+      this.syncTo();
+      return next;
+    }
+    contains(name) {
+      return this.set.has(name);
+    }
+  }
+
+  function decodeEntities(s) {
+    return String(s || '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+
+  function matchesSingleSelector(el, sel) {
+    if (!el || el.nodeType !== 1 || !sel) return false;
+    const trimmed = sel.trim();
+    if (!trimmed) return false;
+    let rest = trimmed;
+    const attrHits = [];
+    rest = rest.replace(/\[([A-Za-z0-9_-]+)(?:="([^"]*)")?\]/g, (_, attr, val) => {
+      attrHits.push({ attr, val });
+      return '';
+    });
+    const idHits = [];
+    rest = rest.replace(/#([A-Za-z0-9_-]+)/g, (_, idVal) => {
+      idHits.push(idVal);
+      return '';
+    });
+    const clsHits = [];
+    rest = rest.replace(/\.([A-Za-z0-9_-]+)/g, (_, cls) => {
+      clsHits.push(cls);
+      return '';
+    });
+    const tag = rest.trim().toUpperCase();
+    if (tag && el.tagName !== tag) return false;
+    for (const idVal of idHits) if (el.id !== idVal) return false;
+    for (const cls of clsHits) if (!el.classList.contains(cls)) return false;
+    for (const { attr, val } of attrHits) {
+      const actual = el.getAttribute(attr);
+      if (actual === null) return false;
+      if (val !== undefined && actual !== val) return false;
+    }
+    return true;
+  }
+
+  function matchesSelector(el, sel) {
+    if (!el || el.nodeType !== 1 || !sel) return false;
+    return String(sel)
+      .split(',')
+      .some((part) => matchesSingleSelector(el, part));
+  }
+
+  function parseHtmlIntoChildren(parent, html) {
+    const src = String(html || '');
+    const voidTags = new Set(['BR', 'HR', 'INPUT', 'IMG', 'LINE', 'POLYLINE', 'CIRCLE', 'RECT', 'POLYGON', 'PATH']);
+    const stack = [parent];
+    const tagRe = /<\/?([a-zA-Z0-9-]+)([^>]*)>/g;
+    let lastIdx = 0;
+    let match;
+    while ((match = tagRe.exec(src)) !== null) {
+      if (match.index > lastIdx) {
+        const textVal = decodeEntities(src.slice(lastIdx, match.index));
+        if (textVal) {
+          stack[stack.length - 1].appendChild(makeTextNode(textVal));
+        }
+      }
+      lastIdx = tagRe.lastIndex;
+      const rawTag = match[0];
+      const tagName = match[1].toUpperCase();
+      if (rawTag.startsWith('</')) {
+        for (let i = stack.length - 1; i >= 1; i -= 1) {
+          if (stack[i].tagName === tagName) {
+            stack.length = i;
+            break;
+          }
+        }
+        continue;
+      }
+      const el = makeEl(tagName);
+      const attrStr = match[2] || '';
+      const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+      let am;
+      while ((am = attrRe.exec(attrStr)) !== null) {
+        const k = am[1];
+        const v = am[2] !== undefined ? decodeEntities(am[2]) : '';
+        el.setAttribute(k, v);
+      }
+      stack[stack.length - 1].appendChild(el);
+      if (!rawTag.endsWith('/>') && !voidTags.has(tagName)) {
+        stack.push(el);
+      }
+    }
+    if (lastIdx < src.length) {
+      const tailText = decodeEntities(src.slice(lastIdx));
+      if (tailText) {
+        stack[stack.length - 1].appendChild(makeTextNode(tailText));
+      }
+    }
+  }
+
+  function makeTextNode(val) {
+    return {
+      nodeType: 3,
+      nodeValue: String(val ?? ''),
+      textContent: String(val ?? ''),
+      parentNode: null,
+    };
+  }
+
+  function makeFragment() {
+    const frag = {
+      nodeType: 11,
+      childNodes: [],
+      children: [],
+      appendChild(child) {
+        if (!child) return child;
+        child.parentNode = frag;
+        frag.childNodes.push(child);
+        if (child.nodeType === 1) frag.children.push(child);
+        return child;
+      },
+      get textContent() {
+        return frag.childNodes.map((c) => c.textContent).join('');
+      },
+    };
+    return frag;
+  }
+
+  function escapeAttr(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function escapeText(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function serializeNode(node) {
+    if (!node) return '';
+    if (node.nodeType === 3) return escapeText(node.nodeValue ?? node.textContent ?? '');
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    const attrs = [];
+    for (const [k, v] of node._attrsMap.entries()) {
+      attrs.push(v === '' && (k === 'open' || k === 'disabled' || k === 'hidden') ? k : `${k}="${escapeAttr(v)}"`);
+    }
+    const attrStr = attrs.length ? ` ${attrs.join(' ')}` : '';
+    const inner = node.childNodes.map(serializeNode).join('');
+    return `<${tag}${attrStr}>${inner}</${tag}>`;
+  }
+
+  function makeEl(tagName = 'DIV', idVal = '') {
+    let innerHtmlValue = '';
+    const attrs = new Map();
+    const listeners = [];
+    const el = {
+      nodeType: 1,
+      tagName: String(tagName || 'DIV').toUpperCase(),
+      _id: '',
+      _className: '',
+      _attrsMap: attrs,
+      _htmlDirty: false,
+      childNodes: [],
+      children: [],
+      parentNode: null,
+      hidden: false,
+      disabled: false,
+      value: '',
+      title: '',
+      scrollTop: 0,
+      scrollHeight: 600,
+      clientHeight: 500,
+      style: {},
+      _rect: { left: 120, right: 320, top: 240, bottom: 264, width: 200, height: 24 },
+      classList: null,
+      dataset: null,
+      innerHtmlWriteCount: 0,
+      get id() {
+        return el._id;
+      },
+      set id(v) {
+        const next = String(v || '');
+        if (el._id && el._id !== next && elementsById.get(el._id) === el) {
+          elementsById.delete(el._id);
+        }
+        el._id = next;
+        if (next) {
+          attrs.set('id', next);
+          elementsById.set(next, el);
+        } else {
+          attrs.delete('id');
+        }
+      },
+      get className() {
+        return el._className;
+      },
+      set className(v) {
+        el._className = String(v || '');
+        el.classList.syncFrom(el._className);
+        attrs.set('class', el._className);
+      },
+      get firstElementChild() {
+        return el.children[0] || null;
+      },
+      get nextElementSibling() {
+        if (!el.parentNode) return null;
+        const sibs = el.parentNode.children;
+        const idx = sibs.indexOf(el);
+        return idx >= 0 && idx + 1 < sibs.length ? sibs[idx + 1] : null;
+      },
+      get textContent() {
+        return el.childNodes.map((c) => c.textContent).join('');
+      },
+      set textContent(v) {
+        el.childNodes = [];
+        el.children = [];
+        innerHtmlValue = '';
+        el._htmlDirty = false;
+        if (v !== '' && v !== null && v !== undefined) {
+          el.appendChild(makeTextNode(String(v)));
+        }
+      },
+      get innerHTML() {
+        if (!el._htmlDirty && innerHtmlValue) return innerHtmlValue;
+        return el.childNodes.map(serializeNode).join('');
+      },
+      set innerHTML(v) {
+        el.innerHtmlWriteCount += 1;
+        innerHtmlValue = String(v || '');
+        el._htmlDirty = false;
+        el.childNodes = [];
+        el.children = [];
+        if (innerHtmlValue) {
+          parseHtmlIntoChildren(el, innerHtmlValue);
+        }
+      },
+      setAttribute(k, v) {
+        const key = String(k);
+        const val = String(v);
+        attrs.set(key, val);
+        if (key === 'id') el.id = val;
+        if (key === 'class') el.className = val;
+      },
+      getAttribute(k) {
+        return attrs.has(String(k)) ? attrs.get(String(k)) : null;
+      },
+      removeAttribute(k) {
+        attrs.delete(String(k));
+      },
+      matches(sel) {
+        return matchesSelector(el, sel);
+      },
+      closest(sel) {
+        let cur = el;
+        while (cur) {
+          if (cur.nodeType === 1 && matchesSelector(cur, sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      contains(node) {
+        let cur = node;
+        while (cur) {
+          if (cur === el) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
+      appendChild(child) {
+        if (!child) return child;
+        if (child.nodeType === 11) {
+          for (const sub of [...child.childNodes]) {
+            el.appendChild(sub);
+          }
+          return child;
+        }
+        child.parentNode = el;
+        el.childNodes.push(child);
+        if (child.nodeType === 1) el.children.push(child);
+        el._htmlDirty = true;
+        return child;
+      },
+      insertBefore(node, refNode) {
+        if (!refNode) return el.appendChild(node);
+        if (node.nodeType === 11) {
+          for (const sub of [...node.childNodes]) {
+            el.insertBefore(sub, refNode);
+          }
+          return node;
+        }
+        const cIdx = el.childNodes.indexOf(refNode);
+        if (cIdx === -1) return el.appendChild(node);
+        node.parentNode = el;
+        el.childNodes.splice(cIdx, 0, node);
+        if (node.nodeType === 1) {
+          const eIdx = el.children.indexOf(refNode);
+          if (eIdx === -1) el.children.push(node);
+          else el.children.splice(eIdx, 0, node);
+        }
+        el._htmlDirty = true;
+        return node;
+      },
+      replaceChild(newNode, oldNode) {
+        const idx = el.childNodes.indexOf(oldNode);
+        if (idx === -1) return el.appendChild(newNode);
+        newNode.parentNode = el;
+        oldNode.parentNode = null;
+        el.childNodes[idx] = newNode;
+        const eIdx = el.children.indexOf(oldNode);
+        if (eIdx !== -1) el.children[eIdx] = newNode;
+        el._htmlDirty = true;
+        return oldNode;
+      },
+      replaceChildren(...nodes) {
+        el.childNodes = [];
+        el.children = [];
+        el._htmlDirty = true;
+        for (const n of nodes) el.appendChild(n);
+      },
+      remove() {
+        if (!el.parentNode) return;
+        const p = el.parentNode;
+        p.childNodes = p.childNodes.filter((c) => c !== el);
+        p.children = p.children.filter((c) => c !== el);
+        p._htmlDirty = true;
+        el.parentNode = null;
+      },
+      querySelector(sel) {
+        return el.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (cur) => {
+          for (const ch of cur.children) {
+            if (matchesSelector(ch, sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      getBoundingClientRect() {
+        return { ...el._rect };
+      },
+      focus() {
+        doc.activeElement = el;
+      },
+      addEventListener(type, fn, opts = false) {
+        const capture = typeof opts === 'boolean' ? opts : Boolean(opts && opts.capture);
+        listeners.push({ type, fn, capture });
+      },
+      dispatchEvent(evt) {
+        const e = {
+          defaultPrevented: false,
+          propagationStopped: false,
+          preventDefault() {
+            e.defaultPrevented = true;
+          },
+          stopPropagation() {
+            e.propagationStopped = true;
+          },
+          target: el,
+          ...evt,
+        };
+        for (const entry of listeners) {
+          if (entry.type === e.type) entry.fn(e);
+        }
+        return e;
+      },
+    };
+    el.classList = new MiniClassList(el);
+    el.dataset = new Proxy(
+      {},
+      {
+        get(_t, prop) {
+          if (typeof prop !== 'string') return undefined;
+          const k = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+          return attrs.has(k) ? attrs.get(k) : undefined;
+        },
+        set(_t, prop, val) {
+          if (typeof prop !== 'string') return true;
+          const k = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+          attrs.set(k, String(val));
+          return true;
+        },
+        deleteProperty(_t, prop) {
+          if (typeof prop !== 'string') return true;
+          const k = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+          attrs.delete(k);
+          return true;
+        },
+      },
+    );
+    if (idVal) el.id = idVal;
+    return el;
+  }
+
+  const getEl = (id) => {
+    if (!elementsById.has(id)) elementsById.set(id, makeEl('DIV', id));
+    return elementsById.get(id);
+  };
+
+  let currentSelection = null;
+
+  const doc = {
+    hidden: false,
+    activeElement: null,
+    documentElement: { lang: 'en', dataset: {} },
+    getElementById: (id) => getEl(id),
+    createElement: (tag) => makeEl(tag),
+    createDocumentFragment: () => makeFragment(),
+    querySelector: (sel) => {
+      if (sel === '.composer-wrap') return getEl('composer-wrap');
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener(type, fn, opts = false) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts && opts.capture);
+      docListeners.push({ type, fn, capture });
+    },
+    dispatchEvent(evt) {
+      const e = {
+        defaultPrevented: false,
+        propagationStopped: false,
+        preventDefault() {
+          e.defaultPrevented = true;
+        },
+        stopPropagation() {
+          e.propagationStopped = true;
+        },
+        ...evt,
+      };
+      for (const entry of docListeners) {
+        if (entry.type === e.type) entry.fn(e);
+      }
+      return e;
+    },
+  };
+
+  const win = {
+    innerWidth: 480,
+    innerHeight: 720,
+    getSelection: () => currentSelection,
+    addEventListener(type, fn, opts = false) {
+      const capture = typeof opts === 'boolean' ? opts : Boolean(opts && opts.capture);
+      winListeners.push({ type, fn, capture });
+    },
+    dispatchEvent(evt) {
+      const e = {
+        defaultPrevented: false,
+        propagationStopped: false,
+        preventDefault() {
+          e.defaultPrevented = true;
+        },
+        stopPropagation() {
+          e.propagationStopped = true;
+        },
+        ...evt,
+      };
+      for (const entry of winListeners) {
+        if (entry.type === e.type) entry.fn(e);
+      }
+      return e;
+    },
+  };
+
+  return {
+    doc,
+    win,
+    getEl,
+    makeEl,
+    makeTextNode,
+    makeFragment,
+    setSelection: (sel) => {
+      currentSelection = sel;
+    },
+    getSelection: () => currentSelection,
+  };
+}
+
+function createQuoteSandbox(options = {}) {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8').replace(/\r\n/g, '\n');
+  const constSlice = sliceBetween(appJs, 'const BOARD_POLL_MS', '\n  const params =');
+  const i18nSlice = sliceBetween(appJs, 'const I18N = {', '\n  let curLocale =');
+  const iconsSlice = sliceBetween(appJs, 'const ICONS = {', '\n  // ---------- Application State ----------');
+  const escSlice = sliceBetween(appJs, 'const esc = (s) =>', '\n  const isPanelHidden =');
+  const relTimeSlice = sliceBetween(
+    appJs,
+    'function relTimeAgo(isoStr) {',
+    '\n  function formatWatchdogPatrolTime(',
+  );
+  const fmtDurSlice = sliceBetween(
+    appJs,
+    'function fmtWorkedDuration(sec) {',
+    '\n  function formatModelDisplay(',
+  );
+  const traceHdrSlice = sliceBetween(
+    appJs,
+    'function normalizeActivityText(raw) {',
+    '\n  function formatToolLabel(',
+  );
+  const mdAndQuoteSlice = sliceBetween(
+    appJs,
+    'function extractFileExtBadge(label, uri) {',
+    '\n  // ---------- Swarm-Style Overview Cards, .o2-th Cards & Dual Navigation ----------',
+  );
+  const quoteModuleSlice = sliceBetween(
+    appJs,
+    '// ---------- View B Selection Quote, Composer Quote Bar & Bubble Pills (#54) ----------',
+    '\n  // ---------- Inline Preview Slash Command & Skill Autocomplete ----------',
+  );
+  const docKeyStart = appJs.indexOf("  document.addEventListener('keydown', (e) => {");
+  const docKeyCloseRel = appJs.slice(docKeyStart).search(/\n  \}\);/);
+  const docKeydownSlice = appJs.slice(docKeyStart, docKeyStart + docKeyCloseRel + 5);
+
+  const dom = createQuoteDom();
+  for (const id of [
+    'board-screen',
+    'thread-screen',
+    'settings-screen',
+    'task-dossier-screen',
+    'composer-wrap',
+    'composer-model-banner',
+    'composer-quote-bar',
+    'composer-skill-bar',
+    'composer-host-cmd-banner',
+    'composer-meta',
+    'chat-stream',
+    'chat-input',
+    'btn-send',
+    'live-bar',
+    'pt-quote-popover',
+    'btn-selection-quote',
+    'lbl-selection-quote',
+    'kbd-selection-quote',
+    'pt-model-menu',
+    'pt-slash-menu',
+    'pt-ctx-popover',
+    'ext-readonly-footer',
+    'ext-session-meta-bar',
+    'btn-ext-archive-cur',
+    'btn-ext-detail-refresh',
+    'chat-tid',
+    'chat-title-text',
+    'chat-engine-badge',
+    'chat-sandbox-badge',
+    'btn-copy-codex-resume',
+    'btn-popout-cur',
+    'chat-status-dot',
+    'btn-archive-cur',
+    'btn-clean-wt-cur',
+    'btn-sync-coord',
+    'other-running-badge',
+    'btn-back',
+    'lbl-back',
+    'board-body',
+  ]) {
+    dom.getEl(id);
+  }
+  const popEl = dom.getEl('pt-quote-popover');
+  popEl.hidden = true;
+  popEl._rect = { left: 0, right: 136, top: 0, bottom: 30, width: 136, height: 30 };
+  const btnQuoteEl = dom.getEl('btn-selection-quote');
+  popEl.appendChild(btnQuoteEl);
+  btnQuoteEl.appendChild(dom.getEl('lbl-selection-quote'));
+  btnQuoteEl.appendChild(dom.getEl('kbd-selection-quote'));
+
+  dom.getEl('composer-quote-bar').hidden = true;
+  dom.getEl('composer-skill-bar').hidden = true;
+  dom.getEl('composer-model-banner').hidden = true;
+  dom.getEl('composer-host-cmd-banner').hidden = true;
+  dom.getEl('pt-ctx-popover').hidden = true;
+  dom.getEl('pt-model-menu').hidden = true;
+  dom.getEl('pt-slash-menu').hidden = true;
+  dom.getEl('board-screen').hidden = true;
+  dom.getEl('thread-screen').hidden = false;
+  dom.getEl('settings-screen').hidden = true;
+  dom.getEl('task-dossier-screen').hidden = true;
+  dom.getEl('chat-stream')._rect = { left: 0, right: 480, top: 48, bottom: 600, width: 480, height: 552 };
+
+  const fetchCalls = [];
+  const toastCalls = [];
+  let postApiImpl = options.postApiImpl || (async () => ({ ok: true, action: 'send' }));
+  let refreshThreadImpl = options.refreshThreadImpl || (async () => {});
+
+  const navObj = { platform: options.platform || 'Win32', userAgent: options.userAgent || 'Mozilla/5.0 (Windows NT 10.0)' };
+
+  const ctx = {
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Boolean,
+    Object,
+    Set,
+    Map,
+    JSON,
+    Promise,
+    Error,
+    RegExp,
+    URLSearchParams,
+    AbortController,
+    CSS: { escape: (x) => String(x) },
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => {
+      fn();
+      return 1;
+    },
+    cancelAnimationFrame: () => {},
+    navigator: navObj,
+    document: dom.doc,
+    window: dom.win,
+    postApiImpl: async (p, g, payload, opts) => {
+      fetchCalls.push({ p, g, payload, opts });
+      return postApiImpl(p, g, payload, opts);
+    },
+    refreshThreadImpl: async (...args) => refreshThreadImpl(...args),
+    toastCalls,
+  };
+
+  vm.runInNewContext(
+    `
+    ${constSlice}
+    ${i18nSlice}
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    ${iconsSlice}
+    ${escSlice}
+    ${relTimeSlice}
+    ${fmtDurSlice}
+    ${traceHdrSlice}
+
+    let workspace = '/repo/demo';
+    let activeScopeKey = '/repo/demo';
+    let lastHostConvId = '';
+    let manualPopoutConvId = '';
+    let hostProjectId = '';
+    let scopeEpoch = 1;
+    let lastSnapScopeEpoch = -1;
+    let lastHasGitRepo = null;
+    let isLiveOk = true;
+    let currentTab = 'threads';
+    let sortMode = 'priority';
+    let archivedFilterMode = 'all';
+    let lastBoardKey = '';
+    let boardScrollTop = 0;
+    let lastSnap = { threads: [] };
+    let cachedThreads = [];
+    let cachedArchivedThreads = [];
+    let openThreadId = 'pt-thr-001';
+    let openThreadObj = {
+      threadId: 'pt-thr-001',
+      localId: 'thr-001',
+      title: 'Quote test thread',
+      runState: 'RUN_STATE_IDLE',
+      hasPendingBgTask: false,
+      archived: false,
+      modelDisplayName: 'Gemini 4',
+    };
+    let lastThreadStamp = '';
+    let lastRenderedItems = null;
+    let threadRefreshInFlight = false;
+    let openThreadReqSeq = 0;
+    let openThreadEpochRetryCount = 0;
+    let briefExpanded = false;
+    let isImeComposing = false;
+    let sendFollowUpInFlight = false;
+    let activeModalCtx = null;
+    let settingsScreenOpen = false;
+    let modelMenuOpen = false;
+    let modelMenuFamilyKey = '';
+    let modelMenuHoverFamilyKey = '';
+    let slashMenuOpen = false;
+    let pendingHostCmdPrompt = null;
+    let activeSlashSkill = null;
+    let ctxPopoverOpen = false;
+    let openExternalCodexSessionId = '';
+    let openExternalCodexSessionObj = null;
+    let openExternalCodexStamp = '';
+    let dossierReturnTaskKey = '';
+    let dossierReturnView = 'overview';
+    let dossierReturnDocPath = '';
+    let dossierReturnInternalThreadId = '';
+    let openDossierTaskKey = '';
+    let serverCapabilities = new Set(${JSON.stringify(options.capabilities || ['thread_message_quotes', 'thread_cancel', 'slash_commands'])});
+    let pendingComposerQuotes = [];
+    let quoteSeqCounter = 0;
+    let selectionQuotePopoverOpen = false;
+    let selectionQuoteSyncRaf = null;
+    let selectionQuoteEventsBound = false;
+    let threadVisibleCount = THREAD_HISTORY_PAGE_SIZE;
+    const expandedUserMsgIds = new Set();
+    const expandedUserQuoteKeys = new Set();
+    const openTraceIds = new Set();
+    const closedLiveTraceIds = new Set();
+    const openSubDetailIds = new Set();
+    const pendingModelByThread = new Map();
+    const cancelingThreadIds = new Set();
+    const threadOpenState = new Map();
+    const expandedCustomDecisionIds = new Set();
+    const decisionCustomDrafts = new Map();
+    const decisionImeComposingIds = new Set();
+    let deferredDecisionsList = null;
+    let lastDecisionsRenderKey = '';
+    const boardToastState = { detailOpen: false, text: '' };
+    const threadToastState = { detailOpen: false, text: '' };
+
+    const elBoardScreen = document.getElementById('board-screen');
+    const elThreadScreen = document.getElementById('thread-screen');
+    const elSettingsScreen = document.getElementById('settings-screen');
+    const elBoardBody = document.getElementById('board-body');
+    const elDrawer = document.getElementById('dispatch-drawer');
+    const elNewBtn = document.getElementById('btn-new');
+    const elChatStream = document.getElementById('chat-stream');
+    const elChatInput = document.getElementById('chat-input');
+    const elSendBtn = document.getElementById('btn-send');
+    const elLiveBar = document.getElementById('live-bar');
+    const elComposerWrap = document.getElementById('composer-wrap');
+    const elExtReadonlyFooter = document.getElementById('ext-readonly-footer');
+    const elExtSessionMetaBar = document.getElementById('ext-session-meta-bar');
+    const elBtnExtDetailRefresh = document.getElementById('btn-ext-detail-refresh');
+    const elModelMenu = document.getElementById('pt-model-menu');
+    const elSlashMenu = document.getElementById('pt-slash-menu');
+    const elComposerSkillBar = document.getElementById('composer-skill-bar');
+    const elComposerHostCmdBanner = document.getElementById('composer-host-cmd-banner');
+    const elBtnChatCoord = document.getElementById('btn-chat-coord');
+    const elBtnOpenCoord = null;
+    const elGoalCard = null;
+    const elBtnCardCoord = null;
+    const elBtnRebindCoord = null;
+
+    const buildScopePayload = (extra = {}) => ({ workspacePath: workspace, coordinatorId: 'coord-1', ...extra });
+    const postApi = (p, g, payload, opts) => postApiImpl(p, g, payload, opts);
+    const refreshOpenThread = (...args) => refreshThreadImpl(...args);
+    const refreshBoard = async () => {};
+    const abortOpenThreadRequest = () => {};
+    const abortOpenExternalCodexRequest = () => {};
+    const closeModelMenu = () => { modelMenuOpen = false; };
+    const closeSlashMenu = () => { slashMenuOpen = false; };
+    const resetSlashComposerState = () => { closeSlashMenu(); activeSlashSkill = null; };
+    const clearActiveSlashSkill = () => { activeSlashSkill = null; };
+    const clearHostCommandBanner = () => { pendingHostCmdPrompt = null; };
+    const closeThreadContextPopover = () => { ctxPopoverOpen = false; };
+    const resetThreadContextPopoverState = () => { ctxPopoverOpen = false; };
+    const closePtModal = () => { activeModalCtx = null; };
+    const clearToast = () => {};
+    const flashToast = (msg, tone, dur) => { toastCalls.push({ msg, tone, dur }); };
+    const copyText = () => {};
+    const syncLiveDurationTimer = () => {};
+    const renderSkeletonLoader = () => '<div class="skeleton"></div>';
+    const isCodexThread = (th) => Boolean(th && (String(th.engine || '').toLowerCase() === 'codex' || String(th.conversationId || '').startsWith('codex:')));
+    const canOpenThreadInMain = (th) => Boolean(th?.conversationId && !isCodexThread(th));
+    const formatModelDisplay = (m) => String(m || 'Gemini');
+    const sanitizeModelDisplayText = (m) => String(m || '');
+    const optimisticallyMarkThreadIdle = () => {};
+    const updateCoordinatorControls = () => {};
+    const renderExternalCodexHeader = () => {};
+    const resetExternalCodexState = () => {};
+    const loadMemory = () => {};
+    const setLiveStatus = () => {};
+    const syncSettingsUpdateDot = () => {};
+    const loadSlashCatalog = () => {};
+
+    ${extractBalancedFn(appJs, 'supportsSlashCommands')}
+    ${extractBalancedFn(appJs, 'supportsThreadCancel')}
+    ${extractBalancedFn(appJs, 'supportsCompactStatePayload')}
+    ${extractBalancedFn(appJs, 'supportsCoordinatorTaskDossier')}
+    ${extractBalancedFn(appJs, 'supportsThreadMessageQuotes')}
+    ${extractBalancedFn(appJs, 'resetExtraModalBoxes')}
+    ${extractBalancedFn(appJs, 'resetScopeOnWorkspaceChange')}
+    ${extractBalancedFn(appJs, 'syncSendButtonState')}
+    ${extractBalancedFn(appJs, 'applyExternalReadOnlyUiState')}
+    ${extractBalancedFn(appJs, 'applyInternalDossierReadOnlyUiState')}
+    ${extractBalancedFn(appJs, 'openExternalCodexSessionDrawer')}
+    ${mdAndQuoteSlice}
+    ${extractBalancedFn(appJs, 'renderThreadHeader')}
+    ${extractBalancedFn(appJs, 'addExpandedUserMsgId')}
+    ${sliceBetween(appJs, 'function renderThreadItems(items, scrollForceBottom = false, opts = {}) {', '\n  function autoResizeInput(')}
+    ${extractBalancedFn(appJs, 'autoResizeInput')}
+    ${extractBalancedFn(appJs, 'openThreadDrawer')}
+    ${extractBalancedFn(appJs, 'closeThreadDrawer')}
+    ${extractBalancedFn(appJs, 'sendChatFollowUp')}
+    ${extractBalancedFn(appJs, 'isSendButtonStopMode')}
+    ${quoteModuleSlice}
+    ${extractBalancedFn(appJs, 'switchBoardTab')}
+    ${docKeydownSlice}
+
+    const syncSelectionQuoteLocaleForApply = () => {
+      syncSelectionQuoteLocale();
+    };
+    const applyLocaleTest = (loc) => {
+      curLocale = I18N[loc] ? loc : 'en';
+      document.documentElement.lang = curLocale;
+      syncSelectionQuoteLocale();
+      if (Array.isArray(lastRenderedItems)) renderThreadItems(lastRenderedItems, false);
+    };
+
+    bindSelectionQuoteEvents();
+
+    this.api = {
+      I18N,
+      applyLocaleTest,
+      syncSelectionQuoteLocaleForApply,
+      setPlatform: (plat) => { navigator.platform = plat; syncSelectionQuoteLocale(); },
+      canUseSelectionQuote,
+      readValidChatStreamQuoteSelection,
+      positionSelectionQuotePopover,
+      showSelectionQuotePopover,
+      hideSelectionQuotePopover,
+      addComposerQuote,
+      removeComposerQuoteAt,
+      clearComposerQuotes,
+      formatComposerQuotesAsMarkdown,
+      extractLeadingMarkdownQuotes,
+      buildUserMessageBubbleHtml,
+      renderComposerQuoteBar,
+      renderThreadHeader,
+      renderThreadItems,
+      bindStreamInteractiveElements,
+      openThreadDrawer,
+      closeThreadDrawer,
+      openExternalCodexSessionDrawer,
+      applyExternalReadOnlyUiState,
+      applyInternalDossierReadOnlyUiState,
+      resetExtraModalBoxes,
+      resetScopeOnWorkspaceChange,
+      switchBoardTab,
+      syncSendButtonState,
+      isSendButtonStopMode,
+      sendChatFollowUp,
+      setCapabilities: (caps) => { serverCapabilities = new Set(caps); },
+      setOpenThread: (obj) => {
+        openThreadObj = obj;
+        openThreadId = obj?.threadId || '';
+      },
+      setCachedThreads: (list) => { cachedThreads = list; },
+      setModalCtx: (m) => { activeModalCtx = m; },
+      setImeComposing: (v) => { isImeComposing = Boolean(v); },
+      setExternalSessionId: (sid) => { openExternalCodexSessionId = sid; },
+      getState: () => ({
+        openThreadId,
+        openExternalCodexSessionId,
+        pendingComposerQuotes: pendingComposerQuotes.map((q) => ({ ...q })),
+        selectionQuotePopoverOpen,
+        expandedUserQuoteKeys: [...expandedUserQuoteKeys],
+      }),
+    };
+    `,
+    ctx,
+  );
+
+  return {
+    api: ctx.api,
+    dom,
+    fetchCalls,
+    toastCalls,
+    setPostApiImpl: (fn) => {
+      postApiImpl = fn;
+    },
+  };
+}
+
+test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 15 CSS infinite blocks, HTML/CSS contracts', () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const css = readFileSync(THEME_CSS_PATH, 'utf8');
+  const html = readFileSync(INDEX_HTML_PATH, 'utf8');
+  const selfBuf = readFileSync(TEST_SELF_PATH);
+
+  // Strict LF on new .mjs test file
+  assert.equal(selfBuf.includes(Buffer.from('\r')), false, 'thread-quote-ui.test.mjs must use strict LF');
+
+  // Zero U+00B7 middle dot across all touched files
+  for (const [name, content] of [
+    ['index.html', html],
+    ['app.js', appJs],
+    ['theme.css', css],
+    ['thread-quote-ui.test.mjs', selfBuf.toString('utf8')],
+  ]) {
+    assert.equal(content.includes('\u00b7'), false, `${name} must contain zero U+00B7 middle dots`);
+  }
+
+  // Zero native dialogs
+  assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
+
+  // Revision 24 preserved
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*24\s*;/);
+  assert.match(appJs, /serverCapabilities\.has\('thread_message_quotes'\)/);
+
+  // Strictly 15 infinite CSS rules (strip comments first)
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const infMatches = cssNoComments.match(/\binfinite\b/g) || [];
+  assert.equal(infMatches.length, 15, 'theme.css must maintain exactly 15 infinite animations');
+
+  // HTML structure contracts
+  const bannerIdx = html.indexOf('id="composer-model-banner"');
+  const quoteBarIdx = html.indexOf('id="composer-quote-bar"');
+  const skillBarIdx = html.indexOf('id="composer-skill-bar"');
+  assert.ok(
+    bannerIdx > 0 && bannerIdx < quoteBarIdx && quoteBarIdx < skillBarIdx,
+    '#composer-quote-bar must sit between #composer-model-banner and #composer-skill-bar inside .composer-pill',
+  );
+  const popIdx = html.indexOf('id="pt-quote-popover"');
+  const modalIdx = html.indexOf('id="pt-modal-backdrop"');
+  assert.ok(popIdx > 0 && popIdx < modalIdx, '#pt-quote-popover must sit immediately above #pt-modal-backdrop');
+
+  // CSS z-index layering & light/dark rules
+  assert.match(css, /\.pt-quote-popover\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?z-index:\s*40;/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.pt-quote-popover\s*\{/);
+  assert.match(css, /\.composer-quote-bar\s*\{[\s\S]*?max-height:\s*92px;[\s\S]*?overflow-y:\s*auto;/);
+  assert.match(css, /\.msg-user-quote-card\.is-expanded\s+\.msg-user-quote-text\s*\{/);
+
+  // Trilingual I18N symmetry on all quote keys
+  const i18nSlice = sliceBetween(appJs.replace(/\r\n/g, '\n'), 'const I18N = {', '\n  let curLocale =');
+  const i18nCtx = {};
+  vm.runInNewContext(`${i18nSlice}\nthis.I18N = I18N;`, i18nCtx);
+  const quoteKeys = [
+    'quoteBtnLabel',
+    'quoteBtnTip',
+    'quoteMsgTip',
+    'quoteRemoveTip',
+    'quoteExpandTip',
+    'quoteLimitCountToast',
+    'quoteLimitCharsToast',
+    'quoteCharsBadge',
+  ];
+  for (const k of quoteKeys) {
+    for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+      assert.ok(k in i18nCtx.I18N[loc], `Missing I18N.${loc}.${k}`);
+    }
+    assert.equal(typeof i18nCtx.I18N.en[k], typeof i18nCtx.I18N['zh-CN'][k]);
+    assert.equal(typeof i18nCtx.I18N.en[k], typeof i18nCtx.I18N['zh-TW'][k]);
+  }
+});
+
+test('canUseSelectionQuote guard strictly blocks External Codex, task_dossier_refresh, hidden/disabled composer, and modals', () => {
+  const { api, dom } = createQuoteSandbox();
+  assert.equal(api.canUseSelectionQuote(), true);
+
+  // Hidden thread screen
+  dom.getEl('thread-screen').hidden = true;
+  assert.equal(api.canUseSelectionQuote(), false);
+  dom.getEl('thread-screen').hidden = false;
+
+  // Empty openThreadId
+  api.setOpenThread(null);
+  assert.equal(api.canUseSelectionQuote(), false);
+  api.setOpenThread({ threadId: 'pt-thr-001', runState: 'RUN_STATE_IDLE', archived: false });
+  assert.equal(api.canUseSelectionQuote(), true);
+
+  // External Codex readonly view
+  api.setExternalSessionId('019a0000-0000-7000-8000-000000000101');
+  assert.equal(api.canUseSelectionQuote(), false);
+  api.setExternalSessionId('');
+  api.applyExternalReadOnlyUiState(true);
+  assert.equal(api.canUseSelectionQuote(), false);
+  api.applyExternalReadOnlyUiState(false);
+  assert.equal(api.canUseSelectionQuote(), true);
+
+  // Internal task_dossier_refresh readonly view
+  api.setOpenThread({
+    threadId: 'pt-thr-dossier',
+    purpose: 'task_dossier_refresh',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  });
+  assert.equal(api.canUseSelectionQuote(), false);
+  api.setOpenThread({ threadId: 'pt-thr-001', runState: 'RUN_STATE_IDLE', archived: false });
+  api.applyInternalDossierReadOnlyUiState(true);
+  assert.equal(api.canUseSelectionQuote(), false);
+  api.applyInternalDossierReadOnlyUiState(false);
+  assert.equal(api.canUseSelectionQuote(), true);
+
+  // Active modal blocks selection quote
+  api.setModalCtx({ mode: 'archive' });
+  assert.equal(api.canUseSelectionQuote(), false);
+  api.setModalCtx(null);
+  assert.equal(api.canUseSelectionQuote(), true);
+});
+
+test('Selection extraction strips .code-copy & UI buttons, preserves pre/code indentation & newlines, truncates at 6000, and positions cleanly', () => {
+  const { api, dom } = createQuoteSandbox();
+  const stream = dom.getEl('chat-stream');
+
+  // Build simulated assistant response with paragraph + code-block (including Copy button) + msg-foot
+  const wrap = dom.makeEl('DIV');
+  wrap.className = 'assistant-wrap';
+  const msgAst = dom.makeEl('DIV');
+  msgAst.className = 'msg-assistant';
+  const p = dom.makeEl('P');
+  p.appendChild(dom.makeTextNode('Check this function:'));
+  const codeBlock = dom.makeEl('DIV');
+  codeBlock.className = 'code-block';
+  const codeHdr = dom.makeEl('DIV');
+  codeHdr.className = 'code-hdr';
+  const langSpan = dom.makeEl('SPAN');
+  langSpan.appendChild(dom.makeTextNode('js'));
+  const copyBtn = dom.makeEl('BUTTON');
+  copyBtn.className = 'code-copy';
+  copyBtn.appendChild(dom.makeTextNode('Copy'));
+  codeHdr.appendChild(langSpan);
+  codeHdr.appendChild(copyBtn);
+  const pre = dom.makeEl('PRE');
+  const code = dom.makeEl('CODE');
+  const codeText = dom.makeTextNode('function demo() {\r\n  return 42;\r\n\r\n\r\n\r\n}');
+  code.appendChild(codeText);
+  pre.appendChild(code);
+  codeBlock.appendChild(codeHdr);
+  codeBlock.appendChild(pre);
+  msgAst.appendChild(p);
+  msgAst.appendChild(codeBlock);
+
+  const foot = dom.makeEl('DIV');
+  foot.className = 'msg-foot';
+  const footCopy = dom.makeEl('BUTTON');
+  footCopy.className = 'msg-copy-ico';
+  footCopy.appendChild(dom.makeTextNode('CopyAll'));
+  foot.appendChild(footCopy);
+
+  wrap.appendChild(msgAst);
+  wrap.appendChild(foot);
+  stream.appendChild(wrap);
+
+  // Mock selection covering paragraph + codeBlock + foot
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: p.childNodes[0],
+      endContainer: footCopy.childNodes[0],
+      commonAncestorContainer: wrap,
+      cloneContents: () => {
+        const frag = dom.makeFragment();
+        const clonedP = dom.makeEl('P');
+        clonedP.appendChild(dom.makeTextNode('Check this function:'));
+        const clonedCb = dom.makeEl('DIV');
+        clonedCb.className = 'code-block';
+        const clonedHdr = dom.makeEl('DIV');
+        clonedHdr.className = 'code-hdr';
+        const clonedLang = dom.makeEl('SPAN');
+        clonedLang.appendChild(dom.makeTextNode('js'));
+        const clonedCopy = dom.makeEl('BUTTON');
+        clonedCopy.className = 'code-copy';
+        clonedCopy.appendChild(dom.makeTextNode('Copy'));
+        clonedHdr.appendChild(clonedLang);
+        clonedHdr.appendChild(clonedCopy);
+        const clonedPre = dom.makeEl('PRE');
+        const clonedCode = dom.makeEl('CODE');
+        clonedCode.appendChild(dom.makeTextNode('function demo() {\r\n  return 42;\r\n\r\n\r\n\r\n}'));
+        clonedPre.appendChild(clonedCode);
+        clonedCb.appendChild(clonedHdr);
+        clonedCb.appendChild(clonedPre);
+        const clonedFoot = dom.makeEl('DIV');
+        clonedFoot.className = 'msg-foot';
+        const clonedFootTime = dom.makeEl('SPAN');
+        clonedFootTime.appendChild(dom.makeTextNode('2m ago'));
+        clonedFoot.appendChild(clonedFootTime);
+        frag.appendChild(clonedP);
+        frag.appendChild(clonedCb);
+        frag.appendChild(clonedFoot);
+        return frag;
+      },
+      getClientRects: () => [
+        { left: 140, right: 340, top: 200, bottom: 220, width: 200, height: 20 },
+      ],
+      getBoundingClientRect: () => ({ left: 140, right: 340, top: 200, bottom: 260, width: 200, height: 60 }),
+    }),
+  });
+
+  const picked = api.readValidChatStreamQuoteSelection();
+  assert.ok(picked, 'Valid selection inside #chat-stream must be captured');
+  assert.equal(picked.text.includes('Copy'), false, '.code-copy button text must be stripped');
+  assert.equal(picked.text.includes('2m ago'), false, '.msg-foot UI text must be stripped');
+  assert.ok(picked.text.includes('function demo() {\n  return 42;\n\n}'), 'Code indentation and normalized double newline must be preserved');
+
+  // Wholly excluded selection (e.g. inside .msg-foot or .empty) must be rejected
+  const emptyDiv = dom.makeEl('DIV');
+  emptyDiv.className = 'empty';
+  emptyDiv.appendChild(dom.makeTextNode('No messages'));
+  stream.appendChild(emptyDiv);
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: emptyDiv.childNodes[0],
+      endContainer: emptyDiv.childNodes[0],
+      commonAncestorContainer: emptyDiv,
+      cloneContents: () => {
+        const f = dom.makeFragment();
+        f.appendChild(dom.makeTextNode('No messages'));
+        return f;
+      },
+    }),
+  });
+  assert.equal(api.readValidChatStreamQuoteSelection(), null, 'Selection inside .empty must be rejected');
+
+  // Selection spanning outside #chat-stream must be rejected
+  const outsideNode = dom.makeEl('DIV');
+  outsideNode.appendChild(dom.makeTextNode('Outside'));
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: p.childNodes[0],
+      endContainer: outsideNode.childNodes[0],
+      commonAncestorContainer: dom.doc.documentElement,
+    }),
+  });
+  assert.equal(api.readValidChatStreamQuoteSelection(), null, 'Selection extending outside #chat-stream must be rejected');
+
+  // 6000 char truncation + surrogate pair safety
+  const longText = 'A'.repeat(5999) + '\uD83D\uDE00' + 'B'.repeat(50);
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: p.childNodes[0],
+      endContainer: p.childNodes[0],
+      commonAncestorContainer: p,
+      cloneContents: () => {
+        const f = dom.makeFragment();
+        f.appendChild(dom.makeTextNode(longText));
+        return f;
+      },
+      getBoundingClientRect: () => ({ left: 100, right: 300, top: 200, bottom: 220, width: 200, height: 20 }),
+    }),
+  });
+  const longPicked = api.readValidChatStreamQuoteSelection();
+  assert.ok(longPicked);
+  assert.equal(longPicked.text.length, 5999, 'Truncating right on surrogate lead code unit must avoid dangling high surrogate');
+
+  // Popover positioning: above selection when room exists, flip below near .chat-hdr, clamp edges
+  const pop = dom.getEl('pt-quote-popover');
+  api.showSelectionQuotePopover({
+    left: 160,
+    right: 260,
+    top: 200,
+    bottom: 220,
+    width: 100,
+    height: 20,
+    getBoundingClientRect: () => ({ left: 160, right: 260, top: 200, bottom: 220, width: 100, height: 20 }),
+    getClientRects: () => [{ left: 160, right: 260, top: 200, bottom: 220, width: 100, height: 20 }],
+  });
+  assert.equal(pop.hidden, false);
+  assert.equal(pop.style.top, '162px'); // 200 - 30 - 8
+
+  // Near top of #chat-stream (top: 48) -> flips below selection (60 + 8 = 68px)
+  api.showSelectionQuotePopover({
+    getBoundingClientRect: () => ({ left: 2, right: 20, top: 44, bottom: 60, width: 18, height: 16 }),
+    getClientRects: () => [{ left: 2, right: 20, top: 44, bottom: 60, width: 18, height: 16 }],
+  });
+  assert.equal(pop.style.top, '68px');
+  assert.equal(pop.style.left, '8px'); // Clamped to 8px left edge
+});
+
+test('mousedown prevents clearing selection, Ctrl+L/Cmd+L only preventDefaults on valid selection, and auto-hide covers Escape/scroll/blur/visibility', () => {
+  const { api, dom } = createQuoteSandbox({ platform: 'MacIntel' });
+  const stream = dom.getEl('chat-stream');
+  const msgNode = dom.makeEl('P');
+  const txtNode = dom.makeTextNode('Selectable line in thread');
+  msgNode.appendChild(txtNode);
+  stream.appendChild(msgNode);
+
+  // macOS platform badge check + applyLocale
+  assert.equal(dom.getEl('kbd-selection-quote').textContent, '⌘L');
+  api.applyLocaleTest('en');
+  assert.equal(dom.getEl('lbl-selection-quote').textContent, 'Quote');
+  assert.equal(dom.getEl('btn-selection-quote').getAttribute('aria-label'), 'Quote selection (⌘L)');
+  api.setPlatform('Win32');
+  api.applyLocaleTest('zh-CN');
+  assert.equal(dom.getEl('kbd-selection-quote').textContent, 'Ctrl+L');
+  assert.equal(dom.getEl('lbl-selection-quote').textContent, '引用');
+
+  let clearedCount = 0;
+  const validRange = {
+    collapsed: false,
+    startContainer: txtNode,
+    endContainer: txtNode,
+    commonAncestorContainer: msgNode,
+    cloneContents: () => {
+      const f = dom.makeFragment();
+      f.appendChild(dom.makeTextNode('Selectable line in thread'));
+      return f;
+    },
+    getClientRects: () => [{ left: 100, right: 260, top: 220, bottom: 240, width: 160, height: 20 }],
+    getBoundingClientRect: () => ({ left: 100, right: 260, top: 220, bottom: 240, width: 160, height: 20 }),
+  };
+
+  // No selection -> Ctrl+L MUST NOT preventDefault (passes through to IDE)
+  dom.setSelection({ isCollapsed: true, rangeCount: 0, removeAllRanges: () => { clearedCount += 1; } });
+  const passEvt = dom.win.dispatchEvent({ type: 'keydown', key: 'l', code: 'KeyL', ctrlKey: true });
+  assert.equal(passEvt.defaultPrevented, false, 'Ctrl+L with no valid selection must NOT preventDefault');
+
+  // Valid selection + mouseup shows popover
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => validRange,
+    removeAllRanges: () => {
+      clearedCount += 1;
+      dom.setSelection({ isCollapsed: true, rangeCount: 0 });
+    },
+  });
+  stream.dispatchEvent({ type: 'mouseup' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, false);
+  assert.equal(api.getState().selectionQuotePopoverOpen, true);
+
+  // Escape closes popover first
+  const escEvt = dom.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(escEvt.defaultPrevented, true);
+  assert.equal(dom.getEl('pt-quote-popover').hidden, true);
+  assert.equal(api.getState().selectionQuotePopoverOpen, false);
+
+  // Reopen, test scroll / resize / blur / visibilitychange / modal / renderThreadItems replacement auto-hide
+  stream.dispatchEvent({ type: 'mouseup' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, false);
+  stream.dispatchEvent({ type: 'scroll' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, true);
+
+  stream.dispatchEvent({ type: 'mouseup' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, false);
+  dom.win.dispatchEvent({ type: 'resize' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, true);
+
+  stream.dispatchEvent({ type: 'mouseup' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, false);
+  api.resetExtraModalBoxes();
+  assert.equal(dom.getEl('pt-quote-popover').hidden, true);
+
+  // Switching board tab hides popover
+  stream.dispatchEvent({ type: 'mouseup' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, false);
+  api.switchBoardTab('library');
+  assert.equal(dom.getEl('pt-quote-popover').hidden, true);
+
+  // renderThreadItems DOM node replacement hides popover; identical poll leaves it open
+  api.renderThreadItems([{ id: 'ast-keep', kind: 'assistant', text: 'Keep item', showFooter: true }]);
+  const keepNode = stream.querySelector('.msg-assistant');
+  const keepTxt = keepNode?.childNodes?.[0]?.childNodes?.[0] || msgNode.childNodes[0];
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: keepTxt,
+      endContainer: keepTxt,
+      commonAncestorContainer: keepNode || stream,
+      cloneContents: () => {
+        const f = dom.makeFragment();
+        f.appendChild(dom.makeTextNode('Keep item'));
+        return f;
+      },
+      getBoundingClientRect: () => ({ left: 100, right: 240, top: 200, bottom: 220, width: 140, height: 20 }),
+      getClientRects: () => [{ left: 100, right: 240, top: 200, bottom: 220, width: 140, height: 20 }],
+    }),
+    removeAllRanges: () => {
+      clearedCount += 1;
+      dom.setSelection({ isCollapsed: true, rangeCount: 0 });
+    },
+  });
+  stream.dispatchEvent({ type: 'mouseup' });
+  assert.equal(dom.getEl('pt-quote-popover').hidden, false);
+  // Same items -> identical keyed DOM, popover stays open
+  api.renderThreadItems([{ id: 'ast-keep', kind: 'assistant', text: 'Keep item', showFooter: true }]);
+  assert.equal(dom.getEl('pt-quote-popover').hidden, false);
+  // Replaced items -> DOM changed, popover hides
+  api.renderThreadItems([{ id: 'ast-next', kind: 'assistant', text: 'Replaced item', showFooter: true }]);
+  assert.equal(dom.getEl('pt-quote-popover').hidden, true);
+
+  // Restore original stream message node for button click + Ctrl+L tests
+  stream.appendChild(msgNode);
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => validRange,
+    removeAllRanges: () => {
+      clearedCount += 1;
+      dom.setSelection({ isCollapsed: true, rangeCount: 0 });
+    },
+  });
+
+  // mousedown on #btn-selection-quote calls preventDefault; click quotes & focuses input
+  stream.dispatchEvent({ type: 'mouseup' });
+  const btnQuote = dom.getEl('btn-selection-quote');
+  const mdEvt = btnQuote.dispatchEvent({ type: 'mousedown', button: 0 });
+  assert.equal(mdEvt.defaultPrevented, true, 'mousedown on quote button must preventDefault to preserve selection');
+  btnQuote.dispatchEvent({ type: 'click' });
+  assert.equal(api.getState().pendingComposerQuotes.length, 1);
+  assert.equal(api.getState().pendingComposerQuotes[0].text, 'Selectable line in thread');
+  assert.equal(clearedCount, 1);
+  assert.equal(dom.doc.activeElement, dom.getEl('chat-input'));
+
+  // IME composing must NOT intercept Ctrl+L
+  const msgNode2 = dom.makeEl('P');
+  const txtNode2 = dom.makeTextNode('Second selection via Ctrl+L');
+  msgNode2.appendChild(txtNode2);
+  stream.appendChild(msgNode2);
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: txtNode2,
+      endContainer: txtNode2,
+      commonAncestorContainer: msgNode2,
+      cloneContents: () => {
+        const f = dom.makeFragment();
+        f.appendChild(dom.makeTextNode('Second selection via Ctrl+L'));
+        return f;
+      },
+    }),
+    removeAllRanges: () => {
+      dom.setSelection({ isCollapsed: true, rangeCount: 0 });
+    },
+  });
+  const imeEvt = dom.win.dispatchEvent({ type: 'keydown', key: 'l', code: 'KeyL', ctrlKey: true, isComposing: true });
+  assert.equal(imeEvt.defaultPrevented, false);
+
+  // Non-IME Ctrl+L quotes immediately
+  const ctrlLEvt = dom.win.dispatchEvent({ type: 'keydown', key: 'l', code: 'KeyL', ctrlKey: true });
+  assert.equal(ctrlLEvt.defaultPrevented, true);
+  assert.equal(ctrlLEvt.propagationStopped, true);
+  assert.equal(api.getState().pendingComposerQuotes.length, 2);
+  assert.equal(api.getState().pendingComposerQuotes[1].text, 'Second selection via Ctrl+L');
+});
+
+test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread switch isolation, send/stop mode, capability fallback & failure rollback', async () => {
+  const { api, dom, fetchCalls, toastCalls, setPostApiImpl } = createQuoteSandbox();
+  const stream = dom.getEl('chat-stream');
+  const sendBtn = dom.getEl('btn-send');
+  const inputEl = dom.getEl('chat-input');
+
+  // 1. Assistant footer renders [data-quote-msg] for normal thread, hides for external/internal readonly
+  api.renderThreadItems([
+    { id: 'ast-1', kind: 'assistant', text: 'Assistant full advice', showFooter: true, createdAt: '2026-12-03T01:00:00Z' },
+  ]);
+  assert.ok(stream.innerHTML.includes('data-quote-msg="ast-1"'));
+  assert.ok(stream.innerHTML.includes('data-copy-msg="ast-1"'));
+
+  // Clicking [data-quote-msg] via delegated handler appends quote & focuses input
+  const quoteFootBtn = stream.querySelector('[data-quote-msg]');
+  assert.ok(quoteFootBtn);
+  stream.dispatchEvent({ type: 'click', target: quoteFootBtn });
+  assert.equal(api.getState().pendingComposerQuotes.length, 1);
+  assert.equal(api.getState().pendingComposerQuotes[0].text, 'Assistant full advice');
+  assert.equal(dom.getEl('composer-quote-bar').hidden, false);
+
+  // Deduplication + max 5 quotes + single delete
+  assert.equal(api.addComposerQuote('Assistant full advice'), true);
+  assert.equal(api.getState().pendingComposerQuotes.length, 1, 'Duplicate quote text must deduplicate');
+  for (let i = 2; i <= 5; i += 1) {
+    assert.equal(api.addComposerQuote(`Quote item ${i}`), true);
+  }
+  assert.equal(api.getState().pendingComposerQuotes.length, 5);
+  assert.equal(api.addComposerQuote('Quote item 6'), false, '6th quote must be blocked at cap 5');
+  assert.ok(toastCalls.some((t) => t.tone === 'warn'));
+
+  // Delete 1st quote via bar click delegation
+  const rmBtn = dom.getEl('composer-quote-bar').querySelector('[data-remove-quote-idx="0"]');
+  assert.ok(rmBtn);
+  dom.getEl('composer-quote-bar').dispatchEvent({ type: 'click', target: rmBtn });
+  assert.equal(api.getState().pendingComposerQuotes.length, 4);
+  assert.equal(api.getState().pendingComposerQuotes[0].text, 'Quote item 2');
+
+  // Total 16000 char limit
+  api.clearComposerQuotes();
+  assert.equal(api.addComposerQuote('X'.repeat(6000)), true);
+  assert.equal(api.addComposerQuote('Y'.repeat(6000)), true);
+  assert.equal(api.addComposerQuote('Z'.repeat(4001)), false, 'Exceeding 16000 total chars must be blocked');
+
+  // 2. Thread switch / close / external Codex / workspace switch clears quotes (no cross-thread leak!)
+  api.setCachedThreads([
+    { threadId: 'pt-thr-001', title: 'A', runState: 'RUN_STATE_IDLE', archived: false },
+    { threadId: 'pt-thr-002', title: 'B', runState: 'RUN_STATE_IDLE', archived: false },
+  ]);
+  await api.openThreadDrawer('pt-thr-002');
+  assert.equal(api.getState().pendingComposerQuotes.length, 0, 'Switching thread must clear pending quotes');
+  assert.equal(dom.getEl('composer-quote-bar').hidden, true);
+
+  api.addComposerQuote('Thread B quote');
+  api.closeThreadDrawer({ refresh: false });
+  assert.equal(api.getState().pendingComposerQuotes.length, 0);
+
+  await api.openThreadDrawer('pt-thr-001');
+  api.addComposerQuote('Thread A quote');
+  api.resetScopeOnWorkspaceChange('/repo/other');
+  assert.equal(api.getState().pendingComposerQuotes.length, 0);
+
+  // 3. Running thread + empty input + quote -> send mode (NOT stop mode)
+  await api.openThreadDrawer('pt-thr-001');
+  api.setOpenThread({ threadId: 'pt-thr-001', runState: 'RUN_STATE_RUNNING', archived: false });
+  inputEl.value = '';
+  api.syncSendButtonState();
+  assert.equal(api.isSendButtonStopMode(), true);
+  assert.equal(sendBtn.dataset.mode, 'stop');
+
+  api.addComposerQuote('Pure quote on running thread');
+  assert.equal(api.isSendButtonStopMode(), false, 'Attached quote must keep send button in send mode');
+  assert.equal(sendBtn.dataset.mode, 'send');
+  assert.equal(sendBtn.classList.contains('ready'), true);
+
+  // Pure quote send with capability enabled -> sends quotes array + empty message
+  await api.sendChatFollowUp();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].payload.message, '');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(fetchCalls[0].payload.quotes)),
+    [{ label: 'Quote', text: 'Pure quote on running thread' }],
+  );
+  assert.equal(api.getState().pendingComposerQuotes.length, 0);
+
+  // Failure rollback restores both text and quotes
+  fetchCalls.length = 0;
+  api.addComposerQuote('Rollback quote');
+  inputEl.value = 'Draft follow-up';
+  setPostApiImpl(async () => ({ ok: false, error: 'Simulated failure' }));
+  await api.sendChatFollowUp();
+  assert.equal(inputEl.value, 'Draft follow-up');
+  assert.equal(api.getState().pendingComposerQuotes.length, 1);
+  assert.equal(api.getState().pendingComposerQuotes[0].text, 'Rollback quote');
+
+  // Legacy backend degradation (missing thread_message_quotes capability) -> Markdown fallback
+  fetchCalls.length = 0;
+  api.setCapabilities(['thread_cancel']);
+  setPostApiImpl(async () => ({ ok: true, action: 'send' }));
+  await api.sendChatFollowUp();
+  assert.equal(fetchCalls.length, 1);
+  assert.equal('quotes' in fetchCalls[0].payload, false);
+  assert.equal(fetchCalls[0].payload.message, '> Rollback quote\n\nDraft follow-up');
+
+  // External Codex & internal task_dossier_refresh hide [data-quote-msg]
+  api.setExternalSessionId('019a0000-0000-7000-8000-000000000102');
+  api.renderThreadItems([{ id: 'ast-ext', kind: 'assistant', text: 'Ext text', showFooter: true }]);
+  assert.equal(stream.innerHTML.includes('data-quote-msg'), false);
+  api.setExternalSessionId('');
+  api.setOpenThread({ threadId: 'pt-thr-int', purpose: 'task_dossier_refresh', runState: 'RUN_STATE_IDLE' });
+  api.renderThreadItems([{ id: 'ast-int', kind: 'assistant', text: 'Int text', showFooter: true }]);
+  assert.equal(stream.innerHTML.includes('data-quote-msg'), false);
+});
+
+test('User bubble renders structured quotes & safe leading Markdown fallback, expandable >120 chars, XSS-escaped, without breaking mid-body >', () => {
+  const { api, dom } = createQuoteSandbox();
+  const stream = dom.getEl('chat-stream');
+
+  // 1. Mid-message > (diff / comparison / shell prompt) must NOT be extracted as quote
+  const midDiff = 'Check comparison a > b:\n> - old\n> + new';
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(midDiff))),
+    { quotes: [], body: midDiff },
+  );
+
+  const noBlankSep = '> line1\nnot-a-quote';
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(noBlankSep))),
+    { quotes: [], body: noBlankSep },
+  );
+
+  // 2. Clean leading Markdown quote fallback + body with mid-body >
+  const cleanMd = '> quoted line 1\n>\n> quoted line 2\n\nBody text\n> keep literal >';
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(cleanMd))),
+    {
+      quotes: [{ label: 'Quote', text: 'quoted line 1\n\nquoted line 2' }],
+      body: 'Body text\n> keep literal >',
+    },
+  );
+
+  // Multi-quote Markdown fallback
+  const multiMd = '> first block\n\n> second block\n\nExplain';
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(multiMd))),
+    {
+      quotes: [
+        { label: 'Quote', text: 'first block' },
+        { label: 'Quote', text: 'second block' },
+      ],
+      body: 'Explain',
+    },
+  );
+
+  // 3. Render structured quotes + pure quote + XSS payload + expandable quote toggle
+  const longQuote = 'Long quote '.repeat(15).trim();
+  api.renderThreadItems([
+    {
+      id: 'u-struct',
+      kind: 'user',
+      text: 'See <script>alert(1)</script>',
+      quotes: [
+        { label: 'Quote <img src=x onerror=alert(2)>', text: 'Short quote <b onclick=alert(3)>hi</b>' },
+        { label: 'Quote', text: longQuote },
+      ],
+    },
+    {
+      id: 'u-pure',
+      kind: 'user',
+      text: '',
+      quotes: [{ label: 'Quote', text: 'Pure quote only' }],
+    },
+    {
+      id: 'u-fallback',
+      kind: 'user',
+      text: '> Legacy quoted block\n\nFollow-up body',
+    },
+    {
+      id: 'u-plain',
+      kind: 'user',
+      text: 'Plain user message without quotes',
+    },
+  ]);
+
+  const html = stream.innerHTML;
+  assert.equal(html.includes('<script>alert(1)</script>'), false);
+  assert.equal(html.includes('<b onclick=alert(3)>'), false);
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(html.includes('&lt;b onclick=alert(3)&gt;hi&lt;/b&gt;'));
+  assert.ok(html.includes('msg-user-quotes'));
+  assert.ok(html.includes('msg-user-body'));
+  assert.ok(html.includes('Pure quote only'));
+  assert.ok(html.includes('Legacy quoted block'));
+  assert.ok(html.includes('Follow-up body'));
+  assert.ok(html.includes('Plain user message without quotes'));
+
+  // Expandable quote (> 120 chars) toggles .is-expanded and aria-expanded
+  const expandBtn = stream.querySelector('[data-quote-key="u-struct:1"]');
+  assert.ok(expandBtn, 'Long quote (>120 chars) must render expandable button');
+  assert.equal(expandBtn.getAttribute('aria-expanded'), 'false');
+  stream.dispatchEvent({ type: 'click', target: expandBtn });
+  assert.equal(expandBtn.classList.contains('is-expanded'), true);
+  assert.equal(expandBtn.getAttribute('aria-expanded'), 'true');
+  assert.ok(api.getState().expandedUserQuoteKeys.includes('u-struct:1'));
+
+  stream.dispatchEvent({ type: 'click', target: expandBtn });
+  assert.equal(expandBtn.classList.contains('is-expanded'), false);
+  assert.equal(expandBtn.getAttribute('aria-expanded'), 'false');
+
+  // 4. Long user follow-up body with quotes keeps .msg-user.clamped & .user-toggle harmonious
+  const longBody = Array.from({ length: 24 }, (_, i) => `Line ${i + 1}`).join('\n');
+  api.renderThreadItems([
+    {
+      id: 'u-long-with-quote',
+      kind: 'user',
+      text: longBody,
+      quotes: [{ label: 'Quote', text: 'Short ref' }],
+    },
+  ]);
+  const longBubble = stream.querySelector('.msg-user[data-uid="u-long-with-quote"]');
+  const userToggleBtn = stream.querySelector('.user-toggle[data-uid="u-long-with-quote"]');
+  assert.ok(longBubble && longBubble.classList.contains('clamped'));
+  assert.ok(longBubble.classList.contains('has-quotes'));
+  assert.ok(userToggleBtn);
+  stream.dispatchEvent({ type: 'click', target: userToggleBtn });
+  assert.equal(longBubble.classList.contains('clamped'), false);
+});

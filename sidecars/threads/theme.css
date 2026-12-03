@@ -3177,6 +3177,99 @@ select option {
   margin-top: 3px;
 }
 
+/* User Bubble Quote Capsules (.msg-user-quotes & .msg-user-body) */
+.msg-user.has-quotes {
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.msg-user-quotes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.msg-user-quote-card,
+button.msg-user-quote-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--pt-line);
+  background: color-mix(in srgb, var(--pt-fg) 5.5%, transparent);
+  color: var(--pt-fg-2);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  box-shadow: none;
+}
+:root[data-theme="light"] .msg-user-quote-card,
+:root[data-theme="light"] button.msg-user-quote-card {
+  background: color-mix(in srgb, var(--pt-fg) 3.8%, #ffffff);
+  border-color: rgba(15, 23, 42, 0.11);
+}
+button.msg-user-quote-card.is-expandable {
+  cursor: pointer;
+}
+button.msg-user-quote-card.is-expandable:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-fg) 8.5%, transparent);
+  border-color: var(--pt-line-strong);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"] button.msg-user-quote-card.is-expandable:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-fg) 6%, #ffffff);
+}
+.msg-user-quote-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  color: var(--pt-sub);
+  flex-shrink: 0;
+}
+.msg-user-quote-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-line;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.msg-user-quote-card.is-expanded .msg-user-quote-text {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow-y: auto;
+  max-height: 220px;
+  white-space: pre-wrap;
+}
+.msg-user-quote-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  color: var(--pt-dim);
+  flex-shrink: 0;
+  transition: transform 0.14s var(--pt-ease);
+}
+.msg-user-quote-card.is-expanded .msg-user-quote-chev {
+  transform: rotate(180deg);
+}
+.msg-user-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 /* Background Task Completion Banner (.task-banner, exact Native Chat match) */
 .task-banner {
   flex-shrink: 0;
@@ -4067,6 +4160,81 @@ button.comp-slash-btn.open:not(:disabled) {
 button.comp-slash-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.composer-quote-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 8px;
+  max-height: 92px;
+  overflow-y: auto;
+  min-width: 0;
+}
+.composer-quote-bar[hidden] {
+  display: none;
+}
+.composer-quote-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 3px 6px 3px 8px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg-2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+:root[data-theme="light"] .composer-quote-item {
+  background: color-mix(in srgb, var(--pt-fg) 3.8%, #ffffff);
+  border-color: rgba(15, 23, 42, 0.11);
+}
+.composer-quote-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--pt-sub);
+  flex-shrink: 0;
+}
+.composer-quote-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pt-fg-2);
+}
+.composer-quote-chars {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--pt-dim);
+  padding: 1px 5px;
+  border-radius: var(--pt-r-pill);
+  background: color-mix(in srgb, var(--pt-fg) 6%, transparent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+button.composer-quote-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pt-sub);
+  flex-shrink: 0;
+  box-shadow: none;
+}
+button.composer-quote-remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-fg) 12%, transparent);
+  border-color: transparent;
+  color: var(--pt-fg);
 }
 
 .composer-skill-bar {
@@ -5294,6 +5462,70 @@ button.pt-ctx-row-btn.is-expanded .pt-ctx-chev {
 }
 :root[data-theme="light"] .pt-ctx-tele-val.is-speed {
   color: color-mix(in srgb, var(--pt-ok) 82%, #0f172a);
+}
+
+/* Selection Quote Floating Toolbar (#pt-quote-popover) */
+.pt-quote-popover {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  border-radius: 9px;
+  border: 1px solid var(--pt-line-strong);
+  background: color-mix(in srgb, var(--pt-fg) 6%, var(--pt-bg));
+  box-shadow: var(--pt-shadow-float);
+  padding: 3px;
+  animation: ptQuotePopIn 0.11s var(--pt-ease) both;
+}
+.pt-quote-popover[hidden] {
+  display: none;
+}
+:root[data-theme="light"] .pt-quote-popover {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+@keyframes ptQuotePopIn {
+  from { opacity: 0; transform: translateY(3px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+button.pt-quote-pop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pt-fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  box-shadow: none;
+}
+button.pt-quote-pop-btn:hover:not(:disabled) {
+  background: var(--pt-hover);
+  border-color: transparent;
+  color: var(--pt-fg);
+}
+.pt-quote-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-sub);
+  font-family: var(--pt-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+:root[data-theme="light"] .pt-quote-kbd {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.12);
 }
 
 @media (max-width: 410px) {

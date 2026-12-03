@@ -32,6 +32,11 @@
   const LIVE_DURATION_TICK_MS = 1000;
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
+  const MAX_QUOTE_CHARS = 6000;
+  const MAX_COMPOSER_QUOTES = 5;
+  const MAX_COMPOSER_QUOTE_TOTAL_CHARS = 16000;
+  const QUOTE_PILL_EXPAND_CHARS = 120;
+  const EXPANDED_USER_QUOTE_MAX = 400;
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
   const HOST_MAIN_WINDOW_COMMAND_NAMES = new Set([
     'compact',
@@ -1361,6 +1366,14 @@
       ctxGroupOther: 'Other',
       ctxTruncationNote: (reason) => `Truncated: ${reason}`,
       ctxBasisCumulativeNote: 'Based on cumulative turn totals (legacy session)',
+      quoteBtnLabel: 'Quote',
+      quoteBtnTip: (shortcut) => `Quote selection (${shortcut})`,
+      quoteMsgTip: 'Quote full message',
+      quoteRemoveTip: 'Remove quote',
+      quoteExpandTip: 'Click to expand or collapse full quote',
+      quoteLimitCountToast: (max) => `Up to ${max} quotes can be attached per message`,
+      quoteLimitCharsToast: (maxChars) => `Total quoted text exceeds ${maxChars} characters limit`,
+      quoteCharsBadge: (count) => `${count} chars`,
     },
 
     'zh-CN': {
@@ -2624,6 +2637,14 @@
       ctxGroupOther: '其他开销',
       ctxTruncationNote: (reason) => `截断说明：${reason}`,
       ctxBasisCumulativeNote: '当前按老会话累计口径回退估算',
+      quoteBtnLabel: '引用',
+      quoteBtnTip: (shortcut) => `引用所选内容（${shortcut}）`,
+      quoteMsgTip: '引用整条消息',
+      quoteRemoveTip: '移除引用',
+      quoteExpandTip: '点击展开或收起完整引用',
+      quoteLimitCountToast: (max) => `单条消息最多叠加 ${max} 条引用`,
+      quoteLimitCharsToast: (maxChars) => `引用总字符数已达 ${maxChars} 上限`,
+      quoteCharsBadge: (count) => `${count} 字`,
     },
 
     'zh-TW': {
@@ -3887,6 +3908,14 @@
       ctxGroupOther: '其他開銷',
       ctxTruncationNote: (reason) => `截斷說明：${reason}`,
       ctxBasisCumulativeNote: '目前依舊版會話累計口徑回退估算',
+      quoteBtnLabel: '引用',
+      quoteBtnTip: (shortcut) => `引用所選內容（${shortcut}）`,
+      quoteMsgTip: '引用整則訊息',
+      quoteRemoveTip: '移除引用',
+      quoteExpandTip: '點擊展開或收起完整引用',
+      quoteLimitCountToast: (max) => `單則訊息最多疊加 ${max} 則引用`,
+      quoteLimitCharsToast: (maxChars) => `引用總字元數已達 ${maxChars} 上限`,
+      quoteCharsBadge: (count) => `${count} 字`,
     },
   };
 
@@ -3924,6 +3953,8 @@
     refresh:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
     bolt: '<svg class="ico ico-xs" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
+    quote:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/><path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/></svg>',
     close: '<svg class="ico ico-xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
@@ -4102,6 +4133,7 @@
   const closedLiveTraceIds = new Set();
   const openSubDetailIds = new Set();
   const expandedUserMsgIds = new Set();
+  const expandedUserQuoteKeys = new Set();
   let threadVisibleCount = THREAD_HISTORY_PAGE_SIZE;
   let briefExpanded = false;
   let isImeComposing = false;
@@ -4251,6 +4283,11 @@
   let ctxPopoverAbortController = null;
   const ctxPopoverExpandedGroups = new Set();
   const ctxPopoverCache = new Map();
+  let pendingComposerQuotes = [];
+  let quoteSeqCounter = 0;
+  let selectionQuotePopoverOpen = false;
+  let selectionQuoteSyncRaf = null;
+  let selectionQuoteEventsBound = false;
 
   // ---------- DOM References ----------
   const elBoardScreen = document.getElementById('board-screen');
@@ -4652,6 +4689,7 @@
     deferredDecisionsList = null;
     lastDecisionsRenderKey = '';
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
     if (typeof openTraceIds !== 'undefined') openTraceIds.clear();
     if (typeof closedLiveTraceIds !== 'undefined') closedLiveTraceIds.clear();
     if (typeof openSubDetailIds !== 'undefined') openSubDetailIds.clear();
@@ -4665,6 +4703,9 @@
     if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: true });
+    }
+    if (typeof resetSelectionQuoteState === 'function') {
+      resetSelectionQuoteState({ clearQuotes: true });
     }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: true });
@@ -4738,8 +4779,12 @@
       if (!belongsToCurrentBoard) {
         if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
+        if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
         if (typeof resetSlashComposerState === 'function') {
           resetSlashComposerState({ resetCatalog: true });
+        }
+        if (typeof resetSelectionQuoteState === 'function') {
+          resetSelectionQuoteState({ clearQuotes: true });
         }
         if (typeof resetThreadContextPopoverState === 'function') {
           resetThreadContextPopoverState({ clearCache: true });
@@ -5015,6 +5060,12 @@
       return;
     }
     const hasText = elChatInput.value.trim().length > 0;
+    const hasQuotes = Boolean(
+      typeof pendingComposerQuotes !== 'undefined' &&
+        Array.isArray(pendingComposerQuotes) &&
+        pendingComposerQuotes.length > 0,
+    );
+    const hasDraft = hasText || hasQuotes;
     const isRunning = Boolean(
       openThreadObj &&
         !openThreadObj.archived &&
@@ -5030,7 +5081,7 @@
         elChatInput.placeholder ||
         '';
     }
-    if (isRunning && !hasText) {
+    if (isRunning && !hasDraft) {
       const isCanceling = Boolean(
         typeof cancelingThreadIds !== 'undefined' &&
           openThreadObj?.threadId &&
@@ -5055,15 +5106,15 @@
       elSendBtn.setAttribute?.('aria-label', stopTip);
     } else {
       elSendBtn.classList.remove('running-stop', 'is-canceling');
-      elSendBtn.classList.toggle('ready', hasText && !isCodexRunning);
-      elSendBtn.classList?.toggle?.('is-blocked', Boolean(isCodexRunning && hasText));
+      elSendBtn.classList.toggle('ready', hasDraft && !isCodexRunning);
+      elSendBtn.classList?.toggle?.('is-blocked', Boolean(isCodexRunning && hasDraft));
       elSendBtn.disabled = Boolean(typeof sendFollowUpInFlight !== 'undefined' && sendFollowUpInFlight);
       if (elSendBtn.dataset) elSendBtn.dataset.mode = 'send';
       if (elSendBtn.querySelector?.('.stop-sq') || !elSendBtn.querySelector?.('svg')) {
         elSendBtn.innerHTML = ICONS.arrowUp;
       }
       const sendBtnTip =
-        isCodexRunning && hasText ? t.codexRunningFollowUpWarn || t.sendTip : t.sendTip;
+        isCodexRunning && hasDraft ? t.codexRunningFollowUpWarn || t.sendTip : t.sendTip;
       elSendBtn.title = sendBtnTip;
       elSendBtn.setAttribute?.('aria-label', sendBtnTip);
     }
@@ -5212,6 +5263,9 @@
     if (ctxPopForLocale && typeof ctxPopForLocale.setAttribute === 'function' && t.ctxWindowTitle) {
       ctxPopForLocale.setAttribute('aria-label', t.ctxWindowTitle);
     }
+    if (typeof syncSelectionQuoteLocale === 'function') {
+      syncSelectionQuoteLocale();
+    }
 
     updateCoordinatorControls();
     syncSendButtonState();
@@ -5285,6 +5339,7 @@
         renderThreadHeader(openThreadObj);
       }
       if (modelMenuOpen) renderModelMenu();
+      if (typeof renderComposerQuoteBar === 'function') renderComposerQuoteBar();
       if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
       if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
       if (slashMenuOpen && typeof renderSlashMenu === 'function') renderSlashMenu();
@@ -6065,6 +6120,9 @@
       modalAltBtn.hidden = true;
       modalAltBtn.disabled = false;
       modalAltBtn.textContent = '';
+    }
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
     }
   }
 
@@ -11229,6 +11287,9 @@
     }
     if (typeof abortOpenThreadRequest === 'function') abortOpenThreadRequest();
     if (typeof abortOpenExternalCodexRequest === 'function') abortOpenExternalCodexRequest();
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
+    }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
     }
@@ -13083,6 +13144,13 @@
     );
   }
 
+  function supportsThreadMessageQuotes() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('thread_message_quotes')
+    );
+  }
+
   function isCodexThread(th) {
     return Boolean(
       th &&
@@ -13780,6 +13848,164 @@
     return html;
   }
 
+  function normalizeQuoteText(raw) {
+    return String(raw ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function truncateQuoteTextSafe(
+    raw,
+    maxChars = typeof MAX_QUOTE_CHARS === 'number' ? MAX_QUOTE_CHARS : 6000,
+  ) {
+    const text = normalizeQuoteText(raw);
+    if (!text) return '';
+    if (text.length <= maxChars) return text;
+    let end = maxChars;
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      end -= 1;
+    }
+    return text.slice(0, end).trimEnd();
+  }
+
+  function normalizeMessageQuotesList(rawQuotes) {
+    if (!Array.isArray(rawQuotes) || !rawQuotes.length) return [];
+    const out = [];
+    for (const q of rawQuotes) {
+      if (!q || typeof q !== 'object') continue;
+      const text = truncateQuoteTextSafe(q.text ?? q.content ?? '');
+      if (!text) continue;
+      const label = String(q.label || 'Quote').trim() || 'Quote';
+      out.push({ label, text });
+    }
+    return out;
+  }
+
+  function extractLeadingMarkdownQuotes(rawText) {
+    const src = String(rawText ?? '').replace(/\r\n?/g, '\n');
+    if (!src.startsWith('> ')) {
+      return { quotes: [], body: src };
+    }
+    const lines = src.split('\n');
+    const quotes = [];
+    let idx = 0;
+    while (idx < lines.length) {
+      if (!lines[idx].startsWith('> ')) {
+        return { quotes: [], body: src };
+      }
+      const blockLines = [];
+      while (idx < lines.length) {
+        const line = lines[idx];
+        const m = line.match(/^>(?: (.*))?$/);
+        if (!m) break;
+        blockLines.push(m[1] !== undefined ? m[1] : '');
+        idx += 1;
+      }
+      const blockText = truncateQuoteTextSafe(blockLines.join('\n'));
+      if (!blockText) {
+        return { quotes: [], body: src };
+      }
+      quotes.push({ label: 'Quote', text: blockText });
+
+      if (idx >= lines.length) {
+        return { quotes, body: '' };
+      }
+      if (lines[idx].trim() !== '') {
+        return { quotes: [], body: src };
+      }
+      while (idx < lines.length && lines[idx].trim() === '') {
+        idx += 1;
+      }
+      if (idx >= lines.length) {
+        return { quotes, body: '' };
+      }
+      if (!lines[idx].startsWith('> ')) {
+        return { quotes, body: lines.slice(idx).join('\n') };
+      }
+    }
+    return { quotes, body: '' };
+  }
+
+  function addExpandedUserQuoteKey(qKey) {
+    const k = String(qKey || '').trim();
+    if (!k || typeof expandedUserQuoteKeys === 'undefined') return;
+    if (expandedUserQuoteKeys.has(k)) {
+      expandedUserQuoteKeys.delete(k);
+    }
+    expandedUserQuoteKeys.add(k);
+    const maxCap = typeof EXPANDED_USER_QUOTE_MAX === 'number' ? EXPANDED_USER_QUOTE_MAX : 400;
+    while (expandedUserQuoteKeys.size > maxCap) {
+      const oldest = expandedUserQuoteKeys.values().next().value;
+      expandedUserQuoteKeys.delete(oldest);
+    }
+  }
+
+  function resolveUserMessageDisplay(item) {
+    const rawText = String(item?.text || '');
+    const structured = normalizeMessageQuotesList(item?.quotes);
+    if (structured.length > 0) {
+      return { quotes: structured, body: rawText };
+    }
+    return extractLeadingMarkdownQuotes(rawText);
+  }
+
+  function buildUserMessageBubbleHtml({ id = '', text = '', quotes = [], rawKeyId = '' } = {}) {
+    const t = typeof L === 'function' ? L() : {};
+    const resolved =
+      Array.isArray(quotes) && quotes.length > 0
+        ? { quotes: normalizeMessageQuotesList(quotes), body: String(text || '') }
+        : extractLeadingMarkdownQuotes(text);
+    const qList = resolved.quotes;
+    const bodyText = String(resolved.body ?? '');
+    const lineCount = bodyText ? bodyText.split('\n').length : 0;
+    const isLongUser = bodyText ? lineCount > 20 || bodyText.length > 1000 : false;
+    const isExpanded =
+      typeof expandedUserMsgIds !== 'undefined' && id ? expandedUserMsgIds.has(id) : false;
+    const clampCls = isLongUser && !isExpanded ? ' clamped' : '';
+    const quoteThreshold =
+      typeof QUOTE_PILL_EXPAND_CHARS === 'number' ? QUOTE_PILL_EXPAND_CHARS : 120;
+    const quoteIconHtml = typeof ICONS !== 'undefined' && ICONS.quote ? ICONS.quote : '';
+    const chevIconHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronDown ? ICONS.chevronDown : '';
+    const keyBase = String(rawKeyId || id || 'u');
+    const quotesHtml = qList.length
+      ? `<div class="msg-user-quotes" data-no-quote="1">${qList
+          .map((q, qIdx) => {
+            const qText = q.text;
+            const isExpandable = qText.length > quoteThreshold || qText.includes('\n');
+            const quoteKey = `${keyBase}:${qIdx}`;
+            const qExpanded =
+              isExpandable &&
+              typeof expandedUserQuoteKeys !== 'undefined' &&
+              expandedUserQuoteKeys.has(quoteKey);
+            const innerHtml = `<span class="msg-user-quote-ico" aria-hidden="true">${quoteIconHtml}</span><span class="msg-user-quote-text">${esc(qText)}</span>${
+              isExpandable && chevIconHtml
+                ? `<span class="msg-user-quote-chev" aria-hidden="true">${chevIconHtml}</span>`
+                : ''
+            }`;
+            if (isExpandable) {
+              const tip = t.quoteExpandTip || 'Click to expand or collapse full quote';
+              return `<button type="button" class="msg-user-quote-card is-expandable${qExpanded ? ' is-expanded' : ''}" data-quote-key="${esc(quoteKey)}" aria-expanded="${qExpanded ? 'true' : 'false'}" title="${esc(tip)}">${innerHtml}</button>`;
+            }
+            return `<div class="msg-user-quote-card">${innerHtml}</div>`;
+          })
+          .join('')}</div>`
+      : '';
+    const hasQuotesCls = qList.length ? ' has-quotes' : '';
+    const quotesOnlyCls = qList.length && !bodyText ? ' quotes-only' : '';
+    const innerContent = qList.length
+      ? `${quotesHtml}${bodyText ? `<div class="msg-user-body">${esc(bodyText)}</div>` : ''}`
+      : esc(bodyText);
+    return {
+      html: `<div class="msg-user${clampCls}${hasQuotesCls}${quotesOnlyCls}" data-uid="${esc(id)}">${innerContent}</div>`,
+      lineCount,
+      isLongUser,
+      isExpanded,
+    };
+  }
+
   function bindStreamInteractiveElements(container) {
     if (!container) return;
     if (
@@ -13834,6 +14060,20 @@
           setTimeout(() => {
             msgCopyBtn.innerHTML = ICONS.copy;
           }, 1200);
+          return;
+        }
+        const msgQuoteBtn = e.target?.closest?.('[data-quote-msg]');
+        if (msgQuoteBtn) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const msgId = msgQuoteBtn.dataset?.quoteMsg;
+          const item = (typeof lastRenderedItems !== 'undefined' ? lastRenderedItems || [] : []).find(
+            (x) => x && x.id === msgId,
+          );
+          if (!item?.text) return;
+          if (typeof addComposerQuote === 'function') {
+            addComposerQuote(item.text, { label: 'Quote', clearSelection: false, focusInput: true });
+          }
         }
       });
       return;
@@ -13882,6 +14122,21 @@
         setTimeout(() => {
           btn.innerHTML = ICONS.copy;
         }, 1200);
+      });
+    });
+
+    container.querySelectorAll('[data-quote-msg]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const msgId = btn.dataset?.quoteMsg;
+        const item = (typeof lastRenderedItems !== 'undefined' ? lastRenderedItems || [] : []).find(
+          (x) => x && x.id === msgId,
+        );
+        if (!item?.text) return;
+        if (typeof addComposerQuote === 'function') {
+          addComposerQuote(item.text, { label: 'Quote', clearSelection: false, focusInput: true });
+        }
       });
     });
   }
@@ -17100,6 +17355,9 @@
     if (typeof elSendBtn !== 'undefined' && elSendBtn && ext) {
       elSendBtn.disabled = true;
     }
+    if (ext && typeof resetSelectionQuoteState === 'function') {
+      resetSelectionQuoteState({ clearQuotes: true });
+    }
     if (typeof elExtReadonlyFooter !== 'undefined' && elExtReadonlyFooter) {
       if (ext) {
         const notice = t.extCodexFooterNotice || 'Read-only preview';
@@ -17340,6 +17598,9 @@
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
+    if (typeof resetSelectionQuoteState === 'function') {
+      resetSelectionQuoteState({ clearQuotes: true });
+    }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: false });
     }
@@ -17371,6 +17632,7 @@
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -22173,6 +22435,9 @@
       resetExternalCodexState({ closePreview: false });
     }
     closeModelMenu({ restoreHeader: false });
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
+    }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
     }
@@ -23213,6 +23478,7 @@
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadObj || openThreadObj.archived) return;
     if (typeof closeSlashMenu === 'function') closeSlashMenu();
+    if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
     }
@@ -23320,6 +23586,9 @@
         typeof closeThreadContextPopover === 'function'
       ) {
         closeThreadContextPopover({ restoreTrigger: false });
+      }
+      if (typeof resetSelectionQuoteState === 'function') {
+        resetSelectionQuoteState({ clearQuotes: true });
       }
     }
   }
@@ -23638,6 +23907,7 @@
     const pageSize = typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
 
     if (!items || !items.length) {
+      if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
       elChatStream.innerHTML = `<div class="empty">${esc(t.emptyChat)}</div>`;
       return;
     }
@@ -23715,20 +23985,38 @@
       if (it.kind === 'user') {
         const txt = it.text || '';
         const pendingFlag = Boolean(it.pending);
+        const rawQuotes = Array.isArray(it.quotes) ? it.quotes : null;
+        const quotesSig = rawQuotes && rawQuotes.length ? JSON.stringify(rawQuotes) : '';
         itemSpecs.push({
           key: `user:${rawKeyId}`,
-          sig: `${loc}|${pendingFlag ? '1' : '0'}|${txt}`,
+          sig: `${loc}|${pendingFlag ? '1' : '0'}|${quotesSig}|${txt}`,
           renderHtml: () => {
-            const lineCount = txt.split('\n').length;
-            const isLongUser = lineCount > 20 || txt.length > 1000;
-            const isExpanded = expandedUserMsgIds.has(it.id);
-            const clampCls = isLongUser && !isExpanded ? ' clamped' : '';
+            const bubble =
+              typeof buildUserMessageBubbleHtml === 'function'
+                ? buildUserMessageBubbleHtml({
+                    id: it.id,
+                    text: txt,
+                    quotes: rawQuotes || [],
+                    rawKeyId,
+                  })
+                : (() => {
+                    const lc = txt.split('\n').length;
+                    const isLong = lc > 20 || txt.length > 1000;
+                    const isExp = expandedUserMsgIds.has(it.id);
+                    const cCls = isLong && !isExp ? ' clamped' : '';
+                    return {
+                      html: `<div class="msg-user${cCls}" data-uid="${esc(it.id)}">${esc(txt)}</div>`,
+                      lineCount: lc,
+                      isLongUser: isLong,
+                      isExpanded: isExp,
+                    };
+                  })();
             return `<div class="user-wrap">
-              <div class="msg-user${clampCls}" data-uid="${esc(it.id)}">${esc(txt)}</div>
+              ${bubble.html}
               ${
-                isLongUser
-                  ? `<button type="button" class="user-toggle" data-uid="${esc(it.id)}" data-lines="${lineCount}">${esc(
-                      isExpanded ? t.userCollapse : t.userExpand(lineCount),
+                bubble.isLongUser
+                  ? `<button type="button" class="user-toggle" data-uid="${esc(it.id)}" data-lines="${bubble.lineCount}">${esc(
+                      bubble.isExpanded ? t.userCollapse : t.userExpand(bubble.lineCount),
                     )}</button>`
                   : ''
               }
@@ -23882,14 +24170,25 @@
         const showFoot = Boolean(it.showFooter);
         const turnTs = showFoot ? String(it.createdAt || '').trim() : '';
         const astText = it.text || '';
+        const canQuoteFoot = Boolean(
+          showFoot &&
+            astText.trim() &&
+            typeof canUseSelectionQuote === 'function' &&
+            canUseSelectionQuote(),
+        );
         itemSpecs.push({
           key: `ast:${rawKeyId}:f`,
-          sig: `${loc}|f|${showFoot ? '1' : '0'}|${turnTs}|${astText}`,
+          sig: `${loc}|f|${showFoot ? '1' : '0'}|${canQuoteFoot ? '1' : '0'}|${turnTs}|${astText}`,
           renderHtml: () => {
             const turnAgo = showFoot ? relTimeAgo(it.createdAt) : '';
+            const quoteBtnHtml =
+              canQuoteFoot && typeof ICONS !== 'undefined' && ICONS.quote
+                ? `<button type="button" class="msg-copy-ico msg-quote-ico" data-quote-msg="${esc(it.id)}" title="${esc(t.quoteMsgTip || 'Quote')}" aria-label="${esc(t.quoteMsgTip || 'Quote')}">${ICONS.quote}</button>`
+                : '';
             const footHtml = showFoot
               ? `<div class="msg-foot">
                 <button type="button" class="msg-copy-ico" data-copy-msg="${esc(it.id)}" title="${esc(t.copyBtn)}">${ICONS.copy}</button>
+                ${quoteBtnHtml}
                 ${
                   turnAgo
                     ? `<span class="msg-foot-time"${turnTs ? ` data-rel-ts="${esc(turnTs)}" data-rel-fmt="ago"` : ''}>${esc(turnAgo)}</span>`
@@ -23917,6 +24216,7 @@
     }
 
     if (!itemSpecs.length) {
+      if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
       elChatStream.innerHTML = `<div class="empty">${esc(t.emptyChat)}</div>`;
       return;
     }
@@ -23961,6 +24261,23 @@
       }
     };
 
+    const toggleUserQuote = (btn) => {
+      const qKey = btn?.dataset?.quoteKey;
+      if (!qKey) return;
+      const expandedNow =
+        typeof expandedUserQuoteKeys !== 'undefined' && expandedUserQuoteKeys.has(qKey);
+      if (expandedNow) {
+        if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.delete(qKey);
+        btn.classList?.remove?.('is-expanded');
+        btn.setAttribute?.('aria-expanded', 'false');
+      } else {
+        if (typeof addExpandedUserQuoteKey === 'function') addExpandedUserQuoteKey(qKey);
+        else if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.add(qKey);
+        btn.classList?.add?.('is-expanded');
+        btn.setAttribute?.('aria-expanded', 'true');
+      }
+    };
+
     const isRealStreamDom = Boolean(
       typeof elChatStream.nodeType === 'number' &&
         typeof elChatStream.addEventListener === 'function' &&
@@ -23988,6 +24305,11 @@
           const userToggleBtn = e.target?.closest?.('.user-toggle');
           if (userToggleBtn) {
             toggleUserMessage(userToggleBtn);
+            return;
+          }
+          const userQuoteBtn = e.target?.closest?.('[data-quote-key]');
+          if (userQuoteBtn) {
+            toggleUserQuote(userQuoteBtn);
           }
         });
       }
@@ -24050,6 +24372,7 @@
       }
 
       if (!allMatchExactly) {
+        if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
         const desiredKeys = new Set(itemSpecs.map((s) => s.key));
         const existingByKey = new Map();
         for (const ch of existingChildren) {
@@ -24108,6 +24431,7 @@
         flushFragBefore(null);
       }
     } else {
+      if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
       elChatStream.innerHTML = itemSpecs.map((s) => s.renderHtml()).join('');
 
       const loadEarlierBtn =
@@ -24130,6 +24454,12 @@
       elChatStream.querySelectorAll('.user-toggle').forEach((btn) => {
         btn.addEventListener('click', () => {
           toggleUserMessage(btn);
+        });
+      });
+
+      elChatStream.querySelectorAll('[data-quote-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          toggleUserQuote(btn);
         });
       });
 
@@ -24191,6 +24521,9 @@
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
+    if (typeof resetSelectionQuoteState === 'function') {
+      resetSelectionQuoteState({ clearQuotes: openThreadId !== threadId });
+    }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: false });
     }
@@ -24230,6 +24563,7 @@
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -24360,6 +24694,9 @@
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
+    if (typeof resetSelectionQuoteState === 'function') {
+      resetSelectionQuoteState({ clearQuotes: true });
+    }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: false });
     }
@@ -24390,6 +24727,7 @@
     closedLiveTraceIds.clear();
     openSubDetailIds.clear();
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+    if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -24596,10 +24934,21 @@
     const { bypassHostCmdCheck = false } = options || {};
     const draftRawValue = elChatInput.value;
     const text = draftRawValue.trim();
-    if (!text) return;
+    const savedQuotes =
+      typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
+        ? pendingComposerQuotes.map((q) => ({
+            id: q.id,
+            label: q.label || 'Quote',
+            text: String(q.text || ''),
+          }))
+        : [];
+    if (!text && savedQuotes.length === 0) return;
     const t = L();
     const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
+    const quotesCapOk =
+      typeof supportsThreadMessageQuotes === 'function' && supportsThreadMessageQuotes();
     if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: true });
+    if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
 
     const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
     const isRunningNow = Boolean(
@@ -24655,11 +25004,23 @@
     if (typeof clearActiveSlashSkill === 'function') {
       clearActiveSlashSkill();
     }
+    if (typeof clearComposerQuotes === 'function') {
+      clearComposerQuotes({ render: true, syncSend: false });
+    }
     autoResizeInput();
 
     const tempWrap = document.createElement('div');
     tempWrap.className = 'user-wrap';
-    tempWrap.innerHTML = `<div class="msg-user">${esc(text)}</div><div class="msg-pending">${esc(t.sending)}</div>`;
+    const tempBubbleHtml =
+      typeof buildUserMessageBubbleHtml === 'function'
+        ? buildUserMessageBubbleHtml({
+            id: 'temp-pending',
+            text,
+            quotes: savedQuotes,
+            rawKeyId: 'temp-pending',
+          }).html
+        : `<div class="msg-user">${esc(text)}</div>`;
+    tempWrap.innerHTML = `${tempBubbleHtml}<div class="msg-pending">${esc(t.sending)}</div>`;
     elChatStream.appendChild(tempWrap);
     elChatStream.scrollTop = elChatStream.scrollHeight;
     elLiveBar.hidden = true;
@@ -24672,8 +25033,20 @@
       }
     };
     const restoreDraftOnFailure = () => {
-      if (elChatInput && !String(elChatInput.value || '').trim()) {
+      if (elChatInput && !String(elChatInput.value || '').trim() && draftRawValue) {
         elChatInput.value = draftRawValue;
+      }
+      if (
+        savedQuotes.length > 0 &&
+        typeof pendingComposerQuotes !== 'undefined' &&
+        Array.isArray(pendingComposerQuotes) &&
+        pendingComposerQuotes.length === 0 &&
+        (typeof openThreadId === 'undefined' || !openThreadId || openThreadId === targetThreadId)
+      ) {
+        pendingComposerQuotes.push(...savedQuotes);
+        if (typeof renderComposerQuoteBar === 'function') {
+          renderComposerQuoteBar();
+        }
       }
       if (
         savedActiveSlashSkill &&
@@ -24688,10 +25061,30 @@
     };
 
     try {
+      let effectiveMessage = text;
+      if (savedQuotes.length > 0 && !quotesCapOk) {
+        effectiveMessage =
+          typeof formatComposerQuotesAsMarkdown === 'function'
+            ? formatComposerQuotesAsMarkdown(savedQuotes, text)
+            : `${savedQuotes
+                .map((q) =>
+                  String(q.text || '')
+                    .split('\n')
+                    .map((line) => (line ? `> ${line}` : '>'))
+                    .join('\n'),
+                )
+                .join('\n\n')}${text ? `\n\n${text}` : ''}`;
+      }
       const sendPayload = buildScopePayload({
         threadId: targetThreadId,
-        message: text,
+        message: effectiveMessage,
       }, { stripUnmatchedHostConv: true });
+      if (savedQuotes.length > 0 && quotesCapOk) {
+        sendPayload.quotes = savedQuotes.map((q) => ({
+          label: q.label || 'Quote',
+          text: q.text,
+        }));
+      }
       if (chosenSkillName) {
         sendPayload.skillName = chosenSkillName;
       }
@@ -24765,12 +25158,18 @@
 
   function isSendButtonStopMode() {
     const hasText = Boolean(elChatInput?.value?.trim().length);
+    const hasQuotes = Boolean(
+      typeof pendingComposerQuotes !== 'undefined' &&
+        Array.isArray(pendingComposerQuotes) &&
+        pendingComposerQuotes.length > 0,
+    );
+    const hasDraft = hasText || hasQuotes;
     const isRunning = Boolean(
       openThreadObj &&
         !openThreadObj.archived &&
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || openThreadObj.hasPendingBgTask === true),
     );
-    return isRunning && !hasText;
+    return isRunning && !hasDraft;
   }
 
   async function cancelRunningThread() {
@@ -24874,6 +25273,772 @@
       return cancelRunningThread();
     }
     return sendChatFollowUp();
+  }
+
+  // ---------- View B Selection Quote, Composer Quote Bar & Bubble Pills (#54) ----------
+  const QUOTE_EXCLUDED_SELECTOR =
+    '.empty, #btn-load-earlier, .history-load-more-wrap, button, .code-copy, .msg-foot, .user-toggle, .msg-pending, [data-no-quote]';
+
+  function getQuoteDomNode(id, fallbackVar = null) {
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const el = document.getElementById(id);
+      if (el) return el;
+    }
+    return fallbackVar || null;
+  }
+
+  function getQuoteComposerWrapEl() {
+    if (typeof elComposerWrap !== 'undefined' && elComposerWrap) return elComposerWrap;
+    if (typeof document !== 'undefined') {
+      if (typeof document.querySelector === 'function') {
+        const el = document.querySelector('.composer-wrap');
+        if (el) return el;
+      }
+      if (typeof document.getElementById === 'function') {
+        return document.getElementById('composer-wrap');
+      }
+    }
+    return null;
+  }
+
+  function isApplePlatform() {
+    if (typeof navigator === 'undefined') return false;
+    const plat = String(
+      navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '',
+    );
+    return /mac|iphone|ipad|ipod/i.test(plat);
+  }
+
+  function getSelectionQuoteShortcutLabel() {
+    return isApplePlatform() ? '⌘L' : 'Ctrl+L';
+  }
+
+  function syncSelectionQuoteLocale() {
+    const t = typeof L === 'function' ? L() : {};
+    const shortcut = getSelectionQuoteShortcutLabel();
+    const labelText = t.quoteBtnLabel || 'Quote';
+    const tipText =
+      typeof t.quoteBtnTip === 'function' ? t.quoteBtnTip(shortcut) : `${labelText} (${shortcut})`;
+    const lblEl = getQuoteDomNode('lbl-selection-quote');
+    if (lblEl) lblEl.textContent = labelText;
+    const kbdEl = getQuoteDomNode('kbd-selection-quote');
+    if (kbdEl) kbdEl.textContent = shortcut;
+    const btnEl = getQuoteDomNode('btn-selection-quote');
+    if (btnEl) {
+      btnEl.title = tipText;
+      if (typeof btnEl.setAttribute === 'function') {
+        btnEl.setAttribute('aria-label', tipText);
+      }
+    }
+    if (
+      typeof pendingComposerQuotes !== 'undefined' &&
+      Array.isArray(pendingComposerQuotes) &&
+      pendingComposerQuotes.length > 0
+    ) {
+      renderComposerQuoteBar();
+    }
+  }
+
+  function canUseSelectionQuote() {
+    const threadScreenEl = getQuoteDomNode(
+      'thread-screen',
+      typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+    );
+    if (!threadScreenEl || threadScreenEl.hidden) return false;
+    if (typeof openThreadId === 'undefined' || !openThreadId) return false;
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      return false;
+    }
+    const isInternalDossier = Boolean(
+      (typeof openThreadObj !== 'undefined' &&
+        openThreadObj?.purpose === 'task_dossier_refresh') ||
+        (typeof dossierReturnInternalThreadId !== 'undefined' &&
+          dossierReturnInternalThreadId &&
+          dossierReturnInternalThreadId === openThreadId),
+    );
+    if (isInternalDossier) return false;
+    const compWrap = getQuoteComposerWrapEl();
+    if (!compWrap || compWrap.hidden) return false;
+    const chatInputEl = getQuoteDomNode(
+      'chat-input',
+      typeof elChatInput !== 'undefined' ? elChatInput : null,
+    );
+    if (!chatInputEl || chatInputEl.disabled) return false;
+    if (typeof activeModalCtx !== 'undefined' && activeModalCtx) return false;
+    return true;
+  }
+
+  function isNodeInsideElement(node, container) {
+    if (!node || !container) return false;
+    if (typeof container.contains === 'function' && container.contains(node)) {
+      return true;
+    }
+    let cur = node.nodeType === 3 ? node.parentNode : node;
+    while (cur) {
+      if (cur === container) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+
+  function isQuoteExcludedElement(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (typeof node.matches === 'function') {
+      try {
+        if (node.matches(QUOTE_EXCLUDED_SELECTOR)) return true;
+      } catch {
+        // Fallback to manual check below
+      }
+    }
+    const tag = String(node.tagName || '').toUpperCase();
+    if (tag === 'BUTTON') return true;
+    if (node.id === 'btn-load-earlier') return true;
+    if (
+      (typeof node.getAttribute === 'function' && node.getAttribute('data-no-quote') !== null) ||
+      node.dataset?.noQuote !== undefined
+    ) {
+      return true;
+    }
+    const clsHas = (cls) =>
+      Boolean(
+        node.classList?.contains?.(cls) ||
+          (typeof node.className === 'string' &&
+            node.className.split(/\s+/).filter(Boolean).includes(cls)),
+      );
+    return Boolean(
+      clsHas('empty') ||
+        clsHas('history-load-more-wrap') ||
+        clsHas('code-copy') ||
+        clsHas('msg-foot') ||
+        clsHas('user-toggle') ||
+        clsHas('msg-pending'),
+    );
+  }
+
+  function findClosestQuoteExcludedElement(node, stopAt = null) {
+    let cur = node && node.nodeType === 3 ? node.parentNode : node;
+    while (cur && cur !== stopAt) {
+      if (isQuoteExcludedElement(cur)) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+
+  function collectPreRawText(preNode) {
+    if (!preNode) return '';
+    if (preNode.nodeType === 3) {
+      return String(preNode.nodeValue ?? preNode.textContent ?? '');
+    }
+    if (preNode.nodeType !== 1 && preNode.nodeType !== 11) return '';
+    if (preNode.nodeType === 1 && isQuoteExcludedElement(preNode)) return '';
+    if (String(preNode.tagName || '').toUpperCase() === 'BR') return '\n';
+    const children = preNode.childNodes
+      ? [...preNode.childNodes]
+      : preNode.children
+        ? [...preNode.children]
+        : [];
+    if (!children.length) return String(preNode.textContent ?? '');
+    return children.map(collectPreRawText).join('');
+  }
+
+  function extractTextFromQuoteFragment(root) {
+    if (!root) return '';
+    if (root.nodeType === 3) {
+      return String(root.nodeValue ?? root.textContent ?? '');
+    }
+    if (root.nodeType !== 1 && root.nodeType !== 11) return '';
+    if (root.nodeType === 1 && isQuoteExcludedElement(root)) return '';
+
+    const tag = root.nodeType === 1 ? String(root.tagName || '').toUpperCase() : '';
+    if (tag === 'BR') return '\n';
+    if (tag === 'HR') return '\n---\n';
+    if (tag === 'PRE') return collectPreRawText(root);
+
+    const children = root.childNodes
+      ? [...root.childNodes]
+      : root.children
+        ? [...root.children]
+        : [];
+    if (!children.length) {
+      return root.nodeType === 1 ? String(root.textContent ?? '') : '';
+    }
+
+    if (tag === 'TR') {
+      const cells = [];
+      for (const ch of children) {
+        if (ch.nodeType === 1 && isQuoteExcludedElement(ch)) continue;
+        const cellTxt = extractTextFromQuoteFragment(ch).trim();
+        if (cellTxt) cells.push(cellTxt);
+      }
+      return cells.join('\t');
+    }
+
+    const PARA_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
+    const LINE_BLOCK_TAGS = new Set([
+      'PRE',
+      'LI',
+      'TR',
+      'DIV',
+      'SECTION',
+      'ARTICLE',
+      'SUMMARY',
+      'DETAILS',
+      'UL',
+      'OL',
+      'TABLE',
+      'THEAD',
+      'TBODY',
+    ]);
+
+    let out = '';
+    for (const ch of children) {
+      if (ch.nodeType === 3) {
+        out += String(ch.nodeValue ?? ch.textContent ?? '');
+        continue;
+      }
+      if (ch.nodeType !== 1 && ch.nodeType !== 11) continue;
+      if (ch.nodeType === 1 && isQuoteExcludedElement(ch)) continue;
+
+      const chTag = ch.nodeType === 1 ? String(ch.tagName || '').toUpperCase() : '';
+      const inner = extractTextFromQuoteFragment(ch);
+      if (!inner) continue;
+
+      if (PARA_TAGS.has(chTag)) {
+        if (out && !out.endsWith('\n\n')) {
+          out += out.endsWith('\n') ? '\n' : '\n\n';
+        }
+        out += inner;
+        if (!inner.endsWith('\n\n')) {
+          out += inner.endsWith('\n') ? '\n' : '\n\n';
+        }
+      } else if (LINE_BLOCK_TAGS.has(chTag)) {
+        if (out && !out.endsWith('\n')) {
+          out += '\n';
+        }
+        out += inner;
+        if (!inner.endsWith('\n')) {
+          out += '\n';
+        }
+      } else {
+        out += inner;
+      }
+    }
+    return out;
+  }
+
+  function readValidChatStreamQuoteSelection() {
+    if (!canUseSelectionQuote()) return null;
+    const sel =
+      typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? window.getSelection()
+        : null;
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = typeof sel.getRangeAt === 'function' ? sel.getRangeAt(0) : null;
+    if (!range || range.collapsed) return null;
+
+    const streamEl = getQuoteDomNode(
+      'chat-stream',
+      typeof elChatStream !== 'undefined' ? elChatStream : null,
+    );
+    if (!streamEl) return null;
+
+    if (
+      !isNodeInsideElement(range.startContainer, streamEl) ||
+      !isNodeInsideElement(range.endContainer, streamEl)
+    ) {
+      return null;
+    }
+    if (
+      range.commonAncestorContainer &&
+      !isNodeInsideElement(range.commonAncestorContainer, streamEl)
+    ) {
+      return null;
+    }
+
+    const startExcluded = findClosestQuoteExcludedElement(range.startContainer, streamEl);
+    const endExcluded = findClosestQuoteExcludedElement(range.endContainer, streamEl);
+    const commonExcluded = range.commonAncestorContainer
+      ? findClosestQuoteExcludedElement(range.commonAncestorContainer, streamEl)
+      : null;
+    if (commonExcluded || (startExcluded && endExcluded && startExcluded === endExcluded)) {
+      return null;
+    }
+
+    let rawText = '';
+    if (typeof range.cloneContents === 'function') {
+      const frag = range.cloneContents();
+      rawText = extractTextFromQuoteFragment(frag);
+    } else if (typeof sel.toString === 'function') {
+      if (startExcluded || endExcluded) return null;
+      rawText = sel.toString();
+    }
+
+    const text = truncateQuoteTextSafe(rawText);
+    if (!text) return null;
+    return { range, text };
+  }
+
+  function getQuoteSelectionAnchorRect(range) {
+    if (!range) return null;
+    const rects =
+      typeof range.getClientRects === 'function' ? [...(range.getClientRects() || [])] : [];
+    const nonEmptyRects = rects.filter(
+      (r) => r && (Number(r.width) > 0 || Number(r.height) > 0),
+    );
+    const bounding =
+      typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : null;
+    if (nonEmptyRects.length > 0) {
+      const first = nonEmptyRects[0];
+      const last = nonEmptyRects[nonEmptyRects.length - 1];
+      if (bounding && (Number(bounding.width) > 0 || Number(bounding.height) > 0)) {
+        return {
+          top: Number.isFinite(bounding.top) ? bounding.top : first.top,
+          bottom: Number.isFinite(bounding.bottom) ? bounding.bottom : last.bottom,
+          left: Number.isFinite(first.left) ? first.left : bounding.left,
+          right: Number.isFinite(first.right) ? first.right : bounding.right,
+          width: Number(first.width) || Number(bounding.width) || 0,
+          height: Number(bounding.height) || Number(first.height) || 0,
+          firstRect: first,
+          lastRect: last,
+        };
+      }
+      return {
+        top: first.top,
+        bottom: last.bottom,
+        left: first.left,
+        right: first.right,
+        width: Number(first.width) || 0,
+        height: Math.max(0, Number(last.bottom) - Number(first.top)),
+        firstRect: first,
+        lastRect: last,
+      };
+    }
+    if (bounding && (Number(bounding.width) > 0 || Number(bounding.height) > 0)) {
+      return bounding;
+    }
+    return null;
+  }
+
+  function positionSelectionQuotePopover(range) {
+    const pop = getQuoteDomNode('pt-quote-popover');
+    const streamEl = getQuoteDomNode(
+      'chat-stream',
+      typeof elChatStream !== 'undefined' ? elChatStream : null,
+    );
+    if (!pop || !range) return false;
+    const anchorRect = getQuoteSelectionAnchorRect(range);
+    if (!anchorRect) return false;
+
+    const popRect =
+      typeof pop.getBoundingClientRect === 'function' ? pop.getBoundingClientRect() : null;
+    const popW = Number(popRect?.width) > 0 ? Number(popRect.width) : 136;
+    const popH = Number(popRect?.height) > 0 ? Number(popRect.height) : 32;
+    const vw = (typeof window !== 'undefined' && Number(window.innerWidth)) || 480;
+    const vh = (typeof window !== 'undefined' && Number(window.innerHeight)) || 720;
+
+    const streamRect =
+      streamEl && typeof streamEl.getBoundingClientRect === 'function'
+        ? streamEl.getBoundingClientRect()
+        : null;
+    const topFloor =
+      streamRect && Number.isFinite(streamRect.top) ? Math.max(8, Number(streamRect.top)) : 8;
+    const gap = 8;
+
+    const aboveTop = anchorRect.top - popH - gap;
+    const useBelow = aboveTop < topFloor;
+    const rawTop = useBelow ? anchorRect.bottom + gap : aboveTop;
+    const horizontalRef = useBelow
+      ? anchorRect.lastRect || anchorRect
+      : anchorRect.firstRect || anchorRect;
+    const centerX = (Number(horizontalRef.left) + Number(horizontalRef.right)) / 2;
+
+    const clampedLeft = Math.max(8, Math.min(Math.max(8, vw - popW - 8), Math.round(centerX - popW / 2)));
+    const clampedTop = Math.max(8, Math.min(Math.max(8, vh - popH - 8), Math.round(rawTop)));
+    if (pop.style) {
+      pop.style.left = `${clampedLeft}px`;
+      pop.style.top = `${clampedTop}px`;
+    }
+    return true;
+  }
+
+  function cancelPendingSelectionQuoteSync() {
+    if (selectionQuoteSyncRaf !== null) {
+      if (typeof cancelAnimationFrame === 'function') {
+        try {
+          cancelAnimationFrame(selectionQuoteSyncRaf);
+        } catch {
+          clearTimeout(selectionQuoteSyncRaf);
+        }
+      } else {
+        clearTimeout(selectionQuoteSyncRaf);
+      }
+      selectionQuoteSyncRaf = null;
+    }
+  }
+
+  function hideSelectionQuotePopover() {
+    cancelPendingSelectionQuoteSync();
+    selectionQuotePopoverOpen = false;
+    const pop = getQuoteDomNode('pt-quote-popover');
+    if (pop) {
+      pop.hidden = true;
+      if (pop.style) {
+        pop.style.visibility = '';
+      }
+    }
+  }
+
+  function showSelectionQuotePopover(range) {
+    const pop = getQuoteDomNode('pt-quote-popover');
+    if (!pop || !range || !canUseSelectionQuote()) {
+      hideSelectionQuotePopover();
+      return false;
+    }
+    syncSelectionQuoteLocale();
+    if (pop.style) pop.style.visibility = 'hidden';
+    pop.hidden = false;
+    const positioned = positionSelectionQuotePopover(range);
+    if (!positioned) {
+      hideSelectionQuotePopover();
+      return false;
+    }
+    if (pop.style) pop.style.visibility = '';
+    selectionQuotePopoverOpen = true;
+    return true;
+  }
+
+  function syncSelectionQuotePopoverNow() {
+    selectionQuoteSyncRaf = null;
+    const picked = readValidChatStreamQuoteSelection();
+    if (!picked) {
+      hideSelectionQuotePopover();
+      return false;
+    }
+    return showSelectionQuotePopover(picked.range);
+  }
+
+  function scheduleSyncSelectionQuotePopover() {
+    cancelPendingSelectionQuoteSync();
+    if (typeof requestAnimationFrame === 'function') {
+      selectionQuoteSyncRaf = requestAnimationFrame(() => {
+        syncSelectionQuotePopoverNow();
+      });
+    } else {
+      selectionQuoteSyncRaf = setTimeout(() => {
+        syncSelectionQuotePopoverNow();
+      }, 0);
+    }
+  }
+
+  function formatComposerQuotesAsMarkdown(quotes, message = '') {
+    const list = Array.isArray(quotes) ? quotes : [];
+    const blocks = [];
+    for (const q of list) {
+      const clean = truncateQuoteTextSafe(q?.text ?? q ?? '');
+      if (!clean) continue;
+      const quotedLines = clean
+        .split('\n')
+        .map((line) => (line ? `> ${line}` : '>'))
+        .join('\n');
+      blocks.push(quotedLines);
+    }
+    const msg = String(message || '').trim();
+    if (!blocks.length) return msg;
+    const prefix = blocks.join('\n\n');
+    return msg ? `${prefix}\n\n${msg}` : prefix;
+  }
+
+  function formatQuoteCharBadge(len, t) {
+    const n = Number(len) || 0;
+    if (n <= 160) return '';
+    if (n >= 1000) {
+      return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    }
+    return typeof t?.quoteCharsBadge === 'function' ? t.quoteCharsBadge(n) : `${n}`;
+  }
+
+  function renderComposerQuoteBar() {
+    const bar = getQuoteDomNode('composer-quote-bar');
+    if (!bar) return;
+    const list =
+      typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
+        ? pendingComposerQuotes
+        : [];
+    if (!list.length || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+    const t = typeof L === 'function' ? L() : {};
+    const quoteIconHtml = typeof ICONS !== 'undefined' && ICONS.quote ? ICONS.quote : '';
+    const closeIconHtml = typeof ICONS !== 'undefined' && ICONS.close ? ICONS.close : '×';
+    const removeTip = t.quoteRemoveTip || 'Remove quote';
+
+    bar.innerHTML = list
+      .map((q, idx) => {
+        const cleanText = String(q?.text || '');
+        const singleLinePreview = cleanText.replace(/\s*\n+\s*/g, ' ').trim();
+        const tooltipText =
+          cleanText.length > 420 ? `${cleanText.slice(0, 420)}…` : cleanText;
+        const charBadge = formatQuoteCharBadge(cleanText.length, t);
+        const charHtml = charBadge
+          ? `<span class="composer-quote-chars">${esc(charBadge)}</span>`
+          : '';
+        return `<div class="composer-quote-item" data-quote-id="${esc(q?.id || idx)}"><span class="composer-quote-ico" aria-hidden="true">${quoteIconHtml}</span><span class="composer-quote-preview" title="${esc(tooltipText)}">${esc(singleLinePreview)}</span>${charHtml}<button type="button" class="composer-quote-remove" data-remove-quote-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
+      })
+      .join('');
+    bar.hidden = false;
+  }
+
+  function clearComposerQuotes({ render = true, syncSend = true } = {}) {
+    if (typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)) {
+      pendingComposerQuotes.length = 0;
+    }
+    if (render) {
+      renderComposerQuoteBar();
+    }
+    if (syncSend && typeof syncSendButtonState === 'function') {
+      syncSendButtonState();
+    }
+  }
+
+  function removeComposerQuoteAt(idx) {
+    if (
+      typeof pendingComposerQuotes === 'undefined' ||
+      !Array.isArray(pendingComposerQuotes) ||
+      !Number.isInteger(idx) ||
+      idx < 0 ||
+      idx >= pendingComposerQuotes.length
+    ) {
+      return false;
+    }
+    pendingComposerQuotes.splice(idx, 1);
+    renderComposerQuoteBar();
+    if (typeof syncSendButtonState === 'function') {
+      syncSendButtonState();
+    }
+    return true;
+  }
+
+  function addComposerQuote(
+    rawText,
+    { label = 'Quote', clearSelection = false, focusInput = true } = {},
+  ) {
+    if (!canUseSelectionQuote()) return false;
+    const text = truncateQuoteTextSafe(rawText);
+    if (!text) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const maxCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 5;
+    const maxTotalChars =
+      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 16000;
+
+    const finalizeUi = () => {
+      if (clearSelection && typeof window !== 'undefined' && typeof window.getSelection === 'function') {
+        try {
+          window.getSelection()?.removeAllRanges?.();
+        } catch {
+          // Ignore selection clear errors
+        }
+      }
+      hideSelectionQuotePopover();
+      if (focusInput) {
+        getQuoteDomNode(
+          'chat-input',
+          typeof elChatInput !== 'undefined' ? elChatInput : null,
+        )?.focus?.();
+      }
+    };
+
+    if (pendingComposerQuotes.some((q) => q && q.text === text)) {
+      finalizeUi();
+      return true;
+    }
+    if (pendingComposerQuotes.length >= maxCount) {
+      if (typeof flashToast === 'function') {
+        flashToast(
+          typeof t.quoteLimitCountToast === 'function'
+            ? t.quoteLimitCountToast(maxCount)
+            : `Up to ${maxCount} quotes`,
+          'warn',
+          3200,
+        );
+      }
+      return false;
+    }
+    const existingTotal = pendingComposerQuotes.reduce(
+      (sum, q) => sum + String(q?.text || '').length,
+      0,
+    );
+    if (existingTotal + text.length > maxTotalChars) {
+      if (typeof flashToast === 'function') {
+        flashToast(
+          typeof t.quoteLimitCharsToast === 'function'
+            ? t.quoteLimitCharsToast(maxTotalChars)
+            : `Total quoted text exceeds ${maxTotalChars} characters`,
+          'warn',
+          3200,
+        );
+      }
+      return false;
+    }
+
+    pendingComposerQuotes.push({
+      id: `q-${++quoteSeqCounter}`,
+      label: String(label || 'Quote').trim() || 'Quote',
+      text,
+    });
+    renderComposerQuoteBar();
+    if (typeof syncSendButtonState === 'function') {
+      syncSendButtonState();
+    }
+    finalizeUi();
+    return true;
+  }
+
+  function quoteCurrentChatSelection() {
+    const picked = readValidChatStreamQuoteSelection();
+    if (!picked || !picked.text) {
+      hideSelectionQuotePopover();
+      return false;
+    }
+    return addComposerQuote(picked.text, {
+      label: 'Quote',
+      clearSelection: true,
+      focusInput: true,
+    });
+  }
+
+  function resetSelectionQuoteState({ clearQuotes = false } = {}) {
+    hideSelectionQuotePopover();
+    if (clearQuotes) {
+      clearComposerQuotes({ render: true, syncSend: true });
+    }
+  }
+
+  function bindSelectionQuoteEvents() {
+    if (selectionQuoteEventsBound) return;
+    selectionQuoteEventsBound = true;
+    syncSelectionQuoteLocale();
+
+    const quoteBtn = getQuoteDomNode('btn-selection-quote');
+    if (quoteBtn && typeof quoteBtn.addEventListener === 'function') {
+      quoteBtn.addEventListener('mousedown', (e) => {
+        if (e.button === undefined || e.button === 0) {
+          e.preventDefault?.();
+        }
+      });
+      quoteBtn.addEventListener('click', (e) => {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        quoteCurrentChatSelection();
+      });
+    }
+
+    const quoteBar = getQuoteDomNode('composer-quote-bar');
+    if (quoteBar && typeof quoteBar.addEventListener === 'function') {
+      quoteBar.addEventListener('click', (e) => {
+        const rmBtn = e.target?.closest?.('[data-remove-quote-idx]');
+        if (!rmBtn) return;
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        const idx = Number(rmBtn.dataset?.removeQuoteIdx);
+        if (removeComposerQuoteAt(idx)) {
+          getQuoteDomNode(
+            'chat-input',
+            typeof elChatInput !== 'undefined' ? elChatInput : null,
+          )?.focus?.();
+        }
+      });
+    }
+
+    const streamEl = getQuoteDomNode(
+      'chat-stream',
+      typeof elChatStream !== 'undefined' ? elChatStream : null,
+    );
+    if (streamEl && typeof streamEl.addEventListener === 'function') {
+      streamEl.addEventListener('mouseup', () => {
+        scheduleSyncSelectionQuotePopover();
+      });
+      streamEl.addEventListener('keyup', (e) => {
+        if (
+          (typeof isImeComposing !== 'undefined' && isImeComposing) ||
+          e?.isComposing ||
+          e?.keyCode === 229
+        ) {
+          return;
+        }
+        scheduleSyncSelectionQuotePopover();
+      });
+      streamEl.addEventListener(
+        'scroll',
+        () => {
+          hideSelectionQuotePopover();
+        },
+        { passive: true },
+      );
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('mousedown', (e) => {
+        if (!selectionQuotePopoverOpen) return;
+        if (e.target?.closest?.('#pt-quote-popover')) return;
+        hideSelectionQuotePopover();
+      });
+      document.addEventListener('selectionchange', () => {
+        if (!selectionQuotePopoverOpen) return;
+        const sel =
+          typeof window !== 'undefined' && typeof window.getSelection === 'function'
+            ? window.getSelection()
+            : null;
+        if (!sel || sel.isCollapsed || !sel.rangeCount) {
+          hideSelectionQuotePopover();
+          return;
+        }
+        const range = typeof sel.getRangeAt === 'function' ? sel.getRangeAt(0) : null;
+        if (!range || range.collapsed) {
+          hideSelectionQuotePopover();
+        }
+      });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', () => {
+        hideSelectionQuotePopover();
+      });
+      window.addEventListener(
+        'keydown',
+        (e) => {
+          if (
+            (typeof isImeComposing !== 'undefined' && isImeComposing) ||
+            e.isComposing ||
+            e.keyCode === 229
+          ) {
+            return;
+          }
+          const key = String(e.key || '').toLowerCase();
+          const code = String(e.code || '');
+          if (
+            !(e.ctrlKey || e.metaKey) ||
+            e.altKey ||
+            e.shiftKey ||
+            (key !== 'l' && code !== 'KeyL')
+          ) {
+            return;
+          }
+          if (!canUseSelectionQuote()) return;
+          const picked = readValidChatStreamQuoteSelection();
+          if (!picked || !picked.text) return;
+          e.preventDefault();
+          e.stopPropagation();
+          addComposerQuote(picked.text, {
+            label: 'Quote',
+            clearSelection: true,
+            focusInput: true,
+          });
+        },
+        { capture: true },
+      );
+    }
   }
 
   // ---------- Inline Preview Slash Command & Skill Autocomplete ----------
@@ -25328,6 +26493,9 @@
       syncChatInputAria(false);
       return;
     }
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
+    }
     const t = L();
     const isCodexCtx = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
     const codexSkipNames = new Set([
@@ -25612,6 +26780,9 @@
       return;
     }
     if (modelMenuOpen) closeModelMenu({ restoreHeader: false });
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
+    }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
     }
@@ -26775,6 +27946,9 @@
     }
     if (typeof closeSlashMenu === 'function' && typeof slashMenuOpen !== 'undefined' && slashMenuOpen) {
       closeSlashMenu({ restoreHeader: false });
+    }
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
     }
     const changedTarget = ctxPopoverTargetKey && ctxPopoverTargetKey !== target.targetKey;
     if (changedTarget) {
@@ -28023,6 +29197,9 @@
 
   // ---------- UI Event Bindings ----------
   function switchBoardTab(nextTab) {
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
+    }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
     }
@@ -28166,6 +29343,9 @@
   }
   if (typeof bindThreadContextPopoverEvents === 'function') {
     bindThreadContextPopoverEvents();
+  }
+  if (typeof bindSelectionQuoteEvents === 'function') {
+    bindSelectionQuoteEvents();
   }
 
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
@@ -28790,6 +29970,16 @@
   document.addEventListener('keydown', (e) => {
     if (isImeComposing || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
+      if (
+        typeof selectionQuotePopoverOpen !== 'undefined' &&
+        selectionQuotePopoverOpen &&
+        typeof hideSelectionQuotePopover === 'function'
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        hideSelectionQuotePopover();
+        return;
+      }
       if (typeof ctxPopoverOpen !== 'undefined' && ctxPopoverOpen) {
         e.preventDefault();
         e.stopPropagation();
@@ -29895,6 +31085,9 @@
   });
 
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden && typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
+    }
     if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (!document.hidden) {
@@ -29924,6 +31117,7 @@
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('blur', () => {
       isWindowBlurred = true;
+      if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
       if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
       if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     });
