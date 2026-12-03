@@ -5460,6 +5460,7 @@
   let codexToastTimer = null;
   let dossierAutoSaving = false;
   let dossierAutoSaveSeq = 0;
+  let dossierAutoLatestAppliedSeq = 0;
   let dossierAutoDirtyByUser = false;
   let dossierAutoDraftMode = '';
   let dossierAutoDraftCooldownMin = '';
@@ -45602,20 +45603,23 @@
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const reqSettingsScope = typeof settingsScope !== 'undefined' ? settingsScope : 'global';
     const reqScopeKey = scopeKey;
-    const isStaleDossierAutoSave = () => {
-      if (reqSeq !== dossierAutoSaveSeq) return true;
-      if ((typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch) return true;
-      if ((typeof settingsScope !== 'undefined' ? settingsScope : 'global') !== reqSettingsScope) {
-        return true;
-      }
+    const isSameWorkspaceForDossierAutoSave = () => {
+      if ((typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch) return false;
       const curLoadedKey = String(
         loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || '',
       );
       const curActiveKey =
         typeof activeScopeKey !== 'undefined' ? String(activeScopeKey || '') : '';
       const curEffectiveKey = curActiveKey || curLoadedKey;
-      if (reqScopeKey && curEffectiveKey && curEffectiveKey !== reqScopeKey) return true;
-      return false;
+      if (reqScopeKey && curEffectiveKey && curEffectiveKey !== reqScopeKey) return false;
+      return true;
+    };
+    const isStaleDossierAutoSave = () => {
+      if (reqSeq !== dossierAutoSaveSeq) return true;
+      if ((typeof settingsScope !== 'undefined' ? settingsScope : 'global') !== reqSettingsScope) {
+        return true;
+      }
+      return !isSameWorkspaceForDossierAutoSave();
     };
 
     dossierAutoSaving = true;
@@ -45649,8 +45653,9 @@
         payload,
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
-      if (isStaleDossierAutoSave()) return;
+      if (!isSameWorkspaceForDossierAutoSave()) return;
       if (!res?.ok || (!res?.settings?.dossierAutoRefresh && !res?.effective?.dossierAutoRefresh)) {
+        if (isStaleDossierAutoSave()) return;
         const msg =
           res?.error || (res?.ok ? t.dossierAutoUnsupportedErr : t.dossierAutoSaveErr);
         const curDom = getDossierAutoSettingsDom();
@@ -45665,21 +45670,42 @@
         activeScope === 'global' && prevScopeKey
           ? prevScopeKey
           : res.scopeKey || res.effective?.scopeKey || scopeKey;
-      loadedSettingsData = {
-        settings: res.settings,
-        effective: res.effective,
-        scopeKey: nextScopeKey,
-        coordinatorModelDisplayName:
-          res.coordinatorModelDisplayName ||
-          res.effective?.coordinatorModelDisplayName ||
-          loadedSettingsData?.coordinatorModelDisplayName ||
-          '',
-        coordinatorModel:
-          res.coordinatorModel ||
-          res.effective?.coordinatorModel ||
-          loadedSettingsData?.coordinatorModel ||
-          '',
-      };
+      const isNewerResponse = reqSeq > dossierAutoLatestAppliedSeq;
+      if (isNewerResponse) {
+        dossierAutoLatestAppliedSeq = reqSeq;
+        loadedSettingsData = {
+          settings: res.settings,
+          effective: res.effective,
+          scopeKey: nextScopeKey,
+          coordinatorModelDisplayName:
+            res.coordinatorModelDisplayName ||
+            res.effective?.coordinatorModelDisplayName ||
+            loadedSettingsData?.coordinatorModelDisplayName ||
+            '',
+          coordinatorModel:
+            res.coordinatorModel ||
+            res.effective?.coordinatorModel ||
+            loadedSettingsData?.coordinatorModel ||
+            '',
+        };
+      }
+      if (isStaleDossierAutoSave()) {
+        if (!isNewerResponse && settingsScreenOpen && typeof loadSettingsData === 'function') {
+          settingsNeedsRefresh = true;
+          loadSettingsData({
+            syncInputs: !settingsDirtyByUser && !isSettingsDraftDirty() && !dossierAutoDirtyByUser,
+            forceRefresh: true,
+          });
+        } else if (
+          settingsScreenOpen &&
+          !dossierAutoDirtyByUser &&
+          !isDossierAutoInputFocused() &&
+          typeof renderDossierAutoRefreshSettingsCard === 'function'
+        ) {
+          renderDossierAutoRefreshSettingsCard(true);
+        }
+        return;
+      }
       dossierAutoDirtyByUser = false;
       dossierAutoDraftMode = '';
       dossierAutoDraftCooldownMin = '';

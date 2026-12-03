@@ -1746,6 +1746,41 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     assert.equal(saveBtn.disabled, false);
     assert.equal(toastEl.textContent, '', 'Stale project save must not flash toast over Global tab');
 
+    // Switching BACK to Project after in-flight save settled MUST reflect saved milestone / 9 min (never stale cache!)
+    doc.getElementById('btn-scope-project').click();
+    assert.equal(api.getState().settingsScope, 'project');
+    assert.equal(api.getState().dossierAutoDirtyByUser, false);
+    assert.equal(modeEl.value, 'milestone', 'Re-visiting Project tab after background save must display saved mode');
+    assert.equal(cooldownEl.value, '9', 'Re-visiting Project tab after background save must display saved cooldown');
+
+    // Switching Project -> Global -> BACK to Project BEFORE in-flight save settles must also refresh cleanly once resolved
+    let resolveDeferredSaveProj2 = null;
+    deferredSettingsSave = {
+      promise: new Promise((resolve) => {
+        resolveDeferredSaveProj2 = resolve;
+      }),
+    };
+    modeEl.value = 'complete_only';
+    modeEl.dispatchEvent({ type: 'change', bubbles: true });
+    cooldownEl.value = '12';
+    cooldownEl.dispatchEvent({ type: 'input', bubbles: true });
+    saveBtn.click();
+    await flushMicrotasks(4);
+    assert.equal(api.getState().dossierAutoSaving, true);
+
+    doc.getElementById('btn-scope-global').click();
+    doc.getElementById('btn-scope-project').click();
+    assert.equal(api.getState().settingsScope, 'project');
+    assert.equal(api.getState().dossierAutoSaving, false);
+    assert.equal(api.getState().dossierAutoDirtyByUser, false);
+
+    resolveDeferredSaveProj2();
+    await flushMicrotasks(8);
+    assert.equal(modeEl.value, 'complete_only');
+    assert.equal(cooldownEl.value, '12');
+    assert.equal(api.getState().dossierAutoSaving, false);
+    assert.equal(saveBtn.disabled, false);
+
     assert.equal(fetchCalls.some((c) => c.url.includes('_get')), false);
     assert.equal(env.nativeDialogs.length, 0);
   } finally {

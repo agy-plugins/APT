@@ -8,15 +8,19 @@ import {
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
+  claimInFlightLockInDb,
   closeStoreDb,
+  DB_FILENAME,
   getDbPerfStats,
   openStoreDb,
+  queryActiveInFlightLockInDb,
   queryTasksByKeys,
   queryTasksByScope,
   queryThreadById,
@@ -1415,6 +1419,113 @@ test('Layer 2 slow-probe TTL lock-loss aborts stale caller before duplicate auto
     'Stale caller must NEVER start a concurrent dossier refresh for Task B after losing project lock',
   );
   assert.equal(finalTasks[taskCKey].lastDossierRefresh.status, 'running');
+});
+
+test('Atomic single-TX lock claim aborts when second SQLite connection claims sibling task_dossier_refresh mid-flight', async (t) => {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+  const { tempRoot, appDataDir, stateDir } = createTempEnv(t, 'pt-auto-l2-cross-proc-');
+  const repoDir = join(tempRoot, 'repo-cross-proc');
+  initGitRepo(repoDir);
+
+  let armSiblingConnCid = '';
+  let armSiblingConn = false;
+  let siblingTaskKeyForConn = '';
+
+  const ls = await startMockLs(t, {
+    onGetConversation: async ({ cid }) => {
+      if (armSiblingConn && cid === armSiblingConnCid) {
+        armSiblingConn = false;
+        const db2 = new DatabaseSync(join(stateDir, DB_FILENAME));
+        try {
+          db2.exec('PRAGMA busy_timeout = 3000;');
+          const res2 = claimInFlightLockInDb(db2, {
+            lockKind: 'task_dossier_refresh',
+            lockKey: siblingTaskKeyForConn,
+            ownerPid: process.pid + 101,
+            claimToken: 'external-manual-refresh-lock',
+            state: 'active',
+            meta: { localId: 'thr-manual-ext' },
+            nowMs: Date.now(),
+            ttlMs: 60_000,
+          });
+          assert.equal(res2.claimed, true);
+        } finally {
+          db2.close();
+        }
+      }
+    },
+  });
+
+  const sentLogPath = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-cross-proc-csrf';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, sentLogPath);
+
+  const coordId = 'conv-coord-xproc-01';
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '跨连接原子锁测试' });
+  const scopeKey = normalizeKey(repoDir);
+  const db = openStoreDb();
+
+  const taskARes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task A' });
+  const taskBRes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task B' });
+  const taskCRes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task C' });
+  siblingTaskKeyForConn = taskARes.task.taskKey;
+
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-001' });
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-002' });
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-003' });
+
+  const workerC = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Worker C',
+    taskPrompt: 'Run C',
+    createWorktree: true,
+    taskId: 'tsk-003',
+  });
+  writeTranscriptLogs(appDataDir, workerC.conversationId, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-03T05:00:00Z', content: 'go C' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-03T05:00:05Z', content: 'Worker C finished module C.', tool_calls: [] },
+  ]);
+  await syncCompletionToCoordinator({ threadId: workerC.threadId, force: false });
+
+  const taskCAfter = queryTasksByKeys(db, [taskCRes.task.taskKey])[taskCRes.task.taskKey];
+  assert.equal(taskCAfter.lastDossierRefresh.status, 'running');
+  const sideCidC = taskCAfter.lastDossierRefresh.conversationId;
+
+  await manageTasks({ action: 'complete', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-001' });
+  await manageTasks({ action: 'complete', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-002' });
+
+  const mdC = `# [tsk-003] Task C\n\n## Background & Goals\nDone C.\n\n## Roadmap & Todos\n- [x] C complete\n`;
+  writeTranscriptLogs(appDataDir, sideCidC, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-03T05:01:00Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-03T05:01:05Z', content: `${DOSSIER_BEGIN_MARKER}\n${mdC}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[sideCidC].state.runState = 'RUN_STATE_IDLE';
+
+  const callsBeforeB = ls.createCalls.length;
+  armSiblingConnCid = sideCidC;
+  armSiblingConn = true;
+
+  const blockedRes = await maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey: taskBRes.task.taskKey,
+    reason: 'task_completed',
+    projectLockTtlMs: 5000,
+  });
+
+  assert.equal(blockedRes.scheduled, false);
+  assert.equal(blockedRes.reason, 'project_concurrency_busy');
+  assert.equal(blockedRes.blockingTaskKey, taskARes.task.taskKey);
+  assert.equal(ls.createCalls.length, callsBeforeB, 'Atomic TX sibling check must prevent dispatch for Task B');
+  assert.equal(
+    queryActiveInFlightLockInDb(db, {
+      lockKind: 'task_dossier_refresh',
+      lockKey: taskBRes.task.taskKey,
+    }),
+    null,
+    'Atomic TX abort must never persist task_dossier_refresh lock for Task B',
+  );
 });
 
 test('Static hygiene: zero U+00B7, strict LF across touched .mjs files, and zero full-table task scans', () => {
