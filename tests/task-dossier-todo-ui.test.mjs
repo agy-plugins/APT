@@ -916,14 +916,16 @@ async function bootDossierTodoSandbox({
   };
 }
 
-function makeTodoRecord(idx, text, checked = false, lineIndex = idx + 4) {
-  const hashBase = `${idx}:${checked ? 'x' : ' '}:${text}`;
+function makeTodoRecord(idx, text, checked = false, lineIndex = idx + 4, lineHashOverride = '') {
+  const hashBase = `${checked ? 'x' : ' '}:${text}`;
   let h = 2166136261;
   for (let i = 0; i < hashBase.length; i += 1) {
     h ^= hashBase.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  const lineHash = `${(h >>> 0).toString(16).padStart(8, '0')}abcd1234`.slice(0, 16);
+  const lineHash =
+    String(lineHashOverride || '').trim() ||
+    `${(h >>> 0).toString(16).padStart(8, '0')}abcd1234`.slice(0, 16);
   return {
     todoIndex: idx,
     lineIndex,
@@ -2030,6 +2032,40 @@ test('Single & multi-select [BOARD_TODO_ADVANCE]: inline tray, bulk bar, stale s
     assert.equal(pane.querySelector('.pt-dossier-todo-bulkbar'), null);
     assert.equal(api.getState().dossierTodoBulkDraft, '');
     assert.equal(api.getState().dossierToastTone, 'ok');
+
+    // Reorder guard (Codex P2): deleting selected A while B shifts to index 0 must NOT transfer selection or single-advance tray to B!
+    todos = [
+      makeTodoRecord(0, 'Item Alpha', false),
+      makeTodoRecord(1, 'Item Beta', false),
+    ];
+    sha = 'sha-adv-4';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+    pane.querySelector('[data-action="dossier-todo-select"][data-todo-index="0"]').click();
+    pane.querySelector('[data-action="dossier-todo-open-advance"][data-todo-index="0"]').click();
+    assert.deepEqual(api.getState().dossierTodoSelectedIndices, [0]);
+    assert.equal(api.getState().dossierTodoAdvanceOpenIndex, 0);
+
+    // Externally delete Item Alpha -> Item Beta moves into todoIndex 0
+    todos = [makeTodoRecord(0, 'Item Beta', false)];
+    sha = 'sha-adv-5';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+    assert.deepEqual(api.getState().dossierTodoSelectedIndices, [], 'Deleted Alpha selection must NOT shift onto Beta');
+    assert.equal(api.getState().dossierTodoAdvanceOpenIndex, -1, 'Deleted Alpha advance tray must close instead of targeting Beta');
+    assert.equal(pane.querySelector('.pt-dossier-todo-bulkbar'), null);
+
+    // Selecting Beta and inserting New Prefix before it keeps Beta selected at its new index 1
+    pane.querySelector('[data-action="dossier-todo-select"][data-todo-index="0"]').click();
+    assert.deepEqual(api.getState().dossierTodoSelectedIndices, [0]);
+    todos = [
+      makeTodoRecord(0, 'Inserted Prefix', false),
+      makeTodoRecord(1, 'Item Beta', false),
+    ];
+    sha = 'sha-adv-6';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+    assert.deepEqual(api.getState().dossierTodoSelectedIndices, [1], 'Unchanged Beta must follow its new shifted index');
   } finally {
     env.cleanup();
   }
@@ -2040,7 +2076,7 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
     makeTodoRecord(0, 'Original item', false),
   ];
   let sha = 'sha-conf-1';
-  let conflictMode = 'none'; // 'edit_200' | 'add_http_409' | 'delete_http_409' | 'none'
+  let conflictMode = 'none'; // 'edit_shifted_200' | 'edit_deleted_shifted_200' | 'add_http_409' | 'delete_http_409' | 'none'
   let activeTaskKey = 'tsk-001';
   const postedActions = [];
   const serverInfo = {
@@ -2100,9 +2136,12 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
       }
       if (url.startsWith('/api/task_dossier_action')) {
         postedActions.push(body);
-        if (conflictMode === 'edit_200') {
+        if (conflictMode === 'edit_shifted_200') {
           conflictMode = 'none';
-          todos = [makeTodoRecord(0, 'Modified externally on disk', false)];
+          todos = [
+            makeTodoRecord(0, 'Inserted concurrent sibling', false),
+            makeTodoRecord(1, 'Original item', false),
+          ];
           sha = 'sha-conf-2';
           const fresh = makePayload('tsk-001', todos, sha);
           return {
@@ -2113,6 +2152,25 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
               statusCode: 409,
               errorCode: 'dossier_conflict',
               error: 'Task dossier changed on disk since your last read.',
+              currentSha256: sha,
+              ...fresh,
+              serverInfo,
+            },
+          };
+        }
+        if (conflictMode === 'edit_deleted_shifted_200') {
+          conflictMode = 'none';
+          todos = [makeTodoRecord(0, 'Completely Different Task B', false)];
+          sha = 'sha-conf-2b';
+          const fresh = makePayload('tsk-001', todos, sha);
+          return {
+            status: 200,
+            json: {
+              ok: false,
+              action: body.action,
+              statusCode: 409,
+              errorCode: 'dossier_conflict',
+              error: 'Target todo item was removed or changed on disk.',
               currentSha256: sha,
               ...fresh,
               serverInfo,
@@ -2195,13 +2253,14 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
 
     const pane = doc.getElementById('dossier-pane-overview');
 
-    // A. HTTP 200 JSON 409 dossier_conflict during edit_todo preserves edit draft + updates lineHash/SHA for clean retry!
+    // A1. HTTP 200 JSON 409 dossier_conflict when sibling added above & target todo shifted preserves edit draft + re-anchors to shifted index with same lineHash!
+    const origLineHash = todos[0].lineHash;
     pane.querySelector('[data-action="dossier-todo-start-edit"]').click();
     const editInput = doc.getElementById('dossier-todo-edit-input');
     editInput.value = 'My unsaved edit draft';
     editInput.dispatchEvent({ type: 'input', bubbles: true });
 
-    conflictMode = 'edit_200';
+    conflictMode = 'edit_shifted_200';
     pane.querySelector('[data-action="dossier-todo-save-edit"]').click();
     await flushMicrotasks(6);
 
@@ -2209,14 +2268,33 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
     assert.equal(api.getState().dossierToastTone, 'warn');
     assert.equal(doc.getElementById('dossier-todo-edit-input').value, 'My unsaved edit draft');
     assert.equal(api.getState().dossierData.dossier.contentSha256, 'sha-conf-2');
-    assert.equal(api.getState().dossierTodoEditHash, todos[0].lineHash);
+    assert.equal(api.getState().dossierTodoEditIndex, 1);
+    assert.equal(api.getState().dossierTodoEditHash, origLineHash);
 
-    // Retry save now succeeds cleanly with refreshed SHA & lineHash!
+    // Retry save now succeeds cleanly on index 1 with refreshed SHA & preserved lineHash!
     pane.querySelector('[data-action="dossier-todo-save-edit"]').click();
     await flushMicrotasks(6);
     assert.equal(pane.querySelector('.pt-dossier-todo-conflict'), null);
-    assert.equal(pane.querySelector('.pt-dossier-todo-text').textContent, 'My unsaved edit draft');
+    assert.equal(pane.querySelectorAll('.pt-dossier-todo-text')[1].textContent, 'My unsaved edit draft');
+    assert.equal(postedActions.at(-1).todoIndex, 1);
     assert.equal(postedActions.at(-1).expectedBaseSha256, 'sha-conf-2');
+
+    // A2. Target todo deleted & unrelated Task B shifted into index 0 -> conflict recovery MUST NOT bind edit hash to B!
+    pane.querySelectorAll('[data-action="dossier-todo-start-edit"]')[0].click();
+    const editInput2 = doc.getElementById('dossier-todo-edit-input');
+    editInput2.value = 'Draft for deleted todo A';
+    editInput2.dispatchEvent({ type: 'input', bubbles: true });
+    conflictMode = 'edit_deleted_shifted_200';
+    pane.querySelector('[data-action="dossier-todo-save-edit"]').click();
+    await flushMicrotasks(6);
+
+    assert.equal(api.getState().dossierTodoEditIndex, -1, 'Inline edit must close instead of rebinding to B');
+    assert.equal(api.getState().dossierTodoEditHash, '', 'Edit hash must NOT be overwritten with B hash');
+    assert.equal(doc.getElementById('dossier-todo-edit-input'), null);
+    assert.equal(api.getState().dossierTodoAddOpen, true, 'Unsaved edit draft safely preserved in add box');
+    assert.equal(doc.getElementById('dossier-todo-add-input').value, 'Draft for deleted todo A');
+    assert.equal(pane.querySelectorAll('.pt-dossier-todo-text')[0].textContent, 'Completely Different Task B');
+    pane.querySelector('[data-action="dossier-todo-cancel-add"]').click();
 
     // B. HTTP 409 dossier_conflict during add_todo preserves add draft and shows dismissible conflict banner
     pane.querySelector('[data-action="dossier-todo-open-add"]').click();

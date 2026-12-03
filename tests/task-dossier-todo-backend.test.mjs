@@ -1449,3 +1449,35 @@ test('Sidecar HTTP E2E: POST /api/task_dossier_action todo_edit & advance_todos 
   assert.equal(delPending.json.ok, true);
   assert.equal(delPending.json.dossier.todos.length, 1);
 });
+
+test('delete_todo preserves consecutive blank lines inside fenced code blocks in todos section (#57 Codex P2)', () => {
+  const mdWithFence = [
+    '# [tsk-009] Fence Test',
+    '',
+    '## Roadmap & Todos',
+    '',
+    '- [ ] Real todo to delete',
+    '- [ ] Surviving todo',
+    '',
+    '```markdown',
+    '- [ ] Fake checkbox inside fence',
+    '',
+    '',
+    'after two blank lines inside fence',
+    '```',
+    '',
+  ].join('\n');
+  const res = applyTodoMutationToMarkdown(mdWithFence, {
+    action: 'delete_todo',
+    todoIndex: 0,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.markdown.includes('Real todo to delete'), false);
+  assert.ok(res.markdown.includes('- [ ] Surviving todo'));
+  assert.ok(
+    res.markdown.includes(
+      '```markdown\n- [ ] Fake checkbox inside fence\n\n\nafter two blank lines inside fence\n```',
+    ),
+    'Consecutive blank lines inside fenced block must remain byte-for-byte intact',
+  );
+});

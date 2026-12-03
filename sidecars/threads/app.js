@@ -4942,10 +4942,13 @@
   let dossierTodoAddDraft = '';
   let dossierTodoEditIndex = -1;
   let dossierTodoEditHash = '';
+  let dossierTodoEditKey = '';
   let dossierTodoEditDraft = '';
   let dossierTodoAdvanceOpenIndex = -1;
+  let dossierTodoAdvanceOpenHash = '';
   let dossierTodoAdvanceDraft = '';
   const dossierTodoSelectedIndices = new Set();
+  const dossierTodoSelectedKeys = new Set();
   let dossierTodoBulkDraft = '';
   let dossierTodoConflictNotice = '';
   let dossierTodoImeComposing = false;
@@ -12707,15 +12710,49 @@
     };
   }
 
+  function buildDossierTodoIdentityList(todosList) {
+    if (!Array.isArray(todosList)) return [];
+    const hashCounts = new Map();
+    return todosList.map((td, arrayIdx) => {
+      const lineHash = String(td?.lineHash || '').trim();
+      const todoIndex = Number.isInteger(Number(td?.todoIndex)) ? Number(td.todoIndex) : arrayIdx;
+      const lineIndex = Number.isInteger(Number(td?.lineIndex)) ? Number(td.lineIndex) : -1;
+      let idKey = '';
+      if (lineHash) {
+        const occ = hashCounts.get(lineHash) || 0;
+        hashCounts.set(lineHash, occ + 1);
+        idKey = `${lineHash}#${occ}`;
+      } else {
+        idKey = `line:${lineIndex}:idx:${todoIndex}`;
+      }
+      return { td, todoIndex, lineIndex, lineHash, idKey };
+    });
+  }
+
+  function getDossierTodoIdentityKey(todosList, todo) {
+    if (!todo) return '';
+    const entries = buildDossierTodoIdentityList(todosList);
+    const match = entries.find(
+      (e) =>
+        e.td === todo ||
+        (e.todoIndex === Number(todo.todoIndex) &&
+          e.lineHash === String(todo.lineHash || '').trim()),
+    );
+    return match ? match.idKey : '';
+  }
+
   function resetDossierTodoUiState() {
     dossierTodoAddOpen = false;
     dossierTodoAddDraft = '';
     dossierTodoEditIndex = -1;
     dossierTodoEditHash = '';
+    dossierTodoEditKey = '';
     dossierTodoEditDraft = '';
     dossierTodoAdvanceOpenIndex = -1;
+    dossierTodoAdvanceOpenHash = '';
     dossierTodoAdvanceDraft = '';
     dossierTodoSelectedIndices.clear();
+    dossierTodoSelectedKeys.clear();
     dossierTodoBulkDraft = '';
     dossierTodoConflictNotice = '';
     dossierTodoImeComposing = false;
@@ -12723,28 +12760,45 @@
 
   function syncDossierTodoUiWithTodos(todosList) {
     if (!Array.isArray(todosList)) return;
-    const byIdx = new Map();
-    for (const td of todosList) {
-      if (td && Number.isInteger(Number(td.todoIndex))) {
-        byIdx.set(Number(td.todoIndex), td);
+    const entries = buildDossierTodoIdentityList(todosList);
+    const byKey = new Map(entries.map((e) => [e.idKey, e]));
+
+    dossierTodoSelectedIndices.clear();
+    for (const selKey of [...dossierTodoSelectedKeys]) {
+      const entry = byKey.get(selKey);
+      if (!entry || entry.td?.checked) {
+        dossierTodoSelectedKeys.delete(selKey);
+      } else {
+        dossierTodoSelectedIndices.add(entry.todoIndex);
       }
     }
-    for (const selIdx of [...dossierTodoSelectedIndices]) {
-      const item = byIdx.get(selIdx);
-      if (!item || item.checked) {
-        dossierTodoSelectedIndices.delete(selIdx);
+
+    if (dossierTodoEditIndex >= 0 || dossierTodoEditKey || dossierTodoEditHash) {
+      const matchedEdit =
+        (dossierTodoEditKey ? byKey.get(dossierTodoEditKey) : null) ||
+        (dossierTodoEditHash
+          ? entries.find((e) => e.lineHash === dossierTodoEditHash)
+          : null);
+      if (matchedEdit) {
+        dossierTodoEditIndex = matchedEdit.todoIndex;
+        dossierTodoEditHash = matchedEdit.lineHash;
+        dossierTodoEditKey = matchedEdit.idKey;
+      } else {
+        dossierTodoEditIndex = -1;
+        dossierTodoEditHash = '';
+        dossierTodoEditKey = '';
+        dossierTodoEditDraft = '';
       }
     }
-    if (dossierTodoEditIndex >= 0 && !byIdx.has(dossierTodoEditIndex)) {
-      dossierTodoEditIndex = -1;
-      dossierTodoEditHash = '';
-      dossierTodoEditDraft = '';
-    }
-    if (dossierTodoAdvanceOpenIndex >= 0) {
-      const advItem = byIdx.get(dossierTodoAdvanceOpenIndex);
-      if (!advItem || advItem.checked) {
+
+    if (dossierTodoAdvanceOpenIndex >= 0 || dossierTodoAdvanceOpenHash) {
+      const matchedAdv = dossierTodoAdvanceOpenHash ? byKey.get(dossierTodoAdvanceOpenHash) : null;
+      if (!matchedAdv || matchedAdv.td?.checked) {
         dossierTodoAdvanceOpenIndex = -1;
+        dossierTodoAdvanceOpenHash = '';
         dossierTodoAdvanceDraft = '';
+      } else {
+        dossierTodoAdvanceOpenIndex = matchedAdv.todoIndex;
       }
     }
   }
@@ -13794,32 +13848,41 @@
     if (openDossierTaskKey === cleanKey) {
       const nextTodos = Array.isArray(payload?.dossier?.todos) ? payload.dossier.todos : null;
       if (nextTodos) {
-        if (dossierTodoEditIndex >= 0) {
-          const matchedEdit = nextTodos.find(
-            (td) => td && Number(td.todoIndex) === dossierTodoEditIndex,
-          );
+        const nextEntries = buildDossierTodoIdentityList(nextTodos);
+        const nextByKey = new Map(nextEntries.map((e) => [e.idKey, e]));
+        if (dossierTodoEditIndex >= 0 || dossierTodoEditKey || dossierTodoEditHash) {
+          const matchedEdit =
+            (dossierTodoEditKey ? nextByKey.get(dossierTodoEditKey) : null) ||
+            (dossierTodoEditHash
+              ? nextEntries.find((e) => e.lineHash === dossierTodoEditHash)
+              : null);
           if (matchedEdit) {
-            dossierTodoEditHash = String(matchedEdit.lineHash || '');
+            dossierTodoEditIndex = matchedEdit.todoIndex;
+            dossierTodoEditHash = matchedEdit.lineHash;
+            dossierTodoEditKey = matchedEdit.idKey;
           } else {
-            if (String(dossierTodoEditDraft || '').trim()) {
+            if (String(dossierTodoEditDraft || '').trim() && !dossierTodoAddOpen) {
               dossierTodoAddOpen = true;
               dossierTodoAddDraft = dossierTodoEditDraft;
             }
             dossierTodoEditIndex = -1;
             dossierTodoEditHash = '';
+            dossierTodoEditKey = '';
             dossierTodoEditDraft = '';
           }
         }
-        if (dossierTodoAdvanceOpenIndex >= 0) {
-          const matchedAdv = nextTodos.find(
-            (td) =>
-              td && Number(td.todoIndex) === dossierTodoAdvanceOpenIndex && !td.checked,
-          );
-          if (!matchedAdv) {
+        if (dossierTodoAdvanceOpenIndex >= 0 || dossierTodoAdvanceOpenHash) {
+          const matchedAdv = dossierTodoAdvanceOpenHash
+            ? nextByKey.get(dossierTodoAdvanceOpenHash)
+            : null;
+          if (matchedAdv && !matchedAdv.td?.checked) {
+            dossierTodoAdvanceOpenIndex = matchedAdv.todoIndex;
+          } else {
             if (String(dossierTodoAdvanceDraft || '').trim() && !dossierTodoBulkDraft) {
               dossierTodoBulkDraft = dossierTodoAdvanceDraft;
             }
             dossierTodoAdvanceOpenIndex = -1;
+            dossierTodoAdvanceOpenHash = '';
             dossierTodoAdvanceDraft = '';
           }
         }
@@ -13935,6 +13998,7 @@
 
     const prevDossierData = dossierData;
     const prevSelectedIndices = new Set(dossierTodoSelectedIndices);
+    const prevSelectedKeys = new Set(dossierTodoSelectedKeys);
     let optimisticRef = null;
     if (action === 'toggle_todo') {
       optimisticRef = buildOptimisticTodoToggleSnapshot(prevDossierData, {
@@ -13956,6 +14020,8 @@
         dossierData = prevDossierData;
         dossierTodoSelectedIndices.clear();
         for (const idx of prevSelectedIndices) dossierTodoSelectedIndices.add(idx);
+        dossierTodoSelectedKeys.clear();
+        for (const key of prevSelectedKeys) dossierTodoSelectedKeys.add(key);
       }
     };
 
@@ -14040,6 +14106,7 @@
       } else if (action === 'edit_todo') {
         dossierTodoEditIndex = -1;
         dossierTodoEditHash = '';
+        dossierTodoEditKey = '';
         dossierTodoEditDraft = '';
         dossierTodoConflictNotice = '';
       } else if (action === 'toggle_todo' || action === 'delete_todo') {
@@ -14048,9 +14115,11 @@
         dossierTodoConflictNotice = '';
         if (advanceMode === 'single') {
           dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceOpenHash = '';
           dossierTodoAdvanceDraft = '';
         } else if (advanceMode === 'bulk') {
           dossierTodoSelectedIndices.clear();
+          dossierTodoSelectedKeys.clear();
           dossierTodoBulkDraft = '';
         }
       }
@@ -14586,6 +14655,7 @@
       const cancelDossierTodoEdit = () => {
         dossierTodoEditIndex = -1;
         dossierTodoEditHash = '';
+        dossierTodoEditKey = '';
         dossierTodoEditDraft = '';
         dossierTodoImeComposing = false;
         renderTaskDossierOverviewPane();
@@ -14639,6 +14709,7 @@
 
       const cancelDossierTodoSingleAdvance = () => {
         dossierTodoAdvanceOpenIndex = -1;
+        dossierTodoAdvanceOpenHash = '';
         dossierTodoAdvanceDraft = '';
         dossierTodoImeComposing = false;
         renderTaskDossierOverviewPane();
@@ -14684,6 +14755,7 @@
 
       const clearDossierTodoSelection = () => {
         dossierTodoSelectedIndices.clear();
+        dossierTodoSelectedKeys.clear();
         dossierTodoBulkDraft = '';
         dossierTodoImeComposing = false;
         renderTaskDossierOverviewPane();
@@ -14885,8 +14957,10 @@
           dossierTodoAddDraft = '';
           dossierTodoEditIndex = -1;
           dossierTodoEditHash = '';
+          dossierTodoEditKey = '';
           dossierTodoEditDraft = '';
           dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceOpenHash = '';
           dossierTodoAdvanceDraft = '';
           dossierTodoImeComposing = false;
           renderTaskDossierOverviewPane();
@@ -14931,9 +15005,12 @@
           );
           if (!todo || todo.checked) return;
           const idx = Number(todo.todoIndex);
-          if (dossierTodoSelectedIndices.has(idx)) {
+          const idKey = getDossierTodoIdentityKey(dossierData?.dossier?.todos, todo);
+          if (idKey && dossierTodoSelectedKeys.has(idKey)) {
+            dossierTodoSelectedKeys.delete(idKey);
             dossierTodoSelectedIndices.delete(idx);
           } else {
+            if (idKey) dossierTodoSelectedKeys.add(idKey);
             dossierTodoSelectedIndices.add(idx);
           }
           renderTaskDossierOverviewPane();
@@ -14948,9 +15025,11 @@
           if (!todo) return;
           dossierTodoEditIndex = Number(todo.todoIndex);
           dossierTodoEditHash = String(todo.lineHash || '');
+          dossierTodoEditKey = getDossierTodoIdentityKey(dossierData?.dossier?.todos, todo);
           dossierTodoEditDraft = String(todo.text || '');
           dossierTodoAddOpen = false;
           dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceOpenHash = '';
           dossierTodoAdvanceDraft = '';
           dossierTodoImeComposing = false;
           renderTaskDossierOverviewPane();
@@ -14996,15 +15075,19 @@
           );
           if (!todo || todo.checked) return;
           const idx = Number(todo.todoIndex);
-          if (dossierTodoAdvanceOpenIndex === idx) {
+          const idKey = getDossierTodoIdentityKey(dossierData?.dossier?.todos, todo);
+          if (dossierTodoAdvanceOpenIndex === idx && (!idKey || dossierTodoAdvanceOpenHash === idKey)) {
             dossierTodoAdvanceOpenIndex = -1;
+            dossierTodoAdvanceOpenHash = '';
             dossierTodoAdvanceDraft = '';
           } else {
             dossierTodoAdvanceOpenIndex = idx;
+            dossierTodoAdvanceOpenHash = idKey;
             dossierTodoAdvanceDraft = '';
             dossierTodoAddOpen = false;
             dossierTodoEditIndex = -1;
             dossierTodoEditHash = '';
+            dossierTodoEditKey = '';
             dossierTodoEditDraft = '';
           }
           dossierTodoImeComposing = false;
@@ -42380,6 +42463,7 @@
         }
         if (typeof dossierTodoAdvanceOpenIndex !== 'undefined' && dossierTodoAdvanceOpenIndex >= 0) {
           dossierTodoAdvanceOpenIndex = -1;
+          dossierTodoAdvanceOpenHash = '';
           dossierTodoAdvanceDraft = '';
           dossierTodoImeComposing = false;
           if (typeof renderTaskDossierOverviewPane === 'function') renderTaskDossierOverviewPane();
@@ -42891,27 +42975,36 @@
         if (openDossierTaskKey === ctx.taskKey) {
           dossierTodoConflictNotice = '';
           const delIdx = Number(ctx.todoIndex);
-          if (dossierTodoEditIndex === delIdx) {
+          const delHash = String(ctx.lineHash || '').trim();
+          const prevTodosList = Array.isArray(dossierData?.dossier?.todos)
+            ? dossierData.dossier.todos
+            : [];
+          const deletedEntry = buildDossierTodoIdentityList(prevTodosList).find(
+            (e) => e.todoIndex === delIdx && (!delHash || e.lineHash === delHash),
+          );
+          const deletedKey = deletedEntry ? deletedEntry.idKey : '';
+          if (deletedKey && dossierTodoEditKey === deletedKey) {
             dossierTodoEditIndex = -1;
             dossierTodoEditHash = '';
+            dossierTodoEditKey = '';
             dossierTodoEditDraft = '';
-          } else if (dossierTodoEditIndex > delIdx) {
-            dossierTodoEditIndex -= 1;
+          } else if (dossierTodoEditIndex === delIdx) {
+            dossierTodoEditIndex = -1;
+            dossierTodoEditHash = '';
+            dossierTodoEditKey = '';
+            dossierTodoEditDraft = '';
           }
-          if (dossierTodoAdvanceOpenIndex === delIdx) {
+          if (deletedKey && dossierTodoAdvanceOpenHash === deletedKey) {
             dossierTodoAdvanceOpenIndex = -1;
+            dossierTodoAdvanceOpenHash = '';
             dossierTodoAdvanceDraft = '';
-          } else if (dossierTodoAdvanceOpenIndex > delIdx) {
-            dossierTodoAdvanceOpenIndex -= 1;
+          } else if (dossierTodoAdvanceOpenIndex === delIdx) {
+            dossierTodoAdvanceOpenIndex = -1;
+            dossierTodoAdvanceOpenHash = '';
+            dossierTodoAdvanceDraft = '';
           }
-          if (dossierTodoSelectedIndices.size > 0) {
-            const remapped = [];
-            for (const sIdx of dossierTodoSelectedIndices) {
-              if (sIdx < delIdx) remapped.push(sIdx);
-              else if (sIdx > delIdx) remapped.push(sIdx - 1);
-            }
-            dossierTodoSelectedIndices.clear();
-            for (const nextIdx of remapped) dossierTodoSelectedIndices.add(nextIdx);
+          if (deletedKey) {
+            dossierTodoSelectedKeys.delete(deletedKey);
           }
           if (res.task || res.dossier) {
             applyDossierDataSnapshot(
