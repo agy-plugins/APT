@@ -854,4 +854,50 @@ test('Issue #55: non-fatal item.error stays visible without triggering hasTurnEr
   assert.equal(actBare.lastError, '');
   assert.equal(actBare.turnCompletedInCurrentTurn, true);
   assert.match(actBare.lastItemWarning, /Bare non-fatal warning/);
+
+  // 4. [P1-2 & P2-1] turnCompletedAtInCurrentTurn stays isolated from Turn 1 on Turn 2 crash, and turn.completed + SIGKILL fails closed
+  const multiSigAndTsPath = join(root, 'multi-sigkill-ts.jsonl');
+  writeFileSync(
+    multiSigAndTsPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1', createdAt: '2026-01-01T00:59:00.000Z' }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: '2026-01-01T01:00:00.000Z' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '', endedAt: '2026-01-01T01:00:01.000Z' }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2', createdAt: '2026-01-02T00:00:00.000Z' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm2_sig', type: 'agent_message', text: 'Partial done' } }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: '2026-01-02T00:01:00.000Z' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 2, exitCode: null, signal: 'SIGKILL', endedAt: '2026-01-02T00:01:02.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const actSig = peekCodexLiveActivity('thr-55-sig', {
+    overrideEventsPath: multiSigAndTsPath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.equal(actSig.hasTurnError, true);
+  assert.equal(actSig.turnCompletedInCurrentTurn, false);
+  assert.equal(actSig.turnExitSignal, 'SIGKILL');
+  assert.match(actSig.lastError, /SIGKILL/);
+  assert.equal(actSig.lastCompletedAt, '2026-01-02T00:01:00.000Z');
+
+  const multiTurn2MissingCompletePath = join(root, 'multi-t2-missing-complete.jsonl');
+  writeFileSync(
+    multiTurn2MissingCompletePath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1', createdAt: '2026-01-01T00:59:00.000Z' }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: '2026-01-01T01:00:00.000Z' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '', endedAt: '2026-01-01T01:00:01.000Z' }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2', createdAt: '2026-01-02T00:00:00.000Z' }),
+      JSON.stringify({ type: 'turn.started', ptTimestamp: '2026-01-02T00:00:01.000Z' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm2_mid', type: 'agent_message', text: 'Mid-turn reply' } }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const actT2Mid = peekCodexLiveActivity('thr-55-t2mid', {
+    overrideEventsPath: multiTurn2MissingCompletePath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.equal(actT2Mid.turnCompletedInCurrentTurn, false);
+  assert.equal(actT2Mid.turnCompletedAtInCurrentTurn, '');
+  assert.equal(actT2Mid.lastCompletedAt, '2026-01-01T01:00:00.000Z');
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -2006,4 +2007,170 @@ process.exit(0);
   assert.equal(wdCrash.stalledCount, 1);
   assert.equal(wdCrash.alertedCount, 1);
   assert.match(parseAgentApiMessage(readAgentApiLog(agentApiLog)[baselineCallbackCount + 2].args), /codex_process_failed/);
+});
+
+test('Issue #55 Review thr-426 [P1-2][P2-1][P2-2]: codex-engine syncStatus avoids Turn-1 lastCompletedAt on Turn-2 crash, backfills exitCode=0 on self-heal, and fails closed on turn.completed + SIGKILL', async (t) => {
+  const { tempRoot, stateDir } = makeEnv(t, 'pt-codex-rev426-');
+  const repoDir = join(tempRoot, 'rev426-repo');
+  initGitRepo(repoDir);
+  const key = seedCoordinator(repoDir, 'coord-rev426-1');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+  const adapter = createCodexEngineAdapter({ isPidAlive: () => false });
+
+  // 1. [P1-2] Multi-turn crash in codex-engine syncStatus must NOT use Turn-1 lastCompletedAt for exitedAt or synthetic pt.turn_exit.endedAt
+  const t1DoneIso = '2026-01-01T01:00:00.000Z';
+  const crashTid = 'pt-rev426-t2crash';
+  const crashRunDir = join(stateDir, 'codex-runs', crashTid);
+  const crashEvPath = join(crashRunDir, 'events.jsonl');
+  mkdirSync(crashRunDir, { recursive: true });
+  writeFileSync(
+    crashEvPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1 ok', createdAt: '2026-01-01T00:59:00.000Z' }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: t1DoneIso }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '', endedAt: t1DoneIso }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2 crash', createdAt: '2026-01-02T00:00:00.000Z' }),
+      JSON.stringify({ type: 'turn.started', ptTimestamp: '2026-01-02T00:00:01.000Z' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm2_pre', type: 'agent_message', text: 'Intermediate message before crash' } }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const crashThread = {
+    threadId: crashTid,
+    runState: 'RUN_STATE_RUNNING',
+    lastCompletedAt: t1DoneIso,
+    lastSummary: 'Turn 1 summary',
+    codex: {
+      runDir: crashRunDir,
+      eventsFile: crashEvPath,
+      turnSeq: 2,
+      pid: 999999998,
+      exitedAt: '',
+      exitCode: null,
+      exitSignal: '',
+      abnormalExit: false,
+      lastError: '',
+    },
+  };
+  const beforeSyncMs = Date.now() - 2000;
+  const syncCrashOut = adapter.syncStatus(crashThread);
+  assert.equal(syncCrashOut.dirty, true);
+  assert.equal(crashThread.runState, 'RUN_STATE_IDLE');
+  assert.equal(crashThread.codex.abnormalExit, true);
+  assert.notEqual(crashThread.codex.exitedAt, t1DoneIso);
+  assert.ok(Date.parse(crashThread.codex.exitedAt) >= beforeSyncMs, 'exitedAt must reflect current detection time, not Turn-1 lastCompletedAt');
+  const syntheticExit = readFileSync(crashEvPath, 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .map((l) => JSON.parse(l))
+    .find((e) => e.type === 'pt.turn_exit' && Number(e.turn) === 2);
+  assert.ok(syntheticExit, 'syncStatus must record synthetic pt.turn_exit for crashed Turn 2');
+  assert.equal(syntheticExit.abnormal, true);
+  assert.notEqual(syntheticExit.endedAt, t1DoneIso);
+  assert.ok(Date.parse(syntheticExit.endedAt) >= beforeSyncMs);
+
+  // 2. [P2-2] Historical IDLE self-heal backfills exitCode: 0 when missing on thread record
+  const healTid = 'pt-rev426-heal-exitcode';
+  const healRunDir = join(stateDir, 'codex-runs', healTid);
+  const healEvPath = join(healRunDir, 'events.jsonl');
+  mkdirSync(healRunDir, { recursive: true });
+  writeFileSync(
+    healEvPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Run with warning', createdAt: '2026-01-02T01:00:00.000Z' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'w_h', type: 'error', message: 'Plugin timeout' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm_h', type: 'agent_message', text: 'Done ok' } }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: '2026-01-02T01:00:10.000Z' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '', endedAt: '2026-01-02T01:00:11.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const healThread = {
+    threadId: healTid,
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'waiting',
+    waitingReason: 'error',
+    lastSummary: '[Codex 异常退出] Plugin timeout',
+    codex: {
+      runDir: healRunDir,
+      eventsFile: healEvPath,
+      turnSeq: 1,
+      exitedAt: '',
+      exitCode: null,
+      exitSignal: '',
+      abnormalExit: true,
+      lastError: 'Plugin timeout',
+    },
+  };
+  const healOut = adapter.syncStatus(healThread);
+  assert.equal(healOut.dirty, true);
+  assert.equal(healThread.codex.abnormalExit, false);
+  assert.equal(healThread.codex.exitCode, 0);
+  assert.equal(healThread.codex.lastError, '');
+  assert.equal(healThread.waitingReason, '');
+  assert.equal(healThread.codex.exitedAt, '2026-01-02T01:00:10.000Z');
+
+  // 3. [P2-1] Unified failure handling when turn.completed + fatal SIGKILL occur in handleCodexTurnExit & syncStatus
+  const fakeCodexBin = join(tempRoot, 'fake-codex-sig.cmd');
+  writeFileSync(fakeCodexBin, '@echo off\r\nexit /b 0\r\n', 'utf8');
+  const sigKilledThread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-rev426-1',
+    title: 'Signal after turn.completed',
+    taskPrompt: 'Trigger SIGKILL after turn.completed',
+    createWorktree: false,
+    threadType: 'readonly',
+    engine: 'codex',
+    codexDeps: {
+      resolveCodexExecutable: () => ({
+        found: true,
+        binaryPath: fakeCodexBin,
+        spawnTarget: { command: fakeCodexBin, argsPrefix: [], sourcePath: fakeCodexBin },
+      }),
+      spawnCodexTurn: ({ eventsFilePath, onExit }) => {
+        appendFileSync(
+          eventsFilePath,
+          [
+            JSON.stringify({ type: 'thread.started', thread_id: '019cf055-sig-3333' }),
+            JSON.stringify({ type: 'turn.started' }),
+            JSON.stringify({ type: 'item.completed', item: { id: 'm_sig', type: 'agent_message', text: 'Message before SIGKILL' } }),
+            JSON.stringify({ type: 'turn.completed', ptTimestamp: new Date().toISOString() }),
+          ].join('\n') + '\n',
+          'utf8',
+        );
+        setTimeout(() => onExit({ code: null, signal: 'SIGKILL' }), 20);
+        return { pid: 999999997, pidStartedAt: Date.now(), spawnCommand: fakeCodexBin };
+      },
+    },
+  });
+
+  const sigFailed = await waitFor(() => {
+    const cur = loadRegistry().threads[sigKilledThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' && cur.codex?.exitedAt ? cur : null;
+  }, { label: 'turn.completed + SIGKILL recorded as abnormalExit', timeoutMs: 8000 });
+  assert.equal(sigFailed.codex.abnormalExit, true);
+  assert.equal(sigFailed.codex.exitSignal, 'SIGKILL');
+  assert.equal(sigFailed.waitingReason, 'error');
+  assert.equal(readAgentApiLog(agentApiLog).length, 0, 'turn.completed + SIGKILL must NOT send completion callback');
+
+  // Verify codex-engine syncStatus and Watchdog agree on turn.completed + SIGKILL
+  const sigSyncCopy = JSON.parse(JSON.stringify(sigFailed));
+  sigSyncCopy.codex.abnormalExit = false;
+  sigSyncCopy.runState = 'RUN_STATE_RUNNING';
+  adapter.syncStatus(sigSyncCopy);
+  assert.equal(sigSyncCopy.codex.abnormalExit, true);
+
+  const wdSig = await patrolProjectScope(key, {
+    manual: true,
+    targetThreadId: sigKilledThread.threadId,
+    deps: {
+      isCodexThreadProcessRunning: () => false,
+      getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
+    },
+  });
+  assert.equal(wdSig.stalledCount, 1);
+  assert.equal(wdSig.alertedCount, 1);
+  assert.match(parseAgentApiMessage(readAgentApiLog(agentApiLog)[0].args), /codex_process_failed/);
 });
