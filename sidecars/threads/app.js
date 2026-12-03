@@ -30959,7 +30959,8 @@
     if (settingsLoadInFlight && !forceRefresh) {
       return settingsLoadInFlight;
     }
-    const reqLoadSeq = (settingsLoadSeq += 1);
+    const hasLoadSeq = typeof settingsLoadSeq !== 'undefined';
+    const reqLoadSeq = hasLoadSeq ? (settingsLoadSeq += 1) : 0;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const reqScopeHint = String(
       (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
@@ -30968,7 +30969,7 @@
         '',
     );
     const isStaleSettingsLoad = (data = null) => {
-      if (reqLoadSeq !== settingsLoadSeq) return true;
+      if (hasLoadSeq && reqLoadSeq !== settingsLoadSeq) return true;
       if ((typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch) return true;
       const curActive =
         typeof activeScopeKey !== 'undefined' ? String(activeScopeKey || '') : '';
