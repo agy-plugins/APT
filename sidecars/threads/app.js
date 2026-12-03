@@ -1320,6 +1320,43 @@
       dossierBgApplyModalWarn:
         'The dossier file on disk changed after background generation started. Confirming will overwrite the current dossier file with the generated candidate.',
       dossierBgApplyModalConfirm: 'Overwrite Dossier',
+      ctxWindowTitle: 'Context window',
+      ctxRingBtnTip: (pctText, tokText) =>
+        pctText && tokText
+          ? `Context window: ${pctText} (${tokText})`
+          : pctText
+            ? `Context window: ${pctText}`
+            : tokText
+              ? `Context window: ${tokText}`
+              : 'Context window',
+      ctxUsedPctLabel: (pctText) => `Used ${pctText}`,
+      ctxUsedRawLabel: 'Context used',
+      ctxCompactsBadge: (n) => `Compacted ${n}x`,
+      ctxRemainingLabel: 'Remaining',
+      ctxEstimatedNote: (estText) => `Breakdown uses LS estimate total ${estText}`,
+      ctxCacheReuseLabel: 'Cache read',
+      ctxNewInputLabel: 'New input',
+      ctxOutputLabel: 'Output',
+      ctxTotalsLabel: 'Session totals',
+      ctxTotalsSummary: (inTok, cacheTok, outTok) =>
+        `In ${inTok} / Cache ${cacheTok} / Out ${outTok}`,
+      ctxSpeedLabel: 'Decode speed',
+      ctxSpeedTip: (valText) => `Decode speed: ${valText}`,
+      ctxSpeedMeta: (latestText, avgText) => `Latest ${latestText} / Avg ${avgText}`,
+      ctxTtftLabel: 'TTFT',
+      ctxOutputSplitLabel: 'Think / Reply',
+      ctxStepsTelemetryLabel: 'Tool steps',
+      ctxLoadingHint: 'Loading detailed breakdown…',
+      ctxCloseTip: 'Close',
+      ctxGroupSystemPrompt: 'System Prompt',
+      ctxGroupTools: 'Tool Definitions',
+      ctxGroupMcpTools: 'MCP Tools',
+      ctxGroupRules: 'Rules & Memory',
+      ctxGroupSkills: 'Skills',
+      ctxGroupFiles: 'Context Files',
+      ctxGroupChatMessages: 'Chat Messages',
+      ctxGroupToolResults: 'Tool Calls & Results',
+      ctxGroupOther: 'Other',
     },
 
     'zh-CN': {
@@ -2542,6 +2579,43 @@
       dossierBgApplyModalWarn:
         '磁盘上的任务档案在后台整理启动后发生了手工修改。继续应用将使用后台生成的候选内容覆盖当前档案文件。',
       dossierBgApplyModalConfirm: '确认覆盖档案',
+      ctxWindowTitle: '上下文窗口',
+      ctxRingBtnTip: (pctText, tokText) =>
+        pctText && tokText
+          ? `上下文窗口：${pctText}（${tokText}）`
+          : pctText
+            ? `上下文窗口：${pctText}`
+            : tokText
+              ? `上下文窗口：${tokText}`
+              : '上下文窗口',
+      ctxUsedPctLabel: (pctText) => `已使用 ${pctText}`,
+      ctxUsedRawLabel: '已用上下文',
+      ctxCompactsBadge: (n) => `已压缩 ${n} 次`,
+      ctxRemainingLabel: '剩余空间',
+      ctxEstimatedNote: (estText) => `分类按 LS 预估口径合计 ${estText}`,
+      ctxCacheReuseLabel: '缓存复用上下文',
+      ctxNewInputLabel: '本步新增输入',
+      ctxOutputLabel: '模型输出',
+      ctxTotalsLabel: '会话累计',
+      ctxTotalsSummary: (inTok, cacheTok, outTok) =>
+        `输入 ${inTok} / 缓存 ${cacheTok} / 输出 ${outTok}`,
+      ctxSpeedLabel: '解码速率',
+      ctxSpeedTip: (valText) => `解码速率：${valText}`,
+      ctxSpeedMeta: (latestText, avgText) => `最近 ${latestText} / 均值 ${avgText}`,
+      ctxTtftLabel: '首字延迟',
+      ctxOutputSplitLabel: '思考 / 正文',
+      ctxStepsTelemetryLabel: '工具步骤',
+      ctxLoadingHint: '正在加载上下文明细…',
+      ctxCloseTip: '关闭',
+      ctxGroupSystemPrompt: '系统提示词',
+      ctxGroupTools: '工具定义',
+      ctxGroupMcpTools: 'MCP 工具',
+      ctxGroupRules: '规则与记忆',
+      ctxGroupSkills: '技能与工作流',
+      ctxGroupFiles: '关联文件',
+      ctxGroupChatMessages: '对话消息',
+      ctxGroupToolResults: '工具调用与输出',
+      ctxGroupOther: '其他开销',
     },
 
     'zh-TW': {
@@ -3764,6 +3838,43 @@
       dossierBgApplyModalWarn:
         '磁碟上的任務檔案在背景整理啟動後發生了手動修改。繼續套用將使用背景產生的候選內容覆蓋目前檔案。',
       dossierBgApplyModalConfirm: '確認覆蓋檔案',
+      ctxWindowTitle: '上下文視窗',
+      ctxRingBtnTip: (pctText, tokText) =>
+        pctText && tokText
+          ? `上下文視窗：${pctText}（${tokText}）`
+          : pctText
+            ? `上下文視窗：${pctText}`
+            : tokText
+              ? `上下文視窗：${tokText}`
+              : '上下文視窗',
+      ctxUsedPctLabel: (pctText) => `已使用 ${pctText}`,
+      ctxUsedRawLabel: '已用上下文',
+      ctxCompactsBadge: (n) => `已壓縮 ${n} 次`,
+      ctxRemainingLabel: '剩餘空間',
+      ctxEstimatedNote: (estText) => `分類依 LS 預估口徑合計 ${estText}`,
+      ctxCacheReuseLabel: '快取重用上下文',
+      ctxNewInputLabel: '本步新增輸入',
+      ctxOutputLabel: '模型輸出',
+      ctxTotalsLabel: '會話累計',
+      ctxTotalsSummary: (inTok, cacheTok, outTok) =>
+        `輸入 ${inTok} / 快取 ${cacheTok} / 輸出 ${outTok}`,
+      ctxSpeedLabel: '解碼速率',
+      ctxSpeedTip: (valText) => `解碼速率：${valText}`,
+      ctxSpeedMeta: (latestText, avgText) => `最近 ${latestText} / 均值 ${avgText}`,
+      ctxTtftLabel: '首字延遲',
+      ctxOutputSplitLabel: '思考 / 正文',
+      ctxStepsTelemetryLabel: '工具步驟',
+      ctxLoadingHint: '正在載入上下文明細…',
+      ctxCloseTip: '關閉',
+      ctxGroupSystemPrompt: '系統提示詞',
+      ctxGroupTools: '工具定義',
+      ctxGroupMcpTools: 'MCP 工具',
+      ctxGroupRules: '規則與記憶',
+      ctxGroupSkills: '技能與工作流',
+      ctxGroupFiles: '關聯文件',
+      ctxGroupChatMessages: '對話訊息',
+      ctxGroupToolResults: '工具呼叫與輸出',
+      ctxGroupOther: '其他開銷',
     },
   };
 
@@ -3800,6 +3911,7 @@
     eye: '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
     refresh:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
+    bolt: '<svg class="ico ico-xs" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
     close: '<svg class="ico ico-xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
@@ -4117,6 +4229,16 @@
   let openExternalCodexStamp = '';
   let openExternalCodexReqSeq = 0;
   let openExternalCodexAbortController = null;
+  let ctxPopoverOpen = false;
+  let ctxPopoverPinned = false;
+  let ctxPopoverAnchorId = '';
+  let ctxPopoverTargetKey = '';
+  let ctxPopoverOpenTimer = null;
+  let ctxPopoverCloseTimer = null;
+  let ctxPopoverReqSeq = 0;
+  let ctxPopoverAbortController = null;
+  const ctxPopoverExpandedGroups = new Set();
+  const ctxPopoverCache = new Map();
 
   // ---------- DOM References ----------
   const elBoardScreen = document.getElementById('board-screen');
@@ -4311,6 +4433,7 @@
     (typeof document.querySelector === 'function' && document.querySelector('.composer-wrap')) ||
     document.getElementById('composer-wrap');
   const elExtReadonlyFooter = document.getElementById('ext-readonly-footer');
+  const elCtxPopover = document.getElementById('pt-ctx-popover');
   const elBtnExtArchiveCur = document.getElementById('btn-ext-archive-cur');
   const elBtnExtDetailRefresh = document.getElementById('btn-ext-detail-refresh');
   const elArchivedTaskFilterWrap = document.getElementById('archived-task-filter-wrap');
@@ -4531,6 +4654,9 @@
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: true });
     }
+    if (typeof resetThreadContextPopoverState === 'function') {
+      resetThreadContextPopoverState({ clearCache: true });
+    }
     if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
     if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
     if (typeof dossierReturnDocPath !== 'undefined') dossierReturnDocPath = '';
@@ -4602,6 +4728,9 @@
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
         if (typeof resetSlashComposerState === 'function') {
           resetSlashComposerState({ resetCatalog: true });
+        }
+        if (typeof resetThreadContextPopoverState === 'function') {
+          resetThreadContextPopoverState({ clearCache: true });
         }
         if (typeof dossierReturnTaskKey !== 'undefined') dossierReturnTaskKey = '';
         if (typeof dossierReturnView !== 'undefined') dossierReturnView = 'overview';
@@ -5139,6 +5268,9 @@
       if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
       if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
       if (slashMenuOpen && typeof renderSlashMenu === 'function') renderSlashMenu();
+      if (typeof ctxPopoverOpen !== 'undefined' && ctxPopoverOpen && typeof renderThreadContextPopover === 'function') {
+        renderThreadContextPopover();
+      }
       if (
         (openThreadId ||
           (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) &&
@@ -11077,6 +11209,9 @@
     }
     if (typeof abortOpenThreadRequest === 'function') abortOpenThreadRequest();
     if (typeof abortOpenExternalCodexRequest === 'function') abortOpenExternalCodexRequest();
+    if (typeof closeThreadContextPopover === 'function') {
+      closeThreadContextPopover({ restoreTrigger: false });
+    }
     if (typeof openThreadId !== 'undefined') openThreadId = '';
     if (typeof openThreadObj !== 'undefined') openThreadObj = null;
     if (typeof openExternalCodexSessionId !== 'undefined') {
@@ -12918,6 +13053,13 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('task_dossier_background_refresh')
+    );
+  }
+
+  function supportsThreadContextDetail() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('thread_context_detail')
     );
   }
 
@@ -16941,7 +17083,17 @@
     if (typeof elExtReadonlyFooter !== 'undefined' && elExtReadonlyFooter) {
       if (ext) {
         const notice = t.extCodexFooterNotice || 'Read-only preview';
-        elExtReadonlyFooter.innerHTML = `<span class="ext-readonly-footer-msg" title="${esc(notice)}">${esc(notice)}</span>`;
+        const extSess =
+          typeof openExternalCodexSessionObj !== 'undefined' ? openExternalCodexSessionObj : null;
+        const extCtxBtnHtml =
+          typeof buildThreadContextTriggerHtml === 'function'
+            ? buildThreadContextTriggerHtml(extSess, {
+                buttonId: 'btn-ext-ctx',
+                extraClass: 'is-ext-footer',
+                includeSpeed: false,
+              })
+            : '';
+        elExtReadonlyFooter.innerHTML = `<span class="ext-readonly-footer-msg" title="${esc(notice)}">${esc(notice)}</span>${extCtxBtnHtml}`;
         elExtReadonlyFooter.hidden = false;
       } else {
         elExtReadonlyFooter.hidden = true;
@@ -17141,6 +17293,9 @@
         }
       }
     }
+    if (typeof syncThreadContextPopoverOnUpdate === 'function') {
+      syncThreadContextPopoverOnUpdate();
+    }
   }
 
   async function openExternalCodexSessionDrawer(sessionId) {
@@ -17159,6 +17314,9 @@
     closeModelMenu({ restoreHeader: false });
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
+    }
+    if (typeof resetThreadContextPopoverState === 'function') {
+      resetThreadContextPopoverState({ clearCache: false });
     }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
@@ -21990,6 +22148,9 @@
       resetExternalCodexState({ closePreview: false });
     }
     closeModelMenu({ restoreHeader: false });
+    if (typeof closeThreadContextPopover === 'function') {
+      closeThreadContextPopover({ restoreTrigger: false });
+    }
     clearToast({ target: 'board' });
     settingsScreenOpen = true;
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
@@ -23027,6 +23188,9 @@
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadObj || openThreadObj.archived) return;
     if (typeof closeSlashMenu === 'function') closeSlashMenu();
+    if (typeof closeThreadContextPopover === 'function') {
+      closeThreadContextPopover({ restoreTrigger: false });
+    }
     clearModelSubmenuTimers();
     modelMenuOpen = true;
     modelMenuFamilyKey = '';
@@ -23124,6 +23288,13 @@
         typeof closeSlashMenu === 'function'
       ) {
         closeSlashMenu({ restoreHeader: false });
+      }
+      if (
+        typeof ctxPopoverOpen !== 'undefined' &&
+        ctxPopoverOpen &&
+        typeof closeThreadContextPopover === 'function'
+      ) {
+        closeThreadContextPopover({ restoreTrigger: false });
       }
     }
   }
@@ -23303,8 +23474,15 @@
       canSlash && !th.archived
         ? `<button type="button" id="btn-comp-slash" class="comp-slash-btn${isSlashOpen ? ' open' : ''}" title="${esc(t.slashBtnTip)}" aria-label="${esc(t.slashBtnTip)}" aria-haspopup="listbox" aria-expanded="${isSlashOpen ? 'true' : 'false'}">/</button>`
         : `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span>`;
+    const ctxMetaHtml =
+      typeof buildThreadContextTriggerHtml === 'function'
+        ? buildThreadContextTriggerHtml(th, {
+            buttonId: 'btn-comp-ctx',
+            includeSpeed: !(typeof isCodexThread === 'function' && isCodexThread(th)),
+          })
+        : '';
 
-    const nextMetaHtml = `${slashBtnHtml}<span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${wtBtn}`;
+    const nextMetaHtml = `${slashBtnHtml}<span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${ctxMetaHtml}${wtBtn}`;
     if (compMeta && compMeta.dataset.renderedHtml !== nextMetaHtml) {
       compMeta.innerHTML = nextMetaHtml;
       compMeta.dataset.renderedHtml = nextMetaHtml;
@@ -23369,6 +23547,9 @@
     // Active running trace renders inline at the bottom of #chat-stream matching Native Chat
     elLiveBar.hidden = true;
     syncSendButtonState();
+    if (typeof syncThreadContextPopoverOnUpdate === 'function') {
+      syncThreadContextPopoverOnUpdate();
+    }
   }
 
   function addExpandedUserMsgId(uid) {
@@ -23985,6 +24166,9 @@
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
+    if (typeof resetThreadContextPopoverState === 'function') {
+      resetThreadContextPopoverState({ clearCache: false });
+    }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
     const comingFromDossier = Boolean(
@@ -24150,6 +24334,9 @@
     closeModelMenu({ restoreHeader: false });
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
+    }
+    if (typeof resetThreadContextPopoverState === 'function') {
+      resetThreadContextPopoverState({ clearCache: false });
     }
     clearToast({ target: 'board', onlyTone: 'err' });
     clearToast({ target: 'thread' });
@@ -25400,6 +25587,9 @@
       return;
     }
     if (modelMenuOpen) closeModelMenu({ restoreHeader: false });
+    if (typeof closeThreadContextPopover === 'function') {
+      closeThreadContextPopover({ restoreTrigger: false });
+    }
     const wasOpen = Boolean(slashMenuOpen);
     const queryChanged =
       !wasOpen ||
@@ -25485,6 +25675,9 @@
   function triggerSlashButtonEntry() {
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) return;
+    if (typeof closeThreadContextPopover === 'function') {
+      closeThreadContextPopover({ restoreTrigger: false });
+    }
     if (slashMenuOpen) {
       closeSlashMenu({ keepFocus: true });
       return;
@@ -25528,6 +25721,1187 @@
       active === elMemTopicKeywords ||
       active === elMemTopicSummary
     );
+  }
+
+  // ---------- View B Context Window Ring & Detail Popover (#54) ----------
+  const CTX_BREAKDOWN_GROUPS_META = [
+    {
+      match: ['system_prompt', 'systemprompt', 'system', 'token_type_system_prompt'],
+      color: '#60a5fa',
+      labelKey: 'ctxGroupSystemPrompt',
+    },
+    {
+      match: [
+        'tools',
+        'tool_definitions',
+        'tooldefs',
+        'token_type_tools',
+        'token_type_tool_definitions',
+      ],
+      color: '#818cf8',
+      labelKey: 'ctxGroupTools',
+    },
+    {
+      match: ['mcp_tools', 'mcptools', 'mcp', 'token_type_mcp_tools'],
+      color: '#a78bfa',
+      labelKey: 'ctxGroupMcpTools',
+    },
+    {
+      match: ['rules', 'user_rules', 'memory', 'memories', 'token_type_rules'],
+      color: '#c084fc',
+      labelKey: 'ctxGroupRules',
+    },
+    {
+      match: ['skills', 'workflows', 'token_type_skills'],
+      color: '#f472b6',
+      labelKey: 'ctxGroupSkills',
+    },
+    {
+      match: ['files', 'context_files', 'workspace_files', 'token_type_files'],
+      color: '#fb923c',
+      labelKey: 'ctxGroupFiles',
+    },
+    {
+      match: [
+        'chat_messages',
+        'chatmessages',
+        'messages',
+        'chat_history',
+        'token_type_chat_messages',
+      ],
+      color: '#34d399',
+      labelKey: 'ctxGroupChatMessages',
+    },
+    {
+      match: [
+        'tool_results',
+        'toolresults',
+        'tool_outputs',
+        'tool_calls',
+        'token_type_tool_results',
+        'token_type_tool_outputs',
+      ],
+      color: '#2dd4bf',
+      labelKey: 'ctxGroupToolResults',
+    },
+    {
+      match: ['other', 'overhead', 'token_type_other'],
+      color: '#94a3b8',
+      labelKey: 'ctxGroupOther',
+    },
+  ];
+  const CTX_FALLBACK_COLORS = [
+    '#60a5fa',
+    '#818cf8',
+    '#a78bfa',
+    '#f472b6',
+    '#fb923c',
+    '#34d399',
+    '#2dd4bf',
+    '#94a3b8',
+  ];
+  const CTX_CACHE_TTL_MS = 4000;
+  const CTX_RING_CIRCUMFERENCE = 42.41;
+
+  function formatCtxTokenCount(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return '0';
+    if (n < 1000) return String(Math.round(n));
+    if (n < 1_000_000) {
+      const k = n / 1000;
+      return `${k.toFixed(1).replace(/\.0$/, '')}k`;
+    }
+    const m = n / 1_000_000;
+    return `${m.toFixed(2).replace(/0$/, '').replace(/\.0$/, '')}M`;
+  }
+
+  function formatCtxPercentText(rawPct) {
+    const p = Number(rawPct);
+    if (!Number.isFinite(p)) return '';
+    const clamped = Math.max(0, Math.min(100, p));
+    if (clamped === 0) return '0%';
+    if (clamped < 1) {
+      return `${Math.max(0.1, Number(clamped.toFixed(1))).toFixed(1)}%`;
+    }
+    return `${clamped.toFixed(1).replace(/\.0$/, '')}%`;
+  }
+
+  function formatCtxSpeedText(rawSpeed) {
+    const v = Number(rawSpeed);
+    if (!Number.isFinite(v) || v <= 0) return '';
+    const numStr = v >= 1000 ? String(Math.round(v)) : v.toFixed(1).replace(/\.0$/, '');
+    return `${numStr} tok/s`;
+  }
+
+  function formatCtxLatencyText(rawMs) {
+    const ms = Number(rawMs);
+    if (!Number.isFinite(ms) || ms <= 0) return '';
+    if (ms < 1000) return `${Math.round(ms)}ms`;
+    return `${(ms / 1000).toFixed(2).replace(/0$/, '').replace(/\.0$/, '')}s`;
+  }
+
+  function resolveCtxTone(percent, hasMaxTokens) {
+    if (!hasMaxTokens || percent === null || !Number.isFinite(percent)) return 'neutral';
+    if (percent >= 90) return 'danger';
+    if (percent >= 70) return 'warn';
+    return 'ok';
+  }
+
+  function extractThreadContextMetrics(targetObj) {
+    if (!targetObj || typeof targetObj !== 'object') return null;
+    const u = targetObj.usage && typeof targetObj.usage === 'object' ? targetObj.usage : null;
+    if (!u) return null;
+    const usedTokens = Math.max(0, Number(u.contextTokens) || 0);
+    const estimatedTokensUsed = Math.max(0, Number(u.estimatedTokensUsed) || 0);
+    const maxTokens = Math.max(0, Number(u.compactLimit) || 0);
+    const hasMax = maxTokens > 0;
+    let percent = null;
+    if (
+      u.compactPercent !== null &&
+      u.compactPercent !== undefined &&
+      Number.isFinite(Number(u.compactPercent))
+    ) {
+      percent = Math.max(0, Math.min(100, Number(u.compactPercent)));
+    } else if (hasMax && (usedTokens > 0 || u.compactPercent === 0)) {
+      percent = Math.max(0, Math.min(100, Number(((usedTokens / maxTokens) * 100).toFixed(1))));
+    }
+    const remainingTokens = hasMax ? Math.max(0, maxTokens - usedTokens) : 0;
+    const remainingPercent =
+      percent !== null ? Math.max(0, Number((100 - percent).toFixed(1))) : null;
+    const compactCount = Math.max(0, Math.floor(Number(u.compactCount) || 0));
+    const totalTokens = Math.max(0, Number(u.totalTokens) || 0);
+    const inputTokens = Math.max(0, Number(u.inputTokens) || 0);
+    const cacheReadTokens = Math.max(0, Number(u.cacheReadTokens) || 0);
+    const outputTokens = Math.max(0, Number(u.outputTokens) || 0);
+    const lastCacheReadTokens = Math.max(0, Number(u.lastCacheReadTokens) || 0);
+    const lastInputTokens = Math.max(0, Number(u.lastInputTokens) || 0);
+    const thinkingOutputTokens = Math.max(0, Number(u.thinkingOutputTokens) || 0);
+    const responseOutputTokens = Math.max(0, Number(u.responseOutputTokens) || 0);
+    const latestTokPerSec = Math.max(0, Number(u.latestTokPerSec) || 0);
+    const windowTokPerSec = Math.max(0, Number(u.windowTokPerSec) || 0);
+    const avgTokPerSec = Math.max(0, Number(u.avgTokPerSec) || 0);
+    const latestTtftMs = Math.max(0, Number(u.latestTtftMs) || 0);
+    const latestStreamingMs = Math.max(0, Number(u.latestStreamingMs) || 0);
+    const speedSampleCount = Math.max(0, Math.floor(Number(u.speedSampleCount) || 0));
+    const toolStepCount = Math.max(0, Math.floor(Number(targetObj.toolStepCount) || 0));
+    const rawModel =
+      targetObj.modelDisplayName || targetObj.resolvedModel || targetObj.model || '';
+    const modelName =
+      typeof formatModelDisplay === 'function' && rawModel
+        ? formatModelDisplay(rawModel)
+        : String(rawModel || '').trim();
+    const idPart = String(targetObj.threadId || targetObj.sessionId || '').trim();
+    const stamp = [
+      idPart,
+      String(targetObj.updatedAt || ''),
+      usedTokens,
+      estimatedTokensUsed,
+      maxTokens,
+      percent ?? '',
+      compactCount,
+      lastCacheReadTokens,
+      lastInputTokens,
+      latestTokPerSec,
+      windowTokPerSec,
+    ].join('|');
+
+    return {
+      usedTokens,
+      estimatedTokensUsed,
+      maxTokens,
+      hasMax,
+      percent,
+      remainingTokens,
+      remainingPercent,
+      compactCount,
+      totalTokens,
+      inputTokens,
+      cacheReadTokens,
+      outputTokens,
+      lastCacheReadTokens,
+      lastInputTokens,
+      thinkingOutputTokens,
+      responseOutputTokens,
+      latestTokPerSec,
+      windowTokPerSec,
+      avgTokPerSec,
+      latestTtftMs,
+      latestStreamingMs,
+      speedSampleCount,
+      toolStepCount,
+      modelName,
+      stamp,
+    };
+  }
+
+  function buildThreadContextTriggerHtml(
+    targetObj,
+    { buttonId = 'btn-comp-ctx', extraClass = '', includeSpeed = true } = {},
+  ) {
+    const m = extractThreadContextMetrics(targetObj);
+    if (!m || (m.usedTokens <= 0 && !m.hasMax)) return '';
+    const t = L();
+    const tone = resolveCtxTone(m.percent, m.hasMax);
+    const pctText = m.percent !== null ? formatCtxPercentText(m.percent) : '';
+    const usedText = formatCtxTokenCount(m.usedTokens);
+    const labelText = pctText || usedText;
+    const tokSummary = m.hasMax ? `${usedText} / ${formatCtxTokenCount(m.maxTokens)}` : usedText;
+    const tip =
+      typeof t.ctxRingBtnTip === 'function'
+        ? t.ctxRingBtnTip(pctText, tokSummary)
+        : tokSummary || labelText;
+    const arcPct = m.percent !== null ? m.percent : m.usedTokens > 0 ? 100 : 0;
+    const offset = Number(
+      (CTX_RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, arcPct)) / 100)).toFixed(2),
+    );
+    const isOpen = Boolean(
+      typeof ctxPopoverOpen !== 'undefined' &&
+        ctxPopoverOpen &&
+        typeof ctxPopoverAnchorId !== 'undefined' &&
+        ctxPopoverAnchorId === buttonId,
+    );
+    const cls = `comp-ctx-btn tone-${tone}${extraClass ? ` ${extraClass}` : ''}${isOpen ? ' open' : ''}`;
+    const ringSvg = `<svg class="comp-ctx-ring" viewBox="0 0 18 18" aria-hidden="true"><circle class="comp-ctx-ring-track" cx="9" cy="9" r="6.75"/><circle class="comp-ctx-ring-fill" cx="9" cy="9" r="6.75" stroke-dasharray="${CTX_RING_CIRCUMFERENCE}" stroke-dashoffset="${offset}"/></svg>`;
+    const btnHtml = `<button type="button" id="${esc(buttonId)}" class="${cls}" title="${esc(tip)}" aria-label="${esc(tip)}" aria-haspopup="dialog" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="pt-ctx-popover">${ringSvg}<span class="comp-ctx-pct tabular">${esc(labelText)}</span></button>`;
+
+    let speedHtml = '';
+    if (includeSpeed) {
+      const displaySpeed = m.windowTokPerSec || m.latestTokPerSec;
+      const speedText = formatCtxSpeedText(displaySpeed);
+      if (speedText) {
+        const speedTip =
+          typeof t.ctxSpeedTip === 'function' ? t.ctxSpeedTip(speedText) : speedText;
+        const boltSvg =
+          typeof ICONS !== 'undefined' && ICONS.bolt
+            ? ICONS.bolt
+            : '<svg class="ico ico-xs" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+        speedHtml = `<span id="comp-speed-pill" class="comp-speed-pill tabular" title="${esc(speedTip)}">${boltSvg}<span class="comp-speed-val">${esc(speedText)}</span></span>`;
+      }
+    }
+    return `${btnHtml}${speedHtml}`;
+  }
+
+  function buildThreadContextFallbackDetail(target) {
+    const obj = target && target.obj ? target.obj : target;
+    const m = extractThreadContextMetrics(obj);
+    const isExt = Boolean(target?.kind === 'external_codex');
+    const isCodex =
+      isExt || (typeof isCodexThread === 'function' && isCodexThread(obj));
+    const engine = isExt ? 'external_codex' : isCodex ? 'codex' : 'antigravity';
+    if (!m) {
+      return {
+        ok: true,
+        engine,
+        modelName: '',
+        context: {
+          usedTokens: 0,
+          estimatedTokensUsed: 0,
+          maxTokens: 0,
+          percent: null,
+          remainingTokens: 0,
+          remainingPercent: null,
+          compactCount: 0,
+          truncationReason: '',
+          basis: 'reported',
+        },
+        turnSplit: {
+          cacheReadTokens: 0,
+          cacheReadPercent: 0,
+          newInputTokens: 0,
+          newInputPercent: 0,
+          outputTokens: 0,
+          thinkingOutputTokens: 0,
+          responseOutputTokens: 0,
+        },
+        totals: {
+          totalTokens: 0,
+          inputTokens: 0,
+          cacheReadTokens: 0,
+          outputTokens: 0,
+          reasoningOutputTokens: 0,
+        },
+        speed: {
+          supported: false,
+          latestTokPerSec: 0,
+          avgTokPerSec: 0,
+          windowTokPerSec: 0,
+          latestTtftMs: 0,
+          latestStreamingMs: 0,
+          sampleCount: 0,
+        },
+        breakdown: {
+          supported: false,
+          totalTokens: 0,
+          groups: [],
+        },
+        updatedAt: String(obj?.updatedAt || ''),
+      };
+    }
+
+    const hasStepSplit = m.lastCacheReadTokens > 0 || m.lastInputTokens > 0;
+    const splitCache = hasStepSplit ? m.lastCacheReadTokens : m.cacheReadTokens;
+    const splitNew = hasStepSplit ? m.lastInputTokens : m.inputTokens;
+    const splitDenom = splitCache + splitNew;
+    const cacheReadPercent =
+      splitDenom > 0 ? Number(((splitCache / splitDenom) * 100).toFixed(1)) : 0;
+    const newInputPercent =
+      splitDenom > 0 ? Number(Math.max(0, 100 - cacheReadPercent).toFixed(1)) : 0;
+    const outSum = m.thinkingOutputTokens + m.responseOutputTokens;
+    const turnOutput = outSum > 0 ? outSum : m.outputTokens;
+    const hasSpeed = Boolean(
+      m.windowTokPerSec > 0 ||
+        m.latestTokPerSec > 0 ||
+        m.avgTokPerSec > 0 ||
+        m.speedSampleCount > 0,
+    );
+
+    return {
+      ok: true,
+      engine,
+      modelName: m.modelName,
+      context: {
+        usedTokens: m.usedTokens,
+        estimatedTokensUsed: m.estimatedTokensUsed,
+        maxTokens: m.maxTokens,
+        percent: m.percent,
+        remainingTokens: m.remainingTokens,
+        remainingPercent: m.remainingPercent,
+        compactCount: m.compactCount,
+        truncationReason: '',
+        basis: 'reported',
+      },
+      turnSplit: {
+        cacheReadTokens: splitCache,
+        cacheReadPercent,
+        newInputTokens: splitNew,
+        newInputPercent,
+        outputTokens: turnOutput,
+        thinkingOutputTokens: m.thinkingOutputTokens,
+        responseOutputTokens: m.responseOutputTokens,
+      },
+      totals: {
+        totalTokens: m.totalTokens,
+        inputTokens: m.inputTokens,
+        cacheReadTokens: m.cacheReadTokens,
+        outputTokens: m.outputTokens,
+        reasoningOutputTokens: m.thinkingOutputTokens,
+      },
+      speed: {
+        supported: hasSpeed,
+        latestTokPerSec: m.latestTokPerSec,
+        avgTokPerSec: m.avgTokPerSec,
+        windowTokPerSec: m.windowTokPerSec,
+        latestTtftMs: m.latestTtftMs,
+        latestStreamingMs: m.latestStreamingMs,
+        sampleCount: m.speedSampleCount,
+      },
+      breakdown: {
+        supported: false,
+        totalTokens: m.usedTokens,
+        groups: [],
+      },
+      updatedAt: String(obj?.updatedAt || ''),
+    };
+  }
+
+  function resolveCtxBreakdownMeta(group, idx, t) {
+    const rawKey = String(group?.key || '').trim().toLowerCase();
+    const rawType = String(group?.type || '').trim().toLowerCase();
+    const rawName = String(group?.name || '').trim().toLowerCase();
+    const matched = CTX_BREAKDOWN_GROUPS_META.find(
+      (m) =>
+        (rawKey && m.match.includes(rawKey)) ||
+        (rawType && m.match.includes(rawType)) ||
+        (rawName && m.match.includes(rawName.replace(/\s+/g, '_'))),
+    );
+    if (matched) {
+      return {
+        color: matched.color,
+        label: t[matched.labelKey] || group?.name || group?.key || 'Other',
+        key: rawKey || rawType || matched.match[0],
+      };
+    }
+    return {
+      color: CTX_FALLBACK_COLORS[idx % CTX_FALLBACK_COLORS.length],
+      label: String(group?.name || group?.key || t.ctxGroupOther || 'Other'),
+      key: rawKey || rawType || `group-${idx}`,
+    };
+  }
+
+  function getActiveContextSourceTarget() {
+    if (
+      typeof openExternalCodexSessionId !== 'undefined' &&
+      openExternalCodexSessionId &&
+      typeof openExternalCodexSessionObj !== 'undefined' &&
+      openExternalCodexSessionObj
+    ) {
+      const sid = String(openExternalCodexSessionId).trim();
+      return {
+        kind: 'external_codex',
+        id: sid,
+        targetKey: `ext:${sid}`,
+        anchorId: 'btn-ext-ctx',
+        obj: openExternalCodexSessionObj,
+      };
+    }
+    if (
+      typeof openThreadId !== 'undefined' &&
+      openThreadId &&
+      typeof openThreadObj !== 'undefined' &&
+      openThreadObj
+    ) {
+      const tid = String(openThreadObj.threadId || openThreadId).trim();
+      return {
+        kind: 'thread',
+        id: tid,
+        targetKey: `thread:${tid}`,
+        anchorId: 'btn-comp-ctx',
+        obj: openThreadObj,
+      };
+    }
+    return null;
+  }
+
+  function resolveThreadContextDisplayDetail(target) {
+    const fallback = buildThreadContextFallbackDetail(target);
+    if (!target) return { detail: fallback, loading: false, needsFetch: false };
+    const m = extractThreadContextMetrics(target.obj);
+    const curStamp = m ? m.stamp : '';
+    const cached = ctxPopoverCache.get(target.targetKey);
+    const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const capOk =
+      typeof supportsThreadContextDetail === 'function' && supportsThreadContextDetail();
+    if (cached && cached.scopeEpoch === curEpoch && cached.data) {
+      const fresh =
+        cached.stamp === curStamp && Date.now() - cached.fetchedAt <= CTX_CACHE_TTL_MS;
+      const merged =
+        cached.stamp === curStamp
+          ? cached.data
+          : {
+              ...cached.data,
+              context: {
+                ...(cached.data.context || {}),
+                ...(fallback.context.usedTokens > 0 || fallback.context.maxTokens > 0
+                  ? fallback.context
+                  : {}),
+              },
+              speed: fallback.speed.supported ? fallback.speed : cached.data.speed,
+              totals: fallback.totals.totalTokens > 0 ? fallback.totals : cached.data.totals,
+            };
+      return {
+        detail: merged,
+        loading: Boolean(cached.loading),
+        needsFetch: Boolean(capOk && !fresh && !cached.loading),
+      };
+    }
+    return {
+      detail: fallback,
+      loading: Boolean(cached?.loading),
+      needsFetch: Boolean(capOk && !cached?.loading),
+    };
+  }
+
+  function buildThreadContextPopoverHtml(
+    detail,
+    target,
+    { loading = false, pinned = false } = {},
+  ) {
+    const t = L();
+    const ctx = detail?.context && typeof detail.context === 'object' ? detail.context : {};
+    const turn = detail?.turnSplit && typeof detail.turnSplit === 'object' ? detail.turnSplit : {};
+    const totals = detail?.totals && typeof detail.totals === 'object' ? detail.totals : {};
+    const speed = detail?.speed && typeof detail.speed === 'object' ? detail.speed : {};
+    const bd = detail?.breakdown && typeof detail.breakdown === 'object' ? detail.breakdown : {};
+
+    const usedTokens = Math.max(0, Number(ctx.usedTokens) || 0);
+    const estimatedTokensUsed = Math.max(0, Number(ctx.estimatedTokensUsed) || 0);
+    const maxTokens = Math.max(0, Number(ctx.maxTokens) || 0);
+    const hasMax = maxTokens > 0;
+    let percent =
+      ctx.percent !== null && ctx.percent !== undefined && Number.isFinite(Number(ctx.percent))
+        ? Math.max(0, Math.min(100, Number(ctx.percent)))
+        : hasMax
+          ? Math.max(0, Math.min(100, Number(((usedTokens / maxTokens) * 100).toFixed(1))))
+          : null;
+    const remainingTokens = hasMax
+      ? Math.max(
+          0,
+          Number.isFinite(Number(ctx.remainingTokens))
+            ? Number(ctx.remainingTokens)
+            : maxTokens - usedTokens,
+        )
+      : 0;
+    const remainingPercent =
+      percent !== null
+        ? Math.max(
+            0,
+            Number.isFinite(Number(ctx.remainingPercent))
+              ? Number(ctx.remainingPercent)
+              : Number((100 - percent).toFixed(1)),
+          )
+        : null;
+    const compactCount = Math.max(0, Math.floor(Number(ctx.compactCount) || 0));
+    const tone = resolveCtxTone(percent, hasMax);
+
+    const modelSub = String(detail?.modelName || '').trim();
+    const modelSubHtml = modelSub
+      ? `<span class="pt-ctx-model-sub" title="${esc(modelSub)}">${esc(modelSub)}</span>`
+      : '';
+    const compactBadgeHtml =
+      compactCount > 0
+        ? `<span class="pt-ctx-compact-pill">${esc(t.ctxCompactsBadge(compactCount))}</span>`
+        : '';
+    const closeBtnHtml = pinned
+      ? `<button type="button" id="btn-ctx-popover-close" class="pt-ctx-close-btn" title="${esc(t.ctxCloseTip)}" aria-label="${esc(t.ctxCloseTip)}">×</button>`
+      : '';
+    const hdrHtml = `<div class="pt-ctx-hdr"><div class="pt-ctx-title-wrap"><span class="pt-ctx-title">${esc(t.ctxWindowTitle)}</span>${modelSubHtml}</div><div class="pt-ctx-hdr-right">${compactBadgeHtml}${closeBtnHtml}</div></div>`;
+
+    const pctText = percent !== null ? formatCtxPercentText(percent) : '';
+    const summaryLeftText = pctText ? t.ctxUsedPctLabel(pctText) : t.ctxUsedRawLabel;
+    const summaryTokText = hasMax
+      ? `${formatCtxTokenCount(usedTokens)} / ${formatCtxTokenCount(maxTokens)}`
+      : formatCtxTokenCount(usedTokens);
+
+    const groups = Array.isArray(bd.groups) ? bd.groups : [];
+    const hasBreakdown = Boolean(bd.supported && groups.length > 0);
+    const barSegs = [];
+    const barDenom = hasMax ? maxTokens : Math.max(usedTokens, Number(bd.totalTokens) || 0, 1);
+
+    if (hasBreakdown) {
+      let accPct = 0;
+      groups.forEach((g, idx) => {
+        const num = Math.max(0, Number(g?.numTokens) || 0);
+        if (num <= 0) return;
+        const meta = resolveCtxBreakdownMeta(g, idx, t);
+        let segPct = hasMax
+          ? Number.isFinite(Number(g?.percent))
+            ? Math.max(0, Number(g.percent))
+            : (num / barDenom) * 100
+          : (num / barDenom) * 100;
+        segPct = Math.max(0, Math.min(100 - accPct, segPct));
+        if (segPct <= 0) return;
+        accPct += segPct;
+        barSegs.push(
+          `<span class="pt-ctx-bar-seg" style="width:${segPct.toFixed(2)}%;background:${meta.color}" title="${esc(meta.label)}: ${esc(formatCtxTokenCount(num))}"></span>`,
+        );
+      });
+    } else if (hasMax && usedTokens > 0) {
+      const cTok = Math.max(0, Number(turn.cacheReadTokens) || 0);
+      const nTok = Math.max(0, Number(turn.newInputTokens) || 0);
+      const totalPct = percent !== null ? percent : Math.min(100, (usedTokens / maxTokens) * 100);
+      if (cTok > 0 || nTok > 0) {
+        const splitSum = cTok + nTok;
+        const cPct = Number(((totalPct * cTok) / splitSum).toFixed(2));
+        const nPct = Number(Math.max(0, totalPct - cPct).toFixed(2));
+        if (cPct > 0) {
+          barSegs.push(
+            `<span class="pt-ctx-bar-seg" style="width:${cPct}%;background:#3b82f6"></span>`,
+          );
+        }
+        if (nPct > 0) {
+          barSegs.push(
+            `<span class="pt-ctx-bar-seg" style="width:${nPct}%;background:#f97316"></span>`,
+          );
+        }
+      } else {
+        barSegs.push(
+          `<span class="pt-ctx-bar-seg" style="width:${totalPct.toFixed(2)}%;background:var(--pt-accent)"></span>`,
+        );
+      }
+    }
+
+    const summaryHtml = `<div class="pt-ctx-summary"><div class="pt-ctx-summary-row"><span class="pt-ctx-summary-pct tone-${tone}">${esc(summaryLeftText)}</span><span class="pt-ctx-summary-tok">${esc(summaryTokText)}</span></div><div class="pt-ctx-bar" aria-hidden="true">${barSegs.join('')}</div></div>`;
+
+    const listRows = [];
+    if (hasBreakdown) {
+      const bdDenom = hasMax
+        ? maxTokens
+        : Math.max(Number(bd.totalTokens) || 0, usedTokens, 1);
+      groups.forEach((g, idx) => {
+        const meta = resolveCtxBreakdownMeta(g, idx, t);
+        const num = Math.max(0, Number(g?.numTokens) || 0);
+        const grpPct =
+          Number.isFinite(Number(g?.percent)) && g.percent !== null
+            ? Number(g.percent)
+            : bdDenom > 0
+              ? (num / bdDenom) * 100
+              : 0;
+        const pctStr = formatCtxPercentText(grpPct);
+        const children = Array.isArray(g?.children)
+          ? g.children.filter((c) => c && (Number(c.numTokens) > 0 || c.name))
+          : [];
+        if (children.length > 0) {
+          const isExp =
+            typeof ctxPopoverExpandedGroups !== 'undefined' &&
+            ctxPopoverExpandedGroups.has(meta.key);
+          const chevSvg =
+            typeof ICONS !== 'undefined' && ICONS.chevronRight
+              ? ICONS.chevronRight
+              : '>';
+          listRows.push(
+            `<button type="button" class="pt-ctx-row pt-ctx-row-btn${isExp ? ' is-expanded' : ''}" data-ctx-group="${esc(meta.key)}" aria-expanded="${isExp ? 'true' : 'false'}"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:${meta.color}"></span><span class="pt-ctx-name">${esc(meta.label)}</span><span class="pt-ctx-chev" aria-hidden="true">${chevSvg}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(num))}</span><span class="pt-ctx-pct">${esc(pctStr)}</span></span></button>`,
+          );
+          if (isExp) {
+            const childHtml = children
+              .slice(0, 6)
+              .map(
+                (ch) =>
+                  `<div class="pt-ctx-child-row"><span class="pt-ctx-child-name" title="${esc(ch.name || '')}">${esc(ch.name || '')}</span><span class="pt-ctx-child-val">${esc(formatCtxTokenCount(ch.numTokens))}</span></div>`,
+              )
+              .join('');
+            listRows.push(`<div class="pt-ctx-children">${childHtml}</div>`);
+          }
+        } else {
+          listRows.push(
+            `<div class="pt-ctx-row"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:${meta.color}"></span><span class="pt-ctx-name">${esc(meta.label)}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(num))}</span><span class="pt-ctx-pct">${esc(pctStr)}</span></span></div>`,
+          );
+        }
+      });
+    } else {
+      const cTok = Math.max(0, Number(turn.cacheReadTokens) || 0);
+      const nTok = Math.max(0, Number(turn.newInputTokens) || 0);
+      const oTok = Math.max(0, Number(turn.outputTokens) || 0);
+      const ctxDenom = hasMax ? maxTokens : 0;
+      const pushFallbackRow = (color, label, tok) => {
+        const pctStr = ctxDenom > 0 ? formatCtxPercentText((tok / ctxDenom) * 100) : '';
+        listRows.push(
+          `<div class="pt-ctx-row"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:${color}"></span><span class="pt-ctx-name">${esc(label)}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(tok))}</span>${pctStr ? `<span class="pt-ctx-pct">${esc(pctStr)}</span>` : ''}</span></div>`,
+        );
+      };
+      pushFallbackRow('#3b82f6', t.ctxCacheReuseLabel, cTok);
+      pushFallbackRow('#f97316', t.ctxNewInputLabel, nTok);
+      pushFallbackRow('#10b981', t.ctxOutputLabel, oTok);
+    }
+
+    if (hasMax) {
+      const remPctStr =
+        remainingPercent !== null ? formatCtxPercentText(remainingPercent) : '';
+      listRows.push(
+        `<div class="pt-ctx-row"><span class="pt-ctx-row-left"><span class="pt-ctx-dot is-remaining"></span><span class="pt-ctx-name">${esc(t.ctxRemainingLabel)}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(remainingTokens))}</span><span class="pt-ctx-pct">${esc(remPctStr)}</span></span></div>`,
+      );
+    }
+
+    let estNoteHtml = '';
+    if (
+      hasBreakdown &&
+      estimatedTokensUsed > 0 &&
+      usedTokens > 0 &&
+      Math.abs(estimatedTokensUsed - usedTokens) > 50
+    ) {
+      estNoteHtml = `<div class="pt-ctx-est-note">${esc(t.ctxEstimatedNote(formatCtxTokenCount(estimatedTokensUsed)))}</div>`;
+    }
+
+    const breakdownHtml = `<div class="pt-ctx-list">${listRows.join('')}</div>${estNoteHtml}`;
+
+    let cacheSecHtml = '';
+    const turnCache = Math.max(0, Number(turn.cacheReadTokens) || 0);
+    const turnNew = Math.max(0, Number(turn.newInputTokens) || 0);
+    const turnSum = turnCache + turnNew;
+    if (turnSum > 0) {
+      const cPct = Number.isFinite(Number(turn.cacheReadPercent))
+        ? Math.max(0, Math.min(100, Number(turn.cacheReadPercent)))
+        : Number(((turnCache / turnSum) * 100).toFixed(1));
+      const nPct = Number.isFinite(Number(turn.newInputPercent))
+        ? Math.max(0, Math.min(100, Number(turn.newInputPercent)))
+        : Number(Math.max(0, 100 - cPct).toFixed(1));
+      cacheSecHtml = `<div class="pt-ctx-divider"></div><div class="pt-ctx-cache-sec"><div class="pt-ctx-cache-bar" aria-hidden="true"><span class="pt-ctx-cache-fill" style="width:${cPct}%"></span><span class="pt-ctx-new-fill" style="width:${nPct}%"></span></div><div class="pt-ctx-row"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:#3b82f6"></span><span class="pt-ctx-name">${esc(t.ctxCacheReuseLabel)}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(turnCache))}</span><span class="pt-ctx-pct">${esc(formatCtxPercentText(cPct))}</span></span></div><div class="pt-ctx-row"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:#f97316"></span><span class="pt-ctx-name">${esc(t.ctxNewInputLabel)}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(turnNew))}</span><span class="pt-ctx-pct">${esc(formatCtxPercentText(nPct))}</span></span></div></div>`;
+    }
+
+    let totalsRowHtml = '';
+    const totIn = Math.max(0, Number(totals.inputTokens) || 0);
+    const totCache = Math.max(0, Number(totals.cacheReadTokens) || 0);
+    const totOut = Math.max(0, Number(totals.outputTokens) || 0);
+    if (!hasBreakdown && (totIn > 0 || totCache > 0 || totOut > 0)) {
+      const summary = t.ctxTotalsSummary(
+        formatCtxTokenCount(totIn),
+        formatCtxTokenCount(totCache),
+        formatCtxTokenCount(totOut),
+      );
+      totalsRowHtml = `<div class="pt-ctx-totals-row"><span>${esc(t.ctxTotalsLabel)}</span><span class="pt-ctx-totals-vals">${esc(summary)}</span></div>`;
+    }
+
+    const teleItems = [];
+    const primarySpeed =
+      Number(speed.windowTokPerSec) ||
+      Number(speed.latestTokPerSec) ||
+      Number(speed.avgTokPerSec) ||
+      0;
+    if (speed.supported && primarySpeed > 0) {
+      const speedText = formatCtxSpeedText(primarySpeed);
+      const latSpeed = formatCtxSpeedText(speed.latestTokPerSec);
+      const avgSpeed = formatCtxSpeedText(speed.avgTokPerSec);
+      const speedTip =
+        latSpeed && avgSpeed && typeof t.ctxSpeedMeta === 'function'
+          ? t.ctxSpeedMeta(latSpeed, avgSpeed)
+          : speedText;
+      teleItems.push(
+        `<div class="pt-ctx-tele-item" title="${esc(speedTip)}"><span class="pt-ctx-tele-lbl">${esc(t.ctxSpeedLabel)}</span><span class="pt-ctx-tele-val is-speed">${esc(speedText)}</span></div>`,
+      );
+    }
+    const ttftText = formatCtxLatencyText(speed.latestTtftMs);
+    if (ttftText) {
+      teleItems.push(
+        `<div class="pt-ctx-tele-item"><span class="pt-ctx-tele-lbl">${esc(t.ctxTtftLabel)}</span><span class="pt-ctx-tele-val">${esc(ttftText)}</span></div>`,
+      );
+    }
+    const thinkTok = Math.max(0, Number(turn.thinkingOutputTokens) || 0);
+    const replyTok = Math.max(0, Number(turn.responseOutputTokens) || 0);
+    if (thinkTok > 0 || replyTok > 0) {
+      teleItems.push(
+        `<div class="pt-ctx-tele-item"><span class="pt-ctx-tele-lbl">${esc(t.ctxOutputSplitLabel)}</span><span class="pt-ctx-tele-val">${esc(formatCtxTokenCount(thinkTok))} / ${esc(formatCtxTokenCount(replyTok))}</span></div>`,
+      );
+    }
+    const stepsCount = Math.max(0, Math.floor(Number(target?.obj?.toolStepCount) || 0));
+    if (stepsCount > 0) {
+      teleItems.push(
+        `<div class="pt-ctx-tele-item is-steps-tele"><span class="pt-ctx-tele-lbl">${esc(t.ctxStepsTelemetryLabel)}</span><span class="pt-ctx-tele-val">${esc(t.stepsUnit(stepsCount))}</span></div>`,
+      );
+    }
+
+    const footerHtml =
+      teleItems.length > 0
+        ? `<div class="pt-ctx-divider"></div><div class="pt-ctx-footer">${teleItems.join('')}</div>`
+        : '';
+    const loadingHtml =
+      loading && !hasBreakdown
+        ? `<div class="pt-ctx-est-note">${esc(t.ctxLoadingHint)}</div>`
+        : '';
+
+    return `${hdrHtml}${summaryHtml}${breakdownHtml}${cacheSecHtml}${totalsRowHtml}${footerHtml}${loadingHtml}`;
+  }
+
+  function clearCtxPopoverTimers() {
+    if (ctxPopoverOpenTimer) {
+      clearTimeout(ctxPopoverOpenTimer);
+      ctxPopoverOpenTimer = null;
+    }
+    if (ctxPopoverCloseTimer) {
+      clearTimeout(ctxPopoverCloseTimer);
+      ctxPopoverCloseTimer = null;
+    }
+  }
+
+  function abortCtxPopoverRequest() {
+    ctxPopoverReqSeq += 1;
+    if (ctxPopoverAbortController) {
+      try {
+        ctxPopoverAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      ctxPopoverAbortController = null;
+    }
+  }
+
+  function positionThreadContextPopover(anchorEl) {
+    const pop =
+      (typeof elCtxPopover !== 'undefined' && elCtxPopover) ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-ctx-popover')
+        : null);
+    if (!pop || !pop.style) return;
+    const winW =
+      typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+        ? window.innerWidth
+        : 480;
+    const winH =
+      typeof window !== 'undefined' && Number.isFinite(window.innerHeight) && window.innerHeight > 0
+        ? window.innerHeight
+        : 720;
+    const popW = Math.min(316, Math.max(236, winW - 20));
+    const rect =
+      anchorEl && typeof anchorEl.getBoundingClientRect === 'function'
+        ? anchorEl.getBoundingClientRect()
+        : null;
+    if (rect && (rect.width > 0 || rect.height > 0 || rect.top > 0 || rect.left > 0)) {
+      const idealLeft = rect.right - popW;
+      const clampedLeft = Math.max(10, Math.min(winW - popW - 10, idealLeft));
+      const bottomPx = Math.max(10, winH - rect.top + 8);
+      const maxH = Math.max(180, Math.min(460, rect.top - 18));
+      pop.style.left = `${Math.round(clampedLeft)}px`;
+      pop.style.right = 'auto';
+      pop.style.bottom = `${Math.round(bottomPx)}px`;
+      pop.style.maxHeight = `${Math.round(maxH)}px`;
+    } else {
+      pop.style.left = `${Math.round(Math.max(10, winW - popW - 14))}px`;
+      pop.style.right = 'auto';
+      pop.style.bottom = '62px';
+      pop.style.maxHeight = `${Math.max(180, Math.min(460, winH - 80))}px`;
+    }
+  }
+
+  function syncCtxTriggerButtonAria(openFlag) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    for (const id of ['btn-comp-ctx', 'btn-ext-ctx']) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      const active = Boolean(openFlag && ctxPopoverAnchorId === id);
+      btn.classList?.toggle?.('open', active);
+      btn.setAttribute?.('aria-expanded', active ? 'true' : 'false');
+    }
+  }
+
+  function renderThreadContextPopover() {
+    const pop =
+      (typeof elCtxPopover !== 'undefined' && elCtxPopover) ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-ctx-popover')
+        : null);
+    if (!pop) return;
+    if (!ctxPopoverOpen) {
+      pop.hidden = true;
+      syncCtxTriggerButtonAria(false);
+      return;
+    }
+    const target = getActiveContextSourceTarget();
+    if (!target) {
+      closeThreadContextPopover({ restoreTrigger: false });
+      return;
+    }
+    ctxPopoverTargetKey = target.targetKey;
+    if (!ctxPopoverAnchorId) ctxPopoverAnchorId = target.anchorId;
+    const { detail, loading } = resolveThreadContextDisplayDetail(target);
+    const html = buildThreadContextPopoverHtml(detail, target, {
+      loading,
+      pinned: ctxPopoverPinned,
+    });
+    if (pop.dataset?.renderedHtml !== html || pop.hidden) {
+      pop.innerHTML = html;
+      if (pop.dataset) pop.dataset.renderedHtml = html;
+      pop.hidden = false;
+    }
+    syncCtxTriggerButtonAria(true);
+    const anchorEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(ctxPopoverAnchorId || target.anchorId)
+        : null;
+    positionThreadContextPopover(anchorEl);
+  }
+
+  async function fetchThreadContextDetail(target, stamp, reqEpoch) {
+    if (!target || typeof supportsThreadContextDetail !== 'function' || !supportsThreadContextDetail()) {
+      return;
+    }
+    if (typeof fetchJsonWithTimeout !== 'function' || typeof buildScopePayload !== 'function') {
+      return;
+    }
+    abortCtxPopoverRequest();
+    const reqSeq = ++ctxPopoverReqSeq;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    ctxPopoverAbortController = controller;
+    const prevEntry = ctxPopoverCache.get(target.targetKey);
+    ctxPopoverCache.set(target.targetKey, {
+      targetKey: target.targetKey,
+      scopeEpoch: reqEpoch,
+      stamp,
+      fetchedAt: prevEntry?.fetchedAt || 0,
+      loading: true,
+      data: prevEntry?.data || null,
+    });
+    while (ctxPopoverCache.size > 24) {
+      const oldestKey = ctxPopoverCache.keys().next().value;
+      ctxPopoverCache.delete(oldestKey);
+    }
+    if (ctxPopoverOpen && ctxPopoverTargetKey === target.targetKey) {
+      renderThreadContextPopover();
+    }
+
+    try {
+      const queryPayload =
+        target.kind === 'external_codex'
+          ? buildScopePayload(
+              { externalCodexSessionId: target.id },
+              { stripUnmatchedHostConv: true },
+            )
+          : buildScopePayload({ threadId: target.id });
+      const qs = new URLSearchParams(queryPayload);
+      const url = `/api/thread_context_detail?${qs}`;
+      const { data } = await fetchJsonWithTimeout(
+        url,
+        { method: 'GET' },
+        {
+          timeoutMs: typeof API_READ_TIMEOUT_MS === 'number' ? API_READ_TIMEOUT_MS : 10_000,
+          signal: controller ? controller.signal : null,
+        },
+      );
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      const activeTarget = getActiveContextSourceTarget();
+      if (
+        reqSeq !== ctxPopoverReqSeq ||
+        reqEpoch !== curEpoch ||
+        !activeTarget ||
+        activeTarget.targetKey !== target.targetKey
+      ) {
+        return;
+      }
+      if (data && typeof data === 'object' && data.ok) {
+        ctxPopoverCache.set(target.targetKey, {
+          targetKey: target.targetKey,
+          scopeEpoch: curEpoch,
+          stamp,
+          fetchedAt: Date.now(),
+          loading: false,
+          data,
+        });
+      } else {
+        const cur = ctxPopoverCache.get(target.targetKey);
+        if (cur && cur.scopeEpoch === curEpoch) {
+          ctxPopoverCache.set(target.targetKey, { ...cur, loading: false });
+        }
+      }
+      if (ctxPopoverOpen && ctxPopoverTargetKey === target.targetKey) {
+        renderThreadContextPopover();
+      }
+    } catch {
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      const cur = ctxPopoverCache.get(target.targetKey);
+      if (cur && cur.scopeEpoch === curEpoch) {
+        ctxPopoverCache.set(target.targetKey, { ...cur, loading: false });
+      }
+      if (
+        reqSeq === ctxPopoverReqSeq &&
+        reqEpoch === curEpoch &&
+        ctxPopoverOpen &&
+        ctxPopoverTargetKey === target.targetKey
+      ) {
+        renderThreadContextPopover();
+      }
+    } finally {
+      if (reqSeq === ctxPopoverReqSeq && ctxPopoverAbortController === controller) {
+        ctxPopoverAbortController = null;
+      }
+    }
+  }
+
+  function openThreadContextPopover(anchorId, { pinned = false, forceFetch = false } = {}) {
+    clearCtxPopoverTimers();
+    const target = getActiveContextSourceTarget();
+    if (!target) return false;
+    const m = extractThreadContextMetrics(target.obj);
+    if (!m || (m.usedTokens <= 0 && !m.hasMax)) return false;
+    if (typeof closeModelMenu === 'function' && typeof modelMenuOpen !== 'undefined' && modelMenuOpen) {
+      closeModelMenu({ restoreHeader: false });
+    }
+    if (typeof closeSlashMenu === 'function' && typeof slashMenuOpen !== 'undefined' && slashMenuOpen) {
+      closeSlashMenu({ restoreHeader: false });
+    }
+    const changedTarget = ctxPopoverTargetKey && ctxPopoverTargetKey !== target.targetKey;
+    if (changedTarget) {
+      ctxPopoverExpandedGroups.clear();
+    }
+    ctxPopoverOpen = true;
+    ctxPopoverPinned = Boolean(pinned || ctxPopoverPinned);
+    ctxPopoverAnchorId = anchorId || target.anchorId;
+    ctxPopoverTargetKey = target.targetKey;
+    const { needsFetch } = resolveThreadContextDisplayDetail(target);
+    renderThreadContextPopover();
+    if (forceFetch || needsFetch) {
+      const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      fetchThreadContextDetail(target, m.stamp, reqEpoch);
+    }
+    return true;
+  }
+
+  function closeThreadContextPopover({ restoreTrigger = false } = {}) {
+    clearCtxPopoverTimers();
+    abortCtxPopoverRequest();
+    const prevAnchorId = ctxPopoverAnchorId;
+    const wasOpen = ctxPopoverOpen;
+    ctxPopoverOpen = false;
+    ctxPopoverPinned = false;
+    ctxPopoverAnchorId = '';
+    ctxPopoverTargetKey = '';
+    const pop =
+      (typeof elCtxPopover !== 'undefined' && elCtxPopover) ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-ctx-popover')
+        : null);
+    if (pop) {
+      pop.hidden = true;
+      if (pop.dataset) delete pop.dataset.renderedHtml;
+    }
+    syncCtxTriggerButtonAria(false);
+    if (
+      wasOpen &&
+      restoreTrigger &&
+      prevAnchorId &&
+      typeof document !== 'undefined' &&
+      typeof document.getElementById === 'function'
+    ) {
+      document.getElementById(prevAnchorId)?.focus?.();
+    }
+  }
+
+  function toggleThreadContextPopover(anchorId) {
+    if (ctxPopoverOpen && ctxPopoverPinned && (!anchorId || ctxPopoverAnchorId === anchorId)) {
+      closeThreadContextPopover({ restoreTrigger: false });
+      return false;
+    }
+    return openThreadContextPopover(anchorId, { pinned: true });
+  }
+
+  function resetThreadContextPopoverState({ clearCache = false } = {}) {
+    closeThreadContextPopover({ restoreTrigger: false });
+    ctxPopoverExpandedGroups.clear();
+    if (clearCache) {
+      ctxPopoverCache.clear();
+    }
+  }
+
+  function syncThreadContextPopoverOnUpdate() {
+    if (!ctxPopoverOpen) return;
+    const target = getActiveContextSourceTarget();
+    if (!target || (ctxPopoverTargetKey && ctxPopoverTargetKey !== target.targetKey)) {
+      closeThreadContextPopover({ restoreTrigger: false });
+      return;
+    }
+    const m = extractThreadContextMetrics(target.obj);
+    if (!m || (m.usedTokens <= 0 && !m.hasMax)) {
+      closeThreadContextPopover({ restoreTrigger: false });
+      return;
+    }
+    const { needsFetch } = resolveThreadContextDisplayDetail(target);
+    renderThreadContextPopover();
+    if (needsFetch) {
+      const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      fetchThreadContextDetail(target, m.stamp, reqEpoch);
+    }
+  }
+
+  function scheduleOpenThreadContextPopover(anchorId) {
+    if (ctxPopoverCloseTimer) {
+      clearTimeout(ctxPopoverCloseTimer);
+      ctxPopoverCloseTimer = null;
+    }
+    if (ctxPopoverOpen && ctxPopoverAnchorId === anchorId) {
+      renderThreadContextPopover();
+      return;
+    }
+    if (ctxPopoverOpenTimer) clearTimeout(ctxPopoverOpenTimer);
+    ctxPopoverOpenTimer = setTimeout(() => {
+      ctxPopoverOpenTimer = null;
+      openThreadContextPopover(anchorId, { pinned: false });
+    }, 160);
+  }
+
+  function scheduleCloseThreadContextPopover() {
+    if (ctxPopoverOpenTimer) {
+      clearTimeout(ctxPopoverOpenTimer);
+      ctxPopoverOpenTimer = null;
+    }
+    if (ctxPopoverPinned) return;
+    if (ctxPopoverCloseTimer) clearTimeout(ctxPopoverCloseTimer);
+    ctxPopoverCloseTimer = setTimeout(() => {
+      ctxPopoverCloseTimer = null;
+      if (ctxPopoverOpen && !ctxPopoverPinned) {
+        closeThreadContextPopover({ restoreTrigger: false });
+      }
+    }, 220);
+  }
+
+  function bindThreadContextPopoverEvents() {
+    if (typeof document === 'undefined') return;
+    const compMetaEl = document.getElementById?.('composer-meta');
+    const extFooterEl =
+      (typeof elExtReadonlyFooter !== 'undefined' && elExtReadonlyFooter) ||
+      document.getElementById?.('ext-readonly-footer');
+    const popEl =
+      (typeof elCtxPopover !== 'undefined' && elCtxPopover) ||
+      document.getElementById?.('pt-ctx-popover');
+
+    const bindHoverTriggerContainer = (containerEl, btnSelector, btnId) => {
+      if (!containerEl || typeof containerEl.addEventListener !== 'function') return;
+      if (containerEl.dataset?.ctxHoverBound === '1') return;
+      if (containerEl.dataset) containerEl.dataset.ctxHoverBound = '1';
+
+      containerEl.addEventListener('mouseover', (e) => {
+        const btn = e.target?.closest?.(btnSelector);
+        if (!btn) return;
+        const from = e.relatedTarget;
+        if (from && btn.contains?.(from)) return;
+        scheduleOpenThreadContextPopover(btnId);
+      });
+      containerEl.addEventListener('mouseout', (e) => {
+        const btn = e.target?.closest?.(btnSelector);
+        if (!btn) return;
+        if (btn.isConnected === false) return;
+        const to = e.relatedTarget;
+        if (to && (btn.contains?.(to) || popEl?.contains?.(to))) return;
+        scheduleCloseThreadContextPopover();
+      });
+    };
+
+    bindHoverTriggerContainer(compMetaEl, '#btn-comp-ctx', 'btn-comp-ctx');
+    bindHoverTriggerContainer(extFooterEl, '#btn-ext-ctx', 'btn-ext-ctx');
+
+    if (extFooterEl && typeof extFooterEl.addEventListener === 'function') {
+      extFooterEl.addEventListener('click', (e) => {
+        const extCtxBtn = e.target?.closest?.('#btn-ext-ctx');
+        if (!extCtxBtn || extCtxBtn.disabled) return;
+        e.stopPropagation();
+        toggleThreadContextPopover('btn-ext-ctx');
+      });
+    }
+
+    if (popEl && typeof popEl.addEventListener === 'function') {
+      popEl.addEventListener('mouseenter', () => {
+        clearCtxPopoverTimers();
+      });
+      popEl.addEventListener('mouseleave', (e) => {
+        const to = e.relatedTarget;
+        const anchorBtn =
+          ctxPopoverAnchorId && document.getElementById
+            ? document.getElementById(ctxPopoverAnchorId)
+            : null;
+        if (to && (popEl.contains?.(to) || anchorBtn?.contains?.(to))) return;
+        scheduleCloseThreadContextPopover();
+      });
+      popEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const closeBtn = e.target?.closest?.('#btn-ctx-popover-close');
+        if (closeBtn) {
+          closeThreadContextPopover({ restoreTrigger: true });
+          return;
+        }
+        const grpBtn = e.target?.closest?.('[data-ctx-group]');
+        if (grpBtn) {
+          const gKey = String(grpBtn.dataset?.ctxGroup || '').trim();
+          if (!gKey) return;
+          if (ctxPopoverExpandedGroups.has(gKey)) {
+            ctxPopoverExpandedGroups.delete(gKey);
+          } else {
+            ctxPopoverExpandedGroups.add(gKey);
+          }
+          ctxPopoverPinned = true;
+          renderThreadContextPopover();
+        }
+      });
+    }
+
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('click', (e) => {
+        if (!ctxPopoverOpen) return;
+        if (
+          e.target?.closest?.('#pt-ctx-popover') ||
+          e.target?.closest?.('#btn-comp-ctx') ||
+          e.target?.closest?.('#btn-ext-ctx')
+        ) {
+          return;
+        }
+        closeThreadContextPopover({ restoreTrigger: false });
+      });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', () => {
+        if (!ctxPopoverOpen) return;
+        const anchorEl =
+          ctxPopoverAnchorId && document.getElementById
+            ? document.getElementById(ctxPopoverAnchorId)
+            : null;
+        positionThreadContextPopover(anchorEl);
+      });
+    }
   }
 
   function setMemoryDirty(dirty) {
@@ -26558,6 +27932,9 @@
 
   // ---------- UI Event Bindings ----------
   function switchBoardTab(nextTab) {
+    if (typeof closeThreadContextPopover === 'function') {
+      closeThreadContextPopover({ restoreTrigger: false });
+    }
     const prevTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
     const targetTab = nextTab === 'library' || nextTab === 'archived' ? nextTab : 'threads';
     document.querySelectorAll('.nav-tab').forEach((b) => {
@@ -26695,6 +28072,9 @@
   }
   if (typeof bindTaskDossierEvents === 'function') {
     bindTaskDossierEvents(document);
+  }
+  if (typeof bindThreadContextPopoverEvents === 'function') {
+    bindThreadContextPopoverEvents();
   }
 
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
@@ -26895,6 +28275,14 @@
       if (modelBtn && !modelBtn.disabled) {
         e.stopPropagation();
         toggleModelMenu();
+        return;
+      }
+      const ctxBtn = e.target.closest('#btn-comp-ctx');
+      if (ctxBtn && !ctxBtn.disabled) {
+        e.stopPropagation();
+        if (typeof toggleThreadContextPopover === 'function') {
+          toggleThreadContextPopover('btn-comp-ctx');
+        }
         return;
       }
       const wtBtn = e.target.closest('#btn-comp-wt');
@@ -27311,6 +28699,14 @@
   document.addEventListener('keydown', (e) => {
     if (isImeComposing || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
+      if (typeof ctxPopoverOpen !== 'undefined' && ctxPopoverOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof closeThreadContextPopover === 'function') {
+          closeThreadContextPopover({ restoreTrigger: true });
+        }
+        return;
+      }
       if (slashMenuOpen) {
         e.preventDefault();
         e.stopPropagation();
