@@ -1661,3 +1661,349 @@ if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, msg,
   assert.ok(turnCompleted2?.ptTimestamp, 'Relay must stamp ptTimestamp on turn.completed');
   assert.ok(Date.parse(turnCompleted2.ptTimestamp) - Date.parse(threadStarted2.ptTimestamp) >= 900);
 });
+
+test('Issue #55: non-fatal item.error converges to normal completion (auto-sync + zero watchdog false alert), while real failures & multi-turn switches behave accurately', async (t) => {
+  const { tempRoot } = makeEnv(t, 'pt-codex-issue55-life-');
+  const repoDir = join(tempRoot, 'issue55-repo');
+  initGitRepo(repoDir);
+  const key = seedCoordinator(repoDir, 'coord-issue55-1');
+
+  const agentApiLog = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, agentApiLog);
+  const codexLog = join(tempRoot, 'codex-invocations.jsonl');
+
+  const customJs = join(tempRoot, 'mock-codex-issue55.mjs');
+  writeFileSync(
+    customJs,
+    `import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+const argv = process.argv.slice(2);
+if (argv[0] === '--version') {
+  process.stdout.write('codex-cli 0.172.0\\n');
+  process.exit(0);
+}
+if (argv[0] === 'login' && argv[1] === 'status') {
+  process.stderr.write('Logged in using ChatGPT\\n');
+  process.exit(0);
+}
+
+let promptText = '';
+process.stdin.setEncoding('utf8');
+for await (const chunk of process.stdin) promptText += chunk;
+
+let outputFile = '';
+for (let i = 0; i < argv.length; i++) {
+  if ((argv[i] === '-o' || argv[i] === '--output-last-message') && i + 1 < argv.length) {
+    outputFile = argv[i + 1];
+  }
+}
+
+appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ argv, promptText }) + '\\n', 'utf8');
+const emit = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+emit({ type: 'thread.started', thread_id: '019cf055-aaaa-7bbb-cccc-1234567890ab' });
+emit({ type: 'turn.started' });
+
+if (promptText.includes('[TURN_FAILED]')) {
+  emit({ type: 'item.completed', item: { id: 'item_warn', type: 'error', message: 'Plugin marketplace refresh timed out after 30s' } });
+  emit({ type: 'turn.failed', error: { message: 'Fatal Turn 2 model failure' } });
+  process.exit(1);
+}
+
+if (promptText.includes('[CRASH_NO_TURN_COMPLETED]')) {
+  emit({ type: 'item.completed', item: { id: 'item_warn_crash', type: 'error', message: 'Plugin marketplace refresh timed out after 30s' } });
+  process.stderr.write('Unexpected fatal EOF before turn.completed\\n');
+  process.exit(2);
+}
+
+// Non-fatal item.error followed by full agent_message + turn.completed + exit 0
+emit({
+  type: 'item.completed',
+  item: {
+    id: 'item_6',
+    type: 'error',
+    message: 'Failed to refresh plugin marketplace: request timed out after 30s',
+  },
+});
+const reply = promptText.includes('[RETRY_TURN]')
+  ? 'Turn 3 recovery succeeded.\\n\\n### 线程总结\\n- 重试轮含非致命警告但已正常完成。'
+  : 'Task completed cleanly despite marketplace warning.\\n\\n### 线程总结\\n- 已完成代码分析与测试。';
+emit({
+  type: 'item.completed',
+  item: { id: 'item_msg_ok', type: 'agent_message', text: reply },
+});
+if (outputFile) {
+  mkdirSync(dirname(outputFile), { recursive: true });
+  writeFileSync(outputFile, reply, 'utf8');
+}
+emit({
+  type: 'turn.completed',
+  usage: { input_tokens: 1200, cached_input_tokens: 200, output_tokens: 300 },
+});
+process.exit(0);
+`,
+    'utf8',
+  );
+
+  let customBin;
+  if (process.platform === 'win32') {
+    customBin = join(tempRoot, 'mock-codex-issue55.cmd');
+    writeFileSync(customBin, `@echo off\r\n"${process.execPath}" "${customJs}" %*\r\n`, 'utf8');
+  } else {
+    customBin = join(tempRoot, 'mock-codex-issue55.sh');
+    writeFileSync(customBin, `#!/bin/sh\nexec "${process.execPath}" "${customJs}" "$@"\n`, 'utf8');
+    chmodSync(customBin, 0o755);
+  }
+
+  const settings = loadSettings();
+  settings.codex.binaryPath = customBin;
+  saveSettings(settings);
+
+  // 1. Dispatch thread that hits non-fatal item.error and finishes turn.completed + exitCode 0
+  const thread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-issue55-1',
+    title: 'Issue 55 non-fatal warning run',
+    taskPrompt: 'Inspect codebase and report findings.',
+    createWorktree: false,
+    threadType: 'readonly',
+    engine: 'codex',
+  });
+
+  const finished = await waitFor(() => {
+    const cur = loadRegistry().threads[thread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' &&
+      cur.codex?.exitedAt &&
+      !isCodexThreadProcessRunning(cur) &&
+      cur.notifiedCoordinatorAt
+      ? cur
+      : null;
+  }, { label: 'non-fatal item.error thread finished & notified coordinator', timeoutMs: 10000 });
+
+  assert.equal(finished.codex.abnormalExit, false);
+  assert.equal(finished.codex.exitCode, 0);
+  assert.equal(finished.codex.lastError, '');
+  assert.notEqual(finished.waitingReason, 'error');
+  assert.equal(String(finished.lastSummary || '').startsWith('[Codex 异常退出]'), false);
+  assert.match(finished.lastSummary, /已完成代码分析与测试/);
+
+  const cbEntries1 = readAgentApiLog(agentApiLog);
+  assert.equal(cbEntries1.length, 1);
+  assert.match(parseAgentApiMessage(cbEntries1[0].args), /\[THREAD_COMPLETION_SYNC\]/);
+
+  // Non-fatal item.error stays visible in timeline
+  const msgView = await getThreadMessages({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-issue55-1',
+    requireScope: true,
+  });
+  assert.ok(
+    msgView.items.some(
+      (it) => it.kind === 'error' && it.nonFatal === true && /Failed to refresh plugin marketplace/.test(it.text),
+    ),
+    'Timeline must keep non-fatal item.error visible for diagnostics',
+  );
+  assert.ok(
+    msgView.items.some((it) => it.kind === 'assistant' && /已完成代码分析与测试/.test(it.text)),
+  );
+
+  // Watchdog patrol must NOT emit codex_process_failed
+  const wdOk = await patrolProjectScope(key, {
+    manual: true,
+    deps: {
+      getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
+    },
+  });
+  assert.equal(wdOk.stalledCount, 0);
+  assert.equal(wdOk.alertedCount, 0);
+  assert.equal(readAgentApiLog(agentApiLog).length, 1);
+
+  // 1b. Simulate stale pre-fix DB state (abnormalExit: true, waitingReason: 'error') with zero prior sync claim ->
+  // both watchdog & syncThreads() (pendingAutoSyncIds) must converge cleanly and trigger [THREAD_COMPLETION_SYNC]
+  const evFile1 = getCodexEventsPath(finished);
+  const rawEvents1 = readFileSync(evFile1, 'utf8');
+  const seedPreFixThread = (tid, localId, seq) => {
+    const preRunDir = join(dirname(dirname(evFile1)), tid);
+    const preEvPath = join(preRunDir, 'events.jsonl');
+    mkdirSync(preRunDir, { recursive: true });
+    writeFileSync(preEvPath, rawEvents1, 'utf8');
+    mutateRegistry((freshReg) => {
+      freshReg.threads[tid] = {
+        threadId: tid,
+        projectSeq: seq,
+        localId,
+        displayId: localId,
+        conversationId: `codex:${tid}`,
+        coordinatorId: 'coord-issue55-1',
+        workspaceKey: key,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        threadType: 'readonly',
+        engine: 'codex',
+        title: `Stale pre-fix ${localId}`,
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'waiting',
+        waitingReason: 'error',
+        archived: false,
+        lastSummary: '[Codex 异常退出] Failed to refresh plugin marketplace',
+        codex: {
+          sessionId: finished.codex.sessionId,
+          runDir: preRunDir,
+          eventsFile: preEvPath,
+          turnSeq: 1,
+          exitedTurnSeq: 1,
+          exitedAt: finished.codex.exitedAt,
+          exitCode: 0,
+          exitSignal: '',
+          abnormalExit: true,
+          lastError: 'Failed to refresh plugin marketplace',
+        },
+        createdAt: finished.createdAt,
+        updatedAt: finished.updatedAt,
+      };
+    });
+  };
+
+  const staleWdTid = 'pt-issue55-stale-wd';
+  seedPreFixThread(staleWdTid, 'thr-055', 55);
+  const wdStaleHealed = await patrolProjectScope(key, {
+    manual: true,
+    targetThreadId: staleWdTid,
+    deps: {
+      getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
+    },
+  });
+  assert.equal(wdStaleHealed.stalledCount, 0, 'Watchdog must not alert codex_process_failed when turn.completed + exitCode 0 + !hasTurnError');
+  assert.equal(wdStaleHealed.alertedCount, 0);
+  assert.equal(readAgentApiLog(agentApiLog).length, 1);
+  const healedAfterWd = loadRegistry().threads[staleWdTid];
+  assert.equal(healedAfterWd.codex.abnormalExit, false);
+  assert.notEqual(healedAfterWd.waitingReason, 'error');
+
+  // Verify syncThreads() pendingAutoSyncIds heals a pre-fix thread and auto-delivers [THREAD_COMPLETION_SYNC]
+  const staleSyncTid = 'pt-issue55-stale-sync';
+  seedPreFixThread(staleSyncTid, 'thr-056', 56);
+  await syncThreads({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-issue55-1',
+    requireScope: true,
+  });
+  const afterSyncHeal = loadRegistry().threads[staleSyncTid];
+  assert.equal(afterSyncHeal.codex.abnormalExit, false);
+  assert.notEqual(afterSyncHeal.waitingReason, 'error');
+  assert.ok(afterSyncHeal.notifiedCoordinatorAt, 'syncThreads pendingAutoSyncIds must deliver completion callback');
+  assert.ok(readAgentApiLog(agentApiLog).length >= 2);
+  const logMsgsAfterSync = readAgentApiLog(agentApiLog).map((entry) => parseAgentApiMessage(entry.args));
+  assert.ok(
+    logMsgsAfterSync.some((msg) => msg.includes('thr-056') && msg.includes('[THREAD_COMPLETION_SYNC]')),
+    'pendingAutoSyncIds must send [THREAD_COMPLETION_SYNC] for healed thr-056',
+  );
+  // Clean up test synthetic threads from active pool before continuing to Turn 2/3 assertions
+  mutateRegistry((freshReg) => {
+    delete freshReg.threads[staleWdTid];
+    delete freshReg.threads[staleSyncTid];
+  });
+  const baselineCallbackCount = readAgentApiLog(agentApiLog).length;
+
+  // 2. Multi-turn: Turn 2 triggers genuine [TURN_FAILED] after Turn 1 succeeded -> abnormalExit === true + watchdog alert
+  await sendThreadMessage({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-issue55-1',
+    requireScope: true,
+    message: 'Run turn 2 [TURN_FAILED]',
+  });
+  const turn2Failed = await waitFor(() => {
+    const cur = loadRegistry().threads[thread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' &&
+      cur.codex?.turnSeq === 2 &&
+      cur.codex?.exitedTurnSeq === 2 &&
+      !isCodexThreadProcessRunning(cur) &&
+      cur.codex?.abnormalExit === true
+      ? cur
+      : null;
+  }, { label: 'turn 2 genuine turn.failed recorded', timeoutMs: 10000 });
+  assert.equal(turn2Failed.waitingReason, 'error');
+  assert.match(turn2Failed.codex.lastError, /Fatal Turn 2 model failure/);
+  assert.equal(readAgentApiLog(agentApiLog).length, baselineCallbackCount, 'Failed turn 2 must NOT send completion callback');
+
+  const wdFail = await patrolProjectScope(key, {
+    manual: true,
+    deps: {
+      getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
+    },
+  });
+  assert.equal(wdFail.stalledCount, 1);
+  assert.equal(wdFail.alertedCount, 1);
+  const alertsAfterT2 = readAgentApiLog(agentApiLog);
+  assert.equal(alertsAfterT2.length, baselineCallbackCount + 1);
+  assert.match(parseAgentApiMessage(alertsAfterT2[baselineCallbackCount].args), /codex_process_failed/);
+
+  // 3. Multi-turn recovery: Turn 3 retries with non-fatal item.error + turn.completed -> recovers cleanly
+  await sendThreadMessage({
+    threadId: thread.displayId,
+    workspacePath: repoDir,
+    coordinatorId: 'coord-issue55-1',
+    requireScope: true,
+    message: 'Retry turn 3 [RETRY_TURN]',
+  });
+  const turn3Recovered = await waitFor(() => {
+    const cur = loadRegistry().threads[thread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' &&
+      cur.codex?.turnSeq === 3 &&
+      cur.codex?.exitedTurnSeq === 3 &&
+      !cur.codex?.abnormalExit &&
+      !isCodexThreadProcessRunning(cur) &&
+      Number(cur.lastSyncedStepIndex) > Number(turn2Failed.lastSyncedStepIndex || 0)
+      ? cur
+      : null;
+  }, { label: 'turn 3 recovery with non-fatal warning converged cleanly', timeoutMs: 10000 });
+  assert.equal(turn3Recovered.codex.abnormalExit, false);
+  assert.equal(turn3Recovered.codex.lastError, '');
+  assert.notEqual(turn3Recovered.waitingReason, 'error');
+  assert.match(turn3Recovered.lastSummary, /重试轮含非致命警告但已正常完成/);
+  assert.equal(readAgentApiLog(agentApiLog).length, baselineCallbackCount + 2);
+  assert.match(parseAgentApiMessage(readAgentApiLog(agentApiLog)[baselineCallbackCount + 1].args), /\[THREAD_COMPLETION_SYNC\]/);
+
+  const wdRecovered = await patrolProjectScope(key, {
+    manual: true,
+    deps: {
+      getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
+    },
+  });
+  assert.equal(wdRecovered.stalledCount, 0);
+  assert.equal(wdRecovered.alertedCount, 0);
+
+  // 4. Genuine crash without turn.completed after non-fatal item.error -> abnormalExit === true + watchdog alert
+  const crashThread = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'coord-issue55-1',
+    title: 'Issue 55 missing turn.completed crash',
+    taskPrompt: 'Trigger [CRASH_NO_TURN_COMPLETED]',
+    createWorktree: false,
+    threadType: 'readonly',
+    engine: 'codex',
+  });
+  const crashed = await waitFor(() => {
+    const cur = loadRegistry().threads[crashThread.threadId];
+    return cur?.runState === 'RUN_STATE_IDLE' &&
+      cur.codex?.exitedAt &&
+      !isCodexThreadProcessRunning(cur)
+      ? cur
+      : null;
+  }, { label: 'crash without turn.completed recorded', timeoutMs: 10000 });
+  assert.equal(crashed.codex.abnormalExit, true);
+  assert.equal(crashed.waitingReason, 'error');
+  assert.equal(readAgentApiLog(agentApiLog).length, baselineCallbackCount + 2, 'Crash without turn.completed must NOT send completion sync');
+
+  const wdCrash = await patrolProjectScope(key, {
+    manual: true,
+    deps: {
+      getConversation: async () => ({ conversation: { state: { runState: 'RUN_STATE_IDLE' } } }),
+    },
+  });
+  assert.equal(wdCrash.stalledCount, 1);
+  assert.equal(wdCrash.alertedCount, 1);
+  assert.match(parseAgentApiMessage(readAgentApiLog(agentApiLog)[baselineCallbackCount + 2].args), /codex_process_failed/);
+});

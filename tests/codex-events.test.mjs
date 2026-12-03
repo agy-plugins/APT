@@ -603,3 +603,255 @@ test('Issue #31 P1-1/P1-2/P1-3/P2-1/P2-2: sessionId regex guard, multiline ANTIG
   assert.match(cmdCall.detail, /ANTIGRAVITY_CSRF_TOKEN=\[redacted\]/);
   assert.match(cmdCall.detail, /END_CMD/);
 });
+
+test('Issue #55: non-fatal item.error stays visible without triggering hasTurnError, while real failures and multi-turn transitions converge accurately', (t) => {
+  const root = makeTempDir(t, 'pt-codex-issue55-events-');
+
+  // 1. Full happy path with non-fatal item.completed(type="error") -> agent_message -> turn.completed -> pt.turn_exit(0)
+  const warnEventsPath = join(root, 'nonfatal-item-error.jsonl');
+  writeFileSync(
+    warnEventsPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Run task with marketplace timeout', createdAt: '2026-12-03T01:00:00.000Z' }),
+      JSON.stringify({ type: 'thread.started', thread_id: '0199a213-issue55-warn-1' }),
+      JSON.stringify({ type: 'turn.started', ptTimestamp: '2026-12-03T01:00:01.000Z' }),
+      JSON.stringify({
+        type: 'item.completed',
+        ptTimestamp: '2026-12-03T01:00:31.000Z',
+        item: {
+          id: 'item_6',
+          type: 'error',
+          message: 'Background plugin marketplace refresh timed out after 30s (Authorization: Bearer tokSecret55)',
+        },
+      }),
+      JSON.stringify({
+        type: 'item.completed',
+        ptTimestamp: '2026-12-03T01:00:40.000Z',
+        item: {
+          id: 'msg_1',
+          type: 'agent_message',
+          text: 'All requested edits succeeded.\n\n### 线程总结\n已完成修复与校验。',
+        },
+      }),
+      JSON.stringify({
+        type: 'turn.completed',
+        ptTimestamp: '2026-12-03T01:00:41.000Z',
+        usage: { input_tokens: 800, cached_input_tokens: 200, output_tokens: 150 },
+      }),
+      JSON.stringify({
+        type: 'pt.turn_exit',
+        turn: 1,
+        exitCode: 0,
+        signal: '',
+        endedAt: '2026-12-03T01:00:41.500Z',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const tlWarn = parseCodexThreadTimeline('thr-55-warn', [], {
+    overrideEventsPath: warnEventsPath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  const warnErrItems = tlWarn.items.filter((it) => it.kind === 'error');
+  assert.equal(warnErrItems.length, 1, 'Non-fatal item.error must remain visible in timeline');
+  assert.equal(warnErrItems[0].nonFatal, true);
+  assert.match(warnErrItems[0].text, /Background plugin marketplace refresh timed out/);
+  assert.equal(warnErrItems[0].text.includes('tokSecret55'), false);
+  assert.match(warnErrItems[0].text, /\[redacted\]/);
+
+  assert.equal(tlWarn.reduced.hasTurnError, false);
+  assert.equal(tlWarn.reduced.lastError, '');
+  assert.equal(tlWarn.reduced.turnCompletedInCurrentTurn, true);
+  assert.equal(tlWarn.reduced.turnExitCode, 0);
+  assert.equal(tlWarn.reduced.nonFatalItemErrors.length, 1);
+  assert.match(tlWarn.reduced.lastItemWarning, /Background plugin marketplace refresh timed out/);
+  assert.match(tlWarn.reduced.lastSummary, /已完成修复与校验/);
+  assert.equal(tlWarn.reduced.lastSummary.startsWith('[Codex 异常退出]'), false);
+
+  const actWarn = peekCodexLiveActivity('thr-55-warn', {
+    overrideEventsPath: warnEventsPath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.equal(actWarn.hasTurnError, false);
+  assert.equal(actWarn.lastError, '');
+  assert.equal(actWarn.turnCompletedInCurrentTurn, true);
+  assert.equal(actWarn.nonFatalItemErrors.length, 1);
+
+  const compWarn = extractCodexThreadCompletion('thr-55-warn', { overrideEventsPath: warnEventsPath });
+  assert.equal(compWarn.hasTurnError, false);
+  assert.equal(compWarn.turnCompletedInCurrentTurn, true);
+  assert.ok(compWarn.stepIndex >= 0);
+  assert.match(compWarn.fullReport, /已完成修复与校验/);
+
+  // 2. Genuine failures still produce hasTurnError === true and turnCompletedInCurrentTurn === false
+  // 2a. turn.failed after non-fatal item.error
+  const failTurnPath = join(root, 'fatal-turn-failed.jsonl');
+  writeFileSync(
+    failTurnPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Run failing turn', createdAt: '2026-12-03T02:00:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'w1', type: 'error', message: 'Plugin timeout warning' } }),
+      JSON.stringify({ type: 'turn.failed', error: { message: 'Model quota exhausted' } }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 1, signal: '', endedAt: '2026-12-03T02:00:05.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const actFail = peekCodexLiveActivity('thr-55-fail', { overrideEventsPath: failTurnPath, runState: 'RUN_STATE_IDLE' });
+  assert.equal(actFail.hasTurnError, true);
+  assert.equal(actFail.turnCompletedInCurrentTurn, false);
+  assert.match(actFail.lastError, /Model quota exhausted/);
+
+  // 2b. Unrecovered top-level `error` event without subsequent turn.completed
+  const topErrFatalPath = join(root, 'top-error-fatal.jsonl');
+  writeFileSync(
+    topErrFatalPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Run top error', createdAt: '2026-12-03T02:10:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'error', message: 'Fatal stream disconnect' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 1, signal: '', endedAt: '2026-12-03T02:10:02.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const actTopFatal = peekCodexLiveActivity('thr-55-top-fatal', { overrideEventsPath: topErrFatalPath, runState: 'RUN_STATE_IDLE' });
+  assert.equal(actTopFatal.hasTurnError, true);
+  assert.equal(actTopFatal.turnCompletedInCurrentTurn, false);
+  assert.match(actTopFatal.lastError, /Fatal stream disconnect/);
+
+  // 2c. Transient top-level `error` followed by normal turn.completed & exitCode=0 recovers cleanly
+  const topErrRecoveredPath = join(root, 'top-error-recovered.jsonl');
+  writeFileSync(
+    topErrRecoveredPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Run transient reconnect', createdAt: '2026-12-03T02:20:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'error', message: 'Reconnecting stream... 1/5' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'msg_rec', type: 'agent_message', text: 'Recovered output' } }),
+      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 100, output_tokens: 20 } }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '', endedAt: '2026-12-03T02:20:05.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const tlTopRec = parseCodexThreadTimeline('thr-55-top-rec', [], { overrideEventsPath: topErrRecoveredPath, runState: 'RUN_STATE_IDLE' });
+  assert.equal(tlTopRec.reduced.hasTurnError, false);
+  assert.equal(tlTopRec.reduced.lastError, '');
+  assert.equal(tlTopRec.reduced.turnCompletedInCurrentTurn, true);
+  assert.ok(tlTopRec.items.some((it) => it.kind === 'error' && /Reconnecting stream/.test(it.text)));
+
+  // 2d. Non-zero exitCode=1 even if turn.completed arrived, and synthetic null exitCode without turn.completed
+  const nonZeroAfterCompletePath = join(root, 'nonzero-after-complete.jsonl');
+  writeFileSync(
+    nonZeroAfterCompletePath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Crash on exit', createdAt: '2026-12-03T02:30:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 50, output_tokens: 10 } }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 1, signal: '', endedAt: '2026-12-03T02:30:03.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const actNonZero = peekCodexLiveActivity('thr-55-nz', { overrideEventsPath: nonZeroAfterCompletePath, runState: 'RUN_STATE_IDLE' });
+  assert.equal(actNonZero.hasTurnError, true);
+  assert.equal(actNonZero.turnCompletedInCurrentTurn, false);
+
+  const missingCompleteNullExitPath = join(root, 'missing-complete-null-exit.jsonl');
+  writeFileSync(
+    missingCompleteNullExitPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Died silently', createdAt: '2026-12-03T02:35:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'w-null', type: 'error', message: 'Plugin timeout' } }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: null, signal: '', abnormal: true, endedAt: '2026-12-03T02:35:10.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const actNullAbnormal = peekCodexLiveActivity('thr-55-null-abn', {
+    overrideEventsPath: missingCompleteNullExitPath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.equal(actNullAbnormal.hasTurnError, true);
+  assert.equal(actNullAbnormal.turnCompletedInCurrentTurn, false);
+  assert.equal(actNullAbnormal.lastCompletedAt, '');
+
+  // 3. Multi-turn switches:
+  // 3a. Turn 1 non-fatal item.error + turn.completed -> Turn 2 genuine turn.failed
+  const multiWarnThenFailPath = join(root, 'multi-warn-then-fail.jsonl');
+  writeFileSync(
+    multiWarnThenFailPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1', createdAt: '2026-12-03T03:00:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'w_t1', type: 'error', message: 'Turn 1 plugin timeout' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm_t1', type: 'agent_message', text: 'Turn 1 finished cleanly.' } }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: '2026-12-03T03:00:05.000Z' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '', endedAt: '2026-12-03T03:00:05.500Z' }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2', createdAt: '2026-12-03T03:01:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'turn.failed', error: { message: 'Turn 2 fatal failure' } }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 2, exitCode: 1, signal: '', endedAt: '2026-12-03T03:01:04.000Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const compWarnThenFail = extractCodexThreadCompletion('thr-55-m1', {
+    overrideEventsPath: multiWarnThenFailPath,
+  });
+  assert.equal(compWarnThenFail.hasTurnError, true);
+  assert.equal(compWarnThenFail.turnCompletedInCurrentTurn, false);
+  assert.equal(compWarnThenFail.turnExitCode, 1);
+  assert.match(compWarnThenFail.lastError, /Turn 2 fatal failure/);
+  assert.equal(compWarnThenFail.fullReport, '', 'Stale Turn 1 fullReport must not leak into failed Turn 2');
+  assert.deepEqual(compWarnThenFail.nonFatalItemErrors, []);
+
+  // 3b. Turn 1 turn.failed -> Turn 2 non-fatal item.error + normal turn.completed
+  const multiFailThenWarnOkPath = join(root, 'multi-fail-then-warn-ok.jsonl');
+  writeFileSync(
+    multiFailThenWarnOkPath,
+    [
+      JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'Turn 1 fails', createdAt: '2026-12-03T03:10:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'turn.failed', error: { message: 'Turn 1 crashed' } }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 1, exitCode: 1, signal: '', endedAt: '2026-12-03T03:10:02.000Z' }),
+      JSON.stringify({ type: 'pt.turn_input', turn: 2, text: 'Turn 2 retries', createdAt: '2026-12-03T03:11:00.000Z' }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'w_t2', type: 'error', message: 'Turn 2 non-fatal marketplace warning' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm_t2', type: 'agent_message', text: 'Turn 2 succeeded.\n\n### 线程总结\n二轮重试成功。' } }),
+      JSON.stringify({ type: 'turn.completed', ptTimestamp: '2026-12-03T03:11:08.000Z' }),
+      JSON.stringify({ type: 'pt.turn_exit', turn: 2, exitCode: 0, signal: '', endedAt: '2026-12-03T03:11:08.500Z' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const compFailThenOk = extractCodexThreadCompletion('thr-55-m2', {
+    overrideEventsPath: multiFailThenWarnOkPath,
+  });
+  assert.equal(compFailThenOk.hasTurnError, false);
+  assert.equal(compFailThenOk.lastError, '');
+  assert.equal(compFailThenOk.turnCompletedInCurrentTurn, true);
+  assert.equal(compFailThenOk.turnExitCode, 0);
+  assert.match(compFailThenOk.lastItemWarning, /Turn 2 non-fatal marketplace warning/);
+  assert.match(compFailThenOk.fullReport, /二轮重试成功/);
+
+  // 3c. Multi-turn without pt.turn_input boundary (bare turn.started -> turn.failed -> turn.started -> item.error -> turn.completed)
+  const bareMultiPath = join(root, 'bare-multi-turn.jsonl');
+  writeFileSync(
+    bareMultiPath,
+    [
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'turn.failed', error: { message: 'Bare turn 1 failed' } }),
+      JSON.stringify({ type: 'turn.started' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'w_bare', type: 'error', message: 'Bare non-fatal warning' } }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'm_bare', type: 'agent_message', text: 'Bare turn 2 ok' } }),
+      JSON.stringify({ type: 'turn.completed' }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const actBare = peekCodexLiveActivity('thr-55-bare', {
+    overrideEventsPath: bareMultiPath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.equal(actBare.hasTurnError, false);
+  assert.equal(actBare.lastError, '');
+  assert.equal(actBare.turnCompletedInCurrentTurn, true);
+  assert.match(actBare.lastItemWarning, /Bare non-fatal warning/);
+});

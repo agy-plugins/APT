@@ -1801,3 +1801,102 @@ test('Issue #6 P1-8: Threads waiting on user action (ask_question / confirmation
   assert.equal(waitEval.skipReason, 'waiting_user_action');
   assert.equal(waitEval.entry.state, 'cleared');
 });
+
+test('Issue #55: evaluateThreadWatchdogState suppresses codex_process_failed when turn.completed + exitCode 0 + !hasTurnError are present, while preserving true failure alerts', () => {
+  const t0 = Date.UTC(2026, 11, 3, 8, 0, 0);
+
+  // 1. Stale abnormalExit + waitingReason=error on thread whose events confirm clean turn.completed + exitCode 0 -> must clear, zero stall
+  const cleanEval = evaluateThreadWatchdogState({
+    thread: {
+      threadId: 'thr-wd-55-clean',
+      engine: 'codex',
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      archived: false,
+      codex: {
+        abnormalExit: true,
+        exitCode: 0,
+        exitSignal: '',
+        exitedAt: new Date(t0 - 60_000).toISOString(),
+      },
+      createdAt: new Date(t0 - 120_000).toISOString(),
+      updatedAt: new Date(t0 - 60_000).toISOString(),
+    },
+    signals: {
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      codexAbnormalExit: true,
+      liveAct: {
+        turnCompletedInCurrentTurn: true,
+        hasTurnError: false,
+        turnExitCode: 0,
+        turnExitSignal: '',
+      },
+      completion: {
+        turnCompletedInCurrentTurn: true,
+        hasTurnError: false,
+        fullReport: '### 线程总结\n完成',
+        stepIndex: 5,
+      },
+      transcriptStat: { exists: true, size: 512, mtimeMs: t0 - 60_000 },
+    },
+    prevEntry: {
+      state: 'stalled',
+      stalled: true,
+      stallReason: 'codex_process_failed',
+      stallFingerprint: 'codex_process_failed|s:0|b:512|rs:RUN_STATE_IDLE|bg:0',
+      updatedAt: new Date(t0 - 30_000).toISOString(),
+    },
+    config: WATCHDOG_DEFAULTS,
+    nowMs: t0,
+  });
+  assert.equal(cleanEval.stalled, false);
+  assert.equal(cleanEval.shouldAlert, false);
+  assert.equal(cleanEval.recovered, true);
+  assert.equal(cleanEval.skipReason, 'idle');
+  assert.equal(cleanEval.entry.state, 'cleared');
+
+  // 2. Genuine failure (hasTurnError: true or non-zero exitCode) still raises codex_process_failed
+  const realFailEval = evaluateThreadWatchdogState({
+    thread: {
+      threadId: 'thr-wd-55-fail',
+      engine: 'codex',
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      archived: false,
+      codex: {
+        abnormalExit: true,
+        exitCode: 1,
+        exitSignal: '',
+        exitedAt: new Date(t0 - 60_000).toISOString(),
+      },
+      createdAt: new Date(t0 - 120_000).toISOString(),
+      updatedAt: new Date(t0 - 60_000).toISOString(),
+    },
+    signals: {
+      runState: 'RUN_STATE_IDLE',
+      bucket: 'waiting',
+      waitingReason: 'error',
+      codexAbnormalExit: true,
+      liveAct: {
+        turnCompletedInCurrentTurn: false,
+        hasTurnError: true,
+        turnExitCode: 1,
+        turnExitSignal: '',
+      },
+      completion: {
+        turnCompletedInCurrentTurn: false,
+        hasTurnError: true,
+      },
+      transcriptStat: { exists: true, size: 512, mtimeMs: t0 - 60_000 },
+    },
+    config: WATCHDOG_DEFAULTS,
+    nowMs: t0,
+  });
+  assert.equal(realFailEval.stalled, true);
+  assert.equal(realFailEval.shouldAlert, true);
+  assert.equal(realFailEval.entry.stallReason, 'codex_process_failed');
+});
