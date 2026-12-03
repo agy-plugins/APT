@@ -77,6 +77,7 @@ import {
   rebindCoordinator,
   refreshExistingProjectMemoryHygiene,
   requestBatchArchiveWorktreesToCoordinator,
+  requestWorktreeMergeToCoordinator,
   resetCodexProbeCache,
   resolveAppLocale,
   resolveProjectScope,
@@ -134,6 +135,7 @@ const SERVER_CAPABILITIES = [
   'thread_context_detail',
   'thread_message_quotes',
   'thread_attachments',
+  'thread_worktree_merge_request',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -1000,6 +1002,44 @@ async function handleThreadMarkRead(data = {}) {
   }
 }
 registerDualApi('/api/thread_mark_read', handleThreadMarkRead);
+
+async function handleThreadMergeRequest(data = {}) {
+  const safeData = data && typeof data === 'object' ? data : {};
+  try {
+    const res = await requestWorktreeMergeToCoordinator({
+      threadId: safeData.threadId,
+      workspacePath: safeData.workspacePath || safeData.workspace || '',
+      workspaceKey: safeData.workspaceKey || '',
+      scopeKey: safeData.scopeKey || '',
+      projectId: safeData.projectId || '',
+      coordinatorId: safeData.coordinatorId || '',
+      conversationId: safeData.conversationId || '',
+      targetBranch: safeData.targetBranch,
+      mergeStrategy: safeData.mergeStrategy,
+      note: safeData.note,
+      locale: safeData.locale || '',
+    });
+    return {
+      ...res,
+      action: res?.action || 'thread_worktree_merge_request',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    const statusCode = inferTaskErrorStatusCode(err);
+    const errorCode = err?.code ? String(err.code) : inferTaskErrorCode(err);
+    return {
+      ok: false,
+      action: 'thread_worktree_merge_request',
+      statusCode: statusCode >= 400 && statusCode < 600 ? statusCode : 500,
+      errorCode: errorCode || 'merge_request_failed',
+      error: err?.message || 'Failed to request worktree merge.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/thread_merge_request', handleThreadMergeRequest, 'POST');
 
 async function handleInit(data = {}) {
   try {

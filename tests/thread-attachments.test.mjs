@@ -1562,8 +1562,8 @@ test('6. Transcript USER_INPUT.media & external Codex input_image parsing + pend
   );
   assert.equal(stateRes.status, 200);
   assert.equal(stateRes.json.serverInfo.apiRevision, 24);
-  assert.equal(stateRes.json.serverInfo.capabilities.length, 32);
-  assert.equal(stateRes.json.serverInfo.capabilities.at(-1), 'thread_attachments');
+  assert.equal(stateRes.json.serverInfo.capabilities.length, 33);
+  assert.equal(stateRes.json.serverInfo.capabilities.includes('thread_attachments'), true);
 
   const bigStr = JSON.stringify([
     { kind: 'image', name: 'big.png', mimeType: 'image/png', dataBase64: 'A'.repeat(12 * 1024 * 1024 + 64) },
