@@ -124,6 +124,7 @@ const SERVER_CAPABILITIES = [
   'coordinator_task_dossier',
   'task_dossier_background_refresh',
   'thread_context_detail',
+  'thread_message_quotes',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');

@@ -714,7 +714,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   );
   assert.equal(stateLive.status, 200);
   assert.equal(stateLive.json.serverInfo.apiRevision, 24);
-  assert.equal(stateLive.json.serverInfo.capabilities.length, 30);
+  assert.equal(stateLive.json.serverInfo.capabilities.length, 31);
   assert.equal(stateLive.json.serverInfo.capabilities.includes('coordinator_tasks'), true);
   assert.equal(stateLive.json.serverInfo.capabilities.includes('coordinator_task_archive_threads'), true);
   assert.equal(stateLive.json.archivedTasksCount, 1);
@@ -741,7 +741,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(stateDegraded.json.degraded, true);
   assert.equal(stateDegraded.json.degradedReason, 'sync_timeout');
   assert.equal(stateDegraded.json.serverInfo.apiRevision, 24);
-  assert.equal(stateDegraded.json.serverInfo.capabilities.length, 30);
+  assert.equal(stateDegraded.json.serverInfo.capabilities.length, 31);
   assert.equal(stateDegraded.json.serverInfo.capabilities.includes('coordinator_tasks'), true);
   assert.equal(stateDegraded.json.serverInfo.capabilities.includes('coordinator_task_archive_threads'), true);
   assert.deepEqual(stateDegraded.json.tasks, stateLive.json.tasks);
