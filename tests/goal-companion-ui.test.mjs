@@ -1279,9 +1279,29 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
   assert.match(extractCssRuleBlock(css, '.gc-svg-orb[data-mood="turbo"] .gc-orb-ring {'), /animation-duration:\s*1\.8s;/);
   assert.match(extractCssRuleBlock(css, '.gc-svg-orb[data-mood="working"] .gc-orb-ring {'), /animation-duration:\s*3\.5s;/);
   assert.match(extractCssRuleBlock(css, '.gc-geo-core {'), /animation:\s*ptGcGeoPulse 3s ease-in-out infinite;/);
-  assert.match(extractCssRuleBlock(css, '.gc-svg-fluid .gc-fluid-blob {'), /animation-name:\s*ptGcFluidBreathe;\s*\n\s*animation-duration:\s*4s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-fluid .gc-fluid-blob {'), /fill-opacity:\s*0\.85;\s*\n\s*animation-name:\s*ptGcFluidBreathe;\s*\n\s*animation-duration:\s*4s;/);
   assert.match(extractCssRuleBlock(css, '.gc-svg-fluid[data-mood="turbo"] .gc-fluid-blob {'), /animation-duration:\s*2\.4s;/);
-  assert.match(extractCssRuleBlock(css, '.gc-fluid-face {'), /color:\s*#ffffff;/);
+  assert.match(extractCssRuleBlock(css, '.gc-fluid-face {'), /color:\s*var\(--pt-bg,\s*#131416\);/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .gc-svg-fluid .gc-fluid-blob {'), /fill-opacity:\s*0\.92;/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .gc-fluid-face {'), /color:\s*#ffffff;/);
+
+  // Preview hover & mood-tone contrast guardrails (never wash out preview SVG color to --pt-fg on hover)
+  const skinOptHoverBlock = extractCssRuleBlock(css, '.gc-skin-opt:hover {');
+  assert.equal(/\bcolor\s*:\s*var\(--pt-fg\)/i.test(skinOptHoverBlock), false, '.gc-skin-opt:hover must NOT force color: var(--pt-fg)');
+  const appSkinOptHoverBlock = extractCssRuleBlock(css, '.appearance-skin-opt:hover {');
+  assert.equal(/\bcolor\s*:\s*var\(--pt-fg\)/i.test(appSkinOptHoverBlock), false, '.appearance-skin-opt:hover must NOT force color: var(--pt-fg)');
+  assert.match(extractCssRuleBlock(css, '.gc-skin-opt-preview {'), /color:\s*var\(--gc-tone\);/);
+  assert.match(extractCssRuleBlock(css, '.appearance-skin-preview {'), /color:\s*var\(--gc-tone\);/);
+  assert.match(css, /\.gc-skin-opt:hover\s+\.gc-skin-opt-preview,\s*\n\.gc-skin-opt\.is-selected\s+\.gc-skin-opt-preview\s*\{\s*\n\s*color:\s*var\(--gc-tone\);/);
+  assert.match(css, /\.appearance-skin-opt:hover\s+\.appearance-skin-preview,\s*\n\.appearance-skin-opt\.is-selected\s+\.appearance-skin-preview\s*\{\s*\n\s*color:\s*var\(--gc-tone\);/);
+  for (const m of ['unbound', 'idle', 'ready', 'working', 'turbo', 'waiting', 'alert']) {
+    assert.ok(css.includes(`.gc-skin-opt-preview[data-mood="${m}"]`), `Missing dark preview tone for ${m}`);
+    assert.ok(css.includes(`.appearance-skin-preview[data-mood="${m}"]`), `Missing dark settings preview tone for ${m}`);
+    assert.ok(css.includes(`:root[data-theme="light"] .gc-skin-opt-preview[data-mood="${m}"]`), `Missing light preview tone for ${m}`);
+    assert.ok(css.includes(`:root[data-theme="light"] .appearance-skin-preview[data-mood="${m}"]`), `Missing light settings preview tone for ${m}`);
+  }
+  assert.match(app, /<span class="gc-skin-opt-preview" data-mood="\$\{esc\(state\.mood\)\}">/);
+  assert.match(app, /<span class="appearance-skin-preview" data-mood="\$\{esc\(mood\)\}">/);
   assert.match(extractCssRuleBlock(css, '.gc-svg-pulse .gc-pulse-bar {'), /animation-name:\s*ptGcPulseWave;\s*\n\s*animation-duration:\s*1\.6s;/);
   assert.match(extractCssRuleBlock(css, '.gc-svg-pulse[data-mood="turbo"] .gc-pulse-bar {'), /animation-duration:\s*0\.55s;/);
   assert.match(extractCssRuleBlock(css, '.gc-svg-pulse[data-mood="working"] .gc-pulse-bar {'), /animation-duration:\s*0\.85s;/);
@@ -1857,6 +1877,39 @@ test('6 SVG skins, localStorage persistence & error fallback, poke rotation + 3-
         }
       });
     }
+
+    // Metadata-stripped geometry differentiation: verify inner SVG paths/cells genuinely change across states (not only data-mood)
+    const stripSvgMeta = (svg) =>
+      svg.replace(/<svg\b[^>]*>/, '<svg>').replace(/\sdata-(?:skin|mood)="[^"]*"/g, '');
+    assert.equal(
+      new Set(allMoods.map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('pixel', m)))).size,
+      7,
+      'pixel inner matrix geometry must be distinct across all 7 moods without metadata',
+    );
+    assert.equal(
+      new Set(['waiting', 'alert', 'ready', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('orb', m)))).size,
+      4,
+      'orb center symbol geometry must differentiate waiting/alert/ready/working without metadata',
+    );
+    assert.equal(
+      new Set(['idle', 'ready', 'alert', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('fluid', m)))).size,
+      4,
+      'fluid cute face geometry must differentiate idle/ready/alert/working without metadata',
+    );
+    assert.equal(
+      new Set(['idle', 'ready', 'alert', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('bot', m)))).size,
+      4,
+      'bot cute face geometry must differentiate idle/ready/alert/working without metadata',
+    );
+    assert.equal(
+      new Set(['idle', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('pulse', m)))).size,
+      2,
+      'pulse waveform geometry must differentiate idle/unbound flat bars from active bars without metadata',
+    );
+    assert.equal(
+      stripSvgMeta(hooks.renderGoalCompanionSvg('pulse', 'unbound')),
+      stripSvgMeta(hooks.renderGoalCompanionSvg('pulse', 'idle')),
+    );
 
     // Poke interaction: rotates 3 lines, triggers 3-combo Easter egg + .gc-poke-burst within 4s window
     const normalSub = gcEl.querySelector('.gc-sub').textContent;
@@ -2885,6 +2938,7 @@ test('Accessible #gc-skin-popover: 2x3 live SVG grid, keyboard nav, Esc/outside 
     assert.equal(opts[1].getAttribute('aria-checked'), 'false');
     assert.equal(opts[1].getAttribute('aria-pressed'), null);
     assert.equal(pop.querySelectorAll('svg[data-mood="working"]').length, 6);
+    assert.equal(pop.querySelectorAll('.gc-skin-opt-preview[data-mood="working"]').length, 6);
     assert.equal(doc.activeElement, opts[0]);
 
     const leftNum = parseFloat(pop.style.left);
@@ -3014,6 +3068,7 @@ test('Orthogonal apt.motionPreference (normal/soft/off) & Settings #settings-app
     const skinOpts = card.querySelectorAll('.appearance-skin-opt');
     assert.equal(skinOpts.length, 6);
     assert.equal(card.querySelectorAll('svg[data-mood="working"]').length, 6);
+    assert.equal(card.querySelectorAll('.appearance-skin-preview[data-mood="working"]').length, 6);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').classList.contains('active'), true);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').getAttribute('aria-checked'), 'true');
     assert.equal(card.querySelector('[data-motion-pref="soft"]').getAttribute('aria-pressed'), null);

@@ -25747,7 +25747,7 @@
         const label = skinNames[skinId] || skinId;
         return (
           `<button type="button" class="gc-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-skin-opt="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
-          `<span class="gc-skin-opt-preview">${renderGoalCompanionSvg(skinId, state.mood)}</span>` +
+          `<span class="gc-skin-opt-preview" data-mood="${esc(state.mood)}">${renderGoalCompanionSvg(skinId, state.mood)}</span>` +
           `<span class="gc-skin-opt-name">${esc(label)}</span>` +
           (isSel ? `<span class="gc-skin-opt-check" aria-hidden="true">${checkSvg}</span>` : '') +
           `</button>`
@@ -26095,7 +26095,7 @@
                 : '';
             return (
               `<button type="button" class="appearance-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-appearance-skin="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
-              `<span class="appearance-skin-preview">${svgHtml}</span>` +
+              `<span class="appearance-skin-preview" data-mood="${esc(mood)}">${svgHtml}</span>` +
               `<span class="appearance-skin-name">${esc(label)}</span>` +
               (isSel ? `<span class="appearance-skin-check" aria-hidden="true">${checkSvg}</span>` : '') +
               `</button>`

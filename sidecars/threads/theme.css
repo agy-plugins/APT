@@ -1415,15 +1415,21 @@ details > summary:active {
 .goal-companion:empty {
   display: none;
 }
-.goal-companion[data-mood="unbound"] {
+.goal-companion[data-mood="unbound"],
+.gc-skin-opt-preview[data-mood="unbound"],
+.appearance-skin-preview[data-mood="unbound"] {
   --gc-tone: var(--pt-dim);
   --gc-accent: #8b95a5;
   --gc-accent-2: #9ca3af;
 }
-.goal-companion[data-mood="idle"] {
+.goal-companion[data-mood="idle"],
+.gc-skin-opt-preview[data-mood="idle"],
+.appearance-skin-preview[data-mood="idle"] {
   --gc-tone: #93a3e8;
   --gc-accent: #818cf8;
   --gc-accent-2: #67a9cf;
+}
+.goal-companion[data-mood="idle"] {
   border-color: color-mix(in srgb, var(--gc-tone) 20%, var(--pt-line));
 }
 .goal-companion[data-mood="idle"][data-has-progress="1"] {
@@ -1431,30 +1437,46 @@ details > summary:active {
   --gc-accent: #818cf8;
   --gc-accent-2: #34d399;
 }
-.goal-companion[data-mood="ready"] {
+.goal-companion[data-mood="ready"],
+.gc-skin-opt-preview[data-mood="ready"],
+.appearance-skin-preview[data-mood="ready"] {
   --gc-tone: #4ade80;
   --gc-accent: #34d399;
   --gc-accent-2: #6ee7b7;
+}
+.goal-companion[data-mood="ready"] {
   border-color: color-mix(in srgb, var(--gc-tone) 24%, var(--pt-line));
 }
-.goal-companion[data-mood="working"] {
+.goal-companion[data-mood="working"],
+.gc-skin-opt-preview[data-mood="working"],
+.appearance-skin-preview[data-mood="working"] {
   --gc-tone: var(--pt-accent);
   --gc-accent: #60a5fa;
   --gc-accent-2: #38bdf8;
+}
+.goal-companion[data-mood="working"] {
   border-color: color-mix(in srgb, var(--gc-tone) 24%, var(--pt-line));
 }
-.goal-companion[data-mood="turbo"] {
+.goal-companion[data-mood="turbo"],
+.gc-skin-opt-preview[data-mood="turbo"],
+.appearance-skin-preview[data-mood="turbo"] {
   --gc-tone: #2dd4bf;
   --gc-accent: #2dd4bf;
   --gc-accent-2: #38bdf8;
+}
+.goal-companion[data-mood="turbo"] {
   border-color: color-mix(in srgb, var(--gc-tone) 26%, var(--pt-line));
 }
-.goal-companion[data-mood="waiting"] {
+.goal-companion[data-mood="waiting"],
+.gc-skin-opt-preview[data-mood="waiting"],
+.appearance-skin-preview[data-mood="waiting"] {
   --gc-tone: var(--pt-warn);
   --gc-accent: #f59e0b;
   --gc-accent-2: #fbbf24;
 }
-.goal-companion[data-mood="alert"] {
+.goal-companion[data-mood="alert"],
+.gc-skin-opt-preview[data-mood="alert"],
+.appearance-skin-preview[data-mood="alert"] {
   --gc-tone: var(--pt-danger);
   --gc-accent: #f87171;
   --gc-accent-2: #fb7185;
@@ -1691,6 +1713,7 @@ details > summary:active {
 
 /* Skin overrides reusing top-level loop classes */
 .gc-svg-fluid .gc-fluid-blob {
+  fill-opacity: 0.85;
   animation-name: ptGcFluidBreathe;
   animation-duration: 4s;
   animation-timing-function: ease-in-out;
@@ -1703,10 +1726,13 @@ details > summary:active {
   animation: none;
 }
 .gc-fluid-face {
-  color: #ffffff;
+  color: var(--pt-bg, #131416);
 }
 :root[data-theme="light"] .gc-svg-fluid .gc-fluid-blob {
-  fill-opacity: 0.82;
+  fill-opacity: 0.92;
+}
+:root[data-theme="light"] .gc-fluid-face {
+  color: #ffffff;
 }
 
 .gc-svg-pulse .gc-pulse-bar {
@@ -2079,12 +2105,16 @@ button.gc-pill:hover {
   border-color: color-mix(in srgb, var(--gc-tone) 20%, rgba(15, 23, 42, 0.08));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
-:root[data-theme="light"] .goal-companion[data-mood="unbound"] {
+:root[data-theme="light"] .goal-companion[data-mood="unbound"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="unbound"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="unbound"] {
   --gc-tone: var(--pt-dim);
   --gc-accent: #64748b;
   --gc-accent-2: #94a3b8;
 }
-:root[data-theme="light"] .goal-companion[data-mood="idle"] {
+:root[data-theme="light"] .goal-companion[data-mood="idle"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="idle"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="idle"] {
   --gc-tone: #5663b8;
   --gc-accent: #6366f1;
   --gc-accent-2: #38bdf8;
@@ -2094,27 +2124,37 @@ button.gc-pill:hover {
   --gc-accent: #6366f1;
   --gc-accent-2: #10b981;
 }
-:root[data-theme="light"] .goal-companion[data-mood="ready"] {
+:root[data-theme="light"] .goal-companion[data-mood="ready"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="ready"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="ready"] {
   --gc-tone: #059669;
   --gc-accent: #10b981;
   --gc-accent-2: #34d399;
 }
-:root[data-theme="light"] .goal-companion[data-mood="working"] {
+:root[data-theme="light"] .goal-companion[data-mood="working"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="working"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="working"] {
   --gc-tone: #0284c7;
   --gc-accent: #2563eb;
   --gc-accent-2: #0ea5e9;
 }
-:root[data-theme="light"] .goal-companion[data-mood="turbo"] {
+:root[data-theme="light"] .goal-companion[data-mood="turbo"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="turbo"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="turbo"] {
   --gc-tone: #0d9488;
   --gc-accent: #0d9488;
   --gc-accent-2: #0ea5e9;
 }
-:root[data-theme="light"] .goal-companion[data-mood="waiting"] {
+:root[data-theme="light"] .goal-companion[data-mood="waiting"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="waiting"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="waiting"] {
   --gc-tone: #b45309;
   --gc-accent: #d97706;
   --gc-accent-2: #f59e0b;
 }
-:root[data-theme="light"] .goal-companion[data-mood="alert"] {
+:root[data-theme="light"] .goal-companion[data-mood="alert"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="alert"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="alert"] {
   --gc-tone: #dc2626;
   --gc-accent: #dc2626;
   --gc-accent-2: #fb7185;
@@ -2298,7 +2338,6 @@ button.gc-pill:hover {
 .gc-skin-opt:hover {
   border-color: var(--pt-line-strong);
   background: var(--pt-surface-3);
-  color: var(--pt-fg);
 }
 .gc-skin-opt:focus-visible {
   outline: 1.5px solid var(--pt-accent);
@@ -2310,11 +2349,17 @@ button.gc-pill:hover {
   color: var(--pt-accent);
 }
 .gc-skin-opt-preview {
+  --gc-tone: var(--pt-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 38px;
   height: 38px;
+  color: var(--gc-tone);
+}
+.gc-skin-opt:hover .gc-skin-opt-preview,
+.gc-skin-opt.is-selected .gc-skin-opt-preview {
+  color: var(--gc-tone);
 }
 .gc-skin-opt-preview .gc-svg {
   width: 34px;
@@ -9086,7 +9131,6 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 .appearance-skin-opt:hover {
   border-color: var(--pt-line-strong);
   background: var(--pt-surface-3);
-  color: var(--pt-fg);
 }
 .appearance-skin-opt:focus-visible {
   outline: 1.5px solid var(--pt-accent);
@@ -9098,14 +9142,20 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   color: var(--pt-accent);
 }
 .appearance-skin-preview {
+  --gc-tone: var(--pt-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 40px;
   height: 40px;
   border-radius: var(--pt-r-sm);
+  color: var(--gc-tone);
   background: color-mix(in srgb, currentColor 10%, var(--pt-surface-1));
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.appearance-skin-opt:hover .appearance-skin-preview,
+.appearance-skin-opt.is-selected .appearance-skin-preview {
+  color: var(--gc-tone);
 }
 .appearance-skin-preview .gc-svg {
   width: 34px;
