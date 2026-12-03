@@ -1606,3 +1606,398 @@ test('6. Transcript USER_INPUT.media & external Codex input_image parsing + pend
   const extSrc = readFileSync(join(REPO_ROOT, 'lib/engines/codex-external-sessions.mjs'), 'utf8');
   assert.equal(/['"](?:node:)?child_process['"]/.test(extSrc), false);
 });
+
+test('7. Review fixes regressions: [P1-1] order-independent mixed dedup, [P1-2] ftyp whitelist, [P1-3] Codex getCodexRunDir media, [P2-3] Git 120000 symlink filter, [P2-4] mid-stage & pre-spawn rollback', async (t) => {
+  const env = createTempEnv(t, 'pt-attach-review-');
+  const repoDir = initGitRepo(join(env.tempRoot, 'repo'));
+
+  // [P1-1] Unit dedup parity regardless of attachment order + workspace_file deduplication
+  assert.equal(
+    buildUserMessageDedupKey('hi', [], [
+      { kind: 'workspace_file', path: 'src/a.js' },
+      { kind: 'image', name: 'local.png', mimeType: 'image/png' },
+      { kind: 'workspace_file', path: 'src/a.js' },
+    ]),
+    buildUserMessageDedupKey('hi', [], [
+      { kind: 'image', mediaName: 'media_99_ab.jpg', mimeType: 'image/jpeg' },
+      { kind: 'workspace_file', path: 'src/a.js' },
+    ]),
+  );
+
+  mkdirSync(join(repoDir, 'src'), { recursive: true });
+  writeFileSync(join(repoDir, 'src', 'a.js'), 'export const a = 1;\n', 'utf8');
+  const dedupValidated = validateThreadAttachments(
+    [
+      { kind: 'workspace_file', path: 'src/a.js' },
+      { kind: 'workspace_file', path: './src/a.js' },
+      { kind: 'image', name: 'shot.png', mimeType: 'image/png', dataBase64: PNG_BYTES.toString('base64') },
+    ],
+    {
+      engine: 'antigravity',
+      modelInfo: { id: 'm1', supportsImages: true, supportedMimeTypes: ['image/png'] },
+      resolveWorkspaceFileFn: (p) => ({
+        relPath: p.replace(/^\.\//, ''),
+        absPath: join(repoDir, p),
+        byteSize: 20,
+      }),
+    },
+  );
+  assert.equal(dedupValidated.workspaceFiles.length, 1);
+  assert.equal(dedupValidated.metadata.length, 2);
+
+  // [P1-1] E2E Antigravity sendThreadMessage with workspace_file BEFORE image -> single user bubble after transcript sync
+  const mockLs = await startMockLsServer(t, {
+    models: [
+      {
+        model: 'MODEL_MIXED',
+        label: 'Mixed Model',
+        modelOrAlias: { model: 'MODEL_MIXED' },
+        supportsImages: true,
+        supportedMimeTypes: ['image/png', 'image/heic', 'image/heif'],
+        isDefault: true,
+      },
+    ],
+  });
+  process.env.ANTIGRAVITY_LS_ADDRESS = mockLs.baseUrl;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-rev';
+  resetLsEndpointCache();
+  resetModelConfigCache();
+
+  await registerActiveCoordinatorAndThread({
+    repoDir,
+    threadId: 'thr-p11',
+    conversationId: 'conv-p11',
+    coordinatorId: 'conv-coord-rev',
+    engine: 'antigravity',
+    modelEnum: 'MODEL_MIXED',
+  });
+
+  const mixedSend = await sendThreadMessage({
+    threadId: 'thr-p11',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-rev',
+    message: 'mixed order check',
+    attachments: [
+      { kind: 'workspace_file', path: 'README.md' },
+      { kind: 'image', name: 'ui.png', mimeType: 'image/png', dataBase64: PNG_BYTES.toString('base64') },
+    ],
+  });
+  assert.equal(mixedSend.ok, true);
+
+  const txDir = join(env.appDataDir, 'brain', 'conv-p11', '.system_generated', 'logs');
+  mkdirSync(txDir, { recursive: true });
+  writeFileSync(
+    join(txDir, 'transcript.jsonl'),
+    [
+      JSON.stringify({
+        type: 'USER_INPUT',
+        step_index: 0,
+        status: 'DONE',
+        created_at: new Date().toISOString(),
+        userInput: {
+          items: [
+            {
+              text: '[Attached Workspace File: README.md] (Please read this file inside the current workspace/worktree.)\n\nmixed order check',
+            },
+          ],
+          media: [
+            {
+              mime_type: 'image/jpeg',
+              uri: 'C:/Users/demo/.gemini/antigravity/brain/conv-p11/.user_uploaded/media_1_ab.jpg',
+            },
+          ],
+        },
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+  const p11Msgs = await getThreadMessages({
+    threadId: 'thr-p11',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-rev',
+  });
+  const p11UserItems = p11Msgs.items.filter((it) => it.kind === 'user');
+  assert.equal(p11UserItems.length, 1, 'Mixed attachment order must deduplicate with zero double bubble');
+  assert.equal(p11UserItems[0].text, 'mixed order check');
+  assert.equal(p11UserItems[0].attachments.length, 2);
+
+  // [P1-2] Strict ftyp whitelist vs unknown ftyp brands (mp4a, XXXX)
+  const makeFtyp = (brand) =>
+    Buffer.concat([
+      Buffer.from([0x00, 0x00, 0x00, 0x18]),
+      Buffer.from(`ftyp${brand}`, 'ascii'),
+      Buffer.from([0x00, 0x00, 0x00, 0x00]),
+    ]);
+  const heixBytes = makeFtyp('heix');
+  const mif1Bytes = makeFtyp('mif1');
+  const mp4aBytes = makeFtyp('mp4a');
+  const dashBytes = makeFtyp('dash');
+  const xxxxBytes = makeFtyp('XXXX');
+  assert.equal(detectAttachmentMagicMime(heixBytes), 'image/heic');
+  assert.equal(detectAttachmentMagicMime(mif1Bytes), 'image/heif');
+  assert.equal(detectAttachmentMagicMime(mp4aBytes), null);
+  assert.equal(detectAttachmentMagicMime(dashBytes), null);
+  assert.equal(detectAttachmentMagicMime(xxxxBytes), null);
+
+  for (const [label, badBytes] of [
+    ['mp4a', mp4aBytes],
+    ['XXXX', xxxxBytes],
+  ]) {
+    assert.throws(
+      () =>
+        validateThreadAttachments(
+          [
+            {
+              kind: 'image',
+              name: `${label}.heic`,
+              mimeType: 'image/heic',
+              dataBase64: badBytes.toString('base64'),
+            },
+          ],
+          {
+            engine: 'antigravity',
+            modelInfo: { id: 'm1', supportsImages: true, supportedMimeTypes: ['image/heic', 'image/heif'] },
+          },
+        ),
+      (err) => err?.code === 'invalid_attachment_magic' && err?.statusCode === 400,
+    );
+  }
+
+  const agUploadDirP11 = join(env.appDataDir, 'brain', 'conv-p11', '.user_uploaded');
+  mkdirSync(agUploadDirP11, { recursive: true });
+  writeFileSync(join(agUploadDirP11, 'ok_mif1.heif'), mif1Bytes);
+  writeFileSync(join(agUploadDirP11, 'bad_mp4a.heic'), mp4aBytes);
+  writeFileSync(join(agUploadDirP11, 'bad_xxxx.heic'), xxxxBytes);
+
+  // [P1-3] Codex getCodexRunDir media alignment (codex: prefix, custom runDir, out-of-bounds runDir)
+  const prefixedRunDir = join(env.stateDir, 'codex-runs', 'thr-prefixed', 'attachments');
+  mkdirSync(prefixedRunDir, { recursive: true });
+  writeFileSync(join(prefixedRunDir, 'turn-1-0-prefixed.png'), PNG_BYTES);
+
+  const customRunDir = join(env.stateDir, 'codex-runs', 'custom-run-abc', 'attachments');
+  mkdirSync(customRunDir, { recursive: true });
+  writeFileSync(join(customRunDir, 'turn-2-0-custom.webp'), WEBP_BYTES);
+
+  const outsideRunDir = join(env.stateDir, 'outside-runs', 'attachments');
+  mkdirSync(outsideRunDir, { recursive: true });
+  writeFileSync(join(outsideRunDir, 'escape.png'), PNG_BYTES);
+
+  const regP13 = loadRegistry();
+  const wsKeyRepo = normalizeKey(repoDir);
+  regP13.threads['codex:thr-prefixed'] = {
+    threadId: 'codex:thr-prefixed',
+    localSeq: 10,
+    localId: 'thr-010',
+    conversationId: 'conv-cdx-prefixed',
+    coordinatorId: 'conv-coord-rev',
+    workspaceKey: wsKeyRepo,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    engine: 'codex',
+    codex: { sessionId: '01955555-5555-7555-8555-555555555555' },
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'waiting',
+    createdAt: '2026-12-03T10:00:00.000Z',
+    updatedAt: '2026-12-03T10:00:00.000Z',
+  };
+  regP13.threads['thr-custom-dir'] = {
+    threadId: 'thr-custom-dir',
+    localSeq: 11,
+    localId: 'thr-011',
+    conversationId: 'conv-cdx-custom',
+    coordinatorId: 'conv-coord-rev',
+    workspaceKey: wsKeyRepo,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    engine: 'codex',
+    codex: {
+      sessionId: '01955555-5555-7555-8555-555555555556',
+      runDir: join(env.stateDir, 'codex-runs', 'custom-run-abc'),
+    },
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'waiting',
+    createdAt: '2026-12-03T10:00:00.000Z',
+    updatedAt: '2026-12-03T10:00:00.000Z',
+  };
+  regP13.threads['thr-escape-dir'] = {
+    threadId: 'thr-escape-dir',
+    localSeq: 12,
+    localId: 'thr-012',
+    conversationId: 'conv-cdx-escape',
+    coordinatorId: 'conv-coord-rev',
+    workspaceKey: wsKeyRepo,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    engine: 'codex',
+    codex: {
+      sessionId: '01955555-5555-7555-8555-555555555557',
+      runDir: join(env.stateDir, 'outside-runs'),
+    },
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'waiting',
+    createdAt: '2026-12-03T10:00:00.000Z',
+    updatedAt: '2026-12-03T10:00:00.000Z',
+  };
+  saveRegistry(regP13);
+
+  // [P2-3] Tracked Git symlink (mode 120000) in repo must be filtered from /api/workspace_files
+  const blobSha = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+    cwd: repoDir,
+    input: '../secret.txt',
+    encoding: 'utf8',
+  }).trim();
+  execFileSync(
+    'git',
+    ['update-index', '--add', '--cacheinfo', `120000,${blobSha},sym-link.txt`],
+    { cwd: repoDir, stdio: 'ignore' },
+  );
+  // Keep working tree entry present so it is NOT filtered as --deleted, strictly testing mode 120000 filter
+  writeFileSync(join(repoDir, 'sym-link.txt'), '../secret.txt', 'utf8');
+  execFileSync('git', ['commit', '-m', 'add git 120000 symlink'], { cwd: repoDir, stdio: 'ignore' });
+  resetWorkspaceFilesCache();
+
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    codexHome: env.codexHome,
+    lsAddress: mockLs.baseUrl,
+  });
+
+  // [P1-2] HTTP /api/thread_media checks
+  const okMif1Res = await sidecar.request(
+    `/api/thread_media?threadId=thr-p11&name=ok_mif1.heif&workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-rev`,
+  );
+  assert.equal(okMif1Res.status, 200);
+  assert.equal(okMif1Res.headers.get('content-type'), 'image/heif');
+
+  for (const badMediaName of ['bad_mp4a.heic', 'bad_xxxx.heic']) {
+    const rejRes = await sidecar.request(
+      `/api/thread_media?threadId=thr-p11&name=${encodeURIComponent(badMediaName)}&workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-rev`,
+    );
+    assert.equal(rejRes.status, 403);
+    assert.equal(rejRes.json.errorCode, 'media_type_forbidden');
+  }
+
+  // [P1-3] HTTP /api/thread_media Codex runDir alignment checks
+  const cdxPrefixedRes = await sidecar.request(
+    `/api/thread_media?threadId=${encodeURIComponent('codex:thr-prefixed')}&name=turn-1-0-prefixed.png&workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-rev`,
+  );
+  assert.equal(cdxPrefixedRes.status, 200);
+  assert.equal(cdxPrefixedRes.headers.get('content-type'), 'image/png');
+  assert.deepEqual(cdxPrefixedRes.body, PNG_BYTES);
+
+  const cdxCustomRes = await sidecar.request(
+    `/api/thread_media?threadId=thr-custom-dir&name=turn-2-0-custom.webp&workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-rev`,
+  );
+  assert.equal(cdxCustomRes.status, 200);
+  assert.equal(cdxCustomRes.headers.get('content-type'), 'image/webp');
+  assert.deepEqual(cdxCustomRes.body, WEBP_BYTES);
+
+  const cdxEscapeRes = await sidecar.request(
+    `/api/thread_media?threadId=thr-escape-dir&name=escape.png&workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-rev`,
+  );
+  assert.equal(cdxEscapeRes.status, 403);
+  assert.equal(cdxEscapeRes.json.errorCode, 'SYMLINK_ESCAPE');
+
+  // [P2-3] HTTP /api/workspace_files omits mode 120000 Git symlink
+  const wsRes = await sidecar.request(
+    `/api/workspace_files?refresh=1&workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-rev`,
+  );
+  assert.equal(wsRes.status, 200);
+  assert.equal(wsRes.json.ok, true);
+  const wsPaths = wsRes.json.files.map((f) => f.path);
+  assert.equal(wsPaths.includes('README.md'), true);
+  assert.equal(wsPaths.includes('sym-link.txt'), false, 'Mode 120000 Git symlink must be filtered out');
+
+  // [P2-4] Codex mid-stage failure & post-stage / pre-spawn failure cleanup with zero leaked files
+  const wtCdx = join(env.tempRoot, 'wt-p24');
+  execFileSync('git', ['worktree', 'add', '-b', 'thread/thr-p24', wtCdx], {
+    cwd: repoDir,
+    stdio: 'ignore',
+  });
+  t.after(() => {
+    try {
+      execFileSync('git', ['worktree', 'remove', '--force', wtCdx], { cwd: repoDir, stdio: 'ignore' });
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+  const fakeCodexExe = createFakeCodexCli(join(env.tempRoot, 'p24-bin'), join(env.tempRoot, 'p24.log'));
+  await registerActiveCoordinatorAndThread({
+    repoDir,
+    worktreePath: wtCdx,
+    threadId: 'thr-p24',
+    conversationId: 'conv-p24',
+    coordinatorId: 'conv-coord-rev',
+    engine: 'codex',
+    sessionId: '01955555-5555-7555-8555-555555555599',
+    binaryPath: fakeCodexExe,
+  });
+
+  // Case A: writeFile fails on 2nd image inside stageCodexAttachmentsForTurn -> 1st image must be unlinked
+  let writeCallCount = 0;
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: 'thr-p24',
+        workspacePath: repoDir,
+        coordinatorId: 'conv-coord-rev',
+        message: 'mid-stage fail',
+        attachments: [
+          { kind: 'image', name: 'first.png', mimeType: 'image/png', dataBase64: PNG_BYTES.toString('base64') },
+          { kind: 'image', name: 'second.jpg', mimeType: 'image/jpeg', dataBase64: JPEG_BYTES.toString('base64') },
+        ],
+        codexDeps: {
+          binaryPath: fakeCodexExe,
+          writeFile: (filePath, buf, opts) => {
+            writeCallCount += 1;
+            if (writeCallCount === 2) {
+              throw new Error('ENOSPC: no space left on device');
+            }
+            return writeFileSync(filePath, buf, opts);
+          },
+        },
+      }),
+    /ENOSPC/,
+  );
+  const p24AttachDir = join(env.stateDir, 'codex-runs', 'thr-p24', 'attachments');
+  assert.equal(
+    existsSync(p24AttachDir) ? readdirSync(p24AttachDir).length : 0,
+    0,
+    'First staged image must be rolled back when 2nd writeFile fails',
+  );
+
+  // Case B: failure between stageCodexAttachmentsForTurn and spawnTurnFn (appendCodexHostEvent throws) -> all staged images must be unlinked
+  let spawnWasCalled = false;
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: 'thr-p24',
+        workspacePath: repoDir,
+        coordinatorId: 'conv-coord-rev',
+        message: 'pre-spawn fail',
+        attachments: [
+          { kind: 'image', name: 'one.png', mimeType: 'image/png', dataBase64: PNG_BYTES.toString('base64') },
+          { kind: 'image', name: 'two.jpg', mimeType: 'image/jpeg', dataBase64: JPEG_BYTES.toString('base64') },
+        ],
+        codexDeps: {
+          binaryPath: fakeCodexExe,
+          appendCodexHostEvent: () => {
+            throw new Error('EIO: events write failed');
+          },
+          spawnCodexTurn: () => {
+            spawnWasCalled = true;
+            throw new Error('should not reach spawnCodexTurn');
+          },
+        },
+      }),
+    /EIO: events write failed/,
+  );
+  assert.equal(spawnWasCalled, false);
+  assert.equal(
+    existsSync(p24AttachDir) ? readdirSync(p24AttachDir).length : 0,
+    0,
+    'All staged images must be rolled back when error occurs between staging and spawnTurnFn',
+  );
+});
