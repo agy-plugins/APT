@@ -1088,7 +1088,7 @@ function makeBoardSnap({
   };
 }
 
-test('Static hygiene, API rev 24 invariants, theme.css 15 infinite rules, and standalone slice compatibility', () => {
+test('Static hygiene, API rev 24 invariants, theme.css 19 infinite rules, and standalone slice compatibility', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r'), false, 'Test file must use LF line endings');
   assert.equal(selfRaw.endsWith('\n\n'), false, 'Test file must not end with trailing blank line');
@@ -1106,7 +1106,7 @@ test('Static hygiene, API rev 24 invariants, theme.css 15 infinite rules, and st
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
   const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
   const infiniteMatches = cssNoComments.match(/\binfinite\b/g) || [];
-  assert.equal(infiniteMatches.length, 15, 'theme.css must preserve exact 15 infinite CSS animations');
+  assert.equal(infiniteMatches.length, 19, 'theme.css must preserve exact 19 infinite CSS animations');
 
   // Standalone VM slice: extract ONLY decision-locate helpers without renderBoard / openThreadDrawer / lastSnap
   const sliceCode = [

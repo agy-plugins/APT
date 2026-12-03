@@ -467,7 +467,7 @@ function createBoundSandbox(options = {}) {
   };
 }
 
-test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 23 preserved, exactly 15 CSS infinite blocks, light/dark & responsive rules', () => {
+test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 23 preserved, exactly 19 CSS infinite blocks, light/dark & responsive rules', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r\n'), false, 'Test file must use strict LF');
   assert.equal(selfRaw.charCodeAt(0) === 0xfeff, false, 'Test file must not have BOM');
@@ -500,7 +500,7 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 23 p
   const settingsIdx = html.indexOf('id="settings-screen"');
   assert.ok(popIdx > wrapIdx && popIdx > footerIdx && popIdx < settingsIdx, '#pt-ctx-popover must sit in #thread-screen after #ext-readonly-footer');
 
-  // CSS infinite count MUST remain strictly 15
+  // CSS infinite count MUST remain strictly 19
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const infSelectors = [];
   const blockRe = /([^{}]+)\{([^{}]*)\}/g;
@@ -510,7 +510,7 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 23 p
       infSelectors.push(bm[1].trim());
     }
   }
-  assert.equal(infSelectors.length, 15, `theme.css must have strictly 15 infinite blocks, got ${infSelectors.length}`);
+  assert.equal(infSelectors.length, 19, `theme.css must have strictly 19 infinite blocks, got ${infSelectors.length}`);
 
   for (const marker of [
     'button.comp-ctx-btn',

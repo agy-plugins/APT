@@ -259,14 +259,14 @@ test('Static slice invariants, 4 anchors, zero new URL, zero U+00B7, strict LF, 
   const minimalSb = createMarkdownSliceSandbox({ withDomAndClick: false });
   assert.ok(minimalSb.api.renderMarkdown('[app.js](sidecars/threads/app.js:12)').includes('data-file-rel="sidecars/threads/app.js"'));
 
-  // CSS flattening for inline code inside .file-pill + strictly 15 infinite rules
+  // CSS flattening for inline code inside .file-pill + strictly 19 infinite rules
   assert.match(
     themeCss,
     /\.msg-assistant\s+\.file-pill\s+code,\s*\n\.msg-progress\s+\.file-pill\s+code\s*\{[\s\S]*?background:\s*transparent;[\s\S]*?color:\s*inherit;[\s\S]*?font-size:\s*inherit;[\s\S]*?padding:\s*0;[\s\S]*?border-radius:\s*0;/,
   );
   const cssNoComments = themeCss.replace(/\/\*[\s\S]*?\*\//g, '');
   const infMatches = cssNoComments.match(/\binfinite\b/g) || [];
-  assert.equal(infMatches.length, 15, `Expected strictly 15 infinite blocks in theme.css, got ${infMatches.length}`);
+  assert.equal(infMatches.length, 19, `Expected strictly 19 infinite blocks in theme.css, got ${infMatches.length}`);
 });
 
 test('extractFileExtBadge & splitFileRefLineSuffix strip all line/col/anchor formats and fall back to uri', () => {

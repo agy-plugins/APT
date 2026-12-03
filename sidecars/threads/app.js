@@ -1534,6 +1534,8 @@
       gcTurboSubDefault: 'Multi-thread orchestration at full speed',
       gcWorkingTitle: 'Focusing on 1 active thread',
       gcWorkingSubDefault: 'Steadily advancing background work',
+      gcCoordWorkingTitle: 'Coordinator running',
+      gcCoordWorkingSub: 'Orchestrating and dispatching tasks',
       gcReadyMergeTitle: (n) =>
         `${n} worktree${n === 1 ? '' : 's'} ready to merge`,
       gcReadyThreadsTitle: (n) =>
@@ -1552,10 +1554,17 @@
       gcIdleSubEmpty: 'Quietly resting, ready for the next task',
       gcProgressTodo: (done, total) => `Todos ${done}/${total}`,
       gcProgressSteps: (done, total) => `Steps ${done}/${total}`,
+      gcProgressCoordSteps: (done, total) => `Coord ${done}/${total}`,
       gcProgressReady: 'All ready',
       gcProgressIdle: 'Resting',
       gcProgressTracking: 'In progress',
       gcProgressAria: (label, pct) => `${label} ${pct}%`,
+      gcFocusCoordTip: 'Jump to Coordinator conversation',
+      gcFocusThreadTip: 'Locate and expand focused thread',
+      gcFocusDecisionsTip: 'Expand and scroll to Pending Decisions',
+      gcProgressCoordTip: 'Jump to Coordinator step progress',
+      gcProgressTaskTip: 'Open task dossier and todo checklist',
+      gcProgressThreadTip: 'Locate thread step progress',
       gcPillBranchTip: (branch) => `Current branch: ${branch}`,
       gcPillDecisions: (n) => `${n} decision${n === 1 ? '' : 's'}`,
       gcPillDecisionsTip: 'Expand and scroll to Pending Decisions',
@@ -3003,6 +3012,8 @@
       gcTurboSubDefault: '多线协作全力运转中',
       gcWorkingTitle: '专注推进 1 条活跃线程',
       gcWorkingSubDefault: '正在持续推进当前后台任务',
+      gcCoordWorkingTitle: '总控正在运转',
+      gcCoordWorkingSub: '正在分析需求与编排调度',
       gcReadyMergeTitle: (n) => `${n} 个 Worktree 待合入验收`,
       gcReadyThreadsTitle: (n) => `${n} 条活跃线程已就绪`,
       gcReadySubMerge: (title) => `待验收：${title}`,
@@ -3019,10 +3030,17 @@
       gcIdleSubEmpty: '惬意休憩中，随时准备响应下一项任务',
       gcProgressTodo: (done, total) => `待办 ${done}/${total}`,
       gcProgressSteps: (done, total) => `步骤 ${done}/${total}`,
+      gcProgressCoordSteps: (done, total) => `总控 ${done}/${total}`,
       gcProgressReady: '全部就绪',
       gcProgressIdle: '静谧待命',
       gcProgressTracking: '推进中',
       gcProgressAria: (label, pct) => `${label} ${pct}%`,
+      gcFocusCoordTip: '切回总控对话查看进度',
+      gcFocusThreadTip: '展开分组并高亮定位焦点线程',
+      gcFocusDecisionsTip: '展开并平滑滚动到待决策面板',
+      gcProgressCoordTip: '切回总控对话查看步骤详情',
+      gcProgressTaskTip: '打开任务全貌档案与待办清单',
+      gcProgressThreadTip: '展开并定位活跃线程步骤进度',
       gcPillBranchTip: (branch) => `当前分支：${branch}`,
       gcPillDecisions: (n) => `${n} 待决策`,
       gcPillDecisionsTip: '展开并平滑滚动到待决策面板',
@@ -4470,6 +4488,8 @@
       gcTurboSubDefault: '多線協作全力運轉中',
       gcWorkingTitle: '專注推進 1 條活躍執行緒',
       gcWorkingSubDefault: '正在持續推進目前背景任務',
+      gcCoordWorkingTitle: '總控正在運轉',
+      gcCoordWorkingSub: '正在分析需求與編排調度',
       gcReadyMergeTitle: (n) => `${n} 個 Worktree 待合入驗收`,
       gcReadyThreadsTitle: (n) => `${n} 條活躍執行緒已就緒`,
       gcReadySubMerge: (title) => `待驗收：${title}`,
@@ -4486,10 +4506,17 @@
       gcIdleSubEmpty: '愜意休憩中，隨時準備響應下一項任務',
       gcProgressTodo: (done, total) => `待辦 ${done}/${total}`,
       gcProgressSteps: (done, total) => `步驟 ${done}/${total}`,
+      gcProgressCoordSteps: (done, total) => `總控 ${done}/${total}`,
       gcProgressReady: '全部就緒',
       gcProgressIdle: '靜謐待命',
       gcProgressTracking: '推進中',
       gcProgressAria: (label, pct) => `${label} ${pct}%`,
+      gcFocusCoordTip: '切回總控對話查看進度',
+      gcFocusThreadTip: '展開分組並高亮定位焦點執行緒',
+      gcFocusDecisionsTip: '展開並平滑捲動到待決策面板',
+      gcProgressCoordTip: '切回總控對話查看步驟詳情',
+      gcProgressTaskTip: '開啟任務全貌檔案與待辦清單',
+      gcProgressThreadTip: '展開並定位活躍執行緒步驟進度',
       gcPillBranchTip: (branch) => `目前分支：${branch}`,
       gcPillDecisions: (n) => `${n} 待決策`,
       gcPillDecisionsTip: '展開並平滑捲動到待決策面板',
@@ -22140,6 +22167,112 @@
     return dirtyCount > 0 || (!isMerged && aheadCount > 0);
   }
 
+  function buildGoalCompanionCoordLiveSig(coordLive) {
+    if (!coordLive || typeof coordLive !== 'object') return null;
+    return {
+      isRunning: Boolean(coordLive.isRunning),
+      status: String(coordLive.status || ''),
+      currentStepTitle: String(coordLive.currentStepTitle || ''),
+      activeToolLabel: String(coordLive.activeToolLabel || ''),
+      activeTool: coordLive.activeTool || null,
+      stepsDone: Math.max(0, Number(coordLive.stepsDone) || 0),
+      stepsTotal: Math.max(0, Number(coordLive.stepsTotal) || 0),
+      stepsPercent:
+        coordLive.stepsPercent !== null &&
+        coordLive.stepsPercent !== undefined &&
+        coordLive.stepsPercent !== '' &&
+        Number.isFinite(Number(coordLive.stepsPercent))
+          ? Math.max(0, Math.min(100, Math.round(Number(coordLive.stepsPercent))))
+          : null,
+    };
+  }
+
+  function resolveGoalCompanionCoordLiveActivity(coordLive) {
+    if (!coordLive || typeof coordLive !== 'object') {
+      return { stepTitle: '', toolText: '' };
+    }
+    const stepTitle = String(coordLive.currentStepTitle || '').trim();
+    let toolText = String(coordLive.activeToolLabel || '').trim();
+    if (!toolText && coordLive.activeTool) {
+      if (typeof coordLive.activeTool === 'object') {
+        if (typeof formatToolLabel === 'function') {
+          toolText = String(
+            formatToolLabel(coordLive.activeTool.category, coordLive.activeTool.target) || '',
+          ).trim();
+        }
+        if (!toolText) {
+          const rawTarget = String(
+            coordLive.activeTool.target || coordLive.activeTool.category || '',
+          ).trim();
+          if (rawTarget) {
+            toolText =
+              typeof normalizeActivityText === 'function'
+                ? normalizeActivityText(rawTarget)
+                : rawTarget;
+          }
+        }
+      } else {
+        toolText =
+          typeof normalizeActivityText === 'function'
+            ? normalizeActivityText(coordLive.activeTool)
+            : String(coordLive.activeTool).trim();
+      }
+    }
+    return { stepTitle, toolText };
+  }
+
+  function buildGoalCompanionRatioProgress({
+    source,
+    done,
+    total,
+    percentOverride = null,
+    mood,
+    label,
+    primaryTaskKey = '',
+    primaryThreadId = '',
+  }) {
+    const safeTotal = Math.max(0, Number(total) || 0);
+    const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
+    const hasPercentOverride =
+      percentOverride !== null &&
+      percentOverride !== undefined &&
+      percentOverride !== '' &&
+      Number.isFinite(Number(percentOverride));
+    const percent = hasPercentOverride
+      ? Math.max(0, Math.min(100, Math.round(Number(percentOverride))))
+      : safeTotal > 0
+        ? Math.max(0, Math.min(100, Math.round((safeDone / safeTotal) * 100)))
+        : 0;
+    const filledCount =
+      percent >= 100 || (safeTotal > 0 && safeDone >= safeTotal)
+        ? GOAL_COMPANION_SEG_COUNT
+        : percent <= 0 && safeDone <= 0
+          ? 0
+          : Math.max(
+              1,
+              Math.min(
+                GOAL_COMPANION_SEG_COUNT - 1,
+                Math.round((percent / 100) * GOAL_COMPANION_SEG_COUNT),
+              ),
+            );
+    const activeSegmentIdx =
+      (mood === 'working' || mood === 'turbo') && filledCount < GOAL_COMPANION_SEG_COUNT
+        ? filledCount
+        : -1;
+    return {
+      source,
+      done: safeDone,
+      total: safeTotal,
+      percent,
+      filledCount,
+      activeSegmentIdx,
+      label,
+      isReadyComplete: false,
+      primaryTaskKey,
+      primaryThreadId,
+    };
+  }
+
   function computeGoalCompanionProgress(snap, opts = {}) {
     const t = typeof L === 'function' ? L() : {};
     const mood = String(opts.mood || 'idle');
@@ -22153,6 +22286,8 @@
         activeSegmentIdx: -1,
         label: t.gcProgressIdle || 'Resting',
         isReadyComplete: false,
+        primaryTaskKey: '',
+        primaryThreadId: '',
       };
     }
     const rawActive = Array.isArray(opts.active)
@@ -22170,102 +22305,135 @@
         : (Array.isArray(snap?.tasks) ? snap.tasks : []).filter(
             (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
           );
+    const fallbackActiveTaskKey = String(
+      activeTasks.find((tk) => String(tk?.taskKey || tk?.id || '').trim())?.taskKey ||
+        activeTasks.find((tk) => String(tk?.taskKey || tk?.id || '').trim())?.id ||
+        '',
+    ).trim();
+    const coordLive =
+      opts.coordinatorLive && typeof opts.coordinatorLive === 'object'
+        ? opts.coordinatorLive
+        : snap?.coordinatorLive && typeof snap.coordinatorLive === 'object'
+          ? snap.coordinatorLive
+          : null;
+    const isCoordRunning = Boolean(coordLive?.isRunning);
+    const coordTotal = isCoordRunning ? Math.max(0, Number(coordLive?.stepsTotal) || 0) : 0;
 
-    // Priority 1: Active tasks' roadmapSummary aggregate
+    // Priority 1: Live Coordinator stepsDone / stepsTotal (stepsPercent) while Coordinator is running
+    if (isCoordRunning && coordTotal > 0) {
+      const coordDone = Math.max(0, Math.min(coordTotal, Number(coordLive?.stepsDone) || 0));
+      const label =
+        typeof t.gcProgressCoordSteps === 'function'
+          ? t.gcProgressCoordSteps(coordDone, coordTotal)
+          : typeof t.gcProgressSteps === 'function'
+            ? t.gcProgressSteps(coordDone, coordTotal)
+            : `Coord ${coordDone}/${coordTotal}`;
+      const rawStepsPct = coordLive?.stepsPercent;
+      const hasStepsPct =
+        rawStepsPct !== null &&
+        rawStepsPct !== undefined &&
+        rawStepsPct !== '' &&
+        Number.isFinite(Number(rawStepsPct));
+      return buildGoalCompanionRatioProgress({
+        source: 'coordinator',
+        done: coordDone,
+        total: coordTotal,
+        percentOverride: hasStepsPct ? Number(rawStepsPct) : null,
+        mood,
+        label,
+      });
+    }
+
+    // Priority 2: Active tasks' roadmapSummary aggregate
     let rmDone = 0;
     let rmTotal = 0;
+    let firstIncompleteTaskKey = '';
+    let firstTodoTaskKey = '';
     for (const tk of activeTasks) {
+      const tkKey = String(tk?.taskKey || tk?.id || '').trim();
       const tot = Math.max(0, Number(tk?.roadmapSummary?.total) || 0);
       if (tot > 0) {
+        const done = Math.max(0, Math.min(tot, Number(tk?.roadmapSummary?.done) || 0));
         rmTotal += tot;
-        rmDone += Math.max(0, Math.min(tot, Number(tk?.roadmapSummary?.done) || 0));
+        rmDone += done;
+        if (tkKey) {
+          if (!firstTodoTaskKey) firstTodoTaskKey = tkKey;
+          if (!firstIncompleteTaskKey && done < tot) firstIncompleteTaskKey = tkKey;
+        }
       }
     }
     if (rmTotal > 0) {
-      const percent = Math.max(0, Math.min(100, Math.round((rmDone / rmTotal) * 100)));
-      const filledCount =
-        rmDone >= rmTotal
-          ? GOAL_COMPANION_SEG_COUNT
-          : rmDone <= 0
-            ? 0
-            : Math.max(
-                1,
-                Math.min(
-                  GOAL_COMPANION_SEG_COUNT - 1,
-                  Math.round((rmDone / rmTotal) * GOAL_COMPANION_SEG_COUNT),
-                ),
-              );
-      const activeSegmentIdx =
-        (mood === 'working' || mood === 'turbo') && filledCount < GOAL_COMPANION_SEG_COUNT
-          ? filledCount
-          : -1;
       const label =
         typeof t.gcProgressTodo === 'function'
           ? t.gcProgressTodo(rmDone, rmTotal)
           : `Todos ${rmDone}/${rmTotal}`;
-      return {
+      return buildGoalCompanionRatioProgress({
         source: 'tasks',
         done: rmDone,
         total: rmTotal,
-        percent,
-        filledCount,
-        activeSegmentIdx,
+        mood,
         label,
-        isReadyComplete: false,
-      };
+        primaryTaskKey: firstIncompleteTaskKey || firstTodoTaskKey || fallbackActiveTaskKey,
+      });
     }
 
-    // Priority 2: Active threads' stepsProgress aggregate
+    // Priority 3: Active threads' stepsProgress aggregate
     let stDone = 0;
     let stTotal = 0;
+    let firstWorkingIncompleteTid = '';
+    let firstIncompleteTid = '';
+    let firstWorkingStepsTid = '';
+    let firstStepsTid = '';
     for (const th of active) {
+      const tid = String(th?.threadId || '').trim();
       const sp = th?.stepsProgress;
       const tot = Math.max(0, Number(sp?.total) || 0);
+      let thDone = 0;
+      let thTotal = 0;
       if (tot > 0) {
-        stTotal += tot;
-        stDone += Math.max(0, Math.min(tot, Number(sp?.done) || 0));
+        thTotal = tot;
+        thDone = Math.max(0, Math.min(tot, Number(sp?.done) || 0));
       } else if (Array.isArray(th?.stepsList) && th.stepsList.length > 0) {
-        stTotal += th.stepsList.length;
-        stDone += th.stepsList.filter(
+        thTotal = th.stepsList.length;
+        thDone = th.stepsList.filter(
           (s) => s && (s.status === 'done' || s.status === 'skipped'),
         ).length;
       }
+      if (thTotal > 0) {
+        stTotal += thTotal;
+        stDone += thDone;
+        if (tid) {
+          const isWorkingTh = th.bucket === 'working' || th.runState === 'RUN_STATE_RUNNING';
+          if (!firstStepsTid) firstStepsTid = tid;
+          if (isWorkingTh && !firstWorkingStepsTid) firstWorkingStepsTid = tid;
+          if (thDone < thTotal) {
+            if (!firstIncompleteTid) firstIncompleteTid = tid;
+            if (isWorkingTh && !firstWorkingIncompleteTid) firstWorkingIncompleteTid = tid;
+          }
+        }
+      }
     }
     if (stTotal > 0) {
-      const percent = Math.max(0, Math.min(100, Math.round((stDone / stTotal) * 100)));
-      const filledCount =
-        stDone >= stTotal
-          ? GOAL_COMPANION_SEG_COUNT
-          : stDone <= 0
-            ? 0
-            : Math.max(
-                1,
-                Math.min(
-                  GOAL_COMPANION_SEG_COUNT - 1,
-                  Math.round((stDone / stTotal) * GOAL_COMPANION_SEG_COUNT),
-                ),
-              );
-      const activeSegmentIdx =
-        (mood === 'working' || mood === 'turbo') && filledCount < GOAL_COMPANION_SEG_COUNT
-          ? filledCount
-          : -1;
       const label =
         typeof t.gcProgressSteps === 'function'
           ? t.gcProgressSteps(stDone, stTotal)
           : `Steps ${stDone}/${stTotal}`;
-      return {
+      return buildGoalCompanionRatioProgress({
         source: 'steps',
         done: stDone,
         total: stTotal,
-        percent,
-        filledCount,
-        activeSegmentIdx,
+        mood,
         label,
-        isReadyComplete: false,
-      };
+        primaryThreadId:
+          firstWorkingIncompleteTid ||
+          firstIncompleteTid ||
+          firstWorkingStepsTid ||
+          firstStepsTid ||
+          '',
+      });
     }
 
-    // Priority 3: Fallback when neither task todos nor thread steps exist
+    // Priority 4: Fallback when neither coordinator steps, task todos, nor thread steps exist
     if (mood === 'ready') {
       return {
         source: 'ready',
@@ -22276,9 +22444,11 @@
         activeSegmentIdx: -1,
         label: t.gcProgressReady || 'All ready',
         isReadyComplete: true,
+        primaryTaskKey: fallbackActiveTaskKey,
+        primaryThreadId: String(active[0]?.threadId || '').trim(),
       };
     }
-    if (active.length === 0 || mood === 'idle' || mood === 'unbound') {
+    if ((active.length === 0 && !isCoordRunning) || mood === 'idle' || mood === 'unbound') {
       return {
         source: 'idle',
         done: 0,
@@ -22288,6 +22458,8 @@
         activeSegmentIdx: -1,
         label: t.gcProgressIdle || 'Resting',
         isReadyComplete: false,
+        primaryTaskKey: fallbackActiveTaskKey,
+        primaryThreadId: '',
       };
     }
     return {
@@ -22299,6 +22471,8 @@
       activeSegmentIdx: mood === 'working' || mood === 'turbo' ? 0 : -1,
       label: t.gcProgressTracking || 'In progress',
       isReadyComplete: false,
+      primaryTaskKey: fallbackActiveTaskKey,
+      primaryThreadId: String(active[0]?.threadId || '').trim(),
     };
   }
 
@@ -22360,6 +22534,14 @@
         ? Math.max(0, Number(snap.archivedCount))
         : boardThreads.filter((x) => x.archived).length;
     const currentBranch = String(snap?.currentBranch || '').trim();
+    const rawCoordLive =
+      opts.coordinatorLive && typeof opts.coordinatorLive === 'object'
+        ? opts.coordinatorLive
+        : snap?.coordinatorLive && typeof snap.coordinatorLive === 'object'
+          ? snap.coordinatorLive
+          : null;
+    const coordLiveSig = buildGoalCompanionCoordLiveSig(rawCoordLive);
+    const isCoordRunning = Boolean(hasCoord && coordLiveSig?.isRunning);
 
     let mood = 'idle';
     if (!hasCoord) {
@@ -22370,7 +22552,7 @@
       mood = 'waiting';
     } else if (working.length >= 2) {
       mood = 'turbo';
-    } else if (working.length === 1) {
+    } else if (working.length === 1 || isCoordRunning) {
       mood = 'working';
     } else if (mergeableThreads.length > 0 || active.length > 0) {
       mood = 'ready';
@@ -22414,6 +22596,7 @@
     let headline = '';
     let subtext = '';
     let focusThreadId = '';
+    let focusKind = 'none';
 
     if (mood === 'unbound') {
       headline = t.gcUnboundTitle || 'No coordinator bound';
@@ -22434,16 +22617,19 @@
       }
       if (stalledThreads.length > 0) {
         focusThreadId = String(stalledThreads[0]?.threadId || '');
+        focusKind = focusThreadId ? 'thread' : 'coordinator';
         const stalledLabel = resolveThreadLabel(stalledThreads[0]);
         subtext =
           stalledLabel && typeof t.gcAlertSubStall === 'function'
             ? t.gcAlertSubStall(stalledLabel)
             : t.gcAlertSubDegraded || '';
       } else {
+        focusKind = 'coordinator';
         subtext = t.gcAlertSubDegraded || '';
       }
     } else if (mood === 'waiting') {
       if (pendingDecisions.length > 0) {
+        focusKind = 'decisions';
         headline =
           typeof t.gcWaitingDecTitle === 'function'
             ? t.gcWaitingDecTitle(pendingDecisions.length)
@@ -22463,9 +22649,12 @@
             ? t.gcWaitingThreadTitle(waiting.length)
             : `${waiting.length} waiting`;
         focusThreadId = String(waiting[0]?.threadId || '');
+        focusKind = focusThreadId ? 'thread' : 'coordinator';
         subtext = resolveThreadLabel(waiting[0]) || t.gcWaitingSubDefault || '';
       }
     } else if (mood === 'turbo') {
+      focusThreadId = String(working[0]?.threadId || '');
+      focusKind = focusThreadId ? 'thread' : 'coordinator';
       headline =
         typeof t.gcTurboTitle === 'function'
           ? t.gcTurboTitle(working.length)
@@ -22477,26 +22666,37 @@
         .filter(Boolean);
       subtext = labels.length > 0 ? labels.join(sep) : t.gcTurboSubDefault || '';
     } else if (mood === 'working') {
-      const focusTh = working[0];
-      focusThreadId = String(focusTh?.threadId || '');
-      const activityText = resolveWorkingActivity(focusTh);
-      const thTitle = String(focusTh?.title || '').trim();
-      const thDispId =
-        typeof resolveThreadDisplayId === 'function'
-          ? resolveThreadDisplayId(focusTh)
-          : String(focusTh?.localId || focusTh?.threadId || '').trim();
-      headline = activityText || thTitle || t.gcWorkingTitle || 'Working';
-      if (activityText && thTitle && activityText !== thTitle) {
-        subtext = thDispId ? `${thDispId} ${thTitle}` : thTitle;
+      if (working.length > 0) {
+        const focusTh = working[0];
+        focusThreadId = String(focusTh?.threadId || '');
+        focusKind = focusThreadId ? 'thread' : 'coordinator';
+        const activityText = resolveWorkingActivity(focusTh);
+        const thTitle = String(focusTh?.title || '').trim();
+        const thDispId =
+          typeof resolveThreadDisplayId === 'function'
+            ? resolveThreadDisplayId(focusTh)
+            : String(focusTh?.localId || focusTh?.threadId || '').trim();
+        headline = activityText || thTitle || t.gcWorkingTitle || 'Working';
+        if (activityText && thTitle && activityText !== thTitle) {
+          subtext = thDispId ? `${thDispId} ${thTitle}` : thTitle;
+        } else {
+          subtext =
+            thDispId && activityText !== thDispId
+              ? `${thDispId} ${t.gcWorkingSubDefault || ''}`.trim()
+              : t.gcWorkingSubDefault || '';
+        }
       } else {
+        focusKind = 'coordinator';
+        const { stepTitle, toolText } = resolveGoalCompanionCoordLiveActivity(rawCoordLive);
+        const coordSubDefault = t.gcCoordWorkingSub || 'Orchestrating and dispatching tasks';
+        headline = stepTitle || toolText || t.gcCoordWorkingTitle || 'Coordinator running';
         subtext =
-          thDispId && activityText !== thDispId
-            ? `${thDispId} ${t.gcWorkingSubDefault || ''}`.trim()
-            : t.gcWorkingSubDefault || '';
+          stepTitle && toolText && stepTitle !== toolText ? toolText : coordSubDefault;
       }
     } else if (mood === 'ready') {
       if (mergeableThreads.length > 0) {
         focusThreadId = String(mergeableThreads[0]?.threadId || '');
+        focusKind = focusThreadId ? 'thread' : 'coordinator';
         headline =
           typeof t.gcReadyMergeTitle === 'function'
             ? t.gcReadyMergeTitle(mergeableThreads.length)
@@ -22507,6 +22707,8 @@
             ? t.gcReadySubMerge(mergeLabel)
             : t.gcReadySubDefault || '';
       } else {
+        focusThreadId = String(active[0]?.threadId || '');
+        focusKind = focusThreadId ? 'thread' : 'coordinator';
         headline =
           typeof t.gcReadyThreadsTitle === 'function'
             ? t.gcReadyThreadsTitle(active.length)
@@ -22514,6 +22716,7 @@
         subtext = t.gcReadySubDefault || '';
       }
     } else {
+      focusKind = 'coordinator';
       headline = t.gcIdleTitle || 'Standing by';
       if (currentBranch && doneTasksCount > 0 && typeof t.gcIdleSubBranchDone === 'function') {
         subtext = t.gcIdleSubBranchDone(currentBranch, doneTasksCount, archivedCount);
@@ -22539,7 +22742,37 @@
       hasCoord,
       active,
       activeTasks,
+      coordinatorLive: rawCoordLive,
     });
+
+    const focusTip =
+      focusKind === 'decisions'
+        ? t.gcFocusDecisionsTip || t.gcPillDecisionsTip || 'Expand and scroll to Pending Decisions'
+        : focusKind === 'thread'
+          ? t.gcFocusThreadTip || 'Locate and expand focused thread'
+          : focusKind === 'coordinator'
+            ? t.gcFocusCoordTip || 'Jump to Coordinator conversation'
+            : '';
+
+    const progressTip = !hasCoord
+      ? ''
+      : progress.source === 'coordinator'
+        ? t.gcProgressCoordTip || t.gcFocusCoordTip || 'Jump to Coordinator step progress'
+        : progress.source === 'tasks'
+          ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
+          : progress.source === 'steps'
+            ? t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress'
+            : progress.source === 'ready'
+              ? progress.primaryThreadId
+                ? t.gcFocusThreadTip || 'Locate and expand focused thread'
+                : progress.primaryTaskKey
+                  ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
+                  : t.gcFocusCoordTip || 'Jump to Coordinator conversation'
+              : progress.source === 'tracking'
+                ? focusKind === 'thread'
+                  ? t.gcFocusThreadTip || 'Locate and expand focused thread'
+                  : t.gcFocusCoordTip || 'Jump to Coordinator conversation'
+                : t.gcFocusCoordTip || 'Jump to Coordinator conversation';
 
     const pillCandidates = [];
     if (pendingDecisions.length > 0) {
@@ -22598,7 +22831,11 @@
       hasCoord,
       headline,
       subtext,
+      focusKind,
       focusThreadId,
+      focusTip,
+      progressTip,
+      coordinatorLive: coordLiveSig,
       counts: {
         active: active.length,
         working: working.length,
@@ -22684,7 +22921,7 @@
         '<circle cx="20" cy="20" r="8.8" fill="currentColor" fill-opacity="0.09" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.72"/>' +
         '<path d="M21.8 15.8a4.6 4.6 0 1 0 2.5 7.4 3.8 3.8 0 0 1-2.5-7.4Z" fill="currentColor" fill-opacity="0.88"/>';
     }
-    return `<svg class="gc-svg gc-svg-orb" data-skin="orb" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true">${dotsHtml}${coreHtml}</svg>`;
+    return `<svg class="gc-svg gc-svg-orb" data-skin="orb" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true"><g class="gc-orb-ring">${dotsHtml}</g>${coreHtml}</svg>`;
   }
 
   function renderGoalCompanionPixelSvg(mood) {
@@ -22696,48 +22933,41 @@
       '/>';
     let face = '';
     if (mood === 'unbound') {
-      face = px(4, 6, 3, 1.5, '0.6') + px(9, 6, 3, 1.5, '0.6') + px(6, 10, 4, 1.5, '0.55');
+      face =
+        `<g class="gc-px-eyes">${px(4, 6, 3, 1.5, '0.6')}${px(9, 6, 3, 1.5, '0.6')}</g>` +
+        px(6, 10, 4, 1.5, '0.55');
     } else if (mood === 'alert') {
       face =
         px(1, 3, 2, 3, '0.65') +
-        px(4, 5, 2, 2, '0.95') +
-        px(9, 5, 2, 2, '0.95') +
+        `<g class="gc-px-eyes">${px(4, 5, 2, 2, '0.95')}${px(9, 5, 2, 2, '0.95')}</g>` +
         px(5, 10, 6, 1.5, '0.9') +
         px(13, 2, 2, 5, '0.95') +
         px(13, 8, 2, 2, '0.95');
     } else if (mood === 'waiting') {
       face =
-        px(4, 6, 2, 2, '0.95') +
-        px(9, 6, 3, 1.5, '0.95') +
+        `<g class="gc-px-eyes">${px(4, 6, 2, 2, '0.95')}${px(9, 6, 3, 1.5, '0.95')}</g>` +
         px(6, 10, 4, 1.5, '0.85') +
         px(12, 1, 3, 2, '0.95') +
         px(13, 3, 2, 2, '0.95') +
         px(13, 6, 2, 1.5, '0.95');
     } else if (mood === 'turbo') {
       face =
-        px(3, 5, 3, 1.5, '0.95') +
-        px(4, 4, 1.5, 3.5, '0.95') +
-        px(10, 5, 3, 1.5, '0.95') +
-        px(11, 4, 1.5, 3.5, '0.95') +
+        `<g class="gc-px-eyes">${px(3, 5, 3, 1.5, '0.95')}${px(4, 4, 1.5, 3.5, '0.95')}${px(10, 5, 3, 1.5, '0.95')}${px(11, 4, 1.5, 3.5, '0.95')}</g>` +
         px(5, 10, 6, 2, '0.95');
     } else if (mood === 'working') {
       face =
-        px(2, 5, 12, 3.5, '0.9') +
-        '<rect x="4" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/>' +
-        '<rect x="10" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/>' +
+        `<g class="gc-px-eyes">${px(2, 5, 12, 3.5, '0.9')}<rect x="4" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/><rect x="10" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/></g>` +
         px(6, 10.5, 4, 1.5, '0.85');
     } else if (mood === 'ready') {
       face =
-        px(4, 6, 2, 2, '0.95') +
-        px(9, 6, 2, 2, '0.95') +
+        `<g class="gc-px-eyes">${px(4, 6, 2, 2, '0.95')}${px(9, 6, 2, 2, '0.95')}</g>` +
         px(5, 10, 6, 1.5, '0.95') +
         px(12, 2, 2, 2, '0.95') +
         px(11, 4, 2, 2, '0.95') +
         px(13, 0, 2, 2, '0.95');
     } else {
       face =
-        px(4, 6, 2.5, 1.5, '0.9') +
-        px(9.5, 6, 2.5, 1.5, '0.9') +
+        `<g class="gc-px-eyes">${px(4, 6, 2.5, 1.5, '0.9')}${px(9.5, 6, 2.5, 1.5, '0.9')}</g>` +
         px(5, 9.5, 1.5, 1.5, '0.85') +
         px(6.5, 10.5, 3, 1.5, '0.85') +
         px(9.5, 9.5, 1.5, 1.5, '0.85');
@@ -22794,7 +23024,7 @@
         '<polygon points="20,11 28,20 20,29 12,20" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.5"/>' +
         '<circle cx="20" cy="20" r="2.2" fill="currentColor"/>';
     }
-    return `<svg class="gc-svg gc-svg-geo" data-skin="geo" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true">${outer}${inner}</svg>`;
+    return `<svg class="gc-svg gc-svg-geo" data-skin="geo" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true">${outer}<g class="gc-geo-core">${inner}</g></svg>`;
   }
 
   function renderGoalCompanionSvg(skin = getGoalCompanionSkin(), mood = 'idle') {
@@ -22870,15 +23100,26 @@
           .join('')}</div>`
       : '';
 
+    const focusDisabledAttr = state.hasCoord ? '' : ' disabled';
+    const focusTitleAttr = state.focusTip ? ` title="${esc(state.focusTip)}" aria-label="${esc(state.focusTip)}"` : '';
+    const focusTidAttr = state.focusThreadId ? ` data-thread-id="${esc(state.focusThreadId)}"` : '';
+    const progTaskAttr = state.progress.primaryTaskKey
+      ? ` data-task-key="${esc(state.progress.primaryTaskKey)}"`
+      : '';
+    const progThreadAttr = state.progress.primaryThreadId
+      ? ` data-thread-id="${esc(state.progress.primaryThreadId)}"`
+      : '';
+    const progTitleAttr = state.progressTip ? ` title="${esc(state.progressTip)}" aria-label="${esc(state.progressTip)}"` : '';
+
     return `
       <div class="gc-top">
         <button type="button" class="gc-avatar-btn" data-companion-action="poke" data-skin="${esc(skin)}" data-mood="${esc(state.mood)}" title="${esc(pokeTip)}" aria-label="${esc(pokeAria)}">
           ${renderGoalCompanionSvg(skin, state.mood)}
         </button>
-        <div class="gc-copy">
-          <div class="gc-headline" title="${esc(state.headline)}">${esc(state.headline)}</div>
-          <div class="gc-sub${pokeActive ? ' is-poked' : ''}" title="${esc(subDisplay)}">${esc(subDisplay)}</div>
-        </div>
+        <button type="button" class="gc-copy gc-focus-btn" data-companion-action="jump-focus" data-focus-kind="${esc(state.focusKind || 'none')}"${focusTidAttr}${focusTitleAttr}${focusDisabledAttr}>
+          <span class="gc-headline">${esc(state.headline)}</span>
+          <span class="gc-sub${pokeActive ? ' is-poked' : ''}">${esc(subDisplay)}</span>
+        </button>
         <div class="gc-right">
           <span class="gc-pct tabular" data-progress-source="${esc(state.progress.source)}">${state.progress.percent}%</span>
           <button type="button" class="gc-skin-btn" data-companion-action="cycle-skin" data-skin="${esc(skin)}" title="${esc(skinTip)}" aria-label="${esc(skinTip)}">
@@ -22886,10 +23127,10 @@
           </button>
         </div>
       </div>
-      <div class="gc-prog-row">
-        <div class="gc-seg-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress.percent}" aria-label="${esc(progAria)}" data-progress-source="${esc(state.progress.source)}">${segsHtml.join('')}</div>
-        <span class="gc-prog-label" title="${esc(state.progress.label)}">${progLabelPrefix}<span>${esc(state.progress.label)}</span></span>
-      </div>
+      <button type="button" class="gc-prog-row gc-prog-btn" data-companion-action="jump-progress" data-progress-source="${esc(state.progress.source)}"${progTaskAttr}${progThreadAttr}${progTitleAttr}${focusDisabledAttr}>
+        <span class="gc-seg-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress.percent}" aria-label="${esc(progAria)}" data-progress-source="${esc(state.progress.source)}">${segsHtml.join('')}</span>
+        <span class="gc-prog-label">${progLabelPrefix}<span>${esc(state.progress.label)}</span></span>
+      </button>
       ${pillsHtml}
     `;
   }
@@ -22927,7 +23168,11 @@
       state.mood,
       state.headline,
       state.subtext,
+      state.focusKind,
       state.focusThreadId,
+      state.focusTip,
+      state.progressTip,
+      state.coordinatorLive,
       state.progress,
       state.pills,
     ]);
@@ -22942,7 +23187,6 @@
     if (el._gcStructureKey === structureKey && subEl && avatarBtn && el.innerHTML) {
       const nextSub = pokeActive && pokeText ? pokeText : state.subtext;
       subEl.textContent = nextSub;
-      subEl.title = nextSub;
       subEl.classList?.toggle?.('is-poked', pokeActive);
       if (el.dataset) el.dataset.poked = pokeActive ? '1' : '0';
       if (hasKeyCache) lastGoalCompanionKey = nextKey;
@@ -22955,14 +23199,17 @@
       return true;
     }
 
+    const hasProgressStr = state.progress.total > 0 ? '1' : '0';
     if (el.dataset) {
       el.dataset.mood = state.mood;
       el.dataset.skin = skin;
       el.dataset.poked = pokeActive ? '1' : '0';
+      el.dataset.hasProgress = hasProgressStr;
     } else if (typeof el.setAttribute === 'function') {
       el.setAttribute('data-mood', state.mood);
       el.setAttribute('data-skin', skin);
       el.setAttribute('data-poked', pokeActive ? '1' : '0');
+      el.setAttribute('data-has-progress', hasProgressStr);
     }
     el.innerHTML = renderGoalCompanionHtml(state, { pokeActive, pokeText });
     el._gcStructureKey = structureKey;
@@ -23081,6 +23328,53 @@
     }
   }
 
+  function jumpToCompanionDecisions() {
+    if (typeof currentTab !== 'undefined' && currentTab !== 'threads' && typeof switchBoardTab === 'function') {
+      switchBoardTab('threads');
+    }
+    const panel =
+      document.getElementById('decisions-panel') ||
+      document.getElementById('decisions-section');
+    if (!panel) return false;
+    if (typeof decisionsPanelCollapsed !== 'undefined' && decisionsPanelCollapsed) {
+      decisionsPanelCollapsed = false;
+      if (typeof lastDecisionsRenderKey !== 'undefined') lastDecisionsRenderKey = '';
+    }
+    panel.hidden = false;
+    panel.classList?.remove?.('collapsed');
+    const toggleBtn = panel.querySelector?.('button[data-action="toggle-decisions"]');
+    toggleBtn?.setAttribute?.('aria-expanded', 'true');
+    if (
+      typeof cachedDecisions !== 'undefined' &&
+      Array.isArray(cachedDecisions) &&
+      cachedDecisions.length > 0 &&
+      typeof renderDecisionsPanel === 'function'
+    ) {
+      renderDecisionsPanel(cachedDecisions);
+    }
+    scrollElementSmoothly(panel, 'start');
+    return true;
+  }
+
+  function focusCompanionThread(threadId) {
+    const targetTid = String(threadId || '').trim();
+    if (!targetTid) return false;
+    if (typeof focusOrPreviewDecisionThread === 'function') {
+      return Boolean(focusOrPreviewDecisionThread(targetTid));
+    }
+    expandWorkingThreadsSectionForJump();
+    const fallbackSec = document.getElementById('o2-threads-section');
+    if (fallbackSec) {
+      scrollElementSmoothly(fallbackSec, 'start');
+      return true;
+    }
+    if (typeof openThreadDrawer === 'function') {
+      openThreadDrawer(targetTid);
+      return true;
+    }
+    return false;
+  }
+
   function handleGoalCompanionAction(action, actionEl) {
     if (!action) return false;
     if (action === 'poke') {
@@ -23091,31 +23385,7 @@
       return true;
     }
     if (action === 'jump-decisions') {
-      if (typeof currentTab !== 'undefined' && currentTab !== 'threads' && typeof switchBoardTab === 'function') {
-        switchBoardTab('threads');
-      }
-      const panel =
-        document.getElementById('decisions-panel') ||
-        document.getElementById('decisions-section');
-      if (!panel) return false;
-      if (typeof decisionsPanelCollapsed !== 'undefined' && decisionsPanelCollapsed) {
-        decisionsPanelCollapsed = false;
-        if (typeof lastDecisionsRenderKey !== 'undefined') lastDecisionsRenderKey = '';
-      }
-      panel.hidden = false;
-      panel.classList?.remove?.('collapsed');
-      const toggleBtn = panel.querySelector?.('button[data-action="toggle-decisions"]');
-      toggleBtn?.setAttribute?.('aria-expanded', 'true');
-      if (
-        typeof cachedDecisions !== 'undefined' &&
-        Array.isArray(cachedDecisions) &&
-        cachedDecisions.length > 0 &&
-        typeof renderDecisionsPanel === 'function'
-      ) {
-        renderDecisionsPanel(cachedDecisions);
-      }
-      scrollElementSmoothly(panel, 'start');
-      return true;
+      return jumpToCompanionDecisions();
     }
     if (action === 'jump-threads') {
       expandWorkingThreadsSectionForJump();
@@ -23126,86 +23396,95 @@
       return Boolean(target);
     }
     if (action === 'jump-mergeable') {
-      expandWorkingThreadsSectionForJump();
-      const targetTid = String(actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || '').trim();
-      const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
-      const targetTh =
-        targetTid && Array.isArray(snap?.threads)
-          ? snap.threads.find((x) => x && x.threadId === targetTid)
-          : null;
-      const activeTasksList =
-        typeof getActiveSnapTasks === 'function'
-          ? getActiveSnapTasks(snap)
-          : (Array.isArray(snap?.tasks) ? snap.tasks : []).filter(
-              (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
-            );
-      const activeTaskKeySet = new Set(
-        activeTasksList.map((tk) => String(tk?.taskKey || '').trim()).filter(Boolean),
-      );
-      const targetTaskKey = String(targetTh?.taskId || '').trim();
-      const inActiveTask = Boolean(targetTaskKey && activeTaskKeySet.has(targetTaskKey));
-      let needReRender = false;
-      if (inActiveTask) {
-        if (typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(targetTaskKey)) {
-          collapsedTaskIds.delete(targetTaskKey);
-          needReRender = true;
-        }
-      } else if (
-        targetTh &&
-        typeof ungroupedTasksCollapsed !== 'undefined' &&
-        ungroupedTasksCollapsed
-      ) {
-        ungroupedTasksCollapsed = false;
-        needReRender = true;
+      const targetTid = String(
+        actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || '',
+      ).trim();
+      return focusCompanionThread(targetTid);
+    }
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    const state = computeGoalCompanionState(snap);
+    if (!state.hasCoord) return false;
+    if (action === 'jump-focus') {
+      const focusKind = String(
+        actionEl?.dataset?.focusKind || actionEl?.getAttribute?.('data-focus-kind') || state.focusKind || '',
+      ).trim();
+      if (focusKind === 'decisions') {
+        return jumpToCompanionDecisions();
       }
-      if (targetTid && typeof threadOpenState !== 'undefined') {
-        const wasOpen =
-          typeof isThreadCardOpen === 'function' && targetTh
-            ? isThreadCardOpen(targetTh)
-            : Boolean(threadOpenState.get(targetTid));
-        if (!wasOpen) {
-          threadOpenState.set(targetTid, true);
-          needReRender = true;
-        }
+      if (focusKind === 'thread') {
+        const tid = String(
+          actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || state.focusThreadId || '',
+        ).trim();
+        if (tid) return focusCompanionThread(tid);
       }
-      if (needReRender && snap && typeof renderBoard === 'function') {
-        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
-        renderBoard(snap);
-      }
-      let targetCard = null;
-      if (targetTid && typeof document.querySelectorAll === 'function') {
-        for (const node of document.querySelectorAll('.o2-th[data-th-card]')) {
-          if (
-            (node.dataset?.thCard || node.getAttribute?.('data-th-card')) === targetTid
-          ) {
-            targetCard = node;
-            break;
-          }
-        }
-      }
-      if (targetCard) {
-        if (typeof threadOpenState !== 'undefined') {
-          threadOpenState.set(targetTid, true);
-        }
-        targetCard.classList?.add?.('open');
-        const foldBtn = targetCard.querySelector?.('.o2-fold-btn');
-        foldBtn?.setAttribute?.('aria-expanded', 'true');
-        scrollElementSmoothly(targetCard, 'center');
-        targetCard.classList?.remove?.('dec-highlight');
-        void targetCard.offsetWidth;
-        targetCard.classList?.add?.('dec-highlight');
-        setTimeout(() => {
-          targetCard.classList?.remove?.('dec-highlight');
-        }, 1900);
+      if (typeof jumpToCoordinator === 'function') {
+        jumpToCoordinator();
         return true;
       }
-      const fallbackSec = document.getElementById('o2-threads-section');
-      if (fallbackSec) {
-        scrollElementSmoothly(fallbackSec, 'start');
-        return true;
+      return false;
+    }
+    if (action === 'jump-progress') {
+      const source = String(
+        actionEl?.dataset?.progressSource ||
+          actionEl?.getAttribute?.('data-progress-source') ||
+          state.progress?.source ||
+          '',
+      ).trim();
+      const taskKey = String(
+        actionEl?.dataset?.taskKey ||
+          actionEl?.getAttribute?.('data-task-key') ||
+          state.progress?.primaryTaskKey ||
+          '',
+      ).trim();
+      const threadId = String(
+        actionEl?.dataset?.threadId ||
+          actionEl?.getAttribute?.('data-thread-id') ||
+          state.progress?.primaryThreadId ||
+          state.focusThreadId ||
+          '',
+      ).trim();
+      if (source === 'coordinator') {
+        if (typeof jumpToCoordinator === 'function') {
+          jumpToCoordinator();
+          return true;
+        }
+        return false;
       }
-      if (targetTid && typeof openThreadDrawer === 'function') {
-        openThreadDrawer(targetTid);
+      if (source === 'tasks') {
+        if (taskKey && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(taskKey);
+          return true;
+        }
+        return false;
+      }
+      if (source === 'steps') {
+        if (threadId) return focusCompanionThread(threadId);
+        return false;
+      }
+      if (source === 'ready') {
+        if (threadId) return focusCompanionThread(threadId);
+        if (taskKey && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(taskKey);
+          return true;
+        }
+        if (typeof jumpToCoordinator === 'function') {
+          jumpToCoordinator();
+          return true;
+        }
+        return false;
+      }
+      if (source === 'tracking') {
+        if (state.focusKind === 'thread' && threadId) {
+          return focusCompanionThread(threadId);
+        }
+        if (typeof jumpToCoordinator === 'function') {
+          jumpToCoordinator();
+          return true;
+        }
+        return false;
+      }
+      if (typeof jumpToCoordinator === 'function') {
+        jumpToCoordinator();
         return true;
       }
       return false;
@@ -38004,6 +38283,10 @@
           supportsThreadWorktreeMergeRequest(),
         currentBranch: String(data.currentBranch || ''),
         degraded: Boolean(data.degraded),
+        coordinatorLive:
+          typeof buildGoalCompanionCoordLiveSig === 'function'
+            ? buildGoalCompanionCoordLiveSig(data.coordinatorLive)
+            : data.coordinatorLive || null,
         migrationTransitionCapable:
           typeof supportsMigrationTransitionNotice === 'function' &&
           supportsMigrationTransitionNotice(),
@@ -42627,9 +42910,21 @@
     );
   }
 
+  function isBoardLiveActive(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    return (
+      (typeof hasActiveRunningThreads === 'function' && hasActiveRunningThreads(snap)) ||
+      Boolean(snap?.coordinatorLive?.isRunning)
+    );
+  }
+
   function getEffectiveBoardPollMs(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
     const unfocused = isWindowUnfocused();
-    const running = hasActiveRunningThreads(snap);
+    const running =
+      typeof isBoardLiveActive === 'function'
+        ? isBoardLiveActive(snap)
+        : typeof hasActiveRunningThreads === 'function'
+          ? hasActiveRunningThreads(snap)
+          : false;
     if (unfocused) {
       return running ? BOARD_POLL_BLURRED_MS : BOARD_POLL_BLURRED_IDLE_MS;
     }
@@ -42638,7 +42933,12 @@
 
   function getEffectiveChatPollMs(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
     const unfocused = isWindowUnfocused();
-    let running = hasActiveRunningThreads(snap);
+    let running =
+      typeof isBoardLiveActive === 'function'
+        ? isBoardLiveActive(snap)
+        : typeof hasActiveRunningThreads === 'function'
+          ? hasActiveRunningThreads(snap)
+          : false;
     if (!running && typeof openThreadObj !== 'undefined' && openThreadObj && !openThreadObj.archived) {
       if (
         openThreadObj.bucket === 'working' ||
@@ -42658,7 +42958,13 @@
     const root = typeof document !== 'undefined' ? document.documentElement : null;
     if (!root || !root.classList || typeof root.classList.toggle !== 'function') return;
     root.classList.toggle('pt-anim-paused', isWindowUnfocused());
-    root.classList.toggle('pt-all-idle', !hasActiveRunningThreads(snap));
+    const liveActive =
+      typeof isBoardLiveActive === 'function'
+        ? isBoardLiveActive(snap)
+        : typeof hasActiveRunningThreads === 'function'
+          ? hasActiveRunningThreads(snap)
+          : false;
+    root.classList.toggle('pt-all-idle', !liveActive);
   }
 
   function shouldRunLiveDurationTimer(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {

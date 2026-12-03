@@ -1015,7 +1015,7 @@ async function bootDossierBgSandbox({
   };
 }
 
-test('Static hygiene (#52): CSS infinite=15, zero U+00B7, zero native dialogs, HTML bar order, 3-locale I18N, and slice safety', () => {
+test('Static hygiene (#52): CSS infinite=19, zero U+00B7, zero native dialogs, HTML bar order, 3-locale I18N, and slice safety', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r\n'), false, 'Test file must use strict LF');
   assert.equal(selfRaw.charCodeAt(0) === 0xfeff, false, 'Test file must not have BOM');
@@ -1044,7 +1044,7 @@ test('Static hygiene (#52): CSS infinite=15, zero U+00B7, zero native dialogs, H
   assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
-  // Exactly 15 infinite blocks in theme.css + full :root.pt-anim-paused coverage
+  // Exactly 19 infinite blocks in theme.css + full :root.pt-anim-paused coverage
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const infSelectors = [];
   const blockRe = /([^{}]+)\{([^{}]*)\}/g;
@@ -1052,7 +1052,7 @@ test('Static hygiene (#52): CSS infinite=15, zero U+00B7, zero native dialogs, H
   while ((bm = blockRe.exec(cssNoComments)) !== null) {
     if (/\binfinite\b/.test(bm[2])) infSelectors.push(bm[1].trim());
   }
-  assert.equal(infSelectors.length, 15, `Expected exactly 15 infinite blocks, got ${infSelectors.length}`);
+  assert.equal(infSelectors.length, 19, `Expected exactly 19 infinite blocks, got ${infSelectors.length}`);
   const pausedMatch = cssNoComments.match(/(:root\.pt-anim-paused[\s\S]*?)\{([^}]*animation-play-state:\s*paused\s*!important;[^}]*)\}/);
   assert.ok(pausedMatch, 'theme.css must define :root.pt-anim-paused selector group');
   const pausedSelectors = pausedMatch[1].split(',').map((s) => s.trim()).filter(Boolean);

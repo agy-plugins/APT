@@ -1057,7 +1057,7 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
   const tokenIncrements = app.match(/taskMutationToken\s*\+=\s*1/g) || [];
   assert.equal(tokenIncrements.length, 1, 'taskMutationToken += 1 must occur ONLY in resetTasksUiState()');
 
-  // CSS infinite block count MUST remain strictly 15 (zero new infinite animations!)
+  // CSS infinite block count MUST remain strictly 19
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const infSelectors = [];
   const blockRe = /([^{}]+)\{([^{}]*)\}/g;
@@ -1067,7 +1067,7 @@ test('Static hygiene, CSS infinite guard, single taskMutationToken, 3-locale I18
       infSelectors.push(bm[1].trim());
     }
   }
-  assert.equal(infSelectors.length, 15, `theme.css must have exactly 15 infinite blocks, got ${infSelectors.length}`);
+  assert.equal(infSelectors.length, 19, `theme.css must have exactly 19 infinite blocks, got ${infSelectors.length}`);
 
   // View D HTML markers
   for (const id of [

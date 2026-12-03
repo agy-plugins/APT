@@ -647,13 +647,17 @@ async function bootGoalCompanionSandbox({
   getSnap = () => null,
   initialStorage = {},
   storageMode = 'memory',
+  extraCapabilities = [],
+  onFetch = null,
 } = {}) {
   const htmlSrc = readLf(HTML_PATH);
   const appSrc = readLf(APP_JS_PATH);
-  const { doc } = createMiniDom({ initialLocale: 'en', initialHtml: htmlSrc });
+  const { doc, docEl } = createMiniDom({ initialLocale: 'en', initialHtml: htmlSrc });
 
   const storageStore = new Map(Object.entries(initialStorage).map(([k, v]) => [String(k), String(v)]));
   const toggleCalls = [];
+  const fetchUrls = [];
+  const winListeners = new Map();
   const intervals = new Map();
   let nextIntervalId = 1;
 
@@ -709,6 +713,12 @@ async function bootGoalCompanionSandbox({
       `    renderGoalCompanionSvg,\n` +
       `    triggerGoalCompanionPoke,\n` +
       `    cycleGoalCompanionSkin,\n` +
+      `    isBoardLiveActive,\n` +
+      `    hasActiveRunningThreads,\n` +
+      `    getEffectiveBoardPollMs,\n` +
+      `    getEffectiveChatPollMs,\n` +
+      `    syncPanelMotionState,\n` +
+      `    shouldRunLiveDurationTimer,\n` +
       `    setThreadsSectionCollapsed: (v) => { threadsSectionCollapsed = Boolean(v); },\n` +
       `    setDecisionsPanelCollapsed: (v) => { decisionsPanelCollapsed = Boolean(v); },\n` +
       `    collapseTaskId: (k) => { collapsedTaskIds.add(k); },\n` +
@@ -723,12 +733,32 @@ async function bootGoalCompanionSandbox({
       `      threadsSectionCollapsed,\n` +
       `      decisionsPanelCollapsed,\n` +
       `      ungroupedTasksCollapsed,\n` +
+      `      openDossierTaskKey: typeof openDossierTaskKey !== 'undefined' ? openDossierTaskKey : '',\n` +
+      `      currentTab: typeof currentTab !== 'undefined' ? currentTab : 'threads',\n` +
       `    }),\n` +
       `  };\n})();\n`,
   );
 
-  const fetchStub = async (rawUrl) => {
+  const defaultCaps = [
+    'coordinator_tasks',
+    'thread_worktree_merge_request',
+    ...extraCapabilities,
+  ];
+  const fetchStub = async (rawUrl, init = {}) => {
     const url = String(rawUrl || '');
+    fetchUrls.push(url);
+    if (typeof onFetch === 'function') {
+      const custom = await onFetch(url, init);
+      if (custom !== undefined) {
+        return {
+          ok: (custom?.status ?? 200) >= 200 && (custom?.status ?? 200) < 300,
+          status: custom?.status ?? 200,
+          headers: { get: () => 'application/json' },
+          text: async () => JSON.stringify(custom?.json ?? custom),
+          json: async () => custom?.json ?? custom,
+        };
+      }
+    }
     const snap = getSnap() || {
       ok: true,
       scopeKey: '/repo-gc',
@@ -738,8 +768,11 @@ async function bootGoalCompanionSandbox({
       threads: [],
       decisions: [],
       tasks: [],
-      serverInfo: { apiRevision: 24, capabilities: ['coordinator_tasks', 'thread_worktree_merge_request'] },
+      serverInfo: { apiRevision: 24, capabilities: defaultCaps },
     };
+    if (snap && !snap.serverInfo) {
+      snap.serverInfo = { apiRevision: 24, capabilities: defaultCaps };
+    }
     const makeRes = (obj) => ({
       ok: true,
       status: 200,
@@ -747,24 +780,54 @@ async function bootGoalCompanionSandbox({
       text: async () => JSON.stringify(obj),
       json: async () => obj,
     });
+    const serverInfo = snap?.serverInfo || { apiRevision: 24, capabilities: defaultCaps };
     if (url.startsWith('/api/state')) return makeRes(snap);
-    if (url.startsWith('/api/models')) return makeRes({ ok: true, locale: 'en', models: [] });
+    if (url.startsWith('/api/models')) return makeRes({ ok: true, locale: 'en', models: [], serverInfo });
     if (url.startsWith('/api/settings')) {
-      return makeRes({ ok: true, scopeKey: '/repo-gc', settings: { defaults: {}, projects: {} }, effective: { scopeKey: '/repo-gc', codex: {} } });
+      return makeRes({ ok: true, scopeKey: '/repo-gc', settings: { defaults: {}, projects: {} }, effective: { scopeKey: '/repo-gc', codex: {} }, serverInfo });
     }
     if (url.startsWith('/api/plugin_update')) {
-      return makeRes({ ok: true, supported: true, channel: 'stable' });
+      return makeRes({ ok: true, supported: true, channel: 'stable', serverInfo });
     }
     if (url.startsWith('/api/codex_probe')) {
-      return makeRes({ ok: true, installed: false, loginStatus: { loggedIn: false } });
+      return makeRes({ ok: true, installed: false, loginStatus: { loggedIn: false }, serverInfo });
     }
-    return makeRes({ ok: true });
+    if (url.startsWith('/api/task_dossier')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      const tkKey = qs.get('taskId') || qs.get('taskKey') || 'tsk-1';
+      const taskObj = (Array.isArray(snap?.tasks) ? snap.tasks : []).find((tk) => tk.taskKey === tkKey) || {
+        taskKey: tkKey,
+        localId: tkKey,
+        title: tkKey,
+        status: 'active',
+      };
+      return makeRes({
+        ok: true,
+        scopeKey: snap?.scopeKey || '/repo-gc',
+        task: taskObj,
+        dossier: { taskKey: tkKey, briefMd: '', docs: [], todos: [] },
+        serverInfo,
+      });
+    }
+    return makeRes({ ok: true, serverInfo });
   };
 
   const windowObj = {
     location: { search: '' },
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (type, fn) => {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      if (!winListeners.has(type)) return;
+      winListeners.set(type, winListeners.get(type).filter((f) => f !== fn));
+    },
+    dispatchEvent: (ev) => {
+      const type = typeof ev === 'string' ? ev : ev?.type;
+      for (const fn of [...(winListeners.get(type) || [])]) {
+        fn(typeof ev === 'string' ? { type } : ev);
+      }
+    },
     getComputedStyle: () => ({ color: 'rgb(0, 0, 0)', display: 'block' }),
     sidecar: {
       getWorkspaceUris: async () => ['/repo-gc'],
@@ -858,9 +921,12 @@ async function bootGoalCompanionSandbox({
 
   return {
     doc,
+    docEl,
+    windowObj,
     hooks,
     storageStore,
     toggleCalls,
+    fetchUrls,
     intervals,
     advanceTimers,
     getDomMutatedCount: () => sandbox.__gcDomMutatedCount,
@@ -876,7 +942,7 @@ async function bootGoalCompanionSandbox({
   };
 }
 
-test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 15 CSS infinite rules, 3-locale I18N, zero U+00B7, strict LF', () => {
+test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infinite rules + #42 5-piece gate, 3-locale I18N, zero U+00B7, strict LF', () => {
   const html = readLf(HTML_PATH);
   const app = readLf(APP_JS_PATH);
   const css = readLf(CSS_PATH);
@@ -902,20 +968,39 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 15 CSS infini
   assert.match(mainMjs, /const SERVER_API_REVISION = 24;/);
   assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
 
-  // 4. CSS: strictly 15 infinite blocks (zero new infinite in code or new comments), SMIL-free SVG, light/dark, reduced-motion, <=360px & <=320px
+  // 4. CSS: strictly 19 infinite blocks (15 existing + 4 gated companion micro-motions), pure transform/opacity keyframes,
+  //    light-mode specificity fixes, :root.pt-anim-paused / :root.pt-all-idle / reduced-motion, <=360px & <=320px
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const infMatches = cssNoComments.match(/\binfinite\b/g) || [];
-  assert.equal(infMatches.length, 15, `theme.css must maintain strictly 15 infinite rules, got ${infMatches.length}`);
+  assert.equal(infMatches.length, 19, `theme.css must maintain strictly 19 infinite rules, got ${infMatches.length}`);
+
   const gcCssStart = css.indexOf('/* Goal Companion Widget (#goal-companion) */');
   assert.ok(gcCssStart > 0);
   const gcCssSection = css.slice(gcCssStart, css.indexOf('/* Card B: Running Card', gcCssStart));
-  assert.equal(/\binfinite\b/i.test(gcCssSection), false, 'Goal companion CSS section/comments must not contain infinite');
-  assert.equal(/<animate\b|repeatCount\s*=\s*["']indefinite["']/i.test(app), false, 'SVG must not use SMIL indefinite animations');
+  const gcCssNoComments = gcCssSection.replace(/\/\*[\s\S]*?\*\//g, '');
+  const gcInfSelectors = [];
+  const gcBlockRe = /([^{}]+)\{([^{}]*)\}/g;
+  let gcBm;
+  while ((gcBm = gcBlockRe.exec(gcCssNoComments)) !== null) {
+    if (/\binfinite\b/.test(gcBm[2])) gcInfSelectors.push(gcBm[1].trim());
+  }
+  assert.deepEqual(
+    gcInfSelectors,
+    ['.gc-orb-ring', '.gc-px-eyes', '.gc-geo-core', '.gc-seg.is-active'],
+    'Goal companion CSS section must define exactly the 4 top-level infinite selectors',
+  );
+  for (const kf of ['ptGcOrbOrbit', 'ptGcPxBlink', 'ptGcGeoPulse', 'ptGcSegPulse']) {
+    const kfMatch = css.match(new RegExp(`@keyframes\\s+${kf}\\s*\\{([\\s\\S]*?)\\n\\}`));
+    assert.ok(kfMatch, `Missing @keyframes ${kf}`);
+    const body = kfMatch[1];
+    assert.equal(/\b(?:width|height|top|left|margin|padding|box-shadow|background|filter)\b/.test(body), false, `${kf} must stay pure compositor (transform/opacity only)`);
+  }
 
   for (const marker of [
     '.goal-companion',
     '.goal-companion[data-mood="unbound"]',
     '.goal-companion[data-mood="idle"]',
+    '.goal-companion[data-mood="idle"][data-has-progress="1"]',
     '.goal-companion[data-mood="ready"]',
     '.goal-companion[data-mood="working"]',
     '.goal-companion[data-mood="turbo"]',
@@ -923,15 +1008,33 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 15 CSS infini
     '.goal-companion[data-mood="alert"]',
     '@keyframes ptGoalCompanionPoke',
     '.gc-avatar-btn.is-poked .gc-svg',
+    '.gc-focus-btn',
+    '.gc-prog-btn',
     '.gc-seg-track',
     '.gc-seg.is-filled',
     '.gc-seg.is-active',
     '.gc-pills',
     ':root[data-theme="light"] .goal-companion',
+    ':root[data-theme="light"] .gc-seg:not(.is-filled):not(.is-active)',
+    ':root[data-theme="light"] .gc-seg.is-filled',
+    ':root[data-theme="light"] .gc-skin-btn:not(:hover)',
+    ':root[data-theme="light"] .gc-skin-btn:hover',
+    ':root[data-theme="light"] button.gc-pill:hover',
+    ':root[data-theme="light"] .gc-pill.is-decisions:hover',
+    ':root[data-theme="light"] .gc-pill.is-running:hover',
+    ':root[data-theme="light"] .gc-pill.is-mergeable:hover',
   ]) {
     assert.ok(css.includes(marker), `theme.css missing ${marker}`);
   }
-  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.goal-companion/);
+  for (const pausedSel of ['.gc-orb-ring', '.gc-px-eyes', '.gc-geo-core', '.gc-seg.is-active']) {
+    assert.ok(css.includes(`:root.pt-anim-paused ${pausedSel}`), `Missing :root.pt-anim-paused ${pausedSel}`);
+  }
+  assert.match(css, /:root\.pt-all-idle\s+\.live-dot::after\s*\{\s*animation:\s*none;\s*opacity:\s*0;\s*\}/);
+  assert.match(
+    css,
+    /:root\.pt-all-idle\s+\.gc-orb-ring,\s*:root\.pt-all-idle\s+\.gc-px-eyes,\s*:root\.pt-all-idle\s+\.gc-geo-core,\s*:root\.pt-all-idle\s+\.gc-seg\.is-active\s*\{\s*animation:\s*none;\s*\}/,
+  );
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.goal-companion\s+\.gc-orb-ring[\s\S]*?\.goal-companion\s+\.gc-px-eyes[\s\S]*?\.goal-companion\s+\.gc-geo-core[\s\S]*?\.goal-companion\s+\.gc-seg\.is-active/);
   assert.match(css, /@media \(max-width:\s*360px\)[\s\S]*?\.goal-companion/);
   assert.match(css, /@media \(max-width:\s*320px\)[\s\S]*?\.gc-seg-track/);
 
@@ -960,6 +1063,8 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 15 CSS infini
     'gcTurboSubDefault',
     'gcWorkingTitle',
     'gcWorkingSubDefault',
+    'gcCoordWorkingTitle',
+    'gcCoordWorkingSub',
     'gcReadyMergeTitle',
     'gcReadyThreadsTitle',
     'gcReadySubMerge',
@@ -973,10 +1078,17 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 15 CSS infini
     'gcIdleSubEmpty',
     'gcProgressTodo',
     'gcProgressSteps',
+    'gcProgressCoordSteps',
     'gcProgressReady',
     'gcProgressIdle',
     'gcProgressTracking',
     'gcProgressAria',
+    'gcFocusCoordTip',
+    'gcFocusThreadTip',
+    'gcFocusDecisionsTip',
+    'gcProgressCoordTip',
+    'gcProgressTaskTip',
+    'gcProgressThreadTip',
     'gcPillBranchTip',
     'gcPillDecisions',
     'gcPillDecisionsTip',
@@ -1740,6 +1852,317 @@ test('Review thr-423 regressions: refreshBoard scopeChanged reset, archived-task
     assert.equal(directProgress.done, 1);
     assert.equal(directProgress.total, 4);
     assert.equal(directProgress.percent, 25);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('SVG skin motion groups (.gc-orb-ring, .gc-px-eyes, .gc-geo-core) & idle data-has-progress indicator', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-gc',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+    threads: [],
+    decisions: [],
+    tasks: [
+      {
+        taskKey: 'tsk-high',
+        localId: 'tsk-023',
+        title: 'High progress idle task',
+        status: 'active',
+        roadmapSummary: { done: 14, total: 15 },
+      },
+    ],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // Idle mood with 93% task todos lights up 15/16 segments and sets data-has-progress="1"
+    assert.equal(gcEl.getAttribute('data-mood'), 'idle');
+    assert.equal(gcEl.getAttribute('data-has-progress'), '1');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '93%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 15);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+
+    // Idle with 0 total sets data-has-progress="0"
+    curSnap = { ...curSnap, tasks: [] };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'idle');
+    assert.equal(gcEl.getAttribute('data-has-progress'), '0');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
+
+    // All 3 SVG skins embed the dedicated animated wrapper classes across every mood
+    const moods = ['unbound', 'alert', 'waiting', 'turbo', 'working', 'ready', 'idle'];
+    for (const m of moods) {
+      assert.match(hooks.renderGoalCompanionSvg('orb', m), /<g class="gc-orb-ring">/);
+      assert.match(hooks.renderGoalCompanionSvg('pixel', m), /<g class="gc-px-eyes">/);
+      assert.match(hooks.renderGoalCompanionSvg('geo', m), /<g class="gc-geo-core">/);
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('snap.coordinatorLive integration: dynamic working/turbo, step & tool precedence, polling/motion state, and refreshBoard key tracking', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-gc',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+    coordinatorLive: {
+      isRunning: true,
+      status: 'RUN_STATE_RUNNING',
+      currentStepTitle: 'Audit light progress track',
+      activeToolLabel: 'Editing theme.css',
+      stepsDone: 2,
+      stepsTotal: 5,
+      stepsPercent: 40,
+    },
+    threads: [],
+    decisions: [],
+    tasks: [
+      {
+        taskKey: 'tsk-1',
+        localId: 'tsk-001',
+        title: 'Task 1',
+        status: 'active',
+        roadmapSummary: { done: 1, total: 10 },
+      },
+    ],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, docEl, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // 1. Coordinator running alone -> working mood, step+tool copy, coordinator steps prioritized over task todos
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    assert.equal(gcEl.querySelector('.gc-headline').textContent, 'Audit light progress track');
+    assert.equal(gcEl.querySelector('.gc-sub').textContent, 'Editing theme.css');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '40%');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Coord 2/5');
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'coordinator');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 6);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+
+    // 2. isBoardLiveActive drives active polling & clears pt-all-idle while keeping hasActiveRunningThreads false
+    assert.equal(hooks.hasActiveRunningThreads(curSnap), false);
+    assert.equal(hooks.isBoardLiveActive(curSnap), true);
+    assert.equal(docEl.classList.contains('pt-all-idle'), false);
+    assert.equal(hooks.getEffectiveBoardPollMs(curSnap), 2200);
+    assert.equal(hooks.getEffectiveChatPollMs(curSnap), 1200);
+    assert.equal(hooks.shouldRunLiveDurationTimer(curSnap), false);
+
+    // 3. refreshBoard(false) detects coordinatorLive changes even when threads/tasks/decisions are unchanged
+    const keyBefore = hooks.getState().lastGoalCompanionKey;
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: {
+        isRunning: true,
+        status: 'RUN_STATE_RUNNING',
+        activeTool: { category: 'run', target: 'node --test' },
+        stepsDone: 3,
+        stepsTotal: 5,
+      },
+    };
+    await hooks.refreshBoard(false);
+    assert.notEqual(hooks.getState().lastGoalCompanionKey, keyBefore);
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /node --test/);
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '60%');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Coord 3/5');
+
+    // 4. Coordinator live + no stepsTotal + no tasks/threads -> tracking mode (not idle/resting)
+    curSnap = {
+      ...curSnap,
+      tasks: [],
+      coordinatorLive: { isRunning: true },
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    assert.equal(gcEl.querySelector('.gc-headline').textContent, hooks.I18N.en.gcCoordWorkingTitle);
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'tracking');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+
+    // 5. Parallel worker threads alongside coordinatorLive -> turbo mood
+    curSnap = {
+      ...curSnap,
+      threads: [
+        { threadId: 't-p1', localId: 'thr-101', title: 'Worker 1', bucket: 'working', archived: false },
+        { threadId: 't-p2', localId: 'thr-102', title: 'Worker 2', bucket: 'working', archived: false },
+      ],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.getAttribute('data-mood'), 'turbo');
+
+    // 6. Alert / waiting still override coordinatorLive.isRunning
+    curSnap = {
+      ...curSnap,
+      decisions: [{ id: 'dec-live', title: 'Need decision' }],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
+
+    // 7. Coordinator finishes -> reverts cleanly to idle and pt-all-idle
+    curSnap = {
+      ...curSnap,
+      decisions: [],
+      threads: [],
+      coordinatorLive: { isRunning: false, stepsDone: 5, stepsTotal: 5 },
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.getAttribute('data-mood'), 'idle');
+    assert.equal(hooks.isBoardLiveActive(curSnap), false);
+    assert.equal(docEl.classList.contains('pt-all-idle'), true);
+    assert.equal(hooks.getEffectiveBoardPollMs(curSnap), 6000);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Full-chain click linkage for jump-focus and jump-progress across all sources & collapsed groups', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-gc',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+    coordinatorLive: {
+      isRunning: true,
+      currentStepTitle: 'Coordinating worktrees',
+      stepsDone: 1,
+      stepsTotal: 4,
+      stepsPercent: 25,
+    },
+    threads: [],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    extraCapabilities: ['coordinator_task_dossier'],
+  });
+  try {
+    const { doc, hooks, toggleCalls, fetchUrls } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // 1. Coordinator live running: both jump-focus & jump-progress call jumpToCoordinator()
+    const focusBtn1 = gcEl.querySelector('[data-companion-action="jump-focus"]');
+    const progBtn1 = gcEl.querySelector('[data-companion-action="jump-progress"]');
+    assert.ok(focusBtn1 && focusBtn1.title);
+    assert.ok(progBtn1 && progBtn1.title);
+    focusBtn1.click();
+    progBtn1.click();
+    assert.deepEqual(toggleCalls, ['conv-coord-gc', 'conv-coord-gc']);
+
+    // 2. Idle: jump-focus calls jumpToCoordinator(); Tasks progress opens FIRST INCOMPLETE active task dossier
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: { isRunning: false },
+      tasks: [
+        { taskKey: 'tsk-done', localId: 'tsk-001', title: 'Finished Task', status: 'active', roadmapSummary: { done: 3, total: 3 } },
+        { taskKey: 'tsk-todo', localId: 'tsk-002', title: 'Incomplete Task', status: 'active', roadmapSummary: { done: 1, total: 4 } },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    toggleCalls.length = 0;
+    gcEl.querySelector('[data-companion-action="jump-focus"]').click();
+    assert.deepEqual(toggleCalls, ['conv-coord-gc']);
+
+    gcEl.querySelector('[data-companion-action="jump-progress"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(hooks.getState().openDossierTaskKey, 'tsk-todo');
+    assert.ok(
+      fetchUrls.some((u) => u.startsWith('/api/task_dossier') && u.includes('taskId=tsk-todo')),
+      'jump-progress must open dossier of first active task with incomplete todos',
+    );
+    // Return to board screen for subsequent assertions
+    doc.getElementById('task-dossier-screen').hidden = true;
+    doc.getElementById('board-screen').hidden = false;
+
+    // 3. Waiting with pending decisions: jump-focus expands collapsed #decisions-panel & scrolls
+    curSnap = {
+      ...curSnap,
+      decisions: [{ id: 'dec-focus-1', title: 'Confirm release plan' }],
+    };
+    hooks.renderBoard(curSnap);
+    const decPanel = doc.getElementById('decisions-panel');
+    decPanel.querySelector('button[data-action="toggle-decisions"]').click();
+    assert.equal(decPanel.classList.contains('collapsed'), true);
+    decPanel.scrollCalls.length = 0;
+    gcEl.querySelector('[data-companion-action="jump-focus"]').click();
+    assert.equal(decPanel.classList.contains('collapsed'), false);
+    assert.equal(decPanel.scrollCalls.length, 1);
+
+    // 4. Thread focus & thread-steps progress: auto-expands collapsed section + collapsed task group & highlights thread
+    curSnap = {
+      ...curSnap,
+      decisions: [],
+      tasks: [
+        { taskKey: 'tsk-focus', localId: 'tsk-023', title: 'Focus Task', status: 'active' },
+      ],
+      threads: [
+        {
+          threadId: 't-step-focus',
+          localId: 'thr-436',
+          title: 'Goal companion',
+          bucket: 'working',
+          archived: false,
+          taskId: 'tsk-focus',
+          stepsProgress: { done: 2, total: 5, currentTitle: 'Linking progress bar' },
+        },
+      ],
+    };
+    hooks.setThreadsSectionCollapsed(true);
+    hooks.collapseTaskId('tsk-focus');
+    hooks.renderBoard(curSnap);
+
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'steps');
+    gcEl.querySelector('[data-companion-action="jump-focus"]').click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, false);
+    const cardAfterFocus = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+      (n) => n.dataset.thCard === 't-step-focus',
+    );
+    assert.ok(cardAfterFocus, 'Focused thread card must be expanded and rendered');
+    assert.equal(cardAfterFocus.classList.contains('open'), true);
+    assert.equal(cardAfterFocus.classList.contains('dec-highlight'), true);
+    assert.equal(cardAfterFocus.scrollCalls.length >= 1, true);
+
+    // Re-collapse and test jump-progress on source === 'steps'
+    hooks.collapseTaskId('tsk-focus');
+    hooks.renderBoard(curSnap);
+    gcEl.querySelector('[data-companion-action="jump-progress"]').click();
+    const cardAfterProg = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+      (n) => n.dataset.thCard === 't-step-focus',
+    );
+    assert.ok(cardAfterProg);
+    assert.equal(cardAfterProg.classList.contains('open'), true);
+    assert.equal(cardAfterProg.classList.contains('dec-highlight'), true);
+    assert.equal(cardAfterProg.scrollCalls.length >= 1, true);
+
+    // 5. Unbound: jump-focus and jump-progress are disabled and do not trigger actions
+    curSnap = {
+      ...curSnap,
+      coordinator: null,
+      threads: [],
+      tasks: [],
+    };
+    hooks.renderBoard(curSnap);
+    toggleCalls.length = 0;
+    const unboundFocus = gcEl.querySelector('[data-companion-action="jump-focus"]');
+    const unboundProg = gcEl.querySelector('[data-companion-action="jump-progress"]');
+    assert.equal(unboundFocus.disabled, true);
+    assert.equal(unboundProg.disabled, true);
+    unboundFocus.click();
+    unboundProg.click();
+    assert.equal(toggleCalls.length, 0);
   } finally {
     env.cleanup();
   }

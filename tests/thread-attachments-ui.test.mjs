@@ -1239,7 +1239,7 @@ function createAttachSandbox(options = {}) {
   };
 }
 
-test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 24, 15 CSS infinite blocks, HTML/CSS contracts', () => {
+test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 24, 19 CSS infinite blocks, HTML/CSS contracts', () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -1264,10 +1264,10 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 24, 15
   // Preserve EXPECTED_SERVER_API_REVISION = 24
   assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 24;/);
 
-  // Strictly 15 infinite CSS animations preserved (strip comments first)
+  // Strictly 19 infinite CSS animations preserved (strip comments first)
   const cssNoComments = themeCss.replace(/\/\*[\s\S]*?\*\//g, '');
   const infiniteMatches = cssNoComments.match(/\binfinite\b/g) || [];
-  assert.equal(infiniteMatches.length, 15, `Expected strictly 15 infinite CSS matches, got ${infiniteMatches.length}`);
+  assert.equal(infiniteMatches.length, 19, `Expected strictly 19 infinite CSS matches, got ${infiniteMatches.length}`);
 
   // z-index: 47 and required HTML placement
   assert.match(themeCss, /\.pt-attach-menu\s*\{[^}]*z-index:\s*47;/);

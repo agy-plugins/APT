@@ -1042,6 +1042,7 @@ button.row-act.away:hover:not(:disabled) {
 /* Goal Companion Widget (#goal-companion) */
 .goal-companion {
   --gc-tone: var(--pt-sub);
+  --gc-prog-tone: var(--gc-tone);
   --gc-tone-soft: color-mix(in srgb, var(--gc-tone) 12%, transparent);
   --gc-tone-border: color-mix(in srgb, var(--gc-tone) 28%, transparent);
   margin-top: 9px;
@@ -1064,6 +1065,9 @@ button.row-act.away:hover:not(:disabled) {
 }
 .goal-companion[data-mood="idle"] {
   --gc-tone: #94a3b8;
+}
+.goal-companion[data-mood="idle"][data-has-progress="1"] {
+  --gc-prog-tone: color-mix(in srgb, var(--pt-accent) 62%, #34d399);
 }
 .goal-companion[data-mood="ready"] {
   --gc-tone: var(--pt-ok);
@@ -1134,6 +1138,99 @@ button.row-act.away:hover:not(:disabled) {
   animation: ptGoalCompanionPoke 0.46s var(--pt-ease) 1;
 }
 
+@keyframes ptGcOrbOrbit {
+  0% { transform: rotate(0deg) scale(1); opacity: 0.88; }
+  50% { transform: rotate(180deg) scale(1.03); opacity: 1; }
+  100% { transform: rotate(360deg) scale(1); opacity: 0.88; }
+}
+@keyframes ptGcPxBlink {
+  0%, 44%, 49%, 100% { transform: translateY(0px) scaleY(1); opacity: 1; }
+  46.5% { transform: translateY(0px) scaleY(0.14); opacity: 0.72; }
+  72% { transform: translateY(-0.55px) scaleY(1); opacity: 0.94; }
+}
+@keyframes ptGcGeoPulse {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.88; }
+  50% { transform: scale(1.06) rotate(8deg); opacity: 1; }
+}
+@keyframes ptGcSegPulse {
+  0%, 100% { opacity: 0.72; transform: scaleY(1.18); }
+  50% { opacity: 1; transform: scaleY(1.42); }
+}
+
+.gc-orb-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: ptGcOrbOrbit 12s linear infinite;
+}
+.gc-px-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: ptGcPxBlink 4.2s ease-in-out infinite;
+}
+.gc-geo-core {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: ptGcGeoPulse 3.6s ease-in-out infinite;
+}
+
+.goal-companion[data-mood="turbo"] .gc-orb-ring {
+  animation-duration: 5.5s;
+}
+.goal-companion[data-mood="turbo"] .gc-px-eyes {
+  animation-duration: 2.6s;
+}
+.goal-companion[data-mood="turbo"] .gc-geo-core {
+  animation-duration: 1.8s;
+}
+.goal-companion[data-mood="turbo"] .gc-seg.is-active {
+  animation-duration: 1.05s;
+}
+
+.goal-companion[data-mood="working"] .gc-orb-ring {
+  animation-duration: 8s;
+}
+.goal-companion[data-mood="working"] .gc-px-eyes {
+  animation-duration: 3.2s;
+}
+.goal-companion[data-mood="working"] .gc-geo-core {
+  animation-duration: 2.4s;
+}
+.goal-companion[data-mood="working"] .gc-seg.is-active {
+  animation-duration: 1.35s;
+}
+
+.goal-companion[data-mood="ready"] .gc-orb-ring,
+.goal-companion[data-mood="waiting"] .gc-orb-ring {
+  animation-duration: 14s;
+}
+.goal-companion[data-mood="ready"] .gc-px-eyes,
+.goal-companion[data-mood="waiting"] .gc-px-eyes {
+  animation-duration: 4.8s;
+}
+.goal-companion[data-mood="ready"] .gc-geo-core,
+.goal-companion[data-mood="waiting"] .gc-geo-core {
+  animation-duration: 4.4s;
+}
+
+.goal-companion[data-mood="idle"] .gc-orb-ring {
+  animation-duration: 22s;
+}
+.goal-companion[data-mood="idle"] .gc-px-eyes {
+  animation-duration: 6.4s;
+}
+.goal-companion[data-mood="idle"] .gc-geo-core {
+  animation-duration: 6.8s;
+}
+
+.goal-companion[data-mood="unbound"] .gc-orb-ring,
+.goal-companion[data-mood="unbound"] .gc-px-eyes,
+.goal-companion[data-mood="unbound"] .gc-geo-core {
+  animation: none;
+}
+
 .gc-copy {
   flex: 1 1 auto;
   min-width: 0;
@@ -1141,7 +1238,35 @@ button.row-act.away:hover:not(:disabled) {
   flex-direction: column;
   gap: 1.5px;
 }
+.gc-focus-btn {
+  appearance: none;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: var(--pt-r-sm);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  align-items: stretch;
+  cursor: pointer;
+  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease);
+}
+.gc-focus-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--gc-tone) 30%, transparent);
+  background: color-mix(in srgb, var(--gc-tone) 9%, var(--pt-surface-1));
+}
+.gc-focus-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--gc-tone) 14%, var(--pt-surface-1));
+}
+.gc-focus-btn:disabled {
+  cursor: default;
+  padding: 0;
+  border-color: transparent;
+}
 .gc-headline {
+  display: block;
+  max-width: 100%;
   font-size: var(--pt-text-xs);
   font-weight: 600;
   line-height: 1.35;
@@ -1151,6 +1276,8 @@ button.row-act.away:hover:not(:disabled) {
   white-space: nowrap;
 }
 .gc-sub {
+  display: block;
+  max-width: 100%;
   font-size: 11px;
   line-height: 1.35;
   color: var(--pt-sub);
@@ -1175,7 +1302,7 @@ button.row-act.away:hover:not(:disabled) {
   font-family: var(--pt-mono);
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--gc-tone);
+  color: var(--gc-prog-tone, var(--gc-tone));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1208,6 +1335,32 @@ button.row-act.away:hover:not(:disabled) {
   gap: 8px;
   min-width: 0;
 }
+.gc-prog-btn {
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: var(--pt-r-sm);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease);
+}
+.gc-prog-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 30%, transparent);
+  background: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 9%, var(--pt-surface-1));
+}
+.gc-prog-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 14%, var(--pt-surface-1));
+}
+.gc-prog-btn:disabled {
+  cursor: default;
+  padding: 0;
+  border-color: transparent;
+}
 .gc-seg-track {
   flex: 1 1 auto;
   min-width: 0;
@@ -1225,12 +1378,14 @@ button.row-act.away:hover:not(:disabled) {
   transition: background-color 0.2s var(--pt-ease), transform 0.2s var(--pt-ease), box-shadow 0.2s var(--pt-ease);
 }
 .gc-seg.is-filled {
-  background: var(--gc-tone);
+  background: var(--gc-prog-tone, var(--gc-tone));
 }
 .gc-seg.is-active {
-  background: color-mix(in srgb, var(--gc-tone) 66%, #ffffff);
+  background: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 66%, #ffffff);
   transform: scaleY(1.3);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--gc-tone) 52%, transparent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 52%, transparent);
+  will-change: transform, opacity;
+  animation: ptGcSegPulse 1.5s ease-in-out infinite;
 }
 .gc-prog-label {
   flex: none;
@@ -1335,6 +1490,9 @@ button.gc-pill:hover {
 :root[data-theme="light"] .goal-companion[data-mood="idle"] {
   --gc-tone: #64748b;
 }
+:root[data-theme="light"] .goal-companion[data-mood="idle"][data-has-progress="1"] {
+  --gc-prog-tone: color-mix(in srgb, var(--pt-accent) 60%, #059669);
+}
 :root[data-theme="light"] .goal-companion[data-mood="turbo"] {
   --gc-tone: #0284c7;
 }
@@ -1345,27 +1503,59 @@ button.gc-pill:hover {
 :root[data-theme="light"] .gc-avatar-btn {
   background: color-mix(in srgb, var(--gc-tone) 10%, #ffffff);
 }
-:root[data-theme="light"] .gc-seg {
+:root[data-theme="light"] .gc-seg:not(.is-filled):not(.is-active) {
   background: rgba(0, 0, 0, 0.085);
 }
-:root[data-theme="light"] .gc-seg.is-active {
-  background: color-mix(in srgb, var(--gc-tone) 78%, #1d1f21);
+:root[data-theme="light"] .gc-seg.is-filled {
+  background: var(--gc-prog-tone, var(--gc-tone));
 }
-:root[data-theme="light"] .gc-skin-btn,
-:root[data-theme="light"] .gc-pill {
+:root[data-theme="light"] .gc-seg.is-active {
+  background: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 78%, #1d1f21);
+}
+:root[data-theme="light"] .gc-skin-btn:not(:hover),
+:root[data-theme="light"] .gc-pill:not(:hover) {
   background: #ffffff;
 }
-:root[data-theme="light"] .gc-pill.is-decisions {
+:root[data-theme="light"] .gc-skin-btn:hover,
+:root[data-theme="light"] button.gc-pill:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-3);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"] .gc-pill.is-decisions:not(:hover) {
   color: #92670a;
   background: var(--pt-warn-soft);
 }
-:root[data-theme="light"] .gc-pill.is-running {
+:root[data-theme="light"] .gc-pill.is-decisions:hover {
+  color: #785306;
+  background: color-mix(in srgb, var(--pt-warn) 22%, transparent);
+  border-color: color-mix(in srgb, var(--pt-warn) 54%, transparent);
+}
+:root[data-theme="light"] .gc-pill.is-running:not(:hover) {
   color: #0369a1;
   background: var(--pt-accent-soft);
 }
-:root[data-theme="light"] .gc-pill.is-mergeable {
+:root[data-theme="light"] .gc-pill.is-running:hover {
+  color: #075985;
+  background: color-mix(in srgb, var(--pt-accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--pt-accent) 54%, transparent);
+}
+:root[data-theme="light"] .gc-pill.is-mergeable:not(:hover) {
   color: #3d6b2d;
   background: var(--pt-ok-soft);
+}
+:root[data-theme="light"] .gc-pill.is-mergeable:hover {
+  color: #2f5522;
+  background: color-mix(in srgb, var(--pt-ok) 24%, transparent);
+  border-color: color-mix(in srgb, var(--pt-ok) 54%, transparent);
+}
+:root[data-theme="light"] .gc-focus-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--gc-tone) 34%, transparent);
+  background: color-mix(in srgb, var(--gc-tone) 10%, #ffffff);
+}
+:root[data-theme="light"] .gc-prog-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 34%, transparent);
+  background: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 10%, #ffffff);
 }
 :root[data-theme="light"] .gc-sub.is-poked {
   color: color-mix(in srgb, var(--gc-tone) 82%, #111827);
@@ -7105,7 +7295,13 @@ button.send-circle.running-stop.is-canceling:disabled {
   .goal-companion,
   .goal-companion .gc-avatar-btn,
   .goal-companion .gc-avatar-btn.is-poked .gc-svg,
+  .goal-companion .gc-orb-ring,
+  .goal-companion .gc-px-eyes,
+  .goal-companion .gc-geo-core,
+  .goal-companion .gc-focus-btn,
+  .goal-companion .gc-prog-btn,
   .goal-companion .gc-seg,
+  .goal-companion .gc-seg.is-active,
   .goal-companion .gc-pill {
     animation: none !important;
     transition: none !important;
@@ -12306,6 +12502,10 @@ button.row-act.act-warn:hover:not(:disabled) {
     padding: 0 5px;
     font-size: 10px;
   }
+  .gc-focus-btn,
+  .gc-prog-btn {
+    padding: 2px 3px;
+  }
   .gc-prog-label {
     max-width: 48%;
   }
@@ -12371,11 +12571,22 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root.pt-anim-paused .shimmer-skeleton,
 :root.pt-anim-paused #btn-settings-refresh-models.spinning svg,
 :root.pt-anim-paused .board-drift-dot,
-:root.pt-anim-paused .wd-patrol-chip.is-busy .wd-chip-dot {
+:root.pt-anim-paused .wd-patrol-chip.is-busy .wd-chip-dot,
+:root.pt-anim-paused .gc-orb-ring,
+:root.pt-anim-paused .gc-px-eyes,
+:root.pt-anim-paused .gc-geo-core,
+:root.pt-anim-paused .gc-seg.is-active {
   animation-play-state: paused !important;
 }
 
 :root.pt-all-idle .live-dot::after {
   animation: none;
   opacity: 0;
+}
+
+:root.pt-all-idle .gc-orb-ring,
+:root.pt-all-idle .gc-px-eyes,
+:root.pt-all-idle .gc-geo-core,
+:root.pt-all-idle .gc-seg.is-active {
+  animation: none;
 }

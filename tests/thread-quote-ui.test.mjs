@@ -1388,7 +1388,7 @@ function createQuoteSandbox(options = {}) {
   };
 }
 
-test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 15 CSS infinite blocks, HTML/CSS contracts', () => {
+test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 19 CSS infinite blocks, HTML/CSS contracts', () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const css = readFileSync(THEME_CSS_PATH, 'utf8');
   const html = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -1415,10 +1415,10 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*24\s*;/);
   assert.match(appJs, /serverCapabilities\.has\('thread_message_quotes'\)/);
 
-  // Strictly 15 infinite CSS rules (strip comments first)
+  // Strictly 19 infinite CSS rules (strip comments first)
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const infMatches = cssNoComments.match(/\binfinite\b/g) || [];
-  assert.equal(infMatches.length, 15, 'theme.css must maintain exactly 15 infinite animations');
+  assert.equal(infMatches.length, 19, 'theme.css must maintain exactly 19 infinite animations');
 
   // HTML structure contracts
   const bannerIdx = html.indexOf('id="composer-model-banner"');

@@ -829,7 +829,7 @@ function createMergeSandbox({
   };
 }
 
-test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 24, 15 CSS infinite blocks, HTML/CSS & regex contracts', () => {
+test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 24, 19 CSS infinite blocks, HTML/CSS & regex contracts', () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -868,10 +868,10 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 24, 15
   assert.match(appJs, /x\.runState \|\| '',/);
   assert.match(appJs, /Boolean\(x\.hasPendingBgTask\),/);
 
-  // Strictly 15 infinite CSS blocks preserved
+  // Strictly 19 infinite CSS blocks preserved
   const cssNoComments = themeCss.replace(/\/\*[\s\S]*?\*\//g, '');
   const infMatches = cssNoComments.match(/\binfinite\b/g) || [];
-  assert.equal(infMatches.length, 15, `Expected strictly 15 infinite blocks in theme.css, got ${infMatches.length}`);
+  assert.equal(infMatches.length, 19, `Expected strictly 19 infinite blocks in theme.css, got ${infMatches.length}`);
 
   // Light/dark CSS + narrow responsive styles
   assert.match(themeCss, /button\.row-act\.act-merge\s*\{/);
