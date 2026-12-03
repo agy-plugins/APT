@@ -8400,8 +8400,23 @@
     if (rmTotal > 0) {
       const rmDone = Math.max(0, Math.min(rmTotal, Number(task.roadmapSummary?.done) || 0));
       const rmNext = String(task.roadmapSummary?.nextTodo || '').trim();
-      const rmTitle = rmNext
-        ? t.coordTaskRoadmapNextTip(rmNext)
+      const rmNextPlain = rmNext
+        ? rmNext
+            .replace(
+              /`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\[([^\]]+)\]\((?:https?|file):\/\/[^\s)]+\)/g,
+              (_, code, bold, strike, linkLabel) =>
+                code !== undefined
+                  ? code
+                  : bold !== undefined
+                    ? bold
+                    : strike !== undefined
+                      ? strike
+                      : linkLabel,
+            )
+            .replace(/`/g, '')
+        : '';
+      const rmTitle = rmNextPlain
+        ? t.coordTaskRoadmapNextTip(rmNextPlain)
         : t.coordTaskRoadmapTitleTip(rmDone, rmTotal);
       countChips.push(
         `<span class="pt-ctask-cnt is-roadmap${rmDone >= rmTotal ? ' is-done' : ''} tabular" title="${esc(rmTitle)}">${esc(t.coordTaskRoadmapBadge(rmDone, rmTotal))}</span>`,
@@ -10341,6 +10356,123 @@
     `;
   }
 
+  const DOSSIER_TODOS_HEADING_ALIASES = new Set([
+    '当前待办与路线图',
+    '待办与路线图',
+    '待办事项',
+    '路线图',
+    '當前待辦與路線圖',
+    '待辦與路線圖',
+    '待辦事項',
+    '路線圖',
+    'current todos & roadmap',
+    'current roadmap & todos',
+    'roadmap & todos',
+    'todos & roadmap',
+    'roadmap',
+    'todos',
+    'todo',
+    'checklist',
+  ]);
+  const DOSSIER_TODOS_PLACEHOLDER_LINES = new Set([
+    '_暂无待办条目（使用 `- [ ] ...` 添加）_',
+    '_No roadmap items yet (add `- [ ] ...`)._',
+  ]);
+
+  function stepDossierFenceState(line, state) {
+    const trimmed = String(line || '').trim();
+    if (!state) {
+      const openMatch = /^(`{3,}|~{3,})(.*)$/.exec(trimmed);
+      if (!openMatch) return null;
+      const fence = openMatch[1];
+      const ch = fence[0];
+      if (ch === '`' && openMatch[2].includes('`')) return null;
+      return { ch, len: fence.length };
+    }
+    const closeMatch = new RegExp(`^${state.ch}{${state.len},}\\s*$`).test(trimmed);
+    return closeMatch ? null : state;
+  }
+
+  function splitTaskDossierTodosSection(md) {
+    const raw = String(md || '');
+    if (!raw.trim()) {
+      return { hasTodos: false, headingText: '', todosMarkdown: '', bodyWithoutTodos: raw };
+    }
+    const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+    let fence = null;
+    let startIdx = -1;
+    let matchedLevel = 0;
+    let headingText = '';
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const nextFence = stepDossierFenceState(lines[i], fence);
+      if (fence !== null || nextFence !== null) {
+        fence = nextFence;
+        continue;
+      }
+      const hMatch = /^(#{2,3})\s+(.+?)\s*#*\s*$/.exec(lines[i]);
+      if (!hMatch) continue;
+      const cleanHeading = hMatch[2].replace(/\s*[:：]\s*$/, '').replace(/\s+/g, ' ').trim();
+      if (DOSSIER_TODOS_HEADING_ALIASES.has(cleanHeading.toLowerCase())) {
+        startIdx = i;
+        matchedLevel = hMatch[1].length;
+        headingText = cleanHeading;
+        break;
+      }
+    }
+
+    if (startIdx < 0) {
+      return { hasTodos: false, headingText: '', todosMarkdown: '', bodyWithoutTodos: raw };
+    }
+
+    let endIdx = lines.length;
+    fence = null;
+    for (let j = startIdx + 1; j < lines.length; j += 1) {
+      const nextFence = stepDossierFenceState(lines[j], fence);
+      if (fence !== null || nextFence !== null) {
+        fence = nextFence;
+        continue;
+      }
+      const nextHeading = /^(#{1,6})\s+\S/.exec(lines[j]);
+      if (nextHeading && nextHeading[1].length <= matchedLevel) {
+        endIdx = j;
+        break;
+      }
+    }
+
+    const rawTodosLines = lines.slice(startIdx + 1, endIdx);
+    while (rawTodosLines.length && !rawTodosLines[0].trim()) rawTodosLines.shift();
+    while (rawTodosLines.length && !rawTodosLines[rawTodosLines.length - 1].trim()) {
+      rawTodosLines.pop();
+    }
+    const filteredLines = rawTodosLines.filter(
+      (l) => !DOSSIER_TODOS_PLACEHOLDER_LINES.has(String(l || '').trim()),
+    );
+    while (filteredLines.length && !filteredLines[0].trim()) filteredLines.shift();
+    while (filteredLines.length && !filteredLines[filteredLines.length - 1].trim()) {
+      filteredLines.pop();
+    }
+
+    const todosMarkdown = filteredLines.join('\n').trim();
+    if (!todosMarkdown) {
+      return { hasTodos: false, headingText: '', todosMarkdown: '', bodyWithoutTodos: raw };
+    }
+
+    const bodyWithoutTodos = lines
+      .slice(0, startIdx)
+      .concat(lines.slice(endIdx))
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    return {
+      hasTodos: true,
+      headingText,
+      todosMarkdown,
+      bodyWithoutTodos,
+    };
+  }
+
   function renderTaskDossierOverviewPane() {
     const pane =
       typeof elDossierPaneOverview !== 'undefined' && elDossierPaneOverview
@@ -10402,6 +10534,10 @@
     }
     lastDossierOverviewSig = ovSig;
 
+    const split = d.exists
+      ? splitTaskDossierTodosSection(mdContent)
+      : { hasTodos: false, headingText: '', todosMarkdown: '', bodyWithoutTodos: mdContent };
+
     const metaParts = [];
     if (brief.briefPath) {
       metaParts.push(
@@ -10413,16 +10549,38 @@
         `<div class="pt-dossier-meta-row"><span class="pt-dossier-meta-lbl">${esc(t.dossierMetaUpdatedLabel)}</span><span class="o2-time" data-rel-ts="${esc(updatedAt)}" data-rel-fmt="ago">${esc(ago)}</span></div>`,
       );
     }
-    if (rmTotal > 0) {
-      const rmNext = String(roadmap?.nextTodo || '').trim();
-      metaParts.push(`
-        <div class="pt-dossier-roadmap-box">
+    if (rmTotal > 0 || split.hasTodos) {
+      const rmNext = rmTotal > 0 ? String(roadmap?.nextTodo || '').trim() : '';
+      let rmNextHtml = '';
+      if (rmNext) {
+        const marker = '\u0000';
+        const tipTemplate = String(t.coordTaskRoadmapNextTip(marker) || '');
+        if (tipTemplate.includes(marker)) {
+          const idx = tipTemplate.indexOf(marker);
+          const prefix = tipTemplate.slice(0, idx);
+          const suffix = tipTemplate.slice(idx + marker.length);
+          rmNextHtml = `<div class="pt-dossier-roadmap-next">${esc(prefix)}${renderInlineMd(rmNext)}${esc(suffix)}</div>`;
+        } else {
+          rmNextHtml = `<div class="pt-dossier-roadmap-next">${esc(t.coordTaskRoadmapNextTip(rmNext))}</div>`;
+        }
+      }
+      const roadmapTopHtml =
+        rmTotal > 0
+          ? `
           <div class="pt-dossier-roadmap-top">
             <span class="pt-dossier-meta-lbl">${esc(t.dossierRoadmapProgressLabel)}</span>
             <span class="pt-ctask-cnt is-roadmap${rmDone >= rmTotal ? ' is-done' : ''} tabular">${esc(t.coordTaskRoadmapBadge(rmDone, rmTotal))}</span>
           </div>
           <div class="pt-dossier-progress-bar"><div class="pt-dossier-progress-fill${rmDone >= rmTotal ? ' is-done' : ''}" style="width:${rmPct}%"></div></div>
-          ${rmNext ? `<div class="pt-dossier-roadmap-next">${esc(t.coordTaskRoadmapNextTip(rmNext))}</div>` : ''}
+          ${rmNextHtml}`
+          : `<div class="pt-dossier-roadmap-top"><span class="pt-dossier-meta-lbl">${esc(split.headingText || t.dossierRoadmapProgressLabel)}</span></div>`;
+      const todosPinnedHtml = split.hasTodos
+        ? `<div id="dossier-overview-todos" class="pt-dossier-todos-body pt-dossier-md msg-assistant">${renderMarkdown(split.todosMarkdown)}</div>`
+        : '';
+      metaParts.push(`
+        <div class="pt-dossier-roadmap-box">
+          ${roadmapTopHtml}
+          ${todosPinnedHtml}
         </div>
       `);
     }
@@ -10461,17 +10619,21 @@
       return;
     }
 
-    const renderedHtml = mdContent ? renderMarkdown(mdContent) : `<p class="pt-dossier-muted">${esc(t.dossierEmptyTitle)}</p>`;
+    const bodyMd = split.bodyWithoutTodos;
+    const mdCardHtml =
+      split.hasTodos && !bodyMd
+        ? ''
+        : `
+      <div class="pt-card pt-dossier-md-card">
+        <div id="dossier-overview-md" class="pt-dossier-md msg-assistant">${bodyMd ? renderMarkdown(bodyMd) : `<p class="pt-dossier-muted">${esc(t.dossierEmptyTitle)}</p>`}</div>
+      </div>`;
     pane.innerHTML = `
       ${inlineWarnHtml}
       ${metaCardHtml}
-      <div class="pt-card pt-dossier-md-card">
-        <div id="dossier-overview-md" class="pt-dossier-md msg-assistant">${renderedHtml}</div>
-      </div>
+      ${mdCardHtml}
     `;
-    const mdEl = pane.querySelector?.('#dossier-overview-md');
-    if (mdEl && typeof bindStreamInteractiveElements === 'function') {
-      bindStreamInteractiveElements(mdEl);
+    if (typeof bindStreamInteractiveElements === 'function') {
+      bindStreamInteractiveElements(pane);
     }
   }
 
@@ -13641,8 +13803,15 @@
 
   function renderInlineMd(text) {
     let s = esc(text);
-    s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    const codeSpans = [];
+    let codeToken = '\u0000PTCODE';
+    while (s.includes(codeToken)) codeToken += 'X';
+    s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = codeSpans.push(`<code>${code}</code>`) - 1;
+      return `${codeToken}${idx}\u0000`;
+    });
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
     s = s.replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
@@ -13651,6 +13820,11 @@
       const ext = extractFileExtBadge(label, uri);
       return `<button type="button" class="file-pill" data-file-uri="${uri}" title="${uri}"><span class="file-pill-ext">${ext}</span><span>${label}</span></button>`;
     });
+    if (codeSpans.length) {
+      for (let i = 0; i < codeSpans.length; i += 1) {
+        s = s.split(`${codeToken}${i}\u0000`).join(codeSpans[i]);
+      }
+    }
     return s;
   }
 
@@ -13783,7 +13957,7 @@
         html += `<blockquote>${renderInlineMd(line.slice(2))}</blockquote>`;
         continue;
       }
-      const ulMatch = line.match(/^\s*[-*]\s+(.+)$/);
+      const ulMatch = line.match(/^\s*[-*+]\s+(.+)$/);
       if (ulMatch) {
         if (listType !== 'ul') {
           flushList();

@@ -10011,6 +10011,10 @@ button.row-act.act-warn:hover:not(:disabled) {
   padding-top: 4px;
   border-top: 1px dashed var(--pt-line);
 }
+.pt-dossier-roadmap-box:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
 .pt-dossier-roadmap-top {
   display: flex;
   align-items: center;
@@ -10039,6 +10043,71 @@ button.row-act.act-warn:hover:not(:disabled) {
   color: var(--pt-sub);
   line-height: 1.4;
   word-break: break-word;
+}
+.pt-dossier-roadmap-next code {
+  font-family: var(--pt-mono);
+  font-size: 10.5px;
+  background: var(--pt-code-bg);
+  color: var(--pt-fg);
+  border: 0;
+  border-radius: 3.5px;
+  padding: 0.5px 4.5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.pt-dossier-roadmap-next strong {
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+.pt-dossier-roadmap-next a {
+  color: var(--pt-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pt-dossier-roadmap-next .file-pill {
+  height: 17px;
+  font-size: 10.5px;
+  padding: 0 5px 0 4px;
+}
+.pt-dossier-roadmap-next del,
+.msg-assistant del {
+  color: var(--pt-sub);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--pt-sub) 55%, transparent);
+}
+.pt-dossier-todos-body {
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--pt-line);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.pt-dossier-todos-body:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.pt-dossier-todos-body h1,
+.pt-dossier-todos-body h2,
+.pt-dossier-todos-body h3,
+.pt-dossier-todos-body h4 {
+  margin: 8px 0 4px;
+  font-size: 12.5px;
+}
+.pt-dossier-todos-body p {
+  margin: 4px 0;
+}
+.pt-dossier-todos-body ul,
+.pt-dossier-todos-body ol {
+  margin: 3px 0;
+  padding-left: 18px;
+}
+.pt-dossier-todos-body li {
+  margin: 2.5px 0;
+}
+.pt-dossier-todos-body code {
+  font-size: 11.5px;
+  padding: 1px 4.5px;
 }
 
 .pt-dossier-empty-card {
@@ -10123,6 +10192,13 @@ button.row-act.act-warn:hover:not(:disabled) {
 .pt-md-task-text {
   min-width: 0;
   flex: 1 1 auto;
+}
+.pt-dossier-todos-body.msg-assistant li.pt-md-task-item {
+  margin-left: -15px;
+  gap: 6px;
+}
+.pt-dossier-todos-body .pt-md-chk {
+  margin-top: 2.5px;
 }
 
 /* Timeline */
