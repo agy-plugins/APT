@@ -217,6 +217,9 @@
       subheadCompleted: (n) => `COMPLETED ${n}`,
       subheadRecent: (n) => `RECENT ${n}`,
       subheadArchived: (n) => `ARCHIVED ${n}`,
+      archivedCardTitle: 'ARCHIVED',
+      archivedThreadsCollapseTip: 'Collapse archived threads list',
+      archivedThreadsExpandTip: 'Expand archived threads list',
       subWaitingConfirm: 'Needs your confirmation',
       subWaitingReview: 'Completed, ready for your review',
       subWaitingReviewPrimary: 'Completed',
@@ -1600,6 +1603,9 @@
       subheadCompleted: (n) => `已完成 / 空闲 ${n}`,
       subheadRecent: (n) => `最近活跃 ${n}`,
       subheadArchived: (n) => `已归档 ${n}`,
+      archivedCardTitle: '已归档',
+      archivedThreadsCollapseTip: '折叠已归档线程列表',
+      archivedThreadsExpandTip: '展开已归档线程列表',
       subWaitingConfirm: '等待你确认方案或结果',
       subWaitingReview: '已完成，待你审阅',
       subWaitingReviewPrimary: '已完成',
@@ -2961,6 +2967,9 @@
       subheadCompleted: (n) => `已完成 / 閒置 ${n}`,
       subheadRecent: (n) => `最近活躍 ${n}`,
       subheadArchived: (n) => `已封存 ${n}`,
+      archivedCardTitle: '已封存',
+      archivedThreadsCollapseTip: '摺疊已封存執行緒清單',
+      archivedThreadsExpandTip: '展開已封存執行緒清單',
       subWaitingConfirm: '等待你確認方案或結果',
       subWaitingReview: '已完成，待你審閱',
       subWaitingReviewPrimary: '已完成',
@@ -4301,6 +4310,28 @@
   }
   let tasksCardCollapsed = true; // Compact 1-line summary bar by default (like Swarm o2-prog)
   let threadsSectionCollapsed = readThreadsSectionCollapsedPref();
+  const ARCHIVED_THREADS_COLLAPSED_STORAGE_KEY = 'pt_archived_threads_collapsed';
+  function readArchivedThreadsCollapsedPref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      const raw = storage.getItem(ARCHIVED_THREADS_COLLAPSED_STORAGE_KEY);
+      return raw === '1' || raw === 'true';
+    } catch {
+      return false;
+    }
+  }
+  function writeArchivedThreadsCollapsedPref(collapsed) {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(ARCHIVED_THREADS_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let archivedThreadsCollapsed = readArchivedThreadsCollapsedPref();
   const BOARD_GROUP_MODE_STORAGE_KEY = 'apt.boardGroupMode';
   function readBoardGroupModePref() {
     try {
@@ -8142,6 +8173,7 @@
         error: t.mergeWtErrInvalidBranch || 'Invalid target branch name',
       };
     }
+    const segs = branch.split('/');
     if (
       branch.includes('..') ||
       branch.includes('//') ||
@@ -8149,7 +8181,8 @@
       branch.endsWith('/') ||
       branch.endsWith('.') ||
       branch.endsWith('.lock') ||
-      branch.startsWith('refs/') ||
+      segs.some((s) => !s || s.startsWith('.') || s.endsWith('.') || s.endsWith('.lock')) ||
+      /^refs\//i.test(branch) ||
       branch.toUpperCase() === 'HEAD'
     ) {
       return {
@@ -8179,8 +8212,9 @@
     const src = String(sourceBranch || '').trim();
     const presets = [];
     const addPreset = (rawBranch, role) => {
-      const branch = String(rawBranch || '').trim();
-      if (!branch || (src && branch === src)) return;
+      const check = validateMergeTargetBranchClient(rawBranch, src);
+      if (!check.ok) return;
+      const branch = check.branch;
       const existing = presets.find((p) => p.branch === branch);
       if (existing) {
         if (!existing.roles.includes(role)) existing.roles.push(role);
@@ -8588,9 +8622,16 @@
         ? resolveThreadDisplayId(thread)
         : String(thread.localId || thread.displayId || thread.threadId || '').trim();
     const sourceBranch = String(thread.git?.branch || thread.branch || '').trim();
-    const baseRef = String(thread.git?.baseRef || thread.baseRef || '').trim();
-    const currentBranch = String(effectiveSnap?.currentBranch || '').trim();
-    const defaultBranch = String(effectiveSnap?.coordinator?.defaultBranch || '').trim();
+    const rawBaseRef = String(thread.git?.baseRef || thread.baseRef || '').trim();
+    const rawCurrentBranch = String(effectiveSnap?.currentBranch || '').trim();
+    const rawDefaultBranch = String(effectiveSnap?.coordinator?.defaultBranch || '').trim();
+    const baseRef = validateMergeTargetBranchClient(rawBaseRef, sourceBranch).ok ? rawBaseRef : '';
+    const currentBranch = validateMergeTargetBranchClient(rawCurrentBranch, sourceBranch).ok
+      ? rawCurrentBranch
+      : '';
+    const defaultBranch = validateMergeTargetBranchClient(rawDefaultBranch, sourceBranch).ok
+      ? rawDefaultBranch
+      : '';
     const presets = buildWorktreeMergePresets({
       sourceBranch,
       baseRef,
@@ -10133,6 +10174,13 @@
 
   function setArchivedTaskFilter(nextFilter) {
     const clean = String(nextFilter || 'all').trim() || 'all';
+    if (
+      typeof archivedThreadsCollapsed !== 'undefined' &&
+      archivedThreadsCollapsed &&
+      typeof setArchivedThreadsCollapsed === 'function'
+    ) {
+      setArchivedThreadsCollapsed(false);
+    }
     if (typeof archivedTaskFilter !== 'undefined' && archivedTaskFilter === clean) return false;
     if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = clean;
     if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
@@ -11262,6 +11310,13 @@
     if (taskFilterSel && taskFilterSel.dataset?.boundCoordTaskFilter !== '1') {
       if (taskFilterSel.dataset) taskFilterSel.dataset.boundCoordTaskFilter = '1';
       taskFilterSel.addEventListener('change', () => {
+        if (
+          typeof archivedThreadsCollapsed !== 'undefined' &&
+          archivedThreadsCollapsed &&
+          typeof setArchivedThreadsCollapsed === 'function'
+        ) {
+          setArchivedThreadsCollapsed(false);
+        }
         setArchivedTaskFilter(taskFilterSel.value);
       });
     }
@@ -14739,6 +14794,9 @@
       supportsTaskDossierBackgroundRefresh();
     const prevAttachCap =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
+    const prevMergeReqCap =
+      typeof supportsThreadWorktreeMergeRequest === 'function' &&
+      supportsThreadWorktreeMergeRequest();
     const prevInstallGuardSig = JSON.stringify(
       (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
     );
@@ -15027,6 +15085,23 @@
         renderThreadItems(lastRenderedItems, false);
       }
     }
+    if (
+      typeof supportsThreadWorktreeMergeRequest === 'function' &&
+      supportsThreadWorktreeMergeRequest() !== prevMergeReqCap
+    ) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+      if (
+        typeof openThreadObj !== 'undefined' &&
+        openThreadObj &&
+        typeof renderThreadHeader === 'function'
+      ) {
+        renderThreadHeader(openThreadObj);
+      }
+    }
     if (supportsCompactStatePayload() !== prevCompactCap) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
@@ -15186,12 +15261,538 @@
 
   // ---------- Rich Markdown, File Pills & Code Block Renderer ----------
   function extractFileExtBadge(label, uri) {
-    const cleanRef = String(label || uri || '')
-      .replace(/#L\d+(?:-L?\d+)?$/i, '')
-      .split(/[\\/]/)
-      .pop();
-    const m = cleanRef && cleanRef.match(/\.([a-z0-9]{1,4})$/i);
-    return m ? m[1].toUpperCase() : '';
+    const extractFromRef = (raw) => {
+      const refStr = String(raw || '').trim();
+      if (!refStr) return '';
+      const clean =
+        typeof splitFileRefLineSuffix === 'function'
+          ? splitFileRefLineSuffix(refStr).basePath
+          : refStr.replace(/#[^\\/]*$/, '');
+      const tail = clean.split(/[\\/]/).pop() || '';
+      const m = tail.match(/\.([a-z0-9]{1,4})$/i);
+      return m && /[a-z]/i.test(m[1]) ? m[1].toUpperCase() : '';
+    };
+    return extractFromRef(label) || extractFromRef(uri);
+  }
+
+  const POSIX_SYS_ROOT_PREFIXES = [
+    '/Users/',
+    '/home/',
+    '/var/',
+    '/tmp/',
+    '/opt/',
+    '/etc/',
+    '/usr/',
+    '/srv/',
+    '/mnt/',
+    '/Volumes/',
+    '/private/',
+    '/root/',
+    '/workspace/',
+    '/workspaces/',
+    '/app/',
+    '/data/',
+    '/code/',
+    '/projects/',
+  ];
+
+  const KNOWN_EXTENSIONLESS_FILENAMES = new Set([
+    'makefile',
+    'dockerfile',
+    'jenkinsfile',
+    'vagrantfile',
+    'rakefile',
+    'gemfile',
+    'podfile',
+    'procfile',
+    'brewfile',
+    'taskfile',
+    'justfile',
+    'readme',
+    'license',
+    'licence',
+    'changelog',
+    'authors',
+    'contributors',
+    'owners',
+    'codeowners',
+    'notice',
+    'copying',
+    'install',
+    'todo',
+    'cname',
+    '.gitignore',
+    '.gitattributes',
+    '.gitmodules',
+    '.editorconfig',
+    '.dockerignore',
+    '.eslintignore',
+    '.prettierignore',
+    '.npmrc',
+    '.nvmrc',
+    '.env',
+  ]);
+
+  const BLOCKED_LINK_SCHEMES = new Set([
+    'javascript',
+    'vbscript',
+    'data',
+    'blob',
+    'about',
+    'mailto',
+    'tel',
+    'sms',
+    'http',
+    'https',
+    'ftp',
+    'ftps',
+    'ws',
+    'wss',
+    'ssh',
+    'git',
+    'vscode',
+    'cursor',
+    'antigravity',
+    'sidecar',
+    'chrome',
+    'edge',
+    'ms-settings',
+    'view-source',
+    'chrome-extension',
+  ]);
+
+  function isLikelyFileNameSegment(seg) {
+    const s = String(seg || '').trim();
+    if (!s || s === '.' || s === '..') return false;
+    if (KNOWN_EXTENSIONLESS_FILENAMES.has(s.toLowerCase())) return true;
+    return /\.[A-Za-z][A-Za-z0-9_-]{0,11}$/.test(s);
+  }
+
+  function unescapeMdLinkTarget(escapedStr) {
+    return String(escapedStr || '').replace(/&(amp|lt|gt|quot|#39);/g, (m, ent) => {
+      if (ent === 'amp') return '&';
+      if (ent === 'lt') return '<';
+      if (ent === 'gt') return '>';
+      if (ent === 'quot') return '"';
+      if (ent === '#39') return "'";
+      return m;
+    });
+  }
+
+  function decodePercentBytesSafe(raw) {
+    return String(raw || '').replace(/%([0-9A-Fa-f]{2})/g, (_, hex) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
+  }
+
+  function hasUnsafePathTraversalOrEncoded(rawStr) {
+    const raw = String(rawStr || '');
+    if (!raw) return true;
+    if (/%(?:00|2f|5c)/i.test(raw)) return true;
+    const rawBody = /^file:\/\/\//i.test(raw) ? raw.slice(8) : raw;
+    if (rawBody.split(/[\\/]/).some((seg) => seg === '..')) return true;
+
+    let cur = rawBody;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const next = decodePercentBytesSafe(cur);
+      if (next === cur) break;
+      // eslint-disable-next-line no-control-regex
+      if (/[\x00]/.test(next)) return true;
+      if (next.split(/[\\/]/).some((seg) => seg === '..')) return true;
+      cur = next;
+    }
+    return false;
+  }
+
+  function splitFileRefLineSuffix(rawRef) {
+    const str = String(rawRef || '');
+    if (!str) return { basePath: '', lineFrag: '' };
+
+    const lastSep = Math.max(str.lastIndexOf('/'), str.lastIndexOf('\\'));
+    const prefix = lastSep >= 0 ? str.slice(0, lastSep + 1) : '';
+    let tail = str.slice(lastSep + 1);
+    let lineFrag = '';
+
+    const lastHash = tail.lastIndexOf('#');
+    if (lastHash > 0) {
+      const beforeHash = tail.slice(0, lastHash);
+      const frag = tail.slice(lastHash);
+      const hashLineMatch = frag.match(
+        /^#L([1-9]\d*)(?:C\d+)?(?:-L?([1-9]\d*)(?:C\d+)?)?$/i,
+      );
+      if (hashLineMatch) {
+        const startLine = Number(hashLineMatch[1]);
+        const hasEnd = Boolean(hashLineMatch[2]);
+        const endLine = hasEnd ? Number(hashLineMatch[2]) : startLine;
+        if (
+          Number.isSafeInteger(startLine) &&
+          startLine >= 1 &&
+          (!hasEnd || (Number.isSafeInteger(endLine) && endLine >= startLine))
+        ) {
+          lineFrag = hasEnd ? `#L${startLine}-L${endLine}` : `#L${startLine}`;
+        }
+        tail = beforeHash;
+      } else {
+        const tailWithoutTrailingLine = tail.replace(
+          /:[1-9]\d*(?::\d+)?(?:-[1-9]\d*(?::\d+)?)?$/,
+          '',
+        );
+        const extAfterHashOnly =
+          (isLikelyFileNameSegment(tail) || isLikelyFileNameSegment(tailWithoutTrailingLine)) &&
+          !isLikelyFileNameSegment(beforeHash);
+        if (!extAfterHashOnly) {
+          tail = beforeHash;
+        }
+      }
+    }
+
+    if (!lineFrag) {
+      const colonLineMatch = tail.match(
+        /^([\s\S]*?):([1-9]\d*)(?::\d+)?(?:-([1-9]\d*)(?::\d+)?)?$/,
+      );
+      if (colonLineMatch) {
+        const stem = colonLineMatch[1];
+        const startLine = Number(colonLineMatch[2]);
+        const hasEnd = Boolean(colonLineMatch[3]);
+        const endLine = hasEnd ? Number(colonLineMatch[3]) : startLine;
+        const fullStem = prefix + stem;
+        if (
+          stem &&
+          !/^[A-Za-z]$/.test(fullStem) &&
+          Number.isSafeInteger(startLine) &&
+          startLine >= 1 &&
+          (!hasEnd || (Number.isSafeInteger(endLine) && endLine >= startLine))
+        ) {
+          lineFrag = hasEnd ? `#L${startLine}-L${endLine}` : `#L${startLine}`;
+          tail = stem;
+        }
+      }
+    }
+
+    return { basePath: prefix + tail, lineFrag };
+  }
+
+  function normalizeFileUriForAuxPane(rawUri) {
+    const raw = String(rawUri || '').trim();
+    // eslint-disable-next-line no-control-regex
+    if (!raw || /[\x00-\x1f\x7f<>"`]/.test(raw)) return '';
+    if (!/^file:\/\/\//i.test(raw) || /^file:\/\/\/\/+/i.test(raw)) return '';
+    if (hasUnsafePathTraversalOrEncoded(raw)) return '';
+
+    const { basePath, lineFrag } = splitFileRefLineSuffix(raw);
+    if (!/^file:\/\/\//i.test(basePath)) return '';
+    const rawAfterScheme = basePath.slice(8);
+    if (/\/\/|\\\\/.test(rawAfterScheme)) return '';
+    const rest = rawAfterScheme.replace(/\\/g, '/');
+    if (!rest || rest.startsWith('/') || rest.includes('?')) return '';
+
+    const segs = rest.split('/');
+    if (segs.some((s) => !s)) return '';
+
+    let seg0Dec;
+    try {
+      seg0Dec = decodeURIComponent(segs[0]);
+    } catch {
+      return '';
+    }
+    const isWinDrive = /^[A-Za-z]:$/.test(seg0Dec);
+    const outSegs = [];
+    if (isWinDrive) {
+      outSegs.push(seg0Dec[0].toUpperCase() + ':');
+      for (let i = 1; i < segs.length; i += 1) {
+        let dec;
+        try {
+          dec = decodeURIComponent(segs[i]);
+        } catch {
+          return '';
+        }
+        // eslint-disable-next-line no-control-regex
+        if (!dec || dec === '.' || dec === '..' || /[\\/\x00:?*|<>"]/.test(dec)) {
+          return '';
+        }
+        outSegs.push(encodeURIComponent(dec));
+      }
+    } else {
+      for (let i = 0; i < segs.length; i += 1) {
+        let dec;
+        try {
+          dec = decodeURIComponent(segs[i]);
+        } catch {
+          return '';
+        }
+        // eslint-disable-next-line no-control-regex
+        if (!dec || dec === '.' || dec === '..' || /[\\/\x00:?*|<>"]/.test(dec)) {
+          return '';
+        }
+        outSegs.push(encodeURIComponent(dec));
+      }
+    }
+    if (outSegs.length === 0) return '';
+    return `file:///${outSegs.join('/')}${lineFrag}`;
+  }
+
+  function parseMarkdownFileLinkTarget(rawEscapedTarget, isAngleBracketed = false) {
+    const unescaped = unescapeMdLinkTarget(rawEscapedTarget);
+    // eslint-disable-next-line no-control-regex
+    if (!unescaped || /[\x00-\x1f\x7f<>"`]/.test(unescaped)) return null;
+    const raw = unescaped.trim();
+    if (!raw) return null;
+    if (!isAngleBracketed && /\s/.test(raw)) return null;
+
+    const schemeMatch = raw.match(/^([A-Za-z][A-Za-z0-9+.-]*):/);
+    if (schemeMatch) {
+      const scheme = schemeMatch[1].toLowerCase();
+      if (scheme === 'file') {
+        if (!/^file:\/\/\//i.test(raw)) return null;
+      } else if (BLOCKED_LINK_SCHEMES.has(scheme)) {
+        return null;
+      } else if (raw.slice(scheme.length + 1).startsWith('//')) {
+        return null;
+      } else if (scheme.length === 1 && !/^[A-Za-z]:[\\/]/.test(raw)) {
+        return null;
+      }
+    }
+
+    if (raw.startsWith('//') || raw.startsWith('\\\\') || /^file:\/\/\/\/+/i.test(raw)) {
+      return null;
+    }
+    if (/^file:\/\/\//i.test(raw)) {
+      if (/\/\/|\\\\/.test(raw.slice(8))) return null;
+    } else if (/\/\/|\\\\/.test(raw)) {
+      return null;
+    }
+    if (hasUnsafePathTraversalOrEncoded(raw)) return null;
+
+    if (/^file:\/\/\//i.test(raw)) {
+      const normalizedUri = normalizeFileUriForAuxPane(raw);
+      return normalizedUri ? { kind: 'uri', uri: normalizedUri } : null;
+    }
+
+    const { basePath, lineFrag } = splitFileRefLineSuffix(raw);
+    if (!basePath) return null;
+
+    if (/^[A-Za-z]:[\\/]/.test(basePath)) {
+      const drive = basePath[0].toUpperCase() + ':';
+      const rest = basePath.slice(2).replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!rest || /[:?*|]/.test(rest)) return null;
+      const segs = rest.split('/');
+      if (segs.some((s) => !s || s === '.' || s === '..')) return null;
+      return {
+        kind: 'uri',
+        uri: `file:///${drive}/${segs.map((s) => encodeURIComponent(s)).join('/')}${lineFrag}`,
+      };
+    }
+
+    if (basePath.startsWith('/')) {
+      if (basePath.startsWith('//') || /[:?*|\\]/.test(basePath)) return null;
+      const rest = basePath.slice(1);
+      if (!rest) return null;
+      const segs = rest.split('/');
+      if (segs.length < 2 || segs.some((s) => !s || s === '.' || s === '..')) return null;
+      const hasSysPrefix = POSIX_SYS_ROOT_PREFIXES.some((p) => basePath.startsWith(p));
+      const lastSeg = segs[segs.length - 1];
+      if (!hasSysPrefix && !lineFrag && !isLikelyFileNameSegment(lastSeg)) {
+        return null;
+      }
+      return {
+        kind: 'uri',
+        uri: `file:///${segs.map((s) => encodeURIComponent(s)).join('/')}${lineFrag}`,
+      };
+    }
+
+    if (/^[/\\#~]/.test(basePath) || /^[A-Za-z]:/.test(basePath)) return null;
+    if (!isAngleBracketed && /\s/.test(basePath)) return null;
+    const rel = basePath.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+    if (!rel || rel.endsWith('/') || /[:?*|]/.test(rel)) return null;
+    const relSegs = rel.split('/');
+    if (relSegs.some((s) => !s || s === '.' || s === '..')) return null;
+    const lastSeg = relSegs[relSegs.length - 1];
+    if (!isLikelyFileNameSegment(lastSeg)) return null;
+
+    return { kind: 'rel', relPath: rel, lineFrag };
+  }
+
+  function resolveRelativeFilePillUri(rawRel, rawLine = '', pill = null) {
+    const cleanRel = String(rawRel || '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^(?:\.\/)+/, '');
+    if (
+      !cleanRel ||
+      cleanRel.startsWith('/') ||
+      cleanRel.endsWith('/') ||
+      // eslint-disable-next-line no-control-regex
+      /[\x00-\x1f\x7f<>"`:?*|]/.test(cleanRel) ||
+      hasUnsafePathTraversalOrEncoded(cleanRel)
+    ) {
+      return '';
+    }
+    const relSegs = cleanRel.split('/');
+    if (relSegs.some((s) => !s || s === '.' || s === '..')) return '';
+
+    const rawLineStr = String(rawLine || '').trim();
+    const validLineFrag = /^#L[1-9]\d*(?:-L?[1-9]\d*)?$/i.test(rawLineStr)
+      ? rawLineStr.replace(/^#l/i, '#L').replace(/-l/i, '-L')
+      : '';
+
+    const inDossier = Boolean(pill?.closest?.('#task-dossier-screen'));
+    const inSettings = Boolean(pill?.closest?.('#settings-screen'));
+    const snapWs =
+      typeof lastSnap !== 'undefined' && lastSnap
+        ? String(
+            lastSnap.workspacePath ||
+              lastSnap.coordinator?.repoRoot ||
+              lastSnap.coordinator?.workspacePath ||
+              '',
+          ).trim()
+        : '';
+    const fallbackWs = typeof workspace !== 'undefined' ? String(workspace || '').trim() : '';
+
+    let baseDir = '';
+    if (inDossier || inSettings) {
+      baseDir = snapWs || fallbackWs;
+    } else if (
+      typeof openExternalCodexSessionId !== 'undefined' &&
+      openExternalCodexSessionId
+    ) {
+      const extCwd =
+        typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj
+          ? String(openExternalCodexSessionObj.cwd || '').trim()
+          : '';
+      baseDir = extCwd || snapWs || fallbackWs;
+    } else if (typeof openThreadObj !== 'undefined' && openThreadObj) {
+      baseDir =
+        String(openThreadObj.worktreePath || openThreadObj.workspacePath || '').trim() ||
+        snapWs ||
+        fallbackWs;
+    } else {
+      baseDir = snapWs || fallbackWs;
+    }
+
+    if (!baseDir) return '';
+    // eslint-disable-next-line no-control-regex
+    if (/[\x00-\x1f\x7f<>"`?*|]/.test(baseDir)) return '';
+
+    let baseUri = '';
+    if (/^file:\/\/\//i.test(baseDir)) {
+      baseUri = normalizeFileUriForAuxPane(baseDir.replace(/[\\/]+$/, ''));
+    } else if (/^[A-Za-z]:[\\/]/.test(baseDir)) {
+      const drive = baseDir[0].toUpperCase() + ':';
+      const rest = baseDir
+        .slice(2)
+        .replace(/\\/g, '/')
+        .replace(/^\/+|\/+$/g, '');
+      const baseSegs = rest ? rest.split('/') : [];
+      if (baseSegs.some((s) => !s || s === '.' || s === '..' || /[:?*|]/.test(s))) {
+        return '';
+      }
+      baseUri = baseSegs.length
+        ? `file:///${drive}/${baseSegs.map((s) => encodeURIComponent(s)).join('/')}`
+        : `file:///${drive}`;
+    } else if (baseDir.startsWith('/') && !baseDir.startsWith('//')) {
+      const rest = baseDir.slice(1).replace(/\/+$/g, '');
+      const baseSegs = rest ? rest.split('/') : [];
+      if (baseSegs.some((s) => !s || s === '.' || s === '..' || /[:?*|]/.test(s))) {
+        return '';
+      }
+      if (!baseSegs.length) return '';
+      baseUri = `file:///${baseSegs.map((s) => encodeURIComponent(s)).join('/')}`;
+    }
+    if (!baseUri) return '';
+
+    const encodedRel = relSegs.map((s) => encodeURIComponent(s)).join('/');
+    return `${baseUri.replace(/\/+$/, '')}/${encodedRel}${validLineFrag}`;
+  }
+
+  function openFilePillTargetInAuxPane(pill, e) {
+    if (!pill) return false;
+    const rawUri = String(
+      pill.dataset?.fileUri || pill.getAttribute?.('data-file-uri') || '',
+    ).trim();
+    const rawRel = String(
+      pill.dataset?.fileRel || pill.getAttribute?.('data-file-rel') || '',
+    ).trim();
+    const rawLine = String(
+      pill.dataset?.fileLine || pill.getAttribute?.('data-file-line') || '',
+    ).trim();
+    if (!rawUri && !rawRel) return false;
+
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+
+    const uri = rawUri
+      ? normalizeFileUriForAuxPane(rawUri)
+      : resolveRelativeFilePillUri(rawRel, rawLine, pill);
+    const fallbackCopyTarget =
+      uri || (rawLine ? `${rawRel}${rawLine}` : rawRel) || rawUri;
+
+    const copyFallback = () => {
+      if (fallbackCopyTarget && typeof copyText === 'function') {
+        const msg =
+          typeof L === 'function' && L()?.copiedPath ? L().copiedPath : 'Copied path';
+        copyText(fallbackCopyTarget, msg);
+      }
+    };
+
+    const toggleAux =
+      typeof window !== 'undefined' ? window.sidecar?.ui?.toggleAuxPane : null;
+    if (typeof toggleAux !== 'function' || !uri) {
+      copyFallback();
+      return true;
+    }
+
+    const hashIdx = uri.indexOf('#');
+    const baseUri = hashIdx > 0 ? uri.slice(0, hashIdx) : '';
+
+    const retryWithoutHash = () => {
+      if (!baseUri) {
+        copyFallback();
+        return;
+      }
+      try {
+        const retryRes = toggleAux({ tabType: 'fileView', uri: baseUri });
+        if (retryRes && typeof retryRes.then === 'function') {
+          retryRes.then(
+            (resolved) => {
+              if (resolved?.isError === true) copyFallback();
+            },
+            () => {
+              copyFallback();
+            },
+          );
+          return;
+        }
+        if (retryRes?.isError === true) {
+          copyFallback();
+        }
+      } catch {
+        copyFallback();
+      }
+    };
+
+    try {
+      const res = toggleAux({ tabType: 'fileView', uri });
+      if (res && typeof res.then === 'function') {
+        res.then(
+          (resolved) => {
+            if (resolved?.isError === true) {
+              retryWithoutHash();
+            }
+          },
+          () => {
+            retryWithoutHash();
+          },
+        );
+        return true;
+      }
+      if (res?.isError === true) {
+        retryWithoutHash();
+      }
+      return true;
+    } catch {
+      retryWithoutHash();
+      return true;
+    }
   }
 
   function renderFilePillHtml(shortLabel, fileUri) {
@@ -15211,13 +15812,29 @@
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
     s = s.replace(
-      /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>',
+      /\[([^\]]+)\]\((?:&lt;((?:[^&\n]|&(?!lt;|gt;))+)&gt;|((?:[^\s()<>]+|\([^\s()<>]*\))+))\)/g,
+      (fullMatch, label, angleTarget, plainTarget) => {
+        const isAngle = typeof angleTarget === 'string' && angleTarget.length > 0;
+        const rawEscapedTarget = isAngle ? angleTarget : plainTarget;
+        if (!rawEscapedTarget) return fullMatch;
+        if (/^https?:\/\//i.test(rawEscapedTarget)) {
+          if (isAngle && /\s/.test(rawEscapedTarget)) return fullMatch;
+          return `<a href="${rawEscapedTarget}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+        }
+        const parsed = parseMarkdownFileLinkTarget(rawEscapedTarget, isAngle);
+        if (!parsed) return fullMatch;
+        if (parsed.kind === 'uri') {
+          const ext = extractFileExtBadge(label, parsed.uri);
+          return `<button type="button" class="file-pill" data-file-uri="${esc(parsed.uri)}" title="${esc(parsed.uri)}"><span class="file-pill-ext">${esc(ext)}</span><span>${label}</span></button>`;
+        }
+        const ext = extractFileExtBadge(label, parsed.relPath);
+        const titleText = parsed.lineFrag
+          ? `${parsed.relPath}${parsed.lineFrag}`
+          : parsed.relPath;
+        const lineAttr = parsed.lineFrag ? ` data-file-line="${esc(parsed.lineFrag)}"` : '';
+        return `<button type="button" class="file-pill" data-file-rel="${esc(parsed.relPath)}"${lineAttr} title="${esc(titleText)}"><span class="file-pill-ext">${esc(ext)}</span><span>${label}</span></button>`;
+      },
     );
-    s = s.replace(/\[([^\]]+)\]\((file:\/\/\/[^\s)]+)\)/g, (_, label, uri) => {
-      const ext = extractFileExtBadge(label, uri);
-      return `<button type="button" class="file-pill" data-file-uri="${uri}" title="${uri}"><span class="file-pill-ext">${ext}</span><span>${label}</span></button>`;
-    });
     if (codeSpans.length) {
       for (let i = 0; i < codeSpans.length; i += 1) {
         s = s.split(`${codeToken}${i}\u0000`).join(codeSpans[i]);
@@ -15777,19 +16394,7 @@
         }
         const pill = e.target?.closest?.('.file-pill');
         if (pill) {
-          e.preventDefault?.();
-          e.stopPropagation?.();
-          const uri = pill.dataset?.fileUri || '';
-          if (!uri) return;
-          if (typeof window !== 'undefined' && window.sidecar?.ui?.toggleAuxPane) {
-            try {
-              window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri });
-              return;
-            } catch {
-              // Fallback to clipboard copy
-            }
-          }
-          copyText(uri, L().copiedPath);
+          openFilePillTargetInAuxPane(pill, e);
           return;
         }
         const attThumbBtn = e.target?.closest?.('.msg-user-att-thumb-btn');
@@ -15867,19 +16472,7 @@
 
     container.querySelectorAll('.file-pill').forEach((pill) => {
       pill.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const uri = pill.dataset.fileUri || '';
-        if (!uri) return;
-        if (window.sidecar?.ui?.toggleAuxPane) {
-          try {
-            window.sidecar.ui.toggleAuxPane({ tabType: 'fileView', uri });
-            return;
-          } catch {
-            // Fallback to clipboard copy
-          }
-        }
-        copyText(uri, L().copiedPath);
+        openFilePillTargetInAuxPane(pill, e);
       });
     });
 
@@ -20442,18 +21035,95 @@
     return taskFiltered;
   }
 
+  function syncArchivedThreadsCollapsedUi() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const collapsed = Boolean(
+      typeof archivedThreadsCollapsed !== 'undefined' && archivedThreadsCollapsed,
+    );
+    const isExtSubtab =
+      typeof archivedSubtab !== 'undefined' && archivedSubtab === 'external_codex';
+    const archCardEl = document.getElementById('archived-card');
+    const archEl = document.getElementById('archived-list');
+    const toggleBtn = document.getElementById('btn-archived-threads-toggle');
+    const loadMoreWrap =
+      document.getElementById('archived-load-more-wrap') ||
+      archEl?.querySelector?.('.list-load-more-wrap');
+    const filterEmptyEl =
+      document.getElementById('archived-filter-empty') ||
+      archEl?.querySelector?.('.archived-filter-empty');
+    const t = typeof L === 'function' ? L() : {};
+    if (archCardEl) {
+      archCardEl.classList?.toggle?.('is-collapsed', collapsed);
+    }
+    if (toggleBtn) {
+      toggleBtn.setAttribute?.('aria-expanded', collapsed ? 'false' : 'true');
+      const tip = collapsed
+        ? t.archivedThreadsExpandTip || 'Expand archived threads list'
+        : t.archivedThreadsCollapseTip || 'Collapse archived threads list';
+      toggleBtn.title = tip;
+      toggleBtn.setAttribute?.('aria-label', tip);
+    }
+    if (archEl) {
+      if (archCardEl) {
+        archEl.hidden = isExtSubtab || collapsed;
+      } else {
+        archEl.hidden = isExtSubtab;
+        const fbCard = archEl.querySelector?.('.archived-card');
+        if (fbCard) fbCard.classList?.toggle?.('is-collapsed', collapsed);
+        const fbList = archEl.querySelector?.('.running-list');
+        if (fbList) fbList.hidden = collapsed;
+      }
+    }
+    if (loadMoreWrap) {
+      loadMoreWrap.hidden = isExtSubtab || collapsed;
+    }
+    if (filterEmptyEl) {
+      filterEmptyEl.hidden = isExtSubtab || collapsed;
+    }
+  }
+
+  function setArchivedThreadsCollapsed(nextCollapsed, { persist = true } = {}) {
+    const normalized = Boolean(nextCollapsed);
+    if (typeof archivedThreadsCollapsed !== 'undefined') {
+      archivedThreadsCollapsed = normalized;
+    }
+    if (persist && typeof writeArchivedThreadsCollapsedPref === 'function') {
+      writeArchivedThreadsCollapsedPref(normalized);
+    }
+    syncArchivedThreadsCollapsedUi();
+    return normalized;
+  }
+
   function syncArchivedFilterBar(totalArchivedCount, pendingCount, activeFilter = archivedFilterMode) {
     const t = L();
     const filterBar = document.getElementById('archived-filter-bar');
     const subheadEl = document.getElementById('archived-subhead');
+    const titleEl = document.getElementById('archived-card-title');
+    const countEl = document.getElementById('archived-card-count');
     const btnAll = document.getElementById('btn-arch-filter-all');
     const btnWt = document.getElementById('btn-arch-filter-wt');
     const lblAll = document.getElementById('lbl-arch-filter-all');
     const lblWt = document.getElementById('lbl-arch-filter-wt');
     const cntWt = document.getElementById('cnt-arch-pending-wt');
 
-    if (subheadEl) {
-      subheadEl.textContent = t.subheadArchived(totalArchivedCount);
+    const titleText =
+      t.archivedCardTitle ||
+      String(typeof t.subheadArchived === 'function' ? t.subheadArchived('') : 'ARCHIVED').trim();
+    const subheadWrapsChildren = Boolean(
+      subheadEl &&
+        titleEl &&
+        countEl &&
+        (subheadEl.contains?.(titleEl) ||
+          titleEl.parentElement === subheadEl ||
+          titleEl.parentNode === subheadEl),
+    );
+    if (subheadWrapsChildren) {
+      titleEl.textContent = titleText;
+      countEl.textContent = String(totalArchivedCount);
+    } else {
+      if (subheadEl) subheadEl.textContent = t.subheadArchived(totalArchivedCount);
+      if (titleEl) titleEl.textContent = titleText;
+      if (countEl) countEl.textContent = String(totalArchivedCount);
     }
     if (filterBar && typeof filterBar.setAttribute === 'function') {
       filterBar.setAttribute('aria-label', t.archivedFilterLabel);
@@ -20477,9 +21147,26 @@
       btnWt.setAttribute?.('aria-selected', isPending ? 'true' : 'false');
       btnWt.title = t.archivedFilterPendingTip(pendingCount);
     }
+    if (typeof syncArchivedThreadsCollapsedUi === 'function') {
+      syncArchivedThreadsCollapsedUi();
+    }
   }
 
   function bindArchivedFilterEvents(root = document) {
+    const toggleBtn = root?.getElementById
+      ? root.getElementById('btn-archived-threads-toggle')
+      : root?.querySelector?.('#btn-archived-threads-toggle');
+    if (toggleBtn && toggleBtn.dataset?.boundArchToggle !== '1') {
+      if (toggleBtn.dataset) toggleBtn.dataset.boundArchToggle = '1';
+      toggleBtn.addEventListener('click', (e) => {
+        e?.stopPropagation?.();
+        const cur =
+          typeof archivedThreadsCollapsed !== 'undefined' && Boolean(archivedThreadsCollapsed);
+        if (typeof setArchivedThreadsCollapsed === 'function') {
+          setArchivedThreadsCollapsed(!cur);
+        }
+      });
+    }
     const filterBar = root?.getElementById
       ? root.getElementById('archived-filter-bar')
       : root?.querySelector?.('#archived-filter-bar');
@@ -20491,6 +21178,13 @@
         (e.target?.dataset?.archFilter ? e.target : null);
       if (!btn) return;
       e.stopPropagation?.();
+      if (
+        typeof archivedThreadsCollapsed !== 'undefined' &&
+        archivedThreadsCollapsed &&
+        typeof setArchivedThreadsCollapsed === 'function'
+      ) {
+        setArchivedThreadsCollapsed(false);
+      }
       setArchivedFilterMode(btn.dataset.archFilter);
     });
     filterBar.addEventListener('keydown', (e) => {
@@ -20505,12 +21199,26 @@
       if (!nextBtn) return;
       e.preventDefault();
       nextBtn.focus?.();
+      if (
+        typeof archivedThreadsCollapsed !== 'undefined' &&
+        archivedThreadsCollapsed &&
+        typeof setArchivedThreadsCollapsed === 'function'
+      ) {
+        setArchivedThreadsCollapsed(false);
+      }
       setArchivedFilterMode(nextBtn.dataset.archFilter);
     });
   }
 
   function setArchivedFilterMode(nextMode) {
     const normalized = nextMode === 'pending_worktree' ? 'pending_worktree' : 'all';
+    if (
+      typeof archivedThreadsCollapsed !== 'undefined' &&
+      archivedThreadsCollapsed &&
+      typeof setArchivedThreadsCollapsed === 'function'
+    ) {
+      setArchivedThreadsCollapsed(false);
+    }
     if (archivedFilterMode === normalized) return false;
     archivedFilterMode = normalized;
     lastBoardKey = '';
@@ -20746,7 +21454,16 @@
     }
 
     if (extSecEl) extSecEl.hidden = true;
-    if (archListEl) archListEl.hidden = false;
+    if (archListEl) {
+      archListEl.hidden = Boolean(
+        archCardEl &&
+          typeof archivedThreadsCollapsed !== 'undefined' &&
+          archivedThreadsCollapsed,
+      );
+    }
+    if (typeof syncArchivedThreadsCollapsedUi === 'function') {
+      syncArchivedThreadsCollapsedUi();
+    }
     if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
     if (typeof renderArchivedPane === 'function') renderArchivedPane._renderKey = '';
     if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
@@ -20846,7 +21563,10 @@
       }
       return;
     }
-    archEl.hidden = false;
+    const isCollapsed = Boolean(
+      typeof archivedThreadsCollapsed !== 'undefined' && archivedThreadsCollapsed,
+    );
+    archEl.hidden = Boolean(archCardEl && isCollapsed);
 
     const coordTasksCap =
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
@@ -20956,6 +21676,9 @@
       archCardEl && archEmptyEl && archCardEl.hidden && archEmptyEl.hidden,
     );
     if (nextKey === prevArchKey && !prevHiddenMismatch) {
+      if (typeof syncArchivedThreadsCollapsedUi === 'function') {
+        syncArchivedThreadsCollapsedUi();
+      }
       return;
     }
 
@@ -20964,7 +21687,7 @@
     try {
       const loadMoreHtml =
         remainingCount > 0
-          ? `<div class="list-load-more-wrap"><button type="button" id="btn-arch-load-more" class="btn-list-load-more" data-action="arch-load-more">${esc(
+          ? `<div id="archived-load-more-wrap" class="list-load-more-wrap"><button type="button" id="btn-arch-load-more" class="btn-list-load-more" data-action="arch-load-more">${esc(
               typeof t.loadMoreArchived === 'function'
                 ? t.loadMoreArchived(remainingCount, nextBatchCount)
                 : `Load more (${nextBatchCount} of ${remainingCount})`,
@@ -20998,11 +21721,14 @@
             syncArchivedFilterBar(archived.length, pendingCount, activeFilter);
           }
           if (!filtered.length) {
-            archEl.innerHTML = `<div class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`;
+            archEl.innerHTML = `<div id="archived-filter-empty" class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`;
           } else {
             archEl.innerHTML = `<div class="running-list">${visibleItems.map(renderSwarmRow).join('')}</div>${loadMoreHtml}`;
             bindOverviewEvents(archEl);
           }
+        }
+        if (typeof syncArchivedThreadsCollapsedUi === 'function') {
+          syncArchivedThreadsCollapsedUi();
         }
         if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
         if (typeof lastArchivedRenderKey !== 'undefined') {
@@ -21018,12 +21744,18 @@
         archEl.innerHTML = `<div class="empty">${esc(t.emptyArchived)}</div>`;
       } else {
         const listHtml = !filtered.length
-          ? `<div class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`
+          ? `<div id="archived-filter-empty" class="empty archived-filter-empty">${esc(emptyFilteredText)}</div>`
           : `<div class="running-list">${visibleItems.map(renderSwarmRow).join('')}</div>${loadMoreHtml}`;
+        const fbTitle =
+          t.archivedCardTitle ||
+          String(typeof t.subheadArchived === 'function' ? t.subheadArchived('') : 'ARCHIVED').trim();
         archEl.innerHTML = `
-          <div class="pt-card archived-card">
-            <div class="archived-card-hdr">
-              <div class="tasks-subhead archived-subhead">${esc(t.subheadArchived(archived.length))}</div>
+          <div class="pt-card archived-card${isCollapsed ? ' is-collapsed' : ''}">
+            <div class="archived-card-hdr card-head">
+              <button type="button" id="btn-archived-threads-toggle" class="archived-card-toggle" aria-expanded="${isCollapsed ? 'false' : 'true'}" aria-controls="archived-list">
+                <span class="sec-chev" aria-hidden="true">▾</span>
+                <span class="tasks-subhead archived-subhead"><span id="archived-card-title">${esc(fbTitle)}</span> <span id="archived-card-count" class="archived-card-count tabular">${archived.length}</span></span>
+              </button>
               <div id="archived-filter-bar" class="archived-filter-bar" role="tablist" aria-label="${esc(t.archivedFilterLabel)}">
                 <button type="button" role="tab" id="btn-arch-filter-all" class="arch-filter-btn${activeFilter === 'all' ? ' active' : ''}" data-arch-filter="all" aria-selected="${activeFilter === 'all' ? 'true' : 'false'}" title="${esc(t.archivedFilterAllTip(archived.length))}">
                   <span id="lbl-arch-filter-all" class="arch-filter-lbl">${esc(t.archivedFilterAll)}</span>
@@ -21041,6 +21773,9 @@
           bindArchivedFilterEvents(archEl);
         }
         if (filtered.length) bindOverviewEvents(archEl);
+        if (typeof syncArchivedThreadsCollapsedUi === 'function') {
+          syncArchivedThreadsCollapsedUi();
+        }
       }
       if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
       if (typeof lastArchivedRenderKey !== 'undefined') {
@@ -33288,7 +34023,17 @@
         const extSec = document.getElementById('external-codex-section');
         if (extSec) extSec.hidden = true;
         const archListEl = document.getElementById('archived-list');
-        if (archListEl) archListEl.hidden = false;
+        const archCardNode = document.getElementById('archived-card');
+        if (archListEl) {
+          archListEl.hidden = Boolean(
+            archCardNode &&
+              typeof archivedThreadsCollapsed !== 'undefined' &&
+              archivedThreadsCollapsed,
+          );
+        }
+        if (typeof syncArchivedThreadsCollapsedUi === 'function') {
+          syncArchivedThreadsCollapsedUi();
+        }
         const snapScopeKey = String(lastSnap?.scopeKey || activeScopeKey || '');
         const snapDigest = String(lastSnap?.archivedDigest || '');
         const archLoadedFresh =

@@ -1376,3 +1376,141 @@ test('#pt-modal worktree_merge_request full lifecycle: priority, presets, valida
   assert.equal(sliceDom.getEl('val-merge-target-preview').textContent, '');
   assert.equal(sliceDom.getEl('pt-modal-merge-guard').textContent, '');
 });
+
+test('Review thr-411 P2-1/P2-2/P2-3: preset validation skips HEAD/invalid refs, per-segment & case-insensitive refs/ checks, and inspectServerInfo capability flip refreshes board & View B header', () => {
+  const sb = createMergeSandbox({ locale: 'en' });
+
+  // P2-2: Per-segment checks (., .lock) & case-insensitive refs/
+  for (const bad of [
+    'feat.lock/sub',
+    'feat./sub',
+    'feat/.hidden',
+    'a/b.lock/c',
+    'REFS/heads/dev',
+    'Refs/tags/v1',
+    'refs/heads/main',
+    'head',
+    'HEAD',
+  ]) {
+    const res = sb.api.validateMergeTargetBranchClient(bad, 'thread/thr-412-p2');
+    assert.equal(res.ok, false, `Expected invalid_branch for "${bad}"`);
+    assert.equal(res.errorCode, 'invalid_branch');
+  }
+  assert.equal(sb.api.validateMergeTargetBranchClient('release/v2.4.0-rc.1', 'thread/thr-412-p2').ok, true);
+
+  // P2-1: buildWorktreeMergePresets & openWorktreeMergeRequestModal filter invalid candidates like 'HEAD' / 'REFS/heads/dev' and fall back smoothly
+  const presets = sb.api.buildWorktreeMergePresets({
+    sourceBranch: 'thread/thr-412-p2',
+    baseRef: 'HEAD',
+    currentBranch: 'REFS/heads/dev',
+    defaultBranch: 'dev',
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(presets)), [{ branch: 'dev', roles: ['default'] }]);
+
+  const thHeadBase = {
+    threadId: 'thr-412',
+    localId: 'thr-412',
+    title: 'Head base test',
+    worktreePath: '/repo/.worktrees/thr-412',
+    branch: 'thread/thr-412-p2',
+    archived: false,
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    git: { exists: true, branch: 'thread/thr-412-p2', baseRef: 'HEAD', aheadCount: 1, dirtyCount: 0, merged: false },
+  };
+  assert.equal(
+    sb.api.openWorktreeMergeRequestModal({
+      thread: thHeadBase,
+      snap: {
+        scopeKey: 'ws:demo',
+        currentBranch: 'HEAD',
+        coordinator: { conversationId: 'conv-coord-1', defaultBranch: 'dev' },
+      },
+    }),
+    true,
+  );
+  assert.equal(sb.dom.getEl('pt-modal-merge-target').value, 'dev');
+  sb.api.closePtModal(true);
+
+  // P2-3: inspectServerInfo capability flip refreshes View A board & View B header
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const inspectFnSrc = extractBalancedFn(appJs, 'inspectServerInfo');
+  const mergeCapFnSrc = extractBalancedFn(appJs, 'supportsThreadWorktreeMergeRequest');
+  let boardRenderCount = 0;
+  let headerRenderCount = 0;
+  const headerObjs = [];
+  const inspectCtx = vm.createContext({
+    Set,
+    Array,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    document: { getElementById: () => null },
+  });
+  vm.runInContext(
+    `
+    const EXPECTED_SERVER_API_REVISION = 24;
+    const REQUIRED_UPDATE_CAPABILITIES = [];
+    let serverCapabilities = new Set();
+    let backendVersionMismatch = null;
+    let clientBootAnchor = null;
+    let lastServerInfoSnapshot = null;
+    let pluginUpdateAppliedVersion = '';
+    let lastBoardKey = 'k1';
+    let lastThreadsCardsRenderKey = 'k2';
+    let lastSnap = { scopeKey: 'ws:demo', threads: [] };
+    let openThreadObj = { threadId: 'thr-412', worktreePath: '/wt/412' };
+    let settingsScreenOpen = false;
+    let cachedDecisions = [];
+    let memorySnapshot = null;
+    let lastMemoryTopicsKey = '';
+    const L = () => ({});
+    const buildBackendMismatchSignature = (m) => JSON.stringify(m || null);
+    const isSameGitShaPrefix = (a, b) => a === b;
+    const supportsDecisionCustomReply = () => false;
+    const supportsTopicMemory = () => false;
+    const supportsLegacyTopicSplit = () => false;
+    const supportsWatchdogPatrol = () => false;
+    const supportsThreadCancel = () => false;
+    const supportsSlashCommands = () => false;
+    const supportsCompactStatePayload = () => false;
+    const supportsBatchArchiveWorktrees = () => false;
+    const supportsCodexEngine = () => false;
+    const supportsExternalCodexSessions = () => false;
+    const renderBoard = () => { __onBoard(); };
+    const renderThreadHeader = (th) => { __onHeader(th); };
+    ${mergeCapFnSrc}
+    ${inspectFnSrc}
+    this.inspectServerInfo = inspectServerInfo;
+    this.supportsThreadWorktreeMergeRequest = supportsThreadWorktreeMergeRequest;
+    `,
+    Object.assign(inspectCtx, {
+      __onBoard: () => { boardRenderCount += 1; },
+      __onHeader: (th) => { headerRenderCount += 1; headerObjs.push(th); },
+    }),
+  );
+
+  inspectCtx.inspectServerInfo({
+    serverInfo: { apiRevision: 24, capabilities: ['thread_worktree_merge_request'] },
+  });
+  assert.equal(inspectCtx.supportsThreadWorktreeMergeRequest(), true);
+  assert.equal(boardRenderCount, 1);
+  assert.equal(headerRenderCount, 1);
+  assert.equal(headerObjs.at(-1).threadId, 'thr-412');
+
+  // Unchanged capability on next poll -> no redundant refresh
+  inspectCtx.inspectServerInfo({
+    serverInfo: { apiRevision: 24, capabilities: ['thread_worktree_merge_request'] },
+  });
+  assert.equal(boardRenderCount, 1);
+  assert.equal(headerRenderCount, 1);
+
+  // Hot-restart downgrade drops capability -> refreshes again
+  inspectCtx.inspectServerInfo({
+    serverInfo: { apiRevision: 24, capabilities: [] },
+  });
+  assert.equal(inspectCtx.supportsThreadWorktreeMergeRequest(), false);
+  assert.equal(boardRenderCount, 2);
+  assert.equal(headerRenderCount, 2);
+});

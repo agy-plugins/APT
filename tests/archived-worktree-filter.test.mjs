@@ -294,13 +294,33 @@ function createInteractiveMockElement(id = '', tag = 'div', ownerDoc = null) {
   return el;
 }
 
-function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLocale = 'zh-CN' } = {}) {
+function createFrontendSandbox(
+  appJsLf,
+  { withStaticArchiveDom = true, initialLocale = 'zh-CN', initialStorage = {} } = {},
+) {
+  const storageMap = new Map(Object.entries(initialStorage || {}));
   const elements = new Map();
   const doc = {
     activeElement: null,
     documentElement: { lang: initialLocale },
     getElementById: (id) => {
-      if (!withStaticArchiveDom && ['archived-card', 'archived-empty', 'archived-subhead', 'archived-filter-bar', 'btn-arch-filter-all', 'btn-arch-filter-wt', 'lbl-arch-filter-all', 'lbl-arch-filter-wt', 'cnt-arch-pending-wt'].includes(id)) {
+      if (
+        !withStaticArchiveDom &&
+        [
+          'archived-card',
+          'archived-empty',
+          'archived-subhead',
+          'btn-archived-threads-toggle',
+          'archived-card-title',
+          'archived-card-count',
+          'archived-filter-bar',
+          'btn-arch-filter-all',
+          'btn-arch-filter-wt',
+          'lbl-arch-filter-all',
+          'lbl-arch-filter-wt',
+          'cnt-arch-pending-wt',
+        ].includes(id)
+      ) {
         return null;
       }
       if (!elements.has(id)) {
@@ -311,6 +331,26 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
   };
 
   if (withStaticArchiveDom) {
+    const toggleBtn = doc.getElementById('btn-archived-threads-toggle');
+    const subhead = doc.getElementById('archived-subhead');
+    const cardTitle = doc.getElementById('archived-card-title');
+    const cardCount = doc.getElementById('archived-card-count');
+    toggleBtn.setAttribute('aria-expanded', 'true');
+    subhead.parentElement = toggleBtn;
+    cardTitle.parentElement = subhead;
+    cardCount.parentElement = subhead;
+    toggleBtn.children.push(subhead);
+    subhead.children.push(cardTitle, cardCount);
+    subhead.contains = (node) => node === cardTitle || node === cardCount;
+    Object.defineProperty(subhead, 'textContent', {
+      get: () => `${cardTitle.textContent} ${cardCount.textContent}`.trim(),
+      set: (val) => {
+        cardTitle.textContent = String(val ?? '');
+        cardCount.textContent = '';
+      },
+      configurable: true,
+    });
+
     const filterBar = doc.getElementById('archived-filter-bar');
     const btnAll = doc.getElementById('btn-arch-filter-all');
     const btnWt = doc.getElementById('btn-arch-filter-wt');
@@ -328,11 +368,17 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
   }
 
   const fnNames = [
+    'getSafeLocalStorage',
+    'readArchivedThreadsCollapsedPref',
+    'writeArchivedThreadsCollapsedPref',
     'hasPendingCleanupWorktree',
     'filterArchivedThreads',
+    'syncArchivedThreadsCollapsedUi',
+    'setArchivedThreadsCollapsed',
     'syncArchivedFilterBar',
     'bindArchivedFilterEvents',
     'setArchivedFilterMode',
+    'setArchivedTaskFilter',
     'renderArchivedPane',
     'buildArchivedRenderKey',
     'resetScopeOnWorkspaceChange',
@@ -363,6 +409,11 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
 
   const sandbox = {
     document: doc,
+    localStorage: {
+      getItem: (k) => (storageMap.has(String(k)) ? storageMap.get(String(k)) : null),
+      setItem: (k, v) => storageMap.set(String(k), String(v)),
+      removeItem: (k) => storageMap.delete(String(k)),
+    },
     window: { innerWidth: 320, innerHeight: 800 },
     Date,
     Math,
@@ -389,6 +440,7 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
     ${extractI18nSource(appJsLf)}
     const EXPECTED_SERVER_API_REVISION = 24;
     const API_READ_TIMEOUT_MS = 10000;
+    const ARCHIVED_THREADS_COLLAPSED_STORAGE_KEY = 'pt_archived_threads_collapsed';
     let curLocale = ${JSON.stringify(initialLocale)};
     const L = () => I18N[curLocale] || I18N.en;
     const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -407,6 +459,8 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
     let currentTab = 'archived';
     let sortMode = 'priority';
     let archivedFilterMode = 'all';
+    let archivedTaskFilter = 'all';
+    let archivedThreadsCollapsed = false;
     let tasksCardCollapsed = true;
     let decisionsPanelCollapsed = false;
     let lastCoordinatorTurnStamp = '';
@@ -507,6 +561,7 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
     const openWorktreeModal = (opts) => { _cleanCalls.push(opts); };
 
     ${fnsCode}
+    archivedThreadsCollapsed = readArchivedThreadsCollapsedPref();
     const _origRenderBoard = renderBoard;
     renderBoard = (snap) => {
       _boardRenderCalls.push(snap);
@@ -521,6 +576,9 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
       hasPendingCleanupWorktree,
       filterArchivedThreads,
       setArchivedFilterMode,
+      setArchivedTaskFilter,
+      setArchivedThreadsCollapsed,
+      syncArchivedThreadsCollapsedUi,
       renderArchivedPane,
       renderBoard,
       refreshBoard,
@@ -528,6 +586,8 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
       applyLocale,
       getState: () => ({
         archivedFilterMode,
+        archivedTaskFilter,
+        archivedThreadsCollapsed,
         lastBoardKey,
         workspace,
         curLocale,
@@ -543,7 +603,7 @@ function createFrontendSandbox(appJsLf, { withStaticArchiveDom = true, initialLo
     }),
   );
 
-  return { doc, api: sandbox.api, cleanCalls, boardRenderCalls };
+  return { doc, api: sandbox.api, cleanCalls, boardRenderCalls, storageMap };
 }
 
 test('hasPendingCleanupWorktree() strictly matches archived threads with existing non-empty worktreePath in both store.mjs and app.js', () => {
@@ -928,7 +988,8 @@ test('Archived worktree filter bar: immediate filtering, dynamic K badge, clean-
     assert.equal(doc.getElementById('lbl-arch-filter-all').textContent, dict.archivedFilterAll);
     assert.equal(doc.getElementById('lbl-arch-filter-wt').textContent, dict.archivedFilterPendingWt);
     assert.equal(archList.textContent, dict.emptyArchivedPendingWt);
-    assert.equal(archSubhead.textContent, dict.subheadArchived(141));
+    assert.equal(doc.getElementById('archived-card-title').textContent, dict.archivedCardTitle);
+    assert.equal(doc.getElementById('archived-card-count').textContent, '141');
   }
 
   // Zero archived threads hides card and shows emptyArchived
@@ -967,11 +1028,15 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
   assert.match(mainMjs, /const SERVER_API_REVISION = 24;/);
   assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 24;/);
 
-  // Required index.html DOM IDs
+  // Required index.html DOM IDs & top-tasks / bottom-threads layout order
   for (const id of [
     'archived-pane',
+    'archived-tasks-section',
     'archived-empty',
     'archived-card',
+    'btn-archived-threads-toggle',
+    'archived-card-title',
+    'archived-card-count',
     'archived-subhead',
     'archived-filter-bar',
     'btn-arch-filter-all',
@@ -980,13 +1045,30 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
     'lbl-arch-filter-wt',
     'cnt-arch-pending-wt',
     'archived-list',
+    'external-codex-section',
   ]) {
     assert.ok(indexHtml.includes(`id="${id}"`), `index.html must include #${id}`);
   }
+  const subtabsPos = indexHtml.indexOf('id="archived-subtabs"');
+  const archTasksPos = indexHtml.indexOf('id="archived-tasks-section"');
+  const archEmptyPos = indexHtml.indexOf('id="archived-empty"');
+  const archCardPos = indexHtml.indexOf('id="archived-card"');
+  const extCodexPos = indexHtml.indexOf('id="external-codex-section"');
+  assert.ok(
+    subtabsPos > 0 &&
+      archTasksPos > subtabsPos &&
+      archEmptyPos > archTasksPos &&
+      archCardPos > archEmptyPos &&
+      extCodexPos > archCardPos,
+    '#archived-pane order must be: #archived-subtabs -> #archived-tasks-section -> #archived-empty -> #archived-card -> #external-codex-section',
+  );
 
-  // CSS rules for dark, light, and <=320px narrow sidebar
+  // CSS rules for dark, light, collapsed toggle & <=320px narrow sidebar
   for (const pattern of [
     /\.archived-card-hdr\b/,
+    /\.archived-card-toggle\b/,
+    /\.archived-card\.is-collapsed\b/,
+    /\.archived-card-toggle\s+\.sec-chev\b/,
     /\.archived-filter-bar\b/,
     /\.arch-filter-btn\.active\b/,
     /\.arch-filter-count\.is-warn\b/,
@@ -1004,7 +1086,15 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
   vm.runInNewContext(`${extractI18nSource(appJsLf)}\nthis.I18N = I18N;`, sandbox);
   for (const loc of ['en', 'zh-CN', 'zh-TW']) {
     const d = sandbox.I18N[loc];
-    for (const k of ['archivedFilterLabel', 'archivedFilterAll', 'archivedFilterPendingWt', 'emptyArchivedPendingWt']) {
+    for (const k of [
+      'archivedFilterLabel',
+      'archivedFilterAll',
+      'archivedFilterPendingWt',
+      'emptyArchivedPendingWt',
+      'archivedCardTitle',
+      'archivedThreadsCollapseTip',
+      'archivedThreadsExpandTip',
+    ]) {
       assert.equal(typeof d[k], 'string', `${loc}.${k} must be a string`);
       assert.ok(d[k].trim().length > 0, `${loc}.${k} must be non-empty`);
       assert.equal(d[k].includes('\u00B7'), false, `${loc}.${k} must not contain U+00B7`);
@@ -1036,4 +1126,124 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
     const raw = readFileSync(join(REPO_ROOT, rel));
     assert.equal(raw.includes(Buffer.from('\r')), false, `${rel} must use strict LF line endings`);
   }
+});
+
+test('Archived threads list collapse toggle: localStorage persistence, poll/locale stability, load-more & filter-empty hiding, and auto-expand on filter click/change', async () => {
+  const appJsLf = loadAppJsLf();
+  const threads45 = [];
+  for (let i = 1; i <= 45; i += 1) {
+    threads45.push({
+      threadId: `thr-${String(i).padStart(3, '0')}`,
+      localId: `thr-${String(i).padStart(3, '0')}`,
+      title: `Archived ${i}`,
+      archived: true,
+      bucket: 'archived',
+      worktreePath: i === 45 ? '/wt/45' : '',
+      git: i === 45 ? { exists: true, aheadCount: 1 } : undefined,
+      updatedAt: `2026-12-01T00:${String(i % 60).padStart(2, '0')}:00Z`,
+    });
+  }
+
+  const sb1 = createFrontendSandbox(appJsLf, { initialLocale: 'zh-CN' });
+  sb1.api.setFetchHandler(async () => ({
+    scopeKey: '/repo-a',
+    projectName: 'Demo',
+    hasGitRepo: true,
+    coordinator: { conversationId: 'coord-a', title: '[Coordinator] Demo' },
+    threads: threads45,
+    decisions: [],
+  }));
+
+  await sb1.api.refreshBoard(true);
+  const { doc, api, storageMap } = sb1;
+  const archCard = doc.getElementById('archived-card');
+  const archList = doc.getElementById('archived-list');
+  const toggleBtn = doc.getElementById('btn-archived-threads-toggle');
+  const loadMoreWrap = doc.getElementById('archived-load-more-wrap');
+
+  assert.equal(api.getState().archivedThreadsCollapsed, false);
+  assert.equal(archCard.classList.contains('is-collapsed'), false);
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+  assert.equal(archList.hidden, false);
+  assert.equal(loadMoreWrap.hidden, false);
+
+  // 1. Click toggle -> collapses #archived-list & #archived-load-more-wrap, adds .is-collapsed, persists to localStorage
+  toggleBtn.click();
+  assert.equal(api.getState().archivedThreadsCollapsed, true);
+  assert.equal(storageMap.get('pt_archived_threads_collapsed'), '1');
+  assert.equal(archCard.classList.contains('is-collapsed'), true);
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+  assert.equal(archList.hidden, true);
+  assert.equal(loadMoreWrap.hidden, true);
+  assert.equal(archCard.hidden, false);
+  assert.equal(doc.getElementById('archived-card-count').textContent, '45');
+
+  // 2. 1.2s polling & applyLocale keep collapsed state stable without bouncing back
+  await api.refreshBoard(false);
+  api.applyLocale('en');
+  assert.equal(api.getState().archivedThreadsCollapsed, true);
+  assert.equal(archCard.classList.contains('is-collapsed'), true);
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+  assert.equal(archList.hidden, true);
+  assert.equal(toggleBtn.title, api.I18N.en.archivedThreadsExpandTip);
+  api.applyLocale('zh-TW');
+  assert.equal(api.getState().archivedThreadsCollapsed, true);
+  assert.equal(toggleBtn.title, api.I18N['zh-TW'].archivedThreadsExpandTip);
+  api.applyLocale('zh-CN');
+
+  // 3. Clicking active "All" filter pill while collapsed auto-expands list immediately
+  doc.getElementById('btn-arch-filter-all').click();
+  assert.equal(api.getState().archivedThreadsCollapsed, false);
+  assert.equal(storageMap.get('pt_archived_threads_collapsed'), '0');
+  assert.equal(archCard.classList.contains('is-collapsed'), false);
+  assert.equal(archList.hidden, false);
+  assert.equal(loadMoreWrap.hidden, false);
+
+  // 4. Collapse again, then click Pending Worktree -> auto-expands
+  toggleBtn.click();
+  assert.equal(api.getState().archivedThreadsCollapsed, true);
+  doc.getElementById('btn-arch-filter-wt').click();
+  assert.equal(api.getState().archivedThreadsCollapsed, false);
+  assert.equal(api.getState().archivedFilterMode, 'pending_worktree');
+  assert.equal(archList.hidden, false);
+
+  // 5. Collapse while showing empty filtered state (#archived-filter-empty), then change task filter -> auto-expands
+  sb1.api.setFetchHandler(async () => ({
+    scopeKey: '/repo-a',
+    projectName: 'Demo',
+    hasGitRepo: true,
+    coordinator: { conversationId: 'coord-a', title: '[Coordinator] Demo' },
+    threads: threads45.slice(0, 10),
+    decisions: [],
+  }));
+  await api.refreshBoard(true);
+  const filterEmpty = doc.getElementById('archived-filter-empty');
+  assert.match(archList.innerHTML, /id="archived-filter-empty"/);
+  toggleBtn.click();
+  assert.equal(api.getState().archivedThreadsCollapsed, true);
+  assert.equal(filterEmpty.hidden, true);
+
+  api.setArchivedTaskFilter('tsk-001');
+  assert.equal(api.getState().archivedThreadsCollapsed, false);
+  assert.equal(api.getState().archivedTaskFilter, 'tsk-001');
+  assert.equal(archList.hidden, false);
+
+  // 6. Fresh sandbox reads persisted 'pt_archived_threads_collapsed' === '1' on startup
+  const sb2 = createFrontendSandbox(appJsLf, {
+    initialLocale: 'zh-CN',
+    initialStorage: { pt_archived_threads_collapsed: '1' },
+  });
+  sb2.api.setFetchHandler(async () => ({
+    scopeKey: '/repo-a',
+    projectName: 'Demo',
+    hasGitRepo: true,
+    coordinator: { conversationId: 'coord-a', title: '[Coordinator] Demo' },
+    threads: threads45,
+    decisions: [],
+  }));
+  await sb2.api.refreshBoard(true);
+  assert.equal(sb2.api.getState().archivedThreadsCollapsed, true);
+  assert.equal(sb2.doc.getElementById('archived-card').classList.contains('is-collapsed'), true);
+  assert.equal(sb2.doc.getElementById('btn-archived-threads-toggle').getAttribute('aria-expanded'), 'false');
+  assert.equal(sb2.doc.getElementById('archived-list').hidden, true);
 });
