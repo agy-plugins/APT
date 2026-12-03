@@ -209,7 +209,6 @@
         <div id="decisions-panel" class="decisions-panel" hidden></div>
 
         <div id="threads-cards"></div>
-        <div id="external-codex-section" class="ext-codex-section" hidden></div>
       </div>
 
       <!-- Tab 2: Library (Two-Tier Shared Project Memory & Active Git Worktrees) -->
@@ -297,6 +296,16 @@
 
       <!-- Tab 3: Archived Threads -->
       <div id="archived-pane" hidden>
+        <div id="archived-subtabs" class="archived-subtabs" role="tablist" aria-label="Archived sections" hidden>
+          <button type="button" role="tab" id="btn-archived-subtab-threads" class="archived-subtab-btn active" data-archived-subtab="threads" aria-selected="true">
+            <span id="lbl-archived-subtab-threads" class="archived-subtab-lbl">Archived Threads</span>
+            <span id="cnt-archived-subtab-threads" class="archived-subtab-cnt tabular">0</span>
+          </button>
+          <button type="button" role="tab" id="btn-archived-subtab-ext" class="archived-subtab-btn" data-archived-subtab="external_codex" aria-selected="false">
+            <span id="lbl-archived-subtab-ext" class="archived-subtab-lbl">External Codex</span>
+            <span id="cnt-archived-subtab-ext" class="archived-subtab-cnt tabular" hidden>0</span>
+          </button>
+        </div>
         <div id="archived-empty" class="empty" hidden></div>
         <div id="archived-card" class="pt-card archived-card" hidden>
           <div class="archived-card-hdr">
@@ -330,6 +339,7 @@
           </div>
           <div id="coord-tasks-arch-sec-body" class="pt-ctask-arch-sec-body" hidden></div>
         </section>
+        <div id="external-codex-section" class="ext-codex-section" hidden></div>
       </div>
     </div>
   </section>

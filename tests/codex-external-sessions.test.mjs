@@ -250,6 +250,13 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   // Frontend revision & HTML/CSS anchors
   assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 24;/);
   for (const id of [
+    'archived-subtabs',
+    'btn-archived-subtab-threads',
+    'btn-archived-subtab-ext',
+    'lbl-archived-subtab-threads',
+    'lbl-archived-subtab-ext',
+    'cnt-archived-subtab-threads',
+    'cnt-archived-subtab-ext',
     'external-codex-section',
     'btn-ext-detail-refresh',
     'ext-session-meta-bar',
@@ -257,8 +264,26 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   ]) {
     assert.ok(htmlSrc.includes(`id="${id}"`), `Missing #${id} in sidecars/threads/index.html`);
   }
+  const threadsPaneStart = htmlSrc.indexOf('<div id="threads-pane">');
+  const libraryPaneStart = htmlSrc.indexOf('<div id="library-pane"');
+  const archivedPaneStart = htmlSrc.indexOf('<div id="archived-pane"');
+  assert.ok(threadsPaneStart > 0 && libraryPaneStart > threadsPaneStart && archivedPaneStart > libraryPaneStart);
+  const threadsPaneHtml = htmlSrc.slice(threadsPaneStart, libraryPaneStart);
+  const archivedPaneHtml = htmlSrc.slice(archivedPaneStart);
+  assert.equal(
+    threadsPaneHtml.includes('id="external-codex-section"'),
+    false,
+    '#threads-pane must not contain #external-codex-section',
+  );
+  assert.ok(
+    archivedPaneHtml.includes('id="archived-subtabs"') && archivedPaneHtml.includes('id="external-codex-section"'),
+    '#archived-pane must contain #archived-subtabs and #external-codex-section',
+  );
   assert.ok(htmlSrc.includes('<div class="composer-wrap">'), 'Missing .composer-wrap in sidecars/threads/index.html');
   for (const cls of [
+    '.archived-subtabs',
+    '.archived-subtab-btn',
+    ':root[data-theme="light"] .archived-subtabs',
     '.ext-codex-section',
     '.ext-codex-card',
     '.ext-session-meta-bar',
@@ -267,6 +292,7 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
   ]) {
     assert.ok(cssSrc.includes(cls), `Missing ${cls} in sidecars/threads/theme.css`);
   }
+  assert.match(cssSrc, /@media \(max-width:\s*340px\)[\s\S]*?\.archived-subtab-btn\b/);
 
   // Zero middle dots U+00B7 in all touched runtime files, strict LF in .mjs files
   for (const [label, src] of [
@@ -313,6 +339,11 @@ test('Issue #32 static contracts: zero child_process, no auth.json read, drift w
       'extCodexTruncatedHint',
       'extCodexRefreshDetailTip',
       'extCodexCopyPathBtn',
+      'archivedSubtabsLabel',
+      'archivedSubtabThreads',
+      'archivedSubtabExtCodex',
+      'archivedSubtabThreadsTip',
+      'archivedSubtabExtCodexTip',
     ]) {
       assert.ok(dict[k], `Missing ${loc}.${k}`);
     }

@@ -827,6 +827,7 @@ function attachRealisticBoardLayout(doc, { overviewTopHeightFn = null } = {}) {
     if (el.classList.contains('qrow')) return 60;
     if (el.classList.contains('ext-codex-card')) return 100;
     if (el.classList.contains('wt-card')) return 90;
+    if (el.id === 'archived-subtabs') return el.hidden ? 0 : 38;
     if (el.id === 'archived-card') {
       if (el.hidden) return 0;
       const rows = el.querySelectorAll('#archived-list .qrow').length;
@@ -1036,6 +1037,8 @@ async function bootScrollBoardSandbox({
       `    renderArchivedTasksSection,\n` +
       `    renderDecisionsPanel,\n` +
       `    renderExternalCodexSection,\n` +
+      `    loadExternalCodexSessions,\n` +
+      `    applyExternalCodexArchiveLocalState,\n` +
       `    switchBoardTab,\n` +
       `    openThreadDrawer,\n` +
       `    closeThreadDrawer,\n` +
@@ -1850,24 +1853,25 @@ test('Precision scroll invariants: 12px above bottom is not pulled down, capture
     await hooks.refreshBoard(false);
     assert.equal(boardBody.scrollTop, savedBeforePoll);
 
-    // [P1-4] .ext-codex-card[data-ext-sid] acts as stable leaf anchor when #o2-overview-top grows above
-    doc.getElementById('btn-ext-codex-toggle').click();
+    // [P1-4] .ext-codex-card[data-ext-sid] acts as stable leaf anchor in Archived -> External Codex subtab when an earlier session is archived
+    hooks.switchBoardTab('archived');
+    doc.getElementById('btn-archived-subtab-ext').click();
     await new Promise((r) => setTimeout(r, 20));
-    const targetExt = doc.querySelector('.ext-codex-card[data-ext-sid="codex-sess-0002"]');
-    assert.ok(targetExt, 'Expected .ext-codex-card[data-ext-sid] after expanding External Codex');
+    const targetExt = doc.querySelector('.ext-codex-card[data-ext-sid="codex-sess-0003"]');
+    assert.ok(targetExt, 'Expected .ext-codex-card[data-ext-sid] after switching to External Codex subtab');
     boardBody.clientHeight = 360;
     const extTopOffsetInBoard = targetExt.getBoundingClientRect().top - boardBody.getBoundingClientRect().top + boardBody.scrollTop;
     boardBody.scrollTop = Math.max(0, extTopOffsetInBoard - 60);
     const extOffsetBefore = targetExt.getBoundingClientRect().top - boardBody.getBoundingClientRect().top;
     assert.ok(extOffsetBefore >= 0 && extOffsetBefore < boardBody.clientHeight);
 
-    // Grow #o2-overview-top above (+92px when workingCount grows from 1 -> 3)
-    curSnap = makeGroupedBoardSnap({ toolTick: 6, workingCount: 3, totalThreads: 6, archivedCount: 4 });
-    await hooks.refreshBoard(false);
+    // Archive codex-sess-0001 above codex-sess-0003 (-100px above): leaf anchor keeps codex-sess-0003 at exact same viewport offset
+    hooks.applyExternalCodexArchiveLocalState(['codex-sess-0001']);
     const extOffsetAfter =
-      doc.querySelector('.ext-codex-card[data-ext-sid="codex-sess-0002"]').getBoundingClientRect().top -
+      doc.querySelector('.ext-codex-card[data-ext-sid="codex-sess-0003"]').getBoundingClientRect().top -
       boardBody.getBoundingClientRect().top;
     assert.equal(extOffsetAfter, extOffsetBefore, '.ext-codex-card[data-ext-sid] must preserve visual offset');
+    doc.getElementById('btn-archived-subtab-threads').click();
 
     // [P1-4] .wt-card[data-wt-card] stamps threadId cleanly & acts as leaf anchor in Library tab
     for (let i = 0; i < 6; i += 1) {

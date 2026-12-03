@@ -1153,15 +1153,27 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
     'Tab round-trip after arch-load-more with unchanged digest must not rebuild #archived-list',
   );
 
-  // 7. Switching back to Threads tab + External Codex split header, pagination (120 -> 40/80/120), debounce & in-flight reuse
+  // 7. Threads tab stays clean (0 external Codex scans), while Archived -> External Codex subtab renders & paginates (120 -> 40/80/120) with debounce & in-flight reuse
   hooks.switchBoardTab('threads');
   await new Promise((r) => setTimeout(r, 15));
+  assert.equal(extSectionEl.hidden, true, 'Threads tab must keep #external-codex-section hidden');
+  assert.equal(
+    fetchCalls.some((u) => u.startsWith('/api/external_codex_sessions')),
+    false,
+    'Threads tab and Archived->Threads subtab must perform ZERO external Codex scans',
+  );
+
+  hooks.switchBoardTab('archived');
+  doc.getElementById('btn-archived-subtab-ext').click();
+  await new Promise((r) => setTimeout(r, 20));
   const hdrEl = extSectionEl.querySelector('.ext-codex-hdr');
-  assert.ok(hdrEl, 'External Codex split header rendered');
-  doc.getElementById('btn-ext-codex-toggle').click();
-  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(hdrEl, 'External Codex split header rendered in Archived -> External Codex subtab');
+  assert.equal(hooks.getState().externalCodexExpanded, true, 'Switching to External Codex subtab auto-expands list');
   assert.equal(extSectionEl.querySelectorAll('.ext-codex-card').length, 40, 'Initial external Codex batch limited to 40');
-  assert.equal(extSectionEl.querySelector('.ext-codex-hdr'), hdrEl, 'Expanding body preserves .ext-codex-hdr DOM element');
+  doc.getElementById('btn-ext-codex-toggle').click();
+  doc.getElementById('btn-ext-codex-toggle').click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(extSectionEl.querySelector('.ext-codex-hdr'), hdrEl, 'Toggling body preserves .ext-codex-hdr DOM element');
 
   // In-flight reuse + 800ms rapid refresh debounce collapse duplicate scans to 1 request
   const extCallsBeforeRapid = fetchCalls.filter((u) => u.startsWith('/api/external_codex_sessions')).length;
@@ -1177,6 +1189,8 @@ test('Issue #36 End-to-End Frontend VM: 30s timeBucket elimination, closed-drawe
     extSectionEl.querySelector('#btn-ext-codex-load-more').click();
   }
   assert.equal(extSectionEl.querySelectorAll('.ext-codex-card').length, 120);
+  doc.getElementById('btn-archived-subtab-threads').click();
+  hooks.switchBoardTab('threads');
 
   // 8. Preview drawer incremental reconciliation on Load earlier + container delegation + in-place .msg-foot-time update
   await hooks.openThreadDrawer('pt-001');

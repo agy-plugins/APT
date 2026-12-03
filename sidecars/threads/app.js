@@ -315,6 +315,12 @@
       emptyThreadsBody:
         'Ask the Coordinator in the main chat to dispatch tasks in parallel, or click "+ New" above.',
       emptyArchived: 'No archived threads.',
+      archivedSubtabsLabel: 'Archived sections',
+      archivedSubtabThreads: 'Archived Threads',
+      archivedSubtabExtCodex: 'External Codex',
+      archivedSubtabThreadsTip: (n) =>
+        `Show ${n} archived managed ${n === 1 ? 'thread' : 'threads'}`,
+      archivedSubtabExtCodexTip: 'Browse external native ~/.codex/sessions for this project',
       archivedFilterLabel: 'Filter archived threads',
       archivedFilterAll: 'All',
       archivedFilterPendingWt: 'Pending Worktree',
@@ -1647,6 +1653,11 @@
       emptyThreadsBody:
         '在中央总控会话直接派发并行任务，或点击右上角「+ 新建」手动创建。',
       emptyArchived: '暂无已归档线程。',
+      archivedSubtabsLabel: '已归档分类',
+      archivedSubtabThreads: '已归档线程',
+      archivedSubtabExtCodex: '外部 Codex',
+      archivedSubtabThreadsTip: (n) => `查看当前项目 ${n} 条已归档托管线程`,
+      archivedSubtabExtCodexTip: '按需扫描并查看当前项目关联的外部原生 ~/.codex/sessions 会话',
       archivedFilterLabel: '筛选已归档线程',
       archivedFilterAll: '全部',
       archivedFilterPendingWt: '待清理 Worktree',
@@ -2965,6 +2976,11 @@
       emptyThreadsBody:
         '在中央總控會話直接派發平行任務，或點擊右上角「+ 新增」手動建立。',
       emptyArchived: '尚無已封存執行緒。',
+      archivedSubtabsLabel: '已封存分類',
+      archivedSubtabThreads: '已封存執行緒',
+      archivedSubtabExtCodex: '外部 Codex',
+      archivedSubtabThreadsTip: (n) => `檢視目前專案 ${n} 筆已封存託管執行緒`,
+      archivedSubtabExtCodexTip: '按需掃描並檢視目前專案關聯的外部原生 ~/.codex/sessions 會話',
       archivedFilterLabel: '篩選已封存執行緒',
       archivedFilterAll: '全部',
       archivedFilterPendingWt: '待清理 Worktree',
@@ -4132,6 +4148,7 @@
   let currentTab = 'threads';
   let sortMode = 'priority'; // 'priority' | 'recent'
   let archivedFilterMode = 'all'; // 'all' | 'pending_worktree'
+  let archivedSubtab = 'threads'; // 'threads' | 'external_codex'
   const THREADS_SECTION_COLLAPSED_STORAGE_KEY = 'apt.threadsSectionCollapsed';
   function getSafeLocalStorage() {
     try {
@@ -4862,6 +4879,8 @@
     }
     if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
     if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
+    if (typeof archivedSubtab !== 'undefined') archivedSubtab = 'threads';
+    if (typeof syncArchivedSubtabs === 'function') syncArchivedSubtabs(null, 0);
     lastHasGitRepo = null;
     threadOpenState.clear();
     expandedCustomDecisionIds.clear();
@@ -5339,6 +5358,9 @@
       const activeArchFilter =
         typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all';
       syncArchivedFilterBar(archSnapshot.length, pendingSnapshotCount, activeArchFilter);
+    }
+    if (typeof syncArchivedSubtabs === 'function') {
+      syncArchivedSubtabs(typeof lastSnap !== 'undefined' ? lastSnap : null);
     }
     setLiveStatus(isLiveOk);
     document.getElementById('lbl-new').textContent = t.newBtn;
@@ -9093,6 +9115,24 @@
           ? document.getElementById('archived-tasks-section')
           : null;
     if (!secEl) return;
+    if (typeof archivedSubtab !== 'undefined' && archivedSubtab !== 'threads') {
+      if (!secEl.hidden) {
+        const _boardScrollCtx =
+          typeof beginBoardScrollPreserve === 'function' ? beginBoardScrollPreserve() : null;
+        try {
+          secEl.hidden = true;
+          if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
+        } finally {
+          if (typeof endBoardScrollPreserve === 'function') {
+            endBoardScrollPreserve(_boardScrollCtx);
+          }
+        }
+      } else {
+        secEl.hidden = true;
+      }
+      if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
+      return;
+    }
     if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) {
       if (!secEl.hidden) {
         const _boardScrollCtx =
@@ -12197,20 +12237,27 @@
         if (tab === 'threads') {
           const cardsEl = document.getElementById('threads-cards');
           if (cardsEl) targets.push(cardsEl);
-          if (typeof externalCodexExpanded !== 'undefined' && externalCodexExpanded) {
-            const extSec =
-              (typeof elExternalCodexSection !== 'undefined' && elExternalCodexSection) ||
-              document.getElementById('external-codex-section');
-            if (extSec && !extSec.hidden) targets.push(extSec);
-          }
         } else if (tab === 'archived') {
-          const archEl = document.getElementById('archived-list');
-          if (archEl) targets.push(archEl);
-          if (typeof archivedTasksSectionExpanded !== 'undefined' && archivedTasksSectionExpanded) {
-            const archTasksSec =
-              (typeof elArchivedTasksSection !== 'undefined' && elArchivedTasksSection) ||
-              document.getElementById('archived-tasks-section');
-            if (archTasksSec && !archTasksSec.hidden) targets.push(archTasksSec);
+          const curArchSubtab =
+            typeof archivedSubtab !== 'undefined' && archivedSubtab === 'external_codex'
+              ? 'external_codex'
+              : 'threads';
+          if (curArchSubtab === 'external_codex') {
+            if (typeof externalCodexExpanded !== 'undefined' && externalCodexExpanded) {
+              const extSec =
+                (typeof elExternalCodexSection !== 'undefined' && elExternalCodexSection) ||
+                document.getElementById('external-codex-section');
+              if (extSec && !extSec.hidden) targets.push(extSec);
+            }
+          } else {
+            const archEl = document.getElementById('archived-list');
+            if (archEl) targets.push(archEl);
+            if (typeof archivedTasksSectionExpanded !== 'undefined' && archivedTasksSectionExpanded) {
+              const archTasksSec =
+                (typeof elArchivedTasksSection !== 'undefined' && elArchivedTasksSection) ||
+                document.getElementById('archived-tasks-section');
+              if (archTasksSec && !archTasksSec.hidden) targets.push(archTasksSec);
+            }
           }
         }
       }
@@ -17060,13 +17107,21 @@
         (snap.scopeKind === 'workspace' || Boolean(String(snap.workspacePath || '').trim())) &&
         (snap.hasGitRepo !== false || Boolean(snap.coordinator?.conversationId)),
     );
-    if (!supported || !hasWorkspaceScope) {
-      if (!elSec.hidden || elSec.innerHTML) {
+    const subtabVisible =
+      typeof archivedSubtab === 'undefined' ||
+      ((typeof currentTab === 'undefined' || currentTab === 'archived') &&
+        archivedSubtab === 'external_codex');
+    if (typeof syncArchivedSubtabs === 'function') {
+      syncArchivedSubtabs(snap);
+    }
+    if (!supported || !hasWorkspaceScope || !subtabVisible) {
+      const shouldClearContent = !supported || !hasWorkspaceScope;
+      if (!elSec.hidden || (shouldClearContent && elSec.innerHTML)) {
         const _boardScrollCtx =
           typeof beginBoardScrollPreserve === 'function' ? beginBoardScrollPreserve() : null;
         try {
           elSec.hidden = true;
-          if (elSec.innerHTML) elSec.innerHTML = '';
+          if (shouldClearContent && elSec.innerHTML) elSec.innerHTML = '';
           if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
         } finally {
           if (typeof endBoardScrollPreserve === 'function') {
@@ -17076,9 +17131,11 @@
       } else {
         elSec.hidden = true;
       }
-      lastExternalCodexRenderKey = '';
-      if (typeof lastExternalCodexHeaderKey !== 'undefined') lastExternalCodexHeaderKey = '';
-      if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
+      if (shouldClearContent) {
+        lastExternalCodexRenderKey = '';
+        if (typeof lastExternalCodexHeaderKey !== 'undefined') lastExternalCodexHeaderKey = '';
+        if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
+      }
       return;
     }
 
@@ -17090,6 +17147,7 @@
         ? 'archived'
         : 'active';
 
+    const wasSecHidden = Boolean(elSec.hidden);
     elSec.hidden = false;
     elSec.classList?.toggle?.('is-expanded', Boolean(externalCodexExpanded));
     const t = L();
@@ -17621,7 +17679,10 @@
     }
 
     const renderKey = computeRenderKey(visibleSessions.length);
-    if (renderKey === lastExternalCodexRenderKey) return;
+    if (renderKey === lastExternalCodexRenderKey && elSec.innerHTML) {
+      if (wasSecHidden && typeof markBoardDomMutated === 'function') markBoardDomMutated();
+      return;
+    }
     lastExternalCodexRenderKey = renderKey;
 
     const _boardScrollCtx =
@@ -19385,6 +19446,269 @@
     return true;
   }
 
+  function canShowExternalCodexSubtab(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    if (typeof supportsExternalCodexSessions !== 'function' || !supportsExternalCodexSessions()) {
+      return false;
+    }
+    if (!snap) return true;
+    return Boolean(
+      snap.scopeKey &&
+        (snap.scopeKind === 'workspace' || Boolean(String(snap.workspacePath || '').trim())) &&
+        (snap.hasGitRepo !== false || Boolean(snap.coordinator?.conversationId)),
+    );
+  }
+
+  function syncArchivedSubtabs(
+    snap = typeof lastSnap !== 'undefined' ? lastSnap : null,
+    archivedCountOverride = null,
+  ) {
+    const canShow = canShowExternalCodexSubtab(snap);
+    if (!canShow && typeof archivedSubtab !== 'undefined' && archivedSubtab !== 'threads') {
+      archivedSubtab = 'threads';
+    }
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const subtabsEl = document.getElementById('archived-subtabs');
+    if (!subtabsEl) return;
+    subtabsEl.hidden = !canShow;
+    if (!canShow) return;
+
+    const t = L();
+    if (typeof subtabsEl.setAttribute === 'function') {
+      subtabsEl.setAttribute('aria-label', t.archivedSubtabsLabel || 'Archived sections');
+    }
+    const curSubtab =
+      typeof archivedSubtab !== 'undefined' && archivedSubtab === 'external_codex'
+        ? 'external_codex'
+        : 'threads';
+    const hasOverrideCount =
+      archivedCountOverride !== null &&
+      archivedCountOverride !== undefined &&
+      archivedCountOverride !== '' &&
+      Number.isFinite(Number(archivedCountOverride));
+    let threadsCount = hasOverrideCount ? Math.max(0, Number(archivedCountOverride)) : 0;
+    if (!hasOverrideCount) {
+      if (
+        snap?.archivedCount !== null &&
+        snap?.archivedCount !== undefined &&
+        snap?.archivedCount !== '' &&
+        Number.isFinite(Number(snap.archivedCount))
+      ) {
+        threadsCount = Math.max(0, Number(snap.archivedCount));
+      } else {
+        const inlineArch = (
+          snap?.threads ||
+          (typeof cachedThreads !== 'undefined' ? cachedThreads : []) ||
+          []
+        ).filter((x) => x && x.archived);
+        if (inlineArch.length > 0) {
+          threadsCount = inlineArch.length;
+        } else if (
+          typeof cachedArchivedThreads !== 'undefined' &&
+          (!snap?.scopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === String(snap.scopeKey))
+        ) {
+          threadsCount = cachedArchivedThreads.length;
+        }
+      }
+    }
+
+    const btnThreads = document.getElementById('btn-archived-subtab-threads');
+    const lblThreads = document.getElementById('lbl-archived-subtab-threads');
+    const cntThreads = document.getElementById('cnt-archived-subtab-threads');
+    const btnExt = document.getElementById('btn-archived-subtab-ext');
+    const lblExt = document.getElementById('lbl-archived-subtab-ext');
+    const cntExt = document.getElementById('cnt-archived-subtab-ext');
+
+    if (lblThreads) lblThreads.textContent = t.archivedSubtabThreads || 'Archived Threads';
+    if (cntThreads) cntThreads.textContent = String(threadsCount);
+    if (btnThreads) {
+      const isThreads = curSubtab === 'threads';
+      btnThreads.classList?.toggle?.('active', isThreads);
+      btnThreads.setAttribute?.('aria-selected', isThreads ? 'true' : 'false');
+      if (typeof t.archivedSubtabThreadsTip === 'function') {
+        btnThreads.title = t.archivedSubtabThreadsTip(threadsCount);
+      }
+    }
+
+    const extLoaded = typeof externalCodexLoaded !== 'undefined' && Boolean(externalCodexLoaded);
+    const extArchLoaded =
+      typeof externalCodexArchivedLoaded !== 'undefined' && Boolean(externalCodexArchivedLoaded);
+    const extCountKnown = Boolean(extLoaded || extArchLoaded);
+    const extActiveNum =
+      extLoaded && typeof externalCodexSessions !== 'undefined' && Array.isArray(externalCodexSessions)
+        ? externalCodexSessions.length
+        : typeof externalCodexActiveCount === 'number'
+          ? Math.max(0, externalCodexActiveCount)
+          : 0;
+    if (lblExt) lblExt.textContent = t.archivedSubtabExtCodex || 'External Codex';
+    if (cntExt) {
+      cntExt.hidden = !extCountKnown;
+      if (extCountKnown) cntExt.textContent = String(extActiveNum);
+    }
+    if (btnExt) {
+      const isExt = curSubtab === 'external_codex';
+      btnExt.classList?.toggle?.('active', isExt);
+      btnExt.setAttribute?.('aria-selected', isExt ? 'true' : 'false');
+      if (t.archivedSubtabExtCodexTip) {
+        btnExt.title = t.archivedSubtabExtCodexTip;
+      }
+    }
+  }
+
+  function setArchivedSubtab(nextSubtab, { forceLoad = false } = {}) {
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    let target = nextSubtab === 'external_codex' ? 'external_codex' : 'threads';
+    if (target === 'external_codex' && !canShowExternalCodexSubtab(snap)) {
+      target = 'threads';
+    }
+    const prevSubtab = typeof archivedSubtab !== 'undefined' ? archivedSubtab : 'threads';
+    const changed = prevSubtab !== target;
+    archivedSubtab = target;
+    if (
+      changed &&
+      typeof currentTab !== 'undefined' &&
+      currentTab === 'archived'
+    ) {
+      if (typeof boardScrollTop !== 'undefined') boardScrollTop = 0;
+      if (typeof elBoardBody !== 'undefined' && elBoardBody && typeof elBoardBody.scrollTop === 'number') {
+        elBoardBody.scrollTop = 0;
+      }
+    }
+
+    const archEmptyEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('archived-empty')
+        : null;
+    const archCardEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('archived-card')
+        : null;
+    const archListEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('archived-list')
+        : null;
+    const archTasksEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('archived-tasks-section')
+        : null;
+    const extSecEl =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('external-codex-section')
+        : null;
+
+    syncArchivedSubtabs(snap);
+
+    if (target === 'external_codex') {
+      if (archEmptyEl) archEmptyEl.hidden = true;
+      if (archCardEl) archCardEl.hidden = true;
+      if (archListEl) archListEl.hidden = true;
+      if (archTasksEl) archTasksEl.hidden = true;
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (typeof renderArchivedPane === 'function') renderArchivedPane._renderKey = '';
+      if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+        lastArchivedTasksSecRenderKey = '';
+      }
+      if (typeof externalCodexExpanded !== 'undefined') {
+        externalCodexExpanded = true;
+      }
+      if (changed && typeof lastExternalCodexRenderKey !== 'undefined') {
+        lastExternalCodexRenderKey = '';
+      }
+      const curScope = String(snap?.scopeKey || '');
+      const inArchView =
+        typeof externalCodexView !== 'undefined' && externalCodexView === 'archived';
+      const needLoad = inArchView
+        ? !(typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded)
+        : !(typeof externalCodexLoaded !== 'undefined' && externalCodexLoaded);
+      if (
+        typeof supportsExternalCodexSessions === 'function' &&
+        supportsExternalCodexSessions() &&
+        (forceLoad ||
+          needLoad ||
+          (curScope &&
+            typeof externalCodexScopeKey !== 'undefined' &&
+            curScope !== externalCodexScopeKey)) &&
+        typeof loadExternalCodexSessions === 'function'
+      ) {
+        loadExternalCodexSessions({
+          forceRefresh: false,
+          includeArchived: inArchView,
+        });
+      } else if (typeof renderExternalCodexSection === 'function') {
+        renderExternalCodexSection(snap);
+        if (typeof refreshRelativeTimeElements === 'function' && extSecEl && !extSecEl.hidden) {
+          refreshRelativeTimeElements(extSecEl);
+        }
+      }
+      return changed;
+    }
+
+    if (extSecEl) extSecEl.hidden = true;
+    if (archListEl) archListEl.hidden = false;
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    if (typeof renderArchivedPane === 'function') renderArchivedPane._renderKey = '';
+    if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+      lastArchivedTasksSecRenderKey = '';
+    }
+    if (
+      typeof switchBoardTab === 'function' &&
+      (typeof currentTab === 'undefined' || currentTab === 'archived')
+    ) {
+      switchBoardTab('archived');
+    } else if (snap && typeof renderArchivedPane === 'function') {
+      const inlineArch = (snap.threads || []).filter((x) => x && x.archived);
+      const archList =
+        inlineArch.length > 0
+          ? inlineArch
+          : typeof cachedArchivedThreads !== 'undefined'
+            ? cachedArchivedThreads
+            : [];
+      const archCnt = Number.isFinite(Number(snap.archivedCount))
+        ? Math.max(0, Number(snap.archivedCount))
+        : archList.length;
+      renderArchivedPane(archList, archCnt, snap);
+    }
+    return changed;
+  }
+
+  function bindArchivedSubtabsEvents(root = document) {
+    const subtabsEl = root?.getElementById
+      ? root.getElementById('archived-subtabs')
+      : root?.querySelector?.('#archived-subtabs');
+    if (!subtabsEl || subtabsEl.dataset?.boundArchSubtabs === '1') return;
+    if (subtabsEl.dataset) subtabsEl.dataset.boundArchSubtabs = '1';
+    subtabsEl.addEventListener('click', (e) => {
+      const btn =
+        e.target?.closest?.('button[data-archived-subtab]') ||
+        (e.target?.dataset?.archivedSubtab ? e.target : null);
+      if (!btn) return;
+      e.stopPropagation?.();
+      setArchivedSubtab(btn.dataset.archivedSubtab);
+    });
+    subtabsEl.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') {
+        return;
+      }
+      const buttons = [...(subtabsEl.querySelectorAll?.('button[data-archived-subtab]') || [])];
+      if (buttons.length < 2) return;
+      let nextBtn = null;
+      if (e.key === 'Home') {
+        nextBtn = buttons[0];
+      } else if (e.key === 'End') {
+        nextBtn = buttons[buttons.length - 1];
+      } else {
+        const curIdx = buttons.findIndex(
+          (b) => b === document.activeElement || b.dataset?.archivedSubtab === archivedSubtab,
+        );
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        nextBtn = buttons[(Math.max(0, curIdx) + delta + buttons.length) % buttons.length];
+      }
+      if (!nextBtn) return;
+      e.preventDefault();
+      nextBtn.focus?.();
+      setArchivedSubtab(nextBtn.dataset.archivedSubtab);
+    });
+  }
+
   function renderArchivedPane(archivedList, archivedCount, snap = lastSnap) {
     const t = L();
     const archived = Array.isArray(archivedList)
@@ -19395,6 +19719,32 @@
     const archEl = document.getElementById('archived-list');
     if (!archEl) return;
 
+    const hasExplicitArchivedCount =
+      archivedCount !== null &&
+      archivedCount !== undefined &&
+      archivedCount !== '' &&
+      Number.isFinite(Number(archivedCount));
+    const displayCount = hasExplicitArchivedCount
+      ? Math.max(0, Number(archivedCount))
+      : archived.length;
+    if (typeof syncArchivedSubtabs === 'function') {
+      syncArchivedSubtabs(snap, displayCount);
+    }
+    const isExtSubtab =
+      typeof archivedSubtab !== 'undefined' && archivedSubtab === 'external_codex';
+    if (isExtSubtab) {
+      if (archEmptyEl) archEmptyEl.hidden = true;
+      if (archCardEl) archCardEl.hidden = true;
+      archEl.hidden = true;
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      renderArchivedPane._renderKey = '';
+      if (typeof renderArchivedTasksSection === 'function') {
+        renderArchivedTasksSection(snap);
+      }
+      return;
+    }
+    archEl.hidden = false;
+
     const coordTasksCap =
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
     if (typeof syncArchivedTaskFilterSelect === 'function') {
@@ -19404,14 +19754,6 @@
       renderArchivedTasksSection(snap);
     }
 
-    const hasExplicitArchivedCount =
-      archivedCount !== null &&
-      archivedCount !== undefined &&
-      archivedCount !== '' &&
-      Number.isFinite(Number(archivedCount));
-    const displayCount = hasExplicitArchivedCount
-      ? Math.max(0, Number(archivedCount))
-      : archived.length;
     const isLoadedForScope = Boolean(
       archived.length > 0 ||
         displayCount === 0 ||
@@ -19507,7 +19849,10 @@
       typeof lastArchivedRenderKey !== 'undefined'
         ? lastArchivedRenderKey
         : renderArchivedPane._renderKey || '';
-    if (nextKey === prevArchKey) {
+    const prevHiddenMismatch = Boolean(
+      archCardEl && archEmptyEl && archCardEl.hidden && archEmptyEl.hidden,
+    );
+    if (nextKey === prevArchKey && !prevHiddenMismatch) {
       return;
     }
 
@@ -21134,6 +21479,8 @@
       // 2. Archived Pane: only rebuild DOM when the Archived tab is active (never rebuild on 30s ticks!)
       if (activeBoardTab === 'archived' && typeof renderArchivedPane === 'function') {
         renderArchivedPane(archived, archivedCount, snap);
+      } else if (typeof syncArchivedSubtabs === 'function') {
+        syncArchivedSubtabs(snap, archivedCount);
       }
 
       // 3. Library Active Git Worktree Cards
@@ -31331,6 +31678,8 @@
         if (scopeChanged) {
           if (typeof archivedFilterMode !== 'undefined') archivedFilterMode = 'all';
           if (typeof syncArchivedFilterBar === 'function') syncArchivedFilterBar(0, 0, 'all');
+          if (typeof archivedSubtab !== 'undefined') archivedSubtab = 'threads';
+          if (typeof syncArchivedSubtabs === 'function') syncArchivedSubtabs(data);
           if (typeof resetTasksUiState === 'function') resetTasksUiState();
           if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
             lastArchivedTasksSecRenderKey = '';
@@ -31537,6 +31886,7 @@
         projectLabel: data.projectLabel || '',
         sortMode,
         archivedFilterMode: typeof archivedFilterMode !== 'undefined' ? archivedFilterMode : 'all',
+        archivedSubtab: typeof archivedSubtab !== 'undefined' ? archivedSubtab : 'threads',
         archivedTaskFilter: typeof archivedTaskFilter !== 'undefined' ? archivedTaskFilter : 'all',
         coordTasksCap:
           typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks(),
@@ -31788,56 +32138,71 @@
       loadMemory();
       refreshBoard(true);
     } else if (currentTab === 'archived') {
-      const snapScopeKey = String(lastSnap?.scopeKey || activeScopeKey || '');
-      const snapDigest = String(lastSnap?.archivedDigest || '');
-      const archLoadedFresh =
-        cachedArchivedLoaded &&
-        cachedArchivedScopeKey === snapScopeKey &&
-        cachedArchivedDigest === snapDigest;
-      if (!supportsCompactStatePayload()) {
-        if (lastSnap) {
-          const inlineArch = (lastSnap.threads || []).filter((x) => x && x.archived);
+      if (typeof syncArchivedSubtabs === 'function') {
+        syncArchivedSubtabs(lastSnap);
+      }
+      const inExtSubtab =
+        typeof archivedSubtab !== 'undefined' &&
+        archivedSubtab === 'external_codex' &&
+        typeof setArchivedSubtab === 'function';
+      if (inExtSubtab) {
+        setArchivedSubtab('external_codex');
+      } else {
+        const extSec = document.getElementById('external-codex-section');
+        if (extSec) extSec.hidden = true;
+        const archListEl = document.getElementById('archived-list');
+        if (archListEl) archListEl.hidden = false;
+        const snapScopeKey = String(lastSnap?.scopeKey || activeScopeKey || '');
+        const snapDigest = String(lastSnap?.archivedDigest || '');
+        const archLoadedFresh =
+          cachedArchivedLoaded &&
+          cachedArchivedScopeKey === snapScopeKey &&
+          cachedArchivedDigest === snapDigest;
+        if (!supportsCompactStatePayload()) {
+          if (lastSnap) {
+            const inlineArch = (lastSnap.threads || []).filter((x) => x && x.archived);
+            if (typeof renderArchivedPane === 'function') {
+              renderArchivedPane(inlineArch, inlineArch.length, lastSnap);
+            }
+          } else {
+            refreshBoard(true);
+          }
+        } else if (archLoadedFresh) {
+          const totalArch = Number.isFinite(Number(lastSnap?.archivedCount))
+            ? Number(lastSnap.archivedCount)
+            : cachedArchivedThreads.length;
           if (typeof renderArchivedPane === 'function') {
-            renderArchivedPane(inlineArch, inlineArch.length, lastSnap);
+            renderArchivedPane(cachedArchivedThreads, totalArch, lastSnap);
+          }
+          if (typeof refreshRelativeTimeElements === 'function') {
+            refreshRelativeTimeElements(document.getElementById('archived-list'));
+          }
+        } else if (snapScopeKey) {
+          if (Number(lastSnap?.archivedCount) === 0) {
+            cachedArchivedThreads = [];
+            cachedArchivedScopeKey = snapScopeKey;
+            cachedArchivedDigest = snapDigest;
+            cachedArchivedLoaded = true;
+            renderArchivedPane([], 0, lastSnap);
+          } else {
+            loadArchivedThreads({ scopeKey: snapScopeKey, expectedDigest: snapDigest });
           }
         } else {
           refreshBoard(true);
         }
-      } else if (archLoadedFresh) {
-        const totalArch = Number.isFinite(Number(lastSnap?.archivedCount))
-          ? Number(lastSnap.archivedCount)
-          : cachedArchivedThreads.length;
-        if (typeof renderArchivedPane === 'function') {
-          renderArchivedPane(cachedArchivedThreads, totalArch, lastSnap);
+        if (typeof syncArchivedTaskFilterSelect === 'function') {
+          syncArchivedTaskFilterSelect(lastSnap);
         }
-        if (typeof refreshRelativeTimeElements === 'function') {
-          refreshRelativeTimeElements(document.getElementById('archived-list'));
+        if (typeof renderArchivedTasksSection === 'function') {
+          renderArchivedTasksSection(lastSnap);
         }
-      } else if (snapScopeKey) {
-        if (Number(lastSnap?.archivedCount) === 0) {
-          cachedArchivedThreads = [];
-          cachedArchivedScopeKey = snapScopeKey;
-          cachedArchivedDigest = snapDigest;
-          cachedArchivedLoaded = true;
-          renderArchivedPane([], 0, lastSnap);
-        } else {
-          loadArchivedThreads({ scopeKey: snapScopeKey, expectedDigest: snapDigest });
+        if (
+          typeof shouldAutoRefreshArchivedTasksSection === 'function' &&
+          shouldAutoRefreshArchivedTasksSection(lastSnap) &&
+          typeof loadAllTasksForArchivedScope === 'function'
+        ) {
+          loadAllTasksForArchivedScope({ force: false });
         }
-      } else {
-        refreshBoard(true);
-      }
-      if (typeof syncArchivedTaskFilterSelect === 'function') {
-        syncArchivedTaskFilterSelect(lastSnap);
-      }
-      if (typeof renderArchivedTasksSection === 'function') {
-        renderArchivedTasksSection(lastSnap);
-      }
-      if (
-        typeof shouldAutoRefreshArchivedTasksSection === 'function' &&
-        shouldAutoRefreshArchivedTasksSection(lastSnap) &&
-        typeof loadAllTasksForArchivedScope === 'function'
-      ) {
-        loadAllTasksForArchivedScope({ force: false });
       }
     } else {
       const cardsEl = document.getElementById('threads-cards');
@@ -31891,6 +32256,7 @@
   });
 
   bindArchivedFilterEvents(document);
+  bindArchivedSubtabsEvents(document);
   if (typeof bindCoordinatorTasksEvents === 'function') {
     bindCoordinatorTasksEvents(document);
   }

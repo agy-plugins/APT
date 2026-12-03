@@ -633,6 +633,8 @@ function bootFullAppSandbox({
       `    applyLocale,\n` +
       `    inspectServerInfo,\n` +
       `    supportsExternalCodexArchive,\n` +
+      `    switchBoardTab,\n` +
+      `    setArchivedSubtab,\n` +
       `    renderExternalCodexSection,\n` +
       `    loadExternalCodexSessions,\n` +
       `    openExternalCodexSessionDrawer,\n` +
@@ -641,6 +643,8 @@ function bootFullAppSandbox({
       `    getState: () => ({\n` +
       `      scopeEpoch,\n` +
       `      curLocale,\n` +
+      `      currentTab,\n` +
+      `      archivedSubtab,\n` +
       `      externalCodexExpanded,\n` +
       `      externalCodexView,\n` +
       `      externalCodexLoaded,\n` +
@@ -1152,6 +1156,9 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
     await app.hooks.startPromise;
     const { doc, hooks } = app;
     const extSec = doc.getElementById('external-codex-section');
+    const archSubtabs = doc.getElementById('archived-subtabs');
+    const btnSubThreads = doc.getElementById('btn-archived-subtab-threads');
+    const btnSubExt = doc.getElementById('btn-archived-subtab-ext');
     const modalBackdrop = doc.getElementById('pt-modal-backdrop');
     const modalConfirm = doc.getElementById('pt-modal-confirm');
     const modalWarn = doc.getElementById('pt-modal-warn');
@@ -1160,12 +1167,35 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
     const boardToast = doc.getElementById('toast');
     const threadToast = doc.getElementById('thread-toast');
 
-    // 1. Legacy backend without 'external_codex_archive': shows Read-only badge and zero write buttons
-    assert.equal(extSec.hidden, false);
+    // 1. Main Threads tab stays completely clean; Archived -> Archived Threads stays lazy with ZERO external fetches
+    assert.equal(Boolean(doc.getElementById('threads-pane').querySelector('#external-codex-section')), false);
+    assert.equal(Boolean(doc.getElementById('archived-pane').querySelector('#external-codex-section')), true);
+    assert.equal(extSec.hidden, true);
+    assert.equal(hooks.getState().currentTab, 'threads');
+    assert.equal(hooks.getState().archivedSubtab, 'threads');
     assert.equal(hooks.getState().externalCodexExpanded, false);
-    doc.getElementById('btn-ext-codex-toggle').click();
+
+    doc.getElementById('tab-archived').click();
+    assert.equal(hooks.getState().currentTab, 'archived');
+    assert.equal(hooks.getState().archivedSubtab, 'threads');
+    assert.equal(archSubtabs.hidden, false);
+    assert.equal(extSec.hidden, true);
+    assert.equal(
+      requests.some((r) => r.url.startsWith('/api/external_codex_sessions')),
+      false,
+      'Threads tab and Archived->Threads subtab must trigger ZERO /api/external_codex_sessions scans',
+    );
+
+    // Legacy backend without 'external_codex_archive': switching to External Codex subtab auto-expands, shows Read-only badge and zero write buttons
+    btnSubExt.click();
     await new Promise((r) => setTimeout(r, 15));
 
+    assert.equal(hooks.getState().archivedSubtab, 'external_codex');
+    assert.equal(hooks.getState().externalCodexExpanded, true);
+    assert.equal(extSec.hidden, false);
+    assert.equal(doc.getElementById('archived-card').hidden, true);
+    assert.equal(doc.getElementById('archived-empty').hidden, true);
+    assert.equal(doc.getElementById('archived-tasks-section').hidden, true);
     assert.equal(extSec._listenerAddCount, 1, 'Must bind exactly 1 delegated click listener on #external-codex-section');
     assert.ok(extSec.innerHTML.includes('Read-only'), 'Legacy backend shows Read-only badge');
     assert.equal(Boolean(extSec.querySelector('#btn-ext-codex-batch-archive')), false);
@@ -1205,13 +1235,16 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
       'Must remain zero archived payload until user clicks Archived view tab',
     );
 
-    // Check zh-CN badge & title upgrade cleanly
+    // Check zh-CN badge, title & subtabs upgrade cleanly
     hooks.applyLocale('zh-CN');
     hooks.renderExternalCodexSection();
     assert.equal(extSec.querySelector('.ext-readonly-badge').textContent, '仅本地归档');
+    assert.equal(doc.getElementById('lbl-archived-subtab-threads').textContent, '已归档线程');
+    assert.equal(doc.getElementById('lbl-archived-subtab-ext').textContent, '外部 Codex');
     assert.equal(extSec.querySelector('.ext-codex-hdr'), hdrEl, 'Header element preserved across locale/state updates');
     hooks.applyLocale('en');
     hooks.renderExternalCodexSection();
+    assert.equal(doc.getElementById('lbl-archived-subtab-threads').textContent, 'Archived Threads');
 
     // 3. Single archive via #external-codex-section delegation + #pt-modal + res.action enforcement
     const archBtn1 = extSec.querySelector(`button[data-action="ext-archive"][data-sid="${sid1}"]`);
@@ -1361,9 +1394,15 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
     assert.equal(btnExtArchCur.textContent, 'Restore');
     assert.ok(threadToast.textContent.includes('Archived locally'));
 
-    // Closing drawer resets openExternalCodexStamp
-    hooks.closeThreadDrawer({ refresh: false });
+    // Closing drawer via #btn-back resets openExternalCodexStamp and stays on Archived -> External Codex subtab!
+    doc.getElementById('btn-back').click();
+    await new Promise((r) => setTimeout(r, 15));
     assert.equal(hooks.getState().openExternalCodexStamp, '');
+    assert.equal(hooks.getState().currentTab, 'archived');
+    assert.equal(hooks.getState().archivedSubtab, 'external_codex');
+    assert.equal(extSec.hidden, false);
+    assert.equal(btnSubExt.classList.contains('active'), true);
+    assert.equal(btnSubThreads.classList.contains('active'), false);
 
     // 7. In-flight concurrency lock + scopeEpoch workspace switch discards stale archive/unarchive responses
     let resolveDeferredArch = null;
@@ -1391,13 +1430,16 @@ test('Issue #36 Part 3 Frontend VM: capability badge upgrade, lazy includeArchiv
       'Duplicate confirm clicks must not fire second archive request',
     );
 
-    // Switch workspace mid-flight -> closes modal, increments scopeEpoch, clears mutation lock
+    // Switch workspace mid-flight -> closes modal, increments scopeEpoch, resets archivedSubtab to 'threads', clears mutation lock
     const epochBeforeSwitch = hooks.getState().scopeEpoch;
     app.emitWorkspaceChange(['/repo-b']);
     await new Promise((r) => setTimeout(r, 15));
     assert.ok(hooks.getState().scopeEpoch > epochBeforeSwitch);
     assert.equal(modalBackdrop.hidden, true);
     assert.equal(hooks.getState().externalCodexArchiveMutationInFlight, false);
+    assert.equal(hooks.getState().archivedSubtab, 'threads');
+    assert.equal(extSec.hidden, true);
+    assert.equal(btnSubThreads.classList.contains('active'), true);
 
     // Resolve stale repo-a response -> MUST be ignored cleanly without touching repo-b state or toast
     boardToast.textContent = '';
@@ -1671,8 +1713,9 @@ test('Issue #36 Part 3 edge guards: 45-item archived pagination, session switch 
     const { doc, hooks } = app;
     const extSec = doc.getElementById('external-codex-section');
 
-    // 1. Expand & verify switching between active external sessions resets stamp cleanly
-    doc.getElementById('btn-ext-codex-toggle').click();
+    // 1. Switch to Archived -> External Codex & verify switching between active external sessions resets stamp cleanly
+    doc.getElementById('tab-archived').click();
+    doc.getElementById('btn-archived-subtab-ext').click();
     await new Promise((r) => setTimeout(r, 15));
 
     await hooks.openExternalCodexSessionDrawer(activeTwo[0].sessionId);
@@ -1861,7 +1904,8 @@ test('Issue #36 P1-1 regression: concurrent single ext-unarchive clicks drain ex
     const { doc, hooks } = app;
     const extSec = doc.getElementById('external-codex-section');
 
-    doc.getElementById('btn-ext-codex-toggle').click();
+    doc.getElementById('tab-archived').click();
+    doc.getElementById('btn-archived-subtab-ext').click();
     await new Promise((r) => setTimeout(r, 15));
     extSec.querySelector('#btn-ext-codex-view-archived').click();
     await new Promise((r) => setTimeout(r, 15));
@@ -2167,7 +2211,8 @@ test('tsk-021 Frontend VM E2E: 782-session two-stage capped batch archive & rest
     const modalConfirm = doc.getElementById('pt-modal-confirm');
     const boardToast = doc.getElementById('toast');
 
-    doc.getElementById('btn-ext-codex-toggle').click();
+    doc.getElementById('tab-archived').click();
+    doc.getElementById('btn-archived-subtab-ext').click();
     await new Promise((r) => setTimeout(r, 25));
 
     const batchArchBtnInit = extSec.querySelector('#btn-ext-codex-batch-archive');
@@ -2335,7 +2380,8 @@ test('tsk-021 Frontend VM E2E: 782-session two-stage capped batch archive & rest
     const modalConfirm = doc.getElementById('pt-modal-confirm');
     const boardToast = doc.getElementById('toast');
 
-    doc.getElementById('btn-ext-codex-toggle').click();
+    doc.getElementById('tab-archived').click();
+    doc.getElementById('btn-archived-subtab-ext').click();
     await new Promise((r) => setTimeout(r, 25));
 
     const batchArchBtn500 = extSec.querySelector('#btn-ext-codex-batch-archive');
@@ -2518,7 +2564,8 @@ test('tsk-021 P2 regression: explicit empty archivedIds/unarchivedIds arrays pre
     hooks.closeThreadDrawer({ refresh: false });
 
     // 2. Load active list (2 items) and return explicit archivedIds: [] -> must NOT remove local active items
-    doc.getElementById('btn-ext-codex-toggle').click();
+    doc.getElementById('tab-archived').click();
+    doc.getElementById('btn-archived-subtab-ext').click();
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(hooks.getState().externalCodexLoaded, true);
     assert.equal(hooks.getState().externalCodexSessions.length, 2);
@@ -2554,6 +2601,193 @@ test('tsk-021 P2 regression: explicit empty archivedIds/unarchivedIds arrays pre
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(hooks.getState().externalCodexArchivedSessions.length, 2, 'Explicit empty unarchivedIds: [] must NOT deduct local archived sessions');
     assert.equal(hooks.getState().externalCodexArchivedCount, 2);
+  } finally {
+    app.cleanup();
+  }
+});
+
+test('Archived subtabs (thr-406): capability gating, keyboard nav, mutual exclusion, empty/non-empty restore, 3-locale sync, and no eager scan', async () => {
+  const sid1 = '019f0000-1111-7000-8000-000000000001';
+  let caps = ['compact_state_payload', 'codex_engine', 'coordinator_tasks'];
+  let managedArchived = [];
+  let archivedTasksCount = 1;
+  const requests = [];
+
+  const makeJson = (obj, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify(obj),
+    json: async () => obj,
+  });
+
+  const fetchHandler = async (rawUrl) => {
+    const url = String(rawUrl || '');
+    requests.push(url);
+    const serverInfo = { startedVersion: '2.4.0', diskVersion: '2.4.0', apiRevision: 24, capabilities: [...caps] };
+    if (url.startsWith('/api/state')) {
+      const qs = new URLSearchParams(url.split('?')[1] || '');
+      if (qs.get('archivedOnly') === '1') {
+        return makeJson({
+          ok: true,
+          scopeKey: '/repo-subtab',
+          archivedCount: managedArchived.length,
+          archivedDigest: `${managedArchived.length}:dig`,
+          archivedThreads: managedArchived,
+          serverInfo,
+        });
+      }
+      return makeJson({
+        ok: true,
+        scopeKey: '/repo-subtab',
+        scopeKind: 'workspace',
+        workspacePath: '/repo-subtab',
+        hasGitRepo: true,
+        locale: 'en',
+        coordinator: { conversationId: 'coord-subtab', title: 'Coordinator', runState: 'RUN_STATE_IDLE' },
+        threads: [],
+        archivedCount: managedArchived.length,
+        archivedDigest: `${managedArchived.length}:dig`,
+        tasks: [],
+        archivedTasksCount,
+        tasksDigest: 'tasks:1',
+        decisions: [],
+        serverInfo,
+      });
+    }
+    if (url.startsWith('/api/tasks')) {
+      return makeJson({
+        ok: true,
+        scopeKey: '/repo-subtab',
+        tasks: [
+          {
+            taskKey: 'tsk-arch-1',
+            localId: 'tsk-001',
+            title: 'Archived Task 1',
+            status: 'archived',
+            counts: { active: 0, archived: 0, total: 0 },
+            archivedAt: '2026-12-01T00:00:00Z',
+          },
+        ],
+        serverInfo,
+      });
+    }
+    if (url.startsWith('/api/external_codex_sessions')) {
+      return makeJson({
+        ok: true,
+        scoped: true,
+        hasGitRepo: true,
+        scopeKey: '/repo-subtab',
+        sessions: [
+          {
+            sessionId: sid1,
+            title: 'External Task One',
+            cwd: '/repo-subtab',
+            branch: 'dev',
+            matchedVia: 'repo',
+            updatedAt: '2026-12-03T01:00:00Z',
+          },
+        ],
+        activeCount: 1,
+        archivedCount: 0,
+        totalCount: 1,
+        locale: 'en',
+        serverInfo,
+      });
+    }
+    return makeJson({ ok: true, serverInfo });
+  };
+
+  const app = bootFullAppSandbox({
+    fetchHandler,
+    workspaceUris: ['/repo-subtab'],
+    conversationId: 'coord-subtab',
+  });
+  try {
+    await app.hooks.startPromise;
+    const { doc, hooks } = app;
+    const subtabsEl = doc.getElementById('archived-subtabs');
+    const btnThreads = doc.getElementById('btn-archived-subtab-threads');
+    const btnExt = doc.getElementById('btn-archived-subtab-ext');
+    const cntThreads = doc.getElementById('cnt-archived-subtab-threads');
+    const cntExt = doc.getElementById('cnt-archived-subtab-ext');
+    const archEmpty = doc.getElementById('archived-empty');
+    const archCard = doc.getElementById('archived-card');
+    const archTasksSec = doc.getElementById('archived-tasks-section');
+    const extSec = doc.getElementById('external-codex-section');
+
+    // 1. Legacy backend without external_codex_sessions: #archived-subtabs stays hidden
+    doc.getElementById('tab-archived').click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(subtabsEl.hidden, true, '#archived-subtabs must remain hidden when capability is absent');
+    assert.equal(extSec.hidden, true);
+    assert.equal(archEmpty.hidden, false);
+    assert.equal(archTasksSec.hidden, false);
+    hooks.setArchivedSubtab('external_codex');
+    assert.equal(hooks.getState().archivedSubtab, 'threads', 'Cannot enter external_codex subtab without capability');
+
+    // 2. Enable external_codex_sessions: #archived-subtabs reveals cleanly, count=0, cntExt hidden before scan
+    caps = ['compact_state_payload', 'codex_engine', 'coordinator_tasks', 'external_codex_sessions', 'external_codex_archive'];
+    await hooks.refreshBoard(true);
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(subtabsEl.hidden, false);
+    assert.equal(subtabsEl.getAttribute('role'), 'tablist');
+    assert.equal(btnThreads.getAttribute('role'), 'tab');
+    assert.equal(btnExt.getAttribute('role'), 'tab');
+    assert.equal(btnThreads.getAttribute('aria-selected'), 'true');
+    assert.equal(btnExt.getAttribute('aria-selected'), 'false');
+    assert.equal(cntThreads.textContent, '0');
+    assert.equal(cntExt.hidden, true, 'External Codex badge stays hidden before first scan');
+    assert.equal(requests.some((u) => u.startsWith('/api/external_codex_sessions')), false);
+
+    // 3. Keyboard ArrowRight switches to external_codex -> hides empty/tasks, shows extSec, loads once
+    btnThreads.focus();
+    subtabsEl.dispatchEvent({ type: 'keydown', key: 'ArrowRight', target: btnThreads });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(hooks.getState().archivedSubtab, 'external_codex');
+    assert.equal(btnExt.getAttribute('aria-selected'), 'true');
+    assert.equal(btnThreads.getAttribute('aria-selected'), 'false');
+    assert.equal(archEmpty.hidden, true);
+    assert.equal(archCard.hidden, true);
+    assert.equal(archTasksSec.hidden, true);
+    assert.equal(extSec.hidden, false);
+    assert.equal(cntExt.hidden, false);
+    assert.equal(cntExt.textContent, '1');
+
+    // 4. Add 2 managed archived threads while on external_codex -> background poll updates count badge WITHOUT leaking #archived-card/#archived-tasks-section!
+    managedArchived = [
+      { threadId: 'thr-m-1', localId: 'thr-001', title: 'Arch 1', archived: true, bucket: 'archived' },
+      { threadId: 'thr-m-2', localId: 'thr-002', title: 'Arch 2', archived: true, bucket: 'archived' },
+    ];
+    await hooks.refreshBoard(true);
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(cntThreads.textContent, '2');
+    assert.equal(archCard.hidden, true, '#archived-card must stay hidden while viewing External Codex');
+    assert.equal(archTasksSec.hidden, true, '#archived-tasks-section must stay hidden while viewing External Codex');
+    assert.equal(extSec.hidden, false);
+
+    // 5. Keyboard ArrowLeft switches back to threads -> hides extSec, restores #archived-card and #archived-tasks-section
+    btnExt.focus();
+    subtabsEl.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', target: btnExt });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(hooks.getState().archivedSubtab, 'threads');
+    assert.equal(extSec.hidden, true);
+    assert.equal(archEmpty.hidden, true);
+    assert.equal(archCard.hidden, false);
+    assert.equal(archTasksSec.hidden, false);
+
+    // 6. Live 3-locale applyLocale updates subtabs labels, tooltips, and aria-label
+    for (const [loc, expThreads, expExt, expAria] of [
+      ['zh-CN', '已归档线程', '外部 Codex', '已归档分类'],
+      ['zh-TW', '已封存執行緒', '外部 Codex', '已封存分類'],
+      ['en', 'Archived Threads', 'External Codex', 'Archived sections'],
+    ]) {
+      hooks.applyLocale(loc);
+      assert.equal(doc.getElementById('lbl-archived-subtab-threads').textContent, expThreads);
+      assert.equal(doc.getElementById('lbl-archived-subtab-ext').textContent, expExt);
+      assert.equal(subtabsEl.getAttribute('aria-label'), expAria);
+      assert.ok(btnThreads.title.includes('2'));
+    }
   } finally {
     app.cleanup();
   }
