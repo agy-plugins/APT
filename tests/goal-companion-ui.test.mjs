@@ -1032,8 +1032,16 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infini
   assert.match(css, /:root\.pt-all-idle\s+\.live-dot::after\s*\{\s*animation:\s*none;\s*opacity:\s*0;\s*\}/);
   assert.match(
     css,
-    /:root\.pt-all-idle\s+\.gc-orb-ring,\s*:root\.pt-all-idle\s+\.gc-px-eyes,\s*:root\.pt-all-idle\s+\.gc-geo-core,\s*:root\.pt-all-idle\s+\.gc-seg\.is-active\s*\{\s*animation:\s*none;\s*\}/,
+    /:root\.pt-all-idle\s+\.gc-seg\.is-active\s*\{\s*animation:\s*none;\s*\}/,
   );
+  for (const avatarSel of ['.gc-orb-ring', '.gc-px-eyes', '.gc-geo-core']) {
+    const escaped = avatarSel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.equal(
+      new RegExp(`:root\\.pt-all-idle[^\\{]*${escaped}`).test(cssNoComments),
+      false,
+      `:root.pt-all-idle must NOT freeze ${avatarSel} so ready/waiting/idle breathing stays alive while focused`,
+    );
+  }
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.goal-companion\s+\.gc-orb-ring[\s\S]*?\.goal-companion\s+\.gc-px-eyes[\s\S]*?\.goal-companion\s+\.gc-geo-core[\s\S]*?\.goal-companion\s+\.gc-seg\.is-active/);
   assert.match(css, /@media \(max-width:\s*360px\)[\s\S]*?\.goal-companion/);
   assert.match(css, /@media \(max-width:\s*320px\)[\s\S]*?\.gc-seg-track/);
@@ -2009,7 +2017,7 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     await hooks.refreshBoard(false);
     assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
 
-    // 7. Coordinator finishes -> reverts cleanly to idle and pt-all-idle
+    // 7. Coordinator finishes -> reverts cleanly to idle and pt-all-idle (focused window keeps pt-anim-paused false until blur)
     curSnap = {
       ...curSnap,
       decisions: [],
@@ -2020,7 +2028,14 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     assert.equal(gcEl.getAttribute('data-mood'), 'idle');
     assert.equal(hooks.isBoardLiveActive(curSnap), false);
     assert.equal(docEl.classList.contains('pt-all-idle'), true);
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false);
     assert.equal(hooks.getEffectiveBoardPollMs(curSnap), 6000);
+
+    // Window blur pauses all 19 animations via pt-anim-paused; focus restores gentle idle/ready motion
+    env.windowObj.dispatchEvent({ type: 'blur' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), true);
+    env.windowObj.dispatchEvent({ type: 'focus' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false);
   } finally {
     env.cleanup();
   }

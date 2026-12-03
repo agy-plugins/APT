@@ -12584,9 +12584,6 @@ button.row-act.act-warn:hover:not(:disabled) {
   opacity: 0;
 }
 
-:root.pt-all-idle .gc-orb-ring,
-:root.pt-all-idle .gc-px-eyes,
-:root.pt-all-idle .gc-geo-core,
 :root.pt-all-idle .gc-seg.is-active {
   animation: none;
 }
