@@ -3655,15 +3655,15 @@ select option {
 .brief-ctx summary:hover {
   color: var(--pt-fg);
 }
-.brief-ctx summary svg.ico,
-.brief-ctx summary .trace-chev {
+.brief-ctx > summary > svg.ico,
+.brief-ctx > summary > .trace-chev {
   transition: transform 0.16s var(--pt-ease), color 0.14s ease;
 }
-.brief-ctx summary:hover .trace-chev {
+.brief-ctx > summary:hover > .trace-chev {
   color: var(--pt-fg);
 }
-.brief-ctx[open] summary svg.ico,
-.brief-ctx[open] summary .trace-chev {
+.brief-ctx[open] > summary > svg.ico,
+.brief-ctx[open] > summary > .trace-chev {
   transform: rotate(90deg);
 }
 .brief-ctx pre {

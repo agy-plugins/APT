@@ -653,7 +653,15 @@ test('Static hygiene & collapsible design system invariants: zero Unicode triang
     assert.match(blk, /width:\s*fit-content;/);
     assert.match(blk, /max-width:\s*100%;/);
   }
-  assert.match(css, /\.brief-ctx summary svg\.ico,\s*\n\.brief-ctx summary \.trace-chev\s*\{[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/);
+  assert.match(css, /\.brief-ctx\s*>\s*summary\s*>\s*svg\.ico,\s*\n\.brief-ctx\s*>\s*summary\s*>\s*\.trace-chev\s*\{[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/);
+  assert.match(css, /\.brief-ctx\[open\]\s*>\s*summary\s*>\s*svg\.ico,\s*\n\.brief-ctx\[open\]\s*>\s*summary\s*>\s*\.trace-chev\s*\{\s*transform:\s*rotate\(90deg\);/);
+  // Guard against double rotation (parent .trace-chev 90deg + child svg.ico 90deg = 180deg) via descendant selectors
+  for (const forbiddenBrief of [
+    /\.brief-ctx(?:\[open\])?\s+summary\b[^{]*(?:svg\.ico|\.trace-chev)/,
+    /\.brief-ctx(?:\[open\])?[^{]*\bsummary\b(?::hover)?\s+(?:svg\.ico|\.trace-chev)/,
+  ]) {
+    assert.doesNotMatch(css, forbiddenBrief, `Descendant .brief-ctx selector risks 180deg double rotation: ${forbiddenBrief}`);
+  }
 
   // 6. All collapsible chevrons follow 0deg -> 90deg clockwise rotation with zero -90deg / 180deg / -45deg overrides
   for (const forbidden of [
