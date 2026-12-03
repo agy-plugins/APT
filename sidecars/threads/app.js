@@ -4891,7 +4891,81 @@
     if (!root) return normalized;
     if (root.dataset) root.dataset.motion = normalized;
     else if (typeof root.setAttribute === 'function') root.setAttribute('data-motion', normalized);
+    if (normalized === 'off' && typeof clearCollapsibleReveal === 'function') {
+      for (const el of [...(document.querySelectorAll?.('.pt-reveal-in') || [])]) {
+        clearCollapsibleReveal(el);
+      }
+    }
     return normalized;
+  }
+  const COLLAPSIBLE_REVEAL_CLASS = 'pt-reveal-in';
+  const COLLAPSIBLE_REVEAL_BASE_MS = 160;
+  const COLLAPSIBLE_REVEAL_SOFT_MS = 240;
+  const collapsibleRevealStates = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function resolveActiveMotionMode() {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const domMode = String(
+      root?.dataset?.motion ||
+        (typeof root?.getAttribute === 'function' ? root.getAttribute('data-motion') : '') ||
+        '',
+    ).trim();
+    if (GOAL_COMPANION_MOTION_PREFS.includes(domMode)) return domMode;
+    if (typeof motionPreference !== 'undefined' && GOAL_COMPANION_MOTION_PREFS.includes(motionPreference)) {
+      return motionPreference;
+    }
+    return 'normal';
+  }
+  function isCollapsibleRevealDisabled() {
+    if (resolveActiveMotionMode() === 'off') return true;
+    try {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
+      }
+    } catch {
+      // Ignore matchMedia errors
+    }
+    return false;
+  }
+  function getCollapsibleRevealDurationMs() {
+    return resolveActiveMotionMode() === 'soft'
+      ? COLLAPSIBLE_REVEAL_SOFT_MS
+      : COLLAPSIBLE_REVEAL_BASE_MS;
+  }
+  function clearCollapsibleReveal(targetEl) {
+    if (!targetEl) return;
+    const prev = collapsibleRevealStates?.get(targetEl);
+    if (prev) {
+      if (prev.timer) clearTimeout(prev.timer);
+      if (prev.handler && typeof targetEl.removeEventListener === 'function') {
+        targetEl.removeEventListener('animationend', prev.handler);
+      }
+      collapsibleRevealStates.delete(targetEl);
+    }
+    targetEl.classList?.remove?.(COLLAPSIBLE_REVEAL_CLASS);
+  }
+  function triggerCollapsibleReveal(targetEl) {
+    if (!targetEl || !targetEl.classList) return false;
+    clearCollapsibleReveal(targetEl);
+    if (isCollapsibleRevealDisabled()) return false;
+    void targetEl.offsetWidth;
+    targetEl.classList.add(COLLAPSIBLE_REVEAL_CLASS);
+    const cleanup = () => {
+      clearCollapsibleReveal(targetEl);
+    };
+    const onAnimEnd = (ev) => {
+      if (ev && ev.target && ev.target !== targetEl) return;
+      const name = String(ev?.animationName || '');
+      if (name && name !== 'ptRevealIn' && name !== 'ptRevealInSoft') return;
+      cleanup();
+    };
+    if (typeof targetEl.addEventListener === 'function') {
+      targetEl.addEventListener('animationend', onAnimEnd);
+    }
+    const timer = setTimeout(cleanup, getCollapsibleRevealDurationMs() + 90);
+    if (collapsibleRevealStates) {
+      collapsibleRevealStates.set(targetEl, { timer, handler: onAnimEnd });
+    }
+    return true;
   }
   let goalCompanionSkin = readGoalCompanionSkinPref();
   let motionPreference = readMotionPreference();
@@ -11920,8 +11994,16 @@
           e.stopPropagation?.();
           archivedTasksSectionExpanded = !archivedTasksSectionExpanded;
           renderArchivedTasksSection(lastSnap);
+          const archSecBody =
+            (root?.getElementById ? root.getElementById('coord-tasks-arch-sec-body') : null) ||
+            root?.querySelector?.('#coord-tasks-arch-sec-body');
           if (archivedTasksSectionExpanded) {
+            if (typeof triggerCollapsibleReveal === 'function' && archSecBody) {
+              triggerCollapsibleReveal(archSecBody);
+            }
             loadAllTasksForArchivedScope({ force: false });
+          } else if (typeof clearCollapsibleReveal === 'function' && archSecBody) {
+            clearCollapsibleReveal(archSecBody);
           }
           return;
         }
@@ -11960,6 +12042,15 @@
           } else {
             expandedArchivedTaskThreadIds.add(tkKey);
             renderArchivedTasksSection(lastSnap);
+            if (typeof triggerCollapsibleReveal === 'function') {
+              const archTaskItem = [...(archTasksSec?.querySelectorAll?.('.pt-ctask-arch-task-item') || [])].find(
+                (el) =>
+                  el.dataset?.taskKey === tkKey ||
+                  el.querySelector?.('[data-action="coord-arch-task-threads"]')?.dataset?.taskKey === tkKey,
+              );
+              const archListEl = archTaskItem?.querySelector?.('.pt-ctask-arch-list');
+              if (archListEl) triggerCollapsibleReveal(archListEl);
+            }
             loadCoordTaskDetail(tkKey, { force: false });
           }
         }
@@ -18907,6 +18998,14 @@
           elDecisionsPanel.classList.toggle('collapsed', decisionsPanelCollapsed);
           toggleBtn.setAttribute('aria-expanded', decisionsPanelCollapsed ? 'false' : 'true');
           lastDecisionsRenderKey = '';
+          const listEl = elDecisionsPanel.querySelector?.('.decisions-list');
+          if (!decisionsPanelCollapsed) {
+            if (typeof triggerCollapsibleReveal === 'function' && listEl) {
+              triggerCollapsibleReveal(listEl);
+            }
+          } else if (typeof clearCollapsibleReveal === 'function' && listEl) {
+            clearCollapsibleReveal(listEl);
+          }
         });
       }
 
@@ -20421,10 +20520,20 @@
                 forceRefresh: false,
                 includeArchived: inArchView,
               });
+              if (typeof triggerCollapsibleReveal === 'function') {
+                triggerCollapsibleReveal(elSec.querySelector?.('.ext-codex-body'));
+              }
               return;
             }
           }
           renderExternalCodexSection(lastSnap);
+          if (externalCodexExpanded) {
+            if (typeof triggerCollapsibleReveal === 'function') {
+              triggerCollapsibleReveal(elSec.querySelector?.('.ext-codex-body'));
+            }
+          } else if (typeof clearCollapsibleReveal === 'function') {
+            clearCollapsibleReveal(elSec.querySelector?.('.ext-codex-body'));
+          }
           return;
         }
 
@@ -21597,6 +21706,18 @@
               refreshLiveThreadDurations();
             }
           }
+          const liveListEl =
+            container.querySelector?.('#o2-threads-list') ||
+            container.querySelector?.('.o2-threads-list') ||
+            (typeof document !== 'undefined' ? document.getElementById('o2-threads-list') : null) ||
+            listEl;
+          if (!nextCollapsed) {
+            if (typeof triggerCollapsibleReveal === 'function' && liveListEl) {
+              triggerCollapsibleReveal(liveListEl);
+            }
+          } else if (typeof clearCollapsibleReveal === 'function' && liveListEl) {
+            clearCollapsibleReveal(liveListEl);
+          }
           if (typeof syncLiveDurationTimer === 'function') {
             syncLiveDurationTimer();
           }
@@ -21618,6 +21739,14 @@
           const card = container.querySelector?.('#tasks-progress-card');
           card?.classList?.toggle?.('collapsed', tasksCardCollapsed);
           actionEl.setAttribute?.('aria-expanded', tasksCardCollapsed ? 'false' : 'true');
+          const tasksBodyEl = card?.querySelector?.('.tasks-body');
+          if (!tasksCardCollapsed) {
+            if (typeof triggerCollapsibleReveal === 'function' && tasksBodyEl) {
+              triggerCollapsibleReveal(tasksBodyEl);
+            }
+          } else if (typeof clearCollapsibleReveal === 'function' && tasksBodyEl) {
+            clearCollapsibleReveal(tasksBodyEl);
+          }
           return;
         }
         if (action === 'coord-tasks-view') {
@@ -21642,6 +21771,13 @@
           actionEl.setAttribute?.('aria-expanded', isCollapsed ? 'false' : 'true');
           const listEl = groupEl?.querySelector?.('.pt-ctask-ungrouped-list');
           if (listEl) listEl.hidden = isCollapsed;
+          if (!isCollapsed) {
+            if (typeof triggerCollapsibleReveal === 'function' && listEl) {
+              triggerCollapsibleReveal(listEl);
+            }
+          } else if (typeof clearCollapsibleReveal === 'function' && listEl) {
+            clearCollapsibleReveal(listEl);
+          }
           if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
           if (!isCollapsed && typeof refreshRelativeTimeElements === 'function') {
             refreshRelativeTimeElements(groupEl || container);
@@ -21673,6 +21809,13 @@
           actionEl.setAttribute?.('aria-expanded', nextCollapsed ? 'false' : 'true');
           const bodyEl = cardEl?.querySelector?.('.pt-ctask-body');
           if (bodyEl) bodyEl.hidden = nextCollapsed;
+          if (!nextCollapsed) {
+            if (typeof triggerCollapsibleReveal === 'function' && bodyEl) {
+              triggerCollapsibleReveal(bodyEl);
+            }
+          } else if (typeof clearCollapsibleReveal === 'function' && bodyEl) {
+            clearCollapsibleReveal(bodyEl);
+          }
           if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
           if (!nextCollapsed && typeof refreshRelativeTimeElements === 'function') {
             refreshRelativeTimeElements(cardEl || container);
@@ -21774,8 +21917,23 @@
           if (lastSnap && typeof renderBoard === 'function') {
             renderBoard(lastSnap);
           }
-          if (nextExpanded && typeof loadCoordTaskDetail === 'function') {
-            loadCoordTaskDetail(tkKey, { force: false });
+          const taskCard = [...(container.querySelectorAll?.('.pt-ctask-card') || [])].find(
+            (card) =>
+              card.dataset?.taskKey === tkKey ||
+              card.querySelector?.('.pt-ctask-arch-toggle')?.dataset?.taskKey === tkKey,
+          );
+          const subList =
+            taskCard?.querySelector?.('.pt-ctask-arch-sub .pt-ctask-arch-list') ||
+            taskCard?.querySelector?.('.pt-ctask-arch-list');
+          if (nextExpanded) {
+            if (typeof triggerCollapsibleReveal === 'function' && subList) {
+              triggerCollapsibleReveal(subList);
+            }
+            if (typeof loadCoordTaskDetail === 'function') {
+              loadCoordTaskDetail(tkKey, { force: false });
+            }
+          } else if (typeof clearCollapsibleReveal === 'function' && subList) {
+            clearCollapsibleReveal(subList);
           }
           return;
         }
@@ -21976,6 +22134,21 @@
           threadOpenState.set(tid, nextOpen);
           card.classList.toggle('open', nextOpen);
           actionEl.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+          const foldTargets = [...(card.children || [])].filter((ch) =>
+            Boolean(
+              ch?.classList?.contains?.('o2-tasks') ||
+                ch?.classList?.contains?.('o2-th-usage') ||
+                ch?.classList?.contains?.('o2-th-actions') ||
+                ch?.classList?.contains?.('o2-th-body'),
+            ),
+          );
+          for (const foldEl of foldTargets) {
+            if (nextOpen) {
+              if (typeof triggerCollapsibleReveal === 'function') triggerCollapsibleReveal(foldEl);
+            } else if (typeof clearCollapsibleReveal === 'function') {
+              clearCollapsibleReveal(foldEl);
+            }
+          }
           if (typeof syncThreadsBulkFoldButton === 'function') {
             syncThreadsBulkFoldButton(container, typeof lastSnap !== 'undefined' ? lastSnap : null);
           }
@@ -25069,6 +25242,16 @@
   }
 
   function bindArchivedFilterEvents(root = document) {
+    const resolveArchRevealTarget = () => {
+      const archCard =
+        (root?.getElementById ? root.getElementById('archived-card') : null) ||
+        root?.querySelector?.('#archived-card');
+      const archList =
+        (root?.getElementById ? root.getElementById('archived-list') : null) ||
+        root?.querySelector?.('#archived-list');
+      if (archCard) return archList;
+      return root?.querySelector?.('#archived-list .running-list') || archList;
+    };
     const toggleBtn = root?.getElementById
       ? root.getElementById('btn-archived-threads-toggle')
       : root?.querySelector?.('#btn-archived-threads-toggle');
@@ -25080,6 +25263,14 @@
           typeof archivedThreadsCollapsed !== 'undefined' && Boolean(archivedThreadsCollapsed);
         if (typeof setArchivedThreadsCollapsed === 'function') {
           setArchivedThreadsCollapsed(!cur);
+        }
+        const archTarget = resolveArchRevealTarget();
+        if (cur) {
+          if (typeof triggerCollapsibleReveal === 'function' && archTarget) {
+            triggerCollapsibleReveal(archTarget);
+          }
+        } else if (typeof clearCollapsibleReveal === 'function' && archTarget) {
+          clearCollapsibleReveal(archTarget);
         }
       });
     }
@@ -25094,14 +25285,16 @@
         (e.target?.dataset?.archFilter ? e.target : null);
       if (!btn) return;
       e.stopPropagation?.();
-      if (
-        typeof archivedThreadsCollapsed !== 'undefined' &&
-        archivedThreadsCollapsed &&
-        typeof setArchivedThreadsCollapsed === 'function'
-      ) {
+      const wasCollapsed =
+        typeof archivedThreadsCollapsed !== 'undefined' && Boolean(archivedThreadsCollapsed);
+      if (wasCollapsed && typeof setArchivedThreadsCollapsed === 'function') {
         setArchivedThreadsCollapsed(false);
       }
       setArchivedFilterMode(btn.dataset.archFilter);
+      if (wasCollapsed && typeof triggerCollapsibleReveal === 'function') {
+        const archTarget = resolveArchRevealTarget();
+        if (archTarget) triggerCollapsibleReveal(archTarget);
+      }
     });
     filterBar.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -25115,14 +25308,16 @@
       if (!nextBtn) return;
       e.preventDefault();
       nextBtn.focus?.();
-      if (
-        typeof archivedThreadsCollapsed !== 'undefined' &&
-        archivedThreadsCollapsed &&
-        typeof setArchivedThreadsCollapsed === 'function'
-      ) {
+      const wasCollapsed =
+        typeof archivedThreadsCollapsed !== 'undefined' && Boolean(archivedThreadsCollapsed);
+      if (wasCollapsed && typeof setArchivedThreadsCollapsed === 'function') {
         setArchivedThreadsCollapsed(false);
       }
       setArchivedFilterMode(nextBtn.dataset.archFilter);
+      if (wasCollapsed && typeof triggerCollapsibleReveal === 'function') {
+        const archTarget = resolveArchRevealTarget();
+        if (archTarget) triggerCollapsibleReveal(archTarget);
+      }
     });
   }
 
@@ -30745,8 +30940,19 @@
       det.addEventListener('toggle', () => {
         const id = det.dataset.detId;
         if (!id) return;
+        const wasOpen = openSubDetailIds.has(id);
         if (det.open) openSubDetailIds.add(id);
         else openSubDetailIds.delete(id);
+        const bodyEls = [...(det.children || [])].filter(
+          (ch) => String(ch?.tagName || '').toUpperCase() !== 'SUMMARY',
+        );
+        for (const bodyEl of bodyEls) {
+          if (det.open && !wasOpen) {
+            if (typeof triggerCollapsibleReveal === 'function') triggerCollapsibleReveal(bodyEl);
+          } else if (!det.open) {
+            if (typeof clearCollapsibleReveal === 'function') clearCollapsibleReveal(bodyEl);
+          }
+        }
       });
     });
   }
@@ -31145,6 +31351,13 @@
       briefExpanded = !briefExpanded;
       const bodyEl = document.getElementById('brief-body');
       if (bodyEl) bodyEl.classList.toggle('clamped', !briefExpanded);
+      if (briefExpanded) {
+        if (typeof triggerCollapsibleReveal === 'function' && bodyEl) {
+          triggerCollapsibleReveal(bodyEl);
+        }
+      } else if (typeof clearCollapsibleReveal === 'function' && bodyEl) {
+        clearCollapsibleReveal(bodyEl);
+      }
       if (btn) {
         btn.classList?.toggle?.('is-expanded', briefExpanded);
         btn.setAttribute?.('aria-expanded', briefExpanded ? 'true' : 'false');
@@ -31167,6 +31380,9 @@
       if (expandedUserMsgIds.has(uid)) {
         expandedUserMsgIds.delete(uid);
         if (box) box.classList.add('clamped');
+        if (typeof clearCollapsibleReveal === 'function' && box) {
+          clearCollapsibleReveal(box);
+        }
         btn.classList?.remove?.('is-expanded');
         btn.setAttribute?.('aria-expanded', 'false');
         const nextText = L().userExpand(btn.dataset.lines);
@@ -31175,6 +31391,9 @@
       } else {
         addExpandedUserMsgId(uid);
         if (box) box.classList.remove('clamped');
+        if (typeof triggerCollapsibleReveal === 'function' && box) {
+          triggerCollapsibleReveal(box);
+        }
         btn.classList?.add?.('is-expanded');
         btn.setAttribute?.('aria-expanded', 'true');
         const nextText = L().userCollapse;
@@ -31188,15 +31407,22 @@
       if (!qKey) return;
       const expandedNow =
         typeof expandedUserQuoteKeys !== 'undefined' && expandedUserQuoteKeys.has(qKey);
+      const quoteTarget = btn.querySelector?.('.msg-user-quote-text') || btn;
       if (expandedNow) {
         if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.delete(qKey);
         btn.classList?.remove?.('is-expanded');
         btn.setAttribute?.('aria-expanded', 'false');
+        if (typeof clearCollapsibleReveal === 'function' && quoteTarget) {
+          clearCollapsibleReveal(quoteTarget);
+        }
       } else {
         if (typeof addExpandedUserQuoteKey === 'function') addExpandedUserQuoteKey(qKey);
         else if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.add(qKey);
         btn.classList?.add?.('is-expanded');
         btn.setAttribute?.('aria-expanded', 'true');
+        if (typeof triggerCollapsibleReveal === 'function' && quoteTarget) {
+          triggerCollapsibleReveal(quoteTarget);
+        }
       }
     };
 
@@ -31245,22 +31471,41 @@
             if (det.classList?.contains?.('trace-box')) {
               const id = det.dataset?.traceId;
               if (!id) return;
-              if (det.dataset?.liveTail === '1') {
+              const isLive = det.dataset?.liveTail === '1';
+              const wasOpen = isLive ? !closedLiveTraceIds.has(id) : openTraceIds.has(id);
+              if (isLive) {
                 if (det.open) closedLiveTraceIds.delete(id);
                 else closedLiveTraceIds.add(id);
               } else {
                 if (det.open) openTraceIds.add(id);
                 else openTraceIds.delete(id);
               }
+              const traceBodyEl = det.querySelector?.('.trace-body') || det;
               if (det.open) {
                 hydrateTraceBox(det);
+                if (!wasOpen && typeof triggerCollapsibleReveal === 'function') {
+                  triggerCollapsibleReveal(traceBodyEl);
+                }
+              } else if (typeof clearCollapsibleReveal === 'function') {
+                clearCollapsibleReveal(traceBodyEl);
               }
               return;
             }
             const detId = det.dataset?.detId;
             if (detId) {
+              const wasOpen = openSubDetailIds.has(detId);
               if (det.open) openSubDetailIds.add(detId);
               else openSubDetailIds.delete(detId);
+              const bodyEls = [...(det.children || [])].filter(
+                (ch) => String(ch?.tagName || '').toUpperCase() !== 'SUMMARY',
+              );
+              for (const bodyEl of bodyEls) {
+                if (det.open && !wasOpen) {
+                  if (typeof triggerCollapsibleReveal === 'function') triggerCollapsibleReveal(bodyEl);
+                } else if (!det.open) {
+                  if (typeof clearCollapsibleReveal === 'function') clearCollapsibleReveal(bodyEl);
+                }
+              }
             }
           },
           true,
@@ -31393,15 +31638,23 @@
         det.addEventListener('toggle', () => {
           const id = det.dataset.traceId;
           if (!id) return;
-          if (det.dataset.liveTail === '1') {
+          const isLive = det.dataset.liveTail === '1';
+          const wasOpen = isLive ? !closedLiveTraceIds.has(id) : openTraceIds.has(id);
+          if (isLive) {
             if (det.open) closedLiveTraceIds.delete(id);
             else closedLiveTraceIds.add(id);
           } else {
             if (det.open) openTraceIds.add(id);
             else openTraceIds.delete(id);
           }
+          const traceBodyEl = det.querySelector?.('.trace-body') || det;
           if (det.open) {
             hydrateTraceBox(det);
+            if (!wasOpen && typeof triggerCollapsibleReveal === 'function') {
+              triggerCollapsibleReveal(traceBodyEl);
+            }
+          } else if (typeof clearCollapsibleReveal === 'function') {
+            clearCollapsibleReveal(traceBodyEl);
           }
         });
       });

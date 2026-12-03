@@ -903,7 +903,7 @@ test('4. pendingUserMessages deduplication across native textBlock, Markdown fai
         JSON.stringify({
           conversation: {
             id: body.conversationId,
-            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T12:00:00Z' },
+            state: { runState: 'RUN_STATE_IDLE', updateTime: new Date(Date.now() + 60_000).toISOString() },
           },
         }),
       );
@@ -988,6 +988,7 @@ test('4. pendingUserMessages deduplication across native textBlock, Markdown fai
   assert.equal(pendingView1.thread.pendingUserMessages.length, 1);
 
   // Write persisted native USER_INPUT + <ADDITIONAL_METADATA>
+  const step0Ts = new Date(Date.now() + 1_000).toISOString();
   writeTranscriptLogs(appDataDir, 'conv-dedup-1', [
     {
       step_index: 0,
@@ -999,7 +1000,7 @@ test('4. pendingUserMessages deduplication across native textBlock, Markdown fai
         'const x = 42;',
         '</ADDITIONAL_METADATA>',
       ].join('\n'),
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: step0Ts,
     },
   ]);
 
@@ -1022,6 +1023,7 @@ test('4. pendingUserMessages deduplication across native textBlock, Markdown fai
   assert.equal(pendingFailOpen.items.filter((it) => it.kind === 'user').length, 2);
   assert.deepEqual(pendingFailOpen.items.at(-1).quotes, [{ label: 'FailOpen', text: 'const fb = true;' }]);
 
+  const step1Ts = new Date(Date.now() + 2_000).toISOString();
   writeTranscriptLogs(appDataDir, 'conv-dedup-1', [
     {
       step_index: 0,
@@ -1033,13 +1035,13 @@ test('4. pendingUserMessages deduplication across native textBlock, Markdown fai
         'const x = 42;',
         '</ADDITIONAL_METADATA>',
       ].join('\n'),
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: step0Ts,
     },
     {
       step_index: 1,
       type: 'USER_INPUT',
       content: '<USER_REQUEST>> const fb = true;\n\nFail-open follow-up</USER_REQUEST>',
-      created_at: '2026-12-03T12:00:30.000Z',
+      created_at: step1Ts,
     },
   ]);
   const flushedFailOpen = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
@@ -1071,6 +1073,7 @@ test('4. pendingUserMessages deduplication across native textBlock, Markdown fai
   assert.deepEqual(pendingView2.items.at(-1).quotes, [{ label: 'Code', text: 'let y = 2;' }]);
 
   // Persist agentapi Markdown fallback step in transcript.jsonl (exact captured payload including cmd newline collapse)
+  const step2Ts = new Date(Date.now() + 3_000).toISOString();
   writeTranscriptLogs(appDataDir, 'conv-dedup-1', [
     {
       step_index: 0,
@@ -1082,20 +1085,20 @@ test('4. pendingUserMessages deduplication across native textBlock, Markdown fai
         'const x = 42;',
         '</ADDITIONAL_METADATA>',
       ].join('\n'),
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: step0Ts,
     },
     {
       step_index: 1,
       type: 'USER_INPUT',
       content: '<USER_REQUEST>> const fb = true;\n\nFail-open follow-up</USER_REQUEST>',
-      created_at: '2026-12-03T12:00:30.000Z',
+      created_at: step1Ts,
     },
     {
       step_index: 2,
       type: 'SYSTEM_MESSAGE',
       source: 'SYSTEM',
-      content: `[Message] timestamp=2026-12-03T12:01:00Z sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentViaAgentApi}</SYSTEM_MESSAGE>`,
-      created_at: '2026-12-03T12:01:00.000Z',
+      content: `[Message] timestamp=${step2Ts} sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentViaAgentApi}</SYSTEM_MESSAGE>`,
+      created_at: step2Ts,
     },
   ]);
 
@@ -1314,7 +1317,7 @@ test('6. Sidecar POST /api/thread_send E2E & static hygiene: empty+empty 400, pu
         JSON.stringify({
           conversation: {
             id: body.conversationId,
-            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T12:00:00Z' },
+            state: { runState: 'RUN_STATE_IDLE', updateTime: new Date(Date.now() + 60_000).toISOString() },
           },
         }),
       );
@@ -1827,7 +1830,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
         JSON.stringify({
           conversation: {
             id: body.conversationId,
-            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T12:00:00Z' },
+            state: { runState: 'RUN_STATE_IDLE', updateTime: new Date(Date.now() + 60_000).toISOString() },
           },
         }),
       );
@@ -1879,6 +1882,9 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
   const mockCodex = writeMockCodexCli(tempRoot, codexLog);
   saveSettings({ codex: { binaryPath: mockCodex } });
 
+  const codexBaseMs = Date.now() - 300_000;
+  const codexInitCreatedAt = new Date(codexBaseMs).toISOString();
+  const codexInitEndedAt = new Date(codexBaseMs + 5_000).toISOString();
   const codexRunDir = join(stateDir, 'codex-runs', 'pt-seg-codex');
   const codexEventsFile = join(codexRunDir, 'events.jsonl');
   mkdirSync(codexRunDir, { recursive: true });
@@ -1889,7 +1895,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       turn: 1,
       text: 'Initial Codex task',
       isBrief: true,
-      createdAt: '2026-12-03T11:00:00.000Z',
+      createdAt: codexInitCreatedAt,
     })}\n${JSON.stringify({
       type: 'thread.started',
       thread_id: '019cf888-1111-7222-8333-abcdef123456',
@@ -1903,7 +1909,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       type: 'pt.turn_exit',
       turn: 1,
       exitCode: 0,
-      endedAt: '2026-12-03T11:00:05.000Z',
+      endedAt: codexInitEndedAt,
     })}\n`,
     'utf8',
   );
@@ -1954,7 +1960,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       eventsFile: codexEventsFile,
       turnSeq: 1,
       exitedTurnSeq: 1,
-      exitedAt: '2026-12-03T11:00:05.000Z',
+      exitedAt: codexInitEndedAt,
       model: 'gpt-5.4',
       reasoningEffort: 'medium',
       sandboxMode: 'read-only',
@@ -2002,6 +2008,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
   assert.equal(pendingUser1[0].attachments.length, 2);
 
   // Flush native transcript (note media returned with image/jpeg & reversed relative to workspace_file)
+  const segStep0Ts = new Date(Date.now() + 1_000).toISOString();
   writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
     {
       step_index: 0,
@@ -2023,7 +2030,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
           },
         ],
       },
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: segStep0Ts,
     },
   ]);
   const flushedAgy1 = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
@@ -2054,6 +2061,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
   assert.equal(pendingReordered.items.at(-1).pending, true);
 
   // Flush step 1 as LS textBlock fail-open Markdown (formatSegmentsAsMarkdown) -> still deduplicates!
+  const segStep1Ts = new Date(Date.now() + 2_000).toISOString();
   writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
     {
       step_index: 0,
@@ -2070,7 +2078,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       userInput: {
         media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_1.png' }],
       },
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: segStep0Ts,
     },
     {
       step_index: 1,
@@ -2079,7 +2087,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       userInput: {
         media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_2.png' }],
       },
-      created_at: '2026-12-03T12:00:10.000Z',
+      created_at: segStep1Ts,
     },
   ]);
   const flushedReordered = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
@@ -2102,6 +2110,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
   const sentAgentArg = JSON.parse(readFileSync(agentApiLog, 'utf8').trim().split('\n').at(-1)).at(-1);
   assert.ok(sentAgentArg.includes('[Quote 1]') && sentAgentArg.includes('[Quote 2]'));
 
+  const segStep2Ts = new Date(Date.now() + 3_000).toISOString();
   writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
     {
       step_index: 0,
@@ -2118,7 +2127,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       userInput: {
         media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_1.png' }],
       },
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: segStep0Ts,
     },
     {
       step_index: 1,
@@ -2127,14 +2136,14 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       userInput: {
         media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_2.png' }],
       },
-      created_at: '2026-12-03T12:00:10.000Z',
+      created_at: segStep1Ts,
     },
     {
       step_index: 2,
       type: 'SYSTEM_MESSAGE',
       source: 'SYSTEM',
-      content: `[Message] timestamp=2026-12-03T12:00:20Z sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentAgentArg}</SYSTEM_MESSAGE>`,
-      created_at: '2026-12-03T12:00:20.000Z',
+      content: `[Message] timestamp=${segStep2Ts} sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentAgentArg}</SYSTEM_MESSAGE>`,
+      created_at: segStep2Ts,
     },
   ]);
   const flushedAgentApi = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
@@ -2153,6 +2162,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
     workspacePath: repoDir,
     segments: literalPrefixSegs,
   });
+  const segStep3Ts = new Date(Date.now() + 4_000).toISOString();
   writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
     {
       step_index: 0,
@@ -2169,7 +2179,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       userInput: {
         media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_1.png' }],
       },
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: segStep0Ts,
     },
     {
       step_index: 1,
@@ -2178,14 +2188,14 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       userInput: {
         media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_2.png' }],
       },
-      created_at: '2026-12-03T12:00:10.000Z',
+      created_at: segStep1Ts,
     },
     {
       step_index: 2,
       type: 'SYSTEM_MESSAGE',
       source: 'SYSTEM',
-      content: `[Message] timestamp=2026-12-03T12:00:20Z sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentAgentArg}</SYSTEM_MESSAGE>`,
-      created_at: '2026-12-03T12:00:20.000Z',
+      content: `[Message] timestamp=${segStep2Ts} sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentAgentArg}</SYSTEM_MESSAGE>`,
+      created_at: segStep2Ts,
     },
     {
       step_index: 3,
@@ -2197,7 +2207,7 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
         'const realLiteralCheck = 1;',
         '</ADDITIONAL_METADATA>',
       ].join('\n'),
-      created_at: '2026-12-03T12:00:30.000Z',
+      created_at: segStep3Ts,
     },
   ]);
   const flushedLiteralPrefix = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
@@ -2269,7 +2279,7 @@ test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved del
         JSON.stringify({
           conversation: {
             id: body.conversationId,
-            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T12:00:00Z' },
+            state: { runState: 'RUN_STATE_IDLE', updateTime: new Date(Date.now() + 60_000).toISOString() },
           },
         }),
       );
@@ -2394,7 +2404,7 @@ test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved del
         'const y = 2;',
         '</ADDITIONAL_METADATA>',
       ].join('\n'),
-      created_at: '2026-12-03T12:00:01.000Z',
+      created_at: new Date(Date.now() + 1_000).toISOString(),
     },
   ]);
 

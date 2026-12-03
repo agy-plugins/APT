@@ -1,0 +1,1125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = join(__dirname, '..');
+
+const APP_JS = readFileSync(join(REPO_ROOT, 'sidecars/threads/app.js'), 'utf8');
+const THEME_CSS = readFileSync(join(REPO_ROOT, 'sidecars/threads/theme.css'), 'utf8');
+const SELF_SRC = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+
+function extractBalancedFn(src, signaturePrefix) {
+  const start = src.indexOf(signaturePrefix);
+  assert.notEqual(start, -1, `Could not find "${signaturePrefix}"`);
+  const parenStart = src.indexOf('(', start);
+  assert.notEqual(parenStart, -1, `Could not find parameter list for "${signaturePrefix}"`);
+  let pDepth = 0;
+  let parenEnd = -1;
+  for (let i = parenStart; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch === '(') pDepth += 1;
+    else if (ch === ')') {
+      pDepth -= 1;
+      if (pDepth === 0) {
+        parenEnd = i;
+        break;
+      }
+    }
+  }
+  assert.notEqual(parenEnd, -1, `Could not find end of parameter list for "${signaturePrefix}"`);
+  const braceStart = src.indexOf('{', parenEnd);
+  assert.notEqual(braceStart, -1, `Could not find opening brace for "${signaturePrefix}"`);
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let inRegex = false;
+  let inRegexClass = false;
+  let escape = false;
+  const tplBraceStack = [];
+  let inTemplate = false;
+  let lastSig = '{';
+  for (let i = braceStart; i < src.length; i += 1) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (inSingle) {
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === "'") {
+        inSingle = false;
+        lastSig = "'";
+      }
+      continue;
+    }
+    if (inDouble) {
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') {
+        inDouble = false;
+        lastSig = '"';
+      }
+      continue;
+    }
+    if (inRegex) {
+      if (escape) {
+        escape = false;
+      } else if (ch === '\\') {
+        escape = true;
+      } else if (inRegexClass) {
+        if (ch === ']') inRegexClass = false;
+      } else if (ch === '[') {
+        inRegexClass = true;
+      } else if (ch === '/') {
+        inRegex = false;
+        lastSig = '/';
+      }
+      continue;
+    }
+    if (inTemplate) {
+      if (escape) {
+        escape = false;
+      } else if (ch === '\\') {
+        escape = true;
+      } else if (ch === '$' && next === '{') {
+        tplBraceStack.push(depth);
+        depth += 1;
+        inTemplate = false;
+        lastSig = '{';
+        i += 1;
+      } else if (ch === '`') {
+        inTemplate = false;
+        lastSig = '`';
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === '`') {
+      inTemplate = true;
+      continue;
+    }
+    if (ch === '/' && '(=,:;!&|?{[+\n'.includes(lastSig)) {
+      inRegex = true;
+      inRegexClass = false;
+      continue;
+    }
+    if (ch === '{') {
+      depth += 1;
+      lastSig = '{';
+    } else if (ch === '}') {
+      depth -= 1;
+      if (tplBraceStack.length > 0 && depth === tplBraceStack[tplBraceStack.length - 1]) {
+        tplBraceStack.pop();
+        inTemplate = true;
+      } else if (depth === 0) {
+        return src.slice(start, i + 1);
+      } else {
+        lastSig = '}';
+      }
+    } else if (!/\s/.test(ch)) {
+      lastSig = ch;
+    }
+  }
+  throw new Error(`Unbalanced braces for "${signaturePrefix}"`);
+}
+
+function sliceBetween(src, startMarker, endMarker) {
+  const start = src.indexOf(startMarker);
+  assert.notEqual(start, -1, `Could not find startMarker "${startMarker}"`);
+  const end = src.indexOf(endMarker, start);
+  assert.notEqual(end, -1, `Could not find endMarker "${endMarker}"`);
+  return src.slice(start, end);
+}
+
+function createMiniDom() {
+  const elementsById = new Map();
+
+  class MiniClassList {
+    constructor(el) {
+      this._el = el;
+      this._set = new Set();
+    }
+    _syncFromString(str) {
+      this._set = new Set(String(str || '').split(/\s+/).filter(Boolean));
+    }
+    _syncToAttr() {
+      const val = [...this._set].join(' ');
+      this._el._className = val;
+      if (val) this._el._attrs.set('class', val);
+      else this._el._attrs.delete('class');
+    }
+    add(...cls) {
+      for (const c of cls) {
+        for (const p of String(c || '').split(/\s+/).filter(Boolean)) this._set.add(p);
+      }
+      this._syncToAttr();
+    }
+    remove(...cls) {
+      for (const c of cls) this._set.delete(c);
+      this._syncToAttr();
+    }
+    toggle(c, force) {
+      const next = force === undefined ? !this._set.has(c) : Boolean(force);
+      if (next) this._set.add(c);
+      else this._set.delete(c);
+      this._syncToAttr();
+      return next;
+    }
+    contains(c) {
+      return this._set.has(c);
+    }
+  }
+
+  class MiniElement {
+    constructor(tagName) {
+      this.tagName = String(tagName || 'DIV').toUpperCase();
+      this.nodeType = 1;
+      this.children = [];
+      this.parentNode = null;
+      this._attrs = new Map();
+      this._id = '';
+      this._className = '';
+      this.classList = new MiniClassList(this);
+      this.dataset = {};
+      this._innerHTML = '';
+      this._textContent = '';
+      this.hidden = false;
+      this.disabled = false;
+      this.open = false;
+      this.style = {};
+      this.scrollTop = 0;
+      this.scrollHeight = 400;
+      this.clientHeight = 200;
+      this.offsetWidth = 120;
+      this._listeners = [];
+    }
+
+    get id() {
+      return this._id;
+    }
+    set id(v) {
+      const next = String(v || '');
+      if (this._id && this._id !== next && elementsById.get(this._id) === this) {
+        elementsById.delete(this._id);
+      }
+      this._id = next;
+      if (next) {
+        this._attrs.set('id', next);
+        if (!elementsById.has(next)) elementsById.set(next, this);
+      } else {
+        this._attrs.delete('id');
+      }
+    }
+    get parentElement() {
+      return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null;
+    }
+    get firstElementChild() {
+      return this.children[0] || null;
+    }
+    get childElementCount() {
+      return this.children.length;
+    }
+    get className() {
+      return this._className;
+    }
+    set className(v) {
+      this._className = String(v || '');
+      this.classList._syncFromString(this._className);
+      if (this._className) this._attrs.set('class', this._className);
+      else this._attrs.delete('class');
+    }
+    get textContent() {
+      if (this.children.length === 0) return this._textContent;
+      const parts = [];
+      if (this._textContent) parts.push(this._textContent);
+      for (const ch of this.children) {
+        const sub = ch.textContent;
+        if (sub) parts.push(sub);
+      }
+      return parts.join('');
+    }
+    set textContent(v) {
+      this.children = [];
+      this._textContent = String(v ?? '');
+    }
+    get innerHTML() {
+      return this._innerHTML;
+    }
+    set innerHTML(html) {
+      this._innerHTML = String(html || '');
+      this.children = [];
+      this._textContent = '';
+      parseHtmlInto(this, this._innerHTML);
+    }
+
+    setAttribute(name, value) {
+      const k = String(name);
+      const val = String(value ?? '');
+      this._attrs.set(k, val);
+      if (k === 'id') this.id = val;
+      else if (k === 'class') this.className = val;
+      else if (k === 'hidden') this.hidden = true;
+      else if (k === 'disabled') this.disabled = true;
+      else if (k === 'open') this.open = true;
+      else if (k.startsWith('data-')) {
+        const camel = k.slice(5).replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+        this.dataset[camel] = val;
+      }
+    }
+    getAttribute(name) {
+      const k = String(name);
+      if (k === 'class') return this._className || null;
+      if (k === 'id') return this._id || null;
+      if (k.startsWith('data-')) {
+        const camel = k.slice(5).replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+        if (camel in this.dataset) return String(this.dataset[camel]);
+      }
+      return this._attrs.has(k) ? this._attrs.get(k) : null;
+    }
+    hasAttribute(name) {
+      const k = String(name);
+      if (k === 'open') return this.open || this._attrs.has('open');
+      if (k === 'hidden') return this.hidden || this._attrs.has('hidden');
+      if (k === 'disabled') return this.disabled || this._attrs.has('disabled');
+      return this._attrs.has(k);
+    }
+    removeAttribute(name) {
+      const k = String(name);
+      this._attrs.delete(k);
+      if (k === 'hidden') this.hidden = false;
+      else if (k === 'disabled') this.disabled = false;
+      else if (k === 'open') this.open = false;
+      else if (k.startsWith('data-')) {
+        const camel = k.slice(5).replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+        delete this.dataset[camel];
+      }
+    }
+
+    appendChild(child) {
+      if (!child) return child;
+      if (child.nodeType === 11) {
+        for (const item of [...child.children]) this.appendChild(item);
+        return child;
+      }
+      if (child.parentNode && Array.isArray(child.parentNode.children)) {
+        const idx = child.parentNode.children.indexOf(child);
+        if (idx >= 0) child.parentNode.children.splice(idx, 1);
+      }
+      child.parentNode = this;
+      this.children.push(child);
+      if (child.id && !elementsById.has(child.id)) elementsById.set(child.id, child);
+      return child;
+    }
+    insertBefore(newNode, refNode) {
+      if (!newNode) return newNode;
+      if (!refNode) return this.appendChild(newNode);
+      if (newNode.nodeType === 11) {
+        for (const item of [...newNode.children]) this.insertBefore(item, refNode);
+        return newNode;
+      }
+      if (newNode.parentNode && Array.isArray(newNode.parentNode.children)) {
+        const oldIdx = newNode.parentNode.children.indexOf(newNode);
+        if (oldIdx >= 0) newNode.parentNode.children.splice(oldIdx, 1);
+      }
+      const idx = this.children.indexOf(refNode);
+      newNode.parentNode = this;
+      if (idx >= 0) this.children.splice(idx, 0, newNode);
+      else this.children.push(newNode);
+      return newNode;
+    }
+    replaceChildren(...nodes) {
+      this.children = [];
+      for (const n of nodes) this.appendChild(n);
+    }
+    remove() {
+      if (this.parentNode && Array.isArray(this.parentNode.children)) {
+        const idx = this.parentNode.children.indexOf(this);
+        if (idx >= 0) this.parentNode.children.splice(idx, 1);
+      }
+      this.parentNode = null;
+    }
+    focus() {
+      doc.activeElement = this;
+    }
+    addEventListener(type, fn, capture = false) {
+      this._listeners.push({ type, fn, capture: Boolean(capture) });
+    }
+    removeEventListener(type, fn, capture = false) {
+      this._listeners = this._listeners.filter(
+        (entry) => !(entry.type === type && entry.fn === fn && entry.capture === Boolean(capture)),
+      );
+    }
+    getListeners(type) {
+      return type ? this._listeners.filter((x) => x.type === type) : [...this._listeners];
+    }
+    dispatchEvent(evt) {
+      const e = evt && typeof evt === 'object' ? evt : { type: String(evt || '') };
+      if (!e.target) e.target = this;
+      let stopped = false;
+      e.stopPropagation = () => {
+        stopped = true;
+      };
+      e.preventDefault = () => {};
+      const path = [];
+      for (let cur = this; cur; cur = cur.parentNode) path.unshift(cur);
+      for (const node of path) {
+        if (stopped) break;
+        e.currentTarget = node;
+        for (const { type, fn, capture } of [...(node._listeners || [])]) {
+          if (type === e.type && capture) fn.call(node, e);
+        }
+      }
+      for (let i = path.length - 1; i >= 0; i -= 1) {
+        if (stopped) break;
+        const node = path[i];
+        e.currentTarget = node;
+        for (const { type, fn, capture } of [...(node._listeners || [])]) {
+          if (type === e.type && !capture) fn.call(node, e);
+        }
+      }
+      return true;
+    }
+    click() {
+      return this.dispatchEvent({ type: 'click', target: this });
+    }
+    matches(selector) {
+      return matchesSelector(this, selector);
+    }
+    closest(selector) {
+      const parts = String(selector).split(',').map((s) => s.trim()).filter(Boolean);
+      for (let cur = this; cur && cur.nodeType === 1; cur = cur.parentNode) {
+        if (parts.some((sel) => matchesSingleSelector(cur, sel))) return cur;
+      }
+      return null;
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const parts = String(selector).split(',').map((s) => s.trim()).filter(Boolean);
+      const walk = (node) => {
+        for (const child of node.children) {
+          if (parts.some((sel) => matchesSelector(child, sel))) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    }
+  }
+
+  class MiniFragment {
+    constructor() {
+      this.nodeType = 11;
+      this.children = [];
+    }
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    }
+  }
+
+  function decodeHtmlEntities(str) {
+    return String(str || '')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+  }
+
+  function parseHtmlInto(root, html) {
+    const raw = String(html || '');
+    const stack = [root];
+    const tokenRe = /<(\/?)([a-zA-Z0-9-]+)((?:\s+[^<>]*?)?)(\/?)>|([^<]+)/g;
+    let match;
+    while ((match = tokenRe.exec(raw))) {
+      if (match[5]) {
+        const cur = stack[stack.length - 1];
+        if (cur) cur._textContent += decodeHtmlEntities(match[5]);
+        continue;
+      }
+      const isClose = match[1] === '/';
+      const tag = match[2].toUpperCase();
+      const attrStr = match[3] || '';
+      const selfClose =
+        match[4] === '/' || tag === 'INPUT' || tag === 'BR' || tag === 'HR' || tag === 'IMG';
+      if (isClose) {
+        for (let i = stack.length - 1; i > 0; i -= 1) {
+          if (stack[i].tagName === tag) {
+            stack.length = i;
+            break;
+          }
+        }
+        continue;
+      }
+      const el = new MiniElement(tag);
+      const attrRe = /([a-zA-Z0-9:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+      let am;
+      while ((am = attrRe.exec(attrStr))) {
+        const k = am[1];
+        const v = am[2] ?? am[3] ?? am[4] ?? '';
+        el.setAttribute(k, decodeHtmlEntities(v));
+      }
+      stack[stack.length - 1].appendChild(el);
+      if (!selfClose && tag !== 'PATH' && tag !== 'CIRCLE' && tag !== 'RECT' && tag !== 'LINE') {
+        stack.push(el);
+      }
+    }
+  }
+
+  function matchesSingleSelector(el, sel) {
+    if (!el || el.nodeType !== 1 || !sel) return false;
+    let rest = sel.trim();
+    const tagM = /^([a-zA-Z0-9-]+|\*)/.exec(rest);
+    if (tagM) {
+      if (tagM[1] !== '*' && el.tagName !== tagM[1].toUpperCase()) return false;
+      rest = rest.slice(tagM[0].length);
+    }
+    while (rest.length > 0) {
+      if (rest[0] === '#') {
+        const m = /^#([a-zA-Z0-9_-]+)/.exec(rest);
+        if (!m || el.id !== m[1]) return false;
+        rest = rest.slice(m[0].length);
+      } else if (rest[0] === '.') {
+        const m = /^\.([a-zA-Z0-9_-]+)/.exec(rest);
+        if (!m || !el.classList.contains(m[1])) return false;
+        rest = rest.slice(m[0].length);
+      } else if (rest[0] === '[') {
+        const end = rest.indexOf(']');
+        if (end === -1) return false;
+        const inner = rest.slice(1, end);
+        const eqIdx = inner.indexOf('=');
+        if (eqIdx === -1) {
+          if (!el.hasAttribute(inner.trim())) return false;
+        } else {
+          const attrName = inner.slice(0, eqIdx).trim();
+          const attrVal = inner.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+          if (el.getAttribute(attrName) !== attrVal) return false;
+        }
+        rest = rest.slice(end + 1);
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function matchesSelector(el, selector) {
+    const chain = selector.trim().split(/\s+/).filter(Boolean);
+    if (chain.length === 0) return false;
+    if (!matchesSingleSelector(el, chain[chain.length - 1])) return false;
+    let cur = el.parentNode;
+    for (let i = chain.length - 2; i >= 0; i -= 1) {
+      while (cur && cur.nodeType === 1 && !matchesSingleSelector(cur, chain[i])) {
+        cur = cur.parentNode;
+      }
+      if (!cur || cur.nodeType !== 1) return false;
+      cur = cur.parentNode;
+    }
+    return true;
+  }
+
+  const rootEl = new MiniElement('html');
+  const doc = {
+    documentElement: rootEl,
+    activeElement: null,
+    createElement(tag) {
+      return new MiniElement(tag);
+    },
+    createDocumentFragment() {
+      return new MiniFragment();
+    },
+    getElementById(id) {
+      return elementsById.get(id) || null;
+    },
+    querySelector(sel) {
+      return rootEl.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      return rootEl.querySelectorAll(sel);
+    },
+  };
+
+  return { doc, MiniElement, elementsById };
+}
+
+test('1. Static CSS, JS & hygiene invariants: compositor-only ptRevealIn, zero transition:all, 19 infinite rules, tactile press vs collapsible restraint, and VM guards', () => {
+  for (const [name, src] of [
+    ['sidecars/threads/app.js', APP_JS],
+    ['sidecars/threads/theme.css', THEME_CSS],
+    ['tests/ui-polish-microinteractions.test.mjs', SELF_SRC],
+  ]) {
+    assert.equal(src.includes('\u00b7'), false, `${name} must not contain U+00B7 middle dot`);
+  }
+  assert.equal(SELF_SRC.includes('\r'), false, 'test file must use strict LF line endings');
+
+  const strippedCss = THEME_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  const infiniteMatches = strippedCss.match(/\binfinite\b/g) || [];
+  assert.equal(infiniteMatches.length, 19, `Expected strictly 19 infinite CSS rules, got ${infiniteMatches.length}`);
+  assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(strippedCss), false, 'theme.css must never use transition: all');
+  assert.match(THEME_CSS, /\.o2-time\s*\{\s*color:\s*var\(--pt-dim\);\s*\}/);
+
+  // Explicit reveal keyframes use compositor properties only (opacity + transform)
+  const revealKf = /@keyframes ptRevealIn\s*\{([\s\S]*?)\}\s*\n\s*@keyframes ptRevealInSoft\s*\{([\s\S]*?)\}/m.exec(
+    THEME_CSS,
+  );
+  assert.ok(revealKf, 'Missing @keyframes ptRevealIn / ptRevealInSoft');
+  for (const body of [revealKf[1], revealKf[2]]) {
+    assert.match(body, /\bopacity\b/);
+    assert.match(body, /\btransform\b/);
+    assert.equal(/\b(height|max-height|padding|margin)\b/.test(body), false);
+  }
+  assert.match(THEME_CSS, /\.pt-reveal-in\s*\{\s*animation:\s*ptRevealIn\s+0\.16s\s+var\(--pt-ease\)\s+both;/);
+  assert.match(THEME_CSS, /:root\[data-motion="soft"\]\s+\.pt-reveal-in\s*\{/);
+
+  // Reduced motion and data-motion="off" suppress .pt-reveal-in
+  const reducedIdx = THEME_CSS.indexOf('@media (prefers-reduced-motion: reduce)');
+  const offIdx = THEME_CSS.indexOf(':root[data-motion="off"] *,');
+  assert.notEqual(reducedIdx, -1);
+  assert.notEqual(offIdx, -1);
+  assert.match(THEME_CSS.slice(reducedIdx, offIdx), /\.pt-reveal-in\s*\{[^}]*animation:\s*none\s*!important/);
+  assert.match(THEME_CSS.slice(offIdx, offIdx + 1800), /:root\[data-motion="off"\]\s+\.pt-reveal-in\s*\{[^}]*animation:\s*none\s*!important/);
+
+  // Micro-interactions: compact action buttons translateY(1px); collapsible toggles & summary stay transform: none
+  assert.match(THEME_CSS, /button\.row-act:active:not\(:disabled\)[\s\S]*?transform:\s*translateY\(1px\);/);
+  assert.match(THEME_CSS, /:root\[data-motion="soft"\][\s\S]*?transform:\s*translateY\(0\.5px\);/);
+  const restraintMatch =
+    /\.tasks-hdr:active:not\(:disabled\),[\s\S]*?details\s*>\s*summary:active\s*\{\s*transform:\s*none;\s*\}/m.exec(
+      THEME_CSS,
+    );
+  assert.ok(restraintMatch, 'Collapsible headers and <summary> must explicitly enforce transform: none on :active');
+  for (const mustRestrain of [
+    '.decisions-hdr:active:not(:disabled)',
+    '.archived-card-toggle:active:not(:disabled)',
+    '.ext-codex-toggle:active:not(:disabled)',
+    '.o2-fold-btn:active:not(:disabled)',
+    '.pt-ctask-arch-toggle:active:not(:disabled)',
+    '.pt-ctask-arch-sec-toggle:active:not(:disabled)',
+    '.pt-ctask-ungrouped-toggle:active:not(:disabled)',
+    'button.msg-user-quote-card:active:not(:disabled)',
+    'details > summary:active',
+  ]) {
+    assert.ok(restraintMatch[0].includes(mustRestrain), `Missing press restraint for ${mustRestrain}`);
+  }
+
+  // Visual hierarchy, light/dark layering, tabular-nums, focus-visible & responsive overflow protection
+  assert.match(THEME_CSS, /\.pt-card,\s*\.goal-card,\s*\.running-card,\s*\.tasks-card\s*\{[^}]*box-shadow:\s*var\(--pt-shadow-sm\);/);
+  assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.decision-card\s*\{[^}]*background:\s*#ffffff;/);
+  assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.o2-th:not\(\.active-main\):not\(\.done\)[^}]*background:\s*#ffffff;/);
+  assert.match(THEME_CSS, /\.pt-ctask-cnt\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
+  assert.match(THEME_CSS, /\.mem-size-pill\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
+  assert.match(THEME_CSS, /\.update-meta-val\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
+  assert.match(THEME_CSS, /\.o2-tht:focus-visible,[\s\S]*?outline:\s*2px solid/);
+  assert.match(THEME_CSS, /@media \(max-width: 760px\)/);
+  assert.match(THEME_CSS, /@media \(max-width: 560px\)/);
+  assert.match(THEME_CSS, /\.board-body,\s*\.main\s*\{[^}]*overflow-x:\s*hidden;/);
+
+  // app.js never embeds pt-reveal-in inside HTML template strings and always guards VM calls
+  assert.equal(/class=["'][^"']*pt-reveal-in/.test(APP_JS), false, 'Must not hardcode pt-reveal-in in HTML templates');
+  for (const fnName of [
+    'function renderDecisionsPanel(',
+    'function bindOverviewEvents(',
+    'function bindCoordinatorTasksEvents(',
+    'function bindArchivedFilterEvents(',
+    'function renderExternalCodexSection(',
+    'function bindSubDetailsToggleEvents(',
+    'function renderThreadItems(',
+  ]) {
+    const fnBody = extractBalancedFn(APP_JS, fnName);
+    assert.match(
+      fnBody,
+      /typeof triggerCollapsibleReveal === 'function'/,
+      `${fnName} must guard triggerCollapsibleReveal for VM-sliced tests`,
+    );
+  }
+});
+
+test('2. triggerCollapsibleReveal lifecycle: animationName filtering, normal/soft dynamic timeout scaling, off/reduced-motion silence & no listener leak', async () => {
+  const { doc } = createMiniDom();
+  let reducedMedia = false;
+
+  const revealCode = sliceBetween(APP_JS, '  function applyMotionPreference(pref) {', '  let goalCompanionSkin =');
+  const ctx = vm.createContext({
+    document: doc,
+    window: {
+      matchMedia: (q) => ({ matches: q.includes('prefers-reduced-motion') && reducedMedia }),
+    },
+    GOAL_COMPANION_MOTION_PREFS: ['normal', 'soft', 'off'],
+    motionPreference: 'normal',
+    WeakMap,
+    setTimeout,
+    clearTimeout,
+  });
+  vm.runInContext(`${revealCode}\nthis.applyMotionPreference = applyMotionPreference;\nthis.triggerCollapsibleReveal = triggerCollapsibleReveal;\nthis.clearCollapsibleReveal = clearCollapsibleReveal;`, ctx);
+
+  const el = doc.createElement('div');
+  doc.documentElement.appendChild(el);
+
+  // Normal mode + animationend filtering
+  assert.equal(ctx.triggerCollapsibleReveal(el), true);
+  assert.equal(el.classList.contains('pt-reveal-in'), true);
+  assert.equal(el.getListeners('animationend').length, 1);
+
+  // Unrelated animationName and child bubbled events must not clear pt-reveal-in
+  const childEl = doc.createElement('span');
+  el.appendChild(childEl);
+  el.dispatchEvent({ type: 'animationend', target: el, animationName: 'ptPulse' });
+  assert.equal(el.classList.contains('pt-reveal-in'), true);
+  el.dispatchEvent({ type: 'animationend', target: childEl, animationName: 'ptRevealIn' });
+  assert.equal(el.classList.contains('pt-reveal-in'), true);
+
+  // Matching animationName clears immediately and removes listener
+  el.dispatchEvent({ type: 'animationend', target: el, animationName: 'ptRevealIn' });
+  assert.equal(el.classList.contains('pt-reveal-in'), false);
+  assert.equal(el.getListeners('animationend').length, 0);
+
+  // Rapid repeated triggers keep exactly 1 listener and clear cleanly via normal fallback (~250ms)
+  assert.equal(ctx.triggerCollapsibleReveal(el), true);
+  assert.equal(ctx.triggerCollapsibleReveal(el), true);
+  assert.equal(el.getListeners('animationend').length, 1);
+  await new Promise((r) => setTimeout(r, 290));
+  assert.equal(el.classList.contains('pt-reveal-in'), false);
+  assert.equal(el.getListeners('animationend').length, 0);
+
+  // Soft mode dynamically scales duration (~240 + 90 = 330ms): still active at 260ms, cleaned by 380ms
+  ctx.applyMotionPreference('soft');
+  assert.equal(ctx.triggerCollapsibleReveal(el), true);
+  await new Promise((r) => setTimeout(r, 260));
+  assert.equal(el.classList.contains('pt-reveal-in'), true, 'soft mode must extend timeout past normal 250ms');
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(el.classList.contains('pt-reveal-in'), false);
+  assert.equal(el.getListeners('animationend').length, 0);
+
+  // Switching to off while reveal is active clears immediately and future triggers are silent
+  ctx.applyMotionPreference('normal');
+  assert.equal(ctx.triggerCollapsibleReveal(el), true);
+  assert.equal(el.classList.contains('pt-reveal-in'), true);
+  ctx.applyMotionPreference('off');
+  assert.equal(el.classList.contains('pt-reveal-in'), false);
+  assert.equal(el.getListeners('animationend').length, 0);
+  assert.equal(ctx.triggerCollapsibleReveal(el), false);
+  assert.equal(el.classList.contains('pt-reveal-in'), false);
+
+  // prefers-reduced-motion: reduce also keeps reveal silent
+  ctx.applyMotionPreference('normal');
+  reducedMedia = true;
+  assert.equal(ctx.triggerCollapsibleReveal(el), false);
+  assert.equal(el.classList.contains('pt-reveal-in'), false);
+});
+
+test('3. View A / Decisions / Coordinator Tasks / Archived / External Codex manual expand triggers pt-reveal-in without polling replay or :scope dependency', () => {
+  const { doc } = createMiniDom();
+
+  const revealCode = sliceBetween(APP_JS, '  function applyMotionPreference(pref) {', '  let goalCompanionSkin =');
+  const decisionsCode = extractBalancedFn(APP_JS, 'function renderDecisionsPanel(');
+  const overviewCode = extractBalancedFn(APP_JS, 'function bindOverviewEvents(');
+  const coordCode = extractBalancedFn(APP_JS, 'function bindCoordinatorTasksEvents(');
+  const archCode = extractBalancedFn(APP_JS, 'function bindArchivedFilterEvents(');
+  const extCode = extractBalancedFn(APP_JS, 'function renderExternalCodexSection(');
+
+  const decPanel = doc.createElement('section');
+  decPanel.id = 'decisions-panel';
+  doc.documentElement.appendChild(decPanel);
+
+  const extSec = doc.createElement('section');
+  extSec.id = 'ext-codex-section';
+  doc.documentElement.appendChild(extSec);
+
+  const boardContainer = doc.createElement('div');
+  boardContainer.id = 'threads-cards';
+  boardContainer.innerHTML = `
+    <div id="tasks-progress-card" class="tasks-card collapsed">
+      <button type="button" data-action="toggle-tasks" aria-expanded="false">Tasks</button>
+      <div class="tasks-body">Task rows</div>
+    </div>
+    <section id="o2-threads-section" class="o2-threads collapsed">
+      <button type="button" id="btn-threads-toggle" data-action="toggle-threads-section" aria-expanded="false">Threads</button>
+      <div id="o2-threads-list" class="o2-threads-list" hidden>
+        <div class="pt-ctask-card collapsed" data-task-key="tsk-1">
+          <div class="pt-ctask-hdr" role="button" data-action="coord-task-toggle" data-task-key="tsk-1" aria-expanded="false">Task 1</div>
+          <div class="pt-ctask-body" hidden>
+            <div class="o2-th" data-id="th-1">
+              <button type="button" class="o2-fold-btn" data-action="fold-th" data-id="th-1" aria-expanded="false">Fold</button>
+              <div class="o2-tasks">Step 1</div>
+              <div class="o2-th-usage">Usage</div>
+              <div class="o2-th-actions">Acts</div>
+            </div>
+            <div class="pt-ctask-arch-sub collapsed">
+              <button type="button" class="pt-ctask-arch-toggle" data-action="coord-task-arch-toggle" data-task-key="tsk-1" aria-expanded="false">Archived sub</button>
+              <div class="pt-ctask-arch-list">Old thread</div>
+            </div>
+          </div>
+        </div>
+        <div id="coord-tasks-ungrouped" class="pt-ctask-ungrouped collapsed">
+          <button type="button" class="pt-ctask-ungrouped-toggle" data-action="coord-tasks-ungrouped-toggle" aria-expanded="false">Ungrouped</button>
+          <div class="pt-ctask-ungrouped-list" hidden>Loose thread</div>
+        </div>
+      </div>
+    </section>
+    <section id="archived-tasks-section" class="pt-ctask-arch-sec collapsed">
+      <button type="button" data-action="coord-arch-tasks-toggle" aria-expanded="false">Arch tasks</button>
+      <div id="coord-tasks-arch-sec-body">
+        <div class="pt-ctask-arch-task-item" data-task-key="tsk-arch-1">
+          <button type="button" data-action="coord-arch-task-threads" data-task-key="tsk-arch-1">Sub</button>
+          <div class="pt-ctask-arch-list">Archived task thread</div>
+        </div>
+      </div>
+    </section>
+  `;
+  doc.documentElement.appendChild(boardContainer);
+
+  const archCard = doc.createElement('section');
+  archCard.id = 'archived-card';
+  archCard.className = 'pt-card archived-card is-collapsed';
+  archCard.innerHTML = `
+    <button type="button" id="btn-archived-threads-toggle" aria-expanded="false">Archived</button>
+    <div id="archived-filter-bar"><button type="button" data-arch-filter="all">All</button></div>
+    <div id="archived-list">Archived rows</div>
+  `;
+  doc.documentElement.appendChild(archCard);
+
+  const ctx = vm.createContext({
+    document: doc,
+    window: { matchMedia: () => ({ matches: false }) },
+    GOAL_COMPANION_MOTION_PREFS: ['normal', 'soft', 'off'],
+    motionPreference: 'normal',
+    WeakMap,
+    Set,
+    Map,
+    setTimeout,
+    clearTimeout,
+    elDecisionsPanel: decPanel,
+    decisionsPanelCollapsed: true,
+    pendingDecisionIds: new Set(),
+    expandedCustomDecisionIds: new Set(),
+    decisionCustomDrafts: new Map(),
+    decisionImeComposingIds: new Set(),
+    activeInputState: null,
+    deferredDecisionsList: null,
+    supportsDecisionCustomReply: () => false,
+    lastDecisionsRenderKey: '',
+    lastDecisionPromptKey: '',
+    lastSnap: { scopeKey: 's1', scopeKind: 'workspace', workspacePath: '/repo', hasGitRepo: true, capabilities: [] },
+    currentTab: 'archived',
+    archivedSubtab: 'external_codex',
+    elExternalCodexSection: extSec,
+    supportsExternalCodexSessions: () => true,
+    supportsExternalCodexArchive: () => false,
+    renderExternalCodexCard: (s) => `<div class="ext-codex-card">${s?.title || ''}</div>`,
+    threadsSectionCollapsed: true,
+    writeThreadsSectionCollapsedPref: () => {},
+    threadsCardsDirty: false,
+    threadsCardsRenderedExpanded: true,
+    renderBoard: () => {},
+    refreshRelativeTimeElements: () => {},
+    refreshLiveThreadDurations: () => {},
+    syncLiveDurationTimer: () => {},
+    syncThreadsBulkFoldButton: () => {},
+    tasksCardCollapsed: true,
+    ungroupedTasksCollapsed: true,
+    collapsedTaskIds: new Set(['tsk-1']),
+    expandedArchivedTaskThreadIds: new Set(),
+    lastThreadsCardsRenderKey: '',
+    threadOpenState: new Map(),
+    loadCoordTaskDetail: () => {},
+    archivedTasksSectionExpanded: false,
+    renderArchivedTasksSection: () => {},
+    loadAllTasksForArchivedScope: () => {},
+    archivedThreadsCollapsed: true,
+    setArchivedThreadsCollapsed: (next) => {
+      ctx.archivedThreadsCollapsed = next;
+      archCard.classList.toggle('is-collapsed', next);
+    },
+    setArchivedFilterMode: () => {},
+    externalCodexExpanded: false,
+    externalCodexView: 'active',
+    externalCodexLoaded: true,
+    externalCodexArchivedLoaded: true,
+    externalCodexLoading: false,
+    externalCodexScopeKey: 's1',
+    externalCodexSessions: [],
+    externalCodexArchivedSessions: [],
+    externalCodexTotal: 0,
+    externalCodexArchivedTotal: 0,
+    externalCodexError: '',
+    lastExternalCodexRenderKey: '',
+    lastExternalCodexHeaderKey: '',
+    canManageExternalCodexArchive: () => false,
+    loadExternalCodexSessions: () => {},
+    markBoardDomMutated: () => {},
+    beginBoardScrollPreserve: () => null,
+    endBoardScrollPreserve: () => {},
+    syncDecisionsHeader: () => {},
+    buildDecisionsRenderKey: () => 'dk1',
+    renderDecisionsPanelHtml: () =>
+      `<button type="button" data-action="toggle-decisions" aria-expanded="false">Dec</button><div class="decisions-list"><div class="decision-card">D1</div></div>`,
+    ICONS: { chevronRight: '<svg></svg>', refresh: '<svg></svg>' },
+    curLocale: 'en',
+    L: () => ({
+      extCodexSecTitle: 'External',
+      extCodexToggleTip: 'Tip',
+      extCodexLocalArchiveBadge: 'Local',
+      extCodexLocalArchiveBadgeTip: '',
+      extCodexReadOnlyBadge: 'RO',
+      extCodexEmpty: 'None',
+      extCodexArchivedEmpty: 'None archived',
+      extCodexRefreshBtn: 'Refresh',
+      extCodexRefreshTip: 'Refresh',
+      extCodexViewActive: 'Active',
+      extCodexViewArchived: 'Archived',
+    }),
+    esc: (s) => String(s || ''),
+  });
+
+  vm.runInContext(
+    [
+      revealCode,
+      decisionsCode,
+      overviewCode,
+      coordCode,
+      archCode,
+      extCode,
+      'this.renderDecisionsPanel = renderDecisionsPanel;',
+      'this.bindOverviewEvents = bindOverviewEvents;',
+      'this.bindCoordinatorTasksEvents = bindCoordinatorTasksEvents;',
+      'this.bindArchivedFilterEvents = bindArchivedFilterEvents;',
+      'this.renderExternalCodexSection = renderExternalCodexSection;',
+      'this.clearCollapsibleReveal = clearCollapsibleReveal;',
+    ].join('\n'),
+    ctx,
+  );
+
+  // 1. Decisions panel
+  ctx.renderDecisionsPanel([{ decisionId: 'd1' }]);
+  assert.equal(decPanel.querySelector('.decisions-list').classList.contains('pt-reveal-in'), false);
+  decPanel.querySelector('[data-action="toggle-decisions"]').click();
+  assert.equal(decPanel.querySelector('.decisions-list').classList.contains('pt-reveal-in'), true);
+  // Polling re-render while open must NOT trigger pt-reveal-in
+  ctx.clearCollapsibleReveal(decPanel.querySelector('.decisions-list'));
+  ctx.renderDecisionsPanel([{ decisionId: 'd1' }]);
+  assert.equal(decPanel.querySelector('.decisions-list').classList.contains('pt-reveal-in'), false);
+
+  // 2. Overview events (threads section, tasks card, task card, ungrouped, task arch sub, fold-th)
+  ctx.bindOverviewEvents(boardContainer);
+  boardContainer.querySelector('#btn-threads-toggle').click();
+  assert.equal(boardContainer.querySelector('#o2-threads-list').classList.contains('pt-reveal-in'), true);
+  boardContainer.querySelector('#btn-threads-toggle').click();
+  assert.equal(boardContainer.querySelector('#o2-threads-list').classList.contains('pt-reveal-in'), false);
+
+  boardContainer.querySelector('[data-action="toggle-tasks"]').click();
+  assert.equal(boardContainer.querySelector('.tasks-body').classList.contains('pt-reveal-in'), true);
+
+  boardContainer.querySelector('[data-action="coord-task-toggle"]').click();
+  assert.equal(boardContainer.querySelector('.pt-ctask-body').classList.contains('pt-reveal-in'), true);
+
+  boardContainer.querySelector('[data-action="coord-tasks-ungrouped-toggle"]').click();
+  assert.equal(boardContainer.querySelector('.pt-ctask-ungrouped-list').classList.contains('pt-reveal-in'), true);
+
+  boardContainer.querySelector('[data-action="coord-task-arch-toggle"]').click();
+  assert.equal(boardContainer.querySelector('.pt-ctask-arch-sub .pt-ctask-arch-list').classList.contains('pt-reveal-in'), true);
+
+  // fold-th reveals direct sections without .o2-th-body and clears on close
+  boardContainer.querySelector('[data-action="fold-th"]').click();
+  assert.equal(boardContainer.querySelector('.o2-tasks').classList.contains('pt-reveal-in'), true);
+  assert.equal(boardContainer.querySelector('.o2-th-usage').classList.contains('pt-reveal-in'), true);
+  assert.equal(boardContainer.querySelector('.o2-th-actions').classList.contains('pt-reveal-in'), true);
+  boardContainer.querySelector('[data-action="fold-th"]').click();
+  assert.equal(boardContainer.querySelector('.o2-tasks').classList.contains('pt-reveal-in'), false);
+
+  // 3. Coordinator archived tasks section & item toggle
+  ctx.bindCoordinatorTasksEvents(doc);
+  boardContainer.querySelector('[data-action="coord-arch-tasks-toggle"]').click();
+  assert.equal(boardContainer.querySelector('#coord-tasks-arch-sec-body').classList.contains('pt-reveal-in'), true);
+  boardContainer.querySelector('[data-action="coord-arch-task-threads"]').click();
+  assert.equal(
+    boardContainer.querySelector('.pt-ctask-arch-task-item .pt-ctask-arch-list').classList.contains('pt-reveal-in'),
+    true,
+  );
+
+  // 4. Archived threads section toggle
+  ctx.bindArchivedFilterEvents(doc);
+  archCard.querySelector('#btn-archived-threads-toggle').click();
+  assert.equal(archCard.querySelector('#archived-list').classList.contains('pt-reveal-in'), true);
+  archCard.querySelector('#btn-archived-threads-toggle').click();
+  assert.equal(archCard.querySelector('#archived-list').classList.contains('pt-reveal-in'), false);
+
+  // 5. External Codex section toggle
+  ctx.renderExternalCodexSection(ctx.lastSnap);
+  assert.equal(extSec.querySelector('.ext-codex-body').classList.contains('pt-reveal-in'), false);
+  extSec.querySelector('#btn-ext-codex-toggle').click();
+  assert.equal(extSec.querySelector('.ext-codex-body').classList.contains('pt-reveal-in'), true);
+});
+
+test('4. View B renderThreadItems & bindSubDetailsToggleEvents: explicit open reveals once, synthetic hydrate/poll toggle never replays', () => {
+  const { doc } = createMiniDom();
+
+  const revealCode = sliceBetween(APP_JS, '  function applyMotionPreference(pref) {', '  let goalCompanionSkin =');
+  const bindSubCode = extractBalancedFn(APP_JS, 'function bindSubDetailsToggleEvents(');
+  const renderItemsCode = extractBalancedFn(APP_JS, 'function renderThreadItems(');
+
+  const chatStream = doc.createElement('div');
+  chatStream.id = 'chat-stream';
+  doc.documentElement.appendChild(chatStream);
+
+  const ctx = vm.createContext({
+    document: doc,
+    window: { matchMedia: () => ({ matches: false }) },
+    GOAL_COMPANION_MOTION_PREFS: ['normal', 'soft', 'off'],
+    motionPreference: 'normal',
+    WeakMap,
+    Set,
+    Map,
+    setTimeout,
+    clearTimeout,
+    elChatStream: chatStream,
+    currentChatThreadId: 'th-v2',
+    openThreadObj: { runState: 'RUN_STATE_IDLE', archived: false },
+    currentThreadObj: { threadType: 'readonly' },
+    threadVisibleCount: 40,
+    THREAD_HISTORY_PAGE_SIZE: 40,
+    briefExpanded: false,
+    expandedUserMsgIds: new Set(),
+    expandedUserQuoteKeys: new Set(),
+    openTraceIds: new Set(['tr-already-open']),
+    closedLiveTraceIds: new Set(),
+    openSubDetailIds: new Set(['det-already-open']),
+    lastRenderedItems: [
+      { id: 'brief-1', kind: 'task_brief', taskText: 'A'.repeat(280), contextText: 'ctx details' },
+      { id: 'u1', kind: 'user', text: `${Array.from({ length: 25 }, (_, i) => `line-${i}`).join('\n')}` },
+      { id: 'tr-manual', kind: 'trace', durationSec: 2, entries: [{ kind: 'tool', label: 'Read' }] },
+      { id: 'tr-already-open', kind: 'trace', durationSec: 1, entries: [{ kind: 'tool', label: 'Edit' }] },
+      { id: 'm1', kind: 'assistant', text: 'Answer' },
+    ],
+    lastStreamRenderKey: '',
+    lastRenderedMessageCount: 0,
+    lastRenderedStreamLocale: 'en',
+    curLocale: 'en',
+    ICONS: { chevronRight: '<svg></svg>', emptyChat: '<svg></svg>' },
+    L: () => ({
+      briefTitle: 'Task Brief',
+      briefExpand: 'Expand',
+      briefCollapse: 'Collapse',
+      briefCtx: 'Context',
+      userExpand: (n) => `More (${n})`,
+      userCollapse: 'Less',
+      pendingSend: 'Sending',
+      emptyChat: 'Empty',
+      workedFor: (d) => `Worked for ${d}`,
+    }),
+    fmtWorkedDuration: (sec) => `${sec}s`,
+    esc: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+    renderMarkdown: (s) => `<p>${String(s || '')}</p>`,
+    buildUserMessageBubbleHtml: ({ id, text }) => ({
+      html: `<div class="msg-user clamped" data-uid="${id}"><div class="msg-user-text">${text}</div><button type="button" class="msg-user-quote-card" data-quote-key="q1"><span class="msg-user-quote-text">Quoted line</span></button></div>`,
+      lineCount: 25,
+      isLongUser: true,
+      isExpanded: false,
+    }),
+    formatDuration: () => '1s',
+    renderTraceSummaryText: () => 'Worked for 1s',
+    renderTraceEntriesHtml: () => '<div class="trace-entry">Step</div>',
+    bindStreamInteractiveElements: () => {},
+    extractStepIndexFromMsgId: () => undefined,
+    addExpandedUserMsgId: (id) => ctx.expandedUserMsgIds.add(id),
+    addExpandedUserQuoteKey: (k) => ctx.expandedUserQuoteKeys.add(k),
+    triggerLoadEarlier: () => {},
+    hydrateTraceBox: (det) => {
+      const b = det.querySelector('.trace-body');
+      if (b) b.innerHTML = '<div class="trace-entry">Hydrated</div>';
+    },
+    markStreamDomMutated: () => {},
+    scrollToBottom: () => {},
+  });
+
+  vm.runInContext(
+    [
+      revealCode,
+      bindSubCode,
+      renderItemsCode,
+      'this.bindSubDetailsToggleEvents = bindSubDetailsToggleEvents;',
+      'this.renderThreadItems = renderThreadItems;',
+    ].join('\n'),
+    ctx,
+  );
+
+  ctx.renderThreadItems(ctx.lastRenderedItems, false, {});
+
+  // 1. Brief expand reveals #brief-body
+  const briefBody = doc.getElementById('brief-body');
+  assert.equal(briefBody.classList.contains('pt-reveal-in'), false);
+  chatStream.querySelector('#btn-toggle-brief').click();
+  assert.equal(briefBody.classList.contains('pt-reveal-in'), true);
+  chatStream.querySelector('#btn-toggle-brief').click();
+  assert.equal(briefBody.classList.contains('pt-reveal-in'), false);
+
+  // 2. Long user message & user quote expand reveal
+  const userBox = chatStream.querySelector('.msg-user[data-uid="u1"]');
+  chatStream.querySelector('.user-toggle').click();
+  assert.equal(userBox.classList.contains('pt-reveal-in'), true);
+  const quoteText = chatStream.querySelector('.msg-user-quote-text');
+  chatStream.querySelector('[data-quote-key="q1"]').click();
+  assert.equal(quoteText.classList.contains('pt-reveal-in'), true);
+
+  // 3. .trace-box manual open triggers reveal; already-open synthetic hydrate toggle stays silent
+  const manualTrace = chatStream.querySelector('details.trace-box[data-trace-id="tr-manual"]');
+  manualTrace.open = true;
+  manualTrace.dispatchEvent({ type: 'toggle', target: manualTrace });
+  assert.equal(manualTrace.querySelector('.trace-body').classList.contains('pt-reveal-in'), true);
+
+  const alreadyOpenTrace = chatStream.querySelector('details.trace-box[data-trace-id="tr-already-open"]');
+  alreadyOpenTrace.open = true;
+  alreadyOpenTrace.dispatchEvent({ type: 'toggle', target: alreadyOpenTrace });
+  assert.equal(
+    alreadyOpenTrace.querySelector('.trace-body').classList.contains('pt-reveal-in'),
+    false,
+    'synthetic/hydrated toggle for already-open trace must not replay reveal',
+  );
+
+  // 4. det-id (<details class="brief-ctx">) manual open vs already-open rehydrate
+  const briefCtxDet = chatStream.querySelector('details.brief-ctx');
+  assert.ok(briefCtxDet);
+  const briefCtxPre = briefCtxDet.querySelector('pre');
+  briefCtxDet.open = true;
+  briefCtxDet.dispatchEvent({ type: 'toggle', target: briefCtxDet });
+  assert.equal(briefCtxPre.classList.contains('pt-reveal-in'), true);
+
+  // Synthetic toggle when already tracked in openSubDetailIds does NOT replay
+  briefCtxPre.classList.remove('pt-reveal-in');
+  briefCtxDet.open = true;
+  briefCtxDet.dispatchEvent({ type: 'toggle', target: briefCtxDet });
+  assert.equal(briefCtxPre.classList.contains('pt-reveal-in'), false);
+});
