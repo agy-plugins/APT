@@ -15448,7 +15448,7 @@
 
     if (!lineFrag) {
       const colonLineMatch = tail.match(
-        /^([\s\S]*?):([1-9]\d*)(?::\d+)?(?:-([1-9]\d*)(?::\d+)?)?$/,
+        /^([^:]+):([1-9]\d*)(?::\d+)?(?:-([1-9]\d*)(?::\d+)?)?$/,
       );
       if (colonLineMatch) {
         const stem = colonLineMatch[1];
@@ -15812,7 +15812,7 @@
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
     s = s.replace(
-      /\[([^\]]+)\]\((?:&lt;((?:[^&\n]|&(?!lt;|gt;))+)&gt;|((?:[^\s()<>]+|\([^\s()<>]*\))+))\)/g,
+      /\[([^\]]+)\]\((?:&lt;((?:[^&\n]|&(?!lt;|gt;))+)&gt;|((?:[^\s()<>]|\([^\s()<>]*\))+))\)/g,
       (fullMatch, label, angleTarget, plainTarget) => {
         const isAngle = typeof angleTarget === 'string' && angleTarget.length > 0;
         const rawEscapedTarget = isAngle ? angleTarget : plainTarget;

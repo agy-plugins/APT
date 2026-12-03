@@ -566,3 +566,37 @@ test('LRU cache purity, dynamic click-time resolution (View B managed / External
   chatStream.dispatchEvent({ type: 'click', target: evilPill });
   assert.equal(evilAuxCalls.length, 0, 'Traversal in data-file-rel must never call toggleAuxPane');
 });
+
+test('ReDoS regression (thr-413 P0-1): unclosed streaming long paths complete in linear time without backtracking and balanced-paren paths still work', () => {
+  const { api } = createMarkdownSliceSandbox({ withDomAndClick: false });
+
+  const streamingInputs = [
+    '[file](D:/project/java/.worktrees/zt-kats/thr-108-wpms-mod-dispatch/src/main/java/Foo.java',
+    `[x](${'a'.repeat(2000)} `,
+    `[x](${'(a)'.repeat(500)} `,
+    `[x](<${'a'.repeat(2000)}`,
+    `[x](D:/very/long/${'sub/'.repeat(400)}File.java:352`,
+  ];
+
+  const t0 = performance.now();
+  for (const input of streamingInputs) {
+    const html = api.renderMarkdown(input);
+    assert.equal(html.includes('file-pill'), false, 'Unclosed link prefix must not render .file-pill');
+    assert.equal(html.includes('<a '), false, 'Unclosed link prefix must not render <a>');
+    // Unclosed markdown text must be preserved verbatim (with HTML escaping for <)
+    const expectedEsc = input.replace(/</g, '&lt;');
+    assert.ok(html.includes(expectedEsc), 'Unclosed streaming prefix must preserve original text');
+  }
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 100, `Expected linear O(N) rendering under 100ms, took ${elapsedMs.toFixed(2)}ms`);
+
+  // Verify single-level balanced parenthesis paths still resolve properly as .file-pill
+  const balancedWin = api.renderMarkdown('[Foo.java](D:/project/dir(1)/Foo.java:352)');
+  assert.match(balancedWin, /class="file-pill"/);
+  assert.match(balancedWin, /data-file-uri="file:\/\/\/D:\/project\/dir\(1\)\/Foo\.java#L352"/);
+
+  const balancedRel = api.renderMarkdown('[page.tsx](src/(auth)/page.tsx:42)');
+  assert.match(balancedRel, /class="file-pill"/);
+  assert.match(balancedRel, /data-file-rel="src\/\(auth\)\/page\.tsx"/);
+  assert.match(balancedRel, /data-file-line="#L42"/);
+});
