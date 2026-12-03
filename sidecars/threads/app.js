@@ -1396,6 +1396,65 @@
         'Sidecar backend is outdated (missing task_dossier_todo_edit capability). Reload the plugin or Antigravity window.',
       dossierTodoAdvanceUnsupported:
         'Sidecar backend is outdated (missing task_dossier_todo_advance capability). Reload the plugin or Antigravity window.',
+      dossierAutoHdr: 'Task Dossier Auto-Update',
+      dossierAutoBadgeReload: 'Reload required',
+      dossierAutoModeLabel: 'Background AI Mode',
+      dossierAutoModeOptions: {
+        milestone: 'Milestone (Recommended)',
+        complete_only: 'Complete Only',
+        off: 'Off',
+      },
+      dossierAutoModeShort: {
+        milestone: 'Milestone',
+        complete_only: 'Complete Only',
+        off: 'Off',
+      },
+      dossierAutoModeFollow: (modeLbl) => `Follow Global Default (${modeLbl})`,
+      dossierAutoModeDescGlobal:
+        'Controls automatic background AI dossier refreshes on thread/task milestones. Deterministic timeline sync still runs at zero token cost when a dossier file exists; manual AI Summarize is always available.',
+      dossierAutoModeDescProject: (proj) =>
+        `Overrides task dossier auto-update for "${proj}" only. Choose Follow Global Default or leave cooldown blank to inherit global settings.`,
+      dossierAutoCooldownLabel: 'Cooldown (min)',
+      dossierAutoCooldownDesc:
+        'Per-task AI auto-refresh cooldown (1-60 min). Does not block manual AI Summarize.',
+      dossierAutoSourceGlobal: 'Global Default',
+      dossierAutoSourceProject: 'Project Override',
+      dossierAutoEffectiveSummary: (modeLbl, min) => `Effective: ${modeLbl}, ${min}m cooldown`,
+      dossierAutoSaveBtn: 'Save Auto-Update',
+      dossierAutoSavingBtn: 'Saving…',
+      dossierAutoResetGlobalBtn: 'Reset',
+      dossierAutoResetProjectBtn: 'Clear Project Override',
+      dossierAutoSavedToast: 'Dossier auto-update settings saved',
+      dossierAutoResetToast: 'Dossier auto-update settings reset to defaults',
+      dossierAutoClearedProjToast: 'Cleared project dossier auto-update override',
+      dossierAutoSaveErr: 'Failed to save dossier auto-update settings',
+      dossierAutoCooldownInvalidErr: 'Cooldown must be an integer between 1 and 60 minutes.',
+      dossierAutoUnsupportedErr:
+        'Sidecar backend is outdated (missing dossier auto-update support). Reload the plugin or Antigravity window.',
+      dossierBgSrcAutoPill: 'Auto',
+      dossierBgSrcManualPill: 'Manual',
+      dossierBgAutoRunningText: (tid) =>
+        tid ? `Auto-updating dossier in background (${tid})` : 'Auto-updating dossier in background',
+      dossierBgAutoConflictText: (tid) =>
+        tid
+          ? `Dossier was edited manually during auto-update; auto-overwrite skipped (${tid})`
+          : 'Dossier was edited manually during auto-update; auto-overwrite skipped',
+      dossierBgAutoFailedTitle: 'Automatic dossier update failed',
+      dossierBgAutoCanceledText: (tid) =>
+        tid ? `Automatic dossier update canceled (${tid})` : 'Automatic dossier update canceled',
+      dossierMetaAutoSyncLabel: 'Last Auto Timeline Sync',
+      dossierAutoReasonLabels: {
+        thread_completed: 'Triggered by thread completion',
+        thread_archived: 'Triggered by thread archive',
+        task_completed: 'Triggered by task completion',
+      },
+      dossierAutoSyncEventLabels: {
+        thread_completed: 'Thread completed',
+        thread_archived: 'Thread archived',
+        task_completed: 'Task completed',
+        task_reopened: 'Task reopened',
+        doc_attached: 'Doc attached',
+      },
       ctxWindowTitle: 'Context window',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -2945,6 +3004,65 @@
         '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_edit 能力）。请重开 APT 或重载 Antigravity 窗口。',
       dossierTodoAdvanceUnsupported:
         '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_advance 能力）。请重开 APT 或重载 Antigravity 窗口。',
+      dossierAutoHdr: '任务档案自动更新',
+      dossierAutoBadgeReload: '需重载',
+      dossierAutoModeLabel: '后台 AI 自动整理模式',
+      dossierAutoModeOptions: {
+        milestone: '里程碑自动整理（推荐）',
+        complete_only: '仅完结时整理',
+        off: '关闭',
+      },
+      dossierAutoModeShort: {
+        milestone: '里程碑',
+        complete_only: '仅完结',
+        off: '关闭',
+      },
+      dossierAutoModeFollow: (modeLbl) => `跟随全局默认（${modeLbl}）`,
+      dossierAutoModeDescGlobal:
+        '控制线程或任务里程碑触发的后台 AI 自动整理策略；只要主档案文件已存在，确定性时间线记录仍零 Token 实时同步，手动「AI 整理档案」始终不受限制。',
+      dossierAutoModeDescProject: (proj) =>
+        `仅覆盖项目「${proj}」的档案自动更新策略；选择跟随全局默认或留空冷却分钟数表示继承全局配置。`,
+      dossierAutoCooldownLabel: '整理冷却 (分钟)',
+      dossierAutoCooldownDesc:
+        '单任务 AI 自动整理冷却窗口（1-60 分钟），不限制手动点击「AI 整理档案」。',
+      dossierAutoSourceGlobal: '全局默认',
+      dossierAutoSourceProject: '当前项目覆盖',
+      dossierAutoEffectiveSummary: (modeLbl, min) => `当前生效：${modeLbl}，${min} 分钟冷却`,
+      dossierAutoSaveBtn: '保存自动更新',
+      dossierAutoSavingBtn: '保存中…',
+      dossierAutoResetGlobalBtn: '恢复默认',
+      dossierAutoResetProjectBtn: '清除项目覆盖',
+      dossierAutoSavedToast: '档案自动更新设置已保存',
+      dossierAutoResetToast: '已恢复档案自动更新默认设置',
+      dossierAutoClearedProjToast: '已清除当前项目档案自动更新覆盖',
+      dossierAutoSaveErr: '保存档案自动更新设置失败',
+      dossierAutoCooldownInvalidErr: '冷却时间必须是 1 到 60 之间的整数（分钟）。',
+      dossierAutoUnsupportedErr:
+        '当前 Sidecar 后端版本过旧（暂不支持档案自动更新配置），请重载插件或 Antigravity 窗口。',
+      dossierBgSrcAutoPill: '自动',
+      dossierBgSrcManualPill: '手动',
+      dossierBgAutoRunningText: (tid) =>
+        tid ? `后台正在自动整理档案 ${tid}` : '后台正在自动整理档案',
+      dossierBgAutoConflictText: (tid) =>
+        tid
+          ? `档案在自动整理期间被手工修改，未自动覆盖（${tid}）`
+          : '档案在自动整理期间被手工修改，未自动覆盖',
+      dossierBgAutoFailedTitle: '后台自动整理档案失败',
+      dossierBgAutoCanceledText: (tid) =>
+        tid ? `后台自动整理已取消（${tid}）` : '后台自动整理已取消',
+      dossierMetaAutoSyncLabel: '自动时间线同步',
+      dossierAutoReasonLabels: {
+        thread_completed: '触发原因：线程完成',
+        thread_archived: '触发原因：线程归档',
+        task_completed: '触发原因：任务完成',
+      },
+      dossierAutoSyncEventLabels: {
+        thread_completed: '线程完成',
+        thread_archived: '线程归档',
+        task_completed: '任务完成',
+        task_reopened: '任务重开',
+        doc_attached: '关联文档',
+      },
       ctxWindowTitle: '上下文窗口',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -4485,6 +4603,65 @@
         '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_edit 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
       dossierTodoAdvanceUnsupported:
         '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_advance 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
+      dossierAutoHdr: '任務檔案自動更新',
+      dossierAutoBadgeReload: '需重新載入',
+      dossierAutoModeLabel: '背景 AI 自動整理模式',
+      dossierAutoModeOptions: {
+        milestone: '里程碑自動整理（推薦）',
+        complete_only: '僅完結時整理',
+        off: '關閉',
+      },
+      dossierAutoModeShort: {
+        milestone: '里程碑',
+        complete_only: '僅完結',
+        off: '關閉',
+      },
+      dossierAutoModeFollow: (modeLbl) => `跟隨全域預設（${modeLbl}）`,
+      dossierAutoModeDescGlobal:
+        '控制執行緒或任務里程碑觸發的背景 AI 自動整理策略；只要主檔案文件已存在，確定性時間線紀錄仍以零 Token 即時同步，手動「AI 整理檔案」始終不受限制。',
+      dossierAutoModeDescProject: (proj) =>
+        `僅覆寫專案「${proj}」的檔案自動更新策略；選擇跟隨全域預設或留空冷卻分鐘數表示繼承全域設定。`,
+      dossierAutoCooldownLabel: '整理冷卻 (分鐘)',
+      dossierAutoCooldownDesc:
+        '單任務 AI 自動整理冷卻視窗（1-60 分鐘），不限制手動點擊「AI 整理檔案」。',
+      dossierAutoSourceGlobal: '全域預設',
+      dossierAutoSourceProject: '目前專案覆寫',
+      dossierAutoEffectiveSummary: (modeLbl, min) => `目前生效：${modeLbl}，${min} 分鐘冷卻`,
+      dossierAutoSaveBtn: '儲存自動更新',
+      dossierAutoSavingBtn: '儲存中…',
+      dossierAutoResetGlobalBtn: '恢復預設',
+      dossierAutoResetProjectBtn: '清除專案覆寫',
+      dossierAutoSavedToast: '檔案自動更新設定已儲存',
+      dossierAutoResetToast: '已恢復檔案自動更新預設設定',
+      dossierAutoClearedProjToast: '已清除目前專案檔案自動更新覆寫',
+      dossierAutoSaveErr: '儲存檔案自動更新設定失敗',
+      dossierAutoCooldownInvalidErr: '冷卻時間必須是 1 到 60 之間的整數（分鐘）。',
+      dossierAutoUnsupportedErr:
+        '目前 Sidecar 後端版本過舊（暫不支援檔案自動更新設定），請重載外掛或 Antigravity 視窗。',
+      dossierBgSrcAutoPill: '自動',
+      dossierBgSrcManualPill: '手動',
+      dossierBgAutoRunningText: (tid) =>
+        tid ? `背景正在自動整理檔案 ${tid}` : '背景正在自動整理檔案',
+      dossierBgAutoConflictText: (tid) =>
+        tid
+          ? `檔案在自動整理期間被手動修改，未自動覆蓋（${tid}）`
+          : '檔案在自動整理期間被手動修改，未自動覆蓋',
+      dossierBgAutoFailedTitle: '背景自動整理檔案失敗',
+      dossierBgAutoCanceledText: (tid) =>
+        tid ? `背景自動整理已取消（${tid}）` : '背景自動整理已取消',
+      dossierMetaAutoSyncLabel: '自動時間線同步',
+      dossierAutoReasonLabels: {
+        thread_completed: '觸發原因：執行緒完成',
+        thread_archived: '觸發原因：執行緒封存',
+        task_completed: '觸發原因：任務完成',
+      },
+      dossierAutoSyncEventLabels: {
+        thread_completed: '執行緒完成',
+        thread_archived: '執行緒封存',
+        task_completed: '任務完成',
+        task_reopened: '任務重開',
+        doc_attached: '關聯文件',
+      },
       ctxWindowTitle: '上下文視窗',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -5281,6 +5458,11 @@
   let codexDirtyByUser = false;
   let codexDraftSandbox = 'workspace-write'; // 'follow' | 'workspace-write' | 'danger-full-access'
   let codexToastTimer = null;
+  let dossierAutoSaving = false;
+  let dossierAutoDirtyByUser = false;
+  let dossierAutoDraftMode = '';
+  let dossierAutoDraftCooldownMin = '';
+  let dossierAutoToastTimer = null;
   let externalCodexExpanded = false;
   let externalCodexLoading = false;
   let externalCodexLoaded = false;
@@ -5472,6 +5654,16 @@
   const elBtnWdPatrolNow = document.getElementById('btn-wd-patrol-now');
   const elWdSettingsToast = document.getElementById('wd-settings-toast');
   const elWdSettingsErr = document.getElementById('wd-settings-err');
+  const elDossierAutoCard = document.getElementById('settings-dossier-auto-card');
+  const elDossierAutoStatusBadge = document.getElementById('dossier-auto-status-badge');
+  const elSetDossierAutoMode = document.getElementById('set-dossier-auto-mode');
+  const elSetDossierAutoCooldown = document.getElementById('set-dossier-auto-cooldown');
+  const elDossierAutoSettingsMeta = document.getElementById('dossier-auto-settings-meta');
+  const elDossierAutoUnsupportedHint = document.getElementById('dossier-auto-unsupported-hint');
+  const elBtnDossierAutoSave = document.getElementById('btn-dossier-auto-save');
+  const elBtnDossierAutoReset = document.getElementById('btn-dossier-auto-reset');
+  const elDossierAutoSettingsToast = document.getElementById('dossier-auto-settings-toast');
+  const elDossierAutoSettingsErr = document.getElementById('dossier-auto-settings-err');
   const elBtnChatCoord = document.getElementById('btn-chat-coord');
   const elChatStream = document.getElementById('chat-stream');
   const elChatInput = document.getElementById('chat-input');
@@ -5833,6 +6025,9 @@
     if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
     if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
     if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+    if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+    if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
+    if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     clearToast();
     return true;
@@ -5926,6 +6121,9 @@
         if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
         if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
         if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+        if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+        if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
+        if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
         if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         clearToast({ onlyTone: 'err' });
       } else if (openThreadId && lastRenderedItems === null && !threadRefreshInFlight) {
@@ -12492,6 +12690,10 @@
     const t = L();
     const tid = String(bg.threadId || '').trim();
     const dispId = String(bg.localId || tid || '').trim();
+    const triggerSource = bg.triggerSource === 'auto' ? 'auto' : 'manual';
+    const isAuto = triggerSource === 'auto';
+    const autoReason = String(bg.autoReason || '').trim().toLowerCase();
+    const reasonLabel = isAuto && autoReason ? String(t.dossierAutoReasonLabels?.[autoReason] || '') : '';
     const busyAttr = dossierActionBusy ? ' disabled' : '';
     const activeTool = String(bg.activeTool || '').trim();
     const toolStepCount = Math.max(0, Number(bg.toolStepCount) || 0);
@@ -12506,6 +12708,8 @@
       status,
       tid,
       dispId,
+      triggerSource,
+      autoReason,
       activeTool,
       toolStepCount,
       errText,
@@ -12513,12 +12717,15 @@
       canApply,
       Boolean(dossierActionBusy),
     ]);
-    barEl.className = `pt-dossier-bg-bar is-${status}`;
+    barEl.className = `pt-dossier-bg-bar is-${status}${isAuto ? ' is-auto' : ' is-manual'}`;
     barEl.hidden = false;
     if (lastDossierBgBarSig === sig && barEl.innerHTML) {
       return;
     }
     lastDossierBgBarSig = sig;
+
+    const srcPillTitle = reasonLabel ? ` title="${esc(reasonLabel)}"` : '';
+    const srcPillHtml = `<span class="pt-dossier-bg-src-pill ${isAuto ? 'is-auto' : 'is-manual'}"${srcPillTitle}>${esc(isAuto ? t.dossierBgSrcAutoPill : t.dossierBgSrcManualPill)}</span>`;
 
     let dotHtml = '<span class="sdot" aria-hidden="true"></span>';
     let titleHtml = '';
@@ -12527,11 +12734,13 @@
 
     if (status === 'running') {
       dotHtml = '<span class="sdot run" aria-hidden="true"></span>';
-      titleHtml = `<span>${esc(t.dossierBgRunningText(''))}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      const runHeadline = isAuto ? t.dossierBgAutoRunningText('') : t.dossierBgRunningText('');
+      titleHtml = `${srcPillHtml}<span>${esc(runHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
       const metaStr =
         activeTool || toolStepCount > 0 ? t.dossierBgToolMeta(activeTool, toolStepCount) : '';
-      if (metaStr) {
-        extraHtml = `<div class="pt-dossier-bg-meta">${esc(metaStr)}</div>`;
+      const combinedMeta = [reasonLabel, metaStr].filter(Boolean).join(' | ');
+      if (combinedMeta) {
+        extraHtml = `<div class="pt-dossier-bg-meta">${esc(combinedMeta)}</div>`;
       }
       actsHtml = [
         tid
@@ -12543,10 +12752,14 @@
         .join('');
     } else if (status === 'conflict') {
       dotHtml = '<span class="sdot warn" aria-hidden="true"></span>';
-      titleHtml = `<span>${esc(t.dossierBgConflictText(''))}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
-      if (previewSnippet) {
-        extraHtml = `<div class="pt-dossier-bg-preview mono">${esc(previewSnippet)}</div>`;
-      }
+      const conflictHeadline = isAuto ? t.dossierBgAutoConflictText('') : t.dossierBgConflictText('');
+      titleHtml = `${srcPillHtml}<span>${esc(conflictHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      extraHtml = [
+        reasonLabel ? `<div class="pt-dossier-bg-meta">${esc(reasonLabel)}</div>` : '',
+        previewSnippet ? `<div class="pt-dossier-bg-preview mono">${esc(previewSnippet)}</div>` : '',
+      ]
+        .filter(Boolean)
+        .join('');
       actsHtml = [
         tid
           ? `<button type="button" class="row-act" data-action="dossier-bg-preview" data-thread-id="${esc(tid)}">${esc(t.dossierBgViewOutputBtn)}</button>`
@@ -12558,10 +12771,14 @@
         .join('');
     } else if (status === 'failed') {
       dotHtml = '<span class="sdot err" aria-hidden="true"></span>';
-      titleHtml = `<span>${esc(t.dossierBgFailedTitle)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
-      if (errText) {
-        extraHtml = `<div class="pt-dossier-bg-err">${esc(errText)}</div>`;
-      }
+      const failedHeadline = isAuto ? t.dossierBgAutoFailedTitle : t.dossierBgFailedTitle;
+      titleHtml = `${srcPillHtml}<span>${esc(failedHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      extraHtml = [
+        reasonLabel ? `<div class="pt-dossier-bg-meta">${esc(reasonLabel)}</div>` : '',
+        errText ? `<div class="pt-dossier-bg-err">${esc(errText)}</div>` : '',
+      ]
+        .filter(Boolean)
+        .join('');
       actsHtml = [
         tid
           ? `<button type="button" class="row-act" data-action="dossier-bg-preview" data-thread-id="${esc(tid)}">${esc(t.dossierBgViewOutputBtn)}</button>`
@@ -12574,7 +12791,11 @@
         .join('');
     } else {
       dotHtml = '<span class="sdot" aria-hidden="true"></span>';
-      titleHtml = `<span>${esc(t.dossierBgCanceledText(''))}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      const canceledHeadline = isAuto ? t.dossierBgAutoCanceledText('') : t.dossierBgCanceledText('');
+      titleHtml = `${srcPillHtml}<span>${esc(canceledHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      if (reasonLabel) {
+        extraHtml = `<div class="pt-dossier-bg-meta">${esc(reasonLabel)}</div>`;
+      }
       actsHtml = [
         `<button type="button" class="row-act act-primary" data-action="dossier-bg-retry"${busyAttr}>${esc(t.dossierBgRetryBtn)}</button>`,
         `<button type="button" class="row-act" data-action="dossier-bg-dismiss" data-thread-id="${esc(tid)}"${busyAttr}>${esc(t.dossierBgCloseBtn)}</button>`,
@@ -12985,6 +13206,22 @@
     const rmPct = rmTotal > 0 ? Math.round((rmDone / rmTotal) * 100) : 0;
     const updatedAt = String(d.updatedAt || tk?.updatedAt || '').trim();
     const ago = updatedAt ? relTimeAgo(updatedAt) : '';
+    const lastAutoSyncRaw =
+      (d.lastDossierAutoSync && typeof d.lastDossierAutoSync === 'object'
+        ? d.lastDossierAutoSync
+        : null) ||
+      (dossierData?.lastDossierAutoSync && typeof dossierData.lastDossierAutoSync === 'object'
+        ? dossierData.lastDossierAutoSync
+        : null) ||
+      (tk?.lastDossierAutoSync && typeof tk.lastDossierAutoSync === 'object'
+        ? tk.lastDossierAutoSync
+        : null);
+    const lastAutoSyncAt = String(lastAutoSyncRaw?.updatedAt || '').trim();
+    const lastAutoSyncKind = String(lastAutoSyncRaw?.eventKind || '').trim().toLowerCase();
+    const lastAutoSyncLocalId = String(lastAutoSyncRaw?.localId || '').trim();
+    const lastAutoSyncSig = lastAutoSyncAt
+      ? `${lastAutoSyncAt}|${lastAutoSyncKind}|${lastAutoSyncLocalId}`
+      : '';
     const bgCap =
       typeof supportsTaskDossierBackgroundRefresh === 'function' &&
       supportsTaskDossierBackgroundRefresh();
@@ -13011,6 +13248,7 @@
       Boolean(d.exists),
       brief.briefPath,
       updatedAt,
+      lastAutoSyncSig,
       rmTotal,
       rmDone,
       String(roadmap?.nextTodo || ''),
@@ -13049,6 +13287,22 @@
     if (updatedAt) {
       metaParts.push(
         `<div class="pt-dossier-meta-row"><span class="pt-dossier-meta-lbl">${esc(t.dossierMetaUpdatedLabel)}</span><span class="o2-time" data-rel-ts="${esc(updatedAt)}" data-rel-fmt="ago">${esc(ago)}</span></div>`,
+      );
+    }
+    if (lastAutoSyncAt) {
+      const syncAgo = relTimeAgo(lastAutoSyncAt);
+      const kindLabel =
+        (lastAutoSyncKind && t.dossierAutoSyncEventLabels?.[lastAutoSyncKind]) ||
+        lastAutoSyncKind ||
+        '';
+      const kindPillHtml = kindLabel
+        ? `<span class="pt-dossier-autosync-kind">${esc(kindLabel)}</span>`
+        : '';
+      const tidPillHtml = lastAutoSyncLocalId
+        ? `<span class="tid-pill mono">${esc(lastAutoSyncLocalId)}</span>`
+        : '';
+      metaParts.push(
+        `<div class="pt-dossier-meta-row is-auto-sync" data-auto-sync-kind="${esc(lastAutoSyncKind)}"><span class="pt-dossier-meta-lbl">${esc(t.dossierMetaAutoSyncLabel)}</span>${kindPillHtml}${tidPillHtml}<span class="o2-time" data-rel-ts="${esc(lastAutoSyncAt)}" data-rel-fmt="ago">${esc(syncAgo)}</span></div>`,
       );
     }
     if (useInteractiveTodos || rmTotal > 0 || split.hasTodos) {
@@ -17180,6 +17434,13 @@
         } else if (typeof renderTaskDossierScreen === 'function') {
           renderTaskDossierScreen();
         }
+      }
+      if (
+        typeof settingsScreenOpen !== 'undefined' &&
+        settingsScreenOpen &&
+        typeof renderDossierAutoRefreshSettingsCard === 'function'
+      ) {
+        renderDossierAutoRefreshSettingsCard(false);
       }
     }
   }
@@ -30672,6 +30933,9 @@
     if (typeof renderCodexSettingsCard === 'function') {
       renderCodexSettingsCard(syncInputs);
     }
+    if (typeof renderDossierAutoRefreshSettingsCard === 'function') {
+      renderDossierAutoRefreshSettingsCard(syncInputs);
+    }
     if (typeof renderInstallGuardSettingsCard === 'function') {
       renderInstallGuardSettingsCard();
     }
@@ -30775,6 +31039,9 @@
     settingsDirtyByUser = false;
     wdDirtyByUser = false;
     codexDirtyByUser = false;
+    if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+    if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
+    if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
     if (typeof resetSettingsRowDrafts === 'function') {
       resetSettingsRowDrafts();
     }
@@ -30785,6 +31052,13 @@
     if (elWdSettingsErr) {
       elWdSettingsErr.hidden = true;
       elWdSettingsErr.textContent = '';
+    }
+    if (typeof elDossierAutoSettingsErr !== 'undefined' && elDossierAutoSettingsErr) {
+      elDossierAutoSettingsErr.hidden = true;
+      elDossierAutoSettingsErr.textContent = '';
+    }
+    if (typeof clearDossierAutoToast === 'function') {
+      clearDossierAutoToast();
     }
     clearUpdateCardNotice();
     elBoardScreen.hidden = true;
@@ -30815,6 +31089,7 @@
   function closeSettingsScreen() {
     if (!elSettingsScreen) return;
     clearToast({ target: 'settings' });
+    if (typeof clearDossierAutoToast === 'function') clearDossierAutoToast();
     settingsScreenOpen = false;
     elSettingsScreen.hidden = true;
     elBoardScreen.hidden = false;
@@ -41124,6 +41399,9 @@
           if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
           if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
           if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+          if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+          if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
+          if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
           if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         }
         if (coordChanged) loadedSettingsData = null;
@@ -43418,6 +43696,9 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
+      if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+      if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
+      if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('global');
       renderSettingsScreen(true);
     });
@@ -43431,6 +43712,9 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
+      if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+      if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
+      if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
       renderSettingsScreen(true);
     });
@@ -44881,6 +45165,547 @@
   if (elBtnCodexInstall) {
     elBtnCodexInstall.addEventListener('click', () => {
       openCodexInstallModal(elBtnCodexInstall);
+    });
+  }
+
+  // ---------- Task Dossier Auto-Update Settings Card (#58) ----------
+  const DOSSIER_AUTO_DEFAULT_VALS = Object.freeze({
+    mode: 'milestone',
+    cooldownMin: 5,
+    cooldownMs: 300_000,
+  });
+
+  function getDossierAutoSettingsDom() {
+    const byId = (id) =>
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(id)
+        : null;
+    return {
+      card:
+        (typeof elDossierAutoCard !== 'undefined' && elDossierAutoCard) ||
+        byId('settings-dossier-auto-card'),
+      badge:
+        (typeof elDossierAutoStatusBadge !== 'undefined' && elDossierAutoStatusBadge) ||
+        byId('dossier-auto-status-badge'),
+      modeSelect:
+        (typeof elSetDossierAutoMode !== 'undefined' && elSetDossierAutoMode) ||
+        byId('set-dossier-auto-mode'),
+      cooldownInput:
+        (typeof elSetDossierAutoCooldown !== 'undefined' && elSetDossierAutoCooldown) ||
+        byId('set-dossier-auto-cooldown'),
+      metaEl:
+        (typeof elDossierAutoSettingsMeta !== 'undefined' && elDossierAutoSettingsMeta) ||
+        byId('dossier-auto-settings-meta'),
+      unsupportedHint:
+        (typeof elDossierAutoUnsupportedHint !== 'undefined' && elDossierAutoUnsupportedHint) ||
+        byId('dossier-auto-unsupported-hint'),
+      saveBtn:
+        (typeof elBtnDossierAutoSave !== 'undefined' && elBtnDossierAutoSave) ||
+        byId('btn-dossier-auto-save'),
+      resetBtn:
+        (typeof elBtnDossierAutoReset !== 'undefined' && elBtnDossierAutoReset) ||
+        byId('btn-dossier-auto-reset'),
+      toastEl:
+        (typeof elDossierAutoSettingsToast !== 'undefined' && elDossierAutoSettingsToast) ||
+        byId('dossier-auto-settings-toast'),
+      errEl:
+        (typeof elDossierAutoSettingsErr !== 'undefined' && elDossierAutoSettingsErr) ||
+        byId('dossier-auto-settings-err'),
+    };
+  }
+
+  function isDossierAutoInputFocused() {
+    if (typeof document === 'undefined' || !document.activeElement) return false;
+    const dom = getDossierAutoSettingsDom();
+    return Boolean(
+      (dom.modeSelect && document.activeElement === dom.modeSelect) ||
+        (dom.cooldownInput && document.activeElement === dom.cooldownInput),
+    );
+  }
+
+  function clearDossierAutoToast() {
+    if (typeof dossierAutoToastTimer !== 'undefined' && dossierAutoToastTimer) {
+      clearTimeout(dossierAutoToastTimer);
+      dossierAutoToastTimer = null;
+    }
+    const dom = getDossierAutoSettingsDom();
+    if (dom.toastEl) {
+      dom.toastEl.textContent = '';
+      dom.toastEl.title = '';
+      dom.toastEl.className = 'toast';
+    }
+  }
+
+  function flashDossierAutoToast(msg, tone = 'ok', durationMs = 2800) {
+    clearDossierAutoToast();
+    const dom = getDossierAutoSettingsDom();
+    if (!dom.toastEl) {
+      if (typeof flashToast === 'function') flashToast(msg, tone, durationMs);
+      return;
+    }
+    const text = String(msg || '');
+    dom.toastEl.className =
+      tone === 'err' ? 'toast err' : tone === 'warn' ? 'toast warn' : 'toast';
+    dom.toastEl.textContent = text;
+    dom.toastEl.title = text;
+    if (text && durationMs > 0) {
+      dossierAutoToastTimer = setTimeout(() => {
+        dossierAutoToastTimer = null;
+        const curDom = getDossierAutoSettingsDom();
+        if (!curDom.toastEl) return;
+        curDom.toastEl.textContent = '';
+        curDom.toastEl.title = '';
+        curDom.toastEl.className = 'toast';
+      }, durationMs);
+    }
+  }
+
+  function parseDossierAutoModeToken(rawMode) {
+    const m = String(rawMode || '').trim().toLowerCase();
+    return m === 'milestone' || m === 'complete_only' || m === 'off' ? m : '';
+  }
+
+  function parseDossierAutoCooldownMin(rawCfg) {
+    if (!rawCfg || typeof rawCfg !== 'object') return null;
+    if (
+      'cooldownMs' in rawCfg &&
+      rawCfg.cooldownMs !== undefined &&
+      rawCfg.cooldownMs !== null &&
+      rawCfg.cooldownMs !== ''
+    ) {
+      const ms = Number(rawCfg.cooldownMs);
+      if (Number.isFinite(ms)) {
+        return Math.min(60, Math.max(1, Math.round(ms / 60_000)));
+      }
+    }
+    if (
+      'cooldownMin' in rawCfg &&
+      rawCfg.cooldownMin !== undefined &&
+      rawCfg.cooldownMin !== null &&
+      rawCfg.cooldownMin !== ''
+    ) {
+      const mins = Number(rawCfg.cooldownMin);
+      if (Number.isFinite(mins)) {
+        return Math.min(60, Math.max(1, Math.round(mins)));
+      }
+    }
+    return null;
+  }
+
+  function getDossierAutoEffectiveForSettings() {
+    const scopeKey =
+      loadedSettingsData?.scopeKey ||
+      loadedSettingsData?.effective?.scopeKey ||
+      (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+      '';
+    const effDar =
+      loadedSettingsData?.effective?.dossierAutoRefresh &&
+      typeof loadedSettingsData.effective.dossierAutoRefresh === 'object'
+        ? loadedSettingsData.effective.dossierAutoRefresh
+        : null;
+    const settingsGlobal =
+      loadedSettingsData?.settings?.dossierAutoRefresh &&
+      typeof loadedSettingsData.settings.dossierAutoRefresh === 'object'
+        ? loadedSettingsData.settings.dossierAutoRefresh
+        : null;
+    const globalSrc =
+      effDar?.global && typeof effDar.global === 'object' ? effDar.global : settingsGlobal || {};
+    const globalMode =
+      parseDossierAutoModeToken(globalSrc.mode) || DOSSIER_AUTO_DEFAULT_VALS.mode;
+    const globalCooldownMin =
+      parseDossierAutoCooldownMin(globalSrc) ??
+      parseDossierAutoCooldownMin(settingsGlobal) ??
+      DOSSIER_AUTO_DEFAULT_VALS.cooldownMin;
+
+    const settingsProjDar =
+      scopeKey &&
+      loadedSettingsData?.settings?.projects?.[scopeKey]?.dossierAutoRefresh &&
+      typeof loadedSettingsData.settings.projects[scopeKey].dossierAutoRefresh === 'object'
+        ? loadedSettingsData.settings.projects[scopeKey].dossierAutoRefresh
+        : null;
+    const effProjDar =
+      effDar?.project && typeof effDar.project === 'object' ? effDar.project : null;
+    const projSrc =
+      effProjDar && Object.keys(effProjDar).length > 0
+        ? effProjDar
+        : settingsProjDar || effProjDar || {};
+
+    const projMode = parseDossierAutoModeToken(projSrc.mode);
+    const projCooldownMin = parseDossierAutoCooldownMin(projSrc);
+    const hasProjectOverride = Boolean(
+      projMode || projCooldownMin !== null || effDar?.hasProjectOverride,
+    );
+    const mode = projMode || parseDossierAutoModeToken(effDar?.mode) || globalMode;
+    const cooldownMin =
+      projCooldownMin !== null
+        ? projCooldownMin
+        : parseDossierAutoCooldownMin(effDar) ?? globalCooldownMin;
+
+    return {
+      mode,
+      cooldownMin,
+      cooldownMs: cooldownMin * 60_000,
+      source: hasProjectOverride || effDar?.source === 'project' ? 'project' : 'global',
+      hasProjectOverride,
+      global: {
+        mode: globalMode,
+        cooldownMin: globalCooldownMin,
+        cooldownMs: globalCooldownMin * 60_000,
+      },
+      project: {
+        ...(projMode ? { mode: projMode } : {}),
+        ...(projCooldownMin !== null
+          ? { cooldownMin: projCooldownMin, cooldownMs: projCooldownMin * 60_000 }
+          : {}),
+      },
+    };
+  }
+
+  function renderDossierAutoRefreshSettingsCard(syncInputs = false) {
+    const dom = getDossierAutoSettingsDom();
+    if (!dom.card) return;
+    const t = L();
+    const supported =
+      typeof supportsTaskDossierBackgroundRefresh === 'function'
+        ? supportsTaskDossierBackgroundRefresh()
+        : true;
+    const effDar = getDossierAutoEffectiveForSettings();
+    const scopeKey =
+      loadedSettingsData?.scopeKey ||
+      loadedSettingsData?.effective?.scopeKey ||
+      (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+      '';
+    const isProject = settingsScope === 'project' && Boolean(scopeKey);
+
+    const lblHdr = document.getElementById('lbl-dossier-auto-hdr');
+    if (lblHdr) lblHdr.textContent = t.dossierAutoHdr;
+    const lblMode = document.getElementById('lbl-dossier-auto-mode');
+    if (lblMode) lblMode.textContent = t.dossierAutoModeLabel;
+    const lblCooldown = document.getElementById('lbl-dossier-auto-cooldown');
+    if (lblCooldown) lblCooldown.textContent = t.dossierAutoCooldownLabel;
+    const descMode = document.getElementById('desc-dossier-auto-mode');
+    if (descMode) {
+      const projLabel =
+        loadedSettingsData?.effective?.projectName ||
+        (typeof lastSnap !== 'undefined' ? lastSnap?.projectName : '') ||
+        loadedSettingsData?.effective?.scopeLabel ||
+        (typeof lastSnap !== 'undefined' ? lastSnap?.scopeTitle : '') ||
+        scopeKey;
+      descMode.textContent = isProject
+        ? t.dossierAutoModeDescProject(projLabel)
+        : t.dossierAutoModeDescGlobal;
+    }
+    const descCooldown = document.getElementById('desc-dossier-auto-cooldown');
+    if (descCooldown) descCooldown.textContent = t.dossierAutoCooldownDesc;
+
+    if (dom.badge) {
+      dom.badge.hidden = false;
+      if (!supported) {
+        dom.badge.className = 'update-badge warn';
+        dom.badge.textContent = t.dossierAutoBadgeReload;
+      } else {
+        const shortLabel =
+          t.dossierAutoModeShort?.[effDar.mode] ||
+          t.dossierAutoModeOptions?.[effDar.mode] ||
+          effDar.mode;
+        dom.badge.className = effDar.mode === 'off' ? 'update-badge' : 'update-badge ok';
+        dom.badge.textContent = shortLabel;
+      }
+    }
+
+    const shouldSync = Boolean(
+      !dossierAutoDirtyByUser && (syncInputs || !isDossierAutoInputFocused()),
+    );
+    if (shouldSync) {
+      if (isProject) {
+        dossierAutoDraftMode = effDar.project?.mode || 'inherit';
+        dossierAutoDraftCooldownMin =
+          typeof effDar.project?.cooldownMin === 'number'
+            ? String(effDar.project.cooldownMin)
+            : '';
+      } else {
+        dossierAutoDraftMode = effDar.global.mode;
+        dossierAutoDraftCooldownMin = String(effDar.global.cooldownMin);
+      }
+    }
+
+    if (dom.modeSelect) {
+      const globalShort =
+        t.dossierAutoModeShort?.[effDar.global.mode] ||
+        t.dossierAutoModeOptions?.[effDar.global.mode] ||
+        effDar.global.mode;
+      const optDefs = isProject
+        ? [
+            ['inherit', t.dossierAutoModeFollow(globalShort)],
+            ['milestone', t.dossierAutoModeOptions.milestone],
+            ['complete_only', t.dossierAutoModeOptions.complete_only],
+            ['off', t.dossierAutoModeOptions.off],
+          ]
+        : [
+            ['milestone', t.dossierAutoModeOptions.milestone],
+            ['complete_only', t.dossierAutoModeOptions.complete_only],
+            ['off', t.dossierAutoModeOptions.off],
+          ];
+      dom.modeSelect.innerHTML = optDefs
+        .map(([val, label]) => `<option value="${esc(val)}">${esc(label)}</option>`)
+        .join('');
+      const validValues = new Set(optDefs.map(([val]) => val));
+      const desiredMode = validValues.has(dossierAutoDraftMode)
+        ? dossierAutoDraftMode
+        : isProject
+          ? 'inherit'
+          : effDar.global.mode;
+      dossierAutoDraftMode = desiredMode;
+      dom.modeSelect.value = desiredMode;
+    }
+
+    if (dom.cooldownInput) {
+      dom.cooldownInput.placeholder = isProject
+        ? String(effDar.global.cooldownMin)
+        : String(DOSSIER_AUTO_DEFAULT_VALS.cooldownMin);
+      if (shouldSync) {
+        dom.cooldownInput.value = dossierAutoDraftCooldownMin;
+      }
+    }
+
+    const controlsDisabled = !supported || dossierAutoSaving;
+    if (dom.modeSelect) dom.modeSelect.disabled = controlsDisabled;
+    if (dom.cooldownInput) dom.cooldownInput.disabled = controlsDisabled;
+
+    if (dom.unsupportedHint) {
+      dom.unsupportedHint.hidden = supported;
+      dom.unsupportedHint.textContent = supported ? '' : t.dossierAutoUnsupportedErr;
+    }
+
+    if (dom.metaEl) {
+      const srcLabel = effDar.hasProjectOverride
+        ? t.dossierAutoSourceProject
+        : t.dossierAutoSourceGlobal;
+      const effModeLabel =
+        t.dossierAutoModeShort?.[effDar.mode] ||
+        t.dossierAutoModeOptions?.[effDar.mode] ||
+        effDar.mode;
+      const summaryText = t.dossierAutoEffectiveSummary(effModeLabel, effDar.cooldownMin);
+      dom.metaEl.innerHTML =
+        `<span class="wd-meta-item" data-meta="source">${esc(srcLabel)}</span>` +
+        `<span class="wd-meta-item" data-meta="effective">${esc(summaryText)}</span>`;
+      if (typeof dom.metaEl.setAttribute === 'function') {
+        dom.metaEl.setAttribute('aria-label', `${srcLabel}, ${summaryText}`);
+      }
+    }
+
+    if (dom.saveBtn) {
+      dom.saveBtn.disabled = controlsDisabled;
+      dom.saveBtn.textContent = dossierAutoSaving
+        ? t.dossierAutoSavingBtn
+        : t.dossierAutoSaveBtn;
+    }
+    if (dom.resetBtn) {
+      dom.resetBtn.textContent = isProject
+        ? t.dossierAutoResetProjectBtn
+        : t.dossierAutoResetGlobalBtn;
+      dom.resetBtn.disabled =
+        controlsDisabled ||
+        (isProject && !effDar.hasProjectOverride && !dossierAutoDirtyByUser);
+    }
+  }
+
+  function readDossierAutoSettingsDraft(activeScope = 'global') {
+    const t = L();
+    const dom = getDossierAutoSettingsDom();
+    const isProject = activeScope === 'project';
+    const rawMode = String(
+      (dom.modeSelect ? dom.modeSelect.value : dossierAutoDraftMode) || '',
+    )
+      .trim()
+      .toLowerCase();
+    const validMode = parseDossierAutoModeToken(rawMode);
+    const rawCooldown = String(
+      (dom.cooldownInput ? dom.cooldownInput.value : dossierAutoDraftCooldownMin) ?? '',
+    ).trim();
+
+    const patch = {};
+    if (isProject) {
+      patch.mode = validMode || '';
+      if (!rawCooldown) {
+        patch.cooldownMs = '';
+      } else {
+        const n = Number(rawCooldown);
+        if (!Number.isFinite(n)) {
+          return { ok: false, error: t.dossierAutoCooldownInvalidErr };
+        }
+        patch.cooldownMin = Math.min(60, Math.max(1, Math.round(n)));
+      }
+      return { ok: true, patch };
+    }
+
+    patch.mode = validMode || DOSSIER_AUTO_DEFAULT_VALS.mode;
+    if (!rawCooldown) {
+      patch.cooldownMin = DOSSIER_AUTO_DEFAULT_VALS.cooldownMin;
+    } else {
+      const n = Number(rawCooldown);
+      if (!Number.isFinite(n)) {
+        return { ok: false, error: t.dossierAutoCooldownInvalidErr };
+      }
+      patch.cooldownMin = Math.min(60, Math.max(1, Math.round(n)));
+    }
+    return { ok: true, patch };
+  }
+
+  async function submitDossierAutoSettingsSave(reset = false) {
+    if (dossierAutoSaving) return;
+    const t = L();
+    const dom = getDossierAutoSettingsDom();
+    const supported =
+      typeof supportsTaskDossierBackgroundRefresh === 'function'
+        ? supportsTaskDossierBackgroundRefresh()
+        : true;
+    if (!supported) {
+      flashDossierAutoToast(t.dossierAutoUnsupportedErr, 'err', 3600);
+      return;
+    }
+    const scopeKey =
+      loadedSettingsData?.scopeKey ||
+      loadedSettingsData?.effective?.scopeKey ||
+      (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+      '';
+    const activeScope = settingsScope === 'project' && scopeKey ? 'project' : 'global';
+
+    let draftPatch = null;
+    if (!reset) {
+      const draftRes = readDossierAutoSettingsDraft(activeScope);
+      if (!draftRes.ok) {
+        if (dom.errEl) {
+          dom.errEl.hidden = false;
+          dom.errEl.textContent = draftRes.error;
+        }
+        flashDossierAutoToast(draftRes.error, 'err', 3600);
+        return;
+      }
+      draftPatch = draftRes.patch;
+    }
+
+    dossierAutoSaving = true;
+    clearDossierAutoToast();
+    if (dom.errEl) {
+      dom.errEl.hidden = true;
+      dom.errEl.textContent = '';
+    }
+    renderDossierAutoRefreshSettingsCard(false);
+
+    try {
+      if (typeof syncHostConversationScope === 'function') {
+        await syncHostConversationScope();
+      }
+      const prevScopeKey = loadedSettingsData?.scopeKey || '';
+      const basePayload = {
+        scope: activeScope,
+        section: 'dossier_auto_refresh',
+        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+        reset: Boolean(reset),
+      };
+      const payload =
+        typeof buildScopePayload === 'function' ? buildScopePayload(basePayload) : basePayload;
+      if (!reset) {
+        payload.dossierAutoRefresh = draftPatch;
+      }
+      const res = await postApi(
+        '/api/settings_save',
+        '',
+        payload,
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (!res?.ok || (!res?.settings?.dossierAutoRefresh && !res?.effective?.dossierAutoRefresh)) {
+        const msg =
+          res?.error || (res?.ok ? t.dossierAutoUnsupportedErr : t.dossierAutoSaveErr);
+        const curDom = getDossierAutoSettingsDom();
+        if (curDom.errEl) {
+          curDom.errEl.hidden = false;
+          curDom.errEl.textContent = msg;
+        }
+        flashDossierAutoToast(msg, 'err', 3600);
+        return;
+      }
+      const nextScopeKey =
+        activeScope === 'global' && prevScopeKey
+          ? prevScopeKey
+          : res.scopeKey || res.effective?.scopeKey || scopeKey;
+      loadedSettingsData = {
+        settings: res.settings,
+        effective: res.effective,
+        scopeKey: nextScopeKey,
+        coordinatorModelDisplayName:
+          res.coordinatorModelDisplayName ||
+          res.effective?.coordinatorModelDisplayName ||
+          loadedSettingsData?.coordinatorModelDisplayName ||
+          '',
+        coordinatorModel:
+          res.coordinatorModel ||
+          res.effective?.coordinatorModel ||
+          loadedSettingsData?.coordinatorModel ||
+          '',
+      };
+      dossierAutoDirtyByUser = false;
+      dossierAutoDraftMode = '';
+      dossierAutoDraftCooldownMin = '';
+      renderDossierAutoRefreshSettingsCard(true);
+      flashDossierAutoToast(
+        reset
+          ? activeScope === 'project'
+            ? t.dossierAutoClearedProjToast
+            : t.dossierAutoResetToast
+          : t.dossierAutoSavedToast,
+      );
+    } catch (err) {
+      const msg = err?.message || t.dossierAutoSaveErr;
+      const curDom = getDossierAutoSettingsDom();
+      if (curDom.errEl) {
+        curDom.errEl.hidden = false;
+        curDom.errEl.textContent = msg;
+      }
+      flashDossierAutoToast(msg, 'err', 3600);
+    } finally {
+      dossierAutoSaving = false;
+      renderDossierAutoRefreshSettingsCard(false);
+    }
+  }
+
+  if (typeof elSetDossierAutoMode !== 'undefined' && elSetDossierAutoMode) {
+    elSetDossierAutoMode.addEventListener('change', () => {
+      dossierAutoDraftMode = String(elSetDossierAutoMode.value || '').trim().toLowerCase();
+      dossierAutoDirtyByUser = true;
+      const dom = getDossierAutoSettingsDom();
+      if (dom.errEl) {
+        dom.errEl.hidden = true;
+        dom.errEl.textContent = '';
+      }
+      renderDossierAutoRefreshSettingsCard(false);
+    });
+  }
+  if (typeof elSetDossierAutoCooldown !== 'undefined' && elSetDossierAutoCooldown) {
+    const onDossierAutoCooldownEdit = () => {
+      dossierAutoDraftCooldownMin = String(elSetDossierAutoCooldown.value ?? '').trim();
+      dossierAutoDirtyByUser = true;
+      const dom = getDossierAutoSettingsDom();
+      if (dom.errEl) {
+        dom.errEl.hidden = true;
+        dom.errEl.textContent = '';
+      }
+      if (dom.resetBtn && !dossierAutoSaving) {
+        dom.resetBtn.disabled = false;
+      }
+    };
+    elSetDossierAutoCooldown.addEventListener('input', onDossierAutoCooldownEdit);
+    elSetDossierAutoCooldown.addEventListener('change', onDossierAutoCooldownEdit);
+  }
+  if (typeof elBtnDossierAutoSave !== 'undefined' && elBtnDossierAutoSave) {
+    elBtnDossierAutoSave.addEventListener('click', () => {
+      submitDossierAutoSettingsSave(false);
+    });
+  }
+  if (typeof elBtnDossierAutoReset !== 'undefined' && elBtnDossierAutoReset) {
+    elBtnDossierAutoReset.addEventListener('click', () => {
+      submitDossierAutoSettingsSave(true);
     });
   }
 

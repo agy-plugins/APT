@@ -638,6 +638,41 @@
         <div id="codex-settings-err" class="err" hidden></div>
       </div>
 
+      <div id="settings-dossier-auto-card" class="pt-card dossier-auto-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-dossier-auto-hdr" class="settings-card-title">Task Dossier Auto-Update</span>
+          <span id="dossier-auto-status-badge" class="update-badge" hidden></span>
+        </div>
+
+        <div class="dossier-auto-row">
+          <div class="field dossier-auto-field">
+            <label id="lbl-dossier-auto-mode" for="set-dossier-auto-mode" class="settings-sublabel">Background AI Mode</label>
+            <select id="set-dossier-auto-mode">
+              <option value="milestone">Milestone (Recommended)</option>
+              <option value="complete_only">Complete Only</option>
+              <option value="off">Off</option>
+            </select>
+            <div id="desc-dossier-auto-mode" class="settings-field-hint"></div>
+          </div>
+
+          <div class="field dossier-auto-field">
+            <label id="lbl-dossier-auto-cooldown" for="set-dossier-auto-cooldown" class="settings-sublabel">Cooldown (min)</label>
+            <input id="set-dossier-auto-cooldown" class="wd-num-input dossier-auto-num-input" type="number" min="1" max="60" step="1" inputmode="numeric">
+            <div id="desc-dossier-auto-cooldown" class="settings-field-hint"></div>
+          </div>
+        </div>
+
+        <div id="dossier-auto-settings-meta" class="wd-status-meta dossier-auto-meta"></div>
+        <div id="dossier-auto-unsupported-hint" class="settings-field-hint" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" id="btn-dossier-auto-save" class="btn-solid">Save Auto-Update</button>
+          <button type="button" id="btn-dossier-auto-reset" class="btn-secondary">Reset</button>
+          <span id="dossier-auto-settings-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+        <div id="dossier-auto-settings-err" class="err" hidden></div>
+      </div>
+
       <div id="settings-appearance-card" class="pt-card appearance-card">
         <div class="settings-card-hdr">
           <span id="lbl-appearance-hdr" class="settings-card-title">Companion &amp; Motion</span>

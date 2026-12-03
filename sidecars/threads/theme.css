@@ -11508,6 +11508,58 @@ button.row-act.act-legacy-split:disabled {
   }
 }
 
+/* ---------- Task Dossier Auto-Update Settings Card (#58) ---------- */
+#settings-dossier-auto-card,
+.dossier-auto-card {
+  min-width: 0;
+}
+.dossier-auto-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(110px, 0.85fr);
+  gap: 8px 10px;
+  align-items: start;
+}
+.dossier-auto-field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+.dossier-auto-field select {
+  height: 30px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.dossier-auto-num-input {
+  height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.dossier-auto-num-input:disabled,
+.dossier-auto-field select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.dossier-auto-meta {
+  margin-top: 9px;
+}
+#settings-dossier-auto-card #dossier-auto-settings-err {
+  margin-top: 8px;
+}
+:root[data-theme="light"] #settings-dossier-auto-card select,
+:root[data-theme="light"] #settings-dossier-auto-card input[type="number"] {
+  background: #ffffff;
+  border-color: var(--pt-line-strong);
+  color: #111827;
+}
+:root[data-theme="light"] #settings-dossier-auto-card .wd-meta-item[data-meta="source"] {
+  background: var(--pt-surface-2);
+  border: 1px solid var(--pt-line);
+  color: var(--pt-fg);
+}
+@media (max-width: 320px) {
+  .dossier-auto-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- v1.3.2 Codex G1-G9 Preview, Trace Diff, Header & Error States ---------- */
 .o2-err-badge {
   display: inline-flex;
@@ -13367,6 +13419,46 @@ button.row-act.act-legacy-split:disabled {
 .pt-dossier-bg-bar.is-failed .pt-dossier-bg-title {
   color: var(--pt-stop-red, #f87171);
 }
+.pt-dossier-bg-src-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: var(--pt-r-pill);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pt-dossier-bg-src-pill.is-auto {
+  background: var(--pt-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--pt-accent) 42%, transparent);
+  color: var(--pt-accent);
+}
+.pt-dossier-bg-src-pill.is-manual {
+  background: var(--pt-surface-2);
+  border: 1px solid var(--pt-line);
+  color: var(--pt-sub);
+}
+.pt-dossier-autosync-kind {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--pt-r-pill);
+  background: var(--pt-surface-2);
+  border: 1px solid var(--pt-line);
+  color: var(--pt-fg-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .pt-dossier-bg-meta {
   font-size: 11px;
   line-height: 1.35;
@@ -14153,6 +14245,21 @@ button.row-act.act-warn:hover:not(:disabled) {
 }
 :root[data-theme="light"] .pt-dossier-bg-preview {
   background: rgba(255, 255, 255, 0.85);
+}
+:root[data-theme="light"] .pt-dossier-bg-src-pill.is-auto {
+  background: color-mix(in srgb, var(--pt-accent) 12%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 38%, transparent);
+  color: #1d4ed8;
+}
+:root[data-theme="light"] .pt-dossier-bg-src-pill.is-manual {
+  background: #f3f4f6;
+  border-color: var(--pt-line-strong);
+  color: #4b5563;
+}
+:root[data-theme="light"] .pt-dossier-autosync-kind {
+  background: #f8fafc;
+  border-color: var(--pt-line-strong);
+  color: #334155;
 }
 :root[data-theme="light"] .pt-dossier-todo-conflict {
   background: #fffbeb;
