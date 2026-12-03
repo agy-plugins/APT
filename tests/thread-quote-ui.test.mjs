@@ -929,8 +929,11 @@ function createQuoteSandbox(options = {}) {
 
   const fetchCalls = [];
   const toastCalls = [];
+  const hostJumpCalls = [];
   let postApiImpl = options.postApiImpl || (async () => ({ ok: true, action: 'send' }));
   let refreshThreadImpl = options.refreshThreadImpl || (async () => {});
+  let boardFetchImpl = options.boardFetchImpl || (async () => ({ ok: true, scopeKey: '/repo/demo', threads: [] }));
+  let syncConvImpl = options.syncConvImpl || (async () => false);
 
   const navObj = { platform: options.platform || 'Win32', userAgent: options.userAgent || 'Mozilla/5.0 (Windows NT 10.0)' };
 
@@ -966,7 +969,10 @@ function createQuoteSandbox(options = {}) {
       return postApiImpl(p, g, payload, opts);
     },
     refreshThreadImpl: async (...args) => refreshThreadImpl(...args),
+    boardFetchImpl: async (url) => boardFetchImpl(url),
+    syncConvImpl: async () => syncConvImpl(),
     toastCalls,
+    hostJumpCalls,
   };
 
   vm.runInNewContext(
@@ -984,6 +990,8 @@ function createQuoteSandbox(options = {}) {
     let workspace = '/repo/demo';
     let activeScopeKey = '/repo/demo';
     let lastHostConvId = '';
+    let eventHostConvId = '';
+    let lastSdkConvId = '';
     let manualPopoutConvId = '';
     let hostProjectId = '';
     let scopeEpoch = 1;
@@ -1040,8 +1048,43 @@ function createQuoteSandbox(options = {}) {
     const composerDraftsByThread = new Map();
     let composerLastSelectionOffsets = { start: 0, end: 0 };
     let sourceLocatePulseTimer = null;
+    let sourceLocatePulseNode = null;
     let selectedComposerQuoteId = '';
     let lastCompositionEndAt = 0;
+    let boardRefreshInFlight = false;
+    let boardRefreshQueuedForce = false;
+    let lastBoardRefreshAt = 0;
+    let lastCoordinatorTurnStamp = '';
+    let lastRelTimeRefreshAt = 0;
+    let decisionsPanelCollapsed = false;
+    let memoryActiveView = 'index';
+    let memoryActiveTopicId = '';
+    let memoryActiveTopicData = null;
+    let memorySnapshot = null;
+    let memoryImeComposing = false;
+    let lastMemoryTopicsKey = '';
+    let settingsNeedsRefresh = false;
+    let loadedSettingsData = null;
+    let settingsDirtyByUser = false;
+    let wdDirtyByUser = false;
+    let codexDirtyByUser = false;
+    let lastSettingsAutoLoadAt = 0;
+    let archivedSubtab = 'threads';
+    let archivedTaskFilter = 'all';
+    let lastBoardHeaderKey = '';
+    let lastOverviewTopRenderKey = '';
+    let lastThreadsCardsRenderKey = '';
+    let threadsCardsDirty = false;
+    let threadsCardsRenderedExpanded = false;
+    let archivedVisibleLimit = 40;
+    let cachedArchivedScopeKey = '';
+    let cachedArchivedDigest = '';
+    let cachedArchivedLoaded = false;
+    let lastArchivedRenderKey = '';
+    let lastLibWtRenderKey = '';
+    let lastArchivedTasksSecRenderKey = '';
+    let dispatchModelSelectDirty = false;
+    let lastDispatchModelSelectKey = '';
     let selectionQuotePopoverOpen = false;
     let selectionQuoteSyncRaf = null;
     let selectionQuoteEventsBound = false;
@@ -1106,7 +1149,34 @@ function createQuoteSandbox(options = {}) {
     const buildScopePayload = (extra = {}) => ({ workspacePath: workspace, coordinatorId: 'coord-1', ...extra });
     const postApi = (p, g, payload, opts) => postApiImpl(p, g, payload, opts);
     const refreshOpenThread = (...args) => refreshThreadImpl(...args);
-    const refreshBoard = async () => {};
+    ${options.withRefreshBoard ? '' : 'const refreshBoard = async () => {};'}
+    const isPanelHidden = () => false;
+    const isWindowUnfocused = () => false;
+    const getEffectiveBoardPollMs = () => 2200;
+    const syncHostConversationScope = () => syncConvImpl();
+    const fetchJsonWithTimeout = async (url) => ({ data: await boardFetchImpl(url) });
+    const applyLocale = () => {};
+    const inspectServerInfo = () => {};
+    const clearExpiredToastOnRecovery = () => {};
+    const renderBoardInitErrorCard = () => {};
+    const clearBoardInitErrorCard = () => {};
+    const setMemoryDirty = () => {};
+    const resetTasksUiState = () => {};
+    const syncArchivedSubtabs = () => {};
+    const syncArchivedFilterBar = () => {};
+    const getHostConvId = () => '';
+    const getArchivableWorktreeThreads = () => [];
+    const supportsBatchArchiveWorktrees = () => false;
+    const supportsCoordinatorTasks = () => false;
+    const supportsThreadWorktreeMergeRequest = () => false;
+    const supportsMigrationTransitionNotice = () => false;
+    const isSettingsDraftDirty = () => false;
+    const resetSettingsRowDrafts = () => {};
+    const loadSettingsData = () => {};
+    const renderBoard = () => {};
+    const renderArchivedPane = () => {};
+    const hideMigrationTransitionBanner = () => {};
+    const parseDurationEpochMs = (v) => Date.parse(v);
     const abortOpenThreadRequest = () => {};
     const abortOpenExternalCodexRequest = () => {};
     const closeModelMenu = () => { modelMenuOpen = false; };
@@ -1122,7 +1192,7 @@ function createQuoteSandbox(options = {}) {
       if (!slashMenuFilteredItems.length) return;
       slashMenuActiveIndex = (slashMenuActiveIndex + delta + slashMenuFilteredItems.length) % slashMenuFilteredItems.length;
     };
-    const executeHostCommandJump = () => {};
+    const executeHostCommandJump = (cmd) => { hostJumpCalls.push(cmd); };
     ${options.withSlashAndKeydown ? '' : 'const clearActiveSlashSkill = () => { activeSlashSkill = null; };'}
     const renderComposerSkillBar = () => {};
     const getAuthorizedActiveSkillName = () => (activeSlashSkill?.name || '');
@@ -1162,6 +1232,8 @@ function createQuoteSandbox(options = {}) {
     ${extractBalancedFn(appJs, 'supportsThreadMessageQuotes')}
     ${extractBalancedFn(appJs, 'resetExtraModalBoxes')}
     ${extractBalancedFn(appJs, 'resetScopeOnWorkspaceChange')}
+    ${extractBalancedFn(appJs, 'resetScopeOnConversationChange')}
+    ${options.withRefreshBoard ? extractBalancedFn(appJs, 'refreshBoard') : ''}
     ${extractBalancedFn(appJs, 'syncSendButtonState')}
     ${extractBalancedFn(appJs, 'applyExternalReadOnlyUiState')}
     ${extractBalancedFn(appJs, 'applyInternalDossierReadOnlyUiState')}
@@ -1225,6 +1297,11 @@ function createQuoteSandbox(options = {}) {
       handleComposerEditorKeydown,
       handleComposerShiftEnter,
       handleComposerEditorInput,
+      normalizeRichComposerDom,
+      clearSourceLocatePulse,
+      resetThreadQuoteUiState,
+      isSentinelBrNode,
+      readRichComposerProjection,
       ${options.withSlashAndKeydown ? `extractSlashTriggerAtCursor,
       extractLeadingSlashCommandClient,
       clearActiveSlashSkill,
@@ -1256,6 +1333,8 @@ function createQuoteSandbox(options = {}) {
       applyInternalDossierReadOnlyUiState,
       resetExtraModalBoxes,
       resetScopeOnWorkspaceChange,
+      resetScopeOnConversationChange,
+      ${options.withRefreshBoard ? 'refreshBoard,' : ''}
       switchBoardTab,
       syncSendButtonState,
       isSendButtonStopMode,
@@ -1270,13 +1349,18 @@ function createQuoteSandbox(options = {}) {
       setImeComposing: (v) => { isImeComposing = Boolean(v); },
       setExternalSessionId: (sid) => { openExternalCodexSessionId = sid; },
       setActiveSlashSkill: (sk) => { activeSlashSkill = sk; },
+      setWorkspace: (ws) => { workspace = String(ws || ''); },
       getState: () => ({
         openThreadId,
         openExternalCodexSessionId,
         activeSlashSkill,
         selectedComposerQuoteId,
         composerDraftIds: [...composerDraftsByThread.keys()],
+        composerQuoteMetaSize: composerQuoteMetaMap.size,
+        composerLastSelectionOffsets: { ...composerLastSelectionOffsets },
         highlightedUserQuoteKeys: [...highlightedUserQuoteKeys],
+        renderedUserQuoteMetaSize: renderedUserQuoteMetaMap.size,
+        hasSourceLocatePulseTimer: Boolean(sourceLocatePulseTimer),
         pendingComposerQuotes: pendingComposerQuotes.map((q) => ({ ...q })),
         selectionQuotePopoverOpen,
         expandedUserQuoteKeys: [...expandedUserQuoteKeys],
@@ -1291,8 +1375,15 @@ function createQuoteSandbox(options = {}) {
     dom,
     fetchCalls,
     toastCalls,
+    hostJumpCalls,
     setPostApiImpl: (fn) => {
       postApiImpl = fn;
+    },
+    setBoardFetchImpl: (fn) => {
+      boardFetchImpl = fn;
+    },
+    setSyncConvImpl: (fn) => {
+      syncConvImpl = fn;
     },
   };
 }
@@ -1316,8 +1407,9 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 
     assert.equal(content.includes('\u00b7'), false, `${name} must contain zero U+00B7 middle dots`);
   }
 
-  // Zero native dialogs
+  // Zero native dialogs & zero dead hoverTitle branch
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
+  assert.equal(appJs.includes('hoverTitle'), false, 'Dead hoverTitle branch must remain removed');
 
   // Revision 24 preserved
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*24\s*;/);
@@ -2463,4 +2555,306 @@ test('User bubble interleaved segments render inline pills inside .msg-user-body
   assert.deepEqual(JSON.parse(JSON.stringify(legacy.fetchCalls[0].payload.quotes)), [
     { label: 'Quote', text: 'Legacy bar quote' },
   ]);
+});
+
+test('Review thr-428 P1-1 & P1-2: refreshBoard(scopeChanged), inline drawer close, resetScopeOnConversationChange & sourceLocatePulseTimer lifecycle', async () => {
+  const { api, dom, setBoardFetchImpl } = createQuoteSandbox({ withRefreshBoard: true });
+  const stream = dom.getEl('chat-stream');
+  const inputEl = dom.getEl('chat-input');
+  const previewPop = dom.getEl('pt-composer-quote-preview');
+
+  api.setCachedThreads([
+    { threadId: 'pt-thr-001', title: 'T1', runState: 'RUN_STATE_IDLE', archived: false },
+    { threadId: 'pt-thr-002', title: 'T2', runState: 'RUN_STATE_IDLE', archived: false },
+  ]);
+
+  // Seed draft in sibling thread pt-thr-002
+  await api.openThreadDrawer('pt-thr-002');
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'Sibling T2 saved quote' },
+    { type: 'text', text: ' Sibling T2 draft' },
+  ]);
+
+  // Switch to pt-thr-001 -> T2 saved in composerDraftsByThread
+  await api.openThreadDrawer('pt-thr-001');
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getState().composerDraftIds)), ['pt-thr-002']);
+
+  // Seed quote highlights + composer preview + locate pulse in pt-thr-001
+  api.renderThreadItems([
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Step 2 source body', showFooter: true },
+    {
+      id: 'u-long-expand',
+      kind: 'user',
+      segments: [
+        { type: 'quote', label: 'Quote', text: 'Step 2 source body', sourceStepIndex: 2 },
+        { type: 'text', text: ' check' },
+      ],
+    },
+    {
+      id: 'u-struct-exp',
+      kind: 'user',
+      text: 'body',
+      quotes: [{ label: 'Quote', text: 'Long quote '.repeat(15).trim() }],
+    },
+  ]);
+  const inlineBtn = stream.querySelector('[data-inline-quote-key="u-long-expand:seg:0"]');
+  const structBtn = stream.querySelector('[data-quote-key="u-struct-exp:0"]');
+  assert.ok(inlineBtn && structBtn);
+  stream.dispatchEvent({ type: 'click', target: inlineBtn });
+  stream.dispatchEvent({ type: 'click', target: structBtn });
+  assert.equal(api.getState().highlightedUserQuoteKeys.length, 1);
+  assert.equal(api.getState().expandedUserQuoteKeys.length, 1);
+
+  api.addComposerQuote('Step 2 source body', { label: 'Quote', sourceStepIndex: 2, sourceMsgId: 'step-2' });
+  const chipEl = inputEl.querySelectorAll('.composer-quote-chip')[0];
+  inputEl.dispatchEvent({ type: 'click', target: chipEl });
+  assert.equal(previewPop.hidden, false);
+  const locateBtn = previewPop.querySelector('[data-quote-preview-action="locate"]');
+  previewPop.dispatchEvent({ type: 'click', target: locateBtn });
+  const step2Wrap = stream.querySelector('.assistant-wrap[data-msg-id="step-2"]');
+  assert.equal(step2Wrap.classList.contains('pt-source-locate-pulse'), true);
+  assert.equal(api.getState().hasSourceLocatePulseTimer, true);
+
+  // 1. P1-2: closeThreadDrawer clears active pulse timer & class immediately
+  api.closeThreadDrawer({ refresh: false });
+  assert.equal(api.getState().hasSourceLocatePulseTimer, false);
+  assert.equal(step2Wrap.classList.contains('pt-source-locate-pulse'), false);
+  assert.equal(previewPop.hidden, true);
+
+  // 2. P1-2: openThreadDrawer (switching threads) clears active pulse timer & class
+  await api.openThreadDrawer('pt-thr-001');
+  api.renderThreadItems([
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Step 2 source body', showFooter: true },
+  ]);
+  api.locateQuotedSourceMessage({ sourceStepIndex: 2, sourceMsgId: 'step-2' }, { scroll: true });
+  assert.equal(api.getState().hasSourceLocatePulseTimer, true);
+  await api.openThreadDrawer('pt-thr-002');
+  assert.equal(api.getState().hasSourceLocatePulseTimer, false);
+  assert.equal(previewPop.hidden, true);
+  // Draft restored in pt-thr-002
+  assert.equal(api.readComposerPlainText(inputEl), ' Sibling T2 draft');
+
+  // 3. Same-scope inline drawer eviction (threads: [], same scopeKey) clears drawer UI & pulse WITHOUT wiping sibling draft
+  api.renderThreadItems([
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Step 2 source body', showFooter: true },
+  ]);
+  api.locateQuotedSourceMessage({ sourceStepIndex: 2, sourceMsgId: 'step-2' }, { scroll: true });
+  const chipT2 = inputEl.querySelectorAll('.composer-quote-chip')[0];
+  inputEl.dispatchEvent({ type: 'click', target: chipT2 });
+  assert.equal(previewPop.hidden, false);
+  // Move back to thr-001 briefly to keep thr-002 in composerDraftsByThread, then reopen thr-001 with active pulse & evict
+  await api.openThreadDrawer('pt-thr-001');
+  api.renderThreadItems([
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Step 2 source body', showFooter: true },
+  ]);
+  api.locateQuotedSourceMessage({ sourceStepIndex: 2, sourceMsgId: 'step-2' }, { scroll: true });
+  setBoardFetchImpl(async () => ({ ok: true, scopeKey: '/repo/demo', threads: [] }));
+  await api.refreshBoard(true);
+  assert.equal(api.getState().openThreadId, '');
+  assert.equal(api.getState().hasSourceLocatePulseTimer, false);
+  assert.equal(previewPop.hidden, true);
+  assert.equal(api.getState().pendingComposerQuotes.length, 0);
+  // Same-scope eviction keeps pt-thr-002 draft
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getState().composerDraftIds)), ['pt-thr-002']);
+
+  // 4. P1-1: refreshBoard(scopeChanged = true) symmetrically clears drafts, quote metadata, highlights, pulse & inline-closed drawer
+  await api.openThreadDrawer('pt-thr-002');
+  api.renderThreadItems([
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Step 2 source body', showFooter: true },
+    {
+      id: 'u-hl',
+      kind: 'user',
+      segments: [{ type: 'quote', label: 'Quote', text: 'Step 2 source body', sourceStepIndex: 2 }],
+    },
+  ]);
+  stream.dispatchEvent({ type: 'click', target: stream.querySelector('[data-inline-quote-key="u-hl:seg:0"]') });
+  api.locateQuotedSourceMessage({ sourceStepIndex: 2, sourceMsgId: 'step-2' }, { scroll: true });
+  inputEl.dispatchEvent({ type: 'click', target: inputEl.querySelectorAll('.composer-quote-chip')[0] });
+  assert.equal(api.getState().highlightedUserQuoteKeys.length, 1);
+  assert.equal(api.getState().hasSourceLocatePulseTimer, true);
+  assert.equal(previewPop.hidden, false);
+
+  setBoardFetchImpl(async () => ({ ok: true, scopeKey: '/repo/cross-project', threads: [] }));
+  await api.refreshBoard(true);
+  const stAfterCrossScope = api.getState();
+  assert.equal(stAfterCrossScope.openThreadId, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(stAfterCrossScope.composerDraftIds)), []);
+  assert.equal(stAfterCrossScope.composerQuoteMetaSize, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(stAfterCrossScope.highlightedUserQuoteKeys)), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(stAfterCrossScope.expandedUserQuoteKeys)), []);
+  assert.equal(stAfterCrossScope.renderedUserQuoteMetaSize, 0);
+  assert.equal(stAfterCrossScope.hasSourceLocatePulseTimer, false);
+  assert.equal(previewPop.hidden, true);
+  assert.equal(inputEl.childNodes.length, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(stAfterCrossScope.composerLastSelectionOffsets)), { start: 0, end: 0 });
+
+  // 5. P1-1/P1-2: resetScopeOnConversationChange resets pulse timer, drafts & quote UI state symmetrically
+  api.setWorkspace('');
+  api.setCachedThreads([
+    { threadId: 'pt-thr-001', title: 'T1', runState: 'RUN_STATE_IDLE', archived: false },
+  ]);
+  await api.openThreadDrawer('pt-thr-001');
+  api.renderThreadItems([
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Step 2 source body', showFooter: true },
+  ]);
+  api.addComposerQuote('Conv quote');
+  api.locateQuotedSourceMessage({ sourceStepIndex: 2, sourceMsgId: 'step-2' }, { scroll: true });
+  assert.equal(api.getState().hasSourceLocatePulseTimer, true);
+  api.resetScopeOnConversationChange('conv-other-workspace');
+  assert.equal(api.getState().openThreadId, '');
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getState().composerDraftIds)), []);
+  assert.equal(api.getState().composerQuoteMetaSize, 0);
+  assert.equal(api.getState().hasSourceLocatePulseTimer, false);
+  assert.equal(previewPop.hidden, true);
+  assert.equal(inputEl.childNodes.length, 0);
+});
+
+test('Review thr-428 P1-3 & P2: Chromium empty [Text(""), <br>] / <div><br></div> & block caret offsets, draft focus cursor-to-end, host_command chip protection', async () => {
+  const { api, dom, hostJumpCalls } = createQuoteSandbox({ withSlashAndKeydown: true });
+  const inputEl = dom.getEl('chat-input');
+  const sendBtn = dom.getEl('btn-send');
+
+  api.setOpenThread({ threadId: 'pt-thr-001', runState: 'RUN_STATE_RUNNING', archived: false });
+
+  // 1. P1-3: Chrome [Text(""), <br>] & [<br>, Text("")] after delete-all -> treated empty & cleared completely for :empty placeholder
+  inputEl.replaceChildren(dom.makeTextNode(''), dom.doc.createElement('br'));
+  assert.equal(api.readComposerLogicalText(inputEl), '');
+  assert.equal(api.isComposerEmpty(inputEl), true);
+  api.syncSendButtonState();
+  assert.equal(sendBtn.dataset.mode, 'stop');
+  api.normalizeRichComposerDom(inputEl);
+  assert.equal(inputEl.childNodes.length, 0, '[Text(""), <br>] must normalize to zero childNodes for CSS :empty');
+
+  inputEl.replaceChildren(dom.doc.createElement('br'), dom.makeTextNode(''));
+  assert.equal(api.isComposerEmpty(inputEl), true);
+  api.normalizeRichComposerDom(inputEl);
+  assert.equal(inputEl.childNodes.length, 0);
+
+  // 2. P1-3: Block empty lines <div><br></div> and <p><br></p> must NOT collapse newlines
+  const divBlank1 = dom.doc.createElement('div');
+  divBlank1.appendChild(dom.doc.createElement('br'));
+  const divLine3 = dom.doc.createElement('div');
+  const divLine3Text = dom.makeTextNode('line3');
+  divLine3.appendChild(divLine3Text);
+  inputEl.replaceChildren(dom.makeTextNode('line1'), divBlank1, divLine3);
+
+  assert.equal(api.readComposerLogicalText(inputEl), 'line1\n\nline3');
+  assert.equal(api.readComposerPlainText(inputEl), 'line1\n\nline3');
+
+  // Cursor inside empty line 2 (divBlank1, 0) -> offset 6 ('line1\n'.length)
+  dom.doc.activeElement = inputEl;
+  const rEmptyLine = dom.makeRange();
+  rEmptyLine.setStart(divBlank1, 0);
+  rEmptyLine.setEnd(divBlank1, 0);
+  dom.getSelection().removeAllRanges();
+  dom.getSelection().addRange(rEmptyLine);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getComposerSelectionOffsets(inputEl))), {
+    start: 6,
+    end: 6,
+    collapsed: true,
+    fromSaved: false,
+  });
+
+  // normalizeRichComposerDom flattens blocks, preserves exact double newline AND exact offset 6
+  api.normalizeRichComposerDom(inputEl, { preserveSelection: true });
+  assert.equal(api.readComposerLogicalText(inputEl), 'line1\n\nline3');
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getComposerSelectionOffsets(inputEl))), {
+    start: 6,
+    end: 6,
+    collapsed: true,
+    fromSaved: false,
+  });
+
+  // Two <p><br></p> blocks represent single blank line ('\n'), and cursor in block 2 text node resolves exact offset
+  const p1 = dom.doc.createElement('p');
+  p1.appendChild(dom.doc.createElement('br'));
+  const p2 = dom.doc.createElement('p');
+  const p2Txt = dom.makeTextNode('abc');
+  p2.appendChild(p2Txt);
+  inputEl.replaceChildren(p1, p2);
+  assert.equal(api.readComposerLogicalText(inputEl), '\nabc');
+  const rP2 = dom.makeRange();
+  rP2.setStart(p2Txt, 2);
+  rP2.setEnd(p2Txt, 2);
+  dom.getSelection().removeAllRanges();
+  dom.getSelection().addRange(rP2);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getComposerSelectionOffsets(inputEl))), {
+    start: 3,
+    end: 3,
+    collapsed: true,
+    fromSaved: false,
+  });
+
+  // Two empty blocks -> '\n' (single newline, not collapsed)
+  const divA = dom.doc.createElement('div');
+  divA.appendChild(dom.doc.createElement('br'));
+  const divB = dom.doc.createElement('div');
+  divB.appendChild(dom.doc.createElement('br'));
+  inputEl.replaceChildren(divA, divB);
+  assert.equal(api.readComposerLogicalText(inputEl), '\n');
+
+  // saveComposerDraftForThread saves accurate Chrome block newlines before normalization
+  const divSave = dom.doc.createElement('div');
+  divSave.appendChild(dom.makeTextNode('endLine'));
+  const divMid = dom.doc.createElement('div');
+  divMid.appendChild(dom.doc.createElement('br'));
+  inputEl.replaceChildren(dom.makeTextNode('startLine'), divMid, divSave);
+  api.saveComposerDraftForThread('pt-thr-draft-blk');
+  api.writeComposerContent(inputEl, '');
+  api.restoreComposerDraftForThread('pt-thr-draft-blk');
+  assert.equal(api.readComposerPlainText(inputEl), 'startLine\n\nendLine');
+
+  // 3. P2: openThreadDrawer restores draft, focuses input, and places cursor at END even if browser focus() resets to 0
+  api.setCachedThreads([
+    { threadId: 'pt-thr-001', title: 'T1', runState: 'RUN_STATE_IDLE', archived: false },
+    { threadId: 'pt-thr-002', title: 'T2', runState: 'RUN_STATE_IDLE', archived: false },
+  ]);
+  await api.openThreadDrawer('pt-thr-002');
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'Restored chip' },
+    { type: 'text', text: ' Tail text' },
+  ]);
+  await api.openThreadDrawer('pt-thr-001');
+  const origFocus = inputEl.focus;
+  inputEl.focus = () => {
+    origFocus();
+    const r0 = dom.makeRange();
+    r0.setStart(inputEl, 0);
+    r0.setEnd(inputEl, 0);
+    dom.getSelection().removeAllRanges();
+    dom.getSelection().addRange(r0);
+  };
+  await api.openThreadDrawer('pt-thr-002');
+  inputEl.focus = origFocus;
+  const restoredLen = api.readComposerLogicalText(inputEl).length;
+  assert.ok(restoredLen > 1);
+  assert.equal(dom.doc.activeElement, inputEl);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getComposerSelectionOffsets(inputEl))), {
+    start: restoredLen,
+    end: restoredLen,
+    collapsed: true,
+    fromSaved: false,
+  });
+
+  // 4. P2: selectSlashCommandItem host_command stops at trailing \uFFFC quote chip and preserves trailing chips/text
+  api.writeComposerContent(inputEl, [
+    { type: 'text', text: '/comp focus ' },
+    { type: 'quote', label: 'Quote', text: 'Trailing protected quote' },
+    { type: 'text', text: ' keep-tail' },
+  ]);
+  const logicBeforeHost = api.readComposerLogicalText(inputEl);
+  api.setComposerSelectionOffsets(inputEl, 5, 5);
+  api.syncSlashMenuFromInput();
+  api.selectSlashCommandItem({
+    name: 'compact',
+    command: '/compact',
+    kind: 'host_command',
+    executionMode: 'main_window',
+  });
+  assert.equal(hostJumpCalls.length, 1);
+  assert.equal(hostJumpCalls[0], '/compact focus', `Expected clean command without \\uFFFC, got ${JSON.stringify(hostJumpCalls[0])}`);
+  assert.equal(hostJumpCalls[0].includes('\uFFFC'), false);
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 1, 'Trailing quote chip must be preserved');
+  assert.equal(api.readComposerPlainText(inputEl), ' keep-tail');
+  assert.ok(logicBeforeHost.includes('\uFFFC'));
 });

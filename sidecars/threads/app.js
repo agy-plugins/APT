@@ -4966,6 +4966,7 @@
   let selectedComposerQuoteId = '';
   let composerLastSelectionOffsets = { start: 0, end: 0 };
   let sourceLocatePulseTimer = null;
+  let sourceLocatePulseNode = null;
   let selectionQuotePopoverOpen = false;
   let selectionQuoteSyncRaf = null;
   let selectionQuoteEventsBound = false;
@@ -5433,9 +5434,14 @@
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
       if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
     }
-    if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
-    if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
-      writeComposerContent(elChatInput, '');
+    if (typeof resetThreadQuoteUiState === 'function') {
+      resetThreadQuoteUiState({ clearDrafts: true });
+    } else {
+      if (typeof clearSourceLocatePulse === 'function') clearSourceLocatePulse();
+      if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
+      if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+        writeComposerContent(elChatInput, '');
+      }
     }
     if (typeof resetExternalCodexState === 'function') {
       resetExternalCodexState({ closePreview: false });
@@ -5519,9 +5525,14 @@
         if (openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) {
           closeThreadDrawer({ refresh: false });
         }
-        if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
-        if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
-          writeComposerContent(elChatInput, '');
+        if (typeof resetThreadQuoteUiState === 'function') {
+          resetThreadQuoteUiState({ clearDrafts: true });
+        } else {
+          if (typeof clearSourceLocatePulse === 'function') clearSourceLocatePulse();
+          if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
+          if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+            writeComposerContent(elChatInput, '');
+          }
         }
         if (typeof resetExternalCodexState === 'function') {
           resetExternalCodexState({ closePreview: false });
@@ -16828,8 +16839,7 @@
           }
           const oneLine = seg.text.replace(/\s*\n+\s*/g, ' ').trim();
           const shortPreview = oneLine.length > 64 ? `${oneLine.slice(0, 64)}…` : oneLine;
-          const hoverTitle = seg.text.length > 420 ? `${seg.text.slice(0, 420)}…` : seg.text;
-          return `<button type="button" class="msg-user-quote-inline${isHighlighted ? ' is-highlighted' : ''}" data-inline-quote-key="${esc(inlineKey)}" data-inline-bubble-key="${esc(keyBase)}" aria-expanded="${isHighlighted ? 'true' : 'false'}" title="${esc(tip || hoverTitle)}"><span class="msg-user-quote-inline-ico" aria-hidden="true">${quoteIconHtml}</span><span class="msg-user-quote-inline-text">${esc(shortPreview)}</span></button>`;
+          return `<button type="button" class="msg-user-quote-inline${isHighlighted ? ' is-highlighted' : ''}" data-inline-quote-key="${esc(inlineKey)}" data-inline-bubble-key="${esc(keyBase)}" aria-expanded="${isHighlighted ? 'true' : 'false'}" title="${esc(tip)}"><span class="msg-user-quote-inline-ico" aria-hidden="true">${quoteIconHtml}</span><span class="msg-user-quote-inline-text">${esc(shortPreview)}</span></button>`;
         })
         .join('');
       const previewBodyInner = activeInlineMeta
@@ -21114,6 +21124,10 @@
     if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
     if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
     if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
+    if (typeof clearSourceLocatePulse === 'function') clearSourceLocatePulse();
+    if (typeof composerLastSelectionOffsets !== 'undefined') {
+      composerLastSelectionOffsets = { start: 0, end: 0 };
+    }
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -29737,6 +29751,9 @@
     if (typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: !isSameThreadReopen });
     }
+    if (!isSameThreadReopen && typeof clearSourceLocatePulse === 'function') {
+      clearSourceLocatePulse();
+    }
     if (!isSameThreadReopen) {
       if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
         writeComposerContent(elChatInput, '');
@@ -29787,6 +29804,9 @@
     if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
     if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
     if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
+    if (!isSameThreadReopen && typeof composerLastSelectionOffsets !== 'undefined') {
+      composerLastSelectionOffsets = { start: 0, end: 0 };
+    }
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -29811,14 +29831,13 @@
           dossierReturnInternalThreadId &&
           dossierReturnInternalThreadId === threadId),
     );
-    if (
+    const restoredDraft =
       !isSameThreadReopen &&
       !isInternalFirstFrame &&
       !preview?.archived &&
       typeof restoreComposerDraftForThread === 'function'
-    ) {
-      restoreComposerDraftForThread(threadId);
-    }
+        ? Boolean(restoreComposerDraftForThread(threadId))
+        : false;
     if (preview) {
       renderThreadHeader(preview);
     } else {
@@ -29911,6 +29930,16 @@
     ) {
       autoResizeInput();
       elChatInput.focus();
+      if (
+        (restoredDraft || !isSameThreadReopen) &&
+        typeof setComposerSelectionOffsets === 'function' &&
+        typeof readComposerLogicalText === 'function'
+      ) {
+        const endOffset = readComposerLogicalText(elChatInput).length;
+        if (endOffset > 0) {
+          setComposerSelectionOffsets(elChatInput, endOffset, endOffset);
+        }
+      }
     } else if (typeof syncSendButtonState === 'function') {
       syncSendButtonState();
     }
@@ -29972,6 +30001,10 @@
     if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
     if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
     if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
+    if (typeof clearSourceLocatePulse === 'function') clearSourceLocatePulse();
+    if (typeof composerLastSelectionOffsets !== 'undefined') {
+      composerLastSelectionOffsets = { start: 0, end: 0 };
+    }
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -30727,17 +30760,37 @@
     return br;
   }
 
-  function isSentinelBrNode(node, idx, allNodes) {
+  function isEmptyComposerTextNode(node) {
+    return Boolean(
+      node && node.nodeType === 3 && String(node.nodeValue ?? node.textContent ?? '').length === 0,
+    );
+  }
+
+  function isExplicitSentinelBrNode(node) {
+    return Boolean(
+      node &&
+        node.nodeType === 1 &&
+        String(node.tagName || '').toUpperCase() === 'BR' &&
+        (node.dataset?.ptSentinel === '1' ||
+          (typeof node.getAttribute === 'function' && node.getAttribute('data-pt-sentinel') === '1')),
+    );
+  }
+
+  function isSentinelBrNode(node, idx, allNodes, { inBlock = false } = {}) {
     if (!node || node.nodeType !== 1 || String(node.tagName || '').toUpperCase() !== 'BR') {
       return false;
     }
-    if (
-      node.dataset?.ptSentinel === '1' ||
-      (typeof node.getAttribute === 'function' && node.getAttribute('data-pt-sentinel') === '1')
-    ) {
+    if (isExplicitSentinelBrNode(node)) {
       return true;
     }
-    return Array.isArray(allNodes) && allNodes.length === 1 && idx === 0;
+    const nonEmpty = Array.isArray(allNodes)
+      ? allNodes.filter((n) => n && !isEmptyComposerTextNode(n))
+      : [];
+    const meaningfulIdx = nonEmpty.indexOf(node);
+    if (inBlock) {
+      return meaningfulIdx !== -1 && meaningfulIdx === nonEmpty.length - 1;
+    }
+    return nonEmpty.length === 1 && meaningfulIdx === 0;
   }
 
   function saveComposerQuoteMeta(meta) {
@@ -30826,10 +30879,11 @@
     const tokens = [];
     const segments = [];
     const quotes = [];
+    const nodeSpanMap = new Map();
     let logicalText = '';
     let plainText = '';
     if (!el || !el.childNodes) {
-      return { tokens, segments, quotes, logicalText, plainText };
+      return { tokens, segments, quotes, logicalText, plainText, nodeSpanMap };
     }
     const topNodes = [...el.childNodes];
     const pushTextSeg = (str) => {
@@ -30843,13 +30897,29 @@
         segments.push({ type: 'text', text: clean });
       }
     };
-    const walkFlatNode = (node, idx, siblingList) => {
+    const findPrevMeaningfulSibling = (siblingList, curIdx, inBlock) => {
+      for (let j = curIdx - 1; j >= 0; j -= 1) {
+        const prev = siblingList[j];
+        if (!prev || isEmptyComposerTextNode(prev)) continue;
+        if (
+          prev.nodeType === 1 &&
+          String(prev.tagName || '').toUpperCase() === 'BR' &&
+          isSentinelBrNode(prev, j, siblingList, { inBlock })
+        ) {
+          continue;
+        }
+        return prev;
+      }
+      return null;
+    };
+    const walkFlatNode = (node, idx, siblingList, inBlock = false) => {
       if (!node) return;
       if (node.nodeType === 3) {
         const val = String(node.nodeValue ?? node.textContent ?? '').replace(/\r\n?/g, '\n');
         const start = logicalText.length;
         logicalText += val;
         const end = logicalText.length;
+        nodeSpanMap.set(node, { start, contentStart: start, end });
         tokens.push({ kind: 'text', node, text: val, start, end });
         pushTextSeg(val);
         return;
@@ -30870,6 +30940,7 @@
         const start = logicalText.length;
         logicalText += typeof COMPOSER_QUOTE_TOKEN_CHAR === 'string' ? COMPOSER_QUOTE_TOKEN_CHAR : '\uFFFC';
         const end = logicalText.length;
+        nodeSpanMap.set(node, { start, contentStart: start, end });
         tokens.push({ kind: 'chip', node, id: meta.id, meta, start, end });
         const qEntry = {
           id: meta.id,
@@ -30885,30 +30956,43 @@
         return;
       }
       if (tag === 'BR') {
-        const sentinel = isSentinelBrNode(node, idx, siblingList);
+        const sentinel = isSentinelBrNode(node, idx, siblingList, { inBlock });
         const start = logicalText.length;
         if (!sentinel) {
           logicalText += '\n';
           pushTextSeg('\n');
         }
         const end = logicalText.length;
+        nodeSpanMap.set(node, { start, contentStart: start, end });
         tokens.push({ kind: 'br', node, sentinel, start, end });
         return;
       }
       const isBlock = tag === 'DIV' || tag === 'P' || tag === 'LI' || tag === 'BLOCKQUOTE';
-      if (isBlock && logicalText && !logicalText.endsWith('\n')) {
-        logicalText += '\n';
-        pushTextSeg('\n');
+      const outerStart = logicalText.length;
+      if (isBlock) {
+        const prevSibling = findPrevMeaningfulSibling(siblingList, idx, inBlock);
+        const prevWasBr = Boolean(
+          prevSibling &&
+            prevSibling.nodeType === 1 &&
+            String(prevSibling.tagName || '').toUpperCase() === 'BR',
+        );
+        if (prevSibling && !prevWasBr) {
+          logicalText += '\n';
+          pushTextSeg('\n');
+        }
       }
+      const contentStart = logicalText.length;
       const inner = node.childNodes ? [...node.childNodes] : [];
       for (let i = 0; i < inner.length; i += 1) {
-        walkFlatNode(inner[i], i, inner);
+        walkFlatNode(inner[i], i, inner, isBlock || inBlock);
       }
+      const end = logicalText.length;
+      nodeSpanMap.set(node, { start: outerStart, contentStart, end });
     };
     for (let i = 0; i < topNodes.length; i += 1) {
-      walkFlatNode(topNodes[i], i, topNodes);
+      walkFlatNode(topNodes[i], i, topNodes, false);
     }
-    return { tokens, segments, quotes, logicalText, plainText };
+    return { tokens, segments, quotes, logicalText, plainText, nodeSpanMap };
   }
 
   function readComposerLogicalText(el = getComposerInputEl()) {
@@ -31147,35 +31231,38 @@
       ) {
         const resolvePoint = (container, rawOffset) => {
           const offset = Math.max(0, Number(rawOffset) || 0);
-          if (container === el) {
-            const kids = el.childNodes ? [...el.childNodes] : [];
-            const clampedIdx = Math.min(offset, kids.length);
-            if (clampedIdx === 0) return 0;
-            const prevChild = kids[clampedIdx - 1];
-            const tok = proj.tokens.find((t) => t.node === prevChild);
-            if (tok) return tok.end;
-            let sum = 0;
-            for (let i = 0; i < clampedIdx; i += 1) {
-              const t = proj.tokens.find((x) => x.node === kids[i]);
-              if (t) sum = t.end;
-            }
-            return sum;
-          }
-          if (container?.nodeType === 3) {
-            const directTok = proj.tokens.find((t) => t.node === container);
-            if (directTok) {
-              return Math.min(directTok.end, directTok.start + Math.min(offset, directTok.text.length));
+          if (!container) return totalLen;
+          if (container.nodeType === 3) {
+            const span = proj.nodeSpanMap?.get(container);
+            const txtLen = String(container.nodeValue ?? container.textContent ?? '').length;
+            if (span) {
+              return Math.min(span.end, span.start + Math.min(offset, txtLen));
             }
           }
-          let cur = container;
-          while (cur && cur.parentNode && cur.parentNode !== el) {
-            cur = cur.parentNode;
-          }
-          if (cur && cur.parentNode === el) {
-            const tok = proj.tokens.find((t) => t.node === cur);
-            if (tok) {
-              return offset === 0 ? tok.start : tok.end;
+          if (container === el || container.nodeType === 1) {
+            if (container !== el && isComposerChipNode(container)) {
+              const span = proj.nodeSpanMap?.get(container);
+              if (span) return offset === 0 ? span.start : span.end;
             }
+            const containerSpan = container === el ? null : proj.nodeSpanMap?.get(container);
+            const kids = container.childNodes ? [...container.childNodes] : [];
+            const clampedIdx = Math.max(0, Math.min(offset, kids.length));
+            if (clampedIdx === 0) {
+              return container === el
+                ? 0
+                : containerSpan
+                  ? containerSpan.contentStart
+                  : totalLen;
+            }
+            for (let i = clampedIdx - 1; i >= 0; i -= 1) {
+              const childSpan = proj.nodeSpanMap?.get(kids[i]);
+              if (childSpan) return childSpan.end;
+            }
+            return container === el
+              ? 0
+              : containerSpan
+                ? containerSpan.contentStart
+                : totalLen;
           }
           return totalLen;
         };
@@ -31375,34 +31462,40 @@
   function normalizeRichComposerDom(el = getComposerInputEl(), { preserveSelection = true } = {}) {
     if (!el || !isRichComposerEditorEl(el)) return;
     const kids = el.childNodes ? [...el.childNodes] : [];
-    const needsFlatten = kids.some((ch) => {
+    const proj = readRichComposerProjection(el);
+    const hasEmptyTextOrNonFlat = kids.some((ch, idx) => {
       if (!ch) return true;
-      if (ch.nodeType === 3) return false;
+      if (ch.nodeType === 3) {
+        if (isEmptyComposerTextNode(ch)) return true;
+        const prev = idx > 0 ? kids[idx - 1] : null;
+        if (prev && prev.nodeType === 3) return true;
+        return false;
+      }
       if (ch.nodeType !== 1) return true;
       const tag = String(ch.tagName || '').toUpperCase();
       if (tag === 'BR') return false;
       if (isComposerChipNode(ch)) return false;
       return true;
     });
-    const isLoneBr =
-      kids.length === 1 &&
-      kids[0]?.nodeType === 1 &&
-      String(kids[0].tagName || '').toUpperCase() === 'BR';
-    if (!needsFlatten && !isLoneBr) {
+    const isEffectivelyEmpty =
+      kids.length > 0 && proj.quotes.length === 0 && proj.logicalText.length === 0;
+    if (!hasEmptyTextOrNonFlat && !isEffectivelyEmpty) {
       syncPendingComposerQuotesFromEditor(el);
       return;
     }
     const selBefore = preserveSelection ? getComposerSelectionOffsets(el) : null;
-    if (isLoneBr) {
+    if (isEffectivelyEmpty) {
       applyRichNodesToEditor(el, []);
     } else {
-      const proj = readRichComposerProjection(el);
       const nextNodes = buildRichNodesFromItems(proj.segments);
       applyRichNodesToEditor(el, nextNodes);
     }
     syncPendingComposerQuotesFromEditor(el);
-    if (selBefore) {
-      setComposerSelectionOffsets(el, selBefore.start, selBefore.end);
+    if (selBefore && (!selBefore.fromSaved || (typeof document !== 'undefined' && document.activeElement === el))) {
+      const nextLen = readComposerLogicalText(el).length;
+      const s = Math.min(nextLen, selBefore.start);
+      const e = Math.min(nextLen, selBefore.end);
+      setComposerSelectionOffsets(el, s, e);
     }
   }
 
@@ -31813,6 +31906,63 @@
     return true;
   }
 
+  function clearSourceLocatePulse() {
+    if (typeof sourceLocatePulseTimer !== 'undefined' && sourceLocatePulseTimer) {
+      clearTimeout(sourceLocatePulseTimer);
+      sourceLocatePulseTimer = null;
+    }
+    if (typeof sourceLocatePulseNode !== 'undefined' && sourceLocatePulseNode) {
+      sourceLocatePulseNode.classList?.remove?.('pt-source-locate-pulse');
+      sourceLocatePulseNode = null;
+    }
+    const streamEl = getQuoteDomNode(
+      'chat-stream',
+      typeof elChatStream !== 'undefined' ? elChatStream : null,
+    );
+    if (streamEl && typeof streamEl.querySelectorAll === 'function') {
+      for (const prev of streamEl.querySelectorAll('.pt-source-locate-pulse')) {
+        prev.classList?.remove?.('pt-source-locate-pulse');
+      }
+    }
+  }
+
+  function resetThreadQuoteUiState({ clearDrafts = false } = {}) {
+    clearSourceLocatePulse();
+    if (typeof expandedUserQuoteKeys !== 'undefined' && expandedUserQuoteKeys) {
+      expandedUserQuoteKeys.clear();
+    }
+    if (typeof highlightedUserQuoteKeys !== 'undefined' && highlightedUserQuoteKeys) {
+      highlightedUserQuoteKeys.clear();
+    }
+    if (typeof renderedUserQuoteMetaMap !== 'undefined' && renderedUserQuoteMetaMap) {
+      renderedUserQuoteMetaMap.clear();
+    }
+    if (typeof resetSelectionQuoteState === 'function') {
+      resetSelectionQuoteState({ clearQuotes: true });
+    } else if (typeof hideComposerQuotePreviewPopover === 'function') {
+      hideComposerQuotePreviewPopover();
+    }
+    const inputEl = getComposerInputEl();
+    if (inputEl) {
+      if (typeof writeComposerContent === 'function') {
+        writeComposerContent(inputEl, '');
+      } else {
+        inputEl.value = '';
+      }
+    }
+    if (typeof composerLastSelectionOffsets !== 'undefined') {
+      composerLastSelectionOffsets = { start: 0, end: 0 };
+    }
+    if (clearDrafts) {
+      if (typeof composerDraftsByThread !== 'undefined' && composerDraftsByThread) {
+        composerDraftsByThread.clear();
+      }
+      if (typeof composerQuoteMetaMap !== 'undefined' && composerQuoteMetaMap) {
+        composerQuoteMetaMap.clear();
+      }
+    }
+  }
+
   function locateQuotedSourceMessage(meta, { scroll = true } = {}) {
     if (!meta) return false;
     const streamEl = getQuoteDomNode(
@@ -31898,19 +32048,16 @@
     if (scroll && typeof targetNode.scrollIntoView === 'function') {
       targetNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    if (typeof streamEl.querySelectorAll === 'function') {
-      for (const prev of streamEl.querySelectorAll('.pt-source-locate-pulse')) {
-        prev.classList?.remove?.('pt-source-locate-pulse');
-      }
-    }
-    targetNode.classList?.remove?.('pt-source-locate-pulse');
+    clearSourceLocatePulse();
     targetNode.classList?.add?.('pt-source-locate-pulse');
-    if (sourceLocatePulseTimer) {
-      clearTimeout(sourceLocatePulseTimer);
-      sourceLocatePulseTimer = null;
+    if (typeof sourceLocatePulseNode !== 'undefined') {
+      sourceLocatePulseNode = targetNode;
     }
     sourceLocatePulseTimer = setTimeout(() => {
       sourceLocatePulseTimer = null;
+      if (typeof sourceLocatePulseNode !== 'undefined' && sourceLocatePulseNode === targetNode) {
+        sourceLocatePulseNode = null;
+      }
       targetNode?.classList?.remove?.('pt-source-locate-pulse');
     }, 1600);
     return true;
@@ -33811,14 +33958,29 @@
 
     if (item.kind === 'host_command') {
       const cmd = item.command || `/${item.name}`;
-      const trimmedAfter = after.trim();
+      const chipChar = typeof COMPOSER_QUOTE_TOKEN_CHAR === 'string' ? COMPOSER_QUOTE_TOKEN_CHAR : '\uFFFC';
+      const nextChipRel = after.indexOf(chipChar);
+      const nextNlRel = after.indexOf('\n');
+      let stopRel = -1;
+      if (nextChipRel !== -1 && nextNlRel !== -1) {
+        stopRel = Math.min(nextChipRel, nextNlRel);
+      } else if (nextChipRel !== -1) {
+        stopRel = nextChipRel;
+      } else if (nextNlRel !== -1) {
+        stopRel = nextNlRel;
+      }
+      const cmdArgRaw = stopRel === -1 ? after : after.slice(0, stopRel);
+      const trimmedAfter = cmdArgRaw.split(chipChar).join('').trim();
       const fullCmd = trimmedAfter ? `${cmd} ${trimmedAfter}` : cmd;
       if (isRich && typeof replaceComposerRange === 'function') {
-        replaceComposerRange(elChatInput, range.start, val.length, '');
+        const removeEnd = nextChipRel === -1 ? val.length : range.end + nextChipRel;
+        replaceComposerRange(elChatInput, range.start, removeEnd, '');
       } else {
-        const nextVal = before.trimEnd()
-          ? `${before.trimEnd()}${after ? ` ${after.trimStart()}` : ''}`
-          : '';
+        const tailAfterRemove = nextChipRel === -1 ? '' : after.slice(nextChipRel);
+        const beforeClean = before.trimEnd();
+        const nextVal = beforeClean
+          ? `${beforeClean}${tailAfterRemove ? ` ${tailAfterRemove.trimStart()}` : ''}`
+          : tailAfterRemove.trimStart();
         if (typeof writeComposerContent === 'function') {
           writeComposerContent(elChatInput, nextVal);
         } else {
@@ -37575,6 +37737,30 @@
           deferredDecisionsList = null;
           lastDecisionsRenderKey = '';
           if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+          if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
+          if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
+          if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
+          if (typeof resetSlashComposerState === 'function') {
+            resetSlashComposerState({ resetCatalog: true });
+          }
+          if (typeof resetThreadQuoteUiState === 'function') {
+            resetThreadQuoteUiState({ clearDrafts: true });
+          } else {
+            if (typeof clearSourceLocatePulse === 'function') clearSourceLocatePulse();
+            if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
+            if (typeof resetSelectionQuoteState === 'function') {
+              resetSelectionQuoteState({ clearQuotes: true });
+            }
+            if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+              writeComposerContent(elChatInput, '');
+            }
+          }
+          if (typeof resetThreadAttachmentsState === 'function') {
+            resetThreadAttachmentsState({ clearAttachments: true });
+          }
+          if (typeof resetThreadContextPopoverState === 'function') {
+            resetThreadContextPopoverState({ clearCache: true });
+          }
           if (typeof pendingModelByThread !== 'undefined') pendingModelByThread.clear();
           if (typeof cachedArchivedThreads !== 'undefined') cachedArchivedThreads = [];
           if (typeof cachedArchivedScopeKey !== 'undefined') cachedArchivedScopeKey = '';
@@ -37693,6 +37879,7 @@
         !isOpenArchivedInSameScope &&
         !isOpenInternalDossierThread
       ) {
+        const evictedThreadId = openThreadId;
         abortOpenThreadRequest();
         closeModelMenu({ restoreHeader: false });
         openThreadId = '';
@@ -37704,6 +37891,35 @@
         closedLiveTraceIds.clear();
         openSubDetailIds.clear();
         if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
+        if (typeof resetSlashComposerState === 'function') {
+          resetSlashComposerState({ resetCatalog: false });
+        }
+        if (typeof resetThreadQuoteUiState === 'function') {
+          resetThreadQuoteUiState({ clearDrafts: Boolean(scopeChanged) });
+        } else {
+          if (typeof clearSourceLocatePulse === 'function') clearSourceLocatePulse();
+          if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
+          if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
+          if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
+          if (typeof resetSelectionQuoteState === 'function') {
+            resetSelectionQuoteState({ clearQuotes: true });
+          }
+          if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+            writeComposerContent(elChatInput, '');
+          }
+          if (scopeChanged && typeof clearComposerDraftsForScope === 'function') {
+            clearComposerDraftsForScope();
+          }
+        }
+        if (!scopeChanged && evictedThreadId && typeof composerDraftsByThread !== 'undefined' && composerDraftsByThread) {
+          composerDraftsByThread.delete(evictedThreadId);
+        }
+        if (typeof resetThreadAttachmentsState === 'function') {
+          resetThreadAttachmentsState({ clearAttachments: true });
+        }
+        if (typeof resetThreadContextPopoverState === 'function') {
+          resetThreadContextPopoverState({ clearCache: false });
+        }
         if (typeof threadVisibleCount !== 'undefined') {
           threadVisibleCount =
             typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
