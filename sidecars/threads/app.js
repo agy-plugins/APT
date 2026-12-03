@@ -12774,11 +12774,11 @@
     }
 
     if (dossierTodoEditIndex >= 0 || dossierTodoEditKey || dossierTodoEditHash) {
-      const matchedEdit =
-        (dossierTodoEditKey ? byKey.get(dossierTodoEditKey) : null) ||
-        (dossierTodoEditHash
-          ? entries.find((e) => e.lineHash === dossierTodoEditHash)
-          : null);
+      const matchedEdit = dossierTodoEditKey
+        ? byKey.get(dossierTodoEditKey) || null
+        : dossierTodoEditHash
+          ? entries.find((e) => e.lineHash === dossierTodoEditHash) || null
+          : null;
       if (matchedEdit) {
         dossierTodoEditIndex = matchedEdit.todoIndex;
         dossierTodoEditHash = matchedEdit.lineHash;
@@ -13851,11 +13851,11 @@
         const nextEntries = buildDossierTodoIdentityList(nextTodos);
         const nextByKey = new Map(nextEntries.map((e) => [e.idKey, e]));
         if (dossierTodoEditIndex >= 0 || dossierTodoEditKey || dossierTodoEditHash) {
-          const matchedEdit =
-            (dossierTodoEditKey ? nextByKey.get(dossierTodoEditKey) : null) ||
-            (dossierTodoEditHash
-              ? nextEntries.find((e) => e.lineHash === dossierTodoEditHash)
-              : null);
+          const matchedEdit = dossierTodoEditKey
+            ? nextByKey.get(dossierTodoEditKey) || null
+            : dossierTodoEditHash
+              ? nextEntries.find((e) => e.lineHash === dossierTodoEditHash) || null
+              : null;
           if (matchedEdit) {
             dossierTodoEditIndex = matchedEdit.todoIndex;
             dossierTodoEditHash = matchedEdit.lineHash;

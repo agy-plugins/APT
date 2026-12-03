@@ -2158,6 +2158,25 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
             },
           };
         }
+        if (conflictMode === 'edit_dup_deleted_200') {
+          conflictMode = 'none';
+          todos = [makeTodoRecord(0, 'Duplicate Todo Text', false)];
+          sha = 'sha-dup-2';
+          const fresh = makePayload('tsk-001', todos, sha);
+          return {
+            status: 200,
+            json: {
+              ok: false,
+              action: body.action,
+              statusCode: 409,
+              errorCode: 'dossier_conflict',
+              error: 'Duplicate #1 removed externally',
+              currentSha256: sha,
+              ...fresh,
+              serverInfo,
+            },
+          };
+        }
         if (conflictMode === 'edit_deleted_shifted_200') {
           conflictMode = 'none';
           todos = [makeTodoRecord(0, 'Completely Different Task B', false)];
@@ -2294,6 +2313,46 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
     assert.equal(api.getState().dossierTodoAddOpen, true, 'Unsaved edit draft safely preserved in add box');
     assert.equal(doc.getElementById('dossier-todo-add-input').value, 'Draft for deleted todo A');
     assert.equal(pane.querySelectorAll('.pt-dossier-todo-text')[0].textContent, 'Completely Different Task B');
+    pane.querySelector('[data-action="dossier-todo-cancel-add"]').click();
+
+    // A3. Duplicate items with identical lineHash (H#0, H#1): deleting H#1 externally must NOT rebind edit onto H#0!
+    todos = [
+      makeTodoRecord(0, 'Duplicate Todo Text', false),
+      makeTodoRecord(1, 'Duplicate Todo Text', false),
+    ];
+    sha = 'sha-dup-1';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+    pane.querySelectorAll('[data-action="dossier-todo-start-edit"]')[1].click();
+    assert.equal(api.getState().dossierTodoEditIndex, 1);
+
+    // Case 1: polling/loadTaskDossier sees H#1 removed leaving only H#0 -> edit must close cleanly
+    todos = [makeTodoRecord(0, 'Duplicate Todo Text', false)];
+    sha = 'sha-dup-reload';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+    assert.equal(api.getState().dossierTodoEditIndex, -1, 'Deleting duplicate H#1 must close edit instead of binding H#0');
+    assert.equal(api.getState().dossierTodoEditHash, '');
+    assert.equal(doc.getElementById('dossier-todo-edit-input'), null);
+
+    // Case 2: 409 dossier_conflict on real save-edit click when H#1 removed -> closes edit without binding H#0, preserves draft in add box!
+    todos = [
+      makeTodoRecord(0, 'Duplicate Todo Text', false),
+      makeTodoRecord(1, 'Duplicate Todo Text', false),
+    ];
+    sha = 'sha-dup-3';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+    pane.querySelectorAll('[data-action="dossier-todo-start-edit"]')[1].click();
+    doc.getElementById('dossier-todo-edit-input').value = 'Unsaved dup #1 draft';
+    doc.getElementById('dossier-todo-edit-input').dispatchEvent({ type: 'input', bubbles: true });
+    conflictMode = 'edit_dup_deleted_200';
+    pane.querySelector('[data-action="dossier-todo-save-edit"]').click();
+    await flushMicrotasks(6);
+    assert.equal(api.getState().dossierTodoEditIndex, -1, '409 duplicate #1 removal must not bind H#0');
+    assert.equal(api.getState().dossierTodoEditHash, '');
+    assert.equal(api.getState().dossierTodoAddOpen, true);
+    assert.equal(doc.getElementById('dossier-todo-add-input').value, 'Unsaved dup #1 draft');
     pane.querySelector('[data-action="dossier-todo-cancel-add"]').click();
 
     // B. HTTP 409 dossier_conflict during add_todo preserves add draft and shows dismissible conflict banner
