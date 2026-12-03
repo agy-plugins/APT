@@ -10,6 +10,7 @@ import { resetDbPerfStats } from '../lib/db.mjs';
 import { resetLsEndpointCache } from '../lib/ls-client.mjs';
 import {
   buildCachedStateSnapshot,
+  getCachedCoordinatorLiveState,
   getStorePerfCounters,
   normalizeKey,
   probeCoordinatorLiveState,
@@ -451,6 +452,200 @@ test('probeCoordinatorLiveState: running state (update_steps + tool), idle state
       assert.equal(liveIdle.stepsTotal, 3);
       assert.equal(liveIdle.stepsPercent, 100);
 
+      // 4b. Idle state with unfinished in_progress step in transcript MUST also clear currentStepTitle
+      const unfinishedIdleCoord = 'conv-coord-unfinished-idle';
+      writeTranscript(env.brainDir, unfinishedIdleCoord, [
+        { step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'Run check' },
+        {
+          step_index: 1,
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [
+            {
+              name: 'update_steps',
+              args: {
+                steps: [
+                  { title: '步骤一', status: 'done' },
+                  { title: '遗留执行中步骤', status: 'in_progress' },
+                ],
+              },
+            },
+            { name: 'read_file', args: { Path: '/repo/lib/store.mjs', StartLine: 1, EndLine: 20 } },
+          ],
+        },
+      ]);
+      const unfinishedIdleState = await probeCoordinatorLiveState(unfinishedIdleCoord, {
+        forceRefresh: true,
+        getConversation: async () => ({
+          conversation: {
+            id: unfinishedIdleCoord,
+            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T09:19:00.000Z' },
+          },
+        }),
+      });
+      assert.equal(unfinishedIdleState.isRunning, false);
+      assert.equal(unfinishedIdleState.activeTool, '');
+      assert.equal(unfinishedIdleState.activeToolLabel, '');
+      assert.equal(unfinishedIdleState.currentStepTitle, '');
+      assert.equal(unfinishedIdleState.stepsDone, 1);
+      assert.equal(unfinishedIdleState.stepsTotal, 2);
+      assert.equal(unfinishedIdleState.stepsPercent, 50);
+
+      // 4c. RUN_STATE_IDLE + active background task stays running and preserves active tool & currentStepTitle
+      const bgIdleCoord = 'conv-coord-bg-task-idle';
+      writeTranscript(env.brainDir, bgIdleCoord, [
+        { step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'Run background suite' },
+        {
+          step_index: 1,
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [
+            {
+              name: 'update_steps',
+              args: {
+                steps: [
+                  { title: '准备环境', status: 'done' },
+                  { title: '等待后台单测完成', status: 'in_progress' },
+                ],
+              },
+            },
+            {
+              name: 'run_command',
+              args: { CommandLine: 'node --test', toolSummary: 'Full regression suite' },
+            },
+          ],
+        },
+        {
+          step_index: 2,
+          type: 'GENERIC',
+          status: 'DONE',
+          content: 'OK',
+        },
+        {
+          step_index: 3,
+          type: 'GENERIC',
+          status: 'RUNNING',
+          content: `Tool is running as a background task with task id: ${bgIdleCoord}/task-1`,
+        },
+      ]);
+      const bgIdleState = await probeCoordinatorLiveState(bgIdleCoord, {
+        forceRefresh: true,
+        getConversation: async () => ({
+          conversation: {
+            id: bgIdleCoord,
+            state: { runState: 'RUN_STATE_IDLE', updateTime: '2026-12-03T09:20:00.000Z' },
+          },
+        }),
+      });
+      assert.equal(bgIdleState.runState, 'RUN_STATE_IDLE');
+      assert.equal(bgIdleState.isRunning, true);
+      assert.equal(bgIdleState.activeTool, 'Full regression suite');
+      assert.ok(bgIdleState.activeToolLabel.includes('Full regression suite'));
+      assert.equal(bgIdleState.currentStepTitle, '等待后台单测完成');
+      assert.equal(bgIdleState.stepsDone, 1);
+      assert.equal(bgIdleState.stepsTotal, 2);
+      assert.equal(bgIdleState.stepsPercent, 50);
+
+      // 4d. Multi-turn update_steps isolation: Turn 2 without update_steps does not inherit Turn 1 steps
+      const multiTurnCoord = 'conv-coord-multi-turn';
+      writeTranscript(env.brainDir, multiTurnCoord, [
+        { step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'Turn 1 task' },
+        {
+          step_index: 1,
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [
+            {
+              name: 'update_steps',
+              args: {
+                steps: [
+                  { title: '旧轮次步骤1', status: 'done' },
+                  { title: '旧轮次步骤2', status: 'in_progress' },
+                  { title: '旧轮次步骤3', status: 'pending' },
+                ],
+              },
+            },
+          ],
+        },
+        { step_index: 2, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Turn 1 done' },
+        { step_index: 3, type: 'USER_INPUT', status: 'DONE', content: 'Turn 2 task' },
+        {
+          step_index: 4,
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [
+            { name: 'read_file', args: { Path: '/repo/lib/store.mjs', StartLine: 10, EndLine: 30 } },
+          ],
+        },
+      ]);
+      const turn2BeforeSteps = await probeCoordinatorLiveState(multiTurnCoord, {
+        forceRefresh: true,
+        getConversation: async () => ({
+          conversation: {
+            id: multiTurnCoord,
+            state: { runState: 'RUN_STATE_RUNNING', updateTime: '2026-12-03T09:21:00.000Z' },
+          },
+        }),
+      });
+      assert.equal(turn2BeforeSteps.isRunning, true);
+      assert.equal(turn2BeforeSteps.activeTool, 'store.mjs:10-30');
+      assert.equal(turn2BeforeSteps.currentStepTitle, '');
+      assert.equal(turn2BeforeSteps.stepsDone, 0);
+      assert.equal(turn2BeforeSteps.stepsTotal, 0);
+      assert.equal(turn2BeforeSteps.stepsPercent, null);
+
+      writeTranscript(env.brainDir, multiTurnCoord, [
+        { step_index: 0, type: 'USER_INPUT', status: 'DONE', content: 'Turn 1 task' },
+        {
+          step_index: 1,
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [
+            {
+              name: 'update_steps',
+              args: {
+                steps: [
+                  { title: '旧轮次步骤1', status: 'done' },
+                  { title: '旧轮次步骤2', status: 'in_progress' },
+                  { title: '旧轮次步骤3', status: 'pending' },
+                ],
+              },
+            },
+          ],
+        },
+        { step_index: 2, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Turn 1 done' },
+        { step_index: 3, type: 'USER_INPUT', status: 'DONE', content: 'Turn 2 task' },
+        {
+          step_index: 4,
+          type: 'PLANNER_RESPONSE',
+          status: 'DONE',
+          tool_calls: [
+            {
+              name: 'update_steps',
+              args: {
+                steps: [
+                  { title: '新轮次定位', status: 'done' },
+                  { title: '新轮次修复', status: 'in_progress' },
+                ],
+              },
+            },
+          ],
+        },
+      ]);
+      const turn2WithSteps = await probeCoordinatorLiveState(multiTurnCoord, {
+        forceRefresh: true,
+        getConversation: async () => ({
+          conversation: {
+            id: multiTurnCoord,
+            state: { runState: 'RUN_STATE_RUNNING', updateTime: '2026-12-03T09:22:00.000Z' },
+          },
+        }),
+      });
+      assert.equal(turn2WithSteps.currentStepTitle, '新轮次修复');
+      assert.equal(turn2WithSteps.stepsDone, 1);
+      assert.equal(turn2WithSteps.stepsTotal, 2);
+      assert.equal(turn2WithSteps.stepsPercent, 50);
+
       // 5. Running state without update_steps yields null stepsPercent and 0/0 counts
       const noStepsCoord = 'conv-coord-no-steps';
       const noStepsState = await probeCoordinatorLiveState(noStepsCoord, {
@@ -521,7 +716,7 @@ test('probeCoordinatorLiveState: 1200ms TTL cache, single-flight coalescing, 64-
       assert.equal(rpcCount, 1, 'Call within 1200ms TTL must hit in-memory cache');
       assert.equal(withinTtl.activeTool, '', 'Cache must return cloned object isolated from caller mutation');
 
-      // 3. Cache miss at >= 1200ms TTL
+      // 3. Cache miss at >= 1200ms TTL & clock-rollback guard (nowMs < checkedAt)
       const afterTtl = await probeCoordinatorLiveState(coordId, {
         nowMs: baseNow + 1200,
         getConversation: delayedGetConv,
@@ -529,13 +724,25 @@ test('probeCoordinatorLiveState: 1200ms TTL cache, single-flight coalescing, 64-
       assert.equal(rpcCount, 2, 'Call at >= 1200ms must trigger fresh probe');
       assert.equal(afterTtl.conversationId, coordId);
 
+      const clockRollback = await probeCoordinatorLiveState(coordId, {
+        nowMs: baseNow + 1100, // earlier than checkedAt (baseNow + 1200)
+        getConversation: delayedGetConv,
+      });
+      assert.equal(rpcCount, 3, 'Clock rollback must bypass TTL cache hit');
+      assert.equal(clockRollback.conversationId, coordId);
+      assert.equal(
+        getCachedCoordinatorLiveState(coordId, { nowMs: baseNow + 1000 }),
+        null,
+        'getCachedCoordinatorLiveState must reject and purge on clock rollback',
+      );
+
       // 4. Explicit resetCoordinatorLiveCache clears cache even at same timestamp
       resetCoordinatorLiveCache();
       await probeCoordinatorLiveState(coordId, {
         nowMs: baseNow + 1200,
         getConversation: delayedGetConv,
       });
-      assert.equal(rpcCount, 3);
+      assert.equal(rpcCount, 4);
 
       // 5. 64-entry LRU eviction: insert 65 IDs -> oldest ID evicted while newest 64 remain cached
       resetCoordinatorLiveCache();
@@ -651,16 +858,80 @@ test('probeCoordinatorLiveState: 450ms soft timeout & error graceful degradation
       });
       assert.deepEqual(warmFallbackOnTransientErr, warm);
 
+      // 3b. Bounded staleness cap (COORDINATOR_LIVE_STALE_MAX_MS = 15_000 & custom staleMaxAgeMs):
+      //     within 15_000ms cache remains valid; beyond max age, timeout/error purges cache and returns null
+      assert.deepEqual(
+        getCachedCoordinatorLiveState(coordId, { nowMs: baseNow + 15_000 }),
+        warm,
+      );
+      const overAgeCustom = await probeCoordinatorLiveState(coordId, {
+        nowMs: baseNow + 2001,
+        staleMaxAgeMs: 2000,
+        timeoutMs: 60,
+        getConversation: () => new Promise((r) => setTimeout(() => r({ conversation: { id: coordId } }), 2000)),
+      });
+      assert.equal(overAgeCustom, null, 'Over-age cache must return null on timeout instead of permanent fake-live');
+      assert.equal(
+        getCachedCoordinatorLiveState(coordId, { nowMs: baseNow + 2001, staleMaxAgeMs: 60_000 }),
+        null,
+        'Over-age timeout must purge the stale entry from cache',
+      );
+
+      // Repopulate cache and verify default 15_000ms cap + getCachedCoordinatorLiveState expiry
+      const warm2 = await probeCoordinatorLiveState(coordId, {
+        nowMs: baseNow + 3000,
+        getConversation: async () => ({
+          conversation: {
+            id: coordId,
+            state: { runState: 'RUN_STATE_RUNNING', updateTime: '2026-12-03T11:05:00.000Z' },
+          },
+        }),
+      });
+      assert.equal(warm2.isRunning, true);
+      assert.equal(
+        getCachedCoordinatorLiveState(coordId, { nowMs: baseNow + 3000 + 15_001 }),
+        null,
+        'Default 15_000ms staleness cap must expire over-age cached state',
+      );
+
+      // Repopulate once more for default 15_000ms timeout eviction + 404 eviction check
+      await probeCoordinatorLiveState(coordId, {
+        nowMs: baseNow + 3000,
+        getConversation: async () => ({
+          conversation: {
+            id: coordId,
+            state: { runState: 'RUN_STATE_RUNNING', updateTime: '2026-12-03T11:05:00.000Z' },
+          },
+        }),
+      });
+      const overDefaultMaxOnTimeout = await probeCoordinatorLiveState(coordId, {
+        nowMs: baseNow + 3000 + 15_001,
+        timeoutMs: 60,
+        getConversation: () => new Promise((r) => setTimeout(() => r({ conversation: { id: coordId } }), 2000)),
+      });
+      assert.equal(overDefaultMaxOnTimeout, null);
+
+      // Repopulate before 404 test
+      await probeCoordinatorLiveState(coordId, {
+        nowMs: baseNow + 4000,
+        getConversation: async () => ({
+          conversation: {
+            id: coordId,
+            state: { runState: 'RUN_STATE_RUNNING', updateTime: '2026-12-03T11:06:00.000Z' },
+          },
+        }),
+      });
+
       // 4. Explicit HTTP 404 clears cached safe state and returns null
       const notFoundRes = await probeCoordinatorLiveState(coordId, {
-        nowMs: baseNow + 2000,
+        nowMs: baseNow + 5500,
         getConversation: async () => {
           throw new Error('GetConversation failed (HTTP 404): not found');
         },
       });
       assert.equal(notFoundRes, null);
       const after404Err = await probeCoordinatorLiveState(coordId, {
-        nowMs: baseNow + 2000,
+        nowMs: baseNow + 5500,
         getConversation: async () => {
           throw new Error('HTTP 503 Service Unavailable');
         },
@@ -834,18 +1105,20 @@ test('syncThreads, buildCachedStateSnapshot (0 LS RPC / 0 full-snapshot SQL I/O)
   );
 
   // 5. Real Sidecar HTTP /api/state E2E (live + degraded sync_timeout + unbound)
+  // Use generous cold-start budget (3000ms) so parallel test suite load never flakes into sync_timeout
   const sidecar = await startSidecarServer(t, {
     tempRoot: env.tempRoot,
     geminiDir: env.geminiDir,
     appDataDir: env.appDataDir,
     lsAddress: ls.address,
-    syncBudgetMs: 250,
+    syncBudgetMs: 3000,
   });
 
   const liveHttp = await sidecar.getJson(
     `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=${encodeURIComponent(coordId)}`,
   );
   assert.equal(liveHttp.status, 200);
+  assert.equal(Boolean(liveHttp.json.degraded), false, 'Live /api/state must complete within budget without degrading');
   assert.equal(liveHttp.json.serverInfo.apiRevision, 24);
   assert.equal(liveHttp.json.serverInfo.capabilities.length, 33);
   assert.equal(liveHttp.json.coordinatorLive.conversationId, coordId);
@@ -856,7 +1129,7 @@ test('syncThreads, buildCachedStateSnapshot (0 LS RPC / 0 full-snapshot SQL I/O)
   assert.equal(liveHttp.json.coordinatorLive.stepsPercent, 50);
 
   // Trigger sync_timeout fallback -> degraded /api/state preserves cached coordinatorLive
-  ls.setDelayMs(450);
+  ls.setDelayMs(3300);
   const degradedHttp = await sidecar.getJson(
     `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=${encodeURIComponent(coordId)}`,
   );
@@ -870,6 +1143,7 @@ test('syncThreads, buildCachedStateSnapshot (0 LS RPC / 0 full-snapshot SQL I/O)
     `/api/state?workspace=${encodeURIComponent(repoUnbound)}`,
   );
   assert.equal(unboundHttp.status, 200);
+  assert.equal(Boolean(unboundHttp.json.degraded), false);
   assert.equal(unboundHttp.json.coordinatorLive, null);
 });
 
