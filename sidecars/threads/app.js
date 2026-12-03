@@ -219,8 +219,8 @@
       subheadWaiting: (n) => `WAITING ON YOU ${n}`,
       subheadCompleted: (n) => `COMPLETED ${n}`,
       subheadRecent: (n) => `RECENT ${n}`,
-      subheadArchived: (n) => `ARCHIVED ${n}`,
-      archivedCardTitle: 'ARCHIVED',
+      subheadArchived: (n) => `Archived ${n}`,
+      archivedCardTitle: 'Archived',
       archivedThreadsCollapseTip: 'Collapse archived threads list',
       archivedThreadsExpandTip: 'Expand archived threads list',
       subWaitingConfirm: 'Needs your confirmation',
@@ -396,8 +396,8 @@
       briefExpand: 'Show all',
       briefCollapse: 'Show less',
       briefCtx: 'Inherited project memory & branch rules',
-      userExpand: (n) => `Show all (${n} lines) ▾`,
-      userCollapse: 'Show less ▴',
+      userExpand: (n) => `Show all (${n} lines)`,
+      userCollapse: 'Show less',
       pendingSend: 'Queued in background…',
       sending: 'Sending…',
       waking: 'Waking background thread…',
@@ -1894,8 +1894,8 @@
       briefExpand: '展开全部',
       briefCollapse: '收起',
       briefCtx: '查看继承的项目记忆与分支规则',
-      userExpand: (n) => `展开全部 (${n} 行) ▾`,
-      userCollapse: '收起长文本 ▴',
+      userExpand: (n) => `展开全部 (${n} 行)`,
+      userCollapse: '收起长文本',
       pendingSend: '已投递至后台线程…',
       sending: '正在投递…',
       waking: '正在唤醒后台线程…',
@@ -3370,8 +3370,8 @@
       briefExpand: '展開全部',
       briefCollapse: '收起',
       briefCtx: '查看繼承的專案記憶與分支規則',
-      userExpand: (n) => `展開全部 (${n} 行) ▾`,
-      userCollapse: '收起長文字 ▴',
+      userExpand: (n) => `展開全部 (${n} 行)`,
+      userCollapse: '收起長文字',
       pendingSend: '已投遞至背景執行緒…',
       sending: '正在投遞…',
       waking: '正在喚醒背景執行緒…',
@@ -10909,8 +10909,10 @@
                 : `<div class="pt-ctask-arch-state">${esc(t.coordTaskArchEmpty)}</div>`;
             }
           }
+          const archTaskChevHtml =
+            typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
           return `
-            <div class="pt-ctask-arch-task-item" data-task-key="${esc(tkKey)}">
+            <div class="pt-ctask-arch-task-item${isThreadsExpanded ? '' : ' collapsed'}" data-task-key="${esc(tkKey)}">
               <div class="pt-ctask-arch-task-top">
                 <span class="pt-ctask-id mono">${esc(lid)}</span>
                 <span class="pt-ctask-title" title="${esc(tk.title || lid)}">${esc(tk.title || lid)}</span>
@@ -10922,7 +10924,7 @@
               <div class="pt-ctask-arch-task-acts">
                 <button type="button" class="row-act act-primary" data-action="coord-task-reopen" data-task-key="${esc(tkKey)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActReopen)}</button>
                 ${typeof supportsCoordinatorTaskDossier === 'function' && supportsCoordinatorTaskDossier() ? `<button type="button" class="row-act act-dossier" data-action="coord-task-dossier" data-task-key="${esc(tkKey)}" title="${esc(t.coordTaskActDossierTip)}"${isBusy ? ' disabled' : ''}>${esc(t.coordTaskActDossier)}</button>` : ''}
-                <button type="button" class="row-act" data-action="coord-arch-task-threads" data-task-key="${esc(tkKey)}">${esc(t.coordTaskArchToggleLabel(archThreadCnt))}</button>
+                <button type="button" class="pt-ctask-arch-toggle" data-action="coord-arch-task-threads" data-task-key="${esc(tkKey)}" aria-expanded="${isThreadsExpanded ? 'true' : 'false'}"><span class="pt-ctask-chev" aria-hidden="true">${archTaskChevHtml}</span><span>${esc(t.coordTaskArchToggleLabel(archThreadCnt))}</span></button>
               </div>
               ${isThreadsExpanded ? `<div class="pt-ctask-arch-list">${threadsHtml}</div>` : ''}
             </div>
@@ -16830,7 +16832,7 @@
       typeof QUOTE_PILL_EXPAND_CHARS === 'number' ? QUOTE_PILL_EXPAND_CHARS : 120;
     const quoteIconHtml = typeof ICONS !== 'undefined' && ICONS.quote ? ICONS.quote : '';
     const chevIconHtml =
-      typeof ICONS !== 'undefined' && ICONS.chevronDown ? ICONS.chevronDown : '';
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
     const imageIconHtml =
       typeof ICONS !== 'undefined' && ICONS.image ? ICONS.image : '';
     const keyBase = String(rawKeyId || id || 'u');
@@ -17609,14 +17611,16 @@
       }
     }
 
+    const tasksChevHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
     return `
       <div class="tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card">
-        <button type="button" class="tasks-hdr" data-action="toggle-tasks"${canFold ? '' : ' disabled'}>
+        <button type="button" class="tasks-hdr" data-action="toggle-tasks"${canFold ? ` aria-expanded="${isCollapsed ? 'false' : 'true'}"` : ' disabled'}>
           ${ringSvg}
           <span class="tasks-hdr-title">${t.tasksHdrHtml(idle.length, totalCount)}</span>
           <span class="tasks-hdr-right">
             ${waitChipHtml}
-            ${canFold ? `<span class="tasks-chev">${ICONS.chevronUp}</span>` : ''}
+            ${canFold ? `<span class="tasks-chev" aria-hidden="true">${tasksChevHtml}</span>` : ''}
           </span>
         </button>
         ${bodyHtml}
@@ -18077,12 +18081,14 @@
       })
       .join('');
 
+    const decChevHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
     return `
       <button type="button" class="decisions-hdr" data-action="toggle-decisions" aria-expanded="${collapsed ? 'false' : 'true'}" title="${esc(t.decisionToggleTip)}">
+        <span class="decisions-chev" aria-hidden="true">${decChevHtml}</span>
         <span class="dec-dot" aria-hidden="true"></span>
         <span class="decisions-title">${esc(t.decisionsTitle)}</span>
         <span class="decisions-count tabular">${decisions.length}</span>
-        <span class="decisions-chev" aria-hidden="true">${ICONS.chevronDown}</span>
       </button>
       <div class="decisions-list">
         ${cardsHtml}
@@ -19192,7 +19198,7 @@
           </button>
           <span class="o2-thc">${rightMetaHtml}</span>
           <button type="button" class="o2-fold-btn" data-action="fold-th" data-id="${esc(th.threadId)}" aria-expanded="${isOpen ? 'true' : 'false'}" title="${esc(t.foldTip)}">
-            <span class="o2-chev">${ICONS.chevronRight}</span>
+            <span class="o2-chev" aria-hidden="true">${typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : ''}</span>
           </button>
         </div>
         ${goalLine ? `<div class="o2-thg" data-action="open-primary" data-id="${esc(th.threadId)}">${esc(goalLine)}</div>` : ''}
@@ -20542,7 +20548,7 @@
       }
 
       const bodyHtml = buildBodyInnerHtml();
-      const countSpan = `<span class="ext-codex-count tabular"${externalCodexLoaded ? '' : ' hidden'}>${externalCodexLoaded ? activeList.length : ''}</span>`;
+      const countSpan = `<span class="ext-codex-count pt-count-pill tabular"${externalCodexLoaded ? '' : ' hidden'}>${externalCodexLoaded ? activeList.length : ''}</span>`;
       if (typeof lastExternalCodexHeaderKey !== 'undefined') {
         lastExternalCodexHeaderKey = JSON.stringify({
           locale: String(curLocale || 'en'),
@@ -21463,6 +21469,7 @@
           tasksCardCollapsed = !tasksCardCollapsed;
           const card = container.querySelector?.('#tasks-progress-card');
           card?.classList?.toggle?.('collapsed', tasksCardCollapsed);
+          actionEl.setAttribute?.('aria-expanded', tasksCardCollapsed ? 'false' : 'true');
           return;
         }
         if (action === 'coord-tasks-view') {
@@ -23625,7 +23632,7 @@
 
     const titleText =
       t.archivedCardTitle ||
-      String(typeof t.subheadArchived === 'function' ? t.subheadArchived('') : 'ARCHIVED').trim();
+      String(typeof t.subheadArchived === 'function' ? t.subheadArchived('') : 'Archived').trim();
     const subheadWrapsChildren = Boolean(
       subheadEl &&
         titleEl &&
@@ -24265,13 +24272,15 @@
           : `<div class="running-list">${visibleItems.map(renderSwarmRow).join('')}</div>${loadMoreHtml}`;
         const fbTitle =
           t.archivedCardTitle ||
-          String(typeof t.subheadArchived === 'function' ? t.subheadArchived('') : 'ARCHIVED').trim();
+          String(typeof t.subheadArchived === 'function' ? t.subheadArchived('') : 'Archived').trim();
+        const fbChevHtml =
+          typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
         archEl.innerHTML = `
           <div class="pt-card archived-card${isCollapsed ? ' is-collapsed' : ''}">
             <div class="archived-card-hdr card-head">
               <button type="button" id="btn-archived-threads-toggle" class="archived-card-toggle" aria-expanded="${isCollapsed ? 'false' : 'true'}" aria-controls="archived-list">
-                <span class="sec-chev" aria-hidden="true">▾</span>
-                <span class="tasks-subhead archived-subhead"><span id="archived-card-title">${esc(fbTitle)}</span> <span id="archived-card-count" class="archived-card-count tabular">${archived.length}</span></span>
+                <span class="sec-chev" aria-hidden="true">${fbChevHtml}</span>
+                <span class="tasks-subhead archived-subhead"><span id="archived-card-title">${esc(fbTitle)}</span> <span id="archived-card-count" class="archived-card-count pt-count-pill tabular">${archived.length}</span></span>
               </button>
               <div id="archived-filter-bar" class="archived-filter-bar" role="tablist" aria-label="${esc(t.archivedFilterLabel)}">
                 <button type="button" role="tab" id="btn-arch-filter-all" class="arch-filter-btn${activeFilter === 'all' ? ' active' : ''}" data-arch-filter="all" aria-selected="${activeFilter === 'all' ? 'true' : 'false'}" title="${esc(t.archivedFilterAllTip(archived.length))}">
@@ -26071,6 +26080,8 @@
             ...(Array.isArray(it.calls) ? it.calls.map((c) => ({ ...c, kind: 'tool' })) : []),
           ];
 
+    const traceChevHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
     return entries
       .map((e, eIdx) => {
         if (e.kind === 'thought') {
@@ -26080,7 +26091,7 @@
             <details class="trace-thought" data-det-id="${esc(detId)}"${subOpen}>
               <summary>
                 <span>${esc(t.thoughtFor(fmtWorkedDuration(e.durationSec || 1)))}</span>
-                <span class="trace-chev">${ICONS.chevronRight}</span>
+                <span class="trace-chev" aria-hidden="true">${traceChevHtml}</span>
               </summary>
               <div class="trace-think">${esc(e.text || '')}</div>
             </details>
@@ -26114,7 +26125,7 @@
             <details class="trace-step" data-det-id="${esc(detId)}"${subOpen}>
               <summary>
                 <span>${innerHtml}</span>
-                <span class="trace-chev">${ICONS.chevronRight}</span>
+                <span class="trace-chev" aria-hidden="true">${traceChevHtml}</span>
               </summary>
               ${cmdHtml}${bodyHtml}
             </details>
@@ -29420,14 +29431,16 @@
             const clampCls = isLongBrief && !briefExpanded ? ' clamped' : '';
             const ctxId = `ctx-${it.id}`;
             const ctxOpen = openSubDetailIds.has(ctxId) ? ' open' : '';
+            const briefChevHtml =
+              typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
             return `<div class="brief-card">
               <div class="brief-head">
                 <span>${esc(t.briefTitle)}</span>
                 ${
                   isLongBrief
-                    ? `<button type="button" id="btn-toggle-brief" class="expand-link">${esc(
+                    ? `<button type="button" id="btn-toggle-brief" class="expand-link${briefExpanded ? ' is-expanded' : ''}" aria-expanded="${briefExpanded ? 'true' : 'false'}"><span class="expand-link-lbl">${esc(
                         briefExpanded ? t.briefCollapse : t.briefExpand,
-                      )}</button>`
+                      )}</span>${briefChevHtml ? `<span class="pt-inline-chev" aria-hidden="true">${briefChevHtml}</span>` : ''}</button>`
                     : ''
                 }
               </div>
@@ -29435,7 +29448,7 @@
               ${
                 ctxText
                   ? `<details class="brief-ctx" data-det-id="${esc(ctxId)}"${ctxOpen}>
-                      <summary>${ICONS.chevronRight} <span>${esc(t.briefCtx)}</span></summary>
+                      <summary><span>${esc(t.briefCtx)}</span><span class="trace-chev" aria-hidden="true">${briefChevHtml}</span></summary>
                       <pre>${esc(ctxText)}</pre>
                     </details>`
                   : ''
@@ -29494,13 +29507,15 @@
                       isExpanded: isExp,
                     };
                   })();
+            const userChevHtml =
+              typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
             return `<div class="user-wrap">
               ${bubble.html}
               ${
                 bubble.isLongUser
-                  ? `<button type="button" class="user-toggle" data-uid="${esc(it.id)}" data-lines="${bubble.lineCount}">${esc(
+                  ? `<button type="button" class="user-toggle${bubble.isExpanded ? ' is-expanded' : ''}" data-uid="${esc(it.id)}" data-lines="${bubble.lineCount}" aria-expanded="${bubble.isExpanded ? 'true' : 'false'}"><span class="user-toggle-lbl">${esc(
                       bubble.isExpanded ? t.userCollapse : t.userExpand(bubble.lineCount),
-                    )}</button>`
+                    )}</span>${userChevHtml ? `<span class="pt-inline-chev" aria-hidden="true">${userChevHtml}</span>` : ''}</button>`
                   : ''
               }
               ${pendingFlag ? `<div class="msg-pending">${esc(t.pendingSend)}</div>` : ''}
@@ -29521,10 +29536,12 @@
             const bannerTitle = rawTitle || t.taskResultFallbackTitle;
             const detId = `banner-${it.id}`;
             const isOpen = openSubDetailIds.has(detId) ? ' open' : '';
+            const bannerChevHtml =
+              typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
             return `<details class="task-banner" data-det-id="${esc(detId)}"${isOpen}>
               <summary>
                 <span>${esc(bannerTitle)}</span>
-                <span class="trace-chev">${ICONS.chevronRight}</span>
+                <span class="trace-chev" aria-hidden="true">${bannerChevHtml}</span>
               </summary>
               ${rawOutput ? `<pre>${esc(it.output)}</pre>` : ''}
             </details>`;
@@ -29625,9 +29642,11 @@
                   t.thinkingLive;
             }
 
+            const boxChevHtml =
+              typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
             const summaryInner = isLiveTail
-              ? `<span class="animate-shimmer-text">${esc(liveHeaderText)}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`
-              : `<span>${esc(t.workedFor(fmtWorkedDuration(durSec)))}</span><span class="trace-chev">${ICONS.chevronRight}</span>`;
+              ? `<span class="animate-shimmer-text">${esc(liveHeaderText)}</span><span class="trace-dur">${esc(fmtWorkedDuration(durSec))}</span><span class="trace-chev" aria-hidden="true">${boxChevHtml}</span>`
+              : `<span>${esc(t.workedFor(fmtWorkedDuration(durSec)))}</span><span class="trace-chev" aria-hidden="true">${boxChevHtml}</span>`;
 
             return `<details class="trace-box${isLiveTail ? ' live-open' : ''}" data-trace-id="${esc(it.id)}" data-live-tail="${isLiveTail ? '1' : '0'}"${shouldOpen ? ' open' : ''}>
               <summary>${summaryInner}</summary>
@@ -29728,7 +29747,14 @@
       briefExpanded = !briefExpanded;
       const bodyEl = document.getElementById('brief-body');
       if (bodyEl) bodyEl.classList.toggle('clamped', !briefExpanded);
-      if (btn) btn.textContent = briefExpanded ? L().briefCollapse : L().briefExpand;
+      if (btn) {
+        btn.classList?.toggle?.('is-expanded', briefExpanded);
+        btn.setAttribute?.('aria-expanded', briefExpanded ? 'true' : 'false');
+        const lblEl = btn.querySelector?.('.expand-link-lbl');
+        const nextText = briefExpanded ? L().briefCollapse : L().briefExpand;
+        if (lblEl) lblEl.textContent = nextText;
+        else btn.textContent = nextText;
+      }
     };
 
     const toggleUserMessage = (btn) => {
@@ -29739,14 +29765,23 @@
           ? CSS.escape(uid)
           : String(uid).replace(/["\\]/g, '\\$&');
       const box = elChatStream.querySelector(`.msg-user[data-uid="${escapedUid}"]`);
+      const lblEl = btn.querySelector?.('.user-toggle-lbl');
       if (expandedUserMsgIds.has(uid)) {
         expandedUserMsgIds.delete(uid);
         if (box) box.classList.add('clamped');
-        btn.textContent = L().userExpand(btn.dataset.lines);
+        btn.classList?.remove?.('is-expanded');
+        btn.setAttribute?.('aria-expanded', 'false');
+        const nextText = L().userExpand(btn.dataset.lines);
+        if (lblEl) lblEl.textContent = nextText;
+        else btn.textContent = nextText;
       } else {
         addExpandedUserMsgId(uid);
         if (box) box.classList.remove('clamped');
-        btn.textContent = L().userCollapse;
+        btn.classList?.add?.('is-expanded');
+        btn.setAttribute?.('aria-expanded', 'true');
+        const nextText = L().userCollapse;
+        if (lblEl) lblEl.textContent = nextText;
+        else btn.textContent = nextText;
       }
     };
 
@@ -36796,7 +36831,7 @@
           const chevSvg =
             typeof ICONS !== 'undefined' && ICONS.chevronRight
               ? ICONS.chevronRight
-              : '>';
+              : '';
           listRows.push(
             `<button type="button" class="pt-ctx-row pt-ctx-row-btn${isExp ? ' is-expanded' : ''}" data-ctx-group="${esc(meta.key)}" aria-expanded="${isExp ? 'true' : 'false'}"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:${meta.color}"></span><span class="pt-ctx-name">${esc(meta.label)}</span><span class="pt-ctx-chev" aria-hidden="true">${chevSvg}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(num))}</span><span class="pt-ctx-pct">${esc(pctStr)}</span></span></button>`,
           );
