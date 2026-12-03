@@ -102,7 +102,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 24;
+const SERVER_API_REVISION = 25;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -137,6 +137,8 @@ const SERVER_CAPABILITIES = [
   'thread_message_quotes',
   'thread_attachments',
   'thread_worktree_merge_request',
+  'task_dossier_todo_edit',
+  'task_dossier_todo_advance',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -2029,6 +2031,7 @@ async function handleTaskDossierAction(data = {}) {
       ...(data.model !== undefined ? { model: data.model } : {}),
       ...(data.reasoningEffort !== undefined ? { reasoningEffort: data.reasoningEffort } : {}),
       ...(data.forceOverwrite !== undefined ? { forceOverwrite: data.forceOverwrite } : {}),
+      ...(data.expectedBaseSha256 !== undefined ? { expectedBaseSha256: data.expectedBaseSha256 } : {}),
       ...(data.expectedCurrentSha256 !== undefined
         ? { expectedCurrentSha256: data.expectedCurrentSha256 }
         : {}),
@@ -2036,6 +2039,16 @@ async function handleTaskDossierAction(data = {}) {
       ...(resolvedDocKind !== undefined ? { docKind: resolvedDocKind } : {}),
       ...(data.label !== undefined ? { label: data.label } : {}),
       ...(rawTarget !== undefined ? { target: rawTarget } : {}),
+      ...(data.todoIndex !== undefined ? { todoIndex: data.todoIndex } : {}),
+      ...(data.lineIndex !== undefined ? { lineIndex: data.lineIndex } : {}),
+      ...(data.lineHash !== undefined ? { lineHash: data.lineHash } : {}),
+      ...(data.text !== undefined ? { text: data.text } : {}),
+      ...(data.checked !== undefined ? { checked: data.checked } : {}),
+      ...(data.position !== undefined ? { position: data.position } : {}),
+      ...(data.todoIndices !== undefined ? { todoIndices: data.todoIndices } : {}),
+      ...(data.todoLineHashes !== undefined ? { todoLineHashes: data.todoLineHashes } : {}),
+      ...(data.todoItems !== undefined ? { todoItems: data.todoItems } : {}),
+      ...(data.note !== undefined ? { note: data.note } : {}),
       ...(data.message !== undefined ? { message: data.message } : {}),
       ...(data.reason !== undefined ? { reason: data.reason } : {}),
     });
@@ -2052,6 +2065,7 @@ async function handleTaskDossierAction(data = {}) {
       statusCode: inferTaskErrorStatusCode(err),
       errorCode: inferTaskErrorCode(err),
       error: err.message,
+      ...(err?.deduplicated !== undefined ? { deduplicated: Boolean(err.deduplicated) } : {}),
       ...(err?.backgroundRefresh !== undefined ? { backgroundRefresh: err.backgroundRefresh } : {}),
       ...(err?.dossier !== undefined ? { dossier: err.dossier } : {}),
       ...(err?.task !== undefined ? { task: err.task } : {}),
