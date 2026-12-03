@@ -1284,69 +1284,87 @@ button.row-act.away:hover:not(:disabled) {
   animation: ptGcGeoPulse 3.6s ease-in-out infinite;
 }
 
-.goal-companion[data-mood="turbo"] .gc-orb-ring {
+.goal-companion[data-mood="turbo"] .gc-orb-ring,
+.gc-svg-orb[data-mood="turbo"] .gc-orb-ring {
   animation-duration: 5.5s;
 }
-.goal-companion[data-mood="turbo"] .gc-px-eyes {
+.goal-companion[data-mood="turbo"] .gc-px-eyes,
+.gc-svg-pixel[data-mood="turbo"] .gc-px-eyes {
   animation-duration: 2.6s;
 }
-.goal-companion[data-mood="turbo"] .gc-geo-core {
+.goal-companion[data-mood="turbo"] .gc-geo-core,
+.gc-svg-geo[data-mood="turbo"] .gc-geo-core {
   animation-duration: 1.8s;
 }
 .goal-companion[data-mood="turbo"] .gc-seg.is-active {
   animation-duration: 1.05s;
 }
 
-.goal-companion[data-mood="working"] .gc-orb-ring {
+.goal-companion[data-mood="working"] .gc-orb-ring,
+.gc-svg-orb[data-mood="working"] .gc-orb-ring {
   animation-duration: 8s;
 }
-.goal-companion[data-mood="working"] .gc-px-eyes {
+.goal-companion[data-mood="working"] .gc-px-eyes,
+.gc-svg-pixel[data-mood="working"] .gc-px-eyes {
   animation-duration: 3.2s;
 }
-.goal-companion[data-mood="working"] .gc-geo-core {
+.goal-companion[data-mood="working"] .gc-geo-core,
+.gc-svg-geo[data-mood="working"] .gc-geo-core {
   animation-duration: 2.4s;
 }
 .goal-companion[data-mood="working"] .gc-seg.is-active {
   animation-duration: 1.35s;
 }
 
-.goal-companion[data-mood="waiting"] .gc-orb-ring {
+.goal-companion[data-mood="waiting"] .gc-orb-ring,
+.gc-svg-orb[data-mood="waiting"] .gc-orb-ring {
   animation-duration: 12s;
 }
-.goal-companion[data-mood="waiting"] .gc-px-eyes {
+.goal-companion[data-mood="waiting"] .gc-px-eyes,
+.gc-svg-pixel[data-mood="waiting"] .gc-px-eyes {
   animation-duration: 3.8s;
 }
-.goal-companion[data-mood="waiting"] .gc-geo-core {
+.goal-companion[data-mood="waiting"] .gc-geo-core,
+.gc-svg-geo[data-mood="waiting"] .gc-geo-core {
   animation-duration: 3.8s;
 }
 
-.goal-companion[data-mood="ready"] .gc-orb-ring {
+.goal-companion[data-mood="ready"] .gc-orb-ring,
+.gc-svg-orb[data-mood="ready"] .gc-orb-ring {
   animation-duration: 16s;
 }
-.goal-companion[data-mood="ready"] .gc-px-eyes {
+.goal-companion[data-mood="ready"] .gc-px-eyes,
+.gc-svg-pixel[data-mood="ready"] .gc-px-eyes {
   animation-duration: 5.2s;
 }
-.goal-companion[data-mood="ready"] .gc-geo-core {
+.goal-companion[data-mood="ready"] .gc-geo-core,
+.gc-svg-geo[data-mood="ready"] .gc-geo-core {
   animation-duration: 5s;
 }
 
-.goal-companion[data-mood="alert"] .gc-orb-ring {
+.goal-companion[data-mood="alert"] .gc-orb-ring,
+.gc-svg-orb[data-mood="alert"] .gc-orb-ring {
   animation-duration: 6.5s;
 }
-.goal-companion[data-mood="alert"] .gc-px-eyes {
+.goal-companion[data-mood="alert"] .gc-px-eyes,
+.gc-svg-pixel[data-mood="alert"] .gc-px-eyes {
   animation-duration: 2.2s;
 }
-.goal-companion[data-mood="alert"] .gc-geo-core {
+.goal-companion[data-mood="alert"] .gc-geo-core,
+.gc-svg-geo[data-mood="alert"] .gc-geo-core {
   animation-duration: 2s;
 }
 
-.goal-companion[data-mood="idle"] .gc-orb-ring {
+.goal-companion[data-mood="idle"] .gc-orb-ring,
+.gc-svg-orb[data-mood="idle"] .gc-orb-ring {
   animation-duration: 22s;
 }
-.goal-companion[data-mood="idle"] .gc-px-eyes {
+.goal-companion[data-mood="idle"] .gc-px-eyes,
+.gc-svg-pixel[data-mood="idle"] .gc-px-eyes {
   animation-duration: 6.4s;
 }
-.goal-companion[data-mood="idle"] .gc-geo-core {
+.goal-companion[data-mood="idle"] .gc-geo-core,
+.gc-svg-geo[data-mood="idle"] .gc-geo-core {
   animation-duration: 6.8s;
 }
 
@@ -1481,11 +1499,26 @@ button.row-act.away:hover:not(:disabled) {
 /* Soft motion tier (~2x slower rhythms & gentler micro-feedback) */
 :root[data-motion="soft"] .gc-avatar-btn.is-poked .gc-svg {
   animation-name: ptGcPokeSoft;
-  animation-duration: 0.62s;
+  animation-duration: 0.85s;
+}
+:root[data-motion="soft"] .gc-poke-burst {
+  animation-duration: 1.2s;
 }
 :root[data-motion="soft"] .goal-companion.gc-enter-ready .gc-avatar-btn {
   animation-name: ptGcEnterReadySoft;
-  animation-duration: 0.85s;
+  animation-duration: 1.2s;
+}
+:root[data-motion="soft"] .goal-companion.gc-enter-ready .gc-avatar-btn::after {
+  animation-duration: 1.2s;
+}
+:root[data-motion="soft"] .goal-companion.gc-enter-alert .gc-avatar-btn {
+  animation-duration: 1.35s;
+}
+:root[data-motion="soft"] .gc-seg.is-just-filled {
+  animation-duration: 1s;
+}
+:root[data-motion="soft"] .gc-pct {
+  transition-duration: 0.48s;
 }
 :root[data-motion="soft"] .gc-orb-ring {
   animation-duration: 24s;
@@ -2015,7 +2048,8 @@ button.gc-pill:hover {
 }
 
 /* Goal Companion Skin Popover (#gc-skin-popover) */
-.gc-skin-btn[aria-expanded="true"] {
+.gc-skin-btn[aria-expanded="true"],
+.gc-skin-btn[aria-expanded="true"]:hover {
   border-color: var(--pt-accent);
   background: var(--pt-accent-soft);
   color: var(--pt-fg);
@@ -2145,7 +2179,9 @@ button.gc-pill:hover {
   background: color-mix(in srgb, var(--pt-accent) 12%, #ffffff);
   color: #0369a1;
 }
-:root[data-theme="light"] .gc-skin-btn[aria-expanded="true"] {
+:root[data-theme="light"] .gc-skin-btn[aria-expanded="true"],
+:root[data-theme="light"] .gc-skin-btn[aria-expanded="true"]:hover {
+  border-color: var(--pt-accent);
   background: color-mix(in srgb, var(--pt-accent) 13%, #ffffff);
   color: #0369a1;
 }
@@ -13312,6 +13348,16 @@ button.row-act.act-warn:hover:not(:disabled) {
   }
 }
 
+@media (max-width: 380px) {
+  .gc-skin-popover {
+    width: min(276px, calc(100vw - 14px));
+    padding: 8px;
+  }
+  .gc-skin-pop-grid {
+    gap: 5px;
+  }
+}
+
 @media (max-width: 360px) {
   #thread-screen .chat-hdr {
     height: auto;
@@ -13415,13 +13461,6 @@ button.row-act.act-warn:hover:not(:disabled) {
   .gc-svg-pixel {
     width: 22px;
     height: 22px;
-  }
-  .gc-skin-popover {
-    width: min(276px, calc(100vw - 14px));
-    padding: 8px;
-  }
-  .gc-skin-pop-grid {
-    gap: 5px;
   }
   .gc-skin-btn {
     padding: 0 5px;

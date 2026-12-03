@@ -462,8 +462,14 @@ function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
       const once = typeof options === 'object' && Boolean(options?.once);
       this._listeners.push({ type, fn, capture, once });
     }
-    removeEventListener(type, fn) {
-      this._listeners = this._listeners.filter((l) => !(l.type === type && l.fn === fn));
+    removeEventListener(type, fn, options = false) {
+      const hasCapArg = arguments.length >= 3;
+      const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+      this._listeners = this._listeners.filter((l) => {
+        if (l.type !== type || l.fn !== fn) return true;
+        if (hasCapArg && Boolean(l.capture) !== capture) return true;
+        return false;
+      });
     }
     dispatchEvent(eventObj) {
       const ev = typeof eventObj === 'string' ? { type: eventObj, bubbles: true } : { ...eventObj };
@@ -481,6 +487,17 @@ function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
       while (p && p.nodeType === 1) {
         ancestors.unshift(p);
         p = p.parentNode;
+      }
+      if (
+        this._ownerDoc &&
+        Array.isArray(this._ownerDoc._docListeners) &&
+        (this === this._ownerDoc.body || ancestors.includes(this._ownerDoc.body))
+      ) {
+        ev.currentTarget = this._ownerDoc;
+        for (const item of [...this._ownerDoc._docListeners]) {
+          if (stopped) break;
+          if (item.type === ev.type && item.capture) item.fn(ev);
+        }
       }
       for (const anc of ancestors) {
         if (stopped) break;
@@ -628,11 +645,21 @@ function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
     querySelectorAll: (sel) => bodyEl.querySelectorAll(sel),
     querySelector: (sel) => bodyEl.querySelector(sel),
     addEventListener: (type, fn, cap = false) => {
-      doc._docListeners.push({ type, fn, capture: Boolean(cap) });
+      const capture = typeof cap === 'boolean' ? cap : Boolean(cap?.capture);
+      doc._docListeners.push({ type, fn, capture });
+    },
+    removeEventListener: (type, fn, cap = false) => {
+      const hasCap = arguments.length >= 3;
+      const capture = typeof cap === 'boolean' ? cap : Boolean(cap?.capture);
+      doc._docListeners = doc._docListeners.filter((item) => {
+        if (item.type !== type || item.fn !== fn) return true;
+        if (hasCap && Boolean(item.capture) !== capture) return true;
+        return false;
+      });
     },
     dispatchEvent: (evOrType) => {
       const ev = typeof evOrType === 'string' ? { type: evOrType } : { ...evOrType };
-      for (const item of doc._docListeners) {
+      for (const item of [...doc._docListeners]) {
         if (item.type === ev.type) item.fn(ev);
       }
     },
@@ -734,10 +761,18 @@ async function bootGoalCompanionSandbox({
       `    resetGoalCompanionAppearanceDefaults,\n` +
       `    openGoalCompanionSkinPopover,\n` +
       `    closeGoalCompanionSkinPopover,\n` +
+      `    positionGoalCompanionSkinPopover,\n` +
       `    handleGoalCompanionAction,\n` +
       `    renderAppearanceSettingsCard,\n` +
       `    openSettingsScreen,\n` +
       `    closeSettingsScreen,\n` +
+      `    openThreadDrawer,\n` +
+      `    openExternalCodexSessionDrawer,\n` +
+      `    openTaskDossierDrawer,\n` +
+      `    openRebindCoordinatorModal,\n` +
+      `    resetExtraModalBoxes,\n` +
+      `    setActiveModalCtx: (v) => { activeModalCtx = v; },\n` +
+      `    getActiveModalCtx: () => activeModalCtx,\n` +
       `    switchBoardTab,\n` +
       `    isSettingsDraftDirty,\n` +
       `    getSettingsDirty: () => settingsDirtyByUser,\n` +
@@ -973,6 +1008,7 @@ async function bootGoalCompanionSandbox({
     intervals,
     advanceTimers,
     getDomMutatedCount: () => sandbox.__gcDomMutatedCount,
+    getDocListeners: () => doc._docListeners.map((item) => ({ type: item.type, capture: Boolean(item.capture) })),
     resetDomMutatedCount: () => {
       sandbox.__gcDomMutatedCount = 0;
       domMutatedCount = 0;
@@ -1099,6 +1135,15 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infini
     ':root[data-theme="light"] .gc-pill.is-decisions:hover',
     ':root[data-theme="light"] .gc-pill.is-running:hover',
     ':root[data-theme="light"] .gc-pill.is-mergeable:hover',
+    ':root[data-theme="light"] .gc-skin-btn[aria-expanded="true"],',
+    ':root[data-theme="light"] .gc-skin-btn[aria-expanded="true"]:hover',
+    '.gc-skin-btn[aria-expanded="true"]:hover',
+    '.gc-svg-orb[data-mood="turbo"] .gc-orb-ring',
+    '.gc-svg-pixel[data-mood="turbo"] .gc-px-eyes',
+    '.gc-svg-geo[data-mood="turbo"] .gc-geo-core',
+    ':root[data-motion="soft"] .gc-poke-burst',
+    ':root[data-motion="soft"] .goal-companion.gc-enter-alert .gc-avatar-btn',
+    ':root[data-motion="soft"] .gc-seg.is-just-filled',
   ]) {
     assert.ok(css.includes(marker), `theme.css missing ${marker}`);
   }
@@ -1108,6 +1153,11 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infini
   assert.ok(settingsBodyHtml.includes('id="set-appearance-skin-grid"'));
   assert.ok(settingsBodyHtml.includes('id="set-appearance-motion-seg"'));
   assert.ok(settingsBodyHtml.includes('id="btn-appearance-reset"'));
+  for (const mBtnId of ['btn-motion-normal', 'btn-motion-soft', 'btn-motion-off']) {
+    const mLine = settingsBodyHtml.split('\n').find((l) => l.includes(`id="${mBtnId}"`)) || '';
+    assert.ok(mLine.includes('role="radio"'), `${mBtnId} must have role="radio"`);
+    assert.equal(mLine.includes('aria-pressed'), false, `${mBtnId} must NOT include redundant aria-pressed on role="radio"`);
+  }
   assert.equal(/data-layout-mode|apt\.layoutMode/i.test(html + app), false, 'Must NOT add any 4-layout switcher');
 
   // Guarded invocations inside sliced functions
@@ -1115,6 +1165,12 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infini
   assert.match(renderSettingsSlice, /typeof renderAppearanceSettingsCard === ['"]function['"]/);
   const applyLocaleSlice = sliceBetween(app, 'function applyLocale(', '\n  function renderBoardToast(');
   assert.match(applyLocaleSlice, /typeof renderGoalCompanionSkinPopover === ['"]function['"]/);
+  const resetModalsSlice = sliceBetween(app, 'function resetExtraModalBoxes(', '\n  function closePtModal(');
+  assert.match(resetModalsSlice, /typeof closeGoalCompanionSkinPopover === ['"]function['"]/);
+  const openExtCodexSlice = sliceBetween(app, 'async function openExternalCodexSessionDrawer(', '\n  async function refreshOpenExternalCodexSession(');
+  assert.match(openExtCodexSlice, /typeof closeGoalCompanionSkinPopover === ['"]function['"]/);
+  const setMotionSlice = sliceBetween(app, 'function setMotionPreference(', '\n  function resetGoalCompanionAppearanceDefaults(');
+  assert.match(setMotionSlice, /typeof clearGoalCompanionTransientAnimations === ['"]function['"]/);
   for (const pausedSel of ['.gc-orb-ring', '.gc-px-eyes', '.gc-geo-core', '.gc-seg.is-active']) {
     assert.ok(css.includes(`:root.pt-anim-paused ${pausedSel}`), `Missing :root.pt-anim-paused ${pausedSel}`);
   }
@@ -1132,6 +1188,7 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infini
     );
   }
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.goal-companion\s+\.gc-orb-ring[\s\S]*?\.goal-companion\s+\.gc-px-eyes[\s\S]*?\.goal-companion\s+\.gc-geo-core[\s\S]*?\.goal-companion\s+\.gc-seg\.is-active/);
+  assert.match(css, /@media \(max-width:\s*380px\)[\s\S]*?\.gc-skin-popover/);
   assert.match(css, /@media \(max-width:\s*360px\)[\s\S]*?\.goal-companion/);
   assert.match(css, /@media \(max-width:\s*320px\)[\s\S]*?\.gc-seg-track/);
 
@@ -1197,7 +1254,6 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infini
     'gcPokeComboLines',
     'gcSkinPopoverTitle',
     'gcSkinPopoverHint',
-    'gcSkinPopoverCloseTip',
     'appearanceHdr',
     'appearanceResetBtn',
     'appearanceSkinLabel',
@@ -1209,6 +1265,7 @@ test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 19 CSS infini
   for (const loc of ['en', 'zh-CN', 'zh-TW']) {
     const dict = sandbox.__I18N[loc];
     assert.ok(dict, `Missing locale ${loc}`);
+    assert.equal('gcSkinPopoverCloseTip' in dict, false, `${loc} must not contain unused gcSkinPopoverCloseTip`);
     for (const k of requiredKeys) {
       assert.ok(k in dict, `${loc} missing ${k}`);
     }
@@ -1560,8 +1617,10 @@ test('6 SVG skins, localStorage persistence & error fallback, poke rotation + 3-
     assert.equal(avatarBtn.querySelector('.gc-poke-burst'), null);
     assert.equal(intervals.size, intervalsBefore, 'Poke must NEVER allocate any setInterval');
 
-    // animationend cleans .is-poked immediately
-    avatarBtn.dispatchEvent({ type: 'animationend', bubbles: false });
+    // Unrelated animationName must NOT prematurely strip .is-poked; matching ptGoalCompanionPoke cleans immediately
+    avatarBtn.dispatchEvent({ type: 'animationend', animationName: 'unrelatedAnim', bubbles: false });
+    assert.equal(avatarBtn.classList.contains('is-poked'), true);
+    avatarBtn.dispatchEvent({ type: 'animationend', animationName: 'ptGoalCompanionPoke', bubbles: false });
     assert.equal(avatarBtn.classList.contains('is-poked'), false);
 
     // Poke 2 (within 4s) -> line 1
@@ -1569,8 +1628,8 @@ test('6 SVG skins, localStorage persistence & error fallback, poke rotation + 3-
     assert.equal(avatarBtn.classList.contains('is-poked'), true);
     assert.equal(gcEl.querySelector('.gc-sub').textContent, expectedLines[1]);
 
-    // Timer fallback cleans .is-poked after 600ms
-    advanceTimers(650);
+    // Timer fallback cleans .is-poked after 540ms
+    advanceTimers(560);
     assert.equal(avatarBtn.classList.contains('is-poked'), false);
     assert.equal(gcEl.querySelector('.gc-sub').textContent, expectedLines[1]);
 
@@ -1583,8 +1642,10 @@ test('6 SVG skins, localStorage persistence & error fallback, poke rotation + 3-
     assert.ok(burstEl, '3rd rapid poke must mount .gc-poke-burst');
     assert.ok(burstEl.querySelector('svg'));
 
-    // Burst cleans up via animationend (and timer fallback also verified on 6th poke)
-    burstEl.dispatchEvent({ type: 'animationend', bubbles: false });
+    // Burst ignores unrelated animationName and cleans up via ptGcPokeBurst (and timer fallback also verified on 6th poke)
+    burstEl.dispatchEvent({ type: 'animationend', animationName: 'otherAnim', bubbles: false });
+    assert.ok(avatarBtn.querySelector('.gc-poke-burst'));
+    burstEl.dispatchEvent({ type: 'animationend', animationName: 'ptGcPokeBurst', bubbles: false });
     assert.equal(avatarBtn.querySelector('.gc-poke-burst'), null);
 
     // Poke 4 (within 4s) -> line 2
@@ -2448,8 +2509,10 @@ test('State-transition one-shot micro-feedback (.gc-enter-ready, .gc-enter-alert
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length > 0, true);
     assert.ok(gcEl.querySelector('.gc-pct.is-boosted'));
 
-    // Cleanup removes .is-just-filled & .is-boosted; identical poll does NOT replay
+    // Staggered cleanup across 7 newly filled segments (600ms + 6 * 28ms = 768ms) does NOT truncate early at 650ms and cleans by 800ms; identical poll does NOT replay
     advanceTimers(650);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 7);
+    advanceTimers(150);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
     assert.equal(gcEl.querySelector('.gc-pct.is-boosted'), null);
     await hooks.refreshBoard(false);
@@ -2560,9 +2623,9 @@ test('Accessible #gc-skin-popover: 2x3 live SVG grid, keyboard nav, Esc/outside 
     const opts = pop.querySelectorAll('.gc-skin-opt');
     assert.equal(opts.length, 6);
     assert.equal(opts[0].getAttribute('aria-checked'), 'true');
-    assert.equal(opts[0].getAttribute('aria-pressed'), 'true');
+    assert.equal(opts[0].getAttribute('aria-pressed'), null);
     assert.equal(opts[1].getAttribute('aria-checked'), 'false');
-    assert.equal(opts[1].getAttribute('aria-pressed'), 'false');
+    assert.equal(opts[1].getAttribute('aria-pressed'), null);
     assert.equal(pop.querySelectorAll('svg[data-mood="working"]').length, 6);
     assert.equal(doc.activeElement, opts[0]);
 
@@ -2695,6 +2758,8 @@ test('Orthogonal apt.motionPreference (normal/soft/off) & Settings #settings-app
     assert.equal(card.querySelectorAll('svg[data-mood="working"]').length, 6);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').classList.contains('active'), true);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').getAttribute('aria-checked'), 'true');
+    assert.equal(card.querySelector('[data-motion-pref="soft"]').getAttribute('aria-pressed'), null);
+    assert.equal(card.querySelector('[data-appearance-skin="orb"]').getAttribute('aria-pressed'), null);
 
     // Dirty model draft? No — changing skin/motion/reset must NEVER touch settingsDirtyByUser or /api/settings_save
     const fetchCountBefore = fetchUrls.length;
@@ -2753,5 +2818,287 @@ test('Orthogonal apt.motionPreference (normal/soft/off) & Settings #settings-app
     assert.equal(envOff.hooks.getState().goalCompanionSkin, 'pulse');
   } finally {
     envOff.cleanup();
+  }
+});
+
+test('P1-1 review fixes: capture-phase outside click, scroll mutex, modal & external Codex drawer close, symmetric listener cleanup, and restoreFocus guards', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-p1-1',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-p1-1', title: '[Coordinator] Demo' },
+    threads: [
+      { threadId: 't-1', localId: 'thr-1', title: 'Working', bucket: 'working', archived: false },
+    ],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    extraCapabilities: ['external_codex_sessions'],
+    onFetch: (url) => (url.startsWith('/api/state') ? undefined : { json: { ok: true, candidates: [], session: { sessionId: 'codex-ext-1', events: [] } } }),
+  });
+  try {
+    const { doc, hooks, getDocListeners } = env;
+    const gcEl = doc.getElementById('goal-companion');
+    const skinBtn = () => gcEl.querySelector('.gc-skin-btn');
+
+    // 1. Opening popover registers capture-phase click & scroll listeners on document
+    skinBtn().click();
+    assert.ok(doc.querySelector('#gc-skin-popover'));
+    assert.equal(
+      getDocListeners().some((l) => l.type === 'click' && l.capture === true),
+      true,
+      'Outside click listener must be registered in capture phase',
+    );
+    assert.equal(
+      getDocListeners().some((l) => l.type === 'scroll' && l.capture === true),
+      true,
+      'Scroll listener must be registered in capture phase',
+    );
+
+    // 2. Capture-phase click closes popover even when a child calls stopPropagation() before bubbling to document
+    const blockerChild = doc.createElement('button');
+    blockerChild.id = 'stop-prop-child';
+    blockerChild.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+    doc.body.appendChild(blockerChild);
+    blockerChild.click();
+    assert.equal(
+      doc.querySelector('#gc-skin-popover') === null,
+      true,
+      'Capture click must still close popover when child calls stopPropagation()',
+    );
+
+    // 3. Closing popover symmetrically removes capture-phase click & scroll listeners with capture: true
+    assert.equal(
+      getDocListeners().some((l) => (l.type === 'click' || l.type === 'scroll') && l.capture === true),
+      false,
+      'Close must symmetrically remove capture-phase click and scroll listeners',
+    );
+
+    // 4. Scroll inside #gc-skin-popover stays open; scroll on .board-body (bubbles: false) closes popover
+    skinBtn().click();
+    const pop = doc.querySelector('#gc-skin-popover');
+    assert.ok(pop);
+    pop.dispatchEvent({ type: 'scroll', bubbles: false });
+    assert.ok(doc.querySelector('#gc-skin-popover'), 'Scrolling inside popover itself must keep it open');
+
+    const boardBody = doc.querySelector('.board-body') || doc.getElementById('board-screen');
+    boardBody.dispatchEvent({ type: 'scroll', bubbles: false });
+    assert.equal(doc.querySelector('#gc-skin-popover') === null, true, 'Scrolling outside container must close popover');
+
+    // 5. Opening modal via resetExtraModalBoxes() closes popover; restoreFocus never steals focus if modal/other screen open or trigger detached
+    skinBtn().click();
+    assert.ok(doc.querySelector('#gc-skin-popover'));
+    const otherFocus = doc.createElement('button');
+    otherFocus.id = 'modal-focus-target';
+    doc.body.appendChild(otherFocus);
+    otherFocus.focus();
+    doc.getElementById('pt-modal-backdrop').hidden = false;
+    hooks.setActiveModalCtx({ mode: 'rebind_coordinator' });
+    hooks.closeGoalCompanionSkinPopover({ restoreFocus: true });
+    assert.equal(doc.querySelector('#gc-skin-popover') === null, true);
+    assert.equal(doc.activeElement, otherFocus, 'restoreFocus must NOT steal focus when modal is open');
+    hooks.setActiveModalCtx(null);
+    doc.getElementById('pt-modal-backdrop').hidden = true;
+
+    skinBtn().click();
+    assert.ok(doc.querySelector('#gc-skin-popover'));
+    hooks.resetExtraModalBoxes();
+    assert.equal(doc.querySelector('#gc-skin-popover') === null, true, 'resetExtraModalBoxes must close skin popover before opening modal');
+
+    // 6. Switching into external Codex session drawer closes popover synchronously
+    skinBtn().click();
+    assert.ok(doc.querySelector('#gc-skin-popover'));
+    await hooks.openExternalCodexSessionDrawer('codex-ext-1');
+    assert.equal(doc.querySelector('#gc-skin-popover') === null, true, 'openExternalCodexSessionDrawer must close skin popover');
+
+    // Return to board; restoreFocus blocked when board screen hidden or trigger disconnected
+    doc.getElementById('thread-screen').hidden = true;
+    doc.getElementById('board-screen').hidden = false;
+    skinBtn().click();
+    const btnBeforeDetach = skinBtn();
+    otherFocus.focus();
+    btnBeforeDetach.isConnected = false;
+    hooks.closeGoalCompanionSkinPopover({ restoreFocus: true });
+    assert.equal(doc.activeElement, otherFocus, 'restoreFocus must NOT focus detached trigger button');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('P1-2 review fix: renderGoalCompanionSkinPopover() _ptRenderKey short-circuit preserves option DOM identity & focus during background polls', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-p1-2',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-p1-2', title: '[Coordinator] Demo' },
+    threads: [
+      { threadId: 't-1', localId: 'thr-1', title: 'Step A', bucket: 'working', archived: false, stepsProgress: { done: 1, total: 4 } },
+    ],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const skinBtn = () => doc.getElementById('goal-companion').querySelector('.gc-skin-btn');
+
+    skinBtn().click();
+    const pop = doc.querySelector('#gc-skin-popover');
+    assert.ok(pop);
+    const writesAfterOpen = pop._innerHTMLWrites;
+    const pixelBtnBefore = pop.querySelector('[data-skin-opt="pixel"]');
+    const geoBtnBefore = pop.querySelector('[data-skin-opt="geo"]');
+    geoBtnBefore.focus();
+    assert.equal(doc.activeElement, geoBtnBefore);
+
+    // Poll updates subtext & progress % while [locale, mood, skin] stay unchanged -> must NOT destroy option DOM or focus
+    curSnap = {
+      ...curSnap,
+      threads: [
+        { threadId: 't-1', localId: 'thr-1', title: 'Step B', bucket: 'working', archived: false, stepsProgress: { done: 2, total: 4 } },
+      ],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(pop._innerHTMLWrites, writesAfterOpen, 'Unchanged [locale, mood, skin] must short-circuit without innerHTML rebuild');
+    assert.equal(pop.querySelector('[data-skin-opt="pixel"]') === pixelBtnBefore, true, 'Existing option DOM node reference must be preserved');
+    assert.equal(doc.activeElement === geoBtnBefore, true);
+
+    // Mood change DOES miss cache & rebuild preview SVGs, restoring focus inside pop if activeElement was inside
+    curSnap = {
+      ...curSnap,
+      threads: [
+        { threadId: 't-1', localId: 'thr-1', title: 'Done', bucket: 'idle', archived: false, stepsProgress: { done: 4, total: 4 } },
+      ],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(pop._innerHTMLWrites > writesAfterOpen, true);
+    assert.equal(pop.querySelectorAll('svg[data-mood="ready"]').length, 6);
+    assert.equal(doc.activeElement.getAttribute('data-skin-opt'), 'geo');
+
+    // If activeElement was OUTSIDE popover (e.g. #goal-title), cache miss must NOT steal focus into popover
+    const goalTitle = doc.getElementById('goal-title');
+    goalTitle.focus();
+    curSnap = { ...curSnap, degraded: true };
+    await hooks.refreshBoard(false);
+    assert.equal(pop.querySelectorAll('svg[data-mood="alert"]').length, 6);
+    assert.equal(doc.activeElement, goalTitle, 'Rebuilding popover when focus is outside must NOT hijack activeElement');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('P1-3 & P2-1 review fixes: soft ~2x scaled timeouts, no duplicate animationend listeners on rapid pokes, immediate off/mood-exit cleanup, short & <=380px popover clamp', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-p1-3',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-p1-3', title: '[Coordinator] Demo' },
+    threads: [
+      { threadId: 't-1', localId: 'thr-1', title: 'Working', bucket: 'working', archived: false, stepsProgress: { done: 1, total: 10 } },
+    ],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    windowWidth: 375,
+    windowHeight: 260,
+  });
+  try {
+    const { doc, hooks, advanceTimers } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // P2-1: <=380px narrow sidebar width (<=276px) and short viewport maxHeight = winH - top - 8
+    const skinBtn = gcEl.querySelector('.gc-skin-btn');
+    skinBtn.getBoundingClientRect = () => ({ top: 60, bottom: 92, left: 260, right: 355, width: 95, height: 32 });
+    skinBtn.click();
+    const pop = doc.querySelector('#gc-skin-popover');
+    assert.ok(pop);
+    const wNum = parseFloat(pop.style.width);
+    const tNum = parseFloat(pop.style.top);
+    const maxHNum = parseFloat(pop.style.maxHeight);
+    assert.ok(wNum <= 276 && wNum > 0, `<=380px viewport popover width must align <=276px, got ${wNum}`);
+    assert.equal(tNum, 98);
+    assert.equal(maxHNum, 260 - 98 - 8, 'maxHeight must subtract computed top and bottom margin');
+    hooks.closeGoalCompanionSkinPopover({ restoreFocus: false });
+
+    // P1-3a: Switch to soft motion (~2x timeouts) + rapid pokes must NOT stack duplicate animationend listeners
+    hooks.setMotionPreference('soft');
+    const avatarBtn = () => gcEl.querySelector('.gc-avatar-btn');
+    avatarBtn().click();
+    avatarBtn().click();
+    avatarBtn().click(); // 3-combo burst in soft mode
+    const animListeners = avatarBtn()._listeners.filter((l) => l.type === 'animationend');
+    assert.equal(animListeners.length, 1, 'Rapid pokes must replace listener cleanly without duplicate bindings');
+
+    // Normal timeouts (600ms/680ms) must NOT prematurely cut off soft-mode .is-poked (1080ms) or .gc-poke-burst (1360ms)
+    advanceTimers(700);
+    assert.equal(avatarBtn().classList.contains('is-poked'), true, 'soft poke must not be cut short at 700ms');
+    assert.ok(avatarBtn().querySelector('.gc-poke-burst'), 'soft burst must not be cut short at 700ms');
+
+    // Wrong animationName in soft mode must also be ignored; matching ptGcPokeSoft cleans .is-poked
+    avatarBtn().dispatchEvent({ type: 'animationend', animationName: 'ptGcEnterAlert', bubbles: false });
+    assert.equal(avatarBtn().classList.contains('is-poked'), true);
+    advanceTimers(700); // total 1400ms > 1360ms cleans both burst & poke
+    assert.equal(avatarBtn().classList.contains('is-poked'), false);
+    assert.equal(avatarBtn().querySelector('.gc-poke-burst'), null);
+    advanceTimers(3000); // reset poke text
+
+    // P1-3b: soft staggered progress boost + enter-ready / enter-alert ~2x durations
+    curSnap = {
+      ...curSnap,
+      threads: [
+        { threadId: 't-1', localId: 'thr-1', title: 'Working', bucket: 'working', archived: false, stepsProgress: { done: 8, total: 10 } },
+      ],
+    };
+    await hooks.refreshBoard(false); // 1/10 (2 segs) -> 8/10 (13 segs) = 11 newly filled -> 1200 + 10*28 = 1480ms
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 11);
+    advanceTimers(1250);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 11, 'soft staggered segments must stay alive past 1250ms');
+    advanceTimers(280); // 1530ms > 1480ms
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
+
+    // Enter ready in soft (1440ms) -> cleared immediately on leaving ready mood!
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-1', localId: 'thr-1', title: 'Done', bucket: 'idle', archived: false, stepsProgress: { done: 10, total: 10 } }],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), true);
+    advanceTimers(800);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), true, 'soft enter-ready must remain active at 800ms');
+
+    // Leaving ready early cancels pending enter class/timer immediately
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-1', localId: 'thr-1', title: 'Next', bucket: 'working', archived: false, stepsProgress: { done: 2, total: 10 } }],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), false);
+
+    // Switching to data-motion="off" mid-poke immediately strips transient animation classes & burst while keeping poke text until 4s reset
+    avatarBtn().click();
+    avatarBtn().click();
+    avatarBtn().click();
+    assert.equal(avatarBtn().classList.contains('is-poked'), true);
+    assert.ok(avatarBtn().querySelector('.gc-poke-burst'));
+    hooks.setMotionPreference('off');
+    assert.equal(avatarBtn().classList.contains('is-poked'), false, 'switching to off must immediately clear .is-poked');
+    assert.equal(avatarBtn().querySelector('.gc-poke-burst'), null, 'switching to off must immediately remove .gc-poke-burst');
+    assert.equal(hooks.getState().goalCompanionPokeActive, true);
+    advanceTimers(4100);
+    assert.equal(hooks.getState().goalCompanionPokeActive, false);
+  } finally {
+    env.cleanup();
   }
 });

@@ -1509,7 +1509,6 @@
         `Skin: ${curName} (click to choose, Shift+click -> ${nextName})`,
       gcSkinPopoverTitle: 'Companion Skin',
       gcSkinPopoverHint: 'Shift+Click cycles',
-      gcSkinPopoverCloseTip: 'Close skin picker',
       gcPokeTip: 'Poke companion',
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName} (${moodLabel}), click to poke`,
@@ -3018,7 +3017,6 @@
         `当前皮肤：${curName}（点击挑选，Shift+点击切至${nextName}）`,
       gcSkinPopoverTitle: '情绪伴侣皮肤',
       gcSkinPopoverHint: 'Shift+点击可快速轮换',
-      gcSkinPopoverCloseTip: '关闭皮肤选择器',
       gcPokeTip: '轻戳互动',
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName}（${moodLabel}），点击轻戳互动`,
@@ -4520,7 +4518,6 @@
         `目前皮膚：${curName}（點擊挑選，Shift+點擊切至${nextName}）`,
       gcSkinPopoverTitle: '情緒伴侶皮膚',
       gcSkinPopoverHint: 'Shift+點擊可快速輪換',
-      gcSkinPopoverCloseTip: '關閉皮膚選擇器',
       gcPokeTip: '輕戳互動',
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName}（${moodLabel}），點擊輕戳互動`,
@@ -4911,12 +4908,23 @@
   let goalCompanionPokeResetTimer = null;
   let goalCompanionPokeAnimTimer = null;
   let goalCompanionPokeBurstTimer = null;
+  let goalCompanionPokeAnimHandler = null;
+  let goalCompanionPokeAnimTarget = null;
+  let goalCompanionPokeBurstAnimHandler = null;
+  let goalCompanionPokeBurstAnimTarget = null;
   let goalCompanionEnterTimer = null;
+  let goalCompanionEnterAnimHandler = null;
+  let goalCompanionEnterAnimTarget = null;
+  let goalCompanionEnterActiveCls = '';
   let goalCompanionProgBoostTimer = null;
   let goalCompanionSkinPopoverOpen = false;
   let goalCompanionSkinPopoverEl = null;
   let goalCompanionSkinDocClickBound = false;
+  let goalCompanionSkinScrollBound = false;
   let goalCompanionSkinResizeBound = false;
+  let goalCompanionSkinDocClickHandler = null;
+  let goalCompanionSkinScrollHandler = null;
+  let goalCompanionSkinResizeHandler = null;
   let lastOverviewTopRenderKey = '';
   let lastThreadsCardsRenderKey = '';
   let threadsCardsDirty = false;
@@ -6985,6 +6993,9 @@
   }
 
   function resetExtraModalBoxes() {
+    if (typeof closeGoalCompanionSkinPopover === 'function') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
     if (typeof elModalRebindBox !== 'undefined' && elModalRebindBox) {
       elModalRebindBox.hidden = true;
     }
@@ -21245,6 +21256,9 @@
     abortOpenThreadRequest();
     abortOpenExternalCodexRequest();
     closeModelMenu({ restoreHeader: false });
+    if (typeof closeGoalCompanionSkinPopover === 'function') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
@@ -22295,8 +22309,46 @@
     return false;
   }
 
-  function clearGoalCompanionPokeTimers() {
-    if (typeof goalCompanionPokeResetTimer !== 'undefined' && goalCompanionPokeResetTimer) {
+  function getGoalCompanionMotionTierScale() {
+    return getMotionPreference() === 'soft' ? 2 : 1;
+  }
+
+  function detachGoalCompanionAnimListener(target, handler) {
+    if (target && handler && typeof target.removeEventListener === 'function') {
+      target.removeEventListener('animationend', handler);
+    }
+  }
+
+  function clearGoalCompanionPokeAnimBinding() {
+    detachGoalCompanionAnimListener(
+      typeof goalCompanionPokeAnimTarget !== 'undefined' ? goalCompanionPokeAnimTarget : null,
+      typeof goalCompanionPokeAnimHandler !== 'undefined' ? goalCompanionPokeAnimHandler : null,
+    );
+    if (typeof goalCompanionPokeAnimTarget !== 'undefined') goalCompanionPokeAnimTarget = null;
+    if (typeof goalCompanionPokeAnimHandler !== 'undefined') goalCompanionPokeAnimHandler = null;
+  }
+
+  function clearGoalCompanionPokeBurstBinding() {
+    detachGoalCompanionAnimListener(
+      typeof goalCompanionPokeBurstAnimTarget !== 'undefined' ? goalCompanionPokeBurstAnimTarget : null,
+      typeof goalCompanionPokeBurstAnimHandler !== 'undefined' ? goalCompanionPokeBurstAnimHandler : null,
+    );
+    if (typeof goalCompanionPokeBurstAnimTarget !== 'undefined') goalCompanionPokeBurstAnimTarget = null;
+    if (typeof goalCompanionPokeBurstAnimHandler !== 'undefined') goalCompanionPokeBurstAnimHandler = null;
+  }
+
+  function clearGoalCompanionEnterAnimBinding() {
+    detachGoalCompanionAnimListener(
+      typeof goalCompanionEnterAnimTarget !== 'undefined' ? goalCompanionEnterAnimTarget : null,
+      typeof goalCompanionEnterAnimHandler !== 'undefined' ? goalCompanionEnterAnimHandler : null,
+    );
+    if (typeof goalCompanionEnterAnimTarget !== 'undefined') goalCompanionEnterAnimTarget = null;
+    if (typeof goalCompanionEnterAnimHandler !== 'undefined') goalCompanionEnterAnimHandler = null;
+    if (typeof goalCompanionEnterActiveCls !== 'undefined') goalCompanionEnterActiveCls = '';
+  }
+
+  function clearGoalCompanionPokeTimers({ keepTextTimer = false } = {}) {
+    if (!keepTextTimer && typeof goalCompanionPokeResetTimer !== 'undefined' && goalCompanionPokeResetTimer) {
       clearTimeout(goalCompanionPokeResetTimer);
       goalCompanionPokeResetTimer = null;
     }
@@ -22308,6 +22360,8 @@
       clearTimeout(goalCompanionPokeBurstTimer);
       goalCompanionPokeBurstTimer = null;
     }
+    clearGoalCompanionPokeAnimBinding();
+    clearGoalCompanionPokeBurstBinding();
   }
 
   function clearGoalCompanionTransitionTimers() {
@@ -22319,6 +22373,29 @@
       clearTimeout(goalCompanionProgBoostTimer);
       goalCompanionProgBoostTimer = null;
     }
+    clearGoalCompanionEnterAnimBinding();
+  }
+
+  function clearGoalCompanionTransientDom(el) {
+    if (!el) return;
+    el.classList?.remove?.('gc-enter-ready', 'gc-enter-alert');
+    el.querySelector?.('.gc-avatar-btn')?.classList?.remove?.('is-poked');
+    for (const burstEl of [...(el.querySelectorAll?.('.gc-poke-burst') || [])]) {
+      burstEl.remove?.();
+    }
+    for (const segEl of [...(el.querySelectorAll?.('.gc-seg.is-just-filled') || [])]) {
+      segEl.classList?.remove?.('is-just-filled');
+      if (segEl.style) segEl.style.animationDelay = '';
+    }
+    el.querySelector?.('.gc-pct.is-boosted')?.classList?.remove?.('is-boosted');
+  }
+
+  function clearGoalCompanionTransientAnimations() {
+    clearGoalCompanionPokeTimers({ keepTextTimer: true });
+    clearGoalCompanionTransitionTimers();
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      clearGoalCompanionTransientDom(document.getElementById('goal-companion'));
+    }
   }
 
   function resetGoalCompanionState() {
@@ -22328,8 +22405,7 @@
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
-      const gcEl = document.getElementById('goal-companion');
-      gcEl?.classList?.remove?.('gc-enter-ready', 'gc-enter-alert');
+      clearGoalCompanionTransientDom(document.getElementById('goal-companion'));
     }
     if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
     if (typeof goalCompanionLastState !== 'undefined') goalCompanionLastState = null;
@@ -23604,46 +23680,78 @@
     `;
   }
 
-  function applyGoalCompanionOneShotFeedback(el, { enterReady = false, enterAlert = false, progressBoost = false } = {}) {
+  function applyGoalCompanionOneShotFeedback(
+    el,
+    { enterReady = false, enterAlert = false, progressBoost = false, justFilledCount = 0 } = {},
+  ) {
     if (!el || isGoalCompanionMotionReduced()) return;
+    const scale = getGoalCompanionMotionTierScale();
     if (enterReady || enterAlert) {
       if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
         clearTimeout(goalCompanionEnterTimer);
         goalCompanionEnterTimer = null;
       }
+      clearGoalCompanionEnterAnimBinding();
       el.classList?.remove?.('gc-enter-ready', 'gc-enter-alert');
       void el.offsetWidth;
       const cls = enterReady ? 'gc-enter-ready' : 'gc-enter-alert';
-      const fallbackMs = enterReady ? 700 : 1500;
+      const expectedNames = enterReady
+        ? ['ptGcEnterReady', 'ptGcEnterReadySoft']
+        : ['ptGcEnterAlert'];
+      const fallbackMs = (enterReady ? 720 : 1500) * scale;
       el.classList?.add?.(cls);
+      if (typeof goalCompanionEnterActiveCls !== 'undefined') {
+        goalCompanionEnterActiveCls = cls;
+      }
       const avatarBtn = el.querySelector?.('.gc-avatar-btn');
       if (avatarBtn && typeof avatarBtn.addEventListener === 'function') {
-        avatarBtn.addEventListener(
-          'animationend',
-          () => {
-            el.classList?.remove?.(cls);
-          },
-          { once: true },
-        );
+        const onEnterAnimEnd = (e) => {
+          const animName = String(e?.animationName || '').trim();
+          if (!expectedNames.includes(animName)) return;
+          clearGoalCompanionEnterAnimBinding();
+          if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
+            clearTimeout(goalCompanionEnterTimer);
+            goalCompanionEnterTimer = null;
+          }
+          el.classList?.remove?.(cls);
+        };
+        if (typeof goalCompanionEnterAnimTarget !== 'undefined') {
+          goalCompanionEnterAnimTarget = avatarBtn;
+        }
+        if (typeof goalCompanionEnterAnimHandler !== 'undefined') {
+          goalCompanionEnterAnimHandler = onEnterAnimEnd;
+        }
+        avatarBtn.addEventListener('animationend', onEnterAnimEnd);
       }
-      goalCompanionEnterTimer = setTimeout(() => {
-        goalCompanionEnterTimer = null;
+      const enterTimerId = setTimeout(() => {
+        if (typeof goalCompanionEnterTimer !== 'undefined') goalCompanionEnterTimer = null;
+        clearGoalCompanionEnterAnimBinding();
         el.classList?.remove?.(cls);
       }, fallbackMs);
+      if (typeof goalCompanionEnterTimer !== 'undefined') {
+        goalCompanionEnterTimer = enterTimerId;
+      }
     }
     if (progressBoost) {
       if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
         clearTimeout(goalCompanionProgBoostTimer);
         goalCompanionProgBoostTimer = null;
       }
-      goalCompanionProgBoostTimer = setTimeout(() => {
-        goalCompanionProgBoostTimer = null;
+      const filledEls = [...(el.querySelectorAll?.('.gc-seg.is-just-filled') || [])];
+      const count = Math.max(Number(justFilledCount) || 0, filledEls.length);
+      const staggerMs = Math.max(0, count - 1) * 28;
+      const boostFallbackMs = 600 * scale + staggerMs;
+      const boostTimerId = setTimeout(() => {
+        if (typeof goalCompanionProgBoostTimer !== 'undefined') goalCompanionProgBoostTimer = null;
         for (const seg of [...(el.querySelectorAll?.('.gc-seg.is-just-filled') || [])]) {
           seg.classList?.remove?.('is-just-filled');
           if (seg.style) seg.style.animationDelay = '';
         }
         el.querySelector?.('.gc-pct.is-boosted')?.classList?.remove?.('is-boosted');
-      }, 620);
+      }, boostFallbackMs);
+      if (typeof goalCompanionProgBoostTimer !== 'undefined') {
+        goalCompanionProgBoostTimer = boostTimerId;
+      }
     }
   }
 
@@ -23657,14 +23765,16 @@
 
     const state = computeGoalCompanionState(snap, opts);
     if (
-      typeof goalCompanionPokeActive !== 'undefined' &&
-      goalCompanionPokeActive &&
       typeof goalCompanionPokeMood !== 'undefined' &&
       goalCompanionPokeMood &&
       goalCompanionPokeMood !== state.mood
     ) {
       clearGoalCompanionPokeTimers();
-      goalCompanionPokeActive = false;
+      el.querySelector?.('.gc-avatar-btn')?.classList?.remove?.('is-poked');
+      for (const burstEl of [...(el.querySelectorAll?.('.gc-poke-burst') || [])]) {
+        burstEl.remove?.();
+      }
+      if (typeof goalCompanionPokeActive !== 'undefined') goalCompanionPokeActive = false;
       goalCompanionPokeMood = '';
       if (typeof goalCompanionPokeComboCount !== 'undefined') goalCompanionPokeComboCount = 0;
       if (typeof goalCompanionPokeIsCombo !== 'undefined') goalCompanionPokeIsCombo = false;
@@ -23739,8 +23849,39 @@
       }
     }
 
-    if (state.mood !== 'ready') el.classList?.remove?.('gc-enter-ready');
-    if (state.mood !== 'alert') el.classList?.remove?.('gc-enter-alert');
+    const activeEnterCls =
+      typeof goalCompanionEnterActiveCls !== 'undefined' ? goalCompanionEnterActiveCls : '';
+    if (state.mood !== 'ready') {
+      el.classList?.remove?.('gc-enter-ready');
+      if (activeEnterCls === 'gc-enter-ready') {
+        clearGoalCompanionEnterAnimBinding();
+        if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
+          clearTimeout(goalCompanionEnterTimer);
+          goalCompanionEnterTimer = null;
+        }
+      }
+    }
+    if (state.mood !== 'alert') {
+      el.classList?.remove?.('gc-enter-alert');
+      if (activeEnterCls === 'gc-enter-alert') {
+        clearGoalCompanionEnterAnimBinding();
+        if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
+          clearTimeout(goalCompanionEnterTimer);
+          goalCompanionEnterTimer = null;
+        }
+      }
+    }
+    if (state.mood === 'unbound' || state.progress.total <= 0 || isGoalCompanionMotionReduced()) {
+      if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
+        clearTimeout(goalCompanionProgBoostTimer);
+        goalCompanionProgBoostTimer = null;
+      }
+      for (const segEl of [...(el.querySelectorAll?.('.gc-seg.is-just-filled') || [])]) {
+        segEl.classList?.remove?.('is-just-filled');
+        if (segEl.style) segEl.style.animationDelay = '';
+      }
+      el.querySelector?.('.gc-pct.is-boosted')?.classList?.remove?.('is-boosted');
+    }
 
     const subEl = el.querySelector?.('.gc-sub');
     const avatarBtn = el.querySelector?.('.gc-avatar-btn');
@@ -23771,16 +23912,44 @@
       el.setAttribute('data-poked', pokeActive ? '1' : '0');
       el.setAttribute('data-has-progress', hasProgressStr);
     }
+    const reducedMotion = isGoalCompanionMotionReduced();
+    const effJustFilledStart = reducedMotion ? -1 : justFilledStartIdx;
+    const effProgressBoost = reducedMotion ? false : progressBoost;
+    const justFilledCount =
+      effJustFilledStart >= 0
+        ? Math.max(0, state.progress.filledCount - effJustFilledStart)
+        : 0;
     el.innerHTML = renderGoalCompanionHtml(state, {
       pokeActive,
       pokeText,
-      justFilledStartIdx: isGoalCompanionMotionReduced() ? -1 : justFilledStartIdx,
-      progressBoost: isGoalCompanionMotionReduced() ? false : progressBoost,
+      justFilledStartIdx: effJustFilledStart,
+      progressBoost: effProgressBoost,
     });
     el._gcStructureKey = structureKey;
     if (hasKeyCache) lastGoalCompanionKey = nextKey;
-    if (enterReady || enterAlert || progressBoost) {
-      applyGoalCompanionOneShotFeedback(el, { enterReady, enterAlert, progressBoost });
+    if (
+      typeof goalCompanionPokeAnimTarget !== 'undefined' &&
+      goalCompanionPokeAnimTarget &&
+      typeof el.contains === 'function' &&
+      !el.contains(goalCompanionPokeAnimTarget)
+    ) {
+      clearGoalCompanionPokeAnimBinding();
+    }
+    if (
+      typeof goalCompanionPokeBurstAnimTarget !== 'undefined' &&
+      goalCompanionPokeBurstAnimTarget &&
+      typeof el.contains === 'function' &&
+      !el.contains(goalCompanionPokeBurstAnimTarget)
+    ) {
+      clearGoalCompanionPokeBurstBinding();
+    }
+    if (enterReady || enterAlert || effProgressBoost) {
+      applyGoalCompanionOneShotFeedback(el, {
+        enterReady,
+        enterAlert,
+        progressBoost: effProgressBoost,
+        justFilledCount,
+      });
     }
     if (
       typeof goalCompanionSkinPopoverOpen !== 'undefined' &&
@@ -23833,28 +24002,46 @@
         : null;
     const avatarBtn = el?.querySelector?.('.gc-avatar-btn');
     const reducedMotion = isGoalCompanionMotionReduced();
+    const scale = getGoalCompanionMotionTierScale();
     if (avatarBtn && avatarBtn.classList && !reducedMotion) {
+      clearGoalCompanionPokeAnimBinding();
       avatarBtn.classList.remove('is-poked');
       void avatarBtn.offsetWidth;
       avatarBtn.classList.add('is-poked');
       if (typeof avatarBtn.addEventListener === 'function') {
-        avatarBtn.addEventListener(
-          'animationend',
-          () => {
-            avatarBtn.classList?.remove?.('is-poked');
-          },
-          { once: true },
-        );
+        const onPokeAnimEnd = (e) => {
+          const animName = String(e?.animationName || '').trim();
+          if (animName !== 'ptGoalCompanionPoke' && animName !== 'ptGcPokeSoft') return;
+          clearGoalCompanionPokeAnimBinding();
+          if (typeof goalCompanionPokeAnimTimer !== 'undefined' && goalCompanionPokeAnimTimer) {
+            clearTimeout(goalCompanionPokeAnimTimer);
+            goalCompanionPokeAnimTimer = null;
+          }
+          avatarBtn.classList?.remove?.('is-poked');
+        };
+        if (typeof goalCompanionPokeAnimTarget !== 'undefined') {
+          goalCompanionPokeAnimTarget = avatarBtn;
+        }
+        if (typeof goalCompanionPokeAnimHandler !== 'undefined') {
+          goalCompanionPokeAnimHandler = onPokeAnimEnd;
+        }
+        avatarBtn.addEventListener('animationend', onPokeAnimEnd);
       }
-      goalCompanionPokeAnimTimer = setTimeout(() => {
-        goalCompanionPokeAnimTimer = null;
+      const pokeAnimTimerId = setTimeout(() => {
+        if (typeof goalCompanionPokeAnimTimer !== 'undefined') goalCompanionPokeAnimTimer = null;
+        clearGoalCompanionPokeAnimBinding();
         avatarBtn.classList?.remove?.('is-poked');
-      }, 600);
+      }, 540 * scale);
+      if (typeof goalCompanionPokeAnimTimer !== 'undefined') {
+        goalCompanionPokeAnimTimer = pokeAnimTimerId;
+      }
     }
 
-    const oldBurst = avatarBtn?.querySelector?.('.gc-poke-burst');
-    if (oldBurst) oldBurst.remove?.();
+    for (const oldBurst of [...(avatarBtn?.querySelectorAll?.('.gc-poke-burst') || [])]) {
+      oldBurst.remove?.();
+    }
     if (isCombo && !reducedMotion && avatarBtn && typeof document?.createElement === 'function') {
+      clearGoalCompanionPokeBurstBinding();
       const burst = document.createElement('span');
       burst.className = 'gc-poke-burst';
       burst.setAttribute('aria-hidden', 'true');
@@ -23867,22 +24054,36 @@
         '</svg>';
       avatarBtn.appendChild(burst);
       if (typeof burst.addEventListener === 'function') {
-        burst.addEventListener(
-          'animationend',
-          () => {
-            burst.remove?.();
-          },
-          { once: true },
-        );
+        const onPokeBurstAnimEnd = (e) => {
+          const animName = String(e?.animationName || '').trim();
+          if (animName !== 'ptGcPokeBurst') return;
+          clearGoalCompanionPokeBurstBinding();
+          if (typeof goalCompanionPokeBurstTimer !== 'undefined' && goalCompanionPokeBurstTimer) {
+            clearTimeout(goalCompanionPokeBurstTimer);
+            goalCompanionPokeBurstTimer = null;
+          }
+          burst.remove?.();
+        };
+        if (typeof goalCompanionPokeBurstAnimTarget !== 'undefined') {
+          goalCompanionPokeBurstAnimTarget = burst;
+        }
+        if (typeof goalCompanionPokeBurstAnimHandler !== 'undefined') {
+          goalCompanionPokeBurstAnimHandler = onPokeBurstAnimEnd;
+        }
+        burst.addEventListener('animationend', onPokeBurstAnimEnd);
       }
-      goalCompanionPokeBurstTimer = setTimeout(() => {
-        goalCompanionPokeBurstTimer = null;
+      const burstTimerId = setTimeout(() => {
+        if (typeof goalCompanionPokeBurstTimer !== 'undefined') goalCompanionPokeBurstTimer = null;
+        clearGoalCompanionPokeBurstBinding();
         burst.remove?.();
-      }, 650);
+      }, 680 * scale);
+      if (typeof goalCompanionPokeBurstTimer !== 'undefined') {
+        goalCompanionPokeBurstTimer = burstTimerId;
+      }
     }
 
-    goalCompanionPokeResetTimer = setTimeout(() => {
-      goalCompanionPokeResetTimer = null;
+    const pokeResetTimerId = setTimeout(() => {
+      if (typeof goalCompanionPokeResetTimer !== 'undefined') goalCompanionPokeResetTimer = null;
       if (typeof goalCompanionPokeActive !== 'undefined') {
         goalCompanionPokeActive = false;
       }
@@ -23897,6 +24098,9 @@
       }
       renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
     }, 4000);
+    if (typeof goalCompanionPokeResetTimer !== 'undefined') {
+      goalCompanionPokeResetTimer = pokeResetTimerId;
+    }
     return true;
   }
 
@@ -23938,6 +24142,11 @@
     }
     if (typeof applyMotionPreference === 'function') {
       applyMotionPreference(normalized);
+    }
+    if (normalized === 'off' || isGoalCompanionMotionReduced()) {
+      if (typeof clearGoalCompanionTransientAnimations === 'function') {
+        clearGoalCompanionTransientAnimations();
+      }
     }
     if (typeof renderAppearanceSettingsCard === 'function') {
       renderAppearanceSettingsCard();
@@ -23992,11 +24201,12 @@
       typeof window !== 'undefined' && Number.isFinite(window.innerHeight) && window.innerHeight > 0
         ? window.innerHeight
         : 720;
-    const popW = Math.min(288, Math.max(200, winW - 16));
+    const maxPopoverW = winW <= 380 ? 276 : 288;
+    const popW = Math.min(maxPopoverW, Math.max(200, winW - 16));
     const estH = 216;
     const rect = btn && typeof btn.getBoundingClientRect === 'function' ? btn.getBoundingClientRect() : null;
     let left = Math.max(8, winW - popW - 8);
-    let top = 72;
+    let top = Math.max(8, Math.min(72, Math.max(8, winH - 120)));
     if (rect && (rect.width > 0 || rect.height > 0 || rect.top > 0 || rect.left > 0)) {
       const idealLeft = (Number.isFinite(rect.right) ? rect.right : rect.left + rect.width) - popW;
       left = Math.max(8, Math.min(winW - popW - 8, idealLeft));
@@ -24004,16 +24214,17 @@
       const rectTop = Number.isFinite(rect.top) ? rect.top : 0;
       const spaceBelow = winH - rectBottom - 8;
       if (spaceBelow >= 176 || spaceBelow >= rectTop) {
-        top = Math.max(8, Math.min(winH - 120, rectBottom + 6));
+        top = Math.max(8, Math.min(Math.max(8, winH - 120), rectBottom + 6));
       } else {
         top = Math.max(8, rectTop - estH - 6);
       }
     }
+    const maxH = Math.max(80, Math.round(winH - top - 8));
     pop.style.width = `${Math.round(popW)}px`;
     pop.style.left = `${Math.round(left)}px`;
     pop.style.top = `${Math.round(top)}px`;
     pop.style.right = 'auto';
-    pop.style.maxHeight = `${Math.max(140, winH - 16)}px`;
+    pop.style.maxHeight = `${maxH}px`;
   }
 
   function renderGoalCompanionSkinPopover() {
@@ -24026,6 +24237,13 @@
         : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
     const curSkin = getGoalCompanionSkin();
     const state = computeGoalCompanionState(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const localeVal = typeof curLocale !== 'undefined' ? String(curLocale || 'en') : 'en';
+    const renderKey = JSON.stringify([localeVal, state.mood, curSkin]);
+    if (pop._ptRenderKey === renderKey && pop.innerHTML) {
+      positionGoalCompanionSkinPopover(pop);
+      return false;
+    }
+
     const skinNames = t.gcSkinNames || {
       orb: 'Orb',
       pixel: 'Pixel',
@@ -24038,7 +24256,14 @@
     const hint = t.gcSkinPopoverHint || 'Shift+Click cycles';
     pop.setAttribute?.('aria-label', title);
 
-    const focusedSkin = document.activeElement?.dataset?.skinOpt || document.activeElement?.getAttribute?.('data-skin-opt') || '';
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const hadFocusInside = Boolean(
+      activeEl && typeof pop.contains === 'function' && pop.contains(activeEl),
+    );
+    const rawFocused = hadFocusInside
+      ? String(activeEl.dataset?.skinOpt || activeEl.getAttribute?.('data-skin-opt') || '').trim()
+      : '';
+    const focusedSkin = skins.includes(rawFocused) ? rawFocused : '';
     const checkSvg =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg>';
     const optsHtml = skins
@@ -24046,7 +24271,7 @@
         const isSel = skinId === curSkin;
         const label = skinNames[skinId] || skinId;
         return (
-          `<button type="button" class="gc-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-skin-opt="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
+          `<button type="button" class="gc-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-skin-opt="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
           `<span class="gc-skin-opt-preview">${renderGoalCompanionSvg(skinId, state.mood)}</span>` +
           `<span class="gc-skin-opt-name">${esc(label)}</span>` +
           (isSel ? `<span class="gc-skin-opt-check" aria-hidden="true">${checkSvg}</span>` : '') +
@@ -24061,12 +24286,75 @@
       `<span class="gc-skin-pop-hint">${esc(hint)}</span>` +
       `</div>` +
       `<div class="gc-skin-pop-grid" role="radiogroup" aria-label="${esc(title)}">${optsHtml}</div>`;
+    pop._ptRenderKey = renderKey;
 
     positionGoalCompanionSkinPopover(pop);
     if (focusedSkin) {
       pop.querySelector?.(`[data-skin-opt="${focusedSkin}"]`)?.focus?.();
     }
     return true;
+  }
+
+  function canRestoreGoalCompanionSkinFocus(triggerBtn) {
+    if (!triggerBtn || typeof triggerBtn.focus !== 'function') return false;
+    if (typeof document === 'undefined') return false;
+    if (triggerBtn.isConnected === false) return false;
+    if (
+      document.body &&
+      typeof document.body.contains === 'function' &&
+      !document.body.contains(triggerBtn)
+    ) {
+      return false;
+    }
+    if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) return false;
+    if (typeof openThreadId !== 'undefined' && openThreadId) return false;
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      return false;
+    }
+    if (typeof openDossierTaskKey !== 'undefined' && openDossierTaskKey) return false;
+    if (typeof activeModalCtx !== 'undefined' && activeModalCtx) return false;
+    if (typeof document.getElementById === 'function') {
+      const boardScreen = document.getElementById('board-screen');
+      if (boardScreen && boardScreen.parentNode && boardScreen.hidden) return false;
+      for (const overlayId of [
+        'settings-screen',
+        'thread-screen',
+        'task-dossier-screen',
+        'pt-modal-backdrop',
+      ]) {
+        const overlayEl = document.getElementById(overlayId);
+        if (overlayEl && overlayEl.parentNode && !overlayEl.hidden) return false;
+      }
+    }
+    return true;
+  }
+
+  function unbindGoalCompanionSkinPopoverGlobalEvents() {
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      if (typeof goalCompanionSkinDocClickHandler !== 'undefined' && goalCompanionSkinDocClickHandler) {
+        document.removeEventListener('click', goalCompanionSkinDocClickHandler, true);
+        goalCompanionSkinDocClickHandler = null;
+      }
+      if (typeof goalCompanionSkinScrollHandler !== 'undefined' && goalCompanionSkinScrollHandler) {
+        document.removeEventListener('scroll', goalCompanionSkinScrollHandler, true);
+        goalCompanionSkinScrollHandler = null;
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      if (typeof goalCompanionSkinResizeHandler !== 'undefined' && goalCompanionSkinResizeHandler) {
+        window.removeEventListener('resize', goalCompanionSkinResizeHandler);
+        goalCompanionSkinResizeHandler = null;
+      }
+    }
+    if (typeof goalCompanionSkinDocClickBound !== 'undefined') {
+      goalCompanionSkinDocClickBound = false;
+    }
+    if (typeof goalCompanionSkinScrollBound !== 'undefined') {
+      goalCompanionSkinScrollBound = false;
+    }
+    if (typeof goalCompanionSkinResizeBound !== 'undefined') {
+      goalCompanionSkinResizeBound = false;
+    }
   }
 
   function closeGoalCompanionSkinPopover({ restoreFocus = false } = {}) {
@@ -24080,41 +24368,89 @@
     if (typeof goalCompanionSkinPopoverEl !== 'undefined') {
       goalCompanionSkinPopoverEl = null;
     }
+    unbindGoalCompanionSkinPopoverGlobalEvents();
     if (pop) {
       pop.remove?.();
     }
     syncGoalCompanionSkinButtonAria(false);
     if (wasOpen && restoreFocus && typeof document !== 'undefined') {
-      getGoalCompanionSkinTriggerBtn()?.focus?.();
+      const triggerBtn = getGoalCompanionSkinTriggerBtn();
+      if (canRestoreGoalCompanionSkinFocus(triggerBtn)) {
+        triggerBtn.focus();
+      }
     }
     return wasOpen;
   }
 
   function bindGoalCompanionSkinPopoverGlobalEvents() {
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !goalCompanionSkinDocClickBound) {
-      goalCompanionSkinDocClickBound = true;
-      document.addEventListener('click', (e) => {
-        if (!goalCompanionSkinPopoverOpen) return;
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function' &&
+      (typeof goalCompanionSkinDocClickBound === 'undefined' || !goalCompanionSkinDocClickBound)
+    ) {
+      const docClickHandler = (e) => {
+        if (typeof goalCompanionSkinPopoverOpen !== 'undefined' && !goalCompanionSkinPopoverOpen) return;
         const pop = getActiveGoalCompanionSkinPopoverEl();
         const triggerBtn = getGoalCompanionSkinTriggerBtn();
         if (
-          (pop && (e.target === pop || pop.contains?.(e.target))) ||
-          (triggerBtn && (e.target === triggerBtn || triggerBtn.contains?.(e.target))) ||
-          e.target?.closest?.('#gc-skin-popover') ||
-          e.target?.closest?.('.gc-skin-btn')
+          (pop && (e?.target === pop || pop.contains?.(e?.target))) ||
+          (triggerBtn && (e?.target === triggerBtn || triggerBtn.contains?.(e?.target))) ||
+          e?.target?.closest?.('#gc-skin-popover') ||
+          e?.target?.closest?.('.gc-skin-btn')
         ) {
           return;
         }
         closeGoalCompanionSkinPopover({ restoreFocus: false });
-      });
+      };
+      if (typeof goalCompanionSkinDocClickBound !== 'undefined') {
+        goalCompanionSkinDocClickBound = true;
+      }
+      if (typeof goalCompanionSkinDocClickHandler !== 'undefined') {
+        goalCompanionSkinDocClickHandler = docClickHandler;
+      }
+      document.addEventListener('click', docClickHandler, true);
     }
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !goalCompanionSkinResizeBound) {
-      goalCompanionSkinResizeBound = true;
-      window.addEventListener('resize', () => {
-        if (!goalCompanionSkinPopoverOpen) return;
+    if (
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function' &&
+      (typeof goalCompanionSkinScrollBound === 'undefined' || !goalCompanionSkinScrollBound)
+    ) {
+      const scrollHandler = (e) => {
+        if (typeof goalCompanionSkinPopoverOpen !== 'undefined' && !goalCompanionSkinPopoverOpen) return;
+        const pop = getActiveGoalCompanionSkinPopoverEl();
+        if (
+          pop &&
+          (e?.target === pop || pop.contains?.(e?.target) || e?.target?.closest?.('#gc-skin-popover'))
+        ) {
+          return;
+        }
+        closeGoalCompanionSkinPopover({ restoreFocus: false });
+      };
+      if (typeof goalCompanionSkinScrollBound !== 'undefined') {
+        goalCompanionSkinScrollBound = true;
+      }
+      if (typeof goalCompanionSkinScrollHandler !== 'undefined') {
+        goalCompanionSkinScrollHandler = scrollHandler;
+      }
+      document.addEventListener('scroll', scrollHandler, true);
+    }
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function' &&
+      (typeof goalCompanionSkinResizeBound === 'undefined' || !goalCompanionSkinResizeBound)
+    ) {
+      const resizeHandler = () => {
+        if (typeof goalCompanionSkinPopoverOpen !== 'undefined' && !goalCompanionSkinPopoverOpen) return;
         const pop = getActiveGoalCompanionSkinPopoverEl();
         if (pop) positionGoalCompanionSkinPopover(pop);
-      });
+      };
+      if (typeof goalCompanionSkinResizeBound !== 'undefined') {
+        goalCompanionSkinResizeBound = true;
+      }
+      if (typeof goalCompanionSkinResizeHandler !== 'undefined') {
+        goalCompanionSkinResizeHandler = resizeHandler;
+      }
+      window.addEventListener('resize', resizeHandler);
     }
   }
 
@@ -24133,8 +24469,13 @@
     pop.setAttribute('aria-modal', 'false');
     document.body.appendChild(pop);
 
-    goalCompanionSkinPopoverEl = pop;
-    goalCompanionSkinPopoverOpen = true;
+    if (typeof goalCompanionSkinPopoverEl !== 'undefined') {
+      goalCompanionSkinPopoverEl = pop;
+    }
+    if (typeof goalCompanionSkinPopoverOpen !== 'undefined') {
+      goalCompanionSkinPopoverOpen = true;
+    }
+    pop._ptRenderKey = '';
     renderGoalCompanionSkinPopover();
     syncGoalCompanionSkinButtonAria(true);
 
@@ -24278,7 +24619,7 @@
                 ? renderGoalCompanionSvg(skinId, mood)
                 : '';
             return (
-              `<button type="button" class="appearance-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-appearance-skin="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
+              `<button type="button" class="appearance-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-appearance-skin="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
               `<span class="appearance-skin-preview">${svgHtml}</span>` +
               `<span class="appearance-skin-name">${esc(label)}</span>` +
               (isSel ? `<span class="appearance-skin-check" aria-hidden="true">${checkSvg}</span>` : '') +
@@ -24298,7 +24639,6 @@
         if (motionOpts[pref]) btn.textContent = motionOpts[pref];
         btn.classList?.toggle?.('active', isAct);
         btn.setAttribute?.('aria-checked', isAct ? 'true' : 'false');
-        btn.setAttribute?.('aria-pressed', isAct ? 'true' : 'false');
       }
     }
     return true;
