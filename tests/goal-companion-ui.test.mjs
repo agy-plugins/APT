@@ -1,0 +1,1548 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const WORKTREE_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const APP_JS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'app.js');
+const CSS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'theme.css');
+const HTML_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'index.html');
+const MAIN_MJS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs');
+const SELF_PATH = fileURLToPath(import.meta.url);
+
+function readLf(path) {
+  return readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+}
+
+function sliceBetween(src, startMarker, endMarker) {
+  const s = src.indexOf(startMarker);
+  if (s < 0) throw new Error(`Missing start marker: ${startMarker}`);
+  const e = src.indexOf(endMarker, s);
+  if (e < 0) throw new Error(`Missing end marker: ${endMarker}`);
+  return src.slice(s, e);
+}
+
+function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
+  const elementsById = new Map();
+  let parseFragment;
+
+  class MockClassList {
+    constructor(owner) {
+      this.owner = owner;
+      this._set = new Set();
+    }
+    _syncFromString(str) {
+      this._set = new Set(String(str || '').split(/\s+/).filter(Boolean));
+    }
+    _syncToOwner() {
+      this.owner._className = [...this._set].join(' ');
+      if (this.owner._className) this.owner._attrs.set('class', this.owner._className);
+      else this.owner._attrs.delete('class');
+    }
+    add(...names) {
+      for (const n of names) if (n) this._set.add(n);
+      this._syncToOwner();
+    }
+    remove(...names) {
+      for (const n of names) this._set.delete(n);
+      this._syncToOwner();
+    }
+    toggle(name, force) {
+      if (force === true) {
+        this._set.add(name);
+        this._syncToOwner();
+        return true;
+      }
+      if (force === false) {
+        this._set.delete(name);
+        this._syncToOwner();
+        return false;
+      }
+      if (this._set.has(name)) {
+        this._set.delete(name);
+        this._syncToOwner();
+        return false;
+      }
+      this._set.add(name);
+      this._syncToOwner();
+      return true;
+    }
+    contains(name) {
+      return this._set.has(name);
+    }
+  }
+
+  function decodeEntities(s) {
+    return String(s || '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+
+  function matchesSimpleSelector(el, sel) {
+    if (!el || el.nodeType !== 1 || !sel) return false;
+    const trimmed = sel.trim();
+    if (!trimmed) return false;
+    if (trimmed.includes(',')) {
+      return trimmed.split(',').some((part) => matchesSimpleSelector(el, part));
+    }
+    if (trimmed.includes('>')) {
+      const parts = trimmed.split('>').map((x) => x.trim()).filter(Boolean);
+      let cur = el;
+      for (let i = parts.length - 1; i >= 0; i -= 1) {
+        if (!cur || !matchesSimpleSelector(cur, parts[i])) return false;
+        cur = cur.parentNode;
+      }
+      return true;
+    }
+    let rest = trimmed;
+    const attrMatches = [];
+    rest = rest.replace(/\[([^\]=]+)(?:="([^"]*)")?\]/g, (_, attrName, attrVal) => {
+      attrMatches.push([attrName.trim(), attrVal]);
+      return '';
+    });
+    const idMatches = [];
+    rest = rest.replace(/#([A-Za-z0-9_-]+)/g, (_, idVal) => {
+      idMatches.push(idVal);
+      return '';
+    });
+    const clsMatches = [];
+    rest = rest.replace(/\.([A-Za-z0-9_-]+)/g, (_, cls) => {
+      clsMatches.push(cls);
+      return '';
+    });
+    const tag = rest.trim().toUpperCase();
+    if (tag && el.tagName !== tag) return false;
+    for (const idVal of idMatches) {
+      if (el.id !== idVal) return false;
+    }
+    for (const cls of clsMatches) {
+      if (!el.classList.contains(cls)) return false;
+    }
+    for (const [k, v] of attrMatches) {
+      const has = el.hasAttribute(k);
+      if (!has) return false;
+      if (v !== undefined && el.getAttribute(k) !== v) return false;
+    }
+    return true;
+  }
+
+  class MockFragment {
+    constructor() {
+      this.nodeType = 11;
+      this.children = [];
+    }
+    appendChild(node) {
+      if (!node) return node;
+      if (node.nodeType === 11) {
+        for (const ch of [...node.children]) this.appendChild(ch);
+        node.children = [];
+        return node;
+      }
+      if (node.parentNode && typeof node.parentNode._removeChild === 'function') {
+        node.parentNode._removeChild(node);
+      }
+      node.parentNode = this;
+      this.children.push(node);
+      return node;
+    }
+  }
+
+  class MockElement {
+    constructor(tagName = 'DIV', ownerDoc = null) {
+      this.nodeType = 1;
+      this.tagName = String(tagName || 'DIV').toUpperCase();
+      this.nodeName = this.tagName;
+      this.namespaceURI = 'http://www.w3.org/1999/xhtml';
+      this._ownerDoc = ownerDoc;
+      this._id = '';
+      this._className = '';
+      this._attrs = new Map();
+      this.classList = new MockClassList(this);
+      this.dataset = new Proxy(
+        {},
+        {
+          get: (_t, prop) => {
+            if (typeof prop !== 'string') return undefined;
+            const attrKey = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+            return this._attrs.get(attrKey);
+          },
+          set: (_t, prop, val) => {
+            if (typeof prop !== 'string') return true;
+            const attrKey = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+            this._attrs.set(attrKey, String(val));
+            return true;
+          },
+          deleteProperty: (_t, prop) => {
+            if (typeof prop !== 'string') return true;
+            const attrKey = `data-${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
+            this._attrs.delete(attrKey);
+            return true;
+          },
+        },
+      );
+      this.children = [];
+      this.parentNode = null;
+      this._textContent = '';
+      this._value = '';
+      this._selectedIndex = 0;
+      this.hidden = false;
+      this.disabled = false;
+      this.checked = false;
+      this.open = false;
+      this.style = {};
+      this.title = '';
+      this.scrollTop = 0;
+      this.scrollHeight = 400;
+      this.clientHeight = 200;
+      this.offsetWidth = 100;
+      this._listeners = [];
+      this._innerHTMLWrites = 0;
+      this._lastRawHtml = '';
+      this.scrollCalls = [];
+    }
+
+    get attributes() {
+      const list = [];
+      for (const [name, value] of this._attrs.entries()) {
+        list.push({ name, value });
+      }
+      return list;
+    }
+
+    get id() {
+      return this._id;
+    }
+    set id(v) {
+      const next = String(v || '');
+      if (this._id && this._id !== next && elementsById.get(this._id) === this) {
+        elementsById.delete(this._id);
+      }
+      this._id = next;
+      if (next) {
+        this._attrs.set('id', next);
+        if (!elementsById.has(next)) elementsById.set(next, this);
+      } else {
+        this._attrs.delete('id');
+      }
+    }
+
+    get parentElement() {
+      return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null;
+    }
+    get firstElementChild() {
+      return this.children[0] || null;
+    }
+    get childElementCount() {
+      return this.children.length;
+    }
+    get nextElementSibling() {
+      if (!this.parentNode || !Array.isArray(this.parentNode.children)) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 ? this.parentNode.children[idx + 1] || null : null;
+    }
+    get className() {
+      return this._className;
+    }
+    set className(v) {
+      this._className = String(v || '');
+      this.classList._syncFromString(this._className);
+      if (this._className) this._attrs.set('class', this._className);
+      else this._attrs.delete('class');
+    }
+    get value() {
+      if (this.tagName === 'SELECT' && !this._value && this.options.length > 0) {
+        return this.options[this._selectedIndex]?.value ?? this.options[0].value ?? '';
+      }
+      return this._value;
+    }
+    set value(v) {
+      this._value = String(v ?? '');
+      if (this.tagName === 'SELECT') {
+        const idx = this.options.findIndex((o) => o.value === this._value);
+        if (idx >= 0) this._selectedIndex = idx;
+      }
+    }
+    get selectedIndex() {
+      return this._selectedIndex;
+    }
+    set selectedIndex(idx) {
+      this._selectedIndex = Number(idx) || 0;
+      if (this.options[this._selectedIndex]) {
+        this._value = this.options[this._selectedIndex].value;
+      }
+    }
+    get options() {
+      return this.querySelectorAll('option');
+    }
+
+    get textContent() {
+      if (this.children.length === 0) return this._textContent;
+      const parts = [];
+      if (this._textContent) parts.push(this._textContent);
+      for (const ch of this.children) {
+        const sub = ch.textContent;
+        if (sub) parts.push(sub);
+      }
+      return parts.join('');
+    }
+    set textContent(v) {
+      this.children = [];
+      this._textContent = String(v ?? '');
+      this._lastRawHtml = '';
+    }
+
+    get innerHTML() {
+      if (this.children.length === 0) {
+        return this._lastRawHtml || this._textContent;
+      }
+      return this.children.map((c) => c.outerHTML).join('');
+    }
+    set innerHTML(html) {
+      this._innerHTMLWrites += 1;
+      const raw = String(html ?? '');
+      this._lastRawHtml = raw;
+      this._textContent = '';
+      this.children = [];
+      const nodes = parseFragment(raw, this._ownerDoc);
+      for (const n of nodes) this.appendChild(n);
+    }
+
+    get outerHTML() {
+      const tag = this.tagName.toLowerCase();
+      const attrParts = [];
+      if (this._id) attrParts.push(`id="${this._id}"`);
+      if (this._className) attrParts.push(`class="${this._className}"`);
+      if (this.open) attrParts.push('open');
+      if (this.hidden) attrParts.push('hidden');
+      for (const [k, v] of this._attrs.entries()) {
+        if (k === 'id' || k === 'class' || k === 'open' || k === 'hidden') continue;
+        attrParts.push(`${k}="${v}"`);
+      }
+      const openTag = attrParts.length ? `<${tag} ${attrParts.join(' ')}>` : `<${tag}>`;
+      const inner = this.children.length > 0 ? this.children.map((c) => c.outerHTML).join('') : this._textContent;
+      return `${openTag}${inner}</${tag}>`;
+    }
+
+    setAttribute(k, v) {
+      const key = String(k);
+      const val = String(v ?? '');
+      this._attrs.set(key, val);
+      if (key === 'id') this.id = val;
+      else if (key === 'class') this.className = val;
+      else if (key === 'hidden') this.hidden = true;
+      else if (key === 'open') this.open = true;
+      else if (key === 'value') this._value = val;
+      else if (key === 'title') this.title = val;
+      else if (key === 'disabled') this.disabled = true;
+    }
+    getAttribute(k) {
+      return this._attrs.has(String(k)) ? this._attrs.get(String(k)) : null;
+    }
+    hasAttribute(k) {
+      return this._attrs.has(String(k));
+    }
+    removeAttribute(k) {
+      const key = String(k);
+      this._attrs.delete(key);
+      if (key === 'hidden') this.hidden = false;
+      else if (key === 'disabled') this.disabled = false;
+      else if (key === 'class') this.className = '';
+    }
+
+    _removeChild(node) {
+      const idx = this.children.indexOf(node);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        node.parentNode = null;
+      }
+      return node;
+    }
+    removeChild(node) {
+      return this._removeChild(node);
+    }
+    appendChild(node) {
+      if (!node) return node;
+      if (node.nodeType === 11) {
+        for (const ch of [...node.children]) this.appendChild(ch);
+        node.children = [];
+        return node;
+      }
+      if (node.parentNode && typeof node.parentNode._removeChild === 'function') {
+        node.parentNode._removeChild(node);
+      }
+      node.parentNode = this;
+      this.children.push(node);
+      return node;
+    }
+    insertBefore(newNode, refNode) {
+      if (!refNode) return this.appendChild(newNode);
+      const idx = this.children.indexOf(refNode);
+      if (idx < 0) return this.appendChild(newNode);
+      if (newNode.nodeType === 11) {
+        const list = [...newNode.children];
+        newNode.children = [];
+        let cursor = idx;
+        for (const ch of list) {
+          if (ch.parentNode && typeof ch.parentNode._removeChild === 'function') {
+            ch.parentNode._removeChild(ch);
+          }
+          ch.parentNode = this;
+          this.children.splice(cursor, 0, ch);
+          cursor += 1;
+        }
+        return newNode;
+      }
+      if (newNode.parentNode && typeof newNode.parentNode._removeChild === 'function') {
+        newNode.parentNode._removeChild(newNode);
+      }
+      const nextIdx = this.children.indexOf(refNode);
+      newNode.parentNode = this;
+      this.children.splice(nextIdx >= 0 ? nextIdx : this.children.length, 0, newNode);
+      return newNode;
+    }
+    replaceChild(newNode, oldNode) {
+      const idx = this.children.indexOf(oldNode);
+      if (idx < 0) return this.appendChild(newNode);
+      if (newNode.parentNode && typeof newNode.parentNode._removeChild === 'function') {
+        newNode.parentNode._removeChild(newNode);
+      }
+      oldNode.parentNode = null;
+      newNode.parentNode = this;
+      this.children[idx] = newNode;
+      return oldNode;
+    }
+    replaceChildren(...nodes) {
+      for (const ch of this.children) ch.parentNode = null;
+      this.children = [];
+      for (const n of nodes) this.appendChild(n);
+    }
+    remove() {
+      if (this.parentNode && typeof this.parentNode._removeChild === 'function') {
+        this.parentNode._removeChild(this);
+      }
+    }
+
+    closest(selector) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (matchesSimpleSelector(cur, selector)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = (node) => {
+        for (const ch of node.children || []) {
+          if (matchesSimpleSelector(ch, selector)) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    }
+    addEventListener(type, fn, options = false) {
+      const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
+      const once = typeof options === 'object' && Boolean(options?.once);
+      this._listeners.push({ type, fn, capture, once });
+    }
+    removeEventListener(type, fn) {
+      this._listeners = this._listeners.filter((l) => !(l.type === type && l.fn === fn));
+    }
+    dispatchEvent(eventObj) {
+      const ev = typeof eventObj === 'string' ? { type: eventObj, bubbles: true } : { ...eventObj };
+      ev.target = ev.target || this;
+      let stopped = false;
+      ev.stopPropagation = () => {
+        stopped = true;
+      };
+      ev.preventDefault = () => {
+        ev.defaultPrevented = true;
+      };
+
+      const ancestors = [];
+      let p = this.parentNode;
+      while (p && p.nodeType === 1) {
+        ancestors.unshift(p);
+        p = p.parentNode;
+      }
+      for (const anc of ancestors) {
+        if (stopped) break;
+        ev.currentTarget = anc;
+        for (const l of [...anc._listeners]) {
+          if (l.type === ev.type && l.capture) {
+            if (l.once) anc.removeEventListener(l.type, l.fn);
+            l.fn(ev);
+          }
+        }
+      }
+      if (!stopped) {
+        ev.currentTarget = this;
+        for (const l of [...this._listeners]) {
+          if (l.type === ev.type) {
+            if (l.once) this.removeEventListener(l.type, l.fn);
+            l.fn(ev);
+          }
+        }
+      }
+      if (ev.bubbles !== false) {
+        for (let i = ancestors.length - 1; i >= 0; i -= 1) {
+          if (stopped) break;
+          const anc = ancestors[i];
+          ev.currentTarget = anc;
+          for (const l of [...anc._listeners]) {
+            if (l.type === ev.type && !l.capture) {
+              if (l.once) anc.removeEventListener(l.type, l.fn);
+              l.fn(ev);
+            }
+          }
+        }
+      }
+      return !ev.defaultPrevented;
+    }
+    click() {
+      this.dispatchEvent({ type: 'click', bubbles: true });
+    }
+    focus() {
+      if (this._ownerDoc) this._ownerDoc.activeElement = this;
+    }
+    scrollIntoView(opts) {
+      this.scrollCalls.push(opts === undefined ? null : opts);
+    }
+    getBoundingClientRect() {
+      return { top: 0, bottom: 100, left: 0, right: 300, width: 300, height: 100 };
+    }
+  }
+
+  const VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'meta', 'link']);
+
+  parseFragment = function parseFragmentImpl(html, ownerDoc) {
+    const root = new MockFragment();
+    const stack = [root];
+    const tokenRe = /<(\/?)([A-Za-z0-9-]+)((?:\s+[^>]*?)?)\s*(\/?)>/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = tokenRe.exec(html))) {
+      const textBefore = html.slice(lastIdx, m.index);
+      if (textBefore) {
+        const parent = stack[stack.length - 1];
+        if (parent && parent.nodeType === 1 && parent.children.length === 0) {
+          parent._textContent += decodeEntities(textBefore);
+        }
+      }
+      lastIdx = m.index + m[0].length;
+      const isClose = m[1] === '/';
+      const tag = m[2].toLowerCase();
+      const rawAttrs = m[3] || '';
+      const selfClose = m[4] === '/' || VOID_TAGS.has(tag);
+
+      if (isClose) {
+        for (let i = stack.length - 1; i >= 1; i -= 1) {
+          if (stack[i].tagName === tag.toUpperCase()) {
+            stack.length = i;
+            break;
+          }
+        }
+        continue;
+      }
+
+      const el = new MockElement(tag, ownerDoc);
+      const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+      let am;
+      while ((am = attrRe.exec(rawAttrs))) {
+        el.setAttribute(am[1], am[2] !== undefined ? decodeEntities(am[2]) : '');
+      }
+      stack[stack.length - 1].appendChild(el);
+      if (!selfClose) {
+        stack.push(el);
+      }
+    }
+    const tailText = html.slice(lastIdx);
+    if (tailText) {
+      const parent = stack[stack.length - 1];
+      if (parent && parent.nodeType === 1 && parent.children.length === 0) {
+        parent._textContent += decodeEntities(tailText);
+      }
+    }
+    return root.children;
+  };
+
+  const bodyEl = new MockElement('BODY', null);
+  const docEl = new MockElement('HTML', null);
+  docEl.lang = initialLocale;
+
+  const doc = {
+    hidden: false,
+    activeElement: null,
+    documentElement: docEl,
+    body: bodyEl,
+    _docListeners: [],
+    createElement: (tag) => new MockElement(tag, doc),
+    createDocumentFragment: () => new MockFragment(),
+    getElementById: (id) => {
+      if (!id) return null;
+      const walked = bodyEl.querySelector(`#${id}`);
+      if (walked) return walked;
+      if (!elementsById.has(id)) {
+        const tag = id.startsWith('btn-')
+          ? 'button'
+          : id.startsWith('f-model') || id.startsWith('f-tier')
+            ? 'select'
+            : id.includes('input') || id === 'f-prompt'
+              ? 'textarea'
+              : 'div';
+        const el = new MockElement(tag, doc);
+        el.id = id;
+        elementsById.set(id, el);
+      }
+      return elementsById.get(id);
+    },
+    querySelectorAll: (sel) => bodyEl.querySelectorAll(sel),
+    querySelector: (sel) => bodyEl.querySelector(sel),
+    addEventListener: (type, fn, cap = false) => {
+      doc._docListeners.push({ type, fn, capture: Boolean(cap) });
+    },
+    dispatchEvent: (evOrType) => {
+      const ev = typeof evOrType === 'string' ? { type: evOrType } : { ...evOrType };
+      for (const item of doc._docListeners) {
+        if (item.type === ev.type) item.fn(ev);
+      }
+    },
+  };
+  bodyEl._ownerDoc = doc;
+  docEl._ownerDoc = doc;
+
+  if (initialHtml) {
+    const bodyMatch = initialHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    if (bodyMatch) {
+      bodyEl.innerHTML = bodyMatch[1];
+      const registerIds = (node) => {
+        if (node.id) elementsById.set(node.id, node);
+        for (const ch of node.children || []) registerIds(ch);
+      };
+      registerIds(bodyEl);
+    }
+  }
+
+  return { doc, docEl };
+}
+
+async function bootGoalCompanionSandbox({
+  getSnap = () => null,
+  initialStorage = {},
+  storageMode = 'memory',
+} = {}) {
+  const htmlSrc = readLf(HTML_PATH);
+  const appSrc = readLf(APP_JS_PATH);
+  const { doc } = createMiniDom({ initialLocale: 'en', initialHtml: htmlSrc });
+
+  const storageStore = new Map(Object.entries(initialStorage).map(([k, v]) => [String(k), String(v)]));
+  const toggleCalls = [];
+  const intervals = new Map();
+  let nextIntervalId = 1;
+
+  let fakeNow = Date.UTC(2026, 11, 3, 8, 0, 0);
+  const FakeDate = class extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [fakeNow]));
+    }
+    static now() {
+      return fakeNow;
+    }
+  };
+
+  let nextTimerId = 1;
+  const timers = new Map();
+  const fakeSetTimeout = (fn, ms = 0) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, runAt: fakeNow + Math.max(0, Number(ms) || 0), ms: Number(ms) || 0 });
+    return id;
+  };
+  const fakeClearTimeout = (id) => {
+    timers.delete(id);
+  };
+  const advanceTimers = (deltaMs) => {
+    fakeNow += deltaMs;
+    while (true) {
+      const due = [...timers.entries()]
+        .filter(([, entry]) => entry.runAt <= fakeNow)
+        .sort((a, b) => a[1].runAt - b[1].runAt);
+      if (!due.length) break;
+      const [id, entry] = due[0];
+      timers.delete(id);
+      entry.fn();
+    }
+  };
+
+  let domMutatedCount = 0;
+
+  const instrumentedAppSrc = appSrc.replace(
+    /\n\s*start\(\);\s*\n\s*\}\)\(\);\s*$/,
+    `\n  const __origMarkMutated = markBoardDomMutated;\n` +
+      `  markBoardDomMutated = () => { globalThis.__gcDomMutatedCount += 1; return __origMarkMutated(); };\n` +
+      `  globalThis.__GC_HOOKS = {\n` +
+      `    startPromise: start(),\n` +
+      `    I18N,\n` +
+      `    refreshBoard,\n` +
+      `    renderBoard,\n` +
+      `    applyLocale,\n` +
+      `    resetScopeOnWorkspaceChange,\n` +
+      `    computeGoalCompanionState,\n` +
+      `    computeGoalCompanionProgress,\n` +
+      `    renderGoalCompanion,\n` +
+      `    renderGoalCompanionSvg,\n` +
+      `    triggerGoalCompanionPoke,\n` +
+      `    cycleGoalCompanionSkin,\n` +
+      `    setThreadsSectionCollapsed: (v) => { threadsSectionCollapsed = Boolean(v); },\n` +
+      `    setDecisionsPanelCollapsed: (v) => { decisionsPanelCollapsed = Boolean(v); },\n` +
+      `    collapseTaskId: (k) => { collapsedTaskIds.add(k); },\n` +
+      `    getState: () => ({\n` +
+      `      curLocale,\n` +
+      `      goalCompanionSkin,\n` +
+      `      lastGoalCompanionKey,\n` +
+      `      goalCompanionPokeCount,\n` +
+      `      goalCompanionPokeActive,\n` +
+      `      goalCompanionPokeMood,\n` +
+      `      threadsSectionCollapsed,\n` +
+      `      decisionsPanelCollapsed,\n` +
+      `    }),\n` +
+      `  };\n})();\n`,
+  );
+
+  const fetchStub = async (rawUrl) => {
+    const url = String(rawUrl || '');
+    const snap = getSnap() || {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      hasGitRepo: true,
+      coordinator: null,
+      threads: [],
+      decisions: [],
+      tasks: [],
+      serverInfo: { apiRevision: 24, capabilities: ['coordinator_tasks', 'thread_worktree_merge_request'] },
+    };
+    const makeRes = (obj) => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify(obj),
+      json: async () => obj,
+    });
+    if (url.startsWith('/api/state')) return makeRes(snap);
+    if (url.startsWith('/api/models')) return makeRes({ ok: true, locale: 'en', models: [] });
+    if (url.startsWith('/api/settings')) {
+      return makeRes({ ok: true, scopeKey: '/repo-gc', settings: { defaults: {}, projects: {} }, effective: { scopeKey: '/repo-gc', codex: {} } });
+    }
+    if (url.startsWith('/api/plugin_update')) {
+      return makeRes({ ok: true, supported: true, channel: 'stable' });
+    }
+    if (url.startsWith('/api/codex_probe')) {
+      return makeRes({ ok: true, installed: false, loginStatus: { loggedIn: false } });
+    }
+    return makeRes({ ok: true });
+  };
+
+  const windowObj = {
+    location: { search: '' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    getComputedStyle: () => ({ color: 'rgb(0, 0, 0)', display: 'block' }),
+    sidecar: {
+      getWorkspaceUris: async () => ['/repo-gc'],
+      getConversationId: async () => 'conv-coord-gc',
+      onWorkspaceChange: () => {},
+      onConversationChange: () => {},
+      ui: {
+        toggleConversation: (cid) => toggleCalls.push(cid),
+      },
+    },
+    marked: { parse: (md) => `<p>${md}</p>`, use: () => {} },
+    DOMPurify: { sanitize: (h) => h },
+    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+  };
+
+  if (storageMode === 'memory') {
+    windowObj.localStorage = {
+      getItem: (k) => (storageStore.has(String(k)) ? storageStore.get(String(k)) : null),
+      setItem: (k, v) => storageStore.set(String(k), String(v)),
+      removeItem: (k) => storageStore.delete(String(k)),
+    };
+  } else if (storageMode === 'throwing') {
+    Object.defineProperty(windowObj, 'localStorage', {
+      get() {
+        throw new Error('SecurityError: restricted webview storage');
+      },
+    });
+  }
+
+  const sandbox = {
+    window: windowObj,
+    document: doc,
+    location: { search: '' },
+    navigator: { clipboard: { writeText: async () => {} }, language: 'en-US' },
+    getComputedStyle: () => ({ color: 'rgb(0, 0, 0)', display: 'block' }),
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    CSS: { escape: (s) => String(s) },
+    fetch: fetchStub,
+    Date: FakeDate,
+    AbortController,
+    URLSearchParams,
+    Math,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    Error,
+    Promise,
+    RegExp,
+    Uint32Array,
+    encodeURIComponent,
+    decodeURIComponent,
+    setInterval: (_fn, ms) => {
+      const id = nextIntervalId++;
+      intervals.set(id, ms);
+      return id;
+    },
+    clearInterval: (id) => {
+      intervals.delete(id);
+    },
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    requestAnimationFrame: (fn) => fn(),
+    console,
+    globalThis: null,
+    __gcDomMutatedCount: 0,
+  };
+  if (storageMode === 'memory') {
+    sandbox.localStorage = windowObj.localStorage;
+  } else if (storageMode === 'throwing') {
+    Object.defineProperty(sandbox, 'localStorage', {
+      get() {
+        throw new Error('SecurityError: restricted global storage');
+      },
+    });
+  }
+  sandbox.globalThis = sandbox;
+  sandbox.window.window = sandbox.window;
+
+  vm.runInNewContext(instrumentedAppSrc, sandbox);
+  const hooks = sandbox.__GC_HOOKS;
+  await hooks.startPromise;
+  domMutatedCount = sandbox.__gcDomMutatedCount;
+
+  return {
+    doc,
+    hooks,
+    storageStore,
+    toggleCalls,
+    intervals,
+    advanceTimers,
+    getDomMutatedCount: () => sandbox.__gcDomMutatedCount,
+    resetDomMutatedCount: () => {
+      sandbox.__gcDomMutatedCount = 0;
+      domMutatedCount = 0;
+      return domMutatedCount;
+    },
+    cleanup: () => {
+      intervals.clear();
+      timers.clear();
+    },
+  };
+}
+
+test('Goal Companion static hygiene: HTML mount, rev 24 unchanged, 15 CSS infinite rules, 3-locale I18N, zero U+00B7, strict LF', () => {
+  const html = readLf(HTML_PATH);
+  const app = readLf(APP_JS_PATH);
+  const css = readLf(CSS_PATH);
+  const mainMjs = readLf(MAIN_MJS_PATH);
+  const selfSrc = readFileSync(SELF_PATH);
+
+  // 1. Mount position inside #goal-card strictly after #goal-sub without altering #goal-sub
+  const goalCardMatch = html.match(/<div id="goal-card"[\s\S]*?<\/div>\s*\n\s*<div id="migration-transition-banner"/);
+  assert.ok(goalCardMatch, 'Expected #goal-card block in index.html');
+  const goalCardHtml = goalCardMatch[0];
+  const subPos = goalCardHtml.indexOf('<div id="goal-sub" class="goal-sub"></div>');
+  const compPos = goalCardHtml.indexOf('<div id="goal-companion" class="goal-companion"></div>');
+  assert.ok(subPos > 0 && compPos > subPos, '#goal-companion must sit directly below #goal-sub inside #goal-card');
+
+  // 2. Anti-misclick exclusion inside #goal-card click listener & typeof guards in renderBoard
+  const goalCardClickSlice = sliceBetween(app, 'elGoalCard.addEventListener(\'click\'', 'elBtnChatCoord.addEventListener');
+  assert.ok(goalCardClickSlice.includes("e.target.closest('#goal-companion')"), '#goal-card click must exclude #goal-companion');
+
+  const renderBoardSlice = sliceBetween(app, 'function renderBoard(snap) {', '\n  // ---------- 1:1 Native Main Chat');
+  assert.match(renderBoardSlice, /typeof renderGoalCompanion === ['"]function['"]/);
+
+  // 3. No backend protocol/revision changes
+  assert.match(mainMjs, /const SERVER_API_REVISION = 24;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 24;/);
+
+  // 4. CSS: strictly 15 infinite blocks (zero new infinite in code or new comments), SMIL-free SVG, light/dark, reduced-motion, <=360px & <=320px
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const infMatches = cssNoComments.match(/\binfinite\b/g) || [];
+  assert.equal(infMatches.length, 15, `theme.css must maintain strictly 15 infinite rules, got ${infMatches.length}`);
+  const gcCssStart = css.indexOf('/* Goal Companion Widget (#goal-companion) */');
+  assert.ok(gcCssStart > 0);
+  const gcCssSection = css.slice(gcCssStart, css.indexOf('/* Card B: Running Card', gcCssStart));
+  assert.equal(/\binfinite\b/i.test(gcCssSection), false, 'Goal companion CSS section/comments must not contain infinite');
+  assert.equal(/<animate\b|repeatCount\s*=\s*["']indefinite["']/i.test(app), false, 'SVG must not use SMIL indefinite animations');
+
+  for (const marker of [
+    '.goal-companion',
+    '.goal-companion[data-mood="unbound"]',
+    '.goal-companion[data-mood="idle"]',
+    '.goal-companion[data-mood="ready"]',
+    '.goal-companion[data-mood="working"]',
+    '.goal-companion[data-mood="turbo"]',
+    '.goal-companion[data-mood="waiting"]',
+    '.goal-companion[data-mood="alert"]',
+    '@keyframes ptGoalCompanionPoke',
+    '.gc-avatar-btn.is-poked .gc-svg',
+    '.gc-seg-track',
+    '.gc-seg.is-filled',
+    '.gc-seg.is-active',
+    '.gc-pills',
+    ':root[data-theme="light"] .goal-companion',
+  ]) {
+    assert.ok(css.includes(marker), `theme.css missing ${marker}`);
+  }
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.goal-companion/);
+  assert.match(css, /@media \(max-width:\s*360px\)[\s\S]*?\.goal-companion/);
+  assert.match(css, /@media \(max-width:\s*320px\)[\s\S]*?\.gc-seg-track/);
+
+  // 5. 3-locale I18N completeness, zero U+00B7, zero ' | ', zero native dialogs
+  const sandbox = { Map, Set, Array, Object, String, Number, Boolean, Date };
+  vm.createContext(sandbox);
+  const i18nSlice = sliceBetween(app, 'const I18N = {', '\n  let curLocale =');
+  vm.runInContext(`${i18nSlice}\nglobalThis.__I18N = I18N;`, sandbox);
+  const requiredKeys = [
+    'gcSkinNames',
+    'gcSkinSwitchTip',
+    'gcPokeTip',
+    'gcPokeAria',
+    'gcMoodLabels',
+    'gcUnboundTitle',
+    'gcUnboundSub',
+    'gcAlertStallTitle',
+    'gcAlertDegradedTitle',
+    'gcAlertBothTitle',
+    'gcAlertSubStall',
+    'gcAlertSubDegraded',
+    'gcWaitingDecTitle',
+    'gcWaitingThreadTitle',
+    'gcWaitingSubDefault',
+    'gcTurboTitle',
+    'gcTurboSubDefault',
+    'gcWorkingTitle',
+    'gcWorkingSubDefault',
+    'gcReadyMergeTitle',
+    'gcReadyThreadsTitle',
+    'gcReadySubMerge',
+    'gcReadySubDefault',
+    'gcIdleTitle',
+    'gcIdleSubBranchDone',
+    'gcIdleSubBranchArch',
+    'gcIdleSubBranchOnly',
+    'gcIdleSubStats',
+    'gcIdleSubArchOnly',
+    'gcIdleSubEmpty',
+    'gcProgressTodo',
+    'gcProgressSteps',
+    'gcProgressReady',
+    'gcProgressIdle',
+    'gcProgressTracking',
+    'gcProgressAria',
+    'gcPillBranchTip',
+    'gcPillDecisions',
+    'gcPillDecisionsTip',
+    'gcPillRunning',
+    'gcPillRunningTip',
+    'gcPillMergeable',
+    'gcPillMergeableTip',
+    'gcPokeLines',
+  ];
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    const dict = sandbox.__I18N[loc];
+    assert.ok(dict, `Missing locale ${loc}`);
+    for (const k of requiredKeys) {
+      assert.ok(k in dict, `${loc} missing ${k}`);
+    }
+    for (const mood of ['unbound', 'alert', 'waiting', 'turbo', 'working', 'ready', 'idle']) {
+      assert.equal(dict.gcPokeLines[mood].length, 3, `${loc}.gcPokeLines.${mood} must have 3 lines`);
+      for (const line of dict.gcPokeLines[mood]) {
+        assert.ok(String(line).trim().length > 0);
+        assert.equal(String(line).includes('\u00B7'), false);
+        assert.equal(String(line).includes(' | '), false);
+      }
+    }
+  }
+
+  for (const [name, content] of [
+    ['sidecars/threads/index.html', html],
+    ['sidecars/threads/app.js', app],
+    ['sidecars/threads/theme.css', css],
+    ['tests/goal-companion-ui.test.mjs', selfSrc.toString('utf8')],
+  ]) {
+    assert.equal(content.includes('\u00B7'), false, `${name} must contain zero U+00B7`);
+  }
+  assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(app), false);
+  assert.equal(selfSrc.includes(Buffer.from('\r')), false, 'tests/goal-companion-ui.test.mjs must use strict LF');
+});
+
+test('Mood state machine priority (7 states) & 3-tier progress fallback', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-gc',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: null,
+    threads: [
+      { threadId: 't-1', bucket: 'working', archived: false, watchdog: { stalled: true } },
+    ],
+    decisions: [{ id: 'dec-1', title: 'Approve?' }],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // 1. unbound overrides everything when coordinator is missing
+    assert.equal(gcEl.getAttribute('data-mood'), 'unbound');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '0%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
+
+    // 2. alert (stalled thread + degraded) overrides waiting/turbo/working/ready
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      degraded: true,
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [
+        {
+          threadId: 't-stall',
+          localId: 'thr-101',
+          title: 'Stalled worker',
+          bucket: 'working',
+          archived: false,
+          watchdog: { stalled: true },
+        },
+        {
+          threadId: 't-run-2',
+          localId: 'thr-102',
+          title: 'Other runner',
+          bucket: 'working',
+          archived: false,
+        },
+      ],
+      decisions: [{ id: 'dec-1', title: 'Pending decision' }],
+      tasks: [],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'alert');
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /degraded/i);
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /1/);
+
+    // 2b. degraded alone also triggers alert
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      degraded: true,
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [],
+      decisions: [],
+      tasks: [],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'alert');
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /degraded/i);
+
+    // 3. waiting (decisions or waiting thread) overrides turbo/working
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      degraded: false,
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [
+        { threadId: 't-1', bucket: 'working', archived: false },
+        { threadId: 't-2', bucket: 'working', archived: false },
+      ],
+      decisions: [{ id: 'dec-1', title: 'Pick branch strategy' }],
+      tasks: [],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
+    assert.match(gcEl.querySelector('.gc-sub').textContent, /Pick branch strategy/);
+
+    // 3b. waiting thread without explicit decisions
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [{ threadId: 't-w', localId: 'thr-201', title: 'Review me', bucket: 'waiting', archived: false }],
+      decisions: [],
+      tasks: [],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
+
+    // 4. turbo (>= 2 working) + Priority 1 task roadmapSummary aggregation (excluding archived tasks)
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [
+        { threadId: 't-1', localId: 'thr-101', title: 'Alpha', bucket: 'working', archived: false, stepsProgress: { done: 1, total: 10 } },
+        { threadId: 't-2', localId: 'thr-102', title: 'Beta', bucket: 'working', archived: false },
+      ],
+      decisions: [],
+      tasks: [
+        { taskKey: 'tsk-1', status: 'active', roadmapSummary: { done: 5, total: 6 } },
+        { taskKey: 'tsk-2', status: 'active', roadmapSummary: { done: 3, total: 3 } },
+        { taskKey: 'tsk-arch', status: 'archived', roadmapSummary: { done: 0, total: 10 } },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'turbo');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '89%');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Todos 8/9');
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'tasks');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 14);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+    assert.ok(gcEl.querySelector('.gc-prog-label > .sdot.run'), 'Working/turbo reuses existing .sdot.run indicator');
+
+    // 5. working (=== 1 working) highlights activeToolObj / live activity & Priority 2 thread stepsProgress fallback
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [
+        {
+          threadId: 't-focus',
+          localId: 'thr-417',
+          title: 'Build Companion',
+          bucket: 'working',
+          archived: false,
+          activeToolObj: { category: 'edit', target: 'sidecars/threads/app.js' },
+          stepsProgress: { done: 3, total: 5 },
+        },
+        { threadId: 't-arch', bucket: 'working', archived: true, stepsProgress: { done: 10, total: 10 } },
+      ],
+      decisions: [],
+      tasks: [{ taskKey: 'tsk-1', status: 'active' }],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /app\.js/);
+    assert.match(gcEl.querySelector('.gc-sub').textContent, /thr-417 Build Companion/);
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '60%');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Steps 3/5');
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'steps');
+
+    // 6. ready (mergeable worktree or idle active thread, no steps stats -> 100% green complete lattice)
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [
+        {
+          threadId: 't-ready',
+          localId: 'thr-418',
+          title: 'Ready feature',
+          bucket: 'idle',
+          runState: 'RUN_STATE_IDLE',
+          archived: false,
+          worktreePath: '/wt/418',
+          git: { exists: true, aheadCount: 2, dirtyCount: 0, merged: false },
+        },
+      ],
+      decisions: [],
+      tasks: [],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'ready');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '100%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'ready');
+
+    // 7. idle (0 active threads -> 0% resting lattice + branch/archived stats)
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-gc',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+      threads: [],
+      archivedCount: 12,
+      decisions: [],
+      tasks: [{ taskKey: 'tsk-done', status: 'completed' }],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'idle');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '0%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'idle');
+    assert.match(gcEl.querySelector('.gc-sub').textContent, /dev/);
+    assert.match(gcEl.querySelector('.gc-sub').textContent, /12/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('3 SVG skins, localStorage persistence & error fallback, poke interaction & mood change reset', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-gc',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+    threads: [{ threadId: 't-1', localId: 'thr-1', title: 'Working task', bucket: 'working', archived: false }],
+    decisions: [],
+    tasks: [],
+  };
+
+  // Invalid stored skin safely falls back to 'orb'
+  const env1 = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    initialStorage: { 'apt.companionSkin': 'corrupted_skin' },
+  });
+  try {
+    const { doc, hooks, storageStore, intervals, advanceTimers } = env1;
+    const gcEl = doc.getElementById('goal-companion');
+
+    assert.equal(hooks.getState().goalCompanionSkin, 'orb');
+    assert.equal(gcEl.getAttribute('data-skin'), 'orb');
+    assert.ok(gcEl.querySelector('svg.gc-svg-orb[data-skin="orb"]'));
+
+    // Cycle skins: orb -> pixel -> geo -> orb
+    const intervalsBefore = intervals.size;
+    gcEl.querySelector('[data-companion-action="cycle-skin"]').click();
+    assert.equal(hooks.getState().goalCompanionSkin, 'pixel');
+    assert.equal(storageStore.get('apt.companionSkin'), 'pixel');
+    assert.ok(gcEl.querySelector('svg.gc-svg-pixel[data-skin="pixel"]'));
+
+    gcEl.querySelector('[data-companion-action="cycle-skin"]').click();
+    assert.equal(hooks.getState().goalCompanionSkin, 'geo');
+    assert.equal(storageStore.get('apt.companionSkin'), 'geo');
+    assert.ok(gcEl.querySelector('svg.gc-svg-geo[data-skin="geo"]'));
+
+    // Verify all 3 skins differentiate across moods and remain SMIL-free
+    for (const skin of ['orb', 'pixel', 'geo']) {
+      const svgs = ['unbound', 'alert', 'waiting', 'turbo', 'working', 'ready', 'idle'].map((m) =>
+        hooks.renderGoalCompanionSvg(skin, m),
+      );
+      assert.equal(new Set(svgs).size, 7, `${skin} skin must render distinct SVG across all 7 moods`);
+      for (const svg of svgs) {
+        assert.equal(/<animate|repeatCount/i.test(svg), false);
+      }
+    }
+
+    // Poke interaction: rotates 3 lines, adds/clears .is-poked, zero new setInterval, reverts after ~4s
+    const normalSub = gcEl.querySelector('.gc-sub').textContent;
+    const expectedLines = hooks.I18N.en.gcPokeLines.working;
+    const avatarBtn = gcEl.querySelector('[data-companion-action="poke"]');
+
+    avatarBtn.click();
+    assert.equal(avatarBtn.classList.contains('is-poked'), true);
+    assert.equal(gcEl.querySelector('.gc-sub').textContent, expectedLines[0]);
+    assert.equal(intervals.size, intervalsBefore, 'Poke must NEVER allocate any setInterval');
+
+    // animationend cleans .is-poked immediately
+    avatarBtn.dispatchEvent({ type: 'animationend', bubbles: false });
+    assert.equal(avatarBtn.classList.contains('is-poked'), false);
+
+    avatarBtn.click();
+    assert.equal(avatarBtn.classList.contains('is-poked'), true);
+    assert.equal(gcEl.querySelector('.gc-sub').textContent, expectedLines[1]);
+
+    // Timer fallback cleans .is-poked after 600ms
+    advanceTimers(650);
+    assert.equal(avatarBtn.classList.contains('is-poked'), false);
+    assert.equal(gcEl.querySelector('.gc-sub').textContent, expectedLines[1]);
+
+    avatarBtn.click();
+    assert.equal(gcEl.querySelector('.gc-sub').textContent, expectedLines[2]);
+
+    // After 4s, subtext naturally reverts to normal state subtext
+    advanceTimers(4100);
+    assert.equal(hooks.getState().goalCompanionPokeActive, false);
+    assert.equal(gcEl.querySelector('.gc-sub').textContent, normalSub);
+
+    // Poke again, then change mood -> poke immediately resets to new mood's normal subtext
+    gcEl.querySelector('[data-companion-action="poke"]').click();
+    assert.equal(hooks.getState().goalCompanionPokeActive, true);
+    curSnap = { ...curSnap, threads: [] };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'idle');
+    assert.equal(hooks.getState().goalCompanionPokeActive, false);
+    assert.match(gcEl.querySelector('.gc-sub').textContent, /dev/);
+  } finally {
+    env1.cleanup();
+  }
+
+  // Fresh instance restores persisted 'geo' skin from localStorage
+  const env2 = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    initialStorage: { 'apt.companionSkin': 'geo' },
+  });
+  try {
+    assert.equal(env2.hooks.getState().goalCompanionSkin, 'geo');
+    assert.equal(env2.doc.getElementById('goal-companion').getAttribute('data-skin'), 'geo');
+  } finally {
+    env2.cleanup();
+  }
+
+  // Throwing localStorage falls back cleanly to 'orb' and cycles in-memory
+  const envThrow = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    storageMode: 'throwing',
+  });
+  try {
+    const gcEl = envThrow.doc.getElementById('goal-companion');
+    assert.equal(envThrow.hooks.getState().goalCompanionSkin, 'orb');
+    gcEl.querySelector('[data-companion-action="cycle-skin"]').click();
+    assert.equal(envThrow.hooks.getState().goalCompanionSkin, 'pixel');
+  } finally {
+    envThrow.cleanup();
+  }
+});
+
+test('Anti-misclick isolation, max 3 pills, pill jumps, locale sync, and cache hit zero-mutation', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-gc',
+    projectName: 'Demo',
+    currentBranch: 'feature/gc-v1',
+    coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+    threads: [
+      {
+        threadId: 't-run',
+        localId: 'thr-101',
+        title: 'Runner',
+        bucket: 'working',
+        archived: false,
+      },
+      {
+        threadId: 't-merge',
+        localId: 'thr-102',
+        title: 'Mergeable',
+        bucket: 'idle',
+        runState: 'RUN_STATE_IDLE',
+        archived: false,
+        taskId: 'tsk-1',
+        worktreePath: '/wt/102',
+        git: { exists: true, aheadCount: 3, dirtyCount: 0, merged: false },
+      },
+    ],
+    decisions: [{ id: 'dec-1', title: 'Merge confirmation' }],
+    tasks: [{ taskKey: 'tsk-1', localId: 'tsk-001', title: 'Task 1', status: 'active' }],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks, toggleCalls, storageStore, resetDomMutatedCount, getDomMutatedCount } = env;
+    const gcEl = doc.getElementById('goal-companion');
+    const goalCard = doc.getElementById('goal-card');
+    const goalTitle = doc.getElementById('goal-title');
+
+    // Max 3 pills when 4 candidates exist (decisions, running, mergeable take priority over branch)
+    const pills = gcEl.querySelectorAll('.gc-pill');
+    assert.equal(pills.length, 3);
+    assert.ok(gcEl.querySelector('[data-companion-action="jump-decisions"]'));
+    assert.ok(gcEl.querySelector('[data-companion-action="jump-threads"]'));
+    assert.ok(gcEl.querySelector('[data-companion-action="jump-mergeable"]'));
+
+    // Anti-misclick: clicking inside #goal-companion never invokes jumpToCoordinator()
+    gcEl.click();
+    gcEl.querySelector('[data-companion-action="poke"]').click();
+    gcEl.querySelector('[data-companion-action="cycle-skin"]').click();
+    gcEl.querySelector('[data-companion-action="jump-decisions"]').click();
+    assert.equal(toggleCalls.length, 0, 'Clicks inside #goal-companion must not trigger jumpToCoordinator()');
+
+    // Clicking #goal-title outside #goal-companion still calls jumpToCoordinator()
+    goalTitle.click();
+    assert.equal(toggleCalls.length, 1);
+    assert.equal(toggleCalls[0], 'conv-coord-gc');
+    assert.ok(goalCard.contains(gcEl));
+
+    // Jump to decisions expands collapsed #decisions-panel & calls scrollIntoView
+    const decPanel = doc.getElementById('decisions-panel');
+    decPanel.querySelector('button[data-action="toggle-decisions"]').click();
+    assert.equal(decPanel.classList.contains('collapsed'), true);
+    decPanel.scrollCalls.length = 0;
+    gcEl.querySelector('[data-companion-action="jump-decisions"]').click();
+    assert.equal(decPanel.classList.contains('collapsed'), false);
+    assert.equal(hooks.getState().decisionsPanelCollapsed, false);
+    assert.equal(decPanel.scrollCalls.length, 1);
+    assert.equal(decPanel.scrollCalls[0].behavior, 'smooth');
+
+    // Jump to running threads expands collapsed #o2-threads-section & scrolls to it
+    doc.getElementById('btn-threads-toggle').click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, true);
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '1');
+    gcEl.querySelector('[data-companion-action="jump-threads"]').click();
+    assert.equal(hooks.getState().threadsSectionCollapsed, false);
+    assert.equal(storageStore.get('apt.threadsSectionCollapsed'), '0');
+    const secEl = doc.getElementById('o2-threads-section');
+    assert.equal(secEl.classList.contains('collapsed'), false);
+    assert.equal(secEl.scrollCalls.length >= 1, true);
+
+    // Jump to mergeable thread expands collapsed task group + thread card + highlights + scrolls
+    hooks.collapseTaskId('tsk-1');
+    hooks.renderBoard(curSnap);
+    gcEl.querySelector('[data-companion-action="jump-mergeable"]').click();
+    const mergeCard = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+      (n) => n.dataset.thCard === 't-merge',
+    );
+    assert.ok(mergeCard, 'Mergeable thread card must be hydrated and located');
+    assert.equal(mergeCard.classList.contains('open'), true);
+    assert.equal(mergeCard.classList.contains('dec-highlight'), true);
+    assert.equal(mergeCard.scrollCalls.length, 1);
+    assert.equal(mergeCard.scrollCalls[0].behavior, 'smooth');
+
+    // Cache hit on identical renderBoard call produces zero DOM writes & zero markBoardDomMutated()
+    const writesBeforeNoop = gcEl._innerHTMLWrites;
+    resetDomMutatedCount();
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl._innerHTMLWrites, writesBeforeNoop);
+    assert.equal(getDomMutatedCount(), 0);
+
+    // Branch pill shows when fewer than 3 interactive pills exist
+    curSnap = {
+      ...curSnap,
+      decisions: [],
+      threads: [curSnap.threads[1]],
+    };
+    hooks.renderBoard(curSnap);
+    const pills2 = gcEl.querySelectorAll('.gc-pill');
+    assert.equal(pills2.length, 2);
+    assert.ok(gcEl.querySelector('[data-companion-action="jump-mergeable"]'));
+    assert.ok(gcEl.querySelector('.gc-pill.is-branch'));
+    assert.equal(gcEl.querySelector('.gc-pill.is-branch').textContent.trim(), 'feature/gc-v1');
+
+    // 3-locale switching updates companion copy seamlessly
+    hooks.applyLocale('zh-CN');
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /待合入验收/);
+    assert.equal(gcEl.querySelector('.gc-skin-lbl').textContent, '像素表情');
+    hooks.applyLocale('zh-TW');
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /待合入驗收/);
+    assert.equal(gcEl.querySelector('.gc-skin-lbl').textContent, '像素表情');
+    hooks.applyLocale('en');
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /ready to merge/i);
+    assert.equal(gcEl.querySelector('.gc-skin-lbl').textContent, 'Pixel Buddy');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('refreshBoard degraded detection, working activity precedence, stepsList fallback, and workspace scope reset', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-gc',
+    projectName: 'Demo',
+    currentBranch: 'main',
+    degraded: false,
+    coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
+    threads: [
+      {
+        threadId: 't-act',
+        localId: 'thr-501',
+        title: 'Fallback title',
+        bucket: 'working',
+        archived: false,
+        stepsProgress: { done: 1, total: 2, currentTitle: 'Step title wins' },
+        activeToolObj: { category: 'edit', target: 'ignored.js' },
+      },
+    ],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // 1. Working activity precedence: stepsProgress.currentTitle > activeToolObj > activeTool > title
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    assert.equal(gcEl.querySelector('.gc-headline').textContent, 'Step title wins');
+
+    curSnap = {
+      ...curSnap,
+      threads: [
+        {
+          threadId: 't-act',
+          localId: 'thr-501',
+          title: 'Fallback title',
+          bucket: 'working',
+          archived: false,
+          activeTool: 'Running npm test',
+          stepsList: [
+            { status: 'done', title: 'S1' },
+            { status: 'in_progress', title: 'S2' },
+          ],
+        },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.querySelector('.gc-headline').textContent, 'Running npm test');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '50%');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Steps 1/2');
+
+    // 2. refreshBoard(false) detects degraded flip without thread list changes
+    curSnap = { ...curSnap, degraded: true };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.getAttribute('data-mood'), 'alert');
+
+    // 3. Poke then switch workspace -> resets poke state and key cleanly
+    gcEl.querySelector('[data-companion-action="poke"]').click();
+    assert.equal(hooks.getState().goalCompanionPokeActive, true);
+    const changed = hooks.resetScopeOnWorkspaceChange('/repo-gc-2');
+    assert.equal(changed, true);
+    assert.equal(hooks.getState().goalCompanionPokeActive, false);
+    assert.equal(hooks.getState().goalCompanionPokeCount, 0);
+    assert.equal(hooks.getState().lastGoalCompanionKey, '');
+  } finally {
+    env.cleanup();
+  }
+});

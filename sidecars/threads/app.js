@@ -1488,6 +1488,109 @@
       mergeWtUnsupportedErr:
         'Sidecar backend is outdated (missing thread_worktree_merge_request capability). Reload APT or the Antigravity window.',
       mergeWtNoCoordErr: 'No active Coordinator is bound to handle this merge request.',
+      gcSkinNames: {
+        orb: 'Dot Matrix Orb',
+        pixel: 'Pixel Buddy',
+        geo: 'Minimal Prism',
+      },
+      gcSkinSwitchTip: (curName, nextName) =>
+        `Skin: ${curName} (click to switch to ${nextName})`,
+      gcPokeTip: 'Poke companion',
+      gcPokeAria: (skinName, moodLabel) =>
+        `${skinName} (${moodLabel}), click to poke`,
+      gcMoodLabels: {
+        unbound: 'Unbound',
+        alert: 'Alert',
+        waiting: 'Waiting',
+        turbo: 'Turbo',
+        working: 'Working',
+        ready: 'Ready',
+        idle: 'Idle',
+      },
+      gcUnboundTitle: 'No coordinator bound',
+      gcUnboundSub: 'Bind a coordinator to track orchestration and progress',
+      gcAlertStallTitle: (n) =>
+        `${n} thread${n === 1 ? '' : 's'} may be stalled`,
+      gcAlertDegradedTitle: 'Sync degraded',
+      gcAlertBothTitle: (n) =>
+        `Sync degraded, ${n} thread${n === 1 ? '' : 's'} stalled`,
+      gcAlertSubStall: (title) => `Inspect or patrol: ${title}`,
+      gcAlertSubDegraded: 'Showing cached snapshot, retrying sync',
+      gcWaitingDecTitle: (n) =>
+        `${n} decision${n === 1 ? '' : 's'} waiting for you`,
+      gcWaitingThreadTitle: (n) =>
+        `${n} thread${n === 1 ? '' : 's'} awaiting review`,
+      gcWaitingSubDefault: 'Click the status pill below to jump right in',
+      gcTurboTitle: (n) => `${n} threads running in parallel`,
+      gcTurboSubDefault: 'Multi-thread orchestration at full speed',
+      gcWorkingTitle: 'Focusing on 1 active thread',
+      gcWorkingSubDefault: 'Steadily advancing background work',
+      gcReadyMergeTitle: (n) =>
+        `${n} worktree${n === 1 ? '' : 's'} ready to merge`,
+      gcReadyThreadsTitle: (n) =>
+        `${n} active thread${n === 1 ? '' : 's'} ready`,
+      gcReadySubMerge: (title) => `Next for review: ${title}`,
+      gcReadySubDefault: 'All active threads settled cleanly',
+      gcIdleTitle: 'Standing by',
+      gcIdleSubBranchDone: (branch, doneTasks, archived) =>
+        `Branch ${branch}, ${doneTasks} tasks done, ${archived} archived`,
+      gcIdleSubBranchArch: (branch, archived) =>
+        `Branch ${branch}, ${archived} archived`,
+      gcIdleSubBranchOnly: (branch) => `On branch ${branch}, ready anytime`,
+      gcIdleSubStats: (doneTasks, archived) =>
+        `${doneTasks} tasks completed, ${archived} archived`,
+      gcIdleSubArchOnly: (archived) => `${archived} archived threads recorded`,
+      gcIdleSubEmpty: 'Quietly resting, ready for the next task',
+      gcProgressTodo: (done, total) => `Todos ${done}/${total}`,
+      gcProgressSteps: (done, total) => `Steps ${done}/${total}`,
+      gcProgressReady: 'All ready',
+      gcProgressIdle: 'Resting',
+      gcProgressTracking: 'In progress',
+      gcProgressAria: (label, pct) => `${label} ${pct}%`,
+      gcPillBranchTip: (branch) => `Current branch: ${branch}`,
+      gcPillDecisions: (n) => `${n} decision${n === 1 ? '' : 's'}`,
+      gcPillDecisionsTip: 'Expand and scroll to Pending Decisions',
+      gcPillRunning: (n) => `${n} running`,
+      gcPillRunningTip: 'Expand and scroll to Working Threads',
+      gcPillMergeable: (n) => `${n} mergeable`,
+      gcPillMergeableTip: 'Locate first merge-ready worktree thread',
+      gcPokeLines: {
+        unbound: [
+          'Bind a coordinator above so I can track everything for you!',
+          'Still looking around without a coordinator bound yet.',
+          'One click on Bind Coordinator unlocks the full command deck.',
+        ],
+        alert: [
+          'Heads up, something looks stuck or degraded. Check it out!',
+          'Warning lights are blinking, time for a quick patrol.',
+          'Spot a bottleneck here, steady hands will clear it right up.',
+        ],
+        waiting: [
+          'Coordinator is pausing just for your call!',
+          'A quick decision below gets everyone moving again.',
+          'Your turn at the helm, tap the badge to jump straight there.',
+        ],
+        turbo: [
+          'All engines roaring in parallel, full speed ahead!',
+          'Multi-lane cruising mode engaged, productivity at peak!',
+          'Watch those threads fly side by side!',
+        ],
+        working: [
+          'Shh, locked in on the active thread right now.',
+          'Steady progress, watching every step tick forward.',
+          'Deep focus mode: keeping the main lane moving smoothly.',
+        ],
+        ready: [
+          'Workspace looks sharp and ready for your review!',
+          'Finished work is lined up cleanly, ready to merge.',
+          'Everything is settled and waiting for your sign-off.',
+        ],
+        idle: [
+          'Sipping tea in calm mode, ready for your next spark!',
+          'All quiet on the deck, fully charged for the next run.',
+          'Resting nicely, dispatch a new thread whenever you are ready.',
+        ],
+      },
     },
 
     'zh-CN': {
@@ -2852,6 +2955,103 @@
       mergeWtUnsupportedErr:
         '当前 Sidecar 后端版本滞后（缺少 thread_worktree_merge_request 能力）。请在插件管理器中重开 APT 或重载 Antigravity 窗口。',
       mergeWtNoCoordErr: '当前项目尚未绑定活跃总控，无法发起合入请求。',
+      gcSkinNames: {
+        orb: '点阵星环',
+        pixel: '像素表情',
+        geo: '极简几何',
+      },
+      gcSkinSwitchTip: (curName, nextName) =>
+        `当前皮肤：${curName}（点击切换为${nextName}）`,
+      gcPokeTip: '轻戳互动',
+      gcPokeAria: (skinName, moodLabel) =>
+        `${skinName}（${moodLabel}），点击轻戳互动`,
+      gcMoodLabels: {
+        unbound: '未绑定',
+        alert: '预警',
+        waiting: '待决策',
+        turbo: '全速',
+        working: '推进中',
+        ready: '待验收',
+        idle: '空闲',
+      },
+      gcUnboundTitle: '未绑定总控',
+      gcUnboundSub: '绑定总控以开启任务编排与进度追踪',
+      gcAlertStallTitle: (n) => `${n} 条线程疑似卡滞`,
+      gcAlertDegradedTitle: '后端状态同步降级',
+      gcAlertBothTitle: (n) => `状态降级，${n} 条线程疑似卡滞`,
+      gcAlertSubStall: (title) => `建议巡检或查看：${title}`,
+      gcAlertSubDegraded: '当前展示缓存快照，正自动恢复同步',
+      gcWaitingDecTitle: (n) => `${n} 项待决策等你拍板`,
+      gcWaitingThreadTitle: (n) => `${n} 条线程等待审阅或确认`,
+      gcWaitingSubDefault: '点击下方微胶囊可直达处理',
+      gcTurboTitle: (n) => `${n} 线并行全速推进中`,
+      gcTurboSubDefault: '多线协作全力运转中',
+      gcWorkingTitle: '专注推进 1 条活跃线程',
+      gcWorkingSubDefault: '正在持续推进当前后台任务',
+      gcReadyMergeTitle: (n) => `${n} 个 Worktree 待合入验收`,
+      gcReadyThreadsTitle: (n) => `${n} 条活跃线程已就绪`,
+      gcReadySubMerge: (title) => `待验收：${title}`,
+      gcReadySubDefault: '活跃线程均已平稳就绪，可随时审阅或派发新任务',
+      gcIdleTitle: '空闲待命',
+      gcIdleSubBranchDone: (branch, doneTasks, archived) =>
+        `分支 ${branch}，已完成 ${doneTasks} 项任务，已归档 ${archived} 条`,
+      gcIdleSubBranchArch: (branch, archived) =>
+        `分支 ${branch}，已归档 ${archived} 条线程`,
+      gcIdleSubBranchOnly: (branch) => `当前分支 ${branch}，随时待命`,
+      gcIdleSubStats: (doneTasks, archived) =>
+        `已完成 ${doneTasks} 项任务，已归档 ${archived} 条线程`,
+      gcIdleSubArchOnly: (archived) => `累计已归档 ${archived} 条线程`,
+      gcIdleSubEmpty: '惬意休憩中，随时准备响应下一项任务',
+      gcProgressTodo: (done, total) => `待办 ${done}/${total}`,
+      gcProgressSteps: (done, total) => `步骤 ${done}/${total}`,
+      gcProgressReady: '全部就绪',
+      gcProgressIdle: '静谧待命',
+      gcProgressTracking: '推进中',
+      gcProgressAria: (label, pct) => `${label} ${pct}%`,
+      gcPillBranchTip: (branch) => `当前分支：${branch}`,
+      gcPillDecisions: (n) => `${n} 待决策`,
+      gcPillDecisionsTip: '展开并平滑滚动到待决策面板',
+      gcPillRunning: (n) => `${n} 运行中`,
+      gcPillRunningTip: '展开并定位到工作线程列表',
+      gcPillMergeable: (n) => `${n} 可合入`,
+      gcPillMergeableTip: '定位到首个待合入 Worktree 线程',
+      gcPokeLines: {
+        unbound: [
+          '先帮我绑定一位总控吧，全套编排马上就位！',
+          '还没认领总控，我先在这里四处张望一下',
+          '点击上方绑定总控即可解锁完整进度雷达',
+        ],
+        alert: [
+          '警报灯亮起，快去看看是不是有线程卡住了',
+          '检测到卡滞或降级信号，点击巡检看一眼现场吧',
+          '前方有点小拥堵，稳住出手很快就能疏通！',
+        ],
+        waiting: [
+          '总控那边就等你点一下头啦！',
+          '有重要拍板在等你，点下方微胶囊就能直达',
+          '大家都在等你的决定，确认一下马上继续全速跑',
+        ],
+        turbo: [
+          '多线引擎全开，风驰电掣并行推进中！',
+          '火力全开多线程冲刺，注意给浏览器散散热哦',
+          '几路人马齐头并进，今天效率直接拉满！',
+        ],
+        working: [
+          '嘘，正在专心致志推进当前线程，别眨眼',
+          '聚焦主线稳步前行，进度条正在悄悄上涨',
+          '全神贯注干活中，马上就能交出好结果',
+        ],
+        ready: [
+          '工作区干干净净，就等你验收合入啦！',
+          '成果已打包妥当，点击可合入微胶囊直达现场',
+          '一切准备就绪，只差你一声令下就能收官',
+        ],
+        idle: [
+          '泡杯热茶歇一会，随时待命响应你的下一个灵感',
+          '面板风平浪静，电量已经悄悄充到满格啦',
+          '安静休憩中，派发一条新指令我就立刻起飞！',
+        ],
+      },
     },
 
     'zh-TW': {
@@ -4216,6 +4416,103 @@
       mergeWtUnsupportedErr:
         '目前 Sidecar 後端版本滯後（缺少 thread_worktree_merge_request 能力）。請在外掛管理器中重開 APT 或重新載入 Antigravity 視窗。',
       mergeWtNoCoordErr: '目前專案尚未綁定活躍總控，無法發起合入請求。',
+      gcSkinNames: {
+        orb: '點陣星環',
+        pixel: '像素表情',
+        geo: '極簡幾何',
+      },
+      gcSkinSwitchTip: (curName, nextName) =>
+        `目前皮膚：${curName}（點擊切換為${nextName}）`,
+      gcPokeTip: '輕戳互動',
+      gcPokeAria: (skinName, moodLabel) =>
+        `${skinName}（${moodLabel}），點擊輕戳互動`,
+      gcMoodLabels: {
+        unbound: '未綁定',
+        alert: '預警',
+        waiting: '待決策',
+        turbo: '全速',
+        working: '推進中',
+        ready: '待驗收',
+        idle: '空閒',
+      },
+      gcUnboundTitle: '尚未綁定總控',
+      gcUnboundSub: '綁定總控以開啟任務編排與進度追蹤',
+      gcAlertStallTitle: (n) => `${n} 條執行緒疑似卡滯`,
+      gcAlertDegradedTitle: '後端狀態同步降級',
+      gcAlertBothTitle: (n) => `狀態降級，${n} 條執行緒疑似卡滯`,
+      gcAlertSubStall: (title) => `建議巡檢或查看：${title}`,
+      gcAlertSubDegraded: '目前顯示快取快照，正自動恢復同步',
+      gcWaitingDecTitle: (n) => `${n} 項待決策等你拍板`,
+      gcWaitingThreadTitle: (n) => `${n} 條執行緒等待審閱或確認`,
+      gcWaitingSubDefault: '點擊下方微膠囊可直達處理',
+      gcTurboTitle: (n) => `${n} 條執行緒並行全速推進中`,
+      gcTurboSubDefault: '多線協作全力運轉中',
+      gcWorkingTitle: '專注推進 1 條活躍執行緒',
+      gcWorkingSubDefault: '正在持續推進目前背景任務',
+      gcReadyMergeTitle: (n) => `${n} 個 Worktree 待合入驗收`,
+      gcReadyThreadsTitle: (n) => `${n} 條活躍執行緒已就緒`,
+      gcReadySubMerge: (title) => `待驗收：${title}`,
+      gcReadySubDefault: '活躍執行緒均已平穩就緒，可隨時審閱或派發新任務',
+      gcIdleTitle: '空閒待命',
+      gcIdleSubBranchDone: (branch, doneTasks, archived) =>
+        `分支 ${branch}，已完成 ${doneTasks} 項任務，已封存 ${archived} 條`,
+      gcIdleSubBranchArch: (branch, archived) =>
+        `分支 ${branch}，已封存 ${archived} 條執行緒`,
+      gcIdleSubBranchOnly: (branch) => `目前分支 ${branch}，隨時待命`,
+      gcIdleSubStats: (doneTasks, archived) =>
+        `已完成 ${doneTasks} 項任務，已封存 ${archived} 條執行緒`,
+      gcIdleSubArchOnly: (archived) => `累計已封存 ${archived} 條執行緒`,
+      gcIdleSubEmpty: '愜意休憩中，隨時準備響應下一項任務',
+      gcProgressTodo: (done, total) => `待辦 ${done}/${total}`,
+      gcProgressSteps: (done, total) => `步驟 ${done}/${total}`,
+      gcProgressReady: '全部就緒',
+      gcProgressIdle: '靜謐待命',
+      gcProgressTracking: '推進中',
+      gcProgressAria: (label, pct) => `${label} ${pct}%`,
+      gcPillBranchTip: (branch) => `目前分支：${branch}`,
+      gcPillDecisions: (n) => `${n} 待決策`,
+      gcPillDecisionsTip: '展開並平滑捲動到待決策面板',
+      gcPillRunning: (n) => `${n} 執行中`,
+      gcPillRunningTip: '展開並定位到工作執行緒清單',
+      gcPillMergeable: (n) => `${n} 可合入`,
+      gcPillMergeableTip: '定位到首個待合入 Worktree 執行緒',
+      gcPokeLines: {
+        unbound: [
+          '先幫我綁定一位總控吧，全套編排馬上就位！',
+          '還沒認領總控，我先在這裡四處張望一下',
+          '點擊上方綁定總控即可解鎖完整進度雷達',
+        ],
+        alert: [
+          '警報燈亮起，快去看看是不是有執行緒卡住了',
+          '偵測到卡滯或降級訊號，點擊巡檢看一眼現場吧',
+          '前方有點小擁堵，穩住出手很快就能疏通！',
+        ],
+        waiting: [
+          '總控那邊就等你點一下頭啦！',
+          '有重要拍板在等你，點下方微膠囊就能直達',
+          '大家都在等你的決定，確認一下馬上繼續全速跑',
+        ],
+        turbo: [
+          '多線引擎全開，風馳電掣並行推進中！',
+          '火力全開多執行緒衝刺，注意給瀏覽器散散熱喔',
+          '幾路人馬齊頭並進，今天效率直接拉滿！',
+        ],
+        working: [
+          '噓，正在專心致志推進目前執行緒，別眨眼',
+          '聚焦主線穩步前行，進度條正在悄悄上漲',
+          '全神貫注幹活中，馬上就能交出好結果',
+        ],
+        ready: [
+          '工作區乾乾淨淨，就等你驗收合入啦！',
+          '成果已打包妥當，點擊可合入微膠囊直達現場',
+          '一切準備就緒，只差你一聲令下就能收官',
+        ],
+        idle: [
+          '泡杯熱茶歇一會，隨時待命響應你的下一個靈感',
+          '面板風平浪靜，電量已經悄悄充到滿格啦',
+          '安靜休憩中，派發一條新指令我就立刻起飛！',
+        ],
+      },
     },
   };
 
@@ -4418,6 +4715,36 @@
   const threadOpenState = new Map(); // threadId -> boolean
   let lastBoardKey = '';
   let lastBoardHeaderKey = '';
+  const GOAL_COMPANION_SKIN_STORAGE_KEY = 'apt.companionSkin';
+  const GOAL_COMPANION_SKINS = ['orb', 'pixel', 'geo'];
+  function readGoalCompanionSkinPref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'orb';
+      const raw = String(storage.getItem(GOAL_COMPANION_SKIN_STORAGE_KEY) || '').trim();
+      return GOAL_COMPANION_SKINS.includes(raw) ? raw : 'orb';
+    } catch {
+      return 'orb';
+    }
+  }
+  function writeGoalCompanionSkinPref(skin) {
+    const normalized = GOAL_COMPANION_SKINS.includes(skin) ? skin : 'orb';
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(GOAL_COMPANION_SKIN_STORAGE_KEY, normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let goalCompanionSkin = readGoalCompanionSkinPref();
+  let lastGoalCompanionKey = '';
+  let goalCompanionPokeCount = 0;
+  let goalCompanionPokeActive = false;
+  let goalCompanionPokeMood = '';
+  let goalCompanionPokeResetTimer = null;
+  let goalCompanionPokeAnimTimer = null;
   let lastOverviewTopRenderKey = '';
   let lastThreadsCardsRenderKey = '';
   let threadsCardsDirty = false;
@@ -5009,6 +5336,8 @@
     manualPopoutConvId = '';
     lastBoardKey = '';
     if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
+    if (typeof resetGoalCompanionState === 'function') resetGoalCompanionState();
+    else if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
     if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
     if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
     if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = false;
@@ -5157,6 +5486,8 @@
         if (typeof resetTasksUiState === 'function') {
           resetTasksUiState();
         }
+        if (typeof resetGoalCompanionState === 'function') resetGoalCompanionState();
+        else if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
         if (typeof boardScrollTop !== 'undefined') boardScrollTop = 0;
         if (
           typeof elBoardBody !== 'undefined' &&
@@ -5532,6 +5863,9 @@
       const goalTitleEl = document.getElementById('goal-title');
       goalTitleEl.textContent = t.defaultProjTitle;
       goalTitleEl.title = '';
+      if (typeof renderGoalCompanion === 'function') {
+        renderGoalCompanion(null);
+      }
       if (
         typeof boardInitErrorActive !== 'undefined' &&
         boardInitErrorActive &&
@@ -21352,6 +21686,1124 @@
     return { isEmpty: false, text, html };
   }
 
+  const GOAL_COMPANION_SEG_COUNT = 16;
+
+  function getGoalCompanionSkin() {
+    const raw =
+      typeof goalCompanionSkin !== 'undefined' ? String(goalCompanionSkin || '').trim() : 'orb';
+    const list =
+      typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
+        ? GOAL_COMPANION_SKINS
+        : ['orb', 'pixel', 'geo'];
+    return list.includes(raw) ? raw : 'orb';
+  }
+
+  function getNextGoalCompanionSkin(skin = getGoalCompanionSkin()) {
+    const list =
+      typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
+        ? GOAL_COMPANION_SKINS
+        : ['orb', 'pixel', 'geo'];
+    const idx = list.indexOf(skin);
+    return list[(idx >= 0 ? idx + 1 : 1) % list.length];
+  }
+
+  function clearGoalCompanionPokeTimers() {
+    if (typeof goalCompanionPokeResetTimer !== 'undefined' && goalCompanionPokeResetTimer) {
+      clearTimeout(goalCompanionPokeResetTimer);
+      goalCompanionPokeResetTimer = null;
+    }
+    if (typeof goalCompanionPokeAnimTimer !== 'undefined' && goalCompanionPokeAnimTimer) {
+      clearTimeout(goalCompanionPokeAnimTimer);
+      goalCompanionPokeAnimTimer = null;
+    }
+  }
+
+  function resetGoalCompanionState() {
+    clearGoalCompanionPokeTimers();
+    if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
+    if (typeof goalCompanionPokeActive !== 'undefined') goalCompanionPokeActive = false;
+    if (typeof goalCompanionPokeMood !== 'undefined') goalCompanionPokeMood = '';
+    if (typeof goalCompanionPokeCount !== 'undefined') goalCompanionPokeCount = 0;
+  }
+
+  function isGoalCompanionThreadMergeable(th) {
+    if (!th || typeof th !== 'object') return false;
+    if (th.archived || th.purpose === 'task_dossier_refresh') return false;
+    if (!String(th.worktreePath || '').trim()) return false;
+    if (th.git?.exists === false) return false;
+    const isRunning =
+      th.bucket === 'working' ||
+      th.runState === 'RUN_STATE_RUNNING' ||
+      Boolean(th.hasPendingBgTask);
+    if (isRunning) return false;
+    const dirtyCount = Number(th?.git?.dirtyCount) || 0;
+    const aheadCount = Number(th?.git?.aheadCount) || 0;
+    const isMerged = typeof th?.git?.merged === 'boolean' ? th.git.merged : aheadCount === 0;
+    return dirtyCount > 0 || (!isMerged && aheadCount > 0);
+  }
+
+  function computeGoalCompanionProgress(snap, opts = {}) {
+    const t = typeof L === 'function' ? L() : {};
+    const mood = String(opts.mood || 'idle');
+    const allThreads = Array.isArray(snap?.threads) ? snap.threads : [];
+    const boardThreads = allThreads.filter((x) => x && x.purpose !== 'task_dossier_refresh');
+    const active = Array.isArray(opts.active)
+      ? opts.active
+      : boardThreads.filter((x) => !x.archived);
+    const activeTasks = Array.isArray(opts.activeTasks)
+      ? opts.activeTasks
+      : typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(snap)
+        : (Array.isArray(snap?.tasks) ? snap.tasks : []).filter(
+            (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
+          );
+
+    // Priority 1: Active tasks' roadmapSummary aggregate
+    let rmDone = 0;
+    let rmTotal = 0;
+    for (const tk of activeTasks) {
+      const tot = Math.max(0, Number(tk?.roadmapSummary?.total) || 0);
+      if (tot > 0) {
+        rmTotal += tot;
+        rmDone += Math.max(0, Math.min(tot, Number(tk?.roadmapSummary?.done) || 0));
+      }
+    }
+    if (rmTotal > 0) {
+      const percent = Math.max(0, Math.min(100, Math.round((rmDone / rmTotal) * 100)));
+      const filledCount =
+        rmDone >= rmTotal
+          ? GOAL_COMPANION_SEG_COUNT
+          : rmDone <= 0
+            ? 0
+            : Math.max(
+                1,
+                Math.min(
+                  GOAL_COMPANION_SEG_COUNT - 1,
+                  Math.round((rmDone / rmTotal) * GOAL_COMPANION_SEG_COUNT),
+                ),
+              );
+      const activeSegmentIdx =
+        (mood === 'working' || mood === 'turbo') && filledCount < GOAL_COMPANION_SEG_COUNT
+          ? filledCount
+          : -1;
+      const label =
+        typeof t.gcProgressTodo === 'function'
+          ? t.gcProgressTodo(rmDone, rmTotal)
+          : `Todos ${rmDone}/${rmTotal}`;
+      return {
+        source: 'tasks',
+        done: rmDone,
+        total: rmTotal,
+        percent,
+        filledCount,
+        activeSegmentIdx,
+        label,
+        isReadyComplete: false,
+      };
+    }
+
+    // Priority 2: Active threads' stepsProgress aggregate
+    let stDone = 0;
+    let stTotal = 0;
+    for (const th of active) {
+      const sp = th?.stepsProgress;
+      const tot = Math.max(0, Number(sp?.total) || 0);
+      if (tot > 0) {
+        stTotal += tot;
+        stDone += Math.max(0, Math.min(tot, Number(sp?.done) || 0));
+      } else if (Array.isArray(th?.stepsList) && th.stepsList.length > 0) {
+        stTotal += th.stepsList.length;
+        stDone += th.stepsList.filter(
+          (s) => s && (s.status === 'done' || s.status === 'skipped'),
+        ).length;
+      }
+    }
+    if (stTotal > 0) {
+      const percent = Math.max(0, Math.min(100, Math.round((stDone / stTotal) * 100)));
+      const filledCount =
+        stDone >= stTotal
+          ? GOAL_COMPANION_SEG_COUNT
+          : stDone <= 0
+            ? 0
+            : Math.max(
+                1,
+                Math.min(
+                  GOAL_COMPANION_SEG_COUNT - 1,
+                  Math.round((stDone / stTotal) * GOAL_COMPANION_SEG_COUNT),
+                ),
+              );
+      const activeSegmentIdx =
+        (mood === 'working' || mood === 'turbo') && filledCount < GOAL_COMPANION_SEG_COUNT
+          ? filledCount
+          : -1;
+      const label =
+        typeof t.gcProgressSteps === 'function'
+          ? t.gcProgressSteps(stDone, stTotal)
+          : `Steps ${stDone}/${stTotal}`;
+      return {
+        source: 'steps',
+        done: stDone,
+        total: stTotal,
+        percent,
+        filledCount,
+        activeSegmentIdx,
+        label,
+        isReadyComplete: false,
+      };
+    }
+
+    // Priority 3: Fallback when neither task todos nor thread steps exist
+    if (mood === 'ready') {
+      return {
+        source: 'ready',
+        done: 1,
+        total: 1,
+        percent: 100,
+        filledCount: GOAL_COMPANION_SEG_COUNT,
+        activeSegmentIdx: -1,
+        label: t.gcProgressReady || 'All ready',
+        isReadyComplete: true,
+      };
+    }
+    if (active.length === 0 || mood === 'idle' || mood === 'unbound') {
+      return {
+        source: 'idle',
+        done: 0,
+        total: 0,
+        percent: 0,
+        filledCount: 0,
+        activeSegmentIdx: -1,
+        label: t.gcProgressIdle || 'Resting',
+        isReadyComplete: false,
+      };
+    }
+    return {
+      source: 'tracking',
+      done: 0,
+      total: 0,
+      percent: 0,
+      filledCount: 0,
+      activeSegmentIdx: mood === 'working' || mood === 'turbo' ? 0 : -1,
+      label: t.gcProgressTracking || 'In progress',
+      isReadyComplete: false,
+    };
+  }
+
+  function computeGoalCompanionState(snap, opts = {}) {
+    const t = typeof L === 'function' ? L() : {};
+    const hasCoord =
+      typeof opts.hasCoord === 'boolean'
+        ? opts.hasCoord
+        : Boolean(snap?.coordinator?.conversationId);
+    const allThreads = Array.isArray(snap?.threads) ? snap.threads : [];
+    const boardThreads = allThreads.filter((x) => x && x.purpose !== 'task_dossier_refresh');
+    const active = Array.isArray(opts.active)
+      ? opts.active
+      : boardThreads.filter((x) => !x.archived);
+    const working = Array.isArray(opts.working)
+      ? opts.working
+      : active.filter((x) => x.bucket === 'working');
+    const waiting = Array.isArray(opts.waiting)
+      ? opts.waiting
+      : active.filter((x) => x.bucket === 'waiting');
+    const idle = Array.isArray(opts.idle)
+      ? opts.idle
+      : active.filter((x) => x.bucket === 'idle');
+    const rawDecisions = Array.isArray(opts.decisions)
+      ? opts.decisions
+      : Array.isArray(snap?.decisions)
+        ? snap.decisions
+        : [];
+    const pendingDecisions = rawDecisions.filter(
+      (d) => d && (!d.status || d.status === 'pending'),
+    );
+    const stalledThreads = active.filter((th) => Boolean(th?.watchdog?.stalled));
+    const isDegraded = Boolean(snap?.degraded);
+    const mergeableThreads = active.filter(isGoalCompanionThreadMergeable);
+    const activeTasks = Array.isArray(opts.activeTasks)
+      ? opts.activeTasks
+      : typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(snap)
+        : (Array.isArray(snap?.tasks) ? snap.tasks : []).filter(
+            (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
+          );
+    const allTasks = Array.isArray(snap?.tasks) ? snap.tasks : [];
+    const doneTasksCount = allTasks.filter(
+      (tk) => tk && (tk.status === 'completed' || tk.status === 'archived'),
+    ).length;
+    const archivedCount = Number.isFinite(Number(opts.archivedCount))
+      ? Math.max(0, Number(opts.archivedCount))
+      : Number.isFinite(Number(snap?.archivedCount))
+        ? Math.max(0, Number(snap.archivedCount))
+        : boardThreads.filter((x) => x.archived).length;
+    const currentBranch = String(snap?.currentBranch || '').trim();
+
+    let mood = 'idle';
+    if (!hasCoord) {
+      mood = 'unbound';
+    } else if (stalledThreads.length > 0 || isDegraded) {
+      mood = 'alert';
+    } else if (pendingDecisions.length > 0 || waiting.length > 0) {
+      mood = 'waiting';
+    } else if (working.length >= 2) {
+      mood = 'turbo';
+    } else if (working.length === 1) {
+      mood = 'working';
+    } else if (mergeableThreads.length > 0 || active.length > 0) {
+      mood = 'ready';
+    }
+
+    const resolveThreadLabel = (th) => {
+      if (!th) return '';
+      const disp =
+        typeof resolveThreadDisplayId === 'function'
+          ? resolveThreadDisplayId(th)
+          : String(th.localId || th.displayId || th.threadId || '').trim();
+      const title = String(th.title || '').trim();
+      if (disp && title) return `${disp} ${title}`;
+      return title || disp;
+    };
+
+    const resolveWorkingActivity = (th) => {
+      if (!th) return '';
+      const stepTitle = String(th?.stepsProgress?.currentTitle || '').trim();
+      if (stepTitle) return stepTitle;
+      if (th.activeToolObj) {
+        if (typeof formatToolLabel === 'function') {
+          const formatted = formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
+          if (formatted) return formatted;
+        }
+        const rawTarget = String(th.activeToolObj.target || th.activeToolObj.category || '').trim();
+        if (rawTarget) {
+          return typeof normalizeActivityText === 'function'
+            ? normalizeActivityText(rawTarget)
+            : rawTarget;
+        }
+      }
+      if (th.activeTool) {
+        return typeof normalizeActivityText === 'function'
+          ? normalizeActivityText(th.activeTool)
+          : String(th.activeTool).trim();
+      }
+      return '';
+    };
+
+    let headline = '';
+    let subtext = '';
+    let focusThreadId = '';
+
+    if (mood === 'unbound') {
+      headline = t.gcUnboundTitle || 'No coordinator bound';
+      subtext = t.gcUnboundSub || '';
+    } else if (mood === 'alert') {
+      if (stalledThreads.length > 0 && isDegraded) {
+        headline =
+          typeof t.gcAlertBothTitle === 'function'
+            ? t.gcAlertBothTitle(stalledThreads.length)
+            : `Sync degraded, ${stalledThreads.length} stalled`;
+      } else if (stalledThreads.length > 0) {
+        headline =
+          typeof t.gcAlertStallTitle === 'function'
+            ? t.gcAlertStallTitle(stalledThreads.length)
+            : `${stalledThreads.length} stalled`;
+      } else {
+        headline = t.gcAlertDegradedTitle || 'Sync degraded';
+      }
+      if (stalledThreads.length > 0) {
+        focusThreadId = String(stalledThreads[0]?.threadId || '');
+        const stalledLabel = resolveThreadLabel(stalledThreads[0]);
+        subtext =
+          stalledLabel && typeof t.gcAlertSubStall === 'function'
+            ? t.gcAlertSubStall(stalledLabel)
+            : t.gcAlertSubDegraded || '';
+      } else {
+        subtext = t.gcAlertSubDegraded || '';
+      }
+    } else if (mood === 'waiting') {
+      if (pendingDecisions.length > 0) {
+        headline =
+          typeof t.gcWaitingDecTitle === 'function'
+            ? t.gcWaitingDecTitle(pendingDecisions.length)
+            : `${pendingDecisions.length} decisions`;
+        const firstDec = pendingDecisions[0];
+        const decDisplay =
+          typeof getLocalizedDecisionDisplay === 'function'
+            ? getLocalizedDecisionDisplay(firstDec)
+            : null;
+        subtext =
+          String(decDisplay?.title || firstDec?.title || '').trim() ||
+          t.gcWaitingSubDefault ||
+          '';
+      } else {
+        headline =
+          typeof t.gcWaitingThreadTitle === 'function'
+            ? t.gcWaitingThreadTitle(waiting.length)
+            : `${waiting.length} waiting`;
+        focusThreadId = String(waiting[0]?.threadId || '');
+        subtext = resolveThreadLabel(waiting[0]) || t.gcWaitingSubDefault || '';
+      }
+    } else if (mood === 'turbo') {
+      headline =
+        typeof t.gcTurboTitle === 'function'
+          ? t.gcTurboTitle(working.length)
+          : `${working.length} running`;
+      const sep = typeof curLocale !== 'undefined' && curLocale === 'en' ? ', ' : '，';
+      const labels = working
+        .slice(0, 2)
+        .map((th) => resolveWorkingActivity(th) || resolveThreadLabel(th))
+        .filter(Boolean);
+      subtext = labels.length > 0 ? labels.join(sep) : t.gcTurboSubDefault || '';
+    } else if (mood === 'working') {
+      const focusTh = working[0];
+      focusThreadId = String(focusTh?.threadId || '');
+      const activityText = resolveWorkingActivity(focusTh);
+      const thTitle = String(focusTh?.title || '').trim();
+      const thDispId =
+        typeof resolveThreadDisplayId === 'function'
+          ? resolveThreadDisplayId(focusTh)
+          : String(focusTh?.localId || focusTh?.threadId || '').trim();
+      headline = activityText || thTitle || t.gcWorkingTitle || 'Working';
+      if (activityText && thTitle && activityText !== thTitle) {
+        subtext = thDispId ? `${thDispId} ${thTitle}` : thTitle;
+      } else {
+        subtext =
+          thDispId && activityText !== thDispId
+            ? `${thDispId} ${t.gcWorkingSubDefault || ''}`.trim()
+            : t.gcWorkingSubDefault || '';
+      }
+    } else if (mood === 'ready') {
+      if (mergeableThreads.length > 0) {
+        focusThreadId = String(mergeableThreads[0]?.threadId || '');
+        headline =
+          typeof t.gcReadyMergeTitle === 'function'
+            ? t.gcReadyMergeTitle(mergeableThreads.length)
+            : `${mergeableThreads.length} mergeable`;
+        const mergeLabel = resolveThreadLabel(mergeableThreads[0]);
+        subtext =
+          mergeLabel && typeof t.gcReadySubMerge === 'function'
+            ? t.gcReadySubMerge(mergeLabel)
+            : t.gcReadySubDefault || '';
+      } else {
+        headline =
+          typeof t.gcReadyThreadsTitle === 'function'
+            ? t.gcReadyThreadsTitle(active.length)
+            : `${active.length} ready`;
+        subtext = t.gcReadySubDefault || '';
+      }
+    } else {
+      headline = t.gcIdleTitle || 'Standing by';
+      if (currentBranch && doneTasksCount > 0 && typeof t.gcIdleSubBranchDone === 'function') {
+        subtext = t.gcIdleSubBranchDone(currentBranch, doneTasksCount, archivedCount);
+      } else if (
+        currentBranch &&
+        archivedCount > 0 &&
+        typeof t.gcIdleSubBranchArch === 'function'
+      ) {
+        subtext = t.gcIdleSubBranchArch(currentBranch, archivedCount);
+      } else if (currentBranch && typeof t.gcIdleSubBranchOnly === 'function') {
+        subtext = t.gcIdleSubBranchOnly(currentBranch);
+      } else if (doneTasksCount > 0 && typeof t.gcIdleSubStats === 'function') {
+        subtext = t.gcIdleSubStats(doneTasksCount, archivedCount);
+      } else if (archivedCount > 0 && typeof t.gcIdleSubArchOnly === 'function') {
+        subtext = t.gcIdleSubArchOnly(archivedCount);
+      } else {
+        subtext = t.gcIdleSubEmpty || '';
+      }
+    }
+
+    const progress = computeGoalCompanionProgress(snap, {
+      mood,
+      active,
+      activeTasks,
+    });
+
+    const pillCandidates = [];
+    if (pendingDecisions.length > 0) {
+      pillCandidates.push({
+        kind: 'decisions',
+        action: 'jump-decisions',
+        label:
+          typeof t.gcPillDecisions === 'function'
+            ? t.gcPillDecisions(pendingDecisions.length)
+            : `${pendingDecisions.length} decisions`,
+        tip: t.gcPillDecisionsTip || '',
+        count: pendingDecisions.length,
+      });
+    }
+    if (working.length > 0) {
+      pillCandidates.push({
+        kind: 'running',
+        action: 'jump-threads',
+        label:
+          typeof t.gcPillRunning === 'function'
+            ? t.gcPillRunning(working.length)
+            : `${working.length} running`,
+        tip: t.gcPillRunningTip || '',
+        count: working.length,
+      });
+    }
+    if (mergeableThreads.length > 0) {
+      pillCandidates.push({
+        kind: 'mergeable',
+        action: 'jump-mergeable',
+        label:
+          typeof t.gcPillMergeable === 'function'
+            ? t.gcPillMergeable(mergeableThreads.length)
+            : `${mergeableThreads.length} mergeable`,
+        tip: t.gcPillMergeableTip || '',
+        count: mergeableThreads.length,
+        threadId: String(mergeableThreads[0]?.threadId || ''),
+      });
+    }
+    if (currentBranch) {
+      pillCandidates.push({
+        kind: 'branch',
+        action: '',
+        label: currentBranch,
+        tip:
+          typeof t.gcPillBranchTip === 'function'
+            ? t.gcPillBranchTip(currentBranch)
+            : currentBranch,
+        branch: currentBranch,
+      });
+    }
+    const pills = pillCandidates.slice(0, 3);
+
+    return {
+      mood,
+      hasCoord,
+      headline,
+      subtext,
+      focusThreadId,
+      counts: {
+        active: active.length,
+        working: working.length,
+        waiting: waiting.length,
+        idle: idle.length,
+        decisions: pendingDecisions.length,
+        stalled: stalledThreads.length,
+        mergeable: mergeableThreads.length,
+        archived: archivedCount,
+        doneTasks: doneTasksCount,
+      },
+      currentBranch,
+      isDegraded,
+      progress,
+      pills,
+    };
+  }
+
+  function renderGoalCompanionOrbSvg(mood) {
+    const ringPoints = [
+      [20, 5],
+      [27.5, 7],
+      [33, 12.5],
+      [35, 20],
+      [33, 27.5],
+      [27.5, 33],
+      [20, 35],
+      [12.5, 33],
+      [7, 27.5],
+      [5, 20],
+      [7, 12.5],
+      [12.5, 7],
+    ];
+    const litSet =
+      mood === 'turbo' || mood === 'ready'
+        ? new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+        : mood === 'working'
+          ? new Set([0, 1, 2, 3, 4, 5, 6, 7])
+          : mood === 'waiting'
+            ? new Set([0, 2, 4, 6, 8, 10])
+            : mood === 'alert'
+              ? new Set([0, 1, 5, 6, 7, 11])
+              : mood === 'idle'
+                ? new Set([3, 4, 5, 6, 7, 8, 9])
+                : new Set([0, 3, 6, 9]);
+    const dotsHtml = ringPoints
+      .map(([cx, cy], idx) => {
+        const isLit = litSet.has(idx);
+        const r = isLit ? (mood === 'turbo' ? '1.85' : '1.6') : '1.15';
+        const op = isLit ? '0.95' : '0.26';
+        return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" fill-opacity="${op}"/>`;
+      })
+      .join('');
+    let coreHtml = '';
+    if (mood === 'unbound') {
+      coreHtml =
+        '<circle cx="20" cy="20" r="8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 2.5" stroke-opacity="0.55"/>' +
+        '<circle cx="20" cy="20" r="2" fill="currentColor" fill-opacity="0.45"/>';
+    } else if (mood === 'alert') {
+      coreHtml =
+        '<circle cx="20" cy="20" r="9.2" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.6"/>' +
+        '<line x1="20" y1="15.2" x2="20" y2="21.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>' +
+        '<circle cx="20" cy="24.2" r="1.3" fill="currentColor"/>';
+    } else if (mood === 'waiting') {
+      coreHtml =
+        '<circle cx="20" cy="20" r="9.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>' +
+        '<path d="M18.1 17.5a2.1 2.1 0 0 1 4.1.7c0 1.4-2.2 1.7-2.2 3.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<circle cx="20" cy="24.3" r="1.2" fill="currentColor"/>';
+    } else if (mood === 'turbo') {
+      coreHtml =
+        '<circle cx="20" cy="20" r="9.8" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.4"/>' +
+        '<path d="M20 13.4l1.6 4.9 5 1.7-5 1.7-1.6 4.9-1.6-4.9-5-1.7 5-1.7Z" fill="currentColor"/>';
+    } else if (mood === 'working') {
+      coreHtml =
+        '<circle cx="20" cy="20" r="9.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5" stroke-dasharray="34 14"/>' +
+        '<circle cx="20" cy="20" r="3.6" fill="currentColor"/>';
+    } else if (mood === 'ready') {
+      coreHtml =
+        '<circle cx="20" cy="20" r="9.4" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.6"/>' +
+        '<path d="M16.2 20.2l2.6 2.7 5.1-5.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else {
+      coreHtml =
+        '<circle cx="20" cy="20" r="8.8" fill="currentColor" fill-opacity="0.09" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.72"/>' +
+        '<path d="M21.8 15.8a4.6 4.6 0 1 0 2.5 7.4 3.8 3.8 0 0 1-2.5-7.4Z" fill="currentColor" fill-opacity="0.88"/>';
+    }
+    return `<svg class="gc-svg gc-svg-orb" data-skin="orb" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true">${dotsHtml}${coreHtml}</svg>`;
+  }
+
+  function renderGoalCompanionPixelSvg(mood) {
+    const px = (x, y, w = 2, h = 2, op = '1') =>
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="currentColor" fill-opacity="${op}"/>`;
+    const frame =
+      '<rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.1"' +
+      (mood === 'unbound' ? ' stroke-dasharray="2 1.5"' : '') +
+      '/>';
+    let face = '';
+    if (mood === 'unbound') {
+      face = px(4, 6, 3, 1.5, '0.6') + px(9, 6, 3, 1.5, '0.6') + px(6, 10, 4, 1.5, '0.55');
+    } else if (mood === 'alert') {
+      face =
+        px(1, 3, 2, 3, '0.65') +
+        px(4, 5, 2, 2, '0.95') +
+        px(9, 5, 2, 2, '0.95') +
+        px(5, 10, 6, 1.5, '0.9') +
+        px(13, 2, 2, 5, '0.95') +
+        px(13, 8, 2, 2, '0.95');
+    } else if (mood === 'waiting') {
+      face =
+        px(4, 6, 2, 2, '0.95') +
+        px(9, 6, 3, 1.5, '0.95') +
+        px(6, 10, 4, 1.5, '0.85') +
+        px(12, 1, 3, 2, '0.95') +
+        px(13, 3, 2, 2, '0.95') +
+        px(13, 6, 2, 1.5, '0.95');
+    } else if (mood === 'turbo') {
+      face =
+        px(3, 5, 3, 1.5, '0.95') +
+        px(4, 4, 1.5, 3.5, '0.95') +
+        px(10, 5, 3, 1.5, '0.95') +
+        px(11, 4, 1.5, 3.5, '0.95') +
+        px(5, 10, 6, 2, '0.95');
+    } else if (mood === 'working') {
+      face =
+        px(2, 5, 12, 3.5, '0.9') +
+        '<rect x="4" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/>' +
+        '<rect x="10" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/>' +
+        px(6, 10.5, 4, 1.5, '0.85');
+    } else if (mood === 'ready') {
+      face =
+        px(4, 6, 2, 2, '0.95') +
+        px(9, 6, 2, 2, '0.95') +
+        px(5, 10, 6, 1.5, '0.95') +
+        px(12, 2, 2, 2, '0.95') +
+        px(11, 4, 2, 2, '0.95') +
+        px(13, 0, 2, 2, '0.95');
+    } else {
+      face =
+        px(4, 6, 2.5, 1.5, '0.9') +
+        px(9.5, 6, 2.5, 1.5, '0.9') +
+        px(5, 9.5, 1.5, 1.5, '0.85') +
+        px(6.5, 10.5, 3, 1.5, '0.85') +
+        px(9.5, 9.5, 1.5, 1.5, '0.85');
+    }
+    return `<svg class="gc-svg gc-svg-pixel" data-skin="pixel" data-mood="${esc(mood)}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${frame}${face}</svg>`;
+  }
+
+  function renderGoalCompanionGeoSvg(mood) {
+    const angle =
+      mood === 'turbo'
+        ? 45
+        : mood === 'working'
+          ? 24
+          : mood === 'waiting'
+            ? 15
+            : mood === 'alert'
+              ? 180
+              : 0;
+    const outerDash = mood === 'unbound' ? ' stroke-dasharray="3 2.5"' : '';
+    const outer =
+      `<polygon points="20,4 33.8,12 33.8,28 20,36 6.2,28 6.2,12" fill="currentColor" fill-opacity="${mood === 'unbound' ? '0.05' : '0.11'}" stroke="currentColor" stroke-width="1.6"${outerDash}/>`;
+    let inner = '';
+    if (mood === 'alert') {
+      inner =
+        '<polygon points="20,12 28,26 12,26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>' +
+        '<line x1="20" y1="16.5" x2="20" y2="21.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<circle cx="20" cy="23.8" r="1.1" fill="currentColor"/>';
+    } else if (mood === 'ready') {
+      inner =
+        '<polygon points="20,9.5 30.5,20 20,30.5 9.5,20" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.5"/>' +
+        '<path d="M16.2 20.2l2.6 2.6 5-5.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else if (mood === 'turbo') {
+      inner =
+        `<g transform="rotate(${angle} 20 20)">` +
+        '<polygon points="20,9 29,20 20,31 11,20" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6"/>' +
+        '<polygon points="20,13.5 25,20 20,26.5 15,20" fill="currentColor"/>' +
+        '</g>';
+    } else if (mood === 'working') {
+      inner =
+        `<g transform="rotate(${angle} 20 20)">` +
+        '<polygon points="20,10 29,25.5 11,25.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>' +
+        '<circle cx="20" cy="20" r="2.6" fill="currentColor"/>' +
+        '</g>';
+    } else if (mood === 'waiting') {
+      inner =
+        `<g transform="rotate(${angle} 20 20)">` +
+        '<rect x="13" y="13" width="14" height="14" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.6"/>' +
+        '</g>' +
+        '<circle cx="20" cy="20" r="2.5" fill="currentColor"/>';
+    } else if (mood === 'unbound') {
+      inner = '<circle cx="20" cy="20" r="4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.55"/>';
+    } else {
+      inner =
+        '<polygon points="20,11 28,20 20,29 12,20" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.5"/>' +
+        '<circle cx="20" cy="20" r="2.2" fill="currentColor"/>';
+    }
+    return `<svg class="gc-svg gc-svg-geo" data-skin="geo" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true">${outer}${inner}</svg>`;
+  }
+
+  function renderGoalCompanionSvg(skin = getGoalCompanionSkin(), mood = 'idle') {
+    const normalizedSkin =
+      skin === 'pixel' ? 'pixel' : skin === 'geo' ? 'geo' : 'orb';
+    if (normalizedSkin === 'pixel') return renderGoalCompanionPixelSvg(mood);
+    if (normalizedSkin === 'geo') return renderGoalCompanionGeoSvg(mood);
+    return renderGoalCompanionOrbSvg(mood);
+  }
+
+  function getGoalCompanionPokeText(mood, count = 1) {
+    const t = typeof L === 'function' ? L() : {};
+    const lines =
+      Array.isArray(t.gcPokeLines?.[mood]) && t.gcPokeLines[mood].length > 0
+        ? t.gcPokeLines[mood]
+        : Array.isArray(t.gcPokeLines?.idle) && t.gcPokeLines.idle.length > 0
+          ? t.gcPokeLines.idle
+          : ['Ready'];
+    const idx = (Math.max(1, Number(count) || 1) - 1) % lines.length;
+    return String(lines[idx] || '');
+  }
+
+  function renderGoalCompanionHtml(state, opts = {}) {
+    const t = typeof L === 'function' ? L() : {};
+    const skin = getGoalCompanionSkin();
+    const nextSkin = getNextGoalCompanionSkin(skin);
+    const skinNames = t.gcSkinNames || { orb: 'Orb', pixel: 'Pixel', geo: 'Geo' };
+    const moodLabels = t.gcMoodLabels || {};
+    const curSkinLabel = skinNames[skin] || skin;
+    const nextSkinLabel = skinNames[nextSkin] || nextSkin;
+    const moodLabel = moodLabels[state.mood] || state.mood;
+    const pokeActive = Boolean(opts.pokeActive);
+    const pokeText = pokeActive ? String(opts.pokeText || '') : '';
+    const subDisplay = pokeActive && pokeText ? pokeText : state.subtext;
+    const pokeTip = t.gcPokeTip || 'Poke companion';
+    const pokeAria =
+      typeof t.gcPokeAria === 'function'
+        ? t.gcPokeAria(curSkinLabel, moodLabel)
+        : `${curSkinLabel} (${moodLabel})`;
+    const skinTip =
+      typeof t.gcSkinSwitchTip === 'function'
+        ? t.gcSkinSwitchTip(curSkinLabel, nextSkinLabel)
+        : curSkinLabel;
+
+    const segsHtml = [];
+    for (let i = 0; i < GOAL_COMPANION_SEG_COUNT; i += 1) {
+      const isFilled = i < state.progress.filledCount;
+      const isActive = i === state.progress.activeSegmentIdx;
+      const segCls = ['gc-seg', isFilled ? 'is-filled' : '', isActive ? 'is-active' : '']
+        .filter(Boolean)
+        .join(' ');
+      segsHtml.push(`<span class="${segCls}" data-seg-idx="${i}"></span>`);
+    }
+
+    const progLabelPrefix =
+      state.mood === 'working' || state.mood === 'turbo'
+        ? '<span class="sdot run" aria-hidden="true"></span>'
+        : '';
+    const progAria =
+      typeof t.gcProgressAria === 'function'
+        ? t.gcProgressAria(state.progress.label, state.progress.percent)
+        : `${state.progress.label} ${state.progress.percent}%`;
+
+    const pillsHtml = state.pills.length
+      ? `<div class="gc-pills">${state.pills
+          .map((pill) => {
+            if (pill.action) {
+              const tidAttr = pill.threadId ? ` data-thread-id="${esc(pill.threadId)}"` : '';
+              return `<button type="button" class="gc-pill is-${esc(pill.kind)}" data-companion-action="${esc(pill.action)}"${tidAttr} title="${esc(pill.tip)}" aria-label="${esc(pill.tip)}">${esc(pill.label)}</button>`;
+            }
+            return `<span class="gc-pill is-${esc(pill.kind)}" data-pill-kind="${esc(pill.kind)}" title="${esc(pill.tip)}">${ICONS.branch || ''}<span class="gc-pill-txt">${esc(pill.label)}</span></span>`;
+          })
+          .join('')}</div>`
+      : '';
+
+    return `
+      <div class="gc-top">
+        <button type="button" class="gc-avatar-btn" data-companion-action="poke" data-skin="${esc(skin)}" data-mood="${esc(state.mood)}" title="${esc(pokeTip)}" aria-label="${esc(pokeAria)}">
+          ${renderGoalCompanionSvg(skin, state.mood)}
+        </button>
+        <div class="gc-copy">
+          <div class="gc-headline" title="${esc(state.headline)}">${esc(state.headline)}</div>
+          <div class="gc-sub${pokeActive ? ' is-poked' : ''}" title="${esc(subDisplay)}">${esc(subDisplay)}</div>
+        </div>
+        <div class="gc-right">
+          <span class="gc-pct tabular" data-progress-source="${esc(state.progress.source)}">${state.progress.percent}%</span>
+          <button type="button" class="gc-skin-btn" data-companion-action="cycle-skin" data-skin="${esc(skin)}" title="${esc(skinTip)}" aria-label="${esc(skinTip)}">
+            <span class="gc-skin-lbl">${esc(curSkinLabel)}</span>
+          </button>
+        </div>
+      </div>
+      <div class="gc-prog-row">
+        <div class="gc-seg-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress.percent}" aria-label="${esc(progAria)}" data-progress-source="${esc(state.progress.source)}">${segsHtml.join('')}</div>
+        <span class="gc-prog-label" title="${esc(state.progress.label)}">${progLabelPrefix}<span>${esc(state.progress.label)}</span></span>
+      </div>
+      ${pillsHtml}
+    `;
+  }
+
+  function renderGoalCompanion(snap = typeof lastSnap !== 'undefined' ? lastSnap : null, opts = {}) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+    const el = document.getElementById('goal-companion');
+    if (!el) return false;
+    if (typeof bindGoalCompanionEvents === 'function') {
+      bindGoalCompanionEvents(el);
+    }
+
+    const state = computeGoalCompanionState(snap, opts);
+    if (
+      typeof goalCompanionPokeActive !== 'undefined' &&
+      goalCompanionPokeActive &&
+      typeof goalCompanionPokeMood !== 'undefined' &&
+      goalCompanionPokeMood &&
+      goalCompanionPokeMood !== state.mood
+    ) {
+      clearGoalCompanionPokeTimers();
+      goalCompanionPokeActive = false;
+      goalCompanionPokeMood = '';
+    }
+
+    const pokeActive = Boolean(typeof goalCompanionPokeActive !== 'undefined' && goalCompanionPokeActive);
+    const pokeCount = typeof goalCompanionPokeCount !== 'undefined' ? goalCompanionPokeCount : 0;
+    const pokeText = pokeActive ? getGoalCompanionPokeText(state.mood, pokeCount) : '';
+    const skin = getGoalCompanionSkin();
+    const localeVal = typeof curLocale !== 'undefined' ? curLocale : 'en';
+
+    const structureKey = JSON.stringify([
+      localeVal,
+      skin,
+      state.mood,
+      state.headline,
+      state.subtext,
+      state.focusThreadId,
+      state.progress,
+      state.pills,
+    ]);
+    const nextKey = JSON.stringify([structureKey, pokeActive, pokeText]);
+    const hasKeyCache = typeof lastGoalCompanionKey !== 'undefined';
+    if (hasKeyCache && lastGoalCompanionKey === nextKey && el.innerHTML) {
+      return false;
+    }
+
+    const subEl = el.querySelector?.('.gc-sub');
+    const avatarBtn = el.querySelector?.('.gc-avatar-btn');
+    if (el._gcStructureKey === structureKey && subEl && avatarBtn && el.innerHTML) {
+      const nextSub = pokeActive && pokeText ? pokeText : state.subtext;
+      subEl.textContent = nextSub;
+      subEl.title = nextSub;
+      subEl.classList?.toggle?.('is-poked', pokeActive);
+      if (el.dataset) el.dataset.poked = pokeActive ? '1' : '0';
+      if (hasKeyCache) lastGoalCompanionKey = nextKey;
+      if (
+        (typeof currentTab === 'undefined' || currentTab === 'threads') &&
+        typeof markBoardDomMutated === 'function'
+      ) {
+        markBoardDomMutated();
+      }
+      return true;
+    }
+
+    if (el.dataset) {
+      el.dataset.mood = state.mood;
+      el.dataset.skin = skin;
+      el.dataset.poked = pokeActive ? '1' : '0';
+    } else if (typeof el.setAttribute === 'function') {
+      el.setAttribute('data-mood', state.mood);
+      el.setAttribute('data-skin', skin);
+      el.setAttribute('data-poked', pokeActive ? '1' : '0');
+    }
+    el.innerHTML = renderGoalCompanionHtml(state, { pokeActive, pokeText });
+    el._gcStructureKey = structureKey;
+    if (hasKeyCache) lastGoalCompanionKey = nextKey;
+    if (
+      (typeof currentTab === 'undefined' || currentTab === 'threads') &&
+      typeof markBoardDomMutated === 'function'
+    ) {
+      markBoardDomMutated();
+    }
+    return true;
+  }
+
+  function triggerGoalCompanionPoke() {
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    const state = computeGoalCompanionState(snap);
+    if (typeof goalCompanionPokeCount !== 'undefined') {
+      goalCompanionPokeCount += 1;
+    }
+    if (typeof goalCompanionPokeActive !== 'undefined') {
+      goalCompanionPokeActive = true;
+    }
+    if (typeof goalCompanionPokeMood !== 'undefined') {
+      goalCompanionPokeMood = state.mood;
+    }
+    clearGoalCompanionPokeTimers();
+    renderGoalCompanion(snap);
+
+    const el =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('goal-companion')
+        : null;
+    const avatarBtn = el?.querySelector?.('.gc-avatar-btn');
+    if (avatarBtn && avatarBtn.classList) {
+      avatarBtn.classList.remove('is-poked');
+      void avatarBtn.offsetWidth;
+      avatarBtn.classList.add('is-poked');
+      if (typeof avatarBtn.addEventListener === 'function') {
+        avatarBtn.addEventListener(
+          'animationend',
+          () => {
+            avatarBtn.classList?.remove?.('is-poked');
+          },
+          { once: true },
+        );
+      }
+      goalCompanionPokeAnimTimer = setTimeout(() => {
+        goalCompanionPokeAnimTimer = null;
+        avatarBtn.classList?.remove?.('is-poked');
+      }, 600);
+    }
+
+    goalCompanionPokeResetTimer = setTimeout(() => {
+      goalCompanionPokeResetTimer = null;
+      if (typeof goalCompanionPokeActive !== 'undefined') {
+        goalCompanionPokeActive = false;
+      }
+      if (typeof goalCompanionPokeMood !== 'undefined') {
+        goalCompanionPokeMood = '';
+      }
+      renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    }, 4000);
+    return true;
+  }
+
+  function cycleGoalCompanionSkin() {
+    const nextSkin = getNextGoalCompanionSkin(getGoalCompanionSkin());
+    if (typeof goalCompanionSkin !== 'undefined') {
+      goalCompanionSkin = nextSkin;
+    }
+    if (typeof writeGoalCompanionSkinPref === 'function') {
+      writeGoalCompanionSkinPref(nextSkin);
+    }
+    renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    return nextSkin;
+  }
+
+  function expandWorkingThreadsSectionForJump() {
+    if (typeof currentTab !== 'undefined' && currentTab !== 'threads' && typeof switchBoardTab === 'function') {
+      switchBoardTab('threads');
+    }
+    const wasCollapsed =
+      typeof threadsSectionCollapsed !== 'undefined' && Boolean(threadsSectionCollapsed);
+    if (wasCollapsed) {
+      if (typeof threadsSectionCollapsed !== 'undefined') {
+        threadsSectionCollapsed = false;
+      }
+      if (typeof writeThreadsSectionCollapsedPref === 'function') {
+        writeThreadsSectionCollapsedPref(false);
+      }
+      const sec = document.getElementById('o2-threads-section');
+      sec?.classList?.remove?.('collapsed');
+      const toggleBtn = document.getElementById('btn-threads-toggle');
+      toggleBtn?.setAttribute?.('aria-expanded', 'true');
+      const listEl = document.getElementById('o2-threads-list');
+      if (listEl) listEl.hidden = false;
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+      if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
+      if (typeof syncThreadsBulkFoldButton === 'function') {
+        syncThreadsBulkFoldButton(
+          document.getElementById('threads-cards'),
+          typeof lastSnap !== 'undefined' ? lastSnap : null,
+        );
+      }
+    }
+  }
+
+  function scrollElementSmoothly(el, block = 'start') {
+    if (!el || typeof el.scrollIntoView !== 'function') return;
+    try {
+      el.scrollIntoView({ behavior: 'smooth', block });
+    } catch {
+      el.scrollIntoView();
+    }
+  }
+
+  function handleGoalCompanionAction(action, actionEl) {
+    if (!action) return false;
+    if (action === 'poke') {
+      return triggerGoalCompanionPoke();
+    }
+    if (action === 'cycle-skin') {
+      cycleGoalCompanionSkin();
+      return true;
+    }
+    if (action === 'jump-decisions') {
+      if (typeof currentTab !== 'undefined' && currentTab !== 'threads' && typeof switchBoardTab === 'function') {
+        switchBoardTab('threads');
+      }
+      const panel =
+        document.getElementById('decisions-panel') ||
+        document.getElementById('decisions-section');
+      if (!panel) return false;
+      if (typeof decisionsPanelCollapsed !== 'undefined' && decisionsPanelCollapsed) {
+        decisionsPanelCollapsed = false;
+        if (typeof lastDecisionsRenderKey !== 'undefined') lastDecisionsRenderKey = '';
+      }
+      panel.hidden = false;
+      panel.classList?.remove?.('collapsed');
+      const toggleBtn = panel.querySelector?.('button[data-action="toggle-decisions"]');
+      toggleBtn?.setAttribute?.('aria-expanded', 'true');
+      if (
+        typeof cachedDecisions !== 'undefined' &&
+        Array.isArray(cachedDecisions) &&
+        cachedDecisions.length > 0 &&
+        typeof renderDecisionsPanel === 'function'
+      ) {
+        renderDecisionsPanel(cachedDecisions);
+      }
+      scrollElementSmoothly(panel, 'start');
+      return true;
+    }
+    if (action === 'jump-threads') {
+      expandWorkingThreadsSectionForJump();
+      const target =
+        document.getElementById('o2-threads-section') ||
+        document.getElementById('threads-cards');
+      scrollElementSmoothly(target, 'start');
+      return Boolean(target);
+    }
+    if (action === 'jump-mergeable') {
+      expandWorkingThreadsSectionForJump();
+      const targetTid = String(actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || '').trim();
+      const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+      const targetTh =
+        targetTid && Array.isArray(snap?.threads)
+          ? snap.threads.find((x) => x && x.threadId === targetTid)
+          : null;
+      let needReRender = false;
+      if (targetTh?.taskId && typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(targetTh.taskId)) {
+        collapsedTaskIds.delete(targetTh.taskId);
+        needReRender = true;
+      } else if (targetTh && !targetTh.taskId && typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed) {
+        ungroupedTasksCollapsed = false;
+        needReRender = true;
+      }
+      if (targetTid && typeof threadOpenState !== 'undefined') {
+        const wasOpen =
+          typeof isThreadCardOpen === 'function' && targetTh
+            ? isThreadCardOpen(targetTh)
+            : Boolean(threadOpenState.get(targetTid));
+        if (!wasOpen) {
+          threadOpenState.set(targetTid, true);
+          needReRender = true;
+        }
+      }
+      if (needReRender && snap && typeof renderBoard === 'function') {
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        renderBoard(snap);
+      }
+      let targetCard = null;
+      if (targetTid && typeof document.querySelectorAll === 'function') {
+        for (const node of document.querySelectorAll('.o2-th[data-th-card]')) {
+          if (
+            (node.dataset?.thCard || node.getAttribute?.('data-th-card')) === targetTid
+          ) {
+            targetCard = node;
+            break;
+          }
+        }
+      }
+      if (targetCard) {
+        if (typeof threadOpenState !== 'undefined') {
+          threadOpenState.set(targetTid, true);
+        }
+        targetCard.classList?.add?.('open');
+        const foldBtn = targetCard.querySelector?.('.o2-fold-btn');
+        foldBtn?.setAttribute?.('aria-expanded', 'true');
+        scrollElementSmoothly(targetCard, 'center');
+        targetCard.classList?.remove?.('dec-highlight');
+        void targetCard.offsetWidth;
+        targetCard.classList?.add?.('dec-highlight');
+        setTimeout(() => {
+          targetCard.classList?.remove?.('dec-highlight');
+        }, 1900);
+        return true;
+      }
+      const fallbackSec = document.getElementById('o2-threads-section');
+      if (fallbackSec) {
+        scrollElementSmoothly(fallbackSec, 'start');
+        return true;
+      }
+      if (targetTid && typeof openThreadDrawer === 'function') {
+        openThreadDrawer(targetTid);
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  function bindGoalCompanionEvents(container = null) {
+    if (typeof document === 'undefined') return false;
+    const target =
+      container && container.id === 'goal-companion'
+        ? container
+        : document.getElementById('goal-companion');
+    if (!target || target._ptGoalCompanionBound) return false;
+    target._ptGoalCompanionBound = true;
+    target.addEventListener('click', (e) => {
+      e.stopPropagation?.();
+      let actionEl = e.target?.closest?.('[data-companion-action]') || null;
+      if (!actionEl && e.target) {
+        let cur = e.target;
+        while (cur && cur !== target) {
+          if (cur.dataset?.companionAction || cur.getAttribute?.('data-companion-action')) {
+            actionEl = cur;
+            break;
+          }
+          cur = cur.parentElement || cur.parentNode;
+        }
+      }
+      if (!actionEl) return;
+      const action = String(
+        actionEl.dataset?.companionAction ||
+          actionEl.getAttribute?.('data-companion-action') ||
+          '',
+      ).trim();
+      handleGoalCompanionAction(action, actionEl);
+    });
+    return true;
+  }
+
   function hasPendingCleanupWorktree(th) {
     return Boolean(
       th &&
@@ -23328,6 +24780,17 @@
         decisions.map((d) => String(d?.threadId || '').trim()).filter(Boolean),
       );
       renderDecisionsPanel(decisions);
+      if (typeof renderGoalCompanion === 'function') {
+        renderGoalCompanion(snap, {
+          hasCoord,
+          active,
+          waiting,
+          working,
+          idle,
+          decisions,
+          archivedCount,
+        });
+      }
 
       // 1. Threads Pane (independent signature; skip rebuilding while viewing Archived/Library)
       const activeBoardTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
@@ -34122,6 +35585,7 @@
           typeof supportsThreadWorktreeMergeRequest === 'function' &&
           supportsThreadWorktreeMergeRequest(),
         currentBranch: String(data.currentBranch || ''),
+        degraded: Boolean(data.degraded),
         migrationTransitionCapable:
           typeof supportsMigrationTransitionNotice === 'function' &&
           supportsMigrationTransitionNotice(),
@@ -34466,7 +35930,8 @@
       e.target.closest('#btn-sort') ||
       e.target.closest('#btn-card-coord') ||
       e.target.closest('#btn-rebind-coord') ||
-      e.target.closest('#btn-watchdog-patrol')
+      e.target.closest('#btn-watchdog-patrol') ||
+      e.target.closest('#goal-companion')
     ) {
       return;
     }
@@ -34482,6 +35947,9 @@
     if (lastSnap) renderBoard(lastSnap);
   });
 
+  if (typeof bindGoalCompanionEvents === 'function') {
+    bindGoalCompanionEvents(document);
+  }
   bindArchivedFilterEvents(document);
   bindArchivedSubtabsEvents(document);
   if (typeof bindCoordinatorTasksEvents === 'function') {
