@@ -478,11 +478,13 @@ export function buildManualRemoveCommand(dirPath, platform = process.platform) {
 }
 
 /**
- * Deduplicate symlink/junction aliases pointing to the same physical directory via realpathSync,
- * then classify clean / legacy_dir_inplace / dual_install.
+ * Inspect <geminiDir>/config/plugins with the exact same contract as lib/install-guard.mjs:
+ * every directory or symlinked directory entry under pluginsDir matching APT or project-threads
+ * is counted (because the Antigravity host loads each matching plugins/* entry separately).
  */
 export function inspectInstallGuard({
   paths,
+  pluginRoot = '',
   platform = paths?.platform || process.platform,
   fsOps = DEFAULT_FS_OPS,
 } = {}) {
@@ -490,7 +492,10 @@ export function inspectInstallGuard({
   const pluginsDir = paths.pluginsDir;
   const configPath = paths.configPath;
   const globalPluginsMap = readGlobalPluginsMap(configPath, fsOps);
-  const rawInstalls = [];
+  const currentTarget = String(pluginRoot || paths.targetDir || '').trim();
+  const currentLexNorm = normalizeComparablePath(currentTarget, { platform, useRealpath: false, fsOps });
+  const currentRealNorm = normalizeComparablePath(currentTarget, { platform, useRealpath: true, fsOps });
+  const installs = [];
 
   if (fsOps.existsSync(pluginsDir)) {
     let entries = [];
@@ -534,13 +539,22 @@ export function inspectInstallGuard({
         realPath = resolveForPlatform(platform, entryPath);
       }
 
-      const { enabled, configKey } = resolvePluginEnabled(globalPluginsMap, manifestName, entry.name);
       const resolvedEntry = resolveForPlatform(platform, entryPath);
-      rawInstalls.push({
+      const entryLexNorm = normalizeComparablePath(resolvedEntry, { platform, useRealpath: false, fsOps });
+      const entryRealNorm = normalizeComparablePath(resolvedEntry, { platform, useRealpath: true, fsOps });
+      const isCurrent = Boolean(
+        currentLexNorm &&
+          (entryLexNorm === currentLexNorm ||
+            entryRealNorm === currentRealNorm ||
+            entryRealNorm === currentLexNorm ||
+            entryLexNorm === currentRealNorm),
+      );
+
+      const { enabled, configKey } = resolvePluginEnabled(globalPluginsMap, manifestName, entry.name);
+      installs.push({
         dirName: entry.name,
         dirPath: resolvedEntry,
         realPath: resolveForPlatform(platform, realPath),
-        realNorm: normalizeComparablePath(realPath, { platform }),
         manifestPath,
         manifestCorrupt: corrupt,
         manifestName,
@@ -549,51 +563,15 @@ export function inspectInstallGuard({
         repoSlug,
         enabled,
         configKey,
-        isTargetMatch: isSameComparablePath(resolvedEntry, paths.targetDir, { platform }),
+        isCurrent,
+        isTargetMatch: isCurrent,
         removeCommand: buildManualRemoveCommand(resolvedEntry, platform),
       });
     }
   }
 
-  // Deduplicate entries resolving to the same physical directory (symlink / NTFS junction safety)
-  const byRealPath = new Map();
-  for (const item of rawInstalls) {
-    const existing = byRealPath.get(item.realNorm);
-    if (!existing) {
-      byRealPath.set(item.realNorm, {
-        ...item,
-        aliases: [],
-      });
-      continue;
-    }
-    const existingScore =
-      (existing.dirName.toLowerCase() === 'apt' ? 4 : 0) +
-      (existing.isTargetMatch ? 2 : 0) +
-      (existing.manifestName === 'apt' ? 1 : 0);
-    const candidateScore =
-      (item.dirName.toLowerCase() === 'apt' ? 4 : 0) +
-      (item.isTargetMatch ? 2 : 0) +
-      (item.manifestName === 'apt' ? 1 : 0);
-
-    if (candidateScore > existingScore) {
-      const mergedAliases = [...(existing.aliases || []), existing.dirPath, ...(item.aliases || [])];
-      byRealPath.set(item.realNorm, {
-        ...item,
-        aliases: Array.from(new Set(mergedAliases)),
-      });
-    } else {
-      existing.aliases = Array.from(
-        new Set([...(existing.aliases || []), item.dirPath, ...(item.aliases || [])]),
-      );
-    }
-  }
-
-  const installs = Array.from(byRealPath.values()).map(({ realNorm: _drop, ...rest }) => rest);
   installs.sort((a, b) => {
-    if (a.isTargetMatch !== b.isTargetMatch) return a.isTargetMatch ? -1 : 1;
-    if ((a.dirName.toLowerCase() === 'apt') !== (b.dirName.toLowerCase() === 'apt')) {
-      return a.dirName.toLowerCase() === 'apt' ? -1 : 1;
-    }
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
     if ((a.manifestName === 'apt') !== (b.manifestName === 'apt')) {
       return a.manifestName === 'apt' ? -1 : 1;
     }
@@ -601,7 +579,7 @@ export function inspectInstallGuard({
   });
 
   if (installs.length >= 2) {
-    const primary = installs.find((item) => item.dirName.toLowerCase() === 'apt') || installs[0];
+    const primary = installs.find((item) => item.isCurrent) || installs[0];
     const conflicts = installs.filter((item) => item !== primary);
     const hasActiveOrUnknown = conflicts.some((item) => item.enabled !== false);
     return {
@@ -614,14 +592,23 @@ export function inspectInstallGuard({
       primary,
       conflicts,
       legacyDirInplace: false,
+      legacyOldInstall: false,
     };
   }
 
   if (installs.length === 1) {
     const single = installs[0];
+    const pluginsDirRealNorm = normalizeComparablePath(pluginsDir, { platform, useRealpath: true, fsOps });
+    const pluginsDirLexNorm = normalizeComparablePath(pluginsDir, { platform, useRealpath: false, fsOps });
+    const sep = platform === 'win32' ? '\\' : '/';
+    const rootInsidePlugins =
+      Boolean(pluginsDirRealNorm && currentRealNorm && currentRealNorm.startsWith(`${pluginsDirRealNorm}${sep}`)) ||
+      Boolean(pluginsDirLexNorm && currentLexNorm && currentLexNorm.startsWith(`${pluginsDirLexNorm}${sep}`));
+
     const isLegacyInplace =
       single.dirName.toLowerCase() === 'project-threads' &&
-      single.manifestName === 'apt';
+      single.manifestName === 'apt' &&
+      (single.isCurrent || !rootInsidePlugins || isSameComparablePath(currentTarget, paths.canonicalPluginDir, { platform }));
     const isLegacyOldName =
       single.dirName.toLowerCase() === 'project-threads' &&
       single.manifestName !== 'apt';
@@ -1012,7 +999,7 @@ export function detectRuntime({
 }
 
 /**
- * Inspect git metadata inside an existing repository directory.
+ * Inspect git metadata inside an existing repository directory (strictly read-only: no optional locks).
  */
 export function inspectLocalGitRepo(repoDir, {
   env = process.env,
@@ -1030,17 +1017,17 @@ export function inspectLocalGitRepo(repoDir, {
     remoteUrl: '',
   };
   if (!gitBinary) return empty;
-  const gitEnv = { ...env, GIT_TERMINAL_PROMPT: '0' };
-  const topRes = execRunner(gitBinary, ['rev-parse', '--show-toplevel'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
+  const gitEnv = { ...env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
+  const topRes = execRunner(gitBinary, ['--no-optional-locks', 'rev-parse', '--show-toplevel'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
   if (!topRes.ok || !isSameComparablePath(topRes.stdout.trim(), repoDir, { platform })) {
     return empty;
   }
 
-  const branchRes = execRunner(gitBinary, ['symbolic-ref', '--short', 'HEAD'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
-  const headRes = execRunner(gitBinary, ['rev-parse', 'HEAD'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
-  const shortRes = execRunner(gitBinary, ['rev-parse', '--short', 'HEAD'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
-  const statusRes = execRunner(gitBinary, ['status', '--porcelain'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
-  const remoteRes = execRunner(gitBinary, ['remote', 'get-url', 'origin'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
+  const branchRes = execRunner(gitBinary, ['--no-optional-locks', 'symbolic-ref', '--short', 'HEAD'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
+  const headRes = execRunner(gitBinary, ['--no-optional-locks', 'rev-parse', 'HEAD'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
+  const shortRes = execRunner(gitBinary, ['--no-optional-locks', 'rev-parse', '--short', 'HEAD'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
+  const statusRes = execRunner(gitBinary, ['--no-optional-locks', 'status', '--porcelain'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
+  const remoteRes = execRunner(gitBinary, ['--no-optional-locks', 'remote', 'get-url', 'origin'], { cwd: repoDir, env: gitEnv, timeout: 4000 });
 
   const dirtyLines = statusRes.ok
     ? statusRes.stdout.split(/\r?\n/).filter((line) => line.trim().length > 0)
@@ -1528,7 +1515,47 @@ function executeInstall(opts, ctx) {
   });
 
   // 1. Check blocking conflicts (never delete or overwrite anything)
-  const targetInsidePluginsDir = isPathEqualOrUnder(paths.pluginsDir, paths.targetDir, ctx.platform);
+  let resolvedTargetForContainment = paths.targetDir;
+  try {
+    const pathApiContainment = getPathApi(ctx.platform);
+    const targetParent = pathApiContainment.dirname(paths.targetDir);
+    if (fsOps.existsSync(targetParent)) {
+      resolvedTargetForContainment = pathApiContainment.join(
+        fsOps.realpathSync(targetParent),
+        pathApiContainment.basename(paths.targetDir),
+      );
+    }
+  } catch {
+    // Keep lexical containment fallback when parent cannot be realpathed
+  }
+  const targetInsidePluginsDir =
+    isPathEqualOrUnder(paths.pluginsDir, paths.targetDir, ctx.platform) ||
+    isPathEqualOrUnder(paths.pluginsDir, resolvedTargetForContainment, ctx.platform);
+  if (targetInsidePluginsDir && isSameComparablePath(paths.targetDir, paths.pluginsDir, { platform: ctx.platform })) {
+    const errMsg =
+      lang === 'zh'
+        ? `目标路径不能直接设为插件容器根目录：${paths.pluginsDir}`
+        : `Target path cannot be the plugins container root itself: ${paths.pluginsDir}`;
+    return {
+      exitCode: 1,
+      payload: {
+        ok: false,
+        command: 'install',
+        dryRun: opts.dryRun,
+        channel: opts.channel,
+        branch,
+        errorCode: 'TARGET_CONFLICT',
+        error: errMsg,
+        paths,
+        guard,
+        target: targetInspection,
+        git,
+        runtime,
+      },
+      lines: [errMsg],
+    };
+  }
+
   if (guard.status === 'dual_install' && (!paths.customTargetDir || targetInsidePluginsDir)) {
     const errMsg =
       lang === 'zh'
@@ -1581,35 +1608,6 @@ function executeInstall(opts, ctx) {
   }
 
   if (
-    !paths.customTargetDir &&
-    (guard.status === 'legacy_dir_inplace' || guard.legacyOldInstall)
-  ) {
-    const legacyEntry = guard.primary || guard.installs[0];
-    const errMsg =
-      lang === 'zh'
-        ? `检测到旧版目录 ${legacyEntry?.dirPath}，为防止产生双装冲突，已中止向 ${paths.targetDir} 全新安装。请先在旧目录内更新或按以下安全命令手动移除后再重装：\n  ${legacyEntry?.removeCommand || ''}`
-        : `Legacy plugin directory exists at ${legacyEntry?.dirPath}. Aborting fresh install into ${paths.targetDir} to avoid creating a dual install. Update in place or remove the legacy directory manually first:\n  ${legacyEntry?.removeCommand || ''}`;
-    return {
-      exitCode: 1,
-      payload: {
-        ok: false,
-        command: 'install',
-        dryRun: opts.dryRun,
-        channel: opts.channel,
-        branch,
-        errorCode: 'LEGACY_INSTALL_EXISTS',
-        error: errMsg,
-        paths,
-        guard,
-        target: targetInspection,
-        git,
-        runtime,
-      },
-      lines: [errMsg],
-    };
-  }
-
-  if (
     targetInspection.state === 'non_apt_non_empty' ||
     targetInspection.state === 'not_a_directory' ||
     targetInspection.state === 'apt_broken'
@@ -1627,6 +1625,45 @@ function executeInstall(opts, ctx) {
         channel: opts.channel,
         branch,
         errorCode: 'TARGET_CONFLICT',
+        error: errMsg,
+        paths,
+        guard,
+        target: targetInspection,
+        git,
+        runtime,
+      },
+      lines: [errMsg],
+    };
+  }
+
+  // Never allow creating a second APT/legacy instance inside pluginsDir when one already exists
+  const otherInstalls = guard.installs.filter(
+    (item) => !isSameComparablePath(item.dirPath, paths.targetDir, { platform: ctx.platform }),
+  );
+  if (targetInsidePluginsDir && otherInstalls.length > 0) {
+    const existingEntry =
+      otherInstalls.find((item) => item.dirName.toLowerCase() === 'apt') || otherInstalls[0];
+    const isLegacyExisting =
+      existingEntry.dirName.toLowerCase() === 'project-threads' ||
+      guard.status === 'legacy_dir_inplace' ||
+      guard.legacyOldInstall;
+    const errorCode = isLegacyExisting ? 'LEGACY_INSTALL_EXISTS' : 'ALREADY_INSTALLED';
+    const errMsg = isLegacyExisting
+      ? lang === 'zh'
+        ? `检测到旧版目录 ${existingEntry.dirPath}，为防止在 ${paths.pluginsDir} 内产生双装冲突，已中止向 ${paths.targetDir} 安装。请先在旧目录内更新或按以下安全命令手动移除后再重装：\n  ${existingEntry.removeCommand || ''}`
+        : `Legacy plugin directory exists at ${existingEntry.dirPath}. Aborting install into ${paths.targetDir} to avoid creating a dual install inside ${paths.pluginsDir}. Update in place or remove the legacy directory manually first:\n  ${existingEntry.removeCommand || ''}`
+      : lang === 'zh'
+        ? `插件目录 ${paths.pluginsDir} 内已存在 APT 实例（${existingEntry.dirPath}），为防止产生双装冲突，已中止向 ${paths.targetDir} 安装。请使用 APT 内置更新器或先手动移除现有副本：\n  ${existingEntry.removeCommand || ''}`
+        : `An existing APT installation is already present under ${paths.pluginsDir} (${existingEntry.dirPath}). Aborting install into ${paths.targetDir} to prevent dual-install conflicts. Use the built-in updater or manually remove the existing copy first:\n  ${existingEntry.removeCommand || ''}`;
+    return {
+      exitCode: 1,
+      payload: {
+        ok: false,
+        command: 'install',
+        dryRun: opts.dryRun,
+        channel: opts.channel,
+        branch,
+        errorCode,
         error: errMsg,
         paths,
         guard,
@@ -1737,7 +1774,35 @@ function executeInstall(opts, ctx) {
 
   const pathApi = getPathApi(ctx.platform);
   const parentDir = pathApi.dirname(paths.targetDir);
-  fsOps.mkdirSync(parentDir, { recursive: true });
+  try {
+    fsOps.mkdirSync(parentDir, { recursive: true });
+  } catch (err) {
+    const detail = err?.message || String(err || 'mkdir failed');
+    const errMsg =
+      lang === 'zh'
+        ? `无法创建安装父目录 ${parentDir}：${detail}`
+        : `Failed to create parent directory ${parentDir}: ${detail}`;
+    return {
+      exitCode: 1,
+      payload: {
+        ok: false,
+        command: 'install',
+        dryRun: false,
+        channel: opts.channel,
+        branch,
+        errorCode: 'MKDIR_FAILED',
+        error: errMsg,
+        cause: err?.code || detail,
+        plan,
+        paths,
+        guard,
+        target: targetInspection,
+        git,
+        runtime,
+      },
+      lines: [errMsg],
+    };
+  }
 
   const cloneRes = execRunner(git.binary, cloneArgs, {
     env: { ...ctx.env, GIT_TERMINAL_PROMPT: '0' },

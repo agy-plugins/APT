@@ -32,7 +32,11 @@ jobs:
 
       - name: Verify CLI package constraints and zero dependencies
         run: |
-          node --check packages/apt-cli/bin/apt.mjs packages/apt-cli/lib/core.mjs tests/cli-npx-installer.test.mjs
+          node -v
+          npm -v
+          for f in packages/apt-cli/bin/apt.mjs packages/apt-cli/lib/core.mjs tests/cli-npx-installer.test.mjs; do
+            node --check "$f"
+          done
           node -e "
             const fs = require('node:fs');
             const pkg = JSON.parse(fs.readFileSync('packages/apt-cli/package.json', 'utf8'));

@@ -4,7 +4,9 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -15,6 +17,8 @@ import {
   makeTestTempDir,
   removeTestTempDir,
 } from './helpers/test-tmp.mjs';
+
+import { inspectPluginInstallGuard } from '../lib/install-guard.mjs';
 
 import {
   CANONICAL_APT_REPO_SLUG,
@@ -210,7 +214,7 @@ test('1. Cross-platform path resolution across Windows, macOS, Linux, env overri
   assert.equal(dirOverride.canonicalPluginDir, join(box.pluginsDir, 'apt'));
 });
 
-test('2. Dual-install state machine (clean, legacy_dir_inplace, dual_install, non-APT conflict, symlink/junction deduplication) never deletes or overwrites', (t) => {
+test('2. Dual-install state machine (clean, legacy_dir_inplace, dual_install, non-APT conflict, symlink/junction dual_install alignment) never deletes or overwrites', (t) => {
   // 2a. Clean uninitialized directory
   const cleanBox = makeCliSandbox(t, 'apt-cli-guard-clean-');
   const cleanPaths = resolveAptPaths({ env: cleanBox.env, homeDir: cleanBox.homeDir });
@@ -281,7 +285,7 @@ test('2. Dual-install state machine (clean, legacy_dir_inplace, dual_install, no
   assert.equal(readFileSync(join(dualAptDir, 'keep-apt.txt'), 'utf8'), 'apt-sentinel');
   assert.equal(readFileSync(join(dualLegacyDir, 'keep-legacy.txt'), 'utf8'), 'legacy-sentinel');
 
-  // 2d. Symlink / Junction deduplication via realpathSync (must NOT report dual_install)
+  // 2d. Symlink / Junction pair in pluginsDir must match host & lib/install-guard.mjs dual_install contract
   const symBox = makeCliSandbox(t, 'apt-cli-guard-sym-');
   const symAptDir = join(symBox.pluginsDir, 'apt');
   const symLegacyDir = join(symBox.pluginsDir, 'project-threads');
@@ -289,11 +293,19 @@ test('2. Dual-install state machine (clean, legacy_dir_inplace, dual_install, no
   symlinkSync(symAptDir, symLegacyDir, process.platform === 'win32' ? 'junction' : 'dir');
   const symPaths = resolveAptPaths({ env: symBox.env, homeDir: symBox.homeDir });
   const symGuard = inspectInstallGuard({ paths: symPaths });
-  assert.equal(symGuard.status, 'clean');
-  assert.equal(symGuard.hasConflict, false);
-  assert.equal(symGuard.installs.length, 1);
-  assert.equal(symGuard.installs[0].dirName, 'apt');
-  assert.equal(symGuard.installs[0].aliases.length, 1);
+  assert.equal(symGuard.status, 'dual_install');
+  assert.equal(symGuard.hasConflict, true);
+  assert.equal(symGuard.installs.length, 2);
+
+  const symInstallRes = runCli(['install', '--dry-run', '--json'], {
+    env: symBox.env,
+    homeDir: symBox.homeDir,
+    gitInfo: { available: true, inPath: true, binary: 'git', version: '2.47.0', detectedFallbackPath: '', hintDirs: [] },
+  });
+  assert.equal(symInstallRes.exitCode, 1);
+  assert.equal(symInstallRes.payload.errorCode, 'DUAL_INSTALL_CONFLICT');
+  assert.equal(existsSync(symAptDir), true);
+  assert.equal(existsSync(symLegacyDir), true);
 
   // 2e. Existing apt installation + non-APT non-empty target conflict (never overwrite)
   const nonAptBox = makeCliSandbox(t, 'apt-cli-guard-nonapt-');
@@ -659,10 +671,13 @@ test('6. Argument validation, injection safety, host-dir guard, zero cross-bound
   assert.equal(binSrc.startsWith('#!/usr/bin/env node\n'), true, 'bin/apt.mjs must start with node shebang');
   assert.equal(coreSrc.includes('shell: false'), true);
 
-  // OIDC Trusted Publishing workflow assertions
+  // OIDC Trusted Publishing workflow assertions (P2-2 per-file node --check & version audit)
   assert.match(workflowSrc, /id-token:\s*write/);
   assert.match(workflowSrc, /contents:\s*read/);
   assert.match(workflowSrc, /node-version:\s*['"]?24['"]?/);
+  assert.match(workflowSrc, /node -v/);
+  assert.match(workflowSrc, /npm -v/);
+  assert.match(workflowSrc, /for f in .*node --check "\$f"/s);
   assert.match(workflowSrc, /npm publish --provenance --access public/);
   assert.match(workflowSrc, /cli-v\*/);
   assert.equal(workflowSrc.includes('NPM_' + 'TOKEN'), false, 'OIDC workflow must never use long-lived npm token secret');
@@ -688,4 +703,256 @@ test('6. Argument validation, injection safety, host-dir guard, zero cross-bound
   ]) {
     assert.equal(src.includes('\u00B7'), false, `${label} must never contain U+00B7 middle dot`);
   }
+});
+
+test('7. P1-1: read-only git inspection (install --dry-run, doctor, status) never modifies .git/index and enforces --no-optional-locks & GIT_OPTIONAL_LOCKS=0', (t) => {
+  const box = makeCliSandbox(t, 'apt-cli-readonly-git-');
+  const { bareRepo } = createLocalBareAptRepo(box.root);
+  const installRes = runCli(['install', '--channel', 'stable', '--json'], {
+    env: box.env,
+    homeDir: box.homeDir,
+    repoUrl: bareRepo,
+  });
+  assert.equal(installRes.exitCode, 0);
+
+  const repoDir = join(box.pluginsDir, 'apt');
+  const indexPath = join(repoDir, '.git', 'index');
+  const trackedFile = join(repoDir, 'README.md');
+  assert.equal(existsSync(indexPath), true);
+
+  // Shift mtime of tracked file so a normal `git status` without --no-optional-locks would refresh .git/index
+  const bumpedSec = Math.floor(Date.now() / 1000) + 120;
+  utimesSync(trackedFile, bumpedSec, bumpedSec);
+
+  const beforeIndexBytes = readFileSync(indexPath);
+  const beforeIndexStat = statSync(indexPath);
+
+  const observedGitCalls = [];
+  const spyExecRunner = (cmd, args = [], opts = {}) => {
+    const res = spawnSync(cmd, args, {
+      cwd: opts.cwd,
+      env: opts.env,
+      timeout: opts.timeout ?? 15_000,
+      encoding: 'utf8',
+      windowsHide: true,
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    observedGitCalls.push({ cmd, args: [...args], env: { ...(opts.env || {}) } });
+    const status = typeof res.status === 'number' ? res.status : 1;
+    return {
+      ok: !res.error && status === 0,
+      code: status,
+      errorCode: res.error?.code || '',
+      stdout: String(res.stdout || ''),
+      stderr: String(res.stderr || ''),
+      error: res.error ? res.error.message : '',
+    };
+  };
+
+  const dryRunOut = runCli(['install', '--dry-run', '--json'], {
+    env: box.env,
+    homeDir: box.homeDir,
+    execRunner: spyExecRunner,
+  });
+  assert.equal(dryRunOut.exitCode, 1);
+  assert.equal(dryRunOut.payload.errorCode, 'ALREADY_INSTALLED');
+
+  const doctorOut = runCli(['doctor', '--json'], {
+    env: box.env,
+    homeDir: box.homeDir,
+    execRunner: spyExecRunner,
+  });
+  assert.equal(doctorOut.exitCode, 0);
+
+  const statusOut = runCli(['status', '--json'], {
+    env: box.env,
+    homeDir: box.homeDir,
+    execRunner: spyExecRunner,
+  });
+  assert.equal(statusOut.exitCode, 0);
+
+  const afterIndexBytes = readFileSync(indexPath);
+  const afterIndexStat = statSync(indexPath);
+  assert.equal(Buffer.compare(beforeIndexBytes, afterIndexBytes), 0, '.git/index bytes must remain untouched');
+  assert.equal(afterIndexStat.mtimeMs, beforeIndexStat.mtimeMs, '.git/index mtime must remain untouched');
+
+  const repoReadCalls = observedGitCalls.filter(
+    (c) => /(?:^|[\\/])git(?:\.exe)?$/i.test(c.cmd) && !c.args.includes('--version'),
+  );
+  assert.ok(repoReadCalls.length >= 15, 'expected multiple read-only git probes across dry-run, doctor, and status');
+  for (const call of repoReadCalls) {
+    assert.equal(call.args[0], '--no-optional-locks', `git call missing --no-optional-locks: ${call.args.join(' ')}`);
+    assert.equal(call.env.GIT_OPTIONAL_LOCKS, '0', `git call missing GIT_OPTIONAL_LOCKS=0: ${call.args.join(' ')}`);
+  }
+});
+
+test('8. P1-2: custom --dir inside pluginsDir cannot bypass single-instance guard to create a second install', (t) => {
+  const gitOk = { available: true, inPath: true, binary: 'git', version: '2.47.0', detectedFallbackPath: '', hintDirs: [] };
+
+  // 8a. Existing legacy_dir_inplace (project-threads) + --dir <pluginsDir>/apt-copy (both --dry-run and real install)
+  const legacyBox = makeCliSandbox(t, 'apt-cli-p12-legacy-');
+  writePluginManifest(join(legacyBox.pluginsDir, 'project-threads'), { name: 'apt', version: '2.4.1' });
+  const copyInLegacy = join(legacyBox.pluginsDir, 'apt-copy');
+  for (const args of [
+    ['install', '--dry-run', '--dir', copyInLegacy, '--json'],
+    ['install', '--dir', copyInLegacy, '--json'],
+  ]) {
+    const res = runCli(args, { env: legacyBox.env, homeDir: legacyBox.homeDir, gitInfo: gitOk });
+    assert.equal(res.exitCode, 1);
+    assert.equal(res.payload.errorCode, 'LEGACY_INSTALL_EXISTS');
+    assert.equal(existsSync(copyInLegacy), false);
+  }
+
+  // 8b. Existing canonical apt + --dir <pluginsDir>/apt-copy (both --dry-run and real install)
+  const aptBox = makeCliSandbox(t, 'apt-cli-p12-apt-');
+  writePluginManifest(join(aptBox.pluginsDir, 'apt'), { name: 'apt', version: '2.4.1' });
+  const copyInApt = join(aptBox.pluginsDir, 'apt-copy');
+  for (const args of [
+    ['install', '--dry-run', '--dir', copyInApt, '--json'],
+    ['install', '--dir', copyInApt, '--json'],
+  ]) {
+    const res = runCli(args, { env: aptBox.env, homeDir: aptBox.homeDir, gitInfo: gitOk });
+    assert.equal(res.exitCode, 1);
+    assert.equal(res.payload.errorCode, 'ALREADY_INSTALLED');
+    assert.equal(existsSync(copyInApt), false);
+  }
+
+  // 8c. Existing non-standard directory name inside pluginsDir carrying APT manifest + --dir <pluginsDir>/apt-copy
+  const customNamedBox = makeCliSandbox(t, 'apt-cli-p12-customname-');
+  writePluginManifest(join(customNamedBox.pluginsDir, 'my-apt-clone'), { name: 'apt', version: '2.4.1' });
+  const copyInCustom = join(customNamedBox.pluginsDir, 'apt-copy');
+  for (const args of [
+    ['install', '--dry-run', '--dir', copyInCustom, '--json'],
+    ['install', '--dir', copyInCustom, '--json'],
+  ]) {
+    const res = runCli(args, { env: customNamedBox.env, homeDir: customNamedBox.homeDir, gitInfo: gitOk });
+    assert.equal(res.exitCode, 1);
+    assert.equal(res.payload.errorCode, 'ALREADY_INSTALLED');
+    assert.equal(existsSync(copyInCustom), false);
+  }
+
+  // 8d. --dir strictly OUTSIDE pluginsDir remains allowed for isolated testing
+  const outsideTarget = join(aptBox.root, 'outside-sandbox-clone');
+  const outsideDry = runCli(['install', '--dry-run', '--dir', outsideTarget, '--json'], {
+    env: aptBox.env,
+    homeDir: aptBox.homeDir,
+    gitInfo: gitOk,
+  });
+  assert.equal(outsideDry.exitCode, 0);
+  assert.equal(outsideDry.payload.ok, true);
+});
+
+test('9. P1-3: cross-contract parity between CLI inspectInstallGuard and lib/install-guard.mjs inspectPluginInstallGuard', (t) => {
+  const assertParity = (label, box, pluginRootOverride = '') => {
+    const paths = resolveAptPaths({
+      env: box.env,
+      homeDir: box.homeDir,
+      dir: pluginRootOverride,
+    });
+    const cliGuard = inspectInstallGuard({
+      paths,
+      pluginRoot: pluginRootOverride || paths.targetDir,
+    });
+    const hostGuard = inspectPluginInstallGuard({
+      env: box.env,
+      geminiDir: box.geminiDir,
+      pluginRoot: pluginRootOverride || paths.targetDir,
+    });
+    assert.equal(cliGuard.status, hostGuard.status, `${label}: status mismatch`);
+    assert.equal(cliGuard.hasConflict, hostGuard.hasConflict, `${label}: hasConflict mismatch`);
+    assert.equal(cliGuard.severity, hostGuard.severity, `${label}: severity mismatch`);
+    assert.equal(cliGuard.installs.length, hostGuard.installs.length, `${label}: installs count mismatch`);
+    assert.deepEqual(
+      cliGuard.installs.map((i) => i.dirName.toLowerCase()),
+      hostGuard.installs.map((i) => i.dirName.toLowerCase()),
+      `${label}: ordered dirNames mismatch`,
+    );
+    assert.equal(cliGuard.conflicts.length, hostGuard.conflicts.length, `${label}: conflicts count mismatch`);
+  };
+
+  // 9a. Empty clean state
+  const emptyBox = makeCliSandbox(t, 'apt-cli-parity-empty-');
+  assertParity('empty', emptyBox);
+
+  // 9b. Single canonical apt install
+  const singleAptBox = makeCliSandbox(t, 'apt-cli-parity-apt-');
+  writePluginManifest(join(singleAptBox.pluginsDir, 'apt'), { name: 'apt', version: '2.4.1' });
+  assertParity('single-apt', singleAptBox);
+
+  // 9c. legacy_dir_inplace (project-threads dir with manifest name === "apt")
+  const legacyBox = makeCliSandbox(t, 'apt-cli-parity-legacy-');
+  const legacyDir = join(legacyBox.pluginsDir, 'project-threads');
+  writePluginManifest(legacyDir, { name: 'apt', version: '2.4.1' });
+  assertParity('legacy_dir_inplace-via-pluginRoot', legacyBox, legacyDir);
+  assertParity('legacy_dir_inplace-outside-pluginRoot', legacyBox, REPO_ROOT);
+
+  // 9d. dual_install with two separate physical directories (critical & warning)
+  const dualBox = makeCliSandbox(t, 'apt-cli-parity-dual-');
+  const dApt = join(dualBox.pluginsDir, 'apt');
+  const dLegacy = join(dualBox.pluginsDir, 'project-threads');
+  writePluginManifest(dApt, { name: 'apt', version: '2.4.1' });
+  writePluginManifest(dLegacy, { name: 'project-threads', version: '1.1.0' });
+  mkdirSync(join(dualBox.geminiDir, 'config'), { recursive: true });
+  writeFileSync(
+    join(dualBox.geminiDir, 'config', 'config.json'),
+    JSON.stringify({ plugins: { apt: { enabled: true }, 'project-threads': { enabled: true } } }),
+    'utf8',
+  );
+  assertParity('dual-critical', dualBox, dApt);
+
+  writeFileSync(
+    join(dualBox.geminiDir, 'config', 'config.json'),
+    JSON.stringify({ plugins: { apt: { enabled: true }, 'project-threads': { enabled: false } } }),
+    'utf8',
+  );
+  assertParity('dual-warning', dualBox, dApt);
+
+  // 9e. apt + symlink/junction project-threads pointing to apt -> BOTH must report dual_install
+  const symBox = makeCliSandbox(t, 'apt-cli-parity-sym-');
+  const symApt = join(symBox.pluginsDir, 'apt');
+  const symLegacy = join(symBox.pluginsDir, 'project-threads');
+  writePluginManifest(symApt, { name: 'apt', version: '2.4.1' });
+  symlinkSync(symApt, symLegacy, process.platform === 'win32' ? 'junction' : 'dir');
+  assertParity('symlink-junction-dual_install', symBox, symApt);
+
+  // 9f. Case-insensitive path comparison parity (especially Windows drive/folder casing)
+  const caseBox = makeCliSandbox(t, 'apt-cli-parity-case-');
+  const mixedApt = join(caseBox.pluginsDir, 'Apt');
+  writePluginManifest(mixedApt, { name: 'apt', version: '2.4.1' });
+  assertParity('case-mixed-pluginRoot', caseBox, join(caseBox.pluginsDir, process.platform === 'win32' ? 'APT' : 'Apt'));
+
+  if (process.platform !== 'win32') {
+    const winSimulated = inspectInstallGuard({
+      platform: 'win32',
+      paths: resolveAptPaths({ platform: 'win32', homeDir: 'C:\\Users\\Alice', env: {} }),
+      pluginRoot: 'C:\\Users\\Alice\\.gemini\\config\\plugins\\APT',
+      fsOps: {
+        existsSync: (p) => p.toLowerCase().endsWith('\\plugins') || p.toLowerCase().endsWith('\\apt\\plugin.json'),
+        readdirSync: (p) =>
+          p.toLowerCase().endsWith('\\plugins') ? [{ name: 'Apt', isDirectory: () => true }] : [],
+        lstatSync: () => ({ isSymbolicLink: () => false }),
+        realpathSync: (p) => p,
+        readFileSync: () => JSON.stringify({ name: 'apt', version: '2.4.1' }),
+      },
+    });
+    assert.equal(winSimulated.status, 'clean');
+    assert.equal(winSimulated.installs[0].isCurrent, true);
+  }
+});
+
+test('10. P2-1: mkdirSync failure (parent path is a regular file or EACCES) returns structured JSON error with exitCode 1', (t) => {
+  const box = makeCliSandbox(t, 'apt-cli-mkdir-err-');
+  const fileParent = join(box.root, 'file-blocking-parent');
+  writeFileSync(fileParent, 'not-a-directory', 'utf8');
+  const targetUnderFile = join(fileParent, 'apt');
+
+  // Real CLI subprocess ensures no uncaught exception / stack trace leaks to stderr under --json
+  const subRes = runCliSubprocess(['install', '--dir', targetUnderFile, '--json'], box.env);
+  assert.equal(subRes.exitCode, 1);
+  assert.equal(subRes.stderr, '', 'must emit structured JSON cleanly without uncaught stack trace');
+  const parsed = JSON.parse(subRes.stdout);
+  assert.equal(parsed.ok, false);
+  assert.equal(parsed.errorCode, 'MKDIR_FAILED');
+  assert.ok(parsed.error.length > 0);
 });
