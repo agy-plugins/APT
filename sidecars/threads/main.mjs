@@ -827,6 +827,7 @@ async function handleCommands(data = {}) {
 registerDualApi('/api/commands', handleCommands);
 
 const THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES = 12 * 1024 * 1024;
+const THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 async function handleThreadSend(data = {}) {
   try {
@@ -848,7 +849,7 @@ async function handleThreadSend(data = {}) {
     }
     let parsedSegments = data.segments;
     if (typeof parsedSegments === 'string') {
-      if (Buffer.byteLength(parsedSegments, 'utf8') > 2 * 1024 * 1024) {
+      if (Buffer.byteLength(parsedSegments, 'utf8') > THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES) {
         const err = new Error('Segments payload exceeds 2 MB limit.');
         err.code = 'invalid_request';
         err.statusCode = 400;
@@ -864,6 +865,26 @@ async function handleThreadSend(data = {}) {
       }
     }
     validateMessageSegmentsInput(parsedSegments);
+    if (Array.isArray(parsedSegments) && parsedSegments.length > 0) {
+      let estimatedSegmentBytes = 0;
+      for (const seg of parsedSegments) {
+        const segText =
+          typeof seg?.text === 'string'
+            ? seg.text
+            : typeof seg?.content === 'string'
+              ? seg.content
+              : '';
+        const segLabel = typeof seg?.label === 'string' ? seg.label : '';
+        estimatedSegmentBytes +=
+          Buffer.byteLength(segText, 'utf8') + Buffer.byteLength(segLabel, 'utf8') + 64;
+        if (estimatedSegmentBytes > THREAD_SEND_MAX_SEGMENTS_PAYLOAD_BYTES) {
+          const err = new Error('Segments payload exceeds 2 MB limit.');
+          err.code = 'invalid_request';
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+    }
     let parsedAttachments = data.attachments;
     if (typeof parsedAttachments === 'string') {
       if (Buffer.byteLength(parsedAttachments, 'utf8') > THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES) {

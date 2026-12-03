@@ -1533,6 +1533,13 @@ test('7. normalizeMessageSegments, validateMessageSegmentsInput, deriveTextAndQu
     () => validateMessageSegmentsInput([{ type: 'quote', text: 'q', sourceStepIndex: -2 }]),
     (e) => e.statusCode === 400 && e.code === 'invalid_request',
   );
+  assert.throws(
+    () =>
+      validateMessageSegmentsInput(
+        Array.from({ length: 6 }, (_, i) => ({ type: 'quote', text: `q-${i}` })),
+      ),
+    (e) => e.statusCode === 400 && e.code === 'invalid_request',
+  );
 
   // deriveTextAndQuotesFromSegments deduplicates quotes[] while retaining ordered segments
   const derived = deriveTextAndQuotesFromSegments([
@@ -1757,6 +1764,8 @@ test('9. lib/transcript.mjs cursor-order segment restoration: duplicate @[Quote]
   const txParsed = parseThreadTranscript(convId);
   const uMsg = txParsed.items.find((it) => it.kind === 'user');
   assert.ok(uMsg);
+  assert.equal(uMsg.text.includes('[Attached Workspace File:'), false);
+  assert.equal(uMsg.text, '一致\n继续');
   assert.deepEqual(uMsg.segments, [
     { type: 'quote', label: 'Quote', text: 'q1' },
     { type: 'text', text: '一致' },
@@ -1764,6 +1773,36 @@ test('9. lib/transcript.mjs cursor-order segment restoration: duplicate @[Quote]
     { type: 'text', text: '继续' },
   ]);
   assert.equal(uMsg.attachments.length, 2);
+
+  // (f) userInput.items strips redundant boundary placeholder echo while preserving user literal @[Quote]
+  const echoItemsStep = {
+    userInput: {
+      items: [
+        { item: { textBlock: { content: 'echo target', label: 'Ref' } } },
+        { text: '@[Ref] Follow up with keep @[Ref] literal' },
+      ],
+    },
+  };
+  const parsedEcho = extractUserMessageWithQuotes(echoItemsStep);
+  assert.equal(parsedEcho.text, 'Follow up with keep @[Ref] literal');
+  assert.deepEqual(parsedEcho.segments, [
+    { type: 'quote', label: 'Ref', text: 'echo target' },
+    { type: 'text', text: 'Follow up with keep @[Ref] literal' },
+  ]);
+
+  const precedingLiteralStep = {
+    userInput: {
+      items: [
+        { text: '请对比 @[Quote] 的字面用法 ' },
+        { item: { textBlock: { content: 'real code', label: 'Quote' } } },
+      ],
+    },
+  };
+  const parsedPrecedingLiteral = extractUserMessageWithQuotes(precedingLiteralStep);
+  assert.deepEqual(parsedPrecedingLiteral.segments, [
+    { type: 'text', text: '请对比 @[Quote] 的字面用法' },
+    { type: 'quote', label: 'Quote', text: 'real code' },
+  ]);
 });
 
 test('10. pendingUserMessages interleaved segments + mixed attachments dedup & order-sensitivity across Antigravity and Codex', async (t) => {
@@ -1949,6 +1988,12 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
       { kind: 'image', name: 'ui.png', mimeType: 'image/png', dataBase64: pngB64 },
     ],
   });
+  const lsSendA = ls.requests.find((r) => r.url.endsWith('/SendUserCascadeMessage'));
+  assert.ok(lsSendA);
+  assert.equal(
+    lsSendA.body.items[0].text,
+    '[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.)\n\n',
+  );
   const pendingAgy1 = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
   const pendingUser1 = pendingAgy1.items.filter((it) => it.kind === 'user');
   assert.equal(pendingUser1.length, 1);
@@ -1985,6 +2030,8 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
   const flushedUsers1 = flushedAgy1.items.filter((it) => it.kind === 'user');
   assert.equal(flushedUsers1.length, 1, 'Interleaved segments + mixed attachments must deduplicate without double bubble');
   assert.equal(Boolean(flushedUsers1[0].pending), false);
+  assert.equal(flushedUsers1[0].text.includes('[Attached Workspace File:'), false);
+  assert.equal(flushedUsers1[0].text, '一致\n这里什么情况下是被预置覆盖');
   assert.equal(flushedAgy1.thread.pendingUserMessages.length, 0);
 
   // (b) Same text + quotes in DIFFERENT segment order must NOT falsely deduplicate
@@ -2093,6 +2140,73 @@ test('10. pendingUserMessages interleaved segments + mixed attachments dedup & o
   const flushedAgentApi = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
   assert.equal(flushedAgentApi.items.filter((it) => it.kind === 'user').length, 3);
   assert.equal(flushedAgentApi.thread.pendingUserMessages.length, 0);
+
+  // (e) Literal @[Quote] preceding real quote in user prose deduplicates without double bubble
+  forceLs503 = false;
+  const literalPrefixSegs = [
+    { type: 'text', text: '请对比 @[Quote] 的字面用法' },
+    { type: 'quote', label: 'Quote', text: 'const realLiteralCheck = 1;' },
+    { type: 'text', text: '和这里' },
+  ];
+  await sendThreadMessage({
+    threadId: 'thr-001',
+    workspacePath: repoDir,
+    segments: literalPrefixSegs,
+  });
+  writeTranscriptLogs(appDataDir, 'conv-seg-agy', [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      content: [
+        '<USER_REQUEST>[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.) @[Quote] 一致 @[Quote 2] 这里什么情况下是被预置覆盖</USER_REQUEST>',
+        '<ADDITIONAL_METADATA>',
+        '@[Quote] is a [Text Block]:',
+        'const x = 1;',
+        '@[Quote 2] is a [Text Block]:',
+        'const y = 2;',
+        '</ADDITIONAL_METADATA>',
+      ].join('\n'),
+      userInput: {
+        media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_1.png' }],
+      },
+      created_at: '2026-12-03T12:00:01.000Z',
+    },
+    {
+      step_index: 1,
+      type: 'USER_INPUT',
+      content: `<USER_REQUEST>[Attached Workspace File: src/index.js] (Please read this file inside the current workspace/worktree.)\n\n${formatSegmentsAsMarkdown(segsReordered)}</USER_REQUEST>`,
+      userInput: {
+        media: [{ mime_type: 'image/png', uri: 'C:/demo/.gemini/antigravity/brain/conv-seg-agy/.user_uploaded/media_2.png' }],
+      },
+      created_at: '2026-12-03T12:00:10.000Z',
+    },
+    {
+      step_index: 2,
+      type: 'SYSTEM_MESSAGE',
+      source: 'SYSTEM',
+      content: `[Message] timestamp=2026-12-03T12:00:20Z sender=agentapi priority=MESSAGE_PRIORITY_NORMAL content=${sentAgentArg}</SYSTEM_MESSAGE>`,
+      created_at: '2026-12-03T12:00:20.000Z',
+    },
+    {
+      step_index: 3,
+      type: 'USER_INPUT',
+      content: [
+        '<USER_REQUEST>请对比 @[Quote] 的字面用法 @[Quote] 和这里</USER_REQUEST>',
+        '<ADDITIONAL_METADATA>',
+        '@[Quote] is a [Text Block]:',
+        'const realLiteralCheck = 1;',
+        '</ADDITIONAL_METADATA>',
+      ].join('\n'),
+      created_at: '2026-12-03T12:00:30.000Z',
+    },
+  ]);
+  const flushedLiteralPrefix = await getThreadMessages({ threadId: 'thr-001', workspacePath: repoDir });
+  assert.equal(
+    flushedLiteralPrefix.items.filter((it) => it.kind === 'user').length,
+    4,
+    'Literal @[Quote] preceding real quote must deduplicate cleanly without double bubble',
+  );
+  assert.equal(flushedLiteralPrefix.thread.pendingUserMessages.length, 0);
 
   // (d) Codex interleaved segments + mixed attachments: order-preserving Markdown prompt + pt.turn_input segments + dedup
   const codexSegs = [
@@ -2211,7 +2325,9 @@ test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved del
     { segments: { type: 'text', text: 'obj' } },
     { segments: [{ type: 'unknown', text: 'bad' }] },
     { segments: [{ type: 'quote', text: 'q', sourceStepIndex: -1 }] },
+    { segments: Array.from({ length: 6 }, (_, i) => ({ type: 'quote', text: `q-${i}` })) },
     { segments: Array.from({ length: MESSAGE_SEGMENT_MAX_ITEMS + 1 }, () => ({ type: 'text', text: 'x' })) },
+    { segments: [{ type: 'text', text: 'A'.repeat(2 * 1024 * 1024 + 128) }] },
     { message: '', quotes: [], segments: [{ type: 'text', text: '   ' }] },
   ];
   for (const payload of badCases) {
