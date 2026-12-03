@@ -6360,7 +6360,12 @@
       typeof elModalCancel !== 'undefined' ? elModalCancel : undefined,
       'pt-modal-cancel',
     );
-    if (modalCancelBtn) modalCancelBtn.hidden = false;
+    if (modalCancelBtn) {
+      modalCancelBtn.hidden = false;
+      const fallbackCancelLabel =
+        typeof L === 'function' ? L()?.fCancel || 'Cancel' : 'Cancel';
+      modalCancelBtn.textContent = fallbackCancelLabel;
+    }
     if (typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
     }
@@ -28303,6 +28308,24 @@
     if (!files.length) return 0;
     const reqThreadId = typeof openThreadId !== 'undefined' ? openThreadId : '';
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    if (
+      !(typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) &&
+      (typeof selectableModels === 'undefined' || !selectableModels.length) &&
+      typeof loadSelectableModels === 'function'
+    ) {
+      try {
+        await loadSelectableModels(false);
+      } catch {
+        // Fallback to default image MIME policy if model catalog load fails
+      }
+      if (
+        openThreadId !== reqThreadId ||
+        (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch ||
+        !canUseThreadAttachments(openThreadObj)
+      ) {
+        return 0;
+      }
+    }
     const t = typeof L === 'function' ? L() : {};
     const maxCount = typeof MAX_COMPOSER_ATTACHMENTS === 'number' ? MAX_COMPOSER_ATTACHMENTS : 5;
     const maxSingle =
@@ -29005,11 +29028,13 @@
     triggerBtn = null,
   } = {}) {
     const cleanSrc = String(src || '').trim();
-    if (
-      !/^(?:data:image\/(?:png|jpeg|jpg|webp|gif|heic|heif);base64,[A-Za-z0-9+/=]+|\/api\/thread_media\?|blob:)/i.test(
-        cleanSrc,
-      )
-    ) {
+    const isSafePreviewSrc =
+      (typeof isSafeAttachmentPreviewDataUrl === 'function'
+        ? isSafeAttachmentPreviewDataUrl(cleanSrc)
+        : /^data:image\/(?:png|jpeg|jpg|webp|gif|heic|heif);base64,[A-Za-z0-9+/=]+$/i.test(
+            cleanSrc,
+          )) || /^\/api\/thread_media\?[^\s"'<>\\]+$/.test(cleanSrc);
+    if (!isSafePreviewSrc) {
       return false;
     }
     if (typeof resetExtraModalBoxes === 'function') {

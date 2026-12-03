@@ -884,6 +884,7 @@ function createAttachSandbox(options = {}) {
       return getApiImpl(p, g, opts);
     },
     refreshThreadImpl: async (...args) => refreshThreadImpl(...args),
+    loadSelectableModelsImpl: options.loadSelectableModelsImpl || null,
     toastCalls,
   };
 
@@ -1084,6 +1085,16 @@ function createAttachSandbox(options = {}) {
     const renderExternalCodexHeader = () => {};
     const resetExternalCodexState = () => {};
     const refreshOpenExternalCodexSession = async () => {};
+    const loadSelectableModels = async (force = false) => {
+      if (typeof loadSelectableModelsImpl === 'function') {
+        const res = await loadSelectableModelsImpl(force, {
+          setModels: (list) => { selectableModels = Array.isArray(list) ? list : []; },
+          getModels: () => selectableModels,
+        });
+        if (Array.isArray(res)) selectableModels = res;
+      }
+      return selectableModels;
+    };
     const loadMemory = () => {};
     const setLiveStatus = () => {};
     const syncSettingsUpdateDot = () => {};
@@ -1834,4 +1845,113 @@ test('Historical .msg-user bubble attachments, /api/thread_media URL, fallback b
   assert.equal(thumbBtn.disabled, true);
   const fallbackBadge = thumbBtn.querySelector('.is-image-fallback');
   assert.equal(fallbackBadge.hidden, false);
+});
+
+test('Review thr-403 P2-1 & P2-2: preview src whitelist, cancel label reset, and on-demand catalog warmup before drop/paste PDF check', async () => {
+  // P2-1: Reject blob:, whitespace/unsafe chars, unanchored trailing text, empty query; allow strict data URI & anchored /api/thread_media?
+  const sb = createAttachSandbox();
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: 'blob:https://example.com/123', name: 'blob.png' }), false);
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: '/api/thread_media?threadId=1 name=foo.png', name: 'ws.png' }), false);
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: '/api/thread_media?threadId=1<bad>', name: 'lt.png' }), false);
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: '/api/thread_media?threadId=1"quoted', name: 'qt.png' }), false);
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: '/api/thread_media?threadId=1\\slash', name: 'bs.png' }), false);
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: '/api/thread_media?', name: 'emptyq.png' }), false);
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: 'data:image/png;base64,AAAA trailing', name: 'trail.png' }), false);
+  assert.equal(sb.api.openAttachmentPreviewModal({ src: 'data:image/svg+xml;base64,AAAA', name: 'svg.svg' }), false);
+  assert.equal(sb.dom.getEl('pt-modal-backdrop').hidden, true);
+
+  // Open valid preview (sets #pt-modal-cancel to attachPreviewCloseBtn = '关闭'), then closePtModal restores it to L().fCancel = '取消'
+  assert.equal(
+    sb.api.openAttachmentPreviewModal({
+      src: '/api/thread_media?threadId=pt-thr-001&name=att-01.png',
+      name: 'att-01.png',
+      mimeType: 'image/png',
+    }),
+    true,
+  );
+  assert.equal(sb.dom.getEl('pt-modal-cancel').textContent, sb.api.I18N['zh-CN'].attachPreviewCloseBtn);
+  sb.api.closePtModal();
+  assert.equal(sb.dom.getEl('pt-modal-cancel').textContent, sb.api.I18N['zh-CN'].fCancel);
+
+  sb.api.applyLocaleTest('en');
+  assert.equal(
+    sb.api.openAttachmentPreviewModal({
+      src: 'data:image/png;base64,AAAA',
+      name: 'att-02.png',
+      mimeType: 'image/png',
+    }),
+    true,
+  );
+  assert.equal(sb.dom.getEl('pt-modal-cancel').textContent, sb.api.I18N.en.attachPreviewCloseBtn);
+  sb.api.closePtModal();
+  assert.equal(sb.dom.getEl('pt-modal-cancel').textContent, sb.api.I18N.en.fCancel);
+
+  // P2-2: Cold selectableModels ([]) on Gemini Antigravity thread warms catalog via loadSelectableModels(false) before checking PDF policy
+  let loadCalls = 0;
+  const coldSb = createAttachSandbox({
+    selectableModels: [],
+    loadSelectableModelsImpl: async (force) => {
+      loadCalls += 1;
+      assert.equal(force, false);
+      return [
+        {
+          id: 'gemini-3-pro',
+          modelId: 'gemini-3-pro',
+          label: 'Gemini 3.1 Pro (High)',
+          supportsImages: true,
+          supportedMimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
+        },
+      ];
+    },
+  });
+  const pdfDropEvt = {
+    defaultPrevented: false,
+    propagationStopped: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {
+      this.propagationStopped = true;
+    },
+    dataTransfer: {
+      types: ['Files'],
+      files: [makeFakeFile({ name: 'spec.pdf', type: 'application/pdf', bytes: [37, 80, 68, 70] })],
+    },
+  };
+  await coldSb.api.handleComposerDrop(pdfDropEvt);
+  assert.equal(loadCalls, 1);
+  assert.equal(coldSb.api.getState().pendingComposerAttachments.length, 1);
+  assert.equal(coldSb.api.getState().pendingComposerAttachments[0].kind, 'file');
+  assert.equal(coldSb.api.getState().pendingComposerAttachments[0].mimeType, 'application/pdf');
+
+  // P2-2 race guard: if user switches threads while loadSelectableModels(false) is in flight, dropped PDF must NOT leak to new thread
+  let resolveSlowModels;
+  const raceSb = createAttachSandbox({
+    selectableModels: [],
+    loadSelectableModelsImpl: () =>
+      new Promise((resolve) => {
+        resolveSlowModels = resolve;
+      }),
+  });
+  const pendingAdd = raceSb.api.addComposerAttachmentFiles([
+    makeFakeFile({ name: 'late.pdf', type: 'application/pdf', bytes: [37, 80, 68, 70] }),
+  ]);
+  raceSb.api.setOpenThread({
+    threadId: 'pt-thr-other',
+    engine: 'antigravity',
+    model: 'gemini-3-pro',
+    runState: 'RUN_STATE_IDLE',
+    archived: false,
+  });
+  resolveSlowModels([
+    {
+      id: 'gemini-3-pro',
+      modelId: 'gemini-3-pro',
+      supportsImages: true,
+      supportedMimeTypes: ['image/png', 'application/pdf'],
+    },
+  ]);
+  const raceCount = await pendingAdd;
+  assert.equal(raceCount, 0);
+  assert.equal(raceSb.api.getState().pendingComposerAttachments.length, 0);
 });
