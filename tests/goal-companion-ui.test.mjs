@@ -3271,6 +3271,40 @@ test('Outer .goal-card mood linkage (7 moods + reset cleanup + VM slice guards) 
   assert.match(focusBtnBlock, /box-shadow:\s*none;/);
   assert.match(css, /:root\[data-theme="light"\]\s+\.gc-focus-btn:not\(:hover\):not\(:focus-visible\)\s*\{[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;/);
 
+  const strippedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const hoverFocusPrefix of [
+    '.gc-focus-btn:hover:not(:disabled),',
+    '.gc-prog-btn:hover:not(:disabled),',
+    ':root[data-theme="light"] .gc-focus-btn:hover:not(:disabled),',
+    ':root[data-theme="light"] .gc-prog-btn:hover:not(:disabled),',
+  ]) {
+    const hoverFocusBlock = extractCssRuleBlock(css, hoverFocusPrefix);
+    assert.equal(/outline\s*:\s*(none|0)\b/i.test(hoverFocusBlock), false, `${hoverFocusPrefix} must not suppress :focus-visible outline`);
+  }
+  const focusVisibleRules = [];
+  for (const match of strippedCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = match[1].trim();
+    if (/(?:\.gc-focus-btn|\.gc-prog-btn):focus-visible:not\(:disabled\)/.test(selector)) {
+      focusVisibleRules.push({ selector, body: match[2] });
+    }
+  }
+  assert.ok(focusVisibleRules.length >= 8, `Expected grouped and dedicated :focus-visible rules, found ${focusVisibleRules.length}`);
+  for (const rule of focusVisibleRules) {
+    assert.equal(/outline\s*:\s*(none|0)\b/i.test(rule.body), false, `${rule.selector} must not set outline: none`);
+  }
+  for (const [expectedSelector, expectedColorToken] of [
+    ['.gc-focus-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-tone\)\s*76%,\s*transparent\)/],
+    ['.gc-prog-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-prog-tone,\s*var\(--gc-tone\)\)\s*76%,\s*transparent\)/],
+    [':root[data-theme="light"] .gc-focus-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-tone\)\s*78%,\s*#1e293b\)/],
+    [':root[data-theme="light"] .gc-prog-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-prog-tone,\s*var\(--gc-tone\)\)\s*78%,\s*#1e293b\)/],
+  ]) {
+    const dedicated = focusVisibleRules.find((rule) => rule.selector === expectedSelector);
+    assert.ok(dedicated, `Missing dedicated ${expectedSelector} focus ring rule`);
+    assert.match(dedicated.body, /outline:\s*2px solid\b/);
+    assert.match(dedicated.body, expectedColorToken);
+    assert.match(dedicated.body, /outline-offset:\s*1px;/);
+  }
+
   const avatarBtnBlock = extractCssRuleBlock(css, '.gc-avatar-btn {');
   assert.match(avatarBtnBlock, /radial-gradient\(/);
   assert.match(avatarBtnBlock, /inset 0 1px 0/);
@@ -3291,7 +3325,6 @@ test('Outer .goal-card mood linkage (7 moods + reset cleanup + VM slice guards) 
   assert.match(lightUnfilledSeg, /color-mix\(/);
 
   // Hygiene guardrails
-  const strippedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal((strippedCss.match(/\binfinite\b/g) || []).length, 19);
   assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(strippedCss), false);
   assert.match(css, /\.o2-time\s*\{\s*color:\s*var\(--pt-dim\);\s*\}/);

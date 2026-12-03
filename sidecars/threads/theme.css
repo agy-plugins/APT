@@ -2116,9 +2116,12 @@ details > summary:active {
 }
 .gc-focus-btn:hover:not(:disabled),
 .gc-focus-btn:focus-visible:not(:disabled) {
-  outline: none;
   border-color: color-mix(in srgb, var(--gc-tone) 28%, transparent);
   background: color-mix(in srgb, var(--gc-tone) 9%, transparent);
+}
+.gc-focus-btn:focus-visible:not(:disabled) {
+  outline: 2px solid color-mix(in srgb, var(--gc-tone) 76%, transparent);
+  outline-offset: 1px;
 }
 .gc-focus-btn:active:not(:disabled) {
   transform: none;
@@ -2230,9 +2233,12 @@ details > summary:active {
 }
 .gc-prog-btn:hover:not(:disabled),
 .gc-prog-btn:focus-visible:not(:disabled) {
-  outline: none;
   border-color: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 30%, transparent);
   background: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 9%, transparent);
+}
+.gc-prog-btn:focus-visible:not(:disabled) {
+  outline: 2px solid color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 76%, transparent);
+  outline-offset: 1px;
 }
 .gc-prog-btn:active:not(:disabled) {
   transform: none;
@@ -2522,15 +2528,21 @@ button.gc-pill:hover {
 }
 :root[data-theme="light"] .gc-focus-btn:hover:not(:disabled),
 :root[data-theme="light"] .gc-focus-btn:focus-visible:not(:disabled) {
-  outline: none;
   border-color: color-mix(in srgb, var(--gc-tone) 30%, transparent);
   background: color-mix(in srgb, var(--gc-tone) 9%, rgba(255, 255, 255, 0.72));
 }
+:root[data-theme="light"] .gc-focus-btn:focus-visible:not(:disabled) {
+  outline: 2px solid color-mix(in srgb, var(--gc-tone) 78%, #1e293b);
+  outline-offset: 1px;
+}
 :root[data-theme="light"] .gc-prog-btn:hover:not(:disabled),
 :root[data-theme="light"] .gc-prog-btn:focus-visible:not(:disabled) {
-  outline: none;
   border-color: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 34%, transparent);
   background: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 10%, rgba(255, 255, 255, 0.72));
+}
+:root[data-theme="light"] .gc-prog-btn:focus-visible:not(:disabled) {
+  outline: 2px solid color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 78%, #1e293b);
+  outline-offset: 1px;
 }
 :root[data-theme="light"] .gc-sub.is-poked {
   color: color-mix(in srgb, var(--gc-tone) 82%, #111827);
