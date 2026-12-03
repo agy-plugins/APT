@@ -3269,6 +3269,28 @@ button.msg-user-quote-card.is-expandable:hover:not(:disabled) {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.msg-user.has-quotes.clamped {
+  max-height: none;
+  overflow: visible;
+}
+.msg-user.has-quotes.clamped::after {
+  display: none;
+}
+.msg-user.has-quotes.clamped > .msg-user-body {
+  max-height: 180px;
+  overflow: hidden;
+  position: relative;
+}
+.msg-user.has-quotes.clamped > .msg-user-body::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  background: linear-gradient(to bottom, transparent, var(--pt-surface-2));
+  pointer-events: none;
+}
 
 /* Background Task Completion Banner (.task-banner, exact Native Chat match) */
 .task-banner {

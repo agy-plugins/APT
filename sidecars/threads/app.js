@@ -13870,12 +13870,19 @@
     return text.slice(0, end).trimEnd();
   }
 
+  function normalizeStructuredQuoteDisplayText(raw) {
+    const text = String(raw ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n+$/, '');
+    return text.trim() ? text : '';
+  }
+
   function normalizeMessageQuotesList(rawQuotes) {
     if (!Array.isArray(rawQuotes) || !rawQuotes.length) return [];
     const out = [];
     for (const q of rawQuotes) {
       if (!q || typeof q !== 'object') continue;
-      const text = truncateQuoteTextSafe(q.text ?? q.content ?? '');
+      const text = normalizeStructuredQuoteDisplayText(q.text ?? q.content ?? '');
       if (!text) continue;
       const label = String(q.label || 'Quote').trim() || 'Quote';
       out.push({ label, text });
@@ -13888,8 +13895,13 @@
     if (!src.startsWith('> ')) {
       return { quotes: [], body: src };
     }
+    const maxSingleChars = typeof MAX_QUOTE_CHARS === 'number' ? MAX_QUOTE_CHARS : 6000;
+    const maxQuoteCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 5;
+    const maxTotalChars =
+      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 16000;
     const lines = src.split('\n');
     const quotes = [];
+    let totalQuoteChars = 0;
     let idx = 0;
     while (idx < lines.length) {
       if (!lines[idx].startsWith('> ')) {
@@ -13903,10 +13915,16 @@
         blockLines.push(m[1] !== undefined ? m[1] : '');
         idx += 1;
       }
-      const blockText = truncateQuoteTextSafe(blockLines.join('\n'));
-      if (!blockText) {
+      const blockText = normalizeQuoteText(blockLines.join('\n'));
+      if (
+        !blockText ||
+        blockText.length > maxSingleChars ||
+        quotes.length >= maxQuoteCount ||
+        totalQuoteChars + blockText.length > maxTotalChars
+      ) {
         return { quotes: [], body: src };
       }
+      totalQuoteChars += blockText.length;
       quotes.push({ label: 'Quote', text: blockText });
 
       if (idx >= lines.length) {
@@ -25033,6 +25051,9 @@
       }
     };
     const restoreDraftOnFailure = () => {
+      const stillSameThread =
+        typeof openThreadId === 'undefined' || openThreadId === targetThreadId;
+      if (!stillSameThread) return;
       if (elChatInput && !String(elChatInput.value || '').trim() && draftRawValue) {
         elChatInput.value = draftRawValue;
       }
@@ -25040,8 +25061,7 @@
         savedQuotes.length > 0 &&
         typeof pendingComposerQuotes !== 'undefined' &&
         Array.isArray(pendingComposerQuotes) &&
-        pendingComposerQuotes.length === 0 &&
-        (typeof openThreadId === 'undefined' || !openThreadId || openThreadId === targetThreadId)
+        pendingComposerQuotes.length === 0
       ) {
         pendingComposerQuotes.push(...savedQuotes);
         if (typeof renderComposerQuoteBar === 'function') {
@@ -25490,10 +25510,20 @@
       'TBODY',
     ]);
 
+    const TABLE_CELL_TAGS = new Set(['TD', 'TH']);
     let out = '';
+    let prevProducedTag = '';
     for (const ch of children) {
       if (ch.nodeType === 3) {
-        out += String(ch.nodeValue ?? ch.textContent ?? '');
+        const txtVal = String(ch.nodeValue ?? ch.textContent ?? '');
+        if (!txtVal) continue;
+        if (TABLE_CELL_TAGS.has(prevProducedTag) && txtVal.trim() === '') {
+          continue;
+        }
+        out += txtVal;
+        if (txtVal.trim() !== '') {
+          prevProducedTag = '';
+        }
         continue;
       }
       if (ch.nodeType !== 1 && ch.nodeType !== 11) continue;
@@ -25511,6 +25541,7 @@
         if (!inner.endsWith('\n\n')) {
           out += inner.endsWith('\n') ? '\n' : '\n\n';
         }
+        prevProducedTag = chTag;
       } else if (LINE_BLOCK_TAGS.has(chTag)) {
         if (out && !out.endsWith('\n')) {
           out += '\n';
@@ -25519,8 +25550,18 @@
         if (!inner.endsWith('\n')) {
           out += '\n';
         }
+        prevProducedTag = chTag;
+      } else if (TABLE_CELL_TAGS.has(chTag)) {
+        const cellInner = inner.trim();
+        if (!cellInner) continue;
+        if (TABLE_CELL_TAGS.has(prevProducedTag)) {
+          out += '\t';
+        }
+        out += cellInner;
+        prevProducedTag = chTag;
       } else {
         out += inner;
+        prevProducedTag = chTag;
       }
     }
     return out;

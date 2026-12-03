@@ -873,6 +873,9 @@ function createQuoteSandbox(options = {}) {
     const closeSlashMenu = () => { slashMenuOpen = false; };
     const resetSlashComposerState = () => { closeSlashMenu(); activeSlashSkill = null; };
     const clearActiveSlashSkill = () => { activeSlashSkill = null; };
+    const renderComposerSkillBar = () => {};
+    const getAuthorizedActiveSkillName = () => (activeSlashSkill?.name || '');
+    const detectHostCommandTrigger = () => null;
     const clearHostCommandBanner = () => { pendingHostCmdPrompt = null; };
     const closeThreadContextPopover = () => { ctxPopoverOpen = false; };
     const resetThreadContextPopoverState = () => { ctxPopoverOpen = false; };
@@ -946,6 +949,7 @@ function createQuoteSandbox(options = {}) {
       clearComposerQuotes,
       formatComposerQuotesAsMarkdown,
       extractLeadingMarkdownQuotes,
+      normalizeMessageQuotesList,
       buildUserMessageBubbleHtml,
       renderComposerQuoteBar,
       renderThreadHeader,
@@ -971,9 +975,11 @@ function createQuoteSandbox(options = {}) {
       setModalCtx: (m) => { activeModalCtx = m; },
       setImeComposing: (v) => { isImeComposing = Boolean(v); },
       setExternalSessionId: (sid) => { openExternalCodexSessionId = sid; },
+      setActiveSlashSkill: (sk) => { activeSlashSkill = sk; },
       getState: () => ({
         openThreadId,
         openExternalCodexSessionId,
+        activeSlashSkill,
         pendingComposerQuotes: pendingComposerQuotes.map((q) => ({ ...q })),
         selectionQuotePopoverOpen,
         expandedUserQuoteKeys: [...expandedUserQuoteKeys],
@@ -1042,6 +1048,11 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 
   assert.match(css, /:root\[data-theme="light"\]\s+\.pt-quote-popover\s*\{/);
   assert.match(css, /\.composer-quote-bar\s*\{[\s\S]*?max-height:\s*92px;[\s\S]*?overflow-y:\s*auto;/);
   assert.match(css, /\.msg-user-quote-card\.is-expanded\s+\.msg-user-quote-text\s*\{/);
+  // P2-3: .msg-user.has-quotes.clamped uncaps container and clamps .msg-user-body only
+  assert.match(css, /\.msg-user\.has-quotes\.clamped\s*\{[\s\S]*?max-height:\s*none;[\s\S]*?overflow:\s*visible;/);
+  assert.match(css, /\.msg-user\.has-quotes\.clamped::after\s*\{[\s\S]*?display:\s*none;/);
+  assert.match(css, /\.msg-user\.has-quotes\.clamped\s*>\s*\.msg-user-body\s*\{[\s\S]*?max-height:\s*180px;[\s\S]*?overflow:\s*hidden;/);
+  assert.match(css, /\.msg-user\.has-quotes\.clamped\s*>\s*\.msg-user-body::after\s*\{/);
 
   // Trilingual I18N symmetry on all quote keys
   const i18nSlice = sliceBetween(appJs.replace(/\r\n/g, '\n'), 'const I18N = {', '\n  let curLocale =');
@@ -1265,6 +1276,69 @@ test('Selection extraction strips .code-copy & UI buttons, preserves pre/code in
   const longPicked = api.readValidChatStreamQuoteSelection();
   assert.ok(longPicked);
   assert.equal(longPicked.text.length, 5999, 'Truncating right on surrogate lead code unit must avoid dangling high surrogate');
+
+  // P1-3: Cross-cell selection within a table row (direct <td>/<th> siblings in DocumentFragment without outer <tr>) separates cells with \t
+  const tableEl = dom.makeEl('TABLE');
+  const trEl = dom.makeEl('TR');
+  const tdA = dom.makeEl('TD');
+  tdA.appendChild(dom.makeTextNode('Col A'));
+  const tdB = dom.makeEl('TD');
+  tdB.appendChild(dom.makeTextNode('Col B'));
+  trEl.appendChild(tdA);
+  trEl.appendChild(tdB);
+  tableEl.appendChild(trEl);
+  stream.appendChild(tableEl);
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: tdA.childNodes[0],
+      endContainer: tdB.childNodes[0],
+      commonAncestorContainer: trEl,
+      cloneContents: () => {
+        const f = dom.makeFragment();
+        const c1 = dom.makeEl('TD');
+        c1.appendChild(dom.makeTextNode('Col A'));
+        const c2 = dom.makeEl('TD');
+        c2.appendChild(dom.makeTextNode('Col B'));
+        f.appendChild(c1);
+        f.appendChild(dom.makeTextNode('\n  '));
+        f.appendChild(c2);
+        return f;
+      },
+      getBoundingClientRect: () => ({ left: 100, right: 300, top: 200, bottom: 220, width: 200, height: 20 }),
+    }),
+  });
+  const tdPicked = api.readValidChatStreamQuoteSelection();
+  assert.ok(tdPicked);
+  assert.equal(tdPicked.text, 'Col A\tCol B', 'P1-3: Adjacent <td> cells in DocumentFragment must be tab-separated');
+
+  // Same check for direct <th> sibling cells in DocumentFragment
+  dom.setSelection({
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => ({
+      collapsed: false,
+      startContainer: tdA.childNodes[0],
+      endContainer: tdB.childNodes[0],
+      commonAncestorContainer: trEl,
+      cloneContents: () => {
+        const f = dom.makeFragment();
+        const h1 = dom.makeEl('TH');
+        h1.appendChild(dom.makeTextNode('Header 1'));
+        const h2 = dom.makeEl('TH');
+        h2.appendChild(dom.makeTextNode('Header 2'));
+        f.appendChild(h1);
+        f.appendChild(h2);
+        return f;
+      },
+      getBoundingClientRect: () => ({ left: 100, right: 300, top: 200, bottom: 220, width: 200, height: 20 }),
+    }),
+  });
+  const thPicked = api.readValidChatStreamQuoteSelection();
+  assert.ok(thPicked);
+  assert.equal(thPicked.text, 'Header 1\tHeader 2', 'P1-3: Adjacent <th> cells in DocumentFragment must be tab-separated');
 
   // Popover positioning: above selection when room exists, flip below near .chat-hdr, clamp edges
   const pop = dom.getEl('pt-quote-popover');
@@ -1546,17 +1620,59 @@ test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread s
   );
   assert.equal(api.getState().pendingComposerQuotes.length, 0);
 
-  // Failure rollback restores both text and quotes
+  // Failure rollback restores text, quotes, and activeSlashSkill when still on target thread
   fetchCalls.length = 0;
+  api.setCapabilities(['thread_message_quotes', 'thread_cancel', 'slash_commands']);
   api.addComposerQuote('Rollback quote');
-  inputEl.value = 'Draft follow-up';
+  api.setActiveSlashSkill({ name: 'code-review', command: '/code-review' });
+  inputEl.value = '/code-review Draft follow-up';
   setPostApiImpl(async () => ({ ok: false, error: 'Simulated failure' }));
   await api.sendChatFollowUp();
-  assert.equal(inputEl.value, 'Draft follow-up');
+  assert.equal(inputEl.value, '/code-review Draft follow-up');
   assert.equal(api.getState().pendingComposerQuotes.length, 1);
   assert.equal(api.getState().pendingComposerQuotes[0].text, 'Rollback quote');
+  assert.equal(api.getState().activeSlashSkill?.name, 'code-review');
+
+  // P2-1: Closing thread drawer while send is in-flight must NOT restore draft/quotes/skill on failure
+  let rejectInFlightSend = null;
+  setPostApiImpl(
+    () =>
+      new Promise((resolve) => {
+        rejectInFlightSend = () => resolve({ ok: false, error: 'Late failure after close' });
+      }),
+  );
+  const inFlightClosePromise = api.sendChatFollowUp();
+  api.closeThreadDrawer({ refresh: false });
+  assert.equal(api.getState().openThreadId, '');
+  rejectInFlightSend();
+  await inFlightClosePromise;
+  assert.equal(inputEl.value, '', 'P2-1: Closing drawer before failure must not restore stale input draft');
+  assert.equal(api.getState().pendingComposerQuotes.length, 0, 'P2-1: Closing drawer before failure must not restore stale quotes');
+  assert.equal(api.getState().activeSlashSkill, null, 'P2-1: Closing drawer before failure must not restore stale slash skill');
+
+  // P2-1: Switching to another thread while send is in-flight must NOT contaminate new thread on failure
+  await api.openThreadDrawer('pt-thr-001');
+  api.addComposerQuote('Thread 1 quote');
+  inputEl.value = 'Thread 1 draft';
+  let rejectInFlightSwitch = null;
+  setPostApiImpl(
+    () =>
+      new Promise((resolve) => {
+        rejectInFlightSwitch = () => resolve({ ok: false, error: 'Late failure after switch' });
+      }),
+  );
+  const inFlightSwitchPromise = api.sendChatFollowUp();
+  await api.openThreadDrawer('pt-thr-002');
+  rejectInFlightSwitch();
+  await inFlightSwitchPromise;
+  assert.equal(api.getState().openThreadId, 'pt-thr-002');
+  assert.equal(inputEl.value, '', 'P2-1: Switching thread before failure must not leak old input draft');
+  assert.equal(api.getState().pendingComposerQuotes.length, 0, 'P2-1: Switching thread before failure must not leak old quotes');
 
   // Legacy backend degradation (missing thread_message_quotes capability) -> Markdown fallback
+  await api.openThreadDrawer('pt-thr-001');
+  api.addComposerQuote('Rollback quote');
+  inputEl.value = 'Draft follow-up';
   fetchCalls.length = 0;
   api.setCapabilities(['thread_cancel']);
   setPostApiImpl(async () => ({ ok: true, action: 'send' }));
@@ -1615,6 +1731,37 @@ test('User bubble renders structured quotes & safe leading Markdown fallback, ex
     },
   );
 
+  // P1-2: > 6000 single block, > 5 blocks, or > 16000 total chars MUST fallback cleanly with ZERO truncation
+  const oversizedSingle = `> ${'Z'.repeat(6050)}\n\nFollow up body`;
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(oversizedSingle))),
+    { quotes: [], body: oversizedSingle },
+    'P1-2: >6000 char leading > block must fall back intact without losing tail characters',
+  );
+  const sixBlocks = Array.from({ length: 6 }, (_, i) => `> block ${i + 1}`).join('\n\n') + '\n\nTail';
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(sixBlocks))),
+    { quotes: [], body: sixBlocks },
+    'P1-2: >5 leading > blocks must fall back intact',
+  );
+  const overTotal = [5500, 5500, 5500].map((n) => `> ${'K'.repeat(n)}`).join('\n\n') + '\n\nEnd';
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(overTotal))),
+    { quotes: [], body: overTotal },
+    'P1-2: >16000 total quoted chars must fall back intact',
+  );
+
+  // P2-2: Historical structured item.quotes preserves leading spaces/tabs on line 1
+  const indentedCode = '    if (ready) {\n      return run();\n    }';
+  const normalizedStructured = JSON.parse(
+    JSON.stringify(
+      api.normalizeMessageQuotesList([
+        { label: 'Quote', text: `${indentedCode}\r\n\r\n` },
+      ]),
+    ),
+  );
+  assert.deepEqual(normalizedStructured, [{ label: 'Quote', text: indentedCode }]);
+
   // 3. Render structured quotes + pure quote + XSS payload + expandable quote toggle
   const longQuote = 'Long quote '.repeat(15).trim();
   api.renderThreadItems([
@@ -1643,6 +1790,17 @@ test('User bubble renders structured quotes & safe leading Markdown fallback, ex
       kind: 'user',
       text: 'Plain user message without quotes',
     },
+    {
+      id: 'u-indented-struct',
+      kind: 'user',
+      text: 'Check indent',
+      quotes: [{ label: 'Quote', text: '    const lead = 1;\n      return lead;\n' }],
+    },
+    {
+      id: 'u-oversized-md',
+      kind: 'user',
+      text: oversizedSingle,
+    },
   ]);
 
   const html = stream.innerHTML;
@@ -1656,6 +1814,12 @@ test('User bubble renders structured quotes & safe leading Markdown fallback, ex
   assert.ok(html.includes('Legacy quoted block'));
   assert.ok(html.includes('Follow-up body'));
   assert.ok(html.includes('Plain user message without quotes'));
+  assert.ok(html.includes('>    const lead = 1;\n      return lead;<'), 'P2-2: Leading indentation on first line of structured quote must be preserved in rendered HTML');
+  const oversizedBubble = stream.querySelector('.msg-user[data-uid="u-oversized-md"]');
+  assert.ok(oversizedBubble);
+  assert.equal(oversizedBubble.classList.contains('has-quotes'), false, 'P1-2: Oversized leading > block renders as plain user message without truncation');
+  assert.ok(oversizedBubble.textContent.includes('Z'.repeat(6050)));
+  assert.ok(oversizedBubble.textContent.includes('Follow up body'));
 
   // Expandable quote (> 120 chars) toggles .is-expanded and aria-expanded
   const expandBtn = stream.querySelector('[data-quote-key="u-struct:1"]');
