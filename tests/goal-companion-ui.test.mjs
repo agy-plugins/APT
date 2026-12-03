@@ -712,6 +712,7 @@ async function bootGoalCompanionSandbox({
       `    setThreadsSectionCollapsed: (v) => { threadsSectionCollapsed = Boolean(v); },\n` +
       `    setDecisionsPanelCollapsed: (v) => { decisionsPanelCollapsed = Boolean(v); },\n` +
       `    collapseTaskId: (k) => { collapsedTaskIds.add(k); },\n` +
+      `    setUngroupedTasksCollapsed: (v) => { ungroupedTasksCollapsed = Boolean(v); },\n` +
       `    getState: () => ({\n` +
       `      curLocale,\n` +
       `      goalCompanionSkin,\n` +
@@ -721,6 +722,7 @@ async function bootGoalCompanionSandbox({
       `      goalCompanionPokeMood,\n` +
       `      threadsSectionCollapsed,\n` +
       `      decisionsPanelCollapsed,\n` +
+      `      ungroupedTasksCollapsed,\n` +
       `    }),\n` +
       `  };\n})();\n`,
   );
@@ -1542,6 +1544,202 @@ test('refreshBoard degraded detection, working activity precedence, stepsList fa
     assert.equal(hooks.getState().goalCompanionPokeActive, false);
     assert.equal(hooks.getState().goalCompanionPokeCount, 0);
     assert.equal(hooks.getState().lastGoalCompanionKey, '');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Review thr-423 regressions: refreshBoard scopeChanged reset, archived-task ungrouped jump-mergeable, unbound 0%/hasCoord gate, and opts.active filtering', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-alpha',
+    projectName: 'Alpha',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-alpha', title: '[Coordinator] Alpha' },
+    threads: [
+      {
+        threadId: 't-run-alpha',
+        localId: 'thr-101',
+        title: 'Alpha runner',
+        bucket: 'working',
+        archived: false,
+      },
+    ],
+    decisions: [],
+    tasks: [],
+    serverInfo: { apiRevision: 24, capabilities: ['coordinator_tasks', 'thread_worktree_merge_request'] },
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks, advanceTimers } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // [P1-1] Poke in scope Alpha, then refreshBoard() observes scopeChanged -> resets poke state, count & timer cleanly
+    gcEl.querySelector('[data-companion-action="poke"]').click();
+    assert.equal(hooks.getState().goalCompanionPokeActive, true);
+    assert.equal(hooks.getState().goalCompanionPokeCount, 1);
+    assert.equal(gcEl.querySelector('.gc-sub').classList.contains('is-poked'), true);
+
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-beta',
+      projectName: 'Beta',
+      currentBranch: 'main',
+      coordinator: { conversationId: 'conv-beta', title: '[Coordinator] Beta' },
+      threads: [
+        {
+          threadId: 't-run-beta',
+          localId: 'thr-201',
+          title: 'Beta runner',
+          bucket: 'working',
+          archived: false,
+        },
+      ],
+      decisions: [],
+      tasks: [],
+      serverInfo: { apiRevision: 24, capabilities: ['coordinator_tasks', 'thread_worktree_merge_request'] },
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(hooks.getState().goalCompanionPokeActive, false);
+    assert.equal(hooks.getState().goalCompanionPokeCount, 0);
+    assert.equal(gcEl.querySelector('.gc-sub').classList.contains('is-poked'), false);
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /Beta runner/);
+
+    // Old 4s poke timer from Alpha must stay canceled and not overwrite Beta state
+    advanceTimers(4500);
+    assert.equal(hooks.getState().goalCompanionPokeActive, false);
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /Beta runner/);
+
+    // [P1-2] jump-mergeable for a thread belonging to an archived task (so rendered in ungrouped bucket) expands ungroupedTasksCollapsed
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-beta',
+      projectName: 'Beta',
+      currentBranch: 'main',
+      coordinator: { conversationId: 'conv-beta', title: '[Coordinator] Beta' },
+      threads: [
+        {
+          threadId: 't-active-grouped',
+          localId: 'thr-202',
+          title: 'Grouped idle',
+          bucket: 'idle',
+          runState: 'RUN_STATE_IDLE',
+          archived: false,
+          taskId: 'tsk-active-1',
+        },
+        {
+          threadId: 't-arch-task-wt',
+          localId: 'thr-203',
+          title: 'Archived-task mergeable',
+          bucket: 'idle',
+          runState: 'RUN_STATE_IDLE',
+          archived: false,
+          taskId: 'tsk-archived-1',
+          worktreePath: '/wt/203',
+          git: { exists: true, aheadCount: 2, dirtyCount: 0, merged: false },
+        },
+      ],
+      decisions: [],
+      tasks: [
+        { taskKey: 'tsk-active-1', localId: 'tsk-001', title: 'Active Task', status: 'active', counts: { active: 1, archived: 0, total: 1 } },
+        { taskKey: 'tsk-archived-1', localId: 'tsk-000', title: 'Archived Task', status: 'archived', counts: { active: 1, archived: 0, total: 1 } },
+      ],
+      serverInfo: { apiRevision: 24, capabilities: ['coordinator_tasks', 'thread_worktree_merge_request'] },
+    };
+    hooks.setUngroupedTasksCollapsed(true);
+    hooks.renderBoard(curSnap);
+    assert.equal(hooks.getState().ungroupedTasksCollapsed, true);
+    assert.equal(doc.getElementById('coord-tasks-ungrouped').classList.contains('collapsed'), true);
+
+    gcEl.querySelector('[data-companion-action="jump-mergeable"]').click();
+    assert.equal(hooks.getState().ungroupedTasksCollapsed, false);
+    assert.equal(doc.getElementById('coord-tasks-ungrouped').classList.contains('collapsed'), false);
+    const archTaskCard = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+      (n) => n.dataset.thCard === 't-arch-task-wt',
+    );
+    assert.ok(archTaskCard, 'Thread under archived task must render in ungrouped bucket and be located');
+    assert.equal(archTaskCard.classList.contains('open'), true);
+    assert.equal(archTaskCard.classList.contains('dec-highlight'), true);
+    assert.equal(archTaskCard.scrollCalls.length, 1);
+
+    // [P2-1] unbound early-returns 0% progress even with task todos/steps & gates mergeableThreads by hasCoord
+    const unboundState = hooks.computeGoalCompanionState({
+      coordinator: null,
+      threads: [
+        {
+          threadId: 't-u1',
+          bucket: 'idle',
+          archived: false,
+          worktreePath: '/wt/u1',
+          git: { exists: true, aheadCount: 3, dirtyCount: 1, merged: false },
+          stepsProgress: { done: 2, total: 2 },
+        },
+      ],
+      tasks: [
+        { taskKey: 'tsk-u1', status: 'active', roadmapSummary: { done: 4, total: 5 } },
+      ],
+    });
+    assert.equal(unboundState.mood, 'unbound');
+    assert.equal(unboundState.counts.mergeable, 0);
+    assert.equal(unboundState.progress.source, 'idle');
+    assert.equal(unboundState.progress.percent, 0);
+    assert.equal(unboundState.progress.filledCount, 0);
+    assert.equal(
+      unboundState.pills.some((p) => p.action === 'jump-mergeable'),
+      false,
+    );
+
+    // [P2-2] opts.active self-contained filtering drops archived and internal task_dossier_refresh threads
+    const pollutedSnap = {
+      coordinator: { conversationId: 'conv-beta' },
+      threads: [],
+      tasks: [],
+      decisions: [],
+    };
+    const pollutedThreads = [
+      {
+        threadId: 't-hidden-arch',
+        bucket: 'working',
+        archived: true,
+        watchdog: { stalled: true },
+        stepsProgress: { done: 9, total: 10 },
+      },
+      {
+        threadId: 't-hidden-dossier',
+        bucket: 'working',
+        archived: false,
+        purpose: 'task_dossier_refresh',
+        watchdog: { stalled: true },
+        stepsProgress: { done: 5, total: 5 },
+      },
+      {
+        threadId: 't-visible-idle',
+        bucket: 'idle',
+        archived: false,
+        stepsProgress: { done: 1, total: 4 },
+      },
+    ];
+    const filteredState = hooks.computeGoalCompanionState(pollutedSnap, {
+      active: pollutedThreads,
+    });
+    assert.equal(filteredState.mood, 'ready');
+    assert.equal(filteredState.counts.active, 1);
+    assert.equal(filteredState.counts.working, 0);
+    assert.equal(filteredState.counts.stalled, 0);
+    assert.equal(filteredState.progress.source, 'steps');
+    assert.equal(filteredState.progress.done, 1);
+    assert.equal(filteredState.progress.total, 4);
+    assert.equal(filteredState.progress.percent, 25);
+
+    const directProgress = hooks.computeGoalCompanionProgress(pollutedSnap, {
+      mood: 'ready',
+      hasCoord: true,
+      active: pollutedThreads,
+    });
+    assert.equal(directProgress.done, 1);
+    assert.equal(directProgress.total, 4);
+    assert.equal(directProgress.percent, 25);
   } finally {
     env.cleanup();
   }

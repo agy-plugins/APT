@@ -21745,11 +21745,26 @@
   function computeGoalCompanionProgress(snap, opts = {}) {
     const t = typeof L === 'function' ? L() : {};
     const mood = String(opts.mood || 'idle');
-    const allThreads = Array.isArray(snap?.threads) ? snap.threads : [];
-    const boardThreads = allThreads.filter((x) => x && x.purpose !== 'task_dossier_refresh');
-    const active = Array.isArray(opts.active)
+    if (mood === 'unbound' || opts.hasCoord === false) {
+      return {
+        source: 'idle',
+        done: 0,
+        total: 0,
+        percent: 0,
+        filledCount: 0,
+        activeSegmentIdx: -1,
+        label: t.gcProgressIdle || 'Resting',
+        isReadyComplete: false,
+      };
+    }
+    const rawActive = Array.isArray(opts.active)
       ? opts.active
-      : boardThreads.filter((x) => !x.archived);
+      : Array.isArray(snap?.threads)
+        ? snap.threads
+        : [];
+    const active = rawActive.filter(
+      (x) => x && !x.archived && x.purpose !== 'task_dossier_refresh',
+    );
     const activeTasks = Array.isArray(opts.activeTasks)
       ? opts.activeTasks
       : typeof getActiveSnapTasks === 'function'
@@ -21895,20 +21910,28 @@
       typeof opts.hasCoord === 'boolean'
         ? opts.hasCoord
         : Boolean(snap?.coordinator?.conversationId);
+    const isVisibleActiveThread = (x) =>
+      Boolean(x && !x.archived && x.purpose !== 'task_dossier_refresh');
     const allThreads = Array.isArray(snap?.threads) ? snap.threads : [];
     const boardThreads = allThreads.filter((x) => x && x.purpose !== 'task_dossier_refresh');
-    const active = Array.isArray(opts.active)
-      ? opts.active
-      : boardThreads.filter((x) => !x.archived);
-    const working = Array.isArray(opts.working)
-      ? opts.working
-      : active.filter((x) => x.bucket === 'working');
-    const waiting = Array.isArray(opts.waiting)
-      ? opts.waiting
-      : active.filter((x) => x.bucket === 'waiting');
-    const idle = Array.isArray(opts.idle)
-      ? opts.idle
-      : active.filter((x) => x.bucket === 'idle');
+    const active = (Array.isArray(opts.active) ? opts.active : boardThreads).filter(
+      isVisibleActiveThread,
+    );
+    const working = (
+      Array.isArray(opts.working)
+        ? opts.working
+        : active.filter((x) => x.bucket === 'working')
+    ).filter(isVisibleActiveThread);
+    const waiting = (
+      Array.isArray(opts.waiting)
+        ? opts.waiting
+        : active.filter((x) => x.bucket === 'waiting')
+    ).filter(isVisibleActiveThread);
+    const idle = (
+      Array.isArray(opts.idle)
+        ? opts.idle
+        : active.filter((x) => x.bucket === 'idle')
+    ).filter(isVisibleActiveThread);
     const rawDecisions = Array.isArray(opts.decisions)
       ? opts.decisions
       : Array.isArray(snap?.decisions)
@@ -21919,7 +21942,9 @@
     );
     const stalledThreads = active.filter((th) => Boolean(th?.watchdog?.stalled));
     const isDegraded = Boolean(snap?.degraded);
-    const mergeableThreads = active.filter(isGoalCompanionThreadMergeable);
+    const mergeableThreads = hasCoord
+      ? active.filter(isGoalCompanionThreadMergeable)
+      : [];
     const activeTasks = Array.isArray(opts.activeTasks)
       ? opts.activeTasks
       : typeof getActiveSnapTasks === 'function'
@@ -22113,6 +22138,7 @@
 
     const progress = computeGoalCompanionProgress(snap, {
       mood,
+      hasCoord,
       active,
       activeTasks,
     });
@@ -22709,11 +22735,28 @@
         targetTid && Array.isArray(snap?.threads)
           ? snap.threads.find((x) => x && x.threadId === targetTid)
           : null;
+      const activeTasksList =
+        typeof getActiveSnapTasks === 'function'
+          ? getActiveSnapTasks(snap)
+          : (Array.isArray(snap?.tasks) ? snap.tasks : []).filter(
+              (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
+            );
+      const activeTaskKeySet = new Set(
+        activeTasksList.map((tk) => String(tk?.taskKey || '').trim()).filter(Boolean),
+      );
+      const targetTaskKey = String(targetTh?.taskId || '').trim();
+      const inActiveTask = Boolean(targetTaskKey && activeTaskKeySet.has(targetTaskKey));
       let needReRender = false;
-      if (targetTh?.taskId && typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(targetTh.taskId)) {
-        collapsedTaskIds.delete(targetTh.taskId);
-        needReRender = true;
-      } else if (targetTh && !targetTh.taskId && typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed) {
+      if (inActiveTask) {
+        if (typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(targetTaskKey)) {
+          collapsedTaskIds.delete(targetTaskKey);
+          needReRender = true;
+        }
+      } else if (
+        targetTh &&
+        typeof ungroupedTasksCollapsed !== 'undefined' &&
+        ungroupedTasksCollapsed
+      ) {
         ungroupedTasksCollapsed = false;
         needReRender = true;
       }
@@ -35383,6 +35426,8 @@
           if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
           if (typeof lastLibWtRenderKey !== 'undefined') lastLibWtRenderKey = '';
           if (typeof lastBoardHeaderKey !== 'undefined') lastBoardHeaderKey = '';
+          if (typeof resetGoalCompanionState === 'function') resetGoalCompanionState();
+          else if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
           if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
           if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
           if (typeof threadsCardsDirty !== 'undefined') threadsCardsDirty = true;
