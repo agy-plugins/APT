@@ -37,6 +37,9 @@
   const MAX_COMPOSER_QUOTE_TOTAL_CHARS = 16000;
   const QUOTE_PILL_EXPAND_CHARS = 120;
   const EXPANDED_USER_QUOTE_MAX = 400;
+  const HIGHLIGHTED_USER_QUOTE_MAX = 200;
+  const MAX_COMPOSER_DRAFTS = 50;
+  const COMPOSER_QUOTE_TOKEN_CHAR = '\uFFFC';
   const MAX_COMPOSER_ATTACHMENTS = 5;
   const MAX_ATTACHMENT_SINGLE_BYTES = 4 * 1024 * 1024;
   const MAX_ATTACHMENT_TOTAL_BYTES = 8 * 1024 * 1024;
@@ -1401,6 +1404,12 @@
       quoteLimitCountToast: (max) => `Up to ${max} quotes can be attached per message`,
       quoteLimitCharsToast: (maxChars) => `Total quoted text exceeds ${maxChars} characters limit`,
       quoteCharsBadge: (count) => `${count} chars`,
+      quotePreviewLocateBtn: 'Locate source',
+      quotePreviewLocateTip: 'Scroll to and highlight the quoted source message',
+      quotePreviewCloseTip: 'Close quote preview',
+      quoteChipTip: 'Click to highlight & preview full quote',
+      quoteSourceNotFoundToast: 'Quoted source message is not in the current thread stream',
+      quoteInlineLabel: 'Quote',
       attachBtnTip: 'Attach image, file, or workspace reference',
       attachMenuTitle: 'Add attachment',
       attachMenuUploadTitle: 'Upload image / file',
@@ -2870,6 +2879,12 @@
       quoteLimitCountToast: (max) => `单条消息最多叠加 ${max} 条引用`,
       quoteLimitCharsToast: (maxChars) => `引用总字符数已达 ${maxChars} 上限`,
       quoteCharsBadge: (count) => `${count} 字`,
+      quotePreviewLocateBtn: '定位原文',
+      quotePreviewLocateTip: '滚动并高亮聊天流中对应的源消息',
+      quotePreviewCloseTip: '关闭引用预览',
+      quoteChipTip: '点击标记高亮并预览完整引用',
+      quoteSourceNotFoundToast: '当前聊天流中未找到该引用的源消息',
+      quoteInlineLabel: '引用',
       attachBtnTip: '添加图片、文件或引用工作区文件',
       attachMenuTitle: '添加附件',
       attachMenuUploadTitle: '上传图片 / 文件',
@@ -4331,6 +4346,12 @@
       quoteLimitCountToast: (max) => `單則訊息最多疊加 ${max} 則引用`,
       quoteLimitCharsToast: (maxChars) => `引用總字元數已達 ${maxChars} 上限`,
       quoteCharsBadge: (count) => `${count} 字`,
+      quotePreviewLocateBtn: '定位原文',
+      quotePreviewLocateTip: '捲動並高亮聊天流中對應的來源訊息',
+      quotePreviewCloseTip: '關閉引用預覽',
+      quoteChipTip: '點擊標記高亮並預覽完整引用',
+      quoteSourceNotFoundToast: '目前聊天流中找不到該引用的來源訊息',
+      quoteInlineLabel: '引用',
       attachBtnTip: '新增圖片、檔案或引用工作區檔案',
       attachMenuTitle: '新增附件',
       attachMenuUploadTitle: '上傳圖片 / 檔案',
@@ -4786,9 +4807,12 @@
   const openSubDetailIds = new Set();
   const expandedUserMsgIds = new Set();
   const expandedUserQuoteKeys = new Set();
+  const highlightedUserQuoteKeys = new Set();
+  const renderedUserQuoteMetaMap = new Map();
   let threadVisibleCount = THREAD_HISTORY_PAGE_SIZE;
   let briefExpanded = false;
   let isImeComposing = false;
+  let lastCompositionEndAt = 0;
   const boardToastState = {
     text: '',
     tone: 'ok',
@@ -4937,6 +4961,11 @@
   const ctxPopoverCache = new Map();
   let pendingComposerQuotes = [];
   let quoteSeqCounter = 0;
+  const composerQuoteMetaMap = new Map();
+  const composerDraftsByThread = new Map();
+  let selectedComposerQuoteId = '';
+  let composerLastSelectionOffsets = { start: 0, end: 0 };
+  let sourceLocatePulseTimer = null;
   let selectionQuotePopoverOpen = false;
   let selectionQuoteSyncRaf = null;
   let selectionQuoteEventsBound = false;
@@ -5366,6 +5395,9 @@
     lastDecisionsRenderKey = '';
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
     if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
+    if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
+    if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
+    if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
     if (typeof openTraceIds !== 'undefined') openTraceIds.clear();
     if (typeof closedLiveTraceIds !== 'undefined') closedLiveTraceIds.clear();
     if (typeof openSubDetailIds !== 'undefined') openSubDetailIds.clear();
@@ -5400,6 +5432,10 @@
     }
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
       if (typeof closeThreadDrawer === 'function') closeThreadDrawer({ refresh: false });
+    }
+    if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
+    if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+      writeComposerContent(elChatInput, '');
     }
     if (typeof resetExternalCodexState === 'function') {
       resetExternalCodexState({ closePreview: false });
@@ -5459,6 +5495,9 @@
         if (typeof hideMigrationTransitionBanner === 'function') hideMigrationTransitionBanner();
         if (typeof cancelingThreadIds !== 'undefined') cancelingThreadIds.clear();
         if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
+        if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
+        if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
+        if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
         if (typeof resetSlashComposerState === 'function') {
           resetSlashComposerState({ resetCatalog: true });
         }
@@ -5479,6 +5518,10 @@
         }
         if (openThreadId || (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)) {
           closeThreadDrawer({ refresh: false });
+        }
+        if (typeof clearComposerDraftsForScope === 'function') clearComposerDraftsForScope();
+        if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+          writeComposerContent(elChatInput, '');
         }
         if (typeof resetExternalCodexState === 'function') {
           resetExternalCodexState({ closePreview: false });
@@ -5726,7 +5769,10 @@
 
   function syncSendButtonState() {
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
-      if (typeof elChatInput !== 'undefined' && elChatInput) elChatInput.disabled = true;
+      if (typeof elChatInput !== 'undefined' && elChatInput) {
+        if (typeof setComposerDisabled === 'function') setComposerDisabled(elChatInput, true);
+        else elChatInput.disabled = true;
+      }
       if (typeof elSendBtn !== 'undefined' && elSendBtn) elSendBtn.disabled = true;
       return;
     }
@@ -5739,11 +5785,18 @@
         openThreadId &&
         dossierReturnInternalThreadId === openThreadId)
     ) {
-      if (typeof elChatInput !== 'undefined' && elChatInput) elChatInput.disabled = true;
+      if (typeof elChatInput !== 'undefined' && elChatInput) {
+        if (typeof setComposerDisabled === 'function') setComposerDisabled(elChatInput, true);
+        else elChatInput.disabled = true;
+      }
       if (typeof elSendBtn !== 'undefined' && elSendBtn) elSendBtn.disabled = true;
       return;
     }
-    const hasText = elChatInput.value.trim().length > 0;
+    const rawPlainText =
+      typeof readComposerPlainText === 'function'
+        ? readComposerPlainText(elChatInput)
+        : String(elChatInput?.value || '');
+    const hasText = rawPlainText.trim().length > 0;
     const hasQuotes = Boolean(
       typeof pendingComposerQuotes !== 'undefined' &&
         Array.isArray(pendingComposerQuotes) &&
@@ -5764,11 +5817,19 @@
       isRunning && typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
     const t = L();
     if (elChatInput) {
-      elChatInput.placeholder =
+      const nextPh =
         (isCodexRunning ? t.codexRunningPlaceholder : '') ||
         t.composerPh ||
         elChatInput.placeholder ||
         '';
+      if (typeof setComposerPlaceholder === 'function') {
+        setComposerPlaceholder(elChatInput, nextPh);
+      } else {
+        elChatInput.placeholder = nextPh;
+      }
+      if (typeof syncComposerEmptyAttr === 'function') {
+        syncComposerEmptyAttr(elChatInput);
+      }
     }
     if (isRunning && !hasDraft) {
       const isCanceling = Boolean(
@@ -5969,7 +6030,11 @@
     }
     document.getElementById('btn-archive-cur').textContent = t.actArchive;
     document.getElementById('btn-popout-cur').title = t.popoutTip;
-    elChatInput.placeholder = t.composerPh;
+    if (typeof setComposerPlaceholder === 'function') {
+      setComposerPlaceholder(elChatInput, t.composerPh);
+    } else {
+      elChatInput.placeholder = t.composerPh;
+    }
     const ctxPopForLocale =
       (typeof elCtxPopover !== 'undefined' && elCtxPopover) ||
       (typeof document !== 'undefined' && typeof document.getElementById === 'function'
@@ -6074,6 +6139,9 @@
       }
       if (modelMenuOpen) renderModelMenu();
       if (typeof renderComposerQuoteBar === 'function') renderComposerQuoteBar();
+      if (typeof refreshComposerQuotePreviewLocale === 'function') {
+        refreshComposerQuotePreviewLocale();
+      }
       if (typeof renderComposerAttachBar === 'function') renderComposerAttachBar();
       if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
       if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
@@ -16400,6 +16468,14 @@
     return text.trim() ? text : '';
   }
 
+  function extractStepIndexFromMsgId(msgId, item = null) {
+    if (item && Number.isInteger(item.stepIndex) && item.stepIndex >= 0) {
+      return item.stepIndex;
+    }
+    const m = String(msgId || '').match(/(?:^|:)step-(\d+)(?::|$)/i);
+    return m ? Number(m[1]) : undefined;
+  }
+
   function normalizeMessageQuotesList(rawQuotes) {
     if (!Array.isArray(rawQuotes) || !rawQuotes.length) return [];
     const out = [];
@@ -16408,9 +16484,99 @@
       const text = normalizeStructuredQuoteDisplayText(q.text ?? q.content ?? '');
       if (!text) continue;
       const label = String(q.label || 'Quote').trim() || 'Quote';
-      out.push({ label, text });
+      const stepIdx =
+        Number.isInteger(q.sourceStepIndex) && q.sourceStepIndex >= 0
+          ? q.sourceStepIndex
+          : undefined;
+      out.push({
+        label,
+        text,
+        ...(stepIdx !== undefined ? { sourceStepIndex: stepIdx } : {}),
+      });
     }
     return out;
+  }
+
+  function normalizeMessageSegmentsList(rawSegments) {
+    if (!Array.isArray(rawSegments) || !rawSegments.length) return [];
+    const out = [];
+    for (const seg of rawSegments) {
+      if (!seg || typeof seg !== 'object') continue;
+      const segType = String(seg.type || '').trim().toLowerCase();
+      if (segType === 'quote') {
+        const text = normalizeStructuredQuoteDisplayText(seg.text ?? seg.content ?? '');
+        if (!text) continue;
+        const label = String(seg.label || 'Quote').trim() || 'Quote';
+        const stepIdx =
+          Number.isInteger(seg.sourceStepIndex) && seg.sourceStepIndex >= 0
+            ? seg.sourceStepIndex
+            : undefined;
+        out.push({
+          type: 'quote',
+          label,
+          text,
+          ...(stepIdx !== undefined ? { sourceStepIndex: stepIdx } : {}),
+        });
+      } else if (segType === 'text') {
+        const text = String(seg.text ?? '').replace(/\r\n?/g, '\n');
+        if (!text) continue;
+        const prev = out[out.length - 1];
+        if (prev && prev.type === 'text') {
+          prev.text += text;
+        } else {
+          out.push({ type: 'text', text });
+        }
+      }
+    }
+    return out;
+  }
+
+  function saveRenderedUserQuoteMeta(qKey, meta) {
+    const k = String(qKey || '').trim();
+    if (!k || typeof renderedUserQuoteMetaMap === 'undefined' || !renderedUserQuoteMetaMap) return;
+    if (renderedUserQuoteMetaMap.has(k)) {
+      renderedUserQuoteMetaMap.delete(k);
+    }
+    renderedUserQuoteMetaMap.set(k, meta);
+    while (renderedUserQuoteMetaMap.size > 500) {
+      const oldest = renderedUserQuoteMetaMap.keys().next().value;
+      renderedUserQuoteMetaMap.delete(oldest);
+    }
+  }
+
+  function addHighlightedUserQuoteKey(qKey) {
+    const k = String(qKey || '').trim();
+    if (!k || typeof highlightedUserQuoteKeys === 'undefined') return;
+    if (highlightedUserQuoteKeys.has(k)) {
+      highlightedUserQuoteKeys.delete(k);
+    }
+    highlightedUserQuoteKeys.add(k);
+    const maxCap =
+      typeof HIGHLIGHTED_USER_QUOTE_MAX === 'number' ? HIGHLIGHTED_USER_QUOTE_MAX : 200;
+    while (highlightedUserQuoteKeys.size > maxCap) {
+      const oldest = highlightedUserQuoteKeys.values().next().value;
+      highlightedUserQuoteKeys.delete(oldest);
+    }
+  }
+
+  function buildInlineQuotePreviewInnerHtml(qKey, meta, t = {}) {
+    if (!meta) return '';
+    const cleanText = String(meta.text || '');
+    const titleLabel = t.quoteInlineLabel || meta.label || 'Quote';
+    const charLabel =
+      typeof t.quoteCharsBadge === 'function'
+        ? t.quoteCharsBadge(cleanText.length)
+        : `${cleanText.length} chars`;
+    const quoteIconHtml = typeof ICONS !== 'undefined' && ICONS.quote ? ICONS.quote : '';
+    const closeIconHtml = typeof ICONS !== 'undefined' && ICONS.close ? ICONS.close : '×';
+    const hasStep = Number.isInteger(meta.sourceStepIndex) && meta.sourceStepIndex >= 0;
+    const locateTip = t.quotePreviewLocateTip || 'Scroll to quoted source message';
+    const locateText = t.quotePreviewLocateBtn || 'Locate source';
+    const closeTip = t.quotePreviewCloseTip || 'Close quote preview';
+    const locateBtnHtml = hasStep
+      ? `<button type="button" class="pt-quote-preview-btn is-primary" data-locate-inline-quote="${esc(qKey)}" title="${esc(locateTip)}" aria-label="${esc(locateTip)}">${esc(locateText)}</button>`
+      : '';
+    return `<div class="msg-user-inline-quote-preview-hdr"><span class="msg-user-inline-quote-preview-meta"><span class="msg-user-quote-inline-ico" aria-hidden="true">${quoteIconHtml}</span><span>${esc(titleLabel)}</span><span class="pt-quote-preview-chars">${esc(charLabel)}</span></span><span class="msg-user-inline-quote-preview-acts">${locateBtnHtml}<button type="button" class="pt-quote-preview-btn" data-close-inline-quote="${esc(qKey)}" title="${esc(closeTip)}" aria-label="${esc(closeTip)}">${closeIconHtml}</button></span></div><div class="msg-user-inline-quote-preview-body">${esc(cleanText)}</div>`;
   }
 
   function extractLeadingMarkdownQuotes(rawText) {
@@ -16596,12 +16762,22 @@
     id = '',
     text = '',
     quotes = [],
+    segments = [],
     attachments = [],
     rawKeyId = '',
   } = {}) {
     const t = typeof L === 'function' ? L() : {};
-    const resolved =
-      Array.isArray(quotes) && quotes.length > 0
+    const segList = normalizeMessageSegmentsList(segments);
+    const hasInlineSegmentQuotes = segList.some((s) => s && s.type === 'quote');
+    const resolved = hasInlineSegmentQuotes
+      ? {
+          quotes: segList.filter((s) => s && s.type === 'quote'),
+          body: segList
+            .filter((s) => s && s.type === 'text')
+            .map((s) => s.text)
+            .join(''),
+        }
+      : Array.isArray(quotes) && quotes.length > 0
         ? { quotes: normalizeMessageQuotesList(quotes), body: String(text || '') }
         : extractLeadingMarkdownQuotes(text);
     const qList = resolved.quotes;
@@ -16620,29 +16796,71 @@
     const imageIconHtml =
       typeof ICONS !== 'undefined' && ICONS.image ? ICONS.image : '';
     const keyBase = String(rawKeyId || id || 'u');
-    const quotesHtml = qList.length
-      ? `<div class="msg-user-quotes" data-no-quote="1">${qList
-          .map((q, qIdx) => {
-            const qText = q.text;
-            const isExpandable = qText.length > quoteThreshold || qText.includes('\n');
-            const quoteKey = `${keyBase}:${qIdx}`;
-            const qExpanded =
-              isExpandable &&
-              typeof expandedUserQuoteKeys !== 'undefined' &&
-              expandedUserQuoteKeys.has(quoteKey);
-            const innerHtml = `<span class="msg-user-quote-ico" aria-hidden="true">${quoteIconHtml}</span><span class="msg-user-quote-text">${esc(qText)}</span>${
-              isExpandable && chevIconHtml
-                ? `<span class="msg-user-quote-chev" aria-hidden="true">${chevIconHtml}</span>`
-                : ''
-            }`;
-            if (isExpandable) {
-              const tip = t.quoteExpandTip || 'Click to expand or collapse full quote';
-              return `<button type="button" class="msg-user-quote-card is-expandable${qExpanded ? ' is-expanded' : ''}" data-quote-key="${esc(quoteKey)}" aria-expanded="${qExpanded ? 'true' : 'false'}" title="${esc(tip)}">${innerHtml}</button>`;
-            }
-            return `<div class="msg-user-quote-card">${innerHtml}</div>`;
-          })
-          .join('')}</div>`
-      : '';
+    let inlinePreviewHtml = '';
+    let interleavedBodyHtml = '';
+    if (hasInlineSegmentQuotes) {
+      let activeInlineKey = '';
+      let activeInlineMeta = null;
+      const tip = t.quoteChipTip || 'Click to highlight & preview full quote';
+      interleavedBodyHtml = segList
+        .map((seg, segIdx) => {
+          if (seg.type === 'text') {
+            return esc(seg.text);
+          }
+          const inlineKey = `${keyBase}:seg:${segIdx}`;
+          const meta = {
+            key: inlineKey,
+            bubbleKey: keyBase,
+            label: seg.label || 'Quote',
+            text: seg.text,
+            ...(Number.isInteger(seg.sourceStepIndex) && seg.sourceStepIndex >= 0
+              ? { sourceStepIndex: seg.sourceStepIndex }
+              : {}),
+          };
+          saveRenderedUserQuoteMeta(inlineKey, meta);
+          const isHighlighted = Boolean(
+            typeof highlightedUserQuoteKeys !== 'undefined' &&
+              highlightedUserQuoteKeys.has(inlineKey),
+          );
+          if (isHighlighted && !activeInlineMeta) {
+            activeInlineKey = inlineKey;
+            activeInlineMeta = meta;
+          }
+          const oneLine = seg.text.replace(/\s*\n+\s*/g, ' ').trim();
+          const shortPreview = oneLine.length > 64 ? `${oneLine.slice(0, 64)}…` : oneLine;
+          const hoverTitle = seg.text.length > 420 ? `${seg.text.slice(0, 420)}…` : seg.text;
+          return `<button type="button" class="msg-user-quote-inline${isHighlighted ? ' is-highlighted' : ''}" data-inline-quote-key="${esc(inlineKey)}" data-inline-bubble-key="${esc(keyBase)}" aria-expanded="${isHighlighted ? 'true' : 'false'}" title="${esc(tip || hoverTitle)}"><span class="msg-user-quote-inline-ico" aria-hidden="true">${quoteIconHtml}</span><span class="msg-user-quote-inline-text">${esc(shortPreview)}</span></button>`;
+        })
+        .join('');
+      const previewBodyInner = activeInlineMeta
+        ? buildInlineQuotePreviewInnerHtml(activeInlineKey, activeInlineMeta, t)
+        : '';
+      inlinePreviewHtml = `<div class="msg-user-inline-quote-preview" data-inline-quote-preview-for="${esc(keyBase)}" data-no-quote="1"${activeInlineMeta ? '' : ' hidden'}>${previewBodyInner}</div>`;
+    }
+    const quotesHtml =
+      !hasInlineSegmentQuotes && qList.length
+        ? `<div class="msg-user-quotes" data-no-quote="1">${qList
+            .map((q, qIdx) => {
+              const qText = q.text;
+              const isExpandable = qText.length > quoteThreshold || qText.includes('\n');
+              const quoteKey = `${keyBase}:${qIdx}`;
+              const qExpanded =
+                isExpandable &&
+                typeof expandedUserQuoteKeys !== 'undefined' &&
+                expandedUserQuoteKeys.has(quoteKey);
+              const innerHtml = `<span class="msg-user-quote-ico" aria-hidden="true">${quoteIconHtml}</span><span class="msg-user-quote-text">${esc(qText)}</span>${
+                isExpandable && chevIconHtml
+                  ? `<span class="msg-user-quote-chev" aria-hidden="true">${chevIconHtml}</span>`
+                  : ''
+              }`;
+              if (isExpandable) {
+                const tip = t.quoteExpandTip || 'Click to expand or collapse full quote';
+                return `<button type="button" class="msg-user-quote-card is-expandable${qExpanded ? ' is-expanded' : ''}" data-quote-key="${esc(quoteKey)}" aria-expanded="${qExpanded ? 'true' : 'false'}" title="${esc(tip)}">${innerHtml}</button>`;
+              }
+              return `<div class="msg-user-quote-card">${innerHtml}</div>`;
+            })
+            .join('')}</div>`
+        : '';
 
     const canFetchMedia =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
@@ -16672,18 +16890,99 @@
       : '';
 
     const hasQuotesCls = qList.length ? ' has-quotes' : '';
+    const interleavedCls = hasInlineSegmentQuotes ? ' is-interleaved' : '';
     const hasAttachmentsCls = attList.length ? ' has-attachments' : '';
     const hasStructuredTop = Boolean(qList.length || attList.length);
-    const quotesOnlyCls = hasStructuredTop && !bodyText ? ' quotes-only' : '';
-    const innerContent = hasStructuredTop
-      ? `${quotesHtml}${attachmentsHtml}${bodyText ? `<div class="msg-user-body">${esc(bodyText)}</div>` : ''}`
-      : esc(bodyText);
+    const quotesOnlyCls = hasStructuredTop && !bodyText.trim() ? ' quotes-only' : '';
+    const bodyHtml = hasInlineSegmentQuotes
+      ? `<div class="msg-user-body is-interleaved">${interleavedBodyHtml}</div>${inlinePreviewHtml}`
+      : bodyText
+        ? `<div class="msg-user-body">${esc(bodyText)}</div>`
+        : '';
+    const innerContent = hasStructuredTop ? `${quotesHtml}${attachmentsHtml}${bodyHtml}` : esc(bodyText);
     return {
-      html: `<div class="msg-user${clampCls}${hasQuotesCls}${hasAttachmentsCls}${quotesOnlyCls}" data-uid="${esc(id)}">${innerContent}</div>`,
+      html: `<div class="msg-user${clampCls}${hasQuotesCls}${interleavedCls}${hasAttachmentsCls}${quotesOnlyCls}" data-uid="${esc(id)}">${innerContent}</div>`,
       lineCount,
       isLongUser,
       isExpanded,
     };
+  }
+
+  function toggleInlineUserQuote(btn) {
+    const qKey = btn?.dataset?.inlineQuoteKey;
+    if (!qKey) return false;
+    const bubbleEl = btn.closest?.('.msg-user');
+    const bubbleKey = btn.dataset?.inlineBubbleKey || '';
+    const previewEl =
+      bubbleEl?.querySelector?.('.msg-user-inline-quote-preview') ||
+      (bubbleKey && typeof document !== 'undefined' && typeof document.querySelector === 'function'
+        ? document.querySelector(`[data-inline-quote-preview-for="${bubbleKey}"]`)
+        : null);
+    const highlightedNow = Boolean(
+      (typeof highlightedUserQuoteKeys !== 'undefined' && highlightedUserQuoteKeys.has(qKey)) ||
+        btn.classList?.contains?.('is-highlighted'),
+    );
+    if (bubbleEl && typeof bubbleEl.querySelectorAll === 'function') {
+      for (const peer of bubbleEl.querySelectorAll('[data-inline-quote-key]')) {
+        const pKey = peer?.dataset?.inlineQuoteKey;
+        if (pKey && pKey !== qKey && typeof highlightedUserQuoteKeys !== 'undefined') {
+          highlightedUserQuoteKeys.delete(pKey);
+        }
+        peer?.classList?.remove?.('is-highlighted');
+        peer?.setAttribute?.('aria-expanded', 'false');
+      }
+    }
+    if (highlightedNow) {
+      if (typeof highlightedUserQuoteKeys !== 'undefined') {
+        highlightedUserQuoteKeys.delete(qKey);
+      }
+      btn.classList?.remove?.('is-highlighted');
+      btn.setAttribute?.('aria-expanded', 'false');
+      if (previewEl) {
+        previewEl.hidden = true;
+        previewEl.innerHTML = '';
+      }
+      return false;
+    }
+    addHighlightedUserQuoteKey(qKey);
+    btn.classList?.add?.('is-highlighted');
+    btn.setAttribute?.('aria-expanded', 'true');
+    const meta =
+      typeof renderedUserQuoteMetaMap !== 'undefined' ? renderedUserQuoteMetaMap.get(qKey) : null;
+    if (previewEl && meta) {
+      previewEl.innerHTML = buildInlineQuotePreviewInnerHtml(qKey, meta, typeof L === 'function' ? L() : {});
+      previewEl.hidden = false;
+    }
+    if (
+      meta &&
+      Number.isInteger(meta.sourceStepIndex) &&
+      meta.sourceStepIndex >= 0 &&
+      typeof locateQuotedSourceMessage === 'function'
+    ) {
+      locateQuotedSourceMessage(meta, { scroll: false });
+    }
+    return true;
+  }
+
+  function closeInlineUserQuotePreview(closeBtn) {
+    const qKey = closeBtn?.dataset?.closeInlineQuote;
+    const previewEl = closeBtn?.closest?.('.msg-user-inline-quote-preview');
+    const bubbleEl = closeBtn?.closest?.('.msg-user');
+    if (qKey && typeof highlightedUserQuoteKeys !== 'undefined') {
+      highlightedUserQuoteKeys.delete(qKey);
+    }
+    if (bubbleEl && typeof bubbleEl.querySelectorAll === 'function') {
+      for (const peer of bubbleEl.querySelectorAll('[data-inline-quote-key]')) {
+        if (!qKey || peer?.dataset?.inlineQuoteKey === qKey) {
+          peer?.classList?.remove?.('is-highlighted');
+          peer?.setAttribute?.('aria-expanded', 'false');
+        }
+      }
+    }
+    if (previewEl) {
+      previewEl.hidden = true;
+      previewEl.innerHTML = '';
+    }
   }
 
   function bindStreamInteractiveElements(container) {
@@ -16769,8 +17068,43 @@
           );
           if (!item?.text) return;
           if (typeof addComposerQuote === 'function') {
-            addComposerQuote(item.text, { label: 'Quote', clearSelection: false, focusInput: true });
+            const stepIndex = extractStepIndexFromMsgId(item.id, item);
+            addComposerQuote(item.text, {
+              label: 'Quote',
+              sourceMsgId: item.id,
+              ...(stepIndex !== undefined ? { sourceStepIndex: stepIndex } : {}),
+              clearSelection: false,
+              focusInput: true,
+            });
           }
+          return;
+        }
+        const inlineQuoteBtn = e.target?.closest?.('[data-inline-quote-key]');
+        if (inlineQuoteBtn) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          toggleInlineUserQuote(inlineQuoteBtn);
+          return;
+        }
+        const locateInlineBtn = e.target?.closest?.('[data-locate-inline-quote]');
+        if (locateInlineBtn) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const qKey = locateInlineBtn.dataset?.locateInlineQuote;
+          const meta =
+            qKey && typeof renderedUserQuoteMetaMap !== 'undefined'
+              ? renderedUserQuoteMetaMap.get(qKey)
+              : null;
+          if (meta && typeof locateQuotedSourceMessage === 'function') {
+            locateQuotedSourceMessage(meta, { scroll: true });
+          }
+          return;
+        }
+        const closeInlineBtn = e.target?.closest?.('[data-close-inline-quote]');
+        if (closeInlineBtn) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          closeInlineUserQuotePreview(closeInlineBtn);
         }
       });
       container.addEventListener(
@@ -16857,8 +17191,46 @@
         );
         if (!item?.text) return;
         if (typeof addComposerQuote === 'function') {
-          addComposerQuote(item.text, { label: 'Quote', clearSelection: false, focusInput: true });
+          const stepIndex = extractStepIndexFromMsgId(item.id, item);
+          addComposerQuote(item.text, {
+            label: 'Quote',
+            sourceMsgId: item.id,
+            ...(stepIndex !== undefined ? { sourceStepIndex: stepIndex } : {}),
+            clearSelection: false,
+            focusInput: true,
+          });
         }
+      });
+    });
+
+    container.querySelectorAll('[data-inline-quote-key]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        toggleInlineUserQuote(btn);
+      });
+    });
+
+    container.querySelectorAll('[data-locate-inline-quote]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const qKey = btn.dataset?.locateInlineQuote;
+        const meta =
+          qKey && typeof renderedUserQuoteMetaMap !== 'undefined'
+            ? renderedUserQuoteMetaMap.get(qKey)
+            : null;
+        if (meta && typeof locateQuotedSourceMessage === 'function') {
+          locateQuotedSourceMessage(meta, { scroll: true });
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-close-inline-quote]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        closeInlineUserQuotePreview(btn);
       });
     });
   }
@@ -20440,7 +20812,11 @@
       elComposerWrap.hidden = ext;
     }
     if (typeof elChatInput !== 'undefined' && elChatInput) {
-      elChatInput.disabled = ext;
+      if (typeof setComposerDisabled === 'function') {
+        setComposerDisabled(elChatInput, ext);
+      } else {
+        elChatInput.disabled = ext;
+      }
     }
     if (typeof elSendBtn !== 'undefined' && elSendBtn && ext) {
       elSendBtn.disabled = true;
@@ -20686,6 +21062,9 @@
       return;
     }
 
+    if (openThreadId && typeof saveComposerDraftForThread === 'function') {
+      saveComposerDraftForThread(openThreadId);
+    }
     abortOpenThreadRequest();
     abortOpenExternalCodexRequest();
     closeModelMenu({ restoreHeader: false });
@@ -20694,6 +21073,9 @@
     }
     if (typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: true });
+    }
+    if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+      writeComposerContent(elChatInput, '');
     }
     if (typeof resetThreadAttachmentsState === 'function') {
       resetThreadAttachmentsState({ clearAttachments: true });
@@ -20730,6 +21112,8 @@
     openSubDetailIds.clear();
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
     if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
+    if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
+    if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -28279,7 +28663,11 @@
         : null);
     if (compWrap) compWrap.hidden = flag;
     if (typeof elChatInput !== 'undefined' && elChatInput) {
-      elChatInput.disabled = flag;
+      if (typeof setComposerDisabled === 'function') {
+        setComposerDisabled(elChatInput, flag);
+      } else {
+        elChatInput.disabled = flag;
+      }
     }
     if (typeof elSendBtn !== 'undefined' && elSendBtn && flag) {
       elSendBtn.disabled = true;
@@ -28770,6 +29158,8 @@
         const pendingFlag = Boolean(it.pending);
         const rawQuotes = Array.isArray(it.quotes) ? it.quotes : null;
         const quotesSig = rawQuotes && rawQuotes.length ? JSON.stringify(rawQuotes) : '';
+        const rawSegments = Array.isArray(it.segments) ? it.segments : null;
+        const segmentsSig = rawSegments && rawSegments.length ? JSON.stringify(rawSegments) : '';
         const rawAttachments = Array.isArray(it.attachments) ? it.attachments : null;
         const attachCapSig =
           typeof supportsThreadAttachments === 'function' && supportsThreadAttachments()
@@ -28779,9 +29169,15 @@
           rawAttachments && rawAttachments.length
             ? `${attachCapSig}|${JSON.stringify(rawAttachments)}`
             : '';
+        const stepIdx =
+          typeof extractStepIndexFromMsgId === 'function'
+            ? extractStepIndexFromMsgId(it.id, it)
+            : undefined;
         itemSpecs.push({
           key: `user:${rawKeyId}`,
-          sig: `${loc}|${pendingFlag ? '1' : '0'}|${quotesSig}|${attachmentsSig}|${txt}`,
+          msgId: it.id || '',
+          stepIndex: stepIdx,
+          sig: `${loc}|${pendingFlag ? '1' : '0'}|${quotesSig}|${segmentsSig}|${attachmentsSig}|${txt}`,
           renderHtml: () => {
             const bubble =
               typeof buildUserMessageBubbleHtml === 'function'
@@ -28789,6 +29185,7 @@
                     id: it.id,
                     text: txt,
                     quotes: rawQuotes || [],
+                    segments: rawSegments || [],
                     attachments: rawAttachments || [],
                     rawKeyId,
                   })
@@ -28969,8 +29366,14 @@
             typeof canUseSelectionQuote === 'function' &&
             canUseSelectionQuote(),
         );
+        const stepIdx =
+          typeof extractStepIndexFromMsgId === 'function'
+            ? extractStepIndexFromMsgId(it.id, it)
+            : undefined;
         itemSpecs.push({
           key: `ast:${rawKeyId}:f`,
+          msgId: it.id || '',
+          stepIndex: stepIdx,
           sig: `${loc}|f|${showFoot ? '1' : '0'}|${canQuoteFoot ? '1' : '0'}|${turnTs}|${astText}`,
           renderHtml: () => {
             const turnAgo = showFoot ? relTimeAgo(it.createdAt) : '';
@@ -29147,6 +29550,10 @@
         if (node && node.dataset) {
           node.dataset.streamKey = spec.key;
           node.dataset.streamSig = spec.sig;
+          if (spec.msgId) node.dataset.msgId = String(spec.msgId);
+          if (Number.isInteger(spec.stepIndex) && spec.stepIndex >= 0) {
+            node.dataset.stepIndex = String(spec.stepIndex);
+          }
         }
         return node;
       };
@@ -29289,13 +29696,26 @@
   }
 
   function autoResizeInput() {
-    elChatInput.style.height = 'auto';
-    elChatInput.style.height = `${Math.min(elChatInput.scrollHeight, 132)}px`;
+    if (typeof elChatInput !== 'undefined' && elChatInput && elChatInput.style) {
+      elChatInput.style.height = 'auto';
+      const isRich =
+        typeof isRichComposerEditorEl === 'function' && isRichComposerEditorEl(elChatInput);
+      if (!isRich && typeof elChatInput.scrollHeight === 'number') {
+        elChatInput.style.height = `${Math.min(elChatInput.scrollHeight, 132)}px`;
+      }
+    }
+    if (typeof syncComposerEmptyAttr === 'function') {
+      syncComposerEmptyAttr(elChatInput);
+    }
     syncSendButtonState();
   }
 
   async function openThreadDrawer(threadId) {
     if (!threadId) return;
+    const isSameThreadReopen = Boolean(openThreadId && openThreadId === threadId);
+    if (openThreadId && openThreadId !== threadId && typeof saveComposerDraftForThread === 'function') {
+      saveComposerDraftForThread(openThreadId);
+    }
     if (typeof abortOpenExternalCodexRequest === 'function') {
       abortOpenExternalCodexRequest();
     }
@@ -29315,10 +29735,15 @@
       resetSlashComposerState({ resetCatalog: false });
     }
     if (typeof resetSelectionQuoteState === 'function') {
-      resetSelectionQuoteState({ clearQuotes: openThreadId !== threadId });
+      resetSelectionQuoteState({ clearQuotes: !isSameThreadReopen });
+    }
+    if (!isSameThreadReopen) {
+      if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+        writeComposerContent(elChatInput, '');
+      }
     }
     if (typeof resetThreadAttachmentsState === 'function') {
-      resetThreadAttachmentsState({ clearAttachments: openThreadId !== threadId });
+      resetThreadAttachmentsState({ clearAttachments: !isSameThreadReopen });
     }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: false });
@@ -29360,6 +29785,8 @@
     openSubDetailIds.clear();
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
     if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
+    if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
+    if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -29384,6 +29811,14 @@
           dossierReturnInternalThreadId &&
           dossierReturnInternalThreadId === threadId),
     );
+    if (
+      !isSameThreadReopen &&
+      !isInternalFirstFrame &&
+      !preview?.archived &&
+      typeof restoreComposerDraftForThread === 'function'
+    ) {
+      restoreComposerDraftForThread(threadId);
+    }
     if (preview) {
       renderThreadHeader(preview);
     } else {
@@ -29482,6 +29917,9 @@
   }
 
   function closeThreadDrawer({ refresh = true } = {}) {
+    if (openThreadId && typeof saveComposerDraftForThread === 'function') {
+      saveComposerDraftForThread(openThreadId);
+    }
     abortOpenThreadRequest();
     if (typeof abortOpenExternalCodexRequest === 'function') {
       abortOpenExternalCodexRequest();
@@ -29492,6 +29930,11 @@
     }
     if (typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: true });
+    }
+    if (typeof writeComposerContent === 'function' && typeof elChatInput !== 'undefined' && elChatInput) {
+      writeComposerContent(elChatInput, '');
+    } else if (typeof elChatInput !== 'undefined' && elChatInput) {
+      elChatInput.value = '';
     }
     if (typeof resetThreadAttachmentsState === 'function') {
       resetThreadAttachmentsState({ clearAttachments: true });
@@ -29527,6 +29970,8 @@
     openSubDetailIds.clear();
     if (typeof expandedUserMsgIds !== 'undefined') expandedUserMsgIds.clear();
     if (typeof expandedUserQuoteKeys !== 'undefined') expandedUserQuoteKeys.clear();
+    if (typeof highlightedUserQuoteKeys !== 'undefined') highlightedUserQuoteKeys.clear();
+    if (typeof renderedUserQuoteMetaMap !== 'undefined') renderedUserQuoteMetaMap.clear();
     if (typeof threadVisibleCount !== 'undefined') {
       threadVisibleCount =
         typeof THREAD_HISTORY_PAGE_SIZE === 'number' ? THREAD_HISTORY_PAGE_SIZE : 40;
@@ -29731,16 +30176,46 @@
     }
     if (!openThreadId) return;
     const { bypassHostCmdCheck = false } = options || {};
-    const draftRawValue = elChatInput.value;
-    const text = draftRawValue.trim();
-    const savedQuotes =
-      typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
-        ? pendingComposerQuotes.map((q) => ({
-            id: q.id,
-            label: q.label || 'Quote',
-            text: String(q.text || ''),
-          }))
+    const isRichNow =
+      typeof isRichComposerEditorEl === 'function' && isRichComposerEditorEl(elChatInput);
+    const rawEditorSegments =
+      typeof readComposerSegments === 'function' ? readComposerSegments(elChatInput) : [];
+    const draftRawValue =
+      typeof readComposerPlainText === 'function'
+        ? readComposerPlainText(elChatInput)
+        : String(elChatInput?.value || '');
+    const savedSegments =
+      typeof cleanComposerSegmentsForSend === 'function' && rawEditorSegments.length > 0
+        ? cleanComposerSegmentsForSend(rawEditorSegments)
         : [];
+    const text =
+      savedSegments.length > 0 && typeof derivePlainTextFromSegments === 'function'
+        ? derivePlainTextFromSegments(savedSegments)
+        : draftRawValue.trim();
+    const savedQuotes =
+      isRichNow && savedSegments.length > 0
+        ? savedSegments
+            .filter((s) => s && s.type === 'quote')
+            .map((q) => ({
+              id: q.id,
+              label: q.label || 'Quote',
+              text: String(q.text || ''),
+              ...(Number.isInteger(q.sourceStepIndex) && q.sourceStepIndex >= 0
+                ? { sourceStepIndex: q.sourceStepIndex }
+                : {}),
+              ...(q.sourceMsgId ? { sourceMsgId: q.sourceMsgId } : {}),
+            }))
+        : typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
+          ? pendingComposerQuotes.map((q) => ({
+              id: q.id,
+              label: q.label || 'Quote',
+              text: String(q.text || ''),
+              ...(Number.isInteger(q.sourceStepIndex) && q.sourceStepIndex >= 0
+                ? { sourceStepIndex: q.sourceStepIndex }
+                : {}),
+              ...(q.sourceMsgId ? { sourceMsgId: q.sourceMsgId } : {}),
+            }))
+          : [];
     const savedAttachments =
       typeof pendingComposerAttachments !== 'undefined' && Array.isArray(pendingComposerAttachments)
         ? pendingComposerAttachments.map((a) => ({ ...a }))
@@ -29824,7 +30299,14 @@
 
     sendFollowUpInFlight = true;
     elSendBtn.disabled = true;
-    elChatInput.value = '';
+    if (typeof composerDraftsByThread !== 'undefined' && composerDraftsByThread) {
+      composerDraftsByThread.delete(targetThreadId);
+    }
+    if (typeof writeComposerContent === 'function') {
+      writeComposerContent(elChatInput, '');
+    } else if (elChatInput) {
+      elChatInput.value = '';
+    }
     if (typeof clearActiveSlashSkill === 'function') {
       clearActiveSlashSkill();
     }
@@ -29844,6 +30326,7 @@
             id: 'temp-pending',
             text,
             quotes: savedQuotes,
+            segments: savedSegments,
             attachments: savedAttachments,
             rawKeyId: 'temp-pending',
           }).html
@@ -29864,18 +30347,40 @@
       const stillSameThread =
         typeof openThreadId === 'undefined' || openThreadId === targetThreadId;
       if (!stillSameThread) return;
-      if (elChatInput && !String(elChatInput.value || '').trim() && draftRawValue) {
-        elChatInput.value = draftRawValue;
-      }
-      if (
-        savedQuotes.length > 0 &&
-        typeof pendingComposerQuotes !== 'undefined' &&
-        Array.isArray(pendingComposerQuotes) &&
-        pendingComposerQuotes.length === 0
-      ) {
-        pendingComposerQuotes.push(...savedQuotes);
-        if (typeof renderComposerQuoteBar === 'function') {
-          renderComposerQuoteBar();
+      const composerIsCurrentlyEmpty =
+        typeof isComposerEmpty === 'function'
+          ? isComposerEmpty(elChatInput)
+          : !String(elChatInput?.value || '').trim() &&
+            (typeof pendingComposerQuotes === 'undefined' ||
+              !Array.isArray(pendingComposerQuotes) ||
+              pendingComposerQuotes.length === 0);
+      if (composerIsCurrentlyEmpty) {
+        if (
+          isRichNow &&
+          typeof writeComposerContent === 'function' &&
+          (rawEditorSegments.length > 0 || draftRawValue || savedQuotes.length > 0)
+        ) {
+          writeComposerContent(
+            elChatInput,
+            rawEditorSegments.length > 0
+              ? { segments: rawEditorSegments }
+              : { text: draftRawValue, quotes: savedQuotes },
+          );
+        } else {
+          if (elChatInput && !String(elChatInput.value || '').trim() && draftRawValue) {
+            elChatInput.value = draftRawValue;
+          }
+          if (
+            savedQuotes.length > 0 &&
+            typeof pendingComposerQuotes !== 'undefined' &&
+            Array.isArray(pendingComposerQuotes) &&
+            pendingComposerQuotes.length === 0
+          ) {
+            pendingComposerQuotes.push(...savedQuotes);
+            if (typeof renderComposerQuoteBar === 'function') {
+              renderComposerQuoteBar();
+            }
+          }
         }
       }
       if (
@@ -29905,16 +30410,18 @@
       let effectiveMessage = text;
       if (savedQuotes.length > 0 && !quotesCapOk) {
         effectiveMessage =
-          typeof formatComposerQuotesAsMarkdown === 'function'
-            ? formatComposerQuotesAsMarkdown(savedQuotes, text)
-            : `${savedQuotes
-                .map((q) =>
-                  String(q.text || '')
-                    .split('\n')
-                    .map((line) => (line ? `> ${line}` : '>'))
-                    .join('\n'),
-                )
-                .join('\n\n')}${text ? `\n\n${text}` : ''}`;
+          typeof formatComposerSegmentsAsMarkdown === 'function' && savedSegments.length > 0
+            ? formatComposerSegmentsAsMarkdown(savedSegments)
+            : typeof formatComposerQuotesAsMarkdown === 'function'
+              ? formatComposerQuotesAsMarkdown(savedQuotes, text)
+              : `${savedQuotes
+                  .map((q) =>
+                    String(q.text || '')
+                      .split('\n')
+                      .map((line) => (line ? `> ${line}` : '>'))
+                      .join('\n'),
+                  )
+                  .join('\n\n')}${text ? `\n\n${text}` : ''}`;
       }
       const sendPayload = buildScopePayload({
         threadId: targetThreadId,
@@ -29924,7 +30431,27 @@
         sendPayload.quotes = savedQuotes.map((q) => ({
           label: q.label || 'Quote',
           text: q.text,
+          ...(Number.isInteger(q.sourceStepIndex) && q.sourceStepIndex >= 0
+            ? { sourceStepIndex: q.sourceStepIndex }
+            : {}),
         }));
+        if (savedSegments.length > 0) {
+          sendPayload.segments = savedSegments.map((seg) =>
+            seg.type === 'quote'
+              ? {
+                  type: 'quote',
+                  text: seg.text,
+                  label: seg.label || 'Quote',
+                  ...(Number.isInteger(seg.sourceStepIndex) && seg.sourceStepIndex >= 0
+                    ? { sourceStepIndex: seg.sourceStepIndex }
+                    : {}),
+                }
+              : {
+                  type: 'text',
+                  text: String(seg.text || ''),
+                },
+          );
+        }
       }
       if (savedAttachments.length > 0 && attachCapOk) {
         sendPayload.attachments = savedAttachments.map((att) =>
@@ -30014,7 +30541,11 @@
   }
 
   function isSendButtonStopMode() {
-    const hasText = Boolean(elChatInput?.value?.trim().length);
+    const rawPlainText =
+      typeof readComposerPlainText === 'function'
+        ? readComposerPlainText(elChatInput)
+        : String(elChatInput?.value || '');
+    const hasText = rawPlainText.trim().length > 0;
     const hasQuotes = Boolean(
       typeof pendingComposerQuotes !== 'undefined' &&
         Array.isArray(pendingComposerQuotes) &&
@@ -30149,6 +30680,1344 @@
     return fallbackVar || null;
   }
 
+  function getComposerInputEl() {
+    return getQuoteDomNode(
+      'chat-input',
+      typeof elChatInput !== 'undefined' ? elChatInput : null,
+    );
+  }
+
+  function isRichComposerEditorEl(el = getComposerInputEl()) {
+    if (!el || typeof el !== 'object') return false;
+    const tag = String(el.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'INPUT') return false;
+    const isRichAttr = Boolean(
+      el.dataset?.ptRichEditor === '1' ||
+        el.classList?.contains?.('chat-input-editor') ||
+        el.isContentEditable === true ||
+        el.contentEditable === 'true' ||
+        (typeof el.getAttribute === 'function' && el.getAttribute('contenteditable') === 'true'),
+    );
+    if (!isRichAttr) return false;
+    return Boolean(el.childNodes && typeof el.appendChild === 'function');
+  }
+
+  function createComposerTextNode(text) {
+    const val = String(text ?? '');
+    if (typeof document !== 'undefined' && typeof document.createTextNode === 'function') {
+      return document.createTextNode(val);
+    }
+    return {
+      nodeType: 3,
+      nodeValue: val,
+      textContent: val,
+      parentNode: null,
+    };
+  }
+
+  function createComposerBrNode(sentinel = false) {
+    const br =
+      typeof document !== 'undefined' && typeof document.createElement === 'function'
+        ? document.createElement('br')
+        : { nodeType: 1, tagName: 'BR', childNodes: [], children: [], dataset: {}, parentNode: null };
+    if (sentinel) {
+      if (br.dataset) br.dataset.ptSentinel = '1';
+      else if (typeof br.setAttribute === 'function') br.setAttribute('data-pt-sentinel', '1');
+    }
+    return br;
+  }
+
+  function isSentinelBrNode(node, idx, allNodes) {
+    if (!node || node.nodeType !== 1 || String(node.tagName || '').toUpperCase() !== 'BR') {
+      return false;
+    }
+    if (
+      node.dataset?.ptSentinel === '1' ||
+      (typeof node.getAttribute === 'function' && node.getAttribute('data-pt-sentinel') === '1')
+    ) {
+      return true;
+    }
+    return Array.isArray(allNodes) && allNodes.length === 1 && idx === 0;
+  }
+
+  function saveComposerQuoteMeta(meta) {
+    if (!meta || !meta.id || typeof composerQuoteMetaMap === 'undefined' || !composerQuoteMetaMap) {
+      return;
+    }
+    const qId = String(meta.id);
+    if (composerQuoteMetaMap.has(qId)) {
+      composerQuoteMetaMap.delete(qId);
+    }
+    composerQuoteMetaMap.set(qId, {
+      id: qId,
+      label: String(meta.label || 'Quote').trim() || 'Quote',
+      text: String(meta.text || ''),
+      ...(Number.isInteger(meta.sourceStepIndex) && meta.sourceStepIndex >= 0
+        ? { sourceStepIndex: meta.sourceStepIndex }
+        : {}),
+      ...(meta.sourceMsgId ? { sourceMsgId: String(meta.sourceMsgId) } : {}),
+    });
+    if (composerQuoteMetaMap.size > 300) {
+      const activeIds = new Set(
+        (typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
+          ? pendingComposerQuotes
+          : []
+        ).map((q) => q?.id),
+      );
+      for (const k of composerQuoteMetaMap.keys()) {
+        if (composerQuoteMetaMap.size <= 300) break;
+        if (!activeIds.has(k)) composerQuoteMetaMap.delete(k);
+      }
+    }
+  }
+
+  function createComposerQuoteChipEl(meta) {
+    const t = typeof L === 'function' ? L() : {};
+    const span = document.createElement('span');
+    span.className = 'composer-quote-chip';
+    span.setAttribute('contenteditable', 'false');
+    span.setAttribute('data-quote-id', String(meta.id || ''));
+    span.setAttribute('role', 'button');
+    span.setAttribute('tabindex', '-1');
+    const cleanText = String(meta.text || '');
+    const oneLine = cleanText.replace(/\s*\n+\s*/g, ' ').trim();
+    const shortPreview = oneLine.length > 48 ? `${oneLine.slice(0, 48)}…` : oneLine;
+    const isSel =
+      typeof selectedComposerQuoteId !== 'undefined' &&
+      Boolean(selectedComposerQuoteId) &&
+      selectedComposerQuoteId === meta.id;
+    span.setAttribute('aria-label', `${meta.label || 'Quote'}: ${shortPreview}`);
+    span.setAttribute('aria-selected', isSel ? 'true' : 'false');
+    span.title = t.quoteChipTip || 'Click to highlight & preview full quote';
+    if (isSel) {
+      span.classList?.add?.('is-selected');
+    }
+    const ico = document.createElement('span');
+    ico.className = 'composer-quote-chip-ico';
+    ico.setAttribute('aria-hidden', 'true');
+    ico.innerHTML = typeof ICONS !== 'undefined' && ICONS.quote ? ICONS.quote : '';
+    const txt = document.createElement('span');
+    txt.className = 'composer-quote-chip-text';
+    txt.textContent = shortPreview;
+    span.appendChild(ico);
+    span.appendChild(txt);
+    return span;
+  }
+
+  function isComposerChipNode(node) {
+    if (!node || node.nodeType !== 1) return false;
+    return Boolean(
+      node.classList?.contains?.('composer-quote-chip') ||
+        (typeof node.getAttribute === 'function' && node.getAttribute('data-quote-id') !== null) ||
+        node.dataset?.quoteId,
+    );
+  }
+
+  function getChipQuoteId(node) {
+    if (!node || node.nodeType !== 1) return '';
+    return String(
+      node.dataset?.quoteId ||
+        (typeof node.getAttribute === 'function' ? node.getAttribute('data-quote-id') : '') ||
+        '',
+    ).trim();
+  }
+
+  function readRichComposerProjection(el = getComposerInputEl()) {
+    const tokens = [];
+    const segments = [];
+    const quotes = [];
+    let logicalText = '';
+    let plainText = '';
+    if (!el || !el.childNodes) {
+      return { tokens, segments, quotes, logicalText, plainText };
+    }
+    const topNodes = [...el.childNodes];
+    const pushTextSeg = (str) => {
+      const clean = String(str || '').replace(/\r\n?/g, '\n');
+      if (!clean) return;
+      plainText += clean;
+      const last = segments[segments.length - 1];
+      if (last && last.type === 'text') {
+        last.text += clean;
+      } else {
+        segments.push({ type: 'text', text: clean });
+      }
+    };
+    const walkFlatNode = (node, idx, siblingList) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const val = String(node.nodeValue ?? node.textContent ?? '').replace(/\r\n?/g, '\n');
+        const start = logicalText.length;
+        logicalText += val;
+        const end = logicalText.length;
+        tokens.push({ kind: 'text', node, text: val, start, end });
+        pushTextSeg(val);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = String(node.tagName || '').toUpperCase();
+      if (isComposerChipNode(node)) {
+        const qId = getChipQuoteId(node);
+        const stored =
+          qId && typeof composerQuoteMetaMap !== 'undefined' && composerQuoteMetaMap
+            ? composerQuoteMetaMap.get(qId)
+            : null;
+        const meta = stored || {
+          id: qId || `q-orphan-${tokens.length}`,
+          label: 'Quote',
+          text: String(node.textContent || '').trim(),
+        };
+        const start = logicalText.length;
+        logicalText += typeof COMPOSER_QUOTE_TOKEN_CHAR === 'string' ? COMPOSER_QUOTE_TOKEN_CHAR : '\uFFFC';
+        const end = logicalText.length;
+        tokens.push({ kind: 'chip', node, id: meta.id, meta, start, end });
+        const qEntry = {
+          id: meta.id,
+          label: meta.label || 'Quote',
+          text: meta.text,
+          ...(Number.isInteger(meta.sourceStepIndex) && meta.sourceStepIndex >= 0
+            ? { sourceStepIndex: meta.sourceStepIndex }
+            : {}),
+          ...(meta.sourceMsgId ? { sourceMsgId: meta.sourceMsgId } : {}),
+        };
+        quotes.push(qEntry);
+        segments.push({ type: 'quote', ...qEntry });
+        return;
+      }
+      if (tag === 'BR') {
+        const sentinel = isSentinelBrNode(node, idx, siblingList);
+        const start = logicalText.length;
+        if (!sentinel) {
+          logicalText += '\n';
+          pushTextSeg('\n');
+        }
+        const end = logicalText.length;
+        tokens.push({ kind: 'br', node, sentinel, start, end });
+        return;
+      }
+      const isBlock = tag === 'DIV' || tag === 'P' || tag === 'LI' || tag === 'BLOCKQUOTE';
+      if (isBlock && logicalText && !logicalText.endsWith('\n')) {
+        logicalText += '\n';
+        pushTextSeg('\n');
+      }
+      const inner = node.childNodes ? [...node.childNodes] : [];
+      for (let i = 0; i < inner.length; i += 1) {
+        walkFlatNode(inner[i], i, inner);
+      }
+    };
+    for (let i = 0; i < topNodes.length; i += 1) {
+      walkFlatNode(topNodes[i], i, topNodes);
+    }
+    return { tokens, segments, quotes, logicalText, plainText };
+  }
+
+  function readComposerLogicalText(el = getComposerInputEl()) {
+    if (!el) return '';
+    if (isRichComposerEditorEl(el)) {
+      return readRichComposerProjection(el).logicalText;
+    }
+    return String(el.value || '');
+  }
+
+  function readComposerPlainText(el = getComposerInputEl()) {
+    if (!el) return '';
+    if (isRichComposerEditorEl(el)) {
+      return readRichComposerProjection(el).plainText;
+    }
+    return String(el.value || '');
+  }
+
+  function readComposerSegments(el = getComposerInputEl()) {
+    if (!el) return [];
+    if (isRichComposerEditorEl(el)) {
+      return readRichComposerProjection(el).segments.map((seg) => ({ ...seg }));
+    }
+    const out = [];
+    const quotes =
+      typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
+        ? pendingComposerQuotes
+        : [];
+    for (const q of quotes) {
+      if (!q || !q.text) continue;
+      out.push({
+        type: 'quote',
+        id: q.id,
+        label: q.label || 'Quote',
+        text: String(q.text || ''),
+        ...(Number.isInteger(q.sourceStepIndex) && q.sourceStepIndex >= 0
+          ? { sourceStepIndex: q.sourceStepIndex }
+          : {}),
+      });
+    }
+    const text = String(el.value || '');
+    if (text) {
+      out.push({ type: 'text', text });
+    }
+    return out;
+  }
+
+  function cleanComposerSegmentsForSend(rawSegments) {
+    if (!Array.isArray(rawSegments) || !rawSegments.length) return [];
+    const merged = [];
+    for (const seg of rawSegments) {
+      if (!seg || typeof seg !== 'object') continue;
+      if (seg.type === 'quote') {
+        const cleanQ = truncateQuoteTextSafe(seg.text ?? '');
+        if (!cleanQ) continue;
+        merged.push({
+          type: 'quote',
+          id: seg.id,
+          label: String(seg.label || 'Quote').trim() || 'Quote',
+          text: cleanQ,
+          ...(Number.isInteger(seg.sourceStepIndex) && seg.sourceStepIndex >= 0
+            ? { sourceStepIndex: seg.sourceStepIndex }
+            : {}),
+          ...(seg.sourceMsgId ? { sourceMsgId: String(seg.sourceMsgId) } : {}),
+        });
+      } else if (seg.type === 'text') {
+        const txt = String(seg.text ?? '').replace(/\r\n?/g, '\n');
+        if (!txt) continue;
+        const prev = merged[merged.length - 1];
+        if (prev && prev.type === 'text') {
+          prev.text += txt;
+        } else {
+          merged.push({ type: 'text', text: txt });
+        }
+      }
+    }
+    const hasQuotes = merged.some((s) => s.type === 'quote');
+    const hasNonWsText = merged.some((s) => s.type === 'text' && s.text.trim().length > 0);
+    if (hasQuotes && !hasNonWsText) {
+      return merged.filter((s) => s.type === 'quote');
+    }
+    if (merged.length > 0 && merged[0].type === 'text') {
+      merged[0].text = merged[0].text.replace(/^\s+/, '');
+      if (!merged[0].text) merged.shift();
+    }
+    if (merged.length > 0 && merged[merged.length - 1].type === 'text') {
+      merged[merged.length - 1].text = merged[merged.length - 1].text.replace(/\s+$/, '');
+      if (!merged[merged.length - 1].text) merged.pop();
+    }
+    return merged;
+  }
+
+  function derivePlainTextFromSegments(segments) {
+    if (!Array.isArray(segments) || !segments.length) return '';
+    let out = '';
+    for (let i = 0; i < segments.length; i += 1) {
+      const seg = segments[i];
+      if (!seg || seg.type !== 'text') continue;
+      let piece = String(seg.text || '');
+      const prevIsQuote = i > 0 && segments[i - 1]?.type === 'quote';
+      if (prevIsQuote && (out === '' || out.endsWith('\n')) && piece.startsWith(' ')) {
+        piece = piece.slice(1);
+      }
+      out += piece;
+    }
+    return out.trim();
+  }
+
+  function formatComposerSegmentsAsMarkdown(segments) {
+    const list = Array.isArray(segments) ? segments : [];
+    const quotes = list.filter((s) => s && s.type === 'quote');
+    if (!quotes.length) return derivePlainTextFromSegments(list);
+    const allQuotesFirst = list.every((s, idx) => s.type === 'quote' || idx >= quotes.length);
+    if (allQuotesFirst) {
+      return formatComposerQuotesAsMarkdown(quotes, derivePlainTextFromSegments(list));
+    }
+    const chunks = [];
+    for (const seg of list) {
+      if (!seg) continue;
+      if (seg.type === 'quote') {
+        const clean = truncateQuoteTextSafe(seg.text || '');
+        if (!clean) continue;
+        chunks.push(
+          clean
+            .split('\n')
+            .map((line) => (line ? `> ${line}` : '>'))
+            .join('\n'),
+        );
+      } else if (seg.type === 'text') {
+        const t = String(seg.text || '').trim();
+        if (t) chunks.push(t);
+      }
+    }
+    return chunks.join('\n\n');
+  }
+
+  function isComposerEmpty(el = getComposerInputEl()) {
+    if (!el) return true;
+    if (isRichComposerEditorEl(el)) {
+      const proj = readRichComposerProjection(el);
+      return proj.quotes.length === 0 && proj.plainText.trim().length === 0;
+    }
+    const hasQuotes =
+      typeof pendingComposerQuotes !== 'undefined' &&
+      Array.isArray(pendingComposerQuotes) &&
+      pendingComposerQuotes.length > 0;
+    return !hasQuotes && String(el.value || '').trim().length === 0;
+  }
+
+  function syncComposerEmptyAttr(el = getComposerInputEl()) {
+    if (!el || !isRichComposerEditorEl(el)) return;
+    const proj = readRichComposerProjection(el);
+    const trulyEmpty = proj.quotes.length === 0 && proj.logicalText.length === 0;
+    if (el.dataset) {
+      el.dataset.empty = trulyEmpty ? 'true' : 'false';
+    } else if (typeof el.setAttribute === 'function') {
+      el.setAttribute('data-empty', trulyEmpty ? 'true' : 'false');
+    }
+  }
+
+  function setComposerDisabled(el, flag) {
+    if (!el) return;
+    const disabled = Boolean(flag);
+    el.disabled = disabled;
+    if (isRichComposerEditorEl(el)) {
+      if (el.dataset) el.dataset.ptRichEditor = '1';
+      if (typeof el.setAttribute === 'function') {
+        el.setAttribute('contenteditable', disabled ? 'false' : 'true');
+        if (disabled) el.setAttribute('aria-disabled', 'true');
+        else el.removeAttribute?.('aria-disabled');
+      }
+      el.contentEditable = disabled ? 'false' : 'true';
+      el.classList?.toggle?.('is-disabled', disabled);
+    }
+  }
+
+  function setComposerPlaceholder(el, phText) {
+    if (!el) return;
+    const text = String(phText ?? '');
+    el.placeholder = text;
+    if (isRichComposerEditorEl(el) && typeof el.setAttribute === 'function') {
+      el.setAttribute('data-placeholder', text);
+      el.setAttribute('aria-placeholder', text);
+    }
+  }
+
+  function syncPendingComposerQuotesFromEditor(el = getComposerInputEl()) {
+    if (!el || !isRichComposerEditorEl(el)) return;
+    if (typeof pendingComposerQuotes === 'undefined' || !Array.isArray(pendingComposerQuotes)) {
+      return;
+    }
+    const proj = readRichComposerProjection(el);
+    pendingComposerQuotes.length = 0;
+    for (const q of proj.quotes) {
+      pendingComposerQuotes.push(q);
+    }
+    if (
+      typeof selectedComposerQuoteId !== 'undefined' &&
+      selectedComposerQuoteId &&
+      !proj.quotes.some((q) => q.id === selectedComposerQuoteId)
+    ) {
+      clearComposerQuoteSelection();
+    }
+    const bar = getQuoteDomNode('composer-quote-bar');
+    if (bar) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+    }
+    syncComposerEmptyAttr(el);
+  }
+
+  function getComposerSelectionOffsets(el = getComposerInputEl()) {
+    if (!el) return { start: 0, end: 0, collapsed: true, fromSaved: true };
+    if (!isRichComposerEditorEl(el)) {
+      const valLen = String(el.value || '').length;
+      const start = Number.isInteger(el.selectionStart)
+        ? Math.max(0, Math.min(valLen, el.selectionStart))
+        : valLen;
+      const end = Number.isInteger(el.selectionEnd)
+        ? Math.max(start, Math.min(valLen, el.selectionEnd))
+        : start;
+      return { start, end, collapsed: start === end, fromSaved: false };
+    }
+    const proj = readRichComposerProjection(el);
+    const totalLen = proj.logicalText.length;
+    const sel =
+      typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? window.getSelection()
+        : null;
+    if (sel && sel.rangeCount > 0 && typeof sel.getRangeAt === 'function') {
+      const range = sel.getRangeAt(0);
+      if (
+        range &&
+        isNodeInsideElement(range.startContainer, el) &&
+        isNodeInsideElement(range.endContainer, el)
+      ) {
+        const resolvePoint = (container, rawOffset) => {
+          const offset = Math.max(0, Number(rawOffset) || 0);
+          if (container === el) {
+            const kids = el.childNodes ? [...el.childNodes] : [];
+            const clampedIdx = Math.min(offset, kids.length);
+            if (clampedIdx === 0) return 0;
+            const prevChild = kids[clampedIdx - 1];
+            const tok = proj.tokens.find((t) => t.node === prevChild);
+            if (tok) return tok.end;
+            let sum = 0;
+            for (let i = 0; i < clampedIdx; i += 1) {
+              const t = proj.tokens.find((x) => x.node === kids[i]);
+              if (t) sum = t.end;
+            }
+            return sum;
+          }
+          if (container?.nodeType === 3) {
+            const directTok = proj.tokens.find((t) => t.node === container);
+            if (directTok) {
+              return Math.min(directTok.end, directTok.start + Math.min(offset, directTok.text.length));
+            }
+          }
+          let cur = container;
+          while (cur && cur.parentNode && cur.parentNode !== el) {
+            cur = cur.parentNode;
+          }
+          if (cur && cur.parentNode === el) {
+            const tok = proj.tokens.find((t) => t.node === cur);
+            if (tok) {
+              return offset === 0 ? tok.start : tok.end;
+            }
+          }
+          return totalLen;
+        };
+        const start = resolvePoint(range.startContainer, range.startOffset);
+        const end = range.collapsed
+          ? start
+          : Math.max(start, resolvePoint(range.endContainer, range.endOffset));
+        composerLastSelectionOffsets = { start, end };
+        return { start, end, collapsed: start === end, fromSaved: false };
+      }
+    }
+    const savedStart = Math.max(
+      0,
+      Math.min(totalLen, Number(composerLastSelectionOffsets?.start) || 0),
+    );
+    const savedEnd = Math.max(
+      savedStart,
+      Math.min(totalLen, Number(composerLastSelectionOffsets?.end) || savedStart),
+    );
+    return {
+      start: savedStart,
+      end: savedEnd,
+      collapsed: savedStart === savedEnd,
+      fromSaved: true,
+    };
+  }
+
+  function setComposerSelectionOffsets(el, start, end = start) {
+    if (!el) return;
+    if (!isRichComposerEditorEl(el)) {
+      const len = String(el.value || '').length;
+      const s = Math.max(0, Math.min(len, Number(start) || 0));
+      const e = Math.max(s, Math.min(len, Number(end) || s));
+      if (typeof el.setSelectionRange === 'function') {
+        el.setSelectionRange(s, e);
+      } else {
+        el.selectionStart = s;
+        el.selectionEnd = e;
+      }
+      return;
+    }
+    const proj = readRichComposerProjection(el);
+    const len = proj.logicalText.length;
+    const s = Math.max(0, Math.min(len, Number(start) || 0));
+    const e = Math.max(s, Math.min(len, Number(end) || s));
+    composerLastSelectionOffsets = { start: s, end: e };
+
+    const sel =
+      typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? window.getSelection()
+        : null;
+    if (!sel || typeof document === 'undefined' || typeof document.createRange !== 'function') {
+      return;
+    }
+    const locateDomPoint = (targetOff) => {
+      const kids = el.childNodes ? [...el.childNodes] : [];
+      if (!kids.length) return { node: el, offset: 0 };
+      for (let i = 0; i < proj.tokens.length; i += 1) {
+        const tok = proj.tokens[i];
+        if (tok.kind === 'text' && targetOff >= tok.start && targetOff <= tok.end) {
+          return { node: tok.node, offset: Math.min(tok.text.length, targetOff - tok.start) };
+        }
+        if (tok.kind !== 'text' && targetOff === tok.start) {
+          const idx = kids.indexOf(tok.node);
+          return { node: el, offset: idx >= 0 ? idx : 0 };
+        }
+      }
+      const nonSentinelTokens = proj.tokens.filter((t) => !(t.kind === 'br' && t.sentinel));
+      const lastNonSentinel = nonSentinelTokens[nonSentinelTokens.length - 1];
+      if (lastNonSentinel) {
+        const idx = kids.indexOf(lastNonSentinel.node);
+        return { node: el, offset: idx >= 0 ? idx + 1 : kids.length };
+      }
+      return { node: el, offset: 0 };
+    };
+    try {
+      const startPt = locateDomPoint(s);
+      const endPt = s === e ? startPt : locateDomPoint(e);
+      const range = document.createRange();
+      range.setStart(startPt.node, startPt.offset);
+      range.setEnd(endPt.node, endPt.offset);
+      sel.removeAllRanges?.();
+      sel.addRange?.(range);
+    } catch {
+      // Ignore selection restoration errors on detached or mock nodes
+    }
+  }
+
+  function captureComposerSelectionOffsets(el = getComposerInputEl()) {
+    if (!el || !isRichComposerEditorEl(el)) return;
+    const sel =
+      typeof window !== 'undefined' && typeof window.getSelection === 'function'
+        ? window.getSelection()
+        : null;
+    if (!sel || !sel.rangeCount || typeof sel.getRangeAt !== 'function') return;
+    const range = sel.getRangeAt(0);
+    if (
+      range &&
+      isNodeInsideElement(range.startContainer, el) &&
+      isNodeInsideElement(range.endContainer, el)
+    ) {
+      getComposerSelectionOffsets(el);
+    }
+  }
+
+  function buildRichNodesFromItems(items) {
+    const nodes = [];
+    const appendPlainText = (str) => {
+      const normalized = String(str ?? '').replace(/\r\n?/g, '\n');
+      if (!normalized) return;
+      const parts = normalized.split('\n');
+      for (let i = 0; i < parts.length; i += 1) {
+        if (i > 0) {
+          nodes.push(createComposerBrNode(false));
+        }
+        if (parts[i]) {
+          nodes.push(createComposerTextNode(parts[i]));
+        }
+      }
+    };
+    for (const item of Array.isArray(items) ? items : []) {
+      if (typeof item === 'string') {
+        appendPlainText(item);
+      } else if (item && item.type === 'quote') {
+        const qId = String(item.id || `q-${++quoteSeqCounter}`);
+        const meta = {
+          id: qId,
+          label: String(item.label || 'Quote').trim() || 'Quote',
+          text: String(item.text || ''),
+          ...(Number.isInteger(item.sourceStepIndex) && item.sourceStepIndex >= 0
+            ? { sourceStepIndex: item.sourceStepIndex }
+            : {}),
+          ...(item.sourceMsgId ? { sourceMsgId: String(item.sourceMsgId) } : {}),
+        };
+        saveComposerQuoteMeta(meta);
+        nodes.push(createComposerQuoteChipEl(meta));
+      } else if (item && item.type === 'text') {
+        appendPlainText(item.text || '');
+      }
+    }
+    const merged = [];
+    for (const n of nodes) {
+      const prev = merged[merged.length - 1];
+      if (n.nodeType === 3 && prev && prev.nodeType === 3) {
+        const combined = `${prev.nodeValue ?? prev.textContent ?? ''}${n.nodeValue ?? n.textContent ?? ''}`;
+        prev.nodeValue = combined;
+        prev.textContent = combined;
+      } else {
+        merged.push(n);
+      }
+    }
+    const tail = merged[merged.length - 1];
+    if (tail && tail.nodeType === 1 && String(tail.tagName || '').toUpperCase() === 'BR') {
+      merged.push(createComposerBrNode(true));
+    }
+    return merged;
+  }
+
+  function applyRichNodesToEditor(el, rawNodes) {
+    if (!el || !el.childNodes) return;
+    const clean = [];
+    for (const n of rawNodes) {
+      if (!n) continue;
+      if (n.nodeType === 1 && isSentinelBrNode(n, 0, [n]) && rawNodes.length > 1) {
+        if (
+          n.dataset?.ptSentinel === '1' ||
+          (typeof n.getAttribute === 'function' && n.getAttribute('data-pt-sentinel') === '1')
+        ) {
+          continue;
+        }
+      }
+      if (n.nodeType === 3) {
+        const val = String(n.nodeValue ?? n.textContent ?? '');
+        if (!val) continue;
+        const prev = clean[clean.length - 1];
+        if (prev && prev.nodeType === 3) {
+          const combined = `${prev.nodeValue ?? prev.textContent ?? ''}${val}`;
+          prev.nodeValue = combined;
+          prev.textContent = combined;
+          continue;
+        }
+      }
+      clean.push(n);
+    }
+    const tail = clean[clean.length - 1];
+    if (tail && tail.nodeType === 1 && String(tail.tagName || '').toUpperCase() === 'BR') {
+      clean.push(createComposerBrNode(true));
+    }
+    if (typeof el.replaceChildren === 'function') {
+      el.replaceChildren(...clean);
+    } else {
+      el.innerHTML = '';
+      for (const n of clean) el.appendChild(n);
+    }
+  }
+
+  function normalizeRichComposerDom(el = getComposerInputEl(), { preserveSelection = true } = {}) {
+    if (!el || !isRichComposerEditorEl(el)) return;
+    const kids = el.childNodes ? [...el.childNodes] : [];
+    const needsFlatten = kids.some((ch) => {
+      if (!ch) return true;
+      if (ch.nodeType === 3) return false;
+      if (ch.nodeType !== 1) return true;
+      const tag = String(ch.tagName || '').toUpperCase();
+      if (tag === 'BR') return false;
+      if (isComposerChipNode(ch)) return false;
+      return true;
+    });
+    const isLoneBr =
+      kids.length === 1 &&
+      kids[0]?.nodeType === 1 &&
+      String(kids[0].tagName || '').toUpperCase() === 'BR';
+    if (!needsFlatten && !isLoneBr) {
+      syncPendingComposerQuotesFromEditor(el);
+      return;
+    }
+    const selBefore = preserveSelection ? getComposerSelectionOffsets(el) : null;
+    if (isLoneBr) {
+      applyRichNodesToEditor(el, []);
+    } else {
+      const proj = readRichComposerProjection(el);
+      const nextNodes = buildRichNodesFromItems(proj.segments);
+      applyRichNodesToEditor(el, nextNodes);
+    }
+    syncPendingComposerQuotesFromEditor(el);
+    if (selBefore) {
+      setComposerSelectionOffsets(el, selBefore.start, selBefore.end);
+    }
+  }
+
+  function writeComposerContent(el, content, { focus = false } = {}) {
+    const target = el || getComposerInputEl();
+    if (!target) return;
+    if (typeof selectedComposerQuoteId !== 'undefined' && selectedComposerQuoteId) {
+      clearComposerQuoteSelection();
+    }
+    const items = [];
+    if (typeof content === 'string') {
+      if (content) items.push({ type: 'text', text: content });
+    } else if (Array.isArray(content)) {
+      for (const seg of content) {
+        if (!seg) continue;
+        if (seg.type === 'quote' && seg.text) {
+          items.push({ type: 'quote', ...seg });
+        } else if (seg.type === 'text' && seg.text) {
+          items.push({ type: 'text', text: seg.text });
+        }
+      }
+    } else if (content && typeof content === 'object') {
+      if (Array.isArray(content.segments) && content.segments.length > 0) {
+        for (const seg of content.segments) {
+          if (!seg) continue;
+          if (seg.type === 'quote' && seg.text) {
+            items.push({ type: 'quote', ...seg });
+          } else if (seg.type === 'text' && seg.text) {
+            items.push({ type: 'text', text: seg.text });
+          }
+        }
+      } else {
+        const qList = Array.isArray(content.quotes) ? content.quotes : [];
+        for (const q of qList) {
+          if (q && q.text) items.push({ type: 'quote', ...q });
+        }
+        if (content.text) items.push({ type: 'text', text: String(content.text) });
+      }
+    }
+
+    if (isRichComposerEditorEl(target)) {
+      const nextNodes = buildRichNodesFromItems(items);
+      applyRichNodesToEditor(target, nextNodes);
+      syncPendingComposerQuotesFromEditor(target);
+      const endPos = readComposerLogicalText(target).length;
+      composerLastSelectionOffsets = { start: endPos, end: endPos };
+      if (focus) {
+        target.focus?.();
+        setComposerSelectionOffsets(target, endPos, endPos);
+      }
+      return;
+    }
+
+    const plainText = items
+      .filter((x) => x.type === 'text')
+      .map((x) => String(x.text || ''))
+      .join('');
+    target.value = plainText;
+    if (typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)) {
+      const qItems = items.filter((x) => x.type === 'quote');
+      if (content && typeof content === 'object' && ('quotes' in content || 'segments' in content)) {
+        pendingComposerQuotes.length = 0;
+        for (const q of qItems) {
+          pendingComposerQuotes.push({
+            id: q.id || `q-${++quoteSeqCounter}`,
+            label: q.label || 'Quote',
+            text: String(q.text || ''),
+            ...(Number.isInteger(q.sourceStepIndex) && q.sourceStepIndex >= 0
+              ? { sourceStepIndex: q.sourceStepIndex }
+              : {}),
+          });
+        }
+        renderComposerQuoteBar();
+      }
+    }
+    if (focus) target.focus?.();
+  }
+
+  function replaceComposerRange(el, start, end, replacement) {
+    const target = el || getComposerInputEl();
+    if (!target) return { nextCursor: 0 };
+    const repItems = Array.isArray(replacement)
+      ? replacement
+      : typeof replacement === 'string'
+        ? replacement
+          ? [{ type: 'text', text: replacement }]
+          : []
+        : replacement && typeof replacement === 'object'
+          ? [replacement]
+          : [];
+
+    if (!isRichComposerEditorEl(target)) {
+      const val = String(target.value || '');
+      const s = Math.max(0, Math.min(val.length, Number(start) || 0));
+      const e = Math.max(s, Math.min(val.length, Number(end) || s));
+      const repStr = repItems
+        .filter((x) => x && x.type === 'text')
+        .map((x) => String(x.text || ''))
+        .join('');
+      target.value = `${val.slice(0, s)}${repStr}${val.slice(e)}`;
+      const nextCursor = s + repStr.length;
+      if (typeof target.setSelectionRange === 'function') {
+        target.setSelectionRange(nextCursor, nextCursor);
+      } else {
+        target.selectionStart = nextCursor;
+        target.selectionEnd = nextCursor;
+      }
+      return { nextCursor };
+    }
+
+    const proj = readRichComposerProjection(target);
+    const totalLen = proj.logicalText.length;
+    const s = Math.max(0, Math.min(totalLen, Number(start) || 0));
+    const e = Math.max(s, Math.min(totalLen, Number(end) || s));
+    const repNodes = buildRichNodesFromItems(repItems);
+    const repLogicalLen = repItems.reduce((sum, item) => {
+      if (!item) return sum;
+      if (item.type === 'quote') return sum + 1;
+      return sum + String(item.text || '').replace(/\r\n?/g, '\n').length;
+    }, 0);
+
+    // Fast path: in-place single text node replacement with no newlines/chips preserves all sibling DOM nodes untouched
+    if (repItems.length <= 1 && (!repItems[0] || repItems[0].type === 'text')) {
+      const repText = String(repItems[0]?.text || '').replace(/\r\n?/g, '\n');
+      if (!repText.includes('\n')) {
+        const hitTok = proj.tokens.find(
+          (tok) => tok.kind === 'text' && s >= tok.start && e <= tok.end,
+        );
+        if (hitTok) {
+          const nextNodeVal = `${hitTok.text.slice(0, s - hitTok.start)}${repText}${hitTok.text.slice(e - hitTok.start)}`;
+          if (nextNodeVal.length > 0) {
+            hitTok.node.nodeValue = nextNodeVal;
+            hitTok.node.textContent = nextNodeVal;
+            syncPendingComposerQuotesFromEditor(target);
+            const nextCursor = s + repLogicalLen;
+            setComposerSelectionOffsets(target, nextCursor, nextCursor);
+            return { nextCursor };
+          }
+        }
+      }
+    }
+
+    const nextNodes = [];
+    let inserted = false;
+    const pushRep = () => {
+      if (inserted) return;
+      inserted = true;
+      for (const rn of repNodes) {
+        if (
+          rn.nodeType === 1 &&
+          (rn.dataset?.ptSentinel === '1' ||
+            (typeof rn.getAttribute === 'function' && rn.getAttribute('data-pt-sentinel') === '1'))
+        ) {
+          continue;
+        }
+        nextNodes.push(rn);
+      }
+    };
+
+    for (const tok of proj.tokens) {
+      if (tok.kind === 'br' && tok.sentinel) continue;
+      if (tok.end < s || (tok.end === s && tok.start < s)) {
+        nextNodes.push(tok.node);
+        continue;
+      }
+      if (tok.start > e || (tok.start === e && s < e)) {
+        pushRep();
+        nextNodes.push(tok.node);
+        continue;
+      }
+      if (tok.kind === 'text') {
+        const beforePart = s > tok.start ? tok.text.slice(0, s - tok.start) : '';
+        const afterPart = e < tok.end ? tok.text.slice(e - tok.start) : '';
+        if (beforePart) nextNodes.push(createComposerTextNode(beforePart));
+        pushRep();
+        if (afterPart) nextNodes.push(createComposerTextNode(afterPart));
+      } else {
+        if (s === e && tok.start === s) {
+          pushRep();
+          nextNodes.push(tok.node);
+        } else if (tok.start >= s && tok.end <= e) {
+          pushRep();
+        } else {
+          nextNodes.push(tok.node);
+        }
+      }
+    }
+    pushRep();
+    applyRichNodesToEditor(target, nextNodes);
+    syncPendingComposerQuotesFromEditor(target);
+    const nextCursor = s + repLogicalLen;
+    setComposerSelectionOffsets(target, nextCursor, nextCursor);
+    return { nextCursor };
+  }
+
+  function insertComposerPlainTextAtSelection(el, rawPlainText) {
+    const target = el || getComposerInputEl();
+    if (!target) return false;
+    const cleanText = String(rawPlainText ?? '').replace(/\r\n?/g, '\n');
+    if (typeof selectedComposerQuoteId !== 'undefined' && selectedComposerQuoteId) {
+      clearComposerQuoteSelection();
+    }
+    const sel = getComposerSelectionOffsets(target);
+    replaceComposerRange(target, sel.start, sel.end, cleanText);
+    if (typeof autoResizeInput === 'function') autoResizeInput();
+    if (typeof syncActiveSlashSkillWithInput === 'function') syncActiveSlashSkillWithInput();
+    if (typeof clearHostCommandBanner === 'function') clearHostCommandBanner();
+    if (typeof syncSlashMenuFromInput === 'function') syncSlashMenuFromInput();
+    return true;
+  }
+
+  function saveComposerDraftForThread(threadId) {
+    const tid = String(threadId || '').trim();
+    if (!tid || typeof composerDraftsByThread === 'undefined' || !composerDraftsByThread) {
+      return false;
+    }
+    const targetObj =
+      (typeof openThreadObj !== 'undefined' &&
+        openThreadObj &&
+        openThreadObj.threadId === tid &&
+        openThreadObj) ||
+      (typeof cachedThreads !== 'undefined' && Array.isArray(cachedThreads)
+        ? cachedThreads.find((x) => x && x.threadId === tid)
+        : null);
+    if (
+      targetObj?.archived ||
+      targetObj?.purpose === 'task_dossier_refresh' ||
+      (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId)
+    ) {
+      composerDraftsByThread.delete(tid);
+      return false;
+    }
+    const el = getComposerInputEl();
+    if (!el) return false;
+    const segments = readComposerSegments(el);
+    const hasContent = segments.some(
+      (s) => s && (s.type === 'quote' || (s.type === 'text' && s.text.length > 0)),
+    );
+    const skillCopy =
+      typeof activeSlashSkill !== 'undefined' && activeSlashSkill
+        ? { ...activeSlashSkill }
+        : null;
+    if (!hasContent && !skillCopy) {
+      composerDraftsByThread.delete(tid);
+      return false;
+    }
+    if (composerDraftsByThread.has(tid)) {
+      composerDraftsByThread.delete(tid);
+    }
+    composerDraftsByThread.set(tid, {
+      segments,
+      activeSlashSkill: skillCopy,
+    });
+    const maxDrafts = typeof MAX_COMPOSER_DRAFTS === 'number' ? MAX_COMPOSER_DRAFTS : 50;
+    while (composerDraftsByThread.size > maxDrafts) {
+      const oldest = composerDraftsByThread.keys().next().value;
+      composerDraftsByThread.delete(oldest);
+    }
+    return true;
+  }
+
+  function restoreComposerDraftForThread(threadId) {
+    const tid = String(threadId || '').trim();
+    if (!tid || typeof composerDraftsByThread === 'undefined' || !composerDraftsByThread) {
+      return false;
+    }
+    const draft = composerDraftsByThread.get(tid);
+    if (!draft) return false;
+    const el = getComposerInputEl();
+    if (!el) return false;
+    writeComposerContent(el, { segments: draft.segments || [] });
+    if (draft.activeSlashSkill && typeof activeSlashSkill !== 'undefined') {
+      activeSlashSkill = { ...draft.activeSlashSkill };
+      if (typeof renderComposerSkillBar === 'function') {
+        renderComposerSkillBar();
+      }
+    }
+    if (typeof syncSendButtonState === 'function') syncSendButtonState();
+    return true;
+  }
+
+  function clearComposerDraftsForScope() {
+    if (typeof composerDraftsByThread !== 'undefined' && composerDraftsByThread) {
+      composerDraftsByThread.clear();
+    }
+  }
+
+  function hideComposerQuotePreviewPopover() {
+    const pop = getQuoteDomNode('pt-composer-quote-preview');
+    if (pop) {
+      pop.hidden = true;
+      pop.innerHTML = '';
+    }
+  }
+
+  function renderComposerQuotePreviewPopover(meta) {
+    const pop = getQuoteDomNode('pt-composer-quote-preview');
+    if (!pop || !meta) {
+      hideComposerQuotePreviewPopover();
+      return false;
+    }
+    const t = typeof L === 'function' ? L() : {};
+    const cleanText = String(meta.text || '');
+    const titleLabel = t.quoteInlineLabel || meta.label || 'Quote';
+    const charLabel =
+      typeof t.quoteCharsBadge === 'function'
+        ? t.quoteCharsBadge(cleanText.length)
+        : `${cleanText.length} chars`;
+    const quoteIconHtml = typeof ICONS !== 'undefined' && ICONS.quote ? ICONS.quote : '';
+    const closeIconHtml = typeof ICONS !== 'undefined' && ICONS.close ? ICONS.close : '×';
+    const hasSource =
+      (Number.isInteger(meta.sourceStepIndex) && meta.sourceStepIndex >= 0) ||
+      Boolean(meta.sourceMsgId);
+    const locateLabel = t.quotePreviewLocateBtn || 'Locate source';
+    const locateTip = t.quotePreviewLocateTip || 'Scroll to quoted source message';
+    const removeTip = t.quoteRemoveTip || 'Remove quote';
+    const closeTip = t.quotePreviewCloseTip || 'Close quote preview';
+    const locateBtnHtml = hasSource
+      ? `<button type="button" id="btn-composer-quote-locate" class="pt-quote-preview-btn is-primary" data-quote-preview-action="locate" data-quote-id="${esc(meta.id)}" title="${esc(locateTip)}" aria-label="${esc(locateTip)}">${esc(locateLabel)}</button>`
+      : '';
+    pop.innerHTML = `<div class="pt-quote-preview-card"><div class="pt-quote-preview-hdr"><span class="pt-quote-preview-title"><span class="composer-quote-chip-ico" aria-hidden="true">${quoteIconHtml}</span><span>${esc(titleLabel)}</span><span class="pt-quote-preview-chars">${esc(charLabel)}</span></span><span class="pt-quote-preview-acts">${locateBtnHtml}<button type="button" id="btn-composer-quote-remove" class="pt-quote-preview-btn is-danger" data-quote-preview-action="remove" data-quote-id="${esc(meta.id)}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${esc(removeTip)}</button><button type="button" id="btn-composer-quote-close" class="pt-quote-preview-btn" data-quote-preview-action="close" title="${esc(closeTip)}" aria-label="${esc(closeTip)}">${closeIconHtml}</button></span></div><div class="pt-quote-preview-body">${esc(cleanText)}</div></div>`;
+    pop.hidden = false;
+    return true;
+  }
+
+  function refreshComposerQuotePreviewLocale() {
+    if (typeof selectedComposerQuoteId === 'undefined' || !selectedComposerQuoteId) return;
+    if (typeof composerQuoteMetaMap === 'undefined' || !composerQuoteMetaMap) return;
+    const meta = composerQuoteMetaMap.get(selectedComposerQuoteId);
+    if (meta) {
+      renderComposerQuotePreviewPopover(meta);
+    }
+  }
+
+  function clearComposerQuoteSelection() {
+    selectedComposerQuoteId = '';
+    const el = getComposerInputEl();
+    if (el && typeof el.querySelectorAll === 'function') {
+      for (const chip of el.querySelectorAll('.composer-quote-chip')) {
+        chip.classList?.remove?.('is-selected');
+        chip.setAttribute?.('aria-selected', 'false');
+      }
+    }
+    hideComposerQuotePreviewPopover();
+  }
+
+  function selectComposerQuoteChip(quoteId, { showPreview = true, focusEditor = false } = {}) {
+    const qId = String(quoteId || '').trim();
+    const el = getComposerInputEl();
+    if (!qId || !el || !isRichComposerEditorEl(el)) {
+      clearComposerQuoteSelection();
+      return false;
+    }
+    const proj = readRichComposerProjection(el);
+    const tok = proj.tokens.find((t) => t.kind === 'chip' && t.id === qId);
+    if (!tok) {
+      clearComposerQuoteSelection();
+      return false;
+    }
+    selectedComposerQuoteId = qId;
+    if (typeof el.querySelectorAll === 'function') {
+      for (const chip of el.querySelectorAll('.composer-quote-chip')) {
+        const hit = getChipQuoteId(chip) === qId;
+        chip.classList?.toggle?.('is-selected', hit);
+        chip.setAttribute?.('aria-selected', hit ? 'true' : 'false');
+      }
+    } else if (tok.node) {
+      tok.node.classList?.add?.('is-selected');
+      tok.node.setAttribute?.('aria-selected', 'true');
+    }
+    composerLastSelectionOffsets = { start: tok.end, end: tok.end };
+    if (showPreview) {
+      renderComposerQuotePreviewPopover(tok.meta);
+    }
+    if (focusEditor) {
+      el.focus?.();
+    }
+    return true;
+  }
+
+  function selectComposerQuoteChipByOffset(logicalOffset, opts = {}) {
+    const el = getComposerInputEl();
+    if (!el || !isRichComposerEditorEl(el)) return false;
+    const proj = readRichComposerProjection(el);
+    const tok = proj.tokens.find((t) => t.kind === 'chip' && t.start === logicalOffset);
+    if (!tok) return false;
+    return selectComposerQuoteChip(tok.id, opts);
+  }
+
+  function removeComposerQuoteById(quoteId, { focusInput = true } = {}) {
+    const qId = String(quoteId || '').trim();
+    const el = getComposerInputEl();
+    if (!qId || !el) return false;
+    if (!isRichComposerEditorEl(el)) {
+      const idx = Array.isArray(pendingComposerQuotes)
+        ? pendingComposerQuotes.findIndex((q) => q && q.id === qId)
+        : -1;
+      return idx >= 0 ? removeComposerQuoteAt(idx) : false;
+    }
+    const proj = readRichComposerProjection(el);
+    const tok = proj.tokens.find((t) => t.kind === 'chip' && t.id === qId);
+    if (!tok) return false;
+    clearComposerQuoteSelection();
+    replaceComposerRange(el, tok.start, tok.end, '');
+    if (typeof autoResizeInput === 'function') autoResizeInput();
+    if (typeof syncSendButtonState === 'function') syncSendButtonState();
+    if (focusInput) el.focus?.();
+    return true;
+  }
+
+  function locateQuotedSourceMessage(meta, { scroll = true } = {}) {
+    if (!meta) return false;
+    const streamEl = getQuoteDomNode(
+      'chat-stream',
+      typeof elChatStream !== 'undefined' ? elChatStream : null,
+    );
+    if (!streamEl) return false;
+    const targetStep =
+      Number.isInteger(meta.sourceStepIndex) && meta.sourceStepIndex >= 0
+        ? meta.sourceStepIndex
+        : null;
+    const targetMsgId = String(meta.sourceMsgId || '').trim();
+
+    const findSourceNode = () => {
+      const candidates =
+        typeof streamEl.querySelectorAll === 'function' ? [...streamEl.children || []] : [];
+      if (targetMsgId) {
+        const directQuoteBtn = streamEl.querySelector?.(`[data-quote-msg="${targetMsgId}"]`);
+        if (directQuoteBtn) {
+          return directQuoteBtn.closest?.('.assistant-wrap') || directQuoteBtn;
+        }
+        const directUserBox = streamEl.querySelector?.(`.msg-user[data-uid="${targetMsgId}"]`);
+        if (directUserBox) {
+          return directUserBox.closest?.('.user-wrap') || directUserBox;
+        }
+        for (const ch of candidates) {
+          if (ch?.dataset?.msgId === targetMsgId) return ch;
+          const sk = String(ch?.dataset?.streamKey || '');
+          if (sk === `ast:${targetMsgId}:f` || sk === `user:${targetMsgId}` || sk === `brief:${targetMsgId}` || sk === `err:${targetMsgId}`) {
+            return ch;
+          }
+        }
+      }
+      if (targetStep !== null) {
+        const byAttr = streamEl.querySelector?.(`[data-step-index="${targetStep}"]`);
+        if (byAttr) return byAttr;
+        const stepId = `step-${targetStep}`;
+        const byUid = streamEl.querySelector?.(`.msg-user[data-uid="${stepId}"]`);
+        if (byUid) return byUid.closest?.('.user-wrap') || byUid;
+        const byQuoteMsg = streamEl.querySelector?.(`[data-quote-msg="${stepId}"]`);
+        if (byQuoteMsg) return byQuoteMsg.closest?.('.assistant-wrap') || byQuoteMsg;
+        for (const ch of candidates) {
+          if (ch?.dataset?.stepIndex === String(targetStep)) return ch;
+          const sk = String(ch?.dataset?.streamKey || '');
+          if (sk.includes(`:${stepId}:`) || sk.endsWith(`:${stepId}`)) return ch;
+        }
+      }
+      return null;
+    };
+
+    let targetNode = findSourceNode();
+    if (!targetNode && Array.isArray(lastRenderedItems) && lastRenderedItems.length > 0 && typeof renderThreadItems === 'function') {
+      const itemIdx = lastRenderedItems.findIndex((it) => {
+        if (!it) return false;
+        if (targetMsgId && it.id === targetMsgId) return true;
+        if (targetStep !== null && typeof extractStepIndexFromMsgId === 'function') {
+          return extractStepIndexFromMsgId(it.id, it) === targetStep;
+        }
+        return false;
+      });
+      if (itemIdx >= 0 && typeof threadVisibleCount === 'number') {
+        const neededVisible = lastRenderedItems.length - itemIdx;
+        if (neededVisible > threadVisibleCount) {
+          threadVisibleCount = neededVisible;
+          renderThreadItems(lastRenderedItems, false);
+          targetNode = findSourceNode();
+        }
+      }
+    }
+
+    if (!targetNode) {
+      if (scroll && typeof flashToast === 'function') {
+        const t = typeof L === 'function' ? L() : {};
+        flashToast(
+          t.quoteSourceNotFoundToast || 'Quoted source message is not in the current thread stream',
+          'warn',
+          2600,
+        );
+      }
+      return false;
+    }
+
+    if (scroll && typeof targetNode.scrollIntoView === 'function') {
+      targetNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (typeof streamEl.querySelectorAll === 'function') {
+      for (const prev of streamEl.querySelectorAll('.pt-source-locate-pulse')) {
+        prev.classList?.remove?.('pt-source-locate-pulse');
+      }
+    }
+    targetNode.classList?.remove?.('pt-source-locate-pulse');
+    targetNode.classList?.add?.('pt-source-locate-pulse');
+    if (sourceLocatePulseTimer) {
+      clearTimeout(sourceLocatePulseTimer);
+      sourceLocatePulseTimer = null;
+    }
+    sourceLocatePulseTimer = setTimeout(() => {
+      sourceLocatePulseTimer = null;
+      targetNode?.classList?.remove?.('pt-source-locate-pulse');
+    }, 1600);
+    return true;
+  }
+
+  function handleComposerEditorKeydown(e) {
+    const el = getComposerInputEl();
+    if (!el || !isRichComposerEditorEl(el)) return false;
+    if (selectedComposerQuoteId) {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        removeComposerQuoteById(selectedComposerQuoteId, { focusInput: true });
+        return true;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        clearComposerQuoteSelection();
+        return true;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const proj = readRichComposerProjection(el);
+        const tok = proj.tokens.find((t) => t.kind === 'chip' && t.id === selectedComposerQuoteId);
+        clearComposerQuoteSelection();
+        if (tok) {
+          e.preventDefault?.();
+          const pos = e.key === 'ArrowLeft' ? tok.start : tok.end;
+          setComposerSelectionOffsets(el, pos, pos);
+          return true;
+        }
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.length === 1) {
+        clearComposerQuoteSelection();
+      }
+      return false;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      const sel = getComposerSelectionOffsets(el);
+      const proj = readRichComposerProjection(el);
+      const tokenChar =
+        typeof COMPOSER_QUOTE_TOKEN_CHAR === 'string' ? COMPOSER_QUOTE_TOKEN_CHAR : '\uFFFC';
+      if (sel.collapsed) {
+        if (e.key === 'Backspace' && sel.start > 0 && proj.logicalText[sel.start - 1] === tokenChar) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          selectComposerQuoteChipByOffset(sel.start - 1, { showPreview: true, focusEditor: true });
+          return true;
+        }
+        if (e.key === 'Delete' && proj.logicalText[sel.start] === tokenChar) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          selectComposerQuoteChipByOffset(sel.start, { showPreview: true, focusEditor: true });
+          return true;
+        }
+      } else if (proj.logicalText.slice(sel.start, sel.end).includes(tokenChar)) {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        replaceComposerRange(el, sel.start, sel.end, '');
+        if (typeof autoResizeInput === 'function') autoResizeInput();
+        if (typeof syncActiveSlashSkillWithInput === 'function') syncActiveSlashSkillWithInput();
+        if (typeof syncSlashMenuFromInput === 'function') syncSlashMenuFromInput();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function handleComposerShiftEnter(e) {
+    const el = getComposerInputEl();
+    if (!el || !isRichComposerEditorEl(el)) return false;
+    e.preventDefault?.();
+    e.stopPropagation?.();
+    clearComposerQuoteSelection();
+    if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: true });
+    const sel = getComposerSelectionOffsets(el);
+    replaceComposerRange(el, sel.start, sel.end, '\n');
+    if (typeof autoResizeInput === 'function') autoResizeInput();
+    if (typeof syncActiveSlashSkillWithInput === 'function') syncActiveSlashSkillWithInput();
+    if (typeof syncSlashMenuFromInput === 'function') syncSlashMenuFromInput();
+    return true;
+  }
+
+  function handleComposerEditorInput() {
+    const el = getComposerInputEl();
+    if (selectedComposerQuoteId) {
+      clearComposerQuoteSelection();
+    }
+    if (el && isRichComposerEditorEl(el)) {
+      if (!isImeComposing) {
+        normalizeRichComposerDom(el, { preserveSelection: true });
+      } else {
+        syncPendingComposerQuotesFromEditor(el);
+      }
+      captureComposerSelectionOffsets(el);
+    }
+    if (typeof autoResizeInput === 'function') {
+      autoResizeInput();
+    }
+    if (!isImeComposing) {
+      if (typeof syncActiveSlashSkillWithInput === 'function') syncActiveSlashSkillWithInput();
+      if (typeof clearHostCommandBanner === 'function') clearHostCommandBanner();
+      if (typeof syncSlashMenuFromInput === 'function') syncSlashMenuFromInput();
+    }
+  }
+
   function getQuoteComposerWrapEl() {
     if (typeof elComposerWrap !== 'undefined' && elComposerWrap) return elComposerWrap;
     if (typeof document !== 'undefined') {
@@ -30199,6 +32068,7 @@
     ) {
       renderComposerQuoteBar();
     }
+    refreshComposerQuotePreviewLocale();
   }
 
   function canUseSelectionQuote() {
@@ -30221,10 +32091,7 @@
     if (isInternalDossier) return false;
     const compWrap = getQuoteComposerWrapEl();
     if (!compWrap || compWrap.hidden) return false;
-    const chatInputEl = getQuoteDomNode(
-      'chat-input',
-      typeof elChatInput !== 'undefined' ? elChatInput : null,
-    );
+    const chatInputEl = getComposerInputEl();
     if (!chatInputEl || chatInputEl.disabled) return false;
     if (typeof activeModalCtx !== 'undefined' && activeModalCtx) return false;
     return true;
@@ -30409,6 +32276,45 @@
     return out;
   }
 
+  function extractStreamSourceInfoFromRange(range, streamEl) {
+    if (!range || !streamEl) return {};
+    let cur =
+      range.startContainer?.nodeType === 3
+        ? range.startContainer.parentNode
+        : range.startContainer;
+    while (cur && cur !== streamEl) {
+      if (cur.nodeType === 1) {
+        const stepAttr = cur.dataset?.stepIndex ?? cur.getAttribute?.('data-step-index');
+        const msgIdAttr =
+          cur.dataset?.msgId ||
+          cur.dataset?.uid ||
+          cur.getAttribute?.('data-uid') ||
+          cur.querySelector?.('[data-quote-msg]')?.dataset?.quoteMsg ||
+          cur.querySelector?.('.msg-user[data-uid]')?.dataset?.uid ||
+          '';
+        const sk = String(cur.dataset?.streamKey || '');
+        const keyMidMatch = sk.match(/^(?:ast|user|brief|err):([^:]+)/);
+        const derivedMsgId = msgIdAttr || (keyMidMatch ? keyMidMatch[1] : '');
+        const derivedStep =
+          stepAttr !== undefined && stepAttr !== null && stepAttr !== '' && Number.isFinite(Number(stepAttr))
+            ? Number(stepAttr)
+            : typeof extractStepIndexFromMsgId === 'function'
+              ? extractStepIndexFromMsgId(derivedMsgId)
+              : undefined;
+        if (derivedMsgId || derivedStep !== undefined) {
+          return {
+            ...(derivedMsgId ? { sourceMsgId: String(derivedMsgId) } : {}),
+            ...(Number.isInteger(derivedStep) && derivedStep >= 0
+              ? { sourceStepIndex: derivedStep }
+              : {}),
+          };
+        }
+      }
+      cur = cur.parentNode;
+    }
+    return {};
+  }
+
   function readValidChatStreamQuoteSelection() {
     if (!canUseSelectionQuote()) return null;
     const sel =
@@ -30458,7 +32364,8 @@
 
     const text = truncateQuoteTextSafe(rawText);
     if (!text) return null;
-    return { range, text };
+    const srcInfo = extractStreamSourceInfoFromRange(range, streamEl);
+    return { range, text, ...srcInfo };
   }
 
   function getQuoteSelectionAnchorRect(range) {
@@ -30643,6 +32550,12 @@
   function renderComposerQuoteBar() {
     const bar = getQuoteDomNode('composer-quote-bar');
     if (!bar) return;
+    const chatInputEl = getComposerInputEl();
+    if (isRichComposerEditorEl(chatInputEl)) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
     const list =
       typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
         ? pendingComposerQuotes
@@ -30674,7 +32587,18 @@
   }
 
   function clearComposerQuotes({ render = true, syncSend = true } = {}) {
-    if (typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)) {
+    clearComposerQuoteSelection();
+    const chatInputEl = getComposerInputEl();
+    if (chatInputEl && isRichComposerEditorEl(chatInputEl)) {
+      const proj = readRichComposerProjection(chatInputEl);
+      if (proj.quotes.length > 0) {
+        const textOnlyNodes = buildRichNodesFromItems(
+          proj.segments.filter((s) => s && s.type === 'text'),
+        );
+        applyRichNodesToEditor(chatInputEl, textOnlyNodes);
+      }
+      syncPendingComposerQuotesFromEditor(chatInputEl);
+    } else if (typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)) {
       pendingComposerQuotes.length = 0;
     }
     if (render) {
@@ -30695,6 +32619,11 @@
     ) {
       return false;
     }
+    const targetId = pendingComposerQuotes[idx]?.id;
+    const chatInputEl = getComposerInputEl();
+    if (chatInputEl && isRichComposerEditorEl(chatInputEl) && targetId) {
+      return removeComposerQuoteById(targetId, { focusInput: true });
+    }
     pendingComposerQuotes.splice(idx, 1);
     renderComposerQuoteBar();
     if (typeof syncSendButtonState === 'function') {
@@ -30705,7 +32634,7 @@
 
   function addComposerQuote(
     rawText,
-    { label = 'Quote', clearSelection = false, focusInput = true } = {},
+    { label = 'Quote', sourceStepIndex, sourceMsgId = '', clearSelection = false, focusInput = true } = {},
   ) {
     if (!canUseSelectionQuote()) return false;
     const text = truncateQuoteTextSafe(rawText);
@@ -30714,8 +32643,10 @@
     const maxCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 5;
     const maxTotalChars =
       typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 16000;
+    const chatInputEl = getComposerInputEl();
+    const isRich = isRichComposerEditorEl(chatInputEl);
 
-    const finalizeUi = () => {
+    const finalizeUi = (restoreOffsets = null) => {
       if (clearSelection && typeof window !== 'undefined' && typeof window.getSelection === 'function') {
         try {
           window.getSelection()?.removeAllRanges?.();
@@ -30724,19 +32655,25 @@
         }
       }
       hideSelectionQuotePopover();
-      if (focusInput) {
-        getQuoteDomNode(
-          'chat-input',
-          typeof elChatInput !== 'undefined' ? elChatInput : null,
-        )?.focus?.();
+      if (focusInput && chatInputEl) {
+        chatInputEl.focus?.();
+        if (isRich && restoreOffsets) {
+          setComposerSelectionOffsets(chatInputEl, restoreOffsets.start, restoreOffsets.end);
+        }
       }
     };
 
-    if (pendingComposerQuotes.some((q) => q && q.text === text)) {
+    const currentQuotes = isRich
+      ? readRichComposerProjection(chatInputEl).quotes
+      : Array.isArray(pendingComposerQuotes)
+        ? pendingComposerQuotes
+        : [];
+
+    if (currentQuotes.some((q) => q && q.text === text)) {
       finalizeUi();
       return true;
     }
-    if (pendingComposerQuotes.length >= maxCount) {
+    if (currentQuotes.length >= maxCount) {
       if (typeof flashToast === 'function') {
         flashToast(
           typeof t.quoteLimitCountToast === 'function'
@@ -30748,7 +32685,7 @@
       }
       return false;
     }
-    const existingTotal = pendingComposerQuotes.reduce(
+    const existingTotal = currentQuotes.reduce(
       (sum, q) => sum + String(q?.text || '').length,
       0,
     );
@@ -30765,11 +32702,32 @@
       return false;
     }
 
-    pendingComposerQuotes.push({
+    const qMeta = {
       id: `q-${++quoteSeqCounter}`,
       label: String(label || 'Quote').trim() || 'Quote',
       text,
-    });
+      ...(Number.isInteger(sourceStepIndex) && sourceStepIndex >= 0 ? { sourceStepIndex } : {}),
+      ...(sourceMsgId ? { sourceMsgId: String(sourceMsgId) } : {}),
+    };
+
+    if (isRich) {
+      clearComposerQuoteSelection();
+      const proj = readRichComposerProjection(chatInputEl);
+      const sel = getComposerSelectionOffsets(chatInputEl);
+      const afterChar = proj.logicalText[sel.end] || '';
+      const needsTrailingSpace = afterChar !== ' ' && afterChar !== '\t';
+      const repItems = [{ type: 'quote', ...qMeta }];
+      if (needsTrailingSpace) {
+        repItems.push({ type: 'text', text: ' ' });
+      }
+      const res = replaceComposerRange(chatInputEl, sel.start, sel.end, repItems);
+      if (typeof autoResizeInput === 'function') autoResizeInput();
+      if (typeof syncSendButtonState === 'function') syncSendButtonState();
+      finalizeUi({ start: res.nextCursor, end: res.nextCursor });
+      return true;
+    }
+
+    pendingComposerQuotes.push(qMeta);
     renderComposerQuoteBar();
     if (typeof syncSendButtonState === 'function') {
       syncSendButtonState();
@@ -30786,6 +32744,10 @@
     }
     return addComposerQuote(picked.text, {
       label: 'Quote',
+      ...(picked.sourceMsgId ? { sourceMsgId: picked.sourceMsgId } : {}),
+      ...(Number.isInteger(picked.sourceStepIndex) && picked.sourceStepIndex >= 0
+        ? { sourceStepIndex: picked.sourceStepIndex }
+        : {}),
       clearSelection: true,
       focusInput: true,
     });
@@ -30793,6 +32755,7 @@
 
   function resetSelectionQuoteState({ clearQuotes = false } = {}) {
     hideSelectionQuotePopover();
+    clearComposerQuoteSelection();
     if (clearQuotes) {
       clearComposerQuotes({ render: true, syncSend: true });
     }
@@ -30826,10 +32789,79 @@
         e.stopPropagation?.();
         const idx = Number(rmBtn.dataset?.removeQuoteIdx);
         if (removeComposerQuoteAt(idx)) {
-          getQuoteDomNode(
-            'chat-input',
-            typeof elChatInput !== 'undefined' ? elChatInput : null,
-          )?.focus?.();
+          getComposerInputEl()?.focus?.();
+        }
+      });
+    }
+
+    const chatInput = getComposerInputEl();
+    if (chatInput && typeof chatInput.addEventListener === 'function') {
+      chatInput.addEventListener('mousedown', (e) => {
+        const chip = e.target?.closest?.('.composer-quote-chip');
+        if (chip) {
+          e.preventDefault?.();
+        }
+      });
+      chatInput.addEventListener('click', (e) => {
+        const chip = e.target?.closest?.('.composer-quote-chip');
+        if (chip) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const qId = getChipQuoteId(chip);
+          if (qId && selectedComposerQuoteId === qId) {
+            clearComposerQuoteSelection();
+          } else if (qId) {
+            selectComposerQuoteChip(qId, { showPreview: true, focusEditor: true });
+          }
+          return;
+        }
+        if (selectedComposerQuoteId) {
+          clearComposerQuoteSelection();
+        }
+        captureComposerSelectionOffsets(chatInput);
+      });
+      chatInput.addEventListener('paste', (e) => {
+        if (typeof handleComposerPaste === 'function') {
+          handleComposerPaste(e);
+        } else if (isRichComposerEditorEl(chatInput)) {
+          const cd = e?.clipboardData;
+          const plainText =
+            typeof cd?.getData === 'function'
+              ? String(cd.getData('text/plain') || cd.getData('Text') || '')
+              : '';
+          e?.preventDefault?.();
+          if (plainText) insertComposerPlainTextAtSelection(chatInput, plainText);
+        }
+      });
+      chatInput.addEventListener('blur', () => {
+        captureComposerSelectionOffsets(chatInput);
+      });
+    }
+
+    const previewPop = getQuoteDomNode('pt-composer-quote-preview');
+    if (previewPop && typeof previewPop.addEventListener === 'function') {
+      previewPop.addEventListener('mousedown', (e) => {
+        if (e.button === undefined || e.button === 0) {
+          e.preventDefault?.();
+        }
+      });
+      previewPop.addEventListener('click', (e) => {
+        const actBtn = e.target?.closest?.('[data-quote-preview-action]');
+        if (!actBtn) return;
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        const action = actBtn.dataset?.quotePreviewAction || '';
+        const qId = actBtn.dataset?.quoteId || selectedComposerQuoteId || '';
+        if (action === 'close') {
+          clearComposerQuoteSelection();
+          getComposerInputEl()?.focus?.();
+        } else if (action === 'remove' && qId) {
+          removeComposerQuoteById(qId, { focusInput: true });
+        } else if (action === 'locate' && qId) {
+          const meta = composerQuoteMetaMap.get(qId);
+          if (meta) {
+            locateQuotedSourceMessage(meta, { scroll: true });
+          }
         }
       });
     }
@@ -30863,11 +32895,22 @@
 
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('mousedown', (e) => {
-        if (!selectionQuotePopoverOpen) return;
-        if (e.target?.closest?.('#pt-quote-popover')) return;
-        hideSelectionQuotePopover();
+        if (selectionQuotePopoverOpen && !e.target?.closest?.('#pt-quote-popover')) {
+          hideSelectionQuotePopover();
+        }
+        if (
+          selectedComposerQuoteId &&
+          !e.target?.closest?.('.composer-quote-chip') &&
+          !e.target?.closest?.('#pt-composer-quote-preview')
+        ) {
+          clearComposerQuoteSelection();
+        }
       });
       document.addEventListener('selectionchange', () => {
+        const inputEl = getComposerInputEl();
+        if (inputEl && isRichComposerEditorEl(inputEl)) {
+          captureComposerSelectionOffsets(inputEl);
+        }
         if (!selectionQuotePopoverOpen) return;
         const sel =
           typeof window !== 'undefined' && typeof window.getSelection === 'function'
@@ -30915,6 +32958,10 @@
           e.stopPropagation();
           addComposerQuote(picked.text, {
             label: 'Quote',
+            ...(picked.sourceMsgId ? { sourceMsgId: picked.sourceMsgId } : {}),
+            ...(Number.isInteger(picked.sourceStepIndex) && picked.sourceStepIndex >= 0
+              ? { sourceStepIndex: picked.sourceStepIndex }
+              : {}),
             clearSelection: true,
             focusInput: true,
           });
@@ -30954,7 +33001,7 @@
     const lastNl = beforeCursor.lastIndexOf('\n');
     const lineStart = lastNl === -1 ? 0 : lastNl + 1;
     const linePrefix = beforeCursor.slice(lineStart);
-    const match = linePrefix.match(/^([ \t]*)\/([a-zA-Z0-9._:-]*)$/);
+    const match = linePrefix.match(/^((?:[ \t]|\uFFFC)*)\/([a-zA-Z0-9._:-]*)$/);
     if (!match) return null;
     const slashIdx = lineStart + match[1].length;
     return {
@@ -31027,7 +33074,7 @@
 
   function extractLeadingSlashCommandClient(text) {
     const s = String(text || '');
-    const match = s.match(/^[ \t]*\/([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})(?=[ \t\r\n]|$)/m);
+    const match = s.match(/^[ \t\uFFFC]*\/([a-zA-Z0-9][a-zA-Z0-9._:-]{0,127})(?=[ \t\r\n]|$)/m);
     if (!match) return null;
     const afterStart = match.index + match[0].length;
     const nextNl = s.indexOf('\n', afterStart);
@@ -31188,11 +33235,22 @@
     activeSlashSkill = null;
     renderComposerSkillBar();
     if (stripPrefix && prevName && elChatInput) {
-      const val = String(elChatInput.value || '');
+      const val =
+        typeof readComposerLogicalText === 'function'
+          ? readComposerLogicalText(elChatInput)
+          : String(elChatInput.value || '');
       const escaped = prevName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`^[ \\t]*/${escaped}(?=[ \\t\\r\\n]|$)[ \\t]*`, 'im');
-      if (re.test(val)) {
-        elChatInput.value = val.replace(re, '');
+      const re = new RegExp(`^((?:[ \\t]*\\uFFFC)*)([ \\t]*\\/${escaped}(?=[ \\t\\r\\n]|$)[ \\t]*)`, 'im');
+      const m = val.match(re);
+      if (m) {
+        const replacement = m[1] ? ' ' : '';
+        if (typeof replaceComposerRange === 'function') {
+          const start = (m.index || 0) + m[1].length;
+          const end = start + m[2].length;
+          replaceComposerRange(elChatInput, start, end, replacement);
+        } else {
+          elChatInput.value = val.replace(re, `$1${replacement}`);
+        }
         autoResizeInput();
       }
     }
@@ -31200,7 +33258,10 @@
 
   function syncActiveSlashSkillWithInput() {
     if (!activeSlashSkill || !elChatInput) return;
-    const val = String(elChatInput.value || '');
+    const val =
+      typeof readComposerLogicalText === 'function'
+        ? readComposerLogicalText(elChatInput)
+        : String(elChatInput.value || '');
     const leading = extractLeadingSlashCommandClient(val);
     if (!leading || leading.name.toLowerCase() !== String(activeSlashSkill.name).toLowerCase()) {
       clearActiveSlashSkill();
@@ -31653,11 +33714,22 @@
       closeSlashMenu();
       return;
     }
-    const trigger = extractSlashTriggerAtCursor(
-      elChatInput.value,
-      elChatInput.selectionStart,
-      elChatInput.selectionEnd,
-    );
+    const val =
+      typeof readComposerLogicalText === 'function'
+        ? readComposerLogicalText(elChatInput)
+        : String(elChatInput.value || '');
+    const sel =
+      typeof getComposerSelectionOffsets === 'function'
+        ? getComposerSelectionOffsets(elChatInput)
+        : {
+            start: Number.isInteger(elChatInput.selectionStart)
+              ? elChatInput.selectionStart
+              : val.length,
+            end: Number.isInteger(elChatInput.selectionEnd)
+              ? elChatInput.selectionEnd
+              : val.length,
+          };
+    const trigger = extractSlashTriggerAtCursor(val, sel.start, sel.end);
     if (!trigger) {
       closeSlashMenu();
       return;
@@ -31709,13 +33781,31 @@
 
   function selectSlashCommandItem(item) {
     if (!item || !elChatInput) return;
-    const val = String(elChatInput.value || '');
-    const range =
-      slashMenuReplaceRange ||
-      extractSlashTriggerAtCursor(val, elChatInput.selectionStart, elChatInput.selectionEnd) || {
-        start: 0,
-        end: val.length,
-      };
+    const isRich =
+      typeof isRichComposerEditorEl === 'function' && isRichComposerEditorEl(elChatInput);
+    const val =
+      typeof readComposerLogicalText === 'function'
+        ? readComposerLogicalText(elChatInput)
+        : String(elChatInput.value || '');
+    const sel =
+      typeof getComposerSelectionOffsets === 'function'
+        ? getComposerSelectionOffsets(elChatInput)
+        : {
+            start: Number.isInteger(elChatInput.selectionStart)
+              ? elChatInput.selectionStart
+              : val.length,
+            end: Number.isInteger(elChatInput.selectionEnd)
+              ? elChatInput.selectionEnd
+              : val.length,
+          };
+    const triggerFallback = !slashMenuReplaceRange
+      ? extractSlashTriggerAtCursor(val, sel.start, sel.end)
+      : null;
+    const range = slashMenuReplaceRange
+      ? slashMenuReplaceRange
+      : triggerFallback
+        ? { start: triggerFallback.replaceStart, end: triggerFallback.replaceEnd }
+        : { start: 0, end: val.length };
     const before = val.slice(0, range.start);
     const after = val.slice(range.end);
 
@@ -31723,7 +33813,18 @@
       const cmd = item.command || `/${item.name}`;
       const trimmedAfter = after.trim();
       const fullCmd = trimmedAfter ? `${cmd} ${trimmedAfter}` : cmd;
-      elChatInput.value = before.trimEnd() ? `${before.trimEnd()}${after ? ` ${after.trimStart()}` : ''}` : '';
+      if (isRich && typeof replaceComposerRange === 'function') {
+        replaceComposerRange(elChatInput, range.start, val.length, '');
+      } else {
+        const nextVal = before.trimEnd()
+          ? `${before.trimEnd()}${after ? ` ${after.trimStart()}` : ''}`
+          : '';
+        if (typeof writeComposerContent === 'function') {
+          writeComposerContent(elChatInput, nextVal);
+        } else {
+          elChatInput.value = nextVal;
+        }
+      }
       closeSlashMenu({ keepFocus: false });
       clearActiveSlashSkill();
       clearHostCommandBanner();
@@ -31733,11 +33834,16 @@
     }
 
     const cmdPrefix = `/${item.name} `;
-    const needsTrimAfter = after.startsWith(' ') ? after.slice(1) : after;
-    elChatInput.value = `${before}${cmdPrefix}${needsTrimAfter}`;
-    const nextCursor = before.length + cmdPrefix.length;
-    if (typeof elChatInput.setSelectionRange === 'function') {
-      elChatInput.setSelectionRange(nextCursor, nextCursor);
+    if (typeof replaceComposerRange === 'function') {
+      const replaceEnd = after.startsWith(' ') ? range.end + 1 : range.end;
+      replaceComposerRange(elChatInput, range.start, replaceEnd, cmdPrefix);
+    } else {
+      const needsTrimAfter = after.startsWith(' ') ? after.slice(1) : after;
+      elChatInput.value = `${before}${cmdPrefix}${needsTrimAfter}`;
+      const nextCursor = before.length + cmdPrefix.length;
+      if (typeof elChatInput.setSelectionRange === 'function') {
+        elChatInput.setSelectionRange(nextCursor, nextCursor);
+      }
     }
     activeSlashSkill = {
       name: item.name,
@@ -31765,18 +33871,35 @@
       closeSlashMenu({ keepFocus: true });
       return;
     }
-    const existing = extractSlashTriggerAtCursor(
-      elChatInput.value,
-      elChatInput.selectionStart,
-      elChatInput.selectionEnd,
-    );
+    const val =
+      typeof readComposerLogicalText === 'function'
+        ? readComposerLogicalText(elChatInput)
+        : String(elChatInput.value || '');
+    const sel =
+      typeof getComposerSelectionOffsets === 'function'
+        ? getComposerSelectionOffsets(elChatInput)
+        : {
+            start: Number.isInteger(elChatInput.selectionStart)
+              ? elChatInput.selectionStart
+              : val.length,
+            end: Number.isInteger(elChatInput.selectionEnd)
+              ? elChatInput.selectionEnd
+              : val.length,
+          };
+    const existing = extractSlashTriggerAtCursor(val, sel.start, sel.end);
     if (existing) {
       syncSlashMenuFromInput();
       elChatInput.focus();
       return;
     }
-    const val = String(elChatInput.value || '');
-    if (!val.trim()) {
+    const isRich =
+      typeof isRichComposerEditorEl === 'function' && isRichComposerEditorEl(elChatInput);
+    const hasContent =
+      typeof isComposerEmpty === 'function' ? !isComposerEmpty(elChatInput) : Boolean(val.trim());
+    if (isRich && typeof replaceComposerRange === 'function') {
+      const insertText = !hasContent || val.endsWith('\n') ? '/' : '\n/';
+      replaceComposerRange(elChatInput, !hasContent ? 0 : val.length, val.length, insertText);
+    } else if (!val.trim()) {
       elChatInput.value = '/';
       if (typeof elChatInput.setSelectionRange === 'function') {
         elChatInput.setSelectionRange(1, 1);
@@ -33233,18 +35356,52 @@
   }
 
   async function handleComposerPaste(e) {
-    if (typeof supportsThreadAttachments !== 'function' || !supportsThreadAttachments()) {
-      return false;
+    if (e?._ptPasteHandled) return false;
+    if (e && typeof e === 'object') {
+      e._ptPasteHandled = true;
     }
-    if (!canUseThreadAttachments(openThreadObj)) return false;
     const cd = e?.clipboardData;
-    const files = extractFilesFromClipboard(cd);
-    if (!files.length) return false;
+    const chatInput =
+      typeof getComposerInputEl === 'function'
+        ? getComposerInputEl()
+        : typeof elChatInput !== 'undefined'
+          ? elChatInput
+          : typeof document !== 'undefined'
+            ? document.getElementById('chat-input')
+            : null;
+    const isRich =
+      typeof isRichComposerEditorEl === 'function' && isRichComposerEditorEl(chatInput);
+    const canAttach =
+      typeof supportsThreadAttachments === 'function' &&
+      supportsThreadAttachments() &&
+      typeof canUseThreadAttachments === 'function' &&
+      canUseThreadAttachments(openThreadObj);
+    const files = canAttach ? extractFilesFromClipboard(cd) : [];
     const hasImage = files.some((f) =>
       normalizeAttachmentMimeType(f?.type, f?.name).startsWith('image/'),
     );
     const plainText =
-      typeof cd?.getData === 'function' ? String(cd.getData('text/plain') || '') : '';
+      typeof cd?.getData === 'function'
+        ? String(cd.getData('text/plain') || cd.getData('Text') || '')
+        : '';
+
+    if (isRich) {
+      e?.preventDefault?.();
+      if (plainText && typeof insertComposerPlainTextAtSelection === 'function') {
+        insertComposerPlainTextAtSelection(chatInput, plainText);
+        if (typeof autoResizeInput === 'function') autoResizeInput();
+        if (typeof syncSlashMenuFromInput === 'function') syncSlashMenuFromInput();
+        if (typeof syncActiveSlashSkillWithInput === 'function') {
+          syncActiveSlashSkillWithInput();
+        }
+      }
+      if (files.length && canAttach) {
+        await addComposerAttachmentFiles(files);
+      }
+      return Boolean(files.length || plainText);
+    }
+
+    if (!canAttach || !files.length) return false;
     if (hasImage && !plainText) {
       e?.preventDefault?.();
     }
@@ -36349,7 +38506,11 @@
         const rawCmd = ctx.rawText || ctx.command;
         clearHostCommandBanner();
         if (elChatInput) {
-          elChatInput.value = '';
+          if (typeof writeComposerContent === 'function') {
+            writeComposerContent(elChatInput, '');
+          } else {
+            elChatInput.value = '';
+          }
           autoResizeInput();
         }
         executeHostCommandJump(rawCmd);
@@ -36676,6 +38837,16 @@
   document.addEventListener('keydown', (e) => {
     if (isImeComposing || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
+      if (
+        typeof selectedComposerQuoteId !== 'undefined' &&
+        selectedComposerQuoteId &&
+        typeof clearComposerQuoteSelection === 'function'
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearComposerQuoteSelection();
+        return;
+      }
       if (
         typeof selectionQuotePopoverOpen !== 'undefined' &&
         selectionQuotePopoverOpen &&
@@ -37362,7 +39533,14 @@
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
       return;
     }
+    const imeCooldownActive =
+      typeof lastCompositionEndAt !== 'undefined' &&
+      lastCompositionEndAt > 0 &&
+      Date.now() - lastCompositionEndAt < 40;
     if (isImeComposing || e.isComposing || e.keyCode === 229) {
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && imeCooldownActive) {
       return;
     }
     if (
@@ -37420,6 +39598,15 @@
         return;
       }
     }
+    if (typeof handleComposerEditorKeydown === 'function' && handleComposerEditorKeydown(e)) {
+      return;
+    }
+    if (e.key === 'Enter' && e.shiftKey) {
+      if (typeof handleComposerShiftEnter === 'function') {
+        handleComposerShiftEnter(e);
+      }
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendChatFollowUp();
@@ -37428,7 +39615,11 @@
 
   // Composer auto-grow & IME-safe Enter submission + Slash autocomplete
   elChatInput.addEventListener('input', () => {
-    autoResizeInput();
+    if (typeof handleComposerEditorInput === 'function') {
+      handleComposerEditorInput();
+    } else {
+      autoResizeInput();
+    }
     if (!isImeComposing) {
       syncActiveSlashSkillWithInput();
       clearHostCommandBanner();
@@ -37436,10 +39627,16 @@
     }
   });
   elChatInput.addEventListener('click', () => {
+    if (typeof captureComposerSelectionOffsets === 'function') {
+      captureComposerSelectionOffsets(elChatInput);
+    }
     if (!isImeComposing) syncSlashMenuFromInput();
   });
   elChatInput.addEventListener('keyup', (e) => {
     if (isImeComposing || e.isComposing || e.keyCode === 229) return;
+    if (typeof captureComposerSelectionOffsets === 'function') {
+      captureComposerSelectionOffsets(elChatInput);
+    }
     if (slashMenuOpen && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape')) {
       return;
     }
@@ -37452,6 +39649,14 @@
   });
   elChatInput.addEventListener('compositionend', () => {
     isImeComposing = false;
+    if (typeof lastCompositionEndAt !== 'undefined') {
+      lastCompositionEndAt = Date.now();
+    }
+    if (typeof handleComposerEditorInput === 'function') {
+      handleComposerEditorInput();
+    } else {
+      autoResizeInput();
+    }
     syncActiveSlashSkillWithInput();
     syncSlashMenuFromInput();
   });

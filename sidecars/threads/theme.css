@@ -3624,6 +3624,149 @@ button.msg-user-quote-card.is-expandable:hover:not(:disabled) {
   pointer-events: none;
 }
 
+/* Interleaved inline blue quote capsules inside .msg-user-body */
+.msg-user-body.is-interleaved {
+  line-height: 1.6;
+}
+button.msg-user-quote-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(230px, 85%);
+  height: 20px;
+  margin: 0 2px;
+  padding: 0 7px 0 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  background: rgba(96, 165, 250, 0.13);
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  vertical-align: middle;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease), box-shadow 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
+}
+button.msg-user-quote-inline:hover:not(:disabled) {
+  background: rgba(96, 165, 250, 0.2);
+  border-color: rgba(96, 165, 250, 0.48);
+  color: #bfdbfe;
+}
+button.msg-user-quote-inline.is-highlighted {
+  background: rgba(59, 130, 246, 0.28);
+  border-color: #60a5fa;
+  color: #dbeafe;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.28);
+}
+:root[data-theme="light"] button.msg-user-quote-inline {
+  background: rgba(37, 99, 235, 0.09);
+  border-color: rgba(37, 99, 235, 0.24);
+  color: #1d4ed8;
+}
+:root[data-theme="light"] button.msg-user-quote-inline:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(37, 99, 235, 0.42);
+  color: #1e40af;
+}
+:root[data-theme="light"] button.msg-user-quote-inline.is-highlighted {
+  background: rgba(37, 99, 235, 0.2);
+  border-color: #2563eb;
+  color: #1e3a8a;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+}
+.msg-user-quote-inline-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+.msg-user-quote-inline-ico .ico {
+  width: 11px;
+  height: 11px;
+}
+.msg-user-quote-inline-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.msg-user-inline-quote-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(96, 165, 250, 0.34);
+  background: color-mix(in srgb, #60a5fa 9%, var(--pt-surface-1));
+  color: var(--pt-fg-2);
+  font-size: 12px;
+  line-height: 1.48;
+  white-space: normal;
+  min-width: 0;
+}
+.msg-user-inline-quote-preview[hidden] {
+  display: none;
+}
+:root[data-theme="light"] .msg-user-inline-quote-preview {
+  background: rgba(239, 246, 255, 0.9);
+  border-color: rgba(37, 99, 235, 0.26);
+}
+.msg-user-inline-quote-preview-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.msg-user-inline-quote-preview-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: #93c5fd;
+  font-weight: 600;
+  font-size: 11.5px;
+}
+:root[data-theme="light"] .msg-user-inline-quote-preview-meta {
+  color: #1d4ed8;
+}
+.msg-user-inline-quote-preview-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.msg-user-inline-quote-preview-body {
+  max-height: 180px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  color: var(--pt-fg);
+}
+
+/* Finite source message locate highlight pulse (zero infinite animations) */
+.pt-source-locate-pulse {
+  border-radius: 10px;
+  animation: ptSourceLocatePulse 1.5s ease-out 1 both;
+}
+@keyframes ptSourceLocatePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.55);
+    background-color: rgba(96, 165, 250, 0.16);
+  }
+  45% {
+    box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.24);
+    background-color: rgba(96, 165, 250, 0.1);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(96, 165, 250, 0);
+    background-color: transparent;
+  }
+}
+
 /* User Bubble Media Thumbnails & Attachment Badges (.msg-user-attachments) */
 .msg-user.has-attachments {
   white-space: normal;
@@ -4586,7 +4729,7 @@ button.comp-model-reset-btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-accent) 14%, #ffffff);
 }
 
-/* Explicit reset so global textarea:focus never draws an inner rectangle */
+/* Explicit reset so global textarea/editor focus never draws an inner rectangle */
 #chat-input,
 #chat-input:hover,
 #chat-input:focus,
@@ -4606,12 +4749,232 @@ button.comp-model-reset-btn:hover:not(:disabled) {
   max-height: 132px;
   resize: none;
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--pt-fg);
+}
+.chat-input-editor {
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.chat-input-editor.is-disabled {
+  opacity: 0.64;
+  cursor: not-allowed;
+}
+.chat-input-editor:empty::before,
+.chat-input-editor[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: var(--pt-dim);
+  pointer-events: none;
 }
 #chat-input::placeholder,
 .composer-pill textarea::placeholder {
   color: var(--pt-dim);
+}
+
+/* Inline atomic quote chip inside #chat-input */
+.composer-quote-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(210px, 76%);
+  height: 20px;
+  margin: 1px 2px;
+  padding: 0 7px 0 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  background: rgba(96, 165, 250, 0.13);
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease), box-shadow 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
+}
+.composer-quote-chip:hover {
+  background: rgba(96, 165, 250, 0.2);
+  border-color: rgba(96, 165, 250, 0.48);
+  color: #bfdbfe;
+}
+.composer-quote-chip.is-selected {
+  background: rgba(59, 130, 246, 0.28);
+  border-color: #60a5fa;
+  color: #dbeafe;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.3);
+}
+:root[data-theme="light"] .composer-quote-chip {
+  background: rgba(37, 99, 235, 0.09);
+  border-color: rgba(37, 99, 235, 0.24);
+  color: #1d4ed8;
+}
+:root[data-theme="light"] .composer-quote-chip:hover {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(37, 99, 235, 0.42);
+  color: #1e40af;
+}
+:root[data-theme="light"] .composer-quote-chip.is-selected {
+  background: rgba(37, 99, 235, 0.2);
+  border-color: #2563eb;
+  color: #1e3a8a;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22);
+}
+.composer-quote-chip-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+.composer-quote-chip-ico .ico {
+  width: 11px;
+  height: 11px;
+}
+.composer-quote-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Composer Inline Quote Preview Popover (#pt-composer-quote-preview) */
+.pt-composer-quote-preview {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% + 4px);
+  z-index: 44;
+  max-width: 520px;
+}
+.pt-composer-quote-preview[hidden] {
+  display: none;
+}
+.pt-quote-preview-card {
+  border-radius: 10px;
+  border: 1px solid rgba(96, 165, 250, 0.34);
+  background: color-mix(in srgb, var(--pt-fg) 5%, var(--pt-bg));
+  box-shadow: var(--pt-shadow-float);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+:root[data-theme="light"] .pt-quote-preview-card {
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.28);
+  box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+.pt-quote-preview-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.pt-quote-preview-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #93c5fd;
+}
+:root[data-theme="light"] .pt-quote-preview-title {
+  color: #1d4ed8;
+}
+.pt-quote-preview-chars {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--pt-sub);
+  padding: 1px 5px;
+  border-radius: var(--pt-r-pill);
+  background: var(--pt-surface-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pt-quote-preview-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+button.pt-quote-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+}
+button.pt-quote-preview-btn:hover:not(:disabled) {
+  background: var(--pt-hover);
+  border-color: var(--pt-line-strong);
+  color: var(--pt-fg);
+}
+button.pt-quote-preview-btn.is-primary {
+  border-color: rgba(96, 165, 250, 0.36);
+  background: rgba(96, 165, 250, 0.14);
+  color: #93c5fd;
+}
+button.pt-quote-preview-btn.is-primary:hover:not(:disabled) {
+  background: rgba(96, 165, 250, 0.24);
+  color: #dbeafe;
+}
+:root[data-theme="light"] button.pt-quote-preview-btn.is-primary {
+  border-color: rgba(37, 99, 235, 0.28);
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+}
+:root[data-theme="light"] button.pt-quote-preview-btn.is-primary:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.18);
+  color: #1e3a8a;
+}
+button.pt-quote-preview-btn.is-danger:hover:not(:disabled) {
+  background: var(--pt-danger-soft);
+  border-color: color-mix(in srgb, var(--pt-danger) 40%, transparent);
+  color: var(--pt-danger);
+}
+button.pt-quote-preview-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pt-quote-preview-body {
+  max-height: 168px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--pt-fg);
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--pt-surface-1);
+  border: 1px solid var(--pt-line);
+}
+:root[data-theme="light"] .pt-quote-preview-body {
+  background: rgba(15, 23, 42, 0.03);
+}
+@media (max-width: 380px) {
+  .pt-composer-quote-preview {
+    left: 10px;
+    right: 10px;
+  }
 }
 
 .composer-bar {

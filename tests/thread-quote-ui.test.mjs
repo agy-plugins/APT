@@ -228,12 +228,34 @@ function createQuoteDom() {
   }
 
   function makeTextNode(val) {
-    return {
+    let curVal = String(val ?? '');
+    const tn = {
       nodeType: 3,
-      nodeValue: String(val ?? ''),
-      textContent: String(val ?? ''),
       parentNode: null,
+      get nodeValue() {
+        return curVal;
+      },
+      set nodeValue(next) {
+        curVal = String(next ?? '');
+      },
+      get textContent() {
+        return curVal;
+      },
+      set textContent(next) {
+        curVal = String(next ?? '');
+      },
+      get length() {
+        return curVal.length;
+      },
+      remove() {
+        if (!tn.parentNode) return;
+        const p = tn.parentNode;
+        p.childNodes = p.childNodes.filter((c) => c !== tn);
+        p._htmlDirty = true;
+        tn.parentNode = null;
+      },
     };
+    return tn;
   }
 
   function makeFragment() {
@@ -267,6 +289,8 @@ function createQuoteDom() {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  const voidTags = new Set(['BR', 'HR', 'INPUT', 'IMG', 'LINE', 'POLYLINE', 'CIRCLE', 'RECT', 'POLYGON', 'PATH']);
+
   function serializeNode(node) {
     if (!node) return '';
     if (node.nodeType === 3) return escapeText(node.nodeValue ?? node.textContent ?? '');
@@ -277,6 +301,9 @@ function createQuoteDom() {
       attrs.push(v === '' && (k === 'open' || k === 'disabled' || k === 'hidden') ? k : `${k}="${escapeAttr(v)}"`);
     }
     const attrStr = attrs.length ? ` ${attrs.join(' ')}` : '';
+    if (voidTags.has(node.tagName)) {
+      return `<${tag}${attrStr}>`;
+    }
     const inner = node.childNodes.map(serializeNode).join('');
     return `<${tag}${attrStr}>${inner}</${tag}>`;
   }
@@ -304,9 +331,13 @@ function createQuoteDom() {
       clientHeight: 500,
       style: {},
       _rect: { left: 120, right: 320, top: 240, bottom: 264, width: 200, height: 24 },
+      _scrollIntoViewCalls: [],
       classList: null,
       dataset: null,
       innerHtmlWriteCount: 0,
+      get isContentEditable() {
+        return attrs.get('contenteditable') === 'true';
+      },
       get id() {
         return el._id;
       },
@@ -474,6 +505,9 @@ function createQuoteDom() {
       getBoundingClientRect() {
         return { ...el._rect };
       },
+      scrollIntoView(opts) {
+        el._scrollIntoViewCalls.push(opts || true);
+      },
       focus() {
         doc.activeElement = el;
       },
@@ -532,7 +566,150 @@ function createQuoteDom() {
     return elementsById.get(id);
   };
 
-  let currentSelection = null;
+  function makeRange() {
+    const r = {
+      START_TO_START: 0,
+      START_TO_END: 1,
+      END_TO_END: 2,
+      END_TO_START: 3,
+      startContainer: null,
+      startOffset: 0,
+      endContainer: null,
+      endOffset: 0,
+      get collapsed() {
+        return r.startContainer === r.endContainer && r.startOffset === r.endOffset;
+      },
+      setStart(node, offset) {
+        r.startContainer = node;
+        r.startOffset = Number(offset) || 0;
+      },
+      setEnd(node, offset) {
+        r.endContainer = node;
+        r.endOffset = Number(offset) || 0;
+      },
+      setStartBefore(node) {
+        const p = node?.parentNode;
+        if (!p) return;
+        const idx = p.childNodes.indexOf(node);
+        r.setStart(p, Math.max(0, idx));
+      },
+      setStartAfter(node) {
+        const p = node?.parentNode;
+        if (!p) return;
+        const idx = p.childNodes.indexOf(node);
+        r.setStart(p, idx >= 0 ? idx + 1 : p.childNodes.length);
+      },
+      collapse(toStart = false) {
+        if (toStart) {
+          r.endContainer = r.startContainer;
+          r.endOffset = r.startOffset;
+        } else {
+          r.startContainer = r.endContainer;
+          r.startOffset = r.endOffset;
+        }
+      },
+      selectNodeContents(node) {
+        r.startContainer = node;
+        r.startOffset = 0;
+        r.endContainer = node;
+        r.endOffset = node.nodeType === 3 ? (node.nodeValue || '').length : node.childNodes.length;
+      },
+      cloneRange() {
+        const copy = makeRange();
+        copy.startContainer = r.startContainer;
+        copy.startOffset = r.startOffset;
+        copy.endContainer = r.endContainer;
+        copy.endOffset = r.endOffset;
+        return copy;
+      },
+      deleteContents() {
+        if (r.collapsed || !r.startContainer) return;
+        if (r.startContainer === r.endContainer && r.startContainer.nodeType === 3) {
+          const v = r.startContainer.nodeValue || '';
+          r.startContainer.nodeValue = v.slice(0, r.startOffset) + v.slice(r.endOffset);
+          r.endOffset = r.startOffset;
+        }
+      },
+      insertNode(node) {
+        const c = r.startContainer;
+        if (!c || !node) return;
+        if (c.nodeType === 3 && c.parentNode) {
+          const v = c.nodeValue || '';
+          const head = v.slice(0, r.startOffset);
+          const tail = v.slice(r.startOffset);
+          c.nodeValue = head;
+          const p = c.parentNode;
+          const nextSib = p.childNodes[p.childNodes.indexOf(c) + 1] || null;
+          p.insertBefore(node, nextSib);
+          if (tail) {
+            p.insertBefore(makeTextNode(tail), node.parentNode?.childNodes?.[p.childNodes.indexOf(node) + 1] || null);
+          }
+        } else if (c.nodeType === 1) {
+          const ref = c.childNodes[r.startOffset] || null;
+          c.insertBefore(node, ref);
+        }
+      },
+    };
+    return r;
+  }
+
+  let customSelectionOverride = null;
+  const activeRanges = [];
+  const defaultSelection = {
+    get rangeCount() {
+      return activeRanges.length;
+    },
+    get isCollapsed() {
+      return !activeRanges.length || Boolean(activeRanges[0]?.collapsed);
+    },
+    get anchorNode() {
+      return activeRanges[0]?.startContainer || null;
+    },
+    get anchorOffset() {
+      return activeRanges[0]?.startOffset || 0;
+    },
+    get focusNode() {
+      return activeRanges[0]?.endContainer || null;
+    },
+    get focusOffset() {
+      return activeRanges[0]?.endOffset || 0;
+    },
+    getRangeAt(idx) {
+      return activeRanges[idx] || null;
+    },
+    removeAllRanges() {
+      activeRanges.length = 0;
+      customSelectionOverride = null;
+    },
+    addRange(range) {
+      activeRanges.length = 0;
+      if (range) activeRanges.push(range);
+      customSelectionOverride = null;
+    },
+    collapse(node, offset = 0) {
+      const r = makeRange();
+      r.setStart(node, offset);
+      r.setEnd(node, offset);
+      activeRanges.length = 0;
+      activeRanges.push(r);
+      customSelectionOverride = null;
+    },
+  };
+
+  function queryAllInRoots(sel) {
+    const out = [];
+    const seen = new Set();
+    const walk = (cur) => {
+      if (!cur || cur.nodeType !== 1 || seen.has(cur)) return;
+      seen.add(cur);
+      if (matchesSelector(cur, sel)) out.push(cur);
+      for (const ch of cur.children || []) walk(ch);
+    };
+    for (const root of elementsById.values()) {
+      if (!root.parentNode) walk(root);
+    }
+    return out;
+  }
 
   const doc = {
     hidden: false,
@@ -540,12 +717,14 @@ function createQuoteDom() {
     documentElement: { lang: 'en', dataset: {} },
     getElementById: (id) => getEl(id),
     createElement: (tag) => makeEl(tag),
+    createTextNode: (val) => makeTextNode(val),
     createDocumentFragment: () => makeFragment(),
+    createRange: () => makeRange(),
     querySelector: (sel) => {
       if (sel === '.composer-wrap') return getEl('composer-wrap');
-      return null;
+      return queryAllInRoots(sel)[0] || null;
     },
-    querySelectorAll: () => [],
+    querySelectorAll: (sel) => queryAllInRoots(sel),
     addEventListener(type, fn, opts = false) {
       const capture = typeof opts === 'boolean' ? opts : Boolean(opts && opts.capture);
       docListeners.push({ type, fn, capture });
@@ -572,7 +751,7 @@ function createQuoteDom() {
   const win = {
     innerWidth: 480,
     innerHeight: 720,
-    getSelection: () => currentSelection,
+    getSelection: () => customSelectionOverride || defaultSelection,
     addEventListener(type, fn, opts = false) {
       const capture = typeof opts === 'boolean' ? opts : Boolean(opts && opts.capture);
       winListeners.push({ type, fn, capture });
@@ -603,10 +782,20 @@ function createQuoteDom() {
     makeEl,
     makeTextNode,
     makeFragment,
+    makeRange,
     setSelection: (sel) => {
-      currentSelection = sel;
+      if (sel === null || sel === undefined) {
+        customSelectionOverride = null;
+        activeRanges.length = 0;
+        return;
+      }
+      customSelectionOverride = sel;
     },
-    getSelection: () => currentSelection,
+    resetSelection: () => {
+      customSelectionOverride = null;
+      activeRanges.length = 0;
+    },
+    getSelection: () => customSelectionOverride || defaultSelection,
   };
 }
 
@@ -644,6 +833,19 @@ function createQuoteSandbox(options = {}) {
   const docKeyStart = appJs.indexOf("  document.addEventListener('keydown', (e) => {");
   const docKeyCloseRel = appJs.slice(docKeyStart).search(/\n  \}\);/);
   const docKeydownSlice = appJs.slice(docKeyStart, docKeyStart + docKeyCloseRel + 5);
+  const slashAndKeydownSlice = options.withSlashAndKeydown
+    ? [
+        extractBalancedFn(appJs, 'extractSlashTriggerAtCursor'),
+        extractBalancedFn(appJs, 'extractLeadingSlashCommandClient'),
+        extractBalancedFn(appJs, 'clearActiveSlashSkill'),
+        extractBalancedFn(appJs, 'syncActiveSlashSkillWithInput'),
+        extractBalancedFn(appJs, 'syncSlashMenuFromInput'),
+        extractBalancedFn(appJs, 'selectSlashCommandItem'),
+        extractBalancedFn(appJs, 'triggerSlashButtonEntry'),
+        sliceBetween(appJs, 'async function handleComposerPaste(e) {', '\n  function hasFilesInDataTransfer('),
+        sliceBetween(appJs, 'function handleChatInputKeydown(e) {', '\n  // Dispatch drawer controls'),
+      ].join('\n')
+    : '';
 
   const dom = createQuoteDom();
   for (const id of [
@@ -654,14 +856,17 @@ function createQuoteSandbox(options = {}) {
     'composer-wrap',
     'composer-model-banner',
     'composer-quote-bar',
+    'composer-attach-bar',
     'composer-skill-bar',
     'composer-host-cmd-banner',
     'composer-meta',
     'chat-stream',
     'chat-input',
     'btn-send',
+    'btn-slash',
     'live-bar',
     'pt-quote-popover',
+    'pt-composer-quote-preview',
     'btn-selection-quote',
     'lbl-selection-quote',
     'kbd-selection-quote',
@@ -698,12 +903,24 @@ function createQuoteSandbox(options = {}) {
   btnQuoteEl.appendChild(dom.getEl('kbd-selection-quote'));
 
   dom.getEl('composer-quote-bar').hidden = true;
+  dom.getEl('composer-attach-bar').hidden = true;
   dom.getEl('composer-skill-bar').hidden = true;
   dom.getEl('composer-model-banner').hidden = true;
   dom.getEl('composer-host-cmd-banner').hidden = true;
+  dom.getEl('composer-wrap').appendChild(dom.getEl('pt-composer-quote-preview'));
+  dom.getEl('pt-composer-quote-preview').hidden = true;
   dom.getEl('pt-ctx-popover').hidden = true;
   dom.getEl('pt-model-menu').hidden = true;
   dom.getEl('pt-slash-menu').hidden = true;
+  const chatInputEl = dom.getEl('chat-input');
+  if (options.richEditor !== false) {
+    chatInputEl.classList.add('chat-input-editor');
+    chatInputEl.setAttribute('contenteditable', 'true');
+    chatInputEl.setAttribute('role', 'textbox');
+    chatInputEl.setAttribute('aria-multiline', 'true');
+  } else {
+    chatInputEl.tagName = 'TEXTAREA';
+  }
   dom.getEl('board-screen').hidden = true;
   dom.getEl('thread-screen').hidden = false;
   dom.getEl('settings-screen').hidden = true;
@@ -819,11 +1036,19 @@ function createQuoteSandbox(options = {}) {
     let serverCapabilities = new Set(${JSON.stringify(options.capabilities || ['thread_message_quotes', 'thread_cancel', 'slash_commands'])});
     let pendingComposerQuotes = [];
     let quoteSeqCounter = 0;
+    const composerQuoteMetaMap = new Map();
+    const composerDraftsByThread = new Map();
+    let composerLastSelectionOffsets = { start: 0, end: 0 };
+    let sourceLocatePulseTimer = null;
+    let selectedComposerQuoteId = '';
+    let lastCompositionEndAt = 0;
     let selectionQuotePopoverOpen = false;
     let selectionQuoteSyncRaf = null;
     let selectionQuoteEventsBound = false;
     let threadVisibleCount = THREAD_HISTORY_PAGE_SIZE;
     const expandedUserMsgIds = new Set();
+    const highlightedUserQuoteKeys = new Set();
+    const renderedUserQuoteMetaMap = new Map();
     const expandedUserQuoteKeys = new Set();
     const openTraceIds = new Set();
     const closedLiveTraceIds = new Set();
@@ -863,6 +1088,21 @@ function createQuoteSandbox(options = {}) {
     const elBtnCardCoord = null;
     const elBtnRebindCoord = null;
 
+    let slashMenuQuery = '';
+    let slashMenuReplaceRange = null;
+    let slashMenuActiveIndex = 0;
+    let slashMenuFilteredItems = [];
+    let slashMenuSuppressNullMoveUntil = 0;
+    const slashCatalogState = {
+      skills: [
+        { name: 'coord', command: '/coord', source: 'workspace' },
+        { name: 'code-review', command: '/code-review', source: 'workspace' },
+      ],
+      hostCommands: [],
+      loading: false,
+      loadedAt: Date.now(),
+    };
+
     const buildScopePayload = (extra = {}) => ({ workspacePath: workspace, coordinatorId: 'coord-1', ...extra });
     const postApi = (p, g, payload, opts) => postApiImpl(p, g, payload, opts);
     const refreshOpenThread = (...args) => refreshThreadImpl(...args);
@@ -870,9 +1110,20 @@ function createQuoteSandbox(options = {}) {
     const abortOpenThreadRequest = () => {};
     const abortOpenExternalCodexRequest = () => {};
     const closeModelMenu = () => { modelMenuOpen = false; };
-    const closeSlashMenu = () => { slashMenuOpen = false; };
+    const closeSlashMenu = () => {
+      slashMenuOpen = false;
+      slashMenuQuery = '';
+      slashMenuReplaceRange = null;
+    };
     const resetSlashComposerState = () => { closeSlashMenu(); activeSlashSkill = null; };
-    const clearActiveSlashSkill = () => { activeSlashSkill = null; };
+    const renderSlashMenu = () => {};
+    const setSlashMenuKbNav = () => {};
+    const moveSlashMenuSelection = (delta) => {
+      if (!slashMenuFilteredItems.length) return;
+      slashMenuActiveIndex = (slashMenuActiveIndex + delta + slashMenuFilteredItems.length) % slashMenuFilteredItems.length;
+    };
+    const executeHostCommandJump = () => {};
+    ${options.withSlashAndKeydown ? '' : 'const clearActiveSlashSkill = () => { activeSlashSkill = null; };'}
     const renderComposerSkillBar = () => {};
     const getAuthorizedActiveSkillName = () => (activeSlashSkill?.name || '');
     const detectHostCommandTrigger = () => null;
@@ -897,6 +1148,12 @@ function createQuoteSandbox(options = {}) {
     const setLiveStatus = () => {};
     const syncSettingsUpdateDot = () => {};
     const loadSlashCatalog = () => {};
+    const supportsThreadAttachments = () => false;
+    const canUseThreadAttachments = () => false;
+    const extractFilesFromClipboard = () => [];
+    const normalizeAttachmentMimeType = () => '';
+    const addComposerAttachmentFiles = async () => {};
+    const handleComposerPrimaryAction = () => sendChatFollowUp();
 
     ${extractBalancedFn(appJs, 'supportsSlashCommands')}
     ${extractBalancedFn(appJs, 'supportsThreadCancel')}
@@ -920,6 +1177,7 @@ function createQuoteSandbox(options = {}) {
     ${extractBalancedFn(appJs, 'isSendButtonStopMode')}
     ${quoteModuleSlice}
     ${extractBalancedFn(appJs, 'switchBoardTab')}
+    ${slashAndKeydownSlice}
     ${docKeydownSlice}
 
     const syncSelectionQuoteLocaleForApply = () => {
@@ -944,13 +1202,49 @@ function createQuoteSandbox(options = {}) {
       positionSelectionQuotePopover,
       showSelectionQuotePopover,
       hideSelectionQuotePopover,
+      isRichComposerEditorEl,
+      readComposerLogicalText,
+      readComposerPlainText,
+      readComposerSegments,
+      cleanComposerSegmentsForSend,
+      derivePlainTextFromSegments,
+      formatComposerSegmentsAsMarkdown,
+      isComposerEmpty,
+      getComposerSelectionOffsets,
+      setComposerSelectionOffsets,
+      writeComposerContent,
+      replaceComposerRange,
+      insertComposerPlainTextAtSelection,
+      saveComposerDraftForThread,
+      restoreComposerDraftForThread,
+      clearComposerDraftsForScope,
+      selectComposerQuoteChip,
+      clearComposerQuoteSelection,
+      removeComposerQuoteById,
+      locateQuotedSourceMessage,
+      handleComposerEditorKeydown,
+      handleComposerShiftEnter,
+      handleComposerEditorInput,
+      ${options.withSlashAndKeydown ? `extractSlashTriggerAtCursor,
+      extractLeadingSlashCommandClient,
+      clearActiveSlashSkill,
+      syncActiveSlashSkillWithInput,
+      syncSlashMenuFromInput,
+      selectSlashCommandItem,
+      triggerSlashButtonEntry,
+      handleComposerPaste,
+      handleChatInputKeydown,
+      setSlashFilteredItems: (items) => { slashMenuFilteredItems = items; slashMenuActiveIndex = 0; },` : ''}
       addComposerQuote,
       removeComposerQuoteAt,
       clearComposerQuotes,
       formatComposerQuotesAsMarkdown,
       extractLeadingMarkdownQuotes,
       normalizeMessageQuotesList,
+      normalizeMessageSegmentsList,
       buildUserMessageBubbleHtml,
+      toggleInlineUserQuote,
+      closeInlineUserQuotePreview,
       renderComposerQuoteBar,
       renderThreadHeader,
       renderThreadItems,
@@ -980,6 +1274,9 @@ function createQuoteSandbox(options = {}) {
         openThreadId,
         openExternalCodexSessionId,
         activeSlashSkill,
+        selectedComposerQuoteId,
+        composerDraftIds: [...composerDraftsByThread.keys()],
+        highlightedUserQuoteKeys: [...highlightedUserQuoteKeys],
         pendingComposerQuotes: pendingComposerQuotes.map((q) => ({ ...q })),
         selectionQuotePopoverOpen,
         expandedUserQuoteKeys: [...expandedUserQuoteKeys],
@@ -1042,12 +1339,30 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 
   const popIdx = html.indexOf('id="pt-quote-popover"');
   const modalIdx = html.indexOf('id="pt-modal-backdrop"');
   assert.ok(popIdx > 0 && popIdx < modalIdx, '#pt-quote-popover must sit immediately above #pt-modal-backdrop');
+  assert.match(
+    html,
+    /<div\s+id="chat-input"[^>]*class="chat-input-editor"[^>]*contenteditable="true"[^>]*role="textbox"[^>]*aria-multiline="true"/,
+    '#chat-input must be upgraded to contenteditable chat-input-editor',
+  );
+  assert.ok(
+    html.includes('id="pt-composer-quote-preview"'),
+    '#pt-composer-quote-preview must exist inside composer-wrap',
+  );
 
   // CSS z-index layering & light/dark rules
   assert.match(css, /\.pt-quote-popover\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?z-index:\s*40;/);
   assert.match(css, /:root\[data-theme="light"\]\s+\.pt-quote-popover\s*\{/);
   assert.match(css, /\.composer-quote-bar\s*\{[\s\S]*?max-height:\s*92px;[\s\S]*?overflow-y:\s*auto;/);
+  assert.match(css, /\.chat-input-editor\s*\{[\s\S]*?white-space:\s*pre-wrap;/);
+  assert.match(css, /\.composer-quote-chip\s*\{/);
+  assert.match(css, /\.composer-quote-chip\.is-selected\s*\{/);
+  assert.match(css, /\.pt-composer-quote-preview\s*\{/);
   assert.match(css, /\.msg-user-quote-card\.is-expanded\s+\.msg-user-quote-text\s*\{/);
+  assert.match(css, /\.msg-user-body\.is-interleaved\s*\{/);
+  assert.match(css, /button\.msg-user-quote-inline\s*\{/);
+  assert.match(css, /\.msg-user-quote-inline\.is-highlighted\s*\{/);
+  assert.match(css, /\.msg-user-inline-quote-preview\s*\{/);
+  assert.match(css, /\.pt-source-locate-pulse\s*\{/);
   // P2-3: .msg-user.has-quotes.clamped uncaps container and clamps .msg-user-body only
   assert.match(css, /\.msg-user\.has-quotes\.clamped\s*\{[\s\S]*?max-height:\s*none;[\s\S]*?overflow:\s*visible;/);
   assert.match(css, /\.msg-user\.has-quotes\.clamped::after\s*\{[\s\S]*?display:\s*none;/);
@@ -1067,6 +1382,12 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 24, 
     'quoteLimitCountToast',
     'quoteLimitCharsToast',
     'quoteCharsBadge',
+    'quotePreviewLocateBtn',
+    'quotePreviewLocateTip',
+    'quotePreviewCloseTip',
+    'quoteChipTip',
+    'quoteSourceNotFoundToast',
+    'quoteInlineLabel',
   ];
   for (const k of quoteKeys) {
     for (const loc of ['en', 'zh-CN', 'zh-TW']) {
@@ -1535,7 +1856,7 @@ test('mousedown prevents clearing selection, Ctrl+L/Cmd+L only preventDefaults o
   assert.equal(api.getState().pendingComposerQuotes[1].text, 'Second selection via Ctrl+L');
 });
 
-test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread switch isolation, send/stop mode, capability fallback & failure rollback', async () => {
+test('Inline composer quote chips caps/dedup, assistant footer [data-quote-msg], thread draft isolation, send/stop mode, capability fallback & failure rollback', async () => {
   const { api, dom, fetchCalls, toastCalls, setPostApiImpl } = createQuoteSandbox();
   const stream = dom.getEl('chat-stream');
   const sendBtn = dom.getEl('btn-send');
@@ -1548,30 +1869,38 @@ test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread s
   assert.ok(stream.innerHTML.includes('data-quote-msg="ast-1"'));
   assert.ok(stream.innerHTML.includes('data-copy-msg="ast-1"'));
 
-  // Clicking [data-quote-msg] via delegated handler appends quote & focuses input
+  // Clicking [data-quote-msg] inserts an inline .composer-quote-chip directly into #chat-input & keeps #composer-quote-bar hidden
   const quoteFootBtn = stream.querySelector('[data-quote-msg]');
   assert.ok(quoteFootBtn);
   stream.dispatchEvent({ type: 'click', target: quoteFootBtn });
   assert.equal(api.getState().pendingComposerQuotes.length, 1);
   assert.equal(api.getState().pendingComposerQuotes[0].text, 'Assistant full advice');
-  assert.equal(dom.getEl('composer-quote-bar').hidden, false);
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 1);
+  assert.equal(dom.getEl('composer-quote-bar').hidden, true);
 
-  // Deduplication + max 5 quotes + single delete
+  // Deduplication + max 5 quotes + single delete via chip click -> preview popover remove button
   assert.equal(api.addComposerQuote('Assistant full advice'), true);
   assert.equal(api.getState().pendingComposerQuotes.length, 1, 'Duplicate quote text must deduplicate');
   for (let i = 2; i <= 5; i += 1) {
     assert.equal(api.addComposerQuote(`Quote item ${i}`), true);
   }
   assert.equal(api.getState().pendingComposerQuotes.length, 5);
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 5);
   assert.equal(api.addComposerQuote('Quote item 6'), false, '6th quote must be blocked at cap 5');
   assert.ok(toastCalls.some((t) => t.tone === 'warn'));
 
-  // Delete 1st quote via bar click delegation
-  const rmBtn = dom.getEl('composer-quote-bar').querySelector('[data-remove-quote-idx="0"]');
-  assert.ok(rmBtn);
-  dom.getEl('composer-quote-bar').dispatchEvent({ type: 'click', target: rmBtn });
+  // Click 1st inline chip to highlight & open preview popover, then click Remove button
+  const firstChip = inputEl.querySelectorAll('.composer-quote-chip')[0];
+  assert.ok(firstChip);
+  inputEl.dispatchEvent({ type: 'click', target: firstChip });
+  assert.equal(firstChip.classList.contains('is-selected'), true);
+  assert.equal(dom.getEl('pt-composer-quote-preview').hidden, false);
+  const rmPreviewBtn = dom.getEl('pt-composer-quote-preview').querySelector('[data-quote-preview-action="remove"]');
+  assert.ok(rmPreviewBtn);
+  dom.getEl('pt-composer-quote-preview').dispatchEvent({ type: 'click', target: rmPreviewBtn });
   assert.equal(api.getState().pendingComposerQuotes.length, 4);
   assert.equal(api.getState().pendingComposerQuotes[0].text, 'Quote item 2');
+  assert.equal(dom.getEl('pt-composer-quote-preview').hidden, true);
 
   // Total 16000 char limit
   api.clearComposerQuotes();
@@ -1579,28 +1908,39 @@ test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread s
   assert.equal(api.addComposerQuote('Y'.repeat(6000)), true);
   assert.equal(api.addComposerQuote('Z'.repeat(4001)), false, 'Exceeding 16000 total chars must be blocked');
 
-  // 2. Thread switch / close / external Codex / workspace switch clears quotes (no cross-thread leak!)
+  // 2. Per-thread draft Map isolates threads, drawer close saves/clears active editor without losing draft, workspace switch clears all drafts
   api.setCachedThreads([
     { threadId: 'pt-thr-001', title: 'A', runState: 'RUN_STATE_IDLE', archived: false },
     { threadId: 'pt-thr-002', title: 'B', runState: 'RUN_STATE_IDLE', archived: false },
   ]);
   await api.openThreadDrawer('pt-thr-002');
-  assert.equal(api.getState().pendingComposerQuotes.length, 0, 'Switching thread must clear pending quotes');
-  assert.equal(dom.getEl('composer-quote-bar').hidden, true);
+  assert.equal(api.getState().pendingComposerQuotes.length, 0, 'Fresh thread B must not see thread A quotes');
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 0);
 
   api.addComposerQuote('Thread B quote');
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'Thread B quote' },
+    { type: 'text', text: ' Thread B follow-up' },
+  ]);
   api.closeThreadDrawer({ refresh: false });
-  assert.equal(api.getState().pendingComposerQuotes.length, 0);
+  assert.equal(api.getState().pendingComposerQuotes.length, 0, 'Closing drawer clears active DOM editor');
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 0);
 
-  await api.openThreadDrawer('pt-thr-001');
-  api.addComposerQuote('Thread A quote');
+  // Reopen thread B restores interleaved draft, while workspace switch clears all saved drafts
+  await api.openThreadDrawer('pt-thr-002');
+  assert.equal(api.getState().pendingComposerQuotes.length, 1);
+  assert.equal(api.getState().pendingComposerQuotes[0].text, 'Thread B quote');
+  assert.equal(api.readComposerPlainText(), ' Thread B follow-up');
+
   api.resetScopeOnWorkspaceChange('/repo/other');
   assert.equal(api.getState().pendingComposerQuotes.length, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(api.getState().composerDraftIds)), []);
 
-  // 3. Running thread + empty input + quote -> send mode (NOT stop mode)
+  // 3. Running thread + empty input + inline quote -> send mode (NOT stop mode)
   await api.openThreadDrawer('pt-thr-001');
+  api.clearComposerQuotes();
+  api.writeComposerContent(inputEl, '');
   api.setOpenThread({ threadId: 'pt-thr-001', runState: 'RUN_STATE_RUNNING', archived: false });
-  inputEl.value = '';
   api.syncSendButtonState();
   assert.equal(api.isSendButtonStopMode(), true);
   assert.equal(sendBtn.dataset.mode, 'stop');
@@ -1610,7 +1950,7 @@ test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread s
   assert.equal(sendBtn.dataset.mode, 'send');
   assert.equal(sendBtn.classList.contains('ready'), true);
 
-  // Pure quote send with capability enabled -> sends quotes array + empty message
+  // Pure quote send with capability enabled -> sends segments + quotes + empty message
   await api.sendChatFollowUp();
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].payload.message, '');
@@ -1618,17 +1958,23 @@ test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread s
     JSON.parse(JSON.stringify(fetchCalls[0].payload.quotes)),
     [{ label: 'Quote', text: 'Pure quote on running thread' }],
   );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(fetchCalls[0].payload.segments)),
+    [{ type: 'quote', label: 'Quote', text: 'Pure quote on running thread' }],
+  );
   assert.equal(api.getState().pendingComposerQuotes.length, 0);
 
-  // Failure rollback restores text, quotes, and activeSlashSkill when still on target thread
+  // Failure rollback restores interleaved segments, quotes, and activeSlashSkill when still on target thread
   fetchCalls.length = 0;
   api.setCapabilities(['thread_message_quotes', 'thread_cancel', 'slash_commands']);
-  api.addComposerQuote('Rollback quote');
   api.setActiveSlashSkill({ name: 'code-review', command: '/code-review' });
-  inputEl.value = '/code-review Draft follow-up';
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'Rollback quote' },
+    { type: 'text', text: ' /code-review Draft follow-up' },
+  ]);
   setPostApiImpl(async () => ({ ok: false, error: 'Simulated failure' }));
   await api.sendChatFollowUp();
-  assert.equal(inputEl.value, '/code-review Draft follow-up');
+  assert.equal(api.readComposerPlainText(), ' /code-review Draft follow-up');
   assert.equal(api.getState().pendingComposerQuotes.length, 1);
   assert.equal(api.getState().pendingComposerQuotes[0].text, 'Rollback quote');
   assert.equal(api.getState().activeSlashSkill?.name, 'code-review');
@@ -1646,14 +1992,16 @@ test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread s
   assert.equal(api.getState().openThreadId, '');
   rejectInFlightSend();
   await inFlightClosePromise;
-  assert.equal(inputEl.value, '', 'P2-1: Closing drawer before failure must not restore stale input draft');
+  assert.equal(api.readComposerPlainText(), '', 'P2-1: Closing drawer before failure must not restore stale input draft');
   assert.equal(api.getState().pendingComposerQuotes.length, 0, 'P2-1: Closing drawer before failure must not restore stale quotes');
   assert.equal(api.getState().activeSlashSkill, null, 'P2-1: Closing drawer before failure must not restore stale slash skill');
 
   // P2-1: Switching to another thread while send is in-flight must NOT contaminate new thread on failure
   await api.openThreadDrawer('pt-thr-001');
-  api.addComposerQuote('Thread 1 quote');
-  inputEl.value = 'Thread 1 draft';
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'Thread 1 quote' },
+    { type: 'text', text: ' Thread 1 draft' },
+  ]);
   let rejectInFlightSwitch = null;
   setPostApiImpl(
     () =>
@@ -1666,19 +2014,22 @@ test('Composer quote bar caps/dedup, assistant footer [data-quote-msg], thread s
   rejectInFlightSwitch();
   await inFlightSwitchPromise;
   assert.equal(api.getState().openThreadId, 'pt-thr-002');
-  assert.equal(inputEl.value, '', 'P2-1: Switching thread before failure must not leak old input draft');
+  assert.equal(api.readComposerPlainText(), '', 'P2-1: Switching thread before failure must not leak old input draft');
   assert.equal(api.getState().pendingComposerQuotes.length, 0, 'P2-1: Switching thread before failure must not leak old quotes');
 
   // Legacy backend degradation (missing thread_message_quotes capability) -> Markdown fallback
   await api.openThreadDrawer('pt-thr-001');
-  api.addComposerQuote('Rollback quote');
-  inputEl.value = 'Draft follow-up';
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'Rollback quote' },
+    { type: 'text', text: ' Draft follow-up' },
+  ]);
   fetchCalls.length = 0;
   api.setCapabilities(['thread_cancel']);
   setPostApiImpl(async () => ({ ok: true, action: 'send' }));
   await api.sendChatFollowUp();
   assert.equal(fetchCalls.length, 1);
   assert.equal('quotes' in fetchCalls[0].payload, false);
+  assert.equal('segments' in fetchCalls[0].payload, false);
   assert.equal(fetchCalls[0].payload.message, '> Rollback quote\n\nDraft follow-up');
 
   // External Codex & internal task_dossier_refresh hide [data-quote-msg]
@@ -1851,4 +2202,265 @@ test('User bubble renders structured quotes & safe leading Markdown fallback, ex
   assert.ok(userToggleBtn);
   stream.dispatchEvent({ type: 'click', target: userToggleBtn });
   assert.equal(longBubble.classList.contains('clamped'), false);
+});
+
+test('Inline interleaved editing, click highlight + preview popover + source locate pulse, two-step Backspace, paste HTML strip, slash trigger after chip, and IME guard', async () => {
+  const { api, dom, fetchCalls, toastCalls } = createQuoteSandbox({ withSlashAndKeydown: true });
+  const inputEl = dom.getEl('chat-input');
+  const stream = dom.getEl('chat-stream');
+  const previewPop = dom.getEl('pt-composer-quote-preview');
+
+  // Render assistant source steps including step-2
+  api.renderThreadItems([
+    { id: 'step-1', stepIndex: 1, kind: 'assistant', text: 'First step recommendation', showFooter: true },
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Preset override condition summary for testing locate highlight', showFooter: true },
+  ]);
+
+  // 1. Compose `[quote1] 一致\n[quote2] 这里什么情况下是被预置覆盖`
+  dom.resetSelection();
+  api.addComposerQuote('First step recommendation', { label: 'Quote', sourceStepIndex: 1, sourceMsgId: 'step-1' });
+  api.insertComposerPlainTextAtSelection(inputEl, '一致\n');
+  api.addComposerQuote('Preset override condition summary for testing locate highlight', {
+    label: 'Quote',
+    sourceStepIndex: 2,
+    sourceMsgId: 'step-2',
+  });
+  api.insertComposerPlainTextAtSelection(inputEl, '这里什么情况下是被预置覆盖');
+
+  const chips = inputEl.querySelectorAll('.composer-quote-chip');
+  assert.equal(chips.length, 2);
+  const segs = api.readComposerSegments(inputEl);
+  assert.equal(segs[0].type, 'quote');
+  assert.equal(segs[0].sourceStepIndex, 1);
+  assert.equal(segs[1].type, 'text');
+  assert.ok(segs[1].text.includes('一致\n'));
+  assert.equal(segs[2].type, 'quote');
+  assert.equal(segs[2].sourceStepIndex, 2);
+  assert.equal(segs[3].type, 'text');
+  assert.ok(segs[3].text.includes('这里什么情况下是被预置覆盖'));
+  assert.equal(api.readComposerLogicalText(inputEl).includes('\uFFFC'), true);
+  assert.equal(api.readComposerPlainText(inputEl).includes('\uFFFC'), false);
+
+  // 2. Clicking chip 2 highlights (.is-selected), shows preview popover, and Locate scrolls + pulses step-2
+  inputEl.dispatchEvent({ type: 'click', target: chips[1] });
+  assert.equal(chips[1].classList.contains('is-selected'), true);
+  assert.equal(chips[1].getAttribute('aria-selected'), 'true');
+  assert.equal(previewPop.hidden, false);
+  assert.ok(previewPop.textContent.includes('Preset override condition summary'));
+
+  const locateBtn = previewPop.querySelector('[data-quote-preview-action="locate"]');
+  assert.ok(locateBtn, 'Locate source button must appear in quote preview popover');
+  previewPop.dispatchEvent({ type: 'click', target: locateBtn });
+  const step2Wrap = stream.querySelector('.assistant-wrap[data-msg-id="step-2"]');
+  assert.ok(step2Wrap);
+  assert.ok(step2Wrap._scrollIntoViewCalls.length >= 1, 'Locate source must call scrollIntoView on source message');
+  assert.equal(step2Wrap.classList.contains('pt-source-locate-pulse'), true);
+
+  // Missing source message -> friendly toast instead of error
+  const orphanLocate = api.locateQuotedSourceMessage({ sourceStepIndex: 999, sourceMsgId: 'step-999' });
+  assert.equal(orphanLocate, false);
+  assert.ok(toastCalls.some((t) => t.tone === 'warn'));
+
+  // Escape clears selected chip and closes preview
+  dom.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(chips[1].classList.contains('is-selected'), false);
+  assert.equal(previewPop.hidden, true);
+
+  // 3. Two-step Backspace right after chip 2: 1st highlights, 2nd deletes ONLY chip 2
+  const tok2End = api.readComposerLogicalText(inputEl).lastIndexOf('\uFFFC') + 1;
+  api.setComposerSelectionOffsets(inputEl, tok2End, tok2End);
+  const bs1 = {
+    type: 'keydown',
+    key: 'Backspace',
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {},
+  };
+  api.handleChatInputKeydown(bs1);
+  assert.equal(bs1.defaultPrevented, true);
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 2, 'First Backspace must highlight instead of deleting');
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip')[1].classList.contains('is-selected'), true);
+
+  const bs2 = { ...bs1, defaultPrevented: false };
+  api.handleChatInputKeydown(bs2);
+  assert.equal(bs2.defaultPrevented, true);
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 1, 'Second Backspace must delete highlighted chip');
+  assert.ok(api.readComposerPlainText(inputEl).includes('这里什么情况下是被预置覆盖'));
+
+  // 4. Plain-text paste strips HTML markup and inserts text at cursor
+  const htmlPasteEvt = {
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    clipboardData: {
+      getData: (t) => (t === 'text/plain' ? 'PLAIN_PASTE' : '<b>RICH_HTML</b>'),
+      files: [],
+      items: [],
+    },
+  };
+  await api.handleComposerPaste(htmlPasteEvt);
+  assert.equal(htmlPasteEvt.defaultPrevented, true);
+  assert.equal(api.readComposerPlainText(inputEl).includes('PLAIN_PASTE'), true);
+  assert.equal(api.readComposerPlainText(inputEl).includes('RICH_HTML'), false);
+
+  // 5. `/` trigger immediately after inline chip (`\uFFFC /co`) replaces only `/co` without disturbing chip
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'Keep inline chip intact' },
+    { type: 'text', text: ' /co' },
+  ]);
+  const fullSlashLogical = api.readComposerLogicalText(inputEl);
+  api.setComposerSelectionOffsets(inputEl, fullSlashLogical.length, fullSlashLogical.length);
+  api.syncSlashMenuFromInput();
+  const slashTrig = api.extractSlashTriggerAtCursor(fullSlashLogical, fullSlashLogical.length, fullSlashLogical.length);
+  assert.deepEqual(JSON.parse(JSON.stringify(slashTrig)), { query: 'co', replaceStart: 2, replaceEnd: 5 });
+  api.selectSlashCommandItem({ name: 'coord', command: '/coord', source: 'workspace' });
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 1, 'Selecting slash skill must preserve inline quote chip');
+  assert.equal(api.readComposerPlainText(inputEl), ' /coord ');
+  api.clearActiveSlashSkill({ stripPrefix: true });
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 1, 'Clearing active skill stripPrefix must preserve inline quote chip');
+  assert.equal(api.readComposerPlainText(inputEl).trim(), '');
+
+  // 6. Send ordered interleaved segments via handleChatInputKeydown Enter (plus Shift+Enter & IME 40ms guard)
+  api.writeComposerContent(inputEl, [
+    { type: 'quote', label: 'Quote', text: 'First step recommendation', sourceStepIndex: 1 },
+    { type: 'text', text: ' 一致\n' },
+    { type: 'quote', label: 'Quote', text: 'Preset override condition summary for testing locate highlight', sourceStepIndex: 2 },
+    { type: 'text', text: ' 这里什么情况下是被预置覆盖' },
+  ]);
+
+  // IME compositionend cooldown suppresses immediate Enter send
+  inputEl.dispatchEvent({ type: 'compositionstart' });
+  inputEl.dispatchEvent({ type: 'compositionend' });
+  const imeEnter = inputEl.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false });
+  assert.equal(imeEnter.defaultPrevented, false, '40ms post-compositionend cooldown must not submit immediately');
+  assert.equal(fetchCalls.length, 0);
+
+  // Shift+Enter inserts newline (<br>) instead of sending
+  const beforeLen = api.readComposerLogicalText(inputEl).length;
+  api.setComposerSelectionOffsets(inputEl, beforeLen, beforeLen);
+  const shiftEnter = {
+    type: 'keydown',
+    key: 'Enter',
+    shiftKey: true,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {},
+  };
+  api.handleChatInputKeydown(shiftEnter);
+  assert.equal(shiftEnter.defaultPrevented, true);
+  assert.equal(api.readComposerPlainText(inputEl).endsWith('\n'), true);
+
+  // Direct sendChatFollowUp sends ordered segments + derived message & quotes
+  await api.sendChatFollowUp();
+  assert.equal(fetchCalls.length, 1);
+  const sent = fetchCalls[0].payload;
+  assert.equal(sent.quotes.length, 2);
+  assert.equal(sent.segments.length, 4);
+  assert.equal(sent.segments[0].type, 'quote');
+  assert.equal(sent.segments[0].sourceStepIndex, 1);
+  assert.equal(sent.segments[1].type, 'text');
+  assert.ok(sent.segments[1].text.includes('一致\n'));
+  assert.equal(sent.segments[2].type, 'quote');
+  assert.equal(sent.segments[2].sourceStepIndex, 2);
+  assert.equal(sent.segments[3].type, 'text');
+  assert.ok(sent.segments[3].text.includes('这里什么情况下是被预置覆盖'));
+});
+
+test('User bubble interleaved segments render inline pills inside .msg-user-body, toggle highlight & locate source, clamp cleanly, and stay compatible with legacy TEXTAREA', async () => {
+  const { api, dom } = createQuoteSandbox();
+  const stream = dom.getEl('chat-stream');
+
+  // 1. Interleaved user message renders .msg-user-body.is-interleaved with clickable inline pills + locate source
+  api.renderThreadItems([
+    { id: 'step-2', stepIndex: 2, kind: 'assistant', text: 'Source step two', showFooter: true },
+    {
+      id: 'u-interleaved',
+      kind: 'user',
+      segments: [
+        { type: 'quote', label: 'Quote', text: 'First quoted text <img src=x onerror=alert(9)>', sourceStepIndex: 1 },
+        { type: 'text', text: ' 一致\n' },
+        { type: 'quote', label: 'Quote', text: 'Second quoted text from step 2', sourceStepIndex: 2 },
+        { type: 'text', text: ' 这里什么情况下是被预置覆盖' },
+      ],
+    },
+  ]);
+
+  const userBubble = stream.querySelector('.msg-user[data-uid="u-interleaved"]');
+  assert.ok(userBubble);
+  assert.equal(userBubble.classList.contains('has-quotes'), true);
+  assert.equal(userBubble.classList.contains('is-interleaved'), true);
+  assert.equal(userBubble.innerHTML.includes('<img src=x onerror=alert(9)>'), false);
+  const bodyEl = userBubble.querySelector('.msg-user-body');
+  assert.ok(bodyEl && bodyEl.classList.contains('is-interleaved'));
+  const inlineBtns = userBubble.querySelectorAll('button.msg-user-quote-inline');
+  assert.equal(inlineBtns.length, 2);
+
+  // Click 2nd inline pill -> highlights & renders preview card with locate button
+  stream.dispatchEvent({ type: 'click', target: inlineBtns[1] });
+  const activeInlineBtn = stream.querySelector('[data-inline-quote-key="u-interleaved:seg:2"]');
+  assert.ok(activeInlineBtn && activeInlineBtn.classList.contains('is-highlighted'));
+  const previewCard = userBubble.querySelector('.msg-user-inline-quote-preview');
+  assert.ok(previewCard && previewCard.hidden === false);
+  assert.ok(previewCard.textContent.includes('Second quoted text from step 2'));
+  const inlineLocateBtn = previewCard.querySelector('[data-locate-inline-quote="u-interleaved:seg:2"]');
+  assert.ok(inlineLocateBtn);
+  stream.dispatchEvent({ type: 'click', target: inlineLocateBtn });
+  const step2Wrap = stream.querySelector('.assistant-wrap[data-msg-id="step-2"]');
+  assert.ok(step2Wrap && step2Wrap._scrollIntoViewCalls.length >= 1);
+  assert.equal(step2Wrap.classList.contains('pt-source-locate-pulse'), true);
+
+  // Close inline preview button un-highlights pill & hides preview
+  const inlineCloseBtn = userBubble.querySelector('[data-close-inline-quote="u-interleaved:seg:2"]');
+  assert.ok(inlineCloseBtn);
+  stream.dispatchEvent({ type: 'click', target: inlineCloseBtn });
+  assert.equal(previewCard.hidden, true);
+  assert.equal(
+    stream.querySelector('[data-inline-quote-key="u-interleaved:seg:2"]').classList.contains('is-highlighted'),
+    false,
+  );
+
+  // 2. Long interleaved user message preserves .clamped & .user-toggle
+  const longInterleavedText = Array.from({ length: 24 }, (_, i) => `Detail line ${i + 1}`).join('\n');
+  api.renderThreadItems([
+    {
+      id: 'u-interleaved-long',
+      kind: 'user',
+      segments: [
+        { type: 'quote', label: 'Quote', text: 'Compact ref' },
+        { type: 'text', text: `\n${longInterleavedText}` },
+      ],
+    },
+  ]);
+  const longInterBubble = stream.querySelector('.msg-user[data-uid="u-interleaved-long"]');
+  const longToggle = stream.querySelector('.user-toggle[data-uid="u-interleaved-long"]');
+  assert.ok(longInterBubble && longInterBubble.classList.contains('clamped'));
+  assert.ok(longToggle);
+  stream.dispatchEvent({ type: 'click', target: longToggle });
+  assert.equal(longInterBubble.classList.contains('clamped'), false);
+
+  // 3. Legacy non-rich TEXTAREA backward compatibility
+  const legacy = createQuoteSandbox({ richEditor: false });
+  const legacyInput = legacy.dom.getEl('chat-input');
+  assert.equal(legacy.api.isRichComposerEditorEl(legacyInput), false);
+  legacy.api.addComposerQuote('Legacy bar quote');
+  assert.equal(legacy.dom.getEl('composer-quote-bar').hidden, false);
+  legacyInput.value = 'Legacy note';
+  await legacy.api.sendChatFollowUp();
+  assert.equal(legacy.fetchCalls.length, 1);
+  assert.equal(legacy.fetchCalls[0].payload.message, 'Legacy note');
+  assert.deepEqual(JSON.parse(JSON.stringify(legacy.fetchCalls[0].payload.quotes)), [
+    { label: 'Quote', text: 'Legacy bar quote' },
+  ]);
 });
