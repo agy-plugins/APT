@@ -49,6 +49,7 @@ import {
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
   getTaskDossierForScope,
+  getThreadContextDetailForScope,
   getThreadMessages,
   hasActiveSyncThreadsInFlight,
   initCoordinator,
@@ -643,6 +644,36 @@ app.api(
   },
   'GET',
 );
+
+async function handleThreadContextDetail(data = {}) {
+  try {
+    const res = await getThreadContextDetailForScope({
+      threadId: data.threadId ?? '',
+      externalCodexSessionId: data.externalCodexSessionId ?? '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      forceRefresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to load thread context detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/thread_context_detail', handleThreadContextDetail, 'GET');
 
 async function handleModels(data = {}) {
   try {
