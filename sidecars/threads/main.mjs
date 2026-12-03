@@ -741,9 +741,18 @@ async function handleThreadSend(data = {}) {
         parsedModelOrAlias = null;
       }
     }
+    let parsedQuotes = data.quotes;
+    if (typeof parsedQuotes === 'string') {
+      try {
+        parsedQuotes = JSON.parse(parsedQuotes);
+      } catch {
+        parsedQuotes = [];
+      }
+    }
     const res = await sendThreadMessage({
       threadId: data.threadId || '',
-      message: data.message || '',
+      message: data.message ?? '',
+      quotes: parsedQuotes,
       skillName: data.skillName || '',
       model: data.model || '',
       modelEnum: data.modelEnum || '',
@@ -766,8 +775,9 @@ async function handleThreadSend(data = {}) {
     return {
       ok: false,
       action: 'send',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
       error: err.message,
-      ...(err?.code ? { errorCode: err.code } : {}),
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
