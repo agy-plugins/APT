@@ -5189,6 +5189,8 @@ button.pt-ctx-row-btn.is-expanded .pt-ctx-chev {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: 156px;
+  overflow-y: auto;
   margin: 1px 0 4px 13px;
   padding-left: 8px;
   border-left: 1px solid var(--pt-line);
@@ -5217,6 +5219,12 @@ button.pt-ctx-row-btn.is-expanded .pt-ctx-chev {
   font-size: 10.5px;
   color: var(--pt-dim);
   line-height: 1.35;
+}
+.pt-ctx-est-note.is-trunc {
+  color: var(--pt-warn);
+}
+:root[data-theme="light"] .pt-ctx-est-note.is-trunc {
+  color: color-mix(in srgb, var(--pt-warn) 86%, #0f172a);
 }
 .pt-ctx-divider {
   height: 1px;

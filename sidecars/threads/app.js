@@ -1356,7 +1356,11 @@
       ctxGroupFiles: 'Context Files',
       ctxGroupChatMessages: 'Chat Messages',
       ctxGroupToolResults: 'Tool Calls & Results',
+      ctxGroupSubagents: 'Subagents',
+      ctxGroupPlugins: 'Plugins',
       ctxGroupOther: 'Other',
+      ctxTruncationNote: (reason) => `Truncated: ${reason}`,
+      ctxBasisCumulativeNote: 'Based on cumulative turn totals (legacy session)',
     },
 
     'zh-CN': {
@@ -2615,7 +2619,11 @@
       ctxGroupFiles: '关联文件',
       ctxGroupChatMessages: '对话消息',
       ctxGroupToolResults: '工具调用与输出',
+      ctxGroupSubagents: '子智能体',
+      ctxGroupPlugins: '插件',
       ctxGroupOther: '其他开销',
+      ctxTruncationNote: (reason) => `截断说明：${reason}`,
+      ctxBasisCumulativeNote: '当前按老会话累计口径回退估算',
     },
 
     'zh-TW': {
@@ -3874,7 +3882,11 @@
       ctxGroupFiles: '關聯文件',
       ctxGroupChatMessages: '對話訊息',
       ctxGroupToolResults: '工具呼叫與輸出',
+      ctxGroupSubagents: '子代理',
+      ctxGroupPlugins: '外掛',
       ctxGroupOther: '其他開銷',
+      ctxTruncationNote: (reason) => `截斷說明：${reason}`,
+      ctxBasisCumulativeNote: '目前依舊版會話累計口徑回退估算',
     },
   };
 
@@ -5192,6 +5204,14 @@
     document.getElementById('btn-archive-cur').textContent = t.actArchive;
     document.getElementById('btn-popout-cur').title = t.popoutTip;
     elChatInput.placeholder = t.composerPh;
+    const ctxPopForLocale =
+      (typeof elCtxPopover !== 'undefined' && elCtxPopover) ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('pt-ctx-popover')
+        : null);
+    if (ctxPopForLocale && typeof ctxPopForLocale.setAttribute === 'function' && t.ctxWindowTitle) {
+      ctxPopForLocale.setAttribute('aria-label', t.ctxWindowTitle);
+    }
 
     updateCoordinatorControls();
     syncSendButtonState();
@@ -17093,11 +17113,16 @@
                 includeSpeed: false,
               })
             : '';
-        elExtReadonlyFooter.innerHTML = `<span class="ext-readonly-footer-msg" title="${esc(notice)}">${esc(notice)}</span>${extCtxBtnHtml}`;
+        const nextFooterHtml = `<span class="ext-readonly-footer-msg" title="${esc(notice)}">${esc(notice)}</span>${extCtxBtnHtml}`;
+        if (elExtReadonlyFooter.dataset?.renderedHtml !== nextFooterHtml) {
+          elExtReadonlyFooter.innerHTML = nextFooterHtml;
+          if (elExtReadonlyFooter.dataset) elExtReadonlyFooter.dataset.renderedHtml = nextFooterHtml;
+        }
         elExtReadonlyFooter.hidden = false;
       } else {
         elExtReadonlyFooter.hidden = true;
         elExtReadonlyFooter.innerHTML = '';
+        if (elExtReadonlyFooter.dataset) delete elExtReadonlyFooter.dataset.renderedHtml;
       }
     }
     if (typeof elExtSessionMetaBar !== 'undefined' && elExtSessionMetaBar && !ext) {
@@ -25757,6 +25782,16 @@
       labelKey: 'ctxGroupSkills',
     },
     {
+      match: ['subagents', 'subagent', 'token_type_subagents'],
+      color: '#f59e0b',
+      labelKey: 'ctxGroupSubagents',
+    },
+    {
+      match: ['plugins', 'plugin', 'token_type_plugins'],
+      color: '#06b6d4',
+      labelKey: 'ctxGroupPlugins',
+    },
+    {
       match: ['files', 'context_files', 'workspace_files', 'token_type_files'],
       color: '#fb923c',
       labelKey: 'ctxGroupFiles',
@@ -25795,13 +25830,20 @@
     '#818cf8',
     '#a78bfa',
     '#f472b6',
+    '#f59e0b',
+    '#06b6d4',
     '#fb923c',
     '#34d399',
     '#2dd4bf',
     '#94a3b8',
   ];
   const CTX_CACHE_TTL_MS = 4000;
+  const CTX_FAILURE_BACKOFF_MS = 3000;
   const CTX_RING_CIRCUMFERENCE = 42.41;
+
+  function isFiniteNum(v) {
+    return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+  }
 
   function formatCtxTokenCount(raw) {
     const n = Number(raw);
@@ -25856,11 +25898,7 @@
     const maxTokens = Math.max(0, Number(u.compactLimit) || 0);
     const hasMax = maxTokens > 0;
     let percent = null;
-    if (
-      u.compactPercent !== null &&
-      u.compactPercent !== undefined &&
-      Number.isFinite(Number(u.compactPercent))
-    ) {
+    if (isFiniteNum(u.compactPercent)) {
       percent = Math.max(0, Math.min(100, Number(u.compactPercent)));
     } else if (hasMax && (usedTokens > 0 || u.compactPercent === 0)) {
       percent = Math.max(0, Math.min(100, Number(((usedTokens / maxTokens) * 100).toFixed(1))));
@@ -25875,8 +25913,27 @@
     const outputTokens = Math.max(0, Number(u.outputTokens) || 0);
     const lastCacheReadTokens = Math.max(0, Number(u.lastCacheReadTokens) || 0);
     const lastInputTokens = Math.max(0, Number(u.lastInputTokens) || 0);
-    const thinkingOutputTokens = Math.max(0, Number(u.thinkingOutputTokens) || 0);
-    const responseOutputTokens = Math.max(0, Number(u.responseOutputTokens) || 0);
+    const hasLastOutput = isFiniteNum(u.lastOutputTokens);
+    const lastOutputTokens = hasLastOutput ? Math.max(0, Number(u.lastOutputTokens)) : 0;
+    const hasThinkingSplit =
+      isFiniteNum(u.thinkingOutputTokens) || isFiniteNum(u.lastReasoningOutputTokens);
+    const thinkingOutputTokens = isFiniteNum(u.thinkingOutputTokens)
+      ? Math.max(0, Number(u.thinkingOutputTokens))
+      : isFiniteNum(u.lastReasoningOutputTokens)
+        ? Math.max(0, Number(u.lastReasoningOutputTokens))
+        : 0;
+    const hasResponseSplit = isFiniteNum(u.responseOutputTokens);
+    const responseOutputTokens = hasResponseSplit
+      ? Math.max(0, Number(u.responseOutputTokens))
+      : hasLastOutput
+        ? Math.max(0, lastOutputTokens - thinkingOutputTokens)
+        : 0;
+    const hasThinkingOrResponseSplit = Boolean(hasThinkingSplit || hasResponseSplit);
+    const reasoningOutputTokens = isFiniteNum(u.reasoningOutputTokens)
+      ? Math.max(0, Number(u.reasoningOutputTokens))
+      : isFiniteNum(u.totalThinkingOutputTokens)
+        ? Math.max(0, Number(u.totalThinkingOutputTokens))
+        : thinkingOutputTokens;
     const latestTokPerSec = Math.max(0, Number(u.latestTokPerSec) || 0);
     const windowTokPerSec = Math.max(0, Number(u.windowTokPerSec) || 0);
     const avgTokPerSec = Math.max(0, Number(u.avgTokPerSec) || 0);
@@ -25901,6 +25958,9 @@
       compactCount,
       lastCacheReadTokens,
       lastInputTokens,
+      hasLastOutput ? lastOutputTokens : '',
+      thinkingOutputTokens,
+      responseOutputTokens,
       latestTokPerSec,
       windowTokPerSec,
     ].join('|');
@@ -25920,8 +25980,12 @@
       outputTokens,
       lastCacheReadTokens,
       lastInputTokens,
+      hasLastOutput,
+      lastOutputTokens,
+      hasThinkingOrResponseSplit,
       thinkingOutputTokens,
       responseOutputTokens,
+      reasoningOutputTokens,
       latestTokPerSec,
       windowTokPerSec,
       avgTokPerSec,
@@ -26046,8 +26110,11 @@
       splitDenom > 0 ? Number(((splitCache / splitDenom) * 100).toFixed(1)) : 0;
     const newInputPercent =
       splitDenom > 0 ? Number(Math.max(0, 100 - cacheReadPercent).toFixed(1)) : 0;
-    const outSum = m.thinkingOutputTokens + m.responseOutputTokens;
-    const turnOutput = outSum > 0 ? outSum : m.outputTokens;
+    const turnOutput = m.hasLastOutput
+      ? m.lastOutputTokens
+      : m.hasThinkingOrResponseSplit
+        ? m.thinkingOutputTokens + m.responseOutputTokens
+        : 0;
     const hasSpeed = Boolean(
       m.windowTokPerSec > 0 ||
         m.latestTokPerSec > 0 ||
@@ -26084,7 +26151,7 @@
         inputTokens: m.inputTokens,
         cacheReadTokens: m.cacheReadTokens,
         outputTokens: m.outputTokens,
-        reasoningOutputTokens: m.thinkingOutputTokens,
+        reasoningOutputTokens: m.reasoningOutputTokens,
       },
       speed: {
         supported: hasSpeed,
@@ -26171,6 +26238,12 @@
     const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const capOk =
       typeof supportsThreadContextDetail === 'function' && supportsThreadContextDetail();
+    const inFailureBackoff = Boolean(
+      cached &&
+        cached.scopeEpoch === curEpoch &&
+        cached.failedAt &&
+        Date.now() - cached.failedAt < CTX_FAILURE_BACKOFF_MS,
+    );
     if (cached && cached.scopeEpoch === curEpoch && cached.data) {
       const fresh =
         cached.stamp === curStamp && Date.now() - cached.fetchedAt <= CTX_CACHE_TTL_MS;
@@ -26191,13 +26264,13 @@
       return {
         detail: merged,
         loading: Boolean(cached.loading),
-        needsFetch: Boolean(capOk && !fresh && !cached.loading),
+        needsFetch: Boolean(capOk && !fresh && !cached.loading && !inFailureBackoff),
       };
     }
     return {
       detail: fallback,
       loading: Boolean(cached?.loading),
-      needsFetch: Boolean(capOk && !cached?.loading),
+      needsFetch: Boolean(capOk && !cached?.loading && !inFailureBackoff),
     };
   }
 
@@ -26217,16 +26290,15 @@
     const estimatedTokensUsed = Math.max(0, Number(ctx.estimatedTokensUsed) || 0);
     const maxTokens = Math.max(0, Number(ctx.maxTokens) || 0);
     const hasMax = maxTokens > 0;
-    let percent =
-      ctx.percent !== null && ctx.percent !== undefined && Number.isFinite(Number(ctx.percent))
-        ? Math.max(0, Math.min(100, Number(ctx.percent)))
-        : hasMax
-          ? Math.max(0, Math.min(100, Number(((usedTokens / maxTokens) * 100).toFixed(1))))
-          : null;
+    const percent = isFiniteNum(ctx.percent)
+      ? Math.max(0, Math.min(100, Number(ctx.percent)))
+      : hasMax
+        ? Math.max(0, Math.min(100, Number(((usedTokens / maxTokens) * 100).toFixed(1))))
+        : null;
     const remainingTokens = hasMax
       ? Math.max(
           0,
-          Number.isFinite(Number(ctx.remainingTokens))
+          isFiniteNum(ctx.remainingTokens)
             ? Number(ctx.remainingTokens)
             : maxTokens - usedTokens,
         )
@@ -26235,7 +26307,7 @@
       percent !== null
         ? Math.max(
             0,
-            Number.isFinite(Number(ctx.remainingPercent))
+            isFiniteNum(ctx.remainingPercent)
               ? Number(ctx.remainingPercent)
               : Number((100 - percent).toFixed(1)),
           )
@@ -26274,7 +26346,7 @@
         if (num <= 0) return;
         const meta = resolveCtxBreakdownMeta(g, idx, t);
         let segPct = hasMax
-          ? Number.isFinite(Number(g?.percent))
+          ? isFiniteNum(g?.percent)
             ? Math.max(0, Number(g.percent))
             : (num / barDenom) * 100
           : (num / barDenom) * 100;
@@ -26320,12 +26392,11 @@
       groups.forEach((g, idx) => {
         const meta = resolveCtxBreakdownMeta(g, idx, t);
         const num = Math.max(0, Number(g?.numTokens) || 0);
-        const grpPct =
-          Number.isFinite(Number(g?.percent)) && g.percent !== null
-            ? Number(g.percent)
-            : bdDenom > 0
-              ? (num / bdDenom) * 100
-              : 0;
+        const grpPct = isFiniteNum(g?.percent)
+          ? Number(g.percent)
+          : bdDenom > 0
+            ? (num / bdDenom) * 100
+            : 0;
         const pctStr = formatCtxPercentText(grpPct);
         const children = Array.isArray(g?.children)
           ? g.children.filter((c) => c && (Number(c.numTokens) > 0 || c.name))
@@ -26343,7 +26414,7 @@
           );
           if (isExp) {
             const childHtml = children
-              .slice(0, 6)
+              .slice(0, 12)
               .map(
                 (ch) =>
                   `<div class="pt-ctx-child-row"><span class="pt-ctx-child-name" title="${esc(ch.name || '')}">${esc(ch.name || '')}</span><span class="pt-ctx-child-val">${esc(formatCtxTokenCount(ch.numTokens))}</span></div>`,
@@ -26381,27 +26452,38 @@
       );
     }
 
-    let estNoteHtml = '';
+    const noteBlocks = [];
     if (
       hasBreakdown &&
       estimatedTokensUsed > 0 &&
       usedTokens > 0 &&
       Math.abs(estimatedTokensUsed - usedTokens) > 50
     ) {
-      estNoteHtml = `<div class="pt-ctx-est-note">${esc(t.ctxEstimatedNote(formatCtxTokenCount(estimatedTokensUsed)))}</div>`;
+      noteBlocks.push(
+        `<div class="pt-ctx-est-note">${esc(t.ctxEstimatedNote(formatCtxTokenCount(estimatedTokensUsed)))}</div>`,
+      );
+    }
+    const truncReason = String(ctx.truncationReason || '').trim();
+    if (truncReason) {
+      noteBlocks.push(
+        `<div class="pt-ctx-est-note is-trunc">${esc(t.ctxTruncationNote(truncReason))}</div>`,
+      );
+    }
+    if (ctx.basis === 'turn_cumulative') {
+      noteBlocks.push(`<div class="pt-ctx-est-note">${esc(t.ctxBasisCumulativeNote)}</div>`);
     }
 
-    const breakdownHtml = `<div class="pt-ctx-list">${listRows.join('')}</div>${estNoteHtml}`;
+    const breakdownHtml = `<div class="pt-ctx-list">${listRows.join('')}</div>${noteBlocks.join('')}`;
 
     let cacheSecHtml = '';
     const turnCache = Math.max(0, Number(turn.cacheReadTokens) || 0);
     const turnNew = Math.max(0, Number(turn.newInputTokens) || 0);
     const turnSum = turnCache + turnNew;
     if (turnSum > 0) {
-      const cPct = Number.isFinite(Number(turn.cacheReadPercent))
+      const cPct = isFiniteNum(turn.cacheReadPercent)
         ? Math.max(0, Math.min(100, Number(turn.cacheReadPercent)))
         : Number(((turnCache / turnSum) * 100).toFixed(1));
-      const nPct = Number.isFinite(Number(turn.newInputPercent))
+      const nPct = isFiniteNum(turn.newInputPercent)
         ? Math.max(0, Math.min(100, Number(turn.newInputPercent)))
         : Number(Math.max(0, 100 - cPct).toFixed(1));
       cacheSecHtml = `<div class="pt-ctx-divider"></div><div class="pt-ctx-cache-sec"><div class="pt-ctx-cache-bar" aria-hidden="true"><span class="pt-ctx-cache-fill" style="width:${cPct}%"></span><span class="pt-ctx-new-fill" style="width:${nPct}%"></span></div><div class="pt-ctx-row"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:#3b82f6"></span><span class="pt-ctx-name">${esc(t.ctxCacheReuseLabel)}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(turnCache))}</span><span class="pt-ctx-pct">${esc(formatCtxPercentText(cPct))}</span></span></div><div class="pt-ctx-row"><span class="pt-ctx-row-left"><span class="pt-ctx-dot" style="background:#f97316"></span><span class="pt-ctx-name">${esc(t.ctxNewInputLabel)}</span></span><span class="pt-ctx-row-right"><span class="pt-ctx-val">${esc(formatCtxTokenCount(turnNew))}</span><span class="pt-ctx-pct">${esc(formatCtxPercentText(nPct))}</span></span></div></div>`;
@@ -26595,7 +26677,9 @@
       scopeEpoch: reqEpoch,
       stamp,
       fetchedAt: prevEntry?.fetchedAt || 0,
+      failedAt: prevEntry?.failedAt || 0,
       loading: true,
+      loadingReqSeq: reqSeq,
       data: prevEntry?.data || null,
     });
     while (ctxPopoverCache.size > 24) {
@@ -26606,6 +26690,8 @@
       renderThreadContextPopover();
     }
 
+    let didSucceed = false;
+    let shouldMarkFailure = false;
     try {
       const queryPayload =
         target.kind === 'external_codex'
@@ -26635,29 +26721,38 @@
         return;
       }
       if (data && typeof data === 'object' && data.ok) {
+        didSucceed = true;
         ctxPopoverCache.set(target.targetKey, {
           targetKey: target.targetKey,
           scopeEpoch: curEpoch,
           stamp,
           fetchedAt: Date.now(),
+          failedAt: 0,
           loading: false,
+          loadingReqSeq: 0,
           data,
         });
       } else {
-        const cur = ctxPopoverCache.get(target.targetKey);
-        if (cur && cur.scopeEpoch === curEpoch) {
-          ctxPopoverCache.set(target.targetKey, { ...cur, loading: false });
-        }
+        shouldMarkFailure = true;
       }
-      if (ctxPopoverOpen && ctxPopoverTargetKey === target.targetKey) {
-        renderThreadContextPopover();
+    } catch (err) {
+      if (err?.code !== 'aborted' && err?.name !== 'AbortError') {
+        shouldMarkFailure = true;
       }
-    } catch {
-      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    } finally {
       const cur = ctxPopoverCache.get(target.targetKey);
-      if (cur && cur.scopeEpoch === curEpoch) {
-        ctxPopoverCache.set(target.targetKey, { ...cur, loading: false });
+      if (cur && cur.loadingReqSeq === reqSeq) {
+        ctxPopoverCache.set(target.targetKey, {
+          ...cur,
+          loading: false,
+          loadingReqSeq: 0,
+          ...(shouldMarkFailure && !didSucceed ? { failedAt: Date.now() } : {}),
+        });
       }
+      if (reqSeq === ctxPopoverReqSeq && ctxPopoverAbortController === controller) {
+        ctxPopoverAbortController = null;
+      }
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
       if (
         reqSeq === ctxPopoverReqSeq &&
         reqEpoch === curEpoch &&
@@ -26665,10 +26760,6 @@
         ctxPopoverTargetKey === target.targetKey
       ) {
         renderThreadContextPopover();
-      }
-    } finally {
-      if (reqSeq === ctxPopoverReqSeq && ctxPopoverAbortController === controller) {
-        ctxPopoverAbortController = null;
       }
     }
   }

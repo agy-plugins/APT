@@ -166,6 +166,7 @@ function makeFakeDom() {
     Object.defineProperty(el, 'innerHTML', {
       get: () => el._innerHTML,
       set: (val) => {
+        el.innerHtmlWriteCount = (el.innerHtmlWriteCount || 0) + 1;
         el._innerHTML = String(val || '');
       },
     });
@@ -227,6 +228,7 @@ function createBoundSandbox(options = {}) {
   const capSlice = extractBalancedFn(appJs, 'supportsThreadContextDetail');
   const extReadOnlySlice = extractBalancedFn(appJs, 'applyExternalReadOnlyUiState');
   const extHdrSlice = extractBalancedFn(appJs, 'renderExternalCodexHeader');
+  const applyLocaleSlice = extractBalancedFn(appJs, 'applyLocale');
   const renderThreadHdrSlice = extractBalancedFn(appJs, 'renderThreadHeader');
   const openThreadSlice = extractBalancedFn(appJs, 'openThreadDrawer');
   const closeThreadSlice = extractBalancedFn(appJs, 'closeThreadDrawer');
@@ -377,11 +379,32 @@ function createBoundSandbox(options = {}) {
     const closePtModal = () => {};
     const toggleToastDetail = () => {};
     const closeSettingsScreen = () => {};
+    let isLiveOk = true;
+    let sortMode = 'priority';
+    let memoryActiveView = 'index';
+    let memorySnapshot = null;
+    const elBtnMemNewTopic = null;
+    const elBtnMemBackIndex = null;
+    const elBtnMemDelTopic = null;
+    const elMemTopicId = null;
+    const elMemTopicTitle = null;
+    const elMemTopicKeywords = null;
+    const elMemTopicSummary = null;
+    const elMemDirtyPill = null;
+    const setLiveStatus = () => {};
+    const syncSettingsUpdateDot = () => {};
+    const supportsTopicMemory = () => true;
+    const renderBoard = () => {};
+    const renderBoardToast = () => {};
+    const boardToastState = { text: '' };
+    const threadToastState = { text: '' };
+    const renderThreadItems = () => {};
 
     ${capSlice}
     ${ctxModuleSlice}
     ${extReadOnlySlice}
     ${extHdrSlice}
+    ${applyLocaleSlice}
     ${renderThreadHdrSlice}
     ${openThreadSlice}
     ${closeThreadSlice}
@@ -407,12 +430,15 @@ function createBoundSandbox(options = {}) {
       closeThreadContextPopover,
       toggleThreadContextPopover,
       resetThreadContextPopoverState,
+      syncThreadContextPopoverOnUpdate,
+      applyLocale,
       renderThreadHeader,
       renderExternalCodexHeader,
       applyExternalReadOnlyUiState,
       openThreadDrawer,
       closeThreadDrawer,
       openModelMenu,
+      getCacheEntry: (key) => ctxPopoverCache.get(key) || null,
       getState: () => ({
         ctxPopoverOpen,
         ctxPopoverPinned,
@@ -530,7 +556,11 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 23 p
     'ctxGroupFiles',
     'ctxGroupChatMessages',
     'ctxGroupToolResults',
+    'ctxGroupSubagents',
+    'ctxGroupPlugins',
     'ctxGroupOther',
+    'ctxTruncationNote',
+    'ctxBasisCumulativeNote',
   ];
   for (const loc of ['en', 'zh-CN', 'zh-TW']) {
     const dict = i18nCtx.I18N[loc];
@@ -543,12 +573,15 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 23 p
             ? dict[k]('1k', '2k', '3k')
             : k === 'ctxRingBtnTip' || k === 'ctxSpeedMeta'
               ? dict[k]('15.7%', '80k / 512k')
-              : dict[k](3)
+              : k === 'ctxTruncationNote'
+                ? dict[k]('max_turns')
+                : dict[k](3)
           : String(dict[k]);
       assert.ok(sample.length > 0, `Empty I18N.${loc}.${k}`);
       assert.equal(sample.includes('\u00B7'), false, `U+00B7 in I18N.${loc}.${k}`);
     }
   }
+  assert.match(css, /\.pt-ctx-children\s*\{[\s\S]*?max-height:\s*156px;[\s\S]*?overflow-y:\s*auto;/);
 });
 
 test('Context ring SVG thresholds (<1%, <70%, 70-89%, >=90%, no maxTokens) and tok/s pill visibility', () => {
@@ -1118,4 +1151,211 @@ test('Viewport boundary clamp positioning and en / zh-CN / zh-TW live popover fo
   assert.ok(pop.innerHTML.includes('上下文視窗'));
   assert.ok(pop.innerHTML.includes('已壓縮 2 次'));
   assert.ok(pop.innerHTML.includes('快取重用上下文'));
+});
+
+test('Review thr-392 regressions (P1-1..P1-5, P2-2 & P2-5): subagents/plugins groups, loading unlock & 3s backoff, null-safe numbers, scalar fallbacks, footer diff guard, truncation/cumulative hints, and locale aria-label', async () => {
+  const { api, getEl, makeEl, fetchCalls, setFetchHandler } = createBoundSandbox();
+
+  // P1-1 + P2-5: subagents & plugins groups + Top 12 child slice
+  const children14 = Array.from({ length: 14 }, (_, i) => ({
+    name: `item-${i + 1}`,
+    numTokens: (14 - i) * 100,
+  }));
+  const full9Detail = {
+    ok: true,
+    engine: 'antigravity',
+    modelName: 'Gemini 4 Neon',
+    context: {
+      usedTokens: 100000,
+      maxTokens: 500000,
+      percent: 20,
+      remainingTokens: null,
+      remainingPercent: null,
+      compactCount: 1,
+      truncationReason: 'max_steps <script>alert(1)</script>',
+      basis: 'turn_cumulative',
+    },
+    turnSplit: {
+      cacheReadTokens: 80000,
+      cacheReadPercent: null,
+      newInputTokens: 20000,
+      newInputPercent: null,
+      outputTokens: 0,
+      thinkingOutputTokens: 0,
+      responseOutputTokens: 0,
+    },
+    totals: {
+      inputTokens: 20000,
+      cacheReadTokens: 80000,
+      outputTokens: 12000,
+      reasoningOutputTokens: 500,
+    },
+    speed: { supported: false },
+    breakdown: {
+      supported: true,
+      totalTokens: 100000,
+      groups: [
+        { key: 'system_prompt', name: 'System Prompt', numTokens: 5000, percent: null },
+        { key: 'tools', name: 'Tools', numTokens: 4000, percent: 0.8 },
+        { key: 'mcp_tools', name: 'MCP Tools', numTokens: 3000, percent: 0.6 },
+        { key: 'rules', name: 'Rules', numTokens: 2000, percent: 0.4 },
+        { key: 'skills', name: 'Skills', numTokens: 1000, percent: 0.2 },
+        { key: 'subagents', name: 'Subagents', numTokens: 6000, percent: 1.2 },
+        { key: 'plugins', name: 'Plugins', numTokens: 2500, percent: 0.5 },
+        { key: 'chat_messages', name: 'Chat Messages', numTokens: 70000, percent: 14, children: children14 },
+        { key: 'other', name: 'Other', numTokens: 6500, percent: 1.3 },
+      ],
+    },
+  };
+  setFetchHandler(async () => ({ data: full9Detail }));
+
+  const th1 = {
+    threadId: 'pt-p1-1',
+    localId: 'thr-401',
+    title: 'Subagents & Nulls',
+    engine: 'antigravity',
+    usage: { contextTokens: 100000, compactLimit: 500000, compactPercent: 20 },
+  };
+  api.setOpenThread(th1);
+  api.renderThreadHeader(th1);
+  api.openThreadContextPopover('btn-comp-ctx', { pinned: true });
+  await new Promise((r) => setTimeout(r, 15));
+
+  const pop = getEl('pt-ctx-popover');
+  const html = pop.innerHTML;
+  // P1-1: subagents & plugins localized labels
+  assert.ok(html.includes('子智能体'));
+  assert.ok(html.includes('插件'));
+  // P1-3: explicit null values fell back cleanly instead of becoming 0
+  assert.ok(html.includes('400k'), 'remainingTokens null must fall back to 500000 - 100000 = 400k');
+  assert.ok(html.includes('80%'), 'remainingPercent & cacheReadPercent null must fall back cleanly');
+  assert.ok(html.includes('1%'), 'group.percent null (5000 / 500000) must fall back to 1%');
+  // P2-2: escaped truncationReason & turn_cumulative hint
+  assert.ok(html.includes('截断说明：max_steps &lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.equal(html.includes('<script>alert(1)</script>'), false);
+  assert.ok(html.includes('当前按老会话累计口径回退估算'));
+
+  // P2-5: expanding children shows Top 12 (item-12 present, item-13 excluded)
+  const grpBtn = makeEl('grp-chat-top12');
+  grpBtn.dataset.ctxGroup = 'chat_messages';
+  pop.dispatchEvent({
+    type: 'click',
+    target: { closest: (sel) => (sel === '[data-ctx-group]' ? grpBtn : null) },
+    stopPropagation() {},
+  });
+  assert.ok(pop.innerHTML.includes('item-12'));
+  assert.equal(pop.innerHTML.includes('item-13'), false, 'Child list must cap at Top 12');
+
+  // P2-5: applyLocale updates #pt-ctx-popover aria-label
+  api.applyLocale('en');
+  assert.equal(pop.getAttribute('aria-label'), 'Context window');
+  assert.ok(pop.innerHTML.includes('Subagents'));
+  assert.ok(pop.innerHTML.includes('Plugins'));
+  api.applyLocale('zh-TW');
+  assert.equal(pop.getAttribute('aria-label'), '上下文視窗');
+  assert.ok(pop.innerHTML.includes('子代理'));
+  assert.ok(pop.innerHTML.includes('外掛'));
+
+  // P1-4: fallback scalar alignment (lastOutputTokens: 0 must NOT read cumulative outputTokens!)
+  const fbZeroLast = api.buildThreadContextFallbackDetail({
+    kind: 'thread',
+    obj: {
+      threadId: 'pt-p1-4a',
+      engine: 'codex',
+      usage: {
+        contextTokens: 20000,
+        compactLimit: 100000,
+        outputTokens: 50000,
+        lastOutputTokens: 0,
+        lastReasoningOutputTokens: 0,
+      },
+    },
+  });
+  assert.equal(fbZeroLast.turnSplit.outputTokens, 0, 'lastOutputTokens=0 must never fall back to cumulative outputTokens');
+  assert.equal(fbZeroLast.totals.outputTokens, 50000);
+
+  const fbSplitFallback = api.buildThreadContextFallbackDetail({
+    kind: 'external_codex',
+    obj: {
+      sessionId: '019a0000-0000-7000-8000-000000000104',
+      usage: {
+        contextTokens: 30000,
+        compactLimit: 100000,
+        lastOutputTokens: 1500,
+        lastReasoningOutputTokens: 400,
+        totalThinkingOutputTokens: 2800,
+      },
+    },
+  });
+  assert.equal(fbSplitFallback.turnSplit.outputTokens, 1500);
+  assert.equal(fbSplitFallback.turnSplit.thinkingOutputTokens, 400);
+  assert.equal(fbSplitFallback.turnSplit.responseOutputTokens, 1100);
+  assert.equal(fbSplitFallback.totals.reasoningOutputTokens, 2800);
+
+  // P1-2: switching away during pending fetch MUST still unlock loading=false when request settles,
+  // and failed fetch activates 3000ms backoff to stop 1.2s polling storm
+  api.setLocale('zh-CN');
+  fetchCalls.length = 0;
+  let rejectPendingA;
+  setFetchHandler(
+    () =>
+      new Promise((_, reject) => {
+        rejectPendingA = reject;
+      }),
+  );
+  const thRaceA = {
+    threadId: 'pt-p1-2-a',
+    localId: 'thr-402',
+    engine: 'antigravity',
+    usage: { contextTokens: 15000, compactLimit: 100000, compactPercent: 15 },
+  };
+  const thRaceB = {
+    threadId: 'pt-p1-2-b',
+    localId: 'thr-403',
+    engine: 'antigravity',
+    usage: { contextTokens: 25000, compactLimit: 100000, compactPercent: 25 },
+  };
+  api.setCachedThreads([thRaceA, thRaceB]);
+  api.setOpenThread(thRaceA);
+  api.renderThreadHeader(thRaceA);
+  api.openThreadContextPopover('btn-comp-ctx', { pinned: true });
+  assert.equal(api.getCacheEntry('thread:pt-p1-2-a')?.loading, true);
+
+  // Switch to Thread B while Thread A is still in-flight
+  await api.openThreadDrawer('pt-p1-2-b');
+  rejectPendingA(new Error('network timeout'));
+  await new Promise((r) => setTimeout(r, 15));
+  const entryAfterSwitch = api.getCacheEntry('thread:pt-p1-2-a');
+  assert.equal(entryAfterSwitch?.loading, false, 'P1-2: loading lock must unconditionally clear after race');
+  assert.ok(entryAfterSwitch?.failedAt > 0, 'P1-2: failure timestamp recorded');
+
+  // Switch back to Thread A within 3000ms backoff -> opens gracefully with 0 immediate retry storm
+  const callsBeforeReopen = fetchCalls.length;
+  api.setOpenThread(thRaceA);
+  api.renderThreadHeader(thRaceA);
+  api.openThreadContextPopover('btn-comp-ctx', { pinned: true });
+  api.syncThreadContextPopoverOnUpdate();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(fetchCalls.length, callsBeforeReopen, 'P1-2: 3000ms failure backoff must suppress 1.2s polling retries');
+
+  // P1-5: elExtReadonlyFooter skips redundant innerHTML rebuild when content unchanged
+  const extSess = {
+    sessionId: '019a0000-0000-7000-8000-000000000105',
+    title: 'External Diff Guard',
+    matchedVia: 'repo',
+    usage: { contextTokens: 20000, compactLimit: 100000, compactPercent: 20 },
+  };
+  const footer = getEl('ext-readonly-footer');
+  footer.innerHtmlWriteCount = 0;
+  api.setExternalSession(extSess);
+  api.renderExternalCodexHeader(extSess);
+  const firstWriteCount = footer.innerHtmlWriteCount;
+  assert.equal(firstWriteCount, 1);
+  // Polling re-render with identical state must NOT rewrite innerHTML
+  api.renderExternalCodexHeader(extSess);
+  assert.equal(footer.innerHtmlWriteCount, firstWriteCount, 'P1-5: identical external footer must skip innerHTML rewrite');
+  // Switching back to managed thread clears dataset.renderedHtml
+  api.renderThreadHeader(thRaceA);
+  assert.equal(footer.hidden, true);
+  assert.equal(footer.dataset.renderedHtml, undefined);
 });
