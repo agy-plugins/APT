@@ -1916,7 +1916,7 @@ process.exit(0);
   assert.deepEqual(probe.createRoutes, ['POST']);
   assert.equal(probe.stateBefore.serverInfo.apiRevision, 24);
   assert.equal(probe.stateBefore.serverInfo.capabilities.includes('create_and_rebind_coordinator'), true);
-  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 31);
+  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 32);
   assert.equal(probe.stateBefore.migrationNotice.visible, true);
 
   // Rejections fail closed before hitting CreateConversation

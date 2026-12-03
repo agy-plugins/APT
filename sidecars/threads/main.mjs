@@ -12,7 +12,13 @@ import {
   openStoreDb,
 } from '../../lib/db.mjs';
 import { inspectPluginInstallGuard } from '../../lib/install-guard.mjs';
-import { getAppDataDir, getCascadeModelCatalog, getStateDir, resolveLsEndpoint } from '../../lib/ls-client.mjs';
+import {
+  getAppDataDir,
+  getCascadeModelCatalog,
+  getStateDir,
+  resolveLsEndpoint,
+  THREAD_ATTACHMENT_MAX_COUNT,
+} from '../../lib/ls-client.mjs';
 import {
   dismissMigrationNotice,
   getLastMigrationError,
@@ -57,6 +63,7 @@ import {
   listCoordinatorCandidates,
   listExternalCodexSessionsAsync,
   listScopedSlashCommands,
+  listScopedWorkspaceFiles,
   listTasksForScope,
   loadSettings,
   markThreadRead,
@@ -66,6 +73,7 @@ import {
   readMemoryTopic,
   readProjectMemory,
   readTaskDossierDocForScope,
+  readThreadMediaForScope,
   rebindCoordinator,
   refreshExistingProjectMemoryHygiene,
   requestBatchArchiveWorktreesToCoordinator,
@@ -125,6 +133,7 @@ const SERVER_CAPABILITIES = [
   'task_dossier_background_refresh',
   'thread_context_detail',
   'thread_message_quotes',
+  'thread_attachments',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -677,6 +686,88 @@ async function handleThreadContextDetail(data = {}) {
 }
 app.api('/api/thread_context_detail', handleThreadContextDetail, 'GET');
 
+async function handleWorkspaceFiles(data = {}) {
+  try {
+    const res = await listScopedWorkspaceFiles({
+      threadId: data.threadId ?? '',
+      q: data.q ?? '',
+      limit: data.limit,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      forceRefresh: parseBool(data.refresh, false),
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to list workspace files.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/workspace_files', handleWorkspaceFiles, 'GET');
+
+function buildMediaJsonErrorResponse(status, errorCode, error) {
+  const payload = {
+    ok: false,
+    statusCode: status,
+    errorCode: errorCode || 'media_error',
+    error: error || 'Failed to load thread media.',
+    locale: resolveAppLocale(),
+    serverInfo: buildServerInfo(),
+  };
+  return new Response(JSON.stringify(payload), {
+    status,
+    contentType: 'application/json; charset=utf-8',
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function handleThreadMedia(data = {}) {
+  try {
+    const res = await readThreadMediaForScope({
+      threadId: data.threadId ?? '',
+      name: data.name ?? '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    if (res?.ok && Buffer.isBuffer(res.buffer)) {
+      return new Response(res.buffer, {
+        status: 200,
+        contentType: res.mimeType,
+        headers: {
+          'Content-Type': res.mimeType,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, max-age=300',
+        },
+      });
+    }
+    const status = inferTaskErrorStatusCode({ statusCode: res?.statusCode, message: res?.error });
+    return buildMediaJsonErrorResponse(status, res?.errorCode || 'media_error', res?.error);
+  } catch (err) {
+    const status = inferTaskErrorStatusCode(err);
+    return buildMediaJsonErrorResponse(status, inferTaskErrorCode(err), err?.message);
+  }
+}
+app.api('/api/thread_media', handleThreadMedia, 'GET');
+
 async function handleModels(data = {}) {
   try {
     const forceRefresh = parseBool(data.refresh, false);
@@ -732,6 +823,8 @@ async function handleCommands(data = {}) {
 }
 registerDualApi('/api/commands', handleCommands);
 
+const THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES = 12 * 1024 * 1024;
+
 async function handleThreadSend(data = {}) {
   try {
     let parsedModelOrAlias = data.modelOrAlias || null;
@@ -750,10 +843,60 @@ async function handleThreadSend(data = {}) {
         parsedQuotes = [];
       }
     }
+    let parsedAttachments = data.attachments;
+    if (typeof parsedAttachments === 'string') {
+      if (Buffer.byteLength(parsedAttachments, 'utf8') > THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES) {
+        const err = new Error('Attachments payload exceeds 12 MB limit.');
+        err.code = 'attachment_limit_exceeded';
+        err.statusCode = 400;
+        throw err;
+      }
+      try {
+        parsedAttachments = parsedAttachments.trim() ? JSON.parse(parsedAttachments) : [];
+      } catch {
+        const err = new Error('Invalid JSON in `attachments`.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+    if (
+      parsedAttachments !== undefined &&
+      parsedAttachments !== null &&
+      !Array.isArray(parsedAttachments)
+    ) {
+      const err = new Error('`attachments` must be an array.');
+      err.code = 'invalid_request';
+      err.statusCode = 400;
+      throw err;
+    }
+    if (Array.isArray(parsedAttachments) && parsedAttachments.length > THREAD_ATTACHMENT_MAX_COUNT) {
+      const err = new Error(
+        `Too many attachments: maximum ${THREAD_ATTACHMENT_MAX_COUNT} per message.`,
+      );
+      err.code = 'attachment_limit_exceeded';
+      err.statusCode = 400;
+      throw err;
+    }
+    if (Array.isArray(parsedAttachments) && parsedAttachments.length > 0) {
+      let estimatedBase64Bytes = 0;
+      for (const item of parsedAttachments) {
+        if (typeof item?.dataBase64 === 'string') {
+          estimatedBase64Bytes += item.dataBase64.length;
+          if (estimatedBase64Bytes > THREAD_SEND_MAX_ATTACHMENTS_PAYLOAD_BYTES) {
+            const err = new Error('Attachments payload exceeds 12 MB limit.');
+            err.code = 'attachment_limit_exceeded';
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+      }
+    }
     const res = await sendThreadMessage({
       threadId: data.threadId || '',
       message: data.message ?? '',
       quotes: parsedQuotes,
+      attachments: parsedAttachments,
       skillName: data.skillName || '',
       model: data.model || '',
       modelEnum: data.modelEnum || '',
