@@ -37,6 +37,24 @@
   const MAX_COMPOSER_QUOTE_TOTAL_CHARS = 16000;
   const QUOTE_PILL_EXPAND_CHARS = 120;
   const EXPANDED_USER_QUOTE_MAX = 400;
+  const MAX_COMPOSER_ATTACHMENTS = 5;
+  const MAX_ATTACHMENT_SINGLE_BYTES = 4 * 1024 * 1024;
+  const MAX_ATTACHMENT_TOTAL_BYTES = 8 * 1024 * 1024;
+  const WORKSPACE_FILES_SEARCH_LIMIT = 60;
+  const DEFAULT_AGY_IMAGE_MIME_TYPES = [
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+    'image/heic',
+    'image/heif',
+  ];
+  const CODEX_IMAGE_MIME_TYPES = [
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+  ];
   const REQUIRED_UPDATE_CAPABILITIES = ['update_status', 'update_check', 'update_apply'];
   const HOST_MAIN_WINDOW_COMMAND_NAMES = new Set([
     'compact',
@@ -1374,6 +1392,53 @@
       quoteLimitCountToast: (max) => `Up to ${max} quotes can be attached per message`,
       quoteLimitCharsToast: (maxChars) => `Total quoted text exceeds ${maxChars} characters limit`,
       quoteCharsBadge: (count) => `${count} chars`,
+      attachBtnTip: 'Attach image, file, or workspace reference',
+      attachMenuTitle: 'Add attachment',
+      attachMenuUploadTitle: 'Upload image / file',
+      attachMenuUploadDesc: (typesText) =>
+        typesText
+          ? `Supports ${typesText} (max 4 MB)`
+          : 'Binary uploads are not supported by this model',
+      attachMenuWorkspaceTitle: 'Reference workspace file',
+      attachMenuWorktreeTitle: 'Reference Worktree file',
+      attachMenuWorkspaceDesc: (isWt) =>
+        isWt
+          ? 'Search files in this isolated Git worktree'
+          : 'Search files in the current workspace',
+      attachMenuPasteDropHint: (shortcut) =>
+        `Tip: Paste screenshot (${shortcut}) or drag & drop files`,
+      attachWsSearchHeader: 'Select file',
+      attachWsBackTip: 'Back to attachment menu',
+      attachWsSearchPh: 'Filter by file name or path…',
+      attachWsLoading: 'Scanning workspace files…',
+      attachWsEmpty: 'No matching files found',
+      attachWsError: 'Failed to list workspace files',
+      attachWsScopeWorktree: 'Worktree',
+      attachWsScopeWorkspace: 'Workspace',
+      attachWsAddedBadge: 'Added',
+      attachWsTruncatedHint: (shown, total) =>
+        `Showing ${shown} of ${total} files; type to narrow search`,
+      attachRemoveTip: 'Remove attachment',
+      attachPreviewTip: 'Preview image',
+      attachPreviewModalTitle: 'Image Preview',
+      attachPreviewCloseBtn: 'Close',
+      attachPreviewLoadErr: 'Failed to load image preview',
+      attachDupWorkspaceFileToast: (path) => `Already attached: ${path}`,
+      attachLimitCountToast: (max) => `Up to ${max} attachments per message`,
+      attachLimitSingleSizeToast: (name) => `File exceeds 4 MB limit: ${name}`,
+      attachLimitTotalSizeToast: 'Total attachment size exceeds 8 MB limit',
+      attachCodexPdfBlockedToast:
+        'Codex CLI threads only support PNG/JPEG/WebP/GIF images and workspace file references (PDF is not supported).',
+      attachCodexTypeBlockedToast: (name) =>
+        `Unsupported file for Codex CLI (${name}). Only PNG/JPEG/WebP/GIF images are allowed; use workspace file reference for repo files.`,
+      attachModelPdfBlockedToast:
+        'Current model does not support PDF attachments. Switch to Gemini or reference a workspace file instead.',
+      attachUnsupportedTypeToast: (name) =>
+        `Unsupported file type (${name}) for current model. Use supported formats or reference a workspace file.`,
+      attachReadErrToast: (name) => `Failed to read attachment: ${name}`,
+      attachUnsupportedBackendErr:
+        'Sidecar backend is outdated (missing thread_attachments capability). Reload the plugin or Antigravity window.',
+      attachDropOverlayHint: 'Drop files to attach',
     },
 
     'zh-CN': {
@@ -2645,6 +2710,53 @@
       quoteLimitCountToast: (max) => `单条消息最多叠加 ${max} 条引用`,
       quoteLimitCharsToast: (maxChars) => `引用总字符数已达 ${maxChars} 上限`,
       quoteCharsBadge: (count) => `${count} 字`,
+      attachBtnTip: '添加图片、文件或引用工作区文件',
+      attachMenuTitle: '添加附件',
+      attachMenuUploadTitle: '上传图片 / 文件',
+      attachMenuUploadDesc: (typesText) =>
+        typesText
+          ? `支持 ${typesText}（单文件最大 4 MB）`
+          : '当前模型不支持二进制文件上传',
+      attachMenuWorkspaceTitle: '引用工作区文件',
+      attachMenuWorktreeTitle: '引用 Worktree 文件',
+      attachMenuWorkspaceDesc: (isWt) =>
+        isWt
+          ? '在当前隔离 Git Worktree 中搜索并引用相对路径'
+          : '在当前工作区目录中搜索并引用相对路径',
+      attachMenuPasteDropHint: (shortcut) =>
+        `支持 ${shortcut} 粘贴截图，或直接拖拽文件到输入框`,
+      attachWsSearchHeader: '选择引用文件',
+      attachWsBackTip: '返回附件菜单',
+      attachWsSearchPh: '输入文件名或相对路径搜索…',
+      attachWsLoading: '正在检索工作区文件…',
+      attachWsEmpty: '未找到匹配的工作区文件',
+      attachWsError: '加载工作区文件列表失败',
+      attachWsScopeWorktree: 'Worktree',
+      attachWsScopeWorkspace: '工作区',
+      attachWsAddedBadge: '已选',
+      attachWsTruncatedHint: (shown, total) =>
+        `已显示 ${shown} / ${total} 个文件，输入关键字可精确过滤`,
+      attachRemoveTip: '移除附件',
+      attachPreviewTip: '点击放大预览',
+      attachPreviewModalTitle: '图片预览',
+      attachPreviewCloseBtn: '关闭',
+      attachPreviewLoadErr: '无法加载图片预览',
+      attachDupWorkspaceFileToast: (path) => `该文件已在附件列表中：${path}`,
+      attachLimitCountToast: (max) => `单条消息最多附加 ${max} 个附件`,
+      attachLimitSingleSizeToast: (name) => `单个文件超过 4 MB 上限：${name}`,
+      attachLimitTotalSizeToast: '单条消息附件总大小超过 8 MB 上限',
+      attachCodexPdfBlockedToast:
+        'Codex CLI 线程仅支持图片（PNG/JPEG/WebP/GIF）与工作区文件引用，暂不支持发送 PDF。',
+      attachCodexTypeBlockedToast: (name) =>
+        `Codex CLI 不支持该文件格式（${name}），仅支持 PNG/JPEG/WebP/GIF 图片；代码或文本请改用「引用工作区文件」。`,
+      attachModelPdfBlockedToast:
+        '当前模型不支持发送 PDF 附件，请切换支持 PDF 的模型（如 Gemini）或改用引用工作区文件。',
+      attachUnsupportedTypeToast: (name) =>
+        `当前模型不支持该文件类型（${name}），请上传支持的格式或改用「引用工作区文件」。`,
+      attachReadErrToast: (name) => `读取附件失败：${name}`,
+      attachUnsupportedBackendErr:
+        '当前 Sidecar 后端版本滞后（缺少 thread_attachments 能力）。请在插件管理器中重开 APT 或重载 Antigravity 窗口。',
+      attachDropOverlayHint: '松开即可添加附件',
     },
 
     'zh-TW': {
@@ -3916,6 +4028,53 @@
       quoteLimitCountToast: (max) => `單則訊息最多疊加 ${max} 則引用`,
       quoteLimitCharsToast: (maxChars) => `引用總字元數已達 ${maxChars} 上限`,
       quoteCharsBadge: (count) => `${count} 字`,
+      attachBtnTip: '新增圖片、檔案或引用工作區檔案',
+      attachMenuTitle: '新增附件',
+      attachMenuUploadTitle: '上傳圖片 / 檔案',
+      attachMenuUploadDesc: (typesText) =>
+        typesText
+          ? `支援 ${typesText}（單檔最大 4 MB）`
+          : '目前模型不支援二進位檔案上傳',
+      attachMenuWorkspaceTitle: '引用工作區檔案',
+      attachMenuWorktreeTitle: '引用 Worktree 檔案',
+      attachMenuWorkspaceDesc: (isWt) =>
+        isWt
+          ? '在目前隔離 Git Worktree 中搜尋並引用相對路徑'
+          : '在目前工作區目錄中搜尋並引用相對路徑',
+      attachMenuPasteDropHint: (shortcut) =>
+        `支援 ${shortcut} 貼上截圖，或直接拖曳檔案到輸入框`,
+      attachWsSearchHeader: '選擇引用檔案',
+      attachWsBackTip: '返回附件選單',
+      attachWsSearchPh: '輸入檔名或相對路徑搜尋…',
+      attachWsLoading: '正在掃描工作區檔案…',
+      attachWsEmpty: '找不到符合的工作區檔案',
+      attachWsError: '載入工作區檔案清單失敗',
+      attachWsScopeWorktree: 'Worktree',
+      attachWsScopeWorkspace: '工作區',
+      attachWsAddedBadge: '已選',
+      attachWsTruncatedHint: (shown, total) =>
+        `已顯示 ${shown} / ${total} 個檔案，輸入關鍵字可精確篩選`,
+      attachRemoveTip: '移除附件',
+      attachPreviewTip: '點擊放大預覽',
+      attachPreviewModalTitle: '圖片預覽',
+      attachPreviewCloseBtn: '關閉',
+      attachPreviewLoadErr: '無法載入圖片預覽',
+      attachDupWorkspaceFileToast: (path) => `該檔案已在附件清單中：${path}`,
+      attachLimitCountToast: (max) => `單則訊息最多附加 ${max} 個附件`,
+      attachLimitSingleSizeToast: (name) => `單一檔案超過 4 MB 上限：${name}`,
+      attachLimitTotalSizeToast: '單則訊息附件總大小超過 8 MB 上限',
+      attachCodexPdfBlockedToast:
+        'Codex CLI 執行緒僅支援圖片（PNG/JPEG/WebP/GIF）與工作區檔案引用，暫不支援傳送 PDF。',
+      attachCodexTypeBlockedToast: (name) =>
+        `Codex CLI 不支援該檔案格式（${name}），僅支援 PNG/JPEG/WebP/GIF 圖片；程式碼或文字請改用「引用工作區檔案」。`,
+      attachModelPdfBlockedToast:
+        '目前模型不支援傳送 PDF 附件，請切換支援 PDF 的模型（如 Gemini）或改用引用工作區檔案。',
+      attachUnsupportedTypeToast: (name) =>
+        `目前模型不支援該檔案類型（${name}），請上傳支援的格式或改用「引用工作區檔案」。`,
+      attachReadErrToast: (name) => `讀取附件失敗：${name}`,
+      attachUnsupportedBackendErr:
+        '目前 Sidecar 後端版本滯後（缺少 thread_attachments 能力）。請在外掛管理器中重開 APT 或重新載入 Antigravity 視窗。',
+      attachDropOverlayHint: '放開即可新增附件',
     },
   };
 
@@ -3955,6 +4114,8 @@
     bolt: '<svg class="ico ico-xs" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>',
     quote:
       '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/><path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.5-4 5"/></svg>',
+    image:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
     close: '<svg class="ico ico-xs" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
@@ -4288,6 +4449,23 @@
   let selectionQuotePopoverOpen = false;
   let selectionQuoteSyncRaf = null;
   let selectionQuoteEventsBound = false;
+  let pendingComposerAttachments = [];
+  let attachSeqCounter = 0;
+  let attachMenuOpen = false;
+  let attachWsSearchMode = false;
+  let attachWsSearchQuery = '';
+  let attachWsSearchResults = [];
+  let attachWsSearchTotal = 0;
+  let attachWsSearchTruncated = false;
+  let attachWsSearchRootLabel = 'workspace';
+  let attachWsSearchLoading = false;
+  let attachWsSearchError = '';
+  let attachWsSearchReqSeq = 0;
+  let attachWsSearchActiveIdx = 0;
+  let attachWsSearchTimer = null;
+  let attachWsSearchAbortController = null;
+  let attachDragDepth = 0;
+  let attachEventsBound = false;
 
   // ---------- DOM References ----------
   const elBoardScreen = document.getElementById('board-screen');
@@ -4414,6 +4592,9 @@
   const elLiveBar = document.getElementById('live-bar');
   const elModelMenu = document.getElementById('pt-model-menu');
   const elSlashMenu = document.getElementById('pt-slash-menu');
+  const elAttachMenu = document.getElementById('pt-attach-menu');
+  const elAttachFileInput = document.getElementById('pt-attach-file-input');
+  const elComposerAttachBar = document.getElementById('composer-attach-bar');
   const elComposerSkillBar = document.getElementById('composer-skill-bar');
   const elComposerHostCmdBanner = document.getElementById('composer-host-cmd-banner');
   const elModalBackdrop = document.getElementById('pt-modal-backdrop');
@@ -4707,6 +4888,9 @@
     if (typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: true });
     }
+    if (typeof resetThreadAttachmentsState === 'function') {
+      resetThreadAttachmentsState({ clearAttachments: true });
+    }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: true });
     }
@@ -4785,6 +4969,9 @@
         }
         if (typeof resetSelectionQuoteState === 'function') {
           resetSelectionQuoteState({ clearQuotes: true });
+        }
+        if (typeof resetThreadAttachmentsState === 'function') {
+          resetThreadAttachmentsState({ clearAttachments: true });
         }
         if (typeof resetThreadContextPopoverState === 'function') {
           resetThreadContextPopoverState({ clearCache: true });
@@ -5065,7 +5252,12 @@
         Array.isArray(pendingComposerQuotes) &&
         pendingComposerQuotes.length > 0,
     );
-    const hasDraft = hasText || hasQuotes;
+    const hasAttachments = Boolean(
+      typeof pendingComposerAttachments !== 'undefined' &&
+        Array.isArray(pendingComposerAttachments) &&
+        pendingComposerAttachments.length > 0,
+    );
+    const hasDraft = hasText || hasQuotes || hasAttachments;
     const isRunning = Boolean(
       openThreadObj &&
         !openThreadObj.archived &&
@@ -5266,6 +5458,9 @@
     if (typeof syncSelectionQuoteLocale === 'function') {
       syncSelectionQuoteLocale();
     }
+    if (typeof syncThreadAttachmentsLocale === 'function') {
+      syncThreadAttachmentsLocale();
+    }
 
     updateCoordinatorControls();
     syncSendButtonState();
@@ -5325,6 +5520,14 @@
     ) {
       syncExternalCodexArchiveModalLocale();
     }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'media_preview' &&
+      !activeModalCtx.busy &&
+      typeof syncMediaPreviewModalLocale === 'function'
+    ) {
+      syncMediaPreviewModalLocale();
+    }
 
     if (changed) {
       if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
@@ -5340,9 +5543,17 @@
       }
       if (modelMenuOpen) renderModelMenu();
       if (typeof renderComposerQuoteBar === 'function') renderComposerQuoteBar();
+      if (typeof renderComposerAttachBar === 'function') renderComposerAttachBar();
       if (typeof renderComposerSkillBar === 'function') renderComposerSkillBar();
       if (typeof renderHostCommandBanner === 'function') renderHostCommandBanner();
       if (slashMenuOpen && typeof renderSlashMenu === 'function') renderSlashMenu();
+      if (
+        typeof attachMenuOpen !== 'undefined' &&
+        attachMenuOpen &&
+        typeof renderAttachMenu === 'function'
+      ) {
+        renderAttachMenu();
+      }
       if (typeof ctxPopoverOpen !== 'undefined' && ctxPopoverOpen && typeof renderThreadContextPopover === 'function') {
         renderThreadContextPopover();
       }
@@ -5826,6 +6037,16 @@
       modalAltBtn.hidden = true;
       modalAltBtn.textContent = '';
     }
+    if (activeModalCtx.mode === 'media_preview') {
+      if (typeof elModalConfirm !== 'undefined' && elModalConfirm) {
+        elModalConfirm.hidden = true;
+      }
+      if (typeof elModalCancel !== 'undefined' && elModalCancel) {
+        elModalCancel.hidden = false;
+        elModalCancel.textContent = t.attachPreviewCloseBtn || t.closeTip || 'Close';
+      }
+      return;
+    }
     if (activeModalCtx.mode === 'plugin_update') {
       elModalConfirm.className = 'btn-solid';
       elModalConfirm.textContent = activeModalCtx.busy ? t.updateApplyingBtn : t.updateModalConfirm;
@@ -6121,8 +6342,30 @@
       modalAltBtn.disabled = false;
       modalAltBtn.textContent = '';
     }
+    const modalMediaBox = getModalNode(undefined, 'pt-modal-media-box');
+    if (modalMediaBox) {
+      modalMediaBox.hidden = true;
+      modalMediaBox.innerHTML = '';
+    }
+    const modalDialogEl = getModalNode(undefined, 'pt-modal');
+    if (modalDialogEl) {
+      modalDialogEl.classList?.remove?.('is-media-preview');
+    }
+    const modalConfirmBtn = getModalNode(
+      typeof elModalConfirm !== 'undefined' ? elModalConfirm : undefined,
+      'pt-modal-confirm',
+    );
+    if (modalConfirmBtn) modalConfirmBtn.hidden = false;
+    const modalCancelBtn = getModalNode(
+      typeof elModalCancel !== 'undefined' ? elModalCancel : undefined,
+      'pt-modal-cancel',
+    );
+    if (modalCancelBtn) modalCancelBtn.hidden = false;
     if (typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
+    }
+    if (typeof closeAttachMenu === 'function') {
+      closeAttachMenu({ restoreHeader: false });
     }
   }
 
@@ -13313,6 +13556,13 @@
     );
   }
 
+  function supportsThreadAttachments() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('thread_attachments')
+    );
+  }
+
   function isCodexThread(th) {
     return Boolean(
       th &&
@@ -13361,6 +13611,8 @@
     const prevDossierBgCap =
       typeof supportsTaskDossierBackgroundRefresh === 'function' &&
       supportsTaskDossierBackgroundRefresh();
+    const prevAttachCap =
+      typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
     const prevInstallGuardSig = JSON.stringify(
       (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
     );
@@ -13627,6 +13879,26 @@
       }
       if (!supportsSlashCommands() && typeof resetSlashComposerState === 'function') {
         resetSlashComposerState({ resetCatalog: true });
+      }
+    }
+    if (
+      typeof supportsThreadAttachments === 'function' &&
+      supportsThreadAttachments() !== prevAttachCap
+    ) {
+      if (typeof openThreadObj !== 'undefined' && openThreadObj && typeof renderThreadHeader === 'function') {
+        renderThreadHeader(openThreadObj);
+      }
+      if (!supportsThreadAttachments() && typeof resetThreadAttachmentsState === 'function') {
+        resetThreadAttachmentsState({ clearAttachments: true });
+      }
+      if (
+        typeof openThreadId !== 'undefined' &&
+        openThreadId &&
+        typeof lastRenderedItems !== 'undefined' &&
+        Array.isArray(lastRenderedItems) &&
+        typeof renderThreadItems === 'function'
+      ) {
+        renderThreadItems(lastRenderedItems, false);
       }
     }
     if (supportsCompactStatePayload() !== prevCompactCap) {
@@ -14143,13 +14415,120 @@
     return extractLeadingMarkdownQuotes(rawText);
   }
 
-  function buildUserMessageBubbleHtml({ id = '', text = '', quotes = [], rawKeyId = '' } = {}) {
+  function formatAttachmentBytes(rawBytes) {
+    const n = Number(rawBytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n < 1024) return `${Math.round(n)} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0).replace(/\.0$/, '')} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
+  }
+
+  function isSafeAttachmentPreviewDataUrl(rawUrl) {
+    const s = String(rawUrl || '').trim();
+    if (!s) return false;
+    return /^data:image\/(?:png|jpeg|jpg|webp|gif|heic|heif);base64,[A-Za-z0-9+/=]+$/i.test(s);
+  }
+
+  function isSafeAttachmentMediaName(rawName) {
+    const s = String(rawName || '').trim();
+    if (!s || s === '.' || s === '..' || s.length > 240) return false;
+    // eslint-disable-next-line no-control-regex
+    return !/[\\/\x00-\x1f\x7f?#&]/.test(s) && !s.includes('..');
+  }
+
+  function buildThreadMediaUrl(mediaName) {
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      return '';
+    }
+    if (typeof supportsThreadAttachments !== 'function' || !supportsThreadAttachments()) {
+      return '';
+    }
+    const cleanName = String(mediaName || '').trim();
+    if (!isSafeAttachmentMediaName(cleanName)) return '';
+    const tid = String(
+      (typeof openThreadObj !== 'undefined' && openThreadObj?.threadId) ||
+        (typeof openThreadId !== 'undefined' ? openThreadId : ''),
+    ).trim();
+    if (!tid) return '';
+    const rawParams =
+      typeof buildScopePayload === 'function'
+        ? buildScopePayload({ threadId: tid, name: cleanName }, { stripUnmatchedHostConv: true })
+        : { threadId: tid, name: cleanName };
+    if (typeof URLSearchParams === 'function') {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(rawParams || {})) {
+        if (v !== undefined && v !== null && v !== '') {
+          qs.set(k, String(v));
+        }
+      }
+      return `/api/thread_media?${qs.toString()}`;
+    }
+    const pairs = [];
+    for (const [k, v] of Object.entries(rawParams || {})) {
+      if (v !== undefined && v !== null && v !== '') {
+        pairs.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+      }
+    }
+    return `/api/thread_media?${pairs.join('&')}`;
+  }
+
+  function normalizeMessageAttachmentsList(rawAttachments) {
+    if (!Array.isArray(rawAttachments) || !rawAttachments.length) return [];
+    const isExtCtx =
+      typeof openExternalCodexSessionId !== 'undefined' && Boolean(openExternalCodexSessionId);
+    const out = [];
+    for (const raw of rawAttachments) {
+      if (!raw || typeof raw !== 'object') continue;
+      const kindRaw = String(raw.kind || '').trim().toLowerCase();
+      const kind =
+        kindRaw === 'workspace_file' || kindRaw === 'image' || kindRaw === 'file'
+          ? kindRaw
+          : raw.isImage
+            ? 'image'
+            : raw.path
+              ? 'workspace_file'
+              : 'file';
+      const path = String(raw.path || '').trim();
+      const name = String(raw.name || path || 'attachment').trim() || 'attachment';
+      const mimeType = String(raw.mimeType || '').trim().toLowerCase();
+      const mediaName = String(raw.mediaName || '').trim();
+      const byteSize = Number(raw.byteSize) || 0;
+      const isImage = Boolean(
+        raw.isImage || kind === 'image' || mimeType.startsWith('image/'),
+      );
+      const readOnly = Boolean(raw.readOnly || isExtCtx);
+      const previewDataUrl = isSafeAttachmentPreviewDataUrl(raw.previewDataUrl)
+        ? String(raw.previewDataUrl).trim()
+        : '';
+      out.push({
+        kind,
+        name,
+        path,
+        mimeType,
+        mediaName,
+        byteSize,
+        isImage,
+        readOnly,
+        previewDataUrl,
+      });
+    }
+    return out;
+  }
+
+  function buildUserMessageBubbleHtml({
+    id = '',
+    text = '',
+    quotes = [],
+    attachments = [],
+    rawKeyId = '',
+  } = {}) {
     const t = typeof L === 'function' ? L() : {};
     const resolved =
       Array.isArray(quotes) && quotes.length > 0
         ? { quotes: normalizeMessageQuotesList(quotes), body: String(text || '') }
         : extractLeadingMarkdownQuotes(text);
     const qList = resolved.quotes;
+    const attList = normalizeMessageAttachmentsList(attachments);
     const bodyText = String(resolved.body ?? '');
     const lineCount = bodyText ? bodyText.split('\n').length : 0;
     const isLongUser = bodyText ? lineCount > 20 || bodyText.length > 1000 : false;
@@ -14161,6 +14540,8 @@
     const quoteIconHtml = typeof ICONS !== 'undefined' && ICONS.quote ? ICONS.quote : '';
     const chevIconHtml =
       typeof ICONS !== 'undefined' && ICONS.chevronDown ? ICONS.chevronDown : '';
+    const imageIconHtml =
+      typeof ICONS !== 'undefined' && ICONS.image ? ICONS.image : '';
     const keyBase = String(rawKeyId || id || 'u');
     const quotesHtml = qList.length
       ? `<div class="msg-user-quotes" data-no-quote="1">${qList
@@ -14185,13 +14566,43 @@
           })
           .join('')}</div>`
       : '';
+
+    const canFetchMedia =
+      typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
+    const previewTip = t.attachPreviewTip || 'Preview image';
+    const attachmentsHtml = attList.length
+      ? `<div class="msg-user-attachments" data-no-quote="1">${attList
+          .map((att) => {
+            if (att.isImage) {
+              const imgSrc = !att.readOnly
+                ? att.previewDataUrl ||
+                  (att.mediaName && canFetchMedia ? buildThreadMediaUrl(att.mediaName) : '')
+                : '';
+              if (imgSrc) {
+                return `<button type="button" class="msg-user-att-thumb-btn" data-media-src="${esc(imgSrc)}" data-media-name="${esc(att.name)}" data-media-mime="${esc(att.mimeType)}" data-media-bytes="${att.byteSize > 0 ? att.byteSize : ''}" title="${esc(att.name)}" aria-label="${esc(`${previewTip}: ${att.name}`)}"><img class="msg-user-att-thumb" src="${esc(imgSrc)}" alt="${esc(att.name)}" loading="lazy" data-att-fallback="${esc(att.name)}" /><span class="msg-user-att-badge is-image-fallback" hidden><span class="msg-user-att-ico" aria-hidden="true">${imageIconHtml}</span><span class="msg-user-att-name">${esc(att.name)}</span></span></button>`;
+              }
+              return `<span class="msg-user-att-badge is-readonly-image" title="${esc(att.name)}"><span class="msg-user-att-ico" aria-hidden="true">${imageIconHtml}</span><span class="msg-user-att-name">${esc(att.name)}</span></span>`;
+            }
+            const labelText = att.kind === 'workspace_file' ? att.path || att.name : att.name;
+            const rawExt =
+              extractFileExtBadge(att.name, att.path) ||
+              (att.mimeType === 'application/pdf' ? 'PDF' : 'FILE');
+            const sizeStr = att.byteSize > 0 ? formatAttachmentBytes(att.byteSize) : '';
+            const sizeHtml = sizeStr ? `<span class="msg-user-att-size">${esc(sizeStr)}</span>` : '';
+            return `<span class="msg-user-att-badge${att.kind === 'workspace_file' ? ' is-workspace-file' : ' is-binary-file'}" title="${esc(att.path || att.name)}"><span class="msg-user-att-ext">${esc(rawExt)}</span><span class="msg-user-att-name">${esc(labelText)}</span>${sizeHtml}</span>`;
+          })
+          .join('')}</div>`
+      : '';
+
     const hasQuotesCls = qList.length ? ' has-quotes' : '';
-    const quotesOnlyCls = qList.length && !bodyText ? ' quotes-only' : '';
-    const innerContent = qList.length
-      ? `${quotesHtml}${bodyText ? `<div class="msg-user-body">${esc(bodyText)}</div>` : ''}`
+    const hasAttachmentsCls = attList.length ? ' has-attachments' : '';
+    const hasStructuredTop = Boolean(qList.length || attList.length);
+    const quotesOnlyCls = hasStructuredTop && !bodyText ? ' quotes-only' : '';
+    const innerContent = hasStructuredTop
+      ? `${quotesHtml}${attachmentsHtml}${bodyText ? `<div class="msg-user-body">${esc(bodyText)}</div>` : ''}`
       : esc(bodyText);
     return {
-      html: `<div class="msg-user${clampCls}${hasQuotesCls}${quotesOnlyCls}" data-uid="${esc(id)}">${innerContent}</div>`,
+      html: `<div class="msg-user${clampCls}${hasQuotesCls}${hasAttachmentsCls}${quotesOnlyCls}" data-uid="${esc(id)}">${innerContent}</div>`,
       lineCount,
       isLongUser,
       isExpanded,
@@ -14200,6 +14611,19 @@
 
   function bindStreamInteractiveElements(container) {
     if (!container) return;
+    const applyAttImgFallback = (imgEl) => {
+      if (!imgEl || imgEl.dataset?.attFallback === undefined) return;
+      if (imgEl.dataset?.attFallbackApplied === '1') return;
+      if (imgEl.dataset) imgEl.dataset.attFallbackApplied = '1';
+      imgEl.hidden = true;
+      const btn = imgEl.closest?.('.msg-user-att-thumb-btn');
+      if (btn) {
+        btn.classList?.add?.('is-fallback');
+        btn.disabled = true;
+        const fb = btn.querySelector?.('.msg-user-att-badge.is-image-fallback');
+        if (fb) fb.hidden = false;
+      }
+    };
     if (
       container.dataset?.streamClickDelegated === '1' ||
       container.closest?.('[data-stream-click-delegated="1"]')
@@ -14242,6 +14666,22 @@
           copyText(uri, L().copiedPath);
           return;
         }
+        const attThumbBtn = e.target?.closest?.('.msg-user-att-thumb-btn');
+        if (attThumbBtn && !attThumbBtn.classList?.contains?.('is-fallback')) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const src = attThumbBtn.dataset?.mediaSrc || '';
+          if (src && typeof openAttachmentPreviewModal === 'function') {
+            openAttachmentPreviewModal({
+              src,
+              name: attThumbBtn.dataset?.mediaName || '',
+              mimeType: attThumbBtn.dataset?.mediaMime || '',
+              byteSize: Number(attThumbBtn.dataset?.mediaBytes) || 0,
+              triggerBtn: attThumbBtn,
+            });
+          }
+          return;
+        }
         const msgCopyBtn = e.target?.closest?.('[data-copy-msg]');
         if (msgCopyBtn) {
           const msgId = msgCopyBtn.dataset?.copyMsg;
@@ -14268,6 +14708,19 @@
           }
         }
       });
+      container.addEventListener(
+        'error',
+        (e) => {
+          const imgEl =
+            e.target?.dataset?.attFallback !== undefined
+              ? e.target
+              : e.target?.closest?.('img[data-att-fallback]');
+          if (imgEl) {
+            applyAttImgFallback(imgEl);
+          }
+        },
+        true,
+      );
       return;
     }
 
@@ -14301,6 +14754,30 @@
           }
         }
         copyText(uri, L().copiedPath);
+      });
+    });
+
+    container.querySelectorAll('.msg-user-att-thumb-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        if (btn.classList?.contains?.('is-fallback')) return;
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const src = btn.dataset?.mediaSrc || '';
+        if (src && typeof openAttachmentPreviewModal === 'function') {
+          openAttachmentPreviewModal({
+            src,
+            name: btn.dataset?.mediaName || '',
+            mimeType: btn.dataset?.mediaMime || '',
+            byteSize: Number(btn.dataset?.mediaBytes) || 0,
+            triggerBtn: btn,
+          });
+        }
+      });
+    });
+
+    container.querySelectorAll('img[data-att-fallback]').forEach((imgEl) => {
+      imgEl.addEventListener('error', () => {
+        applyAttImgFallback(imgEl);
       });
     });
 
@@ -17550,6 +18027,9 @@
     if (ext && typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: true });
     }
+    if (ext && typeof resetThreadAttachmentsState === 'function') {
+      resetThreadAttachmentsState({ clearAttachments: true });
+    }
     if (typeof elExtReadonlyFooter !== 'undefined' && elExtReadonlyFooter) {
       if (ext) {
         const notice = t.extCodexFooterNotice || 'Read-only preview';
@@ -17792,6 +18272,9 @@
     }
     if (typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: true });
+    }
+    if (typeof resetThreadAttachmentsState === 'function') {
+      resetThreadAttachmentsState({ clearAttachments: true });
     }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: false });
@@ -23670,6 +24153,7 @@
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!openThreadObj || openThreadObj.archived) return;
     if (typeof closeSlashMenu === 'function') closeSlashMenu();
+    if (typeof closeAttachMenu === 'function') closeAttachMenu({ restoreHeader: false });
     if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
@@ -23712,6 +24196,9 @@
     if (openThreadId !== tid) pendingModelByThread.delete(openThreadId);
     closeModelMenu({ restoreHeader: false });
     renderThreadHeader(openThreadObj);
+    if (typeof warnIncompatibleComposerAttachments === 'function') {
+      warnIncompatibleComposerAttachments(openThreadObj);
+    }
     elChatInput?.focus?.();
   }
 
@@ -23725,6 +24212,9 @@
       closeModelMenu({ restoreHeader: false });
     }
     renderThreadHeader(openThreadObj);
+    if (typeof warnIncompatibleComposerAttachments === 'function') {
+      warnIncompatibleComposerAttachments(openThreadObj);
+    }
     if (focusInput) {
       elChatInput?.focus?.();
     }
@@ -23781,6 +24271,9 @@
       }
       if (typeof resetSelectionQuoteState === 'function') {
         resetSelectionQuoteState({ clearQuotes: true });
+      }
+      if (typeof resetThreadAttachmentsState === 'function') {
+        resetThreadAttachmentsState({ clearAttachments: true });
       }
     }
   }
@@ -23929,6 +24422,14 @@
     ) {
       closeSlashMenu({ restoreHeader: false });
     }
+    if (
+      (th.archived || isInternalDossierReadOnly) &&
+      typeof attachMenuOpen !== 'undefined' &&
+      attachMenuOpen &&
+      typeof closeAttachMenu === 'function'
+    ) {
+      closeAttachMenu({ restoreHeader: false });
+    }
     const modelLabel = pendingModel
       ? sanitizeModelDisplayText(pendingModel.label || '') || formatModelDisplay(pendingModel)
       : liveModelLabel;
@@ -23954,12 +24455,28 @@
         : '';
     const modelBtnHtml = `<button type="button" id="btn-comp-model" class="${modelBtnCls}" title="${esc(modelTitle)}" aria-haspopup="listbox" aria-expanded="${modelMenuOpen ? 'true' : 'false'}"${th.archived ? ' disabled' : ''}><span class="comp-model-lbl">${esc(modelLabel)}</span>${pendingTagHtml}<span class="comp-model-chev" aria-hidden="true">${ICONS.chevronDown}</span></button>`;
 
+    const canAttach = Boolean(
+      typeof supportsThreadAttachments === 'function' &&
+        supportsThreadAttachments() &&
+        !th.archived &&
+        !isInternalDossierReadOnly &&
+        !(typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId),
+    );
+    const isAttachOpen =
+      canAttach && typeof attachMenuOpen !== 'undefined' && Boolean(attachMenuOpen);
+    const attachTip = t.attachBtnTip || 'Attach image, file, or workspace reference';
+    const attachBtnHtml = canAttach
+      ? `<button type="button" id="btn-comp-attach" class="comp-attach-btn${isAttachOpen ? ' open' : ''}" title="${esc(attachTip)}" aria-label="${esc(attachTip)}" aria-haspopup="menu" aria-expanded="${isAttachOpen ? 'true' : 'false'}">${ICONS.plus}</button>`
+      : '';
+
     const canSlash = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
     const isSlashOpen = typeof slashMenuOpen !== 'undefined' && Boolean(slashMenuOpen);
     const slashBtnHtml =
       canSlash && !th.archived
         ? `<button type="button" id="btn-comp-slash" class="comp-slash-btn${isSlashOpen ? ' open' : ''}" title="${esc(t.slashBtnTip)}" aria-label="${esc(t.slashBtnTip)}" aria-haspopup="listbox" aria-expanded="${isSlashOpen ? 'true' : 'false'}">/</button>`
-        : `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span>`;
+        : canAttach
+          ? ''
+          : `<span class="comp-plus-ico" aria-hidden="true">${ICONS.plus}</span>`;
     const ctxMetaHtml =
       typeof buildThreadContextTriggerHtml === 'function'
         ? buildThreadContextTriggerHtml(th, {
@@ -23968,7 +24485,7 @@
           })
         : '';
 
-    const nextMetaHtml = `${slashBtnHtml}<span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${ctxMetaHtml}${wtBtn}`;
+    const nextMetaHtml = `${attachBtnHtml}${slashBtnHtml}<span class="comp-role-lbl">${esc(roleLabel)}</span>${modelBtnHtml}${stepsHtml}${ctxMetaHtml}${wtBtn}`;
     if (compMeta && compMeta.dataset.renderedHtml !== nextMetaHtml) {
       compMeta.innerHTML = nextMetaHtml;
       compMeta.dataset.renderedHtml = nextMetaHtml;
@@ -24032,6 +24549,9 @@
 
     // Active running trace renders inline at the bottom of #chat-stream matching Native Chat
     elLiveBar.hidden = true;
+    if (typeof renderComposerAttachBar === 'function') {
+      renderComposerAttachBar();
+    }
     syncSendButtonState();
     if (typeof syncThreadContextPopoverOnUpdate === 'function') {
       syncThreadContextPopoverOnUpdate();
@@ -24179,9 +24699,18 @@
         const pendingFlag = Boolean(it.pending);
         const rawQuotes = Array.isArray(it.quotes) ? it.quotes : null;
         const quotesSig = rawQuotes && rawQuotes.length ? JSON.stringify(rawQuotes) : '';
+        const rawAttachments = Array.isArray(it.attachments) ? it.attachments : null;
+        const attachCapSig =
+          typeof supportsThreadAttachments === 'function' && supportsThreadAttachments()
+            ? '1'
+            : '0';
+        const attachmentsSig =
+          rawAttachments && rawAttachments.length
+            ? `${attachCapSig}|${JSON.stringify(rawAttachments)}`
+            : '';
         itemSpecs.push({
           key: `user:${rawKeyId}`,
-          sig: `${loc}|${pendingFlag ? '1' : '0'}|${quotesSig}|${txt}`,
+          sig: `${loc}|${pendingFlag ? '1' : '0'}|${quotesSig}|${attachmentsSig}|${txt}`,
           renderHtml: () => {
             const bubble =
               typeof buildUserMessageBubbleHtml === 'function'
@@ -24189,6 +24718,7 @@
                     id: it.id,
                     text: txt,
                     quotes: rawQuotes || [],
+                    attachments: rawAttachments || [],
                     rawKeyId,
                   })
                 : (() => {
@@ -24716,6 +25246,9 @@
     if (typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: openThreadId !== threadId });
     }
+    if (typeof resetThreadAttachmentsState === 'function') {
+      resetThreadAttachmentsState({ clearAttachments: openThreadId !== threadId });
+    }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: false });
     }
@@ -24888,6 +25421,9 @@
     }
     if (typeof resetSelectionQuoteState === 'function') {
       resetSelectionQuoteState({ clearQuotes: true });
+    }
+    if (typeof resetThreadAttachmentsState === 'function') {
+      resetThreadAttachmentsState({ clearAttachments: true });
     }
     if (typeof resetThreadContextPopoverState === 'function') {
       resetThreadContextPopoverState({ clearCache: false });
@@ -25134,12 +25670,37 @@
             text: String(q.text || ''),
           }))
         : [];
-    if (!text && savedQuotes.length === 0) return;
+    const savedAttachments =
+      typeof pendingComposerAttachments !== 'undefined' && Array.isArray(pendingComposerAttachments)
+        ? pendingComposerAttachments.map((a) => ({ ...a }))
+        : [];
+    if (!text && savedQuotes.length === 0 && savedAttachments.length === 0) return;
     const t = L();
     const slashCapOk = typeof supportsSlashCommands === 'function' && supportsSlashCommands();
     const quotesCapOk =
       typeof supportsThreadMessageQuotes === 'function' && supportsThreadMessageQuotes();
+    const attachCapOk =
+      typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
+    if (savedAttachments.length > 0 && !attachCapOk) {
+      if (typeof flashToast === 'function') {
+        flashToast(t.attachUnsupportedBackendErr || 'Attachments unsupported', 'warn', 4200);
+      }
+      return;
+    }
+    if (
+      savedAttachments.length > 0 &&
+      typeof validatePendingAttachmentsForThread === 'function'
+    ) {
+      const attCheck = validatePendingAttachmentsForThread(savedAttachments, openThreadObj);
+      if (attCheck && !attCheck.ok) {
+        if (typeof flashToast === 'function') {
+          flashToast(attCheck.error, 'warn', 4200);
+        }
+        return;
+      }
+    }
     if (typeof closeSlashMenu === 'function') closeSlashMenu({ restoreHeader: true });
+    if (typeof closeAttachMenu === 'function') closeAttachMenu({ restoreHeader: false });
     if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
 
     const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
@@ -25199,6 +25760,9 @@
     if (typeof clearComposerQuotes === 'function') {
       clearComposerQuotes({ render: true, syncSend: false });
     }
+    if (typeof clearComposerAttachments === 'function') {
+      clearComposerAttachments({ render: true, syncSend: false });
+    }
     autoResizeInput();
 
     const tempWrap = document.createElement('div');
@@ -25209,6 +25773,7 @@
             id: 'temp-pending',
             text,
             quotes: savedQuotes,
+            attachments: savedAttachments,
             rawKeyId: 'temp-pending',
           }).html
         : `<div class="msg-user">${esc(text)}</div>`;
@@ -25240,6 +25805,17 @@
         pendingComposerQuotes.push(...savedQuotes);
         if (typeof renderComposerQuoteBar === 'function') {
           renderComposerQuoteBar();
+        }
+      }
+      if (
+        savedAttachments.length > 0 &&
+        typeof pendingComposerAttachments !== 'undefined' &&
+        Array.isArray(pendingComposerAttachments) &&
+        pendingComposerAttachments.length === 0
+      ) {
+        pendingComposerAttachments.push(...savedAttachments);
+        if (typeof renderComposerAttachBar === 'function') {
+          renderComposerAttachBar();
         }
       }
       if (
@@ -25278,6 +25854,22 @@
           label: q.label || 'Quote',
           text: q.text,
         }));
+      }
+      if (savedAttachments.length > 0 && attachCapOk) {
+        sendPayload.attachments = savedAttachments.map((att) =>
+          att.kind === 'workspace_file'
+            ? {
+                kind: 'workspace_file',
+                path: String(att.path || ''),
+                name: String(att.name || ''),
+              }
+            : {
+                kind: att.kind === 'file' ? 'file' : 'image',
+                name: String(att.name || 'attachment'),
+                mimeType: String(att.mimeType || ''),
+                dataBase64: String(att.dataBase64 || ''),
+              },
+        );
       }
       if (chosenSkillName) {
         sendPayload.skillName = chosenSkillName;
@@ -25357,7 +25949,12 @@
         Array.isArray(pendingComposerQuotes) &&
         pendingComposerQuotes.length > 0,
     );
-    const hasDraft = hasText || hasQuotes;
+    const hasAttachments = Boolean(
+      typeof pendingComposerAttachments !== 'undefined' &&
+        Array.isArray(pendingComposerAttachments) &&
+        pendingComposerAttachments.length > 0,
+    );
+    const hasDraft = hasText || hasQuotes || hasAttachments;
     const isRunning = Boolean(
       openThreadObj &&
         !openThreadObj.archived &&
@@ -26995,6 +27592,7 @@
       return;
     }
     if (modelMenuOpen) closeModelMenu({ restoreHeader: false });
+    if (typeof closeAttachMenu === 'function') closeAttachMenu({ restoreHeader: false });
     if (typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
     }
@@ -27086,6 +27684,9 @@
   function triggerSlashButtonEntry() {
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return;
     if (!elChatInput || !openThreadObj || openThreadObj.archived || !supportsSlashCommands()) return;
+    if (typeof closeAttachMenu === 'function') {
+      closeAttachMenu({ restoreHeader: false });
+    }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
     }
@@ -27132,6 +27733,1714 @@
       active === elMemTopicKeywords ||
       active === elMemTopicSummary
     );
+  }
+
+  // ---------- View B Composer Attachments, Workspace Files & Media Preview (#54) ----------
+  function getAttachDomNode(id, fallbackVar = null) {
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const el = document.getElementById(id);
+      if (el) return el;
+    }
+    return fallbackVar || null;
+  }
+
+  function getAttachComposerPillEl() {
+    if (typeof document === 'undefined') return null;
+    if (typeof document.querySelector === 'function') {
+      const el = document.querySelector('.composer-pill');
+      if (el) return el;
+    }
+    if (typeof document.getElementById === 'function') {
+      return document.getElementById('composer-pill');
+    }
+    return null;
+  }
+
+  function getAttachPasteShortcutLabel() {
+    const isApple =
+      typeof isApplePlatform === 'function'
+        ? isApplePlatform()
+        : typeof navigator !== 'undefined' &&
+          /mac|iphone|ipad|ipod/i.test(
+            String(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || ''),
+          );
+    return isApple ? '⌘V' : 'Ctrl+V';
+  }
+
+  function canUseThreadAttachments(th = typeof openThreadObj !== 'undefined' ? openThreadObj : null) {
+    if (typeof supportsThreadAttachments !== 'function' || !supportsThreadAttachments()) {
+      return false;
+    }
+    const threadScreenEl = getAttachDomNode(
+      'thread-screen',
+      typeof elThreadScreen !== 'undefined' ? elThreadScreen : null,
+    );
+    if (!threadScreenEl || threadScreenEl.hidden) return false;
+    if (typeof openThreadId === 'undefined' || !openThreadId) return false;
+    if (!th || th.archived) return false;
+    if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) {
+      return false;
+    }
+    const isInternalDossier = Boolean(
+      th?.purpose === 'task_dossier_refresh' ||
+        (typeof dossierReturnInternalThreadId !== 'undefined' &&
+          dossierReturnInternalThreadId &&
+          dossierReturnInternalThreadId === (th?.threadId || openThreadId)),
+    );
+    if (isInternalDossier) return false;
+    const compWrap =
+      (typeof elComposerWrap !== 'undefined' && elComposerWrap) ||
+      (typeof document !== 'undefined' &&
+        (document.querySelector?.('.composer-wrap') || document.getElementById?.('composer-wrap')));
+    if (!compWrap || compWrap.hidden) return false;
+    const chatInputEl = getAttachDomNode(
+      'chat-input',
+      typeof elChatInput !== 'undefined' ? elChatInput : null,
+    );
+    if (!chatInputEl || chatInputEl.disabled) return false;
+    if (typeof activeModalCtx !== 'undefined' && activeModalCtx) return false;
+    return true;
+  }
+
+  function normalizeAttachmentMimeType(rawMime, rawName = '') {
+    let mime = String(rawMime || '')
+      .trim()
+      .toLowerCase()
+      .split(';')[0]
+      .trim();
+    if (mime === 'image/jpg') mime = 'image/jpeg';
+    if (mime) return mime;
+    const lowerName = String(rawName || '').trim().toLowerCase();
+    if (lowerName.endsWith('.png')) return 'image/png';
+    if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+    if (lowerName.endsWith('.webp')) return 'image/webp';
+    if (lowerName.endsWith('.gif')) return 'image/gif';
+    if (lowerName.endsWith('.heic')) return 'image/heic';
+    if (lowerName.endsWith('.heif')) return 'image/heif';
+    if (lowerName.endsWith('.pdf')) return 'application/pdf';
+    return '';
+  }
+
+  function findCatalogModelEntryForAttachments(th, pending) {
+    const agyCatalog =
+      typeof selectableModels !== 'undefined' && Array.isArray(selectableModels) && selectableModels.length
+        ? selectableModels
+        : typeof availableModels !== 'undefined' && Array.isArray(availableModels)
+          ? availableModels
+          : [];
+    const lookupInCatalog = (keyRaw) => {
+      const key = String(keyRaw || '').trim();
+      if (!key) return null;
+      if (
+        typeof selectableModels !== 'undefined' &&
+        agyCatalog === selectableModels &&
+        typeof getModelByIdFromCatalog === 'function'
+      ) {
+        const hit = getModelByIdFromCatalog(key, th);
+        if (hit) return hit;
+      }
+      const cleanKey =
+        typeof sanitizeModelDisplayText === 'function' ? sanitizeModelDisplayText(key) : key;
+      const low = key.toLowerCase();
+      const cleanLow = cleanKey.toLowerCase();
+      return (
+        agyCatalog.find(
+          (m) =>
+            m &&
+            (m.modelEnum === key ||
+              m.id === key ||
+              m.modelId === key ||
+              m.label === key ||
+              (m.modelEnum && m.modelEnum.toLowerCase() === low) ||
+              (m.id && m.id.toLowerCase() === low) ||
+              (m.modelId && m.modelId.toLowerCase() === low) ||
+              (m.label && m.label.toLowerCase() === cleanLow)),
+        ) || null
+      );
+    };
+    if (pending) {
+      const catHit =
+        lookupInCatalog(pending.modelEnum) ||
+        lookupInCatalog(pending.id) ||
+        lookupInCatalog(pending.modelId) ||
+        lookupInCatalog(pending.label);
+      if (catHit && Array.isArray(catHit.supportedMimeTypes)) return catHit;
+      if (Array.isArray(pending.supportedMimeTypes)) return pending;
+      return catHit || pending;
+    }
+    if (!th) return null;
+    return (
+      lookupInCatalog(th.modelEnum) ||
+      lookupInCatalog(th.resolvedModel) ||
+      lookupInCatalog(th.modelDisplayName) ||
+      lookupInCatalog(th.model) ||
+      null
+    );
+  }
+
+  function getThreadAttachmentPolicy(th = typeof openThreadObj !== 'undefined' ? openThreadObj : null) {
+    const defaultAgy =
+      typeof DEFAULT_AGY_IMAGE_MIME_TYPES !== 'undefined' && Array.isArray(DEFAULT_AGY_IMAGE_MIME_TYPES)
+        ? DEFAULT_AGY_IMAGE_MIME_TYPES
+        : ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
+    const codexMimes =
+      typeof CODEX_IMAGE_MIME_TYPES !== 'undefined' && Array.isArray(CODEX_IMAGE_MIME_TYPES)
+        ? CODEX_IMAGE_MIME_TYPES
+        : ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    const isCodex = typeof isCodexThread === 'function' && isCodexThread(th);
+    if (isCodex) {
+      return {
+        isCodex: true,
+        allowedImageMimes: [...codexMimes],
+        allowPdf: false,
+        allowImages: true,
+        allowWorkspaceFiles: true,
+        acceptList: [...codexMimes],
+        acceptAttr: codexMimes.join(','),
+      };
+    }
+
+    const tid = String(
+      th?.threadId || (typeof openThreadId !== 'undefined' ? openThreadId : ''),
+    ).trim();
+    const pending =
+      (typeof pendingModelByThread !== 'undefined' && tid ? pendingModelByThread.get(tid) : null) ||
+      (typeof pendingModelByThread !== 'undefined' &&
+      typeof openThreadId !== 'undefined' &&
+      openThreadId &&
+      openThreadId !== tid
+        ? pendingModelByThread.get(openThreadId)
+        : null) ||
+      null;
+    const matched = findCatalogModelEntryForAttachments(th, pending);
+    let rawMimes = null;
+    if (matched && Array.isArray(matched.supportedMimeTypes)) {
+      if (matched.supportedMimeTypes.length > 0 || matched.supportsImages !== true) {
+        rawMimes = matched.supportedMimeTypes;
+      }
+    } else if (!pending && th && Array.isArray(th.supportedMimeTypes)) {
+      if (th.supportedMimeTypes.length > 0 || th.supportsImages !== true) {
+        rawMimes = th.supportedMimeTypes;
+      }
+    }
+    const normalized = (Array.isArray(rawMimes) ? rawMimes : defaultAgy)
+      .map((m) => normalizeAttachmentMimeType(m))
+      .filter(Boolean);
+    const unique = [...new Set(normalized)];
+    const allowedImageMimes = unique.filter((m) => m.startsWith('image/'));
+    const allowPdf = unique.includes('application/pdf');
+    const acceptList = [...allowedImageMimes, ...(allowPdf ? ['application/pdf'] : [])];
+    return {
+      isCodex: false,
+      allowedImageMimes,
+      allowPdf,
+      allowImages: allowedImageMimes.length > 0,
+      allowWorkspaceFiles: true,
+      acceptList,
+      acceptAttr: acceptList.join(','),
+    };
+  }
+
+  function formatAcceptedMimeTypesSummary(policy) {
+    if (!policy) return '';
+    const labels = [];
+    const seen = new Set();
+    const pushLbl = (lbl) => {
+      if (lbl && !seen.has(lbl)) {
+        seen.add(lbl);
+        labels.push(lbl);
+      }
+    };
+    for (const m of policy.allowedImageMimes || []) {
+      if (m === 'image/png') pushLbl('PNG');
+      else if (m === 'image/jpeg') pushLbl('JPEG');
+      else if (m === 'image/webp') pushLbl('WebP');
+      else if (m === 'image/gif') pushLbl('GIF');
+      else if (m === 'image/heic') pushLbl('HEIC');
+      else if (m === 'image/heif') pushLbl('HEIF');
+      else pushLbl(m.replace(/^image\//, '').toUpperCase());
+    }
+    if (policy.allowPdf) pushLbl('PDF');
+    return labels.join(', ');
+  }
+
+  function validateBinaryMimeAgainstPolicy(mimeType, fileName, policy, t = L()) {
+    const cleanMime = normalizeAttachmentMimeType(mimeType, fileName);
+    if (cleanMime === 'application/pdf') {
+      if (policy?.isCodex) {
+        return {
+          ok: false,
+          error:
+            t.attachCodexPdfBlockedToast ||
+            'Codex CLI threads only support images and workspace files (PDF is not supported).',
+        };
+      }
+      if (!policy?.allowPdf) {
+        return {
+          ok: false,
+          error:
+            t.attachModelPdfBlockedToast ||
+            'Current model does not support PDF attachments.',
+        };
+      }
+      return { ok: true, kind: 'file', mimeType: 'application/pdf' };
+    }
+    if (cleanMime && cleanMime.startsWith('image/') && policy?.allowedImageMimes?.includes(cleanMime)) {
+      return { ok: true, kind: 'image', mimeType: cleanMime };
+    }
+    if (policy?.isCodex) {
+      return {
+        ok: false,
+        error:
+          typeof t.attachCodexTypeBlockedToast === 'function'
+            ? t.attachCodexTypeBlockedToast(fileName)
+            : `Unsupported file for Codex CLI (${fileName})`,
+      };
+    }
+    return {
+      ok: false,
+      error:
+        typeof t.attachUnsupportedTypeToast === 'function'
+          ? t.attachUnsupportedTypeToast(fileName)
+          : `Unsupported file type (${fileName})`,
+    };
+  }
+
+  function validatePendingAttachmentsForThread(list = pendingComposerAttachments, th = openThreadObj) {
+    const items = Array.isArray(list) ? list : [];
+    const policy = getThreadAttachmentPolicy(th);
+    const t = typeof L === 'function' ? L() : {};
+    const maxCount = typeof MAX_COMPOSER_ATTACHMENTS === 'number' ? MAX_COMPOSER_ATTACHMENTS : 5;
+    const maxSingle =
+      typeof MAX_ATTACHMENT_SINGLE_BYTES === 'number' ? MAX_ATTACHMENT_SINGLE_BYTES : 4 * 1024 * 1024;
+    const maxTotal =
+      typeof MAX_ATTACHMENT_TOTAL_BYTES === 'number' ? MAX_ATTACHMENT_TOTAL_BYTES : 8 * 1024 * 1024;
+    if (items.length > maxCount) {
+      return {
+        ok: false,
+        error:
+          typeof t.attachLimitCountToast === 'function'
+            ? t.attachLimitCountToast(maxCount)
+            : `Up to ${maxCount} attachments`,
+      };
+    }
+    let totalBinary = 0;
+    for (const att of items) {
+      if (!att || att.kind === 'workspace_file') continue;
+      const mimeCheck = validateBinaryMimeAgainstPolicy(att.mimeType, att.name, policy, t);
+      if (!mimeCheck.ok) return mimeCheck;
+      const bytes = Number(att.byteSize) || decodeBase64ByteLength(att.dataBase64);
+      if (bytes > maxSingle) {
+        return {
+          ok: false,
+          error:
+            typeof t.attachLimitSingleSizeToast === 'function'
+              ? t.attachLimitSingleSizeToast(att.name)
+              : `File exceeds 4 MB limit: ${att.name}`,
+        };
+      }
+      totalBinary += bytes;
+      if (totalBinary > maxTotal) {
+        return {
+          ok: false,
+          error: t.attachLimitTotalSizeToast || 'Total attachment size exceeds 8 MB limit',
+        };
+      }
+    }
+    return { ok: true };
+  }
+
+  function warnIncompatibleComposerAttachments(th = openThreadObj) {
+    if (
+      typeof pendingComposerAttachments === 'undefined' ||
+      !Array.isArray(pendingComposerAttachments) ||
+      !pendingComposerAttachments.length
+    ) {
+      return;
+    }
+    const check = validatePendingAttachmentsForThread(pendingComposerAttachments, th);
+    if (!check.ok && typeof flashToast === 'function') {
+      flashToast(check.error, 'warn', 4200);
+    }
+  }
+
+  function uint8ToBase64(bytes) {
+    if (!bytes || !bytes.length) return '';
+    if (typeof btoa === 'function') {
+      let bin = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        const sub = bytes.subarray(i, i + chunkSize);
+        bin += String.fromCharCode.apply(null, sub);
+      }
+      return btoa(bin);
+    }
+    if (typeof Buffer === 'function') {
+      return Buffer.from(bytes).toString('base64');
+    }
+    return '';
+  }
+
+  function stripDataUrlPrefix(rawDataUrl) {
+    const s = String(rawDataUrl || '').trim();
+    if (!s) return '';
+    const idx = s.indexOf(',');
+    if (s.startsWith('data:') && idx !== -1) {
+      return s.slice(idx + 1).replace(/\s+/g, '');
+    }
+    return s.replace(/\s+/g, '');
+  }
+
+  function decodeBase64ByteLength(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    if (!clean) return 0;
+    let padding = 0;
+    if (clean.endsWith('==')) padding = 2;
+    else if (clean.endsWith('=')) padding = 1;
+    return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+  }
+
+  async function readAttachmentFileAsBase64(file) {
+    if (!file) throw new Error('Missing file');
+    if (typeof FileReader === 'function') {
+      return await new Promise((resolve, reject) => {
+        try {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const b64 = stripDataUrlPrefix(reader.result);
+            if (!b64) {
+              reject(new Error('Empty file content'));
+              return;
+            }
+            resolve(b64);
+          };
+          reader.onerror = () => {
+            reject(reader.error || new Error('File read failed'));
+          };
+          reader.readAsDataURL(file);
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+    if (typeof file.arrayBuffer === 'function') {
+      const buf = await file.arrayBuffer();
+      const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+      const b64 = uint8ToBase64(bytes);
+      if (!b64) throw new Error('Empty file content');
+      return b64;
+    }
+    throw new Error('FileReader is unavailable');
+  }
+
+  function getComposerBinaryAttachmentsBytes(list = pendingComposerAttachments) {
+    let total = 0;
+    for (const att of Array.isArray(list) ? list : []) {
+      if (!att || att.kind === 'workspace_file') continue;
+      total += Number(att.byteSize) || decodeBase64ByteLength(att.dataBase64);
+    }
+    return total;
+  }
+
+  function renderComposerAttachBar() {
+    const bar = getAttachDomNode(
+      'composer-attach-bar',
+      typeof elComposerAttachBar !== 'undefined' ? elComposerAttachBar : null,
+    );
+    if (!bar) return;
+    const list =
+      typeof pendingComposerAttachments !== 'undefined' && Array.isArray(pendingComposerAttachments)
+        ? pendingComposerAttachments
+        : [];
+    const isExtCtx =
+      typeof openExternalCodexSessionId !== 'undefined' && Boolean(openExternalCodexSessionId);
+    const isInternalDossier = Boolean(
+      (typeof openThreadObj !== 'undefined' && openThreadObj?.purpose === 'task_dossier_refresh') ||
+        (typeof dossierReturnInternalThreadId !== 'undefined' &&
+          dossierReturnInternalThreadId &&
+          typeof openThreadId !== 'undefined' &&
+          openThreadId &&
+          dossierReturnInternalThreadId === openThreadId),
+    );
+    const isArchived = Boolean(typeof openThreadObj !== 'undefined' && openThreadObj?.archived);
+    if (!list.length || isExtCtx || isInternalDossier || isArchived) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+
+    const t = typeof L === 'function' ? L() : {};
+    const closeIconHtml = typeof ICONS !== 'undefined' && ICONS.close ? ICONS.close : '×';
+    const removeTip = t.attachRemoveTip || 'Remove attachment';
+    const previewTip = t.attachPreviewTip || 'Preview image';
+    const isWtScope = Boolean(typeof openThreadObj !== 'undefined' && openThreadObj?.worktreePath);
+
+    bar.innerHTML = list
+      .map((att, idx) => {
+        if (!att) return '';
+        if (att.kind === 'image' && att.previewDataUrl) {
+          const ariaPreview = `${previewTip}: ${att.name || 'image'}`;
+          return `<div class="composer-attach-thumb-card" data-att-id="${esc(att.id || idx)}"><button type="button" class="composer-attach-thumb-btn" data-preview-attach-idx="${idx}" title="${esc(att.name || previewTip)}" aria-label="${esc(ariaPreview)}"><img class="composer-attach-thumb-img" src="${esc(att.previewDataUrl)}" alt="${esc(att.name || 'image')}" /></button><button type="button" class="composer-attach-remove-btn is-thumb" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
+        }
+        const isWs = att.kind === 'workspace_file';
+        const displayLabel = isWs ? att.path || att.name : att.name;
+        const rawExt = (
+          att.ext ||
+          (typeof extractFileExtBadge === 'function'
+            ? extractFileExtBadge(att.name, att.path)
+            : '') ||
+          (att.mimeType === 'application/pdf' ? 'PDF' : 'FILE')
+        )
+          .replace(/^\./, '')
+          .toUpperCase()
+          .slice(0, 4);
+        const metaText = isWs
+          ? isWtScope
+            ? t.attachWsScopeWorktree || 'Worktree'
+            : t.attachWsScopeWorkspace || 'Workspace'
+          : typeof formatAttachmentBytes === 'function'
+            ? formatAttachmentBytes(att.byteSize)
+            : '';
+        const metaHtml = metaText
+          ? `<span class="composer-attach-meta${isWs && isWtScope ? ' is-worktree' : ''}">${esc(metaText)}</span>`
+          : '';
+        return `<div class="composer-attach-chip${isWs ? ' is-workspace-file' : ' is-binary-file'}" data-att-id="${esc(att.id || idx)}" title="${esc(att.path || att.name)}"><span class="composer-attach-ext">${esc(rawExt)}</span><span class="composer-attach-name">${esc(displayLabel)}</span>${metaHtml}<button type="button" class="composer-attach-remove-btn" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
+      })
+      .join('');
+    bar.hidden = false;
+  }
+
+  function clearComposerAttachments({ render = true, syncSend = true } = {}) {
+    if (typeof pendingComposerAttachments !== 'undefined' && Array.isArray(pendingComposerAttachments)) {
+      pendingComposerAttachments.length = 0;
+    }
+    if (render) {
+      renderComposerAttachBar();
+    }
+    if (syncSend && typeof syncSendButtonState === 'function') {
+      syncSendButtonState();
+    }
+  }
+
+  function removeComposerAttachmentAt(idx) {
+    if (
+      typeof pendingComposerAttachments === 'undefined' ||
+      !Array.isArray(pendingComposerAttachments) ||
+      !Number.isInteger(idx) ||
+      idx < 0 ||
+      idx >= pendingComposerAttachments.length
+    ) {
+      return false;
+    }
+    pendingComposerAttachments.splice(idx, 1);
+    renderComposerAttachBar();
+    if (typeof syncSendButtonState === 'function') {
+      syncSendButtonState();
+    }
+    return true;
+  }
+
+  function addWorkspaceFileAttachment(fileEntry) {
+    if (!canUseThreadAttachments()) return false;
+    const rawPath = String(fileEntry?.path || '').trim();
+    const rawName = String(fileEntry?.name || rawPath.split(/[\\/]/).pop() || '').trim();
+    if (!rawPath) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const maxCount = typeof MAX_COMPOSER_ATTACHMENTS === 'number' ? MAX_COMPOSER_ATTACHMENTS : 5;
+    if (
+      pendingComposerAttachments.some(
+        (a) => a && a.kind === 'workspace_file' && a.path === rawPath,
+      )
+    ) {
+      if (typeof flashToast === 'function') {
+        flashToast(
+          typeof t.attachDupWorkspaceFileToast === 'function'
+            ? t.attachDupWorkspaceFileToast(rawPath)
+            : `Already attached: ${rawPath}`,
+          'warn',
+          2200,
+        );
+      }
+      return false;
+    }
+    if (pendingComposerAttachments.length >= maxCount) {
+      if (typeof flashToast === 'function') {
+        flashToast(
+          typeof t.attachLimitCountToast === 'function'
+            ? t.attachLimitCountToast(maxCount)
+            : `Up to ${maxCount} attachments`,
+          'warn',
+          3200,
+        );
+      }
+      return false;
+    }
+    const ext = String(
+      fileEntry?.ext ||
+        (typeof extractFileExtBadge === 'function' ? extractFileExtBadge(rawName, rawPath) : '') ||
+        'FILE',
+    )
+      .replace(/^\./, '')
+      .toUpperCase()
+      .slice(0, 4);
+    pendingComposerAttachments.push({
+      id: `att-${++attachSeqCounter}`,
+      kind: 'workspace_file',
+      path: rawPath,
+      name: rawName || rawPath,
+      ext,
+    });
+    renderComposerAttachBar();
+    if (typeof syncSendButtonState === 'function') {
+      syncSendButtonState();
+    }
+    return true;
+  }
+
+  async function addComposerAttachmentFiles(rawFiles) {
+    if (!canUseThreadAttachments()) return 0;
+    const files = Array.isArray(rawFiles) ? rawFiles : [...(rawFiles || [])];
+    if (!files.length) return 0;
+    const reqThreadId = typeof openThreadId !== 'undefined' ? openThreadId : '';
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const t = typeof L === 'function' ? L() : {};
+    const maxCount = typeof MAX_COMPOSER_ATTACHMENTS === 'number' ? MAX_COMPOSER_ATTACHMENTS : 5;
+    const maxSingle =
+      typeof MAX_ATTACHMENT_SINGLE_BYTES === 'number' ? MAX_ATTACHMENT_SINGLE_BYTES : 4 * 1024 * 1024;
+    const maxTotal =
+      typeof MAX_ATTACHMENT_TOTAL_BYTES === 'number' ? MAX_ATTACHMENT_TOTAL_BYTES : 8 * 1024 * 1024;
+    const policy = getThreadAttachmentPolicy(openThreadObj);
+    let addedCount = 0;
+
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      if (!file) continue;
+      if (
+        openThreadId !== reqThreadId ||
+        (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch ||
+        !canUseThreadAttachments(openThreadObj)
+      ) {
+        break;
+      }
+      if (pendingComposerAttachments.length >= maxCount) {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            typeof t.attachLimitCountToast === 'function'
+              ? t.attachLimitCountToast(maxCount)
+              : `Up to ${maxCount} attachments`,
+            'warn',
+            3200,
+          );
+        }
+        break;
+      }
+      const rawType = normalizeAttachmentMimeType(file.type, file.name);
+      const extHint = rawType.startsWith('image/')
+        ? rawType.replace('image/', '').replace('jpeg', 'jpg')
+        : rawType === 'application/pdf'
+          ? 'pdf'
+          : 'bin';
+      const fileName =
+        String(file.name || '').trim() || `pasted-image-${Date.now()}-${i + 1}.${extHint}`;
+      const mimeCheck = validateBinaryMimeAgainstPolicy(rawType, fileName, policy, t);
+      if (!mimeCheck.ok) {
+        if (typeof flashToast === 'function') {
+          flashToast(mimeCheck.error, 'warn', 3800);
+        }
+        continue;
+      }
+      const declaredSize = Number(file.size);
+      if (Number.isFinite(declaredSize) && declaredSize > maxSingle) {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            typeof t.attachLimitSingleSizeToast === 'function'
+              ? t.attachLimitSingleSizeToast(fileName)
+              : `File exceeds 4 MB limit: ${fileName}`,
+            'warn',
+            3600,
+          );
+        }
+        continue;
+      }
+      const curBinaryBytes = getComposerBinaryAttachmentsBytes(pendingComposerAttachments);
+      if (Number.isFinite(declaredSize) && curBinaryBytes + declaredSize > maxTotal) {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            t.attachLimitTotalSizeToast || 'Total attachment size exceeds 8 MB limit',
+            'warn',
+            3600,
+          );
+        }
+        continue;
+      }
+      let dataBase64 = '';
+      try {
+        dataBase64 = await readAttachmentFileAsBase64(file);
+      } catch {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            typeof t.attachReadErrToast === 'function'
+              ? t.attachReadErrToast(fileName)
+              : `Failed to read attachment: ${fileName}`,
+            'err',
+            3600,
+          );
+        }
+        continue;
+      }
+      if (
+        openThreadId !== reqThreadId ||
+        (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch ||
+        !canUseThreadAttachments(openThreadObj)
+      ) {
+        break;
+      }
+      if (pendingComposerAttachments.length >= maxCount) {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            typeof t.attachLimitCountToast === 'function'
+              ? t.attachLimitCountToast(maxCount)
+              : `Up to ${maxCount} attachments`,
+            'warn',
+            3200,
+          );
+        }
+        break;
+      }
+      const decodedBytes = decodeBase64ByteLength(dataBase64);
+      if (decodedBytes <= 0) {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            typeof t.attachReadErrToast === 'function'
+              ? t.attachReadErrToast(fileName)
+              : `Failed to read attachment: ${fileName}`,
+            'err',
+            3200,
+          );
+        }
+        continue;
+      }
+      if (decodedBytes > maxSingle) {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            typeof t.attachLimitSingleSizeToast === 'function'
+              ? t.attachLimitSingleSizeToast(fileName)
+              : `File exceeds 4 MB limit: ${fileName}`,
+            'warn',
+            3600,
+          );
+        }
+        continue;
+      }
+      if (getComposerBinaryAttachmentsBytes(pendingComposerAttachments) + decodedBytes > maxTotal) {
+        if (typeof flashToast === 'function') {
+          flashToast(
+            t.attachLimitTotalSizeToast || 'Total attachment size exceeds 8 MB limit',
+            'warn',
+            3600,
+          );
+        }
+        continue;
+      }
+      const isImageKind = mimeCheck.kind === 'image';
+      pendingComposerAttachments.push({
+        id: `att-${++attachSeqCounter}`,
+        kind: isImageKind ? 'image' : 'file',
+        name: fileName,
+        mimeType: mimeCheck.mimeType,
+        dataBase64,
+        byteSize: decodedBytes,
+        ...(isImageKind
+          ? { previewDataUrl: `data:${mimeCheck.mimeType};base64,${dataBase64}` }
+          : {}),
+      });
+      addedCount += 1;
+    }
+
+    if (
+      addedCount > 0 &&
+      openThreadId === reqThreadId &&
+      (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) === reqEpoch
+    ) {
+      renderComposerAttachBar();
+      if (typeof syncSendButtonState === 'function') {
+        syncSendButtonState();
+      }
+    }
+    return addedCount;
+  }
+
+  function abortAttachWorkspaceFileSearch() {
+    if (attachWsSearchTimer !== null) {
+      clearTimeout(attachWsSearchTimer);
+      attachWsSearchTimer = null;
+    }
+    attachWsSearchReqSeq += 1;
+    if (attachWsSearchAbortController) {
+      try {
+        attachWsSearchAbortController.abort();
+      } catch {
+        // Ignore abort errors
+      }
+      attachWsSearchAbortController = null;
+    }
+  }
+
+  function resetAttachDragState() {
+    attachDragDepth = 0;
+    const pill = getAttachComposerPillEl();
+    if (pill) {
+      pill.classList?.remove?.('is-drag-over');
+    }
+  }
+
+  function closeAttachMenu({ keepFocus = false, restoreTrigger = false, restoreHeader = true } = {}) {
+    abortAttachWorkspaceFileSearch();
+    const wasOpen = Boolean(attachMenuOpen);
+    attachMenuOpen = false;
+    attachWsSearchMode = false;
+    attachWsSearchQuery = '';
+    attachWsSearchResults = [];
+    attachWsSearchTotal = 0;
+    attachWsSearchTruncated = false;
+    attachWsSearchLoading = false;
+    attachWsSearchError = '';
+    attachWsSearchActiveIdx = 0;
+    const menuEl = getAttachDomNode(
+      'pt-attach-menu',
+      typeof elAttachMenu !== 'undefined' ? elAttachMenu : null,
+    );
+    if (menuEl) {
+      menuEl.hidden = true;
+      menuEl.innerHTML = '';
+      if (menuEl.dataset) {
+        delete menuEl.dataset.mode;
+      }
+    }
+    if (wasOpen && restoreHeader && typeof openThreadObj !== 'undefined' && openThreadObj && typeof renderThreadHeader === 'function') {
+      renderThreadHeader(openThreadObj);
+    }
+    if (restoreTrigger) {
+      getAttachDomNode('btn-comp-attach')?.focus?.();
+    } else if (keepFocus) {
+      getAttachDomNode(
+        'chat-input',
+        typeof elChatInput !== 'undefined' ? elChatInput : null,
+      )?.focus?.();
+    }
+  }
+
+  function resetThreadAttachmentsState({ clearAttachments = false } = {}) {
+    closeAttachMenu({ restoreHeader: false });
+    resetAttachDragState();
+    if (clearAttachments) {
+      clearComposerAttachments({ render: true, syncSend: true });
+    }
+  }
+
+  function renderAttachWorkspaceListHtml(t) {
+    const list = Array.isArray(attachWsSearchResults) ? attachWsSearchResults : [];
+    if (attachWsSearchLoading && list.length === 0) {
+      return `<div class="pt-attach-ws-empty">${esc(t.attachWsLoading)}</div>`;
+    }
+    if (attachWsSearchError) {
+      return `<div class="pt-attach-ws-empty">${esc(attachWsSearchError)}</div>`;
+    }
+    if (list.length === 0) {
+      return `<div class="pt-attach-ws-empty">${esc(t.attachWsEmpty)}</div>`;
+    }
+    const attachedPaths = new Set(
+      (Array.isArray(pendingComposerAttachments) ? pendingComposerAttachments : [])
+        .filter((a) => a && a.kind === 'workspace_file' && a.path)
+        .map((a) => a.path),
+    );
+    const itemsHtml = list
+      .map((item, idx) => {
+        const isActive = idx === attachWsSearchActiveIdx;
+        const p = String(item?.path || '');
+        const nm = String(item?.name || p.split(/[\\/]/).pop() || p);
+        const ext = String(
+          item?.ext ||
+            (typeof extractFileExtBadge === 'function' ? extractFileExtBadge(nm, p) : '') ||
+            'FILE',
+        )
+          .replace(/^\./, '')
+          .toUpperCase()
+          .slice(0, 4);
+        const isAdded = attachedPaths.has(p);
+        return `<button type="button" id="pt-attach-ws-opt-${idx}" class="pt-attach-ws-opt${isActive ? ' active' : ''}${isAdded ? ' is-added' : ''}" role="menuitem" aria-selected="${isActive ? 'true' : 'false'}" data-attach-ws-idx="${idx}" title="${esc(p)}"><span class="pt-attach-ws-ext">${esc(ext)}</span><span class="pt-attach-ws-info"><span class="pt-attach-ws-name">${esc(nm)}</span><span class="pt-attach-ws-path">${esc(p)}</span></span>${isAdded ? `<span class="pt-attach-ws-added">${esc(t.attachWsAddedBadge || 'Added')}</span>` : ''}</button>`;
+      })
+      .join('');
+    const truncHtml =
+      attachWsSearchTruncated && attachWsSearchTotal > list.length
+        ? `<div class="pt-attach-ws-trunc">${esc(
+            typeof t.attachWsTruncatedHint === 'function'
+              ? t.attachWsTruncatedHint(list.length, attachWsSearchTotal)
+              : `${list.length} / ${attachWsSearchTotal}`,
+          )}</div>`
+        : '';
+    return `${itemsHtml}${truncHtml}`;
+  }
+
+  function updateAttachWorkspaceActiveSelectionInPlace({ scrollIntoView = true } = {}) {
+    const menuEl = getAttachDomNode(
+      'pt-attach-menu',
+      typeof elAttachMenu !== 'undefined' ? elAttachMenu : null,
+    );
+    if (!menuEl) return;
+    const opts =
+      typeof menuEl.querySelectorAll === 'function'
+        ? [...menuEl.querySelectorAll('.pt-attach-ws-opt')]
+        : [];
+    for (let i = 0; i < opts.length; i += 1) {
+      const opt = opts[i];
+      const active = i === attachWsSearchActiveIdx;
+      opt.classList?.toggle?.('active', active);
+      opt.setAttribute?.('aria-selected', active ? 'true' : 'false');
+      if (active && scrollIntoView && typeof opt.scrollIntoView === 'function') {
+        opt.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  function renderAttachMenu() {
+    const menuEl = getAttachDomNode(
+      'pt-attach-menu',
+      typeof elAttachMenu !== 'undefined' ? elAttachMenu : null,
+    );
+    if (!menuEl) return;
+    if (!attachMenuOpen || !canUseThreadAttachments(openThreadObj)) {
+      menuEl.hidden = true;
+      menuEl.innerHTML = '';
+      if (menuEl.dataset) delete menuEl.dataset.mode;
+      return;
+    }
+
+    const t = typeof L === 'function' ? L() : {};
+    const th = openThreadObj;
+    const isWtThread = Boolean(th?.worktreePath);
+    const rootIsWt = attachWsSearchMode
+      ? attachWsSearchRootLabel === 'worktree'
+      : isWtThread;
+    const scopePillLabel = rootIsWt
+      ? t.attachWsScopeWorktree || 'Worktree'
+      : t.attachWsScopeWorkspace || 'Workspace';
+
+    if (attachWsSearchMode) {
+      const existingSearchInput =
+        menuEl.dataset?.mode === 'workspace' && typeof menuEl.querySelector === 'function'
+          ? menuEl.querySelector('#pt-attach-ws-search')
+          : null;
+      if (existingSearchInput) {
+        const titleEl = menuEl.querySelector?.('.pt-attach-ws-title');
+        if (titleEl) titleEl.textContent = t.attachWsSearchHeader || 'Select file';
+        const backBtn = menuEl.querySelector?.('.pt-attach-ws-back');
+        if (backBtn) {
+          backBtn.title = t.attachWsBackTip || 'Back';
+          backBtn.setAttribute?.('aria-label', t.attachWsBackTip || 'Back');
+        }
+        const badgeEl = menuEl.querySelector?.('#pt-attach-ws-scope-badge');
+        if (badgeEl) {
+          badgeEl.textContent = scopePillLabel;
+          badgeEl.classList?.toggle?.('is-worktree', rootIsWt);
+        }
+        existingSearchInput.placeholder = t.attachWsSearchPh || 'Filter by file name or path…';
+        const listEl = menuEl.querySelector?.('#pt-attach-ws-list');
+        if (listEl) {
+          listEl.innerHTML = renderAttachWorkspaceListHtml(t);
+        }
+        menuEl.hidden = false;
+        return;
+      }
+
+      const backIco =
+        typeof ICONS !== 'undefined' && ICONS.chevronLeft ? ICONS.chevronLeft : '←';
+      const backTip = t.attachWsBackTip || 'Back';
+      menuEl.innerHTML = `
+        <div class="pt-attach-menu-card">
+          <div class="pt-attach-ws-bar">
+            <span class="pt-attach-ws-bar-left">
+              <button type="button" class="pt-attach-ws-back" data-attach-action="ws-back" title="${esc(backTip)}" aria-label="${esc(backTip)}">${backIco}</button>
+              <span class="pt-attach-ws-title">${esc(t.attachWsSearchHeader || 'Select file')}</span>
+            </span>
+            <span id="pt-attach-ws-scope-badge" class="pt-attach-scope-pill${rootIsWt ? ' is-worktree' : ''}">${esc(scopePillLabel)}</span>
+          </div>
+          <div class="pt-attach-ws-search-wrap">
+            <input type="text" id="pt-attach-ws-search" class="pt-attach-ws-search" value="${esc(attachWsSearchQuery)}" placeholder="${esc(t.attachWsSearchPh || 'Filter by file name or path…')}" autocomplete="off" spellcheck="false" />
+          </div>
+          <div id="pt-attach-ws-list" class="pt-attach-ws-list">${renderAttachWorkspaceListHtml(t)}</div>
+        </div>
+      `;
+      if (menuEl.dataset) menuEl.dataset.mode = 'workspace';
+      menuEl.hidden = false;
+      return;
+    }
+
+    const policy = getThreadAttachmentPolicy(th);
+    const typesSummary = formatAcceptedMimeTypesSummary(policy);
+    const uploadDisabled = !policy.allowImages && !policy.allowPdf;
+    const uploadDesc =
+      typeof t.attachMenuUploadDesc === 'function'
+        ? t.attachMenuUploadDesc(typesSummary)
+        : typesSummary;
+    const wsTitle = isWtThread
+      ? t.attachMenuWorktreeTitle || 'Reference Worktree file'
+      : t.attachMenuWorkspaceTitle || 'Reference workspace file';
+    const wsDesc =
+      typeof t.attachMenuWorkspaceDesc === 'function'
+        ? t.attachMenuWorkspaceDesc(isWtThread)
+        : '';
+    const shortcut = getAttachPasteShortcutLabel();
+    const hintText =
+      typeof t.attachMenuPasteDropHint === 'function'
+        ? t.attachMenuPasteDropHint(shortcut)
+        : `Paste (${shortcut}) or drag & drop`;
+    const imageIco = typeof ICONS !== 'undefined' && ICONS.image ? ICONS.image : '+';
+    const folderIco = typeof ICONS !== 'undefined' && ICONS.folder ? ICONS.folder : 'F';
+
+    menuEl.innerHTML = `
+      <div class="pt-attach-menu-card">
+        <div class="pt-attach-menu-hdr">
+          <span class="pt-attach-menu-title">${esc(t.attachMenuTitle || 'Add attachment')}</span>
+        </div>
+        <div class="pt-attach-actions">
+          <button type="button" id="pt-attach-opt-upload" class="pt-attach-opt" role="menuitem" data-attach-action="upload"${uploadDisabled ? ' disabled' : ''}>
+            <span class="pt-attach-opt-ico" aria-hidden="true">${imageIco}</span>
+            <span class="pt-attach-opt-body">
+              <span class="pt-attach-opt-top"><span class="pt-attach-opt-title">${esc(t.attachMenuUploadTitle || 'Upload image / file')}</span></span>
+              <span class="pt-attach-opt-desc">${esc(uploadDesc)}</span>
+            </span>
+          </button>
+          <button type="button" id="pt-attach-opt-workspace" class="pt-attach-opt" role="menuitem" data-attach-action="workspace">
+            <span class="pt-attach-opt-ico" aria-hidden="true">${folderIco}</span>
+            <span class="pt-attach-opt-body">
+              <span class="pt-attach-opt-top">
+                <span class="pt-attach-opt-title">${esc(wsTitle)}</span>
+                <span class="pt-attach-scope-pill${isWtThread ? ' is-worktree' : ''}">${esc(scopePillLabel)}</span>
+              </span>
+              <span class="pt-attach-opt-desc">${esc(wsDesc)}</span>
+            </span>
+          </button>
+        </div>
+        <div class="pt-attach-hint">${esc(hintText)}</div>
+      </div>
+    `;
+    if (menuEl.dataset) menuEl.dataset.mode = 'root';
+    menuEl.hidden = false;
+  }
+
+  function openAttachMenu() {
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    if (typeof modelMenuOpen !== 'undefined' && modelMenuOpen && typeof closeModelMenu === 'function') {
+      closeModelMenu({ restoreHeader: false });
+    }
+    if (typeof slashMenuOpen !== 'undefined' && slashMenuOpen && typeof closeSlashMenu === 'function') {
+      closeSlashMenu({ restoreHeader: false });
+    }
+    if (typeof closeThreadContextPopover === 'function') {
+      closeThreadContextPopover({ restoreTrigger: false });
+    }
+    if (typeof hideSelectionQuotePopover === 'function') {
+      hideSelectionQuotePopover();
+    }
+    attachMenuOpen = true;
+    attachWsSearchMode = false;
+    attachWsSearchQuery = '';
+    attachWsSearchResults = [];
+    attachWsSearchTotal = 0;
+    attachWsSearchTruncated = false;
+    attachWsSearchLoading = false;
+    attachWsSearchError = '';
+    attachWsSearchActiveIdx = 0;
+    if (openThreadObj && typeof renderThreadHeader === 'function') {
+      renderThreadHeader(openThreadObj);
+    }
+    renderAttachMenu();
+    if (
+      !(typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) &&
+      (typeof selectableModels === 'undefined' || !selectableModels.length) &&
+      typeof loadSelectableModels === 'function'
+    ) {
+      Promise.resolve(loadSelectableModels(false)).then(() => {
+        if (attachMenuOpen && !attachWsSearchMode) {
+          renderAttachMenu();
+        }
+      });
+    }
+    return true;
+  }
+
+  function toggleAttachMenu() {
+    if (attachMenuOpen) {
+      closeAttachMenu({ restoreHeader: true });
+      return false;
+    }
+    return openAttachMenu();
+  }
+
+  function triggerAttachFileUpload() {
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    const policy = getThreadAttachmentPolicy(openThreadObj);
+    if (!policy.allowImages && !policy.allowPdf) {
+      if (typeof flashToast === 'function') {
+        flashToast(
+          typeof L().attachMenuUploadDesc === 'function'
+            ? L().attachMenuUploadDesc('')
+            : 'Binary uploads are not supported',
+          'warn',
+          3400,
+        );
+      }
+      return false;
+    }
+    const fileInput = getAttachDomNode(
+      'pt-attach-file-input',
+      typeof elAttachFileInput !== 'undefined' ? elAttachFileInput : null,
+    );
+    closeAttachMenu({ restoreHeader: true });
+    if (!fileInput) return false;
+    fileInput.accept = policy.acceptAttr;
+    try {
+      fileInput.value = '';
+    } catch {
+      // Ignore read-only mock file input value resets
+    }
+    if (typeof fileInput.click === 'function') {
+      fileInput.click();
+    }
+    return true;
+  }
+
+  async function fetchAttachWorkspaceFiles(query = '') {
+    if (!canUseThreadAttachments(openThreadObj)) return null;
+    if (typeof fetchJsonWithTimeout !== 'function') return null;
+    abortAttachWorkspaceFileSearch();
+    const reqSeq = ++attachWsSearchReqSeq;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const reqThreadId = typeof openThreadId !== 'undefined' ? openThreadId : '';
+    const reqQuery = String(query || '');
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    attachWsSearchAbortController = controller;
+    attachWsSearchLoading = true;
+    attachWsSearchError = '';
+    if (attachMenuOpen && attachWsSearchMode) {
+      renderAttachMenu();
+    }
+
+    try {
+      const limit =
+        typeof WORKSPACE_FILES_SEARCH_LIMIT === 'number' ? WORKSPACE_FILES_SEARCH_LIMIT : 60;
+      const payload =
+        typeof buildScopePayload === 'function'
+          ? buildScopePayload(
+              {
+                threadId: reqThreadId,
+                q: reqQuery,
+                limit,
+              },
+              { stripUnmatchedHostConv: true },
+            )
+          : { threadId: reqThreadId, q: reqQuery, limit };
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(payload || {})) {
+        if (v !== undefined && v !== null) {
+          qs.set(k, String(v));
+        }
+      }
+      const url = `/api/workspace_files?${qs.toString()}`;
+      const { data } = await fetchJsonWithTimeout(
+        url,
+        { method: 'GET' },
+        {
+          timeoutMs: typeof API_READ_TIMEOUT_MS === 'number' ? API_READ_TIMEOUT_MS : 10_000,
+          signal: controller ? controller.signal : null,
+        },
+      );
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (
+        reqSeq !== attachWsSearchReqSeq ||
+        reqEpoch !== curEpoch ||
+        (typeof openThreadId !== 'undefined' && openThreadId !== reqThreadId)
+      ) {
+        return null;
+      }
+      if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
+      if (typeof inspectServerInfo === 'function') {
+        inspectServerInfo(data);
+      }
+      attachWsSearchLoading = false;
+      if (!data || !data.ok) {
+        attachWsSearchResults = [];
+        attachWsSearchTotal = 0;
+        attachWsSearchTruncated = false;
+        attachWsSearchError = String(data?.error || L().attachWsError || 'Failed to list files');
+      } else {
+        attachWsSearchRootLabel =
+          data.rootLabel === 'worktree' ? 'worktree' : 'workspace';
+        attachWsSearchTotal = Number(data.total) || 0;
+        attachWsSearchTruncated = Boolean(data.truncated);
+        attachWsSearchResults = Array.isArray(data.files) ? data.files : [];
+        attachWsSearchActiveIdx = 0;
+        attachWsSearchError = '';
+      }
+      if (attachMenuOpen && attachWsSearchMode) {
+        renderAttachMenu();
+      }
+      return data;
+    } catch (err) {
+      const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+      if (
+        err?.code === 'aborted' ||
+        err?.name === 'AbortError' ||
+        reqSeq !== attachWsSearchReqSeq ||
+        reqEpoch !== curEpoch ||
+        (typeof openThreadId !== 'undefined' && openThreadId !== reqThreadId)
+      ) {
+        return null;
+      }
+      attachWsSearchLoading = false;
+      attachWsSearchResults = [];
+      attachWsSearchTotal = 0;
+      attachWsSearchTruncated = false;
+      attachWsSearchError = String(err?.message || L().attachWsError || 'Failed to list files');
+      if (attachMenuOpen && attachWsSearchMode) {
+        renderAttachMenu();
+      }
+      return null;
+    } finally {
+      if (attachWsSearchAbortController === controller) {
+        attachWsSearchAbortController = null;
+      }
+    }
+  }
+
+  function scheduleAttachWorkspaceFileSearch(query = '') {
+    if (attachWsSearchTimer !== null) {
+      clearTimeout(attachWsSearchTimer);
+      attachWsSearchTimer = null;
+    }
+    attachWsSearchTimer = setTimeout(() => {
+      attachWsSearchTimer = null;
+      if (attachMenuOpen && attachWsSearchMode) {
+        fetchAttachWorkspaceFiles(query);
+      }
+    }, 150);
+  }
+
+  function enterAttachWorkspaceSearchMode() {
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    attachMenuOpen = true;
+    attachWsSearchMode = true;
+    attachWsSearchQuery = '';
+    attachWsSearchResults = [];
+    attachWsSearchTotal = 0;
+    attachWsSearchTruncated = false;
+    attachWsSearchRootLabel = openThreadObj?.worktreePath ? 'worktree' : 'workspace';
+    attachWsSearchActiveIdx = 0;
+    attachWsSearchError = '';
+    renderAttachMenu();
+    const searchInput = getAttachDomNode('pt-attach-ws-search');
+    searchInput?.focus?.();
+    fetchAttachWorkspaceFiles('');
+    return true;
+  }
+
+  function exitAttachWorkspaceSearchMode() {
+    abortAttachWorkspaceFileSearch();
+    attachWsSearchMode = false;
+    attachWsSearchQuery = '';
+    attachWsSearchResults = [];
+    attachWsSearchTotal = 0;
+    attachWsSearchTruncated = false;
+    attachWsSearchLoading = false;
+    attachWsSearchError = '';
+    attachWsSearchActiveIdx = 0;
+    renderAttachMenu();
+    getAttachDomNode('pt-attach-opt-workspace')?.focus?.();
+  }
+
+  function moveAttachWorkspaceSelection(delta) {
+    if (!attachMenuOpen || !attachWsSearchMode || !attachWsSearchResults.length) return;
+    const len = attachWsSearchResults.length;
+    attachWsSearchActiveIdx = (attachWsSearchActiveIdx + delta + len) % len;
+    updateAttachWorkspaceActiveSelectionInPlace({ scrollIntoView: true });
+  }
+
+  function syncMediaPreviewModalLocale() {
+    if (typeof activeModalCtx === 'undefined' || !activeModalCtx || activeModalCtx.mode !== 'media_preview') {
+      return;
+    }
+    const t = typeof L === 'function' ? L() : {};
+    const modalTitleEl = getAttachDomNode(
+      'pt-modal-title',
+      typeof elModalTitle !== 'undefined' ? elModalTitle : null,
+    );
+    if (modalTitleEl) {
+      modalTitleEl.textContent =
+        activeModalCtx.name || t.attachPreviewModalTitle || 'Image Preview';
+    }
+    const modalCloseEl = getAttachDomNode(
+      'pt-modal-close',
+      typeof elModalClose !== 'undefined' ? elModalClose : null,
+    );
+    if (modalCloseEl) {
+      modalCloseEl.title = t.closeTip || 'Close';
+    }
+    const modalErrEl = getAttachDomNode('pt-modal-media-err');
+    if (modalErrEl) {
+      modalErrEl.textContent = t.attachPreviewLoadErr || 'Failed to load image preview';
+    }
+    if (typeof syncModalConfirmButton === 'function') {
+      syncModalConfirmButton();
+    }
+  }
+
+  function openAttachmentPreviewModal({
+    src = '',
+    name = '',
+    mimeType = '',
+    byteSize = 0,
+    triggerBtn = null,
+  } = {}) {
+    const cleanSrc = String(src || '').trim();
+    if (
+      !/^(?:data:image\/(?:png|jpeg|jpg|webp|gif|heic|heif);base64,[A-Za-z0-9+/=]+|\/api\/thread_media\?|blob:)/i.test(
+        cleanSrc,
+      )
+    ) {
+      return false;
+    }
+    if (typeof resetExtraModalBoxes === 'function') {
+      resetExtraModalBoxes();
+    }
+    const t = typeof L === 'function' ? L() : {};
+    activeModalCtx = {
+      mode: 'media_preview',
+      src: cleanSrc,
+      name: String(name || '').trim() || t.attachPreviewModalTitle || 'Image Preview',
+      mimeType: String(mimeType || '').trim().toLowerCase(),
+      byteSize: Number(byteSize) || 0,
+      triggerBtn,
+      busy: false,
+    };
+
+    const modalEl = getAttachDomNode('pt-modal');
+    if (modalEl) modalEl.classList?.add?.('is-media-preview');
+    const modalThreadEl = getAttachDomNode(
+      'pt-modal-thread',
+      typeof elModalThread !== 'undefined' ? elModalThread : null,
+    );
+    if (modalThreadEl) modalThreadEl.textContent = '';
+
+    const pills = [];
+    if (activeModalCtx.mimeType) {
+      pills.push(`<span class="wt-pill mono">${esc(activeModalCtx.mimeType)}</span>`);
+    }
+    const sizeText =
+      activeModalCtx.byteSize > 0 && typeof formatAttachmentBytes === 'function'
+        ? formatAttachmentBytes(activeModalCtx.byteSize)
+        : '';
+    if (sizeText) {
+      pills.push(`<span class="tid-pill tabular">${esc(sizeText)}</span>`);
+    }
+    const modalWtEl = getAttachDomNode(
+      'pt-modal-wt-info',
+      typeof elModalWtInfo !== 'undefined' ? elModalWtInfo : null,
+    );
+    if (modalWtEl) modalWtEl.innerHTML = pills.join('');
+
+    const mediaBoxEl = getAttachDomNode('pt-modal-media-box');
+    if (mediaBoxEl) {
+      mediaBoxEl.innerHTML = `<img id="pt-modal-media-img" class="pt-modal-media-img" src="${esc(cleanSrc)}" alt="${esc(activeModalCtx.name)}" /><div id="pt-modal-media-err" class="pt-modal-media-err" hidden>${esc(t.attachPreviewLoadErr || 'Failed to load image preview')}</div>`;
+      mediaBoxEl.hidden = false;
+      const imgEl = mediaBoxEl.querySelector?.('#pt-modal-media-img') || getAttachDomNode('pt-modal-media-img');
+      if (imgEl && typeof imgEl.addEventListener === 'function') {
+        imgEl.addEventListener('error', () => {
+          imgEl.hidden = true;
+          const errNode =
+            mediaBoxEl.querySelector?.('#pt-modal-media-err') ||
+            getAttachDomNode('pt-modal-media-err');
+          if (errNode) errNode.hidden = false;
+        });
+      }
+    }
+
+    const hideNode = (id, ref) => {
+      const n = getAttachDomNode(id, ref);
+      if (n) n.hidden = true;
+    };
+    hideNode('pt-modal-warn', typeof elModalWarn !== 'undefined' ? elModalWarn : null);
+    hideNode('pt-modal-remove-row', typeof elModalRemoveRow !== 'undefined' ? elModalRemoveRow : null);
+    hideNode('pt-modal-branch-row', typeof elModalBranchRow !== 'undefined' ? elModalBranchRow : null);
+    hideNode('pt-modal-force-row', typeof elModalForceRow !== 'undefined' ? elModalForceRow : null);
+    hideNode('pt-modal-err', typeof elModalErr !== 'undefined' ? elModalErr : null);
+
+    const cancelBtn = getAttachDomNode(
+      'pt-modal-cancel',
+      typeof elModalCancel !== 'undefined' ? elModalCancel : null,
+    );
+    if (cancelBtn) cancelBtn.disabled = false;
+    const closeBtn = getAttachDomNode(
+      'pt-modal-close',
+      typeof elModalClose !== 'undefined' ? elModalClose : null,
+    );
+    if (closeBtn) closeBtn.disabled = false;
+
+    syncMediaPreviewModalLocale();
+    const backdropEl = getAttachDomNode(
+      'pt-modal-backdrop',
+      typeof elModalBackdrop !== 'undefined' ? elModalBackdrop : null,
+    );
+    if (backdropEl) backdropEl.hidden = false;
+    (cancelBtn || closeBtn)?.focus?.();
+    return true;
+  }
+
+  function syncThreadAttachmentsLocale() {
+    const t = typeof L === 'function' ? L() : {};
+    const attachBtn = getAttachDomNode('btn-comp-attach');
+    if (attachBtn) {
+      const tip = t.attachBtnTip || 'Attach image, file, or workspace reference';
+      attachBtn.title = tip;
+      attachBtn.setAttribute?.('aria-label', tip);
+    }
+    if (
+      typeof pendingComposerAttachments !== 'undefined' &&
+      Array.isArray(pendingComposerAttachments) &&
+      pendingComposerAttachments.length > 0
+    ) {
+      renderComposerAttachBar();
+    }
+    if (typeof attachMenuOpen !== 'undefined' && attachMenuOpen) {
+      renderAttachMenu();
+    }
+  }
+
+  function extractFilesFromClipboard(clipboardData) {
+    if (!clipboardData) return [];
+    const out = [];
+    const items = clipboardData.items ? [...clipboardData.items] : [];
+    if (items.length > 0) {
+      for (const item of items) {
+        if (!item || item.kind !== 'file') continue;
+        const f = typeof item.getAsFile === 'function' ? item.getAsFile() : item.file || null;
+        if (f) out.push(f);
+      }
+    }
+    if (!out.length && clipboardData.files) {
+      for (const f of [...clipboardData.files]) {
+        if (f) out.push(f);
+      }
+    }
+    return out;
+  }
+
+  async function handleComposerPaste(e) {
+    if (typeof supportsThreadAttachments !== 'function' || !supportsThreadAttachments()) {
+      return false;
+    }
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    const cd = e?.clipboardData;
+    const files = extractFilesFromClipboard(cd);
+    if (!files.length) return false;
+    const hasImage = files.some((f) =>
+      normalizeAttachmentMimeType(f?.type, f?.name).startsWith('image/'),
+    );
+    const plainText =
+      typeof cd?.getData === 'function' ? String(cd.getData('text/plain') || '') : '';
+    if (hasImage && !plainText) {
+      e?.preventDefault?.();
+    }
+    await addComposerAttachmentFiles(files);
+    return true;
+  }
+
+  function hasFilesInDataTransfer(dt) {
+    if (!dt) return false;
+    if (dt.files && dt.files.length > 0) return true;
+    const types = dt.types ? [...dt.types] : [];
+    if (types.includes('Files')) return true;
+    const items = dt.items ? [...dt.items] : [];
+    return items.some((it) => it && it.kind === 'file');
+  }
+
+  function extractFilesFromDataTransfer(dt) {
+    if (!dt) return [];
+    if (dt.files && dt.files.length > 0) {
+      return [...dt.files].filter(Boolean);
+    }
+    const items = dt.items ? [...dt.items] : [];
+    const out = [];
+    for (const it of items) {
+      if (!it || it.kind !== 'file') continue;
+      const f = typeof it.getAsFile === 'function' ? it.getAsFile() : it.file || null;
+      if (f) out.push(f);
+    }
+    return out;
+  }
+
+  function handleComposerDragEnter(e) {
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    if (!hasFilesInDataTransfer(e?.dataTransfer)) return false;
+    e?.preventDefault?.();
+    attachDragDepth += 1;
+    getAttachComposerPillEl()?.classList?.add?.('is-drag-over');
+    return true;
+  }
+
+  function handleComposerDragOver(e) {
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    if (!hasFilesInDataTransfer(e?.dataTransfer)) return false;
+    e?.preventDefault?.();
+    if (e?.dataTransfer && 'dropEffect' in e.dataTransfer) {
+      try {
+        e.dataTransfer.dropEffect = 'copy';
+      } catch {
+        // Ignore immutable dropEffect in mock events
+      }
+    }
+    getAttachComposerPillEl()?.classList?.add?.('is-drag-over');
+    return true;
+  }
+
+  function handleComposerDragLeave(e) {
+    attachDragDepth = Math.max(0, attachDragDepth - 1);
+    const pill = getAttachComposerPillEl();
+    if (!pill) {
+      attachDragDepth = 0;
+      return;
+    }
+    const relTarget = e?.relatedTarget;
+    if (
+      attachDragDepth === 0 ||
+      (relTarget && typeof pill.contains === 'function' && !pill.contains(relTarget))
+    ) {
+      attachDragDepth = 0;
+      pill.classList?.remove?.('is-drag-over');
+    }
+  }
+
+  async function handleComposerDrop(e) {
+    resetAttachDragState();
+    if (!canUseThreadAttachments(openThreadObj)) return false;
+    const files = extractFilesFromDataTransfer(e?.dataTransfer);
+    if (!files.length) return false;
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    await addComposerAttachmentFiles(files);
+    getAttachDomNode(
+      'chat-input',
+      typeof elChatInput !== 'undefined' ? elChatInput : null,
+    )?.focus?.();
+    return true;
+  }
+
+  function bindThreadAttachmentsEvents() {
+    if (attachEventsBound) return;
+    attachEventsBound = true;
+    syncThreadAttachmentsLocale();
+
+    const fileInput = getAttachDomNode(
+      'pt-attach-file-input',
+      typeof elAttachFileInput !== 'undefined' ? elAttachFileInput : null,
+    );
+    if (fileInput && typeof fileInput.addEventListener === 'function') {
+      fileInput.addEventListener('change', async () => {
+        const files = fileInput.files ? [...fileInput.files] : [];
+        try {
+          fileInput.value = '';
+        } catch {
+          // Ignore mock input resets
+        }
+        if (files.length > 0) {
+          await addComposerAttachmentFiles(files);
+          getAttachDomNode(
+            'chat-input',
+            typeof elChatInput !== 'undefined' ? elChatInput : null,
+          )?.focus?.();
+        }
+      });
+    }
+
+    const attachBar = getAttachDomNode(
+      'composer-attach-bar',
+      typeof elComposerAttachBar !== 'undefined' ? elComposerAttachBar : null,
+    );
+    if (attachBar && typeof attachBar.addEventListener === 'function') {
+      attachBar.addEventListener('click', (e) => {
+        const rmBtn = e.target?.closest?.('[data-remove-attach-idx]');
+        if (rmBtn) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const idx = Number(rmBtn.dataset?.removeAttachIdx);
+          if (removeComposerAttachmentAt(idx)) {
+            getAttachDomNode(
+              'chat-input',
+              typeof elChatInput !== 'undefined' ? elChatInput : null,
+            )?.focus?.();
+          }
+          return;
+        }
+        const previewBtn = e.target?.closest?.('[data-preview-attach-idx]');
+        if (previewBtn) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const idx = Number(previewBtn.dataset?.previewAttachIdx);
+          const att =
+            Number.isInteger(idx) && idx >= 0 && idx < pendingComposerAttachments.length
+              ? pendingComposerAttachments[idx]
+              : null;
+          if (att && att.kind === 'image' && att.previewDataUrl) {
+            openAttachmentPreviewModal({
+              src: att.previewDataUrl,
+              name: att.name,
+              mimeType: att.mimeType,
+              byteSize: att.byteSize,
+              triggerBtn: previewBtn,
+            });
+          }
+        }
+      });
+    }
+
+    const attachMenu = getAttachDomNode(
+      'pt-attach-menu',
+      typeof elAttachMenu !== 'undefined' ? elAttachMenu : null,
+    );
+    if (attachMenu && typeof attachMenu.addEventListener === 'function') {
+      attachMenu.addEventListener('mousedown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        if (e.target?.id === 'pt-attach-ws-search') return;
+        if (e.target?.closest?.('.pt-attach-opt, .pt-attach-ws-opt, .pt-attach-ws-back')) {
+          e.preventDefault?.();
+        }
+      });
+      attachMenu.addEventListener('click', (e) => {
+        const wsOpt = e.target?.closest?.('[data-attach-ws-idx]');
+        if (wsOpt) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          const idx = Number(wsOpt.dataset?.attachWsIdx);
+          const entry =
+            Number.isInteger(idx) && idx >= 0 && idx < attachWsSearchResults.length
+              ? attachWsSearchResults[idx]
+              : null;
+          if (entry) {
+            addWorkspaceFileAttachment(entry);
+            closeAttachMenu({ keepFocus: true });
+          }
+          return;
+        }
+        const actEl = e.target?.closest?.('[data-attach-action]');
+        if (!actEl || actEl.disabled) return;
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        const act = actEl.dataset?.attachAction || '';
+        if (act === 'upload') {
+          triggerAttachFileUpload();
+        } else if (act === 'workspace') {
+          enterAttachWorkspaceSearchMode();
+        } else if (act === 'ws-back') {
+          exitAttachWorkspaceSearchMode();
+        }
+      });
+      attachMenu.addEventListener('input', (e) => {
+        if (e.target?.id !== 'pt-attach-ws-search') return;
+        attachWsSearchQuery = String(e.target.value || '');
+        attachWsSearchActiveIdx = 0;
+        scheduleAttachWorkspaceFileSearch(attachWsSearchQuery);
+      });
+      attachMenu.addEventListener('keydown', (e) => {
+        if (!attachMenuOpen) return;
+        if (
+          (typeof isImeComposing !== 'undefined' && isImeComposing) ||
+          e.isComposing ||
+          e.keyCode === 229
+        ) {
+          return;
+        }
+        if (attachWsSearchMode) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            moveAttachWorkspaceSelection(1);
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            moveAttachWorkspaceSelection(-1);
+          } else if (e.key === 'Enter' && !e.shiftKey) {
+            const entry = attachWsSearchResults[attachWsSearchActiveIdx] || null;
+            if (entry) {
+              e.preventDefault?.();
+              e.stopPropagation?.();
+              addWorkspaceFileAttachment(entry);
+              closeAttachMenu({ keepFocus: true });
+            }
+          } else if (e.key === 'Escape') {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            closeAttachMenu({ keepFocus: true });
+          }
+          return;
+        }
+        const opts =
+          typeof attachMenu.querySelectorAll === 'function'
+            ? [...attachMenu.querySelectorAll('.pt-attach-opt:not(:disabled)')]
+            : [];
+        if (e.key === 'Escape') {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          closeAttachMenu({ restoreTrigger: true });
+          return;
+        }
+        if (!opts.length) return;
+        const activeIdx = opts.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault?.();
+          opts[(activeIdx + 1) % opts.length]?.focus?.();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault?.();
+          opts[(activeIdx - 1 + opts.length) % opts.length]?.focus?.();
+        } else if (e.key === 'Enter' && activeIdx >= 0) {
+          e.preventDefault?.();
+          opts[activeIdx]?.click?.();
+        }
+      });
+    }
+
+    const chatInput = getAttachDomNode(
+      'chat-input',
+      typeof elChatInput !== 'undefined' ? elChatInput : null,
+    );
+    if (chatInput && typeof chatInput.addEventListener === 'function') {
+      chatInput.addEventListener('paste', (e) => {
+        handleComposerPaste(e);
+      });
+    }
+
+    const pill = getAttachComposerPillEl();
+    if (pill && typeof pill.addEventListener === 'function') {
+      pill.addEventListener('dragenter', (e) => {
+        handleComposerDragEnter(e);
+      });
+      pill.addEventListener('dragover', (e) => {
+        handleComposerDragOver(e);
+      });
+      pill.addEventListener('dragleave', (e) => {
+        handleComposerDragLeave(e);
+      });
+      pill.addEventListener('drop', (e) => {
+        handleComposerDrop(e);
+      });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('blur', () => {
+        resetAttachDragState();
+      });
+    }
   }
 
   // ---------- View B Context Window Ring & Detail Popover (#54) ----------
@@ -28161,6 +30470,9 @@
     }
     if (typeof closeSlashMenu === 'function' && typeof slashMenuOpen !== 'undefined' && slashMenuOpen) {
       closeSlashMenu({ restoreHeader: false });
+    }
+    if (typeof closeAttachMenu === 'function' && typeof attachMenuOpen !== 'undefined' && attachMenuOpen) {
+      closeAttachMenu({ restoreHeader: false });
     }
     if (typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
@@ -29562,6 +31874,9 @@
   if (typeof bindSelectionQuoteEvents === 'function') {
     bindSelectionQuoteEvents();
   }
+  if (typeof bindThreadAttachmentsEvents === 'function') {
+    bindThreadAttachmentsEvents();
+  }
 
   document.getElementById('btn-back').addEventListener('click', closeThreadDrawer);
 
@@ -29745,12 +32060,24 @@
   const elComposerMeta = document.getElementById('composer-meta');
   if (elComposerMeta) {
     elComposerMeta.addEventListener('mousedown', (e) => {
+      const attachBtn = e.target?.closest?.('#btn-comp-attach');
+      if (attachBtn && !attachBtn.disabled && (e.button === undefined || e.button === 0)) {
+        e.preventDefault();
+      }
       const slashBtn = e.target?.closest?.('#btn-comp-slash');
       if (slashBtn && !slashBtn.disabled && (e.button === undefined || e.button === 0)) {
         e.preventDefault();
       }
     });
     elComposerMeta.addEventListener('click', (e) => {
+      const attachBtn = e.target.closest('#btn-comp-attach');
+      if (attachBtn && !attachBtn.disabled) {
+        e.stopPropagation();
+        if (typeof toggleAttachMenu === 'function') {
+          toggleAttachMenu();
+        }
+        return;
+      }
       const slashBtn = e.target.closest('#btn-comp-slash');
       if (slashBtn && !slashBtn.disabled) {
         e.stopPropagation();
@@ -30037,6 +32364,18 @@
   );
 
   document.addEventListener('click', (e) => {
+    if (
+      typeof attachMenuOpen !== 'undefined' &&
+      attachMenuOpen &&
+      typeof closeAttachMenu === 'function'
+    ) {
+      if (
+        !e.target?.closest?.('#pt-attach-menu') &&
+        !e.target?.closest?.('#btn-comp-attach')
+      ) {
+        closeAttachMenu();
+      }
+    }
     if (slashMenuOpen) {
       if (
         !e.target.closest('#pt-slash-menu') &&
@@ -30203,6 +32542,16 @@
         }
         return;
       }
+      if (
+        typeof attachMenuOpen !== 'undefined' &&
+        attachMenuOpen &&
+        typeof closeAttachMenu === 'function'
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAttachMenu({ restoreTrigger: true });
+        return;
+      }
       if (slashMenuOpen) {
         e.preventDefault();
         e.stopPropagation();
@@ -30259,6 +32608,10 @@
 
   elModalConfirm.addEventListener('click', async () => {
     if (!activeModalCtx || activeModalCtx.busy) return;
+    if (activeModalCtx.mode === 'media_preview') {
+      closePtModal(true);
+      return;
+    }
     const ctx = activeModalCtx;
     const th = ctx.thread;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
@@ -30814,6 +33167,17 @@
       return;
     }
     if (isImeComposing || e.isComposing || e.keyCode === 229) {
+      return;
+    }
+    if (
+      typeof attachMenuOpen !== 'undefined' &&
+      attachMenuOpen &&
+      e.key === 'Escape' &&
+      typeof closeAttachMenu === 'function'
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeAttachMenu({ keepFocus: true });
       return;
     }
     if (slashMenuOpen) {
