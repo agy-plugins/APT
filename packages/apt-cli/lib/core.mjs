@@ -608,7 +608,7 @@ export function inspectInstallGuard({
     const isLegacyInplace =
       single.dirName.toLowerCase() === 'project-threads' &&
       single.manifestName === 'apt' &&
-      (single.isCurrent || !rootInsidePlugins || isSameComparablePath(currentTarget, paths.canonicalPluginDir, { platform }));
+      (single.isCurrent || !rootInsidePlugins);
     const isLegacyOldName =
       single.dirName.toLowerCase() === 'project-threads' &&
       single.manifestName !== 'apt';
@@ -1515,23 +1515,33 @@ function executeInstall(opts, ctx) {
   });
 
   // 1. Check blocking conflicts (never delete or overwrite anything)
-  let resolvedTargetForContainment = paths.targetDir;
-  try {
-    const pathApiContainment = getPathApi(ctx.platform);
-    const targetParent = pathApiContainment.dirname(paths.targetDir);
-    if (fsOps.existsSync(targetParent)) {
-      resolvedTargetForContainment = pathApiContainment.join(
-        fsOps.realpathSync(targetParent),
-        pathApiContainment.basename(paths.targetDir),
-      );
+  const pathApiContainment = getPathApi(ctx.platform);
+  const tryRealpath = (p) => {
+    try {
+      return fsOps.existsSync(p) ? fsOps.realpathSync(p) : p;
+    } catch {
+      return p;
     }
-  } catch {
-    // Keep lexical containment fallback when parent cannot be realpathed
+  };
+  let resolvedTargetForContainment = paths.targetDir;
+  const targetParent = pathApiContainment.dirname(paths.targetDir);
+  if (fsOps.existsSync(targetParent)) {
+    resolvedTargetForContainment = pathApiContainment.join(
+      tryRealpath(targetParent),
+      pathApiContainment.basename(paths.targetDir),
+    );
   }
+  const pluginsDirReal = tryRealpath(paths.pluginsDir);
   const targetInsidePluginsDir =
     isPathEqualOrUnder(paths.pluginsDir, paths.targetDir, ctx.platform) ||
-    isPathEqualOrUnder(paths.pluginsDir, resolvedTargetForContainment, ctx.platform);
-  if (targetInsidePluginsDir && isSameComparablePath(paths.targetDir, paths.pluginsDir, { platform: ctx.platform })) {
+    isPathEqualOrUnder(paths.pluginsDir, resolvedTargetForContainment, ctx.platform) ||
+    isPathEqualOrUnder(pluginsDirReal, paths.targetDir, ctx.platform) ||
+    isPathEqualOrUnder(pluginsDirReal, resolvedTargetForContainment, ctx.platform);
+  if (
+    targetInsidePluginsDir &&
+    (isSameComparablePath(paths.targetDir, paths.pluginsDir, { platform: ctx.platform }) ||
+      isSameComparablePath(resolvedTargetForContainment, pluginsDirReal, { platform: ctx.platform }))
+  ) {
     const errMsg =
       lang === 'zh'
         ? `目标路径不能直接设为插件容器根目录：${paths.pluginsDir}`
@@ -1638,7 +1648,9 @@ function executeInstall(opts, ctx) {
 
   // Never allow creating a second APT/legacy instance inside pluginsDir when one already exists
   const otherInstalls = guard.installs.filter(
-    (item) => !isSameComparablePath(item.dirPath, paths.targetDir, { platform: ctx.platform }),
+    (item) =>
+      !isSameComparablePath(item.dirPath, paths.targetDir, { platform: ctx.platform }) &&
+      !isSameComparablePath(item.realPath, resolvedTargetForContainment, { platform: ctx.platform }),
   );
   if (targetInsidePluginsDir && otherInstalls.length > 0) {
     const existingEntry =
@@ -2298,7 +2310,16 @@ export function runCli(argv = process.argv.slice(2), deps = {}) {
     }
   }
 
-  const guard = inspectInstallGuard({ paths, platform, fsOps });
+  let guard = inspectInstallGuard({ paths, pluginRoot: paths.targetDir, platform, fsOps });
+  // When using default targetDir and plugins/apt does not yet exist, evaluate guard relative to the sole discovered install (e.g. legacy project-threads)
+  if (!paths.customTargetDir && !fsOps.existsSync(paths.targetDir) && guard.installs.length === 1) {
+    guard = inspectInstallGuard({
+      paths,
+      pluginRoot: guard.installs[0].dirPath,
+      platform,
+      fsOps,
+    });
+  }
   const git = deps.gitInfo || detectGit({ env, platform, fsOps, execRunner });
   const runtime =
     deps.runtimeInfo ||

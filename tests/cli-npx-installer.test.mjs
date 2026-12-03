@@ -228,7 +228,7 @@ test('2. Dual-install state machine (clean, legacy_dir_inplace, dual_install, no
   const legacyDir = join(legacyInplaceBox.pluginsDir, 'project-threads');
   writePluginManifest(legacyDir, { name: 'apt', version: '2.4.1' });
   const inplacePaths = resolveAptPaths({ env: legacyInplaceBox.env, homeDir: legacyInplaceBox.homeDir });
-  const inplaceGuard = inspectInstallGuard({ paths: inplacePaths });
+  const inplaceGuard = inspectInstallGuard({ paths: inplacePaths, pluginRoot: legacyDir });
   assert.equal(inplaceGuard.status, 'legacy_dir_inplace');
   assert.equal(inplaceGuard.hasConflict, false);
   assert.equal(inplaceGuard.installs.length, 1);
@@ -841,6 +841,23 @@ test('8. P1-2: custom --dir inside pluginsDir cannot bypass single-instance guar
   });
   assert.equal(outsideDry.exitCode, 0);
   assert.equal(outsideDry.payload.ok, true);
+
+  // 8e. pluginsDir itself is a symlink/Junction pointing to an external directory (e.g. shared-plugins) containing apt
+  const junctionBox = makeCliSandbox(t, 'apt-cli-p12-junction-');
+  const sharedPlugins = join(junctionBox.root, 'shared-plugins');
+  writePluginManifest(join(sharedPlugins, 'apt'), { name: 'apt', version: '2.4.1' });
+  mkdirSync(join(junctionBox.geminiDir, 'config'), { recursive: true });
+  symlinkSync(sharedPlugins, junctionBox.pluginsDir, process.platform === 'win32' ? 'junction' : 'dir');
+  const copyInsideShared = join(sharedPlugins, 'apt-copy');
+  for (const args of [
+    ['install', '--dry-run', '--dir', copyInsideShared, '--json'],
+    ['install', '--dir', copyInsideShared, '--json'],
+  ]) {
+    const res = runCli(args, { env: junctionBox.env, homeDir: junctionBox.homeDir, gitInfo: gitOk });
+    assert.equal(res.exitCode, 1);
+    assert.equal(res.payload.errorCode, 'ALREADY_INSTALLED');
+    assert.equal(existsSync(copyInsideShared), false);
+  }
 });
 
 test('9. P1-3: cross-contract parity between CLI inspectInstallGuard and lib/install-guard.mjs inspectPluginInstallGuard', (t) => {
@@ -883,9 +900,42 @@ test('9. P1-3: cross-contract parity between CLI inspectInstallGuard and lib/ins
   // 9c. legacy_dir_inplace (project-threads dir with manifest name === "apt")
   const legacyBox = makeCliSandbox(t, 'apt-cli-parity-legacy-');
   const legacyDir = join(legacyBox.pluginsDir, 'project-threads');
+  const nonExistentDefaultApt = join(legacyBox.pluginsDir, 'apt');
   writePluginManifest(legacyDir, { name: 'apt', version: '2.4.1' });
   assertParity('legacy_dir_inplace-via-pluginRoot', legacyBox, legacyDir);
   assertParity('legacy_dir_inplace-outside-pluginRoot', legacyBox, REPO_ROOT);
+  // Strict parity even when non-existent default plugins/apt is passed as pluginRoot:
+  assertParity('legacy_dir_inplace-nonexistent-default-apt-root', legacyBox, nonExistentDefaultApt);
+
+  // Meanwhile CLI commands (install / doctor / status) resolve against the discovered sole legacy install accurately:
+  const gitOk = { available: true, inPath: true, binary: 'git', version: '2.47.0', detectedFallbackPath: '', hintDirs: [] };
+  const legacyDryInstall = runCli(['install', '--dry-run', '--json'], {
+    env: legacyBox.env,
+    homeDir: legacyBox.homeDir,
+    gitInfo: gitOk,
+  });
+  assert.equal(legacyDryInstall.exitCode, 1);
+  assert.equal(legacyDryInstall.payload.errorCode, 'LEGACY_INSTALL_EXISTS');
+  assert.equal(legacyDryInstall.payload.guard.status, 'legacy_dir_inplace');
+
+  const legacyDoctor = runCli(['doctor', '--json'], {
+    env: legacyBox.env,
+    homeDir: legacyBox.homeDir,
+    gitInfo: gitOk,
+  });
+  assert.equal(legacyDoctor.exitCode, 0);
+  assert.equal(legacyDoctor.payload.guard.status, 'legacy_dir_inplace');
+  assert.equal(legacyDoctor.payload.checks.find((c) => c.id === 'plugin_dir')?.status, 'warn');
+
+  const legacyStatus = runCli(['status', '--json'], {
+    env: legacyBox.env,
+    homeDir: legacyBox.homeDir,
+    gitInfo: gitOk,
+  });
+  assert.equal(legacyStatus.exitCode, 0);
+  assert.equal(legacyStatus.payload.installed, true);
+  assert.equal(legacyStatus.payload.installLocation, legacyDir);
+  assert.equal(legacyStatus.payload.guard.status, 'legacy_dir_inplace');
 
   // 9d. dual_install with two separate physical directories (critical & warning)
   const dualBox = makeCliSandbox(t, 'apt-cli-parity-dual-');
