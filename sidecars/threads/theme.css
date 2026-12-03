@@ -2896,7 +2896,9 @@ button.gc-pill:hover {
 }
 :root[data-theme="light"] .o2-th.active-main {
   background: color-mix(in srgb, var(--pt-accent) 4.5%, #ffffff);
-  border-color: color-mix(in srgb, var(--pt-accent) 48%, var(--pt-line));
+}
+:root[data-theme="light"] .o2-th.active-main:hover {
+  border-color: color-mix(in srgb, var(--pt-accent) 65%, var(--pt-line));
 }
 :root[data-theme="light"] .o2-th.done {
   background: color-mix(in srgb, #ffffff 68%, var(--pt-surface-1));

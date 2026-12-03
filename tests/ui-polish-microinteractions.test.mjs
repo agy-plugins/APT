@@ -248,6 +248,11 @@ function createMiniDom() {
     get firstElementChild() {
       return this.children[0] || null;
     }
+    get nextElementSibling() {
+      if (!this.parentNode || !Array.isArray(this.parentNode.children)) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 ? this.parentNode.children[idx + 1] || null : null;
+    }
     get childElementCount() {
       return this.children.length;
     }
@@ -362,6 +367,25 @@ function createMiniDom() {
     replaceChildren(...nodes) {
       this.children = [];
       for (const n of nodes) this.appendChild(n);
+    }
+    replaceChild(newNode, oldNode) {
+      if (!oldNode) return oldNode;
+      const idx = this.children.indexOf(oldNode);
+      if (idx === -1) return this.appendChild(newNode);
+      oldNode.parentNode = null;
+      if (newNode.nodeType === 11) {
+        const items = [...newNode.children];
+        for (const it of items) it.parentNode = this;
+        this.children.splice(idx, 1, ...items);
+      } else {
+        if (newNode.parentNode && Array.isArray(newNode.parentNode.children)) {
+          const oldIdx = newNode.parentNode.children.indexOf(newNode);
+          if (oldIdx >= 0) newNode.parentNode.children.splice(oldIdx, 1);
+        }
+        newNode.parentNode = this;
+        this.children.splice(idx, 1, newNode);
+      }
+      return oldNode;
     }
     remove() {
       if (this.parentNode && Array.isArray(this.parentNode.children)) {
@@ -640,6 +664,10 @@ test('1. Static CSS, JS & hygiene invariants: compositor-only ptRevealIn, zero t
   assert.match(THEME_CSS, /\.pt-card,\s*\.goal-card,\s*\.running-card,\s*\.tasks-card\s*\{[^}]*box-shadow:\s*var\(--pt-shadow-sm\);/);
   assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.decision-card\s*\{[^}]*background:\s*#ffffff;/);
   assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.o2-th:not\(\.active-main\):not\(\.done\)[^}]*background:\s*#ffffff;/);
+  assert.match(
+    THEME_CSS,
+    /:root\[data-theme="light"\]\s+\.o2-th\.active-main:hover\s*\{\s*border-color:\s*color-mix\(in srgb,\s*var\(--pt-accent\)\s+65%,\s*var\(--pt-line\)\);\s*\}/,
+  );
   assert.match(THEME_CSS, /\.pt-ctask-cnt\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(THEME_CSS, /\.mem-size-pill\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(THEME_CSS, /\.update-meta-val\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
@@ -1039,7 +1067,9 @@ test('4. View B renderThreadItems & bindSubDetailsToggleEvents: explicit open re
       pendingSend: 'Sending',
       emptyChat: 'Empty',
       workedFor: (d) => `Worked for ${d}`,
+      thinkingLive: 'Thinking',
     }),
+    localizeActiveTraceHeader: (s) => String(s || ''),
     fmtWorkedDuration: (sec) => `${sec}s`,
     esc: (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
     renderMarkdown: (s) => `<p>${String(s || '')}</p>`,
@@ -1122,4 +1152,82 @@ test('4. View B renderThreadItems & bindSubDetailsToggleEvents: explicit open re
   briefCtxDet.open = true;
   briefCtxDet.dispatchEvent({ type: 'toggle', target: briefCtxDet });
   assert.equal(briefCtxPre.classList.contains('pt-reveal-in'), false);
+
+  // 5. Polling / signature-change DOM node replacement preserves open state WITHOUT replaying pt-reveal-in
+  manualTrace.querySelector('.trace-body').classList.remove('pt-reveal-in');
+  ctx.lastRenderedItems = [
+    { id: 'brief-1', kind: 'task_brief', taskText: 'A'.repeat(280), contextText: 'ctx details updated' },
+    { id: 'u1', kind: 'user', text: `${Array.from({ length: 25 }, (_, i) => `line-${i}`).join('\n')}` },
+    { id: 'tr-manual', kind: 'trace', durationSec: 5, entries: [{ kind: 'tool', label: 'Read' }, { kind: 'tool', label: 'Edit' }] },
+    { id: 'tr-already-open', kind: 'trace', durationSec: 1, entries: [{ kind: 'tool', label: 'Edit' }] },
+    { id: 'm1', kind: 'assistant', text: 'Answer' },
+  ];
+  ctx.renderThreadItems(ctx.lastRenderedItems, false, {});
+  const replacedManualTrace = chatStream.querySelector('details.trace-box[data-trace-id="tr-manual"]');
+  const replacedBriefCtxDet = chatStream.querySelector('details.brief-ctx');
+  assert.notEqual(replacedManualTrace, manualTrace, 'sig change must replace trace <details> node');
+  assert.notEqual(replacedBriefCtxDet, briefCtxDet, 'sig change must replace brief-ctx <details> node');
+  assert.equal(replacedManualTrace.hasAttribute('open'), true);
+  assert.equal(replacedBriefCtxDet.hasAttribute('open'), true);
+  assert.equal(replacedManualTrace.querySelector('.trace-body').classList.contains('pt-reveal-in'), false);
+  assert.equal(replacedBriefCtxDet.querySelector('pre').classList.contains('pt-reveal-in'), false);
+
+  // Simulated async Chromium toggle event after replacing open <details> nodes must also stay silent
+  replacedManualTrace.open = true;
+  replacedManualTrace.dispatchEvent({ type: 'toggle', target: replacedManualTrace });
+  replacedBriefCtxDet.open = true;
+  replacedBriefCtxDet.dispatchEvent({ type: 'toggle', target: replacedBriefCtxDet });
+  assert.equal(replacedManualTrace.querySelector('.trace-body').classList.contains('pt-reveal-in'), false);
+  assert.equal(replacedBriefCtxDet.querySelector('pre').classList.contains('pt-reveal-in'), false);
+
+  // 6. Default-open live tail trace (<details data-live-tail="1">) stays silent across initial render & rebuilds;
+  //    reveals ONLY after manual collapse followed by manual re-expand
+  ctx.openThreadObj = { runState: 'RUN_STATE_RUNNING', archived: false };
+  ctx.lastRenderedItems = [
+    ...ctx.lastRenderedItems,
+    { id: 'tr-live-1', kind: 'trace', durationSec: 2, activeHeader: 'Reading', entries: [{ kind: 'tool', label: 'Read', running: true }] },
+  ];
+  ctx.renderThreadItems(ctx.lastRenderedItems, false, {});
+  const liveTrace1 = chatStream.querySelector('details.trace-box[data-trace-id="tr-live-1"]');
+  assert.ok(liveTrace1);
+  assert.equal(liveTrace1.dataset.liveTail, '1');
+  assert.equal(liveTrace1.hasAttribute('open'), true);
+  assert.equal(liveTrace1.querySelector('.trace-body').classList.contains('pt-reveal-in'), false);
+
+  // Async toggle right after default-open live tail render must not replay
+  liveTrace1.open = true;
+  liveTrace1.dispatchEvent({ type: 'toggle', target: liveTrace1 });
+  assert.equal(liveTrace1.querySelector('.trace-body').classList.contains('pt-reveal-in'), false);
+
+  // Live polling sig change replaces node cleanly while open -> still no reveal
+  ctx.lastRenderedItems = [
+    ...ctx.lastRenderedItems.slice(0, -1),
+    { id: 'tr-live-1', kind: 'trace', durationSec: 4, activeHeader: 'Editing', entries: [{ kind: 'tool', label: 'Edit', running: true }] },
+  ];
+  ctx.renderThreadItems(ctx.lastRenderedItems, false, {});
+  const liveTrace2 = chatStream.querySelector('details.trace-box[data-trace-id="tr-live-1"]');
+  assert.notEqual(liveTrace2, liveTrace1);
+  assert.equal(liveTrace2.hasAttribute('open'), true);
+  assert.equal(liveTrace2.querySelector('.trace-body').classList.contains('pt-reveal-in'), false);
+
+  // User manually collapses live tail, polling rebuild keeps it closed without reveal
+  liveTrace2.open = false;
+  liveTrace2.dispatchEvent({ type: 'toggle', target: liveTrace2 });
+  assert.equal(ctx.closedLiveTraceIds.has('tr-live-1'), true);
+  assert.equal(liveTrace2.querySelector('.trace-body').classList.contains('pt-reveal-in'), false);
+
+  ctx.lastRenderedItems = [
+    ...ctx.lastRenderedItems.slice(0, -1),
+    { id: 'tr-live-1', kind: 'trace', durationSec: 6, activeHeader: 'Testing', entries: [{ kind: 'tool', label: 'Test', running: true }] },
+  ];
+  ctx.renderThreadItems(ctx.lastRenderedItems, false, {});
+  const liveTrace3 = chatStream.querySelector('details.trace-box[data-trace-id="tr-live-1"]');
+  assert.equal(liveTrace3.hasAttribute('open'), false);
+  assert.equal(liveTrace3.querySelector('.trace-body').classList.contains('pt-reveal-in'), false);
+
+  // User manually re-expands live tail -> NOW triggers .pt-reveal-in
+  liveTrace3.open = true;
+  liveTrace3.dispatchEvent({ type: 'toggle', target: liveTrace3 });
+  assert.equal(ctx.closedLiveTraceIds.has('tr-live-1'), false);
+  assert.equal(liveTrace3.querySelector('.trace-body').classList.contains('pt-reveal-in'), true);
 });
