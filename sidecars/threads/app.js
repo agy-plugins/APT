@@ -22571,6 +22571,30 @@
     }
   }
 
+  function syncGoalCardMood(mood) {
+    const goalCardEl =
+      typeof elGoalCard !== 'undefined' && elGoalCard
+        ? elGoalCard
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('goal-card')
+          : null;
+    if (!goalCardEl) return;
+    const nextMood = String(mood || '').trim();
+    if (goalCardEl.dataset) {
+      if (nextMood) {
+        if (goalCardEl.dataset.mood !== nextMood) goalCardEl.dataset.mood = nextMood;
+      } else if (goalCardEl.dataset.mood !== undefined) {
+        delete goalCardEl.dataset.mood;
+      }
+    } else if (nextMood && typeof goalCardEl.setAttribute === 'function') {
+      if (goalCardEl.getAttribute?.('data-mood') !== nextMood) {
+        goalCardEl.setAttribute('data-mood', nextMood);
+      }
+    } else if (!nextMood && typeof goalCardEl.removeAttribute === 'function') {
+      goalCardEl.removeAttribute('data-mood');
+    }
+  }
+
   function resetGoalCompanionState() {
     clearGoalCompanionPokeTimers();
     clearGoalCompanionTransitionTimers();
@@ -22579,6 +22603,9 @@
     }
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
       clearGoalCompanionTransientDom(document.getElementById('goal-companion'));
+    }
+    if (typeof syncGoalCardMood === 'function') {
+      syncGoalCardMood('');
     }
     if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
     if (typeof goalCompanionLastState !== 'undefined') goalCompanionLastState = null;
@@ -23931,7 +23958,10 @@
   function renderGoalCompanion(snap = typeof lastSnap !== 'undefined' ? lastSnap : null, opts = {}) {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
     const el = document.getElementById('goal-companion');
-    if (!el) return false;
+    if (!el) {
+      if (typeof syncGoalCardMood === 'function') syncGoalCardMood('');
+      return false;
+    }
     if (typeof bindGoalCompanionEvents === 'function') {
       bindGoalCompanionEvents(el);
     }
@@ -23983,6 +24013,7 @@
     const nextKey = JSON.stringify([structureKey, pokeActive, pokeText]);
     const hasKeyCache = typeof lastGoalCompanionKey !== 'undefined';
     if (hasKeyCache && lastGoalCompanionKey === nextKey && el.innerHTML) {
+      if (typeof syncGoalCardMood === 'function') syncGoalCardMood(state.mood);
       return false;
     }
 
@@ -24059,6 +24090,7 @@
     const subEl = el.querySelector?.('.gc-sub');
     const avatarBtn = el.querySelector?.('.gc-avatar-btn');
     if (el._gcStructureKey === structureKey && subEl && avatarBtn && el.innerHTML) {
+      if (typeof syncGoalCardMood === 'function') syncGoalCardMood(state.mood);
       const nextSub = pokeActive && pokeText ? pokeText : state.subtext;
       subEl.textContent = nextSub;
       subEl.classList?.toggle?.('is-poked', pokeActive);
@@ -24084,6 +24116,9 @@
       el.setAttribute('data-skin', skin);
       el.setAttribute('data-poked', pokeActive ? '1' : '0');
       el.setAttribute('data-has-progress', hasProgressStr);
+    }
+    if (typeof syncGoalCardMood === 'function') {
+      syncGoalCardMood(state.mood);
     }
     const reducedMotion = isGoalCompanionMotionReduced();
     const effJustFilledStart = reducedMotion ? -1 : justFilledStartIdx;

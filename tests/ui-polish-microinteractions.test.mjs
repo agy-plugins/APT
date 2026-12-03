@@ -1231,3 +1231,23 @@ test('4. View B renderThreadItems & bindSubDetailsToggleEvents: explicit open re
   assert.equal(ctx.closedLiveTraceIds.has('tr-live-1'), false);
   assert.equal(liveTrace3.querySelector('.trace-body').classList.contains('pt-reveal-in'), true);
 });
+
+test('5. Goal card mood atmosphere, de-boxed .gc-focus-btn, skin/branch pill coloring, and segmented progress gradient invariants', () => {
+  const cssNoComments = THEME_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal((cssNoComments.match(/\binfinite\b/g) || []).length, 19);
+  assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(cssNoComments), false);
+  assert.match(THEME_CSS, /\.o2-time\s*\{\s*color:\s*var\(--pt-dim\);\s*\}/);
+  assert.equal(SELF_SRC.includes('\u00b7'), false);
+  assert.equal(SELF_SRC.includes('\r'), false);
+
+  assert.match(THEME_CSS, /\.goal-card\s*\{[\s\S]*?linear-gradient\(\s*135deg/);
+  assert.match(THEME_CSS, /\.goal-card::before\s*\{[\s\S]*?linear-gradient\(\s*90deg,\s*var\(--gc-card-accent\),\s*var\(--gc-card-accent-2\)\)/);
+  assert.match(THEME_CSS, /#goal-kicker-text::before\s*\{[\s\S]*?background:\s*var\(--gc-card-accent\);/);
+  assert.match(THEME_CSS, /\.gc-focus-btn\s*\{[\s\S]*?border:\s*1px solid transparent;[\s\S]*?background:\s*transparent;[\s\S]*?box-shadow:\s*none;/);
+  assert.match(THEME_CSS, /\.gc-seg\.is-filled\s*\{\s*background:\s*linear-gradient\(\s*90deg,\s*var\(--gc-accent\),\s*var\(--gc-accent-2\)\);/);
+  assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.gc-seg:not\(\.is-filled\):not\(\.is-active\)\s*\{/);
+  assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.gc-seg\.is-filled\s*\{\s*background:\s*linear-gradient\(\s*90deg,\s*var\(--gc-accent\),\s*var\(--gc-accent-2\)\);/);
+  assert.match(THEME_CSS, /\.gc-skin-btn::before\s*\{/);
+  assert.match(THEME_CSS, /\.gc-pill\.is-branch\s*\{[\s\S]*?color-mix\(/);
+  assert.match(APP_JS, /typeof elGoalCard !== ['"]undefined['"] && elGoalCard/);
+});

@@ -24,6 +24,127 @@ function sliceBetween(src, startMarker, endMarker) {
   return src.slice(s, e);
 }
 
+function extractCssRuleBlock(css, selectorPrefix) {
+  const idx = css.indexOf(selectorPrefix);
+  assert.ok(idx >= 0, `Missing CSS block starting with ${selectorPrefix}`);
+  const openIdx = css.indexOf('{', idx);
+  assert.ok(openIdx >= idx, `Missing { for ${selectorPrefix}`);
+  let depth = 0;
+  for (let i = openIdx; i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(idx, i + 1);
+    }
+  }
+  throw new Error(`Unclosed CSS block for ${selectorPrefix}`);
+}
+
+function extractBalancedFn(source, fnName) {
+  const sig = `function ${fnName}(`;
+  const asyncSig = `async function ${fnName}(`;
+  let idx = source.indexOf(sig);
+  if (idx < 0) idx = source.indexOf(asyncSig);
+  assert.ok(idx >= 0, `Missing function ${fnName}`);
+  const parenOpen = source.indexOf('(', idx);
+  let pDepth = 0;
+  let parenClose = parenOpen;
+  for (let i = parenOpen; i < source.length; i += 1) {
+    if (source[i] === '(') pDepth += 1;
+    else if (source[i] === ')') {
+      pDepth -= 1;
+      if (pDepth === 0) {
+        parenClose = i;
+        break;
+      }
+    }
+  }
+  const braceStart = source.indexOf('{', parenClose);
+  assert.ok(braceStart > parenClose, `Missing opening brace for ${fnName}`);
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTpl = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let escaped = false;
+  const tmplExprDepths = [];
+  for (let i = braceStart; i < source.length; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1] || '';
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inSingle) {
+      if (ch === '\\') escaped = true;
+      else if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') escaped = true;
+      else if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (inTpl) {
+      if (ch === '\\') escaped = true;
+      else if (ch === '$' && next === '{') {
+        tmplExprDepths.push(depth);
+        depth += 1;
+        inTpl = false;
+        i += 1;
+      } else if (ch === '`') {
+        inTpl = false;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === '`') {
+      inTpl = true;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (tmplExprDepths.length && depth === tmplExprDepths[tmplExprDepths.length - 1]) {
+        tmplExprDepths.pop();
+        inTpl = true;
+      } else if (depth === 0) {
+        return source.slice(idx, i + 1);
+      }
+    }
+  }
+  throw new Error(`Unbalanced braces for ${fnName}`);
+}
+
 function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
   const elementsById = new Map();
   let parseFragment;
@@ -779,6 +900,8 @@ async function bootGoalCompanionSandbox({
       `    setSettingsDirty: (v) => { settingsDirtyByUser = Boolean(v); },\n` +
       `    computeGoalCompanionState,\n` +
       `    computeGoalCompanionProgress,\n` +
+      `    syncGoalCardMood,\n` +
+      `    resetGoalCompanionState,\n` +
       `    renderGoalCompanion,\n` +
       `    renderGoalCompanionSvg,\n` +
       `    triggerGoalCompanionPoke,\n` +
@@ -3101,4 +3224,218 @@ test('P1-3 & P2-1 review fixes: soft ~2x scaled timeouts, no duplicate animation
   } finally {
     env.cleanup();
   }
+});
+
+test('Outer .goal-card mood linkage (7 moods + reset cleanup + VM slice guards) & multi-layer CSS styling invariants', async () => {
+  const css = readLf(CSS_PATH);
+  const app = readLf(APP_JS_PATH);
+
+  // 1. CSS invariants for outer .goal-card gradient atmosphere, top accent band, header dot, inner de-boxing, gradient segments, skin & branch pills
+  const goalCardBlock = extractCssRuleBlock(css, '.goal-card {');
+  assert.match(goalCardBlock, /linear-gradient\(\s*135deg/);
+  assert.match(goalCardBlock, /--gc-card-accent/);
+  assert.match(goalCardBlock, /--gc-card-accent-2/);
+  assert.equal(/overflow\s*:\s*hidden/i.test(goalCardBlock), false, '.goal-card must NOT set overflow:hidden so popovers/tooltips are never clipped');
+
+  const goalCardBeforeBlock = extractCssRuleBlock(css, '.goal-card::before {');
+  assert.match(goalCardBeforeBlock, /linear-gradient\(\s*90deg,\s*var\(--gc-card-accent\),\s*var\(--gc-card-accent-2\)\)/);
+  assert.match(goalCardBeforeBlock, /border-radius:/);
+  assert.match(goalCardBeforeBlock, /mask-image:/);
+
+  for (const mood of ['working', 'turbo', 'waiting', 'ready', 'alert', 'idle', 'unbound']) {
+    const darkMoodBlock = extractCssRuleBlock(css, `.goal-card[data-mood="${mood}"] {`);
+    assert.match(darkMoodBlock, /--gc-card-accent:/);
+    assert.match(darkMoodBlock, /--gc-card-accent-2:/);
+    const lightMoodBlock = extractCssRuleBlock(css, `:root[data-theme="light"] .goal-card[data-mood="${mood}"] {`);
+    assert.match(lightMoodBlock, /--gc-card-accent:/);
+    assert.match(lightMoodBlock, /--gc-card-accent-2:/);
+  }
+  const darkIdleBlock = extractCssRuleBlock(css, '.goal-card[data-mood="idle"] {');
+  const lightIdleBlock = extractCssRuleBlock(css, ':root[data-theme="light"] .goal-card[data-mood="idle"] {');
+  assert.equal(/--gc-card-accent:\s*#(94a3b8|64748b|ffffff|cccccc|d1d5db)/i.test(darkIdleBlock), false, 'dark idle mood must not fall back to dull gray/white');
+  assert.equal(/--gc-card-accent:\s*#(94a3b8|64748b|ffffff|cccccc|d1d5db)/i.test(lightIdleBlock), false, 'light idle mood must not fall back to dull gray/white');
+
+  const kickerDotBlock = extractCssRuleBlock(css, '#goal-kicker-text::before {');
+  assert.match(kickerDotBlock, /width:\s*6px;/);
+  assert.match(kickerDotBlock, /height:\s*6px;/);
+  assert.match(kickerDotBlock, /background:\s*var\(--gc-card-accent\);/);
+  assert.equal(/\binfinite\b/.test(kickerDotBlock), false, '#goal-kicker-text::before must stay static (no infinite)');
+
+  assert.match(css, /\.wd-patrol-chip:not\(\.is-off\):not\(\.is-stalled\):not\(\.is-busy\)\s*\{/);
+  assert.match(css, /\.goal-card\s+\.coord-switch-btn:not\(\.highlight\)\s*\{/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.goal-card\s+\.coord-switch-btn:not\(\.highlight\)\s*\{/);
+
+  const focusBtnBlock = extractCssRuleBlock(css, '.gc-focus-btn {');
+  assert.match(focusBtnBlock, /border:\s*1px solid transparent;/);
+  assert.match(focusBtnBlock, /background:\s*transparent;/);
+  assert.match(focusBtnBlock, /box-shadow:\s*none;/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.gc-focus-btn:not\(:hover\):not\(:focus-visible\)\s*\{[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;/);
+
+  const avatarBtnBlock = extractCssRuleBlock(css, '.gc-avatar-btn {');
+  assert.match(avatarBtnBlock, /radial-gradient\(/);
+  assert.match(avatarBtnBlock, /inset 0 1px 0/);
+  assert.match(css, /\.gc-avatar-btn:hover:not\(:disabled\)\s*\{/);
+
+  const skinBtnBlock = extractCssRuleBlock(css, '.gc-skin-btn {');
+  assert.match(skinBtnBlock, /color-mix\(/);
+  assert.match(css, /\.gc-skin-btn::before\s*\{/);
+  assert.match(css, /\.gc-skin-btn:hover:not\(:disabled\)\s*\{/);
+  assert.match(css, /\.gc-pill\.is-branch\s*\{[^}]*color-mix\(/);
+  assert.match(css, /:root\[data-theme="light"\]\s+\.gc-pill\.is-branch,\s*\n\s*:root\[data-theme="light"\]\s+\.gc-pill\.is-branch:not\(:hover\)\s*\{/);
+
+  const darkFilledSeg = extractCssRuleBlock(css, '.gc-seg.is-filled {');
+  const lightFilledSeg = extractCssRuleBlock(css, ':root[data-theme="light"] .gc-seg.is-filled {');
+  const lightUnfilledSeg = extractCssRuleBlock(css, ':root[data-theme="light"] .gc-seg:not(.is-filled):not(.is-active) {');
+  assert.match(darkFilledSeg, /linear-gradient\(\s*90deg,\s*var\(--gc-accent\),\s*var\(--gc-accent-2\)\)/);
+  assert.match(lightFilledSeg, /linear-gradient\(\s*90deg,\s*var\(--gc-accent\),\s*var\(--gc-accent-2\)\)/);
+  assert.match(lightUnfilledSeg, /color-mix\(/);
+
+  // Hygiene guardrails
+  const strippedCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal((strippedCss.match(/\binfinite\b/g) || []).length, 19);
+  assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(strippedCss), false);
+  assert.match(css, /\.o2-time\s*\{\s*color:\s*var\(--pt-dim\);\s*\}/);
+
+  // 2. Runtime outer elGoalCard.dataset.mood synchronization across all 7 moods & reset cleanup
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-card-mood',
+    projectName: 'Demo',
+    currentBranch: 'dev',
+    coordinator: null,
+    threads: [],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const goalCard = doc.getElementById('goal-card');
+    const gcEl = doc.getElementById('goal-companion');
+
+    const assertSyncedMood = (expected) => {
+      assert.equal(gcEl.getAttribute('data-mood'), expected);
+      assert.equal(goalCard.dataset.mood, expected);
+      assert.equal(goalCard.getAttribute('data-mood'), expected);
+    };
+
+    assertSyncedMood('unbound');
+
+    // alert
+    curSnap = {
+      ok: true,
+      scopeKey: '/repo-card-mood',
+      projectName: 'Demo',
+      currentBranch: 'dev',
+      degraded: true,
+      coordinator: { conversationId: 'conv-mood', title: '[Coordinator] Demo' },
+      threads: [],
+      decisions: [],
+      tasks: [],
+    };
+    hooks.renderBoard(curSnap);
+    assertSyncedMood('alert');
+
+    // waiting
+    curSnap = {
+      ...curSnap,
+      degraded: false,
+      decisions: [{ id: 'dec-m1', title: 'Approve?' }],
+    };
+    hooks.renderBoard(curSnap);
+    assertSyncedMood('waiting');
+
+    // turbo
+    curSnap = {
+      ...curSnap,
+      decisions: [],
+      threads: [
+        { threadId: 't-m1', localId: 'thr-1', title: 'A', bucket: 'working', archived: false },
+        { threadId: 't-m2', localId: 'thr-2', title: 'B', bucket: 'working', archived: false },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assertSyncedMood('turbo');
+
+    // working
+    curSnap = {
+      ...curSnap,
+      threads: [
+        { threadId: 't-m1', localId: 'thr-1', title: 'A', bucket: 'working', archived: false },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assertSyncedMood('working');
+
+    // ready
+    curSnap = {
+      ...curSnap,
+      threads: [
+        { threadId: 't-m1', localId: 'thr-1', title: 'A', bucket: 'idle', runState: 'RUN_STATE_IDLE', archived: false },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assertSyncedMood('ready');
+
+    // idle
+    curSnap = {
+      ...curSnap,
+      threads: [],
+    };
+    hooks.renderBoard(curSnap);
+    assertSyncedMood('idle');
+
+    // Cache hit repairs manually cleared outer data-mood without rewriting companion DOM
+    const writesBefore = gcEl._innerHTMLWrites;
+    delete goalCard.dataset.mood;
+    assert.equal(goalCard.getAttribute('data-mood'), null);
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl._innerHTMLWrites, writesBefore);
+    assertSyncedMood('idle');
+
+    // resetGoalCompanionState clears outer data-mood cleanly
+    hooks.resetGoalCompanionState();
+    assert.equal(goalCard.dataset.mood, undefined);
+    assert.equal(goalCard.getAttribute('data-mood'), null);
+
+    // Re-render to ready, then verify resetScopeOnWorkspaceChange also clears outer data-mood
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-m1', localId: 'thr-1', title: 'A', bucket: 'idle', archived: false }],
+    };
+    hooks.renderBoard(curSnap);
+    assertSyncedMood('ready');
+    assert.equal(hooks.resetScopeOnWorkspaceChange('/repo-card-mood-2'), true);
+    assert.equal(goalCard.dataset.mood, undefined);
+    assert.equal(goalCard.getAttribute('data-mood'), null);
+  } finally {
+    env.cleanup();
+  }
+
+  // 3. VM-sliced guard compatibility: syncGoalCardMood & resetGoalCompanionState work safely when elGoalCard global is absent
+  const { doc: sliceDoc } = createMiniDom({ initialHtml: readLf(HTML_PATH) });
+  const syncFnSrc = extractBalancedFn(app, 'syncGoalCardMood');
+  const resetFnSrc = extractBalancedFn(app, 'resetGoalCompanionState');
+  const clearDomSrc = extractBalancedFn(app, 'clearGoalCompanionTransientDom');
+  const clearPokeSrc = extractBalancedFn(app, 'clearGoalCompanionPokeTimers');
+  const clearTransSrc = extractBalancedFn(app, 'clearGoalCompanionTransitionTimers');
+  const clearEnterSrc = extractBalancedFn(app, 'clearGoalCompanionEnterAnimBinding');
+  const clearPokeAnimSrc = extractBalancedFn(app, 'clearGoalCompanionPokeAnimBinding');
+  const clearPokeBurstSrc = extractBalancedFn(app, 'clearGoalCompanionPokeBurstBinding');
+  const detachAnimSrc = extractBalancedFn(app, 'detachGoalCompanionAnimListener');
+  const sliceCtx = vm.createContext({
+    document: sliceDoc,
+    clearTimeout,
+  });
+  vm.runInContext(
+    `${detachAnimSrc}\n${clearPokeAnimSrc}\n${clearPokeBurstSrc}\n${clearEnterSrc}\n${clearPokeSrc}\n${clearTransSrc}\n${clearDomSrc}\n${syncFnSrc}\n${resetFnSrc}\nthis.syncGoalCardMood = syncGoalCardMood;\nthis.resetGoalCompanionState = resetGoalCompanionState;`,
+    sliceCtx,
+  );
+  const slicedGoalCard = sliceDoc.getElementById('goal-card');
+  sliceCtx.syncGoalCardMood('turbo');
+  assert.equal(slicedGoalCard.dataset.mood, 'turbo');
+  sliceCtx.resetGoalCompanionState();
+  assert.equal(slicedGoalCard.dataset.mood, undefined);
+  assert.equal(slicedGoalCard.getAttribute('data-mood'), null);
 });
