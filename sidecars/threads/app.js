@@ -1501,9 +1501,15 @@
         orb: 'Dot Matrix Orb',
         pixel: 'Pixel Buddy',
         geo: 'Minimal Prism',
+        fluid: 'Fluid Spirit',
+        pulse: 'Minimal Pulse',
+        bot: 'Micro Bot',
       },
       gcSkinSwitchTip: (curName, nextName) =>
-        `Skin: ${curName} (click to switch to ${nextName})`,
+        `Skin: ${curName} (click to choose, Shift+click -> ${nextName})`,
+      gcSkinPopoverTitle: 'Companion Skin',
+      gcSkinPopoverHint: 'Shift+Click cycles',
+      gcSkinPopoverCloseTip: 'Close skin picker',
       gcPokeTip: 'Poke companion',
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName} (${moodLabel}), click to poke`,
@@ -1574,40 +1580,61 @@
       gcPillMergeableTip: 'Locate first merge-ready worktree thread',
       gcPokeLines: {
         unbound: [
-          'Bind a coordinator above so I can track everything for you!',
-          'Still looking around without a coordinator bound yet.',
-          'One click on Bind Coordinator unlocks the full command deck.',
+          'Bind a coordinator above so we can team up right away!',
+          'Waiting in standby until you link a coordinator.',
+          'One click on Bind Coordinator brings the whole deck online!',
         ],
         alert: [
-          'Heads up, something looks stuck or degraded. Check it out!',
-          'Warning lights are blinking, time for a quick patrol.',
-          'Spot a bottleneck here, steady hands will clear it right up.',
+          'Keeping a close watch on the alert signal, ready to assist!',
+          'Stay steady, a quick check will clear the bottleneck.',
+          'Monitoring closely; I will let you know once sync settles.',
         ],
         waiting: [
-          'Coordinator is pausing just for your call!',
-          'A quick decision below gets everyone moving again.',
-          'Your turn at the helm, tap the badge to jump straight there.',
+          'Everything is prepared for your call, take a look below!',
+          'Just waiting on your quick nod to keep the wheels turning.',
+          'Tap the badge anytime to jump right to the pending decision!',
         ],
         turbo: [
-          'All engines roaring in parallel, full speed ahead!',
-          'Multi-lane cruising mode engaged, productivity at peak!',
-          'Watch those threads fly side by side!',
+          'Full throttle across every lane, good news is on the way!',
+          'Cheer received, engines pushed to 100%!',
+          'Multi-thread momentum is humming along smoothly!',
         ],
         working: [
-          'Shh, locked in on the active thread right now.',
-          'Steady progress, watching every step tick forward.',
-          'Deep focus mode: keeping the main lane moving smoothly.',
+          'Advancing steadily step by step, leave this lane to me!',
+          'Deep focus mode engaged, thanks for the friendly boost!',
+          'Quietly pushing the active thread toward completion.',
         ],
         ready: [
-          'Workspace looks sharp and ready for your review!',
-          'Finished work is lined up cleanly, ready to merge.',
-          'Everything is settled and waiting for your sign-off.',
+          'Work is wrapped up cleanly, ready for your sign-off!',
+          'All settled and polished, tap mergeable anytime to inspect.',
+          'Standing tall and ready whenever you want to review!',
         ],
         idle: [
-          'Sipping tea in calm mode, ready for your next spark!',
-          'All quiet on the deck, fully charged for the next run.',
-          'Resting nicely, dispatch a new thread whenever you are ready.',
+          'Take a breather and grab a sip of water, I am right here!',
+          'Calm and fully charged, call on me for your next idea.',
+          'Resting quietly alongside you until the next task begins.',
         ],
+      },
+      gcPokeComboLines: [
+        'Whoa, three pokes in a row and energy is topped up!',
+        'Feeling the love! Companion motivation +100%!',
+        'Triple-tap cheer unlocked, spirits soaring at max charge!',
+      ],
+      appearanceHdr: 'Companion & Motion',
+      appearanceResetBtn: 'Reset Defaults',
+      appearanceSkinLabel: 'Companion Skin',
+      appearanceSkinDesc:
+        'Live SVG previews follow your current coordinator mood and update Home immediately.',
+      appearanceMotionLabel: 'Motion Intensity',
+      appearanceMotionOptions: {
+        normal: 'Standard',
+        soft: 'Soft',
+        off: 'Off',
+      },
+      appearanceMotionHints: {
+        normal: 'Standard fluid rhythm with subtle micro-feedback on mood transitions and pokes.',
+        soft: 'Gentle 2x slower breathing cycles with softened transitions.',
+        off: 'Silences all animations and transitions while preserving live state and warm copy.',
       },
     },
 
@@ -2983,9 +3010,15 @@
         orb: '点阵星环',
         pixel: '像素表情',
         geo: '极简几何',
+        fluid: '灵动生命体',
+        pulse: '极简脉搏',
+        bot: '微表情机器人',
       },
       gcSkinSwitchTip: (curName, nextName) =>
-        `当前皮肤：${curName}（点击切换为${nextName}）`,
+        `当前皮肤：${curName}（点击挑选，Shift+点击切至${nextName}）`,
+      gcSkinPopoverTitle: '情绪伴侣皮肤',
+      gcSkinPopoverHint: 'Shift+点击可快速轮换',
+      gcSkinPopoverCloseTip: '关闭皮肤选择器',
       gcPokeTip: '轻戳互动',
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName}（${moodLabel}），点击轻戳互动`,
@@ -3050,40 +3083,60 @@
       gcPillMergeableTip: '定位到首个待合入 Worktree 线程',
       gcPokeLines: {
         unbound: [
-          '先帮我绑定一位总控吧，全套编排马上就位！',
-          '还没认领总控，我先在这里四处张望一下',
-          '点击上方绑定总控即可解锁完整进度雷达',
+          '点右上角绑定总控，就能和我并肩作战啦！',
+          '等你上线连接中，绑定后立刻激活全套编排！',
+          '先认领一位总控吧，进度雷达马上为你点亮！',
         ],
         alert: [
-          '警报灯亮起，快去看看是不是有线程卡住了',
-          '检测到卡滞或降级信号，点击巡检看一眼现场吧',
-          '前方有点小拥堵，稳住出手很快就能疏通！',
+          '我正紧盯着异常状态，会第一时间为你护航。',
+          '别慌，先巡检疏通一下，状态恢复我马上告诉你。',
+          '警报灯已重点标记，稳步处理很快就能恢复顺畅！',
         ],
         waiting: [
-          '总控那边就等你点一下头啦！',
-          '有重要拍板在等你，点下方微胶囊就能直达',
-          '大家都在等你的决定，确认一下马上继续全速跑',
+          '方案都备好啦，就等你点一下拍板～',
+          '轻轻戳我啦，顺手看看待决策卡片吧！',
+          '大家都在等你的确认，点下方胶囊即可直达现场。',
         ],
         turbo: [
-          '多线引擎全开，风驰电掣并行推进中！',
-          '火力全开多线程冲刺，注意给浏览器散散热哦',
-          '几路人马齐头并进，今天效率直接拉满！',
+          '全速冲刺中，马上有好消息！',
+          '收到加油，多线引擎已经拉满啦！',
+          '几路人马齐头并进，今天效率直接起飞！',
         ],
         working: [
-          '嘘，正在专心致志推进当前线程，别眨眼',
-          '聚焦主线稳步前行，进度条正在悄悄上涨',
-          '全神贯注干活中，马上就能交出好结果',
+          '正在稳步推进中，放心交给我。',
+          '专注编码推进中，谢谢投喂鼓励！',
+          '一格一格踏实前行，好结果正在路上。',
         ],
         ready: [
-          '工作区干干净净，就等你验收合入啦！',
-          '成果已打包妥当，点击可合入微胶囊直达现场',
-          '一切准备就绪，只差你一声令下就能收官',
+          '活干完啦，快验收夸夸我！',
+          '一切就绪，随时准备迎接你的检阅与合入！',
+          '工作区整理得妥妥当当，点微胶囊就能查看成果。',
         ],
         idle: [
-          '泡杯热茶歇一会，随时待命响应你的下一个灵感',
-          '面板风平浪静，电量已经悄悄充到满格啦',
-          '安静休憩中，派发一条新指令我就立刻起飞！',
+          '喝杯水歇会儿吧，我随时待命～',
+          '安安静静陪着你，有新想法随时叫我。',
+          '电量已充至满格，派发新任务立刻出发！',
         ],
+      },
+      gcPokeComboLines: [
+        '哇，连戳三下充满电啦！',
+        '被你偏爱到了，干劲 +100%！',
+        '收到三连鼓励，伴侣能量瞬间满格！',
+      ],
+      appearanceHdr: '情绪伴侣与动效',
+      appearanceResetBtn: '恢复默认',
+      appearanceSkinLabel: '情绪伴侣皮肤',
+      appearanceSkinDesc: '实时预览当前总控心情状态，点击即刻持久化并同步至首页。',
+      appearanceMotionLabel: '动效强度',
+      appearanceMotionOptions: {
+        normal: '标准',
+        soft: '柔和',
+        off: '关闭',
+      },
+      appearanceMotionHints: {
+        normal: '标准流畅节奏，保留状态迁入与轻戳互动微反馈。',
+        soft: '舒缓模式：拉长呼吸与波形周期约 2 倍，减弱弹性幅度。',
+        off: '静默全部过渡与动画（含伴侣循环与一次性特效），仅保留暖心文字互动。',
       },
     },
 
@@ -4459,9 +4512,15 @@
         orb: '點陣星環',
         pixel: '像素表情',
         geo: '極簡幾何',
+        fluid: '靈動生命體',
+        pulse: '極簡脈搏',
+        bot: '微表情機器人',
       },
       gcSkinSwitchTip: (curName, nextName) =>
-        `目前皮膚：${curName}（點擊切換為${nextName}）`,
+        `目前皮膚：${curName}（點擊挑選，Shift+點擊切至${nextName}）`,
+      gcSkinPopoverTitle: '情緒伴侶皮膚',
+      gcSkinPopoverHint: 'Shift+點擊可快速輪換',
+      gcSkinPopoverCloseTip: '關閉皮膚選擇器',
       gcPokeTip: '輕戳互動',
       gcPokeAria: (skinName, moodLabel) =>
         `${skinName}（${moodLabel}），點擊輕戳互動`,
@@ -4526,40 +4585,60 @@
       gcPillMergeableTip: '定位到首個待合入 Worktree 執行緒',
       gcPokeLines: {
         unbound: [
-          '先幫我綁定一位總控吧，全套編排馬上就位！',
-          '還沒認領總控，我先在這裡四處張望一下',
-          '點擊上方綁定總控即可解鎖完整進度雷達',
+          '點右上角綁定總控，就能和我並肩作戰啦！',
+          '等你上線連線中，綁定後立刻啟動全套編排！',
+          '先認領一位總控吧，進度雷達馬上為你點亮！',
         ],
         alert: [
-          '警報燈亮起，快去看看是不是有執行緒卡住了',
-          '偵測到卡滯或降級訊號，點擊巡檢看一眼現場吧',
-          '前方有點小擁堵，穩住出手很快就能疏通！',
+          '我正緊盯著異常狀態，會第一時間為你護航。',
+          '別慌，先巡檢疏通一下，狀態恢復我馬上告訴你。',
+          '警報燈已重點標記，穩步處理很快就能恢復順暢！',
         ],
         waiting: [
-          '總控那邊就等你點一下頭啦！',
-          '有重要拍板在等你，點下方微膠囊就能直達',
-          '大家都在等你的決定，確認一下馬上繼續全速跑',
+          '方案都備好啦，就等你點一下拍板～',
+          '輕輕戳我啦，順手看看待決策卡片吧！',
+          '大家都在等你的確認，點下方膠囊即可直達現場。',
         ],
         turbo: [
-          '多線引擎全開，風馳電掣並行推進中！',
-          '火力全開多執行緒衝刺，注意給瀏覽器散散熱喔',
-          '幾路人馬齊頭並進，今天效率直接拉滿！',
+          '全速衝刺中，馬上有好消息！',
+          '收到加油，多線引擎已經拉滿啦！',
+          '幾路人馬齊頭並進，今天效率直接起飛！',
         ],
         working: [
-          '噓，正在專心致志推進目前執行緒，別眨眼',
-          '聚焦主線穩步前行，進度條正在悄悄上漲',
-          '全神貫注幹活中，馬上就能交出好結果',
+          '正在穩步推進中，放心交給我。',
+          '專注編碼推進中，謝謝投餵鼓勵！',
+          '一格一格踏實前行，好結果正在路上。',
         ],
         ready: [
-          '工作區乾乾淨淨，就等你驗收合入啦！',
-          '成果已打包妥當，點擊可合入微膠囊直達現場',
-          '一切準備就緒，只差你一聲令下就能收官',
+          '活幹完啦，快驗收誇誇我！',
+          '一切就緒，隨時準備迎接你的檢閱與合入！',
+          '工作區整理得妥妥當當，點微膠囊就能查看成果。',
         ],
         idle: [
-          '泡杯熱茶歇一會，隨時待命響應你的下一個靈感',
-          '面板風平浪靜，電量已經悄悄充到滿格啦',
-          '安靜休憩中，派發一條新指令我就立刻起飛！',
+          '喝杯水歇會兒吧，我隨時待命～',
+          '安安靜靜陪著你，有新想法隨時叫我。',
+          '電量已充至滿格，派發新任務立刻出發！',
         ],
+      },
+      gcPokeComboLines: [
+        '哇，連戳三下充滿電啦！',
+        '被你偏愛到了，幹勁 +100%！',
+        '收到三連鼓勵，伴侶能量瞬間滿格！',
+      ],
+      appearanceHdr: '情緒伴侶與動效',
+      appearanceResetBtn: '恢復預設',
+      appearanceSkinLabel: '情緒伴侶皮膚',
+      appearanceSkinDesc: '即時預覽目前總控心情狀態，點擊即刻持久化並同步至首頁。',
+      appearanceMotionLabel: '動效強度',
+      appearanceMotionOptions: {
+        normal: '標準',
+        soft: '柔和',
+        off: '關閉',
+      },
+      appearanceMotionHints: {
+        normal: '標準流暢節奏，保留狀態遷入與輕戳互動微回饋。',
+        soft: '舒緩模式：拉長呼吸與波形週期約 2 倍，減弱彈性幅度。',
+        off: '靜默全部過渡與動畫（含伴侶循環與一次性特效），僅保留暖心文字互動。',
       },
     },
   };
@@ -4764,7 +4843,9 @@
   let lastBoardKey = '';
   let lastBoardHeaderKey = '';
   const GOAL_COMPANION_SKIN_STORAGE_KEY = 'apt.companionSkin';
-  const GOAL_COMPANION_SKINS = ['orb', 'pixel', 'geo'];
+  const GOAL_COMPANION_SKINS = ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
+  const MOTION_PREFERENCE_STORAGE_KEY = 'apt.motionPreference';
+  const GOAL_COMPANION_MOTION_PREFS = ['normal', 'soft', 'off'];
   function readGoalCompanionSkinPref() {
     try {
       const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
@@ -4786,13 +4867,56 @@
       return false;
     }
   }
+  function readMotionPreference() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'normal';
+      const raw = String(storage.getItem(MOTION_PREFERENCE_STORAGE_KEY) || '').trim();
+      return GOAL_COMPANION_MOTION_PREFS.includes(raw) ? raw : 'normal';
+    } catch {
+      return 'normal';
+    }
+  }
+  function writeMotionPreference(pref) {
+    const normalized = GOAL_COMPANION_MOTION_PREFS.includes(pref) ? pref : 'normal';
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(MOTION_PREFERENCE_STORAGE_KEY, normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function applyMotionPreference(pref) {
+    const normalized = GOAL_COMPANION_MOTION_PREFS.includes(pref) ? pref : 'normal';
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) return normalized;
+    if (root.dataset) root.dataset.motion = normalized;
+    else if (typeof root.setAttribute === 'function') root.setAttribute('data-motion', normalized);
+    return normalized;
+  }
   let goalCompanionSkin = readGoalCompanionSkinPref();
+  let motionPreference = readMotionPreference();
+  applyMotionPreference(motionPreference);
   let lastGoalCompanionKey = '';
+  let goalCompanionLastState = null;
   let goalCompanionPokeCount = 0;
   let goalCompanionPokeActive = false;
   let goalCompanionPokeMood = '';
+  let goalCompanionPokeComboCount = 0;
+  let goalCompanionLastPokeAt = 0;
+  let goalCompanionPokeIsCombo = false;
+  let goalCompanionPokeComboOrder = 0;
   let goalCompanionPokeResetTimer = null;
   let goalCompanionPokeAnimTimer = null;
+  let goalCompanionPokeBurstTimer = null;
+  let goalCompanionEnterTimer = null;
+  let goalCompanionProgBoostTimer = null;
+  let goalCompanionSkinPopoverOpen = false;
+  let goalCompanionSkinPopoverEl = null;
+  let goalCompanionSkinDocClickBound = false;
+  let goalCompanionSkinResizeBound = false;
   let lastOverviewTopRenderKey = '';
   let lastThreadsCardsRenderKey = '';
   let threadsCardsDirty = false;
@@ -6101,6 +6225,13 @@
     if (settingsScreenOpen && elSettingsScreen) {
       renderSettingsScreen(false);
       renderUpdateCard();
+    }
+    if (
+      typeof goalCompanionSkinPopoverOpen !== 'undefined' &&
+      goalCompanionSkinPopoverOpen &&
+      typeof renderGoalCompanionSkinPopover === 'function'
+    ) {
+      renderGoalCompanionSkinPopover();
     }
     if (typeof syncTaskDossierStaticLocale === 'function') {
       syncTaskDossierStaticLocale();
@@ -13306,6 +13437,9 @@
     }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
+    }
+    if (typeof closeGoalCompanionSkinPopover === 'function') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof openThreadId !== 'undefined') openThreadId = '';
     if (typeof openThreadObj !== 'undefined') openThreadObj = null;
@@ -22126,7 +22260,7 @@
     const list =
       typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
         ? GOAL_COMPANION_SKINS
-        : ['orb', 'pixel', 'geo'];
+        : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
     return list.includes(raw) ? raw : 'orb';
   }
 
@@ -22134,9 +22268,31 @@
     const list =
       typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
         ? GOAL_COMPANION_SKINS
-        : ['orb', 'pixel', 'geo'];
+        : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
     const idx = list.indexOf(skin);
     return list[(idx >= 0 ? idx + 1 : 1) % list.length];
+  }
+
+  function getMotionPreference() {
+    const raw =
+      typeof motionPreference !== 'undefined' ? String(motionPreference || '').trim() : 'normal';
+    const list =
+      typeof GOAL_COMPANION_MOTION_PREFS !== 'undefined' && Array.isArray(GOAL_COMPANION_MOTION_PREFS)
+        ? GOAL_COMPANION_MOTION_PREFS
+        : ['normal', 'soft', 'off'];
+    return list.includes(raw) ? raw : 'normal';
+  }
+
+  function isGoalCompanionMotionReduced() {
+    if (getMotionPreference() === 'off') return true;
+    try {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
+      }
+    } catch {
+      // Ignore matchMedia errors
+    }
+    return false;
   }
 
   function clearGoalCompanionPokeTimers() {
@@ -22148,14 +22304,42 @@
       clearTimeout(goalCompanionPokeAnimTimer);
       goalCompanionPokeAnimTimer = null;
     }
+    if (typeof goalCompanionPokeBurstTimer !== 'undefined' && goalCompanionPokeBurstTimer) {
+      clearTimeout(goalCompanionPokeBurstTimer);
+      goalCompanionPokeBurstTimer = null;
+    }
+  }
+
+  function clearGoalCompanionTransitionTimers() {
+    if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
+      clearTimeout(goalCompanionEnterTimer);
+      goalCompanionEnterTimer = null;
+    }
+    if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
+      clearTimeout(goalCompanionProgBoostTimer);
+      goalCompanionProgBoostTimer = null;
+    }
   }
 
   function resetGoalCompanionState() {
     clearGoalCompanionPokeTimers();
+    clearGoalCompanionTransitionTimers();
+    if (typeof closeGoalCompanionSkinPopover === 'function') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const gcEl = document.getElementById('goal-companion');
+      gcEl?.classList?.remove?.('gc-enter-ready', 'gc-enter-alert');
+    }
     if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
+    if (typeof goalCompanionLastState !== 'undefined') goalCompanionLastState = null;
     if (typeof goalCompanionPokeActive !== 'undefined') goalCompanionPokeActive = false;
     if (typeof goalCompanionPokeMood !== 'undefined') goalCompanionPokeMood = '';
     if (typeof goalCompanionPokeCount !== 'undefined') goalCompanionPokeCount = 0;
+    if (typeof goalCompanionPokeComboCount !== 'undefined') goalCompanionPokeComboCount = 0;
+    if (typeof goalCompanionLastPokeAt !== 'undefined') goalCompanionLastPokeAt = 0;
+    if (typeof goalCompanionPokeIsCombo !== 'undefined') goalCompanionPokeIsCombo = false;
+    if (typeof goalCompanionPokeComboOrder !== 'undefined') goalCompanionPokeComboOrder = 0;
   }
 
   function isGoalCompanionThreadMergeable(th) {
@@ -23034,16 +23218,269 @@
     return `<svg class="gc-svg gc-svg-geo" data-skin="geo" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true">${outer}<g class="gc-geo-core">${inner}</g></svg>`;
   }
 
+  function renderGoalCompanionFluidSvg(mood) {
+    const dashed = mood === 'unbound' ? ' stroke-dasharray="3.5 3"' : '';
+    const bodyFillOp = mood === 'unbound' ? '0.06' : mood === 'turbo' ? '0.2' : '0.16';
+    const bodyPath =
+      mood === 'turbo'
+        ? 'M24 8.5c7.8 0 13.5 4.8 14.3 12.6.8 7.5-4.3 14.7-14.3 14.7-9.6 0-14.8-6.8-14.3-14.3.6-8 6.4-13 14.3-13Z'
+        : mood === 'alert'
+          ? 'M24 9.5c7.2 0 12.8 5 13.2 12.8.4 7.5-4.8 13.8-13.2 13.8s-13.6-6.2-13.2-13.8C11.2 14.5 16.8 9.5 24 9.5Z'
+          : mood === 'waiting'
+            ? 'M24.8 9.8c7 .4 12.2 5.4 12.4 12.8.2 7.5-5 13.6-13.2 13.6-8.1 0-13.2-6-12.6-13.4.5-7.4 6-13.4 13.4-13Z'
+            : mood === 'idle'
+              ? 'M24 12c7.5 0 13.4 4.6 13.4 11.4 0 7-5.3 12.6-13.4 12.6-8.1 0-13.4-5.6-13.4-12.6C10.6 16.6 16.5 12 24 12Z'
+              : 'M24 9.5c7.4 0 13 5.2 13.4 12.8.4 7.5-4.9 14-13.4 14s-13.8-6.4-13.4-14C11 14.7 16.6 9.5 24 9.5Z';
+    const sheen =
+      mood === 'unbound'
+        ? ''
+        : '<path d="M15.4 18.2c1.2-2.5 3.4-4 5.9-4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.45"/><circle cx="14.2" cy="21.4" r="0.95" fill="currentColor" fill-opacity="0.38"/>';
+    const bodyGroup =
+      `<g class="gc-geo-core gc-fluid-body">` +
+      `<path d="${bodyPath}" fill="currentColor" fill-opacity="${bodyFillOp}" stroke="currentColor" stroke-width="1.75"${dashed}/>` +
+      `${sheen}</g>`;
+
+    let eyesHtml = '';
+    let mouthAccentsHtml = '';
+    if (mood === 'unbound') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-fluid-eyes">' +
+        '<line x1="17" y1="22.5" x2="21" y2="22.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.6"/>' +
+        '<line x1="27" y1="22.5" x2="31" y2="22.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.6"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<circle cx="24" cy="27.5" r="1.15" fill="currentColor" fill-opacity="0.5"/>';
+    } else if (mood === 'alert') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-fluid-eyes">' +
+        '<line x1="16.5" y1="19" x2="21.2" y2="20.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<line x1="31.5" y1="19" x2="26.8" y2="20.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<circle cx="19" cy="23.2" r="2" fill="currentColor"/>' +
+        '<circle cx="29" cy="23.2" r="2" fill="currentColor"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<ellipse cx="24" cy="28.6" rx="2.3" ry="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+        '<line x1="39.5" y1="7" x2="39.5" y2="12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+        '<circle cx="39.5" cy="15.4" r="1.25" fill="currentColor"/>';
+    } else if (mood === 'waiting') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-fluid-eyes">' +
+        '<ellipse cx="19" cy="22.5" rx="2.3" ry="2.8" fill="currentColor"/>' +
+        '<ellipse cx="29" cy="22.5" rx="2.3" ry="2.8" fill="currentColor"/>' +
+        '<circle cx="19.7" cy="21.5" r="0.8" fill="var(--pt-bg, #131416)"/>' +
+        '<circle cx="29.7" cy="21.5" r="0.8" fill="var(--pt-bg, #131416)"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M21.5 28.2c1.2-.8 2.4.8 3.6 0 0.6-.4 1.1-.4 1.4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<path d="M36.5 9.2a2.2 2.2 0 0 1 4.2.9c0 1.4-2.1 1.7-2.1 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<circle cx="38.6" cy="15.6" r="1.05" fill="currentColor"/>';
+    } else if (mood === 'turbo') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-fluid-eyes">' +
+        '<path d="M18.6 19.6l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9Z" fill="currentColor"/>' +
+        '<path d="M29.4 19.6l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9Z" fill="currentColor"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M19.5 27.2c1.4 2.8 7.6 2.8 9 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<path d="M38.8 7.2l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1Z" fill="currentColor"/>' +
+        '<circle cx="14.5" cy="26.5" r="1.4" fill="currentColor" fill-opacity="0.32"/>' +
+        '<circle cx="33.5" cy="26.5" r="1.4" fill="currentColor" fill-opacity="0.32"/>';
+    } else if (mood === 'working') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-fluid-eyes">' +
+        '<line x1="16.4" y1="19.6" x2="21.4" y2="20.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<line x1="31.6" y1="19.6" x2="26.6" y2="20.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<rect x="17.2" y="21.5" width="3.8" height="3.2" rx="1.6" fill="currentColor"/>' +
+        '<rect x="27" y="21.5" width="3.8" height="3.2" rx="1.6" fill="currentColor"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M20.6 28.2c2 1.2 4.8 1.2 6.8 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<circle cx="38.2" cy="12" r="2.1" fill="currentColor" fill-opacity="0.82"/>';
+    } else if (mood === 'ready') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-fluid-eyes">' +
+        '<path d="M16.4 23.2c.8-2 3.8-2 4.6 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
+        '<path d="M27 23.2c.8-2 3.8-2 4.6 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M19.8 27.2c1.6 2.5 6.8 2.5 8.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<circle cx="15" cy="26" r="1.4" fill="currentColor" fill-opacity="0.34"/>' +
+        '<circle cx="33" cy="26" r="1.4" fill="currentColor" fill-opacity="0.34"/>' +
+        '<path d="M38.5 8l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9Z" fill="currentColor"/>';
+    } else {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-fluid-eyes">' +
+        '<path d="M16.6 23c1 1.4 3.4 1.4 4.4 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
+        '<path d="M27 23c1 1.4 3.4 1.4 4.4 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M21.8 27.8c1.2 1.2 3.2 1.2 4.4 0" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>' +
+        '<circle cx="37.2" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.72"/>';
+    }
+    return `<svg class="gc-svg gc-svg-fluid" data-skin="fluid" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${bodyGroup}${eyesHtml}${mouthAccentsHtml}</svg>`;
+  }
+
+  function renderGoalCompanionPulseSvg(mood) {
+    const xCenters = [9.6, 14.4, 19.2, 24, 28.8, 33.6, 38.4];
+    const delays = [0, 65, 130, 195, 130, 65, 0];
+    const heightsByMood = {
+      unbound: [3, 3, 3, 3, 3, 3, 3],
+      alert: [12, 22, 16, 28, 16, 22, 12],
+      waiting: [8, 13, 17, 13, 17, 13, 8],
+      turbo: [14, 24, 19, 30, 19, 25, 14],
+      working: [10, 18, 24, 16, 24, 18, 10],
+      ready: [10, 16, 22, 27, 22, 16, 10],
+      idle: [5, 8.5, 12, 9.5, 12, 8.5, 5],
+    };
+    const heights = heightsByMood[mood] || heightsByMood.idle;
+    const barOp = mood === 'unbound' ? '0.42' : mood === 'idle' ? '0.78' : '0.96';
+    const barsHtml = xCenters
+      .map((cx, idx) => {
+        const h = heights[idx];
+        const y = +(25 - h / 2).toFixed(2);
+        const x = +(cx - 1.45).toFixed(2);
+        return `<rect class="gc-geo-core gc-pulse-bar" x="${x}" y="${y}" width="2.9" height="${h}" rx="1.45" fill="currentColor" fill-opacity="${barOp}" style="--gc-wave-delay:${delays[idx]}ms"/>`;
+      })
+      .join('');
+    let accent = '';
+    if (mood === 'unbound') {
+      accent =
+        '<line x1="7" y1="25" x2="41" y2="25" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.5 2.5" stroke-opacity="0.45"/>';
+    } else if (mood === 'alert') {
+      accent =
+        '<polygon points="24,4.2 26.8,7.2 24,10.2 21.2,7.2" fill="currentColor"/>' +
+        '<line x1="8" y1="41" x2="40" y2="41" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.45" stroke-linecap="round"/>';
+    } else if (mood === 'waiting') {
+      accent =
+        '<circle cx="24" cy="9.5" r="1.8" fill="currentColor" fill-opacity="0.88"/>' +
+        '<line x1="8.5" y1="39.5" x2="39.5" y2="39.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.32" stroke-linecap="round"/>';
+    } else if (mood === 'turbo') {
+      accent =
+        '<circle cx="11" cy="9.5" r="1.3" fill="currentColor" fill-opacity="0.72"/>' +
+        '<circle cx="37" cy="9.5" r="1.3" fill="currentColor" fill-opacity="0.72"/>' +
+        '<line x1="8" y1="41.5" x2="40" y2="41.5" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.52" stroke-linecap="round"/>';
+    } else if (mood === 'ready') {
+      accent =
+        '<path d="M21.2 8.2l2 2 3.8-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<line x1="8" y1="40.5" x2="40" y2="40.5" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.42" stroke-linecap="round"/>';
+    } else if (mood === 'working') {
+      accent =
+        '<line x1="8" y1="40" x2="40" y2="40" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.42" stroke-linecap="round"/>';
+    } else {
+      accent =
+        '<line x1="10" y1="37.5" x2="38" y2="37.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.28" stroke-linecap="round"/>';
+    }
+    return `<svg class="gc-svg gc-svg-pulse" data-skin="pulse" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${accent}${barsHtml}</svg>`;
+  }
+
+  function renderGoalCompanionBotSvg(mood) {
+    const dashed = mood === 'unbound' ? ' stroke-dasharray="3.5 2.5"' : '';
+    const shellOp = mood === 'unbound' ? '0.07' : '0.14';
+    const antennaStem =
+      mood === 'unbound'
+        ? '<line x1="24" y1="13.5" x2="21.5" y2="8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.55"/>'
+        : '<line x1="24" y1="13.5" x2="24" y2="8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
+    const antennaTip =
+      mood === 'unbound'
+        ? '<g class="gc-orb-ring gc-bot-antenna"><circle cx="21" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.55"/></g>'
+        : mood === 'turbo'
+          ? '<g class="gc-orb-ring gc-bot-antenna"><circle cx="24" cy="6.2" r="2.4" fill="currentColor"/><path d="M18.5 7.5a6.2 6.2 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-opacity="0.72"/></g>'
+          : mood === 'alert'
+            ? '<g class="gc-orb-ring gc-bot-antenna"><polygon points="24,3.5 26.8,6.5 24,9.5 21.2,6.5" fill="currentColor"/></g>'
+            : `<g class="gc-orb-ring gc-bot-antenna"><circle cx="24" cy="6.4" r="2.2" fill="currentColor" fill-opacity="${mood === 'idle' ? '0.68' : '0.94'}"/></g>`;
+    const ears =
+      '<rect x="5.5" y="22.5" width="3" height="7.5" rx="1.5" fill="currentColor" fill-opacity="0.48"/>' +
+      '<rect x="39.5" y="22.5" width="3" height="7.5" rx="1.5" fill="currentColor" fill-opacity="0.48"/>';
+    const shell =
+      `<rect x="8.5" y="13.5" width="31" height="25.5" rx="8.5" fill="currentColor" fill-opacity="${shellOp}" stroke="currentColor" stroke-width="1.7"${dashed}/>` +
+      `<rect x="12.5" y="18.2" width="23" height="15.2" rx="5" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-opacity="0.46" stroke-width="1.2"/>`;
+
+    let eyesHtml = '';
+    let mouthAccentsHtml = '';
+    if (mood === 'unbound') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-bot-eyes">' +
+        '<line x1="16.5" y1="24.5" x2="21" y2="24.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.55"/>' +
+        '<line x1="27" y1="24.5" x2="31.5" y2="24.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.55"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<line x1="21" y1="29.4" x2="27" y2="29.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.45"/>';
+    } else if (mood === 'alert') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-bot-eyes">' +
+        '<path d="M16.5 22.4l4.2 2.1-4.2 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M31.5 22.4l-4.2 2.1 4.2 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M19.5 29.8l2.2-1.4 2.3 1.4 2.3-1.4 2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else if (mood === 'waiting') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-bot-eyes">' +
+        '<rect x="16.8" y="21.5" width="3.8" height="5.2" rx="1.9" fill="currentColor"/>' +
+        '<rect x="27.4" y="21.5" width="3.8" height="5.2" rx="1.9" fill="currentColor"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<circle cx="24" cy="29.6" r="1.3" fill="currentColor"/>' +
+        '<circle cx="38" cy="10.2" r="1.2" fill="currentColor" fill-opacity="0.78"/>';
+    } else if (mood === 'turbo') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-bot-eyes">' +
+        '<path d="M16.2 26l2.6-3.2 2.6 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M26.6 26l2.6-3.2 2.6 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M19.8 29c1.4 2.1 7 2.1 8.4 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>';
+    } else if (mood === 'working') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-bot-eyes">' +
+        '<rect x="16.5" y="22.4" width="4.4" height="3.6" rx="1.1" fill="currentColor"/>' +
+        '<rect x="27.1" y="22.4" width="4.4" height="3.6" rx="1.1" fill="currentColor"/>' +
+        '<line x1="15" y1="27.6" x2="33" y2="27.6" stroke="currentColor" stroke-width="1.1" stroke-opacity="0.38" stroke-linecap="round"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<line x1="20.8" y1="30.2" x2="27.2" y2="30.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
+    } else if (mood === 'ready') {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-bot-eyes">' +
+        '<path d="M16.4 25.4c.8-1.9 3.6-1.9 4.4 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
+        '<path d="M27.2 25.4c.8-1.9 3.6-1.9 4.4 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<path d="M20.2 28.8c1.4 1.9 6.2 1.9 7.6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<path d="M35.5 11.2l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>';
+    } else {
+      eyesHtml =
+        '<g class="gc-px-eyes gc-bot-eyes">' +
+        '<path d="M16.6 24.4c1 1.2 3.2 1.2 4.2 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
+        '<path d="M27.2 24.4c1 1.2 3.2 1.2 4.2 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
+        '</g>';
+      mouthAccentsHtml =
+        '<line x1="21.8" y1="29.5" x2="26.2" y2="29.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
+        '<path d="M35.8 9.2h3.4l-3.2 3.4h3.4" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.72"/>';
+    }
+    return `<svg class="gc-svg gc-svg-bot" data-skin="bot" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${antennaStem}${antennaTip}${ears}${shell}${eyesHtml}${mouthAccentsHtml}</svg>`;
+  }
+
   function renderGoalCompanionSvg(skin = getGoalCompanionSkin(), mood = 'idle') {
-    const normalizedSkin =
-      skin === 'pixel' ? 'pixel' : skin === 'geo' ? 'geo' : 'orb';
+    const list =
+      typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
+        ? GOAL_COMPANION_SKINS
+        : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
+    const normalizedSkin = list.includes(skin) ? skin : 'orb';
     if (normalizedSkin === 'pixel') return renderGoalCompanionPixelSvg(mood);
     if (normalizedSkin === 'geo') return renderGoalCompanionGeoSvg(mood);
+    if (normalizedSkin === 'fluid') return renderGoalCompanionFluidSvg(mood);
+    if (normalizedSkin === 'pulse') return renderGoalCompanionPulseSvg(mood);
+    if (normalizedSkin === 'bot') return renderGoalCompanionBotSvg(mood);
     return renderGoalCompanionOrbSvg(mood);
   }
 
-  function getGoalCompanionPokeText(mood, count = 1) {
+  function getGoalCompanionPokeText(mood, count = 1, opts = {}) {
     const t = typeof L === 'function' ? L() : {};
+    if (opts.isCombo && Array.isArray(t.gcPokeComboLines) && t.gcPokeComboLines.length > 0) {
+      const cIdx = (Math.max(1, Number(opts.comboOrder) || 1) - 1) % t.gcPokeComboLines.length;
+      return String(t.gcPokeComboLines[cIdx] || '');
+    }
     const lines =
       Array.isArray(t.gcPokeLines?.[mood]) && t.gcPokeLines[mood].length > 0
         ? t.gcPokeLines[mood]
@@ -23058,7 +23495,14 @@
     const t = typeof L === 'function' ? L() : {};
     const skin = getGoalCompanionSkin();
     const nextSkin = getNextGoalCompanionSkin(skin);
-    const skinNames = t.gcSkinNames || { orb: 'Orb', pixel: 'Pixel', geo: 'Geo' };
+    const skinNames = t.gcSkinNames || {
+      orb: 'Orb',
+      pixel: 'Pixel',
+      geo: 'Geo',
+      fluid: 'Fluid',
+      pulse: 'Pulse',
+      bot: 'Bot',
+    };
     const moodLabels = t.gcMoodLabels || {};
     const curSkinLabel = skinNames[skin] || skin;
     const nextSkinLabel = skinNames[nextSkin] || nextSkin;
@@ -23075,15 +23519,33 @@
       typeof t.gcSkinSwitchTip === 'function'
         ? t.gcSkinSwitchTip(curSkinLabel, nextSkinLabel)
         : curSkinLabel;
+    const justFilledStartIdx =
+      Number.isInteger(opts.justFilledStartIdx) && opts.justFilledStartIdx >= 0
+        ? opts.justFilledStartIdx
+        : -1;
+    const progressBoost = Boolean(opts.progressBoost);
+    const popOpen = Boolean(
+      typeof goalCompanionSkinPopoverOpen !== 'undefined' && goalCompanionSkinPopoverOpen,
+    );
 
     const segsHtml = [];
     for (let i = 0; i < GOAL_COMPANION_SEG_COUNT; i += 1) {
       const isFilled = i < state.progress.filledCount;
       const isActive = i === state.progress.activeSegmentIdx;
-      const segCls = ['gc-seg', isFilled ? 'is-filled' : '', isActive ? 'is-active' : '']
+      const isJustFilled =
+        justFilledStartIdx >= 0 && isFilled && i >= justFilledStartIdx;
+      const segCls = [
+        'gc-seg',
+        isFilled ? 'is-filled' : '',
+        isActive ? 'is-active' : '',
+        isJustFilled ? 'is-just-filled' : '',
+      ]
         .filter(Boolean)
         .join(' ');
-      segsHtml.push(`<span class="${segCls}" data-seg-idx="${i}"></span>`);
+      const delayStyle = isJustFilled
+        ? ` style="animation-delay:${(i - justFilledStartIdx) * 28}ms"`
+        : '';
+      segsHtml.push(`<span class="${segCls}" data-seg-idx="${i}"${delayStyle}></span>`);
     }
 
     const progLabelPrefix =
@@ -23128,8 +23590,8 @@
           <span class="gc-sub${pokeActive ? ' is-poked' : ''}">${esc(subDisplay)}</span>
         </button>
         <div class="gc-right">
-          <span class="gc-pct tabular" data-progress-source="${esc(state.progress.source)}">${state.progress.percent}%</span>
-          <button type="button" class="gc-skin-btn" data-companion-action="cycle-skin" data-skin="${esc(skin)}" title="${esc(skinTip)}" aria-label="${esc(skinTip)}">
+          <span class="gc-pct tabular${progressBoost ? ' is-boosted' : ''}" data-progress-source="${esc(state.progress.source)}">${state.progress.percent}%</span>
+          <button type="button" class="gc-skin-btn" data-companion-action="open-skin-popover" data-skin="${esc(skin)}" aria-haspopup="true" aria-expanded="${popOpen ? 'true' : 'false'}" aria-controls="gc-skin-popover" title="${esc(skinTip)}" aria-label="${esc(skinTip)}">
             <span class="gc-skin-lbl">${esc(curSkinLabel)}</span>
           </button>
         </div>
@@ -23140,6 +23602,49 @@
       </button>
       ${pillsHtml}
     `;
+  }
+
+  function applyGoalCompanionOneShotFeedback(el, { enterReady = false, enterAlert = false, progressBoost = false } = {}) {
+    if (!el || isGoalCompanionMotionReduced()) return;
+    if (enterReady || enterAlert) {
+      if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
+        clearTimeout(goalCompanionEnterTimer);
+        goalCompanionEnterTimer = null;
+      }
+      el.classList?.remove?.('gc-enter-ready', 'gc-enter-alert');
+      void el.offsetWidth;
+      const cls = enterReady ? 'gc-enter-ready' : 'gc-enter-alert';
+      const fallbackMs = enterReady ? 700 : 1500;
+      el.classList?.add?.(cls);
+      const avatarBtn = el.querySelector?.('.gc-avatar-btn');
+      if (avatarBtn && typeof avatarBtn.addEventListener === 'function') {
+        avatarBtn.addEventListener(
+          'animationend',
+          () => {
+            el.classList?.remove?.(cls);
+          },
+          { once: true },
+        );
+      }
+      goalCompanionEnterTimer = setTimeout(() => {
+        goalCompanionEnterTimer = null;
+        el.classList?.remove?.(cls);
+      }, fallbackMs);
+    }
+    if (progressBoost) {
+      if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
+        clearTimeout(goalCompanionProgBoostTimer);
+        goalCompanionProgBoostTimer = null;
+      }
+      goalCompanionProgBoostTimer = setTimeout(() => {
+        goalCompanionProgBoostTimer = null;
+        for (const seg of [...(el.querySelectorAll?.('.gc-seg.is-just-filled') || [])]) {
+          seg.classList?.remove?.('is-just-filled');
+          if (seg.style) seg.style.animationDelay = '';
+        }
+        el.querySelector?.('.gc-pct.is-boosted')?.classList?.remove?.('is-boosted');
+      }, 620);
+    }
   }
 
   function renderGoalCompanion(snap = typeof lastSnap !== 'undefined' ? lastSnap : null, opts = {}) {
@@ -23161,11 +23666,20 @@
       clearGoalCompanionPokeTimers();
       goalCompanionPokeActive = false;
       goalCompanionPokeMood = '';
+      if (typeof goalCompanionPokeComboCount !== 'undefined') goalCompanionPokeComboCount = 0;
+      if (typeof goalCompanionPokeIsCombo !== 'undefined') goalCompanionPokeIsCombo = false;
     }
 
     const pokeActive = Boolean(typeof goalCompanionPokeActive !== 'undefined' && goalCompanionPokeActive);
     const pokeCount = typeof goalCompanionPokeCount !== 'undefined' ? goalCompanionPokeCount : 0;
-    const pokeText = pokeActive ? getGoalCompanionPokeText(state.mood, pokeCount) : '';
+    const pokeIsCombo = Boolean(typeof goalCompanionPokeIsCombo !== 'undefined' && goalCompanionPokeIsCombo);
+    const pokeComboOrder = typeof goalCompanionPokeComboOrder !== 'undefined' ? goalCompanionPokeComboOrder : 0;
+    const pokeText = pokeActive
+      ? getGoalCompanionPokeText(state.mood, pokeCount, {
+          isCombo: pokeIsCombo,
+          comboOrder: pokeComboOrder,
+        })
+      : '';
     const skin = getGoalCompanionSkin();
     const localeVal = typeof curLocale !== 'undefined' ? curLocale : 'en';
 
@@ -23188,6 +23702,45 @@
     if (hasKeyCache && lastGoalCompanionKey === nextKey && el.innerHTML) {
       return false;
     }
+
+    let enterReady = false;
+    let enterAlert = false;
+    let progressBoost = false;
+    let justFilledStartIdx = -1;
+    if (snap && typeof snap === 'object') {
+      const scopeId = String(
+        snap.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
+      ).trim();
+      const coordId = state.hasCoord ? String(snap.coordinator?.conversationId || '').trim() : '';
+      const prev = typeof goalCompanionLastState !== 'undefined' ? goalCompanionLastState : null;
+      const sameBoundScope = Boolean(
+        prev && prev.scopeKey === scopeId && prev.coordId && coordId && prev.coordId === coordId,
+      );
+      if (sameBoundScope) {
+        enterReady = prev.mood !== 'ready' && state.mood === 'ready';
+        enterAlert = prev.mood !== 'alert' && state.mood === 'alert';
+        progressBoost =
+          prev.progressSource === state.progress.source &&
+          state.progress.total > 0 &&
+          state.progress.percent > prev.progressPercent;
+        if (progressBoost && state.progress.filledCount > prev.filledCount) {
+          justFilledStartIdx = prev.filledCount;
+        }
+      }
+      if (typeof goalCompanionLastState !== 'undefined') {
+        goalCompanionLastState = {
+          scopeKey: scopeId,
+          coordId,
+          mood: state.mood,
+          progressSource: state.progress.source,
+          progressPercent: state.progress.percent,
+          filledCount: state.progress.filledCount,
+        };
+      }
+    }
+
+    if (state.mood !== 'ready') el.classList?.remove?.('gc-enter-ready');
+    if (state.mood !== 'alert') el.classList?.remove?.('gc-enter-alert');
 
     const subEl = el.querySelector?.('.gc-sub');
     const avatarBtn = el.querySelector?.('.gc-avatar-btn');
@@ -23218,9 +23771,24 @@
       el.setAttribute('data-poked', pokeActive ? '1' : '0');
       el.setAttribute('data-has-progress', hasProgressStr);
     }
-    el.innerHTML = renderGoalCompanionHtml(state, { pokeActive, pokeText });
+    el.innerHTML = renderGoalCompanionHtml(state, {
+      pokeActive,
+      pokeText,
+      justFilledStartIdx: isGoalCompanionMotionReduced() ? -1 : justFilledStartIdx,
+      progressBoost: isGoalCompanionMotionReduced() ? false : progressBoost,
+    });
     el._gcStructureKey = structureKey;
     if (hasKeyCache) lastGoalCompanionKey = nextKey;
+    if (enterReady || enterAlert || progressBoost) {
+      applyGoalCompanionOneShotFeedback(el, { enterReady, enterAlert, progressBoost });
+    }
+    if (
+      typeof goalCompanionSkinPopoverOpen !== 'undefined' &&
+      goalCompanionSkinPopoverOpen &&
+      typeof renderGoalCompanionSkinPopover === 'function'
+    ) {
+      renderGoalCompanionSkinPopover();
+    }
     if (
       (typeof currentTab === 'undefined' || currentTab === 'threads') &&
       typeof markBoardDomMutated === 'function'
@@ -23233,7 +23801,21 @@
   function triggerGoalCompanionPoke() {
     const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
     const state = computeGoalCompanionState(snap);
-    if (typeof goalCompanionPokeCount !== 'undefined') {
+    const now = Date.now();
+    const withinComboWindow =
+      typeof goalCompanionLastPokeAt !== 'undefined' &&
+      goalCompanionLastPokeAt > 0 &&
+      now - goalCompanionLastPokeAt <= 4000;
+    const nextCombo = withinComboWindow
+      ? (typeof goalCompanionPokeComboCount !== 'undefined' ? goalCompanionPokeComboCount : 0) + 1
+      : 1;
+    const isCombo = nextCombo > 0 && nextCombo % 3 === 0;
+    if (typeof goalCompanionLastPokeAt !== 'undefined') goalCompanionLastPokeAt = now;
+    if (typeof goalCompanionPokeComboCount !== 'undefined') goalCompanionPokeComboCount = nextCombo;
+    if (typeof goalCompanionPokeIsCombo !== 'undefined') goalCompanionPokeIsCombo = isCombo;
+    if (isCombo) {
+      if (typeof goalCompanionPokeComboOrder !== 'undefined') goalCompanionPokeComboOrder += 1;
+    } else if (typeof goalCompanionPokeCount !== 'undefined') {
       goalCompanionPokeCount += 1;
     }
     if (typeof goalCompanionPokeActive !== 'undefined') {
@@ -23250,7 +23832,8 @@
         ? document.getElementById('goal-companion')
         : null;
     const avatarBtn = el?.querySelector?.('.gc-avatar-btn');
-    if (avatarBtn && avatarBtn.classList) {
+    const reducedMotion = isGoalCompanionMotionReduced();
+    if (avatarBtn && avatarBtn.classList && !reducedMotion) {
       avatarBtn.classList.remove('is-poked');
       void avatarBtn.offsetWidth;
       avatarBtn.classList.add('is-poked');
@@ -23269,6 +23852,35 @@
       }, 600);
     }
 
+    const oldBurst = avatarBtn?.querySelector?.('.gc-poke-burst');
+    if (oldBurst) oldBurst.remove?.();
+    if (isCombo && !reducedMotion && avatarBtn && typeof document?.createElement === 'function') {
+      const burst = document.createElement('span');
+      burst.className = 'gc-poke-burst';
+      burst.setAttribute('aria-hidden', 'true');
+      burst.innerHTML =
+        '<svg viewBox="0 0 48 48" aria-hidden="true">' +
+        '<circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.48"/>' +
+        '<path d="M8 10l1.1 2.4 2.4 1.1-2.4 1.1L8 17l-1.1-2.4-2.4-1.1 2.4-1.1Z" fill="currentColor"/>' +
+        '<path d="M39 7l1.2 2.7 2.7 1.2-2.7 1.2L39 14.8l-1.2-2.7-2.7-1.2 2.7-1.2Z" fill="currentColor"/>' +
+        '<path d="M38 35l1 2.1 2.1 1-2.1 1-1 2.1-1-2.1-2.1-1 2.1-1Z" fill="currentColor" fill-opacity="0.88"/>' +
+        '</svg>';
+      avatarBtn.appendChild(burst);
+      if (typeof burst.addEventListener === 'function') {
+        burst.addEventListener(
+          'animationend',
+          () => {
+            burst.remove?.();
+          },
+          { once: true },
+        );
+      }
+      goalCompanionPokeBurstTimer = setTimeout(() => {
+        goalCompanionPokeBurstTimer = null;
+        burst.remove?.();
+      }, 650);
+    }
+
     goalCompanionPokeResetTimer = setTimeout(() => {
       goalCompanionPokeResetTimer = null;
       if (typeof goalCompanionPokeActive !== 'undefined') {
@@ -23277,21 +23889,449 @@
       if (typeof goalCompanionPokeMood !== 'undefined') {
         goalCompanionPokeMood = '';
       }
+      if (typeof goalCompanionPokeComboCount !== 'undefined') {
+        goalCompanionPokeComboCount = 0;
+      }
+      if (typeof goalCompanionPokeIsCombo !== 'undefined') {
+        goalCompanionPokeIsCombo = false;
+      }
       renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
     }, 4000);
     return true;
   }
 
-  function cycleGoalCompanionSkin() {
-    const nextSkin = getNextGoalCompanionSkin(getGoalCompanionSkin());
+  function setGoalCompanionSkin(skin) {
+    const list =
+      typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
+        ? GOAL_COMPANION_SKINS
+        : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
+    const normalized = list.includes(skin) ? skin : 'orb';
     if (typeof goalCompanionSkin !== 'undefined') {
-      goalCompanionSkin = nextSkin;
+      goalCompanionSkin = normalized;
     }
     if (typeof writeGoalCompanionSkinPref === 'function') {
-      writeGoalCompanionSkinPref(nextSkin);
+      writeGoalCompanionSkinPref(normalized);
     }
     renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
-    return nextSkin;
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
+    }
+    return normalized;
+  }
+
+  function cycleGoalCompanionSkin() {
+    const nextSkin = getNextGoalCompanionSkin(getGoalCompanionSkin());
+    return setGoalCompanionSkin(nextSkin);
+  }
+
+  function setMotionPreference(pref) {
+    const list =
+      typeof GOAL_COMPANION_MOTION_PREFS !== 'undefined' && Array.isArray(GOAL_COMPANION_MOTION_PREFS)
+        ? GOAL_COMPANION_MOTION_PREFS
+        : ['normal', 'soft', 'off'];
+    const normalized = list.includes(pref) ? pref : 'normal';
+    if (typeof motionPreference !== 'undefined') {
+      motionPreference = normalized;
+    }
+    if (typeof writeMotionPreference === 'function') {
+      writeMotionPreference(normalized);
+    }
+    if (typeof applyMotionPreference === 'function') {
+      applyMotionPreference(normalized);
+    }
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
+    }
+    return normalized;
+  }
+
+  function resetGoalCompanionAppearanceDefaults() {
+    setGoalCompanionSkin('orb');
+    setMotionPreference('normal');
+    return { skin: 'orb', motionPreference: 'normal' };
+  }
+
+  function getActiveGoalCompanionSkinPopoverEl() {
+    if (
+      typeof goalCompanionSkinPopoverEl !== 'undefined' &&
+      goalCompanionSkinPopoverEl &&
+      goalCompanionSkinPopoverEl.parentNode
+    ) {
+      return goalCompanionSkinPopoverEl;
+    }
+    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+      return document.querySelector('#gc-skin-popover');
+    }
+    return null;
+  }
+
+  function getGoalCompanionSkinTriggerBtn() {
+    if (typeof document === 'undefined') return null;
+    const gcEl =
+      typeof document.getElementById === 'function'
+        ? document.getElementById('goal-companion')
+        : document.querySelector?.('#goal-companion');
+    return gcEl?.querySelector?.('.gc-skin-btn') || null;
+  }
+
+  function syncGoalCompanionSkinButtonAria(openFlag) {
+    const btn = getGoalCompanionSkinTriggerBtn();
+    if (btn && typeof btn.setAttribute === 'function') {
+      btn.setAttribute('aria-expanded', openFlag ? 'true' : 'false');
+    }
+  }
+
+  function positionGoalCompanionSkinPopover(pop, anchorBtn = null) {
+    if (!pop || !pop.style) return;
+    const btn = anchorBtn || getGoalCompanionSkinTriggerBtn();
+    const winW =
+      typeof window !== 'undefined' && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+        ? window.innerWidth
+        : 480;
+    const winH =
+      typeof window !== 'undefined' && Number.isFinite(window.innerHeight) && window.innerHeight > 0
+        ? window.innerHeight
+        : 720;
+    const popW = Math.min(288, Math.max(200, winW - 16));
+    const estH = 216;
+    const rect = btn && typeof btn.getBoundingClientRect === 'function' ? btn.getBoundingClientRect() : null;
+    let left = Math.max(8, winW - popW - 8);
+    let top = 72;
+    if (rect && (rect.width > 0 || rect.height > 0 || rect.top > 0 || rect.left > 0)) {
+      const idealLeft = (Number.isFinite(rect.right) ? rect.right : rect.left + rect.width) - popW;
+      left = Math.max(8, Math.min(winW - popW - 8, idealLeft));
+      const rectBottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
+      const rectTop = Number.isFinite(rect.top) ? rect.top : 0;
+      const spaceBelow = winH - rectBottom - 8;
+      if (spaceBelow >= 176 || spaceBelow >= rectTop) {
+        top = Math.max(8, Math.min(winH - 120, rectBottom + 6));
+      } else {
+        top = Math.max(8, rectTop - estH - 6);
+      }
+    }
+    pop.style.width = `${Math.round(popW)}px`;
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+    pop.style.right = 'auto';
+    pop.style.maxHeight = `${Math.max(140, winH - 16)}px`;
+  }
+
+  function renderGoalCompanionSkinPopover() {
+    const pop = getActiveGoalCompanionSkinPopoverEl();
+    if (!pop) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const skins =
+      typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
+        ? GOAL_COMPANION_SKINS
+        : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
+    const curSkin = getGoalCompanionSkin();
+    const state = computeGoalCompanionState(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    const skinNames = t.gcSkinNames || {
+      orb: 'Orb',
+      pixel: 'Pixel',
+      geo: 'Geo',
+      fluid: 'Fluid',
+      pulse: 'Pulse',
+      bot: 'Bot',
+    };
+    const title = t.gcSkinPopoverTitle || 'Companion Skin';
+    const hint = t.gcSkinPopoverHint || 'Shift+Click cycles';
+    pop.setAttribute?.('aria-label', title);
+
+    const focusedSkin = document.activeElement?.dataset?.skinOpt || document.activeElement?.getAttribute?.('data-skin-opt') || '';
+    const checkSvg =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg>';
+    const optsHtml = skins
+      .map((skinId) => {
+        const isSel = skinId === curSkin;
+        const label = skinNames[skinId] || skinId;
+        return (
+          `<button type="button" class="gc-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-skin-opt="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
+          `<span class="gc-skin-opt-preview">${renderGoalCompanionSvg(skinId, state.mood)}</span>` +
+          `<span class="gc-skin-opt-name">${esc(label)}</span>` +
+          (isSel ? `<span class="gc-skin-opt-check" aria-hidden="true">${checkSvg}</span>` : '') +
+          `</button>`
+        );
+      })
+      .join('');
+
+    pop.innerHTML =
+      `<div class="gc-skin-pop-hdr">` +
+      `<span class="gc-skin-pop-title">${esc(title)}</span>` +
+      `<span class="gc-skin-pop-hint">${esc(hint)}</span>` +
+      `</div>` +
+      `<div class="gc-skin-pop-grid" role="radiogroup" aria-label="${esc(title)}">${optsHtml}</div>`;
+
+    positionGoalCompanionSkinPopover(pop);
+    if (focusedSkin) {
+      pop.querySelector?.(`[data-skin-opt="${focusedSkin}"]`)?.focus?.();
+    }
+    return true;
+  }
+
+  function closeGoalCompanionSkinPopover({ restoreFocus = false } = {}) {
+    const pop = getActiveGoalCompanionSkinPopoverEl();
+    const wasOpen = Boolean(
+      (typeof goalCompanionSkinPopoverOpen !== 'undefined' && goalCompanionSkinPopoverOpen) || pop,
+    );
+    if (typeof goalCompanionSkinPopoverOpen !== 'undefined') {
+      goalCompanionSkinPopoverOpen = false;
+    }
+    if (typeof goalCompanionSkinPopoverEl !== 'undefined') {
+      goalCompanionSkinPopoverEl = null;
+    }
+    if (pop) {
+      pop.remove?.();
+    }
+    syncGoalCompanionSkinButtonAria(false);
+    if (wasOpen && restoreFocus && typeof document !== 'undefined') {
+      getGoalCompanionSkinTriggerBtn()?.focus?.();
+    }
+    return wasOpen;
+  }
+
+  function bindGoalCompanionSkinPopoverGlobalEvents() {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !goalCompanionSkinDocClickBound) {
+      goalCompanionSkinDocClickBound = true;
+      document.addEventListener('click', (e) => {
+        if (!goalCompanionSkinPopoverOpen) return;
+        const pop = getActiveGoalCompanionSkinPopoverEl();
+        const triggerBtn = getGoalCompanionSkinTriggerBtn();
+        if (
+          (pop && (e.target === pop || pop.contains?.(e.target))) ||
+          (triggerBtn && (e.target === triggerBtn || triggerBtn.contains?.(e.target))) ||
+          e.target?.closest?.('#gc-skin-popover') ||
+          e.target?.closest?.('.gc-skin-btn')
+        ) {
+          return;
+        }
+        closeGoalCompanionSkinPopover({ restoreFocus: false });
+      });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !goalCompanionSkinResizeBound) {
+      goalCompanionSkinResizeBound = true;
+      window.addEventListener('resize', () => {
+        if (!goalCompanionSkinPopoverOpen) return;
+        const pop = getActiveGoalCompanionSkinPopoverEl();
+        if (pop) positionGoalCompanionSkinPopover(pop);
+      });
+    }
+  }
+
+  function openGoalCompanionSkinPopover() {
+    if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') {
+      return false;
+    }
+    bindGoalCompanionSkinPopoverGlobalEvents();
+    const existing = getActiveGoalCompanionSkinPopoverEl();
+    if (existing) existing.remove?.();
+
+    const pop = document.createElement('div');
+    pop.id = 'gc-skin-popover';
+    pop.className = 'gc-skin-popover';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-modal', 'false');
+    document.body.appendChild(pop);
+
+    goalCompanionSkinPopoverEl = pop;
+    goalCompanionSkinPopoverOpen = true;
+    renderGoalCompanionSkinPopover();
+    syncGoalCompanionSkinButtonAria(true);
+
+    pop.addEventListener('click', (e) => {
+      e.stopPropagation?.();
+      const optBtn = e.target?.closest?.('[data-skin-opt]');
+      if (!optBtn) return;
+      const nextSkin = String(optBtn.dataset?.skinOpt || optBtn.getAttribute?.('data-skin-opt') || '').trim();
+      if (!nextSkin) return;
+      setGoalCompanionSkin(nextSkin);
+      closeGoalCompanionSkinPopover({ restoreFocus: true });
+    });
+
+    pop.addEventListener('keydown', (e) => {
+      const opts = [...(pop.querySelectorAll?.('.gc-skin-opt') || [])];
+      if (!opts.length) return;
+      if (e.key === 'Escape') {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        closeGoalCompanionSkinPopover({ restoreFocus: true });
+        return;
+      }
+      const curIdx = Math.max(0, opts.indexOf(document.activeElement));
+      if (e.key === 'ArrowRight') {
+        e.preventDefault?.();
+        opts[(curIdx + 1) % opts.length]?.focus?.();
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault?.();
+        opts[(curIdx - 1 + opts.length) % opts.length]?.focus?.();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault?.();
+        opts[(curIdx + 3) % opts.length]?.focus?.();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault?.();
+        opts[(curIdx - 3 + opts.length) % opts.length]?.focus?.();
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault?.();
+        opts[0]?.focus?.();
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault?.();
+        opts[opts.length - 1]?.focus?.();
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault?.();
+        const delta = e.shiftKey ? -1 : 1;
+        opts[(curIdx + delta + opts.length) % opts.length]?.focus?.();
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        const focused = opts[curIdx];
+        const nextSkin = String(
+          focused?.dataset?.skinOpt || focused?.getAttribute?.('data-skin-opt') || '',
+        ).trim();
+        if (nextSkin) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          setGoalCompanionSkin(nextSkin);
+          closeGoalCompanionSkinPopover({ restoreFocus: true });
+        }
+      }
+    });
+
+    const selectedBtn =
+      pop.querySelector?.(`.gc-skin-opt[data-skin-opt="${getGoalCompanionSkin()}"]`) ||
+      pop.querySelector?.('.gc-skin-opt');
+    selectedBtn?.focus?.();
+    return true;
+  }
+
+  function toggleGoalCompanionSkinPopover() {
+    if (typeof goalCompanionSkinPopoverOpen !== 'undefined' && goalCompanionSkinPopoverOpen) {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
+      return false;
+    }
+    return openGoalCompanionSkinPopover();
+  }
+
+  function renderAppearanceSettingsCard() {
+    if (typeof document === 'undefined') return false;
+    const card = document.querySelector?.('#settings-appearance-card') || document.getElementById?.('settings-appearance-card');
+    if (!card) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const skins =
+      typeof GOAL_COMPANION_SKINS !== 'undefined' && Array.isArray(GOAL_COMPANION_SKINS)
+        ? GOAL_COMPANION_SKINS
+        : ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot'];
+    const curSkin = getGoalCompanionSkin();
+    const curMotion = getMotionPreference();
+    const skinNames = t.gcSkinNames || {
+      orb: 'Orb',
+      pixel: 'Pixel',
+      geo: 'Geo',
+      fluid: 'Fluid',
+      pulse: 'Pulse',
+      bot: 'Bot',
+    };
+    const motionOpts = t.appearanceMotionOptions || { normal: 'Standard', soft: 'Soft', off: 'Off' };
+    const motionHints = t.appearanceMotionHints || {};
+
+    const hdrEl = document.getElementById?.('lbl-appearance-hdr');
+    if (hdrEl) hdrEl.textContent = t.appearanceHdr || 'Companion & Motion';
+    const resetEl = document.getElementById?.('btn-appearance-reset');
+    if (resetEl) resetEl.textContent = t.appearanceResetBtn || 'Reset Defaults';
+    const skinLblEl = document.getElementById?.('lbl-appearance-skin');
+    if (skinLblEl) skinLblEl.textContent = t.appearanceSkinLabel || 'Companion Skin';
+    const skinDescEl = document.getElementById?.('desc-appearance-skin');
+    if (skinDescEl) skinDescEl.textContent = t.appearanceSkinDesc || '';
+    const motionLblEl = document.getElementById?.('lbl-appearance-motion');
+    if (motionLblEl) motionLblEl.textContent = t.appearanceMotionLabel || 'Motion Intensity';
+    const motionDescEl = document.getElementById?.('desc-appearance-motion');
+    if (motionDescEl) motionDescEl.textContent = motionHints[curMotion] || '';
+
+    const skinGrid = document.getElementById?.('set-appearance-skin-grid');
+    if (skinGrid) {
+      const mood =
+        typeof computeGoalCompanionState === 'function'
+          ? computeGoalCompanionState(typeof lastSnap !== 'undefined' ? lastSnap : null).mood
+          : 'idle';
+      const localeVal = typeof curLocale !== 'undefined' ? curLocale : 'en';
+      const renderKey = JSON.stringify([localeVal, mood, curSkin]);
+      if (skinGrid._ptRenderKey !== renderKey) {
+        const checkSvg =
+          '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg>';
+        skinGrid.innerHTML = skins
+          .map((skinId) => {
+            const isSel = skinId === curSkin;
+            const label = skinNames[skinId] || skinId;
+            const svgHtml =
+              typeof renderGoalCompanionSvg === 'function'
+                ? renderGoalCompanionSvg(skinId, mood)
+                : '';
+            return (
+              `<button type="button" class="appearance-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-appearance-skin="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-pressed="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
+              `<span class="appearance-skin-preview">${svgHtml}</span>` +
+              `<span class="appearance-skin-name">${esc(label)}</span>` +
+              (isSel ? `<span class="appearance-skin-check" aria-hidden="true">${checkSvg}</span>` : '') +
+              `</button>`
+            );
+          })
+          .join('');
+        skinGrid._ptRenderKey = renderKey;
+      }
+    }
+
+    const motionSeg = document.getElementById?.('set-appearance-motion-seg');
+    if (motionSeg) {
+      for (const btn of [...(motionSeg.querySelectorAll?.('[data-motion-pref]') || [])]) {
+        const pref = String(btn.dataset?.motionPref || btn.getAttribute?.('data-motion-pref') || '').trim();
+        const isAct = pref === curMotion;
+        if (motionOpts[pref]) btn.textContent = motionOpts[pref];
+        btn.classList?.toggle?.('active', isAct);
+        btn.setAttribute?.('aria-checked', isAct ? 'true' : 'false');
+        btn.setAttribute?.('aria-pressed', isAct ? 'true' : 'false');
+      }
+    }
+    return true;
+  }
+
+  function bindAppearanceSettingsEvents() {
+    if (typeof document === 'undefined') return false;
+    const card = document.querySelector?.('#settings-appearance-card') || document.getElementById?.('settings-appearance-card');
+    if (!card || card._ptAppearanceBound) return false;
+    card._ptAppearanceBound = true;
+    card.addEventListener('click', (e) => {
+      const skinBtn = e.target?.closest?.('[data-appearance-skin]');
+      if (skinBtn) {
+        const skinId = String(
+          skinBtn.dataset?.appearanceSkin || skinBtn.getAttribute?.('data-appearance-skin') || '',
+        ).trim();
+        if (skinId) setGoalCompanionSkin(skinId);
+        return;
+      }
+      const motionBtn = e.target?.closest?.('[data-motion-pref]');
+      if (motionBtn) {
+        const pref = String(
+          motionBtn.dataset?.motionPref || motionBtn.getAttribute?.('data-motion-pref') || '',
+        ).trim();
+        if (pref) setMotionPreference(pref);
+        return;
+      }
+      const resetBtn = e.target?.closest?.('#btn-appearance-reset');
+      if (resetBtn) {
+        resetGoalCompanionAppearanceDefaults();
+      }
+    });
+    return true;
   }
 
   function expandWorkingThreadsSectionForJump() {
@@ -23382,12 +24422,24 @@
     return false;
   }
 
-  function handleGoalCompanionAction(action, actionEl) {
+  function handleGoalCompanionAction(action, actionEl, eventObj = null) {
     if (!action) return false;
+    if (action === 'open-skin-popover') {
+      if (eventObj?.shiftKey) {
+        closeGoalCompanionSkinPopover({ restoreFocus: false });
+        cycleGoalCompanionSkin();
+        return true;
+      }
+      return toggleGoalCompanionSkinPopover();
+    }
+    if (action !== 'cycle-skin') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
     if (action === 'poke') {
       return triggerGoalCompanionPoke();
     }
     if (action === 'cycle-skin') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
       cycleGoalCompanionSkin();
       return true;
     }
@@ -23526,7 +24578,7 @@
           actionEl.getAttribute?.('data-companion-action') ||
           '',
       ).trim();
-      handleGoalCompanionAction(action, actionEl);
+      handleGoalCompanionAction(action, actionEl, e);
     });
     return true;
   }
@@ -27765,6 +28817,9 @@
     if (typeof renderInstallGuardSettingsCard === 'function') {
       renderInstallGuardSettingsCard();
     }
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
+    }
   }
 
   async function loadSettingsData({ syncInputs = false, forceRefresh = false } = {}) {
@@ -27852,6 +28907,9 @@
     }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
+    }
+    if (typeof closeGoalCompanionSkinPopover === 'function') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     clearToast({ target: 'board' });
     settingsScreenOpen = true;
@@ -30059,6 +31117,9 @@
     }
     abortOpenThreadRequest();
     closeModelMenu({ restoreHeader: false });
+    if (typeof closeGoalCompanionSkinPopover === 'function') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
@@ -38500,6 +39561,9 @@
     elNewBtn.classList.toggle('active', open);
     document.getElementById('dispatch-msg').textContent = '';
     if (open) {
+      if (typeof closeGoalCompanionSkinPopover === 'function') {
+        closeGoalCompanionSkinPopover({ restoreFocus: false });
+      }
       if (currentTab !== 'threads') {
         if (typeof switchBoardTab === 'function') switchBoardTab('threads');
         else document.getElementById('tab-threads').click();
@@ -38525,6 +39589,9 @@
     }
     if (typeof closeThreadContextPopover === 'function') {
       closeThreadContextPopover({ restoreTrigger: false });
+    }
+    if (typeof closeGoalCompanionSkinPopover === 'function') {
+      closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     const prevTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
     const targetTab = nextTab === 'library' || nextTab === 'archived' ? nextTab : 'threads';
@@ -38685,6 +39752,9 @@
 
   if (typeof bindGoalCompanionEvents === 'function') {
     bindGoalCompanionEvents(document);
+  }
+  if (typeof bindAppearanceSettingsEvents === 'function') {
+    bindAppearanceSettingsEvents();
   }
   bindArchivedFilterEvents(document);
   bindArchivedSubtabsEvents(document);
@@ -39392,11 +40462,21 @@
         return;
       }
       if (typeof ctxPopoverOpen !== 'undefined' && ctxPopoverOpen) {
-        e.preventDefault();
-        e.stopPropagation();
+        e.preventDefault?.();
+        e.stopPropagation?.();
         if (typeof closeThreadContextPopover === 'function') {
           closeThreadContextPopover({ restoreTrigger: true });
         }
+        return;
+      }
+      if (
+        typeof goalCompanionSkinPopoverOpen !== 'undefined' &&
+        goalCompanionSkinPopoverOpen &&
+        typeof closeGoalCompanionSkinPopover === 'function'
+      ) {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        closeGoalCompanionSkinPopover({ restoreFocus: true });
         return;
       }
       if (
@@ -43119,6 +44199,9 @@
   }
 
   async function start() {
+    if (typeof applyMotionPreference === 'function' && typeof getMotionPreference === 'function') {
+      applyMotionPreference(getMotionPreference());
+    }
     applyLocale('en');
     await syncHostConversationScope();
     const fallbackParamWs = String(params.get('workspace') || '').trim();

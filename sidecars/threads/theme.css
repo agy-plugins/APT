@@ -1096,9 +1096,11 @@ button.row-act.away:hover:not(:disabled) {
   min-width: 0;
 }
 .gc-avatar-btn {
+  position: relative;
+  overflow: visible;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border-radius: var(--pt-r-md);
   border: 1px solid var(--gc-tone-border);
@@ -1110,6 +1112,15 @@ button.row-act.away:hover:not(:disabled) {
   cursor: pointer;
   transition: transform 0.16s var(--pt-ease), border-color 0.18s var(--pt-ease), background-color 0.18s var(--pt-ease);
 }
+.gc-avatar-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: calc(var(--pt-r-md) + 3px);
+  border: 1.5px solid var(--gc-tone);
+  opacity: 0;
+  pointer-events: none;
+}
 .gc-avatar-btn:hover {
   border-color: color-mix(in srgb, var(--gc-tone) 54%, transparent);
   background: color-mix(in srgb, var(--gc-tone) 18%, var(--pt-surface-1));
@@ -1118,14 +1129,14 @@ button.row-act.away:hover:not(:disabled) {
   transform: scale(0.94);
 }
 .gc-svg {
-  width: 28px;
-  height: 28px;
+  width: 31px;
+  height: 31px;
   display: block;
   transition: transform 0.2s var(--pt-ease), color 0.2s var(--pt-ease);
 }
 .gc-svg-pixel {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
 }
 
 @keyframes ptGoalCompanionPoke {
@@ -1134,8 +1145,75 @@ button.row-act.away:hover:not(:disabled) {
   68% { transform: scale(1.12) rotate(5deg); }
   100% { transform: scale(1) rotate(0deg); }
 }
+@keyframes ptGcPokeSoft {
+  0% { transform: scale(1) rotate(0deg); }
+  36% { transform: scale(0.95) rotate(-3deg); }
+  72% { transform: scale(1.04) rotate(2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes ptGcPokeBurst {
+  0% { transform: scale(0.55) rotate(-12deg); opacity: 0; }
+  28% { transform: scale(1.04) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1.28) rotate(14deg); opacity: 0; }
+}
+@keyframes ptGcEnterReady {
+  0% { transform: translateY(0) scale(1); }
+  38% { transform: translateY(-3px) scale(1.07); }
+  74% { transform: translateY(0.5px) scale(0.98); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes ptGcEnterReadySoft {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-1.5px) scale(1.03); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes ptGcEnterReadyRing {
+  0% { opacity: 0; transform: scale(0.9); }
+  35% { opacity: 0.72; transform: scale(1.03); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+@keyframes ptGcEnterAlert {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  45% { opacity: 0.68; transform: scale(1.04); }
+}
+@keyframes ptGcSegGlow {
+  0% { opacity: 0.45; transform: scaleY(0.86); }
+  45% { opacity: 1; transform: scaleY(1.34); }
+  100% { opacity: 1; transform: scaleY(1); }
+}
+@keyframes ptGcSkinPopoverIn {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .gc-avatar-btn.is-poked .gc-svg {
   animation: ptGoalCompanionPoke 0.46s var(--pt-ease) 1;
+}
+.gc-poke-burst {
+  position: absolute;
+  inset: -6px;
+  pointer-events: none;
+  color: var(--gc-tone);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  animation: ptGcPokeBurst 0.62s var(--pt-ease) 1 forwards;
+}
+.gc-poke-burst svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.goal-companion.gc-enter-ready .gc-avatar-btn {
+  animation: ptGcEnterReady 0.65s var(--pt-ease) 1;
+}
+.goal-companion.gc-enter-ready .gc-avatar-btn::after {
+  border-color: var(--pt-ok);
+  animation: ptGcEnterReadyRing 0.65s var(--pt-ease) 1 forwards;
+}
+.goal-companion.gc-enter-alert .gc-avatar-btn {
+  animation: ptGcEnterAlert 0.7s ease-in-out 2;
 }
 
 @keyframes ptGcOrbOrbit {
@@ -1151,6 +1229,36 @@ button.row-act.away:hover:not(:disabled) {
 @keyframes ptGcGeoPulse {
   0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.88; }
   50% { transform: scale(1.06) rotate(8deg); opacity: 1; }
+}
+@keyframes ptGcFluidBreathe {
+  0%, 100% { transform: scale(1, 1) translateY(0px); opacity: 0.93; }
+  45% { transform: scale(1.035, 0.975) translateY(-0.6px); opacity: 1; }
+  78% { transform: scale(0.985, 1.02) translateY(0.4px); opacity: 0.96; }
+}
+@keyframes ptGcFluidTurbo {
+  0%, 100% { transform: scale(1, 1) translateY(0px); opacity: 0.94; }
+  42% { transform: scale(1.06, 0.94) translateY(-1px); opacity: 1; }
+  76% { transform: scale(0.96, 1.045) translateY(0.5px); opacity: 0.97; }
+}
+@keyframes ptGcBotBeacon {
+  0%, 100% { transform: scale(1) translateY(0px); opacity: 0.74; }
+  50% { transform: scale(1.1) translateY(-0.6px); opacity: 1; }
+}
+@keyframes ptGcPulseWave {
+  0%, 100% { transform: scaleY(0.62); opacity: 0.76; }
+  50% { transform: scaleY(1.22); opacity: 1; }
+}
+@keyframes ptGcPulseWaveTurbo {
+  0%, 100% { transform: scaleY(0.54); opacity: 0.82; }
+  50% { transform: scaleY(1.36); opacity: 1; }
+}
+@keyframes ptGcPulseWaveSoft {
+  0%, 100% { transform: scaleY(0.84); opacity: 0.74; }
+  50% { transform: scaleY(1.1); opacity: 0.96; }
+}
+@keyframes ptGcPulseAlert {
+  0%, 100% { transform: scaleY(0.84); opacity: 0.78; }
+  45% { transform: scaleY(1.32); opacity: 1; }
 }
 @keyframes ptGcSegPulse {
   0%, 100% { opacity: 0.72; transform: scaleY(1.18); }
@@ -1202,17 +1310,34 @@ button.row-act.away:hover:not(:disabled) {
   animation-duration: 1.35s;
 }
 
-.goal-companion[data-mood="ready"] .gc-orb-ring,
 .goal-companion[data-mood="waiting"] .gc-orb-ring {
-  animation-duration: 14s;
+  animation-duration: 12s;
 }
-.goal-companion[data-mood="ready"] .gc-px-eyes,
 .goal-companion[data-mood="waiting"] .gc-px-eyes {
-  animation-duration: 4.8s;
+  animation-duration: 3.8s;
 }
-.goal-companion[data-mood="ready"] .gc-geo-core,
 .goal-companion[data-mood="waiting"] .gc-geo-core {
-  animation-duration: 4.4s;
+  animation-duration: 3.8s;
+}
+
+.goal-companion[data-mood="ready"] .gc-orb-ring {
+  animation-duration: 16s;
+}
+.goal-companion[data-mood="ready"] .gc-px-eyes {
+  animation-duration: 5.2s;
+}
+.goal-companion[data-mood="ready"] .gc-geo-core {
+  animation-duration: 5s;
+}
+
+.goal-companion[data-mood="alert"] .gc-orb-ring {
+  animation-duration: 6.5s;
+}
+.goal-companion[data-mood="alert"] .gc-px-eyes {
+  animation-duration: 2.2s;
+}
+.goal-companion[data-mood="alert"] .gc-geo-core {
+  animation-duration: 2s;
 }
 
 .goal-companion[data-mood="idle"] .gc-orb-ring {
@@ -1227,8 +1352,326 @@ button.row-act.away:hover:not(:disabled) {
 
 .goal-companion[data-mood="unbound"] .gc-orb-ring,
 .goal-companion[data-mood="unbound"] .gc-px-eyes,
-.goal-companion[data-mood="unbound"] .gc-geo-core {
+.goal-companion[data-mood="unbound"] .gc-geo-core,
+.gc-svg[data-mood="unbound"] .gc-orb-ring,
+.gc-svg[data-mood="unbound"] .gc-px-eyes,
+.gc-svg[data-mood="unbound"] .gc-geo-core {
   animation: none;
+}
+
+/* Skin overrides reusing top-level infinite loop classes (zero extra infinite keywords) */
+.gc-svg-fluid .gc-fluid-body {
+  animation-name: ptGcFluidBreathe;
+  animation-duration: 4.2s;
+  animation-timing-function: ease-in-out;
+}
+.gc-svg-fluid[data-mood="turbo"] .gc-fluid-body {
+  animation-name: ptGcFluidTurbo;
+  animation-duration: 1.9s;
+}
+.gc-svg-fluid[data-mood="turbo"] .gc-fluid-eyes {
+  animation-duration: 2.5s;
+}
+.gc-svg-fluid[data-mood="working"] .gc-fluid-body {
+  animation-duration: 2.8s;
+}
+.gc-svg-fluid[data-mood="working"] .gc-fluid-eyes {
+  animation-duration: 3.2s;
+}
+.gc-svg-fluid[data-mood="waiting"] .gc-fluid-body {
+  animation-duration: 4s;
+}
+.gc-svg-fluid[data-mood="waiting"] .gc-fluid-eyes {
+  animation-duration: 3.8s;
+}
+.gc-svg-fluid[data-mood="ready"] .gc-fluid-body {
+  animation-duration: 4.8s;
+}
+.gc-svg-fluid[data-mood="ready"] .gc-fluid-eyes {
+  animation-duration: 5s;
+}
+.gc-svg-fluid[data-mood="alert"] .gc-fluid-body {
+  animation-duration: 2.2s;
+}
+.gc-svg-fluid[data-mood="alert"] .gc-fluid-eyes {
+  animation-duration: 2.2s;
+}
+.gc-svg-fluid[data-mood="idle"] .gc-fluid-body {
+  animation-duration: 6.4s;
+}
+.gc-svg-fluid[data-mood="idle"] .gc-fluid-eyes {
+  animation-duration: 6.2s;
+}
+
+.gc-svg-bot .gc-bot-antenna {
+  animation-name: ptGcBotBeacon;
+  animation-duration: 2.8s;
+  animation-timing-function: ease-in-out;
+}
+.gc-svg-bot[data-mood="turbo"] .gc-bot-antenna {
+  animation-duration: 1.3s;
+}
+.gc-svg-bot[data-mood="turbo"] .gc-bot-eyes {
+  animation-duration: 2.4s;
+}
+.gc-svg-bot[data-mood="working"] .gc-bot-antenna {
+  animation-duration: 1.9s;
+}
+.gc-svg-bot[data-mood="working"] .gc-bot-eyes {
+  animation-duration: 3.1s;
+}
+.gc-svg-bot[data-mood="waiting"] .gc-bot-antenna {
+  animation-duration: 2.6s;
+}
+.gc-svg-bot[data-mood="waiting"] .gc-bot-eyes {
+  animation-duration: 3.6s;
+}
+.gc-svg-bot[data-mood="ready"] .gc-bot-antenna {
+  animation-duration: 3.8s;
+}
+.gc-svg-bot[data-mood="ready"] .gc-bot-eyes {
+  animation-duration: 5s;
+}
+.gc-svg-bot[data-mood="alert"] .gc-bot-antenna {
+  animation-duration: 1.4s;
+}
+.gc-svg-bot[data-mood="alert"] .gc-bot-eyes {
+  animation-duration: 2.1s;
+}
+.gc-svg-bot[data-mood="idle"] .gc-bot-antenna {
+  animation-duration: 4.8s;
+}
+.gc-svg-bot[data-mood="idle"] .gc-bot-eyes {
+  animation-duration: 6.2s;
+}
+
+.gc-svg-pulse .gc-pulse-bar {
+  animation-name: ptGcPulseWave;
+  animation-duration: 1.2s;
+  animation-timing-function: ease-in-out;
+  animation-delay: var(--gc-wave-delay, 0ms);
+}
+.gc-svg-pulse[data-mood="turbo"] .gc-pulse-bar {
+  animation-name: ptGcPulseWaveTurbo;
+  animation-duration: 0.55s;
+}
+.gc-svg-pulse[data-mood="working"] .gc-pulse-bar {
+  animation-name: ptGcPulseWave;
+  animation-duration: 0.85s;
+}
+.gc-svg-pulse[data-mood="waiting"] .gc-pulse-bar {
+  animation-name: ptGcPulseWaveSoft;
+  animation-duration: 2.6s;
+}
+.gc-svg-pulse[data-mood="idle"] .gc-pulse-bar {
+  animation-name: ptGcPulseWaveSoft;
+  animation-duration: 4.2s;
+}
+.gc-svg-pulse[data-mood="alert"] .gc-pulse-bar {
+  animation-name: ptGcPulseAlert;
+  animation-duration: 0.65s;
+  animation-iteration-count: 2;
+  animation-fill-mode: both;
+}
+.gc-svg-pulse[data-mood="ready"] .gc-pulse-bar,
+.gc-svg-pulse[data-mood="unbound"] .gc-pulse-bar {
+  animation: none;
+}
+
+/* Soft motion tier (~2x slower rhythms & gentler micro-feedback) */
+:root[data-motion="soft"] .gc-avatar-btn.is-poked .gc-svg {
+  animation-name: ptGcPokeSoft;
+  animation-duration: 0.62s;
+}
+:root[data-motion="soft"] .goal-companion.gc-enter-ready .gc-avatar-btn {
+  animation-name: ptGcEnterReadySoft;
+  animation-duration: 0.85s;
+}
+:root[data-motion="soft"] .gc-orb-ring {
+  animation-duration: 24s;
+}
+:root[data-motion="soft"] .gc-px-eyes {
+  animation-duration: 8.4s;
+}
+:root[data-motion="soft"] .gc-geo-core {
+  animation-duration: 7.2s;
+}
+:root[data-motion="soft"] .gc-seg.is-active {
+  animation-duration: 3s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-orb-ring,
+:root[data-motion="soft"] .gc-svg-orb[data-mood="turbo"] .gc-orb-ring {
+  animation-duration: 11s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-px-eyes,
+:root[data-motion="soft"] .gc-svg-pixel[data-mood="turbo"] .gc-px-eyes {
+  animation-duration: 5.2s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo[data-mood="turbo"] .gc-geo-core {
+  animation-duration: 3.6s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-seg.is-active {
+  animation-duration: 2.1s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-orb-ring,
+:root[data-motion="soft"] .gc-svg-orb[data-mood="working"] .gc-orb-ring {
+  animation-duration: 16s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-px-eyes,
+:root[data-motion="soft"] .gc-svg-pixel[data-mood="working"] .gc-px-eyes {
+  animation-duration: 6.4s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo[data-mood="working"] .gc-geo-core {
+  animation-duration: 4.8s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-seg.is-active {
+  animation-duration: 2.7s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="waiting"] .gc-orb-ring,
+:root[data-motion="soft"] .gc-svg-orb[data-mood="waiting"] .gc-orb-ring {
+  animation-duration: 24s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="waiting"] .gc-px-eyes,
+:root[data-motion="soft"] .gc-svg-pixel[data-mood="waiting"] .gc-px-eyes {
+  animation-duration: 7.6s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="waiting"] .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo[data-mood="waiting"] .gc-geo-core {
+  animation-duration: 7.6s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="ready"] .gc-orb-ring,
+:root[data-motion="soft"] .gc-svg-orb[data-mood="ready"] .gc-orb-ring {
+  animation-duration: 32s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="ready"] .gc-px-eyes,
+:root[data-motion="soft"] .gc-svg-pixel[data-mood="ready"] .gc-px-eyes {
+  animation-duration: 10.4s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="ready"] .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo[data-mood="ready"] .gc-geo-core {
+  animation-duration: 10s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="alert"] .gc-orb-ring,
+:root[data-motion="soft"] .gc-svg-orb[data-mood="alert"] .gc-orb-ring {
+  animation-duration: 13s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="alert"] .gc-px-eyes,
+:root[data-motion="soft"] .gc-svg-pixel[data-mood="alert"] .gc-px-eyes {
+  animation-duration: 4.4s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="alert"] .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo[data-mood="alert"] .gc-geo-core {
+  animation-duration: 4s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="idle"] .gc-orb-ring,
+:root[data-motion="soft"] .gc-svg-orb[data-mood="idle"] .gc-orb-ring {
+  animation-duration: 42s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="idle"] .gc-px-eyes,
+:root[data-motion="soft"] .gc-svg-pixel[data-mood="idle"] .gc-px-eyes {
+  animation-duration: 12.8s;
+}
+:root[data-motion="soft"] .goal-companion[data-mood="idle"] .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo[data-mood="idle"] .gc-geo-core {
+  animation-duration: 13.6s;
+}
+:root[data-motion="soft"] .gc-svg-fluid .gc-fluid-body {
+  animation-duration: 8.4s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="turbo"] .gc-fluid-body {
+  animation-duration: 3.8s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="turbo"] .gc-fluid-eyes {
+  animation-duration: 5s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="working"] .gc-fluid-body {
+  animation-duration: 5.6s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="working"] .gc-fluid-eyes {
+  animation-duration: 6.4s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="waiting"] .gc-fluid-body {
+  animation-duration: 8s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="waiting"] .gc-fluid-eyes {
+  animation-duration: 7.6s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="ready"] .gc-fluid-body {
+  animation-duration: 9.6s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="ready"] .gc-fluid-eyes {
+  animation-duration: 10s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="alert"] .gc-fluid-body {
+  animation-duration: 4.4s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="alert"] .gc-fluid-eyes {
+  animation-duration: 4.4s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="idle"] .gc-fluid-body {
+  animation-duration: 12.8s;
+}
+:root[data-motion="soft"] .gc-svg-fluid[data-mood="idle"] .gc-fluid-eyes {
+  animation-duration: 12.4s;
+}
+:root[data-motion="soft"] .gc-svg-bot .gc-bot-antenna {
+  animation-duration: 5.6s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="turbo"] .gc-bot-antenna {
+  animation-duration: 2.6s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="turbo"] .gc-bot-eyes {
+  animation-duration: 4.8s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="working"] .gc-bot-antenna {
+  animation-duration: 3.8s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="working"] .gc-bot-eyes {
+  animation-duration: 6.2s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="waiting"] .gc-bot-antenna {
+  animation-duration: 5.2s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="waiting"] .gc-bot-eyes {
+  animation-duration: 7.2s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="ready"] .gc-bot-antenna {
+  animation-duration: 7.6s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="ready"] .gc-bot-eyes {
+  animation-duration: 10s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="alert"] .gc-bot-antenna {
+  animation-duration: 2.8s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="alert"] .gc-bot-eyes {
+  animation-duration: 4.2s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="idle"] .gc-bot-antenna {
+  animation-duration: 9.6s;
+}
+:root[data-motion="soft"] .gc-svg-bot[data-mood="idle"] .gc-bot-eyes {
+  animation-duration: 12.4s;
+}
+:root[data-motion="soft"] .gc-svg-pulse .gc-pulse-bar {
+  animation-duration: 2.4s;
+}
+:root[data-motion="soft"] .gc-svg-pulse[data-mood="turbo"] .gc-pulse-bar {
+  animation-duration: 1.1s;
+}
+:root[data-motion="soft"] .gc-svg-pulse[data-mood="working"] .gc-pulse-bar {
+  animation-duration: 1.7s;
+}
+:root[data-motion="soft"] .gc-svg-pulse[data-mood="waiting"] .gc-pulse-bar {
+  animation-duration: 5s;
+}
+:root[data-motion="soft"] .gc-svg-pulse[data-mood="idle"] .gc-pulse-bar {
+  animation-duration: 8s;
+}
+:root[data-motion="soft"] .gc-svg-pulse[data-mood="alert"] .gc-pulse-bar {
+  animation-duration: 1.2s;
 }
 
 .gc-copy {
@@ -1386,6 +1829,16 @@ button.row-act.away:hover:not(:disabled) {
   box-shadow: 0 0 6px color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 52%, transparent);
   will-change: transform, opacity;
   animation: ptGcSegPulse 1.5s ease-in-out infinite;
+}
+.gc-seg.is-just-filled {
+  will-change: transform, opacity;
+  animation: ptGcSegGlow 0.52s var(--pt-ease) 1;
+}
+.gc-pct {
+  transition: transform 0.24s var(--pt-ease), color 0.2s var(--pt-ease);
+}
+.gc-pct.is-boosted {
+  transform: scale(1.08);
 }
 .gc-prog-label {
   flex: none;
@@ -1559,6 +2012,142 @@ button.gc-pill:hover {
 }
 :root[data-theme="light"] .gc-sub.is-poked {
   color: color-mix(in srgb, var(--gc-tone) 82%, #111827);
+}
+
+/* Goal Companion Skin Popover (#gc-skin-popover) */
+.gc-skin-btn[aria-expanded="true"] {
+  border-color: var(--pt-accent);
+  background: var(--pt-accent-soft);
+  color: var(--pt-fg);
+}
+.gc-skin-popover {
+  position: fixed;
+  z-index: 48;
+  width: min(288px, calc(100vw - 16px));
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  border-radius: 11px;
+  border: 1px solid var(--pt-line-strong);
+  background: color-mix(in srgb, var(--pt-fg) 4.5%, var(--pt-bg));
+  color: var(--pt-fg);
+  box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.52), 0 3px 10px rgba(0, 0, 0, 0.28);
+  padding: 10px;
+  animation: ptGcSkinPopoverIn 0.14s var(--pt-ease) both;
+}
+.gc-skin-pop-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.gc-skin-pop-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pt-fg);
+}
+.gc-skin-pop-hint {
+  font-size: 10px;
+  color: var(--pt-dim);
+  white-space: nowrap;
+}
+.gc-skin-pop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.gc-skin-opt {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 5px 7px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-fg-2);
+  cursor: pointer;
+  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease), transform 0.12s var(--pt-ease);
+}
+.gc-skin-opt:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-3);
+  color: var(--pt-fg);
+}
+.gc-skin-opt:focus-visible {
+  outline: 1.5px solid var(--pt-accent);
+  outline-offset: 1px;
+}
+.gc-skin-opt.is-selected {
+  border-color: var(--pt-accent);
+  background: var(--pt-accent-soft);
+  color: var(--pt-accent);
+}
+.gc-skin-opt-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+}
+.gc-skin-opt-preview .gc-svg {
+  width: 28px;
+  height: 28px;
+}
+.gc-skin-opt-preview .gc-svg-pixel {
+  width: 23px;
+  height: 23px;
+}
+.gc-skin-opt-name {
+  display: block;
+  max-width: 100%;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--pt-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-skin-opt.is-selected .gc-skin-opt-name {
+  font-weight: 600;
+}
+.gc-skin-opt-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 13px;
+  height: 13px;
+  border-radius: var(--pt-r-pill);
+  background: var(--pt-accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.gc-skin-opt-check svg {
+  width: 9px;
+  height: 9px;
+}
+:root[data-theme="light"] .gc-skin-popover {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 12px 30px -6px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+:root[data-theme="light"] .gc-skin-opt:not(.is-selected):not(:hover) {
+  background: var(--pt-surface-1);
+}
+:root[data-theme="light"] .gc-skin-opt.is-selected {
+  background: color-mix(in srgb, var(--pt-accent) 12%, #ffffff);
+  color: #0369a1;
+}
+:root[data-theme="light"] .gc-skin-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--pt-accent) 13%, #ffffff);
+  color: #0369a1;
 }
 
 /* Card B: Running Card (.running-card) */
@@ -7379,19 +7968,71 @@ button.send-circle.running-stop.is-canceling:disabled {
   }
   .goal-companion,
   .goal-companion .gc-avatar-btn,
+  .goal-companion .gc-avatar-btn::after,
   .goal-companion .gc-avatar-btn.is-poked .gc-svg,
+  .goal-companion .gc-poke-burst,
   .goal-companion .gc-orb-ring,
   .goal-companion .gc-px-eyes,
   .goal-companion .gc-geo-core,
+  .goal-companion .gc-fluid-body,
+  .goal-companion .gc-fluid-eyes,
+  .goal-companion .gc-bot-antenna,
+  .goal-companion .gc-bot-eyes,
+  .goal-companion .gc-pulse-bar,
   .goal-companion .gc-focus-btn,
   .goal-companion .gc-prog-btn,
   .goal-companion .gc-seg,
   .goal-companion .gc-seg.is-active,
-  .goal-companion .gc-pill {
+  .goal-companion .gc-seg.is-just-filled,
+  .goal-companion .gc-pct,
+  .goal-companion .gc-pill,
+  .gc-skin-popover,
+  .gc-svg-fluid .gc-fluid-body,
+  .gc-svg-bot .gc-bot-antenna,
+  .gc-svg-pulse .gc-pulse-bar {
     animation: none !important;
     transition: none !important;
     transform: none !important;
   }
+}
+
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-motion="off"] .animate-shimmer-text {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+:root[data-motion="off"] .goal-companion,
+:root[data-motion="off"] .goal-companion .gc-avatar-btn,
+:root[data-motion="off"] .goal-companion .gc-avatar-btn::after,
+:root[data-motion="off"] .goal-companion .gc-avatar-btn.is-poked .gc-svg,
+:root[data-motion="off"] .goal-companion .gc-poke-burst,
+:root[data-motion="off"] .goal-companion .gc-orb-ring,
+:root[data-motion="off"] .goal-companion .gc-px-eyes,
+:root[data-motion="off"] .goal-companion .gc-geo-core,
+:root[data-motion="off"] .goal-companion .gc-fluid-body,
+:root[data-motion="off"] .goal-companion .gc-fluid-eyes,
+:root[data-motion="off"] .goal-companion .gc-bot-antenna,
+:root[data-motion="off"] .goal-companion .gc-bot-eyes,
+:root[data-motion="off"] .goal-companion .gc-pulse-bar,
+:root[data-motion="off"] .goal-companion .gc-focus-btn,
+:root[data-motion="off"] .goal-companion .gc-prog-btn,
+:root[data-motion="off"] .goal-companion .gc-seg,
+:root[data-motion="off"] .goal-companion .gc-seg.is-active,
+:root[data-motion="off"] .goal-companion .gc-seg.is-just-filled,
+:root[data-motion="off"] .goal-companion .gc-pct,
+:root[data-motion="off"] .goal-companion .gc-pill,
+:root[data-motion="off"] .gc-skin-popover,
+:root[data-motion="off"] .gc-svg-fluid .gc-fluid-body,
+:root[data-motion="off"] .gc-svg-bot .gc-bot-antenna,
+:root[data-motion="off"] .gc-svg-pulse .gc-pulse-bar {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
 }
 
 /* ==================== ARCHIVED LEFTOVER WORKTREE ACTIONS & IN-DOM MODAL ==================== */
@@ -8159,6 +8800,113 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   }
   .settings-model-row.has-engine .settings-col-engine {
     grid-column: auto;
+  }
+}
+
+/* ==================== LOCAL APPEARANCE & MOTION PREFERENCES CARD ==================== */
+.appearance-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.appearance-skin-opt {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 7px 8px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg-2);
+  cursor: pointer;
+  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
+}
+.appearance-skin-opt:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-3);
+  color: var(--pt-fg);
+}
+.appearance-skin-opt:focus-visible {
+  outline: 1.5px solid var(--pt-accent);
+  outline-offset: 1px;
+}
+.appearance-skin-opt.is-selected {
+  border-color: var(--pt-accent);
+  background: var(--pt-accent-soft);
+  color: var(--pt-accent);
+}
+.appearance-skin-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--pt-r-sm);
+  background: color-mix(in srgb, currentColor 10%, var(--pt-surface-1));
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.appearance-skin-preview .gc-svg {
+  width: 28px;
+  height: 28px;
+}
+.appearance-skin-preview .gc-svg-pixel {
+  width: 23px;
+  height: 23px;
+}
+.appearance-skin-name {
+  display: block;
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--pt-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appearance-skin-opt.is-selected .appearance-skin-name {
+  font-weight: 600;
+}
+.appearance-skin-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--pt-r-pill);
+  background: var(--pt-accent);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.appearance-skin-check svg {
+  width: 9px;
+  height: 9px;
+}
+.seg-group.appearance-motion-seg {
+  width: 100%;
+}
+.appearance-motion-seg .seg-btn {
+  height: 25px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+:root[data-theme="light"] .appearance-skin-opt:not(.is-selected):not(:hover) {
+  background: var(--pt-surface-1);
+}
+:root[data-theme="light"] .appearance-skin-opt.is-selected {
+  background: color-mix(in srgb, var(--pt-accent) 11%, #ffffff);
+  color: #0369a1;
+}
+@media (max-width: 360px) {
+  .appearance-skin-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -12657,16 +13405,23 @@ button.row-act.act-warn:hover:not(:disabled) {
     gap: 7px;
   }
   .gc-avatar-btn {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
   }
   .gc-svg {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
   }
   .gc-svg-pixel {
-    width: 21px;
-    height: 21px;
+    width: 22px;
+    height: 22px;
+  }
+  .gc-skin-popover {
+    width: min(276px, calc(100vw - 14px));
+    padding: 8px;
+  }
+  .gc-skin-pop-grid {
+    gap: 5px;
   }
   .gc-skin-btn {
     padding: 0 5px;
