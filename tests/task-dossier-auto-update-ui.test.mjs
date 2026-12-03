@@ -1324,6 +1324,7 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
   let includeBgCap = false;
   let simulateLegacySettingsPayload = true;
   let forceSaveHttpStatus = 0;
+  let deferredSettingsSave = null;
   let curRepo = repoA;
 
   const makeCaps = () => [
@@ -1366,12 +1367,18 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
             json: { ok: false, error: 'Method Not Allowed', serverInfo },
           };
         }
+        if (deferredSettingsSave) {
+          const gate = deferredSettingsSave;
+          deferredSettingsSave = null;
+          gate.onRequestStart?.(body);
+          await gate.promise;
+        }
         const saved = await saveSettingsWithFastResponse({
           ...body,
-          workspacePath: curRepo,
+          workspacePath: body.workspaceKey || curRepo,
           workspaceKey: body.workspaceKey || curRepo,
         });
-        return { json: { ...saved, serverInfo } };
+        return { json: { ...saved, scopeKey: body.workspaceKey || curRepo, serverInfo } };
       }
       if (url.startsWith('/api/settings')) {
         const curSettings = loadSettings();
@@ -1651,6 +1658,94 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     assert.equal(api.getState().dossierAutoDirtyByUser, false);
     assert.equal(api.getState().dossierAutoDraftMode, '');
     assert.equal(api.getState().dossierAutoDraftCooldownMin, '');
+
+    // 10. Late settings_save response after workspace switch AND Global<->Project scope switch must be ignored safely
+    curRepo = repoA;
+    await env.triggerWorkspaceChange(repoA);
+    doc.getElementById('btn-scope-project').click();
+    assert.equal(api.getState().settingsScope, 'project');
+
+    let resolveDeferredSaveA = null;
+    let deferredSaveAStarted = false;
+    deferredSettingsSave = {
+      promise: new Promise((resolve) => {
+        resolveDeferredSaveA = resolve;
+      }),
+      onRequestStart: () => {
+        deferredSaveAStarted = true;
+      },
+    };
+    modeEl.value = 'off';
+    modeEl.dispatchEvent({ type: 'change', bubbles: true });
+    cooldownEl.value = '19';
+    cooldownEl.dispatchEvent({ type: 'input', bubbles: true });
+    saveBtn.click();
+    await flushMicrotasks(4);
+    assert.equal(deferredSaveAStarted, true, 'In-flight settings_save request must be active for repoA');
+    assert.equal(api.getState().dossierAutoSaving, true);
+
+    // Switch workspace to repoB while repoA save is still in flight, then edit repoB draft
+    curRepo = repoB;
+    await env.triggerWorkspaceChange(repoB);
+    assert.equal(api.getState().dossierAutoSaving, false);
+    assert.equal(saveBtn.disabled, false);
+    modeEl.value = 'complete_only';
+    modeEl.dispatchEvent({ type: 'change', bubbles: true });
+    cooldownEl.value = '17';
+    cooldownEl.dispatchEvent({ type: 'input', bubbles: true });
+    toastEl.textContent = '';
+
+    // Resolve stale repoA save -> repoB loadedSettingsData, dirty draft, and unlocked save button MUST remain intact!
+    resolveDeferredSaveA();
+    await flushMicrotasks(8);
+    assert.equal(api.getState().loadedSettingsData.scopeKey, repoB);
+    assert.equal(api.getState().dossierAutoDirtyByUser, true);
+    assert.equal(modeEl.value, 'complete_only');
+    assert.equal(cooldownEl.value, '17');
+    assert.equal(api.getState().dossierAutoSaving, false);
+    assert.equal(saveBtn.disabled, false);
+    assert.equal(toastEl.textContent, '', 'Stale repoA save must not flash toast over repoB');
+
+    // Also test Project -> Global switch while project save on repoB is still in flight
+    let resolveDeferredSaveProj = null;
+    let deferredSaveProjStarted = false;
+    deferredSettingsSave = {
+      promise: new Promise((resolve) => {
+        resolveDeferredSaveProj = resolve;
+      }),
+      onRequestStart: () => {
+        deferredSaveProjStarted = true;
+      },
+    };
+    modeEl.value = 'milestone';
+    modeEl.dispatchEvent({ type: 'change', bubbles: true });
+    cooldownEl.value = '9';
+    cooldownEl.dispatchEvent({ type: 'input', bubbles: true });
+    saveBtn.click();
+    await flushMicrotasks(4);
+    assert.equal(deferredSaveProjStarted, true);
+    assert.equal(api.getState().dossierAutoSaving, true);
+
+    doc.getElementById('btn-scope-global').click();
+    assert.equal(api.getState().settingsScope, 'global');
+    assert.equal(api.getState().dossierAutoSaving, false);
+    assert.equal(saveBtn.disabled, false);
+    modeEl.value = 'off';
+    modeEl.dispatchEvent({ type: 'change', bubbles: true });
+    cooldownEl.value = '33';
+    cooldownEl.dispatchEvent({ type: 'input', bubbles: true });
+    toastEl.textContent = '';
+
+    resolveDeferredSaveProj();
+    await flushMicrotasks(8);
+    assert.equal(api.getState().settingsScope, 'global');
+    assert.equal(api.getState().dossierAutoDirtyByUser, true);
+    assert.equal(modeEl.value, 'off');
+    assert.equal(cooldownEl.value, '33');
+    assert.equal(api.getState().dossierAutoSaving, false);
+    assert.equal(saveBtn.disabled, false);
+    assert.equal(toastEl.textContent, '', 'Stale project save must not flash toast over Global tab');
+
     assert.equal(fetchCalls.some((c) => c.url.includes('_get')), false);
     assert.equal(env.nativeDialogs.length, 0);
   } finally {

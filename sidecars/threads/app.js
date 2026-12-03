@@ -5459,6 +5459,7 @@
   let codexDraftSandbox = 'workspace-write'; // 'follow' | 'workspace-write' | 'danger-full-access'
   let codexToastTimer = null;
   let dossierAutoSaving = false;
+  let dossierAutoSaveSeq = 0;
   let dossierAutoDirtyByUser = false;
   let dossierAutoDraftMode = '';
   let dossierAutoDraftCooldownMin = '';
@@ -6025,6 +6026,8 @@
     if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
     if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
     if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+    if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
+    if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
@@ -6121,7 +6124,9 @@
         if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
         if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
         if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
-        if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+        if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
+    if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
+    if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
         if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
         if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
         if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
@@ -31039,6 +31044,8 @@
     settingsDirtyByUser = false;
     wdDirtyByUser = false;
     codexDirtyByUser = false;
+    if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
+    if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
@@ -41399,7 +41406,9 @@
           if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
           if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
           if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
-          if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+          if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
+    if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
+    if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
           if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
           if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
           if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
@@ -43696,7 +43705,9 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
-      if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+      if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
+    if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
+    if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
       if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
       if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('global');
@@ -43712,7 +43723,9 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
-      if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+      if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
+    if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
+    if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
       if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
       if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
@@ -45585,6 +45598,26 @@
       draftPatch = draftRes.patch;
     }
 
+    const reqSeq = (dossierAutoSaveSeq += 1);
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const reqSettingsScope = typeof settingsScope !== 'undefined' ? settingsScope : 'global';
+    const reqScopeKey = scopeKey;
+    const isStaleDossierAutoSave = () => {
+      if (reqSeq !== dossierAutoSaveSeq) return true;
+      if ((typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch) return true;
+      if ((typeof settingsScope !== 'undefined' ? settingsScope : 'global') !== reqSettingsScope) {
+        return true;
+      }
+      const curLoadedKey = String(
+        loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || '',
+      );
+      const curActiveKey =
+        typeof activeScopeKey !== 'undefined' ? String(activeScopeKey || '') : '';
+      const curEffectiveKey = curActiveKey || curLoadedKey;
+      if (reqScopeKey && curEffectiveKey && curEffectiveKey !== reqScopeKey) return true;
+      return false;
+    };
+
     dossierAutoSaving = true;
     clearDossierAutoToast();
     if (dom.errEl) {
@@ -45597,6 +45630,7 @@
       if (typeof syncHostConversationScope === 'function') {
         await syncHostConversationScope();
       }
+      if (isStaleDossierAutoSave()) return;
       const prevScopeKey = loadedSettingsData?.scopeKey || '';
       const basePayload = {
         scope: activeScope,
@@ -45615,6 +45649,7 @@
         payload,
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
+      if (isStaleDossierAutoSave()) return;
       if (!res?.ok || (!res?.settings?.dossierAutoRefresh && !res?.effective?.dossierAutoRefresh)) {
         const msg =
           res?.error || (res?.ok ? t.dossierAutoUnsupportedErr : t.dossierAutoSaveErr);
@@ -45657,6 +45692,7 @@
           : t.dossierAutoSavedToast,
       );
     } catch (err) {
+      if (isStaleDossierAutoSave()) return;
       const msg = err?.message || t.dossierAutoSaveErr;
       const curDom = getDossierAutoSettingsDom();
       if (curDom.errEl) {
@@ -45665,8 +45701,10 @@
       }
       flashDossierAutoToast(msg, 'err', 3600);
     } finally {
-      dossierAutoSaving = false;
-      renderDossierAutoRefreshSettingsCard(false);
+      if (reqSeq === dossierAutoSaveSeq) {
+        dossierAutoSaving = false;
+        renderDossierAutoRefreshSettingsCard(false);
+      }
     }
   }
 

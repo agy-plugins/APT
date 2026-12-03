@@ -131,14 +131,14 @@ process.stdout.write(JSON.stringify({ response: { sendMessage: { recipientId: 'o
   return shFile;
 }
 
-function startMockLs(t) {
+function startMockLs(t, { onGetConversation = null } = {}) {
   let seq = 0;
   const conversations = {};
   const createCalls = [];
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
+    req.on('end', async () => {
       const path = String(req.url || '').split('?')[0];
       let body = {};
       try {
@@ -170,6 +170,9 @@ function startMockLs(t) {
       if (path.endsWith('/GetConversation')) {
         const cid = String(body.conversationId || body.id || '');
         const conv = conversations[cid] || null;
+        if (typeof onGetConversation === 'function') {
+          await onGetConversation({ cid, conv, body, conversations });
+        }
         if (!conv) {
           res.statusCode = 404;
           res.end(JSON.stringify({ error: 'not found' }));
@@ -1306,6 +1309,112 @@ test('Layer 2 project concurrency cap = 1, #57 conflict protection (no overwrite
   assert.equal(hotEnd.dbFullSnapshotReads - hotStart.dbFullSnapshotReads, 0);
   assert.equal(hotEnd.dbFullSnapshotWrites - hotStart.dbFullSnapshotWrites, 0);
   assert.equal(queryTasksByScope(db, scopeKey).length, 2);
+});
+
+test('Layer 2 slow-probe TTL lock-loss aborts stale caller before duplicate auto-refresh dispatch', async (t) => {
+  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-auto-l2-lock-loss-');
+  const repoDir = join(tempRoot, 'repo-lock-loss');
+  initGitRepo(repoDir);
+
+  let delayArmCid = '';
+  let delayArmed = false;
+  let caller2Promise = null;
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const ls = await startMockLs(t, {
+    onGetConversation: async ({ cid }) => {
+      if (delayArmed && cid === delayArmCid) {
+        delayArmed = false;
+        caller2Promise = delay(1120).then(() =>
+          maybeScheduleAutoDossierRefresh({
+            scopeKey: normalizeKey(repoDir),
+            taskKey: taskCKey,
+            reason: 'task_completed',
+            projectLockTtlMs: 5000,
+          }),
+        );
+        await caller2Promise;
+      }
+    },
+  });
+
+  const sentLogPath = join(tempRoot, 'agentapi.jsonl');
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-lock-loss-csrf';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(tempRoot, sentLogPath);
+
+  const coordId = 'conv-coord-lock-loss-01';
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: '主控锁续租测试' });
+  const scopeKey = normalizeKey(repoDir);
+  const db = openStoreDb();
+
+  const taskARes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task A' });
+  const taskBRes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task B' });
+  const taskCRes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'Task C' });
+  const taskCKey = taskCRes.task.taskKey;
+
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-001' });
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-002' });
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-003' });
+
+  const workerA = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Worker A',
+    taskPrompt: 'Run A',
+    createWorktree: true,
+    taskId: 'tsk-001',
+  });
+  writeTranscriptLogs(appDataDir, workerA.conversationId, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-03T04:00:00Z', content: 'go A' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-03T04:00:05Z', content: 'Worker A completed substantial changes.', tool_calls: [] },
+  ]);
+
+  // Start Task A background auto-refresh so Task A stays 'running' while B & C complete
+  await syncCompletionToCoordinator({ threadId: workerA.threadId, force: false });
+  const taskAAfterStart = queryTasksByKeys(db, [taskARes.task.taskKey])[taskARes.task.taskKey];
+  assert.equal(taskAAfterStart.lastDossierRefresh.status, 'running');
+  const sideCidA = taskAAfterStart.lastDossierRefresh.conversationId;
+
+  await manageTasks({ action: 'complete', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-002' });
+  await manageTasks({ action: 'complete', workspacePath: repoDir, coordinatorId: coordId, taskId: 'tsk-003' });
+  assert.equal(queryTasksByKeys(db, [taskBRes.task.taskKey])[taskBRes.task.taskKey].lastDossierRefresh, undefined);
+  assert.equal(queryTasksByKeys(db, [taskCKey])[taskCKey].lastDossierRefresh, undefined);
+
+  // Settle Task A's side thread so Caller 2 sees it idle & unblocked once lock lease expires
+  const mdA = `# [tsk-001] Task A\n\n## Background & Goals\nSettled A.\n\n## Roadmap & Todos\n- [x] A complete\n`;
+  writeTranscriptLogs(appDataDir, sideCidA, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-03T04:01:00Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-03T04:01:05Z', content: `${DOSSIER_BEGIN_MARKER}\n${mdA}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[sideCidA].state.runState = 'RUN_STATE_IDLE';
+
+  delayArmCid = sideCidA;
+  delayArmed = true;
+
+  const caller1Res = await maybeScheduleAutoDossierRefresh({
+    scopeKey,
+    taskKey: taskBRes.task.taskKey,
+    reason: 'task_completed',
+    projectLockTtlMs: 1000,
+  });
+  const caller2Res = caller2Promise ? await caller2Promise : null;
+
+  assert.ok(caller2Res, 'Delayed probe must trigger competing caller after lease expiry');
+  assert.equal(caller2Res.scheduled, true);
+  assert.equal(caller2Res.task?.taskKey, taskCKey);
+  assert.equal(caller2Res.backgroundRefresh?.status, 'running');
+  assert.equal(caller1Res.scheduled, false);
+  assert.equal(caller1Res.reason, 'project_lock_lost');
+
+  const finalTasks = queryTasksByKeys(db, [taskARes.task.taskKey, taskBRes.task.taskKey, taskCKey]);
+  assert.equal(finalTasks[taskARes.task.taskKey].lastDossierRefresh.status, 'applied');
+  assert.equal(
+    finalTasks[taskBRes.task.taskKey].lastDossierRefresh,
+    undefined,
+    'Stale caller must NEVER start a concurrent dossier refresh for Task B after losing project lock',
+  );
+  assert.equal(finalTasks[taskCKey].lastDossierRefresh.status, 'running');
 });
 
 test('Static hygiene: zero U+00B7, strict LF across touched .mjs files, and zero full-table task scans', () => {
