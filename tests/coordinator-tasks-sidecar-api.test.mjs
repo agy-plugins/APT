@@ -353,7 +353,7 @@ process.on('SIGINT', shutdown);
   };
 }
 
-test('Issue #39 Stage 2 static contracts: API rev 23, 29 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 23', () => {
+test('Issue #39 Stage 2 static contracts: API rev 24, 33 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 24', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const appSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/app.js'), 'utf8');
   const tasksSrc = readFileSync(join(REPO_ROOT, 'lib/tasks.mjs'), 'utf8');
@@ -403,7 +403,8 @@ test('Issue #39 Stage 2 static contracts: API rev 23, 29 capabilities, POST-only
     assert.equal(txt.includes('rev 18'), false, `${readmeName} must not have leftover rev 18`);
     assert.equal(txt.includes('rev 19'), false, `${readmeName} must not have leftover rev 19`);
     assert.equal(txt.includes('rev 20'), false, `${readmeName} must not have leftover rev 20`);
-    assert.ok(txt.includes('rev 23'), `${readmeName} must document rev 23`);
+    assert.equal(txt.includes('rev 23'), false, `${readmeName} must not have leftover rev 23`);
+    assert.ok(txt.includes('rev 24'), `${readmeName} must document rev 24`);
   }
 });
 
