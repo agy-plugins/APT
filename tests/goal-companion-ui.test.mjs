@@ -739,6 +739,7 @@ function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
 
   const doc = {
     hidden: false,
+    visibilityState: 'visible',
     activeElement: null,
     documentElement: docEl,
     body: bodyEl,
@@ -2588,7 +2589,7 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     await hooks.refreshBoard(false);
     assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
 
-    // 7. Coordinator finishes -> reverts cleanly to idle and pt-all-idle (focused window keeps pt-anim-paused false until blur)
+    // 7. Coordinator finishes -> reverts cleanly to idle and pt-all-idle (visible window blur keeps pt-anim-paused false)
     curSnap = {
       ...curSnap,
       decisions: [],
@@ -2602,11 +2603,23 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     assert.equal(docEl.classList.contains('pt-anim-paused'), false);
     assert.equal(hooks.getEffectiveBoardPollMs(curSnap), 6000);
 
-    // Window blur pauses all 19 animations via pt-anim-paused; focus restores gentle idle/ready motion
+    // Visible + window blur must NOT freeze companion motion (pt-anim-paused stays false), while idle blur throttles polling to 30s
     env.windowObj.dispatchEvent({ type: 'blur' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false);
+    assert.equal(docEl.classList.contains('pt-all-idle'), true);
+    assert.equal(hooks.getEffectiveBoardPollMs(curSnap), 30_000);
+
+    // Page genuinely hidden (visibilityState='hidden') pauses all 19 animations via pt-anim-paused; visible removes it even while blurred
+    env.doc.visibilityState = 'hidden';
+    env.doc.dispatchEvent({ type: 'visibilitychange' });
     assert.equal(docEl.classList.contains('pt-anim-paused'), true);
+    env.doc.visibilityState = 'visible';
+    env.doc.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false);
+
     env.windowObj.dispatchEvent({ type: 'focus' });
     assert.equal(docEl.classList.contains('pt-anim-paused'), false);
+    assert.equal(hooks.getEffectiveBoardPollMs(curSnap), 6000);
   } finally {
     env.cleanup();
   }
@@ -3047,15 +3060,30 @@ test('Orthogonal apt.motionPreference (normal/soft/off) & Settings #settings-app
     assert.equal(hooks.getMotionPreference(), 'normal');
     assert.equal(docEl.dataset.motion, 'normal');
 
-    // Orthogonal check: pt-anim-paused & pt-all-idle never alter dataset.motion, and setMotionPreference never alters them
+    // Orthogonal check: visible blur keeps pt-anim-paused=false; hidden visibilityState toggles pt-anim-paused without altering dataset.motion
     env.windowObj.dispatchEvent({ type: 'blur' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false);
+    assert.equal(docEl.dataset.motion, 'normal');
+
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent({ type: 'visibilitychange' });
     assert.equal(docEl.classList.contains('pt-anim-paused'), true);
     assert.equal(docEl.dataset.motion, 'normal');
+
+    hooks.setMotionPreference('off');
+    assert.equal(storageStore.get('apt.motionPreference'), 'off');
+    assert.equal(docEl.dataset.motion, 'off');
+    assert.equal(docEl.classList.contains('pt-anim-paused'), true);
 
     hooks.setMotionPreference('soft');
     assert.equal(storageStore.get('apt.motionPreference'), 'soft');
     assert.equal(docEl.dataset.motion, 'soft');
     assert.equal(docEl.classList.contains('pt-anim-paused'), true);
+
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false);
+    assert.equal(docEl.dataset.motion, 'soft');
 
     env.windowObj.dispatchEvent({ type: 'focus' });
     assert.equal(docEl.classList.contains('pt-anim-paused'), false);

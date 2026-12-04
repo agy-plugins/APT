@@ -536,6 +536,7 @@ function createMiniDom({ initialLocale = 'en', initialHtml = '' } = {}) {
 
   const doc = {
     hidden: false,
+    visibilityState: 'visible',
     activeElement: null,
     documentElement: docEl,
     body: bodyEl,
@@ -636,10 +637,12 @@ async function bootAppSandbox({ onFetch, initialFakeNow = Date.UTC(2026, 11, 2, 
       `      BOARD_POLL_IDLE_MS: typeof BOARD_POLL_IDLE_MS !== 'undefined' ? BOARD_POLL_IDLE_MS : undefined,\n` +
       `      BOARD_POLL_BLURRED_MS: typeof BOARD_POLL_BLURRED_MS !== 'undefined' ? BOARD_POLL_BLURRED_MS : undefined,\n` +
       `      BOARD_POLL_BLURRED_IDLE_MS: typeof BOARD_POLL_BLURRED_IDLE_MS !== 'undefined' ? BOARD_POLL_BLURRED_IDLE_MS : undefined,\n` +
+      `      BOARD_POLL_HIDDEN_MS: typeof BOARD_POLL_HIDDEN_MS !== 'undefined' ? BOARD_POLL_HIDDEN_MS : undefined,\n` +
       `      CHAT_POLL_MS,\n` +
       `      CHAT_POLL_IDLE_MS: typeof CHAT_POLL_IDLE_MS !== 'undefined' ? CHAT_POLL_IDLE_MS : undefined,\n` +
       `      CHAT_POLL_BLURRED_MS: typeof CHAT_POLL_BLURRED_MS !== 'undefined' ? CHAT_POLL_BLURRED_MS : undefined,\n` +
       `      CHAT_POLL_BLURRED_IDLE_MS: typeof CHAT_POLL_BLURRED_IDLE_MS !== 'undefined' ? CHAT_POLL_BLURRED_IDLE_MS : undefined,\n` +
+      `      CHAT_POLL_HIDDEN_MS: typeof CHAT_POLL_HIDDEN_MS !== 'undefined' ? CHAT_POLL_HIDDEN_MS : undefined,\n` +
       `    },\n` +
       `    refreshBoard,\n` +
       `    renderBoard,\n` +
@@ -1397,11 +1400,13 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
     const { api, doc, docEl, windowObj } = env;
 
     assert.equal(api.constants.BOARD_POLL_IDLE_MS, 6000);
-    assert.equal(api.constants.BOARD_POLL_BLURRED_MS, 12_000);
+    assert.equal(api.constants.BOARD_POLL_BLURRED_MS, 4400);
     assert.equal(api.constants.BOARD_POLL_BLURRED_IDLE_MS, 30_000);
+    assert.equal(api.constants.BOARD_POLL_HIDDEN_MS, 12_000);
     assert.equal(api.constants.CHAT_POLL_IDLE_MS, 6000);
-    assert.equal(api.constants.CHAT_POLL_BLURRED_MS, 10_000);
+    assert.equal(api.constants.CHAT_POLL_BLURRED_MS, 2400);
     assert.equal(api.constants.CHAT_POLL_BLURRED_IDLE_MS, 30_000);
+    assert.equal(api.constants.CHAT_POLL_HIDDEN_MS, 10_000);
 
     // Booted with running thread & focused window: active motion state, 1s timer running
     assert.equal(docEl.classList.contains('pt-anim-paused'), false);
@@ -1410,15 +1415,16 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
     assert.equal(api.getEffectiveBoardPollMs(), 2200);
     assert.equal(api.getEffectiveChatPollMs(), 1200);
 
-    // Blur window -> stops 1s timer, adds pt-anim-paused, drops poll rate
+    // Visible + window blur -> keeps pt-anim-paused false & 1s timer running, uses responsive blurred active cadence
     windowObj.dispatchEvent({ type: 'blur' });
     assert.equal(api.getState().isWindowBlurred, true);
-    assert.equal(docEl.classList.contains('pt-anim-paused'), true);
-    assert.equal(env.countIntervalsAtMs(1000), 0, 'Window blur must stop 1s live duration timer');
-    assert.equal(api.getEffectiveBoardPollMs(), 12_000);
-    assert.equal(api.getEffectiveChatPollMs(), 10_000);
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false, 'Visible blurred panel must NOT set pt-anim-paused');
+    assert.equal(docEl.classList.contains('pt-all-idle'), false);
+    assert.equal(env.countIntervalsAtMs(1000), 1, 'Visible blurred active panel must keep 1s live duration timer running');
+    assert.equal(api.getEffectiveBoardPollMs(), 4400);
+    assert.equal(api.getEffectiveChatPollMs(), 2400);
 
-    // Simulate 60s of 2200ms board poll interval ticks while blurred+running -> <= 5 requests (>=80% reduction from ~27)
+    // Simulate 60s of 2200ms board poll ticks while visible+blurred+running -> responsive 4.4s cadence (~52% savings, 13 reqs vs 27)
     const boardPollFn = env.getIntervalCallbacksAtMs(2200)[0];
     const chatPollFn = env.getIntervalCallbacksAtMs(1200)[0];
     assert.ok(typeof boardPollFn === 'function' && typeof chatPollFn === 'function');
@@ -1430,28 +1436,26 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
       boardPollFn();
       await flushPromises();
     }
-    assert.ok(
-      stateFetchCount <= 5 && stateFetchCount >= 4,
-      `Expected 4..5 blurred active board polls in 60s, got ${stateFetchCount}`,
-    );
-    assert.ok(
-      1 - stateFetchCount / totalActiveBoardTicks60s >= 0.8,
-      `Expected >=80% board poll reduction when blurred (got ${stateFetchCount}/${totalActiveBoardTicks60s})`,
+    assert.equal(
+      stateFetchCount,
+      13,
+      `Expected 13 visible+blurred active board polls (4400ms cadence) in 60s, got ${stateFetchCount}`,
     );
 
-    // Focus window -> removes pt-anim-paused, resumes 1s timer, resets throttle timestamps, triggers single catch-up refresh
+    // Focus window -> keeps pt-anim-paused false, keeps 1s timer running, resets throttle timestamps, triggers single catch-up refresh
     const stateBeforeFocus = stateFetchCount;
     windowObj.dispatchEvent({ type: 'focus' });
     await flushMicrotasks(4);
     assert.equal(api.getState().isWindowBlurred, false);
     assert.equal(docEl.classList.contains('pt-anim-paused'), false);
-    assert.equal(env.countIntervalsAtMs(1000), 1, 'Window focus must resume 1s timer when running thread active');
+    assert.equal(env.countIntervalsAtMs(1000), 1, 'Window focus must keep 1s timer active when running thread active');
     assert.equal(stateFetchCount, stateBeforeFocus + 1, 'Window focus must trigger immediate single catch-up board refresh');
 
-    // Open thread drawer, blur while active, simulate 60s of 1200ms chat ticks -> >=80% chat reduction, focus triggers 1 catch-up chat refresh
+    // Open thread drawer, visible+blur while active, simulate 60s of 1200ms chat ticks -> responsive 2.4s cadence (25 vs 50)
     await api.openThreadDrawer('th-run-1');
     await flushMicrotasks(3);
     windowObj.dispatchEvent({ type: 'blur' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false, 'Visible blurred thread drawer must NOT set pt-anim-paused');
     threadFetchCount = 0;
     const totalActiveChatTicks60s = Math.floor(60_000 / 1200); // 50
     for (let t = 1200; t <= 60_000; t += 1200) {
@@ -1459,13 +1463,10 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
       chatPollFn();
       await flushPromises();
     }
-    assert.ok(
-      threadFetchCount <= 6 && threadFetchCount >= 5,
-      `Expected 5..6 blurred active chat polls in 60s, got ${threadFetchCount}`,
-    );
-    assert.ok(
-      1 - threadFetchCount / totalActiveChatTicks60s >= 0.8,
-      `Expected >=80% chat poll reduction when blurred (got ${threadFetchCount}/${totalActiveChatTicks60s})`,
+    assert.equal(
+      threadFetchCount,
+      25,
+      `Expected 25 visible+blurred active chat polls (2400ms cadence) in 60s, got ${threadFetchCount}`,
     );
 
     const chatBeforeFocus = threadFetchCount;
@@ -1476,10 +1477,34 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
     assert.equal(stateFetchCount, boardBeforeFocus + 1, 'Focus must trigger immediate single board catch-up');
     api.closeThreadDrawer({ refresh: false });
 
+    // Page hidden via visibilityState='hidden' while active -> pauses all 19 CSS animations (pt-anim-paused=true), stops 1s timer, 0 polls (100% reduction)
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), true, 'visibilityState="hidden" must add pt-anim-paused');
+    assert.equal(env.countIntervalsAtMs(1000), 0, 'Hidden panel must stop 1s live duration timer');
+    assert.equal(api.getEffectiveBoardPollMs(), 12_000);
+    assert.equal(api.getEffectiveChatPollMs(), 10_000);
+    const stateBeforeHiddenRun = stateFetchCount;
+    for (let t = 2200; t <= 60_000; t += 2200) {
+      env.advanceClock(2200);
+      boardPollFn();
+      await flushPromises();
+    }
+    assert.equal(stateFetchCount, stateBeforeHiddenRun, 'Hidden panel must suppress background board polls (100% reduction)');
+
+    // Restore visibilityState='visible' -> removes pt-anim-paused immediately, restarts 1s timer, triggers catch-up
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    await flushMicrotasks(4);
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false, 'visibilityState="visible" must remove pt-anim-paused');
+    assert.equal(env.countIntervalsAtMs(1000), 1, 'Visible active board must resume 1s live duration timer');
+    assert.equal(stateFetchCount, stateBeforeHiddenRun + 1);
+
     // Switch to all-IDLE snapshot -> pt-all-idle added, 1s timer stopped, idle poll rates applied (6s focused / 30s blurred)
     curSnap = makeBaseStateSnap({ threads: [idleThread], archivedTasksCount: 0, archivedCount: 0 });
     await api.refreshBoard(true);
     assert.equal(docEl.classList.contains('pt-all-idle'), true);
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false);
     assert.equal(env.countIntervalsAtMs(1000), 0);
     assert.equal(api.getEffectiveBoardPollMs(), 6000);
     assert.equal(api.getEffectiveChatPollMs(), 6000);
@@ -1506,8 +1531,10 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
     api.closeThreadDrawer({ refresh: false });
     await flushMicrotasks(4);
 
-    // Blurred + all-idle over 60s: board <= 2 (30s, >=92% reduction) & chat <= 2 (30s, >=96% reduction)
+    // Visible + Blurred + all-idle over 60s: keeps pt-anim-paused=false, pt-all-idle=true, board <= 2 (30s, >=92% reduction) & chat 30s
     windowObj.dispatchEvent({ type: 'blur' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false, 'Visible blurred all-idle panel must NOT set pt-anim-paused');
+    assert.equal(docEl.classList.contains('pt-all-idle'), true);
     assert.equal(api.getEffectiveBoardPollMs(), 30_000);
     assert.equal(api.getEffectiveChatPollMs(), 30_000);
     stateFetchCount = 0;
@@ -1519,14 +1546,28 @@ test('Group 4 (#42): blur/focus & idle poll throttling (>=80% reduction), focus 
     assert.ok(stateFetchCount <= 2, `Expected <=2 blurred idle board polls in 60s, got ${stateFetchCount}`);
     assert.ok(1 - stateFetchCount / totalActiveBoardTicks60s >= 0.9);
 
-    // visibilitychange hidden -> visible also updates pt-anim-paused and triggers catch-up
+    // visibilitychange hidden -> visible (even while window stays blurred, and after focus) updates pt-anim-paused cleanly
+    doc.hidden = true;
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(docEl.classList.contains('pt-anim-paused'), true);
+    assert.equal(api.getEffectiveBoardPollMs(), 30_000);
+    assert.equal(api.getEffectiveChatPollMs(), 30_000);
+    doc.hidden = false;
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    await flushMicrotasks(3);
+    assert.equal(docEl.classList.contains('pt-anim-paused'), false, 'Restoring visible while window blurred must still clear pt-anim-paused');
+
     windowObj.dispatchEvent({ type: 'focus' });
     await flushMicrotasks(3);
     doc.hidden = true;
+    doc.visibilityState = 'hidden';
     doc.dispatchEvent({ type: 'visibilitychange' });
     assert.equal(docEl.classList.contains('pt-anim-paused'), true);
     const stateBeforeVisible = stateFetchCount;
     doc.hidden = false;
+    doc.visibilityState = 'visible';
     doc.dispatchEvent({ type: 'visibilitychange' });
     await flushMicrotasks(3);
     assert.equal(docEl.classList.contains('pt-anim-paused'), false);
