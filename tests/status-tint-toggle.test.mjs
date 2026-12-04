@@ -11,6 +11,8 @@ const CSS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'theme.css');
 const HTML_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'index.html');
 const MAIN_MJS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs');
 const PLUGIN_JSON_PATH = join(WORKTREE_ROOT, 'plugin.json');
+const SIDECAR_PACKAGE_JSON_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'package.json');
+const MCP_SERVER_PATH = join(WORKTREE_ROOT, 'mcp', 'server.mjs');
 const SELF_PATH = fileURLToPath(import.meta.url);
 
 function readLf(path) {
@@ -948,16 +950,22 @@ async function bootSandbox({
   };
 }
 
-test('Static invariants: HTML default-off mount, #settings-appearance-card switch, 3-locale I18N, VM guards, version/rev unchanged, zero U+00B7 & strict LF', () => {
+test('Static invariants: HTML default-off mount, #settings-appearance-card switch, 3-locale I18N, VM guards, 3-way SemVer parity/rev=26, zero U+00B7 & strict LF', () => {
   const html = readLf(HTML_PATH);
   const app = readLf(APP_JS_PATH);
   const css = readLf(CSS_PATH);
   const mainMjs = readLf(MAIN_MJS_PATH);
   const pluginJson = JSON.parse(readFileSync(PLUGIN_JSON_PATH, 'utf8'));
+  const sidecarPkg = JSON.parse(readFileSync(SIDECAR_PACKAGE_JSON_PATH, 'utf8'));
+  const mcpServerMjs = readLf(MCP_SERVER_PATH);
   const selfBuf = readFileSync(SELF_PATH);
 
-  // Version & SERVER_API_REVISION aligned to 26
-  assert.equal(pluginJson.version, '2.4.5');
+  // SemVer format + 3-way version parity & SERVER_API_REVISION aligned to 26
+  assert.match(pluginJson.version, /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/);
+  assert.equal(sidecarPkg.version, pluginJson.version, 'sidecars/threads/package.json version must match plugin.json');
+  const serverInfoMatch = mcpServerMjs.match(/const\s+SERVER_INFO\s*=\s*\{[^}]*\bversion\s*:\s*['"]([^'"]+)['"][^}]*\}/);
+  assert.ok(serverInfoMatch, 'mcp/server.mjs must define SERVER_INFO.version');
+  assert.equal(serverInfoMatch[1], pluginJson.version, 'mcp/server.mjs SERVER_INFO.version must match plugin.json');
   assert.match(mainMjs, /const SERVER_API_REVISION = 26;/);
   assert.match(app, /const EXPECTED_SERVER_API_REVISION = 26;/);
 
