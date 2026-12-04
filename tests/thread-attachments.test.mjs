@@ -1561,8 +1561,8 @@ test('6. Transcript USER_INPUT.media & external Codex input_image parsing + pend
     `/api/state?workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-001`,
   );
   assert.equal(stateRes.status, 200);
-  assert.equal(stateRes.json.serverInfo.apiRevision, 25);
-  assert.equal(stateRes.json.serverInfo.capabilities.length, 35);
+  assert.equal(stateRes.json.serverInfo.apiRevision, 26);
+  assert.equal(stateRes.json.serverInfo.capabilities.length, 36);
   assert.equal(stateRes.json.serverInfo.capabilities.includes('thread_attachments'), true);
 
   const bigStr = JSON.stringify([

@@ -829,7 +829,7 @@ function createMergeSandbox({
   };
 }
 
-test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 25, 19 CSS infinite blocks, HTML/CSS & regex contracts', () => {
+test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 26, 19 CSS infinite blocks, HTML/CSS & regex contracts', () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -851,8 +851,8 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 25, 19
   assert.equal(/\b(?:alert|confirm|prompt)\s*\(/.test(appJs), false, 'app.js must not call native dialogs');
   assert.equal(/window\.open\s*\(/.test(appJs), false, 'app.js must not call window.open');
 
-  // Preserve EXPECTED_SERVER_API_REVISION = 25
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 25;/);
+  // Preserve EXPECTED_SERVER_API_REVISION = 26
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 26;/);
 
   // Preserve btn-sync-coord 320-char static window & usageHtml/o2-th-actions adjacency
   assert.match(

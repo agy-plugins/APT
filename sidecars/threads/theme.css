@@ -14369,6 +14369,7 @@ button.row-act.act-warn:hover:not(:disabled) {
   min-width: 0;
 }
 .pt-dossier-todo-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -14377,7 +14378,111 @@ button.row-act.act-warn:hover:not(:disabled) {
   border: 1px solid var(--pt-line);
   background: var(--pt-surface-1);
   min-width: 0;
-  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease);
+  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease), opacity 0.14s var(--pt-ease);
+}
+.pt-dossier-todo-list.is-todo-dragging {
+  user-select: none;
+}
+.pt-dossier-todo-item.is-dragging {
+  opacity: 0.45;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--pt-accent) 52%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-accent) 6%, var(--pt-surface-1));
+}
+.pt-dossier-todo-item.is-drop-before::before,
+.pt-dossier-todo-item.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--pt-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pt-accent) 24%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+.pt-dossier-todo-item.is-drop-before::before {
+  top: -4px;
+}
+.pt-dossier-todo-item.is-drop-after::after {
+  bottom: -4px;
+}
+.pt-dossier-todo-reorder {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 0.5px;
+}
+.pt-dossier-todo-drag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pt-dim);
+  cursor: grab;
+  touch-action: none;
+  transition: color 0.12s var(--pt-ease), background-color 0.12s var(--pt-ease), border-color 0.12s var(--pt-ease);
+}
+.pt-dossier-todo-drag:hover:not(:disabled) {
+  color: var(--pt-fg);
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line);
+}
+.pt-dossier-todo-drag:active:not(:disabled) {
+  cursor: grabbing;
+  transform: none;
+}
+.pt-dossier-todo-drag:focus-visible,
+.pt-dossier-todo-move-btn:focus-visible {
+  outline: 1.5px solid var(--pt-accent);
+  outline-offset: 1px;
+}
+.pt-dossier-todo-drag:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+.pt-dossier-todo-nudge {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pt-dossier-todo-move-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 10px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--pt-dim);
+  cursor: pointer;
+  transition: color 0.12s var(--pt-ease), background-color 0.12s var(--pt-ease), border-color 0.12s var(--pt-ease);
+}
+.pt-dossier-todo-move-btn svg.ico {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2;
+}
+.pt-dossier-todo-move-btn:hover:not(:disabled) {
+  color: var(--pt-fg);
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line);
+}
+.pt-dossier-todo-move-btn:active:not(:disabled) {
+  transform: none;
+}
+.pt-dossier-todo-move-btn:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
 }
 .pt-dossier-todo-item.is-selected {
   border-color: var(--pt-accent);
@@ -14863,6 +14968,16 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root[data-theme="light"] .pt-dossier-todo-item {
   background: #ffffff;
 }
+:root[data-theme="light"] .pt-dossier-todo-item.is-dragging {
+  background: color-mix(in srgb, var(--pt-accent) 7%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 48%, var(--pt-line));
+}
+:root[data-theme="light"] .pt-dossier-todo-drag:hover:not(:disabled),
+:root[data-theme="light"] .pt-dossier-todo-move-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: var(--pt-line-strong);
+  color: #0f172a;
+}
 :root[data-theme="light"] .pt-dossier-todo-item.is-selected {
   background: color-mix(in srgb, var(--pt-accent) 8%, #ffffff);
 }
@@ -15011,6 +15126,13 @@ button.row-act.act-warn:hover:not(:disabled) {
   .pt-dossier-todo-row {
     flex-wrap: wrap;
   }
+  .pt-dossier-todo-reorder {
+    gap: 1px;
+  }
+  .pt-dossier-todo-drag,
+  .pt-dossier-todo-move-btn {
+    width: 14px;
+  }
   .pt-dossier-todo-acts {
     flex-basis: 100%;
     justify-content: flex-end;
@@ -15068,6 +15190,9 @@ button.row-act.act-warn:hover:not(:disabled) {
   .pt-dossier-todo-acts .row-act {
     padding: 0 6px;
     font-size: 10.5px;
+  }
+  .pt-dossier-todo-row {
+    gap: 5px;
   }
   .pt-dossier-todo-add-row,
   .pt-dossier-todo-edit-row,
