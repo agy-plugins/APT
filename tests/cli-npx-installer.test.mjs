@@ -972,6 +972,30 @@ test('9. P1-3: cross-contract parity between CLI inspectInstallGuard and lib/ins
   writePluginManifest(mixedApt, { name: 'apt', version: '2.4.1' });
   assertParity('case-mixed-pluginRoot', caseBox, join(caseBox.pluginsDir, process.platform === 'win32' ? 'APT' : 'Apt'));
 
+  // 9g. pluginsDir is a symlink/Junction pointing to shared-plugins with sole project-threads(name:"apt"):
+  // verify lexical & physical x existing & non-existent pluginRoot parity
+  const juncParityBox = makeCliSandbox(t, 'apt-cli-parity-junc-');
+  const sharedPlugins = join(juncParityBox.root, 'shared-plugins');
+  writePluginManifest(join(sharedPlugins, 'project-threads'), { name: 'apt', version: '2.4.1' });
+  mkdirSync(join(juncParityBox.geminiDir, 'config'), { recursive: true });
+  symlinkSync(sharedPlugins, juncParityBox.pluginsDir, process.platform === 'win32' ? 'junction' : 'dir');
+
+  assertParity('junction-lexical-existing', juncParityBox, join(juncParityBox.pluginsDir, 'project-threads'));
+  assertParity('junction-physical-existing', juncParityBox, join(sharedPlugins, 'project-threads'));
+  assertParity('junction-lexical-nonexistent', juncParityBox, join(juncParityBox.pluginsDir, 'apt'));
+  assertParity('junction-physical-nonexistent', juncParityBox, join(sharedPlugins, 'apt'));
+
+  // And CLI install must still block --dir inside sharedPlugins or pluginsDir via dual-realpath containment:
+  for (const cand of [join(juncParityBox.pluginsDir, 'apt'), join(sharedPlugins, 'apt-copy')]) {
+    const blocked = runCli(['install', '--dry-run', '--dir', cand, '--json'], {
+      env: juncParityBox.env,
+      homeDir: juncParityBox.homeDir,
+      gitInfo: gitOk,
+    });
+    assert.equal(blocked.exitCode, 1);
+    assert.equal(blocked.payload.errorCode, 'LEGACY_INSTALL_EXISTS');
+  }
+
   if (process.platform !== 'win32') {
     const winSimulated = inspectInstallGuard({
       platform: 'win32',

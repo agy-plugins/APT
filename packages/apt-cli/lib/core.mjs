@@ -598,12 +598,12 @@ export function inspectInstallGuard({
 
   if (installs.length === 1) {
     const single = installs[0];
-    const pluginsDirRealNorm = normalizeComparablePath(pluginsDir, { platform, useRealpath: true, fsOps });
-    const pluginsDirLexNorm = normalizeComparablePath(pluginsDir, { platform, useRealpath: false, fsOps });
+    const pluginsDirNorm = normalizeComparablePath(pluginsDir, { platform, useRealpath: true, fsOps });
     const sep = platform === 'win32' ? '\\' : '/';
     const rootInsidePlugins =
-      Boolean(pluginsDirRealNorm && currentRealNorm && currentRealNorm.startsWith(`${pluginsDirRealNorm}${sep}`)) ||
-      Boolean(pluginsDirLexNorm && currentLexNorm && currentLexNorm.startsWith(`${pluginsDirLexNorm}${sep}`));
+      Boolean(pluginsDirNorm) &&
+      ((Boolean(currentRealNorm) && currentRealNorm.startsWith(`${pluginsDirNorm}${sep}`)) ||
+        (Boolean(currentLexNorm) && currentLexNorm.startsWith(`${pluginsDirNorm}${sep}`)));
 
     const isLegacyInplace =
       single.dirName.toLowerCase() === 'project-threads' &&
