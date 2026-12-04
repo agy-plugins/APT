@@ -1415,15 +1415,21 @@ details > summary:active {
 .goal-companion:empty {
   display: none;
 }
-.goal-companion[data-mood="unbound"] {
+.goal-companion[data-mood="unbound"],
+.gc-skin-opt-preview[data-mood="unbound"],
+.appearance-skin-preview[data-mood="unbound"] {
   --gc-tone: var(--pt-dim);
   --gc-accent: #8b95a5;
   --gc-accent-2: #9ca3af;
 }
-.goal-companion[data-mood="idle"] {
+.goal-companion[data-mood="idle"],
+.gc-skin-opt-preview[data-mood="idle"],
+.appearance-skin-preview[data-mood="idle"] {
   --gc-tone: #93a3e8;
   --gc-accent: #818cf8;
   --gc-accent-2: #67a9cf;
+}
+.goal-companion[data-mood="idle"] {
   border-color: color-mix(in srgb, var(--gc-tone) 20%, var(--pt-line));
 }
 .goal-companion[data-mood="idle"][data-has-progress="1"] {
@@ -1431,30 +1437,46 @@ details > summary:active {
   --gc-accent: #818cf8;
   --gc-accent-2: #34d399;
 }
-.goal-companion[data-mood="ready"] {
+.goal-companion[data-mood="ready"],
+.gc-skin-opt-preview[data-mood="ready"],
+.appearance-skin-preview[data-mood="ready"] {
   --gc-tone: #4ade80;
   --gc-accent: #34d399;
   --gc-accent-2: #6ee7b7;
+}
+.goal-companion[data-mood="ready"] {
   border-color: color-mix(in srgb, var(--gc-tone) 24%, var(--pt-line));
 }
-.goal-companion[data-mood="working"] {
+.goal-companion[data-mood="working"],
+.gc-skin-opt-preview[data-mood="working"],
+.appearance-skin-preview[data-mood="working"] {
   --gc-tone: var(--pt-accent);
   --gc-accent: #60a5fa;
   --gc-accent-2: #38bdf8;
+}
+.goal-companion[data-mood="working"] {
   border-color: color-mix(in srgb, var(--gc-tone) 24%, var(--pt-line));
 }
-.goal-companion[data-mood="turbo"] {
+.goal-companion[data-mood="turbo"],
+.gc-skin-opt-preview[data-mood="turbo"],
+.appearance-skin-preview[data-mood="turbo"] {
   --gc-tone: #2dd4bf;
   --gc-accent: #2dd4bf;
   --gc-accent-2: #38bdf8;
+}
+.goal-companion[data-mood="turbo"] {
   border-color: color-mix(in srgb, var(--gc-tone) 26%, var(--pt-line));
 }
-.goal-companion[data-mood="waiting"] {
+.goal-companion[data-mood="waiting"],
+.gc-skin-opt-preview[data-mood="waiting"],
+.appearance-skin-preview[data-mood="waiting"] {
   --gc-tone: var(--pt-warn);
   --gc-accent: #f59e0b;
   --gc-accent-2: #fbbf24;
 }
-.goal-companion[data-mood="alert"] {
+.goal-companion[data-mood="alert"],
+.gc-skin-opt-preview[data-mood="alert"],
+.appearance-skin-preview[data-mood="alert"] {
   --gc-tone: var(--pt-danger);
   --gc-accent: #f87171;
   --gc-accent-2: #fb7185;
@@ -1474,8 +1496,8 @@ details > summary:active {
   position: relative;
   overflow: visible;
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: var(--pt-r-md);
   border: 1px solid color-mix(in srgb, var(--gc-tone) 32%, transparent);
@@ -1514,14 +1536,10 @@ details > summary:active {
   transform: scale(0.94);
 }
 .gc-svg {
-  width: 31px;
-  height: 31px;
+  width: 38px;
+  height: 38px;
   display: block;
   transition: transform 0.2s var(--pt-ease), color 0.2s var(--pt-ease);
-}
-.gc-svg-pixel {
-  width: 26px;
-  height: 26px;
 }
 
 @keyframes ptGoalCompanionPoke {
@@ -1602,48 +1620,24 @@ details > summary:active {
 }
 
 @keyframes ptGcOrbOrbit {
-  0% { transform: rotate(0deg) scale(1); opacity: 0.88; }
-  50% { transform: rotate(180deg) scale(1.03); opacity: 1; }
-  100% { transform: rotate(360deg) scale(1); opacity: 0.88; }
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
 }
 @keyframes ptGcPxBlink {
-  0%, 44%, 49%, 100% { transform: translateY(0px) scaleY(1); opacity: 1; }
-  46.5% { transform: translateY(0px) scaleY(0.14); opacity: 0.72; }
-  72% { transform: translateY(-0.55px) scaleY(1); opacity: 0.94; }
+  0%, 43%, 48%, 100% { transform: scaleY(1); }
+  46% { transform: scaleY(0.12); }
 }
 @keyframes ptGcGeoPulse {
-  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.88; }
-  50% { transform: scale(1.06) rotate(8deg); opacity: 1; }
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.84); opacity: 0.65; }
 }
 @keyframes ptGcFluidBreathe {
-  0%, 100% { transform: scale(1, 1) translateY(0px); opacity: 0.93; }
-  45% { transform: scale(1.035, 0.975) translateY(-0.6px); opacity: 1; }
-  78% { transform: scale(0.985, 1.02) translateY(0.4px); opacity: 0.96; }
-}
-@keyframes ptGcFluidTurbo {
-  0%, 100% { transform: scale(1, 1) translateY(0px); opacity: 0.94; }
-  42% { transform: scale(1.06, 0.94) translateY(-1px); opacity: 1; }
-  76% { transform: scale(0.96, 1.045) translateY(0.5px); opacity: 0.97; }
-}
-@keyframes ptGcBotBeacon {
-  0%, 100% { transform: scale(1) translateY(0px); opacity: 0.74; }
-  50% { transform: scale(1.1) translateY(-0.6px); opacity: 1; }
+  0%, 100% { transform: rotate(0deg) scale(1, 1); }
+  50% { transform: rotate(10deg) scale(1.04, 0.93); }
 }
 @keyframes ptGcPulseWave {
-  0%, 100% { transform: scaleY(0.62); opacity: 0.76; }
-  50% { transform: scaleY(1.22); opacity: 1; }
-}
-@keyframes ptGcPulseWaveTurbo {
-  0%, 100% { transform: scaleY(0.54); opacity: 0.82; }
-  50% { transform: scaleY(1.36); opacity: 1; }
-}
-@keyframes ptGcPulseWaveSoft {
-  0%, 100% { transform: scaleY(0.84); opacity: 0.74; }
-  50% { transform: scaleY(1.1); opacity: 0.96; }
-}
-@keyframes ptGcPulseAlert {
-  0%, 100% { transform: scaleY(0.84); opacity: 0.78; }
-  45% { transform: scaleY(1.32); opacity: 1; }
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.4); }
 }
 @keyframes ptGcSegPulse {
   0%, 100% { opacity: 0.72; transform: scaleY(1.18); }
@@ -1651,237 +1645,117 @@ details > summary:active {
 }
 
 .gc-orb-ring {
-  transform-box: fill-box;
-  transform-origin: center;
+  transform-box: view-box;
+  transform-origin: 24px 24px;
   will-change: transform, opacity;
-  animation: ptGcOrbOrbit 12s linear infinite;
+  animation: ptGcOrbOrbit 9s linear infinite;
 }
 .gc-px-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-  will-change: transform, opacity;
-  animation: ptGcPxBlink 4.2s ease-in-out infinite;
+  transform-box: view-box;
+  transform-origin: 24px 23px;
+  will-change: transform;
+  animation: ptGcPxBlink 5s ease-in-out infinite;
 }
 .gc-geo-core {
   transform-box: fill-box;
   transform-origin: center;
   will-change: transform, opacity;
-  animation: ptGcGeoPulse 3.6s ease-in-out infinite;
+  animation: ptGcGeoPulse 3s ease-in-out infinite;
 }
 
-.goal-companion[data-mood="turbo"] .gc-orb-ring,
-.gc-svg-orb[data-mood="turbo"] .gc-orb-ring {
-  animation-duration: 5.5s;
-}
-.goal-companion[data-mood="turbo"] .gc-px-eyes,
-.gc-svg-pixel[data-mood="turbo"] .gc-px-eyes {
-  animation-duration: 2.6s;
-}
-.goal-companion[data-mood="turbo"] .gc-geo-core,
-.gc-svg-geo[data-mood="turbo"] .gc-geo-core {
-  animation-duration: 1.8s;
-}
 .goal-companion[data-mood="turbo"] .gc-seg.is-active {
   animation-duration: 1.05s;
-}
-
-.goal-companion[data-mood="working"] .gc-orb-ring,
-.gc-svg-orb[data-mood="working"] .gc-orb-ring {
-  animation-duration: 8s;
-}
-.goal-companion[data-mood="working"] .gc-px-eyes,
-.gc-svg-pixel[data-mood="working"] .gc-px-eyes {
-  animation-duration: 3.2s;
-}
-.goal-companion[data-mood="working"] .gc-geo-core,
-.gc-svg-geo[data-mood="working"] .gc-geo-core {
-  animation-duration: 2.4s;
 }
 .goal-companion[data-mood="working"] .gc-seg.is-active {
   animation-duration: 1.35s;
 }
 
-.goal-companion[data-mood="waiting"] .gc-orb-ring,
-.gc-svg-orb[data-mood="waiting"] .gc-orb-ring {
-  animation-duration: 12s;
+.gc-svg-orb[data-mood="turbo"] .gc-orb-ring {
+  animation-duration: 1.8s;
 }
-.goal-companion[data-mood="waiting"] .gc-px-eyes,
-.gc-svg-pixel[data-mood="waiting"] .gc-px-eyes {
-  animation-duration: 3.8s;
+.gc-svg-orb[data-mood="working"] .gc-orb-ring {
+  animation-duration: 3.5s;
 }
-.goal-companion[data-mood="waiting"] .gc-geo-core,
-.gc-svg-geo[data-mood="waiting"] .gc-geo-core {
-  animation-duration: 3.8s;
-}
-
-.goal-companion[data-mood="ready"] .gc-orb-ring,
-.gc-svg-orb[data-mood="ready"] .gc-orb-ring {
-  animation-duration: 16s;
-}
-.goal-companion[data-mood="ready"] .gc-px-eyes,
-.gc-svg-pixel[data-mood="ready"] .gc-px-eyes {
-  animation-duration: 5.2s;
-}
-.goal-companion[data-mood="ready"] .gc-geo-core,
-.gc-svg-geo[data-mood="ready"] .gc-geo-core {
-  animation-duration: 5s;
-}
-
-.goal-companion[data-mood="alert"] .gc-orb-ring,
-.gc-svg-orb[data-mood="alert"] .gc-orb-ring {
-  animation-duration: 6.5s;
-}
-.goal-companion[data-mood="alert"] .gc-px-eyes,
-.gc-svg-pixel[data-mood="alert"] .gc-px-eyes {
-  animation-duration: 2.2s;
-}
-.goal-companion[data-mood="alert"] .gc-geo-core,
-.gc-svg-geo[data-mood="alert"] .gc-geo-core {
-  animation-duration: 2s;
-}
-
-.goal-companion[data-mood="idle"] .gc-orb-ring,
-.gc-svg-orb[data-mood="idle"] .gc-orb-ring {
-  animation-duration: 22s;
-}
-.goal-companion[data-mood="idle"] .gc-px-eyes,
-.gc-svg-pixel[data-mood="idle"] .gc-px-eyes {
-  animation-duration: 6.4s;
-}
-.goal-companion[data-mood="idle"] .gc-geo-core,
-.gc-svg-geo[data-mood="idle"] .gc-geo-core {
-  animation-duration: 6.8s;
-}
-
-.goal-companion[data-mood="unbound"] .gc-orb-ring,
-.goal-companion[data-mood="unbound"] .gc-px-eyes,
-.goal-companion[data-mood="unbound"] .gc-geo-core,
-.gc-svg[data-mood="unbound"] .gc-orb-ring,
-.gc-svg[data-mood="unbound"] .gc-px-eyes,
-.gc-svg[data-mood="unbound"] .gc-geo-core {
+.gc-svg-orb[data-mood="idle"] .gc-orb-ring,
+.gc-svg-orb[data-mood="ready"] .gc-orb-ring,
+.gc-svg-orb[data-mood="unbound"] .gc-orb-ring {
   animation: none;
 }
 
-/* Skin overrides reusing top-level infinite loop classes (zero extra infinite keywords) */
-.gc-svg-fluid .gc-fluid-body {
-  animation-name: ptGcFluidBreathe;
-  animation-duration: 4.2s;
-  animation-timing-function: ease-in-out;
+.gc-svg-orb[data-mood="turbo"] .gc-geo-core,
+.gc-svg-geo[data-mood="turbo"] .gc-geo-core {
+  animation-duration: 1.8s;
 }
-.gc-svg-fluid[data-mood="turbo"] .gc-fluid-body {
-  animation-name: ptGcFluidTurbo;
-  animation-duration: 1.9s;
-}
-.gc-svg-fluid[data-mood="turbo"] .gc-fluid-eyes {
-  animation-duration: 2.5s;
-}
-.gc-svg-fluid[data-mood="working"] .gc-fluid-body {
-  animation-duration: 2.8s;
-}
-.gc-svg-fluid[data-mood="working"] .gc-fluid-eyes {
-  animation-duration: 3.2s;
-}
-.gc-svg-fluid[data-mood="waiting"] .gc-fluid-body {
-  animation-duration: 4s;
-}
-.gc-svg-fluid[data-mood="waiting"] .gc-fluid-eyes {
-  animation-duration: 3.8s;
-}
-.gc-svg-fluid[data-mood="ready"] .gc-fluid-body {
-  animation-duration: 4.8s;
-}
-.gc-svg-fluid[data-mood="ready"] .gc-fluid-eyes {
-  animation-duration: 5s;
-}
-.gc-svg-fluid[data-mood="alert"] .gc-fluid-body {
-  animation-duration: 2.2s;
-}
-.gc-svg-fluid[data-mood="alert"] .gc-fluid-eyes {
-  animation-duration: 2.2s;
-}
-.gc-svg-fluid[data-mood="idle"] .gc-fluid-body {
-  animation-duration: 6.4s;
-}
-.gc-svg-fluid[data-mood="idle"] .gc-fluid-eyes {
-  animation-duration: 6.2s;
-}
-
-.gc-svg-bot .gc-bot-antenna {
-  animation-name: ptGcBotBeacon;
-  animation-duration: 2.8s;
-  animation-timing-function: ease-in-out;
-}
-.gc-svg-bot[data-mood="turbo"] .gc-bot-antenna {
-  animation-duration: 1.3s;
-}
-.gc-svg-bot[data-mood="turbo"] .gc-bot-eyes {
+.gc-svg-orb[data-mood="working"] .gc-geo-core,
+.gc-svg-geo[data-mood="working"] .gc-geo-core {
   animation-duration: 2.4s;
 }
-.gc-svg-bot[data-mood="working"] .gc-bot-antenna {
-  animation-duration: 1.9s;
+.gc-svg-orb[data-mood="ready"] .gc-geo-core,
+.gc-svg-orb[data-mood="unbound"] .gc-geo-core,
+.gc-svg-geo[data-mood="ready"] .gc-geo-core,
+.gc-svg-geo[data-mood="unbound"] .gc-geo-core {
+  animation: none;
 }
-.gc-svg-bot[data-mood="working"] .gc-bot-eyes {
-  animation-duration: 3.1s;
+
+.gc-svg-pixel .gc-px-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
 }
-.gc-svg-bot[data-mood="waiting"] .gc-bot-antenna {
-  animation-duration: 2.6s;
+.gc-svg-pixel[data-mood="turbo"] .gc-px-eyes,
+.gc-svg-fluid[data-mood="turbo"] .gc-px-eyes,
+.gc-svg-bot[data-mood="turbo"] .gc-px-eyes {
+  animation-duration: 3.4s;
 }
-.gc-svg-bot[data-mood="waiting"] .gc-bot-eyes {
-  animation-duration: 3.6s;
+.gc-svg[data-mood="idle"] .gc-px-eyes,
+.gc-svg[data-mood="unbound"] .gc-px-eyes {
+  animation: none;
 }
-.gc-svg-bot[data-mood="ready"] .gc-bot-antenna {
-  animation-duration: 3.8s;
+
+/* Skin overrides reusing top-level loop classes */
+.gc-svg-fluid .gc-fluid-blob {
+  fill-opacity: 0.85;
+  animation-name: ptGcFluidBreathe;
+  animation-duration: 4s;
+  animation-timing-function: ease-in-out;
 }
-.gc-svg-bot[data-mood="ready"] .gc-bot-eyes {
-  animation-duration: 5s;
+.gc-svg-fluid[data-mood="turbo"] .gc-fluid-blob {
+  animation-duration: 2.4s;
 }
-.gc-svg-bot[data-mood="alert"] .gc-bot-antenna {
-  animation-duration: 1.4s;
+.gc-svg-fluid[data-mood="ready"] .gc-fluid-blob,
+.gc-svg-fluid[data-mood="unbound"] .gc-fluid-blob {
+  animation: none;
 }
-.gc-svg-bot[data-mood="alert"] .gc-bot-eyes {
-  animation-duration: 2.1s;
+.gc-fluid-face {
+  color: var(--pt-bg, #131416);
 }
-.gc-svg-bot[data-mood="idle"] .gc-bot-antenna {
-  animation-duration: 4.8s;
+:root[data-theme="light"] .gc-svg-fluid .gc-fluid-blob {
+  fill-opacity: 0.92;
 }
-.gc-svg-bot[data-mood="idle"] .gc-bot-eyes {
-  animation-duration: 6.2s;
+:root[data-theme="light"] .gc-fluid-face {
+  color: #ffffff;
 }
 
 .gc-svg-pulse .gc-pulse-bar {
+  transform-box: fill-box;
+  transform-origin: center;
   animation-name: ptGcPulseWave;
-  animation-duration: 1.2s;
+  animation-duration: 1.6s;
   animation-timing-function: ease-in-out;
-  animation-delay: var(--gc-wave-delay, 0ms);
+  animation-delay: var(--gc-wave-delay, 0s);
 }
 .gc-svg-pulse[data-mood="turbo"] .gc-pulse-bar {
-  animation-name: ptGcPulseWaveTurbo;
   animation-duration: 0.55s;
 }
 .gc-svg-pulse[data-mood="working"] .gc-pulse-bar {
-  animation-name: ptGcPulseWave;
   animation-duration: 0.85s;
 }
-.gc-svg-pulse[data-mood="waiting"] .gc-pulse-bar {
-  animation-name: ptGcPulseWaveSoft;
-  animation-duration: 2.6s;
-}
-.gc-svg-pulse[data-mood="idle"] .gc-pulse-bar {
-  animation-name: ptGcPulseWaveSoft;
-  animation-duration: 4.2s;
-}
-.gc-svg-pulse[data-mood="alert"] .gc-pulse-bar {
-  animation-name: ptGcPulseAlert;
-  animation-duration: 0.65s;
-  animation-iteration-count: 2;
-  animation-fill-mode: both;
-}
+.gc-svg-pulse[data-mood="idle"] .gc-pulse-bar,
 .gc-svg-pulse[data-mood="ready"] .gc-pulse-bar,
 .gc-svg-pulse[data-mood="unbound"] .gc-pulse-bar {
   animation: none;
 }
 
-/* Soft motion tier (~2x slower rhythms & gentler micro-feedback) */
+/* Soft motion tier (~2x slower rhythms & gentler micro-feedback; never revives static states) */
 :root[data-motion="soft"] .gc-avatar-btn.is-poked .gc-svg {
   animation-name: ptGcPokeSoft;
   animation-duration: 0.85s;
@@ -1905,191 +1779,30 @@ details > summary:active {
 :root[data-motion="soft"] .gc-pct {
   transition-duration: 0.48s;
 }
-:root[data-motion="soft"] .gc-orb-ring {
-  animation-duration: 24s;
-}
-:root[data-motion="soft"] .gc-px-eyes {
-  animation-duration: 8.4s;
-}
-:root[data-motion="soft"] .gc-geo-core {
-  animation-duration: 7.2s;
-}
 :root[data-motion="soft"] .gc-seg.is-active {
   animation-duration: 3s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-orb-ring,
-:root[data-motion="soft"] .gc-svg-orb[data-mood="turbo"] .gc-orb-ring {
-  animation-duration: 11s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-px-eyes,
-:root[data-motion="soft"] .gc-svg-pixel[data-mood="turbo"] .gc-px-eyes {
-  animation-duration: 5.2s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-geo-core,
-:root[data-motion="soft"] .gc-svg-geo[data-mood="turbo"] .gc-geo-core {
-  animation-duration: 3.6s;
 }
 :root[data-motion="soft"] .goal-companion[data-mood="turbo"] .gc-seg.is-active {
   animation-duration: 2.1s;
 }
-:root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-orb-ring,
-:root[data-motion="soft"] .gc-svg-orb[data-mood="working"] .gc-orb-ring {
-  animation-duration: 16s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-px-eyes,
-:root[data-motion="soft"] .gc-svg-pixel[data-mood="working"] .gc-px-eyes {
-  animation-duration: 6.4s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-geo-core,
-:root[data-motion="soft"] .gc-svg-geo[data-mood="working"] .gc-geo-core {
-  animation-duration: 4.8s;
-}
 :root[data-motion="soft"] .goal-companion[data-mood="working"] .gc-seg.is-active {
   animation-duration: 2.7s;
 }
-:root[data-motion="soft"] .goal-companion[data-mood="waiting"] .gc-orb-ring,
-:root[data-motion="soft"] .gc-svg-orb[data-mood="waiting"] .gc-orb-ring {
-  animation-duration: 24s;
+:root[data-motion="soft"] .gc-svg-orb:not([data-mood="idle"]):not([data-mood="ready"]):not([data-mood="unbound"]) .gc-orb-ring {
+  animation-duration: 16s;
 }
-:root[data-motion="soft"] .goal-companion[data-mood="waiting"] .gc-px-eyes,
-:root[data-motion="soft"] .gc-svg-pixel[data-mood="waiting"] .gc-px-eyes {
-  animation-duration: 7.6s;
+:root[data-motion="soft"] .gc-svg-orb:not([data-mood="ready"]):not([data-mood="unbound"]) .gc-geo-core,
+:root[data-motion="soft"] .gc-svg-geo:not([data-mood="ready"]):not([data-mood="unbound"]) .gc-geo-core {
+  animation-duration: 6s;
 }
-:root[data-motion="soft"] .goal-companion[data-mood="waiting"] .gc-geo-core,
-:root[data-motion="soft"] .gc-svg-geo[data-mood="waiting"] .gc-geo-core {
-  animation-duration: 7.6s;
+:root[data-motion="soft"] .gc-svg-fluid:not([data-mood="ready"]):not([data-mood="unbound"]) .gc-fluid-blob {
+  animation-duration: 6s;
 }
-:root[data-motion="soft"] .goal-companion[data-mood="ready"] .gc-orb-ring,
-:root[data-motion="soft"] .gc-svg-orb[data-mood="ready"] .gc-orb-ring {
-  animation-duration: 32s;
+:root[data-motion="soft"] .gc-svg-pulse:not([data-mood="idle"]):not([data-mood="ready"]):not([data-mood="unbound"]) .gc-pulse-bar {
+  animation-duration: 6s;
 }
-:root[data-motion="soft"] .goal-companion[data-mood="ready"] .gc-px-eyes,
-:root[data-motion="soft"] .gc-svg-pixel[data-mood="ready"] .gc-px-eyes {
-  animation-duration: 10.4s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="ready"] .gc-geo-core,
-:root[data-motion="soft"] .gc-svg-geo[data-mood="ready"] .gc-geo-core {
-  animation-duration: 10s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="alert"] .gc-orb-ring,
-:root[data-motion="soft"] .gc-svg-orb[data-mood="alert"] .gc-orb-ring {
-  animation-duration: 13s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="alert"] .gc-px-eyes,
-:root[data-motion="soft"] .gc-svg-pixel[data-mood="alert"] .gc-px-eyes {
-  animation-duration: 4.4s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="alert"] .gc-geo-core,
-:root[data-motion="soft"] .gc-svg-geo[data-mood="alert"] .gc-geo-core {
-  animation-duration: 4s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="idle"] .gc-orb-ring,
-:root[data-motion="soft"] .gc-svg-orb[data-mood="idle"] .gc-orb-ring {
-  animation-duration: 42s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="idle"] .gc-px-eyes,
-:root[data-motion="soft"] .gc-svg-pixel[data-mood="idle"] .gc-px-eyes {
-  animation-duration: 12.8s;
-}
-:root[data-motion="soft"] .goal-companion[data-mood="idle"] .gc-geo-core,
-:root[data-motion="soft"] .gc-svg-geo[data-mood="idle"] .gc-geo-core {
-  animation-duration: 13.6s;
-}
-:root[data-motion="soft"] .gc-svg-fluid .gc-fluid-body {
-  animation-duration: 8.4s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="turbo"] .gc-fluid-body {
-  animation-duration: 3.8s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="turbo"] .gc-fluid-eyes {
-  animation-duration: 5s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="working"] .gc-fluid-body {
-  animation-duration: 5.6s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="working"] .gc-fluid-eyes {
-  animation-duration: 6.4s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="waiting"] .gc-fluid-body {
-  animation-duration: 8s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="waiting"] .gc-fluid-eyes {
-  animation-duration: 7.6s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="ready"] .gc-fluid-body {
-  animation-duration: 9.6s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="ready"] .gc-fluid-eyes {
-  animation-duration: 10s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="alert"] .gc-fluid-body {
-  animation-duration: 4.4s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="alert"] .gc-fluid-eyes {
-  animation-duration: 4.4s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="idle"] .gc-fluid-body {
-  animation-duration: 12.8s;
-}
-:root[data-motion="soft"] .gc-svg-fluid[data-mood="idle"] .gc-fluid-eyes {
-  animation-duration: 12.4s;
-}
-:root[data-motion="soft"] .gc-svg-bot .gc-bot-antenna {
-  animation-duration: 5.6s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="turbo"] .gc-bot-antenna {
-  animation-duration: 2.6s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="turbo"] .gc-bot-eyes {
-  animation-duration: 4.8s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="working"] .gc-bot-antenna {
-  animation-duration: 3.8s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="working"] .gc-bot-eyes {
-  animation-duration: 6.2s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="waiting"] .gc-bot-antenna {
-  animation-duration: 5.2s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="waiting"] .gc-bot-eyes {
-  animation-duration: 7.2s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="ready"] .gc-bot-antenna {
-  animation-duration: 7.6s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="ready"] .gc-bot-eyes {
-  animation-duration: 10s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="alert"] .gc-bot-antenna {
-  animation-duration: 2.8s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="alert"] .gc-bot-eyes {
-  animation-duration: 4.2s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="idle"] .gc-bot-antenna {
-  animation-duration: 9.6s;
-}
-:root[data-motion="soft"] .gc-svg-bot[data-mood="idle"] .gc-bot-eyes {
-  animation-duration: 12.4s;
-}
-:root[data-motion="soft"] .gc-svg-pulse .gc-pulse-bar {
-  animation-duration: 2.4s;
-}
-:root[data-motion="soft"] .gc-svg-pulse[data-mood="turbo"] .gc-pulse-bar {
-  animation-duration: 1.1s;
-}
-:root[data-motion="soft"] .gc-svg-pulse[data-mood="working"] .gc-pulse-bar {
-  animation-duration: 1.7s;
-}
-:root[data-motion="soft"] .gc-svg-pulse[data-mood="waiting"] .gc-pulse-bar {
-  animation-duration: 5s;
-}
-:root[data-motion="soft"] .gc-svg-pulse[data-mood="idle"] .gc-pulse-bar {
-  animation-duration: 8s;
-}
-:root[data-motion="soft"] .gc-svg-pulse[data-mood="alert"] .gc-pulse-bar {
-  animation-duration: 1.2s;
+:root[data-motion="soft"] .gc-svg:not([data-mood="idle"]):not([data-mood="unbound"]) .gc-px-eyes {
+  animation-duration: 9s;
 }
 
 .gc-copy {
@@ -2392,12 +2105,16 @@ button.gc-pill:hover {
   border-color: color-mix(in srgb, var(--gc-tone) 20%, rgba(15, 23, 42, 0.08));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
-:root[data-theme="light"] .goal-companion[data-mood="unbound"] {
+:root[data-theme="light"] .goal-companion[data-mood="unbound"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="unbound"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="unbound"] {
   --gc-tone: var(--pt-dim);
   --gc-accent: #64748b;
   --gc-accent-2: #94a3b8;
 }
-:root[data-theme="light"] .goal-companion[data-mood="idle"] {
+:root[data-theme="light"] .goal-companion[data-mood="idle"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="idle"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="idle"] {
   --gc-tone: #5663b8;
   --gc-accent: #6366f1;
   --gc-accent-2: #38bdf8;
@@ -2407,27 +2124,37 @@ button.gc-pill:hover {
   --gc-accent: #6366f1;
   --gc-accent-2: #10b981;
 }
-:root[data-theme="light"] .goal-companion[data-mood="ready"] {
+:root[data-theme="light"] .goal-companion[data-mood="ready"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="ready"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="ready"] {
   --gc-tone: #059669;
   --gc-accent: #10b981;
   --gc-accent-2: #34d399;
 }
-:root[data-theme="light"] .goal-companion[data-mood="working"] {
+:root[data-theme="light"] .goal-companion[data-mood="working"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="working"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="working"] {
   --gc-tone: #0284c7;
   --gc-accent: #2563eb;
   --gc-accent-2: #0ea5e9;
 }
-:root[data-theme="light"] .goal-companion[data-mood="turbo"] {
+:root[data-theme="light"] .goal-companion[data-mood="turbo"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="turbo"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="turbo"] {
   --gc-tone: #0d9488;
   --gc-accent: #0d9488;
   --gc-accent-2: #0ea5e9;
 }
-:root[data-theme="light"] .goal-companion[data-mood="waiting"] {
+:root[data-theme="light"] .goal-companion[data-mood="waiting"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="waiting"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="waiting"] {
   --gc-tone: #b45309;
   --gc-accent: #d97706;
   --gc-accent-2: #f59e0b;
 }
-:root[data-theme="light"] .goal-companion[data-mood="alert"] {
+:root[data-theme="light"] .goal-companion[data-mood="alert"],
+:root[data-theme="light"] .gc-skin-opt-preview[data-mood="alert"],
+:root[data-theme="light"] .appearance-skin-preview[data-mood="alert"] {
   --gc-tone: #dc2626;
   --gc-accent: #dc2626;
   --gc-accent-2: #fb7185;
@@ -2611,7 +2338,6 @@ button.gc-pill:hover {
 .gc-skin-opt:hover {
   border-color: var(--pt-line-strong);
   background: var(--pt-surface-3);
-  color: var(--pt-fg);
 }
 .gc-skin-opt:focus-visible {
   outline: 1.5px solid var(--pt-accent);
@@ -2623,19 +2349,21 @@ button.gc-pill:hover {
   color: var(--pt-accent);
 }
 .gc-skin-opt-preview {
+  --gc-tone: var(--pt-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
+  color: var(--gc-tone);
+}
+.gc-skin-opt:hover .gc-skin-opt-preview,
+.gc-skin-opt.is-selected .gc-skin-opt-preview {
+  color: var(--gc-tone);
 }
 .gc-skin-opt-preview .gc-svg {
-  width: 28px;
-  height: 28px;
-}
-.gc-skin-opt-preview .gc-svg-pixel {
-  width: 23px;
-  height: 23px;
+  width: 34px;
+  height: 34px;
 }
 .gc-skin-opt-name {
   display: block;
@@ -8541,10 +8269,8 @@ button.send-circle.running-stop.is-canceling:disabled {
   .goal-companion .gc-orb-ring,
   .goal-companion .gc-px-eyes,
   .goal-companion .gc-geo-core,
-  .goal-companion .gc-fluid-body,
-  .goal-companion .gc-fluid-eyes,
-  .goal-companion .gc-bot-antenna,
-  .goal-companion .gc-bot-eyes,
+  .goal-companion .gc-fluid-blob,
+  .goal-companion .gc-fluid-face,
   .goal-companion .gc-pulse-bar,
   .goal-companion .gc-focus-btn,
   .goal-companion .gc-prog-btn,
@@ -8554,8 +8280,10 @@ button.send-circle.running-stop.is-canceling:disabled {
   .goal-companion .gc-pct,
   .goal-companion .gc-pill,
   .gc-skin-popover,
-  .gc-svg-fluid .gc-fluid-body,
-  .gc-svg-bot .gc-bot-antenna,
+  .gc-svg .gc-orb-ring,
+  .gc-svg .gc-px-eyes,
+  .gc-svg .gc-geo-core,
+  .gc-svg-fluid .gc-fluid-blob,
   .gc-svg-pulse .gc-pulse-bar {
     animation: none !important;
     transition: none !important;
@@ -8587,10 +8315,8 @@ button.send-circle.running-stop.is-canceling:disabled {
 :root[data-motion="off"] .goal-companion .gc-orb-ring,
 :root[data-motion="off"] .goal-companion .gc-px-eyes,
 :root[data-motion="off"] .goal-companion .gc-geo-core,
-:root[data-motion="off"] .goal-companion .gc-fluid-body,
-:root[data-motion="off"] .goal-companion .gc-fluid-eyes,
-:root[data-motion="off"] .goal-companion .gc-bot-antenna,
-:root[data-motion="off"] .goal-companion .gc-bot-eyes,
+:root[data-motion="off"] .goal-companion .gc-fluid-blob,
+:root[data-motion="off"] .goal-companion .gc-fluid-face,
 :root[data-motion="off"] .goal-companion .gc-pulse-bar,
 :root[data-motion="off"] .goal-companion .gc-focus-btn,
 :root[data-motion="off"] .goal-companion .gc-prog-btn,
@@ -8600,8 +8326,10 @@ button.send-circle.running-stop.is-canceling:disabled {
 :root[data-motion="off"] .goal-companion .gc-pct,
 :root[data-motion="off"] .goal-companion .gc-pill,
 :root[data-motion="off"] .gc-skin-popover,
-:root[data-motion="off"] .gc-svg-fluid .gc-fluid-body,
-:root[data-motion="off"] .gc-svg-bot .gc-bot-antenna,
+:root[data-motion="off"] .gc-svg .gc-orb-ring,
+:root[data-motion="off"] .gc-svg .gc-px-eyes,
+:root[data-motion="off"] .gc-svg .gc-geo-core,
+:root[data-motion="off"] .gc-svg-fluid .gc-fluid-blob,
 :root[data-motion="off"] .gc-svg-pulse .gc-pulse-bar {
   animation: none !important;
   transition: none !important;
@@ -9403,7 +9131,6 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 .appearance-skin-opt:hover {
   border-color: var(--pt-line-strong);
   background: var(--pt-surface-3);
-  color: var(--pt-fg);
 }
 .appearance-skin-opt:focus-visible {
   outline: 1.5px solid var(--pt-accent);
@@ -9415,22 +9142,24 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   color: var(--pt-accent);
 }
 .appearance-skin-preview {
+  --gc-tone: var(--pt-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--pt-r-sm);
+  color: var(--gc-tone);
   background: color-mix(in srgb, currentColor 10%, var(--pt-surface-1));
   border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
 }
-.appearance-skin-preview .gc-svg {
-  width: 28px;
-  height: 28px;
+.appearance-skin-opt:hover .appearance-skin-preview,
+.appearance-skin-opt.is-selected .appearance-skin-preview {
+  color: var(--gc-tone);
 }
-.appearance-skin-preview .gc-svg-pixel {
-  width: 23px;
-  height: 23px;
+.appearance-skin-preview .gc-svg {
+  width: 34px;
+  height: 34px;
 }
 .appearance-skin-name {
   display: block;
@@ -14434,16 +14163,12 @@ button.row-act.act-warn:hover:not(:disabled) {
     gap: 7px;
   }
   .gc-avatar-btn {
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
   }
   .gc-svg {
-    width: 26px;
-    height: 26px;
-  }
-  .gc-svg-pixel {
-    width: 22px;
-    height: 22px;
+    width: 32px;
+    height: 32px;
   }
   .gc-skin-btn {
     gap: 4px;

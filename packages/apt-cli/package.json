@@ -1,0 +1,37 @@
+{
+  "name": "@agy-plugins/apt",
+  "version": "0.1.0",
+  "description": "Zero-dependency ESM installer, doctor, and status CLI for APT (Antigravity Project Threads).",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "apt-cli": "./bin/apt.mjs",
+    "agy-apt": "./bin/apt.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {},
+  "keywords": [
+    "antigravity",
+    "apt",
+    "project-threads",
+    "cli",
+    "installer"
+  ],
+  "homepage": "https://github.com/agy-plugins/APT#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/agy-plugins/APT.git",
+    "directory": "packages/apt-cli"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

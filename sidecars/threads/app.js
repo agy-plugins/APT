@@ -24881,420 +24881,127 @@
     };
   }
 
+  function renderGoalCompanionCuteFaceSvg(mood) {
+    const eyes =
+      mood === 'idle' || mood === 'unbound'
+        ? '<path d="M16 22h5m6 0h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+        : mood === 'ready'
+          ? '<path d="M15 23q3-5 6 0m6 0q3-5 6 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>'
+          : '<rect x="16" y="19" width="3.6" height="7" rx="1.8" fill="currentColor"/>' +
+            '<rect x="28.4" y="19" width="3.6" height="7" rx="1.8" fill="currentColor"/>';
+    const mouth =
+      mood === 'alert'
+        ? '<path d="M21 31q3-4 6 0"/>'
+        : mood === 'ready'
+          ? '<path d="M19 29q5 7 10 0"/>'
+          : '<path d="M21 30q3 2 6 0"/>';
+    return (
+      `<g class="gc-px-eyes">${eyes}</g>` +
+      `<g stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round">${mouth}</g>`
+    );
+  }
+
   function renderGoalCompanionOrbSvg(mood) {
-    const ringPoints = [
-      [20, 5],
-      [27.5, 7],
-      [33, 12.5],
-      [35, 20],
-      [33, 27.5],
-      [27.5, 33],
-      [20, 35],
-      [12.5, 33],
-      [7, 27.5],
-      [5, 20],
-      [7, 12.5],
-      [12.5, 7],
-    ];
-    const litSet =
-      mood === 'turbo' || mood === 'ready'
-        ? new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
-        : mood === 'working'
-          ? new Set([0, 1, 2, 3, 4, 5, 6, 7])
-          : mood === 'waiting'
-            ? new Set([0, 2, 4, 6, 8, 10])
-            : mood === 'alert'
-              ? new Set([0, 1, 5, 6, 7, 11])
-              : mood === 'idle'
-                ? new Set([3, 4, 5, 6, 7, 8, 9])
-                : new Set([0, 3, 6, 9]);
-    const dotsHtml = ringPoints
-      .map(([cx, cy], idx) => {
-        const isLit = litSet.has(idx);
-        const r = isLit ? (mood === 'turbo' ? '1.85' : '1.6') : '1.15';
-        const op = isLit ? '0.95' : '0.26';
-        return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" fill-opacity="${op}"/>`;
-      })
-      .join('');
-    let coreHtml = '';
-    if (mood === 'unbound') {
-      coreHtml =
-        '<circle cx="20" cy="20" r="8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 2.5" stroke-opacity="0.55"/>' +
-        '<circle cx="20" cy="20" r="2" fill="currentColor" fill-opacity="0.45"/>';
-    } else if (mood === 'alert') {
-      coreHtml =
-        '<circle cx="20" cy="20" r="9.2" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.6"/>' +
-        '<line x1="20" y1="15.2" x2="20" y2="21.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>' +
-        '<circle cx="20" cy="24.2" r="1.3" fill="currentColor"/>';
-    } else if (mood === 'waiting') {
-      coreHtml =
-        '<circle cx="20" cy="20" r="9.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5"/>' +
-        '<path d="M18.1 17.5a2.1 2.1 0 0 1 4.1.7c0 1.4-2.2 1.7-2.2 3.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
-        '<circle cx="20" cy="24.3" r="1.2" fill="currentColor"/>';
-    } else if (mood === 'turbo') {
-      coreHtml =
-        '<circle cx="20" cy="20" r="9.8" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.4"/>' +
-        '<path d="M20 13.4l1.6 4.9 5 1.7-5 1.7-1.6 4.9-1.6-4.9-5-1.7 5-1.7Z" fill="currentColor"/>';
-    } else if (mood === 'working') {
-      coreHtml =
-        '<circle cx="20" cy="20" r="9.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.5" stroke-dasharray="34 14"/>' +
-        '<circle cx="20" cy="20" r="3.6" fill="currentColor"/>';
-    } else if (mood === 'ready') {
-      coreHtml =
-        '<circle cx="20" cy="20" r="9.4" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.6"/>' +
-        '<path d="M16.2 20.2l2.6 2.7 5.1-5.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>';
-    } else {
-      coreHtml =
-        '<circle cx="20" cy="20" r="8.8" fill="currentColor" fill-opacity="0.09" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.72"/>' +
-        '<path d="M21.8 15.8a4.6 4.6 0 1 0 2.5 7.4 3.8 3.8 0 0 1-2.5-7.4Z" fill="currentColor" fill-opacity="0.88"/>';
+    const outerRing =
+      '<circle cx="24" cy="24" r="17" fill="none" stroke="currentColor" opacity=".16"/>';
+    let dotsHtml = '';
+    for (let i = 0; i < 16; i += 1) {
+      const angle = (i * Math.PI) / 8;
+      const cx = +(24 + 18 * Math.cos(angle)).toFixed(2);
+      const cy = +(24 + 18 * Math.sin(angle)).toFixed(2);
+      const r = i < 5 ? '1.7' : '1.1';
+      const op = i < 5 ? '.9' : '.26';
+      dotsHtml += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" opacity="${op}"/>`;
     }
-    return `<svg class="gc-svg gc-svg-orb" data-skin="orb" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true"><g class="gc-orb-ring">${dotsHtml}</g>${coreHtml}</svg>`;
+    const coreHalo =
+      '<circle class="gc-geo-core" cx="24" cy="24" r="10" fill="currentColor" opacity=".12"/>';
+    let symbol = '';
+    if (mood === 'waiting') {
+      symbol =
+        '<path d="M20 19q0-4 4-4t4 4q0 2-4 5v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+        '<circle cx="24" cy="30" r="1" fill="currentColor"/>';
+    } else if (mood === 'alert') {
+      symbol =
+        '<path d="M24 16v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+        '<circle cx="24" cy="31" r="1.5" fill="currentColor"/>';
+    } else if (mood === 'ready') {
+      symbol =
+        '<path d="M17 24l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+    } else {
+      symbol = '<circle cx="24" cy="24" r="4" fill="currentColor"/>';
+    }
+    return `<svg class="gc-svg gc-svg-orb" data-skin="orb" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${outerRing}<g class="gc-orb-ring">${dotsHtml}</g>${coreHalo}${symbol}</svg>`;
   }
 
   function renderGoalCompanionPixelSvg(mood) {
-    const px = (x, y, w = 2, h = 2, op = '1') =>
-      `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="currentColor" fill-opacity="${op}"/>`;
-    const frame =
-      '<rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.1"' +
-      (mood === 'unbound' ? ' stroke-dasharray="2 1.5"' : '') +
-      '/>';
-    let face = '';
-    if (mood === 'unbound') {
-      face =
-        `<g class="gc-px-eyes">${px(4, 6, 3, 1.5, '0.6')}${px(9, 6, 3, 1.5, '0.6')}</g>` +
-        px(6, 10, 4, 1.5, '0.55');
-    } else if (mood === 'alert') {
-      face =
-        px(1, 3, 2, 3, '0.65') +
-        `<g class="gc-px-eyes">${px(4, 5, 2, 2, '0.95')}${px(9, 5, 2, 2, '0.95')}</g>` +
-        px(5, 10, 6, 1.5, '0.9') +
-        px(13, 2, 2, 5, '0.95') +
-        px(13, 8, 2, 2, '0.95');
-    } else if (mood === 'waiting') {
-      face =
-        `<g class="gc-px-eyes">${px(4, 6, 2, 2, '0.95')}${px(9, 6, 3, 1.5, '0.95')}</g>` +
-        px(6, 10, 4, 1.5, '0.85') +
-        px(12, 1, 3, 2, '0.95') +
-        px(13, 3, 2, 2, '0.95') +
-        px(13, 6, 2, 1.5, '0.95');
-    } else if (mood === 'turbo') {
-      face =
-        `<g class="gc-px-eyes">${px(3, 5, 3, 1.5, '0.95')}${px(4, 4, 1.5, 3.5, '0.95')}${px(10, 5, 3, 1.5, '0.95')}${px(11, 4, 1.5, 3.5, '0.95')}</g>` +
-        px(5, 10, 6, 2, '0.95');
-    } else if (mood === 'working') {
-      face =
-        `<g class="gc-px-eyes">${px(2, 5, 12, 3.5, '0.9')}<rect x="4" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/><rect x="10" y="6" width="2" height="1.2" fill="var(--pt-bg, #131416)"/></g>` +
-        px(6, 10.5, 4, 1.5, '0.85');
-    } else if (mood === 'ready') {
-      face =
-        `<g class="gc-px-eyes">${px(4, 6, 2, 2, '0.95')}${px(9, 6, 2, 2, '0.95')}</g>` +
-        px(5, 10, 6, 1.5, '0.95') +
-        px(12, 2, 2, 2, '0.95') +
-        px(11, 4, 2, 2, '0.95') +
-        px(13, 0, 2, 2, '0.95');
-    } else {
-      face =
-        `<g class="gc-px-eyes">${px(4, 6, 2.5, 1.5, '0.9')}${px(9.5, 6, 2.5, 1.5, '0.9')}</g>` +
-        px(5, 9.5, 1.5, 1.5, '0.85') +
-        px(6.5, 10.5, 3, 1.5, '0.85') +
-        px(9.5, 9.5, 1.5, 1.5, '0.85');
+    const patterns = {
+      waiting: [20, 24, 29, 33, 49, 57, 59],
+      alert: [19, 25, 29, 33, 49, 57, 58, 59, 67],
+      working: [20, 24, 29, 33, 56, 57, 58, 59, 60],
+      turbo: [11, 15, 20, 24, 29, 33, 47, 51, 57, 58, 59],
+      ready: [20, 24, 28, 30, 32, 34, 47, 51, 57, 58, 59],
+      idle: [28, 29, 33, 34, 57, 58, 59],
+      unbound: [20, 24, 49],
+    };
+    const on = new Set(patterns[mood] || patterns.idle);
+    const frame = '<rect x="3" y="3" width="42" height="42" rx="8" fill="currentColor" opacity=".09"/>';
+    let gridHtml = '';
+    let eyesHtml = '';
+    for (let i = 0; i < 81; i += 1) {
+      const row = Math.floor(i / 9);
+      const col = i % 9;
+      const x = +(6 + col * 4.1).toFixed(2);
+      const y = +(6 + row * 4.1).toFixed(2);
+      const isOn = on.has(i);
+      const cell = `<rect x="${x}" y="${y}" width="3.1" height="3.1" rx=".35" fill="currentColor" opacity="${isOn ? '1' : '.07'}"/>`;
+      if (isOn && (row === 2 || row === 3)) {
+        eyesHtml += cell;
+      } else {
+        gridHtml += cell;
+      }
     }
-    return `<svg class="gc-svg gc-svg-pixel" data-skin="pixel" data-mood="${esc(mood)}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">${frame}${face}</svg>`;
+    return `<svg class="gc-svg gc-svg-pixel" data-skin="pixel" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${frame}${gridHtml}<g class="gc-px-eyes">${eyesHtml}</g></svg>`;
   }
 
   function renderGoalCompanionGeoSvg(mood) {
-    const angle =
-      mood === 'turbo'
-        ? 45
-        : mood === 'working'
-          ? 24
-          : mood === 'waiting'
-            ? 15
-            : mood === 'alert'
-              ? 180
-              : 0;
-    const outerDash = mood === 'unbound' ? ' stroke-dasharray="3 2.5"' : '';
     const outer =
-      `<polygon points="20,4 33.8,12 33.8,28 20,36 6.2,28 6.2,12" fill="currentColor" fill-opacity="${mood === 'unbound' ? '0.05' : '0.11'}" stroke="currentColor" stroke-width="1.6"${outerDash}/>`;
-    let inner = '';
-    if (mood === 'alert') {
-      inner =
-        '<polygon points="20,12 28,26 12,26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>' +
-        '<line x1="20" y1="16.5" x2="20" y2="21.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
-        '<circle cx="20" cy="23.8" r="1.1" fill="currentColor"/>';
-    } else if (mood === 'ready') {
-      inner =
-        '<polygon points="20,9.5 30.5,20 20,30.5 9.5,20" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.5"/>' +
-        '<path d="M16.2 20.2l2.6 2.6 5-5.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
-    } else if (mood === 'turbo') {
-      inner =
-        `<g transform="rotate(${angle} 20 20)">` +
-        '<polygon points="20,9 29,20 20,31 11,20" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.6"/>' +
-        '<polygon points="20,13.5 25,20 20,26.5 15,20" fill="currentColor"/>' +
-        '</g>';
-    } else if (mood === 'working') {
-      inner =
-        `<g transform="rotate(${angle} 20 20)">` +
-        '<polygon points="20,10 29,25.5 11,25.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>' +
-        '<circle cx="20" cy="20" r="2.6" fill="currentColor"/>' +
-        '</g>';
-    } else if (mood === 'waiting') {
-      inner =
-        `<g transform="rotate(${angle} 20 20)">` +
-        '<rect x="13" y="13" width="14" height="14" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.6"/>' +
-        '</g>' +
-        '<circle cx="20" cy="20" r="2.5" fill="currentColor"/>';
-    } else if (mood === 'unbound') {
-      inner = '<circle cx="20" cy="20" r="4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.55"/>';
-    } else {
-      inner =
-        '<polygon points="20,11 28,20 20,29 12,20" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.5"/>' +
-        '<circle cx="20" cy="20" r="2.2" fill="currentColor"/>';
-    }
-    return `<svg class="gc-svg gc-svg-geo" data-skin="geo" data-mood="${esc(mood)}" viewBox="0 0 40 40" aria-hidden="true">${outer}<g class="gc-geo-core">${inner}</g></svg>`;
+      '<polygon points="24,5 40,14 40,34 24,43 8,34 8,14" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-opacity=".65"/>';
+    const inner =
+      '<path d="M24 13l11 11-11 11-11-11Z" fill="currentColor" fill-opacity=".25" stroke="currentColor"/>' +
+      '<circle cx="24" cy="24" r="3" fill="currentColor"/>';
+    return `<svg class="gc-svg gc-svg-geo" data-skin="geo" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${outer}<g class="gc-geo-core">${inner}</g></svg>`;
   }
 
   function renderGoalCompanionFluidSvg(mood) {
-    const dashed = mood === 'unbound' ? ' stroke-dasharray="3.5 3"' : '';
-    const bodyFillOp = mood === 'unbound' ? '0.06' : mood === 'turbo' ? '0.2' : '0.16';
-    const bodyPath =
-      mood === 'turbo'
-        ? 'M24 8.5c7.8 0 13.5 4.8 14.3 12.6.8 7.5-4.3 14.7-14.3 14.7-9.6 0-14.8-6.8-14.3-14.3.6-8 6.4-13 14.3-13Z'
-        : mood === 'alert'
-          ? 'M24 9.5c7.2 0 12.8 5 13.2 12.8.4 7.5-4.8 13.8-13.2 13.8s-13.6-6.2-13.2-13.8C11.2 14.5 16.8 9.5 24 9.5Z'
-          : mood === 'waiting'
-            ? 'M24.8 9.8c7 .4 12.2 5.4 12.4 12.8.2 7.5-5 13.6-13.2 13.6-8.1 0-13.2-6-12.6-13.4.5-7.4 6-13.4 13.4-13Z'
-            : mood === 'idle'
-              ? 'M24 12c7.5 0 13.4 4.6 13.4 11.4 0 7-5.3 12.6-13.4 12.6-8.1 0-13.4-5.6-13.4-12.6C10.6 16.6 16.5 12 24 12Z'
-              : 'M24 9.5c7.4 0 13 5.2 13.4 12.8.4 7.5-4.9 14-13.4 14s-13.8-6.4-13.4-14C11 14.7 16.6 9.5 24 9.5Z';
-    const sheen =
-      mood === 'unbound'
-        ? ''
-        : '<path d="M15.4 18.2c1.2-2.5 3.4-4 5.9-4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.45"/><circle cx="14.2" cy="21.4" r="0.95" fill="currentColor" fill-opacity="0.38"/>';
-    const bodyGroup =
-      `<g class="gc-geo-core gc-fluid-body">` +
-      `<path d="${bodyPath}" fill="currentColor" fill-opacity="${bodyFillOp}" stroke="currentColor" stroke-width="1.75"${dashed}/>` +
-      `${sheen}</g>`;
-
-    let eyesHtml = '';
-    let mouthAccentsHtml = '';
-    if (mood === 'unbound') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-fluid-eyes">' +
-        '<line x1="17" y1="22.5" x2="21" y2="22.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.6"/>' +
-        '<line x1="27" y1="22.5" x2="31" y2="22.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-opacity="0.6"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<circle cx="24" cy="27.5" r="1.15" fill="currentColor" fill-opacity="0.5"/>';
-    } else if (mood === 'alert') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-fluid-eyes">' +
-        '<line x1="16.5" y1="19" x2="21.2" y2="20.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
-        '<line x1="31.5" y1="19" x2="26.8" y2="20.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
-        '<circle cx="19" cy="23.2" r="2" fill="currentColor"/>' +
-        '<circle cx="29" cy="23.2" r="2" fill="currentColor"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<ellipse cx="24" cy="28.6" rx="2.3" ry="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
-        '<line x1="39.5" y1="7" x2="39.5" y2="12.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
-        '<circle cx="39.5" cy="15.4" r="1.25" fill="currentColor"/>';
-    } else if (mood === 'waiting') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-fluid-eyes">' +
-        '<ellipse cx="19" cy="22.5" rx="2.3" ry="2.8" fill="currentColor"/>' +
-        '<ellipse cx="29" cy="22.5" rx="2.3" ry="2.8" fill="currentColor"/>' +
-        '<circle cx="19.7" cy="21.5" r="0.8" fill="var(--pt-bg, #131416)"/>' +
-        '<circle cx="29.7" cy="21.5" r="0.8" fill="var(--pt-bg, #131416)"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M21.5 28.2c1.2-.8 2.4.8 3.6 0 0.6-.4 1.1-.4 1.4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
-        '<path d="M36.5 9.2a2.2 2.2 0 0 1 4.2.9c0 1.4-2.1 1.7-2.1 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
-        '<circle cx="38.6" cy="15.6" r="1.05" fill="currentColor"/>';
-    } else if (mood === 'turbo') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-fluid-eyes">' +
-        '<path d="M18.6 19.6l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9Z" fill="currentColor"/>' +
-        '<path d="M29.4 19.6l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9Z" fill="currentColor"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M19.5 27.2c1.4 2.8 7.6 2.8 9 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
-        '<path d="M38.8 7.2l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1Z" fill="currentColor"/>' +
-        '<circle cx="14.5" cy="26.5" r="1.4" fill="currentColor" fill-opacity="0.32"/>' +
-        '<circle cx="33.5" cy="26.5" r="1.4" fill="currentColor" fill-opacity="0.32"/>';
-    } else if (mood === 'working') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-fluid-eyes">' +
-        '<line x1="16.4" y1="19.6" x2="21.4" y2="20.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
-        '<line x1="31.6" y1="19.6" x2="26.6" y2="20.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
-        '<rect x="17.2" y="21.5" width="3.8" height="3.2" rx="1.6" fill="currentColor"/>' +
-        '<rect x="27" y="21.5" width="3.8" height="3.2" rx="1.6" fill="currentColor"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M20.6 28.2c2 1.2 4.8 1.2 6.8 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
-        '<circle cx="38.2" cy="12" r="2.1" fill="currentColor" fill-opacity="0.82"/>';
-    } else if (mood === 'ready') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-fluid-eyes">' +
-        '<path d="M16.4 23.2c.8-2 3.8-2 4.6 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
-        '<path d="M27 23.2c.8-2 3.8-2 4.6 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M19.8 27.2c1.6 2.5 6.8 2.5 8.4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
-        '<circle cx="15" cy="26" r="1.4" fill="currentColor" fill-opacity="0.34"/>' +
-        '<circle cx="33" cy="26" r="1.4" fill="currentColor" fill-opacity="0.34"/>' +
-        '<path d="M38.5 8l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9Z" fill="currentColor"/>';
-    } else {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-fluid-eyes">' +
-        '<path d="M16.6 23c1 1.4 3.4 1.4 4.4 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
-        '<path d="M27 23c1 1.4 3.4 1.4 4.4 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M21.8 27.8c1.2 1.2 3.2 1.2 4.4 0" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>' +
-        '<circle cx="37.2" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.72"/>';
-    }
-    return `<svg class="gc-svg gc-svg-fluid" data-skin="fluid" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${bodyGroup}${eyesHtml}${mouthAccentsHtml}</svg>`;
+    const blob =
+      '<path class="gc-orb-ring gc-fluid-blob" d="M24 5C37 3 43 15 41 27S31 44 19 41 5 30 7 18 15 6 24 5Z" fill="currentColor" fill-opacity=".63"/>';
+    const highlight =
+      '<ellipse cx="18" cy="11" rx="7" ry="3" fill="#fff" opacity=".5" transform="rotate(-20 18 11)"/>';
+    const face = `<g class="gc-fluid-face">${renderGoalCompanionCuteFaceSvg(mood)}</g>`;
+    return `<svg class="gc-svg gc-svg-fluid" data-skin="fluid" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${blob}${highlight}${face}</svg>`;
   }
 
   function renderGoalCompanionPulseSvg(mood) {
-    const xCenters = [9.6, 14.4, 19.2, 24, 28.8, 33.6, 38.4];
-    const delays = [0, 65, 130, 195, 130, 65, 0];
-    const heightsByMood = {
-      unbound: [3, 3, 3, 3, 3, 3, 3],
-      alert: [12, 22, 16, 28, 16, 22, 12],
-      waiting: [8, 13, 17, 13, 17, 13, 8],
-      turbo: [14, 24, 19, 30, 19, 25, 14],
-      working: [10, 18, 24, 16, 24, 18, 10],
-      ready: [10, 16, 22, 27, 22, 16, 10],
-      idle: [5, 8.5, 12, 9.5, 12, 8.5, 5],
-    };
-    const heights = heightsByMood[mood] || heightsByMood.idle;
-    const barOp = mood === 'unbound' ? '0.42' : mood === 'idle' ? '0.78' : '0.96';
-    const barsHtml = xCenters
-      .map((cx, idx) => {
-        const h = heights[idx];
-        const y = +(25 - h / 2).toFixed(2);
-        const x = +(cx - 1.45).toFixed(2);
-        return `<rect class="gc-geo-core gc-pulse-bar" x="${x}" y="${y}" width="2.9" height="${h}" rx="1.45" fill="currentColor" fill-opacity="${barOp}" style="--gc-wave-delay:${delays[idx]}ms"/>`;
+    const heights = [8, 15, 26, 32, 23, 13, 7];
+    const flat = mood === 'idle' || mood === 'unbound';
+    const barsHtml = heights
+      .map((baseH, i) => {
+        const x = 7 + i * 5;
+        const h = flat ? 4 : baseH;
+        const y = flat ? 22 : +(24 - h / 2).toFixed(2);
+        const delay = (-0.15 * i).toFixed(2);
+        return `<rect class="gc-orb-ring gc-pulse-bar" x="${x}" y="${y}" width="3.3" height="${h}" rx="1.6" fill="currentColor" style="--gc-wave-delay:${delay}s"/>`;
       })
       .join('');
-    let accent = '';
-    if (mood === 'unbound') {
-      accent =
-        '<line x1="7" y1="25" x2="41" y2="25" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.5 2.5" stroke-opacity="0.45"/>';
-    } else if (mood === 'alert') {
-      accent =
-        '<polygon points="24,4.2 26.8,7.2 24,10.2 21.2,7.2" fill="currentColor"/>' +
-        '<line x1="8" y1="41" x2="40" y2="41" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.45" stroke-linecap="round"/>';
-    } else if (mood === 'waiting') {
-      accent =
-        '<circle cx="24" cy="9.5" r="1.8" fill="currentColor" fill-opacity="0.88"/>' +
-        '<line x1="8.5" y1="39.5" x2="39.5" y2="39.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.32" stroke-linecap="round"/>';
-    } else if (mood === 'turbo') {
-      accent =
-        '<circle cx="11" cy="9.5" r="1.3" fill="currentColor" fill-opacity="0.72"/>' +
-        '<circle cx="37" cy="9.5" r="1.3" fill="currentColor" fill-opacity="0.72"/>' +
-        '<line x1="8" y1="41.5" x2="40" y2="41.5" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.52" stroke-linecap="round"/>';
-    } else if (mood === 'ready') {
-      accent =
-        '<path d="M21.2 8.2l2 2 3.8-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<line x1="8" y1="40.5" x2="40" y2="40.5" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.42" stroke-linecap="round"/>';
-    } else if (mood === 'working') {
-      accent =
-        '<line x1="8" y1="40" x2="40" y2="40" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.42" stroke-linecap="round"/>';
-    } else {
-      accent =
-        '<line x1="10" y1="37.5" x2="38" y2="37.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.28" stroke-linecap="round"/>';
-    }
-    return `<svg class="gc-svg gc-svg-pulse" data-skin="pulse" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${accent}${barsHtml}</svg>`;
+    return `<svg class="gc-svg gc-svg-pulse" data-skin="pulse" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${barsHtml}</svg>`;
   }
 
   function renderGoalCompanionBotSvg(mood) {
-    const dashed = mood === 'unbound' ? ' stroke-dasharray="3.5 2.5"' : '';
-    const shellOp = mood === 'unbound' ? '0.07' : '0.14';
-    const antennaStem =
-      mood === 'unbound'
-        ? '<line x1="24" y1="13.5" x2="21.5" y2="8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.55"/>'
-        : '<line x1="24" y1="13.5" x2="24" y2="8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
-    const antennaTip =
-      mood === 'unbound'
-        ? '<g class="gc-orb-ring gc-bot-antenna"><circle cx="21" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.55"/></g>'
-        : mood === 'turbo'
-          ? '<g class="gc-orb-ring gc-bot-antenna"><circle cx="24" cy="6.2" r="2.4" fill="currentColor"/><path d="M18.5 7.5a6.2 6.2 0 0 1 11 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-opacity="0.72"/></g>'
-          : mood === 'alert'
-            ? '<g class="gc-orb-ring gc-bot-antenna"><polygon points="24,3.5 26.8,6.5 24,9.5 21.2,6.5" fill="currentColor"/></g>'
-            : `<g class="gc-orb-ring gc-bot-antenna"><circle cx="24" cy="6.4" r="2.2" fill="currentColor" fill-opacity="${mood === 'idle' ? '0.68' : '0.94'}"/></g>`;
-    const ears =
-      '<rect x="5.5" y="22.5" width="3" height="7.5" rx="1.5" fill="currentColor" fill-opacity="0.48"/>' +
-      '<rect x="39.5" y="22.5" width="3" height="7.5" rx="1.5" fill="currentColor" fill-opacity="0.48"/>';
     const shell =
-      `<rect x="8.5" y="13.5" width="31" height="25.5" rx="8.5" fill="currentColor" fill-opacity="${shellOp}" stroke="currentColor" stroke-width="1.7"${dashed}/>` +
-      `<rect x="12.5" y="18.2" width="23" height="15.2" rx="5" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-opacity="0.46" stroke-width="1.2"/>`;
-
-    let eyesHtml = '';
-    let mouthAccentsHtml = '';
-    if (mood === 'unbound') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-bot-eyes">' +
-        '<line x1="16.5" y1="24.5" x2="21" y2="24.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.55"/>' +
-        '<line x1="27" y1="24.5" x2="31.5" y2="24.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.55"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<line x1="21" y1="29.4" x2="27" y2="29.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.45"/>';
-    } else if (mood === 'alert') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-bot-eyes">' +
-        '<path d="M16.5 22.4l4.2 2.1-4.2 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<path d="M31.5 22.4l-4.2 2.1 4.2 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M19.5 29.8l2.2-1.4 2.3 1.4 2.3-1.4 2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>';
-    } else if (mood === 'waiting') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-bot-eyes">' +
-        '<rect x="16.8" y="21.5" width="3.8" height="5.2" rx="1.9" fill="currentColor"/>' +
-        '<rect x="27.4" y="21.5" width="3.8" height="5.2" rx="1.9" fill="currentColor"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<circle cx="24" cy="29.6" r="1.3" fill="currentColor"/>' +
-        '<circle cx="38" cy="10.2" r="1.2" fill="currentColor" fill-opacity="0.78"/>';
-    } else if (mood === 'turbo') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-bot-eyes">' +
-        '<path d="M16.2 26l2.6-3.2 2.6 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<path d="M26.6 26l2.6-3.2 2.6 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M19.8 29c1.4 2.1 7 2.1 8.4 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>';
-    } else if (mood === 'working') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-bot-eyes">' +
-        '<rect x="16.5" y="22.4" width="4.4" height="3.6" rx="1.1" fill="currentColor"/>' +
-        '<rect x="27.1" y="22.4" width="4.4" height="3.6" rx="1.1" fill="currentColor"/>' +
-        '<line x1="15" y1="27.6" x2="33" y2="27.6" stroke="currentColor" stroke-width="1.1" stroke-opacity="0.38" stroke-linecap="round"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<line x1="20.8" y1="30.2" x2="27.2" y2="30.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
-    } else if (mood === 'ready') {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-bot-eyes">' +
-        '<path d="M16.4 25.4c.8-1.9 3.6-1.9 4.4 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
-        '<path d="M27.2 25.4c.8-1.9 3.6-1.9 4.4 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<path d="M20.2 28.8c1.4 1.9 6.2 1.9 7.6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
-        '<path d="M35.5 11.2l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>';
-    } else {
-      eyesHtml =
-        '<g class="gc-px-eyes gc-bot-eyes">' +
-        '<path d="M16.6 24.4c1 1.2 3.2 1.2 4.2 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
-        '<path d="M27.2 24.4c1 1.2 3.2 1.2 4.2 0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>' +
-        '</g>';
-      mouthAccentsHtml =
-        '<line x1="21.8" y1="29.5" x2="26.2" y2="29.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
-        '<path d="M35.8 9.2h3.4l-3.2 3.4h3.4" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.72"/>';
-    }
-    return `<svg class="gc-svg gc-svg-bot" data-skin="bot" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${antennaStem}${antennaTip}${ears}${shell}${eyesHtml}${mouthAccentsHtml}</svg>`;
+      '<rect x="8" y="8" width="32" height="32" rx="12" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-opacity=".6"/>';
+    const antenna = '<circle cx="24" cy="5" r="2" fill="currentColor"/>';
+    const face = renderGoalCompanionCuteFaceSvg(mood);
+    return `<svg class="gc-svg gc-svg-bot" data-skin="bot" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${shell}${antenna}${face}</svg>`;
   }
 
   function renderGoalCompanionSvg(skin = getGoalCompanionSkin(), mood = 'idle') {
@@ -26040,7 +25747,7 @@
         const label = skinNames[skinId] || skinId;
         return (
           `<button type="button" class="gc-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-skin-opt="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
-          `<span class="gc-skin-opt-preview">${renderGoalCompanionSvg(skinId, state.mood)}</span>` +
+          `<span class="gc-skin-opt-preview" data-mood="${esc(state.mood)}">${renderGoalCompanionSvg(skinId, state.mood)}</span>` +
           `<span class="gc-skin-opt-name">${esc(label)}</span>` +
           (isSel ? `<span class="gc-skin-opt-check" aria-hidden="true">${checkSvg}</span>` : '') +
           `</button>`
@@ -26388,7 +26095,7 @@
                 : '';
             return (
               `<button type="button" class="appearance-skin-opt${isSel ? ' is-selected' : ''}" role="radio" data-appearance-skin="${esc(skinId)}" aria-checked="${isSel ? 'true' : 'false'}" aria-label="${esc(label)}">` +
-              `<span class="appearance-skin-preview">${svgHtml}</span>` +
+              `<span class="appearance-skin-preview" data-mood="${esc(mood)}">${svgHtml}</span>` +
               `<span class="appearance-skin-name">${esc(label)}</span>` +
               (isSel ? `<span class="appearance-skin-check" aria-hidden="true">${checkSvg}</span>` : '') +
               `</button>`

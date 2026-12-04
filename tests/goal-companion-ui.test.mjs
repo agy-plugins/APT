@@ -1197,12 +1197,7 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
     'ptGcGeoPulse',
     'ptGcSegPulse',
     'ptGcFluidBreathe',
-    'ptGcFluidTurbo',
-    'ptGcBotBeacon',
     'ptGcPulseWave',
-    'ptGcPulseWaveTurbo',
-    'ptGcPulseWaveSoft',
-    'ptGcPulseAlert',
     'ptGcPokeBurst',
     'ptGcEnterReady',
     'ptGcEnterAlert',
@@ -1230,8 +1225,8 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
     '.gc-poke-burst',
     '.goal-companion.gc-enter-ready .gc-avatar-btn',
     '.goal-companion.gc-enter-alert .gc-avatar-btn',
-    '.gc-svg-fluid .gc-fluid-body',
-    '.gc-svg-bot .gc-bot-antenna',
+    '.gc-svg-fluid .gc-fluid-blob',
+    '.gc-fluid-face',
     '.gc-svg-pulse .gc-pulse-bar',
     '.gc-skin-popover',
     '.gc-skin-pop-grid',
@@ -1270,6 +1265,74 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
   ]) {
     assert.ok(css.includes(marker), `theme.css missing ${marker}`);
   }
+
+  // Avatar visual proportions (no pixel shrink) & GPT-aligned animation rhythms + soft non-revival
+  assert.match(extractCssRuleBlock(css, '.gc-avatar-btn {'), /width:\s*44px;\s*\n\s*height:\s*44px;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg {'), /width:\s*38px;\s*\n\s*height:\s*38px;/);
+  assert.equal(/\.gc-svg-pixel\s*\{\s*width:/m.test(cssNoComments), false, 'pixel skin must not shrink below .gc-svg');
+  assert.match(extractCssRuleBlock(css, '.gc-skin-opt-preview {'), /width:\s*38px;\s*\n\s*height:\s*38px;/);
+  assert.match(extractCssRuleBlock(css, '.gc-skin-opt-preview .gc-svg {'), /width:\s*34px;\s*\n\s*height:\s*34px;/);
+  assert.match(extractCssRuleBlock(css, '.appearance-skin-preview {'), /width:\s*40px;\s*\n\s*height:\s*40px;/);
+  assert.match(extractCssRuleBlock(css, '.appearance-skin-preview .gc-svg {'), /width:\s*34px;\s*\n\s*height:\s*34px;/);
+
+  assert.match(extractCssRuleBlock(css, '.gc-orb-ring {'), /animation:\s*ptGcOrbOrbit 9s linear infinite;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-orb[data-mood="turbo"] .gc-orb-ring {'), /animation-duration:\s*1\.8s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-orb[data-mood="working"] .gc-orb-ring {'), /animation-duration:\s*3\.5s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-geo-core {'), /animation:\s*ptGcGeoPulse 3s ease-in-out infinite;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-fluid .gc-fluid-blob {'), /fill-opacity:\s*0\.85;\s*\n\s*animation-name:\s*ptGcFluidBreathe;\s*\n\s*animation-duration:\s*4s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-fluid[data-mood="turbo"] .gc-fluid-blob {'), /animation-duration:\s*2\.4s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-fluid-face {'), /color:\s*var\(--pt-bg,\s*#131416\);/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .gc-svg-fluid .gc-fluid-blob {'), /fill-opacity:\s*0\.92;/);
+  assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .gc-fluid-face {'), /color:\s*#ffffff;/);
+
+  // Preview hover & mood-tone contrast guardrails (never wash out preview SVG color to --pt-fg on hover)
+  const skinOptHoverBlock = extractCssRuleBlock(css, '.gc-skin-opt:hover {');
+  assert.equal(/\bcolor\s*:\s*var\(--pt-fg\)/i.test(skinOptHoverBlock), false, '.gc-skin-opt:hover must NOT force color: var(--pt-fg)');
+  const appSkinOptHoverBlock = extractCssRuleBlock(css, '.appearance-skin-opt:hover {');
+  assert.equal(/\bcolor\s*:\s*var\(--pt-fg\)/i.test(appSkinOptHoverBlock), false, '.appearance-skin-opt:hover must NOT force color: var(--pt-fg)');
+  assert.match(extractCssRuleBlock(css, '.gc-skin-opt-preview {'), /color:\s*var\(--gc-tone\);/);
+  assert.match(extractCssRuleBlock(css, '.appearance-skin-preview {'), /color:\s*var\(--gc-tone\);/);
+  assert.match(css, /\.gc-skin-opt:hover\s+\.gc-skin-opt-preview,\s*\n\.gc-skin-opt\.is-selected\s+\.gc-skin-opt-preview\s*\{\s*\n\s*color:\s*var\(--gc-tone\);/);
+  assert.match(css, /\.appearance-skin-opt:hover\s+\.appearance-skin-preview,\s*\n\.appearance-skin-opt\.is-selected\s+\.appearance-skin-preview\s*\{\s*\n\s*color:\s*var\(--gc-tone\);/);
+  for (const m of ['unbound', 'idle', 'ready', 'working', 'turbo', 'waiting', 'alert']) {
+    assert.ok(css.includes(`.gc-skin-opt-preview[data-mood="${m}"]`), `Missing dark preview tone for ${m}`);
+    assert.ok(css.includes(`.appearance-skin-preview[data-mood="${m}"]`), `Missing dark settings preview tone for ${m}`);
+    assert.ok(css.includes(`:root[data-theme="light"] .gc-skin-opt-preview[data-mood="${m}"]`), `Missing light preview tone for ${m}`);
+    assert.ok(css.includes(`:root[data-theme="light"] .appearance-skin-preview[data-mood="${m}"]`), `Missing light settings preview tone for ${m}`);
+  }
+  assert.match(app, /<span class="gc-skin-opt-preview" data-mood="\$\{esc\(state\.mood\)\}">/);
+  assert.match(app, /<span class="appearance-skin-preview" data-mood="\$\{esc\(mood\)\}">/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-pulse .gc-pulse-bar {'), /animation-name:\s*ptGcPulseWave;\s*\n\s*animation-duration:\s*1\.6s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-pulse[data-mood="turbo"] .gc-pulse-bar {'), /animation-duration:\s*0\.55s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-svg-pulse[data-mood="working"] .gc-pulse-bar {'), /animation-duration:\s*0\.85s;/);
+  assert.match(extractCssRuleBlock(css, '.gc-px-eyes {'), /animation:\s*ptGcPxBlink 5s ease-in-out infinite;/);
+
+  // Soft tier slows rotating/pulsing rhythms without reviving idle/ready/unbound static states
+  assert.match(
+    cssNoComments,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-orb:not\(\[data-mood="idle"\]\):not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-orb-ring\s*\{\s*animation-duration:\s*16s;/,
+  );
+  assert.match(
+    cssNoComments,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-orb:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-geo-core,\s*\n:root\[data-motion="soft"\]\s+\.gc-svg-geo:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-geo-core\s*\{\s*animation-duration:\s*6s;/,
+  );
+  assert.match(
+    cssNoComments,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-fluid:not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-fluid-blob\s*\{\s*animation-duration:\s*6s;/,
+  );
+  assert.match(
+    cssNoComments,
+    /:root\[data-motion="soft"\]\s+\.gc-svg-pulse:not\(\[data-mood="idle"\]\):not\(\[data-mood="ready"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-pulse-bar\s*\{\s*animation-duration:\s*6s;/,
+  );
+  assert.match(
+    cssNoComments,
+    /:root\[data-motion="soft"\]\s+\.gc-svg:not\(\[data-mood="idle"\]\):not\(\[data-mood="unbound"\]\)\s+\.gc-px-eyes\s*\{\s*animation-duration:\s*9s;/,
+  );
+  assert.equal(
+    /:root\[data-motion="soft"\][^\{]*(?<!:not\()\[data-mood="(?:idle|ready|unbound)"\]/.test(cssNoComments),
+    false,
+    ':root[data-motion="soft"] must never positively target idle/ready/unbound static states',
+  );
   // Settings appearance card placed inside #settings-screen .settings-body with zero layout-mode switcher
   const settingsBodyHtml = sliceBetween(html, '<div class="settings-body">', '<!-- ==================== VIEW D:');
   assert.ok(settingsBodyHtml.includes('id="settings-appearance-card"'));
@@ -1699,33 +1762,154 @@ test('6 SVG skins, localStorage persistence & error fallback, poke rotation + 3-
     hooks.handleGoalCompanionAction('cycle-skin');
     assert.equal(hooks.getState().goalCompanionSkin, 'orb');
 
-    // Verify all 6 skins differentiate across 7 moods, stay SMIL-free, and emit proper wrapper classes/viewBox
+    // Verify all 6 skins align with GPT design geometry across 7 moods, stay SMIL-free, and emit proper wrapper classes/viewBox
+    const expectedPixelPatterns = {
+      waiting: [20, 24, 29, 33, 49, 57, 59],
+      alert: [19, 25, 29, 33, 49, 57, 58, 59, 67],
+      working: [20, 24, 29, 33, 56, 57, 58, 59, 60],
+      turbo: [11, 15, 20, 24, 29, 33, 47, 51, 57, 58, 59],
+      ready: [20, 24, 28, 30, 32, 34, 47, 51, 57, 58, 59],
+      idle: [28, 29, 33, 34, 57, 58, 59],
+      unbound: [20, 24, 49],
+    };
+    const allMoods = ['unbound', 'alert', 'waiting', 'turbo', 'working', 'ready', 'idle'];
     for (const skin of ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot']) {
-      const svgs = ['unbound', 'alert', 'waiting', 'turbo', 'working', 'ready', 'idle'].map((m) =>
-        hooks.renderGoalCompanionSvg(skin, m),
-      );
+      const svgs = allMoods.map((m) => hooks.renderGoalCompanionSvg(skin, m));
       assert.equal(new Set(svgs).size, 7, `${skin} skin must render distinct SVG across all 7 moods`);
-      for (const svg of svgs) {
+      svgs.forEach((svg, idx) => {
+        const mood = allMoods[idx];
         assert.equal(/<animate|repeatCount/i.test(svg), false);
         assert.ok(svg.includes('currentColor'));
-        if (skin === 'fluid' || skin === 'pulse' || skin === 'bot') {
-          assert.ok(svg.includes('viewBox="0 0 48 48"'), `${skin} must use 48x48 viewBox`);
+        assert.ok(svg.includes('viewBox="0 0 48 48"'), `${skin} must use 48x48 viewBox`);
+
+        if (skin === 'orb') {
+          assert.ok(svg.includes('<circle cx="24" cy="24" r="17" fill="none" stroke="currentColor" opacity=".16"/>'));
+          const ringBlock = svg.match(/<g class="gc-orb-ring">([\s\S]*?)<\/g>/)?.[1] || '';
+          const bigDots = ringBlock.match(/r="1\.7" fill="currentColor" opacity="\.9"/g) || [];
+          const smallDots = ringBlock.match(/r="1\.1" fill="currentColor" opacity="\.26"/g) || [];
+          assert.equal(bigDots.length, 5, 'orb comet head must have 5 larger bright dots');
+          assert.equal(smallDots.length, 11, 'orb comet tail must have 11 smaller dim dots');
+          assert.ok(svg.includes('<circle class="gc-geo-core" cx="24" cy="24" r="10" fill="currentColor" opacity=".12"/>'));
+          if (mood === 'waiting') {
+            assert.ok(svg.includes('M20 19q0-4 4-4t4 4q0 2-4 5v2'));
+            assert.ok(svg.includes('<circle cx="24" cy="30" r="1" fill="currentColor"/>'));
+          } else if (mood === 'alert') {
+            assert.ok(svg.includes('M24 16v10'));
+            assert.ok(svg.includes('<circle cx="24" cy="31" r="1.5" fill="currentColor"/>'));
+          } else if (mood === 'ready') {
+            assert.ok(svg.includes('M17 24l5 5 9-10'));
+          } else {
+            assert.ok(svg.includes('<circle cx="24" cy="24" r="4" fill="currentColor"/>'));
+          }
         }
+
+        if (skin === 'geo') {
+          assert.ok(svg.includes('<polygon points="24,5 40,14 40,34 24,43 8,34 8,14"'));
+          assert.ok(svg.includes('<g class="gc-geo-core"><path d="M24 13l11 11-11 11-11-11Z"'));
+          assert.ok(svg.includes('<circle cx="24" cy="24" r="3" fill="currentColor"/>'));
+        }
+
         if (skin === 'fluid') {
-          assert.ok(svg.includes('gc-geo-core gc-fluid-body'));
-          assert.ok(svg.includes('gc-px-eyes gc-fluid-eyes'));
+          assert.ok(svg.includes('class="gc-orb-ring gc-fluid-blob"'));
+          assert.ok(svg.includes('d="M24 5C37 3 43 15 41 27S31 44 19 41 5 30 7 18 15 6 24 5Z"'));
+          assert.ok(svg.includes('<ellipse cx="18" cy="11" rx="7" ry="3" fill="#fff" opacity=".5" transform="rotate(-20 18 11)"/>'));
+          assert.ok(svg.includes('<g class="gc-fluid-face"><g class="gc-px-eyes">'));
         }
+
         if (skin === 'bot') {
-          assert.ok(svg.includes('gc-orb-ring gc-bot-antenna'));
-          assert.ok(svg.includes('gc-px-eyes gc-bot-eyes'));
+          assert.ok(svg.includes('<rect x="8" y="8" width="32" height="32" rx="12" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-opacity=".6"/>'));
+          assert.ok(svg.includes('<circle cx="24" cy="5" r="2" fill="currentColor"/>'));
+          assert.ok(svg.includes('<g class="gc-px-eyes">'));
         }
+
+        if (skin === 'fluid' || skin === 'bot') {
+          if (mood === 'idle' || mood === 'unbound') {
+            assert.ok(svg.includes('M16 22h5m6 0h5'));
+            assert.ok(svg.includes('M21 30q3 2 6 0'));
+          } else if (mood === 'ready') {
+            assert.ok(svg.includes('M15 23q3-5 6 0m6 0q3-5 6 0'));
+            assert.ok(svg.includes('M19 29q5 7 10 0'));
+          } else {
+            const capsules = svg.match(/width="3\.6" height="7" rx="1\.8"/g) || [];
+            assert.equal(capsules.length, 2);
+            if (mood === 'alert') {
+              assert.ok(svg.includes('M21 31q3-4 6 0'));
+            } else {
+              assert.ok(svg.includes('M21 30q3 2 6 0'));
+            }
+          }
+        }
+
         if (skin === 'pulse') {
-          const bars = svg.match(/class="gc-geo-core gc-pulse-bar"/g) || [];
+          const bars = svg.match(/class="gc-orb-ring gc-pulse-bar"/g) || [];
           assert.equal(bars.length, 7, 'pulse skin must render 7 staggered waveform bars');
           assert.ok(svg.includes('--gc-wave-delay:'));
+          if (mood === 'idle' || mood === 'unbound') {
+            const flatBars = svg.match(/y="22" width="3\.3" height="4" rx="1\.6"/g) || [];
+            assert.equal(flatBars.length, 7, 'pulse idle/unbound must flatten all 7 bars to height 4 at y=22');
+          } else {
+            for (const h of [8, 15, 26, 32, 23, 13, 7]) {
+              assert.ok(svg.includes(`height="${h}"`), `pulse active mood ${mood} missing bar height ${h}`);
+            }
+          }
         }
-      }
+
+        if (skin === 'pixel') {
+          assert.ok(svg.includes('<rect x="3" y="3" width="42" height="42" rx="8" fill="currentColor" opacity=".09"/>'));
+          const cells = svg.match(/width="3\.1" height="3\.1" rx="\.35"/g) || [];
+          assert.equal(cells.length, 81, 'pixel 9x9 matrix must render 81 cells');
+          const eyeGroup = svg.match(/<g class="gc-px-eyes">([\s\S]*?)<\/g>/)?.[1] || '';
+          const expectedIndices = expectedPixelPatterns[mood];
+          const litCells = svg.match(/opacity="1"/g) || [];
+          assert.equal(litCells.length, expectedIndices.length, `pixel ${mood} lit count mismatch`);
+          for (const idxOn of expectedIndices) {
+            const row = Math.floor(idxOn / 9);
+            const col = idxOn % 9;
+            const ex = +(6 + col * 4.1).toFixed(2);
+            const ey = +(6 + row * 4.1).toFixed(2);
+            const expectedCell = `<rect x="${ex}" y="${ey}" width="3.1" height="3.1" rx=".35" fill="currentColor" opacity="1"/>`;
+            if (row === 2 || row === 3) {
+              assert.ok(eyeGroup.includes(expectedCell), `pixel ${mood} eye pixel ${idxOn} must be inside .gc-px-eyes`);
+            } else {
+              assert.ok(svg.includes(expectedCell) && !eyeGroup.includes(expectedCell), `pixel ${mood} non-eye pixel ${idxOn} must sit outside .gc-px-eyes`);
+            }
+          }
+        }
+      });
     }
+
+    // Metadata-stripped geometry differentiation: verify inner SVG paths/cells genuinely change across states (not only data-mood)
+    const stripSvgMeta = (svg) =>
+      svg.replace(/<svg\b[^>]*>/, '<svg>').replace(/\sdata-(?:skin|mood)="[^"]*"/g, '');
+    assert.equal(
+      new Set(allMoods.map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('pixel', m)))).size,
+      7,
+      'pixel inner matrix geometry must be distinct across all 7 moods without metadata',
+    );
+    assert.equal(
+      new Set(['waiting', 'alert', 'ready', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('orb', m)))).size,
+      4,
+      'orb center symbol geometry must differentiate waiting/alert/ready/working without metadata',
+    );
+    assert.equal(
+      new Set(['idle', 'ready', 'alert', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('fluid', m)))).size,
+      4,
+      'fluid cute face geometry must differentiate idle/ready/alert/working without metadata',
+    );
+    assert.equal(
+      new Set(['idle', 'ready', 'alert', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('bot', m)))).size,
+      4,
+      'bot cute face geometry must differentiate idle/ready/alert/working without metadata',
+    );
+    assert.equal(
+      new Set(['idle', 'working'].map((m) => stripSvgMeta(hooks.renderGoalCompanionSvg('pulse', m)))).size,
+      2,
+      'pulse waveform geometry must differentiate idle/unbound flat bars from active bars without metadata',
+    );
+    assert.equal(
+      stripSvgMeta(hooks.renderGoalCompanionSvg('pulse', 'unbound')),
+      stripSvgMeta(hooks.renderGoalCompanionSvg('pulse', 'idle')),
+    );
 
     // Poke interaction: rotates 3 lines, triggers 3-combo Easter egg + .gc-poke-burst within 4s window
     const normalSub = gcEl.querySelector('.gc-sub').textContent;
@@ -2287,12 +2471,16 @@ test('SVG skin motion groups (.gc-orb-ring, .gc-px-eyes, .gc-geo-core) & idle da
     assert.equal(gcEl.getAttribute('data-has-progress'), '0');
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
 
-    // All 3 SVG skins embed the dedicated animated wrapper classes across every mood
+    // All 6 SVG skins embed the dedicated animated wrapper classes across every mood
     const moods = ['unbound', 'alert', 'waiting', 'turbo', 'working', 'ready', 'idle'];
     for (const m of moods) {
       assert.match(hooks.renderGoalCompanionSvg('orb', m), /<g class="gc-orb-ring">/);
       assert.match(hooks.renderGoalCompanionSvg('pixel', m), /<g class="gc-px-eyes">/);
       assert.match(hooks.renderGoalCompanionSvg('geo', m), /<g class="gc-geo-core">/);
+      assert.match(hooks.renderGoalCompanionSvg('fluid', m), /class="gc-orb-ring gc-fluid-blob"/);
+      assert.match(hooks.renderGoalCompanionSvg('fluid', m), /<g class="gc-px-eyes">/);
+      assert.match(hooks.renderGoalCompanionSvg('pulse', m), /class="gc-orb-ring gc-pulse-bar"/);
+      assert.match(hooks.renderGoalCompanionSvg('bot', m), /<g class="gc-px-eyes">/);
     }
   } finally {
     env.cleanup();
@@ -2750,6 +2938,7 @@ test('Accessible #gc-skin-popover: 2x3 live SVG grid, keyboard nav, Esc/outside 
     assert.equal(opts[1].getAttribute('aria-checked'), 'false');
     assert.equal(opts[1].getAttribute('aria-pressed'), null);
     assert.equal(pop.querySelectorAll('svg[data-mood="working"]').length, 6);
+    assert.equal(pop.querySelectorAll('.gc-skin-opt-preview[data-mood="working"]').length, 6);
     assert.equal(doc.activeElement, opts[0]);
 
     const leftNum = parseFloat(pop.style.left);
@@ -2879,6 +3068,7 @@ test('Orthogonal apt.motionPreference (normal/soft/off) & Settings #settings-app
     const skinOpts = card.querySelectorAll('.appearance-skin-opt');
     assert.equal(skinOpts.length, 6);
     assert.equal(card.querySelectorAll('svg[data-mood="working"]').length, 6);
+    assert.equal(card.querySelectorAll('.appearance-skin-preview[data-mood="working"]').length, 6);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').classList.contains('active'), true);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').getAttribute('aria-checked'), 'true');
     assert.equal(card.querySelector('[data-motion-pref="soft"]').getAttribute('aria-pressed'), null);
