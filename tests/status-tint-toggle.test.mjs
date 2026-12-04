@@ -763,7 +763,7 @@ async function bootSandbox({
       text: async () => JSON.stringify(obj),
       json: async () => obj,
     });
-    const serverInfo = { apiRevision: 25, capabilities: defaultCaps };
+    const serverInfo = { apiRevision: 26, capabilities: defaultCaps };
     if (url.startsWith('/api/state')) {
       return makeRes({
         ok: true,
@@ -956,10 +956,10 @@ test('Static invariants: HTML default-off mount, #settings-appearance-card switc
   const pluginJson = JSON.parse(readFileSync(PLUGIN_JSON_PATH, 'utf8'));
   const selfBuf = readFileSync(SELF_PATH);
 
-  // Version & SERVER_API_REVISION remain strictly untouched
+  // Version & SERVER_API_REVISION aligned to 26
   assert.equal(pluginJson.version, '2.4.5');
-  assert.match(mainMjs, /const SERVER_API_REVISION = 25;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 25;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 26;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 26;/);
 
   // Strict LF on test file and zero U+00B7 across modified files
   assert.equal(selfBuf.includes(Buffer.from('\r')), false, 'tests/status-tint-toggle.test.mjs must use strict LF');
@@ -988,10 +988,18 @@ test('Static invariants: HTML default-off mount, #settings-appearance-card switc
   assert.ok(appearanceCardHtml.includes('id="desc-appearance-status-tint"'));
   assert.ok(appearanceCardHtml.includes('id="btn-appearance-status-tint"'));
   assert.ok(appearanceCardHtml.includes('id="val-appearance-status-tint"'));
-  assert.match(appearanceCardHtml, /id="btn-appearance-status-tint"[\s\S]*?role="switch"/);
-  assert.match(appearanceCardHtml, /id="btn-appearance-status-tint"[\s\S]*?aria-checked="false"/);
-  assert.match(appearanceCardHtml, /id="btn-appearance-status-tint"[\s\S]*?aria-labelledby="lbl-appearance-status-tint"/);
-  assert.match(appearanceCardHtml, /id="btn-appearance-status-tint"[\s\S]*?aria-describedby="desc-appearance-status-tint"/);
+  const tintBtnTagMatch = appearanceCardHtml.match(/<button\b[^>]*id="btn-appearance-status-tint"[^>]*>/);
+  assert.ok(tintBtnTagMatch, 'Missing #btn-appearance-status-tint button tag');
+  assert.match(tintBtnTagMatch[0], /\brole="switch"/);
+  assert.match(tintBtnTagMatch[0], /\baria-checked="false"/);
+  assert.match(tintBtnTagMatch[0], /\baria-labelledby="lbl-appearance-status-tint"/);
+  assert.match(tintBtnTagMatch[0], /\baria-describedby="desc-appearance-status-tint"/);
+  assert.equal(
+    /\baria-label\s*=/.test(tintBtnTagMatch[0]),
+    false,
+    '#btn-appearance-status-tint must not specify redundant aria-label alongside aria-labelledby',
+  );
+  assert.match(appearanceCardHtml, /<span\b[^>]*id="val-appearance-status-tint"[^>]*\baria-hidden="true"/);
 
   // 3-locale I18N parity (en, zh-CN, zh-TW)
   const i18nSlice = sliceBetween(app, 'const I18N = {', '\n  let curLocale =');
@@ -1005,7 +1013,6 @@ test('Static invariants: HTML default-off mount, #settings-appearance-card switc
       'appearanceStatusTintLabel',
       'appearanceStatusTintDesc',
       'appearanceStatusTintStates',
-      'appearanceStatusTintAria',
     ]) {
       assert.ok(key in dict, `${loc} missing ${key}`);
     }
@@ -1013,9 +1020,7 @@ test('Static invariants: HTML default-off mount, #settings-appearance-card switc
     assert.ok(String(dict.appearanceStatusTintDesc).trim().length > 0);
     for (const st of ['on', 'off']) {
       assert.ok(String(dict.appearanceStatusTintStates?.[st] || '').trim().length > 0);
-      assert.ok(String(dict.appearanceStatusTintAria?.[st] || '').trim().length > 0);
       assert.equal(String(dict.appearanceStatusTintStates[st]).includes('\u00B7'), false);
-      assert.equal(String(dict.appearanceStatusTintAria[st]).includes('\u00B7'), false);
     }
   }
 
@@ -1024,6 +1029,8 @@ test('Static invariants: HTML default-off mount, #settings-appearance-card switc
   assert.match(resetDefaultsFn, /typeof setStatusTintMode === ['"]function['"]/);
   const renderCardFn = extractBalancedFn(app, 'renderAppearanceSettingsCard');
   assert.match(renderCardFn, /typeof getStatusTintMode === ['"]function['"]/);
+  assert.equal(/tintBtn\.setAttribute\?\.\(['"]aria-label['"]/.test(renderCardFn), false);
+  assert.match(renderCardFn, /tintBtn\.removeAttribute\?\.\(['"]aria-label['"]\)/);
   const bindCardFn = extractBalancedFn(app, 'bindAppearanceSettingsEvents');
   assert.match(bindCardFn, /typeof getStatusTintMode === ['"]function['"]/);
   assert.match(bindCardFn, /typeof setStatusTintMode === ['"]function['"]/);
@@ -1073,6 +1080,9 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     ':root[data-theme="light"][data-status-tint="off"] .goal-card[data-mood]',
     ':root[data-status-tint="off"] .goal-card[data-mood] #goal-kicker-text',
     ':root[data-theme="light"][data-status-tint="off"] .goal-card:not([data-mood="unbound"]) #goal-kicker-text',
+    ':root[data-status-tint="off"] .goal-card .sort-chip',
+    ':root[data-status-tint="off"] .goal-card .wd-patrol-chip.is-off',
+    ':root[data-theme="light"][data-status-tint="off"] .goal-card .wd-patrol-chip.is-off',
     ':root[data-status-tint="off"] .goal-companion',
     ':root[data-theme="light"][data-status-tint="off"] .goal-companion',
     ':root[data-status-tint="off"] .overview-live-card',
@@ -1133,12 +1143,22 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     [
       'dark .goal-card',
       (r) => !r.selector.includes('[data-theme="light"]') && !r.selector.includes('[data-status-tint="off"]') && /^\.goal-card(?:\[data-mood[^\]]*\])?(?:\.clickable)?(?::hover)?$/.test(r.selector),
-      (r) => !r.selector.includes('[data-theme="light"]') && r.selector.startsWith(':root[data-status-tint="off"] .goal-card') && !r.selector.includes('#goal-kicker') && !r.selector.includes('.coord-') && !r.selector.includes('.sort-chip') && !r.selector.includes('::before'),
+      (r) => !r.selector.includes('[data-theme="light"]') && r.selector.startsWith(':root[data-status-tint="off"] .goal-card') && !r.selector.includes('#goal-kicker') && !r.selector.includes('.coord-') && !r.selector.includes('.sort-chip') && !r.selector.includes('.wd-patrol-chip') && !r.selector.includes('::before'),
     ],
     [
       'light .goal-card',
-      (r) => r.selector.startsWith(':root[data-theme="light"] .goal-card') && !r.selector.includes('[data-status-tint="off"]') && !r.selector.includes('#goal-kicker') && !r.selector.includes('.coord-'),
-      (r) => r.selector.startsWith(':root[data-theme="light"][data-status-tint="off"] .goal-card') && !r.selector.includes('#goal-kicker') && !r.selector.includes('.coord-'),
+      (r) => r.selector.startsWith(':root[data-theme="light"] .goal-card') && !r.selector.includes('[data-status-tint="off"]') && !r.selector.includes('#goal-kicker') && !r.selector.includes('.coord-') && !r.selector.includes('.wd-patrol-chip'),
+      (r) => r.selector.startsWith(':root[data-theme="light"][data-status-tint="off"] .goal-card') && !r.selector.includes('#goal-kicker') && !r.selector.includes('.coord-') && !r.selector.includes('.wd-patrol-chip'),
+    ],
+    [
+      'dark .goal-card .wd-patrol-chip.is-off',
+      (r) => r.selector === '.goal-card .wd-patrol-chip.is-off',
+      (r) => r.selector === ':root[data-status-tint="off"] .goal-card .wd-patrol-chip.is-off',
+    ],
+    [
+      'light .goal-card .wd-patrol-chip.is-off',
+      (r) => r.selector === ':root[data-theme="light"] .goal-card .wd-patrol-chip.is-off',
+      (r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .goal-card .wd-patrol-chip.is-off',
     ],
     [
       'light .o2-th has-decision active-main hover',
@@ -1188,6 +1208,17 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
       `${label}: off-mode max specificity [${offMax}] must strictly exceed on-mode [${onMax}]`,
     );
   }
+
+  // Off-mode .goal-card keeps padding-top: 13px (no 1px jump) and .goal-card .wd-patrol-chip.is-off falls back to neutral var(--pt-line)
+  const offGoalCard = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .goal-card');
+  assert.ok(offGoalCard);
+  assert.equal(/\bpadding-top\s*:/i.test(offGoalCard.body), false, 'Off-mode .goal-card must preserve base padding-top: 13px');
+  const offDarkPatrolChip = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .goal-card .wd-patrol-chip.is-off');
+  assert.ok(offDarkPatrolChip);
+  assert.match(offDarkPatrolChip.body, /border-color:\s*var\(--pt-line\)/);
+  const offLightPatrolChip = expanded.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .goal-card .wd-patrol-chip.is-off');
+  assert.ok(offLightPatrolChip);
+  assert.match(offLightPatrolChip.body, /border-color:\s*var\(--pt-line\)/);
 
   // Zero status tinting leaks inside .overview-live-card / .overview-live-divider / .qrow:hover in off mode
   const offOverviewDark = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .overview-live-card');
@@ -1307,9 +1338,12 @@ test('Sandbox integration: default off on boot, zero draft pollution, workspace 
     assert.ok(btn && valEl && lblEl && descEl);
     assert.equal(btn.getAttribute('role'), 'switch');
     assert.equal(btn.getAttribute('aria-checked'), 'false');
+    assert.equal(btn.getAttribute('aria-labelledby'), 'lbl-appearance-status-tint');
+    assert.equal(btn.getAttribute('aria-describedby'), 'desc-appearance-status-tint');
+    assert.equal(btn.getAttribute('aria-label'), null);
     assert.equal(btn.classList.contains('is-on'), false);
     assert.equal(valEl.textContent, 'Off');
-    assert.equal(btn.getAttribute('aria-label'), 'Status Tinted Backgrounds: Off');
+    assert.equal(lblEl.textContent, 'Status Tinted Backgrounds');
 
     // 2. Toggle ON -> updates localStorage, :root[data-status-tint], aria-checked & zero /api/settings_save
     const fetchCountBefore = fetchUrls.length;
@@ -1319,9 +1353,9 @@ test('Sandbox integration: default off on boot, zero draft pollution, workspace 
     assert.equal(docEl.dataset.statusTint, 'on');
     assert.equal(docEl.getAttribute('data-status-tint'), 'on');
     assert.equal(btn.getAttribute('aria-checked'), 'true');
+    assert.equal(btn.getAttribute('aria-label'), null);
     assert.equal(btn.classList.contains('is-on'), true);
     assert.equal(valEl.textContent, 'On');
-    assert.equal(btn.getAttribute('aria-label'), 'Status Tinted Backgrounds: On');
     assert.equal(hooks.getSettingsDirty(), false);
     assert.equal(hooks.isSettingsDraftDirty(), false);
     assert.equal(fetchUrls.slice(fetchCountBefore).some((u) => u.includes('/api/settings_save')), false);
@@ -1330,21 +1364,21 @@ test('Sandbox integration: default off on boot, zero draft pollution, workspace 
     hooks.applyLocale('zh-CN');
     assert.equal(lblEl.textContent, '状态色彩背景');
     assert.equal(valEl.textContent, '开启');
-    assert.equal(btn.getAttribute('aria-label'), '状态色彩背景：已开启');
+    assert.equal(btn.getAttribute('aria-label'), null);
     assert.ok(descEl.textContent.length > 0 && !descEl.textContent.includes('\u00B7'));
 
     hooks.closeSettingsScreen();
     hooks.applyLocale('zh-TW');
     assert.equal(lblEl.textContent, '狀態色彩背景');
     assert.equal(valEl.textContent, '開啟');
-    assert.equal(btn.getAttribute('aria-label'), '狀態色彩背景：已開啟');
+    assert.equal(btn.getAttribute('aria-label'), null);
     assert.ok(descEl.textContent.length > 0 && !descEl.textContent.includes('\u00B7'));
 
     hooks.openSettingsScreen();
     btn.click();
     assert.equal(hooks.getStatusTintMode(), 'off');
     assert.equal(valEl.textContent, '關閉');
-    assert.equal(btn.getAttribute('aria-label'), '狀態色彩背景：已關閉');
+    assert.equal(btn.getAttribute('aria-label'), null);
     assert.equal(btn.getAttribute('aria-checked'), 'false');
 
     hooks.applyLocale('en');

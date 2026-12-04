@@ -15383,7 +15383,6 @@ button.row-act.act-warn:hover:not(:disabled) {
 /* 1. Top Coordinator Card (.goal-card, #goal-kicker-text, #goal-companion) */
 :root[data-status-tint="off"] .goal-card,
 :root[data-status-tint="off"] .goal-card[data-mood] {
-  padding-top: 12px;
   border-color: var(--pt-line);
   background: var(--pt-surface-1);
   box-shadow: var(--pt-shadow-sm);
@@ -15450,6 +15449,12 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   background: var(--pt-surface-2);
 }
+:root[data-status-tint="off"] .goal-card .wd-patrol-chip.is-off {
+  border-color: var(--pt-line);
+}
+:root[data-status-tint="off"] .goal-card .wd-patrol-chip.is-off:hover:not(:disabled) {
+  border-color: var(--pt-line-strong);
+}
 :root[data-theme="light"][data-status-tint="off"] .goal-card .coord-card-btn:not(.away):not(.highlight) {
   border-color: var(--pt-line);
   background: var(--pt-surface-1);
@@ -15469,6 +15474,12 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line-strong);
   background: var(--pt-surface-2);
   color: var(--pt-fg);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card .wd-patrol-chip.is-off {
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card .wd-patrol-chip.is-off:hover:not(:disabled) {
+  border-color: var(--pt-line-strong);
 }
 :root[data-status-tint="off"] .goal-stat-chip:not(.is-waiting):not(.is-working):not(.is-idle) {
   border-color: var(--pt-line);
