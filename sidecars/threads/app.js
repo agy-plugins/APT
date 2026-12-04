@@ -25403,7 +25403,28 @@
     return { isEmpty: false, text, html };
   }
 
+  const GOAL_COMPANION_MAX_EXACT_SEGS = 16;
   const GOAL_COMPANION_SEG_COUNT = 16;
+
+  function resolveGoalCompanionSegCount(total) {
+    const rawTotal = Number(total);
+    const safeTotal = Number.isFinite(rawTotal) && rawTotal > 0 ? Math.floor(rawTotal) : 0;
+    if (safeTotal >= 1 && safeTotal <= GOAL_COMPANION_MAX_EXACT_SEGS) {
+      return safeTotal;
+    }
+    return GOAL_COMPANION_SEG_COUNT;
+  }
+
+  function getGoalCompanionStateSegCount(progress) {
+    if (progress?.isReadyComplete || progress?.source === 'ready') {
+      return GOAL_COMPANION_SEG_COUNT;
+    }
+    const explicit = Number(progress?.segCount);
+    if (Number.isInteger(explicit) && explicit >= 1 && explicit <= GOAL_COMPANION_MAX_EXACT_SEGS) {
+      return explicit;
+    }
+    return resolveGoalCompanionSegCount(progress?.total);
+  }
 
   function getGoalCompanionSkin() {
     const raw =
@@ -25693,8 +25714,8 @@
     primaryTaskKey = '',
     primaryThreadId = '',
   }) {
-    const safeTotal = Math.max(0, Number(total) || 0);
-    const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
+    const safeTotal = Math.max(0, Math.floor(Number(total) || 0));
+    const safeDone = Math.max(0, Math.min(safeTotal, Math.floor(Number(done) || 0)));
     const hasPercentOverride =
       percentOverride !== null &&
       percentOverride !== undefined &&
@@ -25705,20 +25726,23 @@
       : safeTotal > 0
         ? Math.max(0, Math.min(100, Math.round((safeDone / safeTotal) * 100)))
         : 0;
-    const filledCount =
-      percent >= 100 || (safeTotal > 0 && safeDone >= safeTotal)
-        ? GOAL_COMPANION_SEG_COUNT
+    const isExact = safeTotal >= 1 && safeTotal <= GOAL_COMPANION_MAX_EXACT_SEGS;
+    const segCount = isExact ? safeTotal : GOAL_COMPANION_SEG_COUNT;
+    const filledCount = isExact
+      ? Math.max(0, Math.min(segCount, safeDone))
+      : percent >= 100 || (safeTotal > 0 && safeDone >= safeTotal)
+        ? segCount
         : percent <= 0 && safeDone <= 0
           ? 0
           : Math.max(
               1,
               Math.min(
-                GOAL_COMPANION_SEG_COUNT - 1,
-                Math.round((percent / 100) * GOAL_COMPANION_SEG_COUNT),
+                segCount - 1,
+                Math.round((percent / 100) * segCount),
               ),
             );
     const activeSegmentIdx =
-      (mood === 'working' || mood === 'turbo') && filledCount < GOAL_COMPANION_SEG_COUNT
+      (mood === 'working' || mood === 'turbo') && filledCount < segCount
         ? filledCount
         : -1;
     return {
@@ -25726,6 +25750,8 @@
       done: safeDone,
       total: safeTotal,
       percent,
+      segCount,
+      isExact,
       filledCount,
       activeSegmentIdx,
       label,
@@ -25744,6 +25770,8 @@
         done: 0,
         total: 0,
         percent: 0,
+        segCount: GOAL_COMPANION_SEG_COUNT,
+        isExact: false,
         filledCount: 0,
         activeSegmentIdx: -1,
         label: t.gcProgressIdle || 'Resting',
@@ -25902,6 +25930,8 @@
         done: 1,
         total: 1,
         percent: 100,
+        segCount: GOAL_COMPANION_SEG_COUNT,
+        isExact: false,
         filledCount: GOAL_COMPANION_SEG_COUNT,
         activeSegmentIdx: -1,
         label: t.gcProgressReady || 'All ready',
@@ -25916,6 +25946,8 @@
         done: 0,
         total: 0,
         percent: 0,
+        segCount: GOAL_COMPANION_SEG_COUNT,
+        isExact: false,
         filledCount: 0,
         activeSegmentIdx: -1,
         label: t.gcProgressIdle || 'Resting',
@@ -25929,6 +25961,8 @@
       done: 0,
       total: 0,
       percent: 0,
+      segCount: GOAL_COMPANION_SEG_COUNT,
+      isExact: false,
       filledCount: 0,
       activeSegmentIdx: mood === 'working' || mood === 'turbo' ? 0 : -1,
       label: t.gcProgressTracking || 'In progress',
@@ -26525,8 +26559,11 @@
       typeof t.gcSkinSwitchTip === 'function'
         ? t.gcSkinSwitchTip(curSkinLabel, nextSkinLabel)
         : curSkinLabel;
+    const segCount = getGoalCompanionStateSegCount(state.progress);
     const justFilledStartIdx =
-      Number.isInteger(opts.justFilledStartIdx) && opts.justFilledStartIdx >= 0
+      Number.isInteger(opts.justFilledStartIdx) &&
+      opts.justFilledStartIdx >= 0 &&
+      opts.justFilledStartIdx < segCount
         ? opts.justFilledStartIdx
         : -1;
     const progressBoost = Boolean(opts.progressBoost);
@@ -26535,7 +26572,7 @@
     );
 
     const segsHtml = [];
-    for (let i = 0; i < GOAL_COMPANION_SEG_COUNT; i += 1) {
+    for (let i = 0; i < segCount; i += 1) {
       const isFilled = i < state.progress.filledCount;
       const isActive = i === state.progress.activeSegmentIdx;
       const isJustFilled =
@@ -26597,7 +26634,7 @@
         </div>
       </div>
       <button type="button" class="gc-prog-row gc-prog-btn" data-companion-action="jump-progress" data-progress-source="${esc(state.progress.source)}"${progTaskAttr}${progThreadAttr}${progTitleAttr}${focusDisabledAttr}>
-        <span class="gc-seg-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress.percent}" aria-label="${esc(progAria)}" data-progress-source="${esc(state.progress.source)}">${segsHtml.join('')}</span>
+        <span class="gc-seg-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress.percent}" aria-label="${esc(progAria)}" data-progress-source="${esc(state.progress.source)}" data-seg-count="${segCount}">${segsHtml.join('')}</span>
         <span class="gc-prog-label">${progLabelPrefix}<span>${esc(state.progress.label)}</span></span>
       </button>
       ${pillsHtml}
@@ -26704,6 +26741,52 @@
     }
   }
 
+  function syncGoalCompanionSegTrackNodes(segTrackEl, targetSegCount) {
+    if (!segTrackEl) return null;
+    let segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+    if (segEls.length === targetSegCount) {
+      return { segEls, countChanged: false };
+    }
+    if (segEls.length > targetSegCount) {
+      for (let i = segEls.length - 1; i >= targetSegCount; i -= 1) {
+        const extra = segEls[i];
+        if (typeof extra.remove === 'function') {
+          extra.remove();
+        } else if (typeof segTrackEl.removeChild === 'function') {
+          segTrackEl.removeChild(extra);
+        }
+      }
+      segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+      if (segEls.length === targetSegCount) {
+        return { segEls, countChanged: true };
+      }
+    }
+    if (
+      segEls.length < targetSegCount &&
+      typeof document !== 'undefined' &&
+      typeof document.createElement === 'function' &&
+      typeof segTrackEl.appendChild === 'function'
+    ) {
+      for (let i = segEls.length; i < targetSegCount; i += 1) {
+        const seg = document.createElement('span');
+        seg.className = 'gc-seg';
+        seg.setAttribute?.('data-seg-idx', String(i));
+        segTrackEl.appendChild(seg);
+      }
+      segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+      if (segEls.length === targetSegCount) {
+        return { segEls, countChanged: true };
+      }
+    }
+    const emptySegs = [];
+    for (let i = 0; i < targetSegCount; i += 1) {
+      emptySegs.push(`<span class="gc-seg" data-seg-idx="${i}"></span>`);
+    }
+    segTrackEl.innerHTML = emptySegs.join('');
+    segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+    return segEls.length === targetSegCount ? { segEls, countChanged: true } : null;
+  }
+
   function patchGoalCompanionInPlace(el, state, opts = {}) {
     if (!el || !el.innerHTML) return null;
     const avatarBtn = el.querySelector?.('.gc-avatar-btn');
@@ -26730,8 +26813,11 @@
     ) {
       return null;
     }
-    const segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
-    if (segEls.length !== GOAL_COMPANION_SEG_COUNT) return null;
+    const targetSegCount = getGoalCompanionStateSegCount(state.progress);
+    const segSync = syncGoalCompanionSegTrackNodes(segTrackEl, targetSegCount);
+    if (!segSync) return null;
+    const { segEls, countChanged: segDomCountChanged } = segSync;
+    const segsChanged = Boolean(segDomCountChanged || opts.segCountChanged);
 
     const t = typeof L === 'function' ? L() : {};
     const skin = opts.skin || getGoalCompanionSkin();
@@ -26815,9 +26901,14 @@
       pctEl.textContent = nextPctText;
     }
     pctEl.setAttribute?.('data-progress-source', state.progress.source);
-    if (progressBoost) {
+    if (progressBoost && !segsChanged) {
       pctEl.classList?.add?.('is-boosted');
-    } else if (state.mood === 'unbound' || state.progress.total <= 0 || isGoalCompanionMotionReduced()) {
+    } else if (
+      segsChanged ||
+      state.mood === 'unbound' ||
+      state.progress.total <= 0 ||
+      isGoalCompanionMotionReduced()
+    ) {
       pctEl.classList?.remove?.('is-boosted');
     }
 
@@ -26839,18 +26930,28 @@
     segTrackEl.setAttribute?.('aria-valuenow', String(state.progress.percent));
     syncGoalCompanionOptionalAttr(segTrackEl, 'aria-label', progAria);
     segTrackEl.setAttribute?.('data-progress-source', state.progress.source);
+    segTrackEl.setAttribute?.('data-seg-count', String(targetSegCount));
 
-    for (let i = 0; i < GOAL_COMPANION_SEG_COUNT; i += 1) {
+    const safeJustFilledStart =
+      !segsChanged &&
+      justFilledStartIdx >= 0 &&
+      justFilledStartIdx < targetSegCount
+        ? justFilledStartIdx
+        : -1;
+    for (let i = 0; i < targetSegCount; i += 1) {
       const seg = segEls[i];
+      if (seg.getAttribute?.('data-seg-idx') !== String(i)) {
+        seg.setAttribute?.('data-seg-idx', String(i));
+      }
       const isFilled = i < state.progress.filledCount;
       const isActive = i === state.progress.activeSegmentIdx;
-      const isJustFilled = justFilledStartIdx >= 0 && isFilled && i >= justFilledStartIdx;
+      const isJustFilled = safeJustFilledStart >= 0 && isFilled && i >= safeJustFilledStart;
       seg.classList?.toggle?.('is-filled', isFilled);
       seg.classList?.toggle?.('is-active', isActive);
       if (isJustFilled) {
         seg.classList?.add?.('is-just-filled');
-        if (seg.style) seg.style.animationDelay = `${(i - justFilledStartIdx) * 28}ms`;
-      } else if (!progressBoost) {
+        if (seg.style) seg.style.animationDelay = `${(i - safeJustFilledStart) * 28}ms`;
+      } else if (segsChanged || !progressBoost) {
         seg.classList?.remove?.('is-just-filled');
         if (seg.style) seg.style.animationDelay = '';
       }
@@ -27004,8 +27105,13 @@
         clearTimeout(goalCompanionProgBoostTimer);
         goalCompanionProgBoostTimer = null;
       }
+      const segTotal = el.querySelectorAll?.('.gc-seg')?.length || 0;
       const filledEls = [...(el.querySelectorAll?.('.gc-seg.is-just-filled') || [])];
-      const count = Math.max(Number(justFilledCount) || 0, filledEls.length);
+      const boundedJustFilled =
+        segTotal > 0
+          ? Math.min(segTotal, Math.max(0, Number(justFilledCount) || 0))
+          : Math.max(0, Number(justFilledCount) || 0);
+      const count = Math.max(boundedJustFilled, filledEls.length);
       const staggerMs = Math.max(0, count - 1) * 28;
       const boostFallbackMs = 600 * scale + staggerMs;
       const boostTimerId = setTimeout(() => {
@@ -27084,10 +27190,13 @@
       return false;
     }
 
+    const targetSegCount = getGoalCompanionStateSegCount(state.progress);
+    const curIsExact = Boolean(state.progress?.isExact);
     let enterReady = false;
     let enterAlert = false;
     let progressBoost = false;
     let justFilledStartIdx = -1;
+    let segScaleChanged = false;
     if (snap && typeof snap === 'object') {
       const scopeId = String(
         snap.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
@@ -27097,14 +27206,33 @@
       const sameBoundScope = Boolean(
         prev && prev.scopeKey === scopeId && prev.coordId && coordId && prev.coordId === coordId,
       );
+      const prevSegCount =
+        prev && Number.isInteger(prev.segCount) && prev.segCount >= 1
+          ? prev.segCount
+          : null;
+      const prevIsExact =
+        prev && typeof prev.isExact === 'boolean' ? prev.isExact : null;
+      segScaleChanged = Boolean(
+        (prevSegCount !== null && prevSegCount !== targetSegCount) ||
+        (prevIsExact !== null && prevIsExact !== curIsExact),
+      );
       if (sameBoundScope) {
         enterReady = prev.mood !== 'ready' && state.mood === 'ready';
         enterAlert = prev.mood !== 'alert' && state.mood === 'alert';
-        progressBoost =
+        const sameProgressScale =
           prev.progressSource === state.progress.source &&
+          prevSegCount === targetSegCount &&
+          prevIsExact === curIsExact;
+        progressBoost =
+          sameProgressScale &&
           state.progress.total > 0 &&
           state.progress.percent > prev.progressPercent;
-        if (progressBoost && state.progress.filledCount > prev.filledCount) {
+        if (
+          progressBoost &&
+          state.progress.filledCount > prev.filledCount &&
+          prev.filledCount >= 0 &&
+          prev.filledCount < targetSegCount
+        ) {
           justFilledStartIdx = prev.filledCount;
         }
       }
@@ -27116,6 +27244,8 @@
           progressSource: state.progress.source,
           progressPercent: state.progress.percent,
           filledCount: state.progress.filledCount,
+          segCount: targetSegCount,
+          isExact: curIsExact,
         };
       }
     }
@@ -27133,7 +27263,12 @@
         }
       }
     }
-    if (state.mood === 'unbound' || state.progress.total <= 0 || isGoalCompanionMotionReduced()) {
+    if (
+      segScaleChanged ||
+      state.mood === 'unbound' ||
+      state.progress.total <= 0 ||
+      isGoalCompanionMotionReduced()
+    ) {
       if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
         clearTimeout(goalCompanionProgBoostTimer);
         goalCompanionProgBoostTimer = null;
@@ -27191,6 +27326,7 @@
             pokeText,
             justFilledStartIdx: effJustFilledStart,
             progressBoost: effProgressBoost,
+            segCountChanged: segScaleChanged,
           })
         : null;
     const fullRebuilt = !patchRes || !patchRes.patched;
