@@ -232,7 +232,7 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
     memoryText: '',
   });
   assert.match(zhSharedPrompt, /## 工作区上下文（只读 \/ 共享检出）/);
-  assert.match(zhSharedPrompt, /不要修改或覆盖受跟踪的文件——除非用户在本线程中明确要求，或上方总控任务指令明确授权执行主仓集成、验证或发版操作/);
+  assert.match(zhSharedPrompt, /不要修改或覆盖受跟踪的文件——除非用户在本线程中明确要求，或下方总控任务指令明确授权执行主仓集成、验证或发版操作/);
 
   const enSharedPrompt = buildWorkerPrompt({
     threadId: 'thr-502',
@@ -245,5 +245,5 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
     memoryText: '',
   });
   assert.match(enSharedPrompt, /## Workspace Context \(Read-Only \/ Shared Checkout\)/);
-  assert.match(enSharedPrompt, /do NOT edit or overwrite tracked files — unless explicitly instructed by the user in this thread or explicitly authorized in the Coordinator Task Instructions above for main-repo integration, verification, or release execution/);
+  assert.match(enSharedPrompt, /do NOT edit or overwrite tracked files — unless explicitly instructed by the user in this thread or explicitly authorized in the Coordinator Task Instructions below for main-repo integration, verification, or release execution/);
 });
