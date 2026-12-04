@@ -13149,6 +13149,146 @@
     };
   }
 
+  function measureDossierTodoIndentWidth(indentStr) {
+    const raw = String(indentStr || '');
+    let width = 0;
+    for (const ch of raw) {
+      width += ch === '\t' ? 4 : 1;
+    }
+    return width;
+  }
+
+  function buildDossierTodoHierarchy(todosList) {
+    if (!Array.isArray(todosList) || todosList.length === 0) {
+      return { items: [], groups: new Map() };
+    }
+    const n = todosList.length;
+    const hasBackendMeta = todosList.every(
+      (td) =>
+        td &&
+        Number.isInteger(Number(td.siblingGroupId)) &&
+        Number.isInteger(Number(td.subtreeEndIndex)) &&
+        Number.isInteger(Number(td.indentWidth)),
+    );
+
+    const items = [];
+    if (hasBackendMeta) {
+      const byTodoIdx = new Map();
+      for (let i = 0; i < n; i += 1) {
+        const td = todosList[i];
+        const todoIdx = Number.isInteger(Number(td?.todoIndex)) ? Number(td.todoIndex) : i;
+        byTodoIdx.set(todoIdx, i);
+      }
+      for (let i = 0; i < n; i += 1) {
+        const td = todosList[i];
+        const todoIdx = Number.isInteger(Number(td?.todoIndex)) ? Number(td.todoIndex) : i;
+        const subEndTodoIdx = Number(td.subtreeEndIndex);
+        let subtreeEndArrayIdx = byTodoIdx.has(subEndTodoIdx) ? byTodoIdx.get(subEndTodoIdx) : n;
+        if (subtreeEndArrayIdx <= i) {
+          subtreeEndArrayIdx = i + 1;
+          while (
+            subtreeEndArrayIdx < n &&
+            Number(todosList[subtreeEndArrayIdx]?.indentWidth ?? 0) > Number(td.indentWidth) &&
+            Number(todosList[subtreeEndArrayIdx]?.siblingGroupId) !== Number(td.siblingGroupId)
+          ) {
+            subtreeEndArrayIdx += 1;
+          }
+        }
+        items.push({
+          arrayIdx: i,
+          todoIndex: todoIdx,
+          indentWidth: Number(td.indentWidth),
+          depth: Number.isInteger(Number(td.depth)) ? Number(td.depth) : 0,
+          parentTodoIndex:
+            td.parentTodoIndex === null || td.parentTodoIndex === undefined
+              ? null
+              : Number(td.parentTodoIndex),
+          siblingGroupId: Number(td.siblingGroupId),
+          subtreeEndArrayIdx,
+          prevSiblingArrayIdx: -1,
+          nextSiblingArrayIdx: -1,
+          groupSize: 1,
+          posInGroup: 0,
+        });
+      }
+    } else {
+      const indents = todosList.map((td) =>
+        Number.isInteger(Number(td?.indentWidth))
+          ? Number(td.indentWidth)
+          : measureDossierTodoIndentWidth(td?.indent),
+      );
+      const stack = [];
+      const rootFrame = { lastChildIndent: -1, currentGroupId: -1 };
+      let nextGroupId = 0;
+
+      for (let i = 0; i < n; i += 1) {
+        const w = indents[i];
+        while (stack.length > 0 && stack[stack.length - 1].indentWidth >= w) {
+          stack.pop();
+        }
+        const parentFrame = stack.length > 0 ? stack[stack.length - 1] : rootFrame;
+        const parentTodoIndex =
+          stack.length > 0
+            ? Number.isInteger(Number(todosList[stack[stack.length - 1].arrayIdx]?.todoIndex))
+              ? Number(todosList[stack[stack.length - 1].arrayIdx].todoIndex)
+              : stack[stack.length - 1].arrayIdx
+            : null;
+        const depth = stack.length;
+        let groupId;
+        if (parentFrame.lastChildIndent === w && parentFrame.currentGroupId >= 0) {
+          groupId = parentFrame.currentGroupId;
+        } else {
+          groupId = nextGroupId;
+          nextGroupId += 1;
+          parentFrame.lastChildIndent = w;
+          parentFrame.currentGroupId = groupId;
+        }
+        let subtreeEndArrayIdx = i + 1;
+        while (subtreeEndArrayIdx < n && indents[subtreeEndArrayIdx] > w) {
+          subtreeEndArrayIdx += 1;
+        }
+        const todoIdx = Number.isInteger(Number(todosList[i]?.todoIndex))
+          ? Number(todosList[i].todoIndex)
+          : i;
+        items.push({
+          arrayIdx: i,
+          todoIndex: todoIdx,
+          indentWidth: w,
+          depth,
+          parentTodoIndex,
+          siblingGroupId: groupId,
+          subtreeEndArrayIdx,
+          prevSiblingArrayIdx: -1,
+          nextSiblingArrayIdx: -1,
+          groupSize: 1,
+          posInGroup: 0,
+        });
+        stack.push({
+          arrayIdx: i,
+          indentWidth: w,
+          lastChildIndent: -1,
+          currentGroupId: -1,
+        });
+      }
+    }
+
+    const groups = new Map();
+    for (const item of items) {
+      if (!groups.has(item.siblingGroupId)) groups.set(item.siblingGroupId, []);
+      groups.get(item.siblingGroupId).push(item.arrayIdx);
+    }
+    for (const memberIndices of groups.values()) {
+      for (let pos = 0; pos < memberIndices.length; pos += 1) {
+        const cur = items[memberIndices[pos]];
+        cur.groupSize = memberIndices.length;
+        cur.posInGroup = pos;
+        cur.prevSiblingArrayIdx = pos > 0 ? memberIndices[pos - 1] : -1;
+        cur.nextSiblingArrayIdx = pos < memberIndices.length - 1 ? memberIndices[pos + 1] : -1;
+      }
+    }
+    return { items, groups };
+  }
+
   function buildDossierTodoIdentityList(todosList) {
     if (!Array.isArray(todosList)) return [];
     const hashCounts = new Map();
@@ -13256,38 +13396,80 @@
     return true;
   }
 
-  function remapDossierTodoKeysAfterReorder(prevTodos, nextTodos, fromIdx, toIdx) {
+  function remapDossierTodoKeysAfterReorder(prevTodos, nextTodos, fromIdx, toIdx, destIdx = null) {
     if (!Array.isArray(prevTodos) || !Array.isArray(nextTodos)) return false;
     const n = prevTodos.length;
     if (n < 2 || nextTodos.length !== n) return false;
-    if (
-      !Number.isInteger(fromIdx) ||
-      !Number.isInteger(toIdx) ||
-      fromIdx < 0 ||
-      fromIdx >= n ||
-      toIdx < 0 ||
-      toIdx >= n ||
-      fromIdx === toIdx
-    ) {
-      return false;
-    }
+    const findArrIdx = (idxVal) => {
+      if (!Number.isInteger(idxVal)) return -1;
+      const byTodoIdx = prevTodos.findIndex(
+        (td, i) => (Number.isInteger(Number(td?.todoIndex)) ? Number(td.todoIndex) : i) === idxVal,
+      );
+      if (byTodoIdx >= 0) return byTodoIdx;
+      return idxVal >= 0 && idxVal < n ? idxVal : -1;
+    };
+    const fromArrIdx = findArrIdx(fromIdx);
+    if (fromArrIdx < 0) return false;
+
     const oldEntries = buildDossierTodoIdentityList(prevTodos);
     const newEntries = buildDossierTodoIdentityList(nextTodos);
-    const perm = oldEntries.map((_, i) => i);
-    const [movedOldPos] = perm.splice(fromIdx, 1);
-    perm.splice(toIdx, 0, movedOldPos);
+    const prevHierarchy = buildDossierTodoHierarchy(prevTodos);
+    const fromMeta = prevHierarchy.items[fromArrIdx] || null;
+    const fromEnd = fromMeta
+      ? Math.min(n, Math.max(fromArrIdx + 1, fromMeta.subtreeEndArrayIdx))
+      : fromArrIdx + 1;
+    const fromSpan = Math.max(1, fromEnd - fromArrIdx);
 
-    for (let newPos = 0; newPos < n; newPos += 1) {
-      const oldEntry = oldEntries[perm[newPos]];
-      const newEntry = newEntries[newPos];
-      if (!oldEntry || !newEntry || oldEntry.lineHash !== newEntry.lineHash) {
-        return false;
+    const candidateInsertPositions = [];
+    const pushCandidate = (pos) => {
+      if (
+        Number.isInteger(pos) &&
+        pos >= 0 &&
+        pos <= n - fromSpan &&
+        pos !== fromArrIdx &&
+        !candidateInsertPositions.includes(pos)
+      ) {
+        candidateInsertPositions.push(pos);
+      }
+    };
+
+    const destArrIdx = findArrIdx(destIdx);
+    if (destArrIdx >= 0 && destArrIdx !== fromArrIdx) {
+      const destMeta = prevHierarchy.items[destArrIdx] || null;
+      const destEnd = destMeta
+        ? Math.min(n, Math.max(destArrIdx + 1, destMeta.subtreeEndArrayIdx))
+        : destArrIdx + 1;
+      pushCandidate(fromArrIdx < destArrIdx ? destEnd - fromSpan : destArrIdx);
+    }
+    if (Number.isInteger(toIdx)) {
+      pushCandidate(toIdx);
+    }
+    if (candidateInsertPositions.length === 0) return false;
+
+    let matchedPerm = null;
+    for (const insertAt of candidateInsertPositions) {
+      const perm = oldEntries.map((_, i) => i);
+      const movedSpan = perm.splice(fromArrIdx, fromSpan);
+      perm.splice(insertAt, 0, ...movedSpan);
+      let matchesAll = true;
+      for (let newPos = 0; newPos < n; newPos += 1) {
+        const oldEntry = oldEntries[perm[newPos]];
+        const newEntry = newEntries[newPos];
+        if (!oldEntry || !newEntry || oldEntry.lineHash !== newEntry.lineHash) {
+          matchesAll = false;
+          break;
+        }
+      }
+      if (matchesAll) {
+        matchedPerm = perm;
+        break;
       }
     }
+    if (!matchedPerm) return false;
 
     const keyMap = new Map();
     for (let newPos = 0; newPos < n; newPos += 1) {
-      const oldKey = oldEntries[perm[newPos]].idKey;
+      const oldKey = oldEntries[matchedPerm[newPos]].idKey;
       const newKey = newEntries[newPos].idKey;
       if (oldKey && newKey) keyMap.set(oldKey, newKey);
     }
@@ -13389,6 +13571,10 @@
   ) {
     const todosList = Array.isArray(d?.todos) ? d.todos : [];
     const identityEntries = buildDossierTodoIdentityList(todosList);
+    const hierarchy =
+      typeof buildDossierTodoHierarchy === 'function'
+        ? buildDossierTodoHierarchy(todosList)
+        : { items: [] };
     const canReorderTodos = Boolean(todoReorderCap && todosList.length >= 2);
     const isAnyTodoEditing = dossierTodoEditIndex >= 0;
     const conflictBannerHtml = dossierTodoConflictNotice
@@ -13444,11 +13630,19 @@
             ]
               .filter(Boolean)
               .join(' ');
-            const dragDisabledAttr = busyAttr || isAnyTodoEditing ? ' disabled' : '';
+            const hItem = hierarchy.items[arrayIdx] || {
+              depth: 0,
+              siblingGroupId: 0,
+              groupSize: todosList.length,
+              prevSiblingArrayIdx: arrayIdx > 0 ? arrayIdx - 1 : -1,
+              nextSiblingArrayIdx: arrayIdx < todosList.length - 1 ? arrayIdx + 1 : -1,
+            };
+            const hasSiblings = hItem.groupSize >= 2;
+            const dragDisabledAttr = busyAttr || isAnyTodoEditing || !hasSiblings ? ' disabled' : '';
             const moveUpDisabledAttr =
-              busyAttr || isAnyTodoEditing || arrayIdx === 0 ? ' disabled' : '';
+              busyAttr || isAnyTodoEditing || hItem.prevSiblingArrayIdx < 0 ? ' disabled' : '';
             const moveDownDisabledAttr =
-              busyAttr || isAnyTodoEditing || arrayIdx === todosList.length - 1 ? ' disabled' : '';
+              busyAttr || isAnyTodoEditing || hItem.nextSiblingArrayIdx < 0 ? ' disabled' : '';
             const reorderControlsHtml = canReorderTodos
               ? `
                 <div class="pt-dossier-todo-reorder">
@@ -13493,7 +13687,7 @@
                 </div>`
               : '';
             return `
-              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}">
+              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" data-todo-depth="${hItem.depth}" data-sibling-group="${hItem.siblingGroupId}">
                 <div class="pt-dossier-todo-row">
                   ${reorderControlsHtml}
                   <input type="checkbox" class="pt-dossier-todo-chk" data-action="dossier-todo-toggle" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-checked="${isDone ? '1' : '0'}" aria-label="${esc(t.dossierTodoToggleAria(rawText))}"${isDone ? ' checked' : ''}${busyAttr} />
@@ -13623,6 +13817,9 @@
             String(td?.lineHash || ''),
             Boolean(td?.checked),
             String(td?.text || ''),
+            String(td?.indent || ''),
+            Number.isInteger(Number(td?.siblingGroupId)) ? Number(td.siblingGroupId) : -1,
+            Number.isInteger(Number(td?.subtreeEndIndex)) ? Number(td.subtreeEndIndex) : -1,
           ]),
         )
       : '';
@@ -14671,9 +14868,16 @@
       extraPayload && typeof extraPayload === 'object' && extraPayload.__advanceMode
         ? String(extraPayload.__advanceMode)
         : '';
+    const onDispatch =
+      extraPayload &&
+      typeof extraPayload === 'object' &&
+      typeof extraPayload.__onDispatch === 'function'
+        ? extraPayload.__onDispatch
+        : null;
     const cleanExtraPayload =
       extraPayload && typeof extraPayload === 'object' ? { ...extraPayload } : {};
     delete cleanExtraPayload.__advanceMode;
+    delete cleanExtraPayload.__onDispatch;
 
     const prevDossierData = dossierData;
     const prevSelectedIndices = new Set(dossierTodoSelectedIndices);
@@ -14724,6 +14928,7 @@
         { action, taskId: targetTaskKey, ...cleanExtraPayload },
         { stripUnmatchedHostConv: true },
       );
+      if (onDispatch) onDispatch();
       const res = await postApi('/api/task_dossier_action', '', payload, {
         timeoutMs: 0,
         allowGetFallback: false,
@@ -14796,14 +15001,20 @@
           const fromIdx = Number.isInteger(Number(res.fromIndex))
             ? Number(res.fromIndex)
             : Number(cleanExtraPayload.fromTodoIndex);
-          const toIdx = Number.isInteger(Number(res.toIndex))
-            ? Number(res.toIndex)
-            : Number(cleanExtraPayload.toTodoIndex);
+          const landedIdx = Number.isInteger(Number(res?.todo?.todoIndex))
+            ? Number(res.todo.todoIndex)
+            : Number.isInteger(Number(res.toIndex))
+              ? Number(res.toIndex)
+              : Number(cleanExtraPayload.toTodoIndex);
+          const destIdx = Number.isInteger(Number(cleanExtraPayload.toTodoIndex))
+            ? Number(cleanExtraPayload.toTodoIndex)
+            : null;
           remapDossierTodoKeysAfterReorder(
             prevDossierData?.dossier?.todos,
             res.dossier.todos,
             fromIdx,
-            toIdx,
+            landedIdx,
+            destIdx,
           );
         }
       } else if (action === 'advance_todos') {
@@ -15019,7 +15230,7 @@
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof cancelDossierTodoDrag === 'function') {
-      cancelDossierTodoDrag({ flush: true });
+      cancelDossierTodoDrag({ flush: false });
     }
     if (typeof openThreadId !== 'undefined') openThreadId = '';
     if (typeof openThreadObj !== 'undefined') openThreadObj = null;
@@ -15506,7 +15717,12 @@
       const submitDossierTodoReorder = async (
         fromTodo,
         toIndex,
-        { expectedBaseSha256 = '', triggerBtn = null, restoreFocusKind = '' } = {},
+        {
+          expectedBaseSha256 = '',
+          triggerBtn = null,
+          restoreFocusKind = '',
+          onDispatch = null,
+        } = {},
       ) => {
         if (
           dossierActionBusy ||
@@ -15537,8 +15753,22 @@
           }
           return null;
         }
-        const destTodo = todosList.find((td) => td && Number(td.todoIndex) === targetIdx) || null;
-        if (!destTodo) return null;
+        const fromArrIdx = todosList.findIndex(
+          (td) => td && Number(td.todoIndex) === fromIdx,
+        );
+        const destArrIdx = todosList.findIndex(
+          (td) => td && Number(td.todoIndex) === targetIdx,
+        );
+        const destTodo = destArrIdx >= 0 ? todosList[destArrIdx] : null;
+        if (fromArrIdx < 0 || !destTodo) return null;
+        if (typeof buildDossierTodoHierarchy === 'function') {
+          const hierarchy = buildDossierTodoHierarchy(todosList);
+          const fromH = hierarchy.items[fromArrIdx];
+          const destH = hierarchy.items[destArrIdx];
+          if (!fromH || !destH || fromH.siblingGroupId !== destH.siblingGroupId) {
+            return null;
+          }
+        }
         const sha = String(expectedBaseSha256 || dossierData?.dossier?.contentSha256 || '');
         const targetTaskKey = String(openDossierTaskKey || '').trim();
         const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
@@ -15554,6 +15784,7 @@
             toLineIndex: Number(destTodo.lineIndex),
             toLineHash: String(destTodo.lineHash || ''),
             expectedBaseSha256: sha,
+            ...(typeof onDispatch === 'function' ? { __onDispatch: onDispatch } : {}),
           },
           triggerBtn,
         );
@@ -15565,27 +15796,32 @@
           openDossierTaskKey === targetTaskKey &&
           dossierActiveView === 'overview'
         ) {
+          const landedIdx = Number.isInteger(Number(res?.todo?.todoIndex))
+            ? Number(res.todo.todoIndex)
+            : Number.isInteger(Number(res?.toIndex))
+              ? Number(res.toIndex)
+              : targetIdx;
           const paneEl = document.getElementById('dossier-pane-overview');
           if (paneEl) {
             let nextFocusEl = null;
             if (restoreFocusKind === 'drag') {
               nextFocusEl = paneEl.querySelector?.(
-                `.pt-dossier-todo-drag[data-todo-index="${targetIdx}"]`,
+                `.pt-dossier-todo-drag[data-todo-index="${landedIdx}"]`,
               );
             } else if (restoreFocusKind === 'move-up' || restoreFocusKind === 'move-down') {
               const candidate = paneEl.querySelector?.(
-                `[data-action="dossier-todo-${restoreFocusKind}"][data-todo-index="${targetIdx}"]`,
+                `[data-action="dossier-todo-${restoreFocusKind}"][data-todo-index="${landedIdx}"]`,
               );
               if (candidate && !candidate.disabled) {
                 nextFocusEl = candidate;
               } else {
                 const altKind = restoreFocusKind === 'move-up' ? 'move-down' : 'move-up';
                 const alt = paneEl.querySelector?.(
-                  `[data-action="dossier-todo-${altKind}"][data-todo-index="${targetIdx}"]`,
+                  `[data-action="dossier-todo-${altKind}"][data-todo-index="${landedIdx}"]`,
                 );
                 nextFocusEl =
                   (alt && !alt.disabled ? alt : null) ||
-                  paneEl.querySelector?.(`.pt-dossier-todo-drag[data-todo-index="${targetIdx}"]`);
+                  paneEl.querySelector?.(`.pt-dossier-todo-drag[data-todo-index="${landedIdx}"]`);
               }
             }
             nextFocusEl?.focus?.();
@@ -15603,34 +15839,82 @@
           document.querySelector?.('#dossier-overview-todos .pt-dossier-todo-list');
         if (!listEl) return;
         const itemEls = [...(listEl.querySelectorAll?.('.pt-dossier-todo-item') || [])];
-        if (itemEls.length < 2) return;
+        const sibIndices = Array.isArray(dragState.sibIndices) ? dragState.sibIndices : [];
+        const subtreeEndByArrayIdx = Array.isArray(dragState.subtreeEndByArrayIdx)
+          ? dragState.subtreeEndByArrayIdx
+          : [];
+        if (itemEls.length < 2 || sibIndices.length < 2) return;
 
-        let insertSlot = itemEls.length;
-        for (let i = 0; i < itemEls.length; i += 1) {
-          const rect = itemEls[i]?.getBoundingClientRect?.();
-          if (!rect || !Number.isFinite(rect.top) || !Number.isFinite(rect.height)) continue;
-          const midY = rect.top + rect.height / 2;
+        const m = sibIndices.length;
+        let insertPos = m;
+        for (let r = 0; r < m; r += 1) {
+          const startArrIdx = sibIndices[r];
+          const rawEnd = subtreeEndByArrayIdx[startArrIdx];
+          const endArrIdx = Math.min(
+            itemEls.length,
+            Math.max(startArrIdx + 1, Number.isInteger(rawEnd) ? rawEnd : startArrIdx + 1),
+          );
+          let top = Infinity;
+          let bottom = -Infinity;
+          for (let k = startArrIdx; k < endArrIdx; k += 1) {
+            const rect = itemEls[k]?.getBoundingClientRect?.();
+            if (!rect || !Number.isFinite(rect.top) || !Number.isFinite(rect.height)) continue;
+            const rectBottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
+            if (rect.top < top) top = rect.top;
+            if (rectBottom > bottom) bottom = rectBottom;
+          }
+          if (!Number.isFinite(top) || !Number.isFinite(bottom)) continue;
+          const midY = (top + bottom) / 2;
           if (clientY < midY) {
-            insertSlot = i;
+            insertPos = r;
             break;
           }
         }
-        const targetIndex = insertSlot > dragState.fromIndex ? insertSlot - 1 : insertSlot;
-        dragState.insertSlot = insertSlot;
-        dragState.targetIndex = targetIndex;
+
+        const targetPos = insertPos > dragState.fromPos ? insertPos - 1 : insertPos;
+        const targetArrayIdx = sibIndices[targetPos];
+        const targetEl = itemEls[targetArrayIdx];
+        const parsedTargetTodoIdx = Number(targetEl?.dataset?.todoIndex);
+        const targetTodoIdx = Number.isInteger(parsedTargetTodoIdx)
+          ? parsedTargetTodoIdx
+          : targetArrayIdx;
+        dragState.insertPos = insertPos;
+        dragState.targetArrayIdx = targetArrayIdx;
+        dragState.targetIndex = targetTodoIdx;
+
+        const fromArrIdx = dragState.fromArrayIdx;
+        const fromSubEnd = Math.min(
+          itemEls.length,
+          Math.max(
+            fromArrIdx + 1,
+            Number.isInteger(subtreeEndByArrayIdx[fromArrIdx])
+              ? subtreeEndByArrayIdx[fromArrIdx]
+              : fromArrIdx + 1,
+          ),
+        );
+        const hasMove = targetPos !== dragState.fromPos;
+        const beforeItemIdx = hasMove && insertPos < m ? sibIndices[insertPos] : -1;
+        const lastSibStart = sibIndices[m - 1];
+        const afterItemIdx =
+          hasMove && insertPos === m
+            ? Math.min(
+                itemEls.length,
+                Math.max(
+                  lastSibStart + 1,
+                  Number.isInteger(subtreeEndByArrayIdx[lastSibStart])
+                    ? subtreeEndByArrayIdx[lastSibStart]
+                    : lastSibStart + 1,
+                ),
+              ) - 1
+            : -1;
 
         listEl.classList?.add?.('is-todo-dragging');
         for (let i = 0; i < itemEls.length; i += 1) {
           const el = itemEls[i];
           if (!el || !el.classList) continue;
-          el.classList.toggle('is-dragging', i === dragState.fromIndex);
-          const showBefore = targetIndex !== dragState.fromIndex && insertSlot === i;
-          const showAfter =
-            targetIndex !== dragState.fromIndex &&
-            insertSlot === itemEls.length &&
-            i === itemEls.length - 1;
-          el.classList.toggle('is-drop-before', showBefore);
-          el.classList.toggle('is-drop-after', showAfter);
+          el.classList.toggle('is-dragging', i >= fromArrIdx && i < fromSubEnd);
+          el.classList.toggle('is-drop-before', i === beforeItemIdx);
+          el.classList.toggle('is-drop-after', i === afterItemIdx);
         }
       };
 
@@ -15655,6 +15939,26 @@
           handleEl.dataset?.lineIndex,
         );
         if (!fromTodo) return;
+        const fromArrayIdx = todosList.findIndex(
+          (td) => td && Number(td.todoIndex) === Number(fromTodo.todoIndex),
+        );
+        if (fromArrayIdx < 0) return;
+
+        const hierarchy =
+          typeof buildDossierTodoHierarchy === 'function'
+            ? buildDossierTodoHierarchy(todosList)
+            : { items: [] };
+        const fromMeta = hierarchy.items[fromArrayIdx] || {
+          posInGroup: fromArrayIdx,
+          siblingGroupId: 0,
+        };
+        const sibIndices =
+          hierarchy.groups?.get?.(fromMeta.siblingGroupId) ||
+          todosList.map((_, idx) => idx);
+        if (sibIndices.length < 2) return;
+        const subtreeEndByArrayIdx = hierarchy.items.length
+          ? hierarchy.items.map((it) => it.subtreeEndArrayIdx)
+          : todosList.map((_, idx) => idx + 1);
 
         if (dossierTodoDragState && typeof cancelDossierTodoDrag === 'function') {
           cancelDossierTodoDrag({ flush: false });
@@ -15670,13 +15974,19 @@
         const dragState = {
           pointerId,
           fromIndex: fromIdx,
+          fromArrayIdx,
+          fromPos: fromMeta.posInGroup,
+          siblingGroupId: fromMeta.siblingGroupId,
+          sibIndices,
+          subtreeEndByArrayIdx,
           fromLineIndex: Number(fromTodo.lineIndex),
           fromLineHash: String(fromTodo.lineHash || ''),
           fromKey: String(handleEl.dataset?.todoKey || ''),
           startX,
           startY,
           started: false,
-          insertSlot: fromIdx,
+          insertPos: fromMeta.posInGroup,
+          targetArrayIdx: fromArrayIdx,
           targetIndex: fromIdx,
           dragStartSha256: String(dossierData?.dossier?.contentSha256 || ''),
           taskKey: String(openDossierTaskKey || ''),
@@ -15758,11 +16068,21 @@
           deferredDossierSnapshot = null;
           deferredDossierOverviewRefresh = false;
 
+          let requestDispatched = false;
           const res = await submitDossierTodoReorder(targetTodoSnapshot, targetIdx, {
             expectedBaseSha256: dragSha,
             triggerBtn: handleEl,
+            onDispatch: () => {
+              requestDispatched = true;
+            },
           });
-          if (!res && (savedDeferredSnap || savedDeferredRefresh)) {
+          if (
+            !requestDispatched &&
+            !res &&
+            (savedDeferredSnap || savedDeferredRefresh) &&
+            dragState.scopeEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+            openDossierTaskKey === dragState.taskKey
+          ) {
             if (savedDeferredSnap && !deferredDossierSnapshot) {
               deferredDossierSnapshot = savedDeferredSnap;
             }
@@ -15792,6 +16112,23 @@
           }
         };
 
+        const onLostPointerCapture = (lostEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            lostEv?.pointerId != null &&
+            lostEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          settled = true;
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: true });
+          } else {
+            dossierTodoDragState = null;
+          }
+        };
+
         document.addEventListener('pointermove', onPointerMove);
         document.addEventListener('pointerup', onPointerUp);
         document.addEventListener('pointercancel', onPointerCancel);
@@ -15799,6 +16136,10 @@
           window.addEventListener('pointermove', onPointerMove);
           window.addEventListener('pointerup', onPointerUp);
           window.addEventListener('pointercancel', onPointerCancel);
+        }
+        handleEl.addEventListener?.('lostpointercapture', onLostPointerCapture);
+        if (bodyEl && bodyEl !== handleEl) {
+          bodyEl.addEventListener?.('lostpointercapture', onLostPointerCapture);
         }
 
         dragState.cleanupListeners = () => {
@@ -15809,6 +16150,10 @@
             window.removeEventListener('pointermove', onPointerMove);
             window.removeEventListener('pointerup', onPointerUp);
             window.removeEventListener('pointercancel', onPointerCancel);
+          }
+          handleEl.removeEventListener?.('lostpointercapture', onLostPointerCapture);
+          if (bodyEl && bodyEl !== handleEl) {
+            bodyEl.removeEventListener?.('lostpointercapture', onLostPointerCapture);
           }
         };
 
@@ -15897,13 +16242,29 @@
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
               e.preventDefault();
               e.stopPropagation();
+              const todosList = Array.isArray(dossierData?.dossier?.todos)
+                ? dossierData.dossier.todos
+                : [];
               const todo = findActiveDossierTodo(
                 dragHandleEl.dataset?.todoIndex,
                 dragHandleEl.dataset?.lineIndex,
               );
-              if (!todo) return;
-              const delta = e.key === 'ArrowUp' ? -1 : 1;
-              await submitDossierTodoReorder(todo, Number(todo.todoIndex) + delta, {
+              if (!todo || todosList.length < 2) return;
+              const hierarchy =
+                typeof buildDossierTodoHierarchy === 'function'
+                  ? buildDossierTodoHierarchy(todosList)
+                  : { items: [] };
+              const arrIdx = todosList.findIndex(
+                (td) => td && Number(td.todoIndex) === Number(todo.todoIndex),
+              );
+              const hItem = arrIdx >= 0 ? hierarchy.items[arrIdx] : null;
+              const nextSibArrIdx = hItem
+                ? e.key === 'ArrowUp'
+                  ? hItem.prevSiblingArrayIdx
+                  : hItem.nextSiblingArrayIdx
+                : Number(todo.todoIndex) + (e.key === 'ArrowUp' ? -1 : 1);
+              if (nextSibArrIdx < 0 || !todosList[nextSibArrIdx]) return;
+              await submitDossierTodoReorder(todo, Number(todosList[nextSibArrIdx].todoIndex), {
                 triggerBtn: dragHandleEl,
                 restoreFocusKind: 'drag',
               });
@@ -16032,15 +16393,31 @@
         }
         if (action === 'dossier-todo-move-up' || action === 'dossier-todo-move-down') {
           if (dossierActionBusy || dossierTodoEditIndex >= 0) return;
+          const todosList = Array.isArray(dossierData?.dossier?.todos)
+            ? dossierData.dossier.todos
+            : [];
           const todo = findActiveDossierTodo(
             actionEl.dataset?.todoIndex,
             actionEl.dataset?.lineIndex,
           );
-          if (!todo) return;
-          const delta = action === 'dossier-todo-move-up' ? -1 : 1;
+          if (!todo || todosList.length < 2) return;
+          const hierarchy =
+            typeof buildDossierTodoHierarchy === 'function'
+              ? buildDossierTodoHierarchy(todosList)
+              : { items: [] };
+          const arrIdx = todosList.findIndex(
+            (td) => td && Number(td.todoIndex) === Number(todo.todoIndex),
+          );
+          const hItem = arrIdx >= 0 ? hierarchy.items[arrIdx] : null;
+          const nextSibArrIdx = hItem
+            ? action === 'dossier-todo-move-up'
+              ? hItem.prevSiblingArrayIdx
+              : hItem.nextSiblingArrayIdx
+            : Number(todo.todoIndex) + (action === 'dossier-todo-move-up' ? -1 : 1);
+          if (nextSibArrIdx < 0 || !todosList[nextSibArrIdx]) return;
           const wasFocused =
             typeof document !== 'undefined' && document.activeElement === actionEl;
-          await submitDossierTodoReorder(todo, Number(todo.todoIndex) + delta, {
+          await submitDossierTodoReorder(todo, Number(todosList[nextSibArrIdx].todoIndex), {
             triggerBtn: actionEl,
             restoreFocusKind: wasFocused
               ? action === 'dossier-todo-move-up'
@@ -23836,7 +24213,7 @@
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof cancelDossierTodoDrag === 'function') {
-      cancelDossierTodoDrag({ flush: true });
+      cancelDossierTodoDrag({ flush: false });
     }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
@@ -25100,7 +25477,7 @@
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof cancelDossierTodoDrag === 'function') {
-      cancelDossierTodoDrag({ flush: true });
+      cancelDossierTodoDrag({ flush: false });
     }
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
       clearGoalCompanionTransientDom(document.getElementById('goal-companion'));
@@ -32341,7 +32718,7 @@
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof cancelDossierTodoDrag === 'function') {
-      cancelDossierTodoDrag({ flush: true });
+      cancelDossierTodoDrag({ flush: false });
     }
     clearToast({ target: 'board' });
     settingsScreenOpen = true;
@@ -34624,7 +35001,7 @@
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof cancelDossierTodoDrag === 'function') {
-      cancelDossierTodoDrag({ flush: true });
+      cancelDossierTodoDrag({ flush: false });
     }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
@@ -43105,7 +43482,7 @@
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
     if (typeof cancelDossierTodoDrag === 'function') {
-      cancelDossierTodoDrag({ flush: true });
+      cancelDossierTodoDrag({ flush: false });
     }
     const prevTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
     const targetTab = nextTab === 'library' || nextTab === 'archived' ? nextTab : 'threads';
