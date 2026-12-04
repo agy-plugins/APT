@@ -9793,6 +9793,112 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   padding: 0 8px;
   font-size: 11.5px;
 }
+.appearance-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.appearance-switch-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.appearance-switch-copy .settings-group-label {
+  margin-bottom: 2px;
+}
+.appearance-switch-copy .settings-field-hint {
+  margin-top: 2px;
+}
+.pt-switch {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 9px 0 6px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-sub);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.16s var(--pt-ease), background-color 0.16s var(--pt-ease), color 0.16s var(--pt-ease);
+}
+.pt-switch:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-3);
+  color: var(--pt-fg);
+}
+.pt-switch:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 76%, transparent);
+  outline-offset: 2px;
+}
+.pt-switch.is-on {
+  border-color: color-mix(in srgb, var(--pt-accent) 42%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-accent) 13%, var(--pt-surface-2));
+  color: var(--pt-fg);
+}
+.pt-switch.is-on:hover {
+  border-color: color-mix(in srgb, var(--pt-accent) 58%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-accent) 19%, var(--pt-surface-2));
+}
+.pt-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: var(--pt-r-pill);
+  background: color-mix(in srgb, var(--pt-fg) 22%, transparent);
+  transition: background-color 0.16s var(--pt-ease);
+}
+.pt-switch.is-on .pt-switch-track {
+  background: var(--pt-accent);
+}
+.pt-switch-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--pt-r-pill);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  transform: translateX(0);
+  transition: transform 0.16s var(--pt-ease);
+}
+.pt-switch.is-on .pt-switch-thumb {
+  transform: translateX(12px);
+}
+.pt-switch-label {
+  min-width: 22px;
+  text-align: left;
+  font-weight: 600;
+}
+:root[data-theme="light"] .pt-switch {
+  background: var(--pt-surface-1);
+}
+:root[data-theme="light"] .pt-switch:hover {
+  background: var(--pt-surface-2);
+}
+:root[data-theme="light"] .pt-switch.is-on {
+  background: color-mix(in srgb, var(--pt-accent) 11%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 44%, var(--pt-line));
+  color: color-mix(in srgb, var(--pt-accent) 82%, var(--pt-fg));
+}
+:root[data-theme="light"] .pt-switch.is-on:hover {
+  background: color-mix(in srgb, var(--pt-accent) 16%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 60%, var(--pt-line-strong));
+}
+@media (max-width: 320px) {
+  .appearance-switch-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+}
 :root[data-theme="light"] .appearance-skin-opt:not(.is-selected):not(:hover) {
   background: var(--pt-surface-1);
 }
@@ -15101,6 +15207,452 @@ button.row-act.act-warn:hover:not(:disabled) {
   .gc-pill.is-branch {
     max-width: 120px;
   }
+}
+
+/* ==================== STATUS TINT OFF FALLBACK (:root[data-status-tint="off"]) ==================== */
+/* 1. Top Coordinator Card (.goal-card, #goal-kicker-text, #goal-companion) */
+:root[data-status-tint="off"] .goal-card,
+:root[data-status-tint="off"] .goal-card[data-mood] {
+  padding-top: 12px;
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .goal-card::before,
+:root[data-status-tint="off"] .goal-card:hover::before,
+:root[data-status-tint="off"] .goal-card[data-mood]:hover::before {
+  display: none;
+  opacity: 0;
+}
+:root[data-status-tint="off"] .goal-card:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-1);
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .goal-card.clickable:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card,
+:root[data-theme="light"][data-status-tint="off"] .goal-card[data-mood] {
+  border-color: var(--pt-line);
+  background: #ffffff;
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card:hover {
+  border-color: var(--pt-line-strong);
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card.clickable:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-1);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+:root[data-status-tint="off"] .goal-card #goal-kicker-text,
+:root[data-status-tint="off"] .goal-card[data-mood] #goal-kicker-text,
+:root[data-theme="light"][data-status-tint="off"] .goal-card #goal-kicker-text,
+:root[data-theme="light"][data-status-tint="off"] .goal-card:not([data-mood="unbound"]) #goal-kicker-text {
+  color: var(--pt-sub);
+}
+:root[data-status-tint="off"] .goal-card .coord-card-btn:not(.away):not(.highlight) {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg-2);
+}
+:root[data-status-tint="off"] .goal-card .coord-card-btn:not(.away):not(.highlight):hover:not(:disabled) {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-3);
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] .goal-card .coord-switch-btn:not(.highlight) {
+  border-color: var(--pt-line);
+  background: transparent;
+  color: var(--pt-sub);
+}
+:root[data-status-tint="off"] .goal-card .coord-switch-btn:not(.highlight):hover:not(:disabled) {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] .goal-card .sort-chip:hover:not(:disabled) {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card .coord-card-btn:not(.away):not(.highlight) {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-fg-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card .coord-card-btn:not(.away):not(.highlight):hover:not(:disabled) {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card .coord-switch-btn:not(.highlight) {
+  border-color: var(--pt-line);
+  background: transparent;
+  color: var(--pt-sub);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-card .coord-switch-btn:not(.highlight):hover:not(:disabled) {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] .goal-stat-chip:not(.is-waiting):not(.is-working):not(.is-idle) {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-stat-chip:not(.is-waiting):not(.is-working):not(.is-idle) {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+}
+:root[data-status-tint="off"] .goal-companion,
+:root[data-status-tint="off"] .goal-companion[data-mood] {
+  border-color: var(--pt-line);
+  background: color-mix(in srgb, var(--pt-bg) 48%, var(--pt-surface-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+:root[data-theme="light"][data-status-tint="off"] .goal-companion,
+:root[data-theme="light"][data-status-tint="off"] .goal-companion[data-mood] {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+:root[data-status-tint="off"] .gc-skin-btn:not([aria-expanded="true"]) {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-fg-2);
+}
+:root[data-status-tint="off"] .gc-skin-btn:not([aria-expanded="true"]):hover:not(:disabled) {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
+:root[data-theme="light"][data-status-tint="off"] .gc-skin-btn:not([aria-expanded="true"]):not(:hover) {
+  border-color: var(--pt-line);
+  background: #ffffff;
+  color: var(--pt-fg-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .gc-skin-btn:not([aria-expanded="true"]):hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
+
+/* 2. Running Card, Tasks Card & Thread Rows (.running-card, .tasks-card, .qrow) */
+:root[data-status-tint="off"] .running-card,
+:root[data-status-tint="off"] .running-card[data-running-status],
+:root[data-status-tint="off"] .tasks-card,
+:root[data-status-tint="off"] .tasks-card[data-tasks-status] {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-theme="light"][data-status-tint="off"] .running-card,
+:root[data-theme="light"][data-status-tint="off"] .running-card[data-running-status],
+:root[data-theme="light"][data-status-tint="off"] .tasks-card,
+:root[data-theme="light"][data-status-tint="off"] .tasks-card[data-tasks-status] {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line);
+  background: #ffffff;
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .tasks-hdr:hover:not(:disabled) {
+  background: var(--pt-hover);
+}
+:root[data-status-tint="off"] .tasks-body,
+:root[data-status-tint="off"] .tasks-subsec + .tasks-subsec {
+  border-top-color: var(--pt-line);
+}
+:root[data-status-tint="off"] .qrow,
+:root[data-status-tint="off"] .qrow[data-thread-status],
+:root[data-status-tint="off"] .qrow.is-error {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: none;
+}
+:root[data-status-tint="off"] .running-list > .qrow,
+:root[data-status-tint="off"] .tasks-body .qrow {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line);
+  background: color-mix(in srgb, var(--pt-bg) 86%, var(--pt-surface-1));
+  box-shadow: none;
+}
+:root[data-status-tint="off"] .qrow:hover,
+:root[data-status-tint="off"] .qrow:focus-within,
+:root[data-status-tint="off"] .running-list > .qrow:hover,
+:root[data-status-tint="off"] .running-list > .qrow:focus-within,
+:root[data-status-tint="off"] .tasks-body .qrow:hover,
+:root[data-status-tint="off"] .tasks-body .qrow:focus-within {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line-strong);
+  background: var(--pt-row-hover);
+}
+:root[data-status-tint="off"] .qrow.active-main,
+:root[data-status-tint="off"] .running-list > .qrow.active-main,
+:root[data-status-tint="off"] .tasks-body .qrow.active-main {
+  --pt-row-hover: color-mix(in srgb, var(--pt-accent) 6%, var(--pt-surface-1));
+  border-color: color-mix(in srgb, var(--pt-accent) 48%, var(--pt-line-strong));
+  background: var(--pt-row-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 2px color-mix(in srgb, var(--pt-accent) 15%, transparent),
+    0 2px 8px rgba(0, 0, 0, 0.2);
+}
+:root[data-status-tint="off"] .qrow.active-main:hover,
+:root[data-status-tint="off"] .qrow.active-main:focus-within,
+:root[data-status-tint="off"] .running-list > .qrow.active-main:hover,
+:root[data-status-tint="off"] .running-list > .qrow.active-main:focus-within,
+:root[data-status-tint="off"] .tasks-body .qrow.active-main:hover,
+:root[data-status-tint="off"] .tasks-body .qrow.active-main:focus-within {
+  --pt-row-hover: color-mix(in srgb, var(--pt-accent) 10%, var(--pt-surface-2));
+  border-color: color-mix(in srgb, var(--pt-accent) 56%, var(--pt-line-strong));
+  background: var(--pt-row-hover);
+}
+:root[data-theme="light"][data-status-tint="off"] .qrow,
+:root[data-theme="light"][data-status-tint="off"] .qrow[data-thread-status],
+:root[data-theme="light"][data-status-tint="off"] .qrow.is-error {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: none;
+}
+:root[data-theme="light"][data-status-tint="off"] .qrow:hover,
+:root[data-theme="light"][data-status-tint="off"] .qrow:focus-within,
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow:hover,
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow:focus-within,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow:hover,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow:focus-within {
+  --pt-row-hover: var(--pt-surface-2);
+  border-color: var(--pt-line-strong);
+  background: var(--pt-row-hover);
+}
+:root[data-theme="light"][data-status-tint="off"] .qrow.active-main,
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow.active-main,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow.active-main {
+  --pt-row-hover: color-mix(in srgb, var(--pt-accent) 5%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 46%, var(--pt-line-strong));
+  background: var(--pt-row-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 0 2px color-mix(in srgb, var(--pt-accent) 14%, transparent),
+    0 2px 8px color-mix(in srgb, var(--pt-accent) 12%, rgba(15, 23, 42, 0.05));
+}
+:root[data-theme="light"][data-status-tint="off"] .qrow.active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .qrow.active-main:focus-within,
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow.active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .running-list > .qrow.active-main:focus-within,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow.active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .tasks-body .qrow.active-main:focus-within {
+  --pt-row-hover: color-mix(in srgb, var(--pt-accent) 8%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 54%, var(--pt-line-strong));
+  background: var(--pt-row-hover);
+}
+:root[data-theme="light"][data-status-tint="off"] .qrow .tid-pill,
+:root[data-theme="light"][data-status-tint="off"] .qrow .meta-pill {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"][data-status-tint="off"] .qrow-acts button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-clean-wt) {
+  background: #ffffff;
+  border-color: var(--pt-line);
+}
+
+/* 3. Worker Thread Cards (.o2-th, nested .pt-ctask-threads .o2-th, .has-decision, .stalled, .active-main) */
+:root[data-status-tint="off"] .o2-th,
+:root[data-status-tint="off"] .o2-th.error,
+:root[data-status-tint="off"] .o2-th.stalled,
+:root[data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]) {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th:not(.active-main),
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.error:not(.active-main),
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.stalled:not(.active-main),
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]):not(.active-main) {
+  border-color: var(--pt-line);
+  background: color-mix(in srgb, var(--pt-bg) 84%, var(--pt-surface-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .o2-th:hover,
+:root[data-status-tint="off"] .o2-th.error:hover,
+:root[data-status-tint="off"] .o2-th.stalled:hover,
+:root[data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]):hover {
+  border-color: var(--pt-line-strong);
+  background: color-mix(in srgb, var(--pt-surface-2) 45%, var(--pt-surface-1));
+}
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th:not(.active-main):hover,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.error:not(.active-main):hover,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.stalled:not(.active-main):hover,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]):not(.active-main):hover {
+  border-color: var(--pt-line-strong);
+  background: color-mix(in srgb, var(--pt-bg) 68%, var(--pt-surface-2));
+}
+:root[data-status-tint="off"] .o2-th.active-main,
+:root[data-status-tint="off"] .o2-th.stalled.active-main,
+:root[data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.active-main,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.stalled.active-main,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main {
+  border-color: color-mix(in srgb, var(--pt-accent) 48%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-accent) 4.5%, var(--pt-surface-1));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 2px color-mix(in srgb, var(--pt-accent) 16%, transparent),
+    0 2px 8px color-mix(in srgb, var(--pt-accent) 14%, rgba(0, 0, 0, 0.22));
+}
+:root[data-status-tint="off"] .o2-th.active-main:hover,
+:root[data-status-tint="off"] .o2-th.stalled.active-main:hover,
+:root[data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main:hover,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.active-main:hover,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.stalled.active-main:hover,
+:root[data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main:hover {
+  border-color: color-mix(in srgb, var(--pt-accent) 58%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-accent) 7%, var(--pt-surface-1));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 2px color-mix(in srgb, var(--pt-accent) 20%, transparent),
+    0 2px 8px color-mix(in srgb, var(--pt-accent) 18%, rgba(0, 0, 0, 0.24));
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-th,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.error,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.stalled,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]) {
+  border-color: var(--pt-line);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th:not(.active-main),
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.error:not(.active-main),
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.stalled:not(.active-main),
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]):not(.active-main) {
+  border-color: var(--pt-line);
+  background: color-mix(in srgb, var(--pt-surface-1) 56%, #ffffff);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-th:hover,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.error:hover,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.stalled:hover,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]):hover {
+  border-color: var(--pt-line-strong);
+  background: color-mix(in srgb, var(--pt-surface-1) 45%, #ffffff);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th:not(.active-main):hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.error:not(.active-main):hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.stalled:not(.active-main):hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]):not(.active-main):hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-1);
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-th.active-main,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.stalled.active-main,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.active-main,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.stalled.active-main,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main {
+  border-color: color-mix(in srgb, var(--pt-accent) 46%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-accent) 4%, #ffffff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 2px color-mix(in srgb, var(--pt-accent) 14%, transparent),
+    0 2px 8px color-mix(in srgb, var(--pt-accent) 12%, rgba(15, 23, 42, 0.05));
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-th.active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.stalled.active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.stalled.active-main:hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-threads .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).active-main:hover {
+  border-color: color-mix(in srgb, var(--pt-accent) 56%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-accent) 6.5%, #ffffff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 2px color-mix(in srgb, var(--pt-accent) 18%, transparent),
+    0 2px 8px color-mix(in srgb, var(--pt-accent) 16%, rgba(15, 23, 42, 0.06));
+}
+:root[data-status-tint="off"] .o2-th.dec-highlight,
+:root[data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).dec-highlight,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.dec-highlight,
+:root[data-theme="light"][data-status-tint="off"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]).dec-highlight {
+  border-color: var(--pt-warn);
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-th .o2-tid,
+:root[data-theme="light"][data-status-tint="off"] .o2-th .o2-wchip {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-warn) {
+  background: #ffffff;
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-warn):hover:not(:disabled) {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line-strong);
+}
+
+/* 4. Coordinator Task Group Cards (.pt-ctask-card) & Archived Task Cards (.pt-ctask-arch-task-item) */
+:root[data-status-tint="off"] .pt-ctask-card,
+:root[data-status-tint="off"] .pt-ctask-card[data-task-visual-status],
+:root[data-status-tint="off"] .pt-ctask-card.is-blocked,
+:root[data-status-tint="off"] .pt-ctask-card.is-completed,
+:root[data-status-tint="off"] .pt-ctask-card.is-archived {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .pt-ctask-card:hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-1);
+}
+:root[data-status-tint="off"] .pt-ctask-body {
+  border-top-color: var(--pt-line);
+}
+:root[data-status-tint="off"] .pt-ctask-arch-task-item {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  box-shadow: var(--pt-shadow-sm);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card[data-task-visual-status],
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card.is-blocked,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card.is-completed,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card.is-archived {
+  border-color: var(--pt-line);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card:hover {
+  border-color: var(--pt-line-strong);
+  background: #ffffff;
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card .pt-ctask-id {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card .pt-ctask-actions button.row-act:not(.act-primary):not(.act-check):not(.act-dossier) {
+  background: #ffffff;
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-card .pt-ctask-actions button.row-act:not(.act-primary):not(.act-check):not(.act-dossier):hover:not(:disabled) {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line-strong);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-task-item {
+  border-color: var(--pt-line);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 /* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */

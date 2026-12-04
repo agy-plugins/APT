@@ -1737,6 +1737,17 @@
         soft: 'Gentle 2x slower breathing cycles with softened transitions.',
         off: 'Silences all animations and transitions while preserving live state and warm copy.',
       },
+      appearanceStatusTintLabel: 'Status Tinted Backgrounds',
+      appearanceStatusTintDesc:
+        'Soft status tints across cards and rows; turn off for clean neutral surfaces.',
+      appearanceStatusTintStates: {
+        on: 'On',
+        off: 'Off',
+      },
+      appearanceStatusTintAria: {
+        on: 'Status Tinted Backgrounds: On',
+        off: 'Status Tinted Backgrounds: Off',
+      },
     },
 
     'zh-CN': {
@@ -3335,6 +3346,16 @@
         normal: '标准流畅节奏，保留状态迁入与轻戳互动微反馈。',
         soft: '舒缓模式：拉长呼吸与波形周期约 2 倍，减弱弹性幅度。',
         off: '静默全部过渡与动画（含伴侣循环与一次性特效），仅保留暖心文字互动。',
+      },
+      appearanceStatusTintLabel: '状态色彩背景',
+      appearanceStatusTintDesc: '为看板与线程卡片叠加低饱和状态底色，关闭后回退为纯净中性表面。',
+      appearanceStatusTintStates: {
+        on: '开启',
+        off: '关闭',
+      },
+      appearanceStatusTintAria: {
+        on: '状态色彩背景：已开启',
+        off: '状态色彩背景：已关闭',
       },
     },
 
@@ -4935,6 +4956,16 @@
         soft: '舒緩模式：拉長呼吸與波形週期約 2 倍，減弱彈性幅度。',
         off: '靜默全部過渡與動畫（含伴侶循環與一次性特效），僅保留暖心文字互動。',
       },
+      appearanceStatusTintLabel: '狀態色彩背景',
+      appearanceStatusTintDesc: '為看板與執行緒卡片疊加低飽和狀態底色，關閉後退回純淨中性表面。',
+      appearanceStatusTintStates: {
+        on: '開啟',
+        off: '關閉',
+      },
+      appearanceStatusTintAria: {
+        on: '狀態色彩背景：已開啟',
+        off: '狀態色彩背景：已關閉',
+      },
     },
   };
 
@@ -5197,6 +5228,41 @@
       return false;
     }
   }
+  const STATUS_TINT_MODE_STORAGE_KEY = 'apt.statusTintMode';
+  const STATUS_TINT_MODES = ['on', 'off'];
+  function readStatusTintMode() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'off';
+      const raw = String(storage.getItem(STATUS_TINT_MODE_STORAGE_KEY) || '').trim();
+      return STATUS_TINT_MODES.includes(raw) ? raw : 'off';
+    } catch {
+      return 'off';
+    }
+  }
+  function writeStatusTintMode(mode) {
+    const normalized = STATUS_TINT_MODES.includes(mode) ? mode : 'off';
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(STATUS_TINT_MODE_STORAGE_KEY, normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function applyStatusTintMode(mode) {
+    const normalized = STATUS_TINT_MODES.includes(mode) ? mode : 'off';
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) return normalized;
+    if (root.dataset) root.dataset.statusTint = normalized;
+    if (typeof root.setAttribute === 'function') {
+      if (typeof root.getAttribute !== 'function' || root.getAttribute('data-status-tint') !== normalized) {
+        root.setAttribute('data-status-tint', normalized);
+      }
+    }
+    return normalized;
+  }
   function applyMotionPreference(pref) {
     const normalized = GOAL_COMPANION_MOTION_PREFS.includes(pref) ? pref : 'normal';
     const root = typeof document !== 'undefined' ? document.documentElement : null;
@@ -5282,6 +5348,8 @@
   let goalCompanionSkin = readGoalCompanionSkinPref();
   let motionPreference = readMotionPreference();
   applyMotionPreference(motionPreference);
+  let statusTintMode = readStatusTintMode();
+  applyStatusTintMode(statusTintMode);
   let lastGoalCompanionKey = '';
   let goalCompanionLastState = null;
   let goalCompanionPokeCount = 0;
@@ -6719,6 +6787,9 @@
     if (settingsScreenOpen && elSettingsScreen) {
       renderSettingsScreen(false);
       renderUpdateCard();
+    }
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
     }
     if (
       typeof goalCompanionSkinPopoverOpen !== 'undefined' &&
@@ -24241,6 +24312,16 @@
     return list.includes(raw) ? raw : 'normal';
   }
 
+  function getStatusTintMode() {
+    const raw =
+      typeof statusTintMode !== 'undefined' ? String(statusTintMode || '').trim() : 'off';
+    const list =
+      typeof STATUS_TINT_MODES !== 'undefined' && Array.isArray(STATUS_TINT_MODES)
+        ? STATUS_TINT_MODES
+        : ['on', 'off'];
+    return list.includes(raw) ? raw : 'off';
+  }
+
   function isGoalCompanionMotionReduced() {
     if (getMotionPreference() === 'off') return true;
     try {
@@ -26256,7 +26337,31 @@
   function resetGoalCompanionAppearanceDefaults() {
     setGoalCompanionSkin('orb');
     setMotionPreference('normal');
-    return { skin: 'orb', motionPreference: 'normal' };
+    if (typeof setStatusTintMode === 'function') {
+      setStatusTintMode('off');
+    }
+    return { skin: 'orb', motionPreference: 'normal', statusTintMode: 'off' };
+  }
+
+  function setStatusTintMode(mode) {
+    const list =
+      typeof STATUS_TINT_MODES !== 'undefined' && Array.isArray(STATUS_TINT_MODES)
+        ? STATUS_TINT_MODES
+        : ['on', 'off'];
+    const normalized = list.includes(mode) ? mode : 'off';
+    if (typeof statusTintMode !== 'undefined') {
+      statusTintMode = normalized;
+    }
+    if (typeof writeStatusTintMode === 'function') {
+      writeStatusTintMode(normalized);
+    }
+    if (typeof applyStatusTintMode === 'function') {
+      applyStatusTintMode(normalized);
+    }
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
+    }
+    return normalized;
   }
 
   function getActiveGoalCompanionSkinPopoverEl() {
@@ -26740,6 +26845,27 @@
         btn.setAttribute?.('aria-checked', isAct ? 'true' : 'false');
       }
     }
+
+    const curTintMode = typeof getStatusTintMode === 'function' ? getStatusTintMode() : 'off';
+    const isTintOn = curTintMode === 'on';
+    const tintLblEl = document.getElementById?.('lbl-appearance-status-tint');
+    if (tintLblEl) tintLblEl.textContent = t.appearanceStatusTintLabel || 'Status Tinted Backgrounds';
+    const tintDescEl = document.getElementById?.('desc-appearance-status-tint');
+    if (tintDescEl) tintDescEl.textContent = t.appearanceStatusTintDesc || '';
+    const tintStates = t.appearanceStatusTintStates || { on: 'On', off: 'Off' };
+    const tintStateText = isTintOn ? tintStates.on || 'On' : tintStates.off || 'Off';
+    const tintAriaMap = t.appearanceStatusTintAria || {};
+    const tintAriaText =
+      (isTintOn ? tintAriaMap.on : tintAriaMap.off) ||
+      `${t.appearanceStatusTintLabel || 'Status Tinted Backgrounds'}: ${tintStateText}`;
+    const tintValEl = document.getElementById?.('val-appearance-status-tint');
+    if (tintValEl) tintValEl.textContent = tintStateText;
+    const tintBtn = document.getElementById?.('btn-appearance-status-tint');
+    if (tintBtn) {
+      tintBtn.classList?.toggle?.('is-on', isTintOn);
+      tintBtn.setAttribute?.('aria-checked', isTintOn ? 'true' : 'false');
+      tintBtn.setAttribute?.('aria-label', tintAriaText);
+    }
     return true;
   }
 
@@ -26763,6 +26889,15 @@
           motionBtn.dataset?.motionPref || motionBtn.getAttribute?.('data-motion-pref') || '',
         ).trim();
         if (pref) setMotionPreference(pref);
+        return;
+      }
+      const tintBtn = e.target?.closest?.('#btn-appearance-status-tint');
+      if (tintBtn) {
+        const curTintMode = typeof getStatusTintMode === 'function' ? getStatusTintMode() : 'off';
+        const nextTintMode = curTintMode === 'on' ? 'off' : 'on';
+        if (typeof setStatusTintMode === 'function') {
+          setStatusTintMode(nextTintMode);
+        }
         return;
       }
       const resetBtn = e.target?.closest?.('#btn-appearance-reset');
@@ -47724,6 +47859,9 @@
   async function start() {
     if (typeof applyMotionPreference === 'function' && typeof getMotionPreference === 'function') {
       applyMotionPreference(getMotionPreference());
+    }
+    if (typeof applyStatusTintMode === 'function' && typeof getStatusTintMode === 'function') {
+      applyStatusTintMode(getStatusTintMode());
     }
     applyLocale('en');
     await syncHostConversationScope();
