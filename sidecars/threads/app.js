@@ -35,11 +35,14 @@
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const MAX_QUOTE_CHARS = 6000;
-  const MAX_COMPOSER_QUOTES = 5;
-  const MAX_COMPOSER_QUOTE_TOTAL_CHARS = 16000;
+  const MAX_COMPOSER_QUOTES = 20;
+  const MAX_COMPOSER_QUOTE_TOTAL_CHARS = 24000;
+  const MAX_COMPOSER_SEGMENTS = 64;
   const QUOTE_PILL_EXPAND_CHARS = 120;
-  const EXPANDED_USER_QUOTE_MAX = 400;
-  const HIGHLIGHTED_USER_QUOTE_MAX = 200;
+  const EXPANDED_USER_QUOTE_MAX = 800;
+  const HIGHLIGHTED_USER_QUOTE_MAX = 400;
+  const RENDERED_USER_QUOTE_META_MAX = 2000;
+  const COMPOSER_QUOTE_META_MAX = 1200;
   const MAX_COMPOSER_DRAFTS = 50;
   const COMPOSER_QUOTE_TOKEN_CHAR = '\uFFFC';
   const MAX_COMPOSER_ATTACHMENTS = 5;
@@ -1753,10 +1756,6 @@
         on: 'On',
         off: 'Off',
       },
-      appearanceStatusTintAria: {
-        on: 'Status Tinted Backgrounds: On',
-        off: 'Status Tinted Backgrounds: Off',
-      },
     },
 
     'zh-CN': {
@@ -3371,10 +3370,6 @@
         on: '开启',
         off: '关闭',
       },
-      appearanceStatusTintAria: {
-        on: '状态色彩背景：已开启',
-        off: '状态色彩背景：已关闭',
-      },
     },
 
     'zh-TW': {
@@ -4988,10 +4983,6 @@
       appearanceStatusTintStates: {
         on: '開啟',
         off: '關閉',
-      },
-      appearanceStatusTintAria: {
-        on: '狀態色彩背景：已開啟',
-        off: '狀態色彩背景：已關閉',
       },
     },
   };
@@ -19181,7 +19172,9 @@
       renderedUserQuoteMetaMap.delete(k);
     }
     renderedUserQuoteMetaMap.set(k, meta);
-    while (renderedUserQuoteMetaMap.size > 500) {
+    const maxCap =
+      typeof RENDERED_USER_QUOTE_META_MAX === 'number' ? RENDERED_USER_QUOTE_META_MAX : 2000;
+    while (renderedUserQuoteMetaMap.size > maxCap) {
       const oldest = renderedUserQuoteMetaMap.keys().next().value;
       renderedUserQuoteMetaMap.delete(oldest);
     }
@@ -19195,7 +19188,7 @@
     }
     highlightedUserQuoteKeys.add(k);
     const maxCap =
-      typeof HIGHLIGHTED_USER_QUOTE_MAX === 'number' ? HIGHLIGHTED_USER_QUOTE_MAX : 200;
+      typeof HIGHLIGHTED_USER_QUOTE_MAX === 'number' ? HIGHLIGHTED_USER_QUOTE_MAX : 400;
     while (highlightedUserQuoteKeys.size > maxCap) {
       const oldest = highlightedUserQuoteKeys.values().next().value;
       highlightedUserQuoteKeys.delete(oldest);
@@ -19228,9 +19221,9 @@
       return { quotes: [], body: src };
     }
     const maxSingleChars = typeof MAX_QUOTE_CHARS === 'number' ? MAX_QUOTE_CHARS : 6000;
-    const maxQuoteCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 5;
+    const maxQuoteCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 20;
     const maxTotalChars =
-      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 16000;
+      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 24000;
     const lines = src.split('\n');
     const quotes = [];
     let totalQuoteChars = 0;
@@ -19285,7 +19278,7 @@
       expandedUserQuoteKeys.delete(k);
     }
     expandedUserQuoteKeys.add(k);
-    const maxCap = typeof EXPANDED_USER_QUOTE_MAX === 'number' ? EXPANDED_USER_QUOTE_MAX : 400;
+    const maxCap = typeof EXPANDED_USER_QUOTE_MAX === 'number' ? EXPANDED_USER_QUOTE_MAX : 800;
     while (expandedUserQuoteKeys.size > maxCap) {
       const oldest = expandedUserQuoteKeys.values().next().value;
       expandedUserQuoteKeys.delete(oldest);
@@ -27485,17 +27478,13 @@
     if (tintDescEl) tintDescEl.textContent = t.appearanceStatusTintDesc || '';
     const tintStates = t.appearanceStatusTintStates || { on: 'On', off: 'Off' };
     const tintStateText = isTintOn ? tintStates.on || 'On' : tintStates.off || 'Off';
-    const tintAriaMap = t.appearanceStatusTintAria || {};
-    const tintAriaText =
-      (isTintOn ? tintAriaMap.on : tintAriaMap.off) ||
-      `${t.appearanceStatusTintLabel || 'Status Tinted Backgrounds'}: ${tintStateText}`;
     const tintValEl = document.getElementById?.('val-appearance-status-tint');
     if (tintValEl) tintValEl.textContent = tintStateText;
     const tintBtn = document.getElementById?.('btn-appearance-status-tint');
     if (tintBtn) {
       tintBtn.classList?.toggle?.('is-on', isTintOn);
       tintBtn.setAttribute?.('aria-checked', isTintOn ? 'true' : 'false');
-      tintBtn.setAttribute?.('aria-label', tintAriaText);
+      tintBtn.removeAttribute?.('aria-label');
     }
     return true;
   }
@@ -35691,7 +35680,8 @@
         : {}),
       ...(meta.sourceMsgId ? { sourceMsgId: String(meta.sourceMsgId) } : {}),
     });
-    if (composerQuoteMetaMap.size > 300) {
+    const maxMetaCap = typeof COMPOSER_QUOTE_META_MAX === 'number' ? COMPOSER_QUOTE_META_MAX : 1200;
+    if (composerQuoteMetaMap.size > maxMetaCap) {
       const activeIds = new Set(
         (typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
           ? pendingComposerQuotes
@@ -35699,7 +35689,7 @@
         ).map((q) => q?.id),
       );
       for (const k of composerQuoteMetaMap.keys()) {
-        if (composerQuoteMetaMap.size <= 300) break;
+        if (composerQuoteMetaMap.size <= maxMetaCap) break;
         if (!activeIds.has(k)) composerQuoteMetaMap.delete(k);
       }
     }
@@ -37668,9 +37658,9 @@
     const text = truncateQuoteTextSafe(rawText);
     if (!text) return false;
     const t = typeof L === 'function' ? L() : {};
-    const maxCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 5;
+    const maxCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 20;
     const maxTotalChars =
-      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 16000;
+      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 24000;
     const chatInputEl = getComposerInputEl();
     const isRich = isRichComposerEditorEl(chatInputEl);
 
