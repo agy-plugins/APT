@@ -971,6 +971,46 @@ test('3. View A / Decisions / Coordinator Tasks / Archived / External Codex manu
   boardContainer.querySelector('[data-action="toggle-tasks"]').click();
   assert.equal(boardContainer.querySelector('.tasks-body').classList.contains('pt-reveal-in'), true);
 
+  // Plan A unified overview-live-card toggle: top header expands/collapses #tasks-progress-card and manages .overview-live-divider without touching .running-card
+  const planAContainer = doc.createElement('div');
+  planAContainer.id = 'threads-cards-plana';
+  planAContainer.innerHTML = `
+    <div id="o2-overview-top" class="o2-overview-top">
+      <div class="pt-card overview-live-card has-running is-tasks-collapsed" data-overview-status="running">
+        <button type="button" class="overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="false">Header</button>
+        <div class="overview-live-section overview-live-running running-card"><div class="running-list"><div class="qrow"><svg class="row-spinner"></svg></div></div></div>
+        <div id="tasks-progress-card" class="overview-live-section overview-live-tasks tasks-card collapsed" hidden>
+          <div class="tasks-body">Task rows</div>
+        </div>
+      </div>
+    </div>
+  `;
+  ctx.tasksCardCollapsed = true;
+  ctx.bindOverviewEvents(planAContainer);
+  const planACard = planAContainer.querySelector('.overview-live-card');
+  const planARunning = planACard.querySelector('.running-card');
+  const planASpinner = planACard.querySelector('svg.row-spinner');
+  const planAHdr = planACard.querySelector('[data-action="toggle-tasks"]');
+  const planATasks = planACard.querySelector('#tasks-progress-card');
+  assert.equal(planACard.querySelector('.overview-live-divider'), null);
+  planAHdr.click();
+  assert.equal(planAHdr.getAttribute('aria-expanded'), 'true');
+  assert.equal(planACard.classList.contains('is-tasks-expanded'), true);
+  assert.equal(planACard.classList.contains('is-tasks-collapsed'), false);
+  assert.equal(planATasks.hidden, false);
+  assert.equal(planATasks.classList.contains('collapsed'), false);
+  assert.ok(planACard.querySelector('.overview-live-divider'), 'divider must mount between running and expanded tasks');
+  assert.equal(planACard.querySelector('.running-card'), planARunning);
+  assert.equal(planACard.querySelector('svg.row-spinner'), planASpinner);
+  assert.equal(planATasks.querySelector('.tasks-body').classList.contains('pt-reveal-in'), true);
+  planAHdr.click();
+  assert.equal(planAHdr.getAttribute('aria-expanded'), 'false');
+  assert.equal(planACard.classList.contains('is-tasks-collapsed'), true);
+  assert.equal(planATasks.hidden, true);
+  assert.equal(planACard.querySelector('.overview-live-divider'), null, 'divider must unmount when tasks collapse');
+  assert.equal(planACard.querySelector('svg.row-spinner'), planASpinner);
+  assert.equal(planATasks.querySelector('.tasks-body').classList.contains('pt-reveal-in'), false);
+
   boardContainer.querySelector('[data-action="coord-task-toggle"]').click();
   assert.equal(boardContainer.querySelector('.pt-ctask-body').classList.contains('pt-reveal-in'), true);
 
@@ -1513,12 +1553,13 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
     assert.ok(cssNoComments.includes(selectorPrefix), `Missing semantic tint rule ${selectorPrefix}`);
   }
 
-  // Runtime VM verification for resolveThreadVisualStatus, resolveTaskVisualStatus, resolveOverviewLiveStatus, renderSwarmRow, renderRunningCard, renderTasksCard, renderOverviewLiveCard
+  // Runtime VM verification for resolveThreadVisualStatus, resolveTaskVisualStatus, resolveOverviewLiveStatus, renderSwarmRow, renderRunningCard, renderOverviewLiveHeader, renderTasksCard, renderOverviewLiveCard
   const resolveThreadSrc = extractBalancedFn(APP_JS, 'function resolveThreadVisualStatus(');
   const resolveTaskSrc = extractBalancedFn(APP_JS, 'function resolveTaskVisualStatus(');
   const resolveOverviewSrc = extractBalancedFn(APP_JS, 'function resolveOverviewLiveStatus(');
   const renderSwarmRowSrc = extractBalancedFn(APP_JS, 'function renderSwarmRow(');
   const renderRunningSrc = extractBalancedFn(APP_JS, 'function renderRunningCard(');
+  const renderOverviewHdrSrc = extractBalancedFn(APP_JS, 'function renderOverviewLiveHeader(');
   const renderTasksSrc = extractBalancedFn(APP_JS, 'function renderTasksCard(');
   const renderOverviewLiveSrc = extractBalancedFn(APP_JS, 'function renderOverviewLiveCard(');
 
@@ -1550,6 +1591,7 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
       archCheck: '<svg class="arch-ico"></svg>',
       rowSpinner: '<svg class="row-spinner"></svg>',
       waitAlert: '<svg class="wait-ico"></svg>',
+      chevronRight: '<svg class="chev-ico"></svg>',
       check: 'ok',
       popout: 'out',
     },
@@ -1564,12 +1606,13 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
     canOpenThreadInMain: () => true,
   });
   vm.runInContext(
-    `${resolveThreadSrc}\n${resolveTaskSrc}\n${resolveOverviewSrc}\n${renderSwarmRowSrc}\n${renderRunningSrc}\n${renderTasksSrc}\n${renderOverviewLiveSrc}\n` +
+    `${resolveThreadSrc}\n${resolveTaskSrc}\n${resolveOverviewSrc}\n${renderSwarmRowSrc}\n${renderRunningSrc}\n${renderOverviewHdrSrc}\n${renderTasksSrc}\n${renderOverviewLiveSrc}\n` +
       `this.resolveThreadVisualStatus = resolveThreadVisualStatus;\n` +
       `this.resolveTaskVisualStatus = resolveTaskVisualStatus;\n` +
       `this.resolveOverviewLiveStatus = resolveOverviewLiveStatus;\n` +
       `this.renderSwarmRow = renderSwarmRow;\n` +
       `this.renderRunningCard = renderRunningCard;\n` +
+      `this.renderOverviewLiveHeader = renderOverviewLiveHeader;\n` +
       `this.renderTasksCard = renderTasksCard;\n` +
       `this.renderOverviewLiveCard = renderOverviewLiveCard;`,
     vmCtx,
@@ -1662,7 +1705,11 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   );
   assert.match(runningWithDec, /data-thread-status="waiting"/);
 
-  // Plan A unified single-card structure: both sections -> single .overview-live-card + divider; single section -> no divider; empty -> ''
+  // Plan A unified Title-Header card structure:
+  // 1) Top unified title header always first; 2) running-only -> static div.is-static (no chevron/toggle);
+  // 3) ready-only collapsed/expanded -> button + chevron, no divider;
+  // 4) running + ready collapsed -> running visible, tasks hidden, no divider;
+  // 5) running + ready expanded -> header -> running -> single divider -> tasks; empty -> ''
   assert.equal(vmCtx.renderOverviewLiveCard([], [], [], 0), '');
   assert.equal(vmCtx.renderTasksCard([], [], 1, 1), '');
 
@@ -1672,33 +1719,67 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
     [],
     1,
   );
-  assert.match(onlyRunningHtml, /class="pt-card overview-live-card"/);
+  assert.match(onlyRunningHtml, /class="pt-card overview-live-card has-running is-running-only"/);
   assert.match(onlyRunningHtml, /data-overview-status="running"/);
-  assert.match(onlyRunningHtml, /class="[^"]*\brunning-card\b/);
+  assert.match(onlyRunningHtml, /<div class="overview-live-hdr tasks-hdr is-static">/);
+  assert.match(onlyRunningHtml, /overview-live-hdr tasks-hdr is-static[\s\S]*Tasks 0\/1[\s\S]*class="[^"]*\brunning-card\b/);
+  assert.equal(onlyRunningHtml.includes('tasks-chev'), false, 'running-only static header must hide chevron');
+  assert.equal(onlyRunningHtml.includes('data-action="toggle-tasks"'), false, 'running-only static header must not toggle');
+  assert.equal(onlyRunningHtml.includes('aria-expanded'), false, 'running-only static header must omit aria-expanded');
   assert.equal(onlyRunningHtml.includes('overview-live-divider'), false, 'running-only card must not render divider');
   assert.equal(onlyRunningHtml.includes('tasks-progress-card'), false, 'running-only card must not render ready section');
 
-  const onlyReadyHtml = vmCtx.renderOverviewLiveCard(
+  vmCtx.tasksCardCollapsed = true;
+  const onlyReadyCollapsedHtml = vmCtx.renderOverviewLiveCard(
     [],
     [],
     [{ threadId: 't2', title: 'ReadyOnly', bucket: 'idle' }],
     1,
   );
-  assert.match(onlyReadyHtml, /class="pt-card overview-live-card"/);
-  assert.match(onlyReadyHtml, /data-overview-status="ready"/);
-  assert.match(onlyReadyHtml, /id="tasks-progress-card"/);
-  assert.equal(onlyReadyHtml.includes('running-card'), false, 'ready-only card must not render running section');
-  assert.equal(onlyReadyHtml.includes('overview-live-divider'), false, 'ready-only card must not render divider');
+  assert.match(onlyReadyCollapsedHtml, /class="pt-card overview-live-card is-tasks-collapsed"/);
+  assert.match(onlyReadyCollapsedHtml, /data-overview-status="ready"/);
+  assert.match(onlyReadyCollapsedHtml, /<button type="button" class="overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="false">/);
+  assert.match(onlyReadyCollapsedHtml, /class="tasks-chev"/);
+  assert.match(onlyReadyCollapsedHtml, /id="tasks-progress-card"[^>]*hidden/);
+  assert.equal(onlyReadyCollapsedHtml.includes('running-card'), false, 'ready-only card must not render running section');
+  assert.equal(onlyReadyCollapsedHtml.includes('overview-live-divider'), false, 'ready-only card must not render divider');
 
+  vmCtx.tasksCardCollapsed = false;
+  const onlyReadyExpandedHtml = vmCtx.renderOverviewLiveCard(
+    [],
+    [],
+    [{ threadId: 't2', title: 'ReadyOnly', bucket: 'idle' }],
+    1,
+  );
+  assert.match(onlyReadyExpandedHtml, /class="pt-card overview-live-card is-tasks-expanded"/);
+  assert.match(onlyReadyExpandedHtml, /<button type="button" class="overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="true">/);
+  assert.match(onlyReadyExpandedHtml, /id="tasks-progress-card"/);
+  assert.equal(onlyReadyExpandedHtml.includes('overview-live-divider'), false, 'ready-only expanded card must not render divider');
+
+  vmCtx.tasksCardCollapsed = true;
+  const bothCollapsedHtml = vmCtx.renderOverviewLiveCard(
+    [{ threadId: 't1', title: 'Run', bucket: 'working' }],
+    [{ threadId: 't3', title: 'Wait', bucket: 'waiting' }],
+    [{ threadId: 't2', title: 'Done', bucket: 'idle' }],
+    3,
+  );
+  assert.match(bothCollapsedHtml, /class="pt-card overview-live-card has-running is-tasks-collapsed"/);
+  assert.match(bothCollapsedHtml, /overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="false"[\s\S]*Tasks 1\/3[\s\S]*1 waiting[\s\S]*class="[^"]*\brunning-card\b[\s\S]*id="tasks-progress-card"[^>]*hidden/);
+  assert.equal(bothCollapsedHtml.includes('overview-live-divider'), false, 'running + collapsed tasks must not render divider');
+
+  vmCtx.tasksCardCollapsed = false;
   const bothSectionsHtml = vmCtx.renderOverviewLiveCard(
     [{ threadId: 't1', title: 'Run', bucket: 'working' }],
     [{ threadId: 't3', title: 'Wait', bucket: 'waiting' }],
     [{ threadId: 't2', title: 'Done', bucket: 'idle' }],
     3,
   );
-  assert.equal((bothSectionsHtml.match(/overview-live-card/g) || []).length, 1, 'must render strictly one outer card');
+  assert.equal((bothSectionsHtml.match(/\boverview-live-card\b/g) || []).length, 1, 'must render strictly one outer card');
+  assert.match(bothSectionsHtml, /class="pt-card overview-live-card has-running is-tasks-expanded"/);
   assert.match(bothSectionsHtml, /data-overview-status="waiting"/);
-  assert.match(bothSectionsHtml, /class="[^"]*\brunning-card\b[\s\S]*overview-live-divider[\s\S]*id="tasks-progress-card"/);
+  assert.match(bothSectionsHtml, /overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="true"[\s\S]*class="[^"]*\brunning-card\b[\s\S]*overview-live-divider[\s\S]*id="tasks-progress-card"/);
+  assert.equal((bothSectionsHtml.match(/class="overview-live-divider"/g) || []).length, 1, 'must render exactly one divider when both running and expanded tasks exist');
+  assert.equal((bothSectionsHtml.match(/class="overview-live-hdr/g) || []).length, 1, 'must not render duplicate header inside #tasks-progress-card');
 
   const stalledBothHtml = vmCtx.renderOverviewLiveCard(
     [{ threadId: 't1', title: 'RunStall', bucket: 'working', watchdog: { stalled: true } }],
@@ -1806,6 +1887,26 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
     const block = getExactRuleBody(unclippedSel);
     assert.equal(/\boverflow\s*:\s*hidden\b/i.test(block), false, `${unclippedSel} must not clip .qrow.active-main 2px outer ring`);
   }
+
+  // Unified top title header: radius, hairline separator, static state, and running subsection header downgrade
+  const topHdrBlk = getExactRuleBody('.overview-live-card > .overview-live-hdr');
+  assert.match(topHdrBlk, /border-radius:\s*calc\(var\(--pt-r-lg\) - 1px\)\s+calc\(var\(--pt-r-lg\) - 1px\)\s+0\s+0;/);
+  assert.match(topHdrBlk, /border-bottom:\s*1px solid/);
+  const singleLineHdrBlk = getExactRuleBody('.overview-live-card:not(.has-running).is-tasks-collapsed > .overview-live-hdr');
+  assert.match(singleLineHdrBlk, /border-radius:\s*calc\(var\(--pt-r-lg\) - 1px\);/);
+  assert.match(singleLineHdrBlk, /border-bottom:\s*0;/);
+  const lightTopHdrBlk = getExactRuleBody(':root[data-theme="light"] .overview-live-card > .overview-live-hdr');
+  assert.match(lightTopHdrBlk, /border-bottom-color:/);
+  const staticHdrBlk = getExactRuleBody('.tasks-hdr.is-static');
+  assert.match(staticHdrBlk, /cursor:\s*default;/);
+  const hdrHoverBlk = getExactRuleBody('.tasks-hdr:not(.is-static):hover:not(:disabled)');
+  assert.equal(/\bborder-color\s*:/i.test(hdrHoverBlk), false, 'header hover must not clobber border-bottom-color');
+  const runningHdrBlk = getExactRuleBody('.running-hdr');
+  assert.match(runningHdrBlk, /font-size:\s*10\.5px;/);
+  assert.match(runningHdrBlk, /font-weight:\s*600;/);
+  assert.match(runningHdrBlk, /text-transform:\s*uppercase;/);
+  const nestedTasksBodyBlk = getExactRuleBody('.overview-live-card > .overview-live-tasks > .tasks-body');
+  assert.match(nestedTasksBodyBlk, /border-top:\s*0;/);
 
   // 3. Desaturated mist tint & border hierarchy across dark and light themes
   const assertRange = (val, min, max, label) => {

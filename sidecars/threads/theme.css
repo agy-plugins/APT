@@ -2652,22 +2652,33 @@ button.gc-pill:hover {
 .overview-live-running,
 .running-card {
   margin: 0;
-  padding: 10px 12px 11px;
+  padding: 8px 12px 11px;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
   --pt-row-hover: var(--pt-surface-2);
-}
-.overview-live-running:only-child,
-.running-card:only-child {
-  padding: 11px 12px 12px;
 }
 .running-card[data-running-status="error"] .run-dot {
   background: var(--pt-danger);
-  box-shadow: 0 0 0 3px var(--pt-danger-soft);
+  box-shadow: 0 0 0 2px var(--pt-danger-soft);
 }
-.running-hdr,
+.running-hdr {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin: 2px 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pt-sub);
+  font-variant-numeric: tabular-nums;
+}
 .card-hdr {
   display: flex;
   align-items: center;
@@ -2678,23 +2689,33 @@ button.gc-pill:hover {
   color: var(--pt-fg);
 }
 .run-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: var(--pt-r-pill);
   background: var(--pt-accent);
   flex: none;
-  box-shadow: 0 0 0 3px var(--pt-accent-soft);
+  box-shadow: 0 0 0 2px var(--pt-accent-soft);
   will-change: transform, opacity;
   backface-visibility: hidden;
   animation: ptPulse 1.6s ease-in-out infinite;
 }
-.running-title,
+.running-title {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
 .card-hdr-title {
   font-size: var(--pt-text-sm);
   font-weight: 600;
   color: var(--pt-fg);
 }
-.running-count,
+.running-count {
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
 .card-hdr-count {
   font-size: var(--pt-text-xs);
   font-weight: 400;
@@ -2703,13 +2724,13 @@ button.gc-pill:hover {
 }
 .running-list,
 .card-rows {
-  margin-top: 8px;
+  margin-top: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
-/* Soft hairline divider shown only when both Running and Ready/Attention sections exist */
+/* Soft hairline divider shown only when both Running and expanded Ready/Attention sections exist */
 .overview-live-divider {
   height: 1px;
   margin: 0;
@@ -2719,7 +2740,7 @@ button.gc-pill:hover {
   background: color-mix(in srgb, var(--pt-ol-accent, var(--pt-line)) 13%, var(--pt-line));
 }
 
-/* Lower section: Collapsible Ready & Attention Tasks subsection (.overview-live-tasks / .tasks-card) */
+/* Top unified header & Collapsible Ready & Attention Tasks subsection (.overview-live-hdr / .overview-live-tasks / .tasks-card) */
 .overview-live-tasks,
 .tasks-card {
   margin: 0;
@@ -2740,13 +2761,32 @@ button.gc-pill:hover {
   padding: 9px 14px;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 9px;
+  min-width: 0;
   cursor: pointer;
+  font: inherit;
   font-size: var(--pt-text-sm);
   font-weight: 400;
   color: var(--pt-fg-2);
   text-align: left;
+  white-space: nowrap;
+  user-select: none;
   transition: background-color 0.12s ease, color 0.12s ease;
+}
+.tasks-hdr.is-static {
+  cursor: default;
+}
+.overview-live-card > .overview-live-hdr {
+  border-radius: calc(var(--pt-r-lg) - 1px) calc(var(--pt-r-lg) - 1px) 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--pt-ol-accent, var(--pt-line)) 12%, var(--pt-line));
+}
+.overview-live-card:not(.has-running).is-tasks-collapsed > .overview-live-hdr {
+  border-radius: calc(var(--pt-r-lg) - 1px);
+  border-bottom: 0;
+}
+:root[data-theme="light"] .overview-live-card > .overview-live-hdr {
+  border-bottom-color: color-mix(in srgb, var(--pt-ol-accent, var(--pt-line)) 11%, var(--pt-line));
 }
 .tasks-card:first-child.collapsed .tasks-hdr {
   border-radius: calc(var(--pt-r-lg) - 1px);
@@ -2757,10 +2797,16 @@ button.gc-pill:hover {
 .tasks-card:not(:first-child).collapsed .tasks-hdr {
   border-radius: 0 0 calc(var(--pt-r-lg) - 1px) calc(var(--pt-r-lg) - 1px);
 }
-.tasks-hdr:hover:not(:disabled) {
+.tasks-hdr:not(.is-static):hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-ol-accent, var(--pt-accent)) 5.5%, transparent);
   color: var(--pt-fg);
-  border-color: transparent;
+  border-top-color: transparent;
+  border-right-color: transparent;
+  border-left-color: transparent;
+}
+.tasks-hdr:not(.is-static):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pt-accent) 70%, transparent);
+  outline-offset: -2px;
 }
 .tasks-hdr:active:not(:disabled) {
   transform: none;
@@ -2847,11 +2893,15 @@ button.gc-pill:hover {
   transform: rotate(90deg);
   transition: transform 0.16s var(--pt-ease), color 0.14s ease;
 }
-.tasks-hdr:hover:not(:disabled) .tasks-chev,
-.tasks-hdr:focus-visible .tasks-chev {
+.tasks-hdr:not(.is-static):hover:not(:disabled) .tasks-chev,
+.tasks-hdr:not(.is-static):focus-visible .tasks-chev {
   color: var(--pt-fg);
 }
 .tasks-card.collapsed .tasks-chev {
+  transform: rotate(0deg);
+}
+.overview-live-card.is-tasks-collapsed .tasks-chev,
+.tasks-hdr[aria-expanded="false"] .tasks-chev {
   transform: rotate(0deg);
 }
 
@@ -2862,8 +2912,12 @@ button.gc-pill:hover {
   flex-direction: column;
   gap: 4px;
 }
+.overview-live-card > .overview-live-tasks.collapsed,
 .tasks-card.collapsed .tasks-body {
   display: none;
+}
+.overview-live-card > .overview-live-tasks > .tasks-body {
+  border-top: 0;
 }
 
 .tasks-subsec {
@@ -3176,11 +3230,7 @@ button.gc-pill:hover {
 @media (max-width: 360px) {
   .overview-live-running,
   .running-card {
-    padding: 9px 10px 10px;
-  }
-  .overview-live-running:only-child,
-  .running-card:only-child {
-    padding: 10px 10px 11px;
+    padding: 8px 10px 10px;
   }
   .tasks-hdr {
     padding: 8px 12px;
@@ -3215,11 +3265,7 @@ button.gc-pill:hover {
 @media (max-width: 320px) {
   .overview-live-running,
   .running-card {
-    padding: 8px 9px 9px;
-  }
-  .overview-live-running:only-child,
-  .running-card:only-child {
-    padding: 9px 9px 10px;
+    padding: 7px 9px 9px;
   }
   .tasks-hdr {
     padding: 8px 10px;
@@ -15653,9 +15699,14 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: transparent;
   box-shadow: none;
 }
-:root[data-status-tint="off"] .tasks-hdr:hover:not(:disabled),
-:root[data-theme="light"][data-status-tint="off"] .tasks-hdr:hover:not(:disabled) {
+:root[data-status-tint="off"] .overview-live-card > .overview-live-hdr,
+:root[data-theme="light"][data-status-tint="off"] .overview-live-card > .overview-live-hdr {
+  border-bottom-color: var(--pt-line);
+}
+:root[data-status-tint="off"] .tasks-hdr:not(.is-static):hover:not(:disabled),
+:root[data-theme="light"][data-status-tint="off"] .tasks-hdr:not(.is-static):hover:not(:disabled) {
   background: var(--pt-hover);
+  color: var(--pt-fg);
 }
 :root[data-status-tint="off"] .tasks-body,
 :root[data-status-tint="off"] .tasks-subsec + .tasks-subsec,

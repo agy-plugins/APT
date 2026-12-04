@@ -1097,6 +1097,10 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     ':root[data-status-tint="off"] .overview-live-card[data-overview-status]',
     ':root[data-theme="light"][data-status-tint="off"] .overview-live-card',
     ':root[data-theme="light"][data-status-tint="off"] .overview-live-card[data-overview-status]',
+    ':root[data-status-tint="off"] .overview-live-card > .overview-live-hdr',
+    ':root[data-theme="light"][data-status-tint="off"] .overview-live-card > .overview-live-hdr',
+    ':root[data-status-tint="off"] .tasks-hdr:not(.is-static):hover:not(:disabled)',
+    ':root[data-theme="light"][data-status-tint="off"] .tasks-hdr:not(.is-static):hover:not(:disabled)',
     ':root[data-status-tint="off"] .overview-live-divider',
     ':root[data-theme="light"][data-status-tint="off"] .overview-live-divider',
     ':root[data-status-tint="off"] .running-card',
@@ -1191,6 +1195,21 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
       (r) => /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.overview-live-card(?:\[[^\]]+\])?$/.test(r.selector),
     ],
     [
+      'dark .overview-live-hdr',
+      (r) => r.selector === '.overview-live-card > .overview-live-hdr',
+      (r) => r.selector === ':root[data-status-tint="off"] .overview-live-card > .overview-live-hdr',
+    ],
+    [
+      'light .overview-live-hdr',
+      (r) => r.selector === ':root[data-theme="light"] .overview-live-card > .overview-live-hdr',
+      (r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .overview-live-card > .overview-live-hdr',
+    ],
+    [
+      'dark/light .tasks-hdr hover',
+      (r) => r.selector === '.tasks-hdr:not(.is-static):hover:not(:disabled)',
+      (r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .tasks-hdr:not(.is-static):hover:not(:disabled)',
+    ],
+    [
       'dark .overview-live-divider',
       (r) => r.selector === '.overview-live-divider',
       (r) => r.selector === ':root[data-status-tint="off"] .overview-live-divider',
@@ -1255,6 +1274,12 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
   const offDividerLight = expanded.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .overview-live-divider');
   assert.ok(offDividerLight);
   assert.match(offDividerLight.body, /background:\s*var\(--pt-line\)/);
+  const offHdrDark = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .overview-live-card > .overview-live-hdr');
+  assert.ok(offHdrDark);
+  assert.match(offHdrDark.body, /border-bottom-color:\s*var\(--pt-line\)/);
+  const offHdrLight = expanded.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .overview-live-card > .overview-live-hdr');
+  assert.ok(offHdrLight);
+  assert.match(offHdrLight.body, /border-bottom-color:\s*var\(--pt-line\)/);
   const offQrowHover = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .qrow:hover');
   assert.ok(offQrowHover);
   assert.match(offQrowHover.body, /--pt-row-hover:\s*var\(--pt-surface-2\)/);

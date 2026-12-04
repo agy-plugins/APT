@@ -677,6 +677,7 @@ test('Static hygiene & collapsible design system invariants: zero Unicode triang
   for (const required of [
     /\.tasks-chev\s*\{[\s\S]*?width:\s*14px;[\s\S]*?height:\s*14px;[\s\S]*?transform:\s*rotate\(90deg\);[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/,
     /\.tasks-card\.collapsed\s+\.tasks-chev\s*\{\s*transform:\s*rotate\(0deg\);/,
+    /\.overview-live-card\.is-tasks-collapsed\s+\.tasks-chev,\s*\n\.tasks-hdr\[aria-expanded="false"\]\s+\.tasks-chev\s*\{\s*transform:\s*rotate\(0deg\);/,
     /\.decisions-chev\s*\{[\s\S]*?width:\s*14px;[\s\S]*?height:\s*14px;[\s\S]*?transform:\s*rotate\(90deg\);[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/,
     /\.decisions-panel\.collapsed\s+\.decisions-chev\s*\{\s*transform:\s*rotate\(0deg\);/,
     /\.archived-card-toggle\s+\.sec-chev\s*\{[\s\S]*?width:\s*14px;[\s\S]*?height:\s*14px;[\s\S]*?transform:\s*rotate\(90deg\);[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/,
@@ -899,7 +900,11 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
 
   const fns = [
     extractBalancedFn(app, 'renderDecisionsPanelHtml'),
+    extractBalancedFn(app, 'resolveOverviewLiveStatus'),
+    extractBalancedFn(app, 'renderRunningCard'),
+    extractBalancedFn(app, 'renderOverviewLiveHeader'),
     extractBalancedFn(app, 'renderTasksCard'),
+    extractBalancedFn(app, 'renderOverviewLiveCard'),
     extractBalancedFn(app, 'renderO2ThreadCard'),
     extractBalancedFn(app, 'renderCoordTaskCardHtml'),
     extractBalancedFn(app, 'renderCoordTasksGroupedHtml'),
@@ -939,7 +944,9 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
       setArchivedSubtab: (tab) => { archivedSubtab = tab; },
       setExtSessions: (list) => { externalCodexSessions = list; },
       renderDecisionsPanelHtml,
+      renderOverviewLiveHeader,
       renderTasksCard,
+      renderOverviewLiveCard,
       renderO2ThreadCard,
       renderCoordTasksGroupedHtml,
       renderO2ThreadsSection,
@@ -1030,13 +1037,33 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
   assert.equal(extSec.querySelector('.ext-codex-toggle-chev').innerHTML, EXPECTED_CHEV_HTML);
   assert.ok(extSec.querySelector('.ext-codex-count').classList.contains('pt-count-pill'));
 
-  // 5. #tasks-progress-card uses ICONS.chevronRight (not chevronUp) & aria-expanded
+  // 5. #tasks-progress-card & unified .overview-live-hdr use ICONS.chevronRight (not chevronUp) & aria-expanded; running-only stays static without chevron
   const tasksHtml = api.renderTasksCard([], [{ threadId: 't1', title: 'Done', bucket: 'idle' }], 0, 1);
   const tasksWrap = doc.createElement('div');
   tasksWrap.innerHTML = tasksHtml;
   const tasksHdr = tasksWrap.querySelector('.tasks-hdr');
   assert.equal(tasksHdr.getAttribute('aria-expanded'), 'true');
   assert.equal(tasksHdr.querySelector('.tasks-chev').innerHTML, EXPECTED_CHEV_HTML);
+
+  const liveRunOnlyWrap = doc.createElement('div');
+  liveRunOnlyWrap.innerHTML = api.renderOverviewLiveCard([{ threadId: 't-run', title: 'Run', bucket: 'working' }], [], [], 1);
+  const liveRunHdr = liveRunOnlyWrap.querySelector('.overview-live-hdr');
+  assert.ok(liveRunHdr);
+  assert.equal(liveRunHdr.classList.contains('is-static'), true);
+  assert.equal(liveRunHdr.getAttribute('aria-expanded'), null);
+  assert.equal(liveRunHdr.querySelector('.tasks-chev'), null);
+
+  const liveBothWrap = doc.createElement('div');
+  liveBothWrap.innerHTML = api.renderOverviewLiveCard(
+    [{ threadId: 't-run', title: 'Run', bucket: 'working' }],
+    [],
+    [{ threadId: 't-done', title: 'Done', bucket: 'idle' }],
+    2,
+  );
+  const liveBothHdr = liveBothWrap.querySelector('.overview-live-hdr');
+  assert.ok(liveBothHdr);
+  assert.equal(liveBothHdr.getAttribute('aria-expanded'), 'true');
+  assert.equal(liveBothHdr.querySelector('.tasks-chev').innerHTML, EXPECTED_CHEV_HTML);
 
   // 6. View B chat stream: #btn-toggle-brief, .brief-ctx, .user-toggle, .msg-user-quote-card, .task-banner, .trace-box, .trace-thought, .trace-step
   const stream = doc.getElementById('chat-stream');

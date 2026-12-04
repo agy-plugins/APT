@@ -20626,6 +20626,43 @@
     `;
   }
 
+  function renderOverviewLiveHeader({
+    doneCount = 0,
+    waitCount = 0,
+    runCount = 0,
+    totalCount = 0,
+    canFold = false,
+    isCollapsed = false,
+  } = {}) {
+    const t = L();
+    const ringSvg = renderTasksProgressRingSvg(doneCount, waitCount, runCount, totalCount);
+    const waitChipHtml =
+      waitCount > 0
+        ? `<span class="tasks-chip warn"><i></i><span>${esc(t.waitingChip(waitCount))}</span></span>`
+        : '';
+    if (!canFold) {
+      return `
+        <div class="overview-live-hdr tasks-hdr is-static">
+          ${ringSvg}
+          <span class="tasks-hdr-title">${t.tasksHdrHtml(doneCount, totalCount)}</span>
+          ${waitChipHtml ? `<span class="tasks-hdr-right">${waitChipHtml}</span>` : ''}
+        </div>
+      `;
+    }
+    const tasksChevHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
+    return `
+      <button type="button" class="overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+        ${ringSvg}
+        <span class="tasks-hdr-title">${t.tasksHdrHtml(doneCount, totalCount)}</span>
+        <span class="tasks-hdr-right">
+          ${waitChipHtml}
+          <span class="tasks-chev" aria-hidden="true">${tasksChevHtml}</span>
+        </span>
+      </button>
+    `;
+  }
+
   function renderTasksCard(
     waiting,
     idle,
@@ -20649,19 +20686,9 @@
       decisionThreadIdsArg ||
       (!Array.isArray(workingOrOpts) && workingOrOpts?.decisionThreadIds) ||
       null;
+    const omitHeader = Boolean(!Array.isArray(workingOrOpts) && workingOrOpts?.omitHeader);
     const nonRunningCount = waiting.length + idle.length;
     if (totalCount === 0 || nonRunningCount === 0) return '';
-
-    const ringSvg = renderTasksProgressRingSvg(
-      idle.length,
-      waiting.length,
-      workingCount,
-      totalCount,
-    );
-    const waitChipHtml =
-      waiting.length > 0
-        ? `<span class="tasks-chip warn"><i></i><span>${esc(t.waitingChip(waiting.length))}</span></span>`
-        : '';
 
     const canFold = nonRunningCount > 0;
     const isCollapsed = canFold && tasksCardCollapsed;
@@ -20739,18 +20766,20 @@
             ? 'running'
             : 'ready';
     }
-    const tasksChevHtml =
-      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
+    const headerHtml =
+      !omitHeader && typeof renderOverviewLiveHeader === 'function'
+        ? renderOverviewLiveHeader({
+            doneCount: idle.length,
+            waitCount: waiting.length,
+            runCount: workingCount,
+            totalCount,
+            canFold,
+            isCollapsed,
+          })
+        : '';
     return `
-      <div class="overview-live-section overview-live-tasks tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card" data-tasks-status="${tasksVisualStatus}">
-        <button type="button" class="tasks-hdr" data-action="toggle-tasks"${canFold ? ` aria-expanded="${isCollapsed ? 'false' : 'true'}"` : ' disabled'}>
-          ${ringSvg}
-          <span class="tasks-hdr-title">${t.tasksHdrHtml(idle.length, totalCount)}</span>
-          <span class="tasks-hdr-right">
-            ${waitChipHtml}
-            ${canFold ? `<span class="tasks-chev" aria-hidden="true">${tasksChevHtml}</span>` : ''}
-          </span>
-        </button>
+      <div class="overview-live-section overview-live-tasks tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card" data-tasks-status="${tasksVisualStatus}"${omitHeader && isCollapsed ? ' hidden' : ''}>
+        ${headerHtml}
         ${bodyHtml}
       </div>
     `;
@@ -20766,14 +20795,37 @@
     const workingArr = Array.isArray(working) ? working : [];
     const waitingArr = Array.isArray(waiting) ? waiting : [];
     const idleArr = Array.isArray(idle) ? idle : [];
-    const total = Number(totalCount) || workingArr.length + waitingArr.length + idleArr.length;
+    const nonRunningCount = waitingArr.length + idleArr.length;
+    const total = Number(totalCount) || workingArr.length + nonRunningCount;
+    if (total === 0 || (workingArr.length === 0 && nonRunningCount === 0)) return '';
+
+    const canFold = nonRunningCount > 0;
+    const isCollapsed =
+      canFold && Boolean(typeof tasksCardCollapsed !== 'undefined' && tasksCardCollapsed);
+    const headerHtml =
+      typeof renderOverviewLiveHeader === 'function'
+        ? renderOverviewLiveHeader({
+            doneCount: idleArr.length,
+            waitCount: waitingArr.length,
+            runCount: workingArr.length,
+            totalCount: total,
+            canFold,
+            isCollapsed,
+          })
+        : '';
     const runningHtml =
       typeof renderRunningCard === 'function'
         ? renderRunningCard(workingArr, decisionThreadIds)
         : '';
     const tasksHtml =
       typeof renderTasksCard === 'function'
-        ? renderTasksCard(waitingArr, idleArr, workingArr.length, total, workingArr, decisionThreadIds)
+        ? renderTasksCard(
+            waitingArr,
+            idleArr,
+            workingArr.length,
+            total,
+            { working: workingArr, decisionThreadIds, omitHeader: true },
+          )
         : '';
     if (!runningHtml && !tasksHtml) return '';
     const overviewStatus =
@@ -20785,9 +20837,20 @@
             ? 'waiting'
             : 'ready';
     const dividerHtml =
-      runningHtml && tasksHtml ? '<div class="overview-live-divider" aria-hidden="true"></div>' : '';
+      runningHtml && tasksHtml && !isCollapsed
+        ? '<div class="overview-live-divider" aria-hidden="true"></div>'
+        : '';
+    const cardStateCls = [
+      'pt-card',
+      'overview-live-card',
+      runningHtml ? 'has-running' : '',
+      canFold ? (isCollapsed ? 'is-tasks-collapsed' : 'is-tasks-expanded') : 'is-running-only',
+    ]
+      .filter(Boolean)
+      .join(' ');
     return `
-      <div class="pt-card overview-live-card" data-overview-status="${overviewStatus}">
+      <div class="${cardStateCls}" data-overview-status="${overviewStatus}">
+        ${headerHtml}
         ${runningHtml}
         ${dividerHtml}
         ${tasksHtml}
@@ -24696,15 +24759,54 @@
           return;
         }
         if (action === 'toggle-tasks') {
+          if (actionEl.disabled || actionEl.classList?.contains?.('is-static')) return;
           tasksCardCollapsed = !tasksCardCollapsed;
           if (typeof writeTasksCardCollapsedPref === 'function') {
             writeTasksCardCollapsedPref(tasksCardCollapsed);
           }
-          const card = container.querySelector?.('#tasks-progress-card');
+          const liveCard =
+            actionEl.closest?.('.overview-live-card') ||
+            container.querySelector?.('.overview-live-card');
+          const card = (liveCard || container).querySelector?.('#tasks-progress-card');
+          const isInlineHdr = Boolean(card && card.querySelector?.('[data-action="toggle-tasks"]'));
+          if (liveCard) {
+            liveCard.classList?.toggle?.('is-tasks-collapsed', tasksCardCollapsed);
+            liveCard.classList?.toggle?.('is-tasks-expanded', !tasksCardCollapsed);
+          }
           card?.classList?.toggle?.('collapsed', tasksCardCollapsed);
+          if (card && !isInlineHdr) {
+            card.hidden = tasksCardCollapsed;
+          }
           actionEl.setAttribute?.('aria-expanded', tasksCardCollapsed ? 'false' : 'true');
+          if (liveCard && card && !isInlineHdr) {
+            const runningEl = liveCard.querySelector?.('.running-card');
+            const existingDivider = liveCard.querySelector?.('.overview-live-divider');
+            if (!tasksCardCollapsed && runningEl) {
+              if (
+                !existingDivider &&
+                typeof document !== 'undefined' &&
+                typeof document.createElement === 'function'
+              ) {
+                const divEl = document.createElement('div');
+                divEl.className = 'overview-live-divider';
+                divEl.setAttribute?.('aria-hidden', 'true');
+                if (typeof liveCard.insertBefore === 'function') {
+                  liveCard.insertBefore(divEl, card);
+                }
+              }
+            } else if (existingDivider) {
+              if (typeof existingDivider.remove === 'function') {
+                existingDivider.remove();
+              } else {
+                liveCard.removeChild?.(existingDivider);
+              }
+            }
+          }
           const tasksBodyEl = card?.querySelector?.('.tasks-body');
           if (!tasksCardCollapsed) {
+            if (typeof refreshRelativeTimeElements === 'function' && card) {
+              refreshRelativeTimeElements(card);
+            }
             if (typeof triggerCollapsibleReveal === 'function' && tasksBodyEl) {
               triggerCollapsibleReveal(tasksBodyEl);
             }
@@ -30342,13 +30444,15 @@
       return;
     }
     const getLiveSectionKey = (el, idx) =>
-      el?.id === 'tasks-progress-card'
-        ? 'tasks'
-        : el?.classList?.contains?.('running-card')
-          ? 'running'
-          : el?.classList?.contains?.('overview-live-divider')
-            ? 'divider'
-            : `idx:${idx}`;
+      el?.classList?.contains?.('overview-live-hdr') || el?.classList?.contains?.('tasks-hdr')
+        ? 'hdr'
+        : el?.id === 'tasks-progress-card'
+          ? 'tasks'
+          : el?.classList?.contains?.('running-card')
+            ? 'running'
+            : el?.classList?.contains?.('overview-live-divider')
+              ? 'divider'
+              : `idx:${idx}`;
     const patchLiveSection = (existingSec, nextSec) => {
       if (existingSec.classList?.contains?.('running-card')) {
         patchRunningSectionInPlace(existingSec, nextSec);

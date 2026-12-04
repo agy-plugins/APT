@@ -1779,14 +1779,18 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
     assert.equal(cardsEl.querySelector('#btn-threads-toggle').querySelector('em').textContent, '2', 'Header count updates in-place while collapsed');
     assert.equal(cardsEl.querySelector('#btn-batch-archive-worktrees').disabled, false, 'Batch archive button state updates in-place while collapsed');
 
-    // Top overview (.overview-live-card containing .running-card + .overview-live-divider + #tasks-progress-card) stays live while collapsed
+    // Top overview (.overview-live-card containing top .overview-live-hdr + .running-card + collapsed #tasks-progress-card) stays live while collapsed
     assert.equal(topElRef.querySelectorAll('.overview-live-card').length, 1, 'Top overview must render single unified .overview-live-card');
-    assert.ok(topElRef.querySelector('.overview-live-divider'), 'Unified card must render divider when both running and ready exist');
+    assert.equal(topElRef.querySelector('.overview-live-divider'), null, 'Collapsed ready section omits divider under running section');
+    const liveCardRef = topElRef.querySelector('.overview-live-card');
+    const liveHdr = liveCardRef.querySelector('.overview-live-hdr');
+    assert.ok(liveHdr, '.overview-live-hdr must render at top of unified card');
+    assert.equal(liveHdr.getAttribute('aria-expanded'), 'false');
     const runningCard = topElRef.querySelector('.running-card');
     assert.ok(runningCard, '.running-card must appear live while working threads section is collapsed');
     assert.equal(runningCard.querySelector('.running-count').textContent, '1');
-    const tasksTitleEn = topElRef.querySelector('#tasks-progress-card').querySelector('.tasks-hdr-title').textContent;
-    assert.match(tasksTitleEn, /1 of 2/, '#tasks-progress-card progress count updates live while collapsed');
+    const tasksTitleEn = liveHdr.querySelector('.tasks-hdr-title').textContent;
+    assert.match(tasksTitleEn, /1 of 2/, 'Top overview header progress count updates live while collapsed');
 
     // Clicking .qrow[data-tid] inside .running-card opens #thread-screen preview cleanly
     const runningRow = runningCard.querySelector('.qrow[data-tid="pt-fold-2"]');
@@ -1806,7 +1810,17 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
     );
     hooks.applyLocale('zh-CN');
     assert.equal(topElRef.querySelector('.running-card').querySelector('.running-title').textContent, '执行中');
-    assert.match(topElRef.querySelector('#tasks-progress-card').querySelector('.tasks-hdr-title').textContent, /1 \/ 2/);
+    assert.match(topElRef.querySelector('.overview-live-hdr').querySelector('.tasks-hdr-title').textContent, /1 \/ 2/);
+
+    // Clicking .overview-live-hdr expands ready section and mounts single divider while preserving .running-card
+    const zhLiveHdr = topElRef.querySelector('.overview-live-hdr');
+    zhLiveHdr.click();
+    assert.equal(zhLiveHdr.getAttribute('aria-expanded'), 'true');
+    assert.ok(topElRef.querySelector('.overview-live-divider'), 'Expanding ready section mounts divider under running section');
+    assert.equal(topElRef.querySelector('.running-card'), runningCard, 'Expanding ready section preserves .running-card');
+    zhLiveHdr.click();
+    assert.equal(zhLiveHdr.getAttribute('aria-expanded'), 'false');
+    assert.equal(topElRef.querySelector('.overview-live-divider'), null, 'Collapsing ready section removes divider');
     assert.equal(cardsEl.querySelector('#btn-threads-toggle').querySelector('.o2-h-text').textContent, '工作线程');
     assert.equal(listElRef._innerHTMLWrites, listWritesWhileCollapsed, 'Locale switch while collapsed still skips #o2-threads-list rebuild');
     activeSnap = makeThreadsSnap(
