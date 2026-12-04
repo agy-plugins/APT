@@ -1317,7 +1317,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   const rulesMd = readFileSync(new URL('../rules/AGENTS.md', import.meta.url), 'utf8');
   const serverMjs = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
 
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*21\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*22\s*;/);
   assert.match(hookHandler, /threadType:\s*"review"/);
   assert.match(skillMd, /threadType:\s*"review"/);
   assert.match(skillMd, /manage_decisions/);
@@ -1369,7 +1369,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   assert.match(injected, /everyday planning discussions/i);
   assert.match(injected, /action:\s*"add"/);
   assert.match(injected, /action:\s*"resolve"/);
-  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 21);
+  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 22);
 });
 
 test('Sidecar backend/frontend static and UI rendering checks for Pending Decisions panel, custom instruction input, API revision 8, capability gating, IME/draft guards, 3-locale I18N, no middle dot, no native dialogs, and LF endings', () => {
@@ -2204,6 +2204,57 @@ test('Pending Decisions cards render escaped dec-NNN ID badge for explicit decis
   assert.match(cssNoComments, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.decision-id-badge\s*\{[^}]*background:\s*var\(--pt-surface-1\)/);
   assert.match(cssNoComments, /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.decision-id-badge/);
   assert.match(cssNoComments, /@media\s*\(max-width:\s*320px\)\s*\{[\s\S]*?\.decision-id-badge/);
+
+  // 6. .decision-card left-edge parity (thr-477 P2-1): zero solid left bar, uniform 1px border + top soft highlight across dark/light/off
+  const decisionCardRules = [...cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({ selector: m[1].trim(), body: m[2] }))
+    .filter((r) => /\.decision-card(?![a-zA-Z0-9_-])/.test(r.selector));
+  assert.ok(decisionCardRules.length >= 10, 'Expected full set of .decision-card dark/light/off rules');
+  for (const r of decisionCardRules) {
+    assert.equal(/\bborder-left(?:-width|-style|-color)?\s*:/i.test(r.body), false, `${r.selector} must not set border-left`);
+    assert.equal(
+      /\binset\s+(?!0(?:\s|px\b))-?[0-9.]+px\s+0\b/i.test(r.body),
+      false,
+      `${r.selector} must not use horizontal inset left bar`,
+    );
+  }
+  for (const selRe of [
+    /^\.decision-card$/,
+    /^\.decision-card\.is-auto$/,
+    /^:root\[data-theme="light"\] \.decision-card$/,
+    /^:root\[data-theme="light"\] \.decision-card\.is-auto$/,
+    /^:root\[data-status-tint="off"\] \.decision-card$/,
+    /^:root\[data-status-tint="off"\] \.decision-card\.is-auto$/,
+    /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.decision-card$/,
+    /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.decision-card\.is-auto$/,
+  ]) {
+    const matched = decisionCardRules.find((r) => selRe.test(r.selector));
+    assert.ok(matched, `Missing .decision-card rule matching ${selRe}`);
+    assert.match(matched.body, /box-shadow:\s*inset 0 1px 0\b/, `${matched.selector} must use top soft inset 0 1px 0 highlight`);
+  }
+  for (const hoverSelRe of [
+    /^\.decision-card:hover$/,
+    /^\.decision-card\.is-auto:hover$/,
+    /^:root\[data-theme="light"\] \.decision-card:hover$/,
+    /^:root\[data-theme="light"\] \.decision-card\.is-auto:hover$/,
+    /^:root\[data-status-tint="off"\] \.decision-card:hover/,
+    /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.decision-card:hover/,
+  ]) {
+    const matched = decisionCardRules.find((r) => hoverSelRe.test(r.selector));
+    assert.ok(matched, `Missing .decision-card hover rule matching ${hoverSelRe}`);
+  }
+  assert.match(
+    decisionCardRules.find((r) => r.selector === ':root[data-status-tint="off"] .decision-card').body,
+    /border-color:\s*var\(--pt-line\)/,
+  );
+  assert.match(
+    decisionCardRules.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .decision-card').body,
+    /border-color:\s*var\(--pt-line\)/,
+  );
+  assert.match(
+    decisionCardRules.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .decision-card').body,
+    /background:\s*#ffffff;/,
+  );
 
   // Ensure LF line endings on this test file
   const selfRaw = readFileSync(new URL(import.meta.url));

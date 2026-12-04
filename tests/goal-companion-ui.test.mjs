@@ -941,6 +941,8 @@ async function bootGoalCompanionSandbox({
       `    setSettingsDirty: (v) => { settingsDirtyByUser = Boolean(v); },\n` +
       `    computeGoalCompanionState,\n` +
       `    computeGoalCompanionProgress,\n` +
+      `    buildGoalCompanionRatioProgress,\n` +
+      `    syncGoalCompanionSegTrackNodes,\n` +
       `    syncGoalCardMood,\n` +
       `    resetGoalCompanionState,\n` +
       `    renderGoalCompanion,\n` +
@@ -4392,7 +4394,8 @@ test('thr-491: 1:1 dynamic segment count (1..16 exact vs >16/0 fallback), zero S
     assert.ok(gcEl.querySelector('.gc-pct.is-boosted'));
 
     // 3. Dynamic switch while boost active (5 -> 7, even with same source and higher percent 60% -> 71%):
-    //    must update .gc-seg count locally, keep SVG/ring/core/track ===, and clear .is-just-filled/.is-boosted without false replay
+    //    must update .gc-seg count locally, keep SVG/ring/core/track/seg[0] ===, and clear .is-just-filled/.is-boosted without false replay
+    const segs5BeforeExpand = [...gcEl.querySelectorAll('.gc-seg')];
     curSnap = {
       ...curSnap,
       coordinatorLive: {
@@ -4411,6 +4414,10 @@ test('thr-491: 1:1 dynamic segment count (1..16 exact vs >16/0 fallback), zero S
     assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
     assert.equal(gcEl.querySelector('.gc-geo-core'), core0);
     assert.equal(gcEl.querySelector('.gc-seg-track'), segTrack0);
+    assert.equal(gcEl.querySelectorAll('.gc-seg')[0], seg0Node, '5 -> 7 expansion must preserve original seg[0] DOM identity');
+    for (let i = 0; i < segs5BeforeExpand.length; i += 1) {
+      assert.equal(gcEl.querySelectorAll('.gc-seg')[i], segs5BeforeExpand[i], `5 -> 7 expansion must reuse seg[${i}]`);
+    }
     assert.equal(gcEl.querySelector('.gc-pct.is-boosted'), null);
     assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 5);
@@ -4557,18 +4564,298 @@ test('thr-491: 1:1 dynamic segment count (1..16 exact vs >16/0 fallback), zero S
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 16);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
 
-    // 8. applyGoalCompanionOneShotFeedback clamps oversized justFilledCount safely against active segCount
+    // 8. applyGoalCompanionOneShotFeedback clamps oversized justFilledCount safely against active segCount (5 segs -> 600 + 4*28 = 712ms, not 600 + 98*28 = 3344ms)
     curSnap = {
       ...curSnap,
-      threads: [{ threadId: 't-5b', localId: 'thr-5b', bucket: 'working', archived: false, stepsProgress: { done: 2, total: 5 } }],
+      threads: [{ threadId: 't-5b', localId: 'thr-5b', bucket: 'working', archived: false, stepsProgress: { done: 1, total: 5 } }],
     };
     hooks.renderGoalCompanion(curSnap);
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-5b', localId: 'thr-5b', bucket: 'working', archived: false, stepsProgress: { done: 3, total: 5 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 2);
+    assert.ok(gcEl.querySelector('.gc-pct.is-boosted'));
+
     hooks.applyGoalCompanionOneShotFeedback(gcEl, { progressBoost: true, justFilledCount: 99 });
-    advanceTimers(800);
+    // At 700ms (> 628ms 2-seg fallback, < 712ms clamped 5-seg fallback), .is-just-filled must still be alive
+    advanceTimers(700);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 2, 'clamped 5-seg stagger timeout must stay active before 712ms');
+    assert.ok(gcEl.querySelector('.gc-pct.is-boosted'));
+    // Advancing past 600 + 4 * 28 = 712ms (well below unclamped 3344ms) clears .is-just-filled & .is-boosted
+    advanceTimers(15);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0, 'clamped stagger timeout (600 + 4*28ms) must clear .is-just-filled');
+    assert.equal(gcEl.querySelector('.gc-pct.is-boosted'), null);
     assert.equal(gcEl.querySelectorAll('.gc-seg').length, 5);
     assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
     assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
     assert.equal(gcEl._innerHTMLWrites, writes0);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('thr-492 P2-2: syncGoalCompanionSegTrackNodes innerHTML fallback branch handles missing appendChild/remove safely', async () => {
+  const { doc } = createMiniDom();
+  const backingTrack = doc.createElement('div');
+  backingTrack.className = 'gc-seg-track';
+  backingTrack.innerHTML = '<span class="gc-seg" data-seg-idx="0"></span><span class="gc-seg" data-seg-idx="1"></span><span class="gc-seg" data-seg-idx="2"></span>';
+
+  let trackHtmlWrites = 0;
+  const trackStub = {
+    querySelectorAll(sel) {
+      return backingTrack.querySelectorAll(sel).map((el) => ({
+        getAttribute: (k) => el.getAttribute(k),
+        setAttribute: (k, v) => el.setAttribute(k, v),
+        classList: el.classList,
+        style: el.style,
+      }));
+    },
+    get innerHTML() {
+      return backingTrack.innerHTML;
+    },
+    set innerHTML(val) {
+      trackHtmlWrites += 1;
+      backingTrack.innerHTML = val;
+    },
+  };
+
+  const env = await bootGoalCompanionSandbox({
+    getSnap: () => ({
+      ok: true,
+      scopeKey: '/repo-seg-fallback',
+      projectName: 'SegFallback',
+      coordinator: { conversationId: 'conv-seg-fb', title: '[Coordinator] SegFallback' },
+      coordinatorLive: { isRunning: true, status: 'RUN_STATE_RUNNING', stepsDone: 2, stepsTotal: 5, stepsPercent: 40 },
+      threads: [],
+      decisions: [],
+      tasks: [],
+    }),
+  });
+  try {
+    const { hooks } = env;
+    // 1. Direct fallback when appendChild is unavailable (3 -> 7)
+    const growRes = hooks.syncGoalCompanionSegTrackNodes(trackStub, 7);
+    assert.ok(growRes);
+    assert.equal(growRes.countChanged, true);
+    assert.equal(growRes.segEls.length, 7);
+    assert.equal(trackHtmlWrites, 1);
+    assert.equal(backingTrack.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(backingTrack.querySelectorAll('.gc-seg')[6].getAttribute('data-seg-idx'), '6');
+
+    // 2. Direct fallback when remove/removeChild are unavailable (7 -> 4)
+    const shrinkRes = hooks.syncGoalCompanionSegTrackNodes(trackStub, 4);
+    assert.ok(shrinkRes);
+    assert.equal(shrinkRes.countChanged, true);
+    assert.equal(shrinkRes.segEls.length, 4);
+    assert.equal(trackHtmlWrites, 2);
+    assert.equal(backingTrack.querySelectorAll('.gc-seg').length, 4);
+    assert.equal(backingTrack.querySelectorAll('.gc-seg')[3].getAttribute('data-seg-idx'), '3');
+
+    // 3. End-to-end inside renderGoalCompanion: fallback updates .gc-seg-track locally without outer #goal-companion innerHTML rewrite
+    const gcEl = env.doc.getElementById('goal-companion');
+    const writes0 = gcEl._innerHTMLWrites;
+    const svg0 = gcEl.querySelector('.gc-svg-orb');
+    const ring0 = gcEl.querySelector('.gc-orb-ring');
+    const segTrackEl = gcEl.querySelector('.gc-seg-track');
+    let segTrackLocalWrites = 0;
+    const htmlProtoDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(segTrackEl), 'innerHTML');
+    Object.defineProperty(segTrackEl, 'innerHTML', {
+      configurable: true,
+      get() {
+        return htmlProtoDesc.get.call(this);
+      },
+      set(val) {
+        segTrackLocalWrites += 1;
+        return htmlProtoDesc.set.call(this, val);
+      },
+    });
+    const origCreateElement = env.doc.createElement;
+    env.doc.createElement = undefined;
+    try {
+      hooks.renderGoalCompanion({
+        ok: true,
+        scopeKey: '/repo-seg-fallback',
+        projectName: 'SegFallback',
+        coordinator: { conversationId: 'conv-seg-fb', title: '[Coordinator] SegFallback' },
+        coordinatorLive: { isRunning: true, status: 'RUN_STATE_RUNNING', stepsDone: 4, stepsTotal: 7, stepsPercent: 57 },
+        threads: [],
+        decisions: [],
+        tasks: [],
+      });
+    } finally {
+      env.doc.createElement = origCreateElement;
+      delete segTrackEl.innerHTML;
+    }
+    assert.equal(segTrackLocalWrites, 1, 'fallback branch must rewrite only .gc-seg-track innerHTML');
+    assert.equal(gcEl._innerHTMLWrites, writes0);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 4);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('thr-492 P2-3a: cross-source switch with identical segCount and rising percent (Coord 3/7 -> Todos 5/7 -> Steps 6/7) never plays .is-just-filled', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-cross-src',
+    projectName: 'CrossSrc',
+    coordinator: { conversationId: 'conv-cross-src', title: '[Coordinator] CrossSrc' },
+    coordinatorLive: {
+      isRunning: true,
+      status: 'RUN_STATE_RUNNING',
+      currentStepTitle: 'Step 4',
+      stepsDone: 3,
+      stepsTotal: 7,
+      stepsPercent: 43,
+    },
+    threads: [],
+    decisions: [],
+    tasks: [],
+  };
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+    const svg0 = gcEl.querySelector('.gc-svg-orb');
+    const ring0 = gcEl.querySelector('.gc-orb-ring');
+    const seg0Node = gcEl.querySelectorAll('.gc-seg')[0];
+
+    // Baseline: Coord 3/7 (coordinator source, 7 exact segments, 43%)
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'coordinator');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Coord 3/7');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '43%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 3);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
+    assert.equal(Boolean(gcEl.querySelector('.gc-pct.is-boosted')), false);
+
+    // Cross-source switch with SAME segCount (7 -> 7) and HIGHER percent (43% -> 71%): Coord 3/7 -> Todos 5/7
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: null,
+      threads: [],
+      tasks: [{ taskKey: 'tsk-cross-7', status: 'active', roadmapSummary: { done: 5, total: 7 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'tasks');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Todos 5/7');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '71%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0, 'Coord 3/7 -> Todos 5/7 cross-source switch must NOT play .is-just-filled');
+    assert.equal(Boolean(gcEl.querySelector('.gc-pct.is-boosted')), false);
+    assert.equal(gcEl.querySelectorAll('.gc-seg')[0], seg0Node);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+
+    // Cross-source switch with SAME segCount (7 -> 7) and HIGHER percent (71% -> 86%): Todos 5/7 -> Steps 6/7
+    curSnap = {
+      ...curSnap,
+      tasks: [],
+      threads: [{ threadId: 't-cross-7', localId: 'thr-c7', bucket: 'working', archived: false, stepsProgress: { done: 6, total: 7 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'steps');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Steps 6/7');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '86%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 6);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0, 'Todos 5/7 -> Steps 6/7 cross-source switch must NOT play .is-just-filled');
+    assert.equal(Boolean(gcEl.querySelector('.gc-pct.is-boosted')), false);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('thr-492 P2-3b: buildGoalCompanionRatioProgress clamps done > total across exact, ratio, zero-total, and percentOverride inputs', async () => {
+  const env = await bootGoalCompanionSandbox();
+  try {
+    const { buildGoalCompanionRatioProgress } = env.hooks;
+
+    // 1. Exact mode (total <= 16) with done > total
+    const exactOver = buildGoalCompanionRatioProgress({
+      source: 'tasks',
+      done: 9,
+      total: 5,
+      mood: 'working',
+      label: 'Todos 9/5',
+      primaryTaskKey: 'tsk-over',
+    });
+    assert.deepEqual({ ...exactOver }, {
+      source: 'tasks',
+      done: 5,
+      total: 5,
+      percent: 100,
+      segCount: 5,
+      isExact: true,
+      filledCount: 5,
+      activeSegmentIdx: -1,
+      label: 'Todos 9/5',
+      isReadyComplete: false,
+      primaryTaskKey: 'tsk-over',
+      primaryThreadId: '',
+    });
+
+    // 2. Ratio mode (total > 16) with done > total
+    const ratioOver = buildGoalCompanionRatioProgress({
+      source: 'steps',
+      done: 35,
+      total: 20,
+      mood: 'turbo',
+      label: 'Steps 35/20',
+      primaryThreadId: 'thr-over',
+    });
+    assert.deepEqual({ ...ratioOver }, {
+      source: 'steps',
+      done: 20,
+      total: 20,
+      percent: 100,
+      segCount: 16,
+      isExact: false,
+      filledCount: 16,
+      activeSegmentIdx: -1,
+      label: 'Steps 35/20',
+      isReadyComplete: false,
+      primaryTaskKey: '',
+      primaryThreadId: 'thr-over',
+    });
+
+    // 3. Zero-total with positive done
+    const zeroTotal = buildGoalCompanionRatioProgress({
+      source: 'coordinator',
+      done: 4,
+      total: 0,
+      mood: 'working',
+      label: 'Coord 0/0',
+    });
+    assert.equal(zeroTotal.done, 0);
+    assert.equal(zeroTotal.total, 0);
+    assert.equal(zeroTotal.percent, 0);
+    assert.equal(zeroTotal.segCount, 16);
+    assert.equal(zeroTotal.isExact, false);
+    assert.equal(zeroTotal.filledCount, 0);
+    assert.equal(zeroTotal.activeSegmentIdx, 0);
+
+    // 4. Oversized percentOverride + done > total
+    const pctOver = buildGoalCompanionRatioProgress({
+      source: 'coordinator',
+      done: 12,
+      total: 10,
+      percentOverride: 145,
+      mood: 'working',
+      label: 'Coord 10/10',
+    });
+    assert.equal(pctOver.done, 10);
+    assert.equal(pctOver.total, 10);
+    assert.equal(pctOver.percent, 100);
+    assert.equal(pctOver.filledCount, 10);
+    assert.equal(pctOver.activeSegmentIdx, -1);
   } finally {
     env.cleanup();
   }
