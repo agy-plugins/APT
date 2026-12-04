@@ -1028,18 +1028,21 @@ details > summary:active {
   --gc-card-accent: #8b95a5;
   --gc-card-accent-2: #9ca3af;
   --gc-card-surface: var(--pt-surface-1);
-  --gc-card-tint-1: 4%;
-  --gc-card-tint-2: 3%;
-  --gc-card-border-mix: 16%;
-  --gc-card-band-opacity: 0.42;
+  --gc-card-tint-1: 10%;
+  --gc-card-tint-mid: 7.5%;
+  --gc-card-tint-2: 6%;
+  --gc-card-hover-boost: 0%;
+  --gc-card-border-mix: 22%;
+  --gc-card-band-opacity: 0.56;
   padding-top: 13px;
   border-color: color-mix(in srgb, var(--gc-card-accent) var(--gc-card-border-mix), var(--pt-line));
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--gc-card-accent) var(--gc-card-tint-1), var(--gc-card-surface)) 0%,
-    var(--gc-card-surface) 56%,
-    color-mix(in srgb, var(--gc-card-accent-2) var(--gc-card-tint-2), var(--gc-card-surface)) 100%
+    color-mix(in srgb, var(--gc-card-accent) calc(var(--gc-card-tint-1) + var(--gc-card-hover-boost)), var(--gc-card-surface)) 0%,
+    color-mix(in srgb, color-mix(in srgb, var(--gc-card-accent) 56%, var(--gc-card-accent-2)) calc(var(--gc-card-tint-mid) + var(--gc-card-hover-boost)), var(--gc-card-surface)) 50%,
+    color-mix(in srgb, var(--gc-card-accent-2) calc(var(--gc-card-tint-2) + var(--gc-card-hover-boost)), var(--gc-card-surface)) 100%
   );
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gc-card-accent) 14%, transparent), var(--pt-shadow-sm);
   transition: border-color 0.2s var(--pt-ease), box-shadow 0.2s var(--pt-ease), background-color 0.2s var(--pt-ease);
 }
 .goal-card::before {
@@ -1060,143 +1063,169 @@ details > summary:active {
 .goal-card[data-mood="working"] {
   --gc-card-accent: #60a5fa;
   --gc-card-accent-2: #38bdf8;
-  --gc-card-tint-1: 11%;
-  --gc-card-tint-2: 7.5%;
-  --gc-card-border-mix: 30%;
-  --gc-card-band-opacity: 0.92;
+  --gc-card-tint-1: 17%;
+  --gc-card-tint-mid: 13%;
+  --gc-card-tint-2: 10.5%;
+  --gc-card-border-mix: 34%;
+  --gc-card-band-opacity: 0.94;
 }
 .goal-card[data-mood="turbo"] {
   --gc-card-accent: #2dd4bf;
   --gc-card-accent-2: #38bdf8;
-  --gc-card-tint-1: 12%;
-  --gc-card-tint-2: 8%;
-  --gc-card-border-mix: 32%;
-  --gc-card-band-opacity: 0.95;
+  --gc-card-tint-1: 18.5%;
+  --gc-card-tint-mid: 14%;
+  --gc-card-tint-2: 11.5%;
+  --gc-card-border-mix: 36%;
+  --gc-card-band-opacity: 0.96;
 }
 .goal-card[data-mood="waiting"] {
   --gc-card-accent: #f59e0b;
   --gc-card-accent-2: #fbbf24;
-  --gc-card-tint-1: 11%;
-  --gc-card-tint-2: 7.5%;
-  --gc-card-border-mix: 30%;
-  --gc-card-band-opacity: 0.92;
+  --gc-card-tint-1: 16.5%;
+  --gc-card-tint-mid: 12.5%;
+  --gc-card-tint-2: 10%;
+  --gc-card-border-mix: 34%;
+  --gc-card-band-opacity: 0.94;
 }
 .goal-card[data-mood="ready"] {
   --gc-card-accent: #34d399;
   --gc-card-accent-2: #6ee7b7;
-  --gc-card-tint-1: 10.5%;
-  --gc-card-tint-2: 7%;
-  --gc-card-border-mix: 29%;
-  --gc-card-band-opacity: 0.9;
+  --gc-card-tint-1: 16%;
+  --gc-card-tint-mid: 12%;
+  --gc-card-tint-2: 9.5%;
+  --gc-card-border-mix: 33%;
+  --gc-card-band-opacity: 0.92;
 }
 .goal-card[data-mood="alert"] {
   --gc-card-accent: #f87171;
   --gc-card-accent-2: #fb7185;
-  --gc-card-tint-1: 11.5%;
-  --gc-card-tint-2: 7.5%;
-  --gc-card-border-mix: 32%;
-  --gc-card-band-opacity: 0.94;
+  --gc-card-tint-1: 17%;
+  --gc-card-tint-mid: 12.5%;
+  --gc-card-tint-2: 10%;
+  --gc-card-border-mix: 36%;
+  --gc-card-band-opacity: 0.96;
 }
 .goal-card[data-mood="idle"] {
   --gc-card-accent: #818cf8;
   --gc-card-accent-2: #67a9cf;
-  --gc-card-tint-1: 9.5%;
-  --gc-card-tint-2: 6.5%;
-  --gc-card-border-mix: 26%;
-  --gc-card-band-opacity: 0.82;
+  --gc-card-tint-1: 15%;
+  --gc-card-tint-mid: 11.5%;
+  --gc-card-tint-2: 9%;
+  --gc-card-border-mix: 30%;
+  --gc-card-band-opacity: 0.88;
 }
 .goal-card[data-mood="unbound"] {
   --gc-card-accent: #8b95a5;
   --gc-card-accent-2: #9ca3af;
-  --gc-card-tint-1: 4%;
-  --gc-card-tint-2: 3%;
-  --gc-card-border-mix: 16%;
-  --gc-card-band-opacity: 0.42;
+  --gc-card-tint-1: 10%;
+  --gc-card-tint-mid: 7.5%;
+  --gc-card-tint-2: 6%;
+  --gc-card-border-mix: 22%;
+  --gc-card-band-opacity: 0.56;
 }
 .goal-card:hover {
+  --gc-card-hover-boost: 2.5%;
   border-color: color-mix(in srgb, var(--gc-card-accent) calc(var(--gc-card-border-mix) + 10%), var(--pt-line-strong));
-  box-shadow: 0 4px 16px -6px color-mix(in srgb, var(--gc-card-accent) 22%, transparent), var(--pt-shadow-sm);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gc-card-accent) 22%, transparent), 0 4px 16px -6px color-mix(in srgb, var(--gc-card-accent) 24%, transparent), var(--pt-shadow-sm);
 }
 .goal-card:hover::before {
   opacity: 1;
 }
 .goal-card[data-mood="unbound"]:hover::before {
-  opacity: 0.6;
+  opacity: 0.72;
 }
 .goal-card.clickable {
   cursor: pointer;
 }
 .goal-card.clickable:hover {
-  --gc-card-surface: color-mix(in srgb, var(--gc-card-accent) 3.5%, var(--pt-surface-2));
+  --gc-card-surface: color-mix(in srgb, var(--gc-card-accent) 3%, var(--pt-surface-2));
+  --gc-card-hover-boost: 3.5%;
   border-color: color-mix(in srgb, var(--gc-card-accent) calc(var(--gc-card-border-mix) + 14%), var(--pt-line-strong));
-  box-shadow: 0 6px 20px -6px color-mix(in srgb, var(--gc-card-accent) 28%, transparent), var(--pt-shadow-sm);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gc-card-accent) 28%, transparent), 0 6px 20px -6px color-mix(in srgb, var(--gc-card-accent) 30%, transparent), var(--pt-shadow-sm);
 }
 :root[data-theme="light"] .goal-card {
   --gc-card-surface: #ffffff;
-  --gc-card-tint-1: 8.5%;
+  --gc-card-tint-1: 9.5%;
+  --gc-card-tint-mid: 7.5%;
   --gc-card-tint-2: 6%;
-  --gc-card-border-mix: 26%;
-  --gc-card-band-opacity: 0.92;
+  --gc-card-hover-boost: 0%;
+  --gc-card-border-mix: 22%;
+  --gc-card-band-opacity: 0.56;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), var(--pt-shadow-sm);
 }
 :root[data-theme="light"] .goal-card[data-mood="working"] {
   --gc-card-accent: #2563eb;
   --gc-card-accent-2: #0ea5e9;
-  --gc-card-tint-1: 8.5%;
-  --gc-card-tint-2: 6%;
-  --gc-card-border-mix: 27%;
+  --gc-card-tint-1: 15.5%;
+  --gc-card-tint-mid: 12.5%;
+  --gc-card-tint-2: 10.5%;
+  --gc-card-border-mix: 34%;
+  --gc-card-band-opacity: 0.95;
 }
 :root[data-theme="light"] .goal-card[data-mood="turbo"] {
   --gc-card-accent: #0d9488;
   --gc-card-accent-2: #0ea5e9;
-  --gc-card-tint-1: 9.5%;
-  --gc-card-tint-2: 6.5%;
-  --gc-card-border-mix: 29%;
+  --gc-card-tint-1: 16%;
+  --gc-card-tint-mid: 12.5%;
+  --gc-card-tint-2: 11%;
+  --gc-card-border-mix: 36%;
+  --gc-card-band-opacity: 0.98;
 }
 :root[data-theme="light"] .goal-card[data-mood="waiting"] {
   --gc-card-accent: #d97706;
   --gc-card-accent-2: #eab308;
-  --gc-card-tint-1: 9%;
-  --gc-card-tint-2: 6%;
-  --gc-card-border-mix: 28%;
+  --gc-card-tint-1: 15.5%;
+  --gc-card-tint-mid: 12%;
+  --gc-card-tint-2: 10%;
+  --gc-card-border-mix: 35%;
+  --gc-card-band-opacity: 0.95;
 }
 :root[data-theme="light"] .goal-card[data-mood="ready"] {
   --gc-card-accent: #10b981;
   --gc-card-accent-2: #34d399;
-  --gc-card-tint-1: 8.5%;
-  --gc-card-tint-2: 5.5%;
-  --gc-card-border-mix: 27%;
+  --gc-card-tint-1: 15%;
+  --gc-card-tint-mid: 11.5%;
+  --gc-card-tint-2: 9.5%;
+  --gc-card-border-mix: 33%;
+  --gc-card-band-opacity: 0.94;
 }
 :root[data-theme="light"] .goal-card[data-mood="alert"] {
   --gc-card-accent: #dc2626;
   --gc-card-accent-2: #fb7185;
-  --gc-card-tint-1: 8.5%;
-  --gc-card-tint-2: 5.5%;
-  --gc-card-border-mix: 28%;
+  --gc-card-tint-1: 15%;
+  --gc-card-tint-mid: 11.5%;
+  --gc-card-tint-2: 9.5%;
+  --gc-card-border-mix: 36%;
+  --gc-card-band-opacity: 0.96;
 }
 :root[data-theme="light"] .goal-card[data-mood="idle"] {
   --gc-card-accent: #6366f1;
   --gc-card-accent-2: #38bdf8;
-  --gc-card-tint-1: 7.5%;
-  --gc-card-tint-2: 5.5%;
-  --gc-card-border-mix: 24%;
-  --gc-card-band-opacity: 0.82;
+  --gc-card-tint-1: 14%;
+  --gc-card-tint-mid: 11%;
+  --gc-card-tint-2: 9.5%;
+  --gc-card-border-mix: 30%;
+  --gc-card-band-opacity: 0.88;
 }
 :root[data-theme="light"] .goal-card[data-mood="unbound"] {
   --gc-card-accent: #64748b;
   --gc-card-accent-2: #94a3b8;
-  --gc-card-tint-1: 3.5%;
-  --gc-card-tint-2: 2.5%;
-  --gc-card-border-mix: 15%;
-  --gc-card-band-opacity: 0.42;
+  --gc-card-tint-1: 9.5%;
+  --gc-card-tint-mid: 7.5%;
+  --gc-card-tint-2: 6%;
+  --gc-card-border-mix: 22%;
+  --gc-card-band-opacity: 0.56;
 }
 :root[data-theme="light"] .goal-card:hover {
+  --gc-card-hover-boost: 1.5%;
   border-color: color-mix(in srgb, var(--gc-card-accent) calc(var(--gc-card-border-mix) + 10%), var(--pt-line-strong));
-  box-shadow: 0 4px 16px -5px color-mix(in srgb, var(--gc-card-accent) 18%, transparent), 0 1px 3px rgba(15, 23, 42, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 4px 16px -5px color-mix(in srgb, var(--gc-card-accent) 20%, transparent), 0 1px 3px rgba(15, 23, 42, 0.05);
 }
 :root[data-theme="light"] .goal-card.clickable:hover {
-  --gc-card-surface: color-mix(in srgb, var(--gc-card-accent) 2.5%, #ffffff);
+  --gc-card-surface: #ffffff;
+  --gc-card-hover-boost: 2.5%;
   border-color: color-mix(in srgb, var(--gc-card-accent) calc(var(--gc-card-border-mix) + 14%), var(--pt-line-strong));
-  box-shadow: 0 6px 20px -6px color-mix(in srgb, var(--gc-card-accent) 22%, transparent), 0 2px 6px rgba(15, 23, 42, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 6px 20px -6px color-mix(in srgb, var(--gc-card-accent) 25%, transparent), 0 2px 6px rgba(15, 23, 42, 0.06);
 }
 
 .goal-kicker,
@@ -1216,7 +1245,7 @@ details > summary:active {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: color-mix(in srgb, var(--gc-card-accent) 56%, var(--pt-sub));
+  color: color-mix(in srgb, var(--gc-card-accent) 56%, var(--pt-fg-2));
   transition: color 0.2s var(--pt-ease);
 }
 #goal-kicker-text::before {
@@ -1239,23 +1268,23 @@ details > summary:active {
   color: color-mix(in srgb, var(--gc-card-accent) 42%, var(--pt-fg));
 }
 .goal-card .coord-card-btn:not(.away):not(.highlight) {
-  border-color: color-mix(in srgb, var(--gc-card-accent) 24%, var(--pt-line));
-  background: color-mix(in srgb, var(--gc-card-accent) 8%, var(--pt-surface-1));
+  border-color: color-mix(in srgb, var(--gc-card-accent) 28%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-bg) 42%, color-mix(in srgb, var(--gc-card-accent) 12%, transparent));
   color: color-mix(in srgb, var(--gc-card-accent) 42%, var(--pt-fg-2));
 }
 .goal-card .coord-card-btn:not(.away):not(.highlight):hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--gc-card-accent) 44%, var(--pt-line));
-  background: color-mix(in srgb, var(--gc-card-accent) 15%, var(--pt-surface-2));
+  border-color: color-mix(in srgb, var(--gc-card-accent) 48%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-bg) 30%, color-mix(in srgb, var(--gc-card-accent) 18%, var(--pt-surface-2)));
   color: var(--pt-fg);
 }
 .goal-card .coord-switch-btn:not(.highlight) {
-  border-color: color-mix(in srgb, var(--gc-card-accent) 22%, var(--pt-line));
-  background: color-mix(in srgb, var(--gc-card-accent) 6%, transparent);
-  color: color-mix(in srgb, var(--gc-card-accent) 40%, var(--pt-sub));
+  border-color: color-mix(in srgb, var(--gc-card-accent) 24%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-bg) 36%, color-mix(in srgb, var(--gc-card-accent) 9%, transparent));
+  color: color-mix(in srgb, var(--gc-card-accent) 40%, var(--pt-fg-2));
 }
 .goal-card .coord-switch-btn:not(.highlight):hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--gc-card-accent) 42%, var(--pt-line));
-  background: color-mix(in srgb, var(--gc-card-accent) 13%, var(--pt-surface-2));
+  border-color: color-mix(in srgb, var(--gc-card-accent) 46%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-bg) 26%, color-mix(in srgb, var(--gc-card-accent) 15%, var(--pt-surface-2)));
   color: var(--pt-fg);
 }
 .goal-card .sort-chip:hover:not(:disabled) {
@@ -1264,21 +1293,31 @@ details > summary:active {
 }
 :root[data-theme="light"] .goal-card .coord-card-btn:not(.away):not(.highlight) {
   background: color-mix(in srgb, var(--gc-card-accent) 7%, #ffffff);
-  border-color: color-mix(in srgb, var(--gc-card-accent) 24%, var(--pt-line));
-  color: color-mix(in srgb, var(--gc-card-accent) 52%, var(--pt-fg-2));
+  border-color: color-mix(in srgb, var(--gc-card-accent) 26%, var(--pt-line));
+  color: color-mix(in srgb, var(--gc-card-accent) 44%, var(--pt-fg));
 }
 :root[data-theme="light"] .goal-card .coord-card-btn:not(.away):not(.highlight):hover:not(:disabled) {
   background: color-mix(in srgb, var(--gc-card-accent) 14%, #ffffff);
   border-color: color-mix(in srgb, var(--gc-card-accent) 44%, var(--pt-line));
   color: var(--pt-fg);
 }
+:root[data-theme="light"] .goal-card .coord-card-btn.away,
+:root[data-theme="light"] .goal-card .coord-switch-btn.highlight {
+  background: color-mix(in srgb, var(--pt-accent) 10%, #ffffff);
+  color: color-mix(in srgb, var(--pt-accent) 78%, var(--pt-fg));
+}
+:root[data-theme="light"] .goal-card .coord-card-btn.away:hover:not(:disabled),
+:root[data-theme="light"] .goal-card .coord-switch-btn.highlight:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-accent) 17%, #ffffff);
+  color: var(--pt-accent);
+}
 :root[data-theme="light"] .goal-card .coord-switch-btn:not(.highlight) {
-  background: color-mix(in srgb, var(--gc-card-accent) 5%, rgba(255, 255, 255, 0.72));
-  border-color: color-mix(in srgb, var(--gc-card-accent) 22%, var(--pt-line));
-  color: color-mix(in srgb, var(--gc-card-accent) 45%, var(--pt-sub));
+  background: color-mix(in srgb, var(--gc-card-accent) 6%, rgba(255, 255, 255, 0.84));
+  border-color: color-mix(in srgb, var(--gc-card-accent) 24%, var(--pt-line));
+  color: color-mix(in srgb, var(--gc-card-accent) 34%, var(--pt-fg));
 }
 :root[data-theme="light"] .goal-card .coord-switch-btn:not(.highlight):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--gc-card-accent) 12%, #ffffff);
+  background: color-mix(in srgb, var(--gc-card-accent) 14%, #ffffff);
   border-color: color-mix(in srgb, var(--gc-card-accent) 42%, var(--pt-line));
   color: var(--pt-fg);
 }
@@ -1317,7 +1356,7 @@ details > summary:active {
 .goal-sub-empty {
   font-size: 12.5px;
   line-height: 1.45;
-  color: var(--pt-dim);
+  color: var(--pt-sub);
 }
 .goal-stat-chip {
   display: inline-flex;
@@ -1326,8 +1365,8 @@ details > summary:active {
   min-height: 22px;
   padding: 2px 8px;
   border-radius: var(--pt-r-pill);
-  border: 1px solid var(--pt-line);
-  background: color-mix(in srgb, var(--pt-surface-2) 74%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gc-card-accent) 18%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-bg) 44%, color-mix(in srgb, var(--gc-card-accent) 8%, transparent));
   color: var(--pt-fg-2);
   font-size: 11.5px;
   line-height: 1.35;
@@ -1335,8 +1374,8 @@ details > summary:active {
   max-width: 100%;
 }
 :root[data-theme="light"] .goal-stat-chip {
-  background: color-mix(in srgb, #ffffff 78%, color-mix(in srgb, var(--gc-card-accent) 6%, transparent));
-  border-color: color-mix(in srgb, var(--gc-card-accent) 16%, var(--pt-line));
+  background: color-mix(in srgb, #ffffff 82%, color-mix(in srgb, var(--gc-card-accent) 6%, transparent));
+  border-color: color-mix(in srgb, var(--gc-card-accent) 18%, var(--pt-line));
 }
 .goal-stat-dot {
   width: 6px;
@@ -1354,17 +1393,17 @@ details > summary:active {
   font-weight: 450;
 }
 .goal-stat-chip.is-waiting {
-  background: var(--pt-warn-soft);
-  border-color: color-mix(in srgb, var(--pt-warn) 28%, transparent);
-  color: color-mix(in srgb, var(--pt-warn) 86%, var(--pt-fg));
+  background: color-mix(in srgb, var(--pt-warn) 16%, color-mix(in srgb, var(--pt-bg) 52%, transparent));
+  border-color: color-mix(in srgb, var(--pt-warn) 32%, transparent);
+  color: color-mix(in srgb, var(--pt-warn) 88%, var(--pt-fg));
 }
 .goal-stat-chip.is-waiting .goal-stat-dot {
   background: var(--pt-warn);
 }
 .goal-stat-chip.is-working {
-  background: var(--pt-accent-soft);
-  border-color: color-mix(in srgb, var(--pt-accent) 28%, transparent);
-  color: color-mix(in srgb, var(--pt-accent) 88%, var(--pt-fg));
+  background: color-mix(in srgb, var(--pt-accent) 16%, color-mix(in srgb, var(--pt-bg) 52%, transparent));
+  border-color: color-mix(in srgb, var(--pt-accent) 32%, transparent);
+  color: color-mix(in srgb, var(--pt-accent) 90%, var(--pt-fg));
 }
 .goal-stat-chip.is-working .goal-stat-dot {
   background: var(--pt-accent);
@@ -1372,24 +1411,27 @@ details > summary:active {
   animation: ptPulse 1.8s ease-in-out infinite;
 }
 .goal-stat-chip.is-idle {
-  background: var(--pt-ok-soft);
-  border-color: color-mix(in srgb, var(--pt-ok) 28%, transparent);
-  color: color-mix(in srgb, var(--pt-ok) 84%, var(--pt-fg));
+  background: color-mix(in srgb, var(--pt-ok) 17%, color-mix(in srgb, var(--pt-bg) 52%, transparent));
+  border-color: color-mix(in srgb, var(--pt-ok) 32%, transparent);
+  color: color-mix(in srgb, var(--pt-ok) 86%, var(--pt-fg));
 }
 .goal-stat-chip.is-idle .goal-stat-dot {
   background: var(--pt-ok);
 }
 :root[data-theme="light"] .goal-stat-chip.is-waiting {
-  color: color-mix(in srgb, var(--pt-warn) 78%, var(--pt-fg));
-  border-color: color-mix(in srgb, var(--pt-warn) 24%, transparent);
+  background: color-mix(in srgb, var(--pt-warn) 13%, #ffffff);
+  color: color-mix(in srgb, var(--pt-warn) 72%, var(--pt-fg));
+  border-color: color-mix(in srgb, var(--pt-warn) 28%, transparent);
 }
 :root[data-theme="light"] .goal-stat-chip.is-working {
-  color: color-mix(in srgb, var(--pt-accent) 82%, var(--pt-fg));
-  border-color: color-mix(in srgb, var(--pt-accent) 24%, transparent);
+  background: color-mix(in srgb, var(--pt-accent) 12%, #ffffff);
+  color: color-mix(in srgb, var(--pt-accent) 78%, var(--pt-fg));
+  border-color: color-mix(in srgb, var(--pt-accent) 28%, transparent);
 }
 :root[data-theme="light"] .goal-stat-chip.is-idle {
-  color: color-mix(in srgb, var(--pt-ok) 76%, var(--pt-fg));
-  border-color: color-mix(in srgb, var(--pt-ok) 24%, transparent);
+  background: color-mix(in srgb, var(--pt-ok) 13%, #ffffff);
+  color: color-mix(in srgb, var(--pt-ok) 68%, var(--pt-fg));
+  border-color: color-mix(in srgb, var(--pt-ok) 28%, transparent);
 }
 
 /* Goal Companion Widget (#goal-companion) */
@@ -1403,8 +1445,9 @@ details > summary:active {
   margin-top: 9px;
   padding: 9px 10px;
   border-radius: var(--pt-r-md);
-  border: 1px solid color-mix(in srgb, var(--gc-tone) 18%, var(--pt-line));
-  background: color-mix(in srgb, var(--gc-tone) 6.5%, color-mix(in srgb, var(--pt-surface-2) 64%, transparent));
+  border: 1px solid color-mix(in srgb, var(--gc-accent) 22%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-bg) 54%, color-mix(in srgb, var(--gc-accent) 12%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -2101,9 +2144,9 @@ button.gc-pill:hover {
 }
 
 :root[data-theme="light"] .goal-companion {
-  background: color-mix(in srgb, #ffffff 74%, color-mix(in srgb, var(--gc-tone) 9%, transparent));
-  border-color: color-mix(in srgb, var(--gc-tone) 20%, rgba(15, 23, 42, 0.08));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  background: color-mix(in srgb, #ffffff 76%, color-mix(in srgb, var(--gc-accent) 12%, transparent));
+  border-color: color-mix(in srgb, var(--gc-accent) 22%, rgba(15, 23, 42, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 1px 2px color-mix(in srgb, var(--gc-accent) 8%, rgba(15, 23, 42, 0.04));
 }
 :root[data-theme="light"] .goal-companion[data-mood="unbound"],
 :root[data-theme="light"] .gc-skin-opt-preview[data-mood="unbound"],
@@ -2194,10 +2237,13 @@ button.gc-pill:hover {
 :root[data-theme="light"] .gc-seg.is-active {
   background: color-mix(in srgb, var(--gc-accent-2, var(--gc-prog-tone, var(--gc-tone))) 82%, #1d1f21);
 }
+:root[data-theme="light"] .gc-pct {
+  color: color-mix(in srgb, var(--gc-prog-tone, var(--gc-tone)) 76%, var(--pt-fg));
+}
 :root[data-theme="light"] .gc-skin-btn:not(:hover) {
   background: color-mix(in srgb, var(--gc-tone) 8%, #ffffff);
   border-color: color-mix(in srgb, var(--gc-tone) 24%, var(--pt-line));
-  color: color-mix(in srgb, var(--gc-tone) 64%, var(--pt-fg-2));
+  color: color-mix(in srgb, var(--gc-tone) 52%, var(--pt-fg));
 }
 :root[data-theme="light"] .gc-pill:not(:hover) {
   background: #ffffff;
@@ -2222,8 +2268,8 @@ button.gc-pill:hover {
   color: #4f46e5;
 }
 :root[data-theme="light"] .gc-pill.is-decisions:not(:hover) {
-  color: #92670a;
-  background: var(--pt-warn-soft);
+  color: #805908;
+  background: color-mix(in srgb, var(--pt-warn) 14%, #ffffff);
 }
 :root[data-theme="light"] .gc-pill.is-decisions:hover {
   color: #785306;
@@ -2232,7 +2278,7 @@ button.gc-pill:hover {
 }
 :root[data-theme="light"] .gc-pill.is-running:not(:hover) {
   color: #0369a1;
-  background: var(--pt-accent-soft);
+  background: color-mix(in srgb, var(--pt-accent) 12%, #ffffff);
 }
 :root[data-theme="light"] .gc-pill.is-running:hover {
   color: #075985;
@@ -2241,7 +2287,7 @@ button.gc-pill:hover {
 }
 :root[data-theme="light"] .gc-pill.is-mergeable:not(:hover) {
   color: #3d6b2d;
-  background: var(--pt-ok-soft);
+  background: color-mix(in srgb, var(--pt-ok) 15%, #ffffff);
 }
 :root[data-theme="light"] .gc-pill.is-mergeable:hover {
   color: #2f5522;
@@ -10593,6 +10639,24 @@ button.row-act.act-legacy-split:disabled {
 }
 .wd-patrol-chip.is-off {
   opacity: 0.72;
+}
+.goal-card .wd-patrol-chip.is-stalled {
+  background: color-mix(in srgb, var(--pt-danger) 16%, color-mix(in srgb, var(--pt-bg) 50%, transparent));
+}
+.goal-card .wd-patrol-chip.is-off {
+  background: color-mix(in srgb, var(--pt-bg) 42%, transparent);
+  border-color: color-mix(in srgb, var(--gc-card-accent) 20%, var(--pt-line));
+  opacity: 0.86;
+}
+:root[data-theme="light"] .goal-card .wd-patrol-chip.is-stalled {
+  background: color-mix(in srgb, var(--pt-danger) 11%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 40%, transparent);
+}
+:root[data-theme="light"] .goal-card .wd-patrol-chip.is-off {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: color-mix(in srgb, var(--gc-card-accent) 22%, var(--pt-line));
+  color: var(--pt-sub);
+  opacity: 0.88;
 }
 .wd-chip-dot {
   width: 6px;
