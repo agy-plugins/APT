@@ -1,7 +1,7 @@
 {
   "name": "apt",
   "displayName": "APT",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "APT (Antigravity Project Threads): Attention-first parallel dev workspace for Antigravity 2.0 — pin a calm Coordinator for decisions, dispatch isolated Git worktree or read-only background threads, and manage Pending Decisions, shared memory, and inline Preview chats in one live board.",
   "logo": "assets/logo.svg",
   "author": {
