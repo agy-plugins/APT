@@ -4,12 +4,14 @@
   const BOARD_POLL_MS = 2200;
   const BOARD_POLL_IDLE_MS = 6000;
   const BOARD_POLL_WHILE_THREAD_OPEN_MS = 10_000;
-  const BOARD_POLL_BLURRED_MS = 12_000;
+  const BOARD_POLL_BLURRED_MS = 4400;
   const BOARD_POLL_BLURRED_IDLE_MS = 30_000;
+  const BOARD_POLL_HIDDEN_MS = 12_000;
   const CHAT_POLL_MS = 1200;
   const CHAT_POLL_IDLE_MS = 6000;
-  const CHAT_POLL_BLURRED_MS = 10_000;
+  const CHAT_POLL_BLURRED_MS = 2400;
   const CHAT_POLL_BLURRED_IDLE_MS = 30_000;
+  const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
   const EXPECTED_SERVER_API_REVISION = 25;
@@ -5779,7 +5781,9 @@
   };
 
   const isPanelHidden = () =>
-    document.hidden || window.innerWidth === 0 || window.innerHeight === 0;
+    (typeof document !== 'undefined' &&
+      (Boolean(document.hidden) || document.visibilityState === 'hidden')) ||
+    (typeof window !== 'undefined' && (window.innerWidth === 0 || window.innerHeight === 0));
 
   async function syncHostConversationScope() {
     const startEpoch = scopeEpoch;
@@ -13737,7 +13741,9 @@
           ? document.getElementById('task-dossier-screen')
           : null;
     if (screenEl && screenEl.hidden) return false;
-    if (typeof document !== 'undefined' && document.hidden) return false;
+    if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) {
+      return false;
+    }
     if (dossierLoading || dossierActionBusy || dossierBgPollPromise) return false;
     const bgStatus = String(dossierData?.backgroundRefresh?.status || '')
       .trim()
@@ -15531,7 +15537,15 @@
   }
 
   function refreshRelativeTimeElements(rootEl = null, nowMs = Date.now()) {
-    if (typeof document === 'undefined' || document.hidden) return 0;
+    if (
+      typeof isPanelHidden === 'function'
+        ? isPanelHidden()
+        : typeof document === 'undefined' ||
+          Boolean(document.hidden) ||
+          document.visibilityState === 'hidden'
+    ) {
+      return 0;
+    }
     const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
     const targets = [];
     if (rootEl) {
@@ -42205,6 +42219,8 @@
     if (modelMenuOpen && modelMenuHoverFamilyKey && !modelMenuFamilyKey) {
       repositionModelSubmenu();
     }
+    if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
+    if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
   });
 
   document.addEventListener(
@@ -43767,12 +43783,16 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && typeof hideSelectionQuotePopover === 'function') {
+    const panelHidden =
+      typeof isPanelHidden === 'function'
+        ? isPanelHidden()
+        : Boolean(document.hidden) || document.visibilityState === 'hidden';
+    if (panelHidden && typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
     }
     if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
-    if (!document.hidden) {
+    if (!panelHidden) {
       if (typeof refreshRelativeTimeElements === 'function') {
         refreshRelativeTimeElements();
       }
@@ -46646,7 +46666,15 @@
   function refreshLiveThreadDurations(nowMs = Date.now()) {
     if (typeof threadsSectionCollapsed !== 'undefined' && threadsSectionCollapsed) return;
     if (!lastSnap || !Array.isArray(lastSnap.threads) || !lastSnap.threads.length) return;
-    if (typeof document === 'undefined' || document.hidden) return;
+    if (
+      typeof isPanelHidden === 'function'
+        ? isPanelHidden()
+        : typeof document === 'undefined' ||
+          Boolean(document.hidden) ||
+          document.visibilityState === 'hidden'
+    ) {
+      return;
+    }
     if (typeof document.getElementById !== 'function') return;
     const cardsEl = document.getElementById('threads-cards');
     if (!cardsEl || typeof cardsEl.querySelectorAll !== 'function') return;
@@ -46712,6 +46740,7 @@
   }
 
   function getEffectiveBoardPollMs(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const hidden = typeof isPanelHidden === 'function' && isPanelHidden();
     const unfocused = isWindowUnfocused();
     const running =
       typeof isBoardLiveActive === 'function'
@@ -46719,6 +46748,13 @@
         : typeof hasActiveRunningThreads === 'function'
           ? hasActiveRunningThreads(snap)
           : false;
+    if (hidden) {
+      return running
+        ? typeof BOARD_POLL_HIDDEN_MS === 'number'
+          ? BOARD_POLL_HIDDEN_MS
+          : 12_000
+        : BOARD_POLL_BLURRED_IDLE_MS;
+    }
     if (unfocused) {
       return running ? BOARD_POLL_BLURRED_MS : BOARD_POLL_BLURRED_IDLE_MS;
     }
@@ -46726,6 +46762,7 @@
   }
 
   function getEffectiveChatPollMs(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
+    const hidden = typeof isPanelHidden === 'function' && isPanelHidden();
     const unfocused = isWindowUnfocused();
     let running =
       typeof isBoardLiveActive === 'function'
@@ -46742,6 +46779,13 @@
         running = true;
       }
     }
+    if (hidden) {
+      return running
+        ? typeof CHAT_POLL_HIDDEN_MS === 'number'
+          ? CHAT_POLL_HIDDEN_MS
+          : 10_000
+        : CHAT_POLL_BLURRED_IDLE_MS;
+    }
     if (unfocused) {
       return running ? CHAT_POLL_BLURRED_MS : CHAT_POLL_BLURRED_IDLE_MS;
     }
@@ -46751,7 +46795,15 @@
   function syncPanelMotionState(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
     const root = typeof document !== 'undefined' ? document.documentElement : null;
     if (!root || !root.classList || typeof root.classList.toggle !== 'function') return;
-    root.classList.toggle('pt-anim-paused', isWindowUnfocused());
+    // Pause infinite CSS animations only when the panel itself is hidden (not on visible window blur)
+    const pausedByHidden =
+      typeof isPanelHidden === 'function'
+        ? Boolean(isPanelHidden())
+        : Boolean(
+            typeof document !== 'undefined' &&
+              (document.hidden || document.visibilityState === 'hidden'),
+          );
+    root.classList.toggle('pt-anim-paused', pausedByHidden);
     const liveActive =
       typeof isBoardLiveActive === 'function'
         ? isBoardLiveActive(snap)
@@ -46762,8 +46814,12 @@
   }
 
   function shouldRunLiveDurationTimer(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
-    if (typeof document === 'undefined' || document.hidden) return false;
-    if (typeof isWindowBlurred !== 'undefined' && isWindowBlurred) return false;
+    if (typeof document === 'undefined') return false;
+    const panelHidden =
+      typeof isPanelHidden === 'function'
+        ? Boolean(isPanelHidden())
+        : Boolean(document.hidden) || document.visibilityState === 'hidden';
+    if (panelHidden) return false;
     if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) return false;
     if (typeof openThreadId !== 'undefined' && openThreadId) return false;
     if (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) return false;

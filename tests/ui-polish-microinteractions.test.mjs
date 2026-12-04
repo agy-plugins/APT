@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1232,6 +1232,28 @@ test('4. View B renderThreadItems & bindSubDetailsToggleEvents: explicit open re
   assert.equal(liveTrace3.querySelector('.trace-body').classList.contains('pt-reveal-in'), true);
 });
 
+function extractCssRuleBlock(css, selectorPrefix) {
+  const idx = css.indexOf(selectorPrefix);
+  assert.notEqual(idx, -1, `Could not find CSS block "${selectorPrefix}"`);
+  const openIdx = css.indexOf('{', idx);
+  assert.notEqual(openIdx, -1, `Could not find opening brace for "${selectorPrefix}"`);
+  let depth = 0;
+  for (let i = openIdx; i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(idx, i + 1);
+    }
+  }
+  throw new Error(`Unclosed CSS block for "${selectorPrefix}"`);
+}
+
+function parseCssPct(block, varName) {
+  const m = new RegExp(`${varName.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}:\\s*([0-9.]+)%`).exec(block);
+  assert.ok(m, `Expected percentage variable ${varName} in block:\n${block}`);
+  return Number(m[1]);
+}
+
 test('5. Goal card mood atmosphere, de-boxed .gc-focus-btn, skin/branch pill coloring, and segmented progress gradient invariants', () => {
   const cssNoComments = THEME_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal((cssNoComments.match(/\binfinite\b/g) || []).length, 19);
@@ -1250,4 +1272,134 @@ test('5. Goal card mood atmosphere, de-boxed .gc-focus-btn, skin/branch pill col
   assert.match(THEME_CSS, /\.gc-skin-btn::before\s*\{/);
   assert.match(THEME_CSS, /\.gc-pill\.is-branch\s*\{[\s\S]*?color-mix\(/);
   assert.match(APP_JS, /typeof elGoalCard !== ['"]undefined['"] && elGoalCard/);
+});
+
+test('6. Full-card 7-mood continuous tinting, inner companion layering, contrast/focus-visible preservation & repo-wide LF hygiene', () => {
+  const cssNoComments = THEME_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal((cssNoComments.match(/\binfinite\b/g) || []).length, 19);
+  assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(cssNoComments), false);
+  assert.equal(THEME_CSS.includes('\u00b7'), false);
+  assert.equal(APP_JS.includes('\u00b7'), false);
+  assert.equal(SELF_SRC.includes('\u00b7'), false);
+
+  // Repo-wide strict LF check on every .mjs file
+  const crlfMjs = [];
+  const walkMjs = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === '.worktrees') continue;
+      const fullPath = join(dir, ent.name);
+      if (ent.isDirectory()) walkMjs(fullPath);
+      else if (ent.isFile() && ent.name.endsWith('.mjs')) {
+        if (readFileSync(fullPath).includes(13)) crlfMjs.push(fullPath);
+      }
+    }
+  };
+  walkMjs(REPO_ROOT);
+  assert.deepEqual(crlfMjs, [], `All .mjs files must use strict LF: ${crlfMjs.join(', ')}`);
+
+  // Outer .goal-card continuous 3-stop mood gradient (no pure var(--pt-surface) / var(--gc-card-surface) fallback in middle stop)
+  const goalCardBlock = extractCssRuleBlock(cssNoComments, '.goal-card {');
+  assert.equal(/overflow\s*:\s*hidden/i.test(goalCardBlock), false);
+  assert.match(goalCardBlock, /--gc-card-tint-1:/);
+  assert.match(goalCardBlock, /--gc-card-tint-mid:/);
+  assert.match(goalCardBlock, /--gc-card-tint-2:/);
+  assert.match(goalCardBlock, /--gc-card-hover-boost:/);
+  const gradMatch = /background:\s*linear-gradient\(\s*135deg,([\s\S]*?)\)\s*;/.exec(goalCardBlock);
+  assert.ok(gradMatch, 'Missing linear-gradient(135deg, ...) in .goal-card');
+  const gradStopsText = gradMatch[1];
+  assert.equal(
+    /,\s*var\(--(?:gc-card-surface|pt-surface(?:-1)?)\)\s+\d+%/i.test(gradStopsText),
+    false,
+    'Gradient mid stop must NOT fall back to untinted surface',
+  );
+  assert.match(gradStopsText, /var\(--gc-card-tint-1\)[\s\S]*0%/);
+  assert.match(gradStopsText, /var\(--gc-card-tint-mid\)[\s\S]*50%/);
+  assert.match(gradStopsText, /var\(--gc-card-tint-2\)[\s\S]*100%/);
+
+  // All 7 moods in dark & light themes carry continuous non-trivial tinting & matching borders
+  const activeMoods = ['working', 'turbo', 'waiting', 'ready', 'alert', 'idle'];
+  for (const mood of [...activeMoods, 'unbound']) {
+    for (const prefix of [
+      `.goal-card[data-mood="${mood}"] {`,
+      `:root[data-theme="light"] .goal-card[data-mood="${mood}"] {`,
+    ]) {
+      const block = extractCssRuleBlock(cssNoComments, prefix);
+      assert.match(block, /--gc-card-accent:/);
+      assert.match(block, /--gc-card-accent-2:/);
+      const t1 = parseCssPct(block, '--gc-card-tint-1');
+      const tm = parseCssPct(block, '--gc-card-tint-mid');
+      const t2 = parseCssPct(block, '--gc-card-tint-2');
+      const bm = parseCssPct(block, '--gc-card-border-mix');
+      assert.ok(t1 > tm && tm > t2, `${prefix} tint stops must descend smoothly (${t1} -> ${tm} -> ${t2})`);
+      if (mood === 'unbound') {
+        assert.ok(t1 >= 8 && t1 <= 12 && tm >= 6 && t2 >= 5, `${prefix} unbound tint must stay softly tinted yet restrained`);
+        assert.ok(bm >= 18 && bm <= 26, `${prefix} unbound border mix expected 18-26%, got ${bm}%`);
+      } else {
+        assert.ok(t1 >= 14 && t1 <= 20, `${prefix} tint-1 expected 14-20%, got ${t1}%`);
+        assert.ok(tm >= 11 && tm <= 15, `${prefix} tint-mid expected 11-15%, got ${tm}%`);
+        assert.ok(t2 >= 9 && t2 <= 13, `${prefix} tint-2 expected 9-13%, got ${t2}%`);
+        assert.ok(bm >= 30 && bm <= 38, `${prefix} border-mix expected 30-38%, got ${bm}%`);
+      }
+    }
+  }
+
+  // Hover lift without losing mood tinting
+  for (const hoverSel of [
+    '.goal-card:hover {',
+    '.goal-card.clickable:hover {',
+    ':root[data-theme="light"] .goal-card:hover {',
+    ':root[data-theme="light"] .goal-card.clickable:hover {',
+  ]) {
+    const hoverBlock = extractCssRuleBlock(cssNoComments, hoverSel);
+    assert.match(hoverBlock, /--gc-card-hover-boost:\s*[1-9]/);
+    assert.match(hoverBlock, /border-color:/);
+    assert.match(hoverBlock, /box-shadow:/);
+  }
+
+  // Inner #goal-companion translucent layered card & text contrast across dark/light themes
+  const compDarkBlock = extractCssRuleBlock(cssNoComments, '.goal-companion {');
+  assert.match(compDarkBlock, /background:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+\d+%,\s*color-mix\(in srgb,\s*var\(--gc-accent\)\s+\d+%,\s*transparent\)\)/);
+  const compLightBlock = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .goal-companion {');
+  assert.match(compLightBlock, /background:\s*color-mix\(in srgb,\s*#ffffff\s+\d+%,\s*color-mix\(in srgb,\s*var\(--gc-accent\)\s+\d+%,\s*transparent\)\)/);
+
+  // Preserve c06642b light kicker contrast, readable sub-empty/stat-chips/pills & 7f22cbe :focus-visible focus rings
+  const lightKickerBlock = extractCssRuleBlock(
+    cssNoComments,
+    ':root[data-theme="light"] .goal-card:not([data-mood="unbound"]) #goal-kicker-text {',
+  );
+  assert.match(lightKickerBlock, /color:\s*color-mix\(in srgb,\s*var\(--gc-card-accent\)\s+42%,\s*var\(--pt-fg\)\)/);
+
+  const emptySubBlock = extractCssRuleBlock(cssNoComments, '.goal-sub-empty {');
+  assert.match(emptySubBlock, /color:\s*var\(--pt-sub\);/);
+
+  for (const chipSel of [
+    ':root[data-theme="light"] .goal-stat-chip.is-waiting {',
+    ':root[data-theme="light"] .goal-stat-chip.is-working {',
+    ':root[data-theme="light"] .goal-stat-chip.is-idle {',
+  ]) {
+    const chipBlock = extractCssRuleBlock(cssNoComments, chipSel);
+    assert.match(chipBlock, /background:\s*color-mix\([^;]*#ffffff\)/);
+  }
+
+  const parsedRules = [];
+  for (const m of cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    parsedRules.push({ selector: m[1].trim(), body: m[2] });
+  }
+  for (const [focusSel, tokenRe] of [
+    ['.gc-focus-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-tone\)\s*76%,\s*transparent\)/],
+    ['.gc-prog-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-prog-tone,\s*var\(--gc-tone\)\)\s*76%,\s*transparent\)/],
+    [':root[data-theme="light"] .gc-focus-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-tone\)\s*78%,\s*#1e293b\)/],
+    [':root[data-theme="light"] .gc-prog-btn:focus-visible:not(:disabled)', /color-mix\(in srgb,\s*var\(--gc-prog-tone,\s*var\(--gc-tone\)\)\s*78%,\s*#1e293b\)/],
+  ]) {
+    const dedicated = parsedRules.find((r) => r.selector === focusSel);
+    assert.ok(dedicated, `Missing dedicated ${focusSel} focus ring rule`);
+    assert.match(dedicated.body, /outline:\s*2px solid\b/);
+    assert.match(dedicated.body, tokenRe);
+    assert.match(dedicated.body, /outline-offset:\s*1px;/);
+  }
+  for (const r of parsedRules) {
+    if (/(?:\.gc-focus-btn|\.gc-prog-btn):focus-visible/.test(r.selector)) {
+      assert.equal(/outline\s*:\s*(?:none|0)\b/i.test(r.body), false, `${r.selector} must not suppress outline`);
+    }
+  }
 });
