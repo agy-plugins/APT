@@ -1846,7 +1846,7 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
     assert.ok(found, `Expected exact CSS rule "${exactSelector}"`);
     return found.body;
   };
-  const columnSelectorRe = /\.(?:overview-live-card|running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item)(?![a-zA-Z0-9_-])/;
+  const columnSelectorRe = /\.(?:overview-live-card|running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item|decision-card)(?![a-zA-Z0-9_-])/;
   const matchedColumnRules = parsedRules.filter((r) => columnSelectorRe.test(r.selector));
   assert.ok(matchedColumnRules.length >= 40, 'Expected full set of sidebar card/row rules');
   for (const rule of matchedColumnRules) {
@@ -1874,6 +1874,10 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
     ':root[data-theme="light"] .pt-ctask-card',
     '.pt-ctask-arch-task-item',
     ':root[data-theme="light"] .pt-ctask-arch-task-item',
+    '.decision-card',
+    ':root[data-theme="light"] .decision-card',
+    ':root[data-status-tint="off"] .decision-card',
+    ':root[data-theme="light"][data-status-tint="off"] .decision-card',
   ]) {
     const block = getExactRuleBody(baseSel);
     assert.match(block, /box-shadow:\s*inset 0 1px 0\b/, `${baseSel} must mirror .goal-card top subtle highlight without left bar`);

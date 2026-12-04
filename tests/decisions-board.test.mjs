@@ -2205,6 +2205,57 @@ test('Pending Decisions cards render escaped dec-NNN ID badge for explicit decis
   assert.match(cssNoComments, /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.decision-id-badge/);
   assert.match(cssNoComments, /@media\s*\(max-width:\s*320px\)\s*\{[\s\S]*?\.decision-id-badge/);
 
+  // 6. .decision-card left-edge parity (thr-477 P2-1): zero solid left bar, uniform 1px border + top soft highlight across dark/light/off
+  const decisionCardRules = [...cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map((m) => ({ selector: m[1].trim(), body: m[2] }))
+    .filter((r) => /\.decision-card(?![a-zA-Z0-9_-])/.test(r.selector));
+  assert.ok(decisionCardRules.length >= 10, 'Expected full set of .decision-card dark/light/off rules');
+  for (const r of decisionCardRules) {
+    assert.equal(/\bborder-left(?:-width|-style|-color)?\s*:/i.test(r.body), false, `${r.selector} must not set border-left`);
+    assert.equal(
+      /\binset\s+(?!0(?:\s|px\b))-?[0-9.]+px\s+0\b/i.test(r.body),
+      false,
+      `${r.selector} must not use horizontal inset left bar`,
+    );
+  }
+  for (const selRe of [
+    /^\.decision-card$/,
+    /^\.decision-card\.is-auto$/,
+    /^:root\[data-theme="light"\] \.decision-card$/,
+    /^:root\[data-theme="light"\] \.decision-card\.is-auto$/,
+    /^:root\[data-status-tint="off"\] \.decision-card$/,
+    /^:root\[data-status-tint="off"\] \.decision-card\.is-auto$/,
+    /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.decision-card$/,
+    /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.decision-card\.is-auto$/,
+  ]) {
+    const matched = decisionCardRules.find((r) => selRe.test(r.selector));
+    assert.ok(matched, `Missing .decision-card rule matching ${selRe}`);
+    assert.match(matched.body, /box-shadow:\s*inset 0 1px 0\b/, `${matched.selector} must use top soft inset 0 1px 0 highlight`);
+  }
+  for (const hoverSelRe of [
+    /^\.decision-card:hover$/,
+    /^\.decision-card\.is-auto:hover$/,
+    /^:root\[data-theme="light"\] \.decision-card:hover$/,
+    /^:root\[data-theme="light"\] \.decision-card\.is-auto:hover$/,
+    /^:root\[data-status-tint="off"\] \.decision-card:hover/,
+    /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.decision-card:hover/,
+  ]) {
+    const matched = decisionCardRules.find((r) => hoverSelRe.test(r.selector));
+    assert.ok(matched, `Missing .decision-card hover rule matching ${hoverSelRe}`);
+  }
+  assert.match(
+    decisionCardRules.find((r) => r.selector === ':root[data-status-tint="off"] .decision-card').body,
+    /border-color:\s*var\(--pt-line\)/,
+  );
+  assert.match(
+    decisionCardRules.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .decision-card').body,
+    /border-color:\s*var\(--pt-line\)/,
+  );
+  assert.match(
+    decisionCardRules.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .decision-card').body,
+    /background:\s*#ffffff;/,
+  );
+
   // Ensure LF line endings on this test file
   const selfRaw = readFileSync(new URL(import.meta.url));
   assert.equal(selfRaw.includes(Buffer.from('\r')), false, 'tests/decisions-board.test.mjs must use LF');

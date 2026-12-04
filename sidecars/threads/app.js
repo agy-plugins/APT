@@ -13635,15 +13635,6 @@
             const isAdvOpen = Boolean(
               todoAdvCap && !isDone && dossierTodoAdvanceOpenIndex === todoIdx,
             );
-            const rowClasses = [
-              'pt-dossier-todo-item',
-              isDone ? 'is-done' : '',
-              isEditing ? 'is-editing' : '',
-              isSelected ? 'is-selected' : '',
-              isAdvOpen ? 'is-advancing' : '',
-            ]
-              .filter(Boolean)
-              .join(' ');
             const hItem = hierarchy.items[arrayIdx] || {
               depth: 0,
               siblingGroupId: 0,
@@ -13651,6 +13642,19 @@
               prevSiblingArrayIdx: arrayIdx > 0 ? arrayIdx - 1 : -1,
               nextSiblingArrayIdx: arrayIdx < todosList.length - 1 ? arrayIdx + 1 : -1,
             };
+            const rawDepth = Number(hItem.depth);
+            const todoDepth = Number.isInteger(rawDepth) && rawDepth >= 0 ? rawDepth : 0;
+            const todoIndentLevel = Math.min(3, todoDepth);
+            const rowClasses = [
+              'pt-dossier-todo-item',
+              todoDepth > 0 ? 'is-nested' : '',
+              isDone ? 'is-done' : '',
+              isEditing ? 'is-editing' : '',
+              isSelected ? 'is-selected' : '',
+              isAdvOpen ? 'is-advancing' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
             const hasSiblings = hItem.groupSize >= 2;
             const dragDisabledAttr = busyAttr || isAnyTodoEditing || !hasSiblings ? ' disabled' : '';
             const moveUpDisabledAttr =
@@ -13701,7 +13705,7 @@
                 </div>`
               : '';
             return `
-              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" data-todo-depth="${hItem.depth}" data-sibling-group="${hItem.siblingGroupId}">
+              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" data-todo-depth="${todoDepth}" data-todo-indent="${todoIndentLevel}" data-sibling-group="${hItem.siblingGroupId}">
                 <div class="pt-dossier-todo-row">
                   ${reorderControlsHtml}
                   <input type="checkbox" class="pt-dossier-todo-chk" data-action="dossier-todo-toggle" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-checked="${isDone ? '1' : '0'}" aria-label="${esc(t.dossierTodoToggleAria(rawText))}"${isDone ? ' checked' : ''}${busyAttr} />
