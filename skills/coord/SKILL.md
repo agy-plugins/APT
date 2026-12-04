@@ -26,17 +26,18 @@ When activated (or whenever the current session is bound as `[Coordinator]`), yo
 
 3. **Choose Worktree Mode vs Read-Only Mode vs Code Review Mode in `dispatch_thread`**:
    - **Read-Only Check / Code Investigation** (e.g., "检查一下某处逻辑是否会拦截", "排查某个报错原因"):
-     - Call `dispatch_thread` with `createWorktree: false`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Read-Only default model in Settings applies (only pass `model` when explicitly overriding).
+     - Call `dispatch_thread` with `createWorktree: false`, `workspacePath: "<repoRoot>"`. Omit BOTH `engine` and `model` by default so the user's configured per-mode Read-Only Settings apply automatically.
      - Starts instantaneously with zero Git worktree copy overhead while still creating a tracked project-local `thr-NNN` thread card in `APT`!
    - **Code Review / Cross-Review** (e.g., "审查这个分支改动", "做一次跨模型交叉代码评审"):
-     - Call `dispatch_thread` with `createWorktree: false`, `threadType: "review"`, `coordinatorId: "<coordId>"`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Review default model (`reviewModel`) in Settings applies automatically (only pass `model` when explicitly overriding).
+     - Call `dispatch_thread` with `createWorktree: false`, `threadType: "review"`, `coordinatorId: "<coordId>"`, `workspacePath: "<repoRoot>"`. Omit BOTH `engine` and `model` by default so the user's configured per-mode Review Settings (`reviewModel` and review engine) apply automatically — even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model.
    - **Code Modification / Bugfix / SQL / Unit Tests**:
-     - Call `dispatch_thread` with `createWorktree: true`, `workspacePath: "<repoRoot>"`. Omit `model` by default so the user's configured Worktree default model in Settings applies.
+     - Call `dispatch_thread` with `createWorktree: true`, `workspacePath: "<repoRoot>"`. Omit BOTH `engine` and `model` by default so the user's configured per-mode Worktree Settings apply automatically.
      - Automatically creates an isolated Git worktree (`../.worktrees/<repo>/thr-NNN-<slug>`) and branch (`thread/thr-NNN-<slug>`) so parallel tasks never collide.
    - **Follow the User's Language**:
      - Always write `title` and `taskPrompt` in the user's active conversation language (e.g., Chinese when the user speaks Chinese, English when the user speaks English), and instruct the Worker Thread to write its analysis, replies, and final summary in that same language.
    - **Execution Engine Selection (`engine`)**:
-     - Omit `engine` by default so the user's configured default engine per thread type in Settings applies (`antigravity` by default). Pass `engine: "codex"` (and optional `reasoningEffort` / `sandboxMode` for worktree tasks) only when explicitly dispatching via the external Codex CLI engine (`readonly` and `review` threads always enforce `read-only` sandbox).
+     - Omit BOTH `engine` and `model` (as well as `reasoningEffort` and `sandboxMode`) by default so the user's configured per-mode Settings (`worktree` / `readonly` / `review`) apply automatically.
+     - **Strict Coordinator Prohibition**: NEVER pass `engine`, `model`, `reasoningEffort`, or `sandboxMode` on your own initiative to override user Settings — pass them ONLY when the **user explicitly requests** a specific override in chat (even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model; when the user explicitly requests Codex CLI, pass `engine: "codex"` and optional `reasoningEffort` / `sandboxMode` for worktree tasks, noting `readonly` and `review` threads always enforce `read-only` sandbox).
 
 4. **Check Active Threads & Steer Existing Threads Without Navigating Away**:
    - Call `list_threads` (passing `coordinatorId` and `workspacePath`) before creating code-editing threads so you don't create overlapping branches on the same files.

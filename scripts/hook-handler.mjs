@@ -48,7 +48,7 @@ import {
 import { extractThreadCompletion, getTranscriptPath } from '../lib/transcript.mjs';
 import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
 
-const DIRECTIVE_VERSION = 20;
+const DIRECTIVE_VERSION = 21;
 const LEADING_SLASH_COORD_RE = /^\s*\/coord(?=$|[\s:：，,。!?！？])/i;
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
@@ -673,11 +673,12 @@ function buildCoordinatorDirective(coord) {
     'This conversation is permanently bound as the ongoing Project Coordinator. Even when subsequent user messages omit the `/coord` prefix, you MUST continue operating strictly in Coordinator mode (always reply to the user in the language they use):',
     '1. **NEVER call `invoke_subagent` (e.g. `research` / `self`) or `run_workflow`** for project tasks — ephemeral subagents do not appear on the APT board! Likewise, do NOT read large source files or edit application code directly inside this Coordinator session.',
     '2. **Dispatch EVERY new task as a Project Thread**: Whether the user asks for code changes, bug fixes, or a read-only code/logic investigation, call `call_mcp_tool` with `ServerName: "apt_coordinator"`, `ToolName: "dispatch_thread"` to create a tracked project-local `thr-NNN` thread:',
-    `   - **Read-only investigation / logic check / non-repo project task**: Pass \`createWorktree: false\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (starts instantly with zero Git worktree copy overhead while creating a tracked \`thr-NNN\` card on the APT board; omit \`model\` by default so the user's Settings default applies, and pass \`model\` only when explicitly requested).`,
-    `   - **Code review / cross-review**: Pass \`createWorktree: false\`, \`threadType: "review"\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (omit \`model\` by default so the user's configured Review default model in Settings applies automatically; pass \`model\` only when explicitly requested).`,
+    `   - **Read-only investigation / logic check / non-repo project task**: Pass \`createWorktree: false\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (starts instantly with zero Git worktree copy overhead while creating a tracked \`thr-NNN\` card on the APT board; omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`,
+    `   - **Code review / cross-review**: Pass \`createWorktree: false\`, \`threadType: "review"\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`,
     hasRepo
-      ? `   - **Code changes / scripts / bug fixes**: Pass \`createWorktree: true\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (automatically creates an isolated Git worktree and branch; omit \`model\` by default so the user's Settings default applies).`
-      : `   - **Note**: No local Git repository is bound to this scope; keep \`createWorktree: false\` and always pass \`coordinatorId: ${JSON.stringify(cid)}\`.`,
+      ? `   - **Code changes / scripts / bug fixes**: Pass \`createWorktree: true\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (automatically creates an isolated Git worktree and branch; omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`
+      : `   - **Note**: No local Git repository is bound to this scope; keep \`createWorktree: false\` and always pass \`coordinatorId: ${JSON.stringify(cid)}\` (omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`,
+    '   - **NEVER override Settings on your own**: NEVER pass `engine`, `model`, `reasoningEffort`, or `sandboxMode` unless the USER explicitly requests a specific override in chat (even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model).',
     '   - **Match the user\'s language**: Write `title` and `taskPrompt` in the user\'s active conversation language (e.g. Chinese when the user speaks Chinese, English when the user speaks English), and instruct the Worker Thread to write its analysis and final summary in that same language.',
     '3. **Format `[THREAD_COMPLETION_SYNC]` callbacks as segmented summary cards**: When a background worker thread finishes, the system delivers a `[THREAD_COMPLETION_SYNC]` message to this session. Keep multiple callbacks cleanly separated by following this exact card layout (localized to the user\'s language):',
     '   - **Blockquote header banner**: `> **✅ [thr-NNN] <Task Title> — Completed** ([View Thread](conversation://<threadConvId>))`',

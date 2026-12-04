@@ -897,7 +897,7 @@ test('Issue #7: MCP schema, protocol docs, Sidecar capabilities/revision, 3-loca
   assert.match(mainMjs, /['"]unified_local_thread_id['"]/);
   assert.match(mainMjs, /threadType:\s*data\.threadType\s*\|\|\s*''/);
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*25\s*;/);
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*21\s*;/);
   assert.match(hookMjs, /threadType:\s*"review"/);
   assert.match(skillMd, /threadType:\s*"review"/);
   assert.match(rulesMd, /threadType:\s*"review"/);
