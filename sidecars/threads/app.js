@@ -6198,15 +6198,15 @@
     if (!force && themeProbeInitialized && nextSig === lastThemeProbeSignature) {
       return false;
     }
-    lastThemeProbeSignature = nextSig;
-    themeProbeInitialized = true;
     const probe = document.createElement('span');
     probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background,#131416)';
     document.documentElement.appendChild(probe);
     const c = getComputedStyle(probe).color;
     probe.remove();
     const nums = (c.match(/[\d.]+/g) || []).map(Number);
-    if (nums.length < 3) return false;
+    if (nums.length < 3 || nums.slice(0, 3).some((v) => !Number.isFinite(v))) return false;
+    lastThemeProbeSignature = nextSig;
+    themeProbeInitialized = true;
     const scale = c.startsWith('color(') ? 1 : 255;
     const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -19348,7 +19348,7 @@
     return 'ready';
   }
 
-  function renderSwarmRow(th) {
+  function renderSwarmRow(th, decisionThreadIdsOrFlag = null) {
     const t = L();
     const isWorking = th.bucket === 'working';
     const isWaiting = th.bucket === 'waiting';
@@ -19358,6 +19358,15 @@
       !isWorking &&
       (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
     const isStalled = Boolean(!isArchived && th.watchdog?.stalled);
+    const hasPendingDecision =
+      !isArchived &&
+      (typeof decisionThreadIdsOrFlag === 'boolean'
+        ? decisionThreadIdsOrFlag
+        : Boolean(
+            decisionThreadIdsOrFlag &&
+              typeof decisionThreadIdsOrFlag.has === 'function' &&
+              decisionThreadIdsOrFlag.has(th.threadId),
+          ));
     const activeWorkerId = getActiveMainWorkerConvId();
     const isActiveMain = Boolean(
       activeWorkerId && th.conversationId && th.conversationId === activeWorkerId,
@@ -19443,12 +19452,12 @@
     const subCls = isWorking ? 'qrow-sub animate-shimmer-text' : 'qrow-sub';
     const qrowVisualStatus =
       typeof resolveThreadVisualStatus === 'function'
-        ? resolveThreadVisualStatus(th)
+        ? resolveThreadVisualStatus(th, hasPendingDecision)
         : isArchived
           ? 'archived'
           : isErrorState || isStalled
             ? 'error'
-            : isWaiting
+            : isWaiting || hasPendingDecision
               ? 'waiting'
               : isWorking
                 ? 'running'
@@ -19473,7 +19482,7 @@
     `;
   }
 
-  function renderRunningCard(working) {
+  function renderRunningCard(working, decisionThreadIds = null) {
     if (!working.length) return '';
     const t = L();
     const hasStalled = working.some((th) => Boolean(th?.watchdog?.stalled));
@@ -19486,14 +19495,35 @@
           <span class="running-count">${working.length}</span>
         </div>
         <div class="running-list">
-          ${working.map(renderSwarmRow).join('')}
+          ${working.map((th) => renderSwarmRow(th, decisionThreadIds)).join('')}
         </div>
       </div>
     `;
   }
 
-  function renderTasksCard(waiting, idle, workingCount, totalCount) {
+  function renderTasksCard(
+    waiting,
+    idle,
+    workingOrCount,
+    totalCount,
+    workingOrOpts = null,
+    decisionThreadIdsArg = null,
+  ) {
     const t = L();
+    const workingArr = Array.isArray(workingOrCount)
+      ? workingOrCount
+      : Array.isArray(workingOrOpts)
+        ? workingOrOpts
+        : Array.isArray(workingOrOpts?.working)
+          ? workingOrOpts.working
+          : [];
+    const workingCount = Array.isArray(workingOrCount)
+      ? workingOrCount.length
+      : Number(workingOrCount) || 0;
+    const decisionThreadIds =
+      decisionThreadIdsArg ||
+      (!Array.isArray(workingOrOpts) && workingOrOpts?.decisionThreadIds) ||
+      null;
     const nonRunningCount = waiting.length + idle.length;
     if (totalCount === 0) return '';
 
@@ -19521,7 +19551,7 @@
           <div class="tasks-body">
             <div class="tasks-subsec">
               <div class="tasks-subhead">${esc(t.subheadRecent(merged.length))}</div>
-              ${merged.map(renderSwarmRow).join('')}
+              ${merged.map((th) => renderSwarmRow(th, decisionThreadIds)).join('')}
             </div>
           </div>
         `;
@@ -19531,7 +19561,7 @@
           subsecs.push(`
             <div class="tasks-subsec">
               <div class="tasks-subhead warn">${esc(t.subheadWaiting(waiting.length))}</div>
-              ${waiting.map(renderSwarmRow).join('')}
+              ${waiting.map((th) => renderSwarmRow(th, decisionThreadIds)).join('')}
             </div>
           `);
         }
@@ -19539,7 +19569,7 @@
           subsecs.push(`
             <div class="tasks-subsec">
               <div class="tasks-subhead">${esc(t.subheadCompleted(idle.length))}</div>
-              ${idle.map(renderSwarmRow).join('')}
+              ${idle.map((th) => renderSwarmRow(th, decisionThreadIds)).join('')}
             </div>
           `);
         }
@@ -19547,18 +19577,31 @@
       }
     }
 
-    const hasErrOrStall =
-      waiting.some(
-        (th) =>
-          th &&
+    const isThreadErrOrStall = (th) => {
+      if (!th || th.archived) return false;
+      if (th.watchdog?.stalled) return true;
+      if (th.bucket === 'working') return false;
+      return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
+    };
+    const hasPendingDecisionOn = (th) =>
+      Boolean(
+        th &&
           !th.archived &&
-          (th.waitingReason === 'error' ||
-            (Boolean(th.codex?.abnormalExit) && !th.canceledAt) ||
-            Boolean(th.watchdog?.stalled)),
-      ) || idle.some((th) => Boolean(th && !th.archived && th.watchdog?.stalled));
+          decisionThreadIds &&
+          typeof decisionThreadIds.has === 'function' &&
+          decisionThreadIds.has(th.threadId),
+      );
+    const hasErrOrStall =
+      waiting.some(isThreadErrOrStall) ||
+      idle.some(isThreadErrOrStall) ||
+      workingArr.some(isThreadErrOrStall);
+    const hasWaitingOrDecision =
+      waiting.length > 0 ||
+      idle.some(hasPendingDecisionOn) ||
+      workingArr.some(hasPendingDecisionOn);
     const tasksVisualStatus = hasErrOrStall
       ? 'error'
-      : waiting.length > 0
+      : hasWaitingOrDecision
         ? 'waiting'
         : workingCount > 0
           ? 'running'
@@ -24274,12 +24317,12 @@
     clearGoalCompanionPokeBurstBinding();
   }
 
-  function clearGoalCompanionTransitionTimers() {
+  function clearGoalCompanionTransitionTimers({ keepProgBoost = false } = {}) {
     if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
       clearTimeout(goalCompanionEnterTimer);
       goalCompanionEnterTimer = null;
     }
-    if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
+    if (!keepProgBoost && typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
       clearTimeout(goalCompanionProgBoostTimer);
       goalCompanionProgBoostTimer = null;
     }
@@ -25673,6 +25716,9 @@
         clearTimeout(goalCompanionEnterTimer);
         goalCompanionEnterTimer = null;
       }
+      if (typeof goalCompanionEnterRafToken !== 'undefined') {
+        goalCompanionEnterRafToken = (goalCompanionEnterRafToken + 1) | 0;
+      }
       if (typeof goalCompanionEnterRafId !== 'undefined' && goalCompanionEnterRafId) {
         if (typeof cancelAnimationFrame === 'function') {
           cancelAnimationFrame(goalCompanionEnterRafId);
@@ -25722,6 +25768,9 @@
         }
       };
       if (hadSameCls && typeof requestAnimationFrame === 'function') {
+        if (typeof goalCompanionEnterActiveCls !== 'undefined') {
+          goalCompanionEnterActiveCls = cls;
+        }
         const token =
           typeof goalCompanionEnterRafToken !== 'undefined'
             ? (goalCompanionEnterRafToken = (goalCompanionEnterRafToken + 1) | 0)
@@ -25867,23 +25916,14 @@
 
     const activeEnterCls =
       typeof goalCompanionEnterActiveCls !== 'undefined' ? goalCompanionEnterActiveCls : '';
-    if (state.mood !== 'ready') {
-      el.classList?.remove?.('gc-enter-ready');
-      if (activeEnterCls === 'gc-enter-ready') {
-        clearGoalCompanionEnterAnimBinding();
-        if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
-          clearTimeout(goalCompanionEnterTimer);
-          goalCompanionEnterTimer = null;
-        }
-      }
-    }
-    if (state.mood !== 'alert') {
-      el.classList?.remove?.('gc-enter-alert');
-      if (activeEnterCls === 'gc-enter-alert') {
-        clearGoalCompanionEnterAnimBinding();
-        if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
-          clearTimeout(goalCompanionEnterTimer);
-          goalCompanionEnterTimer = null;
+    for (const [moodName, enterCls] of [
+      ['ready', 'gc-enter-ready'],
+      ['alert', 'gc-enter-alert'],
+    ]) {
+      if (state.mood !== moodName) {
+        el.classList?.remove?.(enterCls);
+        if (activeEnterCls === enterCls && typeof clearGoalCompanionTransitionTimers === 'function') {
+          clearGoalCompanionTransitionTimers({ keepProgBoost: true });
         }
       }
     }
@@ -29295,6 +29335,7 @@
         sortMode,
         hostConvId: hostConvIdForCards,
         manualPopoutConvId: manualPopForCards,
+        decIds: [...decisionThreadIds].sort(),
         active: active.map((x) => [
           x.threadId,
           x.localId || '',
@@ -29390,8 +29431,8 @@
         ) {
           if (!hasOverviewTopCache || lastOverviewTopRenderKey !== nextOverviewTopKey || !topEl.innerHTML) {
             const nextTopHtml = [
-              renderRunningCard(working),
-              renderTasksCard(waiting, idle, working.length, active.length),
+              renderRunningCard(working, decisionThreadIds),
+              renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds),
             ].join('');
             if (typeof updateOverviewTopDom === 'function') {
               updateOverviewTopDom(topEl, nextTopHtml);
@@ -29477,7 +29518,7 @@
             } else {
               cardsEl.innerHTML = [
                 active.length > 0
-                  ? `<div id="o2-overview-top" class="o2-overview-top">${renderRunningCard(working)}${renderTasksCard(waiting, idle, working.length, active.length)}</div>`
+                  ? `<div id="o2-overview-top" class="o2-overview-top">${renderRunningCard(working, decisionThreadIds)}${renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)}</div>`
                   : '',
                 renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
               ]

@@ -1418,8 +1418,12 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   assert.match(shimmerAfter, /will-change:\s*transform,\s*opacity;/);
   assert.match(shimmerAfter, /backface-visibility:\s*hidden;/);
   assert.match(shimmerAfter, /animation:\s*ptShimmerText 1900ms linear infinite;/);
+  assert.match(shimmerAfter, /rgb\(255 255 255 \/ 0\.04\)\s*24%/);
   assert.match(cssNoComments, /@keyframes ptShimmerText\s*\{[\s\S]*?translate3d\(/);
-  assert.match(cssNoComments, /:root\[data-theme="light"\]\s+\.animate-shimmer-text::after\s*\{/);
+  const lightShimmerAfter = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .animate-shimmer-text::after {');
+  assert.match(lightShimmerAfter, /rgb\(255 255 255 \/ 0\.08\)\s*26%/);
+  const lightAlphaMatch = lightShimmerAfter.match(/rgb\(255 255 255 \/ ([\d.]+)\)\s*50%/);
+  assert.ok(lightAlphaMatch && Number(lightAlphaMatch[1]) <= 0.35, 'light shimmer peak opacity must stay soft (<= 0.35)');
   assert.match(cssNoComments, /\.o2-thn-val\.animate-shimmer-text\s*\{\s*flex:\s*0 1 auto;\s*\}/);
   assert.match(cssNoComments, /\.qrow-sub\.animate-shimmer-text\s*\{[^}]*align-self:\s*flex-start;/);
   assert.match(cssNoComments, /:root\.pt-anim-paused\s+\.animate-shimmer-text::after,/);
@@ -1429,6 +1433,36 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   assert.equal((cssNoComments.match(/\binfinite\b/g) || []).length, 19);
   assert.equal(/transition\s*:\s*all\b/i.test(cssNoComments), false);
   assert.equal(/--pt-surface\b(?!-)/.test(cssNoComments), false);
+
+  // .o2-th.has-decision must NOT override error or archived semantic tinting (dark + light)
+  assert.match(
+    cssNoComments,
+    /\.o2-th\.has-decision:not\(\[data-thread-status="error"\]\):not\(\[data-thread-status="archived"\]\)\s*\{/,
+  );
+  assert.match(
+    cssNoComments,
+    /:root\[data-theme="light"\]\s+\.o2-th\.has-decision:not\(\[data-thread-status="error"\]\):not\(\[data-thread-status="archived"\]\)\s*\{/,
+  );
+  assert.equal(
+    /\.o2-th\.has-decision(?!:not\(\[data-thread-status="error"\]\):not\(\[data-thread-status="archived"\]\))/.test(cssNoComments),
+    false,
+    'Every .o2-th.has-decision CSS rule must exclude error and archived thread statuses',
+  );
+
+  // Active (quiet in-progress) vs Running (actively executing) coordinator task card tint separation
+  const darkTaskBaseBlock = extractCssRuleBlock(cssNoComments, '.pt-ctask-card {');
+  const darkTaskActiveBlock = extractCssRuleBlock(cssNoComments, '.pt-ctask-card[data-task-visual-status="active"] {');
+  const darkTaskRunBlock = extractCssRuleBlock(cssNoComments, '.pt-ctask-card[data-task-visual-status="running"] {');
+  assert.equal(darkTaskBaseBlock.includes('#60a5fa'), false, 'dark active .pt-ctask-card must not use running ice-blue #60a5fa');
+  assert.equal(darkTaskActiveBlock.includes('#60a5fa'), false, 'dark [data-task-visual-status="active"] must use mist slate, not ice-blue');
+  assert.match(darkTaskRunBlock, /--pt-tk-accent:\s*#60a5fa;/);
+
+  const lightTaskBaseBlock = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .pt-ctask-card {');
+  const lightTaskActiveBlock = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="active"] {');
+  const lightTaskRunBlock = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="running"] {');
+  assert.equal(lightTaskBaseBlock.includes('#2563eb'), false, 'light active .pt-ctask-card must not use running ice-blue #2563eb');
+  assert.equal(lightTaskActiveBlock.includes('#2563eb'), false, 'light [data-task-visual-status="active"] must use mist slate, not ice-blue');
+  assert.match(lightTaskRunBlock, /--pt-tk-accent:\s*#2563eb;/);
 
   // Full-state semantic tinting rules (dark + light) across quick cards, .qrow, .o2-th, .pt-ctask-card & .pt-ctask-arch-task-item
   for (const selectorPrefix of [
@@ -1563,8 +1597,61 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   assert.match(vmCtx.renderTasksCard([], [{ threadId: 't2', title: 'Done', bucket: 'idle' }], 0, 1), /data-tasks-status="ready"/);
   assert.match(vmCtx.renderTasksCard([{ threadId: 't3', title: 'Wait', bucket: 'waiting' }], [{ threadId: 't2', title: 'Done', bucket: 'idle' }], 0, 2), /data-tasks-status="waiting"/);
   assert.match(vmCtx.renderTasksCard([{ threadId: 't4', title: 'Err', bucket: 'waiting', waitingReason: 'error' }], [], 0, 1), /data-tasks-status="error"/);
+  // renderTasksCard recognizes stalled thread inside working list (consistent with renderRunningCard)
+  assert.match(
+    vmCtx.renderTasksCard(
+      [],
+      [{ threadId: 't2', title: 'Done', bucket: 'idle' }],
+      1,
+      2,
+      [{ threadId: 't1', title: 'Stalled', bucket: 'working', watchdog: { stalled: true } }],
+    ),
+    /data-tasks-status="error"/,
+  );
+  assert.match(
+    vmCtx.renderTasksCard(
+      [],
+      [{ threadId: 't2', title: 'Done', bucket: 'idle' }],
+      1,
+      2,
+      [{ threadId: 't1', title: 'Healthy', bucket: 'working' }],
+    ),
+    /data-tasks-status="running"/,
+  );
 
-  // Coordinator task card & archived item templates wire resolveTaskVisualStatus / archived
+  // renderSwarmRow & renderTasksCard respect decisionThreadIds parity while keeping error/archived precedence
+  const rowReadyDec = vmCtx.renderSwarmRow(
+    { threadId: 't-dec', localId: 'thr-5', title: 'Dec', bucket: 'idle' },
+    new Set(['t-dec']),
+  );
+  assert.match(rowReadyDec, /data-thread-status="waiting"/);
+  const rowErrDec = vmCtx.renderSwarmRow(
+    { threadId: 't-err', localId: 'thr-6', title: 'ErrDec', bucket: 'waiting', waitingReason: 'error' },
+    new Set(['t-err']),
+  );
+  assert.match(rowErrDec, /data-thread-status="error"/);
+  const rowArchDec = vmCtx.renderSwarmRow(
+    { threadId: 't-arch', localId: 'thr-7', title: 'ArchDec', bucket: 'idle', archived: true },
+    new Set(['t-arch']),
+  );
+  assert.match(rowArchDec, /data-thread-status="archived"/);
+  const tasksWithDec = vmCtx.renderTasksCard(
+    [],
+    [{ threadId: 't-dec', localId: 'thr-5', title: 'Dec', bucket: 'idle' }],
+    0,
+    1,
+    [],
+    new Set(['t-dec']),
+  );
+  assert.match(tasksWithDec, /data-tasks-status="waiting"/);
+  assert.match(tasksWithDec, /data-thread-status="waiting"/);
+  const runningWithDec = vmCtx.renderRunningCard(
+    [{ threadId: 't-run-dec', localId: 'thr-8', title: 'RunDec', bucket: 'working' }],
+    new Set(['t-run-dec']),
+  );
+  assert.match(runningWithDec, /data-thread-status="waiting"/);
+
+  // Coordinator task card & archived item templates wire resolveTaskVisualStatus / archived & overview-top passes working/decisionThreadIds
   const coordTaskFnSrc = extractBalancedFn(APP_JS, 'function renderCoordTaskCardHtml(');
   assert.match(coordTaskFnSrc, /resolveTaskVisualStatus/);
   assert.match(coordTaskFnSrc, /data-task-visual-status=/);
@@ -1573,4 +1660,8 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   const o2CardFnSrc = extractBalancedFn(APP_JS, 'function renderO2ThreadCard(');
   assert.match(o2CardFnSrc, /resolveThreadVisualStatus/);
   assert.match(o2CardFnSrc, /data-thread-status=/);
+  const renderBoardSlice = extractBalancedFn(APP_JS, 'function renderBoard(');
+  assert.match(renderBoardSlice, /renderRunningCard\(working,\s*decisionThreadIds\)/);
+  assert.match(renderBoardSlice, /renderTasksCard\(waiting,\s*idle,\s*working\.length,\s*active\.length,\s*working,\s*decisionThreadIds\)/);
+  assert.match(renderBoardSlice, /nextOverviewTopKey\s*=\s*JSON\.stringify\(\{[\s\S]*?decIds:/);
 });

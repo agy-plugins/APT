@@ -813,6 +813,8 @@ async function bootGoalCompanionSandbox({
   reducedMotion = false,
   windowWidth = 480,
   windowHeight = 720,
+  rafMode = 'sync',
+  ignoreCancelRaf = false,
 } = {}) {
   const htmlSrc = readLf(HTML_PATH);
   const appSrc = readLf(APP_JS_PATH);
@@ -856,6 +858,44 @@ async function bootGoalCompanionSandbox({
       timers.delete(id);
       entry.fn();
     }
+  };
+
+  let nextRafId = 1;
+  const rafQueue = new Map();
+  const rafScheduledIds = [];
+  const rafCancelledIds = [];
+  const fakeRequestAnimationFrame =
+    rafMode === 'queue'
+      ? (fn) => {
+          const id = nextRafId++;
+          rafQueue.set(id, fn);
+          rafScheduledIds.push(id);
+          return id;
+        }
+      : (fn) => {
+          const id = nextRafId++;
+          rafScheduledIds.push(id);
+          fn();
+          return id;
+        };
+  const fakeCancelAnimationFrame = (id) => {
+    rafCancelledIds.push(id);
+    if (!ignoreCancelRaf) {
+      rafQueue.delete(id);
+    }
+  };
+  const flushAnimationFrames = (maxFrames = 1) => {
+    let executed = 0;
+    for (let f = 0; f < maxFrames; f += 1) {
+      const batch = [...rafQueue.entries()];
+      if (!batch.length) break;
+      rafQueue.clear();
+      for (const [, cb] of batch) {
+        executed += 1;
+        cb(fakeNow);
+      }
+    }
+    return executed;
   };
 
   let domMutatedCount = 0;
@@ -905,8 +945,15 @@ async function bootGoalCompanionSandbox({
       `    resetGoalCompanionState,\n` +
       `    renderGoalCompanion,\n` +
       `    renderGoalCompanionSvg,\n` +
+      `    applyGoalCompanionOneShotFeedback,\n` +
       `    triggerGoalCompanionPoke,\n` +
       `    cycleGoalCompanionSkin,\n` +
+      `    getGoalCompanionRafState: () => ({\n` +
+      `      pokeRafId: typeof goalCompanionPokeRafId !== 'undefined' ? goalCompanionPokeRafId : 0,\n` +
+      `      pokeRafToken: typeof goalCompanionPokeRafToken !== 'undefined' ? goalCompanionPokeRafToken : 0,\n` +
+      `      enterRafId: typeof goalCompanionEnterRafId !== 'undefined' ? goalCompanionEnterRafId : 0,\n` +
+      `      enterRafToken: typeof goalCompanionEnterRafToken !== 'undefined' ? goalCompanionEnterRafToken : 0,\n` +
+      `    }),\n` +
       `    isBoardLiveActive,\n` +
       `    hasActiveRunningThreads,\n` +
       `    getEffectiveBoardPollMs,\n` +
@@ -1099,7 +1146,8 @@ async function bootGoalCompanionSandbox({
     },
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
-    requestAnimationFrame: (fn) => fn(),
+    requestAnimationFrame: fakeRequestAnimationFrame,
+    cancelAnimationFrame: fakeCancelAnimationFrame,
     console,
     globalThis: null,
     __gcDomMutatedCount: 0,
@@ -1131,6 +1179,10 @@ async function bootGoalCompanionSandbox({
     fetchUrls,
     intervals,
     advanceTimers,
+    flushAnimationFrames,
+    getRafQueueSize: () => rafQueue.size,
+    getRafScheduledIds: () => [...rafScheduledIds],
+    getRafCancelledIds: () => [...rafCancelledIds],
     getDomMutatedCount: () => sandbox.__gcDomMutatedCount,
     getDocListeners: () => doc._docListeners.map((item) => ({ type: item.type, capture: Boolean(item.capture) })),
     resetDomMutatedCount: () => {
@@ -1141,6 +1193,7 @@ async function bootGoalCompanionSandbox({
     cleanup: () => {
       intervals.clear();
       timers.clear();
+      rafQueue.clear();
     },
   };
 }
@@ -1302,7 +1355,7 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
   );
   assert.match(
     cssNoComments,
-    /\.gc-svg-orb\[data-mood="ready"\]\s+\.gc-geo-core,\s*\n\.gc-svg-orb\[data-mood="unbound"\]\s+\.gc-geo-core,\s*\n\.gc-svg-geo\[data-mood="ready"\]\s+\.gc-geo-core,\s*\n\.gc-svg-geo\[data-mood="unbound"\]\s+\.gc-geo-core\s*\{\s*\n\s*animation-play-state:\s*paused;\s*\n\}/,
+    /\.gc-svg-orb\[data-mood="ready"\]\s+\.gc-geo-core,\s*\n\.gc-svg-orb\[data-mood="unbound"\]\s+\.gc-geo-core,\s*\n\.gc-svg-geo\[data-mood="ready"\]\s+\.gc-geo-core,\s*\n\.gc-svg-geo\[data-mood="unbound"\]\s+\.gc-geo-core\s*\{\s*\n\s*animation:\s*none;\s*\n\}/,
   );
   const oneShotSlice = sliceBetween(app, 'function applyGoalCompanionOneShotFeedback(', '\n  function renderGoalCompanion(');
   const pokeSlice = sliceBetween(app, 'function triggerGoalCompanionPoke(', '\n  function cycleGoalCompanionSkin(');
@@ -4025,4 +4078,225 @@ test('Issue #63 P1-3: MutationObserver(syncThemeScheme) skips pt-anim-paused/pt-
   assert.equal(spanProbeCount, 3);
   assert.equal(computedStyleCount, 3);
   assert.equal(docEl.dataset.theme, 'dark');
+});
+
+test('tsk-027 P2-4: syncThemeScheme does NOT poison lastThemeProbeSignature when color parsing fails (nums.length < 3)', () => {
+  const app = readLf(APP_JS_PATH);
+  const { doc, docEl } = createMiniDom({ initialHtml: '<!doctype html><html><body></body></html>' });
+  let currentColor = 'transparent';
+  let probeCount = 0;
+  let observerCb = null;
+
+  const syncThemeSlice = sliceBetween(
+    app,
+    '  // ---------- Host Theme Sync (Dark / Light, matching Swarm probe) ----------',
+    '\n  function setLiveStatus(',
+  );
+  const ctx = vm.createContext({
+    document: doc,
+    window: { addEventListener() {} },
+    MutationObserver: class {
+      constructor(cb) {
+        observerCb = cb;
+      }
+      observe() {}
+      disconnect() {}
+    },
+    getComputedStyle: () => {
+      probeCount += 1;
+      return { color: currentColor };
+    },
+    setTimeout,
+  });
+  vm.runInContext(
+    `${syncThemeSlice}\nthis.syncThemeScheme = syncThemeScheme;`,
+    ctx,
+  );
+
+  // Boot probe failed to parse ('transparent' -> nums.length < 3)
+  assert.equal(probeCount, 1);
+  assert.equal(docEl.dataset.theme, undefined);
+
+  // Subsequent non-forced syncThemeScheme / class observer MUST retry because signature was NOT saved
+  currentColor = 'rgb(255, 255, 255)';
+  assert.equal(ctx.syncThemeScheme({ force: false }), true);
+  assert.equal(probeCount, 2);
+  assert.equal(docEl.dataset.theme, 'light');
+
+  // Once a valid probe succeeds, plugin-managed class toggle skips re-probing
+  docEl.classList.add('pt-anim-paused');
+  observerCb([{ attributeName: 'class' }]);
+  assert.equal(probeCount, 2);
+});
+
+test('tsk-027 P2-5: fake async double-frame rAF queue covers triggerGoalCompanionPoke & applyGoalCompanionOneShotFeedback (token invalidation, cancelAnimationFrame, single animationend)', async () => {
+  const makeSnap = (mood = 'working') => ({
+    ok: true,
+    scopeKey: '/repo-raf',
+    projectName: 'RafDemo',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-raf', title: '[Coordinator] RafDemo' },
+    coordinatorLive: mood === 'working' ? { state: 'working', activeTool: 'edit_file' } : null,
+    threads: [
+      {
+        threadId: 't-r1',
+        localId: 'thr-1',
+        title: 'Task Raf',
+        bucket: mood === 'working' ? 'working' : 'idle',
+        archived: false,
+        stepsProgress: { done: mood === 'ready' ? 5 : 2, total: 5 },
+      },
+    ],
+    decisions: [],
+    tasks: [],
+  });
+
+  // Part A: Async double-frame rAF queue with real cancelAnimationFrame
+  let curSnap = makeSnap('working');
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap, rafMode: 'queue' });
+  try {
+    const { doc, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+    hooks.renderBoard(curSnap);
+    const btn0 = gcEl.querySelector('.gc-avatar-btn');
+    const countAnimListeners = () =>
+      btn0._listeners.filter((l) => l.type === 'animationend').length;
+
+    // 1. Poke #1 attaches synchronously with 1 animationend listener; Poke #2 uses 2-frame rAF
+    hooks.triggerGoalCompanionPoke();
+    assert.equal(btn0.classList.contains('is-poked'), true);
+    assert.equal(countAnimListeners(), 1);
+    assert.equal(env.getRafQueueSize(), 0);
+
+    hooks.triggerGoalCompanionPoke();
+    assert.equal(btn0.classList.contains('is-poked'), false, 'Poke #2 must clear class before 2-frame rAF');
+    assert.equal(countAnimListeners(), 0, 'Old animationend listener must be detached');
+    assert.equal(env.getRafQueueSize(), 1);
+
+    // Frame 1 queues Frame 2 without adding is-poked prematurely
+    assert.equal(env.flushAnimationFrames(1), 1);
+    assert.equal(btn0.classList.contains('is-poked'), false, 'Must wait for second rAF frame');
+    assert.equal(env.getRafQueueSize(), 1);
+    const pendingPokeFrame2Id = hooks.getGoalCompanionRafState().pokeRafId;
+    assert.ok(pendingPokeFrame2Id > 0);
+
+    // Frame 2 activates is-poked and binds exactly 1 animationend listener
+    assert.equal(env.flushAnimationFrames(1), 1);
+    assert.equal(btn0.classList.contains('is-poked'), true);
+    assert.equal(countAnimListeners(), 1);
+    assert.equal(env.getRafQueueSize(), 0);
+    btn0.dispatchEvent({ type: 'animationend', animationName: 'ptGoalCompanionPoke' });
+    assert.equal(btn0.classList.contains('is-poked'), false);
+    assert.equal(countAnimListeners(), 0);
+
+    // 2. Rapid interruption mid-rAF cancels Frame 2 via cancelAnimationFrame and prevents duplicate listeners
+    hooks.triggerGoalCompanionPoke();
+    assert.equal(btn0.classList.contains('is-poked'), true);
+    hooks.triggerGoalCompanionPoke();
+    assert.equal(env.flushAnimationFrames(1), 1);
+    const cancelledPokeFrame2Id = hooks.getGoalCompanionRafState().pokeRafId;
+    const prevPokeToken = hooks.getGoalCompanionRafState().pokeRafToken;
+    hooks.triggerGoalCompanionPoke();
+    assert.ok(
+      env.getRafCancelledIds().includes(cancelledPokeFrame2Id),
+      'Rapid poke must cancel pending Frame 2 via cancelAnimationFrame',
+    );
+    assert.notEqual(hooks.getGoalCompanionRafState().pokeRafToken, prevPokeToken);
+    assert.equal(env.getRafQueueSize(), 0);
+    assert.equal(btn0.classList.contains('is-poked'), true);
+    assert.equal(countAnimListeners(), 1);
+    assert.equal(env.flushAnimationFrames(4), 0);
+    assert.equal(countAnimListeners(), 1);
+    btn0.dispatchEvent({ type: 'animationend', animationName: 'ptGoalCompanionPoke' });
+    assert.equal(countAnimListeners(), 0);
+
+    // 3. applyGoalCompanionOneShotFeedback double-frame rAF for gc-enter-ready & mid-rAF cancellation
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterReady: true });
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), true);
+    assert.equal(countAnimListeners(), 1);
+
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterReady: true });
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), false);
+    assert.equal(countAnimListeners(), 0);
+    assert.equal(env.getRafQueueSize(), 1);
+
+    assert.equal(env.flushAnimationFrames(1), 1);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), false);
+    assert.equal(env.getRafQueueSize(), 1);
+
+    assert.equal(env.flushAnimationFrames(1), 1);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), true);
+    assert.equal(countAnimListeners(), 1);
+
+    // Re-trigger while active, advance 1 frame, then interrupt with enterAlert
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterReady: true });
+    assert.equal(env.flushAnimationFrames(1), 1);
+    const cancelledEnterId = hooks.getGoalCompanionRafState().enterRafId;
+    const prevEnterToken = hooks.getGoalCompanionRafState().enterRafToken;
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterAlert: true });
+    assert.ok(env.getRafCancelledIds().includes(cancelledEnterId));
+    assert.notEqual(hooks.getGoalCompanionRafState().enterRafToken, prevEnterToken);
+    assert.equal(env.getRafQueueSize(), 0);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), false);
+    assert.equal(gcEl.classList.contains('gc-enter-alert'), true);
+    assert.equal(countAnimListeners(), 1);
+    btn0.dispatchEvent({ type: 'animationend', animationName: 'ptGcEnterAlert' });
+    assert.equal(gcEl.classList.contains('gc-enter-alert'), false);
+    assert.equal(countAnimListeners(), 0);
+
+    // 4. Mood switch away from ready cancels pending double-frame rAF before Frame 2 fires
+    curSnap = makeSnap('ready');
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'ready');
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), true);
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterReady: true });
+    assert.equal(env.flushAnimationFrames(1), 1);
+    const moodExitCancelId = hooks.getGoalCompanionRafState().enterRafId;
+    curSnap = makeSnap('working');
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    assert.ok(env.getRafCancelledIds().includes(moodExitCancelId));
+    assert.equal(env.getRafQueueSize(), 0);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), false);
+  } finally {
+    env.cleanup();
+  }
+
+  // Part B: Stale token invalidation even when cancelAnimationFrame does NOT prevent an already-queued callback
+  const staleSnap = makeSnap('working');
+  const envStale = await bootGoalCompanionSandbox({
+    getSnap: () => staleSnap,
+    rafMode: 'queue',
+    ignoreCancelRaf: true,
+  });
+  try {
+    const { doc, hooks } = envStale;
+    const gcEl = doc.getElementById('goal-companion');
+    hooks.renderBoard(staleSnap);
+    const btn0 = gcEl.querySelector('.gc-avatar-btn');
+    const countAnimListeners = () =>
+      btn0._listeners.filter((l) => l.type === 'animationend').length;
+
+    // Stale poke token ignored after setMotionPreference('off') / clearGoalCompanionTransientAnimations
+    hooks.triggerGoalCompanionPoke();
+    hooks.triggerGoalCompanionPoke();
+    assert.equal(envStale.flushAnimationFrames(1), 1);
+    hooks.setMotionPreference('off');
+    assert.equal(envStale.flushAnimationFrames(2), 1);
+    assert.equal(btn0.classList.contains('is-poked'), false, 'Stale poke rAF token must be discarded');
+    assert.equal(countAnimListeners(), 0);
+
+    // Restore normal motion, verify stale enterReady token is discarded after enterAlert bumps token
+    hooks.setMotionPreference('normal');
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterReady: true });
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterReady: true });
+    assert.equal(envStale.flushAnimationFrames(1), 1);
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { enterAlert: true });
+    assert.equal(envStale.flushAnimationFrames(2), 1);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), false, 'Stale enter rAF token must not revive gc-enter-ready');
+    assert.equal(gcEl.classList.contains('gc-enter-alert'), true);
+    assert.equal(countAnimListeners(), 1, 'Stale enter callback must not add duplicate animationend listener');
+  } finally {
+    envStale.cleanup();
+  }
 });

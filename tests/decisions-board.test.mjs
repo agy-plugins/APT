@@ -1574,7 +1574,22 @@ test('Sidecar backend/frontend static and UI rendering checks for Pending Decisi
       new Set(['thr-044']),
     );
     assert.match(cardWithDec, /has-decision/);
+    assert.match(cardWithDec, /data-thread-status="waiting"/);
     assert.match(cardWithDec, new RegExp(`<span class="o2-dec-badge">${expectedBadge}</span>`));
+
+    const errCardWithDec = renderO2ThreadCard(
+      { threadId: 'thr-046', title: '错误带决策', bucket: 'waiting', waitingReason: 'error' },
+      new Set(['thr-046']),
+    );
+    assert.match(errCardWithDec, /has-decision/);
+    assert.match(errCardWithDec, /data-thread-status="error"/);
+
+    const archCardWithDec = renderO2ThreadCard(
+      { threadId: 'thr-047', title: '归档带决策', bucket: 'idle', archived: true },
+      new Set(['thr-047']),
+    );
+    assert.match(archCardWithDec, /has-decision/);
+    assert.match(archCardWithDec, /data-thread-status="archived"/);
 
     const cardWithoutDec = renderO2ThreadCard(
       { threadId: 'thr-099', title: '普通线程', bucket: 'idle', stepsProgress: { done: 2, total: 2 } },
