@@ -175,7 +175,7 @@ const TOOLS = [
   {
     name: 'dispatch_thread',
     description:
-      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch when a Git repository is present (unless createWorktree=false) and injects Shared Project Memory.',
+      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads, so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex) and injects Shared Project Memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -224,18 +224,18 @@ const TOOLS = [
           type: 'string',
           enum: ['worktree', 'readonly', 'review'],
           description:
-            'Optional thread type / purpose: "worktree" (code editing in isolated Git worktree), "readonly" (fast read-only investigation), or "review" (code review / cross-review; uses the user\'s configured Review default engine & model in Settings and defaults createWorktree to false when omitted). If omitted, inferred from createWorktree (true -> "worktree", false -> "readonly").',
+            'Optional thread type / purpose: "worktree" (code/doc/version editing in isolated Git worktree), "readonly" (shared-workspace execution without creating a new worktree — for fast read-only investigation, test/build/regression runs, and main-repo integration/release tasks), or "review" (code review / cross-review; uses the user\'s configured Review default engine & model in Settings and defaults createWorktree to false when omitted). If omitted, inferred from createWorktree (true -> "worktree", false -> "readonly").',
         },
         createWorktree: {
           type: 'boolean',
           description:
-            'Whether to create an isolated Git worktree for this thread (defaults to false when threadType is "review" or "readonly", otherwise true).',
+            'Whether to create an isolated Git worktree for this thread (defaults to false when threadType is "review" or "readonly", otherwise true; use true for bound-repo file/version/doc edits and false for read-only investigations, test/regression runs, or main-repo integration/release tasks).',
         },
         engine: {
           type: 'string',
           enum: ['antigravity', 'codex'],
           description:
-            'Optional execution engine override: "antigravity" or "codex". MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (defaults to "antigravity"); pass ONLY when the user explicitly requests an engine override in chat.',
+            'Optional execution engine override: "antigravity" or "codex". MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (defaults to "antigravity"); pass ONLY when the user explicitly requests an engine override in chat (note: "codex" enforces read-only sandbox on all createWorktree=false/readonly/review threads, so write-needing main-repo integration/release or test threads require "antigravity" — ask the user first if readonly Settings default to "codex").',
         },
         reasoningEffort: {
           type: 'string',

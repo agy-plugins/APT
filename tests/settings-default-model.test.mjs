@@ -972,7 +972,7 @@ test('static and protocol checks: hook DIRECTIVE_VERSION=18, skill, MCP, Sidecar
   const themeCss = readFileSync(new URL('../sidecars/threads/theme.css', import.meta.url), 'utf8');
 
   // 1. Hook directive version bumped to 18 and no hardcoded model: "pro"
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*21\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*22\s*;/);
   assert.equal(/model:\s*["']pro["']/.test(hookHandler), false);
 
   // 2. SKILL.md no longer hardcodes model: "pro"
@@ -1117,7 +1117,7 @@ test('static and protocol checks: hook DIRECTIVE_VERSION=18, skill, MCP, Sidecar
   assert.match(injectedDirective, /manage_decisions/);
   assert.match(injectedDirective, /threadType:\s*"review"/);
   assert.equal(/model:\s*["']pro["']/.test(injectedDirective), false);
-  assert.equal(loadRegistry().coordinators['__hook_test__'].directiveVersion, 21);
+  assert.equal(loadRegistry().coordinators['__hook_test__'].directiveVersion, 22);
 
   // 8. LF line endings on all modified/added .mjs files
   for (const rel of [
