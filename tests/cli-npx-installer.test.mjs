@@ -674,7 +674,15 @@ test('6. Argument validation, injection safety, host-dir guard, zero cross-bound
   // OIDC Trusted Publishing workflow assertions (P2-2 per-file node --check & version audit)
   assert.match(workflowSrc, /id-token:\s*write/);
   assert.match(workflowSrc, /contents:\s*read/);
+  assert.match(workflowSrc, /uses:\s*actions\/checkout@v(?:[7-9]|\d{2,})\b/);
+  assert.match(workflowSrc, /uses:\s*actions\/setup-node@v(?:[7-9]|\d{2,})\b/);
   assert.match(workflowSrc, /node-version:\s*['"]?24['"]?/);
+  assert.match(workflowSrc, /package-manager-cache:\s*false\b/);
+  assert.equal(
+    /registry-url\s*:/i.test(workflowSrc),
+    false,
+    'OIDC workflow must not set registry-url in setup-node (prevents .npmrc always-auth / placeholder token interference with npm 11 native OIDC)',
+  );
   assert.match(workflowSrc, /node -v/);
   assert.match(workflowSrc, /npm -v/);
   assert.match(workflowSrc, /for f in .*node --check "\$f"/s);
