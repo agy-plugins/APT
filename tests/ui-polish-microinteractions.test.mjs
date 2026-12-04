@@ -666,7 +666,7 @@ test('1. Static CSS, JS & hygiene invariants: compositor-only ptRevealIn, zero t
   assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.o2-th:not\(\.active-main\):not\(\.done\)[^}]*background:\s*#ffffff;/);
   assert.match(
     THEME_CSS,
-    /:root\[data-theme="light"\]\s+\.o2-th\.active-main:hover\s*\{[^}]*border-color:\s*color-mix\(in srgb,\s*var\(--pt-th-accent\)\s+68%,\s*var\(--pt-line-strong\)\);/,
+    /:root\[data-theme="light"\]\s+\.o2-th\.active-main:hover\s*\{[^}]*border-color:\s*color-mix\(in srgb,\s*var\(--pt-th-accent\)\s+47%,\s*var\(--pt-line-strong\)\);/,
   );
   assert.match(THEME_CSS, /\.pt-ctask-cnt\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(THEME_CSS, /\.mem-size-pill\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
@@ -1460,9 +1460,10 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   const lightTaskBaseBlock = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .pt-ctask-card {');
   const lightTaskActiveBlock = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="active"] {');
   const lightTaskRunBlock = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="running"] {');
-  assert.equal(lightTaskBaseBlock.includes('#2563eb'), false, 'light active .pt-ctask-card must not use running ice-blue #2563eb');
-  assert.equal(lightTaskActiveBlock.includes('#2563eb'), false, 'light [data-task-visual-status="active"] must use mist slate, not ice-blue');
-  assert.match(lightTaskRunBlock, /--pt-tk-accent:\s*#2563eb;/);
+  assert.equal(lightTaskBaseBlock.includes('#2563eb'), false, 'light active .pt-ctask-card must not use hard royal-blue #2563eb');
+  assert.equal(lightTaskBaseBlock.includes('#3b82f6'), false, 'light active .pt-ctask-card must not use running ice-blue #3b82f6');
+  assert.equal(lightTaskActiveBlock.includes('#3b82f6'), false, 'light [data-task-visual-status="active"] must use mist slate, not ice-blue');
+  assert.match(lightTaskRunBlock, /--pt-tk-accent:\s*#3b82f6;/);
 
   // Full-state semantic tinting rules (dark + light) across quick cards, .qrow, .o2-th, .pt-ctask-card & .pt-ctask-arch-task-item
   for (const selectorPrefix of [
@@ -1664,4 +1665,240 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   assert.match(renderBoardSlice, /renderRunningCard\(working,\s*decisionThreadIds\)/);
   assert.match(renderBoardSlice, /renderTasksCard\(waiting,\s*idle,\s*working\.length,\s*active\.length,\s*working,\s*decisionThreadIds\)/);
   assert.match(renderBoardSlice, /nextOverviewTopKey\s*=\s*JSON\.stringify\(\{[\s\S]*?decIds:/);
+});
+
+test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, desaturated mist tint hierarchy, .active-main soft halo & nested layering', () => {
+  const cssNoComments = THEME_CSS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\r\n/g, '\n');
+
+  // 1. Strict CSS engineering redlines
+  assert.equal((cssNoComments.match(/\binfinite\b/g) || []).length, 19, 'theme.css must maintain exact 19 infinite rules');
+  assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(cssNoComments), false, 'zero transition: all');
+  assert.equal(/transition-property\s*:\s*[^;]*\ball\b/i.test(cssNoComments), false, 'zero transition-property: all');
+  assert.equal(/--pt-surface\b(?!-)/.test(cssNoComments), false, 'zero un-suffixed --pt-surface');
+  assert.equal(THEME_CSS.includes('\u00b7'), false, 'zero U+00B7 in theme.css');
+  assert.equal(SELF_SRC.includes('\u00b7'), false, 'zero U+00B7 in test file');
+  assert.equal(SELF_SRC.includes('\r'), false, 'strict LF in test file');
+
+  // Every custom percentage variable for card/row tint, border-mix & hover-boost must carry explicit % unit
+  for (const m of cssNoComments.matchAll(/(--(?:gc|pt)-(?:card|rc|tc|th|row|tk)-(?:tint(?:-[a-z0-9]+)?|border-mix|hover-boost))\s*:\s*([^;]+);/g)) {
+    assert.match(
+      m[2].trim(),
+      /^-?[0-9.]+%$/,
+      `Custom percentage token ${m[1]} must include explicit % unit, got "${m[2].trim()}"`,
+    );
+  }
+
+  // 2. Zero left solid accent bars across the entire sidebar column (.running-card, .tasks-card, .qrow, .o2-th, .pt-ctask-card, .pt-ctask-arch-task-item)
+  for (const forbiddenToken of [
+    '--pt-th-bar-width',
+    '--pt-th-bar-alpha',
+    '--pt-row-bar-width',
+    '--pt-row-bar-alpha',
+    '--pt-tk-bar-alpha',
+  ]) {
+    assert.equal(cssNoComments.includes(forbiddenToken), false, `Left-bar variable ${forbiddenToken} must be completely removed`);
+  }
+
+  const parsedRules = [];
+  for (const m of cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    parsedRules.push({ selector: m[1].trim(), body: m[2] });
+  }
+  const getExactRuleBody = (exactSelector) => {
+    const found = parsedRules.find((r) => r.selector === exactSelector);
+    assert.ok(found, `Expected exact CSS rule "${exactSelector}"`);
+    return found.body;
+  };
+  const columnSelectorRe = /\.(?:running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item)(?![a-zA-Z0-9_-])/;
+  const matchedColumnRules = parsedRules.filter((r) => columnSelectorRe.test(r.selector));
+  assert.ok(matchedColumnRules.length >= 40, 'Expected full set of sidebar card/row rules');
+  for (const rule of matchedColumnRules) {
+    assert.equal(
+      /\bborder-left(?:-width|-style|-color)?\s*:/i.test(rule.body),
+      false,
+      `Selector "${rule.selector}" must not use border-left`,
+    );
+    assert.equal(
+      /\binset\s+(?!0(?:\s|px\b))-?[0-9.]+px\s+0\b/i.test(rule.body),
+      false,
+      `Selector "${rule.selector}" must not use horizontal inset left bar`,
+    );
+  }
+
+  // Uniform 1px hairline border + top 1px specular highlight matching .goal-card
+  for (const baseSel of [
+    '.running-card',
+    ':root[data-theme="light"] .running-card',
+    '.tasks-card',
+    ':root[data-theme="light"] .tasks-card',
+    '.o2-th',
+    ':root[data-theme="light"] .o2-th',
+    '.qrow',
+    ':root[data-theme="light"] .qrow',
+    '.pt-ctask-card',
+    ':root[data-theme="light"] .pt-ctask-card',
+    '.pt-ctask-arch-task-item',
+    ':root[data-theme="light"] .pt-ctask-arch-task-item',
+  ]) {
+    const block = getExactRuleBody(baseSel);
+    assert.match(block, /box-shadow:\s*inset 0 1px 0\b/, `${baseSel} must mirror .goal-card top subtle highlight without left bar`);
+  }
+
+  // 3. Desaturated mist tint & border hierarchy across dark and light themes
+  const assertRange = (val, min, max, label) => {
+    assert.ok(val >= min && val <= max, `${label} expected [${min}%, ${max}%], got ${val}%`);
+  };
+
+  // Outer trays: .running-card & .tasks-card (light 3-5.5%, dark 4.5-7.5%, border 14-18%)
+  for (const darkTraySel of [
+    '.running-card',
+    '.tasks-card',
+    '.tasks-card[data-tasks-status="running"]',
+    '.tasks-card[data-tasks-status="waiting"]',
+    '.tasks-card[data-tasks-status="error"]',
+    '.tasks-card[data-tasks-status="ready"]',
+  ]) {
+    const b = getExactRuleBody(darkTraySel);
+    const prefix = darkTraySel.startsWith('.running-card') ? '--pt-rc' : '--pt-tc';
+    const t1 = parseCssPct(b, `${prefix}-tint-1`);
+    const tm = parseCssPct(b, `${prefix}-tint-mid`);
+    const t2 = parseCssPct(b, `${prefix}-tint-2`);
+    const bm = parseCssPct(b, `${prefix}-border-mix`);
+    assert.ok(t1 > tm && tm > t2, `${darkTraySel} gradient stops must descend`);
+    assertRange(t1, 4.5, 7.5, `${darkTraySel} tint-1`);
+    assertRange(t2, 4.5, 7.5, `${darkTraySel} tint-2`);
+    assertRange(bm, 14, 18, `${darkTraySel} border-mix`);
+  }
+  for (const lightTraySel of [
+    ':root[data-theme="light"] .running-card',
+    ':root[data-theme="light"] .tasks-card',
+    ':root[data-theme="light"] .tasks-card[data-tasks-status="running"]',
+    ':root[data-theme="light"] .tasks-card[data-tasks-status="waiting"]',
+    ':root[data-theme="light"] .tasks-card[data-tasks-status="error"]',
+    ':root[data-theme="light"] .tasks-card[data-tasks-status="ready"]',
+  ]) {
+    const b = getExactRuleBody(lightTraySel);
+    const prefix = lightTraySel.includes('.running-card') ? '--pt-rc' : '--pt-tc';
+    const t1 = parseCssPct(b, `${prefix}-tint-1`);
+    const tm = parseCssPct(b, `${prefix}-tint-mid`);
+    const t2 = parseCssPct(b, `${prefix}-tint-2`);
+    const bm = parseCssPct(b, `${prefix}-border-mix`);
+    assert.ok(t1 > tm && tm > t2, `${lightTraySel} gradient stops must descend`);
+    assertRange(t1, 3, 5.5, `${lightTraySel} tint-1`);
+    assertRange(t2, 3, 5.5, `${lightTraySel} tint-2`);
+    assertRange(bm, 14, 18, `${lightTraySel} border-mix`);
+  }
+
+  // Running vs Waiting vs Error vs Ready/Completed vs Active hierarchy on .o2-th, .pt-ctask-card & .qrow
+  const checkTriadRanges = (sel, prefix, tintRange, borderRange) => {
+    const b = extractCssRuleBlock(cssNoComments, sel);
+    const t1 = parseCssPct(b, `${prefix}-tint-1`);
+    const tm = parseCssPct(b, `${prefix}-tint-mid`);
+    const t2 = parseCssPct(b, `${prefix}-tint-2`);
+    const bm = parseCssPct(b, `${prefix}-border-mix`);
+    assert.ok(t1 > tm && tm > t2, `${sel} stops must descend (${t1} -> ${tm} -> ${t2})`);
+    assertRange(t1, tintRange[0], tintRange[1], `${sel} tint-1`);
+    assertRange(t2, tintRange[0], tintRange[1], `${sel} tint-2`);
+    assertRange(bm, borderRange[0], borderRange[1], `${sel} border-mix`);
+    return { t1, bm };
+  };
+
+  const darkThRun = checkTriadRanges('.o2-th.running,\n.o2-th[data-thread-status="running"] {', '--pt-th', [6, 9.5], [20, 26]);
+  checkTriadRanges('.o2-th.needs,\n.o2-th.waiting,\n.o2-th[data-thread-status="waiting"] {', '--pt-th', [5.5, 9], [20, 26]);
+  checkTriadRanges('.o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]) {', '--pt-th', [5.5, 9], [20, 26]);
+  checkTriadRanges('.o2-th.stuck,\n.o2-th.error,\n.o2-th[data-thread-status="error"] {', '--pt-th', [6, 9.5], [22, 28]);
+  checkTriadRanges('.o2-th.stalled {', '--pt-th', [6, 9.5], [22, 28]);
+  const darkThReady = checkTriadRanges('.o2-th.done,\n.o2-th[data-thread-status="ready"] {', '--pt-th', [3.5, 6], [14, 19]);
+
+  const lightThRun = checkTriadRanges(':root[data-theme="light"] .o2-th.running,\n:root[data-theme="light"] .o2-th[data-thread-status="running"] {', '--pt-th', [4, 7.5], [18, 24]);
+  checkTriadRanges(':root[data-theme="light"] .o2-th.needs,\n:root[data-theme="light"] .o2-th.waiting,\n:root[data-theme="light"] .o2-th[data-thread-status="waiting"] {', '--pt-th', [4, 7], [18, 24]);
+  checkTriadRanges(':root[data-theme="light"] .o2-th.has-decision:not([data-thread-status="error"]):not([data-thread-status="archived"]) {', '--pt-th', [4, 7], [18, 24]);
+  checkTriadRanges(':root[data-theme="light"] .o2-th.stuck,\n:root[data-theme="light"] .o2-th.error,\n:root[data-theme="light"] .o2-th[data-thread-status="error"] {', '--pt-th', [4, 7.5], [20, 26]);
+  checkTriadRanges(':root[data-theme="light"] .o2-th.stalled {', '--pt-th', [4, 7.5], [20, 26]);
+  const lightThReady = checkTriadRanges(':root[data-theme="light"] .o2-th.done,\n:root[data-theme="light"] .o2-th[data-thread-status="ready"] {', '--pt-th', [2.5, 4.8], [12, 17]);
+
+  const darkTkActive = checkTriadRanges('.pt-ctask-card[data-task-visual-status="active"] {', '--pt-tk', [2, 3.8], [11, 15]);
+  const darkTkRun = checkTriadRanges('.pt-ctask-card[data-task-visual-status="running"] {', '--pt-tk', [6, 9.5], [20, 26]);
+  checkTriadRanges('.pt-ctask-card.is-blocked,\n.pt-ctask-card[data-task-visual-status="blocked"],\n.pt-ctask-card[data-task-visual-status="waiting"] {', '--pt-tk', [5.5, 9], [20, 26]);
+  checkTriadRanges('.pt-ctask-card[data-task-visual-status="error"] {', '--pt-tk', [6, 9.5], [22, 28]);
+  const darkTkDone = checkTriadRanges('.pt-ctask-card.is-completed,\n.pt-ctask-card[data-task-visual-status="ready"],\n.pt-ctask-card[data-task-visual-status="completed"] {', '--pt-tk', [3.5, 6], [14, 19]);
+
+  const lightTkActive = checkTriadRanges(':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="active"] {', '--pt-tk', [2, 3.8], [11, 15]);
+  const lightTkRun = checkTriadRanges(':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="running"] {', '--pt-tk', [4, 7.5], [18, 24]);
+  checkTriadRanges(':root[data-theme="light"] .pt-ctask-card.is-blocked,\n:root[data-theme="light"] .pt-ctask-card[data-task-visual-status="blocked"],\n:root[data-theme="light"] .pt-ctask-card[data-task-visual-status="waiting"] {', '--pt-tk', [4, 7], [18, 24]);
+  checkTriadRanges(':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="error"] {', '--pt-tk', [4, 7.5], [20, 26]);
+  const lightTkDone = checkTriadRanges(':root[data-theme="light"] .pt-ctask-card.is-completed,\n:root[data-theme="light"] .pt-ctask-card[data-task-visual-status="ready"],\n:root[data-theme="light"] .pt-ctask-card[data-task-visual-status="completed"] {', '--pt-tk', [2.5, 4.8], [12, 17]);
+
+  // Completed/ready must recede cleanly behind running; quiet active recedes behind completed
+  assert.ok(darkThReady.t1 < darkThRun.t1 && darkThReady.bm < darkThRun.bm, 'dark ready .o2-th must stay calmer than running');
+  assert.ok(lightThReady.t1 < lightThRun.t1 && lightThReady.bm < lightThRun.bm, 'light ready .o2-th must stay calmer than running');
+  assert.ok(darkTkActive.t1 < darkTkDone.t1 && darkTkDone.t1 < darkTkRun.t1, 'dark task hierarchy: active < completed < running');
+  assert.ok(lightTkActive.t1 < lightTkDone.t1 && lightTkDone.t1 < lightTkRun.t1, 'light task hierarchy: active < completed < running');
+
+  // .qrow dual-stop ranges
+  const checkQrowRanges = (sel, tintRange, borderRange) => {
+    const b = extractCssRuleBlock(cssNoComments, sel);
+    const t1 = parseCssPct(b, '--pt-row-tint');
+    const t2 = parseCssPct(b, '--pt-row-tint-2');
+    const bm = parseCssPct(b, '--pt-row-border-mix');
+    assert.ok(t1 > t2, `${sel} row stops must descend`);
+    assertRange(t1, tintRange[0], tintRange[1], `${sel} row-tint`);
+    assertRange(t2, tintRange[0], tintRange[1], `${sel} row-tint-2`);
+    assertRange(bm, borderRange[0], borderRange[1], `${sel} row-border-mix`);
+  };
+  checkQrowRanges('.qrow[data-thread-status="running"] {', [6, 9.5], [20, 26]);
+  checkQrowRanges('.qrow[data-thread-status="waiting"] {', [5.5, 9], [20, 26]);
+  checkQrowRanges('.qrow[data-thread-status="error"],\n.qrow.is-error {', [6, 9.5], [22, 28]);
+  checkQrowRanges('.qrow[data-thread-status="ready"] {', [3.5, 6], [14, 19]);
+  checkQrowRanges(':root[data-theme="light"] .qrow[data-thread-status="running"] {', [4, 7.5], [18, 24]);
+  checkQrowRanges(':root[data-theme="light"] .qrow[data-thread-status="waiting"] {', [4, 7], [18, 24]);
+  checkQrowRanges(':root[data-theme="light"] .qrow[data-thread-status="error"],\n:root[data-theme="light"] .qrow.is-error {', [4, 7.5], [20, 26]);
+  checkQrowRanges(':root[data-theme="light"] .qrow[data-thread-status="ready"] {', [2.5, 4.8], [12, 17]);
+
+  // 4. .active-main focus elevation via crisp 1px border + soft 2px outer halo + 0 2px 8px shadow (zero left bar)
+  for (const [activeSel, accentVar] of [
+    ['.o2-th.active-main {', '--pt-th-accent'],
+    [':root[data-theme="light"] .o2-th.active-main {', '--pt-th-accent'],
+    ['.qrow.active-main {', '--pt-row-accent'],
+    [':root[data-theme="light"] .qrow.active-main {', '--pt-row-accent'],
+  ]) {
+    const activeBlock = extractCssRuleBlock(cssNoComments, activeSel);
+    assert.match(activeBlock, /border-color:\s*color-mix\(in srgb,/);
+    assert.match(
+      activeBlock,
+      new RegExp(`0 0 0 2px color-mix\\(in srgb,\\s*var\\(${accentVar}\\)\\s*1[45]%,\\s*transparent\\)`),
+      `${activeSel} must render soft 2px outer halo`,
+    );
+    assert.match(activeBlock, /0 2px 8px color-mix\(/, `${activeSel} must include soft ambient elevation shadow`);
+  }
+
+  // 5. Nested .pt-ctask-threads .o2-th anti-muddy layering & subtle hover boost (+2%~3.5% fill, +4%~6% border)
+  const darkNested = extractCssRuleBlock(cssNoComments, '.pt-ctask-threads .o2-th {');
+  assert.match(darkNested, /--pt-th-surface:\s*color-mix\(in srgb,\s*var\(--pt-bg\)\s+\d+%,\s*var\(--pt-surface-1\)\)/);
+  const lightNestedRelief = extractCssRuleBlock(cssNoComments, ':root[data-theme="light"] .pt-ctask-threads .o2-th:not(.active-main) {');
+  assert.match(lightNestedRelief, /linear-gradient\(180deg,\s*rgba\(255,\s*255,\s*255,\s*0\.46\)/);
+
+  for (const [hoverSel, boostVar] of [
+    ['.o2-th:hover {', '--pt-th-hover-boost'],
+    [':root[data-theme="light"] .o2-th:hover {', '--pt-th-hover-boost'],
+    ['.pt-ctask-card:hover {', '--pt-tk-hover-boost'],
+    [':root[data-theme="light"] .pt-ctask-card:hover {', '--pt-tk-hover-boost'],
+  ]) {
+    const hb = extractCssRuleBlock(cssNoComments, hoverSel);
+    const boost = parseCssPct(hb, boostVar);
+    assertRange(boost, 2, 3.5, `${hoverSel} ${boostVar}`);
+    const borderDelta = /calc\([^+]*\+\s*([0-9.]+)%\)/.exec(hb);
+    assert.ok(borderDelta, `Expected calc(... + X%) border lift in ${hoverSel}`);
+    assertRange(Number(borderDelta[1]), 4, 6, `${hoverSel} border hover lift`);
+  }
+  for (const [qHoverBoostSel, qHoverBorderSel] of [
+    ['.qrow:hover,\n.qrow:focus-within', '.qrow:hover'],
+    [':root[data-theme="light"] .qrow:hover,\n:root[data-theme="light"] .qrow:focus-within', ':root[data-theme="light"] .qrow:hover'],
+  ]) {
+    const boostBody = getExactRuleBody(qHoverBoostSel);
+    assertRange(parseCssPct(boostBody, '--pt-row-hover-boost'), 2, 3.5, `${qHoverBoostSel} --pt-row-hover-boost`);
+    const borderBody = getExactRuleBody(qHoverBorderSel);
+    const qBorderDelta = /calc\([^+]*\+\s*([0-9.]+)%\)/.exec(borderBody);
+    assert.ok(qBorderDelta, `Expected calc(... + X%) border lift in ${qHoverBorderSel}`);
+    assertRange(Number(qBorderDelta[1]), 4, 6, `${qHoverBorderSel} border hover lift`);
+  }
 });
