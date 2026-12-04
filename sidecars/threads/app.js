@@ -21153,13 +21153,20 @@
 
     const cardsHtml = decisions
       .map((dec) => {
-        const isAuto = dec.source === 'auto';
+        const rawDecId = String(dec?.id || '').trim();
+        const isAuto = Boolean(dec?.source === 'auto' || dec?.isAuto || /^auto:/i.test(rawDecId));
+        const decDisplayId =
+          !isAuto && rawDecId && !/^auto:/i.test(rawDecId)
+            ? /^dec-\d+$/i.test(rawDecId)
+              ? rawDecId.toLowerCase()
+              : rawDecId
+            : '';
         const isBusy = busySet.has(dec.id);
         const isCustomOpen = Boolean(allowCustomReply && expandedSet && expandedSet.has(dec.id));
         const draftVal = draftMap && draftMap.has(dec.id) ? String(draftMap.get(dec.id) || '') : '';
         const hasDraft = Boolean(draftVal.trim());
         const view = getLocalizedDecisionDisplay(dec);
-        const hasMetaRow = Boolean(dec.threadId || isAuto);
+        const hasMetaRow = Boolean(decDisplayId || dec.threadId || isAuto);
         const dismissBtnHtml = `
           <button type="button" class="dec-dismiss-btn" data-dec-dismiss="${esc(dec.id)}" title="${esc(t.decisionDismissTip)}" aria-label="${esc(t.decisionDismissTip)}"${isBusy ? ' disabled' : ''}>
             ${ICONS.close}
@@ -21174,15 +21181,23 @@
               ? `thr-${String(Number(dec.threadProjectSeq)).padStart(3, '0')}`
               : rawDecLocal || String(dec.threadId || '');
         const decTidTip = t.decisionThreadTip(decDisplayTid);
+        const decIdBadgeHtml = decDisplayId
+          ? `<span class="decision-id-badge">${esc(decDisplayId)}</span>`
+          : '';
+        const decThreadBadgeHtml = dec.threadId
+          ? `<button type="button" class="dec-thread-badge" data-dec-thread="${esc(dec.threadId)}" title="${esc(decTidTip)}">${esc(decDisplayTid)}</button>`
+          : '';
+        const decAutoTagHtml = isAuto
+          ? `<span class="dec-auto-tag">${esc(t.decisionAutoTag)}</span>`
+          : '';
         const topHtml = hasMetaRow
           ? `
             <div class="decision-top">
-              ${
-                dec.threadId
-                  ? `<button type="button" class="dec-thread-badge" data-dec-thread="${esc(dec.threadId)}" title="${esc(decTidTip)}">${esc(decDisplayTid)}</button>`
-                  : ''
-              }
-              ${isAuto ? `<span class="dec-auto-tag">${esc(t.decisionAutoTag)}</span>` : ''}
+              <div class="decision-top-badges">
+                ${decIdBadgeHtml}
+                ${decThreadBadgeHtml}
+                ${decAutoTagHtml}
+              </div>
               ${dismissBtnHtml}
             </div>
             <div class="decision-title">${esc(view.title)}</div>

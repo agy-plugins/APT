@@ -1129,6 +1129,8 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-card',
     ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-card[data-task-visual-status]',
     ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-task-item',
+    ':root[data-status-tint="off"] .decision-id-badge',
+    ':root[data-theme="light"][data-status-tint="off"] .decision-id-badge',
   ];
   for (const marker of requiredOffMarkers) {
     assert.ok(cssNoComments.includes(marker), `Missing off-mode rule marker: ${marker}`);
@@ -1207,6 +1209,16 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
       'light .pt-ctask-arch-task-item',
       (r) => r.selector === ':root[data-theme="light"] .pt-ctask-arch-task-item',
       (r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-task-item',
+    ],
+    [
+      'dark .decision-id-badge',
+      (r) => r.selector === '.decision-id-badge',
+      (r) => r.selector === ':root[data-status-tint="off"] .decision-id-badge',
+    ],
+    [
+      'light .decision-id-badge',
+      (r) => r.selector === ':root[data-theme="light"] .decision-id-badge',
+      (r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .decision-id-badge',
     ],
   ]) {
     const onMax = maxSpecFor(onPred);

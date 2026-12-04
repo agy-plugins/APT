@@ -10658,15 +10658,56 @@ a.btn-link-primary:hover {
 
 .decision-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 6px;
   min-height: 20px;
+}
+
+.decision-top-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.decision-id-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  max-width: 100%;
+  padding: 0 7px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid color-mix(in srgb, var(--pt-warn) 22%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-warn) 7%, var(--pt-surface-2));
+  color: var(--pt-fg-2);
+  font-family: var(--pt-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  cursor: default;
+  user-select: text;
+}
+:root[data-theme="light"] .decision-id-badge {
+  border-color: color-mix(in srgb, var(--pt-warn) 24%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-warn) 6%, var(--pt-surface-1));
+  color: color-mix(in srgb, #785306 26%, var(--pt-fg));
 }
 
 .dec-thread-badge {
   display: inline-flex;
   align-items: center;
   height: 19px;
+  max-width: 100%;
   padding: 0 7px;
   border-radius: var(--pt-r-pill);
   border: 1px solid color-mix(in srgb, var(--pt-warn) 34%, transparent);
@@ -10678,11 +10719,20 @@ a.btn-link-primary:hover {
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 .dec-thread-badge:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-warn) 24%, transparent);
   border-color: color-mix(in srgb, var(--pt-warn) 56%, transparent);
+}
+:root[data-theme="light"] .dec-thread-badge {
+  color: #8c6208;
+}
+:root[data-theme="light"] .dec-thread-badge:hover:not(:disabled) {
+  color: #704d05;
 }
 
 .dec-auto-tag {
@@ -10702,6 +10752,7 @@ a.btn-link-primary:hover {
 
 .dec-dismiss-btn {
   margin-left: auto;
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -10723,6 +10774,11 @@ a.btn-link-primary:hover {
 .dec-dismiss-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.decision-top > .decision-title {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .decision-title {
@@ -10885,6 +10941,40 @@ a.btn-link-primary:hover {
   flex: none;
   height: 26px;
   padding: 0 10px;
+}
+
+@media (max-width: 360px) {
+  .decision-card {
+    padding: 8px 10px 9px 11px;
+  }
+  .decision-top {
+    gap: 5px;
+  }
+  .decision-top-badges {
+    gap: 4px;
+  }
+  .decision-id-badge,
+  .dec-thread-badge {
+    padding: 0 6px;
+  }
+}
+
+@media (max-width: 320px) {
+  .decision-card {
+    padding: 8px 9px 9px 10px;
+  }
+  .decision-top {
+    gap: 4px;
+  }
+  .decision-top-badges {
+    gap: 4px;
+  }
+  .decision-id-badge,
+  .dec-thread-badge {
+    height: 18px;
+    padding: 0 5.5px;
+    font-size: 10px;
+  }
 }
 
 /* Thread card linkage amber badge & locate highlight */
@@ -15859,6 +15949,18 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   background: #ffffff;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+/* 5. Pending Decisions ID Badge (.decision-id-badge) */
+:root[data-status-tint="off"] .decision-id-badge {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .decision-id-badge {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-fg-2);
 }
 
 /* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */

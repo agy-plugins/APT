@@ -1430,9 +1430,15 @@ test('Sidecar backend/frontend static and UI rendering checks for Pending Decisi
   assert.match(appSource, /\/api\/decision_action/);
   assert.match(appSource, /decisions:\s*data\.decisions\s*\|\|\s*\[\]/);
 
-  // CSS rules for panel, cards, custom input row, thread linkage badge, and light theme support
+  // CSS rules for panel, cards, decision ID badge, custom input row, thread linkage badge, and light/off theme support
   assert.match(cssSource, /\.decisions-panel\s*\{/);
   assert.match(cssSource, /\.decision-card\s*\{/);
+  assert.match(cssSource, /\.decision-top\s*\{/);
+  assert.match(cssSource, /\.decision-top-badges\s*\{/);
+  assert.match(cssSource, /\.decision-id-badge\s*\{/);
+  assert.match(cssSource, /:root\[data-theme="light"\]\s+\.decision-id-badge\s*\{/);
+  assert.match(cssSource, /:root\[data-status-tint="off"\]\s+\.decision-id-badge\s*\{/);
+  assert.match(cssSource, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.decision-id-badge\s*\{/);
   assert.match(cssSource, /\.dec-thread-badge\s*\{/);
   assert.match(cssSource, /\.dec-btn\.dec-btn-custom\s*\{/);
   assert.match(cssSource, /\.dec-custom-row\s*\{/);
@@ -1532,6 +1538,13 @@ test('Sidecar backend/frontend static and UI rendering checks for Pending Decisi
     // Collapsed by default: toggle button rendered on both explicit and auto cards, input row hidden
     const panelHtml = renderDecisionsPanelHtml(sampleDecisions, { customReplyEnabled: true });
     assert.match(panelHtml, new RegExp(expectedTitle));
+    assert.match(panelHtml, /<span class="decision-id-badge">dec-001<\/span>/);
+    assert.ok(
+      panelHtml.indexOf('<span class="decision-id-badge">dec-001</span>') <
+        panelHtml.indexOf('data-dec-thread="thr-044"'),
+      'dec-001 badge must precede thr-044 thread badge',
+    );
+    assert.equal(panelHtml.includes('<span class="decision-id-badge">auto:'), false);
     assert.match(panelHtml, /data-dec-thread="thr-044"/);
     assert.match(panelHtml, /data-dec-dismiss="dec-001"/);
     assert.match(panelHtml, new RegExp(expectedArchiveBtn));
@@ -1971,4 +1984,228 @@ test('Bug #11: executeDecisionAction accepts file:// URIs (encoded drive & local
     true,
     'Blocked cross-project attempts must leave decision pending',
   );
+});
+
+test('Pending Decisions cards render escaped dec-NNN ID badge for explicit decisions (with/without thread), omit auto hints, refresh on ID changes, and uphold CSS theme/tint/narrow redlines', () => {
+  const {
+    appSource,
+    cssSource,
+    setLocale,
+    renderDecisionsPanelHtml,
+  } = loadUiDecisionHelpers();
+
+  setLocale('zh-CN');
+
+  // 1. Multiple explicit decisions on the same thread + standalone explicit decision without thread
+  const explicitHtml = renderDecisionsPanelHtml([
+    {
+      id: 'dec-124',
+      source: 'explicit',
+      threadId: 'pt-deadbeef-thr-149',
+      threadLocalId: 'thr-149',
+      threadProjectSeq: 149,
+      title: '确认接口变更方案？',
+      summary: '方案 A 更保守。',
+      options: [{ id: 'a', label: '采用方案 A', action: 'send_coordinator', style: 'primary' }],
+    },
+    {
+      id: 'dec-125',
+      source: 'explicit',
+      threadId: 'pt-deadbeef-thr-149',
+      threadLocalId: 'thr-149',
+      threadProjectSeq: 149,
+      title: '是否保留兼容别名？',
+      options: [{ id: 'keep', label: '保留', action: 'send_coordinator', style: 'primary' }],
+    },
+    {
+      id: 'dec-126',
+      source: 'explicit',
+      title: '是否立即发布正式版？',
+      summary: '纯日常拍板决策，无关联线程。',
+      options: [{ id: 'pub', label: '立即发布', action: 'send_coordinator', style: 'primary' }],
+    },
+  ]);
+
+  const badge124Pos = explicitHtml.indexOf('<span class="decision-id-badge">dec-124</span>');
+  const thr149Pos = explicitHtml.indexOf('data-dec-thread="pt-deadbeef-thr-149"');
+  const dismiss124Pos = explicitHtml.indexOf('data-dec-dismiss="dec-124"');
+  assert.notEqual(badge124Pos, -1, 'Explicit decision with thread must render dec-124 badge');
+  assert.ok(badge124Pos < thr149Pos, 'dec-124 badge must precede thr-149 thread button');
+  assert.ok(thr149Pos < dismiss124Pos, 'thr-149 thread button must precede dismiss button');
+  assert.match(explicitHtml, /<span class="decision-id-badge">dec-125<\/span>/);
+
+  // Standalone explicit decision (no threadId) renders .decision-id-badge in .decision-top and title below it
+  const card126Start = explicitHtml.indexOf('data-decision-id="dec-126"');
+  assert.notEqual(card126Start, -1);
+  const card126Html = explicitHtml.slice(card126Start);
+  assert.match(card126Html, /<div class="decision-top">\s*<div class="decision-top-badges">\s*<span class="decision-id-badge">dec-126<\/span>/);
+  assert.equal(card126Html.includes('dec-thread-badge'), false);
+  assert.equal(card126Html.includes('dec-auto-tag'), false);
+  assert.match(card126Html, /<\/div>\s*<div class="decision-title">是否立即发布正式版？<\/div>/);
+
+  // Non-interactive badge: never a button, never carries data-dec-thread or data-dec-dismiss
+  assert.equal(/<button[^>]*decision-id-badge/.test(explicitHtml), false);
+  assert.equal(/class="decision-id-badge"[^>]*(?:data-dec-thread|data-dec-dismiss)/.test(explicitHtml), false);
+
+  // 2. Auto hints (isAuto: true, source: 'auto', or auto: prefix) never expose .decision-id-badge
+  const autoHtml = renderDecisionsPanelHtml([
+    {
+      id: 'auto:worktree_merge_ready:thr-149',
+      isAuto: true,
+      threadId: 'thr-149',
+      title: 'Worktree ready to merge',
+      options: [{ id: 'merge', label: '合并', action: 'send_coordinator', style: 'primary' }],
+    },
+    {
+      id: 'auto:worktree_archive_ready:thr-150',
+      source: 'auto',
+      autoKind: 'worktree_archive_ready',
+      threadId: 'thr-150',
+      threadTitle: '清理工作区',
+      branch: 'thread/thr-150-clean',
+      options: [{ id: 'arch', label: '验收归档', action: 'archive_thread', style: 'primary' }],
+    },
+    {
+      id: 'auto:watchdog_stalled:thr-151',
+      threadId: 'thr-151',
+      title: 'Thread appears stalled',
+      options: [],
+    },
+    {
+      id: 'dec-999',
+      isAuto: true,
+      threadId: 'thr-152',
+      title: 'Flagged isAuto',
+      options: [],
+    },
+  ]);
+  assert.equal(autoHtml.includes('decision-id-badge'), false, 'Auto hints must never render .decision-id-badge');
+  assert.equal(/>auto:[^<]*</.test(autoHtml), false, 'Internal auto: prefix must never be rendered visibly');
+
+  // 3. XSS safety: abnormal HTML characters in id are strictly escaped
+  const xssHtml = renderDecisionsPanelHtml([
+    {
+      id: 'dec-124<script>alert(1)</script>"\'&',
+      source: 'explicit',
+      title: '安全转义验证',
+      options: [],
+    },
+  ]);
+  assert.equal(xssHtml.includes('<script>'), false, 'Raw <script> tag must never appear in rendered HTML');
+  assert.match(
+    xssHtml,
+    /<span class="decision-id-badge">dec-124&lt;script&gt;alert\(1\)&lt;\/script&gt;&quot;&#39;&amp;<\/span>/,
+  );
+
+  // 4. renderDecisionsPanel cache key refreshes DOM when decision id changes without force:true
+  const i18nStart = appSource.indexOf('const I18N = {');
+  let depth = 0;
+  let inBrace = false;
+  let i18nEnd = -1;
+  for (let i = i18nStart; i < appSource.length; i++) {
+    if (appSource[i] === '{') {
+      depth++;
+      inBrace = true;
+    } else if (appSource[i] === '}') {
+      depth--;
+      if (inBrace && depth === 0) {
+        i18nEnd = i + 1;
+        break;
+      }
+    }
+  }
+  const i18nCode = appSource.slice(i18nStart, i18nEnd);
+  const getLocalizedFn = extractFunctionSource(appSource, 'getLocalizedDecisionDisplay');
+  const renderHtmlFn = extractFunctionSource(appSource, 'renderDecisionsPanelHtml');
+  const renderPanelFn = extractFunctionSource(appSource, 'renderDecisionsPanel');
+  const fakePanelEl = {
+    hidden: true,
+    _html: '',
+    childElementCount: 0,
+    classes: new Set(),
+    classList: {
+      toggle(cls, on) {
+        if (on) fakePanelEl.classes.add(cls);
+        else fakePanelEl.classes.delete(cls);
+      },
+      remove(cls) {
+        fakePanelEl.classes.delete(cls);
+      },
+    },
+    set innerHTML(val) {
+      this._html = String(val || '');
+      this.childElementCount = this._html.trim() ? 1 : 0;
+    },
+    get innerHTML() {
+      return this._html;
+    },
+    querySelectorAll() {
+      return [];
+    },
+    querySelector() {
+      return null;
+    },
+  };
+  const panelCtx = {};
+  vm.runInNewContext(
+    `
+    ${i18nCode};
+    let curLocale = 'zh-CN';
+    const L = () => I18N[curLocale] || I18N.en;
+    const ICONS = { chevronRight: '<svg></svg>', close: '<svg></svg>' };
+    const pendingDecisionIds = new Set();
+    const expandedCustomDecisionIds = new Set();
+    const decisionCustomDrafts = new Map();
+    const decisionImeComposingIds = new Set();
+    let cachedDecisions = [];
+    let deferredDecisionsList = null;
+    let lastDecisionsRenderKey = '';
+    let decisionsPanelCollapsed = false;
+    const elDecisionsPanel = fakePanelEl;
+    const document = { activeElement: null };
+    const supportsDecisionCustomReply = () => true;
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    ${getLocalizedFn}
+    ${renderHtmlFn}
+    ${renderPanelFn}
+    this.renderDecisionsPanel = renderDecisionsPanel;
+    `,
+    Object.assign(panelCtx, { fakePanelEl }),
+  );
+  panelCtx.renderDecisionsPanel([{ id: 'dec-124', source: 'explicit', title: '决策切换测试', options: [] }]);
+  assert.match(fakePanelEl.innerHTML, /<span class="decision-id-badge">dec-124<\/span>/);
+  panelCtx.renderDecisionsPanel([{ id: 'dec-125', source: 'explicit', title: '决策切换测试', options: [] }]);
+  assert.match(fakePanelEl.innerHTML, /<span class="decision-id-badge">dec-125<\/span>/);
+  assert.equal(fakePanelEl.innerHTML.includes('>dec-124<'), false);
+
+  // 5. Static CSS verification for dark, light, status-tint-off, narrow viewports, and project redlines
+  const cssNoComments = cssSource.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal((cssNoComments.match(/\binfinite\b/g) || []).length, 19);
+  assert.equal(/transition\s*:\s*[^;]*\ball\b/i.test(cssNoComments), false);
+  assert.equal(/--pt-surface\b(?!-)/.test(cssNoComments), false);
+  assert.equal(cssSource.includes('\u00b7'), false);
+  assert.equal(/[\u25B2\u25B4\u25B6\u25B8\u25BC\u25BE\u25C0\u25C2\u25E2-\u25E5]/.test(cssSource), false);
+  assert.equal(/[\u25B2\u25B4\u25B6\u25B8\u25BC\u25BE\u25C0\u25C2\u25E2-\u25E5]/.test(appSource), false);
+
+  const badgeRule = /\.decision-id-badge\s*\{([^}]*)\}/.exec(cssNoComments);
+  assert.ok(badgeRule, 'Missing .decision-id-badge rule');
+  assert.match(badgeRule[1], /font-family:\s*var\(--pt-mono\)/);
+  assert.match(badgeRule[1], /height:\s*19px/);
+  assert.match(badgeRule[1], /border-radius:\s*var\(--pt-r-pill\)/);
+  assert.match(badgeRule[1], /font-size:\s*10\.5px/);
+  assert.match(badgeRule[1], /cursor:\s*default/);
+
+  assert.match(cssNoComments, /\.decision-top-badges\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(cssNoComments, /\.decision-top-badges\s*\{[^}]*min-width:\s*0/);
+  assert.match(cssNoComments, /\.dec-dismiss-btn\s*\{[^}]*align-self:\s*flex-start/);
+  assert.match(cssNoComments, /\.dec-dismiss-btn\s*\{[^}]*flex:\s*none/);
+  assert.match(cssNoComments, /:root\[data-theme="light"\]\s+\.decision-id-badge\s*\{[^}]*color:/);
+  assert.match(cssNoComments, /:root\[data-status-tint="off"\]\s+\.decision-id-badge\s*\{[^}]*background:\s*var\(--pt-surface-2\)/);
+  assert.match(cssNoComments, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.decision-id-badge\s*\{[^}]*background:\s*var\(--pt-surface-1\)/);
+  assert.match(cssNoComments, /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.decision-id-badge/);
+  assert.match(cssNoComments, /@media\s*\(max-width:\s*320px\)\s*\{[\s\S]*?\.decision-id-badge/);
+
+  // Ensure LF line endings on this test file
+  const selfRaw = readFileSync(new URL(import.meta.url));
+  assert.equal(selfRaw.includes(Buffer.from('\r')), false, 'tests/decisions-board.test.mjs must use LF');
 });
