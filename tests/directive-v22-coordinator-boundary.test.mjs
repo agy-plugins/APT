@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
-import { loadRegistry, normalizeKey, saveRegistry } from '../lib/store.mjs';
+import { buildWorkerPrompt, loadRegistry, normalizeKey, saveRegistry } from '../lib/store.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HOOK_HANDLER_PATH = join(REPO_ROOT, 'scripts', 'hook-handler.mjs');
@@ -85,6 +85,9 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
       /(?:createWorktree:\s*false[\s\S]{0,240}main-repo integration|main-repo integration[\s\S]{0,240}createWorktree:\s*false)/i,
       `${name} must delegate main-repo integration/release via createWorktree: false`,
     );
+    assert.match(src, /read-only`? sandbox.*createWorktree:\s*false.*readonly.*review/i, `${name} must document Codex read-only sandbox enforcement`);
+    assert.match(src, /antigravity.*readonly.*codex.*ask the user/i, `${name} must instruct asking user before overriding engine when readonly defaults to codex`);
+    assert.match(src, /only after confirming.*execution result.*reporting.*to the user/i, `${name} must require confirming and reporting execution results before archiving shared-workspace threads`);
   }
 
   // 4. rules/AGENTS.md Section 2 clarifies worktree vs dedicated shared-workspace threads
@@ -95,11 +98,13 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
   // 5. buildCoordinatorDirective compacts [BOARD_ACTION] and [LEGACY_TOPIC_SPLIT_REQUEST]
   assert.match(hookMjs, /buildCoordinatorDirective[\s\S]*\[BOARD_ACTION\][\s\S]*\[LEGACY_TOPIC_SPLIT_REQUEST\][\s\S]*\[MEMORY_MIGRATION_REQUEST\]/);
 
-  // 6. mcp/server.mjs dispatch_thread docs align createWorktree=false for tests & main-repo integration/release
+  // 6. mcp/server.mjs dispatch_thread docs align createWorktree=false & Codex read-only sandbox guard
   assert.match(serverMjs, /createWorktree=false for read-only investigations, test\/build\/regression runs, and main-repo integration\/release execution/);
+  assert.match(serverMjs, /Codex enforces read-only sandbox on createWorktree=false\/readonly\/review threads.*Antigravity engine.*ask the user/i);
 
   // 7. Strict LF on .mjs files & zero U+00B7 across all touched surfaces
   for (const rel of [
+    'lib/store.mjs',
     'scripts/hook-handler.mjs',
     'mcp/server.mjs',
     'tests/directive-v22-coordinator-boundary.test.mjs',
@@ -149,6 +154,8 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
   assert.match(injected, /Prohibited direct actions \(do NOT use `run_command` to bypass\)/i);
   assert.match(injected, /Read-only investigation, test\/build\/regression runs, main-repo integration & release execution/);
   assert.match(injected, /Code\/doc\/version changes, bug fixes, or release-prep commits/);
+  assert.match(injected, /`codex` enforces a `read-only` sandbox on all `createWorktree: false` \/ `readonly` \/ `review` threads.*`antigravity` engine.*ask the user first/i);
+  assert.match(injected, /only after confirming execution results and reporting them to the user.*autonomously decide.*archive_thread/i);
   assert.match(injected, /\[BOARD_ACTION\]/);
   assert.match(injected, /\[LEGACY_TOPIC_SPLIT_REQUEST\]/);
   assert.match(injected, /\[MEMORY_MIGRATION_REQUEST\]/);
@@ -208,6 +215,35 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
     ?.result?.tools?.find((tool) => tool.name === 'dispatch_thread');
   assert.ok(dispatchTool);
   assert.match(dispatchTool.description, /createWorktree=false for read-only investigations, test\/build\/regression runs, and main-repo integration\/release execution/);
+  assert.match(dispatchTool.description, /Codex enforces read-only sandbox on createWorktree=false\/readonly\/review threads.*Antigravity engine.*ask the user/i);
+  assert.match(dispatchTool.inputSchema.properties.engine.description, /"codex" enforces read-only sandbox on all createWorktree=false\/readonly\/review threads.*require "antigravity".*ask the user first/i);
   assert.match(dispatchTool.inputSchema.properties.threadType.description, /main-repo integration\/release tasks/);
   assert.match(dispatchTool.inputSchema.properties.createWorktree.description, /bound-repo file\/version\/doc edits/);
+
+  // 5. P2-1: buildWorkerPrompt shared-checkout guidance preserves default read-only guard while allowing Coordinator-authorized integration/verification/release
+  const zhSharedPrompt = buildWorkerPrompt({
+    threadId: 'thr-501',
+    title: '执行主仓集成与全量验证',
+    taskPrompt: '在主仓合入并通过全量测试。',
+    worktreePath: '',
+    repoRoot: repoDir,
+    branch: '',
+    baseRef: 'dev',
+    memoryText: '',
+  });
+  assert.match(zhSharedPrompt, /## 工作区上下文（只读 \/ 共享检出）/);
+  assert.match(zhSharedPrompt, /不要修改或覆盖受跟踪的文件——除非用户在本线程中明确要求，或上方总控任务指令明确授权执行主仓集成、验证或发版操作/);
+
+  const enSharedPrompt = buildWorkerPrompt({
+    threadId: 'thr-502',
+    title: 'Integrate and verify main repo',
+    taskPrompt: 'Merge dev into main and run full tests.',
+    worktreePath: '',
+    repoRoot: repoDir,
+    branch: '',
+    baseRef: 'main',
+    memoryText: '',
+  });
+  assert.match(enSharedPrompt, /## Workspace Context \(Read-Only \/ Shared Checkout\)/);
+  assert.match(enSharedPrompt, /do NOT edit or overwrite tracked files — unless explicitly instructed by the user in this thread or explicitly authorized in the Coordinator Task Instructions above for main-repo integration, verification, or release execution/);
 });
