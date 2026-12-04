@@ -1286,6 +1286,28 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
   assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .gc-svg-fluid .gc-fluid-blob {'), /fill-opacity:\s*0\.92;/);
   assert.match(extractCssRuleBlock(css, ':root[data-theme="light"] .gc-fluid-face {'), /color:\s*#ffffff;/);
 
+  // Issue #63 P0-1/P0-2 contracts: compositor layers for orb, 1:1 38x38 sizing, contain isolation, pause instead of animation:none, and zero offsetWidth in companion JS
+  const gcAvatarBtnBlock = extractCssRuleBlock(css, '.gc-avatar-btn {');
+  assert.match(gcAvatarBtnBlock, /overflow:\s*visible;/);
+  assert.match(gcAvatarBtnBlock, /contain:\s*layout style;/);
+  assert.equal(/\bcontain:\s*[^;]*paint/.test(gcAvatarBtnBlock), false, '.gc-avatar-btn must not clip overflow-visible ring/burst with paint containment');
+  const gcSvgBlock = extractCssRuleBlock(css, '.gc-svg {');
+  assert.match(gcSvgBlock, /contain:\s*layout paint;/);
+  assert.match(gcSvgBlock, /isolation:\s*isolate;/);
+  assert.match(extractCssRuleBlock(css, '.gc-skin-opt-preview .gc-svg.gc-svg-orb {'), /width:\s*38px;\s*\n\s*height:\s*38px;/);
+  assert.match(extractCssRuleBlock(css, '.appearance-skin-preview .gc-svg.gc-svg-orb {'), /width:\s*38px;\s*\n\s*height:\s*38px;/);
+  assert.match(
+    cssNoComments,
+    /\.gc-svg-orb\[data-mood="idle"\]\s+\.gc-orb-ring,\s*\n\.gc-svg-orb\[data-mood="ready"\]\s+\.gc-orb-ring,\s*\n\.gc-svg-orb\[data-mood="unbound"\]\s+\.gc-orb-ring\s*\{\s*\n\s*animation-play-state:\s*paused;\s*\n\}/,
+  );
+  assert.match(
+    cssNoComments,
+    /\.gc-svg-orb\[data-mood="ready"\]\s+\.gc-geo-core,\s*\n\.gc-svg-orb\[data-mood="unbound"\]\s+\.gc-geo-core,\s*\n\.gc-svg-geo\[data-mood="ready"\]\s+\.gc-geo-core,\s*\n\.gc-svg-geo\[data-mood="unbound"\]\s+\.gc-geo-core\s*\{\s*\n\s*animation-play-state:\s*paused;\s*\n\}/,
+  );
+  const oneShotSlice = sliceBetween(app, 'function applyGoalCompanionOneShotFeedback(', '\n  function renderGoalCompanion(');
+  const pokeSlice = sliceBetween(app, 'function triggerGoalCompanionPoke(', '\n  function cycleGoalCompanionSkin(');
+  assert.equal(/\.offsetWidth/.test(oneShotSlice + pokeSlice), false, 'Companion one-shot/poke triggers must never force synchronous reflow via offsetWidth');
+
   // Preview hover & mood-tone contrast guardrails (never wash out preview SVG color to --pt-fg on hover)
   const skinOptHoverBlock = extractCssRuleBlock(css, '.gc-skin-opt:hover {');
   assert.equal(/\bcolor\s*:\s*var\(--pt-fg\)/i.test(skinOptHoverBlock), false, '.gc-skin-opt:hover must NOT force color: var(--pt-fg)');
@@ -1732,7 +1754,9 @@ test('6 SVG skins, localStorage persistence & error fallback, poke rotation + 3-
     assert.deepEqual([...hooks.GOAL_COMPANION_SKINS], ['orb', 'pixel', 'geo', 'fluid', 'pulse', 'bot']);
     assert.equal(hooks.getState().goalCompanionSkin, 'orb');
     assert.equal(gcEl.getAttribute('data-skin'), 'orb');
-    assert.ok(gcEl.querySelector('svg.gc-svg-orb[data-skin="orb"]'));
+    const orbSvgEl = gcEl.querySelector('.gc-svg-orb[data-skin="orb"]');
+    assert.ok(orbSvgEl);
+    assert.ok(orbSvgEl.querySelector('.gc-orb-layer-svg'));
 
     // Shift+Click cycles all 6 skins: orb -> pixel -> geo -> fluid -> pulse -> bot -> orb
     const intervalsBefore = intervals.size;
@@ -1781,27 +1805,30 @@ test('6 SVG skins, localStorage persistence & error fallback, poke rotation + 3-
         const mood = allMoods[idx];
         assert.equal(/<animate|repeatCount/i.test(svg), false);
         assert.ok(svg.includes('currentColor'));
-        assert.ok(svg.includes('viewBox="0 0 48 48"'), `${skin} must use 48x48 viewBox`);
-
         if (skin === 'orb') {
-          assert.ok(svg.includes('<circle cx="24" cy="24" r="17" fill="none" stroke="currentColor" opacity=".16"/>'));
-          const ringBlock = svg.match(/<g class="gc-orb-ring">([\s\S]*?)<\/g>/)?.[1] || '';
-          const bigDots = ringBlock.match(/r="1\.7" fill="currentColor" opacity="\.9"/g) || [];
-          const smallDots = ringBlock.match(/r="1\.1" fill="currentColor" opacity="\.26"/g) || [];
+          assert.ok(svg.startsWith('<span class="gc-svg gc-svg-orb"'), 'orb must render HTML compositor wrapper');
+          assert.ok(svg.includes('viewBox="0 0 38 38" width="38" height="38"'), 'orb must lock 1:1 38x38 viewBox');
+          assert.ok(svg.includes('<circle cx="19" cy="19" r="13.5" fill="none" stroke="currentColor" opacity=".16"/>'));
+          const ringBlock = svg.match(/<span class="gc-orb-layer gc-orb-ring" aria-hidden="true">([\s\S]*?)<\/span>/)?.[1] || '';
+          const bigDots = ringBlock.match(/r="1\.35" fill="currentColor" opacity="\.9"/g) || [];
+          const smallDots = ringBlock.match(/r="\.9" fill="currentColor" opacity="\.26"/g) || [];
           assert.equal(bigDots.length, 5, 'orb comet head must have 5 larger bright dots');
           assert.equal(smallDots.length, 11, 'orb comet tail must have 11 smaller dim dots');
-          assert.ok(svg.includes('<circle class="gc-geo-core" cx="24" cy="24" r="10" fill="currentColor" opacity=".12"/>'));
+          assert.ok(svg.includes('<span class="gc-orb-layer gc-geo-core" aria-hidden="true"><span class="gc-orb-core-disc"></span></span>'));
+          const symBlock = svg.match(/<svg class="gc-orb-layer gc-orb-symbol"[^>]*>([\s\S]*?)<\/svg>/)?.[1] || '';
           if (mood === 'waiting') {
-            assert.ok(svg.includes('M20 19q0-4 4-4t4 4q0 2-4 5v2'));
-            assert.ok(svg.includes('<circle cx="24" cy="30" r="1" fill="currentColor"/>'));
+            assert.ok(symBlock.includes('M16 15q0-3 3-3t3 3q0 1.8-3 4v1.5'));
+            assert.ok(symBlock.includes('<circle cx="19" cy="24" r="1" fill="currentColor"/>'));
           } else if (mood === 'alert') {
-            assert.ok(svg.includes('M24 16v10'));
-            assert.ok(svg.includes('<circle cx="24" cy="31" r="1.5" fill="currentColor"/>'));
+            assert.ok(symBlock.includes('M19 12.5v8'));
+            assert.ok(symBlock.includes('<circle cx="19" cy="24.5" r="1.3" fill="currentColor"/>'));
           } else if (mood === 'ready') {
-            assert.ok(svg.includes('M17 24l5 5 9-10'));
+            assert.ok(symBlock.includes('M13.5 19l4 4 7-8'));
           } else {
-            assert.ok(svg.includes('<circle cx="24" cy="24" r="4" fill="currentColor"/>'));
+            assert.ok(symBlock.includes('<circle cx="19" cy="19" r="3.2" fill="currentColor"/>'));
           }
+        } else {
+          assert.ok(svg.includes('viewBox="0 0 48 48"'), `${skin} must use 48x48 viewBox`);
         }
 
         if (skin === 'geo') {
@@ -2475,7 +2502,8 @@ test('SVG skin motion groups (.gc-orb-ring, .gc-px-eyes, .gc-geo-core) & idle da
     // All 6 SVG skins embed the dedicated animated wrapper classes across every mood
     const moods = ['unbound', 'alert', 'waiting', 'turbo', 'working', 'ready', 'idle'];
     for (const m of moods) {
-      assert.match(hooks.renderGoalCompanionSvg('orb', m), /<g class="gc-orb-ring">/);
+      assert.match(hooks.renderGoalCompanionSvg('orb', m), /<span class="gc-orb-layer gc-orb-ring"/);
+      assert.match(hooks.renderGoalCompanionSvg('orb', m), /<svg class="gc-orb-layer gc-orb-symbol"/);
       assert.match(hooks.renderGoalCompanionSvg('pixel', m), /<g class="gc-px-eyes">/);
       assert.match(hooks.renderGoalCompanionSvg('geo', m), /<g class="gc-geo-core">/);
       assert.match(hooks.renderGoalCompanionSvg('fluid', m), /class="gc-orb-ring gc-fluid-blob"/);
@@ -2950,7 +2978,9 @@ test('Accessible #gc-skin-popover: 2x3 live SVG grid, keyboard nav, Esc/outside 
     assert.equal(opts[0].getAttribute('aria-pressed'), null);
     assert.equal(opts[1].getAttribute('aria-checked'), 'false');
     assert.equal(opts[1].getAttribute('aria-pressed'), null);
-    assert.equal(pop.querySelectorAll('svg[data-mood="working"]').length, 6);
+    assert.equal(pop.querySelectorAll('.gc-svg[data-mood="working"]').length, 6);
+    assert.equal(pop.querySelectorAll('.gc-svg-orb[data-mood="working"]').length, 1);
+    assert.equal(pop.querySelectorAll('svg.gc-svg[data-mood="working"]').length, 5);
     assert.equal(pop.querySelectorAll('.gc-skin-opt-preview[data-mood="working"]').length, 6);
     assert.equal(doc.activeElement, opts[0]);
 
@@ -3095,7 +3125,7 @@ test('Orthogonal apt.motionPreference (normal/soft/off) & Settings #settings-app
     assert.ok(card);
     const skinOpts = card.querySelectorAll('.appearance-skin-opt');
     assert.equal(skinOpts.length, 6);
-    assert.equal(card.querySelectorAll('svg[data-mood="working"]').length, 6);
+    assert.equal(card.querySelectorAll('.gc-svg[data-mood="working"]').length, 6);
     assert.equal(card.querySelectorAll('.appearance-skin-preview[data-mood="working"]').length, 6);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').classList.contains('active'), true);
     assert.equal(card.querySelector('[data-motion-pref="soft"]').getAttribute('aria-checked'), 'true');
@@ -3321,7 +3351,7 @@ test('P1-2 review fix: renderGoalCompanionSkinPopover() _ptRenderKey short-circu
     };
     await hooks.refreshBoard(false);
     assert.equal(pop._innerHTMLWrites > writesAfterOpen, true);
-    assert.equal(pop.querySelectorAll('svg[data-mood="ready"]').length, 6);
+    assert.equal(pop.querySelectorAll('.gc-svg[data-mood="ready"]').length, 6);
     assert.equal(doc.activeElement.getAttribute('data-skin-opt'), 'geo');
 
     // If activeElement was OUTSIDE popover (e.g. #goal-title), cache miss must NOT steal focus into popover
@@ -3329,7 +3359,7 @@ test('P1-2 review fix: renderGoalCompanionSkinPopover() _ptRenderKey short-circu
     goalTitle.focus();
     curSnap = { ...curSnap, degraded: true };
     await hooks.refreshBoard(false);
-    assert.equal(pop.querySelectorAll('svg[data-mood="alert"]').length, 6);
+    assert.equal(pop.querySelectorAll('.gc-svg[data-mood="alert"]').length, 6);
     assert.equal(doc.activeElement, goalTitle, 'Rebuilding popover when focus is outside must NOT hijack activeElement');
   } finally {
     env.cleanup();
@@ -3689,4 +3719,310 @@ test('Outer .goal-card mood linkage (7 moods + reset cleanup + VM slice guards) 
   sliceCtx.resetGoalCompanionState();
   assert.equal(slicedGoalCard.dataset.mood, undefined);
   assert.equal(slicedGoalCard.getAttribute('data-mood'), null);
+});
+
+test('Issue #63 P0-1 & P1-3: renderGoalCompanion preserves orb compositor DOM identity across 2.2s polls & mood switches, skips text-only board mutation, and avoids offsetWidth reflow', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-keepalive',
+    projectName: 'Keepalive',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-keepalive', title: '[Coordinator] Keepalive' },
+    coordinatorLive: { state: 'working', activeTool: 'edit_file' },
+    threads: [
+      {
+        threadId: 't-k1',
+        localId: 'thr-1',
+        title: 'Task Alpha',
+        bucket: 'working',
+        archived: false,
+        activeTool: 'read_file',
+        stepsProgress: { done: 1, total: 5 },
+      },
+    ],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+    hooks.renderBoard(curSnap);
+
+    const writesAtBoot = gcEl._innerHTMLWrites;
+    assert.equal(writesAtBoot, 1);
+    const btn0 = gcEl.querySelector('.gc-avatar-btn');
+    const svg0 = gcEl.querySelector('.gc-svg-orb');
+    const ring0 = gcEl.querySelector('.gc-orb-ring');
+    const core0 = gcEl.querySelector('.gc-geo-core');
+    const sym0 = gcEl.querySelector('.gc-orb-symbol');
+    const segTrack0 = gcEl.querySelector('.gc-seg-track');
+    const sdot0 = gcEl.querySelector('.sdot.run');
+    assert.ok(btn0 && svg0 && ring0 && core0 && sym0 && segTrack0 && sdot0);
+
+    // 1. Poll updating headline/subtext/progress/coordinatorLive (without pills structure change):
+    //    DOM nodes must stay ===, _innerHTMLWrites stays 1, and markBoardDomMutated must NOT fire
+    env.resetDomMutatedCount();
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: { state: 'working', activeTool: 'run_command' },
+      threads: [
+        {
+          threadId: 't-k1',
+          localId: 'thr-1',
+          title: 'Task Alpha Renamed',
+          bucket: 'working',
+          archived: false,
+          activeTool: 'run_command',
+          stepsProgress: { done: 3, total: 5 },
+        },
+      ],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl._innerHTMLWrites, 1, 'poll update must patch slots in-place without rewriting #goal-companion innerHTML');
+    assert.equal(gcEl.querySelector('.gc-avatar-btn'), btn0);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+    assert.equal(gcEl.querySelector('.gc-geo-core'), core0);
+    assert.equal(gcEl.querySelector('.gc-orb-symbol'), sym0);
+    assert.equal(gcEl.querySelector('.gc-seg-track'), segTrack0);
+    assert.equal(gcEl.querySelector('.sdot.run'), sdot0);
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '60%');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Steps 3/5');
+    assert.equal(env.getDomMutatedCount(), 0, 'text/progress-only companion patch must skip markBoardDomMutated');
+
+    // 2. Mood switch across working -> ready -> waiting -> alert -> working on orb keeps .gc-svg-orb, .gc-orb-ring & .gc-geo-core ===
+    for (const [patchSnap, expectedMood, expectedSymSnippet] of [
+      [
+        {
+          ...curSnap,
+          coordinatorLive: null,
+          threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Done', bucket: 'idle', archived: false, stepsProgress: { done: 5, total: 5 } }],
+        },
+        'ready',
+        'M13.5 19l4 4 7-8',
+      ],
+      [
+        {
+          ...curSnap,
+          coordinatorLive: null,
+          threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Wait', bucket: 'waiting', waitingReason: 'confirm', archived: false }],
+        },
+        'waiting',
+        'M16 15q0-3 3-3t3 3q0 1.8-3 4v1.5',
+      ],
+      [
+        {
+          ...curSnap,
+          degraded: true,
+          coordinatorLive: null,
+          threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Err', bucket: 'waiting', waitingReason: 'error', archived: false }],
+        },
+        'alert',
+        'M19 12.5v8',
+      ],
+      [
+        {
+          ...curSnap,
+          degraded: false,
+          coordinatorLive: { state: 'working', activeTool: 'edit_file' },
+          threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Back', bucket: 'working', archived: false, stepsProgress: { done: 4, total: 5 } }],
+        },
+        'working',
+        '<circle cx="19" cy="19" r="3.2" fill="currentColor"',
+      ],
+    ]) {
+      curSnap = patchSnap;
+      hooks.renderGoalCompanion(curSnap);
+      assert.equal(gcEl.getAttribute('data-mood'), expectedMood);
+      assert.equal(svg0.getAttribute('data-mood'), expectedMood);
+      assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+      assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+      assert.equal(gcEl.querySelector('.gc-geo-core'), core0);
+      assert.equal(gcEl.querySelector('.gc-orb-symbol'), sym0);
+      assert.ok(sym0.innerHTML.includes(expectedSymSnippet), `mood=${expectedMood} must update center symbol in-place`);
+    }
+
+    // 3. Adding/removing .gc-pills updates pills cleanly and DOES trigger markBoardDomMutated for height change
+    env.resetDomMutatedCount();
+    curSnap = {
+      ...curSnap,
+      currentBranch: '',
+      coordinatorLive: null,
+      decisions: [],
+      threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'IdleDone', bucket: 'idle', archived: false, stepsProgress: { done: 5, total: 5 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(Boolean(gcEl.querySelector('.gc-pills')), false);
+    assert.ok(env.getDomMutatedCount() > 0, 'removing all .gc-pills changes card height and should markBoardDomMutated');
+
+    env.resetDomMutatedCount();
+    curSnap = {
+      ...curSnap,
+      decisions: [{ decisionId: 'dec-1', title: 'Approve', threadId: 't-k1', status: 'pending' }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.ok(gcEl.querySelector('.gc-pill.is-decisions'));
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+    assert.ok(env.getDomMutatedCount() > 0, 'adding .gc-pills row changes card height and should markBoardDomMutated');
+
+    env.resetDomMutatedCount();
+    curSnap = { ...curSnap, decisions: [] };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(Boolean(gcEl.querySelector('.gc-pills')), false);
+    assert.ok(env.getDomMutatedCount() > 0, 'removing .gc-pills row changes card height and should markBoardDomMutated');
+
+    curSnap = {
+      ...curSnap,
+      currentBranch: 'dev',
+      coordinatorLive: { state: 'working', activeTool: 'edit_file' },
+      threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Run', bucket: 'working', archived: false, stepsProgress: { done: 4, total: 5 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+
+    // 4. Same-skin mood preservation for pixel / geo / fluid / pulse / bot, while skin switch rebuilds avatar inside existing btn0
+    for (const skin of ['pixel', 'geo', 'fluid', 'pulse', 'bot']) {
+      hooks.handleGoalCompanionAction('cycle-skin');
+      const curSvg = gcEl.querySelector(`.gc-svg[data-skin="${skin}"]`);
+      assert.ok(curSvg, `Expected .gc-svg[data-skin="${skin}"]`);
+      const extraKeepNode =
+        skin === 'geo'
+          ? curSvg.querySelector('.gc-geo-core')
+          : skin === 'fluid'
+            ? curSvg.querySelector('.gc-fluid-blob')
+            : null;
+      curSnap = {
+        ...curSnap,
+        coordinatorLive: null,
+        threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Wait', bucket: 'waiting', waitingReason: 'confirm', archived: false }],
+      };
+      hooks.renderGoalCompanion(curSnap);
+      assert.equal(gcEl.querySelector(`.gc-svg[data-skin="${skin}"]`), curSvg, `${skin} root .gc-svg must survive mood change`);
+      if (extraKeepNode) {
+        const sel = skin === 'geo' ? '.gc-geo-core' : '.gc-fluid-blob';
+        assert.equal(curSvg.querySelector(sel), extraKeepNode, `${skin} ${sel} must survive mood change`);
+      }
+      curSnap = {
+        ...curSnap,
+        coordinatorLive: { state: 'working', activeTool: 'edit_file' },
+        threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Run', bucket: 'working', archived: false }],
+      };
+      hooks.renderGoalCompanion(curSnap);
+    }
+
+    // 5. No offsetWidth read on poke / rapid combo re-poke / ready transition
+    Object.defineProperty(btn0, 'offsetWidth', {
+      configurable: true,
+      get() {
+        throw new Error('Forbidden forced reflow read on avatarBtn.offsetWidth');
+      },
+    });
+    Object.defineProperty(gcEl, 'offsetWidth', {
+      configurable: true,
+      get() {
+        throw new Error('Forbidden forced reflow read on gcEl.offsetWidth');
+      },
+    });
+    hooks.triggerGoalCompanionPoke();
+    assert.equal(btn0.classList.contains('is-poked'), true);
+    hooks.triggerGoalCompanionPoke();
+    assert.equal(btn0.classList.contains('is-poked'), true);
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: null,
+      threads: [{ threadId: 't-k1', localId: 'thr-1', title: 'Ready', bucket: 'idle', archived: false, stepsProgress: { done: 5, total: 5 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.classList.contains('gc-enter-ready'), true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Issue #63 P1-3: MutationObserver(syncThemeScheme) skips pt-anim-paused/pt-all-idle/pt-motion-* class changes and reacts to real host theme changes', () => {
+  const app = readLf(APP_JS_PATH);
+  const { doc, docEl } = createMiniDom({ initialHtml: '<!doctype html><html><body></body></html>' });
+  let spanProbeCount = 0;
+  let computedStyleCount = 0;
+  let currentColor = 'rgb(19, 20, 22)';
+  const origCreateElement = doc.createElement.bind(doc);
+  doc.createElement = (tag) => {
+    if (String(tag).toLowerCase() === 'span') spanProbeCount += 1;
+    return origCreateElement(tag);
+  };
+
+  let observerCb = null;
+  class SpyMutationObserver {
+    constructor(cb) {
+      observerCb = cb;
+    }
+    observe() {}
+    disconnect() {}
+  }
+
+  const syncThemeSlice = sliceBetween(
+    app,
+    '  // ---------- Host Theme Sync (Dark / Light, matching Swarm probe) ----------',
+    '\n  function setLiveStatus(',
+  );
+  const windowListeners = new Map();
+  const ctx = vm.createContext({
+    document: doc,
+    window: {
+      addEventListener(type, fn) {
+        windowListeners.set(type, fn);
+      },
+    },
+    MutationObserver: SpyMutationObserver,
+    getComputedStyle: () => {
+      computedStyleCount += 1;
+      return { color: currentColor };
+    },
+    setTimeout,
+  });
+  vm.runInContext(
+    `${syncThemeSlice}\nthis.syncThemeScheme = syncThemeScheme;`,
+    ctx,
+  );
+
+  // Initial boot call probed once and set dark
+  assert.equal(spanProbeCount, 1);
+  assert.equal(computedStyleCount, 1);
+  assert.equal(docEl.dataset.theme, 'dark');
+  assert.equal(typeof observerCb, 'function');
+
+  // Plugin-managed classes must NOT trigger any probe or getComputedStyle
+  docEl.classList.add('pt-anim-paused');
+  observerCb([{ attributeName: 'class' }]);
+  docEl.classList.add('pt-all-idle');
+  observerCb([{ attributeName: 'class' }]);
+  docEl.classList.add('pt-motion-soft');
+  observerCb([{ attributeName: 'class' }]);
+  docEl.classList.remove('pt-anim-paused', 'pt-all-idle', 'pt-motion-soft');
+  observerCb([{ attributeName: 'class' }]);
+  assert.equal(spanProbeCount, 1, 'plugin-managed class toggles must not probe theme');
+  assert.equal(computedStyleCount, 1);
+
+  // Real host class change (e.g. vscode-light) or style change MUST probe and update data-theme
+  currentColor = 'rgb(255, 255, 255)';
+  docEl.classList.add('vscode-light');
+  observerCb([{ attributeName: 'class' }]);
+  assert.equal(spanProbeCount, 2);
+  assert.equal(computedStyleCount, 2);
+  assert.equal(docEl.dataset.theme, 'light');
+
+  // Toggling pt-anim-paused on top of light theme still skips probe
+  docEl.classList.add('pt-anim-paused');
+  observerCb([{ attributeName: 'class' }]);
+  assert.equal(spanProbeCount, 2);
+  assert.equal(computedStyleCount, 2);
+
+  // Host inline style mutation MUST probe and switch back to dark
+  currentColor = 'rgb(19, 20, 22)';
+  docEl.setAttribute('style', '--background:#131416');
+  observerCb([{ attributeName: 'style' }]);
+  assert.equal(spanProbeCount, 3);
+  assert.equal(computedStyleCount, 3);
+  assert.equal(docEl.dataset.theme, 'dark');
 });

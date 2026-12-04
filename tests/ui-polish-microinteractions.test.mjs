@@ -666,7 +666,7 @@ test('1. Static CSS, JS & hygiene invariants: compositor-only ptRevealIn, zero t
   assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.o2-th:not\(\.active-main\):not\(\.done\)[^}]*background:\s*#ffffff;/);
   assert.match(
     THEME_CSS,
-    /:root\[data-theme="light"\]\s+\.o2-th\.active-main:hover\s*\{\s*border-color:\s*color-mix\(in srgb,\s*var\(--pt-accent\)\s+65%,\s*var\(--pt-line\)\);\s*\}/,
+    /:root\[data-theme="light"\]\s+\.o2-th\.active-main:hover\s*\{[^}]*border-color:\s*color-mix\(in srgb,\s*var\(--pt-th-accent\)\s+68%,\s*var\(--pt-line-strong\)\);/,
   );
   assert.match(THEME_CSS, /\.pt-ctask-cnt\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(THEME_CSS, /\.mem-size-pill\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
@@ -1402,4 +1402,175 @@ test('6. Full-card 7-mood continuous tinting, inner companion layering, contrast
       assert.equal(/outline\s*:\s*(?:none|0)\b/i.test(r.body), false, `${r.selector} must not suppress outline`);
     }
   }
+});
+
+test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task tinting CSS + runtime visual status linkage', () => {
+  const cssNoComments = THEME_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  // GPU compositor .animate-shimmer-text::after (zero mask-position animation, light & dark legible, shrink-wrapped, paused in reduced/off/pt-anim-paused)
+  assert.equal(/mask-position/i.test(cssNoComments), false, 'theme.css must replace mask-position animation with GPU transform');
+  const shimmerContainer = extractCssRuleBlock(cssNoComments, '.animate-shimmer-text {');
+  assert.match(shimmerContainer, /position:\s*relative;/);
+  assert.match(shimmerContainer, /overflow:\s*hidden;/);
+  assert.match(shimmerContainer, /contain:\s*layout paint;/);
+  assert.match(shimmerContainer, /isolation:\s*isolate;/);
+  const shimmerAfter = extractCssRuleBlock(cssNoComments, '.animate-shimmer-text::after {');
+  assert.match(shimmerAfter, /will-change:\s*transform,\s*opacity;/);
+  assert.match(shimmerAfter, /backface-visibility:\s*hidden;/);
+  assert.match(shimmerAfter, /animation:\s*ptShimmerText 1900ms linear infinite;/);
+  assert.match(cssNoComments, /@keyframes ptShimmerText\s*\{[\s\S]*?translate3d\(/);
+  assert.match(cssNoComments, /:root\[data-theme="light"\]\s+\.animate-shimmer-text::after\s*\{/);
+  assert.match(cssNoComments, /\.o2-thn-val\.animate-shimmer-text\s*\{\s*flex:\s*0 1 auto;\s*\}/);
+  assert.match(cssNoComments, /\.qrow-sub\.animate-shimmer-text\s*\{[^}]*align-self:\s*flex-start;/);
+  assert.match(cssNoComments, /:root\.pt-anim-paused\s+\.animate-shimmer-text::after,/);
+  assert.match(cssNoComments, /:root\[data-motion="off"\]\s+\.animate-shimmer-text::after\s*\{\s*display:\s*none;\s*animation:\s*none !important;/);
+
+  // Strict 19 infinite rules & zero transition:all & zero --pt-surface regression
+  assert.equal((cssNoComments.match(/\binfinite\b/g) || []).length, 19);
+  assert.equal(/transition\s*:\s*all\b/i.test(cssNoComments), false);
+  assert.equal(/--pt-surface\b(?!-)/.test(cssNoComments), false);
+
+  // Full-state semantic tinting rules (dark + light) across quick cards, .qrow, .o2-th, .pt-ctask-card & .pt-ctask-arch-task-item
+  for (const selectorPrefix of [
+    '.running-card {',
+    '.running-card[data-running-status="error"] {',
+    '.tasks-card {',
+    '.tasks-card[data-tasks-status="ready"] {',
+    '.tasks-card[data-tasks-status="waiting"] {',
+    '.tasks-card[data-tasks-status="error"] {',
+    '.qrow[data-thread-status="running"]',
+    '.qrow[data-thread-status="waiting"]',
+    '.qrow[data-thread-status="error"]',
+    '.qrow[data-thread-status="ready"]',
+    '.qrow[data-thread-status="archived"]',
+    '.qrow.active-main {',
+    ':root[data-theme="light"] .qrow[data-thread-status="waiting"]',
+    ':root[data-theme="light"] .qrow.active-main {',
+    '.o2-th[data-thread-status="running"] {',
+    '.o2-th[data-thread-status="waiting"] {',
+    '.o2-th[data-thread-status="error"] {',
+    '.o2-th[data-thread-status="ready"] {',
+    '.o2-th[data-thread-status="archived"] {',
+    ':root[data-theme="light"] .o2-th[data-thread-status="running"] {',
+    ':root[data-theme="light"] .o2-th[data-thread-status="waiting"] {',
+    ':root[data-theme="light"] .o2-th[data-thread-status="error"] {',
+    ':root[data-theme="light"] .o2-th[data-thread-status="ready"] {',
+    ':root[data-theme="light"] .o2-th[data-thread-status="archived"] {',
+    ':root[data-theme="light"] .o2-th.active-main {',
+    '.pt-ctask-card {',
+    '.pt-ctask-card[data-task-visual-status="running"] {',
+    '.pt-ctask-card[data-task-visual-status="waiting"] {',
+    '.pt-ctask-card[data-task-visual-status="error"] {',
+    '.pt-ctask-card[data-task-visual-status="completed"] {',
+    '.pt-ctask-card[data-task-visual-status="archived"] {',
+    ':root[data-theme="light"] .pt-ctask-card {',
+    ':root[data-theme="light"] .pt-ctask-card[data-task-visual-status="running"] {',
+    ':root[data-theme="light"] .pt-ctask-threads .o2-th {',
+    '.pt-ctask-arch-task-item {',
+    ':root[data-theme="light"] .pt-ctask-arch-task-item {',
+  ]) {
+    assert.ok(cssNoComments.includes(selectorPrefix), `Missing semantic tint rule ${selectorPrefix}`);
+  }
+
+  // Runtime VM verification for resolveThreadVisualStatus, resolveTaskVisualStatus, renderSwarmRow, renderRunningCard, renderTasksCard
+  const resolveThreadSrc = extractBalancedFn(APP_JS, 'function resolveThreadVisualStatus(');
+  const resolveTaskSrc = extractBalancedFn(APP_JS, 'function resolveTaskVisualStatus(');
+  const renderSwarmRowSrc = extractBalancedFn(APP_JS, 'function renderSwarmRow(');
+  const renderRunningSrc = extractBalancedFn(APP_JS, 'function renderRunningCard(');
+  const renderTasksSrc = extractBalancedFn(APP_JS, 'function renderTasksCard(');
+
+  const vmCtx = vm.createContext({
+    esc: (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+    L: () => ({
+      cardRunning: 'Running',
+      cardTasks: 'Tasks',
+      secWaitConfirm: 'Waiting',
+      secDone: 'Done',
+      actPreview: 'Preview',
+      actFolder: 'Folder',
+      actArchive: 'Archive',
+      actCleanWt: 'Clean WT',
+      actCleanWtTip: 'Clean WT',
+      actMarkReadTip: 'Mark Read',
+      popoutTip: 'Popout',
+      fEngineCodex: 'Codex',
+      codexBadgeLabel: 'CODEX',
+      stepsUnit: (n) => `${n} steps`,
+      waitingChip: (n) => `${n} waiting`,
+      subheadRecent: (n) => `Recent ${n}`,
+      subheadWaiting: (n) => `Waiting ${n}`,
+      subheadCompleted: (n) => `Completed ${n}`,
+      tasksHdrHtml: (done, total) => `Tasks ${done}/${total}`,
+    }),
+    ICONS: {
+      doneCheck: '<svg class="done-ico"></svg>',
+      archCheck: '<svg class="arch-ico"></svg>',
+      rowSpinner: '<svg class="row-spinner"></svg>',
+      waitAlert: '<svg class="wait-ico"></svg>',
+      check: 'ok',
+      popout: 'out',
+    },
+    relTime: () => '1m',
+    renderTasksProgressRingSvg: () => '<svg class="prog-svg"></svg>',
+    tasksCardCollapsed: false,
+    sortMode: 'status',
+    computeInlineSubtitle: () => 'Working',
+    renderInlineSubtitleHtml: () => '<span class="sub-frag">Working</span>',
+    getActiveMainWorkerConvId: () => 'conv-active',
+    isCodexThread: () => false,
+    canOpenThreadInMain: () => true,
+  });
+  vm.runInContext(
+    `${resolveThreadSrc}\n${resolveTaskSrc}\n${renderSwarmRowSrc}\n${renderRunningSrc}\n${renderTasksSrc}\n` +
+      `this.resolveThreadVisualStatus = resolveThreadVisualStatus;\n` +
+      `this.resolveTaskVisualStatus = resolveTaskVisualStatus;\n` +
+      `this.renderSwarmRow = renderSwarmRow;\n` +
+      `this.renderRunningCard = renderRunningCard;\n` +
+      `this.renderTasksCard = renderTasksCard;`,
+    vmCtx,
+  );
+
+  // Thread visual states (including stalled -> error even when bucket === 'working', archived ignores stalled)
+  assert.equal(vmCtx.resolveThreadVisualStatus({ bucket: 'working' }), 'running');
+  assert.equal(vmCtx.resolveThreadVisualStatus({ bucket: 'working', watchdog: { stalled: true } }), 'error');
+  assert.equal(vmCtx.resolveThreadVisualStatus({ bucket: 'waiting', waitingReason: 'confirm' }), 'waiting');
+  assert.equal(vmCtx.resolveThreadVisualStatus({ bucket: 'waiting', waitingReason: 'error' }), 'error');
+  assert.equal(vmCtx.resolveThreadVisualStatus({ bucket: 'idle', codex: { abnormalExit: true } }), 'error');
+  assert.equal(vmCtx.resolveThreadVisualStatus({ bucket: 'idle', codex: { abnormalExit: true }, canceledAt: '2026-01-01T00:00:00Z' }), 'ready');
+  assert.equal(vmCtx.resolveThreadVisualStatus({ bucket: 'idle', archived: true, watchdog: { stalled: true } }), 'archived');
+
+  // Task visual states priority: archived > blocked > completed > error > waiting > running > active (including decisionThreadIds & stalled)
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'archived' }, [{ bucket: 'working' }]), 'archived');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'blocked' }, [{ bucket: 'working' }]), 'blocked');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'completed' }, [{ bucket: 'idle' }]), 'completed');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'active' }, [{ bucket: 'working' }, { bucket: 'waiting', waitingReason: 'error' }]), 'error');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'active' }, [{ bucket: 'working' }, { bucket: 'waiting', waitingReason: 'confirm' }]), 'waiting');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'active' }, [{ bucket: 'working' }, { threadId: 't-dec', bucket: 'idle' }], new Set(['t-dec'])), 'waiting');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'active' }, [{ bucket: 'working' }, { bucket: 'idle' }]), 'running');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'active' }, [{ bucket: 'idle' }]), 'active');
+  assert.equal(vmCtx.resolveTaskVisualStatus({ status: 'active' }, [{ bucket: 'working', watchdog: { stalled: true } }]), 'error');
+
+  // Rendered HTML attributes
+  const rowRunning = vmCtx.renderSwarmRow({ threadId: 't1', localId: 'thr-1', title: 'R', bucket: 'working', conversationId: 'conv-active' });
+  assert.match(rowRunning, /data-thread-status="running"/);
+  assert.match(rowRunning, /active-main/);
+  const rowStalled = vmCtx.renderSwarmRow({ threadId: 't2', localId: 'thr-2', title: 'S', bucket: 'working', watchdog: { stalled: true } });
+  assert.match(rowStalled, /data-thread-status="error"/);
+  assert.match(rowStalled, /is-stalled/);
+
+  assert.match(vmCtx.renderRunningCard([{ threadId: 't1', title: 'A', bucket: 'working' }]), /data-running-status="running"/);
+  assert.match(vmCtx.renderRunningCard([{ threadId: 't1', title: 'A', bucket: 'working', watchdog: { stalled: true } }]), /data-running-status="error"/);
+  assert.match(vmCtx.renderTasksCard([], [{ threadId: 't2', title: 'Done', bucket: 'idle' }], 0, 1), /data-tasks-status="ready"/);
+  assert.match(vmCtx.renderTasksCard([{ threadId: 't3', title: 'Wait', bucket: 'waiting' }], [{ threadId: 't2', title: 'Done', bucket: 'idle' }], 0, 2), /data-tasks-status="waiting"/);
+  assert.match(vmCtx.renderTasksCard([{ threadId: 't4', title: 'Err', bucket: 'waiting', waitingReason: 'error' }], [], 0, 1), /data-tasks-status="error"/);
+
+  // Coordinator task card & archived item templates wire resolveTaskVisualStatus / archived
+  const coordTaskFnSrc = extractBalancedFn(APP_JS, 'function renderCoordTaskCardHtml(');
+  assert.match(coordTaskFnSrc, /resolveTaskVisualStatus/);
+  assert.match(coordTaskFnSrc, /data-task-visual-status=/);
+  const archTaskFnSrc = extractBalancedFn(APP_JS, 'function renderArchivedTasksSection(');
+  assert.match(archTaskFnSrc, /data-task-visual-status="archived"/);
+  const o2CardFnSrc = extractBalancedFn(APP_JS, 'function renderO2ThreadCard(');
+  assert.match(o2CardFnSrc, /resolveThreadVisualStatus/);
+  assert.match(o2CardFnSrc, /data-thread-status=/);
 });

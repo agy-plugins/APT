@@ -5294,11 +5294,15 @@
   let goalCompanionPokeResetTimer = null;
   let goalCompanionPokeAnimTimer = null;
   let goalCompanionPokeBurstTimer = null;
+  let goalCompanionPokeRafId = 0;
+  let goalCompanionPokeRafToken = 0;
   let goalCompanionPokeAnimHandler = null;
   let goalCompanionPokeAnimTarget = null;
   let goalCompanionPokeBurstAnimHandler = null;
   let goalCompanionPokeBurstAnimTarget = null;
   let goalCompanionEnterTimer = null;
+  let goalCompanionEnterRafId = 0;
+  let goalCompanionEnterRafToken = 0;
   let goalCompanionEnterAnimHandler = null;
   let goalCompanionEnterAnimTarget = null;
   let goalCompanionEnterActiveCls = '';
@@ -6152,14 +6156,57 @@
   }
 
   // ---------- Host Theme Sync (Dark / Light, matching Swarm probe) ----------
-  function syncThemeScheme() {
+  let lastThemeProbeSignature = '';
+  let themeProbeInitialized = false;
+
+  function getNonManagedThemeClassList() {
+    const rootEl = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!rootEl) return '';
+    const raw =
+      rootEl.classList && typeof rootEl.classList[Symbol.iterator] === 'function'
+        ? [...rootEl.classList]
+        : typeof rootEl.className === 'string'
+          ? rootEl.className.split(/\s+/).filter(Boolean)
+          : rootEl.classList && typeof rootEl.classList.toString === 'function'
+            ? String(rootEl.classList.toString()).split(/\s+/).filter(Boolean)
+            : [];
+    return raw
+      .filter(
+        (cls) =>
+          cls &&
+          cls !== 'pt-anim-paused' &&
+          cls !== 'pt-all-idle' &&
+          !cls.startsWith('pt-motion-'),
+      )
+      .sort()
+      .join(' ');
+  }
+
+  function getThemeProbeSignature() {
+    const rootEl = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!rootEl) return '';
+    const styleStr =
+      typeof rootEl.getAttribute === 'function'
+        ? String(rootEl.getAttribute('style') ?? rootEl.style?.cssText ?? '')
+        : String(rootEl.style?.cssText || '');
+    return `${styleStr}\0${getNonManagedThemeClassList()}`;
+  }
+
+  function syncThemeScheme({ force = true } = {}) {
+    if (typeof document === 'undefined' || !document.documentElement) return false;
+    const nextSig = getThemeProbeSignature();
+    if (!force && themeProbeInitialized && nextSig === lastThemeProbeSignature) {
+      return false;
+    }
+    lastThemeProbeSignature = nextSig;
+    themeProbeInitialized = true;
     const probe = document.createElement('span');
     probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background,#131416)';
     document.documentElement.appendChild(probe);
     const c = getComputedStyle(probe).color;
     probe.remove();
     const nums = (c.match(/[\d.]+/g) || []).map(Number);
-    if (nums.length < 3) return;
+    if (nums.length < 3) return false;
     const scale = c.startsWith('color(') ? 1 : 255;
     const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -6167,12 +6214,28 @@
     if (document.documentElement.dataset.theme !== target) {
       document.documentElement.dataset.theme = target;
     }
+    return true;
+  }
+
+  function handleRootThemeMutations(mutations) {
+    if (Array.isArray(mutations) && mutations.length > 0) {
+      const hasStyleMutation = mutations.some((m) => m && m.attributeName !== 'class');
+      if (hasStyleMutation) {
+        syncThemeScheme({ force: true });
+        return;
+      }
+      const nextSig = getThemeProbeSignature();
+      if (themeProbeInitialized && nextSig === lastThemeProbeSignature) {
+        return;
+      }
+    }
+    syncThemeScheme({ force: false });
   }
 
   window.addEventListener('message', (e) => {
     if (!e.data || (e.source && e.source !== window.parent && e.source !== window)) return;
     if (e.data.type === 'theme-change') {
-      setTimeout(syncThemeScheme, 10);
+      setTimeout(() => syncThemeScheme({ force: true }), 10);
       return;
     }
     if (e.data.type === 'conversation-change' || e.data.type === 'active-conversation-change') {
@@ -6184,11 +6247,11 @@
       refreshBoard(true);
     }
   });
-  new MutationObserver(syncThemeScheme).observe(document.documentElement, {
+  new MutationObserver(handleRootThemeMutations).observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['style', 'class'],
   });
-  syncThemeScheme();
+  syncThemeScheme({ force: true });
 
   function setLiveStatus(ok) {
     isLiveOk = ok;
@@ -10762,6 +10825,36 @@
     return `<div class="pt-ctask-docs">${pills.join('')}</div>`;
   }
 
+  function resolveTaskVisualStatus(task, threadsForTask = [], decisionThreadIds = null) {
+    const rawStatus = String(task?.status || 'active').trim().toLowerCase();
+    const statusSlug =
+      rawStatus === 'blocked' || rawStatus === 'completed' || rawStatus === 'archived'
+        ? rawStatus
+        : 'active';
+    if (statusSlug !== 'active') return statusSlug;
+    const list = Array.isArray(threadsForTask) ? threadsForTask : [];
+    let hasWaiting = false;
+    let hasRunning = false;
+    for (const th of list) {
+      if (!th || th.archived) continue;
+      const isWorking = th.bucket === 'working';
+      const isErrorState =
+        !isWorking &&
+        (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+      if (isErrorState || Boolean(th.watchdog?.stalled)) return 'error';
+      const hasDecision = Boolean(
+        decisionThreadIds &&
+          typeof decisionThreadIds.has === 'function' &&
+          decisionThreadIds.has(th.threadId),
+      );
+      if (th.bucket === 'waiting' || hasDecision) hasWaiting = true;
+      else if (isWorking) hasRunning = true;
+    }
+    if (hasWaiting) return 'waiting';
+    if (hasRunning) return 'running';
+    return 'active';
+  }
+
   function renderCoordTaskCardHtml(task, threadsForTask = [], decisionThreadIds = null) {
     const t = L();
     const taskKey = String(task.taskKey || '').trim();
@@ -10908,8 +11001,12 @@
       rawStatus === 'blocked' || rawStatus === 'completed' || rawStatus === 'archived'
         ? rawStatus
         : 'active';
+    const taskVisualStatus =
+      typeof resolveTaskVisualStatus === 'function'
+        ? resolveTaskVisualStatus(task, threadsForTask, decisionThreadIds)
+        : statusSlug;
     return `
-      <div class="pt-ctask-card is-${esc(statusSlug)}${isCollapsed ? ' collapsed' : ''}" data-task-key="${esc(taskKey)}" data-task-local-id="${esc(localId)}">
+      <div class="pt-ctask-card is-${esc(statusSlug)}${isCollapsed ? ' collapsed' : ''}" data-task-key="${esc(taskKey)}" data-task-local-id="${esc(localId)}" data-task-visual-status="${esc(taskVisualStatus)}">
         <div class="pt-ctask-hdr" data-action="coord-task-toggle" data-task-key="${esc(taskKey)}" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}">
           <div class="pt-ctask-hdr-main">
             <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
@@ -11493,7 +11590,7 @@
           const archTaskChevHtml =
             typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
           return `
-            <div class="pt-ctask-arch-task-item${isThreadsExpanded ? '' : ' collapsed'}" data-task-key="${esc(tkKey)}">
+            <div class="pt-ctask-arch-task-item${isThreadsExpanded ? '' : ' collapsed'}" data-task-key="${esc(tkKey)}" data-task-visual-status="archived">
               <div class="pt-ctask-arch-task-top">
                 <span class="pt-ctask-id mono">${esc(lid)}</span>
                 <span class="pt-ctask-title" title="${esc(tk.title || lid)}">${esc(tk.title || lid)}</span>
@@ -19237,6 +19334,20 @@
     `;
   }
 
+  function resolveThreadVisualStatus(th, hasPendingDecision = false) {
+    if (!th || typeof th !== 'object') return 'ready';
+    if (th.archived) return 'archived';
+    const isWorking = th.bucket === 'working';
+    const isWaiting = th.bucket === 'waiting';
+    const isErrorState =
+      !isWorking &&
+      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+    if (isErrorState || Boolean(th.watchdog?.stalled)) return 'error';
+    if (isWaiting || hasPendingDecision) return 'waiting';
+    if (isWorking) return 'running';
+    return 'ready';
+  }
+
   function renderSwarmRow(th) {
     const t = L();
     const isWorking = th.bucket === 'working';
@@ -19246,6 +19357,7 @@
       !isArchived &&
       !isWorking &&
       (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+    const isStalled = Boolean(!isArchived && th.watchdog?.stalled);
     const activeWorkerId = getActiveMainWorkerConvId();
     const isActiveMain = Boolean(
       activeWorkerId && th.conversationId && th.conversationId === activeWorkerId,
@@ -19329,11 +19441,23 @@
     }
 
     const subCls = isWorking ? 'qrow-sub animate-shimmer-text' : 'qrow-sub';
-    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
+    const qrowVisualStatus =
+      typeof resolveThreadVisualStatus === 'function'
+        ? resolveThreadVisualStatus(th)
+        : isArchived
+          ? 'archived'
+          : isErrorState || isStalled
+            ? 'error'
+            : isWaiting
+              ? 'waiting'
+              : isWorking
+                ? 'running'
+                : 'ready';
+    const rowCls = `qrow two-line${isActiveMain ? ' active-main' : ''}${isErrorState ? ' is-error' : ''}${isStalled ? ' is-stalled' : ''}${isArchived && th.worktreePath ? ' arch-has-wt' : ''}`;
 
     const rowTitleTip = displayId ? `[${displayId}] ${th.title || ''}` : th.displayTitle || th.title;
     return `
-      <div class="${rowCls}" data-tid="${esc(th.threadId)}" title="${esc(rowTitleTip)}">
+      <div class="${rowCls}" data-tid="${esc(th.threadId)}" data-thread-status="${esc(qrowVisualStatus)}" title="${esc(rowTitleTip)}">
         <div class="qrow-left">
           ${leftIco}
           <div class="qrow-main">
@@ -19352,8 +19476,10 @@
   function renderRunningCard(working) {
     if (!working.length) return '';
     const t = L();
+    const hasStalled = working.some((th) => Boolean(th?.watchdog?.stalled));
+    const runningStatus = hasStalled ? 'error' : 'running';
     return `
-      <div class="pt-card running-card">
+      <div class="pt-card running-card" data-running-status="${runningStatus}">
         <div class="running-hdr">
           <span class="run-dot" aria-hidden="true"></span>
           <span class="running-title">${esc(t.cardRunning)}</span>
@@ -19421,10 +19547,26 @@
       }
     }
 
+    const hasErrOrStall =
+      waiting.some(
+        (th) =>
+          th &&
+          !th.archived &&
+          (th.waitingReason === 'error' ||
+            (Boolean(th.codex?.abnormalExit) && !th.canceledAt) ||
+            Boolean(th.watchdog?.stalled)),
+      ) || idle.some((th) => Boolean(th && !th.archived && th.watchdog?.stalled));
+    const tasksVisualStatus = hasErrOrStall
+      ? 'error'
+      : waiting.length > 0
+        ? 'waiting'
+        : workingCount > 0
+          ? 'running'
+          : 'ready';
     const tasksChevHtml =
       typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
     return `
-      <div class="tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card">
+      <div class="tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card" data-tasks-status="${tasksVisualStatus}">
         <button type="button" class="tasks-hdr" data-action="toggle-tasks"${canFold ? ` aria-expanded="${isCollapsed ? 'false' : 'true'}"` : ' disabled'}>
           ${ringSvg}
           <span class="tasks-hdr-title">${t.tasksHdrHtml(idle.length, totalCount)}</span>
@@ -21001,10 +21143,22 @@
       ? `<span class="o2-err-badge">${esc(t.errBadgeLabel || 'Failed')}</span>`
       : '';
     const dotCls = isStalled ? 'stalled' : stateCls;
+    const threadVisualStatus =
+      typeof resolveThreadVisualStatus === 'function'
+        ? resolveThreadVisualStatus(th, hasPendingDecision)
+        : th.archived
+          ? 'archived'
+          : isErrorState || isStalled
+            ? 'error'
+            : isWaiting || hasPendingDecision
+              ? 'waiting'
+              : isWorking
+                ? 'running'
+                : 'ready';
     const cardCls = `o2-th ${stateCls}${isStalled ? ' stalled' : ''}${isOpen ? ' open' : ''}${isActiveMain ? ' active-main' : ''}${hasPendingDecision ? ' has-decision' : ''}`;
 
     return `
-      <div class="${cardCls}" data-th-card="${esc(th.threadId)}">
+      <div class="${cardCls}" data-th-card="${esc(th.threadId)}" data-thread-status="${esc(threadVisualStatus)}">
         <div class="o2-thh">
           <span class="o2-thd ${dotCls}" aria-hidden="true"></span>
           <button type="button" class="o2-tht" data-action="open-primary" data-id="${esc(th.threadId)}" title="${esc(cardTitleTip)}">
@@ -24107,6 +24261,15 @@
       clearTimeout(goalCompanionPokeBurstTimer);
       goalCompanionPokeBurstTimer = null;
     }
+    if (typeof goalCompanionPokeRafToken !== 'undefined') {
+      goalCompanionPokeRafToken = (goalCompanionPokeRafToken + 1) | 0;
+    }
+    if (typeof goalCompanionPokeRafId !== 'undefined' && goalCompanionPokeRafId) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(goalCompanionPokeRafId);
+      }
+      goalCompanionPokeRafId = 0;
+    }
     clearGoalCompanionPokeAnimBinding();
     clearGoalCompanionPokeBurstBinding();
   }
@@ -24119,6 +24282,15 @@
     if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
       clearTimeout(goalCompanionProgBoostTimer);
       goalCompanionProgBoostTimer = null;
+    }
+    if (typeof goalCompanionEnterRafToken !== 'undefined') {
+      goalCompanionEnterRafToken = (goalCompanionEnterRafToken + 1) | 0;
+    }
+    if (typeof goalCompanionEnterRafId !== 'undefined' && goalCompanionEnterRafId) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(goalCompanionEnterRafId);
+      }
+      goalCompanionEnterRafId = 0;
     }
     clearGoalCompanionEnterAnimBinding();
   }
@@ -24915,36 +25087,51 @@
     );
   }
 
+  function getGoalCompanionOrbSymbolMarkup(mood) {
+    if (mood === 'waiting') {
+      return (
+        '<path d="M16 15q0-3 3-3t3 3q0 1.8-3 4v1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<circle cx="19" cy="24" r="1" fill="currentColor"/>'
+      );
+    }
+    if (mood === 'alert') {
+      return (
+        '<path d="M19 12.5v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' +
+        '<circle cx="19" cy="24.5" r="1.3" fill="currentColor"/>'
+      );
+    }
+    if (mood === 'ready') {
+      return (
+        '<path d="M13.5 19l4 4 7-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+      );
+    }
+    return '<circle cx="19" cy="19" r="3.2" fill="currentColor"/>';
+  }
+
   function renderGoalCompanionOrbSvg(mood) {
     const outerRing =
-      '<circle cx="24" cy="24" r="17" fill="none" stroke="currentColor" opacity=".16"/>';
+      '<circle cx="19" cy="19" r="13.5" fill="none" stroke="currentColor" opacity=".16"/>';
     let dotsHtml = '';
     for (let i = 0; i < 16; i += 1) {
       const angle = (i * Math.PI) / 8;
-      const cx = +(24 + 18 * Math.cos(angle)).toFixed(2);
-      const cy = +(24 + 18 * Math.sin(angle)).toFixed(2);
-      const r = i < 5 ? '1.7' : '1.1';
+      const cx = +(19 + 14.25 * Math.cos(angle)).toFixed(2);
+      const cy = +(19 + 14.25 * Math.sin(angle)).toFixed(2);
+      const r = i < 5 ? '1.35' : '.9';
       const op = i < 5 ? '.9' : '.26';
       dotsHtml += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" opacity="${op}"/>`;
     }
-    const coreHalo =
-      '<circle class="gc-geo-core" cx="24" cy="24" r="10" fill="currentColor" opacity=".12"/>';
-    let symbol = '';
-    if (mood === 'waiting') {
-      symbol =
-        '<path d="M20 19q0-4 4-4t4 4q0 2-4 5v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
-        '<circle cx="24" cy="30" r="1" fill="currentColor"/>';
-    } else if (mood === 'alert') {
-      symbol =
-        '<path d="M24 16v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
-        '<circle cx="24" cy="31" r="1.5" fill="currentColor"/>';
-    } else if (mood === 'ready') {
-      symbol =
-        '<path d="M17 24l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
-    } else {
-      symbol = '<circle cx="24" cy="24" r="4" fill="currentColor"/>';
-    }
-    return `<svg class="gc-svg gc-svg-orb" data-skin="orb" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${outerRing}<g class="gc-orb-ring">${dotsHtml}</g>${coreHalo}${symbol}</svg>`;
+    const symbol =
+      typeof getGoalCompanionOrbSymbolMarkup === 'function'
+        ? getGoalCompanionOrbSymbolMarkup(mood)
+        : '<circle cx="19" cy="19" r="3.2" fill="currentColor"/>';
+    return (
+      `<span class="gc-svg gc-svg-orb" data-skin="orb" data-mood="${esc(mood)}" aria-hidden="true">` +
+      `<svg class="gc-orb-layer gc-orb-static" viewBox="0 0 38 38" width="38" height="38" aria-hidden="true">${outerRing}</svg>` +
+      `<span class="gc-orb-layer gc-orb-ring" aria-hidden="true"><svg class="gc-orb-layer-svg" viewBox="0 0 38 38" width="38" height="38" aria-hidden="true">${dotsHtml}</svg></span>` +
+      `<span class="gc-orb-layer gc-geo-core" aria-hidden="true"><span class="gc-orb-core-disc"></span></span>` +
+      `<svg class="gc-orb-layer gc-orb-symbol" viewBox="0 0 38 38" width="38" height="38" aria-hidden="true">${symbol}</svg>` +
+      `</span>`
+    );
   }
 
   function renderGoalCompanionPixelSvg(mood) {
@@ -25014,7 +25201,7 @@
     const shell =
       '<rect x="8" y="8" width="32" height="32" rx="12" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-opacity=".6"/>';
     const antenna = '<circle cx="24" cy="5" r="2" fill="currentColor"/>';
-    const face = renderGoalCompanionCuteFaceSvg(mood);
+    const face = `<g class="gc-bot-face">${renderGoalCompanionCuteFaceSvg(mood)}</g>`;
     return `<svg class="gc-svg gc-svg-bot" data-skin="bot" data-mood="${esc(mood)}" viewBox="0 0 48 48" aria-hidden="true">${shell}${antenna}${face}</svg>`;
   }
 
@@ -25046,6 +25233,19 @@
           : ['Ready'];
     const idx = (Math.max(1, Number(count) || 1) - 1) % lines.length;
     return String(lines[idx] || '');
+  }
+
+  function renderGoalCompanionPillsInnerHtml(pills) {
+    if (!Array.isArray(pills) || !pills.length) return '';
+    return pills
+      .map((pill) => {
+        if (pill.action) {
+          const tidAttr = pill.threadId ? ` data-thread-id="${esc(pill.threadId)}"` : '';
+          return `<button type="button" class="gc-pill is-${esc(pill.kind)}" data-companion-action="${esc(pill.action)}"${tidAttr} title="${esc(pill.tip)}" aria-label="${esc(pill.tip)}">${esc(pill.label)}</button>`;
+        }
+        return `<span class="gc-pill is-${esc(pill.kind)}" data-pill-kind="${esc(pill.kind)}" title="${esc(pill.tip)}">${ICONS.branch || ''}<span class="gc-pill-txt">${esc(pill.label)}</span></span>`;
+      })
+      .join('');
   }
 
   function renderGoalCompanionHtml(state, opts = {}) {
@@ -25114,17 +25314,11 @@
         ? t.gcProgressAria(state.progress.label, state.progress.percent)
         : `${state.progress.label} ${state.progress.percent}%`;
 
-    const pillsHtml = state.pills.length
-      ? `<div class="gc-pills">${state.pills
-          .map((pill) => {
-            if (pill.action) {
-              const tidAttr = pill.threadId ? ` data-thread-id="${esc(pill.threadId)}"` : '';
-              return `<button type="button" class="gc-pill is-${esc(pill.kind)}" data-companion-action="${esc(pill.action)}"${tidAttr} title="${esc(pill.tip)}" aria-label="${esc(pill.tip)}">${esc(pill.label)}</button>`;
-            }
-            return `<span class="gc-pill is-${esc(pill.kind)}" data-pill-kind="${esc(pill.kind)}" title="${esc(pill.tip)}">${ICONS.branch || ''}<span class="gc-pill-txt">${esc(pill.label)}</span></span>`;
-          })
-          .join('')}</div>`
-      : '';
+    const pillsInnerHtml =
+      typeof renderGoalCompanionPillsInnerHtml === 'function'
+        ? renderGoalCompanionPillsInnerHtml(state.pills)
+        : '';
+    const pillsHtml = pillsInnerHtml ? `<div class="gc-pills">${pillsInnerHtml}</div>` : '';
 
     const focusDisabledAttr = state.hasCoord ? '' : ' disabled';
     const focusTitleAttr = state.focusTip ? ` title="${esc(state.focusTip)}" aria-label="${esc(state.focusTip)}"` : '';
@@ -25161,6 +25355,313 @@
     `;
   }
 
+  function scheduleGoalCompanionNextFramePair(fn, { onScheduleId } = {}) {
+    if (typeof requestAnimationFrame !== 'function') {
+      fn();
+      return;
+    }
+    const id1 = requestAnimationFrame(() => {
+      const id2 = requestAnimationFrame(() => {
+        fn();
+      });
+      if (typeof onScheduleId === 'function') onScheduleId(id2);
+    });
+    if (typeof onScheduleId === 'function') onScheduleId(id1);
+  }
+
+  function syncGoalCompanionOptionalAttr(node, attr, value) {
+    if (!node) return;
+    const str = value == null ? '' : String(value);
+    if (str) {
+      node.setAttribute?.(attr, str);
+      if (attr === 'title') node.title = str;
+    } else {
+      node.removeAttribute?.(attr);
+      if (attr === 'title') node.title = '';
+    }
+  }
+
+  function syncGoalCompanionDisabled(node, disabled) {
+    if (!node) return;
+    node.disabled = Boolean(disabled);
+    if (disabled) {
+      node.setAttribute?.('disabled', '');
+    } else {
+      node.removeAttribute?.('disabled');
+    }
+  }
+
+  function extractGoalCompanionSvgInner(markup) {
+    const raw = String(markup || '');
+    const m = raw.match(/^<svg\b[^>]*>([\s\S]*)<\/svg>$/);
+    return m ? m[1] : '';
+  }
+
+  function patchGoalCompanionAvatarMoodContent(svgRoot, skin, prevMood, nextMood) {
+    if (!svgRoot) return;
+    if (svgRoot.dataset) {
+      svgRoot.dataset.mood = nextMood;
+    } else {
+      svgRoot.setAttribute?.('data-mood', nextMood);
+    }
+    if (skin === 'orb') {
+      const symEl = svgRoot.querySelector?.('.gc-orb-symbol');
+      if (symEl && typeof getGoalCompanionOrbSymbolMarkup === 'function') {
+        const nextSym = getGoalCompanionOrbSymbolMarkup(nextMood);
+        if (symEl._gcSymMarkup !== nextSym) {
+          symEl.innerHTML = nextSym;
+          symEl._gcSymMarkup = nextSym;
+        }
+      }
+      return;
+    }
+    if (skin === 'geo') {
+      return;
+    }
+    if (skin === 'fluid') {
+      const faceEl = svgRoot.querySelector?.('.gc-fluid-face');
+      if (faceEl) {
+        const nextFace = renderGoalCompanionCuteFaceSvg(nextMood);
+        if (faceEl._gcFaceMarkup !== nextFace) {
+          faceEl.innerHTML = nextFace;
+          faceEl._gcFaceMarkup = nextFace;
+        }
+      }
+      return;
+    }
+    if (skin === 'bot') {
+      const faceEl = svgRoot.querySelector?.('.gc-bot-face');
+      if (faceEl) {
+        const nextFace = renderGoalCompanionCuteFaceSvg(nextMood);
+        if (faceEl._gcFaceMarkup !== nextFace) {
+          faceEl.innerHTML = nextFace;
+          faceEl._gcFaceMarkup = nextFace;
+        }
+      }
+      return;
+    }
+    if (skin === 'pulse') {
+      const prevFlat = prevMood === 'idle' || prevMood === 'unbound';
+      const nextFlat = nextMood === 'idle' || nextMood === 'unbound';
+      if (prevFlat !== nextFlat) {
+        svgRoot.innerHTML = extractGoalCompanionSvgInner(renderGoalCompanionPulseSvg(nextMood));
+      }
+      return;
+    }
+    if (skin === 'pixel') {
+      if (prevMood !== nextMood) {
+        svgRoot.innerHTML = extractGoalCompanionSvgInner(renderGoalCompanionPixelSvg(nextMood));
+      }
+    }
+  }
+
+  function patchGoalCompanionInPlace(el, state, opts = {}) {
+    if (!el || !el.innerHTML) return null;
+    const avatarBtn = el.querySelector?.('.gc-avatar-btn');
+    const focusBtn = el.querySelector?.('.gc-focus-btn');
+    const headlineEl = el.querySelector?.('.gc-headline');
+    const subEl = el.querySelector?.('.gc-sub');
+    const pctEl = el.querySelector?.('.gc-pct');
+    const skinBtn = el.querySelector?.('.gc-skin-btn');
+    const skinLblEl = el.querySelector?.('.gc-skin-lbl');
+    const progBtn = el.querySelector?.('.gc-prog-btn');
+    const segTrackEl = el.querySelector?.('.gc-seg-track');
+    const progLabelEl = el.querySelector?.('.gc-prog-label');
+    if (
+      !avatarBtn ||
+      !focusBtn ||
+      !headlineEl ||
+      !subEl ||
+      !pctEl ||
+      !skinBtn ||
+      !skinLblEl ||
+      !progBtn ||
+      !segTrackEl ||
+      !progLabelEl
+    ) {
+      return null;
+    }
+    const segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+    if (segEls.length !== GOAL_COMPANION_SEG_COUNT) return null;
+
+    const t = typeof L === 'function' ? L() : {};
+    const skin = opts.skin || getGoalCompanionSkin();
+    const nextSkin = getNextGoalCompanionSkin(skin);
+    const skinNames = t.gcSkinNames || {
+      orb: 'Orb',
+      pixel: 'Pixel',
+      geo: 'Geo',
+      fluid: 'Fluid',
+      pulse: 'Pulse',
+      bot: 'Bot',
+    };
+    const moodLabels = t.gcMoodLabels || {};
+    const curSkinLabel = skinNames[skin] || skin;
+    const nextSkinLabel = skinNames[nextSkin] || nextSkin;
+    const moodLabel = moodLabels[state.mood] || state.mood;
+    const pokeActive = Boolean(opts.pokeActive);
+    const pokeText = pokeActive ? String(opts.pokeText || '') : '';
+    const subDisplay = pokeActive && pokeText ? pokeText : state.subtext;
+    const pokeTip = t.gcPokeTip || 'Poke companion';
+    const pokeAria =
+      typeof t.gcPokeAria === 'function'
+        ? t.gcPokeAria(curSkinLabel, moodLabel)
+        : `${curSkinLabel} (${moodLabel})`;
+    const skinTip =
+      typeof t.gcSkinSwitchTip === 'function'
+        ? t.gcSkinSwitchTip(curSkinLabel, nextSkinLabel)
+        : curSkinLabel;
+    const progAria =
+      typeof t.gcProgressAria === 'function'
+        ? t.gcProgressAria(state.progress.label, state.progress.percent)
+        : `${state.progress.label} ${state.progress.percent}%`;
+    const popOpen = Boolean(
+      typeof goalCompanionSkinPopoverOpen !== 'undefined' && goalCompanionSkinPopoverOpen,
+    );
+    const justFilledStartIdx =
+      Number.isInteger(opts.justFilledStartIdx) && opts.justFilledStartIdx >= 0
+        ? opts.justFilledStartIdx
+        : -1;
+    const progressBoost = Boolean(opts.progressBoost);
+
+    const prevSkin = el._gcSkin || avatarBtn.dataset?.skin || avatarBtn.getAttribute?.('data-skin') || '';
+    const prevMood = el._gcMood || avatarBtn.dataset?.mood || avatarBtn.getAttribute?.('data-mood') || '';
+    let svgRoot = avatarBtn.querySelector?.('.gc-svg');
+    if (prevSkin !== skin || !svgRoot) {
+      for (const oldBurst of [...(avatarBtn.querySelectorAll?.('.gc-poke-burst') || [])]) {
+        oldBurst.remove?.();
+      }
+      avatarBtn.innerHTML = renderGoalCompanionSvg(skin, state.mood);
+      svgRoot = avatarBtn.querySelector?.('.gc-svg');
+    } else if (prevMood !== state.mood) {
+      patchGoalCompanionAvatarMoodContent(svgRoot, skin, prevMood, state.mood);
+    }
+
+    if (avatarBtn.dataset) {
+      avatarBtn.dataset.skin = skin;
+      avatarBtn.dataset.mood = state.mood;
+    } else {
+      avatarBtn.setAttribute?.('data-skin', skin);
+      avatarBtn.setAttribute?.('data-mood', state.mood);
+    }
+    syncGoalCompanionOptionalAttr(avatarBtn, 'title', pokeTip);
+    syncGoalCompanionOptionalAttr(avatarBtn, 'aria-label', pokeAria);
+
+    focusBtn.setAttribute?.('data-focus-kind', state.focusKind || 'none');
+    syncGoalCompanionOptionalAttr(focusBtn, 'data-thread-id', state.focusThreadId || '');
+    syncGoalCompanionOptionalAttr(focusBtn, 'title', state.focusTip || '');
+    syncGoalCompanionOptionalAttr(focusBtn, 'aria-label', state.focusTip || '');
+    syncGoalCompanionDisabled(focusBtn, !state.hasCoord);
+
+    if (headlineEl.textContent !== state.headline) {
+      headlineEl.textContent = state.headline;
+    }
+    if (subEl.textContent !== subDisplay) {
+      subEl.textContent = subDisplay;
+    }
+    subEl.classList?.toggle?.('is-poked', pokeActive);
+
+    const nextPctText = `${state.progress.percent}%`;
+    if (pctEl.textContent !== nextPctText) {
+      pctEl.textContent = nextPctText;
+    }
+    pctEl.setAttribute?.('data-progress-source', state.progress.source);
+    if (progressBoost) {
+      pctEl.classList?.add?.('is-boosted');
+    } else if (state.mood === 'unbound' || state.progress.total <= 0 || isGoalCompanionMotionReduced()) {
+      pctEl.classList?.remove?.('is-boosted');
+    }
+
+    skinBtn.setAttribute?.('data-skin', skin);
+    skinBtn.setAttribute?.('aria-expanded', popOpen ? 'true' : 'false');
+    syncGoalCompanionOptionalAttr(skinBtn, 'title', skinTip);
+    syncGoalCompanionOptionalAttr(skinBtn, 'aria-label', skinTip);
+    if (skinLblEl.textContent !== curSkinLabel) {
+      skinLblEl.textContent = curSkinLabel;
+    }
+
+    progBtn.setAttribute?.('data-progress-source', state.progress.source);
+    syncGoalCompanionOptionalAttr(progBtn, 'data-task-key', state.progress.primaryTaskKey || '');
+    syncGoalCompanionOptionalAttr(progBtn, 'data-thread-id', state.progress.primaryThreadId || '');
+    syncGoalCompanionOptionalAttr(progBtn, 'title', state.progressTip || '');
+    syncGoalCompanionOptionalAttr(progBtn, 'aria-label', state.progressTip || '');
+    syncGoalCompanionDisabled(progBtn, !state.hasCoord);
+
+    segTrackEl.setAttribute?.('aria-valuenow', String(state.progress.percent));
+    syncGoalCompanionOptionalAttr(segTrackEl, 'aria-label', progAria);
+    segTrackEl.setAttribute?.('data-progress-source', state.progress.source);
+
+    for (let i = 0; i < GOAL_COMPANION_SEG_COUNT; i += 1) {
+      const seg = segEls[i];
+      const isFilled = i < state.progress.filledCount;
+      const isActive = i === state.progress.activeSegmentIdx;
+      const isJustFilled = justFilledStartIdx >= 0 && isFilled && i >= justFilledStartIdx;
+      seg.classList?.toggle?.('is-filled', isFilled);
+      seg.classList?.toggle?.('is-active', isActive);
+      if (isJustFilled) {
+        seg.classList?.add?.('is-just-filled');
+        if (seg.style) seg.style.animationDelay = `${(i - justFilledStartIdx) * 28}ms`;
+      } else if (!progressBoost) {
+        seg.classList?.remove?.('is-just-filled');
+        if (seg.style) seg.style.animationDelay = '';
+      }
+    }
+
+    const needsDot = state.mood === 'working' || state.mood === 'turbo';
+    const hasDot = Boolean(progLabelEl.querySelector?.('.sdot.run'));
+    if (hadDotChanged(hasDot, needsDot)) {
+      const prefix = needsDot ? '<span class="sdot run" aria-hidden="true"></span>' : '';
+      progLabelEl.innerHTML = `${prefix}<span>${esc(state.progress.label)}</span>`;
+    } else {
+      const labelSpan = [...(progLabelEl.children || [])].find(
+        (ch) => !ch.classList?.contains?.('sdot'),
+      );
+      if (labelSpan) {
+        if (labelSpan.textContent !== state.progress.label) {
+          labelSpan.textContent = state.progress.label;
+        }
+      } else {
+        const prefix = needsDot ? '<span class="sdot run" aria-hidden="true"></span>' : '';
+        progLabelEl.innerHTML = `${prefix}<span>${esc(state.progress.label)}</span>`;
+      }
+    }
+
+    const localeVal = opts.localeVal || (typeof curLocale !== 'undefined' ? curLocale : 'en');
+    const pillsKey = JSON.stringify([localeVal, state.pills]);
+    let layoutChanged = false;
+    if (el._gcPillsKey !== pillsKey) {
+      const existingPillsEl = el.querySelector?.('.gc-pills');
+      if (!state.pills.length) {
+        if (existingPillsEl) {
+          existingPillsEl.remove?.();
+          layoutChanged = true;
+        }
+      } else if (existingPillsEl) {
+        existingPillsEl.innerHTML = renderGoalCompanionPillsInnerHtml(state.pills);
+        layoutChanged = true;
+      } else if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        const nextPillsEl = document.createElement('div');
+        nextPillsEl.className = 'gc-pills';
+        nextPillsEl.innerHTML = renderGoalCompanionPillsInnerHtml(state.pills);
+        el.appendChild?.(nextPillsEl);
+        layoutChanged = true;
+      }
+      el._gcPillsKey = pillsKey;
+    }
+
+    el._gcSkin = skin;
+    el._gcMood = state.mood;
+    return {
+      patched: true,
+      layoutChanged,
+      skinChanged: prevSkin !== skin,
+    };
+  }
+
+  function hadDotChanged(hasDot, needsDot) {
+    return Boolean(hasDot) !== Boolean(needsDot);
+  }
+
   function applyGoalCompanionOneShotFeedback(
     el,
     { enterReady = false, enterAlert = false, progressBoost = false, justFilledCount = 0 } = {},
@@ -25172,45 +25673,75 @@
         clearTimeout(goalCompanionEnterTimer);
         goalCompanionEnterTimer = null;
       }
+      if (typeof goalCompanionEnterRafId !== 'undefined' && goalCompanionEnterRafId) {
+        if (typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(goalCompanionEnterRafId);
+        }
+        goalCompanionEnterRafId = 0;
+      }
       clearGoalCompanionEnterAnimBinding();
-      el.classList?.remove?.('gc-enter-ready', 'gc-enter-alert');
-      void el.offsetWidth;
       const cls = enterReady ? 'gc-enter-ready' : 'gc-enter-alert';
       const expectedNames = enterReady
         ? ['ptGcEnterReady', 'ptGcEnterReadySoft']
         : ['ptGcEnterAlert'];
       const fallbackMs = (enterReady ? 720 : 1500) * scale;
-      el.classList?.add?.(cls);
-      if (typeof goalCompanionEnterActiveCls !== 'undefined') {
-        goalCompanionEnterActiveCls = cls;
-      }
-      const avatarBtn = el.querySelector?.('.gc-avatar-btn');
-      if (avatarBtn && typeof avatarBtn.addEventListener === 'function') {
-        const onEnterAnimEnd = (e) => {
-          const animName = String(e?.animationName || '').trim();
-          if (!expectedNames.includes(animName)) return;
-          clearGoalCompanionEnterAnimBinding();
-          if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
-            clearTimeout(goalCompanionEnterTimer);
-            goalCompanionEnterTimer = null;
+      const hadSameCls = Boolean(el.classList?.contains?.(cls));
+      el.classList?.remove?.('gc-enter-ready', 'gc-enter-alert');
+      const activateEnterCls = () => {
+        el.classList?.add?.(cls);
+        if (typeof goalCompanionEnterActiveCls !== 'undefined') {
+          goalCompanionEnterActiveCls = cls;
+        }
+        const avatarBtn = el.querySelector?.('.gc-avatar-btn');
+        if (avatarBtn && typeof avatarBtn.addEventListener === 'function') {
+          const onEnterAnimEnd = (e) => {
+            const animName = String(e?.animationName || '').trim();
+            if (!expectedNames.includes(animName)) return;
+            clearGoalCompanionEnterAnimBinding();
+            if (typeof goalCompanionEnterTimer !== 'undefined' && goalCompanionEnterTimer) {
+              clearTimeout(goalCompanionEnterTimer);
+              goalCompanionEnterTimer = null;
+            }
+            el.classList?.remove?.(cls);
+          };
+          if (typeof goalCompanionEnterAnimTarget !== 'undefined') {
+            goalCompanionEnterAnimTarget = avatarBtn;
           }
+          if (typeof goalCompanionEnterAnimHandler !== 'undefined') {
+            goalCompanionEnterAnimHandler = onEnterAnimEnd;
+          }
+          avatarBtn.addEventListener('animationend', onEnterAnimEnd);
+        }
+        const enterTimerId = setTimeout(() => {
+          if (typeof goalCompanionEnterTimer !== 'undefined') goalCompanionEnterTimer = null;
+          clearGoalCompanionEnterAnimBinding();
           el.classList?.remove?.(cls);
-        };
-        if (typeof goalCompanionEnterAnimTarget !== 'undefined') {
-          goalCompanionEnterAnimTarget = avatarBtn;
+        }, fallbackMs);
+        if (typeof goalCompanionEnterTimer !== 'undefined') {
+          goalCompanionEnterTimer = enterTimerId;
         }
-        if (typeof goalCompanionEnterAnimHandler !== 'undefined') {
-          goalCompanionEnterAnimHandler = onEnterAnimEnd;
-        }
-        avatarBtn.addEventListener('animationend', onEnterAnimEnd);
-      }
-      const enterTimerId = setTimeout(() => {
-        if (typeof goalCompanionEnterTimer !== 'undefined') goalCompanionEnterTimer = null;
-        clearGoalCompanionEnterAnimBinding();
-        el.classList?.remove?.(cls);
-      }, fallbackMs);
-      if (typeof goalCompanionEnterTimer !== 'undefined') {
-        goalCompanionEnterTimer = enterTimerId;
+      };
+      if (hadSameCls && typeof requestAnimationFrame === 'function') {
+        const token =
+          typeof goalCompanionEnterRafToken !== 'undefined'
+            ? (goalCompanionEnterRafToken = (goalCompanionEnterRafToken + 1) | 0)
+            : 0;
+        scheduleGoalCompanionNextFramePair(
+          () => {
+            if (typeof goalCompanionEnterRafToken !== 'undefined' && token !== goalCompanionEnterRafToken) {
+              return;
+            }
+            if (typeof goalCompanionEnterRafId !== 'undefined') goalCompanionEnterRafId = 0;
+            activateEnterCls();
+          },
+          {
+            onScheduleId: (id) => {
+              if (typeof goalCompanionEnterRafId !== 'undefined') goalCompanionEnterRafId = id;
+            },
+          },
+        );
+      } else {
+        activateEnterCls();
       }
     }
     if (progressBoost) {
@@ -25373,16 +25904,12 @@
     if (el._gcStructureKey === structureKey && subEl && avatarBtn && el.innerHTML) {
       if (typeof syncGoalCardMood === 'function') syncGoalCardMood(state.mood);
       const nextSub = pokeActive && pokeText ? pokeText : state.subtext;
-      subEl.textContent = nextSub;
+      if (subEl.textContent !== nextSub) {
+        subEl.textContent = nextSub;
+      }
       subEl.classList?.toggle?.('is-poked', pokeActive);
       if (el.dataset) el.dataset.poked = pokeActive ? '1' : '0';
       if (hasKeyCache) lastGoalCompanionKey = nextKey;
-      if (
-        (typeof currentTab === 'undefined' || currentTab === 'threads') &&
-        typeof markBoardDomMutated === 'function'
-      ) {
-        markBoardDomMutated();
-      }
       return true;
     }
 
@@ -25408,12 +25935,30 @@
       effJustFilledStart >= 0
         ? Math.max(0, state.progress.filledCount - effJustFilledStart)
         : 0;
-    el.innerHTML = renderGoalCompanionHtml(state, {
-      pokeActive,
-      pokeText,
-      justFilledStartIdx: effJustFilledStart,
-      progressBoost: effProgressBoost,
-    });
+
+    const patchRes =
+      typeof patchGoalCompanionInPlace === 'function'
+        ? patchGoalCompanionInPlace(el, state, {
+            skin,
+            localeVal,
+            pokeActive,
+            pokeText,
+            justFilledStartIdx: effJustFilledStart,
+            progressBoost: effProgressBoost,
+          })
+        : null;
+    const fullRebuilt = !patchRes || !patchRes.patched;
+    if (fullRebuilt) {
+      el.innerHTML = renderGoalCompanionHtml(state, {
+        pokeActive,
+        pokeText,
+        justFilledStartIdx: effJustFilledStart,
+        progressBoost: effProgressBoost,
+      });
+      el._gcSkin = skin;
+      el._gcMood = state.mood;
+      el._gcPillsKey = JSON.stringify([localeVal, state.pills]);
+    }
     el._gcStructureKey = structureKey;
     if (hasKeyCache) lastGoalCompanionKey = nextKey;
     if (
@@ -25448,6 +25993,7 @@
       renderGoalCompanionSkinPopover();
     }
     if (
+      (fullRebuilt || patchRes?.layoutChanged) &&
       (typeof currentTab === 'undefined' || currentTab === 'threads') &&
       typeof markBoardDomMutated === 'function'
     ) {
@@ -25494,35 +26040,59 @@
     const scale = getGoalCompanionMotionTierScale();
     if (avatarBtn && avatarBtn.classList && !reducedMotion) {
       clearGoalCompanionPokeAnimBinding();
+      const wasPoked = Boolean(avatarBtn.classList.contains?.('is-poked'));
       avatarBtn.classList.remove('is-poked');
-      void avatarBtn.offsetWidth;
-      avatarBtn.classList.add('is-poked');
-      if (typeof avatarBtn.addEventListener === 'function') {
-        const onPokeAnimEnd = (e) => {
-          const animName = String(e?.animationName || '').trim();
-          if (animName !== 'ptGoalCompanionPoke' && animName !== 'ptGcPokeSoft') return;
-          clearGoalCompanionPokeAnimBinding();
-          if (typeof goalCompanionPokeAnimTimer !== 'undefined' && goalCompanionPokeAnimTimer) {
-            clearTimeout(goalCompanionPokeAnimTimer);
-            goalCompanionPokeAnimTimer = null;
+      const activatePokeClass = () => {
+        avatarBtn.classList.add('is-poked');
+        if (typeof avatarBtn.addEventListener === 'function') {
+          const onPokeAnimEnd = (e) => {
+            const animName = String(e?.animationName || '').trim();
+            if (animName !== 'ptGoalCompanionPoke' && animName !== 'ptGcPokeSoft') return;
+            clearGoalCompanionPokeAnimBinding();
+            if (typeof goalCompanionPokeAnimTimer !== 'undefined' && goalCompanionPokeAnimTimer) {
+              clearTimeout(goalCompanionPokeAnimTimer);
+              goalCompanionPokeAnimTimer = null;
+            }
+            avatarBtn.classList?.remove?.('is-poked');
+          };
+          if (typeof goalCompanionPokeAnimTarget !== 'undefined') {
+            goalCompanionPokeAnimTarget = avatarBtn;
           }
+          if (typeof goalCompanionPokeAnimHandler !== 'undefined') {
+            goalCompanionPokeAnimHandler = onPokeAnimEnd;
+          }
+          avatarBtn.addEventListener('animationend', onPokeAnimEnd);
+        }
+        const pokeAnimTimerId = setTimeout(() => {
+          if (typeof goalCompanionPokeAnimTimer !== 'undefined') goalCompanionPokeAnimTimer = null;
+          clearGoalCompanionPokeAnimBinding();
           avatarBtn.classList?.remove?.('is-poked');
-        };
-        if (typeof goalCompanionPokeAnimTarget !== 'undefined') {
-          goalCompanionPokeAnimTarget = avatarBtn;
+        }, 540 * scale);
+        if (typeof goalCompanionPokeAnimTimer !== 'undefined') {
+          goalCompanionPokeAnimTimer = pokeAnimTimerId;
         }
-        if (typeof goalCompanionPokeAnimHandler !== 'undefined') {
-          goalCompanionPokeAnimHandler = onPokeAnimEnd;
-        }
-        avatarBtn.addEventListener('animationend', onPokeAnimEnd);
-      }
-      const pokeAnimTimerId = setTimeout(() => {
-        if (typeof goalCompanionPokeAnimTimer !== 'undefined') goalCompanionPokeAnimTimer = null;
-        clearGoalCompanionPokeAnimBinding();
-        avatarBtn.classList?.remove?.('is-poked');
-      }, 540 * scale);
-      if (typeof goalCompanionPokeAnimTimer !== 'undefined') {
-        goalCompanionPokeAnimTimer = pokeAnimTimerId;
+      };
+      if (wasPoked && typeof scheduleGoalCompanionNextFramePair === 'function') {
+        const token =
+          typeof goalCompanionPokeRafToken !== 'undefined'
+            ? (goalCompanionPokeRafToken = (goalCompanionPokeRafToken + 1) | 0)
+            : 0;
+        scheduleGoalCompanionNextFramePair(
+          () => {
+            if (typeof goalCompanionPokeRafToken !== 'undefined' && token !== goalCompanionPokeRafToken) {
+              return;
+            }
+            if (typeof goalCompanionPokeRafId !== 'undefined') goalCompanionPokeRafId = 0;
+            activatePokeClass();
+          },
+          {
+            onScheduleId: (id) => {
+              if (typeof goalCompanionPokeRafId !== 'undefined') goalCompanionPokeRafId = id;
+            },
+          },
+        );
+      } else {
+        activatePokeClass();
       }
     }
 
@@ -27772,6 +28342,10 @@
         'data-wt-card',
         'data-rel-ts',
         'data-action',
+        'data-thread-status',
+        'data-running-status',
+        'data-tasks-status',
+        'data-task-visual-status',
       ]) {
         const nextVal = nextEl.getAttribute(attr);
         if (nextVal !== null && targetEl.getAttribute(attr) !== nextVal) {
@@ -27922,6 +28496,178 @@
     return `idx:${idx}`;
   }
 
+  function patchQrowInPlace(existingRow, nextRow) {
+    if (!existingRow || !nextRow) return;
+    if (
+      existingRow.tagName !== nextRow.tagName ||
+      (existingRow.namespaceURI || '') !== (nextRow.namespaceURI || '')
+    ) {
+      patchElementInPlace(existingRow, nextRow);
+      return;
+    }
+    syncElementAttributes(existingRow, nextRow);
+    if (
+      typeof existingRow.outerHTML === 'string' &&
+      typeof nextRow.outerHTML === 'string' &&
+      existingRow.outerHTML === nextRow.outerHTML
+    ) {
+      return;
+    }
+    reconcileKeyedChildren(
+      existingRow,
+      nextRow.children ? [...nextRow.children] : [],
+      (el, idx) =>
+        el?.classList?.contains?.('qrow-left')
+          ? 'left'
+          : el?.classList?.contains?.('qrow-right')
+            ? 'right'
+            : `idx:${idx}`,
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('qrow-left')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el, idx) => {
+              if (el?.classList?.contains?.('qrow-main')) return 'main';
+              if (el?.classList?.contains?.('row-spinner')) return 'spinner';
+              return `idx:${idx}`;
+            },
+            (existLeaf, nextLeaf) => {
+              if (existLeaf.classList?.contains?.('qrow-main')) {
+                syncElementAttributes(existLeaf, nextLeaf);
+                reconcileKeyedChildren(
+                  existLeaf,
+                  nextLeaf.children ? [...nextLeaf.children] : [],
+                  (el, idx) =>
+                    el?.classList?.contains?.('qrow-title')
+                      ? 'title'
+                      : el?.classList?.contains?.('qrow-sub')
+                        ? 'sub'
+                        : `idx:${idx}`,
+                  (existTextEl, nextTextEl) => {
+                    if (existTextEl.classList?.contains?.('qrow-sub')) {
+                      syncElementAttributes(existTextEl, nextTextEl);
+                      if (existTextEl.innerHTML !== nextTextEl.innerHTML) {
+                        patchElementInPlace(existTextEl, nextTextEl);
+                      }
+                      return;
+                    }
+                    patchElementInPlace(existTextEl, nextTextEl);
+                  },
+                );
+                return;
+              }
+              if (
+                existLeaf.classList?.contains?.('row-spinner') &&
+                nextLeaf.classList?.contains?.('row-spinner')
+              ) {
+                syncElementAttributes(existLeaf, nextLeaf);
+                return;
+              }
+              patchElementInPlace(existLeaf, nextLeaf);
+            },
+          );
+          return;
+        }
+        patchElementInPlace(existPart, nextPart);
+      },
+    );
+  }
+
+  function patchO2ThreadSlot(existSlot, nextSlot) {
+    if (!existSlot || !nextSlot) return;
+    if (
+      typeof existSlot.outerHTML === 'string' &&
+      typeof nextSlot.outerHTML === 'string' &&
+      existSlot.outerHTML === nextSlot.outerHTML
+    ) {
+      return;
+    }
+    if (existSlot.classList?.contains?.('o2-thh')) {
+      syncElementAttributes(existSlot, nextSlot);
+      reconcileKeyedChildren(
+        existSlot,
+        nextSlot.children ? [...nextSlot.children] : [],
+        (el, idx) => {
+          for (const cls of ['o2-thd', 'o2-tht', 'o2-thm', 'o2-chv']) {
+            if (el?.classList?.contains?.(cls)) return `h:${cls}`;
+          }
+          return `idx:${idx}`;
+        },
+        (existChild, nextChild) => {
+          if (existChild.classList?.contains?.('o2-thd') && nextChild.classList?.contains?.('o2-thd')) {
+            syncElementAttributes(existChild, nextChild);
+            return;
+          }
+          patchElementInPlace(existChild, nextChild);
+        },
+      );
+      return;
+    }
+    if (existSlot.classList?.contains?.('o2-thn')) {
+      syncElementAttributes(existSlot, nextSlot);
+      reconcileKeyedChildren(
+        existSlot,
+        nextSlot.children ? [...nextSlot.children] : [],
+        (el, idx) => (el?.classList?.contains?.('o2-thn-val') ? 'val' : `idx:${idx}`),
+        (existChild, nextChild) => {
+          if (existChild.classList?.contains?.('o2-thn-val')) {
+            syncElementAttributes(existChild, nextChild);
+            if (existChild.innerHTML !== nextChild.innerHTML) {
+              patchElementInPlace(existChild, nextChild);
+            }
+            return;
+          }
+          patchElementInPlace(existChild, nextChild);
+        },
+      );
+      return;
+    }
+    if (existSlot.classList?.contains?.('o2-tasks')) {
+      syncElementAttributes(existSlot, nextSlot);
+      reconcileKeyedChildren(
+        existSlot,
+        nextSlot.children ? [...nextSlot.children] : [],
+        (_, idx) => `step:${idx}`,
+        (existLi, nextLi) => {
+          if (
+            typeof existLi.outerHTML === 'string' &&
+            typeof nextLi.outerHTML === 'string' &&
+            existLi.outerHTML === nextLi.outerHTML
+          ) {
+            return;
+          }
+          syncElementAttributes(existLi, nextLi);
+          reconcileKeyedChildren(
+            existLi,
+            nextLi.children ? [...nextLi.children] : [],
+            (el, idx) =>
+              el?.classList?.contains?.('o2-ti')
+                ? 'ti'
+                : el?.classList?.contains?.('o2-tt')
+                  ? 'tt'
+                  : `idx:${idx}`,
+            (existPart, nextPart) => {
+              if (
+                existPart.classList?.contains?.('o2-ti') &&
+                nextPart.classList?.contains?.('o2-ti') &&
+                existPart.classList.contains('running') &&
+                nextPart.classList.contains('running')
+              ) {
+                syncElementAttributes(existPart, nextPart);
+                return;
+              }
+              patchElementInPlace(existPart, nextPart);
+            },
+          );
+        },
+      );
+      return;
+    }
+    patchElementInPlace(existSlot, nextSlot);
+  }
+
   function patchO2ThreadCard(existingTh, nextTh) {
     if (!existingTh || !nextTh) return;
     syncElementAttributes(existingTh, nextTh);
@@ -27936,7 +28682,7 @@
       existingTh,
       nextTh.children ? [...nextTh.children] : [],
       getO2ThreadSlotKey,
-      patchElementInPlace,
+      typeof patchO2ThreadSlot === 'function' ? patchO2ThreadSlot : patchElementInPlace,
     );
   }
 
@@ -28115,7 +28861,7 @@
                 existPart,
                 nextPart.children ? [...nextPart.children] : [],
                 (el) => el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
-                patchElementInPlace,
+                typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
               );
             } else {
               patchElementInPlace(existPart, nextPart);
@@ -28158,7 +28904,7 @@
                       el?.classList?.contains?.('tasks-subhead')
                         ? 'subhead'
                         : el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
-                    patchElementInPlace,
+                    typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
                   );
                 },
               );
@@ -28578,6 +29324,7 @@
           Boolean(x.codex?.abnormalExit),
           x.codex?.lastError || '',
           Boolean(x.canceledAt),
+          x.watchdog?.stalled ? 1 : 0,
           x.updatedAt || '',
           x.createdAt || '',
         ]),

@@ -1988,3 +1988,68 @@ test('View switches enforce symmetric boardScrollTop save/restore across Thread 
     envNoWs.cleanup();
   }
 });
+
+test('Issue #63 P0-2 / P1-3: in-place reconciliation preserves svg.row-spinner, .o2-thd.running, and .o2-ti.running DOM identity across polling renders', async () => {
+  let stepTick = 1;
+  let toolName = 'read_file';
+  const buildSnap = () => ({
+    ok: true,
+    scopeKey: '/repo-spinner-keep',
+    projectName: 'SpinnerKeep',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-spin', title: '[Coordinator] Spin' },
+    threads: [
+      {
+        threadId: 'thr-spin-1',
+        localId: 'thr-001',
+        title: 'Active Worker',
+        bucket: 'working',
+        archived: false,
+        activeTool: toolName,
+        activeToolObj: { category: 'run', target: `${toolName}-${stepTick}` },
+        stepsProgress: { done: stepTick, total: 5 },
+        stepsList: [
+          { title: 'Step one', status: 'done' },
+          { title: `Live step v${stepTick}`, status: 'in_progress' },
+          { title: 'Step three', status: 'pending' },
+        ],
+        updatedAt: new Date(Date.now() - 5000).toISOString(),
+        createdAt: new Date(Date.now() - 60000).toISOString(),
+      },
+    ],
+    decisions: [],
+    tasks: [],
+  });
+
+  let curSnap = buildSnap();
+  const env = await bootScrollBoardSandbox({ getStateSnap: () => curSnap });
+  try {
+    const { doc, hooks } = env;
+    hooks.renderBoard(curSnap);
+
+    const topEl = doc.getElementById('o2-overview-top');
+    const listEl = doc.getElementById('o2-threads-list');
+    const qrow0 = topEl.querySelector('.qrow[data-tid="thr-spin-1"]');
+    const rowSpinner0 = qrow0.querySelector('svg.row-spinner');
+    const thCard0 = listEl.querySelector('.o2-th[data-th-card="thr-spin-1"]');
+    const thDot0 = thCard0.querySelector('.o2-thd.running');
+    const thStepSpin0 = thCard0.querySelector('.o2-ti.running');
+    assert.ok(qrow0 && rowSpinner0 && thCard0 && thDot0 && thStepSpin0);
+
+    // Next poll changes activeTool, stepsProgress (1/5 -> 2/5), and live step title without changing bucket:
+    // Running spinners and status dot must stay === identical DOM nodes (zero CSS rotation reset)
+    stepTick = 2;
+    toolName = 'edit_file';
+    curSnap = buildSnap();
+    hooks.renderBoard(curSnap);
+
+    assert.equal(topEl.querySelector('.qrow[data-tid="thr-spin-1"]'), qrow0);
+    assert.equal(qrow0.querySelector('svg.row-spinner'), rowSpinner0, '.qrow svg.row-spinner must keep DOM identity across tool/step polls');
+    assert.equal(listEl.querySelector('.o2-th[data-th-card="thr-spin-1"]'), thCard0);
+    assert.equal(thCard0.querySelector('.o2-thd.running'), thDot0, '.o2-thd.running dot must keep DOM identity across tool/step polls');
+    assert.equal(thCard0.querySelector('.o2-ti.running'), thStepSpin0, '.o2-ti.running step spinner must keep DOM identity across live step updates');
+    assert.match(thCard0.outerHTML, /Live step v2/);
+  } finally {
+    env.cleanup();
+  }
+});
