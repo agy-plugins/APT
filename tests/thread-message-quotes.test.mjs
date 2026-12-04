@@ -15,6 +15,9 @@ import {
   formatQuotesAsMarkdown,
   formatSegmentsAsMarkdown,
   isTextBlockRejectionError,
+  MESSAGE_QUOTE_MAX_ITEM_CHARS,
+  MESSAGE_QUOTE_MAX_ITEMS,
+  MESSAGE_QUOTE_MAX_TOTAL_CHARS,
   MESSAGE_SEGMENT_MAX_ITEMS,
   normalizeMessageQuotes,
   normalizeMessageSegments,
@@ -407,7 +410,11 @@ process.on('SIGINT', shutdown);
   };
 }
 
-test('1. normalizeMessageQuotes & formatQuotesAsMarkdown: filtering, CRLF normalization, 6000/5/16000 caps, dedup, label sanitization, and markdown formatting', () => {
+test('1. normalizeMessageQuotes & formatQuotesAsMarkdown: filtering, CRLF normalization, 6000/20/24000 caps, dedup, label sanitization, and markdown formatting', () => {
+  assert.equal(MESSAGE_QUOTE_MAX_ITEMS, 20);
+  assert.equal(MESSAGE_QUOTE_MAX_ITEM_CHARS, 6000);
+  assert.equal(MESSAGE_QUOTE_MAX_TOTAL_CHARS, 24000);
+  assert.equal(MESSAGE_SEGMENT_MAX_ITEMS, 64);
   assert.deepEqual(normalizeMessageQuotes(null), []);
   assert.deepEqual(normalizeMessageQuotes('not-an-array'), []);
   assert.deepEqual(
@@ -443,33 +450,39 @@ test('1. normalizeMessageQuotes & formatQuotesAsMarkdown: filtering, CRLF normal
   const dedupTrunc = normalizeMessageQuotes([{ text: samePrefixA }, { text: samePrefixB }]);
   assert.equal(dedupTrunc.length, 1);
 
-  // Max 5 items cap
-  const sixItems = Array.from({ length: 6 }, (_, i) => ({
+  // More than 5 items (e.g. 12 and 20) are preserved; 21st item is capped at 20
+  const twentyOneItems = Array.from({ length: 21 }, (_, i) => ({
     text: `item-${i}`,
     label: `Q${i}`,
   }));
-  const fiveRes = normalizeMessageQuotes(sixItems);
-  assert.equal(fiveRes.length, 5);
+  const eightRes = normalizeMessageQuotes(twentyOneItems.slice(0, 8));
+  assert.equal(eightRes.length, 8);
+  const twentyRes = normalizeMessageQuotes(twentyOneItems);
+  assert.equal(twentyRes.length, 20);
   assert.deepEqual(
-    fiveRes.map((q) => q.text),
-    ['item-0', 'item-1', 'item-2', 'item-3', 'item-4'],
+    twentyRes.map((q) => q.text),
+    Array.from({ length: 20 }, (_, i) => `item-${i}`),
   );
 
-  // Total 16000-char cap truncates the last fitting item safely
-  const threeBig = [
+  // Total 24000-char cap truncates the last fitting item safely
+  const fiveBig = [
     { text: 'a'.repeat(6000), label: 'A' },
     { text: 'b'.repeat(6000), label: 'B' },
     { text: 'c'.repeat(6000), label: 'C' },
-    { text: 'd'.repeat(100), label: 'D' },
+    { text: 'd'.repeat(5000), label: 'D' },
+    { text: 'e'.repeat(2000), label: 'E' },
+    { text: 'f'.repeat(100), label: 'F' },
   ];
-  const capped = normalizeMessageQuotes(threeBig);
-  assert.equal(capped.length, 3);
+  const capped = normalizeMessageQuotes(fiveBig);
+  assert.equal(capped.length, 5);
   assert.equal(capped[0].text.length, 6000);
   assert.equal(capped[1].text.length, 6000);
-  assert.equal(capped[2].text.length, 4000);
+  assert.equal(capped[2].text.length, 6000);
+  assert.equal(capped[3].text.length, 5000);
+  assert.equal(capped[4].text.length, 1000);
   assert.equal(
     capped.reduce((sum, q) => sum + q.text.length, 0),
-    16000,
+    24000,
   );
 
   // formatQuotesAsMarkdown: blank line as '>', multi-quote spacing, pure quote empty followUp
@@ -1399,8 +1412,8 @@ test('6. Sidecar POST /api/thread_send E2E & static hygiene: empty+empty 400, pu
   assert.equal(emptyBoth.json.action, 'send');
   assert.equal(emptyBoth.json.statusCode, 400);
   assert.equal(emptyBoth.json.errorCode, 'invalid_request');
-  assert.equal(emptyBoth.json.serverInfo.apiRevision, 25);
-  assert.equal(emptyBoth.json.serverInfo.capabilities.length, 35);
+  assert.equal(emptyBoth.json.serverInfo.apiRevision, 26);
+  assert.equal(emptyBoth.json.serverInfo.capabilities.length, 36);
   assert.equal(emptyBoth.json.serverInfo.capabilities.includes('thread_message_quotes'), true);
 
   // (b) Empty message + valid quotes -> succeeds and sends native textBlock
@@ -1486,34 +1499,52 @@ test('7. normalizeMessageSegments, validateMessageSegmentsInput, deriveTextAndQu
     { type: 'quote', label: 'Quote', text: 'dup text' },
   ]);
 
-  // Quote caps (6000/item surrogate-safe, 5 quotes, 16000 total) preserve trailing text segments without truncating long text
+  // Quote caps (6000/item surrogate-safe, 20 quotes, 24000 total) preserve trailing text segments without truncating long text
   const longProse = 'P'.repeat(7500);
   const cappedSegs = normalizeMessageSegments([
     { type: 'quote', text: `${'x'.repeat(5999)}\uD83D\uDE00tail` },
     { type: 'quote', text: 'a'.repeat(6000) },
     { type: 'quote', text: 'b'.repeat(6000) },
-    { type: 'quote', text: 'c'.repeat(500) },
-    { type: 'quote', text: 'd'.repeat(100) },
+    { type: 'quote', text: 'c'.repeat(5000) },
+    { type: 'quote', text: 'd'.repeat(2000) },
     { type: 'quote', text: 'sixth-quote-dropped' },
     { type: 'text', text: longProse },
   ]);
   const cappedQuotes = cappedSegs.filter((s) => s.type === 'quote');
-  assert.equal(cappedQuotes.length, 3);
+  assert.equal(cappedQuotes.length, 5);
   assert.equal(cappedQuotes[0].text.length, 5999);
   assert.equal(cappedQuotes[1].text.length, 6000);
-  assert.equal(cappedQuotes[2].text.length, 4001);
+  assert.equal(cappedQuotes[2].text.length, 6000);
+  assert.equal(cappedQuotes[3].text.length, 5000);
+  assert.equal(cappedQuotes[4].text.length, 1001);
+  assert.equal(
+    cappedQuotes.reduce((sum, q) => sum + q.text.length, 0),
+    24000,
+  );
   assert.equal(cappedSegs.at(-1).type, 'text');
   assert.equal(cappedSegs.at(-1).text.length, 7500);
 
-  // Max 5 quotes cap even with short quotes
-  const sixQuotes = [];
-  for (let i = 0; i < 6; i++) {
-    sixQuotes.push({ type: 'quote', text: `q-${i}` });
-    sixQuotes.push({ type: 'text', text: `t-${i}` });
+  // Max 20 quotes cap even with short quotes (> 5 quotes like 12 or 20 preserved; 21st dropped)
+  const twentyOneQuotes = [];
+  for (let i = 0; i < 21; i++) {
+    twentyOneQuotes.push({ type: 'quote', text: `q-${i}` });
+    twentyOneQuotes.push({ type: 'text', text: `t-${i}` });
   }
-  const maxFiveOut = normalizeMessageSegments(sixQuotes);
-  assert.equal(maxFiveOut.filter((s) => s.type === 'quote').length, 5);
-  assert.equal(maxFiveOut.at(-1).text, 't-4\nt-5');
+  const twelveSegOut = normalizeMessageSegments(twentyOneQuotes.slice(0, 24));
+  assert.equal(twelveSegOut.filter((s) => s.type === 'quote').length, 12);
+  const maxTwentyOut = normalizeMessageSegments(twentyOneQuotes);
+  assert.equal(maxTwentyOut.filter((s) => s.type === 'quote').length, 20);
+  assert.equal(maxTwentyOut.at(-1).text, 't-19\nt-20');
+
+  // validateMessageSegmentsInput allows 20 quotes / 64 segments and rejects 21 quotes / 65 segments
+  const validTwentyInterleaved = [];
+  for (let i = 0; i < 20; i++) {
+    validTwentyInterleaved.push({ type: 'quote', text: `q-${i}` });
+    validTwentyInterleaved.push({ type: 'text', text: `t-${i}` });
+  }
+  const validatedTwenty = validateMessageSegmentsInput(validTwentyInterleaved);
+  assert.equal(validatedTwenty.filter((s) => s.type === 'quote').length, 20);
+  assert.equal(validateMessageSegmentsInput(Array.from({ length: 64 }, () => ({ type: 'text', text: 'a' }))).length, 1);
 
   // validateMessageSegmentsInput error contracts
   assert.throws(
@@ -1539,7 +1570,7 @@ test('7. normalizeMessageSegments, validateMessageSegmentsInput, deriveTextAndQu
   assert.throws(
     () =>
       validateMessageSegmentsInput(
-        Array.from({ length: 6 }, (_, i) => ({ type: 'quote', text: `q-${i}` })),
+        Array.from({ length: MESSAGE_QUOTE_MAX_ITEMS + 1 }, (_, i) => ({ type: 'quote', text: `q-${i}` })),
       ),
     (e) => e.statusCode === 400 && e.code === 'invalid_request',
   );
@@ -2329,13 +2360,13 @@ test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved del
     lsAddress: ls.address,
   });
 
-  // (a) Invalid segments rejected with 400 invalid_request while apiRevision=25 & capabilities=35 remain unchanged
+  // (a) Invalid segments rejected with 400 invalid_request while apiRevision=26 & capabilities=36 remain unchanged
   const badCases = [
     { segments: 'not-json' },
     { segments: { type: 'text', text: 'obj' } },
     { segments: [{ type: 'unknown', text: 'bad' }] },
     { segments: [{ type: 'quote', text: 'q', sourceStepIndex: -1 }] },
-    { segments: Array.from({ length: 6 }, (_, i) => ({ type: 'quote', text: `q-${i}` })) },
+    { segments: Array.from({ length: MESSAGE_QUOTE_MAX_ITEMS + 1 }, (_, i) => ({ type: 'quote', text: `q-${i}` })) },
     { segments: Array.from({ length: MESSAGE_SEGMENT_MAX_ITEMS + 1 }, () => ({ type: 'text', text: 'x' })) },
     { segments: [{ type: 'text', text: 'A'.repeat(2 * 1024 * 1024 + 128) }] },
     { message: '', quotes: [], segments: [{ type: 'text', text: '   ' }] },
@@ -2353,8 +2384,8 @@ test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved del
     assert.equal(res.json.ok, false);
     assert.equal(res.json.statusCode, 400);
     assert.equal(res.json.errorCode, 'invalid_request');
-    assert.equal(res.json.serverInfo.apiRevision, 25);
-    assert.equal(res.json.serverInfo.capabilities.length, 35);
+    assert.equal(res.json.serverInfo.apiRevision, 26);
+    assert.equal(res.json.serverInfo.capabilities.length, 36);
   }
 
   // (b) Valid interleaved segments -> LS receives interleaved items, /api/thread_messages returns pending segments, then deduplicates after flush
@@ -2439,4 +2470,25 @@ test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved del
     { item: { textBlock: { content: 'legacy q', label: 'Quote' } } },
     { text: ' Legacy follow-up' },
   ]);
+
+  // (d) 20 interleaved quotes (40 segments <= 64, <= 24000 chars) pass validation and reach LS intact
+  ls.requests.length = 0;
+  const twentySegments = [];
+  for (let i = 0; i < 20; i++) {
+    twentySegments.push({ type: 'quote', label: `Q${i + 1}`, text: `twenty-quote-${i + 1}` });
+    twentySegments.push({ type: 'text', text: `note-${i + 1}` });
+  }
+  const twentySend = await sidecar.request('/api/thread_send', {
+    method: 'POST',
+    body: {
+      threadId: 'thr-001',
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-e2e-seg',
+      segments: twentySegments,
+    },
+  });
+  assert.equal(twentySend.json.ok, true, JSON.stringify(twentySend.json));
+  const twentyLsReq = ls.requests.find((r) => r.url.endsWith('/SendUserCascadeMessage'));
+  assert.ok(twentyLsReq);
+  assert.equal(twentyLsReq.body.items.filter((it) => it.item?.textBlock).length, 20);
 });

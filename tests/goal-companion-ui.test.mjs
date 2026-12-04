@@ -1198,7 +1198,7 @@ async function bootGoalCompanionSandbox({
   };
 }
 
-test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infinite rules + #42 5-piece gate, 3-locale I18N, zero U+00B7, strict LF', () => {
+test('Goal Companion static hygiene: HTML mount, rev 26 aligned, 19 CSS infinite rules + #42 5-piece gate, 3-locale I18N, zero U+00B7, strict LF', () => {
   const html = readLf(HTML_PATH);
   const app = readLf(APP_JS_PATH);
   const css = readLf(CSS_PATH);
@@ -1221,8 +1221,8 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
   assert.match(renderBoardSlice, /typeof renderGoalCompanion === ['"]function['"]/);
 
   // 3. No backend protocol/revision changes
-  assert.match(mainMjs, /const SERVER_API_REVISION = 25;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 25;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 26;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 26;/);
 
   // 4. CSS: strictly 19 infinite blocks (15 existing + 4 gated companion micro-motions), pure transform/opacity keyframes,
   //    light-mode specificity fixes, :root.pt-anim-paused / :root.pt-all-idle / reduced-motion, <=360px & <=320px
@@ -1232,7 +1232,7 @@ test('Goal Companion static hygiene: HTML mount, rev 25 unchanged, 19 CSS infini
 
   const gcCssStart = css.indexOf('/* Goal Companion Widget (#goal-companion) */');
   assert.ok(gcCssStart > 0);
-  const gcCssSection = css.slice(gcCssStart, css.indexOf('/* Card B: Running Card', gcCssStart));
+  const gcCssSection = css.slice(gcCssStart, css.indexOf('/* Card B/C Unified:', gcCssStart));
   const gcCssNoComments = gcCssSection.replace(/\/\*[\s\S]*?\*\//g, '');
   const gcInfSelectors = [];
   const gcBlockRe = /([^{}]+)\{([^{}]*)\}/g;
@@ -1696,7 +1696,8 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
     assert.equal(gcEl.querySelector('.gc-pct').textContent, '89%');
     assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Todos 8/9');
     assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'tasks');
-    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 14);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 9);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 8);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
     assert.ok(gcEl.querySelector('.gc-prog-label > .sdot.run'), 'Working/turbo reuses existing .sdot.run indicator');
 
@@ -1729,6 +1730,9 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
     assert.equal(gcEl.querySelector('.gc-pct').textContent, '60%');
     assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Steps 3/5');
     assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'steps');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 3);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
 
     // 6. ready (mergeable worktree or idle active thread, no steps stats -> 100% green complete lattice)
     curSnap = {
@@ -2538,18 +2542,20 @@ test('SVG skin motion groups (.gc-orb-ring, .gc-px-eyes, .gc-geo-core) & idle da
     const { doc, hooks } = env;
     const gcEl = doc.getElementById('goal-companion');
 
-    // Idle mood with 93% task todos lights up 15/16 segments and sets data-has-progress="1"
+    // Idle mood with 93% (14/15) task todos renders 15 exact segments, lights up 14, and sets data-has-progress="1"
     assert.equal(gcEl.getAttribute('data-mood'), 'idle');
     assert.equal(gcEl.getAttribute('data-has-progress'), '1');
     assert.equal(gcEl.querySelector('.gc-pct').textContent, '93%');
-    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 15);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 15);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 14);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
 
-    // Idle with 0 total sets data-has-progress="0"
+    // Idle with 0 total sets data-has-progress="0" and falls back to 16 segments
     curSnap = { ...curSnap, tasks: [] };
     hooks.renderBoard(curSnap);
     assert.equal(gcEl.getAttribute('data-mood'), 'idle');
     assert.equal(gcEl.getAttribute('data-has-progress'), '0');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
 
     // All 6 SVG skins embed the dedicated animated wrapper classes across every mood
@@ -2610,7 +2616,8 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     assert.equal(gcEl.querySelector('.gc-pct').textContent, '40%');
     assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Coord 2/5');
     assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'coordinator');
-    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 6);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 2);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
 
     // 2. isBoardLiveActive drives active polling & clears pt-all-idle while keeping hasActiveRunningThreads false
@@ -2638,6 +2645,9 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     assert.match(gcEl.querySelector('.gc-headline').textContent, /node --test/);
     assert.equal(gcEl.querySelector('.gc-pct').textContent, '60%');
     assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Coord 3/5');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 3);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
 
     // 4. Coordinator live + no stepsTotal + no tasks/threads -> tracking mode (not idle/resting)
     curSnap = {
@@ -2649,6 +2659,7 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     assert.equal(gcEl.getAttribute('data-mood'), 'working');
     assert.equal(gcEl.querySelector('.gc-headline').textContent, hooks.I18N.en.gcCoordWorkingTitle);
     assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'tracking');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
 
     // 5. Parallel worker threads alongside coordinatorLive -> turbo mood
@@ -2888,7 +2899,7 @@ test('State-transition one-shot micro-feedback (.gc-enter-ready, .gc-enter-alert
           title: 'Active step',
           bucket: 'working',
           archived: false,
-          stepsProgress: { done: 1, total: 5 },
+          stepsProgress: { done: 4, total: 20 },
         },
       ],
     };
@@ -2896,7 +2907,7 @@ test('State-transition one-shot micro-feedback (.gc-enter-ready, .gc-enter-alert
     assert.equal(gcEl.getAttribute('data-mood'), 'working');
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
 
-    // Same-source progress increment (20% -> 60%) marks newly filled segments with .is-just-filled and .gc-pct.is-boosted
+    // Same-source progress increment (20% -> 60% in 16-seg ratio mode) marks newly filled segments with .is-just-filled and .gc-pct.is-boosted
     curSnap = {
       ...curSnap,
       threads: [
@@ -2906,7 +2917,7 @@ test('State-transition one-shot micro-feedback (.gc-enter-ready, .gc-enter-alert
           title: 'Active step',
           bucket: 'working',
           archived: false,
-          stepsProgress: { done: 3, total: 5 },
+          stepsProgress: { done: 12, total: 20 },
         },
       ],
     };
@@ -3427,7 +3438,7 @@ test('P1-3 & P2-1 review fixes: soft ~2x scaled timeouts, no duplicate animation
     currentBranch: 'dev',
     coordinator: { conversationId: 'conv-p1-3', title: '[Coordinator] Demo' },
     threads: [
-      { threadId: 't-1', localId: 'thr-1', title: 'Working', bucket: 'working', archived: false, stepsProgress: { done: 1, total: 10 } },
+      { threadId: 't-1', localId: 'thr-1', title: 'Working', bucket: 'working', archived: false, stepsProgress: { done: 2, total: 20 } },
     ],
     decisions: [],
     tasks: [],
@@ -3482,10 +3493,10 @@ test('P1-3 & P2-1 review fixes: soft ~2x scaled timeouts, no duplicate animation
     curSnap = {
       ...curSnap,
       threads: [
-        { threadId: 't-1', localId: 'thr-1', title: 'Working', bucket: 'working', archived: false, stepsProgress: { done: 8, total: 10 } },
+        { threadId: 't-1', localId: 'thr-1', title: 'Working', bucket: 'working', archived: false, stepsProgress: { done: 16, total: 20 } },
       ],
     };
-    await hooks.refreshBoard(false); // 1/10 (2 segs) -> 8/10 (13 segs) = 11 newly filled -> 1200 + 10*28 = 1480ms
+    await hooks.refreshBoard(false); // 2/20 (10%, 2 segs) -> 16/20 (80%, 13 segs) = 11 newly filled -> 1200 + 10*28 = 1480ms
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 11);
     advanceTimers(1250);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 11, 'soft staggered segments must stay alive past 1250ms');
@@ -3495,7 +3506,7 @@ test('P1-3 & P2-1 review fixes: soft ~2x scaled timeouts, no duplicate animation
     // Enter ready in soft (1440ms) -> cleared immediately on leaving ready mood!
     curSnap = {
       ...curSnap,
-      threads: [{ threadId: 't-1', localId: 'thr-1', title: 'Done', bucket: 'idle', archived: false, stepsProgress: { done: 10, total: 10 } }],
+      threads: [{ threadId: 't-1', localId: 'thr-1', title: 'Done', bucket: 'idle', archived: false, stepsProgress: { done: 20, total: 20 } }],
     };
     await hooks.refreshBoard(false);
     assert.equal(gcEl.classList.contains('gc-enter-ready'), true);
@@ -3505,7 +3516,7 @@ test('P1-3 & P2-1 review fixes: soft ~2x scaled timeouts, no duplicate animation
     // Leaving ready early cancels pending enter class/timer immediately
     curSnap = {
       ...curSnap,
-      threads: [{ threadId: 't-1', localId: 'thr-1', title: 'Next', bucket: 'working', archived: false, stepsProgress: { done: 2, total: 10 } }],
+      threads: [{ threadId: 't-1', localId: 'thr-1', title: 'Next', bucket: 'working', archived: false, stepsProgress: { done: 4, total: 20 } }],
     };
     await hooks.refreshBoard(false);
     assert.equal(gcEl.classList.contains('gc-enter-ready'), false);
@@ -4298,5 +4309,267 @@ test('tsk-027 P2-5: fake async double-frame rAF queue covers triggerGoalCompanio
     assert.equal(countAnimListeners(), 1, 'Stale enter callback must not add duplicate animationend listener');
   } finally {
     envStale.cleanup();
+  }
+});
+
+test('thr-491: 1:1 dynamic segment count (1..16 exact vs >16/0 fallback), zero SVG rebuild on segCount change, and zero false .is-just-filled', async () => {
+  const segClasses = (gcEl) =>
+    [...gcEl.querySelectorAll('.gc-seg')].map((seg) => ({
+      idx: seg.getAttribute('data-seg-idx'),
+      filled: seg.classList.contains('is-filled'),
+      active: seg.classList.contains('is-active'),
+      justFilled: seg.classList.contains('is-just-filled'),
+    }));
+
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-dyn-seg',
+    projectName: 'DynSeg',
+    currentBranch: 'dev',
+    coordinator: { conversationId: 'conv-dyn-seg', title: '[Coordinator] DynSeg' },
+    coordinatorLive: {
+      isRunning: true,
+      status: 'RUN_STATE_RUNNING',
+      currentStepTitle: 'Step 2',
+      stepsDone: 1,
+      stepsTotal: 5,
+      stepsPercent: 20,
+    },
+    threads: [],
+    decisions: [],
+    tasks: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({ getSnap: () => curSnap });
+  try {
+    const { doc, hooks, advanceTimers } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // 1. total = 5, done = 1 (working / Coord 1/5): 5 exact segments, idx 0 .is-filled, idx 1 .is-active, idx 2..4 empty
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '20%');
+    assert.equal(gcEl.querySelector('.gc-prog-label').textContent.trim(), 'Coord 1/5');
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-seg-count'), '5');
+    assert.deepEqual(segClasses(gcEl), [
+      { idx: '0', filled: true, active: false, justFilled: false },
+      { idx: '1', filled: false, active: true, justFilled: false },
+      { idx: '2', filled: false, active: false, justFilled: false },
+      { idx: '3', filled: false, active: false, justFilled: false },
+      { idx: '4', filled: false, active: false, justFilled: false },
+    ]);
+
+    const writes0 = gcEl._innerHTMLWrites;
+    const btn0 = gcEl.querySelector('.gc-avatar-btn');
+    const svg0 = gcEl.querySelector('.gc-svg-orb');
+    const ring0 = gcEl.querySelector('.gc-orb-ring');
+    const core0 = gcEl.querySelector('.gc-geo-core');
+    const segTrack0 = gcEl.querySelector('.gc-seg-track');
+    const seg0Node = gcEl.querySelectorAll('.gc-seg')[0];
+    assert.ok(btn0 && svg0 && ring0 && core0 && segTrack0 && seg0Node);
+
+    // 2. Same segCount (5 -> 5) real advance (1/5 -> 3/5): zero DOM add/remove, idx 1..2 .is-just-filled
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: {
+        isRunning: true,
+        status: 'RUN_STATE_RUNNING',
+        currentStepTitle: 'Step 4',
+        stepsDone: 3,
+        stepsTotal: 5,
+        stepsPercent: 60,
+      },
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl._innerHTMLWrites, writes0);
+    assert.equal(gcEl.querySelectorAll('.gc-seg')[0], seg0Node, 'identical segCount must reuse existing segment nodes');
+    assert.deepEqual(segClasses(gcEl), [
+      { idx: '0', filled: true, active: false, justFilled: false },
+      { idx: '1', filled: true, active: false, justFilled: true },
+      { idx: '2', filled: true, active: false, justFilled: true },
+      { idx: '3', filled: false, active: true, justFilled: false },
+      { idx: '4', filled: false, active: false, justFilled: false },
+    ]);
+    assert.ok(gcEl.querySelector('.gc-pct.is-boosted'));
+
+    // 3. Dynamic switch while boost active (5 -> 7, even with same source and higher percent 60% -> 71%):
+    //    must update .gc-seg count locally, keep SVG/ring/core/track ===, and clear .is-just-filled/.is-boosted without false replay
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: {
+        isRunning: true,
+        status: 'RUN_STATE_RUNNING',
+        currentStepTitle: 'Step 6 of 7',
+        stepsDone: 5,
+        stepsTotal: 7,
+        stepsPercent: 71,
+      },
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl._innerHTMLWrites, writes0, 'segCount change must NOT rewrite outer #goal-companion innerHTML');
+    assert.equal(gcEl.querySelector('.gc-avatar-btn'), btn0);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+    assert.equal(gcEl.querySelector('.gc-geo-core'), core0);
+    assert.equal(gcEl.querySelector('.gc-seg-track'), segTrack0);
+    assert.equal(gcEl.querySelector('.gc-pct.is-boosted'), null);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
+
+    // Also test Tasks 4/7 (idle -> 4 filled, 0 active; turbo -> 4 filled, idx 4 active)
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: null,
+      threads: [],
+      tasks: [{ taskKey: 'tsk-7', status: 'active', roadmapSummary: { done: 4, total: 7 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'idle');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 4);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+
+    // 4. Dynamic sequence 7 -> 16 -> 5 -> 7 -> 16 preserves SVG & ring identity
+    // 7 -> 16 (exact 16 steps, done = 16 -> all 16 filled, 0 active)
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: null,
+      threads: [{ threadId: 't-16', localId: 'thr-16', bucket: 'working', archived: false, stepsProgress: { done: 16, total: 16 } }],
+      tasks: [],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+
+    // 16 -> 5
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-5', localId: 'thr-5', bucket: 'working', archived: false, stepsProgress: { done: 5, total: 5 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+
+    // 5 -> 7
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-7', localId: 'thr-7', bucket: 'working', archived: false, stepsProgress: { done: 4, total: 7 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 7);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 4);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+
+    // 7 -> 16 (total = 16, done = 5)
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-16b', localId: 'thr-16b', bucket: 'working', archived: false, stepsProgress: { done: 5, total: 16 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 5);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+    assert.equal(gcEl.querySelector('.gc-geo-core'), core0);
+    assert.equal(gcEl._innerHTMLWrites, writes0);
+
+    // 5. Exact 16 -> Ratio 16 (total = 17 & total = 30): falls back to 16 segments & never triggers false .is-just-filled across exact<->ratio switch
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-17', localId: 'thr-17', bucket: 'working', archived: false, stepsProgress: { done: 8, total: 17 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '47%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 8);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
+
+    curSnap = {
+      ...curSnap,
+      threads: [],
+      tasks: [{ taskKey: 'tsk-30', status: 'active', roadmapSummary: { done: 28, total: 30 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '93%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 15);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
+
+    // 6. total = 1, done = 0 (working -> 1 seg active, idle -> 1 seg empty) and total = 1, done = 1 -> 1 seg filled
+    curSnap = {
+      ...curSnap,
+      tasks: [],
+      threads: [{ threadId: 't-1a', localId: 'thr-1a', bucket: 'working', archived: false, stepsProgress: { done: 0, total: 1 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.deepEqual(segClasses(gcEl), [{ idx: '0', filled: false, active: true, justFilled: false }]);
+
+    curSnap = {
+      ...curSnap,
+      threads: [],
+      tasks: [{ taskKey: 'tsk-1b', status: 'active', roadmapSummary: { done: 0, total: 1 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.deepEqual(segClasses(gcEl), [{ idx: '0', filled: false, active: false, justFilled: false }]);
+
+    curSnap = {
+      ...curSnap,
+      tasks: [{ taskKey: 'tsk-1b', status: 'active', roadmapSummary: { done: 1, total: 1 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.deepEqual(segClasses(gcEl), [{ idx: '0', filled: true, active: false, justFilled: true }]);
+    advanceTimers(650);
+    assert.deepEqual(segClasses(gcEl), [{ idx: '0', filled: true, active: false, justFilled: false }]);
+
+    // 7. total = 0 fallback (idle -> 16 empty, tracking -> 16 with idx 0 active) & ready fallback (16 filled)
+    curSnap = { ...curSnap, tasks: [], threads: [] };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+
+    curSnap = { ...curSnap, coordinatorLive: { isRunning: true } };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
+
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: null,
+      threads: [{ threadId: 't-ready-fallback', localId: 'thr-rf', bucket: 'idle', archived: false }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'ready');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 0);
+
+    // 8. applyGoalCompanionOneShotFeedback clamps oversized justFilledCount safely against active segCount
+    curSnap = {
+      ...curSnap,
+      threads: [{ threadId: 't-5b', localId: 'thr-5b', bucket: 'working', archived: false, stepsProgress: { done: 2, total: 5 } }],
+    };
+    hooks.renderGoalCompanion(curSnap);
+    hooks.applyGoalCompanionOneShotFeedback(gcEl, { progressBoost: true, justFilledCount: 99 });
+    advanceTimers(800);
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 5);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
+    assert.equal(gcEl._innerHTMLWrites, writes0);
+  } finally {
+    env.cleanup();
   }
 });

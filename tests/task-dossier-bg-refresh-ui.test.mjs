@@ -1039,9 +1039,9 @@ test('Static hygiene (#52): CSS infinite=19, zero U+00B7, zero native dialogs, H
     assert.equal(raw.includes('\u00B7'), false, `${name} must not contain U+00B7`);
   }
 
-  // Keep API revision 22 untouched on Worktree B
-  assert.match(main, /const SERVER_API_REVISION = 25;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 25;/);
+  // Keep API revision 26 aligned across backend and UI
+  assert.match(main, /const SERVER_API_REVISION = 26;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 26;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Exactly 19 infinite blocks in theme.css + full :root.pt-anim-paused coverage

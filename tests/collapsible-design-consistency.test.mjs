@@ -585,7 +585,7 @@ function createMiniDom() {
   return { doc, makeEl, idMap, hiddenNullIds };
 }
 
-test('Static hygiene & collapsible design system invariants: zero Unicode triangles, unified chevronRight + 0deg->90deg, A/B tier parity, 19 infinite CSS blocks, rev 25 unchanged', () => {
+test('Static hygiene & collapsible design system invariants: zero Unicode triangles, unified chevronRight + 0deg->90deg, A/B tier parity, 19 infinite CSS blocks, rev 26 aligned', () => {
   const selfRaw = fs.readFileSync(__filename, 'utf8');
   assert.equal(selfRaw.includes('\r'), false, 'collapsible-design-consistency.test.mjs must use strict LF');
   assert.equal(selfRaw.endsWith('\n'), true);
@@ -599,13 +599,13 @@ test('Static hygiene & collapsible design system invariants: zero Unicode triang
   const css = readLf(THEME_CSS_PATH);
   const mainMjs = readLf(MAIN_MJS_PATH);
 
-  // 1. Backend untouched: rev 25 & 35 capabilities
-  assert.match(mainMjs, /const SERVER_API_REVISION = 25;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 25;/);
+  // 1. Backend & frontend aligned: rev 26 & 36 capabilities
+  assert.match(mainMjs, /const SERVER_API_REVISION = 26;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 26;/);
   const capsMatch = mainMjs.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES array must exist');
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 35, `SERVER_CAPABILITIES must stay at 35 items, got ${capItems.length}`);
+  assert.equal(capItems.length, 36, `SERVER_CAPABILITIES must have 36 items, got ${capItems.length}`);
 
   // 2. Zero U+00B7, zero native dialogs, zero Unicode triangles in index.html / app.js / theme.css
   for (const [name, src] of [
@@ -677,6 +677,7 @@ test('Static hygiene & collapsible design system invariants: zero Unicode triang
   for (const required of [
     /\.tasks-chev\s*\{[\s\S]*?width:\s*14px;[\s\S]*?height:\s*14px;[\s\S]*?transform:\s*rotate\(90deg\);[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/,
     /\.tasks-card\.collapsed\s+\.tasks-chev\s*\{\s*transform:\s*rotate\(0deg\);/,
+    /\.overview-live-card\.is-tasks-collapsed\s+\.tasks-chev,\s*\n\.tasks-hdr\[aria-expanded="false"\]\s+\.tasks-chev\s*\{\s*transform:\s*rotate\(0deg\);/,
     /\.decisions-chev\s*\{[\s\S]*?width:\s*14px;[\s\S]*?height:\s*14px;[\s\S]*?transform:\s*rotate\(90deg\);[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/,
     /\.decisions-panel\.collapsed\s+\.decisions-chev\s*\{\s*transform:\s*rotate\(0deg\);/,
     /\.archived-card-toggle\s+\.sec-chev\s*\{[\s\S]*?width:\s*14px;[\s\S]*?height:\s*14px;[\s\S]*?transform:\s*rotate\(90deg\);[\s\S]*?transition:\s*transform 0\.16s var\(--pt-ease\)/,
@@ -899,7 +900,11 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
 
   const fns = [
     extractBalancedFn(app, 'renderDecisionsPanelHtml'),
+    extractBalancedFn(app, 'resolveOverviewLiveStatus'),
+    extractBalancedFn(app, 'renderRunningCard'),
+    extractBalancedFn(app, 'renderOverviewLiveHeader'),
     extractBalancedFn(app, 'renderTasksCard'),
+    extractBalancedFn(app, 'renderOverviewLiveCard'),
     extractBalancedFn(app, 'renderO2ThreadCard'),
     extractBalancedFn(app, 'renderCoordTaskCardHtml'),
     extractBalancedFn(app, 'renderCoordTasksGroupedHtml'),
@@ -939,7 +944,9 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
       setArchivedSubtab: (tab) => { archivedSubtab = tab; },
       setExtSessions: (list) => { externalCodexSessions = list; },
       renderDecisionsPanelHtml,
+      renderOverviewLiveHeader,
       renderTasksCard,
+      renderOverviewLiveCard,
       renderO2ThreadCard,
       renderCoordTasksGroupedHtml,
       renderO2ThreadsSection,
@@ -1030,13 +1037,33 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
   assert.equal(extSec.querySelector('.ext-codex-toggle-chev').innerHTML, EXPECTED_CHEV_HTML);
   assert.ok(extSec.querySelector('.ext-codex-count').classList.contains('pt-count-pill'));
 
-  // 5. #tasks-progress-card uses ICONS.chevronRight (not chevronUp) & aria-expanded
+  // 5. #tasks-progress-card & unified .overview-live-hdr use ICONS.chevronRight (not chevronUp) & aria-expanded; running-only stays static without chevron
   const tasksHtml = api.renderTasksCard([], [{ threadId: 't1', title: 'Done', bucket: 'idle' }], 0, 1);
   const tasksWrap = doc.createElement('div');
   tasksWrap.innerHTML = tasksHtml;
   const tasksHdr = tasksWrap.querySelector('.tasks-hdr');
   assert.equal(tasksHdr.getAttribute('aria-expanded'), 'true');
   assert.equal(tasksHdr.querySelector('.tasks-chev').innerHTML, EXPECTED_CHEV_HTML);
+
+  const liveRunOnlyWrap = doc.createElement('div');
+  liveRunOnlyWrap.innerHTML = api.renderOverviewLiveCard([{ threadId: 't-run', title: 'Run', bucket: 'working' }], [], [], 1);
+  const liveRunHdr = liveRunOnlyWrap.querySelector('.overview-live-hdr');
+  assert.ok(liveRunHdr);
+  assert.equal(liveRunHdr.classList.contains('is-static'), true);
+  assert.equal(liveRunHdr.getAttribute('aria-expanded'), null);
+  assert.equal(liveRunHdr.querySelector('.tasks-chev'), null);
+
+  const liveBothWrap = doc.createElement('div');
+  liveBothWrap.innerHTML = api.renderOverviewLiveCard(
+    [{ threadId: 't-run', title: 'Run', bucket: 'working' }],
+    [],
+    [{ threadId: 't-done', title: 'Done', bucket: 'idle' }],
+    2,
+  );
+  const liveBothHdr = liveBothWrap.querySelector('.overview-live-hdr');
+  assert.ok(liveBothHdr);
+  assert.equal(liveBothHdr.getAttribute('aria-expanded'), 'true');
+  assert.equal(liveBothHdr.querySelector('.tasks-chev').innerHTML, EXPECTED_CHEV_HTML);
 
   // 6. View B chat stream: #btn-toggle-brief, .brief-ctx, .user-toggle, .msg-user-quote-card, .task-banner, .trace-box, .trace-thought, .trace-step
   const stream = doc.getElementById('chat-stream');
@@ -1118,4 +1145,40 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
   const ctxBtn = ctxWrap.querySelector('.pt-ctx-row-btn');
   assert.ok(ctxBtn);
   assert.equal(ctxBtn.querySelector('.pt-ctx-chev').innerHTML, EXPECTED_CHEV_HTML);
+});
+
+test('Plan A unified overview card preserves apt.tasksCollapsed persistence and fallback safety', () => {
+  const app = readLf(APP_JS_PATH);
+  const css = readLf(THEME_CSS_PATH);
+  const prefSlice = sliceBetween(app, "  const TASKS_CARD_COLLAPSED_STORAGE_KEY = 'apt.tasksCollapsed';", '\n  let threadsSectionCollapsed =');
+  const store = new Map();
+  let throwOnAccess = false;
+  const ctx = vm.createContext({
+    getSafeLocalStorage: () => {
+      if (throwOnAccess) throw new Error('SecurityError');
+      return {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+      };
+    },
+  });
+  vm.runInContext(
+    `${prefSlice}\nthis.readTasksCardCollapsedPref = readTasksCardCollapsedPref;\nthis.writeTasksCardCollapsedPref = writeTasksCardCollapsedPref;\nthis.getInitCollapsed = () => tasksCardCollapsed;`,
+    ctx,
+  );
+  assert.equal(ctx.getInitCollapsed(), true, 'apt.tasksCollapsed defaults to collapsed');
+  assert.equal(ctx.writeTasksCardCollapsedPref(false), true);
+  assert.equal(store.get('apt.tasksCollapsed'), '0');
+  assert.equal(ctx.readTasksCardCollapsedPref(), false);
+  assert.equal(ctx.writeTasksCardCollapsedPref(true), true);
+  assert.equal(store.get('apt.tasksCollapsed'), '1');
+  assert.equal(ctx.readTasksCardCollapsedPref(), true);
+  store.set('apt.tasksCollapsed', 'false');
+  assert.equal(ctx.readTasksCardCollapsedPref(), false);
+  throwOnAccess = true;
+  assert.equal(ctx.readTasksCardCollapsedPref(), true);
+  assert.equal(ctx.writeTasksCardCollapsedPref(false), false);
+
+  const overviewCardBlk = extractCssRuleBlock(css, '.overview-live-card {');
+  assert.equal(/\boverflow\s*:\s*hidden\b/i.test(overviewCardBlk), false);
 });

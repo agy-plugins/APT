@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-status-tint="off">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -693,6 +693,29 @@
             <button type="button" role="radio" class="seg-btn" data-motion-pref="off" id="btn-motion-off" aria-checked="false">Off</button>
           </div>
           <div id="desc-appearance-motion" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group appearance-switch-group">
+          <div class="appearance-switch-row">
+            <div class="appearance-switch-copy">
+              <div id="lbl-appearance-status-tint" class="settings-group-label">Status Tinted Backgrounds</div>
+              <div id="desc-appearance-status-tint" class="settings-field-hint"></div>
+            </div>
+            <button
+              type="button"
+              id="btn-appearance-status-tint"
+              class="pt-switch"
+              role="switch"
+              aria-checked="false"
+              aria-labelledby="lbl-appearance-status-tint"
+              aria-describedby="desc-appearance-status-tint"
+            >
+              <span class="pt-switch-track" aria-hidden="true">
+                <span class="pt-switch-thumb"></span>
+              </span>
+              <span id="val-appearance-status-tint" class="pt-switch-label" aria-hidden="true">Off</span>
+            </button>
+          </div>
         </div>
       </div>
 

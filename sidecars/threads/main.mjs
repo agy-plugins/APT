@@ -102,7 +102,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 25;
+const SERVER_API_REVISION = 26;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -139,6 +139,7 @@ const SERVER_CAPABILITIES = [
   'thread_worktree_merge_request',
   'task_dossier_todo_edit',
   'task_dossier_todo_advance',
+  'task_dossier_todo_reorder',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -2042,6 +2043,13 @@ async function handleTaskDossierAction(data = {}) {
       ...(data.todoIndex !== undefined ? { todoIndex: data.todoIndex } : {}),
       ...(data.lineIndex !== undefined ? { lineIndex: data.lineIndex } : {}),
       ...(data.lineHash !== undefined ? { lineHash: data.lineHash } : {}),
+      ...(data.fromTodoIndex !== undefined ? { fromTodoIndex: data.fromTodoIndex } : {}),
+      ...(data.fromLineIndex !== undefined ? { fromLineIndex: data.fromLineIndex } : {}),
+      ...(data.fromLineHash !== undefined ? { fromLineHash: data.fromLineHash } : {}),
+      ...(data.toTodoIndex !== undefined ? { toTodoIndex: data.toTodoIndex } : {}),
+      ...(data.targetIndex !== undefined ? { targetIndex: data.targetIndex } : {}),
+      ...(data.toLineIndex !== undefined ? { toLineIndex: data.toLineIndex } : {}),
+      ...(data.toLineHash !== undefined ? { toLineHash: data.toLineHash } : {}),
       ...(data.text !== undefined ? { text: data.text } : {}),
       ...(data.checked !== undefined ? { checked: data.checked } : {}),
       ...(data.position !== undefined ? { position: data.position } : {}),

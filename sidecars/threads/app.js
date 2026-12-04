@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 25;
+  const EXPECTED_SERVER_API_REVISION = 26;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -35,11 +35,14 @@
   const EXPANDED_USER_MSG_MAX = 200;
   const MAX_DECISION_CUSTOM_MESSAGE_LEN = 2000;
   const MAX_QUOTE_CHARS = 6000;
-  const MAX_COMPOSER_QUOTES = 5;
-  const MAX_COMPOSER_QUOTE_TOTAL_CHARS = 16000;
+  const MAX_COMPOSER_QUOTES = 20;
+  const MAX_COMPOSER_QUOTE_TOTAL_CHARS = 24000;
+  const MAX_COMPOSER_SEGMENTS = 64;
   const QUOTE_PILL_EXPAND_CHARS = 120;
-  const EXPANDED_USER_QUOTE_MAX = 400;
-  const HIGHLIGHTED_USER_QUOTE_MAX = 200;
+  const EXPANDED_USER_QUOTE_MAX = 800;
+  const HIGHLIGHTED_USER_QUOTE_MAX = 400;
+  const RENDERED_USER_QUOTE_META_MAX = 2000;
+  const COMPOSER_QUOTE_META_MAX = 1200;
   const MAX_COMPOSER_DRAFTS = 50;
   const COMPOSER_QUOTE_TOKEN_CHAR = '\uFFFC';
   const MAX_COMPOSER_ATTACHMENTS = 5;
@@ -1398,6 +1401,15 @@
         'Sidecar backend is outdated (missing task_dossier_todo_edit capability). Reload the plugin or Antigravity window.',
       dossierTodoAdvanceUnsupported:
         'Sidecar backend is outdated (missing task_dossier_todo_advance capability). Reload the plugin or Antigravity window.',
+      dossierTodoDragTip: 'Drag to reorder (or press Up/Down arrows)',
+      dossierTodoDragAria: (text) => `Reorder todo: ${text}`,
+      dossierTodoMoveUpTip: 'Move up',
+      dossierTodoMoveUpAria: (text) => `Move todo up: ${text}`,
+      dossierTodoMoveDownTip: 'Move down',
+      dossierTodoMoveDownAria: (text) => `Move todo down: ${text}`,
+      dossierTodoReorderedToast: 'Reordered todo items',
+      dossierTodoReorderUnsupported:
+        'Sidecar backend is outdated (missing task_dossier_todo_reorder capability). Reload the plugin or Antigravity window.',
       dossierAutoHdr: 'Task Dossier Auto-Update',
       dossierAutoBadgeReload: 'Reload required',
       dossierAutoModeLabel: 'Background AI Mode',
@@ -1736,6 +1748,13 @@
         normal: 'Standard fluid rhythm with subtle micro-feedback on mood transitions and pokes.',
         soft: 'Gentle 2x slower breathing cycles with softened transitions.',
         off: 'Silences all animations and transitions while preserving live state and warm copy.',
+      },
+      appearanceStatusTintLabel: 'Status Tinted Backgrounds',
+      appearanceStatusTintDesc:
+        'Soft status tints across cards and rows; turn off for clean neutral surfaces.',
+      appearanceStatusTintStates: {
+        on: 'On',
+        off: 'Off',
       },
     },
 
@@ -3006,6 +3025,15 @@
         '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_edit 能力）。请重开 APT 或重载 Antigravity 窗口。',
       dossierTodoAdvanceUnsupported:
         '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_advance 能力）。请重开 APT 或重载 Antigravity 窗口。',
+      dossierTodoDragTip: '拖动调整顺序（或聚焦后按上下方向键）',
+      dossierTodoDragAria: (text) => `调整待办顺序：${text}`,
+      dossierTodoMoveUpTip: '上移一项',
+      dossierTodoMoveUpAria: (text) => `上移待办：${text}`,
+      dossierTodoMoveDownTip: '下移一项',
+      dossierTodoMoveDownAria: (text) => `下移待办：${text}`,
+      dossierTodoReorderedToast: '已更新待办顺序',
+      dossierTodoReorderUnsupported:
+        '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_reorder 能力）。请重开 APT 或重载 Antigravity 窗口。',
       dossierAutoHdr: '任务档案自动更新',
       dossierAutoBadgeReload: '需重载',
       dossierAutoModeLabel: '后台 AI 自动整理模式',
@@ -3335,6 +3363,12 @@
         normal: '标准流畅节奏，保留状态迁入与轻戳互动微反馈。',
         soft: '舒缓模式：拉长呼吸与波形周期约 2 倍，减弱弹性幅度。',
         off: '静默全部过渡与动画（含伴侣循环与一次性特效），仅保留暖心文字互动。',
+      },
+      appearanceStatusTintLabel: '状态色彩背景',
+      appearanceStatusTintDesc: '为看板与线程卡片叠加低饱和状态底色，关闭后回退为纯净中性表面。',
+      appearanceStatusTintStates: {
+        on: '开启',
+        off: '关闭',
       },
     },
 
@@ -4605,6 +4639,15 @@
         '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_edit 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
       dossierTodoAdvanceUnsupported:
         '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_advance 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
+      dossierTodoDragTip: '拖曳調整順序（或聚焦後按上下方向鍵）',
+      dossierTodoDragAria: (text) => `調整待辦順序：${text}`,
+      dossierTodoMoveUpTip: '上移一項',
+      dossierTodoMoveUpAria: (text) => `上移待辦：${text}`,
+      dossierTodoMoveDownTip: '下移一項',
+      dossierTodoMoveDownAria: (text) => `下移待辦：${text}`,
+      dossierTodoReorderedToast: '已更新待辦順序',
+      dossierTodoReorderUnsupported:
+        '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_reorder 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
       dossierAutoHdr: '任務檔案自動更新',
       dossierAutoBadgeReload: '需重新載入',
       dossierAutoModeLabel: '背景 AI 自動整理模式',
@@ -4935,6 +4978,12 @@
         soft: '舒緩模式：拉長呼吸與波形週期約 2 倍，減弱彈性幅度。',
         off: '靜默全部過渡與動畫（含伴侶循環與一次性特效），僅保留暖心文字互動。',
       },
+      appearanceStatusTintLabel: '狀態色彩背景',
+      appearanceStatusTintDesc: '為看板與執行緒卡片疊加低飽和狀態底色，關閉後退回純淨中性表面。',
+      appearanceStatusTintStates: {
+        on: '開啟',
+        off: '關閉',
+      },
     },
   };
 
@@ -4947,6 +4996,8 @@
     chevronDown: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
     chevronRight: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
     chevronLeft: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>',
+    gripVertical:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg>',
     foldAll:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 4 12 9 17 4"/><polyline points="7 20 12 15 17 20"/></svg>',
     unfoldAll:
@@ -5027,7 +5078,30 @@
       return false;
     }
   }
-  let tasksCardCollapsed = true; // Compact 1-line summary bar by default (like Swarm o2-prog)
+  const TASKS_CARD_COLLAPSED_STORAGE_KEY = 'apt.tasksCollapsed';
+  function readTasksCardCollapsedPref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return true;
+      const raw = storage.getItem(TASKS_CARD_COLLAPSED_STORAGE_KEY);
+      if (raw === '0' || raw === 'false') return false;
+      if (raw === '1' || raw === 'true') return true;
+      return true;
+    } catch {
+      return true;
+    }
+  }
+  function writeTasksCardCollapsedPref(collapsed) {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(TASKS_CARD_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let tasksCardCollapsed = readTasksCardCollapsedPref(); // Compact 1-line summary bar by default (like Swarm o2-prog)
   let threadsSectionCollapsed = readThreadsSectionCollapsedPref();
   const ARCHIVED_THREADS_COLLAPSED_STORAGE_KEY = 'pt_archived_threads_collapsed';
   function readArchivedThreadsCollapsedPref() {
@@ -5131,6 +5205,9 @@
   let dossierTodoBulkDraft = '';
   let dossierTodoConflictNotice = '';
   let dossierTodoImeComposing = false;
+  let dossierTodoDragState = null;
+  let deferredDossierSnapshot = null;
+  let deferredDossierOverviewRefresh = false;
   let dossierReturnTaskKey = '';
   let dossierReturnView = 'overview';
   let dossierReturnDocPath = '';
@@ -5196,6 +5273,41 @@
     } catch {
       return false;
     }
+  }
+  const STATUS_TINT_MODE_STORAGE_KEY = 'apt.statusTintMode';
+  const STATUS_TINT_MODES = ['on', 'off'];
+  function readStatusTintMode() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return 'off';
+      const raw = String(storage.getItem(STATUS_TINT_MODE_STORAGE_KEY) || '').trim();
+      return STATUS_TINT_MODES.includes(raw) ? raw : 'off';
+    } catch {
+      return 'off';
+    }
+  }
+  function writeStatusTintMode(mode) {
+    const normalized = STATUS_TINT_MODES.includes(mode) ? mode : 'off';
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(STATUS_TINT_MODE_STORAGE_KEY, normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function applyStatusTintMode(mode) {
+    const normalized = STATUS_TINT_MODES.includes(mode) ? mode : 'off';
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) return normalized;
+    if (root.dataset) root.dataset.statusTint = normalized;
+    if (typeof root.setAttribute === 'function') {
+      if (typeof root.getAttribute !== 'function' || root.getAttribute('data-status-tint') !== normalized) {
+        root.setAttribute('data-status-tint', normalized);
+      }
+    }
+    return normalized;
   }
   function applyMotionPreference(pref) {
     const normalized = GOAL_COMPANION_MOTION_PREFS.includes(pref) ? pref : 'normal';
@@ -5282,6 +5394,8 @@
   let goalCompanionSkin = readGoalCompanionSkinPref();
   let motionPreference = readMotionPreference();
   applyMotionPreference(motionPreference);
+  let statusTintMode = readStatusTintMode();
+  applyStatusTintMode(statusTintMode);
   let lastGoalCompanionKey = '';
   let goalCompanionLastState = null;
   let goalCompanionPokeCount = 0;
@@ -6720,6 +6834,9 @@
       renderSettingsScreen(false);
       renderUpdateCard();
     }
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
+    }
     if (
       typeof goalCompanionSkinPopoverOpen !== 'undefined' &&
       goalCompanionSkinPopoverOpen &&
@@ -7496,6 +7613,9 @@
   function resetExtraModalBoxes() {
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
     }
     if (typeof elModalRebindBox !== 'undefined' && elModalRebindBox) {
       elModalRebindBox.hidden = true;
@@ -13043,6 +13163,146 @@
     };
   }
 
+  function measureDossierTodoIndentWidth(indentStr) {
+    const raw = String(indentStr || '');
+    let width = 0;
+    for (const ch of raw) {
+      width += ch === '\t' ? 4 : 1;
+    }
+    return width;
+  }
+
+  function buildDossierTodoHierarchy(todosList) {
+    if (!Array.isArray(todosList) || todosList.length === 0) {
+      return { items: [], groups: new Map() };
+    }
+    const n = todosList.length;
+    const hasBackendMeta = todosList.every(
+      (td) =>
+        td &&
+        Number.isInteger(Number(td.siblingGroupId)) &&
+        Number.isInteger(Number(td.subtreeEndIndex)) &&
+        Number.isInteger(Number(td.indentWidth)),
+    );
+
+    const items = [];
+    if (hasBackendMeta) {
+      const byTodoIdx = new Map();
+      for (let i = 0; i < n; i += 1) {
+        const td = todosList[i];
+        const todoIdx = Number.isInteger(Number(td?.todoIndex)) ? Number(td.todoIndex) : i;
+        byTodoIdx.set(todoIdx, i);
+      }
+      for (let i = 0; i < n; i += 1) {
+        const td = todosList[i];
+        const todoIdx = Number.isInteger(Number(td?.todoIndex)) ? Number(td.todoIndex) : i;
+        const subEndTodoIdx = Number(td.subtreeEndIndex);
+        let subtreeEndArrayIdx = byTodoIdx.has(subEndTodoIdx) ? byTodoIdx.get(subEndTodoIdx) : n;
+        if (subtreeEndArrayIdx <= i) {
+          subtreeEndArrayIdx = i + 1;
+          while (
+            subtreeEndArrayIdx < n &&
+            Number(todosList[subtreeEndArrayIdx]?.indentWidth ?? 0) > Number(td.indentWidth) &&
+            Number(todosList[subtreeEndArrayIdx]?.siblingGroupId) !== Number(td.siblingGroupId)
+          ) {
+            subtreeEndArrayIdx += 1;
+          }
+        }
+        items.push({
+          arrayIdx: i,
+          todoIndex: todoIdx,
+          indentWidth: Number(td.indentWidth),
+          depth: Number.isInteger(Number(td.depth)) ? Number(td.depth) : 0,
+          parentTodoIndex:
+            td.parentTodoIndex === null || td.parentTodoIndex === undefined
+              ? null
+              : Number(td.parentTodoIndex),
+          siblingGroupId: Number(td.siblingGroupId),
+          subtreeEndArrayIdx,
+          prevSiblingArrayIdx: -1,
+          nextSiblingArrayIdx: -1,
+          groupSize: 1,
+          posInGroup: 0,
+        });
+      }
+    } else {
+      const indents = todosList.map((td) =>
+        Number.isInteger(Number(td?.indentWidth))
+          ? Number(td.indentWidth)
+          : measureDossierTodoIndentWidth(td?.indent),
+      );
+      const stack = [];
+      const rootFrame = { lastChildIndent: -1, currentGroupId: -1 };
+      let nextGroupId = 0;
+
+      for (let i = 0; i < n; i += 1) {
+        const w = indents[i];
+        while (stack.length > 0 && stack[stack.length - 1].indentWidth >= w) {
+          stack.pop();
+        }
+        const parentFrame = stack.length > 0 ? stack[stack.length - 1] : rootFrame;
+        const parentTodoIndex =
+          stack.length > 0
+            ? Number.isInteger(Number(todosList[stack[stack.length - 1].arrayIdx]?.todoIndex))
+              ? Number(todosList[stack[stack.length - 1].arrayIdx].todoIndex)
+              : stack[stack.length - 1].arrayIdx
+            : null;
+        const depth = stack.length;
+        let groupId;
+        if (parentFrame.lastChildIndent === w && parentFrame.currentGroupId >= 0) {
+          groupId = parentFrame.currentGroupId;
+        } else {
+          groupId = nextGroupId;
+          nextGroupId += 1;
+          parentFrame.lastChildIndent = w;
+          parentFrame.currentGroupId = groupId;
+        }
+        let subtreeEndArrayIdx = i + 1;
+        while (subtreeEndArrayIdx < n && indents[subtreeEndArrayIdx] > w) {
+          subtreeEndArrayIdx += 1;
+        }
+        const todoIdx = Number.isInteger(Number(todosList[i]?.todoIndex))
+          ? Number(todosList[i].todoIndex)
+          : i;
+        items.push({
+          arrayIdx: i,
+          todoIndex: todoIdx,
+          indentWidth: w,
+          depth,
+          parentTodoIndex,
+          siblingGroupId: groupId,
+          subtreeEndArrayIdx,
+          prevSiblingArrayIdx: -1,
+          nextSiblingArrayIdx: -1,
+          groupSize: 1,
+          posInGroup: 0,
+        });
+        stack.push({
+          arrayIdx: i,
+          indentWidth: w,
+          lastChildIndent: -1,
+          currentGroupId: -1,
+        });
+      }
+    }
+
+    const groups = new Map();
+    for (const item of items) {
+      if (!groups.has(item.siblingGroupId)) groups.set(item.siblingGroupId, []);
+      groups.get(item.siblingGroupId).push(item.arrayIdx);
+    }
+    for (const memberIndices of groups.values()) {
+      for (let pos = 0; pos < memberIndices.length; pos += 1) {
+        const cur = items[memberIndices[pos]];
+        cur.groupSize = memberIndices.length;
+        cur.posInGroup = pos;
+        cur.prevSiblingArrayIdx = pos > 0 ? memberIndices[pos - 1] : -1;
+        cur.nextSiblingArrayIdx = pos < memberIndices.length - 1 ? memberIndices[pos + 1] : -1;
+      }
+    }
+    return { items, groups };
+  }
+
   function buildDossierTodoIdentityList(todosList) {
     if (!Array.isArray(todosList)) return [];
     const hashCounts = new Map();
@@ -13074,7 +13334,188 @@
     return match ? match.idKey : '';
   }
 
+  function isDossierTodoDragActive() {
+    return Boolean(typeof dossierTodoDragState !== 'undefined' && dossierTodoDragState);
+  }
+
+  function clearDossierTodoDragVisualClasses(rootEl = null) {
+    const scope =
+      rootEl ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('dossier-overview-todos')
+        : null);
+    if (!scope) return;
+    const listEl = scope.querySelector?.('.pt-dossier-todo-list');
+    listEl?.classList?.remove?.('is-todo-dragging');
+    const items = scope.querySelectorAll?.('.pt-dossier-todo-item') || [];
+    for (const item of items) {
+      item?.classList?.remove?.('is-dragging', 'is-drop-before', 'is-drop-after');
+    }
+  }
+
+  function flushDeferredDossierOverviewRefresh() {
+    const pendingSnap =
+      typeof deferredDossierSnapshot !== 'undefined' ? deferredDossierSnapshot : null;
+    const needRender = Boolean(
+      typeof deferredDossierOverviewRefresh !== 'undefined' && deferredDossierOverviewRefresh,
+    );
+    if (typeof deferredDossierSnapshot !== 'undefined') deferredDossierSnapshot = null;
+    if (typeof deferredDossierOverviewRefresh !== 'undefined') deferredDossierOverviewRefresh = false;
+    if (isDossierTodoDragActive()) return false;
+    if (pendingSnap && openDossierTaskKey === pendingSnap.taskKey) {
+      applyDossierDataSnapshot(pendingSnap.data, pendingSnap.taskKey, {
+        allowTransitionToast: pendingSnap.allowTransitionToast,
+      });
+      return true;
+    }
+    if (needRender && openDossierTaskKey && dossierActiveView === 'overview') {
+      renderTaskDossierOverviewPane();
+      return true;
+    }
+    return false;
+  }
+
+  function cancelDossierTodoDrag({ flush = true } = {}) {
+    const state = typeof dossierTodoDragState !== 'undefined' ? dossierTodoDragState : null;
+    if (!state) {
+      if (flush) flushDeferredDossierOverviewRefresh();
+      return false;
+    }
+    dossierTodoDragState = null;
+    try {
+      state.cleanupListeners?.();
+    } catch {
+      // Ignore listener cleanup errors
+    }
+    if (
+      state.pointerId != null &&
+      state.handleEl &&
+      typeof state.handleEl.releasePointerCapture === 'function'
+    ) {
+      try {
+        if (
+          typeof state.handleEl.hasPointerCapture !== 'function' ||
+          state.handleEl.hasPointerCapture(state.pointerId)
+        ) {
+          state.handleEl.releasePointerCapture(state.pointerId);
+        }
+      } catch {
+        // Ignore releasePointerCapture errors
+      }
+    }
+    clearDossierTodoDragVisualClasses();
+    if (flush) {
+      flushDeferredDossierOverviewRefresh();
+    }
+    return true;
+  }
+
+  function remapDossierTodoKeysAfterReorder(prevTodos, nextTodos, fromIdx, toIdx, destIdx = null) {
+    if (!Array.isArray(prevTodos) || !Array.isArray(nextTodos)) return false;
+    const n = prevTodos.length;
+    if (n < 2 || nextTodos.length !== n) return false;
+    const findArrIdx = (idxVal) => {
+      if (!Number.isInteger(idxVal)) return -1;
+      const byTodoIdx = prevTodos.findIndex(
+        (td, i) => (Number.isInteger(Number(td?.todoIndex)) ? Number(td.todoIndex) : i) === idxVal,
+      );
+      if (byTodoIdx >= 0) return byTodoIdx;
+      return idxVal >= 0 && idxVal < n ? idxVal : -1;
+    };
+    const fromArrIdx = findArrIdx(fromIdx);
+    if (fromArrIdx < 0) return false;
+
+    const oldEntries = buildDossierTodoIdentityList(prevTodos);
+    const newEntries = buildDossierTodoIdentityList(nextTodos);
+    const prevHierarchy = buildDossierTodoHierarchy(prevTodos);
+    const fromMeta = prevHierarchy.items[fromArrIdx] || null;
+    const fromEnd = fromMeta
+      ? Math.min(n, Math.max(fromArrIdx + 1, fromMeta.subtreeEndArrayIdx))
+      : fromArrIdx + 1;
+    const fromSpan = Math.max(1, fromEnd - fromArrIdx);
+
+    const candidateInsertPositions = [];
+    const pushCandidate = (pos) => {
+      if (
+        Number.isInteger(pos) &&
+        pos >= 0 &&
+        pos <= n - fromSpan &&
+        pos !== fromArrIdx &&
+        !candidateInsertPositions.includes(pos)
+      ) {
+        candidateInsertPositions.push(pos);
+      }
+    };
+
+    const destArrIdx = findArrIdx(destIdx);
+    if (destArrIdx >= 0 && destArrIdx !== fromArrIdx) {
+      const destMeta = prevHierarchy.items[destArrIdx] || null;
+      const destEnd = destMeta
+        ? Math.min(n, Math.max(destArrIdx + 1, destMeta.subtreeEndArrayIdx))
+        : destArrIdx + 1;
+      pushCandidate(fromArrIdx < destArrIdx ? destEnd - fromSpan : destArrIdx);
+    }
+    if (Number.isInteger(toIdx)) {
+      pushCandidate(toIdx);
+    }
+    if (candidateInsertPositions.length === 0) return false;
+
+    let matchedPerm = null;
+    for (const insertAt of candidateInsertPositions) {
+      const perm = oldEntries.map((_, i) => i);
+      const movedSpan = perm.splice(fromArrIdx, fromSpan);
+      perm.splice(insertAt, 0, ...movedSpan);
+      let matchesAll = true;
+      for (let newPos = 0; newPos < n; newPos += 1) {
+        const oldEntry = oldEntries[perm[newPos]];
+        const newEntry = newEntries[newPos];
+        if (!oldEntry || !newEntry || oldEntry.lineHash !== newEntry.lineHash) {
+          matchesAll = false;
+          break;
+        }
+      }
+      if (matchesAll) {
+        matchedPerm = perm;
+        break;
+      }
+    }
+    if (!matchedPerm) return false;
+
+    const keyMap = new Map();
+    for (let newPos = 0; newPos < n; newPos += 1) {
+      const oldKey = oldEntries[matchedPerm[newPos]].idKey;
+      const newKey = newEntries[newPos].idKey;
+      if (oldKey && newKey) keyMap.set(oldKey, newKey);
+    }
+
+    if (dossierTodoSelectedKeys.size > 0) {
+      const nextSelectedKeys = new Set();
+      for (const k of dossierTodoSelectedKeys) {
+        nextSelectedKeys.add(keyMap.get(k) || k);
+      }
+      dossierTodoSelectedKeys.clear();
+      for (const k of nextSelectedKeys) dossierTodoSelectedKeys.add(k);
+    }
+    if (dossierTodoAdvanceOpenHash) {
+      dossierTodoAdvanceOpenHash =
+        keyMap.get(dossierTodoAdvanceOpenHash) || dossierTodoAdvanceOpenHash;
+    }
+    if (dossierTodoEditKey) {
+      dossierTodoEditKey = keyMap.get(dossierTodoEditKey) || dossierTodoEditKey;
+    }
+    return true;
+  }
+
   function resetDossierTodoUiState() {
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
+    } else if (typeof dossierTodoDragState !== 'undefined') {
+      dossierTodoDragState = null;
+    }
+    if (typeof deferredDossierSnapshot !== 'undefined') deferredDossierSnapshot = null;
+    if (typeof deferredDossierOverviewRefresh !== 'undefined') {
+      deferredDossierOverviewRefresh = false;
+    }
     dossierTodoAddOpen = false;
     dossierTodoAddDraft = '';
     dossierTodoEditIndex = -1;
@@ -13140,9 +13581,16 @@
     d,
     split,
     t,
-    { todoAdvCap = false, busyAttr = '' } = {},
+    { todoAdvCap = false, todoReorderCap = false, busyAttr = '' } = {},
   ) {
     const todosList = Array.isArray(d?.todos) ? d.todos : [];
+    const identityEntries = buildDossierTodoIdentityList(todosList);
+    const hierarchy =
+      typeof buildDossierTodoHierarchy === 'function'
+        ? buildDossierTodoHierarchy(todosList)
+        : { items: [] };
+    const canReorderTodos = Boolean(todoReorderCap && todosList.length >= 2);
+    const isAnyTodoEditing = dossierTodoEditIndex >= 0;
     const conflictBannerHtml = dossierTodoConflictNotice
       ? `
         <div class="pt-dossier-todo-conflict" role="alert">
@@ -13173,10 +13621,11 @@
 
     const rowsHtml = todosList.length
       ? `<div class="pt-dossier-todo-list">${todosList
-          .map((todo) => {
+          .map((todo, arrayIdx) => {
             const todoIdx = Number(todo.todoIndex);
             const lineIdx = Number(todo.lineIndex);
             const lineHash = String(todo.lineHash || '');
+            const todoKey = identityEntries[arrayIdx]?.idKey || '';
             const rawText = String(todo.text || '');
             const isDone = Boolean(todo.checked);
             const isEditing = dossierTodoEditIndex === todoIdx;
@@ -13195,6 +13644,29 @@
             ]
               .filter(Boolean)
               .join(' ');
+            const hItem = hierarchy.items[arrayIdx] || {
+              depth: 0,
+              siblingGroupId: 0,
+              groupSize: todosList.length,
+              prevSiblingArrayIdx: arrayIdx > 0 ? arrayIdx - 1 : -1,
+              nextSiblingArrayIdx: arrayIdx < todosList.length - 1 ? arrayIdx + 1 : -1,
+            };
+            const hasSiblings = hItem.groupSize >= 2;
+            const dragDisabledAttr = busyAttr || isAnyTodoEditing || !hasSiblings ? ' disabled' : '';
+            const moveUpDisabledAttr =
+              busyAttr || isAnyTodoEditing || hItem.prevSiblingArrayIdx < 0 ? ' disabled' : '';
+            const moveDownDisabledAttr =
+              busyAttr || isAnyTodoEditing || hItem.nextSiblingArrayIdx < 0 ? ' disabled' : '';
+            const reorderControlsHtml = canReorderTodos
+              ? `
+                <div class="pt-dossier-todo-reorder">
+                  <button type="button" class="pt-dossier-todo-drag" data-action="dossier-todo-drag" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" title="${esc(t.dossierTodoDragTip)}" aria-label="${esc(t.dossierTodoDragAria(rawText))}"${dragDisabledAttr}>${ICONS.gripVertical}</button>
+                  <div class="pt-dossier-todo-nudge">
+                    <button type="button" class="pt-dossier-todo-move-btn" data-action="dossier-todo-move-up" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" title="${esc(t.dossierTodoMoveUpTip)}" aria-label="${esc(t.dossierTodoMoveUpAria(rawText))}"${moveUpDisabledAttr}>${ICONS.chevronUp}</button>
+                    <button type="button" class="pt-dossier-todo-move-btn" data-action="dossier-todo-move-down" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" title="${esc(t.dossierTodoMoveDownTip)}" aria-label="${esc(t.dossierTodoMoveDownAria(rawText))}"${moveDownDisabledAttr}>${ICONS.chevronDown}</button>
+                  </div>
+                </div>`
+              : '';
             const selectPillHtml =
               todoAdvCap && !isDone
                 ? `<button type="button" role="checkbox" aria-checked="${isSelected ? 'true' : 'false'}" class="pt-dossier-todo-select-pill${isSelected ? ' is-selected' : ''}" data-action="dossier-todo-select" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" title="${esc(t.dossierTodoSelectTip)}" aria-label="${esc(t.dossierTodoSelectAria(rawText))}"${busyAttr}><span class="pt-dossier-todo-select-box" aria-hidden="true">${isSelected ? '✓' : ''}</span></button>`
@@ -13229,8 +13701,9 @@
                 </div>`
               : '';
             return `
-              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}">
+              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" data-todo-depth="${hItem.depth}" data-sibling-group="${hItem.siblingGroupId}">
                 <div class="pt-dossier-todo-row">
+                  ${reorderControlsHtml}
                   <input type="checkbox" class="pt-dossier-todo-chk" data-action="dossier-todo-toggle" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-checked="${isDone ? '1' : '0'}" aria-label="${esc(t.dossierTodoToggleAria(rawText))}"${isDone ? ' checked' : ''}${busyAttr} />
                   ${selectPillHtml}
                   ${mainBodyHtml}
@@ -13271,6 +13744,12 @@
         ? elDossierPaneOverview
         : document.getElementById('dossier-pane-overview');
     if (!pane) return;
+    if (typeof isDossierTodoDragActive === 'function' && isDossierTodoDragActive()) {
+      if (typeof deferredDossierOverviewRefresh !== 'undefined') {
+        deferredDossierOverviewRefresh = true;
+      }
+      return;
+    }
     const t = L();
     if (dossierLoading && !dossierData) {
       lastDossierOverviewSig = '';
@@ -13296,6 +13775,8 @@
       typeof supportsTaskDossierTodoEdit === 'function' && supportsTaskDossierTodoEdit();
     const todoAdvCap =
       typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
+    const todoReorderCap =
+      typeof supportsTaskDossierTodoReorder === 'function' && supportsTaskDossierTodoReorder();
     const todosArrayPresent = Array.isArray(d.todos);
     const useInteractiveTodos = Boolean(todoEditCap && d.exists && todosArrayPresent);
     const todosList = todosArrayPresent ? d.todos : [];
@@ -13350,6 +13831,9 @@
             String(td?.lineHash || ''),
             Boolean(td?.checked),
             String(td?.text || ''),
+            String(td?.indent || ''),
+            Number.isInteger(Number(td?.siblingGroupId)) ? Number(td.siblingGroupId) : -1,
+            Number.isInteger(Number(td?.subtreeEndIndex)) ? Number(td.subtreeEndIndex) : -1,
           ]),
         )
       : '';
@@ -13373,6 +13857,7 @@
       d.exists ? mdContent : '',
       todoEditCap,
       todoAdvCap,
+      todoReorderCap,
       todosSig,
       Boolean(dossierTodoAddOpen),
       Number(dossierTodoEditIndex),
@@ -13445,6 +13930,7 @@
       const todosPinnedHtml = useInteractiveTodos
         ? renderTaskDossierInteractiveTodosHtml(d, split, t, {
             todoAdvCap,
+            todoReorderCap,
             busyAttr: dossierActionBusy ? ' disabled' : '',
           })
         : split.hasTodos
@@ -13770,6 +14256,24 @@
   ) {
     const cleanKey = String(taskKey || '').trim();
     if (!nextData || typeof nextData !== 'object' || !cleanKey) return false;
+    if (
+      typeof isDossierTodoDragActive === 'function' &&
+      isDossierTodoDragActive() &&
+      openDossierTaskKey === cleanKey &&
+      dossierActiveView === 'overview'
+    ) {
+      if (typeof deferredDossierSnapshot !== 'undefined') {
+        deferredDossierSnapshot = {
+          data: nextData,
+          taskKey: cleanKey,
+          allowTransitionToast: Boolean(allowTransitionToast),
+        };
+      }
+      if (typeof deferredDossierOverviewRefresh !== 'undefined') {
+        deferredDossierOverviewRefresh = true;
+      }
+      return false;
+    }
     const prevSameTask = dossierDataTaskKey === cleanKey ? dossierData : null;
     const prevBg =
       prevSameTask?.backgroundRefresh && typeof prevSameTask.backgroundRefresh === 'object'
@@ -13841,7 +14345,14 @@
     if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) {
       return false;
     }
-    if (dossierLoading || dossierActionBusy || dossierBgPollPromise) return false;
+    if (
+      dossierLoading ||
+      dossierActionBusy ||
+      dossierBgPollPromise ||
+      (typeof isDossierTodoDragActive === 'function' && isDossierTodoDragActive())
+    ) {
+      return false;
+    }
     const bgStatus = String(dossierData?.backgroundRefresh?.status || '')
       .trim()
       .toLowerCase();
@@ -13877,6 +14388,9 @@
   function setTaskDossierActiveView(nextView) {
     const cleanView =
       nextView === 'timeline' || nextView === 'docs' ? nextView : 'overview';
+    if (cleanView !== dossierActiveView && typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: cleanView === 'overview' });
+    }
     dossierActiveView = cleanView;
     renderTaskDossierScreen();
   }
@@ -14353,6 +14867,14 @@
       flashToast(t.dossierTodoAdvanceUnsupported, 'warn', 4200);
       return null;
     }
+    const isTodoReorderAction = action === 'reorder_todo';
+    if (
+      isTodoReorderAction &&
+      (typeof supportsTaskDossierTodoReorder !== 'function' || !supportsTaskDossierTodoReorder())
+    ) {
+      flashToast(t.dossierTodoReorderUnsupported, 'warn', 4200);
+      return null;
+    }
     const targetTaskKey = String(openDossierTaskKey || '').trim();
     if (!targetTaskKey || dossierActionBusy) return null;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
@@ -14360,9 +14882,16 @@
       extraPayload && typeof extraPayload === 'object' && extraPayload.__advanceMode
         ? String(extraPayload.__advanceMode)
         : '';
+    const onDispatch =
+      extraPayload &&
+      typeof extraPayload === 'object' &&
+      typeof extraPayload.__onDispatch === 'function'
+        ? extraPayload.__onDispatch
+        : null;
     const cleanExtraPayload =
       extraPayload && typeof extraPayload === 'object' ? { ...extraPayload } : {};
     delete cleanExtraPayload.__advanceMode;
+    delete cleanExtraPayload.__onDispatch;
 
     const prevDossierData = dossierData;
     const prevSelectedIndices = new Set(dossierTodoSelectedIndices);
@@ -14398,7 +14927,7 @@
     dossierActionBusy = true;
     if (triggerBtn) triggerBtn.disabled = true;
     if (action === 'attach_doc') setDossierAttachFormBusy(true);
-    if (isTodoEditAction || isTodoAdvanceAction) {
+    if (isTodoEditAction || isTodoAdvanceAction || isTodoReorderAction) {
       renderTaskDossierScreen();
     } else {
       syncTaskDossierHeader();
@@ -14413,6 +14942,7 @@
         { action, taskId: targetTaskKey, ...cleanExtraPayload },
         { stripUnmatchedHostConv: true },
       );
+      if (onDispatch) onDispatch();
       const res = await postApi('/api/task_dossier_action', '', payload, {
         timeoutMs: 0,
         allowGetFallback: false,
@@ -14479,6 +15009,28 @@
         dossierTodoConflictNotice = '';
       } else if (action === 'toggle_todo' || action === 'delete_todo') {
         dossierTodoConflictNotice = '';
+      } else if (action === 'reorder_todo') {
+        dossierTodoConflictNotice = '';
+        if (Array.isArray(res?.dossier?.todos) && typeof remapDossierTodoKeysAfterReorder === 'function') {
+          const fromIdx = Number.isInteger(Number(res.fromIndex))
+            ? Number(res.fromIndex)
+            : Number(cleanExtraPayload.fromTodoIndex);
+          const landedIdx = Number.isInteger(Number(res?.todo?.todoIndex))
+            ? Number(res.todo.todoIndex)
+            : Number.isInteger(Number(res.toIndex))
+              ? Number(res.toIndex)
+              : Number(cleanExtraPayload.toTodoIndex);
+          const destIdx = Number.isInteger(Number(cleanExtraPayload.toTodoIndex))
+            ? Number(cleanExtraPayload.toTodoIndex)
+            : null;
+          remapDossierTodoKeysAfterReorder(
+            prevDossierData?.dossier?.todos,
+            res.dossier.todos,
+            fromIdx,
+            landedIdx,
+            destIdx,
+          );
+        }
       } else if (action === 'advance_todos') {
         dossierTodoConflictNotice = '';
         if (advanceMode === 'single') {
@@ -14492,7 +15044,7 @@
         }
       }
 
-      if (isTodoEditAction) {
+      if (isTodoEditAction || isTodoReorderAction) {
         if (res.dossier || res.task) {
           applyDossierDataSnapshot(
             {
@@ -14516,9 +15068,11 @@
               ? L().dossierTodoUpdatedToast
               : action === 'delete_todo'
                 ? L().dossierTodoDeletedToast
-                : L().dossierTodoToggledToast(
-                    Boolean(res.todo ? res.todo.checked : cleanExtraPayload.checked),
-                  );
+                : action === 'reorder_todo'
+                  ? L().dossierTodoReorderedToast
+                  : L().dossierTodoToggledToast(
+                      Boolean(res.todo ? res.todo.checked : cleanExtraPayload.checked),
+                    );
         flashToast(todoToastMsg, 'ok', 2800);
         return res;
       }
@@ -14688,6 +15242,9 @@
     }
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
     }
     if (typeof openThreadId !== 'undefined') openThreadId = '';
     if (typeof openThreadObj !== 'undefined') openThreadObj = null;
@@ -15171,6 +15728,452 @@
         );
       };
 
+      const submitDossierTodoReorder = async (
+        fromTodo,
+        toIndex,
+        {
+          expectedBaseSha256 = '',
+          triggerBtn = null,
+          restoreFocusKind = '',
+          onDispatch = null,
+        } = {},
+      ) => {
+        if (
+          dossierActionBusy ||
+          dossierTodoEditIndex >= 0 ||
+          typeof supportsTaskDossierTodoReorder !== 'function' ||
+          !supportsTaskDossierTodoReorder()
+        ) {
+          return null;
+        }
+        const todosList = Array.isArray(dossierData?.dossier?.todos)
+          ? dossierData.dossier.todos
+          : [];
+        if (!fromTodo || todosList.length < 2) return null;
+        const fromIdx = Number(fromTodo.todoIndex);
+        const targetIdx = Number(toIndex);
+        if (
+          !Number.isInteger(fromIdx) ||
+          !Number.isInteger(targetIdx) ||
+          fromIdx < 0 ||
+          targetIdx < 0 ||
+          targetIdx >= todosList.length
+        ) {
+          return null;
+        }
+        if (fromIdx === targetIdx) {
+          if (typeof flushDeferredDossierOverviewRefresh === 'function') {
+            flushDeferredDossierOverviewRefresh();
+          }
+          return null;
+        }
+        const fromArrIdx = todosList.findIndex(
+          (td) => td && Number(td.todoIndex) === fromIdx,
+        );
+        const destArrIdx = todosList.findIndex(
+          (td) => td && Number(td.todoIndex) === targetIdx,
+        );
+        const destTodo = destArrIdx >= 0 ? todosList[destArrIdx] : null;
+        if (fromArrIdx < 0 || !destTodo) return null;
+        if (typeof buildDossierTodoHierarchy === 'function') {
+          const hierarchy = buildDossierTodoHierarchy(todosList);
+          const fromH = hierarchy.items[fromArrIdx];
+          const destH = hierarchy.items[destArrIdx];
+          if (!fromH || !destH || fromH.siblingGroupId !== destH.siblingGroupId) {
+            return null;
+          }
+        }
+        const sha = String(expectedBaseSha256 || dossierData?.dossier?.contentSha256 || '');
+        const targetTaskKey = String(openDossierTaskKey || '').trim();
+        const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+
+        const res = await runTaskDossierAction(
+          'reorder_todo',
+          {
+            fromTodoIndex: fromIdx,
+            fromLineIndex: Number(fromTodo.lineIndex),
+            fromLineHash: String(fromTodo.lineHash || ''),
+            toTodoIndex: targetIdx,
+            targetIndex: targetIdx,
+            toLineIndex: Number(destTodo.lineIndex),
+            toLineHash: String(destTodo.lineHash || ''),
+            expectedBaseSha256: sha,
+            ...(typeof onDispatch === 'function' ? { __onDispatch: onDispatch } : {}),
+          },
+          triggerBtn,
+        );
+        if (
+          res &&
+          res.ok &&
+          restoreFocusKind &&
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === targetTaskKey &&
+          dossierActiveView === 'overview'
+        ) {
+          const landedIdx = Number.isInteger(Number(res?.todo?.todoIndex))
+            ? Number(res.todo.todoIndex)
+            : Number.isInteger(Number(res?.toIndex))
+              ? Number(res.toIndex)
+              : targetIdx;
+          const paneEl = document.getElementById('dossier-pane-overview');
+          if (paneEl) {
+            let nextFocusEl = null;
+            if (restoreFocusKind === 'drag') {
+              nextFocusEl = paneEl.querySelector?.(
+                `.pt-dossier-todo-drag[data-todo-index="${landedIdx}"]`,
+              );
+            } else if (restoreFocusKind === 'move-up' || restoreFocusKind === 'move-down') {
+              const candidate = paneEl.querySelector?.(
+                `[data-action="dossier-todo-${restoreFocusKind}"][data-todo-index="${landedIdx}"]`,
+              );
+              if (candidate && !candidate.disabled) {
+                nextFocusEl = candidate;
+              } else {
+                const altKind = restoreFocusKind === 'move-up' ? 'move-down' : 'move-up';
+                const alt = paneEl.querySelector?.(
+                  `[data-action="dossier-todo-${altKind}"][data-todo-index="${landedIdx}"]`,
+                );
+                nextFocusEl =
+                  (alt && !alt.disabled ? alt : null) ||
+                  paneEl.querySelector?.(`.pt-dossier-todo-drag[data-todo-index="${landedIdx}"]`);
+              }
+            }
+            nextFocusEl?.focus?.();
+          }
+        }
+        return res;
+      };
+
+      const DOSSIER_TODO_DRAG_THRESHOLD_PX = 4;
+
+      const updateTodoDragPosition = (dragState, clientY) => {
+        if (!dragState || !Number.isFinite(clientY)) return;
+        const listEl =
+          dragState.listEl ||
+          document.querySelector?.('#dossier-overview-todos .pt-dossier-todo-list');
+        if (!listEl) return;
+        const itemEls = [...(listEl.querySelectorAll?.('.pt-dossier-todo-item') || [])];
+        const sibIndices = Array.isArray(dragState.sibIndices) ? dragState.sibIndices : [];
+        const subtreeEndByArrayIdx = Array.isArray(dragState.subtreeEndByArrayIdx)
+          ? dragState.subtreeEndByArrayIdx
+          : [];
+        if (itemEls.length < 2 || sibIndices.length < 2) return;
+
+        const m = sibIndices.length;
+        let insertPos = m;
+        for (let r = 0; r < m; r += 1) {
+          const startArrIdx = sibIndices[r];
+          const rawEnd = subtreeEndByArrayIdx[startArrIdx];
+          const endArrIdx = Math.min(
+            itemEls.length,
+            Math.max(startArrIdx + 1, Number.isInteger(rawEnd) ? rawEnd : startArrIdx + 1),
+          );
+          let top = Infinity;
+          let bottom = -Infinity;
+          for (let k = startArrIdx; k < endArrIdx; k += 1) {
+            const rect = itemEls[k]?.getBoundingClientRect?.();
+            if (!rect || !Number.isFinite(rect.top) || !Number.isFinite(rect.height)) continue;
+            const rectBottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
+            if (rect.top < top) top = rect.top;
+            if (rectBottom > bottom) bottom = rectBottom;
+          }
+          if (!Number.isFinite(top) || !Number.isFinite(bottom)) continue;
+          const midY = (top + bottom) / 2;
+          if (clientY < midY) {
+            insertPos = r;
+            break;
+          }
+        }
+
+        const targetPos = insertPos > dragState.fromPos ? insertPos - 1 : insertPos;
+        const targetArrayIdx = sibIndices[targetPos];
+        const targetEl = itemEls[targetArrayIdx];
+        const parsedTargetTodoIdx = Number(targetEl?.dataset?.todoIndex);
+        const targetTodoIdx = Number.isInteger(parsedTargetTodoIdx)
+          ? parsedTargetTodoIdx
+          : targetArrayIdx;
+        dragState.insertPos = insertPos;
+        dragState.targetArrayIdx = targetArrayIdx;
+        dragState.targetIndex = targetTodoIdx;
+
+        const fromArrIdx = dragState.fromArrayIdx;
+        const fromSubEnd = Math.min(
+          itemEls.length,
+          Math.max(
+            fromArrIdx + 1,
+            Number.isInteger(subtreeEndByArrayIdx[fromArrIdx])
+              ? subtreeEndByArrayIdx[fromArrIdx]
+              : fromArrIdx + 1,
+          ),
+        );
+        const hasMove = targetPos !== dragState.fromPos;
+        const beforeItemIdx = hasMove && insertPos < m ? sibIndices[insertPos] : -1;
+        const lastSibStart = sibIndices[m - 1];
+        const afterItemIdx =
+          hasMove && insertPos === m
+            ? Math.min(
+                itemEls.length,
+                Math.max(
+                  lastSibStart + 1,
+                  Number.isInteger(subtreeEndByArrayIdx[lastSibStart])
+                    ? subtreeEndByArrayIdx[lastSibStart]
+                    : lastSibStart + 1,
+                ),
+              ) - 1
+            : -1;
+
+        listEl.classList?.add?.('is-todo-dragging');
+        for (let i = 0; i < itemEls.length; i += 1) {
+          const el = itemEls[i];
+          if (!el || !el.classList) continue;
+          el.classList.toggle('is-dragging', i >= fromArrIdx && i < fromSubEnd);
+          el.classList.toggle('is-drop-before', i === beforeItemIdx);
+          el.classList.toggle('is-drop-after', i === afterItemIdx);
+        }
+      };
+
+      bodyEl.addEventListener('pointerdown', (e) => {
+        const handleEl = e.target?.closest?.('[data-action="dossier-todo-drag"]');
+        if (!handleEl || handleEl.disabled) return;
+        if (e.button !== undefined && e.button !== 0) return;
+        if (
+          dossierActionBusy ||
+          dossierTodoEditIndex >= 0 ||
+          typeof supportsTaskDossierTodoReorder !== 'function' ||
+          !supportsTaskDossierTodoReorder()
+        ) {
+          return;
+        }
+        const todosList = Array.isArray(dossierData?.dossier?.todos)
+          ? dossierData.dossier.todos
+          : [];
+        if (todosList.length < 2) return;
+        const fromTodo = findActiveDossierTodo(
+          handleEl.dataset?.todoIndex,
+          handleEl.dataset?.lineIndex,
+        );
+        if (!fromTodo) return;
+        const fromArrayIdx = todosList.findIndex(
+          (td) => td && Number(td.todoIndex) === Number(fromTodo.todoIndex),
+        );
+        if (fromArrayIdx < 0) return;
+
+        const hierarchy =
+          typeof buildDossierTodoHierarchy === 'function'
+            ? buildDossierTodoHierarchy(todosList)
+            : { items: [] };
+        const fromMeta = hierarchy.items[fromArrayIdx] || {
+          posInGroup: fromArrayIdx,
+          siblingGroupId: 0,
+        };
+        const sibIndices =
+          hierarchy.groups?.get?.(fromMeta.siblingGroupId) ||
+          todosList.map((_, idx) => idx);
+        if (sibIndices.length < 2) return;
+        const subtreeEndByArrayIdx = hierarchy.items.length
+          ? hierarchy.items.map((it) => it.subtreeEndArrayIdx)
+          : todosList.map((_, idx) => idx + 1);
+
+        if (dossierTodoDragState && typeof cancelDossierTodoDrag === 'function') {
+          cancelDossierTodoDrag({ flush: false });
+        }
+
+        const itemEl = handleEl.closest?.('.pt-dossier-todo-item') || null;
+        const listEl = handleEl.closest?.('.pt-dossier-todo-list') || null;
+        const pointerId = e.pointerId !== undefined ? e.pointerId : null;
+        const startX = Number.isFinite(e.clientX) ? e.clientX : 0;
+        const startY = Number.isFinite(e.clientY) ? e.clientY : 0;
+        const fromIdx = Number(fromTodo.todoIndex);
+
+        const dragState = {
+          pointerId,
+          fromIndex: fromIdx,
+          fromArrayIdx,
+          fromPos: fromMeta.posInGroup,
+          siblingGroupId: fromMeta.siblingGroupId,
+          sibIndices,
+          subtreeEndByArrayIdx,
+          fromLineIndex: Number(fromTodo.lineIndex),
+          fromLineHash: String(fromTodo.lineHash || ''),
+          fromKey: String(handleEl.dataset?.todoKey || ''),
+          startX,
+          startY,
+          started: false,
+          insertPos: fromMeta.posInGroup,
+          targetArrayIdx: fromArrayIdx,
+          targetIndex: fromIdx,
+          dragStartSha256: String(dossierData?.dossier?.contentSha256 || ''),
+          taskKey: String(openDossierTaskKey || ''),
+          scopeEpoch: typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0,
+          handleEl,
+          sourceEl: itemEl,
+          listEl,
+          cleanupListeners: null,
+        };
+
+        if (pointerId != null && typeof handleEl.setPointerCapture === 'function') {
+          try {
+            handleEl.setPointerCapture(pointerId);
+          } catch {
+            // Ignore capture errors in synthetic DOM or restricted WebViews
+          }
+        }
+
+        let settled = false;
+        const onPointerMove = (moveEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            moveEv?.pointerId != null &&
+            moveEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          const curX = Number.isFinite(moveEv?.clientX) ? moveEv.clientX : dragState.startX;
+          const curY = Number.isFinite(moveEv?.clientY) ? moveEv.clientY : dragState.startY;
+          const dy = curY - dragState.startY;
+          const dx = curX - dragState.startX;
+          if (!dragState.started) {
+            if (Math.hypot(dx, dy) < DOSSIER_TODO_DRAG_THRESHOLD_PX) return;
+            dragState.started = true;
+          }
+          moveEv?.preventDefault?.();
+          updateTodoDragPosition(dragState, curY);
+        };
+
+        const onPointerUp = async (upEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            upEv?.pointerId != null &&
+            upEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          settled = true;
+          if (dragState.started && Number.isFinite(upEv?.clientY)) {
+            updateTodoDragPosition(dragState, upEv.clientY);
+          }
+          const shouldMove =
+            dragState.started &&
+            dragState.targetIndex !== dragState.fromIndex &&
+            dragState.targetIndex >= 0;
+          if (!shouldMove) {
+            if (typeof cancelDossierTodoDrag === 'function') {
+              cancelDossierTodoDrag({ flush: true });
+            } else {
+              dossierTodoDragState = null;
+            }
+            return;
+          }
+          const savedDeferredSnap = deferredDossierSnapshot;
+          const savedDeferredRefresh = deferredDossierOverviewRefresh;
+          const targetIdx = dragState.targetIndex;
+          const dragSha = dragState.dragStartSha256;
+          const targetTodoSnapshot = findActiveDossierTodo(
+            dragState.fromIndex,
+            dragState.fromLineIndex,
+          );
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: false });
+          } else {
+            dossierTodoDragState = null;
+          }
+          deferredDossierSnapshot = null;
+          deferredDossierOverviewRefresh = false;
+
+          let requestDispatched = false;
+          const res = await submitDossierTodoReorder(targetTodoSnapshot, targetIdx, {
+            expectedBaseSha256: dragSha,
+            triggerBtn: handleEl,
+            onDispatch: () => {
+              requestDispatched = true;
+            },
+          });
+          if (
+            !requestDispatched &&
+            !res &&
+            (savedDeferredSnap || savedDeferredRefresh) &&
+            dragState.scopeEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+            openDossierTaskKey === dragState.taskKey
+          ) {
+            if (savedDeferredSnap && !deferredDossierSnapshot) {
+              deferredDossierSnapshot = savedDeferredSnap;
+            }
+            if (savedDeferredRefresh) {
+              deferredDossierOverviewRefresh = true;
+            }
+            if (typeof flushDeferredDossierOverviewRefresh === 'function') {
+              flushDeferredDossierOverviewRefresh();
+            }
+          }
+        };
+
+        const onPointerCancel = (cancelEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            cancelEv?.pointerId != null &&
+            cancelEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          settled = true;
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: true });
+          } else {
+            dossierTodoDragState = null;
+          }
+        };
+
+        const onLostPointerCapture = (lostEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            lostEv?.pointerId != null &&
+            lostEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          settled = true;
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: true });
+          } else {
+            dossierTodoDragState = null;
+          }
+        };
+
+        document.addEventListener('pointermove', onPointerMove);
+        document.addEventListener('pointerup', onPointerUp);
+        document.addEventListener('pointercancel', onPointerCancel);
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener('pointermove', onPointerMove);
+          window.addEventListener('pointerup', onPointerUp);
+          window.addEventListener('pointercancel', onPointerCancel);
+        }
+        handleEl.addEventListener?.('lostpointercapture', onLostPointerCapture);
+        if (bodyEl && bodyEl !== handleEl) {
+          bodyEl.addEventListener?.('lostpointercapture', onLostPointerCapture);
+        }
+
+        dragState.cleanupListeners = () => {
+          document.removeEventListener?.('pointermove', onPointerMove);
+          document.removeEventListener?.('pointerup', onPointerUp);
+          document.removeEventListener?.('pointercancel', onPointerCancel);
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', onPointerUp);
+            window.removeEventListener('pointercancel', onPointerCancel);
+          }
+          handleEl.removeEventListener?.('lostpointercapture', onLostPointerCapture);
+          if (bodyEl && bodyEl !== handleEl) {
+            bodyEl.removeEventListener?.('lostpointercapture', onLostPointerCapture);
+          }
+        };
+
+        dossierTodoDragState = dragState;
+      });
+
       bodyEl.addEventListener('compositionstart', (e) => {
         const id = e.target?.id || '';
         if (
@@ -15246,7 +16249,44 @@
             cancelDossierTodoAdd();
             return;
           }
-        } else if (targetId === 'dossier-todo-edit-input') {
+        } else {
+          const dragHandleEl = e.target?.closest?.('[data-action="dossier-todo-drag"]');
+          if (dragHandleEl) {
+            if (composing || dossierActionBusy || dossierTodoEditIndex >= 0) return;
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              e.stopPropagation();
+              const todosList = Array.isArray(dossierData?.dossier?.todos)
+                ? dossierData.dossier.todos
+                : [];
+              const todo = findActiveDossierTodo(
+                dragHandleEl.dataset?.todoIndex,
+                dragHandleEl.dataset?.lineIndex,
+              );
+              if (!todo || todosList.length < 2) return;
+              const hierarchy =
+                typeof buildDossierTodoHierarchy === 'function'
+                  ? buildDossierTodoHierarchy(todosList)
+                  : { items: [] };
+              const arrIdx = todosList.findIndex(
+                (td) => td && Number(td.todoIndex) === Number(todo.todoIndex),
+              );
+              const hItem = arrIdx >= 0 ? hierarchy.items[arrIdx] : null;
+              const nextSibArrIdx = hItem
+                ? e.key === 'ArrowUp'
+                  ? hItem.prevSiblingArrayIdx
+                  : hItem.nextSiblingArrayIdx
+                : Number(todo.todoIndex) + (e.key === 'ArrowUp' ? -1 : 1);
+              if (nextSibArrIdx < 0 || !todosList[nextSibArrIdx]) return;
+              await submitDossierTodoReorder(todo, Number(todosList[nextSibArrIdx].todoIndex), {
+                triggerBtn: dragHandleEl,
+                restoreFocusKind: 'drag',
+              });
+              return;
+            }
+          }
+        }
+        if (targetId === 'dossier-todo-edit-input') {
           if (composing) return;
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -15363,6 +16403,42 @@
             },
             actionEl,
           );
+          return;
+        }
+        if (action === 'dossier-todo-move-up' || action === 'dossier-todo-move-down') {
+          if (dossierActionBusy || dossierTodoEditIndex >= 0) return;
+          const todosList = Array.isArray(dossierData?.dossier?.todos)
+            ? dossierData.dossier.todos
+            : [];
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo || todosList.length < 2) return;
+          const hierarchy =
+            typeof buildDossierTodoHierarchy === 'function'
+              ? buildDossierTodoHierarchy(todosList)
+              : { items: [] };
+          const arrIdx = todosList.findIndex(
+            (td) => td && Number(td.todoIndex) === Number(todo.todoIndex),
+          );
+          const hItem = arrIdx >= 0 ? hierarchy.items[arrIdx] : null;
+          const nextSibArrIdx = hItem
+            ? action === 'dossier-todo-move-up'
+              ? hItem.prevSiblingArrayIdx
+              : hItem.nextSiblingArrayIdx
+            : Number(todo.todoIndex) + (action === 'dossier-todo-move-up' ? -1 : 1);
+          if (nextSibArrIdx < 0 || !todosList[nextSibArrIdx]) return;
+          const wasFocused =
+            typeof document !== 'undefined' && document.activeElement === actionEl;
+          await submitDossierTodoReorder(todo, Number(todosList[nextSibArrIdx].todoIndex), {
+            triggerBtn: actionEl,
+            restoreFocusKind: wasFocused
+              ? action === 'dossier-todo-move-up'
+                ? 'move-up'
+                : 'move-down'
+              : '',
+          });
           return;
         }
         if (action === 'dossier-todo-select') {
@@ -17050,6 +18126,13 @@
     );
   }
 
+  function supportsTaskDossierTodoReorder() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('task_dossier_todo_reorder')
+    );
+  }
+
   function supportsThreadContextDetail() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -17130,6 +18213,8 @@
       typeof supportsTaskDossierTodoEdit === 'function' && supportsTaskDossierTodoEdit();
     const prevDossierTodoAdvCap =
       typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
+    const prevDossierTodoReorderCap =
+      typeof supportsTaskDossierTodoReorder === 'function' && supportsTaskDossierTodoReorder();
     const prevAttachCap =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
     const prevMergeReqCap =
@@ -17535,7 +18620,9 @@
       (typeof supportsTaskDossierTodoEdit === 'function' &&
         supportsTaskDossierTodoEdit()) !== prevDossierTodoEditCap ||
       (typeof supportsTaskDossierTodoAdvance === 'function' &&
-        supportsTaskDossierTodoAdvance()) !== prevDossierTodoAdvCap
+        supportsTaskDossierTodoAdvance()) !== prevDossierTodoAdvCap ||
+      (typeof supportsTaskDossierTodoReorder === 'function' &&
+        supportsTaskDossierTodoReorder()) !== prevDossierTodoReorderCap
     ) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
@@ -18485,7 +19572,9 @@
       renderedUserQuoteMetaMap.delete(k);
     }
     renderedUserQuoteMetaMap.set(k, meta);
-    while (renderedUserQuoteMetaMap.size > 500) {
+    const maxCap =
+      typeof RENDERED_USER_QUOTE_META_MAX === 'number' ? RENDERED_USER_QUOTE_META_MAX : 2000;
+    while (renderedUserQuoteMetaMap.size > maxCap) {
       const oldest = renderedUserQuoteMetaMap.keys().next().value;
       renderedUserQuoteMetaMap.delete(oldest);
     }
@@ -18499,7 +19588,7 @@
     }
     highlightedUserQuoteKeys.add(k);
     const maxCap =
-      typeof HIGHLIGHTED_USER_QUOTE_MAX === 'number' ? HIGHLIGHTED_USER_QUOTE_MAX : 200;
+      typeof HIGHLIGHTED_USER_QUOTE_MAX === 'number' ? HIGHLIGHTED_USER_QUOTE_MAX : 400;
     while (highlightedUserQuoteKeys.size > maxCap) {
       const oldest = highlightedUserQuoteKeys.values().next().value;
       highlightedUserQuoteKeys.delete(oldest);
@@ -18532,9 +19621,9 @@
       return { quotes: [], body: src };
     }
     const maxSingleChars = typeof MAX_QUOTE_CHARS === 'number' ? MAX_QUOTE_CHARS : 6000;
-    const maxQuoteCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 5;
+    const maxQuoteCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 20;
     const maxTotalChars =
-      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 16000;
+      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 24000;
     const lines = src.split('\n');
     const quotes = [];
     let totalQuoteChars = 0;
@@ -18589,7 +19678,7 @@
       expandedUserQuoteKeys.delete(k);
     }
     expandedUserQuoteKeys.add(k);
-    const maxCap = typeof EXPANDED_USER_QUOTE_MAX === 'number' ? EXPANDED_USER_QUOTE_MAX : 400;
+    const maxCap = typeof EXPANDED_USER_QUOTE_MAX === 'number' ? EXPANDED_USER_QUOTE_MAX : 800;
     while (expandedUserQuoteKeys.size > maxCap) {
       const oldest = expandedUserQuoteKeys.values().next().value;
       expandedUserQuoteKeys.delete(oldest);
@@ -19482,13 +20571,49 @@
     `;
   }
 
+  function resolveOverviewLiveStatus(waiting, idle, working, decisionThreadIds = null) {
+    const waitingArr = Array.isArray(waiting) ? waiting : [];
+    const idleArr = Array.isArray(idle) ? idle : [];
+    const workingArr = Array.isArray(working) ? working : [];
+    const isThreadErrOrStall = (th) => {
+      if (!th || th.archived) return false;
+      if (th.watchdog?.stalled) return true;
+      if (th.bucket === 'working') return false;
+      return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
+    };
+    const hasPendingDecisionOn = (th) =>
+      Boolean(
+        th &&
+          !th.archived &&
+          decisionThreadIds &&
+          typeof decisionThreadIds.has === 'function' &&
+          decisionThreadIds.has(th.threadId),
+      );
+    if (
+      waitingArr.some(isThreadErrOrStall) ||
+      idleArr.some(isThreadErrOrStall) ||
+      workingArr.some(isThreadErrOrStall)
+    ) {
+      return 'error';
+    }
+    if (
+      waitingArr.length > 0 ||
+      idleArr.some(hasPendingDecisionOn) ||
+      workingArr.some(hasPendingDecisionOn)
+    ) {
+      return 'waiting';
+    }
+    if (workingArr.length > 0) return 'running';
+    return 'ready';
+  }
+
   function renderRunningCard(working, decisionThreadIds = null) {
     if (!working.length) return '';
     const t = L();
     const hasStalled = working.some((th) => Boolean(th?.watchdog?.stalled));
     const runningStatus = hasStalled ? 'error' : 'running';
     return `
-      <div class="pt-card running-card" data-running-status="${runningStatus}">
+      <div class="overview-live-section overview-live-running running-card" data-running-status="${runningStatus}">
         <div class="running-hdr">
           <span class="run-dot" aria-hidden="true"></span>
           <span class="running-title">${esc(t.cardRunning)}</span>
@@ -19498,6 +20623,43 @@
           ${working.map((th) => renderSwarmRow(th, decisionThreadIds)).join('')}
         </div>
       </div>
+    `;
+  }
+
+  function renderOverviewLiveHeader({
+    doneCount = 0,
+    waitCount = 0,
+    runCount = 0,
+    totalCount = 0,
+    canFold = false,
+    isCollapsed = false,
+  } = {}) {
+    const t = L();
+    const ringSvg = renderTasksProgressRingSvg(doneCount, waitCount, runCount, totalCount);
+    const waitChipHtml =
+      waitCount > 0
+        ? `<span class="tasks-chip warn"><i></i><span>${esc(t.waitingChip(waitCount))}</span></span>`
+        : '';
+    if (!canFold) {
+      return `
+        <div class="overview-live-hdr tasks-hdr is-static">
+          ${ringSvg}
+          <span class="tasks-hdr-title">${t.tasksHdrHtml(doneCount, totalCount)}</span>
+          ${waitChipHtml ? `<span class="tasks-hdr-right">${waitChipHtml}</span>` : ''}
+        </div>
+      `;
+    }
+    const tasksChevHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
+    return `
+      <button type="button" class="overview-live-hdr tasks-hdr" data-action="toggle-tasks" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+        ${ringSvg}
+        <span class="tasks-hdr-title">${t.tasksHdrHtml(doneCount, totalCount)}</span>
+        <span class="tasks-hdr-right">
+          ${waitChipHtml}
+          <span class="tasks-chev" aria-hidden="true">${tasksChevHtml}</span>
+        </span>
+      </button>
     `;
   }
 
@@ -19524,19 +20686,9 @@
       decisionThreadIdsArg ||
       (!Array.isArray(workingOrOpts) && workingOrOpts?.decisionThreadIds) ||
       null;
+    const omitHeader = Boolean(!Array.isArray(workingOrOpts) && workingOrOpts?.omitHeader);
     const nonRunningCount = waiting.length + idle.length;
-    if (totalCount === 0) return '';
-
-    const ringSvg = renderTasksProgressRingSvg(
-      idle.length,
-      waiting.length,
-      workingCount,
-      totalCount,
-    );
-    const waitChipHtml =
-      waiting.length > 0
-        ? `<span class="tasks-chip warn"><i></i><span>${esc(t.waitingChip(waiting.length))}</span></span>`
-        : '';
+    if (totalCount === 0 || nonRunningCount === 0) return '';
 
     const canFold = nonRunningCount > 0;
     const isCollapsed = canFold && tasksCardCollapsed;
@@ -19577,48 +20729,131 @@
       }
     }
 
-    const isThreadErrOrStall = (th) => {
-      if (!th || th.archived) return false;
-      if (th.watchdog?.stalled) return true;
-      if (th.bucket === 'working') return false;
-      return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
-    };
-    const hasPendingDecisionOn = (th) =>
-      Boolean(
-        th &&
-          !th.archived &&
-          decisionThreadIds &&
-          typeof decisionThreadIds.has === 'function' &&
-          decisionThreadIds.has(th.threadId),
-      );
-    const hasErrOrStall =
-      waiting.some(isThreadErrOrStall) ||
-      idle.some(isThreadErrOrStall) ||
-      workingArr.some(isThreadErrOrStall);
-    const hasWaitingOrDecision =
-      waiting.length > 0 ||
-      idle.some(hasPendingDecisionOn) ||
-      workingArr.some(hasPendingDecisionOn);
-    const tasksVisualStatus = hasErrOrStall
-      ? 'error'
-      : hasWaitingOrDecision
-        ? 'waiting'
-        : workingCount > 0
-          ? 'running'
-          : 'ready';
-    const tasksChevHtml =
-      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
+    let tasksVisualStatus = '';
+    if (typeof resolveOverviewLiveStatus === 'function') {
+      tasksVisualStatus = resolveOverviewLiveStatus(waiting, idle, workingArr, decisionThreadIds);
+      if (tasksVisualStatus === 'ready' && workingCount > 0) {
+        tasksVisualStatus = 'running';
+      }
+    } else {
+      const isThreadErrOrStall = (th) => {
+        if (!th || th.archived) return false;
+        if (th.watchdog?.stalled) return true;
+        if (th.bucket === 'working') return false;
+        return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
+      };
+      const hasPendingDecisionOn = (th) =>
+        Boolean(
+          th &&
+            !th.archived &&
+            decisionThreadIds &&
+            typeof decisionThreadIds.has === 'function' &&
+            decisionThreadIds.has(th.threadId),
+        );
+      const hasErrOrStall =
+        waiting.some(isThreadErrOrStall) ||
+        idle.some(isThreadErrOrStall) ||
+        workingArr.some(isThreadErrOrStall);
+      const hasWaitingOrDecision =
+        waiting.length > 0 ||
+        idle.some(hasPendingDecisionOn) ||
+        workingArr.some(hasPendingDecisionOn);
+      tasksVisualStatus = hasErrOrStall
+        ? 'error'
+        : hasWaitingOrDecision
+          ? 'waiting'
+          : workingCount > 0
+            ? 'running'
+            : 'ready';
+    }
+    const headerHtml =
+      !omitHeader && typeof renderOverviewLiveHeader === 'function'
+        ? renderOverviewLiveHeader({
+            doneCount: idle.length,
+            waitCount: waiting.length,
+            runCount: workingCount,
+            totalCount,
+            canFold,
+            isCollapsed,
+          })
+        : '';
     return `
-      <div class="tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card" data-tasks-status="${tasksVisualStatus}">
-        <button type="button" class="tasks-hdr" data-action="toggle-tasks"${canFold ? ` aria-expanded="${isCollapsed ? 'false' : 'true'}"` : ' disabled'}>
-          ${ringSvg}
-          <span class="tasks-hdr-title">${t.tasksHdrHtml(idle.length, totalCount)}</span>
-          <span class="tasks-hdr-right">
-            ${waitChipHtml}
-            ${canFold ? `<span class="tasks-chev" aria-hidden="true">${tasksChevHtml}</span>` : ''}
-          </span>
-        </button>
+      <div class="overview-live-section overview-live-tasks tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card" data-tasks-status="${tasksVisualStatus}"${omitHeader && isCollapsed ? ' hidden' : ''}>
+        ${headerHtml}
         ${bodyHtml}
+      </div>
+    `;
+  }
+
+  function renderOverviewLiveCard(
+    working = [],
+    waiting = [],
+    idle = [],
+    totalCount = 0,
+    decisionThreadIds = null,
+  ) {
+    const workingArr = Array.isArray(working) ? working : [];
+    const waitingArr = Array.isArray(waiting) ? waiting : [];
+    const idleArr = Array.isArray(idle) ? idle : [];
+    const nonRunningCount = waitingArr.length + idleArr.length;
+    const total = Number(totalCount) || workingArr.length + nonRunningCount;
+    if (total === 0 || (workingArr.length === 0 && nonRunningCount === 0)) return '';
+
+    const canFold = nonRunningCount > 0;
+    const isCollapsed =
+      canFold && Boolean(typeof tasksCardCollapsed !== 'undefined' && tasksCardCollapsed);
+    const headerHtml =
+      typeof renderOverviewLiveHeader === 'function'
+        ? renderOverviewLiveHeader({
+            doneCount: idleArr.length,
+            waitCount: waitingArr.length,
+            runCount: workingArr.length,
+            totalCount: total,
+            canFold,
+            isCollapsed,
+          })
+        : '';
+    const runningHtml =
+      typeof renderRunningCard === 'function'
+        ? renderRunningCard(workingArr, decisionThreadIds)
+        : '';
+    const tasksHtml =
+      typeof renderTasksCard === 'function'
+        ? renderTasksCard(
+            waitingArr,
+            idleArr,
+            workingArr.length,
+            total,
+            { working: workingArr, decisionThreadIds, omitHeader: true },
+          )
+        : '';
+    if (!runningHtml && !tasksHtml) return '';
+    const overviewStatus =
+      typeof resolveOverviewLiveStatus === 'function'
+        ? resolveOverviewLiveStatus(waitingArr, idleArr, workingArr, decisionThreadIds)
+        : workingArr.length > 0
+          ? 'running'
+          : waitingArr.length > 0
+            ? 'waiting'
+            : 'ready';
+    const dividerHtml =
+      runningHtml && tasksHtml && !isCollapsed
+        ? '<div class="overview-live-divider" aria-hidden="true"></div>'
+        : '';
+    const cardStateCls = [
+      'pt-card',
+      'overview-live-card',
+      runningHtml ? 'has-running' : '',
+      canFold ? (isCollapsed ? 'is-tasks-collapsed' : 'is-tasks-expanded') : 'is-running-only',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return `
+      <div class="${cardStateCls}" data-overview-status="${overviewStatus}">
+        ${headerHtml}
+        ${runningHtml}
+        ${dividerHtml}
+        ${tasksHtml}
       </div>
     `;
   }
@@ -19981,13 +21216,20 @@
 
     const cardsHtml = decisions
       .map((dec) => {
-        const isAuto = dec.source === 'auto';
+        const rawDecId = String(dec?.id || '').trim();
+        const isAuto = Boolean(dec?.source === 'auto' || dec?.isAuto || /^auto:/i.test(rawDecId));
+        const decDisplayId =
+          !isAuto && rawDecId && !/^auto:/i.test(rawDecId)
+            ? /^dec-\d+$/i.test(rawDecId)
+              ? rawDecId.toLowerCase()
+              : rawDecId
+            : '';
         const isBusy = busySet.has(dec.id);
         const isCustomOpen = Boolean(allowCustomReply && expandedSet && expandedSet.has(dec.id));
         const draftVal = draftMap && draftMap.has(dec.id) ? String(draftMap.get(dec.id) || '') : '';
         const hasDraft = Boolean(draftVal.trim());
         const view = getLocalizedDecisionDisplay(dec);
-        const hasMetaRow = Boolean(dec.threadId || isAuto);
+        const hasMetaRow = Boolean(decDisplayId || dec.threadId || isAuto);
         const dismissBtnHtml = `
           <button type="button" class="dec-dismiss-btn" data-dec-dismiss="${esc(dec.id)}" title="${esc(t.decisionDismissTip)}" aria-label="${esc(t.decisionDismissTip)}"${isBusy ? ' disabled' : ''}>
             ${ICONS.close}
@@ -20002,15 +21244,23 @@
               ? `thr-${String(Number(dec.threadProjectSeq)).padStart(3, '0')}`
               : rawDecLocal || String(dec.threadId || '');
         const decTidTip = t.decisionThreadTip(decDisplayTid);
+        const decIdBadgeHtml = decDisplayId
+          ? `<span class="decision-id-badge">${esc(decDisplayId)}</span>`
+          : '';
+        const decThreadBadgeHtml = dec.threadId
+          ? `<button type="button" class="dec-thread-badge" data-dec-thread="${esc(dec.threadId)}" title="${esc(decTidTip)}">${esc(decDisplayTid)}</button>`
+          : '';
+        const decAutoTagHtml = isAuto
+          ? `<span class="dec-auto-tag">${esc(t.decisionAutoTag)}</span>`
+          : '';
         const topHtml = hasMetaRow
           ? `
             <div class="decision-top">
-              ${
-                dec.threadId
-                  ? `<button type="button" class="dec-thread-badge" data-dec-thread="${esc(dec.threadId)}" title="${esc(decTidTip)}">${esc(decDisplayTid)}</button>`
-                  : ''
-              }
-              ${isAuto ? `<span class="dec-auto-tag">${esc(t.decisionAutoTag)}</span>` : ''}
+              <div class="decision-top-badges">
+                ${decIdBadgeHtml}
+                ${decThreadBadgeHtml}
+                ${decAutoTagHtml}
+              </div>
               ${dismissBtnHtml}
             </div>
             <div class="decision-title">${esc(view.title)}</div>
@@ -23139,6 +24389,9 @@
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
+    }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
@@ -23506,12 +24759,54 @@
           return;
         }
         if (action === 'toggle-tasks') {
+          if (actionEl.disabled || actionEl.classList?.contains?.('is-static')) return;
           tasksCardCollapsed = !tasksCardCollapsed;
-          const card = container.querySelector?.('#tasks-progress-card');
+          if (typeof writeTasksCardCollapsedPref === 'function') {
+            writeTasksCardCollapsedPref(tasksCardCollapsed);
+          }
+          const liveCard =
+            actionEl.closest?.('.overview-live-card') ||
+            container.querySelector?.('.overview-live-card');
+          const card = (liveCard || container).querySelector?.('#tasks-progress-card');
+          const isInlineHdr = Boolean(card && card.querySelector?.('[data-action="toggle-tasks"]'));
+          if (liveCard) {
+            liveCard.classList?.toggle?.('is-tasks-collapsed', tasksCardCollapsed);
+            liveCard.classList?.toggle?.('is-tasks-expanded', !tasksCardCollapsed);
+          }
           card?.classList?.toggle?.('collapsed', tasksCardCollapsed);
+          if (card && !isInlineHdr) {
+            card.hidden = tasksCardCollapsed;
+          }
           actionEl.setAttribute?.('aria-expanded', tasksCardCollapsed ? 'false' : 'true');
+          if (liveCard && card && !isInlineHdr) {
+            const runningEl = liveCard.querySelector?.('.running-card');
+            const existingDivider = liveCard.querySelector?.('.overview-live-divider');
+            if (!tasksCardCollapsed && runningEl) {
+              if (
+                !existingDivider &&
+                typeof document !== 'undefined' &&
+                typeof document.createElement === 'function'
+              ) {
+                const divEl = document.createElement('div');
+                divEl.className = 'overview-live-divider';
+                divEl.setAttribute?.('aria-hidden', 'true');
+                if (typeof liveCard.insertBefore === 'function') {
+                  liveCard.insertBefore(divEl, card);
+                }
+              }
+            } else if (existingDivider) {
+              if (typeof existingDivider.remove === 'function') {
+                existingDivider.remove();
+              } else {
+                liveCard.removeChild?.(existingDivider);
+              }
+            }
+          }
           const tasksBodyEl = card?.querySelector?.('.tasks-body');
           if (!tasksCardCollapsed) {
+            if (typeof refreshRelativeTimeElements === 'function' && card) {
+              refreshRelativeTimeElements(card);
+            }
             if (typeof triggerCollapsibleReveal === 'function' && tasksBodyEl) {
               triggerCollapsibleReveal(tasksBodyEl);
             }
@@ -24210,7 +25505,28 @@
     return { isEmpty: false, text, html };
   }
 
+  const GOAL_COMPANION_MAX_EXACT_SEGS = 16;
   const GOAL_COMPANION_SEG_COUNT = 16;
+
+  function resolveGoalCompanionSegCount(total) {
+    const rawTotal = Number(total);
+    const safeTotal = Number.isFinite(rawTotal) && rawTotal > 0 ? Math.floor(rawTotal) : 0;
+    if (safeTotal >= 1 && safeTotal <= GOAL_COMPANION_MAX_EXACT_SEGS) {
+      return safeTotal;
+    }
+    return GOAL_COMPANION_SEG_COUNT;
+  }
+
+  function getGoalCompanionStateSegCount(progress) {
+    if (progress?.isReadyComplete || progress?.source === 'ready') {
+      return GOAL_COMPANION_SEG_COUNT;
+    }
+    const explicit = Number(progress?.segCount);
+    if (Number.isInteger(explicit) && explicit >= 1 && explicit <= GOAL_COMPANION_MAX_EXACT_SEGS) {
+      return explicit;
+    }
+    return resolveGoalCompanionSegCount(progress?.total);
+  }
 
   function getGoalCompanionSkin() {
     const raw =
@@ -24239,6 +25555,16 @@
         ? GOAL_COMPANION_MOTION_PREFS
         : ['normal', 'soft', 'off'];
     return list.includes(raw) ? raw : 'normal';
+  }
+
+  function getStatusTintMode() {
+    const raw =
+      typeof statusTintMode !== 'undefined' ? String(statusTintMode || '').trim() : 'off';
+    const list =
+      typeof STATUS_TINT_MODES !== 'undefined' && Array.isArray(STATUS_TINT_MODES)
+        ? STATUS_TINT_MODES
+        : ['on', 'off'];
+    return list.includes(raw) ? raw : 'off';
   }
 
   function isGoalCompanionMotionReduced() {
@@ -24390,6 +25716,9 @@
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
+    }
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
       clearGoalCompanionTransientDom(document.getElementById('goal-companion'));
     }
@@ -24487,8 +25816,8 @@
     primaryTaskKey = '',
     primaryThreadId = '',
   }) {
-    const safeTotal = Math.max(0, Number(total) || 0);
-    const safeDone = Math.max(0, Math.min(safeTotal, Number(done) || 0));
+    const safeTotal = Math.max(0, Math.floor(Number(total) || 0));
+    const safeDone = Math.max(0, Math.min(safeTotal, Math.floor(Number(done) || 0)));
     const hasPercentOverride =
       percentOverride !== null &&
       percentOverride !== undefined &&
@@ -24499,20 +25828,23 @@
       : safeTotal > 0
         ? Math.max(0, Math.min(100, Math.round((safeDone / safeTotal) * 100)))
         : 0;
-    const filledCount =
-      percent >= 100 || (safeTotal > 0 && safeDone >= safeTotal)
-        ? GOAL_COMPANION_SEG_COUNT
+    const isExact = safeTotal >= 1 && safeTotal <= GOAL_COMPANION_MAX_EXACT_SEGS;
+    const segCount = isExact ? safeTotal : GOAL_COMPANION_SEG_COUNT;
+    const filledCount = isExact
+      ? Math.max(0, Math.min(segCount, safeDone))
+      : percent >= 100 || (safeTotal > 0 && safeDone >= safeTotal)
+        ? segCount
         : percent <= 0 && safeDone <= 0
           ? 0
           : Math.max(
               1,
               Math.min(
-                GOAL_COMPANION_SEG_COUNT - 1,
-                Math.round((percent / 100) * GOAL_COMPANION_SEG_COUNT),
+                segCount - 1,
+                Math.round((percent / 100) * segCount),
               ),
             );
     const activeSegmentIdx =
-      (mood === 'working' || mood === 'turbo') && filledCount < GOAL_COMPANION_SEG_COUNT
+      (mood === 'working' || mood === 'turbo') && filledCount < segCount
         ? filledCount
         : -1;
     return {
@@ -24520,6 +25852,8 @@
       done: safeDone,
       total: safeTotal,
       percent,
+      segCount,
+      isExact,
       filledCount,
       activeSegmentIdx,
       label,
@@ -24538,6 +25872,8 @@
         done: 0,
         total: 0,
         percent: 0,
+        segCount: GOAL_COMPANION_SEG_COUNT,
+        isExact: false,
         filledCount: 0,
         activeSegmentIdx: -1,
         label: t.gcProgressIdle || 'Resting',
@@ -24696,6 +26032,8 @@
         done: 1,
         total: 1,
         percent: 100,
+        segCount: GOAL_COMPANION_SEG_COUNT,
+        isExact: false,
         filledCount: GOAL_COMPANION_SEG_COUNT,
         activeSegmentIdx: -1,
         label: t.gcProgressReady || 'All ready',
@@ -24710,6 +26048,8 @@
         done: 0,
         total: 0,
         percent: 0,
+        segCount: GOAL_COMPANION_SEG_COUNT,
+        isExact: false,
         filledCount: 0,
         activeSegmentIdx: -1,
         label: t.gcProgressIdle || 'Resting',
@@ -24723,6 +26063,8 @@
       done: 0,
       total: 0,
       percent: 0,
+      segCount: GOAL_COMPANION_SEG_COUNT,
+      isExact: false,
       filledCount: 0,
       activeSegmentIdx: mood === 'working' || mood === 'turbo' ? 0 : -1,
       label: t.gcProgressTracking || 'In progress',
@@ -25319,8 +26661,11 @@
       typeof t.gcSkinSwitchTip === 'function'
         ? t.gcSkinSwitchTip(curSkinLabel, nextSkinLabel)
         : curSkinLabel;
+    const segCount = getGoalCompanionStateSegCount(state.progress);
     const justFilledStartIdx =
-      Number.isInteger(opts.justFilledStartIdx) && opts.justFilledStartIdx >= 0
+      Number.isInteger(opts.justFilledStartIdx) &&
+      opts.justFilledStartIdx >= 0 &&
+      opts.justFilledStartIdx < segCount
         ? opts.justFilledStartIdx
         : -1;
     const progressBoost = Boolean(opts.progressBoost);
@@ -25329,7 +26674,7 @@
     );
 
     const segsHtml = [];
-    for (let i = 0; i < GOAL_COMPANION_SEG_COUNT; i += 1) {
+    for (let i = 0; i < segCount; i += 1) {
       const isFilled = i < state.progress.filledCount;
       const isActive = i === state.progress.activeSegmentIdx;
       const isJustFilled =
@@ -25391,7 +26736,7 @@
         </div>
       </div>
       <button type="button" class="gc-prog-row gc-prog-btn" data-companion-action="jump-progress" data-progress-source="${esc(state.progress.source)}"${progTaskAttr}${progThreadAttr}${progTitleAttr}${focusDisabledAttr}>
-        <span class="gc-seg-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress.percent}" aria-label="${esc(progAria)}" data-progress-source="${esc(state.progress.source)}">${segsHtml.join('')}</span>
+        <span class="gc-seg-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${state.progress.percent}" aria-label="${esc(progAria)}" data-progress-source="${esc(state.progress.source)}" data-seg-count="${segCount}">${segsHtml.join('')}</span>
         <span class="gc-prog-label">${progLabelPrefix}<span>${esc(state.progress.label)}</span></span>
       </button>
       ${pillsHtml}
@@ -25498,6 +26843,52 @@
     }
   }
 
+  function syncGoalCompanionSegTrackNodes(segTrackEl, targetSegCount) {
+    if (!segTrackEl) return null;
+    let segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+    if (segEls.length === targetSegCount) {
+      return { segEls, countChanged: false };
+    }
+    if (segEls.length > targetSegCount) {
+      for (let i = segEls.length - 1; i >= targetSegCount; i -= 1) {
+        const extra = segEls[i];
+        if (typeof extra.remove === 'function') {
+          extra.remove();
+        } else if (typeof segTrackEl.removeChild === 'function') {
+          segTrackEl.removeChild(extra);
+        }
+      }
+      segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+      if (segEls.length === targetSegCount) {
+        return { segEls, countChanged: true };
+      }
+    }
+    if (
+      segEls.length < targetSegCount &&
+      typeof document !== 'undefined' &&
+      typeof document.createElement === 'function' &&
+      typeof segTrackEl.appendChild === 'function'
+    ) {
+      for (let i = segEls.length; i < targetSegCount; i += 1) {
+        const seg = document.createElement('span');
+        seg.className = 'gc-seg';
+        seg.setAttribute?.('data-seg-idx', String(i));
+        segTrackEl.appendChild(seg);
+      }
+      segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+      if (segEls.length === targetSegCount) {
+        return { segEls, countChanged: true };
+      }
+    }
+    const emptySegs = [];
+    for (let i = 0; i < targetSegCount; i += 1) {
+      emptySegs.push(`<span class="gc-seg" data-seg-idx="${i}"></span>`);
+    }
+    segTrackEl.innerHTML = emptySegs.join('');
+    segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
+    return segEls.length === targetSegCount ? { segEls, countChanged: true } : null;
+  }
+
   function patchGoalCompanionInPlace(el, state, opts = {}) {
     if (!el || !el.innerHTML) return null;
     const avatarBtn = el.querySelector?.('.gc-avatar-btn');
@@ -25524,8 +26915,11 @@
     ) {
       return null;
     }
-    const segEls = [...(segTrackEl.querySelectorAll?.('.gc-seg') || [])];
-    if (segEls.length !== GOAL_COMPANION_SEG_COUNT) return null;
+    const targetSegCount = getGoalCompanionStateSegCount(state.progress);
+    const segSync = syncGoalCompanionSegTrackNodes(segTrackEl, targetSegCount);
+    if (!segSync) return null;
+    const { segEls, countChanged: segDomCountChanged } = segSync;
+    const segsChanged = Boolean(segDomCountChanged || opts.segCountChanged);
 
     const t = typeof L === 'function' ? L() : {};
     const skin = opts.skin || getGoalCompanionSkin();
@@ -25609,9 +27003,14 @@
       pctEl.textContent = nextPctText;
     }
     pctEl.setAttribute?.('data-progress-source', state.progress.source);
-    if (progressBoost) {
+    if (progressBoost && !segsChanged) {
       pctEl.classList?.add?.('is-boosted');
-    } else if (state.mood === 'unbound' || state.progress.total <= 0 || isGoalCompanionMotionReduced()) {
+    } else if (
+      segsChanged ||
+      state.mood === 'unbound' ||
+      state.progress.total <= 0 ||
+      isGoalCompanionMotionReduced()
+    ) {
       pctEl.classList?.remove?.('is-boosted');
     }
 
@@ -25633,18 +27032,28 @@
     segTrackEl.setAttribute?.('aria-valuenow', String(state.progress.percent));
     syncGoalCompanionOptionalAttr(segTrackEl, 'aria-label', progAria);
     segTrackEl.setAttribute?.('data-progress-source', state.progress.source);
+    segTrackEl.setAttribute?.('data-seg-count', String(targetSegCount));
 
-    for (let i = 0; i < GOAL_COMPANION_SEG_COUNT; i += 1) {
+    const safeJustFilledStart =
+      !segsChanged &&
+      justFilledStartIdx >= 0 &&
+      justFilledStartIdx < targetSegCount
+        ? justFilledStartIdx
+        : -1;
+    for (let i = 0; i < targetSegCount; i += 1) {
       const seg = segEls[i];
+      if (seg.getAttribute?.('data-seg-idx') !== String(i)) {
+        seg.setAttribute?.('data-seg-idx', String(i));
+      }
       const isFilled = i < state.progress.filledCount;
       const isActive = i === state.progress.activeSegmentIdx;
-      const isJustFilled = justFilledStartIdx >= 0 && isFilled && i >= justFilledStartIdx;
+      const isJustFilled = safeJustFilledStart >= 0 && isFilled && i >= safeJustFilledStart;
       seg.classList?.toggle?.('is-filled', isFilled);
       seg.classList?.toggle?.('is-active', isActive);
       if (isJustFilled) {
         seg.classList?.add?.('is-just-filled');
-        if (seg.style) seg.style.animationDelay = `${(i - justFilledStartIdx) * 28}ms`;
-      } else if (!progressBoost) {
+        if (seg.style) seg.style.animationDelay = `${(i - safeJustFilledStart) * 28}ms`;
+      } else if (segsChanged || !progressBoost) {
         seg.classList?.remove?.('is-just-filled');
         if (seg.style) seg.style.animationDelay = '';
       }
@@ -25798,8 +27207,13 @@
         clearTimeout(goalCompanionProgBoostTimer);
         goalCompanionProgBoostTimer = null;
       }
+      const segTotal = el.querySelectorAll?.('.gc-seg')?.length || 0;
       const filledEls = [...(el.querySelectorAll?.('.gc-seg.is-just-filled') || [])];
-      const count = Math.max(Number(justFilledCount) || 0, filledEls.length);
+      const boundedJustFilled =
+        segTotal > 0
+          ? Math.min(segTotal, Math.max(0, Number(justFilledCount) || 0))
+          : Math.max(0, Number(justFilledCount) || 0);
+      const count = Math.max(boundedJustFilled, filledEls.length);
       const staggerMs = Math.max(0, count - 1) * 28;
       const boostFallbackMs = 600 * scale + staggerMs;
       const boostTimerId = setTimeout(() => {
@@ -25878,10 +27292,13 @@
       return false;
     }
 
+    const targetSegCount = getGoalCompanionStateSegCount(state.progress);
+    const curIsExact = Boolean(state.progress?.isExact);
     let enterReady = false;
     let enterAlert = false;
     let progressBoost = false;
     let justFilledStartIdx = -1;
+    let segScaleChanged = false;
     if (snap && typeof snap === 'object') {
       const scopeId = String(
         snap.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
@@ -25891,14 +27308,33 @@
       const sameBoundScope = Boolean(
         prev && prev.scopeKey === scopeId && prev.coordId && coordId && prev.coordId === coordId,
       );
+      const prevSegCount =
+        prev && Number.isInteger(prev.segCount) && prev.segCount >= 1
+          ? prev.segCount
+          : null;
+      const prevIsExact =
+        prev && typeof prev.isExact === 'boolean' ? prev.isExact : null;
+      segScaleChanged = Boolean(
+        (prevSegCount !== null && prevSegCount !== targetSegCount) ||
+        (prevIsExact !== null && prevIsExact !== curIsExact),
+      );
       if (sameBoundScope) {
         enterReady = prev.mood !== 'ready' && state.mood === 'ready';
         enterAlert = prev.mood !== 'alert' && state.mood === 'alert';
-        progressBoost =
+        const sameProgressScale =
           prev.progressSource === state.progress.source &&
+          prevSegCount === targetSegCount &&
+          prevIsExact === curIsExact;
+        progressBoost =
+          sameProgressScale &&
           state.progress.total > 0 &&
           state.progress.percent > prev.progressPercent;
-        if (progressBoost && state.progress.filledCount > prev.filledCount) {
+        if (
+          progressBoost &&
+          state.progress.filledCount > prev.filledCount &&
+          prev.filledCount >= 0 &&
+          prev.filledCount < targetSegCount
+        ) {
           justFilledStartIdx = prev.filledCount;
         }
       }
@@ -25910,6 +27346,8 @@
           progressSource: state.progress.source,
           progressPercent: state.progress.percent,
           filledCount: state.progress.filledCount,
+          segCount: targetSegCount,
+          isExact: curIsExact,
         };
       }
     }
@@ -25927,7 +27365,12 @@
         }
       }
     }
-    if (state.mood === 'unbound' || state.progress.total <= 0 || isGoalCompanionMotionReduced()) {
+    if (
+      segScaleChanged ||
+      state.mood === 'unbound' ||
+      state.progress.total <= 0 ||
+      isGoalCompanionMotionReduced()
+    ) {
       if (typeof goalCompanionProgBoostTimer !== 'undefined' && goalCompanionProgBoostTimer) {
         clearTimeout(goalCompanionProgBoostTimer);
         goalCompanionProgBoostTimer = null;
@@ -25985,6 +27428,7 @@
             pokeText,
             justFilledStartIdx: effJustFilledStart,
             progressBoost: effProgressBoost,
+            segCountChanged: segScaleChanged,
           })
         : null;
     const fullRebuilt = !patchRes || !patchRes.patched;
@@ -26256,7 +27700,31 @@
   function resetGoalCompanionAppearanceDefaults() {
     setGoalCompanionSkin('orb');
     setMotionPreference('normal');
-    return { skin: 'orb', motionPreference: 'normal' };
+    if (typeof setStatusTintMode === 'function') {
+      setStatusTintMode('off');
+    }
+    return { skin: 'orb', motionPreference: 'normal', statusTintMode: 'off' };
+  }
+
+  function setStatusTintMode(mode) {
+    const list =
+      typeof STATUS_TINT_MODES !== 'undefined' && Array.isArray(STATUS_TINT_MODES)
+        ? STATUS_TINT_MODES
+        : ['on', 'off'];
+    const normalized = list.includes(mode) ? mode : 'off';
+    if (typeof statusTintMode !== 'undefined') {
+      statusTintMode = normalized;
+    }
+    if (typeof writeStatusTintMode === 'function') {
+      writeStatusTintMode(normalized);
+    }
+    if (typeof applyStatusTintMode === 'function') {
+      applyStatusTintMode(normalized);
+    }
+    if (typeof renderAppearanceSettingsCard === 'function') {
+      renderAppearanceSettingsCard();
+    }
+    return normalized;
   }
 
   function getActiveGoalCompanionSkinPopoverEl() {
@@ -26740,6 +28208,23 @@
         btn.setAttribute?.('aria-checked', isAct ? 'true' : 'false');
       }
     }
+
+    const curTintMode = typeof getStatusTintMode === 'function' ? getStatusTintMode() : 'off';
+    const isTintOn = curTintMode === 'on';
+    const tintLblEl = document.getElementById?.('lbl-appearance-status-tint');
+    if (tintLblEl) tintLblEl.textContent = t.appearanceStatusTintLabel || 'Status Tinted Backgrounds';
+    const tintDescEl = document.getElementById?.('desc-appearance-status-tint');
+    if (tintDescEl) tintDescEl.textContent = t.appearanceStatusTintDesc || '';
+    const tintStates = t.appearanceStatusTintStates || { on: 'On', off: 'Off' };
+    const tintStateText = isTintOn ? tintStates.on || 'On' : tintStates.off || 'Off';
+    const tintValEl = document.getElementById?.('val-appearance-status-tint');
+    if (tintValEl) tintValEl.textContent = tintStateText;
+    const tintBtn = document.getElementById?.('btn-appearance-status-tint');
+    if (tintBtn) {
+      tintBtn.classList?.toggle?.('is-on', isTintOn);
+      tintBtn.setAttribute?.('aria-checked', isTintOn ? 'true' : 'false');
+      tintBtn.removeAttribute?.('aria-label');
+    }
     return true;
   }
 
@@ -26763,6 +28248,15 @@
           motionBtn.dataset?.motionPref || motionBtn.getAttribute?.('data-motion-pref') || '',
         ).trim();
         if (pref) setMotionPreference(pref);
+        return;
+      }
+      const tintBtn = e.target?.closest?.('#btn-appearance-status-tint');
+      if (tintBtn) {
+        const curTintMode = typeof getStatusTintMode === 'function' ? getStatusTintMode() : 'off';
+        const nextTintMode = curTintMode === 'on' ? 'off' : 'on';
+        if (typeof setStatusTintMode === 'function') {
+          setStatusTintMode(nextTintMode);
+        }
         return;
       }
       const resetBtn = e.target?.closest?.('#btn-appearance-reset');
@@ -28385,6 +29879,7 @@
         'data-thread-status',
         'data-running-status',
         'data-tasks-status',
+        'data-overview-status',
         'data-task-visual-status',
       ]) {
         const nextVal = nextEl.getAttribute(attr);
@@ -28861,6 +30356,78 @@
     if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
   }
 
+  function patchRunningSectionInPlace(existingCard, nextCard) {
+    syncElementAttributes(existingCard, nextCard);
+    reconcileKeyedChildren(
+      existingCard,
+      nextCard.children ? [...nextCard.children] : [],
+      (el, idx) =>
+        el?.classList?.contains?.('running-hdr')
+          ? 'hdr'
+          : el?.classList?.contains?.('running-list')
+            ? 'list'
+            : `idx:${idx}`,
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('running-list')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el) => el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
+            typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
+          );
+        } else {
+          patchElementInPlace(existPart, nextPart);
+        }
+      },
+    );
+  }
+
+  function patchTasksSectionInPlace(existingCard, nextCard) {
+    syncElementAttributes(existingCard, nextCard);
+    reconcileKeyedChildren(
+      existingCard,
+      nextCard.children ? [...nextCard.children] : [],
+      (el, idx) =>
+        el?.classList?.contains?.('tasks-hdr')
+          ? 'hdr'
+          : el?.classList?.contains?.('tasks-body')
+            ? 'body'
+            : `idx:${idx}`,
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('tasks-body')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el, idx) => {
+              const head = el?.querySelector?.('.tasks-subhead');
+              return head
+                ? head.classList?.contains?.('warn')
+                  ? 'subsec:warn'
+                  : 'subsec:normal'
+                : `idx:${idx}`;
+            },
+            (existSub, nextSub) => {
+              syncElementAttributes(existSub, nextSub);
+              reconcileKeyedChildren(
+                existSub,
+                nextSub.children ? [...nextSub.children] : [],
+                (el) =>
+                  el?.classList?.contains?.('tasks-subhead')
+                    ? 'subhead'
+                    : el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
+                typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
+              );
+            },
+          );
+        } else {
+          patchElementInPlace(existPart, nextPart);
+        }
+      },
+    );
+  }
+
   function updateOverviewTopDom(topEl, html) {
     if (!topEl) return;
     if (!canReconcileDom(topEl) || !(topEl.children && topEl.children.length > 0)) {
@@ -28876,86 +30443,47 @@
       if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
       return;
     }
+    const getLiveSectionKey = (el, idx) =>
+      el?.classList?.contains?.('overview-live-hdr') || el?.classList?.contains?.('tasks-hdr')
+        ? 'hdr'
+        : el?.id === 'tasks-progress-card'
+          ? 'tasks'
+          : el?.classList?.contains?.('running-card')
+            ? 'running'
+            : el?.classList?.contains?.('overview-live-divider')
+              ? 'divider'
+              : `idx:${idx}`;
+    const patchLiveSection = (existingSec, nextSec) => {
+      if (existingSec.classList?.contains?.('running-card')) {
+        patchRunningSectionInPlace(existingSec, nextSec);
+        return;
+      }
+      if (existingSec.id === 'tasks-progress-card') {
+        patchTasksSectionInPlace(existingSec, nextSec);
+        return;
+      }
+      patchElementInPlace(existingSec, nextSec);
+    };
     const getTopKey = (el) =>
-      el?.id === 'tasks-progress-card'
-        ? 'tasks'
-        : el?.classList?.contains?.('running-card')
-          ? 'running'
-          : '';
+      el?.classList?.contains?.('overview-live-card')
+        ? 'overview-live'
+        : el?.id === 'tasks-progress-card'
+          ? 'tasks'
+          : el?.classList?.contains?.('running-card')
+            ? 'running'
+            : '';
     reconcileKeyedChildren(topEl, nextChildren, getTopKey, (existingCard, nextCard) => {
-      if (existingCard.classList?.contains?.('running-card')) {
+      if (existingCard.classList?.contains?.('overview-live-card')) {
         syncElementAttributes(existingCard, nextCard);
         reconcileKeyedChildren(
           existingCard,
           nextCard.children ? [...nextCard.children] : [],
-          (el, idx) =>
-            el?.classList?.contains?.('running-hdr')
-              ? 'hdr'
-              : el?.classList?.contains?.('running-list')
-                ? 'list'
-                : `idx:${idx}`,
-          (existPart, nextPart) => {
-            if (existPart.classList?.contains?.('running-list')) {
-              syncElementAttributes(existPart, nextPart);
-              reconcileKeyedChildren(
-                existPart,
-                nextPart.children ? [...nextPart.children] : [],
-                (el) => el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
-                typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
-              );
-            } else {
-              patchElementInPlace(existPart, nextPart);
-            }
-          },
+          getLiveSectionKey,
+          patchLiveSection,
         );
         return;
       }
-      if (existingCard.id === 'tasks-progress-card') {
-        syncElementAttributes(existingCard, nextCard);
-        reconcileKeyedChildren(
-          existingCard,
-          nextCard.children ? [...nextCard.children] : [],
-          (el, idx) =>
-            el?.classList?.contains?.('tasks-hdr')
-              ? 'hdr'
-              : el?.classList?.contains?.('tasks-body')
-                ? 'body'
-                : `idx:${idx}`,
-          (existPart, nextPart) => {
-            if (existPart.classList?.contains?.('tasks-body')) {
-              syncElementAttributes(existPart, nextPart);
-              reconcileKeyedChildren(
-                existPart,
-                nextPart.children ? [...nextPart.children] : [],
-                (el, idx) => {
-                  const head = el?.querySelector?.('.tasks-subhead');
-                  return head
-                    ? head.classList?.contains?.('warn')
-                      ? 'subsec:warn'
-                      : 'subsec:normal'
-                    : `idx:${idx}`;
-                },
-                (existSub, nextSub) => {
-                  syncElementAttributes(existSub, nextSub);
-                  reconcileKeyedChildren(
-                    existSub,
-                    nextSub.children ? [...nextSub.children] : [],
-                    (el) =>
-                      el?.classList?.contains?.('tasks-subhead')
-                        ? 'subhead'
-                        : el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
-                    typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
-                  );
-                },
-              );
-            } else {
-              patchElementInPlace(existPart, nextPart);
-            }
-          },
-        );
-        return;
-      }
-      patchElementInPlace(existingCard, nextCard);
+      patchLiveSection(existingCard, nextCard);
     });
   }
 
@@ -29430,10 +30958,17 @@
           (!coordTasksCap || prevHasViewSeg === hasActiveTasks)
         ) {
           if (!hasOverviewTopCache || lastOverviewTopRenderKey !== nextOverviewTopKey || !topEl.innerHTML) {
-            const nextTopHtml = [
-              renderRunningCard(working, decisionThreadIds),
-              renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds),
-            ].join('');
+            const nextTopHtml =
+              typeof renderOverviewLiveCard === 'function'
+                ? renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
+                : [
+                    typeof renderRunningCard === 'function'
+                      ? renderRunningCard(working, decisionThreadIds)
+                      : '',
+                    typeof renderTasksCard === 'function'
+                      ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
+                      : '',
+                  ].join('');
             if (typeof updateOverviewTopDom === 'function') {
               updateOverviewTopDom(topEl, nextTopHtml);
             } else {
@@ -29516,9 +31051,22 @@
               `;
               if (coordTasksCap) bindOverviewEvents(cardsEl);
             } else {
+              const nextTopHtml =
+                active.length > 0
+                  ? typeof renderOverviewLiveCard === 'function'
+                    ? renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
+                    : [
+                        typeof renderRunningCard === 'function'
+                          ? renderRunningCard(working, decisionThreadIds)
+                          : '',
+                        typeof renderTasksCard === 'function'
+                          ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
+                          : '',
+                      ].join('')
+                  : '';
               cardsEl.innerHTML = [
                 active.length > 0
-                  ? `<div id="o2-overview-top" class="o2-overview-top">${renderRunningCard(working, decisionThreadIds)}${renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)}</div>`
+                  ? `<div id="o2-overview-top" class="o2-overview-top">${nextTopHtml}</div>`
                   : '',
                 renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
               ]
@@ -31573,6 +33121,9 @@
     }
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
     }
     clearToast({ target: 'board' });
     settingsScreenOpen = true;
@@ -33854,6 +35405,9 @@
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
+    }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
@@ -34919,7 +36473,8 @@
         : {}),
       ...(meta.sourceMsgId ? { sourceMsgId: String(meta.sourceMsgId) } : {}),
     });
-    if (composerQuoteMetaMap.size > 300) {
+    const maxMetaCap = typeof COMPOSER_QUOTE_META_MAX === 'number' ? COMPOSER_QUOTE_META_MAX : 1200;
+    if (composerQuoteMetaMap.size > maxMetaCap) {
       const activeIds = new Set(
         (typeof pendingComposerQuotes !== 'undefined' && Array.isArray(pendingComposerQuotes)
           ? pendingComposerQuotes
@@ -34927,7 +36482,7 @@
         ).map((q) => q?.id),
       );
       for (const k of composerQuoteMetaMap.keys()) {
-        if (composerQuoteMetaMap.size <= 300) break;
+        if (composerQuoteMetaMap.size <= maxMetaCap) break;
         if (!activeIds.has(k)) composerQuoteMetaMap.delete(k);
       }
     }
@@ -36896,9 +38451,9 @@
     const text = truncateQuoteTextSafe(rawText);
     if (!text) return false;
     const t = typeof L === 'function' ? L() : {};
-    const maxCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 5;
+    const maxCount = typeof MAX_COMPOSER_QUOTES === 'number' ? MAX_COMPOSER_QUOTES : 20;
     const maxTotalChars =
-      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 16000;
+      typeof MAX_COMPOSER_QUOTE_TOTAL_CHARS === 'number' ? MAX_COMPOSER_QUOTE_TOTAL_CHARS : 24000;
     const chatInputEl = getComposerInputEl();
     const isRich = isRichComposerEditorEl(chatInputEl);
 
@@ -42332,6 +43887,9 @@
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
+    }
     const prevTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
     const targetTab = nextTab === 'library' || nextTab === 'archived' ? nextTab : 'threads';
     document.querySelectorAll('.nav-tab').forEach((b) => {
@@ -43271,6 +44829,14 @@
         return;
       }
       if (typeof openDossierTaskKey !== 'undefined' && openDossierTaskKey) {
+        if (typeof dossierTodoDragState !== 'undefined' && dossierTodoDragState) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: true });
+          }
+          return;
+        }
         if (typeof dossierTodoEditIndex !== 'undefined' && dossierTodoEditIndex >= 0) {
           dossierTodoEditIndex = -1;
           dossierTodoEditHash = '';
@@ -44578,6 +46144,9 @@
     if (panelHidden && typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
     }
+    if (panelHidden && typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
+    }
     if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (!panelHidden) {
@@ -44608,6 +46177,7 @@
     window.addEventListener('blur', () => {
       isWindowBlurred = true;
       if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
+      if (typeof cancelDossierTodoDrag === 'function') cancelDossierTodoDrag({ flush: true });
       if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
       if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     });
@@ -47724,6 +49294,9 @@
   async function start() {
     if (typeof applyMotionPreference === 'function' && typeof getMotionPreference === 'function') {
       applyMotionPreference(getMotionPreference());
+    }
+    if (typeof applyStatusTintMode === 'function' && typeof getStatusTintMode === 'function') {
+      applyStatusTintMode(getStatusTintMode());
     }
     applyLocale('en');
     await syncHostConversationScope();

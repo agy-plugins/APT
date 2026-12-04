@@ -944,8 +944,8 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
 
   execFileSync(process.execPath, ['--check', APP_JS_PATH]);
 
-  assert.ok(main.includes('const SERVER_API_REVISION = 25;'));
-  assert.ok(app.includes('const EXPECTED_SERVER_API_REVISION = 25;'));
+  assert.ok(main.includes('const SERVER_API_REVISION = 26;'));
+  assert.ok(app.includes('const EXPECTED_SERVER_API_REVISION = 26;'));
   assert.ok(main.includes("'coordinator_task_archive_threads'"));
   assert.ok(app.includes("serverCapabilities.has('coordinator_task_archive_threads')"));
   assert.ok(app.includes('function supportsCoordinatorTaskArchiveThreads()'));
@@ -1182,7 +1182,7 @@ test('Stage 3 VM 1: capability gating (< rev 20 degradation) & live upgrade on r
   assert.equal(cardsEl.querySelector('#coord-tasks-btn-new'), null);
   assert.equal(cardsEl.querySelector('#coord-tasks-view-seg'), null);
   assert.equal(cardsEl.querySelector('.pt-ctask-thread-badge'), null);
-  assert.ok(cardsEl.querySelector('#tasks-progress-card'), 'Legacy Swarm card stays intact');
+  assert.ok(cardsEl.querySelector('#o2-overview-top .overview-live-card .running-card'), 'Legacy Swarm overview live card stays intact');
   assert.equal(doc.getElementById('f-task-field').hidden, true);
   assert.equal(doc.getElementById('archived-task-filter-wrap').hidden, true);
   assert.equal(doc.getElementById('archived-tasks-section').hidden, true);

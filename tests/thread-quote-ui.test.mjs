@@ -1388,7 +1388,7 @@ function createQuoteSandbox(options = {}) {
   };
 }
 
-test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 25, 19 CSS infinite blocks, HTML/CSS contracts', () => {
+test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 26, 19 CSS infinite blocks, HTML/CSS contracts', () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const css = readFileSync(THEME_CSS_PATH, 'utf8');
   const html = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -1411,8 +1411,8 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 25, 
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.equal(appJs.includes('hoverTitle'), false, 'Dead hoverTitle branch must remain removed');
 
-  // Revision 24 preserved
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*25\s*;/);
+  // Revision 26 aligned
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*26\s*;/);
   assert.match(appJs, /serverCapabilities\.has\('thread_message_quotes'\)/);
 
   // Strictly 19 infinite CSS rules (strip comments first)
@@ -1488,6 +1488,15 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 25, 
     assert.equal(typeof i18nCtx.I18N.en[k], typeof i18nCtx.I18N['zh-CN'][k]);
     assert.equal(typeof i18nCtx.I18N.en[k], typeof i18nCtx.I18N['zh-TW'][k]);
   }
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    const countToast = i18nCtx.I18N[loc].quoteLimitCountToast(20);
+    const charsToast = i18nCtx.I18N[loc].quoteLimitCharsToast(24000);
+    assert.ok(countToast.includes('20') && !countToast.includes('\u00b7'));
+    assert.ok(charsToast.includes('24000') && !charsToast.includes('\u00b7'));
+  }
+  assert.match(appJs, /const\s+MAX_COMPOSER_QUOTES\s*=\s*20\s*;/);
+  assert.match(appJs, /const\s+MAX_COMPOSER_QUOTE_TOTAL_CHARS\s*=\s*24000\s*;/);
+  assert.match(appJs, /const\s+MAX_COMPOSER_SEGMENTS\s*=\s*64\s*;/);
 });
 
 test('canUseSelectionQuote guard strictly blocks External Codex, task_dossier_refresh, hidden/disabled composer, and modals', () => {
@@ -1970,16 +1979,17 @@ test('Inline composer quote chips caps/dedup, assistant footer [data-quote-msg],
   assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 1);
   assert.equal(dom.getEl('composer-quote-bar').hidden, true);
 
-  // Deduplication + max 5 quotes + single delete via chip click -> preview popover remove button
+  // Deduplication + max 20 quotes (>5 like 8..20 preserved) + single delete via chip click -> preview popover remove button
   assert.equal(api.addComposerQuote('Assistant full advice'), true);
   assert.equal(api.getState().pendingComposerQuotes.length, 1, 'Duplicate quote text must deduplicate');
-  for (let i = 2; i <= 5; i += 1) {
-    assert.equal(api.addComposerQuote(`Quote item ${i}`), true);
+  for (let i = 2; i <= 20; i += 1) {
+    assert.equal(api.addComposerQuote(`Quote item ${i}`), true, `Quote ${i} must succeed under cap 20`);
   }
-  assert.equal(api.getState().pendingComposerQuotes.length, 5);
-  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 5);
-  assert.equal(api.addComposerQuote('Quote item 6'), false, '6th quote must be blocked at cap 5');
-  assert.ok(toastCalls.some((t) => t.tone === 'warn'));
+  assert.equal(api.getState().pendingComposerQuotes.length, 20);
+  assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 20);
+  toastCalls.length = 0;
+  assert.equal(api.addComposerQuote('Quote item 21'), false, '21st quote must be blocked at cap 20');
+  assert.ok(toastCalls.some((t) => t.tone === 'warn' && String(t.msg).includes('20')));
 
   // Click 1st inline chip to highlight & open preview popover, then click Remove button
   const firstChip = inputEl.querySelectorAll('.composer-quote-chip')[0];
@@ -1990,15 +2000,29 @@ test('Inline composer quote chips caps/dedup, assistant footer [data-quote-msg],
   const rmPreviewBtn = dom.getEl('pt-composer-quote-preview').querySelector('[data-quote-preview-action="remove"]');
   assert.ok(rmPreviewBtn);
   dom.getEl('pt-composer-quote-preview').dispatchEvent({ type: 'click', target: rmPreviewBtn });
-  assert.equal(api.getState().pendingComposerQuotes.length, 4);
+  assert.equal(api.getState().pendingComposerQuotes.length, 19);
   assert.equal(api.getState().pendingComposerQuotes[0].text, 'Quote item 2');
   assert.equal(dom.getEl('pt-composer-quote-preview').hidden, true);
+  assert.equal(api.addComposerQuote('Quote item 21'), true, 'After removing 1, 20th slot accepts Quote item 21');
+  assert.equal(api.getState().pendingComposerQuotes.length, 20);
 
-  // Total 16000 char limit
+  // Total 24000 char limit
   api.clearComposerQuotes();
+  toastCalls.length = 0;
+  assert.equal(api.addComposerQuote('W'.repeat(6000)), true);
   assert.equal(api.addComposerQuote('X'.repeat(6000)), true);
   assert.equal(api.addComposerQuote('Y'.repeat(6000)), true);
-  assert.equal(api.addComposerQuote('Z'.repeat(4001)), false, 'Exceeding 16000 total chars must be blocked');
+  assert.equal(api.addComposerQuote('Z'.repeat(6000)), true);
+  assert.equal(api.addComposerQuote('Q'.repeat(1)), false, 'Exceeding 24000 total chars must be blocked');
+  assert.ok(toastCalls.some((t) => t.tone === 'warn' && String(t.msg).includes('24000')));
+
+  api.clearComposerQuotes();
+  assert.equal(api.addComposerQuote('A'.repeat(6000)), true);
+  assert.equal(api.addComposerQuote('B'.repeat(6000)), true);
+  assert.equal(api.addComposerQuote('C'.repeat(6000)), true);
+  assert.equal(api.addComposerQuote('D'.repeat(5000)), true);
+  assert.equal(api.addComposerQuote('E'.repeat(1001)), false, '23000 + 1001 > 24000 must be blocked');
+  assert.equal(api.addComposerQuote('E'.repeat(1000)), true, 'Exact 24000 total chars must succeed');
 
   // 2. Per-thread draft Map isolates threads, drawer close saves/clears active editor without losing draft, workspace switch clears all drafts
   api.setCachedThreads([
@@ -2174,24 +2198,33 @@ test('User bubble renders structured quotes & safe leading Markdown fallback, ex
     },
   );
 
-  // P1-2: > 6000 single block, > 5 blocks, or > 16000 total chars MUST fallback cleanly with ZERO truncation
+  // P1-2: > 6000 single block, > 20 blocks, or > 24000 total chars MUST fallback cleanly with ZERO truncation; <= 20 blocks (e.g. 8) extract cleanly
   const oversizedSingle = `> ${'Z'.repeat(6050)}\n\nFollow up body`;
   assert.deepEqual(
     JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(oversizedSingle))),
     { quotes: [], body: oversizedSingle },
     'P1-2: >6000 char leading > block must fall back intact without losing tail characters',
   );
-  const sixBlocks = Array.from({ length: 6 }, (_, i) => `> block ${i + 1}`).join('\n\n') + '\n\nTail';
+  const eightBlocks = Array.from({ length: 8 }, (_, i) => `> block ${i + 1}`).join('\n\n') + '\n\nBody 8';
   assert.deepEqual(
-    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(sixBlocks))),
-    { quotes: [], body: sixBlocks },
-    'P1-2: >5 leading > blocks must fall back intact',
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(eightBlocks))),
+    {
+      quotes: Array.from({ length: 8 }, (_, i) => ({ label: 'Quote', text: `block ${i + 1}` })),
+      body: 'Body 8',
+    },
+    '8 leading > blocks must be extracted cleanly under cap 20',
   );
-  const overTotal = [5500, 5500, 5500].map((n) => `> ${'K'.repeat(n)}`).join('\n\n') + '\n\nEnd';
+  const twentyOneBlocks = Array.from({ length: 21 }, (_, i) => `> block ${i + 1}`).join('\n\n') + '\n\nTail';
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(twentyOneBlocks))),
+    { quotes: [], body: twentyOneBlocks },
+    'P1-2: >20 leading > blocks must fall back intact',
+  );
+  const overTotal = [5500, 5500, 5500, 5500, 2001].map((n) => `> ${'K'.repeat(n)}`).join('\n\n') + '\n\nEnd';
   assert.deepEqual(
     JSON.parse(JSON.stringify(api.extractLeadingMarkdownQuotes(overTotal))),
     { quotes: [], body: overTotal },
-    'P1-2: >16000 total quoted chars must fall back intact',
+    'P1-2: >24000 total quoted chars must fall back intact',
   );
 
   // P2-2: Historical structured item.quotes preserves leading spaces/tabs on line 1
@@ -2857,4 +2890,84 @@ test('Review thr-428 P1-3 & P2: Chromium empty [Text(""), <br>] / <div><br></div
   assert.equal(inputEl.querySelectorAll('.composer-quote-chip').length, 1, 'Trailing quote chip must be preserved');
   assert.equal(api.readComposerPlainText(inputEl), ' keep-tail');
   assert.ok(logicBeforeHost.includes('\uFFFC'));
+});
+
+test('Quote limit fallback literals (20/24000) in VM-sliced functions & renderedUserQuoteMetaMap high-capacity non-eviction', () => {
+  // 1. Standalone VM slice without top-level MAX_COMPOSER_* constants must still default to 20 quotes & 24000 total chars
+  const appJs = readFileSync(APP_JS_PATH, 'utf8').replace(/\r\n/g, '\n');
+  const normQuoteFn = extractBalancedFn(appJs, 'normalizeQuoteText');
+  const truncQuoteFn = extractBalancedFn(appJs, 'truncateQuoteTextSafe');
+  const extractMdFn = extractBalancedFn(appJs, 'extractLeadingMarkdownQuotes');
+  const addQuoteFn = extractBalancedFn(appJs, 'addComposerQuote');
+  const pendingQuotes = [];
+  const sliceToasts = [];
+  const sliceCtx = {
+    Math,
+    Number,
+    String,
+    Array,
+    Boolean,
+    Object,
+    pendingComposerQuotes: pendingQuotes,
+    canUseSelectionQuote: () => true,
+    L: () => ({
+      quoteLimitCountToast: (max) => `max:${max}`,
+      quoteLimitCharsToast: (maxChars) => `chars:${maxChars}`,
+    }),
+    getComposerInputEl: () => null,
+    isRichComposerEditorEl: () => false,
+    hideSelectionQuotePopover: () => {},
+    renderComposerQuoteBar: () => {},
+    syncSendButtonState: () => {},
+    flashToast: (msg) => sliceToasts.push(msg),
+    quoteSeqCounter: 0,
+  };
+  vm.runInNewContext(
+    `${normQuoteFn}\n${truncQuoteFn}\n${extractMdFn}\n${addQuoteFn}\n` +
+      `this.extractLeadingMarkdownQuotes = extractLeadingMarkdownQuotes;\n` +
+      `this.addComposerQuote = addComposerQuote;`,
+    sliceCtx,
+  );
+  const twentyMd = Array.from({ length: 20 }, (_, i) => `> q${i + 1}`).join('\n\n') + '\n\nDone';
+  const parsed20 = sliceCtx.extractLeadingMarkdownQuotes(twentyMd);
+  assert.equal(parsed20.quotes.length, 20, 'Sliced extractLeadingMarkdownQuotes must allow 20 blocks without top-level consts');
+  assert.equal(parsed20.body, 'Done');
+  const twentyOneMd = Array.from({ length: 21 }, (_, i) => `> q${i + 1}`).join('\n\n') + '\n\nDone';
+  assert.equal(sliceCtx.extractLeadingMarkdownQuotes(twentyOneMd).quotes.length, 0);
+
+  for (let i = 1; i <= 20; i += 1) {
+    assert.equal(sliceCtx.addComposerQuote(`sliced-${i}`), true);
+  }
+  assert.equal(sliceCtx.addComposerQuote('sliced-21'), false);
+  assert.equal(sliceToasts[0], 'max:20');
+
+  pendingQuotes.length = 0;
+  sliceToasts.length = 0;
+  assert.equal(sliceCtx.addComposerQuote('A'.repeat(6000)), true);
+  assert.equal(sliceCtx.addComposerQuote('B'.repeat(6000)), true);
+  assert.equal(sliceCtx.addComposerQuote('C'.repeat(6000)), true);
+  assert.equal(sliceCtx.addComposerQuote('D'.repeat(6000)), true);
+  assert.equal(sliceCtx.addComposerQuote('E'), false);
+  assert.equal(sliceToasts[0], 'chars:24000');
+
+  // 2. renderedUserQuoteMetaMap retains >500 inline quotes (e.g. 30 messages x 20 quotes = 600) without premature eviction
+  const { api, dom } = createQuoteSandbox();
+  const stream = dom.getEl('chat-stream');
+  const bulkItems = Array.from({ length: 30 }, (_, msgIdx) => ({
+    id: `u-bulk-${msgIdx}`,
+    kind: 'user',
+    segments: Array.from({ length: 20 }, (_unused, qIdx) => ({
+      type: 'quote',
+      label: 'Quote',
+      text: `msg-${msgIdx}-quote-${qIdx}`,
+    })),
+  }));
+  api.renderThreadItems(bulkItems);
+  assert.equal(api.getState().renderedUserQuoteMetaSize, 600);
+  const earliestPill = stream.querySelector('[data-inline-quote-key="u-bulk-0:seg:0"]');
+  assert.ok(earliestPill);
+  stream.dispatchEvent({ type: 'click', target: earliestPill });
+  const previewCard = stream.querySelector('[data-inline-quote-preview-for="u-bulk-0"]');
+  assert.ok(previewCard && previewCard.hidden === false);
+  assert.ok(previewCard.textContent.includes('msg-0-quote-0'));
 });
