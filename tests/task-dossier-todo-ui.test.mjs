@@ -1064,6 +1064,12 @@ test('Static contracts: rev 26, 36 capabilities, 3-locale I18N symmetry, CSS lig
     '.pt-dossier-todo-toolbar',
     '.pt-dossier-todo-list',
     '.pt-dossier-todo-item',
+    '.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"])',
+    '.pt-dossier-todo-item[data-todo-depth="1"]',
+    '.pt-dossier-todo-item[data-todo-depth="2"]',
+    '.pt-dossier-todo-item[data-todo-indent="3"]',
+    '.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::before',
+    '.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::after',
     '.pt-dossier-todo-item.is-dragging',
     '.pt-dossier-todo-item.is-drop-before::before',
     '.pt-dossier-todo-item.is-drop-after::after',
@@ -1075,6 +1081,8 @@ test('Static contracts: rev 26, 36 capabilities, 3-locale I18N symmetry, CSS lig
     '.pt-dossier-todo-bulkbar',
     ':root[data-theme="light"] .pt-dossier-todo-conflict',
     ':root[data-theme="light"] .pt-dossier-todo-item',
+    ':root[data-theme="light"] .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]):not(.is-selected):not(.is-dragging):not(.is-advancing)',
+    ':root[data-theme="light"] .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::before',
     ':root[data-theme="light"] .pt-dossier-todo-item.is-dragging',
     ':root[data-theme="light"] .pt-dossier-todo-bulkbar',
   ]) {
@@ -1082,12 +1090,20 @@ test('Static contracts: rev 26, 36 capabilities, 3-locale I18N symmetry, CSS lig
   }
   const mq360Idx = css.indexOf('@media (max-width: 360px)');
   assert.ok(mq360Idx > 0);
-  assert.ok(css.slice(mq360Idx).includes('.pt-dossier-todo-reorder'));
+  const mq360Slice = css.slice(mq360Idx);
+  assert.ok(mq360Slice.includes('.pt-dossier-todo-reorder'));
+  assert.ok(mq360Slice.includes('.pt-dossier-todo-item[data-todo-depth="1"]'));
+  assert.ok(mq360Slice.includes('.pt-dossier-todo-item[data-todo-depth="2"]'));
+  assert.ok(mq360Slice.includes('.pt-dossier-todo-item[data-todo-indent="3"]'));
   const mq320Idx = css.indexOf('@media (max-width: 320px)');
   assert.ok(mq320Idx > 0);
   const mq320Slice = css.slice(mq320Idx);
   assert.ok(mq320Slice.includes('.pt-dossier-todo-add-row'));
   assert.ok(mq320Slice.includes('.pt-dossier-todo-bulkbar-row'));
+  assert.ok(mq320Slice.includes('.pt-dossier-todo-item[data-todo-depth="1"]'));
+  assert.ok(mq320Slice.includes('.pt-dossier-todo-item[data-todo-indent="3"]'));
+  // Ensure nested guide pseudo-elements stay on > .pt-dossier-todo-row and never collide with .is-drop-before::before / .is-drop-after::after
+  assert.equal(/\.pt-dossier-todo-item[^\s,{]*\[data-todo-(?:depth|indent)[^\]]*\][^\s,{]*::(?:before|after)\b/.test(cssNoComments), false);
 
   // 3-locale I18N parity
   const i18nSlice = sliceBetween(app, 'const I18N = {', 'let curLocale =');
@@ -3706,6 +3722,140 @@ test('Todo Drag P2 guards: 409 discards stale deferred snapshot, no-op restores 
     assert.equal(doc._docListeners.length, baselineDocListeners);
 
     delete pane.innerHTML;
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Nested todo visual hierarchy (thr-488 P2-3): emits data-todo-depth, clamped data-todo-indent <= 3, and .is-nested without breaking drag classes', async () => {
+  const todos = [
+    makeTodoRecord(0, 'Root Step', false, 4, 'h-d0', { indent: '', indentWidth: 0, depth: 0, parentTodoIndex: null, siblingGroupId: 0, subtreeEndIndex: 5 }),
+    makeTodoRecord(1, 'Level 1 Child', false, 5, 'h-d1', { indent: '  ', indentWidth: 2, depth: 1, parentTodoIndex: 0, siblingGroupId: 1, subtreeEndIndex: 5 }),
+    makeTodoRecord(2, 'Level 2 Grandchild', false, 6, 'h-d2', { indent: '    ', indentWidth: 4, depth: 2, parentTodoIndex: 1, siblingGroupId: 2, subtreeEndIndex: 5 }),
+    makeTodoRecord(3, 'Level 3 Great-grandchild', false, 7, 'h-d3', { indent: '      ', indentWidth: 6, depth: 3, parentTodoIndex: 2, siblingGroupId: 3, subtreeEndIndex: 5 }),
+    makeTodoRecord(4, 'Level 4 Clamped Child', false, 8, 'h-d4', { indent: '        ', indentWidth: 8, depth: 4, parentTodoIndex: 3, siblingGroupId: 4, subtreeEndIndex: 5 }),
+    makeTodoRecord(5, 'Root Peer', false, 9, 'h-d0b', { indent: '', indentWidth: 0, depth: 0, parentTodoIndex: null, siblingGroupId: 0, subtreeEndIndex: 6 }),
+  ];
+
+  const env = await bootDossierTodoSandbox({
+    onFetch: ({ url }) => {
+      const serverInfo = {
+        apiRevision: 26,
+        capabilities: [
+          'coordinator_tasks',
+          'coordinator_task_dossier',
+          'task_dossier_todo_edit',
+          'task_dossier_todo_advance',
+          'task_dossier_todo_reorder',
+        ],
+      };
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo-todo',
+            projectId: 'proj-todo',
+            workspacePath: '/repo-todo',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1', title: '[Coordinator]' },
+            tasks: [
+              {
+                taskKey: 'tsk-001',
+                localId: 'tsk-001',
+                title: 'Depth Visual Task',
+                status: 'active',
+                briefPath: '.agents/tasks/tsk-001.md',
+                roadmapSummary: summarizeTodos(todos),
+                counts: { active: 0, archived: 0, total: 0 },
+              },
+            ],
+            threads: [],
+            archivedCount: 0,
+            decisions: [],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/task_dossier')) {
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo-todo',
+            task: {
+              taskKey: 'tsk-001',
+              localId: 'tsk-001',
+              title: 'Depth Visual Task',
+              status: 'active',
+              briefPath: '.agents/tasks/tsk-001.md',
+              roadmapSummary: summarizeTodos(todos),
+            },
+            dossier: {
+              exists: true,
+              briefPath: '.agents/tasks/tsk-001.md',
+              content: buildTodoDossierMarkdown('[tsk-001] Depth Visual Task', todos),
+              contentSha256: 'sha-depth-visual',
+              roadmapSummary: summarizeTodos(todos),
+              todos,
+              hasTodosSection: true,
+              updatedAt: '2026-12-04T09:10:00.000Z',
+            },
+            timeline: [],
+            docs: [],
+            serverInfo,
+          },
+        };
+      }
+      return { json: { ok: true, serverInfo } };
+    },
+  });
+
+  try {
+    const { api, doc } = env;
+    await api.openTaskDossierDrawer('tsk-001', { view: 'overview' });
+    await flushMicrotasks(6);
+    const pane = doc.getElementById('dossier-pane-overview');
+    const items = pane.querySelectorAll('.pt-dossier-todo-item');
+    assert.equal(items.length, 6);
+
+    const expected = [
+      { depth: '0', indent: '0', nested: false },
+      { depth: '1', indent: '1', nested: true },
+      { depth: '2', indent: '2', nested: true },
+      { depth: '3', indent: '3', nested: true },
+      { depth: '4', indent: '3', nested: true },
+      { depth: '0', indent: '0', nested: false },
+    ];
+    for (let i = 0; i < expected.length; i += 1) {
+      assert.equal(items[i].getAttribute('data-todo-depth'), expected[i].depth);
+      assert.equal(items[i].getAttribute('data-todo-indent'), expected[i].indent);
+      assert.equal(items[i].classList.contains('is-nested'), expected[i].nested);
+      items[i]._rect = { top: i * 40, left: 0, width: 320, height: 36, bottom: i * 40 + 36, right: 320 };
+    }
+
+    // Dragging Root Step (0, subtree 0..4) across Root Peer (5) preserves .is-nested & depth attrs after drag cancel
+    items[0].querySelector('[data-action="dossier-todo-drag"]').dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      pointerId: 120,
+      clientX: 10,
+      clientY: 18,
+      bubbles: true,
+    });
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 120, clientX: 10, clientY: 225 });
+    for (let i = 0; i <= 4; i += 1) {
+      assert.equal(items[i].classList.contains('is-dragging'), true);
+      assert.equal(items[i].classList.contains('is-nested'), expected[i].nested);
+    }
+    assert.equal(items[5].classList.contains('is-drop-after'), true);
+
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    for (let i = 0; i < expected.length; i += 1) {
+      assert.equal(items[i].classList.contains('is-dragging'), false);
+      assert.equal(items[i].classList.contains('is-drop-after'), false);
+      assert.equal(items[i].classList.contains('is-nested'), expected[i].nested);
+      assert.equal(items[i].getAttribute('data-todo-indent'), expected[i].indent);
+    }
   } finally {
     env.cleanup();
   }

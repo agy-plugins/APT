@@ -10674,29 +10674,42 @@ a.btn-link-primary:hover {
 
 .decision-card {
   position: relative;
-  padding: 9px 11px 10px 12px;
+  padding: 9px 11px 10px;
   border-radius: var(--pt-r-md);
   background: color-mix(in srgb, var(--pt-bg) 38%, var(--pt-surface-1));
-  border: 1px solid color-mix(in srgb, var(--pt-warn) 24%, var(--pt-line));
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--pt-warn) 84%, transparent), var(--pt-shadow-sm);
+  border: 1px solid color-mix(in srgb, var(--pt-warn) 26%, var(--pt-line));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--pt-warn) 10%, transparent), var(--pt-shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease), opacity 0.14s ease;
+  transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease), box-shadow 0.14s var(--pt-ease), opacity 0.14s ease;
 }
 .decision-card:hover {
   border-color: color-mix(in srgb, var(--pt-warn) 44%, var(--pt-line));
 }
 .decision-card.is-auto {
-  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--pt-warn) 52%, transparent), var(--pt-shadow-sm);
+  border-color: color-mix(in srgb, var(--pt-warn) 18%, var(--pt-line));
   background: color-mix(in srgb, var(--pt-bg) 52%, var(--pt-surface-1));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--pt-warn) 6%, transparent), var(--pt-shadow-sm);
+}
+.decision-card.is-auto:hover {
+  border-color: color-mix(in srgb, var(--pt-warn) 34%, var(--pt-line));
 }
 :root[data-theme="light"] .decision-card {
   background: #ffffff;
   border-color: color-mix(in srgb, var(--pt-warn) 28%, var(--pt-line));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+:root[data-theme="light"] .decision-card:hover {
+  border-color: color-mix(in srgb, var(--pt-warn) 44%, var(--pt-line));
 }
 :root[data-theme="light"] .decision-card.is-auto {
+  border-color: color-mix(in srgb, var(--pt-warn) 20%, var(--pt-line));
   background: color-mix(in srgb, #ffffff 88%, var(--pt-surface-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+:root[data-theme="light"] .decision-card.is-auto:hover {
+  border-color: color-mix(in srgb, var(--pt-warn) 34%, var(--pt-line));
 }
 .decision-card.is-busy {
   opacity: 0.72;
@@ -10991,7 +11004,7 @@ a.btn-link-primary:hover {
 
 @media (max-width: 360px) {
   .decision-card {
-    padding: 8px 10px 9px 11px;
+    padding: 8px 10px 9px;
   }
   .decision-top {
     gap: 5px;
@@ -11007,7 +11020,7 @@ a.btn-link-primary:hover {
 
 @media (max-width: 320px) {
   .decision-card {
-    padding: 8px 9px 9px 10px;
+    padding: 8px 9px 9px;
   }
   .decision-top {
     gap: 4px;
@@ -14667,6 +14680,54 @@ button.row-act.act-warn:hover:not(:disabled) {
   min-width: 0;
   transition: border-color 0.14s var(--pt-ease), background-color 0.14s var(--pt-ease), opacity 0.14s var(--pt-ease);
 }
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) {
+  margin-left: var(--pt-todo-indent, 36px);
+}
+.pt-dossier-todo-item[data-todo-depth="1"] {
+  --pt-todo-indent: 14px;
+}
+.pt-dossier-todo-item[data-todo-depth="2"] {
+  --pt-todo-indent: 26px;
+}
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]):not([data-todo-depth="1"]):not([data-todo-depth="2"]),
+.pt-dossier-todo-item[data-todo-indent="3"] {
+  --pt-todo-indent: 36px;
+}
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]):not(.is-selected):not(.is-dragging):not(.is-advancing) {
+  background: color-mix(in srgb, var(--pt-bg) 42%, var(--pt-surface-1));
+  border-color: color-mix(in srgb, var(--pt-line) 85%, transparent);
+}
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: -3px;
+  bottom: -3px;
+  width: 1.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pt-line-strong) 82%, transparent);
+  pointer-events: none;
+}
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::after {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 15px;
+  width: 7px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pt-line-strong) 76%, transparent);
+  pointer-events: none;
+}
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]):not(.is-editing) > .pt-dossier-todo-row {
+  flex-wrap: wrap;
+}
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) .pt-dossier-todo-text {
+  flex: 1 1 110px;
+}
+.pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) .pt-dossier-todo-acts {
+  margin-left: auto;
+}
 .pt-dossier-todo-list.is-todo-dragging {
   user-select: none;
 }
@@ -15255,6 +15316,14 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root[data-theme="light"] .pt-dossier-todo-item {
   background: #ffffff;
 }
+:root[data-theme="light"] .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]):not(.is-selected):not(.is-dragging):not(.is-advancing) {
+  background: color-mix(in srgb, var(--pt-surface-1) 52%, #ffffff);
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"] .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::before,
+:root[data-theme="light"] .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::after {
+  background: color-mix(in srgb, var(--pt-fg-2) 18%, var(--pt-line));
+}
 :root[data-theme="light"] .pt-dossier-todo-item.is-dragging {
   background: color-mix(in srgb, var(--pt-accent) 7%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-accent) 48%, var(--pt-line));
@@ -15413,6 +15482,23 @@ button.row-act.act-warn:hover:not(:disabled) {
   .pt-dossier-todo-row {
     flex-wrap: wrap;
   }
+  .pt-dossier-todo-item[data-todo-depth="1"] {
+    --pt-todo-indent: 10px;
+  }
+  .pt-dossier-todo-item[data-todo-depth="2"] {
+    --pt-todo-indent: 18px;
+  }
+  .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]):not([data-todo-depth="1"]):not([data-todo-depth="2"]),
+  .pt-dossier-todo-item[data-todo-indent="3"] {
+    --pt-todo-indent: 24px;
+  }
+  .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::before {
+    left: -6px;
+  }
+  .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::after {
+    left: -5px;
+    width: 4px;
+  }
   .pt-dossier-todo-reorder {
     gap: 1px;
   }
@@ -15480,6 +15566,23 @@ button.row-act.act-warn:hover:not(:disabled) {
   }
   .pt-dossier-todo-row {
     gap: 5px;
+  }
+  .pt-dossier-todo-item[data-todo-depth="1"] {
+    --pt-todo-indent: 8px;
+  }
+  .pt-dossier-todo-item[data-todo-depth="2"] {
+    --pt-todo-indent: 14px;
+  }
+  .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]):not([data-todo-depth="1"]):not([data-todo-depth="2"]),
+  .pt-dossier-todo-item[data-todo-indent="3"] {
+    --pt-todo-indent: 18px;
+  }
+  .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::before {
+    left: -5px;
+  }
+  .pt-dossier-todo-item[data-todo-depth]:not([data-todo-depth="0"]) > .pt-dossier-todo-row::after {
+    left: -4px;
+    width: 3.5px;
   }
   .pt-dossier-todo-add-row,
   .pt-dossier-todo-edit-row,
@@ -16002,7 +16105,35 @@ button.row-act.act-warn:hover:not(:disabled) {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-/* 5. Pending Decisions ID Badge (.decision-id-badge) */
+/* 5. Pending Decisions Cards & ID Badge (.decision-card, .decision-id-badge) */
+:root[data-status-tint="off"] .decision-card {
+  border-color: var(--pt-line);
+  background: color-mix(in srgb, var(--pt-bg) 38%, var(--pt-surface-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .decision-card.is-auto {
+  border-color: var(--pt-line);
+  background: color-mix(in srgb, var(--pt-bg) 52%, var(--pt-surface-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), var(--pt-shadow-sm);
+}
+:root[data-status-tint="off"] .decision-card:hover,
+:root[data-status-tint="off"] .decision-card.is-auto:hover {
+  border-color: var(--pt-line-strong);
+}
+:root[data-theme="light"][data-status-tint="off"] .decision-card {
+  border-color: var(--pt-line);
+  background: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+:root[data-theme="light"][data-status-tint="off"] .decision-card.is-auto {
+  border-color: var(--pt-line);
+  background: color-mix(in srgb, #ffffff 88%, var(--pt-surface-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+:root[data-theme="light"][data-status-tint="off"] .decision-card:hover,
+:root[data-theme="light"][data-status-tint="off"] .decision-card.is-auto:hover {
+  border-color: var(--pt-line-strong);
+}
 :root[data-status-tint="off"] .decision-id-badge {
   border-color: var(--pt-line);
   background: var(--pt-surface-2);
