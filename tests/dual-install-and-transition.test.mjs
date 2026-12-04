@@ -828,7 +828,7 @@ test('hook-handler PreInvocation delivers one-time [APT v2.0 Migration Notice] s
   const turn1Msgs = (turn1.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(turn1Msgs, /apt_coordinator/);
   assert.match(turn1Msgs, /\[APT v2\.0 Migration Notice\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 20);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[repoDir].directiveVersion, 21);
 
   // Turn 2: must NOT emit migration notice again (even after compaction simulation)
   const turn2Raw = await runHook('PreInvocation', {

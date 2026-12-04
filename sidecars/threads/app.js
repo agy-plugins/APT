@@ -31673,7 +31673,7 @@
         '/api/settings_save',
         '/api/settings_save_get',
         payload,
-        { timeoutMs: API_WRITE_TIMEOUT_MS, expectServerInfo: true },
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
       if (!res?.ok) {
         const msg = res?.error || t.settingsSaveErr;
