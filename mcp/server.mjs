@@ -133,7 +133,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
 
 const SERVER_INFO = {
   name: 'apt-coordinator',
-  version: '2.4.3',
+  version: '2.4.4',
 };
 
 const TOOLS = [
@@ -218,13 +218,13 @@ const TOOLS = [
         model: {
           type: 'string',
           description:
-            'Optional model override: tier alias ("pro", "flash", "flash_lite") or concrete model ID / enum. Omit by default to use the user\'s configured default model in Settings (worktree vs read-only vs review based on threadType / createWorktree); pass only when overriding.',
+            'Optional model override: tier alias ("pro", "flash", "flash_lite") or concrete model ID / enum. MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (worktree vs readonly vs review based on threadType / createWorktree); pass ONLY when the user explicitly requests a model override in chat.',
         },
         threadType: {
           type: 'string',
           enum: ['worktree', 'readonly', 'review'],
           description:
-            'Optional thread type / purpose: "worktree" (code editing in isolated Git worktree), "readonly" (fast read-only investigation), or "review" (code review / cross-review; uses the user\'s configured Review default model in Settings and defaults createWorktree to false when omitted). If omitted, inferred from createWorktree (true -> "worktree", false -> "readonly").',
+            'Optional thread type / purpose: "worktree" (code editing in isolated Git worktree), "readonly" (fast read-only investigation), or "review" (code review / cross-review; uses the user\'s configured Review default engine & model in Settings and defaults createWorktree to false when omitted). If omitted, inferred from createWorktree (true -> "worktree", false -> "readonly").',
         },
         createWorktree: {
           type: 'boolean',
@@ -235,19 +235,19 @@ const TOOLS = [
           type: 'string',
           enum: ['antigravity', 'codex'],
           description:
-            'Optional execution engine override: "antigravity" or "codex". Omit by default to use the configured default engine for the threadType in Settings (defaults to "antigravity").',
+            'Optional execution engine override: "antigravity" or "codex". MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (defaults to "antigravity"); pass ONLY when the user explicitly requests an engine override in chat.',
         },
         reasoningEffort: {
           type: 'string',
-          enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
           description:
-            'Optional Codex CLI reasoning effort override when engine resolves to "codex".',
+            'Optional Codex CLI reasoning effort override when engine resolves to "codex". MUST be omitted by default; pass ONLY when the user explicitly requests a reasoning effort override in chat.',
         },
         sandboxMode: {
           type: 'string',
           enum: ['read-only', 'workspace-write', 'danger-full-access'],
           description:
-            'Optional Codex CLI sandbox mode override for worktree threads (readonly/review threads always run read-only).',
+            'Optional Codex CLI sandbox mode override for worktree threads (readonly/review threads always run read-only). MUST be omitted by default; pass ONLY when the user explicitly requests a sandbox mode override in chat.',
         },
         taskId: {
           type: 'string',
@@ -423,7 +423,7 @@ const TOOLS = [
         },
         reasoningEffort: {
           type: 'string',
-          enum: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+          enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
           description: 'Optional Codex CLI reasoning effort override when continuing a Codex thread.',
         },
         workspacePath: {
@@ -843,13 +843,50 @@ async function handleToolCall(name, args = {}) {
       const linkedTaskLabel = linkedTask
         ? `${getTaskDisplayId(linkedTask) || t.taskLocalId || t.taskId} (${linkedTask.title})`
         : t.taskLocalId || t.taskId || '';
+      const engineSourceLabel = t.engineSource || 'default_fallback';
+      const modelSourceLabel = t.modelSource || 'default_fallback';
+      const overrideInfo =
+        t.settingsOverride && typeof t.settingsOverride === 'object' ? t.settingsOverride : null;
+      const overrideWarningLines = [];
+      if (overrideInfo?.engineOverridden && overrideInfo.engine) {
+        const eo = overrideInfo.engine;
+        overrideWarningLines.push(
+          `> - Engine overridden: \`${eo.overrideValue}\` (Settings default: \`${eo.settingsValue}\` [${eo.settingsSource}])`,
+        );
+      }
+      if (overrideInfo?.modelOverridden && overrideInfo.model) {
+        const mo = overrideInfo.model;
+        const overrideDisp =
+          mo.overrideDisplay && mo.overrideDisplay !== mo.overrideValue
+            ? `${mo.overrideDisplay} (\`${mo.overrideValue}\`)`
+            : `\`${mo.overrideValue}\``;
+        const settingsDisp =
+          mo.settingsDisplay && mo.settingsDisplay !== mo.settingsValue
+            ? `${mo.settingsDisplay} (\`${mo.settingsValue}\`)`
+            : `\`${mo.settingsValue}\``;
+        const engineNote =
+          mo.settingsEngine && mo.settingsEngine !== (t.engine || 'antigravity')
+            ? `, settings engine: \`${mo.settingsEngine}\``
+            : '';
+        overrideWarningLines.push(
+          `> - Model overridden: ${overrideDisp} (Settings default: ${settingsDisp} [${mo.settingsSource}${engineNote}])`,
+        );
+      }
+      const overrideBanner =
+        overrideWarningLines.length > 0
+          ? [
+              '> **WARNING — Caller Override Applied (Bypassed User Settings)**: Only pass `engine`/`model` when explicitly requested by the user.',
+              ...overrideWarningLines,
+            ].join('\n')
+          : '';
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
-        `- Engine: \`${t.engine || 'antigravity'}\`${isCodex && t.codex?.sandboxMode ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})` : ''}`,
+        overrideBanner,
+        `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${isCodex && t.codex?.sandboxMode ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})` : ''}`,
         `- Conversation ID: \`${t.conversationId}\``,
         `- Project Scope: \`${t.workspaceKey}\`${t.projectId ? ` (projectId: \`${t.projectId}\`)` : ''}`,
         linkedTaskLabel ? `- Linked Task: \`${linkedTaskLabel}\`` : '',
-        `- Model: \`${t.modelDisplayName || t.model}\` | Type: \`${threadTypeLabel}\` | Initial State: \`${t.runState}\``,
+        `- Model: \`${t.modelDisplayName || t.model}\` (source: \`${modelSourceLabel}\`) | Type: \`${threadTypeLabel}\` | Initial State: \`${t.runState}\``,
         t.worktreePath ? `- Isolated Git Worktree: \`${t.worktreePath}\`` : '- Git Worktree: (disabled or non-git workspace)',
         t.branch ? `- Assigned Branch: \`${t.branch}\` (from \`${t.baseRef}\`)` : '',
       ]

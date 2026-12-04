@@ -257,12 +257,18 @@ function loadUiApiAndUpdateHarness({ fetchImpl, locale = 'en', nativeFetch = nul
       setFetch(fn) { doFetch = fn; sidecarFetchSupportsSignal = null; },
       setLoadedSettingsData(val) { loadedSettingsData = val; },
       setSettingsScope(val) { settingsScope = val; },
-      overrideJsonTimeout(ms) {
+      overrideJsonTimeout(ms, { forceUrls = [] } = {}) {
         const orig = fetchJsonWithTimeout;
+        const forced = new Set(forceUrls);
         fetchJsonWithTimeout = (url, opts, cfg = {}) =>
           orig(url, opts, {
             ...cfg,
-            timeoutMs: cfg.timeoutMs > 0 ? Math.min(cfg.timeoutMs, ms) : cfg.timeoutMs,
+            timeoutMs:
+              cfg.timeoutMs > 0
+                ? Math.min(cfg.timeoutMs, ms)
+                : forced.has(String(url))
+                  ? ms
+                  : cfg.timeoutMs,
           });
       },
       getState() {
@@ -604,7 +610,7 @@ test('Issue #2 + Opus P0-1 / P0-2 / P1-2: side-effect writes have no short defau
       text: () => new Promise(() => {}), // headers arrived, body stalls forever
     };
   });
-  api.overrideJsonTimeout(100);
+  api.overrideJsonTimeout(100, { forceUrls: ['/api/settings_save'] });
   await api.submitSettingsSave(false);
   assert.equal(bodyAborted, true, 'AbortController must fire when body read stalls past timeout');
   assert.equal(bodyHangCalls.length, 1, 'Timed-out body read must NOT replay via GET');

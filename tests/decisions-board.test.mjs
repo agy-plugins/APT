@@ -1317,7 +1317,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   const rulesMd = readFileSync(new URL('../rules/AGENTS.md', import.meta.url), 'utf8');
   const serverMjs = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
 
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*20\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*21\s*;/);
   assert.match(hookHandler, /threadType:\s*"review"/);
   assert.match(skillMd, /threadType:\s*"review"/);
   assert.match(skillMd, /manage_decisions/);
@@ -1369,7 +1369,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   assert.match(injected, /everyday planning discussions/i);
   assert.match(injected, /action:\s*"add"/);
   assert.match(injected, /action:\s*"resolve"/);
-  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 20);
+  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 21);
 });
 
 test('Sidecar backend/frontend static and UI rendering checks for Pending Decisions panel, custom instruction input, API revision 8, capability gating, IME/draft guards, 3-locale I18N, no middle dot, no native dialogs, and LF endings', () => {
@@ -1574,7 +1574,22 @@ test('Sidecar backend/frontend static and UI rendering checks for Pending Decisi
       new Set(['thr-044']),
     );
     assert.match(cardWithDec, /has-decision/);
+    assert.match(cardWithDec, /data-thread-status="waiting"/);
     assert.match(cardWithDec, new RegExp(`<span class="o2-dec-badge">${expectedBadge}</span>`));
+
+    const errCardWithDec = renderO2ThreadCard(
+      { threadId: 'thr-046', title: '错误带决策', bucket: 'waiting', waitingReason: 'error' },
+      new Set(['thr-046']),
+    );
+    assert.match(errCardWithDec, /has-decision/);
+    assert.match(errCardWithDec, /data-thread-status="error"/);
+
+    const archCardWithDec = renderO2ThreadCard(
+      { threadId: 'thr-047', title: '归档带决策', bucket: 'idle', archived: true },
+      new Set(['thr-047']),
+    );
+    assert.match(archCardWithDec, /has-decision/);
+    assert.match(archCardWithDec, /data-thread-status="archived"/);
 
     const cardWithoutDec = renderO2ThreadCard(
       { threadId: 'thr-099', title: '普通线程', bucket: 'idle', stepsProgress: { done: 2, total: 2 } },
