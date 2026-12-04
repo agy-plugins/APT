@@ -1779,7 +1779,9 @@ test('Issue #36 supplement: working threads section collapse/expand toggle, loca
     assert.equal(cardsEl.querySelector('#btn-threads-toggle').querySelector('em').textContent, '2', 'Header count updates in-place while collapsed');
     assert.equal(cardsEl.querySelector('#btn-batch-archive-worktrees').disabled, false, 'Batch archive button state updates in-place while collapsed');
 
-    // Top overview (.running-card & #tasks-progress-card) stays live while collapsed
+    // Top overview (.overview-live-card containing .running-card + .overview-live-divider + #tasks-progress-card) stays live while collapsed
+    assert.equal(topElRef.querySelectorAll('.overview-live-card').length, 1, 'Top overview must render single unified .overview-live-card');
+    assert.ok(topElRef.querySelector('.overview-live-divider'), 'Unified card must render divider when both running and ready exist');
     const runningCard = topElRef.querySelector('.running-card');
     assert.ok(runningCard, '.running-card must appear live while working threads section is collapsed');
     assert.equal(runningCard.querySelector('.running-count').textContent, '1');

@@ -661,7 +661,7 @@ test('1. Static CSS, JS & hygiene invariants: compositor-only ptRevealIn, zero t
   }
 
   // Visual hierarchy, light/dark layering, tabular-nums, focus-visible & responsive overflow protection
-  assert.match(THEME_CSS, /\.pt-card,\s*\.goal-card,\s*\.running-card,\s*\.tasks-card\s*\{[^}]*box-shadow:\s*var\(--pt-shadow-sm\);/);
+  assert.match(THEME_CSS, /\.pt-card,\s*\.goal-card,\s*\.overview-live-card\s*\{[^}]*box-shadow:\s*var\(--pt-shadow-sm\);/);
   assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.decision-card\s*\{[^}]*background:\s*#ffffff;/);
   assert.match(THEME_CSS, /:root\[data-theme="light"\]\s+\.o2-th:not\(\.active-main\):not\(\.done\)[^}]*background:\s*#ffffff;/);
   assert.match(
@@ -1465,14 +1465,20 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   assert.equal(lightTaskActiveBlock.includes('#3b82f6'), false, 'light [data-task-visual-status="active"] must use mist slate, not ice-blue');
   assert.match(lightTaskRunBlock, /--pt-tk-accent:\s*#3b82f6;/);
 
-  // Full-state semantic tinting rules (dark + light) across quick cards, .qrow, .o2-th, .pt-ctask-card & .pt-ctask-arch-task-item
+  // Full-state semantic tinting rules (dark + light) across unified overview card, .qrow, .o2-th, .pt-ctask-card & .pt-ctask-arch-task-item
   for (const selectorPrefix of [
-    '.running-card {',
-    '.running-card[data-running-status="error"] {',
-    '.tasks-card {',
-    '.tasks-card[data-tasks-status="ready"] {',
-    '.tasks-card[data-tasks-status="waiting"] {',
-    '.tasks-card[data-tasks-status="error"] {',
+    '.overview-live-card {',
+    '.overview-live-card[data-overview-status="running"] {',
+    '.overview-live-card[data-overview-status="waiting"] {',
+    '.overview-live-card[data-overview-status="error"] {',
+    '.overview-live-card[data-overview-status="ready"] {',
+    ':root[data-theme="light"] .overview-live-card {',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="running"] {',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="waiting"] {',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="error"] {',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="ready"] {',
+    '.overview-live-divider {',
+    ':root[data-theme="light"] .overview-live-divider {',
     '.qrow[data-thread-status="running"]',
     '.qrow[data-thread-status="waiting"]',
     '.qrow[data-thread-status="error"]',
@@ -1507,12 +1513,14 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
     assert.ok(cssNoComments.includes(selectorPrefix), `Missing semantic tint rule ${selectorPrefix}`);
   }
 
-  // Runtime VM verification for resolveThreadVisualStatus, resolveTaskVisualStatus, renderSwarmRow, renderRunningCard, renderTasksCard
+  // Runtime VM verification for resolveThreadVisualStatus, resolveTaskVisualStatus, resolveOverviewLiveStatus, renderSwarmRow, renderRunningCard, renderTasksCard, renderOverviewLiveCard
   const resolveThreadSrc = extractBalancedFn(APP_JS, 'function resolveThreadVisualStatus(');
   const resolveTaskSrc = extractBalancedFn(APP_JS, 'function resolveTaskVisualStatus(');
+  const resolveOverviewSrc = extractBalancedFn(APP_JS, 'function resolveOverviewLiveStatus(');
   const renderSwarmRowSrc = extractBalancedFn(APP_JS, 'function renderSwarmRow(');
   const renderRunningSrc = extractBalancedFn(APP_JS, 'function renderRunningCard(');
   const renderTasksSrc = extractBalancedFn(APP_JS, 'function renderTasksCard(');
+  const renderOverviewLiveSrc = extractBalancedFn(APP_JS, 'function renderOverviewLiveCard(');
 
   const vmCtx = vm.createContext({
     esc: (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
@@ -1556,12 +1564,14 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
     canOpenThreadInMain: () => true,
   });
   vm.runInContext(
-    `${resolveThreadSrc}\n${resolveTaskSrc}\n${renderSwarmRowSrc}\n${renderRunningSrc}\n${renderTasksSrc}\n` +
+    `${resolveThreadSrc}\n${resolveTaskSrc}\n${resolveOverviewSrc}\n${renderSwarmRowSrc}\n${renderRunningSrc}\n${renderTasksSrc}\n${renderOverviewLiveSrc}\n` +
       `this.resolveThreadVisualStatus = resolveThreadVisualStatus;\n` +
       `this.resolveTaskVisualStatus = resolveTaskVisualStatus;\n` +
+      `this.resolveOverviewLiveStatus = resolveOverviewLiveStatus;\n` +
       `this.renderSwarmRow = renderSwarmRow;\n` +
       `this.renderRunningCard = renderRunningCard;\n` +
-      `this.renderTasksCard = renderTasksCard;`,
+      `this.renderTasksCard = renderTasksCard;\n` +
+      `this.renderOverviewLiveCard = renderOverviewLiveCard;`,
     vmCtx,
   );
 
@@ -1652,7 +1662,53 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   );
   assert.match(runningWithDec, /data-thread-status="waiting"/);
 
-  // Coordinator task card & archived item templates wire resolveTaskVisualStatus / archived & overview-top passes working/decisionThreadIds
+  // Plan A unified single-card structure: both sections -> single .overview-live-card + divider; single section -> no divider; empty -> ''
+  assert.equal(vmCtx.renderOverviewLiveCard([], [], [], 0), '');
+  assert.equal(vmCtx.renderTasksCard([], [], 1, 1), '');
+
+  const onlyRunningHtml = vmCtx.renderOverviewLiveCard(
+    [{ threadId: 't1', title: 'RunOnly', bucket: 'working' }],
+    [],
+    [],
+    1,
+  );
+  assert.match(onlyRunningHtml, /class="pt-card overview-live-card"/);
+  assert.match(onlyRunningHtml, /data-overview-status="running"/);
+  assert.match(onlyRunningHtml, /class="[^"]*\brunning-card\b/);
+  assert.equal(onlyRunningHtml.includes('overview-live-divider'), false, 'running-only card must not render divider');
+  assert.equal(onlyRunningHtml.includes('tasks-progress-card'), false, 'running-only card must not render ready section');
+
+  const onlyReadyHtml = vmCtx.renderOverviewLiveCard(
+    [],
+    [],
+    [{ threadId: 't2', title: 'ReadyOnly', bucket: 'idle' }],
+    1,
+  );
+  assert.match(onlyReadyHtml, /class="pt-card overview-live-card"/);
+  assert.match(onlyReadyHtml, /data-overview-status="ready"/);
+  assert.match(onlyReadyHtml, /id="tasks-progress-card"/);
+  assert.equal(onlyReadyHtml.includes('running-card'), false, 'ready-only card must not render running section');
+  assert.equal(onlyReadyHtml.includes('overview-live-divider'), false, 'ready-only card must not render divider');
+
+  const bothSectionsHtml = vmCtx.renderOverviewLiveCard(
+    [{ threadId: 't1', title: 'Run', bucket: 'working' }],
+    [{ threadId: 't3', title: 'Wait', bucket: 'waiting' }],
+    [{ threadId: 't2', title: 'Done', bucket: 'idle' }],
+    3,
+  );
+  assert.equal((bothSectionsHtml.match(/overview-live-card/g) || []).length, 1, 'must render strictly one outer card');
+  assert.match(bothSectionsHtml, /data-overview-status="waiting"/);
+  assert.match(bothSectionsHtml, /class="[^"]*\brunning-card\b[\s\S]*overview-live-divider[\s\S]*id="tasks-progress-card"/);
+
+  const stalledBothHtml = vmCtx.renderOverviewLiveCard(
+    [{ threadId: 't1', title: 'RunStall', bucket: 'working', watchdog: { stalled: true } }],
+    [{ threadId: 't3', title: 'Wait', bucket: 'waiting' }],
+    [{ threadId: 't2', title: 'Done', bucket: 'idle' }],
+    3,
+  );
+  assert.match(stalledBothHtml, /data-overview-status="error"/, 'stalled running overrides waiting on unified card');
+
+  // Coordinator task card & archived item templates wire resolveTaskVisualStatus / archived & overview-top passes unified args
   const coordTaskFnSrc = extractBalancedFn(APP_JS, 'function renderCoordTaskCardHtml(');
   assert.match(coordTaskFnSrc, /resolveTaskVisualStatus/);
   assert.match(coordTaskFnSrc, /data-task-visual-status=/);
@@ -1662,6 +1718,7 @@ test('5. Issue #63 P1-3 GPU compositor shimmer & full-state semantic Thread/Task
   assert.match(o2CardFnSrc, /resolveThreadVisualStatus/);
   assert.match(o2CardFnSrc, /data-thread-status=/);
   const renderBoardSlice = extractBalancedFn(APP_JS, 'function renderBoard(');
+  assert.match(renderBoardSlice, /renderOverviewLiveCard\(working,\s*waiting,\s*idle,\s*active\.length,\s*decisionThreadIds\)/);
   assert.match(renderBoardSlice, /renderRunningCard\(working,\s*decisionThreadIds\)/);
   assert.match(renderBoardSlice, /renderTasksCard\(waiting,\s*idle,\s*working\.length,\s*active\.length,\s*working,\s*decisionThreadIds\)/);
   assert.match(renderBoardSlice, /nextOverviewTopKey\s*=\s*JSON\.stringify\(\{[\s\S]*?decIds:/);
@@ -1680,7 +1737,7 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
   assert.equal(SELF_SRC.includes('\r'), false, 'strict LF in test file');
 
   // Every custom percentage variable for card/row tint, border-mix & hover-boost must carry explicit % unit
-  for (const m of cssNoComments.matchAll(/(--(?:gc|pt)-(?:card|rc|tc|th|row|tk)-(?:tint(?:-[a-z0-9]+)?|border-mix|hover-boost))\s*:\s*([^;]+);/g)) {
+  for (const m of cssNoComments.matchAll(/(--(?:gc|pt)-(?:card|ol|rc|tc|th|row|tk)-(?:tint(?:-[a-z0-9]+)?|border-mix|hover-boost))\s*:\s*([^;]+);/g)) {
     assert.match(
       m[2].trim(),
       /^-?[0-9.]+%$/,
@@ -1688,7 +1745,7 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
     );
   }
 
-  // 2. Zero left solid accent bars across the entire sidebar column (.running-card, .tasks-card, .qrow, .o2-th, .pt-ctask-card, .pt-ctask-arch-task-item)
+  // 2. Zero left solid accent bars across the entire sidebar column (.overview-live-card, .running-card, .tasks-card, .qrow, .o2-th, .pt-ctask-card, .pt-ctask-arch-task-item)
   for (const forbiddenToken of [
     '--pt-th-bar-width',
     '--pt-th-bar-alpha',
@@ -1708,7 +1765,7 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
     assert.ok(found, `Expected exact CSS rule "${exactSelector}"`);
     return found.body;
   };
-  const columnSelectorRe = /\.(?:running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item)(?![a-zA-Z0-9_-])/;
+  const columnSelectorRe = /\.(?:overview-live-card|running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item)(?![a-zA-Z0-9_-])/;
   const matchedColumnRules = parsedRules.filter((r) => columnSelectorRe.test(r.selector));
   assert.ok(matchedColumnRules.length >= 40, 'Expected full set of sidebar card/row rules');
   for (const rule of matchedColumnRules) {
@@ -1724,12 +1781,10 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
     );
   }
 
-  // Uniform 1px hairline border + top 1px specular highlight matching .goal-card
+  // Uniform 1px hairline border + top 1px specular highlight matching .goal-card (and zero overflow: hidden clipping .active-main 2px ring)
   for (const baseSel of [
-    '.running-card',
-    ':root[data-theme="light"] .running-card',
-    '.tasks-card',
-    ':root[data-theme="light"] .tasks-card',
+    '.overview-live-card',
+    ':root[data-theme="light"] .overview-live-card',
     '.o2-th',
     ':root[data-theme="light"] .o2-th',
     '.qrow',
@@ -1742,46 +1797,51 @@ test('7. [tsk-029] Sidebar column goal-card left-edge parity, zero 3px bars, des
     const block = getExactRuleBody(baseSel);
     assert.match(block, /box-shadow:\s*inset 0 1px 0\b/, `${baseSel} must mirror .goal-card top subtle highlight without left bar`);
   }
+  for (const unclippedSel of [
+    '.overview-live-card',
+    '.overview-live-running,\n.running-card',
+    '.overview-live-tasks,\n.tasks-card',
+    '.tasks-body',
+  ]) {
+    const block = getExactRuleBody(unclippedSel);
+    assert.equal(/\boverflow\s*:\s*hidden\b/i.test(block), false, `${unclippedSel} must not clip .qrow.active-main 2px outer ring`);
+  }
 
   // 3. Desaturated mist tint & border hierarchy across dark and light themes
   const assertRange = (val, min, max, label) => {
     assert.ok(val >= min && val <= max, `${label} expected [${min}%, ${max}%], got ${val}%`);
   };
 
-  // Outer trays: .running-card & .tasks-card (light 3-5.5%, dark 4.5-7.5%, border 14-18%)
+  // Outer unified tray: .overview-live-card (light 3-5.5%, dark 4.5-7.5%, border 14-18%)
   for (const darkTraySel of [
-    '.running-card',
-    '.tasks-card',
-    '.tasks-card[data-tasks-status="running"]',
-    '.tasks-card[data-tasks-status="waiting"]',
-    '.tasks-card[data-tasks-status="error"]',
-    '.tasks-card[data-tasks-status="ready"]',
+    '.overview-live-card',
+    '.overview-live-card[data-overview-status="running"]',
+    '.overview-live-card[data-overview-status="waiting"]',
+    '.overview-live-card[data-overview-status="error"]',
+    '.overview-live-card[data-overview-status="ready"]',
   ]) {
     const b = getExactRuleBody(darkTraySel);
-    const prefix = darkTraySel.startsWith('.running-card') ? '--pt-rc' : '--pt-tc';
-    const t1 = parseCssPct(b, `${prefix}-tint-1`);
-    const tm = parseCssPct(b, `${prefix}-tint-mid`);
-    const t2 = parseCssPct(b, `${prefix}-tint-2`);
-    const bm = parseCssPct(b, `${prefix}-border-mix`);
+    const t1 = parseCssPct(b, '--pt-ol-tint-1');
+    const tm = parseCssPct(b, '--pt-ol-tint-mid');
+    const t2 = parseCssPct(b, '--pt-ol-tint-2');
+    const bm = parseCssPct(b, '--pt-ol-border-mix');
     assert.ok(t1 > tm && tm > t2, `${darkTraySel} gradient stops must descend`);
     assertRange(t1, 4.5, 7.5, `${darkTraySel} tint-1`);
     assertRange(t2, 4.5, 7.5, `${darkTraySel} tint-2`);
     assertRange(bm, 14, 18, `${darkTraySel} border-mix`);
   }
   for (const lightTraySel of [
-    ':root[data-theme="light"] .running-card',
-    ':root[data-theme="light"] .tasks-card',
-    ':root[data-theme="light"] .tasks-card[data-tasks-status="running"]',
-    ':root[data-theme="light"] .tasks-card[data-tasks-status="waiting"]',
-    ':root[data-theme="light"] .tasks-card[data-tasks-status="error"]',
-    ':root[data-theme="light"] .tasks-card[data-tasks-status="ready"]',
+    ':root[data-theme="light"] .overview-live-card',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="running"]',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="waiting"]',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="error"]',
+    ':root[data-theme="light"] .overview-live-card[data-overview-status="ready"]',
   ]) {
     const b = getExactRuleBody(lightTraySel);
-    const prefix = lightTraySel.includes('.running-card') ? '--pt-rc' : '--pt-tc';
-    const t1 = parseCssPct(b, `${prefix}-tint-1`);
-    const tm = parseCssPct(b, `${prefix}-tint-mid`);
-    const t2 = parseCssPct(b, `${prefix}-tint-2`);
-    const bm = parseCssPct(b, `${prefix}-border-mix`);
+    const t1 = parseCssPct(b, '--pt-ol-tint-1');
+    const tm = parseCssPct(b, '--pt-ol-tint-mid');
+    const t2 = parseCssPct(b, '--pt-ol-tint-2');
+    const bm = parseCssPct(b, '--pt-ol-border-mix');
     assert.ok(t1 > tm && tm > t2, `${lightTraySel} gradient stops must descend`);
     assertRange(t1, 3, 5.5, `${lightTraySel} tint-1`);
     assertRange(t2, 3, 5.5, `${lightTraySel} tint-2`);

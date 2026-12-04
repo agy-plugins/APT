@@ -5087,7 +5087,30 @@
       return false;
     }
   }
-  let tasksCardCollapsed = true; // Compact 1-line summary bar by default (like Swarm o2-prog)
+  const TASKS_CARD_COLLAPSED_STORAGE_KEY = 'apt.tasksCollapsed';
+  function readTasksCardCollapsedPref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return true;
+      const raw = storage.getItem(TASKS_CARD_COLLAPSED_STORAGE_KEY);
+      if (raw === '0' || raw === 'false') return false;
+      if (raw === '1' || raw === 'true') return true;
+      return true;
+    } catch {
+      return true;
+    }
+  }
+  function writeTasksCardCollapsedPref(collapsed) {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(TASKS_CARD_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  let tasksCardCollapsed = readTasksCardCollapsedPref(); // Compact 1-line summary bar by default (like Swarm o2-prog)
   let threadsSectionCollapsed = readThreadsSectionCollapsedPref();
   const ARCHIVED_THREADS_COLLAPSED_STORAGE_KEY = 'pt_archived_threads_collapsed';
   function readArchivedThreadsCollapsedPref() {
@@ -20178,13 +20201,49 @@
     `;
   }
 
+  function resolveOverviewLiveStatus(waiting, idle, working, decisionThreadIds = null) {
+    const waitingArr = Array.isArray(waiting) ? waiting : [];
+    const idleArr = Array.isArray(idle) ? idle : [];
+    const workingArr = Array.isArray(working) ? working : [];
+    const isThreadErrOrStall = (th) => {
+      if (!th || th.archived) return false;
+      if (th.watchdog?.stalled) return true;
+      if (th.bucket === 'working') return false;
+      return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
+    };
+    const hasPendingDecisionOn = (th) =>
+      Boolean(
+        th &&
+          !th.archived &&
+          decisionThreadIds &&
+          typeof decisionThreadIds.has === 'function' &&
+          decisionThreadIds.has(th.threadId),
+      );
+    if (
+      waitingArr.some(isThreadErrOrStall) ||
+      idleArr.some(isThreadErrOrStall) ||
+      workingArr.some(isThreadErrOrStall)
+    ) {
+      return 'error';
+    }
+    if (
+      waitingArr.length > 0 ||
+      idleArr.some(hasPendingDecisionOn) ||
+      workingArr.some(hasPendingDecisionOn)
+    ) {
+      return 'waiting';
+    }
+    if (workingArr.length > 0) return 'running';
+    return 'ready';
+  }
+
   function renderRunningCard(working, decisionThreadIds = null) {
     if (!working.length) return '';
     const t = L();
     const hasStalled = working.some((th) => Boolean(th?.watchdog?.stalled));
     const runningStatus = hasStalled ? 'error' : 'running';
     return `
-      <div class="pt-card running-card" data-running-status="${runningStatus}">
+      <div class="overview-live-section overview-live-running running-card" data-running-status="${runningStatus}">
         <div class="running-hdr">
           <span class="run-dot" aria-hidden="true"></span>
           <span class="running-title">${esc(t.cardRunning)}</span>
@@ -20221,7 +20280,7 @@
       (!Array.isArray(workingOrOpts) && workingOrOpts?.decisionThreadIds) ||
       null;
     const nonRunningCount = waiting.length + idle.length;
-    if (totalCount === 0) return '';
+    if (totalCount === 0 || nonRunningCount === 0) return '';
 
     const ringSvg = renderTasksProgressRingSvg(
       idle.length,
@@ -20273,39 +20332,47 @@
       }
     }
 
-    const isThreadErrOrStall = (th) => {
-      if (!th || th.archived) return false;
-      if (th.watchdog?.stalled) return true;
-      if (th.bucket === 'working') return false;
-      return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
-    };
-    const hasPendingDecisionOn = (th) =>
-      Boolean(
-        th &&
-          !th.archived &&
-          decisionThreadIds &&
-          typeof decisionThreadIds.has === 'function' &&
-          decisionThreadIds.has(th.threadId),
-      );
-    const hasErrOrStall =
-      waiting.some(isThreadErrOrStall) ||
-      idle.some(isThreadErrOrStall) ||
-      workingArr.some(isThreadErrOrStall);
-    const hasWaitingOrDecision =
-      waiting.length > 0 ||
-      idle.some(hasPendingDecisionOn) ||
-      workingArr.some(hasPendingDecisionOn);
-    const tasksVisualStatus = hasErrOrStall
-      ? 'error'
-      : hasWaitingOrDecision
-        ? 'waiting'
-        : workingCount > 0
-          ? 'running'
-          : 'ready';
+    let tasksVisualStatus = '';
+    if (typeof resolveOverviewLiveStatus === 'function') {
+      tasksVisualStatus = resolveOverviewLiveStatus(waiting, idle, workingArr, decisionThreadIds);
+      if (tasksVisualStatus === 'ready' && workingCount > 0) {
+        tasksVisualStatus = 'running';
+      }
+    } else {
+      const isThreadErrOrStall = (th) => {
+        if (!th || th.archived) return false;
+        if (th.watchdog?.stalled) return true;
+        if (th.bucket === 'working') return false;
+        return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
+      };
+      const hasPendingDecisionOn = (th) =>
+        Boolean(
+          th &&
+            !th.archived &&
+            decisionThreadIds &&
+            typeof decisionThreadIds.has === 'function' &&
+            decisionThreadIds.has(th.threadId),
+        );
+      const hasErrOrStall =
+        waiting.some(isThreadErrOrStall) ||
+        idle.some(isThreadErrOrStall) ||
+        workingArr.some(isThreadErrOrStall);
+      const hasWaitingOrDecision =
+        waiting.length > 0 ||
+        idle.some(hasPendingDecisionOn) ||
+        workingArr.some(hasPendingDecisionOn);
+      tasksVisualStatus = hasErrOrStall
+        ? 'error'
+        : hasWaitingOrDecision
+          ? 'waiting'
+          : workingCount > 0
+            ? 'running'
+            : 'ready';
+    }
     const tasksChevHtml =
       typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
     return `
-      <div class="tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card" data-tasks-status="${tasksVisualStatus}">
+      <div class="overview-live-section overview-live-tasks tasks-card${isCollapsed ? ' collapsed' : ''}" id="tasks-progress-card" data-tasks-status="${tasksVisualStatus}">
         <button type="button" class="tasks-hdr" data-action="toggle-tasks"${canFold ? ` aria-expanded="${isCollapsed ? 'false' : 'true'}"` : ' disabled'}>
           ${ringSvg}
           <span class="tasks-hdr-title">${t.tasksHdrHtml(idle.length, totalCount)}</span>
@@ -20315,6 +20382,45 @@
           </span>
         </button>
         ${bodyHtml}
+      </div>
+    `;
+  }
+
+  function renderOverviewLiveCard(
+    working = [],
+    waiting = [],
+    idle = [],
+    totalCount = 0,
+    decisionThreadIds = null,
+  ) {
+    const workingArr = Array.isArray(working) ? working : [];
+    const waitingArr = Array.isArray(waiting) ? waiting : [];
+    const idleArr = Array.isArray(idle) ? idle : [];
+    const total = Number(totalCount) || workingArr.length + waitingArr.length + idleArr.length;
+    const runningHtml =
+      typeof renderRunningCard === 'function'
+        ? renderRunningCard(workingArr, decisionThreadIds)
+        : '';
+    const tasksHtml =
+      typeof renderTasksCard === 'function'
+        ? renderTasksCard(waitingArr, idleArr, workingArr.length, total, workingArr, decisionThreadIds)
+        : '';
+    if (!runningHtml && !tasksHtml) return '';
+    const overviewStatus =
+      typeof resolveOverviewLiveStatus === 'function'
+        ? resolveOverviewLiveStatus(waitingArr, idleArr, workingArr, decisionThreadIds)
+        : workingArr.length > 0
+          ? 'running'
+          : waitingArr.length > 0
+            ? 'waiting'
+            : 'ready';
+    const dividerHtml =
+      runningHtml && tasksHtml ? '<div class="overview-live-divider" aria-hidden="true"></div>' : '';
+    return `
+      <div class="pt-card overview-live-card" data-overview-status="${overviewStatus}">
+        ${runningHtml}
+        ${dividerHtml}
+        ${tasksHtml}
       </div>
     `;
   }
@@ -24206,6 +24312,9 @@
         }
         if (action === 'toggle-tasks') {
           tasksCardCollapsed = !tasksCardCollapsed;
+          if (typeof writeTasksCardCollapsedPref === 'function') {
+            writeTasksCardCollapsedPref(tasksCardCollapsed);
+          }
           const card = container.querySelector?.('#tasks-progress-card');
           card?.classList?.toggle?.('collapsed', tasksCardCollapsed);
           actionEl.setAttribute?.('aria-expanded', tasksCardCollapsed ? 'false' : 'true');
@@ -29151,6 +29260,7 @@
         'data-thread-status',
         'data-running-status',
         'data-tasks-status',
+        'data-overview-status',
         'data-task-visual-status',
       ]) {
         const nextVal = nextEl.getAttribute(attr);
@@ -29627,6 +29737,78 @@
     if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
   }
 
+  function patchRunningSectionInPlace(existingCard, nextCard) {
+    syncElementAttributes(existingCard, nextCard);
+    reconcileKeyedChildren(
+      existingCard,
+      nextCard.children ? [...nextCard.children] : [],
+      (el, idx) =>
+        el?.classList?.contains?.('running-hdr')
+          ? 'hdr'
+          : el?.classList?.contains?.('running-list')
+            ? 'list'
+            : `idx:${idx}`,
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('running-list')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el) => el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
+            typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
+          );
+        } else {
+          patchElementInPlace(existPart, nextPart);
+        }
+      },
+    );
+  }
+
+  function patchTasksSectionInPlace(existingCard, nextCard) {
+    syncElementAttributes(existingCard, nextCard);
+    reconcileKeyedChildren(
+      existingCard,
+      nextCard.children ? [...nextCard.children] : [],
+      (el, idx) =>
+        el?.classList?.contains?.('tasks-hdr')
+          ? 'hdr'
+          : el?.classList?.contains?.('tasks-body')
+            ? 'body'
+            : `idx:${idx}`,
+      (existPart, nextPart) => {
+        if (existPart.classList?.contains?.('tasks-body')) {
+          syncElementAttributes(existPart, nextPart);
+          reconcileKeyedChildren(
+            existPart,
+            nextPart.children ? [...nextPart.children] : [],
+            (el, idx) => {
+              const head = el?.querySelector?.('.tasks-subhead');
+              return head
+                ? head.classList?.contains?.('warn')
+                  ? 'subsec:warn'
+                  : 'subsec:normal'
+                : `idx:${idx}`;
+            },
+            (existSub, nextSub) => {
+              syncElementAttributes(existSub, nextSub);
+              reconcileKeyedChildren(
+                existSub,
+                nextSub.children ? [...nextSub.children] : [],
+                (el) =>
+                  el?.classList?.contains?.('tasks-subhead')
+                    ? 'subhead'
+                    : el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
+                typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
+              );
+            },
+          );
+        } else {
+          patchElementInPlace(existPart, nextPart);
+        }
+      },
+    );
+  }
+
   function updateOverviewTopDom(topEl, html) {
     if (!topEl) return;
     if (!canReconcileDom(topEl) || !(topEl.children && topEl.children.length > 0)) {
@@ -29642,86 +29824,45 @@
       if (typeof markBoardDomMutated === 'function') markBoardDomMutated();
       return;
     }
-    const getTopKey = (el) =>
+    const getLiveSectionKey = (el, idx) =>
       el?.id === 'tasks-progress-card'
         ? 'tasks'
         : el?.classList?.contains?.('running-card')
           ? 'running'
-          : '';
+          : el?.classList?.contains?.('overview-live-divider')
+            ? 'divider'
+            : `idx:${idx}`;
+    const patchLiveSection = (existingSec, nextSec) => {
+      if (existingSec.classList?.contains?.('running-card')) {
+        patchRunningSectionInPlace(existingSec, nextSec);
+        return;
+      }
+      if (existingSec.id === 'tasks-progress-card') {
+        patchTasksSectionInPlace(existingSec, nextSec);
+        return;
+      }
+      patchElementInPlace(existingSec, nextSec);
+    };
+    const getTopKey = (el) =>
+      el?.classList?.contains?.('overview-live-card')
+        ? 'overview-live'
+        : el?.id === 'tasks-progress-card'
+          ? 'tasks'
+          : el?.classList?.contains?.('running-card')
+            ? 'running'
+            : '';
     reconcileKeyedChildren(topEl, nextChildren, getTopKey, (existingCard, nextCard) => {
-      if (existingCard.classList?.contains?.('running-card')) {
+      if (existingCard.classList?.contains?.('overview-live-card')) {
         syncElementAttributes(existingCard, nextCard);
         reconcileKeyedChildren(
           existingCard,
           nextCard.children ? [...nextCard.children] : [],
-          (el, idx) =>
-            el?.classList?.contains?.('running-hdr')
-              ? 'hdr'
-              : el?.classList?.contains?.('running-list')
-                ? 'list'
-                : `idx:${idx}`,
-          (existPart, nextPart) => {
-            if (existPart.classList?.contains?.('running-list')) {
-              syncElementAttributes(existPart, nextPart);
-              reconcileKeyedChildren(
-                existPart,
-                nextPart.children ? [...nextPart.children] : [],
-                (el) => el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
-                typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
-              );
-            } else {
-              patchElementInPlace(existPart, nextPart);
-            }
-          },
+          getLiveSectionKey,
+          patchLiveSection,
         );
         return;
       }
-      if (existingCard.id === 'tasks-progress-card') {
-        syncElementAttributes(existingCard, nextCard);
-        reconcileKeyedChildren(
-          existingCard,
-          nextCard.children ? [...nextCard.children] : [],
-          (el, idx) =>
-            el?.classList?.contains?.('tasks-hdr')
-              ? 'hdr'
-              : el?.classList?.contains?.('tasks-body')
-                ? 'body'
-                : `idx:${idx}`,
-          (existPart, nextPart) => {
-            if (existPart.classList?.contains?.('tasks-body')) {
-              syncElementAttributes(existPart, nextPart);
-              reconcileKeyedChildren(
-                existPart,
-                nextPart.children ? [...nextPart.children] : [],
-                (el, idx) => {
-                  const head = el?.querySelector?.('.tasks-subhead');
-                  return head
-                    ? head.classList?.contains?.('warn')
-                      ? 'subsec:warn'
-                      : 'subsec:normal'
-                    : `idx:${idx}`;
-                },
-                (existSub, nextSub) => {
-                  syncElementAttributes(existSub, nextSub);
-                  reconcileKeyedChildren(
-                    existSub,
-                    nextSub.children ? [...nextSub.children] : [],
-                    (el) =>
-                      el?.classList?.contains?.('tasks-subhead')
-                        ? 'subhead'
-                        : el?.getAttribute?.('data-tid') || el?.dataset?.tid || '',
-                    typeof patchQrowInPlace === 'function' ? patchQrowInPlace : patchElementInPlace,
-                  );
-                },
-              );
-            } else {
-              patchElementInPlace(existPart, nextPart);
-            }
-          },
-        );
-        return;
-      }
-      patchElementInPlace(existingCard, nextCard);
+      patchLiveSection(existingCard, nextCard);
     });
   }
 
@@ -30196,10 +30337,17 @@
           (!coordTasksCap || prevHasViewSeg === hasActiveTasks)
         ) {
           if (!hasOverviewTopCache || lastOverviewTopRenderKey !== nextOverviewTopKey || !topEl.innerHTML) {
-            const nextTopHtml = [
-              renderRunningCard(working, decisionThreadIds),
-              renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds),
-            ].join('');
+            const nextTopHtml =
+              typeof renderOverviewLiveCard === 'function'
+                ? renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
+                : [
+                    typeof renderRunningCard === 'function'
+                      ? renderRunningCard(working, decisionThreadIds)
+                      : '',
+                    typeof renderTasksCard === 'function'
+                      ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
+                      : '',
+                  ].join('');
             if (typeof updateOverviewTopDom === 'function') {
               updateOverviewTopDom(topEl, nextTopHtml);
             } else {
@@ -30282,9 +30430,22 @@
               `;
               if (coordTasksCap) bindOverviewEvents(cardsEl);
             } else {
+              const nextTopHtml =
+                active.length > 0
+                  ? typeof renderOverviewLiveCard === 'function'
+                    ? renderOverviewLiveCard(working, waiting, idle, active.length, decisionThreadIds)
+                    : [
+                        typeof renderRunningCard === 'function'
+                          ? renderRunningCard(working, decisionThreadIds)
+                          : '',
+                        typeof renderTasksCard === 'function'
+                          ? renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)
+                          : '',
+                      ].join('')
+                  : '';
               cardsEl.innerHTML = [
                 active.length > 0
-                  ? `<div id="o2-overview-top" class="o2-overview-top">${renderRunningCard(working, decisionThreadIds)}${renderTasksCard(waiting, idle, working.length, active.length, working, decisionThreadIds)}</div>`
+                  ? `<div id="o2-overview-top" class="o2-overview-top">${nextTopHtml}</div>`
                   : '',
                 renderO2ThreadsSection(waiting, working, idle, active, decisionThreadIds, { snap }),
               ]

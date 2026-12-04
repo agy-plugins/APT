@@ -1232,7 +1232,7 @@ test('Goal Companion static hygiene: HTML mount, rev 26 aligned, 19 CSS infinite
 
   const gcCssStart = css.indexOf('/* Goal Companion Widget (#goal-companion) */');
   assert.ok(gcCssStart > 0);
-  const gcCssSection = css.slice(gcCssStart, css.indexOf('/* Card B: Running Card', gcCssStart));
+  const gcCssSection = css.slice(gcCssStart, css.indexOf('/* Card B/C Unified:', gcCssStart));
   const gcCssNoComments = gcCssSection.replace(/\/\*[\s\S]*?\*\//g, '');
   const gcInfSelectors = [];
   const gcBlockRe = /([^{}]+)\{([^{}]*)\}/g;

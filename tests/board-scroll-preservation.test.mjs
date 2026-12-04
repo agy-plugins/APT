@@ -2045,10 +2045,43 @@ test('Issue #63 P0-2 / P1-3: in-place reconciliation preserves svg.row-spinner, 
 
     assert.equal(topEl.querySelector('.qrow[data-tid="thr-spin-1"]'), qrow0);
     assert.equal(qrow0.querySelector('svg.row-spinner'), rowSpinner0, '.qrow svg.row-spinner must keep DOM identity across tool/step polls');
+    assert.equal(topEl.querySelectorAll('.overview-live-card').length, 1);
+    assert.equal(topEl.querySelector('.overview-live-divider'), null, 'running-only unified card omits divider');
+    assert.equal(topEl.querySelector('#tasks-progress-card'), null, 'running-only unified card omits empty ready section');
     assert.equal(listEl.querySelector('.o2-th[data-th-card="thr-spin-1"]'), thCard0);
     assert.equal(thCard0.querySelector('.o2-thd.running'), thDot0, '.o2-thd.running dot must keep DOM identity across tool/step polls');
     assert.equal(thCard0.querySelector('.o2-ti.running'), thStepSpin0, '.o2-ti.running step spinner must keep DOM identity across live step updates');
     assert.match(thCard0.outerHTML, /Live step v2/);
+
+    // Plan A unified card transition: running-only -> both (running + ready) -> ready-only keeps live DOM identity without extra dividers
+    const readyThread = {
+      threadId: 'thr-ready-1',
+      localId: 'thr-ready-1',
+      projectSeq: 2,
+      title: 'Ready Worker',
+      bucket: 'idle',
+      archived: false,
+      updatedAt: new Date(Date.now() - 4000).toISOString(),
+      createdAt: new Date(Date.now() - 50000).toISOString(),
+    };
+    const snapBoth = buildSnap();
+    snapBoth.threads = [...snapBoth.threads, readyThread];
+    curSnap = snapBoth;
+    hooks.renderBoard(curSnap);
+    const liveCard = topEl.querySelector('.overview-live-card');
+    const tasksSec0 = topEl.querySelector('#tasks-progress-card');
+    assert.ok(liveCard && tasksSec0);
+    assert.equal(topEl.querySelectorAll('.overview-live-card').length, 1, 'both sections stay in one unified card');
+    assert.ok(liveCard.querySelector('.overview-live-divider'), 'divider appears when both sections exist');
+    assert.equal(topEl.querySelector('.qrow[data-tid="thr-spin-1"]'), qrow0);
+    assert.equal(qrow0.querySelector('svg.row-spinner'), rowSpinner0, 'svg.row-spinner keeps DOM identity when lower section mounts');
+
+    curSnap = { ...snapBoth, threads: [readyThread] };
+    hooks.renderBoard(curSnap);
+    assert.equal(topEl.querySelector('.overview-live-card'), liveCard, 'unified card container preserves DOM identity');
+    assert.equal(topEl.querySelector('#tasks-progress-card'), tasksSec0, '#tasks-progress-card keeps DOM identity when running section finishes');
+    assert.equal(liveCard.querySelector('.running-card'), null);
+    assert.equal(liveCard.querySelector('.overview-live-divider'), null, 'ready-only unified card removes divider');
   } finally {
     env.cleanup();
   }

@@ -1119,3 +1119,39 @@ test('Runtime A-tier & B-tier rendering, left/right chevron placement, aria-expa
   assert.ok(ctxBtn);
   assert.equal(ctxBtn.querySelector('.pt-ctx-chev').innerHTML, EXPECTED_CHEV_HTML);
 });
+
+test('Plan A unified overview card preserves apt.tasksCollapsed persistence and fallback safety', () => {
+  const app = readLf(APP_JS_PATH);
+  const css = readLf(THEME_CSS_PATH);
+  const prefSlice = sliceBetween(app, "  const TASKS_CARD_COLLAPSED_STORAGE_KEY = 'apt.tasksCollapsed';", '\n  let threadsSectionCollapsed =');
+  const store = new Map();
+  let throwOnAccess = false;
+  const ctx = vm.createContext({
+    getSafeLocalStorage: () => {
+      if (throwOnAccess) throw new Error('SecurityError');
+      return {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+      };
+    },
+  });
+  vm.runInContext(
+    `${prefSlice}\nthis.readTasksCardCollapsedPref = readTasksCardCollapsedPref;\nthis.writeTasksCardCollapsedPref = writeTasksCardCollapsedPref;\nthis.getInitCollapsed = () => tasksCardCollapsed;`,
+    ctx,
+  );
+  assert.equal(ctx.getInitCollapsed(), true, 'apt.tasksCollapsed defaults to collapsed');
+  assert.equal(ctx.writeTasksCardCollapsedPref(false), true);
+  assert.equal(store.get('apt.tasksCollapsed'), '0');
+  assert.equal(ctx.readTasksCardCollapsedPref(), false);
+  assert.equal(ctx.writeTasksCardCollapsedPref(true), true);
+  assert.equal(store.get('apt.tasksCollapsed'), '1');
+  assert.equal(ctx.readTasksCardCollapsedPref(), true);
+  store.set('apt.tasksCollapsed', 'false');
+  assert.equal(ctx.readTasksCardCollapsedPref(), false);
+  throwOnAccess = true;
+  assert.equal(ctx.readTasksCardCollapsedPref(), true);
+  assert.equal(ctx.writeTasksCardCollapsedPref(false), false);
+
+  const overviewCardBlk = extractCssRuleBlock(css, '.overview-live-card {');
+  assert.equal(/\boverflow\s*:\s*hidden\b/i.test(overviewCardBlk), false);
+});

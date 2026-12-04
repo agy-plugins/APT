@@ -1045,7 +1045,7 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     /\.o2-th\.has-decision(?!:not\(\[data-thread-status="error"\]\):not\(\[data-thread-status="archived"\]\))/.test(cssNoComments),
     false,
   );
-  for (const m of cssNoComments.matchAll(/(--(?:gc|pt)-(?:card|rc|tc|th|row|tk)-(?:tint(?:-[a-z0-9]+)?|border-mix|hover-boost))\s*:\s*([^;]+);/g)) {
+  for (const m of cssNoComments.matchAll(/(--(?:gc|pt)-(?:card|ol|rc|tc|th|row|tk)-(?:tint(?:-[a-z0-9]+)?|border-mix|hover-boost))\s*:\s*([^;]+);/g)) {
     assert.match(m[2].trim(), /^-?[0-9.]+%$/);
   }
 
@@ -1075,6 +1075,12 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     ':root[data-theme="light"][data-status-tint="off"] .goal-card:not([data-mood="unbound"]) #goal-kicker-text',
     ':root[data-status-tint="off"] .goal-companion',
     ':root[data-theme="light"][data-status-tint="off"] .goal-companion',
+    ':root[data-status-tint="off"] .overview-live-card',
+    ':root[data-status-tint="off"] .overview-live-card[data-overview-status]',
+    ':root[data-theme="light"][data-status-tint="off"] .overview-live-card',
+    ':root[data-theme="light"][data-status-tint="off"] .overview-live-card[data-overview-status]',
+    ':root[data-status-tint="off"] .overview-live-divider',
+    ':root[data-theme="light"][data-status-tint="off"] .overview-live-divider',
     ':root[data-status-tint="off"] .running-card',
     ':root[data-status-tint="off"] .tasks-card',
     ':root[data-theme="light"][data-status-tint="off"] .running-card',
@@ -1145,14 +1151,24 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
       (r) => /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.pt-ctask-card(?:\[[^\]]+\]|\.is-[a-z]+)?(?::hover)?$/.test(r.selector),
     ],
     [
-      'light .running-card',
-      (r) => /^:root\[data-theme="light"\] \.running-card(?:\[[^\]]+\])?$/.test(r.selector),
-      (r) => /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.running-card(?:\[[^\]]+\])?$/.test(r.selector),
+      'dark .overview-live-card',
+      (r) => /^(\.overview-live-card(?:\[[^\]]+\])?)$/.test(r.selector),
+      (r) => /^:root\[data-status-tint="off"\] \.overview-live-card(?:\[[^\]]+\])?$/.test(r.selector),
     ],
     [
-      'light .tasks-card',
-      (r) => /^:root\[data-theme="light"\] \.tasks-card(?:\[[^\]]+\])?$/.test(r.selector),
-      (r) => /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.tasks-card(?:\[[^\]]+\])?$/.test(r.selector),
+      'light .overview-live-card',
+      (r) => /^:root\[data-theme="light"\] \.overview-live-card(?:\[[^\]]+\])?$/.test(r.selector),
+      (r) => /^:root\[data-theme="light"\]\[data-status-tint="off"\] \.overview-live-card(?:\[[^\]]+\])?$/.test(r.selector),
+    ],
+    [
+      'dark .overview-live-divider',
+      (r) => r.selector === '.overview-live-divider',
+      (r) => r.selector === ':root[data-status-tint="off"] .overview-live-divider',
+    ],
+    [
+      'light .overview-live-divider',
+      (r) => r.selector === ':root[data-theme="light"] .overview-live-divider',
+      (r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .overview-live-divider',
     ],
     [
       'light .qrow active-main hover',
@@ -1173,7 +1189,21 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     );
   }
 
-  // Zero status tinting leaks inside .qrow:hover --pt-row-hover in off mode
+  // Zero status tinting leaks inside .overview-live-card / .overview-live-divider / .qrow:hover in off mode
+  const offOverviewDark = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .overview-live-card');
+  assert.ok(offOverviewDark);
+  assert.match(offOverviewDark.body, /border-color:\s*var\(--pt-line\)/);
+  assert.match(offOverviewDark.body, /background:\s*var\(--pt-surface-1\)/);
+  const offOverviewLight = expanded.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .overview-live-card');
+  assert.ok(offOverviewLight);
+  assert.match(offOverviewLight.body, /border-color:\s*var\(--pt-line\)/);
+  assert.match(offOverviewLight.body, /background:\s*#ffffff/);
+  const offDividerDark = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .overview-live-divider');
+  assert.ok(offDividerDark);
+  assert.match(offDividerDark.body, /background:\s*var\(--pt-line\)/);
+  const offDividerLight = expanded.find((r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .overview-live-divider');
+  assert.ok(offDividerLight);
+  assert.match(offDividerLight.body, /background:\s*var\(--pt-line\)/);
   const offQrowHover = expanded.find((r) => r.selector === ':root[data-status-tint="off"] .qrow:hover');
   assert.ok(offQrowHover);
   assert.match(offQrowHover.body, /--pt-row-hover:\s*var\(--pt-surface-2\)/);
@@ -1184,7 +1214,7 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
   assert.match(offLightQrowHover.body, /background:\s*var\(--pt-row-hover\)/);
 
   // Zero left-bar regression across column rules
-  const colRe = /\.(?:running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item)(?![a-zA-Z0-9_-])/;
+  const colRe = /\.(?:overview-live-card|running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item)(?![a-zA-Z0-9_-])/;
   for (const r of parsedRules.filter((x) => colRe.test(x.selector))) {
     assert.equal(/\bborder-left(?:-width|-style|-color)?\s*:/i.test(r.body), false, `${r.selector} must not set border-left`);
     assert.equal(/\binset\s+(?!0(?:\s|px\b))-?[0-9.]+px\s+0\b/i.test(r.body), false, `${r.selector} must not use horizontal inset bar`);
