@@ -11,6 +11,7 @@ const APP_JS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'app.js');
 const CSS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'theme.css');
 const HTML_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'index.html');
 const MAIN_MJS_PATH = join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs');
+const UNICODE_TRIANGLE_RE = /[\u25B8\u25BE\u25B4\u25BA\u25BC\u25B6\u25C0\u25C2\u25C4]/;
 
 function readLf(filePath) {
   return readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
@@ -243,8 +244,23 @@ function createTodoTestDom({ initialLocale = 'en', initialHtml = '' } = {}) {
       this.scrollHeight = 400;
       this.clientHeight = 200;
       this.offsetWidth = 100;
+      this._rect = null;
+      this._capturedPointers = new Set();
       this._listeners = [];
       this._lastRawHtml = '';
+    }
+    getBoundingClientRect() {
+      if (this._rect) return { ...this._rect };
+      return { top: 0, left: 0, width: 320, height: 32, bottom: 32, right: 320 };
+    }
+    setPointerCapture(pid) {
+      this._capturedPointers.add(pid);
+    }
+    releasePointerCapture(pid) {
+      this._capturedPointers.delete(pid);
+    }
+    hasPointerCapture(pid) {
+      return this._capturedPointers.has(pid);
     }
 
     get children() {
@@ -648,11 +664,17 @@ function createTodoTestDom({ initialLocale = 'en', initialHtml = '' } = {}) {
     addEventListener: (type, fn, cap = false) => {
       doc._docListeners.push({ type, fn, capture: Boolean(cap) });
     },
+    removeEventListener: (type, fn, cap = false) => {
+      const capFlag = Boolean(cap);
+      doc._docListeners = doc._docListeners.filter(
+        (item) => !(item.type === type && item.fn === fn && Boolean(item.capture) === capFlag),
+      );
+    },
     dispatchEvent: (evOrType) => {
       const ev = typeof evOrType === 'string' ? { type: evOrType } : { ...evOrType };
       ev.preventDefault = ev.preventDefault || (() => {});
       ev.stopPropagation = ev.stopPropagation || (() => {});
-      for (const item of doc._docListeners) {
+      for (const item of [...doc._docListeners]) {
         if (item.type === ev.type) item.fn(ev);
       }
     },
@@ -722,10 +744,14 @@ async function bootDossierTodoSandbox({
       `    supportsCoordinatorTaskDossier: typeof supportsCoordinatorTaskDossier === 'function' ? supportsCoordinatorTaskDossier : null,\n` +
       `    supportsTaskDossierTodoEdit: typeof supportsTaskDossierTodoEdit === 'function' ? supportsTaskDossierTodoEdit : null,\n` +
       `    supportsTaskDossierTodoAdvance: typeof supportsTaskDossierTodoAdvance === 'function' ? supportsTaskDossierTodoAdvance : null,\n` +
+      `    supportsTaskDossierTodoReorder: typeof supportsTaskDossierTodoReorder === 'function' ? supportsTaskDossierTodoReorder : null,\n` +
       `    openTaskDossierDrawer: typeof openTaskDossierDrawer === 'function' ? openTaskDossierDrawer : null,\n` +
       `    closeTaskDossierDrawer: typeof closeTaskDossierDrawer === 'function' ? closeTaskDossierDrawer : null,\n` +
       `    loadTaskDossier: typeof loadTaskDossier === 'function' ? loadTaskDossier : null,\n` +
+      `    renderTaskDossierOverviewPane: typeof renderTaskDossierOverviewPane === 'function' ? renderTaskDossierOverviewPane : null,\n` +
+      `    pollOpenTaskDossierIfRefreshing: typeof pollOpenTaskDossierIfRefreshing === 'function' ? pollOpenTaskDossierIfRefreshing : null,\n` +
       `    runTaskDossierAction: typeof runTaskDossierAction === 'function' ? runTaskDossierAction : null,\n` +
+      `    switchTab: typeof switchBoardTab === 'function' ? switchBoardTab : null,\n` +
       `    refreshBoard,\n` +
       `    applyLocale,\n` +
       `    resetTasksUiState,\n` +
@@ -743,10 +769,16 @@ async function bootDossierTodoSandbox({
       `      dossierTodoEditHash: typeof dossierTodoEditHash !== 'undefined' ? dossierTodoEditHash : '',\n` +
       `      dossierTodoEditDraft: typeof dossierTodoEditDraft !== 'undefined' ? dossierTodoEditDraft : '',\n` +
       `      dossierTodoAdvanceOpenIndex: typeof dossierTodoAdvanceOpenIndex !== 'undefined' ? dossierTodoAdvanceOpenIndex : -1,\n` +
+      `      dossierTodoAdvanceOpenHash: typeof dossierTodoAdvanceOpenHash !== 'undefined' ? dossierTodoAdvanceOpenHash : '',\n` +
       `      dossierTodoAdvanceDraft: typeof dossierTodoAdvanceDraft !== 'undefined' ? dossierTodoAdvanceDraft : '',\n` +
       `      dossierTodoSelectedIndices: typeof dossierTodoSelectedIndices !== 'undefined' ? [...dossierTodoSelectedIndices] : [],\n` +
+      `      dossierTodoSelectedKeys: typeof dossierTodoSelectedKeys !== 'undefined' ? [...dossierTodoSelectedKeys] : [],\n` +
       `      dossierTodoBulkDraft: typeof dossierTodoBulkDraft !== 'undefined' ? dossierTodoBulkDraft : '',\n` +
       `      dossierTodoConflictNotice: typeof dossierTodoConflictNotice !== 'undefined' ? dossierTodoConflictNotice : '',\n` +
+      `      dossierTodoDragActive: typeof dossierTodoDragState !== 'undefined' ? Boolean(dossierTodoDragState) : false,\n` +
+      `      dossierTodoDragStarted: typeof dossierTodoDragState !== 'undefined' && dossierTodoDragState ? Boolean(dossierTodoDragState.started) : false,\n` +
+      `      deferredDossierOverviewRefresh: typeof deferredDossierOverviewRefresh !== 'undefined' ? Boolean(deferredDossierOverviewRefresh) : false,\n` +
+      `      deferredDossierSnapshot: typeof deferredDossierSnapshot !== 'undefined' ? Boolean(deferredDossierSnapshot) : false,\n` +
       `      activeModalMode: typeof activeModalCtx !== 'undefined' && activeModalCtx ? activeModalCtx.mode : '',\n` +
       `    }),\n` +
       `  };\n})();\n`,
@@ -891,6 +923,7 @@ async function bootDossierTodoSandbox({
       return {
         ...s,
         dossierTodoSelectedIndices: Array.from(s.dossierTodoSelectedIndices || [], (n) => Number(n)),
+        dossierTodoSelectedKeys: Array.from(s.dossierTodoSelectedKeys || [], (k) => String(k)),
       };
     },
   };
@@ -900,6 +933,8 @@ async function bootDossierTodoSandbox({
     api,
     doc,
     docEl,
+    windowObj,
+    winListeners,
     fetchCalls,
     auxPaneCalls,
     copiedTexts,
@@ -962,13 +997,14 @@ function summarizeTodos(todos) {
   };
 }
 
-test('Static contracts: rev 25, 35 capabilities, 3-locale I18N symmetry, CSS light/dark & <=320px, zero U+00B7, 19 CSS infinite blocks, strict LF (#57)', () => {
+test('Static contracts: rev 26, 36 capabilities, 3-locale I18N symmetry, CSS light/dark & <=320px, zero U+00B7 & triangles, 19 CSS infinite blocks, strict LF (#57/#66)', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r'), false, 'Test file must use strict LF');
   assert.equal(selfRaw.charCodeAt(0) === 0xfeff, false, 'Test file must not have BOM');
   assert.equal(selfRaw.endsWith('\n'), true, 'Test file must end with trailing LF');
   assert.equal(selfRaw.endsWith('\n\n'), false, 'Test file must not end with blank line');
   assert.equal(selfRaw.includes('\u00B7'), false, 'Test file must not contain U+00B7');
+  assert.equal(UNICODE_TRIANGLE_RE.test(selfRaw), false, 'Test file must not contain Unicode triangles');
 
   execFileSync(process.execPath, ['--check', APP_JS_PATH]);
 
@@ -984,18 +1020,21 @@ test('Static contracts: rev 25, 35 capabilities, 3-locale I18N symmetry, CSS lig
     ['sidecars/threads/main.mjs', main],
   ]) {
     assert.equal(src.includes('\u00B7'), false, `${name} must not contain U+00B7`);
+    assert.equal(UNICODE_TRIANGLE_RE.test(src), false, `${name} must not contain Unicode triangles`);
   }
 
-  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*25\s*;/);
-  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*25\s*;/);
+  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*26\s*;/);
+  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*26\s*;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   const capsMatch = main.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 35, `Expected 35 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 36, `Expected 36 capabilities, got ${capItems.length}`);
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_edit')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_advance')"));
+  assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_reorder')"));
+  assert.ok(app.includes('gripVertical:'), 'ICONS.gripVertical SVG icon must exist');
 
   // CSS invariants: 19 infinite rules, zero transition: all, .o2-time color, dark/light & <=320px styles
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -1014,15 +1053,25 @@ test('Static contracts: rev 25, 35 capabilities, 3-locale I18N symmetry, CSS lig
     '.pt-dossier-todo-toolbar',
     '.pt-dossier-todo-list',
     '.pt-dossier-todo-item',
+    '.pt-dossier-todo-item.is-dragging',
+    '.pt-dossier-todo-item.is-drop-before::before',
+    '.pt-dossier-todo-item.is-drop-after::after',
+    '.pt-dossier-todo-reorder',
+    '.pt-dossier-todo-drag',
+    '.pt-dossier-todo-move-btn',
     '.pt-dossier-todo-edit-row',
     '.pt-dossier-todo-adv-tray',
     '.pt-dossier-todo-bulkbar',
     ':root[data-theme="light"] .pt-dossier-todo-conflict',
     ':root[data-theme="light"] .pt-dossier-todo-item',
+    ':root[data-theme="light"] .pt-dossier-todo-item.is-dragging',
     ':root[data-theme="light"] .pt-dossier-todo-bulkbar',
   ]) {
     assert.ok(css.includes(marker), `Missing CSS marker ${marker} in theme.css`);
   }
+  const mq360Idx = css.indexOf('@media (max-width: 360px)');
+  assert.ok(mq360Idx > 0);
+  assert.ok(css.slice(mq360Idx).includes('.pt-dossier-todo-reorder'));
   const mq320Idx = css.indexOf('@media (max-width: 320px)');
   assert.ok(mq320Idx > 0);
   const mq320Slice = css.slice(mq320Idx);
@@ -1069,6 +1118,14 @@ test('Static contracts: rev 25, 35 capabilities, 3-locale I18N symmetry, CSS lig
     'dossierTodoDeleteModalConfirm',
     'dossierTodoEditUnsupported',
     'dossierTodoAdvanceUnsupported',
+    'dossierTodoDragTip',
+    'dossierTodoDragAria',
+    'dossierTodoMoveUpTip',
+    'dossierTodoMoveUpAria',
+    'dossierTodoMoveDownTip',
+    'dossierTodoMoveDownAria',
+    'dossierTodoReorderedToast',
+    'dossierTodoReorderUnsupported',
   ];
   for (const loc of ['en', 'zh-CN', 'zh-TW']) {
     const dict = i18nCtx.I18N[loc];
@@ -1093,7 +1150,7 @@ test('Capability gating: legacy static fallback vs todo_edit vs todo_edit + todo
 
   const env = await bootDossierTodoSandbox({
     onFetch: ({ url, body }) => {
-      const serverInfo = { apiRevision: 25, capabilities: caps };
+      const serverInfo = { apiRevision: 26, capabilities: caps };
       if (url.startsWith('/api/state')) {
         return {
           json: {
@@ -1241,7 +1298,7 @@ test('Toggle complete/uncheck: exact payload, optimistic progress update, double
   let failNextToggle = false;
   const postedActions = [];
   const serverInfo = {
-    apiRevision: 25,
+    apiRevision: 26,
     capabilities: [
       'coordinator_tasks',
       'coordinator_task_dossier',
@@ -1422,7 +1479,7 @@ test('Inline add & edit: IME composition guard, cursor/DOM preservation on input
   let sha = 'sha-ime-1';
   const postedActions = [];
   const serverInfo = {
-    apiRevision: 25,
+    apiRevision: 26,
     capabilities: [
       'coordinator_tasks',
       'coordinator_task_dossier',
@@ -1648,7 +1705,7 @@ test('Delete via #pt-modal (dossier_todo_delete): zero native dialogs, applyLoca
   let sha = 'sha-del-1';
   const postedActions = [];
   const serverInfo = {
-    apiRevision: 25,
+    apiRevision: 26,
     capabilities: [
       'coordinator_tasks',
       'coordinator_task_dossier',
@@ -1823,7 +1880,7 @@ test('Single & multi-select [BOARD_TODO_ADVANCE]: inline tray, bulk bar, stale s
   let nextAdvanceMode = 'ok';
   const postedActions = [];
   const serverInfo = {
-    apiRevision: 25,
+    apiRevision: 26,
     capabilities: [
       'coordinator_tasks',
       'coordinator_task_dossier',
@@ -2080,7 +2137,7 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
   let activeTaskKey = 'tsk-001';
   const postedActions = [];
   const serverInfo = {
-    apiRevision: 25,
+    apiRevision: 26,
     capabilities: [
       'coordinator_tasks',
       'coordinator_task_dossier',
@@ -2402,6 +2459,586 @@ test('409 dossier_conflict recovery preserves active add/edit/delete drafts and 
     assert.equal(api.getState().openDossierTaskKey, '');
     assert.equal(api.getState().dossierTodoSelectedIndices.length, 0);
     assert.equal(api.getState().dossierTodoAddOpen, false);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Todo Reorder (#66): capability & count gating, boundary disabling, up/down nudge, keyboard ArrowUp/ArrowDown, & inline edit lock', async () => {
+  let caps = ['coordinator_tasks', 'coordinator_task_dossier', 'task_dossier_todo_edit'];
+  let todos = [makeTodoRecord(0, 'Only One Item', false)];
+  let sha = 'sha-r-1';
+  const postedActions = [];
+
+  const env = await bootDossierTodoSandbox({
+    onFetch: ({ url, body }) => {
+      const serverInfo = { apiRevision: 26, capabilities: caps };
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo-todo',
+            projectId: 'proj-todo',
+            workspacePath: '/repo-todo',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1', title: '[Coordinator]' },
+            tasks: [
+              {
+                taskKey: 'tsk-001',
+                localId: 'tsk-001',
+                title: 'Reorder Gate Task',
+                status: 'active',
+                briefPath: '.agents/tasks/tsk-001.md',
+                roadmapSummary: summarizeTodos(todos),
+                counts: { active: 0, archived: 0, total: 0 },
+              },
+            ],
+            threads: [],
+            archivedCount: 0,
+            decisions: [],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/task_dossier_action')) {
+        postedActions.push(body);
+        if (body.action === 'reorder_todo') {
+          const next = [...todos];
+          const [moved] = next.splice(body.fromTodoIndex, 1);
+          next.splice(body.toTodoIndex, 0, moved);
+          todos = next.map((td, idx) => makeTodoRecord(idx, td.text, td.checked));
+          sha = `sha-r-${postedActions.length + 1}`;
+        }
+        const nextSummary = summarizeTodos(todos);
+        return {
+          json: {
+            ok: true,
+            action: body.action,
+            fromIndex: body.fromTodoIndex,
+            toIndex: body.toTodoIndex,
+            task: {
+              taskKey: 'tsk-001',
+              localId: 'tsk-001',
+              title: 'Reorder Gate Task',
+              status: 'active',
+              briefPath: '.agents/tasks/tsk-001.md',
+              roadmapSummary: nextSummary,
+            },
+            dossier: {
+              exists: true,
+              briefPath: '.agents/tasks/tsk-001.md',
+              content: buildTodoDossierMarkdown('[tsk-001] Reorder Gate Task', todos),
+              contentSha256: sha,
+              roadmapSummary: nextSummary,
+              todos,
+              hasTodosSection: true,
+              updatedAt: '2026-12-04T08:00:00.000Z',
+            },
+            todo: todos[body.toTodoIndex ?? 0],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/task_dossier')) {
+        const nextSummary = summarizeTodos(todos);
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo-todo',
+            task: {
+              taskKey: 'tsk-001',
+              localId: 'tsk-001',
+              title: 'Reorder Gate Task',
+              status: 'active',
+              briefPath: '.agents/tasks/tsk-001.md',
+              roadmapSummary: nextSummary,
+            },
+            dossier: {
+              exists: true,
+              briefPath: '.agents/tasks/tsk-001.md',
+              content: buildTodoDossierMarkdown('[tsk-001] Reorder Gate Task', todos),
+              contentSha256: sha,
+              roadmapSummary: nextSummary,
+              todos,
+              hasTodosSection: true,
+              updatedAt: '2026-12-04T08:00:00.000Z',
+            },
+            timeline: [],
+            docs: [],
+            serverInfo,
+          },
+        };
+      }
+      return { json: { ok: true, serverInfo } };
+    },
+  });
+
+  try {
+    const { api, doc, fetchCalls } = env;
+    const pane = doc.getElementById('dossier-pane-overview');
+
+    // 1. Without task_dossier_todo_reorder capability: gated off even with multiple todos
+    todos = [
+      makeTodoRecord(0, 'First', false),
+      makeTodoRecord(1, 'Second', false),
+    ];
+    await api.openTaskDossierDrawer('tsk-001', { view: 'overview' });
+    await flushMicrotasks(6);
+    assert.equal(api.supportsTaskDossierTodoReorder(), false);
+    assert.equal(pane.querySelector('[data-action="dossier-todo-drag"]'), null);
+    assert.equal(pane.querySelector('[data-action="dossier-todo-move-up"]'), null);
+    const blockedReorder = await api.runTaskDossierAction('reorder_todo', {
+      fromTodoIndex: 0,
+      toTodoIndex: 1,
+    });
+    assert.equal(blockedReorder, null);
+    assert.equal(postedActions.length, 0);
+
+    // 2. Enable capability, but only 1 todo -> controls remain hidden
+    caps = [
+      'coordinator_tasks',
+      'coordinator_task_dossier',
+      'task_dossier_todo_edit',
+      'task_dossier_todo_reorder',
+    ];
+    todos = [makeTodoRecord(0, 'Only Item', false)];
+    await api.refreshBoard(true);
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+    assert.equal(api.supportsTaskDossierTodoReorder(), true);
+    assert.equal(pane.querySelector('[data-action="dossier-todo-drag"]'), null);
+    assert.equal(pane.querySelector('[data-action="dossier-todo-move-up"]'), null);
+
+    // 3. >= 2 todos -> handles & up/down buttons appear with exact boundary disabled states
+    todos = [
+      makeTodoRecord(0, 'Alpha', false),
+      makeTodoRecord(1, 'Beta', false),
+      makeTodoRecord(2, 'Gamma', false),
+    ];
+    sha = 'sha-r-3items';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    await flushMicrotasks(4);
+
+    assert.equal(UNICODE_TRIANGLE_RE.test(pane.innerHTML), false);
+    const handles = pane.querySelectorAll('[data-action="dossier-todo-drag"]');
+    const ups = pane.querySelectorAll('[data-action="dossier-todo-move-up"]');
+    const downs = pane.querySelectorAll('[data-action="dossier-todo-move-down"]');
+    assert.equal(handles.length, 3);
+    assert.equal(ups[0].disabled, true, 'First item Up button must be disabled');
+    assert.equal(downs[0].disabled, false);
+    assert.equal(ups[1].disabled, false);
+    assert.equal(downs[1].disabled, false);
+    assert.equal(ups[2].disabled, false);
+    assert.equal(downs[2].disabled, true, 'Last item Down button must be disabled');
+    assert.ok(handles[0].innerHTML.includes('<circle'));
+
+    // Entering inline edit disables all drag & nudge controls to avoid racing
+    pane.querySelector('[data-action="dossier-todo-start-edit"]').click();
+    assert.equal(pane.querySelectorAll('[data-action="dossier-todo-drag"]')[1].disabled, true);
+    assert.equal(pane.querySelectorAll('[data-action="dossier-todo-move-up"]')[1].disabled, true);
+    assert.equal(pane.querySelectorAll('[data-action="dossier-todo-move-down"]')[1].disabled, true);
+    pane.querySelector('[data-action="dossier-todo-cancel-edit"]').click();
+
+    // 4. Click Move Down on item 0 -> strict POST reorder_todo + updates nextTodo & order
+    const hash0 = todos[0].lineHash;
+    const hash1 = todos[1].lineHash;
+    pane.querySelectorAll('[data-action="dossier-todo-move-down"]')[0].click();
+    await flushMicrotasks(6);
+    assert.equal(postedActions.length, 1);
+    const postCall = fetchCalls.filter((c) => c.url === '/api/task_dossier_action').at(-1);
+    assert.equal(postCall.method, 'POST');
+    assert.equal(fetchCalls.some((c) => c.url.includes('_get')), false);
+    assert.equal(postedActions[0].action, 'reorder_todo');
+    assert.equal(postedActions[0].fromTodoIndex, 0);
+    assert.equal(postedActions[0].toTodoIndex, 1);
+    assert.equal(postedActions[0].fromLineHash, hash0);
+    assert.equal(postedActions[0].toLineHash, hash1);
+    assert.equal(postedActions[0].expectedBaseSha256, 'sha-r-3items');
+    assert.deepEqual(
+      pane.querySelectorAll('.pt-dossier-todo-text').map((el) => el.textContent),
+      ['Beta', 'Alpha', 'Gamma'],
+    );
+    assert.ok(pane.querySelector('.pt-dossier-roadmap-next').textContent.includes('Beta'));
+    assert.equal(api.getState().dossierToastTone, 'ok');
+
+    // 5. Keyboard ArrowUp / ArrowDown on drag handle preserves handle focus across reorder
+    const handle2 = pane.querySelectorAll('[data-action="dossier-todo-drag"]')[2];
+    handle2.focus();
+    handle2.dispatchEvent({ type: 'keydown', key: 'ArrowUp', bubbles: true });
+    await flushMicrotasks(6);
+    assert.equal(postedActions.length, 2);
+    assert.equal(postedActions[1].fromTodoIndex, 2);
+    assert.equal(postedActions[1].toTodoIndex, 1);
+    assert.deepEqual(
+      pane.querySelectorAll('.pt-dossier-todo-text').map((el) => el.textContent),
+      ['Beta', 'Gamma', 'Alpha'],
+    );
+    const refocusedHandle1 = pane.querySelectorAll('[data-action="dossier-todo-drag"]')[1];
+    assert.equal(doc.activeElement, refocusedHandle1, 'ArrowUp must preserve focus on moved drag handle');
+
+    refocusedHandle1.dispatchEvent({ type: 'keydown', key: 'ArrowDown', bubbles: true });
+    await flushMicrotasks(6);
+    assert.equal(postedActions.length, 3);
+    assert.equal(postedActions[2].fromTodoIndex, 1);
+    assert.equal(postedActions[2].toTodoIndex, 2);
+    assert.equal(
+      doc.activeElement,
+      pane.querySelectorAll('[data-action="dossier-todo-drag"]')[2],
+      'ArrowDown must preserve focus on moved drag handle',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Todo Drag (#66): Pointer Events threshold/drop, 3 anti-polling guardrails, Escape/blur/tab cleanup, 409 conflict & duplicate key remapping', async () => {
+  let todos = [
+    makeTodoRecord(0, 'Same Item', false),
+    makeTodoRecord(1, 'Middle Item', false),
+    makeTodoRecord(2, 'Same Item', false),
+  ];
+  let sha = 'sha-drag-1';
+  let bgRunning = true;
+  let forceConflictOnNextReorder = false;
+  const postedActions = [];
+  let dossierGetCount = 0;
+
+  const env = await bootDossierTodoSandbox({
+    onFetch: ({ url, body }) => {
+      const serverInfo = {
+        apiRevision: 26,
+        capabilities: [
+          'coordinator_tasks',
+          'coordinator_task_dossier',
+          'task_dossier_background_refresh',
+          'task_dossier_todo_edit',
+          'task_dossier_todo_advance',
+          'task_dossier_todo_reorder',
+        ],
+      };
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo-todo',
+            projectId: 'proj-todo',
+            workspacePath: '/repo-todo',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1', title: '[Coordinator]' },
+            tasks: [
+              {
+                taskKey: 'tsk-001',
+                localId: 'tsk-001',
+                title: 'Drag Guard Task',
+                status: 'active',
+                briefPath: '.agents/tasks/tsk-001.md',
+                roadmapSummary: summarizeTodos(todos),
+                counts: { active: 0, archived: 0, total: 0 },
+              },
+            ],
+            threads: [],
+            archivedCount: 0,
+            decisions: [],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/task_dossier_action')) {
+        postedActions.push(body);
+        if (forceConflictOnNextReorder && body.action === 'reorder_todo') {
+          forceConflictOnNextReorder = false;
+          todos = [
+            makeTodoRecord(0, 'External Fresh First', false),
+            makeTodoRecord(1, 'Same Item', false),
+            makeTodoRecord(2, 'Middle Item', false),
+          ];
+          sha = 'sha-drag-external-2';
+          const nextSummary = summarizeTodos(todos);
+          return {
+            status: 409,
+            json: {
+              ok: false,
+              action: 'reorder_todo',
+              statusCode: 409,
+              errorCode: 'dossier_conflict',
+              error: 'Task dossier changed on disk since your last read.',
+              currentSha256: sha,
+              task: {
+                taskKey: 'tsk-001',
+                localId: 'tsk-001',
+                title: 'Drag Guard Task',
+                status: 'active',
+                briefPath: '.agents/tasks/tsk-001.md',
+                roadmapSummary: nextSummary,
+              },
+              dossier: {
+                exists: true,
+                briefPath: '.agents/tasks/tsk-001.md',
+                content: buildTodoDossierMarkdown('[tsk-001] Drag Guard Task', todos),
+                contentSha256: sha,
+                roadmapSummary: nextSummary,
+                todos,
+                hasTodosSection: true,
+                updatedAt: '2026-12-04T08:10:00.000Z',
+              },
+              serverInfo,
+            },
+          };
+        }
+        if (body.action === 'reorder_todo') {
+          const next = [...todos];
+          const [moved] = next.splice(body.fromTodoIndex, 1);
+          next.splice(body.toTodoIndex, 0, moved);
+          todos = next.map((td, idx) => makeTodoRecord(idx, td.text, td.checked));
+          sha = `sha-drag-ok-${postedActions.length}`;
+        }
+        const nextSummary = summarizeTodos(todos);
+        return {
+          json: {
+            ok: true,
+            action: body.action,
+            fromIndex: body.fromTodoIndex,
+            toIndex: body.toTodoIndex,
+            task: {
+              taskKey: 'tsk-001',
+              localId: 'tsk-001',
+              title: 'Drag Guard Task',
+              status: 'active',
+              briefPath: '.agents/tasks/tsk-001.md',
+              roadmapSummary: nextSummary,
+            },
+            dossier: {
+              exists: true,
+              briefPath: '.agents/tasks/tsk-001.md',
+              content: buildTodoDossierMarkdown('[tsk-001] Drag Guard Task', todos),
+              contentSha256: sha,
+              roadmapSummary: nextSummary,
+              todos,
+              hasTodosSection: true,
+              updatedAt: '2026-12-04T08:10:00.000Z',
+            },
+            todo: todos[body.toTodoIndex ?? 0],
+            serverInfo,
+          },
+        };
+      }
+      if (url.startsWith('/api/task_dossier')) {
+        dossierGetCount += 1;
+        const nextSummary = summarizeTodos(todos);
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo-todo',
+            task: {
+              taskKey: 'tsk-001',
+              localId: 'tsk-001',
+              title: 'Drag Guard Task',
+              status: 'active',
+              briefPath: '.agents/tasks/tsk-001.md',
+              roadmapSummary: nextSummary,
+            },
+            dossier: {
+              exists: true,
+              briefPath: '.agents/tasks/tsk-001.md',
+              content: buildTodoDossierMarkdown('[tsk-001] Drag Guard Task', todos),
+              contentSha256: sha,
+              roadmapSummary: nextSummary,
+              todos,
+              hasTodosSection: true,
+              updatedAt: '2026-12-04T08:00:00.000Z',
+            },
+            backgroundRefresh: bgRunning
+              ? { status: 'running', threadId: 'pt-bg-1', localId: 'thr-009' }
+              : null,
+            timeline: [],
+            docs: [],
+            serverInfo,
+          },
+        };
+      }
+      return { json: { ok: true, serverInfo } };
+    },
+  });
+
+  const assignListRects = (pane) => {
+    const items = pane.querySelectorAll('.pt-dossier-todo-item');
+    items.forEach((el, idx) => {
+      el._rect = { top: idx * 40, left: 0, width: 320, height: 36, bottom: idx * 40 + 36, right: 320 };
+    });
+    return items;
+  };
+
+  try {
+    const { api, doc, winListeners } = env;
+    await api.openTaskDossierDrawer('tsk-001', { view: 'overview' });
+    await flushMicrotasks(6);
+    const pane = doc.getElementById('dossier-pane-overview');
+
+    // 1. Duplicate text `${lineHash}#${occ}` remapping on reorder:
+    // Select duplicate #1 (index 2) and open single-advance tray on duplicate #1 (index 2)
+    pane.querySelectorAll('[data-action="dossier-todo-select"]')[2].click();
+    pane.querySelectorAll('[data-action="dossier-todo-open-advance"]')[2].click();
+    assert.deepEqual(api.getState().dossierTodoSelectedIndices, [2]);
+    assert.equal(api.getState().dossierTodoAdvanceOpenIndex, 2);
+    const dupHash = todos[2].lineHash;
+    assert.deepEqual(api.getState().dossierTodoSelectedKeys, [`${dupHash}#1`]);
+    assert.equal(api.getState().dossierTodoAdvanceOpenHash, `${dupHash}#1`);
+
+    // Drag duplicate #1 (index 2, rect 80..116) to index 0 (above midpoint 18 -> clientY: 6)
+    let items = assignListRects(pane);
+    const handle2 = items[2].querySelector('[data-action="dossier-todo-drag"]');
+    const baselineDocListeners = doc._docListeners.length;
+    const baselineWinMoveListeners = (winListeners.get('pointermove') || []).length;
+
+    handle2.dispatchEvent({ type: 'pointerdown', button: 0, pointerId: 11, clientX: 10, clientY: 98, bubbles: true });
+    assert.equal(api.getState().dossierTodoDragActive, true);
+    assert.equal(api.getState().dossierTodoDragStarted, false);
+    assert.equal(doc._docListeners.length, baselineDocListeners + 3);
+    assert.equal((winListeners.get('pointermove') || []).length, baselineWinMoveListeners + 1);
+
+    // Move only 2px (< 4px threshold) -> drag NOT started yet
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 11, clientX: 10, clientY: 100 });
+    assert.equal(api.getState().dossierTodoDragStarted, false);
+    assert.equal(items[2].classList.contains('is-dragging'), false);
+
+    // Move above item 0 midpoint (clientY: 6) -> starts drag, marks source & drop indicator
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 11, clientX: 10, clientY: 6 });
+    assert.equal(api.getState().dossierTodoDragStarted, true);
+    assert.equal(items[2].classList.contains('is-dragging'), true);
+    assert.equal(items[0].classList.contains('is-drop-before'), true);
+
+    // Release -> submits reorder_todo(2 -> 0), remaps duplicate #1 -> #0 (index 0) for BOTH multi-select & advance tray, cleans listeners!
+    doc.dispatchEvent({ type: 'pointerup', pointerId: 11, clientX: 10, clientY: 6 });
+    await flushMicrotasks(6);
+    assert.equal(api.getState().dossierTodoDragActive, false);
+    assert.equal(doc._docListeners.length, baselineDocListeners, 'Pointer listeners must clean up after drop');
+    assert.equal((winListeners.get('pointermove') || []).length, baselineWinMoveListeners);
+    assert.equal(postedActions.length, 1);
+    assert.equal(postedActions[0].fromTodoIndex, 2);
+    assert.equal(postedActions[0].toTodoIndex, 0);
+    assert.deepEqual(
+      pane.querySelectorAll('.pt-dossier-todo-text').map((el) => el.textContent),
+      ['Same Item', 'Same Item', 'Middle Item'],
+    );
+    assert.deepEqual(api.getState().dossierTodoSelectedIndices, [0], 'Selection must follow moved duplicate to index 0');
+    assert.deepEqual(api.getState().dossierTodoSelectedKeys, [`${dupHash}#0`]);
+    assert.equal(api.getState().dossierTodoAdvanceOpenIndex, 0, 'Single-advance tray must follow moved duplicate to index 0');
+    assert.equal(api.getState().dossierTodoAdvanceOpenHash, `${dupHash}#0`);
+
+    // 2. Anti-polling guardrails + applyLocale deferral + Escape cancel + flush
+    items = assignListRects(pane);
+    const handle0 = items[0].querySelector('[data-action="dossier-todo-drag"]');
+    const beforePollGets = dossierGetCount;
+
+    handle0.dispatchEvent({ type: 'pointerdown', button: 0, pointerId: 22, clientX: 10, clientY: 18, bubbles: true });
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 22, clientX: 10, clientY: 105 });
+    assert.equal(api.getState().dossierTodoDragStarted, true);
+    assert.equal(items[0].classList.contains('is-dragging'), true);
+    assert.equal(items[2].classList.contains('is-drop-after'), true);
+
+    // 2a. Background poll is paused during drag
+    const pollRan = await api.pollOpenTaskDossierIfRefreshing({ force: true });
+    assert.equal(pollRan, false);
+    assert.equal(dossierGetCount, beforePollGets, 'pollOpenTaskDossierIfRefreshing must skip GET during drag');
+
+    // 2b. applyLocale mid-drag does NOT rebuild overview DOM!
+    api.applyLocale('zh-CN');
+    assert.equal(api.getState().deferredDossierOverviewRefresh, true);
+    assert.equal(pane.querySelectorAll('.pt-dossier-todo-item')[0], items[0], 'applyLocale must NOT tear down active drag DOM');
+
+    // 2c. In-flight snapshot arriving mid-drag is deferred without tearing down DOM
+    todos = [
+      makeTodoRecord(0, 'Same Item', false),
+      makeTodoRecord(1, 'External Added Mid-Drag', false),
+      makeTodoRecord(2, 'Middle Item', false),
+    ];
+    sha = 'sha-mid-drag-2';
+    await api.loadTaskDossier('tsk-001', { silent: true });
+    assert.equal(api.getState().deferredDossierSnapshot, true);
+    assert.equal(pane.querySelectorAll('.pt-dossier-todo-item')[0], items[0]);
+
+    // 2d. Escape cancels drag without closing View D, cleans listeners, and flushes deferred snapshot + zh-CN locale!
+    doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    await flushMicrotasks(4);
+    assert.equal(doc.getElementById('task-dossier-screen').hidden, false);
+    assert.equal(api.getState().dossierTodoDragActive, false);
+    assert.equal(api.getState().deferredDossierSnapshot, false);
+    assert.equal(api.getState().deferredDossierOverviewRefresh, false);
+    assert.equal(doc._docListeners.length, baselineDocListeners);
+    assert.equal(pane.querySelectorAll('.pt-dossier-todo-text')[1].textContent, 'External Added Mid-Drag');
+    assert.equal(api.getState().dossierData.dossier.contentSha256, 'sha-mid-drag-2');
+    api.applyLocale('en');
+
+    // 3. window.blur cancels drag and cleans up listeners
+    items = assignListRects(pane);
+    items[0].querySelector('[data-action="dossier-todo-drag"]').dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      pointerId: 33,
+      clientX: 10,
+      clientY: 18,
+      bubbles: true,
+    });
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 33, clientX: 10, clientY: 60 });
+    assert.equal(api.getState().dossierTodoDragStarted, true);
+    for (const fn of [...(winListeners.get('blur') || [])]) fn();
+    await flushMicrotasks(2);
+    assert.equal(api.getState().dossierTodoDragActive, false);
+    assert.equal(doc._docListeners.length, baselineDocListeners);
+
+    // 4. Concurrent external disk change during drag: dragStartSha256 catches 409 conflict instead of silently overwriting
+    items = assignListRects(pane);
+    const startSha = api.getState().dossierData.dossier.contentSha256;
+    assert.equal(startSha, 'sha-mid-drag-2');
+    items[0].querySelector('[data-action="dossier-todo-drag"]').dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      pointerId: 44,
+      clientX: 10,
+      clientY: 18,
+      bubbles: true,
+    });
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 44, clientX: 10, clientY: 105 });
+
+    // Even if a silent snapshot arrived during drag, drop submits dragStartSha256 -> backend detects 409!
+    forceConflictOnNextReorder = true;
+    doc.dispatchEvent({ type: 'pointerup', pointerId: 44, clientX: 10, clientY: 105 });
+    await flushMicrotasks(6);
+    assert.equal(postedActions.at(-1).expectedBaseSha256, 'sha-mid-drag-2');
+    assert.ok(pane.querySelector('.pt-dossier-todo-conflict'), '409 conflict banner must appear after concurrent drag');
+    assert.equal(api.getState().dossierData.dossier.contentSha256, 'sha-drag-external-2');
+    assert.equal(pane.querySelectorAll('.pt-dossier-todo-text')[0].textContent, 'External Fresh First');
+
+    // 5. closeTaskDossierDrawer & switchTab clean up active drag cleanly
+    items = assignListRects(pane);
+    items[0].querySelector('[data-action="dossier-todo-drag"]').dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      pointerId: 55,
+      clientX: 10,
+      clientY: 18,
+      bubbles: true,
+    });
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 55, clientX: 10, clientY: 60 });
+    api.switchTab('archived');
+    assert.equal(api.getState().dossierTodoDragActive, false);
+    assert.equal(doc._docListeners.length, baselineDocListeners);
+
+    items = assignListRects(pane);
+    items[0].querySelector('[data-action="dossier-todo-drag"]').dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      pointerId: 66,
+      clientX: 10,
+      clientY: 18,
+      bubbles: true,
+    });
+    doc.dispatchEvent({ type: 'pointermove', pointerId: 66, clientX: 10, clientY: 60 });
+    api.closeTaskDossierDrawer({ refresh: false });
+    assert.equal(api.getState().dossierTodoDragActive, false);
+    assert.equal(doc._docListeners.length, baselineDocListeners);
   } finally {
     env.cleanup();
   }

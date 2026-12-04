@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 25;
+  const EXPECTED_SERVER_API_REVISION = 26;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1398,6 +1398,15 @@
         'Sidecar backend is outdated (missing task_dossier_todo_edit capability). Reload the plugin or Antigravity window.',
       dossierTodoAdvanceUnsupported:
         'Sidecar backend is outdated (missing task_dossier_todo_advance capability). Reload the plugin or Antigravity window.',
+      dossierTodoDragTip: 'Drag to reorder (or press Up/Down arrows)',
+      dossierTodoDragAria: (text) => `Reorder todo: ${text}`,
+      dossierTodoMoveUpTip: 'Move up',
+      dossierTodoMoveUpAria: (text) => `Move todo up: ${text}`,
+      dossierTodoMoveDownTip: 'Move down',
+      dossierTodoMoveDownAria: (text) => `Move todo down: ${text}`,
+      dossierTodoReorderedToast: 'Reordered todo items',
+      dossierTodoReorderUnsupported:
+        'Sidecar backend is outdated (missing task_dossier_todo_reorder capability). Reload the plugin or Antigravity window.',
       dossierAutoHdr: 'Task Dossier Auto-Update',
       dossierAutoBadgeReload: 'Reload required',
       dossierAutoModeLabel: 'Background AI Mode',
@@ -3017,6 +3026,15 @@
         '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_edit 能力）。请重开 APT 或重载 Antigravity 窗口。',
       dossierTodoAdvanceUnsupported:
         '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_advance 能力）。请重开 APT 或重载 Antigravity 窗口。',
+      dossierTodoDragTip: '拖动调整顺序（或聚焦后按上下方向键）',
+      dossierTodoDragAria: (text) => `调整待办顺序：${text}`,
+      dossierTodoMoveUpTip: '上移一项',
+      dossierTodoMoveUpAria: (text) => `上移待办：${text}`,
+      dossierTodoMoveDownTip: '下移一项',
+      dossierTodoMoveDownAria: (text) => `下移待办：${text}`,
+      dossierTodoReorderedToast: '已更新待办顺序',
+      dossierTodoReorderUnsupported:
+        '当前 Sidecar 后端版本滞后（缺少 task_dossier_todo_reorder 能力）。请重开 APT 或重载 Antigravity 窗口。',
       dossierAutoHdr: '任务档案自动更新',
       dossierAutoBadgeReload: '需重载',
       dossierAutoModeLabel: '后台 AI 自动整理模式',
@@ -4626,6 +4644,15 @@
         '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_edit 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
       dossierTodoAdvanceUnsupported:
         '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_advance 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
+      dossierTodoDragTip: '拖曳調整順序（或聚焦後按上下方向鍵）',
+      dossierTodoDragAria: (text) => `調整待辦順序：${text}`,
+      dossierTodoMoveUpTip: '上移一項',
+      dossierTodoMoveUpAria: (text) => `上移待辦：${text}`,
+      dossierTodoMoveDownTip: '下移一項',
+      dossierTodoMoveDownAria: (text) => `下移待辦：${text}`,
+      dossierTodoReorderedToast: '已更新待辦順序',
+      dossierTodoReorderUnsupported:
+        '目前 Sidecar 後端版本滯後（缺少 task_dossier_todo_reorder 能力）。請重開 APT 或重新載入 Antigravity 視窗。',
       dossierAutoHdr: '任務檔案自動更新',
       dossierAutoBadgeReload: '需重新載入',
       dossierAutoModeLabel: '背景 AI 自動整理模式',
@@ -4978,6 +5005,8 @@
     chevronDown: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>',
     chevronRight: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>',
     chevronLeft: '<svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>',
+    gripVertical:
+      '<svg class="ico ico-xs" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg>',
     foldAll:
       '<svg class="ico ico-xs" viewBox="0 0 24 24"><polyline points="7 4 12 9 17 4"/><polyline points="7 20 12 15 17 20"/></svg>',
     unfoldAll:
@@ -5162,6 +5191,9 @@
   let dossierTodoBulkDraft = '';
   let dossierTodoConflictNotice = '';
   let dossierTodoImeComposing = false;
+  let dossierTodoDragState = null;
+  let deferredDossierSnapshot = null;
+  let deferredDossierOverviewRefresh = false;
   let dossierReturnTaskKey = '';
   let dossierReturnView = 'overview';
   let dossierReturnDocPath = '';
@@ -7567,6 +7599,9 @@
   function resetExtraModalBoxes() {
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
     }
     if (typeof elModalRebindBox !== 'undefined' && elModalRebindBox) {
       elModalRebindBox.hidden = true;
@@ -13145,7 +13180,146 @@
     return match ? match.idKey : '';
   }
 
+  function isDossierTodoDragActive() {
+    return Boolean(typeof dossierTodoDragState !== 'undefined' && dossierTodoDragState);
+  }
+
+  function clearDossierTodoDragVisualClasses(rootEl = null) {
+    const scope =
+      rootEl ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('dossier-overview-todos')
+        : null);
+    if (!scope) return;
+    const listEl = scope.querySelector?.('.pt-dossier-todo-list');
+    listEl?.classList?.remove?.('is-todo-dragging');
+    const items = scope.querySelectorAll?.('.pt-dossier-todo-item') || [];
+    for (const item of items) {
+      item?.classList?.remove?.('is-dragging', 'is-drop-before', 'is-drop-after');
+    }
+  }
+
+  function flushDeferredDossierOverviewRefresh() {
+    const pendingSnap =
+      typeof deferredDossierSnapshot !== 'undefined' ? deferredDossierSnapshot : null;
+    const needRender = Boolean(
+      typeof deferredDossierOverviewRefresh !== 'undefined' && deferredDossierOverviewRefresh,
+    );
+    if (typeof deferredDossierSnapshot !== 'undefined') deferredDossierSnapshot = null;
+    if (typeof deferredDossierOverviewRefresh !== 'undefined') deferredDossierOverviewRefresh = false;
+    if (isDossierTodoDragActive()) return false;
+    if (pendingSnap && openDossierTaskKey === pendingSnap.taskKey) {
+      applyDossierDataSnapshot(pendingSnap.data, pendingSnap.taskKey, {
+        allowTransitionToast: pendingSnap.allowTransitionToast,
+      });
+      return true;
+    }
+    if (needRender && openDossierTaskKey && dossierActiveView === 'overview') {
+      renderTaskDossierOverviewPane();
+      return true;
+    }
+    return false;
+  }
+
+  function cancelDossierTodoDrag({ flush = true } = {}) {
+    const state = typeof dossierTodoDragState !== 'undefined' ? dossierTodoDragState : null;
+    if (!state) {
+      if (flush) flushDeferredDossierOverviewRefresh();
+      return false;
+    }
+    dossierTodoDragState = null;
+    try {
+      state.cleanupListeners?.();
+    } catch {
+      // Ignore listener cleanup errors
+    }
+    if (
+      state.pointerId != null &&
+      state.handleEl &&
+      typeof state.handleEl.releasePointerCapture === 'function'
+    ) {
+      try {
+        if (
+          typeof state.handleEl.hasPointerCapture !== 'function' ||
+          state.handleEl.hasPointerCapture(state.pointerId)
+        ) {
+          state.handleEl.releasePointerCapture(state.pointerId);
+        }
+      } catch {
+        // Ignore releasePointerCapture errors
+      }
+    }
+    clearDossierTodoDragVisualClasses();
+    if (flush) {
+      flushDeferredDossierOverviewRefresh();
+    }
+    return true;
+  }
+
+  function remapDossierTodoKeysAfterReorder(prevTodos, nextTodos, fromIdx, toIdx) {
+    if (!Array.isArray(prevTodos) || !Array.isArray(nextTodos)) return false;
+    const n = prevTodos.length;
+    if (n < 2 || nextTodos.length !== n) return false;
+    if (
+      !Number.isInteger(fromIdx) ||
+      !Number.isInteger(toIdx) ||
+      fromIdx < 0 ||
+      fromIdx >= n ||
+      toIdx < 0 ||
+      toIdx >= n ||
+      fromIdx === toIdx
+    ) {
+      return false;
+    }
+    const oldEntries = buildDossierTodoIdentityList(prevTodos);
+    const newEntries = buildDossierTodoIdentityList(nextTodos);
+    const perm = oldEntries.map((_, i) => i);
+    const [movedOldPos] = perm.splice(fromIdx, 1);
+    perm.splice(toIdx, 0, movedOldPos);
+
+    for (let newPos = 0; newPos < n; newPos += 1) {
+      const oldEntry = oldEntries[perm[newPos]];
+      const newEntry = newEntries[newPos];
+      if (!oldEntry || !newEntry || oldEntry.lineHash !== newEntry.lineHash) {
+        return false;
+      }
+    }
+
+    const keyMap = new Map();
+    for (let newPos = 0; newPos < n; newPos += 1) {
+      const oldKey = oldEntries[perm[newPos]].idKey;
+      const newKey = newEntries[newPos].idKey;
+      if (oldKey && newKey) keyMap.set(oldKey, newKey);
+    }
+
+    if (dossierTodoSelectedKeys.size > 0) {
+      const nextSelectedKeys = new Set();
+      for (const k of dossierTodoSelectedKeys) {
+        nextSelectedKeys.add(keyMap.get(k) || k);
+      }
+      dossierTodoSelectedKeys.clear();
+      for (const k of nextSelectedKeys) dossierTodoSelectedKeys.add(k);
+    }
+    if (dossierTodoAdvanceOpenHash) {
+      dossierTodoAdvanceOpenHash =
+        keyMap.get(dossierTodoAdvanceOpenHash) || dossierTodoAdvanceOpenHash;
+    }
+    if (dossierTodoEditKey) {
+      dossierTodoEditKey = keyMap.get(dossierTodoEditKey) || dossierTodoEditKey;
+    }
+    return true;
+  }
+
   function resetDossierTodoUiState() {
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: false });
+    } else if (typeof dossierTodoDragState !== 'undefined') {
+      dossierTodoDragState = null;
+    }
+    if (typeof deferredDossierSnapshot !== 'undefined') deferredDossierSnapshot = null;
+    if (typeof deferredDossierOverviewRefresh !== 'undefined') {
+      deferredDossierOverviewRefresh = false;
+    }
     dossierTodoAddOpen = false;
     dossierTodoAddDraft = '';
     dossierTodoEditIndex = -1;
@@ -13211,9 +13385,12 @@
     d,
     split,
     t,
-    { todoAdvCap = false, busyAttr = '' } = {},
+    { todoAdvCap = false, todoReorderCap = false, busyAttr = '' } = {},
   ) {
     const todosList = Array.isArray(d?.todos) ? d.todos : [];
+    const identityEntries = buildDossierTodoIdentityList(todosList);
+    const canReorderTodos = Boolean(todoReorderCap && todosList.length >= 2);
+    const isAnyTodoEditing = dossierTodoEditIndex >= 0;
     const conflictBannerHtml = dossierTodoConflictNotice
       ? `
         <div class="pt-dossier-todo-conflict" role="alert">
@@ -13244,10 +13421,11 @@
 
     const rowsHtml = todosList.length
       ? `<div class="pt-dossier-todo-list">${todosList
-          .map((todo) => {
+          .map((todo, arrayIdx) => {
             const todoIdx = Number(todo.todoIndex);
             const lineIdx = Number(todo.lineIndex);
             const lineHash = String(todo.lineHash || '');
+            const todoKey = identityEntries[arrayIdx]?.idKey || '';
             const rawText = String(todo.text || '');
             const isDone = Boolean(todo.checked);
             const isEditing = dossierTodoEditIndex === todoIdx;
@@ -13266,6 +13444,21 @@
             ]
               .filter(Boolean)
               .join(' ');
+            const dragDisabledAttr = busyAttr || isAnyTodoEditing ? ' disabled' : '';
+            const moveUpDisabledAttr =
+              busyAttr || isAnyTodoEditing || arrayIdx === 0 ? ' disabled' : '';
+            const moveDownDisabledAttr =
+              busyAttr || isAnyTodoEditing || arrayIdx === todosList.length - 1 ? ' disabled' : '';
+            const reorderControlsHtml = canReorderTodos
+              ? `
+                <div class="pt-dossier-todo-reorder">
+                  <button type="button" class="pt-dossier-todo-drag" data-action="dossier-todo-drag" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" title="${esc(t.dossierTodoDragTip)}" aria-label="${esc(t.dossierTodoDragAria(rawText))}"${dragDisabledAttr}>${ICONS.gripVertical}</button>
+                  <div class="pt-dossier-todo-nudge">
+                    <button type="button" class="pt-dossier-todo-move-btn" data-action="dossier-todo-move-up" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" title="${esc(t.dossierTodoMoveUpTip)}" aria-label="${esc(t.dossierTodoMoveUpAria(rawText))}"${moveUpDisabledAttr}>${ICONS.chevronUp}</button>
+                    <button type="button" class="pt-dossier-todo-move-btn" data-action="dossier-todo-move-down" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}" title="${esc(t.dossierTodoMoveDownTip)}" aria-label="${esc(t.dossierTodoMoveDownAria(rawText))}"${moveDownDisabledAttr}>${ICONS.chevronDown}</button>
+                  </div>
+                </div>`
+              : '';
             const selectPillHtml =
               todoAdvCap && !isDone
                 ? `<button type="button" role="checkbox" aria-checked="${isSelected ? 'true' : 'false'}" class="pt-dossier-todo-select-pill${isSelected ? ' is-selected' : ''}" data-action="dossier-todo-select" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" title="${esc(t.dossierTodoSelectTip)}" aria-label="${esc(t.dossierTodoSelectAria(rawText))}"${busyAttr}><span class="pt-dossier-todo-select-box" aria-hidden="true">${isSelected ? '✓' : ''}</span></button>`
@@ -13300,8 +13493,9 @@
                 </div>`
               : '';
             return `
-              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}">
+              <div class="${rowClasses}" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-key="${esc(todoKey)}">
                 <div class="pt-dossier-todo-row">
+                  ${reorderControlsHtml}
                   <input type="checkbox" class="pt-dossier-todo-chk" data-action="dossier-todo-toggle" data-todo-index="${todoIdx}" data-line-index="${lineIdx}" data-line-hash="${esc(lineHash)}" data-todo-checked="${isDone ? '1' : '0'}" aria-label="${esc(t.dossierTodoToggleAria(rawText))}"${isDone ? ' checked' : ''}${busyAttr} />
                   ${selectPillHtml}
                   ${mainBodyHtml}
@@ -13342,6 +13536,12 @@
         ? elDossierPaneOverview
         : document.getElementById('dossier-pane-overview');
     if (!pane) return;
+    if (typeof isDossierTodoDragActive === 'function' && isDossierTodoDragActive()) {
+      if (typeof deferredDossierOverviewRefresh !== 'undefined') {
+        deferredDossierOverviewRefresh = true;
+      }
+      return;
+    }
     const t = L();
     if (dossierLoading && !dossierData) {
       lastDossierOverviewSig = '';
@@ -13367,6 +13567,8 @@
       typeof supportsTaskDossierTodoEdit === 'function' && supportsTaskDossierTodoEdit();
     const todoAdvCap =
       typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
+    const todoReorderCap =
+      typeof supportsTaskDossierTodoReorder === 'function' && supportsTaskDossierTodoReorder();
     const todosArrayPresent = Array.isArray(d.todos);
     const useInteractiveTodos = Boolean(todoEditCap && d.exists && todosArrayPresent);
     const todosList = todosArrayPresent ? d.todos : [];
@@ -13444,6 +13646,7 @@
       d.exists ? mdContent : '',
       todoEditCap,
       todoAdvCap,
+      todoReorderCap,
       todosSig,
       Boolean(dossierTodoAddOpen),
       Number(dossierTodoEditIndex),
@@ -13516,6 +13719,7 @@
       const todosPinnedHtml = useInteractiveTodos
         ? renderTaskDossierInteractiveTodosHtml(d, split, t, {
             todoAdvCap,
+            todoReorderCap,
             busyAttr: dossierActionBusy ? ' disabled' : '',
           })
         : split.hasTodos
@@ -13841,6 +14045,24 @@
   ) {
     const cleanKey = String(taskKey || '').trim();
     if (!nextData || typeof nextData !== 'object' || !cleanKey) return false;
+    if (
+      typeof isDossierTodoDragActive === 'function' &&
+      isDossierTodoDragActive() &&
+      openDossierTaskKey === cleanKey &&
+      dossierActiveView === 'overview'
+    ) {
+      if (typeof deferredDossierSnapshot !== 'undefined') {
+        deferredDossierSnapshot = {
+          data: nextData,
+          taskKey: cleanKey,
+          allowTransitionToast: Boolean(allowTransitionToast),
+        };
+      }
+      if (typeof deferredDossierOverviewRefresh !== 'undefined') {
+        deferredDossierOverviewRefresh = true;
+      }
+      return false;
+    }
     const prevSameTask = dossierDataTaskKey === cleanKey ? dossierData : null;
     const prevBg =
       prevSameTask?.backgroundRefresh && typeof prevSameTask.backgroundRefresh === 'object'
@@ -13912,7 +14134,14 @@
     if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) {
       return false;
     }
-    if (dossierLoading || dossierActionBusy || dossierBgPollPromise) return false;
+    if (
+      dossierLoading ||
+      dossierActionBusy ||
+      dossierBgPollPromise ||
+      (typeof isDossierTodoDragActive === 'function' && isDossierTodoDragActive())
+    ) {
+      return false;
+    }
     const bgStatus = String(dossierData?.backgroundRefresh?.status || '')
       .trim()
       .toLowerCase();
@@ -13948,6 +14177,9 @@
   function setTaskDossierActiveView(nextView) {
     const cleanView =
       nextView === 'timeline' || nextView === 'docs' ? nextView : 'overview';
+    if (cleanView !== dossierActiveView && typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: cleanView === 'overview' });
+    }
     dossierActiveView = cleanView;
     renderTaskDossierScreen();
   }
@@ -14424,6 +14656,14 @@
       flashToast(t.dossierTodoAdvanceUnsupported, 'warn', 4200);
       return null;
     }
+    const isTodoReorderAction = action === 'reorder_todo';
+    if (
+      isTodoReorderAction &&
+      (typeof supportsTaskDossierTodoReorder !== 'function' || !supportsTaskDossierTodoReorder())
+    ) {
+      flashToast(t.dossierTodoReorderUnsupported, 'warn', 4200);
+      return null;
+    }
     const targetTaskKey = String(openDossierTaskKey || '').trim();
     if (!targetTaskKey || dossierActionBusy) return null;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
@@ -14469,7 +14709,7 @@
     dossierActionBusy = true;
     if (triggerBtn) triggerBtn.disabled = true;
     if (action === 'attach_doc') setDossierAttachFormBusy(true);
-    if (isTodoEditAction || isTodoAdvanceAction) {
+    if (isTodoEditAction || isTodoAdvanceAction || isTodoReorderAction) {
       renderTaskDossierScreen();
     } else {
       syncTaskDossierHeader();
@@ -14550,6 +14790,22 @@
         dossierTodoConflictNotice = '';
       } else if (action === 'toggle_todo' || action === 'delete_todo') {
         dossierTodoConflictNotice = '';
+      } else if (action === 'reorder_todo') {
+        dossierTodoConflictNotice = '';
+        if (Array.isArray(res?.dossier?.todos) && typeof remapDossierTodoKeysAfterReorder === 'function') {
+          const fromIdx = Number.isInteger(Number(res.fromIndex))
+            ? Number(res.fromIndex)
+            : Number(cleanExtraPayload.fromTodoIndex);
+          const toIdx = Number.isInteger(Number(res.toIndex))
+            ? Number(res.toIndex)
+            : Number(cleanExtraPayload.toTodoIndex);
+          remapDossierTodoKeysAfterReorder(
+            prevDossierData?.dossier?.todos,
+            res.dossier.todos,
+            fromIdx,
+            toIdx,
+          );
+        }
       } else if (action === 'advance_todos') {
         dossierTodoConflictNotice = '';
         if (advanceMode === 'single') {
@@ -14563,7 +14819,7 @@
         }
       }
 
-      if (isTodoEditAction) {
+      if (isTodoEditAction || isTodoReorderAction) {
         if (res.dossier || res.task) {
           applyDossierDataSnapshot(
             {
@@ -14587,9 +14843,11 @@
               ? L().dossierTodoUpdatedToast
               : action === 'delete_todo'
                 ? L().dossierTodoDeletedToast
-                : L().dossierTodoToggledToast(
-                    Boolean(res.todo ? res.todo.checked : cleanExtraPayload.checked),
-                  );
+                : action === 'reorder_todo'
+                  ? L().dossierTodoReorderedToast
+                  : L().dossierTodoToggledToast(
+                      Boolean(res.todo ? res.todo.checked : cleanExtraPayload.checked),
+                    );
         flashToast(todoToastMsg, 'ok', 2800);
         return res;
       }
@@ -14759,6 +15017,9 @@
     }
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
     }
     if (typeof openThreadId !== 'undefined') openThreadId = '';
     if (typeof openThreadObj !== 'undefined') openThreadObj = null;
@@ -15242,6 +15503,318 @@
         );
       };
 
+      const submitDossierTodoReorder = async (
+        fromTodo,
+        toIndex,
+        { expectedBaseSha256 = '', triggerBtn = null, restoreFocusKind = '' } = {},
+      ) => {
+        if (
+          dossierActionBusy ||
+          dossierTodoEditIndex >= 0 ||
+          typeof supportsTaskDossierTodoReorder !== 'function' ||
+          !supportsTaskDossierTodoReorder()
+        ) {
+          return null;
+        }
+        const todosList = Array.isArray(dossierData?.dossier?.todos)
+          ? dossierData.dossier.todos
+          : [];
+        if (!fromTodo || todosList.length < 2) return null;
+        const fromIdx = Number(fromTodo.todoIndex);
+        const targetIdx = Number(toIndex);
+        if (
+          !Number.isInteger(fromIdx) ||
+          !Number.isInteger(targetIdx) ||
+          fromIdx < 0 ||
+          targetIdx < 0 ||
+          targetIdx >= todosList.length
+        ) {
+          return null;
+        }
+        if (fromIdx === targetIdx) {
+          if (typeof flushDeferredDossierOverviewRefresh === 'function') {
+            flushDeferredDossierOverviewRefresh();
+          }
+          return null;
+        }
+        const destTodo = todosList.find((td) => td && Number(td.todoIndex) === targetIdx) || null;
+        if (!destTodo) return null;
+        const sha = String(expectedBaseSha256 || dossierData?.dossier?.contentSha256 || '');
+        const targetTaskKey = String(openDossierTaskKey || '').trim();
+        const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+
+        const res = await runTaskDossierAction(
+          'reorder_todo',
+          {
+            fromTodoIndex: fromIdx,
+            fromLineIndex: Number(fromTodo.lineIndex),
+            fromLineHash: String(fromTodo.lineHash || ''),
+            toTodoIndex: targetIdx,
+            targetIndex: targetIdx,
+            toLineIndex: Number(destTodo.lineIndex),
+            toLineHash: String(destTodo.lineHash || ''),
+            expectedBaseSha256: sha,
+          },
+          triggerBtn,
+        );
+        if (
+          res &&
+          res.ok &&
+          restoreFocusKind &&
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === targetTaskKey &&
+          dossierActiveView === 'overview'
+        ) {
+          const paneEl = document.getElementById('dossier-pane-overview');
+          if (paneEl) {
+            let nextFocusEl = null;
+            if (restoreFocusKind === 'drag') {
+              nextFocusEl = paneEl.querySelector?.(
+                `.pt-dossier-todo-drag[data-todo-index="${targetIdx}"]`,
+              );
+            } else if (restoreFocusKind === 'move-up' || restoreFocusKind === 'move-down') {
+              const candidate = paneEl.querySelector?.(
+                `[data-action="dossier-todo-${restoreFocusKind}"][data-todo-index="${targetIdx}"]`,
+              );
+              if (candidate && !candidate.disabled) {
+                nextFocusEl = candidate;
+              } else {
+                const altKind = restoreFocusKind === 'move-up' ? 'move-down' : 'move-up';
+                const alt = paneEl.querySelector?.(
+                  `[data-action="dossier-todo-${altKind}"][data-todo-index="${targetIdx}"]`,
+                );
+                nextFocusEl =
+                  (alt && !alt.disabled ? alt : null) ||
+                  paneEl.querySelector?.(`.pt-dossier-todo-drag[data-todo-index="${targetIdx}"]`);
+              }
+            }
+            nextFocusEl?.focus?.();
+          }
+        }
+        return res;
+      };
+
+      const DOSSIER_TODO_DRAG_THRESHOLD_PX = 4;
+
+      const updateTodoDragPosition = (dragState, clientY) => {
+        if (!dragState || !Number.isFinite(clientY)) return;
+        const listEl =
+          dragState.listEl ||
+          document.querySelector?.('#dossier-overview-todos .pt-dossier-todo-list');
+        if (!listEl) return;
+        const itemEls = [...(listEl.querySelectorAll?.('.pt-dossier-todo-item') || [])];
+        if (itemEls.length < 2) return;
+
+        let insertSlot = itemEls.length;
+        for (let i = 0; i < itemEls.length; i += 1) {
+          const rect = itemEls[i]?.getBoundingClientRect?.();
+          if (!rect || !Number.isFinite(rect.top) || !Number.isFinite(rect.height)) continue;
+          const midY = rect.top + rect.height / 2;
+          if (clientY < midY) {
+            insertSlot = i;
+            break;
+          }
+        }
+        const targetIndex = insertSlot > dragState.fromIndex ? insertSlot - 1 : insertSlot;
+        dragState.insertSlot = insertSlot;
+        dragState.targetIndex = targetIndex;
+
+        listEl.classList?.add?.('is-todo-dragging');
+        for (let i = 0; i < itemEls.length; i += 1) {
+          const el = itemEls[i];
+          if (!el || !el.classList) continue;
+          el.classList.toggle('is-dragging', i === dragState.fromIndex);
+          const showBefore = targetIndex !== dragState.fromIndex && insertSlot === i;
+          const showAfter =
+            targetIndex !== dragState.fromIndex &&
+            insertSlot === itemEls.length &&
+            i === itemEls.length - 1;
+          el.classList.toggle('is-drop-before', showBefore);
+          el.classList.toggle('is-drop-after', showAfter);
+        }
+      };
+
+      bodyEl.addEventListener('pointerdown', (e) => {
+        const handleEl = e.target?.closest?.('[data-action="dossier-todo-drag"]');
+        if (!handleEl || handleEl.disabled) return;
+        if (e.button !== undefined && e.button !== 0) return;
+        if (
+          dossierActionBusy ||
+          dossierTodoEditIndex >= 0 ||
+          typeof supportsTaskDossierTodoReorder !== 'function' ||
+          !supportsTaskDossierTodoReorder()
+        ) {
+          return;
+        }
+        const todosList = Array.isArray(dossierData?.dossier?.todos)
+          ? dossierData.dossier.todos
+          : [];
+        if (todosList.length < 2) return;
+        const fromTodo = findActiveDossierTodo(
+          handleEl.dataset?.todoIndex,
+          handleEl.dataset?.lineIndex,
+        );
+        if (!fromTodo) return;
+
+        if (dossierTodoDragState && typeof cancelDossierTodoDrag === 'function') {
+          cancelDossierTodoDrag({ flush: false });
+        }
+
+        const itemEl = handleEl.closest?.('.pt-dossier-todo-item') || null;
+        const listEl = handleEl.closest?.('.pt-dossier-todo-list') || null;
+        const pointerId = e.pointerId !== undefined ? e.pointerId : null;
+        const startX = Number.isFinite(e.clientX) ? e.clientX : 0;
+        const startY = Number.isFinite(e.clientY) ? e.clientY : 0;
+        const fromIdx = Number(fromTodo.todoIndex);
+
+        const dragState = {
+          pointerId,
+          fromIndex: fromIdx,
+          fromLineIndex: Number(fromTodo.lineIndex),
+          fromLineHash: String(fromTodo.lineHash || ''),
+          fromKey: String(handleEl.dataset?.todoKey || ''),
+          startX,
+          startY,
+          started: false,
+          insertSlot: fromIdx,
+          targetIndex: fromIdx,
+          dragStartSha256: String(dossierData?.dossier?.contentSha256 || ''),
+          taskKey: String(openDossierTaskKey || ''),
+          scopeEpoch: typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0,
+          handleEl,
+          sourceEl: itemEl,
+          listEl,
+          cleanupListeners: null,
+        };
+
+        if (pointerId != null && typeof handleEl.setPointerCapture === 'function') {
+          try {
+            handleEl.setPointerCapture(pointerId);
+          } catch {
+            // Ignore capture errors in synthetic DOM or restricted WebViews
+          }
+        }
+
+        let settled = false;
+        const onPointerMove = (moveEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            moveEv?.pointerId != null &&
+            moveEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          const curX = Number.isFinite(moveEv?.clientX) ? moveEv.clientX : dragState.startX;
+          const curY = Number.isFinite(moveEv?.clientY) ? moveEv.clientY : dragState.startY;
+          const dy = curY - dragState.startY;
+          const dx = curX - dragState.startX;
+          if (!dragState.started) {
+            if (Math.hypot(dx, dy) < DOSSIER_TODO_DRAG_THRESHOLD_PX) return;
+            dragState.started = true;
+          }
+          moveEv?.preventDefault?.();
+          updateTodoDragPosition(dragState, curY);
+        };
+
+        const onPointerUp = async (upEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            upEv?.pointerId != null &&
+            upEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          settled = true;
+          if (dragState.started && Number.isFinite(upEv?.clientY)) {
+            updateTodoDragPosition(dragState, upEv.clientY);
+          }
+          const shouldMove =
+            dragState.started &&
+            dragState.targetIndex !== dragState.fromIndex &&
+            dragState.targetIndex >= 0;
+          if (!shouldMove) {
+            if (typeof cancelDossierTodoDrag === 'function') {
+              cancelDossierTodoDrag({ flush: true });
+            } else {
+              dossierTodoDragState = null;
+            }
+            return;
+          }
+          const savedDeferredSnap = deferredDossierSnapshot;
+          const savedDeferredRefresh = deferredDossierOverviewRefresh;
+          const targetIdx = dragState.targetIndex;
+          const dragSha = dragState.dragStartSha256;
+          const targetTodoSnapshot = findActiveDossierTodo(
+            dragState.fromIndex,
+            dragState.fromLineIndex,
+          );
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: false });
+          } else {
+            dossierTodoDragState = null;
+          }
+          deferredDossierSnapshot = null;
+          deferredDossierOverviewRefresh = false;
+
+          const res = await submitDossierTodoReorder(targetTodoSnapshot, targetIdx, {
+            expectedBaseSha256: dragSha,
+            triggerBtn: handleEl,
+          });
+          if (!res && (savedDeferredSnap || savedDeferredRefresh)) {
+            if (savedDeferredSnap && !deferredDossierSnapshot) {
+              deferredDossierSnapshot = savedDeferredSnap;
+            }
+            if (savedDeferredRefresh) {
+              deferredDossierOverviewRefresh = true;
+            }
+            if (typeof flushDeferredDossierOverviewRefresh === 'function') {
+              flushDeferredDossierOverviewRefresh();
+            }
+          }
+        };
+
+        const onPointerCancel = (cancelEv) => {
+          if (settled || dossierTodoDragState !== dragState) return;
+          if (
+            dragState.pointerId != null &&
+            cancelEv?.pointerId != null &&
+            cancelEv.pointerId !== dragState.pointerId
+          ) {
+            return;
+          }
+          settled = true;
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: true });
+          } else {
+            dossierTodoDragState = null;
+          }
+        };
+
+        document.addEventListener('pointermove', onPointerMove);
+        document.addEventListener('pointerup', onPointerUp);
+        document.addEventListener('pointercancel', onPointerCancel);
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener('pointermove', onPointerMove);
+          window.addEventListener('pointerup', onPointerUp);
+          window.addEventListener('pointercancel', onPointerCancel);
+        }
+
+        dragState.cleanupListeners = () => {
+          document.removeEventListener?.('pointermove', onPointerMove);
+          document.removeEventListener?.('pointerup', onPointerUp);
+          document.removeEventListener?.('pointercancel', onPointerCancel);
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', onPointerUp);
+            window.removeEventListener('pointercancel', onPointerCancel);
+          }
+        };
+
+        dossierTodoDragState = dragState;
+      });
+
       bodyEl.addEventListener('compositionstart', (e) => {
         const id = e.target?.id || '';
         if (
@@ -15317,7 +15890,28 @@
             cancelDossierTodoAdd();
             return;
           }
-        } else if (targetId === 'dossier-todo-edit-input') {
+        } else {
+          const dragHandleEl = e.target?.closest?.('[data-action="dossier-todo-drag"]');
+          if (dragHandleEl) {
+            if (composing || dossierActionBusy || dossierTodoEditIndex >= 0) return;
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              e.stopPropagation();
+              const todo = findActiveDossierTodo(
+                dragHandleEl.dataset?.todoIndex,
+                dragHandleEl.dataset?.lineIndex,
+              );
+              if (!todo) return;
+              const delta = e.key === 'ArrowUp' ? -1 : 1;
+              await submitDossierTodoReorder(todo, Number(todo.todoIndex) + delta, {
+                triggerBtn: dragHandleEl,
+                restoreFocusKind: 'drag',
+              });
+              return;
+            }
+          }
+        }
+        if (targetId === 'dossier-todo-edit-input') {
           if (composing) return;
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -15434,6 +16028,26 @@
             },
             actionEl,
           );
+          return;
+        }
+        if (action === 'dossier-todo-move-up' || action === 'dossier-todo-move-down') {
+          if (dossierActionBusy || dossierTodoEditIndex >= 0) return;
+          const todo = findActiveDossierTodo(
+            actionEl.dataset?.todoIndex,
+            actionEl.dataset?.lineIndex,
+          );
+          if (!todo) return;
+          const delta = action === 'dossier-todo-move-up' ? -1 : 1;
+          const wasFocused =
+            typeof document !== 'undefined' && document.activeElement === actionEl;
+          await submitDossierTodoReorder(todo, Number(todo.todoIndex) + delta, {
+            triggerBtn: actionEl,
+            restoreFocusKind: wasFocused
+              ? action === 'dossier-todo-move-up'
+                ? 'move-up'
+                : 'move-down'
+              : '',
+          });
           return;
         }
         if (action === 'dossier-todo-select') {
@@ -17121,6 +17735,13 @@
     );
   }
 
+  function supportsTaskDossierTodoReorder() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('task_dossier_todo_reorder')
+    );
+  }
+
   function supportsThreadContextDetail() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -17201,6 +17822,8 @@
       typeof supportsTaskDossierTodoEdit === 'function' && supportsTaskDossierTodoEdit();
     const prevDossierTodoAdvCap =
       typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
+    const prevDossierTodoReorderCap =
+      typeof supportsTaskDossierTodoReorder === 'function' && supportsTaskDossierTodoReorder();
     const prevAttachCap =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
     const prevMergeReqCap =
@@ -17606,7 +18229,9 @@
       (typeof supportsTaskDossierTodoEdit === 'function' &&
         supportsTaskDossierTodoEdit()) !== prevDossierTodoEditCap ||
       (typeof supportsTaskDossierTodoAdvance === 'function' &&
-        supportsTaskDossierTodoAdvance()) !== prevDossierTodoAdvCap
+        supportsTaskDossierTodoAdvance()) !== prevDossierTodoAdvCap ||
+      (typeof supportsTaskDossierTodoReorder === 'function' &&
+        supportsTaskDossierTodoReorder()) !== prevDossierTodoReorderCap
     ) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
@@ -23210,6 +23835,9 @@
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
+    }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
     }
@@ -24470,6 +25098,9 @@
     clearGoalCompanionTransitionTimers();
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
     }
     if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
       clearGoalCompanionTransientDom(document.getElementById('goal-companion'));
@@ -31709,6 +32340,9 @@
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
+    }
     clearToast({ target: 'board' });
     settingsScreenOpen = true;
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
@@ -33988,6 +34622,9 @@
     closeModelMenu({ restoreHeader: false });
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
+    }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
     }
     if (typeof resetSlashComposerState === 'function') {
       resetSlashComposerState({ resetCatalog: false });
@@ -42467,6 +43104,9 @@
     if (typeof closeGoalCompanionSkinPopover === 'function') {
       closeGoalCompanionSkinPopover({ restoreFocus: false });
     }
+    if (typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
+    }
     const prevTab = typeof currentTab !== 'undefined' ? currentTab : 'threads';
     const targetTab = nextTab === 'library' || nextTab === 'archived' ? nextTab : 'threads';
     document.querySelectorAll('.nav-tab').forEach((b) => {
@@ -43406,6 +44046,14 @@
         return;
       }
       if (typeof openDossierTaskKey !== 'undefined' && openDossierTaskKey) {
+        if (typeof dossierTodoDragState !== 'undefined' && dossierTodoDragState) {
+          e.preventDefault?.();
+          e.stopPropagation?.();
+          if (typeof cancelDossierTodoDrag === 'function') {
+            cancelDossierTodoDrag({ flush: true });
+          }
+          return;
+        }
         if (typeof dossierTodoEditIndex !== 'undefined' && dossierTodoEditIndex >= 0) {
           dossierTodoEditIndex = -1;
           dossierTodoEditHash = '';
@@ -44713,6 +45361,9 @@
     if (panelHidden && typeof hideSelectionQuotePopover === 'function') {
       hideSelectionQuotePopover();
     }
+    if (panelHidden && typeof cancelDossierTodoDrag === 'function') {
+      cancelDossierTodoDrag({ flush: true });
+    }
     if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (!panelHidden) {
@@ -44743,6 +45394,7 @@
     window.addEventListener('blur', () => {
       isWindowBlurred = true;
       if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
+      if (typeof cancelDossierTodoDrag === 'function') cancelDossierTodoDrag({ flush: true });
       if (typeof syncPanelMotionState === 'function') syncPanelMotionState();
       if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     });

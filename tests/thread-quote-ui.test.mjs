@@ -1388,7 +1388,7 @@ function createQuoteSandbox(options = {}) {
   };
 }
 
-test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 25, 19 CSS infinite blocks, HTML/CSS contracts', () => {
+test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 26, 19 CSS infinite blocks, HTML/CSS contracts', () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const css = readFileSync(THEME_CSS_PATH, 'utf8');
   const html = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -1411,8 +1411,8 @@ test('Static hygiene: trilingual I18N symmetry, zero U+00B7, strict LF, rev 25, 
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.equal(appJs.includes('hoverTitle'), false, 'Dead hoverTitle branch must remain removed');
 
-  // Revision 24 preserved
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*25\s*;/);
+  // Revision 26 aligned
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*26\s*;/);
   assert.match(appJs, /serverCapabilities\.has\('thread_message_quotes'\)/);
 
   // Strictly 19 infinite CSS rules (strip comments first)

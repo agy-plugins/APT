@@ -465,19 +465,20 @@ function seedTwoProjectDb(stateDir, repoA, repoB) {
   return { scopeA, scopeB };
 }
 
-test('Static hygiene: rev 25, 35 capabilities, zero execFileSync, zero U+00B7, strict LF across modified .mjs files', () => {
+test('Static hygiene: rev 26, 36 capabilities, zero execFileSync, zero U+00B7, strict LF across modified .mjs files', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const tasksSrc = readFileSync(join(REPO_ROOT, 'lib/tasks.mjs'), 'utf8');
   const storeSrc = readFileSync(join(REPO_ROOT, 'lib/store.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*25\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*26\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist in sidecars/threads/main.mjs');
   const capItems = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(capItems.length, 35, `Expected 35 SERVER_CAPABILITIES items, got ${capItems.length}`);
+  assert.equal(capItems.length, 36, `Expected 36 SERVER_CAPABILITIES items, got ${capItems.length}`);
   assert.ok(capItems.includes('task_dossier_todo_edit'));
   assert.ok(capItems.includes('task_dossier_todo_advance'));
+  assert.ok(capItems.includes('task_dossier_todo_reorder'));
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'sidecars/threads/main.mjs must not use execFileSync');
 
   for (const [label, src] of [
@@ -1258,8 +1259,9 @@ test('Sidecar HTTP E2E: POST /api/task_dossier_action todo_edit & advance_todos 
   // 2. Initial GET /api/task_dossier returns todos: [], hasTodosSection: false
   const d0 = await srv.request(`/api/task_dossier?${scopeQs.toString()}`);
   assert.equal(d0.json.ok, true);
-  assert.equal(d0.json.serverInfo.apiRevision, 25);
-  assert.equal(d0.json.serverInfo.capabilities.length, 35);
+  assert.equal(d0.json.serverInfo.apiRevision, 26);
+  assert.equal(d0.json.serverInfo.capabilities.length, 36);
+  assert.ok(d0.json.serverInfo.capabilities.includes('task_dossier_todo_reorder'));
   assert.equal(d0.json.dossier.exists, false);
   assert.deepEqual(d0.json.dossier.todos, []);
   assert.equal(d0.json.dossier.hasTodosSection, false);
@@ -1480,4 +1482,308 @@ test('delete_todo preserves consecutive blank lines inside fenced code blocks in
     ),
     'Consecutive blank lines inside fenced block must remain byte-for-byte intact',
   );
+});
+
+test('applyTodoMutationToMarkdown reorder_todo preserves indented sub-blocks, fences, prose, ### subheadings, duplicates, no-ops, & unifies parseDossierRoadmapSummary (#66)', () => {
+  const richMd = [
+    '# [tsk-030] Rich Block Reorder',
+    '',
+    '## Background & Goals',
+    '',
+    '- [ ] Background item must NEVER mix with todos section',
+    '',
+    '## Roadmap & Todos',
+    '',
+    'Intro prose before items.',
+    '',
+    '- [ ] Block Alpha',
+    '  Continuation line for Alpha',
+    '',
+    '  - Plain indented bullet under Alpha',
+    '```markdown',
+    '- [ ] Fenced fake checkbox inside todos',
+    '',
+    'keep double blank lines inside fence',
+    '```',
+    '- [ ] Block Beta',
+    '  * Sub-detail Beta',
+    'Plain non-indented note after Beta.',
+    '',
+    '### Phase 2 Sub-items',
+    '',
+    '- [x] Block Gamma (under subheading)',
+    '- [ ] Duplicate Task',
+    '- [ ] Duplicate Task',
+    '',
+    '## Linked Docs & References',
+    '',
+    '- [ ] Trailing doc checkbox',
+    '',
+  ].join('\n');
+
+  // 1. Unified parseDossierRoadmapSummary counts ALL 5 items in todos section (including under ### Phase 2) and skips Background & fences
+  const initialParsed = parseTaskDossierTodos(richMd);
+  const initialSummary = parseDossierRoadmapSummary(richMd, '2026-12-04T00:00:00.000Z');
+  assert.equal(initialParsed.todos.length, 5);
+  assert.deepEqual(initialSummary, {
+    done: 1,
+    total: 5,
+    nextTodo: 'Block Alpha',
+    updatedAt: '2026-12-04T00:00:00.000Z',
+  });
+
+  // When a todos section exists with ### subheading and all todos live under ###, summary STILL counts them without leaking Background
+  const subOnlyMd = [
+    '## Background & Goals',
+    '- [ ] Background decoy',
+    '',
+    '## Roadmap & Todos',
+    '### Phase 1',
+    '- [x] Done sub item',
+    '- [ ] Pending sub item',
+    '',
+  ].join('\n');
+  const subSummary = parseDossierRoadmapSummary(subOnlyMd);
+  const subParsed = parseTaskDossierTodos(subOnlyMd);
+  assert.equal(subParsed.todos.length, 2);
+  assert.equal(subSummary.total, 2);
+  assert.equal(subSummary.done, 1);
+  assert.equal(subSummary.nextTodo, 'Pending sub item');
+
+  // Empty todos section with Background decoy -> parseDossierRoadmapSummary returns null (matches parseTaskDossierTodos)
+  const emptyWithDecoyMd = [
+    '## Background & Goals',
+    '- [ ] Background decoy',
+    '',
+    '## Roadmap & Todos',
+    '_No roadmap items yet (add `- [ ] ...`)._',
+    '',
+  ].join('\n');
+  assert.equal(parseTaskDossierTodos(emptyWithDecoyMd).todos.length, 0);
+  assert.equal(parseDossierRoadmapSummary(emptyWithDecoyMd), null);
+
+  // 2. Move Block Alpha (0, with continuation + internal blank + sub-bullet) down past Block Beta (1)
+  // Fence, "Intro prose", "Plain non-indented note after Beta.", "### Phase 2 Sub-items", and other sections stay untouched!
+  const move0To1 = applyTodoMutationToMarkdown(richMd, {
+    action: 'reorder_todo',
+    fromTodoIndex: 0,
+    fromLineIndex: initialParsed.todos[0].lineIndex,
+    fromLineHash: initialParsed.todos[0].lineHash,
+    toTodoIndex: 1,
+    toLineIndex: initialParsed.todos[1].lineIndex,
+    toLineHash: initialParsed.todos[1].lineHash,
+  });
+  assert.equal(move0To1.ok, true);
+  assert.equal(move0To1.noop, false);
+  assert.equal(move0To1.fromIndex, 0);
+  assert.equal(move0To1.toIndex, 1);
+  assert.deepEqual(
+    move0To1.parsed.todos.map((t) => t.text),
+    ['Block Beta', 'Block Alpha', 'Block Gamma (under subheading)', 'Duplicate Task', 'Duplicate Task'],
+  );
+  assert.ok(
+    move0To1.markdown.includes(
+      '- [ ] Block Beta\n  * Sub-detail Beta\n```markdown\n- [ ] Fenced fake checkbox inside todos\n\nkeep double blank lines inside fence\n```\n- [ ] Block Alpha\n  Continuation line for Alpha\n\n  - Plain indented bullet under Alpha\nPlain non-indented note after Beta.',
+    ),
+    'Moved block must carry all indented sub-lines while keeping fence & unindented prose strictly in place',
+  );
+  assert.ok(move0To1.markdown.includes('Intro prose before items.'));
+  assert.ok(move0To1.markdown.includes('### Phase 2 Sub-items'));
+  assert.ok(move0To1.markdown.includes('- [ ] Background item must NEVER mix with todos section'));
+  assert.ok(move0To1.markdown.includes('- [ ] Trailing doc checkbox'));
+  assert.equal(parseDossierRoadmapSummary(move0To1.markdown).nextTodo, 'Block Beta');
+
+  // 3. Move 2nd Duplicate Task (occ #1, index 4) to index 0 using `${lineHash}#1` selector
+  const dupHash = move0To1.parsed.todos[4].lineHash;
+  const moveDup = applyTodoMutationToMarkdown(move0To1.markdown, {
+    action: 'reorder_todo',
+    fromLineHash: `${dupHash}#1`,
+    toTodoIndex: 0,
+  });
+  assert.equal(moveDup.fromIndex, 4);
+  assert.equal(moveDup.toIndex, 0);
+  assert.deepEqual(
+    moveDup.parsed.todos.map((t) => t.text),
+    ['Duplicate Task', 'Block Beta', 'Block Alpha', 'Block Gamma (under subheading)', 'Duplicate Task'],
+  );
+  assert.equal(parseDossierRoadmapSummary(moveDup.markdown).nextTodo, 'Duplicate Task');
+
+  // 4. No-op reorder returns exact unchanged markdown & noop: true
+  const noopRes = applyTodoMutationToMarkdown(moveDup.markdown, {
+    action: 'reorder_todo',
+    fromTodoIndex: 2,
+    fromLineHash: moveDup.parsed.todos[2].lineHash,
+    toTodoIndex: 2,
+  });
+  assert.equal(noopRes.ok, true);
+  assert.equal(noopRes.noop, true);
+  assert.equal(noopRes.markdown, moveDup.markdown);
+
+  // 5. Validation & conflict guards
+  assert.throws(
+    () => applyTodoMutationToMarkdown(richMd, { action: 'reorder_todo', toTodoIndex: 1 }),
+    (err) => err.statusCode === 400 && err.code === 'invalid_request',
+  );
+  assert.throws(
+    () => applyTodoMutationToMarkdown(richMd, { action: 'reorder_todo', fromTodoIndex: 0 }),
+    (err) => err.statusCode === 400 && err.code === 'invalid_request',
+  );
+  assert.throws(
+    () => applyTodoMutationToMarkdown(richMd, { action: 'reorder_todo', fromTodoIndex: -1, toTodoIndex: 1 }),
+    (err) => err.statusCode === 400 && err.code === 'invalid_request',
+  );
+  assert.throws(
+    () =>
+      applyTodoMutationToMarkdown(richMd, {
+        action: 'reorder_todo',
+        fromTodoIndex: 0,
+        fromLineHash: 'deadbeef00000000',
+        toTodoIndex: 1,
+      }),
+    (err) => err.statusCode === 409 && err.code === 'dossier_conflict',
+  );
+  assert.throws(
+    () =>
+      applyTodoMutationToMarkdown(richMd, {
+        action: 'reorder_todo',
+        fromTodoIndex: 0,
+        toTodoIndex: 9,
+      }),
+    (err) => err.statusCode === 409 && err.code === 'dossier_conflict',
+  );
+});
+
+test('Sidecar HTTP E2E: POST /api/task_dossier_action reorder_todo syncs SQLite nextTodo, handles no-op, & enforces 409 dossier_conflict (#66)', async (t) => {
+  const env = createTempEnv(t, 'pt-dossier-reorder-http-');
+  const repoA = join(env.tempRoot, 'repo-a');
+  const repoB = join(env.tempRoot, 'repo-b');
+  initGitRepo(repoA);
+  initGitRepo(repoB);
+  seedTwoProjectDb(env.stateDir, repoA, repoB);
+  closeStoreDb(env.stateDir);
+
+  const ls = await startMockLs(t, {
+    conversations: {
+      'conv-coord-a': { id: 'conv-coord-a', state: { runState: 'RUN_STATE_IDLE' } },
+      'conv-coord-b': { id: 'conv-coord-b', state: { runState: 'RUN_STATE_IDLE' } },
+    },
+  });
+  const srv = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    lsAddress: ls.address,
+  });
+
+  const baseBody = {
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-a',
+    projectId: 'proj-a',
+    taskId: 'tsk-001',
+  };
+  const scopeQs = new URLSearchParams(baseBody);
+
+  // Seed dossier with 3 todos + indented sub-line + ### subheading + fence via update_dossier
+  const seededMd = [
+    '# [tsk-001] Reorder E2E',
+    '',
+    '## Roadmap & Todos',
+    '',
+    '- [ ] Step One',
+    '  sub-note under one',
+    '- [ ] Step Two',
+    '### Later Phase',
+    '- [ ] Step Three',
+    '```txt',
+    '- [ ] Fenced item',
+    '```',
+    '',
+  ].join('\n');
+  const dossierPath = join(repoA, '.agents', 'tasks', 'tsk-001.md');
+  mkdirSync(dirname(dossierPath), { recursive: true });
+  writeFileSync(dossierPath, seededMd, 'utf8');
+
+  const d0 = await srv.request(`/api/task_dossier?${scopeQs.toString()}`);
+  assert.equal(d0.json.ok, true);
+  assert.equal(d0.json.dossier.todos.length, 3);
+  const sha0 = d0.json.dossier.contentSha256;
+
+  // 1. Reorder Step Three (2) -> position 0
+  const r1 = await srv.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      ...baseBody,
+      action: 'reorder_todo',
+      fromTodoIndex: 2,
+      fromLineIndex: d0.json.dossier.todos[2].lineIndex,
+      fromLineHash: d0.json.dossier.todos[2].lineHash,
+      toTodoIndex: 0,
+      toLineIndex: d0.json.dossier.todos[0].lineIndex,
+      toLineHash: d0.json.dossier.todos[0].lineHash,
+      expectedBaseSha256: sha0,
+    },
+  });
+  assert.equal(r1.json.ok, true);
+  assert.equal(r1.json.action, 'reorder_todo');
+  assert.deepEqual(
+    r1.json.dossier.todos.map((x) => x.text),
+    ['Step Three', 'Step One', 'Step Two'],
+  );
+  assert.equal(r1.json.task.roadmapSummary.nextTodo, 'Step Three');
+  assert.ok(r1.json.dossier.content.includes('- [ ] Step One\n  sub-note under one'));
+  assert.ok(r1.json.dossier.content.includes('### Later Phase'));
+  assert.ok(r1.json.dossier.content.includes('```txt\n- [ ] Fenced item\n```'));
+
+  // SQLite synced
+  const tCheck = await srv.request(`/api/tasks?${scopeQs.toString()}`);
+  assert.equal(tCheck.json.task.roadmapSummary.nextTodo, 'Step Three');
+
+  // 2. No-op returns ok + noop: true with identical SHA
+  const rNoop = await srv.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      ...baseBody,
+      action: 'reorder_todo',
+      fromTodoIndex: 0,
+      fromLineHash: r1.json.dossier.todos[0].lineHash,
+      toTodoIndex: 0,
+      expectedBaseSha256: r1.json.dossier.contentSha256,
+    },
+  });
+  assert.equal(rNoop.json.ok, true);
+  assert.equal(rNoop.json.noop, true);
+  assert.equal(rNoop.json.dossier.contentSha256, r1.json.dossier.contentSha256);
+
+  // 3. Stale SHA returns 409 dossier_conflict with recovery dossier + task
+  const rConflict = await srv.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      ...baseBody,
+      action: 'reorder_todo',
+      fromTodoIndex: 0,
+      toTodoIndex: 2,
+      expectedBaseSha256: sha0,
+    },
+  });
+  assert.equal(rConflict.json.ok, false);
+  assert.equal(rConflict.json.statusCode, 409);
+  assert.equal(rConflict.json.errorCode, 'dossier_conflict');
+  assert.equal(rConflict.json.currentSha256, r1.json.dossier.contentSha256);
+  assert.equal(rConflict.json.dossier.todos[0].text, 'Step Three');
+  assert.equal(rConflict.json.task.roadmapSummary.nextTodo, 'Step Three');
+
+  // 4. Worker / Cross-project blocked with 403
+  const rWorker = await srv.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      workspacePath: repoA,
+      coordinatorId: 'conv-thr-1',
+      taskId: 'tsk-001',
+      action: 'reorder_todo',
+      fromTodoIndex: 0,
+      toTodoIndex: 1,
+    },
+  });
+  assert.equal(rWorker.json.ok, false);
+  assert.equal(rWorker.json.statusCode, 403);
 });
