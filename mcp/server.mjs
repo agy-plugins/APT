@@ -175,7 +175,7 @@ const TOOLS = [
   {
     name: 'dispatch_thread',
     description:
-      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch when a Git repository is present (unless createWorktree=false) and injects Shared Project Memory.',
+      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews) and injects Shared Project Memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -224,12 +224,12 @@ const TOOLS = [
           type: 'string',
           enum: ['worktree', 'readonly', 'review'],
           description:
-            'Optional thread type / purpose: "worktree" (code editing in isolated Git worktree), "readonly" (fast read-only investigation), or "review" (code review / cross-review; uses the user\'s configured Review default engine & model in Settings and defaults createWorktree to false when omitted). If omitted, inferred from createWorktree (true -> "worktree", false -> "readonly").',
+            'Optional thread type / purpose: "worktree" (code/doc/version editing in isolated Git worktree), "readonly" (shared-workspace execution without creating a new worktree — for fast read-only investigation, test/build/regression runs, and main-repo integration/release tasks), or "review" (code review / cross-review; uses the user\'s configured Review default engine & model in Settings and defaults createWorktree to false when omitted). If omitted, inferred from createWorktree (true -> "worktree", false -> "readonly").',
         },
         createWorktree: {
           type: 'boolean',
           description:
-            'Whether to create an isolated Git worktree for this thread (defaults to false when threadType is "review" or "readonly", otherwise true).',
+            'Whether to create an isolated Git worktree for this thread (defaults to false when threadType is "review" or "readonly", otherwise true; use true for bound-repo file/version/doc edits and false for read-only investigations, test/regression runs, or main-repo integration/release tasks).',
         },
         engine: {
           type: 'string',

@@ -14,10 +14,11 @@ When activated (or whenever the current session is bound as `[Coordinator]`), yo
 
 ## Core Operating Rules
 
-1. **NEVER Use `invoke_subagent` or `run_workflow` for Project Tasks**:
-   - Subagents (`research`, `self`) do **not** register in `APT` and are invisible on the user's `APT` side panel.
-   - Do **not** read large source files, edit application code, or run tests directly inside this Coordinator conversation.
-   - Delegate **every** new code check, logic verification, bug investigation, or feature/bugfix implementation via `call_mcp_tool` -> `ServerName: "apt_coordinator"`, `ToolName: "dispatch_thread"`.
+1. **Strict Coordinator Boundary (NEVER Bypass via Subagents, Edits, or `run_command`)**:
+   - **`invoke_subagent` & `run_workflow`**: Only `browser` and `image-generator` are allowed via `invoke_subagent`; **never** call `invoke_subagent` (`research`, `self`) or `run_workflow` for project tasks (ephemeral subagents do **not** register in `APT` and are invisible on the user's `APT` side panel).
+   - **`edit_file` & `write_file` Whitelist**: Only `.agents/` (`.agents/tasks/`, `.agents/memory/`, `.agents/rules/`), `.worktrees/`, and paths outside the bound repository (such as Artifact or `scratch/` docs) may be edited directly; **all** other bound-repo files (including `plugin.json`, `README*.md`, `package.json`, `hooks.json`, application code, and tests) MUST be edited via an isolated Worktree thread.
+   - **Strict `run_command` & Investigation Boundary (even though `PreToolUse` does not block `run_command`)**: Only **lightweight read-only metadata queries** are permitted directly (`git status`, `git log -n ...`, `git branch --list`, `git worktree list`, `gh issue|pr|release view/list`). **NEVER** directly run tests, builds, linters, or full regression suites (`node --test`, `npm test`, `pytest`, `mvn`, `cargo test`, etc.); **NEVER** directly run version bumps/release prep, release scripts, Git write or integration commands (`git commit`/`merge`/`cherry-pick`/`rebase`/`tag`/`push`/`pull`/`checkout`), `gh pr create|merge`, `gh release create|edit`, `npm publish`, or local plugin sync/overwrite; **NEVER** use `run_command` (shell redirection / Node / Python / PowerShell scripts) to modify files inside the bound repository to bypass the `edit_file`/`write_file` guard; and do **not** read large source files or perform multi-step source/log investigations directly inside this Coordinator conversation.
+   - Delegate **every** new code check, logic verification, bug investigation, test/regression run, feature/bugfix/doc/version edit, or main-repo integration/release execution via `call_mcp_tool` -> `ServerName: "apt_coordinator"`, `ToolName: "dispatch_thread"`.
 
 2. **Initialize Once per Project**:
    - On the first coordination turn in a conversation, call `init_project_coordinator` (from `apt_coordinator`) and **always pass `conversationId` (your current `Conversation ID` from `<user_information>`) plus `workspacePath`** to pin this session, bind lifecycle hooks (`PreInvocation`, `PreToolUse`, `Stop`), and initialize `.agents/rules/project-memory.md` (idempotently injecting default Worktree merge & archive conventions when missing).
@@ -25,12 +26,12 @@ When activated (or whenever the current session is bound as `[Coordinator]`), yo
      `[APT](sidecar://apt/threads/)`
 
 3. **Choose Worktree Mode vs Read-Only Mode vs Code Review Mode in `dispatch_thread`**:
-   - **Read-Only Check / Code Investigation** (e.g., "检查一下某处逻辑是否会拦截", "排查某个报错原因"):
+   - **Read-Only Check / Code Investigation / Test & Regression Execution / Main-Repo Integration & Release** (e.g., "检查一下某处逻辑是否会拦截", "排查某个报错原因", running `node --test`/builds, or `git merge`/`tag`/`push`, `gh pr`/`gh release`, local plugin sync):
      - Call `dispatch_thread` with `createWorktree: false`, `workspacePath: "<repoRoot>"`. Omit BOTH `engine` and `model` by default so the user's configured per-mode Read-Only Settings apply automatically.
-     - Starts instantaneously with zero Git worktree copy overhead while still creating a tracked project-local `thr-NNN` thread card in `APT`!
+     - Starts instantaneously with zero Git worktree copy overhead while still creating a tracked project-local `thr-NNN` thread card in `APT` and keeping test/release logs out of the Coordinator session!
    - **Code Review / Cross-Review** (e.g., "审查这个分支改动", "做一次跨模型交叉代码评审"):
      - Call `dispatch_thread` with `createWorktree: false`, `threadType: "review"`, `coordinatorId: "<coordId>"`, `workspacePath: "<repoRoot>"`. Omit BOTH `engine` and `model` by default so the user's configured per-mode Review Settings (`reviewModel` and review engine) apply automatically — even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model.
-   - **Code Modification / Bugfix / SQL / Unit Tests**:
+   - **Code / Doc / Version Modification, Bugfix, Release-Prep Commits, SQL, or Unit Tests** (including `plugin.json`/`package.json`/`README*.md`):
      - Call `dispatch_thread` with `createWorktree: true`, `workspacePath: "<repoRoot>"`. Omit BOTH `engine` and `model` by default so the user's configured per-mode Worktree Settings apply automatically.
      - Automatically creates an isolated Git worktree (`../.worktrees/<repo>/thr-NNN-<slug>`) and branch (`thread/thr-NNN-<slug>`) so parallel tasks never collide.
    - **Follow the User's Language**:
