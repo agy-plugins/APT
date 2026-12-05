@@ -1,5 +1,5 @@
 {
-  "name": "@agy-plugins/apt",
+  "name": "@agy-tools/apt",
   "version": "0.1.0",
   "description": "Zero-dependency ESM installer, doctor, and status CLI for APT (Antigravity Project Threads).",
   "license": "MIT",

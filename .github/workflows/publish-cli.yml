@@ -14,7 +14,7 @@ on:
 
 jobs:
   publish-cli:
-    name: Validate and publish @agy-plugins/apt via OIDC
+    name: Validate and publish @agy-tools/apt via OIDC
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -40,6 +40,9 @@ jobs:
           node -e "
             const fs = require('node:fs');
             const pkg = JSON.parse(fs.readFileSync('packages/apt-cli/package.json', 'utf8'));
+            if (pkg.name !== '@agy-tools/apt') {
+              throw new Error('Expected package name @agy-tools/apt, got ' + pkg.name);
+            }
             if (pkg.type !== 'module') throw new Error('Expected ESM package');
             if (!pkg.dependencies || Object.keys(pkg.dependencies).length !== 0) {
               throw new Error('packages/apt-cli must have zero dependencies');
