@@ -28,6 +28,7 @@ import {
   detectRuntime,
   inspectInstallGuard,
   inspectTargetDir,
+  loadCliPackageMeta,
   parseCliArgs,
   resolveAptPaths,
   runCli,
@@ -365,6 +366,7 @@ test('3. install --dry-run creates nothing and real bare-repo install supports s
   assert.equal(installStable.payload.installed.git.branch, 'main');
   assert.match(installStable.stdout, /Next 3 steps to activate APT:/);
   assert.match(installStable.stdout, /\/coord/);
+  assert.match(installStable.stdout, /npx @agy-tools\/apt status or doctor/);
 
   // Push a fast-forward update to upstream main and verify cloned install supports git pull --ff-only
   gitSync(['checkout', 'main'], upstreamWork);
@@ -402,6 +404,7 @@ test('3. install --dry-run creates nothing and real bare-repo install supports s
   assert.equal(installDev.payload.installed.git.branch, 'dev');
   assert.match(installDev.stdout, /APT 安装完成/);
   assert.match(installDev.stdout, /\/coord/);
+  assert.match(installDev.stdout, /npx @agy-tools\/apt status/);
 });
 
 test('4. doctor validates healthy, missing git, Node 20 + agy-node fallback, Node 20 without agy-node, dual_install, and --json', (t) => {
@@ -412,9 +415,11 @@ test('4. doctor validates healthy, missing git, Node 20 + agy-node fallback, Nod
   const docOkJson = JSON.parse(docOkSub.stdout);
   assert.equal(docOkJson.ok, true);
   assert.equal(docOkJson.command, 'doctor');
+  assert.equal(docOkJson.cli?.name, '@agy-tools/apt');
   assert.equal(Array.isArray(docOkJson.checks), true);
   assert.equal(docOkJson.checks.find((c) => c.id === 'git')?.status, 'pass');
   assert.equal(docOkJson.checks.find((c) => c.id === 'runtime')?.status, 'pass');
+  assert.match(docOkJson.checks.find((c) => c.id === 'plugin_dir')?.summary || '', /npx @agy-tools\/apt install/);
   assert.equal(docOkJson.checks.find((c) => c.id === 'install_guard')?.status, 'pass');
 
   // 4b. Missing git returns exit code 1
@@ -543,6 +548,7 @@ test('5. status inspects installed repo, settings updateChannel, legacy_dir_inpl
   const stJson = JSON.parse(statusInstalled.stdout);
   assert.equal(stJson.ok, true);
   assert.equal(stJson.command, 'status');
+  assert.equal(stJson.cli?.name, '@agy-tools/apt');
   assert.equal(stJson.installed, true);
   assert.equal(stJson.targetState, 'apt_git');
   assert.equal(stJson.plugin.name, 'apt');
@@ -593,6 +599,7 @@ test('6. Argument validation, injection safety, host-dir guard, zero cross-bound
   // 6a. Help & version flags
   const helpRes = runCliSubprocess(['--help'], box.env);
   assert.equal(helpRes.exitCode, 0);
+  assert.match(helpRes.stdout, /npx @agy-tools\/apt/);
   assert.match(helpRes.stdout, /install/i);
   assert.match(helpRes.stdout, /doctor/i);
   assert.match(helpRes.stdout, /status/i);
@@ -601,7 +608,15 @@ test('6. Argument validation, injection safety, host-dir guard, zero cross-bound
   assert.equal(verRes.exitCode, 0);
   const verJson = JSON.parse(verRes.stdout);
   assert.equal(verJson.ok, true);
+  assert.equal(verJson.name, '@agy-tools/apt');
   assert.equal(verJson.version, '0.1.0');
+  assert.equal(loadCliPackageMeta().name, '@agy-tools/apt');
+  assert.equal(
+    loadCliPackageMeta(() => {
+      throw new Error('missing');
+    }).name,
+    '@agy-tools/apt',
+  );
 
   // 6b. Invalid options, unknown command, and leading-dash option injection rejections
   const badChannel = runCliSubprocess(['install', '--channel', 'nightly', '--json'], box.env);
@@ -644,6 +659,7 @@ test('6. Argument validation, injection safety, host-dir guard, zero cross-bound
 
   // 6d. Static hygiene & isolation assertions
   const pkgJson = JSON.parse(readFileSync(CLI_PKG, 'utf8'));
+  assert.equal(pkgJson.name, '@agy-tools/apt');
   assert.equal(pkgJson.type, 'module');
   assert.deepEqual(pkgJson.dependencies, {});
   assert.equal(pkgJson.engines?.node, '>=18.0.0');
@@ -686,10 +702,21 @@ test('6. Argument validation, injection safety, host-dir guard, zero cross-bound
   assert.match(workflowSrc, /node -v/);
   assert.match(workflowSrc, /npm -v/);
   assert.match(workflowSrc, /for f in .*node --check "\$f"/s);
+  assert.match(workflowSrc, /Validate and publish @agy-tools\/apt via OIDC/);
+  assert.match(workflowSrc, /pkg\.name !== '@agy-tools\/apt'/);
   assert.match(workflowSrc, /npm publish --provenance --access public/);
   assert.match(workflowSrc, /cli-v\*/);
   assert.equal(workflowSrc.includes('NPM_' + 'TOKEN'), false, 'OIDC workflow must never use long-lived npm token secret');
   assert.equal(workflowSrc.includes('NODE_AUTH_' + 'TOKEN'), false, 'OIDC workflow must not override NODE_AUTH_TOKEN');
+  assert.match(readmeSrc, /npx @agy-tools\/apt/);
+  const legacyNpmPkgName = '@agy-' + 'plugins/apt';
+  for (const [label, src] of [
+    ['packages/apt-cli/lib/core.mjs', coreSrc],
+    ['packages/apt-cli/README.md', readmeSrc],
+    ['.github/workflows/publish-cli.yml', workflowSrc],
+  ]) {
+    assert.equal(src.includes(legacyNpmPkgName), false, `${label} must not reference legacy npm package name`);
+  }
 
   // Strict LF on all touched .mjs files & zero U+00B7 middle dot across all new files
   for (const [label, filePath] of [

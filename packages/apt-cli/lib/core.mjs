@@ -58,11 +58,11 @@ export function loadCliPackageMeta(readFileFn = readFileSync) {
   const pkgPath = resolve(PACKAGE_ROOT, 'package.json');
   try {
     const parsed = JSON.parse(readFileFn(pkgPath, 'utf8'));
-    const name = String(parsed?.name || '@agy-plugins/apt').trim() || '@agy-plugins/apt';
+    const name = String(parsed?.name || '@agy-tools/apt').trim() || '@agy-tools/apt';
     const version = String(parsed?.version || '0.1.0').trim() || '0.1.0';
     return { name, version, packageJsonPath: pkgPath };
   } catch {
-    return { name: '@agy-plugins/apt', version: '0.1.0', packageJsonPath: pkgPath };
+    return { name: '@agy-tools/apt', version: '0.1.0', packageJsonPath: pkgPath };
   }
 }
 

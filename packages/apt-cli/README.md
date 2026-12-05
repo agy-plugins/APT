@@ -1,4 +1,4 @@
-# APT CLI (`@agy-plugins/apt`)
+# APT CLI (`@agy-tools/apt`)
 
 Zero-dependency ESM bootstrap installer, environment doctor, and status CLI for **APT (Antigravity Project Threads)**.
 
@@ -8,19 +8,19 @@ Zero-dependency ESM bootstrap installer, environment doctor, and status CLI for 
 
 ```bash
 # Install APT (stable channel -> main branch)
-npx @agy-plugins/apt
+npx @agy-tools/apt
 
 # Install Dev / Pre-release channel (-> dev branch)
-npx @agy-plugins/apt install --channel dev
+npx @agy-tools/apt install --channel dev
 
 # Preview install plan without touching disk
-npx @agy-plugins/apt install --dry-run
+npx @agy-tools/apt install --dry-run
 
 # Run non-destructive diagnostics (git, Node >= 22.13.0 / agy-node, dual-install check)
-npx @agy-plugins/apt doctor
+npx @agy-tools/apt doctor
 
 # Read-only status check (version, branch, commit SHA, updateChannel, conflict guard)
-npx @agy-plugins/apt status
+npx @agy-tools/apt status
 ```
 
 ## Commands & Options
