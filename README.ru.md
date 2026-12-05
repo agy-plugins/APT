@@ -50,7 +50,19 @@ https://github.com/user-attachments/assets/5243b595-7299-4b1f-8a35-586024f5140c
 
 ## Быстрый старт
 
-> Ноль внешних зависимостей — требуется Node.js >= 22.13.0 для нативного `node:sqlite` WAL (`apt.db`) с автооткатом `agy-node` в хуках (`run-hook.{sh,cmd}`), без `npm install`.
+> Ноль внешних зависимостей — для работы плагина APT требуется Node.js >= 22.13.0 для нативного `node:sqlite` WAL (`apt.db`) с автооткатом `agy-node` в хуках (`run-hook.{sh,cmd}`), без `npm install`.
+
+**Вариант 1: установка в один клик через `npx` (рекомендуется)** — клонирует полную историю `.git` в `~/.gemini/config/plugins/apt`, полностью сохраняя встроенное двухканальное горячее обновление без каких-либо `node_modules` в рантайме.
+
+```bash
+npx @agy-tools/apt                 # Стабильный канал (ветка main по умолчанию)
+npx @agy-tools/apt --channel dev   # Предрелизный канал (ветка dev)
+npx @agy-tools/apt doctor          # Диагностика (git, Node >= 22.13.0 / agy-node, защита)
+npx @agy-tools/apt status          # Статус только для чтения (версия, ветка, updateChannel)
+```
+
+<details>
+<summary><strong>Вариант 2: ручной <code>git clone</code></strong></summary>
 
 ```bash
 # macOS / Linux (стабильная ветка main)
@@ -61,6 +73,8 @@ mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/AP
 # Windows PowerShell (стабильная ветка main)
 New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\apt"
 ```
+
+</details>
 
 | 1️⃣ Включите плагин | 2️⃣ Закрепите Coordinator | 3️⃣ Откройте панель |
 | :---: | :---: | :---: |
@@ -112,10 +126,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### Канал разработки и предрелизов (`dev`)
 
-Для чистых Git-установок можно переключаться между **`stable`** и **`dev`** в Sidecar **Settings → Version & Updates**, либо напрямую через Git:
+Для чистых Git-установок можно переключаться между **`stable`** и **`dev`** в Sidecar **Settings → Version & Updates**, либо через CLI и Git напрямую:
 
 ```bash
-# Клонировать ветку dev напрямую
+# Установка канала dev в один клик
+npx @agy-tools/apt --channel dev
+
+# Или клонировать ветку dev напрямую
 git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
 
 # Или переключить существующую установку на dev

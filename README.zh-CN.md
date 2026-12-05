@@ -50,7 +50,19 @@ https://github.com/user-attachments/assets/5788d8fb-0544-4af1-8615-118e249cf1bc
 
 ## 快速开始
 
-> 零外部依赖——需 Node.js >= 22.13.0 以启用原生 `node:sqlite` WAL（`apt.db`），钩子脚本（`run-hook.{sh,cmd}`）内置 `agy-node` 自动回退，无需 `npm install`。
+> 零外部依赖——APT 插件运行需 Node.js >= 22.13.0 以启用原生 `node:sqlite` WAL（`apt.db`），钩子脚本（`run-hook.{sh,cmd}`）内置 `agy-node` 自动回退，无需 `npm install`。
+
+**方式一：一键 `npx` 安装（推荐）** —— 底层仍以完整 `.git` 克隆至 `~/.gemini/config/plugins/apt`，完全保留内置双渠道热更新器，不引入任何运行期 `node_modules`。
+
+```bash
+npx @agy-tools/apt                 # 安装稳定版（默认 main 分支）
+npx @agy-tools/apt --channel dev   # 安装先行版（dev 分支）
+npx @agy-tools/apt doctor          # 环境诊断（git、Node >= 22.13.0 / agy-node 与双装守卫）
+npx @agy-tools/apt status          # 只读状态（版本、分支、updateChannel）
+```
+
+<details>
+<summary><strong>方式二：手动 <code>git clone</code></strong></summary>
 
 ```bash
 # macOS / Linux（稳定版 main 分支）
@@ -61,6 +73,8 @@ mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/AP
 # Windows PowerShell（稳定版 main 分支）
 New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\apt"
 ```
+
+</details>
 
 | 1️⃣ 启用插件 | 2️⃣ 固定总控 | 3️⃣ 打开看板 |
 | :---: | :---: | :---: |
@@ -112,10 +126,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### 开发版 / 先行版渠道（`dev`）
 
-干净的 Git 安装可直接在 Sidecar **设置 → 版本与更新** 中切换 **`stable`** / **`dev`**，也可使用命令行：
+干净的 Git 安装可直接在 Sidecar **设置 → 版本与更新** 中切换 **`stable`** / **`dev`**，也可使用 CLI 或命令行：
 
 ```bash
-# 直接克隆 dev 分支
+# 一键安装先行版（dev 渠道）
+npx @agy-tools/apt --channel dev
+
+# 或直接克隆 dev 分支
 git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
 
 # 或将已有安装切换至 dev 分支

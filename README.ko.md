@@ -50,7 +50,19 @@ https://github.com/user-attachments/assets/4a324df7-8dd8-43ea-9f65-9238b485cd40
 
 ## 빠른 시작
 
-> 외부 의존성 없음. 네이티브 `node:sqlite` WAL(`apt.db`)을 위해 Node.js >= 22.13.0 이 필요하며, 훅 스크립트(`run-hook.{sh,cmd}`)에 `agy-node` 자동 폴백이 내장되어 `npm install` 이 필요하지 않습니다.
+> 외부 의존성 없음. APT 플러그인 실행에는 네이티브 `node:sqlite` WAL(`apt.db`)을 위해 Node.js >= 22.13.0 이 필요하며, 훅 스크립트(`run-hook.{sh,cmd}`)에 `agy-node` 자동 폴백이 내장되어 `npm install` 이 필요하지 않습니다.
+
+**방법 1: 원클릭 `npx` 설치 (권장)** — `~/.gemini/config/plugins/apt` 에 전체 `.git` 이력을 클론하여 내장 듀얼 채널 핫 업데이터를 완벽히 보존하며, 런타임 `node_modules` 를 전혀 설치하지 않습니다.
+
+```bash
+npx @agy-tools/apt                 # 안정 버전 설치 (기본 main 브랜치)
+npx @agy-tools/apt --channel dev   # 프리릴리스 설치 (dev 브랜치)
+npx @agy-tools/apt doctor          # 환경 진단 (git, Node >= 22.13.0 / agy-node, 이중 설치 가드)
+npx @agy-tools/apt status          # 읽기 전용 상태 확인 (버전, 브랜치, updateChannel)
+```
+
+<details>
+<summary><strong>방법 2: 수동 <code>git clone</code></strong></summary>
 
 ```bash
 # macOS / Linux (안정 main 브랜치)
@@ -61,6 +73,8 @@ mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/AP
 # Windows PowerShell (안정 main 브랜치)
 New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\apt"
 ```
+
+</details>
 
 | 1️⃣ 플러그인 활성화 | 2️⃣ Coordinator 고정 | 3️⃣ 보드 열기 |
 | :---: | :---: | :---: |
@@ -112,10 +126,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### 개발 및 프리릴리스 채널 (`dev`)
 
-깨끗한 Git 설치에서는 Sidecar **Settings → Version & Updates** 에서 **`stable`** 과 **`dev`** 간 전환이 가능하며, Git 을 직접 사용할 수도 있습니다:
+깨끗한 Git 설치에서는 Sidecar **Settings → Version & Updates** 에서 **`stable`** 과 **`dev`** 간 전환이 가능하며, CLI 나 Git 을 직접 사용할 수도 있습니다:
 
 ```bash
-# dev 브랜치 직접 클론
+# dev 채널 원클릭 설치
+npx @agy-tools/apt --channel dev
+
+# 또는 dev 브랜치 직접 클론
 git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
 
 # 또는 기존 설치를 dev 로 전환

@@ -50,7 +50,19 @@ https://github.com/user-attachments/assets/56eb5b33-3a30-4787-b021-05840e671e81
 
 ## Démarrage Rapide
 
-> Zéro dépendance externe : requiert Node.js >= 22.13.0 pour `node:sqlite` WAL natif (`apt.db`), avec repli automatique `agy-node` dans les hooks (`run-hook.{sh,cmd}`) et sans `npm install`.
+> Zéro dépendance externe : l'exécution du plugin APT requiert Node.js >= 22.13.0 pour `node:sqlite` WAL natif (`apt.db`), avec repli automatique `agy-node` dans les hooks (`run-hook.{sh,cmd}`) et sans `npm install`.
+
+**Option 1 : Installation en un clic via `npx` (Recommandé)** — Clone l'historique `.git` complet dans `~/.gemini/config/plugins/apt`, préservant intégralement le module de mise à jour à chaud double canal sans aucun `node_modules` à l'exécution.
+
+```bash
+npx @agy-tools/apt                 # Canal stable (branche main par défaut)
+npx @agy-tools/apt --channel dev   # Pré-version (branche dev)
+npx @agy-tools/apt doctor          # Diagnostic (git, Node >= 22.13.0 / agy-node, garde)
+npx @agy-tools/apt status          # État en lecture seule (version, branche, updateChannel)
+```
+
+<details>
+<summary><strong>Option 2 : <code>git clone</code> manuel</strong></summary>
 
 ```bash
 # macOS / Linux (branche stable main)
@@ -61,6 +73,8 @@ mkdir -p ~/.gemini/config/plugins && git clone https://github.com/agy-plugins/AP
 # Windows PowerShell (branche stable main)
 New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; git clone https://github.com/agy-plugins/APT.git "$HOME\.gemini\config\plugins\apt"
 ```
+
+</details>
 
 | 1️⃣ Activer le Plugin | 2️⃣ Épingler le Coordinator | 3️⃣ Ouvrir le Tableau |
 | :---: | :---: | :---: |
@@ -112,10 +126,13 @@ New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null; g
 
 ### Canal Développement & Pré-versions (`dev`)
 
-Vous pouvez basculer entre **`stable`** et **`dev`** dans Sidecar **Settings → Version & Updates** (pour des installations Git propres), ou utiliser Git directement :
+Vous pouvez basculer entre **`stable`** et **`dev`** dans Sidecar **Settings → Version & Updates** (pour des installations Git propres), ou utiliser la CLI / Git directement :
 
 ```bash
-# Cloner directement la branche dev
+# Installer directement le canal dev
+npx @agy-tools/apt --channel dev
+
+# Ou cloner directement la branche dev
 git clone -b dev https://github.com/agy-plugins/APT.git ~/.gemini/config/plugins/apt
 
 # Ou basculer une installation existante vers dev
