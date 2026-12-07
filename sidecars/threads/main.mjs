@@ -102,7 +102,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 26;
+const SERVER_API_REVISION = 27;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -140,6 +140,7 @@ const SERVER_CAPABILITIES = [
   'task_dossier_todo_edit',
   'task_dossier_todo_advance',
   'task_dossier_todo_reorder',
+  'task_dossier_review_approval',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -2036,6 +2037,9 @@ async function handleTaskDossierAction(data = {}) {
       ...(data.expectedCurrentSha256 !== undefined
         ? { expectedCurrentSha256: data.expectedCurrentSha256 }
         : {}),
+      ...(data.expectedCandidateSha256 !== undefined
+        ? { expectedCandidateSha256: data.expectedCandidateSha256 }
+        : {}),
       ...(data.docId !== undefined ? { docId: data.docId } : {}),
       ...(resolvedDocKind !== undefined ? { docKind: resolvedDocKind } : {}),
       ...(data.label !== undefined ? { label: data.label } : {}),
@@ -2074,12 +2078,18 @@ async function handleTaskDossierAction(data = {}) {
       errorCode: inferTaskErrorCode(err),
       error: err.message,
       ...(err?.deduplicated !== undefined ? { deduplicated: Boolean(err.deduplicated) } : {}),
+      ...(err?.conflictReason !== undefined ? { conflictReason: err.conflictReason } : {}),
       ...(err?.backgroundRefresh !== undefined ? { backgroundRefresh: err.backgroundRefresh } : {}),
+      ...(err?.pendingReview !== undefined ? { pendingReview: err.pendingReview } : {}),
       ...(err?.dossier !== undefined ? { dossier: err.dossier } : {}),
       ...(err?.task !== undefined ? { task: err.task } : {}),
       ...(err?.currentSha256 !== undefined ? { currentSha256: err.currentSha256 } : {}),
       ...(err?.expectedCurrentSha256 !== undefined
         ? { expectedCurrentSha256: err.expectedCurrentSha256 }
+        : {}),
+      ...(err?.candidateSha256 !== undefined ? { candidateSha256: err.candidateSha256 } : {}),
+      ...(err?.expectedCandidateSha256 !== undefined
+        ? { expectedCandidateSha256: err.expectedCandidateSha256 }
         : {}),
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),

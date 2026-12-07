@@ -662,6 +662,34 @@
           </div>
         </div>
 
+        <div class="field dossier-auto-review-field">
+          <div class="dossier-auto-review-row">
+            <div class="dossier-auto-review-copy">
+              <div id="lbl-dossier-auto-review" class="settings-sublabel">Manual Review Before Overwrite</div>
+              <div id="desc-dossier-auto-review" class="settings-field-hint"></div>
+            </div>
+            <button
+              type="button"
+              id="btn-dossier-auto-review-switch"
+              class="pt-switch"
+              role="switch"
+              aria-checked="false"
+              aria-labelledby="lbl-dossier-auto-review"
+              aria-describedby="desc-dossier-auto-review"
+            >
+              <span class="pt-switch-track" aria-hidden="true">
+                <span class="pt-switch-thumb"></span>
+              </span>
+              <span id="val-dossier-auto-review" class="pt-switch-label" aria-hidden="true">Auto Overwrite</span>
+            </button>
+          </div>
+          <div id="dossier-auto-review-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
+            <button type="button" role="tab" class="seg-btn active" data-dossier-review="inherit" id="btn-dossier-review-inherit" aria-selected="true">Follow Global</button>
+            <button type="button" role="tab" class="seg-btn" data-dossier-review="false" id="btn-dossier-review-false" aria-selected="false">Auto Overwrite</button>
+            <button type="button" role="tab" class="seg-btn" data-dossier-review="true" id="btn-dossier-review-true" aria-selected="false">Manual Review</button>
+          </div>
+        </div>
+
         <div id="dossier-auto-settings-meta" class="wd-status-meta dossier-auto-meta"></div>
         <div id="dossier-auto-unsupported-hint" class="settings-field-hint" hidden></div>
 

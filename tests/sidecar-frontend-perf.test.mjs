@@ -642,8 +642,8 @@ test('Issue #36 Part 2 static hygiene: API rev 23 aligned, content-visibility CS
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
   assert.equal(selfRaw.includes('\u00B7'), false, 'test file must contain zero U+00B7');
 
-  // Aligned with backend API rev 26
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 26;/);
+  // Aligned with backend API rev 27
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 27;/);
 
   // Zero native dialogs in app.js
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);

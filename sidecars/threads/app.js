@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 26;
+  const EXPECTED_SERVER_API_REVISION = 27;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1469,6 +1469,45 @@
         task_reopened: 'Task reopened',
         doc_attached: 'Doc attached',
       },
+      dossierAutoReviewLabel: 'Manual Review Before Overwrite',
+      dossierAutoReviewDescGlobal:
+        'When enabled, both automatic and manual AI dossier updates stage a draft for diff review in View D instead of overwriting directly. Deterministic timeline sync still auto-appends.',
+      dossierAutoReviewDescProject: (proj) =>
+        `Overrides manual review policy for "${proj}" only.`,
+      dossierAutoReviewAutoLabel: 'Auto Overwrite',
+      dossierAutoReviewManualLabel: 'Manual Review',
+      dossierAutoReviewFollow: (lbl) => `Follow Global (${lbl})`,
+      dossierAutoReviewUnsupported:
+        'Manual review toggle requires backend rev 27 (task_dossier_review_approval).',
+      coordTaskPendingReviewBadge: 'Pending Review',
+      coordTaskPendingReviewTip:
+        'Pending AI dossier update awaiting review. Click to inspect diff in Dossier.',
+      dossierReviewCardTitle: 'AI Dossier Draft Pending Review',
+      dossierReviewStaleWarn:
+        'Current dossier changed after this draft was generated (timeline sync or manual edit). Review the diff carefully before overwriting.',
+      dossierReviewDraftMissingErr:
+        'The staged draft file on disk is missing or failed integrity check and cannot be applied. Discard this draft and refresh again.',
+      dossierReviewConflictNotice:
+        'The dossier or candidate draft changed while reviewing. Diff has been refreshed to the latest version.',
+      dossierReviewMetaGenerated: 'Generated',
+      dossierReviewMetaModel: 'Model',
+      dossierReviewMetaSummary: 'Summary',
+      dossierReviewDiffEmpty:
+        'No line differences detected between current dossier and candidate draft.',
+      dossierReviewFoldLabel: (n) => `Show ${n} unchanged lines`,
+      dossierReviewUnfoldHideLabel: (n) => `Collapse ${n} unchanged lines`,
+      dossierReviewApplyBtn: 'Confirm Overwrite',
+      dossierReviewApplyingBtn: 'Applying…',
+      dossierReviewDiscardBtn: 'Discard Draft',
+      dossierReviewDiscardingBtn: 'Discarding…',
+      dossierReviewAppliedToast: 'Dossier updated from reviewed AI draft',
+      dossierReviewDiscardedToast: 'Pending dossier draft discarded',
+      dossierReviewReadyToast: 'AI dossier draft ready for review in Overview',
+      dossierReviewNoChangeToast: 'Dossier already up to date (no changes needed)',
+      dossierReviewUnsupported:
+        'Dossier review approval requires backend rev 27 (task_dossier_review_approval).',
+      dossierReviewDiffAddStat: (n) => `+${n}`,
+      dossierReviewDiffDelStat: (n) => `-${n}`,
       ctxWindowTitle: 'Context window',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -3110,6 +3149,43 @@
         task_reopened: '任务重开',
         doc_attached: '关联文档',
       },
+      dossierAutoReviewLabel: 'AI 更新需人工审核',
+      dossierAutoReviewDescGlobal:
+        '开启后，自动与手动 AI 更新档案均先暂存候选草稿，在任务档案抽屉核对行级 Diff 后再确认覆盖（默认关闭 = 自动覆盖）；确定性时间线仍零 Token 自动记录。',
+      dossierAutoReviewDescProject: (proj) =>
+        `仅覆盖项目「${proj}」的人工审核策略，或继承全局默认。`,
+      dossierAutoReviewAutoLabel: '自动覆盖',
+      dossierAutoReviewManualLabel: '需人工审核',
+      dossierAutoReviewFollow: (lbl) => `跟随全局（${lbl}）`,
+      dossierAutoReviewUnsupported:
+        '人工审核开关需要后端 rev 27（task_dossier_review_approval）支持，请重载窗口。',
+      coordTaskPendingReviewBadge: '待审阅',
+      coordTaskPendingReviewTip: '存在待审阅的 AI 档案更新草稿，点击打开任务档案核对 Diff',
+      dossierReviewCardTitle: 'AI 档案更新待审阅',
+      dossierReviewStaleWarn:
+        '草稿生成后当前档案已被时间线或人工更新，建议仔细核对 Diff 后再确认覆盖。',
+      dossierReviewDraftMissingErr:
+        '磁盘上的待审阅草稿文件已丢失或校验失败，无法直接覆盖。请点击「舍弃草稿」清理后重新触发整理。',
+      dossierReviewConflictNotice:
+        '审阅期间当前档案或候选草稿已发生变更，Diff 已自动刷新为最新版本，请核对后再操作。',
+      dossierReviewMetaGenerated: '生成于',
+      dossierReviewMetaModel: '模型',
+      dossierReviewMetaSummary: '摘要',
+      dossierReviewDiffEmpty: '当前档案与候选草稿之间未检测到行级差异。',
+      dossierReviewFoldLabel: (n) => `展开 ${n} 行未改动内容`,
+      dossierReviewUnfoldHideLabel: (n) => `收起 ${n} 行未改动内容`,
+      dossierReviewApplyBtn: '确认覆盖',
+      dossierReviewApplyingBtn: '覆盖中…',
+      dossierReviewDiscardBtn: '舍弃草稿',
+      dossierReviewDiscardingBtn: '舍弃中…',
+      dossierReviewAppliedToast: '已按审阅结果确认覆盖任务档案',
+      dossierReviewDiscardedToast: '已舍弃待审阅草稿',
+      dossierReviewReadyToast: 'AI 档案更新草稿已生成，请在概览中审阅 Diff',
+      dossierReviewNoChangeToast: '任务档案内容已最新，无需覆盖',
+      dossierReviewUnsupported:
+        '档案审阅确认需要后端 rev 27（task_dossier_review_approval）支持，请重载窗口。',
+      dossierReviewDiffAddStat: (n) => `+${n}`,
+      dossierReviewDiffDelStat: (n) => `-${n}`,
       ctxWindowTitle: '上下文窗口',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -4741,6 +4817,43 @@
         task_reopened: '任務重開',
         doc_attached: '關聯文件',
       },
+      dossierAutoReviewLabel: 'AI 更新需人工審核',
+      dossierAutoReviewDescGlobal:
+        '開啟後，自動與手動 AI 更新檔案均先暫存候選草稿，於任務檔案抽屜核對行級 Diff 後再確認覆寫（預設關閉 = 自動覆寫）；確定性時間線仍零 Token 自動紀錄。',
+      dossierAutoReviewDescProject: (proj) =>
+        `僅覆寫專案「${proj}」的人工審核策略，或繼承全域預設。`,
+      dossierAutoReviewAutoLabel: '自動覆寫',
+      dossierAutoReviewManualLabel: '需人工審核',
+      dossierAutoReviewFollow: (lbl) => `跟隨全域（${lbl}）`,
+      dossierAutoReviewUnsupported:
+        '人工審核開關需要後端 rev 27（task_dossier_review_approval）支援，請重新載入視窗。',
+      coordTaskPendingReviewBadge: '待審閱',
+      coordTaskPendingReviewTip: '存在待審閱的 AI 檔案更新草稿，點擊開啟任務檔案核對 Diff',
+      dossierReviewCardTitle: 'AI 檔案更新待審閱',
+      dossierReviewStaleWarn:
+        '草稿產生後目前檔案已被時間線或人工更新，建議仔細核對 Diff 後再確認覆寫。',
+      dossierReviewDraftMissingErr:
+        '磁碟上的待審閱草稿檔案已遺失或校驗失敗，無法直接覆寫。請點擊「捨棄草稿」清理後重新觸發整理。',
+      dossierReviewConflictNotice:
+        '審閱期間目前檔案或候選草稿已發生變更，Diff 已自動重新整理為最新版本，請核對後再操作。',
+      dossierReviewMetaGenerated: '產生於',
+      dossierReviewMetaModel: '模型',
+      dossierReviewMetaSummary: '摘要',
+      dossierReviewDiffEmpty: '目前檔案與候選草稿之間未偵測到行級差異。',
+      dossierReviewFoldLabel: (n) => `展開 ${n} 行未變動內容`,
+      dossierReviewUnfoldHideLabel: (n) => `收起 ${n} 行未變動內容`,
+      dossierReviewApplyBtn: '確認覆寫',
+      dossierReviewApplyingBtn: '覆寫中…',
+      dossierReviewDiscardBtn: '捨棄草稿',
+      dossierReviewDiscardingBtn: '捨棄中…',
+      dossierReviewAppliedToast: '已依審閱結果確認覆寫任務檔案',
+      dossierReviewDiscardedToast: '已捨棄待審閱草稿',
+      dossierReviewReadyToast: 'AI 檔案更新草稿已產生，請於概覽中審閱 Diff',
+      dossierReviewNoChangeToast: '任務檔案內容已最新，無需覆寫',
+      dossierReviewUnsupported:
+        '檔案審閱確認需要後端 rev 27（task_dossier_review_approval）支援，請重新載入視窗。',
+      dossierReviewDiffAddStat: (n) => `+${n}`,
+      dossierReviewDiffDelStat: (n) => `-${n}`,
       ctxWindowTitle: '上下文視窗',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -5255,6 +5368,9 @@
   const dossierTodoSelectedKeys = new Set();
   let dossierTodoBulkDraft = '';
   let dossierTodoConflictNotice = '';
+  let dossierReviewConflictNotice = '';
+  let dossierReviewBusyAction = '';
+  const dossierReviewDiffExpandedSet = new Set();
   let dossierTodoImeComposing = false;
   let dossierTodoDragState = null;
   let deferredDossierSnapshot = null;
@@ -5638,6 +5754,7 @@
   let dossierAutoDirtyByUser = false;
   let dossierAutoDraftMode = '';
   let dossierAutoDraftCooldownMin = '';
+  let dossierAutoDraftRequireReview = '';
   let dossierAutoToastTimer = null;
   let externalCodexExpanded = false;
   let externalCodexLoading = false;
@@ -5834,6 +5951,12 @@
   const elDossierAutoStatusBadge = document.getElementById('dossier-auto-status-badge');
   const elSetDossierAutoMode = document.getElementById('set-dossier-auto-mode');
   const elSetDossierAutoCooldown = document.getElementById('set-dossier-auto-cooldown');
+  const elBtnDossierAutoReviewSwitch = document.getElementById('btn-dossier-auto-review-switch');
+  const elValDossierAutoReview = document.getElementById('val-dossier-auto-review');
+  const elDossierAutoReviewSeg = document.getElementById('dossier-auto-review-seg');
+  const elBtnDossierReviewInherit = document.getElementById('btn-dossier-review-inherit');
+  const elBtnDossierReviewFalse = document.getElementById('btn-dossier-review-false');
+  const elBtnDossierReviewTrue = document.getElementById('btn-dossier-review-true');
   const elDossierAutoSettingsMeta = document.getElementById('dossier-auto-settings-meta');
   const elDossierAutoUnsupportedHint = document.getElementById('dossier-auto-unsupported-hint');
   const elBtnDossierAutoSave = document.getElementById('btn-dossier-auto-save');
@@ -6210,6 +6333,11 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+    if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+    if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     clearToast();
     return true;
@@ -6310,6 +6438,12 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
         if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
         if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+        if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+        if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+        if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+        if (typeof dossierReviewDiffExpandedSet !== 'undefined') {
+          dossierReviewDiffExpandedSet.clear();
+        }
         if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         clearToast({ onlyTone: 'err' });
       } else if (openThreadId && lastRenderedItems === null && !threadRefreshInFlight) {
@@ -11087,6 +11221,19 @@
         `<span class="pt-ctask-cnt is-roadmap${rmDone >= rmTotal ? ' is-done' : ''} tabular" title="${esc(rmTitle)}">${esc(t.coordTaskRoadmapBadge(rmDone, rmTotal))}</span>`,
       );
     }
+    const reviewCap =
+      typeof supportsTaskDossierReviewApproval === 'function' && supportsTaskDossierReviewApproval();
+    const hasPendingReview = Boolean(
+      reviewCap &&
+        (task.dossierPendingReview?.status === 'pending_review' ||
+          (task.lastDossierRefresh?.status === 'pending_review' &&
+            !String(task.lastDossierRefresh?.dismissedAt || '').trim())),
+    );
+    if (hasPendingReview && t.coordTaskPendingReviewBadge) {
+      countChips.push(
+        `<button type="button" class="pt-ctask-cnt is-review" data-action="coord-task-dossier-review" data-task-key="${esc(taskKey)}" title="${esc(t.coordTaskPendingReviewTip || t.coordTaskPendingReviewBadge)}">${esc(t.coordTaskPendingReviewBadge)}</button>`,
+      );
+    }
 
     const summaryHtml = task.summary
       ? `<div class="pt-ctask-summary">${esc(task.summary)}</div>`
@@ -12667,6 +12814,14 @@
           }
           return;
         }
+        if (action === 'coord-task-dossier-review') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof openTaskDossierDrawer === 'function') {
+            openTaskDossierDrawer(tkKey, { view: 'overview', focusReview: true });
+          }
+          return;
+        }
         if (action === 'coord-arch-task-threads') {
           e.stopPropagation?.();
           const tkKey = actionEl.dataset?.taskKey || '';
@@ -12702,7 +12857,7 @@
         if (
           !hdrEl ||
           e.target?.closest?.(
-            'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"]',
+            'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"]',
           )
         ) {
           return;
@@ -12958,6 +13113,9 @@
       !bg ||
       dismissed ||
       status === 'applied' ||
+      status === 'ok' ||
+      status === 'pending_review' ||
+      status === 'discarded' ||
       (status !== 'running' &&
         status !== 'conflict' &&
         status !== 'failed' &&
@@ -13582,6 +13740,9 @@
     dossierTodoSelectedKeys.clear();
     dossierTodoBulkDraft = '';
     dossierTodoConflictNotice = '';
+    if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+    if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     dossierTodoImeComposing = false;
   }
 
@@ -13795,6 +13956,318 @@
     return `<div id="dossier-overview-todos" class="pt-dossier-todos-body pt-dossier-todos-interactive">${conflictBannerHtml}${staticFallbackHtml}${toolbarHtml}${rowsHtml}${bulkBarHtml}</div>`;
   }
 
+  function getActiveDossierPendingReview() {
+    if (typeof supportsTaskDossierReviewApproval !== 'function' || !supportsTaskDossierReviewApproval()) {
+      return null;
+    }
+    const pr = dossierData?.pendingReview;
+    if (!pr || typeof pr !== 'object' || pr.status !== 'pending_review') return null;
+    return pr;
+  }
+
+  function splitDossierDiffLines(rawText) {
+    const norm = String(rawText ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    if (!norm) return [];
+    const lines = norm.split('\n');
+    if (lines.length > 0 && lines[lines.length - 1] === '') {
+      lines.pop();
+    }
+    return lines;
+  }
+
+  function computeDossierLineDiff(currentText, candidateText) {
+    const oldLines = splitDossierDiffLines(currentText);
+    const newLines = splitDossierDiffLines(candidateText);
+    const oldLen = oldLines.length;
+    const newLen = newLines.length;
+    let prefix = 0;
+    while (prefix < oldLen && prefix < newLen && oldLines[prefix] === newLines[prefix]) {
+      prefix += 1;
+    }
+    let suffix = 0;
+    while (
+      suffix < oldLen - prefix &&
+      suffix < newLen - prefix &&
+      oldLines[oldLen - 1 - suffix] === newLines[newLen - 1 - suffix]
+    ) {
+      suffix += 1;
+    }
+
+    const out = [];
+    for (let i = 0; i < prefix; i += 1) {
+      out.push({ type: 'equal', oldLine: i + 1, newLine: i + 1, text: oldLines[i] });
+    }
+
+    const midOld = oldLines.slice(prefix, oldLen - suffix);
+    const midNew = newLines.slice(prefix, newLen - suffix);
+    const m = midOld.length;
+    const n = midNew.length;
+
+    if (m === 0 && n === 0) {
+      // Identical content
+    } else if (m === 0) {
+      for (let j = 0; j < n; j += 1) {
+        out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+      }
+    } else if (n === 0) {
+      for (let i = 0; i < m; i += 1) {
+        out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+      }
+    } else if (m * n <= 250_000) {
+      const cols = n + 1;
+      const dp =
+        typeof Int32Array === 'function'
+          ? new Int32Array((m + 1) * cols)
+          : new Array((m + 1) * cols).fill(0);
+      for (let i = m - 1; i >= 0; i -= 1) {
+        const rowOff = i * cols;
+        const nextRowOff = (i + 1) * cols;
+        const aLine = midOld[i];
+        for (let j = n - 1; j >= 0; j -= 1) {
+          if (aLine === midNew[j]) {
+            dp[rowOff + j] = dp[nextRowOff + j + 1] + 1;
+          } else {
+            const down = dp[nextRowOff + j];
+            const right = dp[rowOff + j + 1];
+            dp[rowOff + j] = down >= right ? down : right;
+          }
+        }
+      }
+      let i = 0;
+      let j = 0;
+      while (i < m && j < n) {
+        if (midOld[i] === midNew[j]) {
+          out.push({
+            type: 'equal',
+            oldLine: prefix + i + 1,
+            newLine: prefix + j + 1,
+            text: midOld[i],
+          });
+          i += 1;
+          j += 1;
+        } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) {
+          out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+          i += 1;
+        } else {
+          out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+          j += 1;
+        }
+      }
+      while (i < m) {
+        out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+        i += 1;
+      }
+      while (j < n) {
+        out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+        j += 1;
+      }
+    } else {
+      for (let i = 0; i < m; i += 1) {
+        out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+      }
+      for (let j = 0; j < n; j += 1) {
+        out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+      }
+    }
+
+    for (let k = 0; k < suffix; k += 1) {
+      const oi = oldLen - suffix + k;
+      const ni = newLen - suffix + k;
+      out.push({ type: 'equal', oldLine: oi + 1, newLine: ni + 1, text: oldLines[oi] });
+    }
+    return out;
+  }
+
+  function groupDossierDiffHunks(diffLines, { contextLines = 3, minCollapse = 5 } = {}) {
+    const lines = Array.isArray(diffLines) ? diffLines : [];
+    const total = lines.length;
+    if (total === 0) return [];
+    const keepVisible = new Array(total).fill(false);
+    let hasChanges = false;
+    for (let i = 0; i < total; i += 1) {
+      if (lines[i] && lines[i].type !== 'equal') {
+        hasChanges = true;
+        const start = Math.max(0, i - contextLines);
+        const end = Math.min(total - 1, i + contextLines);
+        for (let k = start; k <= end; k += 1) {
+          keepVisible[k] = true;
+        }
+      }
+    }
+    if (!hasChanges) {
+      if (total >= minCollapse) {
+        return [{ type: 'collapsed', id: 'fold-0', lines }];
+      }
+      return [{ type: 'lines', lines }];
+    }
+
+    let idx = 0;
+    while (idx < total) {
+      if (!keepVisible[idx]) {
+        let end = idx;
+        while (end < total && !keepVisible[end]) end += 1;
+        if (end - idx < minCollapse) {
+          for (let k = idx; k < end; k += 1) keepVisible[k] = true;
+        }
+        idx = end;
+      } else {
+        idx += 1;
+      }
+    }
+
+    const segments = [];
+    let foldSeq = 0;
+    let cur = 0;
+    while (cur < total) {
+      if (keepVisible[cur]) {
+        const chunk = [];
+        while (cur < total && keepVisible[cur]) {
+          chunk.push(lines[cur]);
+          cur += 1;
+        }
+        segments.push({ type: 'lines', lines: chunk });
+      } else {
+        const chunk = [];
+        while (cur < total && !keepVisible[cur]) {
+          chunk.push(lines[cur]);
+          cur += 1;
+        }
+        segments.push({ type: 'collapsed', id: `fold-${foldSeq++}`, lines: chunk });
+      }
+    }
+    return segments;
+  }
+
+  function renderTaskDossierReviewDiffRowHtml(line) {
+    const kind = line.type === 'add' ? 'is-add' : line.type === 'del' ? 'is-del' : 'is-ctx';
+    const sign = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ';
+    const oldNum = Number.isInteger(line.oldLine) ? String(line.oldLine) : '';
+    const newNum = Number.isInteger(line.newLine) ? String(line.newLine) : '';
+    const textVal = line.text === '' ? ' ' : line.text;
+    return `<div class="pt-dossier-diff-line ${kind}"><span class="pt-dossier-diff-ln is-old tabular" aria-hidden="true">${esc(oldNum)}</span><span class="pt-dossier-diff-ln is-new tabular" aria-hidden="true">${esc(newNum)}</span><span class="pt-dossier-diff-sign" aria-hidden="true">${sign}</span><span class="pt-dossier-diff-code mono">${esc(textVal)}</span></div>`;
+  }
+
+  function renderTaskDossierReviewPanelHtml(d, pr, t = L()) {
+    if (!pr || pr.status !== 'pending_review') return '';
+    const isAuto = pr.triggerSource === 'auto';
+    const autoReason = String(pr.autoReason || '').trim().toLowerCase();
+    const reasonLabel = isAuto && autoReason ? String(t.dossierAutoReasonLabels?.[autoReason] || '') : '';
+    const srcPillTitle = reasonLabel ? ` title="${esc(reasonLabel)}"` : '';
+    const srcPillHtml = `<span class="pt-dossier-bg-src-pill ${isAuto ? 'is-auto' : 'is-manual'}"${srcPillTitle}>${esc(isAuto ? t.dossierBgSrcAutoPill : t.dossierBgSrcManualPill)}</span>`;
+    const dispTid = String(pr.localId || pr.threadId || '').trim();
+    const tidHtml = dispTid ? `<span class="tid-pill mono">${esc(dispTid)}</span>` : '';
+
+    const isDraftMissing = Boolean(pr.draftMissing || pr.checksumMismatch);
+    const currentText = d && d.exists ? String(d.content || d.markdown || '') : '';
+    const candidateText = isDraftMissing ? '' : String(pr.candidateContent || '');
+    const candSha = String(pr.candidateSha256 || '').trim();
+    const curSha = String(pr.currentSha256 ?? d?.contentSha256 ?? '').trim();
+
+    let addCount = 0;
+    let delCount = 0;
+    let diffBodyHtml = '';
+    if (!isDraftMissing) {
+      const diffLines = computeDossierLineDiff(currentText, candidateText);
+      for (const ln of diffLines) {
+        if (ln.type === 'add') addCount += 1;
+        else if (ln.type === 'del') delCount += 1;
+      }
+      if (addCount === 0 && delCount === 0) {
+        diffBodyHtml = `<div class="pt-dossier-diff-empty">${esc(t.dossierReviewDiffEmpty)}</div>`;
+      } else {
+        const segments = groupDossierDiffHunks(diffLines, { contextLines: 3, minCollapse: 5 });
+        const segHtml = segments
+          .map((seg) => {
+            if (seg.type === 'collapsed') {
+              const foldKey = `${candSha.slice(0, 12)}:${curSha.slice(0, 12)}:${seg.id}`;
+              const expanded =
+                typeof dossierReviewDiffExpandedSet !== 'undefined' &&
+                dossierReviewDiffExpandedSet.has(foldKey);
+              const count = seg.lines.length;
+              const foldLabel = expanded
+                ? t.dossierReviewUnfoldHideLabel(count)
+                : t.dossierReviewFoldLabel(count);
+              const foldBtn = `<button type="button" class="pt-dossier-diff-fold-btn${expanded ? ' is-expanded' : ''}" data-action="dossier-review-toggle-fold" data-fold-key="${esc(foldKey)}" aria-expanded="${expanded ? 'true' : 'false'}">${esc(foldLabel)}</button>`;
+              if (!expanded) return foldBtn;
+              return `${foldBtn}<div class="pt-dossier-diff-fold-lines">${seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('')}</div>`;
+            }
+            return seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('');
+          })
+          .join('');
+        diffBodyHtml = `<div class="pt-dossier-diff-box" role="region" aria-label="${esc(t.dossierReviewCardTitle)}">${segHtml}</div>`;
+      }
+    }
+
+    const statsHtml =
+      !isDraftMissing && (addCount > 0 || delCount > 0)
+        ? `<span class="pt-dossier-diff-stats tabular"><span class="pt-dossier-diff-stat is-add">${esc(t.dossierReviewDiffAddStat(addCount))}</span><span class="pt-dossier-diff-stat is-del">${esc(t.dossierReviewDiffDelStat(delCount))}</span></span>`
+        : '';
+
+    const metaItems = [];
+    const genIso = String(pr.generatedAt || pr.finishedAt || pr.updatedAt || '').trim();
+    if (genIso) {
+      metaItems.push(
+        `<span class="pt-dossier-review-meta-item"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaGenerated)}</span> <span class="o2-time" data-rel-ts="${esc(genIso)}" data-rel-fmt="ago">${esc(relTimeAgo(genIso))}</span></span>`,
+      );
+    }
+    if (pr.model) {
+      metaItems.push(
+        `<span class="pt-dossier-review-meta-item"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaModel)}</span> <code class="pt-dossier-review-model mono">${esc(pr.model)}</code></span>`,
+      );
+    }
+    if (reasonLabel) {
+      metaItems.push(
+        `<span class="pt-dossier-review-meta-item">${esc(reasonLabel)}</span>`,
+      );
+    }
+    const metaHtml = metaItems.length
+      ? `<div class="pt-dossier-review-meta">${metaItems.join('')}</div>`
+      : '';
+    const summaryHtml = pr.summary
+      ? `<div class="pt-dossier-review-summary"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaSummary)}</span><span>${esc(pr.summary)}</span></div>`
+      : '';
+
+    const conflictHtml =
+      typeof dossierReviewConflictNotice !== 'undefined' && dossierReviewConflictNotice
+        ? `<div class="pt-dossier-review-alert is-conflict" role="alert"><span class="pt-dossier-review-alert-text">${esc(dossierReviewConflictNotice)}</span><button type="button" class="row-act" data-action="dossier-review-dismiss-conflict">${esc(t.dossierBgCloseBtn)}</button></div>`
+        : '';
+    const staleHtml = pr.staleBase
+      ? `<div class="pt-dossier-review-alert is-stale" role="status">${esc(t.dossierReviewStaleWarn)}</div>`
+      : '';
+    const missingHtml = isDraftMissing
+      ? `<div class="pt-dossier-review-alert is-missing" role="alert">${esc(t.dossierReviewDraftMissingErr)}</div>`
+      : '';
+
+    const isApplying = dossierActionBusy && dossierReviewBusyAction === 'apply';
+    const isDiscarding = dossierActionBusy && dossierReviewBusyAction === 'discard';
+    const applyDisabledAttr = dossierActionBusy || isDraftMissing ? ' disabled' : '';
+    const discardDisabledAttr = dossierActionBusy ? ' disabled' : '';
+
+    return `
+      <section id="dossier-review-panel" class="pt-card pt-dossier-review-card${pr.staleBase ? ' is-stale' : ''}${isDraftMissing ? ' is-missing' : ''}" data-candidate-sha="${esc(candSha)}" data-current-sha="${esc(curSha)}">
+        <div class="pt-dossier-review-hdr">
+          <div class="pt-dossier-review-title-wrap">
+            <span class="sdot warn" aria-hidden="true"></span>
+            <span class="pt-dossier-review-title">${esc(t.dossierReviewCardTitle)}</span>
+            ${srcPillHtml}
+            ${tidHtml}
+          </div>
+          ${statsHtml}
+        </div>
+        ${metaHtml}
+        ${summaryHtml}
+        ${conflictHtml}
+        ${staleHtml}
+        ${missingHtml}
+        ${diffBodyHtml}
+        <div class="pt-dossier-review-actions">
+          <button type="button" id="btn-dossier-review-apply" class="btn-solid" data-action="dossier-review-apply" data-expected-current-sha="${esc(curSha)}" data-expected-candidate-sha="${esc(candSha)}"${applyDisabledAttr}>${esc(isApplying ? t.dossierReviewApplyingBtn : t.dossierReviewApplyBtn)}</button>
+          <button type="button" id="btn-dossier-review-discard" class="btn-secondary" data-action="dossier-review-discard" data-expected-candidate-sha="${esc(candSha)}"${discardDisabledAttr}>${esc(isDiscarding ? t.dossierReviewDiscardingBtn : t.dossierReviewDiscardBtn)}</button>
+        </div>
+      </section>
+    `;
+  }
+
   function renderTaskDossierOverviewPane() {
     const pane =
       typeof elDossierPaneOverview !== 'undefined' && elDossierPaneOverview
@@ -13876,6 +14349,14 @@
       typeof supportsTaskDossierBackgroundRefresh === 'function' &&
       supportsTaskDossierBackgroundRefresh();
     const bgRunning = Boolean(bgCap && getActiveDossierBgRefresh()?.status === 'running');
+    const reviewCap =
+      typeof supportsTaskDossierReviewApproval === 'function' &&
+      supportsTaskDossierReviewApproval();
+    const activePendingReview = reviewCap ? getActiveDossierPendingReview() : null;
+    const expandedFoldsSig =
+      activePendingReview && typeof dossierReviewDiffExpandedSet !== 'undefined'
+        ? [...dossierReviewDiffExpandedSet].sort().join(',')
+        : '';
     const mdContent = String(d.content || d.markdown || '').trim();
     const selectedSig = useInteractiveTodos
       ? [...dossierTodoSelectedIndices].sort((a, b) => a - b).join(',')
@@ -13908,6 +14389,16 @@
       dossierError || '',
       bgCap,
       bgRunning,
+      reviewCap,
+      Boolean(activePendingReview),
+      String(activePendingReview?.candidateSha256 || ''),
+      String(activePendingReview?.currentSha256 || ''),
+      String(activePendingReview?.generatedAt || ''),
+      Boolean(activePendingReview?.staleBase),
+      Boolean(activePendingReview?.draftMissing || activePendingReview?.checksumMismatch),
+      typeof dossierReviewConflictNotice !== 'undefined' ? String(dossierReviewConflictNotice || '') : '',
+      typeof dossierReviewBusyAction !== 'undefined' ? String(dossierReviewBusyAction || '') : '',
+      expandedFoldsSig,
       Boolean(dossierActionBusy),
       String(d.contentSha256 || ''),
       d.exists ? mdContent.length : 0,
@@ -14007,6 +14498,9 @@
     const inlineWarnHtml = dossierError
       ? `<div class="msg-err pt-dossier-inline-err">${esc(dossierError)}</div>`
       : '';
+    const reviewPanelHtml = activePendingReview
+      ? renderTaskDossierReviewPanelHtml(d, activePendingReview, t)
+      : '';
 
     if (!d.exists) {
       const busyAttr = dossierActionBusy ? ' disabled' : '';
@@ -14023,6 +14517,7 @@
           `;
       pane.innerHTML = `
         ${inlineWarnHtml}
+        ${reviewPanelHtml}
         ${metaCardHtml}
         <div class="pt-card pt-dossier-empty-card">
           <div class="pt-dossier-empty-title">${esc(t.dossierEmptyTitle)}</div>
@@ -14045,6 +14540,7 @@
       </div>`;
     pane.innerHTML = `
       ${inlineWarnHtml}
+      ${reviewPanelHtml}
       ${metaCardHtml}
       ${mdCardHtml}
     `;
@@ -14350,6 +14846,27 @@
       .toLowerCase();
     const nextThreadId = String(nextBg?.threadId || '').trim();
 
+    let resolvedPendingReview =
+      'pendingReview' in nextData
+        ? nextData.pendingReview
+        : prevSameTask && 'pendingReview' in prevSameTask
+          ? prevSameTask.pendingReview
+          : null;
+    if (
+      !('pendingReview' in nextData) &&
+      resolvedPendingReview &&
+      typeof resolvedPendingReview === 'object' &&
+      nextData.dossier &&
+      typeof nextData.dossier.contentSha256 === 'string'
+    ) {
+      const latestCurSha = nextData.dossier.contentSha256;
+      resolvedPendingReview = {
+        ...resolvedPendingReview,
+        currentSha256: latestCurSha,
+        staleBase: latestCurSha !== String(resolvedPendingReview.baseSha256 || ''),
+      };
+    }
+
     dossierData = {
       ...(prevSameTask && typeof prevSameTask === 'object' ? prevSameTask : {}),
       ...nextData,
@@ -14360,22 +14877,46 @@
         : prevSameTask && 'backgroundRefresh' in prevSameTask
           ? { backgroundRefresh: prevSameTask.backgroundRefresh }
           : {}),
+      pendingReview: resolvedPendingReview,
     };
     dossierDataTaskKey = cleanKey;
     dossierError = '';
     dossierLoading = false;
 
+    const sameBgThread = !prevThreadId || !nextThreadId || prevThreadId === nextThreadId;
     const transitionedRunningToApplied = Boolean(
       allowTransitionToast &&
         prevStatus === 'running' &&
         nextStatus === 'applied' &&
-        (!prevThreadId || !nextThreadId || prevThreadId === nextThreadId),
+        sameBgThread,
+    );
+    const transitionedRunningToPendingReview = Boolean(
+      allowTransitionToast &&
+        prevStatus === 'running' &&
+        nextStatus === 'pending_review' &&
+        sameBgThread,
+    );
+    const transitionedRunningToOk = Boolean(
+      allowTransitionToast &&
+        prevStatus === 'running' &&
+        nextStatus === 'ok' &&
+        sameBgThread,
     );
     if (transitionedRunningToApplied) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
       if (typeof refreshBoard === 'function') refreshBoard(true);
       flashToast(L().dossierBgAppliedToast, 'ok', 3200);
+    } else if (transitionedRunningToPendingReview) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(L().dossierReviewReadyToast, 'ok', 3200);
+    } else if (transitionedRunningToOk) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(L().dossierReviewNoChangeToast, 'ok', 2800);
     }
     if (openDossierTaskKey === cleanKey) {
       renderTaskDossierScreen();
@@ -14843,6 +15384,45 @@
     if (toastMsg) flashToast(toastMsg, 'warn', 4200);
   }
 
+  async function handleDossierReviewConflict(targetTaskKey, payload = null, fallbackMsg = '') {
+    const cleanKey = String(targetTaskKey || '').trim();
+    if (payload && typeof payload === 'object') {
+      inspectServerInfo(payload, { expectServerInfo: false });
+    }
+    const noticeMsg = String(
+      L().dossierReviewConflictNotice || payload?.error || fallbackMsg || '',
+    ).trim();
+    if (typeof dossierReviewConflictNotice !== 'undefined') {
+      dossierReviewConflictNotice = noticeMsg;
+    }
+    if (openDossierTaskKey === cleanKey) {
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        (payload.task || payload.dossier || 'pendingReview' in payload || 'backgroundRefresh' in payload)
+      ) {
+        applyDossierDataSnapshot(
+          {
+            ...(payload.task ? { task: payload.task } : {}),
+            ...(payload.dossier ? { dossier: payload.dossier } : {}),
+            ...('backgroundRefresh' in payload
+              ? { backgroundRefresh: payload.backgroundRefresh }
+              : {}),
+            ...('pendingReview' in payload ? { pendingReview: payload.pendingReview } : {}),
+          },
+          cleanKey,
+          { allowTransitionToast: false },
+        );
+      } else {
+        await loadTaskDossier(cleanKey, { silent: true });
+      }
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+    }
+    if (noticeMsg) flashToast(noticeMsg, 'warn', 4200);
+  }
+
   function buildOptimisticTodoToggleSnapshot(baseData, { todoIndex, lineIndex, checked }) {
     if (!baseData || typeof baseData !== 'object') return null;
     const d = baseData.dossier && typeof baseData.dossier === 'object' ? baseData.dossier : null;
@@ -14932,6 +15512,16 @@
       flashToast(t.dossierTodoReorderUnsupported, 'warn', 4200);
       return null;
     }
+    const isReviewAction =
+      action === 'apply_pending_review' || action === 'discard_pending_review';
+    if (
+      isReviewAction &&
+      (typeof supportsTaskDossierReviewApproval !== 'function' ||
+        !supportsTaskDossierReviewApproval())
+    ) {
+      flashToast(t.dossierReviewUnsupported, 'warn', 4200);
+      return null;
+    }
     const targetTaskKey = String(openDossierTaskKey || '').trim();
     if (!targetTaskKey || dossierActionBusy) return null;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
@@ -14982,9 +15572,12 @@
     let didSucceed = false;
     let updatedAttachErrInPlace = false;
     dossierActionBusy = true;
+    if (isReviewAction && typeof dossierReviewBusyAction !== 'undefined') {
+      dossierReviewBusyAction = action === 'apply_pending_review' ? 'apply' : 'discard';
+    }
     if (triggerBtn) triggerBtn.disabled = true;
     if (action === 'attach_doc') setDossierAttachFormBusy(true);
-    if (isTodoEditAction || isTodoAdvanceAction || isTodoReorderAction) {
+    if (isTodoEditAction || isTodoAdvanceAction || isTodoReorderAction || isReviewAction) {
       renderTaskDossierScreen();
     } else {
       syncTaskDossierHeader();
@@ -15010,10 +15603,34 @@
       }
       if (
         res?.errorCode === 'dossier_conflict' ||
-        (res?.statusCode === 409 && res?.dossier)
+        (res?.statusCode === 409 && (res?.dossier || 'pendingReview' in (res || {})))
       ) {
         rollbackOptimisticToggle();
-        await handleDossierTodoConflict(targetTaskKey, res, res?.error);
+        if (isReviewAction) {
+          await handleDossierReviewConflict(targetTaskKey, res, res?.error);
+        } else {
+          await handleDossierTodoConflict(targetTaskKey, res, res?.error);
+        }
+        return null;
+      }
+      if (
+        !res?.ok &&
+        isReviewAction &&
+        (res?.errorCode === 'draft_missing' || res?.errorCode === 'draft_checksum_mismatch')
+      ) {
+        if (res?.dossier || res?.task || 'pendingReview' in (res || {})) {
+          applyDossierDataSnapshot(
+            {
+              ...(res.task ? { task: res.task } : {}),
+              ...(res.dossier ? { dossier: res.dossier } : {}),
+              ...('backgroundRefresh' in res ? { backgroundRefresh: res.backgroundRefresh } : {}),
+              ...('pendingReview' in res ? { pendingReview: res.pendingReview } : {}),
+            },
+            targetTaskKey,
+            { allowTransitionToast: false },
+          );
+        }
+        flashToast(res?.error || L().dossierReviewDraftMissingErr, 'err', 4200);
         return null;
       }
       if (
@@ -15148,6 +15765,7 @@
             ...(res.task ? { task: res.task } : {}),
             ...(res.dossier ? { dossier: res.dossier } : {}),
             ...('backgroundRefresh' in res ? { backgroundRefresh: res.backgroundRefresh } : {}),
+            ...('pendingReview' in res ? { pendingReview: res.pendingReview } : {}),
           },
           targetTaskKey,
           { allowTransitionToast: false },
@@ -15159,6 +15777,16 @@
             if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
             if (typeof refreshBoard === 'function') refreshBoard(true);
             flashToast(L().dossierBgAppliedToast, 'ok', 3200);
+          } else if (res.backgroundRefresh?.status === 'pending_review') {
+            if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+            if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+            if (typeof refreshBoard === 'function') refreshBoard(true);
+            flashToast(L().dossierReviewReadyToast, 'ok', 3200);
+          } else if (res.backgroundRefresh?.status === 'ok') {
+            if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+            if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+            if (typeof refreshBoard === 'function') refreshBoard(true);
+            flashToast(L().dossierReviewNoChangeToast, 'ok', 2800);
           } else {
             flashToast(
               res.deduplicated ? L().dossierBgDeduplicatedToast : L().dossierBgStartedToast,
@@ -15174,6 +15802,36 @@
           if (typeof refreshBoard === 'function') refreshBoard(true);
           flashToast(L().dossierBgAppliedToast, 'ok', 3200);
         }
+        return res;
+      }
+      if (isReviewAction) {
+        if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+        if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
+        if ('backgroundRefresh' in res || 'pendingReview' in res || res.task || res.dossier) {
+          applyDossierDataSnapshot(
+            {
+              ...(res.task ? { task: res.task } : {}),
+              ...(res.dossier ? { dossier: res.dossier } : {}),
+              ...('backgroundRefresh' in res ? { backgroundRefresh: res.backgroundRefresh } : {}),
+              ...('pendingReview' in res ? { pendingReview: res.pendingReview } : {}),
+            },
+            targetTaskKey,
+            { allowTransitionToast: false },
+          );
+        } else {
+          await loadTaskDossier(targetTaskKey, { silent: true });
+        }
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof refreshBoard === 'function') refreshBoard(true);
+        flashToast(
+          action === 'apply_pending_review'
+            ? L().dossierReviewAppliedToast
+            : L().dossierReviewDiscardedToast,
+          'ok',
+          3200,
+        );
         return res;
       }
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
@@ -15199,14 +15857,46 @@
       const errCode = String(err?.errorCode || errPayload?.errorCode || '').trim();
       if (
         errCode === 'dossier_conflict' ||
-        (err?.status === 409 && errPayload?.dossier)
+        (err?.status === 409 && (errPayload?.dossier || 'pendingReview' in (errPayload || {})))
       ) {
         rollbackOptimisticToggle();
         if (
           reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
           openDossierTaskKey === targetTaskKey
         ) {
-          await handleDossierTodoConflict(targetTaskKey, errPayload, err?.message);
+          if (isReviewAction) {
+            await handleDossierReviewConflict(targetTaskKey, errPayload, err?.message);
+          } else {
+            await handleDossierTodoConflict(targetTaskKey, errPayload, err?.message);
+          }
+        }
+        return null;
+      }
+      if (
+        isReviewAction &&
+        (errCode === 'draft_missing' || errCode === 'draft_checksum_mismatch')
+      ) {
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === targetTaskKey
+        ) {
+          if (errPayload && (errPayload.dossier || errPayload.task || 'pendingReview' in errPayload)) {
+            applyDossierDataSnapshot(
+              {
+                ...(errPayload.task ? { task: errPayload.task } : {}),
+                ...(errPayload.dossier ? { dossier: errPayload.dossier } : {}),
+                ...('backgroundRefresh' in errPayload
+                  ? { backgroundRefresh: errPayload.backgroundRefresh }
+                  : {}),
+                ...('pendingReview' in errPayload
+                  ? { pendingReview: errPayload.pendingReview }
+                  : {}),
+              },
+              targetTaskKey,
+              { allowTransitionToast: false },
+            );
+          }
+          flashToast(err?.message || L().dossierReviewDraftMissingErr, 'err', 4200);
         }
         return null;
       }
@@ -15256,6 +15946,7 @@
       return null;
     } finally {
       dossierActionBusy = false;
+      if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
       if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) && openDossierTaskKey === targetTaskKey) {
         if (triggerBtn) triggerBtn.disabled = false;
         if (action === 'attach_doc' && !didSucceed && updatedAttachErrInPlace && dossierAttachFormOpen) {
@@ -15271,7 +15962,13 @@
 
   async function openTaskDossierDrawer(
     taskKey,
-    { view = 'overview', docPath = '', docId = '', fromThreadReturn = false } = {},
+    {
+      view = 'overview',
+      docPath = '',
+      docId = '',
+      fromThreadReturn = false,
+      focusReview = false,
+    } = {},
   ) {
     const t = L();
     if (typeof supportsCoordinatorTaskDossier !== 'function' || !supportsCoordinatorTaskDossier()) {
@@ -15365,6 +16062,23 @@
       tasksToRun.push(loadTaskDossierDoc(cleanKey, docCheck.value, dossierDocId));
     }
     await Promise.all(tasksToRun);
+    if (
+      focusReview &&
+      openDossierTaskKey === cleanKey &&
+      dossierActiveView === 'overview' &&
+      typeof document !== 'undefined'
+    ) {
+      const reviewPanel = document.getElementById('dossier-review-panel');
+      if (reviewPanel) {
+        reviewPanel.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        const applyBtn = document.getElementById('btn-dossier-review-apply');
+        if (applyBtn && !applyBtn.disabled) {
+          applyBtn.focus?.();
+        } else {
+          document.getElementById('btn-dossier-review-discard')?.focus?.();
+        }
+      }
+    }
     return true;
   }
 
@@ -16409,6 +17123,58 @@
         }
         if (action === 'dossier-refresh-coord') {
           runTaskDossierAction('refresh_by_coordinator', {}, actionEl);
+          return;
+        }
+        if (action === 'dossier-review-toggle-fold') {
+          const foldKey = String(actionEl.dataset?.foldKey || '').trim();
+          if (foldKey && typeof dossierReviewDiffExpandedSet !== 'undefined') {
+            if (dossierReviewDiffExpandedSet.has(foldKey)) {
+              dossierReviewDiffExpandedSet.delete(foldKey);
+            } else {
+              dossierReviewDiffExpandedSet.add(foldKey);
+            }
+            renderTaskDossierOverviewPane();
+          }
+          return;
+        }
+        if (action === 'dossier-review-dismiss-conflict') {
+          if (typeof dossierReviewConflictNotice !== 'undefined') {
+            dossierReviewConflictNotice = '';
+          }
+          renderTaskDossierOverviewPane();
+          return;
+        }
+        if (action === 'dossier-review-apply') {
+          if (dossierActionBusy) return;
+          const pr = getActiveDossierPendingReview();
+          if (!pr || pr.draftMissing || pr.checksumMismatch) return;
+          const expectedCurrentSha256 = String(
+            actionEl.dataset?.expectedCurrentSha ??
+              pr.currentSha256 ??
+              dossierData?.dossier?.contentSha256 ??
+              '',
+          );
+          const expectedCandidateSha256 = String(
+            actionEl.dataset?.expectedCandidateSha || pr.candidateSha256 || '',
+          ).trim();
+          await runTaskDossierAction(
+            'apply_pending_review',
+            { expectedCurrentSha256, expectedCandidateSha256 },
+            actionEl,
+          );
+          return;
+        }
+        if (action === 'dossier-review-discard') {
+          if (dossierActionBusy) return;
+          const pr = getActiveDossierPendingReview();
+          const expectedCandidateSha256 = String(
+            actionEl.dataset?.expectedCandidateSha || pr?.candidateSha256 || '',
+          ).trim();
+          await runTaskDossierAction(
+            'discard_pending_review',
+            expectedCandidateSha256 ? { expectedCandidateSha256 } : {},
+            actionEl,
+          );
           return;
         }
         if (action === 'dossier-todo-dismiss-conflict') {
@@ -18190,6 +18956,13 @@
     );
   }
 
+  function supportsTaskDossierReviewApproval() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('task_dossier_review_approval')
+    );
+  }
+
   function supportsThreadContextDetail() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -18272,6 +19045,9 @@
       typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
     const prevDossierTodoReorderCap =
       typeof supportsTaskDossierTodoReorder === 'function' && supportsTaskDossierTodoReorder();
+    const prevDossierReviewCap =
+      typeof supportsTaskDossierReviewApproval === 'function' &&
+      supportsTaskDossierReviewApproval();
     const prevAttachCap =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
     const prevMergeReqCap =
@@ -18679,7 +19455,9 @@
       (typeof supportsTaskDossierTodoAdvance === 'function' &&
         supportsTaskDossierTodoAdvance()) !== prevDossierTodoAdvCap ||
       (typeof supportsTaskDossierTodoReorder === 'function' &&
-        supportsTaskDossierTodoReorder()) !== prevDossierTodoReorderCap
+        supportsTaskDossierTodoReorder()) !== prevDossierTodoReorderCap ||
+      (typeof supportsTaskDossierReviewApproval === 'function' &&
+        supportsTaskDossierReviewApproval()) !== prevDossierReviewCap
     ) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
@@ -24968,6 +25746,14 @@
           const tkKey = String(actionEl.dataset?.taskKey || '').trim();
           if (tkKey && typeof openTaskDossierDrawer === 'function') {
             openTaskDossierDrawer(tkKey);
+          }
+          return;
+        }
+        if (action === 'coord-task-dossier-review') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof openTaskDossierDrawer === 'function') {
+            openTaskDossierDrawer(tkKey, { view: 'overview', focusReview: true });
           }
           return;
         }
@@ -34455,6 +35241,11 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+    if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+    if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') {
       resetSettingsRowDrafts();
     }
@@ -47133,6 +47924,7 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
       if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
       if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+      if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('global');
       renderSettingsScreen(true);
     });
@@ -47151,6 +47943,7 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
       if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
       if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+      if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
       renderSettingsScreen(true);
     });
@@ -48617,6 +49410,7 @@
     mode: 'milestone',
     cooldownMin: 5,
     cooldownMs: 300_000,
+    requireReview: false,
   });
 
   function getDossierAutoSettingsDom() {
@@ -48637,6 +49431,24 @@
       cooldownInput:
         (typeof elSetDossierAutoCooldown !== 'undefined' && elSetDossierAutoCooldown) ||
         byId('set-dossier-auto-cooldown'),
+      reviewSwitchBtn:
+        (typeof elBtnDossierAutoReviewSwitch !== 'undefined' && elBtnDossierAutoReviewSwitch) ||
+        byId('btn-dossier-auto-review-switch'),
+      reviewSwitchVal:
+        (typeof elValDossierAutoReview !== 'undefined' && elValDossierAutoReview) ||
+        byId('val-dossier-auto-review'),
+      reviewSeg:
+        (typeof elDossierAutoReviewSeg !== 'undefined' && elDossierAutoReviewSeg) ||
+        byId('dossier-auto-review-seg'),
+      reviewInheritBtn:
+        (typeof elBtnDossierReviewInherit !== 'undefined' && elBtnDossierReviewInherit) ||
+        byId('btn-dossier-review-inherit'),
+      reviewFalseBtn:
+        (typeof elBtnDossierReviewFalse !== 'undefined' && elBtnDossierReviewFalse) ||
+        byId('btn-dossier-review-false'),
+      reviewTrueBtn:
+        (typeof elBtnDossierReviewTrue !== 'undefined' && elBtnDossierReviewTrue) ||
+        byId('btn-dossier-review-true'),
       metaEl:
         (typeof elDossierAutoSettingsMeta !== 'undefined' && elDossierAutoSettingsMeta) ||
         byId('dossier-auto-settings-meta'),
@@ -48663,7 +49475,11 @@
     const dom = getDossierAutoSettingsDom();
     return Boolean(
       (dom.modeSelect && document.activeElement === dom.modeSelect) ||
-        (dom.cooldownInput && document.activeElement === dom.cooldownInput),
+        (dom.cooldownInput && document.activeElement === dom.cooldownInput) ||
+        (dom.reviewSwitchBtn && document.activeElement === dom.reviewSwitchBtn) ||
+        (dom.reviewInheritBtn && document.activeElement === dom.reviewInheritBtn) ||
+        (dom.reviewFalseBtn && document.activeElement === dom.reviewFalseBtn) ||
+        (dom.reviewTrueBtn && document.activeElement === dom.reviewTrueBtn),
     );
   }
 
@@ -48736,6 +49552,16 @@
     return null;
   }
 
+  function parseDossierReviewToken(rawVal) {
+    if (typeof rawVal === 'boolean') return rawVal ? 'true' : 'false';
+    if (rawVal === undefined || rawVal === null || rawVal === '') return '';
+    const s = String(rawVal).trim().toLowerCase();
+    if (s === 'true' || s === '1') return 'true';
+    if (s === 'false' || s === '0') return 'false';
+    if (s === 'inherit' || s === 'default' || s === 'global') return 'inherit';
+    return '';
+  }
+
   function getDossierAutoEffectiveForSettings() {
     const scopeKey =
       loadedSettingsData?.scopeKey ||
@@ -48760,6 +49586,10 @@
       parseDossierAutoCooldownMin(globalSrc) ??
       parseDossierAutoCooldownMin(settingsGlobal) ??
       DOSSIER_AUTO_DEFAULT_VALS.cooldownMin;
+    const globalReviewTok =
+      parseDossierReviewToken(globalSrc.requireReview) ||
+      parseDossierReviewToken(settingsGlobal?.requireReview);
+    const globalRequireReview = globalReviewTok === 'true';
 
     const settingsProjDar =
       scopeKey &&
@@ -48776,31 +49606,44 @@
 
     const projMode = parseDossierAutoModeToken(projSrc.mode);
     const projCooldownMin = parseDossierAutoCooldownMin(projSrc);
+    const projReviewTok = parseDossierReviewToken(projSrc.requireReview);
+    const projHasReviewOverride = projReviewTok === 'true' || projReviewTok === 'false';
     const hasProjectOverride = Boolean(
-      projMode || projCooldownMin !== null || effDar?.hasProjectOverride,
+      projMode || projCooldownMin !== null || projHasReviewOverride || effDar?.hasProjectOverride,
     );
     const mode = projMode || parseDossierAutoModeToken(effDar?.mode) || globalMode;
     const cooldownMin =
       projCooldownMin !== null
         ? projCooldownMin
         : parseDossierAutoCooldownMin(effDar) ?? globalCooldownMin;
+    const effReviewTok = parseDossierReviewToken(effDar?.requireReview);
+    const requireReview = projHasReviewOverride
+      ? projReviewTok === 'true'
+      : effReviewTok === 'true'
+        ? true
+        : effReviewTok === 'false'
+          ? false
+          : globalRequireReview;
 
     return {
       mode,
       cooldownMin,
       cooldownMs: cooldownMin * 60_000,
+      requireReview,
       source: hasProjectOverride || effDar?.source === 'project' ? 'project' : 'global',
       hasProjectOverride,
       global: {
         mode: globalMode,
         cooldownMin: globalCooldownMin,
         cooldownMs: globalCooldownMin * 60_000,
+        requireReview: globalRequireReview,
       },
       project: {
         ...(projMode ? { mode: projMode } : {}),
         ...(projCooldownMin !== null
           ? { cooldownMin: projCooldownMin, cooldownMs: projCooldownMin * 60_000 }
           : {}),
+        ...(projHasReviewOverride ? { requireReview: projReviewTok === 'true' } : {}),
       },
     };
   }
@@ -48813,6 +49656,10 @@
       typeof supportsTaskDossierBackgroundRefresh === 'function'
         ? supportsTaskDossierBackgroundRefresh()
         : true;
+    const reviewSupported =
+      typeof supportsTaskDossierReviewApproval === 'function'
+        ? supportsTaskDossierReviewApproval()
+        : false;
     const effDar = getDossierAutoEffectiveForSettings();
     const scopeKey =
       loadedSettingsData?.scopeKey ||
@@ -48820,6 +49667,12 @@
       (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
       '';
     const isProject = settingsScope === 'project' && Boolean(scopeKey);
+    const projLabel =
+      loadedSettingsData?.effective?.projectName ||
+      (typeof lastSnap !== 'undefined' ? lastSnap?.projectName : '') ||
+      loadedSettingsData?.effective?.scopeLabel ||
+      (typeof lastSnap !== 'undefined' ? lastSnap?.scopeTitle : '') ||
+      scopeKey;
 
     const lblHdr = document.getElementById('lbl-dossier-auto-hdr');
     if (lblHdr) lblHdr.textContent = t.dossierAutoHdr;
@@ -48827,20 +49680,26 @@
     if (lblMode) lblMode.textContent = t.dossierAutoModeLabel;
     const lblCooldown = document.getElementById('lbl-dossier-auto-cooldown');
     if (lblCooldown) lblCooldown.textContent = t.dossierAutoCooldownLabel;
+    const lblReview = document.getElementById('lbl-dossier-auto-review');
+    if (lblReview && t.dossierAutoReviewLabel) lblReview.textContent = t.dossierAutoReviewLabel;
     const descMode = document.getElementById('desc-dossier-auto-mode');
     if (descMode) {
-      const projLabel =
-        loadedSettingsData?.effective?.projectName ||
-        (typeof lastSnap !== 'undefined' ? lastSnap?.projectName : '') ||
-        loadedSettingsData?.effective?.scopeLabel ||
-        (typeof lastSnap !== 'undefined' ? lastSnap?.scopeTitle : '') ||
-        scopeKey;
       descMode.textContent = isProject
         ? t.dossierAutoModeDescProject(projLabel)
         : t.dossierAutoModeDescGlobal;
     }
     const descCooldown = document.getElementById('desc-dossier-auto-cooldown');
     if (descCooldown) descCooldown.textContent = t.dossierAutoCooldownDesc;
+    const descReview = document.getElementById('desc-dossier-auto-review');
+    if (descReview) {
+      if (supported && !reviewSupported && t.dossierAutoReviewUnsupported) {
+        descReview.textContent = t.dossierAutoReviewUnsupported;
+      } else if (isProject && typeof t.dossierAutoReviewDescProject === 'function') {
+        descReview.textContent = t.dossierAutoReviewDescProject(projLabel);
+      } else if (t.dossierAutoReviewDescGlobal) {
+        descReview.textContent = t.dossierAutoReviewDescGlobal;
+      }
+    }
 
     if (dom.badge) {
       dom.badge.hidden = false;
@@ -48867,9 +49726,18 @@
           typeof effDar.project?.cooldownMin === 'number'
             ? String(effDar.project.cooldownMin)
             : '';
+        if (typeof dossierAutoDraftRequireReview !== 'undefined') {
+          dossierAutoDraftRequireReview =
+            typeof effDar.project?.requireReview === 'boolean'
+              ? String(effDar.project.requireReview)
+              : 'inherit';
+        }
       } else {
         dossierAutoDraftMode = effDar.global.mode;
         dossierAutoDraftCooldownMin = String(effDar.global.cooldownMin);
+        if (typeof dossierAutoDraftRequireReview !== 'undefined') {
+          dossierAutoDraftRequireReview = effDar.global.requireReview ? 'true' : 'false';
+        }
       }
     }
 
@@ -48913,8 +49781,70 @@
     }
 
     const controlsDisabled = !supported || dossierAutoSaving;
+    const reviewDisabled = controlsDisabled || !reviewSupported;
     if (dom.modeSelect) dom.modeSelect.disabled = controlsDisabled;
     if (dom.cooldownInput) dom.cooldownInput.disabled = controlsDisabled;
+
+    const draftReviewTok =
+      typeof dossierAutoDraftRequireReview !== 'undefined'
+        ? String(dossierAutoDraftRequireReview || '')
+        : '';
+    const effectiveDraftReview = isProject
+      ? draftReviewTok === 'true' || draftReviewTok === 'false'
+        ? draftReviewTok
+        : 'inherit'
+      : draftReviewTok === 'true'
+        ? 'true'
+        : draftReviewTok === 'false'
+          ? 'false'
+          : effDar.global.requireReview
+            ? 'true'
+            : 'false';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') {
+      dossierAutoDraftRequireReview = effectiveDraftReview;
+    }
+
+    const autoLbl = t.dossierAutoReviewAutoLabel || 'Auto Overwrite';
+    const manualLbl = t.dossierAutoReviewManualLabel || 'Manual Review';
+    const globalReviewLbl = effDar.global.requireReview ? manualLbl : autoLbl;
+
+    if (dom.reviewSwitchBtn) {
+      dom.reviewSwitchBtn.hidden = isProject;
+      dom.reviewSwitchBtn.disabled = reviewDisabled;
+      const isOn = effectiveDraftReview === 'true';
+      dom.reviewSwitchBtn.classList?.toggle?.('is-on', isOn);
+      dom.reviewSwitchBtn.setAttribute?.('aria-checked', isOn ? 'true' : 'false');
+      if (dom.reviewSwitchVal) {
+        dom.reviewSwitchVal.textContent = isOn ? manualLbl : autoLbl;
+      }
+    }
+    if (dom.reviewSeg) {
+      dom.reviewSeg.hidden = !isProject;
+      if (dom.reviewInheritBtn) {
+        const active = isProject && effectiveDraftReview === 'inherit';
+        dom.reviewInheritBtn.disabled = reviewDisabled;
+        dom.reviewInheritBtn.classList?.toggle?.('active', active);
+        dom.reviewInheritBtn.setAttribute?.('aria-selected', active ? 'true' : 'false');
+        dom.reviewInheritBtn.textContent =
+          typeof t.dossierAutoReviewFollow === 'function'
+            ? t.dossierAutoReviewFollow(globalReviewLbl)
+            : `Follow Global (${globalReviewLbl})`;
+      }
+      if (dom.reviewFalseBtn) {
+        const active = effectiveDraftReview === 'false';
+        dom.reviewFalseBtn.disabled = reviewDisabled;
+        dom.reviewFalseBtn.classList?.toggle?.('active', active);
+        dom.reviewFalseBtn.setAttribute?.('aria-selected', active ? 'true' : 'false');
+        dom.reviewFalseBtn.textContent = autoLbl;
+      }
+      if (dom.reviewTrueBtn) {
+        const active = effectiveDraftReview === 'true';
+        dom.reviewTrueBtn.disabled = reviewDisabled;
+        dom.reviewTrueBtn.classList?.toggle?.('active', active);
+        dom.reviewTrueBtn.setAttribute?.('aria-selected', active ? 'true' : 'false');
+        dom.reviewTrueBtn.textContent = manualLbl;
+      }
+    }
 
     if (dom.unsupportedHint) {
       dom.unsupportedHint.hidden = supported;
@@ -48930,11 +49860,13 @@
         t.dossierAutoModeOptions?.[effDar.mode] ||
         effDar.mode;
       const summaryText = t.dossierAutoEffectiveSummary(effModeLabel, effDar.cooldownMin);
+      const effReviewLabel = effDar.requireReview ? manualLbl : autoLbl;
       dom.metaEl.innerHTML =
         `<span class="wd-meta-item" data-meta="source">${esc(srcLabel)}</span>` +
-        `<span class="wd-meta-item" data-meta="effective">${esc(summaryText)}</span>`;
+        `<span class="wd-meta-item" data-meta="effective">${esc(summaryText)}</span>` +
+        `<span class="wd-meta-item" data-meta="review">${esc(effReviewLabel)}</span>`;
       if (typeof dom.metaEl.setAttribute === 'function') {
-        dom.metaEl.setAttribute('aria-label', `${srcLabel}, ${summaryText}`);
+        dom.metaEl.setAttribute('aria-label', `${srcLabel}, ${summaryText}, ${effReviewLabel}`);
       }
     }
 
@@ -48958,6 +49890,10 @@
     const t = L();
     const dom = getDossierAutoSettingsDom();
     const isProject = activeScope === 'project';
+    const reviewSupported =
+      typeof supportsTaskDossierReviewApproval === 'function'
+        ? supportsTaskDossierReviewApproval()
+        : false;
     const rawMode = String(
       (dom.modeSelect ? dom.modeSelect.value : dossierAutoDraftMode) || '',
     )
@@ -48967,6 +49903,10 @@
     const rawCooldown = String(
       (dom.cooldownInput ? dom.cooldownInput.value : dossierAutoDraftCooldownMin) ?? '',
     ).trim();
+    const rawReview =
+      typeof dossierAutoDraftRequireReview !== 'undefined'
+        ? String(dossierAutoDraftRequireReview || '').trim().toLowerCase()
+        : '';
 
     const patch = {};
     if (isProject) {
@@ -48980,6 +49920,10 @@
         }
         patch.cooldownMin = Math.min(60, Math.max(1, Math.round(n)));
       }
+      if (reviewSupported) {
+        patch.requireReview =
+          rawReview === 'true' ? true : rawReview === 'false' ? false : '';
+      }
       return { ok: true, patch };
     }
 
@@ -48992,6 +49936,9 @@
         return { ok: false, error: t.dossierAutoCooldownInvalidErr };
       }
       patch.cooldownMin = Math.min(60, Math.max(1, Math.round(n)));
+    }
+    if (reviewSupported) {
+      patch.requireReview = rawReview === 'true';
     }
     return { ok: true, patch };
   }
@@ -49139,6 +50086,7 @@
       dossierAutoDirtyByUser = false;
       dossierAutoDraftMode = '';
       dossierAutoDraftCooldownMin = '';
+      if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
       renderDossierAutoRefreshSettingsCard(true);
       flashDossierAutoToast(
         reset
@@ -49191,6 +50139,49 @@
     };
     elSetDossierAutoCooldown.addEventListener('input', onDossierAutoCooldownEdit);
     elSetDossierAutoCooldown.addEventListener('change', onDossierAutoCooldownEdit);
+  }
+  if (typeof elBtnDossierAutoReviewSwitch !== 'undefined' && elBtnDossierAutoReviewSwitch) {
+    elBtnDossierAutoReviewSwitch.addEventListener('click', () => {
+      if (
+        dossierAutoSaving ||
+        (typeof supportsTaskDossierReviewApproval === 'function' &&
+          !supportsTaskDossierReviewApproval())
+      ) {
+        return;
+      }
+      const nextVal = dossierAutoDraftRequireReview === 'true' ? 'false' : 'true';
+      dossierAutoDraftRequireReview = nextVal;
+      dossierAutoDirtyByUser = true;
+      const dom = getDossierAutoSettingsDom();
+      if (dom.errEl) {
+        dom.errEl.hidden = true;
+        dom.errEl.textContent = '';
+      }
+      renderDossierAutoRefreshSettingsCard(false);
+    });
+  }
+  if (typeof elDossierAutoReviewSeg !== 'undefined' && elDossierAutoReviewSeg) {
+    elDossierAutoReviewSeg.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('button[data-dossier-review]');
+      if (
+        !btn ||
+        dossierAutoSaving ||
+        (typeof supportsTaskDossierReviewApproval === 'function' &&
+          !supportsTaskDossierReviewApproval())
+      ) {
+        return;
+      }
+      const nextTok = String(btn.dataset?.dossierReview || '').trim().toLowerCase();
+      if (nextTok !== 'inherit' && nextTok !== 'true' && nextTok !== 'false') return;
+      dossierAutoDraftRequireReview = nextTok;
+      dossierAutoDirtyByUser = true;
+      const dom = getDossierAutoSettingsDom();
+      if (dom.errEl) {
+        dom.errEl.hidden = true;
+        dom.errEl.textContent = '';
+      }
+      renderDossierAutoRefreshSettingsCard(false);
+    });
   }
   if (typeof elBtnDossierAutoSave !== 'undefined' && elBtnDossierAutoSave) {
     elBtnDossierAutoSave.addEventListener('click', () => {

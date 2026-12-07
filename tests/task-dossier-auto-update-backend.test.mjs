@@ -708,6 +708,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.deepEqual(initSettings.dossierAutoRefresh, {
     mode: 'milestone',
     cooldownMs: 300_000,
+    requireReview: false,
   });
 
   // 2. Clamp lower/upper bounds & cooldownMin conversion
@@ -718,6 +719,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.deepEqual(loadSettings().dossierAutoRefresh, {
     mode: 'complete_only',
     cooldownMs: 60_000,
+    requireReview: false,
   });
 
   saveSettings({
@@ -727,6 +729,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.deepEqual(loadSettings().dossierAutoRefresh, {
     mode: 'complete_only',
     cooldownMs: 3_600_000,
+    requireReview: false,
   });
 
   saveSettings({
@@ -736,6 +739,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.deepEqual(loadSettings().dossierAutoRefresh, {
     mode: 'complete_only',
     cooldownMs: 720_000,
+    requireReview: false,
   });
 
   // 3. Project override + sibling settings isolation
@@ -771,7 +775,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   saveSettings({ scope: 'global', reset: true });
 
   s = loadSettings();
-  assert.deepEqual(s.dossierAutoRefresh, { mode: 'complete_only', cooldownMs: 720_000 });
+  assert.deepEqual(s.dossierAutoRefresh, { mode: 'complete_only', cooldownMs: 720_000, requireReview: false });
   assert.deepEqual(s.projects[wkA].dossierAutoRefresh, { mode: 'off', cooldownMs: 600_000 });
 
   // Effective settings precedence
@@ -809,9 +813,10 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.deepEqual(loadSettings().dossierAutoRefresh, {
     mode: 'milestone',
     cooldownMs: 300_000,
+    requireReview: false,
   });
 
-  // 4. Sidecar HTTP E2E (/api/settings & /api/settings_save) + API rev 26 & 36 capabilities invariant
+  // 4. Sidecar HTTP E2E (/api/settings & /api/settings_save) + API rev 27 & 37 capabilities invariant
   const sidecar = await startSidecarHttpServer(t, {
     tempRoot: env.tempRoot,
     geminiDir: env.geminiDir,
@@ -831,6 +836,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.deepEqual(saveGlobalHttp.json.settings.dossierAutoRefresh, {
     mode: 'complete_only',
     cooldownMs: 180_000,
+    requireReview: false,
   });
 
   const saveProjHttp = await sidecar.request('/api/settings_save', {
@@ -854,8 +860,8 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.equal(getSettingsHttp.json.ok, true);
   assert.equal(getSettingsHttp.json.effective.dossierAutoRefresh.mode, 'milestone');
   assert.equal(getSettingsHttp.json.settings.dossierAutoRefresh.mode, 'complete_only');
-  assert.equal(getSettingsHttp.json.serverInfo.apiRevision, 26);
-  assert.equal(getSettingsHttp.json.serverInfo.capabilities.length, 36);
+  assert.equal(getSettingsHttp.json.serverInfo.apiRevision, 27);
+  assert.equal(getSettingsHttp.json.serverInfo.capabilities.length, 37);
 
   const effDirect = await getEffectiveSettings({ workspacePath: repoA });
   assert.equal(effDirect.dossierAutoRefresh.mode, 'milestone');
@@ -866,6 +872,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.deepEqual(loadSettings().dossierAutoRefresh, {
     mode: 'milestone',
     cooldownMs: 300_000,
+    requireReview: false,
   });
 });
 
@@ -1596,7 +1603,7 @@ test('SQLite writer lock remains held across sibling scan -> target claim bounda
       dispatchStarted = true;
       return dispatchThread(opts);
     },
-    getEffectiveDossierAutoRefreshSettings: () => ({ mode: 'milestone', cooldownMs: 300_000 }),
+    getEffectiveDossierAutoRefreshSettings: () => ({ mode: 'milestone', cooldownMs: 300_000, requireReview: false }),
     resolveAppLocale: () => 'en',
     useSqliteDirect: true,
     isProcessAlive: (pid) => {

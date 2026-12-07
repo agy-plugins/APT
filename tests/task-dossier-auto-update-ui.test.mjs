@@ -1055,8 +1055,8 @@ test('Static hygiene (#58): HTML IDs, CSS infinite=19, zero transition:all, .o2-
     assert.equal(raw.includes('\u00B7'), false, `${name} must not contain U+00B7`);
   }
 
-  assert.match(main, /const SERVER_API_REVISION = 26;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 26;/);
+  assert.match(main, /const SERVER_API_REVISION = 27;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 27;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // CSS invariants: exact 19 infinite blocks, zero transition: all, preserve .o2-time, new selectors + light mode + <=320px
@@ -1509,6 +1509,7 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     assert.deepEqual(loadSettings().dossierAutoRefresh, {
       mode: 'complete_only',
       cooldownMs: 3_600_000,
+      requireReview: false,
     });
 
     // Strict POST-only discipline: HTTP 405 MUST NOT fall back to GET (/api/settings_save_get) and MUST recover UI
@@ -1535,6 +1536,7 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     assert.deepEqual(loadSettings().dossierAutoRefresh, {
       mode: 'off',
       cooldownMs: 60_000,
+      requireReview: false,
     });
     assert.equal(cooldownEl.value, '1');
 
@@ -1547,6 +1549,7 @@ test('Settings #settings-dossier-auto-card (#58): legacy fallback, capability ga
     assert.deepEqual(loadSettings().dossierAutoRefresh, {
       mode: 'milestone',
       cooldownMs: 300_000,
+      requireReview: false,
     });
 
     // Save global 'complete_only' 12 min before testing Project scope inherit

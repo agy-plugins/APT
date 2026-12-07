@@ -783,6 +783,12 @@ test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges sta
   const scopeB = normalizeKey(join(env.root, 'repo-links-b'));
   const eightDaysAgoIso = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
   const oneHourAgoIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const ts08 = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+  const ts09 = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
+  const ts10 = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+  const ts11 = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  const ts12 = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const ts13 = new Date(Date.now() - 90 * 60 * 1000).toISOString();
 
   const legacyReg = {
     version: 1,
@@ -802,7 +808,7 @@ test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges sta
         workspaceKey: scopeA,
         coordinatorId: 'coord-links-a',
         taskId: 'pt-mig-tsk-001',
-        taskLinkUpdatedAt: '2026-11-30T10:00:00.000Z',
+        taskLinkUpdatedAt: ts10,
         title: 'Kept linked thread',
         archived: false,
       },
@@ -813,7 +819,7 @@ test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges sta
         workspaceKey: scopeA,
         coordinatorId: 'coord-links-a',
         taskId: 'pt-mig-tsk-001',
-        taskLinkUpdatedAt: '2026-11-30T09:00:00.000Z',
+        taskLinkUpdatedAt: ts09,
         title: 'Stale thread pointer vs newer task unlink tombstone',
         archived: false,
       },
@@ -824,7 +830,7 @@ test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges sta
         workspaceKey: scopeA,
         coordinatorId: 'coord-links-a',
         taskId: 'pt-mig-tsk-002',
-        taskLinkUpdatedAt: '2026-11-30T12:00:00.000Z',
+        taskLinkUpdatedAt: ts12,
         title: 'Thread moved to task 2 cleanly',
         archived: false,
       },
@@ -835,7 +841,7 @@ test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges sta
         workspaceKey: scopeB,
         coordinatorId: 'coord-links-b',
         taskId: 'pt-mig-tsk-001',
-        taskLinkUpdatedAt: '2026-11-30T13:00:00.000Z',
+        taskLinkUpdatedAt: ts13,
         title: 'Cross-scope thread must never attach to scopeA task',
         archived: false,
       },
@@ -852,15 +858,15 @@ test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges sta
         status: 'active',
         threadIds: ['thr-keep', 'thr-rebind'],
         threadLinks: {
-          'thr-keep': { state: 'linked', updatedAt: '2026-11-30T10:00:00.000Z' },
-          'thr-rebind': { state: 'linked', updatedAt: '2026-11-30T10:00:00.000Z' },
-          'thr-stale-unlinked': { state: 'unlinked', updatedAt: '2026-11-30T12:00:00.000Z' },
+          'thr-keep': { state: 'linked', updatedAt: ts10 },
+          'thr-rebind': { state: 'linked', updatedAt: ts10 },
+          'thr-stale-unlinked': { state: 'unlinked', updatedAt: ts12 },
           'thr-expired-tombstone': { state: 'unlinked', updatedAt: eightDaysAgoIso },
           'thr-recent-tombstone': { state: 'unlinked', updatedAt: oneHourAgoIso },
         },
-        createdAt: '2026-11-30T08:00:00.000Z',
-        updatedAt: '2026-11-30T12:00:00.000Z',
-        statusUpdatedAt: '2026-11-30T08:00:00.000Z',
+        createdAt: ts08,
+        updatedAt: ts12,
+        statusUpdatedAt: ts08,
       },
       'pt-mig-tsk-002': {
         taskKey: 'pt-mig-tsk-002',
@@ -873,11 +879,11 @@ test('[P2-2] sqlite-migration prunes >7d unlinked task tombstones, converges sta
         status: 'active',
         threadIds: ['thr-rebind'],
         threadLinks: {
-          'thr-rebind': { state: 'linked', updatedAt: '2026-11-30T12:00:00.000Z' },
+          'thr-rebind': { state: 'linked', updatedAt: ts12 },
         },
-        createdAt: '2026-11-30T11:00:00.000Z',
-        updatedAt: '2026-11-30T12:00:00.000Z',
-        statusUpdatedAt: '2026-11-30T11:00:00.000Z',
+        createdAt: ts11,
+        updatedAt: ts12,
+        statusUpdatedAt: ts11,
       },
     },
     decisions: {},
