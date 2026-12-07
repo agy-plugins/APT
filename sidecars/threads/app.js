@@ -1691,6 +1691,17 @@
       gcPillRunningTip: 'Expand and scroll to Working Threads',
       gcPillMergeable: (n) => `${n} mergeable`,
       gcPillMergeableTip: 'Locate first merge-ready worktree thread',
+      gcTracksRegionAria: 'Parallel task and thread progress tracks',
+      gcTracksMoreBtn: (n) => `+${n} more`,
+      gcTracksCollapseBtn: 'Collapse',
+      gcTracksMoreTip: (n) => `Show ${n} more parallel track${n === 1 ? '' : 's'}`,
+      gcTracksCollapseTip: 'Collapse extra parallel tracks',
+      gcTrackSelectTip: (label, isSelected) =>
+        isSelected ? `Focused: ${label}` : `Click to pin and focus: ${label}`,
+      gcTrackNextTodo: (todo) => `Next: ${todo}`,
+      gcFocusTaskTip: 'Open task dossier and todo checklist',
+      gcFocusThreadViewBTip: 'Open thread conversation (View B)',
+      gcTrackReadyCountLabel: (done, total) => `Done ${done}/${total}`,
       gcPokeLines: {
         unbound: [
           'Bind a coordinator above so we can team up right away!',
@@ -3307,6 +3318,17 @@
       gcPillRunningTip: '展开并定位到工作线程列表',
       gcPillMergeable: (n) => `${n} 可合入`,
       gcPillMergeableTip: '定位到首个待合入 Worktree 线程',
+      gcTracksRegionAria: '并行任务与线程进度轨',
+      gcTracksMoreBtn: (n) => `+${n} 更多`,
+      gcTracksCollapseBtn: '收起',
+      gcTracksMoreTip: (n) => `展开其余 ${n} 条并行轨`,
+      gcTracksCollapseTip: '收起多余并行轨',
+      gcTrackSelectTip: (label, isSelected) =>
+        isSelected ? `已锁定聚焦：${label}` : `点击置顶聚焦：${label}`,
+      gcTrackNextTodo: (todo) => `下一项：${todo}`,
+      gcFocusTaskTip: '打开任务全貌档案与待办清单',
+      gcFocusThreadViewBTip: '直达该线程详情对话（View B）',
+      gcTrackReadyCountLabel: (done, total) => `就绪 ${done}/${total}`,
       gcPokeLines: {
         unbound: [
           '点右上角绑定总控，就能和我并肩作战啦！',
@@ -4921,6 +4943,17 @@
       gcPillRunningTip: '展開並定位到工作執行緒清單',
       gcPillMergeable: (n) => `${n} 可合入`,
       gcPillMergeableTip: '定位到首個待合入 Worktree 執行緒',
+      gcTracksRegionAria: '並行任務與執行緒進度軌',
+      gcTracksMoreBtn: (n) => `+${n} 更多`,
+      gcTracksCollapseBtn: '收起',
+      gcTracksMoreTip: (n) => `展開其餘 ${n} 條並行軌`,
+      gcTracksCollapseTip: '收起多餘並行軌',
+      gcTrackSelectTip: (label, isSelected) =>
+        isSelected ? `已鎖定聚焦：${label}` : `點擊置頂聚焦：${label}`,
+      gcTrackNextTodo: (todo) => `下一項：${todo}`,
+      gcFocusTaskTip: '開啟任務全貌檔案與待辦清單',
+      gcFocusThreadViewBTip: '直達該執行緒詳情對話（View B）',
+      gcTrackReadyCountLabel: (done, total) => `就緒 ${done}/${total}`,
       gcPokeLines: {
         unbound: [
           '點右上角綁定總控，就能和我並肩作戰啦！',
@@ -5398,6 +5431,8 @@
   applyStatusTintMode(statusTintMode);
   let lastGoalCompanionKey = '';
   let goalCompanionLastState = null;
+  let goalCompanionSelectedTrackKey = '';
+  let goalCompanionTracksExpanded = false;
   let goalCompanionPokeCount = 0;
   let goalCompanionPokeActive = false;
   let goalCompanionPokeMood = '';
@@ -25511,6 +25546,7 @@
 
   const GOAL_COMPANION_MAX_EXACT_SEGS = 16;
   const GOAL_COMPANION_SEG_COUNT = 16;
+  const GOAL_COMPANION_MAX_COLLAPSED_TRACKS = 3;
 
   function resolveGoalCompanionSegCount(total) {
     const rawTotal = Number(total);
@@ -25731,6 +25767,8 @@
     }
     if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
     if (typeof goalCompanionLastState !== 'undefined') goalCompanionLastState = null;
+    if (typeof goalCompanionSelectedTrackKey !== 'undefined') goalCompanionSelectedTrackKey = '';
+    if (typeof goalCompanionTracksExpanded !== 'undefined') goalCompanionTracksExpanded = false;
     if (typeof goalCompanionPokeActive !== 'undefined') goalCompanionPokeActive = false;
     if (typeof goalCompanionPokeMood !== 'undefined') goalCompanionPokeMood = '';
     if (typeof goalCompanionPokeCount !== 'undefined') goalCompanionPokeCount = 0;
@@ -25754,6 +25792,732 @@
     const aheadCount = Number(th?.git?.aheadCount) || 0;
     const isMerged = typeof th?.git?.merged === 'boolean' ? th.git.merged : aheadCount === 0;
     return dirtyCount > 0 || (!isMerged && aheadCount > 0);
+  }
+
+  function isGoalCompanionThreadErrorOrStalled(th) {
+    if (!th || typeof th !== 'object' || th.archived) return false;
+    if (Boolean(th.watchdog?.stalled)) return true;
+    const isWorking = th.bucket === 'working' || th.runState === 'RUN_STATE_RUNNING';
+    return Boolean(
+      !isWorking &&
+        (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt)),
+    );
+  }
+
+  function resolveGoalCompanionThreadLabel(th) {
+    if (!th || typeof th !== 'object') return '';
+    const disp =
+      typeof resolveThreadDisplayId === 'function'
+        ? resolveThreadDisplayId(th)
+        : String(th.localId || th.displayId || th.threadId || '').trim();
+    const title = String(th.title || th.displayTitle || '').trim();
+    if (disp && title) return `${disp} ${title}`;
+    return title || disp;
+  }
+
+  function resolveGoalCompanionWorkingActivity(th) {
+    if (!th || typeof th !== 'object') return '';
+    const stepTitle = String(th?.stepsProgress?.currentTitle || '').trim();
+    if (stepTitle) return stepTitle;
+    if (th.activeToolObj) {
+      if (typeof formatToolLabel === 'function') {
+        const formatted = formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
+        if (formatted) return formatted;
+      }
+      const rawTarget = String(th.activeToolObj.target || th.activeToolObj.category || '').trim();
+      if (rawTarget) {
+        return typeof normalizeActivityText === 'function'
+          ? normalizeActivityText(rawTarget)
+          : rawTarget;
+      }
+    }
+    if (th.activeTool) {
+      return typeof normalizeActivityText === 'function'
+        ? normalizeActivityText(th.activeTool)
+        : String(th.activeTool).trim();
+    }
+    return '';
+  }
+
+  function extractGoalCompanionThreadSteps(th) {
+    if (!th || typeof th !== 'object') return { done: 0, total: 0 };
+    const sp = th.stepsProgress;
+    const tot = Math.max(0, Math.floor(Number(sp?.total) || 0));
+    if (tot > 0) {
+      return {
+        done: Math.max(0, Math.min(tot, Math.floor(Number(sp?.done) || 0))),
+        total: tot,
+      };
+    }
+    if (Array.isArray(th.stepsList) && th.stepsList.length > 0) {
+      return {
+        done: th.stepsList.filter((s) => s && (s.status === 'done' || s.status === 'skipped')).length,
+        total: th.stepsList.length,
+      };
+    }
+    return { done: 0, total: 0 };
+  }
+
+  function stripGoalCompanionInlineMd(rawText) {
+    const raw = String(rawText || '').trim();
+    if (!raw) return '';
+    return raw
+      .replace(
+        /`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\[([^\]]+)\]\((?:https?|file):\/\/[^\s)]+\)/g,
+        (_, code, bold, strike, linkLabel) =>
+          code !== undefined
+            ? code
+            : bold !== undefined
+              ? bold
+              : strike !== undefined
+                ? strike
+                : linkLabel,
+      )
+      .replace(/`/g, '')
+      .trim();
+  }
+
+  function buildGoalCompanionContextPills({
+    decisionsCount = 0,
+    runningCount = 0,
+    mergeableThreads = [],
+    branch = '',
+    taskKey = '',
+  } = {}) {
+    const t = typeof L === 'function' ? L() : {};
+    const pillCandidates = [];
+    if (decisionsCount > 0) {
+      pillCandidates.push({
+        kind: 'decisions',
+        action: 'jump-decisions',
+        label:
+          typeof t.gcPillDecisions === 'function'
+            ? t.gcPillDecisions(decisionsCount)
+            : `${decisionsCount} decisions`,
+        tip: t.gcPillDecisionsTip || '',
+        count: decisionsCount,
+      });
+    }
+    if (runningCount > 0) {
+      pillCandidates.push({
+        kind: 'running',
+        action: 'jump-threads',
+        label:
+          typeof t.gcPillRunning === 'function'
+            ? t.gcPillRunning(runningCount)
+            : `${runningCount} running`,
+        tip: t.gcPillRunningTip || '',
+        count: runningCount,
+        ...(taskKey ? { taskKey } : {}),
+      });
+    }
+    if (Array.isArray(mergeableThreads) && mergeableThreads.length > 0) {
+      pillCandidates.push({
+        kind: 'mergeable',
+        action: 'jump-mergeable',
+        label:
+          typeof t.gcPillMergeable === 'function'
+            ? t.gcPillMergeable(mergeableThreads.length)
+            : `${mergeableThreads.length} mergeable`,
+        tip: t.gcPillMergeableTip || '',
+        count: mergeableThreads.length,
+        threadId: String(mergeableThreads[0]?.threadId || ''),
+      });
+    }
+    const cleanBranch = String(branch || '').trim();
+    if (cleanBranch) {
+      pillCandidates.push({
+        kind: 'branch',
+        action: '',
+        label: cleanBranch,
+        tip:
+          typeof t.gcPillBranchTip === 'function'
+            ? t.gcPillBranchTip(cleanBranch)
+            : cleanBranch,
+        branch: cleanBranch,
+      });
+    }
+    return pillCandidates.slice(0, 3);
+  }
+
+  function parseGoalCompanionTrackSortSeq(badge, fallbackKey = '') {
+    const m = String(badge || fallbackKey || '').match(/(?:tsk|thr)-(\d+)/i);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n)) return n;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  }
+
+  function sortGoalCompanionParallelTracks(a, b) {
+    if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+    const kindDiff = (a.kind === 'task' ? 0 : 1) - (b.kind === 'task' ? 0 : 1);
+    if (kindDiff !== 0) return kindDiff;
+    if (a.sortSeq !== b.sortSeq) return a.sortSeq - b.sortSeq;
+    const badgeCmp = String(a.badge || '').localeCompare(String(b.badge || ''));
+    if (badgeCmp !== 0) return badgeCmp;
+    return String(a.trackKey || '').localeCompare(String(b.trackKey || ''));
+  }
+
+  function buildGoalCompanionParallelTracks(snap, opts = {}) {
+    if (!snap || typeof snap !== 'object') return [];
+    const hasCoord =
+      typeof opts.hasCoord === 'boolean'
+        ? opts.hasCoord
+        : Boolean(snap?.coordinator?.conversationId);
+    if (!hasCoord) return [];
+
+    const t = typeof L === 'function' ? L() : {};
+    const isVisibleActiveThread = (x) =>
+      Boolean(x && !x.archived && x.purpose !== 'task_dossier_refresh');
+    const allBoardThreads = (Array.isArray(snap?.threads) ? snap.threads : []).filter(
+      (x) => x && x.purpose !== 'task_dossier_refresh',
+    );
+    const activeThreads = (
+      Array.isArray(opts.active) ? opts.active : allBoardThreads
+    ).filter(isVisibleActiveThread);
+    const rawDecisions = Array.isArray(opts.decisions)
+      ? opts.decisions
+      : Array.isArray(snap?.decisions)
+        ? snap.decisions
+        : [];
+    const pendingDecisions = rawDecisions.filter(
+      (d) => d && (!d.status || d.status === 'pending'),
+    );
+    const decisionThreadIdSet = new Set(
+      pendingDecisions.map((d) => String(d?.threadId || '').trim()).filter(Boolean),
+    );
+    const activeTasks = Array.isArray(opts.activeTasks)
+      ? opts.activeTasks
+      : typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(snap)
+        : (Array.isArray(snap?.tasks) ? snap.tasks : []).filter(
+            (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
+          );
+
+    const isWorkingThread = (th) =>
+      Boolean(
+        th &&
+          (th.bucket === 'working' ||
+            th.runState === 'RUN_STATE_RUNNING' ||
+            th.hasPendingBgTask),
+      );
+
+    const sortTaskThreadsByUrgency = (a, b) => {
+      const rankOf = (th) => {
+        if (isGoalCompanionThreadErrorOrStalled(th)) return 0;
+        if (decisionThreadIdSet.has(th.threadId) || th.bucket === 'waiting') return 1;
+        if (isWorkingThread(th)) return 2;
+        if (isGoalCompanionThreadMergeable(th)) return 3;
+        return 4;
+      };
+      const ra = rankOf(a);
+      const rb = rankOf(b);
+      if (ra !== rb) return ra - rb;
+      const sa = parseGoalCompanionTrackSortSeq(
+        typeof resolveThreadDisplayId === 'function' ? resolveThreadDisplayId(a) : a.localId,
+        a.threadId,
+      );
+      const sb = parseGoalCompanionTrackSortSeq(
+        typeof resolveThreadDisplayId === 'function' ? resolveThreadDisplayId(b) : b.localId,
+        b.threadId,
+      );
+      if (sa !== sb) return sa - sb;
+      return String(a.threadId || '').localeCompare(String(b.threadId || ''));
+    };
+
+    const tracks = [];
+    const enteredTaskKeySet = new Set();
+    const claimedThreadIds = new Set();
+
+    for (const tk of activeTasks) {
+      if (!tk || typeof tk !== 'object') continue;
+      const statusNorm = String(tk.status || 'active').trim().toLowerCase();
+      if (statusNorm !== 'active' && statusNorm !== 'blocked') continue;
+      const tkKey = String(tk.taskKey || tk.id || '').trim();
+      if (!tkKey) continue;
+      const rawLid = String(tk.localId || tk.id || '').trim();
+      const badge =
+        typeof getTaskLocalDisplayId === 'function'
+          ? getTaskLocalDisplayId(tk)
+          : rawLid || tkKey;
+      const title = String(tk.title || badge || tkKey).trim();
+
+      const explicitLinkedIds = new Set(
+        (Array.isArray(tk.threadIds) ? tk.threadIds : [])
+          .map((id) => String(id || '').trim())
+          .filter(Boolean),
+      );
+      const matchesTask = (th) => {
+        if (!th || typeof th !== 'object') return false;
+        const thTaskId = String(th.taskId || '').trim();
+        if (thTaskId && (thTaskId === tkKey || (rawLid && thTaskId === rawLid))) {
+          return true;
+        }
+        return Boolean(th.threadId && explicitLinkedIds.has(String(th.threadId).trim()));
+      };
+
+      const taskActiveThreads = activeThreads.filter(matchesTask);
+      const taskThreadIdSet = new Set(explicitLinkedIds);
+      for (const th of allBoardThreads) {
+        if (matchesTask(th) && th.threadId) {
+          taskThreadIdSet.add(String(th.threadId).trim());
+        }
+      }
+      for (const th of taskActiveThreads) {
+        if (th.threadId) taskThreadIdSet.add(String(th.threadId).trim());
+      }
+
+      const taskDecisions = pendingDecisions.filter((d) => {
+        const dTaskId = String(d?.taskId || '').trim();
+        if (dTaskId && (dTaskId === tkKey || (rawLid && dTaskId === rawLid))) return true;
+        const dTid = String(d?.threadId || '').trim();
+        return Boolean(dTid && taskThreadIdSet.has(dTid));
+      });
+
+      const rmTotal = Math.max(0, Math.floor(Number(tk?.roadmapSummary?.total) || 0));
+      const rmDone = Math.max(0, Math.min(rmTotal, Math.floor(Number(tk?.roadmapSummary?.done) || 0)));
+
+      if (taskActiveThreads.length === 0 && taskDecisions.length === 0 && rmTotal <= 0) {
+        continue;
+      }
+
+      enteredTaskKeySet.add(tkKey);
+      if (rawLid) enteredTaskKeySet.add(rawLid);
+      for (const th of taskActiveThreads) {
+        if (th.threadId) claimedThreadIds.add(String(th.threadId).trim());
+      }
+
+      const sortedTaskThreads = [...taskActiveThreads].sort(sortTaskThreadsByUrgency);
+      const priorityThread = sortedTaskThreads[0] || null;
+      const workingThreads = sortedTaskThreads.filter(isWorkingThread);
+      const mergeableThreads = sortedTaskThreads.filter(isGoalCompanionThreadMergeable);
+      const hasError = sortedTaskThreads.some(isGoalCompanionThreadErrorOrStalled);
+      const hasDecision = taskDecisions.length > 0;
+      const hasWaiting = sortedTaskThreads.some((th) => th.bucket === 'waiting');
+      const isBlockedTask = statusNorm === 'blocked';
+
+      let trackStatus = 'calm';
+      let mood = 'idle';
+      if (hasError) {
+        trackStatus = 'error';
+        mood = 'alert';
+      } else if (hasDecision || hasWaiting || isBlockedTask) {
+        trackStatus = 'alert';
+        mood = 'waiting';
+      } else if (workingThreads.length >= 2) {
+        trackStatus = 'turbo';
+        mood = 'turbo';
+      } else if (workingThreads.length === 1) {
+        trackStatus = 'working';
+        mood = 'working';
+      } else if (
+        mergeableThreads.length > 0 ||
+        sortedTaskThreads.length > 0 ||
+        (rmTotal > 0 && rmDone >= rmTotal)
+      ) {
+        trackStatus = 'ready';
+        mood = 'ready';
+      }
+
+      let priorityRank = 3;
+      if (hasError || hasDecision) priorityRank = 0;
+      else if (workingThreads.length > 0) priorityRank = 1;
+      else if (hasWaiting || isBlockedTask) priorityRank = 2;
+      else if (rmTotal > 0 && rmDone >= rmTotal && sortedTaskThreads.length === 0) priorityRank = 4;
+
+      let progress = null;
+      let rowCounterText = '';
+      if (rmTotal > 0) {
+        const label =
+          typeof t.gcProgressTodo === 'function'
+            ? t.gcProgressTodo(rmDone, rmTotal)
+            : `Todos ${rmDone}/${rmTotal}`;
+        progress = buildGoalCompanionRatioProgress({
+          source: 'task_todos',
+          done: rmDone,
+          total: rmTotal,
+          mood,
+          label,
+          primaryTaskKey: tkKey,
+        });
+        rowCounterText = `${rmDone}/${rmTotal}`;
+      } else {
+        let stDone = 0;
+        let stTotal = 0;
+        let primaryStepsTid = '';
+        if (workingThreads.length === 1) {
+          const singleSteps = extractGoalCompanionThreadSteps(workingThreads[0]);
+          if (singleSteps.total > 0) {
+            stDone = singleSteps.done;
+            stTotal = singleSteps.total;
+            primaryStepsTid = String(workingThreads[0].threadId || '').trim();
+          }
+        }
+        if (stTotal <= 0) {
+          let firstWorkingIncompleteTid = '';
+          let firstIncompleteTid = '';
+          let firstWorkingStepsTid = '';
+          let firstStepsTid = '';
+          for (const th of sortedTaskThreads) {
+            const steps = extractGoalCompanionThreadSteps(th);
+            if (steps.total <= 0) continue;
+            stTotal += steps.total;
+            stDone += steps.done;
+            const tid = String(th.threadId || '').trim();
+            if (tid) {
+              const isRun = isWorkingThread(th);
+              if (!firstStepsTid) firstStepsTid = tid;
+              if (isRun && !firstWorkingStepsTid) firstWorkingStepsTid = tid;
+              if (steps.done < steps.total) {
+                if (!firstIncompleteTid) firstIncompleteTid = tid;
+                if (isRun && !firstWorkingIncompleteTid) firstWorkingIncompleteTid = tid;
+              }
+            }
+          }
+          primaryStepsTid =
+            firstWorkingIncompleteTid ||
+            firstIncompleteTid ||
+            firstWorkingStepsTid ||
+            firstStepsTid ||
+            '';
+        }
+
+        if (stTotal > 0) {
+          const label =
+            typeof t.gcProgressSteps === 'function'
+              ? t.gcProgressSteps(stDone, stTotal)
+              : `Steps ${stDone}/${stTotal}`;
+          progress = buildGoalCompanionRatioProgress({
+            source: 'task_steps',
+            done: stDone,
+            total: stTotal,
+            mood,
+            label,
+            primaryTaskKey: tkKey,
+            primaryThreadId: primaryStepsTid,
+          });
+          rowCounterText = `${stDone}/${stTotal}`;
+        } else {
+          const cntArch = Math.max(0, Math.floor(Number(tk?.counts?.archived) || 0));
+          const cntReadyIdle = sortedTaskThreads.filter(
+            (th) =>
+              !isGoalCompanionThreadErrorOrStalled(th) &&
+              !isWorkingThread(th) &&
+              th.bucket !== 'waiting',
+          ).length;
+          const cntTotal = Math.max(
+            sortedTaskThreads.length + cntArch,
+            Math.floor(Number(tk?.counts?.total) || 0),
+          );
+          const settledCount = Math.min(cntTotal, cntArch + cntReadyIdle);
+          const fallbackTid = String(priorityThread?.threadId || '').trim();
+          if (mood === 'ready' && cntArch === 0) {
+            progress = {
+              source: 'ready',
+              done: 1,
+              total: 1,
+              percent: 100,
+              segCount: GOAL_COMPANION_SEG_COUNT,
+              isExact: false,
+              filledCount: GOAL_COMPANION_SEG_COUNT,
+              activeSegmentIdx: -1,
+              label: t.gcProgressReady || 'All ready',
+              isReadyComplete: true,
+              primaryTaskKey: tkKey,
+              primaryThreadId: fallbackTid,
+            };
+            rowCounterText = '100%';
+          } else if (cntTotal > 0 && settledCount > 0) {
+            const label =
+              typeof t.gcTrackReadyCountLabel === 'function'
+                ? t.gcTrackReadyCountLabel(settledCount, cntTotal)
+                : `Done ${settledCount}/${cntTotal}`;
+            progress = buildGoalCompanionRatioProgress({
+              source: 'task_threads',
+              done: settledCount,
+              total: cntTotal,
+              mood,
+              label,
+              primaryTaskKey: tkKey,
+              primaryThreadId: fallbackTid,
+            });
+            rowCounterText = `${settledCount}/${cntTotal}`;
+          } else {
+            progress = {
+              source: 'tracking',
+              done: 0,
+              total: 0,
+              percent: 0,
+              segCount: GOAL_COMPANION_SEG_COUNT,
+              isExact: false,
+              filledCount: 0,
+              activeSegmentIdx: mood === 'working' || mood === 'turbo' ? 0 : -1,
+              label: t.gcProgressTracking || 'In progress',
+              isReadyComplete: false,
+              primaryTaskKey: tkKey,
+              primaryThreadId: fallbackTid,
+            };
+            rowCounterText =
+              mood === 'working' || mood === 'turbo'
+                ? String(t.gcMoodLabels?.[mood] || t.gcProgressTracking || '0%')
+                : '0%';
+          }
+        }
+      }
+
+      const headline = title && title !== badge ? `${badge} ${title}` : badge;
+      let subtext = '';
+      if (hasDecision) {
+        const firstDec = taskDecisions[0];
+        const decDisplay =
+          typeof getLocalizedDecisionDisplay === 'function'
+            ? getLocalizedDecisionDisplay(firstDec)
+            : null;
+        subtext =
+          String(decDisplay?.title || firstDec?.title || '').trim() ||
+          t.gcWaitingSubDefault ||
+          '';
+      } else if (hasError && priorityThread) {
+        const errLabel = resolveGoalCompanionThreadLabel(priorityThread);
+        subtext =
+          errLabel && typeof t.gcAlertSubStall === 'function'
+            ? t.gcAlertSubStall(errLabel)
+            : String(priorityThread?.codex?.lastError || errLabel || '').trim();
+      } else if (priorityThread && isWorkingThread(priorityThread)) {
+        const act = resolveGoalCompanionWorkingActivity(priorityThread);
+        const thDisp =
+          typeof resolveThreadDisplayId === 'function'
+            ? resolveThreadDisplayId(priorityThread)
+            : String(priorityThread.localId || priorityThread.threadId || '').trim();
+        subtext = act
+          ? thDisp && act !== thDisp
+            ? `${thDisp} ${act}`
+            : act
+          : resolveGoalCompanionThreadLabel(priorityThread);
+      } else if (priorityThread) {
+        const thLabel = resolveGoalCompanionThreadLabel(priorityThread);
+        subtext =
+          isGoalCompanionThreadMergeable(priorityThread) && typeof t.gcReadySubMerge === 'function'
+            ? t.gcReadySubMerge(thLabel)
+            : thLabel;
+      } else if (tk?.roadmapSummary?.nextTodo) {
+        const nextPlain = stripGoalCompanionInlineMd(tk.roadmapSummary.nextTodo);
+        subtext =
+          nextPlain && typeof t.gcTrackNextTodo === 'function'
+            ? t.gcTrackNextTodo(nextPlain)
+            : nextPlain;
+      } else if (tk?.summary) {
+        subtext = String(tk.summary).trim();
+      } else {
+        subtext = mood === 'ready' ? t.gcReadySubDefault || '' : t.gcIdleSubEmpty || '';
+      }
+
+      let focusKind = 'task';
+      let focusThreadId = '';
+      let focusTarget = 'dossier';
+      if (hasDecision) {
+        focusKind = 'decisions';
+        focusThreadId = String(taskDecisions[0]?.threadId || priorityThread?.threadId || '').trim();
+        focusTarget = 'decisions';
+      } else if (
+        priorityThread &&
+        (hasError || hasWaiting || workingThreads.length === 1)
+      ) {
+        focusKind = 'thread';
+        focusThreadId = String(priorityThread.threadId || '').trim();
+        focusTarget = 'board';
+      }
+
+      const focusTip =
+        focusKind === 'decisions'
+          ? t.gcFocusDecisionsTip || t.gcPillDecisionsTip || 'Expand and scroll to Pending Decisions'
+          : focusKind === 'thread'
+            ? t.gcFocusThreadTip || 'Locate and expand focused thread'
+            : t.gcFocusTaskTip || t.gcProgressTaskTip || 'Open task dossier and todo checklist';
+
+      const dossierSupported =
+        typeof supportsCoordinatorTaskDossier !== 'function' ||
+        Boolean(supportsCoordinatorTaskDossier());
+      const progressTip =
+        progress.source === 'task_todos' ||
+        progress.source === 'task_threads' ||
+        (dossierSupported && tkKey && progress.source !== 'task_steps')
+          ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
+          : progress.primaryThreadId
+            ? t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress'
+            : t.gcProgressTaskTip || 'Open task dossier and todo checklist';
+
+      const taskBranch = String(
+        priorityThread?.branch ||
+          workingThreads[0]?.branch ||
+          mergeableThreads[0]?.branch ||
+          snap?.currentBranch ||
+          '',
+      ).trim();
+
+      const pills = buildGoalCompanionContextPills({
+        decisionsCount: taskDecisions.length,
+        runningCount: workingThreads.length,
+        mergeableThreads,
+        branch: taskBranch,
+        taskKey: tkKey,
+      });
+
+      tracks.push({
+        trackKey: `task:${tkKey}`,
+        kind: 'task',
+        taskKey: tkKey,
+        threadId: '',
+        badge,
+        title,
+        status: trackStatus,
+        mood,
+        isRunning: workingThreads.length > 0,
+        priorityRank,
+        sortSeq: parseGoalCompanionTrackSortSeq(badge, tkKey),
+        headline,
+        subtext,
+        focusKind,
+        focusTaskKey: tkKey,
+        focusThreadId,
+        focusTarget,
+        focusTip,
+        progressTip,
+        progress,
+        rowCounterText,
+        pills,
+      });
+    }
+
+    for (const th of activeThreads) {
+      const tid = String(th?.threadId || '').trim();
+      if (!tid || claimedThreadIds.has(tid)) continue;
+      const thTaskId = String(th.taskId || '').trim();
+      if (thTaskId && enteredTaskKeySet.has(thTaskId)) continue;
+
+      const thDecisions = pendingDecisions.filter(
+        (d) => String(d?.threadId || '').trim() === tid,
+      );
+      const isWorking = isWorkingThread(th);
+      const isError = isGoalCompanionThreadErrorOrStalled(th);
+      const isWaiting = th.bucket === 'waiting';
+      if (!isWorking && !isError && !isWaiting && thDecisions.length === 0) continue;
+
+      const badge =
+        typeof resolveThreadDisplayId === 'function'
+          ? resolveThreadDisplayId(th)
+          : String(th.localId || th.displayId || tid).trim();
+      const title = String(th.title || th.displayTitle || badge).trim();
+
+      let trackStatus = 'working';
+      let mood = 'working';
+      if (isError) {
+        trackStatus = 'error';
+        mood = 'alert';
+      } else if (thDecisions.length > 0 || isWaiting) {
+        trackStatus = 'alert';
+        mood = 'waiting';
+      }
+
+      const priorityRank = isError || thDecisions.length > 0 ? 0 : isWorking ? 1 : 2;
+      const steps = extractGoalCompanionThreadSteps(th);
+      let progress;
+      let rowCounterText = '';
+      if (steps.total > 0) {
+        const label =
+          typeof t.gcProgressSteps === 'function'
+            ? t.gcProgressSteps(steps.done, steps.total)
+            : `Steps ${steps.done}/${steps.total}`;
+        progress = buildGoalCompanionRatioProgress({
+          source: 'steps',
+          done: steps.done,
+          total: steps.total,
+          mood,
+          label,
+          primaryThreadId: tid,
+        });
+        rowCounterText = `${steps.done}/${steps.total}`;
+      } else {
+        progress = {
+          source: 'tracking',
+          done: 0,
+          total: 0,
+          percent: 0,
+          segCount: GOAL_COMPANION_SEG_COUNT,
+          isExact: false,
+          filledCount: 0,
+          activeSegmentIdx: mood === 'working' ? 0 : -1,
+          label: t.gcProgressTracking || 'In progress',
+          isReadyComplete: false,
+          primaryTaskKey: '',
+          primaryThreadId: tid,
+        };
+        rowCounterText = String(t.gcMoodLabels?.[mood] || t.gcProgressTracking || '0%');
+      }
+
+      const headline = title && title !== badge ? `${badge} ${title}` : badge;
+      let subtext = '';
+      if (thDecisions.length > 0) {
+        const firstDec = thDecisions[0];
+        const decDisplay =
+          typeof getLocalizedDecisionDisplay === 'function'
+            ? getLocalizedDecisionDisplay(firstDec)
+            : null;
+        subtext =
+          String(decDisplay?.title || firstDec?.title || '').trim() ||
+          t.gcWaitingSubDefault ||
+          '';
+      } else if (isError) {
+        subtext =
+          String(th.codex?.lastError || '').trim() ||
+          (typeof t.gcAlertSubStall === 'function' ? t.gcAlertSubStall(badge) : badge);
+      } else if (isWorking) {
+        subtext = resolveGoalCompanionWorkingActivity(th) || t.gcWorkingSubDefault || '';
+      } else {
+        subtext = t.gcWaitingSubDefault || '';
+      }
+
+      const mergeableList = isGoalCompanionThreadMergeable(th) ? [th] : [];
+      const pills = buildGoalCompanionContextPills({
+        decisionsCount: thDecisions.length,
+        runningCount: isWorking ? 1 : 0,
+        mergeableThreads: mergeableList,
+        branch: String(th.branch || snap?.currentBranch || '').trim(),
+      });
+
+      tracks.push({
+        trackKey: `thread:${tid}`,
+        kind: 'thread',
+        taskKey: '',
+        threadId: tid,
+        badge,
+        title,
+        status: trackStatus,
+        mood,
+        isRunning: isWorking,
+        priorityRank,
+        sortSeq: parseGoalCompanionTrackSortSeq(badge, tid),
+        headline,
+        subtext,
+        focusKind: 'thread',
+        focusTaskKey: '',
+        focusThreadId: tid,
+        focusTarget: 'view-b',
+        focusTip:
+          t.gcFocusThreadViewBTip || t.gcFocusThreadTip || 'Open thread conversation (View B)',
+        progressTip:
+          steps.total > 0
+            ? t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress'
+            : t.gcFocusThreadViewBTip || t.gcFocusThreadTip || 'Open thread conversation (View B)',
+        progress,
+        rowCounterText,
+        pills,
+      });
+    }
+
+    tracks.sort(sortGoalCompanionParallelTracks);
+    return tracks;
   }
 
   function buildGoalCompanionCoordLiveSig(coordLive) {
@@ -25982,19 +26746,25 @@
     let firstStepsTid = '';
     for (const th of active) {
       const tid = String(th?.threadId || '').trim();
-      const sp = th?.stepsProgress;
-      const tot = Math.max(0, Number(sp?.total) || 0);
-      let thDone = 0;
-      let thTotal = 0;
-      if (tot > 0) {
-        thTotal = tot;
-        thDone = Math.max(0, Math.min(tot, Number(sp?.done) || 0));
-      } else if (Array.isArray(th?.stepsList) && th.stepsList.length > 0) {
-        thTotal = th.stepsList.length;
-        thDone = th.stepsList.filter(
-          (s) => s && (s.status === 'done' || s.status === 'skipped'),
-        ).length;
-      }
+      const steps =
+        typeof extractGoalCompanionThreadSteps === 'function'
+          ? extractGoalCompanionThreadSteps(th)
+          : (() => {
+              const sp = th?.stepsProgress;
+              const tot = Math.max(0, Number(sp?.total) || 0);
+              if (tot > 0) {
+                return { done: Math.max(0, Math.min(tot, Number(sp?.done) || 0)), total: tot };
+              }
+              if (Array.isArray(th?.stepsList) && th.stepsList.length > 0) {
+                return {
+                  done: th.stepsList.filter((s) => s && (s.status === 'done' || s.status === 'skipped')).length,
+                  total: th.stepsList.length,
+                };
+              }
+              return { done: 0, total: 0 };
+            })();
+      const thDone = steps.done;
+      const thTotal = steps.total;
       if (thTotal > 0) {
         stTotal += thTotal;
         stDone += thDone;
@@ -26144,6 +26914,103 @@
           : null;
     const coordLiveSig = buildGoalCompanionCoordLiveSig(rawCoordLive);
     const isCoordRunning = Boolean(hasCoord && coordLiveSig?.isRunning);
+    const counts = {
+      active: active.length,
+      working: working.length,
+      waiting: waiting.length,
+      idle: idle.length,
+      decisions: pendingDecisions.length,
+      stalled: stalledThreads.length,
+      mergeable: mergeableThreads.length,
+      archived: archivedCount,
+      doneTasks: doneTasksCount,
+    };
+
+    const tracks =
+      hasCoord && typeof buildGoalCompanionParallelTracks === 'function'
+        ? buildGoalCompanionParallelTracks(snap, {
+            hasCoord,
+            active,
+            activeTasks,
+            decisions: pendingDecisions,
+          })
+        : [];
+
+    if (tracks.length >= 2) {
+      const rawSelKey =
+        typeof goalCompanionSelectedTrackKey !== 'undefined'
+          ? String(goalCompanionSelectedTrackKey || '').trim()
+          : '';
+      const lockedTrack = rawSelKey
+        ? tracks.find((tr) => tr.trackKey === rawSelKey) || null
+        : null;
+      if (rawSelKey && !lockedTrack && typeof goalCompanionSelectedTrackKey !== 'undefined') {
+        goalCompanionSelectedTrackKey = '';
+      }
+      const focusedTrack = lockedTrack || tracks[0];
+      const expanded = Boolean(
+        typeof goalCompanionTracksExpanded !== 'undefined' && goalCompanionTracksExpanded,
+      );
+      const maxCollapsed =
+        typeof GOAL_COMPANION_MAX_COLLAPSED_TRACKS === 'number'
+          ? GOAL_COMPANION_MAX_COLLAPSED_TRACKS
+          : 3;
+      let visibleTracks = tracks;
+      if (tracks.length > maxCollapsed && !expanded) {
+        const head = tracks.slice(0, maxCollapsed);
+        visibleTracks = head.some((tr) => tr.trackKey === focusedTrack.trackKey)
+          ? head
+          : [...tracks.slice(0, Math.max(1, maxCollapsed - 1)), focusedTrack];
+      }
+      const hiddenCount = Math.max(0, tracks.length - visibleTracks.length);
+      return {
+        mood: focusedTrack.mood,
+        hasCoord,
+        trackKey: focusedTrack.trackKey,
+        headline: focusedTrack.headline,
+        subtext: focusedTrack.subtext,
+        focusKind: focusedTrack.focusKind,
+        focusTaskKey: focusedTrack.focusTaskKey || '',
+        focusThreadId: focusedTrack.focusThreadId || '',
+        focusTarget: focusedTrack.focusTarget || '',
+        focusTip: focusedTrack.focusTip || '',
+        progressTip: focusedTrack.progressTip || '',
+        coordinatorLive: coordLiveSig,
+        counts,
+        currentBranch,
+        isDegraded,
+        progress: focusedTrack.progress,
+        pills: focusedTrack.pills,
+        multiTrack: {
+          enabled: true,
+          totalCount: tracks.length,
+          focusedTrackKey: focusedTrack.trackKey,
+          isLocked: Boolean(lockedTrack),
+          expanded,
+          hasMoreToggle: tracks.length > maxCollapsed,
+          hiddenCount,
+          visibleTracks: visibleTracks.map((tr) => ({
+            trackKey: tr.trackKey,
+            kind: tr.kind,
+            badge: tr.badge,
+            title: tr.title,
+            status: tr.status,
+            mood: tr.mood,
+            percent: tr.progress.percent,
+            isRunning: Boolean(tr.isRunning),
+            counterText: tr.rowCounterText,
+            isSelected: tr.trackKey === focusedTrack.trackKey,
+          })),
+        },
+      };
+    }
+
+    if (typeof goalCompanionSelectedTrackKey !== 'undefined' && goalCompanionSelectedTrackKey) {
+      goalCompanionSelectedTrackKey = '';
+    }
+    if (typeof goalCompanionTracksExpanded !== 'undefined' && goalCompanionTracksExpanded) {
+      goalCompanionTracksExpanded = false;
+    }
 
     let mood = 'idle';
     if (!hasCoord) {
@@ -26160,40 +27027,15 @@
       mood = 'ready';
     }
 
-    const resolveThreadLabel = (th) => {
-      if (!th) return '';
-      const disp =
-        typeof resolveThreadDisplayId === 'function'
-          ? resolveThreadDisplayId(th)
-          : String(th.localId || th.displayId || th.threadId || '').trim();
-      const title = String(th.title || '').trim();
-      if (disp && title) return `${disp} ${title}`;
-      return title || disp;
-    };
+    const resolveThreadLabel = (th) =>
+      typeof resolveGoalCompanionThreadLabel === 'function'
+        ? resolveGoalCompanionThreadLabel(th)
+        : String(th?.title || th?.localId || th?.threadId || '').trim();
 
-    const resolveWorkingActivity = (th) => {
-      if (!th) return '';
-      const stepTitle = String(th?.stepsProgress?.currentTitle || '').trim();
-      if (stepTitle) return stepTitle;
-      if (th.activeToolObj) {
-        if (typeof formatToolLabel === 'function') {
-          const formatted = formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
-          if (formatted) return formatted;
-        }
-        const rawTarget = String(th.activeToolObj.target || th.activeToolObj.category || '').trim();
-        if (rawTarget) {
-          return typeof normalizeActivityText === 'function'
-            ? normalizeActivityText(rawTarget)
-            : rawTarget;
-        }
-      }
-      if (th.activeTool) {
-        return typeof normalizeActivityText === 'function'
-          ? normalizeActivityText(th.activeTool)
-          : String(th.activeTool).trim();
-      }
-      return '';
-    };
+    const resolveWorkingActivity = (th) =>
+      typeof resolveGoalCompanionWorkingActivity === 'function'
+        ? resolveGoalCompanionWorkingActivity(th)
+        : '';
 
     let headline = '';
     let subtext = '';
@@ -26376,83 +27218,35 @@
                   : t.gcFocusCoordTip || 'Jump to Coordinator conversation'
                 : t.gcFocusCoordTip || 'Jump to Coordinator conversation';
 
-    const pillCandidates = [];
-    if (pendingDecisions.length > 0) {
-      pillCandidates.push({
-        kind: 'decisions',
-        action: 'jump-decisions',
-        label:
-          typeof t.gcPillDecisions === 'function'
-            ? t.gcPillDecisions(pendingDecisions.length)
-            : `${pendingDecisions.length} decisions`,
-        tip: t.gcPillDecisionsTip || '',
-        count: pendingDecisions.length,
-      });
-    }
-    if (working.length > 0) {
-      pillCandidates.push({
-        kind: 'running',
-        action: 'jump-threads',
-        label:
-          typeof t.gcPillRunning === 'function'
-            ? t.gcPillRunning(working.length)
-            : `${working.length} running`,
-        tip: t.gcPillRunningTip || '',
-        count: working.length,
-      });
-    }
-    if (mergeableThreads.length > 0) {
-      pillCandidates.push({
-        kind: 'mergeable',
-        action: 'jump-mergeable',
-        label:
-          typeof t.gcPillMergeable === 'function'
-            ? t.gcPillMergeable(mergeableThreads.length)
-            : `${mergeableThreads.length} mergeable`,
-        tip: t.gcPillMergeableTip || '',
-        count: mergeableThreads.length,
-        threadId: String(mergeableThreads[0]?.threadId || ''),
-      });
-    }
-    if (currentBranch) {
-      pillCandidates.push({
-        kind: 'branch',
-        action: '',
-        label: currentBranch,
-        tip:
-          typeof t.gcPillBranchTip === 'function'
-            ? t.gcPillBranchTip(currentBranch)
-            : currentBranch,
-        branch: currentBranch,
-      });
-    }
-    const pills = pillCandidates.slice(0, 3);
+    const pills =
+      typeof buildGoalCompanionContextPills === 'function'
+        ? buildGoalCompanionContextPills({
+            decisionsCount: pendingDecisions.length,
+            runningCount: working.length,
+            mergeableThreads,
+            branch: currentBranch,
+          })
+        : [];
 
     return {
       mood,
       hasCoord,
+      trackKey: '',
       headline,
       subtext,
       focusKind,
+      focusTaskKey: '',
       focusThreadId,
+      focusTarget: '',
       focusTip,
       progressTip,
       coordinatorLive: coordLiveSig,
-      counts: {
-        active: active.length,
-        working: working.length,
-        waiting: waiting.length,
-        idle: idle.length,
-        decisions: pendingDecisions.length,
-        stalled: stalledThreads.length,
-        mergeable: mergeableThreads.length,
-        archived: archivedCount,
-        doneTasks: doneTasksCount,
-      },
+      counts,
       currentBranch,
       isDegraded,
       progress,
       pills,
+      multiTrack: null,
     };
   }
 
@@ -26630,11 +27424,232 @@
       .map((pill) => {
         if (pill.action) {
           const tidAttr = pill.threadId ? ` data-thread-id="${esc(pill.threadId)}"` : '';
-          return `<button type="button" class="gc-pill is-${esc(pill.kind)}" data-companion-action="${esc(pill.action)}"${tidAttr} title="${esc(pill.tip)}" aria-label="${esc(pill.tip)}">${esc(pill.label)}</button>`;
+          const tkAttr = pill.taskKey ? ` data-task-key="${esc(pill.taskKey)}"` : '';
+          return `<button type="button" class="gc-pill is-${esc(pill.kind)}" data-companion-action="${esc(pill.action)}"${tidAttr}${tkAttr} title="${esc(pill.tip)}" aria-label="${esc(pill.tip)}">${esc(pill.label)}</button>`;
         }
         return `<span class="gc-pill is-${esc(pill.kind)}" data-pill-kind="${esc(pill.kind)}" title="${esc(pill.tip)}">${ICONS.branch || ''}<span class="gc-pill-txt">${esc(pill.label)}</span></span>`;
       })
       .join('');
+  }
+
+  function renderGoalCompanionTrackRowHtml(tr, t = typeof L === 'function' ? L() : {}) {
+    const isSel = Boolean(tr.isSelected);
+    const pct = Math.max(0, Math.min(100, Math.round(Number(tr.percent) || 0)));
+    const tipLabel = tr.title && tr.title !== tr.badge ? `${tr.badge} ${tr.title}` : tr.badge;
+    const lockTip =
+      typeof t.gcTrackSelectTip === 'function'
+        ? t.gcTrackSelectTip(tipLabel, isSel)
+        : tipLabel;
+    return (
+      `<button type="button" class="gc-track-row${isSel ? ' is-selected' : ''}" data-companion-action="select-track" data-track-key="${esc(tr.trackKey)}" data-track-kind="${esc(tr.kind)}" data-track-status="${esc(tr.status)}" aria-pressed="${isSel ? 'true' : 'false'}" title="${esc(lockTip)}" aria-label="${esc(lockTip)}">` +
+      `<span class="gc-track-dot${tr.isRunning ? ' is-running' : ''}" aria-hidden="true"></span>` +
+      `<span class="gc-track-badge mono">${esc(tr.badge)}</span>` +
+      `<span class="gc-track-title">${esc(tr.title)}</span>` +
+      `<span class="gc-track-bar" aria-hidden="true"><span class="gc-track-bar-fill" style="width:${pct}%"></span></span>` +
+      `<span class="gc-track-stat tabular">${esc(tr.counterText || '')}</span>` +
+      `</button>`
+    );
+  }
+
+  function renderGoalCompanionTracksMoreHtml(multiTrack, t = typeof L === 'function' ? L() : {}) {
+    if (!multiTrack || !multiTrack.hasMoreToggle) return '';
+    const chevHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
+    const hiddenN = Math.max(0, Number(multiTrack.hiddenCount) || 0);
+    const btnText = multiTrack.expanded
+      ? t.gcTracksCollapseBtn || 'Collapse'
+      : typeof t.gcTracksMoreBtn === 'function'
+        ? t.gcTracksMoreBtn(hiddenN)
+        : `+${hiddenN} more`;
+    const btnTip = multiTrack.expanded
+      ? t.gcTracksCollapseTip || btnText
+      : typeof t.gcTracksMoreTip === 'function'
+        ? t.gcTracksMoreTip(hiddenN)
+        : btnText;
+    return (
+      `<button type="button" class="gc-tracks-more${multiTrack.expanded ? ' is-expanded' : ''}" data-companion-action="toggle-tracks-expand" aria-expanded="${multiTrack.expanded ? 'true' : 'false'}" title="${esc(btnTip)}" aria-label="${esc(btnTip)}">` +
+      `<span class="gc-tracks-more-chev" aria-hidden="true">${chevHtml}</span>` +
+      `<span class="gc-tracks-more-txt">${esc(btnText)}</span>` +
+      `</button>`
+    );
+  }
+
+  function renderGoalCompanionTracksInnerHtml(multiTrack, t = typeof L === 'function' ? L() : {}) {
+    if (!multiTrack || !multiTrack.enabled || !Array.isArray(multiTrack.visibleTracks)) return '';
+    const rowsHtml = multiTrack.visibleTracks
+      .map((tr) => renderGoalCompanionTrackRowHtml(tr, t))
+      .join('');
+    const moreHtml = renderGoalCompanionTracksMoreHtml(multiTrack, t);
+    return `<div class="gc-tracks-list" role="list">${rowsHtml}</div>${moreHtml}`;
+  }
+
+  function renderGoalCompanionTracksHtml(multiTrack, t = typeof L === 'function' ? L() : {}) {
+    if (!multiTrack || !multiTrack.enabled || !Array.isArray(multiTrack.visibleTracks) || multiTrack.visibleTracks.length < 2) {
+      return '';
+    }
+    const regionLabel = t.gcTracksRegionAria || 'Parallel task and thread progress tracks';
+    return `<div class="gc-tracks" role="region" aria-label="${esc(regionLabel)}">${renderGoalCompanionTracksInnerHtml(multiTrack, t)}</div>`;
+  }
+
+  function syncGoalCompanionTrackRowNode(rowEl, tr, t = typeof L === 'function' ? L() : {}) {
+    if (!rowEl || !tr) return false;
+    const dotEl = rowEl.querySelector?.('.gc-track-dot');
+    const badgeEl = rowEl.querySelector?.('.gc-track-badge');
+    const titleEl = rowEl.querySelector?.('.gc-track-title');
+    const fillEl = rowEl.querySelector?.('.gc-track-bar-fill');
+    const statEl = rowEl.querySelector?.('.gc-track-stat');
+    if (!dotEl || !badgeEl || !titleEl || !fillEl || !statEl) return false;
+
+    const isSel = Boolean(tr.isSelected);
+    const pct = Math.max(0, Math.min(100, Math.round(Number(tr.percent) || 0)));
+    const tipLabel = tr.title && tr.title !== tr.badge ? `${tr.badge} ${tr.title}` : tr.badge;
+    const lockTip =
+      typeof t.gcTrackSelectTip === 'function'
+        ? t.gcTrackSelectTip(tipLabel, isSel)
+        : tipLabel;
+
+    rowEl.classList?.toggle?.('is-selected', isSel);
+    rowEl.setAttribute?.('data-companion-action', 'select-track');
+    rowEl.setAttribute?.('data-track-key', tr.trackKey);
+    rowEl.setAttribute?.('data-track-kind', tr.kind);
+    rowEl.setAttribute?.('data-track-status', tr.status);
+    rowEl.setAttribute?.('aria-pressed', isSel ? 'true' : 'false');
+    syncGoalCompanionOptionalAttr(rowEl, 'title', lockTip);
+    syncGoalCompanionOptionalAttr(rowEl, 'aria-label', lockTip);
+
+    dotEl.classList?.toggle?.('is-running', Boolean(tr.isRunning));
+    if (badgeEl.textContent !== tr.badge) badgeEl.textContent = tr.badge;
+    if (titleEl.textContent !== tr.title) titleEl.textContent = tr.title;
+    const nextWidth = `${pct}%`;
+    if (fillEl.style && fillEl.style.width !== nextWidth) fillEl.style.width = nextWidth;
+    const nextStat = String(tr.counterText || '');
+    if (statEl.textContent !== nextStat) statEl.textContent = nextStat;
+    return true;
+  }
+
+  function syncGoalCompanionTracksSlot(el, state, localeVal) {
+    if (!el) return false;
+    const multiTrack = state?.multiTrack && state.multiTrack.enabled ? state.multiTrack : null;
+    const tracksKey = multiTrack ? JSON.stringify([localeVal, multiTrack]) : '';
+    const tracksHeightKey = multiTrack
+      ? JSON.stringify([
+          multiTrack.visibleTracks.length,
+          Boolean(multiTrack.hasMoreToggle),
+          Boolean(multiTrack.expanded),
+        ])
+      : '';
+    if (el._gcTracksKey === tracksKey) return false;
+
+    const existingTracksEl = el.querySelector?.('.gc-tracks');
+    if (!multiTrack) {
+      el._gcTracksKey = '';
+      el._gcTracksHeightKey = '';
+      if (existingTracksEl) {
+        existingTracksEl.remove?.();
+        return true;
+      }
+      return false;
+    }
+
+    const t = typeof L === 'function' ? L() : {};
+    const heightChanged = Boolean(
+      !existingTracksEl || el._gcTracksHeightKey !== tracksHeightKey,
+    );
+    const regionLabel = t.gcTracksRegionAria || 'Parallel task and thread progress tracks';
+
+    if (!existingTracksEl) {
+      if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        const nextTracksEl = document.createElement('div');
+        nextTracksEl.className = 'gc-tracks';
+        nextTracksEl.setAttribute?.('role', 'region');
+        nextTracksEl.setAttribute?.('aria-label', regionLabel);
+        nextTracksEl.innerHTML = renderGoalCompanionTracksInnerHtml(multiTrack, t);
+        el.appendChild?.(nextTracksEl);
+      }
+      el._gcTracksKey = tracksKey;
+      el._gcTracksHeightKey = tracksHeightKey;
+      return true;
+    }
+
+    existingTracksEl.setAttribute?.('aria-label', regionLabel);
+    const listEl = existingTracksEl.querySelector?.('.gc-tracks-list');
+    const existingRows = [...(listEl?.querySelectorAll?.('.gc-track-row') || [])];
+    const canPatchInPlace = Boolean(
+      listEl &&
+        existingRows.length === multiTrack.visibleTracks.length &&
+        existingRows.every((row, idx) =>
+          syncGoalCompanionTrackRowNode(row, multiTrack.visibleTracks[idx], t),
+        ),
+    );
+
+    if (canPatchInPlace) {
+      const moreBtn = existingTracksEl.querySelector?.('.gc-tracks-more');
+      if (!multiTrack.hasMoreToggle) {
+        if (moreBtn) moreBtn.remove?.();
+      } else if (moreBtn) {
+        const hiddenN = Math.max(0, Number(multiTrack.hiddenCount) || 0);
+        const btnText = multiTrack.expanded
+          ? t.gcTracksCollapseBtn || 'Collapse'
+          : typeof t.gcTracksMoreBtn === 'function'
+            ? t.gcTracksMoreBtn(hiddenN)
+            : `+${hiddenN} more`;
+        const btnTip = multiTrack.expanded
+          ? t.gcTracksCollapseTip || btnText
+          : typeof t.gcTracksMoreTip === 'function'
+            ? t.gcTracksMoreTip(hiddenN)
+            : btnText;
+        moreBtn.classList?.toggle?.('is-expanded', Boolean(multiTrack.expanded));
+        moreBtn.setAttribute?.('aria-expanded', multiTrack.expanded ? 'true' : 'false');
+        syncGoalCompanionOptionalAttr(moreBtn, 'title', btnTip);
+        syncGoalCompanionOptionalAttr(moreBtn, 'aria-label', btnTip);
+        const txtEl = moreBtn.querySelector?.('.gc-tracks-more-txt');
+        if (txtEl && txtEl.textContent !== btnText) txtEl.textContent = btnText;
+      } else if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        const tmpWrap = document.createElement('div');
+        tmpWrap.innerHTML = renderGoalCompanionTracksMoreHtml(multiTrack, t);
+        const newMore = tmpWrap.querySelector?.('.gc-tracks-more');
+        if (newMore) existingTracksEl.appendChild?.(newMore);
+      } else {
+        existingTracksEl.innerHTML = renderGoalCompanionTracksInnerHtml(multiTrack, t);
+      }
+    } else {
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+      const hadFocusInside = Boolean(
+        activeEl &&
+          typeof existingTracksEl.contains === 'function' &&
+          existingTracksEl.contains(activeEl),
+      );
+      const focusedAction = hadFocusInside
+        ? String(
+            activeEl?.dataset?.companionAction ||
+              activeEl?.getAttribute?.('data-companion-action') ||
+              '',
+          ).trim()
+        : '';
+      const focusedTrackKey = hadFocusInside
+        ? String(
+            activeEl?.dataset?.trackKey || activeEl?.getAttribute?.('data-track-key') || '',
+          ).trim()
+        : '';
+
+      existingTracksEl.innerHTML = renderGoalCompanionTracksInnerHtml(multiTrack, t);
+
+      if (hadFocusInside) {
+        let restoreTarget = null;
+        if (focusedAction === 'select-track' && focusedTrackKey) {
+          restoreTarget = [...(existingTracksEl.querySelectorAll?.('.gc-track-row') || [])].find(
+            (n) => (n.dataset?.trackKey || n.getAttribute?.('data-track-key')) === focusedTrackKey,
+          );
+        } else if (focusedAction === 'toggle-tracks-expand') {
+          restoreTarget = existingTracksEl.querySelector?.('.gc-tracks-more');
+        }
+        restoreTarget?.focus?.();
+      }
+    }
+
+    el._gcTracksKey = tracksKey;
+    el._gcTracksHeightKey = tracksHeightKey;
+    return heightChanged;
   }
 
   function renderGoalCompanionHtml(state, opts = {}) {
@@ -26711,10 +27726,16 @@
         ? renderGoalCompanionPillsInnerHtml(state.pills)
         : '';
     const pillsHtml = pillsInnerHtml ? `<div class="gc-pills">${pillsInnerHtml}</div>` : '';
+    const tracksHtml =
+      typeof renderGoalCompanionTracksHtml === 'function'
+        ? renderGoalCompanionTracksHtml(state.multiTrack, t)
+        : '';
 
     const focusDisabledAttr = state.hasCoord ? '' : ' disabled';
     const focusTitleAttr = state.focusTip ? ` title="${esc(state.focusTip)}" aria-label="${esc(state.focusTip)}"` : '';
+    const focusTaskAttr = state.focusTaskKey ? ` data-task-key="${esc(state.focusTaskKey)}"` : '';
     const focusTidAttr = state.focusThreadId ? ` data-thread-id="${esc(state.focusThreadId)}"` : '';
+    const focusTargetAttr = state.focusTarget ? ` data-focus-target="${esc(state.focusTarget)}"` : '';
     const progTaskAttr = state.progress.primaryTaskKey
       ? ` data-task-key="${esc(state.progress.primaryTaskKey)}"`
       : '';
@@ -26728,7 +27749,7 @@
         <button type="button" class="gc-avatar-btn" data-companion-action="poke" data-skin="${esc(skin)}" data-mood="${esc(state.mood)}" title="${esc(pokeTip)}" aria-label="${esc(pokeAria)}">
           ${renderGoalCompanionSvg(skin, state.mood)}
         </button>
-        <button type="button" class="gc-copy gc-focus-btn" data-companion-action="jump-focus" data-focus-kind="${esc(state.focusKind || 'none')}"${focusTidAttr}${focusTitleAttr}${focusDisabledAttr}>
+        <button type="button" class="gc-copy gc-focus-btn" data-companion-action="jump-focus" data-focus-kind="${esc(state.focusKind || 'none')}"${focusTaskAttr}${focusTidAttr}${focusTargetAttr}${focusTitleAttr}${focusDisabledAttr}>
           <span class="gc-headline">${esc(state.headline)}</span>
           <span class="gc-sub${pokeActive ? ' is-poked' : ''}">${esc(subDisplay)}</span>
         </button>
@@ -26744,6 +27765,7 @@
         <span class="gc-prog-label">${progLabelPrefix}<span>${esc(state.progress.label)}</span></span>
       </button>
       ${pillsHtml}
+      ${tracksHtml}
     `;
   }
 
@@ -26924,6 +27946,7 @@
     if (!segSync) return null;
     const { segEls, countChanged: segDomCountChanged } = segSync;
     const segsChanged = Boolean(segDomCountChanged || opts.segCountChanged);
+    const skipBoost = Boolean(segsChanged || opts.trackSwitched);
 
     const t = typeof L === 'function' ? L() : {};
     const skin = opts.skin || getGoalCompanionSkin();
@@ -26989,7 +28012,9 @@
     syncGoalCompanionOptionalAttr(avatarBtn, 'aria-label', pokeAria);
 
     focusBtn.setAttribute?.('data-focus-kind', state.focusKind || 'none');
+    syncGoalCompanionOptionalAttr(focusBtn, 'data-task-key', state.focusTaskKey || '');
     syncGoalCompanionOptionalAttr(focusBtn, 'data-thread-id', state.focusThreadId || '');
+    syncGoalCompanionOptionalAttr(focusBtn, 'data-focus-target', state.focusTarget || '');
     syncGoalCompanionOptionalAttr(focusBtn, 'title', state.focusTip || '');
     syncGoalCompanionOptionalAttr(focusBtn, 'aria-label', state.focusTip || '');
     syncGoalCompanionDisabled(focusBtn, !state.hasCoord);
@@ -27007,10 +28032,10 @@
       pctEl.textContent = nextPctText;
     }
     pctEl.setAttribute?.('data-progress-source', state.progress.source);
-    if (progressBoost && !segsChanged) {
+    if (progressBoost && !skipBoost) {
       pctEl.classList?.add?.('is-boosted');
     } else if (
-      segsChanged ||
+      skipBoost ||
       state.mood === 'unbound' ||
       state.progress.total <= 0 ||
       isGoalCompanionMotionReduced()
@@ -27039,7 +28064,7 @@
     segTrackEl.setAttribute?.('data-seg-count', String(targetSegCount));
 
     const safeJustFilledStart =
-      !segsChanged &&
+      !skipBoost &&
       justFilledStartIdx >= 0 &&
       justFilledStartIdx < targetSegCount
         ? justFilledStartIdx
@@ -27057,7 +28082,7 @@
       if (isJustFilled) {
         seg.classList?.add?.('is-just-filled');
         if (seg.style) seg.style.animationDelay = `${(i - safeJustFilledStart) * 28}ms`;
-      } else if (segsChanged || !progressBoost) {
+      } else if (skipBoost || !progressBoost) {
         seg.classList?.remove?.('is-just-filled');
         if (seg.style) seg.style.animationDelay = '';
       }
@@ -27099,10 +28124,21 @@
         const nextPillsEl = document.createElement('div');
         nextPillsEl.className = 'gc-pills';
         nextPillsEl.innerHTML = renderGoalCompanionPillsInnerHtml(state.pills);
-        el.appendChild?.(nextPillsEl);
+        const tracksSibling = el.querySelector?.('.gc-tracks');
+        if (tracksSibling && typeof el.insertBefore === 'function') {
+          el.insertBefore(nextPillsEl, tracksSibling);
+        } else {
+          el.appendChild?.(nextPillsEl);
+        }
         layoutChanged = true;
       }
       el._gcPillsKey = pillsKey;
+    }
+
+    if (typeof syncGoalCompanionTracksSlot === 'function') {
+      if (syncGoalCompanionTracksSlot(el, state, localeVal)) {
+        layoutChanged = true;
+      }
     }
 
     el._gcSkin = skin;
@@ -27279,15 +28315,19 @@
       localeVal,
       skin,
       state.mood,
+      state.trackKey || '',
       state.headline,
       state.subtext,
       state.focusKind,
+      state.focusTaskKey || '',
       state.focusThreadId,
+      state.focusTarget || '',
       state.focusTip,
       state.progressTip,
       state.coordinatorLive,
       state.progress,
       state.pills,
+      state.multiTrack || null,
     ]);
     const nextKey = JSON.stringify([structureKey, pokeActive, pokeText]);
     const hasKeyCache = typeof lastGoalCompanionKey !== 'undefined';
@@ -27298,11 +28338,13 @@
 
     const targetSegCount = getGoalCompanionStateSegCount(state.progress);
     const curIsExact = Boolean(state.progress?.isExact);
+    const curTrackKey = String(state.trackKey || '');
     let enterReady = false;
     let enterAlert = false;
     let progressBoost = false;
     let justFilledStartIdx = -1;
     let segScaleChanged = false;
+    let trackSwitched = false;
     if (snap && typeof snap === 'object') {
       const scopeId = String(
         snap.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
@@ -27312,6 +28354,9 @@
       const sameBoundScope = Boolean(
         prev && prev.scopeKey === scopeId && prev.coordId && coordId && prev.coordId === coordId,
       );
+      const prevTrackKey = prev && typeof prev.trackKey === 'string' ? prev.trackKey : '';
+      const sameTrack = Boolean(prev && prevTrackKey === curTrackKey);
+      trackSwitched = Boolean(prev && prevTrackKey !== curTrackKey);
       const prevSegCount =
         prev && Number.isInteger(prev.segCount) && prev.segCount >= 1
           ? prev.segCount
@@ -27322,7 +28367,7 @@
         (prevSegCount !== null && prevSegCount !== targetSegCount) ||
         (prevIsExact !== null && prevIsExact !== curIsExact),
       );
-      if (sameBoundScope) {
+      if (sameBoundScope && sameTrack) {
         enterReady = prev.mood !== 'ready' && state.mood === 'ready';
         enterAlert = prev.mood !== 'alert' && state.mood === 'alert';
         const sameProgressScale =
@@ -27346,6 +28391,7 @@
         goalCompanionLastState = {
           scopeKey: scopeId,
           coordId,
+          trackKey: curTrackKey,
           mood: state.mood,
           progressSource: state.progress.source,
           progressPercent: state.progress.percent,
@@ -27362,7 +28408,7 @@
       ['ready', 'gc-enter-ready'],
       ['alert', 'gc-enter-alert'],
     ]) {
-      if (state.mood !== moodName) {
+      if (state.mood !== moodName || trackSwitched) {
         el.classList?.remove?.(enterCls);
         if (activeEnterCls === enterCls && typeof clearGoalCompanionTransitionTimers === 'function') {
           clearGoalCompanionTransitionTimers({ keepProgBoost: true });
@@ -27370,6 +28416,7 @@
       }
     }
     if (
+      trackSwitched ||
       segScaleChanged ||
       state.mood === 'unbound' ||
       state.progress.total <= 0 ||
@@ -27433,6 +28480,7 @@
             justFilledStartIdx: effJustFilledStart,
             progressBoost: effProgressBoost,
             segCountChanged: segScaleChanged,
+            trackSwitched,
           })
         : null;
     const fullRebuilt = !patchRes || !patchRes.patched;
@@ -27446,6 +28494,18 @@
       el._gcSkin = skin;
       el._gcMood = state.mood;
       el._gcPillsKey = JSON.stringify([localeVal, state.pills]);
+      el._gcTracksKey =
+        state.multiTrack && state.multiTrack.enabled
+          ? JSON.stringify([localeVal, state.multiTrack])
+          : '';
+      el._gcTracksHeightKey =
+        state.multiTrack && state.multiTrack.enabled
+          ? JSON.stringify([
+              state.multiTrack.visibleTracks.length,
+              Boolean(state.multiTrack.hasMoreToggle),
+              Boolean(state.multiTrack.expanded),
+            ])
+          : '';
     }
     el._gcStructureKey = structureKey;
     if (hasKeyCache) lastGoalCompanionKey = nextKey;
@@ -28380,12 +29440,47 @@
       cycleGoalCompanionSkin();
       return true;
     }
+    if (action === 'select-track') {
+      const nextTrackKey = String(
+        actionEl?.dataset?.trackKey || actionEl?.getAttribute?.('data-track-key') || '',
+      ).trim();
+      if (!nextTrackKey) return false;
+      if (typeof goalCompanionSelectedTrackKey !== 'undefined') {
+        goalCompanionSelectedTrackKey = nextTrackKey;
+      }
+      renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
+      return true;
+    }
+    if (action === 'toggle-tracks-expand') {
+      if (typeof goalCompanionTracksExpanded !== 'undefined') {
+        goalCompanionTracksExpanded = !goalCompanionTracksExpanded;
+      }
+      renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
+      return true;
+    }
     if (action === 'jump-decisions') {
       return jumpToCompanionDecisions();
     }
     if (action === 'jump-threads') {
+      const taskKey = String(
+        actionEl?.dataset?.taskKey || actionEl?.getAttribute?.('data-task-key') || '',
+      ).trim();
+      if (taskKey && typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(taskKey)) {
+        collapsedTaskIds.delete(taskKey);
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      }
       expandWorkingThreadsSectionForJump();
+      if (taskKey && typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+      const taskCard =
+        taskKey && typeof document.querySelectorAll === 'function'
+          ? [...(document.querySelectorAll('.pt-ctask-card[data-task-key]') || [])].find(
+              (n) => (n.dataset?.taskKey || n.getAttribute?.('data-task-key')) === taskKey,
+            )
+          : null;
       const target =
+        taskCard ||
         document.getElementById('o2-threads-section') ||
         document.getElementById('threads-cards');
       scrollElementSmoothly(target, 'start');
@@ -28404,14 +29499,32 @@
       const focusKind = String(
         actionEl?.dataset?.focusKind || actionEl?.getAttribute?.('data-focus-kind') || state.focusKind || '',
       ).trim();
+      const focusTaskKey = String(
+        actionEl?.dataset?.taskKey || actionEl?.getAttribute?.('data-task-key') || state.focusTaskKey || '',
+      ).trim();
+      const focusTarget = String(
+        actionEl?.dataset?.focusTarget || actionEl?.getAttribute?.('data-focus-target') || state.focusTarget || '',
+      ).trim();
       if (focusKind === 'decisions') {
         return jumpToCompanionDecisions();
+      }
+      if (focusKind === 'task') {
+        if (focusTaskKey && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(focusTaskKey);
+          return true;
+        }
       }
       if (focusKind === 'thread') {
         const tid = String(
           actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || state.focusThreadId || '',
         ).trim();
-        if (tid) return focusCompanionThread(tid);
+        if (tid) {
+          if (focusTarget === 'view-b' && typeof openThreadDrawer === 'function') {
+            openThreadDrawer(tid);
+            return true;
+          }
+          return focusCompanionThread(tid);
+        }
       }
       if (typeof jumpToCoordinator === 'function') {
         jumpToCoordinator();
@@ -28430,6 +29543,7 @@
         actionEl?.dataset?.taskKey ||
           actionEl?.getAttribute?.('data-task-key') ||
           state.progress?.primaryTaskKey ||
+          state.focusTaskKey ||
           '',
       ).trim();
       const threadId = String(
@@ -28446,18 +29560,27 @@
         }
         return false;
       }
-      if (source === 'tasks') {
+      if (source === 'tasks' || source === 'task_todos' || source === 'task_threads') {
+        if (taskKey && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(taskKey);
+          return true;
+        }
+        if (threadId) return focusCompanionThread(threadId);
+        return false;
+      }
+      if (source === 'steps' || source === 'task_steps') {
+        if (threadId) return focusCompanionThread(threadId);
         if (taskKey && typeof openTaskDossierDrawer === 'function') {
           openTaskDossierDrawer(taskKey);
           return true;
         }
         return false;
       }
-      if (source === 'steps') {
-        if (threadId) return focusCompanionThread(threadId);
-        return false;
-      }
       if (source === 'ready') {
+        if (state.focusKind === 'task' && taskKey && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(taskKey);
+          return true;
+        }
         if (threadId) return focusCompanionThread(threadId);
         if (taskKey && typeof openTaskDossierDrawer === 'function') {
           openTaskDossierDrawer(taskKey);
@@ -28470,7 +29593,15 @@
         return false;
       }
       if (source === 'tracking') {
+        if (state.focusKind === 'task' && taskKey && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(taskKey);
+          return true;
+        }
         if (state.focusKind === 'thread' && threadId) {
+          if (state.focusTarget === 'view-b' && typeof openThreadDrawer === 'function') {
+            openThreadDrawer(threadId);
+            return true;
+          }
           return focusCompanionThread(threadId);
         }
         if (typeof jumpToCoordinator === 'function') {
