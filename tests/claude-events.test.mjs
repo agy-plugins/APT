@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import {
+  extractClaudeDuration,
+  extractClaudeThreadCompletion,
+  extractClaudeUsage,
+  getClaudeEventsCacheStats,
+  loadClaudeEvents,
+  parseClaudeDurationTurns,
+  parseClaudeThreadTimeline,
+  peekClaudeLiveActivity,
+  readClaudeTurnStderrTail,
+  reduceClaudeEvents,
+  resetClaudeEventsCache,
+  setClaudeEventsCacheLimitsForTest,
+} from '../lib/engines/claude-events.mjs';
+
+function makeTempDir(t, prefix = 'pt-claude-events-') {
+  const dir = makeTestTempDir(prefix);
+  const geminiDir = join(dir, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  mkdirSync(join(appDataDir, 'apt'), { recursive: true });
+  const prevGemini = process.env.ANTIGRAVITY_GEMINI_DIR;
+  const prevAppData = process.env.ANTIGRAVITY_APP_DATA_DIR;
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  t.after(() => {
+    resetClaudeEventsCache();
+    setClaudeEventsCacheLimitsForTest();
+    if (prevGemini === undefined) delete process.env.ANTIGRAVITY_GEMINI_DIR;
+    else process.env.ANTIGRAVITY_GEMINI_DIR = prevGemini;
+    if (prevAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
+    removeTestTempDir(dir);
+  });
+  return dir;
+}
+
+test('claude-events maps stream-json events, Anthropic token/cost/1M math, TodoWrite steps, and redacts middle dots', (t) => {
+  const root = makeTempDir(t);
+  const worktreeDir = join(root, 'wt');
+  mkdirSync(worktreeDir, { recursive: true });
+  const eventsPath = join(root, 'events.jsonl');
+
+  const briefPrompt = [
+    '# 子线程任务分配: [thr-535] 测试 Claude Code 事件归约',
+    '',
+    '## 任务指令',
+    '完成 Claude stream-json 解析测试。',
+    '',
+    '## 完成与汇报规范',
+    '请以 `### 线程总结` 结束。',
+  ].join('\n');
+
+  const lines = [
+    {
+      type: 'pt.turn_input',
+      turn: 1,
+      text: briefPrompt,
+      isBrief: true,
+      model: 'claude-sonnet-4-6[1m]',
+      effort: 'high',
+      permissionMode: 'bypassPermissions',
+      createdAt: '2026-12-08T01:00:00.000Z',
+    },
+    {
+      type: 'system',
+      subtype: 'init',
+      session_id: 'sess-claude-0001',
+      model: 'claude-sonnet-4-6[1m]',
+      cwd: worktreeDir,
+      ptTimestamp: '2026-12-08T01:00:01.000Z',
+    },
+    {
+      type: 'assistant',
+      ptTimestamp: '2026-12-08T01:00:02.000Z',
+      message: {
+        id: 'msg_01',
+        model: 'claude-sonnet-4-6[1m]',
+        content: [
+          { type: 'thinking', thinking: 'Inspecting project files before editing.' },
+          {
+            type: 'tool_use',
+            id: 'toolu_todo_1',
+            name: 'TodoWrite',
+            input: {
+              todos: [
+                { content: 'Read files', status: 'completed' },
+                { content: 'Update config', status: 'in_progress' },
+                { content: 'Run check', status: 'pending' },
+              ],
+            },
+          },
+          {
+            type: 'tool_use',
+            id: 'toolu_bash_1',
+            name: 'Bash',
+            input: { command: 'node --check lib/store.mjs' },
+          },
+          {
+            type: 'tool_use',
+            id: 'toolu_edit_1',
+            name: 'Edit',
+            input: { file_path: join(worktreeDir, 'src', 'app.mjs') },
+          },
+        ],
+        usage: {
+          input_tokens: 1500,
+          cache_creation_input_tokens: 2000,
+          cache_read_input_tokens: 50000,
+          output_tokens: 450,
+        },
+      },
+    },
+    {
+      type: 'user',
+      ptTimestamp: '2026-12-08T01:00:04.000Z',
+      message: {
+        content: [
+          { type: 'tool_result', tool_use_id: 'toolu_bash_1', content: 'Syntax OK', is_error: false },
+          {
+            type: 'tool_result',
+            tool_use_id: 'toolu_edit_1',
+            content: 'Non-fatal lint hint: unused import sk-ant-secret-1234567890abcdef',
+            is_error: true,
+          },
+        ],
+      },
+    },
+    {
+      type: 'system',
+      subtype: 'compact_boundary',
+      ptTimestamp: '2026-12-08T01:00:05.000Z',
+    },
+    {
+      type: 'assistant',
+      ptTimestamp: '2026-12-08T01:00:08.000Z',
+      message: {
+        id: 'msg_02',
+        model: 'claude-sonnet-4-6[1m]',
+        content: [
+          {
+            type: 'text',
+            text: [
+              'Done inspecting Foo\u00B7Bar.',
+              '',
+              '### 线程总结',
+              '已完成 `src/app.mjs` 校验与更新。',
+            ].join('\n'),
+          },
+        ],
+        usage: {
+          input_tokens: 1200,
+          cache_creation_input_tokens: 300,
+          cache_read_input_tokens: 40000,
+          output_tokens: 600,
+        },
+      },
+    },
+    {
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      duration_ms: 8200,
+      num_turns: 2,
+      total_cost_usd: 0.0425,
+      session_id: 'sess-claude-0001',
+      ptTimestamp: '2026-12-08T01:00:09.000Z',
+      usage: {
+        input_tokens: 2700,
+        cache_creation_input_tokens: 2300,
+        cache_read_input_tokens: 90000,
+        output_tokens: 1050,
+      },
+      modelUsage: {
+        'claude-sonnet-4-6[1m]': {
+          contextWindow: 1000000,
+          inputTokens: 2700,
+          outputTokens: 1050,
+          cacheReadInputTokens: 90000,
+          cacheCreationInputTokens: 2300,
+        },
+      },
+    },
+    {
+      type: 'pt.turn_exit',
+      turn: 1,
+      exitCode: 0,
+      signal: '',
+      endedAt: '2026-12-08T01:00:09.100Z',
+    },
+  ];
+  writeFileSync(eventsPath, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`, 'utf8');
+
+  const threadStub = {
+    threadId: 'thr-535-ev',
+    worktreePath: worktreeDir,
+    claude: {
+      eventsFile: eventsPath,
+      model: 'claude-sonnet-4-6[1m]',
+      effort: 'high',
+    },
+  };
+
+  const timeline = parseClaudeThreadTimeline(threadStub, [], {
+    overrideEventsPath: eventsPath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.ok(timeline.items.length >= 4);
+  assert.equal(timeline.items.some((it) => it.kind === 'steps_card'), true);
+  assert.equal(timeline.reduced.claudeSessionId, 'sess-claude-0001');
+  assert.equal(timeline.reduced.hasTurnError, false);
+  assert.ok(timeline.reduced.nonFatalItemErrors.length >= 1);
+  // Zero U+00B7 leaking out of text or summary
+  for (const it of timeline.items) {
+    assert.equal(String(it.text || '').includes('\u00B7'), false);
+  }
+  assert.equal(timeline.reduced.lastSummary.includes('\u00B7'), false);
+
+  // Anthropic token & 1M window math
+  const usage = extractClaudeUsage(threadStub, { overrideEventsPath: eventsPath });
+  assert.ok(usage);
+  assert.equal(usage.compactLimit, 1_000_000);
+  // Latest assistant turn contextTokens = 1200 + 40000 + 300 = 41500
+  assert.equal(usage.contextTokens, 41500);
+  assert.equal(usage.lastInputTokens, 1500); // 1200 + 300
+  assert.equal(usage.lastCacheReadTokens, 40000);
+  assert.equal(usage.lastOutputTokens, 600);
+  assert.equal(usage.cacheWriteTokens, 2300);
+  assert.equal(usage.inputTokens, 5000); // 2700 + 2300
+  assert.equal(usage.cacheReadTokens, 90000);
+  assert.equal(usage.outputTokens, 1050);
+  assert.equal(usage.totalTokens, 96050); // 2700 + 2300 + 90000 + 1050
+  assert.equal(usage.compactCount, 1);
+  assert.equal(usage.costUsd, 0.0425);
+
+  const act = peekClaudeLiveActivity(threadStub, {
+    overrideEventsPath: eventsPath,
+    runState: 'RUN_STATE_IDLE',
+  });
+  assert.equal(act.stepsProgress.done, 1);
+  assert.equal(act.stepsProgress.total, 3);
+  assert.equal(act.stepsProgress.currentTitle, 'Update config');
+  assert.equal(act.turnCompletedCount, 1);
+  assert.equal(act.turnExitCode, 0);
+
+  const comp = extractClaudeThreadCompletion(threadStub, { overrideEventsPath: eventsPath });
+  assert.ok(comp.fullReport.includes('### 线程总结'));
+  assert.equal(comp.claudeSessionId, 'sess-claude-0001');
+
+  const parsedDur = parseClaudeDurationTurns(
+    loadClaudeEvents(threadStub, { overrideEventsPath: eventsPath }).events,
+  );
+  assert.equal(parsedDur.turns.length, 1);
+  const dur = extractClaudeDuration(threadStub, { overrideEventsPath: eventsPath, isRunning: false });
+  assert.equal(dur.turns, 1);
+  assert.ok(dur.totalMs >= 8000);
+});
+
+test('claude-events incrementally appends cache, handles stderr non-zero exit + secret redaction, and respects LRU eviction', (t) => {
+  const root = makeTempDir(t);
+  const eventsPath = join(root, 'events-err.jsonl');
+  const stderrPath = join(root, 'turn-1.stderr.log');
+  writeFileSync(
+    stderrPath,
+    'Fatal auth failure with token sk-ant-api03-secretvalue1234567890\nprocess aborted\n',
+    'utf8',
+  );
+  writeFileSync(
+    eventsPath,
+    [
+      JSON.stringify({
+        type: 'pt.turn_input',
+        turn: 1,
+        text: 'Investigate build',
+        createdAt: '2026-12-08T02:00:00.000Z',
+      }),
+      JSON.stringify({
+        type: 'pt.turn_exit',
+        turn: 1,
+        exitCode: 1,
+        signal: '',
+        endedAt: '2026-12-08T02:00:02.000Z',
+      }),
+    ].join('\n') + '\n',
+    'utf8',
+  );
+
+  const tail = readClaudeTurnStderrTail({ threadId: 't-err', claude: { eventsFile: eventsPath } }, 1, {
+    overrideEventsPath: eventsPath,
+  });
+  assert.equal(tail.includes('sk-ant-api03'), false);
+
+  const res = reduceClaudeEvents(
+    loadClaudeEvents({ threadId: 't-err', claude: { eventsFile: eventsPath } }, { overrideEventsPath: eventsPath }).events,
+    {
+      runState: 'RUN_STATE_IDLE',
+      fallbackStderrReader: () => tail,
+    },
+  );
+  assert.equal(res.hasTurnError, true);
+  assert.equal(res.lastError.includes('sk-ant-api03'), false);
+
+  // Incremental cache append + LRU bound
+  setClaudeEventsCacheLimitsForTest({ maxEntries: 2, maxBytes: 1024 * 1024 });
+  const p1 = join(root, 'inc1.jsonl');
+  const p2 = join(root, 'inc2.jsonl');
+  const p3 = join(root, 'inc3.jsonl');
+  writeFileSync(p1, `${JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'a', createdAt: '2026-12-08T00:00:00Z' })}\n`);
+  const firstLoad = loadClaudeEvents('inc1', { overrideEventsPath: p1 });
+  assert.equal(firstLoad.events.length, 1);
+  appendFileSync(p1, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'ok' })}\n`);
+  const secondLoad = loadClaudeEvents('inc1', { overrideEventsPath: p1 });
+  assert.equal(secondLoad.events.length, 2);
+
+  writeFileSync(p2, `${JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'b', createdAt: '2026-12-08T00:00:00Z' })}\n`);
+  writeFileSync(p3, `${JSON.stringify({ type: 'pt.turn_input', turn: 1, text: 'c', createdAt: '2026-12-08T00:00:00Z' })}\n`);
+  loadClaudeEvents('inc2', { overrideEventsPath: p2 });
+  loadClaudeEvents('inc3', { overrideEventsPath: p3 });
+  assert.ok(getClaudeEventsCacheStats().entries <= 2);
+});

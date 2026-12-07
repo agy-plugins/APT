@@ -42,13 +42,32 @@ import {
 } from '../lib/store.mjs';
 import { uriToPath } from '../lib/tasks.mjs';
 import {
+  extractClaudeThreadCompletion,
+  getClaudeEventsPath,
+} from '../lib/engines/claude-events.mjs';
+import {
   extractCodexThreadCompletion,
   getCodexEventsPath,
 } from '../lib/engines/codex-events.mjs';
 import { extractThreadCompletion, getTranscriptPath } from '../lib/transcript.mjs';
 import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
 
-const DIRECTIVE_VERSION = 22;
+const DIRECTIVE_VERSION = 23;
+
+function extractAnyEngineCompletion(thread, convId, transcriptPath = '', opts = {}) {
+  const eng = getThreadEngineType(thread || convId);
+  if (eng === 'codex') {
+    return extractCodexThreadCompletion(thread || convId, {
+      overrideEventsPath: getCodexEventsPath(thread || convId),
+    });
+  }
+  if (eng === 'claude') {
+    return extractClaudeThreadCompletion(thread || convId, {
+      overrideEventsPath: getClaudeEventsPath(thread || convId),
+    });
+  }
+  return extractThreadCompletion(convId, transcriptPath, opts);
+}
 const LEADING_SLASH_COORD_RE = /^\s*\/coord(?=$|[\s:：，,。!?！？])/i;
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
@@ -681,7 +700,7 @@ function buildCoordinatorDirective(coord) {
     hasRepo
       ? `   - **Code/doc/version changes, bug fixes, or release-prep commits**: Pass \`createWorktree: true\`, \`coordinatorId: ${JSON.stringify(cid)}\`, \`workspacePath: ${JSON.stringify(repo)}\` (creates an isolated Git worktree and branch for edits including \`plugin.json\`/\`package.json\`/\`README*.md\`; omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`
       : `   - **Note**: No local Git repository is bound to this scope; keep \`createWorktree: false\` and always pass \`coordinatorId: ${JSON.stringify(cid)}\` (omit BOTH \`engine\` and \`model\` by default so the user's configured per-mode Settings apply automatically).`,
-    '   - **NEVER override Settings on your own**: NEVER pass `engine`, `model`, `reasoningEffort`, or `sandboxMode` unless the USER explicitly requests a specific override in chat (even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model). Note: `codex` enforces a `read-only` sandbox on all `createWorktree: false` / `readonly` / `review` threads, so `createWorktree: false` threads needing write access or temp-dir writes (e.g., main-repo integration/release or write-needing tests) MUST run on the `antigravity` engine — if the user\'s `readonly` Settings default to `codex`, ask the user first to approve overriding `engine: "antigravity"` (or switching `readonly` Settings to Antigravity).',
+    '   - **NEVER override Settings on your own**: NEVER pass `engine`, `model`, `reasoningEffort`, or `sandboxMode` unless the USER explicitly requests a specific override in chat (even for cross-model code reviews, pass only `threadType: "review"` and let Settings pick the engine & model) — also omit Claude `permissionMode` unless explicitly requested. Note: `codex` enforces a `read-only` sandbox on all `createWorktree: false` / `readonly` / `review` threads (and `claude` forces `--permission-mode dontAsk --tools Read,Grep,Glob`), so `createWorktree: false` threads needing write access or temp-dir writes (e.g., main-repo integration/release or write-needing tests) MUST run on the `antigravity` engine — if the user\'s `readonly` Settings default to `codex` or `claude`, ask the user first to approve overriding `engine: "antigravity"` (or switching `readonly` Settings to Antigravity).',
     '   - **Match the user\'s language**: Write `title` and `taskPrompt` in the user\'s active conversation language (e.g. Chinese when the user speaks Chinese, English when the user speaks English), and instruct the Worker Thread to write its analysis and final summary in that same language.',
     '3. **Format `[THREAD_COMPLETION_SYNC]` callbacks as segmented summary cards**: When a background worker thread finishes, the system delivers a `[THREAD_COMPLETION_SYNC]` message to this session. Keep multiple callbacks cleanly separated by following this exact card layout (localized to the user\'s language):',
     '   - **Blockquote header banner**: `> **✅ [thr-NNN] <Task Title> — Completed** ([View Thread](conversation://<threadConvId>))`',
@@ -812,7 +831,7 @@ async function main() {
         const reason = String(input.terminationReason || 'NO_TOOL_CALL');
         const isUserCanceled =
           reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
-        const stopCompPre = extractThreadCompletion(convId, input.transcriptPath || '', {
+        const stopCompPre = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
           canceledAt: thread.canceledAt || '',
           bgTasksKilledAt: thread.bgTasksKilledAt || '',
         });
@@ -875,7 +894,7 @@ async function main() {
             });
           } catch {
             // Fallback: still persist local summary & state if LS/agentapi was unreachable (unless waiting on bg task)
-            const comp = extractThreadCompletion(convId, input.transcriptPath || '', {
+            const comp = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
               canceledAt: resumedFromCancel ? '' : thread.canceledAt || '',
               bgTasksKilledAt: thread.bgTasksKilledAt || '',
             });
@@ -899,10 +918,15 @@ async function main() {
                 thread.threadId,
                 (freshT) => {
                   if (freshT.canceledAt) {
-                    const freshComp = extractThreadCompletion(convId, input.transcriptPath || '', {
-                      canceledAt: freshT.canceledAt,
-                      bgTasksKilledAt: freshT.bgTasksKilledAt || '',
-                    });
+                    const freshComp = extractAnyEngineCompletion(
+                      freshT,
+                      convId,
+                      input.transcriptPath || '',
+                      {
+                        canceledAt: freshT.canceledAt,
+                        bgTasksKilledAt: freshT.bgTasksKilledAt || '',
+                      },
+                    );
                     if (!hasNewUserTurnAfterCancel(freshT, freshComp)) return null;
                     clearManualCancelFieldsInRecord(
                       freshT,
@@ -1164,15 +1188,14 @@ async function main() {
         if (isTaskDossierRefreshThread(t)) return false;
         if (t.archived || t.coordinatorId !== convId || !t.lastCompletedAt) return false;
         if (t.pushedToCoordinatorAt || t.notifiedCoordinatorAt) return false;
-        const isCodex = getThreadEngineType(t) === 'codex';
-        if (isCodex && t.codex?.abnormalExit) return false;
+        const tEngine = getThreadEngineType(t);
+        if (tEngine === 'codex' && t.codex?.abnormalExit) return false;
+        if (tEngine === 'claude' && t.claude?.abnormalExit) return false;
         if (t.runState === 'RUN_STATE_IDLE' || t.runState !== 'RUN_STATE_RUNNING') {
-          const comp = isCodex
-            ? extractCodexThreadCompletion(t, { overrideEventsPath: getCodexEventsPath(t) })
-            : extractThreadCompletion(t.conversationId, '', {
-                canceledAt: t.canceledAt || '',
-                bgTasksKilledAt: t.bgTasksKilledAt || '',
-              });
+          const comp = extractAnyEngineCompletion(t, t.conversationId, '', {
+            canceledAt: t.canceledAt || '',
+            bgTasksKilledAt: t.bgTasksKilledAt || '',
+          });
           if (t.canceledAt) {
             if (!hasNewUserTurnAfterCancel(t, comp)) {
               return false;
@@ -1217,7 +1240,13 @@ async function main() {
           );
           const taskDisplayId = linkedTask && sameTaskScope ? getTaskDisplayId(linkedTask) : '';
           const taskTag = taskDisplayId ? ` \`[${taskDisplayId}]\`` : '';
-          const engineTag = getThreadEngineType(t) === 'codex' ? ' [`Codex CLI`]' : '';
+          const tEng = getThreadEngineType(t);
+          const engineTag =
+            tEng === 'claude'
+              ? ' [`Claude Code`]'
+              : tEng === 'codex'
+                ? ' [`Codex CLI`]'
+                : '';
           const gitNote = t.git?.lastCommit ? ` | Latest commit: \`${t.git.lastCommit}\`` : '';
           const sum = t.lastSummary ? `\n  > ${t.lastSummary.replace(/\r?\n+/g, ' ').slice(0, 260)}` : '';
           return `- **\`${displayId}\`**${taskTag}${engineTag} ${t.title} (\`${t.branch || 'read-only'}\`)${gitNote}${sum}`;

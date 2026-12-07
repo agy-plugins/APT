@@ -175,7 +175,7 @@ const TOOLS = [
   {
     name: 'dispatch_thread',
     description:
-      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads, so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex) and injects Shared Project Memory.',
+      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation (or Codex CLI / Claude Code CLI thread) via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads and Claude Code enforces --permission-mode dontAsk --tools Read,Grep,Glob, so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex or claude) and injects Shared Project Memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -233,21 +233,27 @@ const TOOLS = [
         },
         engine: {
           type: 'string',
-          enum: ['antigravity', 'codex'],
+          enum: ['antigravity', 'codex', 'claude'],
           description:
-            'Optional execution engine override: "antigravity" or "codex". MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (defaults to "antigravity"); pass ONLY when the user explicitly requests an engine override in chat (note: "codex" enforces read-only sandbox on all createWorktree=false/readonly/review threads, so write-needing main-repo integration/release or test threads require "antigravity" — ask the user first if readonly Settings default to "codex").',
+            'Optional execution engine override: "antigravity", "codex", or "claude". MUST be omitted by default so the user\'s configured per-mode Settings apply automatically (defaults to "antigravity"); pass ONLY when the user explicitly requests an engine override in chat (note: "codex" enforces read-only sandbox on all createWorktree=false/readonly/review threads and "claude" enforces dontAsk with Read,Grep,Glob, so write-needing main-repo integration/release or test threads require "antigravity" — ask the user first if readonly Settings default to "codex" or "claude").',
         },
         reasoningEffort: {
           type: 'string',
           enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
           description:
-            'Optional Codex CLI reasoning effort override when engine resolves to "codex". MUST be omitted by default; pass ONLY when the user explicitly requests a reasoning effort override in chat.',
+            'Optional reasoning/effort override when engine resolves to "codex" (minimal/low/medium/high/xhigh/max/ultra) or "claude" (--effort: low/medium/high/xhigh/max). MUST be omitted by default; pass ONLY when the user explicitly requests an effort override in chat.',
         },
         sandboxMode: {
           type: 'string',
           enum: ['read-only', 'workspace-write', 'danger-full-access'],
           description:
             'Optional Codex CLI sandbox mode override for worktree threads (readonly/review threads always run read-only). MUST be omitted by default; pass ONLY when the user explicitly requests a sandbox mode override in chat.',
+        },
+        permissionMode: {
+          type: 'string',
+          enum: ['bypassPermissions', 'acceptEdits', 'auto'],
+          description:
+            'Optional Claude Code permission mode override for worktree threads (readonly/review threads always force --permission-mode dontAsk --tools Read,Grep,Glob). MUST be omitted by default; pass ONLY when the user explicitly requests a permission mode override in chat.',
         },
         taskId: {
           type: 'string',
@@ -424,7 +430,8 @@ const TOOLS = [
         reasoningEffort: {
           type: 'string',
           enum: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-          description: 'Optional Codex CLI reasoning effort override when continuing a Codex thread.',
+          description:
+            'Optional reasoning/effort override when continuing a Codex CLI or Claude Code thread (Claude Code maps low/medium/high/xhigh/max to --effort).',
         },
         workspacePath: {
           type: 'string',
@@ -773,8 +780,11 @@ function formatThreadsMarkdown(snapshot) {
     );
   }
   for (const t of snapshot.threads) {
-    const isCodex = t.engine === 'codex' || String(t.conversationId || '').startsWith('codex:');
-    const engineCell = isCodex ? '`codex`' : '`agy`';
+    const convStr = String(t.conversationId || '');
+    const isClaude = t.engine === 'claude' || convStr.startsWith('claude:');
+    const isCodex = !isClaude && (t.engine === 'codex' || convStr.startsWith('codex:'));
+    const isExternalCli = isCodex || isClaude;
+    const engineCell = isClaude ? '`claude`' : isCodex ? '`codex`' : '`agy`';
     const state = t.archived
       ? 'ARCHIVED'
       : t.runState === 'RUN_STATE_RUNNING'
@@ -785,7 +795,7 @@ function formatThreadsMarkdown(snapshot) {
     const idCell = formatThreadIdLabel(t) || '-';
     const taskLabel = t.taskLocalId || t.taskId;
     const taskCell = taskLabel ? `\`${taskLabel}\`` : '-';
-    const link = isCodex ? `${t.title}` : `[${t.title}](conversation://${t.conversationId})`;
+    const link = isExternalCli ? `${t.title}` : `[${t.title}](conversation://${t.conversationId})`;
     const br = t.branch ? `\`${t.branch}\`` : '-';
     const git = t.git
       ? `+${t.git.aheadCount || 0} commits${t.git.merged && t.git.aheadCount > 0 ? ` (${t.git.mergeMethod || 'merged'})` : ''}, ${t.git.dirtyCount || 0} dirty`
@@ -835,8 +845,13 @@ async function handleToolCall(name, args = {}) {
       const displayId = getThreadDisplayId(t) || t.threadId;
       const idHeading = `**\`${displayId}\`**`;
       const threadTypeLabel = t.threadType || (t.worktreePath ? 'worktree' : 'readonly');
+      const isClaude = t.engine === 'claude';
       const isCodex = t.engine === 'codex';
-      const titlePart = isCodex ? `${t.title} (\`Codex CLI\`)` : `[${t.title}](conversation://${t.conversationId})`;
+      const titlePart = isClaude
+        ? `${t.title} (\`Claude Code\`)`
+        : isCodex
+          ? `${t.title} (\`Codex CLI\`)`
+          : `[${t.title}](conversation://${t.conversationId})`;
       const linkedTask = t.taskId
         ? queryTasksByKeys(openStoreDb(), [t.taskId])[t.taskId] || null
         : null;
@@ -879,10 +894,15 @@ async function handleToolCall(name, args = {}) {
               ...overrideWarningLines,
             ].join('\n')
           : '';
+      const engineMetaNote = isCodex && t.codex?.sandboxMode
+        ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})`
+        : isClaude && (t.claude?.permissionMode || t.claude?.effort)
+          ? ` (${[t.claude?.permissionMode ? `permission: \`${t.claude.permissionMode}\`` : '', t.claude?.effort ? `effort: \`${t.claude.effort}\`` : ''].filter(Boolean).join(', ')})`
+          : '';
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
         overrideBanner,
-        `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${isCodex && t.codex?.sandboxMode ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})` : ''}`,
+        `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${engineMetaNote}`,
         `- Conversation ID: \`${t.conversationId}\``,
         `- Project Scope: \`${t.workspaceKey}\`${t.projectId ? ` (projectId: \`${t.projectId}\`)` : ''}`,
         linkedTaskLabel ? `- Linked Task: \`${linkedTaskLabel}\`` : '',
@@ -1085,10 +1105,14 @@ async function handleToolCall(name, args = {}) {
       const branchName = res.deletedBranch || res.thread?.branch || '';
       const displayId = getThreadDisplayId(res.thread) || res.thread?.threadId || '';
       const idLabel = `\`${displayId}\``;
-      const isCodex = res.thread?.engine === 'codex' || String(res.thread?.conversationId || '').startsWith('codex:');
-      const threadTitleRef = isCodex
-        ? `${res.thread.title} (\`Codex CLI\`)`
-        : `[${res.thread.title}](conversation://${res.thread.conversationId})`;
+      const convStr = String(res.thread?.conversationId || '');
+      const isClaude = res.thread?.engine === 'claude' || convStr.startsWith('claude:');
+      const isCodex = !isClaude && (res.thread?.engine === 'codex' || convStr.startsWith('codex:'));
+      const threadTitleRef = isClaude
+        ? `${res.thread.title} (\`Claude Code\`)`
+        : isCodex
+          ? `${res.thread.title} (\`Codex CLI\`)`
+          : `[${res.thread.title}](conversation://${res.thread.conversationId})`;
       const lines = [
         `Archived thread ${idLabel} (${threadTitleRef}).`,
         `- Worktree removed: \`${res.worktreeRemoved}\`${res.worktreeRemoved && removedPath ? ` (\`${removedPath}\`)` : ''}`,

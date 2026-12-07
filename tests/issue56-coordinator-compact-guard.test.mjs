@@ -231,7 +231,7 @@ test('Issue #56 P0: Historical long session auto-recovers once and <CONTEXT_SUMM
     workspacePath: repoDir,
     repoRoot: repoDir,
     title: '[Coordinator] HistRepo',
-    directiveVersion: 22,
+    directiveVersion: 23,
     lastStepCount: 150,
   };
   saveRegistry(reg);
@@ -311,7 +311,7 @@ test('Issue #56 P0: Retired coordinator detects Antigravity 2.0 CHECKPOINT compa
     workspacePath: repoDir,
     repoRoot: repoDir,
     title: '[Coordinator] RetRepo',
-    directiveVersion: 22,
+    directiveVersion: 23,
     rebindSeq: 1,
     retiredCoordinatorIds: [oldConv],
   };
@@ -408,7 +408,7 @@ test('Issue #56 P0: First-turn retry / model-switch rollback (step_index 0->1->0
     env,
   );
   assert.match(extractInjectedTexts(a1).join('\n'), /Project Coordinator Standing Protocol/);
-  assert.equal(queryCoordinatorByScope(openStoreDb(), key)?.directiveVersion, 22);
+  assert.equal(queryCoordinatorByScope(openStoreDb(), key)?.directiveVersion, 23);
   assert.equal(queryCoordinatorByScope(openStoreDb(), key)?.lastStepCount, 1);
 
   // User switches model / retries turn 1 -> Antigravity drops previous step 1 SYSTEM_MESSAGE and writes second step_index: 0
@@ -536,7 +536,7 @@ test('Issue #56 P1: PreToolUse blocks active Coordinator edit_file/write_file on
     workspacePath: repoDir,
     repoRoot: repoDir,
     title: '[Coordinator] PtuRepo',
-    directiveVersion: 22,
+    directiveVersion: 23,
     retiredCoordinatorIds: [retiredConv],
   };
   reg.threads['thr-001'] = {
@@ -693,7 +693,7 @@ test('Issue #56 static contracts: rules/AGENTS.md boundary, hooks.json matcher, 
   assert.match(rulesMd, /Artifact/);
 
   const hookJs = readFileSync(HOOK_HANDLER_PATH, 'utf8');
-  assert.match(hookJs, /const\s+DIRECTIVE_VERSION\s*=\s*22\s*;/);
+  assert.match(hookJs, /const\s+DIRECTIVE_VERSION\s*=\s*23\s*;/);
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
 
   const mainMjs = readFileSync(join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
@@ -701,7 +701,7 @@ test('Issue #56 static contracts: rules/AGENTS.md boundary, hooks.json matcher, 
 
   const libTop = readdirSync(join(WORKTREE_ROOT, 'lib')).filter((f) => f.endsWith('.mjs'));
   const libEngines = readdirSync(join(WORKTREE_ROOT, 'lib', 'engines')).filter((f) => f.endsWith('.mjs'));
-  assert.equal(libTop.length + libEngines.length, 21);
+  assert.equal(libTop.length + libEngines.length, 24);
 
   for (const rel of [
     'lib/db.mjs',

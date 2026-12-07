@@ -58,7 +58,7 @@ test('hook-handler v18 directive, SKILL.md, rules/AGENTS.md, and MCP schema enfo
   const rulesMd = readFileSync(new URL('../rules/AGENTS.md', import.meta.url), 'utf8');
   const serverMjs = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
 
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*22\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*23\s*;/);
   assert.match(skillMd, /Follow the User's Language/i);
   assert.match(skillMd, /title.*taskPrompt.*active conversation language/i);
   assert.match(skillMd, /Read-only.*`createWorktree:\s*false`.*autonomously decide.*`archive_thread`.*without asking the user/i);
@@ -124,7 +124,7 @@ test('hook-handler v18 directive, SKILL.md, rules/AGENTS.md, and MCP schema enfo
   );
   assert.doesNotMatch(directive, /NEVER auto-archive/i);
   assert.doesNotMatch(directive, /archive Worktree code threads once confirmed merged/i);
-  assert.equal(loadRegistry().coordinators['__lang_hook__'].directiveVersion, 22);
+  assert.equal(loadRegistry().coordinators['__lang_hook__'].directiveVersion, 23);
 });
 
 test('detectPromptLanguage and buildWorkerPrompt localize Chinese tasks and preserve English templates', () => {
