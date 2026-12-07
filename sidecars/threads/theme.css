@@ -14678,6 +14678,11 @@ button.pt-ctask-cnt.is-review:focus-visible {
   border: 1px solid color-mix(in srgb, var(--pt-accent) 42%, transparent);
   color: var(--pt-accent);
 }
+.pt-dossier-bg-src-pill.is-coordinator {
+  background: color-mix(in srgb, #a78bfa 16%, transparent);
+  border: 1px solid color-mix(in srgb, #a78bfa 42%, transparent);
+  color: #c4b5fd;
+}
 .pt-dossier-bg-src-pill.is-manual {
   background: var(--pt-surface-2);
   border: 1px solid var(--pt-line);
@@ -14904,6 +14909,11 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-warn-soft) 68%, var(--pt-surface-1));
   color: var(--pt-warn);
 }
+.pt-dossier-review-alert.is-stale.is-armed {
+  border-color: color-mix(in srgb, var(--pt-stop-red, #ef4444) 50%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-stop-red, #ef4444) 12%, var(--pt-surface-1));
+  color: var(--pt-stop-red, #f87171);
+}
 .pt-dossier-review-alert.is-conflict,
 .pt-dossier-review-alert.is-missing {
   border-color: color-mix(in srgb, var(--pt-stop-red, #ef4444) 44%, var(--pt-line));
@@ -15011,6 +15021,9 @@ button.row-act.act-warn:hover:not(:disabled) {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 6px;
+}
+.pt-dossier-review-actions .is-stale-confirm {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pt-stop-red, #ef4444) 45%, transparent);
 }
 
 .pt-dossier-meta-card {
@@ -15858,6 +15871,11 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--pt-warn) 44%, transparent);
   color: #8a6108;
 }
+:root[data-theme="light"] .pt-dossier-review-alert.is-stale.is-armed {
+  background: #fef2f2;
+  border-color: color-mix(in srgb, #dc2626 42%, transparent);
+  color: #b91c1c;
+}
 :root[data-theme="light"] .pt-dossier-review-alert.is-conflict,
 :root[data-theme="light"] .pt-dossier-review-alert.is-missing {
   background: #fef2f2;
@@ -15921,6 +15939,11 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-accent) 12%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-accent) 38%, transparent);
   color: #1d4ed8;
+}
+:root[data-theme="light"] .pt-dossier-bg-src-pill.is-coordinator {
+  background: color-mix(in srgb, #7c3aed 10%, #ffffff);
+  border-color: color-mix(in srgb, #7c3aed 34%, transparent);
+  color: #6d28d9;
 }
 :root[data-theme="light"] .pt-dossier-bg-src-pill.is-manual {
   background: #f3f4f6;
@@ -16901,10 +16924,20 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   background: var(--pt-surface-1);
 }
+:root[data-status-tint="off"] .pt-dossier-review-alert.is-stale.is-armed {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-review-card,
 :root[data-theme="light"][data-status-tint="off"] .pt-dossier-review-card.is-missing {
   border-color: var(--pt-line);
   background: #ffffff;
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-dossier-review-alert.is-stale.is-armed {
+  border-color: var(--pt-line-strong);
+  background: #f3f4f6;
+  color: #1f2937;
 }
 :root[data-status-tint="off"] button.pt-ctask-cnt.is-review {
   background: var(--pt-surface-2);

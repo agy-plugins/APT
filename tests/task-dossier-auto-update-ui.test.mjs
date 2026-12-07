@@ -1201,6 +1201,7 @@ test('Static hygiene (#58): HTML IDs, CSS infinite=19, zero transition:all, .o2-
     extractFunctionSource(app, 'resetScopeOnWorkspaceChange'),
     extractFunctionSource(app, 'getDossierAutoSettingsDom'),
     extractFunctionSource(app, 'renderDossierAutoRefreshSettingsCard'),
+    extractFunctionSource(app, 'renderDossierTriggerSourcePillHtml'),
     extractFunctionSource(app, 'renderTaskDossierBgBar'),
   ].join('\n');
   const sliceCtx = {

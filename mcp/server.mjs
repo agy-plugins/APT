@@ -1409,6 +1409,22 @@ async function handleToolCall(name, args = {}) {
         if (action === 'update_dossier') {
           const t = res.task;
           const d = res.dossier || {};
+          if (res.stagedForReview || res.status === 'pending_review') {
+            const lines = [
+              `Staged full dossier update for task **\`${t.localId}\`** for manual diff review in View D (\`${d.briefPath || ''}\` was NOT overwritten because \`requireReview\` is enabled).`,
+              res.pendingReview?.candidateSha256
+                ? `- Candidate SHA-256: \`${res.pendingReview.candidateSha256.slice(0, 16)}\` (${res.pendingReview.candidateBytes || 0} bytes)`
+                : '',
+              `- Ask the user to review the Diff in View D (Task Dossier Overview) and click Confirm Overwrite or Discard Draft.`,
+            ].filter(Boolean);
+            return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+          }
+          if (res.noChange || res.status === 'ok') {
+            const lines = [
+              `No dossier changes needed for task **\`${t.localId}\`** (candidate matches current file \`${d.briefPath || ''}\`).`,
+            ];
+            return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+          }
           const lines = [
             `Updated dossier for task **\`${t.localId}\`** (section: \`${res.section}\`, mode: \`${res.mode}\`).`,
             `- File: \`${d.briefPath || ''}\` (${d.byteSize || 0} bytes)`,

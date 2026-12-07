@@ -148,6 +148,49 @@ process.stdout.write(JSON.stringify({ response: { sendMessage: { recipientId: 'o
   return shFile;
 }
 
+function spawnProcAsync(command, args, { cwd = WORKTREE_ROOT, env = process.env, input = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    const outChunks = [];
+    const errChunks = [];
+    child.stdout.on('data', (d) => outChunks.push(d));
+    child.stderr.on('data', (d) => errChunks.push(d));
+    child.on('error', reject);
+    child.on('close', (status) => {
+      resolve({
+        status,
+        stdout: Buffer.concat(outChunks).toString('utf8'),
+        stderr: Buffer.concat(errChunks).toString('utf8'),
+      });
+    });
+    if (input) child.stdin.write(input, 'utf8');
+    child.stdin.end();
+  });
+}
+
+async function callMcpBatch(env, requests) {
+  const input = `${requests.map((r) => JSON.stringify(r)).join('\n')}\n`;
+  const res = await spawnProcAsync(process.execPath, ['mcp/server.mjs'], {
+    cwd: WORKTREE_ROOT,
+    env: buildTestChildEnv({
+      ANTIGRAVITY_GEMINI_DIR: env.geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: env.appDataDir,
+    }),
+    input,
+  });
+  assert.equal(res.status, 0, `MCP server exited with ${res.status}: ${res.stderr}`);
+  return res.stdout
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
 function startMockLs(t) {
   let seq = 0;
   const conversations = {};
@@ -1065,6 +1108,7 @@ async function bootReviewUiSandbox({ onFetch, workspaceUris = ['/repo-rev'], ini
       `      dossierActionBusy: typeof dossierActionBusy !== 'undefined' ? dossierActionBusy : false,\n` +
       `      dossierReviewBusyAction: typeof dossierReviewBusyAction !== 'undefined' ? dossierReviewBusyAction : '',\n` +
       `      dossierReviewConflictNotice: typeof dossierReviewConflictNotice !== 'undefined' ? dossierReviewConflictNotice : '',\n` +
+      `      dossierReviewStaleConfirmKey: typeof dossierReviewStaleConfirmKey !== 'undefined' ? dossierReviewStaleConfirmKey : '',\n` +
       `      settingsScope: typeof settingsScope !== 'undefined' ? settingsScope : '',\n` +
       `      dossierAutoDraftRequireReview: typeof dossierAutoDraftRequireReview !== 'undefined' ? dossierAutoDraftRequireReview : undefined,\n` +
       `    }),\n` +
@@ -1236,10 +1280,14 @@ test('Static contracts: rev 27, 37 capabilities (task_dossier_review_approval), 
   for (const cls of [
     '.dossier-auto-review-field',
     'button.pt-ctask-cnt.is-review',
+    '.pt-dossier-bg-src-pill.is-coordinator',
     '.pt-dossier-review-card',
+    '.pt-dossier-review-alert.is-stale.is-armed',
+    '.pt-dossier-review-actions .is-stale-confirm',
     '.pt-dossier-diff-line.is-add',
     '.pt-dossier-diff-line.is-del',
     ':root[data-theme="light"] .pt-dossier-review-card',
+    ':root[data-theme="light"] .pt-dossier-bg-src-pill.is-coordinator',
     ':root[data-status-tint="off"] .pt-dossier-review-card',
     ':root[data-theme="light"][data-status-tint="off"] .pt-dossier-review-card',
   ]) {
@@ -1247,6 +1295,21 @@ test('Static contracts: rev 27, 37 capabilities (task_dossier_review_approval), 
   }
   assert.equal((cssSrc.match(/transition:\s*all\b/g) || []).length, 0, 'Zero transition: all allowed');
   assert.equal((cssSrc.match(/var\(--pt-surface\)/g) || []).length, 0, 'Zero bare var(--pt-surface) allowed');
+
+  // P3-3 & I18N hygiene: no duplicate dossierAutoDraftRequireReview resets, 3-locale coordinator pill & stale confirm keys present
+  const dupRequireReviewReset = appSrc.match(
+    /dossierAutoDraftRequireReview = '';\s*[\r\n]+\s*if \(typeof dossierAutoDraftRequireReview/g,
+  );
+  assert.equal(dupRequireReviewReset, null, 'Must not contain consecutive duplicate dossierAutoDraftRequireReview reset lines');
+  for (const key of [
+    'dossierBgSrcCoordPill:',
+    'dossierReviewApplyStaleConfirmBtn:',
+    'dossierReviewCancelConfirmBtn:',
+    'dossierReviewStaleConfirmHint:',
+  ]) {
+    assert.equal((appSrc.match(new RegExp(key, 'g')) || []).length, 3, `${key} must be defined in all 3 locales`);
+  }
+  assert.equal(/\bwindow\.confirm\s*\(/.test(appSrc), false, 'Native window.confirm is strictly forbidden');
 
   assert.match(appSrc, /timeoutMs:\s*0/);
   assert.match(appSrc, /allowGetFallback:\s*false/);
@@ -1618,9 +1681,72 @@ test('Backend interception: auto & manual refreshes stage drafts when requireRev
   assert.equal(identDossierRes.pendingReview, null);
   assert.equal(existsSync(draftPath2), false, 'Old pending draft cleaned when identical result settles ok');
 
-  // Next trigger manual refresh, write DIFFERENT candidate, mark side-thread archived AND dossierRefreshStatus='applied'
-  // while task.lastDossierRefresh.status remains 'running' -> getTaskDossier triggers syncTaskLastDossierRefreshFromArchivedThread
-  // which MUST intercept into pending_review rather than overwriting dossier when requireReview=true!
+  // P3-2: Historical 'applied' thread MUST NOT be downgraded back into 'pending_review' even after requireReview=true!
+  // Check both syncTaskLastDossierRefreshFromArchivedThread (via getTaskDossierForScope) AND probeTaskDossierRefreshThread directly
+  const manAppliedHist = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    taskId: localId,
+  });
+  const candHist = `# [${localId}] Manual Review Gate\n\n## 背景与目标\n\nHistorical applied content.\n`;
+  writeTranscriptLogs(env.appDataDir, manAppliedHist.backgroundRefresh.conversationId, [
+    {
+      step_index: 0,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-03T01:06:30Z',
+      content: `${DOSSIER_BEGIN_MARKER}\n${candHist}${DOSSIER_END_MARKER}`,
+      tool_calls: [],
+    },
+  ]);
+  const histRow = db
+    .prepare('SELECT extra_json FROM threads WHERE thread_id = ?')
+    .get(manAppliedHist.backgroundRefresh.threadId);
+  const histExtra = JSON.parse(histRow.extra_json || '{}');
+  histExtra.dossierRefreshStatus = 'applied';
+  histExtra.dossierCandidateSha256 = computeDossierContentSha256(candHist);
+  histExtra.dossierBaseSha256 = computeDossierContentSha256(dossierBeforeRec);
+  db.prepare('UPDATE threads SET archived = 1, extra_json = ? WHERE thread_id = ?').run(
+    JSON.stringify(histExtra),
+    manAppliedHist.backgroundRefresh.threadId,
+  );
+  ls.conversations[manAppliedHist.backgroundRefresh.conversationId].state.runState = 'RUN_STATE_IDLE';
+  const histDossierRes = await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId });
+  assert.equal(histDossierRes.pendingReview, null, 'Historical applied result must NOT be downgraded to pending_review');
+  assert.equal(histDossierRes.backgroundRefresh.status, 'applied');
+
+  const manAppliedProbeHist = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    taskId: localId,
+  });
+  const histRow2 = db
+    .prepare('SELECT extra_json FROM threads WHERE thread_id = ?')
+    .get(manAppliedProbeHist.backgroundRefresh.threadId);
+  const histExtra2 = JSON.parse(histRow2.extra_json || '{}');
+  histExtra2.dossierRefreshStatus = 'applied';
+  histExtra2.dossierCandidateSha256 = computeDossierContentSha256(candHist);
+  histExtra2.dossierBaseSha256 = computeDossierContentSha256(dossierBeforeRec);
+  db.prepare('UPDATE threads SET archived = 1, extra_json = ? WHERE thread_id = ?').run(
+    JSON.stringify(histExtra2),
+    manAppliedProbeHist.backgroundRefresh.threadId,
+  );
+  writeTranscriptLogs(env.appDataDir, manAppliedProbeHist.backgroundRefresh.conversationId, [
+    {
+      step_index: 0,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-03T01:06:40Z',
+      content: `${DOSSIER_BEGIN_MARKER}\n${candHist}${DOSSIER_END_MARKER}`,
+      tool_calls: [],
+    },
+  ]);
+  const histProbeRes = await probeTaskDossierRefreshThread(manAppliedProbeHist.backgroundRefresh.threadId);
+  assert.equal(histProbeRes.alreadyArchived, true);
+  assert.equal(histProbeRes.healed, true);
+  const taskAfterProbeHist = queryTasksByKeys(db, [taskKey])[taskKey];
+  assert.equal(taskAfterProbeHist.lastDossierRefresh.status, 'applied');
+  assert.equal(readFileSync(dossierPath, 'utf8'), dossierBeforeRec);
+
+  // Archive recovery path for interrupted 'running' side-thread -> intercepts into pending_review and stages disk draft
   const manRec = await executeTaskDossierAction({
     action: 'refresh_background',
     workspacePath: repoDir,
@@ -1636,15 +1762,7 @@ test('Backend interception: auto & manual refreshes stage drafts when requireRev
       tool_calls: [],
     },
   ]);
-  const recRow = db
-    .prepare('SELECT extra_json FROM threads WHERE thread_id = ?')
-    .get(manRec.backgroundRefresh.threadId);
-  const recExtra = JSON.parse(recRow.extra_json || '{}');
-  recExtra.dossierRefreshStatus = 'applied';
-  recExtra.dossierCandidateSha256 = computeDossierContentSha256(candRec);
-  recExtra.dossierBaseSha256 = computeDossierContentSha256(dossierBeforeRec);
-  db.prepare('UPDATE threads SET archived = 1, extra_json = ? WHERE thread_id = ?').run(
-    JSON.stringify(recExtra),
+  db.prepare('UPDATE threads SET archived = 1 WHERE thread_id = ?').run(
     manRec.backgroundRefresh.threadId,
   );
   const recDossierRes = await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId });
@@ -1654,6 +1772,118 @@ test('Backend interception: auto & manual refreshes stage drafts when requireRev
     dossierBeforeRec,
     'Archive recovery MUST NOT overwrite dossier when requireReview=true',
   );
+
+  // P2-2: candidateSha256 === baseSha256 short-circuits to 'ok' (cleans old draft) even if Layer 1 updated disk meantime!
+  // 1) finalizeTaskDossierRefreshThread
+  const manNoopFin = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    taskId: localId,
+  });
+  const baselineBeforeLayer1 = readFileSync(dossierPath, 'utf8');
+  appendDeterministicDossierTimelineEvent({
+    db,
+    task: queryTasksByKeys(db, [taskKey])[taskKey],
+    taskKey,
+    thread: { threadId: worker.threadId, localId: 'thr-902', title: 'Layer 1 append during run' },
+    eventKind: 'thread_completed',
+    eventKey: 'p2-2-fin-key',
+    summaryText: 'Layer 1 appended while model returned baseline unchanged',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+  });
+  const afterL1Fin = readFileSync(dossierPath, 'utf8');
+  assert.notEqual(computeDossierContentSha256(afterL1Fin), computeDossierContentSha256(baselineBeforeLayer1));
+  writeTranscriptLogs(env.appDataDir, manNoopFin.backgroundRefresh.conversationId, [
+    {
+      step_index: 0,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-03T01:07:20Z',
+      content: `${DOSSIER_BEGIN_MARKER}\n${baselineBeforeLayer1}${DOSSIER_END_MARKER}`,
+      tool_calls: [],
+    },
+  ]);
+  ls.conversations[manNoopFin.backgroundRefresh.conversationId].state.runState = 'RUN_STATE_IDLE';
+  const finNoop = await finalizeTaskDossierRefreshThread({ threadId: manNoopFin.backgroundRefresh.threadId });
+  assert.equal(finNoop.backgroundRefresh.status, 'ok');
+  assert.equal(finNoop.pendingReview ?? null, null);
+  assert.equal((await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId })).pendingReview, null);
+  assert.equal(readFileSync(dossierPath, 'utf8'), afterL1Fin, 'Must preserve Layer 1 append and avoid overwriting');
+
+  // 2) probeTaskDossierRefreshThread with candidateSha256 === baseSha256 while disk advanced
+  const manNoopProbe = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    taskId: localId,
+  });
+  appendDeterministicDossierTimelineEvent({
+    db,
+    task: queryTasksByKeys(db, [taskKey])[taskKey],
+    taskKey,
+    thread: { threadId: worker.threadId, localId: 'thr-903', title: 'Layer 1 append during probe' },
+    eventKind: 'thread_completed',
+    eventKey: 'p2-2-probe-key',
+    summaryText: 'Second Layer 1 append during unchanged refresh',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+  });
+  const afterL1Probe = readFileSync(dossierPath, 'utf8');
+  writeTranscriptLogs(env.appDataDir, manNoopProbe.backgroundRefresh.conversationId, [
+    {
+      step_index: 0,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-03T01:07:30Z',
+      content: `${DOSSIER_BEGIN_MARKER}\n${afterL1Fin}${DOSSIER_END_MARKER}`,
+      tool_calls: [],
+    },
+  ]);
+  ls.conversations[manNoopProbe.backgroundRefresh.conversationId].state.runState = 'RUN_STATE_IDLE';
+  const probeNoop = await probeTaskDossierRefreshThread(manNoopProbe.backgroundRefresh.threadId);
+  assert.equal(probeNoop.result.backgroundRefresh.status, 'ok');
+  assert.equal(probeNoop.result.pendingReview ?? null, null);
+  assert.equal((await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId })).pendingReview, null);
+  assert.equal(readFileSync(dossierPath, 'utf8'), afterL1Probe);
+
+  // 3) syncTaskLastDossierRefreshFromArchivedThread with candidateSha256 === baseSha256 while disk advanced
+  const manNoopArch = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    taskId: localId,
+  });
+  appendDeterministicDossierTimelineEvent({
+    db,
+    task: queryTasksByKeys(db, [taskKey])[taskKey],
+    taskKey,
+    thread: { threadId: worker.threadId, localId: 'thr-904', title: 'Layer 1 append during archive sync' },
+    eventKind: 'thread_completed',
+    eventKey: 'p2-2-arch-key',
+    summaryText: 'Third Layer 1 append during archived unchanged refresh',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+  });
+  const afterL1Arch = readFileSync(dossierPath, 'utf8');
+  writeTranscriptLogs(env.appDataDir, manNoopArch.backgroundRefresh.conversationId, [
+    {
+      step_index: 0,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-03T01:07:40Z',
+      content: `${DOSSIER_BEGIN_MARKER}\n${afterL1Probe}${DOSSIER_END_MARKER}`,
+      tool_calls: [],
+    },
+  ]);
+  db.prepare('UPDATE threads SET archived = 1 WHERE thread_id = ?').run(
+    manNoopArch.backgroundRefresh.threadId,
+  );
+  const archNoopRes = await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId });
+  assert.equal(archNoopRes.backgroundRefresh.status, 'ok');
+  assert.equal(archNoopRes.pendingReview, null);
+  assert.equal(readFileSync(dossierPath, 'utf8'), afterL1Arch);
 
   // Symlink escape guard inside draft dir
   if (process.platform !== 'win32') {
@@ -1716,6 +1946,128 @@ test('Backend interception: auto & manual refreshes stage drafts when requireRev
   assert.equal(readFileSync(dossierPath, 'utf8'), candDirect);
   assert.ok(createTaskService);
   assert.ok(resolveTaskDossierDraftDir);
+});
+
+test('P2-1 MCP manage_tasks(action="update_dossier", section="full"): stages pending_review (coordinator) when requireReview=true, skips identical bytes, keeps partial sections & default direct write', async (t) => {
+  const env = createTempEnv(t, 'pt-rev-mcp-full-');
+  const repoDir = join(env.tempRoot, 'repo-mcp-full');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-mcp-rev';
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId });
+
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Coordinator Full Gate',
+    goal: 'Route coordinator full overwrite through review when enabled',
+  });
+  const localId = created.task.localId;
+  const db = openStoreDb(env.stateDir);
+  ensureTaskDossierFileInitialized({
+    db,
+    task: created.task,
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+  });
+  const dossierPath = join(repoDir, '.agents', 'tasks', `${localId}.md`);
+  const initialDiskMd = readFileSync(dossierPath, 'utf8');
+
+  // Enable requireReview=true globally
+  saveSettings({ scope: 'global', dossierAutoRefresh: { requireReview: true } });
+
+  // 1. Real MCP stdio JSON-RPC call: update_dossier(section="full") stages draft & notifies coordinator
+  const coordFullMd = `# [${localId}] Coordinator Full Gate\n\n## 背景与目标\n\nStaged via MCP update_dossier(full).\n`;
+  const [rpcStagedRes] = await callMcpBatch(env, [
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'update_dossier',
+          workspacePath: repoDir,
+          coordinatorId: coordId,
+          taskId: localId,
+          section: 'full',
+          content: coordFullMd,
+          reason: 'Coordinator reorganization',
+        },
+      },
+    },
+  ]);
+  const stagedText = rpcStagedRes?.result?.content?.[0]?.text || '';
+  assert.match(stagedText, /pending_review|View D|人工审阅/);
+  assert.equal(readFileSync(dossierPath, 'utf8'), initialDiskMd, 'requireReview=true MUST NOT overwrite disk via section=full');
+
+  const dosAfterCoord = await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId });
+  assert.equal(dosAfterCoord.pendingReview.status, 'pending_review');
+  assert.equal(dosAfterCoord.pendingReview.triggerSource, 'coordinator');
+  assert.equal(dosAfterCoord.pendingReview.candidateContent, coordFullMd);
+  const coordDraftPath = resolveTaskDossierDraftPath({
+    stateDir: env.stateDir,
+    scopeKey,
+    task: { localId },
+    candidateSha256: computeDossierContentSha256(coordFullMd),
+  }).absPath;
+  assert.equal(existsSync(coordDraftPath), true);
+
+  // 2. Empty diff (identical bytes to current disk) via section=full short-circuits to 'ok' & cleans old draft
+  const [rpcIdentRes] = await callMcpBatch(env, [
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'update_dossier',
+          workspacePath: repoDir,
+          coordinatorId: coordId,
+          taskId: localId,
+          section: 'full',
+          content: initialDiskMd,
+        },
+      },
+    },
+  ]);
+  const identText = rpcIdentRes?.result?.content?.[0]?.text || '';
+  assert.match(identText, /No dossier changes needed|跳过空审阅|内容一致|status:\s*ok/);
+  const dosAfterIdent = await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId });
+  assert.equal(dosAfterIdent.pendingReview, null);
+  assert.equal(existsSync(coordDraftPath), false);
+
+  // 3. Partial section edit (section="solution") STILL writes directly despite requireReview=true
+  const solRes = await manageTasks({
+    action: 'update_dossier',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId: localId,
+    section: 'solution',
+    content: '- Direct partial section update bypasses full-rewrite review gate.',
+    reason: 'Partial architecture note',
+  });
+  assert.equal(solRes.ok, true);
+  assert.match(readFileSync(dossierPath, 'utf8'), /Direct partial section update/);
+
+  // 4. requireReview=false (default): update_dossier(section="full") writes directly to disk immediately
+  saveSettings({ scope: 'project', workspaceKey: scopeKey, dossierAutoRefresh: { requireReview: false } });
+  const directFullMd = `# [${localId}] Coordinator Full Gate\n\n## 背景与目标\n\nDirect overwrite when requireReview=false.\n`;
+  const directRes = await manageTasks({
+    action: 'update_dossier',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId: localId,
+    section: 'full',
+    content: directFullMd,
+  });
+  assert.equal(directRes.ok, true);
+  assert.notEqual(directRes.status, 'pending_review');
+  assert.equal(readFileSync(dossierPath, 'utf8'), directFullMd);
 });
 
 test('Sidecar HTTP E2E: /api/state dossierPendingReview, /api/task_dossier pendingReview, dual-hash 409 conflicts, tamper fail-closed, apply & discard & 403 isolation', async (t) => {
@@ -1966,6 +2318,30 @@ test('Sidecar HTTP E2E: /api/state dossierPendingReview, /api/task_dossier pendi
   assert.equal(errMissing.status, 404);
   assert.equal(errMissing.json.errorCode, 'draft_missing');
 
+  // P3-1: discard_pending_review fails closed when expectedCandidateSha256 is missing (400) or mismatched (409)
+  const errDiscardMissingSha = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'discard_pending_review',
+      workspacePath: repoA,
+      taskId: localId,
+    },
+  });
+  assert.equal(errDiscardMissingSha.status, 400);
+  assert.equal(errDiscardMissingSha.json.errorCode, 'invalid_request');
+
+  const errDiscardMismatchSha = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'discard_pending_review',
+      workspacePath: repoA,
+      taskId: localId,
+      expectedCandidateSha256: 'e'.repeat(64),
+    },
+  });
+  assert.equal(errDiscardMismatchSha.status, 409);
+  assert.equal(errDiscardMismatchSha.json.errorCode, 'dossier_conflict');
+
   const okDiscard = await sidecar.request('/api/task_dossier_action', {
     method: 'POST',
     body: {
@@ -2181,6 +2557,29 @@ test('Frontend UI integration: 3-state Settings toggle, View A clickable badge -
         };
       }
       if (url.startsWith('/api/task_dossier')) {
+        if (url.includes('taskId=tsk-071')) {
+          return {
+            status: 200,
+            json: {
+              ok: true,
+              task: { taskKey: 'tsk-071', localId: 'tsk-071', title: 'Other Task', status: 'active' },
+              dossier: {
+                exists: true,
+                content: '# [tsk-071] Other Task\n',
+                markdown: '# [tsk-071] Other Task\n',
+                contentSha256: 'sha-other-001',
+                todos: [],
+                pendingReview: null,
+                backgroundRefresh: null,
+              },
+              pendingReview: null,
+              timeline: [],
+              linkedThreads: [],
+              docs: [],
+              serverInfo,
+            },
+          };
+        }
         return {
           status: 200,
           json: {
@@ -2224,6 +2623,16 @@ test('Frontend UI integration: 3-state Settings toggle, View A clickable badge -
                 dossierPendingReview: activePendingReview
                   ? { status: 'pending_review', candidateSha256: activePendingReview.candidateSha256 }
                   : null,
+              },
+              {
+                taskKey: 'tsk-071',
+                localId: 'tsk-071',
+                title: 'Other Task',
+                status: 'active',
+                summary: 'Secondary task',
+                threadIds: [],
+                counts: { total: 0, running: 0, waiting: 0, completed: 0, archived: 0 },
+                dossierPendingReview: null,
               },
             ],
             threads: [],
@@ -2303,7 +2712,7 @@ test('Frontend UI integration: 3-state Settings toggle, View A clickable badge -
   assert.equal(expandedFoldBtn.getAttribute('aria-expanded'), 'true');
   assert.ok(sb.doc.querySelector('#dossier-review-panel .pt-dossier-diff-fold-lines'));
 
-  // Simulate 409 conflict on Confirm Overwrite -> inline alert, auto-refreshed SHA, zero native dialogs!
+  // Simulate 409 conflict on Confirm Overwrite -> inline alert, auto-refreshed SHA (staleBase=true), zero native dialogs!
   nextConflictOnce = true;
   sb.doc.getElementById('btn-dossier-review-apply').click();
   await flushMicrotasks(8);
@@ -2312,15 +2721,131 @@ test('Frontend UI integration: 3-state Settings toggle, View A clickable badge -
   assert.ok(conflictEl, '409 must render inline conflict banner in #dossier-review-panel');
   assert.ok(sb.doc.querySelector('#dossier-review-panel .pt-dossier-review-alert.is-stale'), 'staleBase alert must appear');
 
-  // Retry Confirm Overwrite with updated expectedCurrentSha256 -> succeeds and closes review panel
+  // P2-3: With staleBase=true, 1st click enters inline two-step confirmation without POST; Cancel / dossier change / task switch auto-reset!
+  const applyBtnBeforeArm = sb.doc.getElementById('btn-dossier-review-apply');
+  assert.equal(applyBtnBeforeArm.getAttribute('data-stale-armed'), '0');
+  assert.equal(Boolean(sb.doc.getElementById('btn-dossier-review-cancel-confirm')), false);
+  const applyPostsBefore1stClick = postPayloads.filter(
+    (p) => p.url.startsWith('/api/task_dossier_action') && p.body.action === 'apply_pending_review',
+  ).length;
+
+  applyBtnBeforeArm.click();
+  await flushMicrotasks(4);
+  assert.equal(sb.nativeDialogs.length, 0);
+  const applyPostsAfter1stClick = postPayloads.filter(
+    (p) => p.url.startsWith('/api/task_dossier_action') && p.body.action === 'apply_pending_review',
+  ).length;
+  assert.equal(
+    applyPostsAfter1stClick,
+    applyPostsBefore1stClick,
+    'First click on staleBase=true MUST arm inline confirmation instead of firing apply POST',
+  );
+  const applyBtnArmed = sb.doc.getElementById('btn-dossier-review-apply');
+  const cancelConfirmBtn = sb.doc.getElementById('btn-dossier-review-cancel-confirm');
+  assert.equal(applyBtnArmed.getAttribute('data-stale-armed'), '1');
+  assert.ok(applyBtnArmed.className.includes('is-stale-confirm'));
+  assert.match(applyBtnArmed.textContent, /Click Again to Confirm Overwrite/);
+  assert.ok(cancelConfirmBtn, 'Inline Cancel confirmation button must render when armed');
+  sb.api.applyLocale('zh-CN');
+  assert.match(sb.doc.getElementById('btn-dossier-review-apply').textContent, /再次点击确认覆盖最新改动/);
+  assert.match(sb.doc.getElementById('btn-dossier-review-cancel-confirm').textContent, /取消/);
+  sb.api.applyLocale('zh-TW');
+  assert.match(sb.doc.getElementById('btn-dossier-review-apply').textContent, /再次點擊確認覆寫最新異動/);
+  sb.api.applyLocale('en');
+
+  // Cancel button disarms without sending POST
+  sb.doc.getElementById('btn-dossier-review-cancel-confirm').click();
+  await flushMicrotasks(4);
+  assert.equal(sb.doc.getElementById('btn-dossier-review-apply').getAttribute('data-stale-armed'), '0');
+  assert.equal(Boolean(sb.doc.getElementById('btn-dossier-review-cancel-confirm')), false);
+
+  // Re-arm, then advance currentSha256 (dossier changed) -> reload auto-resets armed state
+  sb.doc.getElementById('btn-dossier-review-apply').click();
+  await flushMicrotasks(4);
+  assert.equal(sb.doc.getElementById('btn-dossier-review-apply').getAttribute('data-stale-armed'), '1');
+  curSha = 'sha-cur-003';
+  activePendingReview = { ...activePendingReview, currentSha256: curSha, staleBase: true };
+  await sb.api.openTaskDossierDrawer('tsk-070', { view: 'overview' });
+  await flushMicrotasks(6);
+  assert.equal(sb.doc.getElementById('btn-dossier-review-apply').getAttribute('data-stale-armed'), '0');
+  assert.equal(Boolean(sb.doc.getElementById('btn-dossier-review-cancel-confirm')), false);
+
+  // Re-arm, switch to tsk-071 and back -> task switch auto-resets armed state
+  sb.doc.getElementById('btn-dossier-review-apply').click();
+  await flushMicrotasks(4);
+  assert.equal(sb.doc.getElementById('btn-dossier-review-apply').getAttribute('data-stale-armed'), '1');
+  await sb.api.openTaskDossierDrawer('tsk-071', { view: 'overview' });
+  await flushMicrotasks(6);
+  assert.equal(sb.api.getState().dossierReviewStaleConfirmKey, '');
+  await sb.api.openTaskDossierDrawer('tsk-070', { view: 'overview' });
+  await flushMicrotasks(6);
+  assert.equal(sb.doc.getElementById('btn-dossier-review-apply').getAttribute('data-stale-armed'), '0');
+
+  // Re-arm (1st click) -> 2nd click actually submits apply_pending_review with latest expectedCurrentSha256 & closes panel!
+  sb.doc.getElementById('btn-dossier-review-apply').click();
+  await flushMicrotasks(4);
+  assert.equal(sb.doc.getElementById('btn-dossier-review-apply').getAttribute('data-stale-armed'), '1');
   sb.doc.getElementById('btn-dossier-review-apply').click();
   await flushMicrotasks(8);
   assert.equal(Boolean(sb.doc.getElementById('dossier-review-panel')), false);
   const applyPost = postPayloads.filter((p) => p.url.startsWith('/api/task_dossier_action')).at(-1);
   assert.equal(applyPost.method, 'POST');
   assert.equal(applyPost.body.action, 'apply_pending_review');
-  assert.equal(applyPost.body.expectedCurrentSha256, 'sha-cur-002');
+  assert.equal(applyPost.body.expectedCurrentSha256, 'sha-cur-003');
   assert.equal(applyPost.body.expectedCandidateSha256, candSha);
+
+  // P2-1 View D badge 3-locale verification for triggerSource='coordinator' & discard auto-resets armed confirm
+  activePendingReview = {
+    status: 'pending_review',
+    triggerSource: 'coordinator',
+    localId: 'tsk-070',
+    candidateSha256: 'sha-coord-001',
+    currentSha256: curSha,
+    baseSha256: 'sha-old-coord-000',
+    staleBase: true,
+    draftMissing: false,
+    candidateContent: candMd,
+  };
+  await sb.api.openTaskDossierDrawer('tsk-070', { view: 'overview' });
+  await flushMicrotasks(6);
+  sb.api.applyLocale('en');
+  assert.equal(sb.doc.querySelector('#dossier-review-panel .pt-dossier-bg-src-pill.is-coordinator').textContent, 'Coordinator');
+  sb.api.applyLocale('zh-CN');
+  assert.equal(sb.doc.querySelector('#dossier-review-panel .pt-dossier-bg-src-pill.is-coordinator').textContent, '总控');
+  sb.api.applyLocale('zh-TW');
+  assert.equal(sb.doc.querySelector('#dossier-review-panel .pt-dossier-bg-src-pill.is-coordinator').textContent, '總控');
+  sb.api.applyLocale('en');
+  // Arm stale confirm then click Discard Draft -> auto-disarms & discards
+  sb.doc.getElementById('btn-dossier-review-apply').click();
+  await flushMicrotasks(4);
+  assert.equal(sb.doc.getElementById('btn-dossier-review-apply').getAttribute('data-stale-armed'), '1');
+  sb.doc.getElementById('btn-dossier-review-discard').click();
+  await flushMicrotasks(8);
+  assert.equal(sb.api.getState().dossierReviewStaleConfirmKey, '');
+  assert.equal(Boolean(sb.doc.getElementById('dossier-review-panel')), false);
+
+  // P3-5 Frontend Diff degradation path when m * n > 250_000
+  const largeOld = [
+    '# Shared Prefix',
+    ...Array.from({ length: 520 }, (_, i) => `old line ${i}`),
+    '# Shared Suffix',
+  ].join('\n');
+  const largeNew = [
+    '# Shared Prefix',
+    ...Array.from({ length: 520 }, (_, i) => `new line ${i}`),
+    '# Shared Suffix',
+  ].join('\n');
+  const largeDiff = sb.api.computeDossierLineDiff(largeOld, largeNew);
+  assert.equal(Array.isArray(largeDiff), true);
+  assert.equal(largeDiff.length, 1042);
+  assert.equal(largeDiff.filter((l) => l.type === 'del').length, 520);
+  assert.equal(largeDiff.filter((l) => l.type === 'add').length, 520);
+  assert.equal(largeDiff[0].type, 'equal');
+  assert.equal(largeDiff[0].text, '# Shared Prefix');
+  assert.equal(largeDiff[1].type, 'del');
+  assert.equal(largeDiff[521].type, 'add');
+  assert.equal(largeDiff.at(-1).type, 'equal');
+  assert.equal(largeDiff.at(-1).text, '# Shared Suffix');
 
   // Test draftMissing + Discard flow & 3-locale switching
   activePendingReview = {

@@ -1446,6 +1446,7 @@
       dossierAutoUnsupportedErr:
         'Sidecar backend is outdated (missing dossier auto-update support). Reload the plugin or Antigravity window.',
       dossierBgSrcAutoPill: 'Auto',
+      dossierBgSrcCoordPill: 'Coordinator',
       dossierBgSrcManualPill: 'Manual',
       dossierBgAutoRunningText: (tid) =>
         tid ? `Auto-updating dossier in background (${tid})` : 'Auto-updating dossier in background',
@@ -1497,7 +1498,11 @@
       dossierReviewFoldLabel: (n) => `Show ${n} unchanged lines`,
       dossierReviewUnfoldHideLabel: (n) => `Collapse ${n} unchanged lines`,
       dossierReviewApplyBtn: 'Confirm Overwrite',
+      dossierReviewApplyStaleConfirmBtn: 'Click Again to Confirm Overwrite',
       dossierReviewApplyingBtn: 'Applying…',
+      dossierReviewCancelConfirmBtn: 'Cancel',
+      dossierReviewStaleConfirmHint:
+        'Baseline changed: click again to confirm overwriting newer dossier changes, or click Cancel.',
       dossierReviewDiscardBtn: 'Discard Draft',
       dossierReviewDiscardingBtn: 'Discarding…',
       dossierReviewAppliedToast: 'Dossier updated from reviewed AI draft',
@@ -3126,6 +3131,7 @@
       dossierAutoUnsupportedErr:
         '当前 Sidecar 后端版本过旧（暂不支持档案自动更新配置），请重载插件或 Antigravity 窗口。',
       dossierBgSrcAutoPill: '自动',
+      dossierBgSrcCoordPill: '总控',
       dossierBgSrcManualPill: '手动',
       dossierBgAutoRunningText: (tid) =>
         tid ? `后台正在自动整理档案 ${tid}` : '后台正在自动整理档案',
@@ -3175,7 +3181,11 @@
       dossierReviewFoldLabel: (n) => `展开 ${n} 行未改动内容`,
       dossierReviewUnfoldHideLabel: (n) => `收起 ${n} 行未改动内容`,
       dossierReviewApplyBtn: '确认覆盖',
+      dossierReviewApplyStaleConfirmBtn: '再次点击确认覆盖最新改动',
       dossierReviewApplyingBtn: '覆盖中…',
+      dossierReviewCancelConfirmBtn: '取消',
+      dossierReviewStaleConfirmHint:
+        '基准已过期：再次点击将直接覆盖期间新增的档案改动，或点击取消。',
       dossierReviewDiscardBtn: '舍弃草稿',
       dossierReviewDiscardingBtn: '舍弃中…',
       dossierReviewAppliedToast: '已按审阅结果确认覆盖任务档案',
@@ -4794,6 +4804,7 @@
       dossierAutoUnsupportedErr:
         '目前 Sidecar 後端版本過舊（暫不支援檔案自動更新設定），請重載外掛或 Antigravity 視窗。',
       dossierBgSrcAutoPill: '自動',
+      dossierBgSrcCoordPill: '總控',
       dossierBgSrcManualPill: '手動',
       dossierBgAutoRunningText: (tid) =>
         tid ? `背景正在自動整理檔案 ${tid}` : '背景正在自動整理檔案',
@@ -4843,7 +4854,11 @@
       dossierReviewFoldLabel: (n) => `展開 ${n} 行未變動內容`,
       dossierReviewUnfoldHideLabel: (n) => `收起 ${n} 行未變動內容`,
       dossierReviewApplyBtn: '確認覆寫',
+      dossierReviewApplyStaleConfirmBtn: '再次點擊確認覆寫最新異動',
       dossierReviewApplyingBtn: '覆寫中…',
+      dossierReviewCancelConfirmBtn: '取消',
+      dossierReviewStaleConfirmHint:
+        '基準已過期：再次點擊將直接覆寫期間新增的檔案異動，或點擊取消。',
       dossierReviewDiscardBtn: '捨棄草稿',
       dossierReviewDiscardingBtn: '捨棄中…',
       dossierReviewAppliedToast: '已依審閱結果確認覆寫任務檔案',
@@ -5370,6 +5385,7 @@
   let dossierTodoConflictNotice = '';
   let dossierReviewConflictNotice = '';
   let dossierReviewBusyAction = '';
+  let dossierReviewStaleConfirmKey = '';
   const dossierReviewDiffExpandedSet = new Set();
   let dossierTodoImeComposing = false;
   let dossierTodoDragState = null;
@@ -6334,9 +6350,9 @@
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
     if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
-    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
     if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
     if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     clearToast();
@@ -6441,6 +6457,7 @@
         if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
         if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
         if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+        if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
         if (typeof dossierReviewDiffExpandedSet !== 'undefined') {
           dossierReviewDiffExpandedSet.clear();
         }
@@ -13095,6 +13112,30 @@
     `;
   }
 
+  function renderDossierTriggerSourcePillHtml(triggerSource, autoReason = '', t = L()) {
+    const rawSrc = String(triggerSource || '').trim().toLowerCase();
+    const normSrc =
+      rawSrc === 'auto' ? 'auto' : rawSrc === 'coordinator' ? 'coordinator' : 'manual';
+    const isAuto = normSrc === 'auto';
+    const cleanReason = String(autoReason || '').trim().toLowerCase();
+    const reasonLabel =
+      isAuto && cleanReason ? String(t.dossierAutoReasonLabels?.[cleanReason] || '') : '';
+    const srcPillTitle = reasonLabel ? ` title="${esc(reasonLabel)}"` : '';
+    const clsSuffix =
+      normSrc === 'auto'
+        ? 'is-auto'
+        : normSrc === 'coordinator'
+          ? 'is-coordinator'
+          : 'is-manual';
+    const srcLabel =
+      normSrc === 'auto'
+        ? t.dossierBgSrcAutoPill
+        : normSrc === 'coordinator'
+          ? t.dossierBgSrcCoordPill
+          : t.dossierBgSrcManualPill;
+    return `<span class="pt-dossier-bg-src-pill ${clsSuffix}"${srcPillTitle}>${esc(srcLabel)}</span>`;
+  }
+
   function renderTaskDossierBgBar() {
     const barEl =
       typeof elDossierBgRefreshBar !== 'undefined' && elDossierBgRefreshBar
@@ -13133,7 +13174,13 @@
     const t = L();
     const tid = String(bg.threadId || '').trim();
     const dispId = String(bg.localId || tid || '').trim();
-    const triggerSource = bg.triggerSource === 'auto' ? 'auto' : 'manual';
+    const rawTriggerSource = String(bg.triggerSource || '').trim().toLowerCase();
+    const triggerSource =
+      rawTriggerSource === 'auto'
+        ? 'auto'
+        : rawTriggerSource === 'coordinator'
+          ? 'coordinator'
+          : 'manual';
     const isAuto = triggerSource === 'auto';
     const autoReason = String(bg.autoReason || '').trim().toLowerCase();
     const reasonLabel = isAuto && autoReason ? String(t.dossierAutoReasonLabels?.[autoReason] || '') : '';
@@ -13160,15 +13207,14 @@
       canApply,
       Boolean(dossierActionBusy),
     ]);
-    barEl.className = `pt-dossier-bg-bar is-${status}${isAuto ? ' is-auto' : ' is-manual'}`;
+    barEl.className = `pt-dossier-bg-bar is-${status} is-${triggerSource}`;
     barEl.hidden = false;
     if (lastDossierBgBarSig === sig && barEl.innerHTML) {
       return;
     }
     lastDossierBgBarSig = sig;
 
-    const srcPillTitle = reasonLabel ? ` title="${esc(reasonLabel)}"` : '';
-    const srcPillHtml = `<span class="pt-dossier-bg-src-pill ${isAuto ? 'is-auto' : 'is-manual'}"${srcPillTitle}>${esc(isAuto ? t.dossierBgSrcAutoPill : t.dossierBgSrcManualPill)}</span>`;
+    const srcPillHtml = renderDossierTriggerSourcePillHtml(triggerSource, autoReason, t);
 
     let dotHtml = '<span class="sdot" aria-hidden="true"></span>';
     let titleHtml = '';
@@ -13742,6 +13788,7 @@
     dossierTodoConflictNotice = '';
     if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
     if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     dossierTodoImeComposing = false;
   }
@@ -14147,13 +14194,22 @@
     return `<div class="pt-dossier-diff-line ${kind}"><span class="pt-dossier-diff-ln is-old tabular" aria-hidden="true">${esc(oldNum)}</span><span class="pt-dossier-diff-ln is-new tabular" aria-hidden="true">${esc(newNum)}</span><span class="pt-dossier-diff-sign" aria-hidden="true">${sign}</span><span class="pt-dossier-diff-code mono">${esc(textVal)}</span></div>`;
   }
 
+  function getDossierReviewConfirmKey(pr, taskKey = typeof openDossierTaskKey !== 'undefined' ? openDossierTaskKey : '') {
+    if (!pr || pr.status !== 'pending_review') return '';
+    const candSha = String(pr.candidateSha256 || '').trim();
+    const curSha = String(pr.currentSha256 || '').trim();
+    const cleanKey = String(taskKey || '').trim();
+    if (!candSha || !curSha) return '';
+    return `${cleanKey}::${candSha}::${curSha}`;
+  }
+
   function renderTaskDossierReviewPanelHtml(d, pr, t = L()) {
     if (!pr || pr.status !== 'pending_review') return '';
-    const isAuto = pr.triggerSource === 'auto';
+    const isAuto = String(pr.triggerSource || '').trim().toLowerCase() === 'auto';
     const autoReason = String(pr.autoReason || '').trim().toLowerCase();
-    const reasonLabel = isAuto && autoReason ? String(t.dossierAutoReasonLabels?.[autoReason] || '') : '';
-    const srcPillTitle = reasonLabel ? ` title="${esc(reasonLabel)}"` : '';
-    const srcPillHtml = `<span class="pt-dossier-bg-src-pill ${isAuto ? 'is-auto' : 'is-manual'}"${srcPillTitle}>${esc(isAuto ? t.dossierBgSrcAutoPill : t.dossierBgSrcManualPill)}</span>`;
+    const reasonLabel =
+      isAuto && autoReason ? String(t.dossierAutoReasonLabels?.[autoReason] || '') : '';
+    const srcPillHtml = renderDossierTriggerSourcePillHtml(pr.triggerSource, pr.autoReason, t);
     const dispTid = String(pr.localId || pr.threadId || '').trim();
     const tidHtml = dispTid ? `<span class="tid-pill mono">${esc(dispTid)}</span>` : '';
 
@@ -14231,8 +14287,20 @@
       typeof dossierReviewConflictNotice !== 'undefined' && dossierReviewConflictNotice
         ? `<div class="pt-dossier-review-alert is-conflict" role="alert"><span class="pt-dossier-review-alert-text">${esc(dossierReviewConflictNotice)}</span><button type="button" class="row-act" data-action="dossier-review-dismiss-conflict">${esc(t.dossierBgCloseBtn)}</button></div>`
         : '';
+    const confirmKey = getDossierReviewConfirmKey({
+      status: pr.status,
+      candidateSha256: candSha,
+      currentSha256: curSha,
+    });
+    const isStaleArmed = Boolean(
+      pr.staleBase &&
+        !isDraftMissing &&
+        confirmKey &&
+        typeof dossierReviewStaleConfirmKey !== 'undefined' &&
+        dossierReviewStaleConfirmKey === confirmKey,
+    );
     const staleHtml = pr.staleBase
-      ? `<div class="pt-dossier-review-alert is-stale" role="status">${esc(t.dossierReviewStaleWarn)}</div>`
+      ? `<div class="pt-dossier-review-alert is-stale${isStaleArmed ? ' is-armed' : ''}" role="status">${esc(isStaleArmed ? t.dossierReviewStaleConfirmHint : t.dossierReviewStaleWarn)}</div>`
       : '';
     const missingHtml = isDraftMissing
       ? `<div class="pt-dossier-review-alert is-missing" role="alert">${esc(t.dossierReviewDraftMissingErr)}</div>`
@@ -14242,6 +14310,15 @@
     const isDiscarding = dossierActionBusy && dossierReviewBusyAction === 'discard';
     const applyDisabledAttr = dossierActionBusy || isDraftMissing ? ' disabled' : '';
     const discardDisabledAttr = dossierActionBusy ? ' disabled' : '';
+    const applyBtnClass = isStaleArmed ? 'btn-danger is-stale-confirm' : 'btn-solid';
+    const applyBtnLabel = isApplying
+      ? t.dossierReviewApplyingBtn
+      : isStaleArmed
+        ? t.dossierReviewApplyStaleConfirmBtn
+        : t.dossierReviewApplyBtn;
+    const cancelConfirmHtml = isStaleArmed
+      ? `<button type="button" id="btn-dossier-review-cancel-confirm" class="btn-secondary is-stale-cancel" data-action="dossier-review-cancel-confirm"${discardDisabledAttr}>${esc(t.dossierReviewCancelConfirmBtn)}</button>`
+      : '';
 
     return `
       <section id="dossier-review-panel" class="pt-card pt-dossier-review-card${pr.staleBase ? ' is-stale' : ''}${isDraftMissing ? ' is-missing' : ''}" data-candidate-sha="${esc(candSha)}" data-current-sha="${esc(curSha)}">
@@ -14261,7 +14338,8 @@
         ${missingHtml}
         ${diffBodyHtml}
         <div class="pt-dossier-review-actions">
-          <button type="button" id="btn-dossier-review-apply" class="btn-solid" data-action="dossier-review-apply" data-expected-current-sha="${esc(curSha)}" data-expected-candidate-sha="${esc(candSha)}"${applyDisabledAttr}>${esc(isApplying ? t.dossierReviewApplyingBtn : t.dossierReviewApplyBtn)}</button>
+          <button type="button" id="btn-dossier-review-apply" class="${applyBtnClass}" data-action="dossier-review-apply" data-stale-armed="${isStaleArmed ? '1' : '0'}" data-expected-current-sha="${esc(curSha)}" data-expected-candidate-sha="${esc(candSha)}"${applyDisabledAttr}>${esc(applyBtnLabel)}</button>
+          ${cancelConfirmHtml}
           <button type="button" id="btn-dossier-review-discard" class="btn-secondary" data-action="dossier-review-discard" data-expected-candidate-sha="${esc(candSha)}"${discardDisabledAttr}>${esc(isDiscarding ? t.dossierReviewDiscardingBtn : t.dossierReviewDiscardBtn)}</button>
         </div>
       </section>
@@ -14398,6 +14476,7 @@
       Boolean(activePendingReview?.draftMissing || activePendingReview?.checksumMismatch),
       typeof dossierReviewConflictNotice !== 'undefined' ? String(dossierReviewConflictNotice || '') : '',
       typeof dossierReviewBusyAction !== 'undefined' ? String(dossierReviewBusyAction || '') : '',
+      typeof dossierReviewStaleConfirmKey !== 'undefined' ? String(dossierReviewStaleConfirmKey || '') : '',
       expandedFoldsSig,
       Boolean(dossierActionBusy),
       String(d.contentSha256 || ''),
@@ -14865,6 +14944,23 @@
         currentSha256: latestCurSha,
         staleBase: latestCurSha !== String(resolvedPendingReview.baseSha256 || ''),
       };
+    }
+
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined' && dossierReviewStaleConfirmKey) {
+      const nextConfirmKey =
+        typeof getDossierReviewConfirmKey === 'function'
+          ? getDossierReviewConfirmKey(resolvedPendingReview, cleanKey)
+          : '';
+      if (
+        !resolvedPendingReview ||
+        !resolvedPendingReview.staleBase ||
+        resolvedPendingReview.draftMissing ||
+        resolvedPendingReview.checksumMismatch ||
+        !nextConfirmKey ||
+        dossierReviewStaleConfirmKey !== nextConfirmKey
+      ) {
+        dossierReviewStaleConfirmKey = '';
+      }
     }
 
     dossierData = {
@@ -15395,6 +15491,9 @@
     if (typeof dossierReviewConflictNotice !== 'undefined') {
       dossierReviewConflictNotice = noticeMsg;
     }
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+      dossierReviewStaleConfirmKey = '';
+    }
     if (openDossierTaskKey === cleanKey) {
       if (
         payload &&
@@ -15806,6 +15905,7 @@
       }
       if (isReviewAction) {
         if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+        if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
         if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
         if ('backgroundRefresh' in res || 'pendingReview' in res || res.task || res.dossier) {
           applyDossierDataSnapshot(
@@ -17148,6 +17248,21 @@
           if (dossierActionBusy) return;
           const pr = getActiveDossierPendingReview();
           if (!pr || pr.draftMissing || pr.checksumMismatch) return;
+          const confirmKey =
+            typeof getDossierReviewConfirmKey === 'function' ? getDossierReviewConfirmKey(pr) : '';
+          if (
+            pr.staleBase &&
+            confirmKey &&
+            typeof dossierReviewStaleConfirmKey !== 'undefined' &&
+            dossierReviewStaleConfirmKey !== confirmKey
+          ) {
+            dossierReviewStaleConfirmKey = confirmKey;
+            renderTaskDossierOverviewPane();
+            return;
+          }
+          if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+            dossierReviewStaleConfirmKey = '';
+          }
           const expectedCurrentSha256 = String(
             actionEl.dataset?.expectedCurrentSha ??
               pr.currentSha256 ??
@@ -17164,8 +17279,19 @@
           );
           return;
         }
+        if (action === 'dossier-review-cancel-confirm') {
+          if (dossierActionBusy) return;
+          if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+            dossierReviewStaleConfirmKey = '';
+          }
+          renderTaskDossierOverviewPane();
+          return;
+        }
         if (action === 'dossier-review-discard') {
           if (dossierActionBusy) return;
+          if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+            dossierReviewStaleConfirmKey = '';
+          }
           const pr = getActiveDossierPendingReview();
           const expectedCandidateSha256 = String(
             actionEl.dataset?.expectedCandidateSha || pr?.candidateSha256 || '',
@@ -35242,9 +35368,9 @@
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
     if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
-    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
     if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
     if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
     if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') {
       resetSettingsRowDrafts();
