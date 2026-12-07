@@ -1422,7 +1422,10 @@ async function handleToolCall(name, args = {}) {
           if (res.noChange || res.status === 'ok') {
             const lines = [
               `No dossier changes needed for task **\`${t.localId}\`** (candidate matches current file \`${d.briefPath || ''}\`).`,
-            ];
+              res.pendingReview?.status === 'pending_review'
+                ? `- Existing pending review draft (\`${String(res.pendingReview.candidateSha256 || '').slice(0, 16)}\`) in View D remains preserved.`
+                : '',
+            ].filter(Boolean);
             return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
           }
           const lines = [
@@ -1469,6 +1472,17 @@ async function handleToolCall(name, args = {}) {
         }
         return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
       } catch (err) {
+        if (err?.code === 'dossier_refresh_running') {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `当前任务正在执行后台 AI 档案刷新，请等待完成后再提交总控覆盖（${err.message || 'dossier_refresh_running'}）。`,
+              },
+            ],
+          };
+        }
         return {
           isError: true,
           content: [{ type: 'text', text: err.message }],

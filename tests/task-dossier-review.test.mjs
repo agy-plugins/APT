@@ -2016,7 +2016,8 @@ test('P2-1 MCP manage_tasks(action="update_dossier", section="full"): stages pen
   }).absPath;
   assert.equal(existsSync(coordDraftPath), true);
 
-  // 2. Empty diff (identical bytes to current disk) via section=full short-circuits to 'ok' & cleans old draft
+  // 2. Empty diff (identical bytes to current disk) via section=full short-circuits with noChange=true
+  // WITHOUT clearing existing pending_review metadata or disk draft!
   const [rpcIdentRes] = await callMcpBatch(env, [
     {
       jsonrpc: '2.0',
@@ -2038,8 +2039,111 @@ test('P2-1 MCP manage_tasks(action="update_dossier", section="full"): stages pen
   const identText = rpcIdentRes?.result?.content?.[0]?.text || '';
   assert.match(identText, /No dossier changes needed|跳过空审阅|内容一致|status:\s*ok/);
   const dosAfterIdent = await getTaskDossierForScope({ workspacePath: repoDir, taskId: localId });
-  assert.equal(dosAfterIdent.pendingReview, null);
-  assert.equal(existsSync(coordDraftPath), false);
+  assert.equal(dosAfterIdent.pendingReview?.status, 'pending_review', 'noChange MUST preserve active pending_review');
+  assert.equal(
+    dosAfterIdent.pendingReview?.candidateSha256,
+    computeDossierContentSha256(coordFullMd),
+  );
+  assert.equal(existsSync(coordDraftPath), true, 'noChange MUST NOT delete existing pending draft on disk');
+
+  // 2b. Running background refresh guard: section=full while running MUST reject with 409 / dossier_refresh_running
+  const ls = await startMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'tok-mcp-run-guard';
+  const taskRunCreated = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Running Guard Task',
+    goal: 'Block coordinator overwrite while refresh is running',
+  });
+  const runLocalId = taskRunCreated.task.localId;
+  ensureTaskDossierFileInitialized({
+    db,
+    task: taskRunCreated.task,
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+  });
+  const runBgRes = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    taskId: runLocalId,
+  });
+  assert.equal(runBgRes.backgroundRefresh.status, 'running');
+  const runningTid = runBgRes.backgroundRefresh.threadId;
+  const runDossierPath = join(repoDir, '.agents', 'tasks', `${runLocalId}.md`);
+  const runDiskBefore = readFileSync(runDossierPath, 'utf8');
+
+  const [rpcRunReject] = await callMcpBatch(env, [
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'update_dossier',
+          workspacePath: repoDir,
+          coordinatorId: coordId,
+          taskId: runLocalId,
+          section: 'full',
+          content: `# [${runLocalId}] Competing rewrite\n\n## 背景与目标\n\nShould be blocked.\n`,
+        },
+      },
+    },
+  ]);
+  assert.equal(rpcRunReject?.result?.isError, true);
+  assert.match(
+    rpcRunReject?.result?.content?.[0]?.text || '',
+    /当前任务正在执行后台 AI 档案刷新，请等待完成后再提交总控覆盖/,
+  );
+  await assert.rejects(
+    () =>
+      manageTasks({
+        action: 'update_dossier',
+        workspacePath: repoDir,
+        coordinatorId: coordId,
+        taskId: runLocalId,
+        section: 'full',
+        content: `# [${runLocalId}] Competing rewrite 2\n`,
+      }),
+    (err) => err?.code === 'dossier_refresh_running' && err?.statusCode === 409,
+  );
+  const runDossierAfter = await getTaskDossierForScope({ workspacePath: repoDir, taskId: runLocalId });
+  assert.equal(runDossierAfter.backgroundRefresh?.status, 'running');
+  assert.equal(runDossierAfter.backgroundRefresh?.threadId, runningTid);
+  assert.equal(runDossierAfter.pendingReview, null);
+  assert.equal(readFileSync(runDossierPath, 'utf8'), runDiskBefore);
+
+  // 2c. Uninitialized dossier + mode='append' + requireReview=true stages template skeleton + appended body
+  const taskAppendCreated = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    title: 'Append Template Task',
+    goal: 'Ensure append initializes standard template when missing',
+  });
+  const appendLocalId = taskAppendCreated.task.localId;
+  const appendDossierPath = join(repoDir, '.agents', 'tasks', `${appendLocalId}.md`);
+  assert.equal(existsSync(appendDossierPath), false);
+  const appendStaged = await manageTasks({
+    action: 'update_dossier',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId: appendLocalId,
+    section: 'full',
+    mode: 'append',
+    content: '## 补充附录\n\n- Append note on uninitialized dossier.',
+  });
+  assert.equal(appendStaged.status, 'pending_review');
+  assert.equal(appendStaged.stagedForReview, true);
+  assert.equal(existsSync(appendDossierPath), false, 'Staged append MUST NOT initialize target file on disk yet');
+  const appendCand = appendStaged.pendingReview?.candidateContent || '';
+  assert.ok(appendCand.includes(`[${appendLocalId}]`), 'Template heading missing from staged append draft');
+  assert.match(appendCand, /##\s+(?:背景与目标|Background & Goals)/);
+  assert.match(appendCand, /Append note on uninitialized dossier\./);
 
   // 3. Partial section edit (section="solution") STILL writes directly despite requireReview=true
   const solRes = await manageTasks({
