@@ -253,7 +253,7 @@ const TOOLS = [
           type: 'string',
           enum: ['bypassPermissions', 'acceptEdits', 'auto'],
           description:
-            'Optional Claude Code permission mode override for worktree threads (readonly/review threads always force --permission-mode dontAsk --tools Read,Grep,Glob). MUST be omitted by default; pass ONLY when the user explicitly requests a permission mode override in chat.',
+            'Optional Claude Code permission mode override for worktree threads (readonly/review/non-worktree threads always force --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__*). Note: Worktree default bypassPermissions relies on isolated Worktree cwd rather than Codex OS-level workspace-write sandbox; switch to acceptEdits or auto in Settings for conservative scenarios. MUST be omitted by default; pass ONLY when the user explicitly requests a permission mode override in chat.',
         },
         taskId: {
           type: 'string',
@@ -839,8 +839,25 @@ async function handleToolCall(name, args = {}) {
     }
 
     case 'dispatch_thread': {
-      const dispatchArgs = { ...args };
-      if (!dispatchArgs.model) delete dispatchArgs.model;
+      const dispatchArgs = {
+        title: args.title,
+        taskPrompt: args.taskPrompt,
+        ...(args.workspacePath !== undefined ? { workspacePath: args.workspacePath } : {}),
+        ...(args.coordinatorId !== undefined ? { coordinatorId: args.coordinatorId } : {}),
+        ...(args.conversationId !== undefined ? { conversationId: args.conversationId } : {}),
+        ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+        ...(args.branch !== undefined ? { branch: args.branch } : {}),
+        ...(args.baseRef !== undefined ? { baseRef: args.baseRef } : {}),
+        ...(args.worktreePath !== undefined ? { worktreePath: args.worktreePath } : {}),
+        ...(args.model ? { model: args.model } : {}),
+        ...(args.threadType !== undefined ? { threadType: args.threadType } : {}),
+        ...(args.createWorktree !== undefined ? { createWorktree: args.createWorktree } : {}),
+        ...(args.engine !== undefined ? { engine: args.engine } : {}),
+        ...(args.reasoningEffort !== undefined ? { reasoningEffort: args.reasoningEffort } : {}),
+        ...(args.sandboxMode !== undefined ? { sandboxMode: args.sandboxMode } : {}),
+        ...(args.permissionMode !== undefined ? { permissionMode: args.permissionMode } : {}),
+        ...(args.taskId !== undefined ? { taskId: args.taskId } : {}),
+      };
       const t = await dispatchThread(dispatchArgs);
       const displayId = getThreadDisplayId(t) || t.threadId;
       const idHeading = `**\`${displayId}\`**`;
@@ -902,6 +919,7 @@ async function handleToolCall(name, args = {}) {
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,
         overrideBanner,
+        t.permissionModeNotice ? `> **Note**: ${t.permissionModeNotice}` : '',
         `- Engine: \`${t.engine || 'antigravity'}\` (source: \`${engineSourceLabel}\`)${engineMetaNote}`,
         `- Conversation ID: \`${t.conversationId}\``,
         `- Project Scope: \`${t.workspaceKey}\`${t.projectId ? ` (projectId: \`${t.projectId}\`)` : ''}`,

@@ -322,3 +322,189 @@ test('claude-events incrementally appends cache, handles stderr non-zero exit + 
   loadClaudeEvents('inc3', { overrideEventsPath: p3 });
   assert.ok(getClaudeEventsCacheStats().entries <= 2);
 });
+
+test('claude-events isolates parent_tool_use_id subagent events into Trace and keeps TodoWrite progress consistent across truncation', () => {
+  const todos14 = Array.from({ length: 14 }, (_, idx) => ({
+    content: `Main step ${idx + 1}`,
+    status: idx < 10 ? 'completed' : idx === 10 ? 'in_progress' : 'pending',
+    activeForm: idx === 10 ? 'Executing main step 11' : undefined,
+  }));
+  // Inject a blank item that must be excluded before slice(0, 12)
+  todos14.splice(2, 0, { content: '   ', status: 'completed' });
+
+  const reduced = reduceClaudeEvents(
+    [
+      {
+        type: 'pt.turn_input',
+        turn: 1,
+        text: 'Coordinate audit',
+        isBrief: false,
+        createdAt: '2026-12-08T03:00:00.000Z',
+      },
+      {
+        type: 'system',
+        subtype: 'init',
+        session_id: 'sess-main-parent',
+        model: 'claude-opus-4-6',
+        createdAt: '2026-12-08T03:00:01.000Z',
+      },
+      {
+        type: 'assistant',
+        session_id: 'sess-main-parent',
+        createdAt: '2026-12-08T03:00:02.000Z',
+        message: {
+          id: 'msg-main-1',
+          model: 'claude-opus-4-6',
+          usage: { input_tokens: 4000, cache_read_input_tokens: 8000, output_tokens: 300 },
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu-parent-task',
+              name: 'Task',
+              input: { description: 'Inspect auth module', subagent_type: 'Explore' },
+            },
+          ],
+        },
+      },
+      // Subagent events carrying parent_tool_use_id
+      {
+        type: 'system',
+        subtype: 'init',
+        session_id: 'sess-sub-999',
+        model: 'claude-haiku-4-5',
+        parent_tool_use_id: 'toolu-parent-task',
+        createdAt: '2026-12-08T03:00:03.000Z',
+      },
+      {
+        type: 'assistant',
+        parent_tool_use_id: 'toolu-parent-task',
+        createdAt: '2026-12-08T03:00:04.000Z',
+        message: {
+          id: 'msg-sub-1',
+          model: 'claude-haiku-4-5',
+          usage: { input_tokens: 120, cache_read_input_tokens: 50, output_tokens: 40 },
+          content: [
+            { type: 'thinking', thinking: 'Subagent checking auth files' },
+            {
+              type: 'tool_use',
+              id: 'toolu-sub-todo',
+              name: 'TodoWrite',
+              input: { todos: [{ content: 'Subagent internal todo', status: 'in_progress' }] },
+            },
+            {
+              type: 'tool_use',
+              id: 'toolu-sub-read',
+              name: 'Read',
+              input: { file_path: 'lib/auth.mjs' },
+            },
+            { type: 'text', text: 'Subagent raw finding that MUST NOT become main final reply.' },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        parent_tool_use_id: 'toolu-parent-task',
+        createdAt: '2026-12-08T03:00:05.000Z',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu-sub-read',
+              is_error: false,
+              content: 'ok',
+            },
+          ],
+        },
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        parent_tool_use_id: 'toolu-parent-task',
+        result: 'Subagent internal summary',
+        usage: { input_tokens: 120, cache_read_input_tokens: 50, output_tokens: 40 },
+        createdAt: '2026-12-08T03:00:06.000Z',
+      },
+      // Main agent TodoWrite (14 non-empty + 1 blank -> top 12 visible)
+      {
+        type: 'user',
+        createdAt: '2026-12-08T03:00:07.000Z',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu-parent-task',
+              is_error: false,
+              content: 'Task completed',
+            },
+          ],
+        },
+      },
+      {
+        type: 'assistant',
+        createdAt: '2026-12-08T03:00:08.000Z',
+        message: {
+          id: 'msg-main-2',
+          model: 'claude-opus-4-6',
+          usage: { input_tokens: 4000, cache_read_input_tokens: 8000, output_tokens: 600 },
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu-main-todo',
+              name: 'TodoWrite',
+              input: { todos: todos14 },
+            },
+            { type: 'text', text: 'Main Coordinator Deliverable' },
+          ],
+        },
+      },
+      // Stray late subagent usage before main result must not override contextTokens=12000
+      {
+        type: 'assistant',
+        parent_tool_use_id: 'toolu-parent-task',
+        createdAt: '2026-12-08T03:00:09.000Z',
+        message: {
+          id: 'msg-sub-late',
+          model: 'claude-haiku-4-5',
+          usage: { input_tokens: 10, cache_read_input_tokens: 40, output_tokens: 20 },
+          content: [{ type: 'text', text: 'Late subagent echo' }],
+        },
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        session_id: 'sess-main-parent',
+        result: 'Main Coordinator Deliverable',
+        usage: { input_tokens: 8000, cache_read_input_tokens: 16000, output_tokens: 900 },
+        createdAt: '2026-12-08T03:00:10.000Z',
+      },
+    ],
+    { runState: 'RUN_STATE_IDLE' },
+  );
+
+  assert.equal(reduced.claudeSessionId, 'sess-main-parent');
+  assert.equal(reduced.resolvedModel, 'claude-opus-4-6');
+  assert.equal(reduced.lastSummary, 'Main Coordinator Deliverable');
+  assert.equal(reduced.fullReport, 'Main Coordinator Deliverable');
+  assert.equal(reduced.rawText, 'Main Coordinator Deliverable');
+  assert.equal(reduced.turnCompletedCount, 1);
+
+  // Main assistant items exclude subagent texts; Trace retains subagent entries tagged subagent=true
+  const assistantItems = reduced.items.filter((it) => it.kind === 'assistant');
+  assert.equal(assistantItems.length, 1);
+  assert.equal(assistantItems[0].text, 'Main Coordinator Deliverable');
+  const traces = reduced.items.filter((it) => it.kind === 'trace');
+  assert.ok(traces.length >= 1);
+  const subEntries = traces.flatMap((tr) => tr.entries || []).filter((en) => en.subagent === true);
+  assert.ok(subEntries.length >= 2);
+  assert.ok(subEntries.every((en) => en.parentToolUseId === 'toolu-parent-task'));
+
+  // Main single-turn context stays 12000 (not overwritten by subagent 50/170 or cumulative 24000)
+  assert.equal(reduced.usage.contextTokens, 12000);
+
+  // P3-3: TodoWrite truncation caps visible list at 12 and aligns done/total strictly with visible list
+  assert.equal(reduced.stepsList.length, 12);
+  assert.equal(reduced.stepsProgress.total, 12);
+  assert.equal(reduced.stepsProgress.done, 10);
+  assert.equal(reduced.stepsProgress.currentTitle, 'Executing main step 11');
+  assert.equal(reduced.stepsList.some((s) => s.title.includes('Subagent')), false);
+});

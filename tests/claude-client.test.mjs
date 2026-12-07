@@ -109,11 +109,12 @@ test('engines/index exposes claude engine aliases, capabilities, and claude-clie
   assert.match(formatClaudeModelDisplay('claude-sonnet-4-6', 'high'), /Claude Sonnet 4\.6 \(High\)/);
 });
 
-test('buildClaudeExecArgs and buildClaudeResumeArgs strictly lock dontAsk + Read,Grep,Glob in readonly/review modes', () => {
+test('buildClaudeExecArgs and buildClaudeResumeArgs strictly lock dontAsk + Read,Grep,Glob + isolated settings/MCP in readonly/review modes', () => {
   for (const spec of [
     { threadType: 'readonly', createWorktree: false, permissionMode: 'bypassPermissions' },
     { threadType: 'review', createWorktree: false, permissionMode: 'auto' },
     { threadType: 'worktree', createWorktree: false, isWorktree: false, permissionMode: 'bypassPermissions' },
+    { threadType: 'worktree', createWorktree: true, isWorktree: false, permissionMode: 'bypassPermissions' },
   ]) {
     const execArgs = buildClaudeExecArgs({
       ...spec,
@@ -126,6 +127,14 @@ test('buildClaudeExecArgs and buildClaudeResumeArgs strictly lock dontAsk + Read
     assert.equal(execArgs[pmIdx + 1], 'dontAsk', 'Read-only/review MUST lock dontAsk');
     const toolsIdx = execArgs.indexOf('--tools');
     assert.equal(execArgs[toolsIdx + 1], 'Read,Grep,Glob');
+    const ssIdx = execArgs.indexOf('--setting-sources');
+    assert.notEqual(ssIdx, -1, 'Read-only/review MUST pass --setting-sources');
+    assert.equal(execArgs[ssIdx + 1], 'user');
+    assert.ok(execArgs.includes('--strict-mcp-config'), 'Read-only/review MUST pass --strict-mcp-config');
+    assert.equal(execArgs.includes('--mcp-config'), false, 'Read-only/review MUST NOT pass --mcp-config');
+    const disIdx = execArgs.indexOf('--disallowedTools');
+    assert.notEqual(disIdx, -1, 'Read-only/review MUST pass --disallowedTools');
+    assert.equal(execArgs[disIdx + 1], 'mcp__*');
     assert.ok(execArgs.includes('--no-session-persistence'));
 
     const resumeArgs = buildClaudeResumeArgs({
@@ -140,16 +149,23 @@ test('buildClaudeExecArgs and buildClaudeResumeArgs strictly lock dontAsk + Read
     assert.equal(resumeArgs[resumeArgs.indexOf('--resume') + 1], 'sess-readonly-001');
     assert.equal(resumeArgs[resumeArgs.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.equal(resumeArgs[resumeArgs.indexOf('--tools') + 1], 'Read,Grep,Glob');
+    assert.equal(resumeArgs[resumeArgs.indexOf('--setting-sources') + 1], 'user');
+    assert.ok(resumeArgs.includes('--strict-mcp-config'));
+    assert.equal(resumeArgs.includes('--mcp-config'), false);
+    assert.equal(resumeArgs[resumeArgs.indexOf('--disallowedTools') + 1], 'mcp__*');
   }
 
   const wtDefaultArgs = buildClaudeExecArgs({
     threadType: 'worktree',
     createWorktree: true,
     model: 'claude-sonnet-4-6',
-    effort: 'medium',
   });
   assert.equal(wtDefaultArgs[wtDefaultArgs.indexOf('--permission-mode') + 1], 'bypassPermissions');
   assert.equal(wtDefaultArgs.includes('--tools'), false);
+  assert.equal(wtDefaultArgs.includes('--setting-sources'), false);
+  assert.equal(wtDefaultArgs.includes('--strict-mcp-config'), false);
+  assert.equal(wtDefaultArgs.includes('--disallowedTools'), false);
+  assert.equal(wtDefaultArgs.includes('--effort'), false);
   assert.equal(wtDefaultArgs.includes('--no-session-persistence'), false);
 
   const wtAutoArgs = buildClaudeExecArgs({

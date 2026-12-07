@@ -711,12 +711,27 @@ test('watchdog claude_process_failed alert + tasks.mjs ephemeral dossier refresh
         coordinatorId: 'conv-coord-wd',
         createWorktree: false,
         engine: 'claude',
+        // P3-1 & P3-4: test permissionMode notice + internal schema-outside keys stripped
+        permissionMode: 'bypassPermissions',
+        ephemeral: true,
+        rawPromptMode: true,
+        purpose: 'injected_internal_purpose',
       },
     });
     assert.equal(mcpDisp.result.isError, undefined);
     assert.match(mcpDisp.result.content[0].text, /Claude Code/);
     assert.match(mcpDisp.result.content[0].text, /Engine: `claude`/);
+    assert.match(mcpDisp.result.content[0].text, /permissionMode "bypassPermissions" was ignored/);
     assert.doesNotMatch(mcpDisp.result.content[0].text, /conversation:\/\/claude:/);
+    const mcpStored = await waitForCondition(() => {
+      const th = loadRegistry({ bypassCache: true }).threads[mcpDisp.result.structuredContent.threadId];
+      return th && th.runState === 'RUN_STATE_IDLE' ? th : null;
+    });
+    assert.equal(Boolean(mcpStored.claude?.ephemeral), false);
+    assert.equal(mcpStored.purpose, undefined);
+    assert.ok(mcpDisp.result.structuredContent.permissionModeNotice);
+    const mcpEvents = readFileSync(mcpStored.claude.eventsFile, 'utf8');
+    assert.match(mcpEvents, /Worker Thread Assignment:/);
 
     const mcpList = await callRpc(4, 'tools/call', {
       name: 'list_threads',
@@ -730,4 +745,138 @@ test('watchdog claude_process_failed alert + tasks.mjs ephemeral dossier refresh
   } finally {
     serverProc.kill();
   }
+});
+
+test('Phase 1.1 hardening: non-Git readonly downgrade, default --effort omission, ephemeral no-resume, and permissionMode notices', async (t) => {
+  const env = makeIsolatedEnv(t, 'pt-claude-p11-');
+  const plainDir = join(env.tempRoot, 'non-git-workspace');
+  mkdirSync(plainDir, { recursive: true });
+  writeFileSync(join(plainDir, 'README.md'), '# Plain workspace\n', 'utf8');
+  const gitRepoDir = join(env.tempRoot, 'git-workspace');
+  initGitRepo(gitRepoDir);
+
+  const plainKey = normalizeKey(plainDir);
+  const gitKey = normalizeKey(gitRepoDir);
+  const reg = loadRegistry();
+  reg.coordinators[plainKey] = {
+    key: plainKey,
+    conversationId: 'conv-coord-plain',
+    workspacePath: plainDir,
+    repoRoot: '',
+    title: '[Coordinator] PlainWS',
+    directiveVersion: 23,
+  };
+  reg.coordinators[gitKey] = {
+    key: gitKey,
+    conversationId: 'conv-coord-git',
+    workspacePath: gitRepoDir,
+    repoRoot: gitRepoDir,
+    defaultBranch: 'dev',
+    title: '[Coordinator] GitWS',
+    directiveVersion: 23,
+  };
+  saveRegistry(reg);
+
+  const { scriptPath, logPath } = createMockClaudeScript(env.tempRoot, {
+    filename: 'mock-claude-p11.mjs',
+    logFile: join(env.tempRoot, 'p11-calls.jsonl'),
+    behavior: 'turn1_turn2',
+  });
+  saveSettings({
+    scope: 'global',
+    claude: { binaryPath: scriptPath },
+  });
+
+  // 1. P1-2 + P2-3 + P3-1: Non-Git workspace with createWorktree=true MUST downgrade to strict readonly and omit --effort by default
+  const plainDispatched = await dispatchThread({
+    workspacePath: plainDir,
+    coordinatorId: 'conv-coord-plain',
+    title: 'Non-Git Task',
+    taskPrompt: 'Inspect workspace safely.',
+    threadType: 'worktree',
+    createWorktree: true,
+    engine: 'claude',
+    permissionMode: 'bypassPermissions',
+  });
+  assert.equal(plainDispatched.claude.isWorktree, false);
+  assert.equal(plainDispatched.claude.permissionMode, 'dontAsk');
+  assert.equal(plainDispatched.claude.effort, '');
+  assert.match(plainDispatched.permissionModeNotice, /bypassPermissions.*ignored/i);
+
+  await waitForCondition(() => {
+    const r = loadRegistry({ bypassCache: true });
+    return r.threads[plainDispatched.threadId]?.runState === 'RUN_STATE_IDLE';
+  });
+  let logs = readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const plainArgs = logs[0].args;
+  assert.equal(plainArgs[plainArgs.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(plainArgs[plainArgs.indexOf('--tools') + 1], 'Read,Grep,Glob');
+  assert.equal(plainArgs[plainArgs.indexOf('--setting-sources') + 1], 'user');
+  assert.ok(plainArgs.includes('--strict-mcp-config'));
+  assert.equal(plainArgs[plainArgs.indexOf('--disallowedTools') + 1], 'mcp__*');
+  assert.equal(plainArgs.includes('--effort'), false, 'Default dispatch without configured effort MUST omit --effort');
+
+  // 2. P2-3 + P2-4: Explicit effort emits --effort; ephemeral session refuses --resume even when Turn 1 emitted session_id
+  const ephDispatched = await dispatchThread({
+    workspacePath: gitRepoDir,
+    coordinatorId: 'conv-coord-git',
+    title: 'Ephemeral Summary Thread',
+    taskPrompt: 'Original ephemeral instruction.',
+    threadType: 'worktree',
+    createWorktree: true,
+    engine: 'claude',
+    reasoningEffort: 'medium',
+    ephemeral: true,
+  });
+  assert.equal(ephDispatched.claude.ephemeral, true);
+  assert.equal(ephDispatched.claude.effort, 'medium');
+
+  await waitForCondition(() => {
+    const r = loadRegistry({ bypassCache: true });
+    return r.threads[ephDispatched.threadId]?.runState === 'RUN_STATE_IDLE';
+  });
+  logs = readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(logs[1].args[logs[1].args.indexOf('--effort') + 1], 'medium');
+  assert.ok(logs[1].args.includes('--no-session-persistence'));
+
+  await sendThreadMessage({
+    threadId: ephDispatched.threadId,
+    coordinatorId: 'conv-coord-git',
+    workspacePath: gitRepoDir,
+    message: 'Follow up on ephemeral thread.',
+  });
+  await waitForCondition(() => {
+    const r = loadRegistry({ bypassCache: true });
+    const th = r.threads[ephDispatched.threadId];
+    return th && th.claude?.turnSeq === 2 && th.runState === 'RUN_STATE_IDLE';
+  });
+  logs = readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(logs[2].args.includes('--resume'), false, 'ephemeral session MUST NOT invoke --resume');
+  assert.ok(logs[2].args.includes('--no-session-persistence'));
+  assert.match(logs[2].input, /Original ephemeral instruction/);
+  assert.match(logs[2].input, /Follow up on ephemeral thread/);
+
+  // 3. P3-1: Non-Claude engine records permissionModeNotice without escalating privileges
+  const codexDispatched = await dispatchThread({
+    workspacePath: gitRepoDir,
+    coordinatorId: 'conv-coord-git',
+    title: 'Codex Ignoring Claude PermissionMode',
+    taskPrompt: 'Run codex check.',
+    createWorktree: false,
+    engine: 'codex',
+    permissionMode: 'bypassPermissions',
+    codexDeps: {
+      binaryPath: process.execPath,
+      spawnTurnFn: ({ onExit }) => {
+        setTimeout(() => onExit && onExit(0, null), 20);
+        return { pid: 999912, threadId: '' };
+      },
+    },
+  });
+  assert.equal(codexDispatched.engine, 'codex');
+  assert.match(codexDispatched.permissionModeNotice, /ignored on engine "codex"/i);
+  await waitForCondition(() => {
+    const r = loadRegistry({ bypassCache: true });
+    return r.threads[codexDispatched.threadId]?.runState === 'RUN_STATE_IDLE';
+  });
 });
