@@ -13,6 +13,7 @@ import test from 'node:test';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import { resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
+import { createClaudeEngineAdapter } from '../lib/engines/claude-engine.mjs';
 import { getClaudeEventsPath, resetClaudeEventsCache } from '../lib/engines/claude-events.mjs';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
@@ -879,4 +880,108 @@ test('Phase 1.1 hardening: non-Git readonly downgrade, default --effort omission
     const r = loadRegistry({ bypassCache: true });
     return r.threads[codexDispatched.threadId]?.runState === 'RUN_STATE_IDLE';
   });
+});
+
+test('Phase 1.2 P2-A/P3-a: misrouted repo subdir or non-Git worktreePath and omitted isWorktree fail closed to readonly', async (t) => {
+  const env = makeIsolatedEnv(t, 'pt-claude-p2a-');
+  const gitRepoDir = join(env.tempRoot, 'main-git-repo');
+  initGitRepo(gitRepoDir);
+  const libSubdir = join(gitRepoDir, 'lib');
+  mkdirSync(libSubdir, { recursive: true });
+  writeFileSync(join(libSubdir, 'mod.mjs'), 'export const x = 1;\n', 'utf8');
+
+  const externalNonGit = join(env.tempRoot, 'outside-nongit');
+  mkdirSync(externalNonGit, { recursive: true });
+
+  const separateClone = join(env.tempRoot, 'separate-clone');
+  initGitRepo(separateClone);
+
+  const key = normalizeKey(gitRepoDir);
+  const reg = loadRegistry();
+  reg.coordinators[key] = {
+    key,
+    conversationId: 'conv-coord-p2a',
+    workspacePath: gitRepoDir,
+    repoRoot: gitRepoDir,
+    defaultBranch: 'dev',
+    title: '[Coordinator] P2AGuard',
+    directiveVersion: 23,
+  };
+  saveRegistry(reg);
+
+  const { scriptPath, logPath } = createMockClaudeScript(env.tempRoot, {
+    filename: 'mock-claude-p2a.mjs',
+    logFile: join(env.tempRoot, 'p2a-calls.jsonl'),
+    behavior: 'turn1_turn2',
+  });
+  saveSettings({
+    scope: 'global',
+    claude: { binaryPath: scriptPath },
+  });
+
+  const assertStrictReadonlyCliArgs = (args) => {
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
+    assert.equal(args[args.indexOf('--tools') + 1], 'Read,Grep,Glob');
+    assert.equal(args[args.indexOf('--setting-sources') + 1], 'user');
+    assert.ok(args.includes('--strict-mcp-config'));
+    assert.equal(args[args.indexOf('--disallowedTools') + 1], 'mcp__*');
+  };
+
+  for (const [idx, [label, badWtPath]] of [
+    ['main-repo lib subdir', libSubdir],
+    ['external non-Git dir', externalNonGit],
+    ['separate repo .git dir', separateClone],
+  ].entries()) {
+    const res = await dispatchThread({
+      workspacePath: gitRepoDir,
+      coordinatorId: 'conv-coord-p2a',
+      title: `Bad worktreePath (${label})`,
+      taskPrompt: 'Inspect files read-only.',
+      threadType: 'worktree',
+      createWorktree: true,
+      worktreePath: badWtPath,
+      engine: 'claude',
+      permissionMode: 'bypassPermissions',
+    });
+    assert.equal(res.claude.isWorktree, false, `${label}: MUST downgrade isWorktree to false`);
+    assert.equal(res.claude.permissionMode, 'dontAsk', `${label}: MUST force dontAsk`);
+    assert.match(res.permissionModeNotice, /bypassPermissions.*ignored/i);
+    await waitForCondition(() => {
+      const th = loadRegistry({ bypassCache: true }).threads[res.threadId];
+      return th && th.runState === 'RUN_STATE_IDLE';
+    });
+    const logs = readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assertStrictReadonlyCliArgs(logs[idx].args);
+  }
+
+  // P3-a: Direct claudeAdapter.dispatch() omitting isWorktree defaults to false (fail-closed)
+  const directCaptured = [];
+  const directAdapter = createClaudeEngineAdapter({
+    resolveClaudeExecutable: () => ({
+      found: true,
+      executablePath: scriptPath,
+      version: '2.1.0',
+      spawnTarget: {
+        command: process.execPath,
+        prefixArgs: [scriptPath],
+        unwrapReason: 'direct_mjs',
+      },
+    }),
+    spawnClaudeTurn: ({ args }) => {
+      directCaptured.push(args);
+      return { pid: 0 };
+    },
+    isPidAlive: () => false,
+  });
+  const directOut = await directAdapter.dispatch({
+    threadId: 'pt-direct-p3a-1',
+    threadType: 'worktree',
+    createWorktree: true,
+    workDir: gitRepoDir,
+    fullPrompt: 'Inspect directly.',
+    permissionMode: 'bypassPermissions',
+  });
+  assert.equal(directOut.claude.isWorktree, false);
+  assert.equal(directOut.claude.permissionMode, 'dontAsk');
+  assertStrictReadonlyCliArgs(directCaptured[0]);
 });
