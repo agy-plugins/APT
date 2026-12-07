@@ -155,9 +155,21 @@ test('buildClaudeExecArgs and buildClaudeResumeArgs strictly lock dontAsk + Read
     assert.equal(resumeArgs[resumeArgs.indexOf('--disallowedTools') + 1], 'mcp__*');
   }
 
+  // Omitting isWorktree MUST fail closed to read-only dontAsk even when threadType='worktree' & createWorktree=true
+  const omittedWorktreeArgs = buildClaudeExecArgs({
+    threadType: 'worktree',
+    createWorktree: true,
+    model: 'claude-sonnet-4-6',
+    permissionMode: 'bypassPermissions',
+  });
+  assert.equal(omittedWorktreeArgs[omittedWorktreeArgs.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(omittedWorktreeArgs[omittedWorktreeArgs.indexOf('--tools') + 1], 'Read,Grep,Glob');
+  assert.equal(omittedWorktreeArgs.includes('--strict-mcp-config'), true);
+
   const wtDefaultArgs = buildClaudeExecArgs({
     threadType: 'worktree',
     createWorktree: true,
+    isWorktree: true,
     model: 'claude-sonnet-4-6',
   });
   assert.equal(wtDefaultArgs[wtDefaultArgs.indexOf('--permission-mode') + 1], 'bypassPermissions');
@@ -171,6 +183,7 @@ test('buildClaudeExecArgs and buildClaudeResumeArgs strictly lock dontAsk + Read
   const wtAutoArgs = buildClaudeExecArgs({
     threadType: 'worktree',
     createWorktree: true,
+    isWorktree: true,
     permissionMode: 'auto',
   });
   assert.equal(wtAutoArgs[wtAutoArgs.indexOf('--permission-mode') + 1], 'auto');
@@ -179,6 +192,7 @@ test('buildClaudeExecArgs and buildClaudeResumeArgs strictly lock dontAsk + Read
       buildClaudeExecArgs({
         threadType: 'worktree',
         createWorktree: true,
+        isWorktree: true,
         permissionMode: 'dontAsk',
       }),
     /Invalid Claude worktree permission mode/,

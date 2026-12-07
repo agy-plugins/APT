@@ -1052,6 +1052,7 @@
       claudeResetProjectBtn: 'Clear Project Override',
       claudeCopyInstallBtn: 'Copy install command',
       claudeCopyLoginBtn: 'Copy `claude auth login`',
+      claudeSettingsBtn: 'Claude Code Settings',
       claudeDrawerMissingWarn:
         'Claude Code CLI was not found on this host. Copy the official install command or configure a path in Settings.',
       claudeDrawerNoGitBashWarn:
@@ -2822,6 +2823,7 @@
       claudeResetProjectBtn: '清除项目覆盖',
       claudeCopyInstallBtn: '复制安装命令',
       claudeCopyLoginBtn: '复制 `claude auth login`',
+      claudeSettingsBtn: 'Claude Code 设置',
       claudeDrawerMissingWarn:
         '当前主机未安装 Claude Code CLI。可复制官方安装命令配置，或在设置页填写可执行文件路径。',
       claudeDrawerNoGitBashWarn:
@@ -4564,6 +4566,7 @@
       claudeResetProjectBtn: '清除專案覆寫',
       claudeCopyInstallBtn: '複製安裝指令',
       claudeCopyLoginBtn: '複製 `claude auth login`',
+      claudeSettingsBtn: 'Claude Code 設定',
       claudeDrawerMissingWarn:
         '目前主機尚未安裝 Claude Code CLI。可複製官方安裝指令配置，或於設定頁填入可執行檔路徑。',
       claudeDrawerNoGitBashWarn:
@@ -34471,7 +34474,7 @@
       if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
       if (settingsBtnEl) {
         settingsBtnEl.hidden = false;
-        settingsBtnEl.textContent = t.codexSettingsBtn;
+        settingsBtnEl.textContent = t.claudeSettingsBtn || t.codexSettingsBtn;
       }
       return;
     }
@@ -34482,7 +34485,7 @@
       if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
       if (settingsBtnEl) {
         settingsBtnEl.hidden = false;
-        settingsBtnEl.textContent = t.codexSettingsBtn;
+        settingsBtnEl.textContent = t.claudeSettingsBtn || t.codexSettingsBtn;
       }
       return;
     }
@@ -34496,7 +34499,7 @@
       }
       if (settingsBtnEl) {
         settingsBtnEl.hidden = false;
-        settingsBtnEl.textContent = t.codexSettingsBtn;
+        settingsBtnEl.textContent = t.claudeSettingsBtn || t.codexSettingsBtn;
       }
       return;
     }
@@ -34741,16 +34744,13 @@
     const effClaude = getCurrentEffectiveSettings()?.claude || {};
     const modePair = resolveEffectiveClaudeModePair(effClaude, getDispatchThreadMode());
     const isFollowSetting = !selectedSlug || selectedSlug === '__follow_global__';
+    const validClaudeEfforts =
+      typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+        ? CLAUDE_EFFORT_LEVELS
+        : ['low', 'medium', 'high', 'xhigh', 'max'];
+    const levels = [...validClaudeEfforts];
     const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
     const displayEffort = isFollowSetting ? modePair.effort : cleanDesired;
-    const levels = [...CLAUDE_EFFORT_LEVELS];
-    if (
-      displayEffort &&
-      ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(displayEffort) &&
-      !levels.includes(displayEffort)
-    ) {
-      levels.push(displayEffort);
-    }
     const opts = [
       `<option value="">${esc(t.claudeEffortFollowConfig || 'Auto (CLI default)')}</option>`,
       ...levels.map(
@@ -34860,7 +34860,15 @@
     if ((engine !== 'codex' && engine !== 'claude') || !elFTier || elFTier.disabled) return '';
     if (getSelectRenderedEngine(elFTier) === 'antigravity') return '';
     const raw = String(elFTier.value || '').trim().toLowerCase();
-    return raw && !isBareCodexEffortToken(raw) ? '' : raw;
+    if (!raw) return '';
+    if (engine === 'claude') {
+      const validClaudeEfforts =
+        typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+          ? CLAUDE_EFFORT_LEVELS
+          : ['low', 'medium', 'high', 'xhigh', 'max'];
+      return validClaudeEfforts.includes(raw) ? raw : '';
+    }
+    return isBareCodexEffortToken(raw) ? raw : '';
   }
 
   function resetDispatchModelSelect() {
@@ -35454,18 +35462,26 @@
           (!tierDomEngine || tierDomEngine === 'claude')
             ? String(elTier.value || '').trim().toLowerCase()
             : '';
+        const validClaudeEfforts =
+          typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+            ? CLAUDE_EFFORT_LEVELS
+            : ['low', 'medium', 'high', 'xhigh', 'max'];
         return {
           model: sanitizeDraftClaudeModel(elModel.value),
-          effort: isBareCodexEffortToken(rawEffort) ? rawEffort : '',
+          effort: validClaudeEfforts.includes(rawEffort) ? rawEffort : '',
         };
       }
     }
     const draft = getSettingsRowDraft(scope, meta.codexKey);
     if (draft.claudeModel !== null && draft.claudeModel !== undefined) {
       const rawEffort = String(draft.claudeEffort || '').trim().toLowerCase();
+      const validClaudeEfforts =
+        typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+          ? CLAUDE_EFFORT_LEVELS
+          : ['low', 'medium', 'high', 'xhigh', 'max'];
       return {
         model: sanitizeDraftClaudeModel(draft.claudeModel),
-        effort: isBareCodexEffortToken(rawEffort) ? rawEffort : '',
+        effort: validClaudeEfforts.includes(rawEffort) ? rawEffort : '',
       };
     }
     return getSavedClaudeModePair(kind, scope);
@@ -35837,14 +35853,11 @@
     const t = L();
     const globalPair = scope === 'project' ? getSavedClaudeModePair(kind, 'global') : null;
     const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
-    const levels = [...CLAUDE_EFFORT_LEVELS];
-    if (
-      cleanDesired &&
-      ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(cleanDesired) &&
-      !levels.includes(cleanDesired)
-    ) {
-      levels.push(cleanDesired);
-    }
+    const validClaudeEfforts =
+      typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+        ? CLAUDE_EFFORT_LEVELS
+        : ['low', 'medium', 'high', 'xhigh', 'max'];
+    const levels = [...validClaudeEfforts];
     let autoLabel = t.claudeEffortFollowConfig || t.codexEffortFollowConfig;
     if (scope === 'project' && globalPair?.effort) {
       autoLabel = t.codexEngFollowGlobal(formatCodexEffortDisplay(globalPair.effort));
@@ -36048,9 +36061,13 @@
       return { ...fallbackPair };
     }
     const cleanClaudeEff = String(draft.claudeEffort || '').trim().toLowerCase();
+    const validClaudeEfforts =
+      typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+        ? CLAUDE_EFFORT_LEVELS
+        : ['low', 'medium', 'high', 'xhigh', 'max'];
     return {
       model: sanitizeDraftClaudeModel(draft.claudeModel),
-      effort: isBareCodexEffortToken(cleanClaudeEff) ? cleanClaudeEff : '',
+      effort: validClaudeEfforts.includes(cleanClaudeEff) ? cleanClaudeEff : '',
     };
   }
 

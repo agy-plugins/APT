@@ -948,6 +948,18 @@ async function handleThreadSend(data = {}) {
         }
       }
     }
+    const rawSendPermissionMode =
+      data.permissionMode !== undefined && data.permissionMode !== null
+        ? String(data.permissionMode).trim()
+        : '';
+    if (rawSendPermissionMode) {
+      const err = new Error(
+        'permissionMode override is not supported on follow-up thread_send requests.',
+      );
+      err.code = 'invalid_request';
+      err.statusCode = 400;
+      throw err;
+    }
     const res = await sendThreadMessage({
       threadId: data.threadId || '',
       message: data.message ?? '',
@@ -1615,6 +1627,7 @@ async function handleSettings(data = {}) {
         probeClaudeEnvironment({
           configuredPath: configuredClaudePath,
           forceRefresh,
+          skipSystemPathLookup: true,
         }),
         1200,
         null,
@@ -1712,6 +1725,7 @@ async function handleSaveSettings(data = {}) {
         probeClaudeEnvironment({
           configuredPath: nextClaudePath,
           forceRefresh: false,
+          skipSystemPathLookup: true,
         }),
         400,
         null,
@@ -1726,6 +1740,8 @@ async function handleSaveSettings(data = {}) {
   } catch (err) {
     return {
       ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
       error: err.message,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
@@ -1744,6 +1760,7 @@ async function handleClaudeProbe(data = {}) {
     const probe = await probeClaudeEnvironment({
       configuredPath,
       forceRefresh,
+      skipSystemPathLookup: true,
     });
     return {
       ok: true,

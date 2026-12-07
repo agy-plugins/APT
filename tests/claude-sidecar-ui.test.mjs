@@ -13,7 +13,11 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
-import { resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
+import {
+  probeClaudeEnvironment,
+  probeWindowsGitBash,
+  resetClaudeProbeCache,
+} from '../lib/engines/claude-client.mjs';
 import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
 import { normalizeKey, saveRegistry } from '../lib/store.mjs';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
@@ -633,6 +637,12 @@ test('Issue #71 Phase 2 static & hygiene contracts: rev 28, 38 capabilities, cla
   assert.equal(caps.includes('claude_engine'), true);
   assert.match(mainJs, /registerDualApi\(\s*['"]\/api\/claude_probe['"]\s*,\s*handleClaudeProbe\s*\)/);
   assert.match(mainJs, /err\.code\s*=\s*['"]invalid_request['"];\s*[\s\S]*?err\.statusCode\s*=\s*400;/);
+  const probeCalls = [...mainJs.matchAll(/probeClaudeEnvironment\s*\(\s*\{[\s\S]*?\}\s*\)/g)];
+  assert.equal(probeCalls.length, 3, `Expected 3 probeClaudeEnvironment calls in main.mjs, got ${probeCalls.length}`);
+  for (const call of probeCalls) {
+    assert.match(call[0], /skipSystemPathLookup:\s*true/, 'All Sidecar probeClaudeEnvironment calls must set skipSystemPathLookup: true');
+  }
+  assert.match(mainJs, /handleThreadSend[\s\S]*?rawSendPermissionMode[\s\S]*?invalid_request[\s\S]*?statusCode\s*=\s*400/);
 
   assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*28\s*;/);
   assert.doesNotMatch(appJs, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
@@ -831,6 +841,67 @@ test('Issue #71 Phase 2 Sidecar HTTP E2E: /api/claude_probe, /api/settings(_save
   assert.equal(getSettings.json.effective.defaultEngines.worktree, 'claude');
   assert.equal(getSettings.json.claudeProbe?.found, true);
 
+  // P2-1: /api/settings_save Fail-Closed HTTP 400 checks for malformed JSON, invalid permissionMode, effort, model slug, & defaultEngines
+  for (const badSaveBody of [
+    { scope: 'global', section: 'claude', claude: '{broken-json' },
+    { scope: 'global', section: 'claude', claude: null },
+    { scope: 'project', section: 'models', workspace: repoDir, workspaceKey: key, coordinatorId: coordId, defaultEngines: '{broken-json' },
+    { scope: 'global', section: 'models', defaultEngines: null },
+    { scope: 'global', section: 'claude', claude: { worktreePermissionMode: 'godMode' } },
+    { scope: 'global', section: 'claude', claude: { worktreePermissionMode: 'dontAsk' } },
+    { scope: 'global', section: 'claude', claude: { worktreePermissionMode: '' } },
+    { scope: 'global', section: 'claude', claude: { worktreePermissionMode: 'inherit' } },
+    { scope: 'global', section: 'claude', claude: { worktreePermissionMode: null } },
+    { scope: 'project', section: 'claude', workspace: repoDir, workspaceKey: key, coordinatorId: coordId, claude: { worktreePermissionMode: 'dontAsk' } },
+    { scope: 'global', section: 'claude', claude: { defaultEffort: 'minimal' } },
+    { scope: 'global', section: 'claude', claude: { defaultEffort: 'ultra' } },
+    { scope: 'project', section: 'models', workspace: repoDir, workspaceKey: key, coordinatorId: coordId, claude: { modeModels: { worktree: { model: 'sonnet', effort: 'minimal' } } } },
+    { scope: 'global', section: 'claude', claude: { defaultModel: 'MODEL_PLACEHOLDER_M26' } },
+    { scope: 'global', section: 'claude', claude: { defaultModel: 'bad slug!' } },
+    { scope: 'global', section: 'models', defaultEngines: { worktree: 'bogus_engine' } },
+    { scope: 'global', section: 'models', defaultEngines: { worktree: '' } },
+    { scope: 'global', section: 'models', defaultEngines: { unknownMode: 'claude' } },
+    { scope: 'project', section: 'models', workspace: repoDir, workspaceKey: key, coordinatorId: coordId, defaultEngines: { review: 'bogus_engine' } },
+    { scope: 'global', section: 'models', codex: { defaultEngines: { worktree: 'bogus_engine' } } },
+  ]) {
+    const rej = await sidecar.request('/api/settings_save', {
+      method: 'POST',
+      body: {
+        workspace: repoDir,
+        workspaceKey: key,
+        coordinatorId: coordId,
+        ...badSaveBody,
+      },
+    });
+    assert.equal(rej.json.ok, false, `Expected HTTP 400 failure for ${JSON.stringify(badSaveBody)}`);
+    assert.equal(rej.json.statusCode, 400);
+    assert.equal(rej.json.errorCode, 'invalid_request');
+  }
+  const settingsAfterBad = await sidecar.request(
+    `/api/settings?workspace=${encodeURIComponent(repoDir)}&workspaceKey=${encodeURIComponent(key)}&coordinatorId=${encodeURIComponent(coordId)}`,
+  );
+  assert.equal(settingsAfterBad.json.settings.claude.worktreePermissionMode, 'bypassPermissions');
+  assert.equal(settingsAfterBad.json.settings.claude.defaultModel, 'claude-sonnet-4-6');
+  assert.equal(settingsAfterBad.json.settings.claude.defaultEffort, 'high');
+  assert.equal(settingsAfterBad.json.effective.defaultEngines.worktree, 'claude');
+  assert.equal(settingsAfterBad.json.effective.claude.modeModels.worktree.model, 'claude-opus-4-6');
+  assert.equal(settingsAfterBad.json.effective.claude.modeModels.worktree.effort, 'xhigh');
+
+  // Verify project scope valid permissionMode 'inherit' & empty inheritance succeed cleanly
+  const projInheritOk = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    body: {
+      scope: 'project',
+      section: 'claude',
+      workspace: repoDir,
+      workspaceKey: key,
+      coordinatorId: coordId,
+      claude: { worktreePermissionMode: 'inherit' },
+    },
+  });
+  assert.equal(projInheritOk.json.ok, true);
+  assert.equal(projInheritOk.json.effective.claude.worktreePermissionMode, 'bypassPermissions');
+
   // 4. Fail-Closed HTTP 400 validation on invalid / out-of-bounds permissionMode in /api/dispatch
   for (const badPayload of [
     { permissionMode: 'godMode', engine: 'claude', threadType: 'worktree', createWorktree: true },
@@ -953,6 +1024,74 @@ test('Issue #71 Phase 2 Sidecar HTTP E2E: /api/claude_probe, /api/settings(_save
   assert.equal(mediaOk.status, 200);
   assert.equal(mediaOk.headers.get('content-type'), 'image/png');
   assert.equal(mediaOk.headers.get('x-content-type-options'), 'nosniff');
+
+  // P3-4: /api/thread_send rejects explicit non-empty permissionMode with 400 invalid_request
+  const badSendPerm = await sidecar.request('/api/thread_send', {
+    method: 'POST',
+    body: {
+      threadId: tid,
+      workspacePath: repoDir,
+      workspaceKey: key,
+      coordinatorId: coordId,
+      message: 'Should reject permissionMode',
+      permissionMode: 'bypassPermissions',
+    },
+  });
+  assert.equal(badSendPerm.json.ok, false);
+  assert.equal(badSendPerm.json.statusCode, 400);
+  assert.equal(badSendPerm.json.errorCode, 'invalid_request');
+
+  // P2-2: skipSystemPathLookup: true never calls sync execFileSync and still discovers Git Bash across env/PATH/standard Windows paths
+  resetClaudeProbeCache();
+  let syncLookupCalled = 0;
+  const noSyncFn = () => {
+    syncLookupCalled += 1;
+    throw new Error('Sync where.exe / which must not be called');
+  };
+  const nonBlockingProbe = await probeClaudeEnvironment({
+    configuredPath: cli.binPath,
+    env: {
+      ...process.env,
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      CLAUDE_CONFIG_DIR: claudeDir,
+      CLAUDE_CODE_GIT_BASH_PATH: cli.fakeBashPath,
+    },
+    homeDir,
+    claudeConfigDir: claudeDir,
+    skipSystemPathLookup: true,
+    disableCache: true,
+    execFileSyncFn: noSyncFn,
+  });
+  assert.equal(syncLookupCalled, 0);
+  assert.equal(nonBlockingProbe.installed, true);
+
+  const pfMockRoot = join(tempRoot, 'pf-mock');
+  const usrBashPath = join(pfMockRoot, 'Git', 'usr', 'bin', 'bash.exe');
+  mkdirSync(dirname(usrBashPath), { recursive: true });
+  writeFileSync(usrBashPath, 'usr-bash', 'utf8');
+  const gbUsr = probeWindowsGitBash({
+    platform: 'win32',
+    env: { ProgramFiles: pfMockRoot, 'ProgramFiles(x86)': '', LOCALAPPDATA: '', PATH: '' },
+    skipSystemPathLookup: true,
+    execFileSyncFn: noSyncFn,
+  });
+  assert.equal(gbUsr.available, true);
+  assert.equal(gbUsr.path, usrBashPath);
+
+  const localMockRoot = join(tempRoot, 'local-mock');
+  const localBashPath = join(localMockRoot, 'Programs', 'Git', 'bin', 'bash.exe');
+  mkdirSync(dirname(localBashPath), { recursive: true });
+  writeFileSync(localBashPath, 'local-bash', 'utf8');
+  const gbLocal = probeWindowsGitBash({
+    platform: 'win32',
+    env: { ProgramFiles: '', 'ProgramFiles(x86)': '', LOCALAPPDATA: localMockRoot, PATH: '' },
+    skipSystemPathLookup: true,
+    execFileSyncFn: noSyncFn,
+  });
+  assert.equal(gbLocal.available, true);
+  assert.equal(gbLocal.path, localBashPath);
+  assert.equal(syncLookupCalled, 0);
 
   const mediaTrav = await sidecar.request(
     `/api/thread_media?threadId=${encodeURIComponent(tid)}&name=${encodeURIComponent('../events.jsonl')}&workspace=${encodeURIComponent(repoDir)}&workspaceKey=${encodeURIComponent(key)}&coordinatorId=${encodeURIComponent(coordId)}`,
@@ -1334,6 +1473,8 @@ test('Issue #71 Phase 2 Frontend UI VM: 3-engine switcher/isolation, banner/perm
 
     this.api = {
       setCaps: (c) => { serverCapabilities = new Set(c); },
+      setLocale: (loc) => { curLocale = loc; },
+      I18N,
       setClaudeProbe: (p) => { lastClaudeProbe = p; },
       setDossierTimeline: (items) => { dossierData = { timeline: items }; },
       setOpenThread: (th) => { openThreadObj = th; openThreadId = th?.threadId || ''; },
@@ -1345,6 +1486,9 @@ test('Issue #71 Phase 2 Frontend UI VM: 3-engine switcher/isolation, banner/perm
       setDispatchEngine,
       setDispatchThreadMode,
       populateDispatchModelSelect,
+      syncDispatchClaudeEffortSelect,
+      readDispatchReasoningEffortValue,
+      populateSettingsClaudeEffortSelect,
       syncDispatchClaudeCustomModelVisibility,
       readDispatchModelValue,
       populateSettingsEngineSelect,
@@ -1383,8 +1527,38 @@ test('Issue #71 Phase 2 Frontend UI VM: 3-engine switcher/isolation, banner/perm
   assert.equal(getEl('btn-engine-claude').hidden, false);
   assert.equal(getEl('f-claude-banner').hidden, false);
   assert.equal(getEl('btn-f-claude-copy-install').hidden, false);
+  assert.equal(getEl('btn-f-claude-settings').textContent, 'Claude Code Settings');
+  assert.notEqual(getEl('btn-f-claude-settings').textContent, ctx.api.I18N.en.codexSettingsBtn);
   assert.equal(getEl('f-claude-perm-field').hidden, false);
   assert.equal(getEl('f-claude-perm').disabled, false);
+
+  for (const [loc, expectedBtn] of [
+    ['zh-CN', 'Claude Code 设置'],
+    ['zh-TW', 'Claude Code 設定'],
+    ['en', 'Claude Code Settings'],
+  ]) {
+    ctx.api.setLocale(loc);
+    ctx.api.populateDispatchModelSelect();
+    assert.equal(getEl('btn-f-claude-settings').textContent, expectedBtn);
+    assert.notEqual(getEl('btn-f-claude-settings').textContent, ctx.api.I18N[loc].codexSettingsBtn);
+  }
+
+  // P3-6: Claude effort selectors strictly align with CLAUDE_EFFORT_SET (reject minimal & ultra)
+  ctx.api.syncDispatchClaudeEffortSelect('claude-sonnet-4-6', 'minimal');
+  assert.equal(getEl('f-tier').options.some((o) => o.value === 'minimal' || o.value === 'ultra'), false);
+  assert.equal(getEl('f-tier').value, '');
+  getEl('f-tier').innerHTML = '<option value="minimal">Minimal</option><option value="ultra">Ultra</option><option value="xhigh">XHigh</option>';
+  getEl('f-tier').value = 'minimal';
+  assert.equal(ctx.api.readDispatchReasoningEffortValue(), '');
+  getEl('f-tier').value = 'ultra';
+  assert.equal(ctx.api.readDispatchReasoningEffortValue(), '');
+  getEl('f-tier').value = 'xhigh';
+  assert.equal(ctx.api.readDispatchReasoningEffortValue(), 'xhigh');
+
+  const tmpEffortSel = makeFakeElement('tmp-claude-effort', 'select');
+  ctx.api.populateSettingsClaudeEffortSelect(tmpEffortSel, 'worktree', 'global', 'ultra');
+  assert.equal(tmpEffortSel.options.some((o) => o.value === 'minimal' || o.value === 'ultra'), false);
+  assert.equal(tmpEffortSel.value, '');
 
   ctx.api.setDispatchThreadMode('readonly');
   assert.equal(getEl('f-claude-perm').disabled, true, 'readonly mode must lock Claude permissionMode selector');
