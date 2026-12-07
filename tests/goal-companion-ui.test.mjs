@@ -974,7 +974,7 @@ async function bootGoalCompanionSandbox({
       `      goalCompanionSkinPopoverOpen,\n` +
       `      goalCompanionLastState,\n` +
       `      lastGoalCompanionKey,\n` +
-      `      goalCompanionSelectedTrackKey: typeof goalCompanionSelectedTrackKey !== 'undefined' ? goalCompanionSelectedTrackKey : '',\n` +
+      `      goalCompanionSelectedTrackKey: typeof goalCompanionSelectedTrackKey !== 'undefined' ? goalCompanionSelectedTrackKey : null,\n` +
       `      goalCompanionTracksExpanded: typeof goalCompanionTracksExpanded !== 'undefined' ? goalCompanionTracksExpanded : false,\n` +
       `      goalCompanionPokeCount,\n` +
       `      goalCompanionPokeComboCount,\n` +
@@ -1517,6 +1517,10 @@ test('Goal Companion static hygiene: HTML mount, rev 26 aligned, 19 CSS infinite
     'gcPillRunningTip',
     'gcPillMergeable',
     'gcPillMergeableTip',
+    'gcPillAlertDegraded',
+    'gcPillAlertStalled',
+    'gcPillAlertBoth',
+    'gcPillAlertTip',
     'gcTracksRegionAria',
     'gcTracksMoreBtn',
     'gcTracksCollapseBtn',
@@ -1606,7 +1610,7 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
     assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-filled').length, 0);
 
-    // 2. alert (stalled thread + degraded) overrides waiting/turbo/working/ready (single task -> <2 tracks global mode)
+    // 2. alert (stalled thread + degraded) overrides waiting/turbo/working/ready
     curSnap = {
       ok: true,
       scopeKey: '/repo-gc',
@@ -1621,7 +1625,6 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
           title: 'Stalled worker',
           bucket: 'working',
           archived: false,
-          taskId: 'tsk-alert',
           watchdog: { stalled: true },
         },
         {
@@ -1630,11 +1633,10 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
           title: 'Other runner',
           bucket: 'working',
           archived: false,
-          taskId: 'tsk-alert',
         },
       ],
       decisions: [{ id: 'dec-1', title: 'Pending decision' }],
-      tasks: [{ taskKey: 'tsk-alert', localId: 'tsk-001', title: 'Alert Task', status: 'active' }],
+      tasks: [],
     };
     hooks.renderBoard(curSnap);
     assert.equal(gcEl.getAttribute('data-mood'), 'alert');
@@ -1657,7 +1659,7 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
     assert.equal(gcEl.getAttribute('data-mood'), 'alert');
     assert.match(gcEl.querySelector('.gc-headline').textContent, /degraded/i);
 
-    // 3. waiting (decisions or waiting thread) overrides turbo/working (within 1 task -> <2 tracks global mode)
+    // 3. waiting (decisions or waiting thread) overrides turbo/working
     curSnap = {
       ok: true,
       scopeKey: '/repo-gc',
@@ -1666,11 +1668,11 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
       degraded: false,
       coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
       threads: [
-        { threadId: 't-1', bucket: 'working', archived: false, taskId: 'tsk-w' },
-        { threadId: 't-2', bucket: 'working', archived: false, taskId: 'tsk-w' },
+        { threadId: 't-1', bucket: 'working', archived: false },
+        { threadId: 't-2', bucket: 'working', archived: false },
       ],
       decisions: [{ id: 'dec-1', title: 'Pick branch strategy' }],
-      tasks: [{ taskKey: 'tsk-w', localId: 'tsk-001', title: 'Wait Task', status: 'active' }],
+      tasks: [],
     };
     hooks.renderBoard(curSnap);
     assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
@@ -1691,19 +1693,6 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
     assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
 
     // 4. turbo (>= 2 working) + Priority 1 task roadmapSummary aggregation (excluding archived tasks)
-    const aggProgress = hooks.computeGoalCompanionProgress({
-      coordinator: { conversationId: 'conv-coord-gc' },
-      threads: [],
-      tasks: [
-        { taskKey: 'tsk-1', status: 'active', roadmapSummary: { done: 5, total: 6 } },
-        { taskKey: 'tsk-2', status: 'active', roadmapSummary: { done: 3, total: 3 } },
-        { taskKey: 'tsk-arch', status: 'archived', roadmapSummary: { done: 0, total: 10 } },
-      ],
-    }, { mood: 'turbo' });
-    assert.equal(aggProgress.done, 8);
-    assert.equal(aggProgress.total, 9);
-    assert.equal(aggProgress.percent, 89);
-
     curSnap = {
       ok: true,
       scopeKey: '/repo-gc',
@@ -1711,12 +1700,13 @@ test('Mood state machine priority (7 states) & 3-tier progress fallback', async 
       currentBranch: 'dev',
       coordinator: { conversationId: 'conv-coord-gc', title: '[Coordinator] Demo' },
       threads: [
-        { threadId: 't-1', localId: 'thr-101', title: 'Alpha', bucket: 'working', archived: false, taskId: 'tsk-1', stepsProgress: { done: 1, total: 10 } },
-        { threadId: 't-2', localId: 'thr-102', title: 'Beta', bucket: 'working', archived: false, taskId: 'tsk-1' },
+        { threadId: 't-1', localId: 'thr-101', title: 'Alpha', bucket: 'working', archived: false, stepsProgress: { done: 1, total: 10 } },
+        { threadId: 't-2', localId: 'thr-102', title: 'Beta', bucket: 'working', archived: false },
       ],
       decisions: [],
       tasks: [
-        { taskKey: 'tsk-1', status: 'active', roadmapSummary: { done: 8, total: 9 } },
+        { taskKey: 'tsk-1', status: 'active', roadmapSummary: { done: 5, total: 6 } },
+        { taskKey: 'tsk-2', status: 'active', roadmapSummary: { done: 3, total: 3 } },
         { taskKey: 'tsk-arch', status: 'archived', roadmapSummary: { done: 0, total: 10 } },
       ],
     };
@@ -2159,7 +2149,6 @@ test('Anti-misclick isolation, max 3 pills, pill jumps, locale sync, and cache h
         title: 'Runner',
         bucket: 'working',
         archived: false,
-        taskId: 'tsk-1',
       },
       {
         threadId: 't-merge',
@@ -2692,13 +2681,12 @@ test('snap.coordinatorLive integration: dynamic working/turbo, step & tool prece
     assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-active').length, 1);
 
-    // 5. Parallel worker threads alongside coordinatorLive -> turbo mood (within 1 task -> <2 tracks global mode)
+    // 5. Parallel worker threads alongside coordinatorLive -> turbo mood
     curSnap = {
       ...curSnap,
-      tasks: [{ taskKey: 'tsk-p', localId: 'tsk-001', title: 'Parallel Task', status: 'active' }],
       threads: [
-        { threadId: 't-p1', localId: 'thr-101', title: 'Worker 1', bucket: 'working', archived: false, taskId: 'tsk-p' },
-        { threadId: 't-p2', localId: 'thr-102', title: 'Worker 2', bucket: 'working', archived: false, taskId: 'tsk-p' },
+        { threadId: 't-p1', localId: 'thr-101', title: 'Worker 1', bucket: 'working', archived: false },
+        { threadId: 't-p2', localId: 'thr-102', title: 'Worker 2', bucket: 'working', archived: false },
       ],
     };
     await hooks.refreshBoard(false);
@@ -2785,21 +2773,11 @@ test('Full-chain click linkage for jump-focus and jump-progress across all sourc
     assert.deepEqual(toggleCalls, ['conv-coord-gc', 'conv-coord-gc']);
 
     // 2. Idle: jump-focus calls jumpToCoordinator(); Tasks progress opens FIRST INCOMPLETE active task dossier
-    const aggTodoTarget = hooks.computeGoalCompanionProgress({
-      coordinator: { conversationId: 'conv-coord-gc' },
-      threads: [],
-      tasks: [
-        { taskKey: 'tsk-done', localId: 'tsk-001', title: 'Finished Task', status: 'active', roadmapSummary: { done: 3, total: 3 } },
-        { taskKey: 'tsk-todo', localId: 'tsk-002', title: 'Incomplete Task', status: 'active', roadmapSummary: { done: 1, total: 4 } },
-      ],
-    }, { mood: 'idle' });
-    assert.equal(aggTodoTarget.primaryTaskKey, 'tsk-todo');
-
     curSnap = {
       ...curSnap,
       coordinatorLive: { isRunning: false },
       tasks: [
-        { taskKey: 'tsk-done', localId: 'tsk-001', title: 'Finished Task', status: 'completed', roadmapSummary: { done: 3, total: 3 } },
+        { taskKey: 'tsk-done', localId: 'tsk-001', title: 'Finished Task', status: 'active', roadmapSummary: { done: 3, total: 3 } },
         { taskKey: 'tsk-todo', localId: 'tsk-002', title: 'Incomplete Task', status: 'active', roadmapSummary: { done: 1, total: 4 } },
       ],
     };
@@ -3732,14 +3710,13 @@ test('Outer .goal-card mood linkage (7 moods + reset cleanup + VM slice guards) 
     hooks.renderBoard(curSnap);
     assertSyncedMood('waiting');
 
-    // turbo (within single task -> <2 tracks global mode)
+    // turbo
     curSnap = {
       ...curSnap,
       decisions: [],
-      tasks: [{ taskKey: 'tsk-m', localId: 'tsk-001', title: 'Turbo Task', status: 'active' }],
       threads: [
-        { threadId: 't-m1', localId: 'thr-1', title: 'A', bucket: 'working', archived: false, taskId: 'tsk-m' },
-        { threadId: 't-m2', localId: 'thr-2', title: 'B', bucket: 'working', archived: false, taskId: 'tsk-m' },
+        { threadId: 't-m1', localId: 'thr-1', title: 'A', bucket: 'working', archived: false },
+        { threadId: 't-m2', localId: 'thr-2', title: 'B', bucket: 'working', archived: false },
       ],
     };
     hooks.renderBoard(curSnap);
@@ -5197,7 +5174,7 @@ test('tsk-036 D2: lock focus, 1:1 switching (headline/sub/mood/segs/pills/jumps)
     const gcEl = doc.getElementById('goal-companion');
     const goalCard = doc.getElementById('goal-card');
 
-    // Initial render focuses tracks[0] (tsk-b: tier 0 decision, waiting mood, 5/6 = 83%, 6 segs)
+    // Initial render with >=2 tracks keeps global overview by default (no track locked/selected), while rendering .gc-tracks below
     const writes0 = gcEl._innerHTMLWrites;
     const svg0 = gcEl.querySelector('.gc-svg-orb');
     const ring0 = gcEl.querySelector('.gc-orb-ring');
@@ -5207,12 +5184,14 @@ test('tsk-036 D2: lock focus, 1:1 switching (headline/sub/mood/segs/pills/jumps)
 
     const tracksEl = gcEl.querySelector('.gc-tracks');
     assert.ok(tracksEl);
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    assert.equal(gcEl.querySelectorAll('.gc-track-row.is-selected').length, 0);
     assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
     assert.equal(goalCard.dataset.mood, 'waiting');
-    assert.match(gcEl.querySelector('.gc-headline').textContent, /tsk-026 Beta Six Segs Higher/);
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /1 decision/i);
     assert.equal(gcEl.querySelector('.gc-sub').textContent, 'Approve Beta rollout');
-    assert.equal(gcEl.querySelector('.gc-pct').textContent, '83%');
-    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 6);
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '50%');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
 
     // 1. Click tsk-015 (working mood, 3/6 = 50%, 6 segs) -> locks selection, updates mood/copy/pills, ZERO SVG rebuild
     const rowA = gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-a"]');
@@ -5250,7 +5229,7 @@ test('tsk-036 D2: lock focus, 1:1 switching (headline/sub/mood/segs/pills/jumps)
     assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
     assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
 
-    // Staying on locked tsk-b and advancing 5/6 -> 6/6 DOES play .is-just-filled + .is-boosted, AND 2.2s poll does NOT bounce back to tracks[0]
+    // Staying on locked tsk-b and advancing 5/6 -> 6/6 DOES play .is-just-filled + .is-boosted, AND 2.2s poll does NOT bounce back
     curSnap = {
       ...curSnap,
       tasks: curSnap.tasks.map((tk) =>
@@ -5259,7 +5238,7 @@ test('tsk-036 D2: lock focus, 1:1 switching (headline/sub/mood/segs/pills/jumps)
       decisions: [], // tsk-b no longer tier 0, drops below tsk-a (working), yet lock must hold!
     };
     await hooks.refreshBoard(false);
-    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:tsk-b', '2.2s poll must NOT bounce locked track back to tracks[0]');
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:tsk-b', '2.2s poll must NOT bounce locked track');
     assert.equal(gcEl.getAttribute('data-mood'), 'ready');
     assert.equal(gcEl.querySelector('.gc-pct').textContent, '100%');
     assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 1);
@@ -5301,6 +5280,19 @@ test('tsk-036 D2: lock focus, 1:1 switching (headline/sub/mood/segs/pills/jumps)
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(doc.getElementById('thread-screen').hidden, false);
     assert.equal(doc.getElementById('board-screen').hidden, true);
+    doc.getElementById('thread-screen').hidden = true;
+    doc.getElementById('board-screen').hidden = false;
+
+    // 5. Clicking already-selected track row unlocks back to global overview smoothly (zero SVG rebuild, zero false animations)
+    gcEl.querySelector('.gc-track-row[data-track-key="thread:t-ug"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    assert.equal(gcEl.querySelectorAll('.gc-track-row.is-selected').length, 0);
+    assert.equal(gcEl.getAttribute('data-mood'), 'turbo');
+    assert.equal(gcEl.querySelectorAll('.gc-seg').length, 16);
+    assert.equal(gcEl.querySelectorAll('.gc-seg.is-just-filled').length, 0);
+    assert.equal(gcEl.querySelector('.gc-pct.is-boosted'), null);
+    assert.equal(gcEl.querySelector('.gc-svg-orb'), svg0);
+    assert.equal(gcEl.querySelector('.gc-orb-ring'), ring0);
   } finally {
     env.cleanup();
   }
@@ -5383,7 +5375,7 @@ test('tsk-036 D3: >3 folding + +N more / Collapse toggle, locked track visibilit
     hooks.applyLocale('en');
     assert.equal(moreBtn().textContent.trim(), '+2 more');
 
-    // 6. Locked track disappears (completed) -> clears lock and smoothly falls back to tracks[0] (tsk-1)
+    // 6. Locked track disappears (completed) -> clears lock and smoothly returns to global overview (no row selected)
     curSnap = {
       ...curSnap,
       tasks: curSnap.tasks.map((tk) =>
@@ -5391,8 +5383,9 @@ test('tsk-036 D3: >3 folding + +N more / Collapse toggle, locked track visibilit
       ),
     };
     await hooks.refreshBoard(false);
-    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, '');
-    assert.equal(gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-1"]').classList.contains('is-selected'), true);
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    assert.equal(gcEl.querySelectorAll('.gc-track-row.is-selected').length, 0);
+    assert.equal(gcEl.getAttribute('data-mood'), 'idle');
     assert.equal(moreBtn().textContent.trim(), '+1 more');
 
     // 7. Expand -> workspace scopeChanged via refreshBoard resets lock & expanded state cleanly
@@ -5402,7 +5395,7 @@ test('tsk-036 D3: >3 folding + +N more / Collapse toggle, locked track visibilit
     assert.equal(hooks.getState().goalCompanionTracksExpanded, true);
     curSnap = makeFiveTasksSnap('/repo-d3-next');
     await hooks.refreshBoard(false);
-    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, '');
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
     assert.equal(hooks.getState().goalCompanionTracksExpanded, false);
     assert.equal(gcEl.querySelectorAll('.gc-track-row').length, 3);
 
@@ -5442,6 +5435,8 @@ test('tsk-036 D4: static CSS invariants for .gc-tracks (.gc-track-row zero left 
   }
 
   for (const sel of [
+    '.gc-pill.is-alert',
+    ':root[data-theme="light"] .gc-pill.is-alert:not(:hover)',
     '.gc-tracks',
     '.gc-track-row',
     '.gc-track-row.is-selected',
@@ -5456,4 +5451,250 @@ test('tsk-036 D4: static CSS invariants for .gc-tracks (.gc-track-row zero left 
   assert.match(cssNoComments, /@media\s*\(max-width:\s*360px\)[\s\S]*?\.gc-track-row/);
   assert.match(cssNoComments, /@media\s*\(max-width:\s*320px\)[\s\S]*?\.gc-track-bar/);
   assert.equal(/[▸▾▶▼▲△]/.test(app), false, 'app.js must NOT use Unicode triangles');
+});
+
+test('tsk-036 D5: review thr-520 fixes — multi-track default global signals, locked orphan-decision/degraded/stalled pill overlay, P2-1/P2-2/P2-3 invariants', async () => {
+  let curSnap = {
+    ok: true,
+    scopeKey: '/repo-d5',
+    projectName: 'DemoD5',
+    currentBranch: 'dev',
+    degraded: false,
+    coordinator: { conversationId: 'conv-d5', title: '[Coordinator] DemoD5' },
+    coordinatorLive: {
+      isRunning: true,
+      currentStepTitle: 'Coordinating multi-track wave',
+      stepsDone: 2,
+      stepsTotal: 5,
+      stepsPercent: 40,
+    },
+    tasks: [
+      {
+        taskKey: 'tsk-a',
+        localId: 'tsk-010',
+        title: 'Task Alpha',
+        status: 'active',
+        roadmapSummary: { done: 1, total: 4 },
+      },
+      {
+        taskKey: 'tsk-b',
+        localId: 'tsk-020',
+        title: 'Task Beta',
+        status: 'active',
+        roadmapSummary: { done: 2, total: 4 },
+      },
+      {
+        taskKey: 'tsk-c',
+        localId: 'tsk-030',
+        title: 'Task Gamma Zero Todos',
+        status: 'active',
+      },
+      {
+        taskKey: 'tsk-d',
+        localId: 'tsk-040',
+        title: 'Task Delta Zero Todos',
+        status: 'active',
+        roadmapSummary: { done: 1, total: 2 },
+      },
+    ],
+    threads: [
+      {
+        threadId: 't-a-run',
+        localId: 'thr-101',
+        title: 'Alpha Worker',
+        bucket: 'idle',
+        runState: 'RUN_STATE_RUNNING',
+        archived: false,
+        taskId: 'tsk-a',
+        branch: 'feat/alpha',
+        worktreePath: '/wt/alpha',
+        git: { exists: true, aheadCount: 1, dirtyCount: 1, merged: false },
+      },
+      {
+        threadId: 't-c-err',
+        localId: 'thr-301',
+        title: 'Gamma Crash',
+        bucket: 'waiting',
+        waitingReason: 'error',
+        archived: false,
+        taskId: 'tsk-c',
+      },
+    ],
+    decisions: [],
+  };
+
+  const env = await bootGoalCompanionSandbox({
+    getSnap: () => curSnap,
+    extraCapabilities: ['coordinator_task_dossier'],
+  });
+  try {
+    const { doc, hooks } = env;
+    const gcEl = doc.getElementById('goal-companion');
+
+    // 1. Multi-track default unlocked preserves coordinatorLive steps & alert/global state while showing .gc-tracks below
+    //    t-c-err has waitingReason='error' (P2-3 unified helper -> alert mood globally AND error on track row)
+    assert.ok(gcEl.querySelector('.gc-tracks'));
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    assert.equal(gcEl.getAttribute('data-mood'), 'alert');
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'coordinator');
+    assert.equal(gcEl.querySelector('.gc-pct').textContent, '40%');
+    assert.equal(gcEl.querySelectorAll('.gc-track-row.is-selected').length, 0);
+
+    // Clear t-c-err -> coordinatorLive working takes global main focus + shows Coord steps while multi-track stays visible
+    curSnap = {
+      ...curSnap,
+      threads: curSnap.threads.filter((th) => th.threadId !== 't-c-err'),
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    assert.equal(gcEl.querySelector('.gc-headline').textContent, 'Coordinating multi-track wave');
+    assert.equal(gcEl.querySelector('.gc-seg-track').getAttribute('data-progress-source'), 'coordinator');
+
+    // Global orphan decision + snap.degraded trigger waiting/alert in multi-track default view
+    curSnap = {
+      ...curSnap,
+      decisions: [
+        { id: 'dec-orphan', title: 'Global orphan decision' },
+        { id: 'dec-b', title: 'Beta scoped decision', taskId: 'tsk-b' },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'waiting');
+    assert.equal(gcEl.querySelector('.gc-sub').textContent, 'Global orphan decision');
+
+    curSnap = { ...curSnap, degraded: true };
+    hooks.renderBoard(curSnap);
+    assert.equal(gcEl.getAttribute('data-mood'), 'alert');
+    assert.match(gcEl.querySelector('.gc-headline').textContent, /degraded/i);
+
+    // 2. Lock onto task:tsk-a (has 0 own decisions, 1 running, mergeable+branch candidate) while:
+    //    - snap.degraded = true
+    //    - t-c-err (waitingReason='error', or stalled) is added back under task:tsk-c
+    //    - dec-orphan (orphan, no taskId/threadId) + dec-b (scoped to tsk-b) exist
+    //    Expected pills (max 3): [alert(Degraded, 1 stalled), decisions(1 decision from orphan ONLY), running(1 running)]
+    curSnap = {
+      ...curSnap,
+      threads: [
+        ...curSnap.threads,
+        {
+          threadId: 't-c-err',
+          localId: 'thr-301',
+          title: 'Gamma Crash',
+          bucket: 'idle',
+          codex: { abnormalExit: true },
+          archived: false,
+          taskId: 'tsk-c',
+        },
+        {
+          threadId: 't-d-done',
+          localId: 'thr-401',
+          title: 'Delta Idle',
+          bucket: 'idle',
+          archived: false,
+          hasPendingBgTask: true,
+          taskId: 'tsk-d',
+        },
+      ],
+    };
+    hooks.renderBoard(curSnap);
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-a"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, 'task:tsk-a');
+    assert.equal(gcEl.getAttribute('data-mood'), 'working');
+    const lockedPills = [...gcEl.querySelectorAll('.gc-pill')];
+    assert.equal(lockedPills.length, 3);
+    assert.ok(gcEl.querySelector('.gc-pill.is-alert'));
+    assert.match(gcEl.querySelector('.gc-pill.is-alert').textContent, /Degraded.*1 stalled/i);
+    assert.equal(gcEl.querySelector('.gc-pill.is-decisions').textContent.trim(), '1 decision');
+    assert.equal(gcEl.querySelector('.gc-pill.is-running').textContent.trim(), '1 running');
+
+    // Click .gc-pill.is-alert -> jumps to external error/stalled thread t-c-err
+    gcEl.querySelector('.gc-pill.is-alert').click();
+    const errCard = [...doc.querySelectorAll('.o2-th[data-th-card]')].find(
+      (n) => n.dataset.thCard === 't-c-err',
+    );
+    assert.ok(errCard);
+    assert.equal(errCard.classList.contains('dec-highlight'), true);
+
+    // Click .gc-pill.is-decisions -> opens decisions panel
+    const decPanel = doc.getElementById('decisions-panel');
+    decPanel.classList.add('collapsed');
+    gcEl.querySelector('.gc-pill.is-decisions').click();
+    assert.equal(decPanel.classList.contains('collapsed'), false);
+
+    // 3. Click locked task:tsk-a again -> returns to global overview (alert mood) cleanly
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-a"]').click();
+    assert.equal(hooks.getState().goalCompanionSelectedTrackKey, null);
+    assert.equal(gcEl.getAttribute('data-mood'), 'alert');
+    assert.equal(gcEl.querySelectorAll('.gc-track-row.is-selected').length, 0);
+
+    // 4. P2-1 alignment: task with 0 todos/0 steps and error thread (source === 'tracking', focusKind === 'thread')
+    //    must have matching thread progressTip AND jump-progress scrolls/opens t-c-err (NOT dossier)
+    curSnap = {
+      ...curSnap,
+      degraded: false,
+      decisions: [],
+    };
+    hooks.renderBoard(curSnap);
+    // Lock tsk-c (error thread t-c-err, 0 todos, 0 steps -> progress.source === 'tracking')
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-c"]').click();
+    const progBtnC = gcEl.querySelector('[data-companion-action="jump-progress"]');
+    assert.equal(progBtnC.getAttribute('data-progress-source'), 'tracking');
+    assert.equal(progBtnC.title, hooks.I18N.en.gcFocusThreadTip);
+    errCard.classList.remove('dec-highlight');
+    progBtnC.click();
+    assert.equal(hooks.getState().openDossierTaskKey, '');
+    assert.equal(errCard.classList.contains('dec-highlight'), true);
+
+    // Unlock back to global
+    gcEl.querySelector('.gc-track-row[data-track-key="task:tsk-c"]').click();
+
+    // 5. P2-2: Expanding >=4 tracks then shrinking to <=3 resets goalCompanionTracksExpanded to false
+    assert.equal(gcEl.querySelectorAll('.gc-track-row').length, 3);
+    gcEl.querySelector('.gc-tracks-more').click();
+    assert.equal(hooks.getState().goalCompanionTracksExpanded, true);
+    assert.equal(gcEl.querySelectorAll('.gc-track-row').length, 4);
+
+    // Drop to 3 tracks -> resets expanded to false
+    const removedTask = curSnap.tasks.find((tk) => tk.taskKey === 'tsk-b');
+    curSnap = {
+      ...curSnap,
+      tasks: curSnap.tasks.filter((tk) => tk.taskKey !== 'tsk-b'),
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.querySelectorAll('.gc-track-row').length, 3);
+    assert.equal(hooks.getState().goalCompanionTracksExpanded, false);
+
+    // Growing back to 4 tracks stays collapsed (+1 more)
+    curSnap = {
+      ...curSnap,
+      tasks: [...curSnap.tasks, removedTask],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.querySelectorAll('.gc-track-row').length, 3);
+    assert.equal(hooks.getState().goalCompanionTracksExpanded, false);
+    assert.equal(gcEl.querySelector('.gc-tracks-more').getAttribute('aria-expanded'), 'false');
+
+    // 6. P2-3: canceledAt suppresses abnormalExit error both globally and on tracks
+    curSnap = {
+      ...curSnap,
+      coordinatorLive: null,
+      tasks: [curSnap.tasks[0]],
+      threads: [
+        {
+          threadId: 't-canceled',
+          localId: 'thr-901',
+          title: 'Canceled thread',
+          bucket: 'idle',
+          codex: { abnormalExit: true },
+          canceledAt: '2026-01-01T00:00:00Z',
+          archived: false,
+        },
+      ],
+    };
+    await hooks.refreshBoard(false);
+    assert.equal(gcEl.getAttribute('data-mood'), 'ready');
+    assert.equal(hooks.buildGoalCompanionParallelTracks(curSnap).length, 1);
+  } finally {
+    env.cleanup();
+  }
 });

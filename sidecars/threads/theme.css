@@ -2203,6 +2203,15 @@ button.gc-pill:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.gc-pill.is-alert {
+  background: var(--pt-danger-soft);
+  border-color: color-mix(in srgb, var(--pt-danger) 38%, transparent);
+  color: color-mix(in srgb, var(--pt-danger) 88%, var(--pt-fg));
+}
+.gc-pill.is-alert:hover {
+  background: color-mix(in srgb, var(--pt-danger) 24%, transparent);
+  border-color: color-mix(in srgb, var(--pt-danger) 56%, transparent);
+}
 .gc-pill.is-decisions {
   background: var(--pt-warn-soft);
   border-color: color-mix(in srgb, var(--pt-warn) 34%, transparent);
@@ -2541,6 +2550,16 @@ button.gc-pill:hover {
 }
 :root[data-theme="light"] .gc-pill.is-branch .ico {
   color: #4f46e5;
+}
+:root[data-theme="light"] .gc-pill.is-alert:not(:hover) {
+  color: #b91c1c;
+  background: color-mix(in srgb, var(--pt-danger) 12%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 32%, transparent);
+}
+:root[data-theme="light"] .gc-pill.is-alert:hover {
+  color: #991b1b;
+  background: color-mix(in srgb, var(--pt-danger) 20%, transparent);
+  border-color: color-mix(in srgb, var(--pt-danger) 54%, transparent);
 }
 :root[data-theme="light"] .gc-pill.is-decisions:not(:hover) {
   color: #805908;

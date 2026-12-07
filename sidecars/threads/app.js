@@ -1691,13 +1691,19 @@
       gcPillRunningTip: 'Expand and scroll to Working Threads',
       gcPillMergeable: (n) => `${n} mergeable`,
       gcPillMergeableTip: 'Locate first merge-ready worktree thread',
+      gcPillAlertDegraded: 'Sync degraded',
+      gcPillAlertStalled: (n) => `${n} stalled`,
+      gcPillAlertBoth: (n) => `Degraded, ${n} stalled`,
+      gcPillAlertTip: 'Inspect active alert or degraded status',
       gcTracksRegionAria: 'Parallel task and thread progress tracks',
       gcTracksMoreBtn: (n) => `+${n} more`,
       gcTracksCollapseBtn: 'Collapse',
       gcTracksMoreTip: (n) => `Show ${n} more parallel track${n === 1 ? '' : 's'}`,
       gcTracksCollapseTip: 'Collapse extra parallel tracks',
       gcTrackSelectTip: (label, isSelected) =>
-        isSelected ? `Focused: ${label}` : `Click to pin and focus: ${label}`,
+        isSelected
+          ? `Focused: ${label} (click again to return to overview)`
+          : `Click to pin and focus: ${label}`,
       gcTrackNextTodo: (todo) => `Next: ${todo}`,
       gcFocusTaskTip: 'Open task dossier and todo checklist',
       gcFocusThreadViewBTip: 'Open thread conversation (View B)',
@@ -3318,13 +3324,19 @@
       gcPillRunningTip: '展开并定位到工作线程列表',
       gcPillMergeable: (n) => `${n} 可合入`,
       gcPillMergeableTip: '定位到首个待合入 Worktree 线程',
+      gcPillAlertDegraded: '同步降级',
+      gcPillAlertStalled: (n) => `${n} 异常`,
+      gcPillAlertBoth: (n) => `同步降级，${n} 异常`,
+      gcPillAlertTip: '查看当前异常线程或后端降级状态',
       gcTracksRegionAria: '并行任务与线程进度轨',
       gcTracksMoreBtn: (n) => `+${n} 更多`,
       gcTracksCollapseBtn: '收起',
       gcTracksMoreTip: (n) => `展开其余 ${n} 条并行轨`,
       gcTracksCollapseTip: '收起多余并行轨',
       gcTrackSelectTip: (label, isSelected) =>
-        isSelected ? `已锁定聚焦：${label}` : `点击置顶聚焦：${label}`,
+        isSelected
+          ? `已锁定聚焦：${label}（再次点击返回总览）`
+          : `点击置顶聚焦：${label}`,
       gcTrackNextTodo: (todo) => `下一项：${todo}`,
       gcFocusTaskTip: '打开任务全貌档案与待办清单',
       gcFocusThreadViewBTip: '直达该线程详情对话（View B）',
@@ -4943,13 +4955,19 @@
       gcPillRunningTip: '展開並定位到工作執行緒清單',
       gcPillMergeable: (n) => `${n} 可合入`,
       gcPillMergeableTip: '定位到首個待合入 Worktree 執行緒',
+      gcPillAlertDegraded: '同步降級',
+      gcPillAlertStalled: (n) => `${n} 異常`,
+      gcPillAlertBoth: (n) => `同步降級，${n} 異常`,
+      gcPillAlertTip: '查看目前異常執行緒或後端降級狀態',
       gcTracksRegionAria: '並行任務與執行緒進度軌',
       gcTracksMoreBtn: (n) => `+${n} 更多`,
       gcTracksCollapseBtn: '收起',
       gcTracksMoreTip: (n) => `展開其餘 ${n} 條並行軌`,
       gcTracksCollapseTip: '收起多餘並行軌',
       gcTrackSelectTip: (label, isSelected) =>
-        isSelected ? `已鎖定聚焦：${label}` : `點擊置頂聚焦：${label}`,
+        isSelected
+          ? `已鎖定聚焦：${label}（再次點擊返回總覽）`
+          : `點擊置頂聚焦：${label}`,
       gcTrackNextTodo: (todo) => `下一項：${todo}`,
       gcFocusTaskTip: '開啟任務全貌檔案與待辦清單',
       gcFocusThreadViewBTip: '直達該執行緒詳情對話（View B）',
@@ -5431,7 +5449,7 @@
   applyStatusTintMode(statusTintMode);
   let lastGoalCompanionKey = '';
   let goalCompanionLastState = null;
-  let goalCompanionSelectedTrackKey = '';
+  let goalCompanionSelectedTrackKey = null;
   let goalCompanionTracksExpanded = false;
   let goalCompanionPokeCount = 0;
   let goalCompanionPokeActive = false;
@@ -25767,7 +25785,7 @@
     }
     if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
     if (typeof goalCompanionLastState !== 'undefined') goalCompanionLastState = null;
-    if (typeof goalCompanionSelectedTrackKey !== 'undefined') goalCompanionSelectedTrackKey = '';
+    if (typeof goalCompanionSelectedTrackKey !== 'undefined') goalCompanionSelectedTrackKey = null;
     if (typeof goalCompanionTracksExpanded !== 'undefined') goalCompanionTracksExpanded = false;
     if (typeof goalCompanionPokeActive !== 'undefined') goalCompanionPokeActive = false;
     if (typeof goalCompanionPokeMood !== 'undefined') goalCompanionPokeMood = '';
@@ -25778,16 +25796,22 @@
     if (typeof goalCompanionPokeComboOrder !== 'undefined') goalCompanionPokeComboOrder = 0;
   }
 
+  function isGoalCompanionThreadWorking(th) {
+    return Boolean(
+      th &&
+        !th.archived &&
+        (th.bucket === 'working' ||
+          th.runState === 'RUN_STATE_RUNNING' ||
+          Boolean(th.hasPendingBgTask)),
+    );
+  }
+
   function isGoalCompanionThreadMergeable(th) {
     if (!th || typeof th !== 'object') return false;
     if (th.archived || th.purpose === 'task_dossier_refresh') return false;
     if (!String(th.worktreePath || '').trim()) return false;
     if (th.git?.exists === false) return false;
-    const isRunning =
-      th.bucket === 'working' ||
-      th.runState === 'RUN_STATE_RUNNING' ||
-      Boolean(th.hasPendingBgTask);
-    if (isRunning) return false;
+    if (isGoalCompanionThreadWorking(th)) return false;
     const dirtyCount = Number(th?.git?.dirtyCount) || 0;
     const aheadCount = Number(th?.git?.aheadCount) || 0;
     const isMerged = typeof th?.git?.merged === 'boolean' ? th.git.merged : aheadCount === 0;
@@ -25797,7 +25821,7 @@
   function isGoalCompanionThreadErrorOrStalled(th) {
     if (!th || typeof th !== 'object' || th.archived) return false;
     if (Boolean(th.watchdog?.stalled)) return true;
-    const isWorking = th.bucket === 'working' || th.runState === 'RUN_STATE_RUNNING';
+    const isWorking = isGoalCompanionThreadWorking(th);
     return Boolean(
       !isWorking &&
         (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt)),
@@ -25877,7 +25901,116 @@
       .trim();
   }
 
+  function resolveGoalCompanionProgressJumpTarget({
+    source = '',
+    taskKey = '',
+    threadId = '',
+    focusKind = '',
+    focusTarget = '',
+    dossierSupported = typeof supportsCoordinatorTaskDossier !== 'function' ||
+      Boolean(supportsCoordinatorTaskDossier()),
+  } = {}) {
+    const src = String(source || '').trim();
+    const cleanTaskKey = String(taskKey || '').trim();
+    const cleanThreadId = String(threadId || '').trim();
+    const fKind = String(focusKind || '').trim();
+    const fTarget = String(focusTarget || '').trim();
+    const threadTarget = (tid) => ({
+      kind: fTarget === 'view-b' ? 'view-b' : 'thread',
+      taskKey: '',
+      threadId: tid,
+    });
+    if (src === 'coordinator') {
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'tasks' || src === 'task_todos' || src === 'task_threads') {
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'steps' || src === 'task_steps') {
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'ready') {
+      if (fKind === 'task' && cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (fKind === 'decisions') {
+        return { kind: 'decisions', taskKey: '', threadId: '' };
+      }
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'tracking') {
+      if (fKind === 'task' && cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (fKind === 'decisions') {
+        return { kind: 'decisions', taskKey: '', threadId: '' };
+      }
+      if (fKind === 'thread' && cleanThreadId) return threadTarget(cleanThreadId);
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    return { kind: 'coordinator', taskKey: '', threadId: '' };
+  }
+
+  function resolveGoalCompanionProgressTip(target, source = '', t = typeof L === 'function' ? L() : {}) {
+    const kind = String(target?.kind || '').trim();
+    const src = String(source || '').trim();
+    if (kind === 'task') {
+      return t.gcProgressTaskTip || 'Open task dossier and todo checklist';
+    }
+    if (kind === 'decisions') {
+      return t.gcFocusDecisionsTip || t.gcPillDecisionsTip || 'Expand and scroll to Pending Decisions';
+    }
+    if (kind === 'view-b') {
+      return t.gcFocusThreadViewBTip || t.gcFocusThreadTip || 'Open thread conversation (View B)';
+    }
+    if (kind === 'thread') {
+      if (src === 'steps' || src === 'task_steps') {
+        return t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress';
+      }
+      return t.gcFocusThreadTip || 'Locate and expand focused thread';
+    }
+    if (src === 'coordinator') {
+      return t.gcProgressCoordTip || t.gcFocusCoordTip || 'Jump to Coordinator step progress';
+    }
+    return t.gcFocusCoordTip || 'Jump to Coordinator conversation';
+  }
+
+  function doesGoalCompanionDecisionBelongToTrack(dec, tr) {
+    if (!dec || !tr) return false;
+    const dTaskId = String(dec.taskId || '').trim();
+    const dTid = String(dec.threadId || '').trim();
+    if (tr.kind === 'task') {
+      if (dTaskId && Array.isArray(tr.claimedTaskIds) && tr.claimedTaskIds.includes(dTaskId)) {
+        return true;
+      }
+      if (dTid && Array.isArray(tr.claimedThreadIds) && tr.claimedThreadIds.includes(dTid)) {
+        return true;
+      }
+      return false;
+    }
+    return Boolean(dTid && tr.threadId && dTid === tr.threadId);
+  }
+
   function buildGoalCompanionContextPills({
+    alertLabel = '',
+    alertTip = '',
+    alertThreadId = '',
     decisionsCount = 0,
     runningCount = 0,
     mergeableThreads = [],
@@ -25886,6 +26019,17 @@
   } = {}) {
     const t = typeof L === 'function' ? L() : {};
     const pillCandidates = [];
+    const cleanAlertLabel = String(alertLabel || '').trim();
+    if (cleanAlertLabel) {
+      const cleanAlertTid = String(alertThreadId || '').trim();
+      pillCandidates.push({
+        kind: 'alert',
+        action: 'jump-alert',
+        label: cleanAlertLabel,
+        tip: String(alertTip || t.gcPillAlertTip || cleanAlertLabel).trim(),
+        ...(cleanAlertTid ? { threadId: cleanAlertTid } : {}),
+      });
+    }
     if (decisionsCount > 0) {
       pillCandidates.push({
         kind: 'decisions',
@@ -25995,19 +26139,11 @@
             (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
           );
 
-    const isWorkingThread = (th) =>
-      Boolean(
-        th &&
-          (th.bucket === 'working' ||
-            th.runState === 'RUN_STATE_RUNNING' ||
-            th.hasPendingBgTask),
-      );
-
     const sortTaskThreadsByUrgency = (a, b) => {
       const rankOf = (th) => {
         if (isGoalCompanionThreadErrorOrStalled(th)) return 0;
         if (decisionThreadIdSet.has(th.threadId) || th.bucket === 'waiting') return 1;
-        if (isWorkingThread(th)) return 2;
+        if (isGoalCompanionThreadWorking(th)) return 2;
         if (isGoalCompanionThreadMergeable(th)) return 3;
         return 4;
       };
@@ -26090,7 +26226,7 @@
 
       const sortedTaskThreads = [...taskActiveThreads].sort(sortTaskThreadsByUrgency);
       const priorityThread = sortedTaskThreads[0] || null;
-      const workingThreads = sortedTaskThreads.filter(isWorkingThread);
+      const workingThreads = sortedTaskThreads.filter(isGoalCompanionThreadWorking);
       const mergeableThreads = sortedTaskThreads.filter(isGoalCompanionThreadMergeable);
       const hasError = sortedTaskThreads.some(isGoalCompanionThreadErrorOrStalled);
       const hasDecision = taskDecisions.length > 0;
@@ -26166,7 +26302,7 @@
             stDone += steps.done;
             const tid = String(th.threadId || '').trim();
             if (tid) {
-              const isRun = isWorkingThread(th);
+              const isRun = isGoalCompanionThreadWorking(th);
               if (!firstStepsTid) firstStepsTid = tid;
               if (isRun && !firstWorkingStepsTid) firstWorkingStepsTid = tid;
               if (steps.done < steps.total) {
@@ -26203,7 +26339,7 @@
           const cntReadyIdle = sortedTaskThreads.filter(
             (th) =>
               !isGoalCompanionThreadErrorOrStalled(th) &&
-              !isWorkingThread(th) &&
+              !isGoalCompanionThreadWorking(th) &&
               th.bucket !== 'waiting',
           ).length;
           const cntTotal = Math.max(
@@ -26284,7 +26420,7 @@
           errLabel && typeof t.gcAlertSubStall === 'function'
             ? t.gcAlertSubStall(errLabel)
             : String(priorityThread?.codex?.lastError || errLabel || '').trim();
-      } else if (priorityThread && isWorkingThread(priorityThread)) {
+      } else if (priorityThread && isGoalCompanionThreadWorking(priorityThread)) {
         const act = resolveGoalCompanionWorkingActivity(priorityThread);
         const thDisp =
           typeof resolveThreadDisplayId === 'function'
@@ -26336,17 +26472,14 @@
             ? t.gcFocusThreadTip || 'Locate and expand focused thread'
             : t.gcFocusTaskTip || t.gcProgressTaskTip || 'Open task dossier and todo checklist';
 
-      const dossierSupported =
-        typeof supportsCoordinatorTaskDossier !== 'function' ||
-        Boolean(supportsCoordinatorTaskDossier());
-      const progressTip =
-        progress.source === 'task_todos' ||
-        progress.source === 'task_threads' ||
-        (dossierSupported && tkKey && progress.source !== 'task_steps')
-          ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
-          : progress.primaryThreadId
-            ? t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress'
-            : t.gcProgressTaskTip || 'Open task dossier and todo checklist';
+      const progressJumpTarget = resolveGoalCompanionProgressJumpTarget({
+        source: progress.source,
+        taskKey: progress.primaryTaskKey || tkKey,
+        threadId: progress.primaryThreadId || focusThreadId,
+        focusKind,
+        focusTarget,
+      });
+      const progressTip = resolveGoalCompanionProgressTip(progressJumpTarget, progress.source, t);
 
       const taskBranch = String(
         priorityThread?.branch ||
@@ -26355,6 +26488,8 @@
           snap?.currentBranch ||
           '',
       ).trim();
+      const claimedTaskIds = rawLid && rawLid !== tkKey ? [tkKey, rawLid] : [tkKey];
+      const trackClaimedThreadIds = [...taskThreadIdSet];
 
       const pills = buildGoalCompanionContextPills({
         decisionsCount: taskDecisions.length,
@@ -26387,6 +26522,12 @@
         progress,
         rowCounterText,
         pills,
+        ownDecisionsCount: taskDecisions.length,
+        runningCount: workingThreads.length,
+        mergeableThreads,
+        branch: taskBranch,
+        claimedTaskIds,
+        claimedThreadIds: trackClaimedThreadIds,
       });
     }
 
@@ -26399,7 +26540,7 @@
       const thDecisions = pendingDecisions.filter(
         (d) => String(d?.threadId || '').trim() === tid,
       );
-      const isWorking = isWorkingThread(th);
+      const isWorking = isGoalCompanionThreadWorking(th);
       const isError = isGoalCompanionThreadErrorOrStalled(th);
       const isWaiting = th.bucket === 'waiting';
       if (!isWorking && !isError && !isWaiting && thDecisions.length === 0) continue;
@@ -26479,11 +26620,20 @@
       }
 
       const mergeableList = isGoalCompanionThreadMergeable(th) ? [th] : [];
+      const threadBranch = String(th.branch || snap?.currentBranch || '').trim();
+      const progressJumpTarget = resolveGoalCompanionProgressJumpTarget({
+        source: progress.source,
+        taskKey: '',
+        threadId: tid,
+        focusKind: 'thread',
+        focusTarget: 'view-b',
+      });
+      const progressTip = resolveGoalCompanionProgressTip(progressJumpTarget, progress.source, t);
       const pills = buildGoalCompanionContextPills({
         decisionsCount: thDecisions.length,
         runningCount: isWorking ? 1 : 0,
         mergeableThreads: mergeableList,
-        branch: String(th.branch || snap?.currentBranch || '').trim(),
+        branch: threadBranch,
       });
 
       tracks.push({
@@ -26506,13 +26656,16 @@
         focusTarget: 'view-b',
         focusTip:
           t.gcFocusThreadViewBTip || t.gcFocusThreadTip || 'Open thread conversation (View B)',
-        progressTip:
-          steps.total > 0
-            ? t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress'
-            : t.gcFocusThreadViewBTip || t.gcFocusThreadTip || 'Open thread conversation (View B)',
+        progressTip,
         progress,
         rowCounterText,
         pills,
+        ownDecisionsCount: thDecisions.length,
+        runningCount: isWorking ? 1 : 0,
+        mergeableThreads: mergeableList,
+        branch: threadBranch,
+        claimedTaskIds: [],
+        claimedThreadIds: [tid],
       });
     }
 
@@ -26769,7 +26922,7 @@
         stTotal += thTotal;
         stDone += thDone;
         if (tid) {
-          const isWorkingTh = th.bucket === 'working' || th.runState === 'RUN_STATE_RUNNING';
+          const isWorkingTh = isGoalCompanionThreadWorking(th);
           if (!firstStepsTid) firstStepsTid = tid;
           if (isWorkingTh && !firstWorkingStepsTid) firstWorkingStepsTid = tid;
           if (thDone < thTotal) {
@@ -26864,7 +27017,7 @@
     const working = (
       Array.isArray(opts.working)
         ? opts.working
-        : active.filter((x) => x.bucket === 'working')
+        : active.filter(isGoalCompanionThreadWorking)
     ).filter(isVisibleActiveThread);
     const waiting = (
       Array.isArray(opts.waiting)
@@ -26885,6 +27038,7 @@
       (d) => d && (!d.status || d.status === 'pending'),
     );
     const stalledThreads = active.filter((th) => Boolean(th?.watchdog?.stalled));
+    const alertThreads = active.filter(isGoalCompanionThreadErrorOrStalled);
     const isDegraded = Boolean(snap?.degraded);
     const mergeableThreads = hasCoord
       ? active.filter(isGoalCompanionThreadMergeable)
@@ -26936,86 +27090,146 @@
           })
         : [];
 
+    const maxCollapsed =
+      typeof GOAL_COMPANION_MAX_COLLAPSED_TRACKS === 'number'
+        ? GOAL_COMPANION_MAX_COLLAPSED_TRACKS
+        : 3;
+
+    let lockedTrack = null;
+    let multiTrack = null;
     if (tracks.length >= 2) {
       const rawSelKey =
         typeof goalCompanionSelectedTrackKey !== 'undefined'
           ? String(goalCompanionSelectedTrackKey || '').trim()
           : '';
-      const lockedTrack = rawSelKey
-        ? tracks.find((tr) => tr.trackKey === rawSelKey) || null
-        : null;
+      lockedTrack = rawSelKey ? tracks.find((tr) => tr.trackKey === rawSelKey) || null : null;
       if (rawSelKey && !lockedTrack && typeof goalCompanionSelectedTrackKey !== 'undefined') {
-        goalCompanionSelectedTrackKey = '';
+        goalCompanionSelectedTrackKey = null;
       }
-      const focusedTrack = lockedTrack || tracks[0];
+      if (
+        tracks.length <= maxCollapsed &&
+        typeof goalCompanionTracksExpanded !== 'undefined' &&
+        goalCompanionTracksExpanded
+      ) {
+        goalCompanionTracksExpanded = false;
+      }
       const expanded = Boolean(
-        typeof goalCompanionTracksExpanded !== 'undefined' && goalCompanionTracksExpanded,
+        tracks.length > maxCollapsed &&
+          typeof goalCompanionTracksExpanded !== 'undefined' &&
+          goalCompanionTracksExpanded,
       );
-      const maxCollapsed =
-        typeof GOAL_COMPANION_MAX_COLLAPSED_TRACKS === 'number'
-          ? GOAL_COMPANION_MAX_COLLAPSED_TRACKS
-          : 3;
       let visibleTracks = tracks;
       if (tracks.length > maxCollapsed && !expanded) {
         const head = tracks.slice(0, maxCollapsed);
-        visibleTracks = head.some((tr) => tr.trackKey === focusedTrack.trackKey)
-          ? head
-          : [...tracks.slice(0, Math.max(1, maxCollapsed - 1)), focusedTrack];
+        visibleTracks =
+          lockedTrack && !head.some((tr) => tr.trackKey === lockedTrack.trackKey)
+            ? [...tracks.slice(0, Math.max(1, maxCollapsed - 1)), lockedTrack]
+            : head;
       }
       const hiddenCount = Math.max(0, tracks.length - visibleTracks.length);
+      multiTrack = {
+        enabled: true,
+        totalCount: tracks.length,
+        focusedTrackKey: lockedTrack ? lockedTrack.trackKey : '',
+        isLocked: Boolean(lockedTrack),
+        expanded,
+        hasMoreToggle: tracks.length > maxCollapsed,
+        hiddenCount,
+        visibleTracks: visibleTracks.map((tr) => ({
+          trackKey: tr.trackKey,
+          kind: tr.kind,
+          badge: tr.badge,
+          title: tr.title,
+          status: tr.status,
+          mood: tr.mood,
+          percent: tr.progress.percent,
+          isRunning: Boolean(tr.isRunning),
+          counterText: tr.rowCounterText,
+          isSelected: Boolean(lockedTrack && tr.trackKey === lockedTrack.trackKey),
+        })),
+      };
+    } else {
+      if (typeof goalCompanionSelectedTrackKey !== 'undefined' && goalCompanionSelectedTrackKey) {
+        goalCompanionSelectedTrackKey = null;
+      }
+      if (typeof goalCompanionTracksExpanded !== 'undefined' && goalCompanionTracksExpanded) {
+        goalCompanionTracksExpanded = false;
+      }
+    }
+
+    if (lockedTrack) {
+      const orphanDecisions = pendingDecisions.filter(
+        (d) => !tracks.some((tr) => doesGoalCompanionDecisionBelongToTrack(d, tr)),
+      );
+      const lockedThreadIdSet = new Set(
+        Array.isArray(lockedTrack.claimedThreadIds) && lockedTrack.claimedThreadIds.length > 0
+          ? lockedTrack.claimedThreadIds
+          : lockedTrack.threadId
+            ? [lockedTrack.threadId]
+            : [],
+      );
+      const externalAlertThreads = alertThreads.filter(
+        (th) => !lockedThreadIdSet.has(String(th?.threadId || '').trim()),
+      );
+      let alertLabel = '';
+      let alertTip = '';
+      const alertThreadId = String(externalAlertThreads[0]?.threadId || '').trim();
+      if (isDegraded && externalAlertThreads.length > 0) {
+        alertLabel =
+          typeof t.gcPillAlertBoth === 'function'
+            ? t.gcPillAlertBoth(externalAlertThreads.length)
+            : `Degraded, ${externalAlertThreads.length} stalled`;
+        alertTip = alertThreadId
+          ? t.gcFocusThreadTip || t.gcPillAlertTip || alertLabel
+          : t.gcPillAlertTip || alertLabel;
+      } else if (externalAlertThreads.length > 0) {
+        alertLabel =
+          typeof t.gcPillAlertStalled === 'function'
+            ? t.gcPillAlertStalled(externalAlertThreads.length)
+            : `${externalAlertThreads.length} stalled`;
+        alertTip = t.gcFocusThreadTip || t.gcPillAlertTip || alertLabel;
+      } else if (isDegraded) {
+        alertLabel = t.gcPillAlertDegraded || t.gcAlertDegradedTitle || 'Sync degraded';
+        alertTip = t.gcPillAlertTip || t.gcFocusCoordTip || alertLabel;
+      }
+      const combinedDecisionsCount =
+        (Number(lockedTrack.ownDecisionsCount) || 0) + orphanDecisions.length;
+      const lockedPills = buildGoalCompanionContextPills({
+        alertLabel,
+        alertTip,
+        alertThreadId,
+        decisionsCount: combinedDecisionsCount,
+        runningCount: Number(lockedTrack.runningCount) || 0,
+        mergeableThreads: lockedTrack.mergeableThreads || [],
+        branch: lockedTrack.branch || '',
+        taskKey: lockedTrack.kind === 'task' ? lockedTrack.taskKey : '',
+      });
       return {
-        mood: focusedTrack.mood,
+        mood: lockedTrack.mood,
         hasCoord,
-        trackKey: focusedTrack.trackKey,
-        headline: focusedTrack.headline,
-        subtext: focusedTrack.subtext,
-        focusKind: focusedTrack.focusKind,
-        focusTaskKey: focusedTrack.focusTaskKey || '',
-        focusThreadId: focusedTrack.focusThreadId || '',
-        focusTarget: focusedTrack.focusTarget || '',
-        focusTip: focusedTrack.focusTip || '',
-        progressTip: focusedTrack.progressTip || '',
+        trackKey: lockedTrack.trackKey,
+        headline: lockedTrack.headline,
+        subtext: lockedTrack.subtext,
+        focusKind: lockedTrack.focusKind,
+        focusTaskKey: lockedTrack.focusTaskKey || '',
+        focusThreadId: lockedTrack.focusThreadId || '',
+        focusTarget: lockedTrack.focusTarget || '',
+        focusTip: lockedTrack.focusTip || '',
+        progressTip: lockedTrack.progressTip || '',
         coordinatorLive: coordLiveSig,
         counts,
         currentBranch,
         isDegraded,
-        progress: focusedTrack.progress,
-        pills: focusedTrack.pills,
-        multiTrack: {
-          enabled: true,
-          totalCount: tracks.length,
-          focusedTrackKey: focusedTrack.trackKey,
-          isLocked: Boolean(lockedTrack),
-          expanded,
-          hasMoreToggle: tracks.length > maxCollapsed,
-          hiddenCount,
-          visibleTracks: visibleTracks.map((tr) => ({
-            trackKey: tr.trackKey,
-            kind: tr.kind,
-            badge: tr.badge,
-            title: tr.title,
-            status: tr.status,
-            mood: tr.mood,
-            percent: tr.progress.percent,
-            isRunning: Boolean(tr.isRunning),
-            counterText: tr.rowCounterText,
-            isSelected: tr.trackKey === focusedTrack.trackKey,
-          })),
-        },
+        progress: lockedTrack.progress,
+        pills: lockedPills,
+        multiTrack,
       };
-    }
-
-    if (typeof goalCompanionSelectedTrackKey !== 'undefined' && goalCompanionSelectedTrackKey) {
-      goalCompanionSelectedTrackKey = '';
-    }
-    if (typeof goalCompanionTracksExpanded !== 'undefined' && goalCompanionTracksExpanded) {
-      goalCompanionTracksExpanded = false;
     }
 
     let mood = 'idle';
     if (!hasCoord) {
       mood = 'unbound';
-    } else if (stalledThreads.length > 0 || isDegraded) {
+    } else if (alertThreads.length > 0 || isDegraded) {
       mood = 'alert';
     } else if (pendingDecisions.length > 0 || waiting.length > 0) {
       mood = 'waiting';
@@ -27046,27 +27260,30 @@
       headline = t.gcUnboundTitle || 'No coordinator bound';
       subtext = t.gcUnboundSub || '';
     } else if (mood === 'alert') {
-      if (stalledThreads.length > 0 && isDegraded) {
+      const alertFocusThreads = stalledThreads.length > 0 ? stalledThreads : alertThreads;
+      if (alertThreads.length > 0 && isDegraded) {
         headline =
           typeof t.gcAlertBothTitle === 'function'
-            ? t.gcAlertBothTitle(stalledThreads.length)
-            : `Sync degraded, ${stalledThreads.length} stalled`;
-      } else if (stalledThreads.length > 0) {
+            ? t.gcAlertBothTitle(alertThreads.length)
+            : `Sync degraded, ${alertThreads.length} stalled`;
+      } else if (alertThreads.length > 0) {
         headline =
           typeof t.gcAlertStallTitle === 'function'
-            ? t.gcAlertStallTitle(stalledThreads.length)
-            : `${stalledThreads.length} stalled`;
+            ? t.gcAlertStallTitle(alertThreads.length)
+            : `${alertThreads.length} stalled`;
       } else {
         headline = t.gcAlertDegradedTitle || 'Sync degraded';
       }
-      if (stalledThreads.length > 0) {
-        focusThreadId = String(stalledThreads[0]?.threadId || '');
+      if (alertFocusThreads.length > 0) {
+        focusThreadId = String(alertFocusThreads[0]?.threadId || '');
         focusKind = focusThreadId ? 'thread' : 'coordinator';
-        const stalledLabel = resolveThreadLabel(stalledThreads[0]);
+        const alertLabel = resolveThreadLabel(alertFocusThreads[0]);
         subtext =
-          stalledLabel && typeof t.gcAlertSubStall === 'function'
-            ? t.gcAlertSubStall(stalledLabel)
-            : t.gcAlertSubDegraded || '';
+          alertLabel && typeof t.gcAlertSubStall === 'function'
+            ? t.gcAlertSubStall(alertLabel)
+            : String(alertFocusThreads[0]?.codex?.lastError || '').trim() ||
+              t.gcAlertSubDegraded ||
+              '';
       } else {
         focusKind = 'coordinator';
         subtext = t.gcAlertSubDegraded || '';
@@ -27198,25 +27415,16 @@
             ? t.gcFocusCoordTip || 'Jump to Coordinator conversation'
             : '';
 
+    const globalProgressTarget = resolveGoalCompanionProgressJumpTarget({
+      source: progress.source,
+      taskKey: progress.primaryTaskKey || '',
+      threadId: progress.primaryThreadId || focusThreadId,
+      focusKind,
+      focusTarget: '',
+    });
     const progressTip = !hasCoord
       ? ''
-      : progress.source === 'coordinator'
-        ? t.gcProgressCoordTip || t.gcFocusCoordTip || 'Jump to Coordinator step progress'
-        : progress.source === 'tasks'
-          ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
-          : progress.source === 'steps'
-            ? t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress'
-            : progress.source === 'ready'
-              ? progress.primaryThreadId
-                ? t.gcFocusThreadTip || 'Locate and expand focused thread'
-                : progress.primaryTaskKey
-                  ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
-                  : t.gcFocusCoordTip || 'Jump to Coordinator conversation'
-              : progress.source === 'tracking'
-                ? focusKind === 'thread'
-                  ? t.gcFocusThreadTip || 'Locate and expand focused thread'
-                  : t.gcFocusCoordTip || 'Jump to Coordinator conversation'
-                : t.gcFocusCoordTip || 'Jump to Coordinator conversation';
+      : resolveGoalCompanionProgressTip(globalProgressTarget, progress.source, t);
 
     const pills =
       typeof buildGoalCompanionContextPills === 'function'
@@ -27246,7 +27454,7 @@
       isDegraded,
       progress,
       pills,
-      multiTrack: null,
+      multiTrack,
     };
   }
 
@@ -29446,7 +29654,8 @@
       ).trim();
       if (!nextTrackKey) return false;
       if (typeof goalCompanionSelectedTrackKey !== 'undefined') {
-        goalCompanionSelectedTrackKey = nextTrackKey;
+        const curSelKey = String(goalCompanionSelectedTrackKey || '').trim();
+        goalCompanionSelectedTrackKey = curSelKey === nextTrackKey ? null : nextTrackKey;
       }
       renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
       return true;
@@ -29457,6 +29666,17 @@
       }
       renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
       return true;
+    }
+    if (action === 'jump-alert') {
+      const targetTid = String(
+        actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || '',
+      ).trim();
+      if (targetTid) return focusCompanionThread(targetTid);
+      if (typeof jumpToCoordinator === 'function') {
+        jumpToCoordinator();
+        return true;
+      }
+      return false;
     }
     if (action === 'jump-decisions') {
       return jumpToCompanionDecisions();
@@ -29553,62 +29773,26 @@
           state.focusThreadId ||
           '',
       ).trim();
-      if (source === 'coordinator') {
-        if (typeof jumpToCoordinator === 'function') {
-          jumpToCoordinator();
-          return true;
-        }
-        return false;
+      const target = resolveGoalCompanionProgressJumpTarget({
+        source,
+        taskKey,
+        threadId,
+        focusKind: state.focusKind,
+        focusTarget: state.focusTarget,
+      });
+      if (target.kind === 'task' && target.taskKey && typeof openTaskDossierDrawer === 'function') {
+        openTaskDossierDrawer(target.taskKey);
+        return true;
       }
-      if (source === 'tasks' || source === 'task_todos' || source === 'task_threads') {
-        if (taskKey && typeof openTaskDossierDrawer === 'function') {
-          openTaskDossierDrawer(taskKey);
-          return true;
-        }
-        if (threadId) return focusCompanionThread(threadId);
-        return false;
+      if (target.kind === 'decisions') {
+        return jumpToCompanionDecisions();
       }
-      if (source === 'steps' || source === 'task_steps') {
-        if (threadId) return focusCompanionThread(threadId);
-        if (taskKey && typeof openTaskDossierDrawer === 'function') {
-          openTaskDossierDrawer(taskKey);
-          return true;
-        }
-        return false;
+      if (target.kind === 'view-b' && target.threadId && typeof openThreadDrawer === 'function') {
+        openThreadDrawer(target.threadId);
+        return true;
       }
-      if (source === 'ready') {
-        if (state.focusKind === 'task' && taskKey && typeof openTaskDossierDrawer === 'function') {
-          openTaskDossierDrawer(taskKey);
-          return true;
-        }
-        if (threadId) return focusCompanionThread(threadId);
-        if (taskKey && typeof openTaskDossierDrawer === 'function') {
-          openTaskDossierDrawer(taskKey);
-          return true;
-        }
-        if (typeof jumpToCoordinator === 'function') {
-          jumpToCoordinator();
-          return true;
-        }
-        return false;
-      }
-      if (source === 'tracking') {
-        if (state.focusKind === 'task' && taskKey && typeof openTaskDossierDrawer === 'function') {
-          openTaskDossierDrawer(taskKey);
-          return true;
-        }
-        if (state.focusKind === 'thread' && threadId) {
-          if (state.focusTarget === 'view-b' && typeof openThreadDrawer === 'function') {
-            openThreadDrawer(threadId);
-            return true;
-          }
-          return focusCompanionThread(threadId);
-        }
-        if (typeof jumpToCoordinator === 'function') {
-          jumpToCoordinator();
-          return true;
-        }
-        return false;
+      if (target.kind === 'thread' && target.threadId) {
+        return focusCompanionThread(target.threadId);
       }
       if (typeof jumpToCoordinator === 'function') {
         jumpToCoordinator();
