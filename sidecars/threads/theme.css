@@ -8907,6 +8907,21 @@ button.pt-ctx-row-btn.is-expanded .pt-ctx-chev {
   font-family: var(--pt-mono);
   color: var(--pt-sub);
 }
+.pt-ctx-claude-meta {
+  margin-top: 4px;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pt-ctx-cache-write,
+.pt-ctx-cost-pill {
+  font-family: var(--pt-mono);
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--pt-r-pill);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-sub);
+}
 .pt-ctx-footer {
   display: flex;
   flex-wrap: wrap;
@@ -12398,6 +12413,32 @@ button.row-act.act-legacy-split:disabled {
   background: color-mix(in srgb, var(--pt-accent) 11%, transparent);
   color: color-mix(in srgb, var(--pt-accent) 82%, var(--pt-fg));
 }
+.o2-engine-badge.is-claude {
+  background: color-mix(in srgb, #d97757 16%, transparent);
+  color: color-mix(in srgb, #f29d7e 86%, var(--pt-fg));
+  border: 1px solid color-mix(in srgb, #d97757 34%, transparent);
+}
+:root[data-theme="light"] .o2-engine-badge.is-claude {
+  background: color-mix(in srgb, #d97757 12%, transparent);
+  color: #9a3f22;
+  border-color: color-mix(in srgb, #d97757 34%, transparent);
+}
+.claude-custom-model-wrap {
+  margin-top: 8px;
+}
+.claude-perm-seg {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.claude-perm-seg .seg-btn {
+  flex: 1 1 auto;
+}
+@media (max-width: 360px) {
+  .claude-perm-seg {
+    flex-direction: column;
+  }
+}
 .dispatch-engine-seg {
   display: flex;
   width: 100%;
@@ -12645,6 +12686,36 @@ button.row-act.act-legacy-split:disabled {
   border-color: color-mix(in srgb, var(--pt-danger) 45%, var(--pt-line));
   background: var(--pt-danger-soft);
   color: var(--pt-danger);
+}
+.o2-sandbox-badge.is-claude-bypass {
+  border-color: color-mix(in srgb, #d97757 42%, var(--pt-line));
+  background: color-mix(in srgb, #d97757 12%, var(--pt-surface-2));
+  color: color-mix(in srgb, #f29d7e 84%, var(--pt-fg));
+}
+:root[data-theme="light"] .o2-sandbox-badge.is-claude-bypass {
+  border-color: color-mix(in srgb, #d97757 42%, var(--pt-line));
+  background: color-mix(in srgb, #d97757 10%, var(--pt-surface-2));
+  color: #9a3f22;
+}
+.pt-subagent-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  margin-right: 5px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, #d97757 36%, var(--pt-line));
+  background: color-mix(in srgb, #d97757 12%, transparent);
+  color: color-mix(in srgb, #f29d7e 82%, var(--pt-fg));
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: middle;
+}
+:root[data-theme="light"] .pt-subagent-pill {
+  border-color: color-mix(in srgb, #d97757 38%, var(--pt-line));
+  background: color-mix(in srgb, #d97757 10%, transparent);
+  color: #9a3f22;
 }
 .row-act.act-copy-resume {
   display: inline-flex;
@@ -16947,6 +17018,20 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-1);
   border-color: color-mix(in srgb, var(--pt-warn) 42%, var(--pt-line));
   color: #8a6108;
+}
+:root[data-status-tint="off"] .o2-engine-badge.is-claude,
+:root[data-status-tint="off"] .o2-sandbox-badge.is-claude-bypass,
+:root[data-status-tint="off"] .pt-subagent-pill {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-2);
+  color: var(--pt-sub);
+}
+:root[data-theme="light"][data-status-tint="off"] .o2-engine-badge.is-claude,
+:root[data-theme="light"][data-status-tint="off"] .o2-sandbox-badge.is-claude-bypass,
+:root[data-theme="light"][data-status-tint="off"] .pt-subagent-pill {
+  border-color: var(--pt-line);
+  background: var(--pt-surface-1);
+  color: var(--pt-fg-2);
 }
 
 /* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */

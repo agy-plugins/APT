@@ -131,6 +131,7 @@
           <div id="f-engine-seg" class="seg-group dispatch-engine-seg" role="tablist">
             <button type="button" role="tab" class="seg-btn active" data-engine="antigravity" id="btn-engine-agy" aria-selected="true">Antigravity</button>
             <button type="button" role="tab" class="seg-btn" data-engine="codex" id="btn-engine-codex" aria-selected="false">Codex CLI</button>
+            <button type="button" role="tab" class="seg-btn" data-engine="claude" id="btn-engine-claude" aria-selected="false">Claude Code</button>
           </div>
           <div id="f-codex-banner" class="codex-inline-banner" hidden>
             <span id="f-codex-banner-text" class="codex-inline-banner-text"></span>
@@ -138,6 +139,14 @@
               <button type="button" id="btn-f-codex-install" class="btn-secondary btn-xs" hidden>One-Click Install</button>
               <button type="button" id="btn-f-codex-copy-login" class="row-act" hidden>Copy codex login</button>
               <button type="button" id="btn-f-codex-settings" class="row-act" hidden>Settings</button>
+            </div>
+          </div>
+          <div id="f-claude-banner" class="codex-inline-banner claude-inline-banner" hidden>
+            <span id="f-claude-banner-text" class="codex-inline-banner-text"></span>
+            <div class="codex-inline-banner-actions">
+              <button type="button" id="btn-f-claude-copy-install" class="btn-secondary btn-xs" hidden>Copy install command</button>
+              <button type="button" id="btn-f-claude-copy-login" class="row-act" hidden>Copy claude auth login</button>
+              <button type="button" id="btn-f-claude-settings" class="row-act" hidden>Settings</button>
             </div>
           </div>
         </div>
@@ -161,6 +170,19 @@
               </select>
             </div>
           </div>
+          <div id="f-claude-custom-wrap" class="claude-custom-model-wrap" hidden>
+            <input id="f-claude-custom-model" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="claude-sonnet-4-6 / custom model slug">
+          </div>
+        </div>
+        <div id="f-claude-perm-field" class="field claude-perm-field" hidden>
+          <label id="lbl-f-claude-perm" for="f-claude-perm">Worktree permission mode</label>
+          <select id="f-claude-perm">
+            <option value="">Use Settings Default</option>
+            <option value="bypassPermissions">bypassPermissions</option>
+            <option value="acceptEdits">acceptEdits</option>
+            <option value="auto">auto</option>
+          </select>
+          <div id="f-claude-perm-hint" class="settings-field-hint"></div>
         </div>
         <div class="field">
           <label id="lbl-f-prompt" for="f-prompt">Task instructions</label>
@@ -636,6 +658,85 @@
           <span id="codex-settings-toast" class="toast" role="status" aria-live="polite"></span>
         </div>
         <div id="codex-settings-err" class="err" hidden></div>
+      </div>
+
+      <div id="settings-claude-card" class="pt-card codex-card claude-card">
+        <div class="settings-card-hdr">
+          <span id="lbl-claude-hdr" class="settings-card-title">Claude Code Execution Engine</span>
+          <div class="codex-hdr-right">
+            <span id="claude-status-badge" class="update-badge" hidden></span>
+            <button type="button" id="btn-claude-refresh" class="icon-ghost-btn" title="Refresh Claude Code environment probe">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="claude-probe-box" class="codex-probe-box">
+          <div class="codex-probe-row">
+            <span id="lbl-claude-bin-status" class="update-meta-key">CLI</span>
+            <span id="val-claude-bin-status" class="update-meta-val mono"></span>
+          </div>
+          <div class="codex-probe-row">
+            <span id="lbl-claude-auth-status" class="update-meta-key">Auth</span>
+            <span id="val-claude-auth-status" class="update-meta-val"></span>
+          </div>
+          <div id="claude-gitbash-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-gitbash-status" class="update-meta-key">Git Bash</span>
+            <span id="val-claude-gitbash-status" class="update-meta-val mono"></span>
+          </div>
+          <div id="claude-install-hint-row" class="codex-login-hint-row" hidden>
+            <code id="claude-install-cmd-code" class="codex-login-cmd"></code>
+            <button type="button" id="btn-claude-copy-install" class="row-act">Copy</button>
+          </div>
+          <div id="claude-login-hint-row" class="codex-login-hint-row" hidden>
+            <code id="claude-login-cmd-code" class="codex-login-cmd">claude auth login</code>
+            <button type="button" id="btn-claude-copy-login" class="row-act">Copy</button>
+          </div>
+        </div>
+
+        <div class="field settings-model-group">
+          <label id="lbl-set-claude-binary" for="set-claude-binary" class="settings-sublabel">Binary path override (optional)</label>
+          <input id="set-claude-binary" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect claude / PATH / local install">
+          <div id="desc-set-claude-binary" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-claude-perm-grp" class="settings-group-label">Worktree Permission Mode</div>
+          <div id="set-claude-perm-seg" class="seg-group codex-sandbox-seg claude-perm-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-permission-mode="follow" id="btn-claude-pm-follow" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-permission-mode="bypassPermissions" id="btn-claude-pm-bypass" aria-selected="true">bypassPermissions</button>
+            <button type="button" role="tab" class="seg-btn" data-permission-mode="acceptEdits" id="btn-claude-pm-accept" aria-selected="false">acceptEdits</button>
+            <button type="button" role="tab" class="seg-btn" data-permission-mode="auto" id="btn-claude-pm-auto" aria-selected="false">auto</button>
+          </div>
+          <div id="desc-claude-perm" class="settings-field-hint"></div>
+        </div>
+
+        <div class="field settings-model-group">
+          <div id="lbl-claude-defaults-grp" class="settings-group-label">Default Claude Model &amp; Effort</div>
+          <div class="settings-model-row">
+            <div class="settings-col-model">
+              <label id="lbl-set-claude-default-model" for="set-claude-default-model" class="settings-sublabel">Default model</label>
+              <select id="set-claude-default-model"></select>
+            </div>
+            <div class="settings-col-tier">
+              <label id="lbl-set-claude-default-effort" for="set-claude-default-effort" class="settings-sublabel">Effort</label>
+              <select id="set-claude-default-effort"></select>
+            </div>
+          </div>
+          <div id="set-claude-custom-wrap" class="claude-custom-model-wrap" hidden>
+            <input id="set-claude-custom-model" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="claude-sonnet-4-6 / custom model slug">
+          </div>
+          <div id="desc-claude-defaults" class="settings-field-hint"></div>
+        </div>
+
+        <div id="claude-unsupported-hint" class="settings-field-hint" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" id="btn-claude-save" class="btn-solid">Save Claude Settings</button>
+          <button type="button" id="btn-claude-reset" class="btn-secondary">Reset</button>
+          <span id="claude-settings-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+        <div id="claude-settings-err" class="err" hidden></div>
       </div>
 
       <div id="settings-dossier-auto-card" class="pt-card dossier-auto-card">

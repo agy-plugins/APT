@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 27;
+  const EXPECTED_SERVER_API_REVISION = 28;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -58,6 +58,12 @@
     'image/heif',
   ];
   const CODEX_IMAGE_MIME_TYPES = [
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+  ];
+  const CLAUDE_IMAGE_MIME_TYPES = [
     'image/png',
     'image/jpeg',
     'image/webp',
@@ -922,8 +928,11 @@
       fEngineLabel: 'Execution engine',
       fEngineAgy: 'Antigravity',
       fEngineCodex: 'Codex CLI',
+      fEngineClaude: 'Claude Code',
       codexBadgeLabel: 'Codex',
+      claudeBadgeLabel: 'Claude',
       codexRoleLabel: 'Codex CLI',
+      claudeRoleLabel: 'Claude Code',
       codexHdr: 'Codex CLI Execution Engine',
       codexBadgeReady: 'Ready',
       codexBadgeUnauth: 'Login needed',
@@ -1016,6 +1025,66 @@
       codexSandboxTitle: (mode) => `Codex sandbox policy: ${mode}`,
       slashCodexEmptyHint:
         'No Codex-compatible workspace skills matched (host IDE commands hidden).',
+      claudeHdr: 'Claude Code Execution Engine',
+      claudeBadgeGitBash: 'Git Bash missing',
+      claudeBinMissing: 'Claude Code CLI not detected',
+      claudeAuthMissing: 'Not logged in - run `claude auth login` in terminal',
+      claudeGitBashOk: 'Detected',
+      claudeGitBashMissing: 'Required on Windows - install Git for Windows (git-scm.com)',
+      claudePathPh: 'Auto-detect claude / PATH / ~/.local/bin',
+      claudePathDesc:
+        'Leave empty to auto-detect configured path, PATH, npm global shim, or ~/.local/bin; no shell execution is ever used.',
+      claudeAutoCliDefault: 'Auto (CLI Default)',
+      claudeDefaultModelAuto: (lbl) => (lbl ? `Follow Claude config (${lbl})` : 'Auto (CLI Default)'),
+      claudeEffortFollowConfig: 'Auto (CLI default)',
+      claudeCustomModelOption: 'Custom model slug...',
+      claudeCustomModelPh: 'e.g. claude-sonnet-4-6 or full model slug',
+      claudeCatalogSrcSettings: 'settings.json',
+      claudeModeRowDesc: (effLbl, srcLabel) =>
+        `Claude Code (${effLbl})${srcLabel ? ` | Offline catalog: ${srcLabel}` : ''}`,
+      claudePermGrp: 'Worktree Permission Mode',
+      claudePermDesc:
+        'Worktree threads rely on isolated git worktree directories (not an OS sandbox). Read-only and Code Review threads remain locked to read-only tools.',
+      claudeDefaultsGrp: 'Default Claude Model & Effort',
+      claudeDefaultsDesc:
+        'Fallback model and effort when per-mode Engine Settings keep Claude on Auto.',
+      claudeSaveBtn: 'Save Claude Settings',
+      claudeResetProjectBtn: 'Clear Project Override',
+      claudeCopyInstallBtn: 'Copy install command',
+      claudeCopyLoginBtn: 'Copy `claude auth login`',
+      claudeDrawerMissingWarn:
+        'Claude Code CLI was not found on this host. Copy the official install command or configure a path in Settings.',
+      claudeDrawerNoGitBashWarn:
+        'Windows requires Git Bash for Claude Code CLI. Install Git for Windows (git-scm.com) or configure CLAUDE_CODE_GIT_BASH_PATH.',
+      claudeDrawerUnauthWarn:
+        'Claude Code CLI is installed, but not logged in. Run `claude auth login` in terminal before dispatching.',
+      claudeUnsupportedHint:
+        'The running Sidecar backend predates Claude Code support. Reload the window to enable Claude execution.',
+      claudeSavedToast: 'Claude Code settings saved',
+      claudeResetToast: 'Claude Code settings reset to defaults',
+      claudeClearedProjToast: 'Cleared project Claude Code overrides',
+      claudeSaveErr: 'Failed to save Claude Code settings',
+      fClaudePermLabel: 'Worktree permission mode',
+      claudePermFollow: 'Follow settings',
+      claudePermWorktreeHint:
+        'Uses isolated Git worktree directory boundaries (bypassPermissions / acceptEdits / auto).',
+      claudePermReadonlyLockedHint:
+        'Locked to read-only tools in Read-only / Code Review mode (permission escalation disabled).',
+      claudeRunningPlaceholder:
+        'Current Claude Code turn is running. Stop it or wait for completion before sending a follow-up…',
+      claudeRunningFollowUpWarn:
+        'Current Claude Code turn is running. Stop it or wait for completion before sending a follow-up.',
+      claudeSubErrorDefault: 'Claude Code process exited abnormally (open preview for details)',
+      claudeResumeBtn: 'Copy resume',
+      claudeResumeBtnTip: (sid) =>
+        sid
+          ? `Copy: claude --resume ${sid}`
+          : 'No Claude session ID recorded yet (retry or start first turn)',
+      claudeResumeCopiedToast: 'Copied `claude --resume` command',
+      claudeResumeMissingToast: 'No Claude session ID recorded yet',
+      claudeResumeEphemeralTip: 'Ephemeral Claude session cannot be resumed',
+      claudePermBadgeTitle: (mode) => `Claude Code permission policy: ${mode}`,
+      traceSubagentBadge: 'Subagent',
       extCodexSecTitle: 'External Native Codex Sessions',
       extCodexReadOnlyBadge: 'Read-only',
       extCodexExternalBadge: 'External Codex',
@@ -1302,6 +1371,7 @@
       dossierTlPreviewBtn: 'Inline Preview',
       dossierTlOpenMainBtn: 'Open in Main',
       dossierTlEngineCodex: 'Codex',
+      dossierTlEngineClaude: 'Claude',
       dossierTlEngineAgy: 'Antigravity',
       dossierDocsEmpty: 'No documents or URLs attached yet.',
       dossierAttachBtn: '+ Attach Doc / Link',
@@ -1533,6 +1603,10 @@
       ctxTotalsLabel: 'Session totals',
       ctxTotalsSummary: (inTok, cacheTok, outTok) =>
         `In ${inTok} / Cache ${cacheTok} / Out ${outTok}`,
+      ctxCacheWriteLabel: 'Cache write',
+      ctxCacheWriteVal: (tok) => `Cache write ${tok}`,
+      ctxCostLabel: 'Est. cost',
+      ctxCostUsdVal: (usd) => `Cost ${usd}`,
       ctxSpeedLabel: 'Decode speed',
       ctxSpeedTip: (valText) => `Decode speed: ${valText}`,
       ctxSpeedMeta: (latestText, avgText) => `Latest ${latestText} / Avg ${avgText}`,
@@ -1607,6 +1681,10 @@
         'Codex CLI threads only support PNG/JPEG/WebP/GIF images and workspace file references (PDF is not supported).',
       attachCodexTypeBlockedToast: (name) =>
         `Unsupported file for Codex CLI (${name}). Only PNG/JPEG/WebP/GIF images are allowed; use workspace file reference for repo files.`,
+      attachClaudePdfBlockedToast:
+        'Claude Code threads only support PNG/JPEG/WebP/GIF images and workspace file references (PDF is not supported).',
+      attachClaudeTypeBlockedToast: (name) =>
+        `Unsupported file for Claude Code (${name}). Only PNG/JPEG/WebP/GIF images are allowed; use workspace file reference for repo files.`,
       attachModelPdfBlockedToast:
         'Current model does not support PDF attachments. Switch to Gemini or reference a workspace file instead.',
       attachUnsupportedTypeToast: (name) =>
@@ -2624,8 +2702,11 @@
       fEngineLabel: '执行引擎',
       fEngineAgy: 'Antigravity',
       fEngineCodex: 'Codex CLI',
+      fEngineClaude: 'Claude Code',
       codexBadgeLabel: 'Codex',
+      claudeBadgeLabel: 'Claude',
       codexRoleLabel: 'Codex CLI',
+      claudeRoleLabel: 'Claude Code',
       codexHdr: 'Codex CLI 外部执行引擎',
       codexBadgeReady: '已就绪',
       codexBadgeUnauth: '需登录',
@@ -2715,6 +2796,63 @@
       codexResumeMissingToast: '尚无 Codex 会话 ID，请先重试或完成首轮启动',
       codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
       slashCodexEmptyHint: '未匹配到 Codex 可用的项目技能（已过滤宿主专用命令）',
+      claudeHdr: 'Claude Code 外部执行引擎',
+      claudeBadgeGitBash: '缺少 Git Bash',
+      claudeBinMissing: '未检测到 Claude Code CLI',
+      claudeAuthMissing: '尚未登录 - 请先在终端运行 `claude auth login`',
+      claudeGitBashOk: '已就绪',
+      claudeGitBashMissing: 'Windows 运行需安装 Git for Windows (git-scm.com)',
+      claudePathPh: '留空则自动探测 PATH / ~/.local/bin / npm shim',
+      claudePathDesc:
+        '留空时按配置路径、PATH、npm 全局 shim（静态解析，禁用 shell 执行）与 ~/.local/bin 依次发现。',
+      claudeAutoCliDefault: '自动（CLI 默认）',
+      claudeDefaultModelAuto: (lbl) => (lbl ? `跟随 Claude 配置 (${lbl})` : '自动（CLI 默认）'),
+      claudeEffortFollowConfig: '自动（跟随 CLI 默认）',
+      claudeCustomModelOption: '自定义模型 Slug...',
+      claudeCustomModelPh: '例如 claude-sonnet-4-6 或完整模型名称',
+      claudeCatalogSrcSettings: 'settings.json',
+      claudeModeRowDesc: (effLbl, srcLabel) =>
+        `Claude Code (${effLbl})${srcLabel ? ` | 离线目录：${srcLabel}` : ''}`,
+      claudePermGrp: 'Worktree 权限模式',
+      claudePermDesc:
+        '代码开发线程依赖独立 Git Worktree 目录隔离（而非 OS 级沙盒）；只读排查与代码审查线程始终锁定只读工具集，禁止提权。',
+      claudeDefaultsGrp: 'Claude Code 默认模型与推理档位',
+      claudeDefaultsDesc: '当上方分模式设置为自动时使用的兜底模型与推理档位。',
+      claudeSaveBtn: '保存 Claude 设置',
+      claudeResetProjectBtn: '清除项目覆盖',
+      claudeCopyInstallBtn: '复制安装命令',
+      claudeCopyLoginBtn: '复制 `claude auth login`',
+      claudeDrawerMissingWarn:
+        '当前主机未安装 Claude Code CLI。可复制官方安装命令配置，或在设置页填写可执行文件路径。',
+      claudeDrawerNoGitBashWarn:
+        'Windows 运行 Claude Code CLI 需要 Git Bash。请先安装 Git for Windows (git-scm.com) 或配置环境变量。',
+      claudeDrawerUnauthWarn:
+        'Claude Code CLI 已安装但尚未登录。派发任务前请先在终端运行 `claude auth login`。',
+      claudeUnsupportedHint:
+        '当前 Sidecar 后端版本尚未加载 Claude Code 引擎能力，请重载窗口后再试。',
+      claudeSavedToast: 'Claude Code 设置已保存',
+      claudeResetToast: '已恢复 Claude Code 默认设置',
+      claudeClearedProjToast: '已清除当前项目 Claude Code 覆盖',
+      claudeSaveErr: '保存 Claude Code 设置失败',
+      fClaudePermLabel: 'Worktree 权限模式',
+      claudePermFollow: '跟随设置',
+      claudePermWorktreeHint:
+        '基于隔离 Worktree 目录边界执行（bypassPermissions / acceptEdits / auto）。',
+      claudePermReadonlyLockedHint:
+        '只读排查与代码审查模式固定锁定只读工具权限，不可提权。',
+      claudeRunningPlaceholder: '当前 Claude Code 回合运行中，请先停止或等待完成后追问…',
+      claudeRunningFollowUpWarn: '当前 Claude Code 回合运行中，请先停止或等待完成后追问',
+      claudeSubErrorDefault: 'Claude Code 进程异常退出（点击预览查看详情）',
+      claudeResumeBtn: '复制 resume',
+      claudeResumeBtnTip: (sid) =>
+        sid
+          ? `复制恢复命令: claude --resume ${sid}`
+          : '尚无 Claude 会话 ID，重试或首轮启动后自动生成',
+      claudeResumeCopiedToast: '已复制 `claude --resume` 恢复命令',
+      claudeResumeMissingToast: '尚无 Claude 会话 ID，请先重试或完成首轮启动',
+      claudeResumeEphemeralTip: '临时会话 (--no-session-persistence) 不支持 --resume',
+      claudePermBadgeTitle: (mode) => `Claude Code 权限模式: ${mode}`,
+      traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 会话',
       extCodexReadOnlyBadge: '只读',
       extCodexExternalBadge: '外部 Codex',
@@ -2989,6 +3127,7 @@
       dossierTlPreviewBtn: '内联预览',
       dossierTlOpenMainBtn: '主窗打开',
       dossierTlEngineCodex: 'Codex',
+      dossierTlEngineClaude: 'Claude',
       dossierTlEngineAgy: 'Antigravity',
       dossierDocsEmpty: '尚未挂接任何本地文档或外部链接。',
       dossierAttachBtn: '+ 挂接文档 / 链接',
@@ -3216,6 +3355,10 @@
       ctxTotalsLabel: '会话累计',
       ctxTotalsSummary: (inTok, cacheTok, outTok) =>
         `输入 ${inTok} / 缓存 ${cacheTok} / 输出 ${outTok}`,
+      ctxCacheWriteLabel: '缓存写入',
+      ctxCacheWriteVal: (tok) => `缓存写入 ${tok}`,
+      ctxCostLabel: '费用估算',
+      ctxCostUsdVal: (usd) => `费用 ${usd}`,
       ctxSpeedLabel: '解码速率',
       ctxSpeedTip: (valText) => `解码速率：${valText}`,
       ctxSpeedMeta: (latestText, avgText) => `最近 ${latestText} / 均值 ${avgText}`,
@@ -3290,6 +3433,10 @@
         'Codex CLI 线程仅支持图片（PNG/JPEG/WebP/GIF）与工作区文件引用，暂不支持发送 PDF。',
       attachCodexTypeBlockedToast: (name) =>
         `Codex CLI 不支持该文件格式（${name}），仅支持 PNG/JPEG/WebP/GIF 图片；代码或文本请改用「引用工作区文件」。`,
+      attachClaudePdfBlockedToast:
+        'Claude Code 线程仅支持图片（PNG/JPEG/WebP/GIF）与工作区文件引用，暂不支持发送 PDF。',
+      attachClaudeTypeBlockedToast: (name) =>
+        `Claude Code 不支持该文件格式（${name}），仅支持 PNG/JPEG/WebP/GIF 图片；代码或文本请改用「引用工作区文件」。`,
       attachModelPdfBlockedToast:
         '当前模型不支持发送 PDF 附件，请切换支持 PDF 的模型（如 Gemini）或改用引用工作区文件。',
       attachUnsupportedTypeToast: (name) =>
@@ -4297,8 +4444,11 @@
       fEngineLabel: '執行引擎',
       fEngineAgy: 'Antigravity',
       fEngineCodex: 'Codex CLI',
+      fEngineClaude: 'Claude Code',
       codexBadgeLabel: 'Codex',
+      claudeBadgeLabel: 'Claude',
       codexRoleLabel: 'Codex CLI',
+      claudeRoleLabel: 'Claude Code',
       codexHdr: 'Codex CLI 外部執行引擎',
       codexBadgeReady: '已就緒',
       codexBadgeUnauth: '需登入',
@@ -4388,6 +4538,63 @@
       codexResumeMissingToast: '尚無 Codex 會話 ID，請先重試或完成首輪啟動',
       codexSandboxTitle: (mode) => `Codex 沙盒策略: ${mode}`,
       slashCodexEmptyHint: '未匹配到 Codex 可用的專案技能（已過濾宿主專用指令）',
+      claudeHdr: 'Claude Code 外部執行引擎',
+      claudeBadgeGitBash: '缺少 Git Bash',
+      claudeBinMissing: '未偵測到 Claude Code CLI',
+      claudeAuthMissing: '尚未登入 - 請先於終端機執行 `claude auth login`',
+      claudeGitBashOk: '已就緒',
+      claudeGitBashMissing: 'Windows 執行需安裝 Git for Windows (git-scm.com)',
+      claudePathPh: '留空則自動偵測 PATH / ~/.local/bin / npm shim',
+      claudePathDesc:
+        '留空時依設定路徑、PATH、npm 全域 shim（靜態解析，停用 shell 執行）與 ~/.local/bin 依序搜尋。',
+      claudeAutoCliDefault: '自動（CLI 預設）',
+      claudeDefaultModelAuto: (lbl) => (lbl ? `跟隨 Claude 設定 (${lbl})` : '自動（CLI 預設）'),
+      claudeEffortFollowConfig: '自動（跟隨 CLI 預設）',
+      claudeCustomModelOption: '自訂模型 Slug...',
+      claudeCustomModelPh: '例如 claude-sonnet-4-6 或完整模型名稱',
+      claudeCatalogSrcSettings: 'settings.json',
+      claudeModeRowDesc: (effLbl, srcLabel) =>
+        `Claude Code (${effLbl})${srcLabel ? ` | 離線目錄：${srcLabel}` : ''}`,
+      claudePermGrp: 'Worktree 權限模式',
+      claudePermDesc:
+        '程式碼開發執行緒依賴獨立 Git Worktree 目錄隔離（而非 OS 層級沙盒）；唯讀排查與審查執行緒始終鎖定唯讀工具集，禁止提權。',
+      claudeDefaultsGrp: 'Claude Code 預設模型與推理檔位',
+      claudeDefaultsDesc: '當上方分模式設為自動時使用的兜底模型與推理檔位。',
+      claudeSaveBtn: '儲存 Claude 設定',
+      claudeResetProjectBtn: '清除專案覆寫',
+      claudeCopyInstallBtn: '複製安裝指令',
+      claudeCopyLoginBtn: '複製 `claude auth login`',
+      claudeDrawerMissingWarn:
+        '目前主機尚未安裝 Claude Code CLI。可複製官方安裝指令配置，或於設定頁填入可執行檔路徑。',
+      claudeDrawerNoGitBashWarn:
+        'Windows 執行 Claude Code CLI 需要 Git Bash。請先安裝 Git for Windows (git-scm.com) 或設定環境變數。',
+      claudeDrawerUnauthWarn:
+        'Claude Code CLI 已安裝但尚未登入。派發任務前請先於終端機執行 `claude auth login`。',
+      claudeUnsupportedHint:
+        '目前 Sidecar 後端版本尚未載入 Claude Code 引擎能力，請重新載入視窗後再試。',
+      claudeSavedToast: 'Claude Code 設定已儲存',
+      claudeResetToast: '已恢復 Claude Code 預設設定',
+      claudeClearedProjToast: '已清除目前專案 Claude Code 覆寫',
+      claudeSaveErr: '儲存 Claude Code 設定失敗',
+      fClaudePermLabel: 'Worktree 權限模式',
+      claudePermFollow: '跟隨設定',
+      claudePermWorktreeHint:
+        '基於隔離 Worktree 目錄邊界執行（bypassPermissions / acceptEdits / auto）。',
+      claudePermReadonlyLockedHint:
+        '唯讀排查與審查模式固定鎖定唯讀工具權限，不可提權。',
+      claudeRunningPlaceholder: '目前 Claude Code 回合執行中，請先停止或等待完成後追問…',
+      claudeRunningFollowUpWarn: '目前 Claude Code 回合執行中，請先停止或等待完成後追問',
+      claudeSubErrorDefault: 'Claude Code 程序異常結束（開啟預覽查看詳情）',
+      claudeResumeBtn: '複製 resume',
+      claudeResumeBtnTip: (sid) =>
+        sid
+          ? `複製恢復指令: claude --resume ${sid}`
+          : '尚無 Claude 會話 ID，重試或首輪啟動後自動產生',
+      claudeResumeCopiedToast: '已複製 `claude --resume` 恢復指令',
+      claudeResumeMissingToast: '尚無 Claude 會話 ID，請先重試或完成首輪啟動',
+      claudeResumeEphemeralTip: '臨時會話 (--no-session-persistence) 不支援 --resume',
+      claudePermBadgeTitle: (mode) => `Claude Code 權限模式: ${mode}`,
+      traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 會話',
       extCodexReadOnlyBadge: '唯讀',
       extCodexExternalBadge: '外部 Codex',
@@ -4662,6 +4869,7 @@
       dossierTlPreviewBtn: '內嵌預覽',
       dossierTlOpenMainBtn: '主窗開啟',
       dossierTlEngineCodex: 'Codex',
+      dossierTlEngineClaude: 'Claude',
       dossierTlEngineAgy: 'Antigravity',
       dossierDocsEmpty: '尚未掛接任何本機文件或外部連結。',
       dossierAttachBtn: '+ 掛接文件 / 連結',
@@ -4889,6 +5097,10 @@
       ctxTotalsLabel: '會話累計',
       ctxTotalsSummary: (inTok, cacheTok, outTok) =>
         `輸入 ${inTok} / 快取 ${cacheTok} / 輸出 ${outTok}`,
+      ctxCacheWriteLabel: '快取寫入',
+      ctxCacheWriteVal: (tok) => `快取寫入 ${tok}`,
+      ctxCostLabel: '費用估算',
+      ctxCostUsdVal: (usd) => `費用 ${usd}`,
       ctxSpeedLabel: '解碼速率',
       ctxSpeedTip: (valText) => `解碼速率：${valText}`,
       ctxSpeedMeta: (latestText, avgText) => `最近 ${latestText} / 均值 ${avgText}`,
@@ -4963,6 +5175,10 @@
         'Codex CLI 執行緒僅支援圖片（PNG/JPEG/WebP/GIF）與工作區檔案引用，暫不支援傳送 PDF。',
       attachCodexTypeBlockedToast: (name) =>
         `Codex CLI 不支援該檔案格式（${name}），僅支援 PNG/JPEG/WebP/GIF 圖片；程式碼或文字請改用「引用工作區檔案」。`,
+      attachClaudePdfBlockedToast:
+        'Claude Code 執行緒僅支援圖片（PNG/JPEG/WebP/GIF）與工作區檔案引用，暫不支援傳送 PDF。',
+      attachClaudeTypeBlockedToast: (name) =>
+        `Claude Code 不支援該檔案格式（${name}），僅支援 PNG/JPEG/WebP/GIF 圖片；程式碼或文字請改用「引用工作區檔案」。`,
       attachModelPdfBlockedToast:
         '目前模型不支援傳送 PDF 附件，請切換支援 PDF 的模型（如 Gemini）或改用引用工作區檔案。',
       attachUnsupportedTypeToast: (name) =>
@@ -5753,7 +5969,7 @@
   let wdDraftEnabled = 'true'; // 'inherit' | 'true' | 'false'
   let wdToastTimer = null;
   const wdBusyThreadIds = new Set();
-  let dispatchEngineOverride = ''; // '' (follow mode default) | 'antigravity' | 'codex'
+  let dispatchEngineOverride = ''; // '' (follow mode default) | 'antigravity' | 'codex' | 'claude'
   let lastCodexProbe = null;
   let codexProbeLoadedAt = 0;
   let codexProbeReqSeq = 0;
@@ -5764,6 +5980,15 @@
   let codexDirtyByUser = false;
   let codexDraftSandbox = 'workspace-write'; // 'follow' | 'workspace-write' | 'danger-full-access'
   let codexToastTimer = null;
+  let lastClaudeProbe = null;
+  let claudeProbeLoadedAt = 0;
+  let claudeProbeReqSeq = 0;
+  let claudeProbeLoading = false;
+  let claudeProbeInFlight = null;
+  let claudeSaving = false;
+  let claudeDirtyByUser = false;
+  let claudeDraftPermMode = 'bypassPermissions'; // 'follow' | 'bypassPermissions' | 'acceptEdits' | 'auto'
+  let claudeToastTimer = null;
   let dossierAutoSaving = false;
   let dossierAutoSaveSeq = 0;
   let dossierAutoLatestAppliedSeq = 0;
@@ -5896,11 +6121,22 @@
   const elFEngineSeg = document.getElementById('f-engine-seg');
   const elBtnEngineAgy = document.getElementById('btn-engine-agy');
   const elBtnEngineCodex = document.getElementById('btn-engine-codex');
+  const elBtnEngineClaude = document.getElementById('btn-engine-claude');
   const elFCodexBanner = document.getElementById('f-codex-banner');
   const elFCodexBannerText = document.getElementById('f-codex-banner-text');
   const elBtnFCodexInstall = document.getElementById('btn-f-codex-install');
   const elBtnFCodexCopyLogin = document.getElementById('btn-f-codex-copy-login');
   const elBtnFCodexSettings = document.getElementById('btn-f-codex-settings');
+  const elFClaudeBanner = document.getElementById('f-claude-banner');
+  const elFClaudeBannerText = document.getElementById('f-claude-banner-text');
+  const elBtnFClaudeCopyInstall = document.getElementById('btn-f-claude-copy-install');
+  const elBtnFClaudeCopyLogin = document.getElementById('btn-f-claude-copy-login');
+  const elBtnFClaudeSettings = document.getElementById('btn-f-claude-settings');
+  const elFClaudeCustomWrap = document.getElementById('f-claude-custom-wrap');
+  const elFClaudeCustomModel = document.getElementById('f-claude-custom-model');
+  const elFClaudePermField = document.getElementById('f-claude-perm-field');
+  const elFClaudePerm = document.getElementById('f-claude-perm');
+  const elFClaudePermHint = document.getElementById('f-claude-perm-hint');
   const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
   const elModalCodexCmd = document.getElementById('pt-modal-codex-cmd');
   const elBtnModalCodexCopy = document.getElementById('btn-pt-modal-codex-copy');
@@ -6344,6 +6580,7 @@
     settingsLoadInFlight = null;
     if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
     if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+    if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
     if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -6449,6 +6686,7 @@
         settingsLoadInFlight = null;
         if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
         if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+        if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
         if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -6789,9 +7027,16 @@
     );
     const isCodexRunning =
       isRunning && typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    const isClaudeRunning =
+      isRunning &&
+      (typeof isClaudeThread === 'function'
+        ? isClaudeThread(openThreadObj)
+        : String(openThreadObj?.engine || '').trim().toLowerCase() === 'claude' ||
+          String(openThreadObj?.conversationId || '').startsWith('claude:'));
     const t = L();
     if (elChatInput) {
       const nextPh =
+        (isClaudeRunning ? t.claudeRunningPlaceholder || t.codexRunningPlaceholder : '') ||
         (isCodexRunning ? t.codexRunningPlaceholder : '') ||
         t.composerPh ||
         elChatInput.placeholder ||
@@ -8482,7 +8727,7 @@
       th.waitingReason === 'confirm' ||
       th.waitingReason === 'error' ||
       Boolean(th.needsUserAction) ||
-      (Boolean(th.codex?.abnormalExit) && !th.canceledAt)
+      (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt)
     ) {
       return false;
     }
@@ -11164,7 +11409,8 @@
       const isWorking = th.bucket === 'working';
       const isErrorState =
         !isWorking &&
-        (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+        (th.waitingReason === 'error' ||
+          (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt));
       if (isErrorState || Boolean(th.watchdog?.stalled)) return 'error';
       const hasDecision = Boolean(
         decisionThreadIds &&
@@ -13192,12 +13438,20 @@
     const previewSnippet =
       rawPreview.length > 200 ? `${rawPreview.slice(0, 197)}...` : rawPreview;
     const canApply = bg.hasCandidate !== false;
+    const bgEngine = String(bg.engine || '').trim().toLowerCase();
+    const bgEnginePillHtml =
+      bgEngine === 'claude'
+        ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>`
+        : bgEngine === 'codex'
+          ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+          : '';
 
     const sig = JSON.stringify([
       curLocale,
       status,
       tid,
       dispId,
+      bgEngine,
       triggerSource,
       autoReason,
       activeTool,
@@ -13224,7 +13478,7 @@
     if (status === 'running') {
       dotHtml = '<span class="sdot run" aria-hidden="true"></span>';
       const runHeadline = isAuto ? t.dossierBgAutoRunningText('') : t.dossierBgRunningText('');
-      titleHtml = `${srcPillHtml}<span>${esc(runHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      titleHtml = `${srcPillHtml}<span>${esc(runHeadline)}</span>${bgEnginePillHtml}${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
       const metaStr =
         activeTool || toolStepCount > 0 ? t.dossierBgToolMeta(activeTool, toolStepCount) : '';
       const combinedMeta = [reasonLabel, metaStr].filter(Boolean).join(' | ');
@@ -13242,7 +13496,7 @@
     } else if (status === 'conflict') {
       dotHtml = '<span class="sdot warn" aria-hidden="true"></span>';
       const conflictHeadline = isAuto ? t.dossierBgAutoConflictText('') : t.dossierBgConflictText('');
-      titleHtml = `${srcPillHtml}<span>${esc(conflictHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      titleHtml = `${srcPillHtml}<span>${esc(conflictHeadline)}</span>${bgEnginePillHtml}${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
       extraHtml = [
         reasonLabel ? `<div class="pt-dossier-bg-meta">${esc(reasonLabel)}</div>` : '',
         previewSnippet ? `<div class="pt-dossier-bg-preview mono">${esc(previewSnippet)}</div>` : '',
@@ -13261,7 +13515,7 @@
     } else if (status === 'failed') {
       dotHtml = '<span class="sdot err" aria-hidden="true"></span>';
       const failedHeadline = isAuto ? t.dossierBgAutoFailedTitle : t.dossierBgFailedTitle;
-      titleHtml = `${srcPillHtml}<span>${esc(failedHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      titleHtml = `${srcPillHtml}<span>${esc(failedHeadline)}</span>${bgEnginePillHtml}${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
       extraHtml = [
         reasonLabel ? `<div class="pt-dossier-bg-meta">${esc(reasonLabel)}</div>` : '',
         errText ? `<div class="pt-dossier-bg-err">${esc(errText)}</div>` : '',
@@ -13281,7 +13535,7 @@
     } else {
       dotHtml = '<span class="sdot" aria-hidden="true"></span>';
       const canceledHeadline = isAuto ? t.dossierBgAutoCanceledText('') : t.dossierBgCanceledText('');
-      titleHtml = `${srcPillHtml}<span>${esc(canceledHeadline)}</span>${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
+      titleHtml = `${srcPillHtml}<span>${esc(canceledHeadline)}</span>${bgEnginePillHtml}${dispId ? `<span class="tid-pill mono">${esc(dispId)}</span>` : ''}`;
       if (reasonLabel) {
         extraHtml = `<div class="pt-dossier-bg-meta">${esc(reasonLabel)}</div>`;
       }
@@ -14682,7 +14936,20 @@
         const dispId = String(th?.localId || th?.displayId || '').trim() || tid;
         const title = String(th?.title || dispId).trim();
         const isCodex = typeof isCodexThread === 'function' && isCodexThread(th);
-        const engineLabel = isCodex ? t.dossierTlEngineCodex : t.dossierTlEngineAgy;
+        const isClaude =
+          typeof isClaudeThread === 'function'
+            ? isClaudeThread(th)
+            : Boolean(
+                th &&
+                  (String(th.engine || '').trim().toLowerCase() === 'claude' ||
+                    String(th.conversationId || '').startsWith('claude:')),
+              );
+        const engineLabel = isClaude
+          ? t.dossierTlEngineClaude || t.claudeBadgeLabel || 'Claude'
+          : isCodex
+            ? t.dossierTlEngineCodex
+            : t.dossierTlEngineAgy;
+        const engineBadgeCls = isClaude ? ' is-claude' : isCodex ? '' : ' is-agy';
         const isArch = Boolean(th?.archived);
         const bucket = String(th?.bucket || (isArch ? 'archived' : 'idle')).toLowerCase();
         const statusText = isArch
@@ -14716,7 +14983,7 @@
           <div class="pt-card pt-dossier-tl-item${isArch ? ' is-archived' : ''}" data-thread-id="${esc(tid)}">
             <div class="pt-dossier-tl-top">
               <span class="tid-pill mono">${esc(dispId)}</span>
-              <span class="o2-engine-badge${isCodex ? '' : ' is-agy'}">${esc(engineLabel)}</span>
+              <span class="o2-engine-badge${engineBadgeCls}">${esc(engineLabel)}</span>
               <span class="pt-dossier-tl-status ${statusCls}">${esc(statusText)}</span>
               ${ago ? `<span class="o2-time" data-rel-ts="${esc(relTs)}" data-rel-fmt="short">${esc(ago)}</span>` : ''}
             </div>
@@ -18998,6 +19265,10 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('codex_engine');
   }
 
+  function supportsClaudeEngine() {
+    return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('claude_engine');
+  }
+
   function supportsExternalCodexSessions() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -19117,7 +19388,16 @@
     );
   }
 
+  function getThreadEngine(th) {
+    if (!th || typeof th !== 'object') return 'antigravity';
+    const raw = String(th.engine || '').trim().toLowerCase();
+    if (raw === 'claude' || String(th.conversationId || '').startsWith('claude:')) return 'claude';
+    if (raw === 'codex' || String(th.conversationId || '').startsWith('codex:')) return 'codex';
+    return 'antigravity';
+  }
+
   function isCodexThread(th) {
+    if (typeof getThreadEngine === 'function') return getThreadEngine(th) === 'codex';
     return Boolean(
       th &&
         (String(th.engine || '').trim().toLowerCase() === 'codex' ||
@@ -19125,12 +19405,51 @@
     );
   }
 
+  function isClaudeThread(th) {
+    if (typeof getThreadEngine === 'function') return getThreadEngine(th) === 'claude';
+    return Boolean(
+      th &&
+        (String(th.engine || '').trim().toLowerCase() === 'claude' ||
+          String(th.conversationId || '').startsWith('claude:')),
+    );
+  }
+
+  function isCliEngineThread(th) {
+    return isCodexThread(th) || isClaudeThread(th);
+  }
+
+  function isThreadAbnormalExit(th) {
+    if (!th || typeof th !== 'object' || th.canceledAt) return false;
+    return Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit);
+  }
+
+  function getThreadAbnormalError(th) {
+    if (!th || typeof th !== 'object') return '';
+    const isClaude =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(th)
+        : Boolean(
+            String(th.engine || '').trim().toLowerCase() === 'claude' ||
+              String(th.conversationId || '').startsWith('claude:'),
+          );
+    if (isClaude && th.claude?.lastError) return String(th.claude.lastError);
+    return String(th.codex?.lastError || th.claude?.lastError || '');
+  }
+
   function canOpenThreadInMain(th) {
     if (!th || !th.conversationId) return false;
     if (th.engineCapabilities && typeof th.engineCapabilities.openInMain === 'boolean') {
       return th.engineCapabilities.openInMain;
     }
-    return !isCodexThread(th);
+    const isCodex = isCodexThread(th);
+    const isClaude =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(th)
+        : Boolean(
+            String(th.engine || '').trim().toLowerCase() === 'claude' ||
+              String(th.conversationId || '').startsWith('claude:'),
+          );
+    return !(isCodex || isClaude);
   }
 
   function inspectServerInfo(data, { fromState = false, expectServerInfo = false } = {}) {
@@ -19150,6 +19469,8 @@
     const prevCompactCap = supportsCompactStatePayload();
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
     const prevCodexCap = supportsCodexEngine();
+    const prevClaudeCap =
+      typeof supportsClaudeEngine === 'function' && supportsClaudeEngine();
     const prevExtCodexCap = supportsExternalCodexSessions();
     const prevExtCodexArchiveCap =
       typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
@@ -19503,6 +19824,19 @@
       }
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function' && !lastCodexProbe) {
         loadCodexProbe(false);
+      }
+    }
+    const nextClaudeCap =
+      typeof supportsClaudeEngine === 'function' && supportsClaudeEngine();
+    if (nextClaudeCap !== prevClaudeCap) {
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
+      }
+      if (settingsScreenOpen && typeof renderClaudeSettingsCard === 'function') {
+        renderClaudeSettingsCard(false);
+      }
+      if (nextClaudeCap && typeof loadClaudeProbe === 'function' && !lastClaudeProbe) {
+        loadClaudeProbe(false);
       }
     }
     if (
@@ -21239,7 +21573,7 @@
       item &&
       item.bucket === 'waiting' &&
       item.waitingReason !== 'error' &&
-      !(item.codex?.abnormalExit && !item.canceledAt)
+      !(Boolean(item.codex?.abnormalExit || item.claude?.abnormalExit) && !item.canceledAt)
     ) {
       item.bucket = 'idle';
       item.waitingReason = '';
@@ -21273,11 +21607,23 @@
       return [{ kind: 'activity', text: t.subWorkingDefault }];
     }
     if (th.bucket === 'waiting') {
-      if (th.waitingReason === 'error' || (th.codex?.abnormalExit && !th.canceledAt)) {
+      if (
+        th.waitingReason === 'error' ||
+        (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt)
+      ) {
+        const rawErr =
+          typeof getThreadAbnormalError === 'function'
+            ? getThreadAbnormalError(th)
+            : String(th.claude?.lastError || th.codex?.lastError || '');
         const firstErrLine = sanitizeModelDisplayText(
-          String(th.codex?.lastError || '').split(/\r?\n/)[0] || '',
+          String(rawErr || '').split(/\r?\n/)[0] || '',
         ).trim();
-        return [{ kind: 'status-err', text: firstErrLine || t.subErrorDefault }];
+        const isCl =
+          typeof isClaudeThread === 'function'
+            ? isClaudeThread(th)
+            : String(th.engine || '').trim().toLowerCase() === 'claude' ||
+              String(th.conversationId || '').startsWith('claude:');
+        return [{ kind: 'status-err', text: firstErrLine || (isCl ? t.claudeSubErrorDefault || t.subErrorDefault : t.subErrorDefault) }];
       }
       if (th.waitingReason === 'confirm') {
         return [{ kind: 'status-warn', text: t.subWaitingConfirm }];
@@ -21391,7 +21737,8 @@
     const isWaiting = th.bucket === 'waiting';
     const isErrorState =
       !isWorking &&
-      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+      (th.waitingReason === 'error' ||
+        (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt));
     if (isErrorState || Boolean(th.watchdog?.stalled)) return 'error';
     if (isWaiting || hasPendingDecision) return 'waiting';
     if (isWorking) return 'running';
@@ -21406,7 +21753,8 @@
     const isErrorState =
       !isArchived &&
       !isWorking &&
-      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+      (th.waitingReason === 'error' ||
+        (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt));
     const isStalled = Boolean(!isArchived && th.watchdog?.stalled);
     const hasPendingDecision =
       !isArchived &&
@@ -21444,9 +21792,19 @@
           : rawLocalId || String(th.threadId || '');
     const tidPillHtml = `<span class="tid-pill" title="${esc(displayId)}" data-thread-id="${esc(th.threadId || '')}">${esc(displayId)}</span>`;
     const isCodexRow = typeof isCodexThread === 'function' && isCodexThread(th);
-    const enginePillHtml = isCodexRow
-      ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
-      : '';
+    const isClaudeRow =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(th)
+        : Boolean(
+            th &&
+              (String(th.engine || '').trim().toLowerCase() === 'claude' ||
+                String(th.conversationId || '').startsWith('claude:')),
+          );
+    const enginePillHtml = isClaudeRow
+      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>`
+      : isCodexRow
+        ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+        : '';
 
     let restRight = '';
     if (isWorking) {
@@ -21540,7 +21898,10 @@
       if (!th || th.archived) return false;
       if (th.watchdog?.stalled) return true;
       if (th.bucket === 'working') return false;
-      return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
+      return (
+        th.waitingReason === 'error' ||
+        (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt)
+      );
     };
     const hasPendingDecisionOn = (th) =>
       Boolean(
@@ -21701,7 +22062,10 @@
         if (!th || th.archived) return false;
         if (th.watchdog?.stalled) return true;
         if (th.bucket === 'working') return false;
-        return th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt);
+        return (
+          th.waitingReason === 'error' ||
+          (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt)
+        );
       };
       const hasPendingDecisionOn = (th) =>
         Boolean(
@@ -23162,7 +23526,8 @@
     const isErrorState =
       !th.archived &&
       !isWorking &&
-      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+      (th.waitingReason === 'error' ||
+        (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt));
     const stateCls = isWorking
       ? 'running'
       : isErrorState
@@ -23212,16 +23577,23 @@
         ? isCodexThread(th)
         : String(th?.engine || '').trim().toLowerCase() === 'codex' ||
           String(th?.conversationId || '').startsWith('codex:');
+    const isClaude =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(th)
+        : String(th?.engine || '').trim().toLowerCase() === 'claude' ||
+          String(th?.conversationId || '').startsWith('claude:');
     const canOpenInMain =
       typeof canOpenThreadInMain === 'function'
         ? canOpenThreadInMain(th)
         : Boolean(th?.conversationId) &&
           (th?.engineCapabilities && typeof th.engineCapabilities.openInMain === 'boolean'
             ? th.engineCapabilities.openInMain
-            : !isCodex);
-    const engineBadgeHtml = isCodex
-      ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
-      : '';
+            : !isCodex && !isClaude);
+    const engineBadgeHtml = isClaude
+      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>`
+      : isCodex
+        ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
+        : '';
     const coordTasksEnabled =
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
     const rawThreadTaskId = String(th?.taskId || '').trim();
@@ -25232,6 +25604,7 @@
 
     const hdrEngineBadge = document.getElementById('chat-engine-badge');
     if (hdrEngineBadge) {
+      hdrEngineBadge.className = 'o2-engine-badge';
       hdrEngineBadge.hidden = false;
       hdrEngineBadge.textContent = t.extCodexExternalBadge || 'External Codex';
       hdrEngineBadge.title = cwdStr || t.extCodexExternalBadge || '';
@@ -25241,7 +25614,10 @@
     if (hdrCopyResumeBtn) {
       hdrCopyResumeBtn.hidden = false;
       hdrCopyResumeBtn.disabled = !safeSid;
-      if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = safeSid;
+      if (hdrCopyResumeBtn.dataset) {
+        hdrCopyResumeBtn.dataset.sessionId = safeSid;
+        hdrCopyResumeBtn.dataset.resumeEngine = 'codex';
+      }
       hdrCopyResumeBtn.title =
         typeof t.codexResumeBtnTip === 'function'
           ? t.codexResumeBtnTip(safeSid)
@@ -26736,7 +27112,8 @@
     const isWorking = isGoalCompanionThreadWorking(th);
     return Boolean(
       !isWorking &&
-        (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt)),
+        (th.waitingReason === 'error' ||
+          (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt)),
     );
   }
 
@@ -27331,7 +27708,7 @@
         subtext =
           errLabel && typeof t.gcAlertSubStall === 'function'
             ? t.gcAlertSubStall(errLabel)
-            : String(priorityThread?.codex?.lastError || errLabel || '').trim();
+            : String(priorityThread?.claude?.lastError || priorityThread?.codex?.lastError || errLabel || '').trim();
       } else if (priorityThread && isGoalCompanionThreadWorking(priorityThread)) {
         const act = resolveGoalCompanionWorkingActivity(priorityThread);
         const thDisp =
@@ -27523,7 +27900,7 @@
           '';
       } else if (isError) {
         subtext =
-          String(th.codex?.lastError || '').trim() ||
+          String(th.claude?.lastError || th.codex?.lastError || '').trim() ||
           (typeof t.gcAlertSubStall === 'function' ? t.gcAlertSubStall(badge) : badge);
       } else if (isWorking) {
         subtext = resolveGoalCompanionWorkingActivity(th) || t.gcWorkingSubDefault || '';
@@ -28193,7 +28570,7 @@
         subtext =
           alertLabel && typeof t.gcAlertSubStall === 'function'
             ? t.gcAlertSubStall(alertLabel)
-            : String(alertFocusThreads[0]?.codex?.lastError || '').trim() ||
+            : String(alertFocusThreads[0]?.claude?.lastError || alertFocusThreads[0]?.codex?.lastError || '').trim() ||
               t.gcAlertSubDegraded ||
               '';
       } else {
@@ -33081,8 +33458,8 @@
           x.watchdog?.pendingDelivery ? 1 : 0,
           x.watchdog?.snoozed ? 1 : 0,
           x.watchdog?.snoozedUntil || '',
-          Boolean(x.codex?.abnormalExit),
-          x.codex?.lastError || '',
+          Boolean(x.codex?.abnormalExit || x.claude?.abnormalExit),
+          x.claude?.lastError || x.codex?.lastError || '',
           Boolean(x.canceledAt),
           x.taskId || '',
           x.taskLocalId || '',
@@ -33121,8 +33498,8 @@
           x.git?.dirtyCount || 0,
           Boolean(x.git?.merged),
           x.git?.mergeMethod || '',
-          Boolean(x.codex?.abnormalExit),
-          x.codex?.lastError || '',
+          Boolean(x.codex?.abnormalExit || x.claude?.abnormalExit),
+          x.claude?.lastError || x.codex?.lastError || '',
           Boolean(x.canceledAt),
           x.watchdog?.stalled ? 1 : 0,
           x.updatedAt || '',
@@ -33554,13 +33931,16 @@
       typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
     return entries
       .map((e, eIdx) => {
+        const subagentPillHtml = e.subagent
+          ? `<span class="pt-subagent-pill">${esc(t.traceSubagentBadge || 'Subagent')}</span>`
+          : '';
         if (e.kind === 'thought') {
           const detId = `${it.id}-th-${eIdx}`;
           const subOpen = openSubDetailIds.has(detId) ? ' open' : '';
           return `
             <details class="trace-thought" data-det-id="${esc(detId)}"${subOpen}>
               <summary>
-                <span>${esc(t.thoughtFor(fmtWorkedDuration(e.durationSec || 1)))}</span>
+                <span>${subagentPillHtml}${esc(t.thoughtFor(fmtWorkedDuration(e.durationSec || 1)))}</span>
                 <span class="trace-chev" aria-hidden="true">${traceChevHtml}</span>
               </summary>
               <div class="trace-think">${esc(e.text || '')}</div>
@@ -33572,7 +33952,7 @@
           return `<div class="trace-think">${renderInlineMd(e.text || '')}</div>`;
         }
 
-        const innerHtml = renderTraceToolInnerHtml(e);
+        const innerHtml = `${subagentPillHtml}${renderTraceToolInnerHtml(e)}`;
         const hasDiff = Boolean(e.diffPreview);
         const hasCmdDetail =
           e.category === 'cmd' &&
@@ -33681,7 +34061,8 @@
 
   function setSelectRenderedEngine(el, engine) {
     if (!el) return;
-    const val = engine === 'codex' || engine === 'antigravity' ? engine : '';
+    const val =
+      engine === 'codex' || engine === 'claude' || engine === 'antigravity' ? engine : '';
     if (el.dataset && typeof el.dataset === 'object') {
       if (val) el.dataset.renderedEngine = val;
       else delete el.dataset.renderedEngine;
@@ -33696,18 +34077,19 @@
 
   function getSelectRenderedEngine(el) {
     if (!el) return '';
+    const isValidEng = (v) => v === 'codex' || v === 'claude' || v === 'antigravity';
     const dsVal =
       el.dataset && typeof el.dataset === 'object'
         ? String(el.dataset.renderedEngine || '').trim()
         : '';
-    if (dsVal === 'codex' || dsVal === 'antigravity') return dsVal;
+    if (isValidEng(dsVal)) return dsVal;
     const attrVal =
       typeof el.getAttribute === 'function'
         ? String(el.getAttribute('data-rendered-engine') || '').trim()
         : '';
-    if (attrVal === 'codex' || attrVal === 'antigravity') return attrVal;
+    if (isValidEng(attrVal)) return attrVal;
     const propVal = String(el._ptRenderedEngine || '').trim();
-    return propVal === 'codex' || propVal === 'antigravity' ? propVal : '';
+    return isValidEng(propVal) ? propVal : '';
   }
 
   function sanitizeDraftCodexModel(rawVal) {
@@ -33870,14 +34252,138 @@
     return effStr ? `${baseAuto} (${effStr})` : baseAuto;
   }
 
+  const CLAUDE_BUILTIN_MODELS_FALLBACK = [
+    { slug: 'sonnet', displayName: 'Claude Sonnet (sonnet)' },
+    { slug: 'opus', displayName: 'Claude Opus (opus)' },
+    { slug: 'haiku', displayName: 'Claude Haiku (haiku)' },
+  ];
+  const CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const CLAUDE_WORKTREE_PERM_MODES = ['bypassPermissions', 'acceptEdits', 'auto'];
+
+  function sanitizeDraftClaudeModel(rawVal) {
+    const val = String(rawVal || '').trim();
+    if (!val) return '';
+    const low = val.toLowerCase();
+    if (
+      val === '__inherit__' ||
+      val === '__follow_global__' ||
+      val === '__custom__' ||
+      low === 'inherit' ||
+      low === 'default' ||
+      low === 'auto' ||
+      low === 'pro' ||
+      low === 'flash' ||
+      low === 'flash_lite' ||
+      low === 'flash-lite' ||
+      low === 'lite' ||
+      /^family:/i.test(val) ||
+      /^MODEL_/i.test(val) ||
+      isBareCodexEffortToken(val)
+    ) {
+      return '';
+    }
+    return val;
+  }
+
+  function resolveEffectiveClaudeModePair(claudeCfg = {}, mode = 'worktree') {
+    const mKey = settingsModeToCodexKey(mode);
+    const modeEntry = claudeCfg?.modeModels?.[mKey];
+    const modeModel = String(modeEntry?.model || '').trim();
+    const modeEffort = String(modeEntry?.effort || '').trim().toLowerCase();
+    if (modeModel) {
+      return { model: modeModel, effort: modeEffort };
+    }
+    const legacyModel = String(claudeCfg?.defaultModel || '').trim();
+    const legacyEffort = String(claudeCfg?.defaultEffort || '').trim().toLowerCase();
+    return {
+      model: legacyModel,
+      effort: modeEffort || legacyEffort,
+    };
+  }
+
+  function getClaudeCatalogModelsList() {
+    const probe = typeof lastClaudeProbe !== 'undefined' ? lastClaudeProbe : null;
+    const baseList =
+      Array.isArray(probe?.models) && probe.models.length > 0
+        ? probe.models
+        : CLAUDE_BUILTIN_MODELS_FALLBACK;
+    const out = [];
+    const seen = new Set();
+    const pushItem = (slug, displayName, description = '') => {
+      const s = String(slug || '').trim();
+      if (!s || seen.has(s.toLowerCase())) return;
+      seen.add(s.toLowerCase());
+      out.push({
+        slug: s,
+        displayName: String(displayName || s).trim() || s,
+        description: String(description || ''),
+      });
+    };
+    for (const m of baseList) {
+      if (!m || typeof m !== 'object') continue;
+      pushItem(m.slug || m.id, m.displayName || m.label || m.slug, m.description || '');
+    }
+    const cfgModel = String(probe?.config?.model || '').trim();
+    if (cfgModel) {
+      pushItem(cfgModel, `${cfgModel} (settings.json)`);
+    }
+    return out;
+  }
+
+  function formatClaudeModelWithEffortLabel(slug = '', effort = '') {
+    const cleanSlug = String(slug || '').trim().replace(/^claude:/i, '');
+    if (!cleanSlug) return '';
+    const models = getClaudeCatalogModelsList();
+    const hit = models.find((item) => item && item.slug.toLowerCase() === cleanSlug.toLowerCase()) || null;
+    const baseName = sanitizeModelDisplayText(hit?.displayName || cleanSlug);
+    const effStr = formatCodexEffortDisplay(effort);
+    return effStr ? `${baseName} (${effStr})` : baseName;
+  }
+
+  function formatClaudeAutoDisplayForMode(effClaude = {}, mode = 'worktree') {
+    const t = L();
+    const pair = resolveEffectiveClaudeModePair(effClaude, mode);
+    const probe = typeof lastClaudeProbe !== 'undefined' ? lastClaudeProbe : null;
+    if (pair.model) {
+      return formatClaudeModelWithEffortLabel(pair.model, pair.effort);
+    }
+    const cfgModel = String(probe?.config?.model || '').trim();
+    const cfgEffort = String(probe?.config?.effortLevel || '').trim();
+    if (cfgModel) {
+      return t.claudeDefaultModelAuto
+        ? t.claudeDefaultModelAuto(formatClaudeModelWithEffortLabel(cfgModel, pair.effort || cfgEffort))
+        : formatClaudeModelWithEffortLabel(cfgModel, pair.effort || cfgEffort);
+    }
+    const baseAuto = t.claudeAutoCliDefault || 'Auto (CLI Default)';
+    const effStr = formatCodexEffortDisplay(pair.effort);
+    return effStr ? `${baseAuto} (${effStr})` : baseAuto;
+  }
+
+  function resolvePreferredClaudeInstallCommand(probeObj = null) {
+    const cmds = probeObj?.installCommands || {};
+    const ua =
+      typeof navigator !== 'undefined'
+        ? `${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase()
+        : '';
+    const isWin = probeObj?.gitBash?.required === true || ua.includes('win');
+    if (isWin) {
+      return String(cmds.win32 || cmds.win32Winget || cmds.npm || 'irm https://claude.ai/install.ps1 | iex');
+    }
+    return String(cmds.posix || cmds.npm || 'curl -fsSL https://claude.ai/install.sh | bash');
+  }
+
   function getEffectiveDefaultDisplayForMode(mode, explicitEngine = '') {
     const t = L();
     const eff = getCurrentEffectiveSettings();
     const m = mode === 'review' ? 'review' : mode === 'readonly' ? 'readonly' : 'worktree';
     const activeEngine =
-      explicitEngine === 'codex' || explicitEngine === 'antigravity'
+      explicitEngine === 'codex' || explicitEngine === 'claude' || explicitEngine === 'antigravity'
         ? explicitEngine
         : getDispatchEngine();
+    if (activeEngine === 'claude') {
+      const claudeLabel = formatClaudeAutoDisplayForMode(eff?.claude || {}, m);
+      return `${t.fEngineClaude || 'Claude Code'}: ${claudeLabel}`;
+    }
     if (activeEngine === 'codex') {
       const codexLabel = formatCodexAutoDisplayForMode(eff?.codex || {}, m);
       return `${t.fEngineCodex}: ${codexLabel}`;
@@ -33902,17 +34408,19 @@
 
   function getEffectiveDefaultEngineForMode(mode = getDispatchThreadMode()) {
     const eff = getCurrentEffectiveSettings();
-    const engMap = eff?.codex?.defaultEngines;
+    const engMap = eff?.defaultEngines || eff?.codex?.defaultEngines;
     if (!engMap || typeof engMap !== 'object') return 'antigravity';
     const raw =
       mode === 'review' ? engMap.review : mode === 'readonly' ? engMap.readonly : engMap.worktree;
-    return raw === 'codex' ? 'codex' : 'antigravity';
+    return raw === 'codex' || raw === 'claude' ? raw : 'antigravity';
   }
 
   function getDispatchEngine() {
     if (
       typeof dispatchEngineOverride !== 'undefined' &&
-      (dispatchEngineOverride === 'codex' || dispatchEngineOverride === 'antigravity')
+      (dispatchEngineOverride === 'codex' ||
+        dispatchEngineOverride === 'claude' ||
+        dispatchEngineOverride === 'antigravity')
     ) {
       return dispatchEngineOverride;
     }
@@ -33920,6 +34428,130 @@
       return getEffectiveDefaultEngineForMode(getDispatchThreadMode());
     }
     return 'antigravity';
+  }
+
+  function syncDispatchClaudeBanner() {
+    if (typeof elFClaudeBanner === 'undefined' || !elFClaudeBanner) return;
+    const t = L();
+    const engine = getDispatchEngine();
+    const bannerTextEl = typeof elFClaudeBannerText !== 'undefined' ? elFClaudeBannerText : null;
+    const copyInstallBtnEl =
+      typeof elBtnFClaudeCopyInstall !== 'undefined' ? elBtnFClaudeCopyInstall : null;
+    const copyLoginBtnEl =
+      typeof elBtnFClaudeCopyLogin !== 'undefined' ? elBtnFClaudeCopyLogin : null;
+    const settingsBtnEl = typeof elBtnFClaudeSettings !== 'undefined' ? elBtnFClaudeSettings : null;
+    if (engine !== 'claude') {
+      elFClaudeBanner.hidden = true;
+      return;
+    }
+    if (typeof supportsClaudeEngine !== 'function' || !supportsClaudeEngine()) {
+      elFClaudeBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.claudeUnsupportedHint;
+      if (copyInstallBtnEl) copyInstallBtnEl.hidden = true;
+      if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+      if (settingsBtnEl) settingsBtnEl.hidden = true;
+      return;
+    }
+    const probeObj = typeof lastClaudeProbe !== 'undefined' ? lastClaudeProbe : null;
+    if (!probeObj) {
+      elFClaudeBanner.hidden = true;
+      const loading = typeof claudeProbeLoading !== 'undefined' && claudeProbeLoading;
+      if (typeof loadClaudeProbe === 'function' && !loading) {
+        loadClaudeProbe(false);
+      }
+      return;
+    }
+    if (!(probeObj.installed || probeObj.found)) {
+      elFClaudeBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.claudeDrawerMissingWarn;
+      if (copyInstallBtnEl) {
+        copyInstallBtnEl.hidden = false;
+        copyInstallBtnEl.textContent = t.claudeCopyInstallBtn;
+      }
+      if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+      if (settingsBtnEl) {
+        settingsBtnEl.hidden = false;
+        settingsBtnEl.textContent = t.codexSettingsBtn;
+      }
+      return;
+    }
+    if (probeObj.gitBash?.required && !probeObj.gitBash?.available) {
+      elFClaudeBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.claudeDrawerNoGitBashWarn;
+      if (copyInstallBtnEl) copyInstallBtnEl.hidden = true;
+      if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+      if (settingsBtnEl) {
+        settingsBtnEl.hidden = false;
+        settingsBtnEl.textContent = t.codexSettingsBtn;
+      }
+      return;
+    }
+    if (probeObj.loginStatus && !probeObj.loginStatus.loggedIn) {
+      elFClaudeBanner.hidden = false;
+      if (bannerTextEl) bannerTextEl.textContent = t.claudeDrawerUnauthWarn;
+      if (copyInstallBtnEl) copyInstallBtnEl.hidden = true;
+      if (copyLoginBtnEl) {
+        copyLoginBtnEl.hidden = false;
+        copyLoginBtnEl.textContent = t.claudeCopyLoginBtn;
+      }
+      if (settingsBtnEl) {
+        settingsBtnEl.hidden = false;
+        settingsBtnEl.textContent = t.codexSettingsBtn;
+      }
+      return;
+    }
+    elFClaudeBanner.hidden = true;
+  }
+
+  function syncDispatchClaudeCustomModelVisibility(show) {
+    if (typeof elFClaudeCustomWrap !== 'undefined' && elFClaudeCustomWrap) {
+      elFClaudeCustomWrap.hidden = !show;
+    }
+    if (typeof elFClaudeCustomModel !== 'undefined' && elFClaudeCustomModel) {
+      elFClaudeCustomModel.disabled = !show;
+      if (show && typeof L === 'function') {
+        elFClaudeCustomModel.placeholder =
+          L().claudeCustomModelPh || 'e.g. claude-sonnet-4-6 or full model slug';
+      }
+    }
+  }
+
+  function syncDispatchClaudePermissionUi() {
+    if (typeof elFClaudePermField === 'undefined' || !elFClaudePermField) return;
+    const t = L();
+    const engine = getDispatchEngine();
+    if (engine !== 'claude') {
+      elFClaudePermField.hidden = true;
+      return;
+    }
+    elFClaudePermField.hidden = false;
+    const mode = getDispatchThreadMode();
+    const hasGit = lastHasGitRepo !== false;
+    const isWt = mode === 'worktree' && hasGit;
+    const lbl = document.getElementById('lbl-f-claude-perm');
+    if (lbl) lbl.textContent = t.fClaudePermLabel || 'Worktree permission mode';
+    const effClaudePerm =
+      String(getCurrentEffectiveSettings()?.claude?.worktreePermissionMode || 'bypassPermissions').trim() ||
+      'bypassPermissions';
+    if (typeof elFClaudePerm !== 'undefined' && elFClaudePerm) {
+      const followOpt = [...(elFClaudePerm.options || [])].find((o) => o.value === '');
+      if (followOpt) {
+        followOpt.textContent = t.useSettingsDefault
+          ? t.useSettingsDefault(effClaudePerm)
+          : `${t.claudePermFollow || 'Follow settings'} (${effClaudePerm})`;
+      }
+      if (!isWt) {
+        elFClaudePerm.value = '';
+        elFClaudePerm.disabled = true;
+      } else {
+        elFClaudePerm.disabled = false;
+      }
+    }
+    if (typeof elFClaudePermHint !== 'undefined' && elFClaudePermHint) {
+      elFClaudePermHint.textContent = isWt
+        ? t.claudePermWorktreeHint
+        : t.claudePermReadonlyLockedHint;
+    }
   }
 
   function syncDispatchCodexBanner() {
@@ -34001,11 +34633,16 @@
     }
     const agyBtnEl = typeof elBtnEngineAgy !== 'undefined' ? elBtnEngineAgy : null;
     const codexBtnEl = typeof elBtnEngineCodex !== 'undefined' ? elBtnEngineCodex : null;
+    const claudeBtnEl = typeof elBtnEngineClaude !== 'undefined' ? elBtnEngineClaude : null;
     for (const [btn, engKey, engLabel] of [
       [agyBtnEl, 'antigravity', t.fEngineAgy],
       [codexBtnEl, 'codex', t.fEngineCodex],
+      [claudeBtnEl, 'claude', t.fEngineClaude || 'Claude Code'],
     ]) {
       if (!btn) continue;
+      if (engKey === 'claude') {
+        btn.hidden = !(typeof supportsClaudeEngine === 'function' && supportsClaudeEngine());
+      }
       btn.textContent = engLabel;
       const active = engine === engKey;
       btn.classList.toggle('active', active);
@@ -34032,6 +34669,12 @@
       }
     }
     syncDispatchCodexBanner();
+    if (typeof syncDispatchClaudeBanner === 'function') {
+      syncDispatchClaudeBanner();
+    }
+    if (typeof syncDispatchClaudePermissionUi === 'function') {
+      syncDispatchClaudePermissionUi();
+    }
   }
 
   function getSupportedCodexEffortsForSlug(slug = '', fallbackSlug = '', desiredEffort = '') {
@@ -34092,6 +34735,44 @@
     }
   }
 
+  function syncDispatchClaudeEffortSelect(selectedSlug = '', desiredEffort = '') {
+    if (!elFTier) return;
+    const t = L();
+    const effClaude = getCurrentEffectiveSettings()?.claude || {};
+    const modePair = resolveEffectiveClaudeModePair(effClaude, getDispatchThreadMode());
+    const isFollowSetting = !selectedSlug || selectedSlug === '__follow_global__';
+    const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
+    const displayEffort = isFollowSetting ? modePair.effort : cleanDesired;
+    const levels = [...CLAUDE_EFFORT_LEVELS];
+    if (
+      displayEffort &&
+      ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(displayEffort) &&
+      !levels.includes(displayEffort)
+    ) {
+      levels.push(displayEffort);
+    }
+    const opts = [
+      `<option value="">${esc(t.claudeEffortFollowConfig || 'Auto (CLI default)')}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ];
+    elFTier.innerHTML = opts.join('');
+    elFTier.disabled = isFollowSetting;
+    elFTier.value = displayEffort && levels.includes(displayEffort) ? displayEffort : '';
+    if (typeof setSelectRenderedEngine === 'function') {
+      setSelectRenderedEngine(elFTier, 'claude');
+    } else {
+      if (elFTier.dataset && typeof elFTier.dataset === 'object') {
+        elFTier.dataset.renderedEngine = 'claude';
+      }
+      if (typeof elFTier.setAttribute === 'function') {
+        elFTier.setAttribute('data-rendered-engine', 'claude');
+      }
+      elFTier._ptRenderedEngine = 'claude';
+    }
+  }
+
   function setDispatchThreadMode(nextMode) {
     const hasGit = lastHasGitRepo !== false;
     let target = nextMode === 'review' || nextMode === 'readonly' ? nextMode : 'worktree';
@@ -34101,10 +34782,13 @@
   }
 
   function setDispatchEngine(nextEngine) {
-    dispatchEngineOverride = nextEngine === 'codex' ? 'codex' : 'antigravity';
+    dispatchEngineOverride =
+      nextEngine === 'codex' || nextEngine === 'claude' ? nextEngine : 'antigravity';
     populateDispatchModelSelect();
     if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function') {
       loadCodexProbe(false);
+    } else if (dispatchEngineOverride === 'claude' && typeof loadClaudeProbe === 'function') {
+      loadClaudeProbe(false);
     }
   }
 
@@ -34115,6 +34799,27 @@
     const tierDomEngine = getSelectRenderedEngine(elFTier);
     const rawModelVal = String(elFModel.value || '').trim();
     if (!rawModelVal || rawModelVal === '__follow_global__') return '';
+    if (engine === 'claude') {
+      if (modelDomEngine && modelDomEngine !== 'claude') return '';
+      if (rawModelVal === '__custom__') {
+        const customRaw =
+          typeof elFClaudeCustomModel !== 'undefined' && elFClaudeCustomModel
+            ? String(elFClaudeCustomModel.value || '').trim()
+            : '';
+        return typeof sanitizeDraftClaudeModel === 'function'
+          ? sanitizeDraftClaudeModel(customRaw)
+          : customRaw;
+      }
+      if (
+        rawModelVal === '__inherit__' ||
+        rawModelVal.toLowerCase() === 'inherit' ||
+        /^family:/i.test(rawModelVal) ||
+        /^MODEL_/i.test(rawModelVal)
+      ) {
+        return '';
+      }
+      return rawModelVal;
+    }
     if (engine === 'codex') {
       if (modelDomEngine && modelDomEngine !== 'codex') return '';
       if (
@@ -34127,10 +34832,15 @@
       }
       return rawModelVal;
     }
-    if (modelDomEngine === 'codex') return '';
+    if (modelDomEngine === 'codex' || modelDomEngine === 'claude') return '';
     if (rawModelVal === '__inherit__' || rawModelVal.toLowerCase() === 'inherit') return 'inherit';
     const grp = dispatchModelGroups.find((g) => g.key === rawModelVal) || null;
-    if (elFTier && elFTier.options?.length > 0 && tierDomEngine !== 'codex') {
+    if (
+      elFTier &&
+      elFTier.options?.length > 0 &&
+      tierDomEngine !== 'codex' &&
+      tierDomEngine !== 'claude'
+    ) {
       const rawTierVal = String(elFTier.value || '').trim();
       const tierBelongsToGroup =
         dispatchModelGroups.length === 0 ||
@@ -34146,7 +34856,8 @@
   }
 
   function readDispatchReasoningEffortValue() {
-    if (getDispatchEngine() !== 'codex' || !elFTier || elFTier.disabled) return '';
+    const engine = getDispatchEngine();
+    if ((engine !== 'codex' && engine !== 'claude') || !elFTier || elFTier.disabled) return '';
     if (getSelectRenderedEngine(elFTier) === 'antigravity') return '';
     const raw = String(elFTier.value || '').trim().toLowerCase();
     return raw && !isBareCodexEffortToken(raw) ? '' : raw;
@@ -34159,7 +34870,21 @@
     } else if (elFModel.options[0]) {
       elFModel.selectedIndex = 0;
     }
-    if (getDispatchEngine() === 'codex') {
+    const engine = getDispatchEngine();
+    if (typeof elFClaudeCustomModel !== 'undefined' && elFClaudeCustomModel) {
+      elFClaudeCustomModel.value = '';
+    }
+    if (typeof syncDispatchClaudeCustomModelVisibility === 'function') {
+      syncDispatchClaudeCustomModelVisibility(false);
+    }
+    if (engine === 'claude') {
+      setSelectRenderedEngine(elFModel, 'claude');
+      if (typeof syncDispatchClaudeEffortSelect === 'function') {
+        syncDispatchClaudeEffortSelect(elFModel.value || '__follow_global__', '');
+      }
+      return;
+    }
+    if (engine === 'codex') {
       setSelectRenderedEngine(elFModel, 'codex');
       syncDispatchCodexEffortSelect(elFModel.value || '__follow_global__', '');
       return;
@@ -34223,7 +34948,7 @@
     let nextDispatchKey = '';
     if (typeof lastDispatchModelSelectKey !== 'undefined') {
       const prevSelModel =
-        curEngine === 'codex'
+        curEngine === 'codex' || curEngine === 'claude'
           ? sameEngine && elFModel.options?.length && elFModel.value !== '__follow_global__'
             ? elFModel.value
             : '__follow_global__'
@@ -34231,7 +34956,12 @@
             ? readDispatchModelValue()
             : '';
       const prevSelEffort =
-        curEngine === 'codex' && sameEngine && elFTier && !elFTier.disabled ? elFTier.value : '';
+        (curEngine === 'codex' || curEngine === 'claude') &&
+        sameEngine &&
+        elFTier &&
+        !elFTier.disabled
+          ? elFTier.value
+          : '';
       nextDispatchKey = JSON.stringify({
         locale: typeof curLocale !== 'undefined' ? curLocale : 'en',
         hasGit: typeof lastHasGitRepo !== 'undefined' ? lastHasGitRepo !== false : true,
@@ -34240,15 +34970,20 @@
         prevSelModel,
         prevSelEffort,
         codexEff: curEngine === 'codex' ? getCurrentEffectiveSettings()?.codex || null : null,
+        claudeEff: curEngine === 'claude' ? getCurrentEffectiveSettings()?.claude || null : null,
         codexModels:
           curEngine === 'codex' && typeof getCodexCatalogModelsList === 'function'
             ? getCodexCatalogModelsList().map((m) => `${m.slug}:${m.displayName || ''}`)
             : null,
+        claudeModels:
+          curEngine === 'claude' && typeof getClaudeCatalogModelsList === 'function'
+            ? getClaudeCatalogModelsList().map((m) => `${m.slug}:${m.displayName || ''}`)
+            : null,
         effLabel:
-          curEngine !== 'codex' ? getEffectiveDefaultDisplayForMode(mode, 'antigravity') : '',
-        inheritLabel: curEngine !== 'codex' ? getSettingsInheritOptionLabel() : '',
+          curEngine === 'antigravity' ? getEffectiveDefaultDisplayForMode(mode, 'antigravity') : '',
+        inheritLabel: curEngine === 'antigravity' ? getSettingsInheritOptionLabel() : '',
         modelsSig:
-          curEngine !== 'codex' &&
+          curEngine === 'antigravity' &&
           typeof selectableModels !== 'undefined' &&
           Array.isArray(selectableModels)
             ? selectableModels.map(
@@ -34270,6 +35005,65 @@
       }
     }
 
+    if (curEngine === 'claude') {
+      if (typeof syncDispatchClaudeCustomModelVisibility === 'function') {
+        syncDispatchClaudeCustomModelVisibility(false);
+      }
+      const prevSlug =
+        sameEngine && elFModel.options.length && elFModel.value !== '__follow_global__'
+          ? elFModel.value
+          : '__follow_global__';
+      const prevEffort = sameEngine && elFTier && !elFTier.disabled ? elFTier.value : '';
+      const effClaude = getCurrentEffectiveSettings()?.claude || {};
+      const models =
+        typeof getClaudeCatalogModelsList === 'function' ? getClaudeCatalogModelsList() : [];
+      const autoLabel =
+        typeof formatClaudeAutoDisplayForMode === 'function'
+          ? formatClaudeAutoDisplayForMode(effClaude, mode)
+          : t.claudeAutoCliDefault || 'Auto (CLI Default)';
+      const followText = t.useSettingsDefault ? t.useSettingsDefault(autoLabel) : autoLabel;
+      const optHtml = [
+        `<option value="__follow_global__">${esc(followText)}</option>`,
+        ...models.map(
+          (m) =>
+            `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+        ),
+        `<option value="__custom__">${esc(t.claudeCustomModelOption || 'Custom model slug...')}</option>`,
+      ];
+      elFModel.innerHTML = optHtml.join('');
+      const hasPrev = [...elFModel.options].some((o) => o.value === prevSlug);
+      elFModel.value = hasPrev ? prevSlug : '__follow_global__';
+      dispatchModelGroups = [];
+      if (typeof setSelectRenderedEngine === 'function') {
+        setSelectRenderedEngine(elFModel, 'claude');
+      } else {
+        if (elFModel.dataset && typeof elFModel.dataset === 'object') {
+          elFModel.dataset.renderedEngine = 'claude';
+        }
+        if (typeof elFModel.setAttribute === 'function') {
+          elFModel.setAttribute('data-rendered-engine', 'claude');
+        }
+        elFModel._ptRenderedEngine = 'claude';
+      }
+      if (typeof syncDispatchClaudeCustomModelVisibility === 'function') {
+        syncDispatchClaudeCustomModelVisibility(elFModel.value === '__custom__');
+      }
+      if (typeof syncDispatchClaudeEffortSelect === 'function') {
+        syncDispatchClaudeEffortSelect(elFModel.value, prevEffort);
+      }
+      syncDispatchModeUi();
+      if (typeof lastDispatchModelSelectKey !== 'undefined') {
+        lastDispatchModelSelectKey = nextDispatchKey;
+      }
+      if (typeof dispatchModelSelectDirty !== 'undefined') {
+        dispatchModelSelectDirty = false;
+      }
+      return;
+    }
+
+    if (typeof syncDispatchClaudeCustomModelVisibility === 'function') {
+      syncDispatchClaudeCustomModelVisibility(false);
+    }
     if (curEngine === 'codex') {
       const prevSlug =
         sameEngine && elFModel.options.length && elFModel.value !== '__follow_global__'
@@ -34490,6 +35284,8 @@
         agyModel: null,
         codexModel: null,
         codexEffort: null,
+        claudeModel: null,
+        claudeEffort: null,
         lastRenderedEngine: '',
       };
     }
@@ -34504,18 +35300,43 @@
   function getGlobalCodexEngine(kind) {
     const eff = getCurrentEffectiveSettings();
     const cKey = settingsModeToCodexKey(kind);
-    const raw = String(eff?.codex?.global?.defaultEngines?.[cKey] || 'antigravity').trim();
-    return raw === 'codex' ? 'codex' : 'antigravity';
+    const raw = String(
+      eff?.defaultEngines?.[cKey] ||
+        eff?.codex?.global?.defaultEngines?.[cKey] ||
+        eff?.global?.defaultEngines?.[cKey] ||
+        'antigravity',
+    ).trim();
+    return raw === 'codex' || raw === 'claude' ? raw : 'antigravity';
   }
 
   function getSavedCodexEngineForScope(kind, scope = settingsScope) {
     const eff = getCurrentEffectiveSettings();
     const cKey = settingsModeToCodexKey(kind);
     if (scope === 'project') {
-      const rawProj = String(eff?.codex?.project?.defaultEngines?.[cKey] || '').trim();
-      return rawProj === 'codex' || rawProj === 'antigravity' ? rawProj : '';
+      const rawProj = String(
+        eff?.project?.defaultEngines?.[cKey] || eff?.codex?.project?.defaultEngines?.[cKey] || '',
+      ).trim();
+      return rawProj === 'codex' || rawProj === 'claude' || rawProj === 'antigravity' ? rawProj : '';
     }
     return getGlobalCodexEngine(kind);
+  }
+
+  function getSavedClaudeModePair(kind, scope = settingsScope) {
+    const eff = getCurrentEffectiveSettings();
+    const claudeEff = eff?.claude || {};
+    const cKey = settingsModeToCodexKey(kind);
+    if (scope === 'project') {
+      const proj = claudeEff.project || {};
+      const entry = proj.modeModels?.[cKey];
+      const model = String(entry?.model || '').trim();
+      const effort = String(entry?.effort || '').trim().toLowerCase();
+      if (model) return { model, effort };
+      return {
+        model: String(proj.defaultModel || '').trim(),
+        effort: effort || String(proj.defaultEffort || '').trim().toLowerCase(),
+      };
+    }
+    return resolveEffectiveClaudeModePair(claudeEff.global || claudeEff, cKey);
   }
 
   function getSavedCodexModePair(kind, scope = settingsScope) {
@@ -34550,7 +35371,7 @@
 
   function getEffectiveDraftEngineForRow(kind, scope = settingsScope) {
     const raw = readSettingsEngineValue(kind, scope);
-    if (raw === 'codex' || raw === 'antigravity') return raw;
+    if (raw === 'codex' || raw === 'claude' || raw === 'antigravity') return raw;
     return getGlobalCodexEngine(kind);
   }
 
@@ -34583,10 +35404,9 @@
   function readSettingsSlotValue(kind) {
     const { meta, elModel, elTier } = getSettingsRowDom(kind);
     if (!elModel) return settingsScope === 'project' ? '' : 'inherit';
-    if (
-      getSelectRenderedEngine(elModel) === 'codex' ||
-      getSelectRenderedEngine(elTier) === 'codex'
-    ) {
+    const mEng = getSelectRenderedEngine(elModel);
+    const tEng = getSelectRenderedEngine(elTier);
+    if (mEng === 'codex' || mEng === 'claude' || tEng === 'codex' || tEng === 'claude') {
       return readCleanSettingsAgyDraftOrSaved(kind, settingsScope);
     }
     const rawModelVal = String(elModel.value || '').trim();
@@ -34610,10 +35430,67 @@
   }
 
   function readSettingsAgySlotValue(kind, scope = settingsScope) {
-    if (getEffectiveDraftEngineForRow(kind, scope) !== 'codex') {
-      return readSettingsSlotValue(kind);
+    if (getEffectiveDraftEngineForRow(kind, scope) !== 'antigravity') {
+      return readCleanSettingsAgyDraftOrSaved(kind, scope);
     }
-    return readCleanSettingsAgyDraftOrSaved(kind, scope);
+    return readSettingsSlotValue(kind);
+  }
+
+  function readSettingsClaudePair(kind, scope = settingsScope) {
+    const { meta, elModel, elTier } = getSettingsRowDom(kind);
+    if (getEffectiveDraftEngineForRow(kind, scope) === 'claude') {
+      const modelDomEngine = getSelectRenderedEngine(elModel);
+      const tierDomEngine = getSelectRenderedEngine(elTier);
+      if (
+        elModel &&
+        elModel.options &&
+        elModel.options.length > 0 &&
+        (!modelDomEngine || modelDomEngine === 'claude')
+      ) {
+        const rawEffort =
+          elTier &&
+          elTier.options &&
+          elTier.options.length > 0 &&
+          (!tierDomEngine || tierDomEngine === 'claude')
+            ? String(elTier.value || '').trim().toLowerCase()
+            : '';
+        return {
+          model: sanitizeDraftClaudeModel(elModel.value),
+          effort: isBareCodexEffortToken(rawEffort) ? rawEffort : '',
+        };
+      }
+    }
+    const draft = getSettingsRowDraft(scope, meta.codexKey);
+    if (draft.claudeModel !== null && draft.claudeModel !== undefined) {
+      const rawEffort = String(draft.claudeEffort || '').trim().toLowerCase();
+      return {
+        model: sanitizeDraftClaudeModel(draft.claudeModel),
+        effort: isBareCodexEffortToken(rawEffort) ? rawEffort : '',
+      };
+    }
+    return getSavedClaudeModePair(kind, scope);
+  }
+
+  function buildUnifiedSettingsClaudePatch(activeScope = settingsScope) {
+    const hasEngineDom = Boolean(
+      typeof document !== 'undefined' &&
+        (document.getElementById('set-worktree-engine')?.options ||
+          document.getElementById('set-readonly-engine')?.options ||
+          document.getElementById('set-review-engine')?.options),
+    );
+    const hasClaudeCap = typeof supportsClaudeEngine === 'function' && supportsClaudeEngine();
+    if (!hasEngineDom && !hasClaudeCap) {
+      return null;
+    }
+    const scope = activeScope === 'project' ? 'project' : 'global';
+    const modeModels = {};
+    for (const kind of ['worktree', 'readOnly', 'review']) {
+      const meta = getSettingsRowMeta(kind);
+      modeModels[meta.codexKey] = readSettingsClaudePair(kind, scope);
+    }
+    return {
+      modeModels,
+    };
   }
 
   function readSettingsCodexPair(kind, scope = settingsScope) {
@@ -34716,7 +35593,13 @@
       ) {
         return true;
       }
-      if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
+      if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'claude') {
+        const savedPair = getSavedClaudeModePair(kind, settingsScope);
+        const draftPair = readSettingsClaudePair(kind, settingsScope);
+        if (draftPair.model !== savedPair.model || draftPair.effort !== savedPair.effort) {
+          return true;
+        }
+      } else if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
         const savedPair = getSavedCodexModePair(kind, settingsScope);
         const draftPair = readSettingsCodexPair(kind, settingsScope);
         if (
@@ -34733,7 +35616,7 @@
   }
 
   function isSettingsSlotFollowingCoordinator(kind) {
-    if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
+    if (getEffectiveDraftEngineForRow(kind, settingsScope) !== 'antigravity') {
       return false;
     }
     const val = readSettingsSlotValue(kind);
@@ -34785,6 +35668,49 @@
     const { meta, elDesc } = getSettingsRowDom(kind);
     if (!elDesc) return;
     const effEngine = getEffectiveDraftEngineForRow(kind, settingsScope);
+    if (effEngine === 'claude') {
+      const pair = readSettingsClaudePair(kind, settingsScope);
+      let displayModelText = '';
+      if (settingsScope === 'project' && !pair.model) {
+        const globalPair = getSavedClaudeModePair(kind, 'global');
+        const gEff = pair.effort || globalPair.effort || '';
+        const resolvedGlobalLabel = formatClaudeAutoDisplayForMode(
+          {
+            modeModels: {
+              [meta.codexKey]: { model: globalPair.model, effort: gEff },
+            },
+            defaultModel: '',
+            defaultEffort: '',
+          },
+          meta.codexKey,
+        );
+        displayModelText = t.settingsFollowGlobal(resolvedGlobalLabel);
+      } else {
+        displayModelText = formatClaudeAutoDisplayForMode(
+          {
+            modeModels: { [meta.codexKey]: pair },
+            defaultModel: '',
+            defaultEffort: '',
+          },
+          meta.codexKey,
+        );
+        if (settingsScope === 'project' && pair.model && !pair.effort) {
+          displayModelText = `${displayModelText} - ${t.claudeEffortFollowConfig || t.codexEffortFollowConfig}`;
+        }
+      }
+      const probe = typeof lastClaudeProbe !== 'undefined' ? lastClaudeProbe : null;
+      const src = String(probe?.modelsSource || '').trim();
+      const srcLabel =
+        src === 'settings' || src === 'config'
+          ? t.claudeCatalogSrcSettings || 'settings.json'
+          : src
+            ? t.codexCatalogSrcBundled || 'CLI catalog'
+            : '';
+      elDesc.textContent = t.claudeModeRowDesc
+        ? t.claudeModeRowDesc(displayModelText, srcLabel)
+        : `${t.fEngineClaude || 'Claude Code'} (${displayModelText})`;
+      return;
+    }
     if (effEngine !== 'codex') {
       elDesc.textContent =
         meta.kind === 'review'
@@ -34853,7 +35779,13 @@
           hasDraftOverride = true;
           break;
         }
-        if (getEffectiveDraftEngineForRow(kind, 'project') === 'codex') {
+        if (getEffectiveDraftEngineForRow(kind, 'project') === 'claude') {
+          const pair = readSettingsClaudePair(kind, 'project');
+          if (pair.model || pair.effort) {
+            hasDraftOverride = true;
+            break;
+          }
+        } else if (getEffectiveDraftEngineForRow(kind, 'project') === 'codex') {
           const pair = readSettingsCodexPair(kind, 'project');
           if (pair.model || pair.reasoningEffort) {
             hasDraftOverride = true;
@@ -34868,7 +35800,9 @@
     if (elBtnSettingsReset && !settingsSaving) {
       elBtnSettingsReset.textContent =
         settingsScope === 'project' ? t.settingsResetProject : t.settingsResetGlobal;
-      const hasBackendOverride = Boolean(eff.hasProjectOverride || eff.codex?.hasModeOverride);
+      const hasBackendOverride = Boolean(
+        eff.hasProjectOverride || eff.codex?.hasModeOverride || eff.claude?.hasModeOverride,
+      );
       elBtnSettingsReset.disabled =
         settingsScope === 'project' && !hasBackendOverride && !hasDraftOverride;
     }
@@ -34879,16 +35813,95 @@
     if (!elEngine || !('options' in elEngine)) return;
     const t = L();
     const globalEng = getGlobalCodexEngine(kind);
-    const globalEngLabel = globalEng === 'codex' ? t.fEngineCodex : t.fEngineAgy;
+    const globalEngLabel =
+      globalEng === 'claude'
+        ? t.fEngineClaude || 'Claude Code'
+        : globalEng === 'codex'
+          ? t.fEngineCodex
+          : t.fEngineAgy;
     const opts = [];
-    const validValues = scope === 'project' ? ['', 'antigravity', 'codex'] : ['antigravity', 'codex'];
+    const validValues =
+      scope === 'project' ? ['', 'antigravity', 'codex', 'claude'] : ['antigravity', 'codex', 'claude'];
     if (scope === 'project') {
       opts.push(`<option value="">${esc(t.codexEngFollowGlobal(globalEngLabel))}</option>`);
     }
     opts.push(`<option value="antigravity">${esc(t.fEngineAgy)}</option>`);
     opts.push(`<option value="codex">${esc(t.fEngineCodex)}</option>`);
+    opts.push(`<option value="claude">${esc(t.fEngineClaude || 'Claude Code')}</option>`);
     elEngine.innerHTML = opts.join('');
     elEngine.value = validValues.includes(targetVal) ? targetVal : scope === 'project' ? '' : 'antigravity';
+  }
+
+  function populateSettingsClaudeEffortSelect(elTier, kind, scope, desiredEffort) {
+    if (!elTier) return;
+    const t = L();
+    const globalPair = scope === 'project' ? getSavedClaudeModePair(kind, 'global') : null;
+    const cleanDesired = String(desiredEffort || '').trim().toLowerCase();
+    const levels = [...CLAUDE_EFFORT_LEVELS];
+    if (
+      cleanDesired &&
+      ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(cleanDesired) &&
+      !levels.includes(cleanDesired)
+    ) {
+      levels.push(cleanDesired);
+    }
+    let autoLabel = t.claudeEffortFollowConfig || t.codexEffortFollowConfig;
+    if (scope === 'project' && globalPair?.effort) {
+      autoLabel = t.codexEngFollowGlobal(formatCodexEffortDisplay(globalPair.effort));
+    }
+    elTier.innerHTML = [
+      `<option value="">${esc(autoLabel)}</option>`,
+      ...levels.map(
+        (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+      ),
+    ].join('');
+    elTier.disabled = false;
+    elTier.value = cleanDesired && levels.includes(cleanDesired) ? cleanDesired : '';
+    setSelectRenderedEngine(elTier, 'claude');
+  }
+
+  function populateSettingsClaudeModelPair(kind, scope, targetPair = {}) {
+    const { elModel, elTier } = getSettingsRowDom(kind);
+    if (!elModel) return;
+    const t = L();
+    const probe = typeof lastClaudeProbe !== 'undefined' ? lastClaudeProbe : null;
+    const models = getClaudeCatalogModelsList();
+    const cfgModel = String(probe?.config?.model || '').trim();
+    let autoLabel = t.claudeDefaultModelAuto
+      ? t.claudeDefaultModelAuto(cfgModel ? formatClaudeModelWithEffortLabel(cfgModel, '') : '')
+      : t.claudeAutoCliDefault || 'Auto (CLI Default)';
+    if (scope === 'project') {
+      const globalPair = getSavedClaudeModePair(kind, 'global');
+      const globalModelDisplay = globalPair.model
+        ? formatClaudeModelWithEffortLabel(globalPair.model, '')
+        : cfgModel
+          ? formatClaudeModelWithEffortLabel(cfgModel, '')
+          : t.claudeAutoCliDefault || 'Auto (CLI Default)';
+      autoLabel = t.settingsFollowGlobal(globalModelDisplay);
+    }
+    const slugSet = new Set(['']);
+    const optHtml = [`<option value="">${esc(autoLabel)}</option>`];
+    for (const m of models) {
+      if (!m || !m.slug || slugSet.has(m.slug)) continue;
+      slugSet.add(m.slug);
+      optHtml.push(
+        `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+      );
+    }
+    const targetSlug = sanitizeDraftClaudeModel(targetPair.model);
+    if (targetSlug && !slugSet.has(targetSlug)) {
+      slugSet.add(targetSlug);
+      optHtml.push(`<option value="${esc(targetSlug)}">${esc(targetSlug)}</option>`);
+    }
+    elModel.innerHTML = optHtml.join('');
+    elModel.value = targetSlug;
+    setSelectRenderedEngine(elModel, 'claude');
+    populateSettingsClaudeEffortSelect(
+      elTier,
+      kind,
+      scope,
+      String(targetPair.effort || '').trim().toLowerCase(),
+    );
   }
 
   function populateSettingsCodexEffortSelect(elTier, kind, scope, selectedModel, desiredEffort) {
@@ -34990,7 +36003,15 @@
   function captureSettingsRowDomIntoDraft(kind, draft, elModel, elTier) {
     const domEngine = getSelectRenderedEngine(elModel) || getSelectRenderedEngine(elTier);
     const prevRendered = domEngine || draft.lastRenderedEngine || '';
-    if (prevRendered === 'codex') {
+    if (prevRendered === 'claude') {
+      if (elModel && elModel.options?.length > 0) {
+        draft.claudeModel = sanitizeDraftClaudeModel(elModel.value);
+      }
+      if (elTier && elTier.options?.length > 0) {
+        const effVal = String(elTier.value || '').trim().toLowerCase();
+        draft.claudeEffort = isBareCodexEffortToken(effVal) ? effVal : '';
+      }
+    } else if (prevRendered === 'codex') {
       if (elModel && elModel.options?.length > 0) {
         draft.codexModel = sanitizeDraftCodexModel(elModel.value);
       }
@@ -35022,6 +36043,17 @@
     };
   }
 
+  function resolveCleanSettingsDraftClaudePair(draft, fallbackPair) {
+    if (draft.claudeModel === null || draft.claudeModel === undefined) {
+      return { ...fallbackPair };
+    }
+    const cleanClaudeEff = String(draft.claudeEffort || '').trim().toLowerCase();
+    return {
+      model: sanitizeDraftClaudeModel(draft.claudeModel),
+      effort: isBareCodexEffortToken(cleanClaudeEff) ? cleanClaudeEff : '',
+    };
+  }
+
   function renderSingleSettingsRow(kind, { syncInputs = false, preserveDrafts = true } = {}) {
     const t = L();
     const { meta, elEngine, elModel, elTier } = getSettingsRowDom(kind);
@@ -35029,10 +36061,12 @@
     const savedEngine = getSavedCodexEngineForScope(kind, settingsScope);
     const savedAgyVal = getSavedSettingForScope(kind, settingsScope);
     const savedCodexPair = getSavedCodexModePair(kind, settingsScope);
+    const savedClaudePair = getSavedClaudeModePair(kind, settingsScope);
 
     let engineVal = savedEngine;
     let agyTarget = savedAgyVal;
     let codexTarget = { ...savedCodexPair };
+    let claudeTarget = { ...savedClaudePair };
 
     if (!syncInputs && preserveDrafts) {
       if (elEngine && elEngine.options && elEngine.options.length > 0) {
@@ -35043,12 +36077,17 @@
       captureSettingsRowDomIntoDraft(kind, draft, elModel, elTier);
       agyTarget = resolveCleanSettingsDraftAgyTarget(draft, settingsScope, savedAgyVal);
       codexTarget = resolveCleanSettingsDraftCodexPair(draft, savedCodexPair);
+      claudeTarget = resolveCleanSettingsDraftClaudePair(draft, savedClaudePair);
     } else {
       draft.engine = engineVal;
       draft.agyModel = savedAgyVal;
       draft.codexModel = sanitizeDraftCodexModel(savedCodexPair.model);
       draft.codexEffort = isBareCodexEffortToken(savedCodexPair.reasoningEffort)
         ? String(savedCodexPair.reasoningEffort).trim().toLowerCase()
+        : '';
+      draft.claudeModel = sanitizeDraftClaudeModel(savedClaudePair.model);
+      draft.claudeEffort = isBareCodexEffortToken(savedClaudePair.effort)
+        ? String(savedClaudePair.effort).trim().toLowerCase()
         : '';
     }
 
@@ -35058,9 +36097,14 @@
     }
     draft.engine = engineVal;
     const effEngine =
-      engineVal === 'codex' || engineVal === 'antigravity' ? engineVal : getGlobalCodexEngine(kind);
+      engineVal === 'codex' || engineVal === 'claude' || engineVal === 'antigravity'
+        ? engineVal
+        : getGlobalCodexEngine(kind);
 
-    if (effEngine === 'codex') {
+    if (effEngine === 'claude') {
+      setSettingsGroupsForKind(kind, []);
+      populateSettingsClaudeModelPair(kind, settingsScope, claudeTarget);
+    } else if (effEngine === 'codex') {
       setSettingsGroupsForKind(kind, []);
       populateSettingsCodexModelPair(kind, settingsScope, codexTarget);
     } else {
@@ -35084,10 +36128,20 @@
     const nextEngineVal = elEngine ? String(elEngine.value || '').trim() : '';
     draft.engine = nextEngineVal;
     const nextEffEngine =
-      nextEngineVal === 'codex' || nextEngineVal === 'antigravity'
+      nextEngineVal === 'codex' || nextEngineVal === 'claude' || nextEngineVal === 'antigravity'
         ? nextEngineVal
         : getGlobalCodexEngine(kind);
-    if (nextEffEngine === 'codex') {
+    if (nextEffEngine === 'claude') {
+      const targetPair = resolveCleanSettingsDraftClaudePair(
+        draft,
+        getSavedClaudeModePair(kind, settingsScope),
+      );
+      setSettingsGroupsForKind(kind, []);
+      populateSettingsClaudeModelPair(kind, settingsScope, targetPair);
+      if (typeof loadClaudeProbe === 'function') {
+        loadClaudeProbe(false);
+      }
+    } else if (nextEffEngine === 'codex') {
       const targetPair = resolveCleanSettingsDraftCodexPair(
         draft,
         getSavedCodexModePair(kind, settingsScope),
@@ -35121,7 +36175,12 @@
     const { meta, elModel, elTier } = getSettingsRowDom(kind);
     const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
     const effEngine = getEffectiveDraftEngineForRow(kind, settingsScope);
-    if (effEngine === 'codex') {
+    if (effEngine === 'claude') {
+      draft.claudeModel = elModel ? sanitizeDraftClaudeModel(elModel.value) : '';
+      populateSettingsClaudeEffortSelect(elTier, kind, settingsScope, draft.claudeEffort || '');
+      const effVal = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+      draft.claudeEffort = isBareCodexEffortToken(effVal) ? effVal : '';
+    } else if (effEngine === 'codex') {
       draft.codexModel = elModel ? sanitizeDraftCodexModel(elModel.value) : '';
       populateSettingsCodexEffortSelect(elTier, kind, settingsScope, draft.codexModel, '');
       const effVal = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
@@ -35140,7 +36199,11 @@
     settingsDirtyByUser = true;
     const { meta, elTier } = getSettingsRowDom(kind);
     const draft = getSettingsRowDraft(settingsScope, meta.codexKey);
-    if (getEffectiveDraftEngineForRow(kind, settingsScope) === 'codex') {
+    const effEngine = getEffectiveDraftEngineForRow(kind, settingsScope);
+    if (effEngine === 'claude') {
+      const effVal = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
+      draft.claudeEffort = isBareCodexEffortToken(effVal) ? effVal : '';
+    } else if (effEngine === 'codex') {
       const effVal = elTier ? String(elTier.value || '').trim().toLowerCase() : '';
       draft.codexEffort = isBareCodexEffortToken(effVal) ? effVal : '';
     } else {
@@ -35232,6 +36295,9 @@
     if (typeof renderCodexSettingsCard === 'function') {
       renderCodexSettingsCard(syncInputs);
     }
+    if (typeof renderClaudeSettingsCard === 'function') {
+      renderClaudeSettingsCard(syncInputs);
+    }
     if (typeof renderDossierAutoRefreshSettingsCard === 'function') {
       renderDossierAutoRefreshSettingsCard(syncInputs);
     }
@@ -35293,6 +36359,19 @@
               data.coordinatorModelDisplayName || data.effective?.coordinatorModelDisplayName || '',
             coordinatorModel: data.coordinatorModel || data.effective?.coordinatorModel || '',
           };
+          if (
+            data.claudeProbe &&
+            typeof data.claudeProbe === 'object' &&
+            ('found' in data.claudeProbe || 'installed' in data.claudeProbe) &&
+            typeof lastClaudeProbe !== 'undefined'
+          ) {
+            lastClaudeProbe = data.claudeProbe;
+            if (typeof claudeProbeLoadedAt !== 'undefined') {
+              const probeHealthy =
+                !data.claudeProbe.probeError && !data.claudeProbe.loginStatus?.error;
+              claudeProbeLoadedAt = probeHealthy ? Date.now() : 0;
+            }
+          }
           if (typeof syncDispatchModelSelectForState === 'function') {
             syncDispatchModelSelectForState({ onlyIfChanged: true });
           } else if (typeof populateDispatchModelSelect === 'function') {
@@ -35362,6 +36441,7 @@
     settingsDirtyByUser = false;
     wdDirtyByUser = false;
     codexDirtyByUser = false;
+    claudeDirtyByUser = false;
     if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -35413,6 +36493,9 @@
     loadPluginUpdateStatus({ bg: true });
     if (typeof loadCodexProbe === 'function') {
       loadCodexProbe(false);
+    }
+    if (typeof loadClaudeProbe === 'function') {
+      loadClaudeProbe(false);
     }
   }
 
@@ -35470,7 +36553,15 @@
             ? buildUnifiedSettingsCodexPatch(activeScope)
             : null;
         if (codexPatch) {
+          payload.defaultEngines = codexPatch.defaultEngines;
           payload.codex = codexPatch;
+        }
+        const claudePatch =
+          typeof buildUnifiedSettingsClaudePatch === 'function'
+            ? buildUnifiedSettingsClaudePatch(activeScope)
+            : null;
+        if (claudePatch) {
+          payload.claude = claudePatch;
         }
         const payloadLabels = {};
         for (const val of [payload.worktreeModel, payload.readOnlyModel, payload.reviewModel]) {
@@ -35529,6 +36620,19 @@
           res.effective?.coordinatorModel ||
           (res.degraded ? loadedSettingsData?.coordinatorModel || '' : ''),
       };
+      if (
+        res.claudeProbe &&
+        typeof res.claudeProbe === 'object' &&
+        ('found' in res.claudeProbe || 'installed' in res.claudeProbe) &&
+        typeof lastClaudeProbe !== 'undefined'
+      ) {
+        lastClaudeProbe = res.claudeProbe;
+        if (typeof claudeProbeLoadedAt !== 'undefined') {
+          const probeHealthy =
+            !res.claudeProbe.probeError && !res.claudeProbe.loginStatus?.error;
+          claudeProbeLoadedAt = probeHealthy ? Date.now() : 0;
+        }
+      }
       settingsDirtyByUser = false;
       if (typeof resetSettingsRowDrafts === 'function') {
         resetSettingsRowDrafts(activeScope);
@@ -35608,6 +36712,40 @@
 
   function matchesLiveThreadModel(m, th) {
     if (!m || !th) return false;
+    const isClaudeItem = Boolean(
+      m.isClaude ||
+        String(th.engine || '').toLowerCase() === 'claude' ||
+        String(th.conversationId || '').startsWith('claude:'),
+    );
+    if (isClaudeItem) {
+      const liveSlug = String(th.claude?.model || th.resolvedModel || th.model || '')
+        .trim()
+        .replace(/^claude:/i, '');
+      const liveEffort = String(th.claude?.effort || th.claude?.reasoningEffort || '')
+        .trim()
+        .toLowerCase();
+      const itemSlug = String(m.modelId || m.id || '')
+        .replace(/^claude:/i, '')
+        .split('@')[0]
+        .trim();
+      const itemEffort = String(m.reasoningEffort || '').trim().toLowerCase();
+      if (m.id === 'claude:__auto__' || itemSlug === '__auto__') {
+        return !liveSlug && (!liveEffort || !itemEffort);
+      }
+      if (!liveSlug || !itemSlug || liveSlug.toLowerCase() !== itemSlug.toLowerCase()) return false;
+      if (liveEffort) return liveEffort === itemEffort;
+      if (!itemEffort) return true;
+      if (m.isDefault) return true;
+      const cfgEffort = String(
+        (typeof lastClaudeProbe !== 'undefined' && lastClaudeProbe?.config?.effortLevel) ||
+          th.claude?.defaultEffort ||
+          '',
+      )
+        .trim()
+        .toLowerCase();
+      if (cfgEffort) return itemEffort === cfgEffort;
+      return itemEffort === 'medium' || itemEffort === 'high';
+    }
     const isCodexItem = Boolean(
       m.isCodex ||
         String(th.engine || '').toLowerCase() === 'codex' ||
@@ -35688,7 +36826,7 @@
     if (!m || !th) return false;
     const pending = pendingModelByThread.get(th.threadId);
     if (pending) {
-      if (pending.isCodex || m.isCodex) {
+      if (pending.isClaude || m.isClaude || pending.isCodex || m.isCodex) {
         return Boolean(pending.id && m.id && String(pending.id) === String(m.id));
       }
       if (pending.modelEnum && m.modelEnum) return m.modelEnum === pending.modelEnum;
@@ -35772,7 +36910,81 @@
     return list;
   }
 
+  function getClaudeComposerCatalog(th = null) {
+    const rawModels =
+      typeof getClaudeCatalogModelsList === 'function' ? getClaudeCatalogModelsList() : [];
+    const fmtEffort =
+      typeof formatCodexEffortDisplay === 'function'
+        ? formatCodexEffortDisplay
+        : (e) => String(e || '').trim();
+    const t = typeof L === 'function' ? L() : {};
+    const autoLabel = t.claudeAutoCliDefault || 'Auto (CLI Default)';
+    const list = [
+      {
+        id: 'claude:__auto__',
+        modelId: '',
+        reasoningEffort: '',
+        familyName: autoLabel,
+        thinkingLevel: '',
+        label: autoLabel,
+        description: '',
+        isDefault: true,
+        isClaude: true,
+      },
+    ];
+    const seenSlugs = new Set();
+    const effortList =
+      typeof CLAUDE_EFFORT_LEVELS !== 'undefined' && Array.isArray(CLAUDE_EFFORT_LEVELS)
+        ? CLAUDE_EFFORT_LEVELS
+        : ['low', 'medium', 'high', 'xhigh', 'max'];
+    const defaultEff = String(
+      th?.claude?.effort ||
+        (typeof lastClaudeProbe !== 'undefined' && lastClaudeProbe?.config?.effortLevel) ||
+        'high',
+    )
+      .trim()
+      .toLowerCase();
+    const pushModelEntry = (slug, displayName, description = '') => {
+      const cleanSlug = String(slug || '').trim().replace(/^claude:/i, '');
+      if (!cleanSlug || seenSlugs.has(cleanSlug.toLowerCase())) return;
+      seenSlugs.add(cleanSlug.toLowerCase());
+      const baseTitle = sanitizeModelDisplayText(displayName || cleanSlug);
+      for (const eff of effortList) {
+        const effTitle = fmtEffort(eff);
+        list.push({
+          id: `claude:${cleanSlug}@${eff}`,
+          modelId: cleanSlug,
+          reasoningEffort: eff,
+          familyName: baseTitle,
+          thinkingLevel: effTitle,
+          label: `${baseTitle} (${effTitle})`,
+          description: sanitizeModelDisplayText(description || ''),
+          isDefault: Boolean(defaultEff && eff === defaultEff),
+          isClaude: true,
+        });
+      }
+    };
+    for (const m of rawModels) {
+      if (!m || !m.slug) continue;
+      pushModelEntry(m.slug, m.displayName || m.slug, m.description || '');
+    }
+    const liveSlug = String(th?.claude?.model || th?.resolvedModel || '')
+      .trim()
+      .replace(/^claude:/i, '');
+    if (liveSlug && !seenSlugs.has(liveSlug.toLowerCase())) {
+      pushModelEntry(liveSlug, liveSlug, '');
+    }
+    return list;
+  }
+
   function getEffectiveCatalogForThread(th = null) {
+    const isClaude =
+      th &&
+      (String(th.engine || '').trim().toLowerCase() === 'claude' ||
+        String(th.conversationId || '').startsWith('claude:'));
+    if (isClaude) {
+      return getClaudeComposerCatalog(th);
+    }
     const isCodex =
       th &&
       (String(th.engine || '').trim().toLowerCase() === 'codex' ||
@@ -36198,6 +37410,9 @@
       pending = null;
     }
     const hasPending = Boolean(pending);
+    const isClaude =
+      String(th.engine || '').trim().toLowerCase() === 'claude' ||
+      String(th.conversationId || '').startsWith('claude:');
     const isCodex =
       String(th.engine || '').trim().toLowerCase() === 'codex' ||
       String(th.conversationId || '').startsWith('codex:');
@@ -36206,9 +37421,11 @@
         ? getEffectiveCatalogForThread(th)
         : selectableModels;
     const liveKey =
-      (isCodex
-        ? `${th.codex?.model || th.resolvedModel || ''}@${th.codex?.reasoningEffort || ''}`
-        : '') ||
+      (isClaude
+        ? `${th.claude?.model || th.resolvedModel || ''}@${th.claude?.effort || th.claude?.reasoningEffort || ''}`
+        : isCodex
+          ? `${th.codex?.model || th.resolvedModel || ''}@${th.codex?.reasoningEffort || ''}`
+          : '') ||
       th.modelEnum ||
       th.resolvedModel ||
       th.modelDisplayName ||
@@ -36238,9 +37455,11 @@
         : [];
     modelMenuLastFamilies = families;
 
-    const menuLoading = isCodex
-      ? typeof codexProbeLoading !== 'undefined' && codexProbeLoading
-      : selectableModelsLoading;
+    const menuLoading = isClaude
+      ? typeof claudeProbeLoading !== 'undefined' && claudeProbeLoading
+      : isCodex
+        ? typeof codexProbeLoading !== 'undefined' && codexProbeLoading
+        : selectableModelsLoading;
     const activeFamily = modelMenuFamilyKey
       ? families.find((f) => f.key === modelMenuFamilyKey && f.hasTiers) || null
       : null;
@@ -36258,7 +37477,7 @@
     const renderKey = [
       curLocale,
       th.threadId,
-      isCodex ? 'codex' : 'agy',
+      isClaude ? 'claude' : isCodex ? 'codex' : 'agy',
       isRunning ? 'run' : 'idle',
       liveKey,
       pendingKey,
@@ -36423,7 +37642,19 @@
     resetModelMenuMainShift();
     renderThreadHeader(openThreadObj);
     renderModelMenu();
-    if (typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) {
+    if (
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(openThreadObj)
+        : Boolean(
+            openThreadObj &&
+              (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                String(openThreadObj.conversationId || '').startsWith('claude:')),
+          )
+    ) {
+      if (typeof loadClaudeProbe === 'function' && (!lastClaudeProbe || !lastClaudeProbe.models?.length)) {
+        loadClaudeProbe(false);
+      }
+    } else if (typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) {
       if (typeof loadCodexProbe === 'function' && (!lastCodexProbe || !lastCodexProbe.models?.length)) {
         loadCodexProbe(false);
       }
@@ -36577,15 +37808,46 @@
     titleEl.textContent = th.title || '';
     titleEl.title = displayId ? `[${displayId}] ${th.title || ''}` : th.title || '';
     const codexHdrFlag = typeof isCodexThread === 'function' && isCodexThread(th);
+    const claudeHdrFlag =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(th)
+        : Boolean(
+            th &&
+              (String(th.engine || '').trim().toLowerCase() === 'claude' ||
+                String(th.conversationId || '').startsWith('claude:')),
+          );
     const hdrEngineBadge = document.getElementById('chat-engine-badge');
     if (hdrEngineBadge) {
-      hdrEngineBadge.hidden = !codexHdrFlag;
-      hdrEngineBadge.textContent = t.codexBadgeLabel;
-      hdrEngineBadge.title = t.fEngineCodex;
+      if (claudeHdrFlag) {
+        hdrEngineBadge.className = 'o2-engine-badge is-claude';
+        hdrEngineBadge.hidden = false;
+        hdrEngineBadge.textContent = t.claudeBadgeLabel || 'Claude';
+        hdrEngineBadge.title = t.fEngineClaude || 'Claude Code';
+      } else if (codexHdrFlag) {
+        hdrEngineBadge.className = 'o2-engine-badge';
+        hdrEngineBadge.hidden = false;
+        hdrEngineBadge.textContent = t.codexBadgeLabel;
+        hdrEngineBadge.title = t.fEngineCodex;
+      } else {
+        hdrEngineBadge.className = 'o2-engine-badge';
+        hdrEngineBadge.hidden = true;
+      }
     }
     const hdrSandboxBadge = document.getElementById('chat-sandbox-badge');
     if (hdrSandboxBadge) {
-      if (codexHdrFlag) {
+      if (claudeHdrFlag) {
+        const permMode = String(
+          th.claude?.permissionMode ||
+            (th.threadType === 'readonly' || th.threadType === 'review' || !th.worktreePath
+              ? 'read-only'
+              : 'bypassPermissions'),
+        ).trim();
+        hdrSandboxBadge.hidden = false;
+        hdrSandboxBadge.textContent = permMode;
+        hdrSandboxBadge.className = `o2-sandbox-badge${permMode === 'bypassPermissions' ? ' is-claude-bypass' : ''}`;
+        hdrSandboxBadge.title =
+          typeof t.claudePermBadgeTitle === 'function' ? t.claudePermBadgeTitle(permMode) : permMode;
+      } else if (codexHdrFlag) {
         const sandboxMode = String(
           th.codex?.sandboxMode ||
             (th.threadType === 'readonly' || th.threadType === 'review' || !th.worktreePath
@@ -36606,7 +37868,32 @@
     }
     const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
     if (hdrCopyResumeBtn) {
-      if (codexHdrFlag) {
+      if (claudeHdrFlag) {
+        const isEph = Boolean(th.claude?.ephemeral);
+        const rawSid = String(th.claude?.sessionId || '').trim();
+        const sid =
+          !isEph &&
+          (typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
+            ? SAFE_CODEX_SESSION_ID_RE
+            : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/
+          ).test(rawSid)
+            ? rawSid
+            : '';
+        hdrCopyResumeBtn.hidden = false;
+        hdrCopyResumeBtn.disabled = !sid;
+        if (hdrCopyResumeBtn.dataset) {
+          hdrCopyResumeBtn.dataset.sessionId = sid;
+          hdrCopyResumeBtn.dataset.resumeEngine = 'claude';
+        }
+        hdrCopyResumeBtn.title = isEph
+          ? t.claudeResumeEphemeralTip || 'Ephemeral Claude session cannot be resumed'
+          : typeof t.claudeResumeBtnTip === 'function'
+            ? t.claudeResumeBtnTip(sid)
+            : sid
+              ? `claude --resume ${sid}`
+              : '';
+        hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.claudeResumeBtn || t.codexResumeBtn || 'Copy resume')}</span>`;
+      } else if (codexHdrFlag) {
         const rawSid = String(th.codex?.sessionId || '').trim();
         const sid =
           (typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
@@ -36617,7 +37904,10 @@
             : '';
         hdrCopyResumeBtn.hidden = false;
         hdrCopyResumeBtn.disabled = !sid;
-        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = sid;
+        if (hdrCopyResumeBtn.dataset) {
+          hdrCopyResumeBtn.dataset.sessionId = sid;
+          hdrCopyResumeBtn.dataset.resumeEngine = 'codex';
+        }
         hdrCopyResumeBtn.title =
           typeof t.codexResumeBtnTip === 'function'
             ? t.codexResumeBtnTip(sid)
@@ -36627,7 +37917,10 @@
         hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.codexResumeBtn || 'Copy resume')}</span>`;
       } else {
         hdrCopyResumeBtn.hidden = true;
-        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = '';
+        if (hdrCopyResumeBtn.dataset) {
+          hdrCopyResumeBtn.dataset.sessionId = '';
+          hdrCopyResumeBtn.dataset.resumeEngine = '';
+        }
       }
     }
     const hdrPopoutBtn = document.getElementById('btn-popout-cur');
@@ -36635,7 +37928,7 @@
       hdrPopoutBtn.hidden = !(
         typeof canOpenThreadInMain === 'function'
           ? canOpenThreadInMain(th)
-          : Boolean(th?.conversationId) && !codexHdrFlag
+          : Boolean(th?.conversationId) && !codexHdrFlag && !claudeHdrFlag
       );
     }
 
@@ -36644,7 +37937,8 @@
     const isError =
       !th.archived &&
       !isRunning &&
-      (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt));
+      (th.waitingReason === 'error' ||
+        (Boolean(th.codex?.abnormalExit || th.claude?.abnormalExit) && !th.canceledAt));
     const isWaiting = !th.archived && th.bucket === 'waiting';
     document.getElementById('chat-status-dot').className = `sdot ${
       th.archived ? '' : isRunning ? 'run' : isError ? 'err' : isWaiting ? 'warn' : 'ok'
@@ -36765,7 +38059,13 @@
       typeof buildThreadContextTriggerHtml === 'function'
         ? buildThreadContextTriggerHtml(th, {
             buttonId: 'btn-comp-ctx',
-            includeSpeed: !(typeof isCodexThread === 'function' && isCodexThread(th)),
+            includeSpeed: !(
+              (typeof isCodexThread === 'function' && isCodexThread(th)) ||
+              (typeof isClaudeThread === 'function'
+                ? isClaudeThread(th)
+                : String(th?.engine || '').trim().toLowerCase() === 'claude' ||
+                  String(th?.conversationId || '').startsWith('claude:'))
+            ),
           })
         : '';
 
@@ -37789,11 +39089,24 @@
 
     elChatStream.innerHTML = renderSkeletonLoader();
     const previewIsCodex = typeof isCodexThread === 'function' && isCodexThread(preview);
+    const previewIsClaude =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(preview)
+        : Boolean(
+            preview &&
+              (String(preview.engine || '').trim().toLowerCase() === 'claude' ||
+                String(preview.conversationId || '').startsWith('claude:')),
+          );
     const shouldPrewarmCodexProbe = () =>
       typeof loadCodexProbe === 'function' &&
       (typeof lastCodexProbe === 'undefined' ||
         !lastCodexProbe ||
         (lastCodexProbe.installed !== false && !lastCodexProbe.models?.length));
+    const shouldPrewarmClaudeProbe = () =>
+      typeof loadClaudeProbe === 'function' &&
+      (typeof lastClaudeProbe === 'undefined' ||
+        !lastClaudeProbe ||
+        (lastClaudeProbe.installed !== false && !lastClaudeProbe.models?.length));
     const triggerPrewarmCodexProbe = () => {
       Promise.resolve(loadCodexProbe(false)).then(() => {
         if (
@@ -37805,10 +39118,25 @@
         }
       });
     };
+    const triggerPrewarmClaudeProbe = () => {
+      Promise.resolve(loadClaudeProbe(false)).then(() => {
+        if (
+          openThreadId === threadId &&
+          modelMenuOpen &&
+          typeof renderModelMenu === 'function'
+        ) {
+          renderModelMenu();
+        }
+      });
+    };
     let prewarmedProbe = false;
+    let prewarmedClaude = false;
     if (previewIsCodex && shouldPrewarmCodexProbe()) {
       prewarmedProbe = true;
       triggerPrewarmCodexProbe();
+    } else if (previewIsClaude && shouldPrewarmClaudeProbe()) {
+      prewarmedClaude = true;
+      triggerPrewarmClaudeProbe();
     }
     await refreshOpenThread(true, true);
     if (
@@ -37819,6 +39147,19 @@
       shouldPrewarmCodexProbe()
     ) {
       triggerPrewarmCodexProbe();
+    } else if (
+      !prewarmedClaude &&
+      openThreadId === threadId &&
+      (typeof isClaudeThread === 'function'
+        ? isClaudeThread(openThreadObj)
+        : Boolean(
+            openThreadObj &&
+              (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                String(openThreadObj.conversationId || '').startsWith('claude:')),
+          )) &&
+      shouldPrewarmClaudeProbe()
+    ) {
+      triggerPrewarmClaudeProbe();
     }
     if (typeof supportsSlashCommands === 'function' && supportsSlashCommands() && typeof loadSlashCatalog === 'function') {
       loadSlashCatalog(false);
@@ -38182,14 +39523,30 @@
     if (typeof hideSelectionQuotePopover === 'function') hideSelectionQuotePopover();
 
     const isCodexActive = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    const isClaudeActive =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(openThreadObj)
+        : Boolean(
+            openThreadObj &&
+              (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                String(openThreadObj.conversationId || '').startsWith('claude:')),
+          );
     const isRunningNow = Boolean(
       openThreadObj &&
         !openThreadObj.archived &&
         (openThreadObj.runState === 'RUN_STATE_RUNNING' || openThreadObj.hasPendingBgTask === true),
     );
-    if (isCodexActive && isRunningNow) {
+    if ((isCodexActive || isClaudeActive) && isRunningNow) {
       if (typeof flashToast === 'function') {
-        flashToast(t.codexRunningFollowUpWarn || 'Current Codex turn is running.', 'warn', 4200);
+        flashToast(
+          isClaudeActive
+            ? t.claudeRunningFollowUpWarn ||
+              t.codexRunningFollowUpWarn ||
+              'Current Claude Code turn is running.'
+            : t.codexRunningFollowUpWarn || 'Current Codex turn is running.',
+          'warn',
+          4200,
+        );
       }
       if (typeof syncSendButtonState === 'function') syncSendButtonState();
       return;
@@ -38198,6 +39555,7 @@
     if (
       !bypassHostCmdCheck &&
       !isCodexActive &&
+      !isClaudeActive &&
       slashCapOk &&
       typeof detectHostCommandTrigger === 'function'
     ) {
@@ -38405,7 +39763,14 @@
         sendPayload.skillName = chosenSkillName;
       }
       if (chosenModel) {
-        if (chosenModel.isCodex || (typeof isCodexThread === 'function' && isCodexThread(openThreadObj))) {
+        if (chosenModel.isClaude || isClaudeActive) {
+          sendPayload.model = chosenModel.modelId || '';
+          if (chosenModel.reasoningEffort) {
+            sendPayload.reasoningEffort = chosenModel.reasoningEffort;
+            sendPayload.effort = chosenModel.reasoningEffort;
+          }
+          sendPayload.modelDisplayName = sanitizeModelDisplayText(chosenModel.label || '');
+        } else if (chosenModel.isCodex || (typeof isCodexThread === 'function' && isCodexThread(openThreadObj))) {
           sendPayload.model = chosenModel.modelId || chosenModel.id || '';
           if (chosenModel.reasoningEffort) {
             sendPayload.reasoningEffort = chosenModel.reasoningEffort;
@@ -41489,6 +42854,14 @@
     }
     const t = L();
     const isCodexCtx = typeof isCodexThread === 'function' && isCodexThread(openThreadObj);
+    const isClaudeCtx =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(openThreadObj)
+        : Boolean(
+            openThreadObj &&
+              (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                String(openThreadObj.conversationId || '').startsWith('claude:')),
+          );
     const codexSkipNames = new Set([
       'branch-session',
       'coord',
@@ -41506,8 +42879,9 @@
       'boost',
     ]);
     const rawSkills = Array.isArray(slashCatalogState.skills) ? slashCatalogState.skills : [];
-    const skillsForMenu = isCodexCtx
-      ? rawSkills.filter((item) => {
+    const skillsForMenu =
+      isCodexCtx || isClaudeCtx
+        ? rawSkills.filter((item) => {
           if (!item || typeof item !== 'object' || item.kind === 'host_command') return false;
           const cname = String(item.name || item.command || '')
             .trim()
@@ -42143,6 +43517,29 @@
       typeof CODEX_IMAGE_MIME_TYPES !== 'undefined' && Array.isArray(CODEX_IMAGE_MIME_TYPES)
         ? CODEX_IMAGE_MIME_TYPES
         : ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    const claudeMimes =
+      typeof CLAUDE_IMAGE_MIME_TYPES !== 'undefined' && Array.isArray(CLAUDE_IMAGE_MIME_TYPES)
+        ? CLAUDE_IMAGE_MIME_TYPES
+        : ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    const isClaude =
+      typeof isClaudeThread === 'function'
+        ? isClaudeThread(th)
+        : Boolean(
+            th &&
+              (String(th.engine || '').trim().toLowerCase() === 'claude' ||
+                String(th.conversationId || '').startsWith('claude:')),
+          );
+    if (isClaude) {
+      return {
+        isClaude: true,
+        allowedImageMimes: [...claudeMimes],
+        allowPdf: false,
+        allowImages: true,
+        allowWorkspaceFiles: true,
+        acceptList: [...claudeMimes],
+        acceptAttr: claudeMimes.join(','),
+      };
+    }
     const isCodex = typeof isCodexThread === 'function' && isCodexThread(th);
     if (isCodex) {
       return {
@@ -42223,6 +43620,14 @@
   function validateBinaryMimeAgainstPolicy(mimeType, fileName, policy, t = L()) {
     const cleanMime = normalizeAttachmentMimeType(mimeType, fileName);
     if (cleanMime === 'application/pdf') {
+      if (policy?.isClaude) {
+        return {
+          ok: false,
+          error:
+            t.attachClaudePdfBlockedToast ||
+            'Claude Code threads only support PNG/JPEG/WebP/GIF images and workspace file references (PDF is not supported).',
+        };
+      }
       if (policy?.isCodex) {
         return {
           ok: false,
@@ -42243,6 +43648,15 @@
     }
     if (cleanMime && cleanMime.startsWith('image/') && policy?.allowedImageMimes?.includes(cleanMime)) {
       return { ok: true, kind: 'image', mimeType: cleanMime };
+    }
+    if (policy?.isClaude) {
+      return {
+        ok: false,
+        error:
+          typeof t.attachClaudeTypeBlockedToast === 'function'
+            ? t.attachClaudeTypeBlockedToast(fileName)
+            : `Unsupported file for Claude Code (${fileName})`,
+      };
     }
     if (policy?.isCodex) {
       return {
@@ -42559,8 +43973,17 @@
     if (!files.length) return 0;
     const reqThreadId = typeof openThreadId !== 'undefined' ? openThreadId : '';
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const isCliAtt =
+      (typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) ||
+      (typeof isClaudeThread === 'function'
+        ? isClaudeThread(openThreadObj)
+        : Boolean(
+            openThreadObj &&
+              (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                String(openThreadObj.conversationId || '').startsWith('claude:')),
+          ));
     if (
-      !(typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) &&
+      !isCliAtt &&
       (typeof selectableModels === 'undefined' || !selectableModels.length) &&
       typeof loadSelectableModels === 'function'
     ) {
@@ -43034,8 +44457,17 @@
       renderThreadHeader(openThreadObj);
     }
     renderAttachMenu();
+    const isCliMenu =
+      (typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) ||
+      (typeof isClaudeThread === 'function'
+        ? isClaudeThread(openThreadObj)
+        : Boolean(
+            openThreadObj &&
+              (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                String(openThreadObj.conversationId || '').startsWith('claude:')),
+          ));
     if (
-      !(typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) &&
+      !isCliMenu &&
       (typeof selectableModels === 'undefined' || !selectableModels.length) &&
       typeof loadSelectableModels === 'function'
     ) {
@@ -43919,7 +45351,10 @@
     const totalTokens = Math.max(0, Number(u.totalTokens) || 0);
     const inputTokens = Math.max(0, Number(u.inputTokens) || 0);
     const cacheReadTokens = Math.max(0, Number(u.cacheReadTokens) || 0);
+    const cacheWriteTokens = Math.max(0, Number(u.cacheWriteTokens) || 0);
     const outputTokens = Math.max(0, Number(u.outputTokens) || 0);
+    const costUsd =
+      Number.isFinite(Number(u.costUsd)) && Number(u.costUsd) > 0 ? Number(u.costUsd) : 0;
     const lastCacheReadTokens = Math.max(0, Number(u.lastCacheReadTokens) || 0);
     const lastInputTokens = Math.max(0, Number(u.lastInputTokens) || 0);
     const hasLastOutput = isFiniteNum(u.lastOutputTokens);
@@ -43986,7 +45421,9 @@
       totalTokens,
       inputTokens,
       cacheReadTokens,
+      cacheWriteTokens,
       outputTokens,
+      costUsd,
       lastCacheReadTokens,
       lastInputTokens,
       hasLastOutput,
@@ -44058,9 +45495,18 @@
     const obj = target && target.obj ? target.obj : target;
     const m = extractThreadContextMetrics(obj);
     const isExt = Boolean(target?.kind === 'external_codex');
+    const isClaude =
+      !isExt &&
+      (typeof isClaudeThread === 'function'
+        ? isClaudeThread(obj)
+        : Boolean(
+            obj &&
+              (String(obj.engine || '').trim().toLowerCase() === 'claude' ||
+                String(obj.conversationId || '').startsWith('claude:')),
+          ));
     const isCodex =
       isExt || (typeof isCodexThread === 'function' && isCodexThread(obj));
-    const engine = isExt ? 'external_codex' : isCodex ? 'codex' : 'antigravity';
+    const engine = isExt ? 'external_codex' : isClaude ? 'claude' : isCodex ? 'codex' : 'antigravity';
     if (!m) {
       return {
         ok: true,
@@ -44161,6 +45607,8 @@
         cacheReadTokens: m.cacheReadTokens,
         outputTokens: m.outputTokens,
         reasoningOutputTokens: m.reasoningOutputTokens,
+        ...(m.cacheWriteTokens > 0 ? { cacheWriteTokens: m.cacheWriteTokens } : {}),
+        ...(m.costUsd > 0 ? { costUsd: m.costUsd } : {}),
       },
       speed: {
         supported: hasSpeed,
@@ -44501,7 +45949,12 @@
     let totalsRowHtml = '';
     const totIn = Math.max(0, Number(totals.inputTokens) || 0);
     const totCache = Math.max(0, Number(totals.cacheReadTokens) || 0);
+    const totCacheWrite = Math.max(0, Number(totals.cacheWriteTokens) || 0);
     const totOut = Math.max(0, Number(totals.outputTokens) || 0);
+    const totCostUsd =
+      Number.isFinite(Number(totals.costUsd)) && Number(totals.costUsd) > 0
+        ? Number(totals.costUsd)
+        : 0;
     if (!hasBreakdown && (totIn > 0 || totCache > 0 || totOut > 0)) {
       const summary = t.ctxTotalsSummary(
         formatCtxTokenCount(totIn),
@@ -44509,6 +45962,25 @@
         formatCtxTokenCount(totOut),
       );
       totalsRowHtml = `<div class="pt-ctx-totals-row"><span>${esc(t.ctxTotalsLabel)}</span><span class="pt-ctx-totals-vals">${esc(summary)}</span></div>`;
+    }
+    if (totCacheWrite > 0 || totCostUsd > 0) {
+      const claudeMetaParts = [];
+      if (totCacheWrite > 0) {
+        const cwText =
+          typeof t.ctxCacheWriteVal === 'function'
+            ? t.ctxCacheWriteVal(formatCtxTokenCount(totCacheWrite))
+            : `${t.ctxCacheWriteLabel || 'Cache write'} ${formatCtxTokenCount(totCacheWrite)}`;
+        claudeMetaParts.push(`<span class="pt-ctx-cache-write">${esc(cwText)}</span>`);
+      }
+      if (totCostUsd > 0) {
+        const usdStr = `$${totCostUsd < 0.01 ? totCostUsd.toFixed(4) : totCostUsd.toFixed(2)}`;
+        const costText =
+          typeof t.ctxCostUsdVal === 'function'
+            ? t.ctxCostUsdVal(usdStr)
+            : `${t.ctxCostLabel || 'Cost'} ${usdStr}`;
+        claudeMetaParts.push(`<span class="pt-ctx-cost-pill">${esc(costText)}</span>`);
+      }
+      totalsRowHtml += `<div class="pt-ctx-totals-row pt-ctx-claude-meta">${claudeMetaParts.join('')}</div>`;
     }
 
     const teleItems = [];
@@ -45733,6 +47205,7 @@
           if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
           if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
           if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+          if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
           if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -46108,6 +47581,9 @@
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function') {
         loadCodexProbe(false);
       }
+      if (typeof supportsClaudeEngine === 'function' && supportsClaudeEngine() && typeof loadClaudeProbe === 'function') {
+        loadClaudeProbe(false);
+      }
       document.getElementById('f-title').focus();
     }
   }
@@ -46340,18 +47816,44 @@
   const btnCopyCodexResume = document.getElementById('btn-copy-codex-resume');
   if (btnCopyCodexResume) {
     btnCopyCodexResume.addEventListener('click', () => {
+      const t = L();
+      const openIsClaude =
+        !(typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj) &&
+        ((typeof isClaudeThread === 'function'
+          ? isClaudeThread(openThreadObj)
+          : Boolean(
+              openThreadObj &&
+                (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                  String(openThreadObj.conversationId || '').startsWith('claude:')),
+            )) ||
+          btnCopyCodexResume.dataset?.resumeEngine === 'claude');
+      if (openIsClaude && openThreadObj?.claude?.ephemeral) {
+        flashToast(
+          t.claudeResumeEphemeralTip || 'Ephemeral session does not support --resume.',
+          'warn',
+          3000,
+        );
+        return;
+      }
       const sid = String(
         (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj?.sessionId) ||
-          openThreadObj?.codex?.sessionId ||
+          (openIsClaude ? openThreadObj?.claude?.sessionId : openThreadObj?.codex?.sessionId) ||
           btnCopyCodexResume.dataset?.sessionId ||
           '',
       ).trim();
-      const t = L();
       if (!SAFE_CODEX_SESSION_ID_RE.test(sid)) {
-        flashToast(t.codexResumeMissingToast, 'warn', 3000);
+        flashToast(
+          openIsClaude ? t.claudeResumeMissingToast || t.codexResumeMissingToast : t.codexResumeMissingToast,
+          'warn',
+          3000,
+        );
         return;
       }
-      copyText(`codex resume ${sid}`, t.codexResumeCopiedToast);
+      if (openIsClaude) {
+        copyText(`claude --resume ${sid}`, t.claudeResumeCopiedToast || t.codexResumeCopiedToast);
+      } else {
+        copyText(`codex resume ${sid}`, t.codexResumeCopiedToast);
+      }
     });
   }
 
@@ -47979,11 +49481,29 @@
   for (const [btn, eng] of [
     [elBtnEngineAgy, 'antigravity'],
     [elBtnEngineCodex, 'codex'],
+    [elBtnEngineClaude, 'claude'],
   ]) {
     if (!btn) continue;
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       setDispatchEngine(eng);
+    });
+  }
+  if (elBtnFClaudeCopyInstall) {
+    elBtnFClaudeCopyInstall.addEventListener('click', () => {
+      const cmd = resolvePreferredClaudeInstallCommand(lastClaudeProbe);
+      copyText(cmd, L().codexCopiedCmdToast);
+    });
+  }
+  if (elBtnFClaudeCopyLogin) {
+    elBtnFClaudeCopyLogin.addEventListener('click', () => {
+      copyText(lastClaudeProbe?.loginCommand || 'claude auth login', L().codexCopiedCmdToast);
+    });
+  }
+  if (elBtnFClaudeSettings) {
+    elBtnFClaudeSettings.addEventListener('click', () => {
+      setDrawerOpen(false);
+      openSettingsScreen();
     });
   }
   if (elBtnFCodexInstall) {
@@ -48016,7 +49536,13 @@
   }
   if (elFModel) {
     elFModel.addEventListener('change', () => {
-      if (getDispatchEngine() === 'codex') {
+      const eng = getDispatchEngine();
+      if (eng === 'claude') {
+        syncDispatchClaudeCustomModelVisibility(elFModel.value === '__custom__');
+        syncDispatchClaudeEffortSelect(elFModel.value, '');
+        return;
+      }
+      if (eng === 'codex') {
         syncDispatchCodexEffortSelect(elFModel.value, '');
         return;
       }
@@ -48045,6 +49571,7 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
+      claudeDirtyByUser = false;
       if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -48064,6 +49591,7 @@
       settingsDirtyByUser = false;
       wdDirtyByUser = false;
       codexDirtyByUser = false;
+      claudeDirtyByUser = false;
       if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -48101,6 +49629,7 @@
           loadSelectableModels(true),
           loadSettingsData({ syncInputs: shouldSync, forceRefresh: true }),
           ...(typeof loadCodexProbe === 'function' ? [loadCodexProbe(true)] : []),
+          ...(typeof loadClaudeProbe === 'function' ? [loadClaudeProbe(true)] : []),
         ]);
       } finally {
         settingsRefreshing = false;
@@ -48143,6 +49672,14 @@
     const branch = createWorktree ? document.getElementById('f-branch').value.trim() : '';
     const model = readDispatchModelValue();
     const reasoningEffort = readDispatchReasoningEffortValue();
+    const permissionMode =
+      engine === 'claude' &&
+      createWorktree &&
+      typeof elFClaudePerm !== 'undefined' &&
+      elFClaudePerm &&
+      !elFClaudePerm.disabled
+        ? String(elFClaudePerm.value || '').trim()
+        : '';
     const selectedTaskId =
       typeof supportsCoordinatorTasks === 'function' &&
       supportsCoordinatorTasks() &&
@@ -48176,6 +49713,8 @@
           branch,
           model,
           ...(reasoningEffort ? { reasoningEffort } : {}),
+          ...(engine === 'claude' && reasoningEffort ? { effort: reasoningEffort } : {}),
+          ...(permissionMode ? { permissionMode } : {}),
           ...(selectedTaskId ? { taskId: selectedTaskId } : {}),
           engine,
           threadType,
@@ -48193,6 +49732,12 @@
         document.getElementById('f-prompt').value = '';
         if (typeof elFTask !== 'undefined' && elFTask) {
           elFTask.value = '';
+        }
+        if (typeof elFClaudePerm !== 'undefined' && elFClaudePerm) {
+          elFClaudePerm.value = '';
+        }
+        if (typeof elFClaudeCustomModel !== 'undefined' && elFClaudeCustomModel) {
+          elFClaudeCustomModel.value = '';
         }
         dispatchThreadMode = lastHasGitRepo !== false ? 'worktree' : 'readonly';
         dispatchEngineOverride = '';
@@ -49528,6 +51073,584 @@
   if (elBtnCodexInstall) {
     elBtnCodexInstall.addEventListener('click', () => {
       openCodexInstallModal(elBtnCodexInstall);
+    });
+  }
+
+  // ---------- Claude Code Execution Engine Card ----------
+  const elClaudeCard = document.getElementById('settings-claude-card');
+  const elClaudeStatusBadge = document.getElementById('claude-status-badge');
+  const elBtnClaudeRefresh = document.getElementById('btn-claude-refresh');
+  const elValClaudeBinStatus = document.getElementById('val-claude-bin-status');
+  const elValClaudeAuthStatus = document.getElementById('val-claude-auth-status');
+  const elClaudeGitBashRow = document.getElementById('claude-gitbash-row');
+  const elValClaudeGitBashStatus = document.getElementById('val-claude-gitbash-status');
+  const elClaudeInstallHintRow = document.getElementById('claude-install-hint-row');
+  const elClaudeInstallCmdCode = document.getElementById('claude-install-cmd-code');
+  const elBtnClaudeCopyInstall = document.getElementById('btn-claude-copy-install');
+  const elClaudeLoginHintRow = document.getElementById('claude-login-hint-row');
+  const elClaudeLoginCmdCode = document.getElementById('claude-login-cmd-code');
+  const elBtnClaudeCopyLogin = document.getElementById('btn-claude-copy-login');
+  const elSetClaudeBinary = document.getElementById('set-claude-binary');
+  const elBtnClaudePmFollow = document.getElementById('btn-claude-pm-follow');
+  const elBtnClaudePmBypass = document.getElementById('btn-claude-pm-bypass');
+  const elBtnClaudePmAccept = document.getElementById('btn-claude-pm-accept');
+  const elBtnClaudePmAuto = document.getElementById('btn-claude-pm-auto');
+  const elSetClaudeDefaultModel = document.getElementById('set-claude-default-model');
+  const elSetClaudeDefaultEffort = document.getElementById('set-claude-default-effort');
+  const elSetClaudeCustomWrap = document.getElementById('set-claude-custom-wrap');
+  const elSetClaudeCustomModel = document.getElementById('set-claude-custom-model');
+  const elClaudeUnsupportedHint = document.getElementById('claude-unsupported-hint');
+  const elBtnClaudeSave = document.getElementById('btn-claude-save');
+  const elBtnClaudeReset = document.getElementById('btn-claude-reset');
+  const elClaudeSettingsToast = document.getElementById('claude-settings-toast');
+  const elClaudeSettingsErr = document.getElementById('claude-settings-err');
+
+  function clearClaudeToast() {
+    if (claudeToastTimer) {
+      clearTimeout(claudeToastTimer);
+      claudeToastTimer = null;
+    }
+    if (elClaudeSettingsToast) {
+      elClaudeSettingsToast.textContent = '';
+      elClaudeSettingsToast.className = 'toast';
+    }
+  }
+
+  function flashClaudeToast(msg, tone = 'ok', ms = 2800) {
+    if (!elClaudeSettingsToast) {
+      flashToast(msg, tone, ms);
+      return;
+    }
+    clearClaudeToast();
+    elClaudeSettingsToast.textContent = String(msg || '');
+    elClaudeSettingsToast.className = tone === 'err' ? 'toast err' : tone === 'warn' ? 'toast warn' : 'toast';
+    claudeToastTimer = setTimeout(() => {
+      claudeToastTimer = null;
+      if (elClaudeSettingsToast) {
+        elClaudeSettingsToast.textContent = '';
+        elClaudeSettingsToast.className = 'toast';
+      }
+    }, ms);
+  }
+
+  function syncClaudePermButtons() {
+    const t = L();
+    const scopeKey =
+      loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
+    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+    const globalPm =
+      loadedSettingsData?.effective?.claude?.global?.worktreePermissionMode || 'bypassPermissions';
+    if (elBtnClaudePmFollow) {
+      elBtnClaudePmFollow.hidden = !isProj;
+      elBtnClaudePmFollow.textContent = t.codexEngFollowGlobal(globalPm);
+      const actFollow = isProj && claudeDraftPermMode === 'follow';
+      elBtnClaudePmFollow.classList.toggle('active', actFollow);
+      elBtnClaudePmFollow.setAttribute('aria-selected', actFollow ? 'true' : 'false');
+    }
+    for (const [btn, modeVal] of [
+      [elBtnClaudePmBypass, 'bypassPermissions'],
+      [elBtnClaudePmAccept, 'acceptEdits'],
+      [elBtnClaudePmAuto, 'auto'],
+    ]) {
+      if (!btn) continue;
+      btn.textContent = modeVal;
+      const act = claudeDraftPermMode === modeVal;
+      btn.classList.toggle('active', act);
+      btn.setAttribute('aria-selected', act ? 'true' : 'false');
+    }
+  }
+
+  function syncClaudeDefaultsInputs(desiredModel = '', desiredEffort = '') {
+    const t = L();
+    const models = getClaudeCatalogModelsList();
+    if (elSetClaudeDefaultModel) {
+      const isProj =
+        settingsScope === 'project' &&
+        Boolean(loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey);
+      const globalModel = String(loadedSettingsData?.effective?.claude?.global?.defaultModel || '').trim();
+      const autoText = isProj
+        ? t.settingsFollowGlobal(globalModel || t.claudeAutoCliDefault || 'Auto')
+        : t.claudeAutoCliDefault || 'Auto (CLI Default)';
+      const slugSet = new Set(['', '__custom__']);
+      const opts = [`<option value="">${esc(autoText)}</option>`];
+      for (const m of models) {
+        if (!m || !m.slug || slugSet.has(m.slug)) continue;
+        slugSet.add(m.slug);
+        opts.push(
+          `<option value="${esc(m.slug)}">${esc(sanitizeModelDisplayText(m.displayName || m.slug))}</option>`,
+        );
+      }
+      opts.push(`<option value="__custom__">${esc(t.claudeCustomModelOption || 'Custom slug...')}</option>`);
+      elSetClaudeDefaultModel.innerHTML = opts.join('');
+      const cleanModel = sanitizeDraftClaudeModel(desiredModel);
+      const isInCatalog = Boolean(cleanModel && slugSet.has(cleanModel));
+      if (!cleanModel) {
+        elSetClaudeDefaultModel.value = '';
+        if (elSetClaudeCustomWrap) elSetClaudeCustomWrap.hidden = true;
+        if (elSetClaudeCustomModel) elSetClaudeCustomModel.value = '';
+      } else if (isInCatalog) {
+        elSetClaudeDefaultModel.value = cleanModel;
+        if (elSetClaudeCustomWrap) elSetClaudeCustomWrap.hidden = true;
+        if (elSetClaudeCustomModel) elSetClaudeCustomModel.value = '';
+      } else {
+        elSetClaudeDefaultModel.value = '__custom__';
+        if (elSetClaudeCustomWrap) elSetClaudeCustomWrap.hidden = false;
+        if (elSetClaudeCustomModel) elSetClaudeCustomModel.value = cleanModel;
+      }
+    }
+    if (elSetClaudeDefaultEffort) {
+      const cleanEff = String(desiredEffort || '').trim().toLowerCase();
+      elSetClaudeDefaultEffort.innerHTML = [
+        `<option value="">${esc(t.claudeEffortFollowConfig || 'Auto (CLI default)')}</option>`,
+        ...CLAUDE_EFFORT_LEVELS.map(
+          (lv) => `<option value="${esc(lv)}">${esc(formatCodexEffortDisplay(lv) || lv)}</option>`,
+        ),
+      ].join('');
+      elSetClaudeDefaultEffort.value = CLAUDE_EFFORT_LEVELS.includes(cleanEff) ? cleanEff : '';
+    }
+  }
+
+  function renderClaudeSettingsCard(syncInputs = false) {
+    if (!elClaudeCard) return;
+    const t = L();
+    const capOk = supportsClaudeEngine();
+    const eff = getCurrentEffectiveSettings();
+    const claudeEff = eff?.claude || {};
+    const scopeKey = loadedSettingsData?.scopeKey || eff?.scopeKey || activeScopeKey || '';
+    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+    const probe = lastClaudeProbe;
+
+    const setTxt = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    setTxt('lbl-claude-hdr', t.claudeHdr);
+    setTxt('lbl-claude-bin-status', t.codexCliLabel);
+    setTxt('lbl-claude-auth-status', t.codexAuthLabel);
+    setTxt('lbl-claude-gitbash-status', 'Git Bash');
+    setTxt('lbl-set-claude-binary', t.codexPathLabel);
+    if (elSetClaudeBinary) elSetClaudeBinary.placeholder = t.claudePathPh;
+    setTxt('desc-set-claude-binary', t.claudePathDesc);
+    setTxt('lbl-claude-perm-grp', t.claudePermGrp);
+    setTxt('desc-claude-perm', t.claudePermDesc);
+    setTxt('lbl-claude-defaults-grp', t.claudeDefaultsGrp);
+    setTxt('lbl-set-claude-default-model', t.settingsModelColLabel);
+    setTxt('lbl-set-claude-default-effort', t.settingsTierColLabel);
+    setTxt('desc-claude-defaults', t.claudeDefaultsDesc);
+    if (elSetClaudeCustomModel) elSetClaudeCustomModel.placeholder = t.claudeCustomModelPh;
+
+    const probeFound = Boolean(probe && (probe.found || probe.installed));
+    const gitBashMissing = Boolean(probe?.gitBash?.required && !probe?.gitBash?.available);
+
+    if (elClaudeStatusBadge) {
+      elClaudeStatusBadge.hidden = false;
+      if (!capOk) {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.codexBadgeReload;
+      } else if (probeFound && gitBashMissing) {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.claudeBadgeGitBash;
+      } else if (probeFound && probe.loginStatus?.loggedIn) {
+        elClaudeStatusBadge.className = 'update-badge ok';
+        elClaudeStatusBadge.textContent = t.codexBadgeReady;
+      } else if (probeFound) {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.codexBadgeUnauth;
+      } else {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.codexBadgeMissing;
+      }
+    }
+
+    if (elValClaudeBinStatus) {
+      if (probeFound) {
+        const verStr = probe.version ? `v${probe.version}` : 'Claude Code';
+        elValClaudeBinStatus.textContent = `${verStr} (${probe.binaryPath || probe.source || 'PATH'})`;
+        elValClaudeBinStatus.title = probe.binaryPath || '';
+      } else {
+        elValClaudeBinStatus.textContent = t.claudeBinMissing;
+        elValClaudeBinStatus.title = '';
+      }
+    }
+
+    if (elValClaudeAuthStatus) {
+      if (probe?.loginStatus?.loggedIn) {
+        elValClaudeAuthStatus.textContent = t.codexAuthOk(probe.loginStatus.authMode || '');
+      } else if (probeFound) {
+        elValClaudeAuthStatus.textContent = t.claudeAuthMissing;
+      } else {
+        elValClaudeAuthStatus.textContent = t.claudeBinMissing;
+      }
+    }
+
+    if (elClaudeGitBashRow) {
+      const showGitBash = Boolean(probe?.gitBash?.required);
+      elClaudeGitBashRow.hidden = !showGitBash;
+      if (showGitBash && elValClaudeGitBashStatus) {
+        if (probe.gitBash.available) {
+          elValClaudeGitBashStatus.textContent = probe.gitBash.path || t.claudeGitBashOk;
+          elValClaudeGitBashStatus.title = probe.gitBash.path || '';
+        } else {
+          elValClaudeGitBashStatus.textContent = t.claudeGitBashMissing;
+          elValClaudeGitBashStatus.title = '';
+        }
+      }
+    }
+
+    if (elClaudeInstallHintRow) {
+      const showInstallHint = Boolean(capOk && !probeFound);
+      elClaudeInstallHintRow.hidden = !showInstallHint;
+      if (showInstallHint) {
+        if (elClaudeInstallCmdCode) {
+          elClaudeInstallCmdCode.textContent = resolvePreferredClaudeInstallCommand(probe);
+        }
+        if (elBtnClaudeCopyInstall) elBtnClaudeCopyInstall.textContent = t.codexCopyBtn;
+      }
+    }
+
+    if (elClaudeLoginHintRow) {
+      const showLoginHint = Boolean(capOk && probe && !probe.loginStatus?.loggedIn);
+      elClaudeLoginHintRow.hidden = !showLoginHint;
+      if (elClaudeLoginCmdCode) {
+        elClaudeLoginCmdCode.textContent = probe?.loginCommand || 'claude auth login';
+      }
+      if (elBtnClaudeCopyLogin) elBtnClaudeCopyLogin.textContent = t.codexCopyBtn;
+    }
+
+    if (elClaudeUnsupportedHint) {
+      elClaudeUnsupportedHint.hidden = capOk;
+      elClaudeUnsupportedHint.textContent = capOk ? '' : t.claudeUnsupportedHint;
+    }
+
+    if (syncInputs && !claudeDirtyByUser) {
+      if (elSetClaudeBinary) {
+        elSetClaudeBinary.value = String(claudeEff.binaryPath || '');
+      }
+      claudeDraftPermMode = isProj
+        ? String(claudeEff.project?.worktreePermissionMode || '') || 'follow'
+        : String(claudeEff.global?.worktreePermissionMode || 'bypassPermissions');
+      const defModel = isProj
+        ? String(claudeEff.project?.defaultModel || '')
+        : String(claudeEff.global?.defaultModel || '');
+      const defEffort = isProj
+        ? String(claudeEff.project?.defaultEffort || '')
+        : String(claudeEff.global?.defaultEffort || '');
+      syncClaudeDefaultsInputs(defModel, defEffort);
+    }
+
+    if (elSetClaudeBinary) {
+      elSetClaudeBinary.disabled = isProj || claudeSaving;
+    }
+    syncClaudePermButtons();
+    if (elBtnClaudeSave && !claudeSaving) {
+      elBtnClaudeSave.disabled = !capOk;
+      elBtnClaudeSave.textContent = t.claudeSaveBtn;
+    }
+    if (elBtnClaudeReset && !claudeSaving) {
+      elBtnClaudeReset.textContent = isProj ? t.claudeResetProjectBtn : t.codexResetGlobalBtn;
+      const hasProjRuntimeOrDefault = Boolean(
+        claudeEff.project?.worktreePermissionMode ||
+          claudeEff.project?.defaultModel ||
+          claudeEff.project?.defaultEffort,
+      );
+      elBtnClaudeReset.disabled = !capOk || (isProj && !hasProjRuntimeOrDefault && !claudeDirtyByUser);
+    }
+  }
+
+  async function loadClaudeProbe(forceRefresh = false) {
+    if (!supportsClaudeEngine()) return null;
+    const isHealthyProbeData = (p) =>
+      Boolean(
+        p &&
+          typeof p === 'object' &&
+          ('found' in p || 'installed' in p) &&
+          !p.probeError &&
+          !p.loginStatus?.error,
+      );
+    const syncClaudeProbeUi = () => {
+      if (typeof syncDispatchModelSelectForState === 'function') {
+        syncDispatchModelSelectForState({ onlyIfChanged: true });
+      } else if (typeof populateDispatchModelSelect === 'function') {
+        populateDispatchModelSelect();
+      }
+      if (settingsScreenOpen) {
+        if (typeof renderSettingsScreen === 'function') {
+          renderSettingsScreen(false);
+        } else {
+          renderClaudeSettingsCard(!claudeDirtyByUser);
+        }
+      }
+      if (
+        modelMenuOpen &&
+        openThreadObj &&
+        isClaudeThread(openThreadObj) &&
+        typeof renderModelMenu === 'function'
+      ) {
+        renderModelMenu();
+      }
+    };
+    const cacheTtlMs = 60_000;
+    const loadedAt = Number(claudeProbeLoadedAt) || 0;
+    if (
+      !forceRefresh &&
+      isHealthyProbeData(lastClaudeProbe) &&
+      loadedAt > 0 &&
+      Date.now() - loadedAt < cacheTtlMs
+    ) {
+      syncClaudeProbeUi();
+      return lastClaudeProbe;
+    }
+    if (claudeProbeInFlight && !forceRefresh) return claudeProbeInFlight;
+    const seq = ++claudeProbeReqSeq;
+    const isLatestReq = () => seq === claudeProbeReqSeq;
+    claudeProbeLoading = true;
+    const req = (async () => {
+      try {
+        const qs = new URLSearchParams(forceRefresh ? { refresh: '1' } : {});
+        const url = `/api/claude_probe${qs.toString() ? `?${qs}` : ''}`;
+        const { data } = await fetchJsonWithTimeout(
+          url,
+          { method: 'GET' },
+          { timeoutMs: API_READ_TIMEOUT_MS },
+        );
+        if (!isLatestReq()) {
+          return lastClaudeProbe || data?.claude || data;
+        }
+        if (data?.locale) applyLocale(data.locale);
+        inspectServerInfo(data, { expectServerInfo: false });
+        const claudeObj =
+          data?.claude && typeof data.claude === 'object' ? data.claude : data;
+        if (claudeObj && typeof claudeObj === 'object' && ('found' in claudeObj || 'installed' in claudeObj)) {
+          lastClaudeProbe = claudeObj;
+          claudeProbeLoadedAt = isHealthyProbeData(claudeObj) ? Date.now() : 0;
+          syncClaudeProbeUi();
+        }
+        return claudeObj;
+      } catch {
+        return null;
+      } finally {
+        if (isLatestReq()) {
+          claudeProbeLoading = false;
+        }
+        if (claudeProbeInFlight === req) {
+          claudeProbeInFlight = null;
+        }
+      }
+    })();
+    claudeProbeInFlight = req;
+    return req;
+  }
+
+  async function submitClaudeSettingsSave(reset = false) {
+    if (claudeSaving) return;
+    const t = L();
+    if (!supportsClaudeEngine()) {
+      flashClaudeToast(t.claudeUnsupportedHint, 'warn', 3600);
+      return;
+    }
+    const scopeKey =
+      loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
+    const activeScope = settingsScope === 'project' && scopeKey ? 'project' : 'global';
+    const prevBinaryPath = String(loadedSettingsData?.effective?.claude?.binaryPath || '').trim();
+
+    claudeSaving = true;
+    clearClaudeToast();
+    if (elClaudeSettingsErr) {
+      elClaudeSettingsErr.hidden = true;
+      elClaudeSettingsErr.textContent = '';
+    }
+    if (elBtnClaudeSave) {
+      elBtnClaudeSave.disabled = true;
+      if (!reset) elBtnClaudeSave.textContent = t.codexSavingBtn;
+    }
+    if (elBtnClaudeReset) elBtnClaudeReset.disabled = true;
+
+    try {
+      await syncHostConversationScope();
+      const readSelectedDefaultModel = () => {
+        if (!elSetClaudeDefaultModel) return '';
+        const raw = String(elSetClaudeDefaultModel.value || '').trim();
+        if (raw === '__custom__') {
+          return sanitizeDraftClaudeModel(elSetClaudeCustomModel?.value || '');
+        }
+        return sanitizeDraftClaudeModel(raw);
+      };
+      const claudeCfg = reset
+        ? {
+            ...(activeScope === 'global' ? { binaryPath: '' } : {}),
+            worktreePermissionMode: activeScope === 'global' ? 'bypassPermissions' : '',
+            defaultModel: '',
+            defaultEffort: '',
+          }
+        : {
+            ...(activeScope === 'global' && elSetClaudeBinary
+              ? { binaryPath: String(elSetClaudeBinary.value || '').trim() }
+              : {}),
+            worktreePermissionMode:
+              activeScope === 'project' && claudeDraftPermMode === 'follow'
+                ? ''
+                : claudeDraftPermMode || 'bypassPermissions',
+            defaultModel: readSelectedDefaultModel(),
+            defaultEffort: String(elSetClaudeDefaultEffort?.value || '')
+              .trim()
+              .toLowerCase(),
+          };
+
+      const payload = buildScopePayload({
+        scope: activeScope,
+        section: 'claude',
+        ...(scopeKey ? { workspaceKey: scopeKey } : {}),
+        reset: false,
+        claude: claudeCfg,
+      });
+
+      const res = await postApi(
+        '/api/settings_save',
+        '/api/settings_save_get',
+        payload,
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (!res?.ok) {
+        const msg = res?.error || t.claudeSaveErr;
+        if (elClaudeSettingsErr) {
+          elClaudeSettingsErr.hidden = false;
+          elClaudeSettingsErr.textContent = msg;
+        }
+        flashClaudeToast(msg, 'err', 3600);
+        return;
+      }
+      loadedSettingsData = {
+        settings: res.settings,
+        effective: res.effective,
+        scopeKey: res.scopeKey || res.effective?.scopeKey || scopeKey,
+        coordinatorModelDisplayName:
+          res.coordinatorModelDisplayName || res.effective?.coordinatorModelDisplayName || '',
+        coordinatorModel: res.coordinatorModel || res.effective?.coordinatorModel || '',
+      };
+      if (
+        res.claudeProbe &&
+        typeof res.claudeProbe === 'object' &&
+        ('found' in res.claudeProbe || 'installed' in res.claudeProbe)
+      ) {
+        lastClaudeProbe = res.claudeProbe;
+        claudeProbeLoadedAt =
+          !res.claudeProbe.probeError && !res.claudeProbe.loginStatus?.error ? Date.now() : 0;
+      }
+      claudeDirtyByUser = false;
+      if (typeof syncDispatchModelSelectForState === 'function') {
+        syncDispatchModelSelectForState({ onlyIfChanged: true });
+      } else if (typeof populateDispatchModelSelect === 'function') {
+        populateDispatchModelSelect();
+      }
+      renderClaudeSettingsCard(true);
+      if (settingsScreenOpen && typeof renderSettingsScreen === 'function') {
+        renderSettingsScreen(false);
+      }
+      const nextBinaryPath = String(res.effective?.claude?.binaryPath || '').trim();
+      if (reset || nextBinaryPath !== prevBinaryPath) {
+        claudeProbeLoadedAt = 0;
+        loadClaudeProbe(true);
+      }
+      flashClaudeToast(
+        reset
+          ? activeScope === 'project'
+            ? t.claudeClearedProjToast
+            : t.claudeResetToast
+          : t.claudeSavedToast,
+      );
+    } catch (err) {
+      const msg = err?.message || t.claudeSaveErr;
+      if (elClaudeSettingsErr) {
+        elClaudeSettingsErr.hidden = false;
+        elClaudeSettingsErr.textContent = msg;
+      }
+      flashClaudeToast(msg, 'err', 3600);
+    } finally {
+      claudeSaving = false;
+      renderClaudeSettingsCard(false);
+    }
+  }
+
+  if (elBtnClaudeRefresh) {
+    elBtnClaudeRefresh.addEventListener('click', async () => {
+      elBtnClaudeRefresh.disabled = true;
+      elBtnClaudeRefresh.classList.add('spinning');
+      try {
+        await loadClaudeProbe(true);
+      } finally {
+        elBtnClaudeRefresh.disabled = false;
+        elBtnClaudeRefresh.classList.remove('spinning');
+      }
+    });
+  }
+  if (elBtnClaudeCopyInstall) {
+    elBtnClaudeCopyInstall.addEventListener('click', () => {
+      const cmd =
+        elClaudeInstallCmdCode?.textContent || resolvePreferredClaudeInstallCommand(lastClaudeProbe);
+      copyText(cmd, '');
+      elBtnClaudeCopyInstall.textContent = L().codexCopyDoneBtn;
+      setTimeout(() => {
+        if (elBtnClaudeCopyInstall) elBtnClaudeCopyInstall.textContent = L().codexCopyBtn;
+      }, 1400);
+    });
+  }
+  if (elBtnClaudeCopyLogin) {
+    elBtnClaudeCopyLogin.addEventListener('click', () => {
+      const cmd = lastClaudeProbe?.loginCommand || 'claude auth login';
+      copyText(cmd, '');
+      elBtnClaudeCopyLogin.textContent = L().codexCopyDoneBtn;
+      setTimeout(() => {
+        if (elBtnClaudeCopyLogin) elBtnClaudeCopyLogin.textContent = L().codexCopyBtn;
+      }, 1400);
+    });
+  }
+  if (elSetClaudeBinary) {
+    elSetClaudeBinary.addEventListener('input', () => {
+      claudeDirtyByUser = true;
+    });
+  }
+  for (const [btn, modeVal] of [
+    [elBtnClaudePmFollow, 'follow'],
+    [elBtnClaudePmBypass, 'bypassPermissions'],
+    [elBtnClaudePmAccept, 'acceptEdits'],
+    [elBtnClaudePmAuto, 'auto'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      claudeDraftPermMode = modeVal;
+      claudeDirtyByUser = true;
+      syncClaudePermButtons();
+      renderClaudeSettingsCard(false);
+    });
+  }
+  if (elSetClaudeDefaultModel) {
+    elSetClaudeDefaultModel.addEventListener('change', () => {
+      claudeDirtyByUser = true;
+      const isCustom = elSetClaudeDefaultModel.value === '__custom__';
+      if (elSetClaudeCustomWrap) elSetClaudeCustomWrap.hidden = !isCustom;
+      if (isCustom && elSetClaudeCustomModel) elSetClaudeCustomModel.focus();
+      renderClaudeSettingsCard(false);
+    });
+  }
+  if (elSetClaudeCustomModel) {
+    elSetClaudeCustomModel.addEventListener('input', () => {
+      claudeDirtyByUser = true;
+    });
+  }
+  if (elSetClaudeDefaultEffort) {
+    elSetClaudeDefaultEffort.addEventListener('change', () => {
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  if (elBtnClaudeSave) {
+    elBtnClaudeSave.addEventListener('click', () => {
+      submitClaudeSettingsSave(false);
+    });
+  }
+  if (elBtnClaudeReset) {
+    elBtnClaudeReset.addEventListener('click', () => {
+      submitClaudeSettingsSave(true);
     });
   }
 

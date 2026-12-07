@@ -1024,9 +1024,9 @@ test('Static hygiene: index.html IDs, API rev 10 preserved, light/dark CSS & <=3
   const storeMjs = readFileSync(STORE_MJS_PATH, 'utf8');
   const selfTest = readFileSync(new URL(import.meta.url), 'utf8');
 
-  // API revision & capabilities aligned to rev 27
-  assert.match(mainMjs, /const SERVER_API_REVISION = 27;/);
-  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 27;/);
+  // API revision & capabilities aligned to rev 28
+  assert.match(mainMjs, /const SERVER_API_REVISION = 28;/);
+  assert.match(appJsLf, /const EXPECTED_SERVER_API_REVISION = 28;/);
 
   // Required index.html DOM IDs & top-tasks / bottom-threads layout order
   for (const id of [

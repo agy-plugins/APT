@@ -37,6 +37,7 @@ import {
   snoozeWatchdogThread,
   triggerWatchdogPatrol,
 } from '../../lib/watchdog.mjs';
+import { CLAUDE_WORKTREE_PERMISSION_MODES } from '../../lib/engines/index.mjs';
 import {
   archiveExternalCodexSessionsAsync,
   archiveThread,
@@ -44,6 +45,9 @@ import {
   assertValidConversationIdFormat,
   buildCachedStateSnapshot,
   cancelThread,
+  CLAUDE_DOCS_URL,
+  CLAUDE_INSTALL_COMMANDS,
+  CLAUDE_LOGIN_COMMAND,
   cleanupThreadWorktree,
   CODEX_INSTALL_COMMAND,
   CODEX_LOGIN_COMMAND,
@@ -69,7 +73,9 @@ import {
   loadSettings,
   markThreadRead,
   migrateProjectMemory,
+  normalizeThreadType,
   parseAndValidateRawScopeInputs,
+  probeClaudeEnvironment,
   probeCodexEnvironment,
   readMemoryTopic,
   readProjectMemory,
@@ -79,6 +85,7 @@ import {
   refreshExistingProjectMemoryHygiene,
   requestBatchArchiveWorktreesToCoordinator,
   requestWorktreeMergeToCoordinator,
+  resetClaudeProbeCache,
   resetCodexProbeCache,
   resolveAppLocale,
   resolveProjectScope,
@@ -102,7 +109,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 27;
+const SERVER_API_REVISION = 28;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -125,6 +132,7 @@ const SERVER_CAPABILITIES = [
   'compact_state_payload',
   'batch_archive_worktrees',
   'codex_engine',
+  'claude_engine',
   'external_codex_sessions',
   'external_codex_archive',
   'dual_install_guard',
@@ -951,7 +959,8 @@ async function handleThreadSend(data = {}) {
       modelEnum: data.modelEnum || '',
       modelOrAlias: parsedModelOrAlias,
       modelDisplayName: data.modelDisplayName || '',
-      reasoningEffort: data.reasoningEffort || '',
+      reasoningEffort: data.reasoningEffort || data.effort || '',
+      effort: data.effort || data.reasoningEffort || '',
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || '',
       coordinatorId: data.coordinatorId || '',
@@ -1199,6 +1208,40 @@ async function handleDispatch(data = {}) {
   try {
     const hasExplicitCreateWt =
       data.createWorktree !== undefined && data.createWorktree !== null && data.createWorktree !== '';
+    const explicitCreateWt = hasExplicitCreateWt ? parseBool(data.createWorktree, true) : undefined;
+    const rawPermissionMode =
+      data.permissionMode !== undefined && data.permissionMode !== null
+        ? String(data.permissionMode).trim()
+        : '';
+    if (rawPermissionMode) {
+      if (!CLAUDE_WORKTREE_PERMISSION_MODES.has(rawPermissionMode)) {
+        const err = new Error(
+          `Invalid Claude Code permissionMode "${rawPermissionMode}". Expected one of: ${Array.from(CLAUDE_WORKTREE_PERMISSION_MODES).join(', ')}.`,
+        );
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+      const effectiveWtFlag = explicitCreateWt ?? true;
+      const normalizedType = normalizeThreadType(data.threadType || '', effectiveWtFlag);
+      if (!effectiveWtFlag || normalizedType !== 'worktree') {
+        const err = new Error(
+          'Claude Code permissionMode override is only permitted for Worktree threads.',
+        );
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+      const rawEngineVal = String(data.engine || '').trim().toLowerCase();
+      if (rawEngineVal && rawEngineVal !== 'claude') {
+        const err = new Error(
+          `permissionMode override is only supported for engine "claude" (got "${rawEngineVal}").`,
+        );
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
     const thread = await dispatchThread({
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
@@ -1213,10 +1256,12 @@ async function handleDispatch(data = {}) {
       model: data.model || '',
       threadType: data.threadType || '',
       engine: data.engine || '',
-      reasoningEffort: data.reasoningEffort || '',
+      reasoningEffort: data.reasoningEffort || data.effort || '',
+      effort: data.effort || data.reasoningEffort || '',
+      permissionMode: rawPermissionMode,
       sandboxMode: data.sandboxMode || '',
       taskId: data.taskId || '',
-      ...(hasExplicitCreateWt ? { createWorktree: parseBool(data.createWorktree, true) } : {}),
+      ...(hasExplicitCreateWt ? { createWorktree: explicitCreateWt } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
   } catch (err) {
@@ -1497,22 +1542,90 @@ async function resolveSettingsScopeKey(data = {}) {
   return scope.scopeKey || '';
 }
 
+function withSoftTimeout(promise, timeoutMs, fallback = null) {
+  let timer = null;
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallback),
+    new Promise((resolveTimeout) => {
+      timer = setTimeout(() => resolveTimeout(fallback), timeoutMs);
+      if (typeof timer.unref === 'function') timer.unref();
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function buildClaudeProbePayload(probe, fallbackError = '') {
+  const src = probe && typeof probe === 'object' ? probe : {};
+  const installCommands =
+    src.installCommands && typeof src.installCommands === 'object'
+      ? src.installCommands
+      : CLAUDE_INSTALL_COMMANDS;
+  const loginStatus =
+    src.loginStatus && typeof src.loginStatus === 'object'
+      ? src.loginStatus
+      : { checked: false, loggedIn: false, authMode: '', statusText: '', error: '' };
+  const gitBash =
+    src.gitBash && typeof src.gitBash === 'object'
+      ? src.gitBash
+      : { required: process.platform === 'win32', available: false, path: '', source: '' };
+  const config =
+    src.config && typeof src.config === 'object'
+      ? src.config
+      : { exists: false, model: '', effortLevel: '' };
+  const found = Boolean(src.installed ?? src.found);
+  return {
+    found,
+    installed: found,
+    binaryPath: String(src.binaryPath || ''),
+    source: String(src.source || ''),
+    resolvedType: String(src.resolvedType || ''),
+    configuredPath: String(src.configuredPath || ''),
+    version: String(src.version || ''),
+    loginStatus,
+    gitBash,
+    config,
+    models: Array.isArray(src.models) ? src.models : [],
+    modelsSource: String(src.modelsSource || ''),
+    installCommands,
+    loginCommand: String(src.loginCommand || CLAUDE_LOGIN_COMMAND),
+    docsUrl: String(src.docsUrl || CLAUDE_DOCS_URL),
+    checkedAt: String(src.checkedAt || ''),
+    probeError: String(src.probeError || fallbackError || ''),
+  };
+}
+
 async function handleSettings(data = {}) {
   try {
     const scopeOpts = buildSettingsScopeOpts(data);
     const scopeKey = await resolveSettingsScopeKey(data);
-    const forceRefresh = parseBool(data.refresh, false);
+    const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
     const settings = loadSettings();
-    const effective = await getEffectiveSettings({
-      ...scopeOpts,
-      workspaceKey: scopeKey,
-      forceRefresh,
-    });
+    const configuredClaudePath = String(settings?.claude?.binaryPath || '').trim();
+    if (forceRefresh) {
+      resetClaudeProbeCache();
+    }
+    const [effective, rawClaudeProbe] = await Promise.all([
+      getEffectiveSettings({
+        ...scopeOpts,
+        workspaceKey: scopeKey,
+        forceRefresh,
+      }),
+      withSoftTimeout(
+        probeClaudeEnvironment({
+          configuredPath: configuredClaudePath,
+          forceRefresh,
+        }),
+        1200,
+        null,
+      ),
+    ]);
     return {
       ok: true,
       locale: resolveAppLocale(),
       settings,
       effective,
+      claudeProbe: rawClaudeProbe ? buildClaudeProbePayload(rawClaudeProbe) : null,
       scopeKey: effective.scopeKey || scopeKey || '',
       projectName: effective.projectName || '',
       scopeLabel: effective.scopeLabel || '',
@@ -1587,9 +1700,27 @@ registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
 
 async function handleSaveSettings(data = {}) {
   try {
+    const prevClaudePath = String(loadSettings()?.claude?.binaryPath || '').trim();
     const res = await saveSettingsWithFastResponse(data);
     if (res?.ok) {
       watchdogScheduler.reconcile();
+      const nextClaudePath = String(res?.settings?.claude?.binaryPath || '').trim();
+      if (nextClaudePath !== prevClaudePath || parseBool(data.reset, false)) {
+        resetClaudeProbeCache();
+      }
+      const fastClaudeProbe = await withSoftTimeout(
+        probeClaudeEnvironment({
+          configuredPath: nextClaudePath,
+          forceRefresh: false,
+        }),
+        400,
+        null,
+      );
+      return {
+        ...res,
+        claudeProbe: fastClaudeProbe ? buildClaudeProbePayload(fastClaudeProbe) : null,
+        serverInfo: buildServerInfo(),
+      };
     }
     return { ...res, serverInfo: buildServerInfo() };
   } catch (err) {
@@ -1602,6 +1733,37 @@ async function handleSaveSettings(data = {}) {
   }
 }
 registerDualApi('/api/settings_save', handleSaveSettings);
+
+async function handleClaudeProbe(data = {}) {
+  try {
+    const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const configuredPath = String(loadSettings()?.claude?.binaryPath || '').trim();
+    if (forceRefresh) {
+      resetClaudeProbeCache();
+    }
+    const probe = await probeClaudeEnvironment({
+      configuredPath,
+      forceRefresh,
+    });
+    return {
+      ok: true,
+      action: 'claude_probe',
+      claude: buildClaudeProbePayload(probe),
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'claude_probe',
+      claude: buildClaudeProbePayload(null, err?.message || 'Claude probe failed.'),
+      error: err?.message || 'Claude probe failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/claude_probe', handleClaudeProbe);
 
 async function handleCodexProbe(data = {}) {
   try {
