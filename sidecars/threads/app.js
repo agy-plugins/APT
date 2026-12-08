@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 26;
+  const EXPECTED_SERVER_API_REVISION = 27;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1446,6 +1446,7 @@
       dossierAutoUnsupportedErr:
         'Sidecar backend is outdated (missing dossier auto-update support). Reload the plugin or Antigravity window.',
       dossierBgSrcAutoPill: 'Auto',
+      dossierBgSrcCoordPill: 'Coordinator',
       dossierBgSrcManualPill: 'Manual',
       dossierBgAutoRunningText: (tid) =>
         tid ? `Auto-updating dossier in background (${tid})` : 'Auto-updating dossier in background',
@@ -1469,6 +1470,49 @@
         task_reopened: 'Task reopened',
         doc_attached: 'Doc attached',
       },
+      dossierAutoReviewLabel: 'Manual Review Before Overwrite',
+      dossierAutoReviewDescGlobal:
+        'When enabled, both automatic and manual AI dossier updates stage a draft for diff review in View D instead of overwriting directly. Deterministic timeline sync still auto-appends.',
+      dossierAutoReviewDescProject: (proj) =>
+        `Overrides manual review policy for "${proj}" only.`,
+      dossierAutoReviewAutoLabel: 'Auto Overwrite',
+      dossierAutoReviewManualLabel: 'Manual Review',
+      dossierAutoReviewFollow: (lbl) => `Follow Global (${lbl})`,
+      dossierAutoReviewUnsupported:
+        'Manual review toggle requires backend rev 27 (task_dossier_review_approval).',
+      coordTaskPendingReviewBadge: 'Pending Review',
+      coordTaskPendingReviewTip:
+        'Pending AI dossier update awaiting review. Click to inspect diff in Dossier.',
+      dossierReviewCardTitle: 'AI Dossier Draft Pending Review',
+      dossierReviewStaleWarn:
+        'Current dossier changed after this draft was generated (timeline sync or manual edit). Review the diff carefully before overwriting.',
+      dossierReviewDraftMissingErr:
+        'The staged draft file on disk is missing or failed integrity check and cannot be applied. Discard this draft and refresh again.',
+      dossierReviewConflictNotice:
+        'The dossier or candidate draft changed while reviewing. Diff has been refreshed to the latest version.',
+      dossierReviewMetaGenerated: 'Generated',
+      dossierReviewMetaModel: 'Model',
+      dossierReviewMetaSummary: 'Summary',
+      dossierReviewDiffEmpty:
+        'No line differences detected between current dossier and candidate draft.',
+      dossierReviewFoldLabel: (n) => `Show ${n} unchanged lines`,
+      dossierReviewUnfoldHideLabel: (n) => `Collapse ${n} unchanged lines`,
+      dossierReviewApplyBtn: 'Confirm Overwrite',
+      dossierReviewApplyStaleConfirmBtn: 'Click Again to Confirm Overwrite',
+      dossierReviewApplyingBtn: 'Applying…',
+      dossierReviewCancelConfirmBtn: 'Cancel',
+      dossierReviewStaleConfirmHint:
+        'Baseline changed: click again to confirm overwriting newer dossier changes, or click Cancel.',
+      dossierReviewDiscardBtn: 'Discard Draft',
+      dossierReviewDiscardingBtn: 'Discarding…',
+      dossierReviewAppliedToast: 'Dossier updated from reviewed AI draft',
+      dossierReviewDiscardedToast: 'Pending dossier draft discarded',
+      dossierReviewReadyToast: 'AI dossier draft ready for review in Overview',
+      dossierReviewNoChangeToast: 'Dossier already up to date (no changes needed)',
+      dossierReviewUnsupported:
+        'Dossier review approval requires backend rev 27 (task_dossier_review_approval).',
+      dossierReviewDiffAddStat: (n) => `+${n}`,
+      dossierReviewDiffDelStat: (n) => `-${n}`,
       ctxWindowTitle: 'Context window',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -1691,6 +1735,23 @@
       gcPillRunningTip: 'Expand and scroll to Working Threads',
       gcPillMergeable: (n) => `${n} mergeable`,
       gcPillMergeableTip: 'Locate first merge-ready worktree thread',
+      gcPillAlertDegraded: 'Sync degraded',
+      gcPillAlertStalled: (n) => `${n} stalled`,
+      gcPillAlertBoth: (n) => `Degraded, ${n} stalled`,
+      gcPillAlertTip: 'Inspect active alert or degraded status',
+      gcTracksRegionAria: 'Parallel task and thread progress tracks',
+      gcTracksMoreBtn: (n) => `+${n} more`,
+      gcTracksCollapseBtn: 'Collapse',
+      gcTracksMoreTip: (n) => `Show ${n} more parallel track${n === 1 ? '' : 's'}`,
+      gcTracksCollapseTip: 'Collapse extra parallel tracks',
+      gcTrackSelectTip: (label, isSelected) =>
+        isSelected
+          ? `Focused: ${label} (click again to return to overview)`
+          : `Click to pin and focus: ${label}`,
+      gcTrackNextTodo: (todo) => `Next: ${todo}`,
+      gcFocusTaskTip: 'Open task dossier and todo checklist',
+      gcFocusThreadViewBTip: 'Open thread conversation (View B)',
+      gcTrackReadyCountLabel: (done, total) => `Done ${done}/${total}`,
       gcPokeLines: {
         unbound: [
           'Bind a coordinator above so we can team up right away!',
@@ -3070,6 +3131,7 @@
       dossierAutoUnsupportedErr:
         '当前 Sidecar 后端版本过旧（暂不支持档案自动更新配置），请重载插件或 Antigravity 窗口。',
       dossierBgSrcAutoPill: '自动',
+      dossierBgSrcCoordPill: '总控',
       dossierBgSrcManualPill: '手动',
       dossierBgAutoRunningText: (tid) =>
         tid ? `后台正在自动整理档案 ${tid}` : '后台正在自动整理档案',
@@ -3093,6 +3155,47 @@
         task_reopened: '任务重开',
         doc_attached: '关联文档',
       },
+      dossierAutoReviewLabel: 'AI 更新需人工审核',
+      dossierAutoReviewDescGlobal:
+        '开启后，自动与手动 AI 更新档案均先暂存候选草稿，在任务档案抽屉核对行级 Diff 后再确认覆盖（默认关闭 = 自动覆盖）；确定性时间线仍零 Token 自动记录。',
+      dossierAutoReviewDescProject: (proj) =>
+        `仅覆盖项目「${proj}」的人工审核策略，或继承全局默认。`,
+      dossierAutoReviewAutoLabel: '自动覆盖',
+      dossierAutoReviewManualLabel: '需人工审核',
+      dossierAutoReviewFollow: (lbl) => `跟随全局（${lbl}）`,
+      dossierAutoReviewUnsupported:
+        '人工审核开关需要后端 rev 27（task_dossier_review_approval）支持，请重载窗口。',
+      coordTaskPendingReviewBadge: '待审阅',
+      coordTaskPendingReviewTip: '存在待审阅的 AI 档案更新草稿，点击打开任务档案核对 Diff',
+      dossierReviewCardTitle: 'AI 档案更新待审阅',
+      dossierReviewStaleWarn:
+        '草稿生成后当前档案已被时间线或人工更新，建议仔细核对 Diff 后再确认覆盖。',
+      dossierReviewDraftMissingErr:
+        '磁盘上的待审阅草稿文件已丢失或校验失败，无法直接覆盖。请点击「舍弃草稿」清理后重新触发整理。',
+      dossierReviewConflictNotice:
+        '审阅期间当前档案或候选草稿已发生变更，Diff 已自动刷新为最新版本，请核对后再操作。',
+      dossierReviewMetaGenerated: '生成于',
+      dossierReviewMetaModel: '模型',
+      dossierReviewMetaSummary: '摘要',
+      dossierReviewDiffEmpty: '当前档案与候选草稿之间未检测到行级差异。',
+      dossierReviewFoldLabel: (n) => `展开 ${n} 行未改动内容`,
+      dossierReviewUnfoldHideLabel: (n) => `收起 ${n} 行未改动内容`,
+      dossierReviewApplyBtn: '确认覆盖',
+      dossierReviewApplyStaleConfirmBtn: '再次点击确认覆盖最新改动',
+      dossierReviewApplyingBtn: '覆盖中…',
+      dossierReviewCancelConfirmBtn: '取消',
+      dossierReviewStaleConfirmHint:
+        '基准已过期：再次点击将直接覆盖期间新增的档案改动，或点击取消。',
+      dossierReviewDiscardBtn: '舍弃草稿',
+      dossierReviewDiscardingBtn: '舍弃中…',
+      dossierReviewAppliedToast: '已按审阅结果确认覆盖任务档案',
+      dossierReviewDiscardedToast: '已舍弃待审阅草稿',
+      dossierReviewReadyToast: 'AI 档案更新草稿已生成，请在概览中审阅 Diff',
+      dossierReviewNoChangeToast: '任务档案内容已最新，无需覆盖',
+      dossierReviewUnsupported:
+        '档案审阅确认需要后端 rev 27（task_dossier_review_approval）支持，请重载窗口。',
+      dossierReviewDiffAddStat: (n) => `+${n}`,
+      dossierReviewDiffDelStat: (n) => `-${n}`,
       ctxWindowTitle: '上下文窗口',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -3307,6 +3410,23 @@
       gcPillRunningTip: '展开并定位到工作线程列表',
       gcPillMergeable: (n) => `${n} 可合入`,
       gcPillMergeableTip: '定位到首个待合入 Worktree 线程',
+      gcPillAlertDegraded: '同步降级',
+      gcPillAlertStalled: (n) => `${n} 异常`,
+      gcPillAlertBoth: (n) => `同步降级，${n} 异常`,
+      gcPillAlertTip: '查看当前异常线程或后端降级状态',
+      gcTracksRegionAria: '并行任务与线程进度轨',
+      gcTracksMoreBtn: (n) => `+${n} 更多`,
+      gcTracksCollapseBtn: '收起',
+      gcTracksMoreTip: (n) => `展开其余 ${n} 条并行轨`,
+      gcTracksCollapseTip: '收起多余并行轨',
+      gcTrackSelectTip: (label, isSelected) =>
+        isSelected
+          ? `已锁定聚焦：${label}（再次点击返回总览）`
+          : `点击置顶聚焦：${label}`,
+      gcTrackNextTodo: (todo) => `下一项：${todo}`,
+      gcFocusTaskTip: '打开任务全貌档案与待办清单',
+      gcFocusThreadViewBTip: '直达该线程详情对话（View B）',
+      gcTrackReadyCountLabel: (done, total) => `就绪 ${done}/${total}`,
       gcPokeLines: {
         unbound: [
           '点右上角绑定总控，就能和我并肩作战啦！',
@@ -4684,6 +4804,7 @@
       dossierAutoUnsupportedErr:
         '目前 Sidecar 後端版本過舊（暫不支援檔案自動更新設定），請重載外掛或 Antigravity 視窗。',
       dossierBgSrcAutoPill: '自動',
+      dossierBgSrcCoordPill: '總控',
       dossierBgSrcManualPill: '手動',
       dossierBgAutoRunningText: (tid) =>
         tid ? `背景正在自動整理檔案 ${tid}` : '背景正在自動整理檔案',
@@ -4707,6 +4828,47 @@
         task_reopened: '任務重開',
         doc_attached: '關聯文件',
       },
+      dossierAutoReviewLabel: 'AI 更新需人工審核',
+      dossierAutoReviewDescGlobal:
+        '開啟後，自動與手動 AI 更新檔案均先暫存候選草稿，於任務檔案抽屜核對行級 Diff 後再確認覆寫（預設關閉 = 自動覆寫）；確定性時間線仍零 Token 自動紀錄。',
+      dossierAutoReviewDescProject: (proj) =>
+        `僅覆寫專案「${proj}」的人工審核策略，或繼承全域預設。`,
+      dossierAutoReviewAutoLabel: '自動覆寫',
+      dossierAutoReviewManualLabel: '需人工審核',
+      dossierAutoReviewFollow: (lbl) => `跟隨全域（${lbl}）`,
+      dossierAutoReviewUnsupported:
+        '人工審核開關需要後端 rev 27（task_dossier_review_approval）支援，請重新載入視窗。',
+      coordTaskPendingReviewBadge: '待審閱',
+      coordTaskPendingReviewTip: '存在待審閱的 AI 檔案更新草稿，點擊開啟任務檔案核對 Diff',
+      dossierReviewCardTitle: 'AI 檔案更新待審閱',
+      dossierReviewStaleWarn:
+        '草稿產生後目前檔案已被時間線或人工更新，建議仔細核對 Diff 後再確認覆寫。',
+      dossierReviewDraftMissingErr:
+        '磁碟上的待審閱草稿檔案已遺失或校驗失敗，無法直接覆寫。請點擊「捨棄草稿」清理後重新觸發整理。',
+      dossierReviewConflictNotice:
+        '審閱期間目前檔案或候選草稿已發生變更，Diff 已自動重新整理為最新版本，請核對後再操作。',
+      dossierReviewMetaGenerated: '產生於',
+      dossierReviewMetaModel: '模型',
+      dossierReviewMetaSummary: '摘要',
+      dossierReviewDiffEmpty: '目前檔案與候選草稿之間未偵測到行級差異。',
+      dossierReviewFoldLabel: (n) => `展開 ${n} 行未變動內容`,
+      dossierReviewUnfoldHideLabel: (n) => `收起 ${n} 行未變動內容`,
+      dossierReviewApplyBtn: '確認覆寫',
+      dossierReviewApplyStaleConfirmBtn: '再次點擊確認覆寫最新異動',
+      dossierReviewApplyingBtn: '覆寫中…',
+      dossierReviewCancelConfirmBtn: '取消',
+      dossierReviewStaleConfirmHint:
+        '基準已過期：再次點擊將直接覆寫期間新增的檔案異動，或點擊取消。',
+      dossierReviewDiscardBtn: '捨棄草稿',
+      dossierReviewDiscardingBtn: '捨棄中…',
+      dossierReviewAppliedToast: '已依審閱結果確認覆寫任務檔案',
+      dossierReviewDiscardedToast: '已捨棄待審閱草稿',
+      dossierReviewReadyToast: 'AI 檔案更新草稿已產生，請於概覽中審閱 Diff',
+      dossierReviewNoChangeToast: '任務檔案內容已最新，無需覆寫',
+      dossierReviewUnsupported:
+        '檔案審閱確認需要後端 rev 27（task_dossier_review_approval）支援，請重新載入視窗。',
+      dossierReviewDiffAddStat: (n) => `+${n}`,
+      dossierReviewDiffDelStat: (n) => `-${n}`,
       ctxWindowTitle: '上下文視窗',
       ctxRingBtnTip: (pctText, tokText) =>
         pctText && tokText
@@ -4921,6 +5083,23 @@
       gcPillRunningTip: '展開並定位到工作執行緒清單',
       gcPillMergeable: (n) => `${n} 可合入`,
       gcPillMergeableTip: '定位到首個待合入 Worktree 執行緒',
+      gcPillAlertDegraded: '同步降級',
+      gcPillAlertStalled: (n) => `${n} 異常`,
+      gcPillAlertBoth: (n) => `同步降級，${n} 異常`,
+      gcPillAlertTip: '查看目前異常執行緒或後端降級狀態',
+      gcTracksRegionAria: '並行任務與執行緒進度軌',
+      gcTracksMoreBtn: (n) => `+${n} 更多`,
+      gcTracksCollapseBtn: '收起',
+      gcTracksMoreTip: (n) => `展開其餘 ${n} 條並行軌`,
+      gcTracksCollapseTip: '收起多餘並行軌',
+      gcTrackSelectTip: (label, isSelected) =>
+        isSelected
+          ? `已鎖定聚焦：${label}（再次點擊返回總覽）`
+          : `點擊置頂聚焦：${label}`,
+      gcTrackNextTodo: (todo) => `下一項：${todo}`,
+      gcFocusTaskTip: '開啟任務全貌檔案與待辦清單',
+      gcFocusThreadViewBTip: '直達該執行緒詳情對話（View B）',
+      gcTrackReadyCountLabel: (done, total) => `就緒 ${done}/${total}`,
       gcPokeLines: {
         unbound: [
           '點右上角綁定總控，就能和我並肩作戰啦！',
@@ -5204,6 +5383,10 @@
   const dossierTodoSelectedKeys = new Set();
   let dossierTodoBulkDraft = '';
   let dossierTodoConflictNotice = '';
+  let dossierReviewConflictNotice = '';
+  let dossierReviewBusyAction = '';
+  let dossierReviewStaleConfirmKey = '';
+  const dossierReviewDiffExpandedSet = new Set();
   let dossierTodoImeComposing = false;
   let dossierTodoDragState = null;
   let deferredDossierSnapshot = null;
@@ -5398,6 +5581,8 @@
   applyStatusTintMode(statusTintMode);
   let lastGoalCompanionKey = '';
   let goalCompanionLastState = null;
+  let goalCompanionSelectedTrackKey = null;
+  let goalCompanionTracksExpanded = false;
   let goalCompanionPokeCount = 0;
   let goalCompanionPokeActive = false;
   let goalCompanionPokeMood = '';
@@ -5585,6 +5770,7 @@
   let dossierAutoDirtyByUser = false;
   let dossierAutoDraftMode = '';
   let dossierAutoDraftCooldownMin = '';
+  let dossierAutoDraftRequireReview = '';
   let dossierAutoToastTimer = null;
   let externalCodexExpanded = false;
   let externalCodexLoading = false;
@@ -5781,6 +5967,12 @@
   const elDossierAutoStatusBadge = document.getElementById('dossier-auto-status-badge');
   const elSetDossierAutoMode = document.getElementById('set-dossier-auto-mode');
   const elSetDossierAutoCooldown = document.getElementById('set-dossier-auto-cooldown');
+  const elBtnDossierAutoReviewSwitch = document.getElementById('btn-dossier-auto-review-switch');
+  const elValDossierAutoReview = document.getElementById('val-dossier-auto-review');
+  const elDossierAutoReviewSeg = document.getElementById('dossier-auto-review-seg');
+  const elBtnDossierReviewInherit = document.getElementById('btn-dossier-review-inherit');
+  const elBtnDossierReviewFalse = document.getElementById('btn-dossier-review-false');
+  const elBtnDossierReviewTrue = document.getElementById('btn-dossier-review-true');
   const elDossierAutoSettingsMeta = document.getElementById('dossier-auto-settings-meta');
   const elDossierAutoUnsupportedHint = document.getElementById('dossier-auto-unsupported-hint');
   const elBtnDossierAutoSave = document.getElementById('btn-dossier-auto-save');
@@ -6157,6 +6349,11 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+    if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+    if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
+    if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
     clearToast();
     return true;
@@ -6257,6 +6454,13 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
         if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
         if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+        if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+        if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+        if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+        if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
+        if (typeof dossierReviewDiffExpandedSet !== 'undefined') {
+          dossierReviewDiffExpandedSet.clear();
+        }
         if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
         clearToast({ onlyTone: 'err' });
       } else if (openThreadId && lastRenderedItems === null && !threadRefreshInFlight) {
@@ -11034,6 +11238,19 @@
         `<span class="pt-ctask-cnt is-roadmap${rmDone >= rmTotal ? ' is-done' : ''} tabular" title="${esc(rmTitle)}">${esc(t.coordTaskRoadmapBadge(rmDone, rmTotal))}</span>`,
       );
     }
+    const reviewCap =
+      typeof supportsTaskDossierReviewApproval === 'function' && supportsTaskDossierReviewApproval();
+    const hasPendingReview = Boolean(
+      reviewCap &&
+        (task.dossierPendingReview?.status === 'pending_review' ||
+          (task.lastDossierRefresh?.status === 'pending_review' &&
+            !String(task.lastDossierRefresh?.dismissedAt || '').trim())),
+    );
+    if (hasPendingReview && t.coordTaskPendingReviewBadge) {
+      countChips.push(
+        `<button type="button" class="pt-ctask-cnt is-review" data-action="coord-task-dossier-review" data-task-key="${esc(taskKey)}" title="${esc(t.coordTaskPendingReviewTip || t.coordTaskPendingReviewBadge)}">${esc(t.coordTaskPendingReviewBadge)}</button>`,
+      );
+    }
 
     const summaryHtml = task.summary
       ? `<div class="pt-ctask-summary">${esc(task.summary)}</div>`
@@ -12614,6 +12831,14 @@
           }
           return;
         }
+        if (action === 'coord-task-dossier-review') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof openTaskDossierDrawer === 'function') {
+            openTaskDossierDrawer(tkKey, { view: 'overview', focusReview: true });
+          }
+          return;
+        }
         if (action === 'coord-arch-task-threads') {
           e.stopPropagation?.();
           const tkKey = actionEl.dataset?.taskKey || '';
@@ -12649,7 +12874,7 @@
         if (
           !hdrEl ||
           e.target?.closest?.(
-            'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"]',
+            'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"]',
           )
         ) {
           return;
@@ -12887,6 +13112,30 @@
     `;
   }
 
+  function renderDossierTriggerSourcePillHtml(triggerSource, autoReason = '', t = L()) {
+    const rawSrc = String(triggerSource || '').trim().toLowerCase();
+    const normSrc =
+      rawSrc === 'auto' ? 'auto' : rawSrc === 'coordinator' ? 'coordinator' : 'manual';
+    const isAuto = normSrc === 'auto';
+    const cleanReason = String(autoReason || '').trim().toLowerCase();
+    const reasonLabel =
+      isAuto && cleanReason ? String(t.dossierAutoReasonLabels?.[cleanReason] || '') : '';
+    const srcPillTitle = reasonLabel ? ` title="${esc(reasonLabel)}"` : '';
+    const clsSuffix =
+      normSrc === 'auto'
+        ? 'is-auto'
+        : normSrc === 'coordinator'
+          ? 'is-coordinator'
+          : 'is-manual';
+    const srcLabel =
+      normSrc === 'auto'
+        ? t.dossierBgSrcAutoPill
+        : normSrc === 'coordinator'
+          ? t.dossierBgSrcCoordPill
+          : t.dossierBgSrcManualPill;
+    return `<span class="pt-dossier-bg-src-pill ${clsSuffix}"${srcPillTitle}>${esc(srcLabel)}</span>`;
+  }
+
   function renderTaskDossierBgBar() {
     const barEl =
       typeof elDossierBgRefreshBar !== 'undefined' && elDossierBgRefreshBar
@@ -12905,6 +13154,9 @@
       !bg ||
       dismissed ||
       status === 'applied' ||
+      status === 'ok' ||
+      status === 'pending_review' ||
+      status === 'discarded' ||
       (status !== 'running' &&
         status !== 'conflict' &&
         status !== 'failed' &&
@@ -12922,7 +13174,13 @@
     const t = L();
     const tid = String(bg.threadId || '').trim();
     const dispId = String(bg.localId || tid || '').trim();
-    const triggerSource = bg.triggerSource === 'auto' ? 'auto' : 'manual';
+    const rawTriggerSource = String(bg.triggerSource || '').trim().toLowerCase();
+    const triggerSource =
+      rawTriggerSource === 'auto'
+        ? 'auto'
+        : rawTriggerSource === 'coordinator'
+          ? 'coordinator'
+          : 'manual';
     const isAuto = triggerSource === 'auto';
     const autoReason = String(bg.autoReason || '').trim().toLowerCase();
     const reasonLabel = isAuto && autoReason ? String(t.dossierAutoReasonLabels?.[autoReason] || '') : '';
@@ -12949,15 +13207,14 @@
       canApply,
       Boolean(dossierActionBusy),
     ]);
-    barEl.className = `pt-dossier-bg-bar is-${status}${isAuto ? ' is-auto' : ' is-manual'}`;
+    barEl.className = `pt-dossier-bg-bar is-${status} is-${triggerSource}`;
     barEl.hidden = false;
     if (lastDossierBgBarSig === sig && barEl.innerHTML) {
       return;
     }
     lastDossierBgBarSig = sig;
 
-    const srcPillTitle = reasonLabel ? ` title="${esc(reasonLabel)}"` : '';
-    const srcPillHtml = `<span class="pt-dossier-bg-src-pill ${isAuto ? 'is-auto' : 'is-manual'}"${srcPillTitle}>${esc(isAuto ? t.dossierBgSrcAutoPill : t.dossierBgSrcManualPill)}</span>`;
+    const srcPillHtml = renderDossierTriggerSourcePillHtml(triggerSource, autoReason, t);
 
     let dotHtml = '<span class="sdot" aria-hidden="true"></span>';
     let titleHtml = '';
@@ -13529,6 +13786,10 @@
     dossierTodoSelectedKeys.clear();
     dossierTodoBulkDraft = '';
     dossierTodoConflictNotice = '';
+    if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+    if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
+    if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     dossierTodoImeComposing = false;
   }
 
@@ -13742,6 +14003,349 @@
     return `<div id="dossier-overview-todos" class="pt-dossier-todos-body pt-dossier-todos-interactive">${conflictBannerHtml}${staticFallbackHtml}${toolbarHtml}${rowsHtml}${bulkBarHtml}</div>`;
   }
 
+  function getActiveDossierPendingReview() {
+    if (typeof supportsTaskDossierReviewApproval !== 'function' || !supportsTaskDossierReviewApproval()) {
+      return null;
+    }
+    const pr = dossierData?.pendingReview;
+    if (!pr || typeof pr !== 'object' || pr.status !== 'pending_review') return null;
+    return pr;
+  }
+
+  function splitDossierDiffLines(rawText) {
+    const norm = String(rawText ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    if (!norm) return [];
+    const lines = norm.split('\n');
+    if (lines.length > 0 && lines[lines.length - 1] === '') {
+      lines.pop();
+    }
+    return lines;
+  }
+
+  function computeDossierLineDiff(currentText, candidateText) {
+    const oldLines = splitDossierDiffLines(currentText);
+    const newLines = splitDossierDiffLines(candidateText);
+    const oldLen = oldLines.length;
+    const newLen = newLines.length;
+    let prefix = 0;
+    while (prefix < oldLen && prefix < newLen && oldLines[prefix] === newLines[prefix]) {
+      prefix += 1;
+    }
+    let suffix = 0;
+    while (
+      suffix < oldLen - prefix &&
+      suffix < newLen - prefix &&
+      oldLines[oldLen - 1 - suffix] === newLines[newLen - 1 - suffix]
+    ) {
+      suffix += 1;
+    }
+
+    const out = [];
+    for (let i = 0; i < prefix; i += 1) {
+      out.push({ type: 'equal', oldLine: i + 1, newLine: i + 1, text: oldLines[i] });
+    }
+
+    const midOld = oldLines.slice(prefix, oldLen - suffix);
+    const midNew = newLines.slice(prefix, newLen - suffix);
+    const m = midOld.length;
+    const n = midNew.length;
+
+    if (m === 0 && n === 0) {
+      // Identical content
+    } else if (m === 0) {
+      for (let j = 0; j < n; j += 1) {
+        out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+      }
+    } else if (n === 0) {
+      for (let i = 0; i < m; i += 1) {
+        out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+      }
+    } else if (m * n <= 250_000) {
+      const cols = n + 1;
+      const dp =
+        typeof Int32Array === 'function'
+          ? new Int32Array((m + 1) * cols)
+          : new Array((m + 1) * cols).fill(0);
+      for (let i = m - 1; i >= 0; i -= 1) {
+        const rowOff = i * cols;
+        const nextRowOff = (i + 1) * cols;
+        const aLine = midOld[i];
+        for (let j = n - 1; j >= 0; j -= 1) {
+          if (aLine === midNew[j]) {
+            dp[rowOff + j] = dp[nextRowOff + j + 1] + 1;
+          } else {
+            const down = dp[nextRowOff + j];
+            const right = dp[rowOff + j + 1];
+            dp[rowOff + j] = down >= right ? down : right;
+          }
+        }
+      }
+      let i = 0;
+      let j = 0;
+      while (i < m && j < n) {
+        if (midOld[i] === midNew[j]) {
+          out.push({
+            type: 'equal',
+            oldLine: prefix + i + 1,
+            newLine: prefix + j + 1,
+            text: midOld[i],
+          });
+          i += 1;
+          j += 1;
+        } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) {
+          out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+          i += 1;
+        } else {
+          out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+          j += 1;
+        }
+      }
+      while (i < m) {
+        out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+        i += 1;
+      }
+      while (j < n) {
+        out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+        j += 1;
+      }
+    } else {
+      for (let i = 0; i < m; i += 1) {
+        out.push({ type: 'del', oldLine: prefix + i + 1, newLine: null, text: midOld[i] });
+      }
+      for (let j = 0; j < n; j += 1) {
+        out.push({ type: 'add', oldLine: null, newLine: prefix + j + 1, text: midNew[j] });
+      }
+    }
+
+    for (let k = 0; k < suffix; k += 1) {
+      const oi = oldLen - suffix + k;
+      const ni = newLen - suffix + k;
+      out.push({ type: 'equal', oldLine: oi + 1, newLine: ni + 1, text: oldLines[oi] });
+    }
+    return out;
+  }
+
+  function groupDossierDiffHunks(diffLines, { contextLines = 3, minCollapse = 5 } = {}) {
+    const lines = Array.isArray(diffLines) ? diffLines : [];
+    const total = lines.length;
+    if (total === 0) return [];
+    const keepVisible = new Array(total).fill(false);
+    let hasChanges = false;
+    for (let i = 0; i < total; i += 1) {
+      if (lines[i] && lines[i].type !== 'equal') {
+        hasChanges = true;
+        const start = Math.max(0, i - contextLines);
+        const end = Math.min(total - 1, i + contextLines);
+        for (let k = start; k <= end; k += 1) {
+          keepVisible[k] = true;
+        }
+      }
+    }
+    if (!hasChanges) {
+      if (total >= minCollapse) {
+        return [{ type: 'collapsed', id: 'fold-0', lines }];
+      }
+      return [{ type: 'lines', lines }];
+    }
+
+    let idx = 0;
+    while (idx < total) {
+      if (!keepVisible[idx]) {
+        let end = idx;
+        while (end < total && !keepVisible[end]) end += 1;
+        if (end - idx < minCollapse) {
+          for (let k = idx; k < end; k += 1) keepVisible[k] = true;
+        }
+        idx = end;
+      } else {
+        idx += 1;
+      }
+    }
+
+    const segments = [];
+    let foldSeq = 0;
+    let cur = 0;
+    while (cur < total) {
+      if (keepVisible[cur]) {
+        const chunk = [];
+        while (cur < total && keepVisible[cur]) {
+          chunk.push(lines[cur]);
+          cur += 1;
+        }
+        segments.push({ type: 'lines', lines: chunk });
+      } else {
+        const chunk = [];
+        while (cur < total && !keepVisible[cur]) {
+          chunk.push(lines[cur]);
+          cur += 1;
+        }
+        segments.push({ type: 'collapsed', id: `fold-${foldSeq++}`, lines: chunk });
+      }
+    }
+    return segments;
+  }
+
+  function renderTaskDossierReviewDiffRowHtml(line) {
+    const kind = line.type === 'add' ? 'is-add' : line.type === 'del' ? 'is-del' : 'is-ctx';
+    const sign = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ';
+    const oldNum = Number.isInteger(line.oldLine) ? String(line.oldLine) : '';
+    const newNum = Number.isInteger(line.newLine) ? String(line.newLine) : '';
+    const textVal = line.text === '' ? ' ' : line.text;
+    return `<div class="pt-dossier-diff-line ${kind}"><span class="pt-dossier-diff-ln is-old tabular" aria-hidden="true">${esc(oldNum)}</span><span class="pt-dossier-diff-ln is-new tabular" aria-hidden="true">${esc(newNum)}</span><span class="pt-dossier-diff-sign" aria-hidden="true">${sign}</span><span class="pt-dossier-diff-code mono">${esc(textVal)}</span></div>`;
+  }
+
+  function getDossierReviewConfirmKey(pr, taskKey = typeof openDossierTaskKey !== 'undefined' ? openDossierTaskKey : '') {
+    if (!pr || pr.status !== 'pending_review') return '';
+    const candSha = String(pr.candidateSha256 || '').trim();
+    const curSha = String(pr.currentSha256 || '').trim();
+    const cleanKey = String(taskKey || '').trim();
+    if (!candSha || !curSha) return '';
+    return `${cleanKey}::${candSha}::${curSha}`;
+  }
+
+  function renderTaskDossierReviewPanelHtml(d, pr, t = L()) {
+    if (!pr || pr.status !== 'pending_review') return '';
+    const isAuto = String(pr.triggerSource || '').trim().toLowerCase() === 'auto';
+    const autoReason = String(pr.autoReason || '').trim().toLowerCase();
+    const reasonLabel =
+      isAuto && autoReason ? String(t.dossierAutoReasonLabels?.[autoReason] || '') : '';
+    const srcPillHtml = renderDossierTriggerSourcePillHtml(pr.triggerSource, pr.autoReason, t);
+    const dispTid = String(pr.localId || pr.threadId || '').trim();
+    const tidHtml = dispTid ? `<span class="tid-pill mono">${esc(dispTid)}</span>` : '';
+
+    const isDraftMissing = Boolean(pr.draftMissing || pr.checksumMismatch);
+    const currentText = d && d.exists ? String(d.content || d.markdown || '') : '';
+    const candidateText = isDraftMissing ? '' : String(pr.candidateContent || '');
+    const candSha = String(pr.candidateSha256 || '').trim();
+    const curSha = String(pr.currentSha256 ?? d?.contentSha256 ?? '').trim();
+
+    let addCount = 0;
+    let delCount = 0;
+    let diffBodyHtml = '';
+    if (!isDraftMissing) {
+      const diffLines = computeDossierLineDiff(currentText, candidateText);
+      for (const ln of diffLines) {
+        if (ln.type === 'add') addCount += 1;
+        else if (ln.type === 'del') delCount += 1;
+      }
+      if (addCount === 0 && delCount === 0) {
+        diffBodyHtml = `<div class="pt-dossier-diff-empty">${esc(t.dossierReviewDiffEmpty)}</div>`;
+      } else {
+        const segments = groupDossierDiffHunks(diffLines, { contextLines: 3, minCollapse: 5 });
+        const segHtml = segments
+          .map((seg) => {
+            if (seg.type === 'collapsed') {
+              const foldKey = `${candSha.slice(0, 12)}:${curSha.slice(0, 12)}:${seg.id}`;
+              const expanded =
+                typeof dossierReviewDiffExpandedSet !== 'undefined' &&
+                dossierReviewDiffExpandedSet.has(foldKey);
+              const count = seg.lines.length;
+              const foldLabel = expanded
+                ? t.dossierReviewUnfoldHideLabel(count)
+                : t.dossierReviewFoldLabel(count);
+              const foldBtn = `<button type="button" class="pt-dossier-diff-fold-btn${expanded ? ' is-expanded' : ''}" data-action="dossier-review-toggle-fold" data-fold-key="${esc(foldKey)}" aria-expanded="${expanded ? 'true' : 'false'}">${esc(foldLabel)}</button>`;
+              if (!expanded) return foldBtn;
+              return `${foldBtn}<div class="pt-dossier-diff-fold-lines">${seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('')}</div>`;
+            }
+            return seg.lines.map(renderTaskDossierReviewDiffRowHtml).join('');
+          })
+          .join('');
+        diffBodyHtml = `<div class="pt-dossier-diff-box" role="region" aria-label="${esc(t.dossierReviewCardTitle)}">${segHtml}</div>`;
+      }
+    }
+
+    const statsHtml =
+      !isDraftMissing && (addCount > 0 || delCount > 0)
+        ? `<span class="pt-dossier-diff-stats tabular"><span class="pt-dossier-diff-stat is-add">${esc(t.dossierReviewDiffAddStat(addCount))}</span><span class="pt-dossier-diff-stat is-del">${esc(t.dossierReviewDiffDelStat(delCount))}</span></span>`
+        : '';
+
+    const metaItems = [];
+    const genIso = String(pr.generatedAt || pr.finishedAt || pr.updatedAt || '').trim();
+    if (genIso) {
+      metaItems.push(
+        `<span class="pt-dossier-review-meta-item"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaGenerated)}</span> <span class="o2-time" data-rel-ts="${esc(genIso)}" data-rel-fmt="ago">${esc(relTimeAgo(genIso))}</span></span>`,
+      );
+    }
+    if (pr.model) {
+      metaItems.push(
+        `<span class="pt-dossier-review-meta-item"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaModel)}</span> <code class="pt-dossier-review-model mono">${esc(pr.model)}</code></span>`,
+      );
+    }
+    if (reasonLabel) {
+      metaItems.push(
+        `<span class="pt-dossier-review-meta-item">${esc(reasonLabel)}</span>`,
+      );
+    }
+    const metaHtml = metaItems.length
+      ? `<div class="pt-dossier-review-meta">${metaItems.join('')}</div>`
+      : '';
+    const summaryHtml = pr.summary
+      ? `<div class="pt-dossier-review-summary"><span class="pt-dossier-meta-lbl">${esc(t.dossierReviewMetaSummary)}</span><span>${esc(pr.summary)}</span></div>`
+      : '';
+
+    const conflictHtml =
+      typeof dossierReviewConflictNotice !== 'undefined' && dossierReviewConflictNotice
+        ? `<div class="pt-dossier-review-alert is-conflict" role="alert"><span class="pt-dossier-review-alert-text">${esc(dossierReviewConflictNotice)}</span><button type="button" class="row-act" data-action="dossier-review-dismiss-conflict">${esc(t.dossierBgCloseBtn)}</button></div>`
+        : '';
+    const confirmKey = getDossierReviewConfirmKey({
+      status: pr.status,
+      candidateSha256: candSha,
+      currentSha256: curSha,
+    });
+    const isStaleArmed = Boolean(
+      pr.staleBase &&
+        !isDraftMissing &&
+        confirmKey &&
+        typeof dossierReviewStaleConfirmKey !== 'undefined' &&
+        dossierReviewStaleConfirmKey === confirmKey,
+    );
+    const staleHtml = pr.staleBase
+      ? `<div class="pt-dossier-review-alert is-stale${isStaleArmed ? ' is-armed' : ''}" role="status">${esc(isStaleArmed ? t.dossierReviewStaleConfirmHint : t.dossierReviewStaleWarn)}</div>`
+      : '';
+    const missingHtml = isDraftMissing
+      ? `<div class="pt-dossier-review-alert is-missing" role="alert">${esc(t.dossierReviewDraftMissingErr)}</div>`
+      : '';
+
+    const isApplying = dossierActionBusy && dossierReviewBusyAction === 'apply';
+    const isDiscarding = dossierActionBusy && dossierReviewBusyAction === 'discard';
+    const applyDisabledAttr = dossierActionBusy || isDraftMissing ? ' disabled' : '';
+    const discardDisabledAttr = dossierActionBusy ? ' disabled' : '';
+    const applyBtnClass = isStaleArmed ? 'btn-danger is-stale-confirm' : 'btn-solid';
+    const applyBtnLabel = isApplying
+      ? t.dossierReviewApplyingBtn
+      : isStaleArmed
+        ? t.dossierReviewApplyStaleConfirmBtn
+        : t.dossierReviewApplyBtn;
+    const cancelConfirmHtml = isStaleArmed
+      ? `<button type="button" id="btn-dossier-review-cancel-confirm" class="btn-secondary is-stale-cancel" data-action="dossier-review-cancel-confirm"${discardDisabledAttr}>${esc(t.dossierReviewCancelConfirmBtn)}</button>`
+      : '';
+
+    return `
+      <section id="dossier-review-panel" class="pt-card pt-dossier-review-card${pr.staleBase ? ' is-stale' : ''}${isDraftMissing ? ' is-missing' : ''}" data-candidate-sha="${esc(candSha)}" data-current-sha="${esc(curSha)}">
+        <div class="pt-dossier-review-hdr">
+          <div class="pt-dossier-review-title-wrap">
+            <span class="sdot warn" aria-hidden="true"></span>
+            <span class="pt-dossier-review-title">${esc(t.dossierReviewCardTitle)}</span>
+            ${srcPillHtml}
+            ${tidHtml}
+          </div>
+          ${statsHtml}
+        </div>
+        ${metaHtml}
+        ${summaryHtml}
+        ${conflictHtml}
+        ${staleHtml}
+        ${missingHtml}
+        ${diffBodyHtml}
+        <div class="pt-dossier-review-actions">
+          <button type="button" id="btn-dossier-review-apply" class="${applyBtnClass}" data-action="dossier-review-apply" data-stale-armed="${isStaleArmed ? '1' : '0'}" data-expected-current-sha="${esc(curSha)}" data-expected-candidate-sha="${esc(candSha)}"${applyDisabledAttr}>${esc(applyBtnLabel)}</button>
+          ${cancelConfirmHtml}
+          <button type="button" id="btn-dossier-review-discard" class="btn-secondary" data-action="dossier-review-discard" data-expected-candidate-sha="${esc(candSha)}"${discardDisabledAttr}>${esc(isDiscarding ? t.dossierReviewDiscardingBtn : t.dossierReviewDiscardBtn)}</button>
+        </div>
+      </section>
+    `;
+  }
+
   function renderTaskDossierOverviewPane() {
     const pane =
       typeof elDossierPaneOverview !== 'undefined' && elDossierPaneOverview
@@ -13823,6 +14427,14 @@
       typeof supportsTaskDossierBackgroundRefresh === 'function' &&
       supportsTaskDossierBackgroundRefresh();
     const bgRunning = Boolean(bgCap && getActiveDossierBgRefresh()?.status === 'running');
+    const reviewCap =
+      typeof supportsTaskDossierReviewApproval === 'function' &&
+      supportsTaskDossierReviewApproval();
+    const activePendingReview = reviewCap ? getActiveDossierPendingReview() : null;
+    const expandedFoldsSig =
+      activePendingReview && typeof dossierReviewDiffExpandedSet !== 'undefined'
+        ? [...dossierReviewDiffExpandedSet].sort().join(',')
+        : '';
     const mdContent = String(d.content || d.markdown || '').trim();
     const selectedSig = useInteractiveTodos
       ? [...dossierTodoSelectedIndices].sort((a, b) => a - b).join(',')
@@ -13855,6 +14467,17 @@
       dossierError || '',
       bgCap,
       bgRunning,
+      reviewCap,
+      Boolean(activePendingReview),
+      String(activePendingReview?.candidateSha256 || ''),
+      String(activePendingReview?.currentSha256 || ''),
+      String(activePendingReview?.generatedAt || ''),
+      Boolean(activePendingReview?.staleBase),
+      Boolean(activePendingReview?.draftMissing || activePendingReview?.checksumMismatch),
+      typeof dossierReviewConflictNotice !== 'undefined' ? String(dossierReviewConflictNotice || '') : '',
+      typeof dossierReviewBusyAction !== 'undefined' ? String(dossierReviewBusyAction || '') : '',
+      typeof dossierReviewStaleConfirmKey !== 'undefined' ? String(dossierReviewStaleConfirmKey || '') : '',
+      expandedFoldsSig,
       Boolean(dossierActionBusy),
       String(d.contentSha256 || ''),
       d.exists ? mdContent.length : 0,
@@ -13954,6 +14577,9 @@
     const inlineWarnHtml = dossierError
       ? `<div class="msg-err pt-dossier-inline-err">${esc(dossierError)}</div>`
       : '';
+    const reviewPanelHtml = activePendingReview
+      ? renderTaskDossierReviewPanelHtml(d, activePendingReview, t)
+      : '';
 
     if (!d.exists) {
       const busyAttr = dossierActionBusy ? ' disabled' : '';
@@ -13970,6 +14596,7 @@
           `;
       pane.innerHTML = `
         ${inlineWarnHtml}
+        ${reviewPanelHtml}
         ${metaCardHtml}
         <div class="pt-card pt-dossier-empty-card">
           <div class="pt-dossier-empty-title">${esc(t.dossierEmptyTitle)}</div>
@@ -13992,6 +14619,7 @@
       </div>`;
     pane.innerHTML = `
       ${inlineWarnHtml}
+      ${reviewPanelHtml}
       ${metaCardHtml}
       ${mdCardHtml}
     `;
@@ -14297,6 +14925,44 @@
       .toLowerCase();
     const nextThreadId = String(nextBg?.threadId || '').trim();
 
+    let resolvedPendingReview =
+      'pendingReview' in nextData
+        ? nextData.pendingReview
+        : prevSameTask && 'pendingReview' in prevSameTask
+          ? prevSameTask.pendingReview
+          : null;
+    if (
+      !('pendingReview' in nextData) &&
+      resolvedPendingReview &&
+      typeof resolvedPendingReview === 'object' &&
+      nextData.dossier &&
+      typeof nextData.dossier.contentSha256 === 'string'
+    ) {
+      const latestCurSha = nextData.dossier.contentSha256;
+      resolvedPendingReview = {
+        ...resolvedPendingReview,
+        currentSha256: latestCurSha,
+        staleBase: latestCurSha !== String(resolvedPendingReview.baseSha256 || ''),
+      };
+    }
+
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined' && dossierReviewStaleConfirmKey) {
+      const nextConfirmKey =
+        typeof getDossierReviewConfirmKey === 'function'
+          ? getDossierReviewConfirmKey(resolvedPendingReview, cleanKey)
+          : '';
+      if (
+        !resolvedPendingReview ||
+        !resolvedPendingReview.staleBase ||
+        resolvedPendingReview.draftMissing ||
+        resolvedPendingReview.checksumMismatch ||
+        !nextConfirmKey ||
+        dossierReviewStaleConfirmKey !== nextConfirmKey
+      ) {
+        dossierReviewStaleConfirmKey = '';
+      }
+    }
+
     dossierData = {
       ...(prevSameTask && typeof prevSameTask === 'object' ? prevSameTask : {}),
       ...nextData,
@@ -14307,22 +14973,46 @@
         : prevSameTask && 'backgroundRefresh' in prevSameTask
           ? { backgroundRefresh: prevSameTask.backgroundRefresh }
           : {}),
+      pendingReview: resolvedPendingReview,
     };
     dossierDataTaskKey = cleanKey;
     dossierError = '';
     dossierLoading = false;
 
+    const sameBgThread = !prevThreadId || !nextThreadId || prevThreadId === nextThreadId;
     const transitionedRunningToApplied = Boolean(
       allowTransitionToast &&
         prevStatus === 'running' &&
         nextStatus === 'applied' &&
-        (!prevThreadId || !nextThreadId || prevThreadId === nextThreadId),
+        sameBgThread,
+    );
+    const transitionedRunningToPendingReview = Boolean(
+      allowTransitionToast &&
+        prevStatus === 'running' &&
+        nextStatus === 'pending_review' &&
+        sameBgThread,
+    );
+    const transitionedRunningToOk = Boolean(
+      allowTransitionToast &&
+        prevStatus === 'running' &&
+        nextStatus === 'ok' &&
+        sameBgThread,
     );
     if (transitionedRunningToApplied) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
       if (typeof refreshBoard === 'function') refreshBoard(true);
       flashToast(L().dossierBgAppliedToast, 'ok', 3200);
+    } else if (transitionedRunningToPendingReview) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(L().dossierReviewReadyToast, 'ok', 3200);
+    } else if (transitionedRunningToOk) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+      flashToast(L().dossierReviewNoChangeToast, 'ok', 2800);
     }
     if (openDossierTaskKey === cleanKey) {
       renderTaskDossierScreen();
@@ -14790,6 +15480,48 @@
     if (toastMsg) flashToast(toastMsg, 'warn', 4200);
   }
 
+  async function handleDossierReviewConflict(targetTaskKey, payload = null, fallbackMsg = '') {
+    const cleanKey = String(targetTaskKey || '').trim();
+    if (payload && typeof payload === 'object') {
+      inspectServerInfo(payload, { expectServerInfo: false });
+    }
+    const noticeMsg = String(
+      L().dossierReviewConflictNotice || payload?.error || fallbackMsg || '',
+    ).trim();
+    if (typeof dossierReviewConflictNotice !== 'undefined') {
+      dossierReviewConflictNotice = noticeMsg;
+    }
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+      dossierReviewStaleConfirmKey = '';
+    }
+    if (openDossierTaskKey === cleanKey) {
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        (payload.task || payload.dossier || 'pendingReview' in payload || 'backgroundRefresh' in payload)
+      ) {
+        applyDossierDataSnapshot(
+          {
+            ...(payload.task ? { task: payload.task } : {}),
+            ...(payload.dossier ? { dossier: payload.dossier } : {}),
+            ...('backgroundRefresh' in payload
+              ? { backgroundRefresh: payload.backgroundRefresh }
+              : {}),
+            ...('pendingReview' in payload ? { pendingReview: payload.pendingReview } : {}),
+          },
+          cleanKey,
+          { allowTransitionToast: false },
+        );
+      } else {
+        await loadTaskDossier(cleanKey, { silent: true });
+      }
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof refreshBoard === 'function') refreshBoard(true);
+    }
+    if (noticeMsg) flashToast(noticeMsg, 'warn', 4200);
+  }
+
   function buildOptimisticTodoToggleSnapshot(baseData, { todoIndex, lineIndex, checked }) {
     if (!baseData || typeof baseData !== 'object') return null;
     const d = baseData.dossier && typeof baseData.dossier === 'object' ? baseData.dossier : null;
@@ -14879,6 +15611,16 @@
       flashToast(t.dossierTodoReorderUnsupported, 'warn', 4200);
       return null;
     }
+    const isReviewAction =
+      action === 'apply_pending_review' || action === 'discard_pending_review';
+    if (
+      isReviewAction &&
+      (typeof supportsTaskDossierReviewApproval !== 'function' ||
+        !supportsTaskDossierReviewApproval())
+    ) {
+      flashToast(t.dossierReviewUnsupported, 'warn', 4200);
+      return null;
+    }
     const targetTaskKey = String(openDossierTaskKey || '').trim();
     if (!targetTaskKey || dossierActionBusy) return null;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
@@ -14929,9 +15671,12 @@
     let didSucceed = false;
     let updatedAttachErrInPlace = false;
     dossierActionBusy = true;
+    if (isReviewAction && typeof dossierReviewBusyAction !== 'undefined') {
+      dossierReviewBusyAction = action === 'apply_pending_review' ? 'apply' : 'discard';
+    }
     if (triggerBtn) triggerBtn.disabled = true;
     if (action === 'attach_doc') setDossierAttachFormBusy(true);
-    if (isTodoEditAction || isTodoAdvanceAction || isTodoReorderAction) {
+    if (isTodoEditAction || isTodoAdvanceAction || isTodoReorderAction || isReviewAction) {
       renderTaskDossierScreen();
     } else {
       syncTaskDossierHeader();
@@ -14957,10 +15702,34 @@
       }
       if (
         res?.errorCode === 'dossier_conflict' ||
-        (res?.statusCode === 409 && res?.dossier)
+        (res?.statusCode === 409 && (res?.dossier || 'pendingReview' in (res || {})))
       ) {
         rollbackOptimisticToggle();
-        await handleDossierTodoConflict(targetTaskKey, res, res?.error);
+        if (isReviewAction) {
+          await handleDossierReviewConflict(targetTaskKey, res, res?.error);
+        } else {
+          await handleDossierTodoConflict(targetTaskKey, res, res?.error);
+        }
+        return null;
+      }
+      if (
+        !res?.ok &&
+        isReviewAction &&
+        (res?.errorCode === 'draft_missing' || res?.errorCode === 'draft_checksum_mismatch')
+      ) {
+        if (res?.dossier || res?.task || 'pendingReview' in (res || {})) {
+          applyDossierDataSnapshot(
+            {
+              ...(res.task ? { task: res.task } : {}),
+              ...(res.dossier ? { dossier: res.dossier } : {}),
+              ...('backgroundRefresh' in res ? { backgroundRefresh: res.backgroundRefresh } : {}),
+              ...('pendingReview' in res ? { pendingReview: res.pendingReview } : {}),
+            },
+            targetTaskKey,
+            { allowTransitionToast: false },
+          );
+        }
+        flashToast(res?.error || L().dossierReviewDraftMissingErr, 'err', 4200);
         return null;
       }
       if (
@@ -15095,6 +15864,7 @@
             ...(res.task ? { task: res.task } : {}),
             ...(res.dossier ? { dossier: res.dossier } : {}),
             ...('backgroundRefresh' in res ? { backgroundRefresh: res.backgroundRefresh } : {}),
+            ...('pendingReview' in res ? { pendingReview: res.pendingReview } : {}),
           },
           targetTaskKey,
           { allowTransitionToast: false },
@@ -15106,6 +15876,16 @@
             if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
             if (typeof refreshBoard === 'function') refreshBoard(true);
             flashToast(L().dossierBgAppliedToast, 'ok', 3200);
+          } else if (res.backgroundRefresh?.status === 'pending_review') {
+            if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+            if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+            if (typeof refreshBoard === 'function') refreshBoard(true);
+            flashToast(L().dossierReviewReadyToast, 'ok', 3200);
+          } else if (res.backgroundRefresh?.status === 'ok') {
+            if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+            if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+            if (typeof refreshBoard === 'function') refreshBoard(true);
+            flashToast(L().dossierReviewNoChangeToast, 'ok', 2800);
           } else {
             flashToast(
               res.deduplicated ? L().dossierBgDeduplicatedToast : L().dossierBgStartedToast,
@@ -15121,6 +15901,37 @@
           if (typeof refreshBoard === 'function') refreshBoard(true);
           flashToast(L().dossierBgAppliedToast, 'ok', 3200);
         }
+        return res;
+      }
+      if (isReviewAction) {
+        if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+        if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
+        if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
+        if ('backgroundRefresh' in res || 'pendingReview' in res || res.task || res.dossier) {
+          applyDossierDataSnapshot(
+            {
+              ...(res.task ? { task: res.task } : {}),
+              ...(res.dossier ? { dossier: res.dossier } : {}),
+              ...('backgroundRefresh' in res ? { backgroundRefresh: res.backgroundRefresh } : {}),
+              ...('pendingReview' in res ? { pendingReview: res.pendingReview } : {}),
+            },
+            targetTaskKey,
+            { allowTransitionToast: false },
+          );
+        } else {
+          await loadTaskDossier(targetTaskKey, { silent: true });
+        }
+        if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) return res;
+        if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof refreshBoard === 'function') refreshBoard(true);
+        flashToast(
+          action === 'apply_pending_review'
+            ? L().dossierReviewAppliedToast
+            : L().dossierReviewDiscardedToast,
+          'ok',
+          3200,
+        );
         return res;
       }
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
@@ -15146,14 +15957,46 @@
       const errCode = String(err?.errorCode || errPayload?.errorCode || '').trim();
       if (
         errCode === 'dossier_conflict' ||
-        (err?.status === 409 && errPayload?.dossier)
+        (err?.status === 409 && (errPayload?.dossier || 'pendingReview' in (errPayload || {})))
       ) {
         rollbackOptimisticToggle();
         if (
           reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
           openDossierTaskKey === targetTaskKey
         ) {
-          await handleDossierTodoConflict(targetTaskKey, errPayload, err?.message);
+          if (isReviewAction) {
+            await handleDossierReviewConflict(targetTaskKey, errPayload, err?.message);
+          } else {
+            await handleDossierTodoConflict(targetTaskKey, errPayload, err?.message);
+          }
+        }
+        return null;
+      }
+      if (
+        isReviewAction &&
+        (errCode === 'draft_missing' || errCode === 'draft_checksum_mismatch')
+      ) {
+        if (
+          reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) &&
+          openDossierTaskKey === targetTaskKey
+        ) {
+          if (errPayload && (errPayload.dossier || errPayload.task || 'pendingReview' in errPayload)) {
+            applyDossierDataSnapshot(
+              {
+                ...(errPayload.task ? { task: errPayload.task } : {}),
+                ...(errPayload.dossier ? { dossier: errPayload.dossier } : {}),
+                ...('backgroundRefresh' in errPayload
+                  ? { backgroundRefresh: errPayload.backgroundRefresh }
+                  : {}),
+                ...('pendingReview' in errPayload
+                  ? { pendingReview: errPayload.pendingReview }
+                  : {}),
+              },
+              targetTaskKey,
+              { allowTransitionToast: false },
+            );
+          }
+          flashToast(err?.message || L().dossierReviewDraftMissingErr, 'err', 4200);
         }
         return null;
       }
@@ -15203,6 +16046,7 @@
       return null;
     } finally {
       dossierActionBusy = false;
+      if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
       if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) && openDossierTaskKey === targetTaskKey) {
         if (triggerBtn) triggerBtn.disabled = false;
         if (action === 'attach_doc' && !didSucceed && updatedAttachErrInPlace && dossierAttachFormOpen) {
@@ -15218,7 +16062,13 @@
 
   async function openTaskDossierDrawer(
     taskKey,
-    { view = 'overview', docPath = '', docId = '', fromThreadReturn = false } = {},
+    {
+      view = 'overview',
+      docPath = '',
+      docId = '',
+      fromThreadReturn = false,
+      focusReview = false,
+    } = {},
   ) {
     const t = L();
     if (typeof supportsCoordinatorTaskDossier !== 'function' || !supportsCoordinatorTaskDossier()) {
@@ -15312,6 +16162,23 @@
       tasksToRun.push(loadTaskDossierDoc(cleanKey, docCheck.value, dossierDocId));
     }
     await Promise.all(tasksToRun);
+    if (
+      focusReview &&
+      openDossierTaskKey === cleanKey &&
+      dossierActiveView === 'overview' &&
+      typeof document !== 'undefined'
+    ) {
+      const reviewPanel = document.getElementById('dossier-review-panel');
+      if (reviewPanel) {
+        reviewPanel.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        const applyBtn = document.getElementById('btn-dossier-review-apply');
+        if (applyBtn && !applyBtn.disabled) {
+          applyBtn.focus?.();
+        } else {
+          document.getElementById('btn-dossier-review-discard')?.focus?.();
+        }
+      }
+    }
     return true;
   }
 
@@ -16356,6 +17223,84 @@
         }
         if (action === 'dossier-refresh-coord') {
           runTaskDossierAction('refresh_by_coordinator', {}, actionEl);
+          return;
+        }
+        if (action === 'dossier-review-toggle-fold') {
+          const foldKey = String(actionEl.dataset?.foldKey || '').trim();
+          if (foldKey && typeof dossierReviewDiffExpandedSet !== 'undefined') {
+            if (dossierReviewDiffExpandedSet.has(foldKey)) {
+              dossierReviewDiffExpandedSet.delete(foldKey);
+            } else {
+              dossierReviewDiffExpandedSet.add(foldKey);
+            }
+            renderTaskDossierOverviewPane();
+          }
+          return;
+        }
+        if (action === 'dossier-review-dismiss-conflict') {
+          if (typeof dossierReviewConflictNotice !== 'undefined') {
+            dossierReviewConflictNotice = '';
+          }
+          renderTaskDossierOverviewPane();
+          return;
+        }
+        if (action === 'dossier-review-apply') {
+          if (dossierActionBusy) return;
+          const pr = getActiveDossierPendingReview();
+          if (!pr || pr.draftMissing || pr.checksumMismatch) return;
+          const confirmKey =
+            typeof getDossierReviewConfirmKey === 'function' ? getDossierReviewConfirmKey(pr) : '';
+          if (
+            pr.staleBase &&
+            confirmKey &&
+            typeof dossierReviewStaleConfirmKey !== 'undefined' &&
+            dossierReviewStaleConfirmKey !== confirmKey
+          ) {
+            dossierReviewStaleConfirmKey = confirmKey;
+            renderTaskDossierOverviewPane();
+            return;
+          }
+          if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+            dossierReviewStaleConfirmKey = '';
+          }
+          const expectedCurrentSha256 = String(
+            actionEl.dataset?.expectedCurrentSha ??
+              pr.currentSha256 ??
+              dossierData?.dossier?.contentSha256 ??
+              '',
+          );
+          const expectedCandidateSha256 = String(
+            actionEl.dataset?.expectedCandidateSha || pr.candidateSha256 || '',
+          ).trim();
+          await runTaskDossierAction(
+            'apply_pending_review',
+            { expectedCurrentSha256, expectedCandidateSha256 },
+            actionEl,
+          );
+          return;
+        }
+        if (action === 'dossier-review-cancel-confirm') {
+          if (dossierActionBusy) return;
+          if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+            dossierReviewStaleConfirmKey = '';
+          }
+          renderTaskDossierOverviewPane();
+          return;
+        }
+        if (action === 'dossier-review-discard') {
+          if (dossierActionBusy) return;
+          if (typeof dossierReviewStaleConfirmKey !== 'undefined') {
+            dossierReviewStaleConfirmKey = '';
+          }
+          const pr = getActiveDossierPendingReview();
+          const expectedCandidateSha256 = String(
+            actionEl.dataset?.expectedCandidateSha || pr?.candidateSha256 || '',
+          ).trim();
+          await runTaskDossierAction(
+            'discard_pending_review',
+            expectedCandidateSha256 ? { expectedCandidateSha256 } : {},
+            actionEl,
+          );
           return;
         }
         if (action === 'dossier-todo-dismiss-conflict') {
@@ -18137,6 +19082,13 @@
     );
   }
 
+  function supportsTaskDossierReviewApproval() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('task_dossier_review_approval')
+    );
+  }
+
   function supportsThreadContextDetail() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -18219,6 +19171,9 @@
       typeof supportsTaskDossierTodoAdvance === 'function' && supportsTaskDossierTodoAdvance();
     const prevDossierTodoReorderCap =
       typeof supportsTaskDossierTodoReorder === 'function' && supportsTaskDossierTodoReorder();
+    const prevDossierReviewCap =
+      typeof supportsTaskDossierReviewApproval === 'function' &&
+      supportsTaskDossierReviewApproval();
     const prevAttachCap =
       typeof supportsThreadAttachments === 'function' && supportsThreadAttachments();
     const prevMergeReqCap =
@@ -18626,7 +19581,9 @@
       (typeof supportsTaskDossierTodoAdvance === 'function' &&
         supportsTaskDossierTodoAdvance()) !== prevDossierTodoAdvCap ||
       (typeof supportsTaskDossierTodoReorder === 'function' &&
-        supportsTaskDossierTodoReorder()) !== prevDossierTodoReorderCap
+        supportsTaskDossierTodoReorder()) !== prevDossierTodoReorderCap ||
+      (typeof supportsTaskDossierReviewApproval === 'function' &&
+        supportsTaskDossierReviewApproval()) !== prevDossierReviewCap
     ) {
       if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
       if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
@@ -24918,6 +25875,14 @@
           }
           return;
         }
+        if (action === 'coord-task-dossier-review') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (tkKey && typeof openTaskDossierDrawer === 'function') {
+            openTaskDossierDrawer(tkKey, { view: 'overview', focusReview: true });
+          }
+          return;
+        }
         if (action === 'coord-task-dossier-doc') {
           e.stopPropagation?.();
           const tkKey = String(actionEl.dataset?.taskKey || '').trim();
@@ -25511,6 +26476,7 @@
 
   const GOAL_COMPANION_MAX_EXACT_SEGS = 16;
   const GOAL_COMPANION_SEG_COUNT = 16;
+  const GOAL_COMPANION_MAX_COLLAPSED_TRACKS = 3;
 
   function resolveGoalCompanionSegCount(total) {
     const rawTotal = Number(total);
@@ -25731,6 +26697,8 @@
     }
     if (typeof lastGoalCompanionKey !== 'undefined') lastGoalCompanionKey = '';
     if (typeof goalCompanionLastState !== 'undefined') goalCompanionLastState = null;
+    if (typeof goalCompanionSelectedTrackKey !== 'undefined') goalCompanionSelectedTrackKey = null;
+    if (typeof goalCompanionTracksExpanded !== 'undefined') goalCompanionTracksExpanded = false;
     if (typeof goalCompanionPokeActive !== 'undefined') goalCompanionPokeActive = false;
     if (typeof goalCompanionPokeMood !== 'undefined') goalCompanionPokeMood = '';
     if (typeof goalCompanionPokeCount !== 'undefined') goalCompanionPokeCount = 0;
@@ -25740,20 +26708,881 @@
     if (typeof goalCompanionPokeComboOrder !== 'undefined') goalCompanionPokeComboOrder = 0;
   }
 
+  function isGoalCompanionThreadWorking(th) {
+    return Boolean(
+      th &&
+        !th.archived &&
+        (th.bucket === 'working' ||
+          th.runState === 'RUN_STATE_RUNNING' ||
+          Boolean(th.hasPendingBgTask)),
+    );
+  }
+
   function isGoalCompanionThreadMergeable(th) {
     if (!th || typeof th !== 'object') return false;
     if (th.archived || th.purpose === 'task_dossier_refresh') return false;
     if (!String(th.worktreePath || '').trim()) return false;
     if (th.git?.exists === false) return false;
-    const isRunning =
-      th.bucket === 'working' ||
-      th.runState === 'RUN_STATE_RUNNING' ||
-      Boolean(th.hasPendingBgTask);
-    if (isRunning) return false;
+    if (isGoalCompanionThreadWorking(th)) return false;
     const dirtyCount = Number(th?.git?.dirtyCount) || 0;
     const aheadCount = Number(th?.git?.aheadCount) || 0;
     const isMerged = typeof th?.git?.merged === 'boolean' ? th.git.merged : aheadCount === 0;
     return dirtyCount > 0 || (!isMerged && aheadCount > 0);
+  }
+
+  function isGoalCompanionThreadErrorOrStalled(th) {
+    if (!th || typeof th !== 'object' || th.archived) return false;
+    if (Boolean(th.watchdog?.stalled)) return true;
+    const isWorking = isGoalCompanionThreadWorking(th);
+    return Boolean(
+      !isWorking &&
+        (th.waitingReason === 'error' || (Boolean(th.codex?.abnormalExit) && !th.canceledAt)),
+    );
+  }
+
+  function resolveGoalCompanionThreadLabel(th) {
+    if (!th || typeof th !== 'object') return '';
+    const disp =
+      typeof resolveThreadDisplayId === 'function'
+        ? resolveThreadDisplayId(th)
+        : String(th.localId || th.displayId || th.threadId || '').trim();
+    const title = String(th.title || th.displayTitle || '').trim();
+    if (disp && title) return `${disp} ${title}`;
+    return title || disp;
+  }
+
+  function resolveGoalCompanionWorkingActivity(th) {
+    if (!th || typeof th !== 'object') return '';
+    const stepTitle = String(th?.stepsProgress?.currentTitle || '').trim();
+    if (stepTitle) return stepTitle;
+    if (th.activeToolObj) {
+      if (typeof formatToolLabel === 'function') {
+        const formatted = formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
+        if (formatted) return formatted;
+      }
+      const rawTarget = String(th.activeToolObj.target || th.activeToolObj.category || '').trim();
+      if (rawTarget) {
+        return typeof normalizeActivityText === 'function'
+          ? normalizeActivityText(rawTarget)
+          : rawTarget;
+      }
+    }
+    if (th.activeTool) {
+      return typeof normalizeActivityText === 'function'
+        ? normalizeActivityText(th.activeTool)
+        : String(th.activeTool).trim();
+    }
+    return '';
+  }
+
+  function extractGoalCompanionThreadSteps(th) {
+    if (!th || typeof th !== 'object') return { done: 0, total: 0 };
+    const sp = th.stepsProgress;
+    const tot = Math.max(0, Math.floor(Number(sp?.total) || 0));
+    if (tot > 0) {
+      return {
+        done: Math.max(0, Math.min(tot, Math.floor(Number(sp?.done) || 0))),
+        total: tot,
+      };
+    }
+    if (Array.isArray(th.stepsList) && th.stepsList.length > 0) {
+      return {
+        done: th.stepsList.filter((s) => s && (s.status === 'done' || s.status === 'skipped')).length,
+        total: th.stepsList.length,
+      };
+    }
+    return { done: 0, total: 0 };
+  }
+
+  function stripGoalCompanionInlineMd(rawText) {
+    const raw = String(rawText || '').trim();
+    if (!raw) return '';
+    return raw
+      .replace(
+        /`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\[([^\]]+)\]\((?:https?|file):\/\/[^\s)]+\)/g,
+        (_, code, bold, strike, linkLabel) =>
+          code !== undefined
+            ? code
+            : bold !== undefined
+              ? bold
+              : strike !== undefined
+                ? strike
+                : linkLabel,
+      )
+      .replace(/`/g, '')
+      .trim();
+  }
+
+  function resolveGoalCompanionProgressJumpTarget({
+    source = '',
+    taskKey = '',
+    threadId = '',
+    focusKind = '',
+    focusTarget = '',
+    dossierSupported = typeof supportsCoordinatorTaskDossier !== 'function' ||
+      Boolean(supportsCoordinatorTaskDossier()),
+  } = {}) {
+    const src = String(source || '').trim();
+    const cleanTaskKey = String(taskKey || '').trim();
+    const cleanThreadId = String(threadId || '').trim();
+    const fKind = String(focusKind || '').trim();
+    const fTarget = String(focusTarget || '').trim();
+    const threadTarget = (tid) => ({
+      kind: fTarget === 'view-b' ? 'view-b' : 'thread',
+      taskKey: '',
+      threadId: tid,
+    });
+    if (src === 'coordinator') {
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'tasks' || src === 'task_todos' || src === 'task_threads') {
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'steps' || src === 'task_steps') {
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'ready') {
+      if (fKind === 'task' && cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (fKind === 'decisions') {
+        return { kind: 'decisions', taskKey: '', threadId: '' };
+      }
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    if (src === 'tracking') {
+      if (fKind === 'task' && cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (fKind === 'decisions') {
+        return { kind: 'decisions', taskKey: '', threadId: '' };
+      }
+      if (fKind === 'thread' && cleanThreadId) return threadTarget(cleanThreadId);
+      if (cleanTaskKey && dossierSupported) {
+        return { kind: 'task', taskKey: cleanTaskKey, threadId: '' };
+      }
+      if (cleanThreadId) return threadTarget(cleanThreadId);
+      return { kind: 'coordinator', taskKey: '', threadId: '' };
+    }
+    return { kind: 'coordinator', taskKey: '', threadId: '' };
+  }
+
+  function resolveGoalCompanionProgressTip(target, source = '', t = typeof L === 'function' ? L() : {}) {
+    const kind = String(target?.kind || '').trim();
+    const src = String(source || '').trim();
+    if (kind === 'task') {
+      return t.gcProgressTaskTip || 'Open task dossier and todo checklist';
+    }
+    if (kind === 'decisions') {
+      return t.gcFocusDecisionsTip || t.gcPillDecisionsTip || 'Expand and scroll to Pending Decisions';
+    }
+    if (kind === 'view-b') {
+      return t.gcFocusThreadViewBTip || t.gcFocusThreadTip || 'Open thread conversation (View B)';
+    }
+    if (kind === 'thread') {
+      if (src === 'steps' || src === 'task_steps') {
+        return t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress';
+      }
+      return t.gcFocusThreadTip || 'Locate and expand focused thread';
+    }
+    if (src === 'coordinator') {
+      return t.gcProgressCoordTip || t.gcFocusCoordTip || 'Jump to Coordinator step progress';
+    }
+    return t.gcFocusCoordTip || 'Jump to Coordinator conversation';
+  }
+
+  function doesGoalCompanionDecisionBelongToTrack(dec, tr) {
+    if (!dec || !tr) return false;
+    const dTaskId = String(dec.taskId || '').trim();
+    const dTid = String(dec.threadId || '').trim();
+    if (tr.kind === 'task') {
+      if (dTaskId && Array.isArray(tr.claimedTaskIds) && tr.claimedTaskIds.includes(dTaskId)) {
+        return true;
+      }
+      if (dTid && Array.isArray(tr.claimedThreadIds) && tr.claimedThreadIds.includes(dTid)) {
+        return true;
+      }
+      return false;
+    }
+    return Boolean(dTid && tr.threadId && dTid === tr.threadId);
+  }
+
+  function buildGoalCompanionContextPills({
+    alertLabel = '',
+    alertTip = '',
+    alertThreadId = '',
+    decisionsCount = 0,
+    runningCount = 0,
+    mergeableThreads = [],
+    branch = '',
+    taskKey = '',
+  } = {}) {
+    const t = typeof L === 'function' ? L() : {};
+    const pillCandidates = [];
+    const cleanAlertLabel = String(alertLabel || '').trim();
+    if (cleanAlertLabel) {
+      const cleanAlertTid = String(alertThreadId || '').trim();
+      pillCandidates.push({
+        kind: 'alert',
+        action: 'jump-alert',
+        label: cleanAlertLabel,
+        tip: String(alertTip || t.gcPillAlertTip || cleanAlertLabel).trim(),
+        ...(cleanAlertTid ? { threadId: cleanAlertTid } : {}),
+      });
+    }
+    if (decisionsCount > 0) {
+      pillCandidates.push({
+        kind: 'decisions',
+        action: 'jump-decisions',
+        label:
+          typeof t.gcPillDecisions === 'function'
+            ? t.gcPillDecisions(decisionsCount)
+            : `${decisionsCount} decisions`,
+        tip: t.gcPillDecisionsTip || '',
+        count: decisionsCount,
+      });
+    }
+    if (runningCount > 0) {
+      pillCandidates.push({
+        kind: 'running',
+        action: 'jump-threads',
+        label:
+          typeof t.gcPillRunning === 'function'
+            ? t.gcPillRunning(runningCount)
+            : `${runningCount} running`,
+        tip: t.gcPillRunningTip || '',
+        count: runningCount,
+        ...(taskKey ? { taskKey } : {}),
+      });
+    }
+    if (Array.isArray(mergeableThreads) && mergeableThreads.length > 0) {
+      pillCandidates.push({
+        kind: 'mergeable',
+        action: 'jump-mergeable',
+        label:
+          typeof t.gcPillMergeable === 'function'
+            ? t.gcPillMergeable(mergeableThreads.length)
+            : `${mergeableThreads.length} mergeable`,
+        tip: t.gcPillMergeableTip || '',
+        count: mergeableThreads.length,
+        threadId: String(mergeableThreads[0]?.threadId || ''),
+      });
+    }
+    const cleanBranch = String(branch || '').trim();
+    if (cleanBranch) {
+      pillCandidates.push({
+        kind: 'branch',
+        action: '',
+        label: cleanBranch,
+        tip:
+          typeof t.gcPillBranchTip === 'function'
+            ? t.gcPillBranchTip(cleanBranch)
+            : cleanBranch,
+        branch: cleanBranch,
+      });
+    }
+    return pillCandidates.slice(0, 3);
+  }
+
+  function parseGoalCompanionTrackSortSeq(badge, fallbackKey = '') {
+    const m = String(badge || fallbackKey || '').match(/(?:tsk|thr)-(\d+)/i);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n)) return n;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  }
+
+  function sortGoalCompanionParallelTracks(a, b) {
+    if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+    const kindDiff = (a.kind === 'task' ? 0 : 1) - (b.kind === 'task' ? 0 : 1);
+    if (kindDiff !== 0) return kindDiff;
+    if (a.sortSeq !== b.sortSeq) return a.sortSeq - b.sortSeq;
+    const badgeCmp = String(a.badge || '').localeCompare(String(b.badge || ''));
+    if (badgeCmp !== 0) return badgeCmp;
+    return String(a.trackKey || '').localeCompare(String(b.trackKey || ''));
+  }
+
+  function buildGoalCompanionParallelTracks(snap, opts = {}) {
+    if (!snap || typeof snap !== 'object') return [];
+    const hasCoord =
+      typeof opts.hasCoord === 'boolean'
+        ? opts.hasCoord
+        : Boolean(snap?.coordinator?.conversationId);
+    if (!hasCoord) return [];
+
+    const t = typeof L === 'function' ? L() : {};
+    const isVisibleActiveThread = (x) =>
+      Boolean(x && !x.archived && x.purpose !== 'task_dossier_refresh');
+    const allBoardThreads = (Array.isArray(snap?.threads) ? snap.threads : []).filter(
+      (x) => x && x.purpose !== 'task_dossier_refresh',
+    );
+    const activeThreads = (
+      Array.isArray(opts.active) ? opts.active : allBoardThreads
+    ).filter(isVisibleActiveThread);
+    const rawDecisions = Array.isArray(opts.decisions)
+      ? opts.decisions
+      : Array.isArray(snap?.decisions)
+        ? snap.decisions
+        : [];
+    const pendingDecisions = rawDecisions.filter(
+      (d) => d && (!d.status || d.status === 'pending'),
+    );
+    const decisionThreadIdSet = new Set(
+      pendingDecisions.map((d) => String(d?.threadId || '').trim()).filter(Boolean),
+    );
+    const activeTasks = Array.isArray(opts.activeTasks)
+      ? opts.activeTasks
+      : typeof getActiveSnapTasks === 'function'
+        ? getActiveSnapTasks(snap)
+        : (Array.isArray(snap?.tasks) ? snap.tasks : []).filter(
+            (tk) => tk && typeof tk === 'object' && tk.status !== 'archived',
+          );
+
+    const sortTaskThreadsByUrgency = (a, b) => {
+      const rankOf = (th) => {
+        if (isGoalCompanionThreadErrorOrStalled(th)) return 0;
+        if (decisionThreadIdSet.has(th.threadId) || th.bucket === 'waiting') return 1;
+        if (isGoalCompanionThreadWorking(th)) return 2;
+        if (isGoalCompanionThreadMergeable(th)) return 3;
+        return 4;
+      };
+      const ra = rankOf(a);
+      const rb = rankOf(b);
+      if (ra !== rb) return ra - rb;
+      const sa = parseGoalCompanionTrackSortSeq(
+        typeof resolveThreadDisplayId === 'function' ? resolveThreadDisplayId(a) : a.localId,
+        a.threadId,
+      );
+      const sb = parseGoalCompanionTrackSortSeq(
+        typeof resolveThreadDisplayId === 'function' ? resolveThreadDisplayId(b) : b.localId,
+        b.threadId,
+      );
+      if (sa !== sb) return sa - sb;
+      return String(a.threadId || '').localeCompare(String(b.threadId || ''));
+    };
+
+    const tracks = [];
+    const enteredTaskKeySet = new Set();
+    const claimedThreadIds = new Set();
+
+    for (const tk of activeTasks) {
+      if (!tk || typeof tk !== 'object') continue;
+      const statusNorm = String(tk.status || 'active').trim().toLowerCase();
+      if (statusNorm !== 'active' && statusNorm !== 'blocked') continue;
+      const tkKey = String(tk.taskKey || tk.id || '').trim();
+      if (!tkKey) continue;
+      const rawLid = String(tk.localId || tk.id || '').trim();
+      const badge =
+        typeof getTaskLocalDisplayId === 'function'
+          ? getTaskLocalDisplayId(tk)
+          : rawLid || tkKey;
+      const title = String(tk.title || badge || tkKey).trim();
+
+      const explicitLinkedIds = new Set(
+        (Array.isArray(tk.threadIds) ? tk.threadIds : [])
+          .map((id) => String(id || '').trim())
+          .filter(Boolean),
+      );
+      const matchesTask = (th) => {
+        if (!th || typeof th !== 'object') return false;
+        const thTaskId = String(th.taskId || '').trim();
+        if (thTaskId && (thTaskId === tkKey || (rawLid && thTaskId === rawLid))) {
+          return true;
+        }
+        return Boolean(th.threadId && explicitLinkedIds.has(String(th.threadId).trim()));
+      };
+
+      const taskActiveThreads = activeThreads.filter(matchesTask);
+      const taskThreadIdSet = new Set(explicitLinkedIds);
+      for (const th of allBoardThreads) {
+        if (matchesTask(th) && th.threadId) {
+          taskThreadIdSet.add(String(th.threadId).trim());
+        }
+      }
+      for (const th of taskActiveThreads) {
+        if (th.threadId) taskThreadIdSet.add(String(th.threadId).trim());
+      }
+
+      const taskDecisions = pendingDecisions.filter((d) => {
+        const dTaskId = String(d?.taskId || '').trim();
+        if (dTaskId && (dTaskId === tkKey || (rawLid && dTaskId === rawLid))) return true;
+        const dTid = String(d?.threadId || '').trim();
+        return Boolean(dTid && taskThreadIdSet.has(dTid));
+      });
+
+      const rmTotal = Math.max(0, Math.floor(Number(tk?.roadmapSummary?.total) || 0));
+      const rmDone = Math.max(0, Math.min(rmTotal, Math.floor(Number(tk?.roadmapSummary?.done) || 0)));
+
+      if (taskActiveThreads.length === 0 && taskDecisions.length === 0 && rmTotal <= 0) {
+        continue;
+      }
+
+      enteredTaskKeySet.add(tkKey);
+      if (rawLid) enteredTaskKeySet.add(rawLid);
+      for (const th of taskActiveThreads) {
+        if (th.threadId) claimedThreadIds.add(String(th.threadId).trim());
+      }
+
+      const sortedTaskThreads = [...taskActiveThreads].sort(sortTaskThreadsByUrgency);
+      const priorityThread = sortedTaskThreads[0] || null;
+      const workingThreads = sortedTaskThreads.filter(isGoalCompanionThreadWorking);
+      const mergeableThreads = sortedTaskThreads.filter(isGoalCompanionThreadMergeable);
+      const hasError = sortedTaskThreads.some(isGoalCompanionThreadErrorOrStalled);
+      const hasDecision = taskDecisions.length > 0;
+      const hasWaiting = sortedTaskThreads.some((th) => th.bucket === 'waiting');
+      const isBlockedTask = statusNorm === 'blocked';
+
+      let trackStatus = 'calm';
+      let mood = 'idle';
+      if (hasError) {
+        trackStatus = 'error';
+        mood = 'alert';
+      } else if (hasDecision || hasWaiting || isBlockedTask) {
+        trackStatus = 'alert';
+        mood = 'waiting';
+      } else if (workingThreads.length >= 2) {
+        trackStatus = 'turbo';
+        mood = 'turbo';
+      } else if (workingThreads.length === 1) {
+        trackStatus = 'working';
+        mood = 'working';
+      } else if (
+        mergeableThreads.length > 0 ||
+        sortedTaskThreads.length > 0 ||
+        (rmTotal > 0 && rmDone >= rmTotal)
+      ) {
+        trackStatus = 'ready';
+        mood = 'ready';
+      }
+
+      let priorityRank = 3;
+      if (hasError || hasDecision) priorityRank = 0;
+      else if (workingThreads.length > 0) priorityRank = 1;
+      else if (hasWaiting || isBlockedTask) priorityRank = 2;
+      else if (rmTotal > 0 && rmDone >= rmTotal && sortedTaskThreads.length === 0) priorityRank = 4;
+
+      let progress = null;
+      let rowCounterText = '';
+      if (rmTotal > 0) {
+        const label =
+          typeof t.gcProgressTodo === 'function'
+            ? t.gcProgressTodo(rmDone, rmTotal)
+            : `Todos ${rmDone}/${rmTotal}`;
+        progress = buildGoalCompanionRatioProgress({
+          source: 'task_todos',
+          done: rmDone,
+          total: rmTotal,
+          mood,
+          label,
+          primaryTaskKey: tkKey,
+        });
+        rowCounterText = `${rmDone}/${rmTotal}`;
+      } else {
+        let stDone = 0;
+        let stTotal = 0;
+        let primaryStepsTid = '';
+        if (workingThreads.length === 1) {
+          const singleSteps = extractGoalCompanionThreadSteps(workingThreads[0]);
+          if (singleSteps.total > 0) {
+            stDone = singleSteps.done;
+            stTotal = singleSteps.total;
+            primaryStepsTid = String(workingThreads[0].threadId || '').trim();
+          }
+        }
+        if (stTotal <= 0) {
+          let firstWorkingIncompleteTid = '';
+          let firstIncompleteTid = '';
+          let firstWorkingStepsTid = '';
+          let firstStepsTid = '';
+          for (const th of sortedTaskThreads) {
+            const steps = extractGoalCompanionThreadSteps(th);
+            if (steps.total <= 0) continue;
+            stTotal += steps.total;
+            stDone += steps.done;
+            const tid = String(th.threadId || '').trim();
+            if (tid) {
+              const isRun = isGoalCompanionThreadWorking(th);
+              if (!firstStepsTid) firstStepsTid = tid;
+              if (isRun && !firstWorkingStepsTid) firstWorkingStepsTid = tid;
+              if (steps.done < steps.total) {
+                if (!firstIncompleteTid) firstIncompleteTid = tid;
+                if (isRun && !firstWorkingIncompleteTid) firstWorkingIncompleteTid = tid;
+              }
+            }
+          }
+          primaryStepsTid =
+            firstWorkingIncompleteTid ||
+            firstIncompleteTid ||
+            firstWorkingStepsTid ||
+            firstStepsTid ||
+            '';
+        }
+
+        if (stTotal > 0) {
+          const label =
+            typeof t.gcProgressSteps === 'function'
+              ? t.gcProgressSteps(stDone, stTotal)
+              : `Steps ${stDone}/${stTotal}`;
+          progress = buildGoalCompanionRatioProgress({
+            source: 'task_steps',
+            done: stDone,
+            total: stTotal,
+            mood,
+            label,
+            primaryTaskKey: tkKey,
+            primaryThreadId: primaryStepsTid,
+          });
+          rowCounterText = `${stDone}/${stTotal}`;
+        } else {
+          const cntArch = Math.max(0, Math.floor(Number(tk?.counts?.archived) || 0));
+          const cntReadyIdle = sortedTaskThreads.filter(
+            (th) =>
+              !isGoalCompanionThreadErrorOrStalled(th) &&
+              !isGoalCompanionThreadWorking(th) &&
+              th.bucket !== 'waiting',
+          ).length;
+          const cntTotal = Math.max(
+            sortedTaskThreads.length + cntArch,
+            Math.floor(Number(tk?.counts?.total) || 0),
+          );
+          const settledCount = Math.min(cntTotal, cntArch + cntReadyIdle);
+          const fallbackTid = String(priorityThread?.threadId || '').trim();
+          if (mood === 'ready' && cntArch === 0) {
+            progress = {
+              source: 'ready',
+              done: 1,
+              total: 1,
+              percent: 100,
+              segCount: GOAL_COMPANION_SEG_COUNT,
+              isExact: false,
+              filledCount: GOAL_COMPANION_SEG_COUNT,
+              activeSegmentIdx: -1,
+              label: t.gcProgressReady || 'All ready',
+              isReadyComplete: true,
+              primaryTaskKey: tkKey,
+              primaryThreadId: fallbackTid,
+            };
+            rowCounterText = '100%';
+          } else if (cntTotal > 0 && settledCount > 0) {
+            const label =
+              typeof t.gcTrackReadyCountLabel === 'function'
+                ? t.gcTrackReadyCountLabel(settledCount, cntTotal)
+                : `Done ${settledCount}/${cntTotal}`;
+            progress = buildGoalCompanionRatioProgress({
+              source: 'task_threads',
+              done: settledCount,
+              total: cntTotal,
+              mood,
+              label,
+              primaryTaskKey: tkKey,
+              primaryThreadId: fallbackTid,
+            });
+            rowCounterText = `${settledCount}/${cntTotal}`;
+          } else {
+            progress = {
+              source: 'tracking',
+              done: 0,
+              total: 0,
+              percent: 0,
+              segCount: GOAL_COMPANION_SEG_COUNT,
+              isExact: false,
+              filledCount: 0,
+              activeSegmentIdx: mood === 'working' || mood === 'turbo' ? 0 : -1,
+              label: t.gcProgressTracking || 'In progress',
+              isReadyComplete: false,
+              primaryTaskKey: tkKey,
+              primaryThreadId: fallbackTid,
+            };
+            rowCounterText =
+              mood === 'working' || mood === 'turbo'
+                ? String(t.gcMoodLabels?.[mood] || t.gcProgressTracking || '0%')
+                : '0%';
+          }
+        }
+      }
+
+      const headline = title && title !== badge ? `${badge} ${title}` : badge;
+      let subtext = '';
+      if (hasDecision) {
+        const firstDec = taskDecisions[0];
+        const decDisplay =
+          typeof getLocalizedDecisionDisplay === 'function'
+            ? getLocalizedDecisionDisplay(firstDec)
+            : null;
+        subtext =
+          String(decDisplay?.title || firstDec?.title || '').trim() ||
+          t.gcWaitingSubDefault ||
+          '';
+      } else if (hasError && priorityThread) {
+        const errLabel = resolveGoalCompanionThreadLabel(priorityThread);
+        subtext =
+          errLabel && typeof t.gcAlertSubStall === 'function'
+            ? t.gcAlertSubStall(errLabel)
+            : String(priorityThread?.codex?.lastError || errLabel || '').trim();
+      } else if (priorityThread && isGoalCompanionThreadWorking(priorityThread)) {
+        const act = resolveGoalCompanionWorkingActivity(priorityThread);
+        const thDisp =
+          typeof resolveThreadDisplayId === 'function'
+            ? resolveThreadDisplayId(priorityThread)
+            : String(priorityThread.localId || priorityThread.threadId || '').trim();
+        subtext = act
+          ? thDisp && act !== thDisp
+            ? `${thDisp} ${act}`
+            : act
+          : resolveGoalCompanionThreadLabel(priorityThread);
+      } else if (priorityThread) {
+        const thLabel = resolveGoalCompanionThreadLabel(priorityThread);
+        subtext =
+          isGoalCompanionThreadMergeable(priorityThread) && typeof t.gcReadySubMerge === 'function'
+            ? t.gcReadySubMerge(thLabel)
+            : thLabel;
+      } else if (tk?.roadmapSummary?.nextTodo) {
+        const nextPlain = stripGoalCompanionInlineMd(tk.roadmapSummary.nextTodo);
+        subtext =
+          nextPlain && typeof t.gcTrackNextTodo === 'function'
+            ? t.gcTrackNextTodo(nextPlain)
+            : nextPlain;
+      } else if (tk?.summary) {
+        subtext = String(tk.summary).trim();
+      } else {
+        subtext = mood === 'ready' ? t.gcReadySubDefault || '' : t.gcIdleSubEmpty || '';
+      }
+
+      let focusKind = 'task';
+      let focusThreadId = '';
+      let focusTarget = 'dossier';
+      if (hasDecision) {
+        focusKind = 'decisions';
+        focusThreadId = String(taskDecisions[0]?.threadId || priorityThread?.threadId || '').trim();
+        focusTarget = 'decisions';
+      } else if (
+        priorityThread &&
+        (hasError || hasWaiting || workingThreads.length === 1)
+      ) {
+        focusKind = 'thread';
+        focusThreadId = String(priorityThread.threadId || '').trim();
+        focusTarget = 'board';
+      }
+
+      const focusTip =
+        focusKind === 'decisions'
+          ? t.gcFocusDecisionsTip || t.gcPillDecisionsTip || 'Expand and scroll to Pending Decisions'
+          : focusKind === 'thread'
+            ? t.gcFocusThreadTip || 'Locate and expand focused thread'
+            : t.gcFocusTaskTip || t.gcProgressTaskTip || 'Open task dossier and todo checklist';
+
+      const progressJumpTarget = resolveGoalCompanionProgressJumpTarget({
+        source: progress.source,
+        taskKey: progress.primaryTaskKey || tkKey,
+        threadId: progress.primaryThreadId || focusThreadId,
+        focusKind,
+        focusTarget,
+      });
+      const progressTip = resolveGoalCompanionProgressTip(progressJumpTarget, progress.source, t);
+
+      const taskBranch = String(
+        priorityThread?.branch ||
+          workingThreads[0]?.branch ||
+          mergeableThreads[0]?.branch ||
+          snap?.currentBranch ||
+          '',
+      ).trim();
+      const claimedTaskIds = rawLid && rawLid !== tkKey ? [tkKey, rawLid] : [tkKey];
+      const trackClaimedThreadIds = [...taskThreadIdSet];
+
+      const pills = buildGoalCompanionContextPills({
+        decisionsCount: taskDecisions.length,
+        runningCount: workingThreads.length,
+        mergeableThreads,
+        branch: taskBranch,
+        taskKey: tkKey,
+      });
+
+      tracks.push({
+        trackKey: `task:${tkKey}`,
+        kind: 'task',
+        taskKey: tkKey,
+        threadId: '',
+        badge,
+        title,
+        status: trackStatus,
+        mood,
+        isRunning: workingThreads.length > 0,
+        priorityRank,
+        sortSeq: parseGoalCompanionTrackSortSeq(badge, tkKey),
+        headline,
+        subtext,
+        focusKind,
+        focusTaskKey: tkKey,
+        focusThreadId,
+        focusTarget,
+        focusTip,
+        progressTip,
+        progress,
+        rowCounterText,
+        pills,
+        ownDecisionsCount: taskDecisions.length,
+        runningCount: workingThreads.length,
+        mergeableThreads,
+        branch: taskBranch,
+        claimedTaskIds,
+        claimedThreadIds: trackClaimedThreadIds,
+      });
+    }
+
+    for (const th of activeThreads) {
+      const tid = String(th?.threadId || '').trim();
+      if (!tid || claimedThreadIds.has(tid)) continue;
+      const thTaskId = String(th.taskId || '').trim();
+      if (thTaskId && enteredTaskKeySet.has(thTaskId)) continue;
+
+      const thDecisions = pendingDecisions.filter(
+        (d) => String(d?.threadId || '').trim() === tid,
+      );
+      const isWorking = isGoalCompanionThreadWorking(th);
+      const isError = isGoalCompanionThreadErrorOrStalled(th);
+      const isWaiting = th.bucket === 'waiting';
+      if (!isWorking && !isError && !isWaiting && thDecisions.length === 0) continue;
+
+      const badge =
+        typeof resolveThreadDisplayId === 'function'
+          ? resolveThreadDisplayId(th)
+          : String(th.localId || th.displayId || tid).trim();
+      const title = String(th.title || th.displayTitle || badge).trim();
+
+      let trackStatus = 'working';
+      let mood = 'working';
+      if (isError) {
+        trackStatus = 'error';
+        mood = 'alert';
+      } else if (thDecisions.length > 0 || isWaiting) {
+        trackStatus = 'alert';
+        mood = 'waiting';
+      }
+
+      const priorityRank = isError || thDecisions.length > 0 ? 0 : isWorking ? 1 : 2;
+      const steps = extractGoalCompanionThreadSteps(th);
+      let progress;
+      let rowCounterText = '';
+      if (steps.total > 0) {
+        const label =
+          typeof t.gcProgressSteps === 'function'
+            ? t.gcProgressSteps(steps.done, steps.total)
+            : `Steps ${steps.done}/${steps.total}`;
+        progress = buildGoalCompanionRatioProgress({
+          source: 'steps',
+          done: steps.done,
+          total: steps.total,
+          mood,
+          label,
+          primaryThreadId: tid,
+        });
+        rowCounterText = `${steps.done}/${steps.total}`;
+      } else {
+        progress = {
+          source: 'tracking',
+          done: 0,
+          total: 0,
+          percent: 0,
+          segCount: GOAL_COMPANION_SEG_COUNT,
+          isExact: false,
+          filledCount: 0,
+          activeSegmentIdx: mood === 'working' ? 0 : -1,
+          label: t.gcProgressTracking || 'In progress',
+          isReadyComplete: false,
+          primaryTaskKey: '',
+          primaryThreadId: tid,
+        };
+        rowCounterText = String(t.gcMoodLabels?.[mood] || t.gcProgressTracking || '0%');
+      }
+
+      const headline = title && title !== badge ? `${badge} ${title}` : badge;
+      let subtext = '';
+      if (thDecisions.length > 0) {
+        const firstDec = thDecisions[0];
+        const decDisplay =
+          typeof getLocalizedDecisionDisplay === 'function'
+            ? getLocalizedDecisionDisplay(firstDec)
+            : null;
+        subtext =
+          String(decDisplay?.title || firstDec?.title || '').trim() ||
+          t.gcWaitingSubDefault ||
+          '';
+      } else if (isError) {
+        subtext =
+          String(th.codex?.lastError || '').trim() ||
+          (typeof t.gcAlertSubStall === 'function' ? t.gcAlertSubStall(badge) : badge);
+      } else if (isWorking) {
+        subtext = resolveGoalCompanionWorkingActivity(th) || t.gcWorkingSubDefault || '';
+      } else {
+        subtext = t.gcWaitingSubDefault || '';
+      }
+
+      const mergeableList = isGoalCompanionThreadMergeable(th) ? [th] : [];
+      const threadBranch = String(th.branch || snap?.currentBranch || '').trim();
+      const progressJumpTarget = resolveGoalCompanionProgressJumpTarget({
+        source: progress.source,
+        taskKey: '',
+        threadId: tid,
+        focusKind: 'thread',
+        focusTarget: 'view-b',
+      });
+      const progressTip = resolveGoalCompanionProgressTip(progressJumpTarget, progress.source, t);
+      const pills = buildGoalCompanionContextPills({
+        decisionsCount: thDecisions.length,
+        runningCount: isWorking ? 1 : 0,
+        mergeableThreads: mergeableList,
+        branch: threadBranch,
+      });
+
+      tracks.push({
+        trackKey: `thread:${tid}`,
+        kind: 'thread',
+        taskKey: '',
+        threadId: tid,
+        badge,
+        title,
+        status: trackStatus,
+        mood,
+        isRunning: isWorking,
+        priorityRank,
+        sortSeq: parseGoalCompanionTrackSortSeq(badge, tid),
+        headline,
+        subtext,
+        focusKind: 'thread',
+        focusTaskKey: '',
+        focusThreadId: tid,
+        focusTarget: 'view-b',
+        focusTip:
+          t.gcFocusThreadViewBTip || t.gcFocusThreadTip || 'Open thread conversation (View B)',
+        progressTip,
+        progress,
+        rowCounterText,
+        pills,
+        ownDecisionsCount: thDecisions.length,
+        runningCount: isWorking ? 1 : 0,
+        mergeableThreads: mergeableList,
+        branch: threadBranch,
+        claimedTaskIds: [],
+        claimedThreadIds: [tid],
+      });
+    }
+
+    tracks.sort(sortGoalCompanionParallelTracks);
+    return tracks;
   }
 
   function buildGoalCompanionCoordLiveSig(coordLive) {
@@ -25982,24 +27811,30 @@
     let firstStepsTid = '';
     for (const th of active) {
       const tid = String(th?.threadId || '').trim();
-      const sp = th?.stepsProgress;
-      const tot = Math.max(0, Number(sp?.total) || 0);
-      let thDone = 0;
-      let thTotal = 0;
-      if (tot > 0) {
-        thTotal = tot;
-        thDone = Math.max(0, Math.min(tot, Number(sp?.done) || 0));
-      } else if (Array.isArray(th?.stepsList) && th.stepsList.length > 0) {
-        thTotal = th.stepsList.length;
-        thDone = th.stepsList.filter(
-          (s) => s && (s.status === 'done' || s.status === 'skipped'),
-        ).length;
-      }
+      const steps =
+        typeof extractGoalCompanionThreadSteps === 'function'
+          ? extractGoalCompanionThreadSteps(th)
+          : (() => {
+              const sp = th?.stepsProgress;
+              const tot = Math.max(0, Number(sp?.total) || 0);
+              if (tot > 0) {
+                return { done: Math.max(0, Math.min(tot, Number(sp?.done) || 0)), total: tot };
+              }
+              if (Array.isArray(th?.stepsList) && th.stepsList.length > 0) {
+                return {
+                  done: th.stepsList.filter((s) => s && (s.status === 'done' || s.status === 'skipped')).length,
+                  total: th.stepsList.length,
+                };
+              }
+              return { done: 0, total: 0 };
+            })();
+      const thDone = steps.done;
+      const thTotal = steps.total;
       if (thTotal > 0) {
         stTotal += thTotal;
         stDone += thDone;
         if (tid) {
-          const isWorkingTh = th.bucket === 'working' || th.runState === 'RUN_STATE_RUNNING';
+          const isWorkingTh = isGoalCompanionThreadWorking(th);
           if (!firstStepsTid) firstStepsTid = tid;
           if (isWorkingTh && !firstWorkingStepsTid) firstWorkingStepsTid = tid;
           if (thDone < thTotal) {
@@ -26094,7 +27929,7 @@
     const working = (
       Array.isArray(opts.working)
         ? opts.working
-        : active.filter((x) => x.bucket === 'working')
+        : active.filter(isGoalCompanionThreadWorking)
     ).filter(isVisibleActiveThread);
     const waiting = (
       Array.isArray(opts.waiting)
@@ -26115,6 +27950,7 @@
       (d) => d && (!d.status || d.status === 'pending'),
     );
     const stalledThreads = active.filter((th) => Boolean(th?.watchdog?.stalled));
+    const alertThreads = active.filter(isGoalCompanionThreadErrorOrStalled);
     const isDegraded = Boolean(snap?.degraded);
     const mergeableThreads = hasCoord
       ? active.filter(isGoalCompanionThreadMergeable)
@@ -26144,11 +27980,168 @@
           : null;
     const coordLiveSig = buildGoalCompanionCoordLiveSig(rawCoordLive);
     const isCoordRunning = Boolean(hasCoord && coordLiveSig?.isRunning);
+    const counts = {
+      active: active.length,
+      working: working.length,
+      waiting: waiting.length,
+      idle: idle.length,
+      decisions: pendingDecisions.length,
+      stalled: stalledThreads.length,
+      mergeable: mergeableThreads.length,
+      archived: archivedCount,
+      doneTasks: doneTasksCount,
+    };
+
+    const tracks =
+      hasCoord && typeof buildGoalCompanionParallelTracks === 'function'
+        ? buildGoalCompanionParallelTracks(snap, {
+            hasCoord,
+            active,
+            activeTasks,
+            decisions: pendingDecisions,
+          })
+        : [];
+
+    const maxCollapsed =
+      typeof GOAL_COMPANION_MAX_COLLAPSED_TRACKS === 'number'
+        ? GOAL_COMPANION_MAX_COLLAPSED_TRACKS
+        : 3;
+
+    let lockedTrack = null;
+    let multiTrack = null;
+    if (tracks.length >= 2) {
+      const rawSelKey =
+        typeof goalCompanionSelectedTrackKey !== 'undefined'
+          ? String(goalCompanionSelectedTrackKey || '').trim()
+          : '';
+      lockedTrack = rawSelKey ? tracks.find((tr) => tr.trackKey === rawSelKey) || null : null;
+      if (rawSelKey && !lockedTrack && typeof goalCompanionSelectedTrackKey !== 'undefined') {
+        goalCompanionSelectedTrackKey = null;
+      }
+      if (
+        tracks.length <= maxCollapsed &&
+        typeof goalCompanionTracksExpanded !== 'undefined' &&
+        goalCompanionTracksExpanded
+      ) {
+        goalCompanionTracksExpanded = false;
+      }
+      const expanded = Boolean(
+        tracks.length > maxCollapsed &&
+          typeof goalCompanionTracksExpanded !== 'undefined' &&
+          goalCompanionTracksExpanded,
+      );
+      let visibleTracks = tracks;
+      if (tracks.length > maxCollapsed && !expanded) {
+        const head = tracks.slice(0, maxCollapsed);
+        visibleTracks =
+          lockedTrack && !head.some((tr) => tr.trackKey === lockedTrack.trackKey)
+            ? [...tracks.slice(0, Math.max(1, maxCollapsed - 1)), lockedTrack]
+            : head;
+      }
+      const hiddenCount = Math.max(0, tracks.length - visibleTracks.length);
+      multiTrack = {
+        enabled: true,
+        totalCount: tracks.length,
+        focusedTrackKey: lockedTrack ? lockedTrack.trackKey : '',
+        isLocked: Boolean(lockedTrack),
+        expanded,
+        hasMoreToggle: tracks.length > maxCollapsed,
+        hiddenCount,
+        visibleTracks: visibleTracks.map((tr) => ({
+          trackKey: tr.trackKey,
+          kind: tr.kind,
+          badge: tr.badge,
+          title: tr.title,
+          status: tr.status,
+          mood: tr.mood,
+          percent: tr.progress.percent,
+          isRunning: Boolean(tr.isRunning),
+          counterText: tr.rowCounterText,
+          isSelected: Boolean(lockedTrack && tr.trackKey === lockedTrack.trackKey),
+        })),
+      };
+    } else {
+      if (typeof goalCompanionSelectedTrackKey !== 'undefined' && goalCompanionSelectedTrackKey) {
+        goalCompanionSelectedTrackKey = null;
+      }
+      if (typeof goalCompanionTracksExpanded !== 'undefined' && goalCompanionTracksExpanded) {
+        goalCompanionTracksExpanded = false;
+      }
+    }
+
+    if (lockedTrack) {
+      const orphanDecisions = pendingDecisions.filter(
+        (d) => !tracks.some((tr) => doesGoalCompanionDecisionBelongToTrack(d, tr)),
+      );
+      const lockedThreadIdSet = new Set(
+        Array.isArray(lockedTrack.claimedThreadIds) && lockedTrack.claimedThreadIds.length > 0
+          ? lockedTrack.claimedThreadIds
+          : lockedTrack.threadId
+            ? [lockedTrack.threadId]
+            : [],
+      );
+      const externalAlertThreads = alertThreads.filter(
+        (th) => !lockedThreadIdSet.has(String(th?.threadId || '').trim()),
+      );
+      let alertLabel = '';
+      let alertTip = '';
+      const alertThreadId = String(externalAlertThreads[0]?.threadId || '').trim();
+      if (isDegraded && externalAlertThreads.length > 0) {
+        alertLabel =
+          typeof t.gcPillAlertBoth === 'function'
+            ? t.gcPillAlertBoth(externalAlertThreads.length)
+            : `Degraded, ${externalAlertThreads.length} stalled`;
+        alertTip = alertThreadId
+          ? t.gcFocusThreadTip || t.gcPillAlertTip || alertLabel
+          : t.gcPillAlertTip || alertLabel;
+      } else if (externalAlertThreads.length > 0) {
+        alertLabel =
+          typeof t.gcPillAlertStalled === 'function'
+            ? t.gcPillAlertStalled(externalAlertThreads.length)
+            : `${externalAlertThreads.length} stalled`;
+        alertTip = t.gcFocusThreadTip || t.gcPillAlertTip || alertLabel;
+      } else if (isDegraded) {
+        alertLabel = t.gcPillAlertDegraded || t.gcAlertDegradedTitle || 'Sync degraded';
+        alertTip = t.gcPillAlertTip || t.gcFocusCoordTip || alertLabel;
+      }
+      const combinedDecisionsCount =
+        (Number(lockedTrack.ownDecisionsCount) || 0) + orphanDecisions.length;
+      const lockedPills = buildGoalCompanionContextPills({
+        alertLabel,
+        alertTip,
+        alertThreadId,
+        decisionsCount: combinedDecisionsCount,
+        runningCount: Number(lockedTrack.runningCount) || 0,
+        mergeableThreads: lockedTrack.mergeableThreads || [],
+        branch: lockedTrack.branch || '',
+        taskKey: lockedTrack.kind === 'task' ? lockedTrack.taskKey : '',
+      });
+      return {
+        mood: lockedTrack.mood,
+        hasCoord,
+        trackKey: lockedTrack.trackKey,
+        headline: lockedTrack.headline,
+        subtext: lockedTrack.subtext,
+        focusKind: lockedTrack.focusKind,
+        focusTaskKey: lockedTrack.focusTaskKey || '',
+        focusThreadId: lockedTrack.focusThreadId || '',
+        focusTarget: lockedTrack.focusTarget || '',
+        focusTip: lockedTrack.focusTip || '',
+        progressTip: lockedTrack.progressTip || '',
+        coordinatorLive: coordLiveSig,
+        counts,
+        currentBranch,
+        isDegraded,
+        progress: lockedTrack.progress,
+        pills: lockedPills,
+        multiTrack,
+      };
+    }
 
     let mood = 'idle';
     if (!hasCoord) {
       mood = 'unbound';
-    } else if (stalledThreads.length > 0 || isDegraded) {
+    } else if (alertThreads.length > 0 || isDegraded) {
       mood = 'alert';
     } else if (pendingDecisions.length > 0 || waiting.length > 0) {
       mood = 'waiting';
@@ -26160,40 +28153,15 @@
       mood = 'ready';
     }
 
-    const resolveThreadLabel = (th) => {
-      if (!th) return '';
-      const disp =
-        typeof resolveThreadDisplayId === 'function'
-          ? resolveThreadDisplayId(th)
-          : String(th.localId || th.displayId || th.threadId || '').trim();
-      const title = String(th.title || '').trim();
-      if (disp && title) return `${disp} ${title}`;
-      return title || disp;
-    };
+    const resolveThreadLabel = (th) =>
+      typeof resolveGoalCompanionThreadLabel === 'function'
+        ? resolveGoalCompanionThreadLabel(th)
+        : String(th?.title || th?.localId || th?.threadId || '').trim();
 
-    const resolveWorkingActivity = (th) => {
-      if (!th) return '';
-      const stepTitle = String(th?.stepsProgress?.currentTitle || '').trim();
-      if (stepTitle) return stepTitle;
-      if (th.activeToolObj) {
-        if (typeof formatToolLabel === 'function') {
-          const formatted = formatToolLabel(th.activeToolObj.category, th.activeToolObj.target);
-          if (formatted) return formatted;
-        }
-        const rawTarget = String(th.activeToolObj.target || th.activeToolObj.category || '').trim();
-        if (rawTarget) {
-          return typeof normalizeActivityText === 'function'
-            ? normalizeActivityText(rawTarget)
-            : rawTarget;
-        }
-      }
-      if (th.activeTool) {
-        return typeof normalizeActivityText === 'function'
-          ? normalizeActivityText(th.activeTool)
-          : String(th.activeTool).trim();
-      }
-      return '';
-    };
+    const resolveWorkingActivity = (th) =>
+      typeof resolveGoalCompanionWorkingActivity === 'function'
+        ? resolveGoalCompanionWorkingActivity(th)
+        : '';
 
     let headline = '';
     let subtext = '';
@@ -26204,27 +28172,30 @@
       headline = t.gcUnboundTitle || 'No coordinator bound';
       subtext = t.gcUnboundSub || '';
     } else if (mood === 'alert') {
-      if (stalledThreads.length > 0 && isDegraded) {
+      const alertFocusThreads = stalledThreads.length > 0 ? stalledThreads : alertThreads;
+      if (alertThreads.length > 0 && isDegraded) {
         headline =
           typeof t.gcAlertBothTitle === 'function'
-            ? t.gcAlertBothTitle(stalledThreads.length)
-            : `Sync degraded, ${stalledThreads.length} stalled`;
-      } else if (stalledThreads.length > 0) {
+            ? t.gcAlertBothTitle(alertThreads.length)
+            : `Sync degraded, ${alertThreads.length} stalled`;
+      } else if (alertThreads.length > 0) {
         headline =
           typeof t.gcAlertStallTitle === 'function'
-            ? t.gcAlertStallTitle(stalledThreads.length)
-            : `${stalledThreads.length} stalled`;
+            ? t.gcAlertStallTitle(alertThreads.length)
+            : `${alertThreads.length} stalled`;
       } else {
         headline = t.gcAlertDegradedTitle || 'Sync degraded';
       }
-      if (stalledThreads.length > 0) {
-        focusThreadId = String(stalledThreads[0]?.threadId || '');
+      if (alertFocusThreads.length > 0) {
+        focusThreadId = String(alertFocusThreads[0]?.threadId || '');
         focusKind = focusThreadId ? 'thread' : 'coordinator';
-        const stalledLabel = resolveThreadLabel(stalledThreads[0]);
+        const alertLabel = resolveThreadLabel(alertFocusThreads[0]);
         subtext =
-          stalledLabel && typeof t.gcAlertSubStall === 'function'
-            ? t.gcAlertSubStall(stalledLabel)
-            : t.gcAlertSubDegraded || '';
+          alertLabel && typeof t.gcAlertSubStall === 'function'
+            ? t.gcAlertSubStall(alertLabel)
+            : String(alertFocusThreads[0]?.codex?.lastError || '').trim() ||
+              t.gcAlertSubDegraded ||
+              '';
       } else {
         focusKind = 'coordinator';
         subtext = t.gcAlertSubDegraded || '';
@@ -26356,103 +28327,46 @@
             ? t.gcFocusCoordTip || 'Jump to Coordinator conversation'
             : '';
 
+    const globalProgressTarget = resolveGoalCompanionProgressJumpTarget({
+      source: progress.source,
+      taskKey: progress.primaryTaskKey || '',
+      threadId: progress.primaryThreadId || focusThreadId,
+      focusKind,
+      focusTarget: '',
+    });
     const progressTip = !hasCoord
       ? ''
-      : progress.source === 'coordinator'
-        ? t.gcProgressCoordTip || t.gcFocusCoordTip || 'Jump to Coordinator step progress'
-        : progress.source === 'tasks'
-          ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
-          : progress.source === 'steps'
-            ? t.gcProgressThreadTip || t.gcFocusThreadTip || 'Locate thread step progress'
-            : progress.source === 'ready'
-              ? progress.primaryThreadId
-                ? t.gcFocusThreadTip || 'Locate and expand focused thread'
-                : progress.primaryTaskKey
-                  ? t.gcProgressTaskTip || 'Open task dossier and todo checklist'
-                  : t.gcFocusCoordTip || 'Jump to Coordinator conversation'
-              : progress.source === 'tracking'
-                ? focusKind === 'thread'
-                  ? t.gcFocusThreadTip || 'Locate and expand focused thread'
-                  : t.gcFocusCoordTip || 'Jump to Coordinator conversation'
-                : t.gcFocusCoordTip || 'Jump to Coordinator conversation';
+      : resolveGoalCompanionProgressTip(globalProgressTarget, progress.source, t);
 
-    const pillCandidates = [];
-    if (pendingDecisions.length > 0) {
-      pillCandidates.push({
-        kind: 'decisions',
-        action: 'jump-decisions',
-        label:
-          typeof t.gcPillDecisions === 'function'
-            ? t.gcPillDecisions(pendingDecisions.length)
-            : `${pendingDecisions.length} decisions`,
-        tip: t.gcPillDecisionsTip || '',
-        count: pendingDecisions.length,
-      });
-    }
-    if (working.length > 0) {
-      pillCandidates.push({
-        kind: 'running',
-        action: 'jump-threads',
-        label:
-          typeof t.gcPillRunning === 'function'
-            ? t.gcPillRunning(working.length)
-            : `${working.length} running`,
-        tip: t.gcPillRunningTip || '',
-        count: working.length,
-      });
-    }
-    if (mergeableThreads.length > 0) {
-      pillCandidates.push({
-        kind: 'mergeable',
-        action: 'jump-mergeable',
-        label:
-          typeof t.gcPillMergeable === 'function'
-            ? t.gcPillMergeable(mergeableThreads.length)
-            : `${mergeableThreads.length} mergeable`,
-        tip: t.gcPillMergeableTip || '',
-        count: mergeableThreads.length,
-        threadId: String(mergeableThreads[0]?.threadId || ''),
-      });
-    }
-    if (currentBranch) {
-      pillCandidates.push({
-        kind: 'branch',
-        action: '',
-        label: currentBranch,
-        tip:
-          typeof t.gcPillBranchTip === 'function'
-            ? t.gcPillBranchTip(currentBranch)
-            : currentBranch,
-        branch: currentBranch,
-      });
-    }
-    const pills = pillCandidates.slice(0, 3);
+    const pills =
+      typeof buildGoalCompanionContextPills === 'function'
+        ? buildGoalCompanionContextPills({
+            decisionsCount: pendingDecisions.length,
+            runningCount: working.length,
+            mergeableThreads,
+            branch: currentBranch,
+          })
+        : [];
 
     return {
       mood,
       hasCoord,
+      trackKey: '',
       headline,
       subtext,
       focusKind,
+      focusTaskKey: '',
       focusThreadId,
+      focusTarget: '',
       focusTip,
       progressTip,
       coordinatorLive: coordLiveSig,
-      counts: {
-        active: active.length,
-        working: working.length,
-        waiting: waiting.length,
-        idle: idle.length,
-        decisions: pendingDecisions.length,
-        stalled: stalledThreads.length,
-        mergeable: mergeableThreads.length,
-        archived: archivedCount,
-        doneTasks: doneTasksCount,
-      },
+      counts,
       currentBranch,
       isDegraded,
       progress,
       pills,
+      multiTrack,
     };
   }
 
@@ -26630,11 +28544,232 @@
       .map((pill) => {
         if (pill.action) {
           const tidAttr = pill.threadId ? ` data-thread-id="${esc(pill.threadId)}"` : '';
-          return `<button type="button" class="gc-pill is-${esc(pill.kind)}" data-companion-action="${esc(pill.action)}"${tidAttr} title="${esc(pill.tip)}" aria-label="${esc(pill.tip)}">${esc(pill.label)}</button>`;
+          const tkAttr = pill.taskKey ? ` data-task-key="${esc(pill.taskKey)}"` : '';
+          return `<button type="button" class="gc-pill is-${esc(pill.kind)}" data-companion-action="${esc(pill.action)}"${tidAttr}${tkAttr} title="${esc(pill.tip)}" aria-label="${esc(pill.tip)}">${esc(pill.label)}</button>`;
         }
         return `<span class="gc-pill is-${esc(pill.kind)}" data-pill-kind="${esc(pill.kind)}" title="${esc(pill.tip)}">${ICONS.branch || ''}<span class="gc-pill-txt">${esc(pill.label)}</span></span>`;
       })
       .join('');
+  }
+
+  function renderGoalCompanionTrackRowHtml(tr, t = typeof L === 'function' ? L() : {}) {
+    const isSel = Boolean(tr.isSelected);
+    const pct = Math.max(0, Math.min(100, Math.round(Number(tr.percent) || 0)));
+    const tipLabel = tr.title && tr.title !== tr.badge ? `${tr.badge} ${tr.title}` : tr.badge;
+    const lockTip =
+      typeof t.gcTrackSelectTip === 'function'
+        ? t.gcTrackSelectTip(tipLabel, isSel)
+        : tipLabel;
+    return (
+      `<button type="button" class="gc-track-row${isSel ? ' is-selected' : ''}" data-companion-action="select-track" data-track-key="${esc(tr.trackKey)}" data-track-kind="${esc(tr.kind)}" data-track-status="${esc(tr.status)}" aria-pressed="${isSel ? 'true' : 'false'}" title="${esc(lockTip)}" aria-label="${esc(lockTip)}">` +
+      `<span class="gc-track-dot${tr.isRunning ? ' is-running' : ''}" aria-hidden="true"></span>` +
+      `<span class="gc-track-badge mono">${esc(tr.badge)}</span>` +
+      `<span class="gc-track-title">${esc(tr.title)}</span>` +
+      `<span class="gc-track-bar" aria-hidden="true"><span class="gc-track-bar-fill" style="width:${pct}%"></span></span>` +
+      `<span class="gc-track-stat tabular">${esc(tr.counterText || '')}</span>` +
+      `</button>`
+    );
+  }
+
+  function renderGoalCompanionTracksMoreHtml(multiTrack, t = typeof L === 'function' ? L() : {}) {
+    if (!multiTrack || !multiTrack.hasMoreToggle) return '';
+    const chevHtml =
+      typeof ICONS !== 'undefined' && ICONS.chevronRight ? ICONS.chevronRight : '';
+    const hiddenN = Math.max(0, Number(multiTrack.hiddenCount) || 0);
+    const btnText = multiTrack.expanded
+      ? t.gcTracksCollapseBtn || 'Collapse'
+      : typeof t.gcTracksMoreBtn === 'function'
+        ? t.gcTracksMoreBtn(hiddenN)
+        : `+${hiddenN} more`;
+    const btnTip = multiTrack.expanded
+      ? t.gcTracksCollapseTip || btnText
+      : typeof t.gcTracksMoreTip === 'function'
+        ? t.gcTracksMoreTip(hiddenN)
+        : btnText;
+    return (
+      `<button type="button" class="gc-tracks-more${multiTrack.expanded ? ' is-expanded' : ''}" data-companion-action="toggle-tracks-expand" aria-expanded="${multiTrack.expanded ? 'true' : 'false'}" title="${esc(btnTip)}" aria-label="${esc(btnTip)}">` +
+      `<span class="gc-tracks-more-chev" aria-hidden="true">${chevHtml}</span>` +
+      `<span class="gc-tracks-more-txt">${esc(btnText)}</span>` +
+      `</button>`
+    );
+  }
+
+  function renderGoalCompanionTracksInnerHtml(multiTrack, t = typeof L === 'function' ? L() : {}) {
+    if (!multiTrack || !multiTrack.enabled || !Array.isArray(multiTrack.visibleTracks)) return '';
+    const rowsHtml = multiTrack.visibleTracks
+      .map((tr) => renderGoalCompanionTrackRowHtml(tr, t))
+      .join('');
+    const moreHtml = renderGoalCompanionTracksMoreHtml(multiTrack, t);
+    return `<div class="gc-tracks-list" role="list">${rowsHtml}</div>${moreHtml}`;
+  }
+
+  function renderGoalCompanionTracksHtml(multiTrack, t = typeof L === 'function' ? L() : {}) {
+    if (!multiTrack || !multiTrack.enabled || !Array.isArray(multiTrack.visibleTracks) || multiTrack.visibleTracks.length < 2) {
+      return '';
+    }
+    const regionLabel = t.gcTracksRegionAria || 'Parallel task and thread progress tracks';
+    return `<div class="gc-tracks" role="region" aria-label="${esc(regionLabel)}">${renderGoalCompanionTracksInnerHtml(multiTrack, t)}</div>`;
+  }
+
+  function syncGoalCompanionTrackRowNode(rowEl, tr, t = typeof L === 'function' ? L() : {}) {
+    if (!rowEl || !tr) return false;
+    const dotEl = rowEl.querySelector?.('.gc-track-dot');
+    const badgeEl = rowEl.querySelector?.('.gc-track-badge');
+    const titleEl = rowEl.querySelector?.('.gc-track-title');
+    const fillEl = rowEl.querySelector?.('.gc-track-bar-fill');
+    const statEl = rowEl.querySelector?.('.gc-track-stat');
+    if (!dotEl || !badgeEl || !titleEl || !fillEl || !statEl) return false;
+
+    const isSel = Boolean(tr.isSelected);
+    const pct = Math.max(0, Math.min(100, Math.round(Number(tr.percent) || 0)));
+    const tipLabel = tr.title && tr.title !== tr.badge ? `${tr.badge} ${tr.title}` : tr.badge;
+    const lockTip =
+      typeof t.gcTrackSelectTip === 'function'
+        ? t.gcTrackSelectTip(tipLabel, isSel)
+        : tipLabel;
+
+    rowEl.classList?.toggle?.('is-selected', isSel);
+    rowEl.setAttribute?.('data-companion-action', 'select-track');
+    rowEl.setAttribute?.('data-track-key', tr.trackKey);
+    rowEl.setAttribute?.('data-track-kind', tr.kind);
+    rowEl.setAttribute?.('data-track-status', tr.status);
+    rowEl.setAttribute?.('aria-pressed', isSel ? 'true' : 'false');
+    syncGoalCompanionOptionalAttr(rowEl, 'title', lockTip);
+    syncGoalCompanionOptionalAttr(rowEl, 'aria-label', lockTip);
+
+    dotEl.classList?.toggle?.('is-running', Boolean(tr.isRunning));
+    if (badgeEl.textContent !== tr.badge) badgeEl.textContent = tr.badge;
+    if (titleEl.textContent !== tr.title) titleEl.textContent = tr.title;
+    const nextWidth = `${pct}%`;
+    if (fillEl.style && fillEl.style.width !== nextWidth) fillEl.style.width = nextWidth;
+    const nextStat = String(tr.counterText || '');
+    if (statEl.textContent !== nextStat) statEl.textContent = nextStat;
+    return true;
+  }
+
+  function syncGoalCompanionTracksSlot(el, state, localeVal) {
+    if (!el) return false;
+    const multiTrack = state?.multiTrack && state.multiTrack.enabled ? state.multiTrack : null;
+    const tracksKey = multiTrack ? JSON.stringify([localeVal, multiTrack]) : '';
+    const tracksHeightKey = multiTrack
+      ? JSON.stringify([
+          multiTrack.visibleTracks.length,
+          Boolean(multiTrack.hasMoreToggle),
+          Boolean(multiTrack.expanded),
+        ])
+      : '';
+    if (el._gcTracksKey === tracksKey) return false;
+
+    const existingTracksEl = el.querySelector?.('.gc-tracks');
+    if (!multiTrack) {
+      el._gcTracksKey = '';
+      el._gcTracksHeightKey = '';
+      if (existingTracksEl) {
+        existingTracksEl.remove?.();
+        return true;
+      }
+      return false;
+    }
+
+    const t = typeof L === 'function' ? L() : {};
+    const heightChanged = Boolean(
+      !existingTracksEl || el._gcTracksHeightKey !== tracksHeightKey,
+    );
+    const regionLabel = t.gcTracksRegionAria || 'Parallel task and thread progress tracks';
+
+    if (!existingTracksEl) {
+      if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        const nextTracksEl = document.createElement('div');
+        nextTracksEl.className = 'gc-tracks';
+        nextTracksEl.setAttribute?.('role', 'region');
+        nextTracksEl.setAttribute?.('aria-label', regionLabel);
+        nextTracksEl.innerHTML = renderGoalCompanionTracksInnerHtml(multiTrack, t);
+        el.appendChild?.(nextTracksEl);
+      }
+      el._gcTracksKey = tracksKey;
+      el._gcTracksHeightKey = tracksHeightKey;
+      return true;
+    }
+
+    existingTracksEl.setAttribute?.('aria-label', regionLabel);
+    const listEl = existingTracksEl.querySelector?.('.gc-tracks-list');
+    const existingRows = [...(listEl?.querySelectorAll?.('.gc-track-row') || [])];
+    const canPatchInPlace = Boolean(
+      listEl &&
+        existingRows.length === multiTrack.visibleTracks.length &&
+        existingRows.every((row, idx) =>
+          syncGoalCompanionTrackRowNode(row, multiTrack.visibleTracks[idx], t),
+        ),
+    );
+
+    if (canPatchInPlace) {
+      const moreBtn = existingTracksEl.querySelector?.('.gc-tracks-more');
+      if (!multiTrack.hasMoreToggle) {
+        if (moreBtn) moreBtn.remove?.();
+      } else if (moreBtn) {
+        const hiddenN = Math.max(0, Number(multiTrack.hiddenCount) || 0);
+        const btnText = multiTrack.expanded
+          ? t.gcTracksCollapseBtn || 'Collapse'
+          : typeof t.gcTracksMoreBtn === 'function'
+            ? t.gcTracksMoreBtn(hiddenN)
+            : `+${hiddenN} more`;
+        const btnTip = multiTrack.expanded
+          ? t.gcTracksCollapseTip || btnText
+          : typeof t.gcTracksMoreTip === 'function'
+            ? t.gcTracksMoreTip(hiddenN)
+            : btnText;
+        moreBtn.classList?.toggle?.('is-expanded', Boolean(multiTrack.expanded));
+        moreBtn.setAttribute?.('aria-expanded', multiTrack.expanded ? 'true' : 'false');
+        syncGoalCompanionOptionalAttr(moreBtn, 'title', btnTip);
+        syncGoalCompanionOptionalAttr(moreBtn, 'aria-label', btnTip);
+        const txtEl = moreBtn.querySelector?.('.gc-tracks-more-txt');
+        if (txtEl && txtEl.textContent !== btnText) txtEl.textContent = btnText;
+      } else if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+        const tmpWrap = document.createElement('div');
+        tmpWrap.innerHTML = renderGoalCompanionTracksMoreHtml(multiTrack, t);
+        const newMore = tmpWrap.querySelector?.('.gc-tracks-more');
+        if (newMore) existingTracksEl.appendChild?.(newMore);
+      } else {
+        existingTracksEl.innerHTML = renderGoalCompanionTracksInnerHtml(multiTrack, t);
+      }
+    } else {
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+      const hadFocusInside = Boolean(
+        activeEl &&
+          typeof existingTracksEl.contains === 'function' &&
+          existingTracksEl.contains(activeEl),
+      );
+      const focusedAction = hadFocusInside
+        ? String(
+            activeEl?.dataset?.companionAction ||
+              activeEl?.getAttribute?.('data-companion-action') ||
+              '',
+          ).trim()
+        : '';
+      const focusedTrackKey = hadFocusInside
+        ? String(
+            activeEl?.dataset?.trackKey || activeEl?.getAttribute?.('data-track-key') || '',
+          ).trim()
+        : '';
+
+      existingTracksEl.innerHTML = renderGoalCompanionTracksInnerHtml(multiTrack, t);
+
+      if (hadFocusInside) {
+        let restoreTarget = null;
+        if (focusedAction === 'select-track' && focusedTrackKey) {
+          restoreTarget = [...(existingTracksEl.querySelectorAll?.('.gc-track-row') || [])].find(
+            (n) => (n.dataset?.trackKey || n.getAttribute?.('data-track-key')) === focusedTrackKey,
+          );
+        } else if (focusedAction === 'toggle-tracks-expand') {
+          restoreTarget = existingTracksEl.querySelector?.('.gc-tracks-more');
+        }
+        restoreTarget?.focus?.();
+      }
+    }
+
+    el._gcTracksKey = tracksKey;
+    el._gcTracksHeightKey = tracksHeightKey;
+    return heightChanged;
   }
 
   function renderGoalCompanionHtml(state, opts = {}) {
@@ -26711,10 +28846,16 @@
         ? renderGoalCompanionPillsInnerHtml(state.pills)
         : '';
     const pillsHtml = pillsInnerHtml ? `<div class="gc-pills">${pillsInnerHtml}</div>` : '';
+    const tracksHtml =
+      typeof renderGoalCompanionTracksHtml === 'function'
+        ? renderGoalCompanionTracksHtml(state.multiTrack, t)
+        : '';
 
     const focusDisabledAttr = state.hasCoord ? '' : ' disabled';
     const focusTitleAttr = state.focusTip ? ` title="${esc(state.focusTip)}" aria-label="${esc(state.focusTip)}"` : '';
+    const focusTaskAttr = state.focusTaskKey ? ` data-task-key="${esc(state.focusTaskKey)}"` : '';
     const focusTidAttr = state.focusThreadId ? ` data-thread-id="${esc(state.focusThreadId)}"` : '';
+    const focusTargetAttr = state.focusTarget ? ` data-focus-target="${esc(state.focusTarget)}"` : '';
     const progTaskAttr = state.progress.primaryTaskKey
       ? ` data-task-key="${esc(state.progress.primaryTaskKey)}"`
       : '';
@@ -26728,7 +28869,7 @@
         <button type="button" class="gc-avatar-btn" data-companion-action="poke" data-skin="${esc(skin)}" data-mood="${esc(state.mood)}" title="${esc(pokeTip)}" aria-label="${esc(pokeAria)}">
           ${renderGoalCompanionSvg(skin, state.mood)}
         </button>
-        <button type="button" class="gc-copy gc-focus-btn" data-companion-action="jump-focus" data-focus-kind="${esc(state.focusKind || 'none')}"${focusTidAttr}${focusTitleAttr}${focusDisabledAttr}>
+        <button type="button" class="gc-copy gc-focus-btn" data-companion-action="jump-focus" data-focus-kind="${esc(state.focusKind || 'none')}"${focusTaskAttr}${focusTidAttr}${focusTargetAttr}${focusTitleAttr}${focusDisabledAttr}>
           <span class="gc-headline">${esc(state.headline)}</span>
           <span class="gc-sub${pokeActive ? ' is-poked' : ''}">${esc(subDisplay)}</span>
         </button>
@@ -26744,6 +28885,7 @@
         <span class="gc-prog-label">${progLabelPrefix}<span>${esc(state.progress.label)}</span></span>
       </button>
       ${pillsHtml}
+      ${tracksHtml}
     `;
   }
 
@@ -26924,6 +29066,7 @@
     if (!segSync) return null;
     const { segEls, countChanged: segDomCountChanged } = segSync;
     const segsChanged = Boolean(segDomCountChanged || opts.segCountChanged);
+    const skipBoost = Boolean(segsChanged || opts.trackSwitched);
 
     const t = typeof L === 'function' ? L() : {};
     const skin = opts.skin || getGoalCompanionSkin();
@@ -26989,7 +29132,9 @@
     syncGoalCompanionOptionalAttr(avatarBtn, 'aria-label', pokeAria);
 
     focusBtn.setAttribute?.('data-focus-kind', state.focusKind || 'none');
+    syncGoalCompanionOptionalAttr(focusBtn, 'data-task-key', state.focusTaskKey || '');
     syncGoalCompanionOptionalAttr(focusBtn, 'data-thread-id', state.focusThreadId || '');
+    syncGoalCompanionOptionalAttr(focusBtn, 'data-focus-target', state.focusTarget || '');
     syncGoalCompanionOptionalAttr(focusBtn, 'title', state.focusTip || '');
     syncGoalCompanionOptionalAttr(focusBtn, 'aria-label', state.focusTip || '');
     syncGoalCompanionDisabled(focusBtn, !state.hasCoord);
@@ -27007,10 +29152,10 @@
       pctEl.textContent = nextPctText;
     }
     pctEl.setAttribute?.('data-progress-source', state.progress.source);
-    if (progressBoost && !segsChanged) {
+    if (progressBoost && !skipBoost) {
       pctEl.classList?.add?.('is-boosted');
     } else if (
-      segsChanged ||
+      skipBoost ||
       state.mood === 'unbound' ||
       state.progress.total <= 0 ||
       isGoalCompanionMotionReduced()
@@ -27039,7 +29184,7 @@
     segTrackEl.setAttribute?.('data-seg-count', String(targetSegCount));
 
     const safeJustFilledStart =
-      !segsChanged &&
+      !skipBoost &&
       justFilledStartIdx >= 0 &&
       justFilledStartIdx < targetSegCount
         ? justFilledStartIdx
@@ -27057,7 +29202,7 @@
       if (isJustFilled) {
         seg.classList?.add?.('is-just-filled');
         if (seg.style) seg.style.animationDelay = `${(i - safeJustFilledStart) * 28}ms`;
-      } else if (segsChanged || !progressBoost) {
+      } else if (skipBoost || !progressBoost) {
         seg.classList?.remove?.('is-just-filled');
         if (seg.style) seg.style.animationDelay = '';
       }
@@ -27099,10 +29244,21 @@
         const nextPillsEl = document.createElement('div');
         nextPillsEl.className = 'gc-pills';
         nextPillsEl.innerHTML = renderGoalCompanionPillsInnerHtml(state.pills);
-        el.appendChild?.(nextPillsEl);
+        const tracksSibling = el.querySelector?.('.gc-tracks');
+        if (tracksSibling && typeof el.insertBefore === 'function') {
+          el.insertBefore(nextPillsEl, tracksSibling);
+        } else {
+          el.appendChild?.(nextPillsEl);
+        }
         layoutChanged = true;
       }
       el._gcPillsKey = pillsKey;
+    }
+
+    if (typeof syncGoalCompanionTracksSlot === 'function') {
+      if (syncGoalCompanionTracksSlot(el, state, localeVal)) {
+        layoutChanged = true;
+      }
     }
 
     el._gcSkin = skin;
@@ -27279,15 +29435,19 @@
       localeVal,
       skin,
       state.mood,
+      state.trackKey || '',
       state.headline,
       state.subtext,
       state.focusKind,
+      state.focusTaskKey || '',
       state.focusThreadId,
+      state.focusTarget || '',
       state.focusTip,
       state.progressTip,
       state.coordinatorLive,
       state.progress,
       state.pills,
+      state.multiTrack || null,
     ]);
     const nextKey = JSON.stringify([structureKey, pokeActive, pokeText]);
     const hasKeyCache = typeof lastGoalCompanionKey !== 'undefined';
@@ -27298,11 +29458,13 @@
 
     const targetSegCount = getGoalCompanionStateSegCount(state.progress);
     const curIsExact = Boolean(state.progress?.isExact);
+    const curTrackKey = String(state.trackKey || '');
     let enterReady = false;
     let enterAlert = false;
     let progressBoost = false;
     let justFilledStartIdx = -1;
     let segScaleChanged = false;
+    let trackSwitched = false;
     if (snap && typeof snap === 'object') {
       const scopeId = String(
         snap.scopeKey || (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') || '',
@@ -27312,6 +29474,9 @@
       const sameBoundScope = Boolean(
         prev && prev.scopeKey === scopeId && prev.coordId && coordId && prev.coordId === coordId,
       );
+      const prevTrackKey = prev && typeof prev.trackKey === 'string' ? prev.trackKey : '';
+      const sameTrack = Boolean(prev && prevTrackKey === curTrackKey);
+      trackSwitched = Boolean(prev && prevTrackKey !== curTrackKey);
       const prevSegCount =
         prev && Number.isInteger(prev.segCount) && prev.segCount >= 1
           ? prev.segCount
@@ -27322,7 +29487,7 @@
         (prevSegCount !== null && prevSegCount !== targetSegCount) ||
         (prevIsExact !== null && prevIsExact !== curIsExact),
       );
-      if (sameBoundScope) {
+      if (sameBoundScope && sameTrack) {
         enterReady = prev.mood !== 'ready' && state.mood === 'ready';
         enterAlert = prev.mood !== 'alert' && state.mood === 'alert';
         const sameProgressScale =
@@ -27346,6 +29511,7 @@
         goalCompanionLastState = {
           scopeKey: scopeId,
           coordId,
+          trackKey: curTrackKey,
           mood: state.mood,
           progressSource: state.progress.source,
           progressPercent: state.progress.percent,
@@ -27362,7 +29528,7 @@
       ['ready', 'gc-enter-ready'],
       ['alert', 'gc-enter-alert'],
     ]) {
-      if (state.mood !== moodName) {
+      if (state.mood !== moodName || trackSwitched) {
         el.classList?.remove?.(enterCls);
         if (activeEnterCls === enterCls && typeof clearGoalCompanionTransitionTimers === 'function') {
           clearGoalCompanionTransitionTimers({ keepProgBoost: true });
@@ -27370,6 +29536,7 @@
       }
     }
     if (
+      trackSwitched ||
       segScaleChanged ||
       state.mood === 'unbound' ||
       state.progress.total <= 0 ||
@@ -27433,6 +29600,7 @@
             justFilledStartIdx: effJustFilledStart,
             progressBoost: effProgressBoost,
             segCountChanged: segScaleChanged,
+            trackSwitched,
           })
         : null;
     const fullRebuilt = !patchRes || !patchRes.patched;
@@ -27446,6 +29614,18 @@
       el._gcSkin = skin;
       el._gcMood = state.mood;
       el._gcPillsKey = JSON.stringify([localeVal, state.pills]);
+      el._gcTracksKey =
+        state.multiTrack && state.multiTrack.enabled
+          ? JSON.stringify([localeVal, state.multiTrack])
+          : '';
+      el._gcTracksHeightKey =
+        state.multiTrack && state.multiTrack.enabled
+          ? JSON.stringify([
+              state.multiTrack.visibleTracks.length,
+              Boolean(state.multiTrack.hasMoreToggle),
+              Boolean(state.multiTrack.expanded),
+            ])
+          : '';
     }
     el._gcStructureKey = structureKey;
     if (hasKeyCache) lastGoalCompanionKey = nextKey;
@@ -28380,12 +30560,59 @@
       cycleGoalCompanionSkin();
       return true;
     }
+    if (action === 'select-track') {
+      const nextTrackKey = String(
+        actionEl?.dataset?.trackKey || actionEl?.getAttribute?.('data-track-key') || '',
+      ).trim();
+      if (!nextTrackKey) return false;
+      if (typeof goalCompanionSelectedTrackKey !== 'undefined') {
+        const curSelKey = String(goalCompanionSelectedTrackKey || '').trim();
+        goalCompanionSelectedTrackKey = curSelKey === nextTrackKey ? null : nextTrackKey;
+      }
+      renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
+      return true;
+    }
+    if (action === 'toggle-tracks-expand') {
+      if (typeof goalCompanionTracksExpanded !== 'undefined') {
+        goalCompanionTracksExpanded = !goalCompanionTracksExpanded;
+      }
+      renderGoalCompanion(typeof lastSnap !== 'undefined' ? lastSnap : null);
+      return true;
+    }
+    if (action === 'jump-alert') {
+      const targetTid = String(
+        actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || '',
+      ).trim();
+      if (targetTid) return focusCompanionThread(targetTid);
+      if (typeof jumpToCoordinator === 'function') {
+        jumpToCoordinator();
+        return true;
+      }
+      return false;
+    }
     if (action === 'jump-decisions') {
       return jumpToCompanionDecisions();
     }
     if (action === 'jump-threads') {
+      const taskKey = String(
+        actionEl?.dataset?.taskKey || actionEl?.getAttribute?.('data-task-key') || '',
+      ).trim();
+      if (taskKey && typeof collapsedTaskIds !== 'undefined' && collapsedTaskIds.has(taskKey)) {
+        collapsedTaskIds.delete(taskKey);
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      }
       expandWorkingThreadsSectionForJump();
+      if (taskKey && typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+      const taskCard =
+        taskKey && typeof document.querySelectorAll === 'function'
+          ? [...(document.querySelectorAll('.pt-ctask-card[data-task-key]') || [])].find(
+              (n) => (n.dataset?.taskKey || n.getAttribute?.('data-task-key')) === taskKey,
+            )
+          : null;
       const target =
+        taskCard ||
         document.getElementById('o2-threads-section') ||
         document.getElementById('threads-cards');
       scrollElementSmoothly(target, 'start');
@@ -28404,14 +30631,32 @@
       const focusKind = String(
         actionEl?.dataset?.focusKind || actionEl?.getAttribute?.('data-focus-kind') || state.focusKind || '',
       ).trim();
+      const focusTaskKey = String(
+        actionEl?.dataset?.taskKey || actionEl?.getAttribute?.('data-task-key') || state.focusTaskKey || '',
+      ).trim();
+      const focusTarget = String(
+        actionEl?.dataset?.focusTarget || actionEl?.getAttribute?.('data-focus-target') || state.focusTarget || '',
+      ).trim();
       if (focusKind === 'decisions') {
         return jumpToCompanionDecisions();
+      }
+      if (focusKind === 'task') {
+        if (focusTaskKey && typeof openTaskDossierDrawer === 'function') {
+          openTaskDossierDrawer(focusTaskKey);
+          return true;
+        }
       }
       if (focusKind === 'thread') {
         const tid = String(
           actionEl?.dataset?.threadId || actionEl?.getAttribute?.('data-thread-id') || state.focusThreadId || '',
         ).trim();
-        if (tid) return focusCompanionThread(tid);
+        if (tid) {
+          if (focusTarget === 'view-b' && typeof openThreadDrawer === 'function') {
+            openThreadDrawer(tid);
+            return true;
+          }
+          return focusCompanionThread(tid);
+        }
       }
       if (typeof jumpToCoordinator === 'function') {
         jumpToCoordinator();
@@ -28430,6 +30675,7 @@
         actionEl?.dataset?.taskKey ||
           actionEl?.getAttribute?.('data-task-key') ||
           state.progress?.primaryTaskKey ||
+          state.focusTaskKey ||
           '',
       ).trim();
       const threadId = String(
@@ -28439,45 +30685,26 @@
           state.focusThreadId ||
           '',
       ).trim();
-      if (source === 'coordinator') {
-        if (typeof jumpToCoordinator === 'function') {
-          jumpToCoordinator();
-          return true;
-        }
-        return false;
+      const target = resolveGoalCompanionProgressJumpTarget({
+        source,
+        taskKey,
+        threadId,
+        focusKind: state.focusKind,
+        focusTarget: state.focusTarget,
+      });
+      if (target.kind === 'task' && target.taskKey && typeof openTaskDossierDrawer === 'function') {
+        openTaskDossierDrawer(target.taskKey);
+        return true;
       }
-      if (source === 'tasks') {
-        if (taskKey && typeof openTaskDossierDrawer === 'function') {
-          openTaskDossierDrawer(taskKey);
-          return true;
-        }
-        return false;
+      if (target.kind === 'decisions') {
+        return jumpToCompanionDecisions();
       }
-      if (source === 'steps') {
-        if (threadId) return focusCompanionThread(threadId);
-        return false;
+      if (target.kind === 'view-b' && target.threadId && typeof openThreadDrawer === 'function') {
+        openThreadDrawer(target.threadId);
+        return true;
       }
-      if (source === 'ready') {
-        if (threadId) return focusCompanionThread(threadId);
-        if (taskKey && typeof openTaskDossierDrawer === 'function') {
-          openTaskDossierDrawer(taskKey);
-          return true;
-        }
-        if (typeof jumpToCoordinator === 'function') {
-          jumpToCoordinator();
-          return true;
-        }
-        return false;
-      }
-      if (source === 'tracking') {
-        if (state.focusKind === 'thread' && threadId) {
-          return focusCompanionThread(threadId);
-        }
-        if (typeof jumpToCoordinator === 'function') {
-          jumpToCoordinator();
-          return true;
-        }
-        return false;
+      if (target.kind === 'thread' && target.threadId) {
+        return focusCompanionThread(target.threadId);
       }
       if (typeof jumpToCoordinator === 'function') {
         jumpToCoordinator();
@@ -33140,6 +35367,11 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
     if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
     if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+    if (typeof dossierReviewConflictNotice !== 'undefined') dossierReviewConflictNotice = '';
+    if (typeof dossierReviewBusyAction !== 'undefined') dossierReviewBusyAction = '';
+    if (typeof dossierReviewStaleConfirmKey !== 'undefined') dossierReviewStaleConfirmKey = '';
+    if (typeof dossierReviewDiffExpandedSet !== 'undefined') dossierReviewDiffExpandedSet.clear();
     if (typeof resetSettingsRowDrafts === 'function') {
       resetSettingsRowDrafts();
     }
@@ -45818,6 +48050,7 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
       if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
       if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+      if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('global');
       renderSettingsScreen(true);
     });
@@ -45836,6 +48069,7 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
       if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
       if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+      if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
       if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
       renderSettingsScreen(true);
     });
@@ -47302,6 +49536,7 @@
     mode: 'milestone',
     cooldownMin: 5,
     cooldownMs: 300_000,
+    requireReview: false,
   });
 
   function getDossierAutoSettingsDom() {
@@ -47322,6 +49557,24 @@
       cooldownInput:
         (typeof elSetDossierAutoCooldown !== 'undefined' && elSetDossierAutoCooldown) ||
         byId('set-dossier-auto-cooldown'),
+      reviewSwitchBtn:
+        (typeof elBtnDossierAutoReviewSwitch !== 'undefined' && elBtnDossierAutoReviewSwitch) ||
+        byId('btn-dossier-auto-review-switch'),
+      reviewSwitchVal:
+        (typeof elValDossierAutoReview !== 'undefined' && elValDossierAutoReview) ||
+        byId('val-dossier-auto-review'),
+      reviewSeg:
+        (typeof elDossierAutoReviewSeg !== 'undefined' && elDossierAutoReviewSeg) ||
+        byId('dossier-auto-review-seg'),
+      reviewInheritBtn:
+        (typeof elBtnDossierReviewInherit !== 'undefined' && elBtnDossierReviewInherit) ||
+        byId('btn-dossier-review-inherit'),
+      reviewFalseBtn:
+        (typeof elBtnDossierReviewFalse !== 'undefined' && elBtnDossierReviewFalse) ||
+        byId('btn-dossier-review-false'),
+      reviewTrueBtn:
+        (typeof elBtnDossierReviewTrue !== 'undefined' && elBtnDossierReviewTrue) ||
+        byId('btn-dossier-review-true'),
       metaEl:
         (typeof elDossierAutoSettingsMeta !== 'undefined' && elDossierAutoSettingsMeta) ||
         byId('dossier-auto-settings-meta'),
@@ -47348,7 +49601,11 @@
     const dom = getDossierAutoSettingsDom();
     return Boolean(
       (dom.modeSelect && document.activeElement === dom.modeSelect) ||
-        (dom.cooldownInput && document.activeElement === dom.cooldownInput),
+        (dom.cooldownInput && document.activeElement === dom.cooldownInput) ||
+        (dom.reviewSwitchBtn && document.activeElement === dom.reviewSwitchBtn) ||
+        (dom.reviewInheritBtn && document.activeElement === dom.reviewInheritBtn) ||
+        (dom.reviewFalseBtn && document.activeElement === dom.reviewFalseBtn) ||
+        (dom.reviewTrueBtn && document.activeElement === dom.reviewTrueBtn),
     );
   }
 
@@ -47421,6 +49678,16 @@
     return null;
   }
 
+  function parseDossierReviewToken(rawVal) {
+    if (typeof rawVal === 'boolean') return rawVal ? 'true' : 'false';
+    if (rawVal === undefined || rawVal === null || rawVal === '') return '';
+    const s = String(rawVal).trim().toLowerCase();
+    if (s === 'true' || s === '1') return 'true';
+    if (s === 'false' || s === '0') return 'false';
+    if (s === 'inherit' || s === 'default' || s === 'global') return 'inherit';
+    return '';
+  }
+
   function getDossierAutoEffectiveForSettings() {
     const scopeKey =
       loadedSettingsData?.scopeKey ||
@@ -47445,6 +49712,10 @@
       parseDossierAutoCooldownMin(globalSrc) ??
       parseDossierAutoCooldownMin(settingsGlobal) ??
       DOSSIER_AUTO_DEFAULT_VALS.cooldownMin;
+    const globalReviewTok =
+      parseDossierReviewToken(globalSrc.requireReview) ||
+      parseDossierReviewToken(settingsGlobal?.requireReview);
+    const globalRequireReview = globalReviewTok === 'true';
 
     const settingsProjDar =
       scopeKey &&
@@ -47461,31 +49732,44 @@
 
     const projMode = parseDossierAutoModeToken(projSrc.mode);
     const projCooldownMin = parseDossierAutoCooldownMin(projSrc);
+    const projReviewTok = parseDossierReviewToken(projSrc.requireReview);
+    const projHasReviewOverride = projReviewTok === 'true' || projReviewTok === 'false';
     const hasProjectOverride = Boolean(
-      projMode || projCooldownMin !== null || effDar?.hasProjectOverride,
+      projMode || projCooldownMin !== null || projHasReviewOverride || effDar?.hasProjectOverride,
     );
     const mode = projMode || parseDossierAutoModeToken(effDar?.mode) || globalMode;
     const cooldownMin =
       projCooldownMin !== null
         ? projCooldownMin
         : parseDossierAutoCooldownMin(effDar) ?? globalCooldownMin;
+    const effReviewTok = parseDossierReviewToken(effDar?.requireReview);
+    const requireReview = projHasReviewOverride
+      ? projReviewTok === 'true'
+      : effReviewTok === 'true'
+        ? true
+        : effReviewTok === 'false'
+          ? false
+          : globalRequireReview;
 
     return {
       mode,
       cooldownMin,
       cooldownMs: cooldownMin * 60_000,
+      requireReview,
       source: hasProjectOverride || effDar?.source === 'project' ? 'project' : 'global',
       hasProjectOverride,
       global: {
         mode: globalMode,
         cooldownMin: globalCooldownMin,
         cooldownMs: globalCooldownMin * 60_000,
+        requireReview: globalRequireReview,
       },
       project: {
         ...(projMode ? { mode: projMode } : {}),
         ...(projCooldownMin !== null
           ? { cooldownMin: projCooldownMin, cooldownMs: projCooldownMin * 60_000 }
           : {}),
+        ...(projHasReviewOverride ? { requireReview: projReviewTok === 'true' } : {}),
       },
     };
   }
@@ -47498,6 +49782,10 @@
       typeof supportsTaskDossierBackgroundRefresh === 'function'
         ? supportsTaskDossierBackgroundRefresh()
         : true;
+    const reviewSupported =
+      typeof supportsTaskDossierReviewApproval === 'function'
+        ? supportsTaskDossierReviewApproval()
+        : false;
     const effDar = getDossierAutoEffectiveForSettings();
     const scopeKey =
       loadedSettingsData?.scopeKey ||
@@ -47505,6 +49793,12 @@
       (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
       '';
     const isProject = settingsScope === 'project' && Boolean(scopeKey);
+    const projLabel =
+      loadedSettingsData?.effective?.projectName ||
+      (typeof lastSnap !== 'undefined' ? lastSnap?.projectName : '') ||
+      loadedSettingsData?.effective?.scopeLabel ||
+      (typeof lastSnap !== 'undefined' ? lastSnap?.scopeTitle : '') ||
+      scopeKey;
 
     const lblHdr = document.getElementById('lbl-dossier-auto-hdr');
     if (lblHdr) lblHdr.textContent = t.dossierAutoHdr;
@@ -47512,20 +49806,26 @@
     if (lblMode) lblMode.textContent = t.dossierAutoModeLabel;
     const lblCooldown = document.getElementById('lbl-dossier-auto-cooldown');
     if (lblCooldown) lblCooldown.textContent = t.dossierAutoCooldownLabel;
+    const lblReview = document.getElementById('lbl-dossier-auto-review');
+    if (lblReview && t.dossierAutoReviewLabel) lblReview.textContent = t.dossierAutoReviewLabel;
     const descMode = document.getElementById('desc-dossier-auto-mode');
     if (descMode) {
-      const projLabel =
-        loadedSettingsData?.effective?.projectName ||
-        (typeof lastSnap !== 'undefined' ? lastSnap?.projectName : '') ||
-        loadedSettingsData?.effective?.scopeLabel ||
-        (typeof lastSnap !== 'undefined' ? lastSnap?.scopeTitle : '') ||
-        scopeKey;
       descMode.textContent = isProject
         ? t.dossierAutoModeDescProject(projLabel)
         : t.dossierAutoModeDescGlobal;
     }
     const descCooldown = document.getElementById('desc-dossier-auto-cooldown');
     if (descCooldown) descCooldown.textContent = t.dossierAutoCooldownDesc;
+    const descReview = document.getElementById('desc-dossier-auto-review');
+    if (descReview) {
+      if (supported && !reviewSupported && t.dossierAutoReviewUnsupported) {
+        descReview.textContent = t.dossierAutoReviewUnsupported;
+      } else if (isProject && typeof t.dossierAutoReviewDescProject === 'function') {
+        descReview.textContent = t.dossierAutoReviewDescProject(projLabel);
+      } else if (t.dossierAutoReviewDescGlobal) {
+        descReview.textContent = t.dossierAutoReviewDescGlobal;
+      }
+    }
 
     if (dom.badge) {
       dom.badge.hidden = false;
@@ -47552,9 +49852,18 @@
           typeof effDar.project?.cooldownMin === 'number'
             ? String(effDar.project.cooldownMin)
             : '';
+        if (typeof dossierAutoDraftRequireReview !== 'undefined') {
+          dossierAutoDraftRequireReview =
+            typeof effDar.project?.requireReview === 'boolean'
+              ? String(effDar.project.requireReview)
+              : 'inherit';
+        }
       } else {
         dossierAutoDraftMode = effDar.global.mode;
         dossierAutoDraftCooldownMin = String(effDar.global.cooldownMin);
+        if (typeof dossierAutoDraftRequireReview !== 'undefined') {
+          dossierAutoDraftRequireReview = effDar.global.requireReview ? 'true' : 'false';
+        }
       }
     }
 
@@ -47598,8 +49907,70 @@
     }
 
     const controlsDisabled = !supported || dossierAutoSaving;
+    const reviewDisabled = controlsDisabled || !reviewSupported;
     if (dom.modeSelect) dom.modeSelect.disabled = controlsDisabled;
     if (dom.cooldownInput) dom.cooldownInput.disabled = controlsDisabled;
+
+    const draftReviewTok =
+      typeof dossierAutoDraftRequireReview !== 'undefined'
+        ? String(dossierAutoDraftRequireReview || '')
+        : '';
+    const effectiveDraftReview = isProject
+      ? draftReviewTok === 'true' || draftReviewTok === 'false'
+        ? draftReviewTok
+        : 'inherit'
+      : draftReviewTok === 'true'
+        ? 'true'
+        : draftReviewTok === 'false'
+          ? 'false'
+          : effDar.global.requireReview
+            ? 'true'
+            : 'false';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') {
+      dossierAutoDraftRequireReview = effectiveDraftReview;
+    }
+
+    const autoLbl = t.dossierAutoReviewAutoLabel || 'Auto Overwrite';
+    const manualLbl = t.dossierAutoReviewManualLabel || 'Manual Review';
+    const globalReviewLbl = effDar.global.requireReview ? manualLbl : autoLbl;
+
+    if (dom.reviewSwitchBtn) {
+      dom.reviewSwitchBtn.hidden = isProject;
+      dom.reviewSwitchBtn.disabled = reviewDisabled;
+      const isOn = effectiveDraftReview === 'true';
+      dom.reviewSwitchBtn.classList?.toggle?.('is-on', isOn);
+      dom.reviewSwitchBtn.setAttribute?.('aria-checked', isOn ? 'true' : 'false');
+      if (dom.reviewSwitchVal) {
+        dom.reviewSwitchVal.textContent = isOn ? manualLbl : autoLbl;
+      }
+    }
+    if (dom.reviewSeg) {
+      dom.reviewSeg.hidden = !isProject;
+      if (dom.reviewInheritBtn) {
+        const active = isProject && effectiveDraftReview === 'inherit';
+        dom.reviewInheritBtn.disabled = reviewDisabled;
+        dom.reviewInheritBtn.classList?.toggle?.('active', active);
+        dom.reviewInheritBtn.setAttribute?.('aria-selected', active ? 'true' : 'false');
+        dom.reviewInheritBtn.textContent =
+          typeof t.dossierAutoReviewFollow === 'function'
+            ? t.dossierAutoReviewFollow(globalReviewLbl)
+            : `Follow Global (${globalReviewLbl})`;
+      }
+      if (dom.reviewFalseBtn) {
+        const active = effectiveDraftReview === 'false';
+        dom.reviewFalseBtn.disabled = reviewDisabled;
+        dom.reviewFalseBtn.classList?.toggle?.('active', active);
+        dom.reviewFalseBtn.setAttribute?.('aria-selected', active ? 'true' : 'false');
+        dom.reviewFalseBtn.textContent = autoLbl;
+      }
+      if (dom.reviewTrueBtn) {
+        const active = effectiveDraftReview === 'true';
+        dom.reviewTrueBtn.disabled = reviewDisabled;
+        dom.reviewTrueBtn.classList?.toggle?.('active', active);
+        dom.reviewTrueBtn.setAttribute?.('aria-selected', active ? 'true' : 'false');
+        dom.reviewTrueBtn.textContent = manualLbl;
+      }
+    }
 
     if (dom.unsupportedHint) {
       dom.unsupportedHint.hidden = supported;
@@ -47615,11 +49986,13 @@
         t.dossierAutoModeOptions?.[effDar.mode] ||
         effDar.mode;
       const summaryText = t.dossierAutoEffectiveSummary(effModeLabel, effDar.cooldownMin);
+      const effReviewLabel = effDar.requireReview ? manualLbl : autoLbl;
       dom.metaEl.innerHTML =
         `<span class="wd-meta-item" data-meta="source">${esc(srcLabel)}</span>` +
-        `<span class="wd-meta-item" data-meta="effective">${esc(summaryText)}</span>`;
+        `<span class="wd-meta-item" data-meta="effective">${esc(summaryText)}</span>` +
+        `<span class="wd-meta-item" data-meta="review">${esc(effReviewLabel)}</span>`;
       if (typeof dom.metaEl.setAttribute === 'function') {
-        dom.metaEl.setAttribute('aria-label', `${srcLabel}, ${summaryText}`);
+        dom.metaEl.setAttribute('aria-label', `${srcLabel}, ${summaryText}, ${effReviewLabel}`);
       }
     }
 
@@ -47643,6 +50016,10 @@
     const t = L();
     const dom = getDossierAutoSettingsDom();
     const isProject = activeScope === 'project';
+    const reviewSupported =
+      typeof supportsTaskDossierReviewApproval === 'function'
+        ? supportsTaskDossierReviewApproval()
+        : false;
     const rawMode = String(
       (dom.modeSelect ? dom.modeSelect.value : dossierAutoDraftMode) || '',
     )
@@ -47652,6 +50029,10 @@
     const rawCooldown = String(
       (dom.cooldownInput ? dom.cooldownInput.value : dossierAutoDraftCooldownMin) ?? '',
     ).trim();
+    const rawReview =
+      typeof dossierAutoDraftRequireReview !== 'undefined'
+        ? String(dossierAutoDraftRequireReview || '').trim().toLowerCase()
+        : '';
 
     const patch = {};
     if (isProject) {
@@ -47665,6 +50046,10 @@
         }
         patch.cooldownMin = Math.min(60, Math.max(1, Math.round(n)));
       }
+      if (reviewSupported) {
+        patch.requireReview =
+          rawReview === 'true' ? true : rawReview === 'false' ? false : '';
+      }
       return { ok: true, patch };
     }
 
@@ -47677,6 +50062,9 @@
         return { ok: false, error: t.dossierAutoCooldownInvalidErr };
       }
       patch.cooldownMin = Math.min(60, Math.max(1, Math.round(n)));
+    }
+    if (reviewSupported) {
+      patch.requireReview = rawReview === 'true';
     }
     return { ok: true, patch };
   }
@@ -47824,6 +50212,7 @@
       dossierAutoDirtyByUser = false;
       dossierAutoDraftMode = '';
       dossierAutoDraftCooldownMin = '';
+      if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
       renderDossierAutoRefreshSettingsCard(true);
       flashDossierAutoToast(
         reset
@@ -47876,6 +50265,49 @@
     };
     elSetDossierAutoCooldown.addEventListener('input', onDossierAutoCooldownEdit);
     elSetDossierAutoCooldown.addEventListener('change', onDossierAutoCooldownEdit);
+  }
+  if (typeof elBtnDossierAutoReviewSwitch !== 'undefined' && elBtnDossierAutoReviewSwitch) {
+    elBtnDossierAutoReviewSwitch.addEventListener('click', () => {
+      if (
+        dossierAutoSaving ||
+        (typeof supportsTaskDossierReviewApproval === 'function' &&
+          !supportsTaskDossierReviewApproval())
+      ) {
+        return;
+      }
+      const nextVal = dossierAutoDraftRequireReview === 'true' ? 'false' : 'true';
+      dossierAutoDraftRequireReview = nextVal;
+      dossierAutoDirtyByUser = true;
+      const dom = getDossierAutoSettingsDom();
+      if (dom.errEl) {
+        dom.errEl.hidden = true;
+        dom.errEl.textContent = '';
+      }
+      renderDossierAutoRefreshSettingsCard(false);
+    });
+  }
+  if (typeof elDossierAutoReviewSeg !== 'undefined' && elDossierAutoReviewSeg) {
+    elDossierAutoReviewSeg.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('button[data-dossier-review]');
+      if (
+        !btn ||
+        dossierAutoSaving ||
+        (typeof supportsTaskDossierReviewApproval === 'function' &&
+          !supportsTaskDossierReviewApproval())
+      ) {
+        return;
+      }
+      const nextTok = String(btn.dataset?.dossierReview || '').trim().toLowerCase();
+      if (nextTok !== 'inherit' && nextTok !== 'true' && nextTok !== 'false') return;
+      dossierAutoDraftRequireReview = nextTok;
+      dossierAutoDirtyByUser = true;
+      const dom = getDossierAutoSettingsDom();
+      if (dom.errEl) {
+        dom.errEl.hidden = true;
+        dom.errEl.textContent = '';
+      }
+      renderDossierAutoRefreshSettingsCard(false);
+    });
   }
   if (typeof elBtnDossierAutoSave !== 'undefined' && elBtnDossierAutoSave) {
     elBtnDossierAutoSave.addEventListener('click', () => {

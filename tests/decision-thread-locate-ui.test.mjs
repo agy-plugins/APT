@@ -1088,7 +1088,7 @@ function makeBoardSnap({
   };
 }
 
-test('Static hygiene, API rev 26 invariants, theme.css 19 infinite rules, and standalone slice compatibility', () => {
+test('Static hygiene, API rev 27 invariants, theme.css 19 infinite rules, and standalone slice compatibility', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r'), false, 'Test file must use LF line endings');
   assert.equal(selfRaw.endsWith('\n\n'), false, 'Test file must not end with trailing blank line');
@@ -1100,8 +1100,8 @@ test('Static hygiene, API rev 26 invariants, theme.css 19 infinite rules, and st
   const cssSrc = readLf(THEME_CSS_PATH);
   const mainSrc = readLf(MAIN_MJS_PATH);
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 26;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 26;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 27;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 27;/);
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must not contain U+00B7');
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
   const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');

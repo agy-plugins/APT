@@ -133,7 +133,7 @@ const DRIFT_NOTICE_TOOLS = new Set([
 
 const SERVER_INFO = {
   name: 'apt-coordinator',
-  version: '2.5.1',
+  version: '2.6.0',
 };
 
 const TOOLS = [
@@ -1409,6 +1409,25 @@ async function handleToolCall(name, args = {}) {
         if (action === 'update_dossier') {
           const t = res.task;
           const d = res.dossier || {};
+          if (res.stagedForReview || res.status === 'pending_review') {
+            const lines = [
+              `Staged full dossier update for task **\`${t.localId}\`** for manual diff review in View D (\`${d.briefPath || ''}\` was NOT overwritten because \`requireReview\` is enabled).`,
+              res.pendingReview?.candidateSha256
+                ? `- Candidate SHA-256: \`${res.pendingReview.candidateSha256.slice(0, 16)}\` (${res.pendingReview.candidateBytes || 0} bytes)`
+                : '',
+              `- Ask the user to review the Diff in View D (Task Dossier Overview) and click Confirm Overwrite or Discard Draft.`,
+            ].filter(Boolean);
+            return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+          }
+          if (res.noChange || res.status === 'ok') {
+            const lines = [
+              `No dossier changes needed for task **\`${t.localId}\`** (candidate matches current file \`${d.briefPath || ''}\`).`,
+              res.pendingReview?.status === 'pending_review'
+                ? `- Existing pending review draft (\`${String(res.pendingReview.candidateSha256 || '').slice(0, 16)}\`) in View D remains preserved.`
+                : '',
+            ].filter(Boolean);
+            return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
+          }
           const lines = [
             `Updated dossier for task **\`${t.localId}\`** (section: \`${res.section}\`, mode: \`${res.mode}\`).`,
             `- File: \`${d.briefPath || ''}\` (${d.byteSize || 0} bytes)`,
@@ -1453,6 +1472,17 @@ async function handleToolCall(name, args = {}) {
         }
         return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };
       } catch (err) {
+        if (err?.code === 'dossier_refresh_running') {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: `当前任务正在执行后台 AI 档案刷新，请等待完成后再提交总控覆盖（${err.message || 'dossier_refresh_running'}）。`,
+              },
+            ],
+          };
+        }
         return {
           isError: true,
           content: [{ type: 'text', text: err.message }],

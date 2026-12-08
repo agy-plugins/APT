@@ -465,17 +465,17 @@ function seedTwoProjectDb(stateDir, repoA, repoB) {
   return { scopeA, scopeB };
 }
 
-test('Static hygiene: rev 26, 36 capabilities, zero execFileSync, zero U+00B7, strict LF across modified .mjs files', () => {
+test('Static hygiene: rev 27, 37 capabilities, zero execFileSync, zero U+00B7, strict LF across modified .mjs files', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const tasksSrc = readFileSync(join(REPO_ROOT, 'lib/tasks.mjs'), 'utf8');
   const storeSrc = readFileSync(join(REPO_ROOT, 'lib/store.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*26\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*27\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist in sidecars/threads/main.mjs');
   const capItems = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(capItems.length, 36, `Expected 36 SERVER_CAPABILITIES items, got ${capItems.length}`);
+  assert.equal(capItems.length, 37, `Expected 37 SERVER_CAPABILITIES items, got ${capItems.length}`);
   assert.ok(capItems.includes('task_dossier_todo_edit'));
   assert.ok(capItems.includes('task_dossier_todo_advance'));
   assert.ok(capItems.includes('task_dossier_todo_reorder'));
@@ -1259,8 +1259,8 @@ test('Sidecar HTTP E2E: POST /api/task_dossier_action todo_edit & advance_todos 
   // 2. Initial GET /api/task_dossier returns todos: [], hasTodosSection: false
   const d0 = await srv.request(`/api/task_dossier?${scopeQs.toString()}`);
   assert.equal(d0.json.ok, true);
-  assert.equal(d0.json.serverInfo.apiRevision, 26);
-  assert.equal(d0.json.serverInfo.capabilities.length, 36);
+  assert.equal(d0.json.serverInfo.apiRevision, 27);
+  assert.equal(d0.json.serverInfo.capabilities.length, 37);
   assert.ok(d0.json.serverInfo.capabilities.includes('task_dossier_todo_reorder'));
   assert.equal(d0.json.dossier.exists, false);
   assert.deepEqual(d0.json.dossier.todos, []);

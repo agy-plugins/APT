@@ -966,8 +966,8 @@ test('Static invariants: HTML default-off mount, #settings-appearance-card switc
   const serverInfoMatch = mcpServerMjs.match(/const\s+SERVER_INFO\s*=\s*\{[^}]*\bversion\s*:\s*['"]([^'"]+)['"][^}]*\}/);
   assert.ok(serverInfoMatch, 'mcp/server.mjs must define SERVER_INFO.version');
   assert.equal(serverInfoMatch[1], pluginJson.version, 'mcp/server.mjs SERVER_INFO.version must match plugin.json');
-  assert.match(mainMjs, /const SERVER_API_REVISION = 26;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 26;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 27;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 27;/);
 
   // Strict LF on test file and zero U+00B7 across modified files
   assert.equal(selfBuf.includes(Buffer.from('\r')), false, 'tests/status-tint-toggle.test.mjs must use strict LF');
@@ -1093,6 +1093,14 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
     ':root[data-theme="light"][data-status-tint="off"] .goal-card .wd-patrol-chip.is-off',
     ':root[data-status-tint="off"] .goal-companion',
     ':root[data-theme="light"][data-status-tint="off"] .goal-companion',
+    ':root[data-status-tint="off"] .gc-tracks',
+    ':root[data-theme="light"][data-status-tint="off"] .gc-tracks',
+    ':root[data-status-tint="off"] .gc-track-row',
+    ':root[data-status-tint="off"] .gc-track-row.is-selected',
+    ':root[data-status-tint="off"] .gc-track-row.is-selected:hover:not(:disabled)',
+    ':root[data-theme="light"][data-status-tint="off"] .gc-track-row',
+    ':root[data-theme="light"][data-status-tint="off"] .gc-track-row.is-selected',
+    ':root[data-theme="light"][data-status-tint="off"] .gc-track-row.is-selected:hover:not(:disabled)',
     ':root[data-status-tint="off"] .overview-live-card',
     ':root[data-status-tint="off"] .overview-live-card[data-overview-status]',
     ':root[data-theme="light"][data-status-tint="off"] .overview-live-card',
@@ -1239,6 +1247,16 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
       (r) => r.selector === ':root[data-theme="light"] .decision-id-badge',
       (r) => r.selector === ':root[data-theme="light"][data-status-tint="off"] .decision-id-badge',
     ],
+    [
+      'dark .gc-track-row',
+      (r) => !r.selector.includes('[data-theme="light"]') && !r.selector.includes('[data-status-tint="off"]') && /^\.gc-track-row(?:\[data-track-status[^\]]*\])?(?:\.is-selected)?(?::hover:not\(:disabled\))?$/.test(r.selector),
+      (r) => !r.selector.includes('[data-theme="light"]') && r.selector.startsWith(':root[data-status-tint="off"] .gc-track-row') && !r.selector.includes('.gc-track-badge'),
+    ],
+    [
+      'light .gc-track-row',
+      (r) => r.selector.startsWith(':root[data-theme="light"] .gc-track-row') && !r.selector.includes('[data-status-tint="off"]') && !r.selector.includes('.gc-track-badge'),
+      (r) => r.selector.startsWith(':root[data-theme="light"][data-status-tint="off"] .gc-track-row') && !r.selector.includes('.gc-track-badge'),
+    ],
   ]) {
     const onMax = maxSpecFor(onPred);
     const offMax = maxSpecFor(offPred);
@@ -1290,7 +1308,7 @@ test('CSS audit: theme.css redlines (19 infinite, 0 transition:all, 0 --pt-surfa
   assert.match(offLightQrowHover.body, /background:\s*var\(--pt-row-hover\)/);
 
   // Zero left-bar regression across column rules
-  const colRe = /\.(?:overview-live-card|running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item)(?![a-zA-Z0-9_-])/;
+  const colRe = /\.(?:overview-live-card|running-card|tasks-card|qrow|o2-th|pt-ctask-card|pt-ctask-arch-task-item|gc-track-row)(?![a-zA-Z0-9_-])/;
   for (const r of parsedRules.filter((x) => colRe.test(x.selector))) {
     assert.equal(/\bborder-left(?:-width|-style|-color)?\s*:/i.test(r.body), false, `${r.selector} must not set border-left`);
     assert.equal(/\binset\s+(?!0(?:\s|px\b))-?[0-9.]+px\s+0\b/i.test(r.body), false, `${r.selector} must not use horizontal inset bar`);
