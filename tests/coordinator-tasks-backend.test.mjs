@@ -11,18 +11,21 @@ import {
 import http from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
 import {
   closeStoreDb,
   CURRENT_SCHEMA_VERSION,
+  getDbArchivedCacheStamp,
   openRawDatabase,
   openStoreDb,
   queryArchivedTasksForDigestByScope,
   queryArchivedTasksRawRowsByScope,
   queryTasksByScope,
+  runInWriteTransaction,
   upsertTaskInDb,
+  upsertThreadInDb,
   writeRegistrySnapshotToDb,
 } from '../lib/db.mjs';
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
@@ -33,6 +36,7 @@ import {
   buildWorkerPrompt,
   dispatchThread,
   executeTaskAction,
+  getScopeArchivedTasksSummaryFromDb,
   getStorePerfCounters,
   getThreadDetail,
   initCoordinator,
@@ -2938,10 +2942,11 @@ test('Issue #76 Phase 1.1 (thr-616 review): P2/P3 fixes, customExt preservation,
     taskId: archB.localId,
     labels: ['Beta', 'Changed'],
   });
-  const snapA1 = await syncThreads({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a' });
-  const snapB1 = await syncThreads({ workspacePath: repoB, coordinatorId: 'conv-coord-616-b' });
+  const snapA1 = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const snapB1 = buildCachedStateSnapshot({ workspacePath: repoB, coordinatorId: 'conv-coord-616-b', compact: true });
   assert.equal(snapA1.archivedTasksDigest, snapA0.archivedTasksDigest);
   assert.notEqual(snapB1.archivedTasksDigest, snapB0.archivedTasksDigest);
+  const cBeforeCross = getStorePerfCounters();
 
   // Mutate A via a second raw SQLite connection WITHOUT advancing updated_at -> PRAGMA data_version MUST invalidate cache!
   const extDb = openRawDatabase(join(env.stateDir, 'apt.db'));
@@ -2950,8 +2955,19 @@ test('Issue #76 Phase 1.1 (thr-616 review): P2/P3 fixes, customExt preservation,
   } finally {
     extDb.close();
   }
-  const snapA2 = await syncThreads({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a' });
+  const snapA2 = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const cAfterCross = getStorePerfCounters();
   assert.notEqual(snapA2.archivedTasksDigest, snapA1.archivedTasksDigest, 'cross-connection edit without advancing updated_at must invalidate cached archivedTasksDigest via data_version');
+  assert.equal(
+    cAfterCross.archivedTasksDigestRecomputes,
+    cBeforeCross.archivedTasksDigestRecomputes + 1,
+    'cross-connection PRAGMA data_version invalidation must increment archivedTasksDigestRecomputes',
+  );
+  const snapA2Warm = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const cAfterCrossWarm = getStorePerfCounters();
+  assert.equal(snapA2Warm.archivedTasksDigest, snapA2.archivedTasksDigest);
+  assert.equal(cAfterCrossWarm.archivedTasksDigestCacheHits, cAfterCross.archivedTasksDigestCacheHits + 1);
+  assert.equal(cAfterCrossWarm.archivedTasksDigestRecomputes, cAfterCross.archivedTasksDigestRecomputes);
 
   // (e) Partial in-memory archived subset fallback: when reg.tasks has fewer archived tasks than __archivedTasksCount, fall back to DB
   const freshDb = openStoreDb(env.stateDir);
@@ -2971,6 +2987,236 @@ test('Issue #76 Phase 1.1 (thr-616 review): P2/P3 fixes, customExt preservation,
   assert.equal('archivedTasksDigest' in archOnlyLive, false);
   const archOnlyCached = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', archivedOnly: true });
   assert.equal('archivedTasksDigest' in archOnlyCached, false);
+
+  closeStoreDb(env.stateDir);
+});
+
+test('Issue #76 Phase 1.2 (thr-622 review V1/V4): normScope query consistency prevents cache poisoning & inWriteTx bypasses cache read/write on rollback', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-thr622-');
+  const repoPath = join(env.tempRoot, 'repo-v1-v4');
+  initGitRepo(repoPath);
+  const normScope = normalizeKey(repoPath);
+
+  await startMockLs(t, {
+    conversations: {
+      'conv-coord-622': {
+        id: 'conv-coord-622',
+        title: '[Coordinator] V1/V4',
+        state: { runState: 'RUN_STATE_IDLE' },
+        metadata: {},
+      },
+    },
+  });
+  await initCoordinator({ workspacePath: repoPath, conversationId: 'conv-coord-622' });
+
+  const archivedTask = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoPath,
+      coordinatorId: 'conv-coord-622',
+      title: 'Archived Scope Seed',
+      labels: ['V4', 'NormScope'],
+    })
+  ).task;
+  await manageTasks({
+    action: 'archive',
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    taskId: archivedTask.localId,
+  });
+
+  let db = openStoreDb(env.stateDir);
+  const baseline = buildCachedStateSnapshot({
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    compact: true,
+  });
+  assert.equal(baseline.archivedTasksCount, 1);
+  assert.notEqual(baseline.archivedTasksDigest, '0:empty');
+
+  // 1. V4: Different un-canonicalized cleanScope forms sharing the same normScope must NEVER poison cache with '0:empty'
+  const fileUri = pathToFileURL(repoPath).href;
+  const scopeVariants = [
+    `${fileUri}/`,
+    fileUri,
+    `${repoPath.replace(/\\/g, '/')}/`,
+    repoPath.replace(/\\/g, '/'),
+    ...(process.platform === 'win32'
+      ? [
+          `${repoPath.replace(/\//g, '\\')}\\`,
+          repoPath.replace(/^[a-z]:/i, (drive) => drive.toUpperCase()),
+        ]
+      : []),
+    repoPath,
+    normScope,
+  ];
+  for (const variant of scopeVariants) {
+    assert.equal(
+      normalizeTaskScopeKey(variant),
+      normScope,
+      `variant "${variant}" must normalize to normScope "${normScope}"`,
+    );
+  }
+
+  // Start cold with file:///.../ variant FIRST (exact cache-poisoning trigger if query used cleanScope!)
+  resetStorePerfCaches();
+  db = openStoreDb(env.stateDir);
+  const firstVariantOut = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, scopeVariants[0]);
+  assert.equal(firstVariantOut.archivedTasksCount, 1);
+  assert.equal(firstVariantOut.archivedTasksDigest, baseline.archivedTasksDigest);
+
+  for (const variant of scopeVariants.slice(1)) {
+    const out = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, variant);
+    assert.equal(out.archivedTasksCount, 1, `variant "${variant}" must not read poisoned 0 count`);
+    assert.equal(
+      out.archivedTasksDigest,
+      baseline.archivedTasksDigest,
+      `variant "${variant}" must share normScope cached digest`,
+    );
+  }
+  const cAfterVariants = getStorePerfCounters();
+  assert.equal(cAfterVariants.archivedTasksDigestRecomputes, 1);
+  assert.equal(cAfterVariants.archivedTasksDigestCacheHits, scopeVariants.length - 1);
+
+  // Also test cold start from trailing-slash variant -> canonical normScope
+  resetStorePerfCaches();
+  db = openStoreDb(env.stateDir);
+  const slashFirst = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, `${repoPath.replace(/\\/g, '/')}/`);
+  assert.equal(slashFirst.archivedTasksCount, 1);
+  assert.equal(slashFirst.archivedTasksDigest, baseline.archivedTasksDigest);
+  const canonicalFollow = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, normScope);
+  assert.equal(canonicalFollow.archivedTasksCount, 1);
+  assert.equal(canonicalFollow.archivedTasksDigest, baseline.archivedTasksDigest);
+
+  // 2. V1: inWriteTx must bypass cache read & write for both tasks & threads so rollback never poisons in-memory cache
+  // (a) Cold cache before write tx -> insert phantom archived task + thread, read inside tx, then rollback
+  resetStorePerfCaches();
+  db = openStoreDb(env.stateDir);
+  assert.equal(getDbArchivedCacheStamp(db, env.stateDir).inWriteTx, false);
+  assert.throws(
+    () =>
+      runInWriteTransaction(
+        db,
+        (txDb) => {
+          assert.equal(getDbArchivedCacheStamp(txDb, env.stateDir).inWriteTx, true);
+          upsertTaskInDb(txDb, `${normScope}::tsk-991`, {
+            taskKey: `${normScope}::tsk-991`,
+            localId: 'tsk-991',
+            projectSeq: 991,
+            workspaceKey: normScope,
+            projectId: '',
+            coordinatorId: 'conv-coord-622',
+            title: 'Phantom Uncommitted Task',
+            status: 'archived',
+            labels: ['Phantom'],
+            createdAt: '2026-04-12T00:00:00.000Z',
+            updatedAt: '2026-04-12T00:00:00.000Z',
+            archivedAt: '2026-04-12T00:00:00.000Z',
+          });
+          upsertThreadInDb(txDb, {
+            threadId: 'thr-991-phantom',
+            workspaceKey: normScope,
+            coordinatorId: 'conv-coord-622',
+            title: 'Phantom Uncommitted Thread',
+            archived: true,
+          });
+          const inTxTaskSum = getScopeArchivedTasksSummaryFromDb(txDb, env.stateDir, repoPath);
+          assert.equal(inTxTaskSum.archivedTasksCount, 2, 'in-tx read sees uncommitted archived task live');
+          assert.notEqual(inTxTaskSum.archivedTasksDigest, baseline.archivedTasksDigest);
+          const inTxSnap = buildCachedStateSnapshot({
+            workspacePath: repoPath,
+            coordinatorId: 'conv-coord-622',
+            compact: true,
+          });
+          assert.equal(inTxSnap.archivedTasksCount, 2);
+          assert.equal(inTxSnap.archivedCount, 1, 'in-tx read sees uncommitted archived thread live');
+          throw new Error('intentional rollback after in-tx archived read');
+        },
+        { maxRetries: 0 },
+      ),
+    /intentional rollback/,
+  );
+
+  assert.equal(getDbArchivedCacheStamp(db, env.stateDir).inWriteTx, false);
+  const countersAfterColdRollback = getStorePerfCounters();
+  assert.equal(
+    countersAfterColdRollback.archivedTasksDigestCacheHits,
+    0,
+    'inWriteTx must bypass cache read',
+  );
+  assert.equal(
+    countersAfterColdRollback.archivedTasksDigestRecomputes,
+    0,
+    'inWriteTx must bypass cache population so cold cache remains unpopulated on rollback',
+  );
+
+  const afterColdRollbackSum = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, repoPath);
+  assert.equal(afterColdRollbackSum.archivedTasksCount, 1, 'rollback must revert uncommitted archived task');
+  assert.equal(afterColdRollbackSum.archivedTasksDigest, baseline.archivedTasksDigest);
+  const afterColdRollbackSnap = buildCachedStateSnapshot({
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    compact: true,
+  });
+  assert.equal(afterColdRollbackSnap.archivedTasksCount, 1);
+  assert.equal(afterColdRollbackSnap.archivedCount, 0, 'rollback must revert uncommitted archived thread');
+  assert.equal(afterColdRollbackSnap.archivedDigest, '0:empty');
+
+  // (b) Warm cache before write tx -> inside tx reads live count 2 (not stale warm count 1), after rollback reads true count 1
+  const warmBeforeTx = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, repoPath);
+  assert.equal(warmBeforeTx.archivedTasksCount, 1);
+  assert.throws(
+    () =>
+      runInWriteTransaction(
+        db,
+        (txDb) => {
+          upsertTaskInDb(txDb, `${normScope}::tsk-992`, {
+            taskKey: `${normScope}::tsk-992`,
+            localId: 'tsk-992',
+            projectSeq: 992,
+            workspaceKey: normScope,
+            projectId: '',
+            coordinatorId: 'conv-coord-622',
+            title: 'Second Phantom Task',
+            status: 'archived',
+            labels: ['Phantom2'],
+            createdAt: '2026-04-12T00:00:00.000Z',
+            updatedAt: '2026-04-12T00:00:00.000Z',
+            archivedAt: '2026-04-12T00:00:00.000Z',
+          });
+          upsertThreadInDb(txDb, {
+            threadId: 'thr-992-phantom',
+            workspaceKey: normScope,
+            coordinatorId: 'conv-coord-622',
+            title: 'Second Phantom Thread',
+            archived: true,
+          });
+          const liveInTx = getScopeArchivedTasksSummaryFromDb(txDb, env.stateDir, repoPath);
+          assert.equal(liveInTx.archivedTasksCount, 2, 'warm cache must be bypassed inside write tx');
+          const liveInTxSnap = buildCachedStateSnapshot({
+            workspacePath: repoPath,
+            coordinatorId: 'conv-coord-622',
+            compact: true,
+          });
+          assert.equal(liveInTxSnap.archivedCount, 1, 'archivedDigestCache warm entry must be bypassed inside write tx');
+          throw new Error('intentional rollback over warm cache');
+        },
+        { maxRetries: 0 },
+      ),
+    /intentional rollback over warm cache/,
+  );
+
+  const afterWarmRollbackSum = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, repoPath);
+  assert.equal(afterWarmRollbackSum.archivedTasksCount, 1);
+  assert.equal(afterWarmRollbackSum.archivedTasksDigest, baseline.archivedTasksDigest);
+  const afterWarmRollbackSnap = buildCachedStateSnapshot({
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    compact: true,
+  });
+  assert.equal(afterWarmRollbackSnap.archivedTasksCount, 1);
+  assert.equal(afterWarmRollbackSnap.archivedCount, 0);
+  assert.equal(afterWarmRollbackSnap.archivedDigest, '0:empty');
 
   closeStoreDb(env.stateDir);
 });
