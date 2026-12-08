@@ -12739,12 +12739,6 @@ button.row-act.act-legacy-split:disabled {
   color: var(--pt-sub);
   word-break: break-all;
 }
-.claude-ssh-preview-section-title {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--pt-sub);
-  margin-top: 3px;
-}
 .claude-ssh-preview-files.is-deleted {
   color: color-mix(in srgb, var(--pt-warn) 86%, var(--pt-fg));
 }
@@ -17967,6 +17961,7 @@ button.row-act.act-warn:hover:not(:disabled) {
 }
 :root[data-status-tint="off"] .o2-engine-badge.is-claude,
 :root[data-status-tint="off"] .o2-ssh-pill,
+:root[data-status-tint="off"] .o2-ssh-pill.is-mirror,
 :root[data-status-tint="off"] .o2-sandbox-badge.is-claude-bypass,
 :root[data-status-tint="off"] .pt-subagent-pill,
 :root[data-status-tint="off"] .ext-engine-filter-seg #btn-ext-engine-claude.active .ext-codex-seg-cnt {
@@ -17982,6 +17977,7 @@ button.row-act.act-warn:hover:not(:disabled) {
 }
 :root[data-theme="light"][data-status-tint="off"] .o2-engine-badge.is-claude,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill,
+:root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill.is-mirror,
 :root[data-theme="light"][data-status-tint="off"] .o2-sandbox-badge.is-claude-bypass,
 :root[data-theme="light"][data-status-tint="off"] .pt-subagent-pill,
 :root[data-theme="light"][data-status-tint="off"] .ext-engine-filter-seg #btn-ext-engine-claude.active .ext-codex-seg-cnt {

@@ -1141,7 +1141,6 @@
       claudeSshCleanupLabel: 'Cleanup Mirror on Archive',
       claudeSshCleanupDesc:
         'Automatically remove the remote repository mirror cache when archiving a thread.',
-      claudeSshCleanupFollow: 'Follow Global',
       claudeSshCleanupOn: 'Auto Cleanup',
       claudeSshCleanupOff: 'Keep Mirror',
       claudeSshMirrorLockNote:
@@ -1237,6 +1236,11 @@
       claudeSshMirrorOverLimit:
         'Estimated bundle/delta exceeds maxBundleBytes. Clean large untracked files or increase limit in Settings.',
       claudeSshMirrorTruncatedHint: 'Preview file list truncated to display limit.',
+      claudeSshMirrorTargetInvalidOption: (path) => `[Invalid] ${path || 'Worktree'}`,
+      claudeSshMirrorTargetInvalidBlock: (path) =>
+        `Selected target Worktree is no longer active (${path || 'unknown'}). Please switch to Main Repository or another active Worktree before previewing or dispatching.`,
+      claudeSshPreviewListMore: (shownCount, totalCount, extraCount) =>
+        ` (+${extraCount} more, ${totalCount} total)`,
       claudeSshMirrorPartialCloneErr:
         'Local repository is a partial clone / promisor repo, which Incremental Mirror does not support.',
       claudeSshMirrorUnsupportedFmtErr:
@@ -3294,7 +3298,6 @@
       claudeSshCleanupLabel: '归档时清理远程镜像',
       claudeSshCleanupDesc:
         '归档线程时自动清理远端对应仓库镜像缓存与过期快照目录。',
-      claudeSshCleanupFollow: '跟随全局',
       claudeSshCleanupOn: '自动清理',
       claudeSshCleanupOff: '保留镜像',
       claudeSshMirrorLockNote:
@@ -3390,6 +3393,11 @@
       claudeSshMirrorOverLimit:
         '镜像增量或首传包估算体积超出 maxBundleBytes 上限，请清理未跟踪大文件或在设置中调大上限。',
       claudeSshMirrorTruncatedHint: '文件列表已按预演上限截断显示。',
+      claudeSshMirrorTargetInvalidOption: (path) => `[已失效] ${path || 'Worktree'}`,
+      claudeSshMirrorTargetInvalidBlock: (path) =>
+        `原目标 Worktree 已失效或已归档（${path || '未知路径'}），请重新选择「主仓库」或其它活跃 Worktree 后再预演或派发。`,
+      claudeSshPreviewListMore: (shownCount, totalCount, extraCount) =>
+        `（另有 ${extraCount} 项，共 ${totalCount} 项）`,
       claudeSshMirrorPartialCloneErr:
         '当前仓库为 partial clone / promisor 仓库，暂不支持 SSH 增量镜像同步。',
       claudeSshMirrorUnsupportedFmtErr:
@@ -5407,7 +5415,6 @@
       claudeSshCleanupLabel: '封存時清理遠端鏡像',
       claudeSshCleanupDesc:
         '封存執行緒時自動清理遠端對應倉庫鏡像快取與過期快照目錄。',
-      claudeSshCleanupFollow: '跟隨全域',
       claudeSshCleanupOn: '自動清理',
       claudeSshCleanupOff: '保留鏡像',
       claudeSshMirrorLockNote:
@@ -5503,6 +5510,11 @@
       claudeSshMirrorOverLimit:
         '鏡像增量或首傳封包估算體積超出 maxBundleBytes 上限，請清理未追蹤大檔或於設定調大上限。',
       claudeSshMirrorTruncatedHint: '檔案清單已依預演上限截斷顯示。',
+      claudeSshMirrorTargetInvalidOption: (path) => `[已失效] ${path || 'Worktree'}`,
+      claudeSshMirrorTargetInvalidBlock: (path) =>
+        `原目標 Worktree 已失效或已封存（${path || '未知路徑'}），請重新選擇「主倉庫」或其他活躍 Worktree 後再預演或派發。`,
+      claudeSshPreviewListMore: (shownCount, totalCount, extraCount) =>
+        `（另有 ${extraCount} 項，共 ${totalCount} 項）`,
       claudeSshMirrorPartialCloneErr:
         '目前倉庫為 partial clone / promisor 倉庫，暫不支援 SSH 增量鏡像同步。',
       claudeSshMirrorUnsupportedFmtErr:
@@ -40017,7 +40029,8 @@
   }
 
   function readDispatchReviewContext() {
-    const effClaude = getEffectiveClaudeSettingsSafe();
+    const effClaude =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
     const isSshMirror =
       String(effClaude?.transport || '').trim().toLowerCase() === 'ssh' &&
       String(effClaude?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror';
@@ -40026,7 +40039,9 @@
         typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget
           ? elFClaudeSshMirrorTarget
           : document.getElementById('f-claude-ssh-mirror-target');
-      const targetWorktreePath = String(mirrorTargetEl?.value || '').trim();
+      const rawTarget = String(mirrorTargetEl?.value || '').trim();
+      const targetWorktreePath =
+        rawTarget && rawTarget !== '__apt_invalid_mirror_target__' ? rawTarget : '';
       return {
         mode: 'prompt_only',
         ...(targetWorktreePath ? { targetWorktreePath } : {}),
@@ -40057,17 +40072,43 @@
     return ctx;
   }
 
+  function isDispatchMirrorTargetInvalid(targetEl = null) {
+    const el =
+      targetEl ||
+      (typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget
+        ? elFClaudeSshMirrorTarget
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-ssh-mirror-target')
+          : null);
+    if (!el) return false;
+    return Boolean(
+      el.dataset?.invalidTarget === '1' ||
+        el.getAttribute?.('data-invalid-target') === '1' ||
+        String(el.value || '').trim() === '__apt_invalid_mirror_target__',
+    );
+  }
+
   function syncDispatchMirrorTargetSelect(t = L()) {
     const targetEl =
       typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget
         ? elFClaudeSshMirrorTarget
         : document.getElementById('f-claude-ssh-mirror-target');
-    if (!targetEl) return;
-    const prevVal = String(targetEl.value || '').trim();
+    if (!targetEl) return false;
+    const SENTINEL = '__apt_invalid_mirror_target__';
+    const curVal = String(targetEl.value || '').trim();
+    const hadInvalidFlag = Boolean(
+      targetEl.dataset?.invalidTarget === '1' ||
+        targetEl.getAttribute?.('data-invalid-target') === '1' ||
+        curVal === SENTINEL,
+    );
+    const storedInvalidPath = String(
+      targetEl.dataset?.invalidTargetPath || targetEl.getAttribute?.('data-invalid-target-path') || '',
+    ).trim();
+    const prevVal = curVal === SENTINEL ? storedInvalidPath : curVal;
     const rawThreads =
       typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.threads) ? lastSnap.threads : [];
     const seen = new Set();
-    const opts = [{ value: '', label: t.claudeSshMirrorTargetMain || 'Main Repository' }];
+    const baseOpts = [{ value: '', label: t.claudeSshMirrorTargetMain || 'Main Repository' }];
     for (const th of rawThreads) {
       if (!th || th.archived) continue;
       const wtPath = String(th.worktreePath || '').trim();
@@ -40076,17 +40117,71 @@
       const tid = String(th.localId || th.displayId || th.threadId || '').trim();
       const br = String(th.branch || '').trim();
       const headLbl = tid && br ? `${tid} (${br})` : tid || br || 'Worktree';
-      opts.push({ value: wtPath, label: `${headLbl} - ${wtPath}` });
+      baseOpts.push({ value: wtPath, label: `${headLbl} - ${wtPath}` });
     }
-    const sig = JSON.stringify(opts);
-    if (targetEl.dataset?.optSig !== sig) {
-      targetEl.innerHTML = opts
-        .map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`)
+    const baseSig = JSON.stringify(baseOpts);
+    const isMissingTarget = Boolean(prevVal && !seen.has(prevVal));
+    if (!isMissingTarget) {
+      if (targetEl.dataset) {
+        delete targetEl.dataset.invalidTarget;
+        delete targetEl.dataset.invalidTargetPath;
+      }
+      targetEl.removeAttribute?.('data-invalid-target');
+      targetEl.removeAttribute?.('data-invalid-target-path');
+      if (targetEl.dataset?.optSig !== baseSig) {
+        targetEl.innerHTML = baseOpts
+          .map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`)
+          .join('');
+        if (targetEl.dataset) targetEl.dataset.optSig = baseSig;
+      }
+      targetEl.value = prevVal;
+      return false;
+    }
+
+    const invalidOptLabel =
+      typeof t.claudeSshMirrorTargetInvalidOption === 'function'
+        ? t.claudeSshMirrorTargetInvalidOption(prevVal)
+        : `[Invalid] ${prevVal}`;
+    const optsWithInvalid = [
+      { value: SENTINEL, label: invalidOptLabel, disabled: true },
+      ...baseOpts,
+    ];
+    const invalidSig = `INVALID:${prevVal}:${baseSig}`;
+    if (targetEl.dataset?.optSig !== invalidSig) {
+      targetEl.innerHTML = optsWithInvalid
+        .map(
+          (o) =>
+            `<option value="${esc(o.value)}"${o.disabled ? ' disabled selected' : ''}>${esc(o.label)}</option>`,
+        )
         .join('');
-      if (targetEl.dataset) targetEl.dataset.optSig = sig;
+      if (targetEl.dataset) targetEl.dataset.optSig = invalidSig;
     }
-    const stillValid = prevVal === '' || seen.has(prevVal);
-    targetEl.value = stillValid ? prevVal : '';
+    if (targetEl.dataset) {
+      targetEl.dataset.invalidTarget = '1';
+      targetEl.dataset.invalidTargetPath = prevVal;
+    }
+    targetEl.setAttribute?.('data-invalid-target', '1');
+    targetEl.setAttribute?.('data-invalid-target-path', prevVal);
+    targetEl.value = SENTINEL;
+    const newlyInvalidated =
+      !hadInvalidFlag || storedInvalidPath !== prevVal || curVal !== SENTINEL;
+    const hadStalePreview = Boolean(
+      (typeof claudeSshPreviewState !== 'undefined' && claudeSshPreviewState) ||
+        (typeof claudeSshPreviewBusy !== 'undefined' && claudeSshPreviewBusy),
+    );
+    if (newlyInvalidated || hadStalePreview) {
+      if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+        invalidateDispatchClaudeSshPreview({ render: false });
+      } else {
+        if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+        if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+        if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+      }
+      if (typeof renderDispatchClaudeSshPreviewResult === 'function') {
+        renderDispatchClaudeSshPreviewResult();
+      }
+    }
+    return true;
   }
 
   function formatSshPayloadSize(rawBytes) {
@@ -40119,24 +40214,26 @@
     resEl.hidden = false;
     if (st.errorCode === 'claude_ssh_secret_detected' || !st.ok) {
       resEl.className = 'claude-ssh-preview-result is-error';
-      const errCodeMap = {
-        claude_ssh_remote_mirror_partial_clone_unsupported: t.claudeSshMirrorPartialCloneErr,
-        claude_ssh_remote_mirror_unsupported_repo_format: t.claudeSshMirrorUnsupportedFmtErr,
-        claude_ssh_remote_mirror_not_git_repo: t.claudeSshMirrorNotGitErr,
-        claude_ssh_mirror_invalid_remote_path: t.claudeErrMirrorInvalidPath,
-      };
-      let msg = errCodeMap[st.errorCode] || st.error || t.claudeSshPreviewFailed || 'Preview failed';
-      if (st.errorCode === 'claude_ssh_secret_detected' && st.secretHit) {
-        const hit = st.secretHit;
-        msg =
-          typeof t.claudeSshPreviewSecretErr === 'function'
-            ? t.claudeSshPreviewSecretErr(hit.rule || 'secret', hit.path || '-', hit.line || 0)
-            : `Secret detected (${hit.rule}) at ${hit.path}:${hit.line}`;
-      }
+      const msg =
+        typeof formatDispatchErrorMessage === 'function'
+          ? formatDispatchErrorMessage(st, t.claudeSshPreviewFailed || 'Preview failed', t)
+          : st.error || t.claudeSshPreviewFailed || 'Preview failed';
       if (metaEl) metaEl.textContent = '';
       resEl.innerHTML = `<div>${esc(msg)}</div>`;
       return;
     }
+    let anyFrontendTruncated = false;
+    const formatTruncatedListLine = (fmtFn, shown, total) => {
+      const base = typeof fmtFn === 'function' ? fmtFn(shown) : shown.join(', ');
+      if (total <= shown.length) return base;
+      anyFrontendTruncated = true;
+      const extra = total - shown.length;
+      const moreSuffix =
+        typeof t.claudeSshPreviewListMore === 'function'
+          ? t.claudeSshPreviewListMore(shown.length, total, extra)
+          : ` (+${extra} more, ${total} total)`;
+      return `${base}${moreSuffix}`;
+    };
     const overLimit = Boolean(st.overLimit);
     resEl.className = `claude-ssh-preview-result${overLimit ? ' is-overlimit' : ''}`;
     const isMirrorPreview =
@@ -40194,18 +40291,12 @@
       }
       if (incList.length > 0) {
         const shownInc = incList.slice(0, 16).map((f) => String(f?.path || f || ''));
-        const incStr =
-          typeof t.claudeSshPreviewIncluded === 'function'
-            ? t.claudeSshPreviewIncluded(shownInc)
-            : shownInc.join(', ');
+        const incStr = formatTruncatedListLine(t.claudeSshPreviewIncluded, shownInc, incList.length);
         parts.push(`<div class="claude-ssh-preview-files">${esc(incStr)}</div>`);
       }
       if (delList.length > 0) {
         const shownDel = delList.slice(0, 12).map((f) => String(f?.path || f || ''));
-        const delStr =
-          typeof t.claudeSshMirrorDeleted === 'function'
-            ? t.claudeSshMirrorDeleted(shownDel)
-            : shownDel.join(', ');
+        const delStr = formatTruncatedListLine(t.claudeSshMirrorDeleted, shownDel, delList.length);
         parts.push(`<div class="claude-ssh-preview-files is-deleted">${esc(delStr)}</div>`);
       }
       if (skipList.length > 0) {
@@ -40215,14 +40306,13 @@
           }
           return String(f || '');
         });
-        const skipStr =
-          typeof t.claudeSshPreviewSkipped === 'function'
-            ? t.claudeSshPreviewSkipped(shownSkip)
-            : shownSkip.join(', ');
+        const skipStr = formatTruncatedListLine(t.claudeSshPreviewSkipped, shownSkip, skipList.length);
         parts.push(`<div class="claude-ssh-preview-files is-skipped">${esc(skipStr)}</div>`);
       }
-      if (st.truncated && t.claudeSshMirrorTruncatedHint) {
-        parts.push(`<div class="settings-field-hint">${esc(t.claudeSshMirrorTruncatedHint)}</div>`);
+      if ((st.truncated || anyFrontendTruncated) && (t.claudeSshMirrorTruncatedHint || anyFrontendTruncated)) {
+        parts.push(
+          `<div class="settings-field-hint">${esc(t.claudeSshMirrorTruncatedHint || 'Preview file list truncated to display limit.')}</div>`,
+        );
       }
       resEl.innerHTML = parts.join('');
       return;
@@ -40242,10 +40332,7 @@
     }
     if (incList.length > 0) {
       const shown = incList.slice(0, 12).map((f) => String(f?.path || f || ''));
-      const incStr =
-        typeof t.claudeSshPreviewIncluded === 'function'
-          ? t.claudeSshPreviewIncluded(shown)
-          : shown.join(', ');
+      const incStr = formatTruncatedListLine(t.claudeSshPreviewIncluded, shown, incList.length);
       parts.push(`<div class="claude-ssh-preview-files">${esc(incStr)}</div>`);
     }
     if (skipList.length > 0) {
@@ -40255,11 +40342,13 @@
         }
         return String(f || '');
       });
-      const skipStr =
-        typeof t.claudeSshPreviewSkipped === 'function'
-          ? t.claudeSshPreviewSkipped(shownSkip)
-          : shownSkip.join(', ');
+      const skipStr = formatTruncatedListLine(t.claudeSshPreviewSkipped, shownSkip, skipList.length);
       parts.push(`<div class="claude-ssh-preview-files">${esc(skipStr)}</div>`);
+    }
+    if ((st.truncated || anyFrontendTruncated) && (t.claudeSshMirrorTruncatedHint || anyFrontendTruncated)) {
+      parts.push(
+        `<div class="settings-field-hint">${esc(t.claudeSshMirrorTruncatedHint || 'Preview file list truncated to display limit.')}</div>`,
+      );
     }
     resEl.innerHTML = parts.join('');
   }
@@ -40267,7 +40356,8 @@
   function isClaudeSshStdinWorktreeBlocked() {
     const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
     if (engine !== 'claude') return false;
-    const effClaude = getEffectiveClaudeSettingsSafe();
+    const effClaude =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
     if (!effClaude || String(effClaude.transport || '').trim().toLowerCase() !== 'ssh') {
       return false;
     }
@@ -40280,7 +40370,8 @@
   function getClaudeSshWorktreeBlockReason(t = L()) {
     const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
     if (engine !== 'claude') return '';
-    const effClaude = getEffectiveClaudeSettingsSafe();
+    const effClaude =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
     if (!effClaude || String(effClaude.transport || '').trim().toLowerCase() !== 'ssh') {
       return '';
     }
@@ -40295,6 +40386,42 @@
       return t.claudeErrMirrorWorktree || t.claudeSshMirrorWorktreeBlock || 'SSH Incremental Mirror forbids Worktree mode.';
     }
     return '';
+  }
+
+  function getClaudeSshMirrorTargetBlockReason(t = L()) {
+    const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
+    if (engine !== 'claude') return '';
+    const effClaude =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
+    if (!effClaude || String(effClaude.transport || '').trim().toLowerCase() !== 'ssh') {
+      return '';
+    }
+    const sshMode = String(effClaude.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
+    if (sshMode !== 'remote_mirror') return '';
+    const targetEl =
+      typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget
+        ? elFClaudeSshMirrorTarget
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-ssh-mirror-target')
+          : null;
+    const isInvalid =
+      typeof isDispatchMirrorTargetInvalid === 'function'
+        ? isDispatchMirrorTargetInvalid(targetEl)
+        : Boolean(
+            targetEl &&
+              (targetEl.dataset?.invalidTarget === '1' ||
+                targetEl.getAttribute?.('data-invalid-target') === '1' ||
+                String(targetEl.value || '').trim() === '__apt_invalid_mirror_target__'),
+          );
+    if (!isInvalid) return '';
+    const badPath = String(
+      targetEl?.dataset?.invalidTargetPath ||
+        targetEl?.getAttribute?.('data-invalid-target-path') ||
+        '',
+    ).trim();
+    return typeof t.claudeSshMirrorTargetInvalidBlock === 'function'
+      ? t.claudeSshMirrorTargetInvalidBlock(badPath)
+      : `Selected target Worktree is no longer active (${badPath || 'unknown'}). Please switch to Main Repository or another active Worktree.`;
   }
 
   function syncDispatchClaudeSshUi() {
@@ -40346,7 +40473,8 @@
     const submitBtnEl = document.getElementById('btn-submit-dispatch');
 
     const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
-    const effClaude = getEffectiveClaudeSettingsSafe();
+    const effClaude =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
     const applySubmitBlock = (blocked) => {
       if (!submitBtnEl) return;
       if (blocked) {
@@ -40471,11 +40599,6 @@
         applySubmitBlock(true);
         return;
       }
-      if (blockAlertEl) {
-        blockAlertEl.hidden = true;
-        blockAlertEl.textContent = '';
-      }
-      applySubmitBlock(false);
       const hostStr = String(effClaude?.ssh?.host || '').trim();
       const rootStr = String(effClaude?.ssh?.mirrorRoot || '~/.apt-mirrors').trim() || '~/.apt-mirrors';
       if (remoteHintEl) {
@@ -40499,12 +40622,34 @@
       if (mirrorTargetHintEl) {
         mirrorTargetHintEl.textContent = t.claudeSshMirrorTargetHint || '';
       }
-      if (typeof syncDispatchMirrorTargetSelect === 'function') {
-        syncDispatchMirrorTargetSelect(t);
+      const invalidFromSelect =
+        typeof syncDispatchMirrorTargetSelect === 'function'
+          ? Boolean(syncDispatchMirrorTargetSelect(t))
+          : false;
+      const mirrorTargetInvalid =
+        invalidFromSelect ||
+        (typeof isDispatchMirrorTargetInvalid === 'function' && isDispatchMirrorTargetInvalid());
+      if (mirrorTargetInvalid) {
+        const blockText =
+          typeof getClaudeSshMirrorTargetBlockReason === 'function'
+            ? getClaudeSshMirrorTargetBlockReason(t)
+            : '';
+        if (blockAlertEl) {
+          blockAlertEl.hidden = false;
+          blockAlertEl.textContent =
+            blockText || 'Selected target Worktree is invalid. Choose Main Repository or another active Worktree.';
+        }
+        applySubmitBlock(true);
+      } else {
+        if (blockAlertEl) {
+          blockAlertEl.hidden = true;
+          blockAlertEl.textContent = '';
+        }
+        applySubmitBlock(false);
       }
       if (previewBtnEl) {
         const busyNow = typeof claudeSshPreviewBusy !== 'undefined' && Boolean(claudeSshPreviewBusy);
-        previewBtnEl.disabled = busyNow;
+        previewBtnEl.disabled = busyNow || mirrorTargetInvalid;
         previewBtnEl.textContent = busyNow
           ? t.claudeSshMirrorPreviewingBtn || 'Inspecting repo…'
           : t.claudeSshMirrorPreviewBtn || 'Preview Mirror Sync';
@@ -40550,30 +40695,31 @@
     }
   }
 
-  function formatDispatchErrorMessage(res, fallback = 'Error') {
-    const tCur = L();
+  function formatDispatchErrorMessage(res, fallback = 'Error', tCur = null) {
+    const tUse = tCur && typeof tCur === 'object' ? tCur : L();
     const codeMsgMap = {
-      claude_ssh_stdin_review_worktree_forbidden: tCur.claudeErrStdinWorktree,
-      claude_ssh_remote_mirror_worktree_forbidden: tCur.claudeErrMirrorWorktree,
-      claude_ssh_path_unmapped: tCur.claudeErrPathUnmapped,
-      claude_ssh_serial_busy: tCur.claudeErrSerialBusy,
-      claude_ssh_mirror_sync_busy: tCur.claudeErrMirrorBusy,
-      claude_ssh_payload_too_large: tCur.claudeErrPayloadTooLarge,
-      claude_ssh_bundle_too_large: tCur.claudeErrBundleTooLarge,
-      claude_ssh_mirror_remote_git_missing: tCur.claudeErrMirrorRemoteGitMissing,
-      claude_ssh_mirror_invalid_remote_path: tCur.claudeErrMirrorInvalidPath,
-      claude_ssh_remote_mirror_images_forbidden: tCur.claudeSshAttachMirrorNoImageToast,
-      claude_ssh_remote_mirror_partial_clone_unsupported: tCur.claudeSshMirrorPartialCloneErr,
-      claude_ssh_remote_mirror_unsupported_repo_format: tCur.claudeSshMirrorUnsupportedFmtErr,
-      claude_ssh_remote_mirror_not_git_repo: tCur.claudeSshMirrorNotGitErr,
+      claude_ssh_stdin_review_worktree_forbidden: tUse.claudeErrStdinWorktree,
+      claude_ssh_remote_mirror_worktree_forbidden: tUse.claudeErrMirrorWorktree,
+      claude_ssh_path_unmapped: tUse.claudeErrPathUnmapped,
+      claude_ssh_serial_busy: tUse.claudeErrSerialBusy,
+      claude_ssh_mirror_sync_busy: tUse.claudeErrMirrorBusy,
+      claude_ssh_payload_too_large: tUse.claudeErrPayloadTooLarge,
+      claude_ssh_bundle_too_large: tUse.claudeErrBundleTooLarge,
+      claude_ssh_mirror_remote_git_missing: tUse.claudeErrMirrorRemoteGitMissing,
+      claude_ssh_mirror_invalid_remote_path: tUse.claudeErrMirrorInvalidPath,
+      claude_ssh_stdin_review_images_forbidden: tUse.claudeSshAttachStdinNoImageToast,
+      claude_ssh_remote_mirror_images_forbidden: tUse.claudeSshAttachMirrorNoImageToast,
+      claude_ssh_remote_mirror_partial_clone_unsupported: tUse.claudeSshMirrorPartialCloneErr,
+      claude_ssh_remote_mirror_unsupported_repo_format: tUse.claudeSshMirrorUnsupportedFmtErr,
+      claude_ssh_remote_mirror_not_git_repo: tUse.claudeSshMirrorNotGitErr,
       claude_ssh_secret_detected:
-        res?.secretHit && typeof tCur.claudeSshPreviewSecretErr === 'function'
-          ? tCur.claudeSshPreviewSecretErr(
+        res?.secretHit && typeof tUse.claudeSshPreviewSecretErr === 'function'
+          ? tUse.claudeSshPreviewSecretErr(
               res.secretHit.rule || 'secret',
               res.secretHit.path || 'payload',
               res.secretHit.line || 0,
             )
-          : tCur.claudeErrSecretDetected,
+          : tUse.claudeErrSecretDetected,
     };
     return codeMsgMap[res?.errorCode] || res?.error || fallback;
   }
@@ -40581,6 +40727,16 @@
   async function runDispatchClaudeSshPreview() {
     if (claudeSshPreviewBusy) return;
     const t = L();
+    const targetBlockErr =
+      typeof getClaudeSshMirrorTargetBlockReason === 'function'
+        ? getClaudeSshMirrorTargetBlockReason(t)
+        : '';
+    if (targetBlockErr) {
+      claudeSshPreviewState = { ok: false, error: targetBlockErr };
+      renderDispatchClaudeSshPreviewResult();
+      syncDispatchClaudeSshUi();
+      return;
+    }
     const seq = ++claudeSshPreviewReqSeq;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const isStale = () =>
@@ -40614,8 +40770,10 @@
       if (seq === claudeSshPreviewReqSeq) {
         claudeSshPreviewBusy = false;
       }
-      renderDispatchClaudeSshPreviewResult();
-      syncDispatchClaudeSshUi();
+      if (!isStale()) {
+        renderDispatchClaudeSshPreviewResult();
+        syncDispatchClaudeSshUi();
+      }
     }
   }
 
@@ -42942,6 +43100,11 @@
         syncDispatchModelSelectForState({ onlyIfChanged: true });
       } else if (typeof populateDispatchModelSelect === 'function') {
         populateDispatchModelSelect();
+      }
+      if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+        invalidateDispatchClaudeSshPreview({
+          render: typeof isDispatchDrawerOpen === 'function' && isDispatchDrawerOpen(),
+        });
       }
       renderSettingsScreen(true);
       if (res.degraded) {
@@ -46152,20 +46315,12 @@
         expectServerInfo: true,
       });
       if (!res?.ok || res.action !== 'send') {
-        const sshSendCodeMap = {
-          claude_ssh_serial_busy: t.claudeErrSerialBusy,
-          claude_ssh_mirror_sync_busy: t.claudeErrMirrorBusy,
-          claude_ssh_stdin_review_images_forbidden: t.claudeSshAttachStdinNoImageToast,
-          claude_ssh_remote_mirror_images_forbidden: t.claudeSshAttachMirrorNoImageToast,
-          claude_ssh_bundle_too_large: t.claudeErrBundleTooLarge,
-          claude_ssh_path_unmapped: t.claudeErrPathUnmapped,
-        };
         const errText =
           res?.errorCode === 'worktree_removed'
             ? res?.error || t.codexSendWorktreeRemovedErr || 'Worktree removed'
-            : res?.error ||
-              sshSendCodeMap[res?.errorCode] ||
-              (res?.ok ? t.slashSendInvalidActionErr : 'Error');
+            : typeof formatDispatchErrorMessage === 'function'
+              ? formatDispatchErrorMessage(res, res?.ok ? t.slashSendInvalidActionErr : 'Error', t)
+              : res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
         removeTempBubble();
         restoreDraftOnFailure();
         if (typeof flashToast === 'function') {
@@ -50365,13 +50520,28 @@
     const removeTip = t.attachRemoveTip || 'Remove attachment';
     const previewTip = t.attachPreviewTip || 'Preview image';
     const isWtScope = Boolean(typeof openThreadObj !== 'undefined' && openThreadObj?.worktreePath);
+    const activePolicy =
+      typeof getThreadAttachmentPolicy === 'function'
+        ? getThreadAttachmentPolicy(typeof openThreadObj !== 'undefined' ? openThreadObj : null)
+        : null;
 
     bar.innerHTML = list
       .map((att, idx) => {
         if (!att) return '';
+        let compatErr = '';
+        if (
+          att.kind !== 'workspace_file' &&
+          activePolicy &&
+          typeof validateBinaryMimeAgainstPolicy === 'function'
+        ) {
+          const chk = validateBinaryMimeAgainstPolicy(att.mimeType, att.name, activePolicy, t);
+          if (chk && !chk.ok) compatErr = chk.error || '';
+        }
+        const compatClass = compatErr ? ' is-incompatible' : '';
+        const compatAttr = compatErr ? ` data-incompatible="1"` : '';
         if (att.kind === 'image' && att.previewDataUrl) {
           const ariaPreview = `${previewTip}: ${att.name || 'image'}`;
-          return `<div class="composer-attach-thumb-card" data-att-id="${esc(att.id || idx)}"><button type="button" class="composer-attach-thumb-btn" data-preview-attach-idx="${idx}" title="${esc(att.name || previewTip)}" aria-label="${esc(ariaPreview)}"><img class="composer-attach-thumb-img" src="${esc(att.previewDataUrl)}" alt="${esc(att.name || 'image')}" /></button><button type="button" class="composer-attach-remove-btn is-thumb" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
+          return `<div class="composer-attach-thumb-card${compatClass}" data-att-id="${esc(att.id || idx)}"${compatAttr}${compatErr ? ` title="${esc(compatErr)}"` : ''}><button type="button" class="composer-attach-thumb-btn" data-preview-attach-idx="${idx}" title="${esc(compatErr || att.name || previewTip)}" aria-label="${esc(ariaPreview)}"><img class="composer-attach-thumb-img" src="${esc(att.previewDataUrl)}" alt="${esc(att.name || 'image')}" /></button><button type="button" class="composer-attach-remove-btn is-thumb" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
         }
         const isWs = att.kind === 'workspace_file';
         const displayLabel = isWs ? att.path || att.name : att.name;
@@ -50395,7 +50565,7 @@
         const metaHtml = metaText
           ? `<span class="composer-attach-meta${isWs && isWtScope ? ' is-worktree' : ''}">${esc(metaText)}</span>`
           : '';
-        return `<div class="composer-attach-chip${isWs ? ' is-workspace-file' : ' is-binary-file'}" data-att-id="${esc(att.id || idx)}" title="${esc(att.path || att.name)}"><span class="composer-attach-ext">${esc(rawExt)}</span><span class="composer-attach-name">${esc(displayLabel)}</span>${metaHtml}<button type="button" class="composer-attach-remove-btn" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
+        return `<div class="composer-attach-chip${isWs ? ' is-workspace-file' : ' is-binary-file'}${compatClass}" data-att-id="${esc(att.id || idx)}"${compatAttr} title="${esc(compatErr || att.path || att.name)}"><span class="composer-attach-ext">${esc(rawExt)}</span><span class="composer-attach-name">${esc(displayLabel)}</span>${metaHtml}<button type="button" class="composer-attach-remove-btn" data-remove-attach-idx="${idx}" title="${esc(removeTip)}" aria-label="${esc(removeTip)}">${closeIconHtml}</button></div>`;
       })
       .join('');
     bar.hidden = false;
@@ -56271,6 +56441,14 @@
   }
   if (elFClaudeSshMirrorTarget) {
     elFClaudeSshMirrorTarget.addEventListener('change', () => {
+      if (String(elFClaudeSshMirrorTarget.value || '').trim() !== '__apt_invalid_mirror_target__') {
+        if (elFClaudeSshMirrorTarget.dataset) {
+          delete elFClaudeSshMirrorTarget.dataset.invalidTarget;
+          delete elFClaudeSshMirrorTarget.dataset.invalidTargetPath;
+        }
+        elFClaudeSshMirrorTarget.removeAttribute?.('data-invalid-target');
+        elFClaudeSshMirrorTarget.removeAttribute?.('data-invalid-target-path');
+      }
       invalidateDispatchClaudeSshPreview();
     });
   }
@@ -56509,11 +56687,14 @@
     errEl.textContent = '';
 
     const sshBlockReason =
-      typeof getClaudeSshWorktreeBlockReason === 'function'
+      (typeof getClaudeSshWorktreeBlockReason === 'function'
         ? getClaudeSshWorktreeBlockReason(L())
         : typeof isClaudeSshStdinWorktreeBlocked === 'function' && isClaudeSshStdinWorktreeBlocked()
           ? L().claudeErrStdinWorktree || L().claudeSshStdinWorktreeBlock
-          : '';
+          : '') ||
+      (typeof getClaudeSshMirrorTargetBlockReason === 'function'
+        ? getClaudeSshMirrorTargetBlockReason(L())
+        : '');
     if (sshBlockReason) {
       errEl.textContent = sshBlockReason;
       return;
@@ -56574,6 +56755,13 @@
         document.getElementById('f-prompt').value = '';
         if (typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget) {
           elFClaudeSshMirrorTarget.value = '';
+          if (elFClaudeSshMirrorTarget.dataset) {
+            delete elFClaudeSshMirrorTarget.dataset.invalidTarget;
+            delete elFClaudeSshMirrorTarget.dataset.invalidTargetPath;
+            delete elFClaudeSshMirrorTarget.dataset.optSig;
+          }
+          elFClaudeSshMirrorTarget.removeAttribute?.('data-invalid-target');
+          elFClaudeSshMirrorTarget.removeAttribute?.('data-invalid-target-path');
         }
         if (typeof elFClaudeSshCtxMode !== 'undefined' && elFClaudeSshCtxMode) {
           elFClaudeSshCtxMode.value = 'prompt_only';
@@ -58256,7 +58444,9 @@
     if (!/^(\/|~\/)[A-Za-z0-9._/@:+\- ]{1,512}$/.test(s)) {
       return { ok: false, value: '' };
     }
-    if (s.split('/').some((seg) => seg === '..')) {
+    const body = s.startsWith('~/') ? s.slice(2) : s.slice(1);
+    const segs = body.split('/');
+    if (!body || segs.some((seg) => !seg || seg === '.' || seg === '..')) {
       return { ok: false, value: '' };
     }
     return { ok: true, value: s };
@@ -58491,11 +58681,12 @@
         ? elBtnClaudeSshCleanupOff
         : document.getElementById('btn-claude-ssh-cleanup-off');
 
+    const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
     if (swEl) {
       swEl.hidden = isProj;
       const on = draftCleanup !== 'false';
       swEl.setAttribute('aria-checked', on ? 'true' : 'false');
-      swEl.disabled = claudeSaving;
+      swEl.disabled = savingNow;
     }
     if (segEl) {
       segEl.hidden = !isProj;
@@ -58510,18 +58701,21 @@
         const act = draftCleanup === 'inherit';
         inheritEl.classList.toggle('active', act);
         inheritEl.setAttribute('aria-selected', act ? 'true' : 'false');
+        inheritEl.disabled = savingNow;
       }
       if (onEl) {
         onEl.textContent = t.claudeSshCleanupOn || 'Auto Cleanup';
         const act = draftCleanup === 'true';
         onEl.classList.toggle('active', act);
         onEl.setAttribute('aria-selected', act ? 'true' : 'false');
+        onEl.disabled = savingNow;
       }
       if (offEl) {
         offEl.textContent = t.claudeSshCleanupOff || 'Keep Mirror';
         const act = draftCleanup === 'false';
         offEl.classList.toggle('active', act);
         offEl.setAttribute('aria-selected', act ? 'true' : 'false');
+        offEl.disabled = savingNow;
       }
     }
   }
@@ -58676,7 +58870,13 @@
       }))
       .filter((m) => m.localPrefix || m.remotePrefix);
 
+    const savedSsh = isProj ? claudeEff?.project?.ssh || {} : claudeEff?.global?.ssh || {};
+    const effTr =
+      typeof getClaudeDraftEffectiveTransport === 'function'
+        ? getClaudeDraftEffectiveTransport(isProj, claudeEff)
+        : String(claudeEff?.transport || 'local').trim().toLowerCase();
     const effSshMode = getClaudeDraftEffectiveSshMode(isProj, claudeEff);
+    const isMirrorModeActive = effTr === 'ssh' && effSshMode === 'remote_mirror';
     const portVal = rawPort === '' ? null : Number(rawPort);
     const timeoutVal = isProj
       ? rawTimeout === ''
@@ -58702,29 +58902,50 @@
         : isProj
           ? null
           : true;
+    const mirrorRootCheck =
+      typeof validateClaudeSshMirrorRootInput === 'function'
+        ? validateClaudeSshMirrorRootInput(rawMirrorRoot, { allowEmpty: isProj })
+        : { ok: true, value: isProj ? rawMirrorRoot : rawMirrorRoot || '~/.apt-mirrors' };
+    const savedMirrorRoot = String(savedSsh.mirrorRoot ?? '').trim();
+    const mirrorRootVal = mirrorRootCheck.ok
+      ? mirrorRootCheck.value
+      : isMirrorModeActive
+        ? rawMirrorRoot
+        : isProj
+          ? savedMirrorRoot
+          : savedMirrorRoot || '~/.apt-mirrors';
     const bundleParsed =
       typeof parseClaudeSshMirrorBundleBytes === 'function'
         ? parseClaudeSshMirrorBundleBytes(rawMaxBundle, { allowEmpty: isProj })
         : { ok: !isProj, value: isProj ? null : 50 * 1024 * 1024 };
+    const savedMaxBundle =
+      savedSsh.maxBundleBytes !== undefined ? savedSsh.maxBundleBytes : null;
     const maxBundleVal = bundleParsed.ok
       ? bundleParsed.value
       : isProj
-        ? null
-        : 50 * 1024 * 1024;
-    const snapshotTtlVal = isProj
-      ? rawSnapshotTtl === ''
-        ? null
-        : Number(rawSnapshotTtl)
-      : rawSnapshotTtl === ''
-        ? 24
-        : Number(rawSnapshotTtl);
-    const maxSnapshotsVal = isProj
-      ? rawMaxSnapshots === ''
-        ? null
-        : Number(rawMaxSnapshots)
-      : rawMaxSnapshots === ''
-        ? 8
-        : Number(rawMaxSnapshots);
+        ? savedMaxBundle
+        : savedMaxBundle ?? 50 * 1024 * 1024;
+    const parseMirrorBoundedInt = (rawStr, minV, maxV, defVal, savedVal) => {
+      if (rawStr === '') return isProj ? null : defVal;
+      const n = Number(rawStr);
+      if (Number.isInteger(n) && n >= minV && n <= maxV) return n;
+      if (isMirrorModeActive) return n;
+      return savedVal !== undefined ? savedVal : isProj ? null : defVal;
+    };
+    const snapshotTtlVal = parseMirrorBoundedInt(
+      rawSnapshotTtl,
+      1,
+      720,
+      24,
+      savedSsh.snapshotTtlHours,
+    );
+    const maxSnapshotsVal = parseMirrorBoundedInt(
+      rawMaxSnapshots,
+      1,
+      64,
+      8,
+      savedSsh.maxSnapshots,
+    );
     const cleanupVal = isProj
       ? draftCleanup === 'inherit'
         ? null
@@ -58742,7 +58963,7 @@
       maxPayloadBytes: maxPayloadVal,
       serialOnly: serialVal,
       pathMappings: isProj ? (rawMappings.length > 0 ? rawMappings : null) : rawMappings,
-      mirrorRoot: isProj ? rawMirrorRoot : rawMirrorRoot || '~/.apt-mirrors',
+      mirrorRoot: mirrorRootVal,
       maxBundleBytes: maxBundleVal,
       snapshotTtlHours: snapshotTtlVal,
       maxSnapshots: maxSnapshotsVal,
@@ -58984,6 +59205,23 @@
           msVal !== undefined && msVal !== null ? String(msVal) : isProj ? '' : '8';
         maxSnapEl.placeholder = isProj && gSsh.maxSnapshots ? String(gSsh.maxSnapshots) : '8';
       }
+    }
+    const savingMirrorNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
+    for (const mirrorInEl of [
+      typeof elSetClaudeSshMirrorRoot !== 'undefined' && elSetClaudeSshMirrorRoot
+        ? elSetClaudeSshMirrorRoot
+        : document.getElementById('set-claude-ssh-mirror-root'),
+      typeof elSetClaudeSshMaxBundleMb !== 'undefined' && elSetClaudeSshMaxBundleMb
+        ? elSetClaudeSshMaxBundleMb
+        : document.getElementById('set-claude-ssh-max-bundle-mb'),
+      typeof elSetClaudeSshSnapshotTtl !== 'undefined' && elSetClaudeSshSnapshotTtl
+        ? elSetClaudeSshSnapshotTtl
+        : document.getElementById('set-claude-ssh-snapshot-ttl'),
+      typeof elSetClaudeSshMaxSnapshots !== 'undefined' && elSetClaudeSshMaxSnapshots
+        ? elSetClaudeSshMaxSnapshots
+        : document.getElementById('set-claude-ssh-max-snapshots'),
+    ]) {
+      if (mirrorInEl) mirrorInEl.disabled = savingMirrorNow;
     }
 
     const effTr = sshCapOk
@@ -59787,8 +60025,21 @@
       } else if (typeof populateDispatchModelSelect === 'function') {
         populateDispatchModelSelect();
       }
+      if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+        invalidateDispatchClaudeSshPreview({
+          render: typeof isDispatchDrawerOpen === 'function' && isDispatchDrawerOpen(),
+        });
+      }
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
+      }
+      if (typeof openThreadObj !== 'undefined' && openThreadObj) {
+        if (typeof renderComposerAttachBar === 'function') {
+          renderComposerAttachBar();
+        }
+        if (typeof warnIncompatibleComposerAttachments === 'function') {
+          warnIncompatibleComposerAttachments(openThreadObj);
+        }
       }
       renderClaudeSettingsCard(true);
       if (settingsScreenOpen && typeof renderSettingsScreen === 'function') {
