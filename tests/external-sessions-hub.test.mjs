@@ -1241,8 +1241,9 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 30, 40 capabilities, ext
   }
 
   // 10 localized READMEs synchronized to rev 30, 40 capabilities, external_sessions_hub, 38 drift files, #73
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 38);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 39);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'), true);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'), true);
   for (const name of README_FILES) {
     const raw = readFileSync(join(WORKTREE_ROOT, name));
     assert.equal(raw.subarray(0, 3).equals(Buffer.from([0xEF, 0xBB, 0xBF])), false, `${name} must not have BOM`);

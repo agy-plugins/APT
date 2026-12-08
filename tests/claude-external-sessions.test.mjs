@@ -120,9 +120,13 @@ function withIsolatedEnv(vars, fn) {
     });
 }
 
-test('Issue #73 Phase 1 static contracts: drift watch (38), zero schema bump (v2), pure fs, strict LF & zero U+00B7', () => {
+test('Issue #73 Phase 1 static contracts: drift watch (39), zero schema bump (v2), pure fs, strict LF & zero U+00B7', () => {
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 38);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 39);
+  assert.equal(
+    DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'),
+    true,
+  );
   assert.equal(
     DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'),
     true,
