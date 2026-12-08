@@ -626,9 +626,38 @@ test('remote_mirror tri-state SSH config validation, defaults, CLI arg enforceme
 
   assert.equal(validateClaudeSshMirrorRoot('~/.apt-mirrors', { required: true }), '~/.apt-mirrors');
   assert.equal(validateClaudeSshMirrorRoot('/var/tmp/apt-mirrors/', { required: true }), '/var/tmp/apt-mirrors');
-  for (const badMirror of ['/', '~/', '~/../escape', '/tmp/a;rm', '~/bad`id`', '/tmp/a\u00b7b', '/tmp/bad\nline']) {
+  for (const badMirror of [
+    '/',
+    '~/',
+    '~/.',
+    '/.',
+    '/tmp/.',
+    '~/foo/./bar',
+    '/tmp/./x',
+    '//tmp/a',
+    '~/a//b',
+    '~//.',
+    '/..',
+    '~/../escape',
+    '/tmp/a;rm',
+    '~/bad`id`',
+    '/tmp/a\u00b7b',
+    '/tmp/bad\nline',
+  ]) {
     assert.throws(() => validateClaudeSshMirrorRoot(badMirror, { required: true }), { statusCode: 400 });
   }
+  assert.equal(
+    validateClaudeSshConfigPatch({ mode: 'remote_mirror', host: 'work-vm', mirrorRoot: '~/.' }).ok,
+    false,
+  );
+  assert.equal(
+    validateClaudeSshConfigPatch({ mode: 'remote_mirror', host: 'work-vm', mirrorRoot: '/.' }).ok,
+    false,
+  );
+  assert.equal(
+    normalizeClaudeSshConfig({ mode: 'remote_mirror', host: 'work-vm', mirrorRoot: '~/.' }).mirrorRoot,
+    CLAUDE_SSH_DEFAULTS.mirrorRoot,
+  );
 
   const normalized = normalizeClaudeSshConfig({
     mode: 'remote_mirror',

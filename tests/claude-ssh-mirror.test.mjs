@@ -2359,3 +2359,137 @@ test('thr-631 P2-A..P2-H security and portability regressions: git-replace secre
     'archiveCleanup through claude-engine must clear local cache thread ref too',
   );
 });
+
+test('Audit 2 (thr-660): dispatchThread forwards reviewContext.targetWorktreePath to mirror sync and Turn 2 sendMessage without falling back to main repo', async (t) => {
+  const env = makeEnv(t, 'pt-mirror-audit2-wt-');
+  const fakeSsh = createFakeSshExe(env.tempRoot);
+  const harness = createFakeRemoteMirrorHarness(env.tempRoot);
+
+  const repoDir = join(env.tempRoot, 'repo-main');
+  initRichGitRepo(repoDir);
+  const wtBase = join(env.tempRoot, '.worktrees', 'repo-main');
+  mkdirSync(wtBase, { recursive: true });
+  const wtDir = join(wtBase, 'thr-audit2-wt');
+  execFileSync('git', ['worktree', 'add', '-b', 'feat/audit2-wt', wtDir], { cwd: repoDir, stdio: 'pipe' });
+
+  // Main repo has main-only dirty file; worktree has wt-unique dirty/modified files
+  writeFileSync(join(repoDir, 'main-only-dirty.mjs'), 'export const onlyMain = true;\n', 'utf8');
+  writeFileSync(join(wtDir, 'wt-unique.mjs'), 'export const fromWorktree = 42;\n', 'utf8');
+  writeFileSync(join(wtDir, 'src', 'app.mjs'), 'export const v = "wt-modified";\n', 'utf8');
+
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-audit2-wt';
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    workspaceKey: scopeKey,
+    conversationId: coordId,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'dev',
+    title: '[Coordinator] Audit2 WT',
+    directiveVersion: 24,
+  };
+  saveRegistry(reg);
+
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    claude: {
+      transport: 'ssh',
+      ssh: {
+        mode: 'remote_mirror',
+        host: 'dev@work-vm',
+        sshBinaryPath: fakeSsh,
+        mirrorRoot: harness.remotePosixRoot,
+        remoteBinaryPath: '~/.local/bin/claude',
+        maxBundleBytes: 10 * 1024 * 1024,
+        snapshotTtlHours: 24,
+        maxSnapshots: 8,
+        cleanupMirrorOnArchive: true,
+        serialOnly: false,
+      },
+    },
+  });
+
+  const spawned = [];
+  const alivePids = new Set();
+  let nextPid = 73001;
+  const claudeDeps = {
+    execFile: harness.execFileShim,
+    spawn: harness.spawnShim,
+    isPidAlive: (pid) => alivePids.has(Number(pid)),
+    killClaudeProcessTree: async (pid) => {
+      alivePids.delete(Number(pid));
+      return { killed: true, alreadyExited: false };
+    },
+    spawnClaudeTurn: ({ spawnTarget, args, eventsFilePath, onExit }) => {
+      const pid = nextPid++;
+      alivePids.add(pid);
+      const inner = unwrapExecShC(args[args.length - 1] || '');
+      const tokMatch = /APT_SSH_RUN_TOKEN='([^']+)'/.exec(inner);
+      const runToken = tokMatch ? tokMatch[1] : `tok_${pid}`;
+      appendClaudeHostEvent(eventsFilePath, { type: 'pt.ssh_meta', remotePid: 90000 + pid, runToken });
+      const handle = {
+        pid,
+        inner,
+        finish: (code = 0, sessionId = `sess-${pid}`) => {
+          alivePids.delete(pid);
+          appendClaudeHostEvent(eventsFilePath, { type: 'system', subtype: 'init', session_id: sessionId });
+          appendClaudeHostEvent(eventsFilePath, {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            session_id: sessionId,
+            result: 'Worktree mirror done',
+          });
+          return onExit?.({ code, signal: '' });
+        },
+      };
+      spawned.push(handle);
+      return handle;
+    },
+  };
+
+  const thr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    threadType: 'review',
+    createWorktree: false,
+    title: 'Audit2 Target Worktree',
+    taskPrompt: 'Inspect wt-unique.mjs',
+    reviewContext: { mode: 'prompt_only', targetWorktreePath: wtDir },
+    claudeDeps,
+  });
+
+  const expectedWtReal = realpathSync(wtDir);
+  assert.equal(thr.worktreePath, '', 'remote_mirror review creates no thread-owned worktree');
+  assert.equal(thr.claude?.ssh?.mirrorLocalDir, expectedWtReal);
+  const safeName = sanitizeRemoteMirrorSnapshotName(thr.threadId);
+  const snapDiskDir = join(
+    harness.remoteMirrorDiskRoot,
+    'snapshots',
+    thr.claude.ssh.mirrorRepoHash,
+    safeName,
+  );
+  assert.equal(existsSync(join(snapDiskDir, 'wt-unique.mjs')), true, 'Remote snapshot must include target worktree untracked file');
+  assert.match(readFileSync(join(snapDiskDir, 'src', 'app.mjs'), 'utf8'), /wt-modified/);
+  assert.equal(existsSync(join(snapDiskDir, 'main-only-dirty.mjs')), false, 'Remote snapshot must NOT contain main repo dirty files');
+
+  await spawned[0].finish(0, 'sess-wt-1');
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Turn 2 adds a new file only in targetWorktreePath & confirms incremental resync reads wtDir
+  writeFileSync(join(wtDir, 'wt-turn2.mjs'), 'export const turn2 = true;\n', 'utf8');
+  await sendThreadMessage({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    threadId: thr.threadId,
+    message: 'Check wt-turn2.mjs too',
+    claudeDeps,
+  });
+  assert.equal(existsSync(join(snapDiskDir, 'wt-turn2.mjs')), true, 'Turn 2 incremental sync must target wtDir');
+  assert.equal(existsSync(join(snapDiskDir, 'main-only-dirty.mjs')), false);
+  await spawned[1].finish(0, 'sess-wt-1');
+  await new Promise((r) => setTimeout(r, 30));
+});
