@@ -585,7 +585,7 @@ function createMiniDom() {
   return { doc, makeEl, idMap, hiddenNullIds };
 }
 
-test('Static hygiene & collapsible design system invariants: zero Unicode triangles, unified chevronRight + 0deg->90deg, A/B tier parity, 19 infinite CSS blocks, rev 32 aligned', () => {
+test('Static hygiene & collapsible design system invariants: zero Unicode triangles, unified chevronRight + 0deg->90deg, A/B tier parity, 19 infinite CSS blocks, rev 33 aligned', () => {
   const selfRaw = fs.readFileSync(__filename, 'utf8');
   assert.equal(selfRaw.includes('\r'), false, 'collapsible-design-consistency.test.mjs must use strict LF');
   assert.equal(selfRaw.endsWith('\n'), true);
@@ -599,13 +599,13 @@ test('Static hygiene & collapsible design system invariants: zero Unicode triang
   const css = readLf(THEME_CSS_PATH);
   const mainMjs = readLf(MAIN_MJS_PATH);
 
-  // 1. Backend & frontend aligned: rev 32 & 42 capabilities
-  assert.match(mainMjs, /const SERVER_API_REVISION = 32;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 32;/);
+  // 1. Backend & frontend aligned: rev 33 & 43 capabilities
+  assert.match(mainMjs, /const SERVER_API_REVISION = 33;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 33;/);
   const capsMatch = mainMjs.match(/const SERVER_CAPABILITIES = \[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES array must exist');
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 42, `SERVER_CAPABILITIES must have 42 items, got ${capItems.length}`);
+  assert.equal(capItems.length, 43, `SERVER_CAPABILITIES must have 43 items, got ${capItems.length}`);
 
   // 2. Zero U+00B7, zero native dialogs, zero Unicode triangles in index.html / app.js / theme.css
   for (const [name, src] of [
