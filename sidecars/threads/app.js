@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 33;
+  const EXPECTED_SERVER_API_REVISION = 34;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1143,6 +1143,72 @@
         'Automatically remove the remote repository mirror cache when archiving a thread.',
       claudeSshCleanupOn: 'Auto Cleanup',
       claudeSshCleanupOff: 'Keep Mirror',
+      claudeSshMirrorExcludeLabel: 'Mirror Exclude Patterns (Layer A)',
+      claudeSshMirrorExcludePh: 'dist/\n*.log\ncoverage/**',
+      claudeSshMirrorExcludeDesc:
+        'Effective union: Global + Project + repo-root .aptmirrorignore (one pattern per line; blank and # comment lines ignored and deduplicated). Matches skip packing and secret scanning. Supports *, **, ?, trailing / (dirs) and leading / (root); forbids ! negation, ., .., and \\.',
+      claudeSshMirrorExcludeGlobalInherited: (count, list) => {
+        const arr = Array.isArray(list) ? list : [];
+        const cnt = Number(count) || arr.length;
+        return `Global inherited (${cnt}): ${arr.slice(0, 6).join(', ')}${arr.length > 6 ? ` (+${arr.length - 6})` : ''}`;
+      },
+      claudeSshMirrorExcludeCountMeta: (count, max = 128) =>
+        `${Number(count) || 0}/${Number(max) || 128}`,
+      claudeSshMirrorExcludeInvalidCtrl:
+        'Mirror exclude pattern cannot contain control characters, NUL, or middle-dot characters.',
+      claudeSshMirrorExcludeInvalidLen: (maxLen = 256) =>
+        `Mirror exclude pattern exceeds ${Number(maxLen) || 256} characters.`,
+      claudeSshMirrorExcludeInvalidBackslash: (pat) =>
+        `Invalid mirror exclude pattern "${pat}": backslashes "\\" are forbidden.`,
+      claudeSshMirrorExcludeInvalidNegation: (pat) =>
+        `Invalid mirror exclude pattern "${pat}": leading "!" negation rules are forbidden.`,
+      claudeSshMirrorExcludeInvalidDrive: (pat) =>
+        `Invalid mirror exclude pattern "${pat}": Windows drive prefixes are forbidden.`,
+      claudeSshMirrorExcludeInvalidDotSeg: (pat) =>
+        `Invalid mirror exclude pattern "${pat}": "." and ".." path segments are forbidden.`,
+      claudeSshMirrorExcludeInvalidSlashOnly: (pat) =>
+        `Invalid mirror exclude pattern "${pat}": slash-only patterns are forbidden.`,
+      claudeSshMirrorExcludeInvalidMaxCount: (maxCount = 128) =>
+        `Maximum ${Number(maxCount) || 128} mirror exclude patterns allowed per layer.`,
+      claudeSshSecretExemptLabel: 'Local Secret Scan Exempt Paths (Project-Only High Risk)',
+      claudeSshSecretExemptWarn:
+        'HIGH RISK: Stored ONLY in local project settings (never read from repo files or global settings). Exact repo-relative POSIX file paths only; wildcards, directories, .env, private keys, and credentials files are strictly forbidden.',
+      claudeSshSecretExemptPh: 'tests/fixtures/fake-token.mjs\ndocs/mock-webhook.md',
+      claudeSshSecretExemptDesc:
+        'One exact relative POSIX file path per line (max 64). Exempted files still upload during mirror sync without OID clean-cache reuse and trigger a prominent warning in dry-run previews.',
+      claudeSshSecretExemptCountMeta: (count, max = 64) =>
+        `${Number(count) || 0}/${Number(max) || 64}`,
+      claudeSshSecretExemptInvalidCtrl:
+        'Secret scan exempt path cannot contain control characters, NUL, or middle-dot characters.',
+      claudeSshSecretExemptInvalidLen: (maxLen = 512) =>
+        `Secret scan exempt path exceeds ${Number(maxLen) || 512} characters.`,
+      claudeSshSecretExemptInvalidWildcard: (p) =>
+        `Invalid exempt path "${p}": wildcards (*, ?, [, ]) are forbidden.`,
+      claudeSshSecretExemptInvalidBackslash: (p) =>
+        `Invalid exempt path "${p}": backslashes "\\" are forbidden.`,
+      claudeSshSecretExemptInvalidLeading: (p) =>
+        `Invalid exempt path "${p}": leading "/" or "~" is forbidden (must be repo-relative).`,
+      claudeSshSecretExemptInvalidTrailing: (p) =>
+        `Invalid exempt path "${p}": trailing "/" (directory exemption) is forbidden.`,
+      claudeSshSecretExemptInvalidDrive: (p) =>
+        `Invalid exempt path "${p}": Windows drive prefixes are forbidden.`,
+      claudeSshSecretExemptInvalidSegment: (p) =>
+        `Invalid exempt path "${p}": ".", "..", and empty path segments are forbidden.`,
+      claudeSshSecretExemptInvalidSensitive: (p) =>
+        `Forbidden exempt path "${p}": sensitive, .git, or lockfile paths cannot be exempted.`,
+      claudeSshSecretExemptInvalidMaxCount: (maxCount = 64) =>
+        `Maximum ${Number(maxCount) || 64} secret scan exempt paths allowed per project.`,
+      claudeSshPreviewExemptBannerTitle: 'HIGH RISK: Secret Scan Exemptions Active',
+      claudeSshPreviewExemptBannerDesc:
+        'Secret scanning was bypassed for the following local project-exempted file(s). Verify no real credentials remain before dispatching:',
+      claudeSshPreviewExemptHitMeta: (hitCount, rulesText) => {
+        const n = Number(hitCount) || 0;
+        const r = String(rulesText || '').trim();
+        return n > 0 ? (r ? `${n} pattern hit(s): ${r}` : `${n} pattern hit(s)`) : '0 hits';
+      },
+      claudeSshMirrorFilterSummary: (total, fileCnt, globalCnt, projectCnt, excludedCnt) =>
+        `Mirror rules: ${Number(total) || 0} (.aptmirrorignore: ${Number(fileCnt) || 0}, global: ${Number(globalCnt) || 0}, project: ${Number(projectCnt) || 0}) | Excluded by rules: ${Number(excludedCnt) || 0}`,
+      claudeSshPreviewReasonMirrorIgnore: 'excluded by mirror ignore',
       claudeSshMirrorLockNote:
         'Mirror Guard: One-way Git bundle/delta sync into isolated remote snapshots (zero shared mount, zero host .git/ writes). Unlocks remote Read,Grep,Glob for Read-only/Review; forbids Worktree writes & image uploads.',
       claudeSshMirrorRootInvalid:
@@ -1283,6 +1349,16 @@
         'Rejected invalid remote mirror path or mirrorRoot setting.',
       claudeErrSecretDetected:
         'Dispatch blocked: secret pattern detected in prompt or review context.',
+      claudeErrMirrorIgnoreInvalid:
+        'Invalid .aptmirrorignore file in repository root (unsupported syntax, symlink, size > 64KB, invalid UTF-8, or read error).',
+      claudeErrMirrorExcludeInvalid:
+        'Invalid mirrorExcludePatterns entry (check pattern count, length, ! negation, ., .., or \\).',
+      claudeErrExemptGlobalForbidden:
+        'Secret scan exemptions (secretScanExemptPaths) are strictly project-local and forbidden in global settings.',
+      claudeErrExemptPathInvalid:
+        'Invalid secretScanExemptPaths entry: must be an exact repo-relative POSIX file path without wildcards, /, ., .., or \\.',
+      claudeErrExemptSensitiveForbidden:
+        'Sensitive files (.env, private keys, credentials, .git, lockfiles) cannot be exempted from secret scanning.',
       traceSubagentBadge: 'Subagent',
       extCodexSecTitle: 'External Native Codex Sessions',
       extCodexReadOnlyBadge: 'Read-only',
@@ -3300,6 +3376,72 @@
         '归档线程时自动清理远端对应仓库镜像缓存与过期快照目录。',
       claudeSshCleanupOn: '自动清理',
       claudeSshCleanupOff: '保留镜像',
+      claudeSshMirrorExcludeLabel: '镜像排除规则（层 A）',
+      claudeSshMirrorExcludePh: 'dist/\n*.log\ncoverage/**',
+      claudeSshMirrorExcludeDesc:
+        '生效规则为「全局 ∪ 项目 ∪ 仓根 .aptmirrorignore」并集（每行一条，自动忽略空行与 # 注释行并去重）。命中即跳过打包与密钥扫描，支持 * / ** / ? / 目录尾 / 与根锚定 /，禁止 ! 反选、. / .. 与 \\。',
+      claudeSshMirrorExcludeGlobalInherited: (count, list) => {
+        const arr = Array.isArray(list) ? list : [];
+        const cnt = Number(count) || arr.length;
+        return `已继承全局规则 (${cnt} 条): ${arr.slice(0, 6).join(', ')}${arr.length > 6 ? ` (+${arr.length - 6})` : ''}`;
+      },
+      claudeSshMirrorExcludeCountMeta: (count, max = 128) =>
+        `${Number(count) || 0}/${Number(max) || 128}`,
+      claudeSshMirrorExcludeInvalidCtrl:
+        '镜像排除规则不能包含控制字符、NUL 或中圆点字符。',
+      claudeSshMirrorExcludeInvalidLen: (maxLen = 256) =>
+        `单条镜像排除规则不能超过 ${Number(maxLen) || 256} 个字符。`,
+      claudeSshMirrorExcludeInvalidBackslash: (pat) =>
+        `无效镜像排除规则 "${pat}"：禁止使用反斜杠 "\\"（请改用 POSIX 斜杠 "/"）。`,
+      claudeSshMirrorExcludeInvalidNegation: (pat) =>
+        `无效镜像排除规则 "${pat}"：禁止使用 "!" 反选前缀。`,
+      claudeSshMirrorExcludeInvalidDrive: (pat) =>
+        `无效镜像排除规则 "${pat}"：禁止使用 Windows 盘符前缀。`,
+      claudeSshMirrorExcludeInvalidDotSeg: (pat) =>
+        `无效镜像排除规则 "${pat}"：禁止包含 "." 或 ".." 路径段。`,
+      claudeSshMirrorExcludeInvalidSlashOnly: (pat) =>
+        `无效镜像排除规则 "${pat}"：禁止仅包含斜杠的规则。`,
+      claudeSshMirrorExcludeInvalidMaxCount: (maxCount = 128) =>
+        `单层最多允许配置 ${Number(maxCount) || 128} 条镜像排除规则。`,
+      claudeSshSecretExemptLabel: '本地密钥扫描豁免路径（仅限本项目，高危）',
+      claudeSshSecretExemptWarn:
+        '高危安全警告：仅保存在本机项目配置，绝不从仓内文件或全局配置读取。仅限精确仓内相对 POSIX 文件路径，严禁通配符、目录以及 .env / 私钥 / 凭据类敏感文件。',
+      claudeSshSecretExemptPh: 'tests/fixtures/fake-token.mjs\ndocs/mock-webhook.md',
+      claudeSshSecretExemptDesc:
+        '每行一条精确相对 POSIX 文件路径（最多 64 条）。豁免文件在镜像同步时仍会打包上传（禁用 OID 清洁缓存复用），并在预演面板顶部触发醒目高危告警。',
+      claudeSshSecretExemptCountMeta: (count, max = 64) =>
+        `${Number(count) || 0}/${Number(max) || 64}`,
+      claudeSshSecretExemptInvalidCtrl:
+        '密钥扫描豁免路径不能包含控制字符、NUL 或中圆点字符。',
+      claudeSshSecretExemptInvalidLen: (maxLen = 512) =>
+        `单条豁免路径不能超过 ${Number(maxLen) || 512} 个字符。`,
+      claudeSshSecretExemptInvalidWildcard: (p) =>
+        `无效豁免路径 "${p}"：禁止使用通配符（*、?、[、]）。`,
+      claudeSshSecretExemptInvalidBackslash: (p) =>
+        `无效豁免路径 "${p}"：禁止使用反斜杠 "\\"。`,
+      claudeSshSecretExemptInvalidLeading: (p) =>
+        `无效豁免路径 "${p}"：禁止以 "/" 或 "~" 开头（须为仓内相对路径）。`,
+      claudeSshSecretExemptInvalidTrailing: (p) =>
+        `无效豁免路径 "${p}"：禁止以 "/" 结尾（不允许目录级豁免）。`,
+      claudeSshSecretExemptInvalidDrive: (p) =>
+        `无效豁免路径 "${p}"：禁止使用 Windows 盘符前缀。`,
+      claudeSshSecretExemptInvalidSegment: (p) =>
+        `无效豁免路径 "${p}"：禁止包含 "."、".." 或空路径段。`,
+      claudeSshSecretExemptInvalidSensitive: (p) =>
+        `高危禁止豁免 "${p}"：敏感文件（.env、私钥、凭据）、.git 目录与锁文件严禁豁免密钥扫描。`,
+      claudeSshSecretExemptInvalidMaxCount: (maxCount = 64) =>
+        `单项目最多允许配置 ${Number(maxCount) || 64} 条密钥扫描豁免路径。`,
+      claudeSshPreviewExemptBannerTitle: '高危告警：当前启用了密钥扫描豁免',
+      claudeSshPreviewExemptBannerDesc:
+        '以下本地项目豁免文件已跳过密钥拦截（原文已屏蔽）。派发前请务必确认不含真实生产凭据：',
+      claudeSshPreviewExemptHitMeta: (hitCount, rulesText) => {
+        const n = Number(hitCount) || 0;
+        const r = String(rulesText || '').trim();
+        return n > 0 ? (r ? `命中 ${n} 处规则: ${r}` : `命中 ${n} 处规则`) : '未命中密钥特征';
+      },
+      claudeSshMirrorFilterSummary: (total, fileCnt, globalCnt, projectCnt, excludedCnt) =>
+        `镜像排除规则: 共 ${Number(total) || 0} 条（.aptmirrorignore: ${Number(fileCnt) || 0}，全局: ${Number(globalCnt) || 0}，项目: ${Number(projectCnt) || 0}）| 规则排除文件: ${Number(excludedCnt) || 0}`,
+      claudeSshPreviewReasonMirrorIgnore: '镜像规则排除',
       claudeSshMirrorLockNote:
         '镜像护栏：单向推送 Git bundle 与脏区增量至远端隔离快照（零共享挂载、零宿主 .git/ 写入），解锁远端全库 Read,Grep,Glob（仅限只读/审查），禁止新建 Worktree 与上传图片。',
       claudeSshMirrorRootInvalid:
@@ -3440,6 +3582,16 @@
         '远端镜像路径或 mirrorRoot 不符合安全规范，已被拦截。',
       claudeErrSecretDetected:
         '派发已拦截：提示词或上下文中检测到高危密钥模式。',
+      claudeErrMirrorIgnoreInvalid:
+        '仓库根目录 .aptmirrorignore 非法或不可读（含禁用语法、符号链接、超 64KB、非 UTF-8 编码或读取异常），已被安全拦截。',
+      claudeErrMirrorExcludeInvalid:
+        '镜像排除规则 (mirrorExcludePatterns) 不合法（请检查数量、长度、禁用 ! 反选、. / .. 或 \\）。',
+      claudeErrExemptGlobalForbidden:
+        '密钥扫描豁免路径 (secretScanExemptPaths) 仅限本机项目级配置，严禁写入全局设置。',
+      claudeErrExemptPathInvalid:
+        '密钥扫描豁免路径不合法：必须为精确仓内相对 POSIX 文件路径，禁止通配符、前导/尾斜杠、. / .. 与 \\。',
+      claudeErrExemptSensitiveForbidden:
+        '高危敏感文件（.env、私钥、凭据、.git 或锁文件）严禁加入密钥扫描豁免。',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 会话',
       extCodexReadOnlyBadge: '只读',
@@ -5417,6 +5569,72 @@
         '封存執行緒時自動清理遠端對應倉庫鏡像快取與過期快照目錄。',
       claudeSshCleanupOn: '自動清理',
       claudeSshCleanupOff: '保留鏡像',
+      claudeSshMirrorExcludeLabel: '鏡像排除規則（層 A）',
+      claudeSshMirrorExcludePh: 'dist/\n*.log\ncoverage/**',
+      claudeSshMirrorExcludeDesc:
+        '生效規則為「全域 ∪ 專案 ∪ 倉根 .aptmirrorignore」聯集（每行一條，自動忽略空行與 # 註解行並去重）。命中即略過打包與密鑰掃描，支援 * / ** / ? / 目錄尾 / 與根錨定 /，禁止 ! 反選、. / .. 與 \\。',
+      claudeSshMirrorExcludeGlobalInherited: (count, list) => {
+        const arr = Array.isArray(list) ? list : [];
+        const cnt = Number(count) || arr.length;
+        return `已繼承全域規則 (${cnt} 條): ${arr.slice(0, 6).join(', ')}${arr.length > 6 ? ` (+${arr.length - 6})` : ''}`;
+      },
+      claudeSshMirrorExcludeCountMeta: (count, max = 128) =>
+        `${Number(count) || 0}/${Number(max) || 128}`,
+      claudeSshMirrorExcludeInvalidCtrl:
+        '鏡像排除規則不能包含控制字元、NUL 或中圓點字元。',
+      claudeSshMirrorExcludeInvalidLen: (maxLen = 256) =>
+        `單條鏡像排除規則不能超過 ${Number(maxLen) || 256} 個字元。`,
+      claudeSshMirrorExcludeInvalidBackslash: (pat) =>
+        `無效鏡像排除規則 "${pat}"：禁止使用反斜線 "\\"（請改用 POSIX 斜線 "/"）。`,
+      claudeSshMirrorExcludeInvalidNegation: (pat) =>
+        `無效鏡像排除規則 "${pat}"：禁止使用 "!" 反選前綴。`,
+      claudeSshMirrorExcludeInvalidDrive: (pat) =>
+        `無效鏡像排除規則 "${pat}"：禁止使用 Windows 磁碟機代號前綴。`,
+      claudeSshMirrorExcludeInvalidDotSeg: (pat) =>
+        `無效鏡像排除規則 "${pat}"：禁止包含 "." 或 ".." 路徑段。`,
+      claudeSshMirrorExcludeInvalidSlashOnly: (pat) =>
+        `無效鏡像排除規則 "${pat}"：禁止僅包含斜線的規則。`,
+      claudeSshMirrorExcludeInvalidMaxCount: (maxCount = 128) =>
+        `單層最多允許組態 ${Number(maxCount) || 128} 條鏡像排除規則。`,
+      claudeSshSecretExemptLabel: '本機密鑰掃描豁免路徑（僅限本專案，高危）',
+      claudeSshSecretExemptWarn:
+        '高危安全警告：僅儲存於本機專案設定，絕不從倉內檔案或全域設定讀取。僅限精確倉內相對 POSIX 檔案路徑，嚴禁萬用字元、目錄以及 .env / 私鑰 / 憑證類敏感檔案。',
+      claudeSshSecretExemptPh: 'tests/fixtures/fake-token.mjs\ndocs/mock-webhook.md',
+      claudeSshSecretExemptDesc:
+        '每行一條精確相對 POSIX 檔案路徑（最多 64 條）。豁免檔案於鏡像同步時仍會打包上傳（停用 OID 清潔快取重用），並於預演面板頂部觸發醒目高危告警。',
+      claudeSshSecretExemptCountMeta: (count, max = 64) =>
+        `${Number(count) || 0}/${Number(max) || 64}`,
+      claudeSshSecretExemptInvalidCtrl:
+        '密鑰掃描豁免路徑不能包含控制字元、NUL 或中圓點字元。',
+      claudeSshSecretExemptInvalidLen: (maxLen = 512) =>
+        `單條豁免路徑不能超過 ${Number(maxLen) || 512} 個字元。`,
+      claudeSshSecretExemptInvalidWildcard: (p) =>
+        `無效豁免路徑 "${p}"：禁止使用萬用字元（*、?、[、]）。`,
+      claudeSshSecretExemptInvalidBackslash: (p) =>
+        `無效豁免路徑 "${p}"：禁止使用反斜線 "\\"。`,
+      claudeSshSecretExemptInvalidLeading: (p) =>
+        `無效豁免路徑 "${p}"：禁止以 "/" 或 "~" 開頭（須為倉內相對路徑）。`,
+      claudeSshSecretExemptInvalidTrailing: (p) =>
+        `無效豁免路徑 "${p}"：禁止以 "/" 結尾（不允許目錄級豁免）。`,
+      claudeSshSecretExemptInvalidDrive: (p) =>
+        `無效豁免路徑 "${p}"：禁止使用 Windows 磁碟機代號前綴。`,
+      claudeSshSecretExemptInvalidSegment: (p) =>
+        `無效豁免路徑 "${p}"：禁止包含 "."、".." 或空路徑段。`,
+      claudeSshSecretExemptInvalidSensitive: (p) =>
+        `高危禁止豁免 "${p}"：敏感檔案（.env、私鑰、憑證）、.git 目錄與鎖定檔嚴禁豁免密鑰掃描。`,
+      claudeSshSecretExemptInvalidMaxCount: (maxCount = 64) =>
+        `單專案最多允許組態 ${Number(maxCount) || 64} 條密鑰掃描豁免路徑。`,
+      claudeSshPreviewExemptBannerTitle: '高危告警：目前已啟用密鑰掃描豁免',
+      claudeSshPreviewExemptBannerDesc:
+        '以下本機專案豁免檔案已略過密鑰攔截（原文已屏蔽）。派發前請務必確認不含真實生產憑證：',
+      claudeSshPreviewExemptHitMeta: (hitCount, rulesText) => {
+        const n = Number(hitCount) || 0;
+        const r = String(rulesText || '').trim();
+        return n > 0 ? (r ? `命中 ${n} 處規則: ${r}` : `命中 ${n} 處規則`) : '未命中密鑰特徵';
+      },
+      claudeSshMirrorFilterSummary: (total, fileCnt, globalCnt, projectCnt, excludedCnt) =>
+        `鏡像排除規則: 共 ${Number(total) || 0} 條（.aptmirrorignore: ${Number(fileCnt) || 0}，全域: ${Number(globalCnt) || 0}，專案: ${Number(projectCnt) || 0}）| 規則排除檔案: ${Number(excludedCnt) || 0}`,
+      claudeSshPreviewReasonMirrorIgnore: '鏡像規則排除',
       claudeSshMirrorLockNote:
         '鏡像護欄：單向推送 Git bundle 與髒改增量至遠端隔離快照（零共享掛載、零本機 .git/ 寫入），解鎖遠端全庫 Read,Grep,Glob（僅限唯讀/審查），禁止新建 Worktree 與上傳圖片。',
       claudeSshMirrorRootInvalid:
@@ -5557,6 +5775,16 @@
         '遠端鏡像路徑或 mirrorRoot 不符合安全規範，已被攔截。',
       claudeErrSecretDetected:
         '派發已攔截：提示詞或上下文中偵測到高危密鑰模式。',
+      claudeErrMirrorIgnoreInvalid:
+        '倉庫根目錄 .aptmirrorignore 非法或無法讀取（含禁用語法、符號連結、逾 64KB、非 UTF-8 編碼或讀取異常），已被安全攔截。',
+      claudeErrMirrorExcludeInvalid:
+        '鏡像排除規則 (mirrorExcludePatterns) 不合法（請檢查數量、長度、禁用 ! 反選、. / .. 或 \\）。',
+      claudeErrExemptGlobalForbidden:
+        '密鑰掃描豁免路徑 (secretScanExemptPaths) 僅限本機專案級設定，嚴禁寫入全域設定。',
+      claudeErrExemptPathInvalid:
+        '密鑰掃描豁免路徑不合法：必須為精確倉內相對 POSIX 檔案路徑，禁止萬用字元、前導/尾斜線、. / .. 與 \\。',
+      claudeErrExemptSensitiveForbidden:
+        '高危敏感檔案（.env、私鑰、憑證、.git 或鎖定檔）嚴禁加入密鑰掃描豁免。',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 會話',
       extCodexReadOnlyBadge: '唯讀',
@@ -23834,6 +24062,14 @@
     );
   }
 
+  function supportsClaudeSshMirrorFilters() {
+    return (
+      (typeof serverCapabilities !== 'undefined' &&
+        serverCapabilities.has('claude_ssh_mirror_filters')) ||
+      (typeof serverApiRevision !== 'undefined' && Number(serverApiRevision) >= 34)
+    );
+  }
+
   function supportsExternalCodexSessions() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -40212,16 +40448,79 @@
       return;
     }
     resEl.hidden = false;
-    if (st.errorCode === 'claude_ssh_secret_detected' || !st.ok) {
-      resEl.className = 'claude-ssh-preview-result is-error';
-      const msg =
-        typeof formatDispatchErrorMessage === 'function'
-          ? formatDispatchErrorMessage(st, t.claudeSshPreviewFailed || 'Preview failed', t)
-          : st.error || t.claudeSshPreviewFailed || 'Preview failed';
-      if (metaEl) metaEl.textContent = '';
-      resEl.innerHTML = `<div>${esc(msg)}</div>`;
-      return;
-    }
+
+    const exemptFiles = Array.isArray(st.secretScanExemptedFiles) ? st.secretScanExemptedFiles : [];
+    const exemptPathsFallback = Array.isArray(st.secretScanExemptPaths)
+      ? st.secretScanExemptPaths
+      : [];
+    const hasExemptions = Boolean(st.hasSecretScanExemptions) || exemptFiles.length > 0;
+    const exemptItems =
+      exemptFiles.length > 0 ? exemptFiles : hasExemptions ? exemptPathsFallback : [];
+    const buildExemptBannerHtml = () => {
+      if (!hasExemptions) return '';
+      const titleText =
+        t.claudeSshPreviewExemptBannerTitle || 'HIGH RISK: Secret Scan Exemptions Active';
+      const descText =
+        t.claudeSshPreviewExemptBannerDesc ||
+        'Secret scanning was bypassed for the following local project-exempted file(s):';
+      const rowsHtml = exemptItems
+        .map((item) => {
+          const itemPath =
+            typeof item === 'string' ? item : String(item?.path || '').trim();
+          if (!itemPath) return '';
+          const hitCount = typeof item === 'object' && item ? Number(item.hitCount) || 0 : 0;
+          const rules =
+            typeof item === 'object' && item && Array.isArray(item.matchedSecretRules)
+              ? item.matchedSecretRules.filter(Boolean)
+              : typeof item === 'object' && item && item.matchedSecretRule
+                ? [String(item.matchedSecretRule)]
+                : [];
+          const hitMeta =
+            typeof item === 'object' && item && (hitCount > 0 || rules.length > 0)
+              ? typeof t.claudeSshPreviewExemptHitMeta === 'function'
+                ? t.claudeSshPreviewExemptHitMeta(hitCount, rules.join(', '))
+                : `${hitCount} hit(s)${rules.length ? `: ${rules.join(', ')}` : ''}`
+              : '';
+          return `<li class="claude-ssh-preview-exempt-item"><code>${esc(itemPath)}</code>${
+            hitMeta ? ` <span class="claude-ssh-preview-exempt-meta">${esc(hitMeta)}</span>` : ''
+          }</li>`;
+        })
+        .filter(Boolean)
+        .join('');
+      return `<div class="claude-ssh-preview-exempt-banner" role="alert"><div class="claude-ssh-preview-exempt-title">${esc(
+        titleText,
+      )}</div><div class="claude-ssh-preview-exempt-desc">${esc(descText)}</div>${
+        rowsHtml ? `<ul class="claude-ssh-preview-exempt-list">${rowsHtml}</ul>` : ''
+      }</div>`;
+    };
+    const buildFilterMetaHtml = () => {
+      const rc =
+        st.mirrorIgnoreRuleCount && typeof st.mirrorIgnoreRuleCount === 'object'
+          ? st.mirrorIgnoreRuleCount
+          : null;
+      const exclCnt = Number(st.excludedByMirrorIgnoreCount) || 0;
+      if (!rc && exclCnt <= 0) return '';
+      const fileCnt = Number(rc?.file) || 0;
+      const globalCnt = Number(rc?.global) || 0;
+      const projectCnt = Number(rc?.project) || 0;
+      const totalCnt = Number(rc?.total ?? fileCnt + globalCnt + projectCnt) || 0;
+      const summary =
+        typeof t.claudeSshMirrorFilterSummary === 'function'
+          ? t.claudeSshMirrorFilterSummary(totalCnt, fileCnt, globalCnt, projectCnt, exclCnt)
+          : `Mirror rules: ${totalCnt} (.aptmirrorignore: ${fileCnt}, global: ${globalCnt}, project: ${projectCnt}) | Excluded: ${exclCnt}`;
+      return `<div class="claude-ssh-preview-filter-meta">${esc(summary)}</div>`;
+    };
+    const formatSkipReasonItem = (f) => {
+      if (f && typeof f === 'object') {
+        if (f.reason === 'excluded_by_mirror_ignore') {
+          const reasonLbl = t.claudeSshPreviewReasonMirrorIgnore || 'excluded_by_mirror_ignore';
+          return `${f.path} (${reasonLbl})`;
+        }
+        return f.reason ? `${f.path} (${f.reason})` : String(f.path || '');
+      }
+      return String(f || '');
+    };
+
     let anyFrontendTruncated = false;
     const formatTruncatedListLine = (fmtFn, shown, total) => {
       const base = typeof fmtFn === 'function' ? fmtFn(shown) : shown.join(', ');
@@ -40234,8 +40533,39 @@
           : ` (+${extra} more, ${total} total)`;
       return `${base}${moreSuffix}`;
     };
+
+    const exemptBannerHtml = buildExemptBannerHtml();
+    const filterMetaHtml = buildFilterMetaHtml();
+
+    if (st.errorCode === 'claude_ssh_secret_detected' || !st.ok) {
+      resEl.className = `claude-ssh-preview-result is-error${hasExemptions ? ' is-exempt' : ''}`;
+      const msg =
+        typeof formatDispatchErrorMessage === 'function'
+          ? formatDispatchErrorMessage(st, t.claudeSshPreviewFailed || 'Preview failed', t)
+          : st.error || t.claudeSshPreviewFailed || 'Preview failed';
+      if (metaEl) metaEl.textContent = '';
+      const errParts = [];
+      if (exemptBannerHtml) errParts.push(exemptBannerHtml);
+      errParts.push(`<div>${esc(msg)}</div>`);
+      if (filterMetaHtml) errParts.push(filterMetaHtml);
+      const errSkipList = Array.isArray(st.skippedFiles) ? st.skippedFiles : [];
+      if (errSkipList.length > 0) {
+        const shownSkip = errSkipList.slice(0, 12).map(formatSkipReasonItem);
+        const skipStr = formatTruncatedListLine(
+          t.claudeSshPreviewSkipped,
+          shownSkip,
+          errSkipList.length,
+        );
+        errParts.push(`<div class="claude-ssh-preview-files is-skipped">${esc(skipStr)}</div>`);
+      }
+      resEl.innerHTML = errParts.join('');
+      return;
+    }
+
     const overLimit = Boolean(st.overLimit);
-    resEl.className = `claude-ssh-preview-result${overLimit ? ' is-overlimit' : ''}`;
+    resEl.className = `claude-ssh-preview-result${overLimit ? ' is-overlimit' : ''}${
+      hasExemptions ? ' is-exempt' : ''
+    }`;
     const isMirrorPreview =
       st.sshMode === 'remote_mirror' ||
       st.mode === 'remote_mirror' ||
@@ -40273,10 +40603,11 @@
             `<div class="claude-ssh-preview-stat"><span class="claude-ssh-preview-stat-key">${esc(k)}</span><span class="claude-ssh-preview-stat-val">${esc(v)}</span></div>`,
         )
         .join('');
-      const parts = [
-        `<div><strong>${esc(headerText)}</strong></div>`,
-        `<div class="claude-ssh-preview-stat-grid">${statCards}</div>`,
-      ];
+      const parts = [];
+      if (exemptBannerHtml) parts.push(exemptBannerHtml);
+      parts.push(`<div><strong>${esc(headerText)}</strong></div>`);
+      parts.push(`<div class="claude-ssh-preview-stat-grid">${statCards}</div>`);
+      if (filterMetaHtml) parts.push(filterMetaHtml);
       if (st.remoteMirrorBaseDir || st.remoteSnapshotsDir) {
         const pathLine =
           typeof t.claudeSshMirrorRemotePaths === 'function'
@@ -40300,12 +40631,7 @@
         parts.push(`<div class="claude-ssh-preview-files is-deleted">${esc(delStr)}</div>`);
       }
       if (skipList.length > 0) {
-        const shownSkip = skipList.slice(0, 12).map((f) => {
-          if (f && typeof f === 'object') {
-            return f.reason ? `${f.path} (${f.reason})` : String(f.path || '');
-          }
-          return String(f || '');
-        });
+        const shownSkip = skipList.slice(0, 12).map(formatSkipReasonItem);
         const skipStr = formatTruncatedListLine(t.claudeSshPreviewSkipped, shownSkip, skipList.length);
         parts.push(`<div class="claude-ssh-preview-files is-skipped">${esc(skipStr)}</div>`);
       }
@@ -40326,7 +40652,9 @@
         ? t.claudeSshPreviewSummary(bytesStr, maxStr, incList.length, skipList.length)
         : `${bytesStr} / ${maxStr}`;
     if (metaEl) metaEl.textContent = summaryText;
-    const parts = [`<div><strong>${esc(summaryText)}</strong></div>`];
+    const parts = [];
+    if (exemptBannerHtml) parts.push(exemptBannerHtml);
+    parts.push(`<div><strong>${esc(summaryText)}</strong></div>`);
     if (overLimit) {
       parts.push(`<div class="err">${esc(t.claudeSshPreviewOverLimit || 'Payload exceeds limit.')}</div>`);
     }
@@ -40336,12 +40664,7 @@
       parts.push(`<div class="claude-ssh-preview-files">${esc(incStr)}</div>`);
     }
     if (skipList.length > 0) {
-      const shownSkip = skipList.slice(0, 8).map((f) => {
-        if (f && typeof f === 'object') {
-          return f.reason ? `${f.path} (${f.reason})` : String(f.path || '');
-        }
-        return String(f || '');
-      });
+      const shownSkip = skipList.slice(0, 8).map(formatSkipReasonItem);
       const skipStr = formatTruncatedListLine(t.claudeSshPreviewSkipped, shownSkip, skipList.length);
       parts.push(`<div class="claude-ssh-preview-files">${esc(skipStr)}</div>`);
     }
@@ -40712,6 +41035,11 @@
       claude_ssh_remote_mirror_partial_clone_unsupported: tUse.claudeSshMirrorPartialCloneErr,
       claude_ssh_remote_mirror_unsupported_repo_format: tUse.claudeSshMirrorUnsupportedFmtErr,
       claude_ssh_remote_mirror_not_git_repo: tUse.claudeSshMirrorNotGitErr,
+      claude_ssh_mirror_ignore_invalid: tUse.claudeErrMirrorIgnoreInvalid,
+      invalid_claude_ssh_mirror_exclude: tUse.claudeErrMirrorExcludeInvalid,
+      claude_ssh_exempt_global_forbidden: tUse.claudeErrExemptGlobalForbidden,
+      invalid_claude_ssh_exempt_path: tUse.claudeErrExemptPathInvalid,
+      claude_ssh_exempt_sensitive_path_forbidden: tUse.claudeErrExemptSensitiveForbidden,
       claude_ssh_secret_detected:
         res?.secretHit && typeof tUse.claudeSshPreviewSecretErr === 'function'
           ? tUse.claudeSshPreviewSecretErr(
@@ -43054,7 +43382,10 @@
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
       if (!res?.ok) {
-        const msg = res?.error || t.settingsSaveErr;
+        const msg =
+          typeof formatDispatchErrorMessage === 'function'
+            ? formatDispatchErrorMessage(res, t.settingsSaveErr, t)
+            : res?.error || t.settingsSaveErr;
         if (elSettingsErr) {
           elSettingsErr.hidden = false;
           elSettingsErr.textContent = msg;
@@ -58256,6 +58587,15 @@
   const elBtnClaudeSshCleanupInherit = document.getElementById('btn-claude-ssh-cleanup-inherit');
   const elBtnClaudeSshCleanupOn = document.getElementById('btn-claude-ssh-cleanup-on');
   const elBtnClaudeSshCleanupOff = document.getElementById('btn-claude-ssh-cleanup-off');
+  const elClaudeSshMirrorExcludeRow = document.getElementById('claude-ssh-mirror-exclude-row');
+  const elSetClaudeSshMirrorExclude = document.getElementById('set-claude-ssh-mirror-exclude');
+  const elValClaudeSshMirrorExcludeCount = document.getElementById('val-claude-ssh-mirror-exclude-count');
+  const elHintClaudeSshMirrorExcludeGlobal = document.getElementById('hint-claude-ssh-mirror-exclude-global');
+  const elErrSetClaudeSshMirrorExclude = document.getElementById('err-set-claude-ssh-mirror-exclude');
+  const elClaudeSshSecretExemptRow = document.getElementById('claude-ssh-secret-exempt-row');
+  const elSetClaudeSshSecretExempt = document.getElementById('set-claude-ssh-secret-exempt');
+  const elValClaudeSshSecretExemptCount = document.getElementById('val-claude-ssh-secret-exempt-count');
+  const elErrSetClaudeSshSecretExempt = document.getElementById('err-set-claude-ssh-secret-exempt');
   const elClaudeSshMirrorLockNote = document.getElementById('claude-ssh-mirror-lock-note');
   const elClaudeSshRemoteSection = document.getElementById('claude-ssh-remote-section');
   const elValClaudeSshMappingsCount = document.getElementById('val-claude-ssh-mappings-count');
@@ -58415,7 +58755,258 @@
     defaultMaxSnapshots: 8,
     minMaxSnapshots: 1,
     maxMaxSnapshots: 64,
+    maxMirrorExcludePatterns: 128,
+    maxMirrorExcludePatternLen: 256,
+    maxSecretScanExemptPaths: 64,
+    maxSecretScanExemptPathLen: 512,
   };
+
+  function parseAndValidateClaudeSshMirrorExcludeText(rawText, t = L()) {
+    const lines = String(rawText ?? '').split(/\r?\n/);
+    const out = [];
+    const seen = new Set();
+    const maxLen = CLAUDE_SSH_MIRROR_LIMITS.maxMirrorExcludePatternLen || 256;
+    const maxCount = CLAUDE_SSH_MIRROR_LIMITS.maxMirrorExcludePatterns || 128;
+    for (const rawLine of lines) {
+      if (/[\x00-\x1f\x7f\u00b7]/.test(rawLine)) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            t.claudeSshMirrorExcludeInvalidCtrl ||
+            'Control characters, NUL, and middle-dot characters are forbidden.',
+        };
+      }
+      const s = rawLine.trim();
+      if (!s || s.startsWith('#')) continue;
+      if (s.length > maxLen) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshMirrorExcludeInvalidLen === 'function'
+              ? t.claudeSshMirrorExcludeInvalidLen(maxLen)
+              : `Pattern exceeds ${maxLen} characters.`,
+        };
+      }
+      if (s.includes('\\')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshMirrorExcludeInvalidBackslash === 'function'
+              ? t.claudeSshMirrorExcludeInvalidBackslash(s)
+              : `Backslashes "\\" are forbidden: ${s}`,
+        };
+      }
+      if (s.startsWith('!')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshMirrorExcludeInvalidNegation === 'function'
+              ? t.claudeSshMirrorExcludeInvalidNegation(s)
+              : `Leading "!" negation is forbidden: ${s}`,
+        };
+      }
+      if (/^[A-Za-z]:/.test(s)) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshMirrorExcludeInvalidDrive === 'function'
+              ? t.claudeSshMirrorExcludeInvalidDrive(s)
+              : `Windows drive prefix is forbidden: ${s}`,
+        };
+      }
+      if (s.split('/').some((seg) => seg === '.' || seg === '..')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshMirrorExcludeInvalidDotSeg === 'function'
+              ? t.claudeSshMirrorExcludeInvalidDotSeg(s)
+              : `"." and ".." path segments are forbidden: ${s}`,
+        };
+      }
+      if (!s.replace(/^\/+|\/+$/g, '')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshMirrorExcludeInvalidSlashOnly === 'function'
+              ? t.claudeSshMirrorExcludeInvalidSlashOnly(s)
+              : `Slash-only pattern is forbidden: ${s}`,
+        };
+      }
+      if (!seen.has(s)) {
+        seen.add(s);
+        out.push(s);
+        if (out.length > maxCount) {
+          return {
+            ok: false,
+            values: out,
+            error:
+              typeof t.claudeSshMirrorExcludeInvalidMaxCount === 'function'
+                ? t.claudeSshMirrorExcludeInvalidMaxCount(maxCount)
+                : `Maximum ${maxCount} patterns allowed.`,
+          };
+        }
+      }
+    }
+    return { ok: true, values: out, error: '' };
+  }
+
+  function isClaudeSshSensitiveExemptPath(relPath) {
+    const clean = String(relPath || '').trim().replace(/\\/g, '/');
+    if (!clean) return false;
+    const segs = clean.split('/').filter(Boolean);
+    if (segs.some((seg) => seg.toLowerCase() === '.git')) return true;
+    const base = (segs[segs.length - 1] || '').toLowerCase();
+    const lockfiles = new Set([
+      'package-lock.json',
+      'pnpm-lock.yaml',
+      'yarn.lock',
+      'cargo.lock',
+      'poetry.lock',
+      'composer.lock',
+      'gemfile.lock',
+    ]);
+    if (lockfiles.has(base)) return true;
+    const exactSensitive = new Set([
+      '.env',
+      '.npmrc',
+      '.pypirc',
+      '.netrc',
+      '.git-credentials',
+      'credentials.json',
+    ]);
+    return Boolean(
+      base === '.env' ||
+        base.startsWith('.env.') ||
+        exactSensitive.has(base) ||
+        /\.(?:pem|key|p12|pfx|jks|keystore|ppk)$/i.test(base) ||
+        /^id_(?:rsa|ed25519|ecdsa|dsa)(?:[._-].*)?$/i.test(base) ||
+        /service-account.*\.json$/i.test(base) ||
+        /^secrets\./i.test(base),
+    );
+  }
+
+  function parseAndValidateClaudeSshSecretExemptText(rawText, t = L()) {
+    const lines = String(rawText ?? '').split(/\r?\n/);
+    const out = [];
+    const seen = new Set();
+    const maxLen = CLAUDE_SSH_MIRROR_LIMITS.maxSecretScanExemptPathLen || 512;
+    const maxCount = CLAUDE_SSH_MIRROR_LIMITS.maxSecretScanExemptPaths || 64;
+    for (const rawLine of lines) {
+      if (/[\x00-\x1f\x7f\u00b7]/.test(rawLine)) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            t.claudeSshSecretExemptInvalidCtrl ||
+            'Control characters, NUL, and middle-dot characters are forbidden.',
+        };
+      }
+      const s = rawLine.trim();
+      if (!s) continue;
+      if (s.length > maxLen) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidLen === 'function'
+              ? t.claudeSshSecretExemptInvalidLen(maxLen)
+              : `Path exceeds ${maxLen} characters.`,
+        };
+      }
+      if (/[*?[\]]/.test(s)) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidWildcard === 'function'
+              ? t.claudeSshSecretExemptInvalidWildcard(s)
+              : `Wildcards are forbidden: ${s}`,
+        };
+      }
+      if (s.includes('\\')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidBackslash === 'function'
+              ? t.claudeSshSecretExemptInvalidBackslash(s)
+              : `Backslashes "\\" are forbidden: ${s}`,
+        };
+      }
+      if (s.startsWith('/') || s.startsWith('~')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidLeading === 'function'
+              ? t.claudeSshSecretExemptInvalidLeading(s)
+              : `Leading "/" or "~" is forbidden: ${s}`,
+        };
+      }
+      if (s.endsWith('/')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidTrailing === 'function'
+              ? t.claudeSshSecretExemptInvalidTrailing(s)
+              : `Trailing "/" (directory exemption) is forbidden: ${s}`,
+        };
+      }
+      if (/^[A-Za-z]:/.test(s)) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidDrive === 'function'
+              ? t.claudeSshSecretExemptInvalidDrive(s)
+              : `Windows drive prefix is forbidden: ${s}`,
+        };
+      }
+      if (s.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidSegment === 'function'
+              ? t.claudeSshSecretExemptInvalidSegment(s)
+              : `".", "..", and empty segments are forbidden: ${s}`,
+        };
+      }
+      if (isClaudeSshSensitiveExemptPath(s)) {
+        return {
+          ok: false,
+          values: out,
+          error:
+            typeof t.claudeSshSecretExemptInvalidSensitive === 'function'
+              ? t.claudeSshSecretExemptInvalidSensitive(s)
+              : `Sensitive or lockfile path cannot be exempted: ${s}`,
+        };
+      }
+      if (!seen.has(s)) {
+        seen.add(s);
+        out.push(s);
+        if (out.length > maxCount) {
+          return {
+            ok: false,
+            values: out,
+            error:
+              typeof t.claudeSshSecretExemptInvalidMaxCount === 'function'
+                ? t.claudeSshSecretExemptInvalidMaxCount(maxCount)
+                : `Maximum ${maxCount} exempt paths allowed.`,
+          };
+        }
+      }
+    }
+    return { ok: true, values: out, error: '' };
+  }
 
   function normalizeClaudeSshModeValue(raw) {
     const sm = String(raw || '').trim().toLowerCase();
@@ -58563,6 +59154,32 @@
         snapNum > CLAUDE_SSH_MIRROR_LIMITS.maxMaxSnapshots
       ) {
         return { ok: false, error: t.claudeSshMaxSnapshotsInvalid || 'Invalid maxSnapshots' };
+      }
+    }
+    const mirrorExclEl =
+      typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+        ? elSetClaudeSshMirrorExclude
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('set-claude-ssh-mirror-exclude')
+          : null;
+    if (mirrorExclEl && typeof parseAndValidateClaudeSshMirrorExcludeText === 'function') {
+      const exclRes = parseAndValidateClaudeSshMirrorExcludeText(mirrorExclEl.value || '', t);
+      if (!exclRes.ok) {
+        return { ok: false, error: exclRes.error };
+      }
+    }
+    if (isProj) {
+      const exemptEl =
+        typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+          ? elSetClaudeSshSecretExempt
+          : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('set-claude-ssh-secret-exempt')
+            : null;
+      if (exemptEl && typeof parseAndValidateClaudeSshSecretExemptText === 'function') {
+        const exemptRes = parseAndValidateClaudeSshSecretExemptText(exemptEl.value || '', t);
+        if (!exemptRes.ok) {
+          return { ok: false, error: exemptRes.error };
+        }
       }
     }
     return { ok: true };
@@ -59004,6 +59621,50 @@
         ? null
         : draftCleanup === 'true'
       : draftCleanup !== 'false';
+    const mirrorExclEl =
+      typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+        ? elSetClaudeSshMirrorExclude
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('set-claude-ssh-mirror-exclude')
+          : null;
+    const savedMirrorExcl = Array.isArray(savedSsh.mirrorExcludePatterns)
+      ? [...savedSsh.mirrorExcludePatterns]
+      : isProj
+        ? null
+        : [];
+    let mirrorExcludePatternsVal = savedMirrorExcl;
+    if (isMirrorModeActive && mirrorExclEl) {
+      if (typeof parseAndValidateClaudeSshMirrorExcludeText === 'function') {
+        const exclParsed = parseAndValidateClaudeSshMirrorExcludeText(mirrorExclEl.value || '');
+        mirrorExcludePatternsVal = exclParsed.values;
+      } else {
+        mirrorExcludePatternsVal = String(mirrorExclEl.value || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line && !line.startsWith('#'));
+      }
+    }
+    const exemptEl =
+      isProj && typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+        ? elSetClaudeSshSecretExempt
+        : isProj && typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('set-claude-ssh-secret-exempt')
+          : null;
+    const savedExemptPaths = Array.isArray(savedSsh.secretScanExemptPaths)
+      ? [...savedSsh.secretScanExemptPaths]
+      : null;
+    let secretScanExemptPathsVal = savedExemptPaths;
+    if (isProj && isMirrorModeActive && exemptEl) {
+      if (typeof parseAndValidateClaudeSshSecretExemptText === 'function') {
+        const exemptParsed = parseAndValidateClaudeSshSecretExemptText(exemptEl.value || '');
+        secretScanExemptPathsVal = exemptParsed.values;
+      } else {
+        secretScanExemptPathsVal = String(exemptEl.value || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+      }
+    }
 
     return {
       mode: claudeDraftSshMode,
@@ -59021,6 +59682,8 @@
       snapshotTtlHours: snapshotTtlVal,
       maxSnapshots: maxSnapshotsVal,
       cleanupMirrorOnArchive: cleanupVal,
+      mirrorExcludePatterns: mirrorExcludePatternsVal,
+      ...(isProj ? { secretScanExemptPaths: secretScanExemptPathsVal } : {}),
     };
   }
 
@@ -59077,6 +59740,33 @@
     setTxt('lbl-set-claude-ssh-max-snapshots', t.claudeSshMaxSnapshotsLabel || 'Max Snapshots');
     setTxt('lbl-set-claude-ssh-cleanup', t.claudeSshCleanupLabel || 'Cleanup Mirror on Archive');
     setTxt('desc-set-claude-ssh-cleanup', t.claudeSshCleanupDesc || '');
+    setTxt(
+      'lbl-set-claude-ssh-mirror-exclude',
+      t.claudeSshMirrorExcludeLabel || 'Mirror Exclude Patterns (Layer A)',
+    );
+    setTxt('desc-set-claude-ssh-mirror-exclude', t.claudeSshMirrorExcludeDesc || '');
+    setTxt(
+      'lbl-set-claude-ssh-secret-exempt',
+      t.claudeSshSecretExemptLabel || 'Local Secret Scan Exempt Paths (Project-Only High Risk)',
+    );
+    setTxt('warn-set-claude-ssh-secret-exempt', t.claudeSshSecretExemptWarn || '');
+    setTxt('desc-set-claude-ssh-secret-exempt', t.claudeSshSecretExemptDesc || '');
+    const mirrorExclPhEl =
+      typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+        ? elSetClaudeSshMirrorExclude
+        : document.getElementById('set-claude-ssh-mirror-exclude');
+    if (mirrorExclPhEl) {
+      mirrorExclPhEl.placeholder =
+        t.claudeSshMirrorExcludePh || 'dist/\n*.log\ncoverage/**';
+    }
+    const exemptPhEl =
+      typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+        ? elSetClaudeSshSecretExempt
+        : document.getElementById('set-claude-ssh-secret-exempt');
+    if (exemptPhEl) {
+      exemptPhEl.placeholder =
+        t.claudeSshSecretExemptPh || 'tests/fixtures/fake-token.mjs\ndocs/mock-webhook.md';
+    }
     setTxt('claude-ssh-mirror-lock-note', t.claudeSshMirrorLockNote || '');
     setTxt('lbl-claude-ssh-mappings-grp', t.claudeSshMappingsGrp || 'Path Mappings');
     setTxt('desc-claude-ssh-mappings', t.claudeSshMappingsDesc || '');
@@ -59258,6 +59948,24 @@
           msVal !== undefined && msVal !== null ? String(msVal) : isProj ? '' : '8';
         maxSnapEl.placeholder = isProj && gSsh.maxSnapshots ? String(gSsh.maxSnapshots) : '8';
       }
+      const mirrorExclEl =
+        typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+          ? elSetClaudeSshMirrorExclude
+          : document.getElementById('set-claude-ssh-mirror-exclude');
+      if (mirrorExclEl) {
+        const savedExcl = isProj ? pSsh.mirrorExcludePatterns : gSsh.mirrorExcludePatterns;
+        mirrorExclEl.value = Array.isArray(savedExcl) ? savedExcl.join('\n') : '';
+      }
+      const exemptEl =
+        typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+          ? elSetClaudeSshSecretExempt
+          : document.getElementById('set-claude-ssh-secret-exempt');
+      if (exemptEl) {
+        exemptEl.value =
+          isProj && Array.isArray(pSsh.secretScanExemptPaths)
+            ? pSsh.secretScanExemptPaths.join('\n')
+            : '';
+      }
     }
     const savingMirrorNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
     for (const mirrorInEl of [
@@ -59273,8 +59981,18 @@
       typeof elSetClaudeSshMaxSnapshots !== 'undefined' && elSetClaudeSshMaxSnapshots
         ? elSetClaudeSshMaxSnapshots
         : document.getElementById('set-claude-ssh-max-snapshots'),
+      typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+        ? elSetClaudeSshMirrorExclude
+        : document.getElementById('set-claude-ssh-mirror-exclude'),
     ]) {
       if (mirrorInEl) mirrorInEl.disabled = savingMirrorNow;
+    }
+    const exemptInputNow =
+      typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+        ? elSetClaudeSshSecretExempt
+        : document.getElementById('set-claude-ssh-secret-exempt');
+    if (exemptInputNow) {
+      exemptInputNow.disabled = !isProj || savingMirrorNow;
     }
 
     const effTr = sshCapOk
@@ -59325,6 +60043,104 @@
         ? elClaudeSshMirrorSection
         : document.getElementById('claude-ssh-mirror-section');
     if (mirrorSecEl) mirrorSecEl.hidden = !effIsSsh || effSshMode !== 'remote_mirror';
+    const mirrorExclRowEl =
+      typeof elClaudeSshMirrorExcludeRow !== 'undefined' && elClaudeSshMirrorExcludeRow
+        ? elClaudeSshMirrorExcludeRow
+        : document.getElementById('claude-ssh-mirror-exclude-row');
+    if (mirrorExclRowEl) {
+      mirrorExclRowEl.hidden = !effIsSsh || effSshMode !== 'remote_mirror';
+    }
+    const exemptRowEl =
+      typeof elClaudeSshSecretExemptRow !== 'undefined' && elClaudeSshSecretExemptRow
+        ? elClaudeSshSecretExemptRow
+        : document.getElementById('claude-ssh-secret-exempt-row');
+    if (exemptRowEl) {
+      exemptRowEl.hidden = !isProj || !effIsSsh || effSshMode !== 'remote_mirror';
+    }
+    const mirrorExclValEl =
+      typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+        ? elSetClaudeSshMirrorExclude
+        : document.getElementById('set-claude-ssh-mirror-exclude');
+    const mirrorExclCntEl =
+      typeof elValClaudeSshMirrorExcludeCount !== 'undefined' && elValClaudeSshMirrorExcludeCount
+        ? elValClaudeSshMirrorExcludeCount
+        : document.getElementById('val-claude-ssh-mirror-exclude-count');
+    const mirrorExclHintEl =
+      typeof elHintClaudeSshMirrorExcludeGlobal !== 'undefined' && elHintClaudeSshMirrorExcludeGlobal
+        ? elHintClaudeSshMirrorExcludeGlobal
+        : document.getElementById('hint-claude-ssh-mirror-exclude-global');
+    const mirrorExclErrEl =
+      typeof elErrSetClaudeSshMirrorExclude !== 'undefined' && elErrSetClaudeSshMirrorExclude
+        ? elErrSetClaudeSshMirrorExclude
+        : document.getElementById('err-set-claude-ssh-mirror-exclude');
+    if (mirrorExclHintEl) {
+      const gExclList = Array.isArray(claudeEff?.global?.ssh?.mirrorExcludePatterns)
+        ? claudeEff.global.ssh.mirrorExcludePatterns
+        : [];
+      const showGlobalHint = Boolean(
+        isProj && effIsSsh && effSshMode === 'remote_mirror' && gExclList.length > 0,
+      );
+      mirrorExclHintEl.hidden = !showGlobalHint;
+      mirrorExclHintEl.textContent = showGlobalHint
+        ? typeof t.claudeSshMirrorExcludeGlobalInherited === 'function'
+          ? t.claudeSshMirrorExcludeGlobalInherited(gExclList.length, gExclList)
+          : `Global inherited: ${gExclList.length}`
+        : '';
+    }
+    if (mirrorExclValEl && typeof parseAndValidateClaudeSshMirrorExcludeText === 'function') {
+      const exclRes = parseAndValidateClaudeSshMirrorExcludeText(mirrorExclValEl.value || '', t);
+      const maxExcl =
+        typeof CLAUDE_SSH_MIRROR_LIMITS !== 'undefined'
+          ? CLAUDE_SSH_MIRROR_LIMITS.maxMirrorExcludePatterns || 128
+          : 128;
+      if (mirrorExclCntEl) {
+        mirrorExclCntEl.textContent =
+          typeof t.claudeSshMirrorExcludeCountMeta === 'function'
+            ? t.claudeSshMirrorExcludeCountMeta(exclRes.values.length, maxExcl)
+            : `${exclRes.values.length}/${maxExcl}`;
+      }
+      if (mirrorExclErrEl) {
+        const showExclErr = Boolean(
+          effIsSsh && effSshMode === 'remote_mirror' && !exclRes.ok && exclRes.error,
+        );
+        mirrorExclErrEl.hidden = !showExclErr;
+        mirrorExclErrEl.textContent = showExclErr ? exclRes.error : '';
+      }
+    }
+    const exemptValEl =
+      typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+        ? elSetClaudeSshSecretExempt
+        : document.getElementById('set-claude-ssh-secret-exempt');
+    const exemptCntEl =
+      typeof elValClaudeSshSecretExemptCount !== 'undefined' && elValClaudeSshSecretExemptCount
+        ? elValClaudeSshSecretExemptCount
+        : document.getElementById('val-claude-ssh-secret-exempt-count');
+    const exemptErrEl =
+      typeof elErrSetClaudeSshSecretExempt !== 'undefined' && elErrSetClaudeSshSecretExempt
+        ? elErrSetClaudeSshSecretExempt
+        : document.getElementById('err-set-claude-ssh-secret-exempt');
+    if (exemptValEl && typeof parseAndValidateClaudeSshSecretExemptText === 'function') {
+      const exemptRes = isProj
+        ? parseAndValidateClaudeSshSecretExemptText(exemptValEl.value || '', t)
+        : { ok: true, values: [], error: '' };
+      const maxExempt =
+        typeof CLAUDE_SSH_MIRROR_LIMITS !== 'undefined'
+          ? CLAUDE_SSH_MIRROR_LIMITS.maxSecretScanExemptPaths || 64
+          : 64;
+      if (exemptCntEl) {
+        exemptCntEl.textContent =
+          typeof t.claudeSshSecretExemptCountMeta === 'function'
+            ? t.claudeSshSecretExemptCountMeta(exemptRes.values.length, maxExempt)
+            : `${exemptRes.values.length}/${maxExempt}`;
+      }
+      if (exemptErrEl) {
+        const showExemptErr = Boolean(
+          isProj && effIsSsh && effSshMode === 'remote_mirror' && !exemptRes.ok && exemptRes.error,
+        );
+        exemptErrEl.hidden = !showExemptErr;
+        exemptErrEl.textContent = showExemptErr ? exemptRes.error : '';
+      }
+    }
     const remoteSecEl =
       typeof elClaudeSshRemoteSection !== 'undefined' && elClaudeSshRemoteSection
         ? elClaudeSshRemoteSection
@@ -59955,6 +60771,8 @@
           snapshotTtlHours: null,
           maxSnapshots: null,
           cleanupMirrorOnArchive: null,
+          mirrorExcludePatterns: null,
+          secretScanExemptPaths: null,
         }
       : {
           mode: 'stdin_review',
@@ -59972,6 +60790,7 @@
           snapshotTtlHours: 24,
           maxSnapshots: 8,
           cleanupMirrorOnArchive: true,
+          mirrorExcludePatterns: [],
         };
     const claudeCfg = reset
       ? {
@@ -60039,7 +60858,10 @@
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
       );
       if (!res?.ok) {
-        const msg = res?.error || t.claudeSaveErr;
+        const msg =
+          typeof formatDispatchErrorMessage === 'function'
+            ? formatDispatchErrorMessage(res, t.claudeSaveErr, t)
+            : res?.error || t.claudeSaveErr;
         if (elClaudeSettingsErr) {
           elClaudeSettingsErr.hidden = false;
           elClaudeSettingsErr.textContent = msg;
@@ -60196,6 +61018,8 @@
     elSetClaudeSshMaxBundleMb,
     elSetClaudeSshSnapshotTtl,
     elSetClaudeSshMaxSnapshots,
+    elSetClaudeSshMirrorExclude,
+    elSetClaudeSshSecretExempt,
   ]) {
     if (!inp) continue;
     inp.addEventListener('input', () => {
@@ -60203,7 +61027,9 @@
       if (
         inp === elSetClaudeSshHost ||
         inp === elSetClaudeSshPort ||
-        inp === elSetClaudeSshMaxBundleMb
+        inp === elSetClaudeSshMaxBundleMb ||
+        inp === elSetClaudeSshMirrorExclude ||
+        inp === elSetClaudeSshSecretExempt
       ) {
         renderClaudeSettingsCard(false);
       }

@@ -12756,9 +12756,122 @@ button.row-act.act-legacy-split:disabled {
   color: var(--pt-sub);
   opacity: 0.88;
 }
+.claude-ssh-filter-field[hidden],
+.claude-ssh-exempt-danger-box[hidden],
+.claude-ssh-inline-err[hidden] {
+  display: none;
+}
+.claude-ssh-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.claude-ssh-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.claude-ssh-filter-textarea {
+  resize: vertical;
+  min-height: 58px;
+  line-height: 1.45;
+  font-size: 11px;
+}
+.claude-ssh-inline-err {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--pt-danger);
+  word-break: break-word;
+}
+.claude-ssh-exempt-danger-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid color-mix(in srgb, var(--pt-danger) 44%, transparent);
+  background: color-mix(in srgb, var(--pt-danger) 8%, var(--pt-surface-1));
+}
+.claude-ssh-exempt-label {
+  color: var(--pt-danger);
+  font-weight: 600;
+}
+.claude-ssh-exempt-warn-copy {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--pt-danger);
+}
+.claude-ssh-preview-result.is-exempt {
+  border-color: color-mix(in srgb, var(--pt-danger) 46%, var(--pt-line));
+}
+.claude-ssh-preview-exempt-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid color-mix(in srgb, var(--pt-danger) 48%, transparent);
+  background: color-mix(in srgb, var(--pt-danger) 11%, var(--pt-surface-1));
+  color: var(--pt-fg);
+}
+.claude-ssh-preview-exempt-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pt-danger);
+}
+.claude-ssh-preview-exempt-desc {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--pt-sub);
+}
+.claude-ssh-preview-exempt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 110px;
+  overflow-y: auto;
+}
+.claude-ssh-preview-exempt-item {
+  font-family: var(--pt-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--pt-fg);
+  word-break: break-all;
+}
+.claude-ssh-preview-exempt-meta {
+  color: var(--pt-danger);
+  font-size: 9.5px;
+}
+.claude-ssh-preview-filter-meta {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--pt-sub);
+  padding: 3px 6px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-2);
+}
 :root[data-theme="light"] .claude-ssh-preview-stat {
   background: #ffffff;
   border-color: var(--pt-line);
+}
+:root[data-theme="light"] .claude-ssh-preview-filter-meta {
+  background: #ffffff;
+  border-color: var(--pt-line);
+  color: var(--pt-fg-2);
+}
+:root[data-theme="light"] .claude-ssh-exempt-danger-box {
+  background: color-mix(in srgb, var(--pt-danger) 6%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 38%, transparent);
+}
+:root[data-theme="light"] .claude-ssh-preview-exempt-banner {
+  background: color-mix(in srgb, var(--pt-danger) 8%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 42%, transparent);
 }
 :root[data-theme="light"] .claude-ssh-remote-hint.is-mirror {
   background: color-mix(in srgb, #7c3aed 8%, var(--pt-surface-1));
@@ -12771,6 +12884,7 @@ button.row-act.act-legacy-split:disabled {
   border-color: var(--pt-line);
 }
 :root[data-theme="light"] .claude-ssh-section input,
+:root[data-theme="light"] .claude-ssh-section textarea,
 :root[data-theme="light"] .claude-ssh-context-box input,
 :root[data-theme="light"] .claude-ssh-context-box select,
 :root[data-theme="light"] .claude-ssh-context-box textarea {
@@ -17985,6 +18099,11 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-2);
   color: var(--pt-sub);
 }
+:root[data-status-tint="off"] .claude-ssh-exempt-danger-box,
+:root[data-status-tint="off"] .claude-ssh-preview-exempt-banner {
+  background: var(--pt-surface-2);
+  border-color: color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
+}
 :root[data-theme="light"][data-status-tint="off"] .o2-engine-badge.is-claude,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill.is-mirror,
@@ -18000,6 +18119,11 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   background: var(--pt-surface-1);
   color: var(--pt-fg-2);
+}
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-exempt-danger-box,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-preview-exempt-banner {
+  background: #ffffff;
+  border-color: color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
 }
 
 /* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */
