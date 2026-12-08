@@ -58941,6 +58941,8 @@
       : rawMaxPayload === ''
         ? 120000
         : Number(rawMaxPayload);
+    // Preserve explicit project `serialOnly: true` under `stdin_review`, while avoiding sending `serialOnly: false`
+    // because backend `validateClaudeSshConfigPatch` / `store.mjs` forbids `stdin_review` + `serialOnly: false` (400).
     const serialVal =
       effSshMode === 'remote_workspace' || effSshMode === 'remote_mirror'
         ? isProj
@@ -58949,7 +58951,9 @@
             : claudeDraftSshSerial === 'true'
           : claudeDraftSshSerial !== 'false'
         : isProj
-          ? null
+          ? claudeDraftSshSerial === 'true'
+            ? true
+            : null
           : true;
     const mirrorRootCheck =
       typeof validateClaudeSshMirrorRootInput === 'function'
@@ -59927,6 +59931,84 @@
       }
     }
 
+    const readSelectedDefaultModel = () => {
+      if (!elSetClaudeDefaultModel) return '';
+      const raw = String(elSetClaudeDefaultModel.value || '').trim();
+      if (raw === '__custom__') {
+        return sanitizeDraftClaudeModel(elSetClaudeCustomModel?.value || '');
+      }
+      return sanitizeDraftClaudeModel(raw);
+    };
+    const sshResetCfg = isProj
+      ? {
+          mode: 'inherit',
+          host: '',
+          port: null,
+          remoteBinaryPath: '',
+          remoteCwd: '',
+          connectTimeoutSec: null,
+          maxPayloadBytes: null,
+          serialOnly: null,
+          pathMappings: null,
+          mirrorRoot: '',
+          maxBundleBytes: null,
+          snapshotTtlHours: null,
+          maxSnapshots: null,
+          cleanupMirrorOnArchive: null,
+        }
+      : {
+          mode: 'stdin_review',
+          host: '',
+          port: null,
+          sshBinaryPath: '',
+          remoteBinaryPath: '~/.local/bin/claude',
+          remoteCwd: '/tmp',
+          connectTimeoutSec: 10,
+          maxPayloadBytes: 120000,
+          serialOnly: true,
+          pathMappings: [],
+          mirrorRoot: '~/.apt-mirrors',
+          maxBundleBytes: 50 * 1024 * 1024,
+          snapshotTtlHours: 24,
+          maxSnapshots: 8,
+          cleanupMirrorOnArchive: true,
+        };
+    const claudeCfg = reset
+      ? {
+          ...(!isProj ? { binaryPath: '' } : {}),
+          ...(sshCapOk
+            ? {
+                transport: isProj ? 'inherit' : 'local',
+                ssh: sshResetCfg,
+              }
+            : {}),
+          worktreePermissionMode: !isProj ? 'bypassPermissions' : '',
+          defaultModel: '',
+          defaultEffort: '',
+        }
+      : {
+          ...(!isProj && elSetClaudeBinary
+            ? { binaryPath: String(elSetClaudeBinary.value || '').trim() }
+            : {}),
+          ...(sshCapOk
+            ? {
+                transport: claudeDraftTransport,
+                ...(getClaudeDraftEffectiveTransport(isProj, effClaudeNow) === 'ssh' ||
+                claudeDraftTransport === 'ssh'
+                  ? { ssh: buildClaudeSshSettingsDraftFromInputs(activeScope, effClaudeNow) }
+                  : {}),
+              }
+            : {}),
+          worktreePermissionMode:
+            isProj && claudeDraftPermMode === 'follow'
+              ? ''
+              : claudeDraftPermMode || 'bypassPermissions',
+          defaultModel: readSelectedDefaultModel(),
+          defaultEffort: String(elSetClaudeDefaultEffort?.value || '')
+            .trim()
+            .toLowerCase(),
+        };
+
     claudeSaving = true;
     clearClaudeToast();
     if (elClaudeSettingsErr) {
@@ -59942,84 +60024,6 @@
 
     try {
       await syncHostConversationScope();
-      const readSelectedDefaultModel = () => {
-        if (!elSetClaudeDefaultModel) return '';
-        const raw = String(elSetClaudeDefaultModel.value || '').trim();
-        if (raw === '__custom__') {
-          return sanitizeDraftClaudeModel(elSetClaudeCustomModel?.value || '');
-        }
-        return sanitizeDraftClaudeModel(raw);
-      };
-      const sshResetCfg = isProj
-        ? {
-            mode: 'inherit',
-            host: '',
-            port: null,
-            remoteBinaryPath: '',
-            remoteCwd: '',
-            connectTimeoutSec: null,
-            maxPayloadBytes: null,
-            serialOnly: null,
-            pathMappings: null,
-            mirrorRoot: '',
-            maxBundleBytes: null,
-            snapshotTtlHours: null,
-            maxSnapshots: null,
-            cleanupMirrorOnArchive: null,
-          }
-        : {
-            mode: 'stdin_review',
-            host: '',
-            port: null,
-            sshBinaryPath: '',
-            remoteBinaryPath: '~/.local/bin/claude',
-            remoteCwd: '/tmp',
-            connectTimeoutSec: 10,
-            maxPayloadBytes: 120000,
-            serialOnly: true,
-            pathMappings: [],
-            mirrorRoot: '~/.apt-mirrors',
-            maxBundleBytes: 50 * 1024 * 1024,
-            snapshotTtlHours: 24,
-            maxSnapshots: 8,
-            cleanupMirrorOnArchive: true,
-          };
-      const claudeCfg = reset
-        ? {
-            ...(!isProj ? { binaryPath: '' } : {}),
-            ...(sshCapOk
-              ? {
-                  transport: isProj ? 'inherit' : 'local',
-                  ssh: sshResetCfg,
-                }
-              : {}),
-            worktreePermissionMode: !isProj ? 'bypassPermissions' : '',
-            defaultModel: '',
-            defaultEffort: '',
-          }
-        : {
-            ...(!isProj && elSetClaudeBinary
-              ? { binaryPath: String(elSetClaudeBinary.value || '').trim() }
-              : {}),
-            ...(sshCapOk
-              ? {
-                  transport: claudeDraftTransport,
-                  ...(getClaudeDraftEffectiveTransport(isProj, effClaudeNow) === 'ssh' ||
-                  claudeDraftTransport === 'ssh'
-                    ? { ssh: buildClaudeSshSettingsDraftFromInputs(activeScope, effClaudeNow) }
-                    : {}),
-                }
-              : {}),
-            worktreePermissionMode:
-              isProj && claudeDraftPermMode === 'follow'
-                ? ''
-                : claudeDraftPermMode || 'bypassPermissions',
-            defaultModel: readSelectedDefaultModel(),
-            defaultEffort: String(elSetClaudeDefaultEffort?.value || '')
-              .trim()
-              .toLowerCase(),
-          };
-
       const payload = buildScopePayload({
         scope: activeScope,
         section: 'claude',
