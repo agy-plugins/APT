@@ -449,6 +449,10 @@ function ensureStateTasksFields(snap, { archivedOnly = false } = {}) {
     archivedTasksCount: Number.isFinite(Number(snap.archivedTasksCount))
       ? Number(snap.archivedTasksCount)
       : 0,
+    archivedTasksDigest:
+      typeof snap.archivedTasksDigest === 'string' && snap.archivedTasksDigest
+        ? snap.archivedTasksDigest
+        : '0:empty',
     coordinatorLive:
       snap.coordinatorLive && typeof snap.coordinatorLive === 'object' ? snap.coordinatorLive : null,
   };
@@ -2399,6 +2403,9 @@ function inferTaskErrorStatusCode(err) {
   if (Number.isInteger(explicit) && explicit >= 400 && explicit < 600) {
     return explicit;
   }
+  if (err?.code === 'invalid_request') {
+    return 400;
+  }
   if (err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError) {
     return 500;
   }
@@ -2453,6 +2460,8 @@ async function handleTasks(data = {}) {
       projectId: data.projectId || '',
       taskId: data.taskId || '',
       status: data.status || '',
+      ...(data.label !== undefined ? { label: data.label } : {}),
+      ...(data.query !== undefined ? { query: data.query } : {}),
       ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),
       ...(hasIncludeThreads ? { includeThreads: parseBool(data.includeThreads, false) } : {}),
     });
@@ -2490,6 +2499,17 @@ async function handleTaskAction(data = {}) {
         }
       }
     }
+    let labels = data.labels;
+    if (typeof labels === 'string') {
+      const trimmed = labels.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          labels = JSON.parse(trimmed);
+        } catch {
+          // Let executeTaskAction reject malformed JSON array cleanly
+        }
+      }
+    }
     const hasForceReassign =
       data.forceReassign !== undefined &&
       data.forceReassign !== null &&
@@ -2515,6 +2535,7 @@ async function handleTaskAction(data = {}) {
       ...(data.title !== undefined ? { title: data.title } : {}),
       ...(data.summary !== undefined ? { summary: data.summary } : {}),
       ...(data.issueRef !== undefined ? { issueRef: data.issueRef } : {}),
+      ...(labels !== undefined ? { labels } : {}),
       ...(data.status !== undefined ? { status: data.status } : {}),
       ...(hasForceReassign ? { forceReassign: parseBool(data.forceReassign, true) } : {}),
       ...(hasIncludeArchived ? { includeArchived: parseBool(data.includeArchived, false) } : {}),

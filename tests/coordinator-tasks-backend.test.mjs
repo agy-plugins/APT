@@ -11,9 +11,23 @@ import {
 import http from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import {
+  closeStoreDb,
+  CURRENT_SCHEMA_VERSION,
+  getDbArchivedCacheStamp,
+  openRawDatabase,
+  openStoreDb,
+  queryArchivedTasksForDigestByScope,
+  queryArchivedTasksRawRowsByScope,
+  queryTasksByScope,
+  runInWriteTransaction,
+  upsertTaskInDb,
+  upsertThreadInDb,
+  writeRegistrySnapshotToDb,
+} from '../lib/db.mjs';
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   archiveThread,
@@ -22,6 +36,8 @@ import {
   buildWorkerPrompt,
   dispatchThread,
   executeTaskAction,
+  getScopeArchivedTasksSummaryFromDb,
+  getStorePerfCounters,
   getThreadDetail,
   initCoordinator,
   isSameScopeKey,
@@ -38,10 +54,18 @@ import {
   syncThreads,
 } from '../lib/store.mjs';
 import {
+  buildDossierRefreshPrompt,
+  buildTaskDossierTemplate,
+  computeArchivedTasksDigest,
+  computeTasksDigest,
   createTaskService,
+  normalizeTaskLabels,
   normalizeTaskRecord,
   normalizeTaskScopeKey,
   sanitizeTaskIssueRef,
+  sanitizeTaskLabels,
+  TASK_LABEL_MAX_LEN,
+  TASK_LABELS_MAX_COUNT,
 } from '../lib/tasks.mjs';
 import { splitWorkerAssignment } from '../lib/transcript.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
@@ -2266,4 +2290,933 @@ test('Coordinator task archive [P1-1][P2-2]: inspectThreadRunningState throws is
     /worker thread session/,
   );
   assert.equal(loadRegistry({ bypassCache: true }).tasks['pt-p1p2-tsk-002'].title, 'Coordinator drift guard task');
+});
+
+test('Issue #76 Phase 1: normalizeTaskLabels boundaries, SQLite extra_json round-trip (schema v2), issueRef preservation, archivedTasksDigest invalidation & MCP manage_tasks labels', async (t) => {
+  // 1. Pure normalizeTaskLabels strict vs tolerant boundary checks
+  assert.equal(TASK_LABELS_MAX_COUNT, 12);
+  assert.equal(TASK_LABEL_MAX_LEN, 32);
+
+  // Strict write validation
+  assert.deepEqual(
+    normalizeTaskLabels(['  V2.8.0  ', '', '   ', 'v2.8.0', 'Bug   Fix', 'bug fix', '#76'], { strict: true }),
+    ['V2.8.0', 'Bug Fix', '#76'],
+  );
+  assert.deepEqual(normalizeTaskLabels([], { strict: true }), []);
+  assert.deepEqual(normalizeTaskLabels(['x'.repeat(32)], { strict: true }), ['x'.repeat(32)]);
+
+  const twelveLabels = Array.from({ length: 12 }, (_, i) => `label-${i + 1}`);
+  assert.deepEqual(normalizeTaskLabels(twelveLabels, { strict: true }), twelveLabels);
+  assert.deepEqual(
+    normalizeTaskLabels([...twelveLabels, 'LABEL-1', '   '], { strict: true }),
+    twelveLabels,
+  );
+
+  for (const badType of [null, undefined, 'v2.8.0', 123, { a: 1 }, true]) {
+    assert.throws(() => normalizeTaskLabels(badType, { strict: true }), /Invalid labels/);
+  }
+  for (const badElem of [['ok', 123], ['ok', null], ['ok', {}], ['ok', true]]) {
+    assert.throws(() => normalizeTaskLabels(badElem, { strict: true }), /Invalid labels/);
+  }
+  for (const badCtrl of [['a\nb'], ['a\rb'], ['a\0b'], ['a\tb'], ['  \n  '], ['a\u00b7b']]) {
+    assert.throws(() => normalizeTaskLabels(badCtrl, { strict: true }), /Invalid labels/);
+  }
+  assert.throws(
+    () => normalizeTaskLabels(['x'.repeat(33)], { strict: true }),
+    /Invalid labels.*32/,
+  );
+  assert.throws(
+    () => normalizeTaskLabels(Array.from({ length: 13 }, (_, i) => `lbl-${i + 1}`), { strict: true }),
+    /Invalid labels.*12/,
+  );
+
+  // Tolerant hydrate/read normalization
+  assert.deepEqual(normalizeTaskLabels(undefined), []);
+  assert.deepEqual(normalizeTaskLabels(null), []);
+  assert.deepEqual(normalizeTaskLabels('broken-string'), []);
+  assert.deepEqual(
+    normalizeTaskLabels([
+      '  Alpha  ',
+      'alpha',
+      123,
+      null,
+      'a\nb\u00b7c',
+      'z'.repeat(40),
+      ...Array.from({ length: 15 }, (_, i) => `extra-${i}`),
+    ]),
+    [
+      'Alpha',
+      'a b-c',
+      'z'.repeat(32),
+      'extra-0',
+      'extra-1',
+      'extra-2',
+      'extra-3',
+      'extra-4',
+      'extra-5',
+      'extra-6',
+      'extra-7',
+      'extra-8',
+    ],
+  );
+
+  // 2. SQLite schema v2 invariant + legacy extra_json hydrateTaskRow() + round-trip
+  const env = createTempEnv(t, 'pt-tasks-labels-');
+  const repoDir = join(env.tempRoot, 'repo-labels');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+
+  await startMockLs(t, {
+    conversations: {
+      'conv-coord-lbl': {
+        id: 'conv-coord-lbl',
+        title: '[Coordinator] Labels',
+        state: { runState: 'RUN_STATE_IDLE' },
+        metadata: { projectId: 'proj-lbl' },
+      },
+    },
+  });
+  await initCoordinator({
+    workspacePath: repoDir,
+    conversationId: 'conv-coord-lbl',
+    projectId: 'proj-lbl',
+  });
+
+  const db = openStoreDb(env.stateDir);
+  assert.equal(CURRENT_SCHEMA_VERSION, 2);
+  assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 2);
+
+  // Legacy SQLite row without labels in extra_json -> hydrateTaskRow returns labels: []
+  db.prepare(
+    `INSERT INTO tasks (task_key, local_id, project_seq, workspace_key, project_id, coordinator_id, title, status, issue_ref, summary, created_at, updated_at, extra_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    'pt-legacy00-tsk-099',
+    'tsk-099',
+    99,
+    scopeKey,
+    'proj-lbl',
+    'conv-coord-lbl',
+    'Legacy row without labels',
+    'active',
+    '#99',
+    'Legacy summary',
+    '2026-12-01T00:00:00.000Z',
+    '2026-12-01T00:00:00.000Z',
+    '{}',
+  );
+  // Dirty row with malformed/oversized labels in extra_json -> tolerant hydrate never throws
+  db.prepare(
+    `INSERT INTO tasks (task_key, local_id, project_seq, workspace_key, project_id, coordinator_id, title, status, issue_ref, summary, created_at, updated_at, extra_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    'pt-legacy00-tsk-098',
+    'tsk-098',
+    98,
+    scopeKey,
+    'proj-lbl',
+    'conv-coord-lbl',
+    'Dirty extra_json row',
+    'active',
+    '',
+    '',
+    '2026-12-01T00:00:00.000Z',
+    '2026-12-01T00:00:00.000Z',
+    JSON.stringify({
+      labels: ['  First ', 'first', 999, 'bad\nline', 'y'.repeat(40), ...Array.from({ length: 15 }, (_, i) => `k${i}`)],
+    }),
+  );
+
+  const hydratedRows = queryTasksByScope(db, scopeKey, { includeArchived: true });
+  const legacyHydrated = hydratedRows.find((r) => r.taskKey === 'pt-legacy00-tsk-099');
+  assert.deepEqual(legacyHydrated.labels, []);
+  assert.equal(legacyHydrated.issueRef, '#99');
+  const dirtyHydrated = hydratedRows.find((r) => r.taskKey === 'pt-legacy00-tsk-098');
+  assert.equal(dirtyHydrated.labels.length, 12);
+  assert.equal(dirtyHydrated.labels[0], 'First');
+  assert.equal(dirtyHydrated.labels[1], 'bad line');
+  assert.equal(dirtyHydrated.labels[2], 'y'.repeat(32));
+
+  // Remove synthetic legacy rows so sequential numbering & archived count stay clean
+  db.prepare('DELETE FROM tasks WHERE task_key IN (?, ?)').run('pt-legacy00-tsk-099', 'pt-legacy00-tsk-098');
+
+  // 3. Create / Update / Clear via manageTasks + verify extra_json & issueRef preservation
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    title: 'Multi-label task',
+    summary: 'Initial summary',
+    issueRef: 'https://github.com/agy-plugins/APT/issues/76',
+    labels: ['  v2.8.0 ', 'Backend', 'V2.8.0', 'TAPD-1008322'],
+  });
+  assert.equal(created.ok, true);
+  assert.deepEqual(created.task.labels, ['v2.8.0', 'Backend', 'TAPD-1008322']);
+  assert.equal(created.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+
+  const rawRowCreated = db.prepare('SELECT issue_ref, extra_json FROM tasks WHERE task_key = ?').get(created.task.taskKey);
+  assert.equal(rawRowCreated.issue_ref, 'https://github.com/agy-plugins/APT/issues/76');
+  assert.deepEqual(JSON.parse(rawRowCreated.extra_json).labels, ['v2.8.0', 'Backend', 'TAPD-1008322']);
+
+  // Omitting labels on update preserves existing labels and issueRef
+  const updatedTitleOnly = await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: created.task.localId,
+    title: 'Multi-label task renamed',
+  });
+  assert.deepEqual(updatedTitleOnly.task.labels, ['v2.8.0', 'Backend', 'TAPD-1008322']);
+  assert.equal(updatedTitleOnly.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+
+  // Active tasksDigest changes when active task labels change
+  const stateActiveBefore = buildStateTasksPayload(loadRegistry({ bypassCache: true }), scopeKey);
+  assert.equal(stateActiveBefore.archivedTasksDigest, '0:empty');
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: created.task.localId,
+    labels: ['v2.8.0', 'MCP'],
+  });
+  const stateActiveAfter = buildStateTasksPayload(loadRegistry({ bypassCache: true }), scopeKey);
+  assert.notEqual(stateActiveAfter.tasksDigest, stateActiveBefore.tasksDigest);
+
+  // Passing [] clears labels & removes `labels` from extra_json while keeping issueRef
+  const clearedLabels = await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: created.task.localId,
+    labels: [],
+  });
+  assert.deepEqual(clearedLabels.task.labels, []);
+  assert.equal(clearedLabels.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+  const rawRowCleared = db.prepare('SELECT extra_json FROM tasks WHERE task_key = ?').get(created.task.taskKey);
+  assert.equal('labels' in JSON.parse(rawRowCleared.extra_json), false);
+
+  // Template & prompt rendering with labels
+  const tplZh = buildTaskDossierTemplate({
+    localId: 'tsk-001',
+    title: '标签任务档案',
+    status: 'active',
+    issueRef: '#76',
+    labels: ['v2.8.0', 'Backend'],
+  });
+  assert.ok(tplZh.includes('- **关联 Issue**: `#76`'));
+  assert.ok(tplZh.includes('- **标签**: `v2.8.0`, `Backend`'));
+
+  const promptWithLabels = buildWorkerPrompt({
+    threadId: 'thr-011',
+    title: '标签测试',
+    taskPrompt: '实现功能',
+    taskContext: { localId: 'tsk-001', title: '任务一', issueRef: '#76', labels: ['v2.8.0', 'P1'] },
+  });
+  assert.match(promptWithLabels, /^- \*\*所属任务\*\*: `\[tsk-001\]` 任务一 \(#76\)$/m);
+  assert.match(promptWithLabels, /^- \*\*任务标签\*\*: `v2\.8\.0`, `P1`$/m);
+
+  // 4. archivedTasksDigest invalidation on in-place edits of archived tasks (while archivedTasksCount === 1)
+  const archTask = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-lbl',
+      title: 'Archived target task',
+      summary: 'Original archived summary',
+      issueRef: '#76',
+      labels: ['v2.8.0', 'Phase-1'],
+    })
+  ).task;
+  await manageTasks({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+  });
+
+  const snap0 = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  const cached0 = buildCachedStateSnapshot({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl', compact: true });
+  const memPayload0 = buildStateTasksPayload(loadRegistry({ bypassCache: true }), scopeKey);
+  const listAll0 = await listTasksForScope({ workspacePath: repoDir, includeArchived: true });
+  const listSingle0 = await listTasksForScope({ workspacePath: repoDir, taskId: archTask.localId });
+
+  assert.equal(snap0.archivedTasksCount, 1);
+  assert.notEqual(snap0.archivedTasksDigest, '0:empty');
+  assert.equal(cached0.archivedTasksDigest, snap0.archivedTasksDigest);
+  assert.equal(memPayload0.archivedTasksDigest, snap0.archivedTasksDigest);
+  assert.equal(listAll0.archivedTasksDigest, snap0.archivedTasksDigest);
+  assert.equal(listSingle0.archivedTasksDigest, snap0.archivedTasksDigest);
+
+  // Edit title in-place on archived task -> archivedTasksCount remains 1, tasksDigest stays unchanged, archivedTasksDigest MUST change!
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    title: 'Archived target task v2',
+  });
+  const snapTitle = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.equal(snapTitle.archivedTasksCount, 1);
+  assert.equal(snapTitle.tasksDigest, snap0.tasksDigest, 'active tasksDigest cannot detect in-place archived edit');
+  assert.notEqual(snapTitle.archivedTasksDigest, snap0.archivedTasksDigest);
+
+  // Edit summary in-place on archived task
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    summary: 'Edited archived summary',
+  });
+  const snapSummary = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.notEqual(snapSummary.archivedTasksDigest, snapTitle.archivedTasksDigest);
+
+  // Edit labels in-place on archived task
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    labels: ['v2.8.0', 'Phase-1', 'Hotfix'],
+  });
+  const snapLabels = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.notEqual(snapLabels.archivedTasksDigest, snapSummary.archivedTasksDigest);
+
+  // Edit issueRef in-place on archived task
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    issueRef: '#77',
+  });
+  const snapIssue = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.notEqual(snapIssue.archivedTasksDigest, snapLabels.archivedTasksDigest);
+  assert.equal(computeArchivedTasksDigest([]), '0:empty');
+  assert.equal(computeTasksDigest([], 0), '0:0:empty');
+
+  // 5. MCP server stdio JSON-RPC end-to-end verification for manage_tasks labels
+  const mcpResults = await callMcpBatch(env, [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'create',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          title: 'MCP Label Task',
+          issueRef: '#76',
+          labels: ['v2.8.0', 'MCP', 'v2.8.0'],
+        },
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'update',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          taskId: 'tsk-003',
+          summary: 'Updated via MCP without touching labels',
+        },
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'list',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          includeArchived: true,
+        },
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'update',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          taskId: 'tsk-003',
+          labels: ['bad\nlabel'],
+        },
+      },
+    },
+  ]);
+
+  const byId = new Map(mcpResults.map((m) => [m.id, m.result]));
+  const manageTasksTool = byId.get(2).tools.find((x) => x.name === 'manage_tasks');
+  assert.deepEqual(manageTasksTool.inputSchema.properties.labels.type, 'array');
+  assert.deepEqual(manageTasksTool.inputSchema.properties.labels.items, { type: 'string' });
+
+  const mcpCreate = byId.get(3);
+  assert.notEqual(mcpCreate.isError, true);
+  assert.deepEqual(mcpCreate.structuredContent.task.labels, ['v2.8.0', 'MCP']);
+  assert.match(mcpCreate.content[0].text, /- Labels: `v2\.8\.0`, `MCP`/);
+
+  const mcpUpdate = byId.get(4);
+  assert.notEqual(mcpUpdate.isError, true);
+  assert.deepEqual(mcpUpdate.structuredContent.task.labels, ['v2.8.0', 'MCP']);
+  assert.match(mcpUpdate.content[0].text, /- Labels: `v2\.8\.0`, `MCP`/);
+
+  const mcpList = byId.get(5);
+  assert.notEqual(mcpList.isError, true);
+  assert.match(mcpList.content[0].text, /\| ID \| Status \| Issue \| Labels \| Threads/);
+  assert.match(mcpList.content[0].text, /`v2\.8\.0`, `MCP`/);
+  assert.equal(mcpList.structuredContent.archivedTasksDigest, snapIssue.archivedTasksDigest);
+
+  const mcpInvalid = byId.get(6);
+  assert.equal(mcpInvalid.isError, true);
+  assert.match(mcpInvalid.content[0].text, /Invalid labels/);
+
+  closeStoreDb(env.stateDir);
+});
+
+test('Issue #76 Phase 1.1 (thr-616 review): P2/P3 fixes, customExt preservation, dual write-path parity, cross-scope & corrupt JSON, UTF-16 surrogates, worker prompt round-trip, archivedOnly & cache invalidation', async (t) => {
+  // 1. UTF-16 surrogate pair boundary handling in tolerant vs strict mode & sanitizeTaskLabels parity
+  const emojiBoundary = `${'a'.repeat(31)}\uD83D\uDE80`; // 33 code units, surrogate pair straddling index 32
+  const tolerantTruncated = normalizeTaskLabels([emojiBoundary]);
+  assert.equal(tolerantTruncated.length, 1);
+  assert.equal(tolerantTruncated[0], 'a'.repeat(31));
+  assert.equal(tolerantTruncated[0].isWellFormed(), true, 'tolerant truncation must never split UTF-16 surrogate pair');
+
+  assert.throws(
+    () => sanitizeTaskLabels(['bad\uD83D']),
+    (err) => err?.code === 'invalid_request' && err?.statusCode === 400 && /Invalid labels/.test(err.message),
+  );
+  // Overlong error message must NOT echo user input keywords (e.g. "not found" / "retired")
+  assert.throws(
+    () => sanitizeTaskLabels([`not found retired forbidden archived ${'x'.repeat(10)}`]),
+    (err) =>
+      err?.code === 'invalid_request' &&
+      err?.statusCode === 400 &&
+      /Invalid labels/.test(err.message) &&
+      !/not found|retired|forbidden|archived/i.test(err.message),
+  );
+
+  // 2. buildDossierRefreshPrompt without labels omits blank metadata placeholder; buildWorkerPrompt + splitWorkerAssignment round-trip
+  const refreshNoLabelsZh = buildDossierRefreshPrompt({
+    task: { localId: 'tsk-001', title: '无标签任务', status: 'active', issueRef: '#76', labels: [] },
+    locale: 'zh-CN',
+  });
+  assert.equal(refreshNoLabelsZh.includes('**标签**'), false);
+  assert.doesNotMatch(refreshNoLabelsZh, /\*\*状态\*\*[^\n]*\n\n- \*\*档案路径\*\*/);
+
+  const refreshNoLabelsEn = buildDossierRefreshPrompt({
+    task: { localId: 'tsk-001', title: 'No label task', status: 'active', labels: [] },
+    locale: 'en',
+  });
+  assert.equal(refreshNoLabelsEn.includes('**Labels**'), false);
+  assert.doesNotMatch(refreshNoLabelsEn, /\*\*Status\*\*[^\n]*\n\n- \*\*Dossier Path\*\*/);
+
+  for (const [labelCase, promptLang, labelsIn, body] of [
+    ['zh', '实现任务标签逻辑。\n\n保留多行正文。', ['v2.8.0', 'bad`tick', '后端'], '实现任务标签逻辑。\n\n保留多行正文。'],
+    ['en', 'Implement task labels.\n\nKeep multiline body.', ['v2.8.0', 'bad`tick', 'Backend'], 'Implement task labels.\n\nKeep multiline body.'],
+  ]) {
+    const promptText = buildWorkerPrompt({
+      threadId: 'thr-001',
+      title: labelCase === 'zh' ? '标签任务' : 'Label Task',
+      taskPrompt: body,
+      taskContext: {
+        localId: 'tsk-001',
+        title: labelCase === 'zh' ? '任务标题' : 'Task Title',
+        issueRef: '#76',
+        labels: labelsIn,
+      },
+    });
+    const split = splitWorkerAssignment(promptText);
+    assert.ok(split, `splitWorkerAssignment must parse ${promptLang} prompt with task labels`);
+    assert.equal(split.taskText, body, `${promptLang} taskText round-trip must remain exact`);
+    assert.match(split.contextText, /`v2\.8\.0`, `badtick`/);
+  }
+
+  // 3. SQLite extra_json: customExt preservation, write-path parity, corrupt JSON hydration, empty scopeKey, cross-scope & cache invalidation
+  const env = createTempEnv(t, 'pt-tasks-thr616-');
+  const repoA = join(env.tempRoot, 'repo-a-616');
+  const repoB = join(env.tempRoot, 'repo-b-616');
+  initGitRepo(repoA);
+  initGitRepo(repoB);
+  const keyA = normalizeKey(repoA);
+  const keyB = normalizeKey(repoB);
+
+  await startMockLs(t, {
+    conversations: {
+      'conv-coord-616-a': { id: 'conv-coord-616-a', title: '[Coordinator] A', state: { runState: 'RUN_STATE_IDLE' }, metadata: {} },
+      'conv-coord-616-b': { id: 'conv-coord-616-b', title: '[Coordinator] B', state: { runState: 'RUN_STATE_IDLE' }, metadata: {} },
+    },
+  });
+  await initCoordinator({ workspacePath: repoA, conversationId: 'conv-coord-616-a' });
+  await initCoordinator({ workspacePath: repoB, conversationId: 'conv-coord-616-b' });
+
+  const db = openStoreDb(env.stateDir);
+  assert.deepEqual(queryArchivedTasksRawRowsByScope(db, ''), []);
+  assert.deepEqual(queryArchivedTasksForDigestByScope(db, ''), []);
+
+  // (a) customExt preservation on clearing labels via []
+  const taskCust = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-616-a',
+      title: 'Custom ext task',
+      labels: ['a'],
+    })
+  ).task;
+  db.prepare('UPDATE tasks SET extra_json = ? WHERE task_key = ?').run(
+    JSON.stringify({ labels: ['a'], customExt: { x: 1 } }),
+    taskCust.taskKey,
+  );
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-616-a',
+    taskId: taskCust.localId,
+    labels: [],
+  });
+  const afterClearExtra = JSON.parse(
+    db.prepare('SELECT extra_json FROM tasks WHERE task_key = ?').get(taskCust.taskKey).extra_json,
+  );
+  assert.equal('labels' in afterClearExtra, false);
+  assert.deepEqual(afterClearExtra.customExt, { x: 1 });
+
+  // (b) upsertTaskRowInTx vs writeRegistrySnapshotToDb parity for both non-empty and empty labels
+  const parityKey = 'pt-parity01-tsk-050';
+  const baseParityTask = {
+    taskKey: parityKey,
+    id: 'tsk-050',
+    localId: 'tsk-050',
+    projectSeq: 50,
+    workspaceKey: keyA,
+    projectId: '',
+    coordinatorId: 'conv-coord-616-a',
+    title: 'Parity Task',
+    status: 'active',
+    issueRef: '#76',
+    labels: ['  V2.8.0 ', 'v2.8.0', 'Parity'],
+    customExt: { nested: true },
+    summary: 'Parity summary',
+    threadIds: [],
+    threadLinks: {},
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    statusUpdatedAt: '2026-12-01T00:00:00.000Z',
+    completedAt: '',
+    archivedAt: '',
+    briefPath: '',
+    docs: [],
+    roadmapSummary: null,
+  };
+  upsertTaskInDb(db, parityKey, baseParityTask, { syncLinks: false });
+  const extraUpsertNonEmpty = JSON.parse(
+    db.prepare('SELECT extra_json FROM tasks WHERE task_key = ?').get(parityKey).extra_json,
+  );
+  const fullSnap = loadRegistry({ bypassCache: true });
+  fullSnap.tasks[parityKey] = structuredClone(baseParityTask);
+  writeRegistrySnapshotToDb(db, fullSnap, { countPerf: false });
+  const extraSnapNonEmpty = JSON.parse(
+    db.prepare('SELECT extra_json FROM tasks WHERE task_key = ?').get(parityKey).extra_json,
+  );
+  assert.deepEqual(extraSnapNonEmpty, extraUpsertNonEmpty);
+  assert.deepEqual(extraSnapNonEmpty.labels, ['V2.8.0', 'Parity']);
+
+  const emptyLabelParityTask = { ...baseParityTask, labels: [] };
+  upsertTaskInDb(db, parityKey, emptyLabelParityTask, { syncLinks: false });
+  const extraUpsertEmpty = JSON.parse(
+    db.prepare('SELECT extra_json FROM tasks WHERE task_key = ?').get(parityKey).extra_json,
+  );
+  fullSnap.tasks[parityKey] = structuredClone(emptyLabelParityTask);
+  writeRegistrySnapshotToDb(db, fullSnap, { countPerf: false });
+  const extraSnapEmpty = JSON.parse(
+    db.prepare('SELECT extra_json FROM tasks WHERE task_key = ?').get(parityKey).extra_json,
+  );
+  assert.deepEqual(extraSnapEmpty, extraUpsertEmpty);
+  assert.equal('labels' in extraSnapEmpty, false);
+  assert.deepEqual(extraSnapEmpty.customExt, { nested: true });
+  db.prepare('DELETE FROM tasks WHERE task_key = ?').run(parityKey);
+
+  // (c) Corrupt extra_json safe hydration (`'{bad'`, `'[]'`, `{"labels":"str"}`, `{"labels":{}}`)
+  const corruptCases = [
+    ['pt-corrupt-tsk-091', 'tsk-091', 91, '{bad'],
+    ['pt-corrupt-tsk-092', 'tsk-092', 92, '[]'],
+    ['pt-corrupt-tsk-093', 'tsk-093', 93, JSON.stringify({ labels: 'str' })],
+    ['pt-corrupt-tsk-094', 'tsk-094', 94, JSON.stringify({ labels: {} })],
+  ];
+  for (const [ck, lid, seq, badJson] of corruptCases) {
+    db.prepare(
+      `INSERT INTO tasks (task_key, local_id, project_seq, workspace_key, coordinator_id, title, status, extra_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(ck, lid, seq, keyA, 'conv-coord-616-a', `Corrupt ${lid}`, 'archived', badJson);
+  }
+  const hydratedCorrupt = queryTasksByScope(db, keyA, { includeArchived: true });
+  for (const [ck] of corruptCases) {
+    const found = hydratedCorrupt.find((x) => x.taskKey === ck);
+    assert.ok(found, `Corrupt row ${ck} must hydrate safely`);
+    assert.deepEqual(found.labels, []);
+  }
+  const digestHydratedCorrupt = queryArchivedTasksForDigestByScope(db, keyA);
+  assert.equal(digestHydratedCorrupt.length, 4);
+  for (const item of digestHydratedCorrupt) {
+    assert.deepEqual(item.labels, []);
+  }
+  db.prepare('DELETE FROM tasks WHERE task_key LIKE ?').run('pt-corrupt-tsk-%');
+
+  // (d) Cross-scope isolation + cache hit + cross-connection PRAGMA data_version invalidation without advancing updated_at
+  const archA = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoA,
+      coordinatorId: 'conv-coord-616-a',
+      title: 'Archived A',
+      labels: ['Alpha'],
+    })
+  ).task;
+  await manageTasks({ action: 'archive', workspacePath: repoA, coordinatorId: 'conv-coord-616-a', taskId: archA.localId });
+
+  const archB = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoB,
+      coordinatorId: 'conv-coord-616-b',
+      title: 'Archived B',
+      labels: ['Beta'],
+    })
+  ).task;
+  await manageTasks({ action: 'archive', workspacePath: repoB, coordinatorId: 'conv-coord-616-b', taskId: archB.localId });
+
+  const snapA0 = await syncThreads({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a' });
+  const snapB0 = await syncThreads({ workspacePath: repoB, coordinatorId: 'conv-coord-616-b' });
+  assert.notEqual(snapA0.archivedTasksDigest, '0:empty');
+  assert.notEqual(snapB0.archivedTasksDigest, '0:empty');
+
+  // Verify Level 1 (0 SQL), Level 2 (rawSig skip hydrate), and Level 3 (recompute on archived change)
+  resetStorePerfCaches();
+  const snapA0Cold = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const cCold = getStorePerfCounters();
+  assert.equal(snapA0Cold.archivedTasksDigest, snapA0.archivedTasksDigest);
+  assert.equal(cCold.archivedTasksDigestRecomputes, 1);
+  assert.equal(cCold.archivedTasksDigestCacheHits, 0);
+
+  const snapA0Warm = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const cWarm = getStorePerfCounters();
+  assert.equal(snapA0Warm.archivedTasksDigest, snapA0.archivedTasksDigest);
+  assert.equal(cWarm.archivedTasksDigestCacheHits, 1, 'warm poll must hit Level 1 archivedTasksDigestCache');
+  assert.equal(cWarm.archivedTasksDigestRecomputes, 1);
+  assert.ok(cWarm.dbQueries - cCold.dbQueries < cCold.dbQueries, 'warm poll executes fewer SQL queries than cold miss');
+
+  // Active task edit bumps ae without changing archived tasks -> Level 2 rawSig hit skips hydrate & SHA-1 recompute
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoA,
+    coordinatorId: 'conv-coord-616-a',
+    taskId: taskCust.localId,
+    title: 'Custom ext task active bump',
+  });
+  const snapA0AfterActive = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const cAfterActive = getStorePerfCounters();
+  assert.equal(snapA0AfterActive.archivedTasksDigest, snapA0.archivedTasksDigest);
+  assert.equal(cAfterActive.archivedTasksDigestRawSigHits, 1, 'active task write should hit Level 2 rawSig cache');
+  assert.equal(cAfterActive.archivedTasksDigestRecomputes, 1, 'Level 2 rawSig hit must skip hydrate & recompute');
+
+  // Mutate B -> A digest MUST remain unchanged, B digest MUST change
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoB,
+    coordinatorId: 'conv-coord-616-b',
+    taskId: archB.localId,
+    labels: ['Beta', 'Changed'],
+  });
+  const snapA1 = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const snapB1 = buildCachedStateSnapshot({ workspacePath: repoB, coordinatorId: 'conv-coord-616-b', compact: true });
+  assert.equal(snapA1.archivedTasksDigest, snapA0.archivedTasksDigest);
+  assert.notEqual(snapB1.archivedTasksDigest, snapB0.archivedTasksDigest);
+  const cBeforeCross = getStorePerfCounters();
+
+  // Mutate A via a second raw SQLite connection WITHOUT advancing updated_at -> PRAGMA data_version MUST invalidate cache!
+  const extDb = openRawDatabase(join(env.stateDir, 'apt.db'));
+  try {
+    extDb.prepare('UPDATE tasks SET title = ? WHERE task_key = ?').run('Archived A Cross-Conn Edit', archA.taskKey);
+  } finally {
+    extDb.close();
+  }
+  const snapA2 = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const cAfterCross = getStorePerfCounters();
+  assert.notEqual(snapA2.archivedTasksDigest, snapA1.archivedTasksDigest, 'cross-connection edit without advancing updated_at must invalidate cached archivedTasksDigest via data_version');
+  assert.equal(
+    cAfterCross.archivedTasksDigestRecomputes,
+    cBeforeCross.archivedTasksDigestRecomputes + 1,
+    'cross-connection PRAGMA data_version invalidation must increment archivedTasksDigestRecomputes',
+  );
+  const snapA2Warm = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', compact: true });
+  const cAfterCrossWarm = getStorePerfCounters();
+  assert.equal(snapA2Warm.archivedTasksDigest, snapA2.archivedTasksDigest);
+  assert.equal(cAfterCrossWarm.archivedTasksDigestCacheHits, cAfterCross.archivedTasksDigestCacheHits + 1);
+  assert.equal(cAfterCrossWarm.archivedTasksDigestRecomputes, cAfterCross.archivedTasksDigestRecomputes);
+
+  // (e) Partial in-memory archived subset fallback: when reg.tasks has fewer archived tasks than __archivedTasksCount, fall back to DB
+  const freshDb = openStoreDb(env.stateDir);
+  const partialCtx = {
+    __isDbScopeContext: true,
+    __db: freshDb,
+    __archivedTasksCount: 2,
+    tasks: {
+      [archA.taskKey]: { ...archA, status: 'archived', workspaceKey: keyA },
+    },
+  };
+  const partialPayload = buildStateTasksPayload(partialCtx, keyA);
+  assert.equal(partialPayload.archivedTasksDigest, snapA2.archivedTasksDigest);
+
+  // (f) archivedOnly branch contract: must omit archivedTasksDigest rather than emitting misleading '0:empty'
+  const archOnlyLive = await syncThreads({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', archivedOnly: true });
+  assert.equal('archivedTasksDigest' in archOnlyLive, false);
+  const archOnlyCached = buildCachedStateSnapshot({ workspacePath: repoA, coordinatorId: 'conv-coord-616-a', archivedOnly: true });
+  assert.equal('archivedTasksDigest' in archOnlyCached, false);
+
+  closeStoreDb(env.stateDir);
+});
+
+test('Issue #76 Phase 1.2 (thr-622 review V1/V4): normScope query consistency prevents cache poisoning & inWriteTx bypasses cache read/write on rollback', async (t) => {
+  const env = createTempEnv(t, 'pt-tasks-thr622-');
+  const repoPath = join(env.tempRoot, 'repo-v1-v4');
+  initGitRepo(repoPath);
+  const normScope = normalizeKey(repoPath);
+
+  await startMockLs(t, {
+    conversations: {
+      'conv-coord-622': {
+        id: 'conv-coord-622',
+        title: '[Coordinator] V1/V4',
+        state: { runState: 'RUN_STATE_IDLE' },
+        metadata: {},
+      },
+    },
+  });
+  await initCoordinator({ workspacePath: repoPath, conversationId: 'conv-coord-622' });
+
+  const archivedTask = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoPath,
+      coordinatorId: 'conv-coord-622',
+      title: 'Archived Scope Seed',
+      labels: ['V4', 'NormScope'],
+    })
+  ).task;
+  await manageTasks({
+    action: 'archive',
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    taskId: archivedTask.localId,
+  });
+
+  let db = openStoreDb(env.stateDir);
+  const baseline = buildCachedStateSnapshot({
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    compact: true,
+  });
+  assert.equal(baseline.archivedTasksCount, 1);
+  assert.notEqual(baseline.archivedTasksDigest, '0:empty');
+
+  // 1. V4: Different un-canonicalized cleanScope forms sharing the same normScope must NEVER poison cache with '0:empty'
+  const fileUri = pathToFileURL(repoPath).href;
+  const scopeVariants = [
+    `${fileUri}/`,
+    fileUri,
+    `${repoPath.replace(/\\/g, '/')}/`,
+    repoPath.replace(/\\/g, '/'),
+    ...(process.platform === 'win32'
+      ? [
+          `${repoPath.replace(/\//g, '\\')}\\`,
+          repoPath.replace(/^[a-z]:/i, (drive) => drive.toUpperCase()),
+        ]
+      : []),
+    repoPath,
+    normScope,
+  ];
+  for (const variant of scopeVariants) {
+    assert.equal(
+      normalizeTaskScopeKey(variant),
+      normScope,
+      `variant "${variant}" must normalize to normScope "${normScope}"`,
+    );
+  }
+
+  // Start cold with file:///.../ variant FIRST (exact cache-poisoning trigger if query used cleanScope!)
+  resetStorePerfCaches();
+  db = openStoreDb(env.stateDir);
+  const firstVariantOut = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, scopeVariants[0]);
+  assert.equal(firstVariantOut.archivedTasksCount, 1);
+  assert.equal(firstVariantOut.archivedTasksDigest, baseline.archivedTasksDigest);
+
+  for (const variant of scopeVariants.slice(1)) {
+    const out = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, variant);
+    assert.equal(out.archivedTasksCount, 1, `variant "${variant}" must not read poisoned 0 count`);
+    assert.equal(
+      out.archivedTasksDigest,
+      baseline.archivedTasksDigest,
+      `variant "${variant}" must share normScope cached digest`,
+    );
+  }
+  const cAfterVariants = getStorePerfCounters();
+  assert.equal(cAfterVariants.archivedTasksDigestRecomputes, 1);
+  assert.equal(cAfterVariants.archivedTasksDigestCacheHits, scopeVariants.length - 1);
+
+  // Also test cold start from trailing-slash variant -> canonical normScope
+  resetStorePerfCaches();
+  db = openStoreDb(env.stateDir);
+  const slashFirst = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, `${repoPath.replace(/\\/g, '/')}/`);
+  assert.equal(slashFirst.archivedTasksCount, 1);
+  assert.equal(slashFirst.archivedTasksDigest, baseline.archivedTasksDigest);
+  const canonicalFollow = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, normScope);
+  assert.equal(canonicalFollow.archivedTasksCount, 1);
+  assert.equal(canonicalFollow.archivedTasksDigest, baseline.archivedTasksDigest);
+
+  // 2. V1: inWriteTx must bypass cache read & write for both tasks & threads so rollback never poisons in-memory cache
+  // (a) Cold cache before write tx -> insert phantom archived task + thread, read inside tx, then rollback
+  resetStorePerfCaches();
+  db = openStoreDb(env.stateDir);
+  assert.equal(getDbArchivedCacheStamp(db, env.stateDir).inWriteTx, false);
+  assert.throws(
+    () =>
+      runInWriteTransaction(
+        db,
+        (txDb) => {
+          assert.equal(getDbArchivedCacheStamp(txDb, env.stateDir).inWriteTx, true);
+          upsertTaskInDb(txDb, `${normScope}::tsk-991`, {
+            taskKey: `${normScope}::tsk-991`,
+            localId: 'tsk-991',
+            projectSeq: 991,
+            workspaceKey: normScope,
+            projectId: '',
+            coordinatorId: 'conv-coord-622',
+            title: 'Phantom Uncommitted Task',
+            status: 'archived',
+            labels: ['Phantom'],
+            createdAt: '2026-04-12T00:00:00.000Z',
+            updatedAt: '2026-04-12T00:00:00.000Z',
+            archivedAt: '2026-04-12T00:00:00.000Z',
+          });
+          upsertThreadInDb(txDb, {
+            threadId: 'thr-991-phantom',
+            workspaceKey: normScope,
+            coordinatorId: 'conv-coord-622',
+            title: 'Phantom Uncommitted Thread',
+            archived: true,
+          });
+          const inTxTaskSum = getScopeArchivedTasksSummaryFromDb(txDb, env.stateDir, repoPath);
+          assert.equal(inTxTaskSum.archivedTasksCount, 2, 'in-tx read sees uncommitted archived task live');
+          assert.notEqual(inTxTaskSum.archivedTasksDigest, baseline.archivedTasksDigest);
+          const inTxSnap = buildCachedStateSnapshot({
+            workspacePath: repoPath,
+            coordinatorId: 'conv-coord-622',
+            compact: true,
+          });
+          assert.equal(inTxSnap.archivedTasksCount, 2);
+          assert.equal(inTxSnap.archivedCount, 1, 'in-tx read sees uncommitted archived thread live');
+          throw new Error('intentional rollback after in-tx archived read');
+        },
+        { maxRetries: 0 },
+      ),
+    /intentional rollback/,
+  );
+
+  assert.equal(getDbArchivedCacheStamp(db, env.stateDir).inWriteTx, false);
+  const countersAfterColdRollback = getStorePerfCounters();
+  assert.equal(
+    countersAfterColdRollback.archivedTasksDigestCacheHits,
+    0,
+    'inWriteTx must bypass cache read',
+  );
+  assert.equal(
+    countersAfterColdRollback.archivedTasksDigestRecomputes,
+    0,
+    'inWriteTx must bypass cache population so cold cache remains unpopulated on rollback',
+  );
+
+  const afterColdRollbackSum = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, repoPath);
+  assert.equal(afterColdRollbackSum.archivedTasksCount, 1, 'rollback must revert uncommitted archived task');
+  assert.equal(afterColdRollbackSum.archivedTasksDigest, baseline.archivedTasksDigest);
+  const afterColdRollbackSnap = buildCachedStateSnapshot({
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    compact: true,
+  });
+  assert.equal(afterColdRollbackSnap.archivedTasksCount, 1);
+  assert.equal(afterColdRollbackSnap.archivedCount, 0, 'rollback must revert uncommitted archived thread');
+  assert.equal(afterColdRollbackSnap.archivedDigest, '0:empty');
+
+  // (b) Warm cache before write tx -> inside tx reads live count 2 (not stale warm count 1), after rollback reads true count 1
+  const warmBeforeTx = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, repoPath);
+  assert.equal(warmBeforeTx.archivedTasksCount, 1);
+  assert.throws(
+    () =>
+      runInWriteTransaction(
+        db,
+        (txDb) => {
+          upsertTaskInDb(txDb, `${normScope}::tsk-992`, {
+            taskKey: `${normScope}::tsk-992`,
+            localId: 'tsk-992',
+            projectSeq: 992,
+            workspaceKey: normScope,
+            projectId: '',
+            coordinatorId: 'conv-coord-622',
+            title: 'Second Phantom Task',
+            status: 'archived',
+            labels: ['Phantom2'],
+            createdAt: '2026-04-12T00:00:00.000Z',
+            updatedAt: '2026-04-12T00:00:00.000Z',
+            archivedAt: '2026-04-12T00:00:00.000Z',
+          });
+          upsertThreadInDb(txDb, {
+            threadId: 'thr-992-phantom',
+            workspaceKey: normScope,
+            coordinatorId: 'conv-coord-622',
+            title: 'Second Phantom Thread',
+            archived: true,
+          });
+          const liveInTx = getScopeArchivedTasksSummaryFromDb(txDb, env.stateDir, repoPath);
+          assert.equal(liveInTx.archivedTasksCount, 2, 'warm cache must be bypassed inside write tx');
+          const liveInTxSnap = buildCachedStateSnapshot({
+            workspacePath: repoPath,
+            coordinatorId: 'conv-coord-622',
+            compact: true,
+          });
+          assert.equal(liveInTxSnap.archivedCount, 1, 'archivedDigestCache warm entry must be bypassed inside write tx');
+          throw new Error('intentional rollback over warm cache');
+        },
+        { maxRetries: 0 },
+      ),
+    /intentional rollback over warm cache/,
+  );
+
+  const afterWarmRollbackSum = getScopeArchivedTasksSummaryFromDb(db, env.stateDir, repoPath);
+  assert.equal(afterWarmRollbackSum.archivedTasksCount, 1);
+  assert.equal(afterWarmRollbackSum.archivedTasksDigest, baseline.archivedTasksDigest);
+  const afterWarmRollbackSnap = buildCachedStateSnapshot({
+    workspacePath: repoPath,
+    coordinatorId: 'conv-coord-622',
+    compact: true,
+  });
+  assert.equal(afterWarmRollbackSnap.archivedTasksCount, 1);
+  assert.equal(afterWarmRollbackSnap.archivedCount, 0);
+  assert.equal(afterWarmRollbackSnap.archivedDigest, '0:empty');
+
+  closeStoreDb(env.stateDir);
 });
