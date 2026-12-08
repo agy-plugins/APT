@@ -867,7 +867,7 @@
                 <button
                   type="button"
                   id="btn-claude-ssh-cleanup-switch"
-                  class="pt-switch"
+                  class="pt-switch is-on"
                   role="switch"
                   aria-checked="true"
                   aria-labelledby="lbl-set-claude-ssh-cleanup"
@@ -876,6 +876,7 @@
                   <span class="pt-switch-track" aria-hidden="true">
                     <span class="pt-switch-thumb"></span>
                   </span>
+                  <span id="val-claude-ssh-cleanup" class="pt-switch-label" aria-hidden="true">Auto Cleanup</span>
                 </button>
               </div>
               <div id="claude-ssh-cleanup-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
@@ -908,7 +909,7 @@
               <button
                 type="button"
                 id="btn-claude-ssh-serial-switch"
-                class="pt-switch"
+                class="pt-switch is-on"
                 role="switch"
                 aria-checked="true"
                 aria-labelledby="lbl-set-claude-ssh-serial"
@@ -917,12 +918,13 @@
                 <span class="pt-switch-track" aria-hidden="true">
                   <span class="pt-switch-thumb"></span>
                 </span>
+                <span id="val-claude-ssh-serial" class="pt-switch-label" aria-hidden="true">Serial Only</span>
               </button>
             </div>
             <div id="claude-ssh-serial-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
               <button type="button" role="tab" class="seg-btn active" data-serial-mode="inherit" id="btn-claude-ssh-serial-inherit" aria-selected="true">Follow Global</button>
               <button type="button" role="tab" class="seg-btn" data-serial-mode="true" id="btn-claude-ssh-serial-on" aria-selected="false">Serial Only</button>
-              <button type="button" role="tab" class="seg-btn" data-serial-mode="false" id="btn-claude-ssh-serial-off" aria-selected="false">Parallel</button>
+              <button type="button" role="tab" class="seg-btn" data-serial-mode="false" id="btn-claude-ssh-serial-off" aria-selected="false">Parallel Allowed</button>
             </div>
           </div>
         </div>

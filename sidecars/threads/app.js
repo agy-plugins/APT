@@ -58658,64 +58658,74 @@
     const t = L();
     const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
     const gCleanup = Boolean(claudeEff?.global?.ssh?.cleanupMirrorOnArchive ?? true);
-    const draftCleanup =
-      typeof claudeDraftSshCleanup !== 'undefined' ? claudeDraftSshCleanup : 'true';
+    const rawDraftCleanup =
+      typeof claudeDraftSshCleanup !== 'undefined' ? String(claudeDraftSshCleanup || '').trim() : '';
+    const effectiveCleanup =
+      rawDraftCleanup === 'true' || rawDraftCleanup === 'false'
+        ? rawDraftCleanup
+        : isProj
+          ? 'inherit'
+          : gCleanup
+            ? 'true'
+            : 'false';
+    if (typeof claudeDraftSshCleanup !== 'undefined') {
+      claudeDraftSshCleanup = effectiveCleanup;
+    }
+    const byId = (id) =>
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(id)
+        : null;
     const swEl =
       typeof elBtnClaudeSshCleanupSwitch !== 'undefined' && elBtnClaudeSshCleanupSwitch
         ? elBtnClaudeSshCleanupSwitch
-        : document.getElementById('btn-claude-ssh-cleanup-switch');
+        : byId('btn-claude-ssh-cleanup-switch');
+    const valEl = byId('val-claude-ssh-cleanup');
     const segEl =
       typeof elClaudeSshCleanupSeg !== 'undefined' && elClaudeSshCleanupSeg
         ? elClaudeSshCleanupSeg
-        : document.getElementById('claude-ssh-cleanup-seg');
+        : byId('claude-ssh-cleanup-seg');
     const inheritEl =
       typeof elBtnClaudeSshCleanupInherit !== 'undefined' && elBtnClaudeSshCleanupInherit
         ? elBtnClaudeSshCleanupInherit
-        : document.getElementById('btn-claude-ssh-cleanup-inherit');
+        : byId('btn-claude-ssh-cleanup-inherit');
     const onEl =
       typeof elBtnClaudeSshCleanupOn !== 'undefined' && elBtnClaudeSshCleanupOn
         ? elBtnClaudeSshCleanupOn
-        : document.getElementById('btn-claude-ssh-cleanup-on');
+        : byId('btn-claude-ssh-cleanup-on');
     const offEl =
       typeof elBtnClaudeSshCleanupOff !== 'undefined' && elBtnClaudeSshCleanupOff
         ? elBtnClaudeSshCleanupOff
-        : document.getElementById('btn-claude-ssh-cleanup-off');
+        : byId('btn-claude-ssh-cleanup-off');
 
     const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
+    const onLbl = t.claudeSshCleanupOn || 'Auto Cleanup';
+    const offLbl = t.claudeSshCleanupOff || 'Keep Mirror';
     if (swEl) {
       swEl.hidden = isProj;
-      const on = draftCleanup !== 'false';
-      swEl.setAttribute('aria-checked', on ? 'true' : 'false');
+      const on = effectiveCleanup === 'true';
+      swEl.classList?.toggle?.('is-on', on);
+      swEl.setAttribute?.('aria-checked', on ? 'true' : 'false');
       swEl.disabled = savingNow;
+      if (valEl) valEl.textContent = on ? onLbl : offLbl;
     }
     if (segEl) {
       segEl.hidden = !isProj;
-      const gCleanupLbl = gCleanup
-        ? t.claudeSshCleanupOn || 'Auto Cleanup'
-        : t.claudeSshCleanupOff || 'Keep Mirror';
-      if (inheritEl) {
-        inheritEl.textContent =
-          typeof t.settingsFollowGlobal === 'function'
-            ? t.settingsFollowGlobal(gCleanupLbl)
-            : `Follow Global (${gCleanupLbl})`;
-        const act = draftCleanup === 'inherit';
-        inheritEl.classList.toggle('active', act);
-        inheritEl.setAttribute('aria-selected', act ? 'true' : 'false');
-        inheritEl.disabled = savingNow;
-      }
-      if (onEl) {
-        onEl.textContent = t.claudeSshCleanupOn || 'Auto Cleanup';
-        const act = draftCleanup === 'true';
-        onEl.classList.toggle('active', act);
-        onEl.setAttribute('aria-selected', act ? 'true' : 'false');
-        onEl.disabled = savingNow;
-      }
-      if (offEl) {
-        offEl.textContent = t.claudeSshCleanupOff || 'Keep Mirror';
-        const act = draftCleanup === 'false';
-        offEl.classList.toggle('active', act);
-        offEl.setAttribute('aria-selected', act ? 'true' : 'false');
-        offEl.disabled = savingNow;
+      const gCleanupLbl = gCleanup ? onLbl : offLbl;
+      const followLbl =
+        typeof t.settingsFollowGlobal === 'function'
+          ? t.settingsFollowGlobal(gCleanupLbl)
+          : `Follow Global (${gCleanupLbl})`;
+      for (const [btn, modeVal, lbl] of [
+        [inheritEl, 'inherit', followLbl],
+        [onEl, 'true', onLbl],
+        [offEl, 'false', offLbl],
+      ]) {
+        if (!btn) continue;
+        btn.textContent = lbl;
+        const act = effectiveCleanup === modeVal;
+        btn.classList?.toggle?.('active', act);
+        btn.setAttribute?.('aria-selected', act ? 'true' : 'false');
+        btn.disabled = savingNow;
       }
     }
   }
@@ -58724,35 +58734,74 @@
     const t = L();
     const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
     const gSerial = Boolean(claudeEff?.global?.ssh?.serialOnly ?? true);
-    if (elBtnClaudeSshSerialSwitch) {
-      elBtnClaudeSshSerialSwitch.hidden = isProj;
-      const on = claudeDraftSshSerial !== 'false';
-      elBtnClaudeSshSerialSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
-      elBtnClaudeSshSerialSwitch.disabled = claudeSaving;
+    const rawDraftSerial =
+      typeof claudeDraftSshSerial !== 'undefined' ? String(claudeDraftSshSerial || '').trim() : '';
+    const effectiveSerial =
+      rawDraftSerial === 'true' || rawDraftSerial === 'false'
+        ? rawDraftSerial
+        : isProj
+          ? 'inherit'
+          : gSerial
+            ? 'true'
+            : 'false';
+    if (typeof claudeDraftSshSerial !== 'undefined') {
+      claudeDraftSshSerial = effectiveSerial;
     }
-    if (elClaudeSshSerialSeg) {
-      elClaudeSshSerialSeg.hidden = !isProj;
-      const gSerialLbl = gSerial ? t.claudeSshSerialOn || 'Serial Only' : t.claudeSshSerialOff || 'Parallel';
-      if (elBtnClaudeSshSerialInherit) {
-        elBtnClaudeSshSerialInherit.textContent =
-          typeof t.settingsFollowGlobal === 'function'
-            ? t.settingsFollowGlobal(gSerialLbl)
-            : `Follow Global (${gSerialLbl})`;
-        const act = claudeDraftSshSerial === 'inherit';
-        elBtnClaudeSshSerialInherit.classList.toggle('active', act);
-        elBtnClaudeSshSerialInherit.setAttribute('aria-selected', act ? 'true' : 'false');
-      }
-      if (elBtnClaudeSshSerialOn) {
-        elBtnClaudeSshSerialOn.textContent = t.claudeSshSerialOn || 'Serial Only';
-        const act = claudeDraftSshSerial === 'true';
-        elBtnClaudeSshSerialOn.classList.toggle('active', act);
-        elBtnClaudeSshSerialOn.setAttribute('aria-selected', act ? 'true' : 'false');
-      }
-      if (elBtnClaudeSshSerialOff) {
-        elBtnClaudeSshSerialOff.textContent = t.claudeSshSerialOff || 'Parallel Allowed';
-        const act = claudeDraftSshSerial === 'false';
-        elBtnClaudeSshSerialOff.classList.toggle('active', act);
-        elBtnClaudeSshSerialOff.setAttribute('aria-selected', act ? 'true' : 'false');
+    const byId = (id) =>
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(id)
+        : null;
+    const swEl =
+      typeof elBtnClaudeSshSerialSwitch !== 'undefined' && elBtnClaudeSshSerialSwitch
+        ? elBtnClaudeSshSerialSwitch
+        : byId('btn-claude-ssh-serial-switch');
+    const valEl = byId('val-claude-ssh-serial');
+    const segEl =
+      typeof elClaudeSshSerialSeg !== 'undefined' && elClaudeSshSerialSeg
+        ? elClaudeSshSerialSeg
+        : byId('claude-ssh-serial-seg');
+    const inheritEl =
+      typeof elBtnClaudeSshSerialInherit !== 'undefined' && elBtnClaudeSshSerialInherit
+        ? elBtnClaudeSshSerialInherit
+        : byId('btn-claude-ssh-serial-inherit');
+    const onEl =
+      typeof elBtnClaudeSshSerialOn !== 'undefined' && elBtnClaudeSshSerialOn
+        ? elBtnClaudeSshSerialOn
+        : byId('btn-claude-ssh-serial-on');
+    const offEl =
+      typeof elBtnClaudeSshSerialOff !== 'undefined' && elBtnClaudeSshSerialOff
+        ? elBtnClaudeSshSerialOff
+        : byId('btn-claude-ssh-serial-off');
+
+    const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
+    const onLbl = t.claudeSshSerialOn || 'Serial Only';
+    const offLbl = t.claudeSshSerialOff || 'Parallel Allowed';
+    if (swEl) {
+      swEl.hidden = isProj;
+      const on = effectiveSerial === 'true';
+      swEl.classList?.toggle?.('is-on', on);
+      swEl.setAttribute?.('aria-checked', on ? 'true' : 'false');
+      swEl.disabled = savingNow;
+      if (valEl) valEl.textContent = on ? onLbl : offLbl;
+    }
+    if (segEl) {
+      segEl.hidden = !isProj;
+      const gSerialLbl = gSerial ? onLbl : offLbl;
+      const followLbl =
+        typeof t.settingsFollowGlobal === 'function'
+          ? t.settingsFollowGlobal(gSerialLbl)
+          : `Follow Global (${gSerialLbl})`;
+      for (const [btn, modeVal, lbl] of [
+        [inheritEl, 'inherit', followLbl],
+        [onEl, 'true', onLbl],
+        [offEl, 'false', offLbl],
+      ]) {
+        if (!btn) continue;
+        btn.textContent = lbl;
+        const act = effectiveSerial === modeVal;
+        btn.classList?.toggle?.('active', act);
+        btn.setAttribute?.('aria-selected', act ? 'true' : 'false');
+        btn.disabled = savingNow;
       }
     }
   }
@@ -59889,6 +59938,7 @@
       if (!reset) elBtnClaudeSave.textContent = t.codexSavingBtn;
     }
     if (elBtnClaudeReset) elBtnClaudeReset.disabled = true;
+    if (typeof renderClaudeSettingsCard === 'function') renderClaudeSettingsCard(false);
 
     try {
       await syncHostConversationScope();
@@ -60155,9 +60205,26 @@
       }
     });
   }
+  function flipClaudeSshSwitchDraft(curDraft, globalField) {
+    const clean = String(curDraft || '').trim();
+    if (clean === 'true') return 'false';
+    if (clean === 'false') return 'true';
+    const gVal =
+      typeof getClaudeSettingsScopeInfo === 'function'
+        ? getClaudeSettingsScopeInfo().claudeEff?.global?.ssh?.[globalField]
+        : undefined;
+    return Boolean(gVal ?? true) ? 'false' : 'true';
+  }
   if (elBtnClaudeSshCleanupSwitch) {
     elBtnClaudeSshCleanupSwitch.addEventListener('click', () => {
-      claudeDraftSshCleanup = claudeDraftSshCleanup === 'false' ? 'true' : 'false';
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
+      const cur = typeof claudeDraftSshCleanup !== 'undefined' ? claudeDraftSshCleanup : '';
+      claudeDraftSshCleanup =
+        typeof flipClaudeSshSwitchDraft === 'function'
+          ? flipClaudeSshSwitchDraft(cur, 'cleanupMirrorOnArchive')
+          : cur === 'false'
+            ? 'true'
+            : 'false';
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
     });
@@ -60169,6 +60236,7 @@
   ]) {
     if (!btn) continue;
     btn.addEventListener('click', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
       claudeDraftSshCleanup = clnVal;
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
@@ -60184,7 +60252,14 @@
   }
   if (elBtnClaudeSshSerialSwitch) {
     elBtnClaudeSshSerialSwitch.addEventListener('click', () => {
-      claudeDraftSshSerial = claudeDraftSshSerial === 'false' ? 'true' : 'false';
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
+      const cur = typeof claudeDraftSshSerial !== 'undefined' ? claudeDraftSshSerial : '';
+      claudeDraftSshSerial =
+        typeof flipClaudeSshSwitchDraft === 'function'
+          ? flipClaudeSshSwitchDraft(cur, 'serialOnly')
+          : cur === 'false'
+            ? 'true'
+            : 'false';
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
     });
@@ -60196,6 +60271,7 @@
   ]) {
     if (!btn) continue;
     btn.addEventListener('click', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
       claudeDraftSshSerial = serVal;
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);

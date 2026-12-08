@@ -10253,21 +10253,27 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   white-space: nowrap;
   transition: border-color 0.16s var(--pt-ease), background-color 0.16s var(--pt-ease), color 0.16s var(--pt-ease);
 }
-.pt-switch:hover {
+.pt-switch:hover:not(:disabled) {
   border-color: var(--pt-line-strong);
   background: var(--pt-surface-3);
   color: var(--pt-fg);
+}
+.pt-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .pt-switch:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--pt-accent) 76%, transparent);
   outline-offset: 2px;
 }
-.pt-switch.is-on {
+.pt-switch.is-on,
+.pt-switch[aria-checked="true"] {
   border-color: color-mix(in srgb, var(--pt-accent) 42%, var(--pt-line));
   background: color-mix(in srgb, var(--pt-accent) 13%, var(--pt-surface-2));
   color: var(--pt-fg);
 }
-.pt-switch.is-on:hover {
+.pt-switch.is-on:hover:not(:disabled),
+.pt-switch[aria-checked="true"]:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--pt-accent) 58%, var(--pt-line-strong));
   background: color-mix(in srgb, var(--pt-accent) 19%, var(--pt-surface-2));
 }
@@ -10282,7 +10288,8 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   background: color-mix(in srgb, var(--pt-fg) 22%, transparent);
   transition: background-color 0.16s var(--pt-ease);
 }
-.pt-switch.is-on .pt-switch-track {
+.pt-switch.is-on .pt-switch-track,
+.pt-switch[aria-checked="true"] .pt-switch-track {
   background: var(--pt-accent);
 }
 .pt-switch-thumb {
@@ -10294,7 +10301,8 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   transform: translateX(0);
   transition: transform 0.16s var(--pt-ease);
 }
-.pt-switch.is-on .pt-switch-thumb {
+.pt-switch.is-on .pt-switch-thumb,
+.pt-switch[aria-checked="true"] .pt-switch-thumb {
   transform: translateX(12px);
 }
 .pt-switch-label {
@@ -10305,15 +10313,17 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 :root[data-theme="light"] .pt-switch {
   background: var(--pt-surface-1);
 }
-:root[data-theme="light"] .pt-switch:hover {
+:root[data-theme="light"] .pt-switch:hover:not(:disabled) {
   background: var(--pt-surface-2);
 }
-:root[data-theme="light"] .pt-switch.is-on {
+:root[data-theme="light"] .pt-switch.is-on,
+:root[data-theme="light"] .pt-switch[aria-checked="true"] {
   background: color-mix(in srgb, var(--pt-accent) 11%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-accent) 44%, var(--pt-line));
   color: color-mix(in srgb, var(--pt-accent) 82%, var(--pt-fg));
 }
-:root[data-theme="light"] .pt-switch.is-on:hover {
+:root[data-theme="light"] .pt-switch.is-on:hover:not(:disabled),
+:root[data-theme="light"] .pt-switch[aria-checked="true"]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-accent) 16%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-accent) 60%, var(--pt-line-strong));
 }
