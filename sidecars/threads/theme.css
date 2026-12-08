@@ -16639,6 +16639,10 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: #ffffff;
   border-color: var(--pt-line);
 }
+:root[data-theme="light"] .pt-ctask-labels-editor:focus-within {
+  background: #ffffff;
+  border-color: var(--pt-accent);
+}
 :root[data-theme="light"] .pt-arch-search-input {
   background: #f8fafc;
   border-color: var(--pt-line-strong);
@@ -17693,9 +17697,9 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-1);
   border-color: var(--pt-line-strong);
 }
-:root[data-status-tint="off"] .pt-ctask-label,
-:root[data-status-tint="off"] .pt-ctask-label.is-ver,
-:root[data-status-tint="off"] .pt-ctask-label.is-ref,
+:root[data-status-tint="off"] .pt-ctask-label:not(.active),
+:root[data-status-tint="off"] .pt-ctask-label.is-ver:not(.active),
+:root[data-status-tint="off"] .pt-ctask-label.is-ref:not(.active),
 :root[data-status-tint="off"] .pt-ctask-label-chip,
 :root[data-status-tint="off"] .pt-ctask-label-chip.is-ver,
 :root[data-status-tint="off"] .pt-ctask-label-chip.is-ref,
@@ -17705,9 +17709,21 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   color: var(--pt-sub);
 }
-:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label,
-:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label.is-ver,
-:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label.is-ref,
+:root[data-status-tint="off"] button.pt-ctask-label.is-clickable:hover,
+:root[data-status-tint="off"] .pt-arch-label-pill:not(.active):hover {
+  border-color: var(--pt-line-strong);
+  background: var(--pt-surface-3);
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] button.pt-ctask-label.is-clickable.active,
+:root[data-status-tint="off"] .pt-arch-label-pill.active {
+  background: var(--pt-accent-soft);
+  border-color: color-mix(in srgb, var(--pt-accent) 56%, var(--pt-line-strong));
+  color: var(--pt-accent);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label:not(.active),
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label.is-ver:not(.active),
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label.is-ref:not(.active),
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-chip,
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-chip.is-ver,
 :root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-chip.is-ref,
@@ -17716,6 +17732,18 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: #f8fafc;
   border-color: var(--pt-line-strong);
   color: #475569;
+}
+:root[data-theme="light"][data-status-tint="off"] button.pt-ctask-label.is-clickable:hover,
+:root[data-theme="light"][data-status-tint="off"] .pt-arch-label-pill:not(.active):hover {
+  background: #eef2f7;
+  border-color: var(--pt-line-strong);
+  color: #0f172a;
+}
+:root[data-theme="light"][data-status-tint="off"] button.pt-ctask-label.is-clickable.active,
+:root[data-theme="light"][data-status-tint="off"] .pt-arch-label-pill.active {
+  background: color-mix(in srgb, var(--pt-accent) 14%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 52%, transparent);
+  color: #1d4ed8;
 }
 
 /* 4. Coordinator Task Group Cards (.pt-ctask-card) & Archived Task Cards (.pt-ctask-arch-task-item) */

@@ -359,8 +359,8 @@
         </div>
         <div id="archived-search-toolbar" class="pt-arch-search-toolbar" hidden>
           <div class="pt-arch-search-row">
-            <div class="pt-arch-search-input-wrap">
-              <svg class="ico ico-sm pt-arch-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+            <div class="pt-arch-search-box">
+              <svg class="ico ico-sm pt-arch-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
               <input id="archived-search-input" class="pt-arch-search-input" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Search archived tasks or threads...">
               <button type="button" id="btn-archived-search-clear" class="pt-arch-search-clear" aria-label="Clear search" hidden>×</button>
             </div>
@@ -1243,10 +1243,10 @@
               </div>
               <div id="coord-tasks-modal-labels-editor" class="pt-ctask-labels-editor">
                 <div id="coord-tasks-modal-labels-chips" class="pt-ctask-labels-chips"></div>
-                <input id="coord-tasks-modal-labels-input" class="pt-ctask-labels-input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+                <input id="coord-tasks-modal-labels-input" class="pt-ctask-labels-input" type="text" maxlength="500" autocomplete="off" spellcheck="false" aria-describedby="coord-tasks-modal-labels-hint">
               </div>
               <div id="coord-tasks-modal-labels-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
-              <div id="coord-tasks-modal-labels-err" class="err pt-ctask-modal-labels-err" hidden></div>
+              <div id="coord-tasks-modal-labels-err" class="err pt-ctask-modal-labels-err" role="alert" hidden></div>
             </div>
             <div id="coord-tasks-modal-status-wrap" class="field pt-ctask-modal-field" hidden>
               <label id="lbl-coord-tasks-modal-status" for="coord-tasks-modal-status">Status</label>
