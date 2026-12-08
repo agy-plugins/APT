@@ -42,6 +42,7 @@ import {
   syncThreads,
 } from '../lib/store.mjs';
 import {
+  buildCompactTaskSummary,
   cloneTaskRecord,
   computeArchivedTasksDigest,
   computeDossierContentSha256,
@@ -51,7 +52,9 @@ import {
   normalizeDossierWriteLedger,
   normalizeTaskRecord,
   replayDossierLedgerOntoCandidate,
+  resolveAndApplyBackgroundDossierCandidate,
   resolveTaskDossierDraftPath,
+  verifyReplayedDossierCandidate,
 } from '../lib/tasks.mjs';
 
 const WORKTREE_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -483,6 +486,11 @@ test('Unit (#79): normalizeDossierWriteLedger, normalizeTaskRecord/cloneTaskReco
   assert.equal(bounded.length, 32);
   assert.equal(bounded[0].seq, 4);
   assert.equal(bounded[31].seq, 35);
+  assert.equal('threadId' in bounded[0], false);
+  const normThreadApply = normalizeDossierWriteLedger([
+    { beforeHash: h0, afterHash: h1, kind: 'bg_refresh_apply', threadId: 'thr-bg-999', ts: '2026-12-08T00:00:00Z' },
+  ]);
+  assert.equal(normThreadApply[0].threadId, 'thr-bg-999');
 
   const normWithLedger = normalizeTaskRecord({ taskKey: 'pt-x-tsk-002', dossierWriteLedger: bounded });
   assert.equal(normWithLedger.dossierWriteLedger.length, 32);
@@ -1218,12 +1226,16 @@ test('Scenario 6 (#79): PreToolUse hard-blocks task_dossier_refresh side threads
   // Release DB handle in parent before child hook runs
   closeStoreDb(env.stateDir);
 
-  // 1. task_dossier_refresh thread MUST be denied for edit_file and write_file (across arg key variants)
+  // 1. task_dossier_refresh thread MUST be denied for edit_file, write_file, invoke_subagent, and run_workflow (P2-4)
   for (const tc of [
     { name: 'edit_file', args: { Path: join(repoDir, '.agents', 'tasks', `${tRes.task.localId}.md`) } },
     { name: 'write_file', args: { file_path: join(repoDir, 'README.md') } },
     { name: 'edit_file', args: { TargetFile: join(repoDir, 'any.txt') } },
     { name: 'write_file', args: {} },
+    { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'writer', Prompt: 'edit file' } },
+    { name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'b', Prompt: 'x' } },
+    { name: 'invoke_subagent', args: { TypeName: 'image-generator', Role: 'img', Prompt: 'x' } },
+    { name: 'run_workflow', args: { Description: 'indirect write' } },
   ]) {
     const out = runHook('PreToolUse', { conversationId: refreshConvId, toolCall: tc }, env);
     assert.equal(out.decision, 'deny', `task_dossier_refresh must be denied for ${JSON.stringify(tc)}`);
@@ -1231,12 +1243,616 @@ test('Scenario 6 (#79): PreToolUse hard-blocks task_dossier_refresh side threads
     assert.match(out.reason, /APT_DOSSIER_BEGIN/);
   }
 
-  // 2. Normal Worktree thread MUST remain allowed for edit_file and write_file
+  // 2. Normal Worktree thread MUST remain allowed for edit_file, write_file, invoke_subagent, run_workflow
   for (const tc of [
     { name: 'edit_file', args: { Path: join(worker.worktreePath, 'README.md') } },
     { name: 'write_file', args: { file_path: join(worker.worktreePath, 'new-file.mjs') } },
+    { name: 'invoke_subagent', args: { TypeName: 'research', Role: 'r', Prompt: 'inspect' } },
+    { name: 'run_workflow', args: { Description: 'fan-out' } },
   ]) {
     const out = runHook('PreToolUse', { conversationId: worker.conversationId, toolCall: tc }, env);
     assert.equal(out.decision, 'allow', `Normal Worktree worker must remain allowed for ${JSON.stringify(tc)}`);
   }
+});
+
+test('P2-1 (#79): 5-step sequence A -> manual X -> Layer 1 Y preserves conflictSource="external_manual" on both bg_refresh_apply and review_apply 409', async (t) => {
+  const env = createTempEnv(t, 'pt-79-p2-1-');
+  const repoDir = join(env.tempRoot, 'repo-p2-1');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-p2-1';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(env.tempRoot, join(env.tempRoot, 'agentapi.log'));
+
+  const coordId = 'conv-coord-p2-1';
+  ls.conversations[coordId] = { id: coordId, state: { runState: 'RUN_STATE_IDLE' } };
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: 'P2-1 主控测试' });
+
+  const db = openStoreDb();
+  const scopeKey = normalizeKey(repoDir);
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    lsAddress: ls.address,
+  });
+
+  // Part A: bg_refresh_apply conflict attribution under A -> manual X -> Layer 1 Y
+  saveSettings({
+    scope: 'global',
+    dossierAutoRefresh: { mode: 'off', cooldownMs: 60_000, requireReview: false },
+  });
+  const tBg = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'P2-1 冲突覆盖链' });
+  const bgLocalId = tBg.task.localId;
+  const bgKey = tBg.task.taskKey;
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: bgLocalId });
+  const bgPath = join(repoDir, '.agents', 'tasks', `${bgLocalId}.md`);
+  const contentA = readFileSync(bgPath, 'utf8');
+
+  // Step 1: Start background refresh at snapshot A
+  const bgStart = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'refresh_background', workspacePath: repoDir, coordinatorId: coordId, taskId: bgLocalId },
+  });
+  assert.equal(bgStart.status, 200);
+  const bgTid = bgStart.json.backgroundRefresh.threadId;
+  const bgCid = bgStart.json.backgroundRefresh.conversationId;
+
+  // Step 2: External manual edit to X (NOT in ledger)
+  const contentX = `${contentA}\n<!-- manual X -->\n`;
+  writeFileSync(bgPath, contentX, 'utf8');
+  const shaX = computeDossierContentSha256(contentX);
+
+  // Step 3: Background refresh finalizes -> conflicts at X (external_manual)
+  const bgCand = `# [${bgLocalId}] P2-1 冲突覆盖链\n\n## 背景与目标\n\nAI candidate for bg_refresh_apply.\n`;
+  writeTranscriptLogs(env.appDataDir, bgCid, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T04:00:05Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T04:00:10Z', content: `${DOSSIER_BEGIN_MARKER}\n${bgCand}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[bgCid].state.runState = 'RUN_STATE_IDLE';
+  const finBg = await finalizeTaskDossierRefreshThread({ threadId: bgTid });
+  assert.equal(finBg.status, 'conflict');
+  assert.equal(finBg.backgroundRefresh.conflictSource, 'external_manual');
+
+  // Step 4: Layer 1 auto-sync appends Y on top of X (X -> Y recorded as timeline_sync in ledger)
+  appendDeterministicDossierTimelineEvent({
+    db,
+    taskKey: bgKey,
+    thread: { threadId: 'thr-911', localId: 'thr-911', title: 'Worker 911' },
+    eventKind: 'thread_completed',
+    eventKey: 'p2-1-bg-l1-key',
+    summaryText: 'Layer 1 Y on top of manual X',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    nowIso: '2026-12-08T04:01:00Z',
+  });
+
+  // Step 5: User calls apply_background_refresh using stale shaX -> 409 MUST report external_manual, NOT timeline_sync!
+  const applyBg409 = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'apply_background_refresh',
+      workspacePath: repoDir,
+      coordinatorId: coordId,
+      taskId: bgLocalId,
+      threadId: bgTid,
+      forceOverwrite: true,
+      expectedCurrentSha256: shaX,
+    },
+  });
+  assert.equal(applyBg409.status, 409);
+  assert.equal(applyBg409.json.errorCode, 'dossier_conflict');
+  assert.equal(applyBg409.json.conflictSource, 'external_manual');
+  assert.equal(applyBg409.json.backgroundRefresh.conflictSource, 'external_manual');
+  const getBgAfter409 = await sidecar.request(`/api/task_dossier?workspacePath=${encodeURIComponent(repoDir)}&taskId=${encodeURIComponent(bgLocalId)}`);
+  assert.equal(getBgAfter409.json.backgroundRefresh.conflictSource, 'external_manual');
+
+  // Part B: review_apply conflict attribution under A -> manual X -> Layer 1 Y
+  saveSettings({
+    scope: 'global',
+    dossierAutoRefresh: { mode: 'off', cooldownMs: 60_000, requireReview: true },
+  });
+  const tRev = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'P2-1 审阅冲突链' });
+  const revLocalId = tRev.task.localId;
+  const revKey = tRev.task.taskKey;
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: revLocalId });
+  const revPath = join(repoDir, '.agents', 'tasks', `${revLocalId}.md`);
+  const revContentA = readFileSync(revPath, 'utf8');
+
+  // Step 1: Start review refresh at snapshot A & finalize pending_review while still at A
+  const revStart = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'refresh_background', workspacePath: repoDir, coordinatorId: coordId, taskId: revLocalId },
+  });
+  assert.equal(revStart.status, 200);
+  const revTid = revStart.json.backgroundRefresh.threadId;
+  const revCid = revStart.json.backgroundRefresh.conversationId;
+  const revCand = `# [${revLocalId}] P2-1 审阅冲突链\n\n## 背景与目标\n\nAI candidate for review_apply.\n\n## 处理经过（时间线）\n\n- [2026-12-08] 创建任务档案\n`;
+  writeTranscriptLogs(env.appDataDir, revCid, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T04:05:05Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T04:05:10Z', content: `${DOSSIER_BEGIN_MARKER}\n${revCand}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[revCid].state.runState = 'RUN_STATE_IDLE';
+  const finRev = await finalizeTaskDossierRefreshThread({ threadId: revTid });
+  assert.equal(finRev.status, 'pending_review');
+  const revCandSha = finRev.backgroundRefresh.candidateSha256;
+
+  // Step 2: External manual edit X during review waiting period
+  const revContentX = `${revContentA}\n<!-- manual review X -->\n`;
+  writeFileSync(revPath, revContentX, 'utf8');
+  const revShaX = computeDossierContentSha256(revContentX);
+
+  // Step 3: User inspects stale review UI at X (observes external_manual)
+  const getRevAtX = await sidecar.request(`/api/task_dossier?workspacePath=${encodeURIComponent(repoDir)}&taskId=${encodeURIComponent(revLocalId)}`);
+  assert.equal(getRevAtX.json.pendingReview.staleBase, true);
+  assert.equal(getRevAtX.json.pendingReview.conflictSource, 'external_manual');
+
+  // Step 4: Before user clicks Confirm, Layer 1 appends Y on top of X
+  appendDeterministicDossierTimelineEvent({
+    db,
+    taskKey: revKey,
+    thread: { threadId: 'thr-912', localId: 'thr-912', title: 'Worker 912' },
+    eventKind: 'thread_completed',
+    eventKey: 'p2-1-rev-l1-key',
+    summaryText: 'Layer 1 review Y after manual X',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    nowIso: '2026-12-08T04:06:00Z',
+  });
+
+  // Step 5: User clicks apply_pending_review with stale shaX -> 409 MUST preserve external_manual!
+  const applyRev409 = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'apply_pending_review',
+      workspacePath: repoDir,
+      coordinatorId: coordId,
+      taskId: revLocalId,
+      expectedCurrentSha256: revShaX,
+      expectedCandidateSha256: revCandSha,
+    },
+  });
+  assert.equal(applyRev409.status, 409);
+  assert.equal(applyRev409.json.errorCode, 'dossier_conflict');
+  assert.equal(applyRev409.json.conflictReason, 'disk_mismatch');
+  assert.equal(applyRev409.json.conflictSource, 'external_manual');
+  assert.equal(applyRev409.json.pendingReview.conflictSource, 'external_manual');
+  assert.equal(applyRev409.json.backgroundRefresh.conflictSource, 'external_manual');
+  const getRevAfter409 = await sidecar.request(`/api/task_dossier?workspacePath=${encodeURIComponent(repoDir)}&taskId=${encodeURIComponent(revLocalId)}`);
+  assert.equal(getRevAfter409.json.pendingReview.conflictSource, 'external_manual');
+  assert.equal(getRevAfter409.json.backgroundRefresh.conflictSource, 'external_manual');
+});
+
+test('P2-2 & P2-3 (#79): auto-apply idempotency retries (exact disk candidate & same-thread tail entry) + pending_review waiting-period Layer 1 lossless replay on apply', async (t) => {
+  const env = createTempEnv(t, 'pt-79-p2-2-3-');
+  const repoDir = join(env.tempRoot, 'repo-p2-2-3');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-p2-2-3';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(env.tempRoot, join(env.tempRoot, 'agentapi.log'));
+
+  const coordId = 'conv-coord-p2-2-3';
+  ls.conversations[coordId] = { id: coordId, state: { runState: 'RUN_STATE_IDLE' } };
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: 'P2-2/3 主控' });
+
+  const db = openStoreDb();
+  const scopeKey = normalizeKey(repoDir);
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    lsAddress: ls.address,
+  });
+
+  // --- P2-2 Part A: exact disk candidate short-circuits idempotently even if expectedBaseSha256 drifted ---
+  saveSettings({
+    scope: 'global',
+    dossierAutoRefresh: { mode: 'off', cooldownMs: 60_000, requireReview: false },
+  });
+  const tIdemp = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: '幂等恢复测试' });
+  const idempLocalId = tIdemp.task.localId;
+  const idempKey = tIdemp.task.taskKey;
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: idempLocalId });
+  const idempPath = join(repoDir, '.agents', 'tasks', `${idempLocalId}.md`);
+  const exactCand = `# [${idempLocalId}] 幂等恢复测试\n\n## 背景与目标\n\nExact already on disk.\n`;
+
+  const resExact = resolveAndApplyBackgroundDossierCandidate({
+    db,
+    task: queryTasksByKeys(db, [idempKey])[idempKey],
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+    candidateContent: exactCand,
+    expectedBaseSha256: computeDossierContentSha256(readFileSync(idempPath, 'utf8')),
+    requireReview: false,
+    threadId: 'thr-exact-test',
+  });
+  assert.equal(resExact.status, 'applied');
+  const ledgerAfterFirst = queryTasksByKeys(db, [idempKey])[idempKey].dossierWriteLedger;
+  const ledgerLenBeforeRetry = ledgerAfterFirst.length;
+  assert.equal(ledgerAfterFirst.at(-1).threadId, 'thr-exact-test');
+
+  // Re-invoke with stale expectedBaseSha256 (say hash before first apply): currentSha256 === rawCandidateSha256 -> applied without rewrite!
+  const resExactRetry = resolveAndApplyBackgroundDossierCandidate({
+    db,
+    task: queryTasksByKeys(db, [idempKey])[idempKey],
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+    candidateContent: exactCand,
+    expectedBaseSha256: '0'.repeat(64),
+    requireReview: false,
+    threadId: 'thr-exact-other',
+  });
+  assert.equal(resExactRetry.status, 'applied');
+  assert.equal(resExactRetry.conflict, false);
+  assert.equal(queryTasksByKeys(db, [idempKey])[idempKey].dossierWriteLedger.length, ledgerLenBeforeRetry);
+
+  // --- P2-2 Part B: tail ledger entry written by same threadId with replayed hops -> retry finalize settles idempotently as 'applied' ---
+  const trigReplayIdemp = await executeTaskDossierAction({
+    action: 'refresh_background',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId: idempLocalId,
+  });
+  const sidIdemp = trigReplayIdemp.backgroundRefresh.threadId;
+  const cidIdemp = trigReplayIdemp.backgroundRefresh.conversationId;
+  const oldBaseSha = trigReplayIdemp.backgroundRefresh.baseSha256;
+  const oldLedgerSeq = queryThreadById(db, sidIdemp).dossierBaseLedgerSeq;
+
+  appendDeterministicDossierTimelineEvent({
+    db,
+    taskKey: idempKey,
+    thread: { threadId: 'thr-711', localId: 'thr-711', title: 'Worker 711' },
+    eventKind: 'thread_completed',
+    eventKey: 'idemp-l1-hop',
+    summaryText: 'Layer 1 incremental line for idemp retry',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    nowIso: '2026-12-08T05:00:00Z',
+  });
+
+  const rawAiCand = `# [${idempLocalId}] 幂等恢复测试\n\n## 背景与目标\n\nAI body updated.\n\n## 处理经过（时间线）\n\n- [2026-12-08] 已有记录\n`;
+  writeTranscriptLogs(env.appDataDir, cidIdemp, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T05:00:05Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T05:00:10Z', content: `${DOSSIER_BEGIN_MARKER}\n${rawAiCand}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[cidIdemp].state.runState = 'RUN_STATE_IDLE';
+
+  // First call writes disk + appends bg_refresh_apply(threadId=sidIdemp) to ledger, leaving disk !== rawAiCand
+  const firstApply = resolveAndApplyBackgroundDossierCandidate({
+    db,
+    task: queryTasksByKeys(db, [idempKey])[idempKey],
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+    candidateContent: rawAiCand,
+    expectedBaseSha256: oldBaseSha,
+    baseLedgerSeq: oldLedgerSeq,
+    requireReview: false,
+    threadId: sidIdemp,
+  });
+  assert.equal(firstApply.status, 'applied');
+  assert.notEqual(computeDossierContentSha256(rawAiCand), firstApply.currentSha256);
+  const ledgerAfterTail = firstApply.task.dossierWriteLedger;
+  assert.equal(ledgerAfterTail.at(-1).kind, 'bg_refresh_apply');
+  assert.equal(ledgerAfterTail.at(-1).threadId, sidIdemp);
+
+  // Now simulate crash BEFORE finalize archived sideThread, and run finalizeTaskDossierRefreshThread (retry!)
+  const finRetry = await finalizeTaskDossierRefreshThread({ threadId: sidIdemp });
+  assert.equal(finRetry.status, 'applied');
+  assert.equal(finRetry.backgroundRefresh.status, 'applied');
+  assert.equal(queryTasksByKeys(db, [idempKey])[idempKey].dossierWriteLedger.length, ledgerAfterTail.length);
+  assert.ok(readFileSync(idempPath, 'utf8').includes('Layer 1 incremental line for idemp retry'));
+
+  // --- P2-3: pending_review waiting-period Layer 1 writes replay losslessly on apply_pending_review (200 OK!) ---
+  saveSettings({
+    scope: 'global',
+    dossierAutoRefresh: { mode: 'off', cooldownMs: 60_000, requireReview: true },
+  });
+  const tWait = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: '审核等待重放测试' });
+  const waitLocalId = tWait.task.localId;
+  const waitKey = tWait.task.taskKey;
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: waitLocalId });
+  const waitPath = join(repoDir, '.agents', 'tasks', `${waitLocalId}.md`);
+
+  const trigWait = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'refresh_background', workspacePath: repoDir, coordinatorId: coordId, taskId: waitLocalId },
+  });
+  assert.equal(trigWait.status, 200);
+  const waitTid = trigWait.json.backgroundRefresh.threadId;
+  const waitCid = trigWait.json.backgroundRefresh.conversationId;
+  const waitAiCand = [
+    `# [${waitLocalId}] 审核等待重放测试`,
+    '',
+    '## 背景与目标',
+    '',
+    '审阅候选项保留的背景。',
+    '',
+    '## 解决方案',
+    '',
+    '审阅候选项保留的方案。',
+    '',
+    '## 处理经过（时间线）',
+    '',
+    '- [2026-12-08] 初始节点',
+    '',
+    '## 当前待办与路线图',
+    '',
+    '- [x] 完成审阅前验证',
+    '',
+    '## 关联文档与链接',
+    '',
+    '_暂无关联文档_',
+    '',
+  ].join('\n');
+  writeTranscriptLogs(env.appDataDir, waitCid, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T05:10:05Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T05:10:10Z', content: `${DOSSIER_BEGIN_MARKER}\n${waitAiCand}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[waitCid].state.runState = 'RUN_STATE_IDLE';
+  const finWait = await finalizeTaskDossierRefreshThread({ threadId: waitTid });
+  assert.equal(finWait.status, 'pending_review');
+
+  // UI opens review modal when disk is still at baseSha256
+  const uiGetBeforeL1 = await sidecar.request(`/api/task_dossier?workspacePath=${encodeURIComponent(repoDir)}&taskId=${encodeURIComponent(waitLocalId)}`);
+  assert.equal(uiGetBeforeL1.json.pendingReview.staleBase, false);
+  const expectedShaPreL1 = uiGetBeforeL1.json.pendingReview.currentSha256;
+  const candShaWait = uiGetBeforeL1.json.pendingReview.candidateSha256;
+
+  // Waiting period: Layer 1 timeline + attach_doc advance disk h0 -> h1 -> h2
+  appendDeterministicDossierTimelineEvent({
+    db,
+    taskKey: waitKey,
+    thread: { threadId: 'thr-881', localId: 'thr-881', title: 'Wait Worker' },
+    eventKind: 'thread_completed',
+    eventKey: 'wait-period-l1-key',
+    summaryText: 'Waiting period Layer 1 milestone',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    nowIso: '2026-12-08T05:11:00Z',
+  });
+  writeFileSync(join(repoDir, 'WAIT_SPEC.md'), '# Wait Spec\n', 'utf8');
+  await manageTasks({
+    action: 'attach_doc',
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    taskId: waitLocalId,
+    target: 'WAIT_SPEC.md',
+    label: '等待期规范',
+  });
+
+  // User clicks one-click Confirm & Apply (passing stale expectedCurrentSha256 from before L1!) -> MUST return 200 & preserve L1!
+  const applyWaitRes = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'apply_pending_review',
+      workspacePath: repoDir,
+      coordinatorId: coordId,
+      taskId: waitLocalId,
+      expectedCurrentSha256: expectedShaPreL1,
+      expectedCandidateSha256: candShaWait,
+    },
+  });
+  assert.equal(applyWaitRes.status, 200);
+  assert.equal(applyWaitRes.json.pendingReview, null);
+  const finalWaitMd = readFileSync(waitPath, 'utf8');
+  assert.ok(finalWaitMd.includes('审阅候选项保留的背景。'), 'Reviewed candidate section must apply');
+  assert.ok(finalWaitMd.includes('Waiting period Layer 1 milestone'), 'Waiting-period Layer 1 timeline MUST NOT be lost');
+  assert.ok(finalWaitMd.includes('关联文档：等待期规范'), 'Waiting-period doc timeline MUST be preserved');
+  assert.ok(finalWaitMd.includes('- **等待期规范**: `WAIT_SPEC.md`'), 'Waiting-period attached doc MUST be merged');
+  assert.equal(queryTasksByKeys(db, [waitKey])[waitKey].dossierWriteLedger.at(-1).kind, 'review_apply');
+
+  // Also test waiting-period todo_edit still stays strict 409 conflictSource='todo_edit'
+  const trigWait2 = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'refresh_background', workspacePath: repoDir, coordinatorId: coordId, taskId: waitLocalId },
+  });
+  const waitTid2 = trigWait2.json.backgroundRefresh.threadId;
+  const waitCid2 = trigWait2.json.backgroundRefresh.conversationId;
+  const waitCand2 = `# [${waitLocalId}] 审核等待重放测试\n\n## 背景与目标\n\nSecond draft.\n`;
+  writeTranscriptLogs(env.appDataDir, waitCid2, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T05:15:05Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T05:15:10Z', content: `${DOSSIER_BEGIN_MARKER}\n${waitCand2}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[waitCid2].state.runState = 'RUN_STATE_IDLE';
+  const finWait2 = await finalizeTaskDossierRefreshThread({ threadId: waitTid2 });
+  assert.equal(finWait2.status, 'pending_review');
+  const staleShaBeforeTodo = finWait2.backgroundRefresh.baseSha256;
+
+  await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'add_todo', workspacePath: repoDir, coordinatorId: coordId, taskId: waitLocalId, text: '等待期手动待办' },
+  });
+  const applyBlocked409 = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: {
+      action: 'apply_pending_review',
+      workspacePath: repoDir,
+      coordinatorId: coordId,
+      taskId: waitLocalId,
+      expectedCurrentSha256: staleShaBeforeTodo,
+      expectedCandidateSha256: finWait2.backgroundRefresh.candidateSha256,
+    },
+  });
+  assert.equal(applyBlocked409.status, 409);
+  assert.equal(applyBlocked409.json.conflictSource, 'todo_edit');
+});
+
+test('P3-2, P3-4, P3-5, P3-7 & P3-9 (#79): detached-doc skip, unclosed code fence degrade, monotonic todo timestamp, archived probe exit from running, and zero state leak', async (t) => {
+  const env = createTempEnv(t, 'pt-79-p3-');
+  const repoDir = join(env.tempRoot, 'repo-p3');
+  initGitRepo(repoDir);
+
+  const ls = await startMockLs(t);
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'csrf-p3';
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = writeMockAgentApi(env.tempRoot, join(env.tempRoot, 'agentapi.log'));
+
+  const coordId = 'conv-coord-p3';
+  ls.conversations[coordId] = { id: coordId, state: { runState: 'RUN_STATE_IDLE' } };
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordId, title: 'P3 核查测试' });
+  saveSettings({
+    scope: 'global',
+    dossierAutoRefresh: { mode: 'off', cooldownMs: 60_000, requireReview: false },
+  });
+
+  const db = openStoreDb();
+  const scopeKey = normalizeKey(repoDir);
+  const tRes = await manageTasks({ action: 'create', workspacePath: repoDir, coordinatorId: coordId, title: 'P3 防线验证' });
+  const localId = tRes.task.localId;
+  const taskKey = tRes.task.taskKey;
+  await executeTaskDossierAction({ action: 'init', workspacePath: repoDir, coordinatorId: coordId, taskId: localId });
+  const dossierPath = join(repoDir, '.agents', 'tasks', `${localId}.md`);
+
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    lsAddress: ls.address,
+  });
+
+  // --- P3-2: attach_doc -> detach_doc during refresh skips restoring removed doc into ## 关联文档与链接 while keeping timeline ---
+  const trigDoc = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'refresh_background', workspacePath: repoDir, coordinatorId: coordId, taskId: localId },
+  });
+  writeFileSync(join(repoDir, 'REMOVED.md'), '# Temp\n', 'utf8');
+  await manageTasks({ action: 'attach_doc', workspacePath: repoDir, coordinatorId: coordId, taskId: localId, target: 'REMOVED.md', label: '临时移除文档' });
+  await manageTasks({ action: 'detach_doc', workspacePath: repoDir, coordinatorId: coordId, taskId: localId, target: 'REMOVED.md' });
+
+  const docCleanCand = [
+    `# [${localId}] P3 防线验证`,
+    '',
+    '## 背景与目标',
+    '',
+    'AI clean draft without detached doc.',
+    '',
+    '## 处理经过（时间线）',
+    '',
+    '- [2026-12-08] 初始节点',
+    '',
+    '## 关联文档与链接',
+    '',
+    '_暂无关联文档_',
+    '',
+  ].join('\n');
+  writeTranscriptLogs(env.appDataDir, trigDoc.json.backgroundRefresh.conversationId, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T06:00:05Z', content: 'p' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-08T06:00:10Z', content: `${DOSSIER_BEGIN_MARKER}\n${docCleanCand}${DOSSIER_END_MARKER}`, tool_calls: [] },
+  ]);
+  ls.conversations[trigDoc.json.backgroundRefresh.conversationId].state.runState = 'RUN_STATE_IDLE';
+  const finDoc = await finalizeTaskDossierRefreshThread({ threadId: trigDoc.json.backgroundRefresh.threadId });
+  assert.equal(finDoc.status, 'applied');
+  const mdAfterDoc = readFileSync(dossierPath, 'utf8');
+  assert.ok(mdAfterDoc.includes('关联文档：临时移除文档'), 'Historical timeline line must remain preserved');
+  assert.equal(mdAfterDoc.includes('REMOVED.md'), false, 'Detached doc MUST NOT be re-added to docs section');
+
+  // --- P3-4: unclosed code fence in AI candidate swallows timeline section -> verify catches it and degrades to conflict without overwriting ---
+  const baseShaBeforeFence = computeDossierContentSha256(readFileSync(dossierPath, 'utf8'));
+  const baseSeqBeforeFence = queryTasksByKeys(db, [taskKey])[taskKey].dossierWriteLedger.at(-1)?.seq ?? 0;
+  appendDeterministicDossierTimelineEvent({
+    db,
+    taskKey,
+    thread: { threadId: 'thr-951', localId: 'thr-951', title: 'Fence L1' },
+    eventKind: 'thread_completed',
+    eventKey: 'p3-4-fence-l1',
+    summaryText: 'Must not be swallowed by unclosed fence',
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    nowIso: '2026-12-08T06:05:00Z',
+  });
+  const diskBeforeFence = readFileSync(dossierPath, 'utf8');
+  const unclosedFenceCand = `# [${localId}] P3 防线验证\n\n## 背景与目标\n\n\`\`\`markdown\nunclosed fence sample\n`;
+  assert.equal(
+    verifyReplayedDossierCandidate(
+      replayDossierLedgerOntoCandidate(
+        unclosedFenceCand,
+        [{ kind: 'timeline_sync', entryLine: '- [2026-12-08] `thr-951` 完成执行：test', ts: '2026-12-08T06:05:00Z' }],
+        { docs: [] },
+      ),
+      [{ kind: 'timeline_sync', entryLine: '- [2026-12-08] `thr-951` 完成执行：test', ts: '2026-12-08T06:05:00Z' }],
+      { docs: [] },
+    ).ok,
+    false,
+  );
+  const finFence = resolveAndApplyBackgroundDossierCandidate({
+    db,
+    task: queryTasksByKeys(db, [taskKey])[taskKey],
+    baseDir: repoDir,
+    repoRoot: repoDir,
+    scopeKey,
+    stateDir: env.stateDir,
+    candidateContent: unclosedFenceCand,
+    expectedBaseSha256: baseShaBeforeFence,
+    baseLedgerSeq: baseSeqBeforeFence,
+    requireReview: false,
+    threadId: 'thr-p3-4-fence',
+  });
+  assert.equal(finFence.status, 'conflict');
+  assert.equal(finFence.conflict, true);
+  assert.equal(finFence.conflictSource, 'timeline_sync');
+  assert.equal(readFileSync(dossierPath, 'utf8'), diskBeforeFence, 'Unclosed code fence candidate must NOT overwrite disk');
+
+  // --- P3-5: mutateTaskDossierTodo preserves monotonic updatedAt against newer task.updatedAt inside lock ---
+  db.prepare('UPDATE tasks SET updated_at = ? WHERE task_key = ?').run('2099-01-01T00:00:00.000Z', taskKey);
+  const todoFuture = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'add_todo', workspacePath: repoDir, coordinatorId: coordId, taskId: localId, text: '单调时间戳待办' },
+  });
+  assert.equal(todoFuture.status, 200);
+  const taskAfterFutureTodo = queryTasksByKeys(db, [taskKey])[taskKey];
+  assert.ok(taskAfterFutureTodo.updatedAt > '2099-01-01T00:00:00.000Z');
+  assert.ok(taskAfterFutureTodo.dossierWriteLedger.at(-1).ts > '2099-01-01T00:00:00.000Z');
+
+  // --- P3-7: probeTaskDossierRefreshThread on archived thread stuck with dossierRefreshStatus='running' & waitingOnBackgroundTask ---
+  const trigStuck = await sidecar.request('/api/task_dossier_action', {
+    method: 'POST',
+    body: { action: 'refresh_background', workspacePath: repoDir, coordinatorId: coordId, taskId: localId },
+  });
+  const stuckTid = trigStuck.json.backgroundRefresh.threadId;
+  const stuckCid = trigStuck.json.backgroundRefresh.conversationId;
+  writeTranscriptLogs(env.appDataDir, stuckCid, [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-12-08T06:10:00Z', content: 'p' },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-08T06:10:05Z',
+      content: 'running command',
+      tool_calls: [{ id: 'bg-1', name: 'run_command', output: 'Tool is running as a background task' }],
+    },
+  ]);
+  db.prepare('UPDATE threads SET archived = 1 WHERE thread_id = ?').run(stuckTid);
+  const probeStuck = await probeTaskDossierRefreshThread(stuckTid);
+  assert.equal(probeStuck.finalized, true);
+  assert.notEqual(probeStuck.result.status, 'running');
+  assert.notEqual(queryThreadById(db, stuckTid).dossierRefreshStatus, 'running');
+  assert.notEqual(queryTasksByKeys(db, [taskKey])[taskKey].lastDossierRefresh.status, 'running');
+
+  // --- P3-9: /api/state & buildCompactTaskSummary never leak dossierWriteLedger, and archivedTasksDigest ignores ledger-only diffs ---
+  const stateRes = await sidecar.request(`/api/state?workspace=${encodeURIComponent(repoDir)}`);
+  assert.equal(stateRes.status, 200);
+  const stateTask = (stateRes.json.tasks || []).find((x) => x.taskKey === taskKey);
+  assert.ok(stateTask);
+  assert.equal('dossierWriteLedger' in stateTask, false);
+  const fullTask = queryTasksByKeys(db, [taskKey])[taskKey];
+  assert.ok(Array.isArray(fullTask.dossierWriteLedger) && fullTask.dossierWriteLedger.length > 0);
+  const compactTask = buildCompactTaskSummary(fullTask, { threads: {}, tasks: { [taskKey]: fullTask } });
+  assert.equal('dossierWriteLedger' in compactTask, false);
+  assert.equal(
+    computeArchivedTasksDigest([fullTask]),
+    computeArchivedTasksDigest([{ ...fullTask, dossierWriteLedger: [] }]),
+  );
 });
