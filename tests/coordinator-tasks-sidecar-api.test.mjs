@@ -2166,19 +2166,35 @@ test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels C
   assert.deepEqual(updTitle.json.task.labels, ['v2.8.0', 'Backend']);
   assert.equal(updTitle.json.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
 
-  const updBad = await sidecar.request('/api/task_action', {
-    method: 'POST',
-    body: {
-      action: 'task_update',
-      workspace: repoA,
-      coordinatorId: 'conv-coord-lbl-http',
-      taskId: create1.json.task.localId,
-      labels: ['too-long-' + 'z'.repeat(30)],
-    },
-  });
-  assert.equal(updBad.json.ok, false);
-  assert.equal(updBad.json.statusCode, 400);
-  assert.equal(updBad.json.errorCode, 'invalid_request');
+  const updBeforeNeg = updTitle.json.task;
+  for (const [badUpdateLabels, desc] of [
+    [null, 'null'],
+    ['not-an-array', 'plain string'],
+    ['{"labels":["a"]}', 'JSON object string'],
+    ['"just-a-string"', 'JSON string literal'],
+    ['[123, true]', 'JSON array of non-strings'],
+    ['[bad', 'malformed JSON array string'],
+    [['not found retired forbidden archived ' + 'x'.repeat(10)], 'overlong label with keyword substrings'],
+  ]) {
+    const updBad = await sidecar.request('/api/task_action', {
+      method: 'POST',
+      body: {
+        action: 'task_update',
+        workspace: repoA,
+        coordinatorId: 'conv-coord-lbl-http',
+        taskId: create1.json.task.localId,
+        labels: badUpdateLabels,
+      },
+    });
+    assert.equal(updBad.json.ok, false, `task_update(${desc}) must fail closed`);
+    assert.equal(updBad.json.statusCode, 400, `task_update(${desc}) must return 400`);
+    assert.equal(updBad.json.errorCode, 'invalid_request', `task_update(${desc}) errorCode must be invalid_request`);
+  }
+  const verifyAfterNeg = await sidecar.request(
+    `/api/tasks?workspace=${encodeURIComponent(repoA)}&taskId=${encodeURIComponent(create1.json.task.localId)}`,
+  );
+  assert.deepEqual(verifyAfterNeg.json.task.labels, updBeforeNeg.labels);
+  assert.equal(verifyAfterNeg.json.task.updatedAt, updBeforeNeg.updatedAt, 'rejected task_update must not mutate updatedAt');
 
   // 4. GET /api/tasks + optional ?label= / ?query= filtering
   const listRes = await sidecar.request(
@@ -2216,6 +2232,7 @@ test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels C
   const state0 = await sidecar.request(
     `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
   );
+  assert.notEqual(state0.json.degraded, true);
   assert.equal(state0.json.archivedTasksCount, 1);
   assert.notEqual(state0.json.archivedTasksDigest, '0:empty');
   assert.deepEqual(state0.json.tasks[0].labels, ['v2.8.0', 'Backend']);
@@ -2236,6 +2253,7 @@ test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels C
   const state1 = await sidecar.request(
     `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
   );
+  assert.notEqual(state1.json.degraded, true);
   assert.equal(state1.json.archivedTasksCount, 1);
   assert.notEqual(state1.json.archivedTasksDigest, state0.json.archivedTasksDigest);
 
@@ -2256,7 +2274,15 @@ test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels C
   const state2 = await sidecar.request(
     `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
   );
+  assert.notEqual(state2.json.degraded, true, 'live state2 comparison baseline must not be degraded');
   assert.notEqual(state2.json.archivedTasksDigest, state1.json.archivedTasksDigest);
+
+  // archivedOnly=1 contract: omit archivedTasksDigest so it never overwrites normal cache with '0:empty'
+  const archOnlyState = await sidecar.request(
+    `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http&archivedOnly=1`,
+  );
+  assert.equal(archOnlyState.status, 200);
+  assert.equal('archivedTasksDigest' in archOnlyState.json, false);
 
   // Verify degraded sync_timeout snapshot returns exact same archivedTasksCount, archivedTasksDigest & labels
   ls.setDelayMs(450);

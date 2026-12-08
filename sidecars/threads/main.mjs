@@ -2403,6 +2403,9 @@ function inferTaskErrorStatusCode(err) {
   if (Number.isInteger(explicit) && explicit >= 400 && explicit < 600) {
     return explicit;
   }
+  if (err?.code === 'invalid_request') {
+    return 400;
+  }
   if (err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError) {
     return 500;
   }
