@@ -308,9 +308,9 @@ test('v1.3.0 Codex Integration (#27+#18+#19+#25+#28): rev 15, 20 capabilities, d
 
   const out = JSON.parse(stdout.trim());
 
-  // rev 33 + all 43 capabilities
-  assert.equal(out.beforeCompact.serverInfo?.apiRevision, 33);
-  assert.equal(out.beforeCompact.serverInfo?.capabilities?.length, 43);
+  // rev 34 + all 44 capabilities
+  assert.equal(out.beforeCompact.serverInfo?.apiRevision, 34);
+  assert.equal(out.beforeCompact.serverInfo?.capabilities?.length, 44);
   for (const cap of [
     'slash_commands',
     'version_drift_details',

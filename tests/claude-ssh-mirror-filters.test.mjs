@@ -14,7 +14,7 @@ import {
 import http from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import { closeStoreDb } from '../lib/db.mjs';
 import { resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
@@ -920,6 +920,8 @@ test('Issue #80 Anti-OID-cache-poisoning and live follow-up revocation via dispa
     claudeDeps,
   });
   assert.equal('secretScanExemptPaths' in (thr.claude?.ssh || {}), false);
+  assert.equal(thr.claude?.ssh?.mirrorExcludedCount, 0);
+  assert.equal(thr.claude?.ssh?.mirrorHasSecretExemptions, true);
   await spawned[0].finish(0, 'sess-rev-1');
   await new Promise((r) => setTimeout(r, 30));
 
@@ -1331,4 +1333,446 @@ server.listen(0, '127.0.0.1', () => {
   assert.equal(prevRevoked.json.errorCode, 'claude_ssh_secret_detected');
   assert.equal(prevRevoked.json.secretHit.path, 'tests/exempt.mjs');
   assert.equal(existsSync(sshLogFile), false, 'All settings/probe/preview routes must trigger 0 SSH dials');
+});
+
+test('Phase 2 P3-1/P3-2/P3-3/P3-5 hardening: dirty whitespace path, $_ + 15-char secret, glob dot & a/**/ semantics, unreadable/bad UTF-8 .aptmirrorignore', async (t) => {
+  makeEnv(t, 'pt-mirror-p3-unit-');
+  const repoDir = join(makeTestTempDir('pt-mirror-p3-repo-'), 'repo');
+  t.after(() => removeTestTempDir(dirname(repoDir)));
+  initGitRepo(repoDir);
+
+  // P3-2: $_ + 15-char high-entropy password MUST be detected while $ENV_VAR_NAME_OK remains safe
+  const seg = ['Kx9m', 'Pq2w', 'Rz8v', 'Tn4'].join('');
+  assert.equal(seg.length, 15);
+  const p3Tok = ['$', '_', seg].join('');
+  const eq = '=';
+  const p3Scan = scanTextForHardcodedSecrets(
+    `const password ${eq} "${p3Tok}";\nconst safePassword ${eq} "$ENV_VAR_NAME_OK";\n`,
+    { filePath: 'src/p3-var.mjs' },
+  );
+  assert.ok(p3Scan.findings.length >= 1, 'Expected $_ + 15-char secret to be caught');
+  const safeScan = scanTextForHardcodedSecrets(`const safeEnv ${eq} "$MY_CUSTOM_ENV_VAR_NAME";\n`, {
+    filePath: 'src/p3-safe.mjs',
+  });
+  assert.equal(safeScan.findings.length, 0);
+
+  // P3-3: "." segments rejected in mirrorExcludePatterns & .aptmirrorignore; a/**/ & **/a/**/ require >=2 remaining segs
+  const dotPatch1 = validateClaudeSshConfigPatch({ mirrorExcludePatterns: ['./dist/'] });
+  assert.equal(dotPatch1.ok, false);
+  assert.equal(dotPatch1.errorCode, 'invalid_claude_ssh_mirror_exclude');
+  const dotPatch2 = validateClaudeSshConfigPatch({ mirrorExcludePatterns: ['a/./b'] });
+  assert.equal(dotPatch2.ok, false);
+  assert.equal(dotPatch2.errorCode, 'invalid_claude_ssh_mirror_exclude');
+  assert.equal(compileMirrorIgnoreMatcher(['./dist/'])('dist/app.js'), false);
+
+  const matchADoubleDir = compileMirrorIgnoreMatcher(['a/**/']);
+  assert.equal(matchADoubleDir('a/file.txt'), false, 'a/**/ must not match direct child file a/file.txt');
+  assert.equal(matchADoubleDir('a/sub/file.txt'), true);
+  assert.equal(matchADoubleDir('a/sub/deep/file.txt'), true);
+
+  const matchDeepADoubleDir = compileMirrorIgnoreMatcher(['**/a/**/']);
+  assert.equal(matchDeepADoubleDir('x/a/file.txt'), false, '**/a/**/ must not match direct child file x/a/file.txt');
+  assert.equal(matchDeepADoubleDir('a/file.txt'), false, '**/a/**/ must not match direct child file a/file.txt');
+  assert.equal(matchDeepADoubleDir('x/a/sub/file.txt'), true);
+  assert.equal(matchDeepADoubleDir('a/sub/file.txt'), true);
+
+  // P3-5: .aptmirrorignore "." segment, read failure via readFileSyncFn, and invalid UTF-8 bytes
+  writeFileSync(join(repoDir, '.aptmirrorignore'), './dist/\n', 'utf8');
+  assert.throws(
+    () => loadAptMirrorIgnoreRules(repoDir),
+    (err) => err?.statusCode === 400 && err?.code === 'claude_ssh_mirror_ignore_invalid',
+  );
+  writeFileSync(join(repoDir, '.aptmirrorignore'), 'ignored_dir/\n', 'utf8');
+  assert.throws(
+    () =>
+      loadAptMirrorIgnoreRules(repoDir, {
+        readFileSyncFn: () => {
+          throw new Error('EACCES: simulated read failure');
+        },
+      }),
+    (err) => err?.statusCode === 400 && err?.code === 'claude_ssh_mirror_ignore_invalid',
+  );
+  writeFileSync(join(repoDir, '.aptmirrorignore'), Buffer.from([0xff, 0xfe, 0xfa]));
+  assert.throws(
+    () => loadAptMirrorIgnoreRules(repoDir),
+    (err) => err?.statusCode === 400 && err?.code === 'claude_ssh_mirror_ignore_invalid',
+  );
+
+  // P3-1: Dirty file with leading whitespace fails closed as invalid_path instead of bypassing Layer A or leaking into bundle
+  writeFileSync(join(repoDir, '.aptmirrorignore'), 'ignored_dir/\n', 'utf8');
+  mkdirSync(join(repoDir, 'ignored_dir'), { recursive: true });
+  writeFileSync(join(repoDir, 'ignored_dir', 'ignored.mjs'), `const s ${eq} "${buildDynToken()}";\n`, 'utf8');
+  writeFileSync(join(repoDir, ' leading-leak.txt'), `const leak ${eq} "${buildDynToken()}";\n`, 'utf8');
+  resetClaudeSshMirrorBlobCache();
+  const prev = await previewRemoteMirrorSync({
+    repoRoot: repoDir,
+    mirrorRoot: '/remote/mirrors',
+  });
+  assert.equal(prev.ok, true);
+  const exclMap = new Map((prev.skippedFiles || []).map((x) => [x.path, x.reason]));
+  assert.equal(exclMap.get('ignored_dir/ignored.mjs'), 'excluded_by_mirror_ignore');
+  assert.equal(exclMap.get(' leading-leak.txt'), 'invalid_path');
+  assert.equal(prev.includedFiles.some((f) => f.includes('leading-leak')), false);
+});
+
+test('Phase 2 P3-7 & P3-8: failure telemetry completeness, lightweight thread metadata, and HTTP 405 on GET settings_save with secretScanExemptPaths', async (t) => {
+  const { appDataDir, claudeDir, geminiDir, homeDir, tempRoot } = makeEnv(t, 'pt-mirror-p3-http-');
+  const repoDir = join(tempRoot, 'repo-p3-http');
+  initGitRepo(repoDir);
+
+  const dynTok = buildDynToken();
+  const eq = '=';
+  mkdirSync(join(repoDir, 'file_skip'), { recursive: true });
+  writeFileSync(join(repoDir, 'file_skip', 'ignored.mjs'), `const a ${eq} "${dynTok}";\n`, 'utf8');
+  mkdirSync(join(repoDir, 'tests'), { recursive: true });
+  writeFileSync(join(repoDir, 'tests', 'exempt.mjs'), `const b ${eq} "${dynTok}";\n`, 'utf8');
+  writeFileSync(join(repoDir, '.aptmirrorignore'), 'file_skip/\n', 'utf8');
+  execFileSync('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'add ignored and exempt'], { cwd: repoDir, stdio: 'ignore' });
+
+  // P3-7 direct previewRemoteMirrorSync overLimit + secret_detected telemetry checks
+  mkdirSync(join(repoDir, 'z_unexempt'), { recursive: true });
+  writeFileSync(join(repoDir, 'z_unexempt', 'leak.mjs'), `const c ${eq} "${dynTok}";\n`, 'utf8');
+  resetClaudeSshMirrorBlobCache();
+  await assert.rejects(
+    () =>
+      previewRemoteMirrorSync({
+        repoRoot: repoDir,
+        mirrorRoot: '/remote/mirrors',
+        mirrorExcludePatterns: ['extra_glob/'],
+        secretScanExemptPaths: ['tests/exempt.mjs'],
+      }),
+    (err) =>
+      err?.code === 'claude_ssh_secret_detected' &&
+      err?.excludedByMirrorIgnoreCount === 1 &&
+      err?.mirrorIgnoreRuleCount?.file === 1 &&
+      err?.mirrorIgnoreRuleCount?.total === 2 &&
+      err?.hasSecretScanExemptions === true &&
+      Array.isArray(err?.secretScanExemptedFiles) &&
+      err.secretScanExemptedFiles.some((x) => x.path === 'tests/exempt.mjs'),
+  );
+  rmSync(join(repoDir, 'z_unexempt', 'leak.mjs'), { force: true });
+
+  writeFileSync(join(repoDir, 'z_big.bin.txt'), 'a'.repeat(9000), 'utf8');
+  resetClaudeSshMirrorBlobCache();
+  await assert.rejects(
+    () =>
+      previewRemoteMirrorSync({
+        repoRoot: repoDir,
+        mirrorRoot: '/remote/mirrors',
+        maxBundleBytes: 1024,
+        mirrorExcludePatterns: ['extra_glob/'],
+        secretScanExemptPaths: ['tests/exempt.mjs'],
+      }),
+    (err) =>
+      err?.code === 'claude_ssh_bundle_too_large' &&
+      err?.excludedByMirrorIgnoreCount === 1 &&
+      err?.mirrorIgnoreRuleCount?.file === 1 &&
+      err?.hasSecretScanExemptions === true &&
+      Array.isArray(err?.secretScanExemptedFiles) &&
+      err.secretScanExemptedFiles.some((x) => x.path === 'tests/exempt.mjs'),
+  );
+  rmSync(join(repoDir, 'z_big.bin.txt'), { force: true });
+
+  // P3-7 lightweight thread metadata (mirrorExcludedCount & mirrorHasSecretExemptions) without path list
+  const fakeSsh = createFakeSshExe(tempRoot);
+  const harness = createFakeRemoteMirrorHarness(tempRoot);
+  const scopeKey = normalizeKey(repoDir);
+  const coordId = 'conv-coord-p3-meta';
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    workspaceKey: scopeKey,
+    conversationId: coordId,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    defaultBranch: 'dev',
+    title: '[Coordinator] P3 Meta',
+    directiveVersion: 25,
+  };
+  saveRegistry(reg);
+
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    claude: {
+      transport: 'ssh',
+      ssh: {
+        mode: 'remote_mirror',
+        host: 'dev@work-vm',
+        sshBinaryPath: fakeSsh,
+        mirrorRoot: harness.remotePosixRoot,
+        remoteBinaryPath: '~/.local/bin/claude',
+        serialOnly: false,
+      },
+    },
+  });
+  saveSettings({
+    scope: 'project',
+    workspaceKey: scopeKey,
+    claude: {
+      ssh: {
+        secretScanExemptPaths: ['tests/exempt.mjs'],
+      },
+    },
+  });
+
+  const spawned = [];
+  const alivePids = new Set();
+  let nextPid = 82001;
+  const claudeDeps = {
+    execFile: harness.execFileShim,
+    spawn: harness.spawnShim,
+    isPidAlive: (pid) => alivePids.has(Number(pid)),
+    killClaudeProcessTree: async (pid) => {
+      alivePids.delete(Number(pid));
+      return { killed: true, alreadyExited: false };
+    },
+    spawnClaudeTurn: ({ args, eventsFilePath, onExit }) => {
+      const pid = nextPid++;
+      alivePids.add(pid);
+      const inner = unwrapExecShC(args[args.length - 1] || '');
+      const tokMatch = /APT_SSH_RUN_TOKEN='([^']+)'/.exec(inner);
+      appendClaudeHostEvent(eventsFilePath, {
+        type: 'pt.ssh_meta',
+        remotePid: 92000 + pid,
+        runToken: tokMatch ? tokMatch[1] : `tok_${pid}`,
+      });
+      const handle = {
+        pid,
+        finish: (code = 0, sessionId = `sess-p3-${pid}`) => {
+          alivePids.delete(pid);
+          appendClaudeHostEvent(eventsFilePath, { type: 'system', subtype: 'init', session_id: sessionId });
+          appendClaudeHostEvent(eventsFilePath, {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            session_id: sessionId,
+            result: 'Done',
+          });
+          return onExit?.({ code, signal: '' });
+        },
+      };
+      spawned.push(handle);
+      return handle;
+    },
+  };
+
+  resetClaudeSshMirrorBlobCache();
+  const thr = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    threadType: 'review',
+    createWorktree: false,
+    title: 'P3 Meta Turn 1',
+    taskPrompt: 'Inspect',
+    claudeDeps,
+  });
+  assert.equal('secretScanExemptPaths' in (thr.claude?.ssh || {}), false);
+  assert.equal(thr.claude?.ssh?.mirrorExcludedCount, 1);
+  assert.equal(thr.claude?.ssh?.mirrorHasSecretExemptions, true);
+  await spawned[0].finish(0, 'sess-p3-1');
+  await new Promise((r) => setTimeout(r, 30));
+
+  await sendThreadMessage({
+    workspacePath: repoDir,
+    coordinatorId: coordId,
+    threadId: thr.threadId,
+    message: 'Follow up',
+    claudeDeps,
+  });
+  const afterFollowUp = loadRegistry().threads[thr.threadId];
+  assert.equal('secretScanExemptPaths' in (afterFollowUp.claude?.ssh || {}), false);
+  assert.equal(afterFollowUp.claude?.ssh?.mirrorExcludedCount, 1);
+  assert.equal(afterFollowUp.claude?.ssh?.mirrorHasSecretExemptions, true);
+  await spawned[1].finish(0, 'sess-p3-2');
+  await new Promise((r) => setTimeout(r, 30));
+
+  // P3-8 & P3-7 HTTP checks via sidecar driver with zero real SSH dials
+  const sshLogFile = join(tempRoot, 'p3-ssh-invoked.log');
+  const mockLs = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const p = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+      res.setHeader('Content-Type', 'application/json');
+      if (p.endsWith('/GetWorkspaceUris') || p.endsWith('/GetWorkspaceFolders')) {
+        res.end(JSON.stringify({ workspaceUris: [pathToFileURL(repoDir).href] }));
+        return;
+      }
+      res.end('{}');
+    });
+  });
+  await new Promise((resolveStart) => mockLs.listen(0, '127.0.0.1', resolveStart));
+  t.after(() => new Promise((resolveClose) => mockLs.close(resolveClose)));
+  const lsAddress = `127.0.0.1:${mockLs.address().port}`;
+
+  const sdkStub = join(tempRoot, 'p3-sdk-stub.mjs');
+  writeFileSync(
+    sdkStub,
+    `export class Response {
+  constructor(body, init = {}) { this.body = body; this.init = init; }
+  static json(obj, init = {}) { return { body: JSON.stringify(obj), init: { ...init, contentType: 'application/json' } }; }
+  static html(txt, init = {}) { return { body: txt, init: { ...init, contentType: 'text/html; charset=utf-8' } }; }
+}
+export class SidecarApp {
+  constructor() { globalThis.__PT_PAGES = []; globalThis.__PT_ROUTES = []; this.pages = globalThis.__PT_PAGES; this.routes = globalThis.__PT_ROUTES; }
+  page(path, handler) { this.pages.push({ path, handler }); }
+  api(path, handler, method) { this.routes.push({ path, handler, method: String(method || 'GET').toUpperCase() }); }
+  run() {}
+  start() {}
+}
+`,
+    'utf8',
+  );
+  const cpSpy = join(tempRoot, 'p3-cp-spy.mjs');
+  writeFileSync(
+    cpSpy,
+    `import * as realCp from 'pt-real-cp';
+export * from 'pt-real-cp';
+import { appendFileSync } from 'node:fs';
+const LOG = ${JSON.stringify(sshLogFile)};
+const MOCK_SSH = ${JSON.stringify(fakeSsh.toLowerCase())};
+export function execFile(file, args, options, callback) {
+  if (String(file || '').toLowerCase() === MOCK_SSH) appendFileSync(LOG, 'execFile\\n', 'utf8');
+  return realCp.execFile(file, args, options, callback);
+}
+export function spawn(file, args, options) {
+  if (String(file || '').toLowerCase() === MOCK_SSH) appendFileSync(LOG, 'spawn\\n', 'utf8');
+  return realCp.spawn(file, args, options);
+}
+`,
+    'utf8',
+  );
+  const loaderPath = join(tempRoot, 'p3-loader.mjs');
+  writeFileSync(
+    loaderPath,
+    `import { pathToFileURL } from 'node:url';
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'sidecar_sdk') return { url: pathToFileURL(${JSON.stringify(sdkStub)}).href, shortCircuit: true };
+  if (specifier === 'pt-real-cp') return { url: 'node:child_process', shortCircuit: true };
+  if (specifier === 'node:child_process' && (String(ctx?.parentURL || '').includes('claude-ssh.mjs') || String(ctx?.parentURL || '').includes('claude-ssh-mirror.mjs'))) {
+    return { url: pathToFileURL(${JSON.stringify(cpSpy)}).href, shortCircuit: true };
+  }
+  return nextResolve(specifier, ctx);
+}
+`,
+    'utf8',
+  );
+  const driverPath = join(tempRoot, 'p3-driver.mjs');
+  writeFileSync(
+    driverPath,
+    `import http from 'node:http';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loaderPath)}).href);
+await import(pathToFileURL(${JSON.stringify(MAIN_MJS_PATH)}).href);
+const routes = globalThis.__PT_ROUTES || [];
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url || '/', 'http://127.0.0.1');
+  const method = String(req.method || 'GET').toUpperCase();
+  const route = routes.find((r) => r.path === u.pathname && r.method === method);
+  if (!route) { res.statusCode = 404; res.end('{}'); return; }
+  let data = Object.fromEntries(u.searchParams.entries());
+  if (method !== 'GET' && method !== 'HEAD') {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const raw = Buffer.concat(chunks).toString('utf8').trim();
+    if (raw) data = { ...data, ...JSON.parse(raw) };
+  }
+  const out = await route.handler(data, { method, headers: req.headers, url: req.url });
+  if (out && typeof out === 'object' && ('body' in out) && ('init' in out)) {
+    res.statusCode = Number(out.init?.status) || 200;
+    res.setHeader('Content-Type', out.init?.contentType || 'application/json');
+    res.end(String(out.body ?? ''));
+    return;
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(out ?? {}));
+});
+server.listen(0, '127.0.0.1', () => process.stdout.write(JSON.stringify({ port: server.address().port }) + '\\n'));
+`,
+    'utf8',
+  );
+  const child = spawn(process.execPath, [driverPath], {
+    cwd: REPO_ROOT,
+    env: buildTestChildEnv({
+      ANTIGRAVITY_GEMINI_DIR: geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      ANTIGRAVITY_LS_ADDRESS: lsAddress,
+      ANTIGRAVITY_CSRF_TOKEN: 'p3-csrf',
+      CLAUDE_CONFIG_DIR: claudeDir,
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+    }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  t.after(() => { try { child.kill(); } catch {} });
+  let errTxt = '';
+  child.stderr.on('data', (d) => { errTxt += String(d); });
+  const port = await new Promise((resolvePort, rejectPort) => {
+    let out = '';
+    const timer = setTimeout(() => rejectPort(new Error(`Timeout: ${errTxt}`)), 8000);
+    child.stdout.on('data', (c) => {
+      out += String(c);
+      const nl = out.indexOf('\n');
+      if (nl >= 0) { clearTimeout(timer); resolvePort(JSON.parse(out.slice(0, nl)).port); }
+    });
+  });
+
+  // P3-8: GET /api/settings_save and /api/settings_save_get carrying secretScanExemptPaths -> 405
+  for (const getPath of [
+    `/api/settings_save?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&secretScanExemptPaths=${encodeURIComponent('["tests/exempt.mjs"]')}`,
+    `/api/settings_save_get?scope=project&workspaceKey=${encodeURIComponent(scopeKey)}&claude=${encodeURIComponent(JSON.stringify({ ssh: { secretScanExemptPaths: ['tests/exempt.mjs'] } }))}`,
+  ]) {
+    const getRes = await fetch(`http://127.0.0.1:${port}${getPath}`);
+    const getJson = await getRes.json();
+    assert.equal(getRes.status, 405);
+    assert.equal(getJson.ok, false);
+    assert.equal(getJson.statusCode, 405);
+    assert.equal(getJson.errorCode, 'method_not_allowed');
+  }
+
+  // P3-7 over HTTP POST /api/claude_ssh_preview (secret_detected & overLimit branches)
+  writeFileSync(join(repoDir, 'z_unexempt_http.mjs'), `const leak ${eq} "${dynTok}";\n`, 'utf8');
+  const prevSecretRes = await fetch(`http://127.0.0.1:${port}/api/claude_ssh_preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceKey: scopeKey, workspacePath: repoDir, coordinatorId: coordId }),
+  });
+  const prevSecretJson = await prevSecretRes.json();
+  assert.equal(prevSecretJson.ok, false);
+  assert.equal(prevSecretJson.statusCode, 400);
+  assert.equal(prevSecretJson.errorCode, 'claude_ssh_secret_detected');
+  assert.equal(prevSecretJson.excludedByMirrorIgnoreCount, 1);
+  assert.equal(prevSecretJson.mirrorIgnoreRuleCount?.file, 1);
+  assert.equal(prevSecretJson.hasSecretScanExemptions, true);
+  assert.ok(prevSecretJson.secretScanExemptedFiles.some((x) => x.path === 'tests/exempt.mjs'));
+  rmSync(join(repoDir, 'z_unexempt_http.mjs'), { force: true });
+
+  // overLimit HTTP branch (set maxBundleBytes: 1048576 and write >8x text budget file)
+  const limitSaveRes = await fetch(`http://127.0.0.1:${port}/api/settings_save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      scope: 'global',
+      section: 'claude',
+      claude: { ssh: { maxBundleBytes: 1048576 } },
+    }),
+  });
+  assert.equal((await limitSaveRes.json()).ok, true);
+  writeFileSync(join(repoDir, 'z_over_9mb.txt'), Buffer.alloc(9 * 1024 * 1024, 0x61));
+  const prevLimitRes = await fetch(`http://127.0.0.1:${port}/api/claude_ssh_preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceKey: scopeKey, workspacePath: repoDir, coordinatorId: coordId }),
+  });
+  const prevLimitJson = await prevLimitRes.json();
+  assert.equal(prevLimitJson.ok, true);
+  assert.equal(prevLimitJson.overLimit, true);
+  assert.equal(prevLimitJson.excludedByMirrorIgnoreCount, 1);
+  assert.equal(prevLimitJson.mirrorIgnoreRuleCount?.file, 1);
+  assert.equal(prevLimitJson.hasSecretScanExemptions, true);
+  assert.ok(prevLimitJson.secretScanExemptedFiles.some((x) => x.path === 'tests/exempt.mjs'));
+  assert.equal(existsSync(sshLogFile), false, 'P3 HTTP tests must trigger 0 SSH dials');
 });

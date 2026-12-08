@@ -691,10 +691,10 @@ test('Issue #26 I18N & static checks: 3-locale archive modal warns zero-token lo
   const indexHtml = readFileSync(join(REPO_ROOT, 'sidecars/threads/index.html'), 'utf8');
   const storeMjs = readFileSync(join(REPO_ROOT, 'lib/store.mjs'), 'utf8');
 
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*33\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*34\s*;/);
   assert.match(mainMjs, /['"]legacy_topic_split['"]/);
   assert.match(mainMjs, /handleMigrateMemory[\s\S]*?topicId:\s*data\.topicId\s*\|\|\s*data\.topic\s*\|\|\s*''/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*33\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*34\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
   assert.match(
     appJs,
@@ -1212,7 +1212,7 @@ test('Issue #26 Sidecar HTTP routes: /api/state exposes rev 11 + legacy_topic_sp
   const client = await startSidecarMainBridge(t, env);
 
   const stateRes = await client.request(`/api/state?workspace=${encodeURIComponent(repoDir)}`);
-  assert.equal(stateRes.serverInfo?.apiRevision, 33);
+  assert.equal(stateRes.serverInfo?.apiRevision, 34);
   assert.ok(stateRes.serverInfo?.capabilities?.includes('legacy_topic_split'));
 
   const okRes = await client.request('/api/memory_migrate', {
@@ -1227,7 +1227,7 @@ test('Issue #26 Sidecar HTTP routes: /api/state exposes rev 11 + legacy_topic_sp
   assert.equal(okRes.action, 'split_legacy_topic');
   assert.equal(okRes.topicId, 'legacy');
   assert.equal(okRes.coordinatorId, 'coord-http-active');
-  assert.equal(okRes.serverInfo?.apiRevision, 33);
+  assert.equal(okRes.serverInfo?.apiRevision, 34);
   assert.equal(shim.readCalls().length, 1);
 
   const badRes = await client.request(
@@ -1236,7 +1236,7 @@ test('Issue #26 Sidecar HTTP routes: /api/state exposes rev 11 + legacy_topic_sp
   assert.equal(badRes.ok, false);
   assert.equal(badRes.action, 'split_legacy_topic', 'P2-2 error response must echo normalized action');
   assert.match(badRes.error, /Invalid legacy topic ID/);
-  assert.equal(badRes.serverInfo?.apiRevision, 33);
+  assert.equal(badRes.serverInfo?.apiRevision, 34);
   assert.equal(shim.readCalls().length, 1);
 
   const badPostRes = await client.request('/api/memory_migrate', {

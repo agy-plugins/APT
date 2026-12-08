@@ -388,22 +388,24 @@ function extractBalancedFn(source, fnName) {
   throw new Error(`Unbalanced braces for ${fnName}`);
 }
 
-test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ssh_remote_mirror, zero implicit SSH, trilingual I18N parity, 19 CSS infinite blocks & 10 READMEs', () => {
+test('Issue #75 & #80 static contracts: API rev 34, 44 capabilities, claude_ssh_remote_mirror & claude_ssh_mirror_filters, zero implicit SSH, trilingual I18N parity, 19 CSS infinite blocks & 10 READMEs', () => {
   const mainJs = readFileSync(MAIN_MJS_PATH, 'utf8');
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const selfJs = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*33\s*;/);
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*34\s*;/);
   const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 43, `Expected 43 capabilities, got ${caps.length}`);
+  assert.equal(caps.length, 44, `Expected 44 capabilities, got ${caps.length}`);
   assert.ok(caps.includes("'claude_ssh_remote_mirror'"), 'SERVER_CAPABILITIES must include claude_ssh_remote_mirror');
+  assert.ok(caps.includes("'claude_ssh_mirror_filters'"), 'SERVER_CAPABILITIES must include claude_ssh_mirror_filters');
   assert.doesNotMatch(mainJs, /\bexecFileSync\b/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*33\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*34\s*;/);
   assert.match(appJs, /function\s+supportsClaudeSshRemoteMirror\s*\(/);
+  assert.match(appJs, /function\s+supportsClaudeSshMirrorFilters\s*\(/);
   assert.match(mainJs, /buildClaudeProbePayload[\s\S]*?mirrorRoot:/);
   assert.match(mainJs, /buildClaudeProbePayload[\s\S]*?remoteGit:/);
   assert.match(mainJs, /app\.api\(\s*['"]\/api\/claude_ssh_preview['"]\s*,\s*handleClaudeSshPreview\s*,\s*['"]POST['"]\s*\)/);
@@ -438,6 +440,20 @@ test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ss
     'f-claude-ssh-mirror-target',
     'f-claude-ssh-mirror-target-hint',
     'f-claude-ssh-ctx-mode-row',
+    'claude-ssh-mirror-exclude-row',
+    'lbl-set-claude-ssh-mirror-exclude',
+    'val-claude-ssh-mirror-exclude-count',
+    'set-claude-ssh-mirror-exclude',
+    'desc-set-claude-ssh-mirror-exclude',
+    'hint-claude-ssh-mirror-exclude-global',
+    'err-set-claude-ssh-mirror-exclude',
+    'claude-ssh-secret-exempt-row',
+    'lbl-set-claude-ssh-secret-exempt',
+    'val-claude-ssh-secret-exempt-count',
+    'warn-set-claude-ssh-secret-exempt',
+    'set-claude-ssh-secret-exempt',
+    'desc-set-claude-ssh-secret-exempt',
+    'err-set-claude-ssh-secret-exempt',
   ]) {
     assert.ok(indexHtml.includes(`id="${id}"`), `index.html missing #${id}`);
   }
@@ -474,6 +490,16 @@ test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ss
   assert.equal(themeCss.includes('.claude-ssh-preview-section-title'), false, 'P3-6: dead .claude-ssh-preview-section-title CSS must be removed');
   assert.match(themeCss, /:root\[data-status-tint="off"\]\s+[\s\S]*?\.o2-ssh-pill\.is-mirror/, 'Audit 6: dark data-status-tint="off" must target .o2-ssh-pill.is-mirror explicitly');
   assert.match(themeCss, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+[\s\S]*?\.o2-ssh-pill\.is-mirror/, 'Audit 6: light data-status-tint="off" must target .o2-ssh-pill.is-mirror explicitly');
+  assert.match(themeCss, /\.claude-ssh-filter-field/);
+  assert.match(themeCss, /\.claude-ssh-filter-textarea/);
+  assert.match(themeCss, /\.claude-ssh-inline-err/);
+  assert.match(themeCss, /\.claude-ssh-exempt-danger-box/);
+  assert.match(themeCss, /\.claude-ssh-preview-result\.is-exempt/);
+  assert.match(themeCss, /\.claude-ssh-preview-exempt-banner/);
+  assert.match(themeCss, /\.claude-ssh-preview-filter-meta/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\s+\.claude-ssh-exempt-danger-box/);
+  assert.match(themeCss, /:root\[data-status-tint="off"\]\s+\.claude-ssh-exempt-danger-box/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.claude-ssh-exempt-danger-box/);
   assert.match(indexHtml, /id="btn-claude-ssh-cleanup-switch"\s+class="pt-switch is-on"\s+role="switch"\s+aria-checked="true"/);
   assert.match(indexHtml, /id="btn-claude-ssh-serial-switch"\s+class="pt-switch is-on"\s+role="switch"\s+aria-checked="true"/);
   assert.match(cssStripped, /\.pt-switch\.is-on,\s*\.pt-switch\[aria-checked="true"\]/);
@@ -514,6 +540,22 @@ test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ss
     'claudeSshMirrorTargetInvalidOption',
     'claudeSshMirrorTargetInvalidBlock',
     'claudeSshPreviewListMore',
+    'claudeSshMirrorExcludeLabel',
+    'claudeSshMirrorExcludeGlobalInherited',
+    'claudeSshMirrorExcludeCountMeta',
+    'claudeSshSecretExemptLabel',
+    'claudeSshSecretExemptWarn',
+    'claudeSshSecretExemptCountMeta',
+    'claudeSshPreviewExemptBannerTitle',
+    'claudeSshPreviewExemptBannerDesc',
+    'claudeSshPreviewExemptHitMeta',
+    'claudeSshMirrorFilterSummary',
+    'claudeSshPreviewReasonMirrorIgnore',
+    'claudeErrMirrorIgnoreInvalid',
+    'claudeErrMirrorExcludeInvalid',
+    'claudeErrExemptGlobalForbidden',
+    'claudeErrExemptPathInvalid',
+    'claudeErrExemptSensitiveForbidden',
   ]) {
     assert.ok(enKeys.includes(reqKey), `Missing I18N key ${reqKey}`);
   }
@@ -548,10 +590,14 @@ test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ss
     const lines = txt.split(/\r?\n/);
     const detailsIdx = lines.findIndex((l) => l.includes('<details>'));
     assert.ok(detailsIdx >= 0 && detailsIdx <= 70, `${readmeName} <details> idx ${detailsIdx} > 70`);
-    assert.ok(txt.includes('rev 33'), `${readmeName} missing rev 33`);
-    assert.ok(txt.includes('43'), `${readmeName} missing 43 capabilities`);
+    assert.ok(txt.includes('rev 34'), `${readmeName} missing rev 34`);
+    assert.ok(txt.includes('44'), `${readmeName} missing 44 capabilities`);
     assert.ok(txt.includes('claude_ssh_remote_mirror'), `${readmeName} missing claude_ssh_remote_mirror`);
+    assert.ok(txt.includes('claude_ssh_mirror_filters'), `${readmeName} missing claude_ssh_mirror_filters`);
     assert.ok(txt.includes('remote_mirror'), `${readmeName} missing remote_mirror`);
+    assert.ok(txt.includes('.aptmirrorignore'), `${readmeName} missing .aptmirrorignore`);
+    assert.ok(txt.includes('mirrorExcludePatterns'), `${readmeName} missing mirrorExcludePatterns`);
+    assert.ok(txt.includes('secretScanExemptPaths'), `${readmeName} missing secretScanExemptPaths`);
     assert.ok(txt.includes('claude-ssh-mirror.mjs'), `${readmeName} missing claude-ssh-mirror.mjs`);
     assert.ok(txt.includes('39'), `${readmeName} missing 39 drift watch files`);
   }
@@ -781,7 +827,7 @@ test('Issue #75 Phase 2 Frontend UI VM: 3-state SSH mirror settings, validation,
   vm.createContext(ctx);
   vm.runInContext(
     `
-    const EXPECTED_SERVER_API_REVISION = 33;
+    const EXPECTED_SERVER_API_REVISION = 34;
     const API_READ_TIMEOUT_MS = 10000;
     const CLAUDE_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
     const CODEX_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -791,8 +837,8 @@ test('Issue #75 Phase 2 Frontend UI VM: 3-state SSH mirror settings, validation,
     let curLocale = 'en';
     ${appJs.slice(i18nStart, i18nEnd)}
     function L() { return I18N[curLocale] || I18N.en; }
-    let serverApiRevision = 33;
-    let serverCapabilities = new Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror']);
+    let serverApiRevision = 34;
+    let serverCapabilities = new Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters']);
     let settingsScreenOpen = true;
     let modelMenuOpen = false;
     let slashMenuOpen = false;
@@ -1345,10 +1391,10 @@ process.exit(0);
     mockSshScriptPath,
   });
 
-  // 1. HTML boot meta & rev 33 headers
+  // 1. HTML boot meta & rev 34 headers
   const rootRes = await sidecar.request('/');
   assert.equal(rootRes.status, 200);
-  assert.equal(rootRes.headers.get('x-pt-api-revision'), '33');
+  assert.equal(rootRes.headers.get('x-pt-api-revision'), '34');
   assert.equal(readSshInvocationCount(), 0);
 
   // 2. Save remote_mirror configuration with 0 SSH spawns
@@ -1377,8 +1423,9 @@ process.exit(0);
     },
   });
   assert.equal(saveRes.json.ok, true);
-  assert.equal(saveRes.json.serverInfo.apiRevision, 33);
+  assert.equal(saveRes.json.serverInfo.apiRevision, 34);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_remote_mirror'), true);
+  assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
   assert.equal(saveRes.json.effective.claude.ssh.mode, 'remote_mirror');
   assert.equal(saveRes.json.effective.claude.ssh.mirrorRoot, '~/.apt-mirrors');
   assert.equal(saveRes.json.effective.claude.ssh.maxBundleBytes, 1048576);
@@ -1640,8 +1687,8 @@ test('thr-660 review regressions: P2-1 invalid mirror target guard, P3-1..P3-6 U
     DEFAULT_AGY_IMAGE_MIME_TYPES: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
     API_READ_TIMEOUT_MS: 5000,
     serverInfo: {
-      apiRevision: 33,
-      capabilities: ['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror'],
+      apiRevision: 34,
+      capabilities: ['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters'],
     },
     curLocale: 'zh-CN',
     settingsScope: 'global',
@@ -3093,4 +3140,722 @@ test('thr-675 UI regressions: save failure/throw recovery, pre-await draft snaps
   const afterGlobalStdinGet = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
   assert.equal(afterGlobalStdinGet.json.effective.claude.global.ssh.mode, 'stdin_review');
   assert.equal(afterGlobalStdinGet.json.effective.claude.global.ssh.serialOnly, true);
+});
+
+test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, project-only danger lock, hidden-draft safety, preview exempt warning banner, trilingual errors & 0 SSH dials', async (t) => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const maxMapMatch = /const MAX_CLAUDE_SSH_PATH_MAPPINGS\s*=\s*\d+\s*;/.exec(appJs);
+  const mirrorLimMatch = /const CLAUDE_SSH_MIRROR_LIMITS\s*=\s*\{[\s\S]*?\};/.exec(appJs);
+  assert.ok(maxMapMatch && mirrorLimMatch);
+
+  const byId = new Map();
+  const makeEl = (id, tag = 'div') => {
+    const listeners = new Map();
+    const attrs = new Map();
+    const classes = new Set();
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      hidden: false,
+      disabled: false,
+      value: '',
+      placeholder: '',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      dataset: {},
+      className: '',
+      scrollHeight: 100,
+      scrollTop: 0,
+      children: [],
+      options: [],
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        toggle(c, f) {
+          if (f === undefined) {
+            if (classes.has(c)) classes.delete(c);
+            else classes.add(c);
+          } else if (f) {
+            classes.add(c);
+          } else {
+            classes.delete(c);
+          }
+        },
+        contains(c) { return classes.has(c); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener(ev, fn) {
+        const list = listeners.get(ev) || [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+      trigger(ev) {
+        for (const fn of listeners.get(ev) || []) fn({ target: el });
+      },
+      appendChild(ch) {
+        el.children.push(ch);
+        ch.parentNode = el;
+      },
+      focus() {},
+      remove() {},
+    };
+    byId.set(id, el);
+    return el;
+  };
+
+  for (const [id, tag] of [
+    ['settings-card-claude', 'div'],
+    ['claude-settings-err', 'div'],
+    ['btn-claude-save', 'button'],
+    ['btn-claude-reset', 'button'],
+    ['btn-settings-save', 'button'],
+    ['btn-settings-reset', 'button'],
+    ['settings-err', 'div'],
+    ['claude-transport-group', 'div'],
+    ['claude-binary-row', 'div'],
+    ['claude-ssh-section', 'div'],
+    ['claude-ssh-local-bin-row', 'div'],
+    ['claude-ssh-stdin-section', 'div'],
+    ['claude-ssh-mirror-section', 'div'],
+    ['claude-ssh-remote-section', 'div'],
+    ['claude-ssh-serial-row', 'div'],
+    ['claude-ssh-mirror-exclude-row', 'div'],
+    ['lbl-set-claude-ssh-mirror-exclude', 'label'],
+    ['val-claude-ssh-mirror-exclude-count', 'span'],
+    ['set-claude-ssh-mirror-exclude', 'textarea'],
+    ['desc-set-claude-ssh-mirror-exclude', 'div'],
+    ['hint-claude-ssh-mirror-exclude-global', 'div'],
+    ['err-set-claude-ssh-mirror-exclude', 'div'],
+    ['claude-ssh-secret-exempt-row', 'div'],
+    ['lbl-set-claude-ssh-secret-exempt', 'label'],
+    ['val-claude-ssh-secret-exempt-count', 'span'],
+    ['warn-set-claude-ssh-secret-exempt', 'div'],
+    ['set-claude-ssh-secret-exempt', 'textarea'],
+    ['desc-set-claude-ssh-secret-exempt', 'div'],
+    ['err-set-claude-ssh-secret-exempt', 'div'],
+    ['btn-claude-tr-inherit', 'button'],
+    ['btn-claude-tr-local', 'button'],
+    ['btn-claude-tr-ssh', 'button'],
+    ['btn-claude-ssh-mode-inherit', 'button'],
+    ['btn-claude-ssh-mode-stdin', 'button'],
+    ['btn-claude-ssh-mode-mirror', 'button'],
+    ['btn-claude-ssh-mode-remote', 'button'],
+    ['btn-claude-ssh-cleanup-switch', 'button'],
+    ['claude-ssh-cleanup-seg', 'div'],
+    ['btn-claude-ssh-cleanup-inherit', 'button'],
+    ['btn-claude-ssh-cleanup-on', 'button'],
+    ['btn-claude-ssh-cleanup-off', 'button'],
+    ['btn-claude-ssh-serial-switch', 'button'],
+    ['claude-ssh-serial-seg', 'div'],
+    ['btn-claude-ssh-serial-inherit', 'button'],
+    ['btn-claude-ssh-serial-on', 'button'],
+    ['btn-claude-ssh-serial-off', 'button'],
+    ['claude-ssh-mappings-list', 'div'],
+    ['btn-claude-ssh-add-mapping', 'button'],
+    ['set-claude-ssh-host', 'input'],
+    ['set-claude-ssh-port', 'input'],
+    ['set-claude-ssh-remote-bin', 'input'],
+    ['set-claude-ssh-timeout', 'input'],
+    ['set-claude-ssh-bin', 'input'],
+    ['set-claude-ssh-remote-cwd', 'input'],
+    ['set-claude-ssh-max-payload', 'input'],
+    ['set-claude-ssh-mirror-root', 'input'],
+    ['set-claude-ssh-max-bundle-mb', 'input'],
+    ['val-claude-ssh-max-bundle-bytes', 'span'],
+    ['set-claude-ssh-snapshot-ttl', 'input'],
+    ['set-claude-ssh-max-snapshots', 'input'],
+    ['set-claude-default-model', 'select'],
+    ['set-claude-custom-model', 'input'],
+    ['set-claude-default-effort', 'select'],
+    ['claude-status-badge', 'span'],
+    ['f-claude-ssh-mirror-target', 'select'],
+    ['btn-claude-ssh-preview', 'button'],
+    ['claude-ssh-preview-result', 'div'],
+  ]) {
+    makeEl(id, tag);
+  }
+
+  let apiImpl = async () => ({ ok: true });
+  const apiPosts = [];
+  const toasts = [];
+  const claudeToasts = [];
+
+  const ctx = {
+    URLSearchParams,
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    JSON,
+    document: {
+      getElementById: (id) => byId.get(id) || null,
+      createElement: (tag) => makeEl(`dyn-${Math.random()}`, tag),
+    },
+    ICONS: { close: 'x', image: 'img', folder: 'dir' },
+    serverInfo: {
+      apiRevision: 34,
+      capabilities: ['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters'],
+    },
+    EXPECTED_SERVER_API_REVISION: 34,
+    serverApiRevision: 34,
+    serverCapabilities: new Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters']),
+    curLocale: 'en',
+    settingsScope: 'global',
+    activeScopeKey: 'repo-a',
+    scopeEpoch: 1,
+    settingsSaving: false,
+    settingsDirtyByUser: false,
+    claudeSaving: false,
+    claudeDirtyByUser: false,
+    claudeProbeLoading: false,
+    claudeProbeInFlight: null,
+    claudeProbeLoadedAt: 0,
+    claudeProbeReqSeq: 0,
+    lastClaudeProbe: { installed: true, transport: 'ssh', needsManualProbe: true, checked: false },
+    claudeDraftTransport: 'ssh',
+    claudeDraftSshMode: 'remote_mirror',
+    claudeDraftSshSerial: 'false',
+    claudeDraftSshCleanup: 'true',
+    claudeDraftPermMode: 'follow',
+    claudeDraftSshMappings: [],
+    dispatchEngineOverride: 'claude',
+    dispatchThreadMode: 'review',
+    dispatchInFlight: false,
+    lastHasGitRepo: true,
+    claudeSshPreviewState: null,
+    claudeSshPreviewBusy: false,
+    claudeSshPreviewReqSeq: 0,
+    lastSnap: { scopeKey: 'repo-a', threads: [] },
+    loadedSettingsData: {
+      scopeKey: 'repo-a',
+      settings: { global: {}, projects: {} },
+      effective: {
+        claude: {
+          transport: 'ssh',
+          global: {
+            transport: 'ssh',
+            ssh: {
+              mode: 'remote_mirror',
+              host: 'work-vm',
+              mirrorRoot: '~/.apt-mirrors',
+              maxBundleBytes: 52428800,
+              snapshotTtlHours: 48,
+              maxSnapshots: 12,
+              cleanupMirrorOnArchive: false,
+              serialOnly: false,
+              mirrorExcludePatterns: ['dist/', '*.log'],
+            },
+          },
+          project: {
+            transport: 'inherit',
+            ssh: {
+              mode: 'inherit',
+              mirrorExcludePatterns: ['coverage/**'],
+              secretScanExemptPaths: ['tests/fixtures/fake.mjs'],
+            },
+          },
+          ssh: {
+            mode: 'remote_mirror',
+            host: 'work-vm',
+            mirrorRoot: '~/.apt-mirrors',
+            maxBundleBytes: 52428800,
+            snapshotTtlHours: 48,
+            maxSnapshots: 12,
+            cleanupMirrorOnArchive: false,
+            serialOnly: false,
+            mirrorExcludePatterns: ['coverage/**'],
+            secretScanExemptPaths: ['tests/fixtures/fake.mjs'],
+          },
+        },
+      },
+    },
+    elClaudeCard: byId.get('settings-card-claude'),
+    elClaudeSettingsErr: byId.get('claude-settings-err'),
+    elBtnClaudeSave: byId.get('btn-claude-save'),
+    elBtnClaudeReset: byId.get('btn-claude-reset'),
+    elBtnSettingsSave: byId.get('btn-settings-save'),
+    elBtnSettingsReset: byId.get('btn-settings-reset'),
+    elSettingsErr: byId.get('settings-err'),
+    elClaudeTransportGroup: byId.get('claude-transport-group'),
+    elClaudeBinaryRow: byId.get('claude-binary-row'),
+    elClaudeSshSection: byId.get('claude-ssh-section'),
+    elClaudeSshLocalBinRow: byId.get('claude-ssh-local-bin-row'),
+    elClaudeSshStdinSection: byId.get('claude-ssh-stdin-section'),
+    elClaudeSshMirrorSection: byId.get('claude-ssh-mirror-section'),
+    elClaudeSshRemoteSection: byId.get('claude-ssh-remote-section'),
+    elClaudeSshSerialRow: byId.get('claude-ssh-serial-row'),
+    elClaudeSshMirrorExcludeRow: byId.get('claude-ssh-mirror-exclude-row'),
+    elSetClaudeSshMirrorExclude: byId.get('set-claude-ssh-mirror-exclude'),
+    elValClaudeSshMirrorExcludeCount: byId.get('val-claude-ssh-mirror-exclude-count'),
+    elHintClaudeSshMirrorExcludeGlobal: byId.get('hint-claude-ssh-mirror-exclude-global'),
+    elErrSetClaudeSshMirrorExclude: byId.get('err-set-claude-ssh-mirror-exclude'),
+    elClaudeSshSecretExemptRow: byId.get('claude-ssh-secret-exempt-row'),
+    elSetClaudeSshSecretExempt: byId.get('set-claude-ssh-secret-exempt'),
+    elValClaudeSshSecretExemptCount: byId.get('val-claude-ssh-secret-exempt-count'),
+    elErrSetClaudeSshSecretExempt: byId.get('err-set-claude-ssh-secret-exempt'),
+    elBtnClaudeTrInherit: byId.get('btn-claude-tr-inherit'),
+    elBtnClaudeTrLocal: byId.get('btn-claude-tr-local'),
+    elBtnClaudeTrSsh: byId.get('btn-claude-tr-ssh'),
+    elBtnClaudeSshModeInherit: byId.get('btn-claude-ssh-mode-inherit'),
+    elBtnClaudeSshModeStdin: byId.get('btn-claude-ssh-mode-stdin'),
+    elBtnClaudeSshModeMirror: byId.get('btn-claude-ssh-mode-mirror'),
+    elBtnClaudeSshModeRemote: byId.get('btn-claude-ssh-mode-remote'),
+    elBtnClaudeSshCleanupSwitch: byId.get('btn-claude-ssh-cleanup-switch'),
+    elClaudeSshCleanupSeg: byId.get('claude-ssh-cleanup-seg'),
+    elBtnClaudeSshCleanupInherit: byId.get('btn-claude-ssh-cleanup-inherit'),
+    elBtnClaudeSshCleanupOn: byId.get('btn-claude-ssh-cleanup-on'),
+    elBtnClaudeSshCleanupOff: byId.get('btn-claude-ssh-cleanup-off'),
+    elBtnClaudeSshSerialSwitch: byId.get('btn-claude-ssh-serial-switch'),
+    elClaudeSshSerialSeg: byId.get('claude-ssh-serial-seg'),
+    elBtnClaudeSshSerialInherit: byId.get('btn-claude-ssh-serial-inherit'),
+    elBtnClaudeSshSerialOn: byId.get('btn-claude-ssh-serial-on'),
+    elBtnClaudeSshSerialOff: byId.get('btn-claude-ssh-serial-off'),
+    elClaudeSshMappingsList: byId.get('claude-ssh-mappings-list'),
+    elBtnClaudeSshAddMapping: byId.get('btn-claude-ssh-add-mapping'),
+    elSetClaudeSshHost: byId.get('set-claude-ssh-host'),
+    elSetClaudeSshPort: byId.get('set-claude-ssh-port'),
+    elSetClaudeSshRemoteBin: byId.get('set-claude-ssh-remote-bin'),
+    elSetClaudeSshTimeout: byId.get('set-claude-ssh-timeout'),
+    elSetClaudeSshBin: byId.get('set-claude-ssh-bin'),
+    elSetClaudeSshRemoteCwd: byId.get('set-claude-ssh-remote-cwd'),
+    elSetClaudeSshMaxPayload: byId.get('set-claude-ssh-max-payload'),
+    elSetClaudeSshMirrorRoot: byId.get('set-claude-ssh-mirror-root'),
+    elSetClaudeSshMaxBundleMb: byId.get('set-claude-ssh-max-bundle-mb'),
+    elValClaudeSshMaxBundleBytes: byId.get('val-claude-ssh-max-bundle-bytes'),
+    elSetClaudeSshSnapshotTtl: byId.get('set-claude-ssh-snapshot-ttl'),
+    elSetClaudeSshMaxSnapshots: byId.get('set-claude-ssh-max-snapshots'),
+    elSetClaudeDefaultModel: byId.get('set-claude-default-model'),
+    elSetClaudeCustomModel: byId.get('set-claude-custom-model'),
+    elSetClaudeCustomWrap: makeEl('set-claude-custom-wrap', 'div'),
+    elSetClaudeDefaultEffort: byId.get('set-claude-default-effort'),
+    elSetClaudeBinary: makeEl('set-claude-binary', 'input'),
+    elClaudeStatusBadge: byId.get('claude-status-badge'),
+    elClaudeGitBashRow: makeEl('claude-git-bash-row', 'div'),
+    elClaudeInstallHintRow: makeEl('claude-install-hint-row', 'div'),
+    elClaudeInstallCmdCode: makeEl('claude-install-cmd-code', 'code'),
+    elClaudeLoginHintRow: makeEl('claude-login-hint-row', 'div'),
+    elClaudeLoginCmdCode: makeEl('claude-login-cmd-code', 'code'),
+    elClaudeSshProbeActions: makeEl('claude-ssh-probe-actions', 'div'),
+    elClaudeSshHostRow: makeEl('claude-ssh-host-row', 'div'),
+    elClaudeSshDirRow: makeEl('claude-ssh-dir-row', 'div'),
+    elClaudeSshGitRow: makeEl('claude-ssh-git-row', 'div'),
+    elClaudeSshClientRow: makeEl('claude-ssh-client-row', 'div'),
+    elClaudeSshMirrorLockNote: makeEl('claude-ssh-mirror-lock-note', 'div'),
+    elClaudeSshStdinLockNote: makeEl('claude-ssh-stdin-lock-note', 'div'),
+    elBtnClaudeSshTest: makeEl('btn-claude-ssh-test', 'button'),
+    elBtnClaudeRefresh: makeEl('btn-claude-refresh', 'button'),
+    elBtnClaudeCopyInstall: makeEl('btn-claude-copy-install', 'button'),
+    elBtnClaudeCopyLogin: makeEl('btn-claude-copy-login', 'button'),
+    elClaudeUnsupportedHint: makeEl('claude-unsupported-hint', 'div'),
+    elClaudeSettingsToast: makeEl('claude-settings-toast', 'div'),
+    elValClaudeAuthStatus: makeEl('val-claude-auth-status', 'span'),
+    elValClaudeBinStatus: makeEl('val-claude-bin-status', 'span'),
+    elValClaudeGitBashStatus: makeEl('val-claude-git-bash-status', 'span'),
+    elValClaudeSshClientStatus: makeEl('val-claude-ssh-client-status', 'span'),
+    elValClaudeSshDirStatus: makeEl('val-claude-ssh-dir-status', 'span'),
+    elValClaudeSshGitStatus: makeEl('val-claude-ssh-git-status', 'span'),
+    elValClaudeSshMappingsCount: makeEl('val-claude-ssh-mappings-count', 'span'),
+    elValClaudeSshProbeHost: makeEl('val-claude-ssh-probe-host', 'span'),
+    elValClaudeSshProbeNote: makeEl('val-claude-ssh-probe-note', 'span'),
+    elFClaudeSshMirrorTarget: byId.get('f-claude-ssh-mirror-target'),
+    elBtnClaudeSshPreview: byId.get('btn-claude-ssh-preview'),
+    elClaudeSshPreviewResult: byId.get('claude-ssh-preview-result'),
+    syncSettingsActionState: () => {},
+    readSettingsAgySlotValue: () => 'inherit',
+    sanitizeDraftClaudeModel: (s) => String(s || '').trim(),
+    syncClaudePermButtons: () => {},
+    syncClaudeDefaultsInputs: () => {},
+    syncClaudeSshSerialControls: () => {},
+    renderClaudeSshMappingsList: () => {},
+    resetClaudeProbeState: () => {},
+    renderSettingsScreen: () => {},
+    loadSettingsData: () => {},
+    resetSettingsRowDrafts: () => {},
+    readSettingsSlotValue: () => 'inherit',
+    buildUnifiedSettingsCodexPatch: () => null,
+    buildUnifiedSettingsClaudePatch: () => null,
+    supportsClaudeEngine: () => true,
+    supportsClaudeSshTransport: () => true,
+    supportsClaudeSshRemoteMirror: () => true,
+    settingsScreenOpen: true,
+    openThreadId: '',
+    openThreadObj: null,
+    refreshOpenThread: async () => {},
+    loadClaudeProbe: async () => {},
+    getCurrentEffectiveSettings: () => ctx.loadedSettingsData.effective,
+    isDispatchDrawerOpen: () => false,
+    syncDispatchClaudeSshUi: () => {},
+    formatSshPayloadSize: (n) => `${Number(n) || 0} B`,
+    syncHostConversationScope: async () => {},
+    buildScopePayload: (o = {}) => ({ workspaceKey: 'repo-a', workspacePath: '/repo-a', ...o }),
+    postApi: async (url, _get, payload, opts) => {
+      apiPosts.push({ url, payload, opts });
+      return await apiImpl(url, payload, opts);
+    },
+    flashToast: (msg, tone) => toasts.push({ msg, tone }),
+    clearToast: () => {},
+    flashClaudeToast: (msg, tone) => claudeToasts.push({ msg, tone }),
+    clearClaudeToast: () => {},
+    api: {},
+  };
+
+  vm.createContext(ctx);
+  vm.runInContext(
+    `
+    ${appJs.slice(i18nStart, i18nEnd)}
+    function L() { return I18N[curLocale] || I18N.en; }
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    ${maxMapMatch[0]}
+    ${mirrorLimMatch[0]}
+    ${extractBalancedFn(appJs, 'supportsClaudeSshMirrorFilters')}
+    ${extractBalancedFn(appJs, 'parseAndValidateClaudeSshMirrorExcludeText')}
+    ${extractBalancedFn(appJs, 'isClaudeSshSensitiveExemptPath')}
+    ${extractBalancedFn(appJs, 'parseAndValidateClaudeSshSecretExemptText')}
+    ${extractBalancedFn(appJs, 'normalizeClaudeSshModeValue')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorRootInput')}
+    ${extractBalancedFn(appJs, 'parseClaudeSshMirrorBundleBytes')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleInput')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleMeta')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorInputs')}
+    ${extractBalancedFn(appJs, 'getClaudeSettingsScopeInfo')}
+    ${extractBalancedFn(appJs, 'getClaudeDraftEffectiveTransport')}
+    ${extractBalancedFn(appJs, 'getClaudeDraftEffectiveSshMode')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshCleanupControls')}
+    ${extractBalancedFn(appJs, 'buildClaudeSshSettingsDraftFromInputs')}
+    ${extractBalancedFn(appJs, 'renderClaudeSettingsCard')}
+    ${extractBalancedFn(appJs, 'submitClaudeSettingsSave')}
+    ${extractBalancedFn(appJs, 'renderDispatchClaudeSshPreviewResult')}
+    ${extractBalancedFn(appJs, 'invalidateDispatchClaudeSshPreview')}
+    ${extractBalancedFn(appJs, 'formatDispatchErrorMessage')}
+    for (const inp of [elSetClaudeSshMirrorExclude, elSetClaudeSshSecretExempt]) {
+      if (!inp) continue;
+      inp.addEventListener('input', () => {
+        claudeDirtyByUser = true;
+        renderClaudeSettingsCard(false);
+      });
+    }
+    this.api = {
+      I18N,
+      supportsClaudeSshMirrorFilters,
+      parseAndValidateClaudeSshMirrorExcludeText,
+      isClaudeSshSensitiveExemptPath,
+      parseAndValidateClaudeSshSecretExemptText,
+      buildClaudeSshSettingsDraftFromInputs,
+      renderClaudeSettingsCard,
+      submitClaudeSettingsSave,
+      renderDispatchClaudeSshPreviewResult,
+      invalidateDispatchClaudeSshPreview,
+      formatDispatchErrorMessage,
+      setState(patch = {}) { Object.assign(globalThis, patch); },
+      getState() {
+        return { claudeDirtyByUser, claudeSshPreviewState, claudeSshPreviewReqSeq, serverApiRevision };
+      },
+    };
+    `,
+    ctx,
+  );
+
+  // 1. Global tab: Layer A visible with saved patterns; Layer B strictly hidden and never in global draft
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(byId.get('claude-ssh-mirror-exclude-row').hidden, false);
+  assert.equal(byId.get('claude-ssh-secret-exempt-row').hidden, true);
+  assert.equal(byId.get('hint-claude-ssh-mirror-exclude-global').hidden, true);
+  assert.equal(byId.get('set-claude-ssh-mirror-exclude').value, 'dist/\n*.log');
+  assert.equal(byId.get('val-claude-ssh-mirror-exclude-count').textContent, '2/128');
+
+  const globalDraft = ctx.api.buildClaudeSshSettingsDraftFromInputs('global', ctx.loadedSettingsData.effective.claude);
+  assert.deepEqual([...globalDraft.mirrorExcludePatterns], ['dist/', '*.log']);
+  assert.equal('secretScanExemptPaths' in globalDraft, false, 'Global draft must NEVER include secretScanExemptPaths');
+
+  // 2. Layer A validation + blank/# comments + dedup + error banner blocking settings_save
+  const mirrorExclInput = byId.get('set-claude-ssh-mirror-exclude');
+  const mirrorExclErr = byId.get('err-set-claude-ssh-mirror-exclude');
+  mirrorExclInput.value = '# comment\n\n  dist/ \n!negate.js\n';
+  mirrorExclInput.trigger('input');
+  assert.equal(ctx.api.getState().claudeDirtyByUser, true);
+  assert.equal(mirrorExclErr.hidden, false);
+  assert.match(mirrorExclErr.textContent, /negation|!/i);
+
+  const postBeforeInvalidExcl = apiPosts.length;
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(apiPosts.length, postBeforeInvalidExcl, 'Invalid Layer A pattern must block /api/settings_save');
+  assert.equal(byId.get('claude-settings-err').hidden, false);
+
+  mirrorExclInput.value = '  ./dot-bad/ ';
+  mirrorExclInput.trigger('input');
+  assert.equal(mirrorExclErr.hidden, false);
+
+  mirrorExclInput.value = '# header comment\n\ndist/\ndist/\n*.tmp\n';
+  mirrorExclInput.trigger('input');
+  assert.equal(mirrorExclErr.hidden, true);
+  assert.equal(byId.get('val-claude-ssh-mirror-exclude-count').textContent, '2/128');
+
+  // 3. Switch to Project tab: BOTH Layer A & Layer B visible + inherited global Layer A hint (trilingual)
+  ctx.api.setState({ settingsScope: 'project', claudeDirtyByUser: false });
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(byId.get('claude-ssh-mirror-exclude-row').hidden, false);
+  assert.equal(byId.get('claude-ssh-secret-exempt-row').hidden, false);
+  assert.equal(byId.get('hint-claude-ssh-mirror-exclude-global').hidden, false);
+  assert.match(byId.get('hint-claude-ssh-mirror-exclude-global').textContent, /dist\/, \*\.log/);
+  assert.equal(byId.get('set-claude-ssh-secret-exempt').value, 'tests/fixtures/fake.mjs');
+  assert.equal(byId.get('val-claude-ssh-secret-exempt-count').textContent, '1/64');
+
+  // Layer B rejects wildcards, backslash, leading / or ~, trailing /, drive prefix, ., .., sensitive paths
+  const exemptInput = byId.get('set-claude-ssh-secret-exempt');
+  const exemptErr = byId.get('err-set-claude-ssh-secret-exempt');
+  for (const badPath of [
+    'tests/*.mjs',
+    'tests\\a.mjs',
+    '/abs/path.mjs',
+    '~/home/path.mjs',
+    'tests/dir/',
+    'C:foo.mjs',
+    'a/../b.mjs',
+    '.git/config',
+    '.env.production',
+    'package-lock.json',
+    'keys/id_rsa',
+  ]) {
+    exemptInput.value = badPath;
+    exemptInput.trigger('input');
+    assert.equal(exemptErr.hidden, false, `Expected error on invalid Layer B path "${badPath}"`);
+  }
+
+  exemptInput.value = '\ntests/fixtures/a.mjs\ntests/fixtures/a.mjs\ndocs/mock.md\n';
+  exemptInput.trigger('input');
+  assert.equal(exemptErr.hidden, true);
+  assert.equal(byId.get('val-claude-ssh-secret-exempt-count').textContent, '2/64');
+
+  // Saving project settings passes { timeoutMs: 0, allowGetFallback: false } and invalidates preview
+  apiImpl = async (_url, payload) => {
+    const effCopy = JSON.parse(JSON.stringify(ctx.loadedSettingsData.effective));
+    effCopy.claude.project.ssh = { ...effCopy.claude.project.ssh, ...payload.claude.ssh };
+    effCopy.claude.ssh = { ...effCopy.claude.ssh, ...payload.claude.ssh };
+    return { ok: true, settings: ctx.loadedSettingsData.settings, effective: effCopy };
+  };
+  ctx.api.setState({
+    claudeSshPreviewState: { ok: true, sshMode: 'remote_mirror', includedFiles: ['a.mjs'] },
+  });
+  const seqBeforeSave = ctx.api.getState().claudeSshPreviewReqSeq;
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(
+    byId.get('claude-settings-err').hidden,
+    true,
+    `Unexpected claude-settings-err before save: ${byId.get('claude-settings-err').textContent}`,
+  );
+  const lastPost = apiPosts[apiPosts.length - 1];
+  assert.equal(lastPost.url, '/api/settings_save');
+  assert.equal(lastPost.opts.timeoutMs, 0);
+  assert.equal(lastPost.opts.allowGetFallback, false);
+  assert.deepEqual([...lastPost.payload.claude.ssh.secretScanExemptPaths], ['tests/fixtures/a.mjs', 'docs/mock.md']);
+  assert.equal(ctx.api.getState().claudeSshPreviewState, null, 'Saving filters must invalidate preview');
+  assert.ok(ctx.api.getState().claudeSshPreviewReqSeq > seqBeforeSave);
+
+  // 4. Switching away from remote_mirror with INVALID hidden drafts preserves saved valid values and does NOT block save
+  mirrorExclInput.value = '!invalid-hidden-rule';
+  exemptInput.value = 'tests/*.wildcard-invalid.mjs';
+  ctx.api.setState({ claudeDraftSshMode: 'stdin_review' });
+  ctx.api.renderClaudeSettingsCard(false);
+  assert.equal(byId.get('claude-ssh-mirror-section').hidden, true);
+  const stdinSaveBefore = apiPosts.length;
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(apiPosts.length, stdinSaveBefore + 1, 'Hidden invalid mirror filter drafts must NOT block non-mirror save');
+  const stdinPost = apiPosts[apiPosts.length - 1];
+  assert.deepEqual([...stdinPost.payload.claude.ssh.mirrorExcludePatterns], ['coverage/**']);
+  assert.deepEqual([...stdinPost.payload.claude.ssh.secretScanExemptPaths], ['tests/fixtures/a.mjs', 'docs/mock.md']);
+
+  // Reset global mirror exclude patterns resets cleanly
+  ctx.api.setState({ settingsScope: 'global', claudeDraftSshMode: 'remote_mirror' });
+  await ctx.api.submitClaudeSettingsSave(true);
+  const resetPost = apiPosts[apiPosts.length - 1];
+  assert.deepEqual([...resetPost.payload.claude.ssh.mirrorExcludePatterns], []);
+
+  // 5. Preview rendering: high-risk exempt warning banner at top, XSS esc(), excluded_by_mirror_ignore + overLimit & secret_detected failure telemetry
+  const prevResEl = byId.get('claude-ssh-preview-result');
+  ctx.api.setState({
+    curLocale: 'zh-CN',
+    claudeSshPreviewState: {
+      ok: true,
+      sshMode: 'remote_mirror',
+      headBranch: 'dev',
+      headShortOid: 'abc1234',
+      includedFiles: ['src/app.mjs'],
+      deletedFiles: [],
+      skippedFiles: [{ path: 'dist/app.min.js', reason: 'excluded_by_mirror_ignore' }],
+      excludedByMirrorIgnoreCount: 2,
+      mirrorIgnoreRuleCount: { file: 1, global: 1, project: 1, total: 3 },
+      secretScanExemptedFiles: [
+        { path: '<img src=x onerror=alert(1)>.mjs', hitCount: 2, matchedSecretRules: ['github_token', '<script>bad</script>'] },
+      ],
+      hasSecretScanExemptions: true,
+      estimatedDirtyBytes: 128,
+      maxBundleBytes: 52428800,
+    },
+  });
+  ctx.api.renderDispatchClaudeSshPreviewResult();
+  assert.equal(prevResEl.className.split(/\s+/).includes('is-exempt'), true);
+  assert.ok(prevResEl.innerHTML.includes('claude-ssh-preview-exempt-banner'));
+  assert.ok(
+    prevResEl.innerHTML.indexOf('claude-ssh-preview-exempt-banner') <
+      prevResEl.innerHTML.indexOf('claude-ssh-preview-stat-grid'),
+    'High-risk exempt warning banner must appear at top above stat grid',
+  );
+  assert.ok(prevResEl.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;.mjs'));
+  assert.ok(prevResEl.innerHTML.includes('&lt;script&gt;bad&lt;/script&gt;'));
+  assert.equal(prevResEl.innerHTML.includes('<img '), false);
+  assert.equal(prevResEl.innerHTML.includes('<script>'), false);
+  assert.ok(prevResEl.innerHTML.includes('claude-ssh-preview-filter-meta'));
+  assert.ok(prevResEl.innerHTML.includes(ctx.api.I18N['zh-CN'].claudeSshPreviewReasonMirrorIgnore));
+
+  // P3-7: overLimit & claude_ssh_secret_detected failure branches also display exempt banner & filter summary
+  for (const failureState of [
+    {
+      ok: true,
+      overLimit: true,
+      sshMode: 'remote_mirror',
+      error: 'Too large',
+      errorCode: 'claude_ssh_bundle_too_large',
+      actualBytes: 9000000,
+      maxBundleBytes: 1048576,
+      excludedByMirrorIgnoreCount: 1,
+      mirrorIgnoreRuleCount: { file: 1, global: 0, project: 0, total: 1 },
+      secretScanExemptedFiles: [{ path: 'tests/exempt.mjs', hitCount: 1, matchedSecretRules: ['github_token'] }],
+      hasSecretScanExemptions: true,
+    },
+    {
+      ok: false,
+      sshMode: 'remote_mirror',
+      errorCode: 'claude_ssh_secret_detected',
+      secretHit: { path: 'src/leak.mjs', line: 3, rule: 'github_token' },
+      excludedByMirrorIgnoreCount: 1,
+      mirrorIgnoreRuleCount: { file: 1, global: 0, project: 0, total: 1 },
+      secretScanExemptedFiles: [{ path: 'tests/exempt.mjs', hitCount: 1, matchedSecretRules: ['github_token'] }],
+      hasSecretScanExemptions: true,
+    },
+  ]) {
+    ctx.api.setState({ claudeSshPreviewState: failureState });
+    ctx.api.renderDispatchClaudeSshPreviewResult();
+    assert.ok(prevResEl.innerHTML.includes('claude-ssh-preview-exempt-banner'));
+    assert.ok(prevResEl.innerHTML.includes('claude-ssh-preview-filter-meta'));
+    assert.ok(prevResEl.innerHTML.includes('tests/exempt.mjs'));
+  }
+
+  // 6. Trilingual error formatting for all 5 new error codes
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    for (const [code, key] of [
+      ['claude_ssh_mirror_ignore_invalid', 'claudeErrMirrorIgnoreInvalid'],
+      ['invalid_claude_ssh_mirror_exclude', 'claudeErrMirrorExcludeInvalid'],
+      ['claude_ssh_exempt_global_forbidden', 'claudeErrExemptGlobalForbidden'],
+      ['invalid_claude_ssh_exempt_path', 'claudeErrExemptPathInvalid'],
+      ['claude_ssh_exempt_sensitive_path_forbidden', 'claudeErrExemptSensitiveForbidden'],
+    ]) {
+      const msg = ctx.api.formatDispatchErrorMessage({ errorCode: code }, 'fallback', ctx.api.I18N[loc]);
+      assert.equal(msg, ctx.api.I18N[loc][key]);
+      assert.equal(msg.includes('\u00B7'), false);
+    }
+  }
+
+  // 7. Sidecar HTTP E2E with 0 SSH dials for Layer A/B settings, GET 405, and preview secret/exempt telemetry
+  const { tempRoot, geminiDir, appDataDir, homeDir, claudeDir } = createTempEnv(t, 'pt-ssh-p2-ui-e2e-');
+  const repoE2e = join(tempRoot, 'repo-p2-ui');
+  initGitRepo(repoE2e, 'main');
+  const dynTok = ['ghp', ['A1b2C3d4', 'E5f6G7h8', 'I9j0K1l2', 'M3n4'].join('')].join('_');
+  const eq = '=';
+  writeFileSync(join(repoE2e, '.aptmirrorignore'), 'dist/\n', 'utf8');
+  mkdirSync(join(repoE2e, 'dist'), { recursive: true });
+  writeFileSync(join(repoE2e, 'dist', 'bundle.js'), `const s ${eq} "${dynTok}";\n`, 'utf8');
+  mkdirSync(join(repoE2e, 'tests'), { recursive: true });
+  writeFileSync(join(repoE2e, 'tests', 'exempt.mjs'), `const tTok ${eq} "${dynTok}";\n`, 'utf8');
+  execFileSync('git', ['add', '.'], { cwd: repoE2e, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'add filter fixtures'], { cwd: repoE2e, stdio: 'ignore' });
+
+  const keyE2e = normalizeKey(repoE2e);
+  const coordE2e = 'conv-coord-p2-ui';
+  const sshLog = join(tempRoot, 'p2-ui-ssh.log');
+  const mockSshScript = join(tempRoot, 'p2-ui-mock-ssh.mjs');
+  writeFileSync(mockSshScript, `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(sshLog)}, 'call\\n', 'utf8');\nprocess.exit(0);\n`, 'utf8');
+  const mockSshExe = process.platform === 'win32'
+    ? process.execPath
+    : (() => {
+        const p = join(tempRoot, 'p2-ui-mock-ssh');
+        writeFileSync(p, `#!/usr/bin/env node\nimport ${JSON.stringify(pathToFileURL(mockSshScript).href)};\n`, 'utf8');
+        chmodSync(p, 0o755);
+        return p;
+      })();
+
+  const ls = await startFakeLsServer(t, [repoE2e]);
+  saveRegistry({
+    coordinators: {
+      [keyE2e]: { workspaceKey: keyE2e, workspacePath: repoE2e, repoRoot: repoE2e, conversationId: coordE2e },
+    },
+    threads: {},
+  });
+  const sidecar = await startFakeSidecar(t, tempRoot, {
+    lsAddress: ls.address,
+    geminiDir,
+    appDataDir,
+    homeDir,
+    claudeDir,
+    mockSshExe,
+    mockSshScriptPath: mockSshScript,
+  });
+
+  const bootRes = await sidecar.request('/');
+  assert.equal(bootRes.headers.get('x-pt-api-revision'), '34');
+  const saveOk = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    body: {
+      scope: 'global',
+      section: 'claude',
+      workspacePath: repoE2e,
+      workspaceKey: keyE2e,
+      coordinatorId: coordE2e,
+      claude: {
+        transport: 'ssh',
+        ssh: { mode: 'remote_mirror', host: 'work-vm', sshBinaryPath: mockSshExe, mirrorRoot: '~/.apt-mirrors', mirrorExcludePatterns: ['*.log'] },
+      },
+    },
+  });
+  assert.equal(saveOk.json.ok, true);
+  assert.equal(saveOk.json.serverInfo.apiRevision, 34);
+  assert.equal(saveOk.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
+
+  const saveProjOk = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    body: {
+      scope: 'project',
+      section: 'claude',
+      workspacePath: repoE2e,
+      workspaceKey: keyE2e,
+      coordinatorId: coordE2e,
+      claude: { ssh: { secretScanExemptPaths: ['tests/exempt.mjs'] } },
+    },
+  });
+  assert.equal(saveProjOk.json.ok, true);
+  assert.deepEqual(saveProjOk.json.effective.claude.ssh.secretScanExemptPaths, ['tests/exempt.mjs']);
+
+  const prevE2e = await sidecar.request('/api/claude_ssh_preview', {
+    method: 'POST',
+    body: { workspacePath: repoE2e, workspaceKey: keyE2e, coordinatorId: coordE2e, reviewContext: { mode: 'prompt_only' } },
+  });
+  assert.equal(prevE2e.json.ok, true);
+  assert.equal(prevE2e.json.excludedByMirrorIgnoreCount, 1);
+  assert.equal(prevE2e.json.mirrorIgnoreRuleCount?.file, 1);
+  assert.equal(prevE2e.json.mirrorIgnoreRuleCount?.global, 1);
+  assert.equal(prevE2e.json.hasSecretScanExemptions, true);
+  assert.equal(prevE2e.json.secretScanExemptedFiles[0].path, 'tests/exempt.mjs');
+  assert.equal(JSON.stringify(prevE2e.json).includes(dynTok), false, 'Preview JSON must NEVER echo raw secret values');
+  assert.equal(existsSync(sshLog), false, 'Phase 2 UI E2E preview/settings must trigger 0 SSH calls');
 });
