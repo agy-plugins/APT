@@ -63,8 +63,8 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
   assert.equal(preToolEntries[0].matcher, 'invoke_subagent|run_workflow|edit_file|write_file');
   assert.equal(preToolEntries.some((entry) => String(entry?.matcher || '').includes('run_command')), false);
 
-  // 2. DIRECTIVE_VERSION bumped to 24
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*24\s*;/);
+  // 2. DIRECTIVE_VERSION bumped to 25
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
 
   // 3. Three-surface whitelist parity (hook-handler.mjs, rules/AGENTS.md, skills/coord/SKILL.md)
   for (const [name, src] of [
@@ -72,7 +72,9 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
     ['rules/AGENTS.md', rulesMd],
     ['skills/coord/SKILL.md', skillMd],
   ]) {
-    assert.match(src, /browser.*image-generator/i, `${name} must allow browser and image-generator`);
+    assert.match(src, /ONLY\s+`?image-generator`?\s+is allowed via `?invoke_subagent`?/i, `${name} must allow only image-generator via invoke_subagent`);
+    assert.match(src, /(?:never|forbidden)[^\n]*browser|browser[^\n]*(?:forbidden|never)/i, `${name} must forbid direct Coordinator browser subagent calls`);
+    assert.match(src, /dispatch_thread[^\n]*antigravity[^\n]*Webview/i, `${name} must route browser tasks to antigravity Worker Threads and warn on Webview contention`);
     assert.match(src, /\.agents\/.*\.worktrees\//s, `${name} must document .agents/ and .worktrees/ whitelist`);
     assert.match(src, /plugin\.json.*README\*\.md.*package\.json.*hooks\.json/i, `${name} must forbid direct Coordinator edits to repo metadata/docs`);
     assert.match(src, /git status.*git log.*git branch --list.*git worktree list.*gh issue\|pr\|release view\/list/i, `${name} must restrict run_command to lightweight read-only metadata queries`);
@@ -149,7 +151,9 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
   );
   const injected = (preInv.injectSteps || []).map((s) => s?.systemMessage?.systemMessage || '').join('\n');
   assert.match(injected, /Strict Coordinator Boundary/i);
-  assert.match(injected, /browser.*image-generator/i);
+  assert.match(injected, /ONLY\s+`?image-generator`?\s+is allowed via `?invoke_subagent`?/i);
+  assert.match(injected, /`browser`,\s*`research`,\s*`self`.*strictly forbidden/i);
+  assert.match(injected, /dispatch_thread[^\n]*antigravity[^\n]*Webview/i);
   assert.match(injected, /\.agents\/.*\.worktrees\//i);
   assert.match(injected, /Prohibited direct actions \(do NOT use `run_command` to bypass\)/i);
   assert.match(injected, /Read-only investigation, test\/build\/regression runs, main-repo integration & release execution/);
@@ -159,13 +163,13 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
   assert.match(injected, /\[BOARD_ACTION\]/);
   assert.match(injected, /\[LEGACY_TOPIC_SPLIT_REQUEST\]/);
   assert.match(injected, /\[MEMORY_MIGRATION_REQUEST\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 24);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 25);
 
-  // 2. PreToolUse allows run_command (Plan B), browser, image-generator, .agents, .worktrees, and external Artifact
+  // 2. PreToolUse allows run_command (Plan B), image-generator (plain & quoted), .agents, .worktrees, and external Artifact
   for (const tc of [
     { name: 'run_command', args: { CommandLine: 'git status' } },
-    { name: 'invoke_subagent', args: { TypeName: 'browser' } },
     { name: 'invoke_subagent', args: { TypeName: 'image-generator' } },
+    { name: 'invoke_subagent', args: { TypeName: '"image-generator"' } },
     { name: 'write_file', args: { Path: join(repoDir, '.agents', 'tasks', 'tsk-034.md') } },
     { name: 'edit_file', args: { Path: join(repoDir, '.worktrees', 'thr-497', 'hooks.json') } },
     { name: 'write_file', args: { Path: join(env.appDataDir, 'brain', coordConv, 'notes.md') } },
@@ -174,7 +178,20 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
     assert.equal(out.decision, 'allow', `Expected allow for ${JSON.stringify(tc)}`);
   }
 
-  // 3. PreToolUse denies research/self/run_workflow and bound-repo non-exempt files (plugin.json, README.md, hooks.json)
+  // 3. PreToolUse hard-blocks browser (plain/quoted/case), research, self, run_workflow, and bound-repo non-exempt files
+  for (const tc of [
+    { name: 'invoke_subagent', args: { TypeName: 'browser' } },
+    { name: 'invoke_subagent', args: { TypeName: '"Browser"' } },
+  ]) {
+    const out = runHook('PreToolUse', { conversationId: coordConv, toolCall: tc }, env);
+    assert.equal(out.decision, 'deny', `Expected deny for ${JSON.stringify(tc)}`);
+    assert.match(out.reason, /apt_coordinator/);
+    assert.match(out.reason, /dispatch_thread/);
+    assert.match(out.reason, /createWorktree:\s*false/);
+    assert.match(out.reason, /"antigravity"/);
+    assert.match(out.reason, /readonly.*codex or claude.*ask the user/i);
+    assert.match(out.reason, /Webview/i);
+  }
   for (const tc of [
     { name: 'invoke_subagent', args: { TypeName: 'research' } },
     { name: 'invoke_subagent', args: { TypeName: 'self' } },

@@ -813,7 +813,7 @@ test('v2.0.x polish: all 10 localized READMEs align on thr-NNN, v19, synced vers
     mcpServerMjs.includes(`version: '${pluginJson.version}'`),
     'mcp/server.mjs SERVER_INFO.version must match plugin.json',
   );
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*24\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
   assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*30\s*;/);
   assert.match(mainMjs, /['"]topic_memory['"]/);
   assert.match(mainMjs, /['"]watchdog_patrol['"]/);

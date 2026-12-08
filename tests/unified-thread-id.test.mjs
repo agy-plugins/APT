@@ -961,7 +961,7 @@ test('Issue #12: Sidecar UI unified thr-NNN rendering, zero U+00B7 middle dots a
   const hookSource = readFileSync(join(REPO_ROOT, 'scripts/hook-handler.mjs'), 'utf8');
 
   // 1. Version & capability alignment
-  assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*24\s*;/);
+  assert.match(hookSource, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
   assert.match(mainSource, /const\s+SERVER_API_REVISION\s*=\s*30\s*;/);
   assert.match(mainSource, /['"]unified_local_thread_id['"]/);
   assert.match(mainSource, /['"]topic_memory['"]/);

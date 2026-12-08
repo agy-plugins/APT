@@ -943,7 +943,7 @@ test('Issue #6: Sidecar API rev 8, watchdog_patrol + topic_memory + unified_loca
   assert.match(mainMjs, /handleWatchdogSnooze[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /watchdogScheduler\.start\(\)/);
   assert.match(mainMjs, /watchdogScheduler\.stop\(\)/);
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*24\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
   assert.match(hookMjs, /consumePendingWatchdogAlertsForPreInvocation/);
 
   // 2. Frontend rev 23, capability gating, write-API safety (timeoutMs: 0, allowGetFallback: false, res.action verification)

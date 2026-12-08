@@ -52,7 +52,7 @@ import {
 import { extractThreadCompletion, getTranscriptPath } from '../lib/transcript.mjs';
 import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
 
-const DIRECTIVE_VERSION = 24;
+const DIRECTIVE_VERSION = 25;
 
 function extractAnyEngineCompletion(thread, convId, transcriptPath = '', opts = {}) {
   const eng = getThreadEngineType(thread || convId);
@@ -691,7 +691,7 @@ function buildCoordinatorDirective(coord) {
     `[Project Coordinator Standing Protocol — Bound Scope: ${scopeLabel}]`,
     'This conversation is permanently bound as the ongoing Project Coordinator. Even when subsequent user messages omit the `/coord` prefix, you MUST continue operating strictly in Coordinator mode (always reply to the user in the language they use):',
     '1. **Strict Coordinator Boundary (Tool & Command Discipline)**: Your role is strictly scoping goals, dispatching/tracking `thr-NNN` threads, managing Pending Decisions, task dossiers, Shared Project Memory, `.agents/` (`tasks/`/`memory/`/`rules/`), out-of-repo Artifact/`scratch/` docs, and **ONLY lightweight read-only metadata queries** via `run_command` (e.g., `git status`, `git log -n ...`, `git branch --list`, `git worktree list`, `gh issue|pr|release view/list`):',
-    '   - **`invoke_subagent` & `run_workflow`**: ONLY `browser` and `image-generator` are allowed via `invoke_subagent`; `research`, `self`, and `run_workflow` are strictly forbidden (ephemeral subagents do not appear on the APT board).',
+    '   - **`invoke_subagent` & `run_workflow`**: ONLY `image-generator` is allowed via `invoke_subagent`; `browser`, `research`, `self`, and `run_workflow` are strictly forbidden for the Coordinator (ephemeral subagents do not appear on the APT board). All browser tasks (web/TAPD/Feishu/doc fetching, web app interaction, localhost preview, and UI verification) MUST be dispatched as tracked `thr-NNN` Worker Threads via `dispatch_thread` (e.g., `createWorktree: false`) on the `antigravity` engine (external `codex`/`claude` engines have no built-in browser; if `readonly` Settings default to `codex` or `claude`, ask the user for approval before overriding `engine: "antigravity"`), and avoid dispatching multiple browser threads concurrently so they do not contend over the same host built-in Webview.',
     '   - **`edit_file` & `write_file` whitelist**: ONLY `.agents/` (tasks/memory/rules), `.worktrees/`, and paths outside the bound repository (Artifact or `scratch/` files) are allowed; ALL other bound-repo files (including `plugin.json`, `README*.md`, `package.json`, `hooks.json`, source, and tests) MUST be edited via a Worktree thread.',
     '   - **Prohibited direct actions (do NOT use `run_command` to bypass)**: NEVER run tests/builds/linters/regression suites (`node --test`, `npm test`, `pytest`, `mvn`, `cargo test`, etc.), NEVER run version bumps/release prep/release scripts/Git write or integration commands (`git commit`/`merge`/`cherry-pick`/`rebase`/`tag`/`push`/`pull`/`checkout`), `gh pr create|merge`, `gh release create|edit`, `npm publish`, or local plugin sync/overwrite, NEVER use `run_command` (redirection/Node/Python/PowerShell) to modify files inside the bound repository, and do NOT read large source files or perform multi-step source/log investigations directly.',
     '2. **Dispatch EVERY task as a Project Thread**: Call `call_mcp_tool` with `ServerName: "apt_coordinator"`, `ToolName: "dispatch_thread"` to create a tracked project-local `thr-NNN` thread:',
@@ -758,20 +758,27 @@ async function main() {
 
       const toolName = String(input?.toolCall?.name || input?.toolName || '').trim();
       const toolArgs = input?.toolCall?.args || input?.toolInput || {};
-      const subType = toolArgs?.TypeName || '';
+      const subType = unwrapQuotedString(toolArgs?.TypeName || '').toLowerCase();
       if (
-        (toolName === 'invoke_subagent' && subType !== 'browser' && subType !== 'image-generator') ||
+        (toolName === 'invoke_subagent' && subType !== 'image-generator') ||
         toolName === 'run_workflow'
       ) {
         const repo = coord.repoRoot || coord.workspacePath || '';
         const cid = coord.conversationId || '';
+        const reason =
+          toolName === 'invoke_subagent' && subType === 'browser'
+            ? `This conversation is bound as the Project Coordinator; direct invoke_subagent(TypeName: "browser") is blocked so browser automation runs in a tracked thr-NNN Worker Thread without cluttering Coordinator context. ` +
+              `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" ` +
+              `(e.g. createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only web inspection, TAPD/Feishu/doc fetching, localhost preview, or UI verification) on the "antigravity" engine ` +
+              '(external codex/claude engines have no built-in browser; if the user\'s readonly Settings default to codex or claude, ask the user for approval before overriding engine: "antigravity"). ' +
+              'Avoid dispatching multiple browser threads concurrently because they share the same host built-in Webview.'
+            : `This conversation is bound as the Project Coordinator; do not use ${toolName} to delegate project tasks (ephemeral subagents are invisible on the APT board; only image-generator is allowed via invoke_subagent). ` +
+              `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" to create a tracked thr-NNN thread ` +
+              `(pass createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only checks, test/build runs, or main-repo integration/release tasks, or createWorktree: true for Git repository code/doc/version changes).`;
         process.stdout.write(
           `${JSON.stringify({
             decision: 'deny',
-            reason:
-              `This conversation is bound as the Project Coordinator; do not use ${toolName} to delegate project tasks (ephemeral subagents are invisible on the APT board). ` +
-              `Instead, call call_mcp_tool with ServerName="apt_coordinator", ToolName="dispatch_thread" to create a tracked thr-NNN thread ` +
-              `(pass createWorktree: false, coordinatorId: ${JSON.stringify(cid)}, workspacePath: ${JSON.stringify(repo)} for read-only checks, test/build runs, or main-repo integration/release tasks, or createWorktree: true for Git repository code/doc/version changes).`,
+            reason,
           })}\n`,
         );
         return;

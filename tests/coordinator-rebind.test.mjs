@@ -997,7 +997,7 @@ test('P1-2 & P0-1 hook-handler PreInvocation: blocks /coord hijack in retired se
   const updateMsg = newTurn1.injectSteps[1].systemMessage.systemMessage;
   assert.match(updateMsg, /thr-051/);
   assert.doesNotMatch(updateMsg, /thr-050/);
-  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 24);
+  assert.equal(loadRegistry().coordinators[keyA].directiveVersion, 25);
 
   // 6. Rebinding again to conv-hook-third updates retirement notice for conv-hook-old
   await rebindCoordinator({ workspacePath: repoA, newCoordinatorId: 'conv-hook-third' });
@@ -1342,7 +1342,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
     /postApi\(\s*['"]\/api\/create_and_rebind_coordinator['"][\s\S]*?timeoutMs:\s*0[\s\S]*?allowGetFallback:\s*false[\s\S]*?expectServerInfo:\s*true/,
   );
   assert.match(appJs, /res\.action\s*!==\s*['"]create_and_rebind_coordinator['"]/);
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*24\s*;/);
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
   assert.doesNotMatch(hookMjs, /\bsaveRegistry\b/, 'hook-handler must use mutateRegistry exclusively');
 
   // 2. HTML structure & message event source validation
@@ -2009,7 +2009,7 @@ process.exit(0);
   const sysMsg = hookOut?.injectSteps?.[0]?.systemMessage?.systemMessage || '';
   assert.match(sysMsg, /Project Coordinator Standing Protocol/);
   assert.match(sysMsg, /apt_coordinator/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 24);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 25);
 
   // LS CreateConversation failure (500 and empty id) -> fail-closed, existing Coordinator untouched!
   const beforeFailUpdates = updateCalls.length;
