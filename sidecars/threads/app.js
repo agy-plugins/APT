@@ -59156,29 +59156,33 @@
         return { ok: false, error: t.claudeSshMaxSnapshotsInvalid || 'Invalid maxSnapshots' };
       }
     }
-    const mirrorExclEl =
-      typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
-        ? elSetClaudeSshMirrorExclude
-        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
-          ? document.getElementById('set-claude-ssh-mirror-exclude')
-          : null;
-    if (mirrorExclEl && typeof parseAndValidateClaudeSshMirrorExcludeText === 'function') {
-      const exclRes = parseAndValidateClaudeSshMirrorExcludeText(mirrorExclEl.value || '', t);
-      if (!exclRes.ok) {
-        return { ok: false, error: exclRes.error };
-      }
-    }
-    if (isProj) {
-      const exemptEl =
-        typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
-          ? elSetClaudeSshSecretExempt
+    const mirrorFiltersCapOk =
+      typeof supportsClaudeSshMirrorFilters === 'function' ? supportsClaudeSshMirrorFilters() : true;
+    if (mirrorFiltersCapOk) {
+      const mirrorExclEl =
+        typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+          ? elSetClaudeSshMirrorExclude
           : typeof document !== 'undefined' && typeof document.getElementById === 'function'
-            ? document.getElementById('set-claude-ssh-secret-exempt')
+            ? document.getElementById('set-claude-ssh-mirror-exclude')
             : null;
-      if (exemptEl && typeof parseAndValidateClaudeSshSecretExemptText === 'function') {
-        const exemptRes = parseAndValidateClaudeSshSecretExemptText(exemptEl.value || '', t);
-        if (!exemptRes.ok) {
-          return { ok: false, error: exemptRes.error };
+      if (mirrorExclEl && typeof parseAndValidateClaudeSshMirrorExcludeText === 'function') {
+        const exclRes = parseAndValidateClaudeSshMirrorExcludeText(mirrorExclEl.value || '', t);
+        if (!exclRes.ok) {
+          return { ok: false, error: exclRes.error };
+        }
+      }
+      if (isProj) {
+        const exemptEl =
+          typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+            ? elSetClaudeSshSecretExempt
+            : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+              ? document.getElementById('set-claude-ssh-secret-exempt')
+              : null;
+        if (exemptEl && typeof parseAndValidateClaudeSshSecretExemptText === 'function') {
+          const exemptRes = parseAndValidateClaudeSshSecretExemptText(exemptEl.value || '', t);
+          if (!exemptRes.ok) {
+            return { ok: false, error: exemptRes.error };
+          }
         }
       }
     }
@@ -59621,19 +59625,22 @@
         ? null
         : draftCleanup === 'true'
       : draftCleanup !== 'false';
+    const mirrorFiltersCapOk =
+      typeof supportsClaudeSshMirrorFilters === 'function' ? supportsClaudeSshMirrorFilters() : true;
     const mirrorExclEl =
-      typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
+      mirrorFiltersCapOk && typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
         ? elSetClaudeSshMirrorExclude
-        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        : mirrorFiltersCapOk && typeof document !== 'undefined' && typeof document.getElementById === 'function'
           ? document.getElementById('set-claude-ssh-mirror-exclude')
           : null;
-    const savedMirrorExcl = Array.isArray(savedSsh.mirrorExcludePatterns)
+    const hasSavedMirrorExcl = Array.isArray(savedSsh.mirrorExcludePatterns);
+    const savedMirrorExcl = hasSavedMirrorExcl
       ? [...savedSsh.mirrorExcludePatterns]
       : isProj
         ? null
         : [];
     let mirrorExcludePatternsVal = savedMirrorExcl;
-    if (isMirrorModeActive && mirrorExclEl) {
+    if (mirrorFiltersCapOk && isMirrorModeActive && mirrorExclEl) {
       if (typeof parseAndValidateClaudeSshMirrorExcludeText === 'function') {
         const exclParsed = parseAndValidateClaudeSshMirrorExcludeText(mirrorExclEl.value || '');
         mirrorExcludePatternsVal = exclParsed.values;
@@ -59645,16 +59652,17 @@
       }
     }
     const exemptEl =
-      isProj && typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
+      mirrorFiltersCapOk && isProj && typeof elSetClaudeSshSecretExempt !== 'undefined' && elSetClaudeSshSecretExempt
         ? elSetClaudeSshSecretExempt
-        : isProj && typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        : mirrorFiltersCapOk && isProj && typeof document !== 'undefined' && typeof document.getElementById === 'function'
           ? document.getElementById('set-claude-ssh-secret-exempt')
           : null;
-    const savedExemptPaths = Array.isArray(savedSsh.secretScanExemptPaths)
+    const hasSavedExemptPaths = Array.isArray(savedSsh.secretScanExemptPaths);
+    const savedExemptPaths = hasSavedExemptPaths
       ? [...savedSsh.secretScanExemptPaths]
       : null;
     let secretScanExemptPathsVal = savedExemptPaths;
-    if (isProj && isMirrorModeActive && exemptEl) {
+    if (mirrorFiltersCapOk && isProj && isMirrorModeActive && exemptEl) {
       if (typeof parseAndValidateClaudeSshSecretExemptText === 'function') {
         const exemptParsed = parseAndValidateClaudeSshSecretExemptText(exemptEl.value || '');
         secretScanExemptPathsVal = exemptParsed.values;
@@ -59682,8 +59690,12 @@
       snapshotTtlHours: snapshotTtlVal,
       maxSnapshots: maxSnapshotsVal,
       cleanupMirrorOnArchive: cleanupVal,
-      mirrorExcludePatterns: mirrorExcludePatternsVal,
-      ...(isProj ? { secretScanExemptPaths: secretScanExemptPathsVal } : {}),
+      ...(mirrorFiltersCapOk || hasSavedMirrorExcl
+        ? { mirrorExcludePatterns: mirrorExcludePatternsVal }
+        : {}),
+      ...(isProj && (mirrorFiltersCapOk || hasSavedExemptPaths)
+        ? { secretScanExemptPaths: secretScanExemptPathsVal }
+        : {}),
     };
   }
 
@@ -60043,19 +60055,21 @@
         ? elClaudeSshMirrorSection
         : document.getElementById('claude-ssh-mirror-section');
     if (mirrorSecEl) mirrorSecEl.hidden = !effIsSsh || effSshMode !== 'remote_mirror';
+    const mirrorFiltersCapOk =
+      typeof supportsClaudeSshMirrorFilters === 'function' ? supportsClaudeSshMirrorFilters() : true;
     const mirrorExclRowEl =
       typeof elClaudeSshMirrorExcludeRow !== 'undefined' && elClaudeSshMirrorExcludeRow
         ? elClaudeSshMirrorExcludeRow
         : document.getElementById('claude-ssh-mirror-exclude-row');
     if (mirrorExclRowEl) {
-      mirrorExclRowEl.hidden = !effIsSsh || effSshMode !== 'remote_mirror';
+      mirrorExclRowEl.hidden = !mirrorFiltersCapOk || !effIsSsh || effSshMode !== 'remote_mirror';
     }
     const exemptRowEl =
       typeof elClaudeSshSecretExemptRow !== 'undefined' && elClaudeSshSecretExemptRow
         ? elClaudeSshSecretExemptRow
         : document.getElementById('claude-ssh-secret-exempt-row');
     if (exemptRowEl) {
-      exemptRowEl.hidden = !isProj || !effIsSsh || effSshMode !== 'remote_mirror';
+      exemptRowEl.hidden = !mirrorFiltersCapOk || !isProj || !effIsSsh || effSshMode !== 'remote_mirror';
     }
     const mirrorExclValEl =
       typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
@@ -60078,7 +60092,7 @@
         ? claudeEff.global.ssh.mirrorExcludePatterns
         : [];
       const showGlobalHint = Boolean(
-        isProj && effIsSsh && effSshMode === 'remote_mirror' && gExclList.length > 0,
+        mirrorFiltersCapOk && isProj && effIsSsh && effSshMode === 'remote_mirror' && gExclList.length > 0,
       );
       mirrorExclHintEl.hidden = !showGlobalHint;
       mirrorExclHintEl.textContent = showGlobalHint
@@ -60101,7 +60115,7 @@
       }
       if (mirrorExclErrEl) {
         const showExclErr = Boolean(
-          effIsSsh && effSshMode === 'remote_mirror' && !exclRes.ok && exclRes.error,
+          mirrorFiltersCapOk && effIsSsh && effSshMode === 'remote_mirror' && !exclRes.ok && exclRes.error,
         );
         mirrorExclErrEl.hidden = !showExclErr;
         mirrorExclErrEl.textContent = showExclErr ? exclRes.error : '';
@@ -60135,7 +60149,7 @@
       }
       if (exemptErrEl) {
         const showExemptErr = Boolean(
-          isProj && effIsSsh && effSshMode === 'remote_mirror' && !exemptRes.ok && exemptRes.error,
+          mirrorFiltersCapOk && isProj && effIsSsh && effSshMode === 'remote_mirror' && !exemptRes.ok && exemptRes.error,
         );
         exemptErrEl.hidden = !showExemptErr;
         exemptErrEl.textContent = showExemptErr ? exemptRes.error : '';

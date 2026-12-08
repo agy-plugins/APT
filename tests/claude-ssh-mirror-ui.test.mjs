@@ -491,15 +491,22 @@ test('Issue #75 & #80 static contracts: API rev 34, 44 capabilities, claude_ssh_
   assert.match(themeCss, /:root\[data-status-tint="off"\]\s+[\s\S]*?\.o2-ssh-pill\.is-mirror/, 'Audit 6: dark data-status-tint="off" must target .o2-ssh-pill.is-mirror explicitly');
   assert.match(themeCss, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+[\s\S]*?\.o2-ssh-pill\.is-mirror/, 'Audit 6: light data-status-tint="off" must target .o2-ssh-pill.is-mirror explicitly');
   assert.match(themeCss, /\.claude-ssh-filter-field/);
-  assert.match(themeCss, /\.claude-ssh-filter-textarea/);
+  assert.match(themeCss, /\.codex-path-input\.claude-ssh-filter-textarea/);
   assert.match(themeCss, /\.claude-ssh-inline-err/);
   assert.match(themeCss, /\.claude-ssh-exempt-danger-box/);
+  assert.match(themeCss, /\.settings-model-group\s*\+\s*\.claude-ssh-exempt-danger-box\.settings-model-group/);
+  assert.match(themeCss, /\.field\s+label\.settings-sublabel\.claude-ssh-exempt-label/);
   assert.match(themeCss, /\.claude-ssh-preview-result\.is-exempt/);
   assert.match(themeCss, /\.claude-ssh-preview-exempt-banner/);
   assert.match(themeCss, /\.claude-ssh-preview-filter-meta/);
   assert.match(themeCss, /:root\[data-theme="light"\]\s+\.claude-ssh-exempt-danger-box/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\s+\.settings-model-group\s*\+\s*\.claude-ssh-exempt-danger-box\.settings-model-group/);
   assert.match(themeCss, /:root\[data-status-tint="off"\]\s+\.claude-ssh-exempt-danger-box/);
+  assert.match(themeCss, /:root\[data-status-tint="off"\]\s+\.settings-model-group\s*\+\s*\.claude-ssh-exempt-danger-box\.settings-model-group/);
   assert.match(themeCss, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.claude-ssh-exempt-danger-box/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+\.settings-model-group\s*\+\s*\.claude-ssh-exempt-danger-box\.settings-model-group/);
+  assert.match(appJs, /renderClaudeSettingsCard[\s\S]*?supportsClaudeSshMirrorFilters/);
+  assert.match(appJs, /buildClaudeSshSettingsDraftFromInputs[\s\S]*?supportsClaudeSshMirrorFilters/);
   assert.match(indexHtml, /id="btn-claude-ssh-cleanup-switch"\s+class="pt-switch is-on"\s+role="switch"\s+aria-checked="true"/);
   assert.match(indexHtml, /id="btn-claude-ssh-serial-switch"\s+class="pt-switch is-on"\s+role="switch"\s+aria-checked="true"/);
   assert.match(cssStripped, /\.pt-switch\.is-on,\s*\.pt-switch\[aria-checked="true"\]/);
@@ -3681,6 +3688,56 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
   await ctx.api.submitClaudeSettingsSave(true);
   const resetPost = apiPosts[apiPosts.length - 1];
   assert.deepEqual([...resetPost.payload.claude.ssh.mirrorExcludePatterns], []);
+
+  // 4b. P3-3 capability gating: rev 33 backend hides Layer A/B rows, skips hidden invalid input validation, and never silently drops/overwrites fields
+  ctx.api.setState({
+    serverApiRevision: 33,
+    serverCapabilities: new ctx.Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror']),
+    settingsScope: 'project',
+    claudeDraftSshMode: 'remote_mirror',
+  });
+  assert.equal(ctx.api.supportsClaudeSshMirrorFilters(), false);
+  mirrorExclInput.value = '!invalid-when-hidden';
+  exemptInput.value = 'tests/*.invalid-when-hidden.mjs';
+  ctx.api.renderClaudeSettingsCard(false);
+  assert.equal(byId.get('claude-ssh-mirror-exclude-row').hidden, true);
+  assert.equal(byId.get('claude-ssh-secret-exempt-row').hidden, true);
+  assert.equal(mirrorExclErr.hidden, true);
+  assert.equal(exemptErr.hidden, true);
+  assert.equal(byId.get('hint-claude-ssh-mirror-exclude-global').hidden, true);
+
+  // Case A: saved filter fields exist on scope -> preserved verbatim instead of reading empty/hidden textareas
+  const rev33PreservedDraft = ctx.api.buildClaudeSshSettingsDraftFromInputs('project', {
+    ssh: {},
+    project: {
+      ssh: {
+        mode: 'remote_mirror',
+        mirrorExcludePatterns: ['coverage/**'],
+        secretScanExemptPaths: ['tests/fixtures/a.mjs'],
+      },
+    },
+  });
+  assert.deepEqual([...rev33PreservedDraft.mirrorExcludePatterns], ['coverage/**']);
+  assert.deepEqual([...rev33PreservedDraft.secretScanExemptPaths], ['tests/fixtures/a.mjs']);
+
+  // Case B: pre-#80 rev 33 backend without stored filter keys -> omitted cleanly instead of injecting []/null
+  const rev33CleanGlobalDraft = ctx.api.buildClaudeSshSettingsDraftFromInputs('global', {
+    ssh: { mode: 'remote_mirror', host: 'work-vm' },
+    global: { ssh: { mode: 'remote_mirror', host: 'work-vm' } },
+  });
+  assert.equal('mirrorExcludePatterns' in rev33CleanGlobalDraft, false);
+  assert.equal('secretScanExemptPaths' in rev33CleanGlobalDraft, false);
+
+  // Saving under rev 33 succeeds without hidden draft validation failures
+  const rev33SaveBefore = apiPosts.length;
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(apiPosts.length, rev33SaveBefore + 1);
+
+  ctx.api.setState({
+    serverApiRevision: 34,
+    serverCapabilities: new ctx.Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters']),
+  });
+  assert.equal(ctx.api.supportsClaudeSshMirrorFilters(), true);
 
   // 5. Preview rendering: high-risk exempt warning banner at top, XSS esc(), excluded_by_mirror_ignore + overLimit & secret_detected failure telemetry
   const prevResEl = byId.get('claude-ssh-preview-result');

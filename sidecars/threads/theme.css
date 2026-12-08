@@ -12773,7 +12773,7 @@ button.row-act.act-legacy-split:disabled {
   gap: 8px;
   flex-wrap: wrap;
 }
-.claude-ssh-filter-textarea {
+.codex-path-input.claude-ssh-filter-textarea {
   resize: vertical;
   min-height: 58px;
   line-height: 1.45;
@@ -12794,7 +12794,11 @@ button.row-act.act-legacy-split:disabled {
   border: 1px solid color-mix(in srgb, var(--pt-danger) 44%, transparent);
   background: color-mix(in srgb, var(--pt-danger) 8%, var(--pt-surface-1));
 }
-.claude-ssh-exempt-label {
+.settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--pt-danger) 44%, transparent);
+}
+.field label.settings-sublabel.claude-ssh-exempt-label {
   color: var(--pt-danger);
   font-weight: 600;
 }
@@ -12868,6 +12872,10 @@ button.row-act.act-legacy-split:disabled {
 :root[data-theme="light"] .claude-ssh-exempt-danger-box {
   background: color-mix(in srgb, var(--pt-danger) 6%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-danger) 38%, transparent);
+}
+:root[data-theme="light"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--pt-danger) 38%, transparent);
 }
 :root[data-theme="light"] .claude-ssh-preview-exempt-banner {
   background: color-mix(in srgb, var(--pt-danger) 8%, #ffffff);
@@ -18104,6 +18112,9 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-2);
   border-color: color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
 }
+:root[data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
+  border-top: 1px solid color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
+}
 :root[data-theme="light"][data-status-tint="off"] .o2-engine-badge.is-claude,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill.is-mirror,
@@ -18124,6 +18135,9 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root[data-theme="light"][data-status-tint="off"] .claude-ssh-preview-exempt-banner {
   background: #ffffff;
   border-color: color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
+}
+:root[data-theme="light"][data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
+  border-top: 1px solid color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
 }
 
 /* #42: Pause infinite GPU animations when panel is hidden or unfocused, and stop live ping halo when all threads are idle */
