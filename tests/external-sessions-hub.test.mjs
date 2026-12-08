@@ -1105,7 +1105,7 @@ function createExternalSessionsHubVm({ locale = 'en', capabilities = [], scopeKe
   };
 }
 
-test('Issue #73 Phase 2 static & hygiene contracts: rev 31, 41 capabilities, external_sessions_hub, POST-only archive/unarchive, 3-locale I18N, CSS & 10 READMEs', () => {
+test('Issue #73 Phase 2 static & hygiene contracts: rev 32, 42 capabilities, external_sessions_hub, POST-only archive/unarchive, 3-locale I18N, CSS & 10 READMEs', () => {
   const selfRaw = readFileSync(new URL(import.meta.url), 'utf8');
   const mainSrc = readFileSync(MAIN_MJS_PATH, 'utf8');
   const appSrc = readLf(APP_JS_PATH);
@@ -1128,12 +1128,12 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 31, 41 capabilities, ext
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
   assert.equal(htmlSrc.includes('\u00B7'), false, 'index.html must contain zero U+00B7');
 
-  // Sidecar rev 31, 41 capabilities, external_sessions_hub, 0 execFileSync, 3 probe calls, strict POST-only
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*31\s*;/);
+  // Sidecar rev 32, 42 capabilities, external_sessions_hub, 0 execFileSync, 3 probe calls, strict POST-only
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*32\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist');
   const caps = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(caps.length, 41, `Expected 41 SERVER_CAPABILITIES items, got ${caps.length}`);
+  assert.equal(caps.length, 42, `Expected 42 SERVER_CAPABILITIES items, got ${caps.length}`);
   assert.equal(caps.includes('external_sessions_hub'), true);
   assert.equal(/\bexecFileSync\b/.test(mainSrc), false, 'sidecars/threads/main.mjs must never use execFileSync');
 
@@ -1149,7 +1149,7 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 31, 41 capabilities, ext
   assert.match(mainSrc, /app\.api\(\s*['"]\/api\/external_session_unarchive['"]\s*,\s*handleExternalSessionUnarchive\s*,\s*['"]POST['"]\s*\)/);
 
   // Frontend contracts: rev 30, capability helper, zero native dialogs, write-API discipline
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*31\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*32\s*;/);
   assert.match(appSrc, /function\s+supportsExternalSessionsHub\s*\(/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
 
@@ -1240,7 +1240,7 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 31, 41 capabilities, ext
     assert.equal(cssSrc.includes(needle), true, `Missing CSS rule ${needle} in theme.css`);
   }
 
-  // 10 localized READMEs synchronized to rev 31, 41 capabilities, external_sessions_hub, 39 drift files, #73
+  // 10 localized READMEs synchronized to rev 32, 42 capabilities, external_sessions_hub, 39 drift files, #73
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 39);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-external-sessions.mjs'), true);
   assert.equal(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-mirror.mjs'), true);
@@ -1249,9 +1249,9 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 31, 41 capabilities, ext
     assert.equal(raw.subarray(0, 3).equals(Buffer.from([0xEF, 0xBB, 0xBF])), false, `${name} must not have BOM`);
     const txt = raw.toString('utf8');
     assert.equal(txt.includes('\u00B7'), false, `${name} must not contain U+00B7`);
-    assert.equal(txt.includes('rev 31'), true, `${name} missing rev 31`);
+    assert.equal(txt.includes('rev 32'), true, `${name} missing rev 32`);
     assert.equal(txt.includes('rev 29'), false, `${name} still mentions rev 29`);
-    assert.equal(txt.includes('41'), true, `${name} missing 41 capabilities`);
+    assert.equal(txt.includes('42'), true, `${name} missing 42 capabilities`);
     assert.equal(txt.includes('external_sessions_hub'), true, `${name} missing external_sessions_hub`);
     assert.equal(txt.includes('38'), true, `${name} missing 38 drift files`);
     assert.equal(/\b37\b/.test(txt), false, `${name} still mentions 37 drift files`);
@@ -1387,7 +1387,7 @@ test('Issue #73 Phase 2 Sidecar HTTP E2E: /api/external_sessions*, POST-only arc
   // Boot meta & header check
   const pageRes = await client.request('/');
   assert.equal(pageRes.status, 200);
-  assert.equal(pageRes.headers.get('x-pt-api-revision'), '31');
+  assert.equal(pageRes.headers.get('x-pt-api-revision'), '32');
 
   // Enable claude.transport = 'ssh' via settings_save and verify zero implicit SSH dial
   const saveSsh = await client.request('/api/settings_save', {
@@ -1404,7 +1404,7 @@ test('Issue #73 Phase 2 Sidecar HTTP E2E: /api/external_sessions*, POST-only arc
   });
   assert.equal(saveSsh.status, 200);
   assert.equal(saveSsh.json.ok, true);
-  assert.equal(saveSsh.json.serverInfo.apiRevision, 31);
+  assert.equal(saveSsh.json.serverInfo.apiRevision, 32);
 
   // 1. Unified GET /api/external_sessions (engine=all)
   const listAll = await client.request(
@@ -1414,8 +1414,8 @@ test('Issue #73 Phase 2 Sidecar HTTP E2E: /api/external_sessions*, POST-only arc
   assert.equal(listAll.json.ok, true);
   assert.equal(listAll.json.action, 'external_sessions');
   assert.equal(listAll.json.claudeTransport, 'ssh');
-  assert.equal(listAll.json.serverInfo.apiRevision, 31);
-  assert.equal(listAll.json.serverInfo.capabilities.length, 41);
+  assert.equal(listAll.json.serverInfo.apiRevision, 32);
+  assert.equal(listAll.json.serverInfo.capabilities.length, 42);
   assert.equal(listAll.json.serverInfo.capabilities.includes('external_sessions_hub'), true);
   assert.equal(listAll.json.activeCount, 3);
   assert.equal(listAll.json.archivedCount, 0);
