@@ -19,6 +19,7 @@ import {
   queryExternalArchivesByScope,
   writeRegistrySnapshotToDb,
 } from '../lib/db.mjs';
+import { exportDatabaseToLegacyJson } from '../lib/sqlite-migration.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 import {
   archiveExternalCodexSessionsInStore,
@@ -820,6 +821,7 @@ test('Issue #73 [Store API, Managed Dedup, Same-UUID Multi-Engine Archive, Conte
               coordinatorId: 'coord-a',
               engine: 'claude',
               conversationId: 'claude:thr-002',
+              runState: 'RUN_STATE_RUNNING',
               archived: false,
               claude: { sessionId: '', eventsFile: raceEventsPath, transport: 'local' },
             },
@@ -1118,6 +1120,9 @@ test('Issue #73 [Store API, Managed Dedup, Same-UUID Multi-Engine Archive, Conte
           sessionIdLower: sameUuid,
         });
 
+        assert.equal(decodeExternalArchiveKey('ab').engine, '');
+        assert.equal(decodeExternalArchiveKey('invalid key').engine, '');
+
         // Direct store layer multi-engine smoke check
         const directArch = archiveExternalSessionsInStore({
           scopeKey: normRepoA,
@@ -1136,6 +1141,435 @@ test('Issue #73 [Store API, Managed Dedup, Same-UUID Multi-Engine Archive, Conte
         assert.equal(storeMod.archiveExternalCodexSessions !== undefined, true);
         assert.equal(archiveExternalCodexSessionsInStore({ scopeKey: normRepoA, entries: [], stateDir }).archivedCount, 0);
         assert.equal(unarchiveExternalCodexSessionsInStore({ scopeKey: normRepoA, sessionIds: [], stateDir }).archivedCount, 0);
+      },
+    );
+  } finally {
+    closeStoreDb(stateDir);
+    removeTestTempDir(root);
+  }
+});
+
+test('Issue #73 [Phase 1.1 thr-578 Regressions]: P2-1 small-file early stop, P2-2 >512KB/>2MB screenshots & bomb guard, P3-1 multi-dir priority, P3-2/P3-3', async () => {
+  resetExternalClaudeSessionsCache();
+  resetExternalCodexSessionsCache();
+  const root = makeTestTempDir('pt-claude-thr578-');
+  const appDataDir = join(root, 'app-data');
+  const stateDir = join(appDataDir, 'apt');
+  try {
+    mkdirSync(stateDir, { recursive: true });
+    const repoA = join(root, 'repo-a');
+    const repoB = join(root, 'repo-b');
+    mkdirSync(join(repoA, '.git'), { recursive: true });
+    mkdirSync(join(repoB, '.git'), { recursive: true });
+    const claudeProjects = join(root, 'claude-projects');
+    const normRepoA = normalizePathForProjectMatch(repoA).norm;
+    const normRepoB = normalizePathForProjectMatch(repoB).norm;
+
+    // --- P2-1 fixture: small (<=64KB) multi-line file where line 2-3 hold model, customTitle, updatedAt ---
+    const sidSmall = '55555555-5555-4555-8555-555555555501';
+    const smallCreated = '2026-12-01T08:00:00Z';
+    const smallUpdated = '2026-12-01T08:15:30Z';
+    writeClaudeJsonl(claudeProjects, '-repo-a', `${sidSmall}.jsonl`, [
+      {
+        type: 'user',
+        cwd: repoA,
+        timestamp: smallCreated,
+        message: { role: 'user', content: 'Initial small prompt' },
+      },
+      {
+        type: 'assistant',
+        cwd: repoA,
+        timestamp: '2026-12-01T08:05:00Z',
+        message: { id: 'msg-small-1', model: 'claude-opus-4-6', role: 'assistant', content: [{ type: 'text', text: 'Done' }] },
+      },
+      {
+        type: 'custom-title',
+        customTitle: 'Small Session Full Title',
+        timestamp: smallUpdated,
+      },
+    ]);
+
+    // Case 1: cross-project B scans first (stops early after line 1 on small file), then A discovers & resolves
+    resetExternalClaudeSessionsCache();
+    const scanBFirst = await discoverExternalClaudeSessionsAsync({
+      projectsDir: claudeProjects,
+      repoRoot: repoB,
+      forceRefresh: true,
+    });
+    assert.equal(scanBFirst.sessions.length, 0);
+
+    const scanAAfterB = await discoverExternalClaudeSessionsAsync({
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+      forceRefresh: true,
+    });
+    const smallAfterB = scanAAfterB.sessions.find((s) => s.sessionId === sidSmall);
+    assert.ok(smallAfterB, 'P2-1: small session must be discovered by A after foreign B early stop');
+    assert.equal(smallAfterB.title, 'Small Session Full Title');
+    assert.equal(smallAfterB.model, 'claude-opus-4-6');
+    assert.equal(smallAfterB.updatedAt, smallUpdated);
+
+    // Case 2: detail / resolve runs first on small file, then sync/async discover runs
+    resetExternalClaudeSessionsCache();
+    const detFirstSync = loadExternalClaudeSessionDetail({
+      sessionId: sidSmall,
+      repoRoot: repoA,
+      projectsDir: claudeProjects,
+    });
+    assert.equal(detFirstSync.ok, true);
+    const discAfterResolve = discoverExternalClaudeSessions({
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+      forceRefresh: true,
+    });
+    const smallAfterResolve = discAfterResolve.sessions.find((s) => s.sessionId === sidSmall);
+    assert.ok(smallAfterResolve);
+    assert.equal(smallAfterResolve.title, 'Small Session Full Title');
+    assert.equal(smallAfterResolve.model, 'claude-opus-4-6');
+    assert.equal(smallAfterResolve.updatedAt, smallUpdated);
+
+    // --- P2-2 fixtures: NO sessions-index.json fallback ---
+    // 2a: >512KB (~600KB) first-turn Base64 screenshot with metadata BEFORE image
+    const sidLargePrefix = '55555555-5555-4555-8555-555555555502';
+    const img600k = 'B'.repeat(600 * 1024);
+    writeClaudeJsonl(claudeProjects, '-repo-a', `${sidLargePrefix}.jsonl`, [
+      {
+        isSidechain: false,
+        cwd: repoA,
+        gitBranch: 'feat/big-shot',
+        type: 'user',
+        timestamp: '2026-12-01T09:00:00Z',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: img600k } },
+            { type: 'text', text: 'Inspect 600KB screenshot' },
+          ],
+        },
+      },
+      {
+        type: 'assistant',
+        cwd: repoA,
+        timestamp: '2026-12-01T09:05:00Z',
+        message: {
+          id: 'msg-big-600k',
+          model: 'claude-sonnet-4-6',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Reviewed large screenshot' }],
+          usage: { input_tokens: 1500, output_tokens: 80 },
+        },
+      },
+    ]);
+
+    // 2b: >512KB (~600KB) first-turn where `cwd` is placed AFTER the 600KB image (<= 2MB reachability!)
+    const sidLargeCwdAfter = '55555555-5555-4555-8555-555555555503';
+    writeClaudeJsonl(claudeProjects, '-repo-a', `${sidLargeCwdAfter}.jsonl`, [
+      {
+        message: {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: img600k } },
+          ],
+        },
+        type: 'user',
+        isSidechain: false,
+        cwd: repoA,
+        timestamp: '2026-12-01T09:10:00Z',
+      },
+    ]);
+
+    // 2c: >2MB (~2.2MB) valid Claude turn-1 screenshot (prefix metadata rescues without dropping or OOM)
+    const sidOver2MbValid = '55555555-5555-4555-8555-555555555504';
+    const img2200k = 'C'.repeat(2200 * 1024);
+    writeClaudeJsonl(claudeProjects, '-repo-a', `${sidOver2MbValid}.jsonl`, [
+      {
+        type: 'user',
+        isSidechain: false,
+        cwd: repoA,
+        gitBranch: 'feat/mega-shot',
+        timestamp: '2026-12-01T09:20:00Z',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: img2200k } },
+          ],
+        },
+      },
+      {
+        type: 'assistant',
+        cwd: repoA,
+        timestamp: '2026-12-01T09:22:00Z',
+        message: { id: 'msg-2200k', model: 'claude-opus-4-6', role: 'assistant', content: [{ type: 'text', text: 'Handled 2.2MB image' }] },
+      },
+    ]);
+
+    // 2d: >2MB malformed single-line bomb (no valid Claude header) -> rejected cleanly
+    const sidBomb = '55555555-5555-4555-8555-555555555505';
+    const bombDir = join(claudeProjects, '-repo-a');
+    mkdirSync(bombDir, { recursive: true });
+    writeFileSync(join(bombDir, `${sidBomb}.jsonl`), `{"garbage":"${'X'.repeat(2300 * 1024)}"}\n`, 'utf8');
+
+    resetExternalClaudeSessionsCache();
+    const bigDiscSync = discoverExternalClaudeSessions({
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+      forceRefresh: true,
+    });
+    const bigIdsSync = bigDiscSync.sessions.map((s) => s.sessionId);
+    assert.equal(bigIdsSync.includes(sidLargePrefix), true, 'P2-2: 600KB screenshot session must be discovered (sync)');
+    assert.equal(bigIdsSync.includes(sidLargeCwdAfter), true, 'P2-2: 600KB session with trailing cwd must be discovered (sync)');
+    assert.equal(bigIdsSync.includes(sidOver2MbValid), true, 'P2-2: >2MB screenshot session with prefix meta must survive (sync)');
+    assert.equal(bigIdsSync.includes(sidBomb), false, 'P2-2: >2MB unheadered single-line bomb must be rejected (sync)');
+
+    resetExternalClaudeSessionsCache();
+    const bigDiscAsync = await discoverExternalClaudeSessionsAsync({
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+      forceRefresh: true,
+    });
+    const bigIdsAsync = bigDiscAsync.sessions.map((s) => s.sessionId);
+    assert.equal(bigIdsAsync.includes(sidLargePrefix), true, 'P2-2: 600KB screenshot session discovered (async)');
+    assert.equal(bigIdsAsync.includes(sidLargeCwdAfter), true, 'P2-2: 600KB trailing-cwd session discovered (async)');
+    assert.equal(bigIdsAsync.includes(sidOver2MbValid), true, 'P2-2: >2MB screenshot session survives (async)');
+    assert.equal(bigIdsAsync.includes(sidBomb), false, 'P2-2: >2MB bomb rejected (async)');
+
+    const shot600Summary = bigDiscAsync.sessions.find((s) => s.sessionId === sidLargePrefix);
+    assert.equal(shot600Summary.title, 'Inspect 600KB screenshot');
+    assert.equal(shot600Summary.model, 'claude-sonnet-4-6');
+    assert.equal(shot600Summary.branch, 'feat/big-shot');
+    assert.equal(shot600Summary.updatedAt, '2026-12-01T09:05:00Z');
+
+    // --- P3-1 fixture: same sessionId in both -repo-b (newer!) and -repo-a (older) ---
+    const sidSharedMultiDir = '55555555-5555-4555-8555-555555555506';
+    writeClaudeJsonl(claudeProjects, '-repo-a', `${sidSharedMultiDir}.jsonl`, [
+      {
+        type: 'user',
+        cwd: repoA,
+        timestamp: '2026-12-01T07:00:00Z',
+        message: { role: 'user', content: 'Repo A session copy' },
+      },
+    ]);
+    writeClaudeJsonl(claudeProjects, '-repo-b', `${sidSharedMultiDir}.jsonl`, [
+      {
+        type: 'user',
+        cwd: repoB,
+        timestamp: '2026-12-06T23:00:00Z',
+        message: { role: 'user', content: 'Repo B newer session copy' },
+      },
+    ]);
+
+    // Even after warming sessionFileIndex from repoB FIRST, repoA resolve/detail/archive picks repoA copy!
+    resetExternalClaudeSessionsCache();
+    const resB = await resolveExternalClaudeSessionSummariesByIdsAsync({
+      sessionIds: [sidSharedMultiDir],
+      projectsDir: claudeProjects,
+      repoRoot: repoB,
+    });
+    assert.equal(resB.results[0].status, 'matched');
+    assert.equal(resB.results[0].summary.cwd, repoB);
+
+    const resASync = resolveExternalClaudeSessionSummariesByIds({
+      sessionIds: [sidSharedMultiDir],
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+    });
+    assert.equal(resASync.results[0].status, 'matched', 'P3-1: resolve sync must prefer repoA candidate over newer repoB');
+    assert.equal(resASync.results[0].summary.cwd, repoA);
+
+    const resAAsync = await resolveExternalClaudeSessionSummariesByIdsAsync({
+      sessionIds: [sidSharedMultiDir],
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+    });
+    assert.equal(resAAsync.results[0].status, 'matched', 'P3-1: resolve async must prefer repoA candidate');
+    assert.equal(resAAsync.results[0].summary.cwd, repoA);
+
+    // --- Full Store + P3-2 (exportDatabaseToLegacyJson) + P3-3 (old failed / foreign thread race dedup) ---
+    const codexHome = join(root, 'codex-home');
+    const codexSessions = join(codexHome, 'sessions');
+    const claudeCfg = join(root, 'claude-cfg');
+    const geminiDir = join(root, 'gemini');
+    mkdirSync(codexSessions, { recursive: true });
+    mkdirSync(claudeCfg, { recursive: true });
+    mkdirSync(geminiDir, { recursive: true });
+
+    const sidCodexExport = '55555555-5555-4555-8555-555555555507';
+    const codexDayDir = join(codexSessions, '2026', '12', '01');
+    mkdirSync(codexDayDir, { recursive: true });
+    writeFileSync(
+      join(codexDayDir, `rollout-2026-12-01T10-00-00-${sidCodexExport}.jsonl`),
+      [
+        JSON.stringify({ timestamp: '2026-12-01T10:00:00Z', type: 'session_meta', payload: { id: sidCodexExport, cwd: repoA } }),
+        JSON.stringify({ timestamp: '2026-12-01T10:00:05Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Codex keep' }] } }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    // P3-3 sessions that look like events files on old failed / cross-project threads (MUST NOT exclude!)
+    const sidOldFailedFalsePos = '55555555-5555-4555-8555-555555555508';
+    const sidForeignRaceFalsePos = '55555555-5555-4555-8555-555555555509';
+    for (const [sid, msg] of [
+      [sidOldFailedFalsePos, 'External session sharing old failed events fallback'],
+      [sidForeignRaceFalsePos, 'External session in repoA not blocked by repoB running thread'],
+    ]) {
+      writeClaudeJsonl(claudeProjects, '-repo-a', `${sid}.jsonl`, [
+        { type: 'user', cwd: repoA, timestamp: '2026-12-01T06:00:00Z', message: { role: 'user', content: msg } },
+      ]);
+    }
+    const oldFailEvents = join(stateDir, 'claude-runs', 'thr-old-fail', 'events.jsonl');
+    mkdirSync(dirname(oldFailEvents), { recursive: true });
+    writeFileSync(oldFailEvents, `${JSON.stringify({ type: 'system', subtype: 'init', session_id: sidOldFailedFalsePos })}\n`, 'utf8');
+    const foreignEvents = join(stateDir, 'claude-runs', 'thr-foreign-run', 'events.jsonl');
+    mkdirSync(dirname(foreignEvents), { recursive: true });
+    writeFileSync(foreignEvents, `${JSON.stringify({ type: 'system', subtype: 'init', session_id: sidForeignRaceFalsePos })}\n`, 'utf8');
+
+    const db = openStoreDb(stateDir);
+    try {
+      writeRegistrySnapshotToDb(
+        db,
+        {
+          coordinators: {
+            [normRepoA]: { coordinatorId: 'coord-a', conversationId: 'coord-a', key: normRepoA, workspacePath: repoA, repoRoot: repoA, scopeKey: normRepoA },
+            [normRepoB]: { coordinatorId: 'coord-b', conversationId: 'coord-b', key: normRepoB, workspacePath: repoB, repoRoot: repoB, scopeKey: normRepoB },
+          },
+          threads: {
+            'thr-old-fail': {
+              threadId: 'thr-old-fail',
+              workspaceKey: normRepoA,
+              coordinatorId: 'coord-a',
+              engine: 'claude',
+              runState: 'RUN_STATE_IDLE',
+              createdAt: '2025-01-01T00:00:00Z',
+              archived: false,
+              claude: { sessionId: '', eventsFile: oldFailEvents, transport: 'local' },
+            },
+            'thr-foreign-run': {
+              threadId: 'thr-foreign-run',
+              workspaceKey: normRepoB,
+              coordinatorId: 'coord-b',
+              engine: 'claude',
+              runState: 'RUN_STATE_RUNNING',
+              createdAt: new Date().toISOString(),
+              archived: false,
+              claude: { sessionId: '', eventsFile: foreignEvents, transport: 'local' },
+            },
+          },
+        },
+        { countPerf: false },
+      );
+    } finally {
+      closeStoreDb(stateDir);
+    }
+
+    await withIsolatedEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+        CODEX_HOME: codexHome,
+        CLAUDE_CONFIG_DIR: claudeCfg,
+      },
+      async () => {
+        try {
+          resetExternalClaudeSessionsCache();
+          resetExternalCodexSessionsCache();
+
+          // P2-1 via Store API: detail -> list -> archive
+          const smallDetStore = await getExternalSessionDetailAsync({
+            engine: 'claude',
+            sessionId: sidSmall,
+            workspacePath: repoA,
+            coordinatorId: 'coord-a',
+            projectsDir: claudeProjects,
+            stateDir,
+          });
+          assert.equal(smallDetStore.ok, true);
+
+          const largeDetStore = await getExternalSessionDetailAsync({
+            engine: 'claude',
+            sessionId: sidLargePrefix,
+            workspacePath: repoA,
+            coordinatorId: 'coord-a',
+            projectsDir: claudeProjects,
+            stateDir,
+          });
+          assert.equal(largeDetStore.ok, true);
+          assert.equal(JSON.stringify(largeDetStore).includes(img600k), false, 'detail strips 600KB base64');
+          assert.equal(largeDetStore.items[0].attachments[0].sizeBytes, img600k.length);
+
+          const multiDirDetStore = await getExternalSessionDetailAsync({
+            engine: 'claude',
+            sessionId: sidSharedMultiDir,
+            workspacePath: repoA,
+            coordinatorId: 'coord-a',
+            projectsDir: claudeProjects,
+            stateDir,
+          });
+          assert.equal(multiDirDetStore.ok, true);
+          assert.equal(multiDirDetStore.session.cwd, repoA);
+
+          const listed = await listExternalSessionsAsync({
+            workspacePath: repoA,
+            coordinatorId: 'coord-a',
+            sessionsDir: codexSessions,
+            projectsDir: claudeProjects,
+            stateDir,
+            refresh: true,
+          });
+          assert.equal(listed.ok, true);
+          const smallListRec = listed.sessions.find((s) => s.compositeKey === `claude:${sidSmall}`);
+          assert.ok(smallListRec);
+          assert.equal(smallListRec.model, 'claude-opus-4-6');
+          assert.equal(smallListRec.title, 'Small Session Full Title');
+          assert.equal(smallListRec.updatedAt, smallUpdated);
+          assert.equal(listed.sessions.some((s) => s.compositeKey === `claude:${sidLargePrefix}`), true);
+          assert.equal(listed.sessions.some((s) => s.compositeKey === `claude:${sidOldFailedFalsePos}`), true, 'P3-3: historical failed thread eventsFile must not exclude');
+          assert.equal(listed.sessions.some((s) => s.compositeKey === `claude:${sidForeignRaceFalsePos}`), true, 'P3-3: cross-project active thread eventsFile must not exclude');
+
+          // Archive 600KB screenshot + Codex + small session, then test P3-2 exportDatabaseToLegacyJson
+          const archRes = await archiveExternalSessionsAsync({
+            items: [
+              { engine: 'claude', sessionId: sidSmall },
+              { engine: 'claude', sessionId: sidLargePrefix },
+              { engine: 'claude', sessionId: sidSharedMultiDir },
+              { engine: 'codex', sessionId: sidCodexExport },
+            ],
+            workspacePath: repoA,
+            coordinatorId: 'coord-a',
+            sessionsDir: codexSessions,
+            projectsDir: claudeProjects,
+            stateDir,
+          });
+          assert.equal(archRes.ok, true);
+          assert.equal(archRes.archivedCount, 4);
+
+          const storedClaudeArch = readExternalSessionArchivesFromStore({ stateDir, engine: 'claude' }).scopes[normRepoA]?.sessions || {};
+          assert.equal(storedClaudeArch[`claude:${sidSmall}`]?.title, 'Small Session Full Title');
+          assert.equal(storedClaudeArch[`claude:${sidSmall}`]?.model, 'claude-opus-4-6');
+          assert.equal(storedClaudeArch[`claude:${sidSmall}`]?.updatedAt, smallUpdated);
+          assert.equal(storedClaudeArch[`claude:${sidLargePrefix}`]?.model, 'claude-sonnet-4-6');
+
+          const scanBAfterSmall = await discoverExternalClaudeSessionsAsync({
+            projectsDir: claudeProjects,
+            repoRoot: repoB,
+            forceRefresh: true,
+          });
+          assert.equal(scanBAfterSmall.sessions.some((s) => s.sessionId === sidSmall), false, 'P2-1: B never absorbs A small session');
+
+          const claudeOnlyScopeKey = normRepoB;
+          archiveExternalSessionsInStore({
+            scopeKey: claudeOnlyScopeKey,
+            entries: [{ engine: 'claude', sessionId: sidSharedMultiDir, cwd: repoB, title: 'B Claude only' }],
+            stateDir,
+          });
+
+          const legacyExport = exportDatabaseToLegacyJson(stateDir);
+          assert.equal(legacyExport.counts.externalCodexArchives, 1, 'P3-2: only Codex archives counted in legacy export');
+          assert.equal(legacyExport.externalCodexArchives.scopes[claudeOnlyScopeKey], undefined, 'P3-2: scope with only claude: rows omitted cleanly');
+          const repoAExportKeys = Object.keys(legacyExport.externalCodexArchives.scopes[normRepoA]?.sessions || {});
+          assert.deepEqual(repoAExportKeys, [sidCodexExport.toLowerCase()]);
+        } finally {
+          closeStoreDb(stateDir);
+        }
       },
     );
   } finally {
