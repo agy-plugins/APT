@@ -826,7 +826,7 @@ function bootPhase2Sandbox({
   return { api, doc, fetchCalls, observerInstances };
 }
 
-test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 32, 42 caps, coordinator_task_labels, 15/20 limits, HTML order, CSS gates, I18N parity, 10 READMEs', () => {
+test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 33, 43 caps, coordinator_task_labels, 15/20 limits, HTML order, CSS gates, I18N parity, 10 READMEs', () => {
   const mainSrc = fs.readFileSync(MAIN_MJS_PATH, 'utf8');
   const htmlSrc = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
   const appSrc = fs.readFileSync(APP_JS_PATH, 'utf8');
@@ -846,14 +846,14 @@ test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 32, 42 caps, coordi
   }
   assert.equal(/\bexecFileSync\b/.test(mainSrc), false, 'main.mjs must not use execFileSync');
 
-  assert.match(mainSrc, /const SERVER_API_REVISION = 32;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 33;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'Expected SERVER_CAPABILITIES');
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 42, `Expected 42 SERVER_CAPABILITIES items, got ${caps.length}`);
+  assert.equal(caps.length, 43, `Expected 43 SERVER_CAPABILITIES items, got ${caps.length}`);
   assert.ok(caps.includes("'coordinator_task_labels'"));
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 32;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 33;/);
   assert.match(appSrc, /const ARCHIVED_TASKS_PAGE_SIZE = 15;/);
   assert.match(appSrc, /const ARCHIVED_PAGE_SIZE = 20;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
@@ -933,8 +933,8 @@ test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 32, 42 caps, coordi
     assert.equal(buf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), false, `${r} has BOM`);
     const txt = buf.toString('utf8');
     assert.equal(txt.includes('\u00B7'), false, `${r} contains U+00B7`);
-    assert.ok(txt.includes('rev 32'), `${r} missing rev 32`);
-    assert.ok(txt.includes('42'), `${r} missing 42 capabilities`);
+    assert.ok(txt.includes('rev 33'), `${r} missing rev 33`);
+    assert.ok(txt.includes('43'), `${r} missing 43 capabilities`);
     assert.ok(txt.includes('coordinator_task_labels'), `${r} missing coordinator_task_labels`);
     const detLine = txt.split(/\r?\n/).findIndex((l) => l.includes('<details')) + 1;
     assert.ok(detLine > 0 && detLine <= 70, `${r} <details> line=${detLine}`);
@@ -1026,7 +1026,7 @@ test('Phase 2 (#76): Task labels rendering, issueRef dedup, Chip form validation
   assert.equal(doc.getElementById('coord-tasks-modal-labels-wrap').hidden, true, 'rev 31 hides labels chip editor');
   doc.getElementById('pt-modal-close')?.click?.();
 
-  // Upgrade to rev 32 + coordinator_task_labels
+  // Upgrade to rev 33 + coordinator_task_labels
   stateSnap = {
     ...stateSnap,
     serverInfo: {

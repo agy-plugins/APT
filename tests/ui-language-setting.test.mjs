@@ -1005,7 +1005,7 @@ function createFullHtmlAppHarness({
   };
 }
 
-test('Issue #78 static hygiene contracts: API rev 32, 42 capabilities, ui_language_setting, trilingual I18N parity, 10 READMEs, CSS & zero-FOUC guards', () => {
+test('Issue #78 static hygiene contracts: API rev 33, 43 capabilities, ui_language_setting, trilingual I18N parity, 10 READMEs, CSS & zero-FOUC guards', () => {
   const mainSrc = readLf(MAIN_MJS_PATH);
   const appSrc = readLf(APP_JS_PATH);
   const htmlSrc = readLf(HTML_PATH);
@@ -1013,12 +1013,12 @@ test('Issue #78 static hygiene contracts: API rev 32, 42 capabilities, ui_langua
   const storeSrc = readLf(STORE_MJS_PATH);
 
   // 1. Backend / frontend API alignment
-  assert.match(mainSrc, /const SERVER_API_REVISION = 32;/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 32;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 33;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 33;/);
   const capsMatch = mainSrc.match(/const SERVER_CAPABILITIES = \[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES block must exist');
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 42, `Expected 42 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 43, `Expected 43 capabilities, got ${capItems.length}`);
   assert.ok(capItems.includes("'ui_language_setting'"));
 
   // 2. HTML placement: #settings-ui-language-card before #settings-appearance-card
@@ -1128,15 +1128,15 @@ test('Issue #78 static hygiene contracts: API rev 32, 42 capabilities, ui_langua
     assert.ok(cssNoComments.includes(sel), `theme.css missing ${sel}`);
   }
 
-  // 7. 10 READMEs synced to rev 32, 42 capabilities, ui_language_setting, detailsIdx <= 70, no BOM, no U+00B7
+  // 7. 10 READMEs synced to rev 33, 43 capabilities, ui_language_setting, detailsIdx <= 70, no BOM, no U+00B7
   const readmes = readdirSync(REPO_ROOT).filter((f) => /^README.*\.md$/.test(f)).sort();
   assert.equal(readmes.length, 10);
   for (const name of readmes) {
     const buf = readFileSync(join(REPO_ROOT, name));
     assert.notEqual(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, true, `${name} has BOM`);
     const txt = buf.toString('utf8');
-    assert.ok(txt.includes('rev 32'), `${name} missing rev 32`);
-    assert.ok(txt.includes('42'), `${name} missing 42 capabilities`);
+    assert.ok(txt.includes('rev 33'), `${name} missing rev 33`);
+    assert.ok(txt.includes('43'), `${name} missing 43 capabilities`);
     assert.ok(txt.includes('ui_language_setting'), `${name} missing ui_language_setting`);
     assert.equal(txt.includes('\u00b7'), false, `${name} contains U+00B7`);
     const detLine = txt.split(/\r?\n/).findIndex((l) => l.includes('<details'));
@@ -1248,12 +1248,12 @@ test('Sidecar HTTP E2E: / pt-client-boot hydration, <html lang> dynamic injectio
   // 1. Initial GET / reflects uiLanguage: zh-CN overriding detectedLocale: zh-TW
   const page1 = await sidecar.request('/');
   assert.equal(page1.status, 200);
-  assert.equal(page1.headers.get('x-pt-api-revision'), '32');
+  assert.equal(page1.headers.get('x-pt-api-revision'), '33');
   assert.match(page1.text, /<html\b[^>]*\blang="zh-CN"/);
   const meta1 = page1.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
   assert.ok(meta1);
   const boot1 = JSON.parse(decodeHtmlAttr(meta1[1]));
-  assert.equal(boot1.apiRevision, 32);
+  assert.equal(boot1.apiRevision, 33);
   assert.equal(boot1.locale, 'zh-CN');
   assert.equal(boot1.uiLanguage, 'zh-CN');
   assert.equal(boot1.detectedLocale, 'zh-TW');
@@ -1265,8 +1265,8 @@ test('Sidecar HTTP E2E: / pt-client-boot hydration, <html lang> dynamic injectio
   assert.equal(s1.json.uiLanguage, 'zh-CN');
   assert.equal(s1.json.locale, 'zh-CN');
   assert.equal(s1.json.detectedLocale, 'zh-TW');
-  assert.equal(s1.json.serverInfo.apiRevision, 32);
-  assert.equal(s1.json.serverInfo.capabilities.length, 42);
+  assert.equal(s1.json.serverInfo.apiRevision, 33);
+  assert.equal(s1.json.serverInfo.capabilities.length, 43);
 
   // 3. POST /api/settings_save rejects unknown/non-string uiLanguage with HTTP 400
   const badRes = await sidecar.request('/api/settings_save', {
@@ -1335,7 +1335,7 @@ test('Frontend zero-FOUC boot (pt-client-boot + localStorage fallback), appearan
     '</head>',
     `  <meta name="pt-client-boot" content="${JSON.stringify({
       startedVersion: '2.7.0-rc.1',
-      apiRevision: 32,
+      apiRevision: 33,
       locale: 'zh-TW',
       uiLanguage: 'auto',
       detectedLocale: 'zh-TW',
@@ -1548,7 +1548,7 @@ test('thr-628 P1/P2/P3 hardening: serialized saves, rollback matrix, rev 30 comp
       '</head>',
       `  <meta name="pt-client-boot" content="${JSON.stringify({
         startedVersion: '2.7.0-rc.1',
-        apiRevision: 32,
+        apiRevision: 33,
         locale,
         uiLanguage,
         detectedLocale,
@@ -1778,7 +1778,7 @@ test('thr-628 P1/P2/P3 hardening: serialized saves, rollback matrix, rev 30 comp
             detectedLocale: 'zh-TW',
             threads: [],
             serverInfo: {
-              apiRevision: 32,
+              apiRevision: 33,
               capabilities: ['compact_state_payload', 'ui_language_setting'],
             },
           };
@@ -1792,7 +1792,7 @@ test('thr-628 P1/P2/P3 hardening: serialized saves, rollback matrix, rev 30 comp
             locale: serverPref === 'auto' ? 'zh-TW' : serverPref,
             detectedLocale: 'zh-TW',
             serverInfo: {
-              apiRevision: 32,
+              apiRevision: 33,
               capabilities: ['compact_state_payload', 'ui_language_setting'],
             },
           };
@@ -1841,7 +1841,7 @@ test('thr-628 P1/P2/P3 hardening: serialized saves, rollback matrix, rev 30 comp
 
     // Restore capability -> keyboard ArrowRight/End/Home navigation updates roving tabindex & switches
     app.api.inspectServerInfo({
-      serverInfo: { apiRevision: 32, capabilities: ['compact_state_payload', 'ui_language_setting'] },
+      serverInfo: { apiRevision: 33, capabilities: ['compact_state_payload', 'ui_language_setting'] },
     });
     assert.equal(app.getEl('btn-ui-lang-zh-cn').disabled, false);
     assert.equal(app.getEl('btn-ui-lang-zh-cn').getAttribute('tabindex'), '0');
@@ -1892,7 +1892,7 @@ test('thr-628 P1/P2/P3 hardening: serialized saves, rollback matrix, rev 30 comp
     app.api.applyLocale('en');
     app.api.inspectServerInfo({
       serverInfo: {
-        apiRevision: 32,
+        apiRevision: 33,
         capabilities: ['compact_state_payload', 'ui_language_setting', 'slash_commands'],
       },
     });
@@ -1960,7 +1960,7 @@ test('thr-636 P2-A/P2-B & P3-1..P3-5 regressions: post-finally reconcile converg
       '</head>',
       `  <meta name="pt-client-boot" content="${JSON.stringify({
         startedVersion: '2.7.0-rc.1',
-        apiRevision: 32,
+        apiRevision: 33,
         locale,
         uiLanguage,
         detectedLocale,
@@ -2108,7 +2108,7 @@ test('thr-636 P2-A/P2-B & P3-1..P3-5 regressions: post-finally reconcile converg
     app.api.applyLocale('en');
     app.api.inspectServerInfo({
       serverInfo: {
-        apiRevision: 32,
+        apiRevision: 33,
         capabilities: ['compact_state_payload', 'ui_language_setting', 'slash_commands'],
       },
     });
@@ -2168,7 +2168,7 @@ test('thr-636 P2-A/P2-B & P3-1..P3-5 regressions: post-finally reconcile converg
     app.api.applyLocale('en');
     app.api.bindUiLanguageSettingsEvents();
     app.api.inspectServerInfo({
-      serverInfo: { apiRevision: 32, capabilities: ['compact_state_payload', 'ui_language_setting'] },
+      serverInfo: { apiRevision: 33, capabilities: ['compact_state_payload', 'ui_language_setting'] },
     });
 
     // P3-5: Alt/Ctrl/Meta + Arrow keys MUST be ignored
