@@ -1959,7 +1959,8 @@ async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
         serverInfo: buildServerInfo(),
       };
     }
-    const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const requestedForceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
+    const requestedCacheOnly = parseBool(data.cacheOnly, false);
     const probeCtx = await resolveClaudeProbeContextForScope(data);
     if (!probeCtx?.ok) {
       return {
@@ -1975,6 +1976,11 @@ async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
     }
     const effClaude = probeCtx.effectiveClaude || {};
     const isSshTransport = effClaude.transport === 'ssh';
+    // Defense-in-depth (P2-A): GET /api/claude_probe (and _get) MUST NEVER initiate a live SSH network probe.
+    // Under transport === 'ssh', GET forces cacheOnly: true (ignoring refresh=1/forceRefresh);
+    // only explicit POST (without explicit cacheOnly: true) may perform a live SSH check.
+    const cacheOnly = method === 'GET' && isSshTransport ? true : requestedCacheOnly;
+    const forceRefresh = cacheOnly || (method === 'GET' && isSshTransport) ? false : requestedForceRefresh;
     if (forceRefresh) {
       resetClaudeProbeCache();
     }
@@ -1985,7 +1991,7 @@ async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
       ssh: effClaude.ssh,
       remoteWorkDir: probeCtx.remoteWorkDir || '',
       forceRefresh,
-      cacheOnly: false,
+      cacheOnly,
       ...(isSshTransport ? { timeoutMs: Math.max(2500, connectTimeoutSec * 1000 + 2000) } : {}),
     };
     const probe = await probeClaudeEnvironment({
