@@ -650,10 +650,15 @@ test('thr-678 review regressions: whole-var refs, unquoted camelCase/equals chai
   const col = ':';
   const randSpecialDq = ['Kx9mPq2w', 'Rz8vTn4b', '!Yc6j'].join('');
   const randDollarPw = ['$x2%Lm8!Q', '9z7^Tr4v', 'W3n@Kp'].join('');
+  const randDollarAlnumPw = ['$', 'Kx9mPq2w', 'Rz8vTn4b', 'Yc6j'].join('');
+  const oauthEnvRef = ['$', 'OAUTH2', '_', 'CLIENT', '_', 'SECRET'].join('');
+  const camelDollarRef = ['$', 'default', 'Client', 'Secret'].join('');
 
-  // 1. P2-A #1: Whole-value variable/template refs must NOT false-positive, while real passwords starting with `$` MUST still block
+  // 1. P2-A #1: Whole-value variable/template refs must NOT false-positive, while real passwords starting with `$` (including `$` + 20-char alnum) MUST still block
   for (const safeVarLine of [
     `export PGPASSWORD${eq}"$POSTGRES_PASSWORD"`,
+    `export API_SECRET${eq}"${oauthEnvRef}"`,
+    `const client_secret ${eq} "${camelDollarRef}"`,
     `const secret ${eq} "$(get_secret_value)"`,
     `const api_key ${eq} "{{secrets.API_TOKEN}}"`,
   ]) {
@@ -661,13 +666,15 @@ test('thr-678 review regressions: whole-var refs, unquoted camelCase/equals chai
     assert.equal(redactSecretsInHistoricalText(safeVarLine), safeVarLine);
   }
 
-  const dollarPwLine = `const password ${eq} "${randDollarPw}"`;
-  const dollarScan = scanTextForHardcodedSecrets(dollarPwLine, { filePath: 'src/cfg.mjs' });
-  assert.equal(dollarScan.ok, false, 'Real password starting with $ must NOT be exempted');
-  assert.equal(dollarScan.findings[0].rule, 'high_entropy_secret_assignment');
-  const dollarRedacted = redactSecretsInHistoricalText(dollarPwLine);
-  assert.equal(dollarRedacted.includes(randDollarPw), false);
-  assert.equal(scanTextForHardcodedSecrets(dollarRedacted).ok, true);
+  for (const dollarRaw of [randDollarPw, randDollarAlnumPw]) {
+    const dollarPwLine = `const password ${eq} "${dollarRaw}"`;
+    const dollarScan = scanTextForHardcodedSecrets(dollarPwLine, { filePath: 'src/cfg.mjs' });
+    assert.equal(dollarScan.ok, false, 'Real password starting with $ must NOT be exempted');
+    assert.equal(dollarScan.findings[0].rule, 'high_entropy_secret_assignment');
+    const dollarRedacted = redactSecretsInHistoricalText(dollarPwLine);
+    assert.equal(dollarRedacted.includes(dollarRaw), false);
+    assert.equal(scanTextForHardcodedSecrets(dollarRedacted).ok, true);
+  }
 
   // 2. P2-A #2 + P3-A + P3-D: Unquoted camelCase single identifiers, clean camelCase multi-word chains with <=2 digits, and chained `=` assignments
   for (const safeCodeLine of [
