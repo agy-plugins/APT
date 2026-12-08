@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { redactPotentialSecrets } from '../lib/engines/codex-client.mjs';
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import {
   CLAUDE_SSH_REVIEW_CONTEXT_MODES,
@@ -641,5 +642,83 @@ test('thr-675 scanner regressions: vendor tokens, dot/space bypasses, quoted spe
     assert.equal(scanRes.ok, true);
     assert.equal(redRes, hostileJwt);
     assert.ok(dt < 200, `Expected linear JWT scan+redact < 200ms, took ${dt.toFixed(2)}ms`);
+  }
+});
+
+test('thr-678 review regressions: whole-var refs, unquoted camelCase/equals chains, camelCase segment allowlist, and linear ReDoS bounds', () => {
+  const eq = '=';
+  const col = ':';
+  const randSpecialDq = ['Kx9mPq2w', 'Rz8vTn4b', '!Yc6j'].join('');
+  const randDollarPw = ['$x2%Lm8!Q', '9z7^Tr4v', 'W3n@Kp'].join('');
+
+  // 1. P2-A #1: Whole-value variable/template refs must NOT false-positive, while real passwords starting with `$` MUST still block
+  for (const safeVarLine of [
+    `export PGPASSWORD${eq}"$POSTGRES_PASSWORD"`,
+    `const secret ${eq} "$(get_secret_value)"`,
+    `const api_key ${eq} "{{secrets.API_TOKEN}}"`,
+  ]) {
+    assert.equal(scanTextForHardcodedSecrets(safeVarLine, { filePath: 'scripts/deploy.sh' }).ok, true, `False positive on var ref: ${safeVarLine}`);
+    assert.equal(redactSecretsInHistoricalText(safeVarLine), safeVarLine);
+  }
+
+  const dollarPwLine = `const password ${eq} "${randDollarPw}"`;
+  const dollarScan = scanTextForHardcodedSecrets(dollarPwLine, { filePath: 'src/cfg.mjs' });
+  assert.equal(dollarScan.ok, false, 'Real password starting with $ must NOT be exempted');
+  assert.equal(dollarScan.findings[0].rule, 'high_entropy_secret_assignment');
+  const dollarRedacted = redactSecretsInHistoricalText(dollarPwLine);
+  assert.equal(dollarRedacted.includes(randDollarPw), false);
+  assert.equal(scanTextForHardcodedSecrets(dollarRedacted).ok, true);
+
+  // 2. P2-A #2 + P3-A + P3-D: Unquoted camelCase single identifiers, clean camelCase multi-word chains with <=2 digits, and chained `=` assignments
+  for (const safeCodeLine of [
+    `const user ${eq} { password${col} hashedUserPassword };`,
+    `const secret ${eq} config.oauth2ClientCredentials;`,
+    `const secret ${eq} config.getDefaultWorkspaceConfigurationProvider;`,
+    `const api_key ${eq} oauth2ClientCredentials;`,
+  ]) {
+    assert.equal(scanTextForHardcodedSecrets(safeCodeLine, { filePath: 'src/code.mjs' }).ok, true, `False positive on camelCase code: ${safeCodeLine}`);
+    assert.equal(redactSecretsInHistoricalText(safeCodeLine), safeCodeLine);
+  }
+
+  // Real chained assignments with spaces and without spaces (including `=...="secret"`) must still detect & redact cleanly
+  const chainedCamel = `const clientSecret ${eq} defaultClientSecret ${eq} "${randSpecialDq}"`;
+  const chainedNoSpaceEnv = `api_key${eq}process.env.SECRET_KEY${eq}"${randSpecialDq}"`;
+  const chainedNoSpaceCamel = `const clientSecret${eq}defaultClientSecret${eq}"${randSpecialDq}"`;
+  for (const line of [chainedCamel, chainedNoSpaceEnv, chainedNoSpaceCamel]) {
+    const res = scanTextForHardcodedSecrets(line, { filePath: 'src/chain.mjs' });
+    assert.equal(res.ok, false, `Chained assignment bypassed scanner: ${line}`);
+    const redacted = redactSecretsInHistoricalText(line);
+    assert.equal(redacted.includes(randSpecialDq), false);
+    assert.match(redacted, /\[redacted-secret\]/);
+    assert.equal(scanTextForHardcodedSecrets(redacted).ok, true, `Rescan failed after redacting: ${line}`);
+  }
+  assert.equal(
+    redactSecretsInHistoricalText(chainedCamel),
+    'const clientSecret = defaultClientSecret = "[redacted-secret]"',
+  );
+  assert.equal(
+    redactSecretsInHistoricalText(chainedNoSpaceEnv),
+    'api_key=process.env.SECRET_KEY="[redacted-secret]"',
+  );
+
+  // 3. P3-B: Linear < 200ms guarantees on 60k colons after https://, 60k unclosed `${`, and codex-client 64KB `-eyJ`
+  const hostileUrl = `secret ${eq} "https://${':'.repeat(60_000)}"`;
+  const tUrl0 = performance.now();
+  assert.equal(scanTextForHardcodedSecrets(hostileUrl, { filePath: 'src/url-redos.mjs' }).ok, true);
+  assert.ok(performance.now() - tUrl0 < 200, '60k colons URL scan exceeded 200ms');
+
+  const hostileDollarBrace = `secret ${eq} "${randSpecialDq}${'${'.repeat(30_000)}"`;
+  const tTpl0 = performance.now();
+  assert.equal(scanTextForHardcodedSecrets(hostileDollarBrace, { filePath: 'src/tpl-redos.mjs' }).ok, true);
+  assert.ok(performance.now() - tTpl0 < 200, '60k unclosed ${ scan exceeded 200ms');
+
+  const realJwt = `${'eyJ'}${'hbGciOiJIUzI1NiJ9'}.${'eyJ'}${'zdWIiOiIxMjM0NTY3ODkwIn0'}.${'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'}`;
+  assert.equal(redactPotentialSecrets(`token=${realJwt}`), 'token=[redacted]');
+  for (const hostileCodexJwt of ['-eyJ'.repeat(16_000), 'a-eyJ'.repeat(12_000)]) {
+    const tCodex0 = performance.now();
+    const out = redactPotentialSecrets(hostileCodexJwt);
+    const dt = performance.now() - tCodex0;
+    assert.equal(out, hostileCodexJwt);
+    assert.ok(dt < 200, `codex-client redactPotentialSecrets exceeded 200ms: ${dt.toFixed(2)}ms`);
   }
 });
