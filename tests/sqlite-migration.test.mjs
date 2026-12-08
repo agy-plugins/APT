@@ -84,7 +84,17 @@ function buildRichLegacyFixture(stateDir, root) {
   const scopeKeyA = normalizeKey(scopeA);
   const scopeKeyB = normalizeKey(scopeB);
   const archiveScopeA = normalizeArchiveScopeKey(scopeA);
-  const nowIso = '2026-12-01T10:00:00.000Z';
+  const nowMs = Date.now();
+  const relIso = (offsetMs) => new Date(nowMs + offsetMs).toISOString();
+  const MINUTE_MS = 60 * 1000;
+  const HOUR_MS = 60 * MINUTE_MS;
+  const DAY_MS = 24 * HOUR_MS;
+  const nowIso = relIso(-5 * MINUTE_MS);
+  const recentUnlinkedIso = relIso(-2 * DAY_MS);
+  const expiredClaimIso = relIso(-10 * DAY_MS);
+  const createdThreeDaysAgoIso = relIso(-3 * DAY_MS - 10 * HOUR_MS);
+  const createdTwoDaysAgoIso = relIso(-2 * DAY_MS - 10 * HOUR_MS);
+  const createdOneDayAgoIso = relIso(-1 * DAY_MS - 10 * HOUR_MS);
 
   const registry = {
     version: 1,
@@ -114,19 +124,19 @@ function buildRichLegacyFixture(stateDir, root) {
         directiveVersion: 20,
         lastStepCount: 14,
         rebindSeq: 3,
-        reboundAt: '2026-12-01T08:00:00.000Z',
-        boundAt: '2026-11-28T00:00:00.000Z',
+        reboundAt: relIso(-2 * HOUR_MS),
+        boundAt: createdThreeDaysAgoIso,
         retiredCoordinatorIds: ['conv-coord-alpha-old-1', 'conv-coord-alpha-old-2'],
         retiredNotified: {
           'conv-coord-alpha-old-1': {
             targetCoordinatorId: 'conv-coord-alpha',
             rebindSeq: 3,
-            notifiedAt: '2026-11-29T01:00:00.000Z',
+            notifiedAt: relIso(-2 * DAY_MS - 9 * HOUR_MS),
             lastStepCount: 5,
           },
         },
         customCoordNote: 'preserve-me',
-        createdAt: '2026-11-28T00:00:00.000Z',
+        createdAt: createdThreeDaysAgoIso,
         updatedAt: nowIso,
       },
       [scopeKeyB]: {
@@ -137,7 +147,7 @@ function buildRichLegacyFixture(stateDir, root) {
         workspacePath: scopeB,
         repoRoot: scopeB,
         defaultBranch: 'main',
-        createdAt: '2026-11-29T00:00:00.000Z',
+        createdAt: createdTwoDaysAgoIso,
         updatedAt: nowIso,
       },
     },
@@ -157,9 +167,9 @@ function buildRichLegacyFixture(stateDir, root) {
         sourceRef: '#45',
         threadLinks: {
           'thr-alpha-1': { state: 'linked', updatedAt: nowIso },
-          'thr-alpha-removed': { state: 'unlinked', updatedAt: nowIso },
+          'thr-alpha-removed': { state: 'unlinked', updatedAt: recentUnlinkedIso },
         },
-        createdAt: '2026-11-29T00:00:00.000Z',
+        createdAt: createdTwoDaysAgoIso,
         updatedAt: nowIso,
       },
       [`${scopeKeyB}::tsk-002`]: {
@@ -174,7 +184,7 @@ function buildRichLegacyFixture(stateDir, root) {
         status: 'archived',
         archivedAt: nowIso,
         threadLinks: {},
-        createdAt: '2026-11-29T00:00:00.000Z',
+        createdAt: createdTwoDaysAgoIso,
         updatedAt: nowIso,
       },
     },
@@ -211,9 +221,9 @@ function buildRichLegacyFixture(stateDir, root) {
         completionSummary: 'Done',
         lastSyncedStepIndex: 12,
         reboundBaselineStepIndex: 4,
-        reboundBaselineAt: '2026-12-01T07:00:00.000Z',
+        reboundBaselineAt: relIso(-3 * HOUR_MS),
         coordinatorRebindSeq: 2,
-        coordinatorReboundAt: '2026-12-01T07:01:00.000Z',
+        coordinatorReboundAt: relIso(-3 * HOUR_MS + MINUTE_MS),
         pushedToCoordinatorAt: nowIso,
         notifiedCoordinatorAt: nowIso,
         git: { aheadCount: 2, dirty: false, merged: false, lastCommit: 'abc1234' },
@@ -222,7 +232,7 @@ function buildRichLegacyFixture(stateDir, root) {
         duration: { totalMs: 42000 },
         stepsList: [{ title: 'Step 1', status: 'done' }],
         pendingUserMessages: [{ id: 'msg-1', text: 'check', queuedAt: nowIso }],
-        createdAt: '2026-11-30T00:00:00.000Z',
+        createdAt: createdOneDayAgoIso,
         updatedAt: nowIso,
       },
       'thr-alpha-archived': {
@@ -241,11 +251,11 @@ function buildRichLegacyFixture(stateDir, root) {
         createWorktree: false,
         archived: true,
         runState: 'RUN_STATE_IDLE',
-        canceledAt: '2026-11-30T12:00:00.000Z',
+        canceledAt: relIso(-22 * HOUR_MS),
         canceledStepIndex: 3,
-        bgTasksKilledAt: '2026-11-30T12:00:01.000Z',
-        createdAt: '2026-11-29T00:00:00.000Z',
-        updatedAt: '2026-11-30T12:00:02.000Z',
+        bgTasksKilledAt: relIso(-22 * HOUR_MS + 1000),
+        createdAt: createdTwoDaysAgoIso,
+        updatedAt: relIso(-22 * HOUR_MS + 2000),
       },
     },
     decisions: {
@@ -295,7 +305,7 @@ function buildRichLegacyFixture(stateDir, root) {
         resolvedOptionLabel: 'Ok',
         resolvedCustomMessage: 'Proceed cleanly',
         resolvedAt: nowIso,
-        createdAt: '2026-11-30T00:00:00.000Z',
+        createdAt: createdOneDayAgoIso,
         updatedAt: nowIso,
       },
     },
@@ -326,8 +336,8 @@ function buildRichLegacyFixture(stateDir, root) {
         pid: 999999,
         token: 'tok-old',
         state: 'sending',
-        claimedAt: '2020-01-01T00:00:00.000Z',
-        updatedAt: '2020-01-01T00:00:00.000Z',
+        claimedAt: expiredClaimIso,
+        updatedAt: expiredClaimIso,
       },
     },
     watchdogState: {
@@ -341,8 +351,8 @@ function buildRichLegacyFixture(stateDir, root) {
           'thr-alpha-1': {
             state: 'stalled',
             stalled: true,
-            stalledSinceAt: '2026-12-01T09:50:00.000Z',
-            lastProgressAt: '2026-12-01T09:49:00.000Z',
+            stalledSinceAt: relIso(-15 * MINUTE_MS),
+            lastProgressAt: relIso(-16 * MINUTE_MS),
             stallReason: 'silent_process',
             pendingDelivery: true,
             deliveryState: 'pending',
@@ -361,14 +371,14 @@ function buildRichLegacyFixture(stateDir, root) {
         sessions: {
           '019a0000-2222-7000-8000-000000000201': {
             sessionId: '019a0000-2222-7000-8000-000000000201',
-            archivedAt: '2026-12-01T05:00:00.000Z',
+            archivedAt: relIso(-5 * HOUR_MS),
             title: 'External Codex Session 1',
             cwd: scopeA,
             branch: 'feat/ext',
             model: 'gpt-5.3-codex',
             matchedVia: 'worktree',
-            createdAt: '2026-12-01T04:00:00.000Z',
-            updatedAt: '2026-12-01T04:30:00.000Z',
+            createdAt: relIso(-6 * HOUR_MS),
+            updatedAt: relIso(-5 * HOUR_MS - 30 * MINUTE_MS),
             fileSize: 8192,
             resumeCommand: 'codex resume 019a0000-2222-7000-8000-000000000201',
           },
@@ -447,9 +457,9 @@ test('7-step atomic lossless migration converts rich registry.json + external-co
   assert.equal('acknowledgedStepIndex' in expThr1, false);
 
   const expArchThr = exported.registry.threads['thr-alpha-archived'];
-  assert.equal(expArchThr.canceledAt, '2026-11-30T12:00:00.000Z');
+  assert.equal(expArchThr.canceledAt, registry.threads['thr-alpha-archived'].canceledAt);
   assert.equal(expArchThr.canceledStepIndex, 3);
-  assert.equal(expArchThr.bgTasksKilledAt, '2026-11-30T12:00:01.000Z');
+  assert.equal(expArchThr.bgTasksKilledAt, registry.threads['thr-alpha-archived'].bgTasksKilledAt);
   assert.equal(expArchThr.lastSyncedStepIndex, undefined);
 
   assert.deepEqual(exported.registry.decisions['dec-011'], registry.decisions['dec-011']);
@@ -457,8 +467,8 @@ test('7-step atomic lossless migration converts rich registry.json + external-co
   assert.deepEqual(exported.registry.dismissedAutoDecisions, registry.dismissedAutoDecisions);
   const expWdThr = exported.registry.watchdogState[scopeKeyA].threads['thr-alpha-1'];
   assert.equal(expWdThr.stalled, true);
-  assert.equal(expWdThr.stalledSinceAt, '2026-12-01T09:50:00.000Z');
-  assert.equal(expWdThr.lastProgressAt, '2026-12-01T09:49:00.000Z');
+  assert.equal(expWdThr.stalledSinceAt, registry.watchdogState[scopeKeyA].threads['thr-alpha-1'].stalledSinceAt);
+  assert.equal(expWdThr.lastProgressAt, registry.watchdogState[scopeKeyA].threads['thr-alpha-1'].lastProgressAt);
   assert.equal(expWdThr.stallReason, 'silent_process');
   assert.equal(expWdThr.pendingDelivery, true);
   assert.equal(exported.registry.inFlightAutoDecisions['inflight-fresh']?.token, 'tok-fresh');
@@ -483,8 +493,8 @@ test('7-step atomic lossless migration converts rich registry.json + external-co
       .get(scopeKeyA, 'thr-alpha-1');
     assert.equal(wdSql.state, 'stalled');
     assert.equal(Number(wdSql.stalled), 1);
-    assert.equal(wdSql.stalled_since_at, '2026-12-01T09:50:00.000Z');
-    assert.equal(wdSql.last_progress_at, '2026-12-01T09:49:00.000Z');
+    assert.equal(wdSql.stalled_since_at, registry.watchdogState[scopeKeyA].threads['thr-alpha-1'].stalledSinceAt);
+    assert.equal(wdSql.last_progress_at, registry.watchdogState[scopeKeyA].threads['thr-alpha-1'].lastProgressAt);
     assert.equal(wdSql.stall_reason, 'silent_process');
   } finally {
     verifySqlDb.close();
@@ -520,7 +530,11 @@ test('SQLite migration recovers orphan staging artifacts, reclaims dead-PID lock
   writeFileSync(join(stateDir, `${SQLITE_ALT_STAGING_PREFIX}999999`), 'alt-staging', 'utf8');
   writeFileSync(
     join(stateDir, SQLITE_MIGRATION_LOCK_FILENAME),
-    JSON.stringify({ pid: 999999, token: 'dead-tok', acquiredAt: '2020-01-01T00:00:00.000Z' }),
+    JSON.stringify({
+      pid: 999999,
+      token: 'dead-tok',
+      acquiredAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
+    }),
     'utf8',
   );
 
