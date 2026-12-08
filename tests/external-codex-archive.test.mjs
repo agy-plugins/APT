@@ -136,7 +136,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   }
 
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'main.mjs must never use execFileSync');
-  assert.match(mainSrc, /const SERVER_API_REVISION = 29;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 30;/);
   assert.match(mainSrc, /'external_codex_archive'/);
   assert.match(
     mainSrc,
@@ -148,7 +148,7 @@ test('Issue #36 Part 1 static contracts: rev 19, external_codex_archive capabili
   );
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_archive_get/);
   assert.doesNotMatch(mainSrc, /\/api\/external_codex_unarchive_get/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 29;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 30;/);
 
   for (const [label, src] of [
     ['codex-external-archives.mjs', archivesSrc],
@@ -787,7 +787,7 @@ process.exit(0);
     // 1. POST-only method checks & rev 23 capabilities
     assert.deepEqual(parsed.archMethods, ['POST']);
     assert.deepEqual(parsed.unarchMethods, ['POST']);
-    assert.equal(parsed.initList.serverInfo.apiRevision, 29);
+    assert.equal(parsed.initList.serverInfo.apiRevision, 30);
     assert.ok(parsed.initList.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(parsed.initList.activeCount, 3);
     assert.equal(parsed.initList.archivedCount, 0);
@@ -797,7 +797,7 @@ process.exit(0);
     assert.equal(parsed.archOne.action, 'external_codex_archive');
     assert.deepEqual(parsed.archOne.archivedIds, [extA1]);
     assert.equal(parsed.archOne.archivedCount, 1);
-    assert.equal(parsed.archOne.serverInfo.apiRevision, 29);
+    assert.equal(parsed.archOne.serverInfo.apiRevision, 30);
 
     assert.equal(parsed.archOneRepeat.ok, true);
     assert.equal(parsed.archOneRepeat.action, 'external_codex_archive');

@@ -40,6 +40,7 @@ import {
 import { CLAUDE_WORKTREE_PERMISSION_MODES } from '../../lib/engines/index.mjs';
 import {
   archiveExternalCodexSessionsAsync,
+  archiveExternalSessionsAsync,
   archiveThread,
   assertNotRetiredCoordinator,
   assertValidConversationIdFormat,
@@ -59,6 +60,7 @@ import {
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
+  getExternalSessionDetailAsync,
   getTaskDossierForScope,
   getThreadContextDetailForScope,
   getThreadMessages,
@@ -67,6 +69,7 @@ import {
   installCodexFromScope,
   listCoordinatorCandidates,
   listExternalCodexSessionsAsync,
+  listExternalSessionsAsync,
   listScopedSlashCommands,
   listScopedWorkspaceFiles,
   listTasksForScope,
@@ -96,6 +99,7 @@ import {
   syncCompletionToCoordinator,
   syncThreads,
   unarchiveExternalCodexSessionsAsync,
+  unarchiveExternalSessionsAsync,
   updateProjectMemory,
 } from '../../lib/store.mjs';
 
@@ -111,7 +115,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 29;
+const SERVER_API_REVISION = 30;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -138,6 +142,7 @@ const SERVER_CAPABILITIES = [
   'claude_ssh_transport',
   'external_codex_sessions',
   'external_codex_archive',
+  'external_sessions_hub',
   'dual_install_guard',
   'migration_transition_notice',
   'coordinator_tasks',
@@ -678,9 +683,19 @@ app.api(
 
 async function handleThreadContextDetail(data = {}) {
   try {
+    const legacyExtSid = data.externalCodexSessionId ?? '';
+    const genericExtSid = data.externalSessionId ?? '';
+    const extEngine =
+      data.externalEngine !== undefined && data.externalEngine !== ''
+        ? data.externalEngine
+        : legacyExtSid && !genericExtSid
+          ? 'codex'
+          : '';
     const res = await getThreadContextDetailForScope({
       threadId: data.threadId ?? '',
-      externalCodexSessionId: data.externalCodexSessionId ?? '',
+      externalCodexSessionId: legacyExtSid,
+      externalSessionId: genericExtSid,
+      externalEngine: extEngine,
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
       coordinatorId: data.coordinatorId || '',
@@ -2229,6 +2244,155 @@ async function handleExternalCodexUnarchive(data = {}) {
   }
 }
 app.api('/api/external_codex_unarchive', handleExternalCodexUnarchive, 'POST');
+
+async function handleExternalSessions(data = {}) {
+  try {
+    const res = await listExternalSessionsAsync({
+      engine: data.engine !== undefined && data.engine !== '' ? data.engine : 'all',
+      view: data.view || 'active',
+      includeArchived: parseBool(data.includeArchived, false),
+      refresh: parseBool(data.refresh, false),
+      ...(data.limit !== undefined && data.limit !== '' ? { limit: data.limit } : {}),
+      ...(data.offset !== undefined && data.offset !== '' ? { offset: data.offset } : {}),
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: 'external_sessions',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_sessions',
+      statusCode: inferTaskErrorStatusCode(err) || 500,
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to discover external sessions.',
+      sessions: [],
+      activeCount: 0,
+      archivedCount: 0,
+      totalCount: 0,
+      engineCounts: { codex: 0, claude: 0 },
+      sources: {
+        codex: { ok: false, count: 0, cacheHit: false },
+        claude: { ok: false, count: 0, cacheHit: false },
+      },
+      claudeTransport: 'local',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_sessions', handleExternalSessions, 'GET');
+
+async function handleExternalSessionDetail(data = {}) {
+  try {
+    const res = await getExternalSessionDetailAsync({
+      engine: data.engine ?? '',
+      sessionId: data.sessionId ?? '',
+      clientStamp: data.stamp || data.clientStamp || '',
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err) || 500,
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'Failed to load external session detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_session_detail', handleExternalSessionDetail, 'GET');
+
+async function handleExternalSessionArchive(data = {}) {
+  try {
+    const res = await archiveExternalSessionsAsync({
+      engine: data.engine ?? '',
+      sessionId: data.sessionId ?? '',
+      sessionIds: data.sessionIds,
+      items: data.items,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: 'external_session_archive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_session_archive',
+      statusCode: err?.statusCode || inferTaskErrorStatusCode(err) || 500,
+      errorCode: err?.code || 'external_session_archive_failed',
+      error: err?.message || 'Failed to archive external session(s).',
+      archivedItems: [],
+      archivedIds: [],
+      archivedCount: 0,
+      engineCounts: { codex: 0, claude: 0 },
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_session_archive', handleExternalSessionArchive, 'POST');
+
+async function handleExternalSessionUnarchive(data = {}) {
+  try {
+    const res = await unarchiveExternalSessionsAsync({
+      engine: data.engine ?? '',
+      sessionId: data.sessionId ?? '',
+      sessionIds: data.sessionIds,
+      items: data.items,
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+    });
+    return {
+      ...res,
+      action: 'external_session_unarchive',
+      locale: res?.locale || resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'external_session_unarchive',
+      statusCode: err?.statusCode || inferTaskErrorStatusCode(err) || 500,
+      errorCode: err?.code || 'external_session_unarchive_failed',
+      error: err?.message || 'Failed to unarchive external session(s).',
+      unarchivedItems: [],
+      unarchivedIds: [],
+      archivedCount: 0,
+      engineCounts: { codex: 0, claude: 0 },
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/external_session_unarchive', handleExternalSessionUnarchive, 'POST');
 
 function inferTaskErrorStatusCode(err) {
   const explicit = Number(err?.statusCode);

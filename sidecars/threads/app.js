@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 29;
+  const EXPECTED_SERVER_API_REVISION = 30;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -335,9 +335,12 @@
       archivedSubtabsLabel: 'Archived sections',
       archivedSubtabThreads: 'Archived Threads',
       archivedSubtabExtCodex: 'External Codex',
+      archivedSubtabExtSessions: 'External Sessions',
       archivedSubtabThreadsTip: (n) =>
         `Show ${n} archived managed ${n === 1 ? 'thread' : 'threads'}`,
       archivedSubtabExtCodexTip: 'Browse external native ~/.codex/sessions for this project',
+      archivedSubtabExtSessionsTip:
+        'Browse external Codex CLI & Claude Code sessions for this project',
       archivedFilterLabel: 'Filter archived threads',
       archivedFilterAll: 'All',
       archivedFilterPendingWt: 'Pending Worktree',
@@ -1289,6 +1292,78 @@
         'External Codex archive requires reloading the sidecar backend (API rev 19).',
       extCodexMetaLocalArchiveNotice:
         'Read-only preview of an external native Codex CLI session (local archive never modifies ~/.codex/)',
+      extSessionsSecTitle: 'External CLI Sessions',
+      extSessionsToggleTip: 'Expand or collapse external Codex & Claude Code sessions',
+      extSessionsRefreshTip: 'Scan local external Codex & Claude Code sessions for this project',
+      extSessionsLoading: 'Scanning external CLI sessions…',
+      extSessionsEmpty: 'No external Codex or Claude Code sessions found for this project.',
+      extSessionsFilteredEmpty: (eng) =>
+        `No active external ${eng === 'claude' ? 'Claude' : 'Codex'} sessions found for this project.`,
+      extSessionsArchivedEmpty: 'No archived external sessions for this project.',
+      extSessionsArchivedFilteredEmpty: (eng) =>
+        `No archived external ${eng === 'claude' ? 'Claude' : 'Codex'} sessions for this project.`,
+      extSessionsArchivedLoading: 'Loading archived external sessions…',
+      extSessionsLoadErr: 'Failed to scan external CLI sessions',
+      extSessionEngineFilterLabel: 'Filter external sessions by engine',
+      extSessionEngineAll: 'All',
+      extSessionCodexBadge: 'External Codex',
+      extSessionClaudeBadge: 'External Claude',
+      extSessionSshLocalNotice:
+        'Local scan only — SSH remote Claude sessions are excluded to avoid implicit network dialing.',
+      extSessionClaudeFooterNotice:
+        'Read-only mode — copy the claude --resume command above to continue in terminal.',
+      extSessionMetaReadOnlyNotice: (eng) =>
+        eng === 'claude'
+          ? 'Read-only preview of an external Claude Code CLI session (no execution or edits)'
+          : 'Read-only preview of an external native Codex CLI session (no execution or edits)',
+      extSessionMetaLocalArchiveNotice: (eng) =>
+        eng === 'claude'
+          ? 'Read-only preview of an external Claude Code session (local archive never modifies ~/.claude/)'
+          : 'Read-only preview of an external native Codex CLI session (local archive never modifies ~/.codex/)',
+      extSessionLocalArchiveBadgeTip:
+        'Read-only conversation preview; archiving is soft-stored locally in APT and never modifies or deletes files under ~/.codex/ or ~/.claude/.',
+      extSessionArchiveBtnTip:
+        'Soft-archive locally in APT (never modifies ~/.codex/ or ~/.claude/ files)',
+      extSessionBatchArchiveTip:
+        'Soft-archive all active sessions in the current filtered view locally in APT',
+      extSessionBatchArchiveCappedTip: (n, total) =>
+        `Soft-archive the first ${n} of ${total} active external sessions in the current view locally in APT (max ${n} per batch; ${Math.max(0, total - n)} remaining for the next click)`,
+      extSessionUnarchiveBtnTip:
+        'Restore this session back to the active external sessions list',
+      extSessionBatchUnarchiveTip:
+        'Restore all archived sessions in the current filtered view back to active',
+      extSessionBatchUnarchiveCappedTip: (n, total) =>
+        `Restore the first ${n} of ${total} archived external sessions in the current view back to active (max ${n} per batch; ${Math.max(0, total - n)} remaining for the next click)`,
+      extSessionArchiveModalTitleSingle: 'Archive External Session',
+      extSessionArchiveModalTitleBatch: 'Batch Archive External Sessions',
+      extSessionArchiveModalHeadlineBatch: (n, totalCount) => {
+        const total = Number(totalCount);
+        if (Number.isFinite(total) && total > n) {
+          const rem = total - n;
+          return `Soft-archive the first ${n} of ${total} active external sessions? (Max ${n} per batch; ${rem} remaining can be archived on the next click.)`;
+        }
+        return `Soft-archive ${n} active external sessions in the current view?`;
+      },
+      extSessionArchiveModalNotice:
+        'This only records a reversible archive marker inside APT local state and never modifies, moves, or deletes any native files or databases under ~/.codex/ or ~/.claude/.',
+      extSessionArchiveModalOverflow: (n) => `And ${n} more external sessions`,
+      extSessionArchiveSuccessSingleToast:
+        'Archived locally in APT (~/.codex/ & ~/.claude/ unchanged)',
+      extSessionArchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `Archived ${n} external session(s) locally in APT; ${rem} remaining (click Batch Archive again to continue)`
+          : `Archived ${n} external session(s) locally in APT`;
+      },
+      extSessionUnarchiveSuccessSingleToast: 'Restored to active external sessions',
+      extSessionUnarchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `Restored ${n} external session(s) to active; ${rem} archived remaining in current view`
+          : `Restored ${n} external session(s) to active`;
+      },
+      extSessionArchiveErrToast: 'Failed to archive external session(s)',
+      extSessionUnarchiveErrToast: 'Failed to restore external session(s)',
       boardConflictPillLabel: 'Conflict',
       boardConflictPillTip: 'Duplicate APT / project-threads plugin install detected. Click for details.',
       boardConflictInspectBtn: 'Inspect',
@@ -2228,8 +2303,10 @@
       archivedSubtabsLabel: '已归档分类',
       archivedSubtabThreads: '已归档线程',
       archivedSubtabExtCodex: '外部 Codex',
+      archivedSubtabExtSessions: '外部会话',
       archivedSubtabThreadsTip: (n) => `查看当前项目 ${n} 条已归档托管线程`,
       archivedSubtabExtCodexTip: '按需扫描并查看当前项目关联的外部原生 ~/.codex/sessions 会话',
+      archivedSubtabExtSessionsTip: '按需扫描并维护当前项目关联的外部 Codex 与 Claude Code 会话',
       archivedFilterLabel: '筛选已归档线程',
       archivedFilterAll: '全部',
       archivedFilterPendingWt: '待清理 Worktree',
@@ -3173,6 +3250,72 @@
       extCodexArchiveUnsupportedErr: '外部 Codex 归档需要重载侧边栏后端插件（API rev 19）。',
       extCodexMetaLocalArchiveNotice:
         '外部原生 Codex CLI 会话只读预览（本地归档不修改 ~/.codex/ 原文件）',
+      extSessionsSecTitle: '外部 CLI 会话',
+      extSessionsToggleTip: '展开或收起外部 Codex 与 Claude Code 会话',
+      extSessionsRefreshTip: '扫描当前项目的本地外部 Codex 与 Claude Code 会话',
+      extSessionsLoading: '正在扫描外部 CLI 会话…',
+      extSessionsEmpty: '当前项目暂无未托管的外部 Codex 或 Claude Code 会话。',
+      extSessionsFilteredEmpty: (eng) =>
+        `当前项目暂无活跃的外部 ${eng === 'claude' ? 'Claude' : 'Codex'} 会话。`,
+      extSessionsArchivedEmpty: '当前项目暂无已归档的外部会话。',
+      extSessionsArchivedFilteredEmpty: (eng) =>
+        `当前项目暂无已归档的外部 ${eng === 'claude' ? 'Claude' : 'Codex'} 会话。`,
+      extSessionsArchivedLoading: '正在加载已归档的外部会话…',
+      extSessionsLoadErr: '扫描外部 CLI 会话失败',
+      extSessionEngineFilterLabel: '按引擎筛选外部会话',
+      extSessionEngineAll: '全部',
+      extSessionCodexBadge: '外部 Codex',
+      extSessionClaudeBadge: '外部 Claude',
+      extSessionSshLocalNotice: '当前仅扫描本机 CLI 会话，不含 SSH 远端会话。',
+      extSessionClaudeFooterNotice:
+        '只读模式 — 如需继续对话，请复制上方 claude --resume 命令在终端恢复。',
+      extSessionMetaReadOnlyNotice: (eng) =>
+        eng === 'claude'
+          ? '外部 Claude Code CLI 会话只读预览（不触发执行、不修改任何状态）'
+          : '外部原生 Codex CLI 会话只读预览（不触发执行、不修改任何状态）',
+      extSessionMetaLocalArchiveNotice: (eng) =>
+        eng === 'claude'
+          ? '外部 Claude Code CLI 会话只读预览（本地归档不修改 ~/.claude/ 原文件）'
+          : '外部原生 Codex CLI 会话只读预览（本地归档不修改 ~/.codex/ 原文件）',
+      extSessionLocalArchiveBadgeTip:
+        '对话内容只读；归档仅在 APT 本地可逆收纳，不会修改或删除 ~/.codex/ 与 ~/.claude/ 原生文件。',
+      extSessionArchiveBtnTip: '仅在 APT 本地可逆软归档（不会修改 ~/.codex/ 与 ~/.claude/ 原文件）',
+      extSessionBatchArchiveTip: '将当前筛选视图中的活跃外部会话批量在 APT 本地软归档',
+      extSessionBatchArchiveCappedTip: (n, total) =>
+        `当前视图共 ${total} 个活跃外部会话，单次最多在 APT 本地软归档 ${n} 个；本次将归档前 ${n} 个，剩余 ${Math.max(0, total - n)} 个可再次点击继续归档`,
+      extSessionUnarchiveBtnTip: '无损恢复至外部会话活跃列表',
+      extSessionBatchUnarchiveTip: '一键无损恢复当前筛选视图中的全部已归档外部会话',
+      extSessionBatchUnarchiveCappedTip: (n, total) =>
+        `当前视图共 ${total} 个已归档外部会话，单次最多无损恢复 ${n} 个；本次将恢复前 ${n} 个，剩余 ${Math.max(0, total - n)} 个可再次点击继续恢复`,
+      extSessionArchiveModalTitleSingle: '归档外部会话',
+      extSessionArchiveModalTitleBatch: '批量归档外部会话',
+      extSessionArchiveModalHeadlineBatch: (n, totalCount) => {
+        const total = Number(totalCount);
+        if (Number.isFinite(total) && total > n) {
+          const rem = total - n;
+          return `确认在本地归档前 ${n} 个活跃外部会话？（共 ${total} 个，单次最多 ${n} 个，剩余 ${rem} 个可再次点击继续归档）`;
+        }
+        return `确认在本地归档当前视图的 ${n} 个活跃外部会话？`;
+      },
+      extSessionArchiveModalNotice:
+        '此操作仅在 APT 自有本地状态中记录可逆归档标记，随时可在已归档视图中无损恢复，绝不会修改、移动或删除 ~/.codex/ 与 ~/.claude/ 下的原生文件或数据库。',
+      extSessionArchiveModalOverflow: (n) => `另有 ${n} 个外部会话`,
+      extSessionArchiveSuccessSingleToast: '已在 APT 本地归档（未改动 ~/.codex/ 与 ~/.claude/ 原文件）',
+      extSessionArchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已归档 ${n} 个外部会话，当前视图剩余 ${rem} 个可继续点击批量归档`
+          : `已在 APT 本地批量归档 ${n} 个外部会话`;
+      },
+      extSessionUnarchiveSuccessSingleToast: '已无损恢复至外部会话活跃列表',
+      extSessionUnarchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已恢复 ${n} 个外部会话，当前视图剩余 ${rem} 个已归档会话可继续批量恢复`
+          : `已无损恢复 ${n} 个外部会话`;
+      },
+      extSessionArchiveErrToast: '归档外部会话失败',
+      extSessionUnarchiveErrToast: '恢复外部会话失败',
       boardConflictPillLabel: '双装冲突',
       boardConflictPillTip: '检测到重复安装的 APT / project-threads 插件副本，点击展开说明',
       boardConflictInspectBtn: '查看详情',
@@ -4089,8 +4232,10 @@
       archivedSubtabsLabel: '已封存分類',
       archivedSubtabThreads: '已封存執行緒',
       archivedSubtabExtCodex: '外部 Codex',
+      archivedSubtabExtSessions: '外部工作階段',
       archivedSubtabThreadsTip: (n) => `檢視目前專案 ${n} 筆已封存託管執行緒`,
       archivedSubtabExtCodexTip: '按需掃描並檢視目前專案關聯的外部原生 ~/.codex/sessions 會話',
+      archivedSubtabExtSessionsTip: '按需掃描並維護目前專案關聯的外部 Codex 與 Claude Code 工作階段',
       archivedFilterLabel: '篩選已封存執行緒',
       archivedFilterAll: '全部',
       archivedFilterPendingWt: '待清理 Worktree',
@@ -5034,6 +5179,72 @@
       extCodexArchiveUnsupportedErr: '外部 Codex 封存需要重新載入側邊欄後端外掛（API rev 19）。',
       extCodexMetaLocalArchiveNotice:
         '外部原生 Codex CLI 會話唯讀預覽（本機封存不修改 ~/.codex/ 原檔案）',
+      extSessionsSecTitle: '外部 CLI 工作階段',
+      extSessionsToggleTip: '展開或收起外部 Codex 與 Claude Code 工作階段',
+      extSessionsRefreshTip: '掃描目前專案的本機外部 Codex 與 Claude Code 工作階段',
+      extSessionsLoading: '正在掃描外部 CLI 工作階段…',
+      extSessionsEmpty: '目前專案尚無未託管的外部 Codex 或 Claude Code 工作階段。',
+      extSessionsFilteredEmpty: (eng) =>
+        `目前專案尚無活躍的外部 ${eng === 'claude' ? 'Claude' : 'Codex'} 工作階段。`,
+      extSessionsArchivedEmpty: '目前專案尚無已封存的外部工作階段。',
+      extSessionsArchivedFilteredEmpty: (eng) =>
+        `目前專案尚無已封存的外部 ${eng === 'claude' ? 'Claude' : 'Codex'} 工作階段。`,
+      extSessionsArchivedLoading: '正在載入已封存的外部工作階段…',
+      extSessionsLoadErr: '掃描外部 CLI 工作階段失敗',
+      extSessionEngineFilterLabel: '依引擎篩選外部工作階段',
+      extSessionEngineAll: '全部',
+      extSessionCodexBadge: '外部 Codex',
+      extSessionClaudeBadge: '外部 Claude',
+      extSessionSshLocalNotice: '目前僅掃描本機 CLI 工作階段，不含 SSH 遠端工作階段。',
+      extSessionClaudeFooterNotice:
+        '唯讀模式 — 如需繼續對話，請複製上方 claude --resume 指令於終端機恢復。',
+      extSessionMetaReadOnlyNotice: (eng) =>
+        eng === 'claude'
+          ? '外部 Claude Code CLI 工作階段唯讀預覽（不觸發執行、不修改任何狀態）'
+          : '外部原生 Codex CLI 工作階段唯讀預覽（不觸發執行、不修改任何狀態）',
+      extSessionMetaLocalArchiveNotice: (eng) =>
+        eng === 'claude'
+          ? '外部 Claude Code CLI 工作階段唯讀預覽（本機封存不修改 ~/.claude/ 原檔案）'
+          : '外部原生 Codex CLI 工作階段唯讀預覽（本機封存不修改 ~/.codex/ 原檔案）',
+      extSessionLocalArchiveBadgeTip:
+        '對話內容唯讀；封存僅於 APT 本機可逆收納，不會修改或刪除 ~/.codex/ 與 ~/.claude/ 原生檔案。',
+      extSessionArchiveBtnTip: '僅於 APT 本機可逆軟封存（不會修改 ~/.codex/ 與 ~/.claude/ 原檔案）',
+      extSessionBatchArchiveTip: '將目前篩選檢視中的活躍外部工作階段批次於 APT 本機軟封存',
+      extSessionBatchArchiveCappedTip: (n, total) =>
+        `目前檢視共 ${total} 個活躍外部工作階段，單次最多於 APT 本機軟封存 ${n} 個；本次將封存前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續歸檔`,
+      extSessionUnarchiveBtnTip: '無損恢復至外部工作階段活躍清單',
+      extSessionBatchUnarchiveTip: '一鍵無損恢復目前篩選檢視中的全部已封存外部工作階段',
+      extSessionBatchUnarchiveCappedTip: (n, total) =>
+        `目前檢視共 ${total} 個已封存外部工作階段，單次最多無損復原 ${n} 個；本次將復原前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續復原`,
+      extSessionArchiveModalTitleSingle: '封存外部工作階段',
+      extSessionArchiveModalTitleBatch: '批次封存外部工作階段',
+      extSessionArchiveModalHeadlineBatch: (n, totalCount) => {
+        const total = Number(totalCount);
+        if (Number.isFinite(total) && total > n) {
+          const rem = total - n;
+          return `確認於本機歸檔前 ${n} 個活躍外部工作階段？（共 ${total} 個，單次最多 ${n} 個，剩餘 ${rem} 個可再次點擊繼續歸檔）`;
+        }
+        return `確認於本機封存目前檢視的 ${n} 個活躍外部工作階段？`;
+      },
+      extSessionArchiveModalNotice:
+        '此操作僅於 APT 自有本機狀態中記錄可逆封存標記，隨時可於已封存檢視中無損恢復，絕不會修改、移動或刪除 ~/.codex/ 與 ~/.claude/ 下的原生檔案或資料庫。',
+      extSessionArchiveModalOverflow: (n) => `另有 ${n} 個外部工作階段`,
+      extSessionArchiveSuccessSingleToast: '已於 APT 本機封存（未變動 ~/.codex/ 與 ~/.claude/ 原檔案）',
+      extSessionArchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已歸檔 ${n} 個外部工作階段，目前檢視剩餘 ${rem} 個可繼續點擊批次歸檔`
+          : `已於 APT 本機批次封存 ${n} 個外部工作階段`;
+      },
+      extSessionUnarchiveSuccessSingleToast: '已無損恢復至外部工作階段活躍清單',
+      extSessionUnarchiveSuccessBatchToast: (n, remainingCount) => {
+        const rem = Number(remainingCount);
+        return Number.isFinite(rem) && rem > 0
+          ? `已復原 ${n} 個外部工作階段，目前檢視剩餘 ${rem} 個已封存工作階段可繼續批次復原`
+          : `已無損恢復 ${n} 個外部工作階段`;
+      },
+      extSessionArchiveErrToast: '封存外部工作階段失敗',
+      extSessionUnarchiveErrToast: '恢復外部工作階段失敗',
       boardConflictPillLabel: '雙裝衝突',
       boardConflictPillTip: '偵測到重複安裝的 APT / project-threads 外掛副本，點擊展開說明',
       boardConflictInspectBtn: '查看詳情',
@@ -6399,10 +6610,13 @@
   let lastExternalCodexHeaderKey = '';
   let lastExternalCodexListKey = '';
   let openExternalCodexSessionId = '';
+  let openExternalSessionEngine = 'codex';
   let openExternalCodexSessionObj = null;
   let openExternalCodexStamp = '';
   let openExternalCodexReqSeq = 0;
   let openExternalCodexAbortController = null;
+  let externalSessionEngineFilter = 'all'; // 'all' | 'codex' | 'claude'
+  let externalSessionClaudeTransport = 'local'; // 'local' | 'ssh'
   let ctxPopoverOpen = false;
   let ctxPopoverPinned = false;
   let ctxPopoverAnchorId = '';
@@ -9297,23 +9511,31 @@
 
   function renderExternalCodexBatchModalListHtml(sessions = []) {
     const t = L();
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const list = Array.isArray(sessions) ? sessions : [];
     const maxPreview = 80;
     const shown = list.slice(0, maxPreview);
     const overflow = Math.max(0, list.length - shown.length);
     const rows = shown
       .map((s) => {
+        const eng = String(s?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+        const isClaude = eng === 'claude';
         const sid = String(s?.sessionId || '').trim();
         const shortSid = sid ? sid.slice(0, 8) : '';
-        const title = String(s?.title || shortSid || 'Codex').trim();
+        const title = String(s?.title || shortSid || (isClaude ? 'Claude' : 'Codex')).trim();
         const branchName = String(s?.branch || '').trim();
         const originLabel =
           String(s?.matchedVia || '') === 'worktree'
             ? t.extCodexOriginWorktree
             : t.extCodexOriginRepo;
+        const engBadgeHtml = useHub
+          ? `<span class="o2-engine-badge${isClaude ? ' is-claude' : ''}">${esc(isClaude ? 'Claude' : 'Codex')}</span>`
+          : '';
         return `
-          <div class="pt-batch-item" data-ext-sid="${esc(sid)}">
+          <div class="pt-batch-item" data-ext-engine="${esc(eng)}" data-ext-sid="${esc(sid)}">
             <div class="pt-batch-item-top">
+              ${engBadgeHtml}
               ${shortSid ? `<span class="pt-batch-item-tid mono">${esc(shortSid)}</span>` : ''}
               <span class="pt-batch-item-title" title="${esc(title)}">${esc(title)}</span>
             </div>
@@ -9327,9 +9549,11 @@
       .join('');
     if (!overflow) return rows;
     const moreText =
-      typeof t.extCodexArchiveModalOverflow === 'function'
-        ? t.extCodexArchiveModalOverflow(overflow)
-        : `+${overflow} more`;
+      useHub && typeof t.extSessionArchiveModalOverflow === 'function'
+        ? t.extSessionArchiveModalOverflow(overflow)
+        : typeof t.extCodexArchiveModalOverflow === 'function'
+          ? t.extCodexArchiveModalOverflow(overflow)
+          : `+${overflow} more`;
     return `${rows}<div class="pt-batch-item"><div class="pt-batch-item-top"><span class="pt-batch-item-title">${esc(moreText)}</span></div></div>`;
   }
 
@@ -9338,47 +9562,74 @@
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
         ? SAFE_CODEX_SESSION_ID_RE
         : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const entries = [];
     const seen = new Set();
     for (const item of Array.isArray(rawList) ? rawList : []) {
       const obj = typeof item === 'string' ? { sessionId: item } : item;
+      const eng = String(obj?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
       const sid = String(obj?.sessionId || '').trim();
-      if (!sidRe.test(sid)) continue;
+      if (!sidRe.test(sid) || (eng === 'claude' && /^agent-/i.test(sid))) continue;
       const lower = sid.toLowerCase();
-      if (seen.has(lower)) continue;
-      seen.add(lower);
+      const dedupKey = useHub ? `${eng}:${lower}` : lower;
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+      const busyKey = useHub ? `${eng}:${lower}` : lower;
       if (
         checkBusy &&
         typeof externalCodexBusySessionIds !== 'undefined' &&
-        externalCodexBusySessionIds.has(lower)
+        (externalCodexBusySessionIds.has(busyKey) || externalCodexBusySessionIds.has(`${eng}:${lower}`))
       ) {
         return { blocked: true, entries: [] };
       }
-      entries.push({ ...obj, sessionId: sid });
+      entries.push({ ...obj, engine: eng, sessionId: sid, compositeKey: `${eng}:${lower}` });
     }
     return { blocked: false, entries };
   }
 
   function mergeUniqueExternalSessions(primary = [], secondary = []) {
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const mergedMap = new Map();
     for (const s of [...primary, ...secondary]) {
-      const k = String(s?.sessionId || '').trim().toLowerCase();
+      const sidLower = String(s?.sessionId || '').trim().toLowerCase();
+      if (!sidLower) continue;
+      const eng = String(s?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+      const k = useHub ? `${eng}:${sidLower}` : sidLower;
       if (k && !mergedMap.has(k)) mergedMap.set(k, s);
     }
     return [...mergedMap.values()];
   }
 
-  function syncExternalCodexViewAfterMutation({ lowerSet, archived, archivedAt = '' }) {
+  function syncExternalCodexViewAfterMutation({ lowerSet, keySet = null, archived, archivedAt = '' }) {
+    const openSid =
+      typeof openExternalCodexSessionId !== 'undefined'
+        ? String(openExternalCodexSessionId || '').trim()
+        : '';
+    const openEng =
+      typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine === 'claude'
+        ? 'claude'
+        : openExternalCodexSessionObj?.engine === 'claude'
+          ? 'claude'
+          : 'codex';
+    const openLower = openSid.toLowerCase();
+    const openKey = openLower ? `${openEng}:${openLower}` : '';
+    const matchedOpen = Boolean(
+      openSid &&
+        (keySet instanceof Set && keySet.size > 0
+          ? keySet.has(openKey)
+          : Boolean(lowerSet && lowerSet.has(openLower))),
+    );
     if (
-      typeof openExternalCodexSessionId !== 'undefined' &&
-      openExternalCodexSessionId &&
-      lowerSet.has(openExternalCodexSessionId.toLowerCase()) &&
+      matchedOpen &&
       typeof openExternalCodexSessionObj !== 'undefined' &&
       openExternalCodexSessionObj &&
       typeof renderExternalCodexHeader === 'function'
     ) {
       renderExternalCodexHeader({
         ...openExternalCodexSessionObj,
+        engine: openEng,
         archived: Boolean(archived),
         archivedAt: archived ? String(archivedAt || '') : '',
       });
@@ -9394,6 +9645,8 @@
   function syncExternalCodexArchiveModalLocale() {
     if (!activeModalCtx || activeModalCtx.mode !== 'external_codex_archive') return;
     const t = L();
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const batchSessions = Array.isArray(activeModalCtx.sessions) ? activeModalCtx.sessions : [];
     if (!batchSessions.length) return;
     const totalCount = Number(activeModalCtx.totalCount) || batchSessions.length;
@@ -9402,16 +9655,20 @@
     );
 
     elModalTitle.textContent = batchMode
-      ? t.extCodexArchiveModalTitleBatch
-      : t.extCodexArchiveModalTitleSingle;
+      ? (useHub && t.extSessionArchiveModalTitleBatch) || t.extCodexArchiveModalTitleBatch
+      : (useHub && t.extSessionArchiveModalTitleSingle) || t.extCodexArchiveModalTitleSingle;
     elModalClose.title = t.closeTip;
     elModalCancel.textContent = t.fCancel;
 
     if (batchMode) {
+      const headlineFn =
+        useHub && typeof t.extSessionArchiveModalHeadlineBatch === 'function'
+          ? t.extSessionArchiveModalHeadlineBatch
+          : t.extCodexArchiveModalHeadlineBatch;
       elModalThread.textContent =
-        typeof t.extCodexArchiveModalHeadlineBatch === 'function'
-          ? t.extCodexArchiveModalHeadlineBatch(batchSessions.length, totalCount)
-          : `Archive ${batchSessions.length} external Codex sessions locally?`;
+        typeof headlineFn === 'function'
+          ? headlineFn(batchSessions.length, totalCount)
+          : `Archive ${batchSessions.length} external sessions locally?`;
       const countBadgeText =
         totalCount > batchSessions.length
           ? `${batchSessions.length} / ${totalCount}`
@@ -9427,10 +9684,19 @@
       }
     } else {
       const only = batchSessions[0];
+      const onlyEng =
+        String(only?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+      const onlyIsClaude = onlyEng === 'claude';
       const shortSid = only.sessionId.slice(0, 8);
-      const titleStr = String(only.title || shortSid || 'Codex').trim();
+      const titleStr = String(only.title || shortSid || (onlyIsClaude ? 'Claude' : 'Codex')).trim();
       elModalThread.textContent = `[${shortSid}] ${titleStr}`;
-      const pills = [`<span class="wt-pill">${esc(t.extCodexLocalArchivePill)}</span>`];
+      const pills = [];
+      if (useHub) {
+        pills.push(
+          `<span class="o2-engine-badge${onlyIsClaude ? ' is-claude' : ''}">${esc(onlyIsClaude ? 'Claude' : 'Codex')}</span>`,
+        );
+      }
+      pills.push(`<span class="wt-pill">${esc(t.extCodexLocalArchivePill)}</span>`);
       if (only.branch) {
         pills.push(`<span class="branch-pill">${ICONS.branch} <span>${esc(only.branch)}</span></span>`);
       }
@@ -9443,7 +9709,8 @@
     }
 
     elModalWarn.hidden = false;
-    elModalWarn.textContent = t.extCodexArchiveModalNotice;
+    elModalWarn.textContent =
+      (useHub && t.extSessionArchiveModalNotice) || t.extCodexArchiveModalNotice;
     syncModalConfirmButton();
   }
 
@@ -9481,6 +9748,10 @@
     activeModalCtx = {
       mode: 'external_codex_archive',
       sessionIds: batchSessions.map((s) => s.sessionId),
+      items: batchSessions.map((s) => ({
+        engine: s.engine === 'claude' ? 'claude' : 'codex',
+        sessionId: s.sessionId,
+      })),
       sessions: batchSessions,
       totalCount,
       remainingCount,
@@ -9507,21 +9778,45 @@
     return true;
   }
 
-  function applyExternalCodexArchiveLocalState(archivedIds = [], res = null) {
-    const idList = Array.isArray(archivedIds) ? archivedIds : [];
-    const lowerSet = new Set(
-      idList.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean),
-    );
-    if (!lowerSet.size) return;
+  function applyExternalCodexArchiveLocalState(archivedTargets = [], res = null) {
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+    const rawList = Array.isArray(archivedTargets) ? archivedTargets : [];
+    const lowerSet = new Set();
+    const keySet = new Set();
+    for (const item of rawList) {
+      if (item && typeof item === 'object') {
+        const sidLower = String(item.sessionId || '').trim().toLowerCase();
+        if (!sidLower) continue;
+        const eng = String(item.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+        lowerSet.add(sidLower);
+        keySet.add(`${eng}:${sidLower}`);
+      } else {
+        const sidLower = String(item || '').trim().toLowerCase();
+        if (!sidLower) continue;
+        lowerSet.add(sidLower);
+        keySet.add(`codex:${sidLower}`);
+      }
+    }
+    if (!keySet.size) return;
 
+    const matchByComposite = useHub;
     const archivedAtIso = String(res?.archivedAt || new Date().toISOString());
     const movedSessions = [];
     const nextActive = [];
     for (const sess of Array.isArray(externalCodexSessions) ? externalCodexSessions : []) {
       const sidLower = String(sess?.sessionId || '').trim().toLowerCase();
-      if (sidLower && lowerSet.has(sidLower)) {
+      const eng = String(sess?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+      const isHit = sidLower
+        ? matchByComposite
+          ? keySet.has(`${eng}:${sidLower}`)
+          : lowerSet.has(sidLower)
+        : false;
+      if (isHit) {
         movedSessions.push({
           ...sess,
+          engine: eng,
+          compositeKey: `${eng}:${sidLower}`,
           archived: true,
           archivedAt: archivedAtIso,
         });
@@ -9536,7 +9831,7 @@
       } else if (externalCodexLoaded) {
         externalCodexActiveCount = nextActive.length;
       } else {
-        externalCodexActiveCount = Math.max(0, externalCodexActiveCount - lowerSet.size);
+        externalCodexActiveCount = Math.max(0, externalCodexActiveCount - keySet.size);
       }
     }
     if (typeof externalCodexArchivedCount === 'number') {
@@ -9563,18 +9858,35 @@
 
     syncExternalCodexViewAfterMutation({
       lowerSet,
+      keySet: matchByComposite ? keySet : null,
       archived: true,
       archivedAt: archivedAtIso,
     });
   }
 
-  function applyExternalCodexUnarchiveLocalState(unarchivedIds = [], res = null) {
-    const idList = Array.isArray(unarchivedIds) ? unarchivedIds : [];
-    const lowerSet = new Set(
-      idList.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean),
-    );
-    if (!lowerSet.size) return;
+  function applyExternalCodexUnarchiveLocalState(unarchivedTargets = [], res = null) {
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+    const rawList = Array.isArray(unarchivedTargets) ? unarchivedTargets : [];
+    const lowerSet = new Set();
+    const keySet = new Set();
+    for (const item of rawList) {
+      if (item && typeof item === 'object') {
+        const sidLower = String(item.sessionId || '').trim().toLowerCase();
+        if (!sidLower) continue;
+        const eng = String(item.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+        lowerSet.add(sidLower);
+        keySet.add(`${eng}:${sidLower}`);
+      } else {
+        const sidLower = String(item || '').trim().toLowerCase();
+        if (!sidLower) continue;
+        lowerSet.add(sidLower);
+        keySet.add(`codex:${sidLower}`);
+      }
+    }
+    if (!keySet.size) return;
 
+    const matchByComposite = useHub;
     const restoredForActive = [];
     const nextArchived = [];
     const prevArchivedList =
@@ -9584,10 +9896,18 @@
         : [];
     for (const sess of prevArchivedList) {
       const sidLower = String(sess?.sessionId || '').trim().toLowerCase();
-      if (sidLower && lowerSet.has(sidLower)) {
+      const eng = String(sess?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+      const isHit = sidLower
+        ? matchByComposite
+          ? keySet.has(`${eng}:${sidLower}`)
+          : lowerSet.has(sidLower)
+        : false;
+      if (isHit) {
         if (!sess.missingOnDisk) {
           restoredForActive.push({
             ...sess,
+            engine: eng,
+            compositeKey: `${eng}:${sidLower}`,
             archived: false,
             archivedAt: '',
           });
@@ -9600,17 +9920,32 @@
       externalCodexArchivedSessions = nextArchived;
     }
 
+    const openSid =
+      typeof openExternalCodexSessionId !== 'undefined'
+        ? String(openExternalCodexSessionId || '').trim()
+        : '';
+    const openEng =
+      typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine === 'claude'
+        ? 'claude'
+        : openExternalCodexSessionObj?.engine === 'claude'
+          ? 'claude'
+          : 'codex';
+    const openLower = openSid.toLowerCase();
+    const openMatched = Boolean(
+      openSid &&
+        (matchByComposite ? keySet.has(`${openEng}:${openLower}`) : lowerSet.has(openLower)),
+    );
     if (
       !restoredForActive.length &&
-      typeof openExternalCodexSessionId !== 'undefined' &&
-      openExternalCodexSessionId &&
-      lowerSet.has(openExternalCodexSessionId.toLowerCase()) &&
+      openMatched &&
       typeof openExternalCodexSessionObj !== 'undefined' &&
       openExternalCodexSessionObj &&
       !openExternalCodexSessionObj.missingOnDisk
     ) {
       restoredForActive.push({
         ...openExternalCodexSessionObj,
+        engine: openEng,
+        compositeKey: `${openEng}:${openLower}`,
         archived: false,
         archivedAt: '',
       });
@@ -9624,7 +9959,9 @@
         const tb = Date.parse(b?.updatedAt || b?.createdAt || '') || 0;
         const ta = Date.parse(a?.updatedAt || a?.createdAt || '') || 0;
         if (tb !== ta) return tb - ta;
-        return String(b?.sessionId || '').localeCompare(String(a?.sessionId || ''));
+        const sidCmp = String(b?.sessionId || '').localeCompare(String(a?.sessionId || ''));
+        if (sidCmp !== 0) return sidCmp;
+        return String(a?.engine || '').localeCompare(String(b?.engine || ''));
       });
       if (typeof externalCodexActiveCount === 'number') {
         externalCodexActiveCount = externalCodexSessions.length;
@@ -9637,11 +9974,15 @@
       } else if (typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded) {
         externalCodexArchivedCount = nextArchived.length;
       } else {
-        externalCodexArchivedCount = Math.max(0, externalCodexArchivedCount - lowerSet.size);
+        externalCodexArchivedCount = Math.max(0, externalCodexArchivedCount - keySet.size);
       }
     }
 
-    syncExternalCodexViewAfterMutation({ lowerSet, archived: false });
+    syncExternalCodexViewAfterMutation({
+      lowerSet,
+      keySet: matchByComposite ? keySet : null,
+      archived: false,
+    });
   }
 
   async function submitExternalCodexArchiveModal(ctx) {
@@ -9649,13 +9990,25 @@
     if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
       throw new Error(t.extCodexArchiveUnsupportedErr);
     }
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const maxBatch =
       typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
         ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
         : 500;
-    const rawIds = Array.isArray(ctx?.sessionIds) ? ctx.sessionIds.filter(Boolean) : [];
-    const ids = rawIds.slice(0, maxBatch);
-    if (!ids.length) {
+    const rawItems =
+      Array.isArray(ctx?.items) && ctx.items.length > 0
+        ? ctx.items.filter((x) => x && x.sessionId)
+        : (Array.isArray(ctx?.sessionIds) ? ctx.sessionIds.filter(Boolean) : []).map((id) => ({
+            engine: 'codex',
+            sessionId: id,
+          }));
+    const batchItems = rawItems.slice(0, maxBatch).map((it) => ({
+      engine: String(it.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex',
+      sessionId: String(it.sessionId || '').trim(),
+    }));
+    const ids = batchItems.map((it) => it.sessionId);
+    if (!batchItems.length) {
       if (activeModalCtx === ctx) closePtModal(true);
       return null;
     }
@@ -9673,13 +10026,14 @@
     if (typeof externalCodexArchiveMutationInFlight !== 'undefined') {
       externalCodexArchiveMutationInFlight = true;
     }
-    const addedLower = [];
+    const addedBusyKeys = [];
     if (typeof externalCodexBusySessionIds !== 'undefined') {
-      for (const id of ids) {
-        const lower = String(id || '').trim().toLowerCase();
-        if (lower && !externalCodexBusySessionIds.has(lower)) {
-          externalCodexBusySessionIds.add(lower);
-          addedLower.push(lower);
+      for (const it of batchItems) {
+        const lower = it.sessionId.toLowerCase();
+        const busyKey = useHub ? `${it.engine}:${lower}` : lower;
+        if (busyKey && !externalCodexBusySessionIds.has(busyKey)) {
+          externalCodexBusySessionIds.add(busyKey);
+          addedBusyKeys.push(busyKey);
         }
       }
     }
@@ -9692,9 +10046,15 @@
         return null;
       }
 
-      const body = !ctx.isBatch && ids.length === 1 ? { sessionId: ids[0] } : { sessionIds: ids };
+      const routeUrl = useHub ? '/api/external_session_archive' : '/api/external_codex_archive';
+      const expectedAction = useHub ? 'external_session_archive' : 'external_codex_archive';
+      const body = useHub
+        ? { items: batchItems }
+        : !ctx.isBatch && ids.length === 1
+          ? { sessionId: ids[0] }
+          : { sessionIds: ids };
       const res = await postApi(
-        '/api/external_codex_archive',
+        routeUrl,
         '',
         buildScopePayload(body, { stripUnmatchedHostConv: true }),
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
@@ -9705,28 +10065,60 @@
         if (activeModalCtx === ctx) closePtModal(true);
         return null;
       }
-      if (!res || !res.ok || res.action !== 'external_codex_archive') {
-        throw new Error(res?.error || L().extCodexArchiveErrToast);
+      if (!res || !res.ok || res.action !== expectedAction) {
+        throw new Error(
+          res?.error ||
+            (useHub && L().extSessionArchiveErrToast) ||
+            L().extCodexArchiveErrToast,
+        );
       }
 
       if (activeModalCtx === ctx) closePtModal(true);
-      const effectiveIds = Array.isArray(res.archivedIds) ? res.archivedIds : ids;
-      applyExternalCodexArchiveLocalState(effectiveIds, res);
+      const effectiveTargets = useHub
+        ? Array.isArray(res.archivedItems)
+          ? res.archivedItems
+          : Array.isArray(res.archivedIds)
+            ? res.archivedIds.map((sid) => ({ engine: 'codex', sessionId: sid }))
+            : batchItems
+        : Array.isArray(res.archivedIds)
+          ? res.archivedIds
+          : ids;
+      applyExternalCodexArchiveLocalState(effectiveTargets, res);
       if (typeof ctx.onDone === 'function') await ctx.onDone(res);
-      const countDone =
-        Array.isArray(res.newlyArchivedIds) && res.newlyArchivedIds.length > 0
+      const countDone = useHub
+        ? Array.isArray(res.newlyArchivedItems) && res.newlyArchivedItems.length > 0
+          ? res.newlyArchivedItems.length
+          : effectiveTargets.length
+        : Array.isArray(res.newlyArchivedIds) && res.newlyArchivedIds.length > 0
           ? res.newlyArchivedIds.length
-          : effectiveIds.length;
+          : effectiveTargets.length;
+      const curEngFilter =
+        useHub && typeof externalSessionEngineFilter !== 'undefined'
+          ? externalSessionEngineFilter
+          : 'all';
       const remainingAfter =
-        typeof externalCodexActiveCount === 'number'
-          ? Math.max(0, externalCodexActiveCount)
-          : Array.isArray(externalCodexSessions)
-            ? externalCodexSessions.length
-            : 0;
+        curEngFilter === 'codex' || curEngFilter === 'claude'
+          ? (Array.isArray(externalCodexSessions) ? externalCodexSessions : []).filter(
+              (s) =>
+                (String(s?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex') ===
+                curEngFilter,
+            ).length
+          : typeof externalCodexActiveCount === 'number'
+            ? Math.max(0, externalCodexActiveCount)
+            : Array.isArray(externalCodexSessions)
+              ? externalCodexSessions.length
+              : 0;
+      const lt = L();
+      const singleToast =
+        (useHub && lt.extSessionArchiveSuccessSingleToast) || lt.extCodexArchiveSuccessSingleToast;
+      const batchToastFn =
+        useHub && typeof lt.extSessionArchiveSuccessBatchToast === 'function'
+          ? lt.extSessionArchiveSuccessBatchToast
+          : lt.extCodexArchiveSuccessBatchToast;
       flashToast(
-        ctx.isBatch || ids.length > 1
-          ? L().extCodexArchiveSuccessBatchToast(countDone, remainingAfter)
-          : L().extCodexArchiveSuccessSingleToast,
+        ctx.isBatch || batchItems.length > 1
+          ? batchToastFn(countDone, remainingAfter)
+          : singleToast,
         'ok',
         remainingAfter > 0 ? 4500 : 3400,
       );
@@ -9740,7 +10132,7 @@
           externalCodexArchiveMutationInFlight = false;
         }
         if (typeof externalCodexBusySessionIds !== 'undefined') {
-          for (const lower of addedLower) externalCodexBusySessionIds.delete(lower);
+          for (const k of addedBusyKeys) externalCodexBusySessionIds.delete(k);
         }
       }
       if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
@@ -9764,7 +10156,7 @@
   }
 
   async function unarchiveExternalCodexSessionsRequest(
-    rawIds = [],
+    rawTargets = [],
     { triggerBtn = null, isBatch = false, onDone = null } = {},
   ) {
     const t = L();
@@ -9772,13 +10164,19 @@
       flashToast(t.extCodexArchiveUnsupportedErr, 'warn', 4200);
       return null;
     }
-    const collected = collectSafeExternalCodexEntries(rawIds, { checkBusy: true });
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+    const collected = collectSafeExternalCodexEntries(rawTargets, { checkBusy: true });
     if (collected.blocked || !collected.entries.length) return null;
     const maxBatch =
       typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
         ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
         : 500;
-    const cleanIds = collected.entries.slice(0, maxBatch).map((e) => e.sessionId);
+    const batchItems = collected.entries.slice(0, maxBatch).map((e) => ({
+      engine: e.engine === 'claude' ? 'claude' : 'codex',
+      sessionId: e.sessionId,
+    }));
+    const cleanIds = batchItems.map((e) => e.sessionId);
     if (
       typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
       externalCodexArchiveMutationInFlight
@@ -9786,7 +10184,7 @@
       return null;
     }
 
-    const batchMode = Boolean(isBatch || cleanIds.length > 1);
+    const batchMode = Boolean(isBatch || batchItems.length > 1);
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const myToken =
       typeof externalCodexMutationToken === 'number'
@@ -9795,12 +10193,13 @@
     if (batchMode && typeof externalCodexArchiveMutationInFlight !== 'undefined') {
       externalCodexArchiveMutationInFlight = true;
     }
-    const addedLower = [];
+    const addedBusyKeys = [];
     if (typeof externalCodexBusySessionIds !== 'undefined') {
-      for (const id of cleanIds) {
-        const lower = id.toLowerCase();
-        externalCodexBusySessionIds.add(lower);
-        addedLower.push(lower);
+      for (const it of batchItems) {
+        const lower = it.sessionId.toLowerCase();
+        const busyKey = useHub ? `${it.engine}:${lower}` : lower;
+        externalCodexBusySessionIds.add(busyKey);
+        addedBusyKeys.push(busyKey);
       }
     }
     if (triggerBtn) triggerBtn.disabled = true;
@@ -9815,9 +10214,15 @@
         return null;
       }
 
-      const body = !batchMode && cleanIds.length === 1 ? { sessionId: cleanIds[0] } : { sessionIds: cleanIds };
+      const routeUrl = useHub ? '/api/external_session_unarchive' : '/api/external_codex_unarchive';
+      const expectedAction = useHub ? 'external_session_unarchive' : 'external_codex_unarchive';
+      const body = useHub
+        ? { items: batchItems }
+        : !batchMode && cleanIds.length === 1
+          ? { sessionId: cleanIds[0] }
+          : { sessionIds: cleanIds };
       const res = await postApi(
-        '/api/external_codex_unarchive',
+        routeUrl,
         '',
         buildScopePayload(body, { stripUnmatchedHostConv: true }),
         { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
@@ -9826,35 +10231,80 @@
       if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
         return null;
       }
-      if (!res || !res.ok || res.action !== 'external_codex_unarchive') {
-        throw new Error(res?.error || L().extCodexUnarchiveErrToast);
+      if (!res || !res.ok || res.action !== expectedAction) {
+        throw new Error(
+          res?.error ||
+            (useHub && L().extSessionUnarchiveErrToast) ||
+            L().extCodexUnarchiveErrToast,
+        );
       }
 
-      const effectiveIds = Array.isArray(res.unarchivedIds) ? res.unarchivedIds : cleanIds;
-      applyExternalCodexUnarchiveLocalState(effectiveIds, res);
+      const effectiveTargets = useHub
+        ? Array.isArray(res.unarchivedItems)
+          ? res.unarchivedItems
+          : Array.isArray(res.unarchivedIds)
+            ? res.unarchivedIds.map((sid) => ({ engine: 'codex', sessionId: sid }))
+            : batchItems
+        : Array.isArray(res.unarchivedIds)
+          ? res.unarchivedIds
+          : cleanIds;
+      applyExternalCodexUnarchiveLocalState(effectiveTargets, res);
       if (typeof onDone === 'function') await onDone(res);
-      const countDone =
-        Array.isArray(res.newlyUnarchivedIds) && res.newlyUnarchivedIds.length > 0
+      const countDone = useHub
+        ? Array.isArray(res.newlyUnarchivedItems) && res.newlyUnarchivedItems.length > 0
+          ? res.newlyUnarchivedItems.length
+          : effectiveTargets.length
+        : Array.isArray(res.newlyUnarchivedIds) && res.newlyUnarchivedIds.length > 0
           ? res.newlyUnarchivedIds.length
-          : effectiveIds.length;
+          : effectiveTargets.length;
+      const curEngFilter =
+        useHub && typeof externalSessionEngineFilter !== 'undefined'
+          ? externalSessionEngineFilter
+          : 'all';
       const remainingArchived =
-        typeof externalCodexArchivedCount === 'number'
-          ? Math.max(0, externalCodexArchivedCount)
-          : typeof externalCodexArchivedSessions !== 'undefined' &&
+        curEngFilter === 'codex' || curEngFilter === 'claude'
+          ? (
+              typeof externalCodexArchivedSessions !== 'undefined' &&
               Array.isArray(externalCodexArchivedSessions)
-            ? externalCodexArchivedSessions.length
-            : 0;
+                ? externalCodexArchivedSessions
+                : []
+            ).filter(
+              (s) =>
+                (String(s?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex') ===
+                curEngFilter,
+            ).length
+          : typeof externalCodexArchivedCount === 'number'
+            ? Math.max(0, externalCodexArchivedCount)
+            : typeof externalCodexArchivedSessions !== 'undefined' &&
+                Array.isArray(externalCodexArchivedSessions)
+              ? externalCodexArchivedSessions.length
+              : 0;
+      const lt = L();
+      const singleToast =
+        (useHub && lt.extSessionUnarchiveSuccessSingleToast) ||
+        lt.extCodexUnarchiveSuccessSingleToast;
+      const batchToastFn =
+        useHub && typeof lt.extSessionUnarchiveSuccessBatchToast === 'function'
+          ? lt.extSessionUnarchiveSuccessBatchToast
+          : lt.extCodexUnarchiveSuccessBatchToast;
       flashToast(
         batchMode
-          ? L().extCodexUnarchiveSuccessBatchToast(countDone, remainingArchived)
-          : L().extCodexUnarchiveSuccessSingleToast,
+          ? batchToastFn(countDone, remainingArchived)
+          : singleToast,
         'ok',
         remainingArchived > 0 ? 4500 : 3200,
       );
       return res;
     } catch (err) {
       if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
-        flashToast(err?.message || L().extCodexUnarchiveErrToast, 'err', 4200);
+        const lt = L();
+        flashToast(
+          err?.message ||
+            (useHub && lt.extSessionUnarchiveErrToast) ||
+            lt.extCodexUnarchiveErrToast,
+          'err',
+          4200,
+        );
       }
       return null;
     } finally {
@@ -9866,7 +10316,7 @@
           externalCodexArchiveMutationInFlight = false;
         }
         if (typeof externalCodexBusySessionIds !== 'undefined') {
-          for (const lower of addedLower) externalCodexBusySessionIds.delete(lower);
+          for (const k of addedBusyKeys) externalCodexBusySessionIds.delete(k);
         }
       }
       if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
@@ -16773,6 +17223,9 @@
       openExternalCodexSessionId = '';
       openExternalCodexSessionObj = null;
     }
+    if (typeof openExternalSessionEngine !== 'undefined') {
+      openExternalSessionEngine = 'codex';
+    }
     if (typeof settingsScreenOpen !== 'undefined') settingsScreenOpen = false;
     if (elSettingsScreen) elSettingsScreen.hidden = true;
     if (elThreadScreen) elThreadScreen.hidden = true;
@@ -19687,6 +20140,13 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('external_codex_archive')
+    );
+  }
+
+  function supportsExternalSessionsHub() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('external_sessions_hub')
     );
   }
 
@@ -24785,6 +25245,13 @@
       externalCodexBusySessionIds.clear();
     }
     if (typeof openExternalCodexStamp !== 'undefined') openExternalCodexStamp = '';
+    if (typeof externalSessionEngineFilter !== 'undefined') externalSessionEngineFilter = 'all';
+    if (typeof externalSessionClaudeTransport !== 'undefined') {
+      externalSessionClaudeTransport = 'local';
+    }
+    if (closePreview && typeof openExternalSessionEngine !== 'undefined') {
+      openExternalSessionEngine = 'codex';
+    }
     lastExternalCodexRenderKey = '';
     if (typeof externalCodexVisibleLimit !== 'undefined') {
       externalCodexVisibleLimit =
@@ -24814,27 +25281,34 @@
     const t = L();
     const canArchive =
       typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+    const eng = String(sess?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+    const isClaude = eng === 'claude';
     const rawSid = String(sess?.sessionId || '').trim();
-    const sid = (
+    const validSidFormat = (
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
         ? SAFE_CODEX_SESSION_ID_RE
         : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/
-    ).test(rawSid)
-      ? rawSid
-      : '';
+    ).test(rawSid);
+    const sid = validSidFormat && !(isClaude && /^agent-/i.test(rawSid)) ? rawSid : '';
     const shortSid = sid ? sid.slice(0, 8) : '';
-    const titleText = String(sess?.title || shortSid || 'Codex').trim();
+    const titleText = String(sess?.title || shortSid || (isClaude ? 'Claude' : 'Codex')).trim();
     const isWt = String(sess?.matchedVia || '') === 'worktree';
     const originLabel = isWt ? t.extCodexOriginWorktree : t.extCodexOriginRepo;
     const isArchived = Boolean(sess?.archived || opts?.view === 'archived');
     const isMissingOnDisk = Boolean(sess?.missingOnDisk);
     const sidLower = sid.toLowerCase();
+    const compKey = sidLower ? `${eng}:${sidLower}` : '';
     const isBusy = Boolean(
       (typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
         externalCodexArchiveMutationInFlight) ||
         (typeof externalCodexBusySessionIds !== 'undefined' &&
           sidLower &&
-          externalCodexBusySessionIds.has(sidLower)),
+          (useHub
+            ? externalCodexBusySessionIds.has(compKey)
+            : externalCodexBusySessionIds.has(sidLower) ||
+              externalCodexBusySessionIds.has(compKey))),
     );
     const relTs = String(sess?.updatedAt || sess?.createdAt || sess?.archivedAt || '').trim();
     const ago = relTime(relTs);
@@ -24844,12 +25318,20 @@
     const modelHtml = sess?.model
       ? `<span class="o2-wchip" title="${esc(sess.model)}">${esc(formatModelDisplay(sess.model))}</span>`
       : '';
-    const resumeTip =
-      typeof t.codexResumeBtnTip === 'function'
+    const resumeTip = isClaude
+      ? typeof t.claudeResumeBtnTip === 'function'
+        ? t.claudeResumeBtnTip(sid)
+        : sid
+          ? `claude --resume ${sid}`
+          : ''
+      : typeof t.codexResumeBtnTip === 'function'
         ? t.codexResumeBtnTip(sid)
         : sid
           ? `codex resume ${sid}`
           : '';
+    const resumeBtnLabel = isClaude
+      ? t.claudeResumeBtn || t.codexResumeBtn || 'Copy resume'
+      : t.codexResumeBtn || 'Copy resume';
     const rawCwdText = String(sess?.cwd || '').trim();
     // eslint-disable-next-line no-control-regex
     const cwdText = /[\r\n\x00-\x1f\x7f]/.test(rawCwdText) ? '' : rawCwdText;
@@ -24862,25 +25344,32 @@
     const missingBadgeHtml = isMissingOnDisk
       ? `<span class="ext-missing-badge" title="${esc(t.extCodexMissingOnDiskTip || '')}">${esc(t.extCodexMissingOnDiskBadge || 'Log missing')}</span>`
       : '';
+    const archiveTip =
+      (useHub && t.extSessionArchiveBtnTip) || t.extCodexArchiveBtnTip || '';
+    const unarchiveTip =
+      (useHub && t.extSessionUnarchiveBtnTip) || t.extCodexUnarchiveBtnTip || '';
     const archiveActionHtml =
       canArchive && sid
         ? isArchived
-          ? `<button type="button" class="row-act act-ext-unarchive" data-action="ext-unarchive" data-sid="${esc(sid)}" title="${esc(t.extCodexUnarchiveBtnTip || '')}"${isBusy ? ' disabled' : ''}>${esc(t.extCodexUnarchiveBtn || 'Restore')}</button>`
-          : `<button type="button" class="row-act act-ext-archive" data-action="ext-archive" data-sid="${esc(sid)}" title="${esc(t.extCodexArchiveBtnTip || '')}"${isBusy ? ' disabled' : ''}>${esc(t.extCodexArchiveBtn || 'Archive')}</button>`
+          ? `<button type="button" class="row-act act-ext-unarchive" data-action="ext-unarchive" data-sid="${esc(sid)}" data-engine="${esc(eng)}" title="${esc(unarchiveTip)}"${isBusy ? ' disabled' : ''}>${esc(t.extCodexUnarchiveBtn || 'Restore')}</button>`
+          : `<button type="button" class="row-act act-ext-archive" data-action="ext-archive" data-sid="${esc(sid)}" data-engine="${esc(eng)}" title="${esc(archiveTip)}"${isBusy ? ' disabled' : ''}>${esc(t.extCodexArchiveBtn || 'Archive')}</button>`
         : '';
     const previewDisabledAttr = isMissingOnDisk
       ? ` disabled title="${esc(t.extCodexMissingOnDiskTip || '')}"`
       : '';
+    const engineBadgeHtml = useHub
+      ? `<span class="o2-engine-badge${isClaude ? ' is-claude' : ''}">${esc(isClaude ? 'Claude' : 'Codex')}</span>`
+      : `<span class="ext-codex-badge">${esc(t.extCodexExternalBadge)}</span>`;
 
     return `
-      <div class="ext-codex-card${isArchived ? ' is-archived' : ''}" data-ext-sid="${esc(sid)}">
+      <div class="ext-codex-card${isArchived ? ' is-archived' : ''}" data-ext-engine="${esc(eng)}" data-ext-key="${esc(compKey)}" data-ext-sid="${esc(sid)}">
         <div class="ext-codex-card-top">
-          <button type="button" class="ext-codex-card-title-btn" data-action="ext-preview" data-sid="${esc(sid)}" title="${esc(isMissingOnDisk ? (t.extCodexMissingOnDiskTip || titleText) : titleText)}"${isMissingOnDisk ? ' disabled' : ''}>${esc(titleText)}</button>
+          <button type="button" class="ext-codex-card-title-btn" data-action="ext-preview" data-sid="${esc(sid)}" data-engine="${esc(eng)}" title="${esc(isMissingOnDisk ? (t.extCodexMissingOnDiskTip || titleText) : titleText)}"${isMissingOnDisk ? ' disabled' : ''}>${esc(titleText)}</button>
           <div class="ext-codex-card-badges">
             ${archivedBadgeHtml}
             ${missingBadgeHtml}
             <span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge)}</span>
-            <span class="ext-codex-badge">${esc(t.extCodexExternalBadge)}</span>
+            ${engineBadgeHtml}
           </div>
         </div>
         <div class="ext-codex-meta-row">
@@ -24891,8 +25380,8 @@
           ${cwdHtml}
         </div>
         <div class="ext-codex-actions">
-          <button type="button" class="row-act act-primary" data-action="ext-preview" data-sid="${esc(sid)}"${previewDisabledAttr}>${esc(t.extCodexPreviewBtn)}</button>
-          <button type="button" class="row-act act-copy-resume" data-action="ext-copy-resume" data-sid="${esc(sid)}" title="${esc(resumeTip)}"${sid ? '' : ' disabled'}>${ICONS.copy}<span>${esc(t.codexResumeBtn)}</span></button>
+          <button type="button" class="row-act act-primary" data-action="ext-preview" data-sid="${esc(sid)}" data-engine="${esc(eng)}"${previewDisabledAttr}>${esc(t.extCodexPreviewBtn)}</button>
+          <button type="button" class="row-act act-copy-resume" data-action="ext-copy-resume" data-sid="${esc(sid)}" data-engine="${esc(eng)}" title="${esc(resumeTip)}"${sid ? '' : ' disabled'}>${ICONS.copy}<span>${esc(resumeBtnLabel)}</span></button>
           ${cwdText ? `<button type="button" class="row-act" data-action="ext-copy-cwd" data-cwd="${esc(cwdText)}">${esc(t.extCodexCopyPathBtn)}</button>` : ''}
           ${archiveActionHtml}
           <span class="spacer"></span>
@@ -24911,6 +25400,8 @@
       typeof supportsExternalCodexSessions === 'function' && supportsExternalCodexSessions();
     const canArchive =
       typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const hasWorkspaceScope = Boolean(
       snap &&
         snap.scopeKey &&
@@ -24956,6 +25447,12 @@
       canArchive && typeof externalCodexView !== 'undefined' && externalCodexView === 'archived'
         ? 'archived'
         : 'active';
+    const rawEngFilter =
+      useHub && typeof externalSessionEngineFilter !== 'undefined'
+        ? String(externalSessionEngineFilter || 'all').trim().toLowerCase()
+        : 'all';
+    const engFilter =
+      rawEngFilter === 'codex' || rawEngFilter === 'claude' ? rawEngFilter : 'all';
 
     const wasSecHidden = Boolean(elSec.hidden);
     elSec.hidden = false;
@@ -24969,6 +25466,11 @@
       typeof MAX_EXTERNAL_CODEX_BATCH_ARCHIVE === 'number' && MAX_EXTERNAL_CODEX_BATCH_ARCHIVE > 0
         ? MAX_EXTERNAL_CODEX_BATCH_ARCHIVE
         : 500;
+    const normSessEng = (s) =>
+      String(s?.engine || '').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
+    const filterByEng = (arr) =>
+      engFilter === 'all' ? arr : arr.filter((s) => normSessEng(s) === engFilter);
+
     const activeList = Array.isArray(externalCodexSessions) ? externalCodexSessions : [];
     const archivedList =
       typeof externalCodexArchivedSessions !== 'undefined' &&
@@ -24976,6 +25478,8 @@
         ? externalCodexArchivedSessions
         : [];
     const curList = curView === 'archived' ? archivedList : activeList;
+    const filteredActiveList = filterByEng(activeList);
+    const filteredList = filterByEng(curList);
     const curLoading =
       curView === 'archived'
         ? Boolean(typeof externalCodexArchivedLoading !== 'undefined' && externalCodexArchivedLoading)
@@ -25003,6 +25507,19 @@
       typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
         externalCodexArchiveMutationInFlight,
     );
+    const sshTransport =
+      useHub &&
+      typeof externalSessionClaudeTransport !== 'undefined' &&
+      externalSessionClaudeTransport === 'ssh'
+        ? 'ssh'
+        : 'local';
+
+    let viewCodexCount = 0;
+    let viewClaudeCount = 0;
+    for (const s of curList) {
+      if (normSessEng(s) === 'claude') viewClaudeCount += 1;
+      else viewCodexCount += 1;
+    }
 
     const rawVisLimit =
       curView === 'archived'
@@ -25014,12 +25531,14 @@
           : pageSize;
     const visLimit = rawVisLimit > 0 ? rawVisLimit : pageSize;
     const visibleSessions =
-      externalCodexExpanded && curList.length > visLimit ? curList.slice(0, visLimit) : curList;
-    const remainingCount = Math.max(0, curList.length - visibleSessions.length);
+      externalCodexExpanded && filteredList.length > visLimit
+        ? filteredList.slice(0, visLimit)
+        : filteredList;
+    const remainingCount = Math.max(0, filteredList.length - visibleSessions.length);
     const nextBatchCount = Math.min(pageSize, remainingCount);
 
     const buildSubbarHtml = () => {
-      if (!canArchive || !externalCodexExpanded) return '';
+      if ((!canArchive && !useHub) || !externalCodexExpanded) return '';
       const hasAnyMeta =
         externalCodexLoaded ||
         (typeof externalCodexArchivedLoaded !== 'undefined' && externalCodexArchivedLoaded) ||
@@ -25028,24 +25547,8 @@
       if (curView === 'active' && (externalCodexLoading || externalCodexError)) return '';
       const activeLbl = t.extCodexViewActive || 'Active';
       const archivedLbl = t.extCodexViewArchived || 'Archived';
-      const unarchiveTotal = curList.length;
-      const unarchiveBatchCount = Math.min(unarchiveTotal, maxBatch);
-      const batchUnarchiveLbl =
-        typeof t.extCodexBatchUnarchiveBtn === 'function'
-          ? t.extCodexBatchUnarchiveBtn(unarchiveBatchCount, unarchiveTotal)
-          : unarchiveTotal > unarchiveBatchCount
-            ? `Restore (${unarchiveBatchCount}/${unarchiveTotal})`
-            : `Restore All (${unarchiveTotal})`;
-      const batchUnarchiveTip =
-        unarchiveTotal > unarchiveBatchCount && typeof t.extCodexBatchUnarchiveCappedTip === 'function'
-          ? t.extCodexBatchUnarchiveCappedTip(unarchiveBatchCount, unarchiveTotal)
-          : t.extCodexBatchUnarchiveTip || '';
-      const batchUnarchiveHtml =
-        curView === 'archived' && curLoaded && !curLoading && !curError && unarchiveTotal > 0
-          ? `<button type="button" id="btn-ext-codex-batch-unarchive" class="row-act act-ext-unarchive ext-codex-batch-unarchive-btn" data-action="ext-unarchive-all" title="${esc(batchUnarchiveTip)}"${mutationBusy ? ' disabled' : ''}>${esc(batchUnarchiveLbl)}</button>`
-          : '';
-      return `
-        <div class="ext-codex-subbar">
+      const viewSegHtml = canArchive
+        ? `
           <div class="seg-group ext-codex-view-seg" role="tablist">
             <button type="button" role="tab" id="btn-ext-codex-view-active" class="seg-btn${curView === 'active' ? ' active' : ''}" data-action="ext-view-active" aria-selected="${curView === 'active' ? 'true' : 'false'}">
               <span>${esc(activeLbl)}</span>
@@ -25056,19 +25559,73 @@
               <span class="ext-codex-seg-cnt tabular">${esc(String(archivedCountNum))}</span>
             </button>
           </div>
+        `
+        : '';
+      const engFilterHtml = useHub
+        ? `
+          <div class="seg-group ext-engine-filter-seg" role="tablist" aria-label="${esc(t.extSessionEngineFilterLabel || 'Filter by engine')}">
+            <button type="button" role="tab" id="btn-ext-engine-all" class="seg-btn${engFilter === 'all' ? ' active' : ''}" data-action="ext-filter-engine" data-engine="all" aria-selected="${engFilter === 'all' ? 'true' : 'false'}">
+              <span>${esc(t.extSessionEngineAll || 'All')}</span>
+              <span class="ext-codex-seg-cnt tabular">${esc(String(curList.length))}</span>
+            </button>
+            <button type="button" role="tab" id="btn-ext-engine-codex" class="seg-btn${engFilter === 'codex' ? ' active' : ''}" data-action="ext-filter-engine" data-engine="codex" aria-selected="${engFilter === 'codex' ? 'true' : 'false'}">
+              <span>Codex</span>
+              <span class="ext-codex-seg-cnt tabular">${esc(String(viewCodexCount))}</span>
+            </button>
+            <button type="button" role="tab" id="btn-ext-engine-claude" class="seg-btn${engFilter === 'claude' ? ' active' : ''}" data-action="ext-filter-engine" data-engine="claude" aria-selected="${engFilter === 'claude' ? 'true' : 'false'}">
+              <span>Claude</span>
+              <span class="ext-codex-seg-cnt tabular">${esc(String(viewClaudeCount))}</span>
+            </button>
+          </div>
+        `
+        : '';
+      const unarchiveTotal = filteredList.length;
+      const unarchiveBatchCount = Math.min(unarchiveTotal, maxBatch);
+      const batchUnarchiveLbl =
+        typeof t.extCodexBatchUnarchiveBtn === 'function'
+          ? t.extCodexBatchUnarchiveBtn(unarchiveBatchCount, unarchiveTotal)
+          : unarchiveTotal > unarchiveBatchCount
+            ? `Restore (${unarchiveBatchCount}/${unarchiveTotal})`
+            : `Restore All (${unarchiveTotal})`;
+      const batchUnarchiveTip =
+        unarchiveTotal > unarchiveBatchCount
+          ? typeof (useHub ? t.extSessionBatchUnarchiveCappedTip : t.extCodexBatchUnarchiveCappedTip) === 'function'
+            ? (useHub ? t.extSessionBatchUnarchiveCappedTip : t.extCodexBatchUnarchiveCappedTip)(
+                unarchiveBatchCount,
+                unarchiveTotal,
+              )
+            : ''
+          : (useHub && t.extSessionBatchUnarchiveTip) || t.extCodexBatchUnarchiveTip || '';
+      const batchUnarchiveHtml =
+        canArchive && curView === 'archived' && curLoaded && !curLoading && !curError && unarchiveTotal > 0
+          ? `<button type="button" id="btn-ext-codex-batch-unarchive" class="row-act act-ext-unarchive ext-codex-batch-unarchive-btn" data-action="ext-unarchive-all" title="${esc(batchUnarchiveTip)}"${mutationBusy ? ' disabled' : ''}>${esc(batchUnarchiveLbl)}</button>`
+          : '';
+      return `
+        <div class="ext-codex-subbar">
+          ${viewSegHtml}
+          ${engFilterHtml}
           ${batchUnarchiveHtml}
         </div>
       `;
     };
 
+    const buildSshLocalNoticeHtml = () => {
+      if (!useHub || sshTransport !== 'ssh' || !externalCodexExpanded) return '';
+      if (curLoading || curError) return '';
+      return `<div id="ext-ssh-local-notice" class="ext-ssh-local-notice" role="note">${esc(t.extSessionSshLocalNotice || 'Local scan only — SSH remote Claude sessions are excluded.')}</div>`;
+    };
+
     const buildBodyInnerHtml = () => {
       if (!externalCodexExpanded) return '';
       const subbarHtml = buildSubbarHtml();
+      const sshNoticeHtml = buildSshLocalNoticeHtml();
       if (curLoading) {
         const loadingMsg =
           curView === 'archived'
-            ? t.extCodexArchivedLoading || t.extCodexLoading
-            : t.extCodexLoading;
+            ? (useHub && t.extSessionsArchivedLoading) ||
+              t.extCodexArchivedLoading ||
+              t.extCodexLoading
+            : (useHub && t.extSessionsLoading) || t.extCodexLoading;
         return `${subbarHtml}<div class="ext-codex-state">${esc(loadingMsg)}</div>`;
       }
       if (curError) {
@@ -25080,12 +25637,22 @@
           </div>
         `;
       }
-      if (!curList.length) {
-        const emptyMsg =
-          curView === 'archived'
-            ? t.extCodexArchivedEmpty || t.extCodexEmpty
-            : t.extCodexEmpty;
-        return `${subbarHtml}<div class="ext-codex-state">${esc(emptyMsg)}</div>`;
+      if (!filteredList.length) {
+        let emptyMsg;
+        if (curView === 'archived') {
+          emptyMsg =
+            engFilter !== 'all' && typeof t.extSessionsArchivedFilteredEmpty === 'function'
+              ? t.extSessionsArchivedFilteredEmpty(engFilter)
+              : (useHub && t.extSessionsArchivedEmpty) ||
+                t.extCodexArchivedEmpty ||
+                t.extCodexEmpty;
+        } else {
+          emptyMsg =
+            engFilter !== 'all' && typeof t.extSessionsFilteredEmpty === 'function'
+              ? t.extSessionsFilteredEmpty(engFilter)
+              : (useHub && t.extSessionsEmpty) || t.extCodexEmpty;
+        }
+        return `${subbarHtml}${sshNoticeHtml}<div class="ext-codex-state">${esc(emptyMsg)}</div>`;
       }
       const loadMoreHtml =
         remainingCount > 0
@@ -25095,19 +25662,25 @@
                 : `Load more (${nextBatchCount} of ${remainingCount})`,
             )}</button></div>`
           : '';
-      return `${subbarHtml}<div class="ext-codex-list">${visibleSessions.map((s) => renderExternalCodexCard(s, { view: curView })).join('')}</div>${loadMoreHtml}`;
+      return `${subbarHtml}${sshNoticeHtml}<div class="ext-codex-list">${visibleSessions.map((s) => renderExternalCodexCard(s, { view: curView })).join('')}</div>${loadMoreHtml}`;
     };
 
     const buildSessionsSignature = (list, busyOverride = mutationBusy) =>
       list.map((s) => {
+        const eng = normSessEng(s);
         const sidLower = String(s?.sessionId || '').trim().toLowerCase();
+        const compKey = sidLower ? `${eng}:${sidLower}` : '';
         const busyFlag = Boolean(
           busyOverride ||
             (typeof externalCodexBusySessionIds !== 'undefined' &&
               sidLower &&
-              externalCodexBusySessionIds.has(sidLower)),
+              (useHub
+                ? externalCodexBusySessionIds.has(compKey)
+                : externalCodexBusySessionIds.has(sidLower) ||
+                  externalCodexBusySessionIds.has(compKey))),
         );
         return [
+          eng,
           s?.sessionId || '',
           s?.updatedAt || '',
           s?.title || '',
@@ -25125,7 +25698,10 @@
     const buildExternalRenderKey = ({
       scopeKeyStr,
       canArchiveFlag,
+      useHubFlag,
       viewName,
+      engFilterName,
+      sshFlag,
       expandedFlag,
       loadingFlag,
       loadedFlag,
@@ -25140,7 +25716,10 @@
         locale: curLocale,
         scopeKey: scopeKeyStr,
         canArchive: canArchiveFlag,
+        useHub: useHubFlag,
         view: viewName,
+        engineFilter: engFilterName,
+        claudeTransport: sshFlag,
         expanded: expandedFlag,
         loading: loadingFlag,
         loaded: loadedFlag,
@@ -25156,7 +25735,10 @@
       buildExternalRenderKey({
         scopeKeyStr: String(snap?.scopeKey || ''),
         canArchiveFlag: canArchive,
+        useHubFlag: useHub,
         viewName: curView,
+        engFilterName: engFilter,
+        sshFlag: sshTransport,
         expandedFlag: externalCodexExpanded,
         loadingFlag: curLoading,
         loadedFlag: curLoaded,
@@ -25165,23 +25747,35 @@
         archivedCnt: archivedCountNum,
         mutBusyFlag: mutationBusy,
         visCount,
-        listRef: curList,
+        listRef: filteredList,
       });
 
     const appendNextExternalCodexBatch = () => {
       const liveCanArchive =
         typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
+      const liveUseHub =
+        typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
       const liveView =
         liveCanArchive && typeof externalCodexView !== 'undefined' && externalCodexView === 'archived'
           ? 'archived'
           : 'active';
+      const liveRawEng =
+        liveUseHub && typeof externalSessionEngineFilter !== 'undefined'
+          ? String(externalSessionEngineFilter || 'all').trim().toLowerCase()
+          : 'all';
+      const liveEngFilter =
+        liveRawEng === 'codex' || liveRawEng === 'claude' ? liveRawEng : 'all';
       const liveActiveList = Array.isArray(externalCodexSessions) ? externalCodexSessions : [];
       const liveArchivedList =
         typeof externalCodexArchivedSessions !== 'undefined' &&
         Array.isArray(externalCodexArchivedSessions)
           ? externalCodexArchivedSessions
           : [];
-      const liveList = liveView === 'archived' ? liveArchivedList : liveActiveList;
+      const liveBaseList = liveView === 'archived' ? liveArchivedList : liveActiveList;
+      const liveList =
+        liveEngFilter === 'all'
+          ? liveBaseList
+          : liveBaseList.filter((s) => normSessEng(s) === liveEngFilter);
       if (!externalCodexExpanded || !liveList.length) return;
       const livePageSize =
         typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' && EXTERNAL_CODEX_PAGE_SIZE > 0
@@ -25256,7 +25850,15 @@
         const nextKey = buildExternalRenderKey({
           scopeKeyStr: String(lastSnap?.scopeKey || ''),
           canArchiveFlag: liveCanArchive,
+          useHubFlag: liveUseHub,
           viewName: liveView,
+          engFilterName: liveEngFilter,
+          sshFlag:
+            liveUseHub &&
+            typeof externalSessionClaudeTransport !== 'undefined' &&
+            externalSessionClaudeTransport === 'ssh'
+              ? 'ssh'
+              : 'local',
           expandedFlag: externalCodexExpanded,
           loadingFlag:
             liveView === 'archived'
@@ -25354,6 +25956,31 @@
           (e.target?.dataset?.action ? e.target : null);
         if (!actionBtn) return;
         const action = actionBtn.dataset?.action || '';
+        if (action === 'ext-filter-engine') {
+          e.stopPropagation?.();
+          const rawNext = String(actionBtn.dataset?.engine || '').trim().toLowerCase();
+          const nextFilter = rawNext === 'codex' || rawNext === 'claude' ? rawNext : 'all';
+          if (
+            typeof externalSessionEngineFilter !== 'undefined' &&
+            externalSessionEngineFilter !== nextFilter
+          ) {
+            externalSessionEngineFilter = nextFilter;
+            const resetPage =
+              typeof EXTERNAL_CODEX_PAGE_SIZE === 'number' && EXTERNAL_CODEX_PAGE_SIZE > 0
+                ? EXTERNAL_CODEX_PAGE_SIZE
+                : 40;
+            const inArchView =
+              typeof externalCodexView !== 'undefined' && externalCodexView === 'archived';
+            if (inArchView && typeof externalCodexArchivedVisibleLimit === 'number') {
+              externalCodexArchivedVisibleLimit = resetPage;
+            } else if (!inArchView && typeof externalCodexVisibleLimit === 'number') {
+              externalCodexVisibleLimit = resetPage;
+            }
+            lastExternalCodexRenderKey = '';
+            renderExternalCodexSection(lastSnap);
+          }
+          return;
+        }
         if (action === 'ext-retry') {
           e.stopPropagation?.();
           externalCodexExpanded = true;
@@ -25394,11 +26021,24 @@
           }
           return;
         }
+        const liveUseHub =
+          typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+        const liveRawEng =
+          liveUseHub && typeof externalSessionEngineFilter !== 'undefined'
+            ? String(externalSessionEngineFilter || 'all').trim().toLowerCase()
+            : 'all';
+        const liveFilter =
+          liveRawEng === 'codex' || liveRawEng === 'claude' ? liveRawEng : 'all';
         if (action === 'ext-archive-all') {
           e.stopPropagation?.();
           if (typeof openExternalCodexArchiveModal === 'function') {
+            const baseActive = Array.isArray(externalCodexSessions) ? externalCodexSessions : [];
+            const targetActive =
+              liveFilter === 'all'
+                ? baseActive
+                : baseActive.filter((s) => normSessEng(s) === liveFilter);
             openExternalCodexArchiveModal({
-              sessions: externalCodexSessions,
+              sessions: targetActive,
               isBatch: true,
               triggerBtn: actionBtn,
             });
@@ -25408,18 +26048,31 @@
         if (action === 'ext-unarchive-all') {
           e.stopPropagation?.();
           if (typeof unarchiveExternalCodexSessionsRequest === 'function') {
-            const archList =
+            const baseArch =
               typeof externalCodexArchivedSessions !== 'undefined' &&
               Array.isArray(externalCodexArchivedSessions)
                 ? externalCodexArchivedSessions
                 : [];
+            const targetArch =
+              liveFilter === 'all'
+                ? baseArch
+                : baseArch.filter((s) => normSessEng(s) === liveFilter);
             unarchiveExternalCodexSessionsRequest(
-              archList.map((s) => s?.sessionId).filter(Boolean),
+              liveUseHub
+                ? targetArch
+                    .filter((s) => s && s.sessionId)
+                    .map((s) => ({ engine: normSessEng(s), sessionId: s.sessionId }))
+                : targetArch.map((s) => s?.sessionId).filter(Boolean),
               { isBatch: true, triggerBtn: actionBtn },
             );
           }
           return;
         }
+        const cardEng =
+          actionBtn.dataset?.engine ||
+          actionBtn.closest?.('.ext-codex-card')?.dataset?.extEngine ||
+          'codex';
+        const btnEng = String(cardEng).trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
         if (action === 'ext-archive') {
           e.stopPropagation?.();
           const sid = String(actionBtn.dataset?.sid || '').trim();
@@ -25427,10 +26080,19 @@
             typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
               ? SAFE_CODEX_SESSION_ID_RE
               : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
-          if (!validRe.test(sid) || typeof openExternalCodexArchiveModal !== 'function') return;
+          if (
+            !validRe.test(sid) ||
+            (btnEng === 'claude' && /^agent-/i.test(sid)) ||
+            typeof openExternalCodexArchiveModal !== 'function'
+          ) {
+            return;
+          }
           const sess =
             (Array.isArray(externalCodexSessions) &&
-              externalCodexSessions.find((s) => s && s.sessionId === sid)) || {
+              externalCodexSessions.find(
+                (s) => s && s.sessionId === sid && (!liveUseHub || normSessEng(s) === btnEng),
+              )) || {
+              engine: btnEng,
               sessionId: sid,
               title: sid,
               matchedVia: 'repo',
@@ -25449,13 +26111,20 @@
             typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
               ? SAFE_CODEX_SESSION_ID_RE
               : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
-          if (!validRe.test(sid) || typeof unarchiveExternalCodexSessionsRequest !== 'function') {
+          if (
+            !validRe.test(sid) ||
+            (btnEng === 'claude' && /^agent-/i.test(sid)) ||
+            typeof unarchiveExternalCodexSessionsRequest !== 'function'
+          ) {
             return;
           }
-          unarchiveExternalCodexSessionsRequest([sid], {
-            isBatch: false,
-            triggerBtn: actionBtn,
-          });
+          unarchiveExternalCodexSessionsRequest(
+            liveUseHub ? [{ engine: btnEng, sessionId: sid }] : [sid],
+            {
+              isBatch: false,
+              triggerBtn: actionBtn,
+            },
+          );
           return;
         }
         if (action === 'ext-load-more') {
@@ -25467,7 +26136,7 @@
           e.stopPropagation?.();
           const sid = String(actionBtn.dataset?.sid || '').trim();
           if (sid && typeof openExternalCodexSessionDrawer === 'function') {
-            openExternalCodexSessionDrawer(sid);
+            openExternalCodexSessionDrawer(sid, btnEng);
           }
           return;
         }
@@ -25479,13 +26148,23 @@
             typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
               ? SAFE_CODEX_SESSION_ID_RE
               : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
-          if (!validRe.test(sid)) {
+          if (!validRe.test(sid) || (btnEng === 'claude' && /^agent-/i.test(sid))) {
             if (typeof flashToast === 'function') {
-              flashToast(lt.codexResumeMissingToast, 'warn', 3000);
+              flashToast(
+                btnEng === 'claude'
+                  ? lt.claudeResumeMissingToast || lt.codexResumeMissingToast
+                  : lt.codexResumeMissingToast,
+                'warn',
+                3000,
+              );
             }
             return;
           }
-          copyText(`codex resume ${sid}`, lt.codexResumeCopiedToast);
+          if (btnEng === 'claude') {
+            copyText(`claude --resume ${sid}`, lt.claudeResumeCopiedToast || lt.codexResumeCopiedToast);
+          } else {
+            copyText(`codex resume ${sid}`, lt.codexResumeCopiedToast);
+          }
           return;
         }
         if (action === 'ext-copy-cwd') {
@@ -25509,9 +26188,9 @@
       typeof beginBoardScrollPreserve === 'function' ? beginBoardScrollPreserve() : null;
     try {
       const showBatchArchiveBtn = Boolean(
-        canArchive && externalCodexLoaded && activeList.length > 0 && curView === 'active',
+        canArchive && externalCodexLoaded && filteredActiveList.length > 0 && curView === 'active',
       );
-      const batchArchiveTotal = activeList.length;
+      const batchArchiveTotal = filteredActiveList.length;
       const batchArchiveCount = Math.min(batchArchiveTotal, maxBatch);
       const batchArchiveLbl =
         typeof t.extCodexBatchArchiveBtn === 'function'
@@ -25520,13 +26199,23 @@
             ? `Archive (${batchArchiveCount}/${batchArchiveTotal})`
             : `Archive All (${batchArchiveTotal})`;
       const batchArchiveTip =
-        batchArchiveTotal > batchArchiveCount && typeof t.extCodexBatchArchiveCappedTip === 'function'
-          ? t.extCodexBatchArchiveCappedTip(batchArchiveCount, batchArchiveTotal)
-          : t.extCodexBatchArchiveTip || '';
+        batchArchiveTotal > batchArchiveCount
+          ? typeof (useHub ? t.extSessionBatchArchiveCappedTip : t.extCodexBatchArchiveCappedTip) === 'function'
+            ? (useHub ? t.extSessionBatchArchiveCappedTip : t.extCodexBatchArchiveCappedTip)(
+                batchArchiveCount,
+                batchArchiveTotal,
+              )
+            : ''
+          : (useHub && t.extSessionBatchArchiveTip) || t.extCodexBatchArchiveTip || '';
       const badgeText = canArchive
         ? t.extCodexLocalArchiveBadge || 'Local archive'
         : t.extCodexReadOnlyBadge;
-      const badgeTip = canArchive ? t.extCodexLocalArchiveBadgeTip || '' : '';
+      const badgeTip = canArchive
+        ? (useHub && t.extSessionLocalArchiveBadgeTip) || t.extCodexLocalArchiveBadgeTip || ''
+        : '';
+      const secTitleText = (useHub && t.extSessionsSecTitle) || t.extCodexSecTitle;
+      const secToggleTip = (useHub && t.extSessionsToggleTip) || t.extCodexToggleTip;
+      const secRefreshTip = (useHub && t.extSessionsRefreshTip) || t.extCodexRefreshTip;
 
       const hdrEl = elSec.querySelector?.('.ext-codex-hdr');
       const bodyEl = elSec.querySelector?.('.ext-codex-body');
@@ -25537,6 +26226,8 @@
         const nextHeaderStateKey = JSON.stringify({
           locale: String(curLocale || 'en'),
           canArchive,
+          useHub,
+          secTitleText,
           badgeText,
           badgeTip,
         });
@@ -25545,9 +26236,9 @@
         if (toggleBtn) {
           toggleBtn.setAttribute?.('aria-expanded', externalCodexExpanded ? 'true' : 'false');
           if (typeof lastExternalCodexHeaderKey !== 'undefined' && lastExternalCodexHeaderKey !== nextHeaderStateKey) {
-            toggleBtn.title = t.extCodexToggleTip;
+            toggleBtn.title = secToggleTip;
             const titleSpan = toggleBtn.querySelector?.('.ext-codex-title-text');
-            if (titleSpan) titleSpan.textContent = t.extCodexSecTitle;
+            if (titleSpan) titleSpan.textContent = secTitleText;
             const roSpan = toggleBtn.querySelector?.('.ext-readonly-badge');
             if (roSpan) {
               roSpan.textContent = badgeText;
@@ -25572,7 +26263,7 @@
         if (refreshBtn) {
           refreshBtn.disabled = Boolean(externalCodexLoading || curLoading);
           if (typeof lastExternalCodexHeaderKey !== 'undefined' && lastExternalCodexHeaderKey !== nextHeaderStateKey) {
-            refreshBtn.title = t.extCodexRefreshTip;
+            refreshBtn.title = secRefreshTip;
             const lblSpan = refreshBtn.querySelector?.('span');
             if (lblSpan) lblSpan.textContent = t.extCodexRefreshBtn;
           }
@@ -25603,6 +26294,8 @@
         lastExternalCodexHeaderKey = JSON.stringify({
           locale: String(curLocale || 'en'),
           canArchive,
+          useHub,
+          secTitleText,
           badgeText,
           badgeTip,
         });
@@ -25616,15 +26309,15 @@
 
       elSec.innerHTML = `
         <div class="ext-codex-hdr">
-          <button type="button" id="btn-ext-codex-toggle" class="ext-codex-toggle" aria-expanded="${externalCodexExpanded ? 'true' : 'false'}" title="${esc(t.extCodexToggleTip)}">
+          <button type="button" id="btn-ext-codex-toggle" class="ext-codex-toggle" aria-expanded="${externalCodexExpanded ? 'true' : 'false'}" title="${esc(secToggleTip)}">
             <span class="ext-codex-toggle-chev" aria-hidden="true">${ICONS.chevronRight}</span>
-            <span class="ext-codex-title-text">${esc(t.extCodexSecTitle)}</span>
+            <span class="ext-codex-title-text">${esc(secTitleText)}</span>
             ${countSpan}
             <span class="ext-readonly-badge${canArchive ? ' is-local-archive' : ''}"${badgeTip ? ` title="${esc(badgeTip)}"` : ''}>${esc(badgeText)}</span>
           </button>
           <div class="ext-codex-hdr-actions">
             ${batchArchiveBtnHtml}
-            <button type="button" id="btn-ext-codex-refresh" class="row-act ext-codex-refresh-btn" title="${esc(t.extCodexRefreshTip)}"${externalCodexLoading || curLoading ? ' disabled' : ''}>
+            <button type="button" id="btn-ext-codex-refresh" class="row-act ext-codex-refresh-btn" title="${esc(secRefreshTip)}"${externalCodexLoading || curLoading ? ' disabled' : ''}>
               ${ICONS.refresh}
               <span>${esc(t.extCodexRefreshBtn)}</span>
             </button>
@@ -25655,6 +26348,8 @@
       typeof EXTERNAL_CODEX_REFRESH_DEBOUNCE_MS === 'number'
         ? EXTERNAL_CODEX_REFRESH_DEBOUNCE_MS
         : 800;
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const canArchive =
       typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
     const wantArchived = Boolean(
@@ -25746,9 +26441,11 @@
             { stripUnmatchedHostConv: true },
           ),
         );
+        if (useHub) qs.set('engine', 'all');
         if (wantArchived) qs.set('includeArchived', '1');
+        const apiEndpoint = useHub ? '/api/external_sessions' : '/api/external_codex_sessions';
         const { data } = await fetchJsonWithTimeout(
-          `/api/external_codex_sessions?${qs}`,
+          `${apiEndpoint}?${qs}`,
           { method: 'GET' },
           {
             timeoutMs: API_READ_TIMEOUT_MS,
@@ -25762,8 +26459,10 @@
         if (typeof inspectServerInfo === 'function') {
           inspectServerInfo(data);
         }
+        const errFallback =
+          (useHub && L().extSessionsLoadErr) || L().extCodexLoadErr;
         if (!data || data.ok === false) {
-          const errStr = String(data?.error || L().extCodexLoadErr);
+          const errStr = String(data?.error || errFallback);
           if (wantArchived && typeof externalCodexArchivedError !== 'undefined') {
             externalCodexArchivedError = errStr;
           }
@@ -25775,6 +26474,9 @@
           externalCodexLoaded = false;
           externalCodexScopeKey = '';
           externalCodexError = '';
+          if (typeof externalSessionClaudeTransport !== 'undefined') {
+            externalSessionClaudeTransport = 'local';
+          }
           if (typeof externalCodexArchivedSessions !== 'undefined') externalCodexArchivedSessions = [];
           if (typeof externalCodexArchivedLoaded !== 'undefined') externalCodexArchivedLoaded = false;
           if (typeof externalCodexArchivedError !== 'undefined') externalCodexArchivedError = '';
@@ -25808,6 +26510,12 @@
           externalCodexLoaded = true;
           externalCodexScopeKey = nextScopeKey;
           externalCodexError = '';
+          if (typeof externalSessionClaudeTransport !== 'undefined') {
+            externalSessionClaudeTransport =
+              useHub && String(data.claudeTransport || '').trim().toLowerCase() === 'ssh'
+                ? 'ssh'
+                : 'local';
+          }
           if (typeof externalCodexActiveCount === 'number') {
             externalCodexActiveCount = Number.isFinite(Number(data.activeCount))
               ? Number(data.activeCount)
@@ -25847,7 +26555,9 @@
         if (err?.code === 'aborted' || reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) {
           return null;
         }
-        const errStr = String(err?.message || L().extCodexLoadErr);
+        const errStr = String(
+          err?.message || (useHub && L().extSessionsLoadErr) || L().extCodexLoadErr,
+        );
         if (wantArchived && typeof externalCodexArchivedError !== 'undefined') {
           externalCodexArchivedError = errStr;
         }
@@ -25922,9 +26632,26 @@
     }
     if (typeof elExtReadonlyFooter !== 'undefined' && elExtReadonlyFooter) {
       if (ext) {
-        const notice = t.extCodexFooterNotice || 'Read-only preview';
+        const useHub =
+          typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
         const extSess =
           typeof openExternalCodexSessionObj !== 'undefined' ? openExternalCodexSessionObj : null;
+        const curExtEng =
+          String(
+            (typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine) ||
+              extSess?.engine ||
+              'codex',
+          )
+            .trim()
+            .toLowerCase() === 'claude'
+            ? 'claude'
+            : 'codex';
+        const notice =
+          curExtEng === 'claude'
+            ? (useHub && t.extSessionClaudeFooterNotice) ||
+              t.extCodexFooterNotice ||
+              'Read-only preview'
+            : t.extCodexFooterNotice || 'Read-only preview';
         const extCtxBtnHtml =
           typeof buildThreadContextTriggerHtml === 'function'
             ? buildThreadContextTriggerHtml(extSess, {
@@ -25979,7 +26706,10 @@
       if (hdrCopyResumeBtn) {
         hdrCopyResumeBtn.hidden = true;
         hdrCopyResumeBtn.disabled = true;
-        if (hdrCopyResumeBtn.dataset) hdrCopyResumeBtn.dataset.sessionId = '';
+        if (hdrCopyResumeBtn.dataset) {
+          hdrCopyResumeBtn.dataset.sessionId = '';
+          hdrCopyResumeBtn.dataset.resumeEngine = '';
+        }
       }
       const extArchBtn =
         (typeof elBtnExtArchiveCur !== 'undefined' && elBtnExtArchiveCur) ||
@@ -25990,6 +26720,7 @@
         extArchBtn.className = 'row-act';
         if (extArchBtn.dataset) {
           extArchBtn.dataset.sessionId = '';
+          extArchBtn.dataset.sessionEngine = '';
           extArchBtn.dataset.extAction = '';
         }
       }
@@ -26003,7 +26734,23 @@
   function renderExternalCodexHeader(sess) {
     const t = L();
     if (!sess || typeof sess !== 'object') return;
-    openExternalCodexSessionObj = sess;
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+    const eng =
+      String(
+        sess.engine ||
+          (typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine) ||
+          'codex',
+      )
+        .trim()
+        .toLowerCase() === 'claude'
+        ? 'claude'
+        : 'codex';
+    const isClaude = eng === 'claude';
+    if (typeof openExternalSessionEngine !== 'undefined') {
+      openExternalSessionEngine = eng;
+    }
+    openExternalCodexSessionObj = { ...sess, engine: eng };
     openThreadObj = null;
     applyExternalReadOnlyUiState(true);
 
@@ -26015,27 +26762,35 @@
         ? SAFE_CODEX_SESSION_ID_RE
         : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
     const rawSid = String(sess.sessionId || openExternalCodexSessionId || '').trim();
-    const safeSid = sidRe.test(rawSid) ? rawSid : '';
+    const safeSid =
+      sidRe.test(rawSid) && !(isClaude && /^agent-/i.test(rawSid)) ? rawSid : '';
     const sidLower = safeSid.toLowerCase();
+    const compKey = sidLower ? `${eng}:${sidLower}` : '';
     const isBusy = Boolean(
       (typeof externalCodexArchiveMutationInFlight !== 'undefined' &&
         externalCodexArchiveMutationInFlight) ||
         (typeof externalCodexBusySessionIds !== 'undefined' &&
           sidLower &&
-          externalCodexBusySessionIds.has(sidLower)),
+          (useHub
+            ? externalCodexBusySessionIds.has(compKey)
+            : externalCodexBusySessionIds.has(sidLower) ||
+              externalCodexBusySessionIds.has(compKey))),
     );
+    const engineBadgeText = useHub
+      ? isClaude
+        ? t.extSessionClaudeBadge || 'External Claude'
+        : t.extSessionCodexBadge || 'External Codex'
+      : t.extCodexExternalBadge || 'External Codex';
 
     const chatTidEl = document.getElementById('chat-tid');
     if (chatTidEl) {
       chatTidEl.textContent = t.extCodexReadOnlyBadge || 'Read-only';
-      chatTidEl.title = safeSid
-        ? `${t.extCodexExternalBadge || 'External Codex'} - ${safeSid}`
-        : t.extCodexExternalBadge || 'External Codex';
+      chatTidEl.title = safeSid ? `${engineBadgeText} - ${safeSid}` : engineBadgeText;
       if (chatTidEl.dataset) chatTidEl.dataset.threadId = '';
     }
 
     const titleEl = document.getElementById('chat-title-text');
-    const titleStr = String(sess.title || safeSid || t.extCodexExternalBadge || '').trim();
+    const titleStr = String(sess.title || safeSid || engineBadgeText || '').trim();
     if (titleEl) {
       titleEl.textContent = titleStr;
       titleEl.title = titleStr;
@@ -26047,10 +26802,10 @@
 
     const hdrEngineBadge = document.getElementById('chat-engine-badge');
     if (hdrEngineBadge) {
-      hdrEngineBadge.className = 'o2-engine-badge';
+      hdrEngineBadge.className = isClaude ? 'o2-engine-badge is-claude' : 'o2-engine-badge';
       hdrEngineBadge.hidden = false;
-      hdrEngineBadge.textContent = t.extCodexExternalBadge || 'External Codex';
-      hdrEngineBadge.title = cwdStr || t.extCodexExternalBadge || '';
+      hdrEngineBadge.textContent = engineBadgeText;
+      hdrEngineBadge.title = cwdStr || engineBadgeText || '';
     }
     const hdrSshBadgeReset = document.getElementById('chat-ssh-badge');
     if (hdrSshBadgeReset) {
@@ -26064,15 +26819,24 @@
       hdrCopyResumeBtn.disabled = !safeSid;
       if (hdrCopyResumeBtn.dataset) {
         hdrCopyResumeBtn.dataset.sessionId = safeSid;
-        hdrCopyResumeBtn.dataset.resumeEngine = 'codex';
+        hdrCopyResumeBtn.dataset.resumeEngine = eng;
       }
-      hdrCopyResumeBtn.title =
-        typeof t.codexResumeBtnTip === 'function'
+      hdrCopyResumeBtn.title = isClaude
+        ? typeof t.claudeResumeBtnTip === 'function'
+          ? t.claudeResumeBtnTip(safeSid)
+          : safeSid
+            ? `claude --resume ${safeSid}`
+            : ''
+        : typeof t.codexResumeBtnTip === 'function'
           ? t.codexResumeBtnTip(safeSid)
           : safeSid
             ? `codex resume ${safeSid}`
             : '';
-      hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(t.codexResumeBtn || 'Copy resume')}</span>`;
+      hdrCopyResumeBtn.innerHTML = `${ICONS.copy}<span>${esc(
+        (isClaude ? t.claudeResumeBtn : t.codexResumeBtn) ||
+          t.codexResumeBtn ||
+          'Copy resume',
+      )}</span>`;
     }
 
     const extArchBtn =
@@ -26085,6 +26849,7 @@
         extArchBtn.className = 'row-act';
         if (extArchBtn.dataset) {
           extArchBtn.dataset.sessionId = '';
+          extArchBtn.dataset.sessionEngine = '';
           extArchBtn.dataset.extAction = '';
         }
       } else {
@@ -26095,10 +26860,11 @@
           ? t.extCodexUnarchiveBtn || 'Restore'
           : t.extCodexArchiveBtn || 'Archive';
         extArchBtn.title = isArchived
-          ? t.extCodexUnarchiveBtnTip || ''
-          : t.extCodexArchiveBtnTip || '';
+          ? (useHub && t.extSessionUnarchiveBtnTip) || t.extCodexUnarchiveBtnTip || ''
+          : (useHub && t.extSessionArchiveBtnTip) || t.extCodexArchiveBtnTip || '';
         if (extArchBtn.dataset) {
           extArchBtn.dataset.sessionId = safeSid;
+          extArchBtn.dataset.sessionEngine = eng;
           extArchBtn.dataset.extAction = isArchived ? 'unarchive' : 'archive';
         }
       }
@@ -26131,9 +26897,14 @@
       const pathBtnHtml = cwdStr
         ? `<button type="button" class="row-act" data-action="copy-ext-meta-path" title="${esc(cwdStr)}">${ICONS.copy}<span>${esc(t.extCodexCopyPathBtn || 'Path')}</span></button>`
         : '';
-      const metaNoticeText =
-        canArchive && t.extCodexMetaLocalArchiveNotice
-          ? t.extCodexMetaLocalArchiveNotice
+      const metaLocalFn = useHub ? t.extSessionMetaLocalArchiveNotice : null;
+      const metaRoFn = useHub ? t.extSessionMetaReadOnlyNotice : null;
+      const metaNoticeText = canArchive
+        ? typeof metaLocalFn === 'function'
+          ? metaLocalFn(eng)
+          : t.extCodexMetaLocalArchiveNotice || t.extCodexMetaReadOnlyNotice || ''
+        : typeof metaRoFn === 'function'
+          ? metaRoFn(eng)
           : t.extCodexMetaReadOnlyNotice || '';
       elExtSessionMetaBar.innerHTML = `<span class="ext-readonly-badge">${esc(t.extCodexReadOnlyBadge || 'Read-only')}</span>${archivedBadgeHtml}<span class="ext-origin-badge${originIsWt ? ' is-worktree' : ''}">${esc(originLabel)}</span>${branchPill}${cwdHtml}${truncHtml}${pathBtnHtml}<span class="ext-session-meta-notice">${esc(metaNoticeText)}</span>`;
       elExtSessionMetaBar.hidden = false;
@@ -26154,13 +26925,14 @@
     }
   }
 
-  async function openExternalCodexSessionDrawer(sessionId) {
+  async function openExternalCodexSessionDrawer(sessionId, engine = 'codex') {
     const sidRe =
       typeof SAFE_CODEX_SESSION_ID_RE !== 'undefined'
         ? SAFE_CODEX_SESSION_ID_RE
         : /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+    const eng = String(engine || 'codex').trim().toLowerCase() === 'claude' ? 'claude' : 'codex';
     const sid = String(sessionId || '').trim();
-    if (!sidRe.test(sid)) return;
+    if (!sidRe.test(sid) || (eng === 'claude' && /^agent-/i.test(sid))) return;
     if (typeof supportsExternalCodexSessions === 'function' && !supportsExternalCodexSessions()) {
       return;
     }
@@ -26213,6 +26985,7 @@
     openThreadObj = null;
     openThreadEpochRetryCount = 0;
     openExternalCodexSessionId = sid;
+    if (typeof openExternalSessionEngine !== 'undefined') openExternalSessionEngine = eng;
     if (typeof openExternalCodexStamp !== 'undefined') openExternalCodexStamp = '';
     lastThreadStamp = '';
     lastRenderedItems = null;
@@ -26233,8 +27006,17 @@
     }
     briefExpanded = false;
 
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
     const findExtPreview = (list) =>
-      Array.isArray(list) ? list.find((s) => s && s.sessionId === sid) || null : null;
+      Array.isArray(list)
+        ? list.find(
+            (s) =>
+              s &&
+              s.sessionId === sid &&
+              (!useHub || String(s.engine || 'codex').trim().toLowerCase() === eng),
+          ) || null
+        : null;
     const preview =
       findExtPreview(externalCodexSessions) ||
       (typeof externalCodexArchivedSessions !== 'undefined'
@@ -26242,6 +27024,7 @@
         : null);
     renderExternalCodexHeader(
       preview || {
+        engine: eng,
         sessionId: sid,
         title: sid,
         matchedVia: 'repo',
@@ -26281,6 +27064,19 @@
     if (typeof supportsExternalCodexSessions === 'function' && !supportsExternalCodexSessions()) {
       return;
     }
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+    const eng =
+      String(
+        (typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine) ||
+          (typeof openExternalCodexSessionObj !== 'undefined' &&
+            openExternalCodexSessionObj?.engine) ||
+          'codex',
+      )
+        .trim()
+        .toLowerCase() === 'claude'
+        ? 'claude'
+        : 'codex';
     if (openExternalCodexAbortController) {
       try {
         openExternalCodexAbortController.abort();
@@ -26303,14 +27099,14 @@
           : '';
       const qs = new URLSearchParams(
         buildScopePayload(
-          {
-            sessionId: sid,
-          },
+          useHub ? { engine: eng, sessionId: sid } : { sessionId: sid },
           { stripUnmatchedHostConv: true },
         ),
       );
       if (curStamp) qs.set('stamp', curStamp);
-      const url = `/api/external_codex_session_detail?${qs}`;
+      const url = useHub
+        ? `/api/external_session_detail?${qs}`
+        : `/api/external_codex_session_detail?${qs}`;
       const { data } = await fetchJsonWithTimeout(
         url,
         { method: 'GET' },
@@ -26319,7 +27115,16 @@
           signal: controller ? controller.signal : null,
         },
       );
-      if (reqSeq !== openExternalCodexReqSeq || reqEpoch !== scopeEpoch || openExternalCodexSessionId !== sid) {
+      const curEng =
+        typeof openExternalSessionEngine !== 'undefined'
+          ? String(openExternalSessionEngine || 'codex').trim().toLowerCase()
+          : eng;
+      if (
+        reqSeq !== openExternalCodexReqSeq ||
+        reqEpoch !== scopeEpoch ||
+        openExternalCodexSessionId !== sid ||
+        curEng !== eng
+      ) {
         return;
       }
       if (!data || typeof data !== 'object') {
@@ -31937,7 +32742,13 @@
         : typeof externalCodexActiveCount === 'number'
           ? Math.max(0, externalCodexActiveCount)
           : 0;
-    if (lblExt) lblExt.textContent = t.archivedSubtabExtCodex || 'External Codex';
+    const useHub =
+      typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+    if (lblExt) {
+      lblExt.textContent = useHub
+        ? t.archivedSubtabExtSessions || 'External Sessions'
+        : t.archivedSubtabExtCodex || 'External Codex';
+    }
     if (cntExt) {
       cntExt.hidden = !extCountKnown;
       if (extCountKnown) cntExt.textContent = String(extActiveNum);
@@ -31946,8 +32757,11 @@
       const isExt = curSubtab === 'external_codex';
       btnExt.classList?.toggle?.('active', isExt);
       btnExt.setAttribute?.('aria-selected', isExt ? 'true' : 'false');
-      if (t.archivedSubtabExtCodexTip) {
-        btnExt.title = t.archivedSubtabExtCodexTip;
+      const tipText = useHub
+        ? t.archivedSubtabExtSessionsTip || t.archivedSubtabExtCodexTip
+        : t.archivedSubtabExtCodexTip;
+      if (tipText) {
+        btnExt.title = tipText;
       }
     }
   }
@@ -39892,6 +40706,9 @@
       openExternalCodexSessionId = '';
       openExternalCodexSessionObj = null;
     }
+    if (typeof openExternalSessionEngine !== 'undefined') {
+      openExternalSessionEngine = 'codex';
+    }
     if (typeof openExternalCodexStamp !== 'undefined') {
       openExternalCodexStamp = '';
     }
@@ -40187,6 +41004,9 @@
     if (typeof openExternalCodexSessionId !== 'undefined') {
       openExternalCodexSessionId = '';
       openExternalCodexSessionObj = null;
+    }
+    if (typeof openExternalSessionEngine !== 'undefined') {
+      openExternalSessionEngine = 'codex';
     }
     if (typeof openExternalCodexStamp !== 'undefined') {
       openExternalCodexStamp = '';
@@ -46669,10 +47489,23 @@
       openExternalCodexSessionObj
     ) {
       const sid = String(openExternalCodexSessionId).trim();
+      const extEng =
+        String(
+          (typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine) ||
+            openExternalCodexSessionObj.engine ||
+            'codex',
+        )
+          .trim()
+          .toLowerCase() === 'claude'
+          ? 'claude'
+          : 'codex';
+      const useHub =
+        typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
       return {
         kind: 'external_codex',
         id: sid,
-        targetKey: `ext:${sid}`,
+        engine: extEng,
+        targetKey: useHub || extEng === 'claude' ? `ext:${extEng}:${sid}` : `ext:${sid}`,
         anchorId: 'btn-ext-ctx',
         obj: openExternalCodexSessionObj,
       };
@@ -47183,10 +48016,21 @@
     let didSucceed = false;
     let shouldMarkFailure = false;
     try {
+      const extEngine =
+        String(target.engine || target.obj?.engine || 'codex')
+          .trim()
+          .toLowerCase() === 'claude'
+          ? 'claude'
+          : 'codex';
+      const useUnifiedExt =
+        extEngine === 'claude' ||
+        (typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub());
       const queryPayload =
         target.kind === 'external_codex'
           ? buildScopePayload(
-              { externalCodexSessionId: target.id },
+              useUnifiedExt
+                ? { externalSessionId: target.id, externalEngine: extEngine }
+                : { externalCodexSessionId: target.id },
               { stripUnmatchedHostConv: true },
             )
           : buildScopePayload({ threadId: target.id });
@@ -48862,17 +49706,29 @@
   if (btnCopyCodexResume) {
     btnCopyCodexResume.addEventListener('click', () => {
       const t = L();
-      const openIsClaude =
-        !(typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj) &&
-        ((typeof isClaudeThread === 'function'
-          ? isClaudeThread(openThreadObj)
-          : Boolean(
-              openThreadObj &&
-                (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
-                  String(openThreadObj.conversationId || '').startsWith('claude:')),
-            )) ||
-          btnCopyCodexResume.dataset?.resumeEngine === 'claude');
+      const isExtOpen = Boolean(
+        (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj) ||
+          (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId),
+      );
+      const openIsClaude = isExtOpen
+        ? String(
+            (typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine) ||
+              (typeof openExternalCodexSessionObj !== 'undefined' &&
+                openExternalCodexSessionObj?.engine) ||
+              btnCopyCodexResume.dataset?.resumeEngine ||
+              'codex',
+          )
+            .trim()
+            .toLowerCase() === 'claude'
+        : (typeof isClaudeThread === 'function'
+            ? isClaudeThread(openThreadObj)
+            : Boolean(
+                openThreadObj &&
+                  (String(openThreadObj.engine || '').trim().toLowerCase() === 'claude' ||
+                    String(openThreadObj.conversationId || '').startsWith('claude:')),
+              )) || btnCopyCodexResume.dataset?.resumeEngine === 'claude';
       if (
+        !isExtOpen &&
         openIsClaude &&
         (openThreadObj?.claude?.ephemeral ||
           (String(openThreadObj?.claude?.transport || '').trim().toLowerCase() === 'ssh' &&
@@ -48887,11 +49743,12 @@
       }
       const sid = String(
         (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj?.sessionId) ||
+          (typeof openExternalCodexSessionId !== 'undefined' && openExternalCodexSessionId) ||
           (openIsClaude ? openThreadObj?.claude?.sessionId : openThreadObj?.codex?.sessionId) ||
           btnCopyCodexResume.dataset?.sessionId ||
           '',
       ).trim();
-      if (!SAFE_CODEX_SESSION_ID_RE.test(sid)) {
+      if (!SAFE_CODEX_SESSION_ID_RE.test(sid) || (openIsClaude && /^agent-/i.test(sid))) {
         flashToast(
           openIsClaude ? t.claudeResumeMissingToast || t.codexResumeMissingToast : t.codexResumeMissingToast,
           'warn',
@@ -48961,24 +49818,50 @@
       if (typeof supportsExternalCodexArchive !== 'function' || !supportsExternalCodexArchive()) {
         return;
       }
+      const useHub =
+        typeof supportsExternalSessionsHub === 'function' && supportsExternalSessionsHub();
+      const eng =
+        String(
+          (typeof openExternalSessionEngine !== 'undefined' && openExternalSessionEngine) ||
+            (typeof openExternalCodexSessionObj !== 'undefined' &&
+              openExternalCodexSessionObj?.engine) ||
+            elBtnExtArchiveCur.dataset?.sessionEngine ||
+            'codex',
+        )
+          .trim()
+          .toLowerCase() === 'claude'
+          ? 'claude'
+          : 'codex';
       const sid = String(openExternalCodexSessionId || '').trim();
-      const findIn = (arr) => (Array.isArray(arr) ? arr.find((s) => s && s.sessionId === sid) : null);
+      const findIn = (arr) =>
+        Array.isArray(arr)
+          ? arr.find(
+              (s) =>
+                s &&
+                s.sessionId === sid &&
+                (!useHub || String(s.engine || 'codex').trim().toLowerCase() === eng),
+            )
+          : null;
       const sess =
         (typeof openExternalCodexSessionObj !== 'undefined' && openExternalCodexSessionObj) ||
         findIn(externalCodexSessions) ||
         (typeof externalCodexArchivedSessions !== 'undefined'
           ? findIn(externalCodexArchivedSessions)
           : null) || {
+          engine: eng,
           sessionId: sid,
           title: sid,
           matchedVia: 'repo',
         };
       if (sess.archived) {
         if (typeof unarchiveExternalCodexSessionsRequest === 'function') {
-          unarchiveExternalCodexSessionsRequest([sid], {
-            isBatch: false,
-            triggerBtn: elBtnExtArchiveCur,
-          });
+          unarchiveExternalCodexSessionsRequest(
+            useHub ? [{ engine: eng, sessionId: sid }] : [sid],
+            {
+              isBatch: false,
+              triggerBtn: elBtnExtArchiveCur,
+            },
+          );
         }
       } else if (typeof openExternalCodexArchiveModal === 'function') {
         openExternalCodexArchiveModal({

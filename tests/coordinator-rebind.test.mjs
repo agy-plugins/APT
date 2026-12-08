@@ -1316,7 +1316,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/rebind_coordinator['"]/);
   assert.match(mainMjs, /app\.api\(['"]\/api\/create_and_rebind_coordinator['"]\s*,\s*handleCreateAndRebindCoordinator\s*,\s*['"]POST['"]\)/);
   assert.match(mainMjs, /registerDualApi\(['"]\/api\/coordinator_candidates['"]/);
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*29\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*30\s*;/);
   assert.match(mainMjs, /['"]rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]create_and_rebind_coordinator['"]/);
   assert.match(mainMjs, /['"]coordinator_candidates['"]/);
@@ -1329,7 +1329,7 @@ test('Sidecar API, UI rebind modal, 3-locale I18N, P1-4 coordinator button visib
   assert.match(mainMjs, /handleCreateAndRebindCoordinator[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.match(mainMjs, /handleCoordinatorCandidates[\s\S]*?serverInfo:\s*buildServerInfo\(\)/);
   assert.equal(/execFileSync/.test(mainMjs), false, 'sidecars/threads/main.mjs must never use execFileSync');
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*29\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*30\s*;/);
   assert.match(appJs, /function\s+supportsCreateAndRebindCoordinator\s*\(/);
   assert.match(appJs, /fetchJsonWithTimeout\(\s*`\/api\/coordinator_candidates\?\$\{qs\}`/);
   assert.match(
@@ -1914,9 +1914,9 @@ process.exit(0);
 
   // Route is strictly POST-only
   assert.deepEqual(probe.createRoutes, ['POST']);
-  assert.equal(probe.stateBefore.serverInfo.apiRevision, 29);
+  assert.equal(probe.stateBefore.serverInfo.apiRevision, 30);
   assert.equal(probe.stateBefore.serverInfo.capabilities.includes('create_and_rebind_coordinator'), true);
-  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 39);
+  assert.equal(probe.stateBefore.serverInfo.capabilities.length, 40);
   assert.equal(probe.stateBefore.migrationNotice.visible, true);
 
   // Rejections fail closed before hitting CreateConversation
@@ -3713,8 +3713,8 @@ test('Issue #35 review thr-215 closure: buildScopePayload anchor/conv: exclusion
 
   // 3. Static assertions verifying all remaining endpoints in thr-215 closure checklist
   for (const snippet of [
-    /buildScopePayload\(\s*\{\s*refresh:\s*forceRefresh\s*\?\s*'1'\s*:\s*'0',?\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\},?\s*\)[\s\S]{0,180}\/api\/external_codex_sessions\?/,
-    /buildScopePayload\(\s*\{\s*sessionId:\s*sid,?\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\},?\s*\)[\s\S]{0,180}\/api\/external_codex_session_detail\?/,
+    /buildScopePayload\(\s*\{\s*refresh:\s*forceRefresh\s*\?\s*'1'\s*:\s*'0',?\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\},?\s*\)[\s\S]{0,220}useHub\s*\?\s*['"]\/api\/external_sessions['"]\s*:\s*['"]\/api\/external_codex_sessions['"]/,
+    /buildScopePayload\(\s*useHub\s*\?\s*\{\s*engine:\s*eng,\s*sessionId:\s*sid\s*\}\s*:\s*\{\s*sessionId:\s*sid\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\},?\s*\)[\s\S]{0,220}useHub\s*\?\s*`\/api\/external_session_detail\?\$\{qs\}`\s*:\s*`\/api\/external_codex_session_detail\?\$\{qs\}`/,
     /const sendPayload = buildScopePayload\(\{\s*threadId:\s*targetThreadId,[\s\S]{0,80}stripUnmatchedHostConv:\s*true/,
     /const payload = buildScopePayload\(\{\s*threadId:\s*targetThreadId,\s*killBackgroundTasks:\s*true,\s*\},\s*\{\s*stripUnmatchedHostConv:\s*true\s*\}\);[\s\S]{0,80}\/api\/thread_cancel/,
     /data-action="sync-th"[\s\S]{0,360}postApi\(\s*['"]\/api\/thread_sync_coord['"][\s\S]{0,140}stripUnmatchedHostConv:\s*true/,

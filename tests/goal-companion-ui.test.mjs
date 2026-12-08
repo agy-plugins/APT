@@ -1203,7 +1203,7 @@ async function bootGoalCompanionSandbox({
   };
 }
 
-test('Goal Companion static hygiene: HTML mount, rev 29 aligned, 19 CSS infinite rules + #42 5-piece gate, 3-locale I18N, zero U+00B7, strict LF', () => {
+test('Goal Companion static hygiene: HTML mount, rev 30 aligned, 19 CSS infinite rules + #42 5-piece gate, 3-locale I18N, zero U+00B7, strict LF', () => {
   const html = readLf(HTML_PATH);
   const app = readLf(APP_JS_PATH);
   const css = readLf(CSS_PATH);
@@ -1226,8 +1226,8 @@ test('Goal Companion static hygiene: HTML mount, rev 29 aligned, 19 CSS infinite
   assert.match(renderBoardSlice, /typeof renderGoalCompanion === ['"]function['"]/);
 
   // 3. No backend protocol/revision changes
-  assert.match(mainMjs, /const SERVER_API_REVISION = 29;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 29;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 30;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 30;/);
 
   // 4. CSS: strictly 19 infinite blocks (15 existing + 4 gated companion micro-motions), pure transform/opacity keyframes,
   //    light-mode specificity fixes, :root.pt-anim-paused / :root.pt-all-idle / reduced-motion, <=360px & <=320px

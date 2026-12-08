@@ -281,7 +281,7 @@ test('Static hygiene: strict LF, zero U+00B7, zero execFileSync in main.mjs, zer
   }
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/);
-  assert.match(mainSrc, /const SERVER_API_REVISION = 29;/);
+  assert.match(mainSrc, /const SERVER_API_REVISION = 30;/);
   assert.match(mainSrc, /app\.api\(\s*['"]\/api\/thread_context_detail['"]\s*,\s*handleThreadContextDetail\s*,\s*['"]GET['"]\s*\)/);
 
   const extSrc = readFileSync(join(REPO_ROOT, 'lib/engines/codex-external-sessions.mjs'), 'utf8')

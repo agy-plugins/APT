@@ -1412,8 +1412,8 @@ test('6. Sidecar POST /api/thread_send E2E & static hygiene: empty+empty 400, pu
   assert.equal(emptyBoth.json.action, 'send');
   assert.equal(emptyBoth.json.statusCode, 400);
   assert.equal(emptyBoth.json.errorCode, 'invalid_request');
-  assert.equal(emptyBoth.json.serverInfo.apiRevision, 29);
-  assert.equal(emptyBoth.json.serverInfo.capabilities.length, 39);
+  assert.equal(emptyBoth.json.serverInfo.apiRevision, 30);
+  assert.equal(emptyBoth.json.serverInfo.capabilities.length, 40);
   assert.equal(emptyBoth.json.serverInfo.capabilities.includes('thread_message_quotes'), true);
 
   // (b) Empty message + valid quotes -> succeeds and sends native textBlock
@@ -2384,8 +2384,8 @@ test('11. Sidecar POST /api/thread_send segments E2E validation, interleaved del
     assert.equal(res.json.ok, false);
     assert.equal(res.json.statusCode, 400);
     assert.equal(res.json.errorCode, 'invalid_request');
-    assert.equal(res.json.serverInfo.apiRevision, 29);
-    assert.equal(res.json.serverInfo.capabilities.length, 39);
+    assert.equal(res.json.serverInfo.apiRevision, 30);
+    assert.equal(res.json.serverInfo.capabilities.length, 40);
   }
 
   // (b) Valid interleaved segments -> LS receives interleaved items, /api/thread_messages returns pending segments, then deduplicates after flush

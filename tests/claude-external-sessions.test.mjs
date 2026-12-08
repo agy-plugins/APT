@@ -1577,3 +1577,116 @@ test('Issue #73 [Phase 1.1 thr-578 Regressions]: P2-1 small-file early stop, P2-
     removeTestTempDir(root);
   }
 });
+
+test('Issue #73 [thr-583 P3 Regressions]: sessions-index fallback + >2MB bomb rejection, chunk-collected prefix gitBranch first-win, & decodeExternalArchiveKey claude validation', async () => {
+  resetExternalClaudeSessionsCache();
+  resetExternalCodexSessionsCache();
+  const root = makeTestTempDir('pt-claude-thr583-p3-');
+  try {
+    const repoA = join(root, 'repo-p3');
+    mkdirSync(join(repoA, '.git'), { recursive: true });
+    const claudeProjects = join(root, 'claude-projects');
+    const projDir = join(claudeProjects, '-repo-p3');
+    mkdirSync(projDir, { recursive: true });
+
+    const sidBombIndexed = '66666666-6666-4666-8666-666666666601';
+    const sidValidOver2MbIndexed = '66666666-6666-4666-8666-666666666602';
+    const sidFirstBranch = '66666666-6666-4666-8666-666666666603';
+
+    writeFileSync(
+      join(projDir, 'sessions-index.json'),
+      JSON.stringify({
+        entries: [
+          { sessionId: sidBombIndexed, projectPath: repoA, firstPrompt: 'Bomb with index fallback' },
+          { sessionId: sidValidOver2MbIndexed, projectPath: repoA, firstPrompt: 'Valid >2MB with index fallback' },
+        ],
+      }),
+      'utf8',
+    );
+
+    // 1. >2MB malformed bomb WITH sessions-index.json projectPath fallback MUST NOT be listed
+    writeFileSync(join(projDir, `${sidBombIndexed}.jsonl`), `{"garbage":"${'X'.repeat(2300 * 1024)}"}\n`, 'utf8');
+
+    // 2. >2MB valid Claude header WITH sessions-index.json projectPath fallback (no cwd inside JSONL) survives cleanly
+    writeFileSync(
+      join(projDir, `${sidValidOver2MbIndexed}.jsonl`),
+      [
+        JSON.stringify({
+          type: 'user',
+          isSidechain: false,
+          gitBranch: 'feat/first-branch',
+          git_branch: 'feat/second-branch',
+          timestamp: '2026-12-02T10:00:00Z',
+          message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'Z'.repeat(2200 * 1024) } }] },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          timestamp: '2026-12-02T10:05:00Z',
+          message: { id: 'msg-p3-2mb', model: 'claude-sonnet-4-6', role: 'assistant', content: [{ type: 'text', text: 'Ok' }] },
+        }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    // 3. ~900KB single-line chunk-collection + first-occurrence gitBranch inside prefix
+    writeFileSync(
+      join(projDir, `${sidFirstBranch}.jsonl`),
+      JSON.stringify({
+        type: 'user',
+        gitBranch: 'main-first',
+        git_branch: 'override-ignored',
+        isSidechain: false,
+        message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'K'.repeat(900 * 1024) } }] },
+        cwd: repoA,
+        timestamp: '2026-12-02T11:00:00Z',
+      }) + '\n',
+      'utf8',
+    );
+
+    // Sync discovery check
+    resetExternalClaudeSessionsCache();
+    const syncDisc = discoverExternalClaudeSessions({
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+      forceRefresh: true,
+    });
+    const syncIds = syncDisc.sessions.map((s) => s.sessionId);
+    assert.equal(syncIds.includes(sidBombIndexed), false, 'P3-a sync: >2MB headerless bomb with sessions-index fallback must be rejected');
+    assert.equal(syncIds.includes(sidValidOver2MbIndexed), true, 'P3-a sync: >2MB valid header with sessions-index fallback survives');
+    assert.equal(syncIds.includes(sidFirstBranch), true, 'P3-b sync: ~900KB single line parsed via chunk collection');
+    assert.equal(
+      syncDisc.sessions.find((s) => s.sessionId === sidValidOver2MbIndexed)?.branch,
+      'feat/first-branch',
+      'P3-c sync: scanClaudeLinePrefixMeta gitBranch must take first occurrence',
+    );
+
+    // Async discovery check
+    resetExternalClaudeSessionsCache();
+    const asyncDisc = await discoverExternalClaudeSessionsAsync({
+      projectsDir: claudeProjects,
+      repoRoot: repoA,
+      forceRefresh: true,
+    });
+    const asyncIds = asyncDisc.sessions.map((s) => s.sessionId);
+    assert.equal(asyncIds.includes(sidBombIndexed), false, 'P3-a async: >2MB headerless bomb with sessions-index fallback must be rejected');
+    assert.equal(asyncIds.includes(sidValidOver2MbIndexed), true, 'P3-a async: >2MB valid header with sessions-index fallback survives');
+    assert.equal(asyncIds.includes(sidFirstBranch), true, 'P3-b async: ~900KB single line parsed via chunk collection');
+    assert.equal(
+      asyncDisc.sessions.find((s) => s.sessionId === sidValidOver2MbIndexed)?.branch,
+      'feat/first-branch',
+      'P3-c async: scanClaudeLinePrefixMeta gitBranch must take first occurrence',
+    );
+
+    // 4. P3-c decodeExternalArchiveKey strict CLAUDE_SESSION_ID_RE & agent- guard
+    assert.deepEqual(decodeExternalArchiveKey('claude:bad!key'), { engine: '', sessionIdLower: '' });
+    assert.deepEqual(decodeExternalArchiveKey('claude:agent-12345678'), { engine: '', sessionIdLower: '' });
+    assert.deepEqual(decodeExternalArchiveKey('claude:short'), { engine: '', sessionIdLower: '' });
+    assert.deepEqual(decodeExternalArchiveKey('claude:__proto__'), { engine: '', sessionIdLower: '' });
+    assert.deepEqual(decodeExternalArchiveKey(`claude:${sidFirstBranch.toUpperCase()}`), {
+      engine: 'claude',
+      sessionIdLower: sidFirstBranch,
+    });
+  } finally {
+    removeTestTempDir(root);
+  }
+});
