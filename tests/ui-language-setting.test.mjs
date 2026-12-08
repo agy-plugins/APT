@@ -411,11 +411,13 @@ function createFullHtmlAppHarness({
   const appJs = readLf(APP_JS_PATH);
 
   const storageMap = new Map(Object.entries(initialStorage || {}));
+  const storageWrites = [];
   const localStorageObj = {
     getItem(k) {
       return storageMap.has(String(k)) ? storageMap.get(String(k)) : null;
     },
     setItem(k, v) {
+      storageWrites.push({ key: String(k), value: String(v) });
       storageMap.set(String(k), String(v));
     },
     removeItem(k) {
@@ -937,6 +939,7 @@ function createFullHtmlAppHarness({
     globalThis.__APT_TEST = {
       get curLocale() { return curLocale; },
       get uiLanguagePref() { return uiLanguagePref; },
+      get confirmedUiLanguage() { return confirmedUiLanguage; },
       get detectedHostLocale() { return detectedHostLocale; },
       get uiLanguageSaveSeq() { return uiLanguageSaveSeq; },
       get uiLanguageSaving() { return uiLanguageSaving; },
@@ -958,7 +961,11 @@ function createFullHtmlAppHarness({
       captureUiLanguageHintToken,
       applyServerLocaleHint,
       selectUiLanguage,
+      bindUiLanguageSettingsEvents,
       renderUiLanguageSettingsCard,
+      inspectServerInfo,
+      loadSlashCatalog,
+      syncRebindCoordinatorModalLocale,
       renderSettingsScreen,
       populateSettingsModelPair,
       refreshBoard,
@@ -985,6 +992,7 @@ function createFullHtmlAppHarness({
     docObj,
     api: ctx.__APT_TEST,
     storageMap,
+    storageWrites,
     fetchLog,
     nativeDialogs,
     getEl: (id) => docObj.getElementById(id),
@@ -1026,6 +1034,10 @@ test('Issue #78 static hygiene contracts: API rev 31, 41 capabilities, ui_langua
   ]) {
     assert.ok(htmlSrc.includes(`id="${id}"`), `index.html missing id="${id}"`);
   }
+  assert.match(htmlSrc, /id="btn-ui-lang-auto"[^>]*tabindex="0"/);
+  assert.match(htmlSrc, /id="btn-ui-lang-zh-cn"[^>]*tabindex="-1"/);
+  assert.match(htmlSrc, /id="btn-ui-lang-zh-tw"[^>]*tabindex="-1"/);
+  assert.match(htmlSrc, /id="btn-ui-lang-en"[^>]*tabindex="-1"/);
 
   // 3. No hardcoded applyLocale('en') in start(); every .locale callback routes via applyServerLocaleHint
   const startFn = extractBalancedFn(appSrc, 'start');
@@ -1072,12 +1084,20 @@ test('Issue #78 static hygiene contracts: API rev 31, 41 capabilities, ui_langua
     'uiLanguageManualHint',
     'uiLanguageSavedToast',
     'uiLanguageSaveErrToast',
+    'uiLanguageConfirmMismatchErr',
+    'uiLanguageUnsupportedHint',
     'quotePreviewAriaLabel',
     'codexRefreshTip',
     'claudeRefreshTip',
   ]) {
     assert.ok(enKeys.includes(k), `I18N missing key ${k}`);
   }
+  assert.equal('uiLanguageSavingToast' in i18nCtx.I18N.en, false, 'Unused uiLanguageSavingToast must be removed');
+  assert.equal(
+    i18nCtx.I18N['zh-CN'].uiLanguageLocaleNames['zh-TW'],
+    '繁体中文',
+    'zh-CN localization must use Simplified Chinese label 繁体中文',
+  );
   const scanNoDot = (obj) => {
     for (const v of Object.values(obj)) {
       if (typeof v === 'string') assert.equal(v.includes('\u00b7'), false);
@@ -1177,6 +1197,16 @@ test('Backend settings.json uiLanguage validation, fail-closed 400, resolveAppLo
     () => mod.saveSettings({ scope: 'project', workspaceKey: 'repo-k', uiLanguage: 'en' }),
     (err) => err?.statusCode === 400,
   );
+  assert.throws(
+    () =>
+      mod.saveSettings({
+        version: 1,
+        defaults: { worktreeModel: 'inherit', readOnlyModel: 'inherit', reviewModel: 'inherit' },
+        projects: { 'C:/repo-a': { uiLanguage: 'zh-CN' } },
+      }),
+    (err) => err?.statusCode === 400 && /uiLanguage/i.test(err.message),
+    'Full-replace doc must also reject projects[*].uiLanguage via normalizeSettingsDoc strict mode',
+  );
   // Persisted value stayed intact after all invalid rejections
   assert.equal(mod.loadSettings().uiLanguage, 'zh-TW');
 
@@ -1270,6 +1300,26 @@ test('Sidecar HTTP E2E: / pt-client-boot hydration, <html lang> dynamic injectio
   assert.equal(saveOther.status, 200);
   assert.equal(saveOther.json.uiLanguage, 'en');
   assert.equal(saveOther.json.locale, 'en');
+
+  // 6. GET /api/state returns locale, uiLanguage, detectedLocale and tracks live updates
+  const st1 = await sidecar.request('/api/state');
+  assert.equal(st1.status, 200);
+  assert.ok(Array.isArray(st1.json.threads));
+  assert.equal(st1.json.uiLanguage, 'en');
+  assert.equal(st1.json.locale, 'en');
+  assert.equal(st1.json.detectedLocale, 'zh-TW');
+
+  const saveZhCn = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope: 'global', uiLanguage: 'zh-CN' }),
+  });
+  assert.equal(saveZhCn.status, 200);
+  const st2 = await sidecar.request('/api/state');
+  assert.equal(st2.status, 200);
+  assert.equal(st2.json.uiLanguage, 'zh-CN');
+  assert.equal(st2.json.locale, 'zh-CN');
+  assert.equal(st2.json.detectedLocale, 'zh-TW');
 });
 
 test('Frontend zero-FOUC boot (pt-client-boot + localStorage fallback), appearance reset isolation, race guard, rollback & full applyLocale live refresh', async () => {
@@ -1482,4 +1532,416 @@ test('Frontend zero-FOUC boot (pt-client-boot + localStorage fallback), appearan
   assert.equal(liveApp.api.selectLocalizedReleaseNotes(rnState, 'zh-CN').text, '中文说明');
   assert.equal(liveApp.api.selectLocalizedReleaseNotes(rnState, 'zh-TW').text, '中文说明');
   assert.equal(liveApp.api.selectLocalizedReleaseNotes(rnState, 'en').text, 'English notes');
+});
+
+test('thr-628 P1/P2/P3 hardening: serialized saves, rollback matrix, rev 30 compat, dual-window resync, capability guard, modal renderedLocale & keyboard/slash/storage guards', async () => {
+  const baseHtml = readLf(HTML_PATH);
+  const makeBootHtml = ({ locale = 'zh-TW', uiLanguage = 'auto', detectedLocale = 'zh-TW' } = {}) =>
+    baseHtml.replace(
+      '</head>',
+      `  <meta name="pt-client-boot" content="${JSON.stringify({
+        startedVersion: '2.7.0-rc.1',
+        apiRevision: 31,
+        locale,
+        uiLanguage,
+        detectedLocale,
+      }).replace(/"/g, '&quot;')}">\n</head>`,
+    );
+
+  // 1 & 2. Rapid 2 clicks both fail -> initial baseline; first succeeds & second fails -> first confirmed baseline
+  {
+    let serverPref = 'auto';
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const savePlan = [];
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'zh-TW', uiLanguage: 'auto', detectedLocale: 'zh-TW' }),
+      onFetch: async (url, init) => {
+        if (url.startsWith('/api/settings_save')) {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          const payload = JSON.parse(init.body || '{}');
+          const handler = savePlan.shift();
+          try {
+            return await handler(payload);
+          } finally {
+            inFlight -= 1;
+          }
+        }
+        if (url.startsWith('/api/settings')) {
+          return {
+            ok: true,
+            uiLanguage: serverPref,
+            locale: serverPref === 'auto' ? 'zh-TW' : serverPref,
+            detectedLocale: 'zh-TW',
+            settings: { version: 1, uiLanguage: serverPref, projects: {} },
+          };
+        }
+        return { ok: true };
+      },
+    });
+    app.api.applyLocale(app.api.resolveInitialBootLocale());
+    app.api.settingsScreenOpen = true;
+
+    let releaseFirst;
+    savePlan.push(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = () =>
+            resolve({ status: 500, body: { ok: false, error: 'Err 1' } });
+        }),
+      async () => ({ status: 500, body: { ok: false, error: 'Err 2' } }),
+    );
+    const p1 = app.api.selectUiLanguage('en');
+    const p2 = app.api.selectUiLanguage('zh-CN');
+    assert.equal(app.api.curLocale, 'zh-CN');
+    releaseFirst();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.equal(r1, false);
+    assert.equal(r2, false);
+    assert.equal(maxInFlight, 1);
+    assert.equal(app.api.uiLanguageSaving, false);
+    assert.equal(app.api.uiLanguagePref, 'auto', 'Two failing rapid clicks must revert to initial auto');
+    assert.equal(app.api.curLocale, 'zh-TW');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'auto');
+
+    // First succeeds ('en'), second fails ('zh-CN') -> must revert to 'en' (first confirmed), NOT initial 'auto'
+    let releaseFirstOk;
+    savePlan.push(
+      (payload) =>
+        new Promise((resolve) => {
+          releaseFirstOk = () => {
+            serverPref = payload.uiLanguage;
+            resolve({
+              ok: true,
+              uiLanguage: serverPref,
+              locale: 'en',
+              detectedLocale: 'zh-TW',
+            });
+          };
+        }),
+      async () => ({ status: 500, body: { ok: false, error: 'Err after ok' } }),
+    );
+    const s1 = app.api.selectUiLanguage('en');
+    const s2 = app.api.selectUiLanguage('zh-CN');
+    releaseFirstOk();
+    const [sr1, sr2] = await Promise.all([s1, s2]);
+    assert.equal(sr1, true);
+    assert.equal(sr2, false);
+    assert.equal(maxInFlight, 1);
+    assert.equal(app.api.confirmedUiLanguage.pref, 'en');
+    assert.equal(app.api.uiLanguagePref, 'en', 'Second failing click must revert to first confirmed en');
+    assert.equal(app.api.curLocale, 'en');
+    assert.equal(app.getEl('btn-ui-lang-en').classList.contains('active'), true);
+    assert.ok(app.fetchLog.some((f) => f.url.startsWith('/api/settings?')));
+  }
+
+  // 3. Double-clicking unconfirmed same language fails -> reverts cleanly to confirmed baseline (never falsely short-circuits)
+  {
+    let releaseReq1;
+    let callCount = 0;
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'zh-TW', uiLanguage: 'auto', detectedLocale: 'zh-TW' }),
+      onFetch: async (url) => {
+        if (url.startsWith('/api/settings_save')) {
+          callCount += 1;
+          if (callCount === 1) {
+            return new Promise((resolve) => {
+              releaseReq1 = () => resolve({ status: 500, body: { ok: false, error: 'Fail 1' } });
+            });
+          }
+          return { status: 500, body: { ok: false, error: 'Fail 2' } };
+        }
+        return {
+          ok: true,
+          uiLanguage: 'auto',
+          locale: 'zh-TW',
+          detectedLocale: 'zh-TW',
+          settings: { version: 1, uiLanguage: 'auto', projects: {} },
+        };
+      },
+    });
+    app.api.applyLocale(app.api.resolveInitialBootLocale());
+    const c1 = app.api.selectUiLanguage('en');
+    const c2 = app.api.selectUiLanguage('en');
+    releaseReq1();
+    const [rc1, rc2] = await Promise.all([c1, c2]);
+    assert.equal(rc1, false);
+    assert.equal(rc2, false);
+    assert.equal(app.api.uiLanguagePref, 'auto');
+    assert.equal(app.api.curLocale, 'zh-TW');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'auto');
+  }
+
+  // 4. Rapid 3 clicks A -> B -> C serialize strictly (max 1 in-flight, B coalesced, A then C)
+  {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let releaseA;
+    const sentTargets = [];
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'zh-TW', uiLanguage: 'auto', detectedLocale: 'zh-TW' }),
+      onFetch: async (url, init) => {
+        if (!url.startsWith('/api/settings_save')) return { ok: true };
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        const payload = JSON.parse(init.body || '{}');
+        sentTargets.push(payload.uiLanguage);
+        if (sentTargets.length === 1) {
+          return new Promise((resolve) => {
+            releaseA = () => {
+              inFlight -= 1;
+              resolve({
+                ok: true,
+                uiLanguage: payload.uiLanguage,
+                locale: payload.uiLanguage,
+                detectedLocale: 'zh-TW',
+              });
+            };
+          });
+        }
+        await new Promise((r) => setTimeout(r, 15));
+        inFlight -= 1;
+        return {
+          ok: true,
+          uiLanguage: payload.uiLanguage,
+          locale: payload.uiLanguage,
+          detectedLocale: 'zh-TW',
+        };
+      },
+    });
+    app.api.applyLocale(app.api.resolveInitialBootLocale());
+    const pA = app.api.selectUiLanguage('zh-CN');
+    const pB = app.api.selectUiLanguage('en');
+    const pC = app.api.selectUiLanguage('zh-TW');
+    assert.equal(app.api.curLocale, 'zh-TW', 'Optimistic locale tracks latest click C');
+    assert.equal(sentTargets.length, 1);
+    releaseA();
+    const results = await Promise.all([pA, pB, pC]);
+    assert.deepEqual(results, [true, true, true]);
+    assert.equal(maxInFlight, 1, 'At most one in-flight settings_save request at any time');
+    assert.deepEqual(sentTargets, ['zh-CN', 'zh-TW'], 'Intermediate click B coalesced cleanly');
+    assert.equal(app.api.uiLanguagePref, 'zh-TW');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'zh-TW');
+    assert.equal(app.api.curLocale, 'zh-TW');
+  }
+
+  // 5. Rev 30 backend response omitting uiLanguage -> fail strictly & revert (no duplicate error text)
+  {
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'zh-TW', uiLanguage: 'auto', detectedLocale: 'zh-TW' }),
+      onFetch: async (url) => {
+        if (url.startsWith('/api/settings_save')) {
+          return { ok: true, locale: 'en' };
+        }
+        return { ok: true, locale: 'zh-TW' };
+      },
+    });
+    app.api.applyLocale(app.api.resolveInitialBootLocale());
+    app.api.settingsScreenOpen = true;
+    const ok = await app.api.selectUiLanguage('en');
+    assert.equal(ok, false, 'Missing res.uiLanguage must fail strictly instead of spoofing');
+    assert.equal(app.api.uiLanguagePref, 'auto');
+    assert.equal(app.api.curLocale, 'zh-TW');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'auto');
+
+    // Empty error on ok:false must NOT duplicate base error text ("A: A")
+    const dupCheckApp = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'en', uiLanguage: 'en', detectedLocale: 'en' }),
+      onFetch: async () => ({ ok: false }),
+    });
+    dupCheckApp.api.applyLocale(dupCheckApp.api.resolveInitialBootLocale());
+    await dupCheckApp.api.selectUiLanguage('zh-CN');
+    const toastTxt = dupCheckApp.getEl('ui-language-toast').textContent;
+    const baseTxt = dupCheckApp.api.L().uiLanguageSaveErrToast;
+    assert.equal(toastTxt, baseTxt, 'Error toast without detail must not repeat base text');
+  }
+
+  // 6. Dual-window poll sync + click originally highlighted option + rev 30 capability disable + keyboard + slash + localStorage no-op + render error safety
+  {
+    let serverPref = 'zh-CN';
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'zh-CN', uiLanguage: 'zh-CN', detectedLocale: 'zh-TW' }),
+      onFetch: async (url, init) => {
+        if (url.startsWith('/api/state')) {
+          return {
+            ok: true,
+            uiLanguage: serverPref,
+            locale: serverPref === 'auto' ? 'zh-TW' : serverPref,
+            detectedLocale: 'zh-TW',
+            threads: [],
+            serverInfo: {
+              apiRevision: 31,
+              capabilities: ['compact_state_payload', 'ui_language_setting'],
+            },
+          };
+        }
+        if (url.startsWith('/api/settings_save')) {
+          const payload = JSON.parse(init.body || '{}');
+          serverPref = payload.uiLanguage;
+          return {
+            ok: true,
+            uiLanguage: serverPref,
+            locale: serverPref === 'auto' ? 'zh-TW' : serverPref,
+            detectedLocale: 'zh-TW',
+            serverInfo: {
+              apiRevision: 31,
+              capabilities: ['compact_state_payload', 'ui_language_setting'],
+            },
+          };
+        }
+        return { ok: true };
+      },
+    });
+    app.api.applyLocale(app.api.resolveInitialBootLocale());
+    app.api.settingsScreenOpen = true;
+    app.api.bindUiLanguageSettingsEvents();
+
+    // Window A switches server to 'en'; Window B polls /api/state
+    serverPref = 'en';
+    await app.api.refreshBoard(true);
+    assert.equal(app.api.uiLanguagePref, 'en');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'en');
+    assert.equal(app.api.curLocale, 'en');
+    assert.equal(app.getEl('btn-ui-lang-en').classList.contains('active'), true);
+
+    // Same-locale pref shift via /api/state (detectedLocale='zh-TW'): server flips 'zh-TW' <-> 'auto'
+    assert.equal(await app.api.selectUiLanguage('zh-TW'), true);
+    serverPref = 'auto';
+    await app.api.refreshBoard(true);
+    assert.equal(app.api.curLocale, 'zh-TW');
+    assert.equal(app.api.uiLanguagePref, 'auto');
+    assert.equal(app.getEl('btn-ui-lang-auto').classList.contains('active'), true);
+    assert.equal(await app.api.selectUiLanguage('zh-TW'), true);
+    assert.equal(app.api.confirmedUiLanguage.pref, 'zh-TW');
+
+    // Click originally highlighted 'zh-CN' in Window B -> must send save cleanly (no false short-circuit)
+    const backOk = await app.api.selectUiLanguage('zh-CN');
+    assert.equal(backOk, true);
+    assert.equal(app.api.curLocale, 'zh-CN');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'zh-CN');
+
+    // Old Sidecar capabilities missing 'ui_language_setting' -> controls disabled & reload hint shown
+    app.api.inspectServerInfo({
+      serverInfo: { apiRevision: 30, capabilities: ['compact_state_payload'] },
+    });
+    assert.equal(app.getEl('btn-ui-lang-en').disabled, true);
+    assert.equal(app.getEl('btn-ui-lang-auto').disabled, true);
+    assert.equal(app.getEl('desc-ui-language').textContent, app.api.L().uiLanguageUnsupportedHint);
+    const saveCountBefore = app.fetchLog.filter((f) => f.url === '/api/settings_save').length;
+    assert.equal(await app.api.selectUiLanguage('en'), false);
+    assert.equal(app.fetchLog.filter((f) => f.url === '/api/settings_save').length, saveCountBefore);
+
+    // Restore capability -> keyboard ArrowRight/End/Home navigation updates roving tabindex & switches
+    app.api.inspectServerInfo({
+      serverInfo: { apiRevision: 31, capabilities: ['compact_state_payload', 'ui_language_setting'] },
+    });
+    assert.equal(app.getEl('btn-ui-lang-zh-cn').disabled, false);
+    assert.equal(app.getEl('btn-ui-lang-zh-cn').getAttribute('tabindex'), '0');
+    assert.equal(app.getEl('btn-ui-lang-zh-tw').getAttribute('tabindex'), '-1');
+    app.getEl('btn-ui-lang-zh-cn').focus();
+    app.getEl('btn-ui-lang-zh-cn').dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(app.getEl('btn-ui-lang-zh-tw').getAttribute('tabindex'), '0');
+    assert.equal(app.getEl('btn-ui-lang-zh-cn').getAttribute('tabindex'), '-1');
+    assert.equal(app.api.curLocale, 'zh-TW');
+
+    // localStorage no-op skip: same-locale applyLocale does not repeat setItem writes
+    const writesBefore = app.storageWrites.length;
+    app.api.applyLocale('zh-TW');
+    app.api.applyLocale('zh-TW');
+    assert.equal(app.storageWrites.length, writesBefore, 'localStorage must not write unchanged locale');
+  }
+
+  // 7. Rebind modal keeps candidatesLoading on same-locale poll + renders localized loading on cross-locale switch; slashCatalogState discards mismatched locale; render error does not lock uiLanguageSaving
+  {
+    let resolveCand;
+    let resolveCmds;
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'en', uiLanguage: 'en', detectedLocale: 'en' }),
+      onFetch: async (url) => {
+        if (url.startsWith('/api/coordinator_candidates')) {
+          return new Promise((resolve) => {
+            resolveCand = () => resolve({ ok: true, candidates: [] });
+          });
+        }
+        if (url.startsWith('/api/commands')) {
+          return new Promise((resolve) => {
+            resolveCmds = () =>
+              resolve({
+                ok: true,
+                locale: 'en',
+                skills: [{ kind: 'skill', name: 'old-en', command: '/old-en', description: 'English desc' }],
+                hostCommands: [],
+              });
+          });
+        }
+        if (url.startsWith('/api/settings_save')) {
+          return { ok: true, uiLanguage: 'zh-CN', locale: 'zh-CN', detectedLocale: 'en' };
+        }
+        return { ok: true };
+      },
+    });
+    app.api.applyLocale('en');
+    app.api.inspectServerInfo({
+      serverInfo: {
+        apiRevision: 31,
+        capabilities: ['compact_state_payload', 'ui_language_setting', 'slash_commands'],
+      },
+    });
+    app.api.lastSnap = {
+      projectName: 'Demo',
+      scopeKey: 'C:/repo',
+      coordinator: { conversationId: 'c-1', title: '[Coordinator] Demo' },
+      threads: [],
+    };
+
+    app.api.openRebindCoordinatorModal({ conversationId: 'c-1', title: '[Coordinator] Demo' });
+    assert.equal(app.api.activeModalCtx.renderedLocale, 'en');
+    assert.equal(app.api.activeModalCtx.candidatesLoading, true);
+    assert.equal(app.getEl('pt-rebind-empty-candidates').textContent, app.api.L().rebindCandidatesLoading);
+
+    // Same-locale poll must NOT rebuild modal or wipe loading label
+    app.getEl('pt-modal-wt-info').innerHTML = '<span class="probe">keep-me</span>';
+    app.api.applyLocale('en');
+    assert.equal(app.getEl('pt-modal-wt-info').innerHTML, '<span class="probe">keep-me</span>');
+    assert.equal(app.getEl('pt-rebind-empty-candidates').textContent, app.api.L().rebindCandidatesLoading);
+
+    // Cross-locale switch while STILL loading candidates must keep loading text in new locale
+    app.api.applyLocale('zh-CN');
+    assert.equal(app.api.activeModalCtx.renderedLocale, 'zh-CN');
+    assert.equal(app.getEl('pt-rebind-empty-candidates').textContent, app.api.L().rebindCandidatesLoading);
+    resolveCand();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(app.api.activeModalCtx.candidatesLoading, false);
+
+    // Slash catalog mismatch discard: start fetch under 'en', switch to 'zh-TW', resolve stale 'en' -> discarded
+    app.api.applyLocale('en');
+    const cmdProm = app.api.loadSlashCatalog(true);
+    app.api.applyLocale('zh-TW');
+    resolveCmds();
+    await cmdProm;
+    assert.equal(app.api.slashCatalogState.skills.length, 0, 'Mismatched locale slash skills must be discarded');
+    assert.equal(app.api.slashCatalogState.loadedAt, 0);
+
+    // Optimistic render exception inside selectUiLanguage must NOT wedge uiLanguageSaving
+    const brokenModalCtx = app.api.activeModalCtx;
+    brokenModalCtx.mode = 'archive';
+    brokenModalCtx.thread = { threadId: 'pt-x', git: {} };
+    brokenModalCtx.renderedLocale = 'stale';
+    brokenModalCtx.busy = false;
+    // Inject getter failure via element textContent sabotage on pt-modal-title during optimistic switch
+    const titleEl = app.getEl('pt-modal-title');
+    Object.defineProperty(titleEl, 'textContent', {
+      configurable: true,
+      get: () => '',
+      set: () => {
+        throw new Error('Injected modal render boom');
+      },
+    });
+    const okAfterBoom = await app.api.selectUiLanguage('zh-CN');
+    assert.equal(okAfterBoom, true);
+    assert.equal(app.api.uiLanguageSaving, false, 'uiLanguageSaving must always unlock in finally');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'zh-CN');
+  }
 });

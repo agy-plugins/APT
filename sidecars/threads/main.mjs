@@ -372,16 +372,16 @@ function renderIndexHtml() {
   const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
   let html = rawHtml;
   const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
-  if (/<html\b[^>]*\blang\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i.test(html)) {
+  if (/<html\b[^>]*\slang\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i.test(html)) {
     html = html.replace(
-      /(<html\b[^>]*\blang\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
-      `$1"${escapeHtmlAttr(bootLocale)}"`,
+      /(<html\b[^>]*\slang\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
+      (_m, prefix) => `${prefix}"${escapeHtmlAttr(bootLocale)}"`,
     );
   } else if (/<html\b/i.test(html)) {
-    html = html.replace(/<html\b/i, `<html lang="${escapeHtmlAttr(bootLocale)}"`);
+    html = html.replace(/<html\b/i, () => `<html lang="${escapeHtmlAttr(bootLocale)}"`);
   }
   if (/<\/head>/i.test(html)) {
-    return html.replace(/<\/head>/i, `  ${metaTag}\n</head>`);
+    return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
   }
   if (/<head[^>]*>/i.test(html)) {
     return html.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
@@ -498,8 +498,12 @@ function buildDegradedStateResponse({
     scopeKey: fallbackSnap?.scopeKey || '',
     coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
   });
+  const localeState = resolveAppLocaleState();
   return {
     ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+    locale: localeState.locale,
+    uiLanguage: localeState.uiLanguage,
+    detectedLocale: localeState.detectedLocale,
     degraded: true,
     degradedReason,
     migrationNotice,
@@ -643,8 +647,12 @@ app.api(
           scopeKey: snap?.scopeKey || '',
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
+        const localeState = resolveAppLocaleState();
         return {
           ...ensureStateTasksFields(snap, { archivedOnly }),
+          locale: localeState.locale,
+          uiLanguage: localeState.uiLanguage,
+          detectedLocale: localeState.detectedLocale,
           migrationNotice,
           serverInfo: buildServerInfo(),
         };
@@ -657,10 +665,13 @@ app.api(
         logSidecarStderr(
           `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
         );
+        const localeState = resolveAppLocaleState();
         return {
           error: 'sync_failed',
           message: err.message,
-          locale: resolveAppLocale(),
+          locale: localeState.locale,
+          uiLanguage: localeState.uiLanguage,
+          detectedLocale: localeState.detectedLocale,
           serverInfo: buildServerInfo(),
         };
       }

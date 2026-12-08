@@ -2106,9 +2106,11 @@
         `Following host language (${name}). Worker thread replies still match your chat language.`,
       uiLanguageManualHint: (name) =>
         `UI pinned to ${name}. Worker thread replies still match your chat language.`,
-      uiLanguageSavingToast: 'Saving language...',
       uiLanguageSavedToast: 'Language updated',
       uiLanguageSaveErrToast: 'Failed to save UI language; reverted',
+      uiLanguageConfirmMismatchErr: 'Sidecar did not confirm the requested UI language',
+      uiLanguageUnsupportedHint:
+        'Current Sidecar runtime is older and does not support switching UI language. Reload the Sidecar first.',
       quotePreviewAriaLabel: 'Message Quote Preview',
       codexRefreshTip: 'Refresh Codex detection',
       claudeRefreshTip: 'Refresh Claude detection',
@@ -4051,16 +4053,18 @@
       },
       uiLanguageLocaleNames: {
         'zh-CN': '简体中文',
-        'zh-TW': '繁體中文',
+        'zh-TW': '繁体中文',
         en: 'English',
       },
       uiLanguageAutoHint: (name) =>
         `当前自动跟随宿主语言（${name}）。工作线程对话仍完全跟随您的提问语种。`,
       uiLanguageManualHint: (name) =>
         `界面已固定为 ${name}。工作线程对话仍完全跟随您的提问语种。`,
-      uiLanguageSavingToast: '正在保存语言…',
       uiLanguageSavedToast: '界面语言已切换',
       uiLanguageSaveErrToast: '保存界面语言失败，已恢复原设置',
+      uiLanguageConfirmMismatchErr: '服务端未确认所选界面语言',
+      uiLanguageUnsupportedHint:
+        '当前 Sidecar 版本较旧，暂不支持切换界面语言，请先重载 Sidecar。',
       quotePreviewAriaLabel: '消息引用预览',
       codexRefreshTip: '重新检测 Codex 环境',
       claudeRefreshTip: '重新检测 Claude Code 环境',
@@ -6010,9 +6014,11 @@
         `目前自動跟隨宿主語言（${name}）。工作執行緒對話仍完全跟隨您的提問語種。`,
       uiLanguageManualHint: (name) =>
         `介面已固定為 ${name}。工作執行緒對話仍完全跟隨您的提問語種。`,
-      uiLanguageSavingToast: '正在儲存語言…',
       uiLanguageSavedToast: '介面語言已切換',
       uiLanguageSaveErrToast: '儲存介面語言失敗，已還原原設定',
+      uiLanguageConfirmMismatchErr: '伺服端未確認所選介面語言',
+      uiLanguageUnsupportedHint:
+        '目前 Sidecar 版本較舊，暫不支援切換介面語言，請先重載 Sidecar。',
       quotePreviewAriaLabel: '訊息引用預覽',
       codexRefreshTip: '重新偵測 Codex 環境',
       claudeRefreshTip: '重新偵測 Claude Code 環境',
@@ -6362,8 +6368,16 @@
   const UI_LOCALE_CACHE_STORAGE_KEY = 'apt.uiLocaleCache';
   let uiLanguagePref = 'auto';
   let detectedHostLocale = 'en';
+  let confirmedUiLanguage = {
+    pref: 'auto',
+    locale: 'en',
+    detected: 'en',
+  };
   let uiLanguageSaveSeq = 0;
   let uiLanguageSaving = false;
+  let queuedUiLanguageTarget = '';
+  let uiLanguageSaveInFlightPromise = null;
+  const pendingUiLanguageWaiters = [];
   let uiLanguageToastTimer = null;
 
   function normalizeUiLanguagePref(raw) {
@@ -6385,6 +6399,45 @@
     return '';
   }
 
+  function resolveExpectedLocaleForPref(pref, detected = detectedHostLocale) {
+    const normPref = normalizeUiLanguagePref(pref) || 'auto';
+    if (normPref === 'auto') {
+      return normalizeBootLocale(detected) || 'en';
+    }
+    return normalizeBootLocale(normPref) || 'en';
+  }
+
+  function setConfirmedUiLanguageState({ pref, locale, detected } = {}) {
+    const nextDetected =
+      normalizeBootLocale(detected) ||
+      normalizeBootLocale(confirmedUiLanguage?.detected) ||
+      normalizeBootLocale(detectedHostLocale) ||
+      'en';
+    const nextPref =
+      normalizeUiLanguagePref(pref) ||
+      normalizeUiLanguagePref(confirmedUiLanguage?.pref) ||
+      'auto';
+    const nextLocale =
+      normalizeBootLocale(locale) ||
+      resolveExpectedLocaleForPref(nextPref, nextDetected);
+    confirmedUiLanguage = {
+      pref: nextPref,
+      locale: I18N[nextLocale] ? nextLocale : 'en',
+      detected: nextDetected,
+    };
+    return confirmedUiLanguage;
+  }
+
+  function isUiLanguageCapabilityKnownUnsupported() {
+    return Boolean(
+      typeof lastServerInfoSnapshot !== 'undefined' &&
+        lastServerInfoSnapshot &&
+        Array.isArray(lastServerInfoSnapshot.capabilities) &&
+        typeof supportsUiLanguageSetting === 'function' &&
+        !supportsUiLanguageSetting(),
+    );
+  }
+
   function readCachedUiLocalePref() {
     try {
       const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
@@ -6401,6 +6454,8 @@
     try {
       const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
       if (!storage) return false;
+      const existing = normalizeBootLocale(storage.getItem(UI_LOCALE_CACHE_STORAGE_KEY));
+      if (existing === clean) return false;
       storage.setItem(UI_LOCALE_CACHE_STORAGE_KEY, clean);
       return true;
     } catch {
@@ -6422,25 +6477,39 @@
     const explicitBootLocale =
       bootPref && bootPref !== 'auto' ? normalizeBootLocale(bootPref) : '';
     const bootLocale = explicitBootLocale || normalizeBootLocale(boot?.locale);
-    if (bootLocale && I18N[bootLocale]) return bootLocale;
-    const cached = readCachedUiLocalePref();
-    if (cached && I18N[cached]) return cached;
-    const docLang =
-      typeof document !== 'undefined' ? normalizeBootLocale(document.documentElement?.lang) : '';
-    if (docLang && I18N[docLang]) return docLang;
-    return 'en';
+    let resolved = '';
+    if (bootLocale && I18N[bootLocale]) {
+      resolved = bootLocale;
+    } else {
+      const cached = readCachedUiLocalePref();
+      if (cached && I18N[cached]) {
+        resolved = cached;
+      } else {
+        const docLang =
+          typeof document !== 'undefined' ? normalizeBootLocale(document.documentElement?.lang) : '';
+        resolved = docLang && I18N[docLang] ? docLang : 'en';
+      }
+    }
+    setConfirmedUiLanguageState({
+      pref: uiLanguagePref,
+      locale: resolved,
+      detected: detectedHostLocale,
+    });
+    return resolved;
   }
 
   function captureUiLanguageHintToken() {
     return {
       seq: uiLanguageSaveSeq,
-      saving: uiLanguageSaving,
+      saving: Boolean(uiLanguageSaving || uiLanguageSaveInFlightPromise || queuedUiLanguageTarget),
     };
   }
 
   function applyServerLocaleHint(data, token = null) {
     if (!data || typeof data !== 'object') return false;
-    if (uiLanguageSaving) return false;
+    if (uiLanguageSaving || uiLanguageSaveInFlightPromise || queuedUiLanguageTarget) {
+      return false;
+    }
     if (token && (token.saving || token.seq !== uiLanguageSaveSeq)) return false;
 
     const rawDetected = normalizeBootLocale(data.detectedLocale);
@@ -6448,6 +6517,10 @@
       data.uiLanguage !== undefined ? data.uiLanguage : data.settings?.uiLanguage,
     );
     const rawLocale = normalizeBootLocale(data.locale);
+    if (!rawDetected && !rawPref && !(rawLocale && I18N[rawLocale])) {
+      return false;
+    }
+
     let cardDirty = false;
     if (rawDetected && rawDetected !== detectedHostLocale) {
       detectedHostLocale = rawDetected;
@@ -6457,14 +6530,65 @@
       uiLanguagePref = rawPref;
       cardDirty = true;
     }
+    const nextDetected = rawDetected || normalizeBootLocale(detectedHostLocale) || 'en';
+    const nextPref = rawPref || normalizeUiLanguagePref(uiLanguagePref) || 'auto';
+    const nextConfirmedLocale =
+      (rawLocale && I18N[rawLocale]) ||
+      (rawPref
+        ? resolveExpectedLocaleForPref(nextPref, nextDetected)
+        : normalizeBootLocale(curLocale) || 'en');
+    setConfirmedUiLanguageState({
+      pref: nextPref,
+      locale: nextConfirmedLocale,
+      detected: nextDetected,
+    });
+
     let changed = false;
     if (rawLocale && I18N[rawLocale]) {
       changed = Boolean(typeof applyLocale === 'function' ? applyLocale(rawLocale) : false);
+    } else if (rawPref && I18N[nextConfirmedLocale] && nextConfirmedLocale !== curLocale) {
+      const confirmedLocale = nextConfirmedLocale;
+      changed = Boolean(typeof applyLocale === 'function' ? applyLocale(confirmedLocale) : false);
     }
     if (cardDirty && !changed && typeof renderUiLanguageSettingsCard === 'function') {
       renderUiLanguageSettingsCard();
     }
     return changed;
+  }
+
+  function reconcileUiLanguageFromSettings() {
+    if (typeof fetchJsonWithTimeout !== 'function') return Promise.resolve(false);
+    const uiLangToken = captureUiLanguageHintToken();
+    try {
+      const qs = new URLSearchParams(
+        typeof buildScopePayload === 'function' ? buildScopePayload() : {},
+      );
+      return Promise.resolve(
+        fetchJsonWithTimeout(
+          `/api/settings?${qs}`,
+          { method: 'GET' },
+          { timeoutMs: typeof API_READ_TIMEOUT_MS === 'number' ? API_READ_TIMEOUT_MS : 5000 },
+        ),
+      )
+        .then((resp) => {
+          if (!resp || typeof resp !== 'object') return false;
+          const data = resp.data;
+          if (!data || typeof data !== 'object') return false;
+          if (typeof inspectServerInfo === 'function') inspectServerInfo(data);
+          const hasExplicitPref = Boolean(
+            normalizeUiLanguagePref(
+              data.uiLanguage !== undefined ? data.uiLanguage : data.settings?.uiLanguage,
+            ),
+          );
+          if (data.ok && hasExplicitPref) {
+            return applyServerLocaleHint(data, uiLangToken);
+          }
+          return false;
+        })
+        .catch(() => false);
+    } catch {
+      return Promise.resolve(false);
+    }
   }
 
   function clearUiLanguageToast() {
@@ -6503,19 +6627,24 @@
     if (!card) return false;
     const t = typeof L === 'function' ? L() : {};
     const activePref = normalizeUiLanguagePref(uiLanguagePref) || 'auto';
+    const unsupported = isUiLanguageCapabilityKnownUnsupported();
+    card.classList?.toggle?.('is-capability-unsupported', unsupported);
     const hdrEl = document.getElementById('lbl-ui-language-hdr');
     if (hdrEl && t.uiLanguageHdr) hdrEl.textContent = t.uiLanguageHdr;
     const modeLblEl = document.getElementById('lbl-ui-language-mode');
     if (modeLblEl && t.uiLanguageModeLabel) modeLblEl.textContent = t.uiLanguageModeLabel;
     const segEl = document.getElementById('set-ui-language-seg');
     if (segEl) {
+      segEl.setAttribute?.('aria-disabled', unsupported ? 'true' : 'false');
       const optLabels = t.uiLanguageOptions || {
         auto: 'Auto',
         'zh-CN': '简体中文',
         'zh-TW': '繁體中文',
         en: 'English',
       };
-      for (const btn of [...(segEl.querySelectorAll?.('[data-ui-language]') || [])]) {
+      const btns = [...(segEl.querySelectorAll?.('[data-ui-language]') || [])];
+      let hasFocusable = false;
+      for (const btn of btns) {
         const val = normalizeUiLanguagePref(
           btn.dataset?.uiLanguage || btn.getAttribute?.('data-ui-language') || '',
         );
@@ -6524,35 +6653,49 @@
         if (val === 'auto' && optLabels.auto) {
           btn.textContent = optLabels.auto;
         }
+        btn.disabled = unsupported;
         btn.classList?.toggle?.('active', isSel);
         btn.setAttribute?.('aria-checked', isSel ? 'true' : 'false');
+        btn.setAttribute?.('aria-disabled', unsupported ? 'true' : 'false');
+        const tabVal = !unsupported && isSel ? '0' : '-1';
+        if (tabVal === '0') hasFocusable = true;
+        btn.setAttribute?.('tabindex', tabVal);
+      }
+      if (!unsupported && !hasFocusable && btns.length > 0) {
+        btns[0].setAttribute?.('tabindex', '0');
       }
     }
     const hintEl = document.getElementById('desc-ui-language');
     if (hintEl) {
-      const detected = normalizeBootLocale(detectedHostLocale) || 'en';
-      const localeNames = t.uiLanguageLocaleNames || {
-        'zh-CN': 'Simplified Chinese',
-        'zh-TW': 'Traditional Chinese',
-        en: 'English',
-      };
-      const optLabels = t.uiLanguageOptions || {
-        'zh-CN': '简体中文',
-        'zh-TW': '繁體中文',
-        en: 'English',
-      };
-      if (activePref === 'auto') {
-        const detectedName = localeNames[detected] || detected;
+      if (unsupported) {
         hintEl.textContent =
-          typeof t.uiLanguageAutoHint === 'function'
-            ? t.uiLanguageAutoHint(detectedName)
-            : '';
+          t.uiLanguageUnsupportedHint ||
+          'Current Sidecar runtime is older and does not support switching UI language. Reload the Sidecar first.';
       } else {
-        const langName = optLabels[activePref] || activePref;
-        hintEl.textContent =
-          typeof t.uiLanguageManualHint === 'function'
-            ? t.uiLanguageManualHint(langName)
-            : '';
+        const detected = normalizeBootLocale(detectedHostLocale) || 'en';
+        const localeNames = t.uiLanguageLocaleNames || {
+          'zh-CN': 'Simplified Chinese',
+          'zh-TW': 'Traditional Chinese',
+          en: 'English',
+        };
+        const optLabels = t.uiLanguageOptions || {
+          'zh-CN': '简体中文',
+          'zh-TW': '繁體中文',
+          en: 'English',
+        };
+        if (activePref === 'auto') {
+          const detectedName = localeNames[detected] || detected;
+          hintEl.textContent =
+            typeof t.uiLanguageAutoHint === 'function'
+              ? t.uiLanguageAutoHint(detectedName)
+              : '';
+        } else {
+          const langName = optLabels[activePref] || activePref;
+          hintEl.textContent =
+            typeof t.uiLanguageManualHint === 'function'
+              ? t.uiLanguageManualHint(langName)
+              : '';
+        }
       }
     }
     return true;
@@ -6561,85 +6704,220 @@
   async function selectUiLanguage(rawLang) {
     const targetPref = normalizeUiLanguagePref(rawLang);
     if (!targetPref) return false;
-    const prevPref = normalizeUiLanguagePref(uiLanguagePref) || 'auto';
-    const prevLocale = typeof curLocale === 'string' && I18N[curLocale] ? curLocale : 'en';
-    const prevDetected = normalizeBootLocale(detectedHostLocale) || 'en';
-    if (targetPref === prevPref && !uiLanguageSaving) {
+    if (isUiLanguageCapabilityKnownUnsupported()) {
+      const msg =
+        L().uiLanguageUnsupportedHint ||
+        'Current Sidecar runtime is older and does not support switching UI language. Reload the Sidecar first.';
+      showUiLanguageToast(msg, 'err', 4200);
+      if (typeof flashToast === 'function') {
+        flashToast(msg, 'warn', 4200);
+      }
+      renderUiLanguageSettingsCard();
+      return false;
+    }
+
+    const activePrefNow = normalizeUiLanguagePref(uiLanguagePref) || 'auto';
+    const curLocaleNow = typeof curLocale === 'string' && I18N[curLocale] ? curLocale : 'en';
+    const activeDetectedNow = normalizeBootLocale(detectedHostLocale) || 'en';
+    const expectedTargetLocale = resolveExpectedLocaleForPref(targetPref, activeDetectedNow);
+    if (
+      !uiLanguageSaving &&
+      !uiLanguageSaveInFlightPromise &&
+      !queuedUiLanguageTarget &&
+      targetPref === activePrefNow &&
+      targetPref === confirmedUiLanguage.pref &&
+      curLocaleNow === expectedTargetLocale &&
+      confirmedUiLanguage.locale === expectedTargetLocale
+    ) {
       return true;
     }
 
-    const saveSeq = (uiLanguageSaveSeq += 1);
+    uiLanguageSaveSeq += 1;
     uiLanguageSaving = true;
     clearUiLanguageToast();
 
-    const optimisticLocale = targetPref === 'auto' ? prevDetected : targetPref;
+    const optimisticLocale = resolveExpectedLocaleForPref(targetPref, activeDetectedNow);
     uiLanguagePref = targetPref;
-    if (typeof applyLocale === 'function') applyLocale(optimisticLocale);
-    renderUiLanguageSettingsCard();
-
     try {
-      const payload =
-        typeof buildScopePayload === 'function'
-          ? buildScopePayload({ scope: 'global', uiLanguage: targetPref })
-          : { scope: 'global', uiLanguage: targetPref };
-      const res = await postApi('/api/settings_save', null, payload, {
-        timeoutMs: 0,
-        allowGetFallback: false,
-        expectServerInfo: true,
-        skipServerLocaleHint: true,
-      });
-      if (saveSeq !== uiLanguageSaveSeq) return false;
-      if (!res || res.ok === false) {
-        throw new Error(String(res?.error || L().uiLanguageSaveErrToast || 'Save failed'));
-      }
-      const confirmedPref = normalizeUiLanguagePref(res.uiLanguage || targetPref) || targetPref;
-      const confirmedDetected =
-        normalizeBootLocale(res.detectedLocale) || detectedHostLocale || prevDetected;
-      const confirmedLocale =
-        normalizeBootLocale(res.locale) ||
-        (confirmedPref === 'auto' ? confirmedDetected : confirmedPref);
-      uiLanguagePref = confirmedPref;
-      detectedHostLocale = confirmedDetected;
-      uiLanguageSaving = false;
-      if (typeof applyLocale === 'function') applyLocale(confirmedLocale);
-      if (typeof loadedSettingsData !== 'undefined' && loadedSettingsData?.settings) {
-        loadedSettingsData.settings = {
-          ...loadedSettingsData.settings,
-          uiLanguage: confirmedPref,
-        };
-      }
+      if (typeof applyLocale === 'function') applyLocale(optimisticLocale);
       renderUiLanguageSettingsCard();
-      showUiLanguageToast(L().uiLanguageSavedToast, 'ok', 2200);
-      if (
-        typeof slashCatalogState !== 'undefined' &&
-        slashCatalogState &&
-        typeof slashCatalogState === 'object' &&
-        slashCatalogState.loadedAt === 0 &&
-        typeof loadSlashCatalog === 'function' &&
-        ((typeof slashMenuOpen !== 'undefined' && slashMenuOpen) ||
-          (typeof openThreadId !== 'undefined' && openThreadId))
-      ) {
-        loadSlashCatalog(true);
+    } catch (optimisticRenderErr) {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('[apt] ui language optimistic render error:', optimisticRenderErr);
       }
-      return true;
-    } catch (err) {
-      if (saveSeq !== uiLanguageSaveSeq) return false;
-      uiLanguageSaveSeq += 1;
-      uiLanguageSaving = false;
-      uiLanguagePref = prevPref;
-      detectedHostLocale = prevDetected;
-      if (typeof applyLocale === 'function') applyLocale(prevLocale);
-      renderUiLanguageSettingsCard();
-      const tErr = L();
-      const errMsg = err?.message
-        ? `${tErr.uiLanguageSaveErrToast || 'Failed to save UI language; reverted'}: ${err.message}`
-        : tErr.uiLanguageSaveErrToast || 'Failed to save UI language; reverted';
-      showUiLanguageToast(errMsg, 'err', 4200);
-      if (typeof flashToast === 'function') {
-        flashToast(errMsg, 'err', 4200);
-      }
-      return false;
     }
+
+    return await new Promise((resolve) => {
+      queuedUiLanguageTarget = targetPref;
+      pendingUiLanguageWaiters.push(resolve);
+      if (uiLanguageSaveInFlightPromise) return;
+
+      uiLanguageSaveInFlightPromise = (async () => {
+        let finalSucceeded = false;
+        let lastErr = null;
+        try {
+          while (queuedUiLanguageTarget) {
+            const nextTarget = queuedUiLanguageTarget;
+            const batchWaiters = pendingUiLanguageWaiters.splice(0);
+            queuedUiLanguageTarget = '';
+
+            try {
+              const payload =
+                typeof buildScopePayload === 'function'
+                  ? buildScopePayload({ scope: 'global', uiLanguage: nextTarget })
+                  : { scope: 'global', uiLanguage: nextTarget };
+              const res = await postApi('/api/settings_save', null, payload, {
+                timeoutMs: 0,
+                allowGetFallback: false,
+                expectServerInfo: true,
+                skipServerLocaleHint: true,
+              });
+              if (!res || res.ok === false) {
+                throw new Error(String(res?.error || '').trim());
+              }
+              const confirmedPref = normalizeUiLanguagePref(res.uiLanguage);
+              if (confirmedPref !== nextTarget) {
+                throw new Error(
+                  String(
+                    L().uiLanguageConfirmMismatchErr ||
+                      'Sidecar did not confirm the requested UI language',
+                  ),
+                );
+              }
+              const confirmedDetected =
+                normalizeBootLocale(res.detectedLocale) ||
+                normalizeBootLocale(confirmedUiLanguage?.detected) ||
+                normalizeBootLocale(detectedHostLocale) ||
+                'en';
+              const confirmedLocale =
+                normalizeBootLocale(res.locale) ||
+                resolveExpectedLocaleForPref(confirmedPref, confirmedDetected);
+
+              setConfirmedUiLanguageState({
+                pref: confirmedPref,
+                locale: confirmedLocale,
+                detected: confirmedDetected,
+              });
+              detectedHostLocale = confirmedDetected;
+              if (typeof loadedSettingsData !== 'undefined' && loadedSettingsData?.settings) {
+                loadedSettingsData.settings = {
+                  ...loadedSettingsData.settings,
+                  uiLanguage: confirmedPref,
+                };
+              }
+              if (!queuedUiLanguageTarget) {
+                uiLanguagePref = confirmedPref;
+              }
+              finalSucceeded = true;
+              lastErr = null;
+              if (!queuedUiLanguageTarget) {
+                pendingUiLanguageWaiters.unshift(...batchWaiters);
+              } else {
+                for (const w of batchWaiters) {
+                  try {
+                    w(true);
+                  } catch {
+                    // Ignore waiter errors
+                  }
+                }
+              }
+            } catch (err) {
+              finalSucceeded = false;
+              lastErr = err;
+              if (!queuedUiLanguageTarget) {
+                pendingUiLanguageWaiters.unshift(...batchWaiters);
+              } else {
+                for (const w of batchWaiters) {
+                  try {
+                    w(false);
+                  } catch {
+                    // Ignore waiter errors
+                  }
+                }
+              }
+            }
+          }
+
+          if (finalSucceeded) {
+            uiLanguageSaveSeq += 1;
+            uiLanguageSaving = false;
+            const synced = setConfirmedUiLanguageState(confirmedUiLanguage);
+            uiLanguagePref = synced.pref;
+            detectedHostLocale = synced.detected;
+            const confirmedLocale = synced.locale;
+            let localeShiftedOnConfirm = false;
+            try {
+              if (typeof applyLocale === 'function') {
+                localeShiftedOnConfirm = Boolean(applyLocale(confirmedLocale));
+              }
+              renderUiLanguageSettingsCard();
+            } catch (confirmRenderErr) {
+              if (typeof console !== 'undefined' && console.warn) {
+                console.warn('[apt] ui language confirm render error:', confirmRenderErr);
+              }
+            }
+            showUiLanguageToast(L().uiLanguageSavedToast, 'ok', 2200);
+            if (
+              !localeShiftedOnConfirm &&
+              typeof slashCatalogState !== 'undefined' &&
+              slashCatalogState &&
+              typeof slashCatalogState === 'object' &&
+              (slashCatalogState.loadedAt === 0 || slashCatalogState.locale !== confirmedLocale) &&
+              typeof loadSlashCatalog === 'function' &&
+              ((typeof slashMenuOpen !== 'undefined' && slashMenuOpen) ||
+                (typeof openThreadId !== 'undefined' && openThreadId))
+            ) {
+              loadSlashCatalog(true);
+            }
+          } else {
+            uiLanguageSaveSeq += 1;
+            uiLanguageSaving = false;
+            const rollback = setConfirmedUiLanguageState(confirmedUiLanguage);
+            uiLanguagePref = rollback.pref;
+            detectedHostLocale = rollback.detected;
+            const prevLocale = rollback.locale;
+            try {
+              if (typeof applyLocale === 'function') applyLocale(prevLocale);
+              renderUiLanguageSettingsCard();
+            } catch (rollbackRenderErr) {
+              if (typeof console !== 'undefined' && console.warn) {
+                console.warn('[apt] ui language rollback render error:', rollbackRenderErr);
+              }
+            }
+            const tErr = L();
+            const baseErrText =
+              tErr.uiLanguageSaveErrToast || 'Failed to save UI language; reverted';
+            const rawErrText = String(lastErr?.message || '').trim();
+            const errMsg =
+              rawErrText && rawErrText !== baseErrText
+                ? `${baseErrText}: ${rawErrText}`
+                : baseErrText;
+            showUiLanguageToast(errMsg, 'err', 4200);
+            if (typeof flashToast === 'function') {
+              flashToast(errMsg, 'err', 4200);
+            }
+            reconcileUiLanguageFromSettings();
+          }
+        } finally {
+          uiLanguageSaving = false;
+          queuedUiLanguageTarget = '';
+          uiLanguageSaveInFlightPromise = null;
+          const remainingWaiters = pendingUiLanguageWaiters.splice(0);
+          for (const w of remainingWaiters) {
+            try {
+              w(Boolean(finalSucceeded));
+            } catch {
+              // Ignore waiter errors
+            }
+          }
+          try {
+            renderUiLanguageSettingsCard();
+          } catch {
+            // Ignore card render errors during teardown
+          }
+        }
+      })();
+    });
   }
 
   function bindUiLanguageSettingsEvents() {
@@ -6651,9 +6929,52 @@
     card._ptUiLanguageBound = true;
     card.addEventListener('click', (e) => {
       const langBtn = e.target?.closest?.('[data-ui-language]');
-      if (!langBtn) return;
+      if (!langBtn || langBtn.disabled) return;
       const nextPref =
         langBtn.dataset?.uiLanguage || langBtn.getAttribute?.('data-ui-language') || '';
+      if (nextPref) selectUiLanguage(nextPref);
+    });
+    card.addEventListener('keydown', (e) => {
+      const key = String(e?.key || '');
+      if (
+        key !== 'ArrowLeft' &&
+        key !== 'ArrowRight' &&
+        key !== 'ArrowUp' &&
+        key !== 'ArrowDown' &&
+        key !== 'Home' &&
+        key !== 'End'
+      ) {
+        return;
+      }
+      const segEl = document.getElementById('set-ui-language-seg');
+      if (!segEl) return;
+      const currentBtn = e.target?.closest?.('[data-ui-language]');
+      if (!currentBtn) return;
+      const buttons = [...(segEl.querySelectorAll?.('[data-ui-language]') || [])].filter(
+        (btn) => btn && !btn.disabled,
+      );
+      if (!buttons.length) return;
+      const curIdx = buttons.indexOf(currentBtn);
+      if (curIdx < 0) return;
+      e.preventDefault?.();
+      let nextIdx = curIdx;
+      if (key === 'Home') {
+        nextIdx = 0;
+      } else if (key === 'End') {
+        nextIdx = buttons.length - 1;
+      } else if (key === 'ArrowRight' || key === 'ArrowDown') {
+        nextIdx = (curIdx + 1) % buttons.length;
+      } else {
+        nextIdx = (curIdx - 1 + buttons.length) % buttons.length;
+      }
+      const nextBtn = buttons[nextIdx];
+      if (!nextBtn) return;
+      for (const btn of buttons) {
+        btn.setAttribute?.('tabindex', btn === nextBtn ? '0' : '-1');
+      }
+      if (typeof nextBtn.focus === 'function') nextBtn.focus();
+      const nextPref =
+        nextBtn.dataset?.uiLanguage || nextBtn.getAttribute?.('data-ui-language') || '';
       if (nextPref) selectUiLanguage(nextPref);
     });
     return true;
@@ -6853,6 +7174,7 @@
   const pendingModelByThread = new Map(); // threadId -> selected model object
   let slashCatalogState = {
     key: '',
+    locale: '',
     loading: false,
     loadedAt: 0,
     skills: [],
@@ -8463,6 +8785,11 @@
         typeof slashCatalogState === 'object'
       ) {
         slashCatalogState.loadedAt = 0;
+        if (slashCatalogState.locale && slashCatalogState.locale !== curLocale) {
+          slashCatalogState.skills = [];
+          slashCatalogState.hostCommands = [];
+          slashCatalogState.locale = '';
+        }
       }
       if (lastSnap) renderBoard(lastSnap);
       if (typeof refreshRelativeTimeElements === 'function') {
@@ -9677,6 +10004,13 @@
       oldCoordId,
       activeThreadsCount,
       candidates: [],
+      candidatesLoading: true,
+      renderedLocale:
+        typeof curLocale === 'string' &&
+        curLocale &&
+        (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
       triggerBtn,
       busy: false,
       createBusy: false,
@@ -9784,10 +10118,12 @@
         if (activeModalCtx !== modalRef || curEpoch !== reqEpoch || modalRef.busy) return;
         syncRebindCreateBoxUi();
         if (!data?.ok) {
+          modalRef.candidatesLoading = false;
           const curInput = String(elModalRebindInput?.value || '').trim();
           populateRebindCandidateSelect([], curInput, { loading: false });
           return;
         }
+        modalRef.candidatesLoading = false;
         modalRef.candidates = Array.isArray(data.candidates) ? data.candidates : [];
         if (typeof data.activeThreadCount === 'number') {
           modalRef.activeThreadsCount = data.activeThreadCount;
@@ -9811,17 +10147,25 @@
       .catch(() => {
         const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
         if (activeModalCtx !== modalRef || curEpoch !== reqEpoch || modalRef.busy) return;
+        modalRef.candidatesLoading = false;
         const curInput = String(elModalRebindInput?.value || '').trim();
         populateRebindCandidateSelect([], curInput, { loading: false });
       });
   }
 
   function syncRebindCoordinatorModalLocale() {
+    const targetLoc =
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
     if (
       typeof activeModalCtx === 'undefined' ||
       !activeModalCtx ||
       activeModalCtx.mode !== 'rebind_coordinator' ||
-      activeModalCtx.busy
+      activeModalCtx.busy ||
+      activeModalCtx.renderedLocale === targetLoc
     ) {
       return;
     }
@@ -9882,7 +10226,9 @@
     if (typeof syncRebindCreateBoxUi === 'function') syncRebindCreateBoxUi();
     if (typeof populateRebindCandidateSelect === 'function') {
       const curInput = String(elModalRebindInput?.value || '').trim();
-      populateRebindCandidateSelect(activeModalCtx.candidates || [], curInput, { loading: false });
+      populateRebindCandidateSelect(activeModalCtx.candidates || [], curInput, {
+        loading: Boolean(activeModalCtx.candidatesLoading),
+      });
     }
     if (elModalWarn) elModalWarn.textContent = t.rebindModalNotice;
     if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
@@ -9892,6 +10238,7 @@
         preserveError: !elModalErr?.hidden,
       });
     }
+    activeModalCtx.renderedLocale = targetLoc;
   }
 
   function resolveThreadDisplayId(th) {
@@ -10010,6 +10357,12 @@
       threadIds: archivable.map((th) => th.threadId).filter(Boolean),
       items: archivable,
       coordinatorId: coordId,
+      renderedLocale:
+        typeof curLocale === 'string' &&
+        curLocale &&
+        (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
       triggerBtn,
       busy: false,
       onDone: null,
@@ -10050,11 +10403,18 @@
   }
 
   function syncBatchArchiveWorktreesModalLocale() {
+    const targetLoc =
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
     if (
       typeof activeModalCtx === 'undefined' ||
       !activeModalCtx ||
       activeModalCtx.mode !== 'batch_archive_worktrees' ||
-      activeModalCtx.busy
+      activeModalCtx.busy ||
+      activeModalCtx.renderedLocale === targetLoc
     ) {
       return;
     }
@@ -10083,6 +10443,7 @@
     }
     if (elModalWarn) elModalWarn.textContent = t.batchArchiveModalNotice;
     if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+    activeModalCtx.renderedLocale = targetLoc;
   }
 
   async function submitBatchArchiveWorktrees(ctx) {
@@ -10975,6 +11336,12 @@
     activeModalCtx = {
       mode,
       thread,
+      renderedLocale:
+        typeof curLocale === 'string' &&
+        curLocale &&
+        (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
       triggerBtn,
       busy: false,
       onDone,
@@ -11060,12 +11427,19 @@
   }
 
   function syncWorktreeModalLocale() {
+    const targetLoc =
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
     if (
       typeof activeModalCtx === 'undefined' ||
       !activeModalCtx ||
       (activeModalCtx.mode !== 'archive' && activeModalCtx.mode !== 'cleanup') ||
       activeModalCtx.busy ||
-      !activeModalCtx.thread
+      !activeModalCtx.thread ||
+      activeModalCtx.renderedLocale === targetLoc
     ) {
       return;
     }
@@ -11121,6 +11495,7 @@
     if (elLblModalDelBranch && mode !== 'archive') elLblModalDelBranch.textContent = t.modalDelBranchOpt;
     if (elLblModalForceWt && isDirtyOrUnmerged) elLblModalForceWt.textContent = t.modalForceWtOpt;
     if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+    activeModalCtx.renderedLocale = targetLoc;
   }
 
   async function requestArchiveThread(th, { triggerBtn = null, onArchived = null } = {}) {
@@ -21079,6 +21454,11 @@
     const prevMergeReqCap =
       typeof supportsThreadWorktreeMergeRequest === 'function' &&
       supportsThreadWorktreeMergeRequest();
+    const prevUiLangCap =
+      typeof supportsUiLanguageSetting === 'function' && supportsUiLanguageSetting();
+    const prevUiLangUnsupported =
+      typeof isUiLanguageCapabilityKnownUnsupported === 'function' &&
+      isUiLanguageCapabilityKnownUnsupported();
     const prevInstallGuardSig = JSON.stringify(
       (typeof lastServerInfoSnapshot !== 'undefined' && lastServerInfoSnapshot?.installGuard) || null,
     );
@@ -21534,6 +21914,17 @@
       ) {
         renderDossierAutoRefreshSettingsCard(false);
       }
+    }
+    const nextUiLangCap =
+      typeof supportsUiLanguageSetting === 'function' && supportsUiLanguageSetting();
+    const nextUiLangUnsupported =
+      typeof isUiLanguageCapabilityKnownUnsupported === 'function' &&
+      isUiLanguageCapabilityKnownUnsupported();
+    if (
+      (nextUiLangCap !== prevUiLangCap || nextUiLangUnsupported !== prevUiLangUnsupported) &&
+      typeof renderUiLanguageSettingsCard === 'function'
+    ) {
+      renderUiLanguageSettingsCard();
     }
   }
 
@@ -45134,25 +45525,47 @@
   async function loadSlashCatalog(forceRefresh = false) {
     if (!supportsSlashCommands()) return null;
     const scopeKey = buildSlashCatalogScopeKey();
+    const resolveSafeLocale = () =>
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
+    const resolveValidLocale = (raw) => {
+      if (typeof normalizeBootLocale === 'function') return normalizeBootLocale(raw);
+      const s = typeof raw === 'string' ? raw.trim() : '';
+      return s === 'zh-CN' || s === 'zh-TW' || s === 'en' ? s : '';
+    };
+    const reqLocale = resolveSafeLocale();
     const now = Date.now();
+    const catalogLocaleOk = !slashCatalogState.locale || slashCatalogState.locale === reqLocale;
     if (
       !forceRefresh &&
       slashCatalogState.key === scopeKey &&
+      catalogLocaleOk &&
       slashCatalogState.loadedAt > 0 &&
       now - slashCatalogState.loadedAt < 15_000
     ) {
       return slashCatalogState;
     }
-    if (!forceRefresh && slashCatalogPromise && slashCatalogState.key === scopeKey) {
+    if (
+      !forceRefresh &&
+      slashCatalogPromise &&
+      slashCatalogState.key === scopeKey &&
+      catalogLocaleOk
+    ) {
       return slashCatalogPromise;
     }
 
     const reqEpoch = scopeEpoch;
     const reqThreadId = openThreadId;
+    const prevCatalogMatchesLocale = catalogLocaleOk;
     slashCatalogState = {
       ...slashCatalogState,
       key: scopeKey,
+      locale: reqLocale,
       loading: true,
+      ...(prevCatalogMatchesLocale ? {} : { loadedAt: 0, skills: [], hostCommands: [] }),
       error: '',
     };
     if (slashMenuOpen) renderSlashMenu();
@@ -45173,22 +45586,59 @@
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
         if (reqEpoch !== scopeEpoch || openThreadId !== reqThreadId) return null;
+        if (typeof inspectServerInfo === 'function') inspectServerInfo(data);
+        const curLocBeforeHint = resolveSafeLocale();
+        if (
+          curLocBeforeHint !== reqLocale ||
+          (typeof uiLanguageSaving !== 'undefined' && uiLanguageSaving)
+        ) {
+          slashCatalogState = {
+            key: scopeKey,
+            locale: '',
+            loading: false,
+            loadedAt: 0,
+            skills: [],
+            hostCommands: [],
+            error: '',
+          };
+          if (slashMenuOpen) renderSlashMenu();
+          return null;
+        }
         if (typeof applyServerLocaleHint === 'function') {
           applyServerLocaleHint(data, uiLangToken);
         } else if (data?.locale && typeof applyLocale === 'function') {
           applyLocale(data.locale);
         }
-        inspectServerInfo(data);
+        const curLocAfter = resolveSafeLocale();
+        const respLocale = resolveValidLocale(data?.locale) || reqLocale;
+        if (
+          (typeof uiLanguageSaving !== 'undefined' && uiLanguageSaving) ||
+          respLocale !== curLocAfter
+        ) {
+          slashCatalogState = {
+            key: scopeKey,
+            locale: '',
+            loading: false,
+            loadedAt: 0,
+            skills: [],
+            hostCommands: [],
+            error: '',
+          };
+          if (slashMenuOpen) renderSlashMenu();
+          return null;
+        }
         if (!data?.ok) {
           slashCatalogState = {
             ...slashCatalogState,
             key: scopeKey,
+            locale: curLocAfter,
             loading: false,
             error: String(data?.error || ''),
           };
         } else {
           slashCatalogState = {
             key: scopeKey,
+            locale: curLocAfter,
             loading: false,
             loadedAt: Date.now(),
             skills: Array.isArray(data.skills) ? data.skills : [],
@@ -45363,6 +45813,7 @@
     if (resetCatalog) {
       slashCatalogState = {
         key: '',
+        locale: '',
         loading: false,
         loadedAt: 0,
         skills: [],
@@ -45476,7 +45927,14 @@
       'learn',
       'boost',
     ]);
-    const rawSkills = Array.isArray(slashCatalogState.skills) ? slashCatalogState.skills : [];
+    const catalogLocaleOk =
+      !slashCatalogState.locale || slashCatalogState.locale === curLocale;
+    const rawSkills =
+      catalogLocaleOk && Array.isArray(slashCatalogState.skills) ? slashCatalogState.skills : [];
+    const rawHostCommands =
+      catalogLocaleOk && Array.isArray(slashCatalogState.hostCommands)
+        ? slashCatalogState.hostCommands
+        : [];
     const skillsForMenu =
       isCodexCtx || isClaudeCtx
         ? rawSkills.filter((item) => {
@@ -45505,7 +45963,7 @@
       : rawSkills;
     const filtered = filterAndSortSlashCommands(
       skillsForMenu,
-      isCodexCtx ? [] : slashCatalogState.hostCommands,
+      isCodexCtx ? [] : rawHostCommands,
       slashMenuQuery,
     );
     slashMenuFilteredItems = filtered.flat;
@@ -49539,6 +49997,12 @@
       topic,
       legacyId,
       coordinatorId: lockedCoordinatorId,
+      renderedLocale:
+        typeof curLocale === 'string' &&
+        curLocale &&
+        (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
       triggerBtn,
       busy: false,
       onDone: null,
@@ -49607,10 +50071,17 @@
   }
 
   function syncMemoryActionModalLocale() {
+    const targetLoc =
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
     if (
       typeof activeModalCtx === 'undefined' ||
       !activeModalCtx ||
       activeModalCtx.busy ||
+      activeModalCtx.renderedLocale === targetLoc ||
       (activeModalCtx.mode !== 'delete_topic' &&
         activeModalCtx.mode !== 'archive_legacy_memory' &&
         activeModalCtx.mode !== 'split_legacy_topic' &&
@@ -49678,6 +50149,7 @@
       if (elModalWarn) elModalWarn.textContent = t.memModalSplitWarn;
     }
     if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+    activeModalCtx.renderedLocale = targetLoc;
   }
 
   async function loadMemory(opts = {}) {
@@ -53771,6 +54243,12 @@
     if (triggerBtn) triggerBtn.disabled = true;
     activeModalCtx = {
       mode: 'codex_danger_sandbox',
+      renderedLocale:
+        typeof curLocale === 'string' &&
+        curLocale &&
+        (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
       busy: false,
       triggerBtn: triggerBtn || null,
     };
@@ -53795,11 +54273,18 @@
   }
 
   function syncCodexDangerSandboxModalLocale() {
+    const targetLoc =
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
     if (
       typeof activeModalCtx === 'undefined' ||
       !activeModalCtx ||
       activeModalCtx.mode !== 'codex_danger_sandbox' ||
-      activeModalCtx.busy
+      activeModalCtx.busy ||
+      activeModalCtx.renderedLocale === targetLoc
     ) {
       return;
     }
@@ -53812,6 +54297,7 @@
     if (elModalWarn) elModalWarn.textContent = t.codexDangerModalWarn;
     if (elModalCancel) elModalCancel.textContent = t.fCancel;
     if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+    activeModalCtx.renderedLocale = targetLoc;
   }
 
   function openCodexInstallModal(triggerBtn = null) {
@@ -53824,6 +54310,12 @@
     if (triggerBtn) triggerBtn.disabled = true;
     activeModalCtx = {
       mode: 'codex_install',
+      renderedLocale:
+        typeof curLocale === 'string' &&
+        curLocale &&
+        (typeof I18N === 'undefined' || I18N[curLocale])
+          ? curLocale
+          : 'en',
       busy: false,
       triggerBtn: triggerBtn || null,
     };
@@ -53848,11 +54340,18 @@
   }
 
   function syncCodexInstallModalLocale() {
+    const targetLoc =
+      typeof curLocale === 'string' &&
+      curLocale &&
+      (typeof I18N === 'undefined' || I18N[curLocale])
+        ? curLocale
+        : 'en';
     if (
       typeof activeModalCtx === 'undefined' ||
       !activeModalCtx ||
       activeModalCtx.mode !== 'codex_install' ||
-      activeModalCtx.busy
+      activeModalCtx.busy ||
+      activeModalCtx.renderedLocale === targetLoc
     ) {
       return;
     }
@@ -53867,6 +54366,7 @@
     }
     if (elModalCancel) elModalCancel.textContent = t.fCancel;
     if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+    activeModalCtx.renderedLocale = targetLoc;
   }
 
   async function submitCodexSettingsSave(reset = false) {
