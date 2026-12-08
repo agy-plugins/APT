@@ -689,6 +689,12 @@ const TOOLS = [
           type: 'string',
           description: 'Optional issue reference (#N, owner/repo#N, short ID, or https:// URL; <= 200 chars).',
         },
+        labels: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional task labels for create or update (max 12 labels, each <= 32 chars; pass [] in update to clear, omit to keep existing).',
+        },
         status: {
           type: 'string',
           enum: ['active', 'blocked', 'completed', 'archived'],
@@ -1377,16 +1383,39 @@ async function handleToolCall(name, args = {}) {
               structuredContent: res,
             };
           }
-          const lines = [
-            '| ID | Status | Issue | Threads (Run/Wait/Idle/Arch) | Title |',
-            '|---|---|---|---|---|',
-          ];
+          const hasAnyLabels = tasks.some(
+            (task) => Array.isArray(task.labels) && task.labels.length > 0,
+          );
+          const formatLabelsCell = (labels) =>
+            Array.isArray(labels) && labels.length > 0
+              ? labels
+                  .map((l) => `\`${String(l).replace(/\|/g, '\\|').replace(/`/g, '')}\``)
+                  .join(', ')
+              : '-';
+          const lines = hasAnyLabels
+            ? [
+                '| ID | Status | Issue | Labels | Threads (Run/Wait/Idle/Arch) | Title |',
+                '|---|---|---|---|---|---|',
+              ]
+            : [
+                '| ID | Status | Issue | Threads (Run/Wait/Idle/Arch) | Title |',
+                '|---|---|---|---|---|',
+              ];
           for (const task of tasks) {
             const c = task.counts || {};
             const issueCell = task.issueRef ? `\`${String(task.issueRef).replace(/\|/g, '\\|')}\`` : '-';
             const countsCell = `${c.running || 0}/${c.waiting || 0}/${c.idle || 0}/${c.archived || 0}`;
             const titleCell = String(task.title || '').replace(/\|/g, '\\|');
-            lines.push(`| \`${task.localId}\` | ${task.status} | ${issueCell} | ${countsCell} | ${titleCell} |`);
+            if (hasAnyLabels) {
+              const labelsCell = formatLabelsCell(task.labels);
+              lines.push(
+                `| \`${task.localId}\` | ${task.status} | ${issueCell} | ${labelsCell} | ${countsCell} | ${titleCell} |`,
+              );
+            } else {
+              lines.push(
+                `| \`${task.localId}\` | ${task.status} | ${issueCell} | ${countsCell} | ${titleCell} |`,
+              );
+            }
           }
           if (args.includeThreads) {
             for (const task of tasks) {
@@ -1408,9 +1437,14 @@ async function handleToolCall(name, args = {}) {
 
         if (action === 'create') {
           const t = res.task;
+          const labelsLine =
+            Array.isArray(t.labels) && t.labels.length > 0
+              ? `- Labels: ${t.labels.map((l) => `\`${String(l).replace(/`/g, '')}\``).join(', ')}`
+              : '';
           const lines = [
             `Created task **\`${t.localId}\`**: ${t.title} (status: \`${t.status}\`)`,
             t.issueRef ? `- Issue: \`${t.issueRef}\`` : '',
+            labelsLine,
             t.summary ? `- Summary: ${t.summary}` : '',
             res.linkedThreadIds?.length ? `- Linked threads: ${res.linkedThreadIds.length}` : '',
           ].filter(Boolean);
@@ -1419,9 +1453,14 @@ async function handleToolCall(name, args = {}) {
 
         if (action === 'update') {
           const t = res.task;
+          const labelsLine =
+            Array.isArray(t.labels) && t.labels.length > 0
+              ? `- Labels: ${t.labels.map((l) => `\`${String(l).replace(/`/g, '')}\``).join(', ')}`
+              : '';
           const lines = [
             `Updated task **\`${t.localId}\`**: ${t.title} (status: \`${t.status}\`)`,
             t.issueRef ? `- Issue: \`${t.issueRef}\`` : '',
+            labelsLine,
             t.summary ? `- Summary: ${t.summary}` : '',
           ].filter(Boolean);
           return { content: [{ type: 'text', text: lines.join('\n') }], structuredContent: res };

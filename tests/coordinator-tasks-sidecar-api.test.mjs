@@ -2013,3 +2013,259 @@ test('POST /api/task_action archiveThreads=true Fail-Closed on LS timeout/500/un
     assert.equal(regAfter.threads[id].archived, true, `${id} must be archived`);
   }
 });
+
+test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels CRUD, fail-closed 400, and /api/state archivedTasksDigest parity (rev 30)', async (t) => {
+  const env = createTempEnv(t, 'pt-sidecar-labels-');
+  const repoA = join(env.tempRoot, 'repo-labels-http');
+  initGitRepo(repoA);
+
+  const ls = await startMockLs(t, {
+    projects: { 'proj-lbl-http': 'Labels Project' },
+    conversations: {
+      'conv-coord-lbl-http': {
+        id: 'conv-coord-lbl-http',
+        metadata: { projectId: 'proj-lbl-http' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+      'conv-lbl-worker': {
+        id: 'conv-lbl-worker',
+        metadata: { projectId: 'proj-lbl-http' },
+        state: { runState: 'RUN_STATE_IDLE' },
+      },
+    },
+  });
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = env.geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = env.appDataDir;
+  process.env.ANTIGRAVITY_LS_ADDRESS = ls.address;
+  const store = await import('../lib/store.mjs');
+  const keyA = store.normalizeKey(repoA);
+  store.saveRegistry({
+    version: 1,
+    seq: 1,
+    decisionSeq: 0,
+    projectSeqs: { [keyA]: 1 },
+    taskSeqs: { [keyA]: 0 },
+    coordinators: {
+      [keyA]: {
+        key: keyA,
+        conversationId: 'conv-coord-lbl-http',
+        projectId: 'proj-lbl-http',
+        workspacePath: repoA,
+        repoRoot: repoA,
+        defaultBranch: 'main',
+      },
+    },
+    threads: {
+      'pt-lbl00001-thr-001': {
+        threadId: 'pt-lbl00001-thr-001',
+        localId: 'thr-001',
+        displayId: 'thr-001',
+        projectSeq: 1,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: 'conv-lbl-worker',
+        coordinatorId: 'conv-coord-lbl-http',
+        projectId: 'proj-lbl-http',
+        title: 'Active worker for degraded parity',
+        runState: 'RUN_STATE_IDLE',
+        bucket: 'idle',
+        archived: false,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    },
+    tasks: {},
+    decisions: {},
+    dismissedAutoDecisions: {},
+    inFlightAutoDecisions: {},
+    watchdogState: {},
+  });
+
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot: env.tempRoot,
+    geminiDir: env.geminiDir,
+    appDataDir: env.appDataDir,
+    lsAddress: ls.address,
+    syncBudgetMs: 120,
+    cwd: REPO_ROOT,
+  });
+
+  // 1. Create with labels + issueRef preservation & JSON-string array parsing
+  const create1 = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_create',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-lbl-http',
+      title: 'HTTP Labels Task 1',
+      issueRef: 'https://github.com/agy-plugins/APT/issues/76',
+      labels: ['  v2.8.0  ', 'V2.8.0', 'Backend', ''],
+    },
+  });
+  assert.equal(create1.status, 200);
+  assert.equal(create1.json.ok, true);
+  assert.equal(create1.json.serverInfo.apiRevision, 30);
+  assert.equal(create1.json.serverInfo.capabilities.length, 40);
+  assert.deepEqual(create1.json.task.labels, ['v2.8.0', 'Backend']);
+  assert.equal(create1.json.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+
+  const create2 = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'create',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-lbl-http',
+      title: 'HTTP Labels Task 2',
+      labels: '["API","Phase-1"]',
+    },
+  });
+  assert.equal(create2.json.ok, true);
+  assert.deepEqual(create2.json.task.labels, ['API', 'Phase-1']);
+
+  // 2. Fail-closed 400 invalid_request on bad labels
+  for (const badLabels of [
+    'not-an-array',
+    null,
+    123,
+    ['ok', 42],
+    ['bad\nline'],
+    ['bad\rline'],
+    ['bad\0byte'],
+    ['x'.repeat(33)],
+    Array.from({ length: 13 }, (_, i) => `l-${i}`),
+  ]) {
+    const badCreate = await sidecar.request('/api/task_action', {
+      method: 'POST',
+      body: {
+        action: 'task_create',
+        workspace: repoA,
+        coordinatorId: 'conv-coord-lbl-http',
+        title: 'Should reject invalid labels',
+        labels: badLabels,
+      },
+    });
+    assert.equal(badCreate.json.ok, false);
+    assert.equal(badCreate.json.statusCode, 400);
+    assert.equal(badCreate.json.errorCode, 'invalid_request');
+    assert.match(badCreate.json.error, /Invalid labels/);
+  }
+
+  // 3. Update omitting labels keeps existing; updating labels updates; [] clears
+  const updTitle = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_update',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-lbl-http',
+      taskId: create1.json.task.localId,
+      title: 'HTTP Labels Task 1 Renamed',
+    },
+  });
+  assert.equal(updTitle.json.ok, true);
+  assert.deepEqual(updTitle.json.task.labels, ['v2.8.0', 'Backend']);
+  assert.equal(updTitle.json.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+
+  const updBad = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_update',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-lbl-http',
+      taskId: create1.json.task.localId,
+      labels: ['too-long-' + 'z'.repeat(30)],
+    },
+  });
+  assert.equal(updBad.json.ok, false);
+  assert.equal(updBad.json.statusCode, 400);
+  assert.equal(updBad.json.errorCode, 'invalid_request');
+
+  // 4. GET /api/tasks + optional ?label= / ?query= filtering
+  const listRes = await sidecar.request(
+    `/api/tasks?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
+  );
+  assert.equal(listRes.json.ok, true);
+  assert.equal(listRes.json.archivedTasksDigest, '0:empty');
+  assert.equal(listRes.json.tasks.length, 2);
+  const t1Listed = listRes.json.tasks.find((x) => x.localId === create1.json.task.localId);
+  assert.deepEqual(t1Listed.labels, ['v2.8.0', 'Backend']);
+
+  const filterLabel = await sidecar.request(
+    `/api/tasks?workspace=${encodeURIComponent(repoA)}&label=BACKEND`,
+  );
+  assert.equal(filterLabel.json.total, 1);
+  assert.equal(filterLabel.json.tasks[0].localId, create1.json.task.localId);
+
+  const filterQuery = await sidecar.request(
+    `/api/tasks?workspace=${encodeURIComponent(repoA)}&query=Phase-1`,
+  );
+  assert.equal(filterQuery.json.total, 1);
+  assert.equal(filterQuery.json.tasks[0].localId, create2.json.task.localId);
+
+  // 5. Archive task 2 & verify /api/state (live & degraded) archivedTasksDigest updates on in-place edit
+  await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_archive',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-lbl-http',
+      taskId: create2.json.task.localId,
+    },
+  });
+
+  const state0 = await sidecar.request(
+    `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
+  );
+  assert.equal(state0.json.archivedTasksCount, 1);
+  assert.notEqual(state0.json.archivedTasksDigest, '0:empty');
+  assert.deepEqual(state0.json.tasks[0].labels, ['v2.8.0', 'Backend']);
+
+  // Edit archived task's labels in-place -> archivedTasksCount stays 1, archivedTasksDigest changes on both live & degraded!
+  await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_update',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-lbl-http',
+      taskId: create2.json.task.localId,
+      labels: ['API', 'Phase-1', 'Updated'],
+      summary: 'Archived edited in-place',
+    },
+  });
+
+  const state1 = await sidecar.request(
+    `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
+  );
+  assert.equal(state1.json.archivedTasksCount, 1);
+  assert.notEqual(state1.json.archivedTasksDigest, state0.json.archivedTasksDigest);
+
+  // Clear labels via []
+  const clearRes = await sidecar.request('/api/task_action', {
+    method: 'POST',
+    body: {
+      action: 'task_update',
+      workspace: repoA,
+      coordinatorId: 'conv-coord-lbl-http',
+      taskId: create2.json.task.localId,
+      labels: [],
+    },
+  });
+  assert.equal(clearRes.json.ok, true);
+  assert.deepEqual(clearRes.json.task.labels, []);
+
+  const state2 = await sidecar.request(
+    `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
+  );
+  assert.notEqual(state2.json.archivedTasksDigest, state1.json.archivedTasksDigest);
+
+  // Verify degraded sync_timeout snapshot returns exact same archivedTasksCount, archivedTasksDigest & labels
+  ls.setDelayMs(450);
+  const state2Degraded = await sidecar.request(
+    `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-lbl-http`,
+  );
+  ls.setDelayMs(0);
+  assert.equal(state2Degraded.json.degraded, true);
+  assert.equal(state2Degraded.json.archivedTasksCount, 1);
+  assert.equal(state2Degraded.json.archivedTasksDigest, state2.json.archivedTasksDigest);
+  assert.deepEqual(state2Degraded.json.tasks[0].labels, ['v2.8.0', 'Backend']);
+});

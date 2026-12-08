@@ -14,6 +14,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 
+import {
+  closeStoreDb,
+  CURRENT_SCHEMA_VERSION,
+  openStoreDb,
+  queryTasksByScope,
+} from '../lib/db.mjs';
 import { resetModelConfigCache } from '../lib/ls-client.mjs';
 import {
   archiveThread,
@@ -38,10 +44,16 @@ import {
   syncThreads,
 } from '../lib/store.mjs';
 import {
+  buildTaskDossierTemplate,
+  computeArchivedTasksDigest,
+  computeTasksDigest,
   createTaskService,
+  normalizeTaskLabels,
   normalizeTaskRecord,
   normalizeTaskScopeKey,
   sanitizeTaskIssueRef,
+  TASK_LABEL_MAX_LEN,
+  TASK_LABELS_MAX_COUNT,
 } from '../lib/tasks.mjs';
 import { splitWorkerAssignment } from '../lib/transcript.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
@@ -2266,4 +2278,401 @@ test('Coordinator task archive [P1-1][P2-2]: inspectThreadRunningState throws is
     /worker thread session/,
   );
   assert.equal(loadRegistry({ bypassCache: true }).tasks['pt-p1p2-tsk-002'].title, 'Coordinator drift guard task');
+});
+
+test('Issue #76 Phase 1: normalizeTaskLabels boundaries, SQLite extra_json round-trip (schema v2), issueRef preservation, archivedTasksDigest invalidation & MCP manage_tasks labels', async (t) => {
+  // 1. Pure normalizeTaskLabels strict vs tolerant boundary checks
+  assert.equal(TASK_LABELS_MAX_COUNT, 12);
+  assert.equal(TASK_LABEL_MAX_LEN, 32);
+
+  // Strict write validation
+  assert.deepEqual(
+    normalizeTaskLabels(['  V2.8.0  ', '', '   ', 'v2.8.0', 'Bug   Fix', 'bug fix', '#76'], { strict: true }),
+    ['V2.8.0', 'Bug Fix', '#76'],
+  );
+  assert.deepEqual(normalizeTaskLabels([], { strict: true }), []);
+  assert.deepEqual(normalizeTaskLabels(['x'.repeat(32)], { strict: true }), ['x'.repeat(32)]);
+
+  const twelveLabels = Array.from({ length: 12 }, (_, i) => `label-${i + 1}`);
+  assert.deepEqual(normalizeTaskLabels(twelveLabels, { strict: true }), twelveLabels);
+  assert.deepEqual(
+    normalizeTaskLabels([...twelveLabels, 'LABEL-1', '   '], { strict: true }),
+    twelveLabels,
+  );
+
+  for (const badType of [null, undefined, 'v2.8.0', 123, { a: 1 }, true]) {
+    assert.throws(() => normalizeTaskLabels(badType, { strict: true }), /Invalid labels/);
+  }
+  for (const badElem of [['ok', 123], ['ok', null], ['ok', {}], ['ok', true]]) {
+    assert.throws(() => normalizeTaskLabels(badElem, { strict: true }), /Invalid labels/);
+  }
+  for (const badCtrl of [['a\nb'], ['a\rb'], ['a\0b'], ['a\tb'], ['  \n  '], ['a\u00b7b']]) {
+    assert.throws(() => normalizeTaskLabels(badCtrl, { strict: true }), /Invalid labels/);
+  }
+  assert.throws(
+    () => normalizeTaskLabels(['x'.repeat(33)], { strict: true }),
+    /Invalid labels.*32/,
+  );
+  assert.throws(
+    () => normalizeTaskLabels(Array.from({ length: 13 }, (_, i) => `lbl-${i + 1}`), { strict: true }),
+    /Invalid labels.*12/,
+  );
+
+  // Tolerant hydrate/read normalization
+  assert.deepEqual(normalizeTaskLabels(undefined), []);
+  assert.deepEqual(normalizeTaskLabels(null), []);
+  assert.deepEqual(normalizeTaskLabels('broken-string'), []);
+  assert.deepEqual(
+    normalizeTaskLabels([
+      '  Alpha  ',
+      'alpha',
+      123,
+      null,
+      'a\nb\u00b7c',
+      'z'.repeat(40),
+      ...Array.from({ length: 15 }, (_, i) => `extra-${i}`),
+    ]),
+    [
+      'Alpha',
+      'a b-c',
+      'z'.repeat(32),
+      'extra-0',
+      'extra-1',
+      'extra-2',
+      'extra-3',
+      'extra-4',
+      'extra-5',
+      'extra-6',
+      'extra-7',
+      'extra-8',
+    ],
+  );
+
+  // 2. SQLite schema v2 invariant + legacy extra_json hydrateTaskRow() + round-trip
+  const env = createTempEnv(t, 'pt-tasks-labels-');
+  const repoDir = join(env.tempRoot, 'repo-labels');
+  initGitRepo(repoDir);
+  const scopeKey = normalizeKey(repoDir);
+
+  await startMockLs(t, {
+    conversations: {
+      'conv-coord-lbl': {
+        id: 'conv-coord-lbl',
+        title: '[Coordinator] Labels',
+        state: { runState: 'RUN_STATE_IDLE' },
+        metadata: { projectId: 'proj-lbl' },
+      },
+    },
+  });
+  await initCoordinator({
+    workspacePath: repoDir,
+    conversationId: 'conv-coord-lbl',
+    projectId: 'proj-lbl',
+  });
+
+  const db = openStoreDb(env.stateDir);
+  assert.equal(CURRENT_SCHEMA_VERSION, 2);
+  assert.equal(Number(db.prepare('PRAGMA user_version').get().user_version), 2);
+
+  // Legacy SQLite row without labels in extra_json -> hydrateTaskRow returns labels: []
+  db.prepare(
+    `INSERT INTO tasks (task_key, local_id, project_seq, workspace_key, project_id, coordinator_id, title, status, issue_ref, summary, created_at, updated_at, extra_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    'pt-legacy00-tsk-099',
+    'tsk-099',
+    99,
+    scopeKey,
+    'proj-lbl',
+    'conv-coord-lbl',
+    'Legacy row without labels',
+    'active',
+    '#99',
+    'Legacy summary',
+    '2026-12-01T00:00:00.000Z',
+    '2026-12-01T00:00:00.000Z',
+    '{}',
+  );
+  // Dirty row with malformed/oversized labels in extra_json -> tolerant hydrate never throws
+  db.prepare(
+    `INSERT INTO tasks (task_key, local_id, project_seq, workspace_key, project_id, coordinator_id, title, status, issue_ref, summary, created_at, updated_at, extra_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    'pt-legacy00-tsk-098',
+    'tsk-098',
+    98,
+    scopeKey,
+    'proj-lbl',
+    'conv-coord-lbl',
+    'Dirty extra_json row',
+    'active',
+    '',
+    '',
+    '2026-12-01T00:00:00.000Z',
+    '2026-12-01T00:00:00.000Z',
+    JSON.stringify({
+      labels: ['  First ', 'first', 999, 'bad\nline', 'y'.repeat(40), ...Array.from({ length: 15 }, (_, i) => `k${i}`)],
+    }),
+  );
+
+  const hydratedRows = queryTasksByScope(db, scopeKey, { includeArchived: true });
+  const legacyHydrated = hydratedRows.find((r) => r.taskKey === 'pt-legacy00-tsk-099');
+  assert.deepEqual(legacyHydrated.labels, []);
+  assert.equal(legacyHydrated.issueRef, '#99');
+  const dirtyHydrated = hydratedRows.find((r) => r.taskKey === 'pt-legacy00-tsk-098');
+  assert.equal(dirtyHydrated.labels.length, 12);
+  assert.equal(dirtyHydrated.labels[0], 'First');
+  assert.equal(dirtyHydrated.labels[1], 'bad line');
+  assert.equal(dirtyHydrated.labels[2], 'y'.repeat(32));
+
+  // Remove synthetic legacy rows so sequential numbering & archived count stay clean
+  db.prepare('DELETE FROM tasks WHERE task_key IN (?, ?)').run('pt-legacy00-tsk-099', 'pt-legacy00-tsk-098');
+
+  // 3. Create / Update / Clear via manageTasks + verify extra_json & issueRef preservation
+  const created = await manageTasks({
+    action: 'create',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    title: 'Multi-label task',
+    summary: 'Initial summary',
+    issueRef: 'https://github.com/agy-plugins/APT/issues/76',
+    labels: ['  v2.8.0 ', 'Backend', 'V2.8.0', 'TAPD-1008322'],
+  });
+  assert.equal(created.ok, true);
+  assert.deepEqual(created.task.labels, ['v2.8.0', 'Backend', 'TAPD-1008322']);
+  assert.equal(created.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+
+  const rawRowCreated = db.prepare('SELECT issue_ref, extra_json FROM tasks WHERE task_key = ?').get(created.task.taskKey);
+  assert.equal(rawRowCreated.issue_ref, 'https://github.com/agy-plugins/APT/issues/76');
+  assert.deepEqual(JSON.parse(rawRowCreated.extra_json).labels, ['v2.8.0', 'Backend', 'TAPD-1008322']);
+
+  // Omitting labels on update preserves existing labels and issueRef
+  const updatedTitleOnly = await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: created.task.localId,
+    title: 'Multi-label task renamed',
+  });
+  assert.deepEqual(updatedTitleOnly.task.labels, ['v2.8.0', 'Backend', 'TAPD-1008322']);
+  assert.equal(updatedTitleOnly.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+
+  // Active tasksDigest changes when active task labels change
+  const stateActiveBefore = buildStateTasksPayload(loadRegistry({ bypassCache: true }), scopeKey);
+  assert.equal(stateActiveBefore.archivedTasksDigest, '0:empty');
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: created.task.localId,
+    labels: ['v2.8.0', 'MCP'],
+  });
+  const stateActiveAfter = buildStateTasksPayload(loadRegistry({ bypassCache: true }), scopeKey);
+  assert.notEqual(stateActiveAfter.tasksDigest, stateActiveBefore.tasksDigest);
+
+  // Passing [] clears labels & removes `labels` from extra_json while keeping issueRef
+  const clearedLabels = await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: created.task.localId,
+    labels: [],
+  });
+  assert.deepEqual(clearedLabels.task.labels, []);
+  assert.equal(clearedLabels.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
+  const rawRowCleared = db.prepare('SELECT extra_json FROM tasks WHERE task_key = ?').get(created.task.taskKey);
+  assert.equal('labels' in JSON.parse(rawRowCleared.extra_json), false);
+
+  // Template & prompt rendering with labels
+  const tplZh = buildTaskDossierTemplate({
+    localId: 'tsk-001',
+    title: '标签任务档案',
+    status: 'active',
+    issueRef: '#76',
+    labels: ['v2.8.0', 'Backend'],
+  });
+  assert.ok(tplZh.includes('- **关联 Issue**: `#76`'));
+  assert.ok(tplZh.includes('- **标签**: `v2.8.0`, `Backend`'));
+
+  const promptWithLabels = buildWorkerPrompt({
+    threadId: 'thr-011',
+    title: '标签测试',
+    taskPrompt: '实现功能',
+    taskContext: { localId: 'tsk-001', title: '任务一', issueRef: '#76', labels: ['v2.8.0', 'P1'] },
+  });
+  assert.match(promptWithLabels, /^- \*\*所属任务\*\*: `\[tsk-001\]` 任务一 \(#76\)$/m);
+  assert.match(promptWithLabels, /^- \*\*任务标签\*\*: `v2\.8\.0`, `P1`$/m);
+
+  // 4. archivedTasksDigest invalidation on in-place edits of archived tasks (while archivedTasksCount === 1)
+  const archTask = (
+    await manageTasks({
+      action: 'create',
+      workspacePath: repoDir,
+      coordinatorId: 'conv-coord-lbl',
+      title: 'Archived target task',
+      summary: 'Original archived summary',
+      issueRef: '#76',
+      labels: ['v2.8.0', 'Phase-1'],
+    })
+  ).task;
+  await manageTasks({
+    action: 'archive',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+  });
+
+  const snap0 = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  const cached0 = buildCachedStateSnapshot({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl', compact: true });
+  const memPayload0 = buildStateTasksPayload(loadRegistry({ bypassCache: true }), scopeKey);
+  const listAll0 = await listTasksForScope({ workspacePath: repoDir, includeArchived: true });
+  const listSingle0 = await listTasksForScope({ workspacePath: repoDir, taskId: archTask.localId });
+
+  assert.equal(snap0.archivedTasksCount, 1);
+  assert.notEqual(snap0.archivedTasksDigest, '0:empty');
+  assert.equal(cached0.archivedTasksDigest, snap0.archivedTasksDigest);
+  assert.equal(memPayload0.archivedTasksDigest, snap0.archivedTasksDigest);
+  assert.equal(listAll0.archivedTasksDigest, snap0.archivedTasksDigest);
+  assert.equal(listSingle0.archivedTasksDigest, snap0.archivedTasksDigest);
+
+  // Edit title in-place on archived task -> archivedTasksCount remains 1, tasksDigest stays unchanged, archivedTasksDigest MUST change!
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    title: 'Archived target task v2',
+  });
+  const snapTitle = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.equal(snapTitle.archivedTasksCount, 1);
+  assert.equal(snapTitle.tasksDigest, snap0.tasksDigest, 'active tasksDigest cannot detect in-place archived edit');
+  assert.notEqual(snapTitle.archivedTasksDigest, snap0.archivedTasksDigest);
+
+  // Edit summary in-place on archived task
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    summary: 'Edited archived summary',
+  });
+  const snapSummary = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.notEqual(snapSummary.archivedTasksDigest, snapTitle.archivedTasksDigest);
+
+  // Edit labels in-place on archived task
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    labels: ['v2.8.0', 'Phase-1', 'Hotfix'],
+  });
+  const snapLabels = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.notEqual(snapLabels.archivedTasksDigest, snapSummary.archivedTasksDigest);
+
+  // Edit issueRef in-place on archived task
+  await manageTasks({
+    action: 'update',
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-lbl',
+    taskId: archTask.localId,
+    issueRef: '#77',
+  });
+  const snapIssue = await syncThreads({ workspacePath: repoDir, coordinatorId: 'conv-coord-lbl' });
+  assert.notEqual(snapIssue.archivedTasksDigest, snapLabels.archivedTasksDigest);
+  assert.equal(computeArchivedTasksDigest([]), '0:empty');
+  assert.equal(computeTasksDigest([], 0), '0:0:empty');
+
+  // 5. MCP server stdio JSON-RPC end-to-end verification for manage_tasks labels
+  const mcpResults = await callMcpBatch(env, [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'create',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          title: 'MCP Label Task',
+          issueRef: '#76',
+          labels: ['v2.8.0', 'MCP', 'v2.8.0'],
+        },
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'update',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          taskId: 'tsk-003',
+          summary: 'Updated via MCP without touching labels',
+        },
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'list',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          includeArchived: true,
+        },
+      },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: {
+        name: 'manage_tasks',
+        arguments: {
+          action: 'update',
+          workspacePath: repoDir,
+          coordinatorId: 'conv-coord-lbl',
+          taskId: 'tsk-003',
+          labels: ['bad\nlabel'],
+        },
+      },
+    },
+  ]);
+
+  const byId = new Map(mcpResults.map((m) => [m.id, m.result]));
+  const manageTasksTool = byId.get(2).tools.find((x) => x.name === 'manage_tasks');
+  assert.deepEqual(manageTasksTool.inputSchema.properties.labels.type, 'array');
+  assert.deepEqual(manageTasksTool.inputSchema.properties.labels.items, { type: 'string' });
+
+  const mcpCreate = byId.get(3);
+  assert.notEqual(mcpCreate.isError, true);
+  assert.deepEqual(mcpCreate.structuredContent.task.labels, ['v2.8.0', 'MCP']);
+  assert.match(mcpCreate.content[0].text, /- Labels: `v2\.8\.0`, `MCP`/);
+
+  const mcpUpdate = byId.get(4);
+  assert.notEqual(mcpUpdate.isError, true);
+  assert.deepEqual(mcpUpdate.structuredContent.task.labels, ['v2.8.0', 'MCP']);
+  assert.match(mcpUpdate.content[0].text, /- Labels: `v2\.8\.0`, `MCP`/);
+
+  const mcpList = byId.get(5);
+  assert.notEqual(mcpList.isError, true);
+  assert.match(mcpList.content[0].text, /\| ID \| Status \| Issue \| Labels \| Threads/);
+  assert.match(mcpList.content[0].text, /`v2\.8\.0`, `MCP`/);
+  assert.equal(mcpList.structuredContent.archivedTasksDigest, snapIssue.archivedTasksDigest);
+
+  const mcpInvalid = byId.get(6);
+  assert.equal(mcpInvalid.isError, true);
+  assert.match(mcpInvalid.content[0].text, /Invalid labels/);
+
+  closeStoreDb(env.stateDir);
 });
