@@ -2700,3 +2700,397 @@ test('tsk-048 / #75 regression: Claude SSH cleanupMirrorOnArchive & serialOnly s
   ctx.api.renderClaudeSettingsCard(false);
   assert.equal(getEl('claude-ssh-serial-row').hidden, true);
 });
+
+test('thr-675 UI regressions: save failure/throw recovery, pre-await draft snapshot isolation & stdin_review serialOnly preservation', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, homeDir, claudeDir } = createTempEnv(t, 'pt-ssh-save-reg-');
+  const repoA = join(tempRoot, 'repo-save-reg');
+  initGitRepo(repoA, 'main');
+  const keyA = normalizeKey(repoA);
+  const coordA = 'conv-coord-save-reg';
+  const ls = await startFakeLsServer(t, [repoA]);
+  saveRegistry({
+    coordinators: {
+      [keyA]: {
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: coordA,
+        projectId: 'proj-save-reg',
+      },
+    },
+    threads: {},
+  });
+  const sidecar = await startFakeSidecar(t, tempRoot, {
+    lsAddress: ls.address,
+    geminiDir,
+    appDataDir,
+    homeDir,
+    claudeDir,
+  });
+
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const domMap = new Map();
+  const makeEl = (id, tag = 'div') => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const cls = new Set();
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      value: '',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      placeholder: '',
+      hidden: false,
+      disabled: false,
+      options: [],
+      dataset: {},
+      children: [],
+      classList: {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        toggle: (n, f) => (f === undefined ? (cls.has(n) ? cls.delete(n) : cls.add(n)) : f ? cls.add(n) : cls.delete(n)),
+        contains: (n) => cls.has(n),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      appendChild: (c) => { el.children.push(c); return c; },
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      async trigger(ev = 'click') {
+        for (const fn of listeners.get(ev) || []) {
+          await fn({ currentTarget: el, target: el });
+        }
+      },
+    };
+    domMap.set(id, el);
+    return el;
+  };
+  const getEl = (id, tag = 'div') => domMap.get(id) || makeEl(id, tag);
+  for (const [id, tag] of [
+    ['settings-claude-card', 'div'],
+    ['claude-status-badge', 'span'],
+    ['claude-transport-group', 'div'],
+    ['claude-binary-row', 'div'],
+    ['claude-ssh-section', 'div'],
+    ['claude-ssh-local-bin-row', 'div'],
+    ['claude-ssh-stdin-section', 'div'],
+    ['claude-ssh-mirror-section', 'div'],
+    ['claude-ssh-remote-section', 'div'],
+    ['claude-ssh-serial-row', 'div'],
+    ['set-claude-ssh-host', 'input'],
+    ['set-claude-ssh-port', 'input'],
+    ['set-claude-ssh-remote-bin', 'input'],
+    ['set-claude-ssh-timeout', 'input'],
+    ['set-claude-ssh-bin', 'input'],
+    ['set-claude-ssh-remote-cwd', 'input'],
+    ['set-claude-ssh-max-payload', 'input'],
+    ['set-claude-ssh-mirror-root', 'input'],
+    ['set-claude-ssh-max-bundle-mb', 'input'],
+    ['val-claude-ssh-max-bundle-bytes', 'span'],
+    ['set-claude-ssh-snapshot-ttl', 'input'],
+    ['set-claude-ssh-max-snapshots', 'input'],
+    ['btn-claude-ssh-cleanup-switch', 'button'],
+    ['val-claude-ssh-cleanup', 'span'],
+    ['claude-ssh-cleanup-seg', 'div'],
+    ['btn-claude-ssh-cleanup-inherit', 'button'],
+    ['btn-claude-ssh-cleanup-on', 'button'],
+    ['btn-claude-ssh-cleanup-off', 'button'],
+    ['btn-claude-ssh-serial-switch', 'button'],
+    ['val-claude-ssh-serial', 'span'],
+    ['claude-ssh-serial-seg', 'div'],
+    ['btn-claude-ssh-serial-inherit', 'button'],
+    ['btn-claude-ssh-serial-on', 'button'],
+    ['btn-claude-ssh-serial-off', 'button'],
+    ['btn-claude-save', 'button'],
+    ['btn-claude-reset', 'button'],
+    ['claude-settings-toast', 'span'],
+    ['claude-settings-err', 'div'],
+  ]) {
+    makeEl(id, tag);
+  }
+
+  let postBehavior = null;
+  let scopeGate = null;
+  const postedPayloads = [];
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const mirrorLimMatch = appJs.match(/const CLAUDE_SSH_MIRROR_LIMITS = \{[\s\S]*?\};/);
+  assert.ok(mirrorLimMatch);
+
+  const ctx = {
+    URLSearchParams,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    JSON,
+    Date,
+    Promise,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    document: { getElementById: getEl, createElement: (t) => makeEl('dyn', t) },
+    esc: (v) => String(v ?? ''),
+    formatAttachmentBytes: (n) => `${Math.round(Number(n) / (1024 * 1024))} MB`,
+    supportsClaudeEngine: () => true,
+    supportsClaudeSshTransport: () => true,
+    supportsClaudeSshRemoteMirror: () => true,
+    syncClaudePermButtons: () => {},
+    syncClaudeDefaultsInputs: () => {},
+    renderClaudeSshMappingsList: () => {},
+    resolvePreferredClaudeInstallCommand: () => 'npm i -g @anthropic-ai/claude-code',
+    sanitizeDraftClaudeModel: (s) => String(s || '').trim(),
+    renderSettingsScreen: () => {},
+    syncDispatchModelSelectForState: () => {},
+    populateDispatchModelSelect: () => {},
+    invalidateDispatchClaudeSshPreview: () => {},
+    syncDispatchModeUi: () => {},
+    renderComposerAttachBar: () => {},
+    warnIncompatibleComposerAttachments: () => {},
+    loadClaudeProbe: async () => {},
+    flashToast: () => {},
+    syncHostConversationScope: async () => {
+      if (scopeGate) await scopeGate();
+    },
+    buildScopePayload: (o) => ({ workspacePath: repoA, workspaceKey: keyA, coordinatorId: coordA, ...o }),
+    postApi: async (url, _get, payload) => {
+      postedPayloads.push(JSON.parse(JSON.stringify(payload)));
+      if (typeof postBehavior === 'function') {
+        return postBehavior(url, payload);
+      }
+      const res = await sidecar.request(url, { method: 'POST', body: payload });
+      return res.json;
+    },
+    api: {},
+  };
+
+  const claudeDomRefsStart = appJs.indexOf('const MAX_CLAUDE_SSH_PATH_MAPPINGS = 16;');
+  const claudeDomRefsEnd = appJs.indexOf('function clearClaudeToast()', claudeDomRefsStart);
+  vm.createContext(ctx);
+  vm.runInContext(
+    `
+    let curLocale = 'en';
+    ${appJs.slice(i18nStart, i18nEnd)}
+    function L() { return I18N[curLocale] || I18N.en; }
+    ${mirrorLimMatch[0]}
+    let settingsScreenOpen = true;
+    let settingsScope = 'global';
+    let activeScopeKey = ${JSON.stringify(keyA)};
+    let loadedSettingsData = { scopeKey: ${JSON.stringify(keyA)}, settings: {}, effective: { scopeKey: ${JSON.stringify(keyA)}, claude: { global: { ssh: {} }, project: {} } } };
+    const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || {};
+    let lastClaudeProbe = null;
+    let claudeProbeLoadedAt = 0;
+    let claudeProbeReqSeq = 0;
+    let claudeProbeLoading = false;
+    let claudeSaving = false;
+    let claudeDirtyByUser = false;
+    let claudeDraftPermMode = 'bypassPermissions';
+    let claudeToastTimer = null;
+    let claudeDraftTransport = 'local';
+    let claudeDraftSshMode = 'stdin_review';
+    let claudeDraftSshMappings = [];
+    let claudeDraftSshSerial = 'true';
+    let claudeDraftSshCleanup = 'true';
+    let openThreadObj = null;
+
+    ${appJs.slice(claudeDomRefsStart, claudeDomRefsEnd)}
+
+    ${extractBalancedFn(appJs, 'resetClaudeProbeState')}
+    ${extractBalancedFn(appJs, 'clearClaudeToast')}
+    ${extractBalancedFn(appJs, 'flashClaudeToast')}
+    ${extractBalancedFn(appJs, 'getClaudeSettingsScopeInfo')}
+    ${extractBalancedFn(appJs, 'getClaudeDraftEffectiveTransport')}
+    ${extractBalancedFn(appJs, 'normalizeClaudeSshModeValue')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorRootInput')}
+    ${extractBalancedFn(appJs, 'parseClaudeSshMirrorBundleBytes')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleInput')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleMeta')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorInputs')}
+    ${extractBalancedFn(appJs, 'getClaudeDraftEffectiveSshMode')}
+    ${extractBalancedFn(appJs, 'syncClaudeTransportButtons')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshModeButtons')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshCleanupControls')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshSerialControls')}
+    ${extractBalancedFn(appJs, 'buildClaudeSshSettingsDraftFromInputs')}
+    ${extractBalancedFn(appJs, 'renderClaudeSettingsCard')}
+    ${extractBalancedFn(appJs, 'submitClaudeSettingsSave')}
+
+    this.api = {
+      I18N,
+      renderClaudeSettingsCard,
+      submitClaudeSettingsSave,
+      buildClaudeSshSettingsDraftFromInputs,
+      setScope: (sc) => { settingsScope = sc; },
+      setLoadedData: (d) => { loadedSettingsData = d; },
+      setDraftState: (patch) => {
+        if ('settingsScope' in patch) settingsScope = patch.settingsScope;
+        if ('claudeDirtyByUser' in patch) claudeDirtyByUser = patch.claudeDirtyByUser;
+        if ('claudeDraftTransport' in patch) claudeDraftTransport = patch.claudeDraftTransport;
+        if ('claudeDraftSshMode' in patch) claudeDraftSshMode = patch.claudeDraftSshMode;
+        if ('claudeDraftSshSerial' in patch) claudeDraftSshSerial = patch.claudeDraftSshSerial;
+        if ('claudeDraftSshCleanup' in patch) claudeDraftSshCleanup = patch.claudeDraftSshCleanup;
+      },
+      getState: () => ({
+        settingsScope,
+        claudeDirtyByUser,
+        claudeSaving,
+        claudeDraftTransport,
+        claudeDraftSshMode,
+        claudeDraftSshCleanup,
+        claudeDraftSshSerial,
+      }),
+    };
+    `,
+    ctx,
+  );
+
+  const initGet = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  ctx.api.setLoadedData(initGet.json);
+  ctx.api.renderClaudeSettingsCard(true);
+
+  const saveBtn = getEl('btn-claude-save');
+  const resetBtn = getEl('btn-claude-reset');
+  const errEl = getEl('claude-settings-err');
+  const hostInput = getEl('set-claude-ssh-host');
+
+  // 1a. submitClaudeSettingsSave returning { ok: false } restores button states & preserves dirty draft
+  ctx.api.setDraftState({
+    claudeDraftTransport: 'ssh',
+    claudeDraftSshMode: 'remote_mirror',
+    claudeDraftSshCleanup: 'false',
+    claudeDraftSshSerial: 'false',
+    claudeDirtyByUser: true,
+  });
+  hostInput.value = 'unsaved-work-vm';
+  postBehavior = async () => ({ ok: false, error: 'Simulated save failure' });
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(ctx.api.getState().claudeSaving, false);
+  assert.equal(ctx.api.getState().claudeDirtyByUser, true, 'ok:false MUST preserve dirty flag');
+  assert.equal(ctx.api.getState().claudeDraftSshCleanup, 'false', 'ok:false MUST preserve cleanup draft');
+  assert.equal(ctx.api.getState().claudeDraftSshSerial, 'false', 'ok:false MUST preserve serial draft');
+  assert.equal(hostInput.value, 'unsaved-work-vm');
+  assert.equal(saveBtn.disabled, false);
+  assert.equal(saveBtn.textContent, ctx.api.I18N.en.claudeSaveBtn);
+  assert.equal(resetBtn.disabled, false);
+  assert.equal(errEl.hidden, false);
+  assert.equal(errEl.textContent, 'Simulated save failure');
+
+  // 1b. submitClaudeSettingsSave throwing network error restores button states & preserves dirty draft
+  postBehavior = async () => {
+    throw new Error('Network timeout during save');
+  };
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(ctx.api.getState().claudeSaving, false);
+  assert.equal(ctx.api.getState().claudeDirtyByUser, true, 'Thrown error MUST preserve dirty flag');
+  assert.equal(ctx.api.getState().claudeDraftSshCleanup, 'false');
+  assert.equal(ctx.api.getState().claudeDraftSshSerial, 'false');
+  assert.equal(hostInput.value, 'unsaved-work-vm');
+  assert.equal(saveBtn.disabled, false);
+  assert.equal(saveBtn.textContent, ctx.api.I18N.en.claudeSaveBtn);
+  assert.equal(resetBtn.disabled, false);
+  assert.equal(errEl.hidden, false);
+  assert.equal(errEl.textContent, 'Network timeout during save');
+
+  // 2. P3-7: Switching scope & mutating drafts while awaiting syncHostConversationScope must NOT pollute target payload
+  postBehavior = null;
+  postedPayloads.length = 0;
+  ctx.api.setDraftState({
+    settingsScope: 'project',
+    claudeDraftTransport: 'ssh',
+    claudeDraftSshMode: 'remote_mirror',
+    claudeDraftSshCleanup: 'false',
+    claudeDraftSshSerial: 'false',
+    claudeDirtyByUser: true,
+  });
+  hostInput.value = 'proj-before-await';
+  let releaseScopeGate;
+  scopeGate = () => new Promise((resolve) => { releaseScopeGate = resolve; });
+  const raceSavePromise = ctx.api.submitClaudeSettingsSave(false);
+  await new Promise((r) => setTimeout(r, 15));
+  // Simulate user switching scope to global and mutating drafts during await syncHostConversationScope()
+  ctx.api.setDraftState({
+    settingsScope: 'global',
+    claudeDraftTransport: 'local',
+    claudeDraftSshMode: 'stdin_review',
+    claudeDraftSshCleanup: 'true',
+    claudeDraftSshSerial: 'true',
+  });
+  hostInput.value = 'global-polluted-host';
+  releaseScopeGate();
+  scopeGate = null;
+  await raceSavePromise;
+
+  assert.equal(postedPayloads.length, 1);
+  assert.equal(postedPayloads[0].scope, 'project', 'Frozen target scope MUST remain project');
+  assert.equal(postedPayloads[0].claude.transport, 'ssh');
+  assert.equal(postedPayloads[0].claude.ssh.host, 'proj-before-await');
+  assert.equal(postedPayloads[0].claude.ssh.serialOnly, false);
+  assert.equal(postedPayloads[0].claude.ssh.cleanupMirrorOnArchive, false);
+
+  const afterRaceGet = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(afterRaceGet.json.effective.claude.global.transport, 'local', 'Global settings must remain unpolluted');
+  assert.equal(afterRaceGet.json.effective.claude.project.ssh.host, 'proj-before-await');
+
+  // 3. P3-8: Under stdin_review, project explicit serialOnly: true is preserved (not reset to null),
+  //    and switching from remote_mirror (serialOnly: false) to stdin_review saves cleanly (200 OK) with serialOnly effective true
+  ctx.api.setLoadedData(afterRaceGet.json);
+  ctx.api.setDraftState({
+    settingsScope: 'project',
+    claudeDirtyByUser: false,
+  });
+  ctx.api.renderClaudeSettingsCard(true);
+  ctx.api.setDraftState({
+    claudeDraftTransport: 'ssh',
+    claudeDraftSshMode: 'stdin_review',
+    claudeDraftSshSerial: 'true',
+    claudeDirtyByUser: true,
+  });
+  const projStdinDraft = ctx.api.buildClaudeSshSettingsDraftFromInputs('project', afterRaceGet.json.effective.claude);
+  assert.equal(projStdinDraft.serialOnly, true, 'Project explicit serialOnly: true under stdin_review must not reset to null');
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(errEl.hidden, true, `Expected project stdin_review save to succeed, got: ${errEl.textContent}`);
+  const afterProjStdinGet = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(afterProjStdinGet.json.effective.claude.project.ssh.serialOnly, true);
+  assert.equal(afterProjStdinGet.json.effective.claude.ssh.serialOnly, true);
+
+  ctx.api.setLoadedData(afterProjStdinGet.json);
+  ctx.api.setDraftState({
+    settingsScope: 'global',
+    claudeDirtyByUser: false,
+  });
+  ctx.api.renderClaudeSettingsCard(true);
+  ctx.api.setDraftState({
+    claudeDraftTransport: 'ssh',
+    claudeDraftSshMode: 'remote_mirror',
+    claudeDraftSshSerial: 'false',
+    claudeDirtyByUser: true,
+  });
+  hostInput.value = 'global-mirror-box';
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(errEl.hidden, true, `Expected global remote_mirror save to succeed, got: ${errEl.textContent}`);
+  const afterGlobalMirrorGet = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(afterGlobalMirrorGet.json.effective.claude.global.ssh.serialOnly, false);
+
+  ctx.api.setLoadedData(afterGlobalMirrorGet.json);
+  ctx.api.setDraftState({
+    settingsScope: 'global',
+    claudeDraftTransport: 'ssh',
+    claudeDraftSshMode: 'stdin_review',
+    claudeDraftSshSerial: 'false',
+    claudeDirtyByUser: true,
+  });
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(errEl.hidden, true, `Switching from remote_mirror(serialOnly:false) to stdin_review must not fail with 400: ${errEl.textContent}`);
+  const afterGlobalStdinGet = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(afterGlobalStdinGet.json.effective.claude.global.ssh.mode, 'stdin_review');
+  assert.equal(afterGlobalStdinGet.json.effective.claude.global.ssh.serialOnly, true);
+});

@@ -477,3 +477,169 @@ test('ASSIGNMENT_SECRET_RE catches quoted, JSON, .env/YAML secrets while ignorin
     assert.ok(elapsed < 200, `Expected linear ASSIGNMENT_SECRET_RE scan < 200ms, took ${elapsed.toFixed(2)}ms`);
   }
 });
+
+test('thr-675 scanner regressions: vendor tokens, dot/space bypasses, quoted special chars, chained/AWS/Rails keys, PEM blocks, URLs & 64KB -eyJ ReDoS', () => {
+  const eq = '=';
+  const col = ':';
+  const randAlnum = ['A1b2C3d4', 'E5f6G7h8', 'I9j0K1l2'].join('');
+  const randAlpha = ['KxMPqWRz', 'VTnBYcJL', 'hDFsGAeX'].join('');
+  const randSpecialDq = ['Kx9mPq2w', 'Rz8vTn4b', '!Yc6j'].join('');
+  const randAzure = ['aBc8Q~dE', 'fGhIjKlM', 'nOpQrStU'].join('');
+  const randSpecialSq = ['p@ss#9W$', 'x2%Lm8!Q', 'z7^Tr'].join('');
+  const ghpTok = ['ghp', ['A1b2C3d4', 'E5f6G7h8', 'I9j0K1l2', 'M3n4'].join('')].join('_');
+  const sgTok = ['SG', ['AbCd1234', 'EfGh5678', 'IjKl'].join(''), ['MnOp9012', 'QrSt3456', 'UvWx'].join('')].join('.');
+  const hvsTok = ['hvs', ['CAESIJ12', '34567890', 'AbCdEfGh'].join('')].join('.');
+  const dpTok = ['dp', 'pt', ['ProdTok1', '23456789', 'AbCdEfGh'].join('')].join('.');
+
+  // 1. P2-1: Vendor rules (SendGrid / HashiCorp Vault / Doppler) & token-like property chains
+  for (const [expectedRule, line] of [
+    ['sendgrid_api_key', `SENDGRID_KEY${eq}${sgTok}`],
+    ['hashicorp_vault_token', `vault_token ${col} ${hvsTok}`],
+    ['doppler_token', `DOPPLER_TOKEN${eq}${dpTok}`],
+    ['high_entropy_secret_assignment', `api_key ${eq} prefix.${randAlnum}`],
+    ['high_entropy_secret_assignment', `api_key ${eq} prefix.${randAlpha}`],
+  ]) {
+    const scanRes = scanTextForHardcodedSecrets(line, { filePath: 'src/vendor.mjs' });
+    assert.equal(scanRes.ok, false, `Expected ${expectedRule} for ${line}`);
+    assert.equal(scanRes.findings[0].rule, expectedRule);
+    const redacted = redactSecretsInHistoricalText(line);
+    assert.equal(scanTextForHardcodedSecrets(redacted).ok, true, `Redacted vendor line still flagged`);
+    assert.match(redacted, /\[redacted-secret\]/);
+  }
+
+  // Legitimate multi-segment camelCase property chain must still pass
+  assert.equal(scanTextForHardcodedSecrets(`const api_key ${eq} ctx.getRuntimeApiSecret.value;`).ok, true);
+
+  // 2. P2-2: Trailing whitespace before `(`/ `[` must NOT exempt; non-identifier or token-like values before `(`/ `[` must NOT exempt;
+  // historical redactor must run assignment redaction BEFORE vendor rules
+  for (const line of [
+    `client_secret${col} ${randAlnum} (prod)`,
+    `password${col} ${randAlnum} [staging]`,
+    `password${col} ${randAlnum}[staging]`,
+    `api_key${eq}${['AbCd+EfG', 'h/IjKlMn', 'OpQr12=='].join('')}[0]`,
+    `api_key${eq}${['Kx9m-Pq2w', '-Rz8v-Tn4b'].join('')}(test)`,
+  ]) {
+    const res = scanTextForHardcodedSecrets(line, { filePath: 'src/trailing.mjs' });
+    assert.equal(res.ok, false, `Expected detection on trailing bypass specimen: ${line}`);
+    const redacted = redactSecretsInHistoricalText(line);
+    assert.equal(scanTextForHardcodedSecrets(redacted).ok, true);
+  }
+
+  const dualSameLine = `secret${eq}${randAlnum} ${ghpTok}`;
+  const dualJoinedLine = `secret${eq}${randAlnum}_${ghpTok}`;
+  for (const line of [dualSameLine, dualJoinedLine, `secret${eq}${ghpTok}`]) {
+    const redacted = redactSecretsInHistoricalText(line);
+    assert.equal(redacted.includes(randAlnum), false, 'Bare secret= prefix leaked in historical redaction');
+    assert.equal(redacted.includes(ghpTok), false, 'ghp_ token leaked in historical redaction');
+    assert.equal(scanTextForHardcodedSecrets(redacted).ok, true, 'Rescan failed after historical redaction');
+    assert.match(redacted, /\[redacted-secret\]/);
+  }
+
+  // 3. P2-3: Quoted special characters (`!`, `@`, `#`, `$`, `%`, `~`) + URLs / placeholders / template exemptions
+  for (const line of [
+    `password ${eq} "${randSpecialDq}"`,
+    `client_secret ${eq} "${randAzure}"`,
+    `api_key ${eq} '${randSpecialSq}'`,
+    `password ${eq} \`${randSpecialDq}\``,
+    `secret ${eq} "https://admin:${['S3cur3P@', 'ssw0rd123'].join('')}@example.com/api"`,
+  ]) {
+    const res = scanTextForHardcodedSecrets(line, { filePath: 'src/quoted.mjs' });
+    assert.equal(res.ok, false, `Expected quoted special-char secret detection: ${line}`);
+    const redacted = redactSecretsInHistoricalText(line);
+    assert.equal(scanTextForHardcodedSecrets(redacted).ok, true, `Rescan failed for ${line}`);
+    assert.match(redacted, /\[redacted-secret\]/);
+  }
+
+  for (const safeLine of [
+    `api_key ${eq} "https://example.com/docs/v1/api-key-guide"`,
+    `secret ${eq} "http://localhost:8080/oauth/callback/path"`,
+    `private_key ${eq} "file:///C:/Users/demo/.ssh/config_file"`,
+    `secret ${eq} "ssh://git@github.com/org/private-repo.git"`,
+    `password ${eq} "please-enter-your-password-here"`,
+    `secret ${eq} "[redacted-secret]"`,
+    `secret ${eq} \`prefix_\${runtimeApiKeyValue}_suffix\``,
+  ]) {
+    assert.equal(scanTextForHardcodedSecrets(safeLine).ok, true, `False positive on safe line: ${safeLine}`);
+    assert.equal(redactSecretsInHistoricalText(safeLine), safeLine);
+  }
+
+  // 4. P3-1 & P3-2: Chained assignment + AWS_SECRET_ACCESS_KEY / SECRET_KEY_BASE
+  const chainedLine = `this.secret ${eq} this.config.clientSecret ${eq} "${randSpecialDq}"`;
+  const chainedEnvLine = `const api_key ${eq} process.env.SECRET_KEY ${eq} "${randSpecialDq}"`;
+  for (const line of [chainedLine, chainedEnvLine]) {
+    const res = scanTextForHardcodedSecrets(line, { filePath: 'src/chained.mjs' });
+    assert.equal(res.ok, false, `Chained assignment bypassed scanner: ${line}`);
+    const redacted = redactSecretsInHistoricalText(line);
+    assert.equal(redacted.includes(randSpecialDq), false);
+    assert.match(redacted, /\[redacted-secret\]/);
+    assert.equal(scanTextForHardcodedSecrets(redacted).ok, true);
+  }
+  assert.match(redactSecretsInHistoricalText(chainedLine), /this\.config\.clientSecret = "\[redacted-secret\]"/);
+
+  for (const keyLine of [
+    `AWS_SECRET_ACCESS_KEY${eq}${['wJalrXUt', 'nFEMI/K7', 'MDENG/bP', 'xRfiCY9Z'].join('')}`,
+    `SECRET_KEY_BASE${eq}${['7b9a1f4c', '8e2d0b6a', '3c5e7f9a', '1b3d5e7f'].join('')}`,
+  ]) {
+    const res = scanTextForHardcodedSecrets(keyLine, { filePath: '.env.prod' });
+    assert.equal(res.ok, false, `Expected detection for ${keyLine}`);
+    assert.equal(scanTextForHardcodedSecrets(redactSecretsInHistoricalText(keyLine)).ok, true);
+  }
+
+  // 5. P3-5: Full PEM block & truncated PEM block (missing END) redaction + O(N) guard
+  const pemBegin = `${'-----BEGIN '}${'RSA PRIVATE KEY-----'}`;
+  const pemEnd = `${'-----END '}${'RSA PRIVATE KEY-----'}`;
+  const b64Line1 = ['MIIEowIB', 'AAKCAQEA', 'v1234567', '890AbCdEfGh'].join('');
+  const b64Line2 = ['GhIjKlMn', 'OpQrStUv', 'WxYz1234', '56+/=='].join('');
+
+  const fullPemHistory = [
+    'Before key',
+    pemBegin,
+    'Proc-Type: 4,ENCRYPTED',
+    b64Line1,
+    b64Line2,
+    pemEnd,
+    'After safe line',
+  ].join('\n');
+  const redactedFullPem = redactSecretsInHistoricalText(fullPemHistory);
+  assert.equal(redactedFullPem, 'Before key\n[redacted-secret]\nAfter safe line');
+  assert.equal(scanTextForHardcodedSecrets(redactedFullPem).ok, true);
+
+  const truncPemWithProse = [
+    pemBegin,
+    'Proc-Type: 4,ENCRYPTED',
+    'DEK-Info: AES-128-CBC,AABBCC',
+    '',
+    b64Line1,
+    b64Line2,
+    'Normal follow-up question from user.',
+  ].join('\n');
+  const redactedTruncPem = redactSecretsInHistoricalText(truncPemWithProse);
+  assert.equal(redactedTruncPem.includes(b64Line1), false);
+  assert.equal(redactedTruncPem.includes(b64Line2), false);
+  assert.equal(redactedTruncPem, '[redacted-secret]\nNormal follow-up question from user.');
+  assert.equal(scanTextForHardcodedSecrets(redactedTruncPem).ok, true);
+
+  const truncPemEof = `${pemBegin}\n${b64Line1}\nAbCd12==`;
+  assert.equal(redactSecretsInHistoricalText(truncPemEof), '[redacted-secret]');
+
+  const tPem0 = performance.now();
+  const hostilePem = `${pemBegin}\n`.repeat(5_000);
+  const hostilePemRedacted = redactSecretsInHistoricalText(hostilePem);
+  assert.ok(performance.now() - tPem0 < 200, 'Hostile repeated PEM BEGIN redaction exceeded 200ms');
+  assert.equal(scanTextForHardcodedSecrets(hostilePemRedacted).ok, true);
+
+  // 6. P3-6: 64KB repeated `-eyJ` ReDoS guard (< 200ms for both scan & redact)
+  for (const hostileJwt of [
+    '-eyJ'.repeat(16_000),
+    'a-eyJ'.repeat(12_000),
+    '.eyJaaaaaaaaaa.eyJaaaaaaaaaa.x'.repeat(2_000),
+  ]) {
+    const t0 = performance.now();
+    const scanRes = scanTextForHardcodedSecrets(hostileJwt, { filePath: 'src/jwt-hostile.mjs' });
+    const redRes = redactSecretsInHistoricalText(hostileJwt);
+    const dt = performance.now() - t0;
+    assert.equal(scanRes.ok, true);
+    assert.equal(redRes, hostileJwt);
+    assert.ok(dt < 200, `Expected linear JWT scan+redact < 200ms, took ${dt.toFixed(2)}ms`);
+  }
+});
