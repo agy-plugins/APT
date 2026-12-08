@@ -710,16 +710,56 @@ test('remote_mirror tri-state SSH config validation, defaults, CLI arg enforceme
       ]),
     { statusCode: 400 },
   );
+  assert.throws(
+    () =>
+      assertValidRemoteMirrorClaudeArgs([
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--permission-mode',
+        'dontAsk',
+        '--tools',
+        'Read,Grep,Glob',
+        '--setting-sources',
+        'user,project',
+        '--strict-mcp-config',
+        '--disallowedTools',
+        'mcp__*',
+      ]),
+    { statusCode: 400 },
+  );
+  assert.throws(
+    () =>
+      assertValidRemoteMirrorClaudeArgs([
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--permission-mode',
+        'dontAsk',
+        '--tools',
+        'Read,Grep,Glob',
+        '--setting-sources',
+        'user',
+        '--disallowedTools',
+        'mcp__*',
+      ]),
+    { statusCode: 400 },
+  );
 
   const cmd = buildRemoteClaudeTurnCommand({
     sshMode: 'remote_mirror',
     remoteBinaryPath: '~/.local/bin/claude',
-    remoteWorkDir: '/home/dev/.apt-mirrors/snapshots/th-thr-607',
+    remoteWorkDir: '/home/dev/.apt-mirrors/snapshots/0123456789abcdef/th-thr-607',
     runToken: 'tok_mirror_1234',
     claudeArgs: mirrorArgs,
   });
   const inner = unwrapExecShC(cmd);
-  assert.match(inner, /cd '\/home\/dev\/\.apt-mirrors\/snapshots\/th-thr-607'/);
+  assert.match(inner, /cd '\/home\/dev\/\.apt-mirrors\/snapshots\/0123456789abcdef\/th-thr-607'/);
+  assert.match(inner, /'--setting-sources' 'user'/);
+  assert.match(inner, /'--strict-mcp-config'/);
+  assert.match(inner, /'--disallowedTools' 'mcp__\*'/);
   assert.match(inner, /APT_SSH_RUN_TOKEN='tok_mirror_1234'/);
   assert.match(inner, /exec "\$HOME"\/'\.local\/bin\/claude'/);
 });

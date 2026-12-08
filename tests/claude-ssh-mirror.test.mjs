@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
@@ -9,6 +9,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -44,6 +45,7 @@ import {
   buildRemoteMirrorRepoHash,
   cleanupRemoteMirrorSnapshot,
   previewRemoteMirrorSync,
+  resetClaudeSshMirrorBlobCache,
   sanitizeRemoteMirrorSnapshotName,
   syncRemoteMirror,
 } from '../lib/engines/claude-ssh-mirror.mjs';
@@ -106,6 +108,7 @@ function makeEnv(t, prefix = 'pt-mirror-') {
   resetTranscriptCaches();
   resetClaudeProbeCache();
   resetClaudeSshProbeCache();
+  resetClaudeSshMirrorBlobCache();
   resetClaudeEventsCache();
 
   t.after(() => {
@@ -115,6 +118,7 @@ function makeEnv(t, prefix = 'pt-mirror-') {
     resetTranscriptCaches();
     resetClaudeProbeCache();
     resetClaudeSshProbeCache();
+    resetClaudeSshMirrorBlobCache();
     resetClaudeEventsCache();
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete process.env[k];
@@ -199,7 +203,7 @@ function snapshotTreeState(rootDir) {
 function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
   const remoteMirrorDiskRoot = join(tempRoot, 'remote-mirror-disk');
   const remotePosixRoot = opts.remotePosixRoot || '/remote/mirrors';
-  mkdirSync(join(remoteMirrorDiskRoot, 'snapshots', '.meta'), { recursive: true });
+  mkdirSync(join(remoteMirrorDiskRoot, 'snapshots'), { recursive: true });
 
   const state = {
     queryCalls: 0,
@@ -211,6 +215,10 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
     simulateMissingGit: Boolean(opts.simulateMissingGit),
     extraRemoteKnownRefs: Array.isArray(opts.extraRemoteKnownRefs) ? [...opts.extraRemoteKnownRefs] : [],
     simulatePrereqFailCount: Number(opts.simulatePrereqFailCount) || 0,
+    simulateApplyFailOnceCode: Number(opts.simulateApplyFailOnceCode) || 0,
+    simulateLockBusyOnce: Boolean(opts.simulateLockBusyOnce),
+    simulateDropSnapDirAfterQueryOnce: Boolean(opts.simulateDropSnapDirAfterQueryOnce),
+    simulateRemoveFailedOnce: Boolean(opts.simulateRemoveFailedOnce),
     onApplyStart: typeof opts.onApplyStart === 'function' ? opts.onApplyStart : null,
   };
 
@@ -226,17 +234,18 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
     if (inner.includes('PT_MIRROR_GIT=')) {
       state.queryCalls += 1;
       const hashMatch = /BARE_DIR="\$MIRROR_ROOT\/([a-f0-9]{16})\.git"/.exec(inner);
-      const snapMatch = /SNAP_DIR="\$SNAP_BASE\/(th-[A-Za-z0-9_.-]+)"/.exec(inner);
+      const snapMatch = /SNAP_DIR="\$SNAP_REPO_DIR\/(th-[A-Za-z0-9_.-]+)"/.exec(inner);
       const oidMatch = /cat-file -e "([a-f0-9]{40})\^\{commit\}"/.exec(inner);
       const repoHash = hashMatch ? hashMatch[1] : '';
       const safeName = snapMatch ? snapMatch[1] : '';
       const snapshotOid = oidMatch ? oidMatch[1] : '';
       const localBare = join(remoteMirrorDiskRoot, `${repoHash}.git`);
-      const localSnap = join(remoteMirrorDiskRoot, 'snapshots', safeName);
-      const localMeta = join(remoteMirrorDiskRoot, 'snapshots', '.meta', `${safeName}.oid`);
+      const snapRepoDir = join(remoteMirrorDiskRoot, 'snapshots', repoHash);
+      const localSnap = join(snapRepoDir, safeName);
+      const localMeta = join(snapRepoDir, '.meta', `${safeName}.oid`);
       const out = [
         `PT_MIRROR_ROOT=${remotePosixRoot}`,
-        `PT_MIRROR_WORK_DIR=${remotePosixRoot}/snapshots/${safeName}`,
+        `PT_MIRROR_WORK_DIR=${remotePosixRoot}/snapshots/${repoHash}/${safeName}`,
       ];
       if (state.simulateMissingGit) {
         out.push('PT_MIRROR_GIT=0');
@@ -247,7 +256,7 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
         out.push('PT_MIRROR_BARE=1');
         const refsOut = execFileSync(
           'git',
-          ['--git-dir', localBare, 'for-each-ref', '--sort=-committerdate', '--count=16', '--format=PT_MIRROR_REF=%(objectname)', 'refs/'],
+          ['--git-dir', localBare, 'for-each-ref', '--sort=-committerdate', '--count=16', '--format=PT_MIRROR_REF=%(objectname)', 'refs/apt/'],
           { encoding: 'utf8' },
         ).trim();
         if (refsOut) {
@@ -268,29 +277,49 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
         for (const extraOid of state.extraRemoteKnownRefs) {
           out.push(`PT_MIRROR_REF=${extraOid}`);
         }
-        let hasSnap = false;
-        try {
-          execFileSync('git', ['--git-dir', localBare, 'cat-file', '-e', `${snapshotOid}^{commit}`], { stdio: 'ignore' });
-          hasSnap = true;
-        } catch {
-          hasSnap = false;
+        if (snapshotOid) {
+          let hasSnap = false;
+          try {
+            execFileSync('git', ['--git-dir', localBare, 'cat-file', '-e', `${snapshotOid}^{commit}`], { stdio: 'ignore' });
+            hasSnap = true;
+          } catch {
+            hasSnap = false;
+          }
+          out.push(`PT_MIRROR_HAS_SNAP=${hasSnap ? '1' : '0'}`);
         }
-        out.push(`PT_MIRROR_HAS_SNAP=${hasSnap ? '1' : '0'}`);
       } else {
         out.push('PT_MIRROR_BARE=0');
-        out.push('PT_MIRROR_HAS_SNAP=0');
+        if (snapshotOid) out.push('PT_MIRROR_HAS_SNAP=0');
       }
-      const curOid = existsSync(localMeta) ? readFileSync(localMeta, 'utf8').trim() : '';
-      const isMatch = Boolean(curOid && curOid === snapshotOid && existsSync(localSnap));
-      out.push(`PT_MIRROR_SNAP_MATCH=${isMatch ? '1' : '0'}`);
+      const curOid = existsSync(localSnap) && existsSync(localMeta) ? readFileSync(localMeta, 'utf8').trim() : '';
+      const snapExists = existsSync(localSnap) && statSync(localSnap).isDirectory();
+      let curExists = false;
+      if (curOid && existsSync(join(localBare, 'objects'))) {
+        try {
+          execFileSync('git', ['--git-dir', localBare, 'cat-file', '-e', `${curOid}^{commit}`], { stdio: 'ignore' });
+          curExists = true;
+        } catch {
+          curExists = false;
+        }
+      }
+      out.push(`PT_MIRROR_CUR_OID=${curOid}`);
+      out.push(`PT_MIRROR_SNAP_DIR=${snapExists ? '1' : '0'}`);
+      out.push(`PT_MIRROR_CUR_EXISTS=${curExists ? '1' : '0'}`);
+      if (snapshotOid) {
+        out.push(`PT_MIRROR_SNAP_MATCH=${Boolean(curOid && curOid === snapshotOid && snapExists) ? '1' : '0'}`);
+      }
       out.push(`PT_MIRROR_REF_SPEC=refs/apt/threads/${safeName}`);
+      if (state.simulateDropSnapDirAfterQueryOnce && snapExists) {
+        state.simulateDropSnapDirAfterQueryOnce = false;
+        rmSync(localSnap, { recursive: true, force: true });
+      }
       return { exitCode: 0, stdout: `${out.join('\n')}\n`, stderr: '' };
     }
 
     if (inner.includes('PT_MIRROR_APPLIED=1')) {
       state.applyCalls += 1;
       const hashMatch = /BARE_DIR="\$MIRROR_ROOT\/([a-f0-9]{16})\.git"/.exec(inner);
-      const snapMatch = /SNAP_DIR="\$SNAP_BASE\/(th-[A-Za-z0-9_.-]+)"/.exec(inner);
+      const snapMatch = /SNAP_DIR="\$SNAP_REPO_DIR\/(th-[A-Za-z0-9_.-]+)"/.exec(inner);
       const oidMatch = /read-tree '([a-f0-9]{40})'/.exec(inner);
       const hasBundle = inner.includes('TMP_BUNDLE="$BARE_DIR/');
       const skipCheckout = !inner.includes('checkout-index -a -f');
@@ -305,25 +334,44 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
       );
       const ttlMatch = /-mmin \+(\d+)/.exec(inner);
       const ttlMinutes = ttlMatch ? Number(ttlMatch[1]) : 24 * 60;
-      const maxMatch = /-gt (\d+)/.exec(inner);
+      const leaseMatch = /-mmin -(\d+)/.exec(inner);
+      const leaseMinutes = leaseMatch ? Number(leaseMatch[1]) : Math.min(120, Math.max(10, ttlMinutes));
+      const maxMatch = /-le (\d+)/.exec(inner);
       const maxSnaps = maxMatch ? Number(maxMatch[1]) : 8;
+
+      if (state.simulateLockBusyOnce) {
+        state.simulateLockBusyOnce = false;
+        return { exitCode: 73, stdout: '', stderr: 'Remote mirror lock busy\n' };
+      }
 
       if (state.simulatePrereqFailCount > 0 && hasBundle) {
         state.simulatePrereqFailCount -= 1;
-        state.applyHistory.push({ safeName, hasBundle, skipCheckout, failedPrereq: true });
+        state.applyHistory.push({ repoHash, safeName, hasBundle, skipCheckout, failedPrereq: true });
         return {
-          exitCode: 128,
+          exitCode: 74,
           stdout: '',
           stderr: 'fatal: Repository lacks these prerequisite commits (not our ref)\n',
         };
       }
 
+      if (state.simulateApplyFailOnceCode > 0) {
+        const failCode = state.simulateApplyFailOnceCode;
+        state.simulateApplyFailOnceCode = 0;
+        state.applyHistory.push({ repoHash, safeName, hasBundle, skipCheckout, forcedFailCode: failCode });
+        return {
+          exitCode: failCode,
+          stdout: '',
+          stderr: `Simulated remote failure exit ${failCode}\n`,
+        };
+      }
+
       const localBare = join(remoteMirrorDiskRoot, `${repoHash}.git`);
-      const snapBase = join(remoteMirrorDiskRoot, 'snapshots');
-      const metaDir = join(snapBase, '.meta');
-      const localSnap = join(snapBase, safeName);
+      const snapRepoDir = join(remoteMirrorDiskRoot, 'snapshots', repoHash);
+      const metaDir = join(snapRepoDir, '.meta');
+      const localSnap = join(snapRepoDir, safeName);
       const localMeta = join(metaDir, `${safeName}.oid`);
-      mkdirSync(snapBase, { recursive: true });
+      const localLease = join(snapRepoDir, `.lease-${safeName}`);
+      mkdirSync(snapRepoDir, { recursive: true });
       mkdirSync(metaDir, { recursive: true });
       if (!existsSync(join(localBare, 'objects'))) {
         execFileSync('git', ['init', '--bare', localBare], { stdio: 'ignore' });
@@ -346,9 +394,16 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
         }
       }
 
-      if (!skipCheckout) {
+      if (skipCheckout) {
+        if (!existsSync(localSnap) || !statSync(localSnap).isDirectory()) {
+          state.applyHistory.push({ repoHash, safeName, hasBundle, skipCheckout, exit75: true });
+          return { exitCode: 75, stdout: '', stderr: 'Snapshot dir missing on noop\n' };
+        }
+        const now = new Date();
+        utimesSync(localSnap, now, now);
+      } else {
         const tmpIdx = join(localBare, `idx-${safeName}-${Date.now()}`);
-        const stageDir = join(snapBase, `.stage-${safeName}-${Date.now()}`);
+        const stageDir = join(snapRepoDir, `.stage-${safeName}-${Date.now()}`);
         mkdirSync(stageDir, { recursive: true });
         const gitEnv = { ...process.env, GIT_INDEX_FILE: tmpIdx };
         try {
@@ -362,9 +417,7 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
             ['-c', 'core.symlinks=false', '-c', 'core.autocrlf=false', '--git-dir', localBare, '--work-tree', stageDir, 'checkout-index', '-a', '-f'],
             { env: gitEnv, stdio: 'pipe' },
           );
-          rmSync(localSnap, { recursive: true, force: true });
-          mkdirSync(localSnap, { recursive: true });
-          // Copy/replace via rename stage -> localSnap after deleting old
+          rmSync(localMeta, { force: true });
           rmSync(localSnap, { recursive: true, force: true });
           execFileSync('node', ['-e', 'fs.renameSync(process.argv[1], process.argv[2])', stageDir, localSnap]);
           writeFileSync(localMeta, `${snapshotOid}\n`, 'utf8');
@@ -374,21 +427,29 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
         }
       }
 
-      // Lazy TTL + maxSnapshots LRU GC skipping active skipSet
+      writeFileSync(localLease, `${process.pid}\n`, 'utf8');
+
+      // Lazy TTL + maxSnapshots LRU GC strictly inside snapRepoDir, respecting skipSet and active .lease-<name>
       const cutoffMs = Date.now() - ttlMinutes * 60 * 1000;
-      const dirs = readdirSync(snapBase, { withFileTypes: true })
+      const leaseCutoffMs = Date.now() - leaseMinutes * 60 * 1000;
+      const hasActiveLease = (dirName) => {
+        const lp = join(snapRepoDir, `.lease-${dirName}`);
+        return existsSync(lp) && statSync(lp).mtimeMs >= leaseCutoffMs;
+      };
+      const dirs = readdirSync(snapRepoDir, { withFileTypes: true })
         .filter((d) => d.isDirectory() && d.name.startsWith('th-'))
         .map((d) => ({
           name: d.name,
-          full: join(snapBase, d.name),
-          mtimeMs: statSync(join(snapBase, d.name)).mtimeMs,
+          full: join(snapRepoDir, d.name),
+          mtimeMs: statSync(join(snapRepoDir, d.name)).mtimeMs,
         }))
         .sort((a, b) => b.mtimeMs - a.mtimeMs);
       for (const item of dirs) {
-        if (skipSet.has(item.name)) continue;
+        if (skipSet.has(item.name) || hasActiveLease(item.name)) continue;
         if (item.mtimeMs < cutoffMs) {
           rmSync(item.full, { recursive: true, force: true });
           rmSync(join(metaDir, `${item.name}.oid`), { force: true });
+          rmSync(join(snapRepoDir, `.lease-${item.name}`), { force: true });
           try {
             execFileSync('git', ['--git-dir', localBare, 'update-ref', '-d', `refs/apt/threads/${item.name}`], { stdio: 'ignore' });
           } catch {
@@ -396,21 +457,22 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
           }
         }
       }
-      const remaining = readdirSync(snapBase, { withFileTypes: true })
+      const remaining = readdirSync(snapRepoDir, { withFileTypes: true })
         .filter((d) => d.isDirectory() && d.name.startsWith('th-'))
         .map((d) => ({
           name: d.name,
-          full: join(snapBase, d.name),
-          mtimeMs: statSync(join(snapBase, d.name)).mtimeMs,
+          full: join(snapRepoDir, d.name),
+          mtimeMs: statSync(join(snapRepoDir, d.name)).mtimeMs,
         }))
         .sort((a, b) => b.mtimeMs - a.mtimeMs);
       let kept = 0;
       for (const item of remaining) {
         kept += 1;
-        if (skipSet.has(item.name)) continue;
+        if (skipSet.has(item.name) || hasActiveLease(item.name)) continue;
         if (kept > maxSnaps) {
           rmSync(item.full, { recursive: true, force: true });
           rmSync(join(metaDir, `${item.name}.oid`), { force: true });
+          rmSync(join(snapRepoDir, `.lease-${item.name}`), { force: true });
           try {
             execFileSync('git', ['--git-dir', localBare, 'update-ref', '-d', `refs/apt/threads/${item.name}`], { stdio: 'ignore' });
           } catch {
@@ -419,25 +481,32 @@ function createFakeRemoteMirrorHarness(tempRoot, opts = {}) {
         }
       }
 
-      state.applyHistory.push({ safeName, hasBundle, bundleByteLength, skipCheckout, snapshotOid });
+      state.applyHistory.push({ repoHash, safeName, hasBundle, bundleByteLength, skipCheckout, snapshotOid });
       return {
         exitCode: 0,
-        stdout: `PT_MIRROR_WORK_DIR=${remotePosixRoot}/snapshots/${safeName}\nPT_MIRROR_APPLIED=1\n`,
+        stdout: `PT_MIRROR_WORK_DIR=${remotePosixRoot}/snapshots/${repoHash}/${safeName}\nPT_MIRROR_APPLIED=1\n`,
         stderr: '',
       };
     }
 
     if (inner.includes('PT_MIRROR_CLEAN=')) {
       state.cleanupCalls += 1;
-      const snapMatch = /SNAP_DIR="\$SNAP_BASE\/(th-[A-Za-z0-9_.-]+)"/.exec(inner);
-      const hashMatch = /BARE_DIR="\$MIRROR_ROOT\/([a-f0-9]{16})\.git"/.exec(inner);
-      const safeName = snapMatch ? snapMatch[1] : '';
+      const hashMatch = /SNAP_REPO_DIR="\$MIRROR_ROOT\/snapshots\/([a-f0-9]{16})"/.exec(inner);
+      const snapMatch = /SNAP_DIR="\$SNAP_REPO_DIR\/(th-[A-Za-z0-9_.-]+)"/.exec(inner);
       const repoHash = hashMatch ? hashMatch[1] : '';
-      const localSnap = join(remoteMirrorDiskRoot, 'snapshots', safeName);
-      const localMeta = join(remoteMirrorDiskRoot, 'snapshots', '.meta', `${safeName}.oid`);
-      const existed = existsSync(localSnap) || existsSync(localMeta);
+      const safeName = snapMatch ? snapMatch[1] : '';
+      if (state.simulateRemoveFailedOnce) {
+        state.simulateRemoveFailedOnce = false;
+        return { exitCode: 1, stdout: 'PT_MIRROR_CLEAN=remove_failed\n', stderr: 'rm permission denied\n' };
+      }
+      const snapRepoDir = join(remoteMirrorDiskRoot, 'snapshots', repoHash);
+      const localSnap = join(snapRepoDir, safeName);
+      const localMeta = join(snapRepoDir, '.meta', `${safeName}.oid`);
+      const localLease = join(snapRepoDir, `.lease-${safeName}`);
+      const existed = existsSync(localSnap) || existsSync(localMeta) || existsSync(localLease);
       rmSync(localSnap, { recursive: true, force: true });
       rmSync(localMeta, { force: true });
+      rmSync(localLease, { force: true });
       if (repoHash) {
         const localBare = join(remoteMirrorDiskRoot, `${repoHash}.git`);
         if (existsSync(join(localBare, 'objects'))) {
@@ -620,10 +689,11 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
     spawnFn: harness.spawnShim,
     skipSystemPathLookup: true,
   });
+  const expectedRepoHash = buildRemoteMirrorRepoHash(mainRepo);
   assert.equal(sync1.ok, true);
   assert.equal(sync1.syncMode, 'full');
-  assert.equal(sync1.repoHash, buildRemoteMirrorRepoHash(mainRepo));
-  assert.equal(sync1.remoteWorkDir, `${harness.remotePosixRoot}/snapshots/th-thr-101`);
+  assert.equal(sync1.repoHash, expectedRepoHash);
+  assert.equal(sync1.remoteWorkDir, `${harness.remotePosixRoot}/snapshots/${expectedRepoHash}/th-thr-101`);
   assert.ok(sync1.bundleBytes > 0);
 
   // Assert zero host `.git/` modifications and zero leaked temp dirs
@@ -642,8 +712,8 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
   const tmpMirrorAfter = readdirSync(tmpdir()).filter((n) => n.startsWith('apt-claude-mirror-'));
   assert.equal(tmpMirrorAfter.length, tmpMirrorBefore.length, 'No leaked apt-claude-mirror-* temp dirs');
 
-  // Assert checked-out snapshot safety & completeness
-  const snap1Disk = join(harness.remoteMirrorDiskRoot, 'snapshots', 'th-thr-101');
+  // Assert checked-out snapshot safety & completeness (isolated inside repoHash namespace)
+  const snap1Disk = join(harness.remoteMirrorDiskRoot, 'snapshots', expectedRepoHash, 'th-thr-101');
   assert.equal(existsSync(join(snap1Disk, '.git')), false, 'Remote snapshot must NOT contain .git');
   assert.equal(readFileSync(join(snap1Disk, 'src', 'app.mjs'), 'utf8'), 'export const v = 2;\n');
   assert.equal(readFileSync(join(snap1Disk, 'src', 'staged-new.mjs'), 'utf8'), 'export const s = 1;\n');
@@ -658,8 +728,11 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
     assert.equal(existsSync(join(snap1Disk, 'dirty-symlink.txt')), false);
   }
   const escapeLinkPath = join(snap1Disk, 'src', 'escape-link');
-  assert.equal(lstatSync(escapeLinkPath).isSymbolicLink(), false, '-c core.symlinks=false must materialize symlink as plain text');
-  assert.equal(readFileSync(escapeLinkPath, 'utf8'), '/etc/passwd');
+  assert.equal(existsSync(escapeLinkPath), false, 'Committed 120000 symlink must be excluded completely from filtered tree');
+  assert.equal(
+    sync1.excludedFiles.some((e) => e.path === 'src/escape-link' && e.reason === 'symlink'),
+    true,
+  );
 
   // 3. Re-sync identical state -> `noop` (0 bundle bytes)
   const syncNoop = await syncRemoteMirror({
@@ -732,7 +805,7 @@ test('remote_mirror zero writes to host .git/, worktree support, packer filter, 
   });
   assert.equal(syncFallback.syncMode, 'full');
   assert.equal(
-    readFileSync(join(harness.remoteMirrorDiskRoot, 'snapshots', 'th-thr-102', 'src', 'app.mjs'), 'utf8'),
+    readFileSync(join(harness.remoteMirrorDiskRoot, 'snapshots', expectedRepoHash, 'th-thr-102', 'src', 'app.mjs'), 'utf8'),
     'export const v = 4;\n',
   );
 
@@ -793,7 +866,7 @@ test('remote_mirror fail-closed 400 secret & bundle size guards, remote git miss
   unlinkSync(join(repo, 'src', 'leak.mjs'));
 
   // 3. Oversized maxBundleBytes check -> zero SSH dials
-  writeFileSync(join(repo, 'src', 'huge.txt'), 'X'.repeat(5000), 'utf8');
+  writeFileSync(join(repo, 'src', 'huge.txt'), 'X'.repeat(12_000), 'utf8');
   await assert.rejects(
     () =>
       syncRemoteMirror({
@@ -844,13 +917,21 @@ test('remote_mirror fail-closed 400 secret & bundle size guards, remote git miss
     spawnFn: harness.spawnShim,
     skipSystemPathLookup: true,
   });
-  const staleSnapDir = join(harness.remoteMirrorDiskRoot, 'snapshots', 'th-stale-expired');
-  const activeOtherDir = join(harness.remoteMirrorDiskRoot, 'snapshots', 'th-thr-other-active');
+  const snapNsDir = join(harness.remoteMirrorDiskRoot, 'snapshots', r1.repoHash);
+  const metaNsDir = join(snapNsDir, '.meta');
+  mkdirSync(metaNsDir, { recursive: true });
+  const staleSnapDir = join(snapNsDir, 'th-stale-expired');
+  const activeOtherDir = join(snapNsDir, 'th-thr-other-active');
+  const leasedSnapDir = join(snapNsDir, 'th-leased-other');
   mkdirSync(staleSnapDir, { recursive: true });
   mkdirSync(activeOtherDir, { recursive: true });
+  mkdirSync(leasedSnapDir, { recursive: true });
   const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
   utimesSync(staleSnapDir, twoDaysAgo, twoDaysAgo);
   utimesSync(activeOtherDir, twoDaysAgo, twoDaysAgo);
+  utimesSync(leasedSnapDir, twoDaysAgo, twoDaysAgo);
+  // Active external lease file outside snapshot directory protects leasedSnapDir from GC
+  writeFileSync(join(snapNsDir, '.lease-th-leased-other'), '9999\n', 'utf8');
 
   const applyCmdPreview = buildMirrorApplyRemoteCommand({
     mirrorRoot: '~/.apt-mirrors',
@@ -864,7 +945,7 @@ test('remote_mirror fail-closed 400 secret & bundle size guards, remote git miss
     skipSafeNames: ['th-thr-other-active'],
   });
   assert.match(unwrapExecShC(applyCmdPreview), /-mmin \+720/);
-  assert.match(unwrapExecShC(applyCmdPreview), /-gt 3/);
+  assert.match(unwrapExecShC(applyCmdPreview), /-le 3/);
   assert.match(unwrapExecShC(applyCmdPreview), /th-thr-other-active/);
 
   await syncRemoteMirror({
@@ -883,8 +964,9 @@ test('remote_mirror fail-closed 400 secret & bundle size guards, remote git miss
   });
   assert.equal(existsSync(staleSnapDir), false, 'Expired inactive snapshot must be GCed');
   assert.equal(existsSync(activeOtherDir), true, 'Active thread snapshot must be protected from TTL GC');
+  assert.equal(existsSync(leasedSnapDir), true, 'Snapshot with fresh external .lease-* file must be protected from TTL GC');
 
-  // Cleanup safety: invalid/traversal snapshotDir rejected cleanly
+  // Cleanup safety: invalid/traversal/foreign-mirrorRoot snapshotDir rejected cleanly
   const badClean = await cleanupRemoteMirrorSnapshot({
     host: 'work-vm',
     sshBinaryPath: fakeSsh,
@@ -898,6 +980,33 @@ test('remote_mirror fail-closed 400 secret & bundle size guards, remote git miss
   assert.equal(badClean.ok, false);
   assert.equal(badClean.status, 'unsafe_snapshot_path');
 
+  const foreignMirrorClean = await cleanupRemoteMirrorSnapshot({
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoHash: r1.repoHash,
+    threadId: 'thr-gc-keep-active',
+    snapshotDir: `/unrelated/mirror/snapshots/${r1.repoHash}/th-thr-gc-keep-active`,
+    execFileFn: harness.execFileShim,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(foreignMirrorClean.ok, false);
+  assert.equal(foreignMirrorClean.status, 'unsafe_snapshot_path');
+
+  harness.state.simulateRemoveFailedOnce = true;
+  const failClean = await cleanupRemoteMirrorSnapshot({
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoHash: r1.repoHash,
+    threadId: 'thr-gc-keep-active',
+    snapshotDir: r1.mirrorSnapshotDir,
+    execFileFn: harness.execFileShim,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(failClean.ok, false);
+  assert.equal(failClean.status, 'remove_failed');
+
   const okClean = await cleanupRemoteMirrorSnapshot({
     host: 'work-vm',
     sshBinaryPath: fakeSsh,
@@ -910,9 +1019,9 @@ test('remote_mirror fail-closed 400 secret & bundle size guards, remote git miss
   });
   assert.equal(okClean.ok, true);
   assert.equal(okClean.cleaned, true);
-  assert.equal(existsSync(join(harness.remoteMirrorDiskRoot, 'snapshots', 'th-thr-gc-keep-active')), false);
+  assert.equal(existsSync(join(snapNsDir, 'th-thr-gc-keep-active')), false);
   assert.equal(existsSync(join(harness.remoteMirrorDiskRoot, `${r1.repoHash}.git`, 'objects')), true, 'Bare cache preserved');
-  assert.equal(existsSync(join(harness.remoteMirrorDiskRoot, 'snapshots', 'th-thr-gc-trigger')), true, 'Sibling snapshot preserved');
+  assert.equal(existsSync(join(snapNsDir, 'th-thr-gc-trigger')), true, 'Sibling snapshot preserved');
 
   // Check exported command builders directly too
   assert.match(unwrapExecShC(buildMirrorQueryRemoteCommand({
@@ -930,7 +1039,7 @@ test('remote_mirror fail-closed 400 secret & bundle size guards, remote git miss
 
 test('claude-events maps remote_mirror Read/Grep/Glob POSIX snapshot paths back to local repo URIs and blocks escapes', () => {
   const localWorkDir = process.platform === 'win32' ? 'C:\\work\\demo-repo' : '/work/demo-repo';
-  const remoteSnapDir = '/remote/mirrors/snapshots/th-thr-701';
+  const remoteSnapDir = '/remote/mirrors/snapshots/0123456789abcdef/th-thr-701';
   const mirrorThread = {
     threadId: 'thr-701',
     worktreePath: '',
@@ -1164,7 +1273,7 @@ test('remote_mirror full Store & Engine lifecycle: Turn 1/2 resume + prompt inje
   assert.equal(thr1.claude?.ssh?.mode, 'remote_mirror');
   assert.equal(
     thr1.claude?.ssh?.mirrorSnapshotDir || '',
-    `${harness.remotePosixRoot}/snapshots/${sanitizeRemoteMirrorSnapshotName(thr1.threadId)}`,
+    `${harness.remotePosixRoot}/snapshots/${thr1.claude?.ssh?.mirrorRepoHash}/${sanitizeRemoteMirrorSnapshotName(thr1.threadId)}`,
   );
   const sp1 = spawned.find((s) => s.inner.includes(thr1.claude.ssh.mirrorSnapshotDir));
   assert.ok(sp1, 'Expected spawn entry for thr1');
@@ -1222,7 +1331,12 @@ test('remote_mirror full Store & Engine lifecycle: Turn 1/2 resume + prompt inje
   assert.equal(sendRes.ok, true);
   const sp3 = spawned[spawned.length - 1];
   assert.match(sp3.inner, /'--resume' 'sess-mirror-1'/);
-  const diskSnap1 = join(harness.remoteMirrorDiskRoot, 'snapshots', sanitizeRemoteMirrorSnapshotName(thr1.threadId));
+  const diskSnap1 = join(
+    harness.remoteMirrorDiskRoot,
+    'snapshots',
+    thr1.claude.ssh.mirrorRepoHash,
+    sanitizeRemoteMirrorSnapshotName(thr1.threadId),
+  );
   assert.equal(readFileSync(join(diskSnap1, 'src', 'app.mjs'), 'utf8'), 'export const v = 99;\n');
   await sp3.finish(0, 'sess-mirror-1', `${thr1.claude.ssh.mirrorSnapshotDir}/src/app.mjs`);
   await new Promise((r) => setTimeout(r, 30));
@@ -1471,4 +1585,384 @@ server.listen(0, '127.0.0.1', () => {
   await spawned[spawned.length - 1].finish(0, 'sess-serial-1');
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(s1.claude.ssh.mode, 'remote_mirror');
+});
+
+test('thr-619 P0/P1/P2/P3 regressions: POSIX sh -n syntax, deleted/committed .env & secret purge, zero raw Git history, shallow clone, subdir targetDir, cross-repo GC isolation, noop exit-75 & fallback, and numeric/cache guards', async (t) => {
+  const env = makeEnv(t, 'pt-mirror-sec-');
+  const fakeSsh = createFakeSshExe(env.tempRoot);
+  const harness = createFakeRemoteMirrorHarness(env.tempRoot);
+
+  // P0-1 + P2-2/P2-3/P2-4/P2-7/P2-8/P2-9/P3 static + real POSIX `sh -n` syntax checks on all 3 generated scripts
+  const qScript = unwrapExecShC(
+    buildMirrorQueryRemoteCommand({
+      mirrorRoot: '~/.apt-mirrors',
+      repoHash: '0123456789abcdef',
+      safeName: 'th-thr-sec-1',
+      snapshotOid: 'a'.repeat(40),
+    }),
+  );
+  const applyScript = unwrapExecShC(
+    buildMirrorApplyRemoteCommand({
+      mirrorRoot: '~/.apt-mirrors',
+      repoHash: '0123456789abcdef',
+      safeName: 'th-thr-sec-1',
+      snapshotOid: 'a'.repeat(40),
+      hasBundle: true,
+      skipCheckout: false,
+      snapshotTtlHours: 24,
+      maxSnapshots: 8,
+      skipSafeNames: ['th-thr-2'],
+    }),
+  );
+  const noopScript = unwrapExecShC(
+    buildMirrorApplyRemoteCommand({
+      mirrorRoot: '~/.apt-mirrors',
+      repoHash: '0123456789abcdef',
+      safeName: 'th-thr-sec-1',
+      snapshotOid: 'a'.repeat(40),
+      hasBundle: false,
+      skipCheckout: true,
+    }),
+  );
+  const cleanupScript = unwrapExecShC(
+    buildMirrorCleanupRemoteCommand({
+      mirrorRoot: '~/.apt-mirrors',
+      repoHash: '0123456789abcdef',
+      safeName: 'th-thr-sec-1',
+    }),
+  );
+
+  // Structural assertions (passes regardless of external sh binary availability)
+  assert.equal(qScript.includes('--format="PT_MIRROR_REF=%(objectname)"'), true);
+  assert.equal(qScript.includes('--format="PT_MIRROR_REF=%H"'), true);
+  assert.equal(/--format=PT_MIRROR_REF=%\(objectname\)/.test(qScript), false, 'P0-1: unquoted %(objectname) is a POSIX sh syntax error');
+  for (const s of [qScript, applyScript, noopScript, cleanupScript]) {
+    assert.match(s, /umask 077/);
+    assert.match(s, /LC_ALL=C/);
+    assert.match(s, /GIT_CONFIG_NOSYSTEM=1/);
+    assert.match(s, /GIT_CONFIG_GLOBAL=\/dev\/null/);
+    assert.match(s, /GIT_LFS_SKIP_SMUDGE=1/);
+  }
+  assert.match(applyScript, /chmod 700 "\$MIRROR_RAW"/);
+  assert.match(applyScript, /flock -w 30 9/);
+  assert.match(applyScript, /mkdir "\$LOCK_DIR"/);
+  assert.match(applyScript, /rm -f "\$META_FILE"/);
+  assert.match(applyScript, /trap 'on_sig_mirror' HUP INT TERM/);
+  assert.equal(applyScript.includes('$(cd "$SNAP_BASE" && ls'), false, 'P3: forbidden $(ls ...) in GC');
+  assert.match(noopScript, /\[ -d "\$SNAP_DIR" \] \|\| exit 75/);
+  assert.match(noopScript, /touch -c "\$SNAP_DIR"/);
+
+  const shCandidate = [
+    'C:\\Program Files\\Git\\bin\\sh.exe',
+    'C:\\Program Files\\Git\\usr\\bin\\sh.exe',
+    'sh',
+  ].find((p) => p === 'sh' || existsSync(p));
+  const shProbe = spawnSync(shCandidate, ['-n'], { input: 'echo ok\n', encoding: 'utf8' });
+  if (!shProbe.error && shProbe.status === 0) {
+    for (const [label, script] of [
+      ['query', qScript],
+      ['apply', applyScript],
+      ['noop', noopScript],
+      ['cleanup', cleanupScript],
+    ]) {
+      const checkRes = spawnSync(shCandidate, ['-n'], { input: script, encoding: 'utf8' });
+      assert.equal(checkRes.status, 0, `POSIX sh -n failed for ${label}: ${checkRes.stderr}`);
+    }
+  }
+
+  // P3: snapshot name collision disambiguation + invalid git ref char rejection
+  const sanColon = sanitizeRemoteMirrorSnapshotName('thr:1');
+  const sanUnder = sanitizeRemoteMirrorSnapshotName('thr_1');
+  assert.notEqual(sanColon, sanUnder, 'Sanitized names replacing unsafe chars must append hash to avoid collisions');
+  assert.equal(sanitizeRemoteMirrorSnapshotName('thr-101'), 'th-thr-101');
+  assert.equal(sanitizeRemoteMirrorSnapshotName('th-foo'), 'th-th-foo');
+  assert.equal(/\.lock$/i.test(sanitizeRemoteMirrorSnapshotName('bad.lock')), false);
+  assert.equal(sanitizeRemoteMirrorSnapshotName('foo..bar').includes('..'), false);
+  assert.equal(sanitizeRemoteMirrorSnapshotName('x'.repeat(120)).length <= 99, true);
+
+  // P2-6: strict finite integer maxBundleBytes validation & dual preview estimates
+  const repoMain = join(env.tempRoot, 'repo-sec-main');
+  mkdirSync(join(repoMain, 'src', 'nested'), { recursive: true });
+  execFileSync('git', ['init', '-b', 'dev'], { cwd: repoMain, stdio: 'ignore' });
+  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: repoMain, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoMain, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoMain, stdio: 'ignore' });
+
+  // Commit historical secret in commit 1, then remove secret cleanly in commit 2;
+  // also commit `.env` & `.env.local` & `deleted.env` directly into HEAD!
+  const histSecret = ['sk', 'ant', 'api03', 'HISTONLYSECRET1234567890ABCDEF'].join('-');
+  writeFileSync(join(repoMain, 'src', 'hist.mjs'), `export const k = "${histSecret}";\n`, 'utf8');
+  writeFileSync(join(repoMain, 'src', 'big-clean.txt'), 'A'.repeat(3000), 'utf8');
+  writeFileSync(join(repoMain, '.env'), 'SECRET_ENV=committed\n', 'utf8');
+  writeFileSync(join(repoMain, '.env.local'), 'LOCAL_ENV=committed\n', 'utf8');
+  writeFileSync(join(repoMain, 'deleted.env'), 'DEL_ENV=committed\n', 'utf8');
+  writeFileSync(join(repoMain, 'README.md'), '# Root Doc\n', 'utf8');
+  execFileSync('git', ['add', '-f', '.'], { cwd: repoMain, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'c1 with historical secret and .env'], { cwd: repoMain, stdio: 'ignore' });
+
+  writeFileSync(join(repoMain, 'src', 'hist.mjs'), 'export const k = process.env.MY_KEY;\n', 'utf8');
+  execFileSync('git', ['rm', '-f', 'deleted.env'], { cwd: repoMain, stdio: 'ignore' });
+  writeFileSync(join(repoMain, 'src', 'nested', 'mod.mjs'), 'export const n = 1;\n', 'utf8');
+  execFileSync('git', ['add', '.'], { cwd: repoMain, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'c2 removes historical secret and deletes deleted.env'], { cwd: repoMain, stdio: 'ignore' });
+
+  for (const badMax of [Number.NaN, '10mb', -100, 1.5, 512]) {
+    await assert.rejects(
+      () => previewRemoteMirrorSync({ repoRoot: repoMain, targetDir: repoMain, maxBundleBytes: badMax }),
+      { statusCode: 400 },
+    );
+    await assert.rejects(
+      () =>
+        syncRemoteMirror({
+          threadId: 'thr-bad-max',
+          host: 'work-vm',
+          sshBinaryPath: fakeSsh,
+          repoRoot: repoMain,
+          targetDir: repoMain,
+          maxBundleBytes: badMax,
+          execFileFn: harness.execFileShim,
+          spawnFn: harness.spawnShim,
+          skipSystemPathLookup: true,
+        }),
+      { statusCode: 400 },
+    );
+  }
+
+  // Subdirectory targetDir (P1-3) + small dirty edit + sibling README deletion -> accurate whole-tree budget check
+  writeFileSync(join(repoMain, 'src', 'nested', 'mod.mjs'), 'export const n = 2;\n', 'utf8');
+  unlinkSync(join(repoMain, 'README.md'));
+  const prevBudget = await previewRemoteMirrorSync({
+    repoRoot: repoMain,
+    targetDir: join(repoMain, 'src'),
+    maxBundleBytes: 2048,
+  });
+  assert.equal(prevBudget.checkoutRoot, realpathSync(repoMain));
+  assert.equal(prevBudget.estimatedDirtyBytes, Buffer.byteLength('export const n = 2;\n'));
+  assert.ok(prevBudget.estimatedFirstSyncBytes > 3000);
+  assert.equal(prevBudget.overLimit, true, 'overLimit must reflect whole-tree first sync budget vs maxBundleBytes');
+
+  // Sync from subdirectory `src/` -> zero history leak (orphan commit, zero .env, zero README.md, zero histSecret!)
+  const syncOrphan = await syncRemoteMirror({
+    threadId: 'thr-sec-orphan',
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoRoot: repoMain,
+    targetDir: join(repoMain, 'src'),
+    maxBundleBytes: 1024 * 1024,
+    execFileFn: harness.execFileShim,
+    spawnFn: harness.spawnShim,
+    skipSystemPathLookup: true,
+  });
+  const mainRepoHash = syncOrphan.repoHash;
+  const bareMainDisk = join(harness.remoteMirrorDiskRoot, `${mainRepoHash}.git`);
+  const snapOrphanDisk = join(harness.remoteMirrorDiskRoot, 'snapshots', mainRepoHash, 'th-thr-sec-orphan');
+  assert.equal(syncOrphan.syncMode, 'full');
+  assert.equal(syncOrphan.checkoutRoot, realpathSync(repoMain));
+  assert.equal(existsSync(join(snapOrphanDisk, '.env')), false, 'Committed .env MUST be stripped from filtered tree');
+  assert.equal(existsSync(join(snapOrphanDisk, '.env.local')), false, 'Committed .env.local MUST be stripped');
+  assert.equal(existsSync(join(snapOrphanDisk, 'deleted.env')), false);
+  assert.equal(existsSync(join(snapOrphanDisk, 'README.md')), false, 'Root deletion must apply cleanly from subdir targetDir');
+  assert.equal(readFileSync(join(snapOrphanDisk, 'src', 'nested', 'mod.mjs'), 'utf8'), 'export const n = 2;\n');
+
+  const commitCountRemote = Number(
+    execFileSync('git', ['--git-dir', bareMainDisk, 'rev-list', '--count', '--all'], { encoding: 'utf8' }).trim(),
+  );
+  assert.equal(commitCountRemote, 1, 'Remote bare repo must hold ONLY 1 orphan commit with ZERO raw Git history');
+  const remoteParents = execFileSync(
+    'git',
+    ['--git-dir', bareMainDisk, 'rev-list', '--parents', '-n', '1', syncOrphan.snapshotOid],
+    { encoding: 'utf8' },
+  ).trim().split(/\s+/);
+  assert.equal(remoteParents.length, 1, 'Initial filtered snapshot commit must be a pure parentless orphan');
+  const revPickaxe = execFileSync('git', ['--git-dir', bareMainDisk, 'log', '--all', '-S', histSecret, '--format=%H'], { encoding: 'utf8' }).trim();
+  assert.equal(revPickaxe, '', 'Historical secret must NOT appear anywhere in remote bare objects/history');
+  const logOut = execFileSync('git', ['--git-dir', bareMainDisk, 'log', '--all', '--grep=c1', '--format=%H'], { encoding: 'utf8' }).trim();
+  assert.equal(logOut, '', 'Original raw git commit messages must NOT leak to remote bare repo');
+
+  // Turn 2 edit -> uses APT independent local cache chain (S1 -> S2) without touching user `.git/`!
+  writeFileSync(join(repoMain, 'src', 'nested', 'mod.mjs'), 'export const n = 3;\n', 'utf8');
+  const syncChain2 = await syncRemoteMirror({
+    threadId: 'thr-sec-orphan',
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoRoot: repoMain,
+    targetDir: repoMain,
+    execFileFn: harness.execFileShim,
+    spawnFn: harness.spawnShim,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(syncChain2.syncMode, 'incremental');
+  assert.equal(syncChain2.basisCount, 1);
+  assert.equal(
+    execFileSync('git', ['--git-dir', bareMainDisk, 'rev-parse', `${syncChain2.snapshotOid}^`], { encoding: 'utf8' }).trim(),
+    syncOrphan.snapshotOid,
+    'Incremental commit S2 parent must strictly point to sanitized commit S1',
+  );
+
+  // P2-4 & P2-5: noop exit-75 re-checkout + bare_cached fail fallback to full orphan bundle + remote lock busy 73 -> 409
+  harness.state.simulateDropSnapDirAfterQueryOnce = true;
+  const syncNoopRecovered = await syncRemoteMirror({
+    threadId: 'thr-sec-orphan',
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoRoot: repoMain,
+    targetDir: repoMain,
+    execFileFn: harness.execFileShim,
+    spawnFn: harness.spawnShim,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(syncNoopRecovered.syncMode, 'bare_cached');
+  assert.equal(existsSync(join(snapOrphanDisk, 'src', 'nested', 'mod.mjs')), true);
+
+  rmSync(snapOrphanDisk, { recursive: true, force: true });
+  harness.state.simulateApplyFailOnceCode = 76;
+  const syncBareFallback = await syncRemoteMirror({
+    threadId: 'thr-sec-orphan',
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoRoot: repoMain,
+    targetDir: repoMain,
+    execFileFn: harness.execFileShim,
+    spawnFn: harness.spawnShim,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(syncBareFallback.syncMode, 'full', 'Failed bare_cached must fall back once to full orphan bundle');
+
+  harness.state.simulateLockBusyOnce = true;
+  writeFileSync(join(repoMain, 'src', 'nested', 'mod.mjs'), 'export const n = 4;\n', 'utf8');
+  await assert.rejects(
+    () =>
+      syncRemoteMirror({
+        threadId: 'thr-sec-orphan',
+        host: 'work-vm',
+        sshBinaryPath: fakeSsh,
+        mirrorRoot: harness.remotePosixRoot,
+        repoRoot: repoMain,
+        targetDir: repoMain,
+        execFileFn: harness.execFileShim,
+        spawnFn: harness.spawnShim,
+        skipSystemPathLookup: true,
+      }),
+    (err) => err.statusCode === 409 && err.code === 'claude_ssh_mirror_sync_busy',
+  );
+
+  // P1-2: Committed unmodified text file containing hardcoded AWS key MUST fail closed 400 (even with 0 dirty edits)
+  const committedAws = ['AKIA', '1234567890ABCDEF'].join('');
+  writeFileSync(join(repoMain, 'src', 'committed-leak.mjs'), `export const aws = "${committedAws}";\n`, 'utf8');
+  execFileSync('git', ['add', 'src/committed-leak.mjs'], { cwd: repoMain, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'commit unmodified secret'], { cwd: repoMain, stdio: 'ignore' });
+  const callsBeforeCommittedSecret = harness.state.queryCalls;
+  await assert.rejects(
+    () =>
+      syncRemoteMirror({
+        threadId: 'thr-committed-sec',
+        host: 'work-vm',
+        sshBinaryPath: fakeSsh,
+        mirrorRoot: harness.remotePosixRoot,
+        repoRoot: repoMain,
+        targetDir: repoMain,
+        execFileFn: harness.execFileShim,
+        spawnFn: harness.spawnShim,
+        skipSystemPathLookup: true,
+      }),
+    (err) =>
+      err.statusCode === 400 &&
+      err.code === 'claude_ssh_secret_detected' &&
+      err.findings?.[0]?.path === 'src/committed-leak.mjs',
+  );
+  assert.equal(harness.state.queryCalls, callsBeforeCommittedSecret, 'Zero SSH dials on committed secret detection');
+
+  // P2-1: Native support for `--depth=1` shallow clones (both full Turn 1 & incremental Turn 2)
+  const shallowSource = join(env.tempRoot, 'shallow-src');
+  initRichGitRepo(shallowSource);
+  writeFileSync(join(shallowSource, 'src', 'app.mjs'), 'export const v = 10;\n', 'utf8');
+  execFileSync('git', ['add', 'src/app.mjs'], { cwd: shallowSource, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'c2 for shallow'], { cwd: shallowSource, stdio: 'ignore' });
+  const shallowClone = join(env.tempRoot, 'shallow-clone');
+  execFileSync('git', ['clone', '--depth=1', pathToFileURL(shallowSource).href, shallowClone], { stdio: 'ignore' });
+  execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: shallowClone, stdio: 'ignore' });
+
+  const sClone1 = await syncRemoteMirror({
+    threadId: 'thr-shallow-1',
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoRoot: shallowClone,
+    targetDir: shallowClone,
+    execFileFn: harness.execFileShim,
+    spawnFn: harness.spawnShim,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(sClone1.syncMode, 'full');
+  writeFileSync(join(shallowClone, 'src', 'app.mjs'), 'export const v = 11;\n', 'utf8');
+  const sClone2 = await syncRemoteMirror({
+    threadId: 'thr-shallow-1',
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoRoot: shallowClone,
+    targetDir: shallowClone,
+    execFileFn: harness.execFileShim,
+    spawnFn: harness.spawnShim,
+    skipSystemPathLookup: true,
+  });
+  assert.equal(sClone2.syncMode, 'incremental');
+
+  // P1-4: Cross-repo namespace isolation (same threadId 'thr-shallow-1' in two repos never collide or GC each other)
+  const repoOther = join(env.tempRoot, 'repo-iso-other');
+  initRichGitRepo(repoOther);
+  const sOther = await syncRemoteMirror({
+    threadId: 'thr-shallow-1',
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    mirrorRoot: harness.remotePosixRoot,
+    repoRoot: repoOther,
+    targetDir: repoOther,
+    maxSnapshots: 1,
+    execFileFn: harness.execFileShim,
+    spawnFn: harness.spawnShim,
+    skipSystemPathLookup: true,
+  });
+  assert.notEqual(sOther.repoHash, sClone2.repoHash);
+  assert.equal(
+    existsSync(join(harness.remoteMirrorDiskRoot, 'snapshots', sClone2.repoHash, 'th-thr-shallow-1', 'src', 'app.mjs')),
+    true,
+    'Repo B maxSnapshots=1 GC must NEVER touch Repo A snapshot with same threadId',
+  );
+
+  // Partial clone & SHA-256 repo error codes
+  execFileSync('git', ['config', 'extensions.partialclone', 'origin'], { cwd: shallowClone, stdio: 'ignore' });
+  await assert.rejects(
+    () =>
+      previewRemoteMirrorSync({
+        repoRoot: shallowClone,
+        targetDir: shallowClone,
+      }),
+    (err) => err.statusCode === 400 && err.code === 'claude_ssh_remote_mirror_partial_clone_unsupported',
+  );
+
+  const sha256Repo = join(env.tempRoot, 'repo-sha256');
+  mkdirSync(sha256Repo, { recursive: true });
+  let sha256Inited = false;
+  try {
+    execFileSync('git', ['init', '--object-format=sha256'], { cwd: sha256Repo, stdio: 'ignore' });
+    sha256Inited = true;
+  } catch {
+    sha256Inited = false;
+  }
+  if (sha256Inited) {
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: sha256Repo, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: sha256Repo, stdio: 'ignore' });
+    writeFileSync(join(sha256Repo, 'a.txt'), 'hi\n', 'utf8');
+    execFileSync('git', ['add', '.'], { cwd: sha256Repo, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: sha256Repo, stdio: 'ignore' });
+    await assert.rejects(
+      () => previewRemoteMirrorSync({ repoRoot: sha256Repo, targetDir: sha256Repo }),
+      (err) => err.statusCode === 400 && err.code === 'claude_ssh_remote_mirror_unsupported_repo_format',
+    );
+  }
 });
