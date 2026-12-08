@@ -75,6 +75,9 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
     assert.match(src, /ONLY\s+`?image-generator`?\s+is allowed via `?invoke_subagent`?/i, `${name} must allow only image-generator via invoke_subagent`);
     assert.match(src, /(?:never|forbidden)[^\n]*browser|browser[^\n]*(?:forbidden|never)/i, `${name} must forbid direct Coordinator browser subagent calls`);
     assert.match(src, /dispatch_thread[^\n]*antigravity[^\n]*Webview/i, `${name} must route browser tasks to antigravity Worker Threads and warn on Webview contention`);
+    assert.match(src, /send_message[^\n]*legacy idle [`"']?browser[`"']? subagent/i, `${name} must forbid Coordinator send_message to legacy idle browser subagents`);
+    assert.match(src, /selected mode\\?'?s default engine is [`"']?codex[`"']? or [`"']?claude[`"']?/i, `${name} must specify selected mode default engine for browser thread engine override`);
+    assert.match(src, /omit [`"']?engine[`"']? when it already defaults to [`"']?antigravity[`"']?/i, `${name} must preserve omitting engine when already defaulting to antigravity`);
     assert.match(src, /\.agents\/.*\.worktrees\//s, `${name} must document .agents/ and .worktrees/ whitelist`);
     assert.match(src, /plugin\.json.*README\*\.md.*package\.json.*hooks\.json/i, `${name} must forbid direct Coordinator edits to repo metadata/docs`);
     assert.match(src, /git status.*git log.*git branch --list.*git worktree list.*gh issue\|pr\|release view\/list/i, `${name} must restrict run_command to lightweight read-only metadata queries`);
@@ -91,6 +94,7 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
     assert.match(src, /antigravity.*readonly.*codex.*ask the user/i, `${name} must instruct asking user before overriding engine when readonly defaults to codex`);
     assert.match(src, /only after confirming.*execution result.*reporting.*to the user/i, `${name} must require confirming and reporting execution results before archiving shared-workspace threads`);
   }
+  assert.match(skillMd, /createWorktree:\s*false/, 'skills/coord/SKILL.md must include createWorktree: false example');
 
   // 4. rules/AGENTS.md Section 2 clarifies worktree vs dedicated shared-workspace threads
   const sec2 = rulesMd.slice(rulesMd.indexOf('2. **Worker Thread Worktree Isolation**'));
@@ -154,6 +158,9 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
   assert.match(injected, /ONLY\s+`?image-generator`?\s+is allowed via `?invoke_subagent`?/i);
   assert.match(injected, /`browser`,\s*`research`,\s*`self`.*strictly forbidden/i);
   assert.match(injected, /dispatch_thread[^\n]*antigravity[^\n]*Webview/i);
+  assert.match(injected, /send_message[^\n]*legacy idle [`"']?browser[`"']? subagent/i);
+  assert.match(injected, /selected mode'?s default engine is [`"']?codex[`"']? or [`"']?claude[`"']?/i);
+  assert.match(injected, /omit [`"']?engine[`"']? when it already defaults to [`"']?antigravity[`"']?/i);
   assert.match(injected, /\.agents\/.*\.worktrees\//i);
   assert.match(injected, /Prohibited direct actions \(do NOT use `run_command` to bypass\)/i);
   assert.match(injected, /Read-only investigation, test\/build\/regression runs, main-repo integration & release execution/);
@@ -189,8 +196,47 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
     assert.match(out.reason, /dispatch_thread/);
     assert.match(out.reason, /createWorktree:\s*false/);
     assert.match(out.reason, /"antigravity"/);
-    assert.match(out.reason, /readonly.*codex or claude.*ask the user/i);
+    assert.match(out.reason, /send_message[^\n]*legacy idle browser subagent/i);
+    assert.match(out.reason, /selected mode's default engine is codex or claude.*ask the user/i);
+    assert.match(out.reason, /omit engine when it already defaults to ["`']?antigravity["`']?/i);
     assert.match(out.reason, /Webview/i);
+  }
+
+  // 3b. Non-coordinator Worker Threads and plain sessions are allowed to invoke browser subagent
+  {
+    const prevAppData = process.env.ANTIGRAVITY_APP_DATA_DIR;
+    process.env.ANTIGRAVITY_APP_DATA_DIR = env.appDataDir;
+    try {
+      const reg = loadRegistry();
+      const wk = normalizeKey(repoDir);
+      reg.threads['thr-worker-browser-allow'] = {
+        id: 'thr-worker-browser-allow',
+        threadId: 'thr-worker-browser-allow',
+        title: 'Worker browser task',
+        conversationId: 'conv-worker-browser-allow',
+        coordinatorId: coordConv,
+        workspaceKey: wk,
+        workspacePath: repoDir,
+        repoRoot: repoDir,
+        status: 'running',
+        archived: false,
+      };
+      saveRegistry(reg);
+    } finally {
+      if (prevAppData === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+      else process.env.ANTIGRAVITY_APP_DATA_DIR = prevAppData;
+    }
+    for (const nonCoordConv of ['conv-worker-browser-allow', 'conv-plain-session-allow']) {
+      const workerAllowOut = runHook(
+        'PreToolUse',
+        {
+          conversationId: nonCoordConv,
+          toolCall: { name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Web Inspector', Prompt: 'Inspect page' } },
+        },
+        env,
+      );
+      assert.equal(workerAllowOut.decision, 'allow', `Expected allow for non-coordinator ${nonCoordConv}`);
+    }
   }
   for (const tc of [
     { name: 'invoke_subagent', args: { TypeName: 'research' } },
