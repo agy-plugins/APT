@@ -1239,7 +1239,7 @@ function createAttachSandbox(options = {}) {
   };
 }
 
-test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 30, 19 CSS infinite blocks, HTML/CSS contracts', () => {
+test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 31, 19 CSS infinite blocks, HTML/CSS contracts', () => {
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -1261,8 +1261,8 @@ test('Static hygiene: trilingual I18N parity, zero U+00B7, strict LF, rev 30, 19
   assert.equal(/\b(?:alert|confirm|prompt)\s*\(/.test(appJs), false, 'app.js must never call native alert/confirm/prompt');
   assert.equal(/window\.open\s*\(/.test(appJs), false, 'app.js must never call window.open');
 
-  // Preserve EXPECTED_SERVER_API_REVISION = 30
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 30;/);
+  // Preserve EXPECTED_SERVER_API_REVISION = 31
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 31;/);
 
   // Strictly 19 infinite CSS animations preserved (strip comments first)
   const cssNoComments = themeCss.replace(/\/\*[\s\S]*?\*\//g, '');
