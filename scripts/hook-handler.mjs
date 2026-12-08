@@ -758,14 +758,31 @@ async function main() {
     let db = openStoreDbIfExists();
 
     if (event === 'PreToolUse') {
+      const toolName = String(input?.toolCall?.name || input?.toolName || '').trim();
+      const toolArgs = input?.toolCall?.args || input?.toolInput || {};
       const coord = db ? queryCoordinatorByConversationId(db, convId)?.coordinator || null : null;
       if (!coord) {
+        if (db && (toolName === 'edit_file' || toolName === 'write_file')) {
+          const thread = queryThreadByConversationId(db, convId, { includeTaskPrompt: false });
+          if (thread && isTaskDossierRefreshThread(thread)) {
+            const targetPath = extractToolTargetPath(toolArgs);
+            const taskRef = String(thread.dossierRefreshTaskLocalId || '').trim();
+            process.stdout.write(
+              `${JSON.stringify({
+                decision: 'deny',
+                reason:
+                  `This session is a strictly read-only background task dossier refresh thread` +
+                  `${taskRef ? ` for ${taskRef}` : ''}; direct ${toolName} file edits${targetPath ? ` (${targetPath})` : ''} are blocked to prevent disk conflicts. ` +
+                  'Do NOT edit files directly — output the complete consolidated 5-section Markdown wrapped between <!-- APT_DOSSIER_BEGIN --> and <!-- APT_DOSSIER_END --> in your final response so APT can safely merge and persist it.',
+              })}\n`,
+            );
+            return;
+          }
+        }
         process.stdout.write('{"decision":"allow"}\n');
         return;
       }
 
-      const toolName = String(input?.toolCall?.name || input?.toolName || '').trim();
-      const toolArgs = input?.toolCall?.args || input?.toolInput || {};
       const subType = unwrapQuotedString(toolArgs?.TypeName || '').toLowerCase();
       if (
         (toolName === 'invoke_subagent' && subType !== 'image-generator') ||
