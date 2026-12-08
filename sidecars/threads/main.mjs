@@ -116,7 +116,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 32;
+const SERVER_API_REVISION = 33;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -141,6 +141,7 @@ const SERVER_CAPABILITIES = [
   'codex_engine',
   'claude_engine',
   'claude_ssh_transport',
+  'claude_ssh_remote_mirror',
   'external_codex_sessions',
   'external_codex_archive',
   'external_sessions_hub',
@@ -1734,11 +1735,15 @@ function buildClaudeProbePayload(probe, fallbackError = '', probeCtx = null) {
     sshExecutable,
     remoteBinaryPath: String(effSsh.remoteBinaryPath || (isSsh ? src.binaryPath : '') || ''),
     remoteCwd: String(effSsh.remoteCwd || ''),
+    mirrorRoot: String(src.mirrorRoot || effSsh.mirrorRoot || ''),
     remoteWorkDir: String(remoteDir.path || ''),
     remoteWorkDirMapped: Boolean(probeCtx?.remoteWorkDirMapped),
     remoteDirOk: Boolean(remoteDir.ok),
     remoteDirWritable: Boolean(remoteDir.writable),
     remoteDir,
+    ...(src.remoteGit && typeof src.remoteGit === 'object'
+      ? { remoteGit: { ok: Boolean(src.remoteGit.ok) } }
+      : {}),
     remoteLocale: String(localeInfo.lang || ''),
     remoteLocaleOk: Boolean(localeInfo.ok),
     locale: localeInfo,
@@ -2095,6 +2100,7 @@ async function handleClaudeSshPreview(data = {}) {
     const res = await previewClaudeSshReviewContextForScope(data);
     return {
       ...res,
+      action: res?.action || 'claude_ssh_preview',
       serverInfo: buildServerInfo(),
     };
   } catch (err) {

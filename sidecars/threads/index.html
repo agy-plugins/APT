@@ -187,7 +187,14 @@
         <div id="f-claude-ssh-block-alert" class="claude-ssh-block-alert" role="alert" hidden></div>
         <div id="f-claude-ssh-remote-hint" class="claude-ssh-remote-hint" hidden></div>
         <div id="f-claude-ssh-context-box" class="claude-ssh-context-box" hidden>
-          <div class="field settings-model-group">
+          <div id="f-claude-ssh-mirror-target-row" class="field settings-model-group" hidden>
+            <label id="lbl-f-claude-ssh-mirror-target" for="f-claude-ssh-mirror-target" class="settings-sublabel">Local Review Target</label>
+            <select id="f-claude-ssh-mirror-target">
+              <option value="">Main Repository</option>
+            </select>
+            <div id="f-claude-ssh-mirror-target-hint" class="settings-field-hint"></div>
+          </div>
+          <div id="f-claude-ssh-ctx-mode-row" class="field settings-model-group">
             <label id="lbl-f-claude-ssh-ctx-mode" for="f-claude-ssh-ctx-mode" class="settings-sublabel">SSH review context</label>
             <select id="f-claude-ssh-ctx-mode">
               <option value="prompt_only">Prompt only (no local diff/files)</option>
@@ -733,6 +740,10 @@
             <span id="lbl-claude-ssh-client-status" class="update-meta-key">Local ssh</span>
             <span id="val-claude-ssh-client-status" class="update-meta-val mono"></span>
           </div>
+          <div id="claude-ssh-git-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-git-status" class="update-meta-key">Remote git</span>
+            <span id="val-claude-ssh-git-status" class="update-meta-val mono"></span>
+          </div>
           <div id="claude-gitbash-row" class="codex-probe-row" hidden>
             <span id="lbl-claude-gitbash-status" class="update-meta-key">Git Bash</span>
             <span id="val-claude-gitbash-status" class="update-meta-val mono"></span>
@@ -773,6 +784,7 @@
             <div id="set-claude-ssh-mode-seg" class="seg-group claude-ssh-mode-seg" role="tablist">
               <button type="button" role="tab" class="seg-btn" data-ssh-mode="inherit" id="btn-claude-ssh-mode-inherit" aria-selected="false" hidden>Follow Global</button>
               <button type="button" role="tab" class="seg-btn active" data-ssh-mode="stdin_review" id="btn-claude-ssh-mode-stdin" aria-selected="true">Isolated Stdin Review</button>
+              <button type="button" role="tab" class="seg-btn" data-ssh-mode="remote_mirror" id="btn-claude-ssh-mode-mirror" aria-selected="false">Incremental Mirror</button>
               <button type="button" role="tab" class="seg-btn" data-ssh-mode="remote_workspace" id="btn-claude-ssh-mode-remote" aria-selected="false">Remote Workspace</button>
             </div>
             <div id="desc-claude-ssh-mode" class="settings-field-hint"></div>
@@ -820,6 +832,61 @@
             <div id="claude-ssh-stdin-lock-note" class="claude-ssh-lock-banner"></div>
           </div>
 
+          <div id="claude-ssh-mirror-section" class="claude-ssh-subsection" hidden>
+            <div class="claude-ssh-grid">
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-mirror-root" for="set-claude-ssh-mirror-root" class="settings-sublabel">Remote Mirror Root</label>
+                <input id="set-claude-ssh-mirror-root" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="~/.apt-mirrors">
+                <div id="desc-set-claude-ssh-mirror-root" class="settings-field-hint"></div>
+              </div>
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-max-bundle" for="set-claude-ssh-max-bundle-mb" class="settings-sublabel">Max Bundle Size (MB / Bytes)</label>
+                <div class="claude-ssh-bundle-row">
+                  <input id="set-claude-ssh-max-bundle-mb" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="50">
+                  <span id="val-claude-ssh-max-bundle-bytes" class="update-meta-val mono claude-ssh-bundle-meta">50 MB</span>
+                </div>
+                <div id="desc-set-claude-ssh-max-bundle" class="settings-field-hint"></div>
+              </div>
+            </div>
+            <div class="claude-ssh-grid">
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-snapshot-ttl" for="set-claude-ssh-snapshot-ttl" class="settings-sublabel">Snapshot TTL (hours)</label>
+                <input id="set-claude-ssh-snapshot-ttl" class="dossier-auto-num-input mono" type="number" min="1" max="720" step="1" placeholder="24">
+              </div>
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-max-snapshots" for="set-claude-ssh-max-snapshots" class="settings-sublabel">Max Snapshots</label>
+                <input id="set-claude-ssh-max-snapshots" class="dossier-auto-num-input mono" type="number" min="1" max="64" step="1" placeholder="8">
+              </div>
+            </div>
+            <div id="claude-ssh-cleanup-row" class="dossier-auto-review-field">
+              <div class="dossier-auto-review-row">
+                <div class="dossier-auto-review-copy">
+                  <span id="lbl-set-claude-ssh-cleanup" class="settings-sublabel">Cleanup Mirror on Archive</span>
+                  <span id="desc-set-claude-ssh-cleanup" class="settings-field-hint"></span>
+                </div>
+                <button
+                  type="button"
+                  id="btn-claude-ssh-cleanup-switch"
+                  class="pt-switch"
+                  role="switch"
+                  aria-checked="true"
+                  aria-labelledby="lbl-set-claude-ssh-cleanup"
+                  aria-describedby="desc-set-claude-ssh-cleanup"
+                >
+                  <span class="pt-switch-track" aria-hidden="true">
+                    <span class="pt-switch-thumb"></span>
+                  </span>
+                </button>
+              </div>
+              <div id="claude-ssh-cleanup-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
+                <button type="button" role="tab" class="seg-btn active" data-cleanup-mode="inherit" id="btn-claude-ssh-cleanup-inherit" aria-selected="true">Follow Global</button>
+                <button type="button" role="tab" class="seg-btn" data-cleanup-mode="true" id="btn-claude-ssh-cleanup-on" aria-selected="false">Auto Cleanup</button>
+                <button type="button" role="tab" class="seg-btn" data-cleanup-mode="false" id="btn-claude-ssh-cleanup-off" aria-selected="false">Keep Mirror</button>
+              </div>
+            </div>
+            <div id="claude-ssh-mirror-lock-note" class="claude-ssh-lock-banner"></div>
+          </div>
+
           <div id="claude-ssh-remote-section" class="claude-ssh-subsection" hidden>
             <div class="claude-ssh-mapping-head">
               <span id="lbl-claude-ssh-mappings-grp" class="settings-sublabel">Path Mappings (Local -&gt; Remote POSIX)</span>
@@ -830,31 +897,32 @@
             </div>
             <div id="claude-ssh-mappings-list" class="claude-ssh-mappings-list"></div>
             <div id="desc-claude-ssh-mappings" class="settings-field-hint"></div>
-            <div id="claude-ssh-serial-row" class="dossier-auto-review-field">
-              <div class="dossier-auto-review-row">
-                <div class="dossier-auto-review-copy">
-                  <span id="lbl-set-claude-ssh-serial" class="settings-sublabel">Serial Execution Only</span>
-                  <span id="desc-set-claude-ssh-serial" class="settings-field-hint"></span>
-                </div>
-                <button
-                  type="button"
-                  id="btn-claude-ssh-serial-switch"
-                  class="pt-switch"
-                  role="switch"
-                  aria-checked="true"
-                  aria-labelledby="lbl-set-claude-ssh-serial"
-                  aria-describedby="desc-set-claude-ssh-serial"
-                >
-                  <span class="pt-switch-track" aria-hidden="true">
-                    <span class="pt-switch-thumb"></span>
-                  </span>
-                </button>
+          </div>
+
+          <div id="claude-ssh-serial-row" class="dossier-auto-review-field" hidden>
+            <div class="dossier-auto-review-row">
+              <div class="dossier-auto-review-copy">
+                <span id="lbl-set-claude-ssh-serial" class="settings-sublabel">Serial Execution Only</span>
+                <span id="desc-set-claude-ssh-serial" class="settings-field-hint"></span>
               </div>
-              <div id="claude-ssh-serial-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
-                <button type="button" role="tab" class="seg-btn active" data-serial-mode="inherit" id="btn-claude-ssh-serial-inherit" aria-selected="true">Follow Global</button>
-                <button type="button" role="tab" class="seg-btn" data-serial-mode="true" id="btn-claude-ssh-serial-on" aria-selected="false">Serial Only</button>
-                <button type="button" role="tab" class="seg-btn" data-serial-mode="false" id="btn-claude-ssh-serial-off" aria-selected="false">Parallel</button>
-              </div>
+              <button
+                type="button"
+                id="btn-claude-ssh-serial-switch"
+                class="pt-switch"
+                role="switch"
+                aria-checked="true"
+                aria-labelledby="lbl-set-claude-ssh-serial"
+                aria-describedby="desc-set-claude-ssh-serial"
+              >
+                <span class="pt-switch-track" aria-hidden="true">
+                  <span class="pt-switch-thumb"></span>
+                </span>
+              </button>
+            </div>
+            <div id="claude-ssh-serial-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
+              <button type="button" role="tab" class="seg-btn active" data-serial-mode="inherit" id="btn-claude-ssh-serial-inherit" aria-selected="true">Follow Global</button>
+              <button type="button" role="tab" class="seg-btn" data-serial-mode="true" id="btn-claude-ssh-serial-on" aria-selected="false">Serial Only</button>
+              <button type="button" role="tab" class="seg-btn" data-serial-mode="false" id="btn-claude-ssh-serial-off" aria-selected="false">Parallel</button>
             </div>
           </div>
         </div>
