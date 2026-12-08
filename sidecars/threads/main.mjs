@@ -116,7 +116,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 33;
+const SERVER_API_REVISION = 34;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -142,6 +142,7 @@ const SERVER_CAPABILITIES = [
   'claude_engine',
   'claude_ssh_transport',
   'claude_ssh_remote_mirror',
+  'claude_ssh_mirror_filters',
   'external_codex_sessions',
   'external_codex_archive',
   'external_sessions_hub',
@@ -402,9 +403,9 @@ function readStaticAsset(filename, fallback = '') {
 }
 
 function registerDualApi(basePath, handler) {
-  app.api(basePath, handler, 'POST');
-  app.api(basePath, handler, 'GET');
-  app.api(`${basePath}_get`, handler, 'GET');
+  app.api(basePath, (data) => handler(data, { method: 'POST' }), 'POST');
+  app.api(basePath, (data) => handler(data, { method: 'GET' }), 'GET');
+  app.api(`${basePath}_get`, (data) => handler(data, { method: 'GET' }), 'GET');
 }
 
 app.page('/', () =>
@@ -1910,7 +1911,68 @@ function pickProbeScopeFields(src = {}) {
   return out;
 }
 
-async function handleSaveSettings(data = {}) {
+function hasSecretScanExemptPathsInput(data = {}) {
+  if (!data || typeof data !== 'object') return false;
+  if ('secretScanExemptPaths' in data && data.secretScanExemptPaths !== undefined) {
+    return true;
+  }
+  for (const key of Object.keys(data)) {
+    if (key === 'secretScanExemptPaths' || key.includes('[secretScanExemptPaths]')) {
+      return true;
+    }
+  }
+  const inspectLayer = (rawVal) => {
+    if (rawVal === undefined || rawVal === null) return false;
+    let obj = rawVal;
+    if (typeof obj === 'string') {
+      if (obj.includes('secretScanExemptPaths')) return true;
+      try {
+        obj = JSON.parse(obj);
+      } catch {
+        return false;
+      }
+    }
+    if (!obj || typeof obj !== 'object') return false;
+    if ('secretScanExemptPaths' in obj && obj.secretScanExemptPaths !== undefined) {
+      return true;
+    }
+    if (
+      obj.ssh &&
+      typeof obj.ssh === 'object' &&
+      'secretScanExemptPaths' in obj.ssh &&
+      obj.ssh.secretScanExemptPaths !== undefined
+    ) {
+      return true;
+    }
+    return false;
+  };
+  return inspectLayer(data.claude) || inspectLayer(data.ssh);
+}
+
+async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
+  if (method === 'GET' && hasSecretScanExemptPathsInput(data)) {
+    const localeState = resolveAppLocaleState();
+    const payload = {
+      ok: false,
+      action: 'settings_save',
+      statusCode: 405,
+      errorCode: 'method_not_allowed',
+      error: 'Saving secretScanExemptPaths requires HTTP POST.',
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
+      serverInfo: buildServerInfo(),
+    };
+    return new Response(JSON.stringify(payload), {
+      status: 405,
+      contentType: 'application/json; charset=utf-8',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
   try {
     const scopeOnlyData = pickProbeScopeFields(data);
     const prevProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
