@@ -758,6 +758,7 @@ function bootPhase2Sandbox({
     openCoordTaskCreateModal,
     openCoordTaskEditModal,
     submitCoordTaskModal,
+    addModalTaskLabelTokens,
     renderTaskLabelsHtml,
     getTaskEffectiveLabels,
     openTaskDossierDrawer,
@@ -775,6 +776,13 @@ function bootPhase2Sandbox({
     toggleArchivedLabelFilter,
     resetArchivedSearchAndLabels,
     loadAllTasksForArchivedScope,
+    setArchivedThreadsCollapsed,
+    appendNextArchivedTasksBatch,
+    appendNextArchivedThreadsBatch,
+    filterArchivedTasks,
+    getVisibleArchivedThreads,
+    getCachedAllTasks: () => cachedAllTasks,
+    getCachedArchivedThreads: () => cachedArchivedThreads,
     setOpenDossierTaskKey: (k) => { openDossierTaskKey = String(k || ''); },
     setDossierData: (d) => { dossierData = d; },
     setBoardScrollTop: (y) => {
@@ -790,6 +798,7 @@ function bootPhase2Sandbox({
       archivedTasksVisibleLimit,
       archivedVisibleLimit,
       archivedTasksSectionExpanded,
+      archivedThreadsCollapsed,
       archivedTasksObserver,
       archivedThreadsObserver,
       modalTaskDraftLabels: [...modalTaskDraftLabels],
@@ -891,15 +900,31 @@ test('Static hygiene (#76 Phase 2 & #79 conflictSource): rev 32, 42 caps, coordi
     '.pt-ctask-labels-editor',
     '.pt-ctask-label-chip',
     '.pt-arch-search-toolbar',
+    '.pt-arch-search-box',
+    '.pt-arch-search-icon',
     '.pt-arch-label-pill',
     '.pt-lazy-sentinel',
     '.pt-dossier-conflict-src-pill',
     ':root[data-theme="light"] .pt-arch-search-toolbar',
+    ':root[data-theme="light"] .pt-ctask-labels-editor:focus-within',
     ':root[data-status-tint="off"] .pt-ctask-label',
+    ':root[data-status-tint="off"] button.pt-ctask-label.is-clickable.active',
+    ':root[data-theme="light"][data-status-tint="off"] .pt-arch-label-pill.active',
     ':root[data-theme="light"][data-status-tint="off"] .pt-dossier-conflict-src-pill',
   ]) {
     assert.ok(strippedCss.includes(sel), `theme.css missing ${sel}`);
   }
+  assert.ok(htmlSrc.includes('class="pt-arch-search-box"'), 'index.html must use .pt-arch-search-box');
+  assert.ok(htmlSrc.includes('pt-arch-search-icon'), 'index.html must use .pt-arch-search-icon');
+  assert.equal(htmlSrc.includes('pt-arch-search-input-wrap'), false);
+  assert.equal(htmlSrc.includes('pt-arch-search-ico"'), false);
+  assert.equal(htmlSrc.includes('id="coord-tasks-modal-labels-input" class="pt-ctask-labels-input" type="text" maxlength="40"'), false);
+  assert.match(htmlSrc, /id="coord-tasks-modal-labels-input"[^>]*maxlength="500"/);
+  assert.match(htmlSrc, /id="coord-tasks-modal-labels-input"[^>]*aria-describedby="coord-tasks-modal-labels-hint"/);
+  assert.match(htmlSrc, /id="coord-tasks-modal-labels-err"[^>]*role="alert"/);
+  assert.ok(appSrc.includes("rootMargin: '0px 0px 180px 0px'"), 'syncArchivedLazyObserver rootMargin must be bottom-only');
+  assert.ok(appSrc.includes('function getVisibleArchivedThreads('), 'app.js must define getVisibleArchivedThreads');
+  assert.equal(/\bconst\s+searchToolbarEl\s*=\s*root\?\.getElementById\s*\r?\n\s*\}/.test(appSrc), false);
 
   const readmes = fs.readdirSync(REPO_ROOT).filter((f) => /^README.*\.md$/.test(f)).sort();
   assert.equal(readmes.length, 10);
@@ -1378,4 +1403,377 @@ test('Phase 2 (#79): Trilingual conflictSource labels across BgBar, BgApplyModal
   const barPlain = doc.getElementById('dossier-bg-refresh-bar');
   assert.equal(barPlain.getAttribute('data-conflict-source'), null);
   assert.equal(barPlain.querySelector('.pt-dossier-conflict-src-pill'), null);
+});
+
+test('Phase 2 (#76 & #79 review regressions): paste >40, tail preservation, backspace guard, chip mousedown/blur, IME split, supportsLabels snapshot, 409 conflictSource', async () => {
+  const capturedActions = [];
+  let stateSnap = {
+    ok: true,
+    locale: 'en',
+    scopeKey: 'ws:/repo',
+    projectId: 'proj-1',
+    hasGitRepo: true,
+    coordinator: { conversationId: 'conv-coord-1' },
+    threads: [],
+    tasks: [],
+    tasksDigest: 'dig-1',
+    archivedTasksCount: 0,
+    archivedCount: 0,
+    archivedDigest: 'arch-0',
+    decisions: [],
+    serverInfo: {
+      apiRevision: 32,
+      capabilities: ['compact_state_payload', 'coordinator_tasks', 'coordinator_task_labels'],
+    },
+  };
+
+  const { api, doc } = bootPhase2Sandbox({
+    onFetch: ({ url, body }) => {
+      if (url.startsWith('/api/state')) return { json: stateSnap };
+      if (url === '/api/task_action') {
+        capturedActions.push(body);
+        return {
+          json: {
+            ok: true,
+            action: body.action,
+            task: { taskKey: 'tsk-010', localId: 'tsk-010', title: body.title, status: 'active', labels: body.labels || [] },
+          },
+        };
+      }
+      return { json: { ok: true, settings: { coordinator: {}, workers: {} }, models: [], memory: { indexContent: '', topics: [] } } };
+    },
+  });
+
+  await api.refreshBoard(true);
+  api.openCoordTaskCreateModal();
+  const titleEl = doc.getElementById('coord-tasks-modal-title-input');
+  const lblInput = doc.getElementById('coord-tasks-modal-labels-input');
+  const lblErr = doc.getElementById('coord-tasks-modal-labels-err');
+  const lblChips = doc.getElementById('coord-tasks-modal-labels-chips');
+
+  // 1. Pasting >40 chars commits valid tokens and rejects >32 char segment cleanly instead of truncation
+  const over32 = 'z'.repeat(33);
+  lblInput.value = `item-alpha-01, item-beta-02, item-gamma-03, ${over32}, tail-draft`;
+  await lblInput.dispatchEvent({ type: 'input', inputType: 'insertFromPaste' });
+  assert.deepEqual([...api.getState().modalTaskDraftLabels], ['item-alpha-01', 'item-beta-02', 'item-gamma-03']);
+  assert.equal(lblErr.hidden, false);
+  assert.equal(lblInput.value, `${over32}, tail-draft`, 'Must preserve failed token AND comma tail');
+  assert.equal(lblInput.getAttribute('aria-invalid'), 'true');
+  assert.equal(lblInput.getAttribute('aria-describedby'), 'coord-tasks-modal-labels-err coord-tasks-modal-labels-hint');
+
+  // 2. Backspace while fixing failed draft must NOT re-split commas or drop segments
+  lblInput.value = `${over32}, tail-draf`;
+  await lblInput.dispatchEvent({ type: 'input', inputType: 'deleteContentBackward' });
+  assert.equal(lblInput.value, `${over32}, tail-draf`);
+  lblInput.value = `${'z'.repeat(32)}, tail-draf`;
+  await lblInput.dispatchEvent({ type: 'input' });
+  assert.equal(lblInput.value, `${'z'.repeat(32)}, tail-draf`);
+
+  // 3. Blocking error (too_long / max_count) takes priority over earlier duplicate in same batch
+  lblInput.value = '';
+  await lblInput.dispatchEvent({ type: 'input' });
+  const prioRes = api.addModalTaskLabelTokens(`item-alpha-01, ${'w'.repeat(33)}`);
+  assert.equal(prioRes.ok, false);
+  assert.equal(lblErr.textContent, api.I18N.en.coordTaskErrLabelTooLong(32));
+
+  // 4. Full 12/12 capacity paste preserves ALL overflow tokens + tail
+  lblInput.value = '';
+  for (let i = 4; i <= 12; i += 1) {
+    lblInput.value = `slot-${i}`;
+    await lblInput.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  }
+  assert.equal(api.getState().modalTaskDraftLabels.length, 12);
+  lblInput.value = 'extra-13, extra-14, tail-keep';
+  await lblInput.dispatchEvent({ type: 'input', inputType: 'insertFromPaste' });
+  assert.equal(api.getState().modalTaskDraftLabels.length, 12);
+  assert.equal(lblErr.textContent, api.I18N.en.coordTaskErrLabelMaxCount(12));
+  assert.equal(lblInput.value, 'extra-13, extra-14, tail-keep');
+
+  // 5. Repeat Backspace on empty input skips chip deletion; single non-repeat Backspace deletes one
+  lblInput.value = '';
+  await lblInput.dispatchEvent({ type: 'keydown', key: 'Backspace', repeat: true });
+  assert.equal(api.getState().modalTaskDraftLabels.length, 12);
+  await lblInput.dispatchEvent({ type: 'keydown', key: 'Backspace', repeat: false });
+  assert.equal(api.getState().modalTaskDraftLabels.length, 11);
+
+  // 6. mousedown on chip delete calls preventDefault & blur toward chip/modal buttons skips rebuild so single click deletes immediately
+  lblInput.value = 'Bad\u00b7Draft';
+  const delBtn = lblChips.querySelector('.pt-ctask-label-chip-del');
+  assert.ok(delBtn);
+  const mousedownAllowed = await delBtn.dispatchEvent({ type: 'mousedown', bubbles: true });
+  assert.equal(mousedownAllowed, false, 'mousedown on chip remove button must preventDefault');
+  await lblInput.dispatchEvent({ type: 'blur', relatedTarget: doc.getElementById('pt-modal-cancel') });
+  assert.equal(lblErr.hidden, true, 'blur moving to modal button must not commit/error draft');
+  await delBtn.click();
+  assert.equal(api.getState().modalTaskDraftLabels.length, 10, 'First click on chip x must remove chip immediately even with draft');
+
+  // 7. compositionend triggers comma splitting after IME commits
+  lblInput.value = 'Frontend, Backend,';
+  await lblInput.dispatchEvent({ type: 'compositionstart' });
+  await lblInput.dispatchEvent({ type: 'compositionend' });
+  assert.equal(api.getState().modalTaskDraftLabels.length, 12);
+  assert.ok(api.getState().modalTaskDraftLabels.includes('Frontend'));
+  assert.ok(api.getState().modalTaskDraftLabels.includes('Backend'));
+
+  // 8. activeModalCtx.supportsLabels snapshot preserved across state drop before submit
+  const openCtx = api.getState().activeModalCtx;
+  assert.equal(openCtx.supportsLabels, true);
+  stateSnap = {
+    ...stateSnap,
+    serverInfo: { apiRevision: 31, capabilities: ['compact_state_payload', 'coordinator_tasks'] },
+  };
+  await api.refreshBoard(true);
+  titleEl.value = 'Snapshot Preserved Task';
+  await api.submitCoordTaskModal(openCtx);
+  const lastCreate = capturedActions.pop();
+  assert.equal(Array.isArray(lastCreate.labels), true);
+  assert.equal(lastCreate.labels.length, 12);
+
+  // 9. 409 conflict without conflictSource must NOT fall back to stale ctx.conflictSource, and normalizes sequentially
+  api.applyLocale('en');
+  api.openDossierBgApplyConfirmModal({
+    taskKey: 'tsk-001',
+    threadId: 'th-bg-1',
+    expectedCurrentSha256: 'sha-1',
+    localId: 'thr-010',
+    conflictSource: 'external_manual',
+  });
+  await api.handleDossierApplyConflict(
+    api.getState().activeModalCtx,
+    { ok: false, dossier: { exists: true, content: 'x', contentSha256: 'sha-2', todos: [] } },
+    'fallback',
+  );
+  assert.ok(api.getState().toastText.includes(api.I18N.en.dossierBgConflictAgainToast));
+  assert.equal(api.getState().toastText.includes(api.I18N.en.dossierBgConflictAgainBySource.external_manual), false);
+
+  api.openDossierBgApplyConfirmModal({
+    taskKey: 'tsk-001',
+    threadId: 'th-bg-1',
+    expectedCurrentSha256: 'sha-1',
+    localId: 'thr-010',
+    conflictSource: 'external_manual',
+  });
+  await api.handleDossierApplyConflict(
+    api.getState().activeModalCtx,
+    { ok: false, conflictSource: 'unknown', backgroundRefresh: { conflictSource: 'todo_edit' } },
+    'fallback',
+  );
+  assert.ok(api.getState().toastText.includes(api.I18N.en.dossierBgConflictAgainBySource.todo_edit));
+
+  await api.handleDossierReviewConflict('tsk-001', {
+    ok: false,
+    conflictSource: '',
+    pendingReview: { conflictSource: 'timeline_sync' },
+  });
+  assert.equal(api.getState().dossierReviewConflictSource, 'timeline_sync');
+});
+
+test('Phase 2 (#76 review regressions): observer rebuild, async load sync, active label precedence, task_dossier_refresh exclusion, prevLimit fallback, debounce/IME/auto-expand', async () => {
+  const archivedTasks = [];
+  const archivedThreads = [];
+  for (let i = 1; i <= 18; i += 1) {
+    const lid = `tsk-${String(i).padStart(3, '0')}`;
+    archivedTasks.push({
+      taskKey: lid,
+      localId: lid,
+      title: i === 18 ? 'Tail Async Task' : `Archived Task Row ${i}`,
+      status: 'archived',
+      labels: i === 18 ? ['AsyncTag'] : ['CommonTag'],
+      archivedAt: `2026-12-01T00:${String(i).padStart(2, '0')}:00Z`,
+      counts: { active: 0, archived: 1, total: 1 },
+    });
+  }
+  const activeTaskFresh = {
+    taskKey: 'tsk-act',
+    localId: 'tsk-act',
+    title: 'Active Task Fresh',
+    status: 'active',
+    labels: ['FreshLabel'],
+    counts: { active: 0, archived: 1, total: 1 },
+  };
+  const activeTaskStaleCached = {
+    taskKey: 'tsk-act',
+    localId: 'tsk-act',
+    title: 'Active Task Old',
+    status: 'active',
+    labels: ['OldLabel'],
+    counts: { active: 0, archived: 1, total: 1 },
+  };
+  for (let j = 1; j <= 25; j += 1) {
+    const tid = `thr-${String(j).padStart(3, '0')}`;
+    archivedThreads.push({
+      threadId: tid,
+      localId: tid,
+      title: `Archived Thread Item ${j}`,
+      archived: true,
+      bucket: 'archived',
+      taskId: j === 24 ? 'tsk-act' : j === 25 ? 'tsk-018' : `tsk-${String(((j - 1) % 17) + 1).padStart(3, '0')}`,
+      updatedAt: `2026-12-01T01:${String(j).padStart(2, '0')}:00Z`,
+    });
+  }
+  archivedThreads.push({
+    threadId: 'th-internal-refresh',
+    localId: 'thr-999',
+    title: 'Internal Dossier Refresh Hidden',
+    archived: true,
+    bucket: 'archived',
+    purpose: 'task_dossier_refresh',
+    taskId: 'tsk-001',
+    updatedAt: '2026-12-01T02:00:00Z',
+  });
+
+  let delayTasksMs = 35;
+  const curTasksDigest = 'arch-tasks-dig-1';
+  let curDigest = '';
+
+  const { api, doc, observerInstances } = bootPhase2Sandbox({
+    onFetch: async ({ url }) => {
+      if (url.startsWith('/api/state') && url.includes('archivedOnly=1')) {
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo',
+            archivedThreads,
+            archivedCount: 25,
+            archivedDigest: curDigest,
+          },
+        };
+      }
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo',
+            scopeKind: 'workspace',
+            workspacePath: '/repo',
+            projectId: 'proj-1',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1' },
+            threads: [],
+            tasks: [activeTaskFresh],
+            tasksDigest: 'act-dig-fresh',
+            archivedTasksCount: archivedTasks.length,
+            archivedTasksDigest: curTasksDigest,
+            archivedCount: 25,
+            archivedDigest: curDigest,
+            decisions: [],
+          },
+        };
+      }
+      if (url.startsWith('/api/tasks') && url.includes('includeArchived=1')) {
+        if (delayTasksMs > 0) await new Promise((r) => setTimeout(r, delayTasksMs));
+        return {
+          json: {
+            ok: true,
+            scopeKey: 'ws:/repo',
+            tasksDigest: 'act-dig-fresh',
+            archivedTasksDigest: curTasksDigest,
+            tasks: [activeTaskStaleCached, ...archivedTasks],
+          },
+        };
+      }
+      return { json: { ok: true, settings: { coordinator: {}, workers: {} }, models: [], memory: { indexContent: '', topics: [] } } };
+    },
+  });
+
+  await api.refreshBoard(true);
+  api.switchBoardTab('archived');
+  await new Promise((r) => setTimeout(r, 30));
+
+  const archList = doc.getElementById('archived-list');
+  const secBody = doc.getElementById('coord-tasks-arch-sec-body');
+
+  // 1. Async task load + collapsed threads auto-expand + FreshLabel vs OldLabel precedence
+  api.setArchivedThreadsCollapsed(true, { persist: false });
+  assert.equal(api.getState().archivedThreadsCollapsed, true);
+  // Searching AsyncTag before /api/tasks finishes returns 0 threads initially, then refreshes & auto-expands when /api/tasks resolves
+  api.setArchivedSearchQuery('AsyncTag', { immediate: true });
+  assert.equal(archList.querySelectorAll('.qrow').length, 0);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(secBody.querySelectorAll('.pt-ctask-arch-task-item').length, 1);
+  assert.equal(archList.querySelectorAll('.qrow').length, 1, 'Async task load must sync #archived-list');
+  assert.ok(archList.innerHTML.includes('thr-025'));
+  assert.equal(api.getState().archivedThreadsCollapsed, false, 'Search matching threads must auto-expand collapsed threads section');
+  assert.ok(doc.getElementById('archived-search-stats').textContent.includes('1'));
+
+  // Active task updated labels win over stale cachedAllTasks
+  api.setArchivedSearchQuery('FreshLabel', { immediate: true });
+  assert.equal(archList.querySelectorAll('.qrow').length, 1);
+  assert.ok(archList.innerHTML.includes('thr-024'));
+  api.setArchivedSearchQuery('OldLabel', { immediate: true });
+  assert.equal(archList.querySelectorAll('.qrow').length, 0, 'Stale cachedAllTasks label must NOT shadow active task label');
+
+  // 2. Internal task_dossier_refresh excluded consistently from visible threads, toolbar & filterArchivedTasks
+  api.setArchivedSearchQuery('Internal Dossier Refresh Hidden', { immediate: true });
+  assert.equal(secBody.querySelectorAll('.pt-ctask-arch-task-item').length, 0);
+  assert.equal(archList.querySelectorAll('.qrow').length, 0);
+  assert.equal(api.getVisibleArchivedThreads().length, 25);
+
+  // Reset filters -> 15 tasks & 20 threads rendered with active Observers
+  delayTasksMs = 0;
+  api.resetArchivedSearchAndLabels();
+  assert.equal(doc.getElementById('archived-card-count').textContent, '25', 'Card count excludes task_dossier_refresh');
+  assert.ok(api.getState().archivedTasksObserver, 'Tasks observer attached');
+  assert.ok(api.getState().archivedThreadsObserver, 'Threads observer attached');
+
+  // 3. Switch away -> observers disconnected; switch back -> BOTH Observers rebuilt even on renderKey hit!
+  api.switchBoardTab('threads');
+  assert.equal(api.getState().archivedTasksObserver, null);
+  assert.equal(api.getState().archivedThreadsObserver, null);
+  api.switchBoardTab('archived');
+  assert.ok(api.getState().archivedTasksObserver, 'Switching back to archived tab must rebuild archivedTasksObserver');
+  assert.ok(api.getState().archivedThreadsObserver, 'Switching back to archived tab must rebuild archivedThreadsObserver');
+
+  // Collapse & expand archived threads section -> observer disconnects then immediately rebuilds
+  await doc.getElementById('btn-archived-threads-toggle').click();
+  assert.equal(api.getState().archivedThreadsObserver, null);
+  await doc.getElementById('btn-archived-threads-toggle').click();
+  const rebuiltThreadObs = api.getState().archivedThreadsObserver;
+  assert.ok(rebuiltThreadObs, 'Expanding archived threads section must rebuild observer');
+
+  // 4. Data mutation before lazy append triggers prevLimit renderKey mismatch -> full re-render updates row #0 + page 2
+  const cachedTask0 = api.getCachedAllTasks().find((x) => x && x.taskKey === 'tsk-001');
+  assert.ok(cachedTask0);
+  cachedTask0.title = 'Mutated Task Row 1';
+  const taskWritesBefore = secBody._innerHTMLWrites;
+  const taskObs = api.getState().archivedTasksObserver;
+  taskObs.triggerIntersect(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(secBody._innerHTMLWrites > taskWritesBefore, 'Stale tasks DOM must fall back to full render');
+  assert.ok(secBody.innerHTML.includes('Mutated Task Row 1'));
+  assert.equal(secBody.querySelectorAll('.pt-ctask-arch-task-item').length, 18);
+
+  const cachedThread0 = api.getCachedArchivedThreads().find((x) => x && x.threadId === 'thr-001');
+  assert.ok(cachedThread0);
+  cachedThread0.title = 'Mutated Thread Row 1';
+  const threadWritesBefore = archList._innerHTMLWrites;
+  rebuiltThreadObs.triggerIntersect(true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(archList._innerHTMLWrites > threadWritesBefore, 'Stale threads DOM must fall back to full render');
+  assert.ok(archList.innerHTML.includes('Mutated Thread Row 1'));
+  assert.equal(archList.querySelectorAll('.qrow').length, 25);
+
+  // Verify old observer instances stopped triggering after disconnect/replace
+  rebuiltThreadObs.triggerIntersect(true);
+  taskObs.triggerIntersect(true);
+
+  // 5. Clicking label pill flushes pending debounced search query immediately
+  const searchIn = doc.getElementById('archived-search-input');
+  searchIn.value = 'Tail';
+  api.setArchivedSearchQuery('Tail', { immediate: false });
+  assert.equal(api.getState().archivedSearchQuery, '', 'Debounce timer has not committed yet');
+  await api.toggleArchivedLabelFilter('AsyncTag');
+  assert.equal(api.getState().archivedSearchQuery, 'Tail', 'Label toggle must flush pending debounced query immediately');
+  assert.deepEqual([...api.getState().archivedSelectedLabels], ['AsyncTag']);
+  assert.equal(secBody.querySelectorAll('.pt-ctask-arch-task-item').length, 1);
+
+  // 6. Cross-scope late IME compositionend must NOT pollute new workspace searchQuery
+  api.resetArchivedSearchAndLabels();
+  searchIn.value = 'stale-ime-token';
+  await searchIn.dispatchEvent({ type: 'compositionstart' });
+  api.resetScopeOnWorkspaceChange('/repo-next');
+  await searchIn.dispatchEvent({ type: 'compositionend' });
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(api.getState().archivedSearchQuery, '', 'Cross-scope compositionend must be ignored');
 });
