@@ -1690,3 +1690,239 @@ test('Issue #73 [thr-583 P3 Regressions]: sessions-index fallback + >2MB bomb re
     removeTestTempDir(root);
   }
 });
+
+test('Issue #73 [thr-588 P2-1 & P3-1 Regressions]: 2MB single-line length tracking preserves >2MB files with <2MB progress/sidechain crossing 2MB, and gitBranch always beats git_branch regardless of order', async () => {
+  resetExternalClaudeSessionsCache();
+  resetExternalCodexSessionsCache();
+  const root = makeTestTempDir('pt-claude-thr588-p2p3-');
+  try {
+    const repo = join(root, 'repo-p2');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    const claudeProjects = join(root, 'claude-projects');
+    const projDir = join(claudeProjects, '-repo-p2');
+    mkdirSync(projDir, { recursive: true });
+
+    const sidProgressCross2Mb = '77777777-7777-4777-8777-777777777701';
+    const sidSidechainCross2Mb = '77777777-7777-4777-8777-777777777702';
+    const sidShortLinesCross2Mb = '77777777-7777-4777-8777-777777777703';
+    const sidSnakeBeforeCamelShort = '77777777-7777-4777-8777-777777777704';
+    const sidSnakeBeforeCamelChunked = '77777777-7777-4777-8777-777777777705';
+    const sidCrossLineBranch = '77777777-7777-4777-8777-777777777706';
+    const sidSnakeBeforeCamelPrefixOver2Mb = '77777777-7777-4777-8777-777777777707';
+
+    // Helper: builds valid ~1.95MB head + >=100KB crossing line (>2MB total) via two shapes:
+    // Shape A (head chunk crosses 512KB -> Stage 2 reads up to ~1.95MB where a ~140KB non-dialogue line crosses 2MB offset)
+    const writeMixedShape2MbFile = (sid, crossingRecord) => {
+      const firstValidLine = JSON.stringify({
+        type: 'user',
+        isSidechain: false,
+        cwd: repo,
+        timestamp: '2026-12-08T01:00:00Z',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'M'.repeat(1880 * 1024) } },
+            { type: 'text', text: `Start ${sid}` },
+          ],
+        },
+      });
+      // Pad with short valid lines up to ~1.95MB before inserting the >=100KB line crossing 2MB
+      const fillerShortLines = [];
+      let totalHeadBytes = Buffer.byteLength(firstValidLine) + 1;
+      let idx = 0;
+      while (totalHeadBytes < 1950 * 1024) {
+        const line = JSON.stringify({
+          type: 'user',
+          isSidechain: false,
+          timestamp: '2026-12-08T01:01:00Z',
+          message: { role: 'user', content: `Short turn #${idx++} padding` },
+        });
+        fillerShortLines.push(line);
+        totalHeadBytes += Buffer.byteLength(line) + 1;
+      }
+      const tailLine = JSON.stringify({
+        type: 'assistant',
+        cwd: repo,
+        timestamp: '2026-12-08T01:05:00Z',
+        message: { id: `msg-${sid}`, model: 'claude-sonnet-4-6', role: 'assistant', content: [{ type: 'text', text: 'Done crossing 2MB cleanly' }] },
+      });
+      writeFileSync(
+        join(projDir, `${sid}.jsonl`),
+        [firstValidLine, ...fillerShortLines, crossingRecord, tailLine].join('\n') + '\n',
+        'utf8',
+      );
+    };
+
+    const bigProgressLine = JSON.stringify({
+      type: 'progress',
+      timestamp: '2026-12-08T01:02:00Z',
+      data: 'P'.repeat(140 * 1024),
+    });
+    const bigSidechainLine = JSON.stringify({
+      type: 'assistant',
+      isSidechain: true,
+      timestamp: '2026-12-08T01:02:00Z',
+      message: { role: 'assistant', content: [{ type: 'text', text: 'S'.repeat(140 * 1024) }] },
+    });
+
+    writeMixedShape2MbFile(sidProgressCross2Mb, bigProgressLine);
+    writeMixedShape2MbFile(sidSidechainCross2Mb, bigSidechainLine);
+
+    // Shape B: ~1.95MB pure short lines followed immediately by >=100KB progress line crossing 2MB
+    {
+      const headShortLines = [
+        JSON.stringify({
+          type: 'user',
+          isSidechain: false,
+          cwd: repo,
+          timestamp: '2026-12-08T02:00:00Z',
+          message: { role: 'user', content: 'Pure short lines opener' },
+        }),
+      ];
+      let bytes = Buffer.byteLength(headShortLines[0]) + 1;
+      while (bytes < 1950 * 1024) {
+        const sLine = JSON.stringify({
+          type: 'assistant',
+          isSidechain: false,
+          timestamp: '2026-12-08T02:01:00Z',
+          message: { role: 'assistant', model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'Short padding entry ' + 'A'.repeat(240) }] },
+        });
+        headShortLines.push(sLine);
+        bytes += Buffer.byteLength(sLine) + 1;
+      }
+      const tailLine = JSON.stringify({
+        type: 'assistant',
+        isSidechain: false,
+        timestamp: '2026-12-08T02:05:00Z',
+        message: { role: 'assistant', model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'End after progress' }] },
+      });
+      writeFileSync(
+        join(projDir, `${sidShortLinesCross2Mb}.jsonl`),
+        [...headShortLines, bigProgressLine, tailLine].join('\n') + '\n',
+        'utf8',
+      );
+    }
+
+    // P3-1: git_branch placed BEFORE gitBranch on both short JSON line and >900KB chunked prefix line
+    writeFileSync(
+      join(projDir, `${sidSnakeBeforeCamelShort}.jsonl`),
+      JSON.stringify({
+        type: 'user',
+        isSidechain: false,
+        git_branch: 'feat/snake-first',
+        gitBranch: 'feat/camel-wins',
+        cwd: repo,
+        timestamp: '2026-12-08T03:00:00Z',
+        message: { role: 'user', content: 'Snake before camel short' },
+      }) + '\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(projDir, `${sidSnakeBeforeCamelChunked}.jsonl`),
+      JSON.stringify({
+        type: 'user',
+        isSidechain: false,
+        git_branch: 'feat/snake-chunked',
+        gitBranch: 'feat/camel-chunked-wins',
+        cwd: repo,
+        timestamp: '2026-12-08T03:01:00Z',
+        message: {
+          role: 'user',
+          content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'B'.repeat(900 * 1024) } }],
+        },
+      }) + '\n',
+      'utf8',
+    );
+    // >2MB single line forces scanClaudeLinePrefixMeta truncation (JSON.parse never sees this line)
+    writeFileSync(
+      join(projDir, `${sidSnakeBeforeCamelPrefixOver2Mb}.jsonl`),
+      [
+        JSON.stringify({
+          type: 'user',
+          isSidechain: false,
+          git_branch: 'feat/snake-prefix-ignored',
+          gitBranch: 'feat/camel-prefix-wins',
+          cwd: repo,
+          timestamp: '2026-12-08T03:01:30Z',
+          message: {
+            role: 'user',
+            content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'P'.repeat(2200 * 1024) } }],
+          },
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          isSidechain: false,
+          timestamp: '2026-12-08T03:01:45Z',
+          message: { role: 'assistant', model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'Over 2MB prefix reply' }] },
+        }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    // Cross-line rule parity: large prefix line starts on feat/initial, next dialogue line updates to feat/switched
+    writeFileSync(
+      join(projDir, `${sidCrossLineBranch}.jsonl`),
+      [
+        JSON.stringify({
+          type: 'user',
+          isSidechain: false,
+          gitBranch: 'feat/initial',
+          cwd: repo,
+          timestamp: '2026-12-08T03:02:00Z',
+          message: {
+            role: 'user',
+            content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'C'.repeat(600 * 1024) } }],
+          },
+        }),
+        JSON.stringify({
+          type: 'progress',
+          gitBranch: 'feat/ignored-progress',
+          timestamp: '2026-12-08T03:03:00Z',
+        }),
+        JSON.stringify({
+          type: 'assistant',
+          isSidechain: false,
+          git_branch: 'feat/switched-snake',
+          gitBranch: 'feat/switched-camel',
+          timestamp: '2026-12-08T03:04:00Z',
+          message: { role: 'assistant', model: 'claude-sonnet-4-6', content: [{ type: 'text', text: 'Switched branch reply' }] },
+        }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    // Verify Sync discovery
+    resetExternalClaudeSessionsCache();
+    const syncRes = discoverExternalClaudeSessions({ projectsDir: claudeProjects, repoRoot: repo, forceRefresh: true });
+    const syncById = new Map(syncRes.sessions.map((s) => [s.sessionId, s]));
+    assert.equal(syncById.has(sidProgressCross2Mb), true, 'P2-1 sync: progress line crossing 2MB must keep session');
+    assert.equal(syncById.has(sidSidechainCross2Mb), true, 'P2-1 sync: isSidechain line crossing 2MB must keep session');
+    assert.equal(syncById.has(sidShortLinesCross2Mb), true, 'P2-1 sync: ~1.95MB short lines + >=100KB progress crossing 2MB must keep session');
+    assert.equal(syncById.get(sidSnakeBeforeCamelShort)?.branch, 'feat/camel-wins', 'P3-1 sync short: gitBranch beats earlier git_branch');
+    assert.equal(syncById.get(sidSnakeBeforeCamelChunked)?.branch, 'feat/camel-chunked-wins', 'P3-1 sync chunked: gitBranch beats earlier git_branch');
+    assert.equal(
+      syncById.get(sidSnakeBeforeCamelPrefixOver2Mb)?.branch,
+      'feat/camel-prefix-wins',
+      'P3-1 sync >2MB prefix scan: gitBranch beats earlier git_branch even when line truncates before end',
+    );
+    assert.equal(syncById.get(sidCrossLineBranch)?.branch, 'feat/switched-camel', 'P3-1 sync cross-line: later dialogue gitBranch updates prior line');
+
+    // Verify Async discovery
+    resetExternalClaudeSessionsCache();
+    const asyncRes = await discoverExternalClaudeSessionsAsync({ projectsDir: claudeProjects, repoRoot: repo, forceRefresh: true });
+    const asyncById = new Map(asyncRes.sessions.map((s) => [s.sessionId, s]));
+    assert.equal(asyncById.has(sidProgressCross2Mb), true, 'P2-1 async: progress line crossing 2MB must keep session');
+    assert.equal(asyncById.has(sidSidechainCross2Mb), true, 'P2-1 async: isSidechain line crossing 2MB must keep session');
+    assert.equal(asyncById.has(sidShortLinesCross2Mb), true, 'P2-1 async: ~1.95MB short lines + >=100KB progress crossing 2MB must keep session');
+    assert.equal(asyncById.get(sidSnakeBeforeCamelShort)?.branch, 'feat/camel-wins', 'P3-1 async short: gitBranch beats earlier git_branch');
+    assert.equal(asyncById.get(sidSnakeBeforeCamelChunked)?.branch, 'feat/camel-chunked-wins', 'P3-1 async chunked: gitBranch beats earlier git_branch');
+    assert.equal(
+      asyncById.get(sidSnakeBeforeCamelPrefixOver2Mb)?.branch,
+      'feat/camel-prefix-wins',
+      'P3-1 async >2MB prefix scan: gitBranch beats earlier git_branch even when line truncates before end',
+    );
+    assert.equal(asyncById.get(sidCrossLineBranch)?.branch, 'feat/switched-camel', 'P3-1 async cross-line: later dialogue gitBranch updates prior line');
+  } finally {
+    removeTestTempDir(root);
+  }
+});

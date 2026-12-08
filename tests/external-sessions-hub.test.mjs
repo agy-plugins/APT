@@ -256,21 +256,74 @@ export class SidecarApp {
     'utf8',
   );
 
+  const cpLogPath = join(tempRoot, 'all-cp-invocations.jsonl');
   const mockCpWrapperPath = join(tempRoot, 'hub-mock-ssh-cp.mjs');
   writeFileSync(
     mockCpWrapperPath,
     `import * as realCp from 'pt-real-cp';
 import { appendFileSync } from 'node:fs';
 export * from 'pt-real-cp';
+const CP_LOG = ${JSON.stringify(cpLogPath)};
 const SSH_LOG = ${JSON.stringify(sshLogPath)};
+function isSshCommand(file, args) {
+  const f = String(file || '').trim();
+  const base = f.split(/[/\\\\]/).pop() || '';
+  if (/^ssh(?:\\.exe)?$/i.test(base)) return true;
+  if (Array.isArray(args) && args.some((a) => /(?:^|[/\\\\])ssh(?:\\.exe)?$/i.test(String(a || '')))) return true;
+  return false;
+}
+function recordInvocation(fnName, file, args) {
+  const cmdArgs = Array.isArray(args) ? args.map((x) => String(x)) : [];
+  try {
+    appendFileSync(CP_LOG, JSON.stringify({ fn: fnName, file: String(file || ''), args: cmdArgs }) + '\\n', 'utf8');
+  } catch {
+    // Ignore logging error
+  }
+  if (isSshCommand(file, args)) {
+    try {
+      appendFileSync(SSH_LOG, fnName + ' ' + String(file || '') + ' ' + cmdArgs.join(' ') + '\\n', 'utf8');
+    } catch {
+      // Ignore logging error
+    }
+  }
+}
 export function execFile(file, args, options, callback) {
-  appendFileSync(SSH_LOG, String(file) + ' ' + (Array.isArray(args) ? args.join(' ') : '') + '\\n', 'utf8');
+  const actualArgs = Array.isArray(args) ? args : [];
+  recordInvocation('execFile', file, actualArgs);
   return realCp.execFile(file, args, options, callback);
 }
+export function execFileSync(file, args, options) {
+  const actualArgs = Array.isArray(args) ? args : [];
+  recordInvocation('execFileSync', file, actualArgs);
+  return realCp.execFileSync(file, args, options);
+}
 export function spawn(file, args, options) {
-  appendFileSync(SSH_LOG, String(file) + ' ' + (Array.isArray(args) ? args.join(' ') : '') + '\\n', 'utf8');
+  const actualArgs = Array.isArray(args) ? args : [];
+  recordInvocation('spawn', file, actualArgs);
   return realCp.spawn(file, args, options);
 }
+export function spawnSync(file, args, options) {
+  const actualArgs = Array.isArray(args) ? args : [];
+  recordInvocation('spawnSync', file, actualArgs);
+  return realCp.spawnSync(file, args, options);
+}
+export function exec(command, options, callback) {
+  recordInvocation('exec', command, []);
+  return realCp.exec(command, options, callback);
+}
+export function execSync(command, options) {
+  recordInvocation('execSync', command, []);
+  return realCp.execSync(command, options);
+}
+export default {
+  ...realCp,
+  execFile,
+  execFileSync,
+  spawn,
+  spawnSync,
+  exec,
+  execSync,
+};
 `,
     'utf8',
   );
@@ -287,7 +340,7 @@ export async function resolve(specifier, ctx, nextResolve) {
   if (specifier === 'pt-real-cp') {
     return { url: 'node:child_process', shortCircuit: true };
   }
-  if (specifier === 'node:child_process' && String(ctx?.parentURL || '').includes('claude-ssh.mjs')) {
+  if (specifier === 'node:child_process' && String(ctx?.parentURL || '') !== MOCK_CP_URL) {
     return { url: MOCK_CP_URL, shortCircuit: true };
   }
   return nextResolve(specifier, ctx);
@@ -1162,6 +1215,15 @@ test('Issue #73 Phase 2 static & hygiene contracts: rev 30, 40 capabilities, ext
     }
   }
 
+  // zh-TW Issue #73 terminology consistency: use 封存 / 恢復 consistently (never mix 歸檔 or 復原)
+  const zhTw = i18nCtx.I18N['zh-TW'];
+  for (const key of Object.keys(zhTw)) {
+    if (!key.startsWith('extSession')) continue;
+    const sample = typeof zhTw[key] === 'function' ? String(zhTw[key](5, 2)) : String(zhTw[key]);
+    assert.equal(sample.includes('歸檔'), false, `zh-TW.${key} must use 封存 consistently (found 歸檔)`);
+    assert.equal(sample.includes('復原'), false, `zh-TW.${key} must use 恢復 consistently (found 復原)`);
+  }
+
   // CSS discipline: 19 infinite blocks, 0 transition: all, 0 bare var(--pt-surface), theme & <=400px coverage
   const strippedCss = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
   const infMatches = strippedCss.match(/animation\s*:[^;}]*\binfinite\b/g) || [];
@@ -1361,6 +1423,20 @@ test('Issue #73 Phase 2 Sidecar HTTP E2E: /api/external_sessions*, POST-only arc
     existsSync(sshLogPath) ? readFileSync(sshLogPath, 'utf8').trim() : '',
     '',
     'Zero implicit SSH dials allowed during /api/external_sessions scan',
+  );
+  const cpLogPath = join(tempRoot, 'all-cp-invocations.jsonl');
+  const cpEntries = existsSync(cpLogPath)
+    ? readFileSync(cpLogPath, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    : [];
+  assert.ok(cpEntries.length > 0, 'Universal node:child_process interceptor must capture non-SSH git commands');
+  assert.deepEqual(
+    cpEntries.filter((e) => /(?:^|[/\\])ssh(?:\.exe)?$/i.test(String(e.file || ''))),
+    [],
+    'Zero ssh subprocess launches allowed across ALL modules during settings_save & /api/external_sessions scan',
   );
   const returnedPairs = listAll.json.sessions.map((s) => `${s.engine}:${s.sessionId}`);
   assert.equal(returnedPairs.includes(`codex:${sharedUuid}`), true);

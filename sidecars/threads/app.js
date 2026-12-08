@@ -5211,18 +5211,18 @@
       extSessionArchiveBtnTip: '僅於 APT 本機可逆軟封存（不會修改 ~/.codex/ 與 ~/.claude/ 原檔案）',
       extSessionBatchArchiveTip: '將目前篩選檢視中的活躍外部工作階段批次於 APT 本機軟封存',
       extSessionBatchArchiveCappedTip: (n, total) =>
-        `目前檢視共 ${total} 個活躍外部工作階段，單次最多於 APT 本機軟封存 ${n} 個；本次將封存前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續歸檔`,
+        `目前檢視共 ${total} 個活躍外部工作階段，單次最多於 APT 本機軟封存 ${n} 個；本次將封存前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續封存`,
       extSessionUnarchiveBtnTip: '無損恢復至外部工作階段活躍清單',
       extSessionBatchUnarchiveTip: '一鍵無損恢復目前篩選檢視中的全部已封存外部工作階段',
       extSessionBatchUnarchiveCappedTip: (n, total) =>
-        `目前檢視共 ${total} 個已封存外部工作階段，單次最多無損復原 ${n} 個；本次將復原前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續復原`,
+        `目前檢視共 ${total} 個已封存外部工作階段，單次最多無損恢復 ${n} 個；本次將恢復前 ${n} 個，剩餘 ${Math.max(0, total - n)} 個可再次點擊繼續恢復`,
       extSessionArchiveModalTitleSingle: '封存外部工作階段',
       extSessionArchiveModalTitleBatch: '批次封存外部工作階段',
       extSessionArchiveModalHeadlineBatch: (n, totalCount) => {
         const total = Number(totalCount);
         if (Number.isFinite(total) && total > n) {
           const rem = total - n;
-          return `確認於本機歸檔前 ${n} 個活躍外部工作階段？（共 ${total} 個，單次最多 ${n} 個，剩餘 ${rem} 個可再次點擊繼續歸檔）`;
+          return `確認於本機封存前 ${n} 個活躍外部工作階段？（共 ${total} 個，單次最多 ${n} 個，剩餘 ${rem} 個可再次點擊繼續封存）`;
         }
         return `確認於本機封存目前檢視的 ${n} 個活躍外部工作階段？`;
       },
@@ -5233,14 +5233,14 @@
       extSessionArchiveSuccessBatchToast: (n, remainingCount) => {
         const rem = Number(remainingCount);
         return Number.isFinite(rem) && rem > 0
-          ? `已歸檔 ${n} 個外部工作階段，目前檢視剩餘 ${rem} 個可繼續點擊批次歸檔`
+          ? `已於本機封存 ${n} 個外部工作階段，目前檢視剩餘 ${rem} 個可繼續點擊批次封存`
           : `已於 APT 本機批次封存 ${n} 個外部工作階段`;
       },
       extSessionUnarchiveSuccessSingleToast: '已無損恢復至外部工作階段活躍清單',
       extSessionUnarchiveSuccessBatchToast: (n, remainingCount) => {
         const rem = Number(remainingCount);
         return Number.isFinite(rem) && rem > 0
-          ? `已復原 ${n} 個外部工作階段，目前檢視剩餘 ${rem} 個已封存工作階段可繼續批次復原`
+          ? `已無損恢復 ${n} 個外部工作階段，目前檢視剩餘 ${rem} 個已封存工作階段可繼續點擊批次恢復`
           : `已無損恢復 ${n} 個外部工作階段`;
       },
       extSessionArchiveErrToast: '封存外部工作階段失敗',
