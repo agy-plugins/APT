@@ -1882,6 +1882,7 @@ async function handleSaveSettings(data = {}) {
       prevEffClaude?.ssh?.sshBinaryPath || '',
       prevEffClaude?.ssh?.remoteBinaryPath || '',
       prevEffClaude?.ssh?.remoteCwd || '',
+      prevEffClaude?.ssh?.mirrorRoot || '',
       prevEffClaude?.ssh?.connectTimeoutSec ?? null,
     ]);
     const res = await saveSettingsWithFastResponse(data);
@@ -1902,6 +1903,7 @@ async function handleSaveSettings(data = {}) {
         nextEffClaude.ssh?.sshBinaryPath || '',
         nextEffClaude.ssh?.remoteBinaryPath || '',
         nextEffClaude.ssh?.remoteCwd || '',
+        nextEffClaude.ssh?.mirrorRoot || '',
         nextEffClaude.ssh?.connectTimeoutSec ?? null,
       ]);
       if (

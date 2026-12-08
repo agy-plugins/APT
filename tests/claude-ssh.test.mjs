@@ -5,11 +5,13 @@ import test from 'node:test';
 import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
 import { probeClaudeEnvironment, resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
 import {
+  assertValidRemoteMirrorClaudeArgs,
   buildClaudeSshExecArgs,
   buildRemoteClaudeTurnCommand,
   buildSshTransportArgs,
   CLAUDE_SSH_DEFAULTS,
   CLAUDE_SSH_HOST_RE,
+  CLAUDE_SSH_MIRROR_LIMITS,
   CLAUDE_SSH_MODE_SET,
   CLAUDE_SSH_PROBE_CACHE_TTL_MS,
   CLAUDE_SSH_REMOTE_PATH_RE,
@@ -27,6 +29,7 @@ import {
   shellQuotePosix,
   validateClaudeSshConfigPatch,
   validateClaudeSshHost,
+  validateClaudeSshMirrorRoot,
   validateClaudeSshPathMappings,
   validateClaudeSshPort,
   validateClaudeSshRemotePath,
@@ -610,4 +613,113 @@ test('killRemoteClaudeProcess verifies APT_SSH_RUN_TOKEN and escalates TERM -> s
   assert.equal(invalidPid.ok, false);
   assert.equal(invalidPid.verified, false);
   assert.equal(invalidPid.status, 'invalid_remote_pid');
+});
+
+test('remote_mirror tri-state SSH config validation, defaults, CLI arg enforcement, and turn wrapper', () => {
+  assert.equal(CLAUDE_SSH_MODE_SET.has('remote_mirror'), true);
+  assert.equal(CLAUDE_SSH_MODE_SET.size, 3);
+  assert.equal(CLAUDE_SSH_DEFAULTS.mirrorRoot, '~/.apt-mirrors');
+  assert.equal(CLAUDE_SSH_DEFAULTS.maxBundleBytes, 50 * 1024 * 1024);
+  assert.equal(CLAUDE_SSH_DEFAULTS.snapshotTtlHours, 24);
+  assert.equal(CLAUDE_SSH_DEFAULTS.maxSnapshots, 8);
+  assert.equal(CLAUDE_SSH_DEFAULTS.cleanupMirrorOnArchive, true);
+
+  assert.equal(validateClaudeSshMirrorRoot('~/.apt-mirrors', { required: true }), '~/.apt-mirrors');
+  assert.equal(validateClaudeSshMirrorRoot('/var/tmp/apt-mirrors/', { required: true }), '/var/tmp/apt-mirrors');
+  for (const badMirror of ['/', '~/', '~/../escape', '/tmp/a;rm', '~/bad`id`', '/tmp/a\u00b7b', '/tmp/bad\nline']) {
+    assert.throws(() => validateClaudeSshMirrorRoot(badMirror, { required: true }), { statusCode: 400 });
+  }
+
+  const normalized = normalizeClaudeSshConfig({
+    mode: 'remote_mirror',
+    host: 'work-vm',
+    mirrorRoot: '/srv/apt-mirrors',
+    maxBundleBytes: 8 * 1024 * 1024,
+    snapshotTtlHours: 48,
+    maxSnapshots: 12,
+    cleanupMirrorOnArchive: false,
+    serialOnly: false,
+  });
+  assert.equal(normalized.mode, 'remote_mirror');
+  assert.equal(normalized.mirrorRoot, '/srv/apt-mirrors');
+  assert.equal(normalized.maxBundleBytes, 8 * 1024 * 1024);
+  assert.equal(normalized.snapshotTtlHours, 48);
+  assert.equal(normalized.maxSnapshots, 12);
+  assert.equal(normalized.cleanupMirrorOnArchive, false);
+  assert.equal(normalized.serialOnly, false);
+
+  const patchOk = validateClaudeSshConfigPatch({
+    mode: 'remote_mirror',
+    host: 'work-vm',
+    mirrorRoot: '~/.apt-mirrors',
+    maxBundleBytes: CLAUDE_SSH_MIRROR_LIMITS.minBundleBytes,
+    snapshotTtlHours: 24,
+    maxSnapshots: 8,
+    cleanupMirrorOnArchive: true,
+    serialOnly: false,
+  });
+  assert.equal(patchOk.ok, true);
+
+  const inheritOk = validateClaudeSshConfigPatch({ mode: 'inherit' }, { isProjectOverride: true });
+  assert.equal(inheritOk.ok, true);
+
+  for (const badPatch of [
+    { mode: 'remote_mirror', maxBundleBytes: 128 },
+    { mode: 'remote_mirror', maxBundleBytes: CLAUDE_SSH_MIRROR_LIMITS.maxBundleBytes + 1 },
+    { mode: 'remote_mirror', snapshotTtlHours: 0 },
+    { mode: 'remote_mirror', snapshotTtlHours: 721 },
+    { mode: 'remote_mirror', maxSnapshots: 0 },
+    { mode: 'remote_mirror', maxSnapshots: 65 },
+    { mode: 'remote_mirror', mirrorRoot: '/' },
+    { mode: 'remote_mirror', cleanupMirrorOnArchive: 'yes' },
+  ]) {
+    assert.equal(validateClaudeSshConfigPatch(badPatch).ok, false);
+  }
+
+  const mirrorArgs = buildClaudeSshExecArgs({
+    sshMode: 'remote_mirror',
+    sessionId: 'sess-123',
+    model: 'sonnet',
+    effort: 'high',
+  });
+  assert.equal(mirrorArgs.includes('--resume'), true);
+  assert.equal(mirrorArgs.includes('--bare'), false);
+  assert.equal(mirrorArgs.includes('--input-format'), false);
+  assert.equal(mirrorArgs[mirrorArgs.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(mirrorArgs[mirrorArgs.indexOf('--tools') + 1], 'Read,Grep,Glob');
+  assert.equal(mirrorArgs[mirrorArgs.indexOf('--setting-sources') + 1], 'user');
+  assert.equal(mirrorArgs.includes('--strict-mcp-config'), true);
+  assert.equal(mirrorArgs[mirrorArgs.indexOf('--disallowedTools') + 1], 'mcp__*');
+  assertValidRemoteMirrorClaudeArgs(mirrorArgs);
+
+  assert.throws(() => assertValidRemoteMirrorClaudeArgs(['-p', '--permission-mode', 'bypassPermissions']), {
+    statusCode: 400,
+  });
+  assert.throws(
+    () =>
+      assertValidRemoteMirrorClaudeArgs([
+        '--permission-mode',
+        'dontAsk',
+        '--tools',
+        'Read,Bash',
+        '--setting-sources',
+        'user',
+        '--strict-mcp-config',
+        '--disallowedTools',
+        'mcp__*',
+      ]),
+    { statusCode: 400 },
+  );
+
+  const cmd = buildRemoteClaudeTurnCommand({
+    sshMode: 'remote_mirror',
+    remoteBinaryPath: '~/.local/bin/claude',
+    remoteWorkDir: '/home/dev/.apt-mirrors/snapshots/th-thr-607',
+    runToken: 'tok_mirror_1234',
+    claudeArgs: mirrorArgs,
+  });
+  const inner = unwrapExecShC(cmd);
+  assert.match(inner, /cd '\/home\/dev\/\.apt-mirrors\/snapshots\/th-thr-607'/);
+  assert.match(inner, /APT_SSH_RUN_TOKEN='tok_mirror_1234'/);
+  assert.match(inner, /exec "\$HOME"\/'\.local\/bin\/claude'/);
 });
