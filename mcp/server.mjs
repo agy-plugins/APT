@@ -271,6 +271,11 @@ const TOOLS = [
               type: 'array',
               items: { type: 'string' },
             },
+            targetWorktreePath: {
+              type: 'string',
+              description:
+                'Optional isolated worktree directory path inside the bound repository or its sibling .worktrees directory.',
+            },
           },
           additionalProperties: false,
         },

@@ -32,12 +32,21 @@ import {
   validateClaudeSshRemotePath,
 } from '../lib/engines/claude-ssh.mjs';
 
+function unwrapExecShC(wrappedCmd) {
+  assert.equal(typeof wrappedCmd, 'string');
+  assert.ok(
+    wrappedCmd.startsWith("exec /bin/sh -c '") && wrappedCmd.endsWith("'"),
+    `Expected exec /bin/sh -c '...' wrapper, got: ${wrappedCmd.slice(0, 80)}`,
+  );
+  return wrappedCmd.slice("exec /bin/sh -c '".length, -1).replace(/'\\''/g, "'");
+}
 function makeTmp(t, prefix = 'pt-ssh-unit-') {
   const dir = makeTestTempDir(prefix);
   resetClaudeSshProbeCache();
   resetClaudeProbeCache();
   t.after(() => {
-    resetClaudeSshProbeCache();
+    const dir = makeTestTempDir(prefix);
+  resetClaudeSshProbeCache();
     resetClaudeProbeCache();
     removeTestTempDir(dir);
   });
@@ -201,19 +210,22 @@ test('POSIX quoting, ~/ expansion via $HOME, SSH hardening flags, and physical -
   assert.equal(stdinArgs[stdinArgs.indexOf('--setting-sources') + 1], 'user');
   assert.equal(stdinArgs[stdinArgs.indexOf('--disallowedTools') + 1], 'mcp__*');
 
-  const cmd = buildRemoteClaudeTurnCommand({
+  const wrappedCmd = buildRemoteClaudeTurnCommand({
     sshMode: 'stdin_review',
     remoteWorkDir: '~/reviews',
     remoteBinaryPath: '~/.local/bin/claude',
     claudeArgs: stdinArgs,
     runToken: 'tok_abcdef123456',
   });
+  const cmd = unwrapExecShC(wrappedCmd);
   assert.match(cmd, /^cd "\$HOME"\/'reviews' \|\| exit 1;/);
   assert.match(cmd, /unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION;/);
-  assert.match(cmd, /export LANG=en_US\.UTF-8 LC_ALL=en_US\.UTF-8 APT_SSH_RUN_TOKEN='tok_abcdef123456';/);
+  assert.match(cmd, /en_US\.UTF-8/);
+  assert.match(cmd, /C\.UTF-8/);
+  assert.match(cmd, /export APT_SSH_RUN_TOKEN='tok_abcdef123456';/);
   assert.match(cmd, /printf '\{"type":"pt\.ssh_meta","remotePid":%d,"runToken":"%s"\}\\n' "\$\$" 'tok_abcdef123456';/);
   assert.match(cmd, /exec "\$HOME"\/'\.local\/bin\/claude' /);
-  assert.equal(cmd.includes('--bare'), false);
+  assert.equal(wrappedCmd.includes('--bare'), false);
 
   // Attempting to smuggle --bare or --resume under stdin_review throws
   assert.throws(
@@ -398,12 +410,18 @@ test('probeClaudeSshEnvironment scrubs PII, respects cacheOnly & full sig LRU ca
   assert.equal(CLAUDE_SSH_PROBE_CACHE_TTL_MS, 5 * 60 * 1000);
 
   let execCalls = 0;
+  const capturedTimeouts = [];
+  let lastProbeRemoteCmd = '';
   const mockExecFile = (file, args, opts, cb) => {
     execCalls += 1;
+    capturedTimeouts.push(opts?.timeout);
     assert.equal(file, fakeSsh);
     assert.ok(args.includes('BatchMode=yes'));
     const remoteCmd = args[args.length - 1];
+    lastProbeRemoteCmd = remoteCmd;
     assert.equal(remoteCmd.includes('--bare'), false);
+    const innerProbe = unwrapExecShC(remoteCmd);
+    assert.match(innerProbe, /C\.UTF-8/);
     const fakeStdout = [
       'PT_PROBE_BIN=1',
       'PT_PROBE_VER_START',
@@ -485,6 +503,35 @@ test('probeClaudeSshEnvironment scrubs PII, respects cacheOnly & full sig LRU ca
     execFileFn: mockExecFile,
   });
   assert.equal(execCalls, 3);
+  assert.ok(lastProbeRemoteCmd.startsWith("exec /bin/sh -c '"));
+
+  // Default timeout scales cleanly with Math.max((connectTimeoutSec + 5) * 1000, 15000)
+  assert.equal(capturedTimeouts[0], 15000);
+  await probeClaudeSshEnvironment({
+    ssh: {
+      host: 'dev@timeout-big-vm',
+      mode: 'stdin_review',
+      sshBinaryPath: fakeSsh,
+      connectTimeoutSec: 25,
+    },
+    disableCache: true,
+    platform: process.platform,
+    execFileFn: mockExecFile,
+  });
+  assert.equal(capturedTimeouts[capturedTimeouts.length - 1], 30000);
+
+  await probeClaudeSshEnvironment({
+    ssh: {
+      host: 'dev@timeout-small-vm',
+      mode: 'stdin_review',
+      sshBinaryPath: fakeSsh,
+      connectTimeoutSec: 3,
+    },
+    disableCache: true,
+    platform: process.platform,
+    execFileFn: mockExecFile,
+  });
+  assert.equal(capturedTimeouts[capturedTimeouts.length - 1], 15000);
 });
 
 test('killRemoteClaudeProcess verifies APT_SSH_RUN_TOKEN and escalates TERM -> sleep 1 -> KILL', async (t) => {
@@ -510,14 +557,29 @@ test('killRemoteClaudeProcess verifies APT_SSH_RUN_TOKEN and escalates TERM -> s
   });
   assert.equal(killedRes.ok, true);
   assert.equal(killedRes.killed, true);
+  assert.equal(killedRes.verified, true);
   assert.equal(killedRes.status, 'killed');
-  const remoteCmd = capturedArgs[capturedArgs.length - 1];
+  const wrappedRemoteCmd = capturedArgs[capturedArgs.length - 1];
+  const remoteCmd = unwrapExecShC(wrappedRemoteCmd);
   assert.match(remoteCmd, /\/proc\/\$RPID\/environ/);
   assert.match(remoteCmd, /ps eww -p "\$RPID"/);
   assert.match(remoteCmd, /APT_SSH_RUN_TOKEN=\$TOK/);
   assert.match(remoteCmd, /kill -TERM "\$TARGET"/);
   assert.match(remoteCmd, /sleep 1/);
   assert.match(remoteCmd, /kill -KILL "\$TARGET"/);
+
+  replyMarker = 'PT_REMOTE_KILL=already_exited';
+  const exitedRes = await killRemoteClaudeProcess({
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    remotePid: 43210,
+    runToken: 'tok_verify_998877',
+    platform: process.platform,
+    execFileFn: mockExec,
+  });
+  assert.equal(exitedRes.ok, true);
+  assert.equal(exitedRes.alreadyExited, true);
+  assert.equal(exitedRes.verified, true);
 
   replyMarker = 'PT_REMOTE_KILL=token_mismatch';
   const mismatchRes = await killRemoteClaudeProcess({
@@ -528,9 +590,14 @@ test('killRemoteClaudeProcess verifies APT_SSH_RUN_TOKEN and escalates TERM -> s
     platform: process.platform,
     execFileFn: mockExec,
   });
+  assert.equal(mismatchRes.ok, false);
   assert.equal(mismatchRes.killed, false);
+  assert.equal(mismatchRes.alreadyExited, false);
+  assert.equal(mismatchRes.verified, false);
   assert.equal(mismatchRes.pidMismatch, true);
   assert.equal(mismatchRes.status, 'token_mismatch');
+  assert.equal(mismatchRes.reason, 'token_mismatch');
+  assert.match(mismatchRes.error || '', /APT_SSH_RUN_TOKEN/);
 
   const invalidPid = await killRemoteClaudeProcess({
     host: 'work-vm',
@@ -541,5 +608,6 @@ test('killRemoteClaudeProcess verifies APT_SSH_RUN_TOKEN and escalates TERM -> s
     execFileFn: mockExec,
   });
   assert.equal(invalidPid.ok, false);
+  assert.equal(invalidPid.verified, false);
   assert.equal(invalidPid.status, 'invalid_remote_pid');
 });

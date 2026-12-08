@@ -11,6 +11,7 @@ import {
   isExcludedSensitiveOrLockPath,
   isFileBinaryHead,
   packStdinReviewPayload,
+  redactSecretsInHistoricalText,
   resolveValidatedReviewTargetDir,
   scanTextForHardcodedSecrets,
   validateReviewContextInput,
@@ -270,4 +271,126 @@ test('Secret scanning catches all 8 rule classes Fail-Closed without echoing raw
   assert.equal(isBinaryBuffer(Buffer.from([0x65, 0x00, 0x66])), true);
   assert.equal(isBinaryBuffer(Buffer.from('plain utf8 text', 'utf8')), false);
   assert.equal(isFileBinaryHead(join(repoDir, 'src', 'app.mjs')), false);
+});
+
+test('Phase 1.1 security regressions: ReDoS < 200ms, git diff hardening (--literal-pathspecs & noprefix/mnemonicPrefix), fail-closed diff parse, and Windows 8.3 short-name rejection', async (t) => {
+  // 1. P1-1: PEM regex ReDoS regression (10,000 spaces must complete < 200ms) + 64KB chunked single-line scan
+  const redosSpecimen = `${'-----BEGIN '}${' '.repeat(10_000)}X`;
+  const t0 = performance.now();
+  const redosScan = scanTextForHardcodedSecrets(redosSpecimen);
+  const elapsedMs = performance.now() - t0;
+  assert.equal(redosScan.ok, true);
+  assert.ok(elapsedMs < 200, `Expected ReDoS scan < 200ms, took ${elapsedMs.toFixed(2)}ms`);
+
+  const lateToken = `${'ghp_'}${'M9n8B7v6C5x4Z3a2S1d0F9g8H7j6'}`;
+  const hugeLine = `${'a'.repeat(70_000)} ${lateToken}`;
+  const chunkScan = scanTextForHardcodedSecrets(hugeLine);
+  assert.equal(chunkScan.ok, false);
+  assert.equal(chunkScan.findings[0].rule, 'github_token');
+
+  // Verify 64KB chunk overlap catches a secret spanning offset 65536
+  const crossBoundaryLine = `${'x'.repeat(65_530)} ${lateToken}`;
+  const overlapScan = scanTextForHardcodedSecrets(crossBoundaryLine);
+  assert.equal(overlapScan.ok, false);
+  assert.equal(overlapScan.findings[0].rule, 'github_token');
+
+  // Redact helper strips historical assistant secret examples cleanly
+  const sampleHistory = `Note: avoid ${'-----BEGIN '}${'RSA PRIVATE KEY-----'} and ${lateToken}`;
+  const redactedHist = redactSecretsInHistoricalText(sampleHistory);
+  assert.equal(scanTextForHardcodedSecrets(redactedHist).ok, true);
+
+  // 2. P2-1: Real repo with diff.noprefix=true & diff.mnemonicPrefix=true + glob metachar file (foo[1].mjs) alongside .env
+  const { tempRoot, repoDir } = makeTmpRepo(t, 'pt-packer-sec11-');
+  execFileSync('git', ['config', 'diff.noprefix', 'true'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'diff.mnemonicPrefix', 'true'], { cwd: repoDir, stdio: 'ignore' });
+  writeFileSync(join(repoDir, 'src', 'glob[1].mjs'), 'export const g = 1;\n', 'utf8');
+  writeFileSync(join(repoDir, '.env'), 'TOP=secret\n', 'utf8');
+  execFileSync('git', ['add', 'src/glob[1].mjs', '.env'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'add glob file'], { cwd: repoDir, stdio: 'ignore' });
+  writeFileSync(join(repoDir, 'src', 'glob[1].mjs'), 'export const g = 2;\n', 'utf8');
+  writeFileSync(join(repoDir, '.env'), 'TOP=changed\n', 'utf8');
+
+  const noprefixRes = await packStdinReviewPayload({
+    repoRoot: repoDir,
+    taskPrompt: 'Inspect unstaged with noprefix.',
+    reviewContext: { mode: 'unstaged' },
+  });
+  assert.deepEqual(noprefixRes.includedFiles, ['src/glob[1].mjs']);
+  assert.ok(noprefixRes.excludedFiles.some((e) => e.path === '.env'));
+  assert.equal(noprefixRes.payload.includes('TOP=changed'), false);
+
+  // Mock git verifying exact top-level -c flags, --literal-pathspecs, --src-prefix=a/, --dst-prefix=b/, --no-textconv, and POSIX '*' filename
+  const recordedGitCalls = [];
+  const mockWildcardRes = await packStdinReviewPayload({
+    repoRoot: repoDir,
+    taskPrompt: 'Inspect POSIX wildcard filename.',
+    reviewContext: { mode: 'staged' },
+    execFileFn: (_bin, args, _opts, cb) => {
+      recordedGitCalls.push(args);
+      if (args.includes('--name-only')) {
+        cb(null, 'src/wild*card.mjs\0.env\0', '');
+        return;
+      }
+      cb(
+        null,
+        'diff --git a/src/wild*card.mjs b/src/wild*card.mjs\nindex 111..222 100644\n--- a/src/wild*card.mjs\n+++ b/src/wild*card.mjs\n@@ -1 +1 @@\n-a\n+b\n',
+        '',
+      );
+    },
+  });
+  assert.deepEqual(mockWildcardRes.includedFiles, ['src/wild*card.mjs']);
+  const batchDiffCall = recordedGitCalls.find((a) => !a.includes('--name-only'));
+  assert.ok(batchDiffCall);
+  assert.ok(batchDiffCall.indexOf('--literal-pathspecs') > 0);
+  assert.ok(batchDiffCall.indexOf('--literal-pathspecs') < batchDiffCall.indexOf('diff'));
+  assert.ok(batchDiffCall.includes('diff.mnemonicPrefix=false'));
+  assert.ok(batchDiffCall.includes('diff.noprefix=false'));
+  assert.ok(batchDiffCall.includes('--no-textconv'));
+  assert.ok(batchDiffCall.includes('--src-prefix=a/'));
+  assert.ok(batchDiffCall.includes('--dst-prefix=b/'));
+
+  // Malformed diff header MUST Fail-Closed 400 claude_ssh_diff_parse_failed (no '<diff>' fallback!)
+  await assert.rejects(
+    () =>
+      packStdinReviewPayload({
+        repoRoot: repoDir,
+        taskPrompt: 'Malformed header test.',
+        reviewContext: { mode: 'unstaged' },
+        execFileFn: (_bin, args, _opts, cb) => {
+          if (args.includes('--name-only')) {
+            cb(null, 'src/app.mjs\0', '');
+            return;
+          }
+          cb(null, 'diff --git src/app.mjs src/app.mjs\n+injected=line\n', '');
+        },
+      }),
+    (err) => err.statusCode === 400 && err.code === 'claude_ssh_diff_parse_failed',
+  );
+
+  // 3. P3-2: Windows 8.3 short-name blocking in files and targetWorktreePath on Windows
+  if (process.platform === 'win32') {
+    for (const shortPath of ['GIT~1/config', 'ENV~1', 'sub/SEC~1.ENV']) {
+      assert.throws(
+        () => validateReviewContextInput({ mode: 'files', files: [shortPath] }),
+        (err) => err.statusCode === 400,
+        `Expected 8.3 short-name rejection for ${shortPath}`,
+      );
+    }
+    const shortTarget = join(tempRoot, '.worktrees', 'demo-repo', 'GIT~1');
+    mkdirSync(shortTarget, { recursive: true });
+    assert.throws(
+      () => resolveValidatedReviewTargetDir({ repoRoot: repoDir, targetWorktreePath: shortTarget }),
+      (err) => err.statusCode === 400,
+    );
+  } else {
+    assert.throws(
+      () =>
+        resolveValidatedReviewTargetDir({
+          repoRoot: repoDir,
+          targetWorktreePath: join(repoDir, 'ENV~1'),
+          platform: 'win32',
+        }),
+      (err) => err.statusCode === 400,
+    );
+  }
 });

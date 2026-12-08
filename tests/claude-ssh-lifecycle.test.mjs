@@ -31,6 +31,7 @@ import {
   manageTasks,
   maybeScheduleAutoDossierRefresh,
   normalizeKey,
+  releaseClaudeSshSerialLock,
   saveRegistry,
   saveSettings,
   saveSettingsWithFastResponse,
@@ -40,6 +41,13 @@ import {
 import { resetTranscriptCaches } from '../lib/transcript.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function unwrapExecShC(wrappedCmd) {
+  if (typeof wrappedCmd === 'string' && wrappedCmd.startsWith("exec /bin/sh -c '") && wrappedCmd.endsWith("'")) {
+    return wrappedCmd.slice("exec /bin/sh -c '".length, -1).replace(/'\\''/g, "'");
+  }
+  return String(wrappedCmd || '');
+}
 
 function makeEnv(t, prefix = 'pt-ssh-life-') {
   const tempRoot = makeTestTempDir(prefix);
@@ -157,10 +165,12 @@ test('stdin_review forbids Worktree & images (400 zero side-effect), trims state
   const mockSpawnTurn = ({ spawnTarget, args, cwd, promptText, eventsFilePath, onExit }) => {
     const pid = nextPid++;
     alivePids.add(pid);
-    const remoteCmd = args[args.length - 1] || '';
-    const tokMatch = /APT_SSH_RUN_TOKEN='([^']+)'/.exec(remoteCmd);
+    const wrappedRemoteCmd = args[args.length - 1] || '';
+    const innerRemoteCmd = unwrapExecShC(wrappedRemoteCmd);
+    assert.ok(wrappedRemoteCmd.startsWith("exec /bin/sh -c '"), 'SSH turn command must wrap /bin/sh -c');
+    const tokMatch = /APT_SSH_RUN_TOKEN='([^']+)'/.exec(innerRemoteCmd);
     const runToken = tokMatch ? tokMatch[1] : 'mocktoken1234';
-    spawnLog.push({ pid, spawnTarget, args, cwd, promptText, eventsFilePath, runToken, onExit });
+    spawnLog.push({ pid, spawnTarget, args, wrappedRemoteCmd, innerRemoteCmd, cwd, promptText, eventsFilePath, runToken, onExit });
     appendClaudeHostEvent(eventsFilePath, {
       type: 'pt.ssh_meta',
       remotePid: 9000 + pid,
@@ -378,6 +388,110 @@ test('stdin_review forbids Worktree & images (400 zero side-effect), trims state
   assert.match(followSpawn.promptText, /export const hello = "world";/);
   assert.match(followSpawn.promptText, /Check Follow-up\./);
   assert.ok(Buffer.byteLength(followSpawn.promptText, 'utf8') <= 900);
+
+  // Finish Turn 2 of thr2 so we can test empty-token P3-3 guard & P2-3 re-pack/redaction cleanly
+  alivePids.delete(followSpawn.pid);
+  await followSpawn.onExit({ code: 0, signal: '' });
+
+  // 7. P3-3: releaseClaudeSshSerialLock refuses empty claimToken without deleting another holder's lock
+  claimInFlightLockInDb(openStoreDb(), {
+    lockKind: 'claude_ssh_serial',
+    lockKey: 'dev@review-vm:default',
+    ownerPid: process.pid,
+    claimToken: 'holder-secret-tok',
+    state: 'active',
+    nowMs: Date.now(),
+    ttlMs: 60_000,
+  });
+  assert.equal(
+    releaseClaudeSshSerialLock({ hostKey: 'dev@review-vm:default', claimToken: '' }),
+    false,
+  );
+  assert.ok(
+    queryActiveInFlightLockInDb(openStoreDb(), {
+      lockKind: 'claude_ssh_serial',
+      lockKey: 'dev@review-vm:default',
+    }),
+    'Empty claimToken MUST NOT release an active serial lock',
+  );
+  assert.equal(
+    releaseClaudeSshSerialLock({ hostKey: 'dev@review-vm:default', claimToken: 'holder-secret-tok' }),
+    true,
+  );
+
+  // 8. P2-3: stdin_review dispatch with non-prompt_only reviewContext persists reviewContext,
+  //    follow-up re-packs original reviewContext + redacts historical assistant secret examples without 400,
+  //    while new secret in follow-up user input STILL fails closed with 400 claude_ssh_secret_detected.
+  saveSettings({
+    scope: 'global',
+    claude: { ssh: { host: 'dev@review-vm', maxPayloadBytes: 4000 } },
+  });
+  const thrCtx = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-ssh-1',
+    threadType: 'review',
+    createWorktree: false,
+    title: 'Review With Saved Context',
+    taskPrompt: 'Audit src/index.mjs.',
+    reviewContext: { mode: 'files', files: ['src/index.mjs'] },
+    rawPromptMode: true,
+    claudeDeps,
+  });
+  assert.deepEqual(thrCtx.claude.ssh.reviewContext, {
+    mode: 'files',
+    gitRange: '',
+    files: ['src/index.mjs'],
+    targetWorktreePath: '',
+  });
+  const ctxTurn1 = spawnLog[spawnLog.length - 1];
+  const syntheticHistKey = `${'ghp_'}${'H1j2K3l4M5n6P7q8R9s0T1u2V3w4'}`;
+  appendClaudeHostEvent(ctxTurn1.eventsFilePath, {
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: `Example warning: never hardcode ${'-----BEGIN '}${'RSA PRIVATE KEY-----'} or ${syntheticHistKey} or Bearer abcdef123456.`,
+    session_id: '33333333-1111-1111-1111-111111111111',
+  });
+  alivePids.delete(ctxTurn1.pid);
+  await ctxTurn1.onExit({ code: 0, signal: '' });
+
+  const ctxFollow = await sendThreadMessage({
+    threadId: thrCtx.threadId,
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-ssh-1',
+    message: 'Explain your finding on export const hello.',
+    claudeDeps,
+  });
+  assert.equal(ctxFollow.ok, true);
+  const ctxTurn2 = spawnLog[spawnLog.length - 1];
+  assert.match(ctxTurn2.promptText, /Bundled Workspace Files \(files\)/);
+  assert.match(ctxTurn2.promptText, /export const hello = "world";/);
+  assert.equal(ctxTurn2.promptText.includes(syntheticHistKey), false);
+  assert.match(ctxTurn2.promptText, /\[redacted-secret\]/);
+
+  alivePids.delete(ctxTurn2.pid);
+  await ctxTurn2.onExit({ code: 0, signal: '' });
+
+  // New user follow-up containing a secret MUST still fail closed 400
+  const freshSecret = `${'AKIA'}${'1122334455667788'}`;
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: thrCtx.threadId,
+        workspacePath: repoDir,
+        coordinatorId: 'conv-coord-ssh-1',
+        message: `Use ${freshSecret} here`,
+        claudeDeps,
+      }),
+    (err) => err.statusCode === 400 && err.code === 'claude_ssh_secret_detected',
+  );
+  assert.equal(
+    queryActiveInFlightLockInDb(openStoreDb(), {
+      lockKind: 'claude_ssh_serial',
+      lockKey: thrCtx.claude.ssh.serialLockKey,
+    }),
+    null,
+  );
 });
 
 test('remote_workspace prechecks sibling .worktrees mapping (400 zero worktree), supports 3-mode permissions, reverse fileUri mapping, --resume Base64 images, and 2-level anti-orphan cancel/race', async (t) => {
@@ -432,7 +546,7 @@ test('remote_workspace prechecks sibling .worktrees mapping (400 zero worktree),
     spawnClaudeTurn: ({ args, cwd, promptText, images, inputFormat, eventsFilePath, onExit }) => {
       const pid = nextPid++;
       alivePids.add(pid);
-      const remoteCmd = args[args.length - 1] || '';
+      const remoteCmd = unwrapExecShC(args[args.length - 1] || '');
       const runToken = (/APT_SSH_RUN_TOKEN='([^']+)'/.exec(remoteCmd) || [])[1] || '';
       const entry = {
         pid,
@@ -833,7 +947,108 @@ test('Settings fail-closed 400 guards, selective reset, archiveCleanup remote ki
     'range',
     'files',
   ]);
+  assert.equal(
+    dispatchTool.inputSchema.properties.reviewContext.properties.targetWorktreePath.type,
+    'string',
+  );
   const callRes = msgs.find((m) => m.id === 3)?.result;
   assert.equal(callRes?.isError, true);
   assert.match(callRes?.content?.[0]?.text || '', /stdin_review/);
+
+  // 4. P3-7 & P2-2: cleanupClaudeSshProcess prioritizes host thread.claude.ssh.runToken over events.jsonl,
+  //    and cancelThread retains serial lock & surfaces warning on remote token_mismatch!
+  const remoteKillTokensSeen = [];
+  let cancelMode = 'ok';
+  const raceAlive = new Set([98001, 98002]);
+  const cancelTestDeps = {
+    resolveSshExecutable: () => ({
+      found: true,
+      binaryPath: mockSshExe,
+      source: 'configured',
+      spawnTarget: { command: mockSshExe, prefixArgs: [], resolvedType: 'native' },
+    }),
+    spawnClaudeTurn: ({ args, eventsFilePath }) => {
+      const pid = cancelMode === 'token_mismatch' ? 98002 : 98001;
+      const inner = unwrapExecShC(args[args.length - 1] || '');
+      const tok = (/APT_SSH_RUN_TOKEN='([^']+)'/.exec(inner) || [])[1] || '';
+      // Inject a mismatched event runToken in events.jsonl to prove host ssh.runToken wins (P3-7)
+      appendClaudeHostEvent(eventsFilePath, {
+        type: 'pt.ssh_meta',
+        remotePid: 77700 + (pid % 10),
+        runToken: 'stale_or_tampered_ev_tok',
+      });
+      return { pid, pidStartedAt: new Date().toISOString(), spawnCommand: mockSshExe, _tok: tok };
+    },
+    isPidAlive: (pid) => raceAlive.has(Number(pid)),
+    killClaudeProcessTree: async (pid) => {
+      raceAlive.delete(Number(pid));
+      return { killed: true };
+    },
+    killRemoteClaudeProcess: async ({ runToken }) => {
+      remoteKillTokensSeen.push(runToken);
+      if (cancelMode === 'token_mismatch') {
+        return {
+          ok: false,
+          killed: false,
+          alreadyExited: false,
+          verified: false,
+          pidMismatch: true,
+          status: 'token_mismatch',
+          reason: 'token_mismatch',
+          error: 'Remote PID 77702 did not match expected APT_SSH_RUN_TOKEN.',
+        };
+      }
+      return { ok: true, killed: true, alreadyExited: false, verified: true, status: 'killed' };
+    },
+  };
+
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { review: 'claude' },
+    claude: { transport: 'ssh', ssh: { mode: 'stdin_review', host: 'dev@cancel-vm', sshBinaryPath: mockSshExe } },
+  });
+  const thrTok = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-mcp',
+    threadType: 'review',
+    createWorktree: false,
+    title: 'RunToken Priority Cancel',
+    taskPrompt: 'Test token priority.',
+    rawPromptMode: true,
+    claudeDeps: cancelTestDeps,
+  });
+  const cancelOk = await cancelThread(
+    { threadId: thrTok.threadId, workspacePath: repoDir, coordinatorId: 'conv-coord-mcp' },
+    { claudeDeps: cancelTestDeps, killClaudeProcessTree: cancelTestDeps.killClaudeProcessTree },
+  );
+  assert.equal(cancelOk.ok, true);
+  assert.equal(remoteKillTokensSeen[0], thrTok.claude.ssh.runToken);
+  assert.notEqual(remoteKillTokensSeen[0], 'stale_or_tampered_ev_tok');
+
+  cancelMode = 'token_mismatch';
+  const thrMismatch = await dispatchThread({
+    workspacePath: repoDir,
+    coordinatorId: 'conv-coord-mcp',
+    threadType: 'review',
+    createWorktree: false,
+    title: 'Token Mismatch Retain Lock',
+    taskPrompt: 'Test token mismatch warning.',
+    rawPromptMode: true,
+    claudeDeps: cancelTestDeps,
+  });
+  const cancelMismatch = await cancelThread(
+    { threadId: thrMismatch.threadId, workspacePath: repoDir, coordinatorId: 'conv-coord-mcp' },
+    { claudeDeps: cancelTestDeps, killClaudeProcessTree: cancelTestDeps.killClaudeProcessTree },
+  );
+  assert.equal(cancelMismatch.ok, true);
+  assert.equal(cancelMismatch.remoteVerificationFailed, true);
+  assert.equal(cancelMismatch.remoteKillReason, 'token_mismatch');
+  assert.match(cancelMismatch.warning || '', /APT_SSH_RUN_TOKEN/);
+  assert.ok(
+    queryActiveInFlightLockInDb(openStoreDb(), {
+      lockKind: 'claude_ssh_serial',
+      lockKey: thrMismatch.claude.ssh.serialLockKey,
+    }),
+    'Serial lock MUST stay held when remote PID verification reports token_mismatch',
+  );
 });
