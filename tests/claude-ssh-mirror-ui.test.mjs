@@ -422,6 +422,7 @@ test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ss
     'set-claude-ssh-max-snapshots',
     'claude-ssh-cleanup-row',
     'btn-claude-ssh-cleanup-switch',
+    'val-claude-ssh-cleanup',
     'claude-ssh-cleanup-seg',
     'btn-claude-ssh-cleanup-inherit',
     'btn-claude-ssh-cleanup-on',
@@ -430,6 +431,8 @@ test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ss
     'claude-ssh-git-row',
     'val-claude-ssh-git-status',
     'claude-ssh-serial-row',
+    'btn-claude-ssh-serial-switch',
+    'val-claude-ssh-serial',
     'f-claude-ssh-mirror-target-row',
     'lbl-f-claude-ssh-mirror-target',
     'f-claude-ssh-mirror-target',
@@ -471,6 +474,13 @@ test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ss
   assert.equal(themeCss.includes('.claude-ssh-preview-section-title'), false, 'P3-6: dead .claude-ssh-preview-section-title CSS must be removed');
   assert.match(themeCss, /:root\[data-status-tint="off"\]\s+[\s\S]*?\.o2-ssh-pill\.is-mirror/, 'Audit 6: dark data-status-tint="off" must target .o2-ssh-pill.is-mirror explicitly');
   assert.match(themeCss, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s+[\s\S]*?\.o2-ssh-pill\.is-mirror/, 'Audit 6: light data-status-tint="off" must target .o2-ssh-pill.is-mirror explicitly');
+  assert.match(indexHtml, /id="btn-claude-ssh-cleanup-switch"\s+class="pt-switch is-on"\s+role="switch"\s+aria-checked="true"/);
+  assert.match(indexHtml, /id="btn-claude-ssh-serial-switch"\s+class="pt-switch is-on"\s+role="switch"\s+aria-checked="true"/);
+  assert.match(cssStripped, /\.pt-switch\.is-on,\s*\.pt-switch\[aria-checked="true"\]/);
+  assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-track,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-track/);
+  assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-thumb,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-thumb\s*\{\s*transform:\s*translateX\(12px\);/);
+  assert.match(cssStripped, /\.pt-switch:disabled\s*\{[^}]*cursor:\s*not-allowed/);
+  assert.match(cssStripped, /:root\[data-theme="light"\] \.pt-switch\.is-on,\s*:root\[data-theme="light"\] \.pt-switch\[aria-checked="true"\]/);
   assert.equal(appJs.includes('claudeSshCleanupFollow'), false, 'P3-6: dead claudeSshCleanupFollow I18N key must be removed');
   assert.equal(appJs.includes('sshSendCodeMap'), false, 'P3-5: sendChatFollowUp must reuse formatDispatchErrorMessage instead of duplicate sshSendCodeMap');
 
@@ -2225,4 +2235,468 @@ test('thr-660 review regressions: P2-1 invalid mirror target guard, P3-1..P3-6 U
   assert.equal(apiPosts.length, postsBeforeAttBlock, 'Audit 3: blocked image draft MUST make 0 /api/thread_send requests');
   assert.equal(toasts[toasts.length - 1]?.msg, ctx.api.I18N['zh-CN'].claudeSshAttachMirrorNoImageToast);
   assert.equal(ctx.pendingComposerAttachments.length, 2, 'Audit 3: failed send keeps composer draft intact');
+});
+
+test('tsk-048 / #75 regression: Claude SSH cleanupMirrorOnArchive & serialOnly switches render default-on, toggle bidirectionally, dirty-guard, persist via /api/settings_save & reload, switch global/project scopes, and lock during save', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, homeDir, claudeDir } = createTempEnv(t, 'pt-ssh-switches-reg-');
+  const repoA = join(tempRoot, 'repo-switches');
+  initGitRepo(repoA, 'main');
+  const keyA = normalizeKey(repoA);
+  const coordA = 'conv-coord-switches-a';
+  const ls = await startFakeLsServer(t, [repoA]);
+  saveRegistry({
+    coordinators: {
+      [keyA]: {
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: coordA,
+        projectId: 'proj-switches-a',
+      },
+    },
+    threads: {},
+  });
+  const sidecar = await startFakeSidecar(t, tempRoot, {
+    lsAddress: ls.address,
+    geminiDir,
+    appDataDir,
+    homeDir,
+    claudeDir,
+  });
+
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
+  const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
+  const cssStripped = themeCss.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  // 1. HTML DOM & CSS selector alignment check (default class="pt-switch is-on" + val-* labels + CSS rules)
+  for (const [btnId, valId] of [
+    ['btn-claude-ssh-cleanup-switch', 'val-claude-ssh-cleanup'],
+    ['btn-claude-ssh-serial-switch', 'val-claude-ssh-serial'],
+  ]) {
+    const btnPos = indexHtml.indexOf(`id="${btnId}"`);
+    assert.ok(btnPos > 0, `Missing #${btnId} in index.html`);
+    const btnClosePos = indexHtml.indexOf('</button>', btnPos);
+    const btnSlice = indexHtml.slice(btnPos, btnClosePos);
+    assert.match(btnSlice, /class="pt-switch is-on"/);
+    assert.match(btnSlice, /role="switch"/);
+    assert.match(btnSlice, /aria-checked="true"/);
+    assert.match(btnSlice, /class="pt-switch-track"/);
+    assert.match(btnSlice, /class="pt-switch-thumb"/);
+    assert.ok(btnSlice.includes(`id="${valId}"`) && btnSlice.includes('class="pt-switch-label"'), `Missing #${valId} label inside #${btnId}`);
+  }
+  assert.match(cssStripped, /\.pt-switch\.is-on,\s*\.pt-switch\[aria-checked="true"\]/);
+  assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-thumb,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-thumb\s*\{\s*transform:\s*translateX\(12px\);/);
+  assert.match(cssStripped, /:root\[data-theme="light"\] \.pt-switch\.is-on,\s*:root\[data-theme="light"\] \.pt-switch\[aria-checked="true"\]/);
+
+  const domMap = new Map();
+  const makeEl = (id, tag = 'div') => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const cls = new Set();
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      value: '',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      placeholder: '',
+      hidden: false,
+      disabled: false,
+      options: [],
+      dataset: {},
+      children: [],
+      classList: {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        toggle: (n, f) => (f === undefined ? (cls.has(n) ? cls.delete(n) : cls.add(n)) : f ? cls.add(n) : cls.delete(n)),
+        contains: (n) => cls.has(n),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      appendChild: (c) => { el.children.push(c); return c; },
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      async trigger(ev = 'click') {
+        for (const fn of listeners.get(ev) || []) {
+          await fn({ currentTarget: el, target: el });
+        }
+      },
+    };
+    domMap.set(id, el);
+    return el;
+  };
+  const getEl = (id, tag = 'div') => domMap.get(id) || makeEl(id, tag);
+  for (const [id, tag] of [
+    ['settings-claude-card', 'div'],
+    ['claude-status-badge', 'span'],
+    ['claude-transport-group', 'div'],
+    ['claude-binary-row', 'div'],
+    ['claude-ssh-section', 'div'],
+    ['claude-ssh-local-bin-row', 'div'],
+    ['claude-ssh-stdin-section', 'div'],
+    ['claude-ssh-mirror-section', 'div'],
+    ['claude-ssh-remote-section', 'div'],
+    ['claude-ssh-serial-row', 'div'],
+    ['btn-claude-tr-inherit', 'button'],
+    ['btn-claude-tr-local', 'button'],
+    ['btn-claude-tr-ssh', 'button'],
+    ['btn-claude-ssh-mode-inherit', 'button'],
+    ['btn-claude-ssh-mode-stdin', 'button'],
+    ['btn-claude-ssh-mode-mirror', 'button'],
+    ['btn-claude-ssh-mode-remote', 'button'],
+    ['set-claude-ssh-host', 'input'],
+    ['set-claude-ssh-port', 'input'],
+    ['set-claude-ssh-remote-bin', 'input'],
+    ['set-claude-ssh-timeout', 'input'],
+    ['set-claude-ssh-bin', 'input'],
+    ['set-claude-ssh-remote-cwd', 'input'],
+    ['set-claude-ssh-max-payload', 'input'],
+    ['set-claude-ssh-mirror-root', 'input'],
+    ['set-claude-ssh-max-bundle-mb', 'input'],
+    ['val-claude-ssh-max-bundle-bytes', 'span'],
+    ['set-claude-ssh-snapshot-ttl', 'input'],
+    ['set-claude-ssh-max-snapshots', 'input'],
+    ['btn-claude-ssh-cleanup-switch', 'button'],
+    ['val-claude-ssh-cleanup', 'span'],
+    ['claude-ssh-cleanup-seg', 'div'],
+    ['btn-claude-ssh-cleanup-inherit', 'button'],
+    ['btn-claude-ssh-cleanup-on', 'button'],
+    ['btn-claude-ssh-cleanup-off', 'button'],
+    ['btn-claude-ssh-serial-switch', 'button'],
+    ['val-claude-ssh-serial', 'span'],
+    ['claude-ssh-serial-seg', 'div'],
+    ['btn-claude-ssh-serial-inherit', 'button'],
+    ['btn-claude-ssh-serial-on', 'button'],
+    ['btn-claude-ssh-serial-off', 'button'],
+    ['btn-claude-save', 'button'],
+    ['btn-claude-reset', 'button'],
+    ['claude-settings-toast', 'span'],
+    ['claude-settings-err', 'div'],
+  ]) {
+    makeEl(id, tag);
+  }
+
+  const extractMatchingBlock = (source, anchorRegex) => {
+    const m = anchorRegex.exec(source);
+    assert.ok(m, `Missing block matching ${anchorRegex}`);
+    const open = source.indexOf('{', m.index);
+    let depth = 0;
+    let inS = false;
+    let inD = false;
+    let inT = false;
+    let esc = false;
+    for (let i = open; i < source.length; i += 1) {
+      const ch = source[i];
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (!inD && !inT && ch === "'") { inS = !inS; continue; }
+      if (!inS && !inT && ch === '"') { inD = !inD; continue; }
+      if (!inS && !inD && ch === '`') { inT = !inT; continue; }
+      if (inS || inD || inT) continue;
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) return source.slice(m.index, i + 1);
+      }
+    }
+    throw new Error(`Unbalanced block for ${anchorRegex}`);
+  };
+
+  let saveGate = null;
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const mirrorLimMatch = appJs.match(/const CLAUDE_SSH_MIRROR_LIMITS = \{[\s\S]*?\};/);
+  assert.ok(mirrorLimMatch);
+
+  const ctx = {
+    URLSearchParams,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    JSON,
+    Date,
+    Promise,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    document: { getElementById: getEl, createElement: (t) => makeEl('dyn', t) },
+    esc: (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    formatAttachmentBytes: (n) => `${Math.round(Number(n) / (1024 * 1024))} MB`,
+    supportsClaudeEngine: () => true,
+    supportsClaudeSshTransport: () => true,
+    supportsClaudeSshRemoteMirror: () => true,
+    syncClaudePermButtons: () => {},
+    syncClaudeDefaultsInputs: () => {},
+    renderClaudeSshMappingsList: () => {},
+    resolvePreferredClaudeInstallCommand: () => 'npm i -g @anthropic-ai/claude-code',
+    sanitizeDraftClaudeModel: (s) => String(s || '').trim(),
+    renderSettingsScreen: () => {},
+    syncDispatchModelSelectForState: () => {},
+    populateDispatchModelSelect: () => {},
+    invalidateDispatchClaudeSshPreview: () => {},
+    syncDispatchModeUi: () => {},
+    renderComposerAttachBar: () => {},
+    warnIncompatibleComposerAttachments: () => {},
+    loadClaudeProbe: async () => {},
+    flashToast: () => {},
+    syncHostConversationScope: async () => {},
+    buildScopePayload: (o) => ({ workspacePath: repoA, workspaceKey: keyA, coordinatorId: coordA, ...o }),
+    postApi: async (url, _get, payload) => {
+      if (saveGate) await saveGate();
+      const res = await sidecar.request(url, { method: 'POST', body: payload });
+      return res.json;
+    },
+    api: {},
+  };
+
+  const claudeDomRefsStart = appJs.indexOf('const MAX_CLAUDE_SSH_PATH_MAPPINGS = 16;');
+  const claudeDomRefsEnd = appJs.indexOf('function clearClaudeToast()', claudeDomRefsStart);
+  assert.ok(claudeDomRefsStart > 0 && claudeDomRefsEnd > claudeDomRefsStart);
+
+  vm.createContext(ctx);
+  vm.runInContext(
+    `
+    let curLocale = 'en';
+    ${appJs.slice(i18nStart, i18nEnd)}
+    function L() { return I18N[curLocale] || I18N.en; }
+    ${mirrorLimMatch[0]}
+    let settingsScreenOpen = true;
+    let settingsScope = 'global';
+    let activeScopeKey = ${JSON.stringify(keyA)};
+    let loadedSettingsData = { scopeKey: ${JSON.stringify(keyA)}, settings: {}, effective: { scopeKey: ${JSON.stringify(keyA)}, claude: { global: { ssh: {} }, project: {} } } };
+    const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || {};
+    let lastClaudeProbe = null;
+    let claudeProbeLoadedAt = 0;
+    let claudeProbeReqSeq = 0;
+    let claudeProbeLoading = false;
+    let claudeSaving = false;
+    let claudeDirtyByUser = false;
+    let claudeDraftPermMode = 'bypassPermissions';
+    let claudeToastTimer = null;
+    let claudeDraftTransport = 'local';
+    let claudeDraftSshMode = 'stdin_review';
+    let claudeDraftSshMappings = [];
+    let claudeDraftSshSerial = 'true';
+    let claudeDraftSshCleanup = 'true';
+    let openThreadObj = null;
+
+    ${appJs.slice(claudeDomRefsStart, claudeDomRefsEnd)}
+
+    ${extractBalancedFn(appJs, 'resetClaudeProbeState')}
+    ${extractBalancedFn(appJs, 'clearClaudeToast')}
+    ${extractBalancedFn(appJs, 'flashClaudeToast')}
+    ${extractBalancedFn(appJs, 'getClaudeSettingsScopeInfo')}
+    ${extractBalancedFn(appJs, 'getClaudeDraftEffectiveTransport')}
+    ${extractBalancedFn(appJs, 'normalizeClaudeSshModeValue')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorRootInput')}
+    ${extractBalancedFn(appJs, 'parseClaudeSshMirrorBundleBytes')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleInput')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleMeta')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorInputs')}
+    ${extractBalancedFn(appJs, 'getClaudeDraftEffectiveSshMode')}
+    ${extractBalancedFn(appJs, 'syncClaudeTransportButtons')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshModeButtons')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshCleanupControls')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshSerialControls')}
+    ${extractBalancedFn(appJs, 'buildClaudeSshSettingsDraftFromInputs')}
+    ${extractBalancedFn(appJs, 'renderClaudeSettingsCard')}
+    ${extractBalancedFn(appJs, 'submitClaudeSettingsSave')}
+    ${extractBalancedFn(appJs, 'flipClaudeSshSwitchDraft')}
+    ${extractMatchingBlock(appJs, /for\s*\(\s*const\s*\[\s*btn,\s*trVal\s*\]\s*of\s*\[\s*\[elBtnClaudeTrInherit/)}
+    ${extractMatchingBlock(appJs, /for\s*\(\s*const\s*\[\s*btn,\s*modeVal\s*\]\s*of\s*\[\s*\[elBtnClaudeSshModeInherit/)}
+    ${extractMatchingBlock(appJs, /if\s*\(\s*elBtnClaudeSshCleanupSwitch\s*\)\s*\{\s*elBtnClaudeSshCleanupSwitch\.addEventListener\b/)}
+    ${extractMatchingBlock(appJs, /for\s*\(\s*const\s*\[\s*btn,\s*clnVal\s*\]\s*of\s*\[\s*\[elBtnClaudeSshCleanupInherit/)}
+    ${extractMatchingBlock(appJs, /if\s*\(\s*elBtnClaudeSshSerialSwitch\s*\)\s*\{\s*elBtnClaudeSshSerialSwitch\.addEventListener\b/)}
+    ${extractMatchingBlock(appJs, /for\s*\(\s*const\s*\[\s*btn,\s*serVal\s*\]\s*of\s*\[\s*\[elBtnClaudeSshSerialInherit/)}
+
+    this.api = {
+      renderClaudeSettingsCard,
+      submitClaudeSettingsSave,
+      setLocale: (loc) => { curLocale = loc; },
+      setScope: (sc) => { settingsScope = sc; claudeDirtyByUser = false; },
+      setLoadedData: (d) => { loadedSettingsData = d; claudeDirtyByUser = false; },
+      setTransportMode: (tr, mode) => { claudeDraftTransport = tr; claudeDraftSshMode = mode; },
+      getState: () => ({
+        claudeDirtyByUser,
+        claudeSaving,
+        claudeDraftSshCleanup,
+        claudeDraftSshSerial,
+      }),
+    };
+    `,
+    ctx,
+  );
+
+  // 2. Initial GET /api/settings (empty config -> default cleanupMirrorOnArchive: true, serialOnly: true)
+  const initGet = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(initGet.json.ok, true);
+  assert.equal(initGet.json.effective.claude.global.ssh.cleanupMirrorOnArchive, true);
+  assert.equal(initGet.json.effective.claude.global.ssh.serialOnly, true);
+
+  ctx.api.setLoadedData(initGet.json);
+  ctx.api.renderClaudeSettingsCard(true);
+  await getEl('btn-claude-tr-ssh').trigger('click');
+  await getEl('btn-claude-ssh-mode-mirror').trigger('click');
+  getEl('set-claude-ssh-host').value = 'work-vm';
+
+  const cleanupSw = getEl('btn-claude-ssh-cleanup-switch');
+  const serialSw = getEl('btn-claude-ssh-serial-switch');
+  const cleanupVal = getEl('val-claude-ssh-cleanup');
+  const serialVal = getEl('val-claude-ssh-serial');
+
+  assert.equal(cleanupSw.hidden, false);
+  assert.equal(cleanupSw.disabled, false);
+  assert.equal(cleanupSw.classList.contains('is-on'), true, 'Default true must render .is-on for cleanup switch');
+  assert.equal(cleanupSw.getAttribute('aria-checked'), 'true');
+  assert.equal(cleanupVal.textContent, 'Auto Cleanup');
+
+  assert.equal(serialSw.hidden, false);
+  assert.equal(serialSw.disabled, false);
+  assert.equal(serialSw.classList.contains('is-on'), true, 'Default true must render .is-on for serial switch');
+  assert.equal(serialSw.getAttribute('aria-checked'), 'true');
+  assert.equal(serialVal.textContent, 'Serial Only');
+
+  // Locale refresh updates switch labels to zh-CN while preserving ON state
+  ctx.api.setLocale('zh-CN');
+  ctx.api.renderClaudeSettingsCard(false);
+  assert.equal(cleanupVal.textContent, '自动清理');
+  assert.equal(serialVal.textContent, '仅串行');
+
+  // 3. Click both switches: ON -> OFF -> ON -> OFF, verify dirty flag and polling render protection
+  await cleanupSw.trigger('click');
+  await serialSw.trigger('click');
+  assert.equal(ctx.api.getState().claudeDirtyByUser, true);
+  assert.equal(ctx.api.getState().claudeDraftSshCleanup, 'false');
+  assert.equal(ctx.api.getState().claudeDraftSshSerial, 'false');
+  assert.equal(cleanupSw.classList.contains('is-on'), false);
+  assert.equal(cleanupSw.getAttribute('aria-checked'), 'false');
+  assert.equal(cleanupVal.textContent, '保留镜像');
+  assert.equal(serialSw.classList.contains('is-on'), false);
+  assert.equal(serialSw.getAttribute('aria-checked'), 'false');
+  assert.equal(serialVal.textContent, '允许并发');
+
+  // Background syncInputs=true while dirty must NOT overwrite user's toggled OFF state
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(cleanupSw.classList.contains('is-on'), false);
+  assert.equal(serialSw.classList.contains('is-on'), false);
+
+  // Toggle back ON, then OFF again (bidirectional verification)
+  await cleanupSw.trigger('click');
+  await serialSw.trigger('click');
+  assert.equal(cleanupSw.classList.contains('is-on'), true);
+  assert.equal(cleanupSw.getAttribute('aria-checked'), 'true');
+  assert.equal(cleanupVal.textContent, '自动清理');
+  assert.equal(serialSw.classList.contains('is-on'), true);
+  assert.equal(serialSw.getAttribute('aria-checked'), 'true');
+  assert.equal(serialVal.textContent, '仅串行');
+
+  await cleanupSw.trigger('click');
+  await serialSw.trigger('click');
+  assert.equal(cleanupSw.classList.contains('is-on'), false);
+  assert.equal(serialSw.classList.contains('is-on'), false);
+
+  // 4. Saving state disables switches & seg buttons and ignores clicks; persisted false survives full reload
+  let releaseSave;
+  saveGate = () => new Promise((resolve) => { releaseSave = resolve; });
+  const saveFalsePromise = ctx.api.submitClaudeSettingsSave(false);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(ctx.api.getState().claudeSaving, true);
+  assert.equal(cleanupSw.disabled, true, 'Cleanup switch must disable while saving');
+  assert.equal(serialSw.disabled, true, 'Serial switch must disable while saving');
+  for (const segId of [
+    'btn-claude-ssh-cleanup-inherit', 'btn-claude-ssh-cleanup-on', 'btn-claude-ssh-cleanup-off',
+    'btn-claude-ssh-serial-inherit', 'btn-claude-ssh-serial-on', 'btn-claude-ssh-serial-off',
+  ]) {
+    assert.equal(getEl(segId).disabled, true, `${segId} must disable while saving`);
+  }
+  await cleanupSw.trigger('click');
+  await serialSw.trigger('click');
+  assert.equal(ctx.api.getState().claudeDraftSshCleanup, 'false', 'Clicks during save must be ignored');
+  assert.equal(ctx.api.getState().claudeDraftSshSerial, 'false', 'Clicks during save must be ignored');
+  releaseSave();
+  saveGate = null;
+  await saveFalsePromise;
+
+  assert.equal(ctx.api.getState().claudeSaving, false);
+  assert.equal(ctx.api.getState().claudeDirtyByUser, false);
+  assert.equal(cleanupSw.disabled, false);
+  assert.equal(serialSw.disabled, false);
+  assert.equal(cleanupSw.classList.contains('is-on'), false);
+  assert.equal(serialSw.classList.contains('is-on'), false);
+
+  // Simulate full page reload via fresh GET /api/settings
+  const reloadFalse = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(reloadFalse.json.effective.claude.global.ssh.cleanupMirrorOnArchive, false);
+  assert.equal(reloadFalse.json.effective.claude.global.ssh.serialOnly, false);
+  ctx.api.setLoadedData(reloadFalse.json);
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(cleanupSw.classList.contains('is-on'), false);
+  assert.equal(cleanupSw.getAttribute('aria-checked'), 'false');
+  assert.equal(serialSw.classList.contains('is-on'), false);
+  assert.equal(serialSw.getAttribute('aria-checked'), 'false');
+
+  // Toggle back ON -> save -> reload confirms persistence back to true
+  await cleanupSw.trigger('click');
+  await serialSw.trigger('click');
+  await ctx.api.submitClaudeSettingsSave(false);
+  const reloadTrue = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(reloadTrue.json.effective.claude.global.ssh.cleanupMirrorOnArchive, true);
+  assert.equal(reloadTrue.json.effective.claude.global.ssh.serialOnly, true);
+  ctx.api.setLoadedData(reloadTrue.json);
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(cleanupSw.classList.contains('is-on'), true);
+  assert.equal(serialSw.classList.contains('is-on'), true);
+
+  // 5. Project scope shows 3-state segs & hides global switches; saves & reloads project override + inherit
+  ctx.api.setScope('project');
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(cleanupSw.hidden, true);
+  assert.equal(serialSw.hidden, true);
+  assert.equal(getEl('claude-ssh-cleanup-seg').hidden, false);
+  assert.equal(getEl('claude-ssh-serial-seg').hidden, false);
+  assert.equal(getEl('btn-claude-ssh-cleanup-inherit').classList.contains('active'), true);
+  assert.equal(getEl('btn-claude-ssh-serial-inherit').classList.contains('active'), true);
+
+  await getEl('btn-claude-ssh-cleanup-off').trigger('click');
+  await getEl('btn-claude-ssh-serial-off').trigger('click');
+  assert.equal(getEl('btn-claude-ssh-cleanup-off').classList.contains('active'), true);
+  assert.equal(getEl('btn-claude-ssh-serial-off').classList.contains('active'), true);
+  await ctx.api.submitClaudeSettingsSave(false);
+
+  const reloadProjOff = await sidecar.request(`/api/settings?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(reloadProjOff.json.effective.claude.ssh.cleanupMirrorOnArchive, false);
+  assert.equal(reloadProjOff.json.effective.claude.ssh.serialOnly, false);
+  ctx.api.setLoadedData(reloadProjOff.json);
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(getEl('btn-claude-ssh-cleanup-off').classList.contains('active'), true);
+  assert.equal(getEl('btn-claude-ssh-serial-off').classList.contains('active'), true);
+
+  // Switch back to Global scope -> keeps global true and renders global switches ON
+  ctx.api.setScope('global');
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(cleanupSw.hidden, false);
+  assert.equal(serialSw.hidden, false);
+  assert.equal(cleanupSw.classList.contains('is-on'), true);
+  assert.equal(serialSw.classList.contains('is-on'), true);
+
+  // 6. Mode visibility check: remote_workspace allows toggling serialOnly, stdin_review hides serial row
+  ctx.api.setTransportMode('ssh', 'remote_workspace');
+  ctx.api.renderClaudeSettingsCard(false);
+  assert.equal(getEl('claude-ssh-serial-row').hidden, false);
+  await serialSw.trigger('click');
+  assert.equal(serialSw.classList.contains('is-on'), false);
+
+  ctx.api.setTransportMode('ssh', 'stdin_review');
+  ctx.api.renderClaudeSettingsCard(false);
+  assert.equal(getEl('claude-ssh-serial-row').hidden, true);
 });
