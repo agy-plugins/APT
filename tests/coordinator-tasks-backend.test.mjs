@@ -881,7 +881,9 @@ test('Issue #39 Stage 1: MCP manage_tasks (all 7 actions), fail-closed isolation
     if (rel === 'plugin.json') continue;
     writeFileSync(join(fakePluginRoot, rel), '// stub\n', 'utf8');
   }
-  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 35);
+  assert.equal(DEFAULT_DRIFT_WATCH_FILES.length, 37);
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh.mjs'));
+  assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/engines/claude-ssh-packer.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/db.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/sqlite-migration.mjs'));
   assert.ok(DEFAULT_DRIFT_WATCH_FILES.includes('lib/tasks.mjs'));
@@ -1165,7 +1167,7 @@ test('Issue #39 Stage 1: dispatchThread(taskId) fail-fast pre-check, dual-engine
   const injectedAll = (hookJson.injectSteps || []).map((s) => s.systemMessage?.systemMessage || '').join('\n');
   assert.match(injectedAll, /manage_tasks/);
   assert.match(injectedAll, /\[tsk-001\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 23);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[keyA].directiveVersion, 24);
 
   // 9. Direct store exports: buildStateTasksPayload, listTasksForScope, executeTaskAction contracts
   const statePayload = buildStateTasksPayload(loadRegistry({ bypassCache: true }), keyA);

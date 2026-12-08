@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import {
+  CLAUDE_SSH_REVIEW_CONTEXT_MODES,
+  computeSafeBacktickFence,
+  isBinaryBuffer,
+  isExcludedSensitiveOrLockPath,
+  isFileBinaryHead,
+  packStdinReviewPayload,
+  resolveValidatedReviewTargetDir,
+  scanTextForHardcodedSecrets,
+  validateReviewContextInput,
+} from '../lib/engines/claude-ssh-packer.mjs';
+
+function makeTmpRepo(t, prefix = 'pt-packer-') {
+  const tempRoot = makeTestTempDir(prefix);
+  const repoDir = join(tempRoot, 'demo-repo');
+  mkdirSync(repoDir, { recursive: true });
+  execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
+  writeFileSync(join(repoDir, 'README.md'), '# Demo Repo\n', 'utf8');
+  mkdirSync(join(repoDir, 'src'), { recursive: true });
+  writeFileSync(join(repoDir, 'src', 'app.mjs'), 'export const v = 1;\n', 'utf8');
+  execFileSync('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' });
+  t.after(() => removeTestTempDir(tempRoot));
+  return { tempRoot, repoDir };
+}
+
+test('validateReviewContextInput supports all 6 modes and rejects gitRange option injection & traversal', () => {
+  assert.deepEqual([...CLAUDE_SSH_REVIEW_CONTEXT_MODES], [
+    'prompt_only',
+    'unstaged',
+    'staged',
+    'head',
+    'range',
+    'files',
+  ]);
+  assert.deepEqual(validateReviewContextInput(null), {
+    mode: 'prompt_only',
+    gitRange: '',
+    files: [],
+    targetWorktreePath: '',
+  });
+  assert.equal(validateReviewContextInput({ mode: 'range', gitRange: 'HEAD~1..HEAD' }).gitRange, 'HEAD~1..HEAD');
+  assert.deepEqual(validateReviewContextInput({ mode: 'files', files: ['src/app.mjs', 'src/app.mjs'] }).files, ['src/app.mjs']);
+
+  for (const bad of [
+    { mode: 'bogus' },
+    { mode: 'range' },
+    { mode: 'range', gitRange: '-u' },
+    { mode: 'range', gitRange: '--output=/etc/passwd' },
+    { mode: 'range', gitRange: 'HEAD;id' },
+    { mode: 'files', files: [] },
+    { mode: 'files', files: ['../secret.txt'] },
+    { mode: 'files', files: ['/etc/passwd'] },
+    { mode: 'files', files: ['C:\\Windows\\win.ini'] },
+    { mode: 'files', files: ['.git/config'] },
+    { mode: 'files', files: ['CON.txt'] },
+  ]) {
+    assert.throws(
+      () => validateReviewContextInput(bad),
+      (err) => err.statusCode === 400,
+      `Expected 400 for ${JSON.stringify(bad)}`,
+    );
+  }
+});
+
+test('packStdinReviewPayload runs prompt_only with zero repo scan and packs unstaged/staged/head/range/files cleanly', async (t) => {
+  // 1. prompt_only works even when repoRoot does not exist and zero git calls occur
+  let gitCalled = false;
+  const promptOnly = await packStdinReviewPayload({
+    repoRoot: '',
+    targetDir: '',
+    taskPrompt: 'Please review the design tradeoffs of mutex vs rwlock.',
+    reviewContext: { mode: 'prompt_only' },
+    execFileFn: () => {
+      gitCalled = true;
+    },
+  });
+  assert.equal(gitCalled, false);
+  assert.equal(promptOnly.mode, 'prompt_only');
+  assert.deepEqual(promptOnly.includedFiles, []);
+  assert.match(promptOnly.payload, /\[APT Isolated Stdin Review - Diskless Read-Only Mode\]/);
+  assert.match(promptOnly.payload, /mutex vs rwlock/);
+
+  // 2. Real git modes
+  const { tempRoot, repoDir } = makeTmpRepo(t, 'pt-packer-git-');
+  writeFileSync(join(repoDir, 'src', 'app.mjs'), 'export const v = 2;\nexport const backticks = "```js\\nx\\n```";\n', 'utf8');
+  execFileSync('git', ['add', 'src/app.mjs'], { cwd: repoDir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'bump v2'], { cwd: repoDir, stdio: 'ignore' });
+
+  // head mode
+  const headRes = await packStdinReviewPayload({
+    repoRoot: repoDir,
+    taskPrompt: 'Inspect HEAD commit.',
+    reviewContext: { mode: 'head' },
+  });
+  assert.equal(headRes.mode, 'head');
+  assert.deepEqual(headRes.includedFiles, ['src/app.mjs']);
+  assert.match(headRes.payload, /bump v2/);
+  // Dynamic fence: content contains ``` so outer diff fence uses at least 4 backticks
+  assert.match(headRes.payload, /````diff[\s\S]*````/);
+
+  // range mode
+  const rangeRes = await packStdinReviewPayload({
+    repoRoot: repoDir,
+    taskPrompt: 'Inspect range.',
+    reviewContext: { mode: 'range', gitRange: 'HEAD~1..HEAD' },
+  });
+  assert.equal(rangeRes.mode, 'range');
+  assert.deepEqual(rangeRes.includedFiles, ['src/app.mjs']);
+
+  // staged & unstaged + exclusions
+  writeFileSync(join(repoDir, 'src', 'app.mjs'), 'export const v = 3;\n', 'utf8');
+  writeFileSync(join(repoDir, 'package-lock.json'), '{"lockfileVersion":3}\n', 'utf8');
+  writeFileSync(join(repoDir, '.env.local'), 'PORT=3000\n', 'utf8');
+  writeFileSync(join(repoDir, 'src', 'blob.bin'), Buffer.from([0x61, 0x00, 0x62, 0x63]));
+  execFileSync('git', ['add', 'src/app.mjs', 'package-lock.json', '.env.local', 'src/blob.bin'], {
+    cwd: repoDir,
+    stdio: 'ignore',
+  });
+  const stagedRes = await packStdinReviewPayload({
+    repoRoot: repoDir,
+    taskPrompt: 'Review staged edits.',
+    reviewContext: { mode: 'staged' },
+  });
+  assert.deepEqual(stagedRes.includedFiles, ['src/app.mjs']);
+  assert.ok(stagedRes.excludedFiles.some((e) => e.path === 'package-lock.json' && e.reason === 'lockfile'));
+  assert.ok(stagedRes.excludedFiles.some((e) => e.path === '.env.local' && e.reason === 'sensitive_file'));
+  assert.ok(stagedRes.excludedFiles.some((e) => e.path === 'src/blob.bin' && e.reason === 'binary'));
+  assert.equal(stagedRes.payload.includes('lockfileVersion'), false);
+  assert.equal(stagedRes.payload.includes('PORT=3000'), false);
+
+  // unstaged mode
+  writeFileSync(join(repoDir, 'src', 'app.mjs'), 'export const v = 4;\n', 'utf8');
+  const unstagedRes = await packStdinReviewPayload({
+    repoRoot: repoDir,
+    taskPrompt: 'Review unstaged diff.',
+    reviewContext: { mode: 'unstaged' },
+  });
+  assert.deepEqual(unstagedRes.includedFiles, ['src/app.mjs']);
+  assert.match(unstagedRes.payload, /export const v = 4/);
+
+  // files mode + fence check
+  const filesRes = await packStdinReviewPayload({
+    repoRoot: repoDir,
+    taskPrompt: 'Inspect explicit files.',
+    reviewContext: { mode: 'files', files: ['src/app.mjs', '.env.local', 'src/blob.bin', 'package-lock.json'] },
+  });
+  assert.deepEqual(filesRes.includedFiles, ['src/app.mjs']);
+  assert.equal(filesRes.excludedFiles.length, 3);
+  assert.equal(computeSafeBacktickFence('no ticks'), '```');
+  assert.equal(computeSafeBacktickFence('contains ``` and ```` ticks'), '`````');
+
+  // Sibling worktree target dir is allowed; outside symlinked target dir is blocked
+  const siblingWt = join(tempRoot, '.worktrees', 'demo-repo', 'thr-1');
+  mkdirSync(siblingWt, { recursive: true });
+  assert.equal(
+    typeof resolveValidatedReviewTargetDir({ repoRoot: repoDir, targetWorktreePath: siblingWt }),
+    'string',
+  );
+  const evilDir = join(tempRoot, 'outside-dir');
+  mkdirSync(evilDir, { recursive: true });
+  assert.throws(
+    () => resolveValidatedReviewTargetDir({ repoRoot: repoDir, targetWorktreePath: evilDir }),
+    (err) => err.statusCode === 400,
+  );
+
+  // Symlinked file inside repo blocked in files mode
+  const secretOutsideFile = join(evilDir, 'outside.txt');
+  writeFileSync(secretOutsideFile, 'secret', 'utf8');
+  const linkInRepo = join(repoDir, 'src', 'link.txt');
+  let linked = false;
+  try {
+    symlinkSync(secretOutsideFile, linkInRepo);
+    linked = existsSync(linkInRepo);
+  } catch {
+    linked = false;
+  }
+  if (linked) {
+    await assert.rejects(
+      () =>
+        packStdinReviewPayload({
+          repoRoot: repoDir,
+          taskPrompt: 'Try symlink.',
+          reviewContext: { mode: 'files', files: ['src/link.txt'] },
+        }),
+      (err) => err.statusCode === 403 && err.code === 'SYMLINK_ESCAPE',
+    );
+  }
+  void dirname;
+});
+
+test('Secret scanning catches all 8 rule classes Fail-Closed without echoing raw secrets and ignores placeholders', async (t) => {
+  // Construct test specimens dynamically to avoid static pattern false triggers
+  const secretCases = [
+    ['pem_private_key', `${'-----BEGIN '}${'RSA PRIVATE KEY-----'}\nABCDEF123456\n${'-----END '}${'RSA PRIVATE KEY-----'}`],
+    ['anthropic_or_openai_key', `${'sk-ant-'}${'api03_'}${'A1B2C3D4E5F6G7H8I9J0'}`],
+    ['github_token', `${'ghp_'}${'A1b2C3d4E5f6G7h8I9j0K1l2M3n4'}`],
+    ['aws_access_key', `${'AKIA'}${'9876543210ABCDEF'}`],
+    ['google_api_key', `${'AIza'}${'SyB_1234567890abcdefGHIJKLMN0123456'}`],
+    ['slack_token', `${'xoxb-'}${'12345678901-123456789012-abcDEFghiJKL'}`],
+    ['jwt_token', `${'eyJ'}${'hbGciOiJIUzI1NiJ9'}.${'eyJ'}${'zdWIiOiIxMjM0NTY3ODkwIn0'}.${'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'}`],
+    ['high_entropy_secret_assignment', `api_key = "${'Kx9mPq2wRz8vTn4bYc6jLh0dFs7gAe1X'}"`],
+  ];
+
+  for (const [ruleName, specimen] of secretCases) {
+    const scanRes = scanTextForHardcodedSecrets(specimen, { filePath: 'src/config.mjs' });
+    assert.equal(scanRes.ok, false, `Expected rule ${ruleName} to match`);
+    assert.equal(scanRes.findings[0].rule, ruleName);
+    assert.equal(Object.keys(scanRes.findings[0]).sort().join(','), 'line,path,rule');
+    const coreFrag = specimen.slice(-12);
+    assert.equal(JSON.stringify(scanRes).includes(coreFrag), false, `Must NEVER leak secret value for ${ruleName}`);
+  }
+
+  // Placeholders must NOT false-positive
+  for (const safeLine of [
+    'const api_key = "your_api_key_placeholder";',
+    'const password = process.env.DB_PASSWORD;',
+    'const secret = "lib/engines/claude-ssh.mjs";',
+  ]) {
+    assert.equal(scanTextForHardcodedSecrets(safeLine).ok, true, `False positive on safe line: ${safeLine}`);
+  }
+
+  // Pack-time Fail-Closed on staged diff with secret & on oversized payload
+  const { repoDir } = makeTmpRepo(t, 'pt-packer-sec-');
+  const syntheticToken = `${'ghp_'}${'Z9y8X7w6V5u4T3s2R1q0P9o8N7m6'}`;
+  writeFileSync(join(repoDir, 'src', 'app.mjs'), `export const tok = "${syntheticToken}";\n`, 'utf8');
+  execFileSync('git', ['add', 'src/app.mjs'], { cwd: repoDir, stdio: 'ignore' });
+
+  await assert.rejects(
+    () =>
+      packStdinReviewPayload({
+        repoRoot: repoDir,
+        taskPrompt: 'Review.',
+        reviewContext: { mode: 'staged' },
+      }),
+    (err) =>
+      err.statusCode === 400 &&
+      err.code === 'claude_ssh_secret_detected' &&
+      !err.message.includes(syntheticToken) &&
+      !JSON.stringify(err.findings || []).includes(syntheticToken),
+  );
+
+  // Clean file exceeding maxPayloadBytes -> claude_ssh_payload_too_large
+  writeFileSync(join(repoDir, 'src', 'app.mjs'), `// ${'a'.repeat(600)}\n`, 'utf8');
+  execFileSync('git', ['add', 'src/app.mjs'], { cwd: repoDir, stdio: 'ignore' });
+  await assert.rejects(
+    () =>
+      packStdinReviewPayload({
+        repoRoot: repoDir,
+        taskPrompt: 'Review large file.',
+        reviewContext: { mode: 'files', files: ['src/app.mjs'] },
+        maxPayloadBytes: 300,
+      }),
+    (err) => err.statusCode === 400 && err.code === 'claude_ssh_payload_too_large' && err.actualBytes > 300,
+  );
+
+  // Exclusion & binary helper unit assertions
+  assert.equal(isExcludedSensitiveOrLockPath('a/b/.git/HEAD').reason, 'git_internal');
+  assert.equal(isExcludedSensitiveOrLockPath('yarn.lock').reason, 'lockfile');
+  assert.equal(isExcludedSensitiveOrLockPath('keys/prod.pem').reason, 'sensitive_file');
+  assert.equal(isExcludedSensitiveOrLockPath('id_ed25519').reason, 'sensitive_file');
+  assert.equal(isBinaryBuffer(Buffer.from([0x65, 0x00, 0x66])), true);
+  assert.equal(isBinaryBuffer(Buffer.from('plain utf8 text', 'utf8')), false);
+  assert.equal(isFileBinaryHead(join(repoDir, 'src', 'app.mjs')), false);
+});

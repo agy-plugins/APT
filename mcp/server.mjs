@@ -175,7 +175,7 @@ const TOOLS = [
   {
     name: 'dispatch_thread',
     description:
-      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation (or Codex CLI / Claude Code CLI thread) via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads and Claude Code enforces --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__* (dontAsk + Read,Grep,Glob + isolated project settings/MCP), so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex or claude) and injects Shared Project Memory.',
+      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation (or Codex CLI / Claude Code CLI thread) via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads and Claude Code enforces --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__* (dontAsk + Read,Grep,Glob + isolated project settings/MCP), so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex or claude; when Claude Code SSH transport is active in stdin_review mode, createWorktree=true/worktreePath is forbidden (400), image attachments are forbidden (400), serial host lock enforces 409 on concurrent turns, and optional reviewContext packs diff/files securely) and injects Shared Project Memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -254,6 +254,25 @@ const TOOLS = [
           enum: ['bypassPermissions', 'acceptEdits', 'auto'],
           description:
             'Optional Claude Code permission mode override for worktree threads (readonly/review/non-worktree threads always force --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__*). Note: Worktree default bypassPermissions relies on isolated Worktree cwd rather than Codex OS-level workspace-write sandbox; switch to acceptEdits or auto in Settings for conservative scenarios. MUST be omitted by default; pass ONLY when the user explicitly requests a permission mode override in chat.',
+        },
+        reviewContext: {
+          type: 'object',
+          description:
+            'Optional structured review payload context for Claude Code SSH stdin_review mode (defaults to "prompt_only" with zero repository scan). Modes: "prompt_only", "unstaged", "staged", "head", "range" (with gitRange not starting with "-"), or "files" (relative repo paths in files). Protected/lock/binary files are excluded and hardcoded secrets/oversized payloads fail closed (400).',
+          properties: {
+            mode: {
+              type: 'string',
+              enum: ['prompt_only', 'unstaged', 'staged', 'head', 'range', 'files'],
+            },
+            gitRange: {
+              type: 'string',
+            },
+            files: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+          },
+          additionalProperties: false,
         },
         taskId: {
           type: 'string',
@@ -856,6 +875,7 @@ async function handleToolCall(name, args = {}) {
         ...(args.reasoningEffort !== undefined ? { reasoningEffort: args.reasoningEffort } : {}),
         ...(args.sandboxMode !== undefined ? { sandboxMode: args.sandboxMode } : {}),
         ...(args.permissionMode !== undefined ? { permissionMode: args.permissionMode } : {}),
+        ...(args.reviewContext !== undefined ? { reviewContext: args.reviewContext } : {}),
         ...(args.taskId !== undefined ? { taskId: args.taskId } : {}),
       };
       const t = await dispatchThread(dispatchArgs);
@@ -913,8 +933,16 @@ async function handleToolCall(name, args = {}) {
           : '';
       const engineMetaNote = isCodex && t.codex?.sandboxMode
         ? ` (sandbox: \`${t.codex.sandboxMode}\`${t.codex?.reasoningEffort ? `, reasoning: \`${t.codex.reasoningEffort}\`` : ''})`
-        : isClaude && (t.claude?.permissionMode || t.claude?.effort)
-          ? ` (${[t.claude?.permissionMode ? `permission: \`${t.claude.permissionMode}\`` : '', t.claude?.effort ? `effort: \`${t.claude.effort}\`` : ''].filter(Boolean).join(', ')})`
+        : isClaude && (t.claude?.permissionMode || t.claude?.effort || t.claude?.transport === 'ssh')
+          ? ` (${[
+              t.claude?.transport === 'ssh'
+                ? `transport: \`ssh\` [${t.claude?.ssh?.mode || 'stdin_review'} @ ${t.claude?.ssh?.hostKey || t.claude?.ssh?.host || 'ssh'}]`
+                : '',
+              t.claude?.permissionMode ? `permission: \`${t.claude.permissionMode}\`` : '',
+              t.claude?.effort ? `effort: \`${t.claude.effort}\`` : '',
+            ]
+              .filter(Boolean)
+              .join(', ')})`
           : '';
       const text = [
         `Dispatched Worker Thread ${idHeading}: ${titlePart}`,

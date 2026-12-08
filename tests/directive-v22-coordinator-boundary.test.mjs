@@ -63,8 +63,8 @@ test('DIRECTIVE_VERSION=22 Plan B static alignment: hooks.json omits run_command
   assert.equal(preToolEntries[0].matcher, 'invoke_subagent|run_workflow|edit_file|write_file');
   assert.equal(preToolEntries.some((entry) => String(entry?.matcher || '').includes('run_command')), false);
 
-  // 2. DIRECTIVE_VERSION bumped to 23
-  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*23\s*;/);
+  // 2. DIRECTIVE_VERSION bumped to 24
+  assert.match(hookMjs, /const\s+DIRECTIVE_VERSION\s*=\s*24\s*;/);
 
   // 3. Three-surface whitelist parity (hook-handler.mjs, rules/AGENTS.md, skills/coord/SKILL.md)
   for (const [name, src] of [
@@ -159,7 +159,7 @@ test('DIRECTIVE_VERSION=22 runtime: PreInvocation upgrades v21 -> v22, PreToolUs
   assert.match(injected, /\[BOARD_ACTION\]/);
   assert.match(injected, /\[LEGACY_TOPIC_SPLIT_REQUEST\]/);
   assert.match(injected, /\[MEMORY_MIGRATION_REQUEST\]/);
-  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 23);
+  assert.equal(loadRegistry({ bypassCache: true }).coordinators[key].directiveVersion, 24);
 
   // 2. PreToolUse allows run_command (Plan B), browser, image-generator, .agents, .worktrees, and external Artifact
   for (const tc of [

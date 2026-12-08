@@ -1317,7 +1317,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   const rulesMd = readFileSync(new URL('../rules/AGENTS.md', import.meta.url), 'utf8');
   const serverMjs = readFileSync(new URL('../mcp/server.mjs', import.meta.url), 'utf8');
 
-  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*23\s*;/);
+  assert.match(hookHandler, /const\s+DIRECTIVE_VERSION\s*=\s*24\s*;/);
   assert.match(hookHandler, /threadType:\s*"review"/);
   assert.match(skillMd, /threadType:\s*"review"/);
   assert.match(skillMd, /manage_decisions/);
@@ -1369,7 +1369,7 @@ test('hook-handler DIRECTIVE_VERSION=18 upgrades v15 coordinators and preserves 
   assert.match(injected, /everyday planning discussions/i);
   assert.match(injected, /action:\s*"add"/);
   assert.match(injected, /action:\s*"resolve"/);
-  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 23);
+  assert.equal(loadRegistry().coordinators['__v15_upgrade__'].directiveVersion, 24);
 });
 
 test('Sidecar backend/frontend static and UI rendering checks for Pending Decisions panel, custom instruction input, API revision 8, capability gating, IME/draft guards, 3-locale I18N, no middle dot, no native dialogs, and LF endings', () => {

@@ -949,7 +949,7 @@ test('Issue #39 Stage 3 static contracts: HTML/CSS/JS namespaces, preserved VM s
   assert.ok(main.includes("'coordinator_task_archive_threads'"));
   assert.ok(app.includes("serverCapabilities.has('coordinator_task_archive_threads')"));
   assert.ok(app.includes('function supportsCoordinatorTaskArchiveThreads()'));
-  assert.ok(hookHandler.includes('const DIRECTIVE_VERSION = 23;'));
+  assert.ok(hookHandler.includes('const DIRECTIVE_VERSION = 24;'));
   assert.ok(!main.includes('execFileSync'));
 
   assert.ok(css.includes('.pt-modal-foot') && css.includes('flex-wrap: wrap'));

@@ -291,7 +291,7 @@ test('dispatchThread(claude) -> completion sync -> follow-up (--resume + image) 
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] ClaudeTest',
-    directiveVersion: 23,
+    directiveVersion: 24,
   };
   saveRegistry(reg);
 
@@ -453,7 +453,7 @@ test('claude Turn 1 crash fallback without sessionId + missing worktree rejectio
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] CrashTest',
-    directiveVersion: 23,
+    directiveVersion: 24,
   };
   saveRegistry(reg);
 
@@ -560,7 +560,7 @@ test('watchdog claude_process_failed alert + tasks.mjs ephemeral dossier refresh
     repoRoot: repoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] WatchdogTest',
-    directiveVersion: 23,
+    directiveVersion: 24,
   };
   saveRegistry(reg);
 
@@ -765,7 +765,7 @@ test('Phase 1.1 hardening: non-Git readonly downgrade, default --effort omission
     workspacePath: plainDir,
     repoRoot: '',
     title: '[Coordinator] PlainWS',
-    directiveVersion: 23,
+    directiveVersion: 24,
   };
   reg.coordinators[gitKey] = {
     key: gitKey,
@@ -774,7 +774,7 @@ test('Phase 1.1 hardening: non-Git readonly downgrade, default --effort omission
     repoRoot: gitRepoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] GitWS',
-    directiveVersion: 23,
+    directiveVersion: 24,
   };
   saveRegistry(reg);
 
@@ -905,7 +905,7 @@ test('Phase 1.2 P2-A/P3-a: misrouted repo subdir or non-Git worktreePath and omi
     repoRoot: gitRepoDir,
     defaultBranch: 'dev',
     title: '[Coordinator] P2AGuard',
-    directiveVersion: 23,
+    directiveVersion: 24,
   };
   saveRegistry(reg);
 

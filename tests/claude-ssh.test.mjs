@@ -1,0 +1,545 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+import { probeClaudeEnvironment, resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
+import {
+  buildClaudeSshExecArgs,
+  buildRemoteClaudeTurnCommand,
+  buildSshTransportArgs,
+  CLAUDE_SSH_DEFAULTS,
+  CLAUDE_SSH_HOST_RE,
+  CLAUDE_SSH_MODE_SET,
+  CLAUDE_SSH_PROBE_CACHE_TTL_MS,
+  CLAUDE_SSH_REMOTE_PATH_RE,
+  CLAUDE_TRANSPORT_SET,
+  discoverSshCandidates,
+  formatPosixPathExpr,
+  killRemoteClaudeProcess,
+  mapLocalPathToRemotePosix,
+  mapRemotePosixPathToLocal,
+  normalizeClaudeSshConfig,
+  normalizeClaudeSshHostKey,
+  probeClaudeSshEnvironment,
+  resetClaudeSshProbeCache,
+  resolveSshExecutable,
+  shellQuotePosix,
+  validateClaudeSshConfigPatch,
+  validateClaudeSshHost,
+  validateClaudeSshPathMappings,
+  validateClaudeSshPort,
+  validateClaudeSshRemotePath,
+} from '../lib/engines/claude-ssh.mjs';
+
+function makeTmp(t, prefix = 'pt-ssh-unit-') {
+  const dir = makeTestTempDir(prefix);
+  resetClaudeSshProbeCache();
+  resetClaudeProbeCache();
+  t.after(() => {
+    resetClaudeSshProbeCache();
+    resetClaudeProbeCache();
+    removeTestTempDir(dir);
+  });
+  return dir;
+}
+
+test('SSH host, port, remotePath, pathMappings, and config patch validation enforce strict whitelists', () => {
+  assert.equal(CLAUDE_TRANSPORT_SET.has('local'), true);
+  assert.equal(CLAUDE_TRANSPORT_SET.has('ssh'), true);
+  assert.equal(CLAUDE_SSH_MODE_SET.has('stdin_review'), true);
+  assert.equal(CLAUDE_SSH_MODE_SET.has('remote_workspace'), true);
+  assert.equal(CLAUDE_SSH_DEFAULTS.mode, 'stdin_review');
+  assert.equal(CLAUDE_SSH_DEFAULTS.serialOnly, true);
+
+  // Valid hosts
+  assert.equal(validateClaudeSshHost('work-vm', { required: true }), 'work-vm');
+  assert.equal(validateClaudeSshHost('dev@box-01.internal', { required: true }), 'dev@box-01.internal');
+  assert.equal(validateClaudeSshHost('alice_1@10.0.0.5', { required: true }), 'alice_1@10.0.0.5');
+  assert.equal(validateClaudeSshHost('', { required: false }), '');
+
+  // Host injection / malformed vectors
+  for (const badHost of [
+    '-oProxyCommand=id',
+    '-Jevil',
+    'user@-badhost',
+    'host name',
+    'host;rm -rf /',
+    'host..name',
+    'host\nname',
+    'host\u00b7dot',
+    'user@.leadingdot',
+    123,
+  ]) {
+    assert.throws(
+      () => validateClaudeSshHost(badHost, { required: true }),
+      (err) => err instanceof Error && (!('statusCode' in err) || err.statusCode === 400),
+      `Expected badHost to be rejected: ${String(badHost)}`,
+    );
+    assert.equal(CLAUDE_SSH_HOST_RE.test(String(badHost).startsWith('-') ? String(badHost) : ''), false);
+  }
+  assert.throws(() => validateClaudeSshHost('', { required: true }), /SSH host is required/);
+
+  // Port validation & hostKey normalization
+  assert.equal(validateClaudeSshPort(null), null);
+  assert.equal(validateClaudeSshPort(''), null);
+  assert.equal(validateClaudeSshPort(22), 22);
+  assert.equal(validateClaudeSshPort('2222'), 2222);
+  for (const badPort of [0, -1, 65536, 22.5, 'abc', true, {}]) {
+    assert.throws(() => validateClaudeSshPort(badPort));
+  }
+  assert.equal(normalizeClaudeSshHostKey('Dev@Work-VM.Local', null), 'Dev@work-vm.local:default');
+  assert.equal(normalizeClaudeSshHostKey('Work-VM', 22), 'work-vm:22');
+  assert.equal(normalizeClaudeSshHostKey('Work-VM', 2222), 'work-vm:2222');
+
+  // Remote paths
+  assert.equal(validateClaudeSshRemotePath('/usr/local/bin/claude', { required: true }), '/usr/local/bin/claude');
+  assert.equal(validateClaudeSshRemotePath('~/.local/bin/claude', { required: true }), '~/.local/bin/claude');
+  assert.equal(validateClaudeSshRemotePath('~/work/my repo/', { required: true, allowTrailingSlash: true }), '~/work/my repo');
+  assert.ok(CLAUDE_SSH_REMOTE_PATH_RE.test('/opt/claude'));
+  for (const badRemote of [
+    'claude',
+    'relative/bin/claude',
+    '/tmp/../etc/passwd',
+    '~/foo/../../bar',
+    '/tmp/a;rm',
+    '/tmp/$(id)',
+    '/tmp/x\u00b7y',
+    '/tmp/line\nbreak',
+    '/tmp/no-trail/',
+  ]) {
+    assert.throws(
+      () => validateClaudeSshRemotePath(badRemote, { required: true, allowTrailingSlash: false }),
+      `Expected badRemote rejection: ${badRemote}`,
+    );
+  }
+
+  // pathMappings + pathMap sugar
+  const fromSugar = validateClaudeSshPathMappings(undefined, {
+    pathMap: { localRoot: 'C:\\Work', remoteRoot: '/home/dev/work/' },
+  });
+  assert.deepEqual(fromSugar, [{ localPrefix: 'C:\\Work', remotePrefix: '/home/dev/work' }]);
+
+  const tooMany = Array.from({ length: 17 }, (_, i) => ({
+    localPrefix: `/work/${i}`,
+    remotePrefix: `/srv/${i}`,
+  }));
+  assert.throws(() => validateClaudeSshPathMappings(tooMany), /maximum 16/);
+  assert.throws(
+    () => validateClaudeSshPathMappings([{ localPrefix: 'relative/path', remotePrefix: '/srv/app' }]),
+    /localPrefix/,
+  );
+  assert.throws(
+    () => validateClaudeSshPathMappings([{ localPrefix: '/work/app', remotePrefix: '~/srv' }]),
+    /remotePrefix/,
+  );
+  assert.throws(
+    () => validateClaudeSshPathMappings([{ localPrefix: '/work/app', remotePrefix: '/srv/../etc' }]),
+    /remotePrefix/,
+  );
+
+  // Config patch validation & stdin_review serialOnly guard
+  assert.equal(validateClaudeSshConfigPatch({ mode: 'stdin_review', serialOnly: false }).ok, false);
+  assert.equal(validateClaudeSshConfigPatch({ mode: 'remote_workspace', serialOnly: false }).ok, true);
+  const norm = normalizeClaudeSshConfig({ mode: 'stdin_review', host: 'work-vm', serialOnly: false });
+  assert.equal(norm.serialOnly, true);
+});
+
+test('POSIX quoting, ~/ expansion via $HOME, SSH hardening flags, and physical --bare ban', () => {
+  assert.equal(shellQuotePosix("it's safe"), "'it'\\''s safe'");
+  assert.throws(() => shellQuotePosix('bad\nline'));
+  assert.throws(() => shellQuotePosix('bad\0nul'));
+
+  // Never wrap ~/ inside single quotes; expand via "$HOME"/'...'
+  assert.equal(formatPosixPathExpr('~/.local/bin/claude'), '"$HOME"/\'.local/bin/claude\'');
+  assert.equal(formatPosixPathExpr('~/work/my repo'), '"$HOME"/\'work/my repo\'');
+  assert.equal(formatPosixPathExpr('/opt/my repo/claude'), '\'/opt/my repo/claude\'');
+
+  const transportArgs = buildSshTransportArgs({
+    host: 'dev@work-vm',
+    port: 2222,
+    connectTimeoutSec: 15,
+    remoteCommand: 'true',
+  });
+  assert.deepEqual(transportArgs, [
+    '-T',
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'ConnectTimeout=15',
+    '-o',
+    'ForwardAgent=no',
+    '-o',
+    'ForwardX11=no',
+    '-o',
+    'ClearAllForwardings=yes',
+    '-o',
+    'PermitLocalCommand=no',
+    '-o',
+    'ServerAliveInterval=30',
+    '-o',
+    'ServerAliveCountMax=3',
+    '-p',
+    '2222',
+    '--',
+    'dev@work-vm',
+    'true',
+  ]);
+
+  const stdinArgs = buildClaudeSshExecArgs({
+    sshMode: 'stdin_review',
+    model: 'claude-sonnet-4-6',
+    effort: 'high',
+    sessionId: 'ignored-in-stdin',
+  });
+  assert.equal(stdinArgs.includes('--bare'), false);
+  assert.equal(stdinArgs.includes('--resume'), false);
+  assert.equal(stdinArgs.includes('--no-session-persistence'), true);
+  assert.equal(stdinArgs.includes('--strict-mcp-config'), true);
+  assert.equal(stdinArgs[stdinArgs.indexOf('--tools') + 1], '');
+  assert.equal(stdinArgs[stdinArgs.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(stdinArgs[stdinArgs.indexOf('--setting-sources') + 1], 'user');
+  assert.equal(stdinArgs[stdinArgs.indexOf('--disallowedTools') + 1], 'mcp__*');
+
+  const cmd = buildRemoteClaudeTurnCommand({
+    sshMode: 'stdin_review',
+    remoteWorkDir: '~/reviews',
+    remoteBinaryPath: '~/.local/bin/claude',
+    claudeArgs: stdinArgs,
+    runToken: 'tok_abcdef123456',
+  });
+  assert.match(cmd, /^cd "\$HOME"\/'reviews' \|\| exit 1;/);
+  assert.match(cmd, /unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION;/);
+  assert.match(cmd, /export LANG=en_US\.UTF-8 LC_ALL=en_US\.UTF-8 APT_SSH_RUN_TOKEN='tok_abcdef123456';/);
+  assert.match(cmd, /printf '\{"type":"pt\.ssh_meta","remotePid":%d,"runToken":"%s"\}\\n' "\$\$" 'tok_abcdef123456';/);
+  assert.match(cmd, /exec "\$HOME"\/'\.local\/bin\/claude' /);
+  assert.equal(cmd.includes('--bare'), false);
+
+  // Attempting to smuggle --bare or --resume under stdin_review throws
+  assert.throws(
+    () =>
+      buildRemoteClaudeTurnCommand({
+        sshMode: 'remote_workspace',
+        remoteWorkDir: '/tmp',
+        remoteBinaryPath: '/usr/bin/claude',
+        claudeArgs: ['-p', '--bare'],
+        runToken: 'tok_abcdef123456',
+      }),
+    /--bare/,
+  );
+  assert.throws(
+    () =>
+      buildRemoteClaudeTurnCommand({
+        sshMode: 'stdin_review',
+        remoteWorkDir: '/tmp',
+        remoteBinaryPath: '/usr/bin/claude',
+        claudeArgs: [...stdinArgs, '--resume', '11111111-1111-1111-1111-111111111111'],
+        runToken: 'tok_abcdef123456',
+      }),
+    /Forbidden/,
+  );
+
+  const remoteWsArgs = buildClaudeSshExecArgs({
+    sshMode: 'remote_workspace',
+    threadType: 'worktree',
+    createWorktree: true,
+    isWorktree: true,
+    permissionMode: 'acceptEdits',
+    sessionId: '11111111-2222-3333-4444-555555555555',
+    hasImageAttachments: true,
+    model: 'claude-opus-4-6',
+  });
+  assert.equal(remoteWsArgs.includes('--bare'), false);
+  assert.equal(remoteWsArgs.includes('--resume'), true);
+  assert.equal(remoteWsArgs[remoteWsArgs.indexOf('--input-format') + 1], 'stream-json');
+  assert.equal(remoteWsArgs[remoteWsArgs.indexOf('--permission-mode') + 1], 'acceptEdits');
+});
+
+test('discoverSshCandidates & resolveSshExecutable enforce fail-closed explicit config and pure-FS discovery', (t) => {
+  const dir = makeTmp(t, 'pt-ssh-exe-');
+  const winBin = join(dir, 'custom-win', 'ssh.exe');
+  const shimPs1 = join(dir, 'custom-win', 'ssh.ps1');
+  const posixBin = join(dir, 'usr-bin', 'ssh');
+  const pathDirWin = join(dir, 'path-win');
+  const sysRoot = join(dir, 'WinSys');
+  mkdirSync(join(dir, 'custom-win'), { recursive: true });
+  mkdirSync(join(dir, 'usr-bin'), { recursive: true });
+  mkdirSync(pathDirWin, { recursive: true });
+  mkdirSync(join(sysRoot, 'System32', 'OpenSSH'), { recursive: true });
+
+  writeFileSync(winBin, 'stub', 'utf8');
+  writeFileSync(shimPs1, 'Write-Output "bad"', 'utf8');
+  writeFileSync(posixBin, '#!/bin/sh\n', 'utf8');
+  const pathSshWin = join(pathDirWin, 'ssh.exe');
+  writeFileSync(pathSshWin, 'path-stub', 'utf8');
+  const fallbackSysSsh = join(sysRoot, 'System32', 'OpenSSH', 'ssh.exe');
+  writeFileSync(fallbackSysSsh, 'sys-stub', 'utf8');
+
+  // Explicit winBin succeeds
+  const explicitWin = resolveSshExecutable({
+    configuredPath: winBin,
+    platform: 'win32',
+    skipSystemPathLookup: true,
+  });
+  assert.equal(explicitWin.found, true);
+  assert.equal(explicitWin.source, 'configured');
+
+  // Explicit .ps1 shim or missing path MUST fail closed without falling back to PATH/System32
+  const explicitBadShim = resolveSshExecutable({
+    configuredPath: shimPs1,
+    platform: 'win32',
+    env: { PATH: pathDirWin, SystemRoot: sysRoot },
+    skipSystemPathLookup: true,
+  });
+  assert.equal(explicitBadShim.found, false);
+
+  const explicitMissing = resolveSshExecutable({
+    configuredPath: join(dir, 'nonexistent', 'ssh.exe'),
+    platform: 'win32',
+    env: { PATH: pathDirWin, SystemRoot: sysRoot },
+    skipSystemPathLookup: true,
+  });
+  assert.equal(explicitMissing.found, false);
+
+  // PATH discovery on Win32 without configuredPath
+  const pathFound = discoverSshCandidates({
+    platform: 'win32',
+    env: { PATH: pathDirWin, SystemRoot: sysRoot },
+    skipSystemPathLookup: true,
+  });
+  assert.equal(pathFound[0]?.path, pathSshWin);
+  assert.equal(pathFound[0]?.source, 'path');
+  assert.equal(pathFound[1]?.path, fallbackSysSsh);
+  assert.equal(pathFound[1]?.source, 'system32-openssh');
+
+  // POSIX explicit
+  const explicitPosix = resolveSshExecutable({
+    configuredPath: posixBin,
+    platform: 'linux',
+    skipSystemPathLookup: true,
+  });
+  assert.equal(explicitPosix.found, true);
+});
+
+test('mapLocalPathToRemotePosix and mapRemotePosixPathToLocal handle boundaries, longest prefix, sibling worktrees, symlinks, and escapes', (t) => {
+  const dir = makeTmp(t, 'pt-ssh-map-');
+  const mappings = [
+    { localPrefix: 'C:\\Work', remotePrefix: '/home/dev/work' },
+    { localPrefix: 'C:\\Work\\SubRepo', remotePrefix: '/opt/special/subrepo' },
+  ];
+
+  // Win32 case-insensitivity + longest prefix wins + sibling .worktrees/<repo>/
+  assert.equal(
+    mapLocalPathToRemotePosix('c:\\work\\.worktrees\\MyRepo\\thr-100', mappings, { resolveSymlinks: false }),
+    '/home/dev/work/.worktrees/MyRepo/thr-100',
+  );
+  assert.equal(
+    mapLocalPathToRemotePosix('C:\\work\\subrepo\\src', mappings, { resolveSymlinks: false }),
+    '/opt/special/subrepo/src',
+  );
+
+  // Boundary check: C:\Work2 MUST NOT match C:\Work
+  assert.throws(
+    () => mapLocalPathToRemotePosix('C:\\Work2\\repo', mappings, { resolveSymlinks: false }),
+    (err) => err.statusCode === 400 && err.code === 'claude_ssh_path_unmapped' && /\.worktrees\/<repo>\//.test(err.message),
+  );
+
+  // Traversal rejection
+  assert.throws(
+    () => mapLocalPathToRemotePosix('C:\\Work\\repo\\..\\other', mappings, { resolveSymlinks: false }),
+    /\.\./,
+  );
+
+  // Symlink resolution test (when platform permits symlinks)
+  const insideRoot = join(dir, 'workspace');
+  const outsideRoot = join(dir, 'outside-secret');
+  mkdirSync(insideRoot, { recursive: true });
+  mkdirSync(outsideRoot, { recursive: true });
+  const linkPath = join(insideRoot, 'escape-link');
+  let symlinkCreated = false;
+  try {
+    symlinkSync(outsideRoot, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    symlinkCreated = existsSync(linkPath);
+  } catch {
+    symlinkCreated = false;
+  }
+  if (symlinkCreated) {
+    assert.throws(
+      () => mapLocalPathToRemotePosix(linkPath, [{ localPrefix: insideRoot, remotePrefix: '/srv/ws' }]),
+      (err) => err.statusCode === 400 && err.code === 'claude_ssh_path_unmapped',
+    );
+  }
+
+  // Reverse mapping POSIX -> Win32 & POSIX -> POSIX
+  assert.equal(
+    mapRemotePosixPathToLocal(
+      '/home/dev/work/.worktrees/repo/thr-1/lib/a.mjs',
+      '/home/dev/work/.worktrees/repo/thr-1',
+      'C:\\Work\\.worktrees\\repo\\thr-1',
+    ),
+    'C:\\Work\\.worktrees\\repo\\thr-1\\lib\\a.mjs',
+  );
+  assert.equal(
+    mapRemotePosixPathToLocal('/srv/app/src/index.js', '/srv/app', '/Users/dev/app'),
+    '/Users/dev/app/src/index.js',
+  );
+  // Out-of-bounds, sibling, traversal, or root '/' -> empty string
+  assert.equal(mapRemotePosixPathToLocal('/home/dev/other/secret.txt', '/home/dev/work', 'C:\\Work'), '');
+  assert.equal(mapRemotePosixPathToLocal('/home/dev/work/../etc/passwd', '/home/dev/work', 'C:\\Work'), '');
+  assert.equal(mapRemotePosixPathToLocal('/etc/passwd', '/', 'C:\\Work'), '');
+  assert.equal(mapRemotePosixPathToLocal('/home/dev\\bad', '/home/dev', '/local/dev'), '');
+});
+
+test('probeClaudeSshEnvironment scrubs PII, respects cacheOnly & full sig LRU cache, and routes via probeClaudeEnvironment', async (t) => {
+  const dir = makeTmp(t, 'pt-ssh-probe-');
+  const fakeSsh = join(dir, process.platform === 'win32' ? 'ssh.exe' : 'ssh');
+  writeFileSync(fakeSsh, 'stub', 'utf8');
+
+  assert.equal(CLAUDE_SSH_PROBE_CACHE_TTL_MS, 5 * 60 * 1000);
+
+  let execCalls = 0;
+  const mockExecFile = (file, args, opts, cb) => {
+    execCalls += 1;
+    assert.equal(file, fakeSsh);
+    assert.ok(args.includes('BatchMode=yes'));
+    const remoteCmd = args[args.length - 1];
+    assert.equal(remoteCmd.includes('--bare'), false);
+    const fakeStdout = [
+      'PT_PROBE_BIN=1',
+      'PT_PROBE_VER_START',
+      '2.1.45 (Claude Code)',
+      'PT_PROBE_VER_END',
+      'PT_PROBE_AUTH_START',
+      JSON.stringify({
+        loggedIn: true,
+        authMethod: 'claude.ai',
+        email: 'sensitive-user@private.example.com',
+        orgId: 'org_9988776655',
+        token: 'sk-ant-should-never-appear',
+      }),
+      'PT_PROBE_AUTH_END',
+      'PT_PROBE_DIR=1',
+      'PT_PROBE_WRITABLE=1',
+      'PT_PROBE_LOCALE=UTF-8',
+    ].join('\n');
+    cb(null, fakeStdout, '');
+  };
+
+  // cacheOnly: true makes ZERO SSH calls
+  const cacheOnlyRes = await probeClaudeSshEnvironment({
+    ssh: { host: 'dev@work-vm', mode: 'stdin_review', sshBinaryPath: fakeSsh },
+    cacheOnly: true,
+    platform: process.platform,
+    execFileFn: mockExecFile,
+  });
+  assert.equal(execCalls, 0);
+  assert.equal(cacheOnlyRes.cacheOnly, true);
+  assert.equal(cacheOnlyRes.probed, false);
+  assert.deepEqual(cacheOnlyRes.gitBash, { required: false, available: true, path: '', source: 'ssh_not_required' });
+
+  // Active probe parses auth status and strips ALL PII / tokens / email
+  const res1 = await probeClaudeEnvironment({
+    transport: 'ssh',
+    ssh: { host: 'dev@work-vm', port: 2222, mode: 'stdin_review', sshBinaryPath: fakeSsh, remoteCwd: '/tmp' },
+    platform: process.platform,
+    execFileFn: mockExecFile,
+  });
+  assert.equal(execCalls, 1);
+  assert.equal(res1.ok, true);
+  assert.equal(res1.transport, 'ssh');
+  assert.equal(res1.installed, true);
+  assert.equal(res1.version, '2.1.45');
+  assert.equal(res1.loginStatus.loggedIn, true);
+  assert.equal(res1.loginStatus.authMode, 'claude.ai');
+  assert.equal(res1.remoteDir.ok, true);
+  assert.equal(res1.remoteDir.writable, true);
+  assert.equal(res1.locale.ok, true);
+
+  const serialized = JSON.stringify(res1);
+  assert.equal(serialized.includes('sensitive-user@private.example.com'), false);
+  assert.equal(serialized.includes('org_9988776655'), false);
+  assert.equal(serialized.includes('sk-ant-should-never-appear'), false);
+
+  // Repeat same sig -> hits cache (zero new SSH calls)
+  const resCached = await probeClaudeSshEnvironment({
+    ssh: { host: 'dev@work-vm', port: 2222, mode: 'stdin_review', sshBinaryPath: fakeSsh, remoteCwd: '/tmp' },
+    platform: process.platform,
+    execFileFn: mockExecFile,
+  });
+  assert.equal(execCalls, 1);
+  assert.equal(resCached.cached, true);
+
+  // Changing port / mode / remoteWorkDir misses cache
+  await probeClaudeSshEnvironment({
+    ssh: { host: 'dev@work-vm', port: 2223, mode: 'stdin_review', sshBinaryPath: fakeSsh, remoteCwd: '/tmp' },
+    platform: process.platform,
+    execFileFn: mockExecFile,
+  });
+  assert.equal(execCalls, 2);
+
+  // forceRefresh bypasses cache
+  await probeClaudeSshEnvironment({
+    ssh: { host: 'dev@work-vm', port: 2222, mode: 'stdin_review', sshBinaryPath: fakeSsh, remoteCwd: '/tmp' },
+    forceRefresh: true,
+    platform: process.platform,
+    execFileFn: mockExecFile,
+  });
+  assert.equal(execCalls, 3);
+});
+
+test('killRemoteClaudeProcess verifies APT_SSH_RUN_TOKEN and escalates TERM -> sleep 1 -> KILL', async (t) => {
+  const dir = makeTmp(t, 'pt-ssh-kill-');
+  const fakeSsh = join(dir, process.platform === 'win32' ? 'ssh.exe' : 'ssh');
+  writeFileSync(fakeSsh, 'stub', 'utf8');
+
+  let capturedArgs = null;
+  let replyMarker = 'PT_REMOTE_KILL=killed';
+  const mockExec = (_file, args, _opts, cb) => {
+    capturedArgs = args;
+    cb(null, `${replyMarker}\n`, '');
+  };
+
+  const killedRes = await killRemoteClaudeProcess({
+    host: 'work-vm',
+    port: 2200,
+    sshBinaryPath: fakeSsh,
+    remotePid: 43210,
+    runToken: 'tok_verify_998877',
+    platform: process.platform,
+    execFileFn: mockExec,
+  });
+  assert.equal(killedRes.ok, true);
+  assert.equal(killedRes.killed, true);
+  assert.equal(killedRes.status, 'killed');
+  const remoteCmd = capturedArgs[capturedArgs.length - 1];
+  assert.match(remoteCmd, /\/proc\/\$RPID\/environ/);
+  assert.match(remoteCmd, /ps eww -p "\$RPID"/);
+  assert.match(remoteCmd, /APT_SSH_RUN_TOKEN=\$TOK/);
+  assert.match(remoteCmd, /kill -TERM "\$TARGET"/);
+  assert.match(remoteCmd, /sleep 1/);
+  assert.match(remoteCmd, /kill -KILL "\$TARGET"/);
+
+  replyMarker = 'PT_REMOTE_KILL=token_mismatch';
+  const mismatchRes = await killRemoteClaudeProcess({
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    remotePid: 43210,
+    runToken: 'tok_verify_998877',
+    platform: process.platform,
+    execFileFn: mockExec,
+  });
+  assert.equal(mismatchRes.killed, false);
+  assert.equal(mismatchRes.pidMismatch, true);
+  assert.equal(mismatchRes.status, 'token_mismatch');
+
+  const invalidPid = await killRemoteClaudeProcess({
+    host: 'work-vm',
+    sshBinaryPath: fakeSsh,
+    remotePid: 1,
+    runToken: 'tok_verify_998877',
+    platform: process.platform,
+    execFileFn: mockExec,
+  });
+  assert.equal(invalidPid.ok, false);
+  assert.equal(invalidPid.status, 'invalid_remote_pid');
+});
