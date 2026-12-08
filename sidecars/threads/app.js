@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 32;
+  const EXPECTED_SERVER_API_REVISION = 33;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1096,13 +1096,14 @@
       claudeTransportLocal: 'Local CLI',
       claudeTransportSsh: 'SSH Remote',
       claudeTransportDesc:
-        'Choose whether Claude Code runs directly on this machine or over OpenSSH in isolated stdin review / mapped remote workspace mode.',
+        'Choose whether Claude Code runs directly on this machine or over OpenSSH (isolated stdin review, incremental mirror, or mapped remote workspace).',
       claudeSshModeGrp: 'SSH Execution Mode',
       claudeSshModeFollow: (val) => `Follow Global (${val})`,
       claudeSshModeStdin: 'Isolated Stdin Review',
+      claudeSshModeMirror: 'Incremental Mirror',
       claudeSshModeRemote: 'Remote Workspace',
       claudeSshModeDesc:
-        'Isolated Stdin Review ships redacted local diffs/files over SSH stdin with zero disk tools; Remote Workspace runs Claude inside mapped paths on the remote host.',
+        'Isolated Stdin Review sends redacted diffs/files via stdin (no remote disk); Incremental Mirror syncs one-way Git delta bundles into remote snapshots (unlocks Read,Grep,Glob); Remote Workspace runs inside mapped remote paths.',
       claudeSshHostLabel: 'SSH Host (alias or user@host)',
       claudeSshPortLabel: 'Port (optional)',
       claudeSshRemoteBinLabel: 'Remote Claude Path',
@@ -1125,12 +1126,38 @@
       claudeSshRemoveMappingBtn: 'Remove',
       claudeSshSerialLabel: 'Serial Execution Only',
       claudeSshSerialDesc:
-        'Serialize concurrent remote workspace runs per thread (returns 409 conflict while active turn runs).',
+        'Serialize concurrent remote SSH turns per thread (returns 409 conflict while active turn runs).',
       claudeSshSerialOn: 'Serial Only',
       claudeSshSerialOff: 'Parallel Allowed',
+      claudeSshMirrorRootLabel: 'Remote Mirror Root',
+      claudeSshMirrorRootDesc:
+        'POSIX path (~ or /...); rejects control chars, .. traversal, shell metacharacters, / or bare $HOME.',
+      claudeSshMaxBundleLabel: 'Max Bundle Size (MB / Bytes)',
+      claudeSshMaxBundleDesc:
+        'Enter MB (1-512, e.g. 50), bytes (1024-536870912), or units like 50MB / 512KB.',
+      claudeSshMaxBundleBytesMeta: (bytes, human) => `${human} (${bytes} B)`,
+      claudeSshSnapshotTtlLabel: 'Snapshot TTL (hours)',
+      claudeSshMaxSnapshotsLabel: 'Max Snapshots',
+      claudeSshCleanupLabel: 'Cleanup Mirror on Archive',
+      claudeSshCleanupDesc:
+        'Automatically remove the remote repository mirror cache when archiving a thread.',
+      claudeSshCleanupFollow: 'Follow Global',
+      claudeSshCleanupOn: 'Auto Cleanup',
+      claudeSshCleanupOff: 'Keep Mirror',
+      claudeSshMirrorLockNote:
+        'Mirror Guard: One-way Git bundle/delta sync into isolated remote snapshots (zero shared mount, zero host .git/ writes). Unlocks remote Read,Grep,Glob for Read-only/Review; forbids Worktree writes & image uploads.',
+      claudeSshMirrorRootInvalid:
+        'Invalid Remote Mirror Root: must be a safe POSIX path (e.g. ~/.apt-mirrors) without .. traversal, shell metacharacters, /, or bare $HOME.',
+      claudeSshMaxBundleInvalid:
+        'Invalid Max Bundle Size: must evaluate between 1024 bytes and 512 MB (e.g. 50, 25MB, 52428800).',
+      claudeSshSnapshotTtlInvalid: 'Snapshot TTL must be an integer between 1 and 720 hours.',
+      claudeSshMaxSnapshotsInvalid: 'Max Snapshots must be an integer between 1 and 64.',
       claudeSshProbeHostLabel: 'SSH Target',
       claudeSshProbeDirLabel: 'Remote Dir',
       claudeSshProbeClientLabel: 'Local ssh',
+      claudeSshProbeGitLabel: 'Remote git',
+      claudeSshProbeGitReady: 'Available',
+      claudeSshProbeGitMissing: 'Missing on remote host',
       claudeSshTestBtn: 'Test SSH Connection',
       claudeSshTestingBtn: 'Testing SSH…',
       claudeSshBadgeUntested: 'SSH untested',
@@ -1154,9 +1181,11 @@
         const modeLbl =
           mode === 'remote_workspace'
             ? 'Remote Workspace'
-            : mode === 'stdin_review'
-              ? 'Isolated Stdin Review'
-              : '';
+            : mode === 'remote_mirror'
+              ? 'Incremental Mirror'
+              : mode === 'stdin_review'
+                ? 'Isolated Stdin Review'
+                : '';
         return [host ? `SSH (${host})` : 'SSH', modeLbl].filter(Boolean).join(' - ');
       },
       claudeDrawerSshUnverifiedWarn:
@@ -1167,10 +1196,18 @@
         'Remote Claude Code CLI is reachable, but not authenticated. Log in on the remote host before dispatching.',
       claudeSshStdinWorktreeBlock:
         'SSH Isolated Stdin Review is diskless read-only and cannot create or modify a Git Worktree. Switch Thread mode to Code Review / Read-only, or configure SSH Remote Workspace in Settings.',
+      claudeSshMirrorWorktreeBlock:
+        'SSH Incremental Mirror is read-only/review only and cannot create a Git Worktree. Switch Thread mode to Code Review / Read-only (you can pick an existing local Worktree as the read-only target below).',
       claudeSshRemoteHint: (host, mappedCount) =>
         mappedCount > 0
           ? `SSH Remote Workspace: ${host || '(host unset)'} (${mappedCount} path mapping(s))`
           : `SSH Remote Workspace: ${host || '(host unset)'} - configure Path Mappings in Settings before dispatching.`,
+      claudeSshMirrorHint: (host, root) =>
+        `SSH Incremental Mirror: ${host || '(host unset)'} -> ${root || '~/.apt-mirrors'} (one-way delta sync; Read,Grep,Glob unlocked)`,
+      claudeSshMirrorTargetLabel: 'Local Review Target',
+      claudeSshMirrorTargetMain: 'Main Repository',
+      claudeSshMirrorTargetHint:
+        'Sync Main Repository or an existing local Worktree as a one-way read-only snapshot (never writes host .git/).',
       claudeSshCtxModeLabel: 'SSH Review Context',
       claudeSshCtxModes: {
         prompt_only: 'Prompt only (no local diff or files)',
@@ -1186,6 +1223,25 @@
       claudeSshFilesPh: 'lib/store.mjs\nsidecars/threads/app.js',
       claudeSshPreviewBtn: 'Preview Payload',
       claudeSshPreviewingBtn: 'Packing preview…',
+      claudeSshMirrorPreviewBtn: 'Preview Mirror Sync (Dry Run)',
+      claudeSshMirrorPreviewingBtn: 'Inspecting repository…',
+      claudeSshMirrorPreviewHeader: (branch, shortSha) =>
+        `Mirror Dry Run (${branch || 'HEAD'} @ ${shortSha || '?'}) - 0 SSH dials`,
+      claudeSshMirrorStatDirty: 'Dirty Delta',
+      claudeSshMirrorStatFirstSync: 'First Sync Est.',
+      claudeSshMirrorStatLimit: 'Max Bundle Limit',
+      claudeSshMirrorStatSnapshots: 'TTL / Snapshots',
+      claudeSshMirrorRemotePaths: (baseDir, snapsDir) =>
+        `Remote Base: ${baseDir || '-'} | Snapshots: ${snapsDir || '-'}`,
+      claudeSshMirrorDeleted: (list) => `Deleted: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshMirrorOverLimit:
+        'Estimated bundle/delta exceeds maxBundleBytes. Clean large untracked files or increase limit in Settings.',
+      claudeSshMirrorTruncatedHint: 'Preview file list truncated to display limit.',
+      claudeSshMirrorPartialCloneErr:
+        'Local repository is a partial clone / promisor repo, which Incremental Mirror does not support.',
+      claudeSshMirrorUnsupportedFmtErr:
+        'Unsupported Git object format or repository extensions for Incremental Mirror.',
+      claudeSshMirrorNotGitErr: 'Selected target directory is not a valid Git repository.',
       claudeSshPreviewSummary: (bytes, maxBytes, incCount, skipCount) =>
         `Payload: ${bytes} / ${maxBytes} (${incCount} included, ${skipCount} skipped)`,
       claudeSshPreviewIncluded: (list) => `Included: ${(Array.isArray(list) ? list : []).join(', ')}`,
@@ -1199,14 +1255,28 @@
         'Disabled in SSH Isolated Stdin Review mode (text/diff context and workspace file references only)',
       claudeSshAttachStdinNoImageToast:
         'SSH Isolated Stdin Review forbids image uploads. Use workspace file references or switch to Remote Workspace.',
+      claudeSshAttachMirrorNoImageDesc:
+        'Disabled in SSH Incremental Mirror mode (one-way read-only repo sync; text & code retrieval only)',
+      claudeSshAttachMirrorNoImageToast:
+        'SSH Incremental Mirror forbids image uploads. Reference repository file paths instead.',
       claudeErrStdinWorktree:
         'SSH Isolated Stdin Review forbids Worktree mode. Use Code Review or Read-only.',
+      claudeErrMirrorWorktree:
+        'SSH Incremental Mirror forbids creating a new Worktree. Use Code Review or Read-only.',
       claudeErrPathUnmapped:
         'Workspace path is not covered by SSH Path Mappings. Update Path Mappings in Settings.',
       claudeErrSerialBusy:
         'Remote SSH thread already has an active turn (serial execution conflict 409). Wait for completion before retrying.',
       claudeErrPayloadTooLarge:
         'Packed SSH stdin payload exceeds maxPayloadBytes. Narrow context scope or increase limit.',
+      claudeErrBundleTooLarge:
+        'Incremental mirror bundle exceeds maxBundleBytes. Trim dirty changes/files or raise limit in Settings.',
+      claudeErrMirrorBusy:
+        'Another mirror sync for this host/repository is already running (409). Retry shortly.',
+      claudeErrMirrorRemoteGitMissing:
+        'Remote host does not have required git executable for Incremental Mirror.',
+      claudeErrMirrorInvalidPath:
+        'Rejected invalid remote mirror path or mirrorRoot setting.',
       claudeErrSecretDetected:
         'Dispatch blocked: secret pattern detected in prompt or review context.',
       traceSubagentBadge: 'Subagent',
@@ -3179,13 +3249,14 @@
       claudeTransportLocal: '本地 CLI',
       claudeTransportSsh: 'SSH 远程',
       claudeTransportDesc:
-        '选择在当前主机直接运行 Claude Code，还是通过 OpenSSH 以隔离标准输入审查 / 远程工作区模式执行。',
+        '选择在当前主机直接运行 Claude Code，还是通过 OpenSSH 以隔离标准输入审查 / 增量镜像同步 / 远程工作区模式执行。',
       claudeSshModeGrp: 'SSH 执行模式',
       claudeSshModeFollow: (val) => `跟随全局 (${val})`,
       claudeSshModeStdin: '隔离 Stdin 审查',
+      claudeSshModeMirror: '增量镜像同步',
       claudeSshModeRemote: '远程工作区',
       claudeSshModeDesc:
-        '隔离 Stdin 审查仅通过 stdin 发送脱敏后的本地 diff/文件且禁用远程落盘工具；远程工作区则在远程主机映射目录中执行。',
+        '隔离 Stdin 审查仅通过 stdin 传脱敏上下文且禁用磁盘工具；增量镜像同步单向增量推送 Git 包与快照（解锁全库 Read,Grep,Glob）；远程工作区则在远程映射目录执行。',
       claudeSshHostLabel: 'SSH 主机 (别名或 user@host)',
       claudeSshPortLabel: '端口 (可选)',
       claudeSshRemoteBinLabel: '远程 Claude 路径',
@@ -3211,9 +3282,35 @@
         '同一线程同时只允许一个活跃远程 SSH 回合（并发发送将返回 409 冲突）。',
       claudeSshSerialOn: '仅串行',
       claudeSshSerialOff: '允许并发',
+      claudeSshMirrorRootLabel: '远程镜像根目录',
+      claudeSshMirrorRootDesc:
+        '需为 POSIX 路径（~ 或 /...）；禁止控制字符、.. 穿越、Shell 元字符及 / 或单独 $HOME。',
+      claudeSshMaxBundleLabel: '最大镜像包体 (MB / 字节)',
+      claudeSshMaxBundleDesc:
+        '支持输入 MB（1-512，如 50）、字节（1024-536870912）或 KB/MB/GB 单位。',
+      claudeSshMaxBundleBytesMeta: (bytes, human) => `${human} (${bytes} B)`,
+      claudeSshSnapshotTtlLabel: '快照保留时长 (小时)',
+      claudeSshMaxSnapshotsLabel: '最大快照数',
+      claudeSshCleanupLabel: '归档时清理远程镜像',
+      claudeSshCleanupDesc:
+        '归档线程时自动清理远端对应仓库镜像缓存与过期快照目录。',
+      claudeSshCleanupFollow: '跟随全局',
+      claudeSshCleanupOn: '自动清理',
+      claudeSshCleanupOff: '保留镜像',
+      claudeSshMirrorLockNote:
+        '镜像护栏：单向推送 Git bundle 与脏区增量至远端隔离快照（零共享挂载、零宿主 .git/ 写入），解锁远端全库 Read,Grep,Glob（仅限只读/审查），禁止新建 Worktree 与上传图片。',
+      claudeSshMirrorRootInvalid:
+        '远程镜像根目录不合法：需为安全的 POSIX 路径（如 ~/.apt-mirrors），不可含 .. 穿越、Shell 元字符、/ 或单独 $HOME。',
+      claudeSshMaxBundleInvalid:
+        '最大镜像包体无效：需在 1024 字节 至 512 MB 之间（例如 50、25MB 或 52428800）。',
+      claudeSshSnapshotTtlInvalid: '快照保留时长需为 1 至 720 之间的整数小时。',
+      claudeSshMaxSnapshotsInvalid: '最大快照数需为 1 至 64 之间的整数。',
       claudeSshProbeHostLabel: 'SSH 目标',
       claudeSshProbeDirLabel: '远程目录',
       claudeSshProbeClientLabel: '本地 ssh',
+      claudeSshProbeGitLabel: '远程 git',
+      claudeSshProbeGitReady: '可用',
+      claudeSshProbeGitMissing: '远端未检测到 git',
       claudeSshTestBtn: '测试 SSH 连接',
       claudeSshTestingBtn: '正在测试 SSH…',
       claudeSshBadgeUntested: '未测试 SSH',
@@ -3237,9 +3334,11 @@
         const modeLbl =
           mode === 'remote_workspace'
             ? '远程工作区'
-            : mode === 'stdin_review'
-              ? '隔离 Stdin 审查'
-              : '';
+            : mode === 'remote_mirror'
+              ? '增量镜像同步'
+              : mode === 'stdin_review'
+                ? '隔离 Stdin 审查'
+                : '';
         return [host ? `SSH (${host})` : 'SSH', modeLbl].filter(Boolean).join(' - ');
       },
       claudeDrawerSshUnverifiedWarn:
@@ -3250,10 +3349,18 @@
         '远程 Claude Code CLI 已连通但尚未登录授权，请先在远程主机完成登录后再派发。',
       claudeSshStdinWorktreeBlock:
         'SSH 隔离 Stdin 审查为无盘只读模式，禁止创建或修改 Git Worktree。请切换为「代码审查 / 只读排查」，或在设置中改用「远程工作区」模式。',
+      claudeSshMirrorWorktreeBlock:
+        'SSH 增量镜像同步仅开放只读/审查全库检索，禁止新建 Worktree。请切换为「代码审查 / 只读排查」（下方可选择主仓或已有 Worktree 作为只读审查目标）。',
       claudeSshRemoteHint: (host, mappedCount) =>
         mappedCount > 0
           ? `SSH 远程工作区: ${host || '(未填主机)'} (已配 ${mappedCount} 条路径映射)`
           : `SSH 远程工作区: ${host || '(未填主机)'} - 请先在设置中配置路径映射后再派发`,
+      claudeSshMirrorHint: (host, root) =>
+        `SSH 增量镜像: ${host || '(未填主机)'} -> ${root || '~/.apt-mirrors'}（单向增量同步；远端解锁 Read,Grep,Glob）`,
+      claudeSshMirrorTargetLabel: '本地镜像审查目标',
+      claudeSshMirrorTargetMain: '主仓库 (Main Repository)',
+      claudeSshMirrorTargetHint:
+        '可选择主仓库或现有本地 Worktree 生成只读隔离镜像快照（零宿主 .git/ 写入）。',
       claudeSshCtxModeLabel: 'SSH 审查上下文',
       claudeSshCtxModes: {
         prompt_only: '仅提示词 (不打包本地 diff/文件)',
@@ -3269,6 +3376,25 @@
       claudeSshFilesPh: 'lib/store.mjs\nsidecars/threads/app.js',
       claudeSshPreviewBtn: '预演打包载荷',
       claudeSshPreviewingBtn: '正在预演打包…',
+      claudeSshMirrorPreviewBtn: '零外拨镜像预演',
+      claudeSshMirrorPreviewingBtn: '正在本地估算…',
+      claudeSshMirrorPreviewHeader: (branch, shortSha) =>
+        `本地干跑预演 (${branch || 'HEAD'} @ ${shortSha || '?'}) - 零 SSH 外拨`,
+      claudeSshMirrorStatDirty: '脏区增量估算',
+      claudeSshMirrorStatFirstSync: '首传估算体积',
+      claudeSshMirrorStatLimit: '包体上限',
+      claudeSshMirrorStatSnapshots: 'TTL / 最大快照',
+      claudeSshMirrorRemotePaths: (baseDir, snapsDir) =>
+        `远端基目录: ${baseDir || '-'} | 快照目录: ${snapsDir || '-'}`,
+      claudeSshMirrorDeleted: (list) => `已删除文件: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshMirrorOverLimit:
+        '镜像增量或首传包估算体积超出 maxBundleBytes 上限，请清理未跟踪大文件或在设置中调大上限。',
+      claudeSshMirrorTruncatedHint: '文件列表已按预演上限截断显示。',
+      claudeSshMirrorPartialCloneErr:
+        '当前仓库为 partial clone / promisor 仓库，暂不支持 SSH 增量镜像同步。',
+      claudeSshMirrorUnsupportedFmtErr:
+        '当前仓库的 Git 对象格式或扩展不受 SSH 增量镜像支持。',
+      claudeSshMirrorNotGitErr: '所选本地目录不是有效的 Git 仓库。',
       claudeSshPreviewSummary: (bytes, maxBytes, incCount, skipCount) =>
         `预演载荷: ${bytes} / ${maxBytes}（已包含 ${incCount} 个，已跳过 ${skipCount} 个）`,
       claudeSshPreviewIncluded: (list) => `包含文件: ${(Array.isArray(list) ? list : []).join(', ')}`,
@@ -3282,14 +3408,28 @@
         'SSH 隔离 Stdin 审查模式已禁用图片上传（仅支持文本上下文与工作区文件引用）',
       claudeSshAttachStdinNoImageToast:
         'SSH 隔离 Stdin 审查禁止上传图片，请改用工作区文件引用或切换为远程工作区模式。',
+      claudeSshAttachMirrorNoImageDesc:
+        'SSH 增量镜像同步模式已禁用图片上传（仅支持远端只读检索与文本指令）',
+      claudeSshAttachMirrorNoImageToast:
+        'SSH 增量镜像同步禁止上传图片，请直接引用仓库文件路径进行排查。',
       claudeErrStdinWorktree:
         'SSH 隔离 Stdin 审查禁止使用 Worktree 模式，请改用代码审查或只读排查。',
+      claudeErrMirrorWorktree:
+        'SSH 增量镜像同步禁止新建 Worktree，请改用代码审查或只读排查。',
       claudeErrPathUnmapped:
         '当前工作区路径未匹配任何 SSH 路径映射，请在设置中添加映射后再派发。',
       claudeErrSerialBusy:
         '远程 SSH 线程已有运行中回合（409 串行保护），请等待完成后再发送。',
       claudeErrPayloadTooLarge:
         '打包后的 SSH stdin 载荷超出 maxPayloadBytes 限制，请缩减范围或调大上限。',
+      claudeErrBundleTooLarge:
+        '镜像包体积超出 maxBundleBytes 限制，请清理脏改动/大文件或在设置中调大上限。',
+      claudeErrMirrorBusy:
+        '同一主机与仓库已有活跃镜像同步任务（409 锁冲突），请稍后重试。',
+      claudeErrMirrorRemoteGitMissing:
+        '远端主机缺少必需的 git 可执行文件，无法完成增量镜像快照同步。',
+      claudeErrMirrorInvalidPath:
+        '远端镜像路径或 mirrorRoot 不符合安全规范，已被拦截。',
       claudeErrSecretDetected:
         '派发已拦截：提示词或上下文中检测到高危密钥模式。',
       traceSubagentBadge: '子代理',
@@ -5222,13 +5362,14 @@
       claudeTransportLocal: '本機 CLI',
       claudeTransportSsh: 'SSH 遠端',
       claudeTransportDesc:
-        '選擇於本機直接執行 Claude Code，或透過 OpenSSH 以隔離標準輸入審查 / 遠端工作區模式執行。',
+        '選擇於本機直接執行 Claude Code，或透過 OpenSSH 以隔離標準輸入審查 / 增量鏡像同步 / 遠端工作區模式執行。',
       claudeSshModeGrp: 'SSH 執行模式',
       claudeSshModeFollow: (val) => `跟隨全域 (${val})`,
       claudeSshModeStdin: '隔離 Stdin 審查',
+      claudeSshModeMirror: '增量鏡像同步',
       claudeSshModeRemote: '遠端工作區',
       claudeSshModeDesc:
-        '隔離 Stdin 審查僅透過 stdin 傳送去敏後的本機 diff/檔案並停用磁碟工具；遠端工作區則於遠端主機映射目錄執行。',
+        '隔離 Stdin 審查僅透過 stdin 傳送去敏上下文且停用磁碟工具；增量鏡像同步單向增量推送 Git 封包與快照（解鎖全庫 Read,Grep,Glob）；遠端工作區則於遠端映射目錄執行。',
       claudeSshHostLabel: 'SSH 主機 (別名或 user@host)',
       claudeSshPortLabel: '連接埠 (可選)',
       claudeSshRemoteBinLabel: '遠端 Claude 路徑',
@@ -5254,9 +5395,35 @@
         '同一執行緒同時僅允許一個進行中的遠端 SSH 回合（並行傳送將傳回 409 衝突）。',
       claudeSshSerialOn: '僅序列',
       claudeSshSerialOff: '允許並行',
+      claudeSshMirrorRootLabel: '遠端鏡像根目錄',
+      claudeSshMirrorRootDesc:
+        '需為 POSIX 路徑（~ 或 /...）；禁止控制字元、.. 穿越、Shell 元字元及 / 或單獨 $HOME。',
+      claudeSshMaxBundleLabel: '最大鏡像封包 (MB / 位元組)',
+      claudeSshMaxBundleDesc:
+        '支援輸入 MB（1-512，如 50）、位元組（1024-536870912）或 KB/MB/GB 單位。',
+      claudeSshMaxBundleBytesMeta: (bytes, human) => `${human} (${bytes} B)`,
+      claudeSshSnapshotTtlLabel: '快照保留時長 (小時)',
+      claudeSshMaxSnapshotsLabel: '最大快照數',
+      claudeSshCleanupLabel: '封存時清理遠端鏡像',
+      claudeSshCleanupDesc:
+        '封存執行緒時自動清理遠端對應倉庫鏡像快取與過期快照目錄。',
+      claudeSshCleanupFollow: '跟隨全域',
+      claudeSshCleanupOn: '自動清理',
+      claudeSshCleanupOff: '保留鏡像',
+      claudeSshMirrorLockNote:
+        '鏡像護欄：單向推送 Git bundle 與髒改增量至遠端隔離快照（零共享掛載、零本機 .git/ 寫入），解鎖遠端全庫 Read,Grep,Glob（僅限唯讀/審查），禁止新建 Worktree 與上傳圖片。',
+      claudeSshMirrorRootInvalid:
+        '遠端鏡像根目錄不合法：需為安全的 POSIX 路徑（如 ~/.apt-mirrors），不可含 .. 穿越、Shell 元字元、/ 或單獨 $HOME。',
+      claudeSshMaxBundleInvalid:
+        '最大鏡像封包無效：需在 1024 位元組 至 512 MB 之間（例如 50、25MB 或 52428800）。',
+      claudeSshSnapshotTtlInvalid: '快照保留時長需為 1 至 720 之間的整數小時。',
+      claudeSshMaxSnapshotsInvalid: '最大快照數需為 1 至 64 之間的整數。',
       claudeSshProbeHostLabel: 'SSH 目標',
       claudeSshProbeDirLabel: '遠端目錄',
       claudeSshProbeClientLabel: '本機 ssh',
+      claudeSshProbeGitLabel: '遠端 git',
+      claudeSshProbeGitReady: '可用',
+      claudeSshProbeGitMissing: '遠端未偵測到 git',
       claudeSshTestBtn: '測試 SSH 連線',
       claudeSshTestingBtn: '正在測試 SSH…',
       claudeSshBadgeUntested: '未測試 SSH',
@@ -5280,9 +5447,11 @@
         const modeLbl =
           mode === 'remote_workspace'
             ? '遠端工作區'
-            : mode === 'stdin_review'
-              ? '隔離 Stdin 審查'
-              : '';
+            : mode === 'remote_mirror'
+              ? '增量鏡像同步'
+              : mode === 'stdin_review'
+                ? '隔離 Stdin 審查'
+                : '';
         return [host ? `SSH (${host})` : 'SSH', modeLbl].filter(Boolean).join(' - ');
       },
       claudeDrawerSshUnverifiedWarn:
@@ -5293,10 +5462,18 @@
         '遠端 Claude Code CLI 已連通但尚未登入授權，請先於遠端主機完成登入後再派發。',
       claudeSshStdinWorktreeBlock:
         'SSH 隔離 Stdin 審查為無碟唯讀模式，禁止建立或修改 Git Worktree。請切換為「程式碼審查 / 唯讀排查」，或於設定中改用「遠端工作區」模式。',
+      claudeSshMirrorWorktreeBlock:
+        'SSH 增量鏡像同步僅開放唯讀/審查全庫檢索，禁止新建 Worktree。請切換為「程式碼審查 / 唯讀排查」（下方可選擇主倉或既有 Worktree 作為唯讀審查目標）。',
       claudeSshRemoteHint: (host, mappedCount) =>
         mappedCount > 0
           ? `SSH 遠端工作區: ${host || '(未填主機)'} (已設 ${mappedCount} 筆路徑映射)`
           : `SSH 遠端工作區: ${host || '(未填主機)'} - 請先於設定中組態路徑映射後再派發`,
+      claudeSshMirrorHint: (host, root) =>
+        `SSH 增量鏡像: ${host || '(未填主機)'} -> ${root || '~/.apt-mirrors'}（單向增量同步；遠端解鎖 Read,Grep,Glob）`,
+      claudeSshMirrorTargetLabel: '本機鏡像審查目標',
+      claudeSshMirrorTargetMain: '主倉庫 (Main Repository)',
+      claudeSshMirrorTargetHint:
+        '可選擇主倉庫或既有本機 Worktree 生成唯讀隔離鏡像快照（零本機 .git/ 寫入）。',
       claudeSshCtxModeLabel: 'SSH 審查上下文',
       claudeSshCtxModes: {
         prompt_only: '僅提示詞 (不打包本機 diff/檔案)',
@@ -5312,6 +5489,25 @@
       claudeSshFilesPh: 'lib/store.mjs\nsidecars/threads/app.js',
       claudeSshPreviewBtn: '預演打包載荷',
       claudeSshPreviewingBtn: '正在預演打包…',
+      claudeSshMirrorPreviewBtn: '零外撥鏡像預演',
+      claudeSshMirrorPreviewingBtn: '正在本機估算…',
+      claudeSshMirrorPreviewHeader: (branch, shortSha) =>
+        `本機乾跑預演 (${branch || 'HEAD'} @ ${shortSha || '?'}) - 零 SSH 外撥`,
+      claudeSshMirrorStatDirty: '髒區增量估算',
+      claudeSshMirrorStatFirstSync: '首傳估算體積',
+      claudeSshMirrorStatLimit: '封包上限',
+      claudeSshMirrorStatSnapshots: 'TTL / 最大快照',
+      claudeSshMirrorRemotePaths: (baseDir, snapsDir) =>
+        `遠端基目錄: ${baseDir || '-'} | 快照目錄: ${snapsDir || '-'}`,
+      claudeSshMirrorDeleted: (list) => `已刪除檔案: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshMirrorOverLimit:
+        '鏡像增量或首傳封包估算體積超出 maxBundleBytes 上限，請清理未追蹤大檔或於設定調大上限。',
+      claudeSshMirrorTruncatedHint: '檔案清單已依預演上限截斷顯示。',
+      claudeSshMirrorPartialCloneErr:
+        '目前倉庫為 partial clone / promisor 倉庫，暫不支援 SSH 增量鏡像同步。',
+      claudeSshMirrorUnsupportedFmtErr:
+        '目前倉庫的 Git 物件格式或擴充不支援 SSH 增量鏡像。',
+      claudeSshMirrorNotGitErr: '所選本機目錄並非有效的 Git 倉庫。',
       claudeSshPreviewSummary: (bytes, maxBytes, incCount, skipCount) =>
         `預演載荷: ${bytes} / ${maxBytes}（已包含 ${incCount} 個，已略過 ${skipCount} 個）`,
       claudeSshPreviewIncluded: (list) => `包含檔案: ${(Array.isArray(list) ? list : []).join(', ')}`,
@@ -5325,14 +5521,28 @@
         'SSH 隔離 Stdin 審查模式已停用圖片上傳（僅支援文字上下文與工作區檔案引用）',
       claudeSshAttachStdinNoImageToast:
         'SSH 隔離 Stdin 審查禁止上傳圖片，請改用工作區檔案引用或切換為遠端工作區模式。',
+      claudeSshAttachMirrorNoImageDesc:
+        'SSH 增量鏡像同步模式已停用圖片上傳（僅支援遠端唯讀檢索與文字指令）',
+      claudeSshAttachMirrorNoImageToast:
+        'SSH 增量鏡像同步禁止上傳圖片，請直接引用倉庫檔案路徑進行排查。',
       claudeErrStdinWorktree:
         'SSH 隔離 Stdin 審查禁止使用 Worktree 模式，請改用程式碼審查或唯讀排查。',
+      claudeErrMirrorWorktree:
+        'SSH 增量鏡像同步禁止新建 Worktree，請改用程式碼審查或唯讀排查。',
       claudeErrPathUnmapped:
         '目前工作區路徑未匹配任何 SSH 路徑映射，請於設定中新增映射後再派發。',
       claudeErrSerialBusy:
         '遠端 SSH 執行緒已有進行中回合（409 序列保護），請等待完成後再傳送。',
       claudeErrPayloadTooLarge:
         '打包後的 SSH stdin 載荷超出 maxPayloadBytes 限制，請縮減範圍或調大上限。',
+      claudeErrBundleTooLarge:
+        '鏡像封包體積超出 maxBundleBytes 限制，請清理髒改動/大檔或於設定中調大上限。',
+      claudeErrMirrorBusy:
+        '同一主機與倉庫已有活躍鏡像同步任務（409 鎖衝突），請稍後重試。',
+      claudeErrMirrorRemoteGitMissing:
+        '遠端主機缺少必需的 git 執行檔，無法完成增量鏡像快照同步。',
+      claudeErrMirrorInvalidPath:
+        '遠端鏡像路徑或 mirrorRoot 不符合安全規範，已被攔截。',
       claudeErrSecretDetected:
         '派發已攔截：提示詞或上下文中偵測到高危密鑰模式。',
       traceSubagentBadge: '子代理',
@@ -7603,9 +7813,10 @@
   let claudeDraftPermMode = 'bypassPermissions'; // 'follow' | 'bypassPermissions' | 'acceptEdits' | 'auto'
   let claudeToastTimer = null;
   let claudeDraftTransport = 'local'; // 'inherit' | 'local' | 'ssh'
-  let claudeDraftSshMode = 'stdin_review'; // 'inherit' | 'stdin_review' | 'remote_workspace'
+  let claudeDraftSshMode = 'stdin_review'; // 'inherit' | 'stdin_review' | 'remote_mirror' | 'remote_workspace'
   let claudeDraftSshMappings = []; // [{ localPrefix, remotePrefix }]
   let claudeDraftSshSerial = 'true'; // 'inherit' | 'true' | 'false'
+  let claudeDraftSshCleanup = 'true'; // 'inherit' | 'true' | 'false'
   let claudeSshPreviewBusy = false;
   let claudeSshPreviewState = null;
   let claudeSshPreviewReqSeq = 0;
@@ -7771,6 +7982,10 @@
   const elFClaudeSshBlockAlert = document.getElementById('f-claude-ssh-block-alert');
   const elFClaudeSshRemoteHint = document.getElementById('f-claude-ssh-remote-hint');
   const elFClaudeSshContextBox = document.getElementById('f-claude-ssh-context-box');
+  const elFClaudeSshMirrorTargetRow = document.getElementById('f-claude-ssh-mirror-target-row');
+  const elFClaudeSshMirrorTarget = document.getElementById('f-claude-ssh-mirror-target');
+  const elFClaudeSshMirrorTargetHint = document.getElementById('f-claude-ssh-mirror-target-hint');
+  const elFClaudeSshCtxModeRow = document.getElementById('f-claude-ssh-ctx-mode-row');
   const elFClaudeSshCtxMode = document.getElementById('f-claude-ssh-ctx-mode');
   const elFClaudeSshRangeRow = document.getElementById('f-claude-ssh-range-row');
   const elFClaudeSshRange = document.getElementById('f-claude-ssh-range');
@@ -9027,6 +9242,9 @@
       populateDispatchModelSelect({ onlyIfChanged: true });
       if (typeof syncDispatchTaskSelect === 'function') {
         syncDispatchTaskSelect();
+      }
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
       }
     } else {
       if (typeof dispatchModelSelectDirty !== 'undefined') {
@@ -23596,6 +23814,14 @@
     );
   }
 
+  function supportsClaudeSshRemoteMirror() {
+    return (
+      (typeof serverCapabilities !== 'undefined' &&
+        serverCapabilities.has('claude_ssh_remote_mirror')) ||
+      (typeof serverApiRevision !== 'undefined' && Number(serverApiRevision) >= 33)
+    );
+  }
+
   function supportsExternalCodexSessions() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -26196,9 +26422,11 @@
       const cls =
         mode === 'remote_workspace'
           ? 'o2-ssh-pill is-remote'
-          : mode === 'stdin_review'
-            ? 'o2-ssh-pill is-stdin'
-            : 'o2-ssh-pill';
+          : mode === 'remote_mirror'
+            ? 'o2-ssh-pill is-mirror'
+            : mode === 'stdin_review'
+              ? 'o2-ssh-pill is-stdin'
+              : 'o2-ssh-pill';
       const lbl = host ? `SSH: ${host}` : 'SSH';
       return `<span class="${cls}" title="${esc(lbl)}">${esc(lbl)}</span>`;
     };
@@ -27995,7 +28223,7 @@
       ? typeof renderClaudeSshPillHtml === 'function'
         ? renderClaudeSshPillHtml(th, t)
         : th?.claude?.transport === 'ssh'
-          ? `<span class="o2-ssh-pill${th?.claude?.ssh?.mode === 'remote_workspace' ? ' is-remote' : th?.claude?.ssh?.mode === 'stdin_review' ? ' is-stdin' : ''}" title="${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}">${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}</span>`
+          ? `<span class="o2-ssh-pill${th?.claude?.ssh?.mode === 'remote_workspace' ? ' is-remote' : th?.claude?.ssh?.mode === 'remote_mirror' ? ' is-mirror' : th?.claude?.ssh?.mode === 'stdin_review' ? ' is-stdin' : ''}" title="${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}">${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}</span>`
           : ''
       : '';
     const engineBadgeHtml = isClaude
@@ -39773,9 +40001,11 @@
     const cls =
       mode === 'remote_workspace'
         ? 'o2-ssh-pill is-remote'
-        : mode === 'stdin_review'
-          ? 'o2-ssh-pill is-stdin'
-          : 'o2-ssh-pill';
+        : mode === 'remote_mirror'
+          ? 'o2-ssh-pill is-mirror'
+          : mode === 'stdin_review'
+            ? 'o2-ssh-pill is-stdin'
+            : 'o2-ssh-pill';
     const label =
       typeof t?.claudeSshPillLabel === 'function'
         ? t.claudeSshPillLabel(ssh)
@@ -39787,6 +40017,21 @@
   }
 
   function readDispatchReviewContext() {
+    const effClaude = getEffectiveClaudeSettingsSafe();
+    const isSshMirror =
+      String(effClaude?.transport || '').trim().toLowerCase() === 'ssh' &&
+      String(effClaude?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror';
+    if (isSshMirror) {
+      const mirrorTargetEl =
+        typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget
+          ? elFClaudeSshMirrorTarget
+          : document.getElementById('f-claude-ssh-mirror-target');
+      const targetWorktreePath = String(mirrorTargetEl?.value || '').trim();
+      return {
+        mode: 'prompt_only',
+        ...(targetWorktreePath ? { targetWorktreePath } : {}),
+      };
+    }
     const modeEl =
       typeof elFClaudeSshCtxMode !== 'undefined' && elFClaudeSshCtxMode
         ? elFClaudeSshCtxMode
@@ -39810,6 +40055,38 @@
         .filter(Boolean);
     }
     return ctx;
+  }
+
+  function syncDispatchMirrorTargetSelect(t = L()) {
+    const targetEl =
+      typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget
+        ? elFClaudeSshMirrorTarget
+        : document.getElementById('f-claude-ssh-mirror-target');
+    if (!targetEl) return;
+    const prevVal = String(targetEl.value || '').trim();
+    const rawThreads =
+      typeof lastSnap !== 'undefined' && Array.isArray(lastSnap?.threads) ? lastSnap.threads : [];
+    const seen = new Set();
+    const opts = [{ value: '', label: t.claudeSshMirrorTargetMain || 'Main Repository' }];
+    for (const th of rawThreads) {
+      if (!th || th.archived) continue;
+      const wtPath = String(th.worktreePath || '').trim();
+      if (!wtPath || th.git?.exists === false || seen.has(wtPath)) continue;
+      seen.add(wtPath);
+      const tid = String(th.localId || th.displayId || th.threadId || '').trim();
+      const br = String(th.branch || '').trim();
+      const headLbl = tid && br ? `${tid} (${br})` : tid || br || 'Worktree';
+      opts.push({ value: wtPath, label: `${headLbl} - ${wtPath}` });
+    }
+    const sig = JSON.stringify(opts);
+    if (targetEl.dataset?.optSig !== sig) {
+      targetEl.innerHTML = opts
+        .map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`)
+        .join('');
+      if (targetEl.dataset) targetEl.dataset.optSig = sig;
+    }
+    const stillValid = prevVal === '' || seen.has(prevVal);
+    targetEl.value = stillValid ? prevVal : '';
   }
 
   function formatSshPayloadSize(rawBytes) {
@@ -39842,7 +40119,13 @@
     resEl.hidden = false;
     if (st.errorCode === 'claude_ssh_secret_detected' || !st.ok) {
       resEl.className = 'claude-ssh-preview-result is-error';
-      let msg = st.error || t.claudeSshPreviewFailed || 'Preview failed';
+      const errCodeMap = {
+        claude_ssh_remote_mirror_partial_clone_unsupported: t.claudeSshMirrorPartialCloneErr,
+        claude_ssh_remote_mirror_unsupported_repo_format: t.claudeSshMirrorUnsupportedFmtErr,
+        claude_ssh_remote_mirror_not_git_repo: t.claudeSshMirrorNotGitErr,
+        claude_ssh_mirror_invalid_remote_path: t.claudeErrMirrorInvalidPath,
+      };
+      let msg = errCodeMap[st.errorCode] || st.error || t.claudeSshPreviewFailed || 'Preview failed';
       if (st.errorCode === 'claude_ssh_secret_detected' && st.secretHit) {
         const hit = st.secretHit;
         msg =
@@ -39856,6 +40139,94 @@
     }
     const overLimit = Boolean(st.overLimit);
     resEl.className = `claude-ssh-preview-result${overLimit ? ' is-overlimit' : ''}`;
+    const isMirrorPreview =
+      st.sshMode === 'remote_mirror' ||
+      st.mode === 'remote_mirror' ||
+      'estimatedDirtyBytes' in st ||
+      'estimatedFirstSyncBytes' in st;
+    if (isMirrorPreview) {
+      const incList = Array.isArray(st.includedFiles) ? st.includedFiles : [];
+      const delList = Array.isArray(st.deletedFiles) ? st.deletedFiles : [];
+      const skipList = Array.isArray(st.skippedFiles) ? st.skippedFiles : [];
+      const dirtyStr = formatSshPayloadSize(st.estimatedDirtyBytes ?? st.dirtyBytes ?? 0);
+      const firstStr = formatSshPayloadSize(st.estimatedFirstSyncBytes ?? st.totalBytes ?? 0);
+      const maxStr = formatSshPayloadSize(st.maxBundleBytes || 0);
+      const headerText =
+        typeof t.claudeSshMirrorPreviewHeader === 'function'
+          ? t.claudeSshMirrorPreviewHeader(st.headBranch || 'HEAD', st.headCommitShort || '')
+          : `Mirror Dry Run (${st.headBranch || 'HEAD'})`;
+      if (metaEl) metaEl.textContent = `${dirtyStr} / ${maxStr}`;
+      const statCards = [
+        [
+          t.claudeSshMirrorStatDirty || 'Dirty Delta',
+          `${dirtyStr} (${Number(st.dirtyFileCount ?? incList.length)})`,
+        ],
+        [
+          t.claudeSshMirrorStatFirstSync || 'First Sync Est.',
+          `${firstStr} (${Number(st.treeFileCount ?? 0)})`,
+        ],
+        [t.claudeSshMirrorStatLimit || 'Max Bundle Limit', maxStr],
+        [
+          t.claudeSshMirrorStatSnapshots || 'TTL / Snapshots',
+          `${Number(st.snapshotTtlHours || 24)}h / ${Number(st.maxSnapshots || 8)}`,
+        ],
+      ]
+        .map(
+          ([k, v]) =>
+            `<div class="claude-ssh-preview-stat"><span class="claude-ssh-preview-stat-key">${esc(k)}</span><span class="claude-ssh-preview-stat-val">${esc(v)}</span></div>`,
+        )
+        .join('');
+      const parts = [
+        `<div><strong>${esc(headerText)}</strong></div>`,
+        `<div class="claude-ssh-preview-stat-grid">${statCards}</div>`,
+      ];
+      if (st.remoteMirrorBaseDir || st.remoteSnapshotsDir) {
+        const pathLine =
+          typeof t.claudeSshMirrorRemotePaths === 'function'
+            ? t.claudeSshMirrorRemotePaths(st.remoteMirrorBaseDir, st.remoteSnapshotsDir)
+            : `${st.remoteMirrorBaseDir || '-'} | ${st.remoteSnapshotsDir || '-'}`;
+        parts.push(`<div class="claude-ssh-preview-paths">${esc(pathLine)}</div>`);
+      }
+      if (overLimit) {
+        parts.push(
+          `<div class="err">${esc(st.error || t.claudeSshMirrorOverLimit || 'Estimated bundle exceeds maxBundleBytes.')}</div>`,
+        );
+      }
+      if (incList.length > 0) {
+        const shownInc = incList.slice(0, 16).map((f) => String(f?.path || f || ''));
+        const incStr =
+          typeof t.claudeSshPreviewIncluded === 'function'
+            ? t.claudeSshPreviewIncluded(shownInc)
+            : shownInc.join(', ');
+        parts.push(`<div class="claude-ssh-preview-files">${esc(incStr)}</div>`);
+      }
+      if (delList.length > 0) {
+        const shownDel = delList.slice(0, 12).map((f) => String(f?.path || f || ''));
+        const delStr =
+          typeof t.claudeSshMirrorDeleted === 'function'
+            ? t.claudeSshMirrorDeleted(shownDel)
+            : shownDel.join(', ');
+        parts.push(`<div class="claude-ssh-preview-files is-deleted">${esc(delStr)}</div>`);
+      }
+      if (skipList.length > 0) {
+        const shownSkip = skipList.slice(0, 12).map((f) => {
+          if (f && typeof f === 'object') {
+            return f.reason ? `${f.path} (${f.reason})` : String(f.path || '');
+          }
+          return String(f || '');
+        });
+        const skipStr =
+          typeof t.claudeSshPreviewSkipped === 'function'
+            ? t.claudeSshPreviewSkipped(shownSkip)
+            : shownSkip.join(', ');
+        parts.push(`<div class="claude-ssh-preview-files is-skipped">${esc(skipStr)}</div>`);
+      }
+      if (st.truncated && t.claudeSshMirrorTruncatedHint) {
+        parts.push(`<div class="settings-field-hint">${esc(t.claudeSshMirrorTruncatedHint)}</div>`);
+      }
+      resEl.innerHTML = parts.join('');
+      return;
+    }
     const incList = Array.isArray(st.includedFiles) ? st.includedFiles : [];
     const skipList = Array.isArray(st.skippedFiles) ? st.skippedFiles : [];
     const bytesStr = formatSshPayloadSize(st.totalBytes);
@@ -39906,6 +40277,26 @@
     return sshMode === 'stdin_review' && mode === 'worktree' && hasGit;
   }
 
+  function getClaudeSshWorktreeBlockReason(t = L()) {
+    const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
+    if (engine !== 'claude') return '';
+    const effClaude = getEffectiveClaudeSettingsSafe();
+    if (!effClaude || String(effClaude.transport || '').trim().toLowerCase() !== 'ssh') {
+      return '';
+    }
+    const sshMode = String(effClaude.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
+    const mode = typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'worktree';
+    const hasGit = typeof lastHasGitRepo !== 'undefined' ? lastHasGitRepo !== false : true;
+    if (mode !== 'worktree' || !hasGit) return '';
+    if (sshMode === 'stdin_review') {
+      return t.claudeErrStdinWorktree || t.claudeSshStdinWorktreeBlock || 'SSH Isolated Stdin Review forbids Worktree mode.';
+    }
+    if (sshMode === 'remote_mirror') {
+      return t.claudeErrMirrorWorktree || t.claudeSshMirrorWorktreeBlock || 'SSH Incremental Mirror forbids Worktree mode.';
+    }
+    return '';
+  }
+
   function syncDispatchClaudeSshUi() {
     const t = L();
     const blockAlertEl =
@@ -39920,6 +40311,14 @@
       typeof elFClaudeSshContextBox !== 'undefined' && elFClaudeSshContextBox
         ? elFClaudeSshContextBox
         : document.getElementById('f-claude-ssh-context-box');
+    const mirrorTargetRowEl =
+      typeof elFClaudeSshMirrorTargetRow !== 'undefined' && elFClaudeSshMirrorTargetRow
+        ? elFClaudeSshMirrorTargetRow
+        : document.getElementById('f-claude-ssh-mirror-target-row');
+    const ctxModeRowEl =
+      typeof elFClaudeSshCtxModeRow !== 'undefined' && elFClaudeSshCtxModeRow
+        ? elFClaudeSshCtxModeRow
+        : document.getElementById('f-claude-ssh-ctx-mode-row');
     const ctxModeEl =
       typeof elFClaudeSshCtxMode !== 'undefined' && elFClaudeSshCtxMode
         ? elFClaudeSshCtxMode
@@ -39982,8 +40381,10 @@
       }
       if (remoteHintEl) {
         remoteHintEl.hidden = true;
+        remoteHintEl.className = 'claude-ssh-remote-hint';
         remoteHintEl.textContent = '';
       }
+      if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
       if (ctxBoxEl) ctxBoxEl.hidden = true;
       applySubmitBlock(false);
       return;
@@ -39997,8 +40398,11 @@
     if (sshMode === 'stdin_review') {
       if (remoteHintEl) {
         remoteHintEl.hidden = true;
+        remoteHintEl.className = 'claude-ssh-remote-hint';
         remoteHintEl.textContent = '';
       }
+      if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
+      if (ctxModeRowEl) ctxModeRowEl.hidden = false;
       if (isWt) {
         if (blockAlertEl) {
           blockAlertEl.hidden = false;
@@ -40046,10 +40450,76 @@
       return;
     }
 
+    if (sshMode === 'remote_mirror') {
+      if (ctxModeRowEl) ctxModeRowEl.hidden = true;
+      if (rangeRowEl) rangeRowEl.hidden = true;
+      if (filesRowEl) filesRowEl.hidden = true;
+      if (isWt) {
+        if (remoteHintEl) {
+          remoteHintEl.hidden = true;
+          remoteHintEl.className = 'claude-ssh-remote-hint';
+          remoteHintEl.textContent = '';
+        }
+        if (blockAlertEl) {
+          blockAlertEl.hidden = false;
+          blockAlertEl.textContent =
+            t.claudeSshMirrorWorktreeBlock ||
+            'SSH Incremental Mirror forbids creating a new Worktree.';
+        }
+        if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
+        if (ctxBoxEl) ctxBoxEl.hidden = true;
+        applySubmitBlock(true);
+        return;
+      }
+      if (blockAlertEl) {
+        blockAlertEl.hidden = true;
+        blockAlertEl.textContent = '';
+      }
+      applySubmitBlock(false);
+      const hostStr = String(effClaude?.ssh?.host || '').trim();
+      const rootStr = String(effClaude?.ssh?.mirrorRoot || '~/.apt-mirrors').trim() || '~/.apt-mirrors';
+      if (remoteHintEl) {
+        remoteHintEl.hidden = false;
+        remoteHintEl.className = 'claude-ssh-remote-hint is-mirror';
+        remoteHintEl.textContent =
+          typeof t.claudeSshMirrorHint === 'function'
+            ? t.claudeSshMirrorHint(hostStr, rootStr)
+            : `SSH Incremental Mirror: ${hostStr || 'SSH'} -> ${rootStr}`;
+      }
+      if (ctxBoxEl) ctxBoxEl.hidden = false;
+      if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = false;
+      const lblMirrorTarget = document.getElementById('lbl-f-claude-ssh-mirror-target');
+      if (lblMirrorTarget) {
+        lblMirrorTarget.textContent = t.claudeSshMirrorTargetLabel || 'Local Review Target';
+      }
+      const mirrorTargetHintEl =
+        typeof elFClaudeSshMirrorTargetHint !== 'undefined' && elFClaudeSshMirrorTargetHint
+          ? elFClaudeSshMirrorTargetHint
+          : document.getElementById('f-claude-ssh-mirror-target-hint');
+      if (mirrorTargetHintEl) {
+        mirrorTargetHintEl.textContent = t.claudeSshMirrorTargetHint || '';
+      }
+      if (typeof syncDispatchMirrorTargetSelect === 'function') {
+        syncDispatchMirrorTargetSelect(t);
+      }
+      if (previewBtnEl) {
+        const busyNow = typeof claudeSshPreviewBusy !== 'undefined' && Boolean(claudeSshPreviewBusy);
+        previewBtnEl.disabled = busyNow;
+        previewBtnEl.textContent = busyNow
+          ? t.claudeSshMirrorPreviewingBtn || 'Inspecting repo…'
+          : t.claudeSshMirrorPreviewBtn || 'Preview Mirror Sync';
+      }
+      if (typeof renderDispatchClaudeSshPreviewResult === 'function') {
+        renderDispatchClaudeSshPreviewResult();
+      }
+      return;
+    }
+
     if (blockAlertEl) {
       blockAlertEl.hidden = true;
       blockAlertEl.textContent = '';
     }
+    if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
     if (ctxBoxEl) ctxBoxEl.hidden = true;
     applySubmitBlock(false);
     if (remoteHintEl) {
@@ -40058,6 +40528,7 @@
         ? effClaude.ssh.pathMappings.length
         : 0;
       remoteHintEl.hidden = false;
+      remoteHintEl.className = 'claude-ssh-remote-hint';
       remoteHintEl.textContent =
         typeof t.claudeSshRemoteHint === 'function'
           ? t.claudeSshRemoteHint(hostStr, mapCount)
@@ -40083,9 +40554,18 @@
     const tCur = L();
     const codeMsgMap = {
       claude_ssh_stdin_review_worktree_forbidden: tCur.claudeErrStdinWorktree,
+      claude_ssh_remote_mirror_worktree_forbidden: tCur.claudeErrMirrorWorktree,
       claude_ssh_path_unmapped: tCur.claudeErrPathUnmapped,
       claude_ssh_serial_busy: tCur.claudeErrSerialBusy,
+      claude_ssh_mirror_sync_busy: tCur.claudeErrMirrorBusy,
       claude_ssh_payload_too_large: tCur.claudeErrPayloadTooLarge,
+      claude_ssh_bundle_too_large: tCur.claudeErrBundleTooLarge,
+      claude_ssh_mirror_remote_git_missing: tCur.claudeErrMirrorRemoteGitMissing,
+      claude_ssh_mirror_invalid_remote_path: tCur.claudeErrMirrorInvalidPath,
+      claude_ssh_remote_mirror_images_forbidden: tCur.claudeSshAttachMirrorNoImageToast,
+      claude_ssh_remote_mirror_partial_clone_unsupported: tCur.claudeSshMirrorPartialCloneErr,
+      claude_ssh_remote_mirror_unsupported_repo_format: tCur.claudeSshMirrorUnsupportedFmtErr,
+      claude_ssh_remote_mirror_not_git_repo: tCur.claudeSshMirrorNotGitErr,
       claude_ssh_secret_detected:
         res?.secretHit && typeof tCur.claudeSshPreviewSecretErr === 'function'
           ? tCur.claudeSshPreviewSecretErr(
@@ -43678,7 +44158,7 @@
         const sshHost = String(sshMeta.host || '').trim();
         const sshMode = String(sshMeta.mode || '').trim();
         hdrSshBadge.hidden = false;
-        hdrSshBadge.className = `o2-ssh-pill${sshMode === 'remote_workspace' ? ' is-remote' : sshMode === 'stdin_review' ? ' is-stdin' : ''}`;
+        hdrSshBadge.className = `o2-ssh-pill${sshMode === 'remote_workspace' ? ' is-remote' : sshMode === 'remote_mirror' ? ' is-mirror' : sshMode === 'stdin_review' ? ' is-stdin' : ''}`;
         hdrSshBadge.textContent =
           typeof t.claudeSshPillLabel === 'function'
             ? t.claudeSshPillLabel(sshMeta)
@@ -45674,7 +46154,10 @@
       if (!res?.ok || res.action !== 'send') {
         const sshSendCodeMap = {
           claude_ssh_serial_busy: t.claudeErrSerialBusy,
+          claude_ssh_mirror_sync_busy: t.claudeErrMirrorBusy,
           claude_ssh_stdin_review_images_forbidden: t.claudeSshAttachStdinNoImageToast,
+          claude_ssh_remote_mirror_images_forbidden: t.claudeSshAttachMirrorNoImageToast,
+          claude_ssh_bundle_too_large: t.claudeErrBundleTooLarge,
           claude_ssh_path_unmapped: t.claudeErrPathUnmapped,
         };
         const errText =
@@ -49517,13 +50000,17 @@
                 String(th.conversationId || '').startsWith('claude:')),
           );
     if (isClaude) {
-      const isSshStdinReview =
-        String(th?.claude?.transport || '').trim().toLowerCase() === 'ssh' &&
-        String(th?.claude?.ssh?.mode || '').trim().toLowerCase() === 'stdin_review';
-      if (isSshStdinReview) {
+      const sshTransport = String(th?.claude?.transport || '').trim().toLowerCase() === 'ssh';
+      const sshMode = sshTransport
+        ? String(th?.claude?.ssh?.mode || '').trim().toLowerCase()
+        : '';
+      const isSshStdinReview = sshMode === 'stdin_review';
+      const isSshRemoteMirror = sshMode === 'remote_mirror';
+      if (isSshStdinReview || isSshRemoteMirror) {
         return {
           isClaude: true,
-          isClaudeSshStdinReview: true,
+          isClaudeSshStdinReview: isSshStdinReview,
+          isClaudeSshRemoteMirror: isSshRemoteMirror,
           allowedImageMimes: [],
           allowPdf: false,
           allowImages: false,
@@ -49622,6 +50109,14 @@
   function validateBinaryMimeAgainstPolicy(mimeType, fileName, policy, t = L()) {
     const cleanMime = normalizeAttachmentMimeType(mimeType, fileName);
     if (cleanMime === 'application/pdf') {
+      if (policy?.isClaudeSshRemoteMirror) {
+        return {
+          ok: false,
+          error:
+            t.claudeSshAttachMirrorNoImageToast ||
+            'SSH Incremental Mirror forbids image uploads. Reference repository file paths instead.',
+        };
+      }
       if (policy?.isClaudeSshStdinReview) {
       return {
         ok: false,
@@ -49658,6 +50153,14 @@
     }
     if (cleanMime && cleanMime.startsWith('image/') && policy?.allowedImageMimes?.includes(cleanMime)) {
       return { ok: true, kind: 'image', mimeType: cleanMime };
+    }
+    if (policy?.isClaudeSshRemoteMirror) {
+      return {
+        ok: false,
+        error:
+          t.claudeSshAttachMirrorNoImageToast ||
+          'SSH Incremental Mirror forbids image uploads. Reference repository file paths instead.',
+      };
     }
     if (policy?.isClaudeSshStdinReview) {
       return {
@@ -50398,12 +50901,15 @@
     const policy = getThreadAttachmentPolicy(th);
     const typesSummary = formatAcceptedMimeTypesSummary(policy);
     const uploadDisabled = !policy.allowImages && !policy.allowPdf;
-    const uploadDesc = policy.isClaudeSshStdinReview
-      ? t.claudeSshAttachStdinNoImageDesc ||
-        'Disabled in SSH Isolated Stdin Review mode (text/diff context and workspace file references only)'
-      : typeof t.attachMenuUploadDesc === 'function'
-        ? t.attachMenuUploadDesc(typesSummary)
-        : typesSummary;
+    const uploadDesc = policy.isClaudeSshRemoteMirror
+      ? t.claudeSshAttachMirrorNoImageDesc ||
+        'Disabled in SSH Incremental Mirror mode (one-way read-only repo sync; text & code retrieval only)'
+      : policy.isClaudeSshStdinReview
+        ? t.claudeSshAttachStdinNoImageDesc ||
+          'Disabled in SSH Isolated Stdin Review mode (text/diff context and workspace file references only)'
+        : typeof t.attachMenuUploadDesc === 'function'
+          ? t.attachMenuUploadDesc(typesSummary)
+          : typesSummary;
     const wsTitle = isWtThread
       ? t.attachMenuWorktreeTitle || 'Reference Worktree file'
       : t.attachMenuWorkspaceTitle || 'Reference workspace file';
@@ -55763,6 +56269,11 @@
       copyText(lastClaudeProbe?.loginCommand || 'claude auth login', L().codexCopiedCmdToast);
     });
   }
+  if (elFClaudeSshMirrorTarget) {
+    elFClaudeSshMirrorTarget.addEventListener('change', () => {
+      invalidateDispatchClaudeSshPreview();
+    });
+  }
   if (elFClaudeSshCtxMode) {
     elFClaudeSshCtxMode.addEventListener('change', () => {
       invalidateDispatchClaudeSshPreview();
@@ -55997,8 +56508,14 @@
     const errEl = document.getElementById('dispatch-msg');
     errEl.textContent = '';
 
-    if (typeof isClaudeSshStdinWorktreeBlocked === 'function' && isClaudeSshStdinWorktreeBlocked()) {
-      errEl.textContent = L().claudeErrStdinWorktree || L().claudeSshStdinWorktreeBlock;
+    const sshBlockReason =
+      typeof getClaudeSshWorktreeBlockReason === 'function'
+        ? getClaudeSshWorktreeBlockReason(L())
+        : typeof isClaudeSshStdinWorktreeBlocked === 'function' && isClaudeSshStdinWorktreeBlocked()
+          ? L().claudeErrStdinWorktree || L().claudeSshStdinWorktreeBlock
+          : '';
+    if (sshBlockReason) {
+      errEl.textContent = sshBlockReason;
       return;
     }
     if (!title || !taskPrompt) {
@@ -56007,14 +56524,15 @@
     }
     const effClaude =
       typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : {};
-    const isClaudeSshStdinDispatch =
+    const effSshModeNow =
+      String(effClaude?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
+    const isClaudeSshContextDispatch =
       engine === 'claude' &&
       String(effClaude?.transport || '').trim().toLowerCase() === 'ssh' &&
-      (String(effClaude?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review') ===
-        'stdin_review' &&
+      (effSshModeNow === 'stdin_review' || effSshModeNow === 'remote_mirror') &&
       !createWorktree;
     const dispatchReviewContext =
-      isClaudeSshStdinDispatch && typeof readDispatchReviewContext === 'function'
+      isClaudeSshContextDispatch && typeof readDispatchReviewContext === 'function'
         ? readDispatchReviewContext()
         : null;
     if (typeof dispatchInFlight !== 'undefined') dispatchInFlight = true;
@@ -56054,6 +56572,9 @@
         document.getElementById('f-title').value = '';
         document.getElementById('f-branch').value = '';
         document.getElementById('f-prompt').value = '';
+        if (typeof elFClaudeSshMirrorTarget !== 'undefined' && elFClaudeSshMirrorTarget) {
+          elFClaudeSshMirrorTarget.value = '';
+        }
         if (typeof elFClaudeSshCtxMode !== 'undefined' && elFClaudeSshCtxMode) {
           elFClaudeSshCtxMode.value = 'prompt_only';
         }
@@ -57502,6 +58023,8 @@
   const elValClaudeSshDirStatus = document.getElementById('val-claude-ssh-dir-status');
   const elClaudeSshClientRow = document.getElementById('claude-ssh-client-row');
   const elValClaudeSshClientStatus = document.getElementById('val-claude-ssh-client-status');
+  const elClaudeSshGitRow = document.getElementById('claude-ssh-git-row');
+  const elValClaudeSshGitStatus = document.getElementById('val-claude-ssh-git-status');
   const elClaudeGitBashRow = document.getElementById('claude-gitbash-row');
   const elValClaudeGitBashStatus = document.getElementById('val-claude-gitbash-status');
   const elClaudeSshProbeActions = document.getElementById('claude-ssh-probe-actions');
@@ -57522,6 +58045,7 @@
   const elClaudeSshSection = document.getElementById('claude-ssh-section');
   const elBtnClaudeSshModeInherit = document.getElementById('btn-claude-ssh-mode-inherit');
   const elBtnClaudeSshModeStdin = document.getElementById('btn-claude-ssh-mode-stdin');
+  const elBtnClaudeSshModeMirror = document.getElementById('btn-claude-ssh-mode-mirror');
   const elBtnClaudeSshModeRemote = document.getElementById('btn-claude-ssh-mode-remote');
   const elSetClaudeSshHost = document.getElementById('set-claude-ssh-host');
   const elSetClaudeSshPort = document.getElementById('set-claude-ssh-port');
@@ -57533,10 +58057,23 @@
   const elSetClaudeSshRemoteCwd = document.getElementById('set-claude-ssh-remote-cwd');
   const elSetClaudeSshMaxPayload = document.getElementById('set-claude-ssh-max-payload');
   const elClaudeSshStdinLockNote = document.getElementById('claude-ssh-stdin-lock-note');
+  const elClaudeSshMirrorSection = document.getElementById('claude-ssh-mirror-section');
+  const elSetClaudeSshMirrorRoot = document.getElementById('set-claude-ssh-mirror-root');
+  const elSetClaudeSshMaxBundleMb = document.getElementById('set-claude-ssh-max-bundle-mb');
+  const elValClaudeSshMaxBundleBytes = document.getElementById('val-claude-ssh-max-bundle-bytes');
+  const elSetClaudeSshSnapshotTtl = document.getElementById('set-claude-ssh-snapshot-ttl');
+  const elSetClaudeSshMaxSnapshots = document.getElementById('set-claude-ssh-max-snapshots');
+  const elBtnClaudeSshCleanupSwitch = document.getElementById('btn-claude-ssh-cleanup-switch');
+  const elClaudeSshCleanupSeg = document.getElementById('claude-ssh-cleanup-seg');
+  const elBtnClaudeSshCleanupInherit = document.getElementById('btn-claude-ssh-cleanup-inherit');
+  const elBtnClaudeSshCleanupOn = document.getElementById('btn-claude-ssh-cleanup-on');
+  const elBtnClaudeSshCleanupOff = document.getElementById('btn-claude-ssh-cleanup-off');
+  const elClaudeSshMirrorLockNote = document.getElementById('claude-ssh-mirror-lock-note');
   const elClaudeSshRemoteSection = document.getElementById('claude-ssh-remote-section');
   const elValClaudeSshMappingsCount = document.getElementById('val-claude-ssh-mappings-count');
   const elBtnClaudeSshAddMapping = document.getElementById('btn-claude-ssh-add-mapping');
   const elClaudeSshMappingsList = document.getElementById('claude-ssh-mappings-list');
+  const elClaudeSshSerialRow = document.getElementById('claude-ssh-serial-row');
   const elBtnClaudeSshSerialSwitch = document.getElementById('btn-claude-ssh-serial-switch');
   const elClaudeSshSerialSeg = document.getElementById('claude-ssh-serial-seg');
   const elBtnClaudeSshSerialInherit = document.getElementById('btn-claude-ssh-serial-inherit');
@@ -57679,14 +58216,183 @@
     return tr === 'ssh' ? 'ssh' : 'local';
   }
 
-  function getClaudeDraftEffectiveSshMode(isProj, claudeEff = {}) {
-    const sm = String(claudeDraftSshMode || 'stdin_review').trim().toLowerCase();
-    if (isProj && sm === 'inherit') {
-      return String(claudeEff?.global?.ssh?.mode || 'stdin_review').trim().toLowerCase() === 'remote_workspace'
-        ? 'remote_workspace'
-        : 'stdin_review';
+  const CLAUDE_SSH_MIRROR_LIMITS = {
+    defaultMirrorRoot: '~/.apt-mirrors',
+    defaultMaxBundleBytes: 50 * 1024 * 1024,
+    minBundleBytes: 1024,
+    maxBundleBytes: 512 * 1024 * 1024,
+    defaultSnapshotTtlHours: 24,
+    minSnapshotTtlHours: 1,
+    maxSnapshotTtlHours: 720,
+    defaultMaxSnapshots: 8,
+    minMaxSnapshots: 1,
+    maxMaxSnapshots: 64,
+  };
+
+  function normalizeClaudeSshModeValue(raw) {
+    const sm = String(raw || '').trim().toLowerCase();
+    if (sm === 'remote_workspace') return 'remote_workspace';
+    if (sm === 'remote_mirror') return 'remote_mirror';
+    return 'stdin_review';
+  }
+
+  function validateClaudeSshMirrorRootInput(raw, { allowEmpty = false } = {}) {
+    const rawStr = typeof raw === 'string' ? raw : '';
+    if (/[\x00-\x1f\x7f\u00b7\x60$;|&<>(){}*?\\\x22\x27]/.test(rawStr)) {
+      return { ok: false, value: '' };
     }
-    return sm === 'remote_workspace' ? 'remote_workspace' : 'stdin_review';
+    let s = rawStr.trim();
+    if (!s) {
+      return allowEmpty
+        ? { ok: true, value: '' }
+        : { ok: true, value: CLAUDE_SSH_MIRROR_LIMITS.defaultMirrorRoot };
+    }
+    if (s.endsWith('/') && s !== '/' && s !== '~/') {
+      s = s.replace(/\/+$/, '');
+    }
+    if (s === '/' || s === '~/') {
+      return { ok: false, value: '' };
+    }
+    if (!/^(\/|~\/)[A-Za-z0-9._/@:+\- ]{1,512}$/.test(s)) {
+      return { ok: false, value: '' };
+    }
+    if (s.split('/').some((seg) => seg === '..')) {
+      return { ok: false, value: '' };
+    }
+    return { ok: true, value: s };
+  }
+
+  function parseClaudeSshMirrorBundleBytes(raw, { allowEmpty = false } = {}) {
+    const lim = CLAUDE_SSH_MIRROR_LIMITS;
+    const s = String(raw ?? '').trim();
+    if (!s) {
+      return allowEmpty
+        ? { ok: true, value: null }
+        : { ok: true, value: lim.defaultMaxBundleBytes };
+    }
+    const m = /^(\d+(?:\.\d+)?)\s*(b|kb|k|mb|m|gb|g)?$/i.exec(s);
+    if (!m) return { ok: false, value: NaN };
+    const num = Number(m[1]);
+    if (!Number.isFinite(num) || num <= 0) return { ok: false, value: NaN };
+    const unit = String(m[2] || '').toLowerCase();
+    let bytes = NaN;
+    if (!unit) {
+      if (num <= 512) {
+        bytes = Math.round(num * 1024 * 1024);
+      } else if (num >= lim.minBundleBytes && Number.isInteger(num)) {
+        bytes = num;
+      } else {
+        return { ok: false, value: NaN };
+      }
+    } else if (unit === 'b') {
+      if (!Number.isInteger(num)) return { ok: false, value: NaN };
+      bytes = num;
+    } else if (unit === 'k' || unit === 'kb') {
+      bytes = Math.round(num * 1024);
+    } else if (unit === 'm' || unit === 'mb') {
+      bytes = Math.round(num * 1024 * 1024);
+    } else if (unit === 'g' || unit === 'gb') {
+      bytes = Math.round(num * 1024 * 1024 * 1024);
+    }
+    if (!Number.isSafeInteger(bytes) || bytes < lim.minBundleBytes || bytes > lim.maxBundleBytes) {
+      return { ok: false, value: NaN };
+    }
+    return { ok: true, value: bytes };
+  }
+
+  function formatClaudeSshMirrorBundleInput(rawBytes) {
+    if (rawBytes === null || rawBytes === undefined || rawBytes === '') return '';
+    const n = Number(rawBytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n >= 1024 * 1024 && n % (1024 * 1024) === 0) {
+      return String(n / (1024 * 1024));
+    }
+    if (n >= 1024 && n % 1024 === 0) {
+      return `${n / 1024}KB`;
+    }
+    return String(Math.round(n));
+  }
+
+  function formatClaudeSshMirrorBundleMeta(rawBytes, t = L()) {
+    const n = Number(rawBytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const human =
+      typeof formatAttachmentBytes === 'function'
+        ? formatAttachmentBytes(n)
+        : n >= 1024 * 1024
+          ? `${(n / (1024 * 1024)).toFixed(n % (1024 * 1024) === 0 ? 0 : 1)} MB`
+          : `${n} B`;
+    return typeof t?.claudeSshMaxBundleBytesMeta === 'function'
+      ? t.claudeSshMaxBundleBytesMeta(Math.round(n), human)
+      : `${human} (${Math.round(n)} B)`;
+  }
+
+  function validateClaudeSshMirrorInputs({ isProj = false, t = L() } = {}) {
+    const rootEl =
+      typeof elSetClaudeSshMirrorRoot !== 'undefined' && elSetClaudeSshMirrorRoot
+        ? elSetClaudeSshMirrorRoot
+        : document.getElementById('set-claude-ssh-mirror-root');
+    const bundleEl =
+      typeof elSetClaudeSshMaxBundleMb !== 'undefined' && elSetClaudeSshMaxBundleMb
+        ? elSetClaudeSshMaxBundleMb
+        : document.getElementById('set-claude-ssh-max-bundle-mb');
+    const ttlEl =
+      typeof elSetClaudeSshSnapshotTtl !== 'undefined' && elSetClaudeSshSnapshotTtl
+        ? elSetClaudeSshSnapshotTtl
+        : document.getElementById('set-claude-ssh-snapshot-ttl');
+    const snapEl =
+      typeof elSetClaudeSshMaxSnapshots !== 'undefined' && elSetClaudeSshMaxSnapshots
+        ? elSetClaudeSshMaxSnapshots
+        : document.getElementById('set-claude-ssh-max-snapshots');
+
+    const rootRes = validateClaudeSshMirrorRootInput(rootEl?.value || '', { allowEmpty: isProj });
+    if (!rootRes.ok) {
+      return { ok: false, error: t.claudeSshMirrorRootInvalid || 'Invalid mirrorRoot' };
+    }
+    const bundleRes = parseClaudeSshMirrorBundleBytes(bundleEl?.value || '', { allowEmpty: isProj });
+    if (!bundleRes.ok) {
+      return { ok: false, error: t.claudeSshMaxBundleInvalid || 'Invalid maxBundleBytes' };
+    }
+    const ttlRaw = String(ttlEl?.value ?? '').trim();
+    if (ttlRaw !== '' || !isProj) {
+      const ttlNum = ttlRaw === '' ? CLAUDE_SSH_MIRROR_LIMITS.defaultSnapshotTtlHours : Number(ttlRaw);
+      if (
+        !Number.isInteger(ttlNum) ||
+        ttlNum < CLAUDE_SSH_MIRROR_LIMITS.minSnapshotTtlHours ||
+        ttlNum > CLAUDE_SSH_MIRROR_LIMITS.maxSnapshotTtlHours
+      ) {
+        return { ok: false, error: t.claudeSshSnapshotTtlInvalid || 'Invalid snapshotTtlHours' };
+      }
+    }
+    const snapRaw = String(snapEl?.value ?? '').trim();
+    if (snapRaw !== '' || !isProj) {
+      const snapNum = snapRaw === '' ? CLAUDE_SSH_MIRROR_LIMITS.defaultMaxSnapshots : Number(snapRaw);
+      if (
+        !Number.isInteger(snapNum) ||
+        snapNum < CLAUDE_SSH_MIRROR_LIMITS.minMaxSnapshots ||
+        snapNum > CLAUDE_SSH_MIRROR_LIMITS.maxMaxSnapshots
+      ) {
+        return { ok: false, error: t.claudeSshMaxSnapshotsInvalid || 'Invalid maxSnapshots' };
+      }
+    }
+    return { ok: true };
+  }
+
+  function getClaudeDraftEffectiveSshMode(isProj, claudeEff = {}) {
+    const rawDraft =
+      typeof claudeDraftSshMode !== 'undefined' ? claudeDraftSshMode : 'stdin_review';
+    const sm = String(rawDraft || 'stdin_review').trim().toLowerCase();
+    const normFn =
+      typeof normalizeClaudeSshModeValue === 'function'
+        ? normalizeClaudeSshModeValue
+        : (v) => {
+            const x = String(v || '').trim().toLowerCase();
+            return x === 'remote_workspace' || x === 'remote_mirror' ? x : 'stdin_review';
+          };
+    if (isProj && sm === 'inherit') {
+      return normFn(claudeEff?.global?.ssh?.mode || 'stdin_review');
+    }
+    return normFn(sm);
   }
 
   function syncClaudeTransportButtons() {
@@ -57720,7 +58426,12 @@
     const t = L();
     const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
     const gMode = String(claudeEff?.global?.ssh?.mode || 'stdin_review').trim().toLowerCase();
-    const gModeLbl = gMode === 'remote_workspace' ? t.claudeSshModeRemote : t.claudeSshModeStdin;
+    const gModeLbl =
+      gMode === 'remote_workspace'
+        ? t.claudeSshModeRemote
+        : gMode === 'remote_mirror'
+          ? t.claudeSshModeMirror
+          : t.claudeSshModeStdin;
     if (elBtnClaudeSshModeInherit) {
       elBtnClaudeSshModeInherit.hidden = !isProj;
       elBtnClaudeSshModeInherit.textContent =
@@ -57731,15 +58442,87 @@
       elBtnClaudeSshModeInherit.classList.toggle('active', act);
       elBtnClaudeSshModeInherit.setAttribute('aria-selected', act ? 'true' : 'false');
     }
+    const mirrorBtnEl =
+      typeof elBtnClaudeSshModeMirror !== 'undefined' && elBtnClaudeSshModeMirror
+        ? elBtnClaudeSshModeMirror
+        : document.getElementById('btn-claude-ssh-mode-mirror');
+    const mirrorCapOk =
+      typeof supportsClaudeSshRemoteMirror === 'function' ? supportsClaudeSshRemoteMirror() : true;
     for (const [btn, val, lbl] of [
       [elBtnClaudeSshModeStdin, 'stdin_review', t.claudeSshModeStdin || 'Isolated Stdin Review'],
+      [mirrorBtnEl, 'remote_mirror', t.claudeSshModeMirror || 'Incremental Mirror'],
       [elBtnClaudeSshModeRemote, 'remote_workspace', t.claudeSshModeRemote || 'Remote Workspace'],
     ]) {
       if (!btn) continue;
+      if (val === 'remote_mirror') {
+        btn.hidden = !mirrorCapOk && claudeDraftSshMode !== 'remote_mirror';
+      }
       btn.textContent = lbl;
       const act = claudeDraftSshMode === val;
       btn.classList.toggle('active', act);
       btn.setAttribute('aria-selected', act ? 'true' : 'false');
+    }
+  }
+
+  function syncClaudeSshCleanupControls() {
+    const t = L();
+    const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
+    const gCleanup = Boolean(claudeEff?.global?.ssh?.cleanupMirrorOnArchive ?? true);
+    const draftCleanup =
+      typeof claudeDraftSshCleanup !== 'undefined' ? claudeDraftSshCleanup : 'true';
+    const swEl =
+      typeof elBtnClaudeSshCleanupSwitch !== 'undefined' && elBtnClaudeSshCleanupSwitch
+        ? elBtnClaudeSshCleanupSwitch
+        : document.getElementById('btn-claude-ssh-cleanup-switch');
+    const segEl =
+      typeof elClaudeSshCleanupSeg !== 'undefined' && elClaudeSshCleanupSeg
+        ? elClaudeSshCleanupSeg
+        : document.getElementById('claude-ssh-cleanup-seg');
+    const inheritEl =
+      typeof elBtnClaudeSshCleanupInherit !== 'undefined' && elBtnClaudeSshCleanupInherit
+        ? elBtnClaudeSshCleanupInherit
+        : document.getElementById('btn-claude-ssh-cleanup-inherit');
+    const onEl =
+      typeof elBtnClaudeSshCleanupOn !== 'undefined' && elBtnClaudeSshCleanupOn
+        ? elBtnClaudeSshCleanupOn
+        : document.getElementById('btn-claude-ssh-cleanup-on');
+    const offEl =
+      typeof elBtnClaudeSshCleanupOff !== 'undefined' && elBtnClaudeSshCleanupOff
+        ? elBtnClaudeSshCleanupOff
+        : document.getElementById('btn-claude-ssh-cleanup-off');
+
+    if (swEl) {
+      swEl.hidden = isProj;
+      const on = draftCleanup !== 'false';
+      swEl.setAttribute('aria-checked', on ? 'true' : 'false');
+      swEl.disabled = claudeSaving;
+    }
+    if (segEl) {
+      segEl.hidden = !isProj;
+      const gCleanupLbl = gCleanup
+        ? t.claudeSshCleanupOn || 'Auto Cleanup'
+        : t.claudeSshCleanupOff || 'Keep Mirror';
+      if (inheritEl) {
+        inheritEl.textContent =
+          typeof t.settingsFollowGlobal === 'function'
+            ? t.settingsFollowGlobal(gCleanupLbl)
+            : `Follow Global (${gCleanupLbl})`;
+        const act = draftCleanup === 'inherit';
+        inheritEl.classList.toggle('active', act);
+        inheritEl.setAttribute('aria-selected', act ? 'true' : 'false');
+      }
+      if (onEl) {
+        onEl.textContent = t.claudeSshCleanupOn || 'Auto Cleanup';
+        const act = draftCleanup === 'true';
+        onEl.classList.toggle('active', act);
+        onEl.setAttribute('aria-selected', act ? 'true' : 'false');
+      }
+      if (offEl) {
+        offEl.textContent = t.claudeSshCleanupOff || 'Keep Mirror';
+        const act = draftCleanup === 'false';
+        offEl.classList.toggle('active', act);
+        offEl.setAttribute('aria-selected', act ? 'true' : 'false');
+      }
     }
   }
 
@@ -57863,6 +58646,28 @@
     const rawLocalSshBin = String(elSetClaudeSshBin?.value || '').trim();
     const rawRemoteCwd = String(elSetClaudeSshRemoteCwd?.value || '').trim();
     const rawMaxPayload = String(elSetClaudeSshMaxPayload?.value || '').trim();
+    const mirrorRootEl =
+      typeof elSetClaudeSshMirrorRoot !== 'undefined' && elSetClaudeSshMirrorRoot
+        ? elSetClaudeSshMirrorRoot
+        : document.getElementById('set-claude-ssh-mirror-root');
+    const maxBundleEl =
+      typeof elSetClaudeSshMaxBundleMb !== 'undefined' && elSetClaudeSshMaxBundleMb
+        ? elSetClaudeSshMaxBundleMb
+        : document.getElementById('set-claude-ssh-max-bundle-mb');
+    const snapshotTtlEl =
+      typeof elSetClaudeSshSnapshotTtl !== 'undefined' && elSetClaudeSshSnapshotTtl
+        ? elSetClaudeSshSnapshotTtl
+        : document.getElementById('set-claude-ssh-snapshot-ttl');
+    const maxSnapshotsEl =
+      typeof elSetClaudeSshMaxSnapshots !== 'undefined' && elSetClaudeSshMaxSnapshots
+        ? elSetClaudeSshMaxSnapshots
+        : document.getElementById('set-claude-ssh-max-snapshots');
+    const rawMirrorRoot = String(mirrorRootEl?.value || '').trim();
+    const rawMaxBundle = String(maxBundleEl?.value || '').trim();
+    const rawSnapshotTtl = String(snapshotTtlEl?.value || '').trim();
+    const rawMaxSnapshots = String(maxSnapshotsEl?.value || '').trim();
+    const draftCleanup =
+      typeof claudeDraftSshCleanup !== 'undefined' ? claudeDraftSshCleanup : 'true';
     const isProj = activeScope === 'project';
     const rawMappings = (Array.isArray(claudeDraftSshMappings) ? claudeDraftSshMappings : [])
       .map((m) => ({
@@ -57888,7 +58693,7 @@
         ? 120000
         : Number(rawMaxPayload);
     const serialVal =
-      effSshMode === 'remote_workspace'
+      effSshMode === 'remote_workspace' || effSshMode === 'remote_mirror'
         ? isProj
           ? claudeDraftSshSerial === 'inherit'
             ? null
@@ -57897,6 +58702,34 @@
         : isProj
           ? null
           : true;
+    const bundleParsed =
+      typeof parseClaudeSshMirrorBundleBytes === 'function'
+        ? parseClaudeSshMirrorBundleBytes(rawMaxBundle, { allowEmpty: isProj })
+        : { ok: !isProj, value: isProj ? null : 50 * 1024 * 1024 };
+    const maxBundleVal = bundleParsed.ok
+      ? bundleParsed.value
+      : isProj
+        ? null
+        : 50 * 1024 * 1024;
+    const snapshotTtlVal = isProj
+      ? rawSnapshotTtl === ''
+        ? null
+        : Number(rawSnapshotTtl)
+      : rawSnapshotTtl === ''
+        ? 24
+        : Number(rawSnapshotTtl);
+    const maxSnapshotsVal = isProj
+      ? rawMaxSnapshots === ''
+        ? null
+        : Number(rawMaxSnapshots)
+      : rawMaxSnapshots === ''
+        ? 8
+        : Number(rawMaxSnapshots);
+    const cleanupVal = isProj
+      ? draftCleanup === 'inherit'
+        ? null
+        : draftCleanup === 'true'
+      : draftCleanup !== 'false';
 
     return {
       mode: claudeDraftSshMode,
@@ -57909,6 +58742,11 @@
       maxPayloadBytes: maxPayloadVal,
       serialOnly: serialVal,
       pathMappings: isProj ? (rawMappings.length > 0 ? rawMappings : null) : rawMappings,
+      mirrorRoot: isProj ? rawMirrorRoot : rawMirrorRoot || '~/.apt-mirrors',
+      maxBundleBytes: maxBundleVal,
+      snapshotTtlHours: snapshotTtlVal,
+      maxSnapshots: maxSnapshotsVal,
+      cleanupMirrorOnArchive: cleanupVal,
     };
   }
 
@@ -57934,6 +58772,7 @@
     setTxt('lbl-claude-auth-status', t.codexAuthLabel);
     setTxt('lbl-claude-ssh-dir-status', t.claudeSshProbeDirLabel || 'Remote Dir');
     setTxt('lbl-claude-ssh-client-status', t.claudeSshProbeClientLabel || 'Local ssh');
+    setTxt('lbl-claude-ssh-git-status', t.claudeSshProbeGitLabel || 'Remote git');
     setTxt('lbl-claude-gitbash-status', 'Git Bash');
     setTxt('lbl-claude-transport-grp', t.claudeTransportGrp || 'Execution Transport');
     setTxt('desc-claude-transport', t.claudeTransportDesc || '');
@@ -57956,6 +58795,15 @@
     setTxt('lbl-set-claude-ssh-remote-cwd', t.claudeSshRemoteCwdLabel || 'Remote Workdir');
     setTxt('lbl-set-claude-ssh-max-payload', t.claudeSshMaxPayloadLabel || 'Max Payload Bytes');
     setTxt('claude-ssh-stdin-lock-note', t.claudeSshStdinLockNote || '');
+    setTxt('lbl-set-claude-ssh-mirror-root', t.claudeSshMirrorRootLabel || 'Remote Mirror Root');
+    setTxt('desc-set-claude-ssh-mirror-root', t.claudeSshMirrorRootDesc || '');
+    setTxt('lbl-set-claude-ssh-max-bundle', t.claudeSshMaxBundleLabel || 'Max Bundle Size (MB / Bytes)');
+    setTxt('desc-set-claude-ssh-max-bundle', t.claudeSshMaxBundleDesc || '');
+    setTxt('lbl-set-claude-ssh-snapshot-ttl', t.claudeSshSnapshotTtlLabel || 'Snapshot TTL (hours)');
+    setTxt('lbl-set-claude-ssh-max-snapshots', t.claudeSshMaxSnapshotsLabel || 'Max Snapshots');
+    setTxt('lbl-set-claude-ssh-cleanup', t.claudeSshCleanupLabel || 'Cleanup Mirror on Archive');
+    setTxt('desc-set-claude-ssh-cleanup', t.claudeSshCleanupDesc || '');
+    setTxt('claude-ssh-mirror-lock-note', t.claudeSshMirrorLockNote || '');
     setTxt('lbl-claude-ssh-mappings-grp', t.claudeSshMappingsGrp || 'Path Mappings');
     setTxt('desc-claude-ssh-mappings', t.claudeSshMappingsDesc || '');
     setTxt('lbl-set-claude-ssh-serial', t.claudeSshSerialLabel || 'Serial Execution Only');
@@ -58001,6 +58849,13 @@
             ? String(pSsh.serialOnly)
             : 'inherit'
           : String(gSsh.serialOnly ?? true);
+      }
+      if (typeof claudeDraftSshCleanup !== 'undefined') {
+        claudeDraftSshCleanup = isProj
+          ? typeof pSsh.cleanupMirrorOnArchive === 'boolean'
+            ? String(pSsh.cleanupMirrorOnArchive)
+            : 'inherit'
+          : String(gSsh.cleanupMirrorOnArchive ?? true);
       }
       if (typeof claudeDraftSshMappings !== 'undefined') {
         claudeDraftSshMappings = (
@@ -58078,6 +58933,57 @@
           mpVal !== undefined && mpVal !== null ? String(mpVal) : isProj ? '' : '120000';
         maxPayEl.placeholder = isProj && gSsh.maxPayloadBytes ? String(gSsh.maxPayloadBytes) : '120000';
       }
+      const mirrorRootEl =
+        typeof elSetClaudeSshMirrorRoot !== 'undefined' && elSetClaudeSshMirrorRoot
+          ? elSetClaudeSshMirrorRoot
+          : document.getElementById('set-claude-ssh-mirror-root');
+      if (mirrorRootEl) {
+        mirrorRootEl.value = isProj
+          ? String(pSsh.mirrorRoot || '')
+          : String(gSsh.mirrorRoot || '~/.apt-mirrors');
+        mirrorRootEl.placeholder = isProj
+          ? String(gSsh.mirrorRoot || '~/.apt-mirrors')
+          : '~/.apt-mirrors';
+      }
+      const maxBundleEl =
+        typeof elSetClaudeSshMaxBundleMb !== 'undefined' && elSetClaudeSshMaxBundleMb
+          ? elSetClaudeSshMaxBundleMb
+          : document.getElementById('set-claude-ssh-max-bundle-mb');
+      if (maxBundleEl) {
+        const mbRaw = isProj ? pSsh.maxBundleBytes : gSsh.maxBundleBytes ?? 50 * 1024 * 1024;
+        const fmtFn =
+          typeof formatClaudeSshMirrorBundleInput === 'function'
+            ? formatClaudeSshMirrorBundleInput
+            : (b) => String(b || '');
+        const gMbPlaceholder = fmtFn(gSsh.maxBundleBytes ?? 50 * 1024 * 1024) || '50';
+        maxBundleEl.value = isProj
+          ? pSsh.maxBundleBytes !== undefined && pSsh.maxBundleBytes !== null
+            ? fmtFn(pSsh.maxBundleBytes)
+            : ''
+          : fmtFn(mbRaw) || '50';
+        maxBundleEl.placeholder = isProj ? gMbPlaceholder : '50';
+      }
+      const snapTtlEl =
+        typeof elSetClaudeSshSnapshotTtl !== 'undefined' && elSetClaudeSshSnapshotTtl
+          ? elSetClaudeSshSnapshotTtl
+          : document.getElementById('set-claude-ssh-snapshot-ttl');
+      if (snapTtlEl) {
+        const ttlVal = isProj ? pSsh.snapshotTtlHours : gSsh.snapshotTtlHours;
+        snapTtlEl.value =
+          ttlVal !== undefined && ttlVal !== null ? String(ttlVal) : isProj ? '' : '24';
+        snapTtlEl.placeholder =
+          isProj && gSsh.snapshotTtlHours ? String(gSsh.snapshotTtlHours) : '24';
+      }
+      const maxSnapEl =
+        typeof elSetClaudeSshMaxSnapshots !== 'undefined' && elSetClaudeSshMaxSnapshots
+          ? elSetClaudeSshMaxSnapshots
+          : document.getElementById('set-claude-ssh-max-snapshots');
+      if (maxSnapEl) {
+        const msVal = isProj ? pSsh.maxSnapshots : gSsh.maxSnapshots;
+        maxSnapEl.value =
+          msVal !== undefined && msVal !== null ? String(msVal) : isProj ? '' : '8';
+        maxSnapEl.placeholder = isProj && gSsh.maxSnapshots ? String(gSsh.maxSnapshots) : '8';
+      }
     }
 
     const effTr = sshCapOk
@@ -58123,14 +59029,44 @@
         ? elClaudeSshStdinSection
         : document.getElementById('claude-ssh-stdin-section');
     if (stdinSecEl) stdinSecEl.hidden = !effIsSsh || effSshMode !== 'stdin_review';
+    const mirrorSecEl =
+      typeof elClaudeSshMirrorSection !== 'undefined' && elClaudeSshMirrorSection
+        ? elClaudeSshMirrorSection
+        : document.getElementById('claude-ssh-mirror-section');
+    if (mirrorSecEl) mirrorSecEl.hidden = !effIsSsh || effSshMode !== 'remote_mirror';
     const remoteSecEl =
       typeof elClaudeSshRemoteSection !== 'undefined' && elClaudeSshRemoteSection
         ? elClaudeSshRemoteSection
         : document.getElementById('claude-ssh-remote-section');
     if (remoteSecEl) remoteSecEl.hidden = !effIsSsh || effSshMode !== 'remote_workspace';
+    const serialRowEl =
+      typeof elClaudeSshSerialRow !== 'undefined' && elClaudeSshSerialRow
+        ? elClaudeSshSerialRow
+        : document.getElementById('claude-ssh-serial-row');
+    if (serialRowEl) serialRowEl.hidden = !effIsSsh || effSshMode === 'stdin_review';
+
+    const maxBundleElNow =
+      typeof elSetClaudeSshMaxBundleMb !== 'undefined' && elSetClaudeSshMaxBundleMb
+        ? elSetClaudeSshMaxBundleMb
+        : document.getElementById('set-claude-ssh-max-bundle-mb');
+    const maxBundleMetaEl =
+      typeof elValClaudeSshMaxBundleBytes !== 'undefined' && elValClaudeSshMaxBundleBytes
+        ? elValClaudeSshMaxBundleBytes
+        : document.getElementById('val-claude-ssh-max-bundle-bytes');
+    if (maxBundleMetaEl && typeof parseClaudeSshMirrorBundleBytes === 'function') {
+      const rawIn = String(maxBundleElNow?.value || '').trim();
+      const gFallback = claudeEff?.global?.ssh?.maxBundleBytes ?? 50 * 1024 * 1024;
+      const parsedMeta = rawIn
+        ? parseClaudeSshMirrorBundleBytes(rawIn, { allowEmpty: false })
+        : { ok: true, value: isProj ? gFallback : 50 * 1024 * 1024 };
+      maxBundleMetaEl.textContent = parsedMeta.ok
+        ? formatClaudeSshMirrorBundleMeta(parsedMeta.value, t)
+        : t.claudeSshMaxBundleInvalid || 'Invalid';
+    }
 
     if (typeof syncClaudeTransportButtons === 'function') syncClaudeTransportButtons();
     if (typeof syncClaudeSshModeButtons === 'function') syncClaudeSshModeButtons();
+    if (typeof syncClaudeSshCleanupControls === 'function') syncClaudeSshCleanupControls();
     if (typeof syncClaudeSshSerialControls === 'function') syncClaudeSshSerialControls();
     if (typeof renderClaudeSshMappingsList === 'function') {
       renderClaudeSshMappingsList(isProj, claudeSaving || !sshCapOk);
@@ -58188,6 +59124,10 @@
       typeof elClaudeSshClientRow !== 'undefined' && elClaudeSshClientRow
         ? elClaudeSshClientRow
         : document.getElementById('claude-ssh-client-row');
+    const sshGitRowEl =
+      typeof elClaudeSshGitRow !== 'undefined' && elClaudeSshGitRow
+        ? elClaudeSshGitRow
+        : document.getElementById('claude-ssh-git-row');
     const sshActionsRowEl =
       typeof elClaudeSshProbeActions !== 'undefined' && elClaudeSshProbeActions
         ? elClaudeSshProbeActions
@@ -58196,6 +59136,8 @@
     if (sshHostRowEl) sshHostRowEl.hidden = !showSshProbe;
     if (sshDirRowEl) sshDirRowEl.hidden = !showSshProbe;
     if (sshClientRowEl) sshClientRowEl.hidden = !showSshProbe;
+    const showRemoteGit = Boolean(showSshProbe && (effSshMode === 'remote_mirror' || probe?.remoteGit));
+    if (sshGitRowEl) sshGitRowEl.hidden = !showRemoteGit;
     if (sshActionsRowEl) sshActionsRowEl.hidden = !showSshProbe;
 
     const valHostEl =
@@ -58308,6 +59250,20 @@
       } else {
         valClientEl.textContent = t.claudeSshClientMissing || 'ssh not detected';
         valClientEl.title = '';
+      }
+    }
+
+    const valGitEl =
+      typeof elValClaudeSshGitStatus !== 'undefined' && elValClaudeSshGitStatus
+        ? elValClaudeSshGitStatus
+        : document.getElementById('val-claude-ssh-git-status');
+    if (showSshProbe && valGitEl && (effSshMode === 'remote_mirror' || probe?.remoteGit)) {
+      if (sshUntested || !probe?.remoteGit) {
+        valGitEl.textContent = t.claudeSshBadgeUntested || 'Untested';
+      } else if (probe.remoteGit.ok) {
+        valGitEl.textContent = t.claudeSshProbeGitReady || 'Available';
+      } else {
+        valGitEl.textContent = t.claudeSshProbeGitMissing || 'Missing';
       }
     }
 
@@ -58665,6 +59621,25 @@
     const isProj = activeScope === 'project';
     const prevBinaryPath = String(effClaudeNow.binaryPath || '').trim();
 
+    if (
+      !reset &&
+      sshCapOk &&
+      (getClaudeDraftEffectiveTransport(isProj, effClaudeNow) === 'ssh' ||
+        claudeDraftTransport === 'ssh') &&
+      getClaudeDraftEffectiveSshMode(isProj, effClaudeNow) === 'remote_mirror' &&
+      typeof validateClaudeSshMirrorInputs === 'function'
+    ) {
+      const mirrorCheck = validateClaudeSshMirrorInputs({ isProj, t });
+      if (!mirrorCheck.ok) {
+        if (elClaudeSettingsErr) {
+          elClaudeSettingsErr.hidden = false;
+          elClaudeSettingsErr.textContent = mirrorCheck.error;
+        }
+        flashClaudeToast(mirrorCheck.error, 'err', 3600);
+        return;
+      }
+    }
+
     claudeSaving = true;
     clearClaudeToast();
     if (elClaudeSettingsErr) {
@@ -58698,6 +59673,11 @@
             maxPayloadBytes: null,
             serialOnly: null,
             pathMappings: null,
+            mirrorRoot: '',
+            maxBundleBytes: null,
+            snapshotTtlHours: null,
+            maxSnapshots: null,
+            cleanupMirrorOnArchive: null,
           }
         : {
             mode: 'stdin_review',
@@ -58710,6 +59690,11 @@
             maxPayloadBytes: 120000,
             serialOnly: true,
             pathMappings: [],
+            mirrorRoot: '~/.apt-mirrors',
+            maxBundleBytes: 50 * 1024 * 1024,
+            snapshotTtlHours: 24,
+            maxSnapshots: 8,
+            cleanupMirrorOnArchive: true,
           };
       const claudeCfg = reset
         ? {
@@ -58884,6 +59869,7 @@
   for (const [btn, modeVal] of [
     [elBtnClaudeSshModeInherit, 'inherit'],
     [elBtnClaudeSshModeStdin, 'stdin_review'],
+    [elBtnClaudeSshModeMirror, 'remote_mirror'],
     [elBtnClaudeSshModeRemote, 'remote_workspace'],
   ]) {
     if (!btn) continue;
@@ -58901,13 +59887,40 @@
     elSetClaudeSshBin,
     elSetClaudeSshRemoteCwd,
     elSetClaudeSshMaxPayload,
+    elSetClaudeSshMirrorRoot,
+    elSetClaudeSshMaxBundleMb,
+    elSetClaudeSshSnapshotTtl,
+    elSetClaudeSshMaxSnapshots,
   ]) {
     if (!inp) continue;
     inp.addEventListener('input', () => {
       claudeDirtyByUser = true;
-      if (inp === elSetClaudeSshHost || inp === elSetClaudeSshPort) {
+      if (
+        inp === elSetClaudeSshHost ||
+        inp === elSetClaudeSshPort ||
+        inp === elSetClaudeSshMaxBundleMb
+      ) {
         renderClaudeSettingsCard(false);
       }
+    });
+  }
+  if (elBtnClaudeSshCleanupSwitch) {
+    elBtnClaudeSshCleanupSwitch.addEventListener('click', () => {
+      claudeDraftSshCleanup = claudeDraftSshCleanup === 'false' ? 'true' : 'false';
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  for (const [btn, clnVal] of [
+    [elBtnClaudeSshCleanupInherit, 'inherit'],
+    [elBtnClaudeSshCleanupOn, 'true'],
+    [elBtnClaudeSshCleanupOff, 'false'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      claudeDraftSshCleanup = clnVal;
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
     });
   }
   if (elBtnClaudeSshAddMapping) {
