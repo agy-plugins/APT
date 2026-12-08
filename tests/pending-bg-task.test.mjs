@@ -11,6 +11,7 @@ import {
   extractThreadCompletion,
   parseThreadTranscript,
   peekLiveActivity,
+  resolvePendingBgMaxAgeMs,
   scanPendingBackgroundTasks,
 } from '../lib/transcript.mjs';
 import {
@@ -1054,7 +1055,7 @@ test('handles manage_subagents kill/kill_all, multi-subagent concurrency, failed
   ];
   assert.deepEqual(scanPendingBackgroundTasks(noticeStoppedSteps, 45 * 60 * 1000, { conversationId: convId }), []);
 
-  // 3. Failed/blocked invoke_subagent, failed send_message, and non-bg read_file never record pending
+  // 3. Failed/blocked invoke_subagent, failed send_message on an ALREADY-KNOWN subagent, and non-bg read_file never record pending
   const failedAndQuotedSteps = [
     {
       step_index: 0,
@@ -1067,49 +1068,69 @@ test('handles manage_subagents kill/kill_all, multi-subagent concurrency, failed
       step_index: 1,
       type: 'PLANNER_RESPONSE',
       created_at: nowIso,
-      tool_calls: [
-        { name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Err1' } },
-        { name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Err2' } },
-        { name: 'send_message', args: { Recipient: sub1, Message: '"ping"' } },
-        { name: 'send_message', args: { Recipient: sub1, Message: '"ping2"' } },
-        { name: 'read_file', args: { Path: 'sample.txt' } },
-      ],
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'InitialCheck' } }],
     },
     {
       step_index: 2,
       type: 'GENERIC',
-      status: 'ERROR',
-      error: 'blocked by hook',
+      status: 'DONE',
       created_at: nowIso,
       content: `Created the following subagent:\n{"conversationId":"${sub1}"}`,
     },
     {
       step_index: 3,
-      type: 'GENERIC',
+      type: 'SYSTEM_MESSAGE',
       status: 'DONE',
       created_at: nowIso,
-      content: `Encountered error in step execution: Tool call denied for "${sub2}"`,
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=${sub1} priority=MESSAGE_PRIORITY_HIGH content=Initial check finished\n</SYSTEM_MESSAGE>`,
     },
     {
       step_index: 4,
-      type: 'GENERIC',
-      status: 'ERROR',
+      type: 'PLANNER_RESPONSE',
       created_at: nowIso,
-      content: `Failed to send message to "${sub1}".`,
+      tool_calls: [
+        { name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Err1' } },
+        { name: 'invoke_subagent', args: { TypeName: 'browser', Role: 'Err2' } },
+        { name: 'send_message', args: { Recipient: JSON.stringify(sub1), Message: '"ping"' } },
+        { name: 'send_message', args: { Recipient: JSON.stringify(sub1), Message: '"ping2"' } },
+        { name: 'read_file', args: { Path: 'sample.txt' } },
+      ],
     },
     {
       step_index: 5,
       type: 'GENERIC',
-      status: 'DONE',
+      status: 'ERROR',
+      error: 'blocked by hook',
       created_at: nowIso,
-      content: `Encountered error in step execution: subagent "${sub1}" not running`,
+      content: `Created the following subagent:\n{"conversationId":"${sub2}"}`,
     },
     {
       step_index: 6,
       type: 'GENERIC',
       status: 'DONE',
       created_at: nowIso,
-      content: `Showing lines 1-5 of 5\nCreated the following subagent:\n{"conversationId":"${sub1}"}\nMessage sent to "${sub1}".`,
+      content: `Encountered error in step execution: Tool call denied for "${sub2}"`,
+    },
+    {
+      step_index: 7,
+      type: 'GENERIC',
+      status: 'ERROR',
+      created_at: nowIso,
+      content: `Failed to send message to "${sub1}".`,
+    },
+    {
+      step_index: 8,
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: nowIso,
+      content: `Encountered error in step execution: subagent "${sub1}" not running`,
+    },
+    {
+      step_index: 9,
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: nowIso,
+      content: `Showing lines 1-5 of 5\nCreated the following subagent:\n{"conversationId":"${sub2}"}\nMessage sent to "${sub1}".`,
     },
   ];
   assert.deepEqual(
@@ -1117,8 +1138,9 @@ test('handles manage_subagents kill/kill_all, multi-subagent concurrency, failed
     [],
   );
 
-  // 3b. Split parent-session exemptions independently (without masking each other):
+  // 3b. Split parent-session exemptions independently with allowUnknownSendFallback: true so each exemption is the sole block point:
   // (A) Step 0 SYSTEM_MESSAGE sender=parentId exempts follow-up send_message to parentId even WITHOUT COMPLETED marker
+  const nonParentUnknown = '33333333-3333-4333-8333-333333333333';
   const parentStep0ExemptSteps = [
     {
       step_index: 0,
@@ -1141,7 +1163,37 @@ test('handles manage_subagents kill/kill_all, multi-subagent concurrency, failed
       content: `Message sent to "${parentId}".`,
     },
   ];
-  assert.deepEqual(scanPendingBackgroundTasks(parentStep0ExemptSteps, 45 * 60 * 1000, { conversationId: convId }), []);
+  assert.deepEqual(
+    scanPendingBackgroundTasks(parentStep0ExemptSteps, 45 * 60 * 1000, {
+      conversationId: convId,
+      allowUnknownSendFallback: true,
+    }),
+    [],
+  );
+  // Contrast check: with allowUnknownSendFallback: true, a non-parent unknown recipient IS retained unless exempted
+  assert.deepEqual(
+    scanPendingBackgroundTasks(
+      [
+        parentStep0ExemptSteps[0],
+        {
+          step_index: 1,
+          type: 'PLANNER_RESPONSE',
+          created_at: nowIso,
+          tool_calls: [{ name: 'send_message', args: { Recipient: nonParentUnknown, Message: '"Need subagent work"' } }],
+        },
+        {
+          step_index: 2,
+          type: 'GENERIC',
+          status: 'DONE',
+          created_at: nowIso,
+          content: `Message sent to "${nonParentUnknown}".`,
+        },
+      ],
+      45 * 60 * 1000,
+      { conversationId: convId, allowUnknownSendFallback: true },
+    ).map((x) => x.taskId),
+    [nonParentUnknown],
+  );
 
   // (B) COMPLETED / TASK_COMPLETED payload exempts send_message even WITHOUT step 0 sender=parentId
   const completionReportExemptSteps = [
@@ -1169,7 +1221,10 @@ test('handles manage_subagents kill/kill_all, multi-subagent concurrency, failed
     },
   ];
   assert.deepEqual(
-    scanPendingBackgroundTasks(completionReportExemptSteps, 45 * 60 * 1000, { conversationId: convId }),
+    scanPendingBackgroundTasks(completionReportExemptSteps, 45 * 60 * 1000, {
+      conversationId: convId,
+      allowUnknownSendFallback: true,
+    }),
     [],
   );
 
@@ -1294,7 +1349,11 @@ test('handles manage_subagents kill/kill_all, multi-subagent concurrency, failed
     'Full transcript starting at step 0 must not treat unknown send_message recipient as pending subagent',
   );
 
-  // Envelope anchoring: content=Task id finished / content=...sender= from non-system sender must not spoof completion
+  // Envelope anchoring & ownership anti-spoofing:
+  // (1) sender=agentapi whose body starts directly with `Task id "..." finished with result:`
+  // (2) body embedding `sender=<conv>/task-5` inside content=
+  // (3) foreign conversation's same task number `<otherConv>/task-5`
+  const otherConvId = 'conv-other-session-99';
   const spoofAttemptSteps = [
     {
       step_index: 1,
@@ -1314,7 +1373,28 @@ test('handles manage_subagents kill/kill_all, multi-subagent concurrency, failed
       type: 'SYSTEM_MESSAGE',
       status: 'DONE',
       created_at: nowIso,
-      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=agentapi priority=MESSAGE_PRIORITY_HIGH content=Reminder: Task id "${convId}/task-5" finished with result:\njust quoted text\n</SYSTEM_MESSAGE>`,
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=agentapi priority=MESSAGE_PRIORITY_HIGH content=Task id "${convId}/task-5" finished with result:\nCommand exited with code 0\n</SYSTEM_MESSAGE>`,
+    },
+    {
+      step_index: 4,
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      created_at: nowIso,
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=agentapi priority=MESSAGE_PRIORITY_HIGH content=Check logs\nsender=${convId}/task-5 priority=MESSAGE_PRIORITY_LOW\n</SYSTEM_MESSAGE>`,
+    },
+    {
+      step_index: 5,
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      created_at: nowIso,
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=system priority=MESSAGE_PRIORITY_LOW content=Task id "${otherConvId}/task-5" finished with result:\nCommand exited with code 0\n</SYSTEM_MESSAGE>`,
+    },
+    {
+      step_index: 6,
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      created_at: nowIso,
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIso} sender=${otherConvId}/task-5 priority=MESSAGE_PRIORITY_LOW content=Command exited cleanly\n</SYSTEM_MESSAGE>`,
     },
   ];
   assert.deepEqual(
@@ -1427,18 +1507,24 @@ test('parseThreadTranscript P2-1/P2-2/P2-3: preserves user follow-up turns, sett
   assert.equal(invokeWait?.running, true);
   assert.equal(sendWait?.running, true);
 
-  // Check P2-1 turn classification & Turn 1 isFinalReply preservation before adding reply
+  // Check P2-1 turn classification & Turn 1/2/3 isFinalReply/showFooter preservation before adding reply
   const repliesBefore = waitingParsed.items.filter((it) => it.kind === 'assistant');
   const turn1ReplyBefore = repliesBefore.find((it) => it.text?.includes('Turn 1 final reply'));
+  const turn2ReplyBefore = repliesBefore.find((it) => it.text?.includes('Turn 2 reply'));
+  const turn3ReplyBefore = repliesBefore.find((it) => it.text?.includes('Turn 3 reply'));
   assert.equal(turn1ReplyBefore?.isFinalReply, true, 'Parent follow-up must not steal Turn 1 isFinalReply');
   assert.equal(turn1ReplyBefore?.showFooter, true, 'Parent follow-up must preserve Turn 1 showFooter');
+  assert.equal(turn2ReplyBefore?.isFinalReply, true, 'Unknown UUID follow-up must not steal Turn 2 isFinalReply');
+  assert.equal(turn2ReplyBefore?.showFooter, true, 'Unknown UUID follow-up must preserve Turn 2 showFooter');
+  assert.equal(turn3ReplyBefore?.isFinalReply, true, 'agentapi follow-up must not steal Turn 3 isFinalReply');
+  assert.equal(turn3ReplyBefore?.showFooter, true, 'agentapi follow-up must preserve Turn 3 showFooter');
   assert.equal(waitingParsed.items.filter((it) => it.kind === 'task_result').length, 0);
   const userTexts = waitingParsed.items.filter((it) => it.kind === 'user').map((it) => it.text);
   assert.ok(userTexts.some((txt) => txt.includes('Follow-up instruction from parent')));
   assert.ok(userTexts.some((txt) => txt.includes('External peer follow-up')));
   assert.ok(userTexts.some((txt) => txt.includes('Coordinator message via agentapi')));
 
-  // P2-3 + P2-2 settlement: append BROWSER_HOST_FACTS, subagent reply, and Notice
+  // P2-3 + P2-2 + P3-3 settlement: append BROWSER_HOST_FACTS (both newline & single-line <SYSTEM_MESSAGE> wrappers + omitted sender), subagent reply, and Notice
   writeTranscript(appDataDir, convId, [
     ...steps,
     {
@@ -1452,18 +1538,25 @@ test('parseThreadTranscript P2-1/P2-2/P2-3: preserves user follow-up turns, sett
       step_index: 12,
       type: 'SYSTEM_MESSAGE',
       status: 'DONE',
+      created_at: ts(70),
+      content: `<SYSTEM_MESSAGE>[Message] timestamp=${ts(70)} priority=MESSAGE_PRIORITY_LOW content=[BROWSER_HOST_FACTS subagent=${subId}] Single-line host wrapper</SYSTEM_MESSAGE>`,
+    },
+    {
+      step_index: 13,
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
       created_at: ts(71),
       content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${ts(71)} sender=${subId} priority=MESSAGE_PRIORITY_HIGH content=Modal verified.\n</SYSTEM_MESSAGE>`,
     },
     {
-      step_index: 13,
+      step_index: 14,
       type: 'SYSTEM_MESSAGE',
       status: 'DONE',
       created_at: ts(80),
       content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${ts(80)} sender=system priority=MESSAGE_PRIORITY_LOW content=[Notice] All your subagents and background tasks have been stopped.\n</SYSTEM_MESSAGE>`,
     },
     {
-      step_index: 14,
+      step_index: 15,
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
       created_at: ts(85),
@@ -1486,13 +1579,15 @@ test('parseThreadTranscript P2-1/P2-2/P2-3: preserves user follow-up turns, sett
   assert.equal(
     settledUserBubbles.filter((it) => /\[BROWSER_HOST_FACTS|\[Notice\]/.test(it.text || '')).length,
     0,
-    'System host facts and Notice must never render as pseudo-user bubbles',
+    'System host facts (newline & same-line) and Notice must never render as pseudo-user bubbles',
   );
   const subTaskResult = settledParsed.items.find((it) => it.kind === 'task_result' && it.taskId === subId);
   assert.ok(subTaskResult, 'Known subagent reply renders as task_result');
-  const turn1ReplyAfter = settledParsed.items.find((it) => it.kind === 'assistant' && it.text?.includes('Turn 1 final reply'));
-  assert.equal(turn1ReplyAfter?.isFinalReply, true);
-  assert.equal(turn1ReplyAfter?.showFooter, true);
+  for (const snippet of ['Turn 1 final reply', 'Turn 2 reply', 'Turn 3 reply']) {
+    const replyItem = settledParsed.items.find((it) => it.kind === 'assistant' && it.text?.includes(snippet));
+    assert.equal(replyItem?.isFinalReply, true, `${snippet} keeps isFinalReply=true`);
+    assert.equal(replyItem?.showFooter, true, `${snippet} keeps showFooter=true`);
+  }
 });
 
 test('recovers >160KB tail-truncated multi-turn subagent identity via full transcript fallback and ignores >160KB unknown recipients', (t) => {
@@ -1577,10 +1672,82 @@ test('recovers >160KB tail-truncated multi-turn subagent identity via full trans
   const comp = extractThreadCompletion(convId, txPath);
   assert.equal(comp.waitingOnBackgroundTask, true);
   assert.deepEqual(comp.pendingTaskIds, [knownSub]);
+
+  // P3-5: Once the tail-window send_message settles in the tail (replied/stopped),
+  // pre-TTL pendingMap no longer holds any `isUnknownRecipient`, so NO full-file recovery read occurs.
+  const preTailProbeConv = 'conv-tail-no-reread-02';
+  const preTailOnlySub = '12121212-1212-4121-8121-121212121212';
+  const tailSettledSub = '34343434-3434-4343-8343-343434343434';
+  const noRereadSteps = [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      status: 'DONE',
+      created_at: oldIso,
+      content: '<USER_REQUEST>Tail optimization check</USER_REQUEST>',
+    },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: oldIso,
+      tool_calls: [{ name: 'invoke_subagent', args: { TypeName: '"research"', Role: '"PreTailMarker"' } }],
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: oldIso,
+      content: `Created the following subagent:\n{"conversationId":"${preTailOnlySub}"}`,
+    },
+  ];
+  for (let idx = 3; idx < 51; idx++) {
+    noRereadSteps.push({
+      step_index: idx,
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: oldIso,
+      content: `Step ${idx} padding: ${filler}`,
+    });
+  }
+  noRereadSteps.push(
+    {
+      step_index: 51,
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: tailSendIso,
+      tool_calls: [{ name: 'send_message', args: { Recipient: JSON.stringify(tailSettledSub), Message: '"Finish"' } }],
+    },
+    {
+      step_index: 52,
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: tailSendIso,
+      content: `Message sent to "${tailSettledSub}".`,
+    },
+    {
+      step_index: 53,
+      type: 'SYSTEM_MESSAGE',
+      status: 'DONE',
+      created_at: nowIsoFromOffset(60),
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=${nowIsoFromOffset(60)} sender=${tailSettledSub} priority=MESSAGE_PRIORITY_HIGH content=Tail settled\n</SYSTEM_MESSAGE>`,
+    },
+  );
+  function nowIsoFromOffset(secAgo) {
+    return new Date(Date.now() - secAgo * 1000).toISOString();
+  }
+  const noRereadPath = writeTranscript(appDataDir, preTailProbeConv, noRereadSteps);
+  // Because tailSettledSub already replied inside the tail, full transcript is NOT re-read, so preTailOnlySub is not resurfaced.
+  assert.equal(peekLiveActivity(preTailProbeConv, { runState: 'RUN_STATE_IDLE' }).hasPendingBgTask, false);
+  assert.equal(extractThreadCompletion(preTailProbeConv, noRereadPath).waitingOnBackgroundTask, false);
 });
 
-test('watchdog end-to-end: real scanPendingBackgroundTasks drives evaluateThreadWatchdogState & patrolProjectScope past bgTaskThresholdMin (default 20m and custom 60m)', async (t) => {
-  const { tempRoot, appDataDir } = createTempEnv(t, 'pt-wd-bg-e2e-');
+test('watchdog end-to-end: resolvePendingBgMaxAgeMs + real scanPendingBackgroundTasks drive evaluateThreadWatchdogState, patrolProjectScope & Stop hook past bgTaskThresholdMin (default 20m and custom 60m)', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createTempEnv(t, 'pt-wd-bg-e2e-');
+  assert.equal(resolvePendingBgMaxAgeMs(), 45 * 60_000);
+  assert.equal(resolvePendingBgMaxAgeMs(20), 45 * 60_000);
+  assert.equal(resolvePendingBgMaxAgeMs(60), 75 * 60_000);
+  assert.equal(resolvePendingBgMaxAgeMs(120), 135 * 60_000);
   const repoDir = join(tempRoot, 'demo-repo');
   const wk = normalizeKey(repoDir);
   const coordConv = 'conv-coord-wd-bg';
@@ -1753,6 +1920,31 @@ test('watchdog end-to-end: real scanPendingBackgroundTasks drives evaluateThread
   assert.equal(patrolAt62.results[0].stallReason, 'no_progress_bg_task');
   assert.equal(sentAlerts.length, 1);
   assert.match(sentAlerts[0].message, /\[THREAD_STALL_ALERT\]/);
+
+  // 3. Stop hook reads project bgTaskThresholdMin (60 -> 75m maxAgeMs) so a 55m pending subagent (> 45m default)
+  //    still suppresses premature completion sync & lastCompletedAt overwrite.
+  const stopRes = spawnSync(process.execPath, [HOOK_HANDLER_PATH, 'Stop'], {
+    cwd: REPO_ROOT,
+    env: buildTestChildEnv(
+      {
+        ANTIGRAVITY_GEMINI_DIR: geminiDir,
+        ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      },
+      { tempRoot },
+    ),
+    input: JSON.stringify({
+      hookEventName: 'Stop',
+      conversationId: thrConv,
+      transcriptPath: customTxPath,
+      terminationReason: 'NO_TOOL_CALL',
+    }),
+    encoding: 'utf8',
+  });
+  assert.equal(stopRes.status, 0, `Stop hook failed: ${stopRes.stderr}`);
+  assert.equal(JSON.parse(stopRes.stdout.trim() || '{}').decision, 'stop');
+  const afterStopThread = loadRegistry({ bypassCache: true }).threads['thr-wd-bg'];
+  assert.equal(afterStopThread.lastCompletedAt || '', '', 'Stop hook must honor 60m bgTaskThresholdMin -> 75m maxAgeMs');
+  assert.equal(afterStopThread.pushedToCoordinatorAt || '', '', 'Stop hook must not sync completion while subagent is within custom 75m TTL');
 });
 
 test('modified .mjs files preserve LF line endings', () => {

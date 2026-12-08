@@ -38,6 +38,7 @@ import {
   inspectWorktreeGit,
   isSameScopeKey,
   isTaskDossierRefreshThread,
+  loadSettings,
   syncCompletionToCoordinator,
 } from '../lib/store.mjs';
 import { uriToPath } from '../lib/tasks.mjs';
@@ -49,8 +50,15 @@ import {
   extractCodexThreadCompletion,
   getCodexEventsPath,
 } from '../lib/engines/codex-events.mjs';
-import { extractThreadCompletion, getTranscriptPath } from '../lib/transcript.mjs';
-import { consumePendingWatchdogAlertsForPreInvocation } from '../lib/watchdog.mjs';
+import {
+  extractThreadCompletion,
+  getTranscriptPath,
+  resolvePendingBgMaxAgeMs,
+} from '../lib/transcript.mjs';
+import {
+  consumePendingWatchdogAlertsForPreInvocation,
+  resolveEffectiveWatchdogConfig,
+} from '../lib/watchdog.mjs';
 
 const DIRECTIVE_VERSION = 25;
 
@@ -838,9 +846,16 @@ async function main() {
         const reason = String(input.terminationReason || 'NO_TOOL_CALL');
         const isUserCanceled =
           reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
+        const stopWatchdogCfg = resolveEffectiveWatchdogConfig(
+          loadSettings(),
+          thread.workspaceKey || '',
+          thread.workspacePath || thread.repoRoot || '',
+        );
+        const stopPendingBgMaxAgeMs = resolvePendingBgMaxAgeMs(stopWatchdogCfg.bgTaskThresholdMin);
         const stopCompPre = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
           canceledAt: thread.canceledAt || '',
           bgTasksKilledAt: thread.bgTasksKilledAt || '',
+          maxAgeMs: stopPendingBgMaxAgeMs,
         });
         const resumedFromCancel = Boolean(
           !isUserCanceled && thread.canceledAt && hasNewUserTurnAfterCancel(thread, stopCompPre),
@@ -892,66 +907,70 @@ async function main() {
               { nowIso: resumeIso },
             );
           }
-          try {
-            await syncCompletionToCoordinator({
-              threadId: thread.threadId,
-              transcriptPath: input.transcriptPath || '',
-              force: false,
-              timeoutMs: 6000,
-            });
-          } catch {
-            // Fallback: still persist local summary & state if LS/agentapi was unreachable (unless waiting on bg task)
-            const comp = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
-              canceledAt: resumedFromCancel ? '' : thread.canceledAt || '',
-              bgTasksKilledAt: thread.bgTasksKilledAt || '',
-            });
-            if (!comp.waitingOnBackgroundTask) {
-              let nextGit = null;
-              if (thread.worktreePath) {
-                const coord =
-                  (thread.workspaceKey && queryCoordinatorByScope(db, thread.workspaceKey)) ||
-                  (thread.coordinatorId &&
-                    queryCoordinatorByConversationId(db, thread.coordinatorId)?.coordinator) ||
-                  null;
-                nextGit = await inspectWorktreeGit(thread.worktreePath, {
-                  baseRef: thread.baseRef,
-                  defaultBranch: coord?.defaultBranch || '',
-                  repoRoot: thread.repoRoot || coord?.repoRoot || '',
-                });
+          if (!stopCompPre.waitingOnBackgroundTask) {
+            try {
+              await syncCompletionToCoordinator({
+                threadId: thread.threadId,
+                transcriptPath: input.transcriptPath || '',
+                force: false,
+                timeoutMs: 6000,
+              });
+            } catch {
+              // Fallback: still persist local summary & state if LS/agentapi was unreachable (unless waiting on bg task)
+              const comp = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
+                canceledAt: resumedFromCancel ? '' : thread.canceledAt || '',
+                bgTasksKilledAt: thread.bgTasksKilledAt || '',
+                maxAgeMs: stopPendingBgMaxAgeMs,
+              });
+              if (!comp.waitingOnBackgroundTask) {
+                let nextGit = null;
+                if (thread.worktreePath) {
+                  const coord =
+                    (thread.workspaceKey && queryCoordinatorByScope(db, thread.workspaceKey)) ||
+                    (thread.coordinatorId &&
+                      queryCoordinatorByConversationId(db, thread.coordinatorId)?.coordinator) ||
+                    null;
+                  nextGit = await inspectWorktreeGit(thread.worktreePath, {
+                    baseRef: thread.baseRef,
+                    defaultBranch: coord?.defaultBranch || '',
+                    repoRoot: thread.repoRoot || coord?.repoRoot || '',
+                  });
+                }
+                const completedAt = new Date().toISOString();
+                updateThreadFieldsOptimistic(
+                  db,
+                  thread.threadId,
+                  (freshT) => {
+                    if (freshT.canceledAt) {
+                      const freshComp = extractAnyEngineCompletion(
+                        freshT,
+                        convId,
+                        input.transcriptPath || '',
+                        {
+                          canceledAt: freshT.canceledAt,
+                          bgTasksKilledAt: freshT.bgTasksKilledAt || '',
+                          maxAgeMs: stopPendingBgMaxAgeMs,
+                        },
+                      );
+                      if (!hasNewUserTurnAfterCancel(freshT, freshComp)) return null;
+                      clearManualCancelFieldsInRecord(
+                        freshT,
+                        freshComp.latestUserStepAt || completedAt,
+                      );
+                    }
+                    if (comp.cardSummary) freshT.lastSummary = comp.cardSummary;
+                    freshT.runState = 'RUN_STATE_IDLE';
+                    freshT.hasPendingBgTask = false;
+                    freshT.activeTool = '';
+                    freshT.activeToolObj = null;
+                    freshT.lastCompletedAt = completedAt;
+                    freshT.updatedAt = completedAt;
+                    if (nextGit) freshT.git = nextGit;
+                    return freshT;
+                  },
+                  { nowIso: completedAt },
+                );
               }
-              const completedAt = new Date().toISOString();
-              updateThreadFieldsOptimistic(
-                db,
-                thread.threadId,
-                (freshT) => {
-                  if (freshT.canceledAt) {
-                    const freshComp = extractAnyEngineCompletion(
-                      freshT,
-                      convId,
-                      input.transcriptPath || '',
-                      {
-                        canceledAt: freshT.canceledAt,
-                        bgTasksKilledAt: freshT.bgTasksKilledAt || '',
-                      },
-                    );
-                    if (!hasNewUserTurnAfterCancel(freshT, freshComp)) return null;
-                    clearManualCancelFieldsInRecord(
-                      freshT,
-                      freshComp.latestUserStepAt || completedAt,
-                    );
-                  }
-                  if (comp.cardSummary) freshT.lastSummary = comp.cardSummary;
-                  freshT.runState = 'RUN_STATE_IDLE';
-                  freshT.hasPendingBgTask = false;
-                  freshT.activeTool = '';
-                  freshT.activeToolObj = null;
-                  freshT.lastCompletedAt = completedAt;
-                  freshT.updatedAt = completedAt;
-                  if (nextGit) freshT.git = nextGit;
-                  return freshT;
-                },
-                { nowIso: completedAt },
-              );
             }
           }
         }
