@@ -10072,6 +10072,53 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   }
 }
 
+/* ==================== INTERFACE LANGUAGE PREFERENCE CARD ==================== */
+.ui-language-card-hdr {
+  gap: 8px;
+}
+.ui-language-card-hdr .toast {
+  margin-left: auto;
+}
+.ui-language-field {
+  margin-bottom: 0;
+}
+.seg-group.ui-language-seg {
+  width: 100%;
+  flex-wrap: nowrap;
+}
+.ui-language-seg .seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-theme="light"] #settings-ui-language-card .ui-language-seg {
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"] #settings-ui-language-card .ui-language-seg .seg-btn.active {
+  background: var(--pt-surface-1);
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] #settings-ui-language-card .ui-language-seg .seg-btn.active {
+  border-color: var(--pt-line);
+}
+@media (max-width: 400px) {
+  .seg-group.ui-language-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .ui-language-seg .seg-btn {
+    padding: 0 5px;
+    font-size: 11px;
+  }
+}
+
 /* ==================== LOCAL APPEARANCE & MOTION PREFERENCES CARD ==================== */
 .appearance-skin-grid {
   display: grid;

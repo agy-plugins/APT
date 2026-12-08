@@ -949,6 +949,24 @@
         <div id="dossier-auto-settings-err" class="err" hidden></div>
       </div>
 
+      <div id="settings-ui-language-card" class="pt-card ui-language-card">
+        <div class="settings-card-hdr ui-language-card-hdr">
+          <span id="lbl-ui-language-hdr" class="settings-card-title">Interface Language</span>
+          <span id="ui-language-toast" class="toast" role="status" aria-live="polite"></span>
+        </div>
+
+        <div class="field settings-model-group ui-language-field">
+          <div id="lbl-ui-language-mode" class="settings-group-label">Plugin Display Language</div>
+          <div id="set-ui-language-seg" class="seg-group ui-language-seg" role="radiogroup" aria-labelledby="lbl-ui-language-mode">
+            <button type="button" role="radio" class="seg-btn active" data-ui-language="auto" id="btn-ui-lang-auto" aria-checked="true">Auto</button>
+            <button type="button" role="radio" class="seg-btn" data-ui-language="zh-CN" id="btn-ui-lang-zh-cn" aria-checked="false">简体中文</button>
+            <button type="button" role="radio" class="seg-btn" data-ui-language="zh-TW" id="btn-ui-lang-zh-tw" aria-checked="false">繁體中文</button>
+            <button type="button" role="radio" class="seg-btn" data-ui-language="en" id="btn-ui-lang-en" aria-checked="false">English</button>
+          </div>
+          <div id="desc-ui-language" class="settings-field-hint">Auto-follow Antigravity host UI language. Worker conversations stay in your chat language.</div>
+        </div>
+      </div>
+
       <div id="settings-appearance-card" class="pt-card appearance-card">
         <div class="settings-card-hdr">
           <span id="lbl-appearance-hdr" class="settings-card-title">Companion &amp; Motion</span>

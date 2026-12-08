@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 30;
+  const EXPECTED_SERVER_API_REVISION = 31;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -2089,6 +2089,29 @@
         on: 'On',
         off: 'Off',
       },
+      uiLanguageHdr: 'Interface Language',
+      uiLanguageModeLabel: 'Plugin Display Language',
+      uiLanguageOptions: {
+        auto: 'Auto',
+        'zh-CN': '简体中文',
+        'zh-TW': '繁體中文',
+        en: 'English',
+      },
+      uiLanguageLocaleNames: {
+        'zh-CN': 'Simplified Chinese',
+        'zh-TW': 'Traditional Chinese',
+        en: 'English',
+      },
+      uiLanguageAutoHint: (name) =>
+        `Following host language (${name}). Worker thread replies still match your chat language.`,
+      uiLanguageManualHint: (name) =>
+        `UI pinned to ${name}. Worker thread replies still match your chat language.`,
+      uiLanguageSavingToast: 'Saving language...',
+      uiLanguageSavedToast: 'Language updated',
+      uiLanguageSaveErrToast: 'Failed to save UI language; reverted',
+      quotePreviewAriaLabel: 'Message Quote Preview',
+      codexRefreshTip: 'Refresh Codex detection',
+      claudeRefreshTip: 'Refresh Claude detection',
     },
 
     'zh-CN': {
@@ -4018,6 +4041,29 @@
         on: '开启',
         off: '关闭',
       },
+      uiLanguageHdr: '界面语言',
+      uiLanguageModeLabel: '插件显示语言',
+      uiLanguageOptions: {
+        auto: '自动',
+        'zh-CN': '简体中文',
+        'zh-TW': '繁體中文',
+        en: 'English',
+      },
+      uiLanguageLocaleNames: {
+        'zh-CN': '简体中文',
+        'zh-TW': '繁體中文',
+        en: 'English',
+      },
+      uiLanguageAutoHint: (name) =>
+        `当前自动跟随宿主语言（${name}）。工作线程对话仍完全跟随您的提问语种。`,
+      uiLanguageManualHint: (name) =>
+        `界面已固定为 ${name}。工作线程对话仍完全跟随您的提问语种。`,
+      uiLanguageSavingToast: '正在保存语言…',
+      uiLanguageSavedToast: '界面语言已切换',
+      uiLanguageSaveErrToast: '保存界面语言失败，已恢复原设置',
+      quotePreviewAriaLabel: '消息引用预览',
+      codexRefreshTip: '重新检测 Codex 环境',
+      claudeRefreshTip: '重新检测 Claude Code 环境',
     },
 
     'zh-TW': {
@@ -5947,6 +5993,29 @@
         on: '開啟',
         off: '關閉',
       },
+      uiLanguageHdr: '介面語言',
+      uiLanguageModeLabel: '外掛顯示語言',
+      uiLanguageOptions: {
+        auto: '自動',
+        'zh-CN': '简体中文',
+        'zh-TW': '繁體中文',
+        en: 'English',
+      },
+      uiLanguageLocaleNames: {
+        'zh-CN': '簡體中文',
+        'zh-TW': '繁體中文',
+        en: 'English',
+      },
+      uiLanguageAutoHint: (name) =>
+        `目前自動跟隨宿主語言（${name}）。工作執行緒對話仍完全跟隨您的提問語種。`,
+      uiLanguageManualHint: (name) =>
+        `介面已固定為 ${name}。工作執行緒對話仍完全跟隨您的提問語種。`,
+      uiLanguageSavingToast: '正在儲存語言…',
+      uiLanguageSavedToast: '介面語言已切換',
+      uiLanguageSaveErrToast: '儲存介面語言失敗，已還原原設定',
+      quotePreviewAriaLabel: '訊息引用預覽',
+      codexRefreshTip: '重新偵測 Codex 環境',
+      claudeRefreshTip: '重新偵測 Claude Code 環境',
     },
   };
 
@@ -6289,6 +6358,307 @@
     }
     return normalized;
   }
+
+  const UI_LOCALE_CACHE_STORAGE_KEY = 'apt.uiLocaleCache';
+  let uiLanguagePref = 'auto';
+  let detectedHostLocale = 'en';
+  let uiLanguageSaveSeq = 0;
+  let uiLanguageSaving = false;
+  let uiLanguageToastTimer = null;
+
+  function normalizeUiLanguagePref(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    const lower = trimmed.toLowerCase();
+    if (lower === 'auto') return 'auto';
+    if (lower === 'zh-cn') return 'zh-CN';
+    if (lower === 'zh-tw') return 'zh-TW';
+    if (lower === 'en') return 'en';
+    return '';
+  }
+
+  function normalizeBootLocale(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (trimmed === 'zh-CN' || trimmed === 'zh-TW' || trimmed === 'en') return trimmed;
+    return '';
+  }
+
+  function readCachedUiLocalePref() {
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return '';
+      return normalizeBootLocale(storage.getItem(UI_LOCALE_CACHE_STORAGE_KEY));
+    } catch {
+      return '';
+    }
+  }
+
+  function writeCachedUiLocalePref(locale) {
+    const clean = normalizeBootLocale(locale);
+    if (!clean) return false;
+    try {
+      const storage = typeof getSafeLocalStorage === 'function' ? getSafeLocalStorage() : null;
+      if (!storage) return false;
+      storage.setItem(UI_LOCALE_CACHE_STORAGE_KEY, clean);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function resolveInitialBootLocale() {
+    const boot =
+      typeof readClientBootMeta === 'function'
+        ? readClientBootMeta()
+        : typeof clientBootAnchor !== 'undefined'
+          ? clientBootAnchor
+          : null;
+    const bootPref = normalizeUiLanguagePref(boot?.uiLanguage);
+    if (bootPref) uiLanguagePref = bootPref;
+    const bootDetected = normalizeBootLocale(boot?.detectedLocale);
+    if (bootDetected) detectedHostLocale = bootDetected;
+    const explicitBootLocale =
+      bootPref && bootPref !== 'auto' ? normalizeBootLocale(bootPref) : '';
+    const bootLocale = explicitBootLocale || normalizeBootLocale(boot?.locale);
+    if (bootLocale && I18N[bootLocale]) return bootLocale;
+    const cached = readCachedUiLocalePref();
+    if (cached && I18N[cached]) return cached;
+    const docLang =
+      typeof document !== 'undefined' ? normalizeBootLocale(document.documentElement?.lang) : '';
+    if (docLang && I18N[docLang]) return docLang;
+    return 'en';
+  }
+
+  function captureUiLanguageHintToken() {
+    return {
+      seq: uiLanguageSaveSeq,
+      saving: uiLanguageSaving,
+    };
+  }
+
+  function applyServerLocaleHint(data, token = null) {
+    if (!data || typeof data !== 'object') return false;
+    if (uiLanguageSaving) return false;
+    if (token && (token.saving || token.seq !== uiLanguageSaveSeq)) return false;
+
+    const rawDetected = normalizeBootLocale(data.detectedLocale);
+    const rawPref = normalizeUiLanguagePref(
+      data.uiLanguage !== undefined ? data.uiLanguage : data.settings?.uiLanguage,
+    );
+    const rawLocale = normalizeBootLocale(data.locale);
+    let cardDirty = false;
+    if (rawDetected && rawDetected !== detectedHostLocale) {
+      detectedHostLocale = rawDetected;
+      cardDirty = true;
+    }
+    if (rawPref && rawPref !== uiLanguagePref) {
+      uiLanguagePref = rawPref;
+      cardDirty = true;
+    }
+    let changed = false;
+    if (rawLocale && I18N[rawLocale]) {
+      changed = Boolean(typeof applyLocale === 'function' ? applyLocale(rawLocale) : false);
+    }
+    if (cardDirty && !changed && typeof renderUiLanguageSettingsCard === 'function') {
+      renderUiLanguageSettingsCard();
+    }
+    return changed;
+  }
+
+  function clearUiLanguageToast() {
+    if (uiLanguageToastTimer) {
+      clearTimeout(uiLanguageToastTimer);
+      uiLanguageToastTimer = null;
+    }
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const el = document.getElementById('ui-language-toast');
+    if (el) {
+      el.textContent = '';
+      el.classList?.remove?.('ok', 'err');
+    }
+  }
+
+  function showUiLanguageToast(text, kind = 'ok', autoClearMs = 2400) {
+    clearUiLanguageToast();
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const el = document.getElementById('ui-language-toast');
+    if (!el || !text) return;
+    el.textContent = text;
+    el.classList?.toggle?.('ok', kind === 'ok');
+    el.classList?.toggle?.('err', kind === 'err');
+    if (autoClearMs > 0 && typeof setTimeout === 'function') {
+      uiLanguageToastTimer = setTimeout(() => {
+        clearUiLanguageToast();
+      }, autoClearMs);
+    }
+  }
+
+  function renderUiLanguageSettingsCard() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return false;
+    }
+    const card = document.getElementById('settings-ui-language-card');
+    if (!card) return false;
+    const t = typeof L === 'function' ? L() : {};
+    const activePref = normalizeUiLanguagePref(uiLanguagePref) || 'auto';
+    const hdrEl = document.getElementById('lbl-ui-language-hdr');
+    if (hdrEl && t.uiLanguageHdr) hdrEl.textContent = t.uiLanguageHdr;
+    const modeLblEl = document.getElementById('lbl-ui-language-mode');
+    if (modeLblEl && t.uiLanguageModeLabel) modeLblEl.textContent = t.uiLanguageModeLabel;
+    const segEl = document.getElementById('set-ui-language-seg');
+    if (segEl) {
+      const optLabels = t.uiLanguageOptions || {
+        auto: 'Auto',
+        'zh-CN': '简体中文',
+        'zh-TW': '繁體中文',
+        en: 'English',
+      };
+      for (const btn of [...(segEl.querySelectorAll?.('[data-ui-language]') || [])]) {
+        const val = normalizeUiLanguagePref(
+          btn.dataset?.uiLanguage || btn.getAttribute?.('data-ui-language') || '',
+        );
+        if (!val) continue;
+        const isSel = val === activePref;
+        if (val === 'auto' && optLabels.auto) {
+          btn.textContent = optLabels.auto;
+        }
+        btn.classList?.toggle?.('active', isSel);
+        btn.setAttribute?.('aria-checked', isSel ? 'true' : 'false');
+      }
+    }
+    const hintEl = document.getElementById('desc-ui-language');
+    if (hintEl) {
+      const detected = normalizeBootLocale(detectedHostLocale) || 'en';
+      const localeNames = t.uiLanguageLocaleNames || {
+        'zh-CN': 'Simplified Chinese',
+        'zh-TW': 'Traditional Chinese',
+        en: 'English',
+      };
+      const optLabels = t.uiLanguageOptions || {
+        'zh-CN': '简体中文',
+        'zh-TW': '繁體中文',
+        en: 'English',
+      };
+      if (activePref === 'auto') {
+        const detectedName = localeNames[detected] || detected;
+        hintEl.textContent =
+          typeof t.uiLanguageAutoHint === 'function'
+            ? t.uiLanguageAutoHint(detectedName)
+            : '';
+      } else {
+        const langName = optLabels[activePref] || activePref;
+        hintEl.textContent =
+          typeof t.uiLanguageManualHint === 'function'
+            ? t.uiLanguageManualHint(langName)
+            : '';
+      }
+    }
+    return true;
+  }
+
+  async function selectUiLanguage(rawLang) {
+    const targetPref = normalizeUiLanguagePref(rawLang);
+    if (!targetPref) return false;
+    const prevPref = normalizeUiLanguagePref(uiLanguagePref) || 'auto';
+    const prevLocale = typeof curLocale === 'string' && I18N[curLocale] ? curLocale : 'en';
+    const prevDetected = normalizeBootLocale(detectedHostLocale) || 'en';
+    if (targetPref === prevPref && !uiLanguageSaving) {
+      return true;
+    }
+
+    const saveSeq = (uiLanguageSaveSeq += 1);
+    uiLanguageSaving = true;
+    clearUiLanguageToast();
+
+    const optimisticLocale = targetPref === 'auto' ? prevDetected : targetPref;
+    uiLanguagePref = targetPref;
+    if (typeof applyLocale === 'function') applyLocale(optimisticLocale);
+    renderUiLanguageSettingsCard();
+
+    try {
+      const payload =
+        typeof buildScopePayload === 'function'
+          ? buildScopePayload({ scope: 'global', uiLanguage: targetPref })
+          : { scope: 'global', uiLanguage: targetPref };
+      const res = await postApi('/api/settings_save', null, payload, {
+        timeoutMs: 0,
+        allowGetFallback: false,
+        expectServerInfo: true,
+        skipServerLocaleHint: true,
+      });
+      if (saveSeq !== uiLanguageSaveSeq) return false;
+      if (!res || res.ok === false) {
+        throw new Error(String(res?.error || L().uiLanguageSaveErrToast || 'Save failed'));
+      }
+      const confirmedPref = normalizeUiLanguagePref(res.uiLanguage || targetPref) || targetPref;
+      const confirmedDetected =
+        normalizeBootLocale(res.detectedLocale) || detectedHostLocale || prevDetected;
+      const confirmedLocale =
+        normalizeBootLocale(res.locale) ||
+        (confirmedPref === 'auto' ? confirmedDetected : confirmedPref);
+      uiLanguagePref = confirmedPref;
+      detectedHostLocale = confirmedDetected;
+      uiLanguageSaving = false;
+      if (typeof applyLocale === 'function') applyLocale(confirmedLocale);
+      if (typeof loadedSettingsData !== 'undefined' && loadedSettingsData?.settings) {
+        loadedSettingsData.settings = {
+          ...loadedSettingsData.settings,
+          uiLanguage: confirmedPref,
+        };
+      }
+      renderUiLanguageSettingsCard();
+      showUiLanguageToast(L().uiLanguageSavedToast, 'ok', 2200);
+      if (
+        typeof slashCatalogState !== 'undefined' &&
+        slashCatalogState &&
+        typeof slashCatalogState === 'object' &&
+        slashCatalogState.loadedAt === 0 &&
+        typeof loadSlashCatalog === 'function' &&
+        ((typeof slashMenuOpen !== 'undefined' && slashMenuOpen) ||
+          (typeof openThreadId !== 'undefined' && openThreadId))
+      ) {
+        loadSlashCatalog(true);
+      }
+      return true;
+    } catch (err) {
+      if (saveSeq !== uiLanguageSaveSeq) return false;
+      uiLanguageSaveSeq += 1;
+      uiLanguageSaving = false;
+      uiLanguagePref = prevPref;
+      detectedHostLocale = prevDetected;
+      if (typeof applyLocale === 'function') applyLocale(prevLocale);
+      renderUiLanguageSettingsCard();
+      const tErr = L();
+      const errMsg = err?.message
+        ? `${tErr.uiLanguageSaveErrToast || 'Failed to save UI language; reverted'}: ${err.message}`
+        : tErr.uiLanguageSaveErrToast || 'Failed to save UI language; reverted';
+      showUiLanguageToast(errMsg, 'err', 4200);
+      if (typeof flashToast === 'function') {
+        flashToast(errMsg, 'err', 4200);
+      }
+      return false;
+    }
+  }
+
+  function bindUiLanguageSettingsEvents() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return false;
+    }
+    const card = document.getElementById('settings-ui-language-card');
+    if (!card || card._ptUiLanguageBound) return false;
+    card._ptUiLanguageBound = true;
+    card.addEventListener('click', (e) => {
+      const langBtn = e.target?.closest?.('[data-ui-language]');
+      if (!langBtn) return;
+      const nextPref =
+        langBtn.dataset?.uiLanguage || langBtn.getAttribute?.('data-ui-language') || '';
+      if (nextPref) selectUiLanguage(nextPref);
+    });
+    return true;
+  }
+
   const COLLAPSIBLE_REVEAL_CLASS = 'pt-reveal-in';
   const COLLAPSIBLE_REVEAL_BASE_MS = 160;
   const COLLAPSIBLE_REVEAL_SOFT_MS = 240;
@@ -7709,6 +8079,9 @@
     const changed = target !== curLocale;
     curLocale = target;
     document.documentElement.lang = curLocale;
+    if (typeof writeCachedUiLocalePref === 'function') {
+      writeCachedUiLocalePref(curLocale);
+    }
     const t = L();
 
     document.getElementById('lbl-tab-threads').textContent = t.tabThreads;
@@ -7772,7 +8145,40 @@
     }
 
     document.getElementById('lbl-drawer-title').textContent = t.drawerTitle;
-    document.getElementById('btn-close-drawer').title = t.closeTip;
+    const closeDrawerBtnForLocale = document.getElementById('btn-close-drawer');
+    if (closeDrawerBtnForLocale) {
+      closeDrawerBtnForLocale.title = t.closeTip;
+      closeDrawerBtnForLocale.setAttribute?.('aria-label', t.closeTip);
+    }
+    const toastDetailCloseElForLocale = document.getElementById('toast-detail-close');
+    if (toastDetailCloseElForLocale) {
+      toastDetailCloseElForLocale.title = t.closeTip;
+      toastDetailCloseElForLocale.setAttribute?.('aria-label', t.closeTip);
+    }
+    const threadToastDetailCloseElForLocale = document.getElementById('thread-toast-detail-close');
+    if (threadToastDetailCloseElForLocale) {
+      threadToastDetailCloseElForLocale.title = t.closeTip;
+      threadToastDetailCloseElForLocale.setAttribute?.('aria-label', t.closeTip);
+    }
+    const modalCloseElForLocale = document.getElementById('pt-modal-close');
+    if (modalCloseElForLocale) {
+      modalCloseElForLocale.title = t.closeTip;
+      modalCloseElForLocale.setAttribute?.('aria-label', t.closeTip);
+    }
+    const quotePreviewElForLocale = document.getElementById('pt-composer-quote-preview');
+    if (quotePreviewElForLocale && t.quotePreviewAriaLabel) {
+      quotePreviewElForLocale.setAttribute?.('aria-label', t.quotePreviewAriaLabel);
+    }
+    const codexRefreshElForLocale = document.getElementById('btn-codex-refresh');
+    if (codexRefreshElForLocale && t.codexRefreshTip) {
+      codexRefreshElForLocale.title = t.codexRefreshTip;
+      codexRefreshElForLocale.setAttribute?.('aria-label', t.codexRefreshTip);
+    }
+    const claudeRefreshElForLocale = document.getElementById('btn-claude-refresh');
+    if (claudeRefreshElForLocale && t.claudeRefreshTip) {
+      claudeRefreshElForLocale.title = t.claudeRefreshTip;
+      claudeRefreshElForLocale.setAttribute?.('aria-label', t.claudeRefreshTip);
+    }
     document.getElementById('lbl-f-title').textContent = t.fTitle;
     document.getElementById('f-title').placeholder = t.fTitlePh;
     const lblFTask = document.getElementById('lbl-f-task');
@@ -7862,7 +8268,11 @@
       }
     }
     document.getElementById('btn-archive-cur').textContent = t.actArchive;
-    document.getElementById('btn-popout-cur').title = t.popoutTip;
+    const popoutCurElForLocale = document.getElementById('btn-popout-cur');
+    if (popoutCurElForLocale) {
+      popoutCurElForLocale.title = t.popoutTip;
+      popoutCurElForLocale.setAttribute?.('aria-label', t.popoutTip);
+    }
     if (typeof setComposerPlaceholder === 'function') {
       setComposerPlaceholder(elChatInput, t.composerPh);
     } else {
@@ -7890,12 +8300,20 @@
       if (typeof syncDispatchTaskSelect === 'function') {
         syncDispatchTaskSelect();
       }
-    } else if (typeof dispatchModelSelectDirty !== 'undefined') {
-      dispatchModelSelectDirty = true;
+    } else {
+      if (typeof dispatchModelSelectDirty !== 'undefined') {
+        dispatchModelSelectDirty = true;
+      }
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
+      }
     }
     if (settingsScreenOpen && elSettingsScreen) {
-      renderSettingsScreen(false);
-      renderUpdateCard();
+      if (typeof renderSettingsScreen === 'function') renderSettingsScreen(false);
+      if (typeof renderUpdateCard === 'function') renderUpdateCard();
+    }
+    if (typeof renderUiLanguageSettingsCard === 'function') {
+      renderUiLanguageSettingsCard();
     }
     if (typeof renderAppearanceSettingsCard === 'function') {
       renderAppearanceSettingsCard();
@@ -7975,10 +8393,90 @@
     ) {
       syncWorktreeMergeModalLocale();
     }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'rebind_coordinator' &&
+      !activeModalCtx.busy &&
+      typeof syncRebindCoordinatorModalLocale === 'function'
+    ) {
+      syncRebindCoordinatorModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      (activeModalCtx?.mode === 'delete_topic' ||
+        activeModalCtx?.mode === 'archive_legacy_memory' ||
+        activeModalCtx?.mode === 'split_legacy_topic' ||
+        activeModalCtx?.mode === 'split_memory_coord') &&
+      !activeModalCtx.busy &&
+      typeof syncMemoryActionModalLocale === 'function'
+    ) {
+      syncMemoryActionModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'batch_archive_worktrees' &&
+      !activeModalCtx.busy &&
+      typeof syncBatchArchiveWorktreesModalLocale === 'function'
+    ) {
+      syncBatchArchiveWorktreesModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'codex_danger_sandbox' &&
+      !activeModalCtx.busy &&
+      typeof syncCodexDangerSandboxModalLocale === 'function'
+    ) {
+      syncCodexDangerSandboxModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      activeModalCtx?.mode === 'codex_install' &&
+      !activeModalCtx.busy &&
+      typeof syncCodexInstallModalLocale === 'function'
+    ) {
+      syncCodexInstallModalLocale();
+    }
+    if (
+      typeof activeModalCtx !== 'undefined' &&
+      (activeModalCtx?.mode === 'archive' || activeModalCtx?.mode === 'cleanup') &&
+      !activeModalCtx.busy &&
+      typeof syncWorktreeModalLocale === 'function'
+    ) {
+      syncWorktreeModalLocale();
+    }
 
     if (changed) {
       if (typeof lastOverviewTopRenderKey !== 'undefined') lastOverviewTopRenderKey = '';
+      if (typeof lastDecisionsRenderKey !== 'undefined') lastDecisionsRenderKey = '';
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+        lastArchivedTasksSecRenderKey = '';
+      }
+      if (typeof lastLibWtRenderKey !== 'undefined') lastLibWtRenderKey = '';
+      if (typeof lastExternalCodexRenderKey !== 'undefined') lastExternalCodexRenderKey = '';
+      if (typeof lastExternalCodexHeaderKey !== 'undefined') lastExternalCodexHeaderKey = '';
+      if (typeof lastExternalCodexListKey !== 'undefined') lastExternalCodexListKey = '';
+      if (typeof lastMemoryTopicsKey !== 'undefined') lastMemoryTopicsKey = '';
+      if (
+        typeof slashCatalogState !== 'undefined' &&
+        slashCatalogState &&
+        typeof slashCatalogState === 'object'
+      ) {
+        slashCatalogState.loadedAt = 0;
+      }
       if (lastSnap) renderBoard(lastSnap);
+      if (typeof refreshRelativeTimeElements === 'function') {
+        refreshRelativeTimeElements();
+      }
+      const isUiSavingNow = typeof uiLanguageSaving !== 'undefined' && uiLanguageSaving;
+      if (
+        !isUiSavingNow &&
+        typeof loadSlashCatalog === 'function' &&
+        ((typeof slashMenuOpen !== 'undefined' && slashMenuOpen) ||
+          (typeof openThreadId !== 'undefined' && openThreadId))
+      ) {
+        loadSlashCatalog(true);
+      }
       if (
         typeof openExternalCodexSessionObj !== 'undefined' &&
         openExternalCodexSessionObj &&
@@ -9318,6 +9816,84 @@
       });
   }
 
+  function syncRebindCoordinatorModalLocale() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.mode !== 'rebind_coordinator' ||
+      activeModalCtx.busy
+    ) {
+      return;
+    }
+    const t = L();
+    const oldCoordId = String(activeModalCtx.oldCoordId || '').trim();
+    const activeThreadsCount = Number(activeModalCtx.activeThreadsCount) || 0;
+    const ui =
+      typeof getCoordinatorUiState === 'function'
+        ? getCoordinatorUiState()
+        : {
+            switchableHostConvId:
+              typeof getSwitchableHostConvId === 'function' ? getSwitchableHostConvId() : '',
+            activeMainWorkerConvId: '',
+          };
+    const switchableHostId = ui.switchableHostConvId || '';
+    const hostConvId = typeof getHostConvId === 'function' ? getHostConvId() : '';
+
+    if (elModalTitle) elModalTitle.textContent = t.rebindModalTitle;
+    if (elModalClose) {
+      elModalClose.title = t.closeTip;
+      elModalClose.setAttribute?.('aria-label', t.closeTip);
+    }
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    const headerMeta =
+      typeof resolveBoardHeaderDisplay === 'function'
+        ? resolveBoardHeaderDisplay(lastSnap)
+        : { goalTitle: '', panelTitle: '' };
+    if (elModalThread) {
+      elModalThread.textContent = headerMeta.goalTitle || headerMeta.panelTitle || t.defaultProjTitle;
+    }
+    if (elModalWtInfo) {
+      const pills = [
+        `<span class="wt-pill">${esc(t.rebindModalMigratePill(activeThreadsCount))}</span>`,
+      ];
+      if (lastSnap?.scopeKey) {
+        pills.push(
+          `<span class="pt-modal-path" title="${esc(lastSnap.scopeKey)}">${esc(lastSnap.scopeKey)}</span>`,
+        );
+      }
+      elModalWtInfo.innerHTML = pills.join('');
+    }
+    if (elLblRebindOld) elLblRebindOld.textContent = t.rebindModalOldLabel;
+    if (elLblRebindNew) elLblRebindNew.textContent = t.rebindModalNewLabel;
+    if (elLblRebindSelect) elLblRebindSelect.textContent = t.rebindModalSelectLabel;
+    if (elLblRebindInput) elLblRebindInput.textContent = t.rebindModalInputLabel;
+    if (elModalRebindInput) elModalRebindInput.placeholder = t.rebindModalInputPh;
+    if (elRebindHint && !elRebindHint.hidden) {
+      if (switchableHostId) {
+        elRebindHint.textContent = t.rebindModalHostHint;
+      } else if (hostConvId && hostConvId === oldCoordId) {
+        elRebindHint.textContent = t.rebindModalOnOldCoordHint;
+      } else if (ui.activeMainWorkerConvId) {
+        elRebindHint.textContent = t.rebindModalOnWorkerHint;
+      } else {
+        elRebindHint.textContent = t.rebindModalNoHostHint;
+      }
+    }
+    if (typeof syncRebindCreateBoxUi === 'function') syncRebindCreateBoxUi();
+    if (typeof populateRebindCandidateSelect === 'function') {
+      const curInput = String(elModalRebindInput?.value || '').trim();
+      populateRebindCandidateSelect(activeModalCtx.candidates || [], curInput, { loading: false });
+    }
+    if (elModalWarn) elModalWarn.textContent = t.rebindModalNotice;
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+    if (typeof syncRebindModalPreview === 'function') {
+      syncRebindModalPreview({
+        showEmptyError: false,
+        preserveError: !elModalErr?.hidden,
+      });
+    }
+  }
+
   function resolveThreadDisplayId(th) {
     if (!th || typeof th !== 'object') return '';
     const rawLocalId = String(th.localId || th.displayId || '').trim();
@@ -9471,6 +10047,42 @@
     elModalBackdrop.hidden = false;
     elModalConfirm.focus();
     return true;
+  }
+
+  function syncBatchArchiveWorktreesModalLocale() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.mode !== 'batch_archive_worktrees' ||
+      activeModalCtx.busy
+    ) {
+      return;
+    }
+    const t = L();
+    const items = Array.isArray(activeModalCtx.items) ? activeModalCtx.items : [];
+    const cnt = items.length || (Array.isArray(activeModalCtx.threadIds) ? activeModalCtx.threadIds.length : 0);
+    if (elModalTitle) elModalTitle.textContent = t.batchArchiveModalTitle;
+    if (elModalClose) {
+      elModalClose.title = t.closeTip;
+      elModalClose.setAttribute?.('aria-label', t.closeTip);
+    }
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    if (elModalThread) elModalThread.textContent = t.batchArchiveModalHeadline(cnt);
+    if (elModalWtInfo) {
+      elModalWtInfo.innerHTML = [
+        `<span class="wt-pill">${esc(t.batchArchiveModalSafePill)}</span>`,
+        `<span class="tid-pill tabular">${esc(String(cnt))}</span>`,
+      ].join('');
+    }
+    if (
+      typeof elModalBatchList !== 'undefined' &&
+      elModalBatchList &&
+      typeof renderBatchArchiveModalListHtml === 'function'
+    ) {
+      elModalBatchList.innerHTML = renderBatchArchiveModalListHtml(items);
+    }
+    if (elModalWarn) elModalWarn.textContent = t.batchArchiveModalNotice;
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
   }
 
   async function submitBatchArchiveWorktrees(ctx) {
@@ -10445,6 +11057,70 @@
     syncModalConfirmButton();
     elModalBackdrop.hidden = false;
     (isDirtyOrUnmerged ? elModalCancel : elModalConfirm).focus();
+  }
+
+  function syncWorktreeModalLocale() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      (activeModalCtx.mode !== 'archive' && activeModalCtx.mode !== 'cleanup') ||
+      activeModalCtx.busy ||
+      !activeModalCtx.thread
+    ) {
+      return;
+    }
+    const t = L();
+    const { mode, thread } = activeModalCtx;
+    const dirtyCount = Number(thread.git?.dirtyCount) || 0;
+    const aheadCount = Number(thread.git?.aheadCount) || 0;
+    const wtExists = thread.git ? thread.git.exists !== false : true;
+    const isCherryPicked = Boolean(thread.git?.merged && thread.git?.mergeMethod === 'cherry-pick');
+    const isMerged =
+      typeof thread.git?.merged === 'boolean' ? thread.git.merged : aheadCount === 0;
+    const unmergedAheadCount = isMerged ? 0 : aheadCount;
+    const isDirtyOrUnmerged = wtExists && (dirtyCount > 0 || unmergedAheadCount > 0);
+    const branchName = thread.git?.branch || thread.branch || '';
+
+    if (elModalTitle) {
+      elModalTitle.textContent = mode === 'cleanup' ? t.modalCleanTitle : t.modalArchiveTitle;
+    }
+    if (elModalClose) {
+      elModalClose.title = t.closeTip;
+      elModalClose.setAttribute?.('aria-label', t.closeTip);
+    }
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    const pills = [];
+    if (branchName) {
+      pills.push(`<span class="branch-pill">${ICONS.branch} <span>${esc(branchName)}</span></span>`);
+    }
+    if (!wtExists) {
+      pills.push(`<span class="wt-pill">${esc(t.modalStatusMissing)}</span>`);
+    } else if (isDirtyOrUnmerged) {
+      if (unmergedAheadCount > 0) {
+        pills.push(`<span class="commit-pill">${esc(t.subCommits(unmergedAheadCount))}</span>`);
+      } else if (isCherryPicked) {
+        pills.push(`<span class="wt-pill">${esc(t.wtCherryPicked)}</span>`);
+      }
+      if (dirtyCount > 0) pills.push(`<span class="dirty-pill">${esc(t.subDirty(dirtyCount))}</span>`);
+    } else if (isCherryPicked) {
+      pills.push(`<span class="wt-pill">${esc(t.wtClean)}</span>`);
+      pills.push(`<span class="wt-pill">${esc(t.wtCherryPicked)}</span>`);
+    } else {
+      pills.push(`<span class="wt-pill">${esc(t.modalStatusClean)}</span>`);
+    }
+    if (thread.worktreePath) {
+      pills.push(
+        `<span class="pt-modal-path" title="${esc(thread.worktreePath)}">${esc(thread.worktreePath)}</span>`,
+      );
+    }
+    if (elModalWtInfo) elModalWtInfo.innerHTML = pills.join('');
+    if (isDirtyOrUnmerged && elModalWarn) {
+      elModalWarn.textContent = t.modalWarnDirtyUnmerged(dirtyCount, unmergedAheadCount);
+    }
+    if (elLblModalRemoveWt && mode === 'archive') elLblModalRemoveWt.textContent = t.modalRemoveWtOpt;
+    if (elLblModalDelBranch && mode !== 'archive') elLblModalDelBranch.textContent = t.modalDelBranchOpt;
+    if (elLblModalForceWt && isDirtyOrUnmerged) elLblModalForceWt.textContent = t.modalForceWtOpt;
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
   }
 
   async function requestArchiveThread(th, { triggerBtn = null, onArchived = null } = {}) {
@@ -16222,6 +16898,8 @@
       dossierError = '';
       if (openDossierTaskKey === cleanKey) renderTaskDossierScreen();
     }
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const qs = new URLSearchParams(buildScopePayload({ taskId: cleanKey }));
       const { data } = await fetchJsonWithTimeout(
@@ -16236,7 +16914,11 @@
       ) {
         return null;
       }
-      if (data?.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       inspectServerInfo(data, { expectServerInfo: false });
       if (!data?.ok) {
         throw new Error(data?.error || L().dossierLoadErrTitle);
@@ -16312,6 +16994,8 @@
     if (openDossierTaskKey === cleanKey && dossierActiveView === 'docs') {
       renderTaskDossierDocsPane();
     }
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const qs = new URLSearchParams(
         buildScopePayload({
@@ -16332,7 +17016,11 @@
       ) {
         return null;
       }
-      if (data?.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       inspectServerInfo(data, { expectServerInfo: false });
       if (!data?.ok) {
         throw new Error(data?.error || L().dossierActionFailed);
@@ -20054,11 +20742,26 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return null;
+      const normBootLoc = (v) => {
+        const s = String(v || '').trim();
+        return s === 'zh-CN' || s === 'zh-TW' || s === 'en' ? s : '';
+      };
+      const normBootUiLang = (v) => {
+        const s = String(v || '').trim().toLowerCase();
+        if (s === 'auto') return 'auto';
+        if (s === 'zh-cn') return 'zh-CN';
+        if (s === 'zh-tw') return 'zh-TW';
+        if (s === 'en') return 'en';
+        return '';
+      };
       return {
         startedVersion: String(parsed.startedVersion || '').trim(),
         startedGitSha: String(parsed.startedGitSha || '').trim(),
         apiRevision: Number(parsed.apiRevision) || 0,
         bootToken: String(parsed.bootToken || '').trim(),
+        locale: normBootLoc(parsed.locale),
+        uiLanguage: normBootUiLang(parsed.uiLanguage),
+        detectedLocale: normBootLoc(parsed.detectedLocale),
         fromMeta: true,
       };
     } catch {
@@ -20104,6 +20807,13 @@
     return (
       typeof serverCapabilities !== 'undefined' &&
       serverCapabilities.has('compact_state_payload')
+    );
+  }
+
+  function supportsUiLanguageSetting() {
+    return (
+      typeof serverCapabilities !== 'undefined' &&
+      serverCapabilities.has('ui_language_setting')
     );
   }
 
@@ -20832,7 +21542,12 @@
       timeoutMs = 0,
       allowGetFallback = true,
       expectServerInfo = false,
+      skipServerLocaleHint = false,
     } = options || {};
+    const uiLangToken =
+      !skipServerLocaleHint && typeof captureUiLanguageHintToken === 'function'
+        ? captureUiLanguageHintToken()
+        : null;
     const postResult = await fetchJsonWithTimeout(
       postPath,
       {
@@ -20848,7 +21563,13 @@
 
     if (!postResult.fallbackToGet) {
       const json = postResult.data;
-      if (json?.locale) applyLocale(json.locale);
+      if (!skipServerLocaleHint) {
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(json, uiLangToken);
+        } else if (json?.locale && typeof applyLocale === 'function') {
+          applyLocale(json.locale);
+        }
+      }
       inspectServerInfo(json, { expectServerInfo });
       return json;
     }
@@ -20863,7 +21584,13 @@
     const fallbackUrl = `${getFallbackPath}?${qs}`;
     const getResult = await fetchJsonWithTimeout(fallbackUrl, { method: 'GET' }, { timeoutMs });
     const json2 = getResult.data;
-    if (json2?.locale) applyLocale(json2.locale);
+    if (!skipServerLocaleHint) {
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(json2, uiLangToken);
+      } else if (json2?.locale && typeof applyLocale === 'function') {
+        applyLocale(json2.locale);
+      }
+    }
     inspectServerInfo(json2, { expectServerInfo });
     return json2;
   }
@@ -26431,6 +27158,8 @@
     if (typeof externalCodexInFlightEpoch !== 'undefined') externalCodexInFlightEpoch = reqEpoch;
     renderExternalCodexSection(lastSnap);
 
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     const runPromise = (async () => {
       try {
         const qs = new URLSearchParams(
@@ -26453,7 +27182,9 @@
           },
         );
         if (reqSeq !== externalCodexReqSeq || reqEpoch !== scopeEpoch) return null;
-        if (data?.locale && typeof applyLocale === 'function') {
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(data, uiLangToken);
+        } else if (data?.locale && typeof applyLocale === 'function') {
           applyLocale(data.locale);
         }
         if (typeof inspectServerInfo === 'function') {
@@ -27090,6 +27821,8 @@
     openExternalCodexAbortController = controller;
     if (elBtnExtDetailRefresh) elBtnExtDetailRefresh.disabled = true;
 
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const curStamp =
         !forceBottom &&
@@ -27133,7 +27866,11 @@
         }
         return;
       }
-      if (data.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       if (typeof inspectServerInfo === 'function') {
         inspectServerInfo(data);
       }
@@ -35354,6 +36091,36 @@
     return isValidEng(propVal) ? propVal : '';
   }
 
+  function setSelectRenderedLocale(el, locale) {
+    if (!el) return;
+    const val = String(locale || '').trim();
+    if (el.dataset && typeof el.dataset === 'object') {
+      if (val) el.dataset.renderedLocale = val;
+      else delete el.dataset.renderedLocale;
+    }
+    if (typeof el.setAttribute === 'function') {
+      if (val) el.setAttribute('data-rendered-locale', val);
+      else if (typeof el.removeAttribute === 'function') el.removeAttribute('data-rendered-locale');
+      else el.setAttribute('data-rendered-locale', '');
+    }
+    el._ptRenderedLocale = val;
+  }
+
+  function getSelectRenderedLocale(el) {
+    if (!el) return '';
+    const dsVal =
+      el.dataset && typeof el.dataset === 'object'
+        ? String(el.dataset.renderedLocale || '').trim()
+        : '';
+    if (dsVal) return dsVal;
+    const attrVal =
+      typeof el.getAttribute === 'function'
+        ? String(el.getAttribute('data-rendered-locale') || '').trim()
+        : '';
+    if (attrVal) return attrVal;
+    return String(el._ptRenderedLocale || '').trim();
+  }
+
   function sanitizeDraftCodexModel(rawVal) {
     const val = String(rawVal || '').trim();
     if (!val) return '';
@@ -36911,8 +37678,13 @@
     const modelDomEngine = getSelectRenderedEngine(elModel);
     const tierDomEngine = getSelectRenderedEngine(elTier);
     const domAlreadyAgy = modelDomEngine === 'antigravity' && tierDomEngine !== 'codex';
+    const curLoc = typeof curLocale === 'string' && curLocale ? curLocale : 'en';
+    const hasLocaleTracker = typeof getSelectRenderedLocale === 'function';
+    const renderedLoc = hasLocaleTracker ? getSelectRenderedLocale(elModel) : curLoc;
+    const sameLocale = !hasLocaleTracker || renderedLoc === curLoc;
     if (
       domAlreadyAgy &&
+      sameLocale &&
       (isSelectElementFocused(elModel) || isSelectElementFocused(elTier)) &&
       elModel.options?.length > 0
     ) {
@@ -36923,6 +37695,9 @@
       .join('');
     elModel.value = sel.groupKey;
     setSelectRenderedEngine(elModel, 'antigravity');
+    if (typeof setSelectRenderedLocale === 'function') {
+      setSelectRenderedLocale(elModel, curLoc);
+    }
     populateSettingsTierSelect(elTier, sel.group, sel.value);
     return nextGroups;
   }
@@ -38034,6 +38809,9 @@
     if (typeof renderInstallGuardSettingsCard === 'function') {
       renderInstallGuardSettingsCard();
     }
+    if (typeof renderUiLanguageSettingsCard === 'function') {
+      renderUiLanguageSettingsCard();
+    }
     if (typeof renderAppearanceSettingsCard === 'function') {
       renderAppearanceSettingsCard();
     }
@@ -38052,6 +38830,8 @@
         loadedSettingsData?.effective?.scopeKey ||
         '',
     );
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     const isStaleSettingsLoad = (data = null) => {
       if (hasLoadSeq && reqLoadSeq !== settingsLoadSeq) return true;
       if ((typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) !== reqEpoch) return true;
@@ -38076,7 +38856,11 @@
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
         if (isStaleSettingsLoad(data)) return false;
-        if (data?.locale) applyLocale(data.locale);
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(data, uiLangToken);
+        } else if (data?.locale && typeof applyLocale === 'function') {
+          applyLocale(data.locale);
+        }
         inspectServerInfo(data, { expectServerInfo: Boolean(data?.ok) });
         if (data?.ok) {
           lastSettingsAutoLoadAt = Date.now();
@@ -38416,6 +39200,8 @@
     selectableModelsLoading = true;
     if (modelMenuOpen) renderModelMenu();
 
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     const req = (async () => {
       try {
         const qs = force ? '?refresh=1' : '';
@@ -38425,7 +39211,11 @@
           { method: 'GET' },
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
-        if (data?.locale) applyLocale(data.locale);
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(data, uiLangToken);
+        } else if (data?.locale && typeof applyLocale === 'function') {
+          applyLocale(data.locale);
+        }
         if (Array.isArray(data?.models)) {
           selectableModels = data.models;
           selectableModelsLoadedAt = Date.now();
@@ -41113,6 +41903,8 @@
     threadRefreshInFlight = true;
     let needsEpochResync = false;
 
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const qs = new URLSearchParams(
         buildScopePayload({
@@ -41141,7 +41933,11 @@
         }
         return;
       }
-      if (data.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       if (!data.ok) {
         renderThreadLoadError(data.error || L().threadLoadErrFallback);
         return;
@@ -44361,6 +45157,8 @@
     };
     if (slashMenuOpen) renderSlashMenu();
 
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     const run = (async () => {
       try {
         const qs = new URLSearchParams(
@@ -44375,7 +45173,11 @@
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
         if (reqEpoch !== scopeEpoch || openThreadId !== reqThreadId) return null;
-        if (data?.locale) applyLocale(data.locale);
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(data, uiLangToken);
+        } else if (data?.locale && typeof applyLocale === 'function') {
+          applyLocale(data.locale);
+        }
         inspectServerInfo(data);
         if (!data?.ok) {
           slashCatalogState = {
@@ -46366,6 +47168,8 @@
       renderAttachMenu();
     }
 
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const limit =
         typeof WORKSPACE_FILES_SEARCH_LIMIT === 'number' ? WORKSPACE_FILES_SEARCH_LIMIT : 60;
@@ -46403,7 +47207,9 @@
       ) {
         return null;
       }
-      if (data?.locale && typeof applyLocale === 'function') {
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data?.locale && typeof applyLocale === 'function') {
         applyLocale(data.locale);
       }
       if (typeof inspectServerInfo === 'function') {
@@ -48667,6 +49473,8 @@
     memoryActiveTopicId = cleanId;
     lastMemoryTopicsKey = '';
     renderMemoryUi({ syncInputs: false });
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       await syncHostConversationScope();
       const qs = new URLSearchParams(buildScopePayload({ topic: cleanId }));
@@ -48675,7 +49483,11 @@
         { method: 'GET' },
         { timeoutMs: API_READ_TIMEOUT_MS },
       );
-      if (data?.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       inspectServerInfo(data);
       if (data?.ok && data.topic) {
         memoryActiveTopicData = data.topic;
@@ -48794,8 +49606,84 @@
     (mode === 'delete_topic' ? elModalCancel : elModalConfirm).focus();
   }
 
+  function syncMemoryActionModalLocale() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.busy ||
+      (activeModalCtx.mode !== 'delete_topic' &&
+        activeModalCtx.mode !== 'archive_legacy_memory' &&
+        activeModalCtx.mode !== 'split_legacy_topic' &&
+        activeModalCtx.mode !== 'split_memory_coord')
+    ) {
+      return;
+    }
+    const t = L();
+    const { mode, topic } = activeModalCtx;
+    const mig = memorySnapshot?.migration || null;
+    const legacyId = String(activeModalCtx.legacyId || mig?.suggestedLegacyTopicId || 'legacy');
+
+    if (elModalClose) {
+      elModalClose.title = t.closeTip;
+      elModalClose.setAttribute?.('aria-label', t.closeTip);
+    }
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+
+    if (mode === 'delete_topic') {
+      const tid = String(topic?.id || '').trim();
+      if (elModalTitle) elModalTitle.textContent = t.memModalDelTitle;
+      if (elModalThread) elModalThread.textContent = topic?.title ? `${topic.title} (${tid})` : tid;
+      if (elModalWtInfo) {
+        elModalWtInfo.innerHTML = `<span class="pt-modal-path">${esc(`.agents/memory/${tid}.md`)}</span>`;
+      }
+      if (elModalWarn) elModalWarn.textContent = t.memModalDelWarn(tid);
+    } else if (mode === 'archive_legacy_memory') {
+      if (elModalTitle) elModalTitle.textContent = t.memModalArchiveTitle;
+      if (elModalThread) elModalThread.textContent = `project-memory.md -> .agents/memory/${legacyId}.md`;
+      if (elModalWtInfo) {
+        elModalWtInfo.innerHTML = mig
+          ? `<span class="wt-pill">${esc(t.memSizeTag(Number(mig.lineCount) || 0, Number(mig.byteSize) || 0))}</span>`
+          : '';
+      }
+      if (elModalWarn) elModalWarn.textContent = t.memModalArchiveWarn(legacyId);
+    } else if (mode === 'split_legacy_topic') {
+      const tid = String(topic?.id || '').trim();
+      const topicTitle = String(topic?.title || '').trim();
+      const relPath = String(topic?.relativePath || `.agents/memory/${tid}.md`).trim();
+      const coordTitle = String(lastSnap?.coordinator?.title || t.kickerCoord).trim();
+      const hasTopicMetrics =
+        topic && (Number(topic.lineCount) > 0 || Number(topic.byteSize) > 0);
+      if (elModalTitle) elModalTitle.textContent = t.memModalLegacySplitTitle;
+      if (elModalThread) elModalThread.innerHTML = esc(topicTitle ? `${topicTitle} (${tid})` : tid);
+      if (elModalWtInfo) {
+        elModalWtInfo.innerHTML = [
+          `<span class="pt-modal-path">${esc(relPath)}</span>`,
+          `<span class="wt-pill">${esc(coordTitle)}</span>`,
+          hasTopicMetrics
+            ? `<span class="wt-pill">${esc(t.memSizeTag(Number(topic.lineCount) || 0, Number(topic.byteSize) || 0))}</span>`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('');
+      }
+      if (elModalWarn) elModalWarn.textContent = t.memModalLegacySplitWarn(tid);
+    } else {
+      if (elModalTitle) elModalTitle.textContent = t.memModalSplitTitle;
+      if (elModalThread) elModalThread.textContent = lastSnap?.coordinator?.title || t.kickerCoord;
+      if (elModalWtInfo) {
+        elModalWtInfo.innerHTML = mig
+          ? `<span class="wt-pill">${esc(t.memSizeTag(Number(mig.lineCount) || 0, Number(mig.byteSize) || 0))}</span>`
+          : '';
+      }
+      if (elModalWarn) elModalWarn.textContent = t.memModalSplitWarn;
+    }
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+  }
+
   async function loadMemory(opts = {}) {
     const forceSyncEditor = Boolean(opts && opts.forceSyncEditor);
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       await syncHostConversationScope();
       const qs = new URLSearchParams(buildScopePayload());
@@ -48805,7 +49693,11 @@
         { method: 'GET' },
         { timeoutMs: API_READ_TIMEOUT_MS },
       );
-      if (data.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       inspectServerInfo(data);
       if (data.ok) {
         memorySnapshot = data;
@@ -48867,6 +49759,8 @@
     }
     boardRefreshInFlight = true;
     const reqEpoch = scopeEpoch;
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const convChanged = await syncHostConversationScope();
       if (reqEpoch !== scopeEpoch) return;
@@ -48885,7 +49779,11 @@
         { timeoutMs: API_READ_TIMEOUT_MS },
       );
       if (reqEpoch !== scopeEpoch) return;
-      if (data.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       inspectServerInfo(data, { fromState: true });
       if (data.error) {
         setLiveStatus(false);
@@ -49370,6 +50268,8 @@
     if (typeof archivedLoadInFlight !== 'undefined' && archivedLoadInFlight) return;
     if (typeof archivedLoadInFlight !== 'undefined') archivedLoadInFlight = true;
     const reqEpoch = scopeEpoch;
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const qs = new URLSearchParams(
         buildScopePayload({
@@ -49385,6 +50285,11 @@
       );
       if (reqEpoch !== scopeEpoch) return;
       if (!data || data.error) return;
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       const list = Array.isArray(data.archivedThreads)
         ? data.archivedThreads
         : Array.isArray(data.threads)
@@ -49650,6 +50555,9 @@
 
   if (typeof bindGoalCompanionEvents === 'function') {
     bindGoalCompanionEvents(document);
+  }
+  if (typeof bindUiLanguageSettingsEvents === 'function') {
+    bindUiLanguageSettingsEvents();
   }
   if (typeof bindAppearanceSettingsEvents === 'function') {
     bindAppearanceSettingsEvents();
@@ -52814,6 +53722,8 @@
     const seq = typeof codexProbeReqSeq !== 'undefined' ? ++codexProbeReqSeq : 0;
     const isLatestReq = () => typeof codexProbeReqSeq === 'undefined' || seq === codexProbeReqSeq;
     codexProbeLoading = true;
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     const req = (async () => {
       try {
         const qs = new URLSearchParams(forceRefresh ? { refresh: '1' } : {});
@@ -52826,7 +53736,11 @@
         if (!isLatestReq()) {
           return lastCodexProbe || data;
         }
-        if (data?.locale) applyLocale(data.locale);
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(data, uiLangToken);
+        } else if (data?.locale && typeof applyLocale === 'function') {
+          applyLocale(data.locale);
+        }
         inspectServerInfo(data, { expectServerInfo: false });
         if (data && typeof data === 'object' && 'installed' in data) {
           lastCodexProbe = data;
@@ -52880,6 +53794,26 @@
     elModalBackdrop.hidden = false;
   }
 
+  function syncCodexDangerSandboxModalLocale() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.mode !== 'codex_danger_sandbox' ||
+      activeModalCtx.busy
+    ) {
+      return;
+    }
+    const t = L();
+    if (elModalTitle) elModalTitle.textContent = t.codexDangerModalTitle;
+    if (elModalClose) {
+      elModalClose.title = t.closeTip;
+      elModalClose.setAttribute?.('aria-label', t.closeTip);
+    }
+    if (elModalWarn) elModalWarn.textContent = t.codexDangerModalWarn;
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
+  }
+
   function openCodexInstallModal(triggerBtn = null) {
     const t = L();
     if (!supportsCodexEngine()) {
@@ -52911,6 +53845,28 @@
     elModalCancel.textContent = t.fCancel;
     syncModalConfirmButton();
     elModalBackdrop.hidden = false;
+  }
+
+  function syncCodexInstallModalLocale() {
+    if (
+      typeof activeModalCtx === 'undefined' ||
+      !activeModalCtx ||
+      activeModalCtx.mode !== 'codex_install' ||
+      activeModalCtx.busy
+    ) {
+      return;
+    }
+    const t = L();
+    if (elModalTitle) elModalTitle.textContent = t.codexInstallModalTitle;
+    if (elModalClose) {
+      elModalClose.title = t.closeTip;
+      elModalClose.setAttribute?.('aria-label', t.closeTip);
+    }
+    if (elModalWtInfo) {
+      elModalWtInfo.textContent = t.codexInstallModalInfo('npm install -g @openai/codex');
+    }
+    if (elModalCancel) elModalCancel.textContent = t.fCancel;
+    if (typeof syncModalConfirmButton === 'function') syncModalConfirmButton();
   }
 
   async function submitCodexSettingsSave(reset = false) {
@@ -54134,6 +55090,8 @@
     if (settingsScreenOpen && isSshTarget) {
       renderClaudeSettingsCard(false);
     }
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     const req = (async () => {
       try {
         let fetched;
@@ -54197,7 +55155,11 @@
         if (!isLatestReq()) {
           return lastClaudeProbe || data?.claude || data;
         }
-        if (data?.locale) applyLocale(data.locale);
+        if (typeof applyServerLocaleHint === 'function') {
+          applyServerLocaleHint(data, uiLangToken);
+        } else if (data?.locale && typeof applyLocale === 'function') {
+          applyLocale(data.locale);
+        }
         inspectServerInfo(data, { expectServerInfo: false });
         if (!data?.ok && data?.error && elClaudeSettingsErr && settingsScreenOpen) {
           elClaudeSettingsErr.hidden = false;
@@ -55993,13 +56955,19 @@
     }
     const qs = new URLSearchParams({ bg: bg ? '1' : '0' });
     const url = `/api/update_status?${qs}`;
+    const uiLangToken =
+      typeof captureUiLanguageHintToken === 'function' ? captureUiLanguageHintToken() : null;
     try {
       const { data } = await fetchJsonWithTimeout(
         url,
         { method: 'GET' },
         { timeoutMs: API_READ_TIMEOUT_MS },
       );
-      if (data?.locale) applyLocale(data.locale);
+      if (typeof applyServerLocaleHint === 'function') {
+        applyServerLocaleHint(data, uiLangToken);
+      } else if (data?.locale && typeof applyLocale === 'function') {
+        applyLocale(data.locale);
+      }
       const hasUpdatePayload = Boolean(
         data && typeof data === 'object' && ('currentVersion' in data || 'hasUpdate' in data),
       );
@@ -56799,7 +57767,7 @@
     if (typeof applyStatusTintMode === 'function' && typeof getStatusTintMode === 'function') {
       applyStatusTintMode(getStatusTintMode());
     }
-    applyLocale('en');
+    applyLocale(typeof resolveInitialBootLocale === 'function' ? resolveInitialBootLocale() : 'en');
     await syncHostConversationScope();
     const fallbackParamWs = String(params.get('workspace') || '').trim();
     let hostWorkspaceEventSeen = false;
