@@ -8,7 +8,7 @@
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/version-v2.6.0-38BDF8?style=flat-square" alt="Version v2.6.0" />
+    <img src="https://img.shields.io/badge/version-v2.7.0--rc.1-38BDF8?style=flat-square" alt="Version v2.7.0-rc.1" />
     <img src="https://img.shields.io/badge/dependencies-무의존%20(Node.js%20ESM)-34D399?style=flat-square" alt="무의존" />
     <img src="https://img.shields.io/badge/platform-Antigravity%202.0-818CF8?style=flat-square" alt="Antigravity 2.0" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-C084FC?style=flat-square" alt="MIT License" /></a>
