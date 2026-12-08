@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 28;
+  const EXPECTED_SERVER_API_REVISION = 29;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1085,6 +1085,124 @@
       claudeResumeMissingToast: 'No Claude session ID recorded yet',
       claudeResumeEphemeralTip: 'Ephemeral Claude session cannot be resumed',
       claudePermBadgeTitle: (mode) => `Claude Code permission policy: ${mode}`,
+      claudeTransportGrp: 'Execution Transport',
+      claudeTransportFollow: (val) => `Follow Global (${val})`,
+      claudeTransportLocal: 'Local CLI',
+      claudeTransportSsh: 'SSH Remote',
+      claudeTransportDesc:
+        'Choose whether Claude Code runs directly on this machine or over OpenSSH in isolated stdin review / mapped remote workspace mode.',
+      claudeSshModeGrp: 'SSH Execution Mode',
+      claudeSshModeFollow: (val) => `Follow Global (${val})`,
+      claudeSshModeStdin: 'Isolated Stdin Review',
+      claudeSshModeRemote: 'Remote Workspace',
+      claudeSshModeDesc:
+        'Isolated Stdin Review ships redacted local diffs/files over SSH stdin with zero disk tools; Remote Workspace runs Claude inside mapped paths on the remote host.',
+      claudeSshHostLabel: 'SSH Host (alias or user@host)',
+      claudeSshPortLabel: 'Port (optional)',
+      claudeSshRemoteBinLabel: 'Remote Claude Path',
+      claudeSshTimeoutLabel: 'Connect Timeout (s)',
+      claudeSshBinLabel: 'Local ssh Path (global, optional)',
+      claudeSshBinPh: 'Auto-detect ssh / OpenSSH client',
+      claudeSshBinDesc:
+        'Global-only OpenSSH binary override (resolved statically with zero shell execution; disabled at project scope).',
+      claudeSshRemoteCwdLabel: 'Remote Workdir (POSIX)',
+      claudeSshMaxPayloadLabel: 'Max Payload Bytes',
+      claudeSshStdinLockNote:
+        'Security Lock: Isolated Stdin Review hard-locks --tools "", strict isolated MCP, --no-session-persistence, zero Worktree writes, zero image uploads, and local secret/oversize preflight checks.',
+      claudeSshMappingsGrp: 'Path Mappings (Local -> Remote POSIX)',
+      claudeSshAddMappingBtn: '+ Add Mapping',
+      claudeSshMappingsEmpty: 'No path mappings configured yet. Add your workspace root (or its parent directory) -> remote POSIX path.',
+      claudeSshMappingsDesc:
+        'Longest prefix wins. To support APT sibling Worktrees (.worktrees/<repo>/), map the shared parent directory; note Windows worktree .git pointer files reference host drive paths unless synced remotely.',
+      claudeSshLocalPrefixPh: 'Local path prefix (e.g. C:\\Users\\... or /Users/...)',
+      claudeSshRemotePrefixPh: 'Remote POSIX prefix (e.g. /home/dev/project)',
+      claudeSshRemoveMappingBtn: 'Remove',
+      claudeSshSerialLabel: 'Serial Execution Only',
+      claudeSshSerialDesc:
+        'Serialize concurrent remote workspace runs per thread (returns 409 conflict while active turn runs).',
+      claudeSshSerialOn: 'Serial Only',
+      claudeSshSerialOff: 'Parallel Allowed',
+      claudeSshProbeHostLabel: 'SSH Target',
+      claudeSshProbeDirLabel: 'Remote Dir',
+      claudeSshProbeClientLabel: 'Local ssh',
+      claudeSshTestBtn: 'Test SSH Connection',
+      claudeSshTestingBtn: 'Testing SSH…',
+      claudeSshBadgeUntested: 'SSH untested',
+      claudeSshBadgeReady: 'SSH Ready',
+      claudeSshBadgeFailed: 'SSH Error',
+      claudeSshUntestedNote:
+        'Untested (zero auto-dial). Click "Test SSH Connection" to verify host reachability and remote Claude CLI.',
+      claudeSshNoHostNote: 'Configure SSH Host first, then click "Test SSH Connection".',
+      claudeSshDirWritable: 'Writable',
+      claudeSshDirReadonly: 'Read-only',
+      claudeSshDirUnreachable: 'Unreachable',
+      claudeSshClientFound: (p) => (typeof p === 'string' && p.trim() ? p.trim() : 'Detected'),
+      claudeSshClientMissing: 'OpenSSH client (ssh) not detected',
+      claudeSshPillLabel: (ssh) => {
+        const host = String(ssh?.host || '').trim();
+        return host ? `SSH: ${host}` : 'SSH';
+      },
+      claudeSshPillTip: (ssh) => {
+        const host = String(ssh?.host || '').trim();
+        const mode = String(ssh?.mode || '').trim();
+        const modeLbl =
+          mode === 'remote_workspace'
+            ? 'Remote Workspace'
+            : mode === 'stdin_review'
+              ? 'Isolated Stdin Review'
+              : '';
+        return [host ? `SSH (${host})` : 'SSH', modeLbl].filter(Boolean).join(' - ');
+      },
+      claudeDrawerSshUnverifiedWarn:
+        'Claude SSH connection has not been tested in this session. Open Settings to run a manual SSH probe.',
+      claudeDrawerSshMissingWarn:
+        'Remote Claude Code CLI was not detected or SSH probe failed. Check SSH settings and run Test SSH Connection.',
+      claudeDrawerSshUnauthWarn:
+        'Remote Claude Code CLI is reachable, but not authenticated. Log in on the remote host before dispatching.',
+      claudeSshStdinWorktreeBlock:
+        'SSH Isolated Stdin Review is diskless read-only and cannot create or modify a Git Worktree. Switch Thread mode to Code Review / Read-only, or configure SSH Remote Workspace in Settings.',
+      claudeSshRemoteHint: (host, mappedCount) =>
+        mappedCount > 0
+          ? `SSH Remote Workspace: ${host || '(host unset)'} (${mappedCount} path mapping(s))`
+          : `SSH Remote Workspace: ${host || '(host unset)'} - configure Path Mappings in Settings before dispatching.`,
+      claudeSshCtxModeLabel: 'SSH Review Context',
+      claudeSshCtxModes: {
+        prompt_only: 'Prompt only (no local diff or files)',
+        unstaged: 'Unstaged git diff',
+        staged: 'Staged git diff (--cached)',
+        head: 'Latest commit (HEAD)',
+        range: 'Commit range (gitRange)',
+        files: 'Selected workspace files',
+      },
+      claudeSshRangeLabel: 'Git commit range',
+      claudeSshRangePh: 'e.g. main..HEAD',
+      claudeSshFilesLabel: 'Workspace relative files (one per line)',
+      claudeSshFilesPh: 'lib/store.mjs\nsidecars/threads/app.js',
+      claudeSshPreviewBtn: 'Preview Payload',
+      claudeSshPreviewingBtn: 'Packing preview…',
+      claudeSshPreviewSummary: (bytes, maxBytes, incCount, skipCount) =>
+        `Payload: ${bytes} / ${maxBytes} (${incCount} included, ${skipCount} skipped)`,
+      claudeSshPreviewIncluded: (list) => `Included: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshPreviewSkipped: (list) => `Skipped: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshPreviewOverLimit:
+        'Payload exceeds maxPayloadBytes limit. Narrow review context or increase limit in Settings.',
+      claudeSshPreviewSecretErr: (rule, path, line) =>
+        `Secret pattern detected (${rule}) at ${path}:${line}. Raw secret omitted; remove before dispatching.`,
+      claudeSshPreviewFailed: 'Failed to preview SSH payload',
+      claudeSshAttachStdinNoImageDesc:
+        'Disabled in SSH Isolated Stdin Review mode (text/diff context and workspace file references only)',
+      claudeSshAttachStdinNoImageToast:
+        'SSH Isolated Stdin Review forbids image uploads. Use workspace file references or switch to Remote Workspace.',
+      claudeErrStdinWorktree:
+        'SSH Isolated Stdin Review forbids Worktree mode. Use Code Review or Read-only.',
+      claudeErrPathUnmapped:
+        'Workspace path is not covered by SSH Path Mappings. Update Path Mappings in Settings.',
+      claudeErrSerialBusy:
+        'Remote SSH thread already has an active turn (serial execution conflict 409). Wait for completion before retrying.',
+      claudeErrPayloadTooLarge:
+        'Packed SSH stdin payload exceeds maxPayloadBytes. Narrow context scope or increase limit.',
+      claudeErrSecretDetected:
+        'Dispatch blocked: secret pattern detected in prompt or review context.',
       traceSubagentBadge: 'Subagent',
       extCodexSecTitle: 'External Native Codex Sessions',
       extCodexReadOnlyBadge: 'Read-only',
@@ -2854,6 +2972,124 @@
       claudeResumeMissingToast: '尚无 Claude 会话 ID，请先重试或完成首轮启动',
       claudeResumeEphemeralTip: '临时会话 (--no-session-persistence) 不支持 --resume',
       claudePermBadgeTitle: (mode) => `Claude Code 权限模式: ${mode}`,
+      claudeTransportGrp: '传输方式 (Transport)',
+      claudeTransportFollow: (val) => `跟随全局 (${val})`,
+      claudeTransportLocal: '本地 CLI',
+      claudeTransportSsh: 'SSH 远程',
+      claudeTransportDesc:
+        '选择在当前主机直接运行 Claude Code，还是通过 OpenSSH 以隔离标准输入审查 / 远程工作区模式执行。',
+      claudeSshModeGrp: 'SSH 执行模式',
+      claudeSshModeFollow: (val) => `跟随全局 (${val})`,
+      claudeSshModeStdin: '隔离 Stdin 审查',
+      claudeSshModeRemote: '远程工作区',
+      claudeSshModeDesc:
+        '隔离 Stdin 审查仅通过 stdin 发送脱敏后的本地 diff/文件且禁用远程落盘工具；远程工作区则在远程主机映射目录中执行。',
+      claudeSshHostLabel: 'SSH 主机 (别名或 user@host)',
+      claudeSshPortLabel: '端口 (可选)',
+      claudeSshRemoteBinLabel: '远程 Claude 路径',
+      claudeSshTimeoutLabel: '连接超时 (秒)',
+      claudeSshBinLabel: '本地 ssh 路径 (仅全局，可选)',
+      claudeSshBinPh: '留空自动探测 ssh / OpenSSH 客户端',
+      claudeSshBinDesc:
+        '仅允许在全局设置覆盖本地 ssh 可执行文件（静态解析，严禁 shell；项目级隐藏且禁止覆盖）。',
+      claudeSshRemoteCwdLabel: '远程工作目录 (POSIX)',
+      claudeSshMaxPayloadLabel: '最大载荷字节数',
+      claudeSshStdinLockNote:
+        '安全锁定：隔离 Stdin 审查强制锁定 --tools ""、严格隔离 MCP、临时会话 --no-session-persistence、禁止 Worktree 写入、禁止上传图片，并在宿主机执行密钥扫描与字节上限预检。',
+      claudeSshMappingsGrp: '路径映射 (本地前缀 -> 远程 POSIX 前缀)',
+      claudeSshAddMappingBtn: '+ 添加映射',
+      claudeSshMappingsEmpty: '尚未配置路径映射。请添加本地工作区根目录（或其上层目录）-> 远程 POSIX 目录。',
+      claudeSshMappingsDesc:
+        '按最长前缀匹配。如需支持 APT 同级 Worktree（.worktrees/<repo>/），建议映射仓库与 .worktrees 的共同父目录；Windows worktree 的 .git 指针包含宿主盘符，需远程独立同步仓库。',
+      claudeSshLocalPrefixPh: '本地路径前缀 (例如 C:\\Users\\... 或 /Users/...)',
+      claudeSshRemotePrefixPh: '远程 POSIX 前缀 (例如 /home/dev/project)',
+      claudeSshRemoveMappingBtn: '删除',
+      claudeSshSerialLabel: '仅串行执行',
+      claudeSshSerialDesc:
+        '同一线程同时只允许一个活跃远程 SSH 回合（并发发送将返回 409 冲突）。',
+      claudeSshSerialOn: '仅串行',
+      claudeSshSerialOff: '允许并发',
+      claudeSshProbeHostLabel: 'SSH 目标',
+      claudeSshProbeDirLabel: '远程目录',
+      claudeSshProbeClientLabel: '本地 ssh',
+      claudeSshTestBtn: '测试 SSH 连接',
+      claudeSshTestingBtn: '正在测试 SSH…',
+      claudeSshBadgeUntested: '未测试 SSH',
+      claudeSshBadgeReady: 'SSH 已就绪',
+      claudeSshBadgeFailed: 'SSH 异常',
+      claudeSshUntestedNote:
+        '尚未探测（零后台隐式拨号）。请点击右侧「测试 SSH 连接」手动验证主机连通性与远程 CLI。',
+      claudeSshNoHostNote: '请先填写 SSH 主机地址，再点击「测试 SSH 连接」。',
+      claudeSshDirWritable: '可写',
+      claudeSshDirReadonly: '只读',
+      claudeSshDirUnreachable: '不可达',
+      claudeSshClientFound: (p) => (typeof p === 'string' && p.trim() ? p.trim() : '已就绪'),
+      claudeSshClientMissing: '未检测到 OpenSSH (ssh) 客户端',
+      claudeSshPillLabel: (ssh) => {
+        const host = String(ssh?.host || '').trim();
+        return host ? `SSH: ${host}` : 'SSH';
+      },
+      claudeSshPillTip: (ssh) => {
+        const host = String(ssh?.host || '').trim();
+        const mode = String(ssh?.mode || '').trim();
+        const modeLbl =
+          mode === 'remote_workspace'
+            ? '远程工作区'
+            : mode === 'stdin_review'
+              ? '隔离 Stdin 审查'
+              : '';
+        return [host ? `SSH (${host})` : 'SSH', modeLbl].filter(Boolean).join(' - ');
+      },
+      claudeDrawerSshUnverifiedWarn:
+        '当前会话尚未手动测试 SSH 连接。请前往设置页运行一次「测试 SSH 连接」。',
+      claudeDrawerSshMissingWarn:
+        '远程主机未检测到 Claude Code CLI 或 SSH 探测失败，请打开设置检查 SSH 配置。',
+      claudeDrawerSshUnauthWarn:
+        '远程 Claude Code CLI 已连通但尚未登录授权，请先在远程主机完成登录后再派发。',
+      claudeSshStdinWorktreeBlock:
+        'SSH 隔离 Stdin 审查为无盘只读模式，禁止创建或修改 Git Worktree。请切换为「代码审查 / 只读排查」，或在设置中改用「远程工作区」模式。',
+      claudeSshRemoteHint: (host, mappedCount) =>
+        mappedCount > 0
+          ? `SSH 远程工作区: ${host || '(未填主机)'} (已配 ${mappedCount} 条路径映射)`
+          : `SSH 远程工作区: ${host || '(未填主机)'} - 请先在设置中配置路径映射后再派发`,
+      claudeSshCtxModeLabel: 'SSH 审查上下文',
+      claudeSshCtxModes: {
+        prompt_only: '仅提示词 (不打包本地 diff/文件)',
+        unstaged: '未暂存变更 (git diff)',
+        staged: '已暂存变更 (git diff --cached)',
+        head: '最新提交 (HEAD)',
+        range: '指定提交区间 (gitRange)',
+        files: '指定工作区文件',
+      },
+      claudeSshRangeLabel: 'Git 提交区间',
+      claudeSshRangePh: '例如 main..HEAD',
+      claudeSshFilesLabel: '工作区相对路径文件 (每行一个)',
+      claudeSshFilesPh: 'lib/store.mjs\nsidecars/threads/app.js',
+      claudeSshPreviewBtn: '预演打包载荷',
+      claudeSshPreviewingBtn: '正在预演打包…',
+      claudeSshPreviewSummary: (bytes, maxBytes, incCount, skipCount) =>
+        `预演载荷: ${bytes} / ${maxBytes}（已包含 ${incCount} 个，已跳过 ${skipCount} 个）`,
+      claudeSshPreviewIncluded: (list) => `包含文件: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshPreviewSkipped: (list) => `跳过文件: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshPreviewOverLimit:
+        '打包体积超出 maxPayloadBytes 上限，请缩小上下文范围或在设置中调高上限。',
+      claudeSshPreviewSecretErr: (rule, path, line) =>
+        `检测到疑似密钥 (${rule})：${path}:${line}。已脱敏阻止外发，请清理后再派发。`,
+      claudeSshPreviewFailed: 'SSH 载荷预演失败',
+      claudeSshAttachStdinNoImageDesc:
+        'SSH 隔离 Stdin 审查模式已禁用图片上传（仅支持文本上下文与工作区文件引用）',
+      claudeSshAttachStdinNoImageToast:
+        'SSH 隔离 Stdin 审查禁止上传图片，请改用工作区文件引用或切换为远程工作区模式。',
+      claudeErrStdinWorktree:
+        'SSH 隔离 Stdin 审查禁止使用 Worktree 模式，请改用代码审查或只读排查。',
+      claudeErrPathUnmapped:
+        '当前工作区路径未匹配任何 SSH 路径映射，请在设置中添加映射后再派发。',
+      claudeErrSerialBusy:
+        '远程 SSH 线程已有运行中回合（409 串行保护），请等待完成后再发送。',
+      claudeErrPayloadTooLarge:
+        '打包后的 SSH stdin 载荷超出 maxPayloadBytes 限制，请缩减范围或调大上限。',
+      claudeErrSecretDetected:
+        '派发已拦截：提示词或上下文中检测到高危密钥模式。',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 会话',
       extCodexReadOnlyBadge: '只读',
@@ -4597,6 +4833,124 @@
       claudeResumeMissingToast: '尚無 Claude 會話 ID，請先重試或完成首輪啟動',
       claudeResumeEphemeralTip: '臨時會話 (--no-session-persistence) 不支援 --resume',
       claudePermBadgeTitle: (mode) => `Claude Code 權限模式: ${mode}`,
+      claudeTransportGrp: '傳輸方式 (Transport)',
+      claudeTransportFollow: (val) => `跟隨全域 (${val})`,
+      claudeTransportLocal: '本機 CLI',
+      claudeTransportSsh: 'SSH 遠端',
+      claudeTransportDesc:
+        '選擇於本機直接執行 Claude Code，或透過 OpenSSH 以隔離標準輸入審查 / 遠端工作區模式執行。',
+      claudeSshModeGrp: 'SSH 執行模式',
+      claudeSshModeFollow: (val) => `跟隨全域 (${val})`,
+      claudeSshModeStdin: '隔離 Stdin 審查',
+      claudeSshModeRemote: '遠端工作區',
+      claudeSshModeDesc:
+        '隔離 Stdin 審查僅透過 stdin 傳送去敏後的本機 diff/檔案並停用磁碟工具；遠端工作區則於遠端主機映射目錄執行。',
+      claudeSshHostLabel: 'SSH 主機 (別名或 user@host)',
+      claudeSshPortLabel: '連接埠 (可選)',
+      claudeSshRemoteBinLabel: '遠端 Claude 路徑',
+      claudeSshTimeoutLabel: '連線逾時 (秒)',
+      claudeSshBinLabel: '本機 ssh 路徑 (僅全域，可選)',
+      claudeSshBinPh: '留空自動偵測 ssh / OpenSSH 用戶端',
+      claudeSshBinDesc:
+        '僅允許於全域設定覆寫本機 ssh 執行檔（靜態解析，停用 shell；專案級隱藏且禁止覆寫）。',
+      claudeSshRemoteCwdLabel: '遠端工作目錄 (POSIX)',
+      claudeSshMaxPayloadLabel: '最大載荷位元組數',
+      claudeSshStdinLockNote:
+        '安全鎖定：隔離 Stdin 審查強制鎖定 --tools ""、嚴格隔離 MCP、臨時會話 --no-session-persistence、禁止 Worktree 寫入、禁止上傳圖片，並於本機執行密鑰掃描與位元組上限預檢。',
+      claudeSshMappingsGrp: '路徑映射 (本機前綴 -> 遠端 POSIX 前綴)',
+      claudeSshAddMappingBtn: '+ 新增映射',
+      claudeSshMappingsEmpty: '尚未設定路徑映射。請新增本機工作區根目錄（或其上層目錄）-> 遠端 POSIX 目錄。',
+      claudeSshMappingsDesc:
+        '依最長前綴比對。若需支援 APT 同層 Worktree（.worktrees/<repo>/），建議映射倉庫與 .worktrees 的共同父目錄；Windows worktree 的 .git 指標含本機磁碟機代號，需遠端同步倉庫。',
+      claudeSshLocalPrefixPh: '本機路徑前綴 (例如 C:\\Users\\... 或 /Users/...)',
+      claudeSshRemotePrefixPh: '遠端 POSIX 前綴 (例如 /home/dev/project)',
+      claudeSshRemoveMappingBtn: '移除',
+      claudeSshSerialLabel: '僅序列執行',
+      claudeSshSerialDesc:
+        '同一執行緒同時僅允許一個進行中的遠端 SSH 回合（並行傳送將傳回 409 衝突）。',
+      claudeSshSerialOn: '僅序列',
+      claudeSshSerialOff: '允許並行',
+      claudeSshProbeHostLabel: 'SSH 目標',
+      claudeSshProbeDirLabel: '遠端目錄',
+      claudeSshProbeClientLabel: '本機 ssh',
+      claudeSshTestBtn: '測試 SSH 連線',
+      claudeSshTestingBtn: '正在測試 SSH…',
+      claudeSshBadgeUntested: '未測試 SSH',
+      claudeSshBadgeReady: 'SSH 已就緒',
+      claudeSshBadgeFailed: 'SSH 異常',
+      claudeSshUntestedNote:
+        '尚未探測（零背景隱式撥號）。請點擊右側「測試 SSH 連線」手動驗證主機連通性與遠端 CLI。',
+      claudeSshNoHostNote: '請先填寫 SSH 主機位址，再點擊「測試 SSH 連線」。',
+      claudeSshDirWritable: '可寫入',
+      claudeSshDirReadonly: '唯讀',
+      claudeSshDirUnreachable: '無法存取',
+      claudeSshClientFound: (p) => (typeof p === 'string' && p.trim() ? p.trim() : '已就緒'),
+      claudeSshClientMissing: '未偵測到 OpenSSH (ssh) 用戶端',
+      claudeSshPillLabel: (ssh) => {
+        const host = String(ssh?.host || '').trim();
+        return host ? `SSH: ${host}` : 'SSH';
+      },
+      claudeSshPillTip: (ssh) => {
+        const host = String(ssh?.host || '').trim();
+        const mode = String(ssh?.mode || '').trim();
+        const modeLbl =
+          mode === 'remote_workspace'
+            ? '遠端工作區'
+            : mode === 'stdin_review'
+              ? '隔離 Stdin 審查'
+              : '';
+        return [host ? `SSH (${host})` : 'SSH', modeLbl].filter(Boolean).join(' - ');
+      },
+      claudeDrawerSshUnverifiedWarn:
+        '目前會話尚未手動測試 SSH 連線。請前往設定頁執行一次「測試 SSH 連線」。',
+      claudeDrawerSshMissingWarn:
+        '遠端主機未偵測到 Claude Code CLI 或 SSH 探測失敗，請開啟設定檢查 SSH 組態。',
+      claudeDrawerSshUnauthWarn:
+        '遠端 Claude Code CLI 已連通但尚未登入授權，請先於遠端主機完成登入後再派發。',
+      claudeSshStdinWorktreeBlock:
+        'SSH 隔離 Stdin 審查為無碟唯讀模式，禁止建立或修改 Git Worktree。請切換為「程式碼審查 / 唯讀排查」，或於設定中改用「遠端工作區」模式。',
+      claudeSshRemoteHint: (host, mappedCount) =>
+        mappedCount > 0
+          ? `SSH 遠端工作區: ${host || '(未填主機)'} (已設 ${mappedCount} 筆路徑映射)`
+          : `SSH 遠端工作區: ${host || '(未填主機)'} - 請先於設定中組態路徑映射後再派發`,
+      claudeSshCtxModeLabel: 'SSH 審查上下文',
+      claudeSshCtxModes: {
+        prompt_only: '僅提示詞 (不打包本機 diff/檔案)',
+        unstaged: '未暫存變更 (git diff)',
+        staged: '已暫存變更 (git diff --cached)',
+        head: '最新提交 (HEAD)',
+        range: '指定提交區間 (gitRange)',
+        files: '指定工作區檔案',
+      },
+      claudeSshRangeLabel: 'Git 提交區間',
+      claudeSshRangePh: '例如 main..HEAD',
+      claudeSshFilesLabel: '工作區相對路徑檔案 (每行一個)',
+      claudeSshFilesPh: 'lib/store.mjs\nsidecars/threads/app.js',
+      claudeSshPreviewBtn: '預演打包載荷',
+      claudeSshPreviewingBtn: '正在預演打包…',
+      claudeSshPreviewSummary: (bytes, maxBytes, incCount, skipCount) =>
+        `預演載荷: ${bytes} / ${maxBytes}（已包含 ${incCount} 個，已略過 ${skipCount} 個）`,
+      claudeSshPreviewIncluded: (list) => `包含檔案: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshPreviewSkipped: (list) => `略過檔案: ${(Array.isArray(list) ? list : []).join(', ')}`,
+      claudeSshPreviewOverLimit:
+        '打包體積超出 maxPayloadBytes 上限，請縮小上下文範圍或於設定中調高上限。',
+      claudeSshPreviewSecretErr: (rule, path, line) =>
+        `偵測到疑似密鑰 (${rule})：${path}:${line}。已去敏阻擋外發，請清理後再派發。`,
+      claudeSshPreviewFailed: 'SSH 載荷預演失敗',
+      claudeSshAttachStdinNoImageDesc:
+        'SSH 隔離 Stdin 審查模式已停用圖片上傳（僅支援文字上下文與工作區檔案引用）',
+      claudeSshAttachStdinNoImageToast:
+        'SSH 隔離 Stdin 審查禁止上傳圖片，請改用工作區檔案引用或切換為遠端工作區模式。',
+      claudeErrStdinWorktree:
+        'SSH 隔離 Stdin 審查禁止使用 Worktree 模式，請改用程式碼審查或唯讀排查。',
+      claudeErrPathUnmapped:
+        '目前工作區路徑未匹配任何 SSH 路徑映射，請於設定中新增映射後再派發。',
+      claudeErrSerialBusy:
+        '遠端 SSH 執行緒已有進行中回合（409 序列保護），請等待完成後再傳送。',
+      claudeErrPayloadTooLarge:
+        '打包後的 SSH stdin 載荷超出 maxPayloadBytes 限制，請縮減範圍或調大上限。',
+      claudeErrSecretDetected:
+        '派發已攔截：提示詞或上下文中偵測到高危密鑰模式。',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 會話',
       extCodexReadOnlyBadge: '唯讀',
@@ -5992,6 +6346,13 @@
   let claudeDirtyByUser = false;
   let claudeDraftPermMode = 'bypassPermissions'; // 'follow' | 'bypassPermissions' | 'acceptEdits' | 'auto'
   let claudeToastTimer = null;
+  let claudeDraftTransport = 'local'; // 'inherit' | 'local' | 'ssh'
+  let claudeDraftSshMode = 'stdin_review'; // 'inherit' | 'stdin_review' | 'remote_workspace'
+  let claudeDraftSshMappings = []; // [{ localPrefix, remotePrefix }]
+  let claudeDraftSshSerial = 'true'; // 'inherit' | 'true' | 'false'
+  let claudeSshPreviewBusy = false;
+  let claudeSshPreviewState = null;
+  let claudeSshPreviewReqSeq = 0;
   let dossierAutoSaving = false;
   let dossierAutoSaveSeq = 0;
   let dossierAutoLatestAppliedSeq = 0;
@@ -6140,6 +6501,17 @@
   const elFClaudePermField = document.getElementById('f-claude-perm-field');
   const elFClaudePerm = document.getElementById('f-claude-perm');
   const elFClaudePermHint = document.getElementById('f-claude-perm-hint');
+  const elFClaudeSshBlockAlert = document.getElementById('f-claude-ssh-block-alert');
+  const elFClaudeSshRemoteHint = document.getElementById('f-claude-ssh-remote-hint');
+  const elFClaudeSshContextBox = document.getElementById('f-claude-ssh-context-box');
+  const elFClaudeSshCtxMode = document.getElementById('f-claude-ssh-ctx-mode');
+  const elFClaudeSshRangeRow = document.getElementById('f-claude-ssh-range-row');
+  const elFClaudeSshRange = document.getElementById('f-claude-ssh-range');
+  const elFClaudeSshFilesRow = document.getElementById('f-claude-ssh-files-row');
+  const elFClaudeSshFiles = document.getElementById('f-claude-ssh-files');
+  const elBtnClaudeSshPreview = document.getElementById('btn-claude-ssh-preview');
+  const elFClaudeSshPreviewMeta = document.getElementById('f-claude-ssh-preview-meta');
+  const elClaudeSshPreviewResult = document.getElementById('claude-ssh-preview-result');
   const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
   const elModalCodexCmd = document.getElementById('pt-modal-codex-cmd');
   const elBtnModalCodexCopy = document.getElementById('btn-pt-modal-codex-copy');
@@ -6584,6 +6956,8 @@
     if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
     if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
     if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
+    if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+    if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
     if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -6690,6 +7064,8 @@
         if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
         if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
         if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
+    if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+    if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
         if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -19272,6 +19648,13 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('claude_engine');
   }
 
+  function supportsClaudeSshTransport() {
+    return (
+      (typeof serverCapabilities !== 'undefined' && serverCapabilities.has('claude_ssh_transport')) ||
+      (typeof serverApiRevision !== 'undefined' && Number(serverApiRevision) >= 29)
+    );
+  }
+
   function supportsExternalCodexSessions() {
     return (
       typeof serverCapabilities !== 'undefined' &&
@@ -19474,6 +19857,8 @@
     const prevCodexCap = supportsCodexEngine();
     const prevClaudeCap =
       typeof supportsClaudeEngine === 'function' && supportsClaudeEngine();
+    const prevClaudeSshCap =
+      typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
     const prevExtCodexCap = supportsExternalCodexSessions();
     const prevExtCodexArchiveCap =
       typeof supportsExternalCodexArchive === 'function' && supportsExternalCodexArchive();
@@ -19831,14 +20216,23 @@
     }
     const nextClaudeCap =
       typeof supportsClaudeEngine === 'function' && supportsClaudeEngine();
-    if (nextClaudeCap !== prevClaudeCap) {
+    const nextClaudeSshCap =
+      typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
+    if (nextClaudeCap !== prevClaudeCap || nextClaudeSshCap !== prevClaudeSshCap) {
       if (typeof syncDispatchModeUi === 'function') {
         syncDispatchModeUi();
       }
       if (settingsScreenOpen && typeof renderClaudeSettingsCard === 'function') {
         renderClaudeSettingsCard(false);
       }
-      if (nextClaudeCap && typeof loadClaudeProbe === 'function' && !lastClaudeProbe) {
+      const effTr = String(
+        (typeof getCurrentEffectiveSettings === 'function'
+          ? getCurrentEffectiveSettings()?.claude?.transport
+          : '') || '',
+      )
+        .trim()
+        .toLowerCase();
+      if (nextClaudeCap && effTr !== 'ssh' && typeof loadClaudeProbe === 'function' && !lastClaudeProbe) {
         loadClaudeProbe(false);
       }
     }
@@ -21803,8 +22197,25 @@
               (String(th.engine || '').trim().toLowerCase() === 'claude' ||
                 String(th.conversationId || '').startsWith('claude:')),
           );
+    const renderClaudeSshPill = (thObj) => {
+      if (typeof renderClaudeSshPillHtml === 'function') {
+        return renderClaudeSshPillHtml(thObj, t);
+      }
+      if (!thObj || thObj.claude?.transport !== 'ssh') return '';
+      const sshMeta = thObj.claude?.ssh || {};
+      const host = String(sshMeta.host || '').trim();
+      const mode = String(sshMeta.mode || '').trim();
+      const cls =
+        mode === 'remote_workspace'
+          ? 'o2-ssh-pill is-remote'
+          : mode === 'stdin_review'
+            ? 'o2-ssh-pill is-stdin'
+            : 'o2-ssh-pill';
+      const lbl = host ? `SSH: ${host}` : 'SSH';
+      return `<span class="${cls}" title="${esc(lbl)}">${esc(lbl)}</span>`;
+    };
     const enginePillHtml = isClaudeRow
-      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>`
+      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${renderClaudeSshPill(th)}`
       : isCodexRow
         ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
         : '';
@@ -23592,8 +24003,15 @@
           (th?.engineCapabilities && typeof th.engineCapabilities.openInMain === 'boolean'
             ? th.engineCapabilities.openInMain
             : !isCodex && !isClaude);
+    const cardClaudeSshPill = isClaude
+      ? typeof renderClaudeSshPillHtml === 'function'
+        ? renderClaudeSshPillHtml(th, t)
+        : th?.claude?.transport === 'ssh'
+          ? `<span class="o2-ssh-pill${th?.claude?.ssh?.mode === 'remote_workspace' ? ' is-remote' : th?.claude?.ssh?.mode === 'stdin_review' ? ' is-stdin' : ''}" title="${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}">${esc(th?.claude?.ssh?.host ? `SSH: ${th.claude.ssh.host}` : 'SSH')}</span>`
+          : ''
+      : '';
     const engineBadgeHtml = isClaude
-      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>`
+      ? `<span class="o2-engine-badge is-claude" title="${esc(t.fEngineClaude || 'Claude Code')}">${esc(t.claudeBadgeLabel || 'Claude')}</span>${cardClaudeSshPill}`
       : isCodex
         ? `<span class="o2-engine-badge" title="${esc(t.fEngineCodex)}">${esc(t.codexBadgeLabel)}</span>`
         : '';
@@ -25534,6 +25952,7 @@
       toggleHidden('btn-sync-coord', false);
       toggleHidden('chat-status-dot', false);
       toggleHidden('chat-engine-badge', true);
+      toggleHidden('chat-ssh-badge', true);
       const hdrCopyResumeBtn =
         typeof document !== 'undefined' ? document.getElementById('btn-copy-codex-resume') : null;
       if (hdrCopyResumeBtn) {
@@ -25611,6 +26030,11 @@
       hdrEngineBadge.hidden = false;
       hdrEngineBadge.textContent = t.extCodexExternalBadge || 'External Codex';
       hdrEngineBadge.title = cwdStr || t.extCodexExternalBadge || '';
+    }
+    const hdrSshBadgeReset = document.getElementById('chat-ssh-badge');
+    if (hdrSshBadgeReset) {
+      hdrSshBadgeReset.hidden = true;
+      hdrSshBadgeReset.textContent = '';
     }
 
     const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
@@ -34433,6 +34857,344 @@
     return 'antigravity';
   }
 
+  function getEffectiveClaudeSettingsSafe() {
+    if (typeof getCurrentEffectiveSettings === 'function') {
+      return getCurrentEffectiveSettings()?.claude || null;
+    }
+    return typeof loadedSettingsData !== 'undefined' ? loadedSettingsData?.effective?.claude || null : null;
+  }
+
+  function renderClaudeSshPillHtml(th, t = L()) {
+    if (!th || String(th?.claude?.transport || '').trim().toLowerCase() !== 'ssh') {
+      return '';
+    }
+    const ssh = th.claude?.ssh || {};
+    const mode = String(ssh.mode || '').trim().toLowerCase();
+    const host = String(ssh.host || '').trim();
+    const cls =
+      mode === 'remote_workspace'
+        ? 'o2-ssh-pill is-remote'
+        : mode === 'stdin_review'
+          ? 'o2-ssh-pill is-stdin'
+          : 'o2-ssh-pill';
+    const label =
+      typeof t?.claudeSshPillLabel === 'function'
+        ? t.claudeSshPillLabel(ssh)
+        : host
+          ? `SSH: ${host}`
+          : 'SSH';
+    const tip = typeof t?.claudeSshPillTip === 'function' ? t.claudeSshPillTip(ssh) : label;
+    return `<span class="${cls}" title="${esc(tip)}">${esc(label)}</span>`;
+  }
+
+  function readDispatchReviewContext() {
+    const modeEl =
+      typeof elFClaudeSshCtxMode !== 'undefined' && elFClaudeSshCtxMode
+        ? elFClaudeSshCtxMode
+        : document.getElementById('f-claude-ssh-ctx-mode');
+    const rangeEl =
+      typeof elFClaudeSshRange !== 'undefined' && elFClaudeSshRange
+        ? elFClaudeSshRange
+        : document.getElementById('f-claude-ssh-range');
+    const filesEl =
+      typeof elFClaudeSshFiles !== 'undefined' && elFClaudeSshFiles
+        ? elFClaudeSshFiles
+        : document.getElementById('f-claude-ssh-files');
+    const ctxMode = String(modeEl?.value || 'prompt_only').trim().toLowerCase() || 'prompt_only';
+    const ctx = { mode: ctxMode };
+    if (ctxMode === 'range') {
+      ctx.gitRange = String(rangeEl?.value || '').trim();
+    } else if (ctxMode === 'files') {
+      ctx.files = String(filesEl?.value || '')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return ctx;
+  }
+
+  function formatSshPayloadSize(rawBytes) {
+    const n = Number(rawBytes) || 0;
+    if (typeof formatAttachmentBytes === 'function') {
+      return formatAttachmentBytes(n);
+    }
+    return `${n} B`;
+  }
+
+  function renderDispatchClaudeSshPreviewResult() {
+    const resEl =
+      typeof elClaudeSshPreviewResult !== 'undefined' && elClaudeSshPreviewResult
+        ? elClaudeSshPreviewResult
+        : document.getElementById('claude-ssh-preview-result');
+    const metaEl =
+      typeof elFClaudeSshPreviewMeta !== 'undefined' && elFClaudeSshPreviewMeta
+        ? elFClaudeSshPreviewMeta
+        : document.getElementById('f-claude-ssh-preview-meta');
+    if (!resEl) return;
+    const t = L();
+    const st = typeof claudeSshPreviewState !== 'undefined' ? claudeSshPreviewState : null;
+    if (!st) {
+      resEl.hidden = true;
+      resEl.className = 'claude-ssh-preview-result';
+      resEl.innerHTML = '';
+      if (metaEl) metaEl.textContent = '';
+      return;
+    }
+    resEl.hidden = false;
+    if (st.errorCode === 'claude_ssh_secret_detected' || !st.ok) {
+      resEl.className = 'claude-ssh-preview-result is-error';
+      let msg = st.error || t.claudeSshPreviewFailed || 'Preview failed';
+      if (st.errorCode === 'claude_ssh_secret_detected' && st.secretHit) {
+        const hit = st.secretHit;
+        msg =
+          typeof t.claudeSshPreviewSecretErr === 'function'
+            ? t.claudeSshPreviewSecretErr(hit.rule || 'secret', hit.path || '-', hit.line || 0)
+            : `Secret detected (${hit.rule}) at ${hit.path}:${hit.line}`;
+      }
+      if (metaEl) metaEl.textContent = '';
+      resEl.innerHTML = `<div>${esc(msg)}</div>`;
+      return;
+    }
+    const overLimit = Boolean(st.overLimit);
+    resEl.className = `claude-ssh-preview-result${overLimit ? ' is-overlimit' : ''}`;
+    const incList = Array.isArray(st.includedFiles) ? st.includedFiles : [];
+    const skipList = Array.isArray(st.skippedFiles) ? st.skippedFiles : [];
+    const bytesStr = formatSshPayloadSize(st.totalBytes);
+    const maxStr = formatSshPayloadSize(st.maxPayloadBytes);
+    const summaryText =
+      typeof t.claudeSshPreviewSummary === 'function'
+        ? t.claudeSshPreviewSummary(bytesStr, maxStr, incList.length, skipList.length)
+        : `${bytesStr} / ${maxStr}`;
+    if (metaEl) metaEl.textContent = summaryText;
+    const parts = [`<div><strong>${esc(summaryText)}</strong></div>`];
+    if (overLimit) {
+      parts.push(`<div class="err">${esc(t.claudeSshPreviewOverLimit || 'Payload exceeds limit.')}</div>`);
+    }
+    if (incList.length > 0) {
+      const shown = incList.slice(0, 12).map((f) => String(f?.path || f || ''));
+      const incStr =
+        typeof t.claudeSshPreviewIncluded === 'function'
+          ? t.claudeSshPreviewIncluded(shown)
+          : shown.join(', ');
+      parts.push(`<div class="claude-ssh-preview-files">${esc(incStr)}</div>`);
+    }
+    if (skipList.length > 0) {
+      const shownSkip = skipList.slice(0, 8).map((f) => {
+        if (f && typeof f === 'object') {
+          return f.reason ? `${f.path} (${f.reason})` : String(f.path || '');
+        }
+        return String(f || '');
+      });
+      const skipStr =
+        typeof t.claudeSshPreviewSkipped === 'function'
+          ? t.claudeSshPreviewSkipped(shownSkip)
+          : shownSkip.join(', ');
+      parts.push(`<div class="claude-ssh-preview-files">${esc(skipStr)}</div>`);
+    }
+    resEl.innerHTML = parts.join('');
+  }
+
+  function isClaudeSshStdinWorktreeBlocked() {
+    const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
+    if (engine !== 'claude') return false;
+    const effClaude = getEffectiveClaudeSettingsSafe();
+    if (!effClaude || String(effClaude.transport || '').trim().toLowerCase() !== 'ssh') {
+      return false;
+    }
+    const sshMode = String(effClaude.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
+    const mode = typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'worktree';
+    const hasGit = typeof lastHasGitRepo !== 'undefined' ? lastHasGitRepo !== false : true;
+    return sshMode === 'stdin_review' && mode === 'worktree' && hasGit;
+  }
+
+  function syncDispatchClaudeSshUi() {
+    const t = L();
+    const blockAlertEl =
+      typeof elFClaudeSshBlockAlert !== 'undefined' && elFClaudeSshBlockAlert
+        ? elFClaudeSshBlockAlert
+        : document.getElementById('f-claude-ssh-block-alert');
+    const remoteHintEl =
+      typeof elFClaudeSshRemoteHint !== 'undefined' && elFClaudeSshRemoteHint
+        ? elFClaudeSshRemoteHint
+        : document.getElementById('f-claude-ssh-remote-hint');
+    const ctxBoxEl =
+      typeof elFClaudeSshContextBox !== 'undefined' && elFClaudeSshContextBox
+        ? elFClaudeSshContextBox
+        : document.getElementById('f-claude-ssh-context-box');
+    const ctxModeEl =
+      typeof elFClaudeSshCtxMode !== 'undefined' && elFClaudeSshCtxMode
+        ? elFClaudeSshCtxMode
+        : document.getElementById('f-claude-ssh-ctx-mode');
+    const rangeRowEl =
+      typeof elFClaudeSshRangeRow !== 'undefined' && elFClaudeSshRangeRow
+        ? elFClaudeSshRangeRow
+        : document.getElementById('f-claude-ssh-range-row');
+    const rangeInputEl =
+      typeof elFClaudeSshRange !== 'undefined' && elFClaudeSshRange
+        ? elFClaudeSshRange
+        : document.getElementById('f-claude-ssh-range');
+    const filesRowEl =
+      typeof elFClaudeSshFilesRow !== 'undefined' && elFClaudeSshFilesRow
+        ? elFClaudeSshFilesRow
+        : document.getElementById('f-claude-ssh-files-row');
+    const filesInputEl =
+      typeof elFClaudeSshFiles !== 'undefined' && elFClaudeSshFiles
+        ? elFClaudeSshFiles
+        : document.getElementById('f-claude-ssh-files');
+    const previewBtnEl =
+      typeof elBtnClaudeSshPreview !== 'undefined' && elBtnClaudeSshPreview
+        ? elBtnClaudeSshPreview
+        : document.getElementById('btn-claude-ssh-preview');
+    const submitBtnEl = document.getElementById('btn-submit-dispatch');
+
+    const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
+    const effClaude = getEffectiveClaudeSettingsSafe();
+    const isSsh =
+      engine === 'claude' &&
+      String(effClaude?.transport || '').trim().toLowerCase() === 'ssh';
+    if (!isSsh) {
+      if (blockAlertEl) {
+        blockAlertEl.hidden = true;
+        blockAlertEl.textContent = '';
+      }
+      if (remoteHintEl) {
+        remoteHintEl.hidden = true;
+        remoteHintEl.textContent = '';
+      }
+      if (ctxBoxEl) ctxBoxEl.hidden = true;
+      if (submitBtnEl) {
+        submitBtnEl.disabled = false;
+        submitBtnEl.removeAttribute?.('aria-disabled');
+      }
+      return;
+    }
+
+    const sshMode = String(effClaude?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review';
+    const mode = typeof getDispatchThreadMode === 'function' ? getDispatchThreadMode() : 'worktree';
+    const hasGit = typeof lastHasGitRepo !== 'undefined' ? lastHasGitRepo !== false : true;
+    const isWt = mode === 'worktree' && hasGit;
+
+    if (sshMode === 'stdin_review') {
+      if (remoteHintEl) {
+        remoteHintEl.hidden = true;
+        remoteHintEl.textContent = '';
+      }
+      if (isWt) {
+        if (blockAlertEl) {
+          blockAlertEl.hidden = false;
+          blockAlertEl.textContent =
+            t.claudeSshStdinWorktreeBlock ||
+            'SSH Isolated Stdin Review forbids Worktree mode.';
+        }
+        if (ctxBoxEl) ctxBoxEl.hidden = true;
+        if (submitBtnEl) {
+          submitBtnEl.disabled = true;
+          submitBtnEl.setAttribute?.('aria-disabled', 'true');
+        }
+        return;
+      }
+      if (blockAlertEl) {
+        blockAlertEl.hidden = true;
+        blockAlertEl.textContent = '';
+      }
+      if (submitBtnEl) {
+        submitBtnEl.disabled = false;
+        submitBtnEl.removeAttribute?.('aria-disabled');
+      }
+      if (ctxBoxEl) ctxBoxEl.hidden = false;
+      const lblMode = document.getElementById('lbl-f-claude-ssh-ctx-mode');
+      if (lblMode) lblMode.textContent = t.claudeSshCtxModeLabel || 'SSH Review Context';
+      if (ctxModeEl) {
+        const modeLabels = t.claudeSshCtxModes || {};
+        for (const opt of ctxModeEl.options || []) {
+          if (modeLabels[opt.value]) opt.textContent = modeLabels[opt.value];
+        }
+      }
+      const selectedCtxMode = String(ctxModeEl?.value || 'prompt_only').trim().toLowerCase();
+      if (rangeRowEl) rangeRowEl.hidden = selectedCtxMode !== 'range';
+      if (filesRowEl) filesRowEl.hidden = selectedCtxMode !== 'files';
+      const lblRange = document.getElementById('lbl-f-claude-ssh-range');
+      if (lblRange) lblRange.textContent = t.claudeSshRangeLabel || 'Git commit range';
+      if (rangeInputEl) rangeInputEl.placeholder = t.claudeSshRangePh || 'e.g. main..HEAD';
+      const lblFiles = document.getElementById('lbl-f-claude-ssh-files');
+      if (lblFiles) lblFiles.textContent = t.claudeSshFilesLabel || 'Workspace files (one per line)';
+      if (filesInputEl) filesInputEl.placeholder = t.claudeSshFilesPh || 'lib/store.mjs';
+      if (previewBtnEl) {
+        const busyNow = typeof claudeSshPreviewBusy !== 'undefined' && Boolean(claudeSshPreviewBusy);
+        previewBtnEl.disabled = busyNow;
+        previewBtnEl.textContent = busyNow
+          ? t.claudeSshPreviewingBtn || 'Packing preview…'
+          : t.claudeSshPreviewBtn || 'Preview Payload';
+      }
+      if (typeof renderDispatchClaudeSshPreviewResult === 'function') {
+        renderDispatchClaudeSshPreviewResult();
+      }
+      return;
+    }
+
+    if (blockAlertEl) {
+      blockAlertEl.hidden = true;
+      blockAlertEl.textContent = '';
+    }
+    if (ctxBoxEl) ctxBoxEl.hidden = true;
+    if (submitBtnEl) {
+      submitBtnEl.disabled = false;
+      submitBtnEl.removeAttribute('aria-disabled');
+    }
+    if (remoteHintEl) {
+      const hostStr = String(effClaude?.ssh?.host || '').trim();
+      const mapCount = Array.isArray(effClaude?.ssh?.pathMappings)
+        ? effClaude.ssh.pathMappings.length
+        : 0;
+      remoteHintEl.hidden = false;
+      remoteHintEl.textContent =
+        typeof t.claudeSshRemoteHint === 'function'
+          ? t.claudeSshRemoteHint(hostStr, mapCount)
+          : `SSH Remote Workspace: ${hostStr || 'SSH'}`;
+    }
+  }
+
+  async function runDispatchClaudeSshPreview() {
+    if (claudeSshPreviewBusy) return;
+    const t = L();
+    const seq = ++claudeSshPreviewReqSeq;
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const isStale = () =>
+      seq !== claudeSshPreviewReqSeq ||
+      reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0);
+    claudeSshPreviewBusy = true;
+    syncDispatchClaudeSshUi();
+    try {
+      await syncHostConversationScope();
+      if (isStale()) return;
+      const taskPrompt = String(document.getElementById('f-prompt')?.value || '').trim();
+      const reviewContext = readDispatchReviewContext();
+      const res = await postApi(
+        '/api/claude_ssh_preview',
+        '',
+        buildScopePayload({ taskPrompt, reviewContext }, { stripUnmatchedHostConv: true }),
+        { timeoutMs: API_READ_TIMEOUT_MS, allowGetFallback: false, expectServerInfo: true },
+      );
+      if (isStale()) return;
+      claudeSshPreviewState =
+        res && typeof res === 'object'
+          ? res
+          : { ok: false, error: t.claudeSshPreviewFailed || 'Preview failed' };
+    } catch (err) {
+      if (isStale()) return;
+      claudeSshPreviewState = {
+        ok: false,
+        error: err?.message || t.claudeSshPreviewFailed || 'Preview failed',
+      };
+    } finally {
+      if (seq === claudeSshPreviewReqSeq) {
+        claudeSshPreviewBusy = false;
+      }
+      renderDispatchClaudeSshPreviewResult();
+      syncDispatchClaudeSshUi();
+    }
+  }
+
   function syncDispatchClaudeBanner() {
     if (typeof elFClaudeBanner === 'undefined' || !elFClaudeBanner) return;
     const t = L();
@@ -34455,7 +35217,59 @@
       if (settingsBtnEl) settingsBtnEl.hidden = true;
       return;
     }
+    const effClaude = typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
+    const isSshEff = String(effClaude?.transport || '').trim().toLowerCase() === 'ssh';
     const probeObj = typeof lastClaudeProbe !== 'undefined' ? lastClaudeProbe : null;
+    if (isSshEff || probeObj?.transport === 'ssh') {
+      if (!probeObj || probeObj.needsManualProbe || !probeObj.checked) {
+        elFClaudeBanner.hidden = false;
+        if (bannerTextEl) {
+          bannerTextEl.textContent =
+            t.claudeDrawerSshUnverifiedWarn ||
+            'SSH connection has not been tested in this session. Open Settings to run a manual probe.';
+        }
+        if (copyInstallBtnEl) copyInstallBtnEl.hidden = true;
+        if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+        if (settingsBtnEl) {
+          settingsBtnEl.hidden = false;
+          settingsBtnEl.textContent = t.claudeSettingsBtn || t.codexSettingsBtn;
+        }
+        return;
+      }
+      if (!(probeObj.installed || probeObj.found)) {
+        elFClaudeBanner.hidden = false;
+        if (bannerTextEl) {
+          bannerTextEl.textContent =
+            probeObj.probeError ||
+            t.claudeDrawerSshMissingWarn ||
+            'Remote Claude CLI probe failed.';
+        }
+        if (copyInstallBtnEl) copyInstallBtnEl.hidden = true;
+        if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+        if (settingsBtnEl) {
+          settingsBtnEl.hidden = false;
+          settingsBtnEl.textContent = t.claudeSettingsBtn || t.codexSettingsBtn;
+        }
+        return;
+      }
+      if (probeObj.loginStatus && !probeObj.loginStatus.loggedIn) {
+        elFClaudeBanner.hidden = false;
+        if (bannerTextEl) {
+          bannerTextEl.textContent =
+            t.claudeDrawerSshUnauthWarn ||
+            'Remote Claude Code CLI is not authenticated.';
+        }
+        if (copyInstallBtnEl) copyInstallBtnEl.hidden = true;
+        if (copyLoginBtnEl) copyLoginBtnEl.hidden = true;
+        if (settingsBtnEl) {
+          settingsBtnEl.hidden = false;
+          settingsBtnEl.textContent = t.claudeSettingsBtn || t.codexSettingsBtn;
+        }
+        return;
+      }
+      elFClaudeBanner.hidden = true;
+      return;
+    }
     if (!probeObj) {
       elFClaudeBanner.hidden = true;
       const loading = typeof claudeProbeLoading !== 'undefined' && claudeProbeLoading;
@@ -34678,6 +35492,9 @@
     if (typeof syncDispatchClaudePermissionUi === 'function') {
       syncDispatchClaudePermissionUi();
     }
+    if (typeof syncDispatchClaudeSshUi === 'function') {
+      syncDispatchClaudeSshUi();
+    }
   }
 
   function getSupportedCodexEffortsForSlug(slug = '', fallbackSlug = '', desiredEffort = '') {
@@ -34787,7 +35604,17 @@
     populateDispatchModelSelect();
     if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function') {
       loadCodexProbe(false);
-    } else if (dispatchEngineOverride === 'claude' && typeof loadClaudeProbe === 'function') {
+    } else if (
+      dispatchEngineOverride === 'claude' &&
+      typeof loadClaudeProbe === 'function' &&
+      String(
+        (typeof getEffectiveClaudeSettingsSafe === 'function'
+          ? getEffectiveClaudeSettingsSafe()?.transport
+          : '') || '',
+      )
+        .trim()
+        .toLowerCase() !== 'ssh'
+    ) {
       loadClaudeProbe(false);
     }
   }
@@ -36511,7 +37338,16 @@
     if (typeof loadCodexProbe === 'function') {
       loadCodexProbe(false);
     }
-    if (typeof loadClaudeProbe === 'function') {
+    if (
+      typeof loadClaudeProbe === 'function' &&
+      String(
+        (typeof getEffectiveClaudeSettingsSafe === 'function'
+          ? getEffectiveClaudeSettingsSafe()?.transport
+          : '') || '',
+      )
+        .trim()
+        .toLowerCase() !== 'ssh'
+    ) {
       loadClaudeProbe(false);
     }
   }
@@ -37668,7 +38504,18 @@
                 String(openThreadObj.conversationId || '').startsWith('claude:')),
           )
     ) {
-      if (typeof loadClaudeProbe === 'function' && (!lastClaudeProbe || !lastClaudeProbe.models?.length)) {
+      const effTr = String(
+        (typeof getEffectiveClaudeSettingsSafe === 'function'
+          ? getEffectiveClaudeSettingsSafe()?.transport
+          : '') || '',
+      )
+        .trim()
+        .toLowerCase();
+      if (
+        effTr !== 'ssh' &&
+        typeof loadClaudeProbe === 'function' &&
+        (!lastClaudeProbe || !lastClaudeProbe.models?.length)
+      ) {
         loadClaudeProbe(false);
       }
     } else if (typeof isCodexThread === 'function' && isCodexThread(openThreadObj)) {
@@ -37850,6 +38697,29 @@
         hdrEngineBadge.hidden = true;
       }
     }
+    const hdrSshBadge = document.getElementById('chat-ssh-badge');
+    if (hdrSshBadge) {
+      if (claudeHdrFlag && th?.claude?.transport === 'ssh') {
+        const sshMeta = th.claude?.ssh || {};
+        const sshHost = String(sshMeta.host || '').trim();
+        const sshMode = String(sshMeta.mode || '').trim();
+        hdrSshBadge.hidden = false;
+        hdrSshBadge.className = `o2-ssh-pill${sshMode === 'remote_workspace' ? ' is-remote' : sshMode === 'stdin_review' ? ' is-stdin' : ''}`;
+        hdrSshBadge.textContent =
+          typeof t.claudeSshPillLabel === 'function'
+            ? t.claudeSshPillLabel(sshMeta)
+            : sshHost
+              ? `SSH: ${sshHost}`
+              : 'SSH';
+        hdrSshBadge.title =
+          typeof t.claudeSshPillTip === 'function'
+            ? t.claudeSshPillTip(sshMeta)
+            : hdrSshBadge.textContent;
+      } else {
+        hdrSshBadge.hidden = true;
+        hdrSshBadge.textContent = '';
+      }
+    }
     const hdrSandboxBadge = document.getElementById('chat-sandbox-badge');
     if (hdrSandboxBadge) {
       if (claudeHdrFlag) {
@@ -37886,7 +38756,10 @@
     const hdrCopyResumeBtn = document.getElementById('btn-copy-codex-resume');
     if (hdrCopyResumeBtn) {
       if (claudeHdrFlag) {
-        const isEph = Boolean(th.claude?.ephemeral);
+        const isSshStdin =
+          String(th.claude?.transport || '').trim().toLowerCase() === 'ssh' &&
+          String(th.claude?.ssh?.mode || '').trim().toLowerCase() === 'stdin_review';
+        const isEph = Boolean(th.claude?.ephemeral) || isSshStdin;
         const rawSid = String(th.claude?.sessionId || '').trim();
         const sid =
           !isEph &&
@@ -37896,8 +38769,8 @@
           ).test(rawSid)
             ? rawSid
             : '';
-        hdrCopyResumeBtn.hidden = false;
-        hdrCopyResumeBtn.disabled = !sid;
+        hdrCopyResumeBtn.hidden = isEph;
+        hdrCopyResumeBtn.disabled = isEph || !sid;
         if (hdrCopyResumeBtn.dataset) {
           hdrCopyResumeBtn.dataset.sessionId = sid;
           hdrCopyResumeBtn.dataset.resumeEngine = 'claude';
@@ -39120,6 +39993,13 @@
         !lastCodexProbe ||
         (lastCodexProbe.installed !== false && !lastCodexProbe.models?.length));
     const shouldPrewarmClaudeProbe = () =>
+      String(
+        (typeof getEffectiveClaudeSettingsSafe === 'function'
+          ? getEffectiveClaudeSettingsSafe()?.transport
+          : '') || '',
+      )
+        .trim()
+        .toLowerCase() !== 'ssh' &&
       typeof loadClaudeProbe === 'function' &&
       (typeof lastClaudeProbe === 'undefined' ||
         !lastClaudeProbe ||
@@ -39806,10 +40686,17 @@
         expectServerInfo: true,
       });
       if (!res?.ok || res.action !== 'send') {
+        const sshSendCodeMap = {
+          claude_ssh_serial_busy: t.claudeErrSerialBusy,
+          claude_ssh_stdin_review_images_forbidden: t.claudeSshAttachStdinNoImageToast,
+          claude_ssh_path_unmapped: t.claudeErrPathUnmapped,
+        };
         const errText =
           res?.errorCode === 'worktree_removed'
             ? res?.error || t.codexSendWorktreeRemovedErr || 'Worktree removed'
-            : res?.error || (res?.ok ? t.slashSendInvalidActionErr : 'Error');
+            : res?.error ||
+              sshSendCodeMap[res?.errorCode] ||
+              (res?.ok ? t.slashSendInvalidActionErr : 'Error');
         removeTempBubble();
         restoreDraftOnFailure();
         if (typeof flashToast === 'function') {
@@ -43547,6 +44434,21 @@
                 String(th.conversationId || '').startsWith('claude:')),
           );
     if (isClaude) {
+      const isSshStdinReview =
+        String(th?.claude?.transport || '').trim().toLowerCase() === 'ssh' &&
+        String(th?.claude?.ssh?.mode || '').trim().toLowerCase() === 'stdin_review';
+      if (isSshStdinReview) {
+        return {
+          isClaude: true,
+          isClaudeSshStdinReview: true,
+          allowedImageMimes: [],
+          allowPdf: false,
+          allowImages: false,
+          allowWorkspaceFiles: true,
+          acceptList: [],
+          acceptAttr: '',
+        };
+      }
       return {
         isClaude: true,
         allowedImageMimes: [...claudeMimes],
@@ -43637,7 +44539,15 @@
   function validateBinaryMimeAgainstPolicy(mimeType, fileName, policy, t = L()) {
     const cleanMime = normalizeAttachmentMimeType(mimeType, fileName);
     if (cleanMime === 'application/pdf') {
-      if (policy?.isClaude) {
+      if (policy?.isClaudeSshStdinReview) {
+      return {
+        ok: false,
+        error:
+          t.claudeSshAttachStdinNoImageToast ||
+          'SSH Isolated Stdin Review forbids image uploads. Use workspace file references or switch to Remote Workspace.',
+      };
+    }
+    if (policy?.isClaude) {
         return {
           ok: false,
           error:
@@ -43665,6 +44575,14 @@
     }
     if (cleanMime && cleanMime.startsWith('image/') && policy?.allowedImageMimes?.includes(cleanMime)) {
       return { ok: true, kind: 'image', mimeType: cleanMime };
+    }
+    if (policy?.isClaudeSshStdinReview) {
+      return {
+        ok: false,
+        error:
+          t.claudeSshAttachStdinNoImageToast ||
+          'SSH Isolated Stdin Review forbids image uploads. Use workspace file references or switch to Remote Workspace.',
+      };
     }
     if (policy?.isClaude) {
       return {
@@ -44397,8 +45315,10 @@
     const policy = getThreadAttachmentPolicy(th);
     const typesSummary = formatAcceptedMimeTypesSummary(policy);
     const uploadDisabled = !policy.allowImages && !policy.allowPdf;
-    const uploadDesc =
-      typeof t.attachMenuUploadDesc === 'function'
+    const uploadDesc = policy.isClaudeSshStdinReview
+      ? t.claudeSshAttachStdinNoImageDesc ||
+        'Disabled in SSH Isolated Stdin Review mode (text/diff context and workspace file references only)'
+      : typeof t.attachMenuUploadDesc === 'function'
         ? t.attachMenuUploadDesc(typesSummary)
         : typesSummary;
     const wsTitle = isWtThread
@@ -47223,6 +48143,8 @@
           if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
           if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
           if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
+    if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+    if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
           if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -47594,14 +48516,34 @@
         syncDispatchTaskSelect({ presetTaskId });
       }
       loadSelectableModels(false);
+      if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+      if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+      if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
       loadSettingsData();
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function') {
         loadCodexProbe(false);
       }
-      if (typeof supportsClaudeEngine === 'function' && supportsClaudeEngine() && typeof loadClaudeProbe === 'function') {
+      if (
+        typeof supportsClaudeEngine === 'function' &&
+        supportsClaudeEngine() &&
+        typeof loadClaudeProbe === 'function' &&
+        String(
+          (typeof getEffectiveClaudeSettingsSafe === 'function'
+            ? getEffectiveClaudeSettingsSafe()?.transport
+            : '') || '',
+        )
+          .trim()
+          .toLowerCase() !== 'ssh'
+      ) {
         loadClaudeProbe(false);
       }
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
+      }
       document.getElementById('f-title').focus();
+    } else {
+      if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+      if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
     }
   }
 
@@ -47844,7 +48786,12 @@
                   String(openThreadObj.conversationId || '').startsWith('claude:')),
             )) ||
           btnCopyCodexResume.dataset?.resumeEngine === 'claude');
-      if (openIsClaude && openThreadObj?.claude?.ephemeral) {
+      if (
+        openIsClaude &&
+        (openThreadObj?.claude?.ephemeral ||
+          (String(openThreadObj?.claude?.transport || '').trim().toLowerCase() === 'ssh' &&
+            String(openThreadObj?.claude?.ssh?.mode || '').trim().toLowerCase() === 'stdin_review'))
+      ) {
         flashToast(
           t.claudeResumeEphemeralTip || 'Ephemeral session does not support --resume.',
           'warn',
@@ -49517,6 +50464,28 @@
       copyText(lastClaudeProbe?.loginCommand || 'claude auth login', L().codexCopiedCmdToast);
     });
   }
+  if (elFClaudeSshCtxMode) {
+    elFClaudeSshCtxMode.addEventListener('change', () => {
+      claudeSshPreviewState = null;
+      claudeSshPreviewReqSeq += 1;
+      syncDispatchClaudeSshUi();
+    });
+  }
+  if (elFClaudeSshRange) {
+    elFClaudeSshRange.addEventListener('input', () => {
+      claudeSshPreviewState = null;
+    });
+  }
+  if (elFClaudeSshFiles) {
+    elFClaudeSshFiles.addEventListener('input', () => {
+      claudeSshPreviewState = null;
+    });
+  }
+  if (elBtnClaudeSshPreview) {
+    elBtnClaudeSshPreview.addEventListener('click', () => {
+      runDispatchClaudeSshPreview();
+    });
+  }
   if (elBtnFClaudeSettings) {
     elBtnFClaudeSettings.addEventListener('click', () => {
       setDrawerOpen(false);
@@ -49708,10 +50677,26 @@
     const errEl = document.getElementById('dispatch-msg');
     errEl.textContent = '';
 
+    if (typeof isClaudeSshStdinWorktreeBlocked === 'function' && isClaudeSshStdinWorktreeBlocked()) {
+      errEl.textContent = L().claudeErrStdinWorktree || L().claudeSshStdinWorktreeBlock;
+      return;
+    }
     if (!title || !taskPrompt) {
       errEl.textContent = L().fErrReq;
       return;
     }
+    const effClaude =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : {};
+    const isClaudeSshStdinDispatch =
+      engine === 'claude' &&
+      String(effClaude?.transport || '').trim().toLowerCase() === 'ssh' &&
+      (String(effClaude?.ssh?.mode || 'stdin_review').trim().toLowerCase() || 'stdin_review') ===
+        'stdin_review' &&
+      !createWorktree;
+    const dispatchReviewContext =
+      isClaudeSshStdinDispatch && typeof readDispatchReviewContext === 'function'
+        ? readDispatchReviewContext()
+        : null;
     btn.disabled = true;
     btn.textContent = L().fCreating;
     try {
@@ -49733,6 +50718,7 @@
           ...(engine === 'claude' && reasoningEffort ? { effort: reasoningEffort } : {}),
           ...(permissionMode ? { permissionMode } : {}),
           ...(selectedTaskId ? { taskId: selectedTaskId } : {}),
+          ...(dispatchReviewContext ? { reviewContext: dispatchReviewContext } : {}),
           engine,
           threadType,
           createWorktree,
@@ -49742,11 +50728,30 @@
       );
       if (isReqStale()) return;
       if (!res.ok) {
-        errEl.textContent = res.error || 'Error';
+        const tCur = L();
+        const codeMsgMap = {
+          claude_ssh_stdin_review_worktree_forbidden: tCur.claudeErrStdinWorktree,
+          claude_ssh_path_unmapped: tCur.claudeErrPathUnmapped,
+          claude_ssh_serial_busy: tCur.claudeErrSerialBusy,
+          claude_ssh_payload_too_large: tCur.claudeErrPayloadTooLarge,
+          claude_ssh_secret_detected: tCur.claudeErrSecretDetected,
+        };
+        errEl.textContent = res.error || codeMsgMap[res.errorCode] || 'Error';
       } else {
         document.getElementById('f-title').value = '';
         document.getElementById('f-branch').value = '';
         document.getElementById('f-prompt').value = '';
+        if (typeof elFClaudeSshCtxMode !== 'undefined' && elFClaudeSshCtxMode) {
+          elFClaudeSshCtxMode.value = 'prompt_only';
+        }
+        if (typeof elFClaudeSshRange !== 'undefined' && elFClaudeSshRange) {
+          elFClaudeSshRange.value = '';
+        }
+        if (typeof elFClaudeSshFiles !== 'undefined' && elFClaudeSshFiles) {
+          elFClaudeSshFiles.value = '';
+        }
+        if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+        if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
         if (typeof elFTask !== 'undefined' && elFTask) {
           elFTask.value = '';
         }
@@ -51094,20 +52099,58 @@
   }
 
   // ---------- Claude Code Execution Engine Card ----------
+  const MAX_CLAUDE_SSH_PATH_MAPPINGS = 16;
   const elClaudeCard = document.getElementById('settings-claude-card');
   const elClaudeStatusBadge = document.getElementById('claude-status-badge');
   const elBtnClaudeRefresh = document.getElementById('btn-claude-refresh');
+  const elClaudeSshHostRow = document.getElementById('claude-ssh-host-row');
+  const elValClaudeSshProbeHost = document.getElementById('val-claude-ssh-probe-host');
   const elValClaudeBinStatus = document.getElementById('val-claude-bin-status');
   const elValClaudeAuthStatus = document.getElementById('val-claude-auth-status');
+  const elClaudeSshDirRow = document.getElementById('claude-ssh-dir-row');
+  const elValClaudeSshDirStatus = document.getElementById('val-claude-ssh-dir-status');
+  const elClaudeSshClientRow = document.getElementById('claude-ssh-client-row');
+  const elValClaudeSshClientStatus = document.getElementById('val-claude-ssh-client-status');
   const elClaudeGitBashRow = document.getElementById('claude-gitbash-row');
   const elValClaudeGitBashStatus = document.getElementById('val-claude-gitbash-status');
+  const elClaudeSshProbeActions = document.getElementById('claude-ssh-probe-actions');
+  const elValClaudeSshProbeNote = document.getElementById('val-claude-ssh-probe-note');
+  const elBtnClaudeSshTest = document.getElementById('btn-claude-ssh-test');
   const elClaudeInstallHintRow = document.getElementById('claude-install-hint-row');
   const elClaudeInstallCmdCode = document.getElementById('claude-install-cmd-code');
   const elBtnClaudeCopyInstall = document.getElementById('btn-claude-copy-install');
   const elClaudeLoginHintRow = document.getElementById('claude-login-hint-row');
   const elClaudeLoginCmdCode = document.getElementById('claude-login-cmd-code');
   const elBtnClaudeCopyLogin = document.getElementById('btn-claude-copy-login');
+  const elClaudeTransportGroup = document.getElementById('claude-transport-group');
+  const elBtnClaudeTrInherit = document.getElementById('btn-claude-tr-inherit');
+  const elBtnClaudeTrLocal = document.getElementById('btn-claude-tr-local');
+  const elBtnClaudeTrSsh = document.getElementById('btn-claude-tr-ssh');
+  const elClaudeBinaryRow = document.getElementById('claude-binary-row');
   const elSetClaudeBinary = document.getElementById('set-claude-binary');
+  const elClaudeSshSection = document.getElementById('claude-ssh-section');
+  const elBtnClaudeSshModeInherit = document.getElementById('btn-claude-ssh-mode-inherit');
+  const elBtnClaudeSshModeStdin = document.getElementById('btn-claude-ssh-mode-stdin');
+  const elBtnClaudeSshModeRemote = document.getElementById('btn-claude-ssh-mode-remote');
+  const elSetClaudeSshHost = document.getElementById('set-claude-ssh-host');
+  const elSetClaudeSshPort = document.getElementById('set-claude-ssh-port');
+  const elSetClaudeSshRemoteBin = document.getElementById('set-claude-ssh-remote-bin');
+  const elSetClaudeSshTimeout = document.getElementById('set-claude-ssh-timeout');
+  const elClaudeSshLocalBinRow = document.getElementById('claude-ssh-local-bin-row');
+  const elSetClaudeSshBin = document.getElementById('set-claude-ssh-bin');
+  const elClaudeSshStdinSection = document.getElementById('claude-ssh-stdin-section');
+  const elSetClaudeSshRemoteCwd = document.getElementById('set-claude-ssh-remote-cwd');
+  const elSetClaudeSshMaxPayload = document.getElementById('set-claude-ssh-max-payload');
+  const elClaudeSshStdinLockNote = document.getElementById('claude-ssh-stdin-lock-note');
+  const elClaudeSshRemoteSection = document.getElementById('claude-ssh-remote-section');
+  const elValClaudeSshMappingsCount = document.getElementById('val-claude-ssh-mappings-count');
+  const elBtnClaudeSshAddMapping = document.getElementById('btn-claude-ssh-add-mapping');
+  const elClaudeSshMappingsList = document.getElementById('claude-ssh-mappings-list');
+  const elBtnClaudeSshSerialSwitch = document.getElementById('btn-claude-ssh-serial-switch');
+  const elClaudeSshSerialSeg = document.getElementById('claude-ssh-serial-seg');
+  const elBtnClaudeSshSerialInherit = document.getElementById('btn-claude-ssh-serial-inherit');
+  const elBtnClaudeSshSerialOn = document.getElementById('btn-claude-ssh-serial-on');
+  const elBtnClaudeSshSerialOff = document.getElementById('btn-claude-ssh-serial-off');
   const elBtnClaudePmFollow = document.getElementById('btn-claude-pm-follow');
   const elBtnClaudePmBypass = document.getElementById('btn-claude-pm-bypass');
   const elBtnClaudePmAccept = document.getElementById('btn-claude-pm-accept');
@@ -51227,10 +52270,263 @@
     }
   }
 
+  function getClaudeSettingsScopeInfo() {
+    const eff = typeof getCurrentEffectiveSettings === 'function' ? getCurrentEffectiveSettings() : null;
+    const claudeEff = eff?.claude || {};
+    const scopeKey = loadedSettingsData?.scopeKey || eff?.scopeKey || activeScopeKey || '';
+    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+    return { eff, claudeEff, scopeKey, isProj };
+  }
+
+  function getClaudeDraftEffectiveTransport(isProj, claudeEff = {}) {
+    const tr = String(claudeDraftTransport || 'local').trim().toLowerCase();
+    if (isProj && tr === 'inherit') {
+      return String(claudeEff?.global?.transport || 'local').trim().toLowerCase() === 'ssh'
+        ? 'ssh'
+        : 'local';
+    }
+    return tr === 'ssh' ? 'ssh' : 'local';
+  }
+
+  function getClaudeDraftEffectiveSshMode(isProj, claudeEff = {}) {
+    const sm = String(claudeDraftSshMode || 'stdin_review').trim().toLowerCase();
+    if (isProj && sm === 'inherit') {
+      return String(claudeEff?.global?.ssh?.mode || 'stdin_review').trim().toLowerCase() === 'remote_workspace'
+        ? 'remote_workspace'
+        : 'stdin_review';
+    }
+    return sm === 'remote_workspace' ? 'remote_workspace' : 'stdin_review';
+  }
+
+  function syncClaudeTransportButtons() {
+    const t = L();
+    const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
+    const gTr = String(claudeEff?.global?.transport || 'local').trim().toLowerCase();
+    const gTrLbl = gTr === 'ssh' ? t.claudeTransportSsh : t.claudeTransportLocal;
+    if (elBtnClaudeTrInherit) {
+      elBtnClaudeTrInherit.hidden = !isProj;
+      elBtnClaudeTrInherit.textContent =
+        typeof t.claudeTransportFollow === 'function'
+          ? t.claudeTransportFollow(gTrLbl)
+          : `Follow Global (${gTrLbl})`;
+      const act = isProj && claudeDraftTransport === 'inherit';
+      elBtnClaudeTrInherit.classList.toggle('active', act);
+      elBtnClaudeTrInherit.setAttribute('aria-selected', act ? 'true' : 'false');
+    }
+    for (const [btn, val, lbl] of [
+      [elBtnClaudeTrLocal, 'local', t.claudeTransportLocal || 'Local CLI'],
+      [elBtnClaudeTrSsh, 'ssh', t.claudeTransportSsh || 'SSH Remote'],
+    ]) {
+      if (!btn) continue;
+      btn.textContent = lbl;
+      const act = claudeDraftTransport === val;
+      btn.classList.toggle('active', act);
+      btn.setAttribute('aria-selected', act ? 'true' : 'false');
+    }
+  }
+
+  function syncClaudeSshModeButtons() {
+    const t = L();
+    const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
+    const gMode = String(claudeEff?.global?.ssh?.mode || 'stdin_review').trim().toLowerCase();
+    const gModeLbl = gMode === 'remote_workspace' ? t.claudeSshModeRemote : t.claudeSshModeStdin;
+    if (elBtnClaudeSshModeInherit) {
+      elBtnClaudeSshModeInherit.hidden = !isProj;
+      elBtnClaudeSshModeInherit.textContent =
+        typeof t.claudeSshModeFollow === 'function'
+          ? t.claudeSshModeFollow(gModeLbl)
+          : `Follow Global (${gModeLbl})`;
+      const act = isProj && claudeDraftSshMode === 'inherit';
+      elBtnClaudeSshModeInherit.classList.toggle('active', act);
+      elBtnClaudeSshModeInherit.setAttribute('aria-selected', act ? 'true' : 'false');
+    }
+    for (const [btn, val, lbl] of [
+      [elBtnClaudeSshModeStdin, 'stdin_review', t.claudeSshModeStdin || 'Isolated Stdin Review'],
+      [elBtnClaudeSshModeRemote, 'remote_workspace', t.claudeSshModeRemote || 'Remote Workspace'],
+    ]) {
+      if (!btn) continue;
+      btn.textContent = lbl;
+      const act = claudeDraftSshMode === val;
+      btn.classList.toggle('active', act);
+      btn.setAttribute('aria-selected', act ? 'true' : 'false');
+    }
+  }
+
+  function syncClaudeSshSerialControls() {
+    const t = L();
+    const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
+    const gSerial = Boolean(claudeEff?.global?.ssh?.serialOnly ?? true);
+    if (elBtnClaudeSshSerialSwitch) {
+      elBtnClaudeSshSerialSwitch.hidden = isProj;
+      const on = claudeDraftSshSerial !== 'false';
+      elBtnClaudeSshSerialSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
+      elBtnClaudeSshSerialSwitch.disabled = claudeSaving;
+    }
+    if (elClaudeSshSerialSeg) {
+      elClaudeSshSerialSeg.hidden = !isProj;
+      const gSerialLbl = gSerial ? t.claudeSshSerialOn || 'Serial Only' : t.claudeSshSerialOff || 'Parallel';
+      if (elBtnClaudeSshSerialInherit) {
+        elBtnClaudeSshSerialInherit.textContent =
+          typeof t.settingsFollowGlobal === 'function'
+            ? t.settingsFollowGlobal(gSerialLbl)
+            : `Follow Global (${gSerialLbl})`;
+        const act = claudeDraftSshSerial === 'inherit';
+        elBtnClaudeSshSerialInherit.classList.toggle('active', act);
+        elBtnClaudeSshSerialInherit.setAttribute('aria-selected', act ? 'true' : 'false');
+      }
+      if (elBtnClaudeSshSerialOn) {
+        elBtnClaudeSshSerialOn.textContent = t.claudeSshSerialOn || 'Serial Only';
+        const act = claudeDraftSshSerial === 'true';
+        elBtnClaudeSshSerialOn.classList.toggle('active', act);
+        elBtnClaudeSshSerialOn.setAttribute('aria-selected', act ? 'true' : 'false');
+      }
+      if (elBtnClaudeSshSerialOff) {
+        elBtnClaudeSshSerialOff.textContent = t.claudeSshSerialOff || 'Parallel Allowed';
+        const act = claudeDraftSshSerial === 'false';
+        elBtnClaudeSshSerialOff.classList.toggle('active', act);
+        elBtnClaudeSshSerialOff.setAttribute('aria-selected', act ? 'true' : 'false');
+      }
+    }
+  }
+
+  function renderClaudeSshMappingsList(isProj, disabled = false) {
+    const listEl = elClaudeSshMappingsList || document.getElementById('claude-ssh-mappings-list');
+    const cntEl = elValClaudeSshMappingsCount || document.getElementById('val-claude-ssh-mappings-count');
+    const addBtn = elBtnClaudeSshAddMapping || document.getElementById('btn-claude-ssh-add-mapping');
+    const t = L();
+    const rows = Array.isArray(claudeDraftSshMappings) ? claudeDraftSshMappings : [];
+    if (cntEl) cntEl.textContent = `${rows.length}/${MAX_CLAUDE_SSH_PATH_MAPPINGS}`;
+    if (addBtn) {
+      addBtn.textContent = t.claudeSshAddMappingBtn || '+ Add Mapping';
+      addBtn.disabled = disabled || rows.length >= MAX_CLAUDE_SSH_PATH_MAPPINGS;
+    }
+    if (!listEl) return;
+    listEl.textContent = '';
+    if (rows.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'claude-ssh-mapping-empty';
+      emptyEl.textContent = t.claudeSshMappingsEmpty || 'No path mappings configured.';
+      listEl.appendChild(emptyEl);
+      return;
+    }
+    rows.forEach((row, idx) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'claude-ssh-mapping-row';
+
+      const inLocal = document.createElement('input');
+      inLocal.type = 'text';
+      inLocal.className = 'codex-path-input mono claude-ssh-map-local';
+      inLocal.autocomplete = 'off';
+      inLocal.spellcheck = false;
+      inLocal.placeholder = t.claudeSshLocalPrefixPh || 'Local path prefix';
+      inLocal.value = String(row?.localPrefix || '');
+      inLocal.disabled = disabled;
+      inLocal.addEventListener('input', () => {
+        claudeDraftSshMappings[idx] = {
+          ...(claudeDraftSshMappings[idx] || {}),
+          localPrefix: inLocal.value,
+        };
+        claudeDirtyByUser = true;
+      });
+
+      const inRemote = document.createElement('input');
+      inRemote.type = 'text';
+      inRemote.className = 'codex-path-input mono claude-ssh-map-remote';
+      inRemote.autocomplete = 'off';
+      inRemote.spellcheck = false;
+      inRemote.placeholder = t.claudeSshRemotePrefixPh || 'Remote POSIX prefix';
+      inRemote.value = String(row?.remotePrefix || '');
+      inRemote.disabled = disabled;
+      inRemote.addEventListener('input', () => {
+        claudeDraftSshMappings[idx] = {
+          ...(claudeDraftSshMappings[idx] || {}),
+          remotePrefix: inRemote.value,
+        };
+        claudeDirtyByUser = true;
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-secondary btn-xs claude-ssh-map-del';
+      delBtn.textContent = t.claudeSshRemoveMappingBtn || 'Remove';
+      delBtn.disabled = disabled;
+      delBtn.addEventListener('click', () => {
+        claudeDraftSshMappings.splice(idx, 1);
+        claudeDirtyByUser = true;
+        renderClaudeSshMappingsList(isProj, disabled);
+        renderClaudeSettingsCard(false);
+      });
+
+      wrap.appendChild(inLocal);
+      wrap.appendChild(inRemote);
+      wrap.appendChild(delBtn);
+      listEl.appendChild(wrap);
+    });
+  }
+
+  function buildClaudeSshSettingsDraftFromInputs(activeScope, claudeEff = {}) {
+    const rawHost = String(elSetClaudeSshHost?.value || '').trim();
+    const rawPort = String(elSetClaudeSshPort?.value || '').trim();
+    const rawRemoteBin = String(elSetClaudeSshRemoteBin?.value || '').trim();
+    const rawTimeout = String(elSetClaudeSshTimeout?.value || '').trim();
+    const rawLocalSshBin = String(elSetClaudeSshBin?.value || '').trim();
+    const rawRemoteCwd = String(elSetClaudeSshRemoteCwd?.value || '').trim();
+    const rawMaxPayload = String(elSetClaudeSshMaxPayload?.value || '').trim();
+    const isProj = activeScope === 'project';
+    const rawMappings = (Array.isArray(claudeDraftSshMappings) ? claudeDraftSshMappings : [])
+      .map((m) => ({
+        localPrefix: String(m?.localPrefix || '').trim(),
+        remotePrefix: String(m?.remotePrefix || '').trim(),
+      }))
+      .filter((m) => m.localPrefix || m.remotePrefix);
+
+    const effSshMode = getClaudeDraftEffectiveSshMode(isProj, claudeEff);
+    const portVal = rawPort === '' ? null : Number(rawPort);
+    const timeoutVal = isProj
+      ? rawTimeout === ''
+        ? null
+        : Number(rawTimeout)
+      : rawTimeout === ''
+        ? 10
+        : Number(rawTimeout);
+    const maxPayloadVal = isProj
+      ? rawMaxPayload === ''
+        ? null
+        : Number(rawMaxPayload)
+      : rawMaxPayload === ''
+        ? 120000
+        : Number(rawMaxPayload);
+    const serialVal =
+      effSshMode === 'remote_workspace'
+        ? isProj
+          ? claudeDraftSshSerial === 'inherit'
+            ? null
+            : claudeDraftSshSerial === 'true'
+          : claudeDraftSshSerial !== 'false'
+        : isProj
+          ? null
+          : true;
+
+    return {
+      mode: claudeDraftSshMode,
+      host: rawHost,
+      port: portVal,
+      ...(isProj ? {} : { sshBinaryPath: rawLocalSshBin }),
+      remoteBinaryPath: isProj ? rawRemoteBin : rawRemoteBin || '~/.local/bin/claude',
+      remoteCwd: isProj ? rawRemoteCwd : rawRemoteCwd || '/tmp',
+      connectTimeoutSec: timeoutVal,
+      maxPayloadBytes: maxPayloadVal,
+      serialOnly: serialVal,
+      pathMappings: isProj ? (rawMappings.length > 0 ? rawMappings : null) : rawMappings,
+    };
+  }
+
   function renderClaudeSettingsCard(syncInputs = false) {
     if (!elClaudeCard) return;
     const t = L();
     const capOk = supportsClaudeEngine();
+    const sshCapOk =
+      typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
     const eff = getCurrentEffectiveSettings();
     const claudeEff = eff?.claude || {};
     const scopeKey = loadedSettingsData?.scopeKey || eff?.scopeKey || activeScopeKey || '';
@@ -51242,12 +52538,37 @@
       if (el) el.textContent = text;
     };
     setTxt('lbl-claude-hdr', t.claudeHdr);
+    setTxt('lbl-claude-ssh-probe-host', t.claudeSshProbeHostLabel || 'SSH Target');
     setTxt('lbl-claude-bin-status', t.codexCliLabel);
     setTxt('lbl-claude-auth-status', t.codexAuthLabel);
+    setTxt('lbl-claude-ssh-dir-status', t.claudeSshProbeDirLabel || 'Remote Dir');
+    setTxt('lbl-claude-ssh-client-status', t.claudeSshProbeClientLabel || 'Local ssh');
     setTxt('lbl-claude-gitbash-status', 'Git Bash');
+    setTxt('lbl-claude-transport-grp', t.claudeTransportGrp || 'Execution Transport');
+    setTxt('desc-claude-transport', t.claudeTransportDesc || '');
     setTxt('lbl-set-claude-binary', t.codexPathLabel);
     if (elSetClaudeBinary) elSetClaudeBinary.placeholder = t.claudePathPh;
     setTxt('desc-set-claude-binary', t.claudePathDesc);
+    setTxt('lbl-claude-ssh-mode-grp', t.claudeSshModeGrp || 'SSH Execution Mode');
+    setTxt('desc-claude-ssh-mode', t.claudeSshModeDesc || '');
+    setTxt('lbl-set-claude-ssh-host', t.claudeSshHostLabel || 'SSH Host');
+    setTxt('lbl-set-claude-ssh-port', t.claudeSshPortLabel || 'Port');
+    setTxt('lbl-set-claude-ssh-remote-bin', t.claudeSshRemoteBinLabel || 'Remote Claude Path');
+    setTxt('lbl-set-claude-ssh-timeout', t.claudeSshTimeoutLabel || 'Connect Timeout (s)');
+    setTxt('lbl-set-claude-ssh-bin', t.claudeSshBinLabel || 'Local ssh Path (global)');
+    const sshBinPhEl =
+      typeof elSetClaudeSshBin !== 'undefined' && elSetClaudeSshBin
+        ? elSetClaudeSshBin
+        : document.getElementById('set-claude-ssh-bin');
+    if (sshBinPhEl) sshBinPhEl.placeholder = t.claudeSshBinPh || 'Auto-detect ssh';
+    setTxt('desc-set-claude-ssh-bin', t.claudeSshBinDesc || '');
+    setTxt('lbl-set-claude-ssh-remote-cwd', t.claudeSshRemoteCwdLabel || 'Remote Workdir');
+    setTxt('lbl-set-claude-ssh-max-payload', t.claudeSshMaxPayloadLabel || 'Max Payload Bytes');
+    setTxt('claude-ssh-stdin-lock-note', t.claudeSshStdinLockNote || '');
+    setTxt('lbl-claude-ssh-mappings-grp', t.claudeSshMappingsGrp || 'Path Mappings');
+    setTxt('desc-claude-ssh-mappings', t.claudeSshMappingsDesc || '');
+    setTxt('lbl-set-claude-ssh-serial', t.claudeSshSerialLabel || 'Serial Execution Only');
+    setTxt('desc-set-claude-ssh-serial', t.claudeSshSerialDesc || '');
     setTxt('lbl-claude-perm-grp', t.claudePermGrp);
     setTxt('desc-claude-perm', t.claudePermDesc);
     setTxt('lbl-claude-defaults-grp', t.claudeDefaultsGrp);
@@ -51255,89 +52576,6 @@
     setTxt('lbl-set-claude-default-effort', t.settingsTierColLabel);
     setTxt('desc-claude-defaults', t.claudeDefaultsDesc);
     if (elSetClaudeCustomModel) elSetClaudeCustomModel.placeholder = t.claudeCustomModelPh;
-
-    const probeFound = Boolean(probe && (probe.found || probe.installed));
-    const gitBashMissing = Boolean(probe?.gitBash?.required && !probe?.gitBash?.available);
-
-    if (elClaudeStatusBadge) {
-      elClaudeStatusBadge.hidden = false;
-      if (!capOk) {
-        elClaudeStatusBadge.className = 'update-badge warn';
-        elClaudeStatusBadge.textContent = t.codexBadgeReload;
-      } else if (probeFound && gitBashMissing) {
-        elClaudeStatusBadge.className = 'update-badge warn';
-        elClaudeStatusBadge.textContent = t.claudeBadgeGitBash;
-      } else if (probeFound && probe.loginStatus?.loggedIn) {
-        elClaudeStatusBadge.className = 'update-badge ok';
-        elClaudeStatusBadge.textContent = t.codexBadgeReady;
-      } else if (probeFound) {
-        elClaudeStatusBadge.className = 'update-badge warn';
-        elClaudeStatusBadge.textContent = t.codexBadgeUnauth;
-      } else {
-        elClaudeStatusBadge.className = 'update-badge warn';
-        elClaudeStatusBadge.textContent = t.codexBadgeMissing;
-      }
-    }
-
-    if (elValClaudeBinStatus) {
-      if (probeFound) {
-        const verStr = probe.version ? `v${probe.version}` : 'Claude Code';
-        elValClaudeBinStatus.textContent = `${verStr} (${probe.binaryPath || probe.source || 'PATH'})`;
-        elValClaudeBinStatus.title = probe.binaryPath || '';
-      } else {
-        elValClaudeBinStatus.textContent = t.claudeBinMissing;
-        elValClaudeBinStatus.title = '';
-      }
-    }
-
-    if (elValClaudeAuthStatus) {
-      if (probe?.loginStatus?.loggedIn) {
-        elValClaudeAuthStatus.textContent = t.codexAuthOk(probe.loginStatus.authMode || '');
-      } else if (probeFound) {
-        elValClaudeAuthStatus.textContent = t.claudeAuthMissing;
-      } else {
-        elValClaudeAuthStatus.textContent = t.claudeBinMissing;
-      }
-    }
-
-    if (elClaudeGitBashRow) {
-      const showGitBash = Boolean(probe?.gitBash?.required);
-      elClaudeGitBashRow.hidden = !showGitBash;
-      if (showGitBash && elValClaudeGitBashStatus) {
-        if (probe.gitBash.available) {
-          elValClaudeGitBashStatus.textContent = probe.gitBash.path || t.claudeGitBashOk;
-          elValClaudeGitBashStatus.title = probe.gitBash.path || '';
-        } else {
-          elValClaudeGitBashStatus.textContent = t.claudeGitBashMissing;
-          elValClaudeGitBashStatus.title = '';
-        }
-      }
-    }
-
-    if (elClaudeInstallHintRow) {
-      const showInstallHint = Boolean(capOk && !probeFound);
-      elClaudeInstallHintRow.hidden = !showInstallHint;
-      if (showInstallHint) {
-        if (elClaudeInstallCmdCode) {
-          elClaudeInstallCmdCode.textContent = resolvePreferredClaudeInstallCommand(probe);
-        }
-        if (elBtnClaudeCopyInstall) elBtnClaudeCopyInstall.textContent = t.codexCopyBtn;
-      }
-    }
-
-    if (elClaudeLoginHintRow) {
-      const showLoginHint = Boolean(capOk && probe && !probe.loginStatus?.loggedIn);
-      elClaudeLoginHintRow.hidden = !showLoginHint;
-      if (elClaudeLoginCmdCode) {
-        elClaudeLoginCmdCode.textContent = probe?.loginCommand || 'claude auth login';
-      }
-      if (elBtnClaudeCopyLogin) elBtnClaudeCopyLogin.textContent = t.codexCopyBtn;
-    }
-
-    if (elClaudeUnsupportedHint) {
-      elClaudeUnsupportedHint.hidden = capOk;
-      elClaudeUnsupportedHint.textContent = capOk ? '' : t.claudeUnsupportedHint;
-    }
 
     if (syncInputs && !claudeDirtyByUser) {
       if (elSetClaudeBinary) {
@@ -51353,6 +52591,395 @@
         ? String(claudeEff.project?.defaultEffort || '')
         : String(claudeEff.global?.defaultEffort || '');
       syncClaudeDefaultsInputs(defModel, defEffort);
+
+      const gSsh = claudeEff.global?.ssh || {};
+      const pSsh = claudeEff.project?.ssh || {};
+      if (typeof claudeDraftTransport !== 'undefined') {
+        claudeDraftTransport = isProj
+          ? String(claudeEff.project?.transport || '').trim() || 'inherit'
+          : String(claudeEff.global?.transport || 'local').trim() || 'local';
+      }
+      if (typeof claudeDraftSshMode !== 'undefined') {
+        claudeDraftSshMode = isProj
+          ? String(pSsh.mode || '').trim() || 'inherit'
+          : String(gSsh.mode || 'stdin_review').trim() || 'stdin_review';
+      }
+      if (typeof claudeDraftSshSerial !== 'undefined') {
+        claudeDraftSshSerial = isProj
+          ? typeof pSsh.serialOnly === 'boolean'
+            ? String(pSsh.serialOnly)
+            : 'inherit'
+          : String(gSsh.serialOnly ?? true);
+      }
+      if (typeof claudeDraftSshMappings !== 'undefined') {
+        claudeDraftSshMappings = (
+          isProj
+            ? Array.isArray(pSsh.pathMappings)
+              ? pSsh.pathMappings
+              : []
+            : Array.isArray(gSsh.pathMappings)
+              ? gSsh.pathMappings
+              : []
+        ).map((m) => ({
+          localPrefix: String(m?.localPrefix || ''),
+          remotePrefix: String(m?.remotePrefix || ''),
+        }));
+      }
+      const hostEl =
+        typeof elSetClaudeSshHost !== 'undefined' && elSetClaudeSshHost
+          ? elSetClaudeSshHost
+          : document.getElementById('set-claude-ssh-host');
+      if (hostEl) {
+        hostEl.value = isProj ? String(pSsh.host || '') : String(gSsh.host || '');
+        hostEl.placeholder = isProj ? String(gSsh.host || 'work-vm') : 'work-vm';
+      }
+      const portEl =
+        typeof elSetClaudeSshPort !== 'undefined' && elSetClaudeSshPort
+          ? elSetClaudeSshPort
+          : document.getElementById('set-claude-ssh-port');
+      if (portEl) {
+        const portVal = isProj ? pSsh.port : gSsh.port;
+        portEl.value = portVal !== undefined && portVal !== null ? String(portVal) : '';
+        portEl.placeholder = isProj && gSsh.port ? String(gSsh.port) : '22';
+      }
+      const remBinEl =
+        typeof elSetClaudeSshRemoteBin !== 'undefined' && elSetClaudeSshRemoteBin
+          ? elSetClaudeSshRemoteBin
+          : document.getElementById('set-claude-ssh-remote-bin');
+      if (remBinEl) {
+        remBinEl.value = isProj
+          ? String(pSsh.remoteBinaryPath || '')
+          : String(gSsh.remoteBinaryPath || '~/.local/bin/claude');
+        remBinEl.placeholder = isProj ? String(gSsh.remoteBinaryPath || '~/.local/bin/claude') : '~/.local/bin/claude';
+      }
+      const timeoutEl =
+        typeof elSetClaudeSshTimeout !== 'undefined' && elSetClaudeSshTimeout
+          ? elSetClaudeSshTimeout
+          : document.getElementById('set-claude-ssh-timeout');
+      if (timeoutEl) {
+        const toVal = isProj ? pSsh.connectTimeoutSec : gSsh.connectTimeoutSec;
+        timeoutEl.value =
+          toVal !== undefined && toVal !== null ? String(toVal) : isProj ? '' : '10';
+        timeoutEl.placeholder = isProj && gSsh.connectTimeoutSec ? String(gSsh.connectTimeoutSec) : '10';
+      }
+      const sshBinEl =
+        typeof elSetClaudeSshBin !== 'undefined' && elSetClaudeSshBin
+          ? elSetClaudeSshBin
+          : document.getElementById('set-claude-ssh-bin');
+      if (sshBinEl) {
+        sshBinEl.value = String(gSsh.sshBinaryPath || '');
+      }
+      const remCwdEl =
+        typeof elSetClaudeSshRemoteCwd !== 'undefined' && elSetClaudeSshRemoteCwd
+          ? elSetClaudeSshRemoteCwd
+          : document.getElementById('set-claude-ssh-remote-cwd');
+      if (remCwdEl) {
+        remCwdEl.value = isProj ? String(pSsh.remoteCwd || '') : String(gSsh.remoteCwd || '/tmp');
+        remCwdEl.placeholder = isProj ? String(gSsh.remoteCwd || '/tmp') : '/tmp';
+      }
+      const maxPayEl =
+        typeof elSetClaudeSshMaxPayload !== 'undefined' && elSetClaudeSshMaxPayload
+          ? elSetClaudeSshMaxPayload
+          : document.getElementById('set-claude-ssh-max-payload');
+      if (maxPayEl) {
+        const mpVal = isProj ? pSsh.maxPayloadBytes : gSsh.maxPayloadBytes;
+        maxPayEl.value =
+          mpVal !== undefined && mpVal !== null ? String(mpVal) : isProj ? '' : '120000';
+        maxPayEl.placeholder = isProj && gSsh.maxPayloadBytes ? String(gSsh.maxPayloadBytes) : '120000';
+      }
+    }
+
+    const effTr = sshCapOk
+      ? typeof getClaudeDraftEffectiveTransport === 'function'
+        ? getClaudeDraftEffectiveTransport(isProj, claudeEff)
+        : String(claudeEff.transport || 'local')
+      : 'local';
+    const effSshMode = sshCapOk
+      ? typeof getClaudeDraftEffectiveSshMode === 'function'
+        ? getClaudeDraftEffectiveSshMode(isProj, claudeEff)
+        : String(claudeEff.ssh?.mode || 'stdin_review')
+      : 'stdin_review';
+    const effIsSsh = sshCapOk && effTr === 'ssh';
+    const showSshProbe = Boolean(effIsSsh || probe?.transport === 'ssh');
+
+    const transportGrpEl =
+      typeof elClaudeTransportGroup !== 'undefined' && elClaudeTransportGroup
+        ? elClaudeTransportGroup
+        : document.getElementById('claude-transport-group');
+    if (transportGrpEl) transportGrpEl.hidden = !sshCapOk;
+    const binRowEl =
+      typeof elClaudeBinaryRow !== 'undefined' && elClaudeBinaryRow
+        ? elClaudeBinaryRow
+        : document.getElementById('claude-binary-row');
+    if (binRowEl) binRowEl.hidden = effIsSsh;
+    const sshSecEl =
+      typeof elClaudeSshSection !== 'undefined' && elClaudeSshSection
+        ? elClaudeSshSection
+        : document.getElementById('claude-ssh-section');
+    if (sshSecEl) sshSecEl.hidden = !effIsSsh;
+    const sshLocalBinEl =
+      typeof elClaudeSshLocalBinRow !== 'undefined' && elClaudeSshLocalBinRow
+        ? elClaudeSshLocalBinRow
+        : document.getElementById('claude-ssh-local-bin-row');
+    if (sshLocalBinEl) sshLocalBinEl.hidden = isProj;
+    const sshBinInputEl =
+      typeof elSetClaudeSshBin !== 'undefined' && elSetClaudeSshBin
+        ? elSetClaudeSshBin
+        : document.getElementById('set-claude-ssh-bin');
+    if (sshBinInputEl) sshBinInputEl.disabled = isProj || claudeSaving;
+    const stdinSecEl =
+      typeof elClaudeSshStdinSection !== 'undefined' && elClaudeSshStdinSection
+        ? elClaudeSshStdinSection
+        : document.getElementById('claude-ssh-stdin-section');
+    if (stdinSecEl) stdinSecEl.hidden = !effIsSsh || effSshMode !== 'stdin_review';
+    const remoteSecEl =
+      typeof elClaudeSshRemoteSection !== 'undefined' && elClaudeSshRemoteSection
+        ? elClaudeSshRemoteSection
+        : document.getElementById('claude-ssh-remote-section');
+    if (remoteSecEl) remoteSecEl.hidden = !effIsSsh || effSshMode !== 'remote_workspace';
+
+    if (typeof syncClaudeTransportButtons === 'function') syncClaudeTransportButtons();
+    if (typeof syncClaudeSshModeButtons === 'function') syncClaudeSshModeButtons();
+    if (typeof syncClaudeSshSerialControls === 'function') syncClaudeSshSerialControls();
+    if (typeof renderClaudeSshMappingsList === 'function') {
+      renderClaudeSshMappingsList(isProj, claudeSaving || !sshCapOk);
+    }
+
+    const probeFound = Boolean(probe && (probe.found || probe.installed));
+    const gitBashMissing = Boolean(!showSshProbe && probe?.gitBash?.required && !probe?.gitBash?.available);
+    const sshUntested = Boolean(
+      showSshProbe && (!probe || probe.transport !== 'ssh' || probe.needsManualProbe || !probe.checked),
+    );
+
+    if (elClaudeStatusBadge) {
+      elClaudeStatusBadge.hidden = false;
+      if (!capOk) {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.codexBadgeReload;
+      } else if (showSshProbe) {
+        if (sshUntested) {
+          elClaudeStatusBadge.className = 'update-badge warn';
+          elClaudeStatusBadge.textContent = t.claudeSshBadgeUntested || 'SSH untested';
+        } else if (probeFound && !probe.probeError && probe.loginStatus?.loggedIn) {
+          elClaudeStatusBadge.className = 'update-badge ok';
+          elClaudeStatusBadge.textContent = t.claudeSshBadgeReady || 'SSH Ready';
+        } else if (probeFound && !probe.probeError) {
+          elClaudeStatusBadge.className = 'update-badge warn';
+          elClaudeStatusBadge.textContent = t.codexBadgeUnauth;
+        } else {
+          elClaudeStatusBadge.className = 'update-badge warn';
+          elClaudeStatusBadge.textContent = t.claudeSshBadgeFailed || 'SSH Error';
+        }
+      } else if (probeFound && gitBashMissing) {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.claudeBadgeGitBash;
+      } else if (probeFound && probe.loginStatus?.loggedIn) {
+        elClaudeStatusBadge.className = 'update-badge ok';
+        elClaudeStatusBadge.textContent = t.codexBadgeReady;
+      } else if (probeFound) {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.codexBadgeUnauth;
+      } else {
+        elClaudeStatusBadge.className = 'update-badge warn';
+        elClaudeStatusBadge.textContent = t.codexBadgeMissing;
+      }
+    }
+
+    const sshHostRowEl =
+      typeof elClaudeSshHostRow !== 'undefined' && elClaudeSshHostRow
+        ? elClaudeSshHostRow
+        : document.getElementById('claude-ssh-host-row');
+    const sshDirRowEl =
+      typeof elClaudeSshDirRow !== 'undefined' && elClaudeSshDirRow
+        ? elClaudeSshDirRow
+        : document.getElementById('claude-ssh-dir-row');
+    const sshClientRowEl =
+      typeof elClaudeSshClientRow !== 'undefined' && elClaudeSshClientRow
+        ? elClaudeSshClientRow
+        : document.getElementById('claude-ssh-client-row');
+    const sshActionsRowEl =
+      typeof elClaudeSshProbeActions !== 'undefined' && elClaudeSshProbeActions
+        ? elClaudeSshProbeActions
+        : document.getElementById('claude-ssh-probe-actions');
+
+    if (sshHostRowEl) sshHostRowEl.hidden = !showSshProbe;
+    if (sshDirRowEl) sshDirRowEl.hidden = !showSshProbe;
+    if (sshClientRowEl) sshClientRowEl.hidden = !showSshProbe;
+    if (sshActionsRowEl) sshActionsRowEl.hidden = !showSshProbe;
+
+    const valHostEl =
+      typeof elValClaudeSshProbeHost !== 'undefined' && elValClaudeSshProbeHost
+        ? elValClaudeSshProbeHost
+        : document.getElementById('val-claude-ssh-probe-host');
+    const hostInputNow =
+      typeof elSetClaudeSshHost !== 'undefined' && elSetClaudeSshHost
+        ? elSetClaudeSshHost.value
+        : '';
+    const portInputNow =
+      typeof elSetClaudeSshPort !== 'undefined' && elSetClaudeSshPort
+        ? elSetClaudeSshPort.value
+        : '';
+    const dispHost = String(probe?.sshHost || hostInputNow || claudeEff?.ssh?.host || '').trim();
+    const dispPort =
+      probe?.sshPort !== undefined && probe?.sshPort !== null
+        ? probe.sshPort
+        : String(portInputNow || '').trim() || claudeEff?.ssh?.port || null;
+
+    if (showSshProbe && valHostEl) {
+      const hostDisp = dispHost ? (dispPort ? `${dispHost}:${dispPort}` : dispHost) : '(unset)';
+      valHostEl.textContent = `${hostDisp} (${effSshMode})`;
+      valHostEl.title = dispHost;
+    }
+
+    if (elValClaudeBinStatus) {
+      if (showSshProbe) {
+        if (sshUntested) {
+          elValClaudeBinStatus.textContent = t.claudeSshBadgeUntested || 'Untested';
+          elValClaudeBinStatus.title = '';
+        } else if (probeFound) {
+          const verStr = probe.version ? `v${probe.version}` : 'Claude Code';
+          const remBin = probe.remoteBinaryPath || probe.binaryPath || 'claude';
+          elValClaudeBinStatus.textContent = `${verStr} (${remBin})`;
+          elValClaudeBinStatus.title = remBin;
+        } else {
+          elValClaudeBinStatus.textContent =
+            probe?.probeError || t.claudeDrawerSshMissingWarn || t.claudeBinMissing;
+          elValClaudeBinStatus.title = probe?.probeError || '';
+        }
+      } else if (probeFound) {
+        const verStr = probe.version ? `v${probe.version}` : 'Claude Code';
+        elValClaudeBinStatus.textContent = `${verStr} (${probe.binaryPath || probe.source || 'PATH'})`;
+        elValClaudeBinStatus.title = probe.binaryPath || '';
+      } else {
+        elValClaudeBinStatus.textContent = t.claudeBinMissing;
+        elValClaudeBinStatus.title = '';
+      }
+    }
+
+    if (elValClaudeAuthStatus) {
+      if (showSshProbe && sshUntested) {
+        elValClaudeAuthStatus.textContent = t.claudeSshBadgeUntested || 'Untested';
+      } else if (probe?.loginStatus?.loggedIn) {
+        elValClaudeAuthStatus.textContent = t.codexAuthOk(probe.loginStatus.authMode || '');
+      } else if (probeFound) {
+        elValClaudeAuthStatus.textContent = showSshProbe
+          ? t.claudeDrawerSshUnauthWarn || t.claudeAuthMissing
+          : t.claudeAuthMissing;
+      } else {
+        elValClaudeAuthStatus.textContent = showSshProbe
+          ? t.claudeSshBadgeFailed || 'Unavailable'
+          : t.claudeBinMissing;
+      }
+    }
+
+    const valDirEl =
+      typeof elValClaudeSshDirStatus !== 'undefined' && elValClaudeSshDirStatus
+        ? elValClaudeSshDirStatus
+        : document.getElementById('val-claude-ssh-dir-status');
+    if (showSshProbe && valDirEl) {
+      const cwdInputNow =
+        typeof elSetClaudeSshRemoteCwd !== 'undefined' && elSetClaudeSshRemoteCwd
+          ? elSetClaudeSshRemoteCwd.value.trim()
+          : '';
+      const dirPath = String(probe?.remoteWorkDir || cwdInputNow || claudeEff?.ssh?.remoteCwd || '/tmp');
+      if (sshUntested) {
+        valDirEl.textContent = dirPath;
+      } else {
+        const dirState = probe?.remoteDirOk
+          ? probe?.remoteDirWritable
+            ? t.claudeSshDirWritable || 'Writable'
+            : t.claudeSshDirReadonly || 'Read-only'
+          : t.claudeSshDirUnreachable || 'Unreachable';
+        const localeTag = probe?.remoteLocale ? ` [${probe.remoteLocale}]` : '';
+        valDirEl.textContent = `${dirPath} (${dirState})${localeTag}`;
+      }
+      valDirEl.title = dirPath;
+    }
+
+    const valClientEl =
+      typeof elValClaudeSshClientStatus !== 'undefined' && elValClaudeSshClientStatus
+        ? elValClaudeSshClientStatus
+        : document.getElementById('val-claude-ssh-client-status');
+    if (showSshProbe && valClientEl) {
+      const exeFound = Boolean(probe?.sshExecutable?.found || probe?.sshBinaryPath);
+      if (exeFound) {
+        const pStr = probe?.sshBinaryPath || probe?.sshExecutable?.binaryPath || 'ssh';
+        valClientEl.textContent =
+          typeof t.claudeSshClientFound === 'function' ? t.claudeSshClientFound(pStr) : pStr;
+        valClientEl.title = pStr;
+      } else if (sshUntested) {
+        valClientEl.textContent = t.claudeSshBadgeUntested || 'Untested';
+        valClientEl.title = '';
+      } else {
+        valClientEl.textContent = t.claudeSshClientMissing || 'ssh not detected';
+        valClientEl.title = '';
+      }
+    }
+
+    const valNoteEl =
+      typeof elValClaudeSshProbeNote !== 'undefined' && elValClaudeSshProbeNote
+        ? elValClaudeSshProbeNote
+        : document.getElementById('val-claude-ssh-probe-note');
+    if (showSshProbe && valNoteEl) {
+      if (sshUntested) {
+        valNoteEl.textContent = dispHost
+          ? t.claudeSshUntestedNote || 'Untested - click Test SSH Connection.'
+          : t.claudeSshNoHostNote || 'Configure SSH Host first, then click Test SSH Connection.';
+      } else if (probe?.probeError) {
+        valNoteEl.textContent = probe.probeError;
+      } else {
+        valNoteEl.textContent = probe?.checkedAt || '';
+      }
+    }
+
+    const testBtnEl =
+      typeof elBtnClaudeSshTest !== 'undefined' && elBtnClaudeSshTest
+        ? elBtnClaudeSshTest
+        : document.getElementById('btn-claude-ssh-test');
+    if (testBtnEl) {
+      testBtnEl.disabled = !capOk || claudeProbeLoading || claudeSaving;
+      testBtnEl.textContent = claudeProbeLoading
+        ? t.claudeSshTestingBtn || 'Testing SSH…'
+        : t.claudeSshTestBtn || 'Test SSH Connection';
+    }
+
+    if (elClaudeGitBashRow) {
+      const showGitBash = Boolean(!showSshProbe && probe?.gitBash?.required);
+      elClaudeGitBashRow.hidden = !showGitBash;
+      if (showGitBash && elValClaudeGitBashStatus) {
+        if (probe.gitBash.available) {
+          elValClaudeGitBashStatus.textContent = probe.gitBash.path || t.claudeGitBashOk;
+          elValClaudeGitBashStatus.title = probe.gitBash.path || '';
+        } else {
+          elValClaudeGitBashStatus.textContent = t.claudeGitBashMissing;
+          elValClaudeGitBashStatus.title = '';
+        }
+      }
+    }
+
+    if (elClaudeInstallHintRow) {
+      const showInstallHint = Boolean(capOk && !showSshProbe && !probeFound);
+      elClaudeInstallHintRow.hidden = !showInstallHint;
+      if (showInstallHint) {
+        if (elClaudeInstallCmdCode) {
+          elClaudeInstallCmdCode.textContent = resolvePreferredClaudeInstallCommand(probe);
+        }
+        if (elBtnClaudeCopyInstall) elBtnClaudeCopyInstall.textContent = t.codexCopyBtn;
+      }
+    }
+
+    if (elClaudeLoginHintRow) {
+      const showLoginHint = Boolean(capOk && !showSshProbe && probe && !probe.loginStatus?.loggedIn);
+      elClaudeLoginHintRow.hidden = !showLoginHint;
+      if (elClaudeLoginCmdCode) {
+        elClaudeLoginCmdCode.textContent = probe?.loginCommand || 'claude auth login';
+      }
+      if (elBtnClaudeCopyLogin) elBtnClaudeCopyLogin.textContent = t.codexCopyBtn;
+    }
+
+    if (elClaudeUnsupportedHint) {
+      elClaudeUnsupportedHint.hidden = capOk;
+      elClaudeUnsupportedHint.textContent = capOk ? '' : t.claudeUnsupportedHint;
     }
 
     if (elSetClaudeBinary) {
@@ -51365,10 +52992,13 @@
     }
     if (elBtnClaudeReset && !claudeSaving) {
       elBtnClaudeReset.textContent = isProj ? t.claudeResetProjectBtn : t.codexResetGlobalBtn;
+      const pSshObj = claudeEff.project?.ssh || {};
       const hasProjRuntimeOrDefault = Boolean(
         claudeEff.project?.worktreePermissionMode ||
           claudeEff.project?.defaultModel ||
-          claudeEff.project?.defaultEffort,
+          claudeEff.project?.defaultEffort ||
+          claudeEff.project?.transport ||
+          Object.keys(pSshObj).length > 0,
       );
       elBtnClaudeReset.disabled = !capOk || (isProj && !hasProjRuntimeOrDefault && !claudeDirtyByUser);
     }
@@ -51382,7 +53012,8 @@
           typeof p === 'object' &&
           ('found' in p || 'installed' in p) &&
           !p.probeError &&
-          !p.loginStatus?.error,
+          !p.loginStatus?.error &&
+          !(p.transport === 'ssh' && (p.needsManualProbe || !p.checked)),
       );
     const syncClaudeProbeUi = () => {
       if (typeof syncDispatchModelSelectForState === 'function') {
@@ -51406,6 +53037,27 @@
         renderModelMenu();
       }
     };
+
+    if (!forceRefresh) {
+      if (!loadedSettingsData && typeof settingsLoadInFlight !== 'undefined' && settingsLoadInFlight) {
+        await Promise.resolve(settingsLoadInFlight).catch(() => null);
+      }
+      const effTr = String(
+        (typeof getEffectiveClaudeSettingsSafe === 'function'
+          ? getEffectiveClaudeSettingsSafe()?.transport
+          : '') ||
+          lastClaudeProbe?.transport ||
+          'local',
+      )
+        .trim()
+        .toLowerCase();
+      // Never initiate background/implicit SSH network probes from UI triggers.
+      if (effTr === 'ssh') {
+        syncClaudeProbeUi();
+        return lastClaudeProbe;
+      }
+    }
+
     const cacheTtlMs = 60_000;
     const loadedAt = Number(claudeProbeLoadedAt) || 0;
     if (
@@ -51418,36 +53070,108 @@
       return lastClaudeProbe;
     }
     if (claudeProbeInFlight && !forceRefresh) return claudeProbeInFlight;
+
+    const scopeInfo =
+      typeof getClaudeSettingsScopeInfo === 'function'
+        ? getClaudeSettingsScopeInfo()
+        : {
+            claudeEff:
+              (typeof getCurrentEffectiveSettings === 'function'
+                ? getCurrentEffectiveSettings()?.claude
+                : null) || {},
+            isProj: false,
+          };
+    const { claudeEff, isProj } = scopeInfo;
+    const sshCapOk =
+      typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
+    const effTr =
+      settingsScreenOpen && sshCapOk && typeof getClaudeDraftEffectiveTransport === 'function'
+        ? getClaudeDraftEffectiveTransport(isProj, claudeEff)
+        : String(claudeEff?.transport || 'local').trim().toLowerCase();
+    const isSshTarget = effTr === 'ssh';
+
     const seq = ++claudeProbeReqSeq;
     const isLatestReq = () => seq === claudeProbeReqSeq;
     claudeProbeLoading = true;
+    if (settingsScreenOpen && isSshTarget) {
+      renderClaudeSettingsCard(false);
+    }
     const req = (async () => {
       try {
-        const qs = new URLSearchParams(forceRefresh ? { refresh: '1' } : {});
-        const url = `/api/claude_probe${qs.toString() ? `?${qs}` : ''}`;
-        const { data } = await fetchJsonWithTimeout(
-          url,
-          { method: 'GET' },
-          { timeoutMs: API_READ_TIMEOUT_MS },
-        );
+        let fetched;
+        if (isSshTarget) {
+          const timeoutSecRaw = Number(
+            elSetClaudeSshTimeout?.value?.trim() || claudeEff?.ssh?.connectTimeoutSec || 10,
+          );
+          const timeoutSec =
+            Number.isInteger(timeoutSecRaw) && timeoutSecRaw >= 1 && timeoutSecRaw <= 120
+              ? timeoutSecRaw
+              : 10;
+          const probeTimeoutMs = Math.max(API_READ_TIMEOUT_MS, (timeoutSec + 8) * 1000);
+          const draftScope = settingsScreenOpen && isProj ? 'project' : 'global';
+          const baseProbePayload = isProj
+            ? buildScopePayload({ forceRefresh: true }, { stripUnmatchedHostConv: true })
+            : { forceRefresh: true };
+          const postBody =
+            settingsScreenOpen && claudeDirtyByUser
+              ? {
+                  ...baseProbePayload,
+                  transport: claudeDraftTransport,
+                  ssh: buildClaudeSshSettingsDraftFromInputs(draftScope, claudeEff),
+                }
+              : baseProbePayload;
+          fetched = await fetchJsonWithTimeout(
+            '/api/claude_probe',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(postBody),
+            },
+            { timeoutMs: probeTimeoutMs },
+          );
+        } else {
+          const qs = new URLSearchParams(forceRefresh ? { refresh: '1' } : {});
+          const url = `/api/claude_probe${qs.toString() ? `?${qs}` : ''}`;
+          fetched = await fetchJsonWithTimeout(
+            url,
+            { method: 'GET' },
+            { timeoutMs: API_READ_TIMEOUT_MS },
+          );
+        }
+        const data = fetched?.data;
         if (!isLatestReq()) {
           return lastClaudeProbe || data?.claude || data;
         }
         if (data?.locale) applyLocale(data.locale);
         inspectServerInfo(data, { expectServerInfo: false });
+        if (!data?.ok && data?.error && elClaudeSettingsErr && settingsScreenOpen) {
+          elClaudeSettingsErr.hidden = false;
+          elClaudeSettingsErr.textContent = data.error;
+        }
         const claudeObj =
-          data?.claude && typeof data.claude === 'object' ? data.claude : data;
+          data?.claude && typeof data.claude === 'object'
+            ? data.claude
+            : data?.claudeProbe && typeof data.claudeProbe === 'object'
+              ? data.claudeProbe
+              : data;
         if (claudeObj && typeof claudeObj === 'object' && ('found' in claudeObj || 'installed' in claudeObj)) {
           lastClaudeProbe = claudeObj;
           claudeProbeLoadedAt = isHealthyProbeData(claudeObj) ? Date.now() : 0;
           syncClaudeProbeUi();
         }
         return claudeObj;
-      } catch {
+      } catch (err) {
+        if (isLatestReq() && err?.message && elClaudeSettingsErr && settingsScreenOpen) {
+          elClaudeSettingsErr.hidden = false;
+          elClaudeSettingsErr.textContent = err.message;
+        }
         return null;
       } finally {
         if (isLatestReq()) {
           claudeProbeLoading = false;
+          if (settingsScreenOpen) {
+            renderClaudeSettingsCard(false);
+          }
         }
         if (claudeProbeInFlight === req) {
           claudeProbeInFlight = null;
@@ -51465,10 +53189,14 @@
       flashClaudeToast(t.claudeUnsupportedHint, 'warn', 3600);
       return;
     }
+    const sshCapOk =
+      typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
+    const effClaudeNow = loadedSettingsData?.effective?.claude || {};
     const scopeKey =
       loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
     const activeScope = settingsScope === 'project' && scopeKey ? 'project' : 'global';
-    const prevBinaryPath = String(loadedSettingsData?.effective?.claude?.binaryPath || '').trim();
+    const isProj = activeScope === 'project';
+    const prevBinaryPath = String(effClaudeNow.binaryPath || '').trim();
 
     claudeSaving = true;
     clearClaudeToast();
@@ -51492,19 +53220,58 @@
         }
         return sanitizeDraftClaudeModel(raw);
       };
+      const sshResetCfg = isProj
+        ? {
+            mode: 'inherit',
+            host: '',
+            port: null,
+            remoteBinaryPath: '',
+            remoteCwd: '',
+            connectTimeoutSec: null,
+            maxPayloadBytes: null,
+            serialOnly: null,
+            pathMappings: null,
+          }
+        : {
+            mode: 'stdin_review',
+            host: '',
+            port: null,
+            sshBinaryPath: '',
+            remoteBinaryPath: '~/.local/bin/claude',
+            remoteCwd: '/tmp',
+            connectTimeoutSec: 10,
+            maxPayloadBytes: 120000,
+            serialOnly: true,
+            pathMappings: [],
+          };
       const claudeCfg = reset
         ? {
-            ...(activeScope === 'global' ? { binaryPath: '' } : {}),
-            worktreePermissionMode: activeScope === 'global' ? 'bypassPermissions' : '',
+            ...(!isProj ? { binaryPath: '' } : {}),
+            ...(sshCapOk
+              ? {
+                  transport: isProj ? 'inherit' : 'local',
+                  ssh: sshResetCfg,
+                }
+              : {}),
+            worktreePermissionMode: !isProj ? 'bypassPermissions' : '',
             defaultModel: '',
             defaultEffort: '',
           }
         : {
-            ...(activeScope === 'global' && elSetClaudeBinary
+            ...(!isProj && elSetClaudeBinary
               ? { binaryPath: String(elSetClaudeBinary.value || '').trim() }
               : {}),
+            ...(sshCapOk
+              ? {
+                  transport: claudeDraftTransport,
+                  ...(getClaudeDraftEffectiveTransport(isProj, effClaudeNow) === 'ssh' ||
+                  claudeDraftTransport === 'ssh'
+                    ? { ssh: buildClaudeSshSettingsDraftFromInputs(activeScope, effClaudeNow) }
+                    : {}),
+                }
+              : {}),
             worktreePermissionMode:
-              activeScope === 'project' && claudeDraftPermMode === 'follow'
+              isProj && claudeDraftPermMode === 'follow'
                 ? ''
                 : claudeDraftPermMode || 'bypassPermissions',
             defaultModel: readSelectedDefaultModel(),
@@ -51551,7 +53318,14 @@
       ) {
         lastClaudeProbe = res.claudeProbe;
         claudeProbeLoadedAt =
-          !res.claudeProbe.probeError && !res.claudeProbe.loginStatus?.error ? Date.now() : 0;
+          !res.claudeProbe.probeError &&
+          !res.claudeProbe.loginStatus?.error &&
+          !(
+            res.claudeProbe.transport === 'ssh' &&
+            (res.claudeProbe.needsManualProbe || !res.claudeProbe.checked)
+          )
+            ? Date.now()
+            : 0;
       }
       claudeDirtyByUser = false;
       if (typeof syncDispatchModelSelectForState === 'function') {
@@ -51559,12 +53333,16 @@
       } else if (typeof populateDispatchModelSelect === 'function') {
         populateDispatchModelSelect();
       }
+      if (typeof syncDispatchModeUi === 'function') {
+        syncDispatchModeUi();
+      }
       renderClaudeSettingsCard(true);
       if (settingsScreenOpen && typeof renderSettingsScreen === 'function') {
         renderSettingsScreen(false);
       }
       const nextBinaryPath = String(res.effective?.claude?.binaryPath || '').trim();
-      if (reset || nextBinaryPath !== prevBinaryPath) {
+      const nextTransport = String(res.effective?.claude?.transport || 'local').trim().toLowerCase();
+      if ((reset || nextBinaryPath !== prevBinaryPath) && nextTransport !== 'ssh') {
         claudeProbeLoadedAt = 0;
         loadClaudeProbe(true);
       }
@@ -51588,16 +53366,94 @@
     }
   }
 
+  if (elBtnClaudeSshTest) {
+    elBtnClaudeSshTest.addEventListener('click', async () => {
+      if (elClaudeSettingsErr) {
+        elClaudeSettingsErr.hidden = true;
+        elClaudeSettingsErr.textContent = '';
+      }
+      await loadClaudeProbe(true);
+    });
+  }
   if (elBtnClaudeRefresh) {
     elBtnClaudeRefresh.addEventListener('click', async () => {
       elBtnClaudeRefresh.disabled = true;
       elBtnClaudeRefresh.classList.add('spinning');
+      if (elClaudeSettingsErr) {
+        elClaudeSettingsErr.hidden = true;
+        elClaudeSettingsErr.textContent = '';
+      }
       try {
         await loadClaudeProbe(true);
       } finally {
         elBtnClaudeRefresh.disabled = false;
         elBtnClaudeRefresh.classList.remove('spinning');
       }
+    });
+  }
+  for (const [btn, trVal] of [
+    [elBtnClaudeTrInherit, 'inherit'],
+    [elBtnClaudeTrLocal, 'local'],
+    [elBtnClaudeTrSsh, 'ssh'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      claudeDraftTransport = trVal;
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  for (const [btn, modeVal] of [
+    [elBtnClaudeSshModeInherit, 'inherit'],
+    [elBtnClaudeSshModeStdin, 'stdin_review'],
+    [elBtnClaudeSshModeRemote, 'remote_workspace'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      claudeDraftSshMode = modeVal;
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  for (const inp of [
+    elSetClaudeSshHost,
+    elSetClaudeSshPort,
+    elSetClaudeSshRemoteBin,
+    elSetClaudeSshTimeout,
+    elSetClaudeSshBin,
+    elSetClaudeSshRemoteCwd,
+    elSetClaudeSshMaxPayload,
+  ]) {
+    if (!inp) continue;
+    inp.addEventListener('input', () => {
+      claudeDirtyByUser = true;
+    });
+  }
+  if (elBtnClaudeSshAddMapping) {
+    elBtnClaudeSshAddMapping.addEventListener('click', () => {
+      if (claudeDraftSshMappings.length >= MAX_CLAUDE_SSH_PATH_MAPPINGS) return;
+      claudeDraftSshMappings.push({ localPrefix: '', remotePrefix: '' });
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  if (elBtnClaudeSshSerialSwitch) {
+    elBtnClaudeSshSerialSwitch.addEventListener('click', () => {
+      claudeDraftSshSerial = claudeDraftSshSerial === 'false' ? 'true' : 'false';
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  for (const [btn, serVal] of [
+    [elBtnClaudeSshSerialInherit, 'inherit'],
+    [elBtnClaudeSshSerialOn, 'true'],
+    [elBtnClaudeSshSerialOff, 'false'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      claudeDraftSshSerial = serVal;
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
     });
   }
   if (elBtnClaudeCopyInstall) {

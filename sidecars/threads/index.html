@@ -184,6 +184,34 @@
           </select>
           <div id="f-claude-perm-hint" class="settings-field-hint"></div>
         </div>
+        <div id="f-claude-ssh-block-alert" class="claude-ssh-block-alert" role="alert" hidden></div>
+        <div id="f-claude-ssh-remote-hint" class="claude-ssh-remote-hint" hidden></div>
+        <div id="f-claude-ssh-context-box" class="claude-ssh-context-box" hidden>
+          <div class="field settings-model-group">
+            <label id="lbl-f-claude-ssh-ctx-mode" for="f-claude-ssh-ctx-mode" class="settings-sublabel">SSH review context</label>
+            <select id="f-claude-ssh-ctx-mode">
+              <option value="prompt_only">Prompt only (no local diff/files)</option>
+              <option value="unstaged">Unstaged git diff</option>
+              <option value="staged">Staged git diff (--cached)</option>
+              <option value="head">Latest commit (HEAD)</option>
+              <option value="range">Commit range (gitRange)</option>
+              <option value="files">Selected workspace files</option>
+            </select>
+          </div>
+          <div id="f-claude-ssh-range-row" class="field settings-model-group" hidden>
+            <label id="lbl-f-claude-ssh-range" for="f-claude-ssh-range" class="settings-sublabel">Git range</label>
+            <input id="f-claude-ssh-range" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="main..HEAD">
+          </div>
+          <div id="f-claude-ssh-files-row" class="field settings-model-group" hidden>
+            <label id="lbl-f-claude-ssh-files" for="f-claude-ssh-files" class="settings-sublabel">Workspace relative file paths (one per line)</label>
+            <textarea id="f-claude-ssh-files" class="codex-path-input mono" rows="2" spellcheck="false" placeholder="lib/store.mjs&#10;sidecars/threads/app.js"></textarea>
+          </div>
+          <div class="claude-ssh-preview-bar">
+            <button type="button" id="btn-claude-ssh-preview" class="btn-secondary btn-xs">Preview Payload</button>
+            <span id="f-claude-ssh-preview-meta" class="settings-field-hint"></span>
+          </div>
+          <div id="claude-ssh-preview-result" class="claude-ssh-preview-result" hidden></div>
+        </div>
         <div class="field">
           <label id="lbl-f-prompt" for="f-prompt">Task instructions</label>
           <textarea id="f-prompt" rows="3"></textarea>
@@ -381,6 +409,7 @@
         </button>
         <span id="chat-tid" class="hdr-tid"></span>
         <span id="chat-engine-badge" class="o2-engine-badge" hidden>Codex</span>
+        <span id="chat-ssh-badge" class="o2-ssh-pill" hidden></span>
         <span id="chat-title-text" class="hdr-title"></span>
       </div>
 
@@ -672,6 +701,10 @@
         </div>
 
         <div id="claude-probe-box" class="codex-probe-box">
+          <div id="claude-ssh-host-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-probe-host" class="update-meta-key">SSH Host</span>
+            <span id="val-claude-ssh-probe-host" class="update-meta-val mono"></span>
+          </div>
           <div class="codex-probe-row">
             <span id="lbl-claude-bin-status" class="update-meta-key">CLI</span>
             <span id="val-claude-bin-status" class="update-meta-val mono"></span>
@@ -680,9 +713,21 @@
             <span id="lbl-claude-auth-status" class="update-meta-key">Auth</span>
             <span id="val-claude-auth-status" class="update-meta-val"></span>
           </div>
+          <div id="claude-ssh-dir-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-dir-status" class="update-meta-key">Remote Dir</span>
+            <span id="val-claude-ssh-dir-status" class="update-meta-val mono"></span>
+          </div>
+          <div id="claude-ssh-client-row" class="codex-probe-row" hidden>
+            <span id="lbl-claude-ssh-client-status" class="update-meta-key">Local ssh</span>
+            <span id="val-claude-ssh-client-status" class="update-meta-val mono"></span>
+          </div>
           <div id="claude-gitbash-row" class="codex-probe-row" hidden>
             <span id="lbl-claude-gitbash-status" class="update-meta-key">Git Bash</span>
             <span id="val-claude-gitbash-status" class="update-meta-val mono"></span>
+          </div>
+          <div id="claude-ssh-probe-actions" class="codex-login-hint-row claude-ssh-probe-actions" hidden>
+            <span id="val-claude-ssh-probe-note" class="update-meta-val"></span>
+            <button type="button" id="btn-claude-ssh-test" class="btn-secondary btn-xs">Test SSH Connection</button>
           </div>
           <div id="claude-install-hint-row" class="codex-login-hint-row" hidden>
             <code id="claude-install-cmd-code" class="codex-login-cmd"></code>
@@ -694,10 +739,112 @@
           </div>
         </div>
 
-        <div class="field settings-model-group">
+        <div id="claude-transport-group" class="field settings-model-group">
+          <div id="lbl-claude-transport-grp" class="settings-group-label">Transport Mode</div>
+          <div id="set-claude-transport-seg" class="seg-group claude-transport-seg" role="tablist">
+            <button type="button" role="tab" class="seg-btn" data-transport="inherit" id="btn-claude-tr-inherit" aria-selected="false" hidden>Follow Global</button>
+            <button type="button" role="tab" class="seg-btn active" data-transport="local" id="btn-claude-tr-local" aria-selected="true">Local CLI</button>
+            <button type="button" role="tab" class="seg-btn" data-transport="ssh" id="btn-claude-tr-ssh" aria-selected="false">SSH Remote</button>
+          </div>
+          <div id="desc-claude-transport" class="settings-field-hint"></div>
+        </div>
+
+        <div id="claude-binary-row" class="field settings-model-group">
           <label id="lbl-set-claude-binary" for="set-claude-binary" class="settings-sublabel">Binary path override (optional)</label>
           <input id="set-claude-binary" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect claude / PATH / local install">
           <div id="desc-set-claude-binary" class="settings-field-hint"></div>
+        </div>
+
+        <div id="claude-ssh-section" class="claude-ssh-section" hidden>
+          <div class="field settings-model-group">
+            <div id="lbl-claude-ssh-mode-grp" class="settings-group-label">SSH Execution Mode</div>
+            <div id="set-claude-ssh-mode-seg" class="seg-group claude-ssh-mode-seg" role="tablist">
+              <button type="button" role="tab" class="seg-btn" data-ssh-mode="inherit" id="btn-claude-ssh-mode-inherit" aria-selected="false" hidden>Follow Global</button>
+              <button type="button" role="tab" class="seg-btn active" data-ssh-mode="stdin_review" id="btn-claude-ssh-mode-stdin" aria-selected="true">Isolated Stdin Review</button>
+              <button type="button" role="tab" class="seg-btn" data-ssh-mode="remote_workspace" id="btn-claude-ssh-mode-remote" aria-selected="false">Remote Workspace</button>
+            </div>
+            <div id="desc-claude-ssh-mode" class="settings-field-hint"></div>
+          </div>
+
+          <div class="claude-ssh-grid">
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-host" for="set-claude-ssh-host" class="settings-sublabel">SSH Host</label>
+              <input id="set-claude-ssh-host" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="work-vm">
+            </div>
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-port" for="set-claude-ssh-port" class="settings-sublabel">Port (optional)</label>
+              <input id="set-claude-ssh-port" class="dossier-auto-num-input mono" type="number" min="1" max="65535" step="1" placeholder="22">
+            </div>
+          </div>
+
+          <div class="claude-ssh-grid">
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-remote-bin" for="set-claude-ssh-remote-bin" class="settings-sublabel">Remote Claude Path</label>
+              <input id="set-claude-ssh-remote-bin" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="~/.local/bin/claude">
+            </div>
+            <div class="field dossier-auto-field">
+              <label id="lbl-set-claude-ssh-timeout" for="set-claude-ssh-timeout" class="settings-sublabel">Connect Timeout (s)</label>
+              <input id="set-claude-ssh-timeout" class="dossier-auto-num-input mono" type="number" min="1" max="120" step="1" placeholder="10">
+            </div>
+          </div>
+
+          <div id="claude-ssh-local-bin-row" class="field settings-model-group">
+            <label id="lbl-set-claude-ssh-bin" for="set-claude-ssh-bin" class="settings-sublabel">Local ssh Path (global, optional)</label>
+            <input id="set-claude-ssh-bin" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="Auto-detect ssh / OpenSSH">
+            <div id="desc-set-claude-ssh-bin" class="settings-field-hint"></div>
+          </div>
+
+          <div id="claude-ssh-stdin-section" class="claude-ssh-subsection">
+            <div class="claude-ssh-grid">
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-remote-cwd" for="set-claude-ssh-remote-cwd" class="settings-sublabel">Remote Workdir</label>
+                <input id="set-claude-ssh-remote-cwd" class="codex-path-input mono" type="text" autocomplete="off" spellcheck="false" placeholder="/tmp">
+              </div>
+              <div class="field dossier-auto-field">
+                <label id="lbl-set-claude-ssh-max-payload" for="set-claude-ssh-max-payload" class="settings-sublabel">Max Payload Bytes</label>
+                <input id="set-claude-ssh-max-payload" class="dossier-auto-num-input mono" type="number" min="256" max="2000000" step="1024" placeholder="120000">
+              </div>
+            </div>
+            <div id="claude-ssh-stdin-lock-note" class="claude-ssh-lock-banner"></div>
+          </div>
+
+          <div id="claude-ssh-remote-section" class="claude-ssh-subsection" hidden>
+            <div class="claude-ssh-mapping-head">
+              <span id="lbl-claude-ssh-mappings-grp" class="settings-sublabel">Path Mappings (Local -&gt; Remote POSIX)</span>
+              <span class="claude-ssh-mapping-head-right">
+                <span id="val-claude-ssh-mappings-count" class="update-meta-val mono">0/16</span>
+                <button type="button" id="btn-claude-ssh-add-mapping" class="btn-secondary btn-xs">+ Add Mapping</button>
+              </span>
+            </div>
+            <div id="claude-ssh-mappings-list" class="claude-ssh-mappings-list"></div>
+            <div id="desc-claude-ssh-mappings" class="settings-field-hint"></div>
+            <div id="claude-ssh-serial-row" class="dossier-auto-review-field">
+              <div class="dossier-auto-review-row">
+                <div class="dossier-auto-review-copy">
+                  <span id="lbl-set-claude-ssh-serial" class="settings-sublabel">Serial Execution Only</span>
+                  <span id="desc-set-claude-ssh-serial" class="settings-field-hint"></span>
+                </div>
+                <button
+                  type="button"
+                  id="btn-claude-ssh-serial-switch"
+                  class="pt-switch"
+                  role="switch"
+                  aria-checked="true"
+                  aria-labelledby="lbl-set-claude-ssh-serial"
+                  aria-describedby="desc-set-claude-ssh-serial"
+                >
+                  <span class="pt-switch-track" aria-hidden="true">
+                    <span class="pt-switch-thumb"></span>
+                  </span>
+                </button>
+              </div>
+              <div id="claude-ssh-serial-seg" class="seg-group dossier-auto-review-seg" role="tablist" hidden>
+                <button type="button" role="tab" class="seg-btn active" data-serial-mode="inherit" id="btn-claude-ssh-serial-inherit" aria-selected="true">Follow Global</button>
+                <button type="button" role="tab" class="seg-btn" data-serial-mode="true" id="btn-claude-ssh-serial-on" aria-selected="false">Serial Only</button>
+                <button type="button" role="tab" class="seg-btn" data-serial-mode="false" id="btn-claude-ssh-serial-off" aria-selected="false">Parallel</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="field settings-model-group">

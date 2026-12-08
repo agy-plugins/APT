@@ -75,6 +75,7 @@ import {
   migrateProjectMemory,
   normalizeThreadType,
   parseAndValidateRawScopeInputs,
+  previewClaudeSshReviewContextForScope,
   probeClaudeEnvironment,
   probeCodexEnvironment,
   readMemoryTopic,
@@ -88,6 +89,7 @@ import {
   resetClaudeProbeCache,
   resetCodexProbeCache,
   resolveAppLocale,
+  resolveClaudeProbeContextForScope,
   resolveProjectScope,
   saveSettingsWithFastResponse,
   sendThreadMessage,
@@ -109,7 +111,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 28;
+const SERVER_API_REVISION = 29;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -133,6 +135,7 @@ const SERVER_CAPABILITIES = [
   'batch_archive_worktrees',
   'codex_engine',
   'claude_engine',
+  'claude_ssh_transport',
   'external_codex_sessions',
   'external_codex_archive',
   'dual_install_guard',
@@ -1254,6 +1257,33 @@ async function handleDispatch(data = {}) {
         throw err;
       }
     }
+    let parsedReviewContext;
+    if (
+      data.reviewContext !== undefined &&
+      data.reviewContext !== null &&
+      data.reviewContext !== ''
+    ) {
+      if (typeof data.reviewContext === 'string') {
+        const trimmedCtx = data.reviewContext.trim();
+        if (trimmedCtx) {
+          try {
+            parsedReviewContext = JSON.parse(trimmedCtx);
+          } catch {
+            const err = new Error('Invalid JSON in `reviewContext`.');
+            err.code = 'invalid_request';
+            err.statusCode = 400;
+            throw err;
+          }
+        }
+      } else if (typeof data.reviewContext === 'object' && !Array.isArray(data.reviewContext)) {
+        parsedReviewContext = data.reviewContext;
+      } else {
+        const err = new Error('Invalid `reviewContext`: expected an object or JSON string.');
+        err.code = 'invalid_request';
+        err.statusCode = 400;
+        throw err;
+      }
+    }
     const thread = await dispatchThread({
       workspacePath: data.workspacePath || data.workspace || '',
       workspaceKey: data.workspaceKey || data.scopeKey || '',
@@ -1273,6 +1303,7 @@ async function handleDispatch(data = {}) {
       permissionMode: rawPermissionMode,
       sandboxMode: data.sandboxMode || '',
       taskId: data.taskId || '',
+      ...(parsedReviewContext !== undefined ? { reviewContext: parsedReviewContext } : {}),
       ...(hasExplicitCreateWt ? { createWorktree: explicitCreateWt } : {}),
     });
     return { ok: true, locale: resolveAppLocale(), thread, serverInfo: buildServerInfo() };
@@ -1281,6 +1312,15 @@ async function handleDispatch(data = {}) {
       ok: false,
       statusCode: inferTaskErrorStatusCode(err),
       errorCode: inferTaskErrorCode(err),
+      ...(Array.isArray(err?.findings) && err.findings.length > 0
+        ? {
+            secretHit: {
+              rule: String(err.findings[0]?.rule || ''),
+              path: String(err.findings[0]?.path || ''),
+              line: Number(err.findings[0]?.line) || 0,
+            },
+          }
+        : {}),
       error: err.message,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
@@ -1567,8 +1607,12 @@ function withSoftTimeout(promise, timeoutMs, fallback = null) {
   });
 }
 
-function buildClaudeProbePayload(probe, fallbackError = '') {
+function buildClaudeProbePayload(probe, fallbackError = '', probeCtx = null) {
   const src = probe && typeof probe === 'object' ? probe : {};
+  const effClaude = probeCtx?.effectiveClaude && typeof probeCtx.effectiveClaude === 'object' ? probeCtx.effectiveClaude : {};
+  const effSsh = effClaude?.ssh && typeof effClaude.ssh === 'object' ? effClaude.ssh : {};
+  const transport = String(src.transport || effClaude.transport || 'local').trim() || 'local';
+  const isSsh = transport === 'ssh';
   const installCommands =
     src.installCommands && typeof src.installCommands === 'object'
       ? src.installCommands
@@ -1580,18 +1624,67 @@ function buildClaudeProbePayload(probe, fallbackError = '') {
   const gitBash =
     src.gitBash && typeof src.gitBash === 'object'
       ? src.gitBash
-      : { required: process.platform === 'win32', available: false, path: '', source: '' };
+      : isSsh
+        ? { required: false, available: true, path: '', source: 'ssh_not_required' }
+        : { required: process.platform === 'win32', available: false, path: '', source: '' };
   const config =
     src.config && typeof src.config === 'object'
       ? src.config
       : { exists: false, model: '', effortLevel: '' };
+  const sshExecutable =
+    src.sshExecutable && typeof src.sshExecutable === 'object'
+      ? {
+          found: Boolean(src.sshExecutable.found),
+          binaryPath: String(src.sshExecutable.binaryPath || ''),
+          source: String(src.sshExecutable.source || ''),
+        }
+      : { found: false, binaryPath: '', source: '' };
+  const remoteDir =
+    src.remoteDir && typeof src.remoteDir === 'object'
+      ? {
+          path: String(src.remoteDir.path || probeCtx?.remoteWorkDir || effSsh.remoteCwd || ''),
+          ok: Boolean(src.remoteDir.ok),
+          writable: Boolean(src.remoteDir.writable),
+        }
+      : {
+          path: String(probeCtx?.remoteWorkDir || effSsh.remoteCwd || ''),
+          ok: false,
+          writable: false,
+        };
+  const localeInfo =
+    src.locale && typeof src.locale === 'object'
+      ? { ok: Boolean(src.locale.ok), lang: String(src.locale.lang || '') }
+      : { ok: false, lang: '' };
   const found = Boolean(src.installed ?? src.found);
+  const checked = isSsh
+    ? Boolean(src.probed || (!src.cacheOnly && (src.checkedAt || src.probeError || fallbackError)))
+    : Boolean(src.checkedAt || found);
+  const needsManualProbe = isSsh && !checked;
   return {
     found,
     installed: found,
-    binaryPath: String(src.binaryPath || ''),
-    source: String(src.source || ''),
-    resolvedType: String(src.resolvedType || ''),
+    transport,
+    sshMode: String(src.sshMode || effSsh.mode || 'stdin_review'),
+    sshHost: String(src.host ?? effSsh.host ?? ''),
+    sshPort: src.port !== undefined && src.port !== null ? src.port : effSsh.port ?? null,
+    sshBinaryPath: String(sshExecutable.binaryPath || effSsh.sshBinaryPath || ''),
+    sshExecutable,
+    remoteBinaryPath: String(effSsh.remoteBinaryPath || (isSsh ? src.binaryPath : '') || ''),
+    remoteCwd: String(effSsh.remoteCwd || ''),
+    remoteWorkDir: String(remoteDir.path || ''),
+    remoteWorkDirMapped: Boolean(probeCtx?.remoteWorkDirMapped),
+    remoteDirOk: Boolean(remoteDir.ok),
+    remoteDirWritable: Boolean(remoteDir.writable),
+    remoteDir,
+    remoteLocale: String(localeInfo.lang || ''),
+    remoteLocaleOk: Boolean(localeInfo.ok),
+    locale: localeInfo,
+    checked,
+    needsManualProbe,
+    cached: Boolean(src.cached),
+    binaryPath: String(src.binaryPath || (isSsh ? effSsh.remoteBinaryPath || '' : '')),
+    source: String(src.source || (isSsh ? 'ssh' : '')),
+    resolvedType: String(src.resolvedType || (isSsh ? 'ssh' : '')),
     configuredPath: String(src.configuredPath || ''),
     version: String(src.version || ''),
     loginStatus,
@@ -1613,10 +1706,25 @@ async function handleSettings(data = {}) {
     const scopeKey = await resolveSettingsScopeKey(data);
     const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
     const settings = loadSettings();
-    const configuredClaudePath = String(settings?.claude?.binaryPath || '').trim();
-    if (forceRefresh) {
+    const probeCtxRes = await resolveClaudeProbeContextForScope({
+      ...data,
+      workspaceKey: data.workspaceKey || scopeKey || '',
+    }).catch(() => null);
+    const probeCtx = probeCtxRes?.ok ? probeCtxRes : null;
+    const effClaude = probeCtx?.effectiveClaude || settings?.claude || {};
+    const isSshTransport = effClaude.transport === 'ssh';
+    if (forceRefresh && !isSshTransport) {
       resetClaudeProbeCache();
     }
+    // Never spawn implicit SSH network calls on settings load: SSH uses unexpired cache only.
+    const claudeProbeOpts = {
+      configuredPath: String(effClaude.binaryPath || '').trim(),
+      transport: effClaude.transport || 'local',
+      ssh: effClaude.ssh,
+      remoteWorkDir: probeCtx?.remoteWorkDir || '',
+      forceRefresh: isSshTransport ? false : forceRefresh,
+      cacheOnly: isSshTransport,
+    };
     const [effective, rawClaudeProbe] = await Promise.all([
       getEffectiveSettings({
         ...scopeOpts,
@@ -1625,8 +1733,7 @@ async function handleSettings(data = {}) {
       }),
       withSoftTimeout(
         probeClaudeEnvironment({
-          configuredPath: configuredClaudePath,
-          forceRefresh,
+          ...claudeProbeOpts,
           skipSystemPathLookup: true,
         }),
         1200,
@@ -1638,7 +1745,13 @@ async function handleSettings(data = {}) {
       locale: resolveAppLocale(),
       settings,
       effective,
-      claudeProbe: rawClaudeProbe ? buildClaudeProbePayload(rawClaudeProbe) : null,
+      claudeProbe: rawClaudeProbe
+        ? buildClaudeProbePayload(rawClaudeProbe, '', {
+            effectiveClaude: effective?.claude || effClaude,
+            remoteWorkDir: probeCtx?.remoteWorkDir || '',
+            remoteWorkDirMapped: probeCtx?.remoteWorkDirMapped || false,
+          })
+        : null,
       scopeKey: effective.scopeKey || scopeKey || '',
       projectName: effective.projectName || '',
       scopeLabel: effective.scopeLabel || '',
@@ -1713,18 +1826,61 @@ registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
 
 async function handleSaveSettings(data = {}) {
   try {
-    const prevClaudePath = String(loadSettings()?.claude?.binaryPath || '').trim();
+    const prevProbeCtxRes = await resolveClaudeProbeContextForScope(data).catch(() => null);
+    const prevEffClaude = prevProbeCtxRes?.ok ? prevProbeCtxRes.effectiveClaude : null;
+    const prevClaudePath = String(
+      prevEffClaude?.binaryPath ?? loadSettings()?.claude?.binaryPath ?? '',
+    ).trim();
+    const prevSshSig = JSON.stringify([
+      prevEffClaude?.transport || 'local',
+      prevEffClaude?.ssh?.mode || '',
+      prevEffClaude?.ssh?.host || '',
+      prevEffClaude?.ssh?.port ?? null,
+      prevEffClaude?.ssh?.sshBinaryPath || '',
+      prevEffClaude?.ssh?.remoteBinaryPath || '',
+      prevEffClaude?.ssh?.remoteCwd || '',
+      prevEffClaude?.ssh?.connectTimeoutSec ?? null,
+    ]);
     const res = await saveSettingsWithFastResponse(data);
     if (res?.ok) {
       watchdogScheduler.reconcile();
-      const nextClaudePath = String(res?.settings?.claude?.binaryPath || '').trim();
-      if (nextClaudePath !== prevClaudePath || parseBool(data.reset, false)) {
+      const nextProbeCtxRes = await resolveClaudeProbeContextForScope(data).catch(() => null);
+      const nextEffClaude =
+        (nextProbeCtxRes?.ok ? nextProbeCtxRes.effectiveClaude : null) ||
+        res?.effective?.claude ||
+        res?.settings?.claude ||
+        {};
+      const nextClaudePath = String(nextEffClaude.binaryPath || '').trim();
+      const nextSshSig = JSON.stringify([
+        nextEffClaude.transport || 'local',
+        nextEffClaude.ssh?.mode || '',
+        nextEffClaude.ssh?.host || '',
+        nextEffClaude.ssh?.port ?? null,
+        nextEffClaude.ssh?.sshBinaryPath || '',
+        nextEffClaude.ssh?.remoteBinaryPath || '',
+        nextEffClaude.ssh?.remoteCwd || '',
+        nextEffClaude.ssh?.connectTimeoutSec ?? null,
+      ]);
+      if (
+        nextClaudePath !== prevClaudePath ||
+        nextSshSig !== prevSshSig ||
+        parseBool(data.reset, false)
+      ) {
         resetClaudeProbeCache();
       }
+      const isSshTransport = nextEffClaude.transport === 'ssh';
+      // Never initiate implicit SSH probes on settings save; read memory cache only under SSH.
+      const claudeProbeOpts = {
+        configuredPath: nextClaudePath,
+        transport: nextEffClaude.transport || 'local',
+        ssh: nextEffClaude.ssh,
+        remoteWorkDir: nextProbeCtxRes?.ok ? nextProbeCtxRes.remoteWorkDir : '',
+        forceRefresh: false,
+        cacheOnly: isSshTransport,
+      };
       const fastClaudeProbe = await withSoftTimeout(
         probeClaudeEnvironment({
-          configuredPath: nextClaudePath,
-          forceRefresh: false,
+          ...claudeProbeOpts,
           skipSystemPathLookup: true,
         }),
         400,
@@ -1732,7 +1888,13 @@ async function handleSaveSettings(data = {}) {
       );
       return {
         ...res,
-        claudeProbe: fastClaudeProbe ? buildClaudeProbePayload(fastClaudeProbe) : null,
+        claudeProbe: fastClaudeProbe
+          ? buildClaudeProbePayload(fastClaudeProbe, '', {
+              effectiveClaude: nextEffClaude,
+              remoteWorkDir: nextProbeCtxRes?.ok ? nextProbeCtxRes.remoteWorkDir : '',
+              remoteWorkDirMapped: nextProbeCtxRes?.ok ? nextProbeCtxRes.remoteWorkDirMapped : false,
+            })
+          : null,
         serverInfo: buildServerInfo(),
       };
     }
@@ -1753,19 +1915,44 @@ registerDualApi('/api/settings_save', handleSaveSettings);
 async function handleClaudeProbe(data = {}) {
   try {
     const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
-    const configuredPath = String(loadSettings()?.claude?.binaryPath || '').trim();
+    const probeCtx = await resolveClaudeProbeContextForScope(data);
+    if (!probeCtx?.ok) {
+      return {
+        ok: false,
+        action: 'claude_probe',
+        statusCode: probeCtx?.statusCode || 403,
+        errorCode: probeCtx?.errorCode || 'forbidden_cross_project',
+        claude: buildClaudeProbePayload(null, probeCtx?.error || 'Claude probe scope denied.'),
+        error: probeCtx?.error || 'Claude probe scope denied.',
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      };
+    }
+    const effClaude = probeCtx.effectiveClaude || {};
+    const isSshTransport = effClaude.transport === 'ssh';
     if (forceRefresh) {
       resetClaudeProbeCache();
     }
-    const probe = await probeClaudeEnvironment({
-      configuredPath,
+    const connectTimeoutSec = Number(effClaude?.ssh?.connectTimeoutSec) || 10;
+    const claudeProbeOpts = {
+      configuredPath: String(effClaude.binaryPath || '').trim(),
+      transport: effClaude.transport || 'local',
+      ssh: effClaude.ssh,
+      remoteWorkDir: probeCtx.remoteWorkDir || '',
       forceRefresh,
+      cacheOnly: false,
+      ...(isSshTransport ? { timeoutMs: Math.max(2500, connectTimeoutSec * 1000 + 2000) } : {}),
+    };
+    const probe = await probeClaudeEnvironment({
+      ...claudeProbeOpts,
       skipSystemPathLookup: true,
     });
+    const payload = buildClaudeProbePayload(probe, '', probeCtx);
     return {
       ok: true,
       action: 'claude_probe',
-      claude: buildClaudeProbePayload(probe),
+      claude: payload,
+      claudeProbe: payload,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
@@ -1773,6 +1960,8 @@ async function handleClaudeProbe(data = {}) {
     return {
       ok: false,
       action: 'claude_probe',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
       claude: buildClaudeProbePayload(null, err?.message || 'Claude probe failed.'),
       error: err?.message || 'Claude probe failed.',
       locale: resolveAppLocale(),
@@ -1781,6 +1970,27 @@ async function handleClaudeProbe(data = {}) {
   }
 }
 registerDualApi('/api/claude_probe', handleClaudeProbe);
+
+async function handleClaudeSshPreview(data = {}) {
+  try {
+    const res = await previewClaudeSshReviewContextForScope(data);
+    return {
+      ...res,
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'claude_ssh_preview',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: inferTaskErrorCode(err),
+      error: err?.message || 'SSH review context preview failed.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+registerDualApi('/api/claude_ssh_preview', handleClaudeSshPreview);
 
 async function handleCodexProbe(data = {}) {
   try {

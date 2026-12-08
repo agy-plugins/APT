@@ -966,8 +966,8 @@ test('Static invariants: HTML default-off mount, #settings-appearance-card switc
   const serverInfoMatch = mcpServerMjs.match(/const\s+SERVER_INFO\s*=\s*\{[^}]*\bversion\s*:\s*['"]([^'"]+)['"][^}]*\}/);
   assert.ok(serverInfoMatch, 'mcp/server.mjs must define SERVER_INFO.version');
   assert.equal(serverInfoMatch[1], pluginJson.version, 'mcp/server.mjs SERVER_INFO.version must match plugin.json');
-  assert.match(mainMjs, /const SERVER_API_REVISION = 28;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 28;/);
+  assert.match(mainMjs, /const SERVER_API_REVISION = 29;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 29;/);
 
   // Strict LF on test file and zero U+00B7 across modified files
   assert.equal(selfBuf.includes(Buffer.from('\r')), false, 'tests/status-tint-toggle.test.mjs must use strict LF');

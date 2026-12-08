@@ -1527,8 +1527,8 @@ test('6. Sidecar HTTP E2E (/api/state currentBranch + git.baseRef, POST-only /ap
     `/api/state?workspace=${encodeURIComponent(repoDir)}&coordinatorId=conv-coord-http`,
   );
   assert.equal(stateLive.status, 200);
-  assert.equal(stateLive.json.serverInfo.apiRevision, 28);
-  assert.equal(stateLive.json.serverInfo.capabilities.length, 38);
+  assert.equal(stateLive.json.serverInfo.apiRevision, 29);
+  assert.equal(stateLive.json.serverInfo.capabilities.length, 39);
   assert.equal(
     stateLive.json.serverInfo.capabilities.includes('thread_worktree_merge_request'),
     true,
@@ -1561,8 +1561,8 @@ test('6. Sidecar HTTP E2E (/api/state currentBranch + git.baseRef, POST-only /ap
   assert.equal(postEmpty.json.action, 'thread_worktree_merge_request');
   assert.equal(postEmpty.json.statusCode, 403);
   assert.equal(postEmpty.json.errorCode, 'scope_required');
-  assert.equal(postEmpty.json.serverInfo.apiRevision, 28);
-  assert.equal(postEmpty.json.serverInfo.capabilities.length, 38);
+  assert.equal(postEmpty.json.serverInfo.apiRevision, 29);
+  assert.equal(postEmpty.json.serverInfo.capabilities.length, 39);
 
   const postMissingBranch = await sidecar.request('/api/thread_merge_request', {
     method: 'POST',
@@ -1600,8 +1600,8 @@ test('6. Sidecar HTTP E2E (/api/state currentBranch + git.baseRef, POST-only /ap
   assert.equal(postOk.json.dirtyCount, 0);
   assert.equal(postOk.json.aheadCount, 1);
   assert.ok(postOk.json.sentAt);
-  assert.equal(postOk.json.serverInfo.apiRevision, 28);
-  assert.equal(postOk.json.serverInfo.capabilities.length, 38);
+  assert.equal(postOk.json.serverInfo.apiRevision, 29);
+  assert.equal(postOk.json.serverInfo.capabilities.length, 39);
   assert.equal(readAgentCalls(countFile).length, 1);
 
   // Static hygiene checks
