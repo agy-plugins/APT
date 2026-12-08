@@ -357,6 +357,18 @@
             <span id="cnt-archived-subtab-ext" class="archived-subtab-cnt tabular" hidden>0</span>
           </button>
         </div>
+        <div id="archived-search-toolbar" class="pt-arch-search-toolbar" hidden>
+          <div class="pt-arch-search-row">
+            <div class="pt-arch-search-input-wrap">
+              <svg class="ico ico-sm pt-arch-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+              <input id="archived-search-input" class="pt-arch-search-input" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Search archived tasks or threads...">
+              <button type="button" id="btn-archived-search-clear" class="pt-arch-search-clear" aria-label="Clear search" hidden>×</button>
+            </div>
+            <button type="button" id="btn-archived-filter-reset" class="pt-arch-filter-reset" hidden>Clear filters</button>
+          </div>
+          <div id="archived-label-filter-bar" class="pt-arch-label-filter-bar" hidden></div>
+          <div id="archived-search-stats" class="pt-arch-search-stats" hidden></div>
+        </div>
         <section id="archived-tasks-section" class="pt-card pt-ctask-arch-sec collapsed" hidden>
           <div class="pt-ctask-arch-sec-hdr">
             <button type="button" id="coord-tasks-arch-sec-toggle" class="pt-ctask-arch-sec-toggle" data-action="coord-arch-tasks-toggle" aria-expanded="false" aria-controls="coord-tasks-arch-sec-body">
@@ -1223,6 +1235,18 @@
               <label id="lbl-coord-tasks-modal-issue" for="coord-tasks-modal-issue-input">Issue / PR reference (optional)</label>
               <input id="coord-tasks-modal-issue-input" type="text" maxlength="200" autocomplete="off" spellcheck="false">
               <div id="coord-tasks-modal-issue-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+            </div>
+            <div id="coord-tasks-modal-labels-wrap" class="field pt-ctask-modal-field" hidden>
+              <div class="pt-ctask-modal-labels-hdr">
+                <label id="lbl-coord-tasks-modal-labels" for="coord-tasks-modal-labels-input">Labels (optional)</label>
+                <span id="coord-tasks-modal-labels-count" class="pt-ctask-modal-labels-count tabular">0/12</span>
+              </div>
+              <div id="coord-tasks-modal-labels-editor" class="pt-ctask-labels-editor">
+                <div id="coord-tasks-modal-labels-chips" class="pt-ctask-labels-chips"></div>
+                <input id="coord-tasks-modal-labels-input" class="pt-ctask-labels-input" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+              </div>
+              <div id="coord-tasks-modal-labels-hint" class="settings-field-hint pt-ctask-modal-hint"></div>
+              <div id="coord-tasks-modal-labels-err" class="err pt-ctask-modal-labels-err" hidden></div>
             </div>
             <div id="coord-tasks-modal-status-wrap" class="field pt-ctask-modal-field" hidden>
               <label id="lbl-coord-tasks-modal-status" for="coord-tasks-modal-status">Status</label>
