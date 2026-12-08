@@ -2108,6 +2108,7 @@
         `UI pinned to ${name}. Worker thread replies still match your chat language.`,
       uiLanguageSavedToast: 'Language updated',
       uiLanguageSaveErrToast: 'Failed to save UI language; reverted',
+      uiLanguageSaveTimeoutErr: 'Request timed out',
       uiLanguageConfirmMismatchErr: 'Sidecar did not confirm the requested UI language',
       uiLanguageUnsupportedHint:
         'Current Sidecar runtime is older and does not support switching UI language. Reload the Sidecar first.',
@@ -4062,6 +4063,7 @@
         `界面已固定为 ${name}。工作线程对话仍完全跟随您的提问语种。`,
       uiLanguageSavedToast: '界面语言已切换',
       uiLanguageSaveErrToast: '保存界面语言失败，已恢复原设置',
+      uiLanguageSaveTimeoutErr: '保存请求超时',
       uiLanguageConfirmMismatchErr: '服务端未确认所选界面语言',
       uiLanguageUnsupportedHint:
         '当前 Sidecar 版本较旧，暂不支持切换界面语言，请先重载 Sidecar。',
@@ -6016,6 +6018,7 @@
         `介面已固定為 ${name}。工作執行緒對話仍完全跟隨您的提問語種。`,
       uiLanguageSavedToast: '介面語言已切換',
       uiLanguageSaveErrToast: '儲存介面語言失敗，已還原原設定',
+      uiLanguageSaveTimeoutErr: '儲存請求逾時',
       uiLanguageConfirmMismatchErr: '伺服端未確認所選介面語言',
       uiLanguageUnsupportedHint:
         '目前 Sidecar 版本較舊，暫不支援切換介面語言，請先重載 Sidecar。',
@@ -6366,6 +6369,8 @@
   }
 
   const UI_LOCALE_CACHE_STORAGE_KEY = 'apt.uiLocaleCache';
+  const UI_LANGUAGE_SAVE_WATCHDOG_MS = 15_000;
+  let uiLanguageSaveWatchdogMs = UI_LANGUAGE_SAVE_WATCHDOG_MS;
   let uiLanguagePref = 'auto';
   let detectedHostLocale = 'en';
   let confirmedUiLanguage = {
@@ -6375,6 +6380,7 @@
   };
   let uiLanguageSaveSeq = 0;
   let uiLanguageSaving = false;
+  let uiLanguageQueueRunning = false;
   let queuedUiLanguageTarget = '';
   let uiLanguageSaveInFlightPromise = null;
   const pendingUiLanguageWaiters = [];
@@ -6501,13 +6507,23 @@
   function captureUiLanguageHintToken() {
     return {
       seq: uiLanguageSaveSeq,
-      saving: Boolean(uiLanguageSaving || uiLanguageSaveInFlightPromise || queuedUiLanguageTarget),
+      saving: Boolean(
+        uiLanguageSaving ||
+          uiLanguageQueueRunning ||
+          uiLanguageSaveInFlightPromise ||
+          queuedUiLanguageTarget,
+      ),
     };
   }
 
   function applyServerLocaleHint(data, token = null) {
     if (!data || typeof data !== 'object') return false;
-    if (uiLanguageSaving || uiLanguageSaveInFlightPromise || queuedUiLanguageTarget) {
+    if (
+      uiLanguageSaving ||
+      uiLanguageQueueRunning ||
+      uiLanguageSaveInFlightPromise ||
+      queuedUiLanguageTarget
+    ) {
       return false;
     }
     if (token && (token.saving || token.seq !== uiLanguageSaveSeq)) return false;
@@ -6533,10 +6549,11 @@
     const nextDetected = rawDetected || normalizeBootLocale(detectedHostLocale) || 'en';
     const nextPref = rawPref || normalizeUiLanguagePref(uiLanguagePref) || 'auto';
     const nextConfirmedLocale =
-      (rawLocale && I18N[rawLocale]) ||
-      (rawPref
-        ? resolveExpectedLocaleForPref(nextPref, nextDetected)
-        : normalizeBootLocale(curLocale) || 'en');
+      rawLocale && I18N[rawLocale]
+        ? rawLocale
+        : rawPref
+          ? resolveExpectedLocaleForPref(nextPref, nextDetected)
+          : normalizeBootLocale(curLocale) || 'en';
     setConfirmedUiLanguageState({
       pref: nextPref,
       locale: nextConfirmedLocale,
@@ -6616,6 +6633,7 @@
       uiLanguageToastTimer = setTimeout(() => {
         clearUiLanguageToast();
       }, autoClearMs);
+      uiLanguageToastTimer?.unref?.();
     }
   }
 
@@ -6722,6 +6740,7 @@
     const expectedTargetLocale = resolveExpectedLocaleForPref(targetPref, activeDetectedNow);
     if (
       !uiLanguageSaving &&
+      !uiLanguageQueueRunning &&
       !uiLanguageSaveInFlightPromise &&
       !queuedUiLanguageTarget &&
       targetPref === activePrefNow &&
@@ -6750,28 +6769,54 @@
     return await new Promise((resolve) => {
       queuedUiLanguageTarget = targetPref;
       pendingUiLanguageWaiters.push(resolve);
-      if (uiLanguageSaveInFlightPromise) return;
+      if (uiLanguageQueueRunning) return;
+      uiLanguageQueueRunning = true;
 
-      uiLanguageSaveInFlightPromise = (async () => {
+      let queueRun = null;
+      queueRun = (async () => {
         let finalSucceeded = false;
         let lastErr = null;
+        let shouldReconcileAfterUnlock = false;
         try {
           while (queuedUiLanguageTarget) {
             const nextTarget = queuedUiLanguageTarget;
             const batchWaiters = pendingUiLanguageWaiters.splice(0);
             queuedUiLanguageTarget = '';
 
+            let watchdogTimer = null;
             try {
               const payload =
                 typeof buildScopePayload === 'function'
                   ? buildScopePayload({ scope: 'global', uiLanguage: nextTarget })
                   : { scope: 'global', uiLanguage: nextTarget };
-              const res = await postApi('/api/settings_save', null, payload, {
+              const watchdogMs =
+                typeof uiLanguageSaveWatchdogMs === 'number' && uiLanguageSaveWatchdogMs > 0
+                  ? uiLanguageSaveWatchdogMs
+                  : UI_LANGUAGE_SAVE_WATCHDOG_MS;
+              const saveCallPromise = postApi('/api/settings_save', null, payload, {
                 timeoutMs: 0,
                 allowGetFallback: false,
                 expectServerInfo: true,
                 skipServerLocaleHint: true,
               });
+              saveCallPromise.catch(() => {});
+              const watchdogPromise = new Promise((_, rejectTimeout) => {
+                if (watchdogMs > 0 && typeof setTimeout === 'function') {
+                  watchdogTimer = setTimeout(() => {
+                    rejectTimeout(
+                      new Error(
+                        String(
+                          L().uiLanguageSaveTimeoutErr ||
+                            L().uiLanguageSaveErrToast ||
+                            'Request timed out',
+                        ),
+                      ),
+                    );
+                  }, watchdogMs);
+                  watchdogTimer?.unref?.();
+                }
+              });
+              const res = await Promise.race([saveCallPromise, watchdogPromise]);
               if (!res || res.ok === false) {
                 throw new Error(String(res?.error || '').trim());
               }
@@ -6835,6 +6880,11 @@
                   }
                 }
               }
+            } finally {
+              if (watchdogTimer) {
+                clearTimeout(watchdogTimer);
+                watchdogTimer = null;
+              }
             }
           }
 
@@ -6896,12 +6946,16 @@
             if (typeof flashToast === 'function') {
               flashToast(errMsg, 'err', 4200);
             }
-            reconcileUiLanguageFromSettings();
+            shouldReconcileAfterUnlock = true;
           }
         } finally {
+          uiLanguageQueueRunning = false;
           uiLanguageSaving = false;
           queuedUiLanguageTarget = '';
           uiLanguageSaveInFlightPromise = null;
+          if (!finalSucceeded || shouldReconcileAfterUnlock) {
+            reconcileUiLanguageFromSettings();
+          }
           const remainingWaiters = pendingUiLanguageWaiters.splice(0);
           for (const w of remainingWaiters) {
             try {
@@ -6917,6 +6971,10 @@
           }
         }
       })();
+      queueRun.catch(() => {});
+      if (uiLanguageQueueRunning) {
+        uiLanguageSaveInFlightPromise = queueRun;
+      }
     });
   }
 
@@ -6935,6 +6993,7 @@
       if (nextPref) selectUiLanguage(nextPref);
     });
     card.addEventListener('keydown', (e) => {
+      if (e?.altKey || e?.ctrlKey || e?.metaKey) return;
       const key = String(e?.key || '');
       if (
         key !== 'ArrowLeft' &&
@@ -9974,13 +10033,79 @@
         elModalClose.disabled = false;
         if (elModalRebindInput) elModalRebindInput.disabled = false;
         if (elModalRebindSelect) elModalRebindSelect.disabled = false;
-        syncRebindCreateBoxUi();
-        syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+        if (typeof flushPendingRebindCandidatesRender === 'function') {
+          flushPendingRebindCandidatesRender(ctx);
+        } else {
+          syncRebindCreateBoxUi();
+          syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+        }
         if (typeof flashToast === 'function') {
           flashToast(errMsg, 'err', 4200);
         }
       }
     }
+  }
+
+  function flushPendingRebindCandidatesRender(ctx) {
+    if (
+      !ctx ||
+      ctx.mode !== 'rebind_coordinator' ||
+      ctx.busy ||
+      typeof activeModalCtx === 'undefined' ||
+      activeModalCtx !== ctx
+    ) {
+      return false;
+    }
+    if (typeof syncRebindCreateBoxUi === 'function') syncRebindCreateBoxUi();
+    if (!ctx.pendingCandidatesRender) {
+      if (typeof syncRebindModalPreview === 'function') {
+        syncRebindModalPreview({
+          showEmptyError: false,
+          preserveError: !elModalErr?.hidden,
+        });
+      }
+      return false;
+    }
+    ctx.pendingCandidatesRender = false;
+    if (ctx.deferredCandidatesData && typeof ctx.deferredCandidatesData === 'object') {
+      const deferred = ctx.deferredCandidatesData;
+      ctx.deferredCandidatesData = null;
+      if (deferred.ok) {
+        ctx.candidates = Array.isArray(deferred.candidates) ? deferred.candidates : [];
+        if (typeof deferred.activeThreadCount === 'number') {
+          ctx.activeThreadsCount = deferred.activeThreadCount;
+        }
+      } else {
+        ctx.candidates = [];
+      }
+    }
+    if (typeof syncRebindCoordinatorModalLocale === 'function') {
+      syncRebindCoordinatorModalLocale();
+    }
+    if (typeof elModalWtInfo !== 'undefined' && elModalWtInfo && typeof ctx.activeThreadsCount === 'number') {
+      const nextPills = [
+        `<span class="wt-pill">${esc(L().rebindModalMigratePill(ctx.activeThreadsCount))}</span>`,
+      ];
+      if (lastSnap?.scopeKey) {
+        nextPills.push(
+          `<span class="pt-modal-path" title="${esc(lastSnap.scopeKey)}">${esc(lastSnap.scopeKey)}</span>`,
+        );
+      }
+      elModalWtInfo.innerHTML = nextPills.join('');
+    }
+    const curInput = String(elModalRebindInput?.value || '').trim();
+    if (typeof populateRebindCandidateSelect === 'function') {
+      populateRebindCandidateSelect(ctx.candidates || [], curInput, {
+        loading: Boolean(ctx.candidatesLoading),
+      });
+    }
+    if (typeof syncRebindModalPreview === 'function') {
+      syncRebindModalPreview({
+        showEmptyError: false,
+        preserveError: !elModalErr?.hidden,
+      });
+    }
+    return true;
   }
 
   function openRebindCoordinatorModal(triggerBtn = null) {
@@ -10115,18 +10240,32 @@
       .then(({ data }) => {
         inspectServerInfo(data);
         const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
-        if (activeModalCtx !== modalRef || curEpoch !== reqEpoch || modalRef.busy) return;
-        syncRebindCreateBoxUi();
+        if (activeModalCtx !== modalRef || curEpoch !== reqEpoch) return;
+        modalRef.candidatesLoading = false;
+        if (modalRef.busy) {
+          modalRef.deferredCandidatesData = data?.ok
+            ? {
+                ok: true,
+                candidates: Array.isArray(data.candidates) ? data.candidates : [],
+                activeThreadCount: data.activeThreadCount,
+              }
+            : { ok: false, candidates: [] };
+          modalRef.pendingCandidatesRender = true;
+          return;
+        }
         if (!data?.ok) {
-          modalRef.candidatesLoading = false;
+          modalRef.candidates = [];
+          syncRebindCreateBoxUi();
           const curInput = String(elModalRebindInput?.value || '').trim();
           populateRebindCandidateSelect([], curInput, { loading: false });
           return;
         }
-        modalRef.candidatesLoading = false;
         modalRef.candidates = Array.isArray(data.candidates) ? data.candidates : [];
         if (typeof data.activeThreadCount === 'number') {
           modalRef.activeThreadsCount = data.activeThreadCount;
+        }
+        syncRebindCreateBoxUi();
+        if (typeof data.activeThreadCount === 'number') {
           const nextPills = [
             `<span class="wt-pill">${esc(L().rebindModalMigratePill(data.activeThreadCount))}</span>`,
           ];
@@ -10146,8 +10285,13 @@
       })
       .catch(() => {
         const curEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
-        if (activeModalCtx !== modalRef || curEpoch !== reqEpoch || modalRef.busy) return;
+        if (activeModalCtx !== modalRef || curEpoch !== reqEpoch) return;
         modalRef.candidatesLoading = false;
+        if (modalRef.busy) {
+          modalRef.deferredCandidatesData = { ok: false, candidates: [] };
+          modalRef.pendingCandidatesRender = true;
+          return;
+        }
         const curInput = String(elModalRebindInput?.value || '').trim();
         populateRebindCandidateSelect([], curInput, { loading: false });
       });
@@ -45552,11 +45696,14 @@
       !forceRefresh &&
       slashCatalogPromise &&
       slashCatalogState.key === scopeKey &&
-      catalogLocaleOk
+      catalogLocaleOk &&
+      loadSlashCatalog._reqLocale === reqLocale
     ) {
       return slashCatalogPromise;
     }
 
+    const reqSeq = (loadSlashCatalog._reqSeq = (loadSlashCatalog._reqSeq || 0) + 1);
+    loadSlashCatalog._reqLocale = reqLocale;
     const reqEpoch = scopeEpoch;
     const reqThreadId = openThreadId;
     const prevCatalogMatchesLocale = catalogLocaleOk;
@@ -45585,23 +45732,31 @@
           { method: 'GET' },
           { timeoutMs: API_READ_TIMEOUT_MS },
         );
-        if (reqEpoch !== scopeEpoch || openThreadId !== reqThreadId) return null;
+        if (
+          reqSeq !== loadSlashCatalog._reqSeq ||
+          reqEpoch !== scopeEpoch ||
+          openThreadId !== reqThreadId
+        ) {
+          return null;
+        }
         if (typeof inspectServerInfo === 'function') inspectServerInfo(data);
         const curLocBeforeHint = resolveSafeLocale();
         if (
           curLocBeforeHint !== reqLocale ||
           (typeof uiLanguageSaving !== 'undefined' && uiLanguageSaving)
         ) {
-          slashCatalogState = {
-            key: scopeKey,
-            locale: '',
-            loading: false,
-            loadedAt: 0,
-            skills: [],
-            hostCommands: [],
-            error: '',
-          };
-          if (slashMenuOpen) renderSlashMenu();
+          if (!slashCatalogState.locale || slashCatalogState.locale === reqLocale) {
+            slashCatalogState = {
+              key: buildSlashCatalogScopeKey(),
+              locale: '',
+              loading: false,
+              loadedAt: 0,
+              skills: [],
+              hostCommands: [],
+              error: '',
+            };
+            if (slashMenuOpen) renderSlashMenu();
+          }
           return null;
         }
         if (typeof applyServerLocaleHint === 'function') {
@@ -45612,19 +45767,22 @@
         const curLocAfter = resolveSafeLocale();
         const respLocale = resolveValidLocale(data?.locale) || reqLocale;
         if (
+          reqSeq !== loadSlashCatalog._reqSeq ||
           (typeof uiLanguageSaving !== 'undefined' && uiLanguageSaving) ||
           respLocale !== curLocAfter
         ) {
-          slashCatalogState = {
-            key: scopeKey,
-            locale: '',
-            loading: false,
-            loadedAt: 0,
-            skills: [],
-            hostCommands: [],
-            error: '',
-          };
-          if (slashMenuOpen) renderSlashMenu();
+          if (!slashCatalogState.locale || slashCatalogState.locale === reqLocale) {
+            slashCatalogState = {
+              key: buildSlashCatalogScopeKey(),
+              locale: '',
+              loading: false,
+              loadedAt: 0,
+              skills: [],
+              hostCommands: [],
+              error: '',
+            };
+            if (slashMenuOpen) renderSlashMenu();
+          }
           return null;
         }
         if (!data?.ok) {
@@ -45649,7 +45807,12 @@
         if (slashMenuOpen) renderSlashMenu();
         return slashCatalogState;
       } catch (err) {
-        if (reqEpoch === scopeEpoch && openThreadId === reqThreadId) {
+        if (
+          reqSeq === loadSlashCatalog._reqSeq &&
+          reqEpoch === scopeEpoch &&
+          openThreadId === reqThreadId &&
+          resolveSafeLocale() === reqLocale
+        ) {
           slashCatalogState = {
             ...slashCatalogState,
             key: scopeKey,
@@ -45662,6 +45825,7 @@
       } finally {
         if (slashCatalogPromise === run) {
           slashCatalogPromise = null;
+          loadSlashCatalog._reqLocale = '';
         }
       }
     })();
@@ -45811,6 +45975,10 @@
     renderComposerSkillBar();
     renderHostCommandBanner();
     if (resetCatalog) {
+      if (typeof loadSlashCatalog === 'function') {
+        loadSlashCatalog._reqSeq = (loadSlashCatalog._reqSeq || 0) + 1;
+        loadSlashCatalog._reqLocale = '';
+      }
       slashCatalogState = {
         key: '',
         locale: '',
@@ -52036,7 +52204,11 @@
               elBtnRebindCreate.disabled = false;
             }
             syncModalConfirmButton();
-            syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+            if (typeof flushPendingRebindCandidatesRender === 'function') {
+              flushPendingRebindCandidatesRender(ctx);
+            } else {
+              syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+            }
             flashToast(errMsg, 'err', 4200);
           }
           return;
@@ -52637,7 +52809,11 @@
       }
       syncModalConfirmButton();
       if (ctx.mode === 'rebind_coordinator') {
-        syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+        if (typeof flushPendingRebindCandidatesRender === 'function') {
+          flushPendingRebindCandidatesRender(ctx);
+        } else {
+          syncRebindModalPreview({ showEmptyError: false, preserveError: true });
+        }
       }
     }
   });

@@ -406,6 +406,7 @@ function createFullHtmlAppHarness({
   htmlOverride = '',
   initialStorage = {},
   onFetch = null,
+  useRealTimers = false,
 } = {}) {
   const html = htmlOverride || readLf(HTML_PATH);
   const appJs = readLf(APP_JS_PATH);
@@ -852,12 +853,14 @@ function createFullHtmlAppHarness({
     localStorage: localStorageObj,
     document: docObj,
     navigator: { clipboard: { writeText: async () => {} } },
-    setTimeout: (fn, ms) => {
-      const h = { fn, ms };
-      timers.push(h);
-      return h;
-    },
-    clearTimeout: () => {},
+    setTimeout: useRealTimers
+      ? globalThis.setTimeout.bind(globalThis)
+      : (fn, ms) => {
+          const h = { fn, ms };
+          timers.push(h);
+          return h;
+        },
+    clearTimeout: useRealTimers ? globalThis.clearTimeout.bind(globalThis) : () => {},
     setInterval: () => ({}),
     clearInterval: () => {},
     requestAnimationFrame: (fn) => {
@@ -943,6 +946,8 @@ function createFullHtmlAppHarness({
       get detectedHostLocale() { return detectedHostLocale; },
       get uiLanguageSaveSeq() { return uiLanguageSaveSeq; },
       get uiLanguageSaving() { return uiLanguageSaving; },
+      get uiLanguageQueueRunning() { return uiLanguageQueueRunning; },
+      set uiLanguageSaveWatchdogMs(v) { uiLanguageSaveWatchdogMs = Number(v) || 15_000; },
       set settingsScreenOpen(v) { settingsScreenOpen = Boolean(v); },
       get settingsScreenOpen() { return settingsScreenOpen; },
       set lastSnap(v) { lastSnap = v; },
@@ -966,6 +971,7 @@ function createFullHtmlAppHarness({
       inspectServerInfo,
       loadSlashCatalog,
       syncRebindCoordinatorModalLocale,
+      flushPendingRebindCandidatesRender,
       renderSettingsScreen,
       populateSettingsModelPair,
       refreshBoard,
@@ -1084,6 +1090,7 @@ test('Issue #78 static hygiene contracts: API rev 31, 41 capabilities, ui_langua
     'uiLanguageManualHint',
     'uiLanguageSavedToast',
     'uiLanguageSaveErrToast',
+    'uiLanguageSaveTimeoutErr',
     'uiLanguageConfirmMismatchErr',
     'uiLanguageUnsupportedHint',
     'quotePreviewAriaLabel',
@@ -1943,5 +1950,261 @@ test('thr-628 P1/P2/P3 hardening: serialized saves, rollback matrix, rev 30 comp
     assert.equal(okAfterBoom, true);
     assert.equal(app.api.uiLanguageSaving, false, 'uiLanguageSaving must always unlock in finally');
     assert.equal(app.api.confirmedUiLanguage.pref, 'zh-CN');
+  }
+});
+
+test('thr-636 P2-A/P2-B & P3-1..P3-5 regressions: post-finally reconcile convergence, queue hang watchdog recovery, string confirmedUiLanguage.locale, slash reqSeq ordering, busy rebind candidates flush & shortcut key guard', async () => {
+  const baseHtml = readLf(HTML_PATH);
+  const makeBootHtml = ({ locale = 'zh-TW', uiLanguage = 'auto', detectedLocale = 'zh-TW' } = {}) =>
+    baseHtml.replace(
+      '</head>',
+      `  <meta name="pt-client-boot" content="${JSON.stringify({
+        startedVersion: '2.7.0-rc.1',
+        apiRevision: 31,
+        locale,
+        uiLanguage,
+        detectedLocale,
+      }).replace(/"/g, '&quot;')}">\n</head>`,
+    );
+
+  // 1. P2-A + P3-1: Server commits 'en' despite 500/disconnect; no /api/state poll fires; post-finally reconcile converges UI to 'en' & confirmedUiLanguage.locale is strictly a string
+  {
+    let serverCommittedPref = 'auto';
+    let resolveReconcile;
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'zh-TW', uiLanguage: 'auto', detectedLocale: 'zh-TW' }),
+      onFetch: async (url, init) => {
+        if (url.startsWith('/api/settings_save')) {
+          const payload = JSON.parse(init.body || '{}');
+          serverCommittedPref = payload.uiLanguage;
+          return { status: 500, body: { ok: false, error: 'Connection dropped after commit' } };
+        }
+        if (url.startsWith('/api/settings?')) {
+          return new Promise((resolve) => {
+            resolveReconcile = () =>
+              resolve({
+                ok: true,
+                uiLanguage: serverCommittedPref,
+                locale: serverCommittedPref === 'auto' ? 'zh-TW' : serverCommittedPref,
+                detectedLocale: 'zh-TW',
+                settings: { version: 1, uiLanguage: serverCommittedPref, projects: {} },
+              });
+          });
+        }
+        throw new Error(`Unexpected poll URL ${url}`);
+      },
+    });
+    app.api.applyLocale(app.api.resolveInitialBootLocale());
+    app.api.settingsScreenOpen = true;
+
+    // P3-1: applyServerLocaleHint must keep confirmedUiLanguage.locale as a locale string, never I18N dictionary object
+    app.api.applyServerLocaleHint({
+      uiLanguage: 'zh-CN',
+      locale: 'zh-CN',
+      detectedLocale: 'zh-TW',
+    });
+    assert.equal(typeof app.api.confirmedUiLanguage.locale, 'string');
+    assert.equal(app.api.confirmedUiLanguage.locale, 'zh-CN');
+
+    // Revert baseline back to 'auto' -> 'zh-TW' cleanly
+    app.api.applyServerLocaleHint({
+      uiLanguage: 'auto',
+      locale: 'zh-TW',
+      detectedLocale: 'zh-TW',
+    });
+    assert.equal(app.api.confirmedUiLanguage.locale, 'zh-TW');
+
+    const saveOk = await app.api.selectUiLanguage('en');
+    assert.equal(saveOk, false);
+    assert.equal(app.api.uiLanguageSaving, false, 'Queue flags must be unlocked before reconcile settles');
+    assert.equal(app.api.uiLanguageQueueRunning, false);
+    // Initial rollback moved UI back to 'zh-TW' before reconcile finishes
+    assert.equal(app.api.curLocale, 'zh-TW');
+    assert.ok(typeof resolveReconcile === 'function', 'Post-failure /api/settings reconcile must have started');
+
+    // Reconcile finishes -> since token was captured AFTER finally unlocked saving=false, UI converges to server-committed 'en'!
+    resolveReconcile();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(app.api.curLocale, 'en', 'Reconcile after finally must converge UI to committed en');
+    assert.equal(app.api.uiLanguagePref, 'en');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'en');
+    assert.equal(app.api.confirmedUiLanguage.locale, 'en');
+    assert.equal(app.getEl('btn-ui-lang-en').classList.contains('active'), true);
+  }
+
+  // 2. P2-B + P3-2: First request hangs forever; queue watchdog unlocks queue, reverts UI, reconciles, and next click succeeds
+  {
+    let reqNum = 0;
+    let releaseHungSave = null;
+    const app = createFullHtmlAppHarness({
+      useRealTimers: true,
+      htmlOverride: makeBootHtml({ locale: 'zh-TW', uiLanguage: 'auto', detectedLocale: 'zh-TW' }),
+      onFetch: async (url, init) => {
+        if (url.startsWith('/api/settings_save')) {
+          reqNum += 1;
+          const payload = JSON.parse(init.body || '{}');
+          if (reqNum === 1) {
+            return new Promise((resolve) => {
+              releaseHungSave = resolve;
+            });
+          }
+          return {
+            ok: true,
+            uiLanguage: payload.uiLanguage,
+            locale: payload.uiLanguage === 'auto' ? 'zh-TW' : payload.uiLanguage,
+            detectedLocale: 'zh-TW',
+          };
+        }
+        if (url.startsWith('/api/settings?')) {
+          return {
+            ok: true,
+            uiLanguage: 'auto',
+            locale: 'zh-TW',
+            detectedLocale: 'zh-TW',
+            settings: { version: 1, uiLanguage: 'auto', projects: {} },
+          };
+        }
+        return { ok: true };
+      },
+    });
+    app.api.applyLocale(app.api.resolveInitialBootLocale());
+    app.api.settingsScreenOpen = true;
+    app.api.uiLanguageSaveWatchdogMs = 35;
+
+    const hungOk = await app.api.selectUiLanguage('zh-CN');
+    assert.equal(hungOk, false, 'Watchdog must fail hung request cleanly');
+    assert.equal(app.api.uiLanguageSaving, false, 'Watchdog timeout must unlock uiLanguageSaving');
+    assert.equal(app.api.uiLanguageQueueRunning, false, 'Watchdog timeout must unlock uiLanguageQueueRunning');
+    assert.equal(app.api.curLocale, 'zh-TW', 'Hung request timeout must revert UI to confirmed zh-TW');
+    assert.equal(app.api.uiLanguagePref, 'auto');
+
+    // Immediate subsequent click works normally on unlocked queue
+    const nextOk = await app.api.selectUiLanguage('en');
+    assert.equal(nextOk, true, 'Queue must accept next click immediately after watchdog recovery');
+    assert.equal(app.api.curLocale, 'en');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'en');
+
+    // Late resolution of the timed-out first request must never corrupt confirmed 'en' or leave pending promise
+    releaseHungSave?.({ status: 500, body: { ok: false } });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(app.api.curLocale, 'en');
+    assert.equal(app.api.confirmedUiLanguage.pref, 'en');
+  }
+
+  // 3. P3-3: Concurrent loadSlashCatalog out-of-order resolution preserves newer locale catalog & never reuses stale-locale promise
+  {
+    const resolvers = [];
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'en', uiLanguage: 'en', detectedLocale: 'en' }),
+      onFetch: async (url) => {
+        if (url.startsWith('/api/commands')) {
+          return new Promise((resolve) => {
+            resolvers.push(resolve);
+          });
+        }
+        return { ok: true };
+      },
+    });
+    app.api.applyLocale('en');
+    app.api.inspectServerInfo({
+      serverInfo: {
+        apiRevision: 31,
+        capabilities: ['compact_state_payload', 'ui_language_setting', 'slash_commands'],
+      },
+    });
+
+    const pEn = app.api.loadSlashCatalog(false);
+    assert.equal(resolvers.length, 1);
+
+    // Switch locale mid-flight to zh-TW: !forceRefresh call must NOT reuse stale 'en' promise
+    app.api.applyLocale('zh-TW');
+    const pTw = app.api.loadSlashCatalog(false);
+    assert.equal(resolvers.length, 2, 'Locale change must start new request instead of reusing stale-locale promise');
+
+    // Request #2 ('zh-TW') completes FIRST
+    resolvers[1]({
+      ok: true,
+      locale: 'zh-TW',
+      skills: [{ kind: 'skill', name: 'tw-skill', command: '/tw-skill', description: '繁體技能' }],
+      hostCommands: [],
+    });
+    await pTw;
+    assert.equal(app.api.slashCatalogState.locale, 'zh-TW');
+    assert.equal(app.api.slashCatalogState.skills[0].name, 'tw-skill');
+
+    // Stale Request #1 ('en') resolves LATE -> must NOT overwrite or clear Request #2's zh-TW catalog!
+    resolvers[0]({
+      ok: true,
+      locale: 'en',
+      skills: [{ kind: 'skill', name: 'en-skill', command: '/en-skill', description: 'English skill' }],
+      hostCommands: [],
+    });
+    const staleRes = await pEn;
+    assert.equal(staleRes, null);
+    assert.equal(app.api.slashCatalogState.locale, 'zh-TW');
+    assert.equal(app.api.slashCatalogState.skills.length, 1);
+    assert.equal(app.api.slashCatalogState.skills[0].name, 'tw-skill');
+  }
+
+  // 4. P3-4 & P3-5: Rebind candidates arriving while busy defer DOM flush until busy clears; modifier shortcuts don't switch language
+  {
+    let resolveCand;
+    const app = createFullHtmlAppHarness({
+      htmlOverride: makeBootHtml({ locale: 'en', uiLanguage: 'en', detectedLocale: 'en' }),
+      onFetch: async (url) => {
+        if (url.startsWith('/api/coordinator_candidates')) {
+          return new Promise((resolve) => {
+            resolveCand = () =>
+              resolve({
+                ok: true,
+                activeThreadCount: 3,
+                candidates: [{ id: 'c-2', title: 'New Coord' }],
+              });
+          });
+        }
+        return { ok: true, uiLanguage: 'zh-CN', locale: 'zh-CN', detectedLocale: 'en' };
+      },
+    });
+    app.api.applyLocale('en');
+    app.api.bindUiLanguageSettingsEvents();
+    app.api.inspectServerInfo({
+      serverInfo: { apiRevision: 31, capabilities: ['compact_state_payload', 'ui_language_setting'] },
+    });
+
+    // P3-5: Alt/Ctrl/Meta + Arrow keys MUST be ignored
+    app.api.settingsScreenOpen = true;
+    app.api.renderUiLanguageSettingsCard();
+    app.getEl('btn-ui-lang-en').focus();
+    for (const mod of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      app.getEl('btn-ui-lang-en').dispatchEvent({
+        type: 'keydown',
+        key: 'ArrowLeft',
+        bubbles: true,
+        ...mod,
+      });
+    }
+    assert.equal(app.api.curLocale, 'en', 'Modifier Arrow shortcuts must not change UI language');
+    assert.equal(app.fetchLog.filter((f) => f.url === '/api/settings_save').length, 0);
+
+    // P3-4: Candidate response arriving while activeModalCtx.busy === true clears candidatesLoading but defers candidates populate & DOM rebuild until busy=false
+    app.api.lastSnap = {
+      projectName: 'Demo',
+      scopeKey: 'C:/repo',
+      coordinator: { conversationId: 'c-1', title: '[Coordinator] Demo' },
+      threads: [],
+    };
+    app.api.openRebindCoordinatorModal({ conversationId: 'c-1', title: '[Coordinator] Demo' });
+    app.api.activeModalCtx.busy = true;
+    resolveCand();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(app.api.activeModalCtx.candidatesLoading, false);
+    assert.equal(app.api.activeModalCtx.candidates.length, 0, 'Must skip candidate populate while modalRef.busy is true');
+    assert.equal(app.api.activeModalCtx.pendingCandidatesRender, true);
+    assert.equal(app.getEl('pt-rebind-select-wrap').hidden, true, 'DOM select must wait while modal is busy');
+
+    app.api.activeModalCtx.busy = false;
+    assert.equal(app.api.flushPendingRebindCandidatesRender(app.api.activeModalCtx), true);
+    assert.equal(app.api.activeModalCtx.candidates.length, 1);
+    assert.equal(app.getEl('pt-rebind-select-wrap').hidden, false, 'Deferred candidates must render once busy clears');
   }
 });
