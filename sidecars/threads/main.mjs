@@ -2708,6 +2708,7 @@ async function handleTaskDossierAction(data = {}) {
       error: err.message,
       ...(err?.deduplicated !== undefined ? { deduplicated: Boolean(err.deduplicated) } : {}),
       ...(err?.conflictReason !== undefined ? { conflictReason: err.conflictReason } : {}),
+      ...(err?.conflictSource !== undefined ? { conflictSource: err.conflictSource } : {}),
       ...(err?.backgroundRefresh !== undefined ? { backgroundRefresh: err.backgroundRefresh } : {}),
       ...(err?.pendingReview !== undefined ? { pendingReview: err.pendingReview } : {}),
       ...(err?.dossier !== undefined ? { dossier: err.dossier } : {}),
