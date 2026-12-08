@@ -697,7 +697,7 @@ test('Issue #56 static contracts: rules/AGENTS.md boundary, hooks.json matcher, 
   assert.equal(CURRENT_SCHEMA_VERSION, 2);
 
   const mainMjs = readFileSync(join(WORKTREE_ROOT, 'sidecars', 'threads', 'main.mjs'), 'utf8');
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*30\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*31\s*;/);
 
   const libTop = readdirSync(join(WORKTREE_ROOT, 'lib')).filter((f) => f.endsWith('.mjs'));
   const libEngines = readdirSync(join(WORKTREE_ROOT, 'lib', 'engines')).filter((f) => f.endsWith('.mjs'));

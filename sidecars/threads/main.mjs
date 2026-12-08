@@ -92,6 +92,7 @@ import {
   resetClaudeProbeCache,
   resetCodexProbeCache,
   resolveAppLocale,
+  resolveAppLocaleState,
   resolveClaudeProbeContextForScope,
   resolveProjectScope,
   saveSettingsWithFastResponse,
@@ -115,7 +116,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 30;
+const SERVER_API_REVISION = 31;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -157,6 +158,7 @@ const SERVER_CAPABILITIES = [
   'task_dossier_todo_advance',
   'task_dossier_todo_reorder',
   'task_dossier_review_approval',
+  'ui_language_setting',
 ];
 try {
   assertNodeSqliteRuntime('sidecar');
@@ -351,25 +353,40 @@ function escapeHtmlAttr(value) {
 }
 
 function buildClientBootMetaPayload() {
+  const localeState = resolveAppLocaleState();
   return {
     startedVersion: STARTED_VERSION,
     startedGitSha,
     apiRevision: SERVER_API_REVISION,
     bootToken: BOOT_TOKEN,
+    locale: localeState.locale,
+    uiLanguage: localeState.uiLanguage,
+    detectedLocale: localeState.detectedLocale,
   };
 }
 
 function renderIndexHtml() {
   const rawHtml = readStaticAsset('index.html', '<!doctype html><title>APT</title>');
-  const bootJson = JSON.stringify(buildClientBootMetaPayload());
+  const bootPayload = buildClientBootMetaPayload();
+  const bootJson = JSON.stringify(bootPayload);
   const metaTag = `<meta name="pt-client-boot" content="${escapeHtmlAttr(bootJson)}">`;
-  if (/<\/head>/i.test(rawHtml)) {
-    return rawHtml.replace(/<\/head>/i, `  ${metaTag}\n</head>`);
+  let html = rawHtml;
+  const bootLocale = String(bootPayload.locale || 'en').trim() || 'en';
+  if (/<html\b[^>]*\slang\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i.test(html)) {
+    html = html.replace(
+      /(<html\b[^>]*\slang\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s>]+)/i,
+      (_m, prefix) => `${prefix}"${escapeHtmlAttr(bootLocale)}"`,
+    );
+  } else if (/<html\b/i.test(html)) {
+    html = html.replace(/<html\b/i, () => `<html lang="${escapeHtmlAttr(bootLocale)}"`);
   }
-  if (/<head[^>]*>/i.test(rawHtml)) {
-    return rawHtml.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, () => `  ${metaTag}\n</head>`);
   }
-  return `${metaTag}\n${rawHtml}`;
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (m) => `${m}\n  ${metaTag}`);
+  }
+  return `${metaTag}\n${html}`;
 }
 
 function readStaticAsset(filename, fallback = '') {
@@ -485,8 +502,12 @@ function buildDegradedStateResponse({
     scopeKey: fallbackSnap?.scopeKey || '',
     coordinatorId: fallbackSnap?.coordinator?.conversationId || '',
   });
+  const localeState = resolveAppLocaleState();
   return {
     ...ensureStateTasksFields(fallbackSnap, { archivedOnly }),
+    locale: localeState.locale,
+    uiLanguage: localeState.uiLanguage,
+    detectedLocale: localeState.detectedLocale,
     degraded: true,
     degradedReason,
     migrationNotice,
@@ -630,8 +651,12 @@ app.api(
           scopeKey: snap?.scopeKey || '',
           coordinatorId: snap?.coordinator?.conversationId || '',
         });
+        const localeState = resolveAppLocaleState();
         return {
           ...ensureStateTasksFields(snap, { archivedOnly }),
+          locale: localeState.locale,
+          uiLanguage: localeState.uiLanguage,
+          detectedLocale: localeState.detectedLocale,
           migrationNotice,
           serverInfo: buildServerInfo(),
         };
@@ -644,10 +669,13 @@ app.api(
         logSidecarStderr(
           `[apt sidecar] ERROR: /api/state failed (${elapsedMs}ms): ${err?.stack || err?.message || err}`,
         );
+        const localeState = resolveAppLocaleState();
         return {
           error: 'sync_failed',
           message: err.message,
-          locale: resolveAppLocale(),
+          locale: localeState.locale,
+          uiLanguage: localeState.uiLanguage,
+          detectedLocale: localeState.detectedLocale,
           serverInfo: buildServerInfo(),
         };
       }
@@ -1774,9 +1802,12 @@ async function handleSettings(data = {}) {
         null,
       ),
     ]);
+    const localeState = resolveAppLocaleState();
     return {
       ok: true,
-      locale: resolveAppLocale(),
+      locale: localeState.locale,
+      uiLanguage: settings?.uiLanguage || localeState.uiLanguage || 'auto',
+      detectedLocale: localeState.detectedLocale,
       settings,
       effective,
       claudeProbe: rawClaudeProbe
@@ -1794,10 +1825,13 @@ async function handleSettings(data = {}) {
       serverInfo: buildServerInfo({ force: true }),
     };
   } catch (err) {
+    const localeState = resolveAppLocaleState();
     return {
       ok: false,
       error: err.message,
-      locale: resolveAppLocale(),
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
       serverInfo: buildServerInfo({ force: true }),
     };
   }
@@ -1947,14 +1981,24 @@ async function handleSaveSettings(data = {}) {
         serverInfo: buildServerInfo(),
       };
     }
-    return { ...res, serverInfo: buildServerInfo() };
+    const localeState = resolveAppLocaleState();
+    return {
+      ...res,
+      locale: res?.locale || localeState.locale,
+      uiLanguage: res?.uiLanguage || localeState.uiLanguage,
+      detectedLocale: res?.detectedLocale || localeState.detectedLocale,
+      serverInfo: buildServerInfo(),
+    };
   } catch (err) {
+    const localeState = resolveAppLocaleState();
     return {
       ok: false,
       statusCode: inferTaskErrorStatusCode(err),
       errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
       error: err.message,
-      locale: resolveAppLocale(),
+      locale: localeState.locale,
+      uiLanguage: localeState.uiLanguage,
+      detectedLocale: localeState.detectedLocale,
       serverInfo: buildServerInfo(),
     };
   }

@@ -1343,7 +1343,7 @@ test('Static CSS & frontend hygiene: dynamic board regions enforce overflow-anch
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must not contain U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must not contain U+00B7');
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 30;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 31;/);
   assert.match(cssSrc, /\.o2-time\s*\{\s*color:\s*var\(--pt-dim\);/);
 
   // 1. Scroll container & all dynamic board regions must enforce overflow-anchor: none
