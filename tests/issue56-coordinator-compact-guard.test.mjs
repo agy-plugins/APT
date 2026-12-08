@@ -701,7 +701,7 @@ test('Issue #56 static contracts: rules/AGENTS.md boundary, hooks.json matcher, 
 
   const libTop = readdirSync(join(WORKTREE_ROOT, 'lib')).filter((f) => f.endsWith('.mjs'));
   const libEngines = readdirSync(join(WORKTREE_ROOT, 'lib', 'engines')).filter((f) => f.endsWith('.mjs'));
-  assert.equal(libTop.length + libEngines.length, 26);
+  assert.equal(libTop.length + libEngines.length, 27);
 
   for (const rel of [
     'lib/db.mjs',
