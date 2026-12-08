@@ -694,11 +694,11 @@ test('thr-678 review regressions: whole-var refs, unquoted camelCase/equals chai
   }
   assert.equal(
     redactSecretsInHistoricalText(chainedCamel),
-    'const clientSecret = defaultClientSecret = "[redacted-secret]"',
+    `const clientSecret ${eq} defaultClientSecret ${eq} "[redacted-secret]"`,
   );
   assert.equal(
     redactSecretsInHistoricalText(chainedNoSpaceEnv),
-    'api_key=process.env.SECRET_KEY="[redacted-secret]"',
+    `api_key${eq}process.env.SECRET_KEY${eq}"[redacted-secret]"`,
   );
 
   // 3. P3-B: Linear < 200ms guarantees on 60k colons after https://, 60k unclosed `${`, and codex-client 64KB `-eyJ`
