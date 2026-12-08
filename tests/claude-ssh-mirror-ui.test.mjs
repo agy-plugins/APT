@@ -1,0 +1,1456 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import http from 'node:http';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+import { resetClaudeProbeCache } from '../lib/engines/claude-client.mjs';
+import { resetClaudeSshProbeCache } from '../lib/engines/claude-ssh.mjs';
+import { resetCodexProbeCache } from '../lib/engines/codex-client.mjs';
+import { normalizeKey, saveRegistry } from '../lib/store.mjs';
+import { buildTestChildEnv, makeTestTempDir, removeTestTempDir } from './helpers/test-tmp.mjs';
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const MAIN_MJS_PATH = join(REPO_ROOT, 'sidecars/threads/main.mjs');
+const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars/threads/index.html');
+const APP_JS_PATH = join(REPO_ROOT, 'sidecars/threads/app.js');
+const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars/threads/theme.css');
+
+const TINY_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+const README_NAMES = [
+  'README.md',
+  'README.zh-CN.md',
+  'README.zh-TW.md',
+  'README.ja.md',
+  'README.ko.md',
+  'README.pt.md',
+  'README.es.md',
+  'README.fr.md',
+  'README.it.md',
+  'README.ru.md',
+];
+
+function createTempEnv(t, prefix = 'pt-ssh-mirror-ui-') {
+  const tempRoot = makeTestTempDir(prefix);
+  const geminiDir = join(tempRoot, '.gemini');
+  const appDataDir = join(geminiDir, 'antigravity');
+  const stateDir = join(appDataDir, 'apt');
+  const homeDir = join(tempRoot, 'home');
+  const claudeDir = join(homeDir, '.claude');
+  mkdirSync(stateDir, { recursive: true });
+  mkdirSync(claudeDir, { recursive: true });
+
+  const envKeys = [
+    'ANTIGRAVITY_GEMINI_DIR',
+    'ANTIGRAVITY_APP_DATA_DIR',
+    'ANTIGRAVITY_AGENTAPI_EXE',
+    'ANTIGRAVITY_LS_ADDRESS',
+    'ANTIGRAVITY_CSRF_TOKEN',
+    'CLAUDE_CONFIG_DIR',
+    'CLAUDE_CODE_GIT_BASH_PATH',
+    'ANTHROPIC_API_KEY',
+    'HOME',
+    'USERPROFILE',
+  ];
+  const prevEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+
+  process.env.ANTIGRAVITY_GEMINI_DIR = geminiDir;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  process.env.CLAUDE_CONFIG_DIR = claudeDir;
+  process.env.HOME = homeDir;
+  process.env.USERPROFILE = homeDir;
+  delete process.env.ANTIGRAVITY_AGENTAPI_EXE;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.CLAUDE_CODE_GIT_BASH_PATH;
+
+  resetClaudeProbeCache();
+  resetClaudeSshProbeCache();
+  resetCodexProbeCache();
+
+  t.after(() => {
+    resetClaudeProbeCache();
+    resetClaudeSshProbeCache();
+    resetCodexProbeCache();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    removeTestTempDir(tempRoot);
+  });
+
+  return { tempRoot, geminiDir, appDataDir, stateDir, homeDir, claudeDir };
+}
+
+function initGitRepo(dir, branch = 'main') {
+  mkdirSync(dir, { recursive: true });
+  execFileSync('git', ['init', '-b', branch], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir, stdio: 'ignore' });
+  writeFileSync(join(dir, 'README.md'), 'hello\n', 'utf8');
+  execFileSync('git', ['add', '.'], { cwd: dir, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+}
+
+async function startFakeLsServer(t, workspacePaths = []) {
+  const conversations = {};
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const p = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+      res.setHeader('Content-Type', 'application/json');
+      if (p.endsWith('/GetWorkspaceUris') || p.endsWith('/GetWorkspaceFolders')) {
+        res.end(
+          JSON.stringify({
+            workspaceUris: workspacePaths.map((wp) => pathToFileURL(wp).href),
+          }),
+        );
+        return;
+      }
+      if (p.endsWith('/GetAllCascadeTrajectories') || p.endsWith('/ListConversations')) {
+        res.end(JSON.stringify({ trajectorySummaries: conversations }));
+        return;
+      }
+      if (p.endsWith('/GetConversation')) {
+        res.end(JSON.stringify({ conversation: null }));
+        return;
+      }
+      res.end('{}');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { address: `127.0.0.1:${addr.port}`, port: addr.port };
+}
+
+async function startFakeSidecar(t, tempRoot, { lsAddress, geminiDir, appDataDir, homeDir, claudeDir, mockSshExe = '', mockSshScriptPath = '' }) {
+  const sdkStub = join(tempRoot, 'mock-sidecar-sdk.mjs');
+  writeFileSync(
+    sdkStub,
+    `export class Response {
+  constructor(body, init = {}) { this.body = body; this.init = init; }
+  static json(obj, init = {}) { return { body: JSON.stringify(obj), init: { ...init, contentType: 'application/json' } }; }
+  static html(txt, init = {}) { return { body: txt, init: { ...init, contentType: 'text/html; charset=utf-8' } }; }
+}
+export class SidecarApp {
+  constructor() { globalThis.__PT_PAGES = []; globalThis.__PT_ROUTES = []; this.pages = globalThis.__PT_PAGES; this.routes = globalThis.__PT_ROUTES; }
+  page(path, handler) { this.pages.push({ path, handler }); }
+  api(path, handler, method) { this.routes.push({ path, handler, method: String(method || 'GET').toUpperCase() }); }
+  run() {}
+  start() {}
+}
+`,
+    'utf8',
+  );
+  let mockCpWrapperPath = '';
+  if (mockSshExe && mockSshScriptPath) {
+    mockCpWrapperPath = join(tempRoot, 'mock-ssh-cp-wrapper.mjs');
+    writeFileSync(
+      mockCpWrapperPath,
+      `import * as realCp from 'pt-real-cp';
+export * from 'pt-real-cp';
+const MOCK_SSH_EXE = ${JSON.stringify(mockSshExe)};
+const MOCK_SSH_SCRIPT = ${JSON.stringify(mockSshScriptPath)};
+export function execFile(file, args, options, callback) {
+  let opts = options;
+  let cb = callback;
+  if (typeof opts === 'function') { cb = opts; opts = {}; }
+  const matched =
+    process.platform === 'win32'
+      ? String(file || '').trim().toLowerCase() === MOCK_SSH_EXE.toLowerCase()
+      : String(file || '').trim() === MOCK_SSH_EXE;
+  if (matched) {
+    return realCp.execFile(
+      process.execPath,
+      [MOCK_SSH_SCRIPT, ...(Array.isArray(args) ? args : [])],
+      opts,
+      cb,
+    );
+  }
+  return realCp.execFile(file, args, opts, cb);
+}
+`,
+      'utf8',
+    );
+  }
+  const loader = join(tempRoot, 'ssh-mirror-sdk-loader.mjs');
+  writeFileSync(
+    loader,
+    `import { pathToFileURL } from 'node:url';
+const MOCK_CP_URL = ${JSON.stringify(mockCpWrapperPath ? pathToFileURL(mockCpWrapperPath).href : '')};
+export async function resolve(specifier, ctx, nextResolve) {
+  if (specifier === 'sidecar_sdk') {
+    return { url: pathToFileURL(${JSON.stringify(sdkStub)}).href, shortCircuit: true };
+  }
+  if (MOCK_CP_URL && specifier === 'pt-real-cp') {
+    return { url: 'node:child_process', shortCircuit: true };
+  }
+  if (MOCK_CP_URL && specifier === 'node:child_process' && (String(ctx?.parentURL || '').includes('claude-ssh.mjs') || String(ctx?.parentURL || '').includes('claude-ssh-mirror.mjs'))) {
+    return { url: MOCK_CP_URL, shortCircuit: true };
+  }
+  return nextResolve(specifier, ctx);
+}
+`,
+    'utf8',
+  );
+  const driver = join(tempRoot, 'ssh-mirror-http-driver.mjs');
+  writeFileSync(
+    driver,
+    `import http from 'node:http';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+register(pathToFileURL(${JSON.stringify(loader)}).href);
+await import(pathToFileURL(${JSON.stringify(MAIN_MJS_PATH)}).href);
+const pages = globalThis.__PT_PAGES || [];
+const routes = globalThis.__PT_ROUTES || [];
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url || '/', 'http://127.0.0.1');
+  const method = String(req.method || 'GET').toUpperCase();
+  if (method === 'GET') {
+    const page = pages.find((p) => p.path === u.pathname);
+    if (page) {
+      const out = await page.handler();
+      if (out?.init?.contentType) res.setHeader('Content-Type', out.init.contentType);
+      for (const [hk, hv] of Object.entries(out?.init?.headers || {})) res.setHeader(hk, hv);
+      res.statusCode = Number(out?.init?.status) || 200;
+      res.end(out?.body ?? '');
+      return;
+    }
+  }
+  const route = samePathFind();
+  function samePathFind() {
+    const same = routes.filter((r) => r.path === u.pathname);
+    if (same.length === 0) return { missing: 404 };
+    const hit = same.find((r) => r.method === method);
+    if (!hit) return { missing: 405, allow: [...new Set(same.map((r) => r.method))].join(', ') };
+    return { route: hit };
+  }
+  if (route.missing === 404) { res.statusCode = 404; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: false, error: 'not_found' })); return; }
+  if (route.missing === 405) { res.statusCode = 405; res.setHeader('Allow', route.allow); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ok: false, error: 'method_not_allowed' })); return; }
+  let data = Object.fromEntries(u.searchParams.entries());
+  if (method !== 'GET' && method !== 'HEAD') {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const rawBody = Buffer.concat(chunks).toString('utf8').trim();
+    if (rawBody) {
+      data = { ...data, ...JSON.parse(rawBody) };
+    }
+  }
+  try {
+    const out = await route.route.handler(data, { method, headers: req.headers, url: req.url });
+    if (out && typeof out === 'object' && ('body' in out) && ('init' in out)) {
+      const init = out.init || {};
+      res.statusCode = Number(init.status) || 200;
+      if (init.contentType) res.setHeader('Content-Type', init.contentType);
+      for (const [hk, hv] of Object.entries(init.headers || {})) res.setHeader(hk, hv);
+      res.end(Buffer.isBuffer(out.body) ? out.body : String(out.body ?? ''));
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.statusCode = 200;
+    res.end(JSON.stringify(out ?? {}));
+  } catch (err) {
+    res.statusCode = 500;
+    res.end(JSON.stringify({ ok: false, error: err?.message || 'driver_err' }));
+  }
+});
+server.listen(0, '127.0.0.1', () => {
+  const addr = server.address();
+  process.stdout.write(JSON.stringify({ port: addr.port }) + '\\n');
+});
+`,
+    'utf8',
+  );
+
+  const env = buildTestChildEnv(
+    {
+      ANTIGRAVITY_GEMINI_DIR: geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      ANTIGRAVITY_LS_ADDRESS: lsAddress,
+      ANTIGRAVITY_CSRF_TOKEN: 'test-csrf',
+      CLAUDE_CONFIG_DIR: claudeDir,
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+    },
+    { unsetKeys: ['ANTIGRAVITY_AGENTAPI_EXE', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_GIT_BASH_PATH'] },
+  );
+  const child = spawn(process.execPath, [driver], {
+    cwd: REPO_ROOT,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let stderrBuf = '';
+  child.stderr.on('data', (d) => { stderrBuf += String(d); });
+
+  const port = await new Promise((resolve, reject) => {
+    let stdoutBuf = '';
+    const timer = setTimeout(() => reject(new Error(`Sidecar failed to start: ${stderrBuf}`)), 8000);
+    child.stdout.on('data', (chunk) => {
+      stdoutBuf += String(chunk);
+      const nl = stdoutBuf.indexOf('\n');
+      if (nl >= 0) {
+        clearTimeout(timer);
+        try {
+          resolve(JSON.parse(stdoutBuf.slice(0, nl)).port);
+        } catch (err) {
+          reject(err);
+        }
+      }
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Sidecar exited prematurely (${code}): ${stderrBuf}`));
+    });
+  });
+
+  t.after(() => {
+    try { child.kill(); } catch {}
+  });
+
+  return {
+    port,
+    async request(path, { method = 'GET', body } = {}) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method,
+        headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+      return { status: res.status, headers: res.headers, text, json };
+    },
+  };
+}
+
+function extractBalancedFn(source, fnName) {
+  const sig = `function ${fnName}(`;
+  const asyncSig = `async function ${fnName}(`;
+  let start = source.indexOf(asyncSig);
+  if (start < 0) start = source.indexOf(sig);
+  assert.ok(start >= 0, `Could not find ${fnName}`);
+  const parenStart = source.indexOf('(', start);
+  let pDepth = 0;
+  let inS = false;
+  let inD = false;
+  let inT = false;
+  let esc = false;
+  let paramEnd = -1;
+  for (let i = parenStart; i < source.length; i++) {
+    const ch = source[i];
+    if (esc) { esc = false; continue; }
+    if (ch === '\\') { esc = true; continue; }
+    if (!inD && !inT && ch === "'") { inS = !inS; continue; }
+    if (!inS && !inT && ch === '"') { inD = !inD; continue; }
+    if (!inS && !inD && ch === '`') { inT = !inT; continue; }
+    if (inS || inD || inT) continue;
+    if (ch === '(') pDepth++;
+    else if (ch === ')') {
+      pDepth--;
+      if (pDepth === 0) { paramEnd = i; break; }
+    }
+  }
+  assert.ok(paramEnd > 0, `Could not find parameter end for ${fnName}`);
+  const braceStart = source.indexOf('{', paramEnd);
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inTpl = false;
+  let escaped = false;
+  for (let i = braceStart; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (!inDouble && !inTpl && ch === "'") { inSingle = !inSingle; continue; }
+    if (!inSingle && !inTpl && ch === '"') { inDouble = !inDouble; continue; }
+    if (!inSingle && !inDouble && ch === '`') { inTpl = !inTpl; continue; }
+    if (inSingle || inDouble || inTpl) continue;
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return source.slice(start, i + 1);
+    }
+  }
+  throw new Error(`Unbalanced braces for ${fnName}`);
+}
+
+test('Issue #75 Phase 2 static contracts: API rev 33, 43 capabilities, claude_ssh_remote_mirror, zero implicit SSH, trilingual I18N parity, 19 CSS infinite blocks & 10 READMEs', () => {
+  const mainJs = readFileSync(MAIN_MJS_PATH, 'utf8');
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
+  const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
+  const selfJs = readFileSync(new URL(import.meta.url), 'utf8');
+
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*33\s*;/);
+  const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
+  assert.ok(capsMatch);
+  const caps = capsMatch[1].match(/'[^']+'/g) || [];
+  assert.equal(caps.length, 43, `Expected 43 capabilities, got ${caps.length}`);
+  assert.ok(caps.includes("'claude_ssh_remote_mirror'"), 'SERVER_CAPABILITIES must include claude_ssh_remote_mirror');
+  assert.doesNotMatch(mainJs, /\bexecFileSync\b/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*33\s*;/);
+  assert.match(appJs, /function\s+supportsClaudeSshRemoteMirror\s*\(/);
+  assert.match(mainJs, /buildClaudeProbePayload[\s\S]*?mirrorRoot:/);
+  assert.match(mainJs, /buildClaudeProbePayload[\s\S]*?remoteGit:/);
+  assert.match(mainJs, /app\.api\(\s*['"]\/api\/claude_ssh_preview['"]\s*,\s*handleClaudeSshPreview\s*,\s*['"]POST['"]\s*\)/);
+  assert.doesNotMatch(mainJs, /registerDualApi\(\s*['"]\/api\/claude_ssh_preview['"]/);
+
+  // Required HTML mounts for remote_mirror settings, probe, target selector & preview
+  for (const id of [
+    'btn-claude-ssh-mode-mirror',
+    'claude-ssh-mirror-section',
+    'set-claude-ssh-mirror-root',
+    'desc-set-claude-ssh-mirror-root',
+    'set-claude-ssh-max-bundle-mb',
+    'val-claude-ssh-max-bundle-bytes',
+    'desc-set-claude-ssh-max-bundle',
+    'set-claude-ssh-snapshot-ttl',
+    'set-claude-ssh-max-snapshots',
+    'claude-ssh-cleanup-row',
+    'btn-claude-ssh-cleanup-switch',
+    'claude-ssh-cleanup-seg',
+    'btn-claude-ssh-cleanup-inherit',
+    'btn-claude-ssh-cleanup-on',
+    'btn-claude-ssh-cleanup-off',
+    'claude-ssh-mirror-lock-note',
+    'claude-ssh-git-row',
+    'val-claude-ssh-git-status',
+    'claude-ssh-serial-row',
+    'f-claude-ssh-mirror-target-row',
+    'lbl-f-claude-ssh-mirror-target',
+    'f-claude-ssh-mirror-target',
+    'f-claude-ssh-mirror-target-hint',
+    'f-claude-ssh-ctx-mode-row',
+  ]) {
+    assert.ok(indexHtml.includes(`id="${id}"`), `index.html missing #${id}`);
+  }
+
+  // Ensure #claude-ssh-serial-row is outside #claude-ssh-remote-section so mirror mode shows serialOnly while hiding pathMappings
+  const serialIdx = indexHtml.indexOf('id="claude-ssh-serial-row"');
+  const remoteCloseIdx = indexHtml.indexOf('<div id="claude-ssh-serial-row"');
+  const remoteSecIdx = indexHtml.indexOf('id="claude-ssh-remote-section"');
+  assert.ok(remoteSecIdx > 0 && serialIdx > remoteSecIdx && remoteCloseIdx > remoteSecIdx);
+
+  // Zero U+00B7, strict LF on .mjs, and 19 CSS infinite blocks (strip comments first)
+  for (const [label, src] of [
+    ['sidecars/threads/main.mjs', mainJs],
+    ['sidecars/threads/app.js', appJs],
+    ['sidecars/threads/index.html', indexHtml],
+    ['sidecars/threads/theme.css', themeCss],
+    ['tests/claude-ssh-mirror-ui.test.mjs', selfJs],
+  ]) {
+    assert.equal(src.includes('\u00B7'), false, `${label} must not contain U+00B7`);
+    if (label.endsWith('.mjs')) {
+      assert.equal(src.includes('\r'), false, `${label} must use strict LF`);
+    }
+  }
+  const cssStripped = themeCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  const infMatches = cssStripped.match(/animation\s*:[^;\n]*\binfinite\b/g) || [];
+  assert.equal(infMatches.length, 19, `Expected strictly 19 infinite CSS declarations, got ${infMatches.length}`);
+  assert.equal(/transition:\s*all\b/.test(cssStripped), false, 'theme.css must not use transition: all');
+  assert.equal(/var\(--pt-surface\)/.test(cssStripped), false, 'theme.css must not use bare var(--pt-surface)');
+  assert.match(themeCss, /\.o2-ssh-pill\.is-mirror/);
+  assert.match(themeCss, /:root\[data-theme="light"\]\s+\.o2-ssh-pill\.is-mirror/);
+  assert.match(themeCss, /\.claude-ssh-preview-stat-grid/);
+  assert.match(themeCss, /\.claude-ssh-remote-hint\.is-mirror/);
+  assert.match(themeCss, /:root\[data-status-tint="off"\]\s+\.claude-ssh-remote-hint\.is-mirror/);
+
+  // Trilingual I18N symmetry for all claude* keys including all remote_mirror functions
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+  const i18nCtx = { I18N: null };
+  vm.createContext(i18nCtx);
+  vm.runInContext(`${appJs.slice(i18nStart, i18nEnd)}; this.__out = I18N;`, i18nCtx);
+  const I18N = i18nCtx.__out;
+  const enKeys = Object.keys(I18N.en).filter((k) => k.startsWith('claude')).sort();
+  assert.deepEqual(Object.keys(I18N['zh-CN']).filter((k) => k.startsWith('claude')).sort(), enKeys);
+  assert.deepEqual(Object.keys(I18N['zh-TW']).filter((k) => k.startsWith('claude')).sort(), enKeys);
+  for (const reqKey of [
+    'claudeSshModeMirror',
+    'claudeSshMirrorRootLabel',
+    'claudeSshMaxBundleLabel',
+    'claudeSshSnapshotTtlLabel',
+    'claudeSshMaxSnapshotsLabel',
+    'claudeSshCleanupLabel',
+    'claudeSshMirrorLockNote',
+    'claudeSshMirrorWorktreeBlock',
+    'claudeSshMirrorHint',
+    'claudeSshMirrorTargetLabel',
+    'claudeSshMirrorPreviewBtn',
+    'claudeSshAttachMirrorNoImageDesc',
+    'claudeSshAttachMirrorNoImageToast',
+    'claudeErrMirrorWorktree',
+    'claudeErrBundleTooLarge',
+    'claudeErrMirrorBusy',
+  ]) {
+    assert.ok(enKeys.includes(reqKey), `Missing I18N key ${reqKey}`);
+  }
+  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
+    for (const k of enKeys) {
+      assert.equal(typeof I18N[loc][k], typeof I18N.en[k], `Locale ${loc} type mismatch for ${k}`);
+      if (typeof I18N[loc][k] === 'function') {
+        const rendered =
+          k === 'claudeSshPreviewIncluded' || k === 'claudeSshPreviewSkipped' || k === 'claudeSshMirrorDeleted'
+            ? I18N[loc][k](['a.mjs', 'b.mjs'])
+            : k === 'claudeSshPillLabel' || k === 'claudeSshPillTip'
+              ? I18N[loc][k]({ mode: 'remote_mirror', host: 'work-vm' })
+              : k === 'claudeSshMaxBundleBytesMeta'
+                ? I18N[loc][k](52428800, '50 MB')
+                : I18N[loc][k]('arg1', 'arg2', 1, 2);
+        assert.equal(typeof rendered, 'string');
+        assert.equal(rendered.includes('\u00B7'), false, `Rendered I18N ${loc}.${k} has U+00B7`);
+      } else if (typeof I18N[loc][k] === 'string') {
+        assert.equal(I18N[loc][k].includes('\u00B7'), false, `String I18N ${loc}.${k} has U+00B7`);
+      }
+    }
+  }
+
+  // 10 READMEs synced cleanly
+  for (const readmeName of README_NAMES) {
+    const buf = readFileSync(join(REPO_ROOT, readmeName));
+    assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `${readmeName} must not have UTF-8 BOM`);
+    const txt = buf.toString('utf8');
+    assert.equal(txt.includes('\u00B7'), false, `${readmeName} must not contain U+00B7`);
+    const lines = txt.split(/\r?\n/);
+    const detailsIdx = lines.findIndex((l) => l.includes('<details>'));
+    assert.ok(detailsIdx >= 0 && detailsIdx <= 70, `${readmeName} <details> idx ${detailsIdx} > 70`);
+    assert.ok(txt.includes('rev 33'), `${readmeName} missing rev 33`);
+    assert.ok(txt.includes('43'), `${readmeName} missing 43 capabilities`);
+    assert.ok(txt.includes('claude_ssh_remote_mirror'), `${readmeName} missing claude_ssh_remote_mirror`);
+    assert.ok(txt.includes('remote_mirror'), `${readmeName} missing remote_mirror`);
+    assert.ok(txt.includes('claude-ssh-mirror.mjs'), `${readmeName} missing claude-ssh-mirror.mjs`);
+    assert.ok(txt.includes('39'), `${readmeName} missing 39 drift watch files`);
+  }
+});
+
+test('Issue #75 Phase 2 Frontend UI VM: 3-state SSH mirror settings, validation, zero-dial probe, worktree block & target picker, dry-run preview, pill XSS & image ban', async () => {
+  const appJs = readFileSync(APP_JS_PATH, 'utf8');
+  const i18nStart = appJs.indexOf('const I18N = {');
+  const i18nEnd = appJs.indexOf('let curLocale =', i18nStart);
+
+  function createFakeEl(id) {
+    const el = {
+      id,
+      value: '',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      placeholder: '',
+      className: '',
+      hidden: false,
+      disabled: false,
+      options: [],
+      dataset: {},
+      attributes: new Map(),
+      children: [],
+      listeners: new Map(),
+      classList: {
+        _set: new Set(),
+        toggle(cls, force) {
+          if (force === undefined) {
+            if (this._set.has(cls)) this._set.delete(cls);
+            else this._set.add(cls);
+          } else if (force) this._set.add(cls);
+          else this._set.delete(cls);
+        },
+        contains(cls) { return this._set.has(cls); },
+        add(cls) { this._set.add(cls); },
+        remove(cls) { this._set.delete(cls); },
+      },
+      setAttribute(k, v) {
+        this.attributes.set(k, String(v));
+        if (k === 'class') this.className = String(v);
+      },
+      getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; },
+      removeAttribute(k) { this.attributes.delete(k); },
+      appendChild(child) { this.children.push(child); return child; },
+      addEventListener(ev, fn) { this.listeners.set(ev, fn); },
+    };
+    return el;
+  }
+
+  const domMap = new Map();
+  const getEl = (id) => {
+    if (!domMap.has(id)) domMap.set(id, createFakeEl(id));
+    return domMap.get(id);
+  };
+  const ctxModeEl = getEl('f-claude-ssh-ctx-mode');
+  ctxModeEl.value = 'prompt_only';
+  ctxModeEl.options = [
+    { value: 'prompt_only', textContent: '' },
+    { value: 'unstaged', textContent: '' },
+  ];
+
+  const apiPosts = [];
+  const probeCalls = [];
+  const toasts = [];
+  let previewMock = async () => ({
+    ok: true,
+    action: 'claude_ssh_preview',
+    sshMode: 'remote_mirror',
+    mode: 'remote_mirror',
+    headBranch: 'dev',
+    headCommitShort: '9f0b874',
+    estimatedDirtyBytes: 2048,
+    estimatedFirstSyncBytes: 524288,
+    maxBundleBytes: 26214400,
+    snapshotTtlHours: 48,
+    maxSnapshots: 12,
+    dirtyFileCount: 1,
+    treeFileCount: 42,
+    overLimit: false,
+    remoteMirrorBaseDir: '~/.apt-mirrors/repo-hash',
+    remoteSnapshotsDir: '~/.apt-mirrors/repo-hash/snapshots',
+    includedFiles: ['src/index.mjs', 'docs/note.md'],
+    deletedFiles: ['old/legacy.mjs'],
+    skippedFiles: [{ path: 'huge.bin', reason: 'oversize' }],
+    truncated: false,
+  });
+  let saveMock = async (_url, payload) => ({
+    ok: true,
+    settings: { global: {}, projects: {} },
+    effective: {
+      scopeKey: '',
+      claude: {
+        binaryPath: '',
+        worktreePermissionMode: 'bypassPermissions',
+        transport: 'ssh',
+        ssh: payload.claude?.ssh || {},
+        global: {
+          transport: 'ssh',
+          ssh: {
+            mode: 'remote_mirror',
+            host: 'mirror-box',
+            mirrorRoot: '~/.apt-mirrors',
+            maxBundleBytes: 26214400,
+            snapshotTtlHours: 48,
+            maxSnapshots: 12,
+            cleanupMirrorOnArchive: false,
+            serialOnly: false,
+            pathMappings: [],
+          },
+        },
+        project: {},
+      },
+    },
+  });
+  let probeMock = async (_url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : {};
+    return {
+      ok: true,
+      data: {
+        ok: true,
+        action: 'claude_probe',
+        claude: {
+          checked: true,
+          found: true,
+          installed: true,
+          version: '2.1.63',
+          transport: 'ssh',
+          sshMode: body?.ssh?.mode || 'remote_mirror',
+          sshHost: body?.ssh?.host || 'mirror-box',
+          remoteBinaryPath: '~/.local/bin/claude',
+          remoteWorkDir: '/tmp',
+          remoteDirOk: true,
+          remoteDirWritable: true,
+          sshExecutable: { found: true, binaryPath: '/usr/bin/ssh' },
+          remoteGit: { ok: true },
+          loginStatus: { loggedIn: true, authMode: 'oauth' },
+        },
+      },
+    };
+  };
+
+  const ctx = {
+    URLSearchParams,
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    JSON,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    document: {
+      getElementById: getEl,
+      createElement: () => createFakeEl('dyn'),
+    },
+    esc: (v) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;'),
+    captureUiLanguageHintToken: () => 0,
+    applyServerLocaleHint: () => {},
+    formatAttachmentBytes: (n) =>
+      Number(n) >= 1024 * 1024
+        ? `${(Number(n) / (1024 * 1024)).toFixed(0)} MB`
+        : `${Number(n)} B`,
+    normalizeAttachmentMimeType: (mime) => String(mime || '').trim().toLowerCase(),
+    getAttachDomNode: (id, direct) => direct || getEl(id),
+    canUseThreadAttachments: () => true,
+    applyExternalReadOnlyUiState: () => {},
+    applyInternalDossierReadOnlyUiState: () => {},
+    canOpenThreadInMain: () => false,
+    getThreadMergeButtonState: () => ({ show: false }),
+    updateCoordinatorControls: () => {},
+    closeModelMenu: () => {},
+    closeSlashMenu: () => {},
+    closeAttachMenu: () => {},
+    supportsThreadAttachments: () => true,
+    supportsSlashCommands: () => false,
+    buildThreadContextTriggerHtml: () => '',
+    renderModelMenu: () => {},
+    renderComposerAttachBar: () => {},
+    sanitizeModelDisplayText: (s) => String(s || '').trim(),
+    formatModelDisplay: (s) => String(s || ''),
+    resolveSettingsModelDisplay: (s) => String(s || ''),
+    matchesLiveThreadModel: () => true,
+    normalizeActivityText: (s) => String(s || ''),
+    lowerFirst: (s) => (s ? s[0].toLowerCase() + s.slice(1) : ''),
+    relTime: () => '2m ago',
+    fmtWorkedDuration: (sec) => `${sec}s`,
+    getDispatchEngine: () => ctx.api.getDispatchEngine(),
+    getDispatchThreadMode: () => ctx.api.getDispatchThreadMode(),
+    syncSendButtonState: () => {},
+    syncThreadContextPopoverOnUpdate: () => {},
+    syncDispatchModelSelectForState: () => {},
+    populateDispatchModelSelect: () => {},
+    syncDispatchCodexBanner: () => {},
+    syncDispatchClaudeBanner: () => {},
+    syncDispatchClaudePermissionUi: () => {},
+    getEffectiveDefaultEngineForMode: () => 'claude',
+    getEffectiveDefaultDisplayForMode: () => 'Claude Code',
+    renderSettingsScreen: () => {},
+    inspectServerInfo: () => {},
+    syncHostConversationScope: async () => {},
+    buildScopePayload: (obj = {}) => ({ workspaceKey: 'ws-1', workspacePath: '/repo', ...obj }),
+    postApi: async (postUrl, _getUrl, payload, opts) => {
+      apiPosts.push({ postUrl, payload, opts });
+      if (postUrl === '/api/claude_ssh_preview') return await previewMock(payload);
+      return await saveMock(postUrl, payload);
+    },
+    fetchJsonWithTimeout: async (url, init, opts) => {
+      probeCalls.push({ url, init, opts });
+      return await probeMock(url, init, opts);
+    },
+    flashToast: (msg, tone) => toasts.push({ msg, tone }),
+    ICONS: { copy: '[c]', image: '[i]', folder: '[f]' },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(
+    `
+    const EXPECTED_SERVER_API_REVISION = 33;
+    const API_READ_TIMEOUT_MS = 10000;
+    const CLAUDE_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    const CODEX_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    const DEFAULT_AGY_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
+    const MAX_CLAUDE_SSH_PATH_MAPPINGS = 16;
+    let curLocale = 'en';
+    ${appJs.slice(i18nStart, i18nEnd)}
+    function L() { return I18N[curLocale] || I18N.en; }
+    let serverApiRevision = 33;
+    let serverCapabilities = new Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror']);
+    let settingsScreenOpen = true;
+    let modelMenuOpen = false;
+    let slashMenuOpen = false;
+    let attachMenuOpen = false;
+    let attachWsSearchMode = false;
+    let openThreadId = '';
+    let openThreadObj = null;
+    let dossierReturnInternalThreadId = '';
+    const pendingModelByThread = new Map();
+    const selectableModels = [];
+    let lastSnap = {
+      scopeKey: 'ws-1',
+      hasGitRepo: true,
+      threads: [
+        { threadId: 'thr-100', localId: 'thr-100', branch: 'feat/a', worktreePath: '/wt/a', archived: false, git: { exists: true } },
+        { threadId: 'thr-101', localId: 'thr-101', branch: 'feat/b', worktreePath: '/wt/b', archived: true, git: { exists: true } },
+      ],
+    };
+    let lastHasGitRepo = true;
+    let activeScopeKey = '';
+    let settingsScope = 'global';
+    let loadedSettingsData = {
+      scopeKey: '',
+      effective: {
+        scopeKey: '',
+        claude: {
+          binaryPath: '',
+          worktreePermissionMode: 'bypassPermissions',
+          transport: 'ssh',
+          ssh: {
+            mode: 'remote_mirror',
+            host: 'mirror-box',
+            mirrorRoot: '~/.apt-mirrors',
+            maxBundleBytes: 52428800,
+            snapshotTtlHours: 24,
+            maxSnapshots: 8,
+            cleanupMirrorOnArchive: true,
+            serialOnly: true,
+            pathMappings: [],
+          },
+          global: {
+            binaryPath: '',
+            worktreePermissionMode: 'bypassPermissions',
+            transport: 'ssh',
+            ssh: {
+              mode: 'remote_mirror',
+              host: 'mirror-box',
+              mirrorRoot: '~/.apt-mirrors',
+              maxBundleBytes: 52428800,
+              snapshotTtlHours: 24,
+              maxSnapshots: 8,
+              cleanupMirrorOnArchive: true,
+              serialOnly: true,
+              pathMappings: [],
+            },
+          },
+          project: {},
+        },
+      },
+    };
+    let lastClaudeProbe = null;
+    let claudeProbeLoadedAt = 0;
+    let claudeProbeReqSeq = 0;
+    let claudeProbeLoading = false;
+    let claudeProbeInFlight = null;
+    let claudeSaving = false;
+    let claudeDirtyByUser = false;
+    let claudeDraftPermMode = 'bypassPermissions';
+    let claudeToastTimer = null;
+    let claudeDraftTransport = 'ssh';
+    let claudeDraftSshMode = 'remote_mirror';
+    let claudeDraftSshMappings = [];
+    let claudeDraftSshSerial = 'true';
+    let claudeDraftSshCleanup = 'true';
+    let claudeSshPreviewBusy = false;
+    let claudeSshPreviewState = null;
+    let claudeSshPreviewReqSeq = 0;
+    let dispatchThreadMode = 'worktree';
+    let dispatchEngineOverride = 'claude';
+    let dispatchInFlight = false;
+    let scopeEpoch = 1;
+    const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || {};
+    const CLAUDE_SSH_MIRROR_LIMITS = {
+      defaultMirrorRoot: '~/.apt-mirrors',
+      defaultMaxBundleBytes: 50 * 1024 * 1024,
+      minBundleBytes: 1024,
+      maxBundleBytes: 512 * 1024 * 1024,
+      defaultSnapshotTtlHours: 24,
+      minSnapshotTtlHours: 1,
+      maxSnapshotTtlHours: 720,
+      defaultMaxSnapshots: 8,
+      minMaxSnapshots: 1,
+      maxMaxSnapshots: 64,
+    };
+
+    const elClaudeCard = document.getElementById('settings-claude-card');
+    const elClaudeStatusBadge = document.getElementById('claude-status-badge');
+    const elValClaudeBinStatus = document.getElementById('val-claude-bin-status');
+    const elValClaudeAuthStatus = document.getElementById('val-claude-auth-status');
+    const elClaudeSshHostRow = document.getElementById('claude-ssh-host-row');
+    const elValClaudeSshProbeHost = document.getElementById('val-claude-ssh-probe-host');
+    const elClaudeSshDirRow = document.getElementById('claude-ssh-dir-row');
+    const elValClaudeSshDirStatus = document.getElementById('val-claude-ssh-dir-status');
+    const elClaudeSshClientRow = document.getElementById('claude-ssh-client-row');
+    const elValClaudeSshClientStatus = document.getElementById('val-claude-ssh-client-status');
+    const elClaudeSshGitRow = document.getElementById('claude-ssh-git-row');
+    const elValClaudeSshGitStatus = document.getElementById('val-claude-ssh-git-status');
+    const elClaudeGitBashRow = document.getElementById('claude-gitbash-row');
+    const elValClaudeGitBashStatus = document.getElementById('val-claude-gitbash-status');
+    const elClaudeSshProbeActions = document.getElementById('claude-ssh-probe-actions');
+    const elValClaudeSshProbeNote = document.getElementById('val-claude-ssh-probe-note');
+    const elBtnClaudeSshTest = document.getElementById('btn-claude-ssh-test');
+    const elClaudeInstallHintRow = document.getElementById('claude-install-hint-row');
+    const elClaudeInstallCmdCode = document.getElementById('claude-install-cmd-code');
+    const elBtnClaudeCopyInstall = document.getElementById('btn-claude-copy-install');
+    const elClaudeLoginHintRow = document.getElementById('claude-login-hint-row');
+    const elClaudeLoginCmdCode = document.getElementById('claude-login-cmd-code');
+    const elBtnClaudeCopyLogin = document.getElementById('btn-claude-copy-login');
+    const elClaudeTransportGroup = document.getElementById('claude-transport-group');
+    const elBtnClaudeTrInherit = document.getElementById('btn-claude-tr-inherit');
+    const elBtnClaudeTrLocal = document.getElementById('btn-claude-tr-local');
+    const elBtnClaudeTrSsh = document.getElementById('btn-claude-tr-ssh');
+    const elClaudeBinaryRow = document.getElementById('claude-binary-row');
+    const elSetClaudeBinary = document.getElementById('set-claude-binary');
+    const elClaudeSshSection = document.getElementById('claude-ssh-section');
+    const elBtnClaudeSshModeInherit = document.getElementById('btn-claude-ssh-mode-inherit');
+    const elBtnClaudeSshModeStdin = document.getElementById('btn-claude-ssh-mode-stdin');
+    const elBtnClaudeSshModeMirror = document.getElementById('btn-claude-ssh-mode-mirror');
+    const elBtnClaudeSshModeRemote = document.getElementById('btn-claude-ssh-mode-remote');
+    const elSetClaudeSshHost = document.getElementById('set-claude-ssh-host');
+    const elSetClaudeSshPort = document.getElementById('set-claude-ssh-port');
+    const elSetClaudeSshRemoteBin = document.getElementById('set-claude-ssh-remote-bin');
+    const elSetClaudeSshTimeout = document.getElementById('set-claude-ssh-timeout');
+    const elClaudeSshLocalBinRow = document.getElementById('claude-ssh-local-bin-row');
+    const elSetClaudeSshBin = document.getElementById('set-claude-ssh-bin');
+    const elClaudeSshStdinSection = document.getElementById('claude-ssh-stdin-section');
+    const elSetClaudeSshRemoteCwd = document.getElementById('set-claude-ssh-remote-cwd');
+    const elSetClaudeSshMaxPayload = document.getElementById('set-claude-ssh-max-payload');
+    const elClaudeSshMirrorSection = document.getElementById('claude-ssh-mirror-section');
+    const elSetClaudeSshMirrorRoot = document.getElementById('set-claude-ssh-mirror-root');
+    const elSetClaudeSshMaxBundleMb = document.getElementById('set-claude-ssh-max-bundle-mb');
+    const elValClaudeSshMaxBundleBytes = document.getElementById('val-claude-ssh-max-bundle-bytes');
+    const elSetClaudeSshSnapshotTtl = document.getElementById('set-claude-ssh-snapshot-ttl');
+    const elSetClaudeSshMaxSnapshots = document.getElementById('set-claude-ssh-max-snapshots');
+    const elBtnClaudeSshCleanupSwitch = document.getElementById('btn-claude-ssh-cleanup-switch');
+    const elClaudeSshCleanupSeg = document.getElementById('claude-ssh-cleanup-seg');
+    const elBtnClaudeSshCleanupInherit = document.getElementById('btn-claude-ssh-cleanup-inherit');
+    const elBtnClaudeSshCleanupOn = document.getElementById('btn-claude-ssh-cleanup-on');
+    const elBtnClaudeSshCleanupOff = document.getElementById('btn-claude-ssh-cleanup-off');
+    const elClaudeSshRemoteSection = document.getElementById('claude-ssh-remote-section');
+    const elValClaudeSshMappingsCount = document.getElementById('val-claude-ssh-mappings-count');
+    const elBtnClaudeSshAddMapping = document.getElementById('btn-claude-ssh-add-mapping');
+    const elClaudeSshMappingsList = document.getElementById('claude-ssh-mappings-list');
+    const elClaudeSshSerialRow = document.getElementById('claude-ssh-serial-row');
+    const elBtnClaudeSshSerialSwitch = document.getElementById('btn-claude-ssh-serial-switch');
+    const elClaudeSshSerialSeg = document.getElementById('claude-ssh-serial-seg');
+    const elBtnClaudeSshSerialInherit = document.getElementById('btn-claude-ssh-serial-inherit');
+    const elBtnClaudeSshSerialOn = document.getElementById('btn-claude-ssh-serial-on');
+    const elBtnClaudeSshSerialOff = document.getElementById('btn-claude-ssh-serial-off');
+    const elBtnClaudePmFollow = document.getElementById('btn-claude-pm-follow');
+    const elBtnClaudePmBypass = document.getElementById('btn-claude-pm-bypass');
+    const elBtnClaudePmAccept = document.getElementById('btn-claude-pm-accept');
+    const elBtnClaudePmAuto = document.getElementById('btn-claude-pm-auto');
+    const elSetClaudeDefaultModel = document.getElementById('set-claude-default-model');
+    const elSetClaudeDefaultEffort = document.getElementById('set-claude-default-effort');
+    const elSetClaudeCustomWrap = document.getElementById('set-claude-custom-wrap');
+    const elSetClaudeCustomModel = document.getElementById('set-claude-custom-model');
+    const elClaudeUnsupportedHint = document.getElementById('claude-unsupported-hint');
+    const elBtnClaudeSave = document.getElementById('btn-claude-save');
+    const elBtnClaudeReset = document.getElementById('btn-claude-reset');
+    const elClaudeSettingsToast = document.getElementById('claude-settings-toast');
+    const elClaudeSettingsErr = document.getElementById('claude-settings-err');
+    const elBtnEngineAgy = document.getElementById('btn-engine-agy');
+    const elBtnEngineCodex = document.getElementById('btn-engine-codex');
+    const elBtnEngineClaude = document.getElementById('btn-engine-claude');
+    const elLiveBar = document.getElementById('live-bar');
+    const elBtnModeWorktree = document.getElementById('btn-mode-worktree');
+    const elBtnModeReadOnly = document.getElementById('btn-mode-readonly');
+    const elBtnModeReview = document.getElementById('btn-mode-review');
+    const elFBranchField = document.getElementById('f-branch-field');
+    const elLblFModeHint = document.getElementById('lbl-f-mode-hint');
+    const elFClaudeSshBlockAlert = document.getElementById('f-claude-ssh-block-alert');
+    const elFClaudeSshRemoteHint = document.getElementById('f-claude-ssh-remote-hint');
+    const elFClaudeSshContextBox = document.getElementById('f-claude-ssh-context-box');
+    const elFClaudeSshMirrorTargetRow = document.getElementById('f-claude-ssh-mirror-target-row');
+    const elFClaudeSshMirrorTarget = document.getElementById('f-claude-ssh-mirror-target');
+    const elFClaudeSshMirrorTargetHint = document.getElementById('f-claude-ssh-mirror-target-hint');
+    const elFClaudeSshCtxModeRow = document.getElementById('f-claude-ssh-ctx-mode-row');
+    const elFClaudeSshCtxMode = document.getElementById('f-claude-ssh-ctx-mode');
+    const elFClaudeSshRangeRow = document.getElementById('f-claude-ssh-range-row');
+    const elFClaudeSshRange = document.getElementById('f-claude-ssh-range');
+    const elFClaudeSshFilesRow = document.getElementById('f-claude-ssh-files-row');
+    const elFClaudeSshFiles = document.getElementById('f-claude-ssh-files');
+    const elBtnClaudeSshPreview = document.getElementById('btn-claude-ssh-preview');
+    const elFClaudeSshPreviewMeta = document.getElementById('f-claude-ssh-preview-meta');
+    const elClaudeSshPreviewResult = document.getElementById('claude-ssh-preview-result');
+
+    ${extractBalancedFn(appJs, 'resetClaudeProbeState')}
+    function supportsClaudeEngine() { return serverCapabilities.has('claude_engine'); }
+    function supportsCodexEngine() { return true; }
+    ${extractBalancedFn(appJs, 'supportsClaudeSshTransport')}
+    ${extractBalancedFn(appJs, 'supportsClaudeSshRemoteMirror')}
+    ${extractBalancedFn(appJs, 'getThreadEngine')}
+    ${extractBalancedFn(appJs, 'isCodexThread')}
+    ${extractBalancedFn(appJs, 'isClaudeThread')}
+    ${extractBalancedFn(appJs, 'normalizeAttachmentMimeType')}
+    ${extractBalancedFn(appJs, 'getEffectiveClaudeSettingsSafe')}
+    function getClaudeSettingsScopeInfo() {
+      const claudeEff = loadedSettingsData?.effective?.claude || {};
+      const scopeKey = loadedSettingsData?.scopeKey || activeScopeKey || '';
+      return { claudeEff, scopeKey, isProj: settingsScope === 'project' && Boolean(scopeKey) };
+    }
+    function syncClaudeDefaultsInputs() {}
+    function sanitizeDraftClaudeModel(m) { return String(m || '').trim(); }
+    function syncClaudePermButtons() {}
+    function resolvePreferredClaudeInstallCommand() { return 'npm i -g @anthropic-ai/claude-code'; }
+    ${extractBalancedFn(appJs, 'clearClaudeToast')}
+    ${extractBalancedFn(appJs, 'flashClaudeToast')}
+    ${extractBalancedFn(appJs, 'normalizeClaudeSshModeValue')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorRootInput')}
+    ${extractBalancedFn(appJs, 'parseClaudeSshMirrorBundleBytes')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleInput')}
+    ${extractBalancedFn(appJs, 'formatClaudeSshMirrorBundleMeta')}
+    ${extractBalancedFn(appJs, 'validateClaudeSshMirrorInputs')}
+    function getClaudeDraftEffectiveTransport(isProj, claudeEff = {}) {
+      if (isProj && claudeDraftTransport === 'inherit') return claudeEff?.global?.transport || 'local';
+      return claudeDraftTransport === 'ssh' ? 'ssh' : 'local';
+    }
+    ${extractBalancedFn(appJs, 'getClaudeDraftEffectiveSshMode')}
+    ${extractBalancedFn(appJs, 'syncClaudeTransportButtons')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshModeButtons')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshCleanupControls')}
+    ${extractBalancedFn(appJs, 'syncClaudeSshSerialControls')}
+    ${extractBalancedFn(appJs, 'renderClaudeSshMappingsList')}
+    ${extractBalancedFn(appJs, 'buildClaudeSshSettingsDraftFromInputs')}
+    ${extractBalancedFn(appJs, 'renderClaudeSettingsCard')}
+    ${extractBalancedFn(appJs, 'isClaudeSshProbeProtected')}
+    ${extractBalancedFn(appJs, 'loadClaudeProbe')}
+    ${extractBalancedFn(appJs, 'submitClaudeSettingsSave')}
+    ${extractBalancedFn(appJs, 'renderClaudeSshPillHtml')}
+    ${extractBalancedFn(appJs, 'readDispatchReviewContext')}
+    ${extractBalancedFn(appJs, 'syncDispatchMirrorTargetSelect')}
+    ${extractBalancedFn(appJs, 'formatSshPayloadSize')}
+    ${extractBalancedFn(appJs, 'renderDispatchClaudeSshPreviewResult')}
+    ${extractBalancedFn(appJs, 'isClaudeSshStdinWorktreeBlocked')}
+    ${extractBalancedFn(appJs, 'getClaudeSshWorktreeBlockReason')}
+    ${extractBalancedFn(appJs, 'syncDispatchClaudeSshUi')}
+    ${extractBalancedFn(appJs, 'invalidateDispatchClaudeSshPreview')}
+    ${extractBalancedFn(appJs, 'formatDispatchErrorMessage')}
+    ${extractBalancedFn(appJs, 'runDispatchClaudeSshPreview')}
+    ${extractBalancedFn(appJs, 'syncDispatchModeUi')}
+    ${extractBalancedFn(appJs, 'renderThreadHeader')}
+    ${extractBalancedFn(appJs, 'getThreadAttachmentPolicy')}
+    ${extractBalancedFn(appJs, 'validateBinaryMimeAgainstPolicy')}
+
+    this.api = {
+      setScope(scope, key) { settingsScope = scope; activeScopeKey = key; loadedSettingsData.scopeKey = key; },
+      setLocale(loc) { curLocale = loc; },
+      setDispatchMode(m) { dispatchThreadMode = m; },
+      setDispatchEngine(e) { dispatchEngineOverride = e; },
+      setEffectiveClaude(c) { loadedSettingsData.effective.claude = c; },
+      setDraftState(d = {}) {
+        if ('mode' in d) claudeDraftSshMode = d.mode;
+        if ('cleanup' in d) claudeDraftSshCleanup = d.cleanup;
+        if ('serial' in d) claudeDraftSshSerial = d.serial;
+        if ('dirty' in d) claudeDirtyByUser = d.dirty;
+      },
+      getDispatchEngine: () => dispatchEngineOverride,
+      getDispatchThreadMode: () => dispatchThreadMode,
+      parseClaudeSshMirrorBundleBytes,
+      validateClaudeSshMirrorRootInput,
+      renderClaudeSettingsCard,
+      loadClaudeProbe,
+      submitClaudeSettingsSave,
+      syncDispatchClaudeSshUi,
+      syncDispatchModeUi,
+      invalidateDispatchClaudeSshPreview,
+      runDispatchClaudeSshPreview,
+      getClaudeSshWorktreeBlockReason,
+      formatDispatchErrorMessage,
+      renderClaudeSshPillHtml,
+      renderThreadHeader,
+      getThreadAttachmentPolicy,
+      validateBinaryMimeAgainstPolicy,
+      readDispatchReviewContext,
+      getPreviewState: () => claudeSshPreviewState,
+    };
+    `,
+    ctx,
+  );
+
+  // 1. Validate helper boundary parsers
+  assert.equal(ctx.api.parseClaudeSshMirrorBundleBytes('50').value, 50 * 1024 * 1024);
+  assert.equal(ctx.api.parseClaudeSshMirrorBundleBytes('512KB').value, 524288);
+  assert.equal(ctx.api.parseClaudeSshMirrorBundleBytes('2048').value, 2048);
+  assert.equal(ctx.api.parseClaudeSshMirrorBundleBytes('513').ok, false);
+  assert.equal(ctx.api.parseClaudeSshMirrorBundleBytes('512b').ok, false);
+  assert.equal(ctx.api.validateClaudeSshMirrorRootInput('~/.apt-mirrors').ok, true);
+  assert.equal(ctx.api.validateClaudeSshMirrorRootInput('/').ok, false);
+  assert.equal(ctx.api.validateClaudeSshMirrorRootInput('~/').ok, false);
+  assert.equal(ctx.api.validateClaudeSshMirrorRootInput('/var/../etc').ok, false);
+  assert.equal(ctx.api.validateClaudeSshMirrorRootInput('/tmp;rm -rf /').ok, false);
+
+  // 2. Settings card rendering under remote_mirror: hides pathMappings, shows mirror fields & serialOnly & git row
+  ctx.api.renderClaudeSettingsCard(true);
+  assert.equal(getEl('claude-ssh-section').hidden, false);
+  assert.equal(getEl('claude-ssh-mirror-section').hidden, false);
+  assert.equal(getEl('claude-ssh-stdin-section').hidden, true);
+  assert.equal(getEl('claude-ssh-remote-section').hidden, true);
+  assert.equal(getEl('claude-ssh-serial-row').hidden, false);
+  assert.equal(getEl('claude-ssh-git-row').hidden, false);
+  assert.equal(getEl('val-claude-ssh-max-bundle-bytes').textContent, '50 MB (52428800 B)');
+
+  // Client validation prevents invalid mirrorRoot from hitting /api/settings_save
+  getEl('set-claude-ssh-mirror-root').value = '/tmp/../bad';
+  ctx.api.setDraftState({ dirty: true });
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(apiPosts.length, 0, 'Invalid mirrorRoot must block save before API POST');
+  assert.equal(getEl('claude-settings-err').hidden, false);
+
+  // Valid mirror configuration saves cleanly & forwards serialOnly/cleanupMirrorOnArchive/maxBundleBytes
+  getEl('set-claude-ssh-mirror-root').value = '~/custom-mirrors';
+  getEl('set-claude-ssh-max-bundle-mb').value = '25MB';
+  getEl('set-claude-ssh-snapshot-ttl').value = '48';
+  getEl('set-claude-ssh-max-snapshots').value = '12';
+  ctx.api.setDraftState({ cleanup: 'false', serial: 'false' });
+  await ctx.api.submitClaudeSettingsSave(false);
+  assert.equal(apiPosts.length, 1);
+  assert.equal(apiPosts[0].postUrl, '/api/settings_save');
+  assert.equal(apiPosts[0].payload.claude.ssh.mode, 'remote_mirror');
+  assert.equal(apiPosts[0].payload.claude.ssh.mirrorRoot, '~/custom-mirrors');
+  assert.equal(apiPosts[0].payload.claude.ssh.maxBundleBytes, 25 * 1024 * 1024);
+  assert.equal(apiPosts[0].payload.claude.ssh.snapshotTtlHours, 48);
+  assert.equal(apiPosts[0].payload.claude.ssh.maxSnapshots, 12);
+  assert.equal(apiPosts[0].payload.claude.ssh.cleanupMirrorOnArchive, false);
+  assert.equal(apiPosts[0].payload.claude.ssh.serialOnly, false);
+
+  // Zero implicit SSH dial unless allowSsh: true
+  await ctx.api.loadClaudeProbe(true, { allowSsh: false });
+  assert.equal(probeCalls.length, 0, 'Zero implicit SSH dial when allowSsh is false');
+  await ctx.api.loadClaudeProbe(true, { allowSsh: true });
+  assert.equal(probeCalls.length, 1);
+  assert.equal(getEl('val-claude-ssh-git-status').textContent, 'Available');
+
+  // 3. Project inherit & reset restores defaults cleanly
+  ctx.api.setScope('project', 'ws-1');
+  await ctx.api.submitClaudeSettingsSave(true);
+  const resetSave = apiPosts.at(-1);
+  assert.equal(resetSave.payload.claude.ssh.mode, 'inherit');
+  assert.equal(resetSave.payload.claude.ssh.mirrorRoot, '');
+  assert.equal(resetSave.payload.claude.ssh.maxBundleBytes, null);
+  assert.equal(resetSave.payload.claude.ssh.cleanupMirrorOnArchive, null);
+
+  // 4. Dispatch drawer: blocks worktree, allows review + populates existing worktree target picker & runs preview
+  ctx.api.setEffectiveClaude({
+    transport: 'ssh',
+    ssh: { mode: 'remote_mirror', host: 'mirror-box', mirrorRoot: '~/.apt-mirrors' },
+    global: {},
+    project: {},
+  });
+  ctx.api.setDispatchMode('worktree');
+  ctx.api.syncDispatchModeUi();
+  assert.equal(getEl('f-claude-ssh-block-alert').hidden, false);
+  assert.equal(getEl('btn-submit-dispatch').disabled, true);
+  assert.equal(getEl('f-claude-ssh-context-box').hidden, true);
+  assert.ok(ctx.api.getClaudeSshWorktreeBlockReason());
+
+  ctx.api.setDispatchMode('review');
+  ctx.api.syncDispatchModeUi();
+  assert.equal(getEl('f-claude-ssh-block-alert').hidden, true);
+  assert.equal(getEl('btn-submit-dispatch').disabled, false);
+  assert.equal(getEl('f-claude-ssh-remote-hint').className.includes('is-mirror'), true);
+  assert.equal(getEl('f-claude-ssh-context-box').hidden, false);
+  assert.equal(getEl('f-claude-ssh-ctx-mode-row').hidden, true);
+  assert.equal(getEl('f-claude-ssh-mirror-target-row').hidden, false);
+  assert.match(getEl('f-claude-ssh-mirror-target').innerHTML, /thr-100 \(feat\/a\)/);
+  assert.doesNotMatch(getEl('f-claude-ssh-mirror-target').innerHTML, /thr-101/);
+
+  getEl('f-claude-ssh-mirror-target').value = '/wt/a';
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.api.readDispatchReviewContext())), {
+    mode: 'prompt_only',
+    targetWorktreePath: '/wt/a',
+  });
+  await ctx.api.runDispatchClaudeSshPreview();
+  const prevCall = apiPosts.find((p) => p.postUrl === '/api/claude_ssh_preview');
+  assert.ok(prevCall);
+  assert.equal(prevCall.opts.allowGetFallback, false);
+  assert.equal(prevCall.payload.reviewContext.targetWorktreePath, '/wt/a');
+  const prevHtml = getEl('claude-ssh-preview-result').innerHTML;
+  assert.match(prevHtml, /dev @ 9f0b874/);
+  assert.match(prevHtml, /2048 B/);
+  assert.match(prevHtml, /524288 B/);
+  assert.match(prevHtml, /~\/\.apt-mirrors\/repo-hash\/snapshots/);
+  assert.match(prevHtml, /old\/legacy\.mjs/);
+  assert.match(prevHtml, /huge\.bin \(oversize\)/);
+
+  ctx.api.invalidateDispatchClaudeSshPreview();
+  assert.equal(ctx.api.getPreviewState(), null);
+  assert.equal(getEl('claude-ssh-preview-result').hidden, true);
+
+  // Switch locale to zh-CN verifies trilingual formatting on preview errors
+  ctx.api.setLocale('zh-CN');
+  assert.match(
+    ctx.api.formatDispatchErrorMessage({ errorCode: 'claude_ssh_bundle_too_large' }),
+    /maxBundleBytes/,
+  );
+
+  // 5. Mirror pill XSS escape, --resume kept enabled, and image upload forbidden
+  ctx.api.setLocale('en');
+  const xssPill = ctx.api.renderClaudeSshPillHtml({
+    engine: 'claude',
+    claude: { transport: 'ssh', ssh: { mode: 'remote_mirror', host: '<svg onload=alert(1)>' } },
+  });
+  assert.ok(xssPill.includes('o2-ssh-pill is-mirror'));
+  assert.equal(xssPill.includes('<svg'), false);
+
+  const mirrorThread = {
+    threadId: 'thr-903',
+    title: 'SSH Mirror',
+    engine: 'claude',
+    threadType: 'review',
+    status: 'waiting',
+    claude: {
+      sessionId: 'sess-mirror-1234',
+      ephemeral: false,
+      transport: 'ssh',
+      ssh: { mode: 'remote_mirror', host: 'mirror-box' },
+    },
+  };
+  ctx.api.renderThreadHeader(mirrorThread);
+  assert.equal(getEl('chat-ssh-badge').className, 'o2-ssh-pill is-mirror');
+  assert.equal(getEl('btn-copy-codex-resume').hidden, false, 'remote_mirror supports persistent --resume');
+  const mirrorAttach = ctx.api.getThreadAttachmentPolicy(mirrorThread);
+  assert.equal(mirrorAttach.allowImages, false);
+  assert.equal(mirrorAttach.allowWorkspaceFiles, true);
+  assert.equal(ctx.api.validateBinaryMimeAgainstPolicy('image/png', 'shot.png', mirrorAttach).ok, false);
+});
+
+test('Issue #75 Phase 2 Sidecar HTTP E2E: zero SSH dial across /api/settings_save, GET /api/claude_probe, POST /api/claude_ssh_preview (main+worktree), explicit remoteGit probe & /api/dispatch guards', async (t) => {
+  const { tempRoot, geminiDir, appDataDir, homeDir, claudeDir } = createTempEnv(t, 'pt-ssh-mirror-e2e-');
+  const repoA = join(tempRoot, 'repo-mirror');
+  const wtA = join(tempRoot, '.worktrees', 'repo-mirror', 'wt-mirror-a');
+  initGitRepo(repoA, 'main');
+  mkdirSync(join(tempRoot, '.worktrees', 'repo-mirror'), { recursive: true });
+  execFileSync('git', ['worktree', 'add', '-b', 'feat/wt-a', wtA], { cwd: repoA, stdio: 'ignore' });
+  writeFileSync(join(repoA, 'main-edit.mjs'), 'export const m = 1;\n', 'utf8');
+  writeFileSync(join(wtA, 'wt-only.mjs'), 'export const w = 2;\n', 'utf8');
+
+  const keyA = normalizeKey(repoA);
+  const coordA = 'conv-coord-mirror-a';
+
+  const sshInvocationLog = join(tempRoot, 'mock-ssh-mirror.log');
+  const readSshInvocationCount = () =>
+    existsSync(sshInvocationLog)
+      ? readFileSync(sshInvocationLog, 'utf8').trim().split(/\r?\n/).filter(Boolean).length
+      : 0;
+  const mockSshScriptPath = join(tempRoot, 'mock-ssh-mirror-probe.mjs');
+  writeFileSync(
+    mockSshScriptPath,
+    `import { appendFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(sshInvocationLog)}, args.join(' ') + '\\n', 'utf8');
+if (args.some((a) => a.includes('PT_PROBE_BIN'))) {
+  process.stdout.write([
+    'PT_PROBE_BIN=1',
+    'PT_PROBE_VER_START',
+    '2.1.63 (Claude Code)',
+    'PT_PROBE_VER_END',
+    'PT_PROBE_AUTH_START',
+    '{"loggedIn":true,"authMethod":"oauth"}',
+    'PT_PROBE_AUTH_END',
+    'PT_PROBE_DIR=1',
+    'PT_PROBE_WRITABLE=1',
+    'PT_PROBE_GIT=1',
+    'PT_PROBE_LOCALE=C.UTF-8',
+  ].join('\\n') + '\\n');
+}
+process.exit(0);
+`,
+    'utf8',
+  );
+  const mockSshExe =
+    process.platform === 'win32'
+      ? process.execPath
+      : (() => {
+          const p = join(tempRoot, 'mock-ssh-mirror-bin');
+          writeFileSync(p, `#!/usr/bin/env node\nimport ${JSON.stringify(pathToFileURL(mockSshScriptPath).href)};\n`, 'utf8');
+          chmodSync(p, 0o755);
+          return p;
+        })();
+
+  const ls = await startFakeLsServer(t, [repoA]);
+  saveRegistry({
+    coordinators: {
+      [keyA]: {
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: coordA,
+        projectId: 'proj-mirror-a',
+      },
+    },
+    threads: {
+      'thr-wt-existing': {
+        threadId: 'thr-wt-existing',
+        localId: 'thr-001',
+        coordinatorId: coordA,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        title: 'Existing WT',
+        branch: 'feat/wt-a',
+        threadType: 'worktree',
+        worktreePath: wtA,
+        status: 'waiting',
+      },
+      'thr-mirror-wait': {
+        threadId: 'thr-mirror-wait',
+        localId: 'thr-002',
+        coordinatorId: coordA,
+        workspaceKey: keyA,
+        workspacePath: repoA,
+        repoRoot: repoA,
+        conversationId: 'claude:mirror-wait-1',
+        title: 'Mirror Read-Only Thread',
+        threadType: 'review',
+        createWorktree: false,
+        worktreePath: '',
+        engine: 'claude',
+        status: 'waiting',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        claude: {
+          sessionId: 'sess-mirror-wait-1',
+          ephemeral: false,
+          transport: 'ssh',
+          ssh: { mode: 'remote_mirror', host: 'work-vm', mirrorRoot: '~/.apt-mirrors' },
+        },
+      },
+    },
+  });
+
+  const sidecar = await startFakeSidecar(t, tempRoot, {
+    lsAddress: ls.address,
+    geminiDir,
+    appDataDir,
+    homeDir,
+    claudeDir,
+    mockSshExe,
+    mockSshScriptPath,
+  });
+
+  // 1. HTML boot meta & rev 33 headers
+  const rootRes = await sidecar.request('/');
+  assert.equal(rootRes.status, 200);
+  assert.equal(rootRes.headers.get('x-pt-api-revision'), '33');
+  assert.equal(readSshInvocationCount(), 0);
+
+  // 2. Save remote_mirror configuration with 0 SSH spawns
+  const saveRes = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    body: {
+      scope: 'global',
+      section: 'claude',
+      workspacePath: repoA,
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      claude: {
+        transport: 'ssh',
+        ssh: {
+          mode: 'remote_mirror',
+          host: 'work-vm',
+          sshBinaryPath: mockSshExe,
+          mirrorRoot: '~/.apt-mirrors',
+          maxBundleBytes: 1048576,
+          snapshotTtlHours: 48,
+          maxSnapshots: 6,
+          cleanupMirrorOnArchive: false,
+          serialOnly: false,
+        },
+      },
+    },
+  });
+  assert.equal(saveRes.json.ok, true);
+  assert.equal(saveRes.json.serverInfo.apiRevision, 33);
+  assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_remote_mirror'), true);
+  assert.equal(saveRes.json.effective.claude.ssh.mode, 'remote_mirror');
+  assert.equal(saveRes.json.effective.claude.ssh.mirrorRoot, '~/.apt-mirrors');
+  assert.equal(saveRes.json.effective.claude.ssh.maxBundleBytes, 1048576);
+  assert.equal(saveRes.json.effective.claude.ssh.snapshotTtlHours, 48);
+  assert.equal(saveRes.json.effective.claude.ssh.maxSnapshots, 6);
+  assert.equal(saveRes.json.effective.claude.ssh.cleanupMirrorOnArchive, false);
+  assert.equal(readSshInvocationCount(), 0, 'Saving remote_mirror settings must trigger 0 SSH dials');
+
+  // 3. GET /api/claude_probe forces cacheOnly with 0 SSH dials
+  const getProbe = await sidecar.request(`/api/claude_probe?workspacePath=${encodeURIComponent(repoA)}&workspaceKey=${encodeURIComponent(keyA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(getProbe.json.ok, true);
+  assert.equal(getProbe.json.claude.transport, 'ssh');
+  assert.equal(getProbe.json.claude.needsManualProbe, true);
+  assert.equal(readSshInvocationCount(), 0, 'GET /api/claude_probe must never spawn SSH');
+
+  // 4. POST /api/claude_ssh_preview (main repo + existing worktree target) runs local dry-run with 0 SSH dials
+  const previewMain = await sidecar.request('/api/claude_ssh_preview', {
+    method: 'POST',
+    body: {
+      workspacePath: repoA,
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      reviewContext: { mode: 'prompt_only' },
+    },
+  });
+  assert.equal(previewMain.json.ok, true);
+  assert.equal(previewMain.json.action, 'claude_ssh_preview');
+  assert.equal(previewMain.json.sshMode, 'remote_mirror');
+  assert.equal(previewMain.json.includedFiles.includes('main-edit.mjs'), true);
+  assert.equal(previewMain.json.maxBundleBytes, 1048576);
+  assert.ok(String(previewMain.json.remoteMirrorBaseDir || '').startsWith('~/.apt-mirrors/'));
+  assert.equal(readSshInvocationCount(), 0, 'POST /api/claude_ssh_preview on main repo must spawn 0 SSH');
+
+  const previewWt = await sidecar.request('/api/claude_ssh_preview', {
+    method: 'POST',
+    body: {
+      workspacePath: repoA,
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+      reviewContext: { mode: 'prompt_only', targetWorktreePath: wtA },
+    },
+  });
+  assert.equal(previewWt.json.ok, true);
+  assert.equal(previewWt.json.includedFiles.includes('wt-only.mjs'), true);
+  assert.equal(previewWt.json.includedFiles.includes('main-edit.mjs'), false);
+  assert.equal(readSshInvocationCount(), 0, 'POST /api/claude_ssh_preview on worktree target must spawn 0 SSH');
+
+  // 5. Explicit POST /api/claude_probe performs SSH dial and exposes remoteGit.ok
+  const postProbe = await sidecar.request('/api/claude_probe', {
+    method: 'POST',
+    body: {
+      forceRefresh: true,
+      workspacePath: repoA,
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+    },
+  });
+  assert.equal(postProbe.json.ok, true);
+  assert.equal(postProbe.json.claude.remoteGit?.ok, true);
+  assert.equal(readSshInvocationCount(), 1, 'Explicit POST /api/claude_probe runs exact 1 SSH probe');
+
+  // 6. Dispatch fail-closed guards under remote_mirror (worktree forbidden + images forbidden)
+  const badWtDisp = await sidecar.request('/api/dispatch', {
+    method: 'POST',
+    body: {
+      title: 'Mirror WT Forbidden',
+      taskPrompt: 'Should fail',
+      engine: 'claude',
+      threadType: 'worktree',
+      createWorktree: true,
+      workspacePath: repoA,
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+    },
+  });
+  assert.equal(badWtDisp.json.ok, false);
+  assert.equal(badWtDisp.json.statusCode, 400);
+  assert.equal(badWtDisp.json.errorCode, 'claude_ssh_remote_mirror_worktree_forbidden');
+
+  const badImgSend = await sidecar.request('/api/thread_send', {
+    method: 'POST',
+    body: {
+      threadId: 'thr-mirror-wait',
+      message: 'Inspect pic',
+      attachments: [{ kind: 'image', name: 'pic.png', mimeType: 'image/png', sizeBytes: Buffer.from(TINY_PNG_BASE64, 'base64').length, dataBase64: TINY_PNG_BASE64 }],
+      workspacePath: repoA,
+      workspaceKey: keyA,
+      coordinatorId: coordA,
+    },
+  });
+  assert.equal(badImgSend.json.ok, false);
+  assert.equal(badImgSend.json.statusCode, 400);
+  assert.equal(badImgSend.json.errorCode, 'claude_ssh_remote_mirror_images_forbidden');
+  assert.equal(readSshInvocationCount(), 1, 'Rejected dispatch and image send must spawn 0 additional SSH processes');
+});
