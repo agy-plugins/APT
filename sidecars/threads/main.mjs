@@ -994,6 +994,21 @@ async function handleThreadSend(data = {}) {
       action: 'send',
       statusCode: inferTaskErrorStatusCode(err),
       errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      ...(Array.isArray(err?.findings) && err.findings.length > 0
+        ? {
+            secretHit: {
+              rule: String(err.findings[0]?.rule || ''),
+              path: String(err.findings[0]?.path || ''),
+              line: Number(err.findings[0]?.line) || 0,
+            },
+            secretHits: err.findings.map((f) => ({
+              rule: String(f?.rule || ''),
+              path: String(f?.path || ''),
+              line: Number(f?.line) || 0,
+            })),
+          }
+        : {}),
+      ...(err?.activeThreadId ? { activeThreadId: String(err.activeThreadId) } : {}),
       error: err.message,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
@@ -1707,7 +1722,7 @@ async function handleSettings(data = {}) {
     const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
     const settings = loadSettings();
     const probeCtxRes = await resolveClaudeProbeContextForScope({
-      ...data,
+      ...pickProbeScopeFields(data),
       workspaceKey: data.workspaceKey || scopeKey || '',
     }).catch(() => null);
     const probeCtx = probeCtxRes?.ok ? probeCtxRes : null;
@@ -1824,9 +1839,22 @@ async function handleMigrationNoticeDismiss(data = {}) {
 }
 registerDualApi('/api/migration_notice_dismiss', handleMigrationNoticeDismiss);
 
+function pickProbeScopeFields(src = {}) {
+  const out = {};
+  if (src.workspaceKey) out.workspaceKey = src.workspaceKey;
+  if (src.scopeKey && !src.workspaceKey) out.scopeKey = src.scopeKey;
+  const wsPath = src.workspacePath || src.workspace || '';
+  if (wsPath) out.workspacePath = wsPath;
+  if (src.coordinatorId) out.coordinatorId = src.coordinatorId;
+  if (src.conversationId) out.conversationId = src.conversationId;
+  if (src.projectId) out.projectId = src.projectId;
+  return out;
+}
+
 async function handleSaveSettings(data = {}) {
   try {
-    const prevProbeCtxRes = await resolveClaudeProbeContextForScope(data).catch(() => null);
+    const scopeOnlyData = pickProbeScopeFields(data);
+    const prevProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
     const prevEffClaude = prevProbeCtxRes?.ok ? prevProbeCtxRes.effectiveClaude : null;
     const prevClaudePath = String(
       prevEffClaude?.binaryPath ?? loadSettings()?.claude?.binaryPath ?? '',
@@ -1844,7 +1872,7 @@ async function handleSaveSettings(data = {}) {
     const res = await saveSettingsWithFastResponse(data);
     if (res?.ok) {
       watchdogScheduler.reconcile();
-      const nextProbeCtxRes = await resolveClaudeProbeContextForScope(data).catch(() => null);
+      const nextProbeCtxRes = await resolveClaudeProbeContextForScope(scopeOnlyData).catch(() => null);
       const nextEffClaude =
         (nextProbeCtxRes?.ok ? nextProbeCtxRes.effectiveClaude : null) ||
         res?.effective?.claude ||
@@ -1912,8 +1940,25 @@ async function handleSaveSettings(data = {}) {
 }
 registerDualApi('/api/settings_save', handleSaveSettings);
 
-async function handleClaudeProbe(data = {}) {
+async function handleClaudeProbe(data = {}, { method = 'POST' } = {}) {
   try {
+    const hasDraftParams =
+      (data.transport !== undefined && data.transport !== null && data.transport !== '') ||
+      (data.ssh !== undefined && data.ssh !== null && data.ssh !== '') ||
+      (data.claude !== undefined && data.claude !== null && data.claude !== '');
+    if (method === 'GET' && hasDraftParams) {
+      const msg = 'Draft probe overrides require HTTP POST.';
+      return {
+        ok: false,
+        action: 'claude_probe',
+        statusCode: 405,
+        errorCode: 'method_not_allowed',
+        claude: buildClaudeProbePayload(null, msg),
+        error: msg,
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      };
+    }
     const forceRefresh = parseBool(data.forceRefresh ?? data.refresh, false);
     const probeCtx = await resolveClaudeProbeContextForScope(data);
     if (!probeCtx?.ok) {
@@ -1969,7 +2014,9 @@ async function handleClaudeProbe(data = {}) {
     };
   }
 }
-registerDualApi('/api/claude_probe', handleClaudeProbe);
+app.api('/api/claude_probe', (data) => handleClaudeProbe(data, { method: 'POST' }), 'POST');
+app.api('/api/claude_probe', (data) => handleClaudeProbe(data, { method: 'GET' }), 'GET');
+app.api('/api/claude_probe_get', (data) => handleClaudeProbe(data, { method: 'GET' }), 'GET');
 
 async function handleClaudeSshPreview(data = {}) {
   try {
@@ -1990,7 +2037,7 @@ async function handleClaudeSshPreview(data = {}) {
     };
   }
 }
-registerDualApi('/api/claude_ssh_preview', handleClaudeSshPreview);
+app.api('/api/claude_ssh_preview', handleClaudeSshPreview, 'POST');
 
 async function handleCodexProbe(data = {}) {
   try {

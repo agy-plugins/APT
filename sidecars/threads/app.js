@@ -6353,6 +6353,14 @@
   let claudeSshPreviewBusy = false;
   let claudeSshPreviewState = null;
   let claudeSshPreviewReqSeq = 0;
+  let dispatchInFlight = false;
+
+  function resetClaudeProbeState() {
+    if (typeof lastClaudeProbe !== 'undefined') lastClaudeProbe = null;
+    if (typeof claudeProbeLoadedAt !== 'undefined') claudeProbeLoadedAt = 0;
+    if (typeof claudeProbeReqSeq !== 'undefined') claudeProbeReqSeq += 1;
+    if (typeof claudeProbeLoading !== 'undefined') claudeProbeLoading = false;
+  }
   let dossierAutoSaving = false;
   let dossierAutoSaveSeq = 0;
   let dossierAutoLatestAppliedSeq = 0;
@@ -6956,8 +6964,14 @@
     if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
     if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
     if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
-    if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
-    if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+    if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: false });
+    } else {
+      if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+      if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+      if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+    }
     if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -7064,8 +7078,14 @@
         if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
         if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
         if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
-    if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
-    if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+    if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: false });
+    } else {
+      if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+      if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+      if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+    }
         if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -35049,6 +35069,30 @@
 
     const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
     const effClaude = getEffectiveClaudeSettingsSafe();
+    const applySubmitBlock = (blocked) => {
+      if (!submitBtnEl) return;
+      if (blocked) {
+        if (submitBtnEl.dataset) submitBtnEl.dataset.sshBlock = '1';
+        submitBtnEl.setAttribute?.('data-ssh-block', '1');
+        submitBtnEl.disabled = true;
+        submitBtnEl.setAttribute?.('aria-disabled', 'true');
+        return;
+      }
+      const inFlight = typeof dispatchInFlight !== 'undefined' && Boolean(dispatchInFlight);
+      if (inFlight) return;
+      const wasSshBlocked =
+        submitBtnEl.dataset?.sshBlock === '1' ||
+        submitBtnEl.getAttribute?.('data-ssh-block') === '1';
+      if (submitBtnEl.dataset && 'sshBlock' in submitBtnEl.dataset) {
+        delete submitBtnEl.dataset.sshBlock;
+      }
+      submitBtnEl.removeAttribute?.('data-ssh-block');
+      if (wasSshBlocked) {
+        submitBtnEl.disabled = false;
+        submitBtnEl.removeAttribute?.('aria-disabled');
+      }
+    };
+
     const isSsh =
       engine === 'claude' &&
       String(effClaude?.transport || '').trim().toLowerCase() === 'ssh';
@@ -35062,10 +35106,7 @@
         remoteHintEl.textContent = '';
       }
       if (ctxBoxEl) ctxBoxEl.hidden = true;
-      if (submitBtnEl) {
-        submitBtnEl.disabled = false;
-        submitBtnEl.removeAttribute?.('aria-disabled');
-      }
+      applySubmitBlock(false);
       return;
     }
 
@@ -35087,20 +35128,14 @@
             'SSH Isolated Stdin Review forbids Worktree mode.';
         }
         if (ctxBoxEl) ctxBoxEl.hidden = true;
-        if (submitBtnEl) {
-          submitBtnEl.disabled = true;
-          submitBtnEl.setAttribute?.('aria-disabled', 'true');
-        }
+        applySubmitBlock(true);
         return;
       }
       if (blockAlertEl) {
         blockAlertEl.hidden = true;
         blockAlertEl.textContent = '';
       }
-      if (submitBtnEl) {
-        submitBtnEl.disabled = false;
-        submitBtnEl.removeAttribute?.('aria-disabled');
-      }
+      applySubmitBlock(false);
       if (ctxBoxEl) ctxBoxEl.hidden = false;
       const lblMode = document.getElementById('lbl-f-claude-ssh-ctx-mode');
       if (lblMode) lblMode.textContent = t.claudeSshCtxModeLabel || 'SSH Review Context';
@@ -35137,10 +35172,7 @@
       blockAlertEl.textContent = '';
     }
     if (ctxBoxEl) ctxBoxEl.hidden = true;
-    if (submitBtnEl) {
-      submitBtnEl.disabled = false;
-      submitBtnEl.removeAttribute('aria-disabled');
-    }
+    applySubmitBlock(false);
     if (remoteHintEl) {
       const hostStr = String(effClaude?.ssh?.host || '').trim();
       const mapCount = Array.isArray(effClaude?.ssh?.pathMappings)
@@ -35151,6 +35183,20 @@
         typeof t.claudeSshRemoteHint === 'function'
           ? t.claudeSshRemoteHint(hostStr, mapCount)
           : `SSH Remote Workspace: ${hostStr || 'SSH'}`;
+    }
+  }
+
+  function invalidateDispatchClaudeSshPreview({ render = true } = {}) {
+    if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+    if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+    if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+    if (render) {
+      if (typeof renderDispatchClaudeSshPreviewResult === 'function') {
+        renderDispatchClaudeSshPreviewResult();
+      }
+      if (typeof syncDispatchClaudeSshUi === 'function') {
+        syncDispatchClaudeSshUi();
+      }
     }
   }
 
@@ -35595,12 +35641,18 @@
     let target = nextMode === 'review' || nextMode === 'readonly' ? nextMode : 'worktree';
     if (target === 'worktree' && !hasGit) target = 'readonly';
     dispatchThreadMode = target;
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: false });
+    }
     populateDispatchModelSelect();
   }
 
   function setDispatchEngine(nextEngine) {
     dispatchEngineOverride =
       nextEngine === 'codex' || nextEngine === 'claude' ? nextEngine : 'antigravity';
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: false });
+    }
     populateDispatchModelSelect();
     if (dispatchEngineOverride === 'codex' && typeof loadCodexProbe === 'function') {
       loadCodexProbe(false);
@@ -48143,8 +48195,14 @@
           if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
           if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
           if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
-    if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
-    if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+    if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
+    if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+      invalidateDispatchClaudeSshPreview({ render: false });
+    } else {
+      if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+      if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+      if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+    }
           if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -48516,9 +48574,13 @@
         syncDispatchTaskSelect({ presetTaskId });
       }
       loadSelectableModels(false);
-      if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
-      if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
-      if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+      if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+        invalidateDispatchClaudeSshPreview({ render: false });
+      } else {
+        if (typeof claudeSshPreviewState !== 'undefined') claudeSshPreviewState = null;
+        if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+        if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+      }
       loadSettingsData();
       if (supportsCodexEngine() && typeof loadCodexProbe === 'function') {
         loadCodexProbe(false);
@@ -48542,8 +48604,12 @@
       }
       document.getElementById('f-title').focus();
     } else {
-      if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
-      if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+      if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+        invalidateDispatchClaudeSshPreview({ render: false });
+      } else {
+        if (typeof claudeSshPreviewReqSeq !== 'undefined') claudeSshPreviewReqSeq += 1;
+        if (typeof claudeSshPreviewBusy !== 'undefined') claudeSshPreviewBusy = false;
+      }
     }
   }
 
@@ -50466,19 +50532,25 @@
   }
   if (elFClaudeSshCtxMode) {
     elFClaudeSshCtxMode.addEventListener('change', () => {
-      claudeSshPreviewState = null;
-      claudeSshPreviewReqSeq += 1;
-      syncDispatchClaudeSshUi();
+      invalidateDispatchClaudeSshPreview();
     });
   }
   if (elFClaudeSshRange) {
     elFClaudeSshRange.addEventListener('input', () => {
-      claudeSshPreviewState = null;
+      invalidateDispatchClaudeSshPreview();
     });
   }
   if (elFClaudeSshFiles) {
     elFClaudeSshFiles.addEventListener('input', () => {
-      claudeSshPreviewState = null;
+      invalidateDispatchClaudeSshPreview();
+    });
+  }
+  const elFPrompt = document.getElementById('f-prompt');
+  if (elFPrompt) {
+    elFPrompt.addEventListener('input', () => {
+      if (typeof invalidateDispatchClaudeSshPreview === 'function') {
+        invalidateDispatchClaudeSshPreview();
+      }
     });
   }
   if (elBtnClaudeSshPreview) {
@@ -50558,6 +50630,7 @@
       wdDirtyByUser = false;
       codexDirtyByUser = false;
       claudeDirtyByUser = false;
+      if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
       if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -50578,6 +50651,7 @@
       wdDirtyByUser = false;
       codexDirtyByUser = false;
       claudeDirtyByUser = false;
+      if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
       if (typeof dossierAutoSaving !== 'undefined') dossierAutoSaving = false;
     if (typeof dossierAutoSaveSeq !== 'undefined') dossierAutoSaveSeq += 1;
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
@@ -50611,11 +50685,20 @@
       elBtnSettingsRefreshModels.classList.add('spinning');
       try {
         const shouldSync = !settingsDirtyByUser && !isSettingsDraftDirty();
+        const effClaudeTr = String(
+          (typeof getEffectiveClaudeSettingsSafe === 'function'
+            ? getEffectiveClaudeSettingsSafe()?.transport
+            : '') || '',
+        )
+          .trim()
+          .toLowerCase();
         await Promise.allSettled([
           loadSelectableModels(true),
           loadSettingsData({ syncInputs: shouldSync, forceRefresh: true }),
           ...(typeof loadCodexProbe === 'function' ? [loadCodexProbe(true)] : []),
-          ...(typeof loadClaudeProbe === 'function' ? [loadClaudeProbe(true)] : []),
+          ...(typeof loadClaudeProbe === 'function' && effClaudeTr !== 'ssh'
+            ? [loadClaudeProbe(true)]
+            : []),
         ]);
       } finally {
         settingsRefreshing = false;
@@ -50647,6 +50730,7 @@
   });
 
   document.getElementById('btn-submit-dispatch').addEventListener('click', async (ev) => {
+    if (typeof dispatchInFlight !== 'undefined' && dispatchInFlight) return;
     const btn = ev.currentTarget;
     const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
     const isReqStale = () => reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0);
@@ -50697,6 +50781,7 @@
       isClaudeSshStdinDispatch && typeof readDispatchReviewContext === 'function'
         ? readDispatchReviewContext()
         : null;
+    if (typeof dispatchInFlight !== 'undefined') dispatchInFlight = true;
     btn.disabled = true;
     btn.textContent = L().fCreating;
     try {
@@ -50734,9 +50819,16 @@
           claude_ssh_path_unmapped: tCur.claudeErrPathUnmapped,
           claude_ssh_serial_busy: tCur.claudeErrSerialBusy,
           claude_ssh_payload_too_large: tCur.claudeErrPayloadTooLarge,
-          claude_ssh_secret_detected: tCur.claudeErrSecretDetected,
+          claude_ssh_secret_detected:
+            res?.secretHit && typeof tCur.claudeSshPreviewSecretErr === 'function'
+              ? tCur.claudeSshPreviewSecretErr(
+                  res.secretHit.rule || 'secret',
+                  res.secretHit.path || 'payload',
+                  res.secretHit.line || 0,
+                )
+              : tCur.claudeErrSecretDetected,
         };
-        errEl.textContent = res.error || codeMsgMap[res.errorCode] || 'Error';
+        errEl.textContent = codeMsgMap[res.errorCode] || res.error || 'Error';
       } else {
         document.getElementById('f-title').value = '';
         document.getElementById('f-branch').value = '';
@@ -50777,8 +50869,10 @@
       if (isReqStale()) return;
       errEl.textContent = e.message;
     } finally {
+      if (typeof dispatchInFlight !== 'undefined') dispatchInFlight = false;
       btn.disabled = false;
       btn.textContent = L().fSubmit;
+      if (typeof syncDispatchClaudeSshUi === 'function') syncDispatchClaudeSshUi();
     }
   });
 
@@ -52819,11 +52913,15 @@
       typeof elSetClaudeSshPort !== 'undefined' && elSetClaudeSshPort
         ? elSetClaudeSshPort.value
         : '';
-    const dispHost = String(probe?.sshHost || hostInputNow || claudeEff?.ssh?.host || '').trim();
-    const dispPort =
-      probe?.sshPort !== undefined && probe?.sshPort !== null
+    const dispHost = claudeDirtyByUser
+      ? String(hostInputNow || claudeEff?.ssh?.host || probe?.sshHost || '').trim()
+      : String(probe?.sshHost || hostInputNow || claudeEff?.ssh?.host || '').trim();
+    const portInputTrimmed = String(portInputNow || '').trim();
+    const dispPort = claudeDirtyByUser
+      ? portInputTrimmed || claudeEff?.ssh?.port || probe?.sshPort || null
+      : probe?.sshPort !== undefined && probe?.sshPort !== null
         ? probe.sshPort
-        : String(portInputNow || '').trim() || claudeEff?.ssh?.port || null;
+        : portInputTrimmed || claudeEff?.ssh?.port || null;
 
     if (showSshProbe && valHostEl) {
       const hostDisp = dispHost ? (dispPort ? `${dispHost}:${dispPort}` : dispHost) : '(unset)';
@@ -53090,8 +53188,13 @@
         : String(claudeEff?.transport || 'local').trim().toLowerCase();
     const isSshTarget = effTr === 'ssh';
 
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const reqSettingsScope = typeof settingsScope !== 'undefined' ? settingsScope : 'global';
     const seq = ++claudeProbeReqSeq;
-    const isLatestReq = () => seq === claudeProbeReqSeq;
+    const isLatestReq = () =>
+      seq === claudeProbeReqSeq &&
+      (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0) === reqEpoch &&
+      (typeof settingsScope !== 'undefined' ? settingsScope : 'global') === reqSettingsScope;
     claudeProbeLoading = true;
     if (settingsScreenOpen && isSshTarget) {
       renderClaudeSettingsCard(false);
@@ -53112,12 +53215,29 @@
           const baseProbePayload = isProj
             ? buildScopePayload({ forceRefresh: true }, { stripUnmatchedHostConv: true })
             : { forceRefresh: true };
-          const postBody =
+          let sshDraft =
             settingsScreenOpen && claudeDirtyByUser
+              ? buildClaudeSshSettingsDraftFromInputs(draftScope, claudeEff)
+              : null;
+          if (sshDraft && typeof sshDraft === 'object') {
+            const savedGlobalSshBin = String(
+              (typeof getCurrentEffectiveSettings === 'function'
+                ? getCurrentEffectiveSettings()?.claude?.global?.ssh?.sshBinaryPath
+                : '') ||
+                claudeEff?.ssh?.sshBinaryPath ||
+                '',
+            ).trim();
+            if (String(sshDraft.sshBinaryPath || '').trim() === savedGlobalSshBin) {
+              const { sshBinaryPath: _omitBin, ...restSsh } = sshDraft;
+              sshDraft = restSsh;
+            }
+          }
+          const postBody =
+            sshDraft
               ? {
                   ...baseProbePayload,
                   transport: claudeDraftTransport,
-                  ssh: buildClaudeSshSettingsDraftFromInputs(draftScope, claudeEff),
+                  ssh: sshDraft,
                 }
               : baseProbePayload;
           fetched = await fetchJsonWithTimeout(
@@ -53326,6 +53446,8 @@
           )
             ? Date.now()
             : 0;
+      } else if ('claudeProbe' in res && !res.claudeProbe) {
+        if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
       }
       claudeDirtyByUser = false;
       if (typeof syncDispatchModelSelectForState === 'function') {
@@ -53384,7 +53506,20 @@
         elClaudeSettingsErr.textContent = '';
       }
       try {
-        await loadClaudeProbe(true);
+        const scopeInfo =
+          typeof getClaudeSettingsScopeInfo === 'function'
+            ? getClaudeSettingsScopeInfo()
+            : { claudeEff: {}, isProj: false };
+        const effTr =
+          typeof getClaudeDraftEffectiveTransport === 'function'
+            ? getClaudeDraftEffectiveTransport(scopeInfo.isProj, scopeInfo.claudeEff)
+            : String(scopeInfo.claudeEff?.transport || 'local').trim().toLowerCase();
+        // Refresh button never implicitly dials live SSH; only explicit Test SSH Connection runs SSH probe.
+        if (effTr === 'ssh') {
+          await loadClaudeProbe(false);
+        } else {
+          await loadClaudeProbe(true);
+        }
       } finally {
         elBtnClaudeRefresh.disabled = false;
         elBtnClaudeRefresh.classList.remove('spinning');
@@ -53427,6 +53562,9 @@
     if (!inp) continue;
     inp.addEventListener('input', () => {
       claudeDirtyByUser = true;
+      if (inp === elSetClaudeSshHost || inp === elSetClaudeSshPort) {
+        renderClaudeSettingsCard(false);
+      }
     });
   }
   if (elBtnClaudeSshAddMapping) {

@@ -16324,6 +16324,10 @@ button.row-act.act-warn:hover:not(:disabled) {
     padding: 0 6px;
     font-size: 10.5px;
   }
+  .claude-ssh-grid,
+  .claude-ssh-mapping-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 380px) {

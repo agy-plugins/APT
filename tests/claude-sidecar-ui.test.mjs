@@ -216,7 +216,10 @@ async function startFakeLsServer(t, workspacePaths = []) {
   };
 }
 
-async function startClaudeSidecarHttpServer(t, { tempRoot, geminiDir, appDataDir, lsAddress, extraEnv = {} }) {
+async function startClaudeSidecarHttpServer(
+  t,
+  { tempRoot, geminiDir, appDataDir, lsAddress, extraEnv = {}, mockSshExe = '', mockSshScriptPath = '' },
+) {
   const sdkStub = join(tempRoot, 'claude-sdk-http-stub.mjs');
   writeFileSync(
     sdkStub,
@@ -241,13 +244,54 @@ export class SidecarApp {
 `,
     'utf8',
   );
+  let mockCpWrapperPath = '';
+  if (mockSshExe && mockSshScriptPath) {
+    mockCpWrapperPath = join(tempRoot, 'mock-ssh-cp-wrapper.mjs');
+    writeFileSync(
+      mockCpWrapperPath,
+      `import * as realCp from 'pt-real-cp';
+export * from 'pt-real-cp';
+const MOCK_SSH_EXE = ${JSON.stringify(mockSshExe)};
+const MOCK_SSH_SCRIPT = ${JSON.stringify(mockSshScriptPath)};
+export function execFile(file, args, options, callback) {
+  let opts = options;
+  let cb = callback;
+  if (typeof opts === 'function') {
+    cb = opts;
+    opts = {};
+  }
+  const matched =
+    process.platform === 'win32'
+      ? String(file || '').trim().toLowerCase() === MOCK_SSH_EXE.toLowerCase()
+      : String(file || '').trim() === MOCK_SSH_EXE;
+  if (matched) {
+    return realCp.execFile(
+      process.execPath,
+      [MOCK_SSH_SCRIPT, ...(Array.isArray(args) ? args : [])],
+      opts,
+      cb,
+    );
+  }
+  return realCp.execFile(file, args, opts, cb);
+}
+`,
+      'utf8',
+    );
+  }
   const loader = join(tempRoot, 'claude-sdk-loader.mjs');
   writeFileSync(
     loader,
     `import { pathToFileURL } from 'node:url';
+const MOCK_CP_URL = ${JSON.stringify(mockCpWrapperPath ? pathToFileURL(mockCpWrapperPath).href : '')};
 export async function resolve(specifier, ctx, nextResolve) {
   if (specifier === 'sidecar_sdk') {
     return { url: pathToFileURL(${JSON.stringify(sdkStub)}).href, shortCircuit: true };
+  }
+  if (MOCK_CP_URL && specifier === 'pt-real-cp') {
+    return { url: 'node:child_process', shortCircuit: true };
+  }
+  if (MOCK_CP_URL && specifier === 'node:child_process' && String(ctx?.parentURL || '').includes('claude-ssh.mjs')) {
+    return { url: MOCK_CP_URL, shortCircuit: true };
   }
   return nextResolve(specifier, ctx);
 }
@@ -636,7 +680,7 @@ test('Issue #71 Phase 2 static & hygiene contracts: rev 29, 39 capabilities, cla
   const caps = [...capsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   assert.equal(caps.length, 39, `Expected 39 capabilities, got ${caps.length}`);
   assert.equal(caps.includes('claude_engine'), true);
-  assert.match(mainJs, /registerDualApi\(\s*['"]\/api\/claude_probe['"]\s*,\s*handleClaudeProbe\s*\)/);
+  assert.match(mainJs, /app\.api\(\s*['"]\/api\/claude_probe['"]\s*,\s*\(data\)\s*=>\s*handleClaudeProbe/);
   assert.match(mainJs, /err\.code\s*=\s*['"]invalid_request['"];\s*[\s\S]*?err\.statusCode\s*=\s*400;/);
   const probeCalls = [...mainJs.matchAll(/probeClaudeEnvironment\s*\(\s*\{[\s\S]*?\}\s*\)/g)];
   assert.equal(probeCalls.length, 3, `Expected 3 probeClaudeEnvironment calls in main.mjs, got ${probeCalls.length}`);
@@ -1726,8 +1770,14 @@ test('Issue #72 Phase 2 static contracts: rev 29, 39 capabilities, claude_ssh_tr
     assert.match(callSrc, /skipSystemPathLookup:\s*true/);
   }
   assert.match(mainJs, /handleSettings[\s\S]*?cacheOnly:\s*isSshTransport/);
+  assert.match(mainJs, /handleSaveSettings[\s\S]*?pickProbeScopeFields\(data\)/);
   assert.match(mainJs, /handleSaveSettings[\s\S]*?cacheOnly:\s*isSshTransport/);
-  assert.match(mainJs, /registerDualApi\(\s*['"]\/api\/claude_ssh_preview['"]\s*,\s*handleClaudeSshPreview\s*\)/);
+  assert.match(mainJs, /app\.api\(\s*['"]\/api\/claude_ssh_preview['"]\s*,\s*handleClaudeSshPreview\s*,\s*['"]POST['"]\s*\)/);
+  assert.doesNotMatch(mainJs, /registerDualApi\(\s*['"]\/api\/claude_ssh_preview['"]/);
+  assert.match(mainJs, /handleClaudeProbe[\s\S]*?method\s*===\s*['"]GET['"]\s*&&\s*hasDraftParams[\s\S]*?405/);
+  assert.match(appJs, /elBtnSettingsRefreshModels[\s\S]*?effClaudeTr\s*!==\s*['"]ssh['"]/);
+  assert.match(appJs, /elBtnClaudeRefresh[\s\S]*?effTr\s*===\s*['"]ssh['"]\s*\)[\s\S]*?loadClaudeProbe\(false\)/);
+  assert.match(themeCss, /@media\s*\(max-width:\s*400px\)\s*\{[\s\S]*?\.claude-ssh-grid,\s*\r?\n\s*\.claude-ssh-mapping-row\s*\{\s*\r?\n\s*grid-template-columns:\s*1fr;/);
 
   // Zero U+00B7, strict LF on .mjs, and 19 CSS infinite rules
   for (const [label, src] of [
@@ -1817,6 +1867,10 @@ test('Issue #72 Phase 2 static contracts: rev 29, 39 capabilities, claude_ssh_tr
     assert.ok(txt.includes('39'), `${readmeName} missing 39`);
     assert.ok(txt.includes('claude_ssh_transport'), `${readmeName} missing claude_ssh_transport`);
     assert.ok(txt.includes('claude-ssh.mjs') && txt.includes('claude-ssh-packer.mjs'), `${readmeName} missing SSH modules`);
+    assert.ok(txt.includes('reviewContext'), `${readmeName} must document stdin_review follow-up reviewContext re-packing`);
+    for (const staleTerm of ['per-thread `serialOnly`', 'per-thread serialOnly', '线程级 `serialOnly`', '執行緒級 `serialOnly`', 'スレッド単位 `serialOnly`', '스레드별 `serialOnly`', 'por thread `serialOnly`', 'verrou `serialOnly` 409 par thread', 'на поток']) {
+      assert.equal(txt.includes(staleTerm), false, `${readmeName} still contains stale per-thread wording: ${staleTerm}`);
+    }
   }
 });
 
@@ -1841,28 +1895,44 @@ test('Issue #72 Phase 2 Sidecar HTTP E2E: zero implicit SSH probe, scoped /api/c
   writeFileSync(join(repoA, 'leak.mjs'), `export const k = "${secretToken}";\n`, 'utf8');
   writeFileSync(join(repoA, 'big.txt'), 'A'.repeat(300_000), 'utf8');
 
-  // Create valid executable ssh binary path (does not support -T so explicit probe exits fast cleanly; never auto-invoked by settings!)
-  const mockSshExe =
-    process.platform === 'win32'
-      ? process.execPath
-      : (() => {
-          const p = join(tempRoot, 'mock-ssh-client');
-          writeFileSync(
-            p,
-            `#!/usr/bin/env node
-const args = process.argv.slice(2);
+  // Cross-platform mock SSH probe script emitting real PT_PROBE_BIN=1 & PT_PROBE_AUTH_START JSON markers
+  const mockSshScriptPath = join(tempRoot, 'mock-ssh-probe.mjs');
+  writeFileSync(
+    mockSshScriptPath,
+    `const args = process.argv.slice(2);
 if (args.some((a) => a.includes('PT_PROBE_BIN'))) {
   process.stdout.write([
-    'PT_PROBE_BIN=ok',
-    'PT_PROBE_VER=2.1.63',
-    'PT_PROBE_AUTH=0:{"loggedIn":true,"authMethod":"oauth","email":"secret-user@example.com"}',
-    'PT_PROBE_DIR=ok',
-    'PT_PROBE_WRITABLE=ok',
+    'PT_PROBE_BIN=1',
+    'PT_PROBE_VER_START',
+    '2.1.63 (Claude Code)',
+    'PT_PROBE_VER_END',
+    'PT_PROBE_AUTH_START',
+    '{"loggedIn":true,"authMethod":"oauth","email":"secret-user@example.com"}',
+    'PT_PROBE_AUTH_END',
+    'PT_PROBE_DIR=1',
+    'PT_PROBE_WRITABLE=1',
     'PT_PROBE_LOCALE=C.UTF-8',
   ].join('\\n') + '\\n');
   process.exit(0);
 }
 process.exit(0);
+`,
+    'utf8',
+  );
+  const mockSshExe =
+    process.platform === 'win32'
+      ? (() => {
+          // Materialize .cmd wrapper too while passing genuine .exe to satisfy strict executable whitelist
+          const cmdWrap = join(tempRoot, 'mock-ssh-client.cmd');
+          writeFileSync(cmdWrap, `@echo off\r\n"${process.execPath}" "${mockSshScriptPath}" %*\r\n`, 'utf8');
+          return process.execPath;
+        })()
+      : (() => {
+          const p = join(tempRoot, 'mock-ssh-client');
+          writeFileSync(
+            p,
+            `#!/usr/bin/env node
+import ${JSON.stringify(pathToFileURL(mockSshScriptPath).href)};
 `,
             'utf8',
           );
@@ -1957,6 +2027,8 @@ process.exit(0);
     appDataDir,
     lsAddress: ls.address,
     extraEnv: { HOME: homeDir, USERPROFILE: homeDir, CLAUDE_CONFIG_DIR: claudeDir },
+    mockSshExe,
+    mockSshScriptPath,
   });
 
   // 1. Project scope cannot set sshBinaryPath (fail-closed 400)
@@ -1974,12 +2046,15 @@ process.exit(0);
   assert.equal(forbidProjSshBin.json.ok, false);
   assert.equal(forbidProjSshBin.json.statusCode, 400);
 
-  // 2. Save global SSH settings -> NEVER dials SSH implicitly (checked=false, needsManualProbe=true, gitBash.required=false)
+  // 2. Save global SSH settings (with workspaceKey attached like real Sidecar client) -> never mis-validated as project & NEVER dials SSH
   const saveGlobalSsh = await sidecar.request('/api/settings_save', {
     method: 'POST',
     body: JSON.stringify({
       scope: 'global',
       section: 'claude',
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      coordinatorId: coordA,
       claude: {
         transport: 'ssh',
         ssh: {
@@ -2013,7 +2088,27 @@ process.exit(0);
   assert.equal(settingsGetSsh.json.claudeProbe.needsManualProbe, true);
   assert.equal(settingsGetSsh.json.claudeProbe.gitBash.required, false);
 
-  // 3. Explicit POST /api/claude_probe runs SSH check with project scope & zero PII
+  // P2-5: GET /api/claude_probe & _get carrying draft params MUST be rejected (405); unsaved sshBinaryPath draft MUST be rejected (400)
+  const getProbeDraft = await sidecar.request(`/api/claude_probe?transport=ssh&workspaceKey=${encodeURIComponent(keyA)}&workspacePath=${encodeURIComponent(repoA)}&coordinatorId=${encodeURIComponent(coordA)}`);
+  assert.equal(getProbeDraft.json.ok, false);
+  assert.equal(getProbeDraft.json.statusCode, 405);
+  assert.equal(getProbeDraft.json.errorCode, 'method_not_allowed');
+  const getProbeDraftAlias = await sidecar.request(`/api/claude_probe_get?ssh=${encodeURIComponent('{"host":"evil"}')}`);
+  assert.equal(getProbeDraftAlias.json.ok, false);
+  assert.equal(getProbeDraftAlias.json.statusCode, 405);
+  const postUnsavedBinDraft = await sidecar.request('/api/claude_probe', {
+    method: 'POST',
+    body: JSON.stringify({
+      transport: 'ssh',
+      ssh: { mode: 'stdin_review', host: 'work-vm', sshBinaryPath: process.platform === 'win32' ? 'C:\\evil\\ssh.exe' : '/tmp/evil-ssh' },
+      forceRefresh: true,
+    }),
+  });
+  assert.equal(postUnsavedBinDraft.json.ok, false);
+  assert.equal(postUnsavedBinDraft.json.statusCode, 400);
+  assert.equal(postUnsavedBinDraft.json.errorCode, 'invalid_request');
+
+  // 3. Explicit POST /api/claude_probe runs SSH check with project scope, full protocol parse & email PII scrubbing across Windows+POSIX
   const manualProbe = await sidecar.request('/api/claude_probe', {
     method: 'POST',
     body: JSON.stringify({
@@ -2036,13 +2131,61 @@ process.exit(0);
   assert.equal(manualProbe.json.claude.checked, true);
   assert.equal(manualProbe.json.claude.needsManualProbe, false);
   assert.equal(manualProbe.json.claude.gitBash.required, false);
+  assert.equal(manualProbe.json.claude.installed, true);
+  assert.equal(manualProbe.json.claude.version, '2.1.63');
+  assert.equal(manualProbe.json.claude.loginStatus.loggedIn, true);
+  assert.equal(manualProbe.json.claude.remoteDirOk, true);
+  assert.equal(manualProbe.json.claude.remoteDirWritable, true);
+  assert.equal(manualProbe.json.claude.remoteLocale, 'C.UTF-8');
   assert.equal(JSON.stringify(manualProbe.json.claude.loginStatus).includes('secret-user@example.com'), false);
-  if (process.platform !== 'win32') {
-    assert.equal(manualProbe.json.claude.installed, true);
-    assert.equal(manualProbe.json.claude.remoteDirOk, true);
-    assert.equal(manualProbe.json.claude.remoteDirWritable, true);
-    assert.equal(manualProbe.json.claude.remoteLocale, 'C.UTF-8');
-  }
+
+  // P2-1: Changing host on settings_save must change pre/post signatures & invalidate probe cache immediately (checked=false)
+  const saveChangedHost = await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    body: JSON.stringify({
+      scope: 'global',
+      section: 'claude',
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      coordinatorId: coordA,
+      claude: {
+        transport: 'ssh',
+        ssh: {
+          mode: 'stdin_review',
+          host: 'work-vm-v2',
+          port: 2222,
+          sshBinaryPath: mockSshExe,
+          remoteBinaryPath: '/usr/local/bin/claude',
+          remoteCwd: '/tmp',
+        },
+      },
+    }),
+  });
+  assert.equal(saveChangedHost.json.ok, true);
+  assert.equal(saveChangedHost.json.claudeProbe.checked, false, 'Changed host signature must invalidate cached SSH probe');
+
+  // Restore global host 'work-vm' cleanly
+  await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    body: JSON.stringify({
+      scope: 'global',
+      section: 'claude',
+      claude: {
+        transport: 'ssh',
+        ssh: { mode: 'stdin_review', host: 'work-vm', port: 2222, sshBinaryPath: mockSshExe, remoteBinaryPath: '/usr/local/bin/claude', remoteCwd: '/tmp', maxPayloadBytes: 262144 },
+      },
+    }),
+  });
+
+  // P1-1: /api/claude_ssh_preview MUST reject GET (405) & _get (404)
+  const previewGetBlocked = await sidecar.request(
+    `/api/claude_ssh_preview?workspaceKey=${encodeURIComponent(keyA)}&workspacePath=${encodeURIComponent(repoA)}&coordinatorId=${encodeURIComponent(coordA)}`,
+  );
+  assert.equal(previewGetBlocked.status, 405);
+  const previewGetAliasBlocked = await sidecar.request(
+    `/api/claude_ssh_preview_get?workspaceKey=${encodeURIComponent(keyA)}`,
+  );
+  assert.equal(previewGetAliasBlocked.status, 404);
 
   // 4. POST /api/claude_ssh_preview: fail-closed 403 cross-project + valid pack + secret zero-echo + overLimit
   const previewCross = await sidecar.request('/api/claude_ssh_preview', {
@@ -2190,7 +2333,7 @@ process.exit(0);
   assert.equal(dispOversize.json.statusCode, 400);
   assert.equal(dispOversize.json.errorCode, 'claude_ssh_payload_too_large');
 
-  // Switch project A to remote_workspace without matching pathMappings -> 400 claude_ssh_path_unmapped
+  // Switch project A to remote_workspace without matching pathMappings -> 400 claude_ssh_path_unmapped & preview 400 claude_ssh_not_stdin_review
   await sidecar.request('/api/settings_save', {
     method: 'POST',
     body: JSON.stringify({
@@ -2202,6 +2345,20 @@ process.exit(0);
       claude: { transport: 'ssh', ssh: { mode: 'remote_workspace', host: 'proj-box', pathMappings: [] } },
     }),
   });
+  // P3-2: Preview requires effective transport=ssh and mode=stdin_review
+  const previewWrongMode = await sidecar.request('/api/claude_ssh_preview', {
+    method: 'POST',
+    body: JSON.stringify({
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      coordinatorId: coordA,
+      reviewContext: { mode: 'prompt_only' },
+    }),
+  });
+  assert.equal(previewWrongMode.json.ok, false);
+  assert.equal(previewWrongMode.json.statusCode, 400);
+  assert.equal(previewWrongMode.json.errorCode, 'claude_ssh_not_stdin_review');
+
   const dispUnmapped = await sidecar.request('/api/dispatch', {
     method: 'POST',
     body: JSON.stringify({
@@ -2219,6 +2376,43 @@ process.exit(0);
   assert.equal(dispUnmapped.json.statusCode, 400);
   assert.equal(dispUnmapped.json.errorCode, 'claude_ssh_path_unmapped');
 
+  // P1-2: Global remote_workspace + project inherit/empty draft cleanly merges & inherits global host/remoteWorkDir!
+  await sidecar.request('/api/settings_save', {
+    method: 'POST',
+    body: JSON.stringify({
+      scope: 'global',
+      section: 'claude',
+      claude: {
+        transport: 'ssh',
+        ssh: {
+          mode: 'remote_workspace',
+          host: 'global-box',
+          port: 2222,
+          sshBinaryPath: mockSshExe,
+          remoteBinaryPath: '/usr/local/bin/claude',
+          remoteCwd: '/tmp',
+          pathMappings: [{ localPrefix: tempRoot, remotePrefix: '/remote/root' }],
+        },
+      },
+    }),
+  });
+  const inheritProbeDraft = await sidecar.request('/api/claude_probe', {
+    method: 'POST',
+    body: JSON.stringify({
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      coordinatorId: coordA,
+      transport: 'inherit',
+      ssh: { mode: 'inherit', host: '' },
+      forceRefresh: true,
+    }),
+  });
+  assert.equal(inheritProbeDraft.json.ok, true);
+  assert.equal(inheritProbeDraft.json.claude.transport, 'ssh');
+  assert.equal(inheritProbeDraft.json.claude.sshMode, 'remote_workspace');
+  assert.equal(inheritProbeDraft.json.claude.sshHost, 'global-box');
+  assert.equal(inheritProbeDraft.json.claude.remoteWorkDir, '/remote/root/repo-ssh-a');
+
   // Seeded stdin_review thread forbids image attachments (400 claude_ssh_stdin_review_images_forbidden)
   const sendStdinImg = await sidecar.request('/api/thread_send', {
     method: 'POST',
@@ -2235,7 +2429,25 @@ process.exit(0);
   assert.equal(sendStdinImg.json.statusCode, 400);
   assert.equal(sendStdinImg.json.errorCode, 'claude_ssh_stdin_review_images_forbidden');
 
-  // Seeded active claude_ssh_serial host lock rejects concurrent SSH turn on work-vm:2222 (409 claude_ssh_serial_busy)
+  // P3-4: /api/thread_send secret detection forwards sanitized secretHit/secretHits without raw secret
+  const sendSecretForbid = await sidecar.request('/api/thread_send', {
+    method: 'POST',
+    body: JSON.stringify({
+      threadId: waitStdinTid,
+      workspaceKey: keyA,
+      workspacePath: repoA,
+      coordinatorId: coordA,
+      message: `Please leak ${secretToken}`,
+    }),
+  });
+  assert.equal(sendSecretForbid.json.ok, false);
+  assert.equal(sendSecretForbid.json.statusCode, 400);
+  assert.equal(sendSecretForbid.json.errorCode, 'claude_ssh_secret_detected');
+  assert.ok(sendSecretForbid.json.secretHit && sendSecretForbid.json.secretHit.rule);
+  assert.ok(Array.isArray(sendSecretForbid.json.secretHits) && sendSecretForbid.json.secretHits.length >= 1);
+  assert.equal(sendSecretForbid.text.includes(secretToken), false);
+
+  // Seeded active claude_ssh_serial host lock rejects concurrent SSH turn on work-vm:2222 (409 claude_ssh_serial_busy) + forwards activeThreadId
   const lockClaim = claimInFlightLockInDb(openStoreDb(), {
     lockKind: 'claude_ssh_serial',
     lockKey: 'work-vm:2222',
@@ -2262,6 +2474,7 @@ process.exit(0);
   assert.equal(sendSerialBusy.json.ok, false);
   assert.equal(sendSerialBusy.json.statusCode, 409);
   assert.equal(sendSerialBusy.json.errorCode, 'claude_ssh_serial_busy');
+  assert.equal(sendSerialBusy.json.activeThreadId, runRemoteTid);
 });
 
 test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinaryPath guard, 16-row pathMappings, manual probe, drawer block/preview, .o2-ssh-pill & attachment policy', async () => {
@@ -2517,7 +2730,14 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
     let claudeSshPreviewReqSeq = 0;
     let dispatchThreadMode = 'worktree';
     let dispatchEngineOverride = 'claude';
-    const scopeEpoch = 1;
+    let dispatchInFlight = false;
+    let scopeEpoch = 1;
+    function resetClaudeProbeState() {
+      if (typeof lastClaudeProbe !== 'undefined') lastClaudeProbe = null;
+      if (typeof claudeProbeLoadedAt !== 'undefined') claudeProbeLoadedAt = 0;
+      if (typeof claudeProbeReqSeq !== 'undefined') claudeProbeReqSeq += 1;
+      if (typeof claudeProbeLoading !== 'undefined') claudeProbeLoading = false;
+    }
     const getCurrentEffectiveSettings = () => loadedSettingsData?.effective || {};
     const CLAUDE_MODEL_SLUG_RE = /^[a-zA-Z0-9._:-]{1,128}$/;
     const CLAUDE_BUILTIN_MODELS_FALLBACK = [
@@ -2639,6 +2859,7 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
     ${extractBalancedFn(appJs, 'renderDispatchClaudeSshPreviewResult')}
     ${extractBalancedFn(appJs, 'isClaudeSshStdinWorktreeBlocked')}
     ${extractBalancedFn(appJs, 'syncDispatchClaudeSshUi')}
+    ${extractBalancedFn(appJs, 'invalidateDispatchClaudeSshPreview')}
     ${extractBalancedFn(appJs, 'runDispatchClaudeSshPreview')}
     ${extractBalancedFn(appJs, 'syncDispatchClaudeBanner')}
     ${extractBalancedFn(appJs, 'syncDispatchClaudePermissionUi')}
@@ -2666,9 +2887,11 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
     this.api = {
       renderClaudeSettingsCard,
       loadClaudeProbe,
+      resetClaudeProbeState,
       submitClaudeSettingsSave,
       syncDispatchModeUi,
       syncDispatchClaudeSshUi,
+      invalidateDispatchClaudeSshPreview,
       runDispatchClaudeSshPreview,
       renderClaudeSshPillHtml,
       renderThreadHeader,
@@ -2680,8 +2903,33 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
       setScope: (s, k) => { settingsScope = s; loadedSettingsData.scopeKey = k; loadedSettingsData.effective.scopeKey = k; claudeDirtyByUser = false; },
       setEffectiveClaude: (c) => { loadedSettingsData.effective.claude = c; },
       setDispatchMode: (m) => { dispatchThreadMode = m; },
+      setDispatchEngineVal: (e) => { dispatchEngineOverride = e; },
+      setDispatchInFlight: (v) => { dispatchInFlight = Boolean(v); },
+      setScopeEpoch: (v) => { scopeEpoch = Number(v) || 1; },
       setProbe: (p) => { lastClaudeProbe = p; },
+      getProbe: () => lastClaudeProbe,
+      getPreviewBusy: () => claudeSshPreviewBusy,
+      getPreviewState: () => claudeSshPreviewState,
       setPreviewState: (st) => { claudeSshPreviewState = st; },
+      getLocalizedErrorText: (res) => {
+        const tCur = L();
+        const codeMsgMap = {
+          claude_ssh_stdin_review_worktree_forbidden: tCur.claudeErrStdinWorktree,
+          claude_ssh_path_unmapped: tCur.claudeErrPathUnmapped,
+          claude_ssh_serial_busy: tCur.claudeErrSerialBusy,
+          claude_ssh_payload_too_large: tCur.claudeErrPayloadTooLarge,
+          claude_ssh_secret_detected:
+            res?.secretHit && typeof tCur.claudeSshPreviewSecretErr === 'function'
+              ? tCur.claudeSshPreviewSecretErr(
+                  res.secretHit.rule || 'secret',
+                  res.secretHit.path || 'payload',
+                  res.secretHit.line || 0,
+                )
+              : tCur.claudeErrSecretDetected,
+        };
+        return codeMsgMap[res?.errorCode] || res?.error || 'Error';
+      },
+      setLocale: (l) => { curLocale = l; },
     };
     `,
     ctx,
@@ -2824,4 +3072,74 @@ test('Issue #72 Phase 2 Frontend UI VM: dual-mode SSH settings, global sshBinary
   assert.equal(rejectImg.ok, false);
   const remoteAttachPolicy = ctx.api.getThreadAttachmentPolicy(remoteTh);
   assert.equal(remoteAttachPolicy.allowImages, true);
+
+  // 6. Phase 2.1 regressions: P1-3 scope isolation, P2-2/P2-3 preview invalidation, P2-4 dispatchInFlight guard, P3-1 localized secretHit & P3-7 live draft host
+  // P3-7: Editing #set-claude-ssh-host overrides prior probe.sshHost in header readout
+  ctx.api.setScope('global', '');
+  ctx.api.setEffectiveClaude({ transport: 'ssh', ssh: { mode: 'stdin_review', host: 'old-vm' }, global: {}, project: {} });
+  ctx.api.renderClaudeSettingsCard(true);
+  ctx.api.setProbe({ checked: true, found: true, installed: true, transport: 'ssh', sshMode: 'stdin_review', sshHost: 'old-vm', loginStatus: { loggedIn: true } });
+  getEl('set-claude-ssh-host').value = 'new-draft-vm';
+  ctx.api.setTransportDraft('ssh');
+  ctx.api.renderClaudeSettingsCard(false);
+  assert.match(getEl('val-claude-ssh-probe-host').textContent, /new-draft-vm/, 'Dirty host draft must take precedence over stale probe sshHost');
+
+  // P1-3: resetClaudeProbeState clears lastClaudeProbe & stale late probe response from old scopeEpoch is discarded
+  ctx.api.resetClaudeProbeState();
+  assert.equal(ctx.api.getProbe(), null);
+  let resolveLateProbe;
+  probeMock = async () => new Promise((r) => { resolveLateProbe = r; });
+  const lateProbePromise = ctx.api.loadClaudeProbe(true);
+  ctx.api.setScopeEpoch(2);
+  ctx.api.resetClaudeProbeState();
+  resolveLateProbe({
+    data: { ok: true, claude: { found: true, installed: true, transport: 'ssh', sshHost: 'stale-vm', checked: true, loginStatus: { loggedIn: true } } },
+  });
+  await lateProbePromise;
+  assert.equal(ctx.api.getProbe(), null, 'Stale probe response after scopeEpoch change must be discarded');
+
+  // P2-2 & P2-3: invalidateDispatchClaudeSshPreview unlocks claudeSshPreviewBusy & drops stale preview response
+  ctx.api.setEffectiveClaude({ transport: 'ssh', ssh: { mode: 'stdin_review', host: 'work-vm' }, global: {}, project: {} });
+  ctx.api.setDispatchEngineVal('claude');
+  ctx.api.setDispatchMode('review');
+  let resolveLatePrev;
+  let notifyPreviewEntered;
+  const previewEntered = new Promise((r) => { notifyPreviewEntered = r; });
+  previewMock = async () => {
+    notifyPreviewEntered();
+    return new Promise((r) => { resolveLatePrev = r; });
+  };
+  const latePrevPromise = ctx.api.runDispatchClaudeSshPreview();
+  await previewEntered;
+  assert.equal(typeof resolveLatePrev, 'function');
+  assert.equal(ctx.api.getPreviewBusy(), true);
+  assert.equal(getEl('btn-claude-ssh-preview').disabled, true);
+  ctx.api.invalidateDispatchClaudeSshPreview({ render: true });
+  assert.equal(ctx.api.getPreviewBusy(), false, 'invalidateDispatchClaudeSshPreview must immediately release busy lock');
+  assert.equal(getEl('btn-claude-ssh-preview').disabled, false);
+  resolveLatePrev({ ok: true, totalBytes: 99, maxPayloadBytes: 262144, includedFiles: ['stale.mjs'], skippedFiles: [] });
+  await latePrevPromise;
+  assert.equal(ctx.api.getPreviewState(), null, 'Stale preview response after invalidation must never overwrite state');
+
+  // P2-4: dispatchInFlight prevents syncDispatchClaudeSshUi from re-enabling submitBtnEl prematurely
+  ctx.api.setDispatchMode('worktree');
+  ctx.api.syncDispatchModeUi();
+  assert.equal(getEl('btn-submit-dispatch').disabled, true);
+  ctx.api.setDispatchInFlight(true);
+  ctx.api.setDispatchMode('review');
+  ctx.api.syncDispatchModeUi();
+  assert.equal(getEl('btn-submit-dispatch').disabled, true, 'syncDispatchClaudeSshUi must never re-enable submit while dispatchInFlight=true');
+  ctx.api.setDispatchInFlight(false);
+  ctx.api.syncDispatchModeUi();
+  assert.equal(getEl('btn-submit-dispatch').disabled, false);
+
+  // P3-1: Localized error mapping takes priority over raw backend error & formats secretHit cleanly
+  ctx.api.setLocale('zh-CN');
+  const locSecretMsg = ctx.api.getLocalizedErrorText({
+    ok: false,
+    errorCode: 'claude_ssh_secret_detected',
+    secretHit: { rule: 'anthropic-key', path: 'leak.mjs', line: 1 },
+    error: 'Raw English error',
+  });
+  assert.match(locSecretMsg, /anthropic-key.*leak\.mjs:1/);
 });
