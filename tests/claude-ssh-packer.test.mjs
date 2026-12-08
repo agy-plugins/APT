@@ -394,3 +394,86 @@ test('Phase 1.1 security regressions: ReDoS < 200ms, git diff hardening (--liter
     );
   }
 });
+
+test('ASSIGNMENT_SECRET_RE catches quoted, JSON, .env/YAML secrets while ignoring unquoted code expressions in O(N)', () => {
+  const synthVal = ['Kx9mPq2w', 'Rz8vTn4b', 'Yc6jLh0d', 'Fs7gAe1X'].join('');
+  const synthEnvVal = ['AbCdEf12', '34567890', 'GhIjKlMn'].join('');
+  const eq = '=';
+  const col = ':';
+
+  // 1. Positive detections: quoted (`"`, `'`, non-interpolated `` ` ``), JSON `"client_secret": "..."`, Go `:=`, .env / YAML unquoted
+  const positiveCases = [
+    ['double-quoted JS assignment', `const apiKey ${eq} "${synthVal}";`],
+    ['single-quoted YAML/JS field', `secret${col} '${synthVal}'`],
+    ['non-interpolated backtick string', `const api_key ${eq} \`${synthVal}\`;`],
+    ['JSON quoted key', `{"client_secret"${col} "${synthVal}"}`],
+    ['Go short var decl', `client_secret ${col}${eq} "${synthVal}"`],
+    ['.env unquoted literal', `API_SECRET${eq}${synthEnvVal}`],
+    ['.env unquoted literal with comment', `API_SECRET${eq}${synthEnvVal} # prod`],
+    ['YAML unquoted literal', `client_secret${col} ${synthEnvVal}`],
+  ];
+
+  for (const [label, line] of positiveCases) {
+    const scanRes = scanTextForHardcodedSecrets(line, { filePath: 'src/config.mjs' });
+    assert.equal(scanRes.ok, false, `Expected detection for ${label}`);
+    assert.equal(scanRes.findings[0].rule, 'high_entropy_secret_assignment', `Unexpected rule for ${label}`);
+    const coreFrag = synthVal.slice(-12);
+    assert.equal(JSON.stringify(scanRes).includes(coreFrag), false);
+
+    const redacted = redactSecretsInHistoricalText(line);
+    assert.equal(scanTextForHardcodedSecrets(redacted).ok, true, `Redacted output still flagged for ${label}`);
+    assert.match(redacted, /\[redacted-secret\]/);
+    assert.equal(redacted.includes(synthVal), false);
+    assert.equal(redacted.includes(synthEnvVal), false);
+  }
+
+  // Mixed line: benign property chain followed by real quoted secret on the same line
+  const mixedLine = `const xSecret ${eq} obj.prop.chain; const apiKey ${eq} "${synthVal}";`;
+  const mixedScan = scanTextForHardcodedSecrets(mixedLine, { filePath: 'src/mixed.mjs' });
+  assert.equal(mixedScan.ok, false);
+  assert.equal(mixedScan.findings[0].rule, 'high_entropy_secret_assignment');
+  const mixedRedacted = redactSecretsInHistoricalText(mixedLine);
+  assert.match(mixedRedacted, /obj\.prop\.chain/);
+  assert.match(mixedRedacted, /const apiKey = "\[redacted-secret\]";/);
+  assert.equal(mixedRedacted.includes(synthVal), false);
+
+  // 2. Negative cases: unquoted code expressions must NOT false-positive
+  const safeCodeLines = [
+    `const callsBeforeCommittedSecret ${eq} harness.state.queryCalls;`,
+    `const apiSecret ${eq} obj.prop.chain;`,
+    `this.apiKey ${eq} this.config.apiSecret;`,
+    `const mySecret ${eq} process.env.MY_SECRET;`,
+    `const viteSecret ${eq} import.meta.env.VITE_SECRET_KEY;`,
+    `const runtimeSecret ${eq} getRuntimeApiSecret(env);`,
+    `const methodSecret ${eq} obj.getRuntimeSecret(cfg);`,
+    `const mappedSecret ${eq} cachedSecretsByTenant[tenantId];`,
+    `const optSecret ${eq} longProviderConfig?.apiSecret;`,
+    `const cmpA ${eq} (cfg.apiSecret ${eq}${eq}${eq} expectedSecretHashValue);`,
+    `const cmpNoSpace ${eq} cfg.apiSecret${eq}${eq}${eq}expectedSecretHashValue;`,
+    `const templatedKey ${eq} \`prefix_\${runtimeApiKeyValue}_suffix\`;`,
+    `const templatedPrefix ${eq} \`${synthVal.slice(0, 16)}\${dynamicSuffix}\`;`,
+    `const relPathSecret ${eq} ../fixtures/sample_secret_fixture;`,
+  ];
+
+  for (const safeLine of safeCodeLines) {
+    const scanRes = scanTextForHardcodedSecrets(safeLine, { filePath: 'src/safe.mjs' });
+    assert.equal(scanRes.ok, true, `Unexpected false positive on code line: ${safeLine}`);
+    assert.equal(redactSecretsInHistoricalText(safeLine), safeLine, `Safe code line was altered by redactor: ${safeLine}`);
+  }
+
+  // 3. O(N) / ReDoS guard on 64KB hostile assignment lines
+  const hostileInputs = [
+    `secret${' '.repeat(64_000)}`,
+    `secret ${eq} "${'A'.repeat(64_000)}!`,
+    `secret ${eq} obj.${'prop.'.repeat(12_000)}chain`,
+    `secret ${eq} ${'Ab'.repeat(30_000)}`,
+    'secret   '.repeat(7_000),
+  ];
+  for (const hostile of hostileInputs) {
+    const t0 = performance.now();
+    const res = scanTextForHardcodedSecrets(hostile, { filePath: 'src/hostile.mjs' });
+    const elapsed = performance.now() - t0;
+    assert.equal(res.ok, true);
+    assert.ok(elapsed < 200, `Expected linear ASSIGNMENT_SECRET_RE scan < 200ms, took ${elapsed.toFixed(2)}ms`);
+  }
+});

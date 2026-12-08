@@ -1535,7 +1535,7 @@ for (let i = 0; i < argv.length; i++) if (argv[i] === '-o') out = argv[i + 1];
 appendFileSync(${JSON.stringify(codexLog)}, JSON.stringify({ argv, promptText }) + '\\n', 'utf8');
 
 if (!promptText.includes('[RETRY_OK]')) {
-  process.stderr.write('Fatal CLI crash before thread.started\\nBearer sk-proj-crashToken99999\\n');
+  process.stderr.write('Fatal CLI crash before thread.started\\nBearer ' + ['sk', 'proj', 'crashToken99999'].join('-') + '\\n');
   process.exit(3);
 }
 const emit = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
@@ -1586,7 +1586,7 @@ if (out) { mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, msg,
   assert.equal(crashed.codex.sessionId, '');
   assert.equal(crashed.bucket, 'waiting');
   assert.equal(crashed.waitingReason, 'error');
-  assert.equal(crashed.codex.lastError.includes('sk-proj-crashToken99999'), false);
+  assert.equal(crashed.codex.lastError.includes(['sk', 'proj', 'crashToken99999'].join('-')), false);
   assert.match(crashed.codex.lastError, /\[redacted\]/);
   assert.match(crashed.codex.lastError, /Fatal CLI crash before thread\.started/);
   assert.equal(isArchivableWorktreeThread(crashed), false);

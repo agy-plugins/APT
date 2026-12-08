@@ -217,7 +217,7 @@ test('Issue #73 [Claude Discovery & Security]: real cwd + worktree + index fallb
         timestamp: '2026-12-01T10:00:02Z',
         message: {
           role: 'user',
-          content: '<system-reminder>Internal context</system-reminder>\n<command-name>/fix</command-name>\nFix auth token sk-ant-api03-SECRET1234567890ABCDEF and alpha\u00b7beta',
+          content: `<system-reminder>Internal context</system-reminder>\n<command-name>/fix</command-name>\nFix auth token ${['sk', 'ant', 'api03', 'SECRET1234567890ABCDEF'].join('-')} and alpha\u00b7beta`,
         },
       },
       {

@@ -425,6 +425,7 @@ test('probeClaudeSshEnvironment scrubs PII, respects cacheOnly & full sig LRU ca
     assert.equal(remoteCmd.includes('--bare'), false);
     const innerProbe = unwrapExecShC(remoteCmd);
     assert.match(innerProbe, /C\.UTF-8/);
+    const fakeAuthToken = ['sk', 'ant', 'should', 'never', 'appear'].join('-');
     const fakeStdout = [
       'PT_PROBE_BIN=1',
       'PT_PROBE_VER_START',
@@ -436,7 +437,7 @@ test('probeClaudeSshEnvironment scrubs PII, respects cacheOnly & full sig LRU ca
         authMethod: 'claude.ai',
         email: 'sensitive-user@private.example.com',
         orgId: 'org_9988776655',
-        token: 'sk-ant-should-never-appear',
+        token: fakeAuthToken,
       }),
       'PT_PROBE_AUTH_END',
       'PT_PROBE_DIR=1',
@@ -479,7 +480,7 @@ test('probeClaudeSshEnvironment scrubs PII, respects cacheOnly & full sig LRU ca
   const serialized = JSON.stringify(res1);
   assert.equal(serialized.includes('sensitive-user@private.example.com'), false);
   assert.equal(serialized.includes('org_9988776655'), false);
-  assert.equal(serialized.includes('sk-ant-should-never-appear'), false);
+  assert.equal(serialized.includes(['sk', 'ant', 'should', 'never', 'appear'].join('-')), false);
 
   // Repeat same sig -> hits cache (zero new SSH calls)
   const resCached = await probeClaudeSshEnvironment({

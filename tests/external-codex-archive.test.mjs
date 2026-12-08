@@ -550,7 +550,11 @@ test('Issue #36 Sidecar rev 19 routes & store E2E: archive/unarchive, view filte
 
     // Seed sensitive / native Codex files that MUST remain 100% untouched byte-for-byte
     mkdirSync(sessionsRoot, { recursive: true });
-    writeFileSync(join(codexHome, 'auth.json'), '{"OPENAI_API_KEY":"sk-trap-do-not-read"}', 'utf8');
+    writeFileSync(
+      join(codexHome, 'auth.json'),
+      JSON.stringify({ OPENAI_API_KEY: ['sk', 'trap', 'do', 'not', 'read'].join('-') }),
+      'utf8',
+    );
     writeFileSync(join(codexHome, 'state_5.sqlite'), 'SQLITE-SENTINEL-DO-NOT-MODIFY', 'utf8');
     writeFileSync(join(codexHome, 'session_index.jsonl'), '{"id":"keep-untouched"}\n', 'utf8');
 
@@ -1218,7 +1222,11 @@ test('Issue #44 [4/9]: in-place .jsonl -> .jsonl.zst index self-healing, coexist
     mkdirSync(sessionsRoot, { recursive: true });
     mkdirSync(join(repoA, '.git'), { recursive: true });
 
-    writeFileSync(join(codexHome, 'auth.json'), '{"OPENAI_API_KEY":"sk-trap-do-not-read"}', 'utf8');
+    writeFileSync(
+      join(codexHome, 'auth.json'),
+      JSON.stringify({ OPENAI_API_KEY: ['sk', 'trap', 'do', 'not', 'read'].join('-') }),
+      'utf8',
+    );
     writeFileSync(join(codexHome, 'state_5.sqlite'), 'SQLITE-SENTINEL-DO-NOT-MODIFY', 'utf8');
 
     const sidInPlace = '019b0000-5555-7000-8000-000000000501';

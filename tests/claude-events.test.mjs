@@ -124,7 +124,7 @@ test('claude-events maps stream-json events, Anthropic token/cost/1M math, TodoW
           {
             type: 'tool_result',
             tool_use_id: 'toolu_edit_1',
-            content: 'Non-fatal lint hint: unused import sk-ant-secret-1234567890abcdef',
+            content: `Non-fatal lint hint: unused import ${['sk', 'ant', 'secret', '1234567890abcdef'].join('-')}`,
             is_error: true,
           },
         ],
@@ -264,9 +264,10 @@ test('claude-events incrementally appends cache, handles stderr non-zero exit + 
   const root = makeTempDir(t);
   const eventsPath = join(root, 'events-err.jsonl');
   const stderrPath = join(root, 'turn-1.stderr.log');
+  const syntheticStderrToken = ['sk', 'ant', 'api03', 'secretvalue1234567890'].join('-');
   writeFileSync(
     stderrPath,
-    'Fatal auth failure with token sk-ant-api03-secretvalue1234567890\nprocess aborted\n',
+    `Fatal auth failure with token ${syntheticStderrToken}\nprocess aborted\n`,
     'utf8',
   );
   writeFileSync(
