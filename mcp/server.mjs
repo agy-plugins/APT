@@ -267,7 +267,7 @@ const TOOLS = [
   {
     name: 'dispatch_thread',
     description:
-      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation (or Codex CLI / Claude Code CLI thread) via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads and Claude Code enforces --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__* (dontAsk + Read,Grep,Glob + isolated project settings/MCP), so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex or claude; when Claude Code SSH transport is active in stdin_review mode, createWorktree=true/worktreePath is forbidden (400), image attachments are forbidden (400), serial host lock enforces 409 on concurrent turns, and optional reviewContext packs diff/files securely; in remote_mirror mode Phase 1, createWorktree=true and image attachments are forbidden (400), sanitized repo and uncommitted snapshots sync via one-way git bundle to a read-only remote snapshot unlocking Read,Grep,Glob (supporting main repo or existing worktreePath / reviewContext.targetWorktreePath)) and injects Shared Project Memory.',
+      'Spawn an asynchronous, isolated Worker Thread as a background Antigravity conversation (or Codex CLI / Claude Code CLI thread) via ConversationService inside the same Project. Automatically creates an isolated Git worktree & branch for bound-repo code/doc/version edits when a Git repository is present (unless createWorktree=false — use createWorktree=false for read-only investigations, test/build/regression runs, and main-repo integration/release execution such as git merge/tag/push, gh pr/release, or local plugin sync, and threadType="review" for code reviews; note Codex enforces read-only sandbox on createWorktree=false/readonly/review threads and Claude Code enforces --permission-mode dontAsk --tools Read,Grep,Glob --setting-sources user --strict-mcp-config --disallowedTools mcp__* (dontAsk + Read,Grep,Glob + isolated project settings/MCP), so write-needing integration/release/test runs require the Antigravity engine — ask the user before overriding engine if readonly defaults to codex or claude; when Claude Code SSH transport is active in stdin_review mode, createWorktree=true/worktreePath is forbidden (400), image attachments are forbidden (400), serial host lock enforces 409 on concurrent turns, and optional reviewContext packs diff/files securely; in remote_mirror mode, sanitized repo snapshots sync via one-way git bundle (without .git) to the remote mirror: when local settings mirrorWriteMode="off" (default), createWorktree=true and edits are forbidden (400) with Read,Grep,Glob only (supporting main repo or existing worktreePath / reviewContext.targetWorktreePath), whereas enabling local settings mirrorWriteMode="review_patch" or "auto_apply" unlocks createWorktree=true with locked Edit/Write (no Bash) and acceptEdits plus controlled PT_PULL_V1 diff pullback into the local worktree (image attachments remain 400)) and injects Shared Project Memory.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -922,7 +922,12 @@ function formatThreadsMarkdown(snapshot) {
     const git = t.git
       ? `+${t.git.aheadCount || 0} commits${t.git.merged && t.git.aheadCount > 0 ? ` (${t.git.mergeMethod || 'merged'})` : ''}, ${t.git.dirtyCount || 0} dirty`
       : '-';
-    const sum = (t.lastSummary || '').replace(/\r?\n+/g, ' ').slice(0, 90);
+    const pbStatus = String(t.mirrorPullback?.status || '').trim();
+    const pbTag =
+      pbStatus && pbStatus !== 'idle' && pbStatus !== 'clean' && pbStatus !== 'applied' && pbStatus !== 'discarded'
+        ? `[pullback:${pbStatus}] `
+        : '';
+    const sum = `${pbTag}${(t.lastSummary || '').replace(/\r?\n+/g, ' ')}`.slice(0, 90);
     if (showTaskCol) {
       lines.push(`| ${idCell} | ${taskCell} | ${engineCell} | **${state}** | ${link} | ${br} | ${git} | ${sum || '-'} |`);
     } else {
@@ -1221,21 +1226,47 @@ async function handleToolCall(name, args = {}) {
 
     case 'send_thread_message': {
       const allowUnscoped = String(args.scope || '').trim() === '*';
-      const res = await sendThreadMessage({
-        ...args,
-        requireScope: !allowUnscoped,
-      });
-      const displayId = getThreadDisplayId(res.thread) || res.thread.threadId;
-      const idLabel = `**\`${displayId}\`**`;
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Sent follow-up message to ${idLabel} (${res.thread.title}). It is now running in the background; live progress is visible in the right-hand APT panel.`,
+      try {
+        const res = await sendThreadMessage({
+          ...args,
+          requireScope: !allowUnscoped,
+        });
+        const displayId = getThreadDisplayId(res.thread) || res.thread.threadId;
+        const idLabel = `**\`${displayId}\`**`;
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Sent follow-up message to ${idLabel} (${res.thread.title}). It is now running in the background; live progress is visible in the right-hand APT panel.`,
+            },
+          ],
+          structuredContent: res,
+        };
+      } catch (err) {
+        const statusCode = Number(err?.statusCode);
+        const code = err?.code ? String(err.code) : '';
+        const prefix =
+          Number.isInteger(statusCode) && statusCode >= 400
+            ? `[${statusCode}${code ? ` ${code}` : ''}] `
+            : code
+              ? `[${code}] `
+              : '';
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `${prefix}${err?.message || 'Failed to send follow-up message.'}`,
+            },
+          ],
+          structuredContent: {
+            ok: false,
+            ...(Number.isInteger(statusCode) && statusCode >= 400 ? { statusCode } : {}),
+            ...(code ? { errorCode: code } : {}),
+            error: err?.message || 'Failed to send follow-up message.',
           },
-        ],
-        structuredContent: res,
-      };
+        };
+      }
     }
 
     case 'archive_thread': {

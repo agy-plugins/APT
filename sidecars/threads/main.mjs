@@ -56,12 +56,14 @@ import {
   createAndRebindCoordinator,
   dispatchThread,
   executeDecisionAction,
+  executeMirrorPullbackAction,
   executeTaskAction,
   executeTaskDossierAction,
   finalizeAuthorizedCoordinatorScope,
   getEffectiveSettings,
   getExternalCodexSessionDetailAsync,
   getExternalSessionDetailAsync,
+  getMirrorPullbackDetail,
   getTaskDossierForScope,
   getThreadContextDetailForScope,
   getThreadMessages,
@@ -118,7 +120,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 37;
+const SERVER_API_REVISION = 38;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -148,6 +150,7 @@ const SERVER_CAPABILITIES = [
   'claude_ssh_remote_mirror',
   'claude_ssh_mirror_filters',
   'claude_ssh_mirror_content_scan_toggle',
+  'claude_ssh_remote_mirror_write',
   'external_codex_sessions',
   'external_codex_archive',
   'external_sessions_hub',
@@ -1479,6 +1482,87 @@ async function handleThreadUnarchive(data = {}) {
 }
 app.api('/api/thread_unarchive', handleThreadUnarchive, 'POST');
 
+async function handleMirrorPullbackDetail(data = {}) {
+  try {
+    const scope = {
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      requireScope: true,
+    };
+    const threadRef = String(data.threadId || '').trim();
+    const res = await getMirrorPullbackDetail(threadRef, scope);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      error: err?.message || 'Failed to load mirror pullback detail.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/mirror_pullback_detail', handleMirrorPullbackDetail, 'GET');
+
+async function handleMirrorPullbackAction(data = {}) {
+  try {
+    const scope = {
+      workspacePath: data.workspacePath || data.workspace || '',
+      workspaceKey: data.workspaceKey || data.scopeKey || '',
+      coordinatorId: data.coordinatorId || '',
+      conversationId: data.conversationId || '',
+      projectId: data.projectId || '',
+      requireScope: true,
+    };
+    const threadRef = String(data.threadId || '').trim();
+    const raw = data && typeof data === 'object' ? data : {};
+    const sanitizedPayload = {
+      action: raw.action,
+      ...(raw.patchId !== undefined ? { patchId: raw.patchId } : {}),
+      ...(raw.files !== undefined ? { files: raw.files } : {}),
+      ...(raw.expectedLocalCasSha256 !== undefined
+        ? { expectedLocalCasSha256: raw.expectedLocalCasSha256 }
+        : {}),
+    };
+    // Security boundary: never forward 4th internalOpts arg (`claudeDeps`, `fsHooks`, `allowBinary`, `budget`) from HTTP.
+    const res = await executeMirrorPullbackAction(threadRef, sanitizedPayload, scope);
+    return {
+      ...res,
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: String(data?.action || '').trim(),
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      error: err?.message || 'Failed to execute mirror pullback action.',
+      ...(err?.path ? { path: String(err.path) } : {}),
+      ...(err?.expectedLocalCasSha256 !== undefined
+        ? { expectedLocalCasSha256: String(err.expectedLocalCasSha256) }
+        : {}),
+      ...(err?.actualLocalCasSha256 !== undefined
+        ? { actualLocalCasSha256: String(err.actualLocalCasSha256) }
+        : {}),
+      ...(err?.conflictReason ? { conflictReason: String(err.conflictReason) } : {}),
+      ...(Array.isArray(err?.conflicts) ? { conflicts: err.conflicts } : {}),
+      ...(Array.isArray(err?.rejectedPaths) ? { rejectedPaths: err.rejectedPaths } : {}),
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/mirror_pullback_action', handleMirrorPullbackAction, 'POST');
+
 async function handleCleanupWorktree(data = {}) {
   try {
     const res = await cleanupThreadWorktree(data.threadId || '', {
@@ -1975,7 +2059,7 @@ function hasForbiddenGetSshFieldInput(data = {}, fieldName) {
   }
   const bracketToken = `[${fieldName}]`;
   for (const key of Object.keys(data)) {
-    if (key === fieldName || key.includes(bracketToken)) {
+    if (key === fieldName || key.includes(bracketToken) || key.endsWith(`.${fieldName}`)) {
       return true;
     }
   }
@@ -2002,9 +2086,23 @@ function hasForbiddenGetSshFieldInput(data = {}, fieldName) {
     ) {
       return true;
     }
+    if (obj.claude && inspectLayer(obj.claude)) {
+      return true;
+    }
     return false;
   };
-  return inspectLayer(data.claude) || inspectLayer(data.ssh);
+  if (inspectLayer(data.claude) || inspectLayer(data.ssh)) {
+    return true;
+  }
+  if (typeof data.projects === 'string' && data.projects.includes(fieldName)) {
+    return true;
+  }
+  if (data.projects && typeof data.projects === 'object') {
+    for (const projEntry of Object.values(data.projects)) {
+      if (inspectLayer(projEntry)) return true;
+    }
+  }
+  return false;
 }
 
 async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
@@ -2014,7 +2112,9 @@ async function handleSaveSettings(data = {}, { method = 'POST' } = {}) {
         ? 'secretScanExemptPaths'
         : hasForbiddenGetSshFieldInput(data, 'mirrorContentSecretScanMode')
           ? 'mirrorContentSecretScanMode'
-          : ''
+          : hasForbiddenGetSshFieldInput(data, 'mirrorWriteMode')
+            ? 'mirrorWriteMode'
+            : ''
       : '';
   if (forbiddenGetField) {
     const localeState = resolveAppLocaleState();
