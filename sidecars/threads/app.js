@@ -14729,35 +14729,42 @@
     const stInfo = getTaskStatusBadgeInfo(task.status, t);
     const issueHtml = renderTaskIssueRefHtml(task.issueRef);
     const labelsHtml = typeof renderTaskLabelsHtml === 'function' ? renderTaskLabelsHtml(task) : '';
-    const runningCnt = threadsForTask.filter((x) => x.bucket === 'working').length;
-    const waitingCnt = threadsForTask.filter((x) => x.bucket === 'waiting').length;
+    const runningCnt = threadsForTask.filter((x) => x && x.bucket === 'working').length;
+    const waitingCnt = threadsForTask.filter((x) => x && x.bucket === 'waiting').length;
     const activeCnt = threadsForTask.length;
     const archivedCnt = Math.max(0, Number(task.counts?.archived) || 0);
 
-    const countChips = [];
-    if (runningCnt > 0) {
-      countChips.push(
-        `<span class="pt-ctask-cnt is-running tabular">${esc(t.coordTaskCountRunning(runningCnt))}</span>`,
-      );
+    let activeTip = '';
+    if (activeCnt > 0) {
+      const activeDetail = [];
+      if (runningCnt > 0 && typeof t.coordTaskCountRunning === 'function') {
+        activeDetail.push(t.coordTaskCountRunning(runningCnt));
+      }
+      if (waitingCnt > 0 && typeof t.coordTaskCountWaiting === 'function') {
+        activeDetail.push(t.coordTaskCountWaiting(waitingCnt));
+      }
+      activeTip = activeDetail.join(' / ');
     }
-    if (waitingCnt > 0) {
-      countChips.push(
-        `<span class="pt-ctask-cnt is-waiting tabular">${esc(t.coordTaskCountWaiting(waitingCnt))}</span>`,
-      );
-    }
-    countChips.push(
-      `<span class="pt-ctask-cnt is-active tabular">${esc(t.coordTaskCountActive(activeCnt))}</span>`,
-    );
-    if (archivedCnt > 0) {
-      countChips.push(
-        `<span class="pt-ctask-cnt is-arch tabular">${esc(t.coordTaskCountArchived(archivedCnt))}</span>`,
-      );
-    }
-    const rmTotal = Math.max(0, Number(task.roadmapSummary?.total) || 0);
+    const activeBadgeHtml =
+      activeCnt > 0
+        ? `<span class="pt-ctask-cnt is-active tabular"${activeTip ? ` title="${esc(activeTip)}"` : ''}>${esc(t.coordTaskCountActive(activeCnt))}</span>`
+        : '';
+
+    const rawRmTotal = Number(task.roadmapSummary?.total);
+    const rmTotal = Number.isFinite(rawRmTotal) && rawRmTotal > 0 ? Math.floor(rawRmTotal) : 0;
+    const rawRmDone = Number(task.roadmapSummary?.done);
+    const rmDone =
+      rmTotal > 0 && Number.isFinite(rawRmDone)
+        ? Math.max(0, Math.min(rmTotal, Math.floor(rawRmDone)))
+        : 0;
+    const rmPct = rmTotal > 0 ? Math.max(0, Math.min(100, Math.round((rmDone / rmTotal) * 100))) : 0;
+    const isRmDone = rmTotal > 0 && rmDone >= rmTotal;
+    let rmNextPlain = '';
+    let rmTitle = '';
+    const subRightParts = [];
     if (rmTotal > 0) {
-      const rmDone = Math.max(0, Math.min(rmTotal, Number(task.roadmapSummary?.done) || 0));
       const rmNext = String(task.roadmapSummary?.nextTodo || '').trim();
-      const rmNextPlain = rmNext
+      rmNextPlain = rmNext
         ? rmNext
             .replace(
               /`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\[([^\]]+)\]\((?:https?|file):\/\/[^\s)]+\)/g,
@@ -14772,11 +14779,16 @@
             )
             .replace(/`/g, '')
         : '';
-      const rmTitle = rmNextPlain
+      rmTitle = rmNextPlain
         ? t.coordTaskRoadmapNextTip(rmNextPlain)
         : t.coordTaskRoadmapTitleTip(rmDone, rmTotal);
-      countChips.push(
-        `<span class="pt-ctask-cnt is-roadmap${rmDone >= rmTotal ? ' is-done' : ''} tabular" title="${esc(rmTitle)}">${esc(t.coordTaskRoadmapBadge(rmDone, rmTotal))}</span>`,
+      subRightParts.push(
+        `<span class="pt-ctask-cnt is-roadmap is-todo-capsule${isRmDone ? ' is-done is-complete' : ''} tabular" title="${esc(rmTitle)}" data-todo-pct="${rmPct}"><span class="pt-ctask-todo-track" aria-hidden="true"><span class="pt-ctask-todo-fill" style="width:${rmPct}%"></span></span><span class="pt-ctask-todo-label">${esc(t.coordTaskRoadmapBadge(rmDone, rmTotal))}</span></span>`,
+      );
+    }
+    if (archivedCnt > 0) {
+      subRightParts.push(
+        `<span class="pt-ctask-arch-inline tabular">${esc(t.coordTaskCountArchived(archivedCnt))}</span>`,
       );
     }
     const reviewCap =
@@ -14788,10 +14800,69 @@
             !String(task.lastDossierRefresh?.dismissedAt || '').trim())),
     );
     if (hasPendingReview && t.coordTaskPendingReviewBadge) {
-      countChips.push(
+      subRightParts.push(
         `<button type="button" class="pt-ctask-cnt is-review" data-action="coord-task-dossier-review" data-task-key="${esc(taskKey)}" title="${esc(t.coordTaskPendingReviewTip || t.coordTaskPendingReviewBadge)}">${esc(t.coordTaskPendingReviewBadge)}</button>`,
       );
     }
+
+    const hdrTipParts = [String(task.title || localId), stInfo.label];
+    if (issueHtml) {
+      const rawIssue = String(task.issueRef || '').trim();
+      if (rawIssue) {
+        const issueCheck =
+          typeof validateClientTaskIssueRefInput === 'function'
+            ? validateClientTaskIssueRefInput(rawIssue)
+            : null;
+        if (issueCheck?.ok && issueCheck.isHttps) {
+          hdrTipParts.push(
+            typeof formatIssueRefDisplayText === 'function'
+              ? formatIssueRefDisplayText(issueCheck.value)
+              : issueCheck.value,
+          );
+        } else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawIssue)) {
+          // eslint-disable-next-line no-control-regex
+          const plainIssue = rawIssue.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+          if (plainIssue) hdrTipParts.push(plainIssue);
+        }
+      }
+    }
+    if (labelsHtml) {
+      const rawLbls =
+        typeof normalizeClientTaskLabels === 'function'
+          ? normalizeClientTaskLabels(task.labels)
+          : Array.isArray(task.labels)
+            ? task.labels.map((s) => String(s || '').trim()).filter(Boolean)
+            : [];
+      const issueDedupe =
+        typeof getTaskIssueDedupeLowerKeys === 'function'
+          ? getTaskIssueDedupeLowerKeys(task.issueRef)
+          : new Set();
+      const visLbls = rawLbls.filter((lbl) => !issueDedupe.has(lbl.toLowerCase()));
+      if (visLbls.length) hdrTipParts.push(visLbls.join(', '));
+    }
+    if (activeCnt > 0) {
+      hdrTipParts.push(
+        activeTip ? `${t.coordTaskCountActive(activeCnt)} (${activeTip})` : t.coordTaskCountActive(activeCnt),
+      );
+    }
+    if (archivedCnt > 0) {
+      hdrTipParts.push(t.coordTaskCountArchived(archivedCnt));
+    }
+    if (rmTotal > 0) {
+      const rmBadgeTxt = t.coordTaskRoadmapBadge(rmDone, rmTotal);
+      hdrTipParts.push(rmNextPlain ? `${rmBadgeTxt} (${rmNextPlain})` : rmBadgeTxt);
+    }
+    const hdrTip = hdrTipParts.filter(Boolean).join(' | ');
+
+    const subLeftHtml =
+      issueHtml || labelsHtml ? `<div class="pt-ctask-hdr-tags">${issueHtml}${labelsHtml}</div>` : '';
+    const subRightHtml = subRightParts.length
+      ? `<div class="pt-ctask-counts">${subRightParts.join('')}</div>`
+      : '';
+    const subRowHtml =
+      subLeftHtml || subRightHtml
+        ? `<div class="pt-ctask-hdr-sub">${subLeftHtml}${subRightHtml}</div>`
+        : '';
 
     const summaryHtml = task.summary
       ? `<div class="pt-ctask-summary">${esc(task.summary)}</div>`
@@ -14885,18 +14956,17 @@
         : statusSlug;
     return `
       <div class="pt-ctask-card is-${esc(statusSlug)}${isCollapsed ? ' collapsed' : ''}" data-task-key="${esc(taskKey)}" data-task-local-id="${esc(localId)}" data-task-visual-status="${esc(taskVisualStatus)}">
-        <div class="pt-ctask-hdr" data-action="coord-task-toggle" data-task-key="${esc(taskKey)}" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}">
+        <div class="pt-ctask-hdr" data-action="coord-task-toggle" data-task-key="${esc(taskKey)}" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}" title="${esc(hdrTip)}">
           <div class="pt-ctask-hdr-main">
             <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
             <span class="pt-ctask-id mono">${esc(localId)}</span>
             <span class="pt-ctask-title" title="${esc(task.title || localId)}">${esc(task.title || localId)}</span>
-            <span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>
-            ${issueHtml}
-            ${labelsHtml}
+            <div class="pt-ctask-hdr-core">
+              ${activeBadgeHtml}
+              <span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>
+            </div>
           </div>
-          <div class="pt-ctask-counts">
-            ${countChips.join('')}
-          </div>
+          ${subRowHtml}
         </div>
         <div class="pt-ctask-body"${isCollapsed ? ' hidden' : ''}>
           ${summaryHtml}
@@ -31666,7 +31736,7 @@
         if (action === 'coord-task-toggle') {
           if (
             e.target?.closest?.(
-              'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"]',
+              'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"]',
             )
           ) {
             return;
