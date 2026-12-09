@@ -733,7 +733,7 @@ process.stdout.write(JSON.stringify({
   assert.equal(out.degraded.degradedReason, 'sync_timeout');
   assert.equal(out.degraded.threads.length, 1);
   assert.equal(out.degraded.decisions.length, 1);
-  assert.equal(out.degraded.serverInfo.apiRevision, 36);
+  assert.equal(out.degraded.serverInfo.apiRevision, 37);
   assert.ok(out.degradedMs < 400, `Budget degradation took ${out.degradedMs}ms`);
 
   // Stale eviction allowed fast second request to succeed non-degraded
@@ -822,8 +822,8 @@ test('Issue #38 Item 3: app.js getWorkspaceUris() bounded timeout, blank-state r
   const hookSrc = readFileSync(join(WORKTREE_ROOT, 'scripts/hook-handler.mjs'), 'utf8');
 
   // Static checks
-  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*36\s*;/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*36\s*;/);
+  assert.match(mainMjs, /const\s+SERVER_API_REVISION\s*=\s*37\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*37\s*;/);
   assert.match(appJs, /const\s+WORKSPACE_URIS_TIMEOUT_MS\s*=\s*3500\s*;/);
   assert.match(hookSrc, /const\s+DIRECTIVE_VERSION\s*=\s*25\s*;/);
   assert.equal(/\bexecFileSync\b/.test(mainMjs), false, 'main.mjs must never use execFileSync');

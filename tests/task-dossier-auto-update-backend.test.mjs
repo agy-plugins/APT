@@ -816,7 +816,7 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
     requireReview: false,
   });
 
-  // 4. Sidecar HTTP E2E (/api/settings & /api/settings_save) + API rev 36 & 46 capabilities invariant
+  // 4. Sidecar HTTP E2E (/api/settings & /api/settings_save) + API rev 37 & 47 capabilities invariant
   const sidecar = await startSidecarHttpServer(t, {
     tempRoot: env.tempRoot,
     geminiDir: env.geminiDir,
@@ -860,8 +860,8 @@ test('Settings persistence & Sidecar HTTP E2E: dossierAutoRefresh global/project
   assert.equal(getSettingsHttp.json.ok, true);
   assert.equal(getSettingsHttp.json.effective.dossierAutoRefresh.mode, 'milestone');
   assert.equal(getSettingsHttp.json.settings.dossierAutoRefresh.mode, 'complete_only');
-  assert.equal(getSettingsHttp.json.serverInfo.apiRevision, 36);
-  assert.equal(getSettingsHttp.json.serverInfo.capabilities.length, 46);
+  assert.equal(getSettingsHttp.json.serverInfo.apiRevision, 37);
+  assert.equal(getSettingsHttp.json.serverInfo.capabilities.length, 47);
 
   const effDirect = await getEffectiveSettings({ workspacePath: repoA });
   assert.equal(effDirect.dossierAutoRefresh.mode, 'milestone');

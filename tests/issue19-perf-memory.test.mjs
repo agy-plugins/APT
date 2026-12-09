@@ -755,7 +755,7 @@ test('Issue #19 P1-1 Backend & Sidecar /api/state slim payload + separated archi
     });
 
     const [defaultState, fullLegacyState, archivedOnlyRes, detailRes] = routeResponses;
-    assert.equal(defaultState.json.serverInfo.apiRevision, 36);
+    assert.equal(defaultState.json.serverInfo.apiRevision, 37);
     assert.equal(defaultState.json.serverInfo.capabilities.includes('compact_state_payload'), true);
     assert.equal(defaultState.json.threads.length, 3);
     assert.equal(defaultState.json.archivedCount, 105);
@@ -1633,6 +1633,7 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
                   getDbPerfStats,
                   hasActiveSyncClaimInDb,
                   hasAnyThreadOrDecisionInScope,
+                  hasArchivedAgyThreadsEligibleForReconcile,
                   hasScopeProjectIdConflictInDb,
                   hasScopeThreadMatchingCallerInDb,
                   hasThreadWithLocalSeqGloballyInDb,
@@ -1646,6 +1647,7 @@ test('Issue #19 thr-156 P1-2 regression: loadRegistry WAL cache stamp precision,
                   queryActiveThreadsByScope,
                   queryAllCoordinators,
                   queryAllThreadPathDescriptors,
+                  queryArchivedAgyThreadsByConversationIds,
                   queryArchivedDigestRowsByScope,
                   queryArchivedLinkedThreadsForActiveTasks,
                   queryArchivedTasksCountByScope,
