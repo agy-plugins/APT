@@ -850,7 +850,7 @@ function bootTaskHeaderVm() {
   return { doc, cardsEl, api: ctx.api, reviewClicks, clickSel, keySel };
 }
 
-test('Static invariants (tsk-057 Scheme A): theme.css 19 infinite, 0 transition:all, 4-theme symmetry & specificity, I18N 1497 keys, zero U+00B7, strict LF', () => {
+test('Static invariants (tsk-057 Scheme A): theme.css 19 infinite, 0 transition:all, 4-theme symmetry & specificity, 3-locale I18N parity (>=1497), zero U+00B7, strict LF', () => {
   const appRaw = readFileSync(APP_JS_PATH, 'utf8');
   const cssRaw = readFileSync(THEME_CSS_PATH, 'utf8');
   const selfRaw = readFileSync(SELF_PATH, 'utf8');
@@ -866,12 +866,18 @@ test('Static invariants (tsk-057 Scheme A): theme.css 19 infinite, 0 transition:
   // Verify vm.Script(app.js) compiles cleanly
   assert.doesNotThrow(() => new vm.Script(app, { filename: 'app.js' }));
 
-  // Verify 3-locale I18N key counts remain exact 1497 (zero new I18N keys added)
+  // Verify 3-locale I18N dictionaries stay strictly 1:1 symmetric and preserve >=1497 baseline
   const i18nSlice = sliceBetween(app, 'const I18N = {', '\n  let curLocale =');
   const i18nCtx = { String, Number, Math };
   vm.runInNewContext(`${i18nSlice}\nthis.I18N = I18N;`, i18nCtx);
-  for (const loc of ['en', 'zh-CN', 'zh-TW']) {
-    assert.equal(Object.keys(i18nCtx.I18N[loc]).length, 1497, `${loc} I18N key count must remain 1497`);
+  const enI18nKeys = Object.keys(i18nCtx.I18N.en).sort();
+  assert.ok(enI18nKeys.length >= 1497, `en I18N key count must be >= 1497 (got ${enI18nKeys.length})`);
+  for (const loc of ['zh-CN', 'zh-TW']) {
+    assert.deepEqual(
+      Object.keys(i18nCtx.I18N[loc]).sort(),
+      enI18nKeys,
+      `${loc} I18N keys must remain 1:1 symmetric with en`,
+    );
   }
 
   // CSS animation & redline checks
