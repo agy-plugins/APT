@@ -219,6 +219,7 @@
             <button type="button" id="btn-claude-ssh-preview" class="btn-secondary btn-xs">Preview Payload</button>
             <span id="f-claude-ssh-preview-meta" class="settings-field-hint"></span>
           </div>
+          <div id="f-claude-ssh-content-scan-alert" class="claude-ssh-preview-scan-off-banner" role="alert" hidden></div>
           <div id="claude-ssh-preview-result" class="claude-ssh-preview-result" hidden></div>
         </div>
         <div class="field">
@@ -821,6 +822,19 @@
               <textarea id="set-claude-ssh-secret-exempt" class="codex-path-input mono claude-ssh-filter-textarea" rows="3" spellcheck="false" placeholder="tests/fixtures/fake-token.mjs&#10;docs/mock-webhook.md"></textarea>
               <div id="desc-set-claude-ssh-secret-exempt" class="settings-field-hint"></div>
               <div id="err-set-claude-ssh-secret-exempt" class="claude-ssh-inline-err" role="alert" hidden></div>
+            </div>
+            <div id="claude-ssh-content-scan-row" class="field settings-model-group claude-ssh-content-scan-field" hidden>
+              <div class="claude-ssh-filter-head">
+                <span id="lbl-set-claude-ssh-content-scan" class="settings-sublabel">Source Content Secret Scan (Local Setting)</span>
+                <span id="val-claude-ssh-content-scan-badge" class="update-badge ok">Strict Scan</span>
+              </div>
+              <div id="set-claude-ssh-content-scan-seg" class="seg-group claude-ssh-content-scan-seg" role="tablist" aria-labelledby="lbl-set-claude-ssh-content-scan">
+                <button type="button" role="tab" class="seg-btn" data-content-scan-mode="inherit" id="btn-claude-ssh-content-scan-inherit" aria-selected="false" hidden>Follow Global</button>
+                <button type="button" role="tab" class="seg-btn active" data-content-scan-mode="strict" id="btn-claude-ssh-content-scan-strict" aria-selected="true">Strict Scan (Default)</button>
+                <button type="button" role="tab" class="seg-btn" data-content-scan-mode="off" id="btn-claude-ssh-content-scan-off" aria-selected="false">Disable Content Scan (High Risk)</button>
+              </div>
+              <div id="desc-set-claude-ssh-content-scan" class="settings-field-hint"></div>
+              <div id="warn-set-claude-ssh-content-scan" class="claude-ssh-content-scan-warn" role="alert" hidden></div>
             </div>
             <div id="claude-ssh-mirror-lock-note" class="claude-ssh-lock-banner"></div>
           </div>

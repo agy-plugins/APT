@@ -12974,6 +12974,9 @@ button.row-act.act-legacy-split:disabled {
 }
 .claude-ssh-filter-field[hidden],
 .claude-ssh-exempt-danger-box[hidden],
+.claude-ssh-content-scan-field[hidden],
+.claude-ssh-content-scan-warn[hidden],
+.claude-ssh-preview-scan-off-banner[hidden],
 .claude-ssh-inline-err[hidden] {
   display: none;
 }
@@ -13023,8 +13026,82 @@ button.row-act.act-legacy-split:disabled {
   line-height: 1.45;
   color: var(--pt-danger);
 }
-.claude-ssh-preview-result.is-exempt {
+.claude-ssh-preview-result.is-exempt,
+.claude-ssh-preview-result.is-content-scan-off {
   border-color: color-mix(in srgb, var(--pt-danger) 46%, var(--pt-line));
+}
+.claude-ssh-content-scan-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--pt-r-md);
+  border: 1px solid var(--pt-line);
+  background: var(--pt-surface-1);
+}
+.settings-model-group + .claude-ssh-content-scan-field.settings-model-group {
+  padding-top: 8px;
+  border-top: 1px solid var(--pt-line);
+}
+.claude-ssh-content-scan-field.is-off,
+.settings-model-group + .claude-ssh-content-scan-field.is-off.settings-model-group {
+  border-color: color-mix(in srgb, var(--pt-danger) 44%, transparent);
+  background: color-mix(in srgb, var(--pt-danger) 8%, var(--pt-surface-1));
+}
+.claude-ssh-content-scan-seg {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.claude-ssh-content-scan-seg .seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: auto;
+  min-height: 26px;
+  padding: 4px 8px;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+}
+.claude-ssh-content-scan-seg .seg-btn[hidden] {
+  display: none;
+}
+#btn-claude-ssh-content-scan-off.active {
+  background: color-mix(in srgb, var(--pt-danger) 18%, var(--pt-surface-3));
+  color: var(--pt-danger);
+  border-color: color-mix(in srgb, var(--pt-danger) 44%, transparent);
+  font-weight: 600;
+}
+.claude-ssh-content-scan-warn {
+  padding: 7px 9px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid color-mix(in srgb, var(--pt-danger) 44%, transparent);
+  background: color-mix(in srgb, var(--pt-danger) 10%, var(--pt-surface-1));
+  color: var(--pt-danger);
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.claude-ssh-preview-scan-off-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: var(--pt-r-sm, 6px);
+  border: 1px solid color-mix(in srgb, var(--pt-danger) 48%, transparent);
+  background: color-mix(in srgb, var(--pt-danger) 11%, var(--pt-surface-1));
+  color: var(--pt-fg);
+}
+.claude-ssh-preview-scan-off-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pt-danger);
+}
+.claude-ssh-preview-scan-off-desc {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--pt-sub);
 }
 .claude-ssh-preview-exempt-banner {
   display: flex;
@@ -13093,9 +13170,30 @@ button.row-act.act-legacy-split:disabled {
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--pt-danger) 38%, transparent);
 }
-:root[data-theme="light"] .claude-ssh-preview-exempt-banner {
+:root[data-theme="light"] .claude-ssh-preview-exempt-banner,
+:root[data-theme="light"] .claude-ssh-preview-scan-off-banner {
   background: color-mix(in srgb, var(--pt-danger) 8%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-danger) 42%, transparent);
+}
+:root[data-theme="light"] .claude-ssh-content-scan-field,
+:root[data-theme="light"] .settings-model-group + .claude-ssh-content-scan-field.settings-model-group {
+  background: #ffffff;
+  border-color: var(--pt-line);
+}
+:root[data-theme="light"] .claude-ssh-content-scan-field.is-off,
+:root[data-theme="light"] .settings-model-group + .claude-ssh-content-scan-field.is-off.settings-model-group {
+  background: color-mix(in srgb, var(--pt-danger) 6%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 38%, transparent);
+}
+:root[data-theme="light"] #btn-claude-ssh-content-scan-off.active {
+  background: color-mix(in srgb, var(--pt-danger) 12%, #ffffff);
+  color: var(--pt-danger);
+  border-color: color-mix(in srgb, var(--pt-danger) 38%, transparent);
+}
+:root[data-theme="light"] .claude-ssh-content-scan-warn {
+  background: color-mix(in srgb, var(--pt-danger) 7%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 38%, transparent);
+  color: var(--pt-danger);
 }
 :root[data-theme="light"] .claude-ssh-remote-hint.is-mirror {
   background: color-mix(in srgb, #7c3aed 8%, var(--pt-surface-1));
@@ -13129,7 +13227,8 @@ button.row-act.act-legacy-split:disabled {
 @media (max-width: 360px) {
   .claude-perm-seg,
   .claude-transport-seg,
-  .claude-ssh-mode-seg {
+  .claude-ssh-mode-seg,
+  .claude-ssh-content-scan-seg {
     flex-direction: column;
   }
   .claude-ssh-grid,
@@ -18323,13 +18422,27 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-2);
   color: var(--pt-sub);
 }
+:root[data-status-tint="off"] .claude-ssh-content-scan-field,
+:root[data-status-tint="off"] .settings-model-group + .claude-ssh-content-scan-field.settings-model-group {
+  background: var(--pt-surface-2);
+  border-color: var(--pt-line);
+}
 :root[data-status-tint="off"] .claude-ssh-exempt-danger-box,
-:root[data-status-tint="off"] .claude-ssh-preview-exempt-banner {
+:root[data-status-tint="off"] .claude-ssh-preview-exempt-banner,
+:root[data-status-tint="off"] .claude-ssh-content-scan-field.is-off,
+:root[data-status-tint="off"] .claude-ssh-content-scan-warn,
+:root[data-status-tint="off"] .claude-ssh-preview-scan-off-banner {
   background: var(--pt-surface-2);
   border-color: color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
 }
-:root[data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
+:root[data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group,
+:root[data-status-tint="off"] .settings-model-group + .claude-ssh-content-scan-field.is-off.settings-model-group {
   border-top: 1px solid color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
+}
+:root[data-status-tint="off"] #btn-claude-ssh-content-scan-off.active {
+  background: var(--pt-surface-3);
+  border-color: color-mix(in srgb, var(--pt-danger) 44%, var(--pt-line));
+  color: var(--pt-fg);
 }
 :root[data-status-tint="off"] .board-drift-btn.is-hot-reload {
   border-color: color-mix(in srgb, currentColor 38%, var(--pt-line));
@@ -18371,13 +18484,27 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-1);
   color: var(--pt-fg-2);
 }
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-content-scan-field,
+:root[data-theme="light"][data-status-tint="off"] .settings-model-group + .claude-ssh-content-scan-field.settings-model-group {
+  background: #ffffff;
+  border-color: var(--pt-line);
+}
 :root[data-theme="light"][data-status-tint="off"] .claude-ssh-exempt-danger-box,
-:root[data-theme="light"][data-status-tint="off"] .claude-ssh-preview-exempt-banner {
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-preview-exempt-banner,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-content-scan-field.is-off,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-content-scan-warn,
+:root[data-theme="light"][data-status-tint="off"] .claude-ssh-preview-scan-off-banner {
   background: #ffffff;
   border-color: color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
 }
-:root[data-theme="light"][data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group {
+:root[data-theme="light"][data-status-tint="off"] .settings-model-group + .claude-ssh-exempt-danger-box.settings-model-group,
+:root[data-theme="light"][data-status-tint="off"] .settings-model-group + .claude-ssh-content-scan-field.is-off.settings-model-group {
   border-top: 1px solid color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
+}
+:root[data-theme="light"][data-status-tint="off"] #btn-claude-ssh-content-scan-off.active {
+  background: var(--pt-surface-1);
+  border-color: color-mix(in srgb, var(--pt-danger) 42%, var(--pt-line));
+  color: var(--pt-fg);
 }
 :root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-hot-reload {
   border-color: color-mix(in srgb, currentColor 36%, var(--pt-line));

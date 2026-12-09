@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 35;
+  const EXPECTED_SERVER_API_REVISION = 36;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -1381,6 +1381,23 @@
         'Invalid secretScanExemptPaths entry: must be an exact repo-relative POSIX file path without wildcards, /, ., .., or \\.',
       claudeErrExemptSensitiveForbidden:
         'Sensitive files (.env, private keys, credentials, .git, lockfiles) cannot be exempted from secret scanning.',
+      claudeErrMirrorContentScanModeInvalid:
+        'Invalid mirrorContentSecretScanMode: expected "strict" or "off" (or null in project settings).',
+      claudeSshContentScanLabel: 'Source Content Secret Scan (Local Setting)',
+      claudeSshContentScanStrictOpt: 'Strict Scan (Default)',
+      claudeSshContentScanOffOpt: 'Disable Content Scan (High Risk)',
+      claudeSshContentScanFollow: (stateLabel) => `Follow Global (Current: ${stateLabel})`,
+      claudeSshContentScanStateStrict: 'Strict Scan',
+      claudeSshContentScanStateOff: 'Disabled',
+      claudeSshContentScanBadgeStrict: 'Strict Scan',
+      claudeSshContentScanBadgeOff: 'High Risk: Content Scan Off',
+      claudeSshContentScanDesc:
+        'Stored ONLY in local settings.json (never read from .aptmirrorignore or repo files). Applies solely to remote_mirror source snapshots; stdin_review is unaffected.',
+      claudeSshContentScanOffWarn:
+        'HIGH RISK: Disables ONLY source file content regex/entropy secret scanning for remote_mirror snapshots. Built-in .env/private-key/binary path exclusions and Layer A exclude patterns remain strictly enforced. Enable ONLY on your own trusted SSH hosts.',
+      claudeSshPreviewContentScanOffTitle: 'HIGH RISK: Source Content Secret Scan Disabled',
+      claudeSshPreviewContentScanOffDesc:
+        'This remote_mirror sync skips source file regex/entropy secret scanning (built-in .env/private-key/binary path exclusions and Layer A rules still apply).',
       traceSubagentBadge: 'Subagent',
       extCodexSecTitle: 'External Native Codex Sessions',
       extCodexReadOnlyBadge: 'Read-only',
@@ -3645,6 +3662,23 @@
         '密钥扫描豁免路径不合法：必须为精确仓内相对 POSIX 文件路径，禁止通配符、前导/尾斜杠、. / .. 与 \\。',
       claudeErrExemptSensitiveForbidden:
         '高危敏感文件（.env、私钥、凭据、.git 或锁文件）严禁加入密钥扫描豁免。',
+      claudeErrMirrorContentScanModeInvalid:
+        '源码正文密钥扫描模式 (mirrorContentSecretScanMode) 非法：仅支持 strict 或 off（项目级可设 null 继承）。',
+      claudeSshContentScanLabel: '源码内容密钥扫描（本机显式开关）',
+      claudeSshContentScanStrictOpt: '严格扫描（默认）',
+      claudeSshContentScanOffOpt: '关闭正文扫描（高风险）',
+      claudeSshContentScanFollow: (stateLabel) => `跟随全局（当前：${stateLabel}）`,
+      claudeSshContentScanStateStrict: '严格扫描',
+      claudeSshContentScanStateOff: '已关闭',
+      claudeSshContentScanBadgeStrict: '严格扫描',
+      claudeSshContentScanBadgeOff: '高风险：正文扫描已关闭',
+      claudeSshContentScanDesc:
+        '仅保存在本机 settings.json（绝不从 .aptmirrorignore 或仓内文件读取）。仅影响 remote_mirror 源码镜像，不影响 stdin_review。',
+      claudeSshContentScanOffWarn:
+        '高风险提示：仅关闭源码正文密钥正则扫描；内置 .env / 私钥 / 凭据 / 二进制路径排除与 Layer A 排除规则仍强制生效，请仅在自有可信 SSH 宿主机上开启。',
+      claudeSshPreviewContentScanOffTitle: '高风险告警：源码正文密钥扫描已关闭',
+      claudeSshPreviewContentScanOffDesc:
+        '本次远程镜像同步已关闭源码正文密钥扫描（内置 .env / 私钥 / 二进制路径排除与 Layer A 排除规则仍强制生效）。',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 会话',
       extCodexReadOnlyBadge: '只读',
@@ -5868,6 +5902,23 @@
         '密鑰掃描豁免路徑不合法：必須為精確倉內相對 POSIX 檔案路徑，禁止萬用字元、前導/尾斜線、. / .. 與 \\。',
       claudeErrExemptSensitiveForbidden:
         '高危敏感檔案（.env、私鑰、憑證、.git 或鎖定檔）嚴禁加入密鑰掃描豁免。',
+      claudeErrMirrorContentScanModeInvalid:
+        '原始碼正文密鑰掃描模式 (mirrorContentSecretScanMode) 非法：僅支援 strict 或 off（專案級可設 null 繼承）。',
+      claudeSshContentScanLabel: '原始碼內容密鑰掃描（本機顯式開關）',
+      claudeSshContentScanStrictOpt: '嚴格掃描（預設）',
+      claudeSshContentScanOffOpt: '關閉正文掃描（高風險）',
+      claudeSshContentScanFollow: (stateLabel) => `跟隨全域（目前：${stateLabel}）`,
+      claudeSshContentScanStateStrict: '嚴格掃描',
+      claudeSshContentScanStateOff: '已關閉',
+      claudeSshContentScanBadgeStrict: '嚴格掃描',
+      claudeSshContentScanBadgeOff: '高風險：正文掃描已關閉',
+      claudeSshContentScanDesc:
+        '僅儲存於本機 settings.json（絕不從 .aptmirrorignore 或倉內檔案讀取）。僅影響 remote_mirror 原始碼鏡像，不影響 stdin_review。',
+      claudeSshContentScanOffWarn:
+        '高風險提示：僅關閉原始碼正文密鑰正則掃描；內建 .env / 私鑰 / 憑證 / 二進位路徑排除與 Layer A 排除規則仍強制生效，請僅於自有可信 SSH 主機開啟。',
+      claudeSshPreviewContentScanOffTitle: '高風險告警：原始碼正文密鑰掃描已關閉',
+      claudeSshPreviewContentScanOffDesc:
+        '本次遠端鏡像同步已關閉原始碼正文密鑰掃描（內建 .env / 私鑰 / 二進位路徑排除與 Layer A 排除規則仍強制生效）。',
       traceSubagentBadge: '子代理',
       extCodexSecTitle: '外部原生 Codex 會話',
       extCodexReadOnlyBadge: '唯讀',
@@ -8152,6 +8203,7 @@
   let claudeDraftSshMappings = []; // [{ localPrefix, remotePrefix }]
   let claudeDraftSshSerial = 'true'; // 'inherit' | 'true' | 'false'
   let claudeDraftSshCleanup = 'true'; // 'inherit' | 'true' | 'false'
+  let claudeDraftSshContentScanMode = 'strict'; // 'inherit' | 'strict' | 'off'
   let claudeSshPreviewBusy = false;
   let claudeSshPreviewState = null;
   let claudeSshPreviewReqSeq = 0;
@@ -8368,6 +8420,7 @@
   const elFClaudeSshFiles = document.getElementById('f-claude-ssh-files');
   const elBtnClaudeSshPreview = document.getElementById('btn-claude-ssh-preview');
   const elFClaudeSshPreviewMeta = document.getElementById('f-claude-ssh-preview-meta');
+  const elFClaudeSshContentScanAlert = document.getElementById('f-claude-ssh-content-scan-alert');
   const elClaudeSshPreviewResult = document.getElementById('claude-ssh-preview-result');
   const elModalCodexCopyRow = document.getElementById('pt-modal-codex-copy-row');
   const elModalCodexCmd = document.getElementById('pt-modal-codex-cmd');
@@ -24212,6 +24265,14 @@
       (typeof serverCapabilities !== 'undefined' &&
         serverCapabilities.has('claude_ssh_mirror_filters')) ||
       (typeof serverApiRevision !== 'undefined' && Number(serverApiRevision) >= 34)
+    );
+  }
+
+  function supportsClaudeSshMirrorContentScanToggle() {
+    return (
+      (typeof serverCapabilities !== 'undefined' &&
+        serverCapabilities.has('claude_ssh_mirror_content_scan_toggle')) ||
+      (typeof serverApiRevision !== 'undefined' && Number(serverApiRevision) >= 36)
     );
   }
 
@@ -40605,6 +40666,12 @@
       typeof elFClaudeSshPreviewMeta !== 'undefined' && elFClaudeSshPreviewMeta
         ? elFClaudeSshPreviewMeta
         : document.getElementById('f-claude-ssh-preview-meta');
+    const preAlertEl =
+      typeof elFClaudeSshContentScanAlert !== 'undefined' && elFClaudeSshContentScanAlert
+        ? elFClaudeSshContentScanAlert
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-ssh-content-scan-alert')
+          : null;
     if (!resEl) return;
     const t = L();
     const st = typeof claudeSshPreviewState !== 'undefined' ? claudeSshPreviewState : null;
@@ -40615,7 +40682,39 @@
       if (metaEl) metaEl.textContent = '';
       return;
     }
+    if (preAlertEl) {
+      preAlertEl.hidden = true;
+      preAlertEl.innerHTML = '';
+    }
     resEl.hidden = false;
+
+    const effClaudeNow =
+      typeof getEffectiveClaudeSettingsSafe === 'function' ? getEffectiveClaudeSettingsSafe() : null;
+    const effContentScanOff = Boolean(
+      String(effClaudeNow?.transport || '').trim().toLowerCase() === 'ssh' &&
+        String(effClaudeNow?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror' &&
+        String(effClaudeNow?.ssh?.mirrorContentSecretScanMode || '').trim().toLowerCase() === 'off',
+    );
+    const isMirrorPreviewState = Boolean(
+      st.sshMode === 'remote_mirror' ||
+        st.mode === 'remote_mirror' ||
+        'estimatedDirtyBytes' in st ||
+        'estimatedFirstSyncBytes' in st,
+    );
+    const contentScanDisabled = Boolean(
+      st.contentSecretScanDisabled === true || (isMirrorPreviewState && effContentScanOff),
+    );
+    const buildContentScanOffBannerHtml = () => {
+      if (!contentScanDisabled) return '';
+      const titleText =
+        t.claudeSshPreviewContentScanOffTitle || 'HIGH RISK: Source Content Secret Scan Disabled';
+      const descText =
+        t.claudeSshPreviewContentScanOffDesc ||
+        'This remote_mirror sync skips source file regex/entropy secret scanning (built-in path exclusions and Layer A rules still apply).';
+      return `<div class="claude-ssh-preview-scan-off-banner" role="alert"><div class="claude-ssh-preview-scan-off-title">${esc(
+        titleText,
+      )}</div><div class="claude-ssh-preview-scan-off-desc">${esc(descText)}</div></div>`;
+    };
 
     const exemptFiles = Array.isArray(st.secretScanExemptedFiles) ? st.secretScanExemptedFiles : [];
     const exemptPathsFallback = Array.isArray(st.secretScanExemptPaths)
@@ -40702,17 +40801,21 @@
       return `${base}${moreSuffix}`;
     };
 
+    const contentScanOffBannerHtml = buildContentScanOffBannerHtml();
     const exemptBannerHtml = buildExemptBannerHtml();
     const filterMetaHtml = buildFilterMetaHtml();
 
     if (st.errorCode === 'claude_ssh_secret_detected' || !st.ok) {
-      resEl.className = `claude-ssh-preview-result is-error${hasExemptions ? ' is-exempt' : ''}`;
+      resEl.className = `claude-ssh-preview-result is-error${hasExemptions ? ' is-exempt' : ''}${
+        contentScanDisabled ? ' is-content-scan-off' : ''
+      }`;
       const msg =
         typeof formatDispatchErrorMessage === 'function'
           ? formatDispatchErrorMessage(st, t.claudeSshPreviewFailed || 'Preview failed', t)
           : st.error || t.claudeSshPreviewFailed || 'Preview failed';
       if (metaEl) metaEl.textContent = '';
       const errParts = [];
+      if (contentScanOffBannerHtml) errParts.push(contentScanOffBannerHtml);
       if (exemptBannerHtml) errParts.push(exemptBannerHtml);
       errParts.push(`<div>${esc(msg)}</div>`);
       if (filterMetaHtml) errParts.push(filterMetaHtml);
@@ -40733,7 +40836,7 @@
     const overLimit = Boolean(st.overLimit);
     resEl.className = `claude-ssh-preview-result${overLimit ? ' is-overlimit' : ''}${
       hasExemptions ? ' is-exempt' : ''
-    }`;
+    }${contentScanDisabled ? ' is-content-scan-off' : ''}`;
     const isMirrorPreview =
       st.sshMode === 'remote_mirror' ||
       st.mode === 'remote_mirror' ||
@@ -40772,6 +40875,7 @@
         )
         .join('');
       const parts = [];
+      if (contentScanOffBannerHtml) parts.push(contentScanOffBannerHtml);
       if (exemptBannerHtml) parts.push(exemptBannerHtml);
       parts.push(`<div><strong>${esc(headerText)}</strong></div>`);
       parts.push(`<div class="claude-ssh-preview-stat-grid">${statCards}</div>`);
@@ -40961,6 +41065,18 @@
       typeof elBtnClaudeSshPreview !== 'undefined' && elBtnClaudeSshPreview
         ? elBtnClaudeSshPreview
         : document.getElementById('btn-claude-ssh-preview');
+    const preAlertEl =
+      typeof elFClaudeSshContentScanAlert !== 'undefined' && elFClaudeSshContentScanAlert
+        ? elFClaudeSshContentScanAlert
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('f-claude-ssh-content-scan-alert')
+          : null;
+    const hidePreAlert = () => {
+      if (preAlertEl) {
+        preAlertEl.hidden = true;
+        preAlertEl.innerHTML = '';
+      }
+    };
     const submitBtnEl = document.getElementById('btn-submit-dispatch');
 
     const engine = typeof getDispatchEngine === 'function' ? getDispatchEngine() : '';
@@ -41005,6 +41121,7 @@
       }
       if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
       if (ctxBoxEl) ctxBoxEl.hidden = true;
+      hidePreAlert();
       applySubmitBlock(false);
       return;
     }
@@ -41015,6 +41132,7 @@
     const isWt = mode === 'worktree' && hasGit;
 
     if (sshMode === 'stdin_review') {
+      hidePreAlert();
       if (remoteHintEl) {
         remoteHintEl.hidden = true;
         remoteHintEl.className = 'claude-ssh-remote-hint';
@@ -41087,6 +41205,7 @@
         }
         if (mirrorTargetRowEl) mirrorTargetRowEl.hidden = true;
         if (ctxBoxEl) ctxBoxEl.hidden = true;
+        hidePreAlert();
         applySubmitBlock(true);
         return;
       }
@@ -41145,12 +41264,35 @@
           ? t.claudeSshMirrorPreviewingBtn || 'Inspecting repo…'
           : t.claudeSshMirrorPreviewBtn || 'Preview Mirror Sync';
       }
+      if (preAlertEl) {
+        const hasPreview =
+          typeof claudeSshPreviewState !== 'undefined' && Boolean(claudeSshPreviewState);
+        const effScanOff =
+          String(effClaude?.ssh?.mirrorContentSecretScanMode || '')
+            .trim()
+            .toLowerCase() === 'off';
+        if (!hasPreview && effScanOff) {
+          const titleText =
+            t.claudeSshPreviewContentScanOffTitle ||
+            'HIGH RISK: Source Content Secret Scan Disabled';
+          const descText =
+            t.claudeSshPreviewContentScanOffDesc ||
+            'This remote_mirror sync skips source file regex/entropy secret scanning (built-in path exclusions and Layer A rules still apply).';
+          preAlertEl.hidden = false;
+          preAlertEl.innerHTML = `<div class="claude-ssh-preview-scan-off-title">${esc(
+            titleText,
+          )}</div><div class="claude-ssh-preview-scan-off-desc">${esc(descText)}</div>`;
+        } else {
+          hidePreAlert();
+        }
+      }
       if (typeof renderDispatchClaudeSshPreviewResult === 'function') {
         renderDispatchClaudeSshPreviewResult();
       }
       return;
     }
 
+    hidePreAlert();
     if (blockAlertEl) {
       blockAlertEl.hidden = true;
       blockAlertEl.textContent = '';
@@ -41208,6 +41350,7 @@
       claude_ssh_exempt_global_forbidden: tUse.claudeErrExemptGlobalForbidden,
       invalid_claude_ssh_exempt_path: tUse.claudeErrExemptPathInvalid,
       claude_ssh_exempt_sensitive_path_forbidden: tUse.claudeErrExemptSensitiveForbidden,
+      invalid_claude_ssh_mirror_content_scan_mode: tUse.claudeErrMirrorContentScanModeInvalid,
       claude_ssh_secret_detected:
         res?.secretHit && typeof tUse.claudeSshPreviewSecretErr === 'function'
           ? tUse.claudeSshPreviewSecretErr(
@@ -59140,6 +59283,13 @@
   const elSetClaudeSshSecretExempt = document.getElementById('set-claude-ssh-secret-exempt');
   const elValClaudeSshSecretExemptCount = document.getElementById('val-claude-ssh-secret-exempt-count');
   const elErrSetClaudeSshSecretExempt = document.getElementById('err-set-claude-ssh-secret-exempt');
+  const elClaudeSshContentScanRow = document.getElementById('claude-ssh-content-scan-row');
+  const elSetClaudeSshContentScanSeg = document.getElementById('set-claude-ssh-content-scan-seg');
+  const elBtnClaudeSshContentScanInherit = document.getElementById('btn-claude-ssh-content-scan-inherit');
+  const elBtnClaudeSshContentScanStrict = document.getElementById('btn-claude-ssh-content-scan-strict');
+  const elBtnClaudeSshContentScanOff = document.getElementById('btn-claude-ssh-content-scan-off');
+  const elValClaudeSshContentScanBadge = document.getElementById('val-claude-ssh-content-scan-badge');
+  const elWarnSetClaudeSshContentScan = document.getElementById('warn-set-claude-ssh-content-scan');
   const elClaudeSshMirrorLockNote = document.getElementById('claude-ssh-mirror-lock-note');
   const elClaudeSshRemoteSection = document.getElementById('claude-ssh-remote-section');
   const elValClaudeSshMappingsCount = document.getElementById('val-claude-ssh-mappings-count');
@@ -59895,6 +60045,109 @@
     }
   }
 
+  function syncClaudeSshContentScanControls() {
+    const t = L();
+    const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
+    const gScanMode =
+      String(claudeEff?.global?.ssh?.mirrorContentSecretScanMode || '')
+        .trim()
+        .toLowerCase() === 'off'
+        ? 'off'
+        : 'strict';
+    const rawDraft =
+      typeof claudeDraftSshContentScanMode !== 'undefined'
+        ? String(claudeDraftSshContentScanMode || '')
+            .trim()
+            .toLowerCase()
+        : '';
+    const selected =
+      rawDraft === 'strict' || rawDraft === 'off' ? rawDraft : isProj ? 'inherit' : gScanMode;
+    if (typeof claudeDraftSshContentScanMode !== 'undefined') {
+      claudeDraftSshContentScanMode = selected;
+    }
+    const effectiveScanMode =
+      selected === 'strict' || selected === 'off' ? selected : gScanMode;
+    const isOffEffective = effectiveScanMode === 'off';
+    const byId = (id) =>
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(id)
+        : null;
+    const rowEl =
+      typeof elClaudeSshContentScanRow !== 'undefined' && elClaudeSshContentScanRow
+        ? elClaudeSshContentScanRow
+        : byId('claude-ssh-content-scan-row');
+    const inheritEl =
+      typeof elBtnClaudeSshContentScanInherit !== 'undefined' && elBtnClaudeSshContentScanInherit
+        ? elBtnClaudeSshContentScanInherit
+        : byId('btn-claude-ssh-content-scan-inherit');
+    const strictEl =
+      typeof elBtnClaudeSshContentScanStrict !== 'undefined' && elBtnClaudeSshContentScanStrict
+        ? elBtnClaudeSshContentScanStrict
+        : byId('btn-claude-ssh-content-scan-strict');
+    const offEl =
+      typeof elBtnClaudeSshContentScanOff !== 'undefined' && elBtnClaudeSshContentScanOff
+        ? elBtnClaudeSshContentScanOff
+        : byId('btn-claude-ssh-content-scan-off');
+    const badgeEl =
+      typeof elValClaudeSshContentScanBadge !== 'undefined' && elValClaudeSshContentScanBadge
+        ? elValClaudeSshContentScanBadge
+        : byId('val-claude-ssh-content-scan-badge');
+    const warnEl =
+      typeof elWarnSetClaudeSshContentScan !== 'undefined' && elWarnSetClaudeSshContentScan
+        ? elWarnSetClaudeSshContentScan
+        : byId('warn-set-claude-ssh-content-scan');
+    const lblEl = byId('lbl-set-claude-ssh-content-scan');
+    const descEl = byId('desc-set-claude-ssh-content-scan');
+    const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
+
+    if (lblEl) {
+      lblEl.textContent =
+        t.claudeSshContentScanLabel || 'Source Content Secret Scan (Local Setting)';
+    }
+    if (descEl) {
+      descEl.textContent = t.claudeSshContentScanDesc || '';
+    }
+    const strictLbl = t.claudeSshContentScanStrictOpt || 'Strict Scan (Default)';
+    const offLbl = t.claudeSshContentScanOffOpt || 'Disable Content Scan (High Risk)';
+    const gStateLbl =
+      gScanMode === 'off'
+        ? t.claudeSshContentScanStateOff || 'Disabled'
+        : t.claudeSshContentScanStateStrict || 'Strict Scan';
+    const followLbl =
+      typeof t.claudeSshContentScanFollow === 'function'
+        ? t.claudeSshContentScanFollow(gStateLbl)
+        : `Follow Global (${gStateLbl})`;
+
+    if (inheritEl) {
+      inheritEl.hidden = !isProj;
+    }
+    for (const [btn, modeVal, lbl] of [
+      [inheritEl, 'inherit', followLbl],
+      [strictEl, 'strict', strictLbl],
+      [offEl, 'off', offLbl],
+    ]) {
+      if (!btn) continue;
+      btn.textContent = lbl;
+      const act = selected === modeVal;
+      btn.classList?.toggle?.('active', act);
+      btn.setAttribute?.('aria-selected', act ? 'true' : 'false');
+      btn.disabled = savingNow;
+    }
+    if (badgeEl) {
+      badgeEl.className = isOffEffective ? 'update-badge warn' : 'update-badge ok';
+      badgeEl.textContent = isOffEffective
+        ? t.claudeSshContentScanBadgeOff || 'High Risk: Content Scan Off'
+        : t.claudeSshContentScanBadgeStrict || 'Strict Scan';
+    }
+    if (rowEl) {
+      rowEl.classList?.toggle?.('is-off', isOffEffective);
+    }
+    if (warnEl) {
+      warnEl.hidden = !isOffEffective;
+      warnEl.textContent = isOffEffective ? t.claudeSshContentScanOffWarn || '' : '';
+    }
+  }
+
   function syncClaudeSshSerialControls() {
     const t = L();
     const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
@@ -60224,6 +60477,32 @@
       }
     }
 
+    const contentScanCapOk =
+      typeof supportsClaudeSshMirrorContentScanToggle === 'function'
+        ? supportsClaudeSshMirrorContentScanToggle()
+        : true;
+    const savedContentScanMode =
+      typeof savedSsh.mirrorContentSecretScanMode === 'string'
+        ? savedSsh.mirrorContentSecretScanMode.trim().toLowerCase()
+        : '';
+    const hasSavedContentScan =
+      savedContentScanMode === 'strict' || savedContentScanMode === 'off';
+    const rawDraftContentScan =
+      typeof claudeDraftSshContentScanMode !== 'undefined'
+        ? String(claudeDraftSshContentScanMode || '').trim().toLowerCase()
+        : '';
+    const contentScanVal = contentScanCapOk
+      ? isProj
+        ? rawDraftContentScan === 'strict' || rawDraftContentScan === 'off'
+          ? rawDraftContentScan
+          : null
+        : rawDraftContentScan === 'off'
+          ? 'off'
+          : 'strict'
+      : hasSavedContentScan
+        ? savedContentScanMode
+        : null;
+
     return {
       mode: claudeDraftSshMode,
       host: rawHost,
@@ -60246,6 +60525,9 @@
       ...(isProj && (mirrorFiltersCapOk || hasSavedExemptPaths)
         ? { secretScanExemptPaths: secretScanExemptPathsVal }
         : {}),
+      ...(contentScanCapOk || hasSavedContentScan
+        ? { mirrorContentSecretScanMode: contentScanVal }
+        : {}),
     };
   }
 
@@ -60255,6 +60537,10 @@
     const capOk = supportsClaudeEngine();
     const sshCapOk =
       typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
+    const contentScanCapOk =
+      typeof supportsClaudeSshMirrorContentScanToggle === 'function'
+        ? supportsClaudeSshMirrorContentScanToggle()
+        : true;
     const eff = getCurrentEffectiveSettings();
     const claudeEff = eff?.claude || {};
     const scopeKey = loadedSettingsData?.scopeKey || eff?.scopeKey || activeScopeKey || '';
@@ -60382,6 +60668,17 @@
             ? String(pSsh.cleanupMirrorOnArchive)
             : 'inherit'
           : String(gSsh.cleanupMirrorOnArchive ?? true);
+      }
+      if (typeof claudeDraftSshContentScanMode !== 'undefined') {
+        const rawProjScan = String(pSsh.mirrorContentSecretScanMode || '').trim().toLowerCase();
+        const rawGlobalScan = String(gSsh.mirrorContentSecretScanMode || '').trim().toLowerCase();
+        claudeDraftSshContentScanMode = isProj
+          ? rawProjScan === 'strict' || rawProjScan === 'off'
+            ? rawProjScan
+            : 'inherit'
+          : rawGlobalScan === 'off'
+            ? 'off'
+            : 'strict';
       }
       if (typeof claudeDraftSshMappings !== 'undefined') {
         claudeDraftSshMappings = (
@@ -60621,6 +60918,16 @@
     if (exemptRowEl) {
       exemptRowEl.hidden = !mirrorFiltersCapOk || !isProj || !effIsSsh || effSshMode !== 'remote_mirror';
     }
+    const contentScanRowEl =
+      typeof elClaudeSshContentScanRow !== 'undefined' && elClaudeSshContentScanRow
+        ? elClaudeSshContentScanRow
+        : typeof document !== 'undefined' && typeof document.getElementById === 'function'
+          ? document.getElementById('claude-ssh-content-scan-row')
+          : null;
+    if (contentScanRowEl) {
+      contentScanRowEl.hidden =
+        !contentScanCapOk || !effIsSsh || effSshMode !== 'remote_mirror';
+    }
     const mirrorExclValEl =
       typeof elSetClaudeSshMirrorExclude !== 'undefined' && elSetClaudeSshMirrorExclude
         ? elSetClaudeSshMirrorExclude
@@ -60738,6 +61045,7 @@
     if (typeof syncClaudeTransportButtons === 'function') syncClaudeTransportButtons();
     if (typeof syncClaudeSshModeButtons === 'function') syncClaudeSshModeButtons();
     if (typeof syncClaudeSshCleanupControls === 'function') syncClaudeSshCleanupControls();
+    if (typeof syncClaudeSshContentScanControls === 'function') syncClaudeSshContentScanControls();
     if (typeof syncClaudeSshSerialControls === 'function') syncClaudeSshSerialControls();
     if (typeof renderClaudeSshMappingsList === 'function') {
       renderClaudeSshMappingsList(isProj, claudeSaving || !sshCapOk);
@@ -61149,6 +61457,10 @@
     const { claudeEff, isProj } = scopeInfo;
     const sshCapOk =
       typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
+    const contentScanCapOk =
+      typeof supportsClaudeSshMirrorContentScanToggle === 'function'
+        ? supportsClaudeSshMirrorContentScanToggle()
+        : true;
     const effTr =
       settingsScreenOpen && sshCapOk && typeof getClaudeDraftEffectiveTransport === 'function'
         ? getClaudeDraftEffectiveTransport(isProj, claudeEff)
@@ -61288,6 +61600,10 @@
     }
     const sshCapOk =
       typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
+    const contentScanCapOk =
+      typeof supportsClaudeSshMirrorContentScanToggle === 'function'
+        ? supportsClaudeSshMirrorContentScanToggle()
+        : true;
     const effClaudeNow = loadedSettingsData?.effective?.claude || {};
     const scopeKey =
       loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
@@ -61340,6 +61656,7 @@
           cleanupMirrorOnArchive: null,
           mirrorExcludePatterns: null,
           secretScanExemptPaths: null,
+          ...(contentScanCapOk ? { mirrorContentSecretScanMode: null } : {}),
         }
       : {
           mode: 'stdin_review',
@@ -61358,6 +61675,7 @@
           maxSnapshots: 8,
           cleanupMirrorOnArchive: true,
           mirrorExcludePatterns: [],
+          ...(contentScanCapOk ? { mirrorContentSecretScanMode: 'strict' } : {}),
         };
     const claudeCfg = reset
       ? {
@@ -61637,6 +61955,19 @@
     btn.addEventListener('click', () => {
       if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
       claudeDraftSshCleanup = clnVal;
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+    });
+  }
+  for (const [btn, scanVal] of [
+    [elBtnClaudeSshContentScanInherit, 'inherit'],
+    [elBtnClaudeSshContentScanStrict, 'strict'],
+    [elBtnClaudeSshContentScanOff, 'off'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
+      claudeDraftSshContentScanMode = scanVal;
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
     });
