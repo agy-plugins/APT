@@ -611,6 +611,11 @@
       hotReloadRefreshPanelBtn: 'Refresh Panel',
       hotReloadRefreshPanelTip:
         'Reload this panel UI to apply the latest sidecar and frontend updates',
+      hotReloadRefreshConfirmBtn: 'Confirm Reload (Discard Drafts)',
+      hotReloadRefreshConfirmTip:
+        'Unsaved drafts detected — click again within 6s to reload and discard drafts',
+      hotReloadRefreshConfirmToast:
+        'Unsaved drafts detected — click "Confirm Reload (Discard Drafts)" again to reload',
       hotReloadSuccessToast: 'MCP coordinator hot-reloaded and synced',
       hotReloadPanelPendingToast: 'MCP is ready — click "Refresh Panel" to apply sidebar UI updates',
       hotReloadBusyToast: 'Coordinator is executing a tool call — please retry in 1-2s',
@@ -2866,6 +2871,10 @@
       hotReloadMcpTip: '调用 Antigravity RefreshMcpServers 仅热重启 APT MCP 协调器，无需重载整个窗口',
       hotReloadRefreshPanelBtn: '刷新面板',
       hotReloadRefreshPanelTip: '刷新当前面板页面以应用最新的侧边栏与前端改动',
+      hotReloadRefreshConfirmBtn: '确认刷新（将丢弃草稿）',
+      hotReloadRefreshConfirmTip: '检测到未保存草稿，请在 6 秒内再次点击以确认刷新并丢弃草稿',
+      hotReloadRefreshConfirmToast:
+        '检测到未保存草稿，请再次点击「确认刷新（将丢弃草稿）」继续',
       hotReloadSuccessToast: 'MCP 协调器已热重载并完成版本同步',
       hotReloadPanelPendingToast: 'MCP 已热重载就绪，点击「刷新面板」即可生效',
       hotReloadBusyToast: '总控正在执行工具调用，请稍候 1-2 秒后重试',
@@ -5073,6 +5082,10 @@
       hotReloadMcpTip: '呼叫 Antigravity RefreshMcpServers 僅熱重啟 APT MCP 協調器，無需重新載入整個視窗',
       hotReloadRefreshPanelBtn: '重新整理面板',
       hotReloadRefreshPanelTip: '重新整理目前面板頁面以套用最新的側邊欄與前端改動',
+      hotReloadRefreshConfirmBtn: '確認重新整理（將捨棄草稿）',
+      hotReloadRefreshConfirmTip: '偵測到未儲存草稿，請在 6 秒內再次點擊以確認重新整理並捨棄草稿',
+      hotReloadRefreshConfirmToast:
+        '偵測到未儲存草稿，請再次點擊「確認重新整理（將捨棄草稿）」繼續',
       hotReloadSuccessToast: 'MCP 協調器已熱重載並完成版本同步',
       hotReloadPanelPendingToast: 'MCP 已熱重載就緒，點擊「重新整理面板」即可生效',
       hotReloadBusyToast: '總控正在執行工具呼叫，請稍候 1-2 秒後重試',
@@ -62118,6 +62131,104 @@
   let lastBoardDriftKey = '';
   let mcpHotReloadInFlight = false;
   let mcpHotReloadPanelRefreshPending = false;
+  let hotReloadRefreshConfirmPending = false;
+  let hotReloadRefreshConfirmTimer = null;
+  const HOT_RELOAD_REFRESH_CONFIRM_MS = 6000;
+
+  function clearHotReloadRefreshConfirm() {
+    if (hotReloadRefreshConfirmTimer) {
+      clearTimeout(hotReloadRefreshConfirmTimer);
+      hotReloadRefreshConfirmTimer = null;
+    }
+    const wasPending = hotReloadRefreshConfirmPending;
+    hotReloadRefreshConfirmPending = false;
+    return wasPending;
+  }
+
+  function isComposerDraftEntryNonEmpty(draft) {
+    if (!draft) return false;
+    if (typeof draft === 'string') return draft.trim().length > 0;
+    if (draft.activeSlashSkill) return true;
+    if (typeof draft.text === 'string' && draft.text.trim().length > 0) return true;
+    if (Array.isArray(draft.segments)) {
+      return draft.segments.some(
+        (s) =>
+          s &&
+          (s.type === 'quote' || (s.type === 'text' && String(s.text || '').trim().length > 0)),
+      );
+    }
+    return false;
+  }
+
+  function hasUnsavedPanelDrafts() {
+    if (
+      typeof composerDraftsByThread !== 'undefined' &&
+      composerDraftsByThread &&
+      typeof composerDraftsByThread.values === 'function'
+    ) {
+      for (const draft of composerDraftsByThread.values()) {
+        if (isComposerDraftEntryNonEmpty(draft)) return true;
+      }
+    }
+
+    if (typeof getComposerInputEl === 'function') {
+      const inputEl = getComposerInputEl();
+      if (inputEl) {
+        if (typeof readComposerSegments === 'function') {
+          try {
+            const segs = readComposerSegments(inputEl);
+            if (
+              Array.isArray(segs) &&
+              segs.some(
+                (s) =>
+                  s &&
+                  (s.type === 'quote' || (s.type === 'text' && String(s.text || '').trim().length > 0)),
+              )
+            ) {
+              return true;
+            }
+          } catch {
+            // Fall through to raw element value check
+          }
+        }
+        const rawVal = String(inputEl.value ?? inputEl.textContent ?? '').trim();
+        if (rawVal.length > 0) return true;
+      }
+    }
+
+    if (typeof selectedComposerQuoteId !== 'undefined' && selectedComposerQuoteId) {
+      return true;
+    }
+    if (
+      typeof pendingComposerAttachments !== 'undefined' &&
+      Array.isArray(pendingComposerAttachments) &&
+      pendingComposerAttachments.length > 0
+    ) {
+      return true;
+    }
+    if (typeof activeSlashSkill !== 'undefined' && activeSlashSkill) {
+      return true;
+    }
+
+    if (
+      typeof decisionCustomDrafts !== 'undefined' &&
+      decisionCustomDrafts &&
+      typeof decisionCustomDrafts.values === 'function'
+    ) {
+      for (const draftText of decisionCustomDrafts.values()) {
+        if (String(draftText || '').trim().length > 0) return true;
+      }
+    }
+
+    if (typeof settingsDirtyByUser !== 'undefined' && settingsDirtyByUser) {
+      return true;
+    }
+    if (typeof isSettingsDraftDirty === 'function' && isSettingsDraftDirty()) {
+      return true;
+    }
+
+    return false;
+  }
 
   function getBoardDriftDom() {
     const byId = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
@@ -62183,15 +62294,48 @@
   }
 
   function triggerPanelRefreshForHotReload() {
+    const t = L();
+    const hasDrafts = typeof hasUnsavedPanelDrafts === 'function' && hasUnsavedPanelDrafts();
+    if (!hotReloadRefreshConfirmPending && hasDrafts) {
+      hotReloadRefreshConfirmPending = true;
+      if (hotReloadRefreshConfirmTimer) {
+        clearTimeout(hotReloadRefreshConfirmTimer);
+        hotReloadRefreshConfirmTimer = null;
+      }
+      hotReloadRefreshConfirmTimer = setTimeout(() => {
+        hotReloadRefreshConfirmTimer = null;
+        hotReloadRefreshConfirmPending = false;
+        if (typeof renderBoardDriftNotice === 'function') renderBoardDriftNotice();
+        if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen && typeof renderUpdateCard === 'function') {
+          renderUpdateCard();
+        }
+      }, HOT_RELOAD_REFRESH_CONFIRM_MS);
+      if (typeof hotReloadRefreshConfirmTimer?.unref === 'function') {
+        hotReloadRefreshConfirmTimer.unref();
+      }
+      if (typeof flashToast === 'function') {
+        flashToast(t.hotReloadRefreshConfirmToast, 'warn', HOT_RELOAD_REFRESH_CONFIRM_MS);
+      }
+      if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+        setUpdateCardNotice(t.hotReloadRefreshConfirmToast, 'warn', HOT_RELOAD_REFRESH_CONFIRM_MS);
+      }
+      renderBoardDriftNotice();
+      if (typeof settingsScreenOpen !== 'undefined' && settingsScreenOpen) {
+        renderUpdateCard();
+      }
+      return { ok: false, confirmRequired: true, reloaded: false };
+    }
+
+    clearHotReloadRefreshConfirm();
     if (typeof window !== 'undefined' && window?.location && typeof window.location.reload === 'function') {
       window.location.reload();
-      return true;
+      return { ok: true, confirmRequired: false, reloaded: true };
     }
     if (typeof location !== 'undefined' && location && typeof location.reload === 'function') {
       location.reload();
-      return true;
+      return { ok: true, confirmRequired: false, reloaded: true };
     }
-    return false;
+    return { ok: false, confirmRequired: false, reloaded: false };
   }
 
   async function triggerMcpHotReload() {
@@ -62333,6 +62477,9 @@
       if (typeof mcpHotReloadPanelRefreshPending !== 'undefined') {
         mcpHotReloadPanelRefreshPending = false;
       }
+      if (typeof clearHotReloadRefreshConfirm === 'function') {
+        clearHotReloadRefreshConfirm();
+      }
       if (dom.banner) {
         dom.banner.hidden = true;
         dom.banner.classList?.remove?.('is-applied');
@@ -62350,6 +62497,7 @@
       if (dom.refreshPanelBtn) {
         dom.refreshPanelBtn.hidden = true;
         dom.refreshPanelBtn.disabled = false;
+        dom.refreshPanelBtn.classList?.remove?.('is-confirm-discard');
       }
       return;
     }
@@ -62385,11 +62533,25 @@
       dom.hotReloadBtn.setAttribute?.('aria-label', t.hotReloadMcpTip);
     }
     if (dom.refreshPanelBtn) {
+      if (!hrUi.showRefreshPanel && typeof clearHotReloadRefreshConfirm === 'function') {
+        clearHotReloadRefreshConfirm();
+      }
+      const isConfirmDiscard = Boolean(
+        hrUi.showRefreshPanel &&
+          typeof hotReloadRefreshConfirmPending !== 'undefined' &&
+          hotReloadRefreshConfirmPending,
+      );
       dom.refreshPanelBtn.hidden = !hrUi.showRefreshPanel;
       dom.refreshPanelBtn.disabled = Boolean(hrUi.busy);
-      dom.refreshPanelBtn.textContent = t.hotReloadRefreshPanelBtn;
-      dom.refreshPanelBtn.title = t.hotReloadRefreshPanelTip;
-      dom.refreshPanelBtn.setAttribute?.('aria-label', t.hotReloadRefreshPanelTip);
+      dom.refreshPanelBtn.textContent = isConfirmDiscard
+        ? t.hotReloadRefreshConfirmBtn
+        : t.hotReloadRefreshPanelBtn;
+      const refreshTip = isConfirmDiscard
+        ? t.hotReloadRefreshConfirmTip
+        : t.hotReloadRefreshPanelTip;
+      dom.refreshPanelBtn.title = refreshTip;
+      dom.refreshPanelBtn.setAttribute?.('aria-label', refreshTip);
+      dom.refreshPanelBtn.classList?.toggle?.('is-confirm-discard', isConfirmDiscard);
     }
     if (dom.detailsBtn) dom.detailsBtn.textContent = t.boardDriftDetailsBtn;
     if (dom.collapseBtn) {
@@ -62827,11 +62989,23 @@
         hrBtnEl.setAttribute?.('aria-label', t.hotReloadMcpTip);
       }
       if (hrRefreshBtnEl) {
-        hrRefreshBtnEl.hidden = !(hasReloadPrompt && hrUi.showRefreshPanel);
+        const showHrRefresh = Boolean(hasReloadPrompt && hrUi.showRefreshPanel);
+        const isConfirmDiscard = Boolean(
+          showHrRefresh &&
+            typeof hotReloadRefreshConfirmPending !== 'undefined' &&
+            hotReloadRefreshConfirmPending,
+        );
+        hrRefreshBtnEl.hidden = !showHrRefresh;
         hrRefreshBtnEl.disabled = Boolean(hrUi.busy);
-        hrRefreshBtnEl.textContent = t.hotReloadRefreshPanelBtn;
-        hrRefreshBtnEl.title = t.hotReloadRefreshPanelTip;
-        hrRefreshBtnEl.setAttribute?.('aria-label', t.hotReloadRefreshPanelTip);
+        hrRefreshBtnEl.textContent = isConfirmDiscard
+          ? t.hotReloadRefreshConfirmBtn
+          : t.hotReloadRefreshPanelBtn;
+        const refreshTip = isConfirmDiscard
+          ? t.hotReloadRefreshConfirmTip
+          : t.hotReloadRefreshPanelTip;
+        hrRefreshBtnEl.title = refreshTip;
+        hrRefreshBtnEl.setAttribute?.('aria-label', refreshTip);
+        hrRefreshBtnEl.classList?.toggle?.('is-confirm-discard', isConfirmDiscard);
       }
       if (hrRowEl) {
         hrRowEl.hidden = !showHotReloadRow;

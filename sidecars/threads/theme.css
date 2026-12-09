@@ -10514,6 +10514,15 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   background: color-mix(in srgb, var(--pt-accent) 22%, var(--pt-bg));
   border-color: color-mix(in srgb, var(--pt-accent) 60%, var(--pt-line));
 }
+.board-drift-btn.is-refresh-panel.is-confirm-discard {
+  border-color: color-mix(in srgb, var(--pt-danger) 56%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-danger) 16%, var(--pt-bg));
+  color: var(--pt-danger);
+}
+.board-drift-btn.is-refresh-panel.is-confirm-discard:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-danger) 24%, var(--pt-bg));
+  border-color: color-mix(in srgb, var(--pt-danger) 72%, var(--pt-line));
+}
 .board-drift-collapse {
   display: inline-flex;
   align-items: center;
@@ -10546,6 +10555,14 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 }
 :root[data-theme="light"] .board-drift-btn.is-refresh-panel:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pt-accent) 18%, #ffffff);
+}
+:root[data-theme="light"] .board-drift-btn.is-refresh-panel.is-confirm-discard {
+  color: #b91c1c;
+  background: color-mix(in srgb, var(--pt-danger) 11%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-danger) 48%, transparent);
+}
+:root[data-theme="light"] .board-drift-btn.is-refresh-panel.is-confirm-discard:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pt-danger) 18%, #ffffff);
 }
 @media (max-width: 360px) {
   .board-drift-banner {
@@ -18183,6 +18200,14 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root[data-status-tint="off"] .board-drift-btn.is-refresh-panel:hover:not(:disabled) {
   background: var(--pt-surface-3);
 }
+:root[data-status-tint="off"] .board-drift-btn.is-refresh-panel.is-confirm-discard {
+  border-color: color-mix(in srgb, var(--pt-danger) 46%, var(--pt-line));
+  background: var(--pt-surface-2);
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] .board-drift-btn.is-refresh-panel.is-confirm-discard:hover:not(:disabled) {
+  background: var(--pt-surface-3);
+}
 :root[data-theme="light"][data-status-tint="off"] .o2-engine-badge.is-claude,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill,
 :root[data-theme="light"][data-status-tint="off"] .o2-ssh-pill.is-mirror,
@@ -18220,6 +18245,14 @@ button.row-act.act-warn:hover:not(:disabled) {
   color: var(--pt-fg);
 }
 :root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-refresh-panel:hover:not(:disabled) {
+  background: var(--pt-surface-1);
+}
+:root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-refresh-panel.is-confirm-discard {
+  border-color: color-mix(in srgb, var(--pt-danger) 46%, var(--pt-line));
+  background: #ffffff;
+  color: var(--pt-fg);
+}
+:root[data-theme="light"][data-status-tint="off"] .board-drift-btn.is-refresh-panel.is-confirm-discard:hover:not(:disabled) {
   background: var(--pt-surface-1);
 }
 

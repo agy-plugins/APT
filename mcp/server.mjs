@@ -63,6 +63,7 @@ try {
 function cleanupMcpRuntimeSnapshot() {
   if (mcpRuntimeSnapshotCleaned) return;
   mcpRuntimeSnapshotCleaned = true;
+  stopMcpInflightHeartbeat();
   try {
     closeStoreDb('', { checkpoint: 'TRUNCATE' });
   } catch {
@@ -87,9 +88,36 @@ function cleanupMcpRuntimeSnapshot() {
   }
 }
 
+const rawInflightHeartbeatMs = Number(process.env.APT_MCP_INFLIGHT_HEARTBEAT_MS);
+const INFLIGHT_HEARTBEAT_MS =
+  Number.isFinite(rawInflightHeartbeatMs) && rawInflightHeartbeatMs >= 25
+    ? Math.floor(rawInflightHeartbeatMs)
+    : 30_000;
+
 let inFlightToolCalls = 0;
 const inFlightToolNames = [];
 let inFlightStartedAt = '';
+let inFlightHeartbeatTimer = null;
+
+function stopMcpInflightHeartbeat() {
+  if (!inFlightHeartbeatTimer) return;
+  clearInterval(inFlightHeartbeatTimer);
+  inFlightHeartbeatTimer = null;
+}
+
+function startMcpInflightHeartbeat() {
+  if (inFlightHeartbeatTimer || INFLIGHT_HEARTBEAT_MS <= 0) return;
+  inFlightHeartbeatTimer = setInterval(() => {
+    if (inFlightToolCalls <= 0 || mcpRuntimeSnapshotCleaned) {
+      stopMcpInflightHeartbeat();
+      return;
+    }
+    syncMcpInflightStateFile();
+  }, INFLIGHT_HEARTBEAT_MS);
+  if (typeof inFlightHeartbeatTimer?.unref === 'function') {
+    inFlightHeartbeatTimer.unref();
+  }
+}
 
 function syncMcpInflightStateFile() {
   if (!mcpRuntimeStateDir) return;
@@ -115,9 +143,13 @@ function syncMcpInflightStateFile() {
 
 async function executeTrackedToolCall(toolName, args) {
   const label = String(toolName || '').trim();
-  inFlightToolCalls += 1;
+  const prevCount = inFlightToolCalls;
+  inFlightToolCalls = prevCount + 1;
   if (label) inFlightToolNames.push(label);
   syncMcpInflightStateFile();
+  if (prevCount === 0) {
+    startMcpInflightHeartbeat();
+  }
   try {
     return await handleToolCall(toolName, args);
   } finally {
@@ -126,6 +158,9 @@ async function executeTrackedToolCall(toolName, args) {
       if (idx !== -1) inFlightToolNames.splice(idx, 1);
     }
     inFlightToolCalls = Math.max(0, inFlightToolCalls - 1);
+    if (inFlightToolCalls === 0) {
+      stopMcpInflightHeartbeat();
+    }
     syncMcpInflightStateFile();
   }
 }

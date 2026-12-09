@@ -2987,13 +2987,12 @@ async function handleUpdateApply(data = {}) {
 }
 registerDualApi('/api/update_apply', handleUpdateApply);
 
-async function handleHotReload(data = {}) {
+async function handleHotReload() {
   try {
     const res = await hotReloadAptMcp({
       pluginRoot: PLUGIN_ROOT,
       stateDir: getStateDir(),
       driftMonitor,
-      ...(data?.serverName ? { serverName: String(data.serverName) } : {}),
     });
     if (res?.ok && res.mcpHotReloaded) {
       cachedAggregateDrift = null;
