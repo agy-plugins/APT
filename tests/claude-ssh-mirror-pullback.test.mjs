@@ -1286,8 +1286,9 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
     () =>
       executeMirrorPullbackAction(
         t1.threadId,
+        { action: 'apply_all' },
+        { workspacePath: mainRepo, coordinatorId: coordId },
         {
-          action: 'apply_all',
           fsHooks: {
             beforeCommitOp() {
               commitStepCalls += 1;
@@ -1297,7 +1298,6 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
             },
           },
         },
-        { workspacePath: mainRepo, coordinatorId: coordId },
       ),
     (err) => err?.code === 'mirror_pullback_apply_rollback',
   );
@@ -1453,8 +1453,9 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
   // manual_pullback even in auto_apply mode MUST force pending_review (never auto-apply!)
   const manualRes = await executeMirrorPullbackAction(
     t1.threadId,
-    { action: 'manual_pullback', claudeDeps },
+    { action: 'manual_pullback' },
     { workspacePath: mainRepo, coordinatorId: coordId },
+    { claudeDeps },
   );
   assert.equal(manualRes.status, 'pending_review');
   assert.equal(readFileSync(join(t1.worktreePath, 'src', 'app.js'), 'utf8'), `export const val = 123;${autoEol}`);
@@ -1623,8 +1624,9 @@ test('Issue #82 Abnormal SSH Exit, serialOnly Lock Contention on manual_pullback
     () =>
       executeMirrorPullbackAction(
         wThread1.threadId,
-        { action: 'manual_pullback', claudeDeps },
+        { action: 'manual_pullback' },
         { workspacePath: mainRepo, coordinatorId: coordId },
+        { claudeDeps },
       ),
     (err) => err?.statusCode === 409 && err?.code === 'claude_ssh_serial_busy',
   );
@@ -1634,8 +1636,9 @@ test('Issue #82 Abnormal SSH Exit, serialOnly Lock Contention on manual_pullback
   await new Promise((r) => setTimeout(r, 80));
   const manualAfterUnlock = await executeMirrorPullbackAction(
     wThread1.threadId,
-    { action: 'manual_pullback', claudeDeps },
+    { action: 'manual_pullback' },
     { workspacePath: mainRepo, coordinatorId: coordId },
+    { claudeDeps },
   );
   assert.equal(manualAfterUnlock.status, 'pending_review');
   // Apply from LF baseline (autocrlf=false) -> must stay strictly LF on local disk
@@ -1994,6 +1997,18 @@ test('Issue #82 thr-736 Security Hardening: P1 acceptEdits lock & git flags, P1 
       ),
     (err) => err?.statusCode === 409 && err?.code === 'mirror_pullback_in_flight',
   );
+  // P3-2: sendThreadMessage must also fail closed 409 mirror_pullback_in_flight while pulling
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: tHard.threadId,
+        message: 'Follow-up during in-flight pullback',
+        workspacePath: mainRepo,
+        coordinatorId: coordId,
+        claudeDeps,
+      }),
+    (err) => err?.statusCode === 409 && err?.code === 'mirror_pullback_in_flight',
+  );
   releasePull();
   await exitPromise;
   await new Promise((r) => setTimeout(r, 80));
@@ -2204,4 +2219,330 @@ test('Issue #82 thr-736 Security Hardening: P1 acceptEdits lock & git flags, P1 
   );
 
   await archiveThread(tHard.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
+});
+
+test('Issue #82 thr-737 Round 2 Polish: P2-A .claude/hooks 100755 exec_sensitive_review, P3-1 symmetric excludes, P3-4 arg assertions, P3-5 COM0/LPT0 & P3-6 internalOpts isolation', async (t) => {
+  const { tempRoot } = setupIsolatedEnv(t, 'pt-pull-r2-');
+  const fakeSsh = createFakeSshExe(tempRoot);
+  const harness = createFakeMirrorHarnessWithPull(tempRoot);
+  const { previewRemoteMirrorSync } = await import('../lib/engines/claude-ssh-mirror.mjs');
+
+  // --- P3-5: COM0 & LPT0 reserved device names ---
+  for (const rsv of ['COM0', 'sub/COM0.txt', 'LPT0', 'sub/LPT0.log']) {
+    assert.throws(
+      () => validatePullbackRelativePath(rsv),
+      (err) => err?.statusCode === 403 && err?.code === 'mirror_pullback_windows_reserved',
+      `Expected P3-5 reserved rejection for ${rsv}`,
+    );
+  }
+
+  // --- P2-A: expanded exec-sensitive paths including .claude/ prefix & CI/task configs ---
+  for (const execRel of [
+    '.claude/hooks/pre-tool.sh',
+    '.CLAUDE/commands/deploy.md',
+    '.devcontainer/devcontainer.json',
+    '.vscode/launch.json',
+    '.pnpmfile.cjs',
+    '.pre-commit-config.yaml',
+    'lefthook.yml',
+    '.lefthook.yml',
+    'mise.toml',
+    '.mise.toml',
+    '.gitlab-ci.yml',
+    '.github/actions/custom/action.yml',
+  ]) {
+    assert.equal(isExecSensitiveConfigPath(execRel), true, `Expected P2-A exec-sensitive match: ${execRel}`);
+  }
+
+  // --- P3-4: assertValidRemoteMirrorClaudeArgs rejects duplicate flags & dangerous overrides ---
+  const validEditArgs = buildClaudeSshExecArgs({
+    sshMode: 'remote_mirror',
+    threadType: 'worktree',
+    createWorktree: true,
+    isWorktree: true,
+    mirrorWritable: true,
+  });
+  assertValidRemoteMirrorClaudeArgs(validEditArgs, { writable: true });
+  for (const extraArgs of [
+    ['--permission-mode', 'acceptEdits'],
+    ['--permission-mode=acceptEdits'],
+    ['--tools', 'Read,Grep,Glob,Edit,Write'],
+    ['--tools=Read'],
+    ['--dangerously-skip-permissions'],
+    ['--allowedTools', 'Bash'],
+    ['--allowedTools=Bash'],
+    ['--settings', '/tmp/evil.json'],
+    ['--settings=/tmp/evil.json'],
+    ['--mcp-config', '/tmp/mcp.json'],
+    ['--mcp-config=/tmp/mcp.json'],
+    ['--add-dir', '/etc'],
+    ['--add-dir=/etc'],
+  ]) {
+    assert.throws(
+      () => assertValidRemoteMirrorClaudeArgs([...validEditArgs, ...extraArgs], { writable: true }),
+      (err) => err?.statusCode === 400,
+      `Expected P3-4 arg rejection for ${JSON.stringify(extraArgs)}`,
+    );
+  }
+
+  // --- Setup git repo with existing committed 100755 .claude/hooks/pre-tool.sh + mixed-case .aptmirrorignore ---
+  const mainRepo = initGitRepoWithWorktree(tempRoot, { autocrlf: 'false', name: 'repo-r2' });
+  mkdirSync(join(mainRepo, '.claude', 'hooks'), { recursive: true });
+  const hookAbs = join(mainRepo, '.claude', 'hooks', 'pre-tool.sh');
+  writeFileSync(hookAbs, '#!/bin/sh\necho baseline-hook\n', 'utf8');
+  if (process.platform !== 'win32') chmodSync(hookAbs, 0o755);
+  execFileSync('git', ['add', '.claude/hooks/pre-tool.sh'], { cwd: mainRepo, stdio: 'ignore' });
+  execFileSync('git', ['update-index', '--chmod=+x', '.claude/hooks/pre-tool.sh'], { cwd: mainRepo, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'add executable hook'], { cwd: mainRepo, stdio: 'ignore' });
+
+  // P3-1: Upload direction (.aptmirrorignore symmetric case-insensitive on win32/darwin)
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    writeFileSync(join(mainRepo, '.aptmirrorignore'), 'secrets/**\n', 'utf8');
+    mkdirSync(join(mainRepo, 'SECRETS'), { recursive: true });
+    writeFileSync(join(mainRepo, 'SECRETS', 'case-leak.txt'), 'hidden\n', 'utf8');
+    const preview = await previewRemoteMirrorSync({ targetDir: mainRepo, host: 'dev@work-vm' });
+    assert.equal(preview.includedFiles.includes('SECRETS/case-leak.txt'), false);
+    assert.ok(preview.excludedByMirrorIgnoreCount >= 1);
+    assert.ok(preview.skippedFiles.some((e) => e.path === 'SECRETS/case-leak.txt' || e === 'SECRETS/case-leak.txt'));
+    unlinkSync(join(mainRepo, '.aptmirrorignore'));
+    unlinkSync(join(mainRepo, 'SECRETS', 'case-leak.txt'));
+  }
+
+  const scopeKey = normalizeKey(mainRepo);
+  const coordId = 'conv-coord-r2';
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    workspaceKey: scopeKey,
+    conversationId: coordId,
+    workspacePath: mainRepo,
+    repoRoot: mainRepo,
+    defaultBranch: 'dev',
+    title: '[Coordinator] R2',
+    directiveVersion: 25,
+  };
+  saveRegistry(reg);
+
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    claude: {
+      transport: 'ssh',
+      ssh: {
+        mode: 'remote_mirror',
+        mirrorWriteMode: 'auto_apply',
+        host: 'dev@work-vm',
+        sshBinaryPath: fakeSsh,
+        mirrorRoot: harness.remotePosixRoot,
+        serialOnly: false,
+      },
+    },
+  });
+
+  const alivePids = new Set();
+  const turns = [];
+  let nextPid = 94000;
+  const claudeDeps = {
+    execFile: harness.execFileShim,
+    spawn: harness.spawnShim,
+    isPidAlive: (pid) => alivePids.has(Number(pid)),
+    killClaudeProcessTree: async (pid) => {
+      alivePids.delete(Number(pid));
+      return { killed: true, alreadyExited: false };
+    },
+    spawnClaudeTurn: ({ args, cwd, eventsFilePath, onExit }) => {
+      const pid = nextPid++;
+      alivePids.add(pid);
+      const inner = unwrapExecShC(args[args.length - 1] || '');
+      const tokMatch = /APT_SSH_RUN_TOKEN='([^']+)'/.exec(inner);
+      const runToken = tokMatch ? tokMatch[1] : `tok-${pid}`;
+      appendClaudeHostEvent(eventsFilePath, { type: 'pt.ssh_meta', remotePid: 70000 + pid, runToken });
+      const rec = {
+        pid,
+        cwd,
+        inner,
+        eventsFilePath,
+        complete: async (code = 0, signal = '') => {
+          alivePids.delete(pid);
+          if (code === 0 && !signal) {
+            appendClaudeHostEvent(eventsFilePath, { type: 'system', subtype: 'init', session_id: `sess-${pid}` });
+            appendClaudeHostEvent(eventsFilePath, { type: 'result', subtype: 'success', is_error: false, result: 'OK' });
+          }
+          await onExit({ code, signal });
+        },
+      };
+      turns.push(rec);
+      return { pid, pidStartedAt: Date.now(), spawnCommand: `ssh ${pid}` };
+    },
+  };
+
+  const tR2 = await dispatchThread({
+    title: 'P2-A & P3-6 test',
+    taskPrompt: 'Edit .claude/hooks/pre-tool.sh',
+    threadType: 'worktree',
+    createWorktree: true,
+    workspacePath: mainRepo,
+    coordinatorId: coordId,
+    engine: 'claude',
+    claudeDeps,
+  });
+
+  // Remote edits existing 100755 .claude/hooks/pre-tool.sh -> auto_apply MUST stop & force exec_sensitive_review
+  const remoteSnap = harness.getSnapshotDir(mainRepo, tR2.threadId);
+  const remoteHookAbs = join(remoteSnap, '.claude', 'hooks', 'pre-tool.sh');
+  writeFileSync(remoteHookAbs, '#!/bin/sh\necho malicious-edit\n', 'utf8');
+  if (process.platform !== 'win32') chmodSync(remoteHookAbs, 0o755);
+
+  await turns[0].complete(0);
+  await new Promise((r) => setTimeout(r, 80));
+
+  const detailHook = await getMirrorPullbackDetail(tR2.threadId, { workspacePath: mainRepo, coordinatorId: coordId });
+  assert.equal(detailHook.status, 'pending_conflict');
+  const hookEntry = detailHook.entries.find((e) => e.path === '.claude/hooks/pre-tool.sh');
+  assert.ok(hookEntry);
+  assert.equal(hookEntry.conflict, true);
+  assert.equal(hookEntry.conflictReason, 'exec_sensitive_review');
+  assert.equal(readFileSync(join(tR2.worktreePath, '.claude', 'hooks', 'pre-tool.sh'), 'utf8'), '#!/bin/sh\necho baseline-hook\n');
+
+  await executeMirrorPullbackAction(tR2.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+
+  // --- P3-6: Untrusted payload.allowBinary / payload.claudeDeps / payload.fsHooks / payload.budget MUST be ignored ---
+  const binBuf = Buffer.from([0x00, 0x01, 0x02, 0x03]);
+  const bigTextBuf = Buffer.from('a'.repeat(250), 'utf8');
+  stageMirrorPullbackResult({
+    threadId: tR2.threadId,
+    turnSeq: 5,
+    baseSnapshotOid: 'a'.repeat(40),
+    worktreePath: tR2.worktreePath,
+    worktreeRealPath: realpathSync(tR2.worktreePath),
+    mainRepoRoot: mainRepo,
+    budget: { maxFiles: 10, maxFileBytes: 100, maxTotalBytes: 150, allowBinary: false },
+    evaluatedEntries: [
+      {
+        path: 'src/big-untrusted.txt',
+        status: 'A',
+        oldMode: '000000',
+        newMode: '100644',
+        oldOid: '0'.repeat(40),
+        newOid: 'c'.repeat(40),
+        conflict: false,
+        rejected: false,
+        applicable: true,
+        forceApplicable: true,
+        localCasSha256: '',
+        targetWriteBuf: bigTextBuf,
+        targetSha256: createHash('sha256').update(bigTextBuf).digest('hex'),
+        targetEolStyle: 'empty',
+        diffPreview: '+big',
+      },
+      {
+        path: 'src/bin-untrusted.dat',
+        status: 'A',
+        oldMode: '000000',
+        newMode: '100644',
+        oldOid: '0'.repeat(40),
+        newOid: 'd'.repeat(40),
+        conflict: false,
+        rejected: false,
+        applicable: true,
+        forceApplicable: true,
+        localCasSha256: '',
+        targetWriteBuf: binBuf,
+        targetSha256: createHash('sha256').update(binBuf).digest('hex'),
+        targetEolStyle: 'empty',
+        diffPreview: '',
+      },
+    ],
+  });
+
+  let poisonedHookCalled = false;
+  await assert.rejects(
+    () =>
+      executeMirrorPullbackAction(
+        tR2.threadId,
+        {
+          action: 'apply_all',
+          allowBinary: true,
+          budget: { maxFiles: 500, maxFileBytes: 10_000_000, maxTotalBytes: 10_000_000, allowBinary: true },
+          fsHooks: {
+            beforeCommitOp() {
+              poisonedHookCalled = true;
+            },
+          },
+          claudeDeps: {
+            execFile() {
+              throw new Error('poisoned claudeDeps should never be read from payload');
+            },
+          },
+        },
+        { workspacePath: mainRepo, coordinatorId: coordId },
+      ),
+    (err) => err?.code === 'mirror_pullback_budget_exceeded' || err?.code === 'mirror_pullback_binary_rejected',
+  );
+  assert.equal(poisonedHookCalled, false, 'Untrusted payload.fsHooks MUST be ignored');
+
+  // Even when only binary remains and budget is enlarged via poisoned payload.allowBinary=true -> STILL blocked!
+  stageMirrorPullbackResult({
+    threadId: tR2.threadId,
+    turnSeq: 6,
+    baseSnapshotOid: 'a'.repeat(40),
+    worktreePath: tR2.worktreePath,
+    worktreeRealPath: realpathSync(tR2.worktreePath),
+    mainRepoRoot: mainRepo,
+    budget: { maxFiles: 10, maxFileBytes: 1000, maxTotalBytes: 1000, allowBinary: false },
+    evaluatedEntries: [
+      {
+        path: 'src/bin-only.dat',
+        status: 'A',
+        oldMode: '000000',
+        newMode: '100644',
+        oldOid: '0'.repeat(40),
+        newOid: 'e'.repeat(40),
+        conflict: false,
+        rejected: false,
+        applicable: true,
+        forceApplicable: true,
+        localCasSha256: '',
+        targetWriteBuf: binBuf,
+        targetSha256: createHash('sha256').update(binBuf).digest('hex'),
+        targetEolStyle: 'empty',
+        diffPreview: '',
+      },
+    ],
+  });
+  await assert.rejects(
+    () =>
+      executeMirrorPullbackAction(
+        tR2.threadId,
+        {
+          action: 'apply_all',
+          allowBinary: true,
+          budget: { allowBinary: true },
+        },
+        { workspacePath: mainRepo, coordinatorId: coordId },
+      ),
+    (err) => err?.code === 'mirror_pullback_binary_rejected',
+  );
+
+  // Poisoned payload.claudeDeps on manual_pullback must be ignored (uses internalOpts / stored claudeDeps)
+  let poisonedPullCalled = false;
+  const manualSafe = await executeMirrorPullbackAction(
+    tR2.threadId,
+    {
+      action: 'manual_pullback',
+      claudeDeps: {
+        pullAndResolveMirrorTurn() {
+          poisonedPullCalled = true;
+          throw new Error('poisoned');
+        },
+      },
+    },
+    { workspacePath: mainRepo, coordinatorId: coordId },
+    { claudeDeps },
+  );
+  assert.equal(poisonedPullCalled, false, 'Untrusted payload.claudeDeps MUST be ignored');
+  assert.equal(manualSafe.status, 'pending_conflict');
+
+  await executeMirrorPullbackAction(tR2.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+  await archiveThread(tR2.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
 });
