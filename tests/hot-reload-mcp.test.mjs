@@ -308,6 +308,7 @@ function createHotReloadFrontendVm({
     Array,
     Object,
     Set,
+    Map,
     Math,
     JSON,
     window: {
@@ -338,7 +339,6 @@ function createHotReloadFrontendVm({
     readSettingsSlotValue: () => 'inherit',
     loadSettingsData: async () => true,
     refreshBoard: async () => {},
-    isSettingsDraftDirty: () => false,
     validateRebindTargetId: () => ({ ok: true, targetId: '' }),
     syncRebindModalPreview: () => {},
     setMemoryDirty: () => {},
@@ -370,6 +370,19 @@ function createHotReloadFrontendVm({
     let lastMemoryTopicsKey = '';
     let openThreadObj = null;
     let settingsDirtyByUser = false;
+    let mockSettingsDraftDirty = false;
+    const composerDraftsByThread = new Map();
+    const decisionCustomDrafts = new Map();
+    let selectedComposerQuoteId = '';
+    let pendingComposerAttachments = [];
+    let activeSlashSkill = null;
+    const composerInputEl = document.getElementById('composer-input');
+    function getComposerInputEl() {
+      return composerInputEl;
+    }
+    function isSettingsDraftDirty() {
+      return Boolean(mockSettingsDraftDirty);
+    }
     let sidecarFetchSupportsSignal = null;
     let pluginUpdateState = null;
     let pluginUpdateChecking = false;
@@ -433,6 +446,7 @@ function createHotReloadFrontendVm({
       I18N,
       EXPECTED_SERVER_API_REVISION,
       supportsHotReloadMcp,
+      hasUnsavedPanelDrafts,
       inspectServerInfo,
       renderBoardDriftNotice,
       renderUpdateCard,
@@ -441,6 +455,14 @@ function createHotReloadFrontendVm({
       triggerPanelRefreshForHotReload,
       setLocale(loc) { curLocale = loc; renderBoardDriftNotice(); renderUpdateCard(); },
       setSettingsScreenOpen(v) { settingsScreenOpen = Boolean(v); },
+      setSettingsDirtyByUser(v) { settingsDirtyByUser = Boolean(v); },
+      setSettingsDraftDirty(v) { mockSettingsDraftDirty = Boolean(v); },
+      setSelectedComposerQuoteId(v) { selectedComposerQuoteId = String(v || ''); },
+      setPendingComposerAttachments(arr) { pendingComposerAttachments = Array.isArray(arr) ? arr : []; },
+      setActiveSlashSkill(v) { activeSlashSkill = v || null; },
+      setComposerInputText(v) { composerInputEl.value = String(v || ''); },
+      composerDraftsByThread,
+      decisionCustomDrafts,
       setActiveModalCtx(v) { activeModalCtx = v; },
       async triggerModalConfirm() { return elModalConfirm.trigger('click'); },
       getState() {
@@ -452,6 +474,7 @@ function createHotReloadFrontendVm({
           updateStatusNotice,
           mcpHotReloadInFlight,
           mcpHotReloadPanelRefreshPending,
+          hotReloadRefreshConfirmPending,
         };
       },
     };
@@ -519,17 +542,27 @@ test('Inflight guard: atomic runtime inflight writes, symlink/stale/cross-boot c
     pluginRoot: join(tempRoot, 'other-plugin'),
   });
 
-  // Symlink guard for inflight file
+  // Symlink guard for inflight file & P3-6 dead-PID .tmp cleanup
   const outsideJson = join(tempRoot, 'outside-inflight.json');
   writeFileSync(
     outsideJson,
     JSON.stringify({ kind: 'mcp_inflight', pid: 51099, inFlightCount: 1 }),
     'utf8',
   );
+  const deadTmpName = `mcp-${deadPid}.inflight.json.${deadPid}.1700000000000.dead01.tmp`;
+  const liveTmpName = `mcp-${alivePid}.inflight.json.${alivePid}.1700000000000.live01.tmp`;
+  writeFileSync(join(runtimeDir, deadTmpName), '{"stale":true}\n', 'utf8');
+  writeFileSync(join(runtimeDir, liveTmpName), '{"live":true}\n', 'utf8');
   let symCreated = false;
+  let symTmpCreated = false;
   try {
     symlinkSync(outsideJson, join(runtimeDir, 'mcp-51099.inflight.json'));
     symCreated = true;
+    symlinkSync(
+      outsideJson,
+      join(runtimeDir, `mcp-${deadPid}.inflight.json.${deadPid}.1700000000001.sym01.tmp`),
+    );
+    symTmpCreated = true;
   } catch {
     // Windows without symlink privilege skips symlink creation cleanly
   }
@@ -548,7 +581,13 @@ test('Inflight guard: atomic runtime inflight writes, symlink/stale/cross-boot c
   assert.equal(existsSync(join(runtimeDir, `mcp-${staleTtlPid}.inflight.json`)), false);
   assert.equal(existsSync(join(runtimeDir, `mcp-${prevBootPid}.inflight.json`)), false);
   assert.equal(existsSync(join(runtimeDir, `mcp-${otherPluginPid}.inflight.json`)), true);
+  assert.equal(existsSync(join(runtimeDir, deadTmpName)), false, 'P3-6 dead-PID .tmp must be swept');
+  assert.ok(readRes.cleanedFiles.includes(deadTmpName));
+  assert.equal(existsSync(join(runtimeDir, liveTmpName)), true, 'P3-6 live-PID .tmp must be preserved');
   if (symCreated) {
+    assert.equal(existsSync(outsideJson), true);
+  }
+  if (symTmpCreated) {
     assert.equal(existsSync(outsideJson), true);
   }
 
@@ -564,7 +603,10 @@ test('Inflight guard: atomic runtime inflight writes, symlink/stale/cross-boot c
   assert.equal(idleRes.totalInFlightCount, 0);
   assert.deepEqual(idleRes.activePids, []);
 
-  // 2. Real mcp/server.mjs tools/call inflight tracking (barrier-controlled concurrent refcounting 0 -> 1 -> 2 -> 1 -> 0)
+  // 2. Real mcp/server.mjs tools/call inflight tracking + P2-1 heartbeat refresh + clean timer stop
+  const serverSrc = readFileSync(join(REPO_ROOT, 'mcp', 'server.mjs'), 'utf8');
+  assert.match(serverSrc, /30_000/, 'Default MCP inflight heartbeat must be 30_000ms');
+  assert.match(serverSrc, /\.unref\(\)/, 'Inflight heartbeat interval must call .unref()');
   const storeModuleUrl = pathToFileURL(join(REPO_ROOT, 'lib', 'store.mjs')).href;
   const barrierDir = join(tempRoot, 'mcp-barrier');
   mkdirSync(barrierDir, { recursive: true });
@@ -620,6 +662,7 @@ await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'mcp', 'server.mjs')
         ANTIGRAVITY_GEMINI_DIR: geminiDir,
         ANTIGRAVITY_APP_DATA_DIR: appDataDir,
         PROJECT_THREADS_PLUGIN_ROOT: pluginDir,
+        APT_MCP_INFLIGHT_HEARTBEAT_MS: '60',
       },
       { tempRoot },
     ),
@@ -677,15 +720,31 @@ await import(pathToFileURL(${JSON.stringify(join(REPO_ROOT, 'mcp', 'server.mjs')
   }
   assert.equal(existsSync(entered1File), true);
   assert.equal(existsSync(inflightPath), true, 'mcp-<pid>.inflight.json must exist while tools/call executes');
-  const midInflight = JSON.parse(readFileSync(inflightPath, 'utf8'));
-  assert.equal(midInflight.inFlightCount, 1);
-  assert.deepEqual(midInflight.tools, ['list_threads']);
+  const midInflight1 = JSON.parse(readFileSync(inflightPath, 'utf8'));
+  assert.equal(midInflight1.inFlightCount, 1);
+  assert.deepEqual(midInflight1.tools, ['list_threads']);
 
-  // Release tool barrier -> finally must clean mcp-<pid>.inflight.json back to 0 / removed
+  // P2-1: Hold barrier across multiple heartbeat intervals -> updatedAt advances while startedAt stays fixed
+  await new Promise((r) => setTimeout(r, 240));
+  const midInflight2 = JSON.parse(readFileSync(inflightPath, 'utf8'));
+  assert.equal(midInflight2.startedAt, midInflight1.startedAt);
+  assert.ok(
+    Date.parse(midInflight2.updatedAt) > Date.parse(midInflight1.updatedAt),
+    `Expected heartbeat updatedAt (${midInflight2.updatedAt}) > initial (${midInflight1.updatedAt})`,
+  );
+  const hbAliveRes = readActiveMcpInflightStates(stateDir, {
+    pluginRoot: pluginDir,
+    staleTtlMs: 140,
+  });
+  assert.equal(hbAliveRes.totalInFlightCount, 1, 'Fresh heartbeat must prevent false TTL expiry on long tools');
+
+  // Release tool barrier -> finally must clean mcp-<pid>.inflight.json back to 0 / removed and stop timer
   writeFileSync(releaseFile, 'go', 'utf8');
   const listResp = await listPromise;
   assert.ok(listResp.result);
   assert.equal(existsSync(inflightPath), false, 'mcp-<pid>.inflight.json must be removed once inFlightToolCalls reaches 0');
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(existsSync(inflightPath), false, 'Heartbeat timer must stay cleared after tool call completes');
 
   const exitDone = new Promise((resolveExit) => child.once('exit', resolveExit));
   child.stdin.end();
@@ -919,8 +978,54 @@ test('hotReloadAptMcp + POST /api/hot_reload: test-isolation skip, 409 busy/conc
   assert.equal(failRes.fallbackManual, true);
   assert.equal(failRes.errorCode, 'mcp_states_failed');
 
-  // 5. Success with mock HTTP LS + snapshot swap -> clears drift and pending-reload.json
-  const okLs = await startMockLsServer(t, async (entry) => {
+  // 4b. P3-5: driftMonitor.check throwing MUST NOT bubble uncaught exception
+  const crashDriftRes = await hotReloadAptMcp({
+    pluginRoot: pluginDir,
+    stateDir,
+    isProcessAlive: isAlive,
+    endpoint: failLs.endpoint,
+    driftMonitor: {
+      check() {
+        throw new Error('simulated drift monitor boom');
+      },
+    },
+  });
+  assert.equal(crashDriftRes.ok, false);
+  assert.equal(crashDriftRes.errorCode, 'mcp_states_failed');
+
+  // 4c. P3-1: TOCTOU inflight emerging during GetMcpServerStates MUST abort before RefreshMcpServers (409)
+  let toctouRefreshCalls = 0;
+  const toctouRes = await hotReloadAptMcp({
+    pluginRoot: pluginDir,
+    stateDir,
+    isProcessAlive: isAlive,
+    resolveEndpoint: () => ({ address: '127.0.0.1:1', csrfToken: 't' }),
+    lsClient: {
+      getMcpServerStates: async () => {
+        writeMcpInflightState(stateDir, oldPid, {
+          inFlightCount: 1,
+          tools: ['manage_tasks'],
+          pluginRoot: pluginDir,
+        });
+        return {
+          states: [{ spec: { serverName: 'apt_coordinator', pluginRoot: pluginDir } }],
+        };
+      },
+      refreshMcpServer: async () => {
+        toctouRefreshCalls += 1;
+      },
+    },
+  });
+  assert.equal(toctouRes.ok, false);
+  assert.equal(toctouRes.statusCode, 409);
+  assert.equal(toctouRes.errorCode, 'mcp_busy_inflight');
+  assert.equal(toctouRes.fallbackManual, false);
+  assert.equal(toctouRefreshCalls, 0);
+  removeMcpInflightState(stateDir, oldPid);
+
+  // 4d. P2-2: oldPid exits after RefreshMcpServers but NO new process starts (activeCount === 0)
+  // MUST return mcp_reload_timeout + fallbackManual: true and MUST NOT clear pending-reload.json
+  const crashLs = await startMockLsServer(t, async (entry) => {
     if (entry.url.endsWith('/GetMcpServerStates')) {
       return {
         status: 200,
@@ -932,12 +1037,64 @@ test('hotReloadAptMcp + POST /api/hot_reload: test-isolation skip, 409 busy/conc
     if (entry.url.endsWith('/RefreshMcpServers')) {
       setTimeout(() => {
         alivePids.delete(oldPid);
-        alivePids.add(newPid);
+      }, 20);
+      return { status: 200, body: {} };
+    }
+    return { status: 404, body: {} };
+  });
+  const crashTimeoutRes = await hotReloadAptMcp({
+    pluginRoot: pluginDir,
+    stateDir,
+    isProcessAlive: isAlive,
+    endpoint: crashLs.endpoint,
+    maxWaitMs: 120,
+    pollIntervalMs: 20,
+  });
+  assert.equal(crashTimeoutRes.ok, false);
+  assert.equal(crashTimeoutRes.errorCode, 'mcp_reload_timeout');
+  assert.equal(crashTimeoutRes.fallbackManual, true);
+  assert.equal(crashTimeoutRes.mcpHotReloaded, false);
+  assert.deepEqual(crashTimeoutRes.activePids, []);
+  assert.ok(
+    readPendingReload({ pluginRoot: pluginDir, stateDir }),
+    'P2-2 MUST NOT clear pending-reload.json when new MCP process failed to appear (activeCount === 0)',
+  );
+
+  // Re-seed drifted oldPid before step 5 normal hot-reload
+  alivePids.add(oldPid);
+  writeMcpRuntimeSnapshot({
+    pluginRoot: pluginDir,
+    stateDir,
+    pid: oldPid,
+    ppid: 1,
+    driftMonitor: monOld,
+  });
+
+  // 5. Success with mock HTTP LS + snapshot swap -> clears drift and pending-reload.json
+  const otherPluginDir = join(tempRoot, 'other-plugin-collision');
+  createFakePluginTree(otherPluginDir, '1.0.0', 'other');
+  let nextSpawnedPid = newPid;
+  const okLs = await startMockLsServer(t, async (entry) => {
+    if (entry.url.endsWith('/GetMcpServerStates')) {
+      return {
+        status: 200,
+        body: {
+          states: [
+            { spec: { serverName: 'other_plugin_mcp', pluginRoot: otherPluginDir } },
+            { spec: { serverName: 'apt_coordinator', pluginRoot: pluginDir } },
+          ],
+        },
+      };
+    }
+    if (entry.url.endsWith('/RefreshMcpServers')) {
+      setTimeout(() => {
+        alivePids.delete(oldPid);
+        alivePids.add(nextSpawnedPid);
         const monNew = createDriftMonitor({ pluginRoot: pluginDir, throttleMs: 0 });
         writeMcpRuntimeSnapshot({
           pluginRoot: pluginDir,
           stateDir,
-          pid: newPid,
+          pid: nextSpawnedPid,
           ppid: 1,
           driftMonitor: monNew,
         });
@@ -950,11 +1107,13 @@ test('hotReloadAptMcp + POST /api/hot_reload: test-isolation skip, 409 busy/conc
   const okRes = await hotReloadAptMcp({
     pluginRoot: pluginDir,
     stateDir,
+    serverName: 'other_plugin_mcp',
     isProcessAlive: isAlive,
     endpoint: okLs.endpoint,
     maxWaitMs: 1500,
     pollIntervalMs: 20,
   });
+  assert.equal(okLs.requests.filter((r) => r.url.endsWith('/RefreshMcpServers')).at(-1).body.serverName, 'apt_coordinator');
   assert.equal(okRes.ok, true);
   assert.equal(okRes.action, 'hot_reload');
   assert.equal(okRes.serverName, 'apt_coordinator');
@@ -1123,16 +1282,36 @@ process.stdin.on('end', () => server.close(() => process.exit(0)));
   assert.ok(busyJson.serverInfo.capabilities.includes('hot_reload_mcp'));
   removeMcpInflightState(stateDir, process.pid);
 
-  // Clean POST /api/hot_reload succeeds against mock HTTP LS
+  // Clean POST /api/hot_reload with a genuine alive OS process + P2-3 ignoring client serverName override
+  const realLiveMcpDummy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10000)'], {
+    stdio: 'ignore',
+  });
+  t.after(() => {
+    try {
+      if (realLiveMcpDummy.exitCode === null) realLiveMcpDummy.kill();
+    } catch {
+      // Ignore cleanup errors
+    }
+  });
+  nextSpawnedPid = realLiveMcpDummy.pid;
+  const refreshCountBeforeHttp = okLs.requests.filter((r) => r.url.endsWith('/RefreshMcpServers')).length;
+
   const okHttp = await fetch(`${baseUrl}/api/hot_reload`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify({ serverName: 'other_plugin_mcp' }),
   });
   const okJson = await okHttp.json();
   assert.equal(okJson.ok, true);
   assert.equal(okJson.action, 'hot_reload');
-  assert.equal(okJson.serverName, 'apt_coordinator');
+  assert.equal(
+    okJson.serverName,
+    'apt_coordinator',
+    'P2-3: HTTP POST /api/hot_reload MUST ignore client-supplied serverName',
+  );
+  const httpRefreshReqs = okLs.requests.filter((r) => r.url.endsWith('/RefreshMcpServers')).slice(refreshCountBeforeHttp);
+  assert.equal(httpRefreshReqs.length, 1);
+  assert.deepEqual(httpRefreshReqs[0].body, { serverName: 'apt_coordinator' });
   assert.equal(okJson.mcpHotReloaded, true);
   assert.equal(okJson.versionDrifted, false);
   assert.equal(okJson.serverInfo.apiRevision, 35);
@@ -1177,6 +1356,12 @@ test('applyPluginUpdate: auto fail-open MCP hot-reload succeeds, survives failur
   assert.equal(applyOk.updated, true);
   assert.equal(applyOk.currentVersion, '2.8.1');
   assert.ok(invokedWith);
+  assert.ok(
+    invokedWith.getStatesTimeoutMs <= 1500 &&
+      invokedWith.refreshTimeoutMs <= 2000 &&
+      invokedWith.maxWaitMs <= 1200,
+    'P3-3: auto hot-reload total budget must fit <= 5s',
+  );
   assert.equal(applyOk.hotReloadResult?.ok, true);
   assert.equal(applyOk.hotReloadResult?.mcpHotReloaded, true);
   const pending1 = readPendingReload({ pluginRoot: pluginSandbox, stateDir });
@@ -1478,7 +1663,54 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
   assert.equal(vmPartial.getEl('btn-update-refresh-panel').hidden, false);
   assert.equal(vmPartial.toastCalls.at(-1).tone, 'warn');
 
-  // Explicit user click triggers panel reload
-  vmPartial.api.triggerPanelRefreshForHotReload();
+  // Explicit user click with NO unsaved drafts triggers panel reload immediately
+  assert.equal(vmPartial.api.hasUnsavedPanelDrafts(), false);
+  const directReloadRes = { ...vmPartial.api.triggerPanelRefreshForHotReload() };
   assert.equal(reloadCount, 1);
+  assert.deepEqual(directReloadRes, { ok: true, confirmRequired: false, reloaded: true });
+
+  // P2-4-1: Non-empty composerDraftsByThread requires 2-step in-DOM confirm (1st click warns & stays put, 2nd click reloads)
+  vmPartial.api.composerDraftsByThread.set('thr-1', { segments: [{ type: 'text', text: 'unsent draft' }] });
+  assert.equal(vmPartial.api.hasUnsavedPanelDrafts(), true);
+  await vmPartial.getEl('btn-board-drift-refresh').trigger('click');
+  assert.equal(reloadCount, 1, 'First click with composerDraftsByThread MUST NOT reload');
+  assert.equal(vmPartial.api.getState().hotReloadRefreshConfirmPending, true);
+  assert.equal(vmPartial.getEl('btn-board-drift-refresh').textContent, '确认刷新（将丢弃草稿）');
+  assert.equal(vmPartial.getEl('btn-board-drift-refresh').classList.contains('is-confirm-discard'), true);
+  assert.equal(vmPartial.getEl('btn-update-refresh-panel').textContent, '确认刷新（将丢弃草稿）');
+  assert.equal(vmPartial.getEl('btn-update-refresh-panel').classList.contains('is-confirm-discard'), true);
+  assert.equal(vmPartial.toastCalls.at(-1).tone, 'warn');
+  // Polling re-render preserves confirm state
+  vmPartial.api.renderBoardDriftNotice();
+  vmPartial.api.renderUpdateCard();
+  assert.equal(vmPartial.getEl('btn-board-drift-refresh').textContent, '确认刷新（将丢弃草稿）');
+  await vmPartial.getEl('btn-board-drift-refresh').trigger('click');
+  assert.equal(reloadCount, 2, 'Second click MUST proceed with reload');
+  assert.equal(vmPartial.api.getState().hotReloadRefreshConfirmPending, false);
+  vmPartial.api.composerDraftsByThread.clear();
+
+  // P2-4-2: Non-empty decisionCustomDrafts + 3-locale button copy
+  vmPartial.api.decisionCustomDrafts.set('dec-9', 'approve after rebase');
+  vmPartial.api.setLocale('en');
+  assert.equal(vmPartial.api.hasUnsavedPanelDrafts(), true);
+  const decFirst = { ...vmPartial.api.triggerPanelRefreshForHotReload() };
+  assert.deepEqual(decFirst, { ok: false, confirmRequired: true, reloaded: false });
+  assert.equal(reloadCount, 2);
+  assert.equal(vmPartial.getEl('btn-board-drift-refresh').textContent, 'Confirm Reload (Discard Drafts)');
+  vmPartial.api.setLocale('zh-TW');
+  assert.equal(vmPartial.getEl('btn-board-drift-refresh').textContent, '確認重新整理（將捨棄草稿）');
+  const decSecond = { ...vmPartial.api.triggerPanelRefreshForHotReload() };
+  assert.deepEqual(decSecond, { ok: true, confirmRequired: false, reloaded: true });
+  assert.equal(reloadCount, 3);
+  vmPartial.api.decisionCustomDrafts.clear();
+
+  // P2-4-3: Dirty Settings draft guards panel refresh in Settings card button click
+  vmPartial.api.setLocale('zh-CN');
+  vmPartial.api.setSettingsDraftDirty(true);
+  assert.equal(vmPartial.api.hasUnsavedPanelDrafts(), true);
+  await vmPartial.getEl('btn-update-refresh-panel').trigger('click');
+  assert.equal(reloadCount, 3, 'First click with dirty settings MUST NOT reload');
+  assert.equal(vmPartial.getEl('btn-update-refresh-panel').textContent, '确认刷新（将丢弃草稿）');
+  await vmPartial.getEl('btn-update-refresh-panel').trigger('click');
+  assert.equal(reloadCount, 4, 'Second click with dirty settings confirms discard & reloads');
 });
