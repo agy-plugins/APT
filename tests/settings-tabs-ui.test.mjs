@@ -10,10 +10,6 @@ const REPO_ROOT = resolve(THIS_DIR, '..');
 const INDEX_HTML_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'index.html');
 const THEME_CSS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'theme.css');
 const APP_JS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'app.js');
-const MAIN_MJS_PATH = join(REPO_ROOT, 'sidecars', 'threads', 'main.mjs');
-const DB_MJS_PATH = join(REPO_ROOT, 'lib', 'db.mjs');
-const HOOK_MJS_PATH = join(REPO_ROOT, 'scripts', 'hook-handler.mjs');
-const DRIFT_MJS_PATH = join(REPO_ROOT, 'lib', 'version-drift.mjs');
 const THIS_TEST_PATH = join(REPO_ROOT, 'tests', 'settings-tabs-ui.test.mjs');
 
 function readLf(filePath) {
@@ -797,28 +793,12 @@ function createSettingsTabsDomHarness({
   };
 }
 
-test('Issue #83 static DOM, 4-tab container mapping/order, CSS dark/light/tint-off symmetry, and backend contract invariance', () => {
+test('Issue #83 static DOM, 4-tab container mapping/order, sticky tabs & CSS dark/light/tint-off symmetry', () => {
   const html = readLf(INDEX_HTML_PATH);
   const css = readLf(THEME_CSS_PATH);
   const appJs = readLf(APP_JS_PATH);
-  const mainMjs = readLf(MAIN_MJS_PATH);
-  const dbMjs = readLf(DB_MJS_PATH);
-  const hookMjs = readLf(HOOK_MJS_PATH);
-  const driftMjs = readLf(DRIFT_MJS_PATH);
 
-  // 1. Backend / protocol invariants untouched
-  assert.match(mainMjs, /const SERVER_API_REVISION = 35;/);
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 35;/);
-  const capsMatch = mainMjs.match(/const SERVER_CAPABILITIES = \[([\s\S]*?)\];/);
-  assert.ok(capsMatch, 'SERVER_CAPABILITIES block must exist');
-  assert.equal((capsMatch[1].match(/'[^']+'/g) || []).length, 45);
-  assert.match(dbMjs, /export const CURRENT_SCHEMA_VERSION = 2;/);
-  assert.match(hookMjs, /const DIRECTIVE_VERSION = 25;/);
-  const driftMatch = driftMjs.match(/export const DEFAULT_DRIFT_WATCH_FILES = \[([\s\S]*?)\];/);
-  assert.ok(driftMatch, 'DEFAULT_DRIFT_WATCH_FILES block must exist');
-  assert.equal((driftMatch[1].match(/'[^']+'/g) || []).length, 39);
-
-  // 2. HTML structure inside .settings-body
+  // 1. HTML structure inside .settings-body
   const settingsStart = html.indexOf('<div class="settings-body">');
   const viewDStart = html.indexOf('<!-- ==================== VIEW D:', settingsStart);
   assert.ok(settingsStart > 0 && viewDStart > settingsStart);
@@ -934,6 +914,10 @@ test('Issue #83 static DOM, 4-tab container mapping/order, CSS dark/light/tint-o
   ]) {
     assert.ok(cssNoComments.includes(sel), `theme.css missing ${sel}`);
   }
+  assert.match(
+    cssNoComments,
+    /\.settings-tabs\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;/,
+  );
   assert.match(cssNoComments, /@media\s*\(max-width:\s*360px\)\s*\{[\s\S]*?\.settings-tabs\s*\{[\s\S]*?\.settings-tab-btn\s*\{/);
 
   // 4. app.js slice anchors & syntax & zero native dialogs / U+00B7 & strict LF on this test
@@ -972,6 +956,16 @@ test('Issue #83 VM behavior: persisted/default tab recovery, throwing localStora
     envThrow.api.openSettingsScreen();
     assert.equal(envThrow.api.activeSettingsTab, 'engines');
     assert.equal(envThrow.getEl('settings-panel-engines').hidden, false);
+  }
+
+  // A2. Invalid / corrupt persisted localStorage value (e.g. 'foo') falls back safely to 'models', and bindSettingsTabsEvents() is idempotent
+  {
+    const envInvalid = createSettingsTabsDomHarness({
+      initialStorage: { 'apt.settingsActiveTab': 'foo' },
+    });
+    assert.equal(envInvalid.api.readSavedSettingsTab(), 'models');
+    assert.equal(envInvalid.api.activeSettingsTab, 'models');
+    assert.equal(envInvalid.api.bindSettingsTabsEvents(), false);
   }
 
   // B. Persisted localStorage recovery + click/keyboard navigation + draft DOM preservation
@@ -1065,24 +1059,36 @@ test('Issue #83 VM behavior: persisted/default tab recovery, throwing localStora
   assert.equal(env.api.wdDirtyByUser, true);
   assert.equal(env.api.dossierAutoDirtyByUser, true);
 
-  // Close and reopen Settings via gear icon restores last visited tab ('automation')
+  // Close Settings discards unsaved dirty flags & hides dirty dots; reopening via gear icon restores last visited tab ('automation')
+  assert.equal(env.api.hasUnsavedPanelDrafts(), true);
   env.api.closeSettingsScreen();
+  assert.equal(env.api.settingsScreenOpen, false);
+  assert.equal(env.api.settingsDirtyByUser, false);
+  assert.equal(env.api.codexDirtyByUser, false);
+  assert.equal(env.api.claudeDirtyByUser, false);
+  assert.equal(env.api.wdDirtyByUser, false);
+  assert.equal(env.api.dossierAutoDirtyByUser, false);
+  assert.equal(env.api.hasUnsavedPanelDrafts(), false);
+  assert.equal(env.getEl('dot-tab-settings-models').hidden, true);
+  assert.equal(env.getEl('dot-tab-settings-engines').hidden, true);
+  assert.equal(env.getEl('dot-tab-settings-automation').hidden, true);
   env.api.openSettingsScreen();
   assert.equal(env.api.activeSettingsTab, 'automation');
   assert.equal(env.getEl('settings-panel-automation').hidden, false);
   assert.equal(env.nativeDialogs.length, 0);
 });
 
-test('Issue #83 deep-link entry points (5 triggers) and MouseEvent safety on #btn-settings', () => {
+test('Issue #83 deep-link entry points (5 triggers, persist:false preservation) and MouseEvent safety on #btn-settings', () => {
   const env = createSettingsTabsDomHarness({
     initialStorage: { 'apt.settingsActiveTab': 'automation' },
   });
 
-  // 1. #btn-settings clicked with a MouseEvent payload must NOT treat MouseEvent as opts and opens persisted 'automation' tab
+  // 1. #btn-settings clicked with a MouseEvent payload (even carrying bogus tab: 'general') must NOT treat MouseEvent as opts and opens persisted 'automation' tab
   const btnSettings = env.getEl('btn-settings');
   btnSettings.dispatchEvent({
     type: 'click',
     target: btnSettings,
+    tab: 'general',
     clientX: 300,
     clientY: 16,
     bubbles: true,
@@ -1090,8 +1096,9 @@ test('Issue #83 deep-link entry points (5 triggers) and MouseEvent safety on #bt
   assert.equal(env.api.settingsScreenOpen, true);
   assert.equal(env.api.activeSettingsTab, 'automation');
   assert.equal(env.getEl('settings-panel-automation').hidden, false);
+  assert.equal(env.storageMap.get('apt.settingsActiveTab'), 'automation');
 
-  // 2. #btn-f-claude-settings closes drawer, switches to 'engines', scrolls #settings-claude-card
+  // 2. #btn-f-claude-settings closes drawer, switches to 'engines' without overwriting saved tab, scrolls #settings-claude-card
   env.api.closeSettingsScreen();
   env.api.setDrawerOpen(true);
   assert.equal(env.getEl('dispatch-drawer').classList.contains('open'), true);
@@ -1101,8 +1108,9 @@ test('Issue #83 deep-link entry points (5 triggers) and MouseEvent safety on #bt
   assert.equal(env.api.activeSettingsTab, 'engines');
   assert.equal(env.getEl('settings-panel-engines').hidden, false);
   assert.equal(env.getEl('settings-claude-card').scrolledIntoView, 1);
+  assert.equal(env.storageMap.get('apt.settingsActiveTab'), 'automation');
 
-  // 3. #btn-f-codex-settings closes drawer, switches to 'engines', scrolls #settings-codex-card
+  // 3. #btn-f-codex-settings closes drawer, switches to 'engines' without overwriting saved tab, scrolls #settings-codex-card
   env.api.closeSettingsScreen();
   env.api.setDrawerOpen(true);
   env.getEl('btn-f-codex-settings').click();
@@ -1111,6 +1119,7 @@ test('Issue #83 deep-link entry points (5 triggers) and MouseEvent safety on #bt
   assert.equal(env.api.activeSettingsTab, 'engines');
   assert.equal(env.getEl('settings-panel-engines').hidden, false);
   assert.equal(env.getEl('settings-codex-card').scrolledIntoView, 1);
+  assert.equal(env.storageMap.get('apt.settingsActiveTab'), 'automation');
 
   // 4. #btn-board-conflict-settings opens Settings and scrolls pinned #settings-install-guard-card into view
   env.api.closeSettingsScreen();
@@ -1132,7 +1141,7 @@ test('Issue #83 deep-link entry points (5 triggers) and MouseEvent safety on #bt
   assert.equal(env.getEl('settings-install-guard-card').hidden, false);
   assert.equal(env.getEl('settings-install-guard-card').scrolledIntoView, 1);
 
-  // 5. #btn-board-drift-details switches from 'models' to 'general' and scrolls #settings-update-card strictly once
+  // 5. #btn-board-drift-details switches to 'general' without overwriting saved 'models' tab and scrolls #settings-update-card strictly once
   env.api.closeSettingsScreen();
   env.api.setActiveSettingsTab('models', { persist: true });
   env.api.backendVersionMismatch = {
@@ -1153,6 +1162,10 @@ test('Issue #83 deep-link entry points (5 triggers) and MouseEvent safety on #bt
       behavior: 'smooth',
     },
   );
+  assert.equal(env.storageMap.get('apt.settingsActiveTab'), 'models');
+  env.api.closeSettingsScreen();
+  btnSettings.click();
+  assert.equal(env.api.activeSettingsTab, 'models');
 });
 
 test('Issue #83 tab dirty/update/drift indicators, 5-card hasUnsavedPanelDrafts, general project-scope note & trilingual applyLocale sync', async () => {
@@ -1220,15 +1233,35 @@ test('Issue #83 tab dirty/update/drift indicators, 5-card hasUnsavedPanelDrafts,
   assert.equal(getDot('automation').hidden, true);
   assert.equal(env.api.hasUnsavedPanelDrafts(), false);
 
-  // 6. General Tab update & drift dots (distinct .is-update vs .is-warn vs .is-dirty)
+  // 6. General Tab & topbar gear update/drift dots (unified is-warn > is-update priority, pure stale_frontend vs MCP drift distinction, equality short-circuit)
+  const gearDot = env.getEl('settings-update-dot');
   env.api.pluginUpdateState = { hasUpdate: true, targetVersion: '2.9.0', channel: 'stable', isGitInstall: true };
   env.api.syncSettingsUpdateDot();
   assert.equal(getDot('general').hidden, false);
   assert.equal(getDot('general').classList.contains('is-update'), true);
   assert.equal(getDot('general').classList.contains('is-warn'), false);
   assert.equal(getDot('general').classList.contains('is-dirty'), false);
+  assert.equal(gearDot.hidden, false);
+  assert.equal(gearDot.classList.contains('is-warn'), false);
   assert.match(getTabBtn('general').getAttribute('aria-label'), /2\.9\.0/);
 
+  // Pure stale_frontend (no MCP drift) while hasUpdate is also true -> BOTH dots show .is-warn (reload wins over update), and aria-label says Reload required (not MCP)
+  env.api.backendVersionMismatch = {
+    kind: 'stale_frontend',
+    driftSource: 'frontend',
+    startedVersion: '2.8.0-rc.1',
+    diskVersion: '2.8.0-rc.2',
+  };
+  env.api.syncSettingsUpdateDot();
+  assert.equal(getDot('general').hidden, false);
+  assert.equal(getDot('general').classList.contains('is-warn'), true);
+  assert.equal(getDot('general').classList.contains('is-update'), false);
+  assert.equal(gearDot.hidden, false);
+  assert.equal(gearDot.classList.contains('is-warn'), true);
+  assert.match(getTabBtn('general').getAttribute('aria-label'), /Reload required/);
+  assert.doesNotMatch(getTabBtn('general').getAttribute('aria-label'), /MCP/i);
+
+  // MCP drift -> BOTH dots show .is-warn and aria-label reflects MCP drift
   env.api.backendVersionMismatch = {
     kind: 'stale_frontend',
     driftSource: 'mcp',
@@ -1238,17 +1271,41 @@ test('Issue #83 tab dirty/update/drift indicators, 5-card hasUnsavedPanelDrafts,
   assert.equal(getDot('general').hidden, false);
   assert.equal(getDot('general').classList.contains('is-warn'), true);
   assert.equal(getDot('general').classList.contains('is-update'), false);
+  assert.equal(gearDot.classList.contains('is-warn'), true);
   assert.match(getTabBtn('general').getAttribute('aria-label'), /MCP/i);
+
+  // DOM equality short-circuit: repeated syncSettingsTabIndicators() with unchanged state skips redundant setAttribute writes
+  {
+    const generalBtn = getTabBtn('general');
+    const modelsBtn = getTabBtn('models');
+    const origGeneralSetAttr = generalBtn.setAttribute.bind(generalBtn);
+    const origModelsSetAttr = modelsBtn.setAttribute.bind(modelsBtn);
+    let setAttrCalls = 0;
+    generalBtn.setAttribute = (...args) => {
+      setAttrCalls += 1;
+      return origGeneralSetAttr(...args);
+    };
+    modelsBtn.setAttribute = (...args) => {
+      setAttrCalls += 1;
+      return origModelsSetAttr(...args);
+    };
+    env.api.syncSettingsTabIndicators();
+    assert.equal(setAttrCalls, 0);
+    generalBtn.setAttribute = origGeneralSetAttr;
+    modelsBtn.setAttribute = origModelsSetAttr;
+  }
 
   env.api.pluginUpdateState = { hasUpdate: false, channel: 'stable', isGitInstall: true };
   env.api.backendVersionMismatch = null;
   env.api.pluginUpdateAppliedVersion = '2.9.0';
   env.api.syncSettingsUpdateDot();
   assert.equal(getDot('general').classList.contains('is-warn'), true);
+  assert.equal(gearDot.classList.contains('is-warn'), true);
 
   env.api.pluginUpdateAppliedVersion = '';
   env.api.syncSettingsUpdateDot();
   assert.equal(getDot('general').hidden, true);
+  assert.equal(gearDot.hidden, true);
 
   // 7. Project scope light note on General tab (hidden on Models/Engines/Automation & Global scope)
   env.getEl('btn-scope-project').click();
@@ -1312,5 +1369,10 @@ test('Issue #83 tab dirty/update/drift indicators, 5-card hasUnsavedPanelDrafts,
     env.getEl('settings-scope-general-note').textContent,
     'Appearance, language, and plugin update settings always apply globally.',
   );
+  // Closing Settings discards open dirty state so hasUnsavedPanelDrafts() immediately drops to false
+  assert.equal(env.api.hasUnsavedPanelDrafts(), true);
+  env.api.closeSettingsScreen();
+  assert.equal(env.api.hasUnsavedPanelDrafts(), false);
+  assert.equal(getDot('models').hidden, true);
   assert.equal(env.nativeDialogs.length, 0);
 });

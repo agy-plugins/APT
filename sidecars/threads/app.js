@@ -43389,16 +43389,17 @@
         : 'models';
     const isProj = typeof settingsScope !== 'undefined' && settingsScope === 'project';
     const show = Boolean(curTab === 'general' && isProj);
-    noteEl.hidden = !show;
-    noteEl.textContent = show
+    const nextText = show
       ? t.settingsGeneralGlobalNote ||
         'Appearance, language, and plugin update settings always apply globally.'
       : '';
+    if (Boolean(noteEl.hidden) !== !show) noteEl.hidden = !show;
+    if (noteEl.textContent !== nextText) noteEl.textContent = nextText;
     return show;
   }
 
   function syncSettingsTabIndicators() {
-    const dom = getSettingsTabsDom();
+    const dom = typeof getSettingsTabsDom === 'function' ? getSettingsTabsDom() : null;
     if (!dom) return false;
     const tabsList =
       typeof SETTINGS_TABS !== 'undefined'
@@ -43412,7 +43413,9 @@
       general: 'General',
     };
     if (dom.tablist && t.settingsTabsAriaLabel) {
-      dom.tablist.setAttribute?.('aria-label', t.settingsTabsAriaLabel);
+      if (dom.tablist.getAttribute?.('aria-label') !== t.settingsTabsAriaLabel) {
+        dom.tablist.setAttribute?.('aria-label', t.settingsTabsAriaLabel);
+      }
     }
     const dirtyReason = t.settingsTabDirtyTip || 'Unsaved changes';
     const modelsDirty = Boolean(
@@ -43445,8 +43448,7 @@
           (mismatch.driftSource === 'mcp' ||
             mismatch.driftSource === 'both' ||
             mismatch.mcpDrift?.drifted ||
-            mismatch.kind === 'stale_backend' ||
-            mismatch.kind === 'stale_frontend'),
+            (Number(mismatch.mcpDrift?.staleCount) || 0) > 0),
       );
       generalReason = isDrift
         ? t.settingsTabDriftTip || t.settingsTipReloadRequired || 'Reload or MCP sync required'
@@ -43485,22 +43487,39 @@
       const st = states[key];
       const lblText = labelsMap[key] || key;
       const lblEl = dom.labels[key];
-      if (lblEl) lblEl.textContent = lblText;
+      if (lblEl && lblEl.textContent !== lblText) lblEl.textContent = lblText;
       const dotEl = dom.dots[key];
       const hasDot = Boolean(st.kind);
       if (dotEl) {
-        dotEl.hidden = !hasDot;
-        dotEl.classList?.toggle?.('is-dirty', st.kind === 'dirty');
-        dotEl.classList?.toggle?.('is-update', st.kind === 'update');
-        dotEl.classList?.toggle?.('is-warn', st.kind === 'warn');
-        if (dotEl.dataset) dotEl.dataset.indicatorKind = st.kind || '';
-        dotEl.title = st.reason || '';
+        if (Boolean(dotEl.hidden) !== !hasDot) dotEl.hidden = !hasDot;
+        if (dotEl.classList) {
+          const wantDirty = st.kind === 'dirty';
+          const wantUpdate = st.kind === 'update';
+          const wantWarn = st.kind === 'warn';
+          if (Boolean(dotEl.classList.contains?.('is-dirty')) !== wantDirty) {
+            dotEl.classList.toggle?.('is-dirty', wantDirty);
+          }
+          if (Boolean(dotEl.classList.contains?.('is-update')) !== wantUpdate) {
+            dotEl.classList.toggle?.('is-update', wantUpdate);
+          }
+          if (Boolean(dotEl.classList.contains?.('is-warn')) !== wantWarn) {
+            dotEl.classList.toggle?.('is-warn', wantWarn);
+          }
+        }
+        const nextKind = st.kind || '';
+        if (dotEl.dataset && dotEl.dataset.indicatorKind !== nextKind) {
+          dotEl.dataset.indicatorKind = nextKind;
+        }
+        const nextDotTitle = st.reason || '';
+        if (dotEl.title !== nextDotTitle) dotEl.title = nextDotTitle;
       }
       const btn = dom.tabs[key];
       if (btn) {
         const fullTip = st.reason ? `${lblText} (${st.reason})` : lblText;
-        btn.title = fullTip;
-        btn.setAttribute?.('aria-label', fullTip);
+        if (btn.title !== fullTip) btn.title = fullTip;
+        if (btn.getAttribute?.('aria-label') !== fullTip) {
+          btn.setAttribute?.('aria-label', fullTip);
+        }
       }
     }
     return true;
@@ -43525,7 +43544,7 @@
     if (persist && typeof writeSavedSettingsTab === 'function') {
       writeSavedSettingsTab(target);
     }
-    const dom = getSettingsTabsDom();
+    const dom = typeof getSettingsTabsDom === 'function' ? getSettingsTabsDom() : null;
     if (dom) {
       for (const key of tabsList) {
         const isActive = key === target;
@@ -43544,13 +43563,17 @@
         dom.tabs[target].focus();
       }
     }
-    syncSettingsScopeGeneralNote();
-    syncSettingsTabIndicators();
+    if (typeof syncSettingsScopeGeneralNote === 'function') {
+      syncSettingsScopeGeneralNote();
+    }
+    if (typeof syncSettingsTabIndicators === 'function') {
+      syncSettingsTabIndicators();
+    }
     return target;
   }
 
   function bindSettingsTabsEvents() {
-    const dom = getSettingsTabsDom();
+    const dom = typeof getSettingsTabsDom === 'function' ? getSettingsTabsDom() : null;
     if (!dom?.tablist || dom.tablist._ptSettingsTabsBound) return false;
     dom.tablist._ptSettingsTabsBound = true;
     const tabsList =
@@ -43562,7 +43585,9 @@
       if (!btn || typeof btn.addEventListener !== 'function') continue;
       btn.addEventListener('click', () => {
         if (btn.disabled) return;
-        setActiveSettingsTab(key, { persist: true, focus: false });
+        if (typeof setActiveSettingsTab === 'function') {
+          setActiveSettingsTab(key, { persist: true, focus: false });
+        }
       });
     }
     dom.tablist.addEventListener('keydown', (ev) => {
@@ -43596,7 +43621,7 @@
       const nextBtn = buttons[nextIdx];
       const nextTab =
         nextBtn?.dataset?.settingsTab || nextBtn?.getAttribute?.('data-settings-tab') || '';
-      if (nextTab) {
+      if (nextTab && typeof setActiveSettingsTab === 'function') {
         setActiveSettingsTab(nextTab, { persist: true, focus: true });
       }
     });
@@ -43710,7 +43735,7 @@
             : 'models'
         : 'models';
     if (typeof setActiveSettingsTab === 'function') {
-      setActiveSettingsTab(resolvedTab, { persist: Boolean(requestedTab), focus: false });
+      setActiveSettingsTab(resolvedTab, { persist: false, focus: false });
     } else if (typeof syncSettingsTabIndicators === 'function') {
       syncSettingsTabIndicators();
     }
@@ -43765,6 +43790,16 @@
     clearToast({ target: 'settings' });
     if (typeof clearDossierAutoToast === 'function') clearDossierAutoToast();
     settingsScreenOpen = false;
+    if (typeof settingsDirtyByUser !== 'undefined') settingsDirtyByUser = false;
+    if (typeof wdDirtyByUser !== 'undefined') wdDirtyByUser = false;
+    if (typeof codexDirtyByUser !== 'undefined') codexDirtyByUser = false;
+    if (typeof claudeDirtyByUser !== 'undefined') claudeDirtyByUser = false;
+    if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
+    if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
+    if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+    if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
+    if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts();
+    if (typeof syncSettingsTabIndicators === 'function') syncSettingsTabIndicators();
     elSettingsScreen.hidden = true;
     elBoardScreen.hidden = false;
     elBoardBody.scrollTop = boardScrollTop;
@@ -54857,7 +54892,9 @@
     if (typeof dossierAutoDirtyByUser !== 'undefined') dossierAutoDirtyByUser = false;
           if (typeof dossierAutoDraftMode !== 'undefined') dossierAutoDraftMode = '';
           if (typeof dossierAutoDraftCooldownMin !== 'undefined') dossierAutoDraftCooldownMin = '';
+          if (typeof dossierAutoDraftRequireReview !== 'undefined') dossierAutoDraftRequireReview = '';
           if (typeof resetSettingsRowDrafts === 'function') resetSettingsRowDrafts('project');
+          if (typeof syncSettingsTabIndicators === 'function') syncSettingsTabIndicators();
         }
         if (coordChanged) loadedSettingsData = null;
         loadSettingsData({
@@ -62655,23 +62692,25 @@
       }
     }
 
-    if (typeof settingsDirtyByUser !== 'undefined' && settingsDirtyByUser) {
-      return true;
-    }
-    if (typeof isSettingsDraftDirty === 'function' && isSettingsDraftDirty()) {
-      return true;
-    }
-    if (typeof codexDirtyByUser !== 'undefined' && codexDirtyByUser) {
-      return true;
-    }
-    if (typeof claudeDirtyByUser !== 'undefined' && claudeDirtyByUser) {
-      return true;
-    }
-    if (typeof wdDirtyByUser !== 'undefined' && wdDirtyByUser) {
-      return true;
-    }
-    if (typeof dossierAutoDirtyByUser !== 'undefined' && dossierAutoDirtyByUser) {
-      return true;
+    if (typeof settingsScreenOpen === 'undefined' || settingsScreenOpen) {
+      if (typeof settingsDirtyByUser !== 'undefined' && settingsDirtyByUser) {
+        return true;
+      }
+      if (typeof isSettingsDraftDirty === 'function' && isSettingsDraftDirty()) {
+        return true;
+      }
+      if (typeof codexDirtyByUser !== 'undefined' && codexDirtyByUser) {
+        return true;
+      }
+      if (typeof claudeDirtyByUser !== 'undefined' && claudeDirtyByUser) {
+        return true;
+      }
+      if (typeof wdDirtyByUser !== 'undefined' && wdDirtyByUser) {
+        return true;
+      }
+      if (typeof dossierAutoDirtyByUser !== 'undefined' && dossierAutoDirtyByUser) {
+        return true;
+      }
     }
 
     return false;
@@ -63024,7 +63063,7 @@
       const showDot = hasUpdate || needsReload;
       if (elSettingsUpdateDot) {
         elSettingsUpdateDot.hidden = !showDot;
-        elSettingsUpdateDot.classList?.toggle?.('is-warn', Boolean(needsReload && !hasUpdate));
+        elSettingsUpdateDot.classList?.toggle?.('is-warn', Boolean(needsReload));
       }
       const tip = needsReload
         ? t.settingsTipReloadRequired
