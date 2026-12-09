@@ -1008,7 +1008,7 @@ function summarizeTodos(todos) {
   };
 }
 
-test('Static contracts: rev 34, 44 capabilities, 3-locale I18N symmetry, CSS light/dark & <=320px, zero U+00B7 & triangles, 19 CSS infinite blocks, strict LF (#57/#66)', () => {
+test('Static contracts: rev 35, 45 capabilities, 3-locale I18N symmetry, CSS light/dark & <=320px, zero U+00B7 & triangles, 19 CSS infinite blocks, strict LF (#57/#66)', () => {
   const selfRaw = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.equal(selfRaw.includes('\r'), false, 'Test file must use strict LF');
   assert.equal(selfRaw.charCodeAt(0) === 0xfeff, false, 'Test file must not have BOM');
@@ -1034,14 +1034,14 @@ test('Static contracts: rev 34, 44 capabilities, 3-locale I18N symmetry, CSS lig
     assert.equal(UNICODE_TRIANGLE_RE.test(src), false, `${name} must not contain Unicode triangles`);
   }
 
-  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*34\s*;/);
-  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*34\s*;/);
+  assert.match(main, /const\s+SERVER_API_REVISION\s*=\s*35\s*;/);
+  assert.match(app, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*35\s*;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   const capsMatch = main.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[\s*([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const capItems = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(capItems.length, 44, `Expected 44 capabilities, got ${capItems.length}`);
+  assert.equal(capItems.length, 45, `Expected 45 capabilities, got ${capItems.length}`);
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_edit')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_advance')"));
   assert.ok(app.includes("serverCapabilities.has('task_dossier_todo_reorder')"));

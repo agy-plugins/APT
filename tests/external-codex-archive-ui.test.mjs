@@ -756,7 +756,7 @@ test('Issue #36 Part 3 static contracts: HTML/CSS anchors, write-API safety, 3-l
   assert.equal(appSrc.includes('\u00B7'), false, 'app.js must contain zero U+00B7');
   assert.equal(cssSrc.includes('\u00B7'), false, 'theme.css must contain zero U+00B7');
 
-  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 34;/);
+  assert.match(appSrc, /const EXPECTED_SERVER_API_REVISION = 35;/);
   assert.doesNotMatch(appSrc, /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/);
   assert.match(appSrc, /\[elToast,\s*elSettingsToast\]/);
 
@@ -1581,7 +1581,7 @@ process.exit(0);
       encoding: 'utf8',
     });
     const out = JSON.parse(rawOut);
-    assert.equal(out.listInit.serverInfo.apiRevision, 34);
+    assert.equal(out.listInit.serverInfo.apiRevision, 35);
     assert.ok(out.listInit.serverInfo.capabilities.includes('external_codex_archive'));
     assert.equal(out.listInit.activeCount, 2);
     assert.equal(out.detail1.ok, true);

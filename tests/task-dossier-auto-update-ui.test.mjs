@@ -1055,8 +1055,8 @@ test('Static hygiene (#58): HTML IDs, CSS infinite=19, zero transition:all, .o2-
     assert.equal(raw.includes('\u00B7'), false, `${name} must not contain U+00B7`);
   }
 
-  assert.match(main, /const SERVER_API_REVISION = 34;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 34;/);
+  assert.match(main, /const SERVER_API_REVISION = 35;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 35;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // CSS invariants: exact 19 infinite blocks, zero transition: all, preserve .o2-time, new selectors + light mode + <=320px

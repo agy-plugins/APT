@@ -388,22 +388,22 @@ function extractBalancedFn(source, fnName) {
   throw new Error(`Unbalanced braces for ${fnName}`);
 }
 
-test('Issue #75 & #80 static contracts: API rev 34, 44 capabilities, claude_ssh_remote_mirror & claude_ssh_mirror_filters, zero implicit SSH, trilingual I18N parity, 19 CSS infinite blocks & 10 READMEs', () => {
+test('Issue #75 & #80 static contracts: API rev 35, 45 capabilities, claude_ssh_remote_mirror & claude_ssh_mirror_filters, zero implicit SSH, trilingual I18N parity, 19 CSS infinite blocks & 10 READMEs', () => {
   const mainJs = readFileSync(MAIN_MJS_PATH, 'utf8');
   const appJs = readFileSync(APP_JS_PATH, 'utf8');
   const indexHtml = readFileSync(INDEX_HTML_PATH, 'utf8');
   const themeCss = readFileSync(THEME_CSS_PATH, 'utf8');
   const selfJs = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*34\s*;/);
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*35\s*;/);
   const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 44, `Expected 44 capabilities, got ${caps.length}`);
+  assert.equal(caps.length, 45, `Expected 45 capabilities, got ${caps.length}`);
   assert.ok(caps.includes("'claude_ssh_remote_mirror'"), 'SERVER_CAPABILITIES must include claude_ssh_remote_mirror');
   assert.ok(caps.includes("'claude_ssh_mirror_filters'"), 'SERVER_CAPABILITIES must include claude_ssh_mirror_filters');
   assert.doesNotMatch(mainJs, /\bexecFileSync\b/);
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*34\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*35\s*;/);
   assert.match(appJs, /function\s+supportsClaudeSshRemoteMirror\s*\(/);
   assert.match(appJs, /function\s+supportsClaudeSshMirrorFilters\s*\(/);
   assert.match(mainJs, /buildClaudeProbePayload[\s\S]*?mirrorRoot:/);
@@ -597,8 +597,8 @@ test('Issue #75 & #80 static contracts: API rev 34, 44 capabilities, claude_ssh_
     const lines = txt.split(/\r?\n/);
     const detailsIdx = lines.findIndex((l) => l.includes('<details>'));
     assert.ok(detailsIdx >= 0 && detailsIdx <= 70, `${readmeName} <details> idx ${detailsIdx} > 70`);
-    assert.ok(txt.includes('rev 34'), `${readmeName} missing rev 34`);
-    assert.ok(txt.includes('44'), `${readmeName} missing 44 capabilities`);
+    assert.ok(txt.includes('rev 35'), `${readmeName} missing rev 35`);
+    assert.ok(txt.includes('45'), `${readmeName} missing 45 capabilities`);
     assert.ok(txt.includes('claude_ssh_remote_mirror'), `${readmeName} missing claude_ssh_remote_mirror`);
     assert.ok(txt.includes('claude_ssh_mirror_filters'), `${readmeName} missing claude_ssh_mirror_filters`);
     assert.ok(txt.includes('remote_mirror'), `${readmeName} missing remote_mirror`);
@@ -834,7 +834,7 @@ test('Issue #75 Phase 2 Frontend UI VM: 3-state SSH mirror settings, validation,
   vm.createContext(ctx);
   vm.runInContext(
     `
-    const EXPECTED_SERVER_API_REVISION = 34;
+    const EXPECTED_SERVER_API_REVISION = 35;
     const API_READ_TIMEOUT_MS = 10000;
     const CLAUDE_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
     const CODEX_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -844,7 +844,7 @@ test('Issue #75 Phase 2 Frontend UI VM: 3-state SSH mirror settings, validation,
     let curLocale = 'en';
     ${appJs.slice(i18nStart, i18nEnd)}
     function L() { return I18N[curLocale] || I18N.en; }
-    let serverApiRevision = 34;
+    let serverApiRevision = 35;
     let serverCapabilities = new Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters']);
     let settingsScreenOpen = true;
     let modelMenuOpen = false;
@@ -1398,10 +1398,10 @@ process.exit(0);
     mockSshScriptPath,
   });
 
-  // 1. HTML boot meta & rev 34 headers
+  // 1. HTML boot meta & rev 35 headers
   const rootRes = await sidecar.request('/');
   assert.equal(rootRes.status, 200);
-  assert.equal(rootRes.headers.get('x-pt-api-revision'), '34');
+  assert.equal(rootRes.headers.get('x-pt-api-revision'), '35');
   assert.equal(readSshInvocationCount(), 0);
 
   // 2. Save remote_mirror configuration with 0 SSH spawns
@@ -1430,7 +1430,7 @@ process.exit(0);
     },
   });
   assert.equal(saveRes.json.ok, true);
-  assert.equal(saveRes.json.serverInfo.apiRevision, 34);
+  assert.equal(saveRes.json.serverInfo.apiRevision, 35);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_remote_mirror'), true);
   assert.equal(saveRes.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
   assert.equal(saveRes.json.effective.claude.ssh.mode, 'remote_mirror');
@@ -1694,7 +1694,7 @@ test('thr-660 review regressions: P2-1 invalid mirror target guard, P3-1..P3-6 U
     DEFAULT_AGY_IMAGE_MIME_TYPES: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
     API_READ_TIMEOUT_MS: 5000,
     serverInfo: {
-      apiRevision: 34,
+      apiRevision: 35,
       capabilities: ['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters'],
     },
     curLocale: 'zh-CN',
@@ -3312,11 +3312,11 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
     },
     ICONS: { close: 'x', image: 'img', folder: 'dir' },
     serverInfo: {
-      apiRevision: 34,
+      apiRevision: 35,
       capabilities: ['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters'],
     },
     EXPECTED_SERVER_API_REVISION: 34,
-    serverApiRevision: 34,
+    serverApiRevision: 35,
     serverCapabilities: new Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters']),
     curLocale: 'en',
     settingsScope: 'global',
@@ -3734,7 +3734,7 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
   assert.equal(apiPosts.length, rev33SaveBefore + 1);
 
   ctx.api.setState({
-    serverApiRevision: 34,
+    serverApiRevision: 35,
     serverCapabilities: new ctx.Set(['claude_engine', 'claude_ssh_transport', 'claude_ssh_remote_mirror', 'claude_ssh_mirror_filters']),
   });
   assert.equal(ctx.api.supportsClaudeSshMirrorFilters(), true);
@@ -3870,7 +3870,7 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
   });
 
   const bootRes = await sidecar.request('/');
-  assert.equal(bootRes.headers.get('x-pt-api-revision'), '34');
+  assert.equal(bootRes.headers.get('x-pt-api-revision'), '35');
   const saveOk = await sidecar.request('/api/settings_save', {
     method: 'POST',
     body: {
@@ -3886,7 +3886,7 @@ test('Issue #80 Phase 2 Frontend UI VM & Sidecar E2E: Layer A/B filter forms, pr
     },
   });
   assert.equal(saveOk.json.ok, true);
-  assert.equal(saveOk.json.serverInfo.apiRevision, 34);
+  assert.equal(saveOk.json.serverInfo.apiRevision, 35);
   assert.equal(saveOk.json.serverInfo.capabilities.includes('claude_ssh_mirror_filters'), true);
 
   const saveProjOk = await sidecar.request('/api/settings_save', {
