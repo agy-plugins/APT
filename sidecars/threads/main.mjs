@@ -102,6 +102,7 @@ import {
   syncThreads,
   unarchiveExternalCodexSessionsAsync,
   unarchiveExternalSessionsAsync,
+  unarchiveThread,
   updateProjectMemory,
 } from '../../lib/store.mjs';
 
@@ -117,7 +118,7 @@ function resolvePluginRoot() {
 }
 
 const PLUGIN_ROOT = resolvePluginRoot();
-const SERVER_API_REVISION = 36;
+const SERVER_API_REVISION = 37;
 const SERVER_CAPABILITIES = [
   'settings',
   'settings_save_fast',
@@ -136,6 +137,7 @@ const SERVER_CAPABILITIES = [
   'watchdog_patrol',
   'unified_local_thread_id',
   'thread_cancel',
+  'thread_unarchive',
   'slash_commands',
   'version_drift_details',
   'compact_state_payload',
@@ -1424,6 +1426,57 @@ async function handleArchive(data = {}) {
   }
 }
 registerDualApi('/api/archive', handleArchive);
+
+async function handleThreadUnarchive(data = {}) {
+  const safeData = data && typeof data === 'object' ? data : {};
+  try {
+    const cleanThreadId = String(safeData.threadId || '').trim();
+    if (!cleanThreadId) {
+      return {
+        ok: false,
+        action: 'thread_unarchive',
+        statusCode: 400,
+        errorCode: 'invalid_request',
+        error: '`threadId` is required.',
+        locale: resolveAppLocale(),
+        serverInfo: buildServerInfo(),
+      };
+    }
+    const res = await unarchiveThread(
+      cleanThreadId,
+      {
+        workspacePath: safeData.workspacePath || safeData.workspace || '',
+        workspaceKey: safeData.workspaceKey || safeData.scopeKey || '',
+        coordinatorId: safeData.coordinatorId || '',
+        conversationId: safeData.conversationId || '',
+        projectId: safeData.projectId || '',
+        requireScope: true,
+      },
+      {
+        source: 'manual',
+        syncLs: true,
+      },
+    );
+    return {
+      ...res,
+      ok: Boolean(res?.ok),
+      action: res?.action || 'thread_unarchive',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      action: 'thread_unarchive',
+      statusCode: inferTaskErrorStatusCode(err),
+      errorCode: err?.code ? String(err.code) : inferTaskErrorCode(err),
+      error: err?.message || 'Failed to restore thread.',
+      locale: resolveAppLocale(),
+      serverInfo: buildServerInfo(),
+    };
+  }
+}
+app.api('/api/thread_unarchive', handleThreadUnarchive, 'POST');
 
 async function handleCleanupWorktree(data = {}) {
   try {

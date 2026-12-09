@@ -3770,12 +3770,12 @@ button.gc-pill:hover {
   border: 1px solid color-mix(in srgb, var(--pt-th-accent) 14%, var(--pt-line));
   color: var(--pt-fg-2);
 }
-:root[data-theme="light"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-warn) {
+:root[data-theme="light"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-unarchive):not(.act-warn) {
   background: rgba(255, 255, 255, 0.9);
   border-color: color-mix(in srgb, var(--pt-th-accent) 15%, var(--pt-line));
   color: var(--pt-fg-2);
 }
-:root[data-theme="light"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-warn):hover:not(:disabled) {
+:root[data-theme="light"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-unarchive):not(.act-warn):hover:not(:disabled) {
   background: #ffffff;
   border-color: color-mix(in srgb, var(--pt-th-accent) 26%, var(--pt-line-strong));
   color: var(--pt-fg);
@@ -4698,7 +4698,7 @@ svg.done-check-ico {
   border: 1px solid color-mix(in srgb, var(--pt-row-accent) 14%, var(--pt-line));
   color: var(--pt-fg-2);
 }
-:root[data-theme="light"] .qrow-acts button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-clean-wt) {
+:root[data-theme="light"] .qrow-acts button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-clean-wt):not(.act-unarchive) {
   background: rgba(255, 255, 255, 0.92);
   border-color: color-mix(in srgb, var(--pt-row-accent) 16%, var(--pt-line));
   color: var(--pt-fg-2);
@@ -9313,6 +9313,25 @@ button.row-act.act-clean-wt:hover:not(:disabled) {
   background: var(--pt-warn-soft);
   border-color: color-mix(in srgb, var(--pt-warn) 56%, transparent);
   color: var(--pt-warn);
+}
+button.row-act.act-unarchive {
+  color: color-mix(in srgb, var(--pt-ok) 85%, var(--pt-fg));
+  border-color: color-mix(in srgb, var(--pt-ok) 28%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-ok) 8%, transparent);
+}
+button.row-act.act-unarchive:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pt-ok) 48%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-ok) 15%, transparent);
+}
+:root[data-theme="light"] button.row-act.act-unarchive {
+  color: color-mix(in srgb, var(--pt-ok) 74%, #0f172a);
+  border-color: color-mix(in srgb, var(--pt-ok) 32%, var(--pt-line));
+  background: color-mix(in srgb, var(--pt-ok) 9%, var(--pt-surface-1));
+}
+:root[data-theme="light"] button.row-act.act-unarchive:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pt-ok) 50%, var(--pt-line-strong));
+  background: color-mix(in srgb, var(--pt-ok) 16%, transparent);
+  color: color-mix(in srgb, var(--pt-ok) 82%, #0f172a);
 }
 
 button.row-act.act-merge {
@@ -18282,7 +18301,7 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-1);
   border-color: var(--pt-line);
 }
-:root[data-theme="light"][data-status-tint="off"] .qrow-acts button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-clean-wt) {
+:root[data-theme="light"][data-status-tint="off"] .qrow-acts button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-clean-wt):not(.act-unarchive) {
   background: #ffffff;
   border-color: var(--pt-line);
 }
@@ -18411,11 +18430,11 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-1);
   border-color: var(--pt-line);
 }
-:root[data-theme="light"][data-status-tint="off"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-warn) {
+:root[data-theme="light"][data-status-tint="off"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-unarchive):not(.act-warn) {
   background: #ffffff;
   border-color: var(--pt-line);
 }
-:root[data-theme="light"][data-status-tint="off"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-warn):hover:not(:disabled) {
+:root[data-theme="light"][data-status-tint="off"] .o2-th button.row-act:not(.act-primary):not(.act-check):not(.act-mark-read):not(.act-merge):not(.act-dossier):not(.act-wd-wake):not(.act-clean-wt):not(.act-unarchive):not(.act-warn):hover:not(:disabled) {
   background: var(--pt-surface-1);
   border-color: var(--pt-line-strong);
 }

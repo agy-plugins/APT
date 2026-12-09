@@ -14,7 +14,7 @@
   const CHAT_POLL_HIDDEN_MS = 10_000;
   const DOSSIER_BG_REFRESH_POLL_MS = 2500;
   const DOSSIER_BG_REFRESH_POLL_BLURRED_MS = 10_000;
-  const EXPECTED_SERVER_API_REVISION = 36;
+  const EXPECTED_SERVER_API_REVISION = 37;
   const LEGACY_TOPIC_ID_RE = /^legacy(?:-[a-z0-9]+)*$/i;
   const SAFE_CODEX_SESSION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
   function isValidConversationIdFormat(raw) {
@@ -283,6 +283,14 @@
       actCopyPath: 'Copy path',
       actOpenThread: 'Open',
       actArchive: 'Archive',
+      actUnarchive: 'Restore',
+      actUnarchiving: 'Restoring…',
+      actUnarchiveTip: 'Restore this archived thread back to the active list',
+      unarchiveSuccessToast: (id) =>
+        id ? `Restored thread ${id} to active list` : 'Thread restored to active list',
+      unarchiveErrToast: 'Failed to restore thread',
+      unarchiveUnsupportedErr:
+        'The running Sidecar backend does not support restoring threads yet (reload required).',
       actCleanWt: 'Clean worktree',
       actCleanWtTip: 'Remove leftover Git worktree & merged branch',
       copiedPath: 'Path copied',
@@ -2580,6 +2588,13 @@
       actCopyPath: '复制路径',
       actOpenThread: '打开会话',
       actArchive: '归档',
+      actUnarchive: '恢复',
+      actUnarchiving: '恢复中…',
+      actUnarchiveTip: '将此已归档线程恢复至活跃列表',
+      unarchiveSuccessToast: (id) =>
+        id ? `已恢复线程 ${id} 至活跃列表` : '已恢复线程至活跃列表',
+      unarchiveErrToast: '恢复线程失败',
+      unarchiveUnsupportedErr: '当前运行中的 Sidecar 后端暂不支持恢复线程（需重载插件生效）。',
       actCleanWt: '清理 Worktree',
       actCleanWtTip: '移除残留的 Git Worktree 目录与已合并分支',
       copiedPath: '已复制路径',
@@ -4820,6 +4835,13 @@
       actCopyPath: '複製路徑',
       actOpenThread: '開啟會話',
       actArchive: '封存',
+      actUnarchive: '恢復',
+      actUnarchiving: '恢復中…',
+      actUnarchiveTip: '將此已封存執行緒恢復至活躍清單',
+      unarchiveSuccessToast: (id) =>
+        id ? `已恢復執行緒 ${id} 至活躍清單` : '已恢復執行緒至活躍清單',
+      unarchiveErrToast: '恢復執行緒失敗',
+      unarchiveUnsupportedErr: '目前執行中的 Sidecar 後端暫不支援恢復執行緒（需重新載入外掛生效）。',
       actCleanWt: '清理 Worktree',
       actCleanWtTip: '移除殘留的 Git Worktree 目錄與已合併分支',
       copiedPath: '已複製路徑',
@@ -7075,6 +7097,8 @@
   const cachedTaskDetailByKey = new Map();
   let taskMutationToken = 0;
   const taskBusyKeys = new Set();
+  let threadUnarchiveMutationToken = 0;
+  const threadUnarchiveBusyIds = new Set();
   let lastDispatchTaskSelectKey = '';
   let lastArchivedTaskFilterSelectKey = '';
   let lastArchivedTasksSecRenderKey = '';
@@ -9641,6 +9665,16 @@
       } else {
         mergeWtCurBtnForLocale.title = t.mergeWtTip;
       }
+    }
+    const unarchCurBtnForLocale =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-unarchive-cur')
+        : null;
+    if (unarchCurBtnForLocale) {
+      if (!unarchCurBtnForLocale.disabled) {
+        unarchCurBtnForLocale.textContent = t.actUnarchive;
+      }
+      unarchCurBtnForLocale.title = t.actUnarchiveTip || '';
     }
     document.getElementById('btn-archive-cur').textContent = t.actArchive;
     const popoutCurElForLocale = document.getElementById('btn-popout-cur');
@@ -12735,6 +12769,174 @@
     });
   }
 
+  function resetThreadUnarchiveUiState() {
+    if (typeof threadUnarchiveMutationToken === 'number') {
+      threadUnarchiveMutationToken += 1;
+    }
+    if (typeof threadUnarchiveBusyIds !== 'undefined') {
+      threadUnarchiveBusyIds.clear();
+    }
+  }
+
+  async function requestUnarchiveThread(
+    th,
+    { triggerBtn = null, fromDrawer = false, onUnarchived = null } = {},
+  ) {
+    const t = L();
+    if (typeof supportsThreadUnarchive === 'function' && !supportsThreadUnarchive()) {
+      flashToast(t.unarchiveUnsupportedErr || t.unarchiveErrToast, 'warn', 4200);
+      return null;
+    }
+    const tid = String(th?.threadId || '').trim();
+    if (!tid) return null;
+    if (typeof threadUnarchiveBusyIds !== 'undefined' && threadUnarchiveBusyIds.has(tid)) {
+      return null;
+    }
+
+    const reqEpoch = typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0;
+    const myToken =
+      typeof threadUnarchiveMutationToken === 'number' ? threadUnarchiveMutationToken : 0;
+    if (typeof threadUnarchiveBusyIds !== 'undefined') {
+      threadUnarchiveBusyIds.add(tid);
+    }
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = t.actUnarchiving || t.actUnarchive;
+    }
+    if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+    if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
+    if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+    if (typeof renderArchivedPane === 'function') renderArchivedPane._renderKey = '';
+
+    try {
+      if (typeof syncHostConversationScope === 'function') {
+        await syncHostConversationScope();
+      }
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+
+      const res = await postApi(
+        '/api/thread_unarchive',
+        '',
+        buildScopePayload({ threadId: tid }, { stripUnmatchedHostConv: true }),
+        { timeoutMs: 0, allowGetFallback: false, expectServerInfo: true },
+      );
+
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return null;
+      }
+      if (!res || !res.ok || res.action !== 'thread_unarchive') {
+        throw new Error(res?.error || L().unarchiveErrToast);
+      }
+
+      const restoredThread = res.thread || null;
+      const relatedTaskId = String(restoredThread?.taskId || th?.taskId || '').trim();
+      if (typeof cachedArchivedThreads !== 'undefined' && Array.isArray(cachedArchivedThreads)) {
+        cachedArchivedThreads = cachedArchivedThreads.filter((x) => x && x.threadId !== tid);
+      }
+      if (typeof cachedArchivedLoaded !== 'undefined') cachedArchivedLoaded = false;
+      if (typeof cachedArchivedDigest !== 'undefined') cachedArchivedDigest = '';
+      if (typeof archivedTasksListLoaded !== 'undefined') archivedTasksListLoaded = false;
+      if (relatedTaskId && typeof cachedTaskDetailByKey !== 'undefined') {
+        cachedTaskDetailByKey.delete(relatedTaskId);
+      }
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+        lastArchivedTasksSecRenderKey = '';
+      }
+      if (typeof renderArchivedPane === 'function') renderArchivedPane._renderKey = '';
+
+      if (restoredThread && typeof openThreadId !== 'undefined' && openThreadId === tid) {
+        if (typeof renderThreadHeader === 'function') renderThreadHeader(restoredThread);
+        if (typeof lastThreadStamp !== 'undefined') lastThreadStamp = '';
+        if (typeof refreshOpenThread === 'function') {
+          await refreshOpenThread(false, false);
+        }
+      }
+
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return res;
+      }
+
+      if (typeof onUnarchived === 'function') await onUnarchived(res);
+      if (
+        typeof currentTab !== 'undefined' &&
+        currentTab === 'archived' &&
+        typeof switchBoardTab === 'function'
+      ) {
+        switchBoardTab('threads');
+      }
+      if (typeof refreshBoard === 'function') {
+        await refreshBoard(true);
+      }
+      if (reqEpoch !== (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        return res;
+      }
+      const lt = L();
+      const displayLabel =
+        restoredThread?.localId ||
+        restoredThread?.displayId ||
+        th?.localId ||
+        th?.displayId ||
+        tid;
+      flashToast(
+        typeof lt.unarchiveSuccessToast === 'function'
+          ? lt.unarchiveSuccessToast(displayLabel)
+          : lt.unarchiveSuccessToast || 'Thread restored to active list',
+        'ok',
+        3200,
+      );
+      return res;
+    } catch (err) {
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (
+          (err?.statusCode === 404 || err?.statusCode === 405) &&
+          typeof markStaleBackendMismatch === 'function'
+        ) {
+          markStaleBackendMismatch('route_not_found');
+        }
+        flashToast(err?.message || L().unarchiveErrToast, 'err', 4200);
+      }
+      return null;
+    } finally {
+      if (
+        typeof threadUnarchiveMutationToken !== 'number' ||
+        myToken === threadUnarchiveMutationToken
+      ) {
+        if (typeof threadUnarchiveBusyIds !== 'undefined') {
+          threadUnarchiveBusyIds.delete(tid);
+        }
+      }
+      if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {
+        if (triggerBtn) {
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = L().actUnarchive;
+        }
+        if (
+          typeof openThreadId !== 'undefined' &&
+          openThreadId === tid &&
+          typeof openThreadObj !== 'undefined' &&
+          openThreadObj &&
+          typeof renderThreadHeader === 'function'
+        ) {
+          renderThreadHeader(openThreadObj);
+        }
+        if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+        if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+          lastArchivedTasksSecRenderKey = '';
+        }
+        if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+        if (typeof renderArchivedPane === 'function') renderArchivedPane._renderKey = '';
+        if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+          renderBoard(lastSnap);
+        }
+      }
+    }
+  }
+
   // ---------- Worktree Merge Request Helpers & Shared #pt-modal Mode ----------
   const MERGE_TARGET_BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
 
@@ -13621,6 +13823,7 @@
       taskMutationToken += 1;
     }
     if (typeof taskBusyKeys !== 'undefined') taskBusyKeys.clear();
+    if (typeof resetThreadUnarchiveUiState === 'function') resetThreadUnarchiveUiState();
     if (typeof resetDossierTodoUiState === 'function') resetDossierTodoUiState();
     if (typeof collapsedTaskIds !== 'undefined') collapsedTaskIds.clear();
     if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
@@ -15606,6 +15809,13 @@
       manualPopoutConvId: typeof manualPopoutConvId !== 'undefined' ? manualPopoutConvId : '',
       dossierCap:
         typeof supportsCoordinatorTaskDossier === 'function' && supportsCoordinatorTaskDossier(),
+      canUnarchive: Boolean(
+        typeof supportsThreadUnarchive === 'function' && supportsThreadUnarchive(),
+      ),
+      unarchivingIds:
+        typeof threadUnarchiveBusyIds !== 'undefined' && threadUnarchiveBusyIds.size > 0
+          ? [...threadUnarchiveBusyIds].sort()
+          : [],
       curDetailStamp,
       searchQuery: q,
       selectedLabels: selLabels.map((s) => s.toLowerCase()),
@@ -24199,6 +24409,20 @@
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('thread_cancel');
   }
 
+  function supportsThreadUnarchive() {
+    const rev = Number(
+      typeof serverApiRevision !== 'undefined'
+        ? serverApiRevision
+        : typeof lastServerInfoSnapshot !== 'undefined'
+          ? lastServerInfoSnapshot?.apiRevision
+          : 0,
+    );
+    return (
+      (typeof serverCapabilities !== 'undefined' && serverCapabilities.has('thread_unarchive')) ||
+      (Number.isFinite(rev) && rev >= 37)
+    );
+  }
+
   function supportsSlashCommands() {
     return typeof serverCapabilities !== 'undefined' && serverCapabilities.has('slash_commands');
   }
@@ -24563,6 +24787,8 @@
     const prevLegacySplitCap = supportsLegacyTopicSplit();
     const prevWatchdogCap = supportsWatchdogPatrol();
     const prevCancelCap = supportsThreadCancel();
+    const prevThreadUnarchiveCap =
+      typeof supportsThreadUnarchive === 'function' && supportsThreadUnarchive();
     const prevSlashCap = supportsSlashCommands();
     const prevCompactCap = supportsCompactStatePayload();
     const prevBatchArchiveCap = supportsBatchArchiveWorktrees();
@@ -24865,6 +25091,28 @@
         typeof syncSendButtonState === 'function'
       ) {
         syncSendButtonState();
+      }
+    }
+    if (
+      (typeof supportsThreadUnarchive === 'function' && supportsThreadUnarchive()) !==
+      prevThreadUnarchiveCap
+    ) {
+      if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+      if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
+      if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+        lastArchivedTasksSecRenderKey = '';
+      }
+      if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+      if (typeof renderArchivedPane === 'function') renderArchivedPane._renderKey = '';
+      if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+        renderBoard(lastSnap);
+      }
+      if (
+        typeof openThreadObj !== 'undefined' &&
+        openThreadObj &&
+        typeof renderThreadHeader === 'function'
+      ) {
+        renderThreadHeader(openThreadObj);
       }
     }
     if (supportsSlashCommands() !== prevSlashCap) {
@@ -27026,10 +27274,26 @@
       acts.push(
         `<button type="button" class="row-act" data-action="archive" data-id="${esc(th.threadId)}" data-wt="${th.worktreePath ? '1' : '0'}">${esc(t.actArchive)}</button>`,
       );
-    } else if (th.worktreePath) {
-      acts.push(
-        `<button type="button" class="row-act act-clean-wt" data-action="clean-wt" data-id="${esc(th.threadId)}" title="${esc(t.actCleanWtTip)}">${esc(t.actCleanWt)}</button>`,
-      );
+    } else {
+      if (th.worktreePath) {
+        acts.push(
+          `<button type="button" class="row-act act-clean-wt" data-action="clean-wt" data-id="${esc(th.threadId)}" title="${esc(t.actCleanWtTip)}">${esc(t.actCleanWt)}</button>`,
+        );
+      }
+      if (
+        th.purpose !== 'task_dossier_refresh' &&
+        typeof supportsThreadUnarchive === 'function' &&
+        supportsThreadUnarchive()
+      ) {
+        const isUnarchBusy = Boolean(
+          typeof threadUnarchiveBusyIds !== 'undefined' &&
+            typeof threadUnarchiveBusyIds.has === 'function' &&
+            threadUnarchiveBusyIds.has(th.threadId),
+        );
+        acts.push(
+          `<button type="button" class="row-act act-unarchive" data-action="unarchive-thread" data-id="${esc(th.threadId)}" title="${esc(t.actUnarchiveTip || '')}"${isUnarchBusy ? ' disabled' : ''}>${esc(isUnarchBusy ? t.actUnarchiving || t.actUnarchive : t.actUnarchive)}</button>`,
+        );
+      }
     }
 
     const subCls = isWorking ? 'qrow-sub animate-shimmer-text' : 'qrow-sub';
@@ -30968,6 +31232,7 @@
       toggleHidden('btn-sync-coord', true);
       toggleHidden('btn-chat-coord', true);
       toggleHidden('btn-archive-cur', true);
+      toggleHidden('btn-unarchive-cur', true);
       toggleHidden('btn-merge-wt-cur', true);
       toggleHidden('btn-clean-wt-cur', true);
       toggleHidden('btn-popout-cur', true);
@@ -32204,6 +32469,24 @@
               : null);
           if (th && th.worktreePath) {
             requestCleanWorktree(th, { triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'unarchive-thread') {
+          e.stopPropagation?.();
+          if (actionEl.disabled) return;
+          const tid = actionEl.dataset?.id;
+          const th =
+            (typeof cachedArchivedThreads !== 'undefined'
+              ? cachedArchivedThreads.find((x) => x.threadId === tid)
+              : null) ||
+            (typeof findThreadInTaskDetailCaches === 'function'
+              ? findThreadInTaskDetailCaches(tid)
+              : null) ||
+            cachedThreads.find((x) => x.threadId === tid) ||
+            (tid ? { threadId: tid, archived: true } : null);
+          if (th && typeof requestUnarchiveThread === 'function') {
+            requestUnarchiveThread(th, { triggerBtn: actionEl, fromDrawer: false });
           }
           return;
         }
@@ -38088,6 +38371,13 @@
       taskSearchMetaSig,
       pendingCount,
       visibleCount: Array.isArray(visibleItems) ? visibleItems.length : 0,
+      canUnarchive: Boolean(
+        typeof supportsThreadUnarchive === 'function' && supportsThreadUnarchive(),
+      ),
+      unarchivingIds:
+        typeof threadUnarchiveBusyIds !== 'undefined' && threadUnarchiveBusyIds.size > 0
+          ? [...threadUnarchiveBusyIds].sort()
+          : [],
       listFingerprint,
     });
   }
@@ -39453,6 +39743,13 @@
           typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
         ),
         taskBusyKeys: typeof taskBusyKeys !== 'undefined' ? [...taskBusyKeys].sort() : [],
+        canUnarchive: Boolean(
+          typeof supportsThreadUnarchive === 'function' && supportsThreadUnarchive(),
+        ),
+        unarchivingIds:
+          typeof threadUnarchiveBusyIds !== 'undefined' && threadUnarchiveBusyIds.size > 0
+            ? [...threadUnarchiveBusyIds].sort()
+            : [],
         taskDetailsSig:
           typeof buildCoordTaskDetailsSig === 'function' ? buildCoordTaskDetailsSig() : '',
         tasks: activeTasksList.map((tk) => [
@@ -45276,6 +45573,13 @@
     if (archBtn && (flag || restoreArchiveBtn)) {
       archBtn.hidden = flag;
     }
+    const unarchBtn =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-unarchive-cur')
+        : null;
+    if (unarchBtn && flag) {
+      unarchBtn.hidden = true;
+    }
     const mergeWtBtn =
       typeof document !== 'undefined' && typeof document.getElementById === 'function'
         ? document.getElementById('btn-merge-wt-cur')
@@ -45528,6 +45832,28 @@
       cleanWtCurBtn.hidden = isInternalDossierReadOnly || !(th.archived && th.worktreePath);
       cleanWtCurBtn.textContent = t.actCleanWt;
       cleanWtCurBtn.title = t.actCleanWtTip;
+    }
+    const unarchCurBtn =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('btn-unarchive-cur')
+        : null;
+    if (unarchCurBtn) {
+      const canUnarchive = Boolean(
+        !isInternalDossierReadOnly &&
+          th.archived &&
+          typeof supportsThreadUnarchive === 'function' &&
+          supportsThreadUnarchive(),
+      );
+      unarchCurBtn.hidden = !canUnarchive;
+      const isUnarchBusy = Boolean(
+        th.threadId &&
+          typeof threadUnarchiveBusyIds !== 'undefined' &&
+          typeof threadUnarchiveBusyIds.has === 'function' &&
+          threadUnarchiveBusyIds.has(th.threadId),
+      );
+      unarchCurBtn.disabled = isUnarchBusy;
+      unarchCurBtn.textContent = isUnarchBusy ? t.actUnarchiving || t.actUnarchive : t.actUnarchive;
+      unarchCurBtn.title = t.actUnarchiveTip || '';
     }
     updateCoordinatorControls();
     if (typeof applyInternalDossierReadOnlyUiState === 'function') {
@@ -55843,6 +56169,19 @@
       },
     });
   });
+
+  const btnUnarchiveCur = document.getElementById('btn-unarchive-cur');
+  if (btnUnarchiveCur) {
+    btnUnarchiveCur.addEventListener('click', () => {
+      if (!openThreadObj || !openThreadObj.archived) return;
+      if (typeof requestUnarchiveThread === 'function') {
+        requestUnarchiveThread(openThreadObj, {
+          triggerBtn: btnUnarchiveCur,
+          fromDrawer: true,
+        });
+      }
+    });
+  }
 
   const btnMergeWtCur = document.getElementById('btn-merge-wt-cur');
   if (btnMergeWtCur) {
