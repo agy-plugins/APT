@@ -520,7 +520,7 @@ process.on('SIGINT', shutdown);
   };
 }
 
-test('Issue #86 static contracts & hygiene: API rev 37, 47 capabilities (thread_unarchive), POST-only /api/thread_unarchive, HTML/CSS/I18N parity, 19 infinite CSS & zero U+00B7', () => {
+test('Issue #86 static contracts & hygiene: API rev 38, 48 capabilities (thread_unarchive), POST-only /api/thread_unarchive, HTML/CSS/I18N parity, 19 infinite CSS & zero U+00B7', () => {
   const mainSrc = readFileSync(MAIN_MJS_PATH, 'utf8');
   const appSrc = readFileSync(APP_JS_PATH, 'utf8');
   const htmlSrc = readFileSync(INDEX_HTML_PATH, 'utf8');
@@ -531,12 +531,12 @@ test('Issue #86 static contracts & hygiene: API rev 37, 47 capabilities (thread_
   const txSrc = readFileSync(join(REPO_ROOT, 'lib/transcript.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*37\s*;/);
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*37\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*38\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*38\s*;/);
   const capsMatch = mainSrc.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch, 'SERVER_CAPABILITIES must exist in sidecars/threads/main.mjs');
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 47, `Expected 47 SERVER_CAPABILITIES, got ${caps.length}`);
+  assert.equal(caps.length, 48, `Expected 48 SERVER_CAPABILITIES, got ${caps.length}`);
   assert.ok(caps.includes("'thread_unarchive'"), 'SERVER_CAPABILITIES must include thread_unarchive');
 
   // Drift files & DB schema & Directive invariants preserved
@@ -603,7 +603,7 @@ test('Issue #86 static contracts & hygiene: API rev 37, 47 capabilities (thread_
   assert.match(cssSrc, /button\.row-act\.act-unarchive/);
   assert.match(cssSrc, /:root\[data-theme="light"\]\s+button\.row-act\.act-unarchive/);
 
-  // 10 localized READMEs synchronized to rev 37, 47 capabilities, thread_unarchive, detailsIdx <= 70, zero BOM/U+00B7
+  // 10 localized READMEs synchronized to rev 38, 48 capabilities, thread_unarchive, detailsIdx <= 70, zero BOM/U+00B7
   const readmes = readdirSync(REPO_ROOT)
     .filter((n) => /^README(?:\.[a-zA-Z-]+)?\.md$/.test(n))
     .sort();
@@ -614,8 +614,8 @@ test('Issue #86 static contracts & hygiene: API rev 37, 47 capabilities (thread_
     const txt = raw.toString('utf8');
     assert.equal(txt.includes('\u00B7'), false, `${name} must not contain U+00B7`);
     assert.equal(txt.includes('rev 36'), false, `${name} must not have leftover rev 36`);
-    assert.ok(txt.includes('rev 37'), `${name} missing rev 37`);
-    assert.ok(txt.includes('47'), `${name} missing 47 capabilities`);
+    assert.ok(txt.includes('rev 38'), `${name} missing rev 38`);
+    assert.ok(txt.includes('48'), `${name} missing 48 capabilities`);
     assert.ok(txt.includes('thread_unarchive'), `${name} missing thread_unarchive`);
     assert.ok(txt.includes('#86'), `${name} missing #86`);
     const detailsIdx = txt.split(/\r?\n/).findIndex((l) => l.includes('<details')) + 1;
@@ -1378,10 +1378,10 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
     lsAddress: ls.address,
   });
 
-  // Boot meta & headers verify rev 37 / 47 capabilities
+  // Boot meta & headers verify rev 38 / 48 capabilities
   const page = await sidecar.request('/');
   assert.equal(page.status, 200);
-  assert.equal(page.headers.get('x-pt-api-revision'), '37');
+  assert.equal(page.headers.get('x-pt-api-revision'), '38');
 
   // Strict POST-only: GET returns 405, _get returns 404
   const getMethodRes = await sidecar.request('/api/thread_unarchive');
@@ -1428,7 +1428,7 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
   assert.equal(restoreOk.json.archived, false);
   assert.equal(restoreOk.json.unarchived, true);
   assert.equal(restoreOk.json.lsSynced, false, 'Manual unarchive must report lsSynced=false when LS fails');
-  assert.equal(restoreOk.json.serverInfo.apiRevision, 37);
+  assert.equal(restoreOk.json.serverInfo.apiRevision, 38);
   assert.equal(restoreOk.json.serverInfo.capabilities.includes('thread_unarchive'), true);
   assert.ok(ls.updateCalls.some((c) => c.conversationId === thrConv && c.annotations?.archived === false));
 
@@ -1638,8 +1638,8 @@ test('Phase 2 Frontend UI VM: capability gating, archived list/task-card row Res
   });
   assert.equal(btnUnarchiveCur.hidden, true);
 
-  // 2. rev 37 + 'thread_unarchive' -> Restore rendered on archived row (standalone OR expanded task-card row), hidden on active/internal rows
-  api.setCap(37, ['compact_state_payload', 'thread_unarchive']);
+  // 2. rev 38 + 'thread_unarchive' -> Restore rendered on archived row (standalone OR expanded task-card row), hidden on active/internal rows
+  api.setCap(38, ['compact_state_payload', 'thread_unarchive']);
   assert.equal(api.supportsThreadUnarchive(), true);
 
   const archRowHtml = api.renderSwarmRow({

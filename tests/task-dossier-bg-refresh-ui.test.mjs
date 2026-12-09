@@ -1040,8 +1040,8 @@ test('Static hygiene (#52): CSS infinite=19, zero U+00B7, zero native dialogs, H
   }
 
   // Keep API revision 26 aligned across backend and UI
-  assert.match(main, /const SERVER_API_REVISION = 37;/);
-  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 37;/);
+  assert.match(main, /const SERVER_API_REVISION = 38;/);
+  assert.match(app, /const EXPECTED_SERVER_API_REVISION = 38;/);
   assert.doesNotMatch(app, /\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/);
 
   // Exactly 19 infinite blocks in theme.css + full :root.pt-anim-paused coverage
