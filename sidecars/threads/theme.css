@@ -14783,10 +14783,13 @@ button.row-act.act-legacy-split:disabled {
   font-weight: 600;
   color: var(--pt-fg);
   min-width: 0;
-  flex: 1 1 0;
+  flex: 1 1 120px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.pt-ctask-hdr-main .pt-ctask-title {
+  flex: 1 1 0;
 }
 
 .pt-ctask-status {
@@ -15542,7 +15545,6 @@ button.pt-ctask-cnt.is-review:focus-visible {
   width: 0%;
   border-radius: inherit;
   background: var(--pt-accent);
-  transition: width 0.2s var(--pt-ease), background-color 0.2s var(--pt-ease);
 }
 .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-track,
 .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-complete .pt-ctask-todo-track {
@@ -17811,6 +17813,9 @@ button.row-act.act-warn:hover:not(:disabled) {
 }
 
 @media (max-width: 320px) {
+  .pt-ctask-arch-task-top .pt-ctask-title {
+    flex-basis: 100%;
+  }
   .pt-ctask-actions {
     gap: 4px;
   }

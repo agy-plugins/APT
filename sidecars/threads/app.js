@@ -14960,7 +14960,7 @@
           <div class="pt-ctask-hdr-main">
             <span class="pt-ctask-chev" aria-hidden="true">${ICONS.chevronRight || ''}</span>
             <span class="pt-ctask-id mono">${esc(localId)}</span>
-            <span class="pt-ctask-title" title="${esc(task.title || localId)}">${esc(task.title || localId)}</span>
+            <span class="pt-ctask-title">${esc(task.title || localId)}</span>
             <div class="pt-ctask-hdr-core">
               ${activeBadgeHtml}
               <span class="pt-ctask-status ${stInfo.cls}">${esc(stInfo.label)}</span>

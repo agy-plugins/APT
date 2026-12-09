@@ -324,6 +324,21 @@ function createReconcilableMiniDom({ initialHtml = '<div id="threads-cards"></di
     get childNodes() {
       return this.children;
     }
+    get firstElementChild() {
+      return this.children[0] || null;
+    }
+    get nextElementSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 && idx + 1 < this.parentNode.children.length
+        ? this.parentNode.children[idx + 1]
+        : null;
+    }
+    remove() {
+      if (this.parentNode && typeof this.parentNode.removeChild === 'function') {
+        this.parentNode.removeChild(this);
+      }
+    }
     get id() {
       return this._attrs.get('id') || '';
     }
@@ -401,6 +416,11 @@ function createReconcilableMiniDom({ initialHtml = '<div id="threads-cards"></di
       if (k === 'style') this.style = {};
     }
     appendChild(child) {
+      if (child && child.isFragment) {
+        const list = [...child.children];
+        for (const item of list) this.appendChild(item);
+        return child;
+      }
       if (child.parentNode && typeof child.parentNode.removeChild === 'function') {
         child.parentNode.removeChild(child);
       }
@@ -431,6 +451,19 @@ function createReconcilableMiniDom({ initialHtml = '<div id="threads-cards"></di
       if (!refNode) return this.appendChild(newNode);
       const idx = this.children.indexOf(refNode);
       if (idx < 0) return this.appendChild(newNode);
+      if (newNode && newNode.isFragment) {
+        const list = [...newNode.children];
+        let offset = 0;
+        for (const item of list) {
+          if (item.parentNode && typeof item.parentNode.removeChild === 'function') {
+            item.parentNode.removeChild(item);
+          }
+          item.parentNode = this;
+          this.children.splice(idx + offset, 0, item);
+          offset += 1;
+        }
+        return newNode;
+      }
       if (newNode.parentNode && typeof newNode.parentNode.removeChild === 'function') {
         newNode.parentNode.removeChild(newNode);
       }
@@ -639,6 +672,11 @@ function createReconcilableMiniDom({ initialHtml = '<div id="threads-cards"></di
     body: root,
     documentElement: new MiniElement('html'),
     createElement: (tag) => new MiniElement(tag),
+    createDocumentFragment: () => {
+      const frag = new MiniElement('#fragment');
+      frag.isFragment = true;
+      return frag;
+    },
     getElementById: (id) => elementsById.get(id) || null,
     querySelector: (sel) => root.querySelector(sel),
     querySelectorAll: (sel) => root.querySelectorAll(sel),
@@ -646,8 +684,32 @@ function createReconcilableMiniDom({ initialHtml = '<div id="threads-cards"></di
   return { doc };
 }
 
+function extractHeaderToggleExclusionSelectors(appSrc) {
+  const overviewSrc = extractBalancedFn(appSrc, 'bindOverviewEvents');
+  const coordSrc = extractBalancedFn(appSrc, 'bindCoordinatorTasksEvents');
+  const clickMatch = overviewSrc.match(
+    /if\s*\(\s*action\s*===\s*['"]coord-task-toggle['"]\s*\)\s*\{[\s\S]*?e\.target\?\.closest\?\.\(\s*(['"`])([\s\S]*?)\1/,
+  );
+  assert.ok(clickMatch, 'Expected coord-task-toggle click exclusion selector in bindOverviewEvents');
+  const keyMatch = coordSrc.match(
+    /\.pt-ctask-hdr\[data-action="coord-task-toggle"\][\s\S]*?e\.target\?\.closest\?\.\(\s*(['"`])([\s\S]*?)\1/,
+  );
+  assert.ok(keyMatch, 'Expected coord-task-toggle keydown exclusion selector in bindCoordinatorTasksEvents');
+  const normalizeSel = (s) =>
+    s
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .join(', ');
+  const clickSel = normalizeSel(clickMatch[2]);
+  const keySel = normalizeSel(keyMatch[2]);
+  assert.equal(clickSel, keySel, 'Click and keydown coord-task-toggle exclusion selectors in app.js must match');
+  return { clickSel, keySel };
+}
+
 function bootTaskHeaderVm() {
   const app = readLf(APP_JS_PATH);
+  const { clickSel, keySel } = extractHeaderToggleExclusionSelectors(app);
   const i18nSlice = sliceBetween(app, '  const I18N = {', '\n  let curLocale =');
   const iconsSlice = sliceBetween(app, '  const ICONS = {', '\n  // ---------- Application State ----------');
   const escSlice = sliceBetween(app, '  const esc = (s) =>', '\n\n  const lowerFirst =');
@@ -747,18 +809,20 @@ function bootTaskHeaderVm() {
     ctx,
   );
 
-  // Wire click & keydown handlers matching production delegation behavior on #threads-cards
+  const reviewClicks = [];
+  // Wire click & keydown handlers using exclusion selectors extracted directly from app.js
   const cardsEl = doc.getElementById('threads-cards');
   cardsEl.addEventListener('click', (e) => {
     const actionEl = e.target?.closest?.('[data-action]');
     if (!actionEl) return;
     const action = actionEl.dataset?.action || '';
+    if (action === 'coord-task-dossier-review') {
+      e.stopPropagation?.();
+      reviewClicks.push(String(actionEl.dataset?.taskKey || '').trim());
+      return;
+    }
     if (action === 'coord-task-toggle') {
-      if (
-        e.target?.closest?.(
-          'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"]',
-        )
-      ) {
+      if (e.target?.closest?.(clickSel)) {
         return;
       }
       e.stopPropagation?.();
@@ -776,19 +840,14 @@ function bootTaskHeaderVm() {
   cardsEl.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const hdrEl = e.target?.closest?.('.pt-ctask-hdr[data-action="coord-task-toggle"]');
-    if (
-      !hdrEl ||
-      e.target?.closest?.(
-        'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"]',
-      )
-    ) {
+    if (!hdrEl || e.target?.closest?.(keySel)) {
       return;
     }
     e.preventDefault();
     hdrEl.click();
   });
 
-  return { doc, cardsEl, api: ctx.api };
+  return { doc, cardsEl, api: ctx.api, reviewClicks, clickSel, keySel };
 }
 
 test('Static invariants (tsk-057 Scheme A): theme.css 19 infinite, 0 transition:all, 4-theme symmetry & specificity, I18N 1497 keys, zero U+00B7, strict LF', () => {
@@ -838,8 +897,12 @@ test('Static invariants (tsk-057 Scheme A): theme.css 19 infinite, 0 transition:
   const titleRule = expanded.find((r) => r.selector === '.pt-ctask-title');
   assert.ok(titleRule);
   assert.match(titleRule.body, /min-width:\s*0/);
+  assert.match(titleRule.body, /flex:\s*1\s+1\s+120px/, 'Shared .pt-ctask-title must preserve 120px basis for archived task row');
   assert.match(titleRule.body, /text-overflow:\s*ellipsis/);
   assert.match(titleRule.body, /white-space:\s*nowrap/);
+  const hdrMainTitleRule = expanded.find((r) => r.selector === '.pt-ctask-hdr-main .pt-ctask-title');
+  assert.ok(hdrMainTitleRule, '2-row primary line must scope flex: 1 1 0 under .pt-ctask-hdr-main .pt-ctask-title');
+  assert.match(hdrMainTitleRule.body, /flex:\s*1\s+1\s+0/);
   const subRule = expanded.find((r) => r.selector === '.pt-ctask-hdr-sub');
   assert.ok(subRule);
   assert.match(subRule.body, /padding-left:\s*20px/);
@@ -847,80 +910,136 @@ test('Static invariants (tsk-057 Scheme A): theme.css 19 infinite, 0 transition:
   assert.ok(trackRule);
   assert.match(trackRule.body, /width:\s*28px/);
   assert.match(trackRule.body, /height:\s*4px/);
+  const fillRule = expanded.find((r) => r.selector === '.pt-ctask-todo-fill');
+  assert.ok(fillRule);
+  assert.equal(/\btransition(?:-property)?\s*:/i.test(fillRule.body), false, '.pt-ctask-todo-fill must not carry dead transition rule');
   const archInlineRule = expanded.find((r) => r.selector === '.pt-ctask-arch-inline');
   assert.ok(archInlineRule);
   assert.match(archInlineRule.body, /border:\s*0/);
   assert.match(archInlineRule.body, /background:\s*transparent/);
   assert.match(archInlineRule.body, /color:\s*var\(--pt-dim\)/);
 
-  // Responsive <=320px no longer forces .pt-ctask-title { flex-basis: 100% }
+  // Responsive <=320px scopes flex-basis: 100% strictly to .pt-ctask-arch-task-top .pt-ctask-title
   const media320 = cssNoComments.slice(cssNoComments.indexOf('@media (max-width: 320px)'));
-  assert.equal(/\.pt-ctask-title\s*\{[^}]*flex-basis:\s*100%/.test(media320), false);
+  assert.equal(/(?<!\.pt-ctask-arch-task-top\s)\.pt-ctask-title\s*\{[^}]*flex-basis:\s*100%/.test(media320), false);
+  assert.match(media320, /\.pt-ctask-arch-task-top\s+\.pt-ctask-title\s*\{[^}]*flex-basis:\s*100%/);
   assert.ok(cssNoComments.includes('@media (max-width: 360px)'));
 
-  // 4-theme symmetry & specificity check (dark on, light on, dark off, light off)
-  const requiredSelectors = [
-    '.pt-ctask-hdr-core',
-    '.pt-ctask-hdr-sub',
-    '.pt-ctask-hdr-tags',
-    '.pt-ctask-hdr-tags .pt-ctask-issue',
-    '.pt-ctask-hdr-tags .pt-ctask-label',
-    '.pt-ctask-cnt.is-roadmap.is-todo-capsule',
-    '.pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
-    '.pt-ctask-cnt.is-roadmap.is-todo-capsule.is-complete',
-    '.pt-ctask-todo-track',
-    '.pt-ctask-todo-fill',
-    '.pt-ctask-todo-label',
-    '.pt-ctask-arch-inline',
-    ':root[data-theme="light"] .pt-ctask-cnt.is-roadmap.is-todo-capsule',
-    ':root[data-theme="light"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
-    ':root[data-theme="light"] .pt-ctask-arch-inline',
-    ':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-issue',
-    ':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label',
-    ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule',
-    ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
-    ':root[data-status-tint="off"] .pt-ctask-arch-inline',
-    ':root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-issue',
-    ':root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label:not(.active)',
-    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule',
-    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
-    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-inline',
-    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-issue',
-    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label:not(.active)',
+  // 4-theme symmetry & pair-by-pair base-selector specificity check (dark on, light on, dark off, light off)
+  const themePairs = [
+    {
+      label: 'header issue',
+      darkOn: '.pt-ctask-hdr-tags .pt-ctask-issue',
+      lightOn: ':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-issue',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-issue',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-issue',
+    },
+    {
+      label: 'header issue link',
+      darkOn: '.pt-ctask-hdr-tags .pt-ctask-issue.is-link',
+      lightOn: ':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-issue.is-link',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-issue.is-link',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-issue.is-link',
+    },
+    {
+      label: 'header label base',
+      darkOn: '.pt-ctask-hdr-tags .pt-ctask-label',
+      lightOn: ':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label:not(.active)',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label:not(.active)',
+    },
+    {
+      label: 'header label is-ver',
+      darkOn: '.pt-ctask-hdr-tags .pt-ctask-label.is-ver',
+      lightOn: ':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label.is-ver',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label.is-ver:not(.active)',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label.is-ver:not(.active)',
+    },
+    {
+      label: 'header label is-ref',
+      darkOn: '.pt-ctask-hdr-tags .pt-ctask-label.is-ref',
+      lightOn: ':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label.is-ref',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label.is-ref:not(.active)',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label.is-ref:not(.active)',
+    },
+    {
+      label: 'todo capsule base',
+      darkOn: '.pt-ctask-cnt.is-roadmap.is-todo-capsule',
+      lightOn: ':root[data-theme="light"] .pt-ctask-cnt.is-roadmap.is-todo-capsule',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule',
+    },
+    {
+      label: 'todo capsule is-done',
+      darkOn: '.pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
+      lightOn: ':root[data-theme="light"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done',
+    },
+    {
+      label: 'todo capsule is-complete',
+      darkOn: '.pt-ctask-cnt.is-roadmap.is-todo-capsule.is-complete',
+      lightOn: ':root[data-theme="light"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-complete',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-complete',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-complete',
+    },
+    {
+      label: 'todo track base',
+      darkOn: '.pt-ctask-todo-track',
+      lightOn: ':root[data-theme="light"] .pt-ctask-todo-track',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule .pt-ctask-todo-track',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule .pt-ctask-todo-track',
+    },
+    {
+      label: 'todo fill base',
+      darkOn: '.pt-ctask-todo-fill',
+      lightOn: null,
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule .pt-ctask-todo-fill',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule .pt-ctask-todo-fill',
+    },
+    {
+      label: 'todo track is-done',
+      darkOn: '.pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-track',
+      lightOn: ':root[data-theme="light"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-track',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-track',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-track',
+    },
+    {
+      label: 'todo fill is-done',
+      darkOn: '.pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-fill',
+      lightOn: null,
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-fill',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule.is-done .pt-ctask-todo-fill',
+    },
+    {
+      label: 'archived inline count',
+      darkOn: '.pt-ctask-arch-inline',
+      lightOn: ':root[data-theme="light"] .pt-ctask-arch-inline',
+      darkOff: ':root[data-status-tint="off"] .pt-ctask-arch-inline',
+      lightOff: ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-arch-inline',
+    },
   ];
-  for (const sel of requiredSelectors) {
+  for (const sel of ['.pt-ctask-hdr-core', '.pt-ctask-hdr-sub', '.pt-ctask-hdr-tags', '.pt-ctask-todo-label']) {
     assert.ok(expanded.some((r) => r.selector === sel), `Missing CSS rule for ${sel}`);
   }
-
-  const maxSpec = (pred) =>
-    expanded
-      .filter(pred)
-      .reduce((best, r) => (cmpSpecificity(r.spec, best) > 0 ? r.spec : best), [0, 0, 0]);
-  for (const [name, onPred, offPred] of [
-    [
-      'dark todo capsule',
-      (r) => !r.selector.includes('[data-theme="light"]') && !r.selector.includes('[data-status-tint="off"]') && r.selector.startsWith('.pt-ctask-cnt.is-roadmap.is-todo-capsule'),
-      (r) => !r.selector.includes('[data-theme="light"]') && r.selector.startsWith(':root[data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule'),
-    ],
-    [
-      'light todo capsule',
-      (r) => r.selector.startsWith(':root[data-theme="light"] .pt-ctask-cnt.is-roadmap.is-todo-capsule'),
-      (r) => r.selector.startsWith(':root[data-theme="light"][data-status-tint="off"] .pt-ctask-cnt.is-roadmap.is-todo-capsule'),
-    ],
-    [
-      'light header labels',
-      (r) => r.selector.startsWith(':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label'),
-      (r) => r.selector.startsWith(':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label'),
-    ],
-    [
-      'light header issue',
-      (r) => r.selector.startsWith(':root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-issue'),
-      (r) => r.selector.startsWith(':root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-issue'),
-    ],
-  ]) {
-    const onMax = maxSpec(onPred);
-    const offMax = maxSpec(offPred);
-    assert.ok(cmpSpecificity(offMax, onMax) > 0, `${name}: off specificity [${offMax}] must beat on [${onMax}]`);
+  const findRule = (sel) => {
+    const rule = expanded.find((r) => r.selector === sel);
+    assert.ok(rule, `Missing CSS rule for ${sel}`);
+    return rule;
+  };
+  for (const pair of themePairs) {
+    const dOn = findRule(pair.darkOn);
+    const lOn = pair.lightOn ? findRule(pair.lightOn) : dOn;
+    const dOff = findRule(pair.darkOff);
+    const lOff = findRule(pair.lightOff);
+    assert.ok(
+      cmpSpecificity(dOff.spec, dOn.spec) > 0,
+      `${pair.label}: dark off [${dOff.spec}] must strictly exceed dark on [${dOn.spec}]`,
+    );
+    assert.ok(
+      cmpSpecificity(lOff.spec, lOn.spec) > 0,
+      `${pair.label}: light off [${lOff.spec}] must strictly exceed light on [${lOn.spec}]`,
+    );
   }
 });
 
@@ -1005,7 +1124,8 @@ test('Row 1 & Row 2 layout: zero active hides "0 active" across locales, >0 acti
   assert.equal(countsBox.children[1].classList.contains('pt-ctask-cnt'), false, 'Archived count must not wear pill class');
   assert.equal(countsBox.children[1].textContent, '2 已归档');
 
-  // Complete hover title covers title, status, issueRef, labels, active breakdown, archived, todos
+  // Complete hover title lives on .pt-ctask-hdr and is not shadowed by .pt-ctask-title
+  assert.equal(row1Full.querySelector('.pt-ctask-title').getAttribute('title'), null, '.pt-ctask-title must inherit .pt-ctask-hdr full hover tooltip');
   assert.ok(hdrFull.title.includes('任务分组标题栏双行紧凑重构与待办进度胶囊'));
   assert.ok(hdrFull.title.includes('进行中'));
   assert.ok(hdrFull.title.includes('#57'));
@@ -1091,10 +1211,121 @@ test('Todo progress capsule: percentage clamping, CSS injection defense, green d
   assert.equal(initialCard.querySelector('.pt-ctask-todo-fill').style.width, '100%');
   assert.equal(initialCard.querySelector('.pt-ctask-cnt.is-roadmap').classList.contains('is-done'), true);
   assert.equal(initialCard.querySelector('.pt-ctask-cnt.is-roadmap').classList.contains('is-complete'), true);
+
+  // Continuous patchCoordTaskCard transition sequence:
+  // 2-row -> 1-row -> 2-row, active 0 -> 2 -> 0, status active -> blocked, pending_review appear & disappear
+  api.setLocale('zh-CN');
+  api.setReviewCap(true);
+  const runPatchSeqStep = (taskPatch, threads) => {
+    const taskObj = {
+      taskKey: 'tsk-seq',
+      localId: 'tsk-057',
+      title: '序列状态切换验证',
+      ...taskPatch,
+    };
+    const nextHtml = api.renderCoordTasksGroupedHtml(threads, [taskObj], new Set());
+    const probe = doc.createElement('div');
+    probe.innerHTML = nextHtml;
+    const expectedCard = probe.querySelector('.pt-ctask-card[data-task-key="tsk-seq"]');
+    const currentCard = listEl.querySelector('.pt-ctask-card[data-task-key="tsk-seq"]');
+    if (!currentCard) {
+      listEl.innerHTML = nextHtml;
+      return listEl.querySelector('.pt-ctask-card[data-task-key="tsk-seq"]');
+    }
+    api.patchCoordTaskCard(currentCard, expectedCard);
+    const liveCard = listEl.querySelector('.pt-ctask-card[data-task-key="tsk-seq"]');
+    assert.equal(liveCard, currentCard, 'patchCoordTaskCard must preserve .pt-ctask-card DOM node identity');
+    assert.equal(
+      liveCard.querySelector('.pt-ctask-hdr').title,
+      expectedCard.querySelector('.pt-ctask-hdr').title,
+      'Patched header title tooltip must match full re-render',
+    );
+    assert.equal(liveCard.querySelector('.pt-ctask-title').getAttribute('title'), null);
+    return liveCard;
+  };
+
+  // Step 1: 2-row + 0 active + active + full meta + pending_review
+  const seqCard = runPatchSeqStep(
+    {
+      status: 'active',
+      issueRef: '#57',
+      labels: ['sidecar-ui'],
+      roadmapSummary: { total: 3, done: 1, nextTodo: 'Step 2' },
+      counts: { archived: 2 },
+      dossierPendingReview: { status: 'pending_review' },
+    },
+    [],
+  );
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-sub').length, 1);
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-core > *').length, 1);
+  assert.equal(seqCard.classList.contains('is-active'), true);
+  assert.ok(seqCard.querySelector('button[data-action="coord-task-dossier-review"]'));
+
+  // Step 2: 2-row -> 1-row (clear issueRef, labels, todos, archived, pending_review; 0 active)
+  runPatchSeqStep(
+    {
+      status: 'active',
+      issueRef: '',
+      labels: [],
+      roadmapSummary: null,
+      counts: { archived: 0 },
+      dossierPendingReview: null,
+    },
+    [],
+  );
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-sub').length, 0);
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-core > *').length, 1);
+  assert.equal(seqCard.querySelector('button[data-action="coord-task-dossier-review"]'), null);
+  assert.equal(seqCard.querySelector('.pt-ctask-hdr').innerHTML.includes('0 活跃'), false);
+
+  // Step 3: 1-row -> 2-row + active 0 -> 2 + status active -> blocked + pending_review appears
+  runPatchSeqStep(
+    {
+      status: 'blocked',
+      issueRef: '#88',
+      labels: ['v2.8.0-rc.2'],
+      roadmapSummary: { total: 3, done: 3 },
+      counts: { archived: 1 },
+      dossierPendingReview: { status: 'pending_review' },
+    },
+    [
+      { threadId: 'seq-t1', localId: 'thr-1', title: 'W1', bucket: 'working', taskId: 'tsk-seq' },
+      { threadId: 'seq-t2', localId: 'thr-2', title: 'W2', bucket: 'waiting', taskId: 'tsk-seq' },
+    ],
+  );
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-sub').length, 1);
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-core > *').length, 2);
+  assert.equal(seqCard.querySelector('.pt-ctask-cnt.is-active').textContent, '2 活跃');
+  assert.equal(seqCard.classList.contains('is-blocked'), true);
+  assert.equal(seqCard.classList.contains('is-active'), false);
+  assert.equal(seqCard.querySelector('.pt-ctask-status').textContent, '阻塞');
+  assert.equal(seqCard.querySelector('.pt-ctask-todo-fill').style.width, '100%');
+  assert.equal(seqCard.querySelector('.pt-ctask-cnt.is-roadmap').classList.contains('is-done'), true);
+  assert.ok(seqCard.querySelector('button[data-action="coord-task-dossier-review"]'));
+
+  // Step 4: active 2 -> 0 + pending_review disappears + stays 2-row
+  runPatchSeqStep(
+    {
+      status: 'blocked',
+      issueRef: '#88',
+      labels: ['v2.8.0-rc.2'],
+      roadmapSummary: { total: 4, done: 2 },
+      counts: { archived: 1 },
+      dossierPendingReview: null,
+    },
+    [],
+  );
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-core > *').length, 1);
+  assert.equal(seqCard.querySelector('.pt-ctask-cnt.is-active'), null);
+  assert.equal(seqCard.querySelector('.pt-ctask-hdr').innerHTML.includes('0 活跃'), false);
+  assert.equal(seqCard.querySelector('button[data-action="coord-task-dossier-review"]'), null);
+  assert.equal(seqCard.querySelectorAll('.pt-ctask-hdr-sub').length, 1);
+  assert.equal(seqCard.querySelector('.pt-ctask-todo-fill').style.width, '50%');
+  assert.equal(seqCard.querySelector('.pt-ctask-cnt.is-roadmap').classList.contains('is-done'), false);
 });
 
 test('XSS escaping, unsafe issueRef suppression, click/keyboard toggle exclusion & standalone minimal slice safety', async () => {
-  const { doc, cardsEl, api } = bootTaskHeaderVm();
+  const { doc, cardsEl, api, reviewClicks, clickSel } = bootTaskHeaderVm();
   api.setLocale('en');
   api.setReviewCap(true);
 
@@ -1135,7 +1366,18 @@ test('XSS escaping, unsafe issueRef suppression, click/keyboard toggle exclusion
   assert.equal(cardsEl.querySelectorAll('script').length, 0);
 
   const xssCard = cardsEl.querySelector('.pt-ctask-card[data-task-key="tsk-xss"]');
-  assert.ok(xssCard.querySelector('button[data-action="coord-task-dossier-review"]'));
+  const reviewBtn = xssCard.querySelector('button[data-action="coord-task-dossier-review"]');
+  assert.ok(reviewBtn);
+  assert.ok(clickSel.includes('[data-action="coord-task-dossier-review"]'));
+
+  // Clicking or pressing Enter on coord-task-dossier-review must NOT collapse task card
+  await reviewBtn.click();
+  assert.deepEqual(reviewClicks, ['tsk-xss']);
+  assert.equal(xssCard.classList.contains('collapsed'), false);
+  assert.equal(xssCard.querySelector('.pt-ctask-hdr').getAttribute('aria-expanded'), 'true');
+  await reviewBtn.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assert.equal(xssCard.classList.contains('collapsed'), false);
+  assert.equal(xssCard.querySelector('.pt-ctask-hdr').getAttribute('aria-expanded'), 'true');
 
   // Clicking issue link inside Row 2 does NOT collapse task card
   const linkCard = cardsEl.querySelector('.pt-ctask-card[data-task-key="tsk-link"]');
