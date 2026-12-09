@@ -9957,7 +9957,6 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  --pt-settings-inline: var(--pt-inline);
   padding: 12px var(--pt-inline) 32px;
   scroll-padding-top: 64px;
   display: flex;
@@ -10003,12 +10002,18 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 #settings-tabs::before {
   content: "";
   position: absolute;
-  inset: -12px calc(-1 * var(--pt-settings-inline, var(--pt-inline))) -10px;
+  top: -10px;
+  bottom: -10px;
+  left: -100vw;
+  right: -100vw;
   background: var(--pt-bg);
   border-bottom: 1px solid var(--pt-line);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 6px 10px -6px rgba(0, 0, 0, 0.28);
   z-index: -2;
   pointer-events: none;
+}
+#settings-install-guard-card:not([hidden]) + #settings-tabs::before {
+  top: -8px;
 }
 #settings-tabs::after {
   content: "";
@@ -10122,7 +10127,7 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 :root[data-theme="light"] #settings-tabs::before {
   background: var(--pt-bg);
   border-bottom-color: var(--pt-line);
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 6px 10px -6px rgba(15, 23, 42, 0.10);
 }
 :root[data-theme="light"] #settings-tabs::after {
   background: color-mix(in srgb, var(--pt-fg) 6.5%, var(--pt-bg));
@@ -10530,7 +10535,7 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   height: 16px;
   border-radius: var(--pt-r-pill);
   background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.14);
   transform: translateX(0);
   transition: transform 0.16s var(--pt-ease);
 }
@@ -10554,14 +10559,14 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
   background: transparent;
 }
 :root[data-theme="light"] .pt-switch .pt-switch-track {
-  background: color-mix(in srgb, var(--pt-fg) 24%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-fg) 16%, transparent);
+  background: color-mix(in srgb, var(--pt-fg) 38%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-fg) 52%, transparent);
 }
 :root[data-theme="light"] .pt-switch:hover:not(:disabled) {
   background: transparent;
 }
 :root[data-theme="light"] .pt-switch:hover:not(:disabled) .pt-switch-track {
-  background: color-mix(in srgb, var(--pt-fg) 32%, transparent);
+  background: color-mix(in srgb, var(--pt-fg) 46%, transparent);
 }
 :root[data-theme="light"] .pt-switch.is-on,
 :root[data-theme="light"] .pt-switch[aria-checked="true"] {
@@ -13819,6 +13824,13 @@ button.row-act.act-legacy-split:disabled {
   background: color-mix(in srgb, var(--pt-danger) 8%, #ffffff);
   border-color: color-mix(in srgb, var(--pt-danger) 36%, transparent);
   color: var(--pt-danger);
+}
+@media (max-width: 440px) and (min-width: 361px) {
+  .claude-ssh-mirror-write-seg.is-four-cols,
+  .claude-ssh-mirror-write-seg:has(> :not([hidden]):nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 360px) {
   .claude-perm-seg,
@@ -18611,9 +18623,6 @@ button.row-act.act-warn:hover:not(:disabled) {
 }
 
 @media (max-width: 760px) {
-  .settings-body {
-    --pt-settings-inline: var(--pt-pad-x);
-  }
   .board-body,
   .main,
   .settings-body,
@@ -19983,6 +19992,27 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   background: var(--pt-surface-1);
   color: var(--pt-fg-2);
+}
+:root[data-status-tint="off"] .pt-switch .pt-switch-track {
+  background: color-mix(in srgb, var(--pt-fg) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-fg) 16%, transparent);
+}
+:root[data-status-tint="off"] .pt-switch.is-on .pt-switch-track,
+:root[data-status-tint="off"] .pt-switch[aria-checked="true"] .pt-switch-track {
+  background: var(--pt-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 42%, transparent);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-switch .pt-switch-track {
+  background: color-mix(in srgb, var(--pt-fg) 38%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-fg) 52%, transparent);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-switch:hover:not(:disabled) .pt-switch-track {
+  background: color-mix(in srgb, var(--pt-fg) 46%, transparent);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-switch.is-on .pt-switch-track,
+:root[data-theme="light"][data-status-tint="off"] .pt-switch[aria-checked="true"] .pt-switch-track {
+  background: var(--pt-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 45%, transparent);
 }
 :root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-field,
 :root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-field.is-writable {

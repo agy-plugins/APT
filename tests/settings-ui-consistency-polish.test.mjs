@@ -753,6 +753,8 @@ function createSettingsUiHarness({ onFetch = null } = {}) {
       set serverCapabilities(v) { serverCapabilities = v; },
       get claudeDirtyByUser() { return claudeDirtyByUser; },
       set claudeDirtyByUser(v) { claudeDirtyByUser = Boolean(v); },
+      get claudeSaving() { return claudeSaving; },
+      set claudeSaving(v) { claudeSaving = Boolean(v); },
       get claudeDraftTransport() { return claudeDraftTransport; },
       set claudeDraftTransport(v) { claudeDraftTransport = v; },
       get claudeDraftSshMode() { return claudeDraftSshMode; },
@@ -821,10 +823,17 @@ test('Static UI consistency contracts: sticky #settings-tabs mask, scroll-paddin
   );
   assert.match(
     cssStripped,
-    /#settings-tabs::before\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*-12px\s+calc\(-1\s*\*\s*var\(--pt-settings-inline,\s*var\(--pt-inline\)\)\)\s+-10px;[^}]*background:\s*var\(--pt-bg\);[^}]*z-index:\s*-2;/,
+    /#settings-tabs::before\s*\{[^}]*position:\s*absolute;[^}]*top:\s*-10px;[^}]*bottom:\s*-10px;[^}]*left:\s*-100vw;[^}]*right:\s*-100vw;[^}]*background:\s*var\(--pt-bg\);[^}]*box-shadow:\s*0 6px 10px -6px rgba\(0,\s*0,\s*0,[^}]*z-index:\s*-2;/,
+  );
+  assert.match(
+    cssStripped,
+    /#settings-install-guard-card:not\(\[hidden\]\)\s*\+\s*#settings-tabs::before\s*\{\s*top:\s*-8px;\s*\}/,
   );
   assert.match(cssStripped, /#settings-tabs::after\s*\{[^}]*z-index:\s*-1;/);
-  assert.match(cssStripped, /:root\[data-theme="light"\]\s*#settings-tabs::before\s*\{/);
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\s*#settings-tabs::before\s*\{[^}]*box-shadow:\s*0 6px 10px -6px rgba\(15,\s*23,\s*42,/,
+  );
   assert.match(cssStripped, /:root\[data-theme="light"\]\s*#settings-tabs::after\s*\{/);
   assert.match(cssStripped, /:root\[data-status-tint="off"\]\s*#settings-tabs::after\s*\{/);
   assert.match(cssStripped, /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*#settings-tabs::after\s*\{/);
@@ -857,11 +866,33 @@ test('Static UI consistency contracts: sticky #settings-tabs mask, scroll-paddin
   assert.match(cssStripped, /\.claude-ssh-section\s*\{[^}]*border:\s*0;[^}]*border-top:\s*1px solid var\(--pt-line\);[^}]*background:\s*transparent;/);
   assert.match(cssStripped, /\.claude-ssh-section\s+\.field\s*\{[^}]*margin-bottom:\s*0;/);
   assert.match(cssStripped, /\.claude-ssh-mirror-write-seg\s*\{/);
+  assert.match(
+    cssStripped,
+    /@media\s*\(max-width:\s*440px\)\s*and\s*\(min-width:\s*361px\)\s*\{[\s\S]*?\.claude-ssh-mirror-write-seg\.is-four-cols,\s*\.claude-ssh-mirror-write-seg:has\(>\s*:not\(\[hidden\]\):nth-child\(4\)\)\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+  );
 
-  // 3. Pure slider .pt-switch (36x20 track, 16px thumb, translateX(16px), hidden .pt-switch-label)
+  // 3. Pure slider .pt-switch (36x20 track, 16px thumb, translateX(16px), hidden .pt-switch-label) & WCAG light track contrast
   assert.match(cssStripped, /\.pt-switch\s*\{[^}]*width:\s*36px;[^}]*height:\s*20px;/);
   assert.match(cssStripped, /\.pt-switch-track\s*\{[^}]*width:\s*36px;[^}]*height:\s*20px;/);
-  assert.match(cssStripped, /\.pt-switch-thumb\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;/);
+  assert.match(
+    cssStripped,
+    /\.pt-switch-thumb\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*0 0 0 1px rgba\(15,\s*23,\s*42,\s*0\.14\)/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\s*\.pt-switch\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*38%,\s*transparent\)[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*52%,\s*transparent\)/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*\.pt-switch\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*38%,\s*transparent\)[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*52%,\s*transparent\)/,
+  );
+  assert.equal(
+    /typeof supportsClaudeSshRemoteMirrorWrite\s*(?:===\s*'function'\s*\?\s*supportsClaudeSshRemoteMirrorWrite\(\)\s*:\s*true|!==\s*'function')/.test(
+      appJs,
+    ),
+    false,
+    'All supportsClaudeSshRemoteMirrorWrite fallbacks must conservatively resolve false',
+  );
   assert.match(
     cssStripped,
     /\.pt-switch\.is-on\s+\.pt-switch-thumb,\s*\.pt-switch\[aria-checked="true"\]\s+\.pt-switch-thumb\s*\{\s*transform:\s*translateX\(16px\);/,
@@ -1059,19 +1090,74 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   assert.equal(btnReview.textContent, 'Review Patch');
   assert.equal(permBadge.textContent, 'Writable Mirror: Locked to acceptEdits');
   assert.equal(lockNote.textContent.includes('forbids Worktree writes'), false);
+
+  // 9. Project inherit + Global auto_apply -> writable_mirror (acceptEdits forced) + is-writable/is-auto + is-four-cols
+  env.api.applyLocale('zh-CN');
+  btnAuto.click();
+  await env.api.submitClaudeSettingsSave(false);
+  env.getEl('btn-scope-project').click();
+  env.getEl('btn-claude-tr-inherit').click();
+  env.getEl('btn-claude-ssh-mode-inherit').click();
+  btnInherit.click();
+  assert.equal(env.getEl('set-claude-ssh-mirror-write-seg').classList.contains('is-four-cols'), true);
+  assert.equal(permSeg.dataset.overrideKind, 'writable_mirror');
+  assert.equal(btnPmAccept.classList.contains('is-effective-forced'), true);
+  assert.equal(permBadge.textContent, '当前可写镜像：强锁 acceptEdits');
+  assert.equal(lockNote.classList.contains('is-writable'), true);
+  assert.equal(lockNote.classList.contains('is-auto'), true);
+  assert.equal(env.getEl('claude-ssh-mirror-write-field').classList.contains('is-writable'), true);
+  assert.equal(env.getEl('claude-ssh-mirror-write-field').classList.contains('is-auto'), true);
+  assert.match(warnNote.textContent, /自动回流/);
+
+  // 10. claudeSaving = true disables transport/ssh-mode/perm/mirror-write buttons & blocks clicks
+  env.api.claudeDirtyByUser = false;
+  const savedSnap = {
+    tr: env.api.claudeDraftTransport,
+    sshMode: env.api.claudeDraftSshMode,
+    perm: env.api.claudeDraftPermMode,
+    write: env.api.claudeDraftSshMirrorWriteMode,
+  };
+  env.api.claudeSaving = true;
+  env.api.renderClaudeSettingsCard(false);
+  const btnTrLocal = env.getEl('btn-claude-tr-local');
+  const btnSshStdin = env.getEl('btn-claude-ssh-mode-stdin');
+  const btnPmAuto = env.getEl('btn-claude-pm-auto');
+  assert.equal(btnTrLocal.disabled, true);
+  assert.equal(btnSshStdin.disabled, true);
+  assert.equal(btnPmAuto.disabled, true);
+  assert.equal(btnOff.disabled, true);
+  btnTrLocal.click();
+  btnSshStdin.click();
+  btnPmAuto.click();
+  btnOff.click();
+  assert.equal(env.api.claudeDirtyByUser, false);
+  assert.equal(env.api.claudeDraftTransport, savedSnap.tr);
+  assert.equal(env.api.claudeDraftSshMode, savedSnap.sshMode);
+  assert.equal(env.api.claudeDraftPermMode, savedSnap.perm);
+  assert.equal(env.api.claudeDraftSshMirrorWriteMode, savedSnap.write);
+  env.api.claudeSaving = false;
+  env.api.renderClaudeSettingsCard(false);
+  assert.equal(btnTrLocal.disabled, false);
+  assert.equal(btnSshStdin.disabled, false);
+  assert.equal(btnPmAuto.disabled, false);
+  assert.equal(btnOff.disabled, false);
 });
 
-test('Sliced VM safety: syncClaudePermButtons runs cleanly without SSH helper functions in minimal sandboxes', () => {
+test('Sliced VM safety: syncClaudePermButtons & syncClaudeSshMirrorWriteControls degrade safely without optional helpers', () => {
   const appJs = readLf(APP_JS_PATH);
-  const fnCode = extractBalancedFn(appJs, 'syncClaudePermButtons');
+  const permFnCode = extractBalancedFn(appJs, 'syncClaudePermButtons');
+  const mirrorWriteFnCode = extractBalancedFn(appJs, 'syncClaudeSshMirrorWriteControls');
   const els = new Map();
   const mk = (id) => {
     const cls = new Set();
     const el = {
       id,
       hidden: false,
+      disabled: false,
       textContent: '',
       className: '',
+      value: '',
+      title: '',
       dataset: {},
       classList: {
         toggle: (n, f) => (f === undefined ? (cls.has(n) ? cls.delete(n) : cls.add(n)) : f ? cls.add(n) : cls.delete(n)),
@@ -1091,19 +1177,34 @@ test('Sliced VM safety: syncClaudePermButtons runs cleanly without SSH helper fu
     'btn-claude-pm-bypass',
     'btn-claude-pm-accept',
     'btn-claude-pm-auto',
+    'claude-ssh-mirror-write-field',
+    'set-claude-ssh-mirror-write-seg',
+    'btn-claude-ssh-mirror-write-inherit',
+    'btn-claude-ssh-mirror-write-off',
+    'btn-claude-ssh-mirror-write-review',
+    'btn-claude-ssh-mirror-write-auto',
+    'set-claude-ssh-mirror-write',
+    'opt-claude-ssh-mirror-write-inherit',
+    'val-claude-ssh-mirror-write-badge',
+    'warn-set-claude-ssh-mirror-write',
+    'claude-ssh-mirror-lock-note',
   ]) {
     mk(id);
   }
-  const sandbox = {
+  const minimalSandbox = {
     document: { getElementById: (id) => els.get(id) || null },
-    L: () => ({ codexEngFollowGlobal: (m) => `Follow (${m})` }),
     settingsScope: 'global',
-    claudeDraftPermMode: 'bypassPermissions',
     loadedSettingsData: { effective: { claude: { global: { worktreePermissionMode: 'bypassPermissions' } } } },
   };
-  vm.runInNewContext(`${fnCode}\nthis.syncClaudePermButtons = syncClaudePermButtons;`, sandbox);
-  sandbox.syncClaudePermButtons();
+  vm.runInNewContext(
+    `${permFnCode}\n${mirrorWriteFnCode}\nthis.syncClaudePermButtons = syncClaudePermButtons;\nthis.syncClaudeSshMirrorWriteControls = syncClaudeSshMirrorWriteControls;`,
+    minimalSandbox,
+  );
+  // Both run safely even without L, claudeDraftPermMode, getClaudeSettingsScopeInfo, or supportsClaudeSshRemoteMirrorWrite
+  minimalSandbox.syncClaudePermButtons();
   assert.equal(els.get('set-claude-perm-seg').classList.contains('is-overridden'), false);
   assert.equal(els.get('btn-claude-pm-bypass').classList.contains('active'), true);
   assert.equal(els.get('val-claude-perm-override-badge').hidden, true);
+  minimalSandbox.syncClaudeSshMirrorWriteControls();
+  assert.equal(els.get('claude-ssh-mirror-lock-note').classList.contains('is-writable'), false);
 });

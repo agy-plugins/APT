@@ -43498,7 +43498,7 @@
       const capWriteOk =
         typeof supportsClaudeSshRemoteMirrorWrite === 'function'
           ? supportsClaudeSshRemoteMirrorWrite()
-          : true;
+          : false;
       const isWritableMirror =
         capWriteOk && (effWriteMode === 'review_patch' || effWriteMode === 'auto_apply');
       if (isWt) {
@@ -43945,8 +43945,8 @@
       isWt &&
         String(effClaudeUi?.transport || '').trim().toLowerCase() === 'ssh' &&
         String(effClaudeUi?.ssh?.mode || '').trim().toLowerCase() === 'remote_mirror' &&
-        (typeof supportsClaudeSshRemoteMirrorWrite !== 'function' ||
-          supportsClaudeSshRemoteMirrorWrite()) &&
+        typeof supportsClaudeSshRemoteMirrorWrite === 'function' &&
+        supportsClaudeSshRemoteMirrorWrite() &&
         (typeof resolveEffectiveClaudeSshMirrorWriteMode === 'function'
           ? resolveEffectiveClaudeSshMirrorWriteMode(effClaudeUi) !== 'off'
           : ['review_patch', 'auto_apply'].includes(
@@ -62537,7 +62537,12 @@
   }
 
   function syncClaudePermButtons() {
-    const t = L();
+    const t = typeof L === 'function' ? L() : {};
+    const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
+    const draftPermMode =
+      typeof claudeDraftPermMode !== 'undefined'
+        ? String(claudeDraftPermMode || '').trim()
+        : 'bypassPermissions';
     const eff =
       typeof getCurrentEffectiveSettings === 'function'
         ? getCurrentEffectiveSettings()
@@ -62593,9 +62598,10 @@
         typeof t.codexEngFollowGlobal === 'function'
           ? t.codexEngFollowGlobal(globalPm)
           : `Follow Global (${globalPm})`;
-      const actFollow = isProj && claudeDraftPermMode === 'follow';
+      const actFollow = isProj && draftPermMode === 'follow';
       followBtn.classList?.toggle?.('active', actFollow);
       followBtn.setAttribute?.('aria-selected', actFollow ? 'true' : 'false');
+      followBtn.disabled = savingNow;
     }
     for (const [btn, modeVal] of [
       [bypassBtn, 'bypassPermissions'],
@@ -62604,10 +62610,11 @@
     ]) {
       if (!btn) continue;
       btn.textContent = modeVal;
-      const act = claudeDraftPermMode === modeVal;
+      const act = draftPermMode === modeVal;
       btn.classList?.toggle?.('active', act);
       btn.setAttribute?.('aria-selected', act ? 'true' : 'false');
       btn.classList?.remove?.('is-effective-forced');
+      btn.disabled = savingNow;
     }
 
     const sshCapOk =
@@ -63254,7 +63261,8 @@
   }
 
   function syncClaudeTransportButtons() {
-    const t = L();
+    const t = typeof L === 'function' ? L() : {};
+    const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
     const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
     const gTr = String(claudeEff?.global?.transport || 'local').trim().toLowerCase();
     const gTrLbl = gTr === 'ssh' ? t.claudeTransportSsh : t.claudeTransportLocal;
@@ -63267,6 +63275,7 @@
       const act = isProj && claudeDraftTransport === 'inherit';
       elBtnClaudeTrInherit.classList.toggle('active', act);
       elBtnClaudeTrInherit.setAttribute('aria-selected', act ? 'true' : 'false');
+      elBtnClaudeTrInherit.disabled = savingNow;
     }
     for (const [btn, val, lbl] of [
       [elBtnClaudeTrLocal, 'local', t.claudeTransportLocal || 'Local CLI'],
@@ -63277,11 +63286,13 @@
       const act = claudeDraftTransport === val;
       btn.classList.toggle('active', act);
       btn.setAttribute('aria-selected', act ? 'true' : 'false');
+      btn.disabled = savingNow;
     }
   }
 
   function syncClaudeSshModeButtons() {
-    const t = L();
+    const t = typeof L === 'function' ? L() : {};
+    const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
     const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
     const gMode = String(claudeEff?.global?.ssh?.mode || 'stdin_review').trim().toLowerCase();
     const gModeLbl =
@@ -63299,6 +63310,7 @@
       const act = isProj && claudeDraftSshMode === 'inherit';
       elBtnClaudeSshModeInherit.classList.toggle('active', act);
       elBtnClaudeSshModeInherit.setAttribute('aria-selected', act ? 'true' : 'false');
+      elBtnClaudeSshModeInherit.disabled = savingNow;
     }
     const mirrorBtnEl =
       typeof elBtnClaudeSshModeMirror !== 'undefined' && elBtnClaudeSshModeMirror
@@ -63319,6 +63331,7 @@
       const act = claudeDraftSshMode === val;
       btn.classList.toggle('active', act);
       btn.setAttribute('aria-selected', act ? 'true' : 'false');
+      btn.disabled = savingNow;
     }
   }
 
@@ -63501,9 +63514,32 @@
     }
   }
 
-  function syncClaudeSshMirrorWriteControls() {
-    const t = L();
-    const { claudeEff, isProj } = getClaudeSettingsScopeInfo();
+  function syncClaudeSshMirrorWriteControls(opts = {}) {
+    const { skipPermSync = false } = opts || {};
+    const t = typeof L === 'function' ? L() : {};
+    const scopeInfo =
+      typeof getClaudeSettingsScopeInfo === 'function'
+        ? getClaudeSettingsScopeInfo()
+        : (() => {
+            const eff =
+              typeof getCurrentEffectiveSettings === 'function'
+                ? getCurrentEffectiveSettings()
+                : typeof loadedSettingsData !== 'undefined' && loadedSettingsData?.effective
+                  ? loadedSettingsData.effective
+                  : {};
+            const cEff = eff?.claude || {};
+            const sKey =
+              (typeof loadedSettingsData !== 'undefined' ? loadedSettingsData?.scopeKey : '') ||
+              eff?.scopeKey ||
+              (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+              '';
+            return {
+              claudeEff: cEff,
+              isProj:
+                typeof settingsScope !== 'undefined' && settingsScope === 'project' && Boolean(sKey),
+            };
+          })();
+    const { claudeEff, isProj } = scopeInfo;
     const rawGlobalMode = String(claudeEff?.global?.ssh?.mirrorWriteMode || '')
       .trim()
       .toLowerCase();
@@ -63531,7 +63567,7 @@
     const mirrorWriteCapOk =
       typeof supportsClaudeSshRemoteMirrorWrite === 'function'
         ? supportsClaudeSshRemoteMirrorWrite()
-        : true;
+        : false;
     const activeEffectiveMode = mirrorWriteCapOk ? effectiveMode : 'off';
     const isWritable =
       activeEffectiveMode === 'review_patch' || activeEffectiveMode === 'auto_apply';
@@ -63605,6 +63641,13 @@
     const reviewLbl = t.claudeSshMirrorWriteStateReviewPatch || 'Review Patch';
     const autoLbl = t.claudeSshMirrorWriteStateAutoApply || 'Auto Apply';
 
+    const segEl =
+      typeof elSetClaudeSshMirrorWriteSeg !== 'undefined' && elSetClaudeSshMirrorWriteSeg
+        ? elSetClaudeSshMirrorWriteSeg
+        : byId('set-claude-ssh-mirror-write-seg');
+    if (segEl && segEl.classList) {
+      segEl.classList.toggle('is-four-cols', Boolean(isProj));
+    }
     if (inheritBtn) {
       inheritBtn.hidden = !isProj;
       inheritBtn.title = followLbl;
@@ -63680,7 +63723,7 @@
       lockNoteEl.classList?.toggle?.('is-review', activeEffectiveMode === 'review_patch');
       lockNoteEl.classList?.toggle?.('is-auto', activeEffectiveMode === 'auto_apply');
     }
-    if (typeof syncClaudePermButtons === 'function') {
+    if (!skipPermSync && typeof syncClaudePermButtons === 'function') {
       syncClaudePermButtons();
     }
   }
@@ -64043,7 +64086,7 @@
     const mirrorWriteCapOk =
       typeof supportsClaudeSshRemoteMirrorWrite === 'function'
         ? supportsClaudeSshRemoteMirrorWrite()
-        : true;
+        : false;
     const savedWriteMode =
       typeof savedSsh.mirrorWriteMode === 'string'
         ? savedSsh.mirrorWriteMode.trim().toLowerCase()
@@ -64184,46 +64227,6 @@
     if (exemptPhEl) {
       exemptPhEl.placeholder =
         t.claudeSshSecretExemptPh || 'tests/fixtures/fake-token.mjs\ndocs/mock-webhook.md';
-    }
-    const mirrorWriteCapForLock =
-      typeof supportsClaudeSshRemoteMirrorWrite === 'function'
-        ? supportsClaudeSshRemoteMirrorWrite()
-        : false;
-    const rawGlobalMirrorWrite = String(claudeEff?.global?.ssh?.mirrorWriteMode || '')
-      .trim()
-      .toLowerCase();
-    const gMirrorWrite =
-      rawGlobalMirrorWrite === 'review_patch' || rawGlobalMirrorWrite === 'auto_apply'
-        ? rawGlobalMirrorWrite
-        : 'off';
-    const rawDraftMirrorWrite =
-      typeof claudeDraftSshMirrorWriteMode !== 'undefined'
-        ? String(claudeDraftSshMirrorWriteMode || '')
-            .trim()
-            .toLowerCase()
-        : String(claudeEff?.ssh?.mirrorWriteMode || '')
-            .trim()
-            .toLowerCase();
-    const effMirrorWriteForLock = !mirrorWriteCapForLock
-      ? 'off'
-      : rawDraftMirrorWrite === 'off' ||
-          rawDraftMirrorWrite === 'review_patch' ||
-          rawDraftMirrorWrite === 'auto_apply'
-        ? rawDraftMirrorWrite
-        : gMirrorWrite;
-    const isMirrorWritableForLock =
-      effMirrorWriteForLock === 'review_patch' || effMirrorWriteForLock === 'auto_apply';
-    const lockNoteEl =
-      typeof elClaudeSshMirrorLockNote !== 'undefined' && elClaudeSshMirrorLockNote
-        ? elClaudeSshMirrorLockNote
-        : document.getElementById('claude-ssh-mirror-lock-note');
-    if (lockNoteEl) {
-      lockNoteEl.textContent = isMirrorWritableForLock
-        ? t.claudeSshMirrorLockNoteWritable || t.claudeSshMirrorLockNote || ''
-        : t.claudeSshMirrorLockNote || '';
-      lockNoteEl.classList?.toggle?.('is-writable', isMirrorWritableForLock);
-      lockNoteEl.classList?.toggle?.('is-review', effMirrorWriteForLock === 'review_patch');
-      lockNoteEl.classList?.toggle?.('is-auto', effMirrorWriteForLock === 'auto_apply');
     }
     setTxt('lbl-claude-ssh-mappings-grp', t.claudeSshMappingsGrp || 'Path Mappings');
     setTxt('desc-claude-ssh-mappings', t.claudeSshMappingsDesc || '');
@@ -64553,7 +64556,7 @@
     const mirrorWriteCapOk =
       typeof supportsClaudeSshRemoteMirrorWrite === 'function'
         ? supportsClaudeSshRemoteMirrorWrite()
-        : true;
+        : false;
     const mirrorWriteFieldEl =
       typeof elClaudeSshMirrorWriteField !== 'undefined' && elClaudeSshMirrorWriteField
         ? elClaudeSshMirrorWriteField
@@ -64682,7 +64685,11 @@
     if (typeof syncClaudeSshModeButtons === 'function') syncClaudeSshModeButtons();
     if (typeof syncClaudeSshCleanupControls === 'function') syncClaudeSshCleanupControls();
     if (typeof syncClaudeSshContentScanControls === 'function') syncClaudeSshContentScanControls();
-    if (typeof syncClaudeSshMirrorWriteControls === 'function') syncClaudeSshMirrorWriteControls();
+    if (typeof syncClaudeSshMirrorWriteControls === 'function') {
+      syncClaudeSshMirrorWriteControls({ skipPermSync: true });
+    } else {
+      setTxt('claude-ssh-mirror-lock-note', t.claudeSshMirrorLockNote || '');
+    }
     if (typeof syncClaudeSshSerialControls === 'function') syncClaudeSshSerialControls();
     if (typeof renderClaudeSshMappingsList === 'function') {
       renderClaudeSshMappingsList(isProj, claudeSaving || !sshCapOk);
@@ -65244,7 +65251,7 @@
     const mirrorWriteCapOk =
       typeof supportsClaudeSshRemoteMirrorWrite === 'function'
         ? supportsClaudeSshRemoteMirrorWrite()
-        : true;
+        : false;
     const effClaudeNow = loadedSettingsData?.effective?.claude || {};
     const scopeKey =
       loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
@@ -65424,9 +65431,6 @@
         if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
       }
       claudeDirtyByUser = false;
-      if (reset && typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
-        claudeDraftSshMirrorWriteMode = isProj ? 'inherit' : 'off';
-      }
       if (typeof syncDispatchModelSelectForState === 'function') {
         syncDispatchModelSelectForState({ onlyIfChanged: true });
       } else if (typeof populateDispatchModelSelect === 'function') {
@@ -65452,12 +65456,6 @@
         }
       }
       renderClaudeSettingsCard(true);
-      if (reset && typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
-        claudeDraftSshMirrorWriteMode = isProj ? 'inherit' : 'off';
-        if (typeof syncClaudeSshMirrorWriteControls === 'function') {
-          syncClaudeSshMirrorWriteControls();
-        }
-      }
       if (settingsScreenOpen && typeof renderSettingsScreen === 'function') {
         renderSettingsScreen(false);
       }
@@ -65528,6 +65526,7 @@
   ]) {
     if (!btn) continue;
     btn.addEventListener('click', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
       claudeDraftTransport = trVal;
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
@@ -65541,6 +65540,7 @@
   ]) {
     if (!btn) continue;
     btn.addEventListener('click', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
       claudeDraftSshMode = modeVal;
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
@@ -65732,10 +65732,14 @@
   ]) {
     if (!btn) continue;
     btn.addEventListener('click', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
       claudeDraftPermMode = modeVal;
       claudeDirtyByUser = true;
-      syncClaudePermButtons();
-      renderClaudeSettingsCard(false);
+      if (typeof renderClaudeSettingsCard === 'function') {
+        renderClaudeSettingsCard(false);
+      } else if (typeof syncClaudePermButtons === 'function') {
+        syncClaudePermButtons();
+      }
     });
   }
   if (elSetClaudeDefaultModel) {
