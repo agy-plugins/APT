@@ -288,6 +288,10 @@
       actUnarchiveTip: 'Restore this archived thread back to the active list',
       unarchiveSuccessToast: (id) =>
         id ? `Restored thread ${id} to active list` : 'Thread restored to active list',
+      unarchiveLsWarnToast: (id) =>
+        id
+          ? `Restored ${id} locally, but LS sync failed/timed out and it may revert later`
+          : 'Restored thread locally, but LS sync failed/timed out and it may revert later',
       unarchiveErrToast: 'Failed to restore thread',
       unarchiveUnsupportedErr:
         'The running Sidecar backend does not support restoring threads yet (reload required).',
@@ -2593,6 +2597,10 @@
       actUnarchiveTip: '将此已归档线程恢复至活跃列表',
       unarchiveSuccessToast: (id) =>
         id ? `已恢复线程 ${id} 至活跃列表` : '已恢复线程至活跃列表',
+      unarchiveLsWarnToast: (id) =>
+        id
+          ? `已在本地恢复 ${id}，但 LS 同步超时或失败，稍后可能回流归档`
+          : '已在本地恢复线程，但 LS 同步超时或失败，稍后可能回流归档',
       unarchiveErrToast: '恢复线程失败',
       unarchiveUnsupportedErr: '当前运行中的 Sidecar 后端暂不支持恢复线程（需重载插件生效）。',
       actCleanWt: '清理 Worktree',
@@ -4840,6 +4848,10 @@
       actUnarchiveTip: '將此已封存執行緒恢復至活躍清單',
       unarchiveSuccessToast: (id) =>
         id ? `已恢復執行緒 ${id} 至活躍清單` : '已恢復執行緒至活躍清單',
+      unarchiveLsWarnToast: (id) =>
+        id
+          ? `已在本地恢復 ${id}，但 LS 同步逾時或失敗，稍後可能回流封存`
+          : '已在本地恢復執行緒，但 LS 同步逾時或失敗，稍後可能回流封存',
       unarchiveErrToast: '恢復執行緒失敗',
       unarchiveUnsupportedErr: '目前執行中的 Sidecar 後端暫不支援恢復執行緒（需重新載入外掛生效）。',
       actCleanWt: '清理 Worktree',
@@ -12882,13 +12894,24 @@
         th?.localId ||
         th?.displayId ||
         tid;
-      flashToast(
-        typeof lt.unarchiveSuccessToast === 'function'
-          ? lt.unarchiveSuccessToast(displayLabel)
-          : lt.unarchiveSuccessToast || 'Thread restored to active list',
-        'ok',
-        3200,
-      );
+      if (res.lsSynced === false) {
+        flashToast(
+          typeof lt.unarchiveLsWarnToast === 'function'
+            ? lt.unarchiveLsWarnToast(displayLabel)
+            : lt.unarchiveLsWarnToast ||
+                'Restored thread locally, but LS sync failed/timed out and it may revert later',
+          'warn',
+          4800,
+        );
+      } else {
+        flashToast(
+          typeof lt.unarchiveSuccessToast === 'function'
+            ? lt.unarchiveSuccessToast(displayLabel)
+            : lt.unarchiveSuccessToast || 'Thread restored to active list',
+          'ok',
+          3200,
+        );
+      }
       return res;
     } catch (err) {
       if (reqEpoch === (typeof scopeEpoch !== 'undefined' ? scopeEpoch : 0)) {

@@ -15,6 +15,7 @@ import {
   queryActiveThreadsByCoordinator,
   queryCoordinatorByConversationId,
   queryCoordinatorByScope,
+  queryRetiredCoordinator,
   queryTasksByKeys,
   queryThreadByConversationId,
   runInWriteTransaction,
@@ -27,6 +28,7 @@ import {
 import { getAppDataDir, resolveLsEndpoint } from '../lib/ls-client.mjs';
 import { readMigrationMarker } from '../lib/migration.mjs';
 import {
+  ARCHIVED_REVIVE_GRACE_MS,
   clearManualCancelFieldsInRecord,
   finalizeTaskDossierRefreshThread,
   findRetiredCoordinatorOwner,
@@ -34,6 +36,7 @@ import {
   getThreadDisplayId,
   getThreadEngineType,
   hasNewUserTurnAfterCancel,
+  hasPostArchiveUserTurnEvidence,
   initCoordinator,
   inspectWorktreeGit,
   isSameScopeKey,
@@ -897,45 +900,16 @@ async function main() {
 
           let shouldProcessStop = !thread.archived;
           if (thread.archived && !isUserCanceled && (!thread.canceledAt || resumedFromCancel)) {
-            const syncedStep = Number.isInteger(thread.lastSyncedStepIndex)
-              ? thread.lastSyncedStepIndex
-              : -1;
-            const archivedStepBaseline = Number.isInteger(thread.archivedMaxStepIndex)
-              ? thread.archivedMaxStepIndex
-              : -1;
-            const hasKnownBaseline =
-              syncedStep >= 0 || Number.isInteger(thread.archivedMaxStepIndex);
-            const knownBaseline = Math.max(syncedStep, archivedStepBaseline);
-            const observedStep = Math.max(
-              Number.isInteger(stopCompPre.stepIndex) ? stopCompPre.stepIndex : -1,
-              Number.isInteger(stopCompPre.maxStepIndex) ? stopCompPre.maxStepIndex : -1,
-            );
             const archivedAtMs = Date.parse(String(thread.archivedAt || '').trim());
-            const latestUserMs = Date.parse(String(stopCompPre.latestUserStepAt || '').trim());
-            const latestStepMs = Date.parse(String(stopCompPre.latestStepAt || '').trim());
-            const latestTranscriptMs = Math.max(
-              Number.isFinite(latestUserMs) ? latestUserMs : -1,
-              Number.isFinite(latestStepMs) ? latestStepMs : -1,
+            const inArchiveGrace = Boolean(
+              Number.isFinite(archivedAtMs) &&
+                Date.now() - archivedAtMs < ARCHIVED_REVIVE_GRACE_MS,
             );
-            const hasNewTurnAfterArchive = Boolean(
-              Number.isFinite(archivedAtMs) && latestTranscriptMs > archivedAtMs,
+            const hasPostArchiveUserTurn = Boolean(
+              hasPostArchiveUserTurnEvidence(thread, stopCompPre),
             );
-            const hasUnarchivedFallbackProgress = Boolean(
-              !hasKnownBaseline &&
-                observedStep >= 0 &&
-                (hasNewTurnAfterArchive ||
-                  !thread.lastSummary ||
-                  (stopCompPre.cardSummary && stopCompPre.cardSummary !== thread.lastSummary) ||
-                  observedStep > (Number(thread.toolStepCount) || -1)),
-            );
-            const hasStepGrowth = hasKnownBaseline
-              ? observedStep > knownBaseline
-              : hasUnarchivedFallbackProgress;
             const hasStopNewProgress = Boolean(
-              resumedFromCancel ||
-                stopCompPre.waitingOnBackgroundTask ||
-                hasStepGrowth ||
-                hasNewTurnAfterArchive,
+              hasPostArchiveUserTurn && !(inArchiveGrace && !hasPostArchiveUserTurn),
             );
             if (hasStopNewProgress) {
               try {
@@ -948,7 +922,6 @@ async function main() {
                   },
                   {
                     source: 'hook_stop',
-                    syncLs: false,
                     runState: stopCompPre.waitingOnBackgroundTask
                       ? 'RUN_STATE_RUNNING'
                       : 'RUN_STATE_IDLE',
@@ -1244,7 +1217,7 @@ async function main() {
         }
       }
 
-      if (!coord && db) {
+      if (!coord && db && queryRetiredCoordinator(db, convId).length === 0) {
         const workerThread = queryThreadByConversationId(db, convId, { includeTaskPrompt: false });
         if (
           workerThread &&
@@ -1262,7 +1235,6 @@ async function main() {
               },
               {
                 source: 'hook_pre_invocation',
-                syncLs: false,
                 runState: 'RUN_STATE_RUNNING',
                 clearCancel: true,
               },

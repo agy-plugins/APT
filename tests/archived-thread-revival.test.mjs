@@ -41,7 +41,7 @@ import {
   syncThreads,
   unarchiveThread,
 } from '../lib/store.mjs';
-import { resetTranscriptCaches } from '../lib/transcript.mjs';
+import { getTranscriptCacheStats, resetTranscriptCaches } from '../lib/transcript.mjs';
 import { DEFAULT_DRIFT_WATCH_FILES } from '../lib/version-drift.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -552,10 +552,16 @@ test('Issue #86 static contracts & hygiene: API rev 37, 47 capabilities (thread_
   assert.equal(/thread_unarchive_get/.test(mainSrc), false);
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/);
 
-  // Index DB query & store unarchive primitive
+  // Index DB query & store unarchive primitive + review P1/P2 contracts
   assert.match(dbSrc, /export\s+function\s+queryArchivedAgyThreadsByConversationIds\s*\(/);
   assert.match(dbSrc, /export\s+function\s+hasArchivedAgyThreadsEligibleForReconcile\s*\(/);
+  assert.match(dbSrc, /hasArchivedAgyThreadsEligibleForReconcile[\s\S]*?LIMIT 1/);
   assert.match(storeSrc, /export\s+async\s+function\s+unarchiveThread\s*\(/);
+  assert.match(storeSrc, /export\s+function\s+hasPostArchiveUserTurnEvidence\s*\(/);
+  assert.match(
+    storeSrc,
+    /reconcileRevivedArchivedAgyThreads[\s\S]*?archivedReviveReconcileAtByScope\.get\([\s\S]*?hasArchivedAgyThreadsEligibleForReconcile/,
+  );
 
   // HTML button placed right before #btn-archive-cur
   const unarchBtnIdx = htmlSrc.indexOf('id="btn-unarchive-cur"');
@@ -582,6 +588,7 @@ test('Issue #86 static contracts & hygiene: API rev 37, 47 capabilities (thread_
     'actUnarchiving',
     'actUnarchiveTip',
     'unarchiveSuccessToast',
+    'unarchiveLsWarnToast',
     'unarchiveErrToast',
     'unarchiveUnsupportedErr',
   ]) {
@@ -1415,11 +1422,13 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
   assert.equal(restoreOk.json.action, 'thread_unarchive');
   assert.equal(restoreOk.json.archived, false);
   assert.equal(restoreOk.json.unarchived, true);
+  assert.equal(restoreOk.json.lsSynced, false, 'Manual unarchive must report lsSynced=false when LS fails');
   assert.equal(restoreOk.json.serverInfo.apiRevision, 37);
   assert.equal(restoreOk.json.serverInfo.capabilities.includes('thread_unarchive'), true);
   assert.ok(ls.updateCalls.some((c) => c.conversationId === thrConv && c.annotations?.archived === false));
 
-  // Idempotent repeat POST -> alreadyActive: true
+  // Idempotent repeat POST on active thread -> alreadyActive: true, lsSynced: true, ZERO LS RPC calls
+  const updateCountBeforeRepeat = ls.updateCalls.length;
   const repeatRes = await sidecar.request('/api/thread_unarchive', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1427,6 +1436,8 @@ test('Phase 2 Sidecar POST-only /api/thread_unarchive: strict POST (GET 405, _ge
   });
   assert.equal(repeatRes.json.ok, true);
   assert.equal(repeatRes.json.alreadyActive, true);
+  assert.equal(repeatRes.json.lsSynced, true);
+  assert.equal(ls.updateCalls.length, updateCountBeforeRepeat, 'Already-active restore must NOT trigger LS RPC');
 });
 
 test('Phase 2 Frontend UI VM: capability gating, archived list/task-card row Restore button, View B header Restore button, POST-only call, double-click lock & .task-group-header isolation', async () => {
@@ -1528,11 +1539,17 @@ test('Phase 2 Frontend UI VM: capability gating, archived list/task-card row Res
       if (postShouldFail) throw new Error('Simulated backend unarchive error');
       if (postResolver) {
         return new Promise((r) => {
-          postResolver = () => r({ ok: true, action: 'thread_unarchive', thread: { ...body, archived: false } });
+          postResolver = () => r({ ok: true, action: 'thread_unarchive', lsSynced: true, thread: { ...body, archived: false } });
         });
       }
-      return { ok: true, action: 'thread_unarchive', thread: { ...body, archived: false } };
+      return {
+        ok: true,
+        action: 'thread_unarchive',
+        lsSynced: ctx.mockLsSynced !== false,
+        thread: { ...body, archived: false },
+      };
     },
+    mockLsSynced: true,
     flashToast: (msg, tone) => toasts.push({ msg, tone }),
     switchBoardTab: (tab) => switchedTabs.push(tab),
     refreshBoard: async () => {},
@@ -1745,7 +1762,15 @@ test('Phase 2 Frontend UI VM: capability gating, archived list/task-card row Res
   assert.equal(posts[2].body.threadId, 'pt-thr-arch-1');
   assert.equal(posts[2].opts.allowGetFallback, false);
 
-  // 6. Task-group-header was NOT modified vs baseline (tsk-057 collaboration boundary)
+  // 6. When lsSynced === false, requestUnarchiveThread shows explicit warning toast ('warn')
+  ctx.mockLsSynced = false;
+  await api.requestUnarchiveThread({ threadId: 'pt-thr-arch-1', localId: 'thr-001' }, { triggerBtn: btnStub });
+  const warnToast = toasts.at(-1);
+  assert.equal(warnToast?.tone, 'warn');
+  assert.match(warnToast?.msg || '', /LS|revert/i);
+  ctx.mockLsSynced = true;
+
+  // 7. Task-group-header was NOT modified vs baseline (tsk-057 collaboration boundary)
   const { stdout: appDiffOut } = await execFileAsync(
     'git',
     ['diff', 'dev', '--', 'sidecars/threads/app.js'],
@@ -1756,4 +1781,574 @@ test('Phase 2 Frontend UI VM: capability gating, archived list/task-card row Res
     false,
     'Issue #86 diff must NOT modify .task-group-header owned by parallel tsk-057',
   );
+});
+
+test('Review P1-1 regression: running-when-archived AGY thread continuing current turn (incl. <8s grace & 2s clock skew) never revives on Stop Hook or sends [THREAD_COMPLETION_SYNC]', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'pt-revive-p1-1-');
+  const repoDir = join(tempRoot, 'repo-p1-1');
+  initGitRepo(repoDir, 'dev');
+  const scopeKey = normalizeKey(repoDir);
+
+  const agentApi = createCaptureAgentApi(tempRoot);
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = agentApi.exePath;
+
+  const coordConv = 'conv-coord-p1-1';
+  const runningConvOldArch = 'conv-run-arch-old';
+  const runningConvLiveGrace = 'conv-run-arch-grace';
+
+  const convMap = new Map([
+    [coordConv, { id: coordConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+    [runningConvOldArch, { id: runningConvOldArch, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: true } }],
+    [runningConvLiveGrace, { id: runningConvLiveGrace, state: { runState: 'RUN_STATE_RUNNING' }, annotations: { archived: false } }],
+  ]);
+  const ls = await startMockLsServer(t, { convMap });
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConv, title: '[Coordinator] P1-1' });
+
+  const nowMs = Date.now();
+  const preUserIso = new Date(nowMs - 25_000).toISOString();
+  const oldArchIso = new Date(nowMs - 15_000).toISOString();
+  const tailReplyIso = new Date(nowMs - 1_000).toISOString();
+
+  writeTranscript(appDataDir, runningConvOldArch, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Turn 1', created_at: new Date(nowMs - 60_000).toISOString() },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Turn 1 done', tool_calls: [], created_at: new Date(nowMs - 50_000).toISOString() },
+    { step_index: 2, type: 'USER_INPUT', content: 'Turn 2 started before archive', created_at: preUserIso },
+  ]);
+  writeTranscript(appDataDir, runningConvLiveGrace, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Running turn before archive', created_at: new Date(nowMs - 2_000).toISOString() },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Calling tools', tool_calls: [{ name: 'read_file' }], created_at: new Date(nowMs - 1_000).toISOString() },
+  ]);
+
+  const reg = loadRegistry();
+  reg.threads['thr-p11-old'] = {
+    threadId: 'thr-p11-old',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: runningConvOldArch,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Archived While Turn 2 Running (>8s ago)',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: oldArchIso,
+    archivedMaxStepIndex: 2,
+    lastSyncedStepIndex: 1,
+    createdAt: new Date(nowMs - 60_000).toISOString(),
+    updatedAt: oldArchIso,
+  };
+  reg.threads['thr-p11-grace'] = {
+    threadId: 'thr-p11-grace',
+    projectSeq: 2,
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: runningConvLiveGrace,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Archive Running Thread Then Immediately Hit Stop',
+    runState: 'RUN_STATE_RUNNING',
+    bucket: 'working',
+    archived: false,
+    createdAt: new Date(nowMs - 3_000).toISOString(),
+    updatedAt: new Date(nowMs - 1_000).toISOString(),
+  };
+  saveRegistry(reg);
+
+  // Live archive the RUNNING thread first (captures archivedAt = now and archivedMaxStepIndex)
+  const archLiveRes = await archiveThread('thr-p11-grace', { workspacePath: repoDir, removeWorktree: false });
+  assert.equal(archLiveRes.ok, true);
+  const graceArchivedAtMs = Date.parse(archLiveRes.thread.archivedAt);
+
+  // Case A: Same pre-archive Turn 2 writes subsequent PLANNER_RESPONSE after archivedAt and triggers Stop (>8s past archive)
+  writeTranscript(appDataDir, runningConvOldArch, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Turn 1', created_at: new Date(nowMs - 60_000).toISOString() },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Turn 1 done', tool_calls: [], created_at: new Date(nowMs - 50_000).toISOString() },
+    { step_index: 2, type: 'USER_INPUT', content: 'Turn 2 started before archive', created_at: preUserIso },
+    { step_index: 3, type: 'PLANNER_RESPONSE', content: 'Working step', tool_calls: [{ name: 'run_command' }], created_at: tailReplyIso },
+    { step_index: 4, type: 'PLANNER_RESPONSE', content: '### Thread Summary\nFinished same pre-archive turn.', tool_calls: [], created_at: tailReplyIso },
+  ]);
+
+  // Case B: Thread archived within 8s grace also writes a step within 2s clock-skew tolerance and triggers Stop
+  const withinClockSkewIso = new Date(graceArchivedAtMs + 1_000).toISOString();
+  writeTranscript(appDataDir, runningConvLiveGrace, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Running turn before archive', created_at: new Date(nowMs - 2_000).toISOString() },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Calling tools', tool_calls: [{ name: 'read_file' }], created_at: new Date(nowMs - 1_000).toISOString() },
+    { step_index: 2, type: 'USER_INPUT', content: 'Near-archive boundary skew', created_at: withinClockSkewIso },
+    { step_index: 3, type: 'PLANNER_RESPONSE', content: '### Thread Summary\nShould stay archived.', tool_calls: [], created_at: new Date(graceArchivedAtMs + 1_200).toISOString() },
+  ]);
+
+  const hookEnv = {
+    ANTIGRAVITY_GEMINI_DIR: geminiDir,
+    ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+    ANTIGRAVITY_LS_ADDRESS: ls.address,
+    ANTIGRAVITY_CSRF_TOKEN: 'csrf-revive-test',
+    ANTIGRAVITY_AGENTAPI_EXE: agentApi.exePath,
+  };
+
+  const stopOld = await runHook(hookEnv, 'Stop', { conversationId: runningConvOldArch });
+  assert.equal(stopOld.status, 0);
+  assert.equal(queryThreadById(openStoreDb(), 'thr-p11-old').archived, true, 'Same-turn completion after archive MUST NOT revive');
+
+  const stopGrace = await runHook(hookEnv, 'Stop', { conversationId: runningConvLiveGrace });
+  assert.equal(stopGrace.status, 0);
+  assert.equal(queryThreadById(openStoreDb(), 'thr-p11-grace').archived, true, 'Within 8s grace / 2s skew MUST NOT revive');
+  assert.equal(agentApi.readCalls().length, 0, 'Zero [THREAD_COMPLETION_SYNC] callbacks allowed');
+});
+
+test('Review P1-2 regression: historical archive lacking archivedMaxStepIndex with trailing GENERIC checkpoint step > lastSyncedStepIndex never falsely resurrects', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'pt-revive-p1-2-');
+  const repoDir = join(tempRoot, 'repo-p1-2');
+  initGitRepo(repoDir, 'dev');
+  const scopeKey = normalizeKey(repoDir);
+
+  const agentApi = createCaptureAgentApi(tempRoot);
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = agentApi.exePath;
+
+  const coordConv = 'conv-coord-p1-2';
+  const legacyConv = 'conv-legacy-generic-tail';
+  const oldStepIso = new Date(Date.now() - 120_000).toISOString();
+  const archivedIso = new Date(Date.now() - 60_000).toISOString();
+  const genericIso = new Date(Date.now() - 10_000).toISOString();
+
+  const convMap = new Map([
+    [coordConv, { id: coordConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+    [
+      legacyConv,
+      {
+        id: legacyConv,
+        state: { runState: 'RUN_STATE_IDLE', updateTime: genericIso },
+        annotations: { archived: false },
+      },
+    ],
+  ]);
+  const ls = await startMockLsServer(t, { convMap });
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConv, title: '[Coordinator] P1-2' });
+
+  // Note: archivedMaxStepIndex intentionally OMITTED (simulating pre-#86 legacy archive record)
+  const reg = loadRegistry();
+  reg.threads['thr-legacy-gen'] = {
+    threadId: 'thr-legacy-gen',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: legacyConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Historical Archive With Trailing GENERIC Step',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: archivedIso,
+    lastSyncedStepIndex: 2,
+    createdAt: oldStepIso,
+    updatedAt: archivedIso,
+  };
+  saveRegistry(reg);
+
+  // Trailing GENERIC step pushes maxStepIndex=5 (> lastSyncedStepIndex=2), while latestUserStepIndex=0 (<2)
+  writeTranscript(appDataDir, legacyConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Turn 1', created_at: oldStepIso },
+    { step_index: 2, type: 'PLANNER_RESPONSE', content: '### Thread Summary\nSynced at step 2.', tool_calls: [], created_at: oldStepIso },
+    { step_index: 5, type: 'GENERIC', content: 'post-turn checkpoint', updated_at: genericIso },
+  ]);
+
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordConv, forceArchivedReconcile: true });
+  assert.equal(
+    queryThreadById(openStoreDb(), 'thr-legacy-gen').archived,
+    true,
+    'Reconcile must NEVER compare trailing GENERIC maxStepIndex against lastSyncedStepIndex',
+  );
+
+  const hookEnv = {
+    ANTIGRAVITY_GEMINI_DIR: geminiDir,
+    ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+    ANTIGRAVITY_LS_ADDRESS: ls.address,
+    ANTIGRAVITY_CSRF_TOKEN: 'csrf-revive-test',
+    ANTIGRAVITY_AGENTAPI_EXE: agentApi.exePath,
+  };
+  const stopRes = await runHook(hookEnv, 'Stop', { conversationId: legacyConv });
+  assert.equal(stopRes.status, 0);
+  assert.equal(
+    queryThreadById(openStoreDb(), 'thr-legacy-gen').archived,
+    true,
+    'Stop hook must NEVER revive pre-#86 archive due to trailing GENERIC step',
+  );
+  assert.equal(agentApi.readCalls().length, 0);
+});
+
+test('Review P2-1 regression: Hook revival triggers best-effort LS unarchive so post-8s syncSingleThreadRecord stays active without bouncing back', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'pt-revive-p2-1-hook-');
+  const repoDir = join(tempRoot, 'repo-p2-1');
+  initGitRepo(repoDir, 'dev');
+  const scopeKey = normalizeKey(repoDir);
+
+  const coordConv = 'conv-coord-p2-1';
+  const hookConv = 'conv-hook-best-effort-ls';
+
+  const convMap = new Map([
+    [coordConv, { id: coordConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+    // LS initially still says annotations.archived: true!
+    [hookConv, { id: hookConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: true } }],
+  ]);
+  const ls = await startMockLsServer(t, { convMap });
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConv, title: '[Coordinator] P2-1' });
+
+  const reg = loadRegistry();
+  reg.threads['thr-p21-hook'] = {
+    threadId: 'thr-p21-hook',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: hookConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Hook Best-Effort LS Unarchive Target',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: new Date(Date.now() - 60_000).toISOString(),
+    archivedMaxStepIndex: 1,
+    lastSyncedStepIndex: 1,
+    createdAt: new Date(Date.now() - 120_000).toISOString(),
+    updatedAt: new Date(Date.now() - 60_000).toISOString(),
+  };
+  saveRegistry(reg);
+
+  const preRes = await runHook(
+    {
+      ANTIGRAVITY_GEMINI_DIR: geminiDir,
+      ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+      ANTIGRAVITY_LS_ADDRESS: ls.address,
+      ANTIGRAVITY_CSRF_TOKEN: 'csrf-revive-test',
+    },
+    'PreInvocation',
+    { conversationId: hookConv },
+  );
+  assert.equal(preRes.status, 0);
+  assert.ok(
+    ls.updateCalls.some((c) => c.conversationId === hookConv && c.annotations?.archived === false),
+    'PreInvocation revival must best-effort call UpdateConversation({ archived: false })',
+  );
+  assert.equal(convMap.get(hookConv).annotations.archived, false);
+
+  // Simulate >8s elapsed after Hook revival (beyond 8s unarchivedAt grace window)
+  const db = openStoreDb();
+  const expiredGraceIso = new Date(Date.now() - 20_000).toISOString();
+  const row = queryThreadById(db, 'thr-p21-hook');
+  assert.equal(row.archived, false);
+  const regExpired = loadRegistry();
+  regExpired.threads['thr-p21-hook'].unarchivedAt = expiredGraceIso;
+  regExpired.threads['thr-p21-hook'].runState = 'RUN_STATE_IDLE';
+  saveRegistry(regExpired);
+
+  convMap.get(hookConv).state.runState = 'RUN_STATE_IDLE';
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordConv });
+  const afterSync = queryThreadById(openStoreDb(), 'thr-p21-hook');
+  assert.equal(afterSync.archived, false, 'Post-grace syncSingleThreadRecord must stay active because LS was unarchived');
+});
+
+test('Review P2-2 & P2-1 regression: unarchiveThread never mutates active RUNNING threads (zero writes / worktree preserved / zero LS RPC), and reports lsSynced cleanly for Codex vs AGY failure', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'pt-revive-p2-2-');
+  const repoDir = join(tempRoot, 'repo-p2-2');
+  initGitRepo(repoDir, 'dev');
+  const scopeKey = normalizeKey(repoDir);
+
+  const coordConv = 'conv-coord-p2-2';
+  const activeRunConv = 'conv-active-running-p22';
+  const activeWtConv = 'conv-active-wt-p22';
+  const fakeMissingWt = join(tempRoot, 'nonexistent-wt-still-active');
+
+  const convMap = new Map([
+    [coordConv, { id: coordConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+    [activeRunConv, { id: activeRunConv, state: { runState: 'RUN_STATE_RUNNING' }, annotations: { archived: false } }],
+    [activeWtConv, { id: activeWtConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+  ]);
+  const ls = await startMockLsServer(t, { convMap });
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConv, title: '[Coordinator] P2-2' });
+
+  const startMs = Date.now() - 10_000;
+  const reg = loadRegistry();
+  reg.threads['thr-active-run'] = {
+    threadId: 'thr-active-run',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    conversationId: activeRunConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Active Running Thread',
+    runState: 'RUN_STATE_RUNNING',
+    bucket: 'working',
+    archived: false,
+    duration: {
+      totalMs: 10_000,
+      completedMs: 0,
+      currentTurnMs: 10_000,
+      activeRunStartedAt: startMs,
+      turns: 1,
+      source: 'transcript',
+    },
+    createdAt: new Date(startMs).toISOString(),
+    updatedAt: new Date(startMs).toISOString(),
+  };
+  reg.threads['thr-active-wt'] = {
+    threadId: 'thr-active-wt',
+    projectSeq: 2,
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: activeWtConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    worktreePath: fakeMissingWt,
+    branch: 'thread/thr-002-active',
+    git: { exists: false, aheadCount: 1 },
+    title: 'Already Active Thread With Worktree Metadata',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'idle',
+    archived: false,
+    createdAt: new Date(startMs).toISOString(),
+    updatedAt: new Date(startMs).toISOString(),
+  };
+  reg.threads['thr-codex-arch'] = {
+    threadId: 'thr-codex-arch',
+    projectSeq: 3,
+    localId: 'thr-003',
+    displayId: 'thr-003',
+    engine: 'codex',
+    conversationId: 'codex:thr-003-conv',
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Archived Codex Thread',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: new Date(startMs).toISOString(),
+    createdAt: new Date(startMs - 5000).toISOString(),
+    updatedAt: new Date(startMs).toISOString(),
+  };
+  saveRegistry(reg);
+
+  const db = openStoreDb();
+  const runBefore = queryThreadById(db, 'thr-active-run');
+  const wtBefore = queryThreadById(db, 'thr-active-wt');
+  const lsCallsBefore = ls.updateCalls.length;
+
+  // 1. Stale IDLE reconcile racing against active RUNNING thread -> zero writes, RUNNING & activeRunStartedAt preserved
+  const raceRes = await unarchiveThread(
+    'thr-active-run',
+    { workspacePath: repoDir, coordinatorId: coordConv },
+    { source: 'reconcile', runState: 'RUN_STATE_IDLE', syncLs: false },
+  );
+  assert.equal(raceRes.ok, true);
+  assert.equal(raceRes.alreadyActive, true);
+  assert.equal(raceRes.unarchived, false);
+  const runAfter = queryThreadById(db, 'thr-active-run');
+  assert.equal(runAfter.runState, 'RUN_STATE_RUNNING');
+  assert.equal(runAfter.duration?.activeRunStartedAt, startMs);
+  assert.equal(runAfter.rowVersion, runBefore.rowVersion, 'Non-manual already-active unarchive must do ZERO DB writes');
+
+  // 2. Manual restore on already-active thread via HTTP POST -> alreadyActive: true, zero DB writes, zero LS RPC, preserves worktreePath & git
+  const sidecar = await startSidecarHttpServer(t, {
+    tempRoot,
+    geminiDir,
+    appDataDir,
+    lsAddress: ls.address,
+  });
+  const activePost = await sidecar.request('/api/thread_unarchive', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspace: repoDir, coordinatorId: coordConv, threadId: 'thr-active-wt' }),
+  });
+  assert.equal(activePost.json.ok, true);
+  assert.equal(activePost.json.alreadyActive, true);
+  assert.equal(activePost.json.lsSynced, true);
+  assert.equal(ls.updateCalls.length, lsCallsBefore, 'Manual restore of active thread must NOT call LS');
+  const wtAfter = queryThreadById(db, 'thr-active-wt');
+  assert.equal(wtAfter.worktreePath, fakeMissingWt, 'Manual restore of active thread must preserve worktreePath');
+  assert.deepEqual(wtAfter.git, wtBefore.git, 'Manual restore of active thread must preserve git metadata');
+  assert.equal(wtAfter.rowVersion, wtBefore.rowVersion, 'Manual restore of active thread must do ZERO DB writes');
+
+  // 3. Manual restore of archived Codex thread -> lsSynced: true and ZERO AGY LS calls
+  const codexPost = await sidecar.request('/api/thread_unarchive', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspace: repoDir, coordinatorId: coordConv, threadId: 'thr-codex-arch' }),
+  });
+  assert.equal(codexPost.json.ok, true);
+  assert.equal(codexPost.json.unarchived, true);
+  assert.equal(codexPost.json.lsSynced, true);
+  assert.equal(ls.updateCalls.length, lsCallsBefore, 'Non-AGY engine unarchive must not call AGY LS');
+});
+
+test('Review P2-3 & Hook immunity regression: active coordinator / Codex / internal dossier threads immune to Hooks, plus throttle-first LIMIT 1 & updateTime negative cache skipping duplicate transcript parses', async (t) => {
+  const { tempRoot, geminiDir, appDataDir } = createIsolatedEnv(t, 'pt-revive-p2-3-neg-');
+  const repoDir = join(tempRoot, 'repo-p2-3');
+  initGitRepo(repoDir, 'dev');
+  const scopeKey = normalizeKey(repoDir);
+
+  const agentApi = createCaptureAgentApi(tempRoot);
+  process.env.ANTIGRAVITY_AGENTAPI_EXE = agentApi.exePath;
+
+  const coordConv = 'conv-coord-immune';
+  const codexConv = 'codex:conv-immune';
+  const internalConv = 'conv-internal-immune';
+  const negConv = 'conv-neg-cache-001';
+
+  const nowMs = Date.now();
+  const updateT1 = new Date(nowMs - 50_000).toISOString();
+  const updateT2 = new Date(nowMs - 5_000).toISOString();
+  const oldStepIso = new Date(nowMs - 90_000).toISOString();
+  const newUserIso = new Date(nowMs - 2_000).toISOString();
+
+  const convMap = new Map([
+    [coordConv, { id: coordConv, state: { runState: 'RUN_STATE_IDLE' }, annotations: { archived: false } }],
+    [
+      negConv,
+      {
+        id: negConv,
+        state: { runState: 'RUN_STATE_IDLE', updateTime: updateT1 },
+        annotations: { archived: false },
+      },
+    ],
+  ]);
+  const ls = await startMockLsServer(t, { convMap });
+  await initCoordinator({ workspacePath: repoDir, conversationId: coordConv, title: '[Coordinator] Immune' });
+
+  const reg = loadRegistry();
+  reg.threads['thr-codex-imm'] = {
+    threadId: 'thr-codex-imm',
+    projectSeq: 1,
+    localId: 'thr-001',
+    displayId: 'thr-001',
+    engine: 'codex',
+    conversationId: codexConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Archived Codex Worker',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: new Date(nowMs - 60_000).toISOString(),
+    createdAt: oldStepIso,
+    updatedAt: updateT1,
+  };
+  reg.threads['thr-internal-imm'] = {
+    threadId: 'thr-internal-imm',
+    projectSeq: 2,
+    localId: 'thr-002',
+    displayId: 'thr-002',
+    conversationId: internalConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    purpose: 'task_dossier_refresh',
+    title: '__pt_task_dossier_refresh__',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: new Date(nowMs - 60_000).toISOString(),
+    createdAt: oldStepIso,
+    updatedAt: updateT1,
+  };
+  reg.threads['thr-neg'] = {
+    threadId: 'thr-neg',
+    projectSeq: 3,
+    localId: 'thr-003',
+    displayId: 'thr-003',
+    conversationId: negConv,
+    coordinatorId: coordConv,
+    workspaceKey: scopeKey,
+    workspacePath: repoDir,
+    repoRoot: repoDir,
+    title: 'Negative Cache Archived Trap',
+    runState: 'RUN_STATE_IDLE',
+    bucket: 'archived',
+    archived: true,
+    archivedAt: updateT1,
+    archivedMaxStepIndex: 1,
+    lastSyncedStepIndex: 1,
+    createdAt: oldStepIso,
+    updatedAt: updateT1,
+  };
+  saveRegistry(reg);
+
+  writeTranscript(appDataDir, internalConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Refresh', created_at: newUserIso },
+    { step_index: 2, type: 'PLANNER_RESPONSE', content: 'Done', tool_calls: [], created_at: newUserIso },
+  ]);
+  writeTranscript(appDataDir, negConv, [
+    { step_index: 0, type: 'USER_INPUT', content: 'Turn 1', created_at: oldStepIso },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Done 1', tool_calls: [], created_at: oldStepIso },
+  ]);
+
+  const hookEnv = {
+    ANTIGRAVITY_GEMINI_DIR: geminiDir,
+    ANTIGRAVITY_APP_DATA_DIR: appDataDir,
+    ANTIGRAVITY_LS_ADDRESS: ls.address,
+    ANTIGRAVITY_CSRF_TOKEN: 'csrf-revive-test',
+    ANTIGRAVITY_AGENTAPI_EXE: agentApi.exePath,
+  };
+
+  // A. Hook immunity: active coordinator, non-AGY Codex, and internal dossier refresh thread remain untouched
+  for (const cid of [coordConv, codexConv, internalConv]) {
+    const rPre = await runHook(hookEnv, 'PreInvocation', { conversationId: cid });
+    assert.equal(rPre.status, 0);
+    const rStop = await runHook(hookEnv, 'Stop', { conversationId: cid });
+    assert.equal(rStop.status, 0);
+  }
+  const db = openStoreDb();
+  assert.equal(Object.keys(loadRegistry().threads).length, 3);
+  assert.equal(queryThreadById(db, 'thr-codex-imm').archived, true);
+  assert.equal(queryThreadById(db, 'thr-internal-imm').archived, true);
+
+  // B. Negative cache & throttle-first verification:
+  // 1) First reconcile parses transcript once (populates transcript activity/timeline cache) and stores neg cache
+  resetTranscriptCaches();
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordConv, forceArchivedReconcile: true });
+  assert.equal(ls.listCalls.length, 1);
+  assert.equal(queryThreadById(db, 'thr-neg').archived, true);
+  assert.ok(getTranscriptCacheStats().activity >= 1, 'First pass should inspect transcript');
+
+  // 1b) Without force inside 12s window, throttle-first short-circuits before SQLite & ListConversations
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordConv });
+  assert.equal(ls.listCalls.length, 1, '12s throttle must short-circuit before ListConversations');
+
+  // 2) Clear transcript caches WITHOUT clearing store negative cache; unchanged updateTime=T1 MUST skip transcript re-parse
+  resetTranscriptCaches();
+  assert.equal(getTranscriptCacheStats().activity, 0);
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordConv, forceArchivedReconcile: true });
+  assert.equal(ls.listCalls.length, 2);
+  assert.equal(
+    getTranscriptCacheStats().activity,
+    0,
+    'Negative cache must skip duplicate transcript.jsonl parsing while updateTime is unchanged',
+  );
+
+  // 3) Advance LS conv.state.updateTime -> negative cache invalidates and re-parses transcript
+  convMap.get(negConv).state.updateTime = updateT2;
+  await syncThreads({ workspacePath: repoDir, coordinatorId: coordConv, forceArchivedReconcile: true });
+  assert.equal(ls.listCalls.length, 3);
+  assert.ok(
+    getTranscriptCacheStats().activity >= 1,
+    'Changing conv.state.updateTime must invalidate negative cache and re-check transcript',
+  );
+  assert.equal(queryThreadById(db, 'thr-neg').archived, true);
 });

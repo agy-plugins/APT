@@ -1461,6 +1461,7 @@ async function handleThreadUnarchive(data = {}) {
       ...res,
       ok: Boolean(res?.ok),
       action: res?.action || 'thread_unarchive',
+      lsSynced: res?.lsSynced !== false,
       locale: resolveAppLocale(),
       serverInfo: buildServerInfo(),
     };
