@@ -957,6 +957,8 @@ function bootGitHubSearchSandbox({
     closeArchivedLabelPopover,
     clearArchivedLabelFilters,
     setArchivedSearchQuery,
+    setArchivedFilterMode,
+    setArchivedTaskFilter,
     toggleArchivedLabelFilter,
     resetArchivedSearchAndLabels,
     loadAllTasksForArchivedScope,
@@ -964,13 +966,18 @@ function bootGitHubSearchSandbox({
       curLocale,
       currentTab,
       archivedSubtab,
+      archivedFilterMode,
+      archivedTaskFilter,
       archivedSearchQuery,
       archivedSelectedLabels: [...archivedSelectedLabels],
       archivedTasksSectionExpanded,
       archivedTasksListLoaded,
+      archivedTasksListScopeKey,
       archivedLabelPopoverOpen,
       archivedLabelMenuFilterQuery,
       archivedLabelMenuActiveIdx,
+      archivedLabelMenuActiveLower,
+      archivedLabelMenuFrozenOrder: [...archivedLabelMenuFrozenOrder],
       expandedTaskLabelKeys: [...expandedTaskLabelKeys],
       collapsedTaskIds: [...collapsedTaskIds],
     }),
@@ -1065,13 +1072,32 @@ test('Static CSS specificity, 4-theme parity, 19 infinite, 0 transition:all, 3-l
   for (const sel of [
     '.pt-arch-label-popover',
     ':root[data-theme="light"] .pt-arch-label-popover',
+    '.pt-arch-label-pop-item.is-selected.is-focused',
+    ':root[data-theme="light"] .pt-arch-label-pop-item.is-selected.is-focused',
     '.pt-ctask-label-pill',
+    '.pt-ctask-label-pill.is-more',
+    '.pt-ctask-label-pill.is-less',
     ':root[data-theme="light"] .pt-ctask-label-pill',
+    ':root[data-theme="light"] .pt-ctask-label-pill.is-more',
+    ':root[data-theme="light"] .pt-ctask-label-pill.is-less',
     ':root[data-status-tint="off"] .pt-ctask-label-pill',
+    ':root[data-status-tint="off"] .pt-ctask-label-pill.is-more',
+    ':root[data-status-tint="off"] .pt-ctask-label-pill.is-less',
     ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-pill',
+    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-pill.is-more',
+    ':root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-pill.is-less',
   ]) {
     assert.ok(cssNoComments.includes(sel), `theme.css missing ${sel}`);
   }
+  assert.ok(html.includes('id="archived-label-menu-input"') && html.includes('aria-controls="archived-label-menu-list"'));
+  const archPopRule = findRule('.pt-arch-label-popover');
+  assert.match(archPopRule.body, /right:\s*0/);
+  assert.match(archPopRule.body, /left:\s*auto/);
+  assert.match(archPopRule.body, /max-width:\s*100%/);
+  assert.match(archPopRule.body, /box-sizing:\s*border-box/);
+  assert.equal(/100vw/i.test(archPopRule.body), false, 'Popover width must use 100% of search row instead of 100vw');
+  const resetBtnRule = findRule('.pt-arch-filter-reset');
+  assert.match(resetBtnRule.body, /height:\s*30px/);
 
   // 3-locale I18N parity
   const i18nSlice = sliceBetween(app, '  const I18N = {', '\n  let curLocale =');
@@ -1246,14 +1272,14 @@ test('Auto-preload on Archived tab, cross-state label pool (completed/active tas
   assert.ok(archList.innerHTML.includes('thr-571'));
   assert.ok(archList.innerHTML.includes('thr-572'));
   assert.ok(archList.innerHTML.includes('thr-581'));
-  assert.ok(doc.getElementById('archived-search-stats').textContent.includes('0'));
-  assert.ok(doc.getElementById('archived-search-stats').textContent.includes('3'));
+  assert.equal(doc.getElementById('archived-search-stats').textContent, api.I18N.en.archivedSearchStatsText(0, 3));
 
   // Filtering #82 hits thr-581
   api.clearArchivedLabelFilters();
   await api.toggleArchivedLabelFilter('#82');
   assert.equal(archList.querySelectorAll('.qrow').length, 1);
   assert.ok(archList.innerHTML.includes('thr-581'));
+  assert.equal(doc.getElementById('archived-search-stats').textContent, api.I18N.en.archivedSearchStatsText(0, 1));
 });
 
 test('GitHub Issue searchable Labels popover (>30 labels zero-truncation, keyboard nav, multi-select, Escape, outside click) & inline +N bar', async () => {
@@ -1350,6 +1376,8 @@ test('GitHub Issue searchable Labels popover (>30 labels zero-truncation, keyboa
   const moreBtn = labelBar.querySelector('.pt-arch-label-more-btn');
   assert.equal(inlinePills.length, 6, 'Quick label bar must cap unselected pills at 6');
   assert.ok(moreBtn, 'Expected +N overflow button when labels exceed 6');
+  assert.equal(moreBtn.getAttribute('aria-haspopup'), 'dialog');
+  assert.equal(moreBtn.getAttribute('aria-controls'), 'archived-label-popover');
   assert.ok(moreBtn.textContent.includes(`+${fullPool.length - 6}`));
   assert.ok(moreBtn.title.length > 0);
 
@@ -1390,18 +1418,65 @@ test('GitHub Issue searchable Labels popover (>30 labels zero-truncation, keyboa
   assert.equal(menuList.querySelectorAll('.pt-arch-label-pop-item').length, 0);
   assert.ok(menuList.querySelector('.pt-arch-label-pop-empty'));
 
-  // Reset filter inside menu and navigate via ArrowDown/ArrowUp + Enter
+  // Reset filter inside menu -> frozen order + P1-1 keyboard multi-select lock on same label!
   menuInput.value = 'mod-0';
   await menuInput.dispatchEvent({ type: 'input' });
-  assert.ok(menuList.querySelectorAll('.pt-arch-label-pop-item').length >= 9);
+  const modItemsBefore = menuList.querySelectorAll('.pt-arch-label-pop-item');
+  assert.ok(modItemsBefore.length >= 9);
+  const thirdLabel = modItemsBefore[2].dataset.archLabel;
   await menuInput.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  assert.equal(api.getState().archivedLabelMenuActiveIdx, 1);
-  await menuInput.dispatchEvent({ type: 'keydown', key: 'ArrowUp' });
-  assert.equal(api.getState().archivedLabelMenuActiveIdx, 0);
-  await menuInput.dispatchEvent({ type: 'keydown', key: 'Enter' });
-  assert.equal(api.getState().archivedSelectedLabels.length, 2);
+  await menuInput.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  assert.equal(api.getState().archivedLabelMenuActiveIdx, 2);
+  assert.equal(api.getState().archivedLabelMenuActiveLower, thirdLabel.toLowerCase());
 
-  // Clear button inside popover clears labels while keeping query text intact
+  // First Enter selects 3rd item without reordering list while open -> second Enter toggles SAME label off!
+  await menuInput.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assert.ok(api.getState().archivedSelectedLabels.includes(thirdLabel));
+  const itemsAfterFirstEnter = menuList.querySelectorAll('.pt-arch-label-pop-item');
+  assert.equal(itemsAfterFirstEnter[2].dataset.archLabel, thirdLabel, 'P1-1: Order must stay frozen while popover open');
+  assert.equal(itemsAfterFirstEnter[2].classList.contains('is-selected'), true);
+  assert.equal(itemsAfterFirstEnter[2].classList.contains('is-focused'), true);
+  assert.equal(api.getState().archivedLabelMenuActiveIdx, 2);
+  await menuInput.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assert.equal(api.getState().archivedSelectedLabels.includes(thirdLabel), false, 'P1-1: Second Enter must untoggle the exact same label');
+
+  // Re-select thirdLabel, trigger background refreshBoard(false) while open -> preserves open state, input filter & focused label
+  await menuInput.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assert.ok(api.getState().archivedSelectedLabels.includes(thirdLabel));
+  await api.refreshBoard(false);
+  assert.equal(popover.hidden, false);
+  assert.equal(menuInput.value, 'mod-0');
+  assert.equal(api.getState().archivedLabelMenuFilterQuery, 'mod-0');
+  assert.equal(api.getState().archivedLabelMenuActiveLower, thirdLabel.toLowerCase());
+  const itemsAfterPoll = menuList.querySelectorAll('.pt-arch-label-pop-item');
+  assert.equal(itemsAfterPoll[2].dataset.archLabel, thirdLabel);
+  assert.equal(itemsAfterPoll[2].classList.contains('is-focused'), true);
+
+  // Filter changes to something excluding thirdLabel -> gracefully resets active highlight to row 0
+  menuInput.value = 'mod-05';
+  await menuInput.dispatchEvent({ type: 'input' });
+  assert.equal(api.getState().archivedLabelMenuActiveIdx, 0);
+  assert.equal(api.getState().archivedLabelMenuActiveLower, 'mod-05');
+
+  // Clear filter & mouse click item -> toggles selection and returns focus to #archived-label-menu-input (P3-9)
+  menuInput.value = '';
+  await menuInput.dispatchEvent({ type: 'input' });
+  const clickTarget = menuList.querySelector('.pt-arch-label-pop-item[data-arch-label="mod-02"]');
+  assert.ok(clickTarget);
+  await clickTarget.click();
+  assert.ok(api.getState().archivedSelectedLabels.includes('mod-02'));
+  assert.equal(doc.activeElement, menuInput, 'P3-9: Mouse toggle must return focus to search input');
+
+  // Close & reopen -> selected labels re-sort to top on fresh open
+  await menuInput.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(popover.hidden, true);
+  await menuBtn.click();
+  assert.equal(popover.hidden, false);
+  const itemsReopened = menuList.querySelectorAll('.pt-arch-label-pop-item');
+  assert.equal(itemsReopened[0].classList.contains('is-selected'), true);
+  assert.equal(itemsReopened[1].classList.contains('is-selected'), true);
+
+  // Clear button inside popover clears labels while keeping popover open
   await doc.getElementById('btn-archived-label-pop-clear').click();
   assert.deepEqual([...api.getState().archivedSelectedLabels], []);
   assert.equal(popover.hidden, false);
@@ -1422,18 +1497,22 @@ test('GitHub Issue searchable Labels popover (>30 labels zero-truncation, keyboa
   assert.equal(popover.hidden, false);
   api.switchBoardTab('threads');
   assert.equal(popover.hidden, true);
+
+  // Reopen on Archived, filter, then workspace switch resets popover & filters cleanly
+  api.switchBoardTab('archived');
+  await menuBtn.click();
+  menuInput.value = 'mod-';
+  await menuInput.dispatchEvent({ type: 'input' });
+  await doc.getElementById('archived-label-menu-list').querySelector('.pt-arch-label-pop-item').click();
+  assert.equal(popover.hidden, false);
+  api.resetScopeOnWorkspaceChange('/other-workspace');
+  assert.equal(popover.hidden, true);
+  assert.equal(api.getState().archivedLabelMenuFilterQuery, '');
+  assert.equal(api.getState().archivedLabelMenuActiveLower, '');
+  assert.deepEqual([...api.getState().archivedSelectedLabels], []);
 });
 
-test('GitHub Issue search syntax: label:, label:"...", -label:, is:task/thread/worktree, task: & plain AND keywords', () => {
-  const { api } = bootGitHubSearchSandbox();
-  const parsed = api.parseArchivedSearchQuery('label:sidecar-ui -label:"v2.8.0-rc.2" tag:Auth is:thread task:tsk-052 diff fix');
-  assert.deepEqual([...parsed.includeLabels], ['sidecar-ui', 'Auth']);
-  assert.deepEqual([...parsed.excludeLabels], ['v2.8.0-rc.2']);
-  assert.equal(parsed.onlyThreads, true);
-  assert.equal(parsed.onlyTasks, false);
-  assert.deepEqual([...parsed.taskFilters], ['tsk-052']);
-  assert.deepEqual([...parsed.textTokens], ['diff', 'fix']);
-
+test('GitHub Issue search syntax: label:, label:"...", -label:, -is:, -task:, is:archived/unknown, unclosed quotes & real DOM pipeline', async () => {
   const tasks = [
     {
       taskKey: 'pt-1-tsk-052',
@@ -1442,6 +1521,8 @@ test('GitHub Issue search syntax: label:, label:"...", -label:, is:task/thread/w
       status: 'archived',
       labels: ['sidecar-ui', 'auth'],
       summary: 'diff engine',
+      archivedAt: '2026-12-01T00:00:00Z',
+      counts: { active: 0, archived: 1, total: 1 },
     },
     {
       taskKey: 'pt-1-tsk-053',
@@ -1450,6 +1531,8 @@ test('GitHub Issue search syntax: label:, label:"...", -label:, is:task/thread/w
       status: 'archived',
       labels: ['sidecar-ui', 'v2.8.0-rc.2'],
       summary: 'diff preview',
+      archivedAt: '2026-12-02T00:00:00Z',
+      counts: { active: 0, archived: 1, total: 1 },
     },
     {
       taskKey: 'pt-1-tsk-057',
@@ -1457,59 +1540,127 @@ test('GitHub Issue search syntax: label:, label:"...", -label:, is:task/thread/w
       title: 'Completed UI',
       status: 'completed',
       labels: ['sidecar-ui'],
+      counts: { active: 0, archived: 1, total: 1 },
     },
   ];
   const threads = [
-    { threadId: 'th-1', localId: 'thr-1', title: 'Auth diff fix', archived: true, taskId: 'pt-1-tsk-052', worktreePath: '/wt/1', git: { exists: true } },
-    { threadId: 'th-2', localId: 'thr-2', title: 'Release diff', archived: true, taskId: 'pt-1-tsk-053', worktreePath: '', git: { exists: false } },
-    { threadId: 'th-3', localId: 'thr-3', title: 'Completed thread', archived: true, taskId: 'tsk-057', worktreePath: '/wt/3', git: { exists: true } },
-    { threadId: 'th-4', localId: 'thr-4', title: 'Ungrouped wt', archived: true, worktreePath: '/wt/4', git: { exists: true } },
+    { threadId: 'th-1', localId: 'thr-1', title: 'Auth diff fix', archived: true, bucket: 'archived', taskId: 'pt-1-tsk-052', worktreePath: '/wt/1', git: { exists: true } },
+    { threadId: 'th-2', localId: 'thr-2', title: 'Release diff', archived: true, bucket: 'archived', taskId: 'pt-1-tsk-053', worktreePath: '', git: { exists: false } },
+    { threadId: 'th-3', localId: 'thr-3', title: 'Completed thread', archived: true, bucket: 'archived', taskId: 'tsk-057', worktreePath: '/wt/3', git: { exists: true } },
+    { threadId: 'th-4', localId: 'thr-4', title: 'Ungrouped wt', archived: true, bucket: 'archived', worktreePath: '/wt/4', git: { exists: true } },
   ];
-  const taskByAnyId = new Map();
-  for (const tk of tasks) {
-    taskByAnyId.set(tk.taskKey, tk);
-    taskByAnyId.set(tk.localId, tk);
-  }
 
-  // label:"v2.8.0-rc.2"
-  const rQuoted = api.filterArchivedItems({ tasks, threads, query: 'label:"v2.8.0-rc.2"', taskLookup: taskByAnyId });
-  assert.deepEqual(rQuoted.tasks.map((x) => x.localId), ['tsk-053']);
-  assert.deepEqual(rQuoted.threads.map((x) => x.localId), ['thr-2']);
+  const { api, doc } = bootGitHubSearchSandbox({
+    onFetch: ({ url }) => {
+      if (url.startsWith('/api/state') && url.includes('archivedOnly=1')) {
+        return { json: { ok: true, scopeKey: 'ws:/repo', archivedThreads: threads, archivedCount: threads.length, archivedDigest: 'ad-syn' } };
+      }
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo',
+            projectId: 'proj-syn',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1' },
+            threads: [],
+            tasks: [tasks[2]],
+            tasksDigest: 'td-syn',
+            archivedTasksCount: 2,
+            archivedTasksDigest: 'atd-syn',
+            archivedCount: threads.length,
+            archivedDigest: 'ad-syn',
+            decisions: [],
+          },
+        };
+      }
+      if (url.startsWith('/api/tasks') && url.includes('includeArchived=1')) {
+        return { json: { ok: true, scopeKey: 'ws:/repo', tasksDigest: 'td-syn', tasks } };
+      }
+      return { json: { ok: true, settings: { coordinator: {}, workers: {} }, models: [], memory: { indexContent: '', topics: [] } } };
+    },
+  });
+
+  // Unit parser verification (incl. P2-2 -is:/-task:/is:archived/is:unknown and P3-1 unclosed quote)
+  const parsed = api.parseArchivedSearchQuery('label:sidecar-ui -label:"v2.8.0-rc.2" tag:Auth is:thread -task:tsk-053 diff fix');
+  assert.deepEqual([...parsed.includeLabels], ['sidecar-ui', 'Auth']);
+  assert.deepEqual([...parsed.excludeLabels], ['v2.8.0-rc.2']);
+  assert.equal(parsed.onlyThreads, true);
+  assert.equal(parsed.onlyTasks, false);
+  assert.deepEqual([...parsed.excludeTaskFilters], ['tsk-053']);
+  assert.deepEqual([...parsed.textTokens], ['diff', 'fix']);
+
+  const parsedUnclosed = api.parseArchivedSearchQuery('label:"v2.8.0-rc.2 diff');
+  assert.deepEqual([...parsedUnclosed.includeLabels], ['v2.8.0-rc.2']);
+  assert.deepEqual([...parsedUnclosed.textTokens], ['diff'], 'P3-1: Unclosed quote stops at whitespace');
+
+  // Real DOM integration flow
+  await api.refreshBoard(true);
+  api.switchBoardTab('archived');
+  await new Promise((r) => setTimeout(r, 30));
+  await doc.getElementById('coord-tasks-arch-sec-toggle').click();
+  await new Promise((r) => setTimeout(r, 20));
+
+  const searchInput = doc.getElementById('archived-search-input');
+  const secBody = doc.getElementById('coord-tasks-arch-sec-body');
+  const archList = doc.getElementById('archived-list');
+  const statsEl = doc.getElementById('archived-search-stats');
+
+  const runSearchInput = async (qStr) => {
+    searchInput.value = qStr;
+    api.setArchivedSearchQuery(qStr, { immediate: true });
+    await new Promise((r) => setTimeout(r, 15));
+    return {
+      taskIds: secBody.querySelectorAll('.pt-ctask-arch-task-item').map((el) => el.getAttribute('data-task-key')),
+      threadRows: archList.querySelectorAll('.qrow').map((el) => el.getAttribute('data-tid')),
+      statsText: statsEl.textContent,
+    };
+  };
 
   // label:sidecar-ui -label:"v2.8.0-rc.2"
-  const rExcl = api.filterArchivedItems({ tasks, threads, query: 'label:sidecar-ui -label:"v2.8.0-rc.2"', taskLookup: taskByAnyId });
-  assert.deepEqual(rExcl.tasks.map((x) => x.localId), ['tsk-052']);
-  assert.deepEqual(rExcl.threads.map((x) => x.localId), ['thr-1', 'thr-3']);
+  const rExcl = await runSearchInput('label:sidecar-ui -label:"v2.8.0-rc.2"');
+  assert.deepEqual(rExcl.taskIds, ['pt-1-tsk-052']);
+  assert.deepEqual(rExcl.threadRows, ['th-1', 'th-3']);
+  assert.equal(rExcl.statsText, api.I18N.en.archivedSearchStatsText(1, 2));
 
   // is:task / type:task -> tasks only
-  const rIsTask = api.filterArchivedItems({ tasks, threads, query: 'is:task sidecar-ui', taskLookup: taskByAnyId });
-  assert.deepEqual(rIsTask.tasks.map((x) => x.localId), ['tsk-052', 'tsk-053']);
-  assert.deepEqual([...rIsTask.threads], []);
+  const rIsTask = await runSearchInput('is:task sidecar-ui');
+  assert.deepEqual(rIsTask.taskIds, ['pt-1-tsk-052', 'pt-1-tsk-053']);
+  assert.deepEqual(rIsTask.threadRows, []);
+  assert.equal(rIsTask.statsText, api.I18N.en.archivedSearchStatsText(2, 0));
 
-  // is:thread -> threads only
-  const rIsThread = api.filterArchivedItems({ tasks, threads, query: 'type:thread sidecar-ui', taskLookup: taskByAnyId });
-  assert.deepEqual([...rIsThread.tasks], []);
-  assert.deepEqual(rIsThread.threads.map((x) => x.localId), ['thr-1', 'thr-2', 'thr-3']);
+  // -is:thread -> tasks only
+  const rNotThread = await runSearchInput('-is:thread sidecar-ui');
+  assert.deepEqual(rNotThread.taskIds, ['pt-1-tsk-052', 'pt-1-tsk-053']);
+  assert.deepEqual(rNotThread.threadRows, []);
 
-  // is:worktree -> pending cleanup worktrees only
-  const rWt = api.filterArchivedItems({ tasks, threads, query: 'is:worktree -label:"v2.8.0-rc.2"', taskLookup: taskByAnyId });
-  assert.deepEqual([...rWt.tasks], []);
-  assert.deepEqual(rWt.threads.map((x) => x.localId), ['thr-1', 'thr-3', 'thr-4']);
+  // -is:task -> threads only (keeps ungrouped thr-4 too)
+  const rNotTask = await runSearchInput('-is:task');
+  assert.deepEqual(rNotTask.taskIds, []);
+  assert.equal(rNotTask.threadRows.length, 4);
 
-  // task:tsk-052
-  const rTaskId = api.filterArchivedItems({ tasks, threads, query: 'task:tsk-052', taskLookup: taskByAnyId });
-  assert.deepEqual(rTaskId.tasks.map((x) => x.localId), ['tsk-052']);
-  assert.deepEqual(rTaskId.threads.map((x) => x.localId), ['thr-1']);
+  // -is:worktree -> excludes pending worktree threads th-1, th-3, th-4; keeps tsk-052, tsk-053 + th-2
+  const rNotWt = await runSearchInput('-is:worktree');
+  assert.deepEqual(rNotWt.taskIds, ['pt-1-tsk-052', 'pt-1-tsk-053']);
+  assert.deepEqual(rNotWt.threadRows, ['th-2']);
 
-  // Contradictory is:task is:thread -> 0 matches
-  const rConflict = api.filterArchivedItems({ tasks, threads, query: 'is:task is:thread', taskLookup: taskByAnyId });
-  assert.deepEqual([...rConflict.tasks], []);
-  assert.deepEqual([...rConflict.threads], []);
+  // -task:tsk-052 -> excludes task & its thread thr-1
+  const rNotTaskId = await runSearchInput('-task:tsk-052');
+  assert.deepEqual(rNotTaskId.taskIds, ['pt-1-tsk-053']);
+  assert.deepEqual(rNotTaskId.threadRows, ['th-2', 'th-3', 'th-4']);
 
-  // Plain multi-word AND keywords remain 100% compatible
-  const rPlain = api.filterArchivedItems({ tasks, threads, query: 'auth diff', taskLookup: taskByAnyId });
-  assert.deepEqual(rPlain.tasks.map((x) => x.localId), ['tsk-052']);
-  assert.deepEqual(rPlain.threads.map((x) => x.localId), ['thr-1']);
+  // GitHub habitual qualifiers (is:archived / is:closed) + unknown is:foo / -is:bar -> naturally preserved
+  const rHabit = await runSearchInput('is:archived is:closed is:unknown -is:open sidecar-ui');
+  assert.deepEqual(rHabit.taskIds, ['pt-1-tsk-052', 'pt-1-tsk-053']);
+  assert.deepEqual(rHabit.threadRows, ['th-1', 'th-2', 'th-3']);
+
+  // Real input event debounce check on plain multi-word AND keywords
+  searchInput.value = 'auth diff';
+  await searchInput.dispatchEvent({ type: 'input' });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(secBody.querySelectorAll('.pt-ctask-arch-task-item').map((el) => el.getAttribute('data-task-key')), ['pt-1-tsk-052']);
+  assert.deepEqual(archList.querySelectorAll('.qrow').map((el) => el.getAttribute('data-tid')), ['th-1']);
 });
 
 test('Scenario B: Task card labels (>4 incl. issueRef) truncate to +N, expand/collapse in-place in View A & Archived Tasks without toggling card collapse', async () => {
@@ -1628,9 +1779,10 @@ test('Scenario B: Task card labels (>4 incl. issueRef) truncate to +N, expand/co
   await archLessBtn.click();
   assert.equal(secBody.querySelector('.pt-ctask-arch-task-item[data-task-key="tsk-arch-6"]').querySelectorAll('.pt-ctask-label').length, 4);
 
-  // Standalone VM slice guard check without expandedTaskLabelKeys
+  // Standalone VM slice guard check without expandedTaskLabelKeys + P3-12 production esc()
   const app = readLf(APP_JS_PATH);
   const i18nSlice = sliceBetween(app, '  const I18N = {', '\n  let curLocale =');
+  const escSlice = sliceBetween(app, '  const esc = (s) =>', '\n\n  const lowerFirst =');
   const renderLabelsSlice = extractBalancedFn(app, 'renderTaskLabelsHtml');
   const normalizeSlice = extractBalancedFn(app, 'normalizeClientTaskLabels');
   const classifySlice = extractBalancedFn(app, 'classifyTaskLabelClass');
@@ -1644,17 +1796,278 @@ test('Scenario B: Task card labels (>4 incl. issueRef) truncate to +N, expand/co
     const L = () => I18N.en;
     const TASK_LABELS_MAX_COUNT = 12;
     const TASK_LABEL_MAX_LEN = 32;
-    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    ${escSlice}
     ${validateSlice}
     ${formatSlice}
     ${normalizeSlice}
     ${classifySlice}
     ${dedupeSlice}
     ${renderLabelsSlice}
-    this.html = renderTaskLabelsHtml({ taskKey: 't1', labels: ['a', 'b', 'c', 'd', 'e'] });
+    this.html = renderTaskLabelsHtml({ taskKey: 't1', labels: ["a'b", 'b', 'c', 'd', 'e'] });
     `,
     sliceCtx,
   );
   assert.ok(sliceCtx.html.includes('pt-ctask-label-pill is-more'));
   assert.ok(sliceCtx.html.includes('+1'));
+  assert.ok(sliceCtx.html.includes('a&#39;b'), 'P3-12: Single quote must escape via production esc()');
+});
+
+test('P2-1 & P3-10: pending_worktree & archivedTaskFilter keep label pool counts self-consistent with rendered matches, and canonical scopeKey prevents redundant reloads', async () => {
+  let tasksFetchCalls = 0;
+  const tasks = [
+    {
+      taskKey: 'pt-p21-t1',
+      localId: 'tsk-01',
+      title: 'Pending Worktree Task',
+      status: 'completed',
+      labels: ['wt-shared', 'only-wt'],
+      counts: { active: 0, archived: 2, total: 2 },
+    },
+    {
+      taskKey: 'pt-p21-t2',
+      localId: 'tsk-02',
+      title: 'Clean Completed Task',
+      status: 'completed',
+      labels: ['wt-shared', 'no-wt-only'],
+      counts: { active: 0, archived: 1, total: 1 },
+    },
+    {
+      taskKey: 'pt-p21-t3',
+      localId: 'tsk-03',
+      title: 'Archived Task Keep',
+      status: 'archived',
+      labels: ['arch-task-only'],
+      archivedAt: '2026-12-01T00:00:00Z',
+      counts: { active: 0, archived: 1, total: 1 },
+    },
+  ];
+  const archivedThreads = [
+    { threadId: 'th-1', localId: 'thr-1', title: 'Wt 1', archived: true, bucket: 'archived', taskId: 'pt-p21-t1', worktreePath: '/wt/1', git: { exists: true } },
+    { threadId: 'th-2', localId: 'thr-2', title: 'Clean 1', archived: true, bucket: 'archived', taskId: 'pt-p21-t1', worktreePath: '', git: { exists: false } },
+    { threadId: 'th-3', localId: 'thr-3', title: 'Clean 2', archived: true, bucket: 'archived', taskId: 'pt-p21-t2', worktreePath: '', git: { exists: false } },
+    { threadId: 'th-4', localId: 'thr-4', title: 'Clean 3', archived: true, bucket: 'archived', taskId: 'pt-p21-t3', worktreePath: '', git: { exists: false } },
+  ];
+
+  const { api, doc } = bootGitHubSearchSandbox({
+    onFetch: ({ url }) => {
+      if (url.startsWith('/api/state') && url.includes('archivedOnly=1')) {
+        return { json: { ok: true, scopeKey: 'ws:/repo', archivedThreads, archivedCount: archivedThreads.length, archivedDigest: 'ad-p21' } };
+      }
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo',
+            projectId: 'proj-p21',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1' },
+            threads: [],
+            tasks: [tasks[0], tasks[1]],
+            tasksDigest: 'td-p21',
+            archivedTasksCount: 1,
+            archivedTasksDigest: 'atd-p21',
+            archivedCount: archivedThreads.length,
+            archivedDigest: 'ad-p21',
+            decisions: [],
+          },
+        };
+      }
+      if (url.startsWith('/api/tasks') && url.includes('includeArchived=1')) {
+        tasksFetchCalls += 1;
+        return { json: { ok: true, scopeKey: 'proj-p21-formatted', tasksDigest: 'td-p21', tasks } };
+      }
+      return { json: { ok: true, settings: { coordinator: {}, workers: {} }, models: [], memory: { indexContent: '', topics: [] } } };
+    },
+  });
+
+  await api.refreshBoard(true);
+  api.switchBoardTab('archived');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(tasksFetchCalls, 1);
+  // P3-10: archivedTasksListScopeKey records canonical curScope ('ws:/repo'), so subsequent poll does not re-fetch
+  assert.equal(api.getState().archivedTasksListScopeKey, 'ws:/repo');
+  await api.refreshBoard(false);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(tasksFetchCalls, 1, 'P3-10: ScopeKey format difference from /api/tasks must not cause reload loop');
+
+  const labelBar = doc.getElementById('archived-label-filter-bar');
+  const getBarCount = (lbl) => {
+    const btn = labelBar.querySelectorAll('button[data-action="arch-label-pill-toggle"]').find((b) => b.dataset.archLabel === lbl);
+    if (!btn) return null;
+    const cnt = btn.querySelector('.pt-arch-label-pill-cnt');
+    return cnt ? Number(cnt.textContent) : 0;
+  };
+  assert.equal(getBarCount('wt-shared'), 3);
+
+  // Switch to pending_worktree -> wt-shared count drops from 3 to 1, no-wt-only excluded from pool
+  api.setArchivedFilterMode('pending_worktree');
+  assert.equal(getBarCount('wt-shared'), 1);
+  assert.equal(getBarCount('no-wt-only'), null);
+  await api.toggleArchivedLabelFilter('wt-shared');
+  assert.equal(doc.getElementById('archived-search-stats').textContent, api.I18N.en.archivedSearchStatsText(0, 1));
+  api.clearArchivedLabelFilters();
+
+  // Switch back to all + filter by task pt-p21-t2 -> only-wt drops from 2 to 0, wt-shared drops to 1
+  api.setArchivedFilterMode('all');
+  api.setArchivedTaskFilter('pt-p21-t2');
+  assert.equal(getBarCount('wt-shared'), 1);
+  assert.equal(getBarCount('no-wt-only'), 1);
+  await api.toggleArchivedLabelFilter('wt-shared');
+  assert.equal(doc.getElementById('archived-search-stats').textContent, api.I18N.en.archivedSearchStatsText(0, 1));
+});
+
+test('XSS safety & P3-11 VM slice guards: malicious labels escape safely and click restores exact label; popover helpers tolerate missing globals', async () => {
+  const malicious1 = '<img src=x onerror=alert(1)>';
+  const malicious2 = `tag-"quoted" 'single' end`;
+  const tasks = [
+    {
+      taskKey: 'pt-xss-1',
+      localId: 'tsk-90',
+      title: 'XSS Label Task',
+      status: 'archived',
+      labels: [malicious1, malicious2, 'safe-a', 'safe-b', 'safe-c', 'safe-d', 'safe-e'],
+      archivedAt: '2026-12-01T00:00:00Z',
+      counts: { active: 0, archived: 1, total: 1 },
+    },
+  ];
+  const archivedThreads = [
+    { threadId: 'th-xss-1', localId: 'thr-901', title: 'XSS Worker', archived: true, bucket: 'archived', taskId: 'pt-xss-1' },
+  ];
+
+  const { api, doc } = bootGitHubSearchSandbox({
+    onFetch: ({ url }) => {
+      if (url.startsWith('/api/state') && url.includes('archivedOnly=1')) {
+        return { json: { ok: true, scopeKey: 'ws:/repo', archivedThreads, archivedCount: 1, archivedDigest: 'ad-xss' } };
+      }
+      if (url.startsWith('/api/state')) {
+        return {
+          json: {
+            ok: true,
+            locale: 'en',
+            scopeKey: 'ws:/repo',
+            projectId: 'proj-xss',
+            hasGitRepo: true,
+            coordinator: { conversationId: 'conv-coord-1' },
+            threads: [],
+            tasks: [],
+            tasksDigest: 'td-xss',
+            archivedTasksCount: 1,
+            archivedTasksDigest: 'atd-xss',
+            archivedCount: 1,
+            archivedDigest: 'ad-xss',
+            decisions: [],
+          },
+        };
+      }
+      if (url.startsWith('/api/tasks') && url.includes('includeArchived=1')) {
+        return { json: { ok: true, scopeKey: 'ws:/repo', tasksDigest: 'td-xss', tasks } };
+      }
+      return { json: { ok: true, settings: { coordinator: {}, workers: {} }, models: [], memory: { indexContent: '', topics: [] } } };
+    },
+  });
+
+  await api.refreshBoard(true);
+  api.switchBoardTab('archived');
+  await new Promise((r) => setTimeout(r, 30));
+  await doc.getElementById('coord-tasks-arch-sec-toggle').click();
+  await new Promise((r) => setTimeout(r, 20));
+  await doc.getElementById('btn-archived-label-menu').click();
+
+  const labelBar = doc.getElementById('archived-label-filter-bar');
+  const popList = doc.getElementById('archived-label-menu-list');
+  const archSec = doc.getElementById('coord-tasks-arch-sec-body');
+  assert.equal(doc.querySelectorAll('img').length, 0, 'Zero unescaped <img> nodes anywhere in DOM');
+  assert.ok(labelBar.innerHTML.includes('&lt;img') || popList.innerHTML.includes('&lt;img'));
+  assert.ok(archSec.innerHTML.includes('&lt;img'));
+
+  // Clicking malicious pill in popover still toggles exact original unescaped label
+  const malPopBtn = popList.querySelectorAll('.pt-arch-label-pop-item').find((b) => b.dataset.archLabel === malicious1);
+  assert.ok(malPopBtn);
+  await malPopBtn.click();
+  assert.deepEqual([...api.getState().archivedSelectedLabels], [malicious1]);
+  assert.equal(doc.getElementById('archived-list').querySelectorAll('.qrow').length, 1);
+
+  const mal2PopBtn = popList.querySelectorAll('.pt-arch-label-pop-item').find((b) => b.dataset.archLabel === malicious2);
+  assert.ok(mal2PopBtn);
+  await mal2PopBtn.click();
+  assert.deepEqual([...api.getState().archivedSelectedLabels], [malicious1, malicious2]);
+
+  // P3-11: Minimal VM slice guard check for popover & toolbar helpers without optional globals
+  const app = readLf(APP_JS_PATH);
+  const escSlice = sliceBetween(app, '  const esc = (s) =>', '\n\n  const lowerFirst =');
+  const getElSlice = extractBalancedFn(app, 'getArchivedLabelPopoverElements');
+  const syncAriaSlice = extractBalancedFn(app, 'syncArchivedLabelPopoverTriggerAria');
+  const displayPoolSlice = extractBalancedFn(app, 'getArchivedLabelMenuDisplayPool');
+  const filteredSlice = extractBalancedFn(app, 'getFilteredArchivedLabelMenuItems');
+  const renderPopSlice = extractBalancedFn(app, 'renderArchivedLabelPopover');
+  const openPopSlice = extractBalancedFn(app, 'openArchivedLabelPopover');
+  const closePopSlice = extractBalancedFn(app, 'closeArchivedLabelPopover');
+  const setFilterSlice = extractBalancedFn(app, 'setArchivedLabelMenuFilter');
+  const moveFocusSlice = extractBalancedFn(app, 'moveArchivedLabelMenuFocus');
+  const syncToolbarSlice = extractBalancedFn(app, 'syncArchivedSearchToolbar');
+  const sliceCtx = { String, Number, Boolean, Math, Set, Map, Array, JSON, document: undefined };
+  vm.runInNewContext(
+    `
+    ${escSlice}
+    const supportsCoordinatorTasks = () => true;
+    const supportsCoordinatorTaskLabels = () => true;
+    const normalizeArchivedSelectedLabels = (a) => Array.isArray(a) ? a : [];
+    const buildArchivedTaskLookupMaps = () => ({ taskByKey: new Map(), taskByAnyId: new Map(), archivedTasks: [], threadsByTaskKey: new Map(), archivedThreads: [], archivedThreadsReady: true });
+    const collectArchivedFilterLabelPool = () => [];
+    const classifyTaskLabelClass = () => '';
+    const L = () => ({});
+    ${getElSlice}
+    ${syncAriaSlice}
+    ${displayPoolSlice}
+    ${filteredSlice}
+    ${renderPopSlice}
+    ${openPopSlice}
+    ${closePopSlice}
+    ${setFilterSlice}
+    ${moveFocusSlice}
+    ${syncToolbarSlice}
+    openArchivedLabelPopover({ focusInput: false });
+    setArchivedLabelMenuFilter('x');
+    moveArchivedLabelMenuFocus(1);
+    syncArchivedSearchToolbar({});
+    closeArchivedLabelPopover({ restoreFocus: false });
+    `,
+    sliceCtx,
+  );
+  // Also verify syncArchivedSearchToolbar with a real mock DOM toolbar element & undefined optional globals
+  const mockToolbar = doc.createElement('div');
+  const sliceDomCtx = {
+    String,
+    Number,
+    Boolean,
+    Math,
+    Set,
+    Map,
+    Array,
+    JSON,
+    document: { getElementById: (id) => (id === 'archived-search-toolbar' ? mockToolbar : null) },
+  };
+  vm.runInNewContext(
+    `
+    ${escSlice}
+    const supportsCoordinatorTasks = () => true;
+    const supportsCoordinatorTaskLabels = () => true;
+    const normalizeArchivedSelectedLabels = (a) => Array.isArray(a) ? a : [];
+    const buildArchivedTaskLookupMaps = () => ({ taskByKey: new Map(), taskByAnyId: new Map(), archivedTasks: [], threadsByTaskKey: new Map(), archivedThreads: [{ threadId: 't1', archived: true }], archivedThreadsReady: true });
+    const collectArchivedFilterLabelPool = () => [{ label: 'alpha', lower: 'alpha', count: 1 }];
+    const classifyTaskLabelClass = () => '';
+    const L = () => ({});
+    ${getElSlice}
+    ${syncAriaSlice}
+    ${displayPoolSlice}
+    ${filteredSlice}
+    ${renderPopSlice}
+    ${closePopSlice}
+    ${syncToolbarSlice}
+    syncArchivedSearchToolbar({ archivedCount: 1 });
+    `,
+    sliceDomCtx,
+  );
+  assert.equal(mockToolbar.hidden, false);
 });

@@ -16217,11 +16217,18 @@ button.pt-ctask-label.is-clickable.active {
   cursor: pointer;
   transition: background-color 0.14s var(--pt-ease), border-color 0.14s var(--pt-ease), color 0.14s var(--pt-ease);
 }
-.pt-ctask-label-pill.is-more {
+.pt-ctask-label-pill.is-more,
+.pt-ctask-hdr-tags .pt-ctask-label-pill.is-more {
   font-family: var(--pt-mono);
-  color: var(--pt-fg-2);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--pt-accent) 10%, var(--pt-surface-2));
+  border-color: color-mix(in srgb, var(--pt-accent) 34%, var(--pt-line));
+  color: var(--pt-accent);
 }
-.pt-ctask-label-pill.is-less {
+.pt-ctask-label-pill.is-less,
+.pt-ctask-hdr-tags .pt-ctask-label-pill.is-less {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
   color: var(--pt-dim);
 }
 .pt-ctask-label-pill:hover {
@@ -16532,8 +16539,11 @@ input[type="text"].pt-arch-search-input::placeholder,
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
+  left: auto;
   z-index: 46;
-  width: min(272px, calc(100vw - 28px));
+  width: 268px;
+  max-width: 100%;
+  box-sizing: border-box;
   border-radius: var(--pt-r-lg);
   border: 1px solid var(--pt-line-strong);
   background: color-mix(in srgb, var(--pt-fg) 4.5%, var(--pt-bg));
@@ -16684,6 +16694,12 @@ input[type="text"].pt-arch-label-menu-input::placeholder,
   color: var(--pt-fg);
   font-weight: 500;
 }
+.pt-arch-label-pop-item.is-selected.is-focused {
+  background: color-mix(in srgb, var(--pt-accent) 22%, var(--pt-surface-2));
+  border-color: color-mix(in srgb, var(--pt-accent) 68%, var(--pt-line-strong));
+  color: var(--pt-fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 30%, transparent);
+}
 .pt-arch-label-pop-check {
   width: 14px;
   text-align: center;
@@ -16727,7 +16743,7 @@ input[type="text"].pt-arch-label-menu-input::placeholder,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
   border-radius: var(--pt-r-sm);
   border: 1px solid var(--pt-line);
@@ -18023,6 +18039,19 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line-strong);
   color: #475569;
 }
+:root[data-theme="light"] .pt-ctask-label-pill.is-more,
+:root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label-pill.is-more {
+  background: color-mix(in srgb, var(--pt-accent) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 34%, var(--pt-line-strong));
+  border-style: dashed;
+  color: #1d4ed8;
+}
+:root[data-theme="light"] .pt-ctask-label-pill.is-less,
+:root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label-pill.is-less {
+  background: #f1f5f9;
+  border-color: var(--pt-line);
+  color: #64748b;
+}
 :root[data-theme="light"] .pt-ctask-label-pill:hover,
 :root[data-theme="light"] .pt-ctask-hdr-tags .pt-ctask-label-pill:hover {
   background: #eef2f7;
@@ -18152,6 +18181,12 @@ button.row-act.act-warn:hover:not(:disabled) {
 :root[data-theme="light"] .pt-arch-label-pop-item.is-selected {
   background: color-mix(in srgb, var(--pt-accent) 11%, #ffffff);
   color: #0f172a;
+}
+:root[data-theme="light"] .pt-arch-label-pop-item.is-selected.is-focused {
+  background: color-mix(in srgb, var(--pt-accent) 18%, #ffffff);
+  border-color: color-mix(in srgb, var(--pt-accent) 64%, transparent);
+  color: #0f172a;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 24%, transparent);
 }
 :root[data-theme="light"] .pt-arch-label-pop-dot.is-ver {
   background: #0f766e;
@@ -19238,6 +19273,19 @@ button.row-act.act-warn:hover:not(:disabled) {
   border-color: var(--pt-line);
   color: var(--pt-sub);
 }
+:root[data-status-tint="off"] .pt-ctask-label-pill.is-more,
+:root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label-pill.is-more {
+  background: var(--pt-surface-3);
+  border-color: var(--pt-line-strong);
+  border-style: dashed;
+  color: var(--pt-fg);
+}
+:root[data-status-tint="off"] .pt-ctask-label-pill.is-less,
+:root[data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label-pill.is-less {
+  background: var(--pt-surface-1);
+  border-color: var(--pt-line);
+  color: var(--pt-dim);
+}
 :root[data-status-tint="off"] .pt-arch-label-pop-dot,
 :root[data-status-tint="off"] .pt-arch-label-pop-dot.is-ver,
 :root[data-status-tint="off"] .pt-arch-label-pop-dot.is-ref {
@@ -19276,6 +19324,19 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: #f8fafc;
   border-color: var(--pt-line-strong);
   color: #475569;
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-pill.is-more,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label-pill.is-more {
+  background: #eef2f7;
+  border-color: var(--pt-line-strong);
+  border-style: dashed;
+  color: #0f172a;
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-label-pill.is-less,
+:root[data-theme="light"][data-status-tint="off"] .pt-ctask-hdr-tags .pt-ctask-label-pill.is-less {
+  background: #f8fafc;
+  border-color: var(--pt-line);
+  color: #64748b;
 }
 :root[data-theme="light"][data-status-tint="off"] .pt-arch-label-pop-dot,
 :root[data-theme="light"][data-status-tint="off"] .pt-arch-label-pop-dot.is-ver,
