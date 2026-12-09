@@ -541,7 +541,7 @@ test('Issue #75, #80 & #84 static contracts: API rev 38, 48 capabilities, claude
   assert.match(indexHtml, /id="btn-claude-ssh-serial-switch"\s+class="pt-switch is-on"\s+role="switch"\s+aria-checked="true"/);
   assert.match(cssStripped, /\.pt-switch\.is-on,\s*\.pt-switch\[aria-checked="true"\]/);
   assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-track,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-track/);
-  assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-thumb,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-thumb\s*\{\s*transform:\s*translateX\(12px\);/);
+  assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-thumb,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-thumb\s*\{\s*transform:\s*translateX\(16px\);/);
   assert.match(cssStripped, /\.pt-switch:disabled\s*\{[^}]*cursor:\s*not-allowed/);
   assert.match(cssStripped, /:root\[data-theme="light"\] \.pt-switch\.is-on,\s*:root\[data-theme="light"\] \.pt-switch\[aria-checked="true"\]/);
   assert.equal(appJs.includes('claudeSshCleanupFollow'), false, 'P3-6: dead claudeSshCleanupFollow I18N key must be removed');
@@ -2401,7 +2401,7 @@ test('tsk-048 / #75 regression: Claude SSH cleanupMirrorOnArchive & serialOnly s
     assert.ok(btnSlice.includes(`id="${valId}"`) && btnSlice.includes('class="pt-switch-label"'), `Missing #${valId} label inside #${btnId}`);
   }
   assert.match(cssStripped, /\.pt-switch\.is-on,\s*\.pt-switch\[aria-checked="true"\]/);
-  assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-thumb,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-thumb\s*\{\s*transform:\s*translateX\(12px\);/);
+  assert.match(cssStripped, /\.pt-switch\.is-on \.pt-switch-thumb,\s*\.pt-switch\[aria-checked="true"\] \.pt-switch-thumb\s*\{\s*transform:\s*translateX\(16px\);/);
   assert.match(cssStripped, /:root\[data-theme="light"\] \.pt-switch\.is-on,\s*:root\[data-theme="light"\] \.pt-switch\[aria-checked="true"\]/);
 
   const domMap = new Map();

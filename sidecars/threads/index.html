@@ -867,18 +867,24 @@
               <div id="warn-set-claude-ssh-content-scan" class="claude-ssh-content-scan-warn" role="alert" hidden></div>
             </div>
             <div id="claude-ssh-mirror-write-field" class="field settings-model-group claude-ssh-mirror-write-field" hidden>
-              <div class="claude-ssh-content-scan-hdr">
-                <label id="lbl-set-claude-ssh-mirror-write" for="set-claude-ssh-mirror-write" class="settings-sublabel">Remote Mirror Code Editing (Local Worktree Pullback)</label>
+              <div class="claude-ssh-filter-head">
+                <span id="lbl-set-claude-ssh-mirror-write" class="settings-sublabel">Remote Mirror Code Editing (Worktree Pullback)</span>
                 <span id="val-claude-ssh-mirror-write-badge" class="update-badge">Read-only</span>
               </div>
-              <select id="set-claude-ssh-mirror-write">
+              <div id="set-claude-ssh-mirror-write-seg" class="seg-group claude-ssh-mirror-write-seg" role="group" aria-labelledby="lbl-set-claude-ssh-mirror-write">
+                <button type="button" class="seg-btn" data-mirror-write-mode="inherit" id="btn-claude-ssh-mirror-write-inherit" aria-pressed="false" hidden>Follow Global</button>
+                <button type="button" class="seg-btn active" data-mirror-write-mode="off" id="btn-claude-ssh-mirror-write-off" aria-pressed="true">Off (Read-only)</button>
+                <button type="button" class="seg-btn" data-mirror-write-mode="review_patch" id="btn-claude-ssh-mirror-write-review" aria-pressed="false">Review Patch</button>
+                <button type="button" class="seg-btn" data-mirror-write-mode="auto_apply" id="btn-claude-ssh-mirror-write-auto" aria-pressed="false">Auto Apply</button>
+              </div>
+              <select id="set-claude-ssh-mirror-write" class="sr-only" hidden aria-hidden="true" tabindex="-1">
                 <option value="inherit" id="opt-claude-ssh-mirror-write-inherit" hidden disabled>Follow Global</option>
                 <option value="off" id="opt-claude-ssh-mirror-write-off">Off (Read-only)</option>
-                <option value="review_patch" id="opt-claude-ssh-mirror-write-review">Review Patch (Diff review before apply)</option>
-                <option value="auto_apply" id="opt-claude-ssh-mirror-write-auto">Auto Apply (Clean edits auto-applied)</option>
+                <option value="review_patch" id="opt-claude-ssh-mirror-write-review">Review Patch</option>
+                <option value="auto_apply" id="opt-claude-ssh-mirror-write-auto">Auto Apply</option>
               </select>
-              <div id="desc-set-claude-ssh-mirror-write" class="settings-field-hint"></div>
               <div id="warn-set-claude-ssh-mirror-write" class="claude-ssh-mirror-write-note" role="note" hidden></div>
+              <div id="desc-set-claude-ssh-mirror-write" class="settings-field-hint"></div>
             </div>
             <div id="claude-ssh-mirror-lock-note" class="claude-ssh-lock-banner"></div>
           </div>
@@ -924,14 +930,18 @@
           </div>
         </div>
 
-        <div class="field settings-model-group">
-          <div id="lbl-claude-perm-grp" class="settings-group-label">Worktree Permission Mode</div>
+        <div id="claude-perm-field" class="field settings-model-group">
+          <div class="claude-ssh-filter-head claude-perm-hdr">
+            <div id="lbl-claude-perm-grp" class="settings-group-label">Worktree Permission Mode</div>
+            <span id="val-claude-perm-override-badge" class="update-badge" hidden></span>
+          </div>
           <div id="set-claude-perm-seg" class="seg-group codex-sandbox-seg claude-perm-seg" role="tablist">
             <button type="button" role="tab" class="seg-btn" data-permission-mode="follow" id="btn-claude-pm-follow" aria-selected="false" hidden>Follow Global</button>
             <button type="button" role="tab" class="seg-btn active" data-permission-mode="bypassPermissions" id="btn-claude-pm-bypass" aria-selected="true">bypassPermissions</button>
             <button type="button" role="tab" class="seg-btn" data-permission-mode="acceptEdits" id="btn-claude-pm-accept" aria-selected="false">acceptEdits</button>
             <button type="button" role="tab" class="seg-btn" data-permission-mode="auto" id="btn-claude-pm-auto" aria-selected="false">auto</button>
           </div>
+          <div id="note-claude-perm-override" class="settings-field-hint claude-perm-override-note" role="note" hidden></div>
           <div id="desc-claude-perm" class="settings-field-hint"></div>
         </div>
 

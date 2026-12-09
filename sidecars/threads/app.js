@@ -1083,6 +1083,13 @@
       claudeModeRowDesc: (effLbl, srcLabel) =>
         `Claude Code (${effLbl})${srcLabel ? ` | Offline catalog: ${srcLabel}` : ''}`,
       claudePermGrp: 'Worktree Permission Mode',
+      claudePermOverrideBadgeReadonly: 'Read-only Mode: Locked to dontAsk',
+      claudePermOverrideBadgeMirrorReadonly: 'Read-only Mirror: Locked to dontAsk',
+      claudePermOverrideBadgeWritableMirror: 'Writable Mirror: Locked to acceptEdits',
+      claudePermOverrideNoteReadonly:
+        'Current SSH mode is fixed read-only; this choice applies only when switching back to Local CLI or Remote Workspace.',
+      claudePermOverrideNoteWritableMirror:
+        'Writable mirror pullback forces acceptEdits (your configured mode above is preserved for Local CLI or Remote Workspace).',
       claudePermDesc:
         'Worktree threads rely on isolated git worktree directories (not an OS sandbox). Read-only and Code Review threads remain locked to read-only tools.',
       claudeDefaultsGrp: 'Default Claude Model & Effort',
@@ -1245,6 +1252,8 @@
       claudeSshPreviewReasonMirrorIgnore: 'excluded by mirror ignore',
       claudeSshMirrorLockNote:
         'Mirror Guard: One-way Git bundle/delta sync into isolated remote snapshots (zero shared mount, zero host .git/ writes). Unlocks remote Read,Grep,Glob for Read-only/Review; forbids Worktree writes & image uploads.',
+      claudeSshMirrorLockNoteWritable:
+        'Mirror Guard (Controlled Writeback): Unlocks isolated Worktree code editing with zero host .git/ writes; remote locks Read,Grep,Glob,Edit,Write and acceptEdits, forbids Bash & image uploads, and requires manual diff review for exec-sensitive files like .claude/.',
       claudeSshMirrorRootInvalid:
         'Invalid Remote Mirror Root: must be a safe POSIX path (e.g. ~/.apt-mirrors) without .. traversal, shell metacharacters, /, or bare $HOME.',
       claudeSshMaxBundleInvalid:
@@ -1412,10 +1421,11 @@
         'This remote_mirror sync skips source file regex/entropy secret scanning (built-in .env/private-key/binary path exclusions and Layer A rules still apply).',
       claudeErrMirrorWriteModeInvalid:
         'Invalid mirrorWriteMode: expected "off", "review_patch", or "auto_apply" (or null in project settings).',
-      claudeSshMirrorWriteLabel: 'Remote Mirror Code Editing (Controlled Worktree Pullback)',
-      claudeSshMirrorWriteOptOff: 'Off (Read-only mirror, default)',
-      claudeSshMirrorWriteOptReviewPatch: 'Review Patch (Stage diff for manual approval)',
-      claudeSshMirrorWriteOptAutoApply: 'Auto Apply (Apply clean edits automatically; stage conflicts)',
+      claudeSshMirrorWriteLabel: 'Remote Mirror Code Editing (Worktree Pullback)',
+      claudeSshMirrorWriteSegFollow: 'Follow Global',
+      claudeSshMirrorWriteOptOff: 'Off (Read-only)',
+      claudeSshMirrorWriteOptReviewPatch: 'Review Patch',
+      claudeSshMirrorWriteOptAutoApply: 'Auto Apply',
       claudeSshMirrorWriteFollow: (stateLabel) => `Follow Global (Current: ${stateLabel})`,
       claudeSshMirrorWriteStateOff: 'Off (Read-only)',
       claudeSshMirrorWriteStateReviewPatch: 'Review Patch',
@@ -1423,6 +1433,10 @@
       claudeSshMirrorWriteBadgeOff: 'Read-only',
       claudeSshMirrorWriteBadgeReview: 'Writable: Review Patch',
       claudeSshMirrorWriteBadgeAuto: 'Writable: Auto Apply',
+      claudeSshMirrorWriteModeNoteReview:
+        'Review Patch: Each turn stages remote edits in thread details until you approve the diff.',
+      claudeSshMirrorWriteModeNoteAuto:
+        'Auto Apply: Conflict-free edits write back to your local Worktree automatically; conflicts and sensitive files await manual review.',
       claudeSshMirrorWriteDesc:
         'Stored ONLY in local settings.json. Defaults to Off (read-only). When set to Review Patch or Auto Apply, remote_mirror unlocks Worktree code editing without remote .git.',
       claudeSshMirrorWriteSafetyNote:
@@ -3484,6 +3498,13 @@
       claudeModeRowDesc: (effLbl, srcLabel) =>
         `Claude Code (${effLbl})${srcLabel ? ` | 离线目录：${srcLabel}` : ''}`,
       claudePermGrp: 'Worktree 权限模式',
+      claudePermOverrideBadgeReadonly: '当前只读模式：强锁 dontAsk',
+      claudePermOverrideBadgeMirrorReadonly: '当前镜像只读：强锁 dontAsk',
+      claudePermOverrideBadgeWritableMirror: '当前可写镜像：强锁 acceptEdits',
+      claudePermOverrideNoteReadonly:
+        '当前 SSH 模式固定只读，此处选择仅在切回本地或远程工作区时生效。',
+      claudePermOverrideNoteWritableMirror:
+        '可写镜像回流强制锁定 acceptEdits（已保留原配置供本地或远程工作区使用）。',
       claudePermDesc:
         '代码开发线程依赖独立 Git Worktree 目录隔离（而非 OS 级沙盒）；只读排查与代码审查线程始终锁定只读工具集，禁止提权。',
       claudeDefaultsGrp: 'Claude Code 默认模型与推理档位',
@@ -3643,6 +3664,8 @@
       claudeSshPreviewReasonMirrorIgnore: '镜像规则排除',
       claudeSshMirrorLockNote:
         '镜像护栏：单向推送 Git bundle 与脏区增量至远端隔离快照（零共享挂载、零宿主 .git/ 写入），解锁远端全库 Read,Grep,Glob（仅限只读/审查），禁止新建 Worktree 与上传图片。',
+      claudeSshMirrorLockNoteWritable:
+        '镜像护栏（受控双向回流）：解锁新建隔离 Worktree 代码编辑，零宿主 .git/ 直写；远端强锁 Read,Grep,Glob,Edit,Write 与 acceptEdits，严禁 Bash 与上传图片，.claude/ 等执行敏感文件强制人工审阅。',
       claudeSshMirrorRootInvalid:
         '远程镜像根目录不合法：需为安全的 POSIX 路径（如 ~/.apt-mirrors），不可含 .. 穿越、Shell 元字符、/ 或单独 $HOME。',
       claudeSshMaxBundleInvalid:
@@ -3810,10 +3833,11 @@
         '本次远程镜像同步已关闭源码正文密钥扫描（内置 .env / 私钥 / 二进制路径排除与 Layer A 排除规则仍强制生效）。',
       claudeErrMirrorWriteModeInvalid:
         '远程镜像写入模式 (mirrorWriteMode) 非法：仅支持 off、review_patch 或 auto_apply（项目级可设 null 继承）。',
-      claudeSshMirrorWriteLabel: '远端镜像代码编辑（受控 Diff 回流至本机 Worktree）',
-      claudeSshMirrorWriteOptOff: '关闭（仅只读镜像，默认）',
-      claudeSshMirrorWriteOptReviewPatch: '审阅补丁 (review_patch：人工确认 Diff 后再应用)',
-      claudeSshMirrorWriteOptAutoApply: '自动回流 (auto_apply：无冲突自动应用，冲突/敏感文件转人工)',
+      claudeSshMirrorWriteLabel: '远端镜像代码编辑（Diff 回流至本机 Worktree）',
+      claudeSshMirrorWriteSegFollow: '跟随全局',
+      claudeSshMirrorWriteOptOff: '关闭（只读）',
+      claudeSshMirrorWriteOptReviewPatch: '审阅补丁',
+      claudeSshMirrorWriteOptAutoApply: '自动回流',
       claudeSshMirrorWriteFollow: (stateLabel) => `跟随全局（当前：${stateLabel}）`,
       claudeSshMirrorWriteStateOff: '关闭（只读）',
       claudeSshMirrorWriteStateReviewPatch: '审阅补丁',
@@ -3821,6 +3845,10 @@
       claudeSshMirrorWriteBadgeOff: '仅只读',
       claudeSshMirrorWriteBadgeReview: '可写：审阅补丁',
       claudeSshMirrorWriteBadgeAuto: '可写：自动回流',
+      claudeSshMirrorWriteModeNoteReview:
+        '审阅补丁：每轮远端改动暂存至线程详情确认 Diff 后落盘。',
+      claudeSshMirrorWriteModeNoteAuto:
+        '自动回流：无冲突改动自动写入本机 Worktree，冲突与敏感文件转人工确认。',
       claudeSshMirrorWriteDesc:
         '仅保存在本机 settings.json。默认关闭（只读）。设为审阅补丁或自动回流后，remote_mirror 将解锁 Worktree 代码编辑且远端不传输 .git。',
       claudeSshMirrorWriteSafetyNote:
@@ -5841,6 +5869,13 @@
       claudeModeRowDesc: (effLbl, srcLabel) =>
         `Claude Code (${effLbl})${srcLabel ? ` | 離線目錄：${srcLabel}` : ''}`,
       claudePermGrp: 'Worktree 權限模式',
+      claudePermOverrideBadgeReadonly: '目前唯讀模式：強鎖 dontAsk',
+      claudePermOverrideBadgeMirrorReadonly: '目前鏡像唯讀：強鎖 dontAsk',
+      claudePermOverrideBadgeWritableMirror: '目前可寫鏡像：強鎖 acceptEdits',
+      claudePermOverrideNoteReadonly:
+        '目前 SSH 模式固定唯讀，此處選擇僅於切回本機或遠端工作區時生效。',
+      claudePermOverrideNoteWritableMirror:
+        '可寫鏡像回流強制鎖定 acceptEdits（已保留原設定供本機或遠端工作區使用）。',
       claudePermDesc:
         '程式碼開發執行緒依賴獨立 Git Worktree 目錄隔離（而非 OS 層級沙盒）；唯讀排查與審查執行緒始終鎖定唯讀工具集，禁止提權。',
       claudeDefaultsGrp: 'Claude Code 預設模型與推理檔位',
@@ -6000,6 +6035,8 @@
       claudeSshPreviewReasonMirrorIgnore: '鏡像規則排除',
       claudeSshMirrorLockNote:
         '鏡像護欄：單向推送 Git bundle 與髒改增量至遠端隔離快照（零共享掛載、零本機 .git/ 寫入），解鎖遠端全庫 Read,Grep,Glob（僅限唯讀/審查），禁止新建 Worktree 與上傳圖片。',
+      claudeSshMirrorLockNoteWritable:
+        '鏡像護欄（受控雙向回流）：解鎖新建隔離 Worktree 程式碼編輯，零本機 .git/ 直寫；遠端強鎖 Read,Grep,Glob,Edit,Write 與 acceptEdits，嚴禁 Bash 與上傳圖片，.claude/ 等執行敏感檔案強制人工審閱。',
       claudeSshMirrorRootInvalid:
         '遠端鏡像根目錄不合法：需為安全的 POSIX 路徑（如 ~/.apt-mirrors），不可含 .. 穿越、Shell 元字元、/ 或單獨 $HOME。',
       claudeSshMaxBundleInvalid:
@@ -6167,10 +6204,11 @@
         '本次遠端鏡像同步已關閉原始碼正文密鑰掃描（內建 .env / 私鑰 / 二進位路徑排除與 Layer A 排除規則仍強制生效）。',
       claudeErrMirrorWriteModeInvalid:
         '遠端鏡像寫入模式 (mirrorWriteMode) 非法：僅支援 off、review_patch 或 auto_apply（專案級可設 null 繼承）。',
-      claudeSshMirrorWriteLabel: '遠端鏡像程式碼編輯（受控 Diff 回流至本機 Worktree）',
-      claudeSshMirrorWriteOptOff: '關閉（僅唯讀鏡像，預設）',
-      claudeSshMirrorWriteOptReviewPatch: '審閱補丁 (review_patch：人工確認 Diff 後再套用)',
-      claudeSshMirrorWriteOptAutoApply: '自動回流 (auto_apply：無衝突自動套用，衝突/敏感檔轉人工)',
+      claudeSshMirrorWriteLabel: '遠端鏡像程式碼編輯（Diff 回流至本機 Worktree）',
+      claudeSshMirrorWriteSegFollow: '跟隨全域',
+      claudeSshMirrorWriteOptOff: '關閉（唯讀）',
+      claudeSshMirrorWriteOptReviewPatch: '審閱補丁',
+      claudeSshMirrorWriteOptAutoApply: '自動回流',
       claudeSshMirrorWriteFollow: (stateLabel) => `跟隨全域（目前：${stateLabel}）`,
       claudeSshMirrorWriteStateOff: '關閉（唯讀）',
       claudeSshMirrorWriteStateReviewPatch: '審閱補丁',
@@ -6178,6 +6216,10 @@
       claudeSshMirrorWriteBadgeOff: '僅唯讀',
       claudeSshMirrorWriteBadgeReview: '可寫：審閱補丁',
       claudeSshMirrorWriteBadgeAuto: '可寫：自動回流',
+      claudeSshMirrorWriteModeNoteReview:
+        '審閱補丁：每輪遠端改動暫存至執行緒詳情確認 Diff 後落盤。',
+      claudeSshMirrorWriteModeNoteAuto:
+        '自動回流：無衝突改動自動寫入本機 Worktree，衝突與敏感檔案轉人工確認。',
       claudeSshMirrorWriteDesc:
         '僅儲存於本機 settings.json。預設關閉（唯讀）。設為審閱補丁或自動回流後，remote_mirror 將解鎖 Worktree 程式碼編輯且遠端不傳輸 .git。',
       claudeSshMirrorWriteSafetyNote:
@@ -62425,6 +62467,15 @@
   const elValClaudeSshContentScanBadge = document.getElementById('val-claude-ssh-content-scan-badge');
   const elWarnSetClaudeSshContentScan = document.getElementById('warn-set-claude-ssh-content-scan');
   const elClaudeSshMirrorWriteField = document.getElementById('claude-ssh-mirror-write-field');
+  const elSetClaudeSshMirrorWriteSeg = document.getElementById('set-claude-ssh-mirror-write-seg');
+  const elBtnClaudeSshMirrorWriteInherit = document.getElementById(
+    'btn-claude-ssh-mirror-write-inherit',
+  );
+  const elBtnClaudeSshMirrorWriteOff = document.getElementById('btn-claude-ssh-mirror-write-off');
+  const elBtnClaudeSshMirrorWriteReview = document.getElementById(
+    'btn-claude-ssh-mirror-write-review',
+  );
+  const elBtnClaudeSshMirrorWriteAuto = document.getElementById('btn-claude-ssh-mirror-write-auto');
   const elSetClaudeSshMirrorWrite = document.getElementById('set-claude-ssh-mirror-write');
   const elOptClaudeSshMirrorWriteInherit = document.getElementById('opt-claude-ssh-mirror-write-inherit');
   const elValClaudeSshMirrorWriteBadge = document.getElementById('val-claude-ssh-mirror-write-badge');
@@ -62440,6 +62491,9 @@
   const elBtnClaudeSshSerialInherit = document.getElementById('btn-claude-ssh-serial-inherit');
   const elBtnClaudeSshSerialOn = document.getElementById('btn-claude-ssh-serial-on');
   const elBtnClaudeSshSerialOff = document.getElementById('btn-claude-ssh-serial-off');
+  const elSetClaudePermSeg = document.getElementById('set-claude-perm-seg');
+  const elValClaudePermOverrideBadge = document.getElementById('val-claude-perm-override-badge');
+  const elNoteClaudePermOverride = document.getElementById('note-claude-perm-override');
   const elBtnClaudePmFollow = document.getElementById('btn-claude-pm-follow');
   const elBtnClaudePmBypass = document.getElementById('btn-claude-pm-bypass');
   const elBtnClaudePmAccept = document.getElementById('btn-claude-pm-accept');
@@ -62484,28 +62538,188 @@
 
   function syncClaudePermButtons() {
     const t = L();
+    const eff =
+      typeof getCurrentEffectiveSettings === 'function'
+        ? getCurrentEffectiveSettings()
+        : typeof loadedSettingsData !== 'undefined' && loadedSettingsData?.effective
+          ? loadedSettingsData.effective
+          : {};
+    const claudeEff = eff?.claude || {};
     const scopeKey =
-      loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
-    const isProj = settingsScope === 'project' && Boolean(scopeKey);
+      (typeof loadedSettingsData !== 'undefined' ? loadedSettingsData?.scopeKey : '') ||
+      eff?.scopeKey ||
+      (typeof activeScopeKey !== 'undefined' ? activeScopeKey : '') ||
+      '';
+    const isProj =
+      typeof settingsScope !== 'undefined' && settingsScope === 'project' && Boolean(scopeKey);
     const globalPm =
-      loadedSettingsData?.effective?.claude?.global?.worktreePermissionMode || 'bypassPermissions';
-    if (elBtnClaudePmFollow) {
-      elBtnClaudePmFollow.hidden = !isProj;
-      elBtnClaudePmFollow.textContent = t.codexEngFollowGlobal(globalPm);
+      claudeEff?.global?.worktreePermissionMode || 'bypassPermissions';
+    const byId = (id) =>
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById(id)
+        : null;
+    const permSegEl =
+      typeof elSetClaudePermSeg !== 'undefined' && elSetClaudePermSeg
+        ? elSetClaudePermSeg
+        : byId('set-claude-perm-seg');
+    const overrideBadgeEl =
+      typeof elValClaudePermOverrideBadge !== 'undefined' && elValClaudePermOverrideBadge
+        ? elValClaudePermOverrideBadge
+        : byId('val-claude-perm-override-badge');
+    const overrideNoteEl =
+      typeof elNoteClaudePermOverride !== 'undefined' && elNoteClaudePermOverride
+        ? elNoteClaudePermOverride
+        : byId('note-claude-perm-override');
+    const followBtn =
+      typeof elBtnClaudePmFollow !== 'undefined' && elBtnClaudePmFollow
+        ? elBtnClaudePmFollow
+        : byId('btn-claude-pm-follow');
+    const bypassBtn =
+      typeof elBtnClaudePmBypass !== 'undefined' && elBtnClaudePmBypass
+        ? elBtnClaudePmBypass
+        : byId('btn-claude-pm-bypass');
+    const acceptBtn =
+      typeof elBtnClaudePmAccept !== 'undefined' && elBtnClaudePmAccept
+        ? elBtnClaudePmAccept
+        : byId('btn-claude-pm-accept');
+    const autoBtn =
+      typeof elBtnClaudePmAuto !== 'undefined' && elBtnClaudePmAuto
+        ? elBtnClaudePmAuto
+        : byId('btn-claude-pm-auto');
+
+    if (followBtn) {
+      followBtn.hidden = !isProj;
+      followBtn.textContent =
+        typeof t.codexEngFollowGlobal === 'function'
+          ? t.codexEngFollowGlobal(globalPm)
+          : `Follow Global (${globalPm})`;
       const actFollow = isProj && claudeDraftPermMode === 'follow';
-      elBtnClaudePmFollow.classList.toggle('active', actFollow);
-      elBtnClaudePmFollow.setAttribute('aria-selected', actFollow ? 'true' : 'false');
+      followBtn.classList?.toggle?.('active', actFollow);
+      followBtn.setAttribute?.('aria-selected', actFollow ? 'true' : 'false');
     }
     for (const [btn, modeVal] of [
-      [elBtnClaudePmBypass, 'bypassPermissions'],
-      [elBtnClaudePmAccept, 'acceptEdits'],
-      [elBtnClaudePmAuto, 'auto'],
+      [bypassBtn, 'bypassPermissions'],
+      [acceptBtn, 'acceptEdits'],
+      [autoBtn, 'auto'],
     ]) {
       if (!btn) continue;
       btn.textContent = modeVal;
       const act = claudeDraftPermMode === modeVal;
-      btn.classList.toggle('active', act);
-      btn.setAttribute('aria-selected', act ? 'true' : 'false');
+      btn.classList?.toggle?.('active', act);
+      btn.setAttribute?.('aria-selected', act ? 'true' : 'false');
+      btn.classList?.remove?.('is-effective-forced');
+    }
+
+    const sshCapOk =
+      typeof supportsClaudeSshTransport === 'function' && supportsClaudeSshTransport();
+    const effTr = sshCapOk
+      ? typeof getClaudeDraftEffectiveTransport === 'function'
+        ? getClaudeDraftEffectiveTransport(isProj, claudeEff)
+        : String(claudeEff?.transport || 'local').trim().toLowerCase()
+      : 'local';
+    const effSshMode =
+      sshCapOk && effTr === 'ssh'
+        ? typeof getClaudeDraftEffectiveSshMode === 'function'
+          ? getClaudeDraftEffectiveSshMode(isProj, claudeEff)
+          : String(claudeEff?.ssh?.mode || 'stdin_review').trim().toLowerCase()
+        : '';
+
+    let overrideKind = ''; // '' | 'stdin_readonly' | 'mirror_readonly' | 'writable_mirror'
+    if (sshCapOk && effTr === 'ssh') {
+      if (effSshMode === 'stdin_review') {
+        overrideKind = 'stdin_readonly';
+      } else if (effSshMode === 'remote_mirror') {
+        const mirrorWriteCapOk =
+          typeof supportsClaudeSshRemoteMirrorWrite === 'function'
+            ? supportsClaudeSshRemoteMirrorWrite()
+            : false;
+        let effWriteMode = 'off';
+        if (mirrorWriteCapOk) {
+          const gWriteRaw = String(claudeEff?.global?.ssh?.mirrorWriteMode || '')
+            .trim()
+            .toLowerCase();
+          const gWrite =
+            gWriteRaw === 'review_patch' || gWriteRaw === 'auto_apply' ? gWriteRaw : 'off';
+          if (typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
+            const rawDraftWrite = String(claudeDraftSshMirrorWriteMode || '')
+              .trim()
+              .toLowerCase();
+            if (
+              rawDraftWrite === 'off' ||
+              rawDraftWrite === 'review_patch' ||
+              rawDraftWrite === 'auto_apply'
+            ) {
+              effWriteMode = rawDraftWrite;
+            } else {
+              effWriteMode = gWrite;
+            }
+          } else {
+            const savedRaw = String(claudeEff?.ssh?.mirrorWriteMode || '')
+              .trim()
+              .toLowerCase();
+            effWriteMode =
+              savedRaw === 'review_patch' || savedRaw === 'auto_apply' ? savedRaw : 'off';
+          }
+        }
+        overrideKind =
+          effWriteMode === 'review_patch' || effWriteMode === 'auto_apply'
+            ? 'writable_mirror'
+            : 'mirror_readonly';
+      }
+    }
+
+    const isOverridden = Boolean(overrideKind);
+    const isReadonlyOverride =
+      overrideKind === 'stdin_readonly' || overrideKind === 'mirror_readonly';
+    if (permSegEl) {
+      permSegEl.classList?.toggle?.('is-overridden', isOverridden);
+      permSegEl.classList?.toggle?.('is-readonly-locked', isReadonlyOverride);
+      permSegEl.classList?.toggle?.(
+        'is-mirror-accept-locked',
+        overrideKind === 'writable_mirror',
+      );
+      if (permSegEl.dataset) {
+        permSegEl.dataset.overrideKind = overrideKind || '';
+      }
+    }
+    if (acceptBtn) {
+      acceptBtn.classList?.toggle?.('is-effective-forced', overrideKind === 'writable_mirror');
+    }
+    if (overrideBadgeEl) {
+      overrideBadgeEl.hidden = !isOverridden;
+      if (overrideKind === 'mirror_readonly') {
+        overrideBadgeEl.className = 'update-badge warn';
+        overrideBadgeEl.textContent =
+          t.claudePermOverrideBadgeMirrorReadonly || 'Read-only Mirror: Locked to dontAsk';
+      } else if (overrideKind === 'stdin_readonly') {
+        overrideBadgeEl.className = 'update-badge warn';
+        overrideBadgeEl.textContent =
+          t.claudePermOverrideBadgeReadonly || 'Read-only Mode: Locked to dontAsk';
+      } else if (overrideKind === 'writable_mirror') {
+        overrideBadgeEl.className = 'update-badge ok';
+        overrideBadgeEl.textContent =
+          t.claudePermOverrideBadgeWritableMirror || 'Writable Mirror: Locked to acceptEdits';
+      } else {
+        overrideBadgeEl.className = 'update-badge';
+        overrideBadgeEl.textContent = '';
+      }
+    }
+    if (overrideNoteEl) {
+      overrideNoteEl.hidden = !isOverridden;
+      overrideNoteEl.className =
+        overrideKind === 'writable_mirror'
+          ? 'settings-field-hint claude-perm-override-note is-writable-mirror'
+          : isReadonlyOverride
+            ? 'settings-field-hint claude-perm-override-note is-readonly'
+            : 'settings-field-hint claude-perm-override-note';
+      overrideNoteEl.textContent =
+        overrideKind === 'writable_mirror'
+          ? t.claudePermOverrideNoteWritableMirror ||
+            'Writable mirror pullback forces acceptEdits (your configured mode is preserved for Local CLI or Remote Workspace).'
+          : isReadonlyOverride
+            ? t.claudePermOverrideNoteReadonly ||
+              'Current SSH mode is fixed read-only; this choice applies only when switching back to Local CLI or Remote Workspace.'
+            : '';
     }
   }
 
@@ -63314,7 +63528,13 @@
       selected === 'off' || selected === 'review_patch' || selected === 'auto_apply'
         ? selected
         : gWriteMode;
-    const isWritable = effectiveMode === 'review_patch' || effectiveMode === 'auto_apply';
+    const mirrorWriteCapOk =
+      typeof supportsClaudeSshRemoteMirrorWrite === 'function'
+        ? supportsClaudeSshRemoteMirrorWrite()
+        : true;
+    const activeEffectiveMode = mirrorWriteCapOk ? effectiveMode : 'off';
+    const isWritable =
+      activeEffectiveMode === 'review_patch' || activeEffectiveMode === 'auto_apply';
     const byId = (id) =>
       typeof document !== 'undefined' && typeof document.getElementById === 'function'
         ? document.getElementById(id)
@@ -63323,6 +63543,22 @@
       typeof elClaudeSshMirrorWriteField !== 'undefined' && elClaudeSshMirrorWriteField
         ? elClaudeSshMirrorWriteField
         : byId('claude-ssh-mirror-write-field');
+    const inheritBtn =
+      typeof elBtnClaudeSshMirrorWriteInherit !== 'undefined' && elBtnClaudeSshMirrorWriteInherit
+        ? elBtnClaudeSshMirrorWriteInherit
+        : byId('btn-claude-ssh-mirror-write-inherit');
+    const offBtn =
+      typeof elBtnClaudeSshMirrorWriteOff !== 'undefined' && elBtnClaudeSshMirrorWriteOff
+        ? elBtnClaudeSshMirrorWriteOff
+        : byId('btn-claude-ssh-mirror-write-off');
+    const reviewBtn =
+      typeof elBtnClaudeSshMirrorWriteReview !== 'undefined' && elBtnClaudeSshMirrorWriteReview
+        ? elBtnClaudeSshMirrorWriteReview
+        : byId('btn-claude-ssh-mirror-write-review');
+    const autoBtn =
+      typeof elBtnClaudeSshMirrorWriteAuto !== 'undefined' && elBtnClaudeSshMirrorWriteAuto
+        ? elBtnClaudeSshMirrorWriteAuto
+        : byId('btn-claude-ssh-mirror-write-auto');
     const selectEl =
       typeof elSetClaudeSshMirrorWrite !== 'undefined' && elSetClaudeSshMirrorWrite
         ? elSetClaudeSshMirrorWrite
@@ -63339,13 +63575,17 @@
       typeof elWarnSetClaudeSshMirrorWrite !== 'undefined' && elWarnSetClaudeSshMirrorWrite
         ? elWarnSetClaudeSshMirrorWrite
         : byId('warn-set-claude-ssh-mirror-write');
+    const lockNoteEl =
+      typeof elClaudeSshMirrorLockNote !== 'undefined' && elClaudeSshMirrorLockNote
+        ? elClaudeSshMirrorLockNote
+        : byId('claude-ssh-mirror-lock-note');
     const lblEl = byId('lbl-set-claude-ssh-mirror-write');
     const descEl = byId('desc-set-claude-ssh-mirror-write');
     const savingNow = typeof claudeSaving !== 'undefined' && Boolean(claudeSaving);
 
     if (lblEl) {
       lblEl.textContent =
-        t.claudeSshMirrorWriteLabel || 'Remote Mirror Code Editing (Controlled Worktree Pullback)';
+        t.claudeSshMirrorWriteLabel || 'Remote Mirror Code Editing (Worktree Pullback)';
     }
     if (descEl) {
       descEl.textContent = t.claudeSshMirrorWriteDesc || '';
@@ -63360,6 +63600,30 @@
       typeof t.claudeSshMirrorWriteFollow === 'function'
         ? t.claudeSshMirrorWriteFollow(gStateLbl)
         : `Follow Global (${gStateLbl})`;
+    const segFollowLbl = t.claudeSshMirrorWriteSegFollow || 'Follow Global';
+    const offLbl = t.claudeSshMirrorWriteStateOff || 'Off (Read-only)';
+    const reviewLbl = t.claudeSshMirrorWriteStateReviewPatch || 'Review Patch';
+    const autoLbl = t.claudeSshMirrorWriteStateAutoApply || 'Auto Apply';
+
+    if (inheritBtn) {
+      inheritBtn.hidden = !isProj;
+      inheritBtn.title = followLbl;
+      inheritBtn.setAttribute?.('aria-label', followLbl);
+    }
+    for (const [btn, modeVal, lbl] of [
+      [inheritBtn, 'inherit', segFollowLbl],
+      [offBtn, 'off', offLbl],
+      [reviewBtn, 'review_patch', reviewLbl],
+      [autoBtn, 'auto_apply', autoLbl],
+    ]) {
+      if (!btn) continue;
+      btn.textContent = lbl;
+      const act = selected === modeVal;
+      btn.classList?.toggle?.('active', act);
+      btn.setAttribute?.('aria-pressed', act ? 'true' : 'false');
+      btn.disabled = savingNow;
+    }
+
     if (inheritOpt) {
       inheritOpt.hidden = !isProj;
       inheritOpt.disabled = !isProj;
@@ -63369,29 +63633,55 @@
       const optOff = byId('opt-claude-ssh-mirror-write-off');
       const optReview = byId('opt-claude-ssh-mirror-write-review');
       const optAuto = byId('opt-claude-ssh-mirror-write-auto');
-      if (optOff) optOff.textContent = t.claudeSshMirrorWriteOptOff || 'Off (Read-only)';
-      if (optReview) optReview.textContent = t.claudeSshMirrorWriteOptReviewPatch || 'Review Patch';
-      if (optAuto) optAuto.textContent = t.claudeSshMirrorWriteOptAutoApply || 'Auto Apply';
+      if (optOff) optOff.textContent = t.claudeSshMirrorWriteOptOff || offLbl;
+      if (optReview) optReview.textContent = t.claudeSshMirrorWriteOptReviewPatch || reviewLbl;
+      if (optAuto) optAuto.textContent = t.claudeSshMirrorWriteOptAutoApply || autoLbl;
       selectEl.value = selected;
       selectEl.disabled = savingNow;
     }
     if (badgeEl) {
-      badgeEl.className = isWritable ? 'update-badge ok' : 'update-badge';
+      badgeEl.className =
+        activeEffectiveMode === 'auto_apply'
+          ? 'update-badge warn'
+          : isWritable
+            ? 'update-badge ok'
+            : 'update-badge';
       badgeEl.textContent =
-        effectiveMode === 'auto_apply'
+        activeEffectiveMode === 'auto_apply'
           ? t.claudeSshMirrorWriteBadgeAuto || 'Writable: Auto Apply'
-          : effectiveMode === 'review_patch'
+          : activeEffectiveMode === 'review_patch'
             ? t.claudeSshMirrorWriteBadgeReview || 'Writable: Review Patch'
             : t.claudeSshMirrorWriteBadgeOff || 'Read-only';
     }
     if (fieldEl && fieldEl.classList) {
       fieldEl.classList.toggle('is-writable', isWritable);
-      fieldEl.classList.toggle('is-review', effectiveMode === 'review_patch');
-      fieldEl.classList.toggle('is-auto', effectiveMode === 'auto_apply');
+      fieldEl.classList.toggle('is-review', activeEffectiveMode === 'review_patch');
+      fieldEl.classList.toggle('is-auto', activeEffectiveMode === 'auto_apply');
     }
     if (warnEl) {
       warnEl.hidden = !isWritable;
-      warnEl.textContent = isWritable ? t.claudeSshMirrorWriteSafetyNote || '' : '';
+      warnEl.className =
+        activeEffectiveMode === 'auto_apply'
+          ? 'claude-ssh-mirror-write-note is-auto'
+          : activeEffectiveMode === 'review_patch'
+            ? 'claude-ssh-mirror-write-note is-review'
+            : 'claude-ssh-mirror-write-note';
+      warnEl.textContent = !isWritable
+        ? ''
+        : activeEffectiveMode === 'auto_apply'
+          ? t.claudeSshMirrorWriteModeNoteAuto || t.claudeSshMirrorWriteSafetyNote || ''
+          : t.claudeSshMirrorWriteModeNoteReview || t.claudeSshMirrorWriteSafetyNote || '';
+    }
+    if (lockNoteEl) {
+      lockNoteEl.textContent = isWritable
+        ? t.claudeSshMirrorLockNoteWritable || t.claudeSshMirrorLockNote || ''
+        : t.claudeSshMirrorLockNote || '';
+      lockNoteEl.classList?.toggle?.('is-writable', isWritable);
+      lockNoteEl.classList?.toggle?.('is-review', activeEffectiveMode === 'review_patch');
+      lockNoteEl.classList?.toggle?.('is-auto', activeEffectiveMode === 'auto_apply');
+    }
+    if (typeof syncClaudePermButtons === 'function') {
+      syncClaudePermButtons();
     }
   }
 
@@ -63895,7 +64185,46 @@
       exemptPhEl.placeholder =
         t.claudeSshSecretExemptPh || 'tests/fixtures/fake-token.mjs\ndocs/mock-webhook.md';
     }
-    setTxt('claude-ssh-mirror-lock-note', t.claudeSshMirrorLockNote || '');
+    const mirrorWriteCapForLock =
+      typeof supportsClaudeSshRemoteMirrorWrite === 'function'
+        ? supportsClaudeSshRemoteMirrorWrite()
+        : false;
+    const rawGlobalMirrorWrite = String(claudeEff?.global?.ssh?.mirrorWriteMode || '')
+      .trim()
+      .toLowerCase();
+    const gMirrorWrite =
+      rawGlobalMirrorWrite === 'review_patch' || rawGlobalMirrorWrite === 'auto_apply'
+        ? rawGlobalMirrorWrite
+        : 'off';
+    const rawDraftMirrorWrite =
+      typeof claudeDraftSshMirrorWriteMode !== 'undefined'
+        ? String(claudeDraftSshMirrorWriteMode || '')
+            .trim()
+            .toLowerCase()
+        : String(claudeEff?.ssh?.mirrorWriteMode || '')
+            .trim()
+            .toLowerCase();
+    const effMirrorWriteForLock = !mirrorWriteCapForLock
+      ? 'off'
+      : rawDraftMirrorWrite === 'off' ||
+          rawDraftMirrorWrite === 'review_patch' ||
+          rawDraftMirrorWrite === 'auto_apply'
+        ? rawDraftMirrorWrite
+        : gMirrorWrite;
+    const isMirrorWritableForLock =
+      effMirrorWriteForLock === 'review_patch' || effMirrorWriteForLock === 'auto_apply';
+    const lockNoteEl =
+      typeof elClaudeSshMirrorLockNote !== 'undefined' && elClaudeSshMirrorLockNote
+        ? elClaudeSshMirrorLockNote
+        : document.getElementById('claude-ssh-mirror-lock-note');
+    if (lockNoteEl) {
+      lockNoteEl.textContent = isMirrorWritableForLock
+        ? t.claudeSshMirrorLockNoteWritable || t.claudeSshMirrorLockNote || ''
+        : t.claudeSshMirrorLockNote || '';
+      lockNoteEl.classList?.toggle?.('is-writable', isMirrorWritableForLock);
+      lockNoteEl.classList?.toggle?.('is-review', effMirrorWriteForLock === 'review_patch');
+      lockNoteEl.classList?.toggle?.('is-auto', effMirrorWriteForLock === 'auto_apply');
+    }
     setTxt('lbl-claude-ssh-mappings-grp', t.claudeSshMappingsGrp || 'Path Mappings');
     setTxt('desc-claude-ssh-mappings', t.claudeSshMappingsDesc || '');
     setTxt('lbl-set-claude-ssh-serial', t.claudeSshSerialLabel || 'Serial Execution Only');
@@ -64912,6 +65241,10 @@
       typeof supportsClaudeSshMirrorContentScanToggle === 'function'
         ? supportsClaudeSshMirrorContentScanToggle()
         : true;
+    const mirrorWriteCapOk =
+      typeof supportsClaudeSshRemoteMirrorWrite === 'function'
+        ? supportsClaudeSshRemoteMirrorWrite()
+        : true;
     const effClaudeNow = loadedSettingsData?.effective?.claude || {};
     const scopeKey =
       loadedSettingsData?.scopeKey || loadedSettingsData?.effective?.scopeKey || activeScopeKey || '';
@@ -64965,6 +65298,7 @@
           mirrorExcludePatterns: null,
           secretScanExemptPaths: null,
           ...(contentScanCapOk ? { mirrorContentSecretScanMode: null } : {}),
+          ...(mirrorWriteCapOk ? { mirrorWriteMode: null } : {}),
         }
       : {
           mode: 'stdin_review',
@@ -64984,6 +65318,7 @@
           cleanupMirrorOnArchive: true,
           mirrorExcludePatterns: [],
           ...(contentScanCapOk ? { mirrorContentSecretScanMode: 'strict' } : {}),
+          ...(mirrorWriteCapOk ? { mirrorWriteMode: 'off' } : {}),
         };
     const claudeCfg = reset
       ? {
@@ -65089,6 +65424,9 @@
         if (typeof resetClaudeProbeState === 'function') resetClaudeProbeState();
       }
       claudeDirtyByUser = false;
+      if (reset && typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
+        claudeDraftSshMirrorWriteMode = isProj ? 'inherit' : 'off';
+      }
       if (typeof syncDispatchModelSelectForState === 'function') {
         syncDispatchModelSelectForState({ onlyIfChanged: true });
       } else if (typeof populateDispatchModelSelect === 'function') {
@@ -65114,6 +65452,12 @@
         }
       }
       renderClaudeSettingsCard(true);
+      if (reset && typeof claudeDraftSshMirrorWriteMode !== 'undefined') {
+        claudeDraftSshMirrorWriteMode = isProj ? 'inherit' : 'off';
+        if (typeof syncClaudeSshMirrorWriteControls === 'function') {
+          syncClaudeSshMirrorWriteControls();
+        }
+      }
       if (settingsScreenOpen && typeof renderSettingsScreen === 'function') {
         renderSettingsScreen(false);
       }
@@ -65283,6 +65627,26 @@
       renderClaudeSettingsCard(false);
     });
   }
+  for (const [btn, writeVal] of [
+    [elBtnClaudeSshMirrorWriteInherit, 'inherit'],
+    [elBtnClaudeSshMirrorWriteOff, 'off'],
+    [elBtnClaudeSshMirrorWriteReview, 'review_patch'],
+    [elBtnClaudeSshMirrorWriteAuto, 'auto_apply'],
+  ]) {
+    if (!btn) continue;
+    btn.addEventListener('click', () => {
+      if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
+      claudeDraftSshMirrorWriteMode = writeVal;
+      if (elSetClaudeSshMirrorWrite) {
+        elSetClaudeSshMirrorWrite.value = writeVal;
+      }
+      claudeDirtyByUser = true;
+      renderClaudeSettingsCard(false);
+      if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
+      }
+    });
+  }
   if (elSetClaudeSshMirrorWrite) {
     elSetClaudeSshMirrorWrite.addEventListener('change', () => {
       if (typeof claudeSaving !== 'undefined' && claudeSaving) return;
@@ -65291,6 +65655,9 @@
         .toLowerCase();
       claudeDirtyByUser = true;
       renderClaudeSettingsCard(false);
+      if (typeof syncSettingsTabIndicators === 'function') {
+        syncSettingsTabIndicators();
+      }
     });
   }
   if (elBtnClaudeSshAddMapping) {
