@@ -40,6 +40,7 @@ import {
   isTaskDossierRefreshThread,
   loadSettings,
   syncCompletionToCoordinator,
+  unarchiveThread,
 } from '../lib/store.mjs';
 import { uriToPath } from '../lib/tasks.mjs';
 import {
@@ -831,172 +832,264 @@ async function main() {
 
     if (event === 'Stop') {
       const thread = db ? queryThreadByConversationId(db, convId, { includeTaskPrompt: false }) : null;
-      if (thread && !thread.archived) {
+      if (thread) {
         if (isTaskDossierRefreshThread(thread)) {
-          const reason = String(input.terminationReason || 'NO_TOOL_CALL');
-          const isUserCanceled =
-            reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
-          if (isUserCanceled && !thread.canceledAt) {
-            const canceledAt = new Date().toISOString();
-            updateThreadFieldsOptimistic(
-              db,
-              thread.threadId,
-              (freshT) => {
-                if (freshT.archived) return null;
-                freshT.runState = 'RUN_STATE_IDLE';
-                freshT.hasPendingBgTask = false;
-                freshT.activeTool = '';
-                freshT.activeToolObj = null;
-                freshT.bucket = 'idle';
-                freshT.waitingReason = '';
-                if (!freshT.canceledAt) freshT.canceledAt = canceledAt;
-                if (!freshT.updatedAt || canceledAt > freshT.updatedAt) {
-                  freshT.updatedAt = canceledAt;
-                }
-                return freshT;
-              },
-              { nowIso: canceledAt },
-            );
-          }
-          try {
-            await finalizeTaskDossierRefreshThread({
-              threadId: thread.threadId,
-              transcriptPath: input.transcriptPath || '',
-              canceled: isUserCanceled || Boolean(thread.canceledAt),
-            });
-          } catch {
-            // Non-fatal: GET /api/task_dossier probe or syncSingleThreadRecord can recover
+          if (!thread.archived) {
+            const reason = String(input.terminationReason || 'NO_TOOL_CALL');
+            const isUserCanceled =
+              reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
+            if (isUserCanceled && !thread.canceledAt) {
+              const canceledAt = new Date().toISOString();
+              updateThreadFieldsOptimistic(
+                db,
+                thread.threadId,
+                (freshT) => {
+                  if (freshT.archived) return null;
+                  freshT.runState = 'RUN_STATE_IDLE';
+                  freshT.hasPendingBgTask = false;
+                  freshT.activeTool = '';
+                  freshT.activeToolObj = null;
+                  freshT.bucket = 'idle';
+                  freshT.waitingReason = '';
+                  if (!freshT.canceledAt) freshT.canceledAt = canceledAt;
+                  if (!freshT.updatedAt || canceledAt > freshT.updatedAt) {
+                    freshT.updatedAt = canceledAt;
+                  }
+                  return freshT;
+                },
+                { nowIso: canceledAt },
+              );
+            }
+            try {
+              await finalizeTaskDossierRefreshThread({
+                threadId: thread.threadId,
+                transcriptPath: input.transcriptPath || '',
+                canceled: isUserCanceled || Boolean(thread.canceledAt),
+              });
+            } catch {
+              // Non-fatal: GET /api/task_dossier probe or syncSingleThreadRecord can recover
+            }
           }
           process.stdout.write('{"decision":"stop"}\n');
           return;
         }
-        const reason = String(input.terminationReason || 'NO_TOOL_CALL');
-        const isUserCanceled =
-          reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
-        const stopWatchdogCfg = resolveEffectiveWatchdogConfig(
-          loadSettings(),
-          thread.workspaceKey || '',
-          thread.workspacePath || thread.repoRoot || '',
-        );
-        const stopPendingBgMaxAgeMs = resolvePendingBgMaxAgeMs(stopWatchdogCfg.bgTaskThresholdMin);
-        const stopCompPre = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
-          canceledAt: thread.canceledAt || '',
-          bgTasksKilledAt: thread.bgTasksKilledAt || '',
-          maxAgeMs: stopPendingBgMaxAgeMs,
-        });
-        const resumedFromCancel = Boolean(
-          !isUserCanceled && thread.canceledAt && hasNewUserTurnAfterCancel(thread, stopCompPre),
-        );
-        if (isUserCanceled || (thread.canceledAt && !resumedFromCancel)) {
-          const stopSuppressedStep = Math.max(
-            Number.isInteger(stopCompPre.stepIndex) ? stopCompPre.stepIndex : -1,
-            Number.isInteger(stopCompPre.latestUserStepIndex) ? stopCompPre.latestUserStepIndex : -1,
-            Number.isInteger(stopCompPre.maxStepIndex) ? stopCompPre.maxStepIndex : -1,
+
+        const threadEngine = getThreadEngineType(thread);
+        if (!thread.archived || threadEngine === 'antigravity') {
+          let activeThread = thread;
+          const reason = String(input.terminationReason || 'NO_TOOL_CALL');
+          const isUserCanceled =
+            reason === 'USER_CANCELED' || /cancel|abort|interrupt/i.test(reason);
+          const stopWatchdogCfg = resolveEffectiveWatchdogConfig(
+            loadSettings(),
+            thread.workspaceKey || '',
+            thread.workspacePath || thread.repoRoot || '',
           );
-          const canceledAt = thread.canceledAt || new Date().toISOString();
-          updateThreadFieldsOptimistic(
-            db,
-            thread.threadId,
-            (freshT) => {
-              if (freshT.archived) return null;
-              freshT.runState = 'RUN_STATE_IDLE';
-              freshT.hasPendingBgTask = false;
-              freshT.activeTool = '';
-              freshT.activeToolObj = null;
-              freshT.bucket = 'idle';
-              freshT.waitingReason = '';
-              if (!freshT.canceledAt) {
-                freshT.canceledAt = canceledAt;
-                if (stopSuppressedStep >= 0) {
-                  freshT.canceledStepIndex = stopSuppressedStep;
-                }
-              }
-              if (!freshT.updatedAt || canceledAt > freshT.updatedAt) freshT.updatedAt = canceledAt;
-              return freshT;
-            },
-            { nowIso: canceledAt },
+          const stopPendingBgMaxAgeMs = resolvePendingBgMaxAgeMs(stopWatchdogCfg.bgTaskThresholdMin);
+          const stopCompPre = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
+            canceledAt: thread.canceledAt || '',
+            bgTasksKilledAt: thread.bgTasksKilledAt || '',
+            maxAgeMs: stopPendingBgMaxAgeMs,
+          });
+          const resumedFromCancel = Boolean(
+            !isUserCanceled && thread.canceledAt && hasNewUserTurnAfterCancel(thread, stopCompPre),
           );
-        } else {
-          if (resumedFromCancel) {
-            const origCanceledAt = thread.canceledAt;
-            const resumeIso = stopCompPre.latestUserStepAt || new Date().toISOString();
-            updateThreadFieldsOptimistic(
-              db,
-              thread.threadId,
-              (freshT) => {
-                if (freshT.archived) return null;
-                if (freshT.canceledAt && freshT.canceledAt === origCanceledAt) {
-                  clearManualCancelFieldsInRecord(freshT, resumeIso);
-                  return freshT;
-                }
-                return null;
-              },
-              { nowIso: resumeIso },
+
+          let shouldProcessStop = !thread.archived;
+          if (thread.archived && !isUserCanceled && (!thread.canceledAt || resumedFromCancel)) {
+            const syncedStep = Number.isInteger(thread.lastSyncedStepIndex)
+              ? thread.lastSyncedStepIndex
+              : -1;
+            const archivedStepBaseline = Number.isInteger(thread.archivedMaxStepIndex)
+              ? thread.archivedMaxStepIndex
+              : -1;
+            const hasKnownBaseline =
+              syncedStep >= 0 || Number.isInteger(thread.archivedMaxStepIndex);
+            const knownBaseline = Math.max(syncedStep, archivedStepBaseline);
+            const observedStep = Math.max(
+              Number.isInteger(stopCompPre.stepIndex) ? stopCompPre.stepIndex : -1,
+              Number.isInteger(stopCompPre.maxStepIndex) ? stopCompPre.maxStepIndex : -1,
             );
-          }
-          if (!stopCompPre.waitingOnBackgroundTask) {
-            try {
-              await syncCompletionToCoordinator({
-                threadId: thread.threadId,
-                transcriptPath: input.transcriptPath || '',
-                force: false,
-                timeoutMs: 6000,
-              });
-            } catch {
-              // Fallback: still persist local summary & state if LS/agentapi was unreachable (unless waiting on bg task)
-              const comp = extractAnyEngineCompletion(thread, convId, input.transcriptPath || '', {
-                canceledAt: resumedFromCancel ? '' : thread.canceledAt || '',
-                bgTasksKilledAt: thread.bgTasksKilledAt || '',
-                maxAgeMs: stopPendingBgMaxAgeMs,
-              });
-              if (!comp.waitingOnBackgroundTask) {
-                let nextGit = null;
-                if (thread.worktreePath) {
-                  const coord =
-                    (thread.workspaceKey && queryCoordinatorByScope(db, thread.workspaceKey)) ||
-                    (thread.coordinatorId &&
-                      queryCoordinatorByConversationId(db, thread.coordinatorId)?.coordinator) ||
-                    null;
-                  nextGit = await inspectWorktreeGit(thread.worktreePath, {
-                    baseRef: thread.baseRef,
-                    defaultBranch: coord?.defaultBranch || '',
-                    repoRoot: thread.repoRoot || coord?.repoRoot || '',
-                  });
+            const archivedAtMs = Date.parse(String(thread.archivedAt || '').trim());
+            const latestUserMs = Date.parse(String(stopCompPre.latestUserStepAt || '').trim());
+            const latestStepMs = Date.parse(String(stopCompPre.latestStepAt || '').trim());
+            const latestTranscriptMs = Math.max(
+              Number.isFinite(latestUserMs) ? latestUserMs : -1,
+              Number.isFinite(latestStepMs) ? latestStepMs : -1,
+            );
+            const hasNewTurnAfterArchive = Boolean(
+              Number.isFinite(archivedAtMs) && latestTranscriptMs > archivedAtMs,
+            );
+            const hasUnarchivedFallbackProgress = Boolean(
+              !hasKnownBaseline &&
+                observedStep >= 0 &&
+                (hasNewTurnAfterArchive ||
+                  !thread.lastSummary ||
+                  (stopCompPre.cardSummary && stopCompPre.cardSummary !== thread.lastSummary) ||
+                  observedStep > (Number(thread.toolStepCount) || -1)),
+            );
+            const hasStepGrowth = hasKnownBaseline
+              ? observedStep > knownBaseline
+              : hasUnarchivedFallbackProgress;
+            const hasStopNewProgress = Boolean(
+              resumedFromCancel ||
+                stopCompPre.waitingOnBackgroundTask ||
+                hasStepGrowth ||
+                hasNewTurnAfterArchive,
+            );
+            if (hasStopNewProgress) {
+              try {
+                const revRes = await unarchiveThread(
+                  thread.threadId,
+                  {
+                    workspaceKey: thread.workspaceKey || '',
+                    workspacePath: thread.workspacePath || thread.repoRoot || '',
+                    projectId: thread.projectId || '',
+                  },
+                  {
+                    source: 'hook_stop',
+                    syncLs: false,
+                    runState: stopCompPre.waitingOnBackgroundTask
+                      ? 'RUN_STATE_RUNNING'
+                      : 'RUN_STATE_IDLE',
+                    ...(stopCompPre.waitingOnBackgroundTask
+                      ? {}
+                      : { lastCompletedAt: stopCompPre.latestStepAt || new Date().toISOString() }),
+                    clearCancel: Boolean(resumedFromCancel || thread.canceledAt),
+                  },
+                );
+                if (revRes?.thread) {
+                  activeThread = revRes.thread;
                 }
-                const completedAt = new Date().toISOString();
+                shouldProcessStop = !activeThread.archived;
+              } catch {
+                shouldProcessStop = false;
+              }
+            }
+          }
+
+          if (shouldProcessStop) {
+            if (isUserCanceled || (activeThread.canceledAt && !resumedFromCancel)) {
+              const stopSuppressedStep = Math.max(
+                Number.isInteger(stopCompPre.stepIndex) ? stopCompPre.stepIndex : -1,
+                Number.isInteger(stopCompPre.latestUserStepIndex) ? stopCompPre.latestUserStepIndex : -1,
+                Number.isInteger(stopCompPre.maxStepIndex) ? stopCompPre.maxStepIndex : -1,
+              );
+              const canceledAt = activeThread.canceledAt || new Date().toISOString();
+              updateThreadFieldsOptimistic(
+                db,
+                activeThread.threadId,
+                (freshT) => {
+                  if (freshT.archived) return null;
+                  freshT.runState = 'RUN_STATE_IDLE';
+                  freshT.hasPendingBgTask = false;
+                  freshT.activeTool = '';
+                  freshT.activeToolObj = null;
+                  freshT.bucket = 'idle';
+                  freshT.waitingReason = '';
+                  if (!freshT.canceledAt) {
+                    freshT.canceledAt = canceledAt;
+                    if (stopSuppressedStep >= 0) {
+                      freshT.canceledStepIndex = stopSuppressedStep;
+                    }
+                  }
+                  if (!freshT.updatedAt || canceledAt > freshT.updatedAt) {
+                    freshT.updatedAt = canceledAt;
+                  }
+                  return freshT;
+                },
+                { nowIso: canceledAt },
+              );
+            } else {
+              if (resumedFromCancel && activeThread.canceledAt) {
+                const origCanceledAt = activeThread.canceledAt;
+                const resumeIso = stopCompPre.latestUserStepAt || new Date().toISOString();
                 updateThreadFieldsOptimistic(
                   db,
-                  thread.threadId,
+                  activeThread.threadId,
                   (freshT) => {
-                    if (freshT.canceledAt) {
-                      const freshComp = extractAnyEngineCompletion(
-                        freshT,
-                        convId,
-                        input.transcriptPath || '',
-                        {
-                          canceledAt: freshT.canceledAt,
-                          bgTasksKilledAt: freshT.bgTasksKilledAt || '',
-                          maxAgeMs: stopPendingBgMaxAgeMs,
-                        },
-                      );
-                      if (!hasNewUserTurnAfterCancel(freshT, freshComp)) return null;
-                      clearManualCancelFieldsInRecord(
-                        freshT,
-                        freshComp.latestUserStepAt || completedAt,
-                      );
+                    if (freshT.archived) return null;
+                    if (freshT.canceledAt && freshT.canceledAt === origCanceledAt) {
+                      clearManualCancelFieldsInRecord(freshT, resumeIso);
+                      return freshT;
                     }
-                    if (comp.cardSummary) freshT.lastSummary = comp.cardSummary;
-                    freshT.runState = 'RUN_STATE_IDLE';
-                    freshT.hasPendingBgTask = false;
-                    freshT.activeTool = '';
-                    freshT.activeToolObj = null;
-                    freshT.lastCompletedAt = completedAt;
-                    freshT.updatedAt = completedAt;
-                    if (nextGit) freshT.git = nextGit;
-                    return freshT;
+                    return null;
                   },
-                  { nowIso: completedAt },
+                  { nowIso: resumeIso },
                 );
+              }
+              if (!stopCompPre.waitingOnBackgroundTask) {
+                try {
+                  await syncCompletionToCoordinator({
+                    threadId: activeThread.threadId,
+                    transcriptPath: input.transcriptPath || '',
+                    force: false,
+                    timeoutMs: 6000,
+                  });
+                } catch {
+                  // Fallback: still persist local summary & state if LS/agentapi was unreachable (unless waiting on bg task)
+                  const comp = extractAnyEngineCompletion(
+                    activeThread,
+                    convId,
+                    input.transcriptPath || '',
+                    {
+                      canceledAt: resumedFromCancel ? '' : activeThread.canceledAt || '',
+                      bgTasksKilledAt: activeThread.bgTasksKilledAt || '',
+                      maxAgeMs: stopPendingBgMaxAgeMs,
+                    },
+                  );
+                  if (!comp.waitingOnBackgroundTask) {
+                    let nextGit = null;
+                    if (activeThread.worktreePath) {
+                      const coord =
+                        (activeThread.workspaceKey &&
+                          queryCoordinatorByScope(db, activeThread.workspaceKey)) ||
+                        (activeThread.coordinatorId &&
+                          queryCoordinatorByConversationId(db, activeThread.coordinatorId)
+                            ?.coordinator) ||
+                        null;
+                      nextGit = await inspectWorktreeGit(activeThread.worktreePath, {
+                        baseRef: activeThread.baseRef,
+                        defaultBranch: coord?.defaultBranch || '',
+                        repoRoot: activeThread.repoRoot || coord?.repoRoot || '',
+                      });
+                    }
+                    const completedAt = new Date().toISOString();
+                    updateThreadFieldsOptimistic(
+                      db,
+                      activeThread.threadId,
+                      (freshT) => {
+                        if (freshT.canceledAt) {
+                          const freshComp = extractAnyEngineCompletion(
+                            freshT,
+                            convId,
+                            input.transcriptPath || '',
+                            {
+                              canceledAt: freshT.canceledAt,
+                              bgTasksKilledAt: freshT.bgTasksKilledAt || '',
+                              maxAgeMs: stopPendingBgMaxAgeMs,
+                            },
+                          );
+                          if (!hasNewUserTurnAfterCancel(freshT, freshComp)) return null;
+                          clearManualCancelFieldsInRecord(
+                            freshT,
+                            freshComp.latestUserStepAt || completedAt,
+                          );
+                        }
+                        if (comp.cardSummary) freshT.lastSummary = comp.cardSummary;
+                        freshT.runState = 'RUN_STATE_IDLE';
+                        freshT.hasPendingBgTask = false;
+                        freshT.activeTool = '';
+                        freshT.activeToolObj = null;
+                        freshT.lastCompletedAt = completedAt;
+                        freshT.updatedAt = completedAt;
+                        if (nextGit) freshT.git = nextGit;
+                        return freshT;
+                      },
+                      { nowIso: completedAt },
+                    );
+                  }
+                }
               }
             }
           }
@@ -1147,6 +1240,35 @@ async function main() {
             coord = queryCoordinatorByConversationId(db, convId)?.coordinator || null;
           } catch {
             // Non-fatal; MCP init_project_coordinator will still bind on tool execution
+          }
+        }
+      }
+
+      if (!coord && db) {
+        const workerThread = queryThreadByConversationId(db, convId, { includeTaskPrompt: false });
+        if (
+          workerThread &&
+          workerThread.archived &&
+          !isTaskDossierRefreshThread(workerThread) &&
+          getThreadEngineType(workerThread) === 'antigravity'
+        ) {
+          try {
+            await unarchiveThread(
+              workerThread.threadId,
+              {
+                workspaceKey: workerThread.workspaceKey || '',
+                workspacePath: workerThread.workspacePath || workerThread.repoRoot || '',
+                projectId: workerThread.projectId || '',
+              },
+              {
+                source: 'hook_pre_invocation',
+                syncLs: false,
+                runState: 'RUN_STATE_RUNNING',
+                clearCancel: true,
+              },
+            );
+          } catch {
+            // Non-fatal: PreInvocation must never block an incoming worker invocation
           }
         }
       }
@@ -1302,7 +1424,13 @@ async function main() {
                 : '';
           const gitNote = t.git?.lastCommit ? ` | Latest commit: \`${t.git.lastCommit}\`` : '';
           const sum = t.lastSummary ? `\n  > ${t.lastSummary.replace(/\r?\n+/g, ' ').slice(0, 260)}` : '';
-          return `- **\`${displayId}\`**${taskTag}${engineTag} ${t.title} (\`${t.branch || 'read-only'}\`)${gitNote}${sum}`;
+          const branchNote =
+            t.worktreePath && t.branch
+              ? t.branch
+              : t.branch
+                ? `cleaned:${t.branch}`
+                : 'read-only';
+          return `- **\`${displayId}\`**${taskTag}${engineTag} ${t.title} (\`${branchNote}\`)${gitNote}${sum}`;
         });
         messages.push(
           [
