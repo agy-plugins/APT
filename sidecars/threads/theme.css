@@ -10558,14 +10558,17 @@ button.pt-merge-preset-pill.is-active .pt-merge-preset-tag {
 :root[data-theme="light"] .pt-switch {
   background: transparent;
 }
-:root[data-theme="light"] .pt-switch .pt-switch-track {
+:root[data-theme="light"] .pt-switch:not(.is-on):not([aria-checked="true"]) .pt-switch-track {
   background: color-mix(in srgb, var(--pt-fg) 38%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-fg) 52%, transparent);
 }
-:root[data-theme="light"] .pt-switch:hover:not(:disabled) {
+:root[data-theme="light"] .pt-switch:not(.is-on):not([aria-checked="true"]) .pt-switch-thumb {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.28);
+}
+:root[data-theme="light"] .pt-switch:not(.is-on):not([aria-checked="true"]):hover:not(:disabled) {
   background: transparent;
 }
-:root[data-theme="light"] .pt-switch:hover:not(:disabled) .pt-switch-track {
+:root[data-theme="light"] .pt-switch:not(.is-on):not([aria-checked="true"]):hover:not(:disabled) .pt-switch-track {
   background: color-mix(in srgb, var(--pt-fg) 46%, transparent);
 }
 :root[data-theme="light"] .pt-switch.is-on,
@@ -13826,8 +13829,7 @@ button.row-act.act-legacy-split:disabled {
   color: var(--pt-danger);
 }
 @media (max-width: 440px) and (min-width: 361px) {
-  .claude-ssh-mirror-write-seg.is-four-cols,
-  .claude-ssh-mirror-write-seg:has(> :not([hidden]):nth-child(4)) {
+  #set-claude-ssh-mirror-write-seg.is-four-cols {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -19993,26 +19995,40 @@ button.row-act.act-warn:hover:not(:disabled) {
   background: var(--pt-surface-1);
   color: var(--pt-fg-2);
 }
-:root[data-status-tint="off"] .pt-switch .pt-switch-track {
+:root[data-status-tint="off"] .pt-switch:not(.is-on):not([aria-checked="true"]) .pt-switch-track {
   background: color-mix(in srgb, var(--pt-fg) 22%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-fg) 16%, transparent);
+}
+:root[data-status-tint="off"] .pt-switch:not(.is-on):not([aria-checked="true"]):hover:not(:disabled) .pt-switch-track {
+  background: color-mix(in srgb, var(--pt-fg) 30%, transparent);
 }
 :root[data-status-tint="off"] .pt-switch.is-on .pt-switch-track,
 :root[data-status-tint="off"] .pt-switch[aria-checked="true"] .pt-switch-track {
   background: var(--pt-accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 42%, transparent);
 }
-:root[data-theme="light"][data-status-tint="off"] .pt-switch .pt-switch-track {
+:root[data-status-tint="off"] .pt-switch.is-on:hover:not(:disabled) .pt-switch-track,
+:root[data-status-tint="off"] .pt-switch[aria-checked="true"]:hover:not(:disabled) .pt-switch-track {
+  background: color-mix(in srgb, var(--pt-accent) 88%, #ffffff);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-switch:not(.is-on):not([aria-checked="true"]) .pt-switch-track {
   background: color-mix(in srgb, var(--pt-fg) 38%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-fg) 52%, transparent);
 }
-:root[data-theme="light"][data-status-tint="off"] .pt-switch:hover:not(:disabled) .pt-switch-track {
+:root[data-theme="light"][data-status-tint="off"] .pt-switch:not(.is-on):not([aria-checked="true"]) .pt-switch-thumb {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.28);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-switch:not(.is-on):not([aria-checked="true"]):hover:not(:disabled) .pt-switch-track {
   background: color-mix(in srgb, var(--pt-fg) 46%, transparent);
 }
 :root[data-theme="light"][data-status-tint="off"] .pt-switch.is-on .pt-switch-track,
 :root[data-theme="light"][data-status-tint="off"] .pt-switch[aria-checked="true"] .pt-switch-track {
   background: var(--pt-accent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt-accent) 45%, transparent);
+}
+:root[data-theme="light"][data-status-tint="off"] .pt-switch.is-on:hover:not(:disabled) .pt-switch-track,
+:root[data-theme="light"][data-status-tint="off"] .pt-switch[aria-checked="true"]:hover:not(:disabled) .pt-switch-track {
+  background: color-mix(in srgb, var(--pt-accent) 88%, #000000);
 }
 :root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-field,
 :root[data-theme="light"][data-status-tint="off"] .claude-ssh-mirror-write-field.is-writable {

@@ -868,10 +868,15 @@ test('Static UI consistency contracts: sticky #settings-tabs mask, scroll-paddin
   assert.match(cssStripped, /\.claude-ssh-mirror-write-seg\s*\{/);
   assert.match(
     cssStripped,
-    /@media\s*\(max-width:\s*440px\)\s*and\s*\(min-width:\s*361px\)\s*\{[\s\S]*?\.claude-ssh-mirror-write-seg\.is-four-cols,\s*\.claude-ssh-mirror-write-seg:has\(>\s*:not\(\[hidden\]\):nth-child\(4\)\)\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+    /@media\s*\(max-width:\s*440px\)\s*and\s*\(min-width:\s*361px\)\s*\{[\s\S]*?#set-claude-ssh-mirror-write-seg\.is-four-cols\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+  );
+  assert.equal(
+    /(?:claude-ssh-mirror-write-seg|set-claude-ssh-mirror-write-seg)[^}]*:nth-child\(4\)/.test(cssStripped),
+    false,
+    '#set-claude-ssh-mirror-write-seg must not match :nth-child(4) which misfires when inherit button is [hidden]',
   );
 
-  // 3. Pure slider .pt-switch (36x20 track, 16px thumb, translateX(16px), hidden .pt-switch-label) & WCAG light track contrast
+  // 3. Pure slider .pt-switch (36x20 track, 16px thumb, translateX(16px), hidden .pt-switch-label) & WCAG light track/hover contrast
   assert.match(cssStripped, /\.pt-switch\s*\{[^}]*width:\s*36px;[^}]*height:\s*20px;/);
   assert.match(cssStripped, /\.pt-switch-track\s*\{[^}]*width:\s*36px;[^}]*height:\s*20px;/);
   assert.match(
@@ -880,11 +885,36 @@ test('Static UI consistency contracts: sticky #settings-tabs mask, scroll-paddin
   );
   assert.match(
     cssStripped,
-    /:root\[data-theme="light"\]\s*\.pt-switch\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*38%,\s*transparent\)[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*52%,\s*transparent\)/,
+    /:root\[data-theme="light"\]\s*\.pt-switch:not\(\.is-on\):not\(\[aria-checked="true"\]\)\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*38%,\s*transparent\)[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*52%,\s*transparent\)/,
   );
   assert.match(
     cssStripped,
-    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*\.pt-switch\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*38%,\s*transparent\)[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*52%,\s*transparent\)/,
+    /:root\[data-theme="light"\]\s*\.pt-switch:not\(\.is-on\):not\(\[aria-checked="true"\]\)\s+\.pt-switch-thumb\s*\{[^}]*0 0 0 1px rgba\(15,\s*23,\s*42,\s*0\.28\)/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\s*\.pt-switch:not\(\.is-on\):not\(\[aria-checked="true"\]\):hover:not\(:disabled\)\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*46%,\s*transparent\)/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*\.pt-switch:not\(\.is-on\):not\(\[aria-checked="true"\]\)\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*38%,\s*transparent\)[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*52%,\s*transparent\)/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*\.pt-switch:not\(\.is-on\):not\(\[aria-checked="true"\]\)\s+\.pt-switch-thumb\s*\{[^}]*0 0 0 1px rgba\(15,\s*23,\s*42,\s*0\.28\)/,
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*\.pt-switch:not\(\.is-on\):not\(\[aria-checked="true"\]\):hover:not\(:disabled\)\s+\.pt-switch-track\s*\{[^}]*color-mix\(in srgb,\s*var\(--pt-fg\)\s*46%,\s*transparent\)/,
+  );
+  assert.equal(
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*\.pt-switch(?::hover|\s+\.pt-switch-track)/.test(cssStripped),
+    false,
+    'light + data-status-tint="off" off-state .pt-switch rules must explicitly exclude .is-on and [aria-checked="true"]',
+  );
+  assert.match(
+    cssStripped,
+    /:root\[data-theme="light"\]\[data-status-tint="off"\]\s*\.pt-switch\.is-on:hover:not\(:disabled\)\s+\.pt-switch-track/,
   );
   assert.equal(
     /typeof supportsClaudeSshRemoteMirrorWrite\s*(?:===\s*'function'\s*\?\s*supportsClaudeSshRemoteMirrorWrite\(\)\s*:\s*true|!==\s*'function')/.test(
@@ -962,6 +992,7 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
 
   // 1. Initial Global remote_mirror + mirrorWriteMode='off'
   assert.equal(btnInherit.hidden, true);
+  assert.equal(env.getEl('set-claude-ssh-mirror-write-seg').classList.contains('is-four-cols'), false);
   assert.equal(btnOff.classList.contains('active'), true);
   assert.equal(btnOff.getAttribute('aria-pressed'), 'true');
   assert.equal(hiddenSel.value, 'off');
@@ -1041,6 +1072,7 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
   env.getEl('btn-claude-ssh-mode-mirror').click();
   env.getEl('set-claude-ssh-host').value = 'work-vm';
   assert.equal(btnInherit.hidden, false);
+  assert.equal(env.getEl('set-claude-ssh-mirror-write-seg').classList.contains('is-four-cols'), true);
   assert.equal(btnInherit.textContent, '跟随全局');
   assert.equal(btnInherit.classList.contains('active'), true);
   assert.equal(btnInherit.getAttribute('aria-pressed'), 'true');
@@ -1057,6 +1089,7 @@ test('VM behavior: #82 segmented capsule bidirectional sync, reset mirrorWriteMo
 
   // 7. Switching to Local CLI or SSH Remote Workspace clears .is-overridden & restores bypassPermissions highlight
   env.getEl('btn-scope-global').click();
+  assert.equal(env.getEl('set-claude-ssh-mirror-write-seg').classList.contains('is-four-cols'), false);
   env.getEl('btn-claude-tr-local').click();
   assert.equal(permSeg.classList.contains('is-overridden'), false);
   assert.equal(btnPmAccept.classList.contains('is-effective-forced'), false);
