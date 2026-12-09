@@ -508,26 +508,35 @@ test('Issue #85: built-in opus[1m]/sonnet[1m] catalog entries, native 1M model d
     'Claude Sonnet (1M)',
   );
   assert.equal(formatClaudeModelDisplay('sonnet[1m]'), 'Claude Sonnet (1M)');
+  assert.equal(formatClaudeModelDisplay('OPUS[1M]', 'high'), 'Claude Opus (1M) (High)');
+  assert.equal(formatClaudeModelDisplay('Sonnet[1M]'), 'Claude Sonnet (1M)');
   assert.equal(formatClaudeModelDisplay('claude-opus-5-5', 'high'), 'Claude Opus 5.5 (High)');
   assert.equal(formatClaudeModelDisplay('claude-opus-5'), 'Claude Opus 5');
   assert.equal(formatClaudeModelDisplay('claude-opus-4-7'), 'Claude Opus 4.7');
   assert.equal(formatClaudeModelDisplay('claude-opus-4-20250514'), 'Claude Opus 4');
 
-  // Native 1M model families (Opus 4.7+, Opus 5+, Sonnet 5+) and explicit [1m]
+  // Native 1M model families (Opus 4.7+, Opus 5+, Sonnet 5+), explicit [1m], 8-digit dates, Vertex @, and case variants
   for (const slug1m of [
     'opus[1m]',
     'sonnet[1m]',
+    'OPUS[1M]',
+    'Sonnet[1M]',
     'claude-opus-4-6[1m]',
     'claude-sonnet-4-6[1m]',
     'claude-opus-4-7',
+    'CLAUDE-OPUS-4-7',
     'claude-opus-4-7-20260601',
+    'claude-opus-4-7@20260501',
     'claude-opus-4-8',
     'claude-opus-4-10',
     'claude-opus-5',
     'claude-opus-5-0',
+    'claude-opus-5-20261201',
     'claude-opus-5-5',
+    'Claude-Opus-5-5',
     'claude-sonnet-5',
     'claude-sonnet-5-0',
+    'claude-sonnet-5-0@20260901',
     'claude-sonnet-5-5',
     'us.anthropic.claude-opus-4-7-v1:0',
     'claude:claude-opus-5-5',
@@ -540,18 +549,24 @@ test('Issue #85: built-in opus[1m]/sonnet[1m] catalog entries, native 1M model d
     );
   }
 
-  // Strict 200k boundaries: Haiku series, <=4.6 Opus, 4.x Sonnet without [1m], bare aliases
+  // Strict 200k boundaries: Haiku series, <=4.6 Opus, 4.x Sonnet without [1m], bare aliases, 8-digit dates, Vertex @, case variants
   for (const slug200k of [
     '',
     'opus',
     'sonnet',
     'haiku',
+    'Haiku',
     'claude-haiku-4-5',
     'claude-haiku-5-0',
+    'CLAUDE-HAIKU-5-0',
     'claude-opus-4-6',
+    'claude-opus-4-6-20260205',
+    'claude-opus-4-6@20260205',
     'claude-opus-4-5',
     'claude-opus-4-20250514',
+    'claude-sonnet-4-20250514',
     'claude-sonnet-4-6',
+    'CLAUDE-SONNET-4-6',
     'claude-sonnet-4-5',
     'claude-3-5-sonnet-20241022',
   ]) {

@@ -754,4 +754,171 @@ test('Issue #85: streaming 1M detection, [1m] config preservation, non-1M bounda
   assert.equal(threadRec.usage.compactLimit, 1_000_000);
   assert.equal(adapter.extractUsage(threadRec).compactLimit, 1_000_000);
   assert.equal(adapter.getMessages(threadRec).reduced.usage.compactLimit, 1_000_000);
+
+  // 6. P2-1: Same-model multi-turn preserves Turn 1 measured contextWindow during Turn 2 streaming,
+  //    then refreshes when Turn 2's new result.modelUsage arrives.
+  const sameModelTurn1Events = [
+    { type: 'pt.turn_input', turn: 1, text: 'Turn 1', isBrief: false, model: 'opus[1m]' },
+    { type: 'system', subtype: 'init', session_id: 'sess-p2-1', model: 'claude-opus-4-6' },
+    {
+      type: 'assistant',
+      message: {
+        id: 'msg-p2-t1',
+        model: 'claude-opus-4-6',
+        content: [{ type: 'text', text: 'T1 done' }],
+        usage: { input_tokens: 1000, output_tokens: 100 },
+      },
+    },
+    {
+      type: 'result',
+      subtype: 'success',
+      session_id: 'sess-p2-1',
+      usage: { input_tokens: 1000, output_tokens: 100 },
+      modelUsage: { 'claude-opus-4-6': { contextWindow: 200000 } },
+    },
+    { type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '' },
+  ];
+  const sameModelTurn2StreamingEvents = [
+    ...sameModelTurn1Events,
+    { type: 'pt.turn_input', turn: 2, text: 'Turn 2', isBrief: false, model: 'opus[1m]' },
+    { type: 'system', subtype: 'init', session_id: 'sess-p2-1', model: 'claude-opus-4-6' },
+    {
+      type: 'assistant',
+      message: {
+        id: 'msg-p2-t2',
+        model: 'claude-opus-4-6',
+        content: [{ type: 'text', text: 'T2 streaming...' }],
+        usage: { input_tokens: 2000, cache_read_input_tokens: 5000, output_tokens: 120 },
+      },
+    },
+  ];
+  const sameModelStreamingReduced = reduceClaudeEvents(sameModelTurn2StreamingEvents, {
+    thread: { claude: { model: 'opus[1m]' }, resolvedModel: 'claude-opus-4-6' },
+    runState: 'RUN_STATE_RUNNING',
+    compactLimit: 1_000_000,
+  });
+  assert.equal(
+    sameModelStreamingReduced.usage.compactLimit,
+    200_000,
+    'Same-model Turn 2 streaming must retain Turn 1 measured 200k instead of bouncing to 1M',
+  );
+
+  // When Turn 2 result.modelUsage updates to 1M, new measured value takes over
+  const sameModelTurn2CompletedReduced = reduceClaudeEvents(
+    [
+      ...sameModelTurn2StreamingEvents,
+      {
+        type: 'result',
+        subtype: 'success',
+        session_id: 'sess-p2-1',
+        usage: { input_tokens: 2000, output_tokens: 120 },
+        modelUsage: { 'claude-opus-4-6': { contextWindow: 1000000 } },
+      },
+    ],
+    {
+      thread: { claude: { model: 'opus[1m]' }, resolvedModel: 'claude-opus-4-6' },
+      runState: 'RUN_STATE_IDLE',
+      compactLimit: 1_000_000,
+    },
+  );
+  assert.equal(sameModelTurn2CompletedReduced.usage.compactLimit, 1_000_000);
+
+  // 7. Model-switch multi-turn & P3-1: switching from 1M Turn 1 -> 200k Turn 2 discards old 1M immediately
+  //    and ignores stale thread.resolvedModel / passedLimit (including "follow CLI default" auto mode).
+  const switchedExplicitReduced = reduceClaudeEvents(
+    [
+      { type: 'pt.turn_input', turn: 1, text: 'T1', isBrief: false, model: 'opus[1m]' },
+      { type: 'system', subtype: 'init', session_id: 'sess-sw-1', model: 'claude-opus-4-7' },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-sw-1',
+          model: 'claude-opus-4-7',
+          content: [{ type: 'text', text: 'T1' }],
+          usage: { input_tokens: 1000, output_tokens: 50 },
+        },
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        session_id: 'sess-sw-1',
+        usage: { input_tokens: 1000, output_tokens: 50 },
+        modelUsage: { 'claude-opus-4-7': { contextWindow: 1000000 } },
+      },
+      { type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '' },
+      { type: 'pt.turn_input', turn: 2, text: 'T2', isBrief: false, model: 'sonnet' },
+      { type: 'system', subtype: 'init', session_id: 'sess-sw-1', model: 'claude-sonnet-4-6' },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-sw-2',
+          model: 'claude-sonnet-4-6',
+          content: [{ type: 'text', text: 'T2 streaming...' }],
+          usage: { input_tokens: 1500, output_tokens: 60 },
+        },
+      },
+    ],
+    {
+      thread: { claude: { model: 'sonnet' }, resolvedModel: 'claude-opus-4-7' },
+      runState: 'RUN_STATE_RUNNING',
+      compactLimit: 1_000_000,
+    },
+  );
+  assert.equal(
+    switchedExplicitReduced.usage.compactLimit,
+    200_000,
+    'Switching from 1M Turn 1 to claude-sonnet-4-6 Turn 2 must drop stale 1M immediately',
+  );
+
+  // Follow CLI default (model: '') switching from Turn 1 claude-opus-4-7 -> Turn 2 claude-sonnet-4-6
+  // even with stale thread.resolvedModel='claude-opus-4-7' & stale passed compactLimit=1_000_000
+  for (const withTurn1Result of [true, false]) {
+    const autoSwitchEvents = [
+      { type: 'pt.turn_input', turn: 1, text: 'Auto T1', isBrief: false, model: '' },
+      { type: 'system', subtype: 'init', session_id: 'sess-auto-sw', model: 'claude-opus-4-7' },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-as-1',
+          model: 'claude-opus-4-7',
+          content: [{ type: 'text', text: 'T1' }],
+          usage: { input_tokens: 900, output_tokens: 40 },
+        },
+      },
+      ...(withTurn1Result
+        ? [
+            {
+              type: 'result',
+              subtype: 'success',
+              session_id: 'sess-auto-sw',
+              usage: { input_tokens: 900, output_tokens: 40 },
+              modelUsage: { 'claude-opus-4-7': { contextWindow: 1000000 } },
+            },
+          ]
+        : []),
+      { type: 'pt.turn_exit', turn: 1, exitCode: 0, signal: '' },
+      { type: 'pt.turn_input', turn: 2, text: 'Auto T2', isBrief: false, model: '' },
+      { type: 'system', subtype: 'init', session_id: 'sess-auto-sw', model: 'claude-sonnet-4-6' },
+      {
+        type: 'assistant',
+        message: {
+          id: 'msg-as-2',
+          model: 'claude-sonnet-4-6',
+          content: [{ type: 'text', text: 'T2 streaming...' }],
+          usage: { input_tokens: 1200, output_tokens: 70 },
+        },
+      },
+    ];
+    const autoSwitched = reduceClaudeEvents(autoSwitchEvents, {
+      thread: { claude: { model: '' }, resolvedModel: 'claude-opus-4-7' },
+      runState: 'RUN_STATE_RUNNING',
+      compactLimit: 1_000_000,
+    });
+    assert.equal(autoSwitched.resolvedModel, 'claude-sonnet-4-6');
+    assert.equal(
+      autoSwitched.usage.compactLimit,
+      200_000,
+      `Auto mode switch (withTurn1Result=${withTurn1Result}) must not leak stale 1M from Turn 1`,
+    );
+  }
 });
