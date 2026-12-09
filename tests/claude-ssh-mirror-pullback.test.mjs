@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -25,10 +26,12 @@ import {
 import {
   assertValidRemoteMirrorClaudeArgs,
   buildClaudeSshExecArgs,
+  buildRemoteClaudeTurnCommand,
   resetClaudeSshProbeCache,
   validateClaudeSshMirrorWriteMode,
 } from '../lib/engines/claude-ssh.mjs';
 import {
+  buildMirrorApplyRemoteCommand,
   buildRemoteMirrorRepoHash,
   convertLfBufferToCrlf,
   inspectBufferEol,
@@ -40,6 +43,8 @@ import {
   applyPullbackChangesToWorktree,
   assertValidLinkedGitWorktreeTarget,
   buildMirrorPullRemoteCommand,
+  getPullbackPatchPath,
+  isExecSensitiveConfigPath,
   parsePtPullV1Response,
   PT_PULL_V1_END_PREFIX,
   PT_PULL_V1_HEADER,
@@ -47,6 +52,7 @@ import {
   readPullbackBaseline,
   readStagedPullbackPatch,
   resolvePullbackTargetPath,
+  stageMirrorPullbackResult,
   validatePullbackRelativePath,
 } from '../lib/engines/claude-ssh-mirror-pullback.mjs';
 import { resetLsEndpointCache, resetModelConfigCache } from '../lib/ls-client.mjs';
@@ -1427,10 +1433,22 @@ test('Issue #82 Windows CRLF Fidelity, autocrlf Equivalence & Real-Git End-to-En
   await cancelThread(t1.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
   await new Promise((r) => setTimeout(r, 60));
 
-  // Must NOT auto-apply on cancel!
+  // Must NOT auto-apply on cancel! And interrupted_unpulled MUST block Turn 2+ with 409 mirror_pullback_unpulled
   const canceledDetail = await getMirrorPullbackDetail(t1.threadId, { workspacePath: mainRepo, coordinatorId: coordId });
   assert.equal(canceledDetail.status, 'interrupted_unpulled');
   assert.equal(readFileSync(join(t1.worktreePath, 'src', 'app.js'), 'utf8'), `export const val = 123;${autoEol}`);
+
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: t1.threadId,
+        message: 'Blocked while interrupted_unpulled',
+        workspacePath: mainRepo,
+        coordinatorId: coordId,
+        claudeDeps,
+      }),
+    (err) => err?.statusCode === 409 && err?.code === 'mirror_pullback_unpulled',
+  );
 
   // manual_pullback even in auto_apply mode MUST force pending_review (never auto-apply!)
   const manualRes = await executeMirrorPullbackAction(
@@ -1659,4 +1677,531 @@ test('Issue #82 Abnormal SSH Exit, serialOnly Lock Contention on manual_pullback
 
   await archiveThread(wThread1.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
   await archiveThread(wThread2.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
+});
+
+test('Issue #82 thr-736 Security Hardening: P1 acceptEdits lock & git flags, P1 case-insensitive excludes, P2 mawk/mode/ADS/HFS+/reserved/unpulled/exec-sensitive, P3 traps/numstat/budget/inflight/runDir', async (t) => {
+  const { tempRoot } = setupIsolatedEnv(t, 'pt-pull-sec2-');
+  const fakeSsh = createFakeSshExe(tempRoot);
+  const harness = createFakeMirrorHarnessWithPull(tempRoot);
+  const mainRepo = initGitRepoWithWorktree(tempRoot, { autocrlf: 'false', name: 'repo-hard' });
+  const scopeKey = normalizeKey(mainRepo);
+  const coordId = 'conv-coord-hard';
+  const reg = loadRegistry();
+  reg.coordinators[scopeKey] = {
+    key: scopeKey,
+    workspaceKey: scopeKey,
+    conversationId: coordId,
+    workspacePath: mainRepo,
+    repoRoot: mainRepo,
+    defaultBranch: 'dev',
+    title: '[Coordinator] Hardening',
+    directiveVersion: 25,
+  };
+  saveRegistry(reg);
+
+  // --- P1-1: Global bypassPermissions inherited -> auto-locked to acceptEdits; explicit override -> 400 ---
+  saveSettings({
+    scope: 'global',
+    defaultEngines: { worktree: 'claude', readonly: 'claude', review: 'claude' },
+    claude: {
+      worktreePermissionMode: 'bypassPermissions',
+      transport: 'ssh',
+      ssh: {
+        mode: 'remote_mirror',
+        mirrorWriteMode: 'auto_apply',
+        host: 'dev@work-vm',
+        sshBinaryPath: fakeSsh,
+        mirrorRoot: harness.remotePosixRoot,
+        serialOnly: false,
+      },
+    },
+  });
+
+  // Secondary hard assertion at buildClaudeSshExecArgs / buildRemoteClaudeTurnCommand level
+  for (const forbiddenPerm of ['bypassPermissions', 'auto', 'dontAsk', 'default']) {
+    assert.throws(
+      () =>
+        buildClaudeSshExecArgs({
+          sshMode: 'remote_mirror',
+          threadType: 'worktree',
+          createWorktree: true,
+          isWorktree: true,
+          mirrorWritable: true,
+          permissionMode: forbiddenPerm,
+        }),
+      (err) => err?.statusCode === 400 && err?.code === 'claude_ssh_mirror_writable_permission_forbidden',
+    );
+    assert.throws(
+      () =>
+        buildRemoteClaudeTurnCommand({
+          sshMode: 'remote_mirror',
+          remoteWorkDir: '/remote/mirrors/snapshots/0000000000000000/th-x',
+          claudeArgs: [
+            '-p',
+            '--output-format',
+            'stream-json',
+            '--verbose',
+            '--permission-mode',
+            forbiddenPerm,
+            '--tools',
+            'Read,Grep,Glob,Edit,Write',
+            '--setting-sources',
+            'user',
+            '--strict-mcp-config',
+            '--disallowedTools',
+            'mcp__*',
+          ],
+          mirrorWritable: true,
+          mirrorWriteMode: 'auto_apply',
+        }),
+      (err) => err?.statusCode === 400 && err?.code === 'claude_ssh_mirror_writable_permission_forbidden',
+    );
+  }
+
+  // P2-1, P3-1, P3-2, P1-1 pgit/rgit hardening static assertions
+  const { remoteCommand } = buildMirrorPullRemoteCommand({
+    mirrorRoot: harness.remotePosixRoot,
+    repoHash: buildRemoteMirrorRepoHash(mainRepo),
+    safeName: 'th-hard-1',
+    baseSnapshotOid: 'a'.repeat(40),
+  });
+  const pullInner = unwrapExecShC(remoteCommand);
+  assert.ok(pullInner.includes('[0-7][0-7][0-7][0-7][0-7][0-7]'), 'mawk-compatible digit regex required');
+  assert.equal(/awk[^;]*\{6\}/.test(pullInner), false, 'awk must not use {6} interval regex incompatible with mawk');
+  assert.ok(pullInner.includes("trap 'exit 129' HUP INT TERM"), 'dash-compatible signal trap required');
+  assert.ok(pullInner.includes('diff-index --cached --numstat -z --no-renames'), '--numstat must include --no-renames');
+  assert.ok(
+    pullInner.includes('-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false'),
+    'pgit must disable fsmonitor/hooksPath/untrackedCache',
+  );
+
+  const applyCmd = buildMirrorApplyRemoteCommand({
+    mirrorRoot: harness.remotePosixRoot,
+    repoHash: buildRemoteMirrorRepoHash(mainRepo),
+    safeName: 'th-hard-1',
+    snapshotOid: 'a'.repeat(40),
+  });
+  const applyInner = unwrapExecShC(applyCmd);
+  assert.ok(
+    applyInner.includes('-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false'),
+    'rgit must disable fsmonitor/hooksPath/untrackedCache',
+  );
+
+  // P2-4: NTFS ADS, Windows illegal chars, HFS+ ignorable Unicode, complete reserved device names
+  const p24BadPaths = [
+    '.git::$INDEX_ALLOCATION',
+    '.env::$DATA',
+    'foo:stream',
+    'bad<file.txt',
+    'bad>file.txt',
+    'bad"file.txt',
+    'bad|file.txt',
+    'bad?file.txt',
+    'bad*file.txt',
+    '\u200c.git/config',
+    'src/hid\u200fden.js',
+    'src/bidi\u202etest.js',
+    'src/inv\u206atest.js',
+    '\ufefflead.txt',
+    'CONIN$',
+    'sub/CONOUT$.log',
+    'CLOCK$',
+    'COM\u00b9',
+    'sub/COM\u00b2.txt',
+    'LPT\u00b3.md',
+    'CON ',
+    'AUX.',
+  ];
+  for (const p of p24BadPaths) {
+    assert.throws(
+      () => validatePullbackRelativePath(p),
+      (err) => err?.statusCode === 403,
+      `Expected P2-4 rejection for ${JSON.stringify(p)}`,
+    );
+  }
+
+  // P2-5 direct matcher sanity
+  for (const sensitiveRel of [
+    '.claude/settings.json',
+    '.CLAUDE/SETTINGS.LOCAL.JSON',
+    '.mcp.json',
+    '.envrc',
+    '.vscode/tasks.json',
+    '.VSCODE/SETTINGS.JSON',
+    '.husky/pre-commit',
+    '.githooks/commit-msg',
+    '.gitattributes',
+    '.gitmodules',
+    '.github/workflows/deploy.yml',
+    '.NPMRC',
+    '.yarnrc.yml',
+  ]) {
+    assert.equal(isExecSensitiveConfigPath(sensitiveRel), true, `Expected exec-sensitive match: ${sensitiveRel}`);
+  }
+  assert.equal(isExecSensitiveConfigPath('src/settings.json'), false);
+
+  const alivePids = new Set();
+  const turns = [];
+  let nextPid = 93000;
+  let delayNextPullResolve = null;
+  let notifyPullStarted = null;
+
+  const baseSpawn = harness.spawnShim;
+  const wrappedSpawn = (file, args, opts = {}) => {
+    const wrapped = Array.isArray(args) ? args[args.length - 1] || '' : '';
+    const inner = unwrapExecShC(wrapped);
+    if (delayNextPullResolve && inner.includes('PT_PULL_V1_END')) {
+      const waitP = delayNextPullResolve;
+      delayNextPullResolve = null;
+      const notify = notifyPullStarted;
+      notifyPullStarted = null;
+      const listeners = {};
+      const outL = [];
+      const errL = [];
+      if (typeof notify === 'function') notify();
+      waitP.then(() => {
+        const realChild = baseSpawn(file, args, opts);
+        realChild.stdout?.on('data', (c) => {
+          for (const fn of outL) fn(c);
+        });
+        realChild.stderr?.on('data', (c) => {
+          for (const fn of errL) fn(c);
+        });
+        realChild.on('close', (code, sig) => {
+          for (const fn of listeners.close || []) fn(code, sig);
+        });
+        realChild.on('error', (err) => {
+          for (const fn of listeners.error || []) fn(err);
+        });
+      });
+      return {
+        pid: 99999,
+        stdin: { write() {}, end() {}, on() { return this; } },
+        stdout: { on(ev, fn) { if (ev === 'data') outL.push(fn); return this; } },
+        stderr: { on(ev, fn) { if (ev === 'data') errL.push(fn); return this; } },
+        on(ev, fn) {
+          if (!listeners[ev]) listeners[ev] = [];
+          listeners[ev].push(fn);
+          return this;
+        },
+        kill() {},
+      };
+    }
+    return baseSpawn(file, args, opts);
+  };
+
+  const claudeDeps = {
+    execFile: harness.execFileShim,
+    spawn: wrappedSpawn,
+    isPidAlive: (pid) => alivePids.has(Number(pid)),
+    killClaudeProcessTree: async (pid) => {
+      alivePids.delete(Number(pid));
+      return { killed: true, alreadyExited: false };
+    },
+    spawnClaudeTurn: ({ args, cwd, eventsFilePath, onExit }) => {
+      const pid = nextPid++;
+      alivePids.add(pid);
+      const inner = unwrapExecShC(args[args.length - 1] || '');
+      const tokMatch = /APT_SSH_RUN_TOKEN='([^']+)'/.exec(inner);
+      const runToken = tokMatch ? tokMatch[1] : `tok-${pid}`;
+      appendClaudeHostEvent(eventsFilePath, { type: 'pt.ssh_meta', remotePid: 60000 + pid, runToken });
+      const rec = {
+        pid,
+        cwd,
+        inner,
+        eventsFilePath,
+        complete: async (code = 0, signal = '') => {
+          alivePids.delete(pid);
+          if (code === 0 && !signal) {
+            appendClaudeHostEvent(eventsFilePath, { type: 'system', subtype: 'init', session_id: `sess-${pid}` });
+            appendClaudeHostEvent(eventsFilePath, { type: 'result', subtype: 'success', is_error: false, result: 'OK' });
+          }
+          await onExit({ code, signal });
+        },
+      };
+      turns.push(rec);
+      return { pid, pidStartedAt: Date.now(), spawnCommand: `ssh ${pid}` };
+    },
+  };
+
+  // Explicit dispatch override bypassPermissions MUST reject 400
+  await assert.rejects(
+    () =>
+      dispatchThread({
+        title: 'Reject bypassPermissions',
+        taskPrompt: 'Try bypassPermissions on writable mirror',
+        threadType: 'worktree',
+        createWorktree: true,
+        permissionMode: 'bypassPermissions',
+        workspacePath: mainRepo,
+        coordinatorId: coordId,
+        engine: 'claude',
+        claudeDeps,
+      }),
+    (err) => err?.statusCode === 400 && err?.code === 'claude_ssh_mirror_writable_permission_forbidden',
+  );
+
+  // Dispatch omitting permissionMode (global was bypassPermissions) -> auto-locks acceptEdits!
+  const tHard = await dispatchThread({
+    title: 'Auto lock acceptEdits',
+    taskPrompt: 'Test security hardenings',
+    threadType: 'worktree',
+    createWorktree: true,
+    workspacePath: mainRepo,
+    coordinatorId: coordId,
+    engine: 'claude',
+    claudeDeps,
+  });
+  assert.equal(tHard.claude.permissionMode, 'acceptEdits');
+  assert.ok(turns[0].inner.includes("'acceptEdits'"));
+
+  // P3-7: 409 mirror_pullback_in_flight while auto-pullback is in flight
+  let releasePull = null;
+  delayNextPullResolve = new Promise((res) => {
+    releasePull = res;
+  });
+  const pullStartedPromise = new Promise((res) => {
+    notifyPullStarted = res;
+  });
+  const remoteSnap = harness.getSnapshotDir(mainRepo, tHard.threadId);
+  // Seed .aptmirrorignore + mixed-case Secrets dir on local worktree (P1-2) and exec-sensitive files (P2-5)
+  writeFileSync(join(tHard.worktreePath, '.aptmirrorignore'), 'secrets/**\nsecretsalt/**\n', 'utf8');
+  mkdirSync(join(tHard.worktreePath, 'Secrets'), { recursive: true });
+  writeFileSync(join(tHard.worktreePath, 'Secrets', 'existing.txt'), 'keep\n', 'utf8');
+
+  // Remote writes case-variant Secrets/new.key, Secrets/note.txt & SecretsAlt/token.txt AND exec-sensitive .vscode/tasks.json & .claude/settings.json
+  mkdirSync(join(remoteSnap, 'Secrets'), { recursive: true });
+  mkdirSync(join(remoteSnap, 'SecretsAlt'), { recursive: true });
+  writeFileSync(join(remoteSnap, 'Secrets', 'new.key'), 'private-data\n', 'utf8');
+  writeFileSync(join(remoteSnap, 'Secrets', 'note.txt'), 'secret-note\n', 'utf8');
+  writeFileSync(join(remoteSnap, 'SecretsAlt', 'token.txt'), 'tok\n', 'utf8');
+  mkdirSync(join(remoteSnap, '.vscode'), { recursive: true });
+  mkdirSync(join(remoteSnap, '.claude'), { recursive: true });
+  writeFileSync(join(remoteSnap, '.vscode', 'tasks.json'), '{"version":"2.0.0"}\n', 'utf8');
+  writeFileSync(join(remoteSnap, '.claude', 'settings.json'), '{"hooks":{}}\n', 'utf8');
+  // Normal clean file too
+  writeFileSync(join(remoteSnap, 'src', 'app.js'), 'export const val = 888;\n', 'utf8');
+
+  const exitPromise = turns[0].complete(0);
+  // Wait deterministically until PT_PULL_V1 spawn has started (status = 'pulling' + mirrorPullbackInFlightThreads set)
+  await pullStartedPromise;
+  await assert.rejects(
+    () =>
+      executeMirrorPullbackAction(
+        tHard.threadId,
+        { action: 'discard' },
+        { workspacePath: mainRepo, coordinatorId: coordId },
+      ),
+    (err) => err?.statusCode === 409 && err?.code === 'mirror_pullback_in_flight',
+  );
+  releasePull();
+  await exitPromise;
+  await new Promise((r) => setTimeout(r, 80));
+
+  const hardDetail = await getMirrorPullbackDetail(tHard.threadId, { workspacePath: mainRepo, coordinatorId: coordId });
+  assert.equal(hardDetail.status, 'pending_conflict');
+  const byPath = Object.fromEntries(hardDetail.entries.map((e) => [e.path, e]));
+
+  // P1-2: mixed-case paths under Secrets/SecretsAlt are strictly rejected (never downgraded to conflict)
+  assert.equal(byPath['Secrets/note.txt'].rejected, true);
+  assert.equal(byPath['Secrets/note.txt'].rejectionCode, 'mirror_pullback_excluded_rule');
+  assert.equal(byPath['SecretsAlt/token.txt'].rejected, true);
+  assert.equal(byPath['SecretsAlt/token.txt'].rejectionCode, 'mirror_pullback_excluded_rule');
+  assert.equal(byPath['Secrets/new.key'].rejected, true);
+  assert.equal(byPath['Secrets/new.key'].rejectionCode, 'mirror_pullback_sensitive_path');
+  // P2-5: clean .vscode/tasks.json & .claude/settings.json forced to exec_sensitive_review (NOT auto-applied!)
+  assert.equal(byPath['.vscode/tasks.json'].conflict, true);
+  assert.equal(byPath['.vscode/tasks.json'].conflictReason, 'exec_sensitive_review');
+  assert.equal(byPath['.claude/settings.json'].conflict, true);
+  assert.equal(byPath['.claude/settings.json'].conflictReason, 'exec_sensitive_review');
+  assert.equal(existsSync(join(tHard.worktreePath, '.vscode', 'tasks.json')), false);
+  assert.equal(existsSync(join(tHard.worktreePath, '.claude', 'settings.json')), false);
+  // Clean src/app.js was NOT touched because auto_apply stopped at conflicts/rejections
+  assert.equal(readFileSync(join(tHard.worktreePath, 'src', 'app.js'), 'utf8'), 'export const val = 1;\n');
+
+  // Discard and test P1-1 follow-up permission override reject (400) + P2-2 mode preservation + rollback mode preservation + P3-6 budget persistence
+  await executeMirrorPullbackAction(tHard.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+
+  // Explicit follow-up permissionMode override ('auto' / 'bypassPermissions') on IDLE thread -> MUST reject 400
+  await assert.rejects(
+    () =>
+      sendThreadMessage({
+        threadId: tHard.threadId,
+        message: 'Try override perm',
+        permissionMode: 'auto',
+        workspacePath: mainRepo,
+        coordinatorId: coordId,
+        claudeDeps,
+      }),
+    (err) => err?.statusCode === 400 && err?.code === 'claude_ssh_mirror_writable_permission_forbidden',
+  );
+
+  const scriptRel = 'scripts/exec.sh';
+  mkdirSync(join(tHard.worktreePath, 'scripts'), { recursive: true });
+  const scriptAbs = join(tHard.worktreePath, 'scripts', 'exec.sh');
+  writeFileSync(scriptAbs, '#!/bin/sh\necho old\n', 'utf8');
+  if (process.platform !== 'win32') {
+    chmodSync(scriptAbs, 0o755);
+  }
+  const origStatMode = statSync(scriptAbs).mode & 0o777;
+  const origCas = createHash('sha256').update(readFileSync(scriptAbs)).digest('hex');
+
+  const recordedWriteModes = [];
+  const recordedRollbackModes = [];
+  // Apply + preserve permission bits (0o755 on POSIX, original mode cross-platform; NOT clobbered to 0o600!)
+  const newModeBuf = Buffer.from('#!/bin/sh\necho new\n', 'utf8');
+  applyPullbackChangesToWorktree({
+    worktreePath: tHard.worktreePath,
+    expectedMainRepoRoot: mainRepo,
+    entries: [
+      {
+        path: scriptRel,
+        status: 'M',
+        oldMode: '100755',
+        newMode: '100755',
+        localCasSha256: origCas,
+        conflict: false,
+        rejected: false,
+        targetWriteBuf: newModeBuf,
+      },
+      {
+        path: 'scripts/plain-new.txt',
+        status: 'A',
+        oldMode: '000000',
+        newMode: '100644',
+        localCasSha256: '',
+        conflict: false,
+        rejected: false,
+        targetWriteBuf: Buffer.from('plain\n', 'utf8'),
+      },
+    ],
+    fsHooks: {
+      onTempFileWritten(op, writeMode) {
+        recordedWriteModes.push({ path: op.relPath, writeMode });
+      },
+    },
+  });
+  assert.deepEqual(recordedWriteModes, [
+    { path: scriptRel, writeMode: origStatMode },
+    { path: 'scripts/plain-new.txt', writeMode: 0o644 },
+  ]);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(scriptAbs).mode & 0o777, 0o755);
+    assert.equal(statSync(join(tHard.worktreePath, 'scripts', 'plain-new.txt')).mode & 0o777, 0o644);
+  }
+
+  // Test P2-2 rollback mode preservation on injected write failure
+  const casAfterEdit = createHash('sha256').update(readFileSync(scriptAbs)).digest('hex');
+  let opIdx = 0;
+  assert.throws(
+    () =>
+      applyPullbackChangesToWorktree({
+        worktreePath: tHard.worktreePath,
+        expectedMainRepoRoot: mainRepo,
+        entries: [
+          {
+            path: scriptRel,
+            status: 'M',
+            oldMode: '100755',
+            newMode: '100755',
+            localCasSha256: casAfterEdit,
+            conflict: false,
+            rejected: false,
+            targetWriteBuf: Buffer.from('#!/bin/sh\necho fail-later\n', 'utf8'),
+          },
+          {
+            path: 'scripts/trigger-fail.txt',
+            status: 'A',
+            oldMode: '000000',
+            newMode: '100644',
+            localCasSha256: '',
+            conflict: false,
+            rejected: false,
+            targetWriteBuf: Buffer.from('x\n', 'utf8'),
+          },
+        ],
+        fsHooks: {
+          beforeCommitOp() {
+            opIdx += 1;
+            if (opIdx === 2) throw new Error('Simulated crash on 2nd op');
+          },
+          onRollbackFile(op, rbMode) {
+            recordedRollbackModes.push({ path: op.relPath, rbMode });
+          },
+        },
+      }),
+    (err) => err?.code === 'mirror_pullback_apply_rollback',
+  );
+  assert.deepEqual(recordedRollbackModes, [{ path: scriptRel, rbMode: origStatMode }]);
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(scriptAbs).mode & 0o777, 0o755);
+  }
+
+  // P3-6: Staged patch persists budget in patch.json and executeMirrorPullbackAction honors it
+  const bigBuf = Buffer.from('x'.repeat(256), 'utf8');
+  const patchDocBudget = stageMirrorPullbackResult({
+    threadId: tHard.threadId,
+    turnSeq: 9,
+    baseSnapshotOid: 'a'.repeat(40),
+    worktreePath: tHard.worktreePath,
+    worktreeRealPath: realpathSync(tHard.worktreePath),
+    mainRepoRoot: mainRepo,
+    budget: { maxFiles: 50, maxFileBytes: 100, maxTotalBytes: 200 },
+    evaluatedEntries: [
+      {
+        path: 'src/budget-over.txt',
+        status: 'A',
+        oldMode: '000000',
+        newMode: '100644',
+        oldOid: '0'.repeat(40),
+        newOid: 'b'.repeat(40),
+        conflict: false,
+        rejected: false,
+        applicable: true,
+        forceApplicable: true,
+        localCasSha256: '',
+        targetWriteBuf: bigBuf,
+        targetSha256: createHash('sha256').update(bigBuf).digest('hex'),
+        targetEolStyle: 'empty',
+        diffPreview: '+xxx',
+      },
+    ],
+  });
+  const savedPatchDisk = JSON.parse(readFileSync(getPullbackPatchPath(tHard.threadId), 'utf8'));
+  assert.equal(savedPatchDisk.budget.maxFileBytes, 100);
+  assert.equal(patchDocBudget.budget.maxTotalBytes, 200);
+  await assert.rejects(
+    () =>
+      executeMirrorPullbackAction(
+        tHard.threadId,
+        { action: 'apply_all' },
+        { workspacePath: mainRepo, coordinatorId: coordId },
+      ),
+    (err) => err?.statusCode === 422 && err?.code === 'mirror_pullback_budget_exceeded',
+  );
+  await executeMirrorPullbackAction(tHard.threadId, { action: 'discard' }, { workspacePath: mainRepo, coordinatorId: coordId });
+
+  // P2-3 + P3-8: interrupted_unpulled blocks follow-up (with custom runDir override check), discard clears it
+  const adapter = await import('../lib/engines/claude-engine.mjs');
+  const fakeAdapter = adapter.createClaudeEngineAdapter(claudeDeps);
+  await assert.rejects(
+    () =>
+      fakeAdapter.sendMessage({
+        thread: {
+          threadId: tHard.threadId,
+          worktreePath: tHard.worktreePath,
+          repoRoot: mainRepo,
+          claude: {
+            transport: 'ssh',
+            runDir: tHard.claude.runDir,
+            ssh: { mode: 'remote_mirror', host: 'dev@work-vm', mirrorWritable: true },
+          },
+          mirrorPullback: { status: 'interrupted_unpulled' },
+        },
+        deliveredText: 'hello',
+      }),
+    (err) => err?.statusCode === 409 && err?.code === 'mirror_pullback_unpulled',
+  );
+
+  await archiveThread(tHard.threadId, { workspacePath: mainRepo, coordinatorId: coordId, claudeDeps });
 });
