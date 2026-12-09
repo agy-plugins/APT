@@ -1146,7 +1146,7 @@ test('hotReloadAptMcp + POST /api/hot_reload: test-isolation skip, 409 busy/conc
   assert.equal(okRes.fallbackManual, false);
   assert.equal(readPendingReload({ pluginRoot: pluginDir, stateDir }), null);
 
-  // 6. Sidecar POST /api/hot_reload strict POST-only + 405 GET + 404 _get + rev 35 / 45 caps
+  // 6. Sidecar POST /api/hot_reload strict POST-only + 405 GET + 404 _get + rev 36 / 46 caps
   const sdkShimPath = join(tempRoot, 'sdk-shim.mjs');
   writeFileSync(
     sdkShimPath,
@@ -1297,8 +1297,8 @@ process.stdin.on('end', () => server.close(() => process.exit(0)));
   assert.equal(busyJson.statusCode, 409);
   assert.equal(busyJson.errorCode, 'mcp_busy_inflight');
   assert.equal(busyJson.action, 'hot_reload');
-  assert.equal(busyJson.serverInfo.apiRevision, 35);
-  assert.equal(busyJson.serverInfo.capabilities.length, 45);
+  assert.equal(busyJson.serverInfo.apiRevision, 36);
+  assert.equal(busyJson.serverInfo.capabilities.length, 46);
   assert.ok(busyJson.serverInfo.capabilities.includes('hot_reload_mcp'));
   removeMcpInflightState(stateDir, process.pid);
 
@@ -1334,7 +1334,7 @@ process.stdin.on('end', () => server.close(() => process.exit(0)));
   assert.deepEqual(httpRefreshReqs[0].body, { serverName: 'apt_coordinator' });
   assert.equal(okJson.mcpHotReloaded, true);
   assert.equal(okJson.versionDrifted, false);
-  assert.equal(okJson.serverInfo.apiRevision, 35);
+  assert.equal(okJson.serverInfo.apiRevision, 36);
 });
 
 test('applyPluginUpdate: auto fail-open MCP hot-reload succeeds, survives failure, and skips live LS in test isolation', async (t) => {
@@ -1426,17 +1426,17 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
   const themeCss = readFileSync(join(REPO_ROOT, 'sidecars/threads/theme.css'), 'utf8');
   const selfJs = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*35\s*;/);
+  assert.match(mainJs, /const\s+SERVER_API_REVISION\s*=\s*36\s*;/);
   const capsMatch = mainJs.match(/const\s+SERVER_CAPABILITIES\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(capsMatch);
   const caps = capsMatch[1].match(/'[^']+'/g) || [];
-  assert.equal(caps.length, 45);
+  assert.equal(caps.length, 46);
   assert.ok(caps.includes("'hot_reload_mcp'"));
   assert.match(mainJs, /app\.api\(\s*['"]\/api\/hot_reload['"]\s*,\s*handleHotReload\s*,\s*['"]POST['"]\s*\)/);
   assert.doesNotMatch(mainJs, /registerDualApi\(\s*['"]\/api\/hot_reload['"]/);
   assert.doesNotMatch(mainJs, /\bexecFileSync\b/);
 
-  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*35\s*;/);
+  assert.match(appJs, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*36\s*;/);
   assert.equal(/\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test(appJs), false);
 
   for (const id of [
@@ -1541,7 +1541,7 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
       startedVersion: '2.8.0',
       sidecarStartedVersion: '2.8.1',
       diskVersion: '2.8.1',
-      apiRevision: 35,
+      apiRevision: 36,
       capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details', 'hot_reload_mcp'],
       versionDrifted: true,
       driftSource: 'mcp',
@@ -1575,7 +1575,7 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
       startedVersion: '2.8.1',
       sidecarStartedVersion: '2.8.1',
       diskVersion: '2.8.1',
-      apiRevision: 35,
+      apiRevision: 36,
       capabilities: ['update_status', 'update_check', 'update_apply', 'version_drift_details', 'hot_reload_mcp'],
       versionDrifted: false,
       driftSource: 'none',
@@ -1595,7 +1595,7 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
       startedVersion: '2.8.0',
       sidecarStartedVersion: '2.8.1',
       diskVersion: '2.8.1',
-      apiRevision: 35,
+      apiRevision: 36,
       capabilities: ['update_status', 'update_check', 'update_apply', 'hot_reload_mcp'],
       versionDrifted: true,
       driftSource: 'mcp',
@@ -1612,7 +1612,7 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
       startedVersion: '2.8.0',
       sidecarStartedVersion: '2.8.1',
       diskVersion: '2.8.1',
-      apiRevision: 35,
+      apiRevision: 36,
       capabilities: ['update_status', 'update_check', 'update_apply', 'hot_reload_mcp'],
       versionDrifted: true,
       driftSource: 'mcp',
@@ -1652,7 +1652,7 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
       startedVersion: '2.8.0',
       sidecarStartedVersion: '2.8.0',
       diskVersion: '2.8.1',
-      apiRevision: 35,
+      apiRevision: 36,
       capabilities: ['update_status', 'update_check', 'update_apply', 'hot_reload_mcp'],
       versionDrifted: true,
       driftSource: 'both',
@@ -1669,7 +1669,7 @@ test('Frontend UI VM & static hygiene: hot_reload_mcp gating, 4-state handling, 
       startedVersion: '2.8.0',
       sidecarStartedVersion: '2.8.0',
       diskVersion: '2.8.1',
-      apiRevision: 35,
+      apiRevision: 36,
       capabilities: ['update_status', 'update_check', 'update_apply', 'hot_reload_mcp'],
       versionDrifted: true,
       driftSource: 'sidecar',

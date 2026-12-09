@@ -237,7 +237,7 @@ test('Static slice invariants, 4 anchors, zero new URL, zero U+00B7, strict LF, 
   ]) {
     assert.equal(content.includes('\u00B7'), false, `${name} must not contain U+00B7`);
   }
-  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 35;/);
+  assert.match(appJs, /const EXPECTED_SERVER_API_REVISION = 36;/);
 
   // Preserve exact 4 slice anchor lines and order
   const a1 = '  // ---------- Rich Markdown, File Pills & Code Block Renderer ----------';

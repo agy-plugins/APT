@@ -353,14 +353,14 @@ process.on('SIGINT', shutdown);
   };
 }
 
-test('Issue #39 Stage 2 static contracts: API rev 35, 45 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 35', () => {
+test('Issue #39 Stage 2 static contracts: API rev 36, 46 capabilities, POST-only task_action, zero execFileSync/U+00B7, strict LF, and 10 READMEs rev 36', () => {
   const mainSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/main.mjs'), 'utf8');
   const appSrc = readFileSync(join(REPO_ROOT, 'sidecars/threads/app.js'), 'utf8');
   const tasksSrc = readFileSync(join(REPO_ROOT, 'lib/tasks.mjs'), 'utf8');
   const storeSrc = readFileSync(join(REPO_ROOT, 'lib/store.mjs'), 'utf8');
   const selfSrc = readFileSync(new URL(import.meta.url), 'utf8');
 
-  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*35\s*;/);
+  assert.match(mainSrc, /const\s+SERVER_API_REVISION\s*=\s*36\s*;/);
   assert.match(mainSrc, /['"]coordinator_tasks['"]/);
   assert.match(mainSrc, /['"]coordinator_task_archive_threads['"]/);
   assert.doesNotMatch(mainSrc, /\bexecFileSync\b/, 'sidecars/threads/main.mjs must never use execFileSync');
@@ -369,7 +369,7 @@ test('Issue #39 Stage 2 static contracts: API rev 35, 45 capabilities, POST-only
   assert.doesNotMatch(mainSrc, /\/api\/task_action_get/);
   assert.match(mainSrc, /handleDispatch[\s\S]*?taskId:\s*data\.taskId\s*\|\|\s*''/);
 
-  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*35\s*;/);
+  assert.match(appSrc, /const\s+EXPECTED_SERVER_API_REVISION\s*=\s*36\s*;/);
 
   for (const [label, src] of [
     ['sidecars/threads/main.mjs', mainSrc],
@@ -408,7 +408,7 @@ test('Issue #39 Stage 2 static contracts: API rev 35, 45 capabilities, POST-only
     assert.equal(txt.includes('rev 25'), false, `${readmeName} must not have leftover rev 25`);
     assert.equal(txt.includes('rev 27'), false, `${readmeName} must not have leftover rev 27`);
     assert.equal(txt.includes('rev 29'), false, `${readmeName} must not have leftover rev 29`);
-    assert.ok(txt.includes('rev 35'), `${readmeName} must document rev 35`);
+    assert.ok(txt.includes('rev 36'), `${readmeName} must document rev 36`);
   }
 });
 
@@ -700,7 +700,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   // 1. Static HTML boot meta & headers reflect rev 30
   const pageRes = await sidecar.request('/');
   assert.equal(pageRes.status, 200);
-  assert.equal(pageRes.headers.get('x-pt-api-revision'), '35');
+  assert.equal(pageRes.headers.get('x-pt-api-revision'), '36');
   const metaMatch = pageRes.text.match(/<meta\s+name="pt-client-boot"\s+content="([^"]+)">/i);
   assert.ok(metaMatch);
   const bootMeta = JSON.parse(
@@ -711,15 +711,15 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
       .replace(/&gt;/g, '>')
       .replace(/&amp;/g, '&'),
   );
-  assert.equal(bootMeta.apiRevision, 35);
+  assert.equal(bootMeta.apiRevision, 36);
 
   // 2. GET /api/state (live + degraded timeout parity)
   const stateLive = await sidecar.request(
     `/api/state?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-a`,
   );
   assert.equal(stateLive.status, 200);
-  assert.equal(stateLive.json.serverInfo.apiRevision, 35);
-  assert.equal(stateLive.json.serverInfo.capabilities.length, 45);
+  assert.equal(stateLive.json.serverInfo.apiRevision, 36);
+  assert.equal(stateLive.json.serverInfo.capabilities.length, 46);
   assert.equal(stateLive.json.serverInfo.capabilities.includes('coordinator_tasks'), true);
   assert.equal(stateLive.json.serverInfo.capabilities.includes('coordinator_task_archive_threads'), true);
   assert.equal(stateLive.json.archivedTasksCount, 1);
@@ -745,8 +745,8 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(stateDegraded.status, 200);
   assert.equal(stateDegraded.json.degraded, true);
   assert.equal(stateDegraded.json.degradedReason, 'sync_timeout');
-  assert.equal(stateDegraded.json.serverInfo.apiRevision, 35);
-  assert.equal(stateDegraded.json.serverInfo.capabilities.length, 45);
+  assert.equal(stateDegraded.json.serverInfo.apiRevision, 36);
+  assert.equal(stateDegraded.json.serverInfo.capabilities.length, 46);
   assert.equal(stateDegraded.json.serverInfo.capabilities.includes('coordinator_tasks'), true);
   assert.equal(stateDegraded.json.serverInfo.capabilities.includes('coordinator_task_archive_threads'), true);
   assert.deepEqual(stateDegraded.json.tasks, stateLive.json.tasks);
@@ -758,7 +758,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     `/api/tasks?workspace=${encodeURIComponent(repoA)}&coordinatorId=conv-coord-a`,
   );
   assert.equal(tasksDefault.json.ok, true);
-  assert.equal(tasksDefault.json.serverInfo.apiRevision, 35);
+  assert.equal(tasksDefault.json.serverInfo.apiRevision, 36);
   assert.equal(tasksDefault.json.total, 1);
   assert.equal(tasksDefault.json.archivedTasksCount, 1);
   assert.equal(tasksDefault.json.tasks[0].localId, 'tsk-001');
@@ -827,7 +827,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     const r = await sidecar.request(url);
     assert.equal(r.json.ok, false, `GET ${label} must fail closed`);
     assert.ok(r.json.statusCode >= 400 && r.json.statusCode < 500, `GET ${label} must return 4xx statusCode`);
-    assert.equal(r.json.serverInfo.apiRevision, 35);
+    assert.equal(r.json.serverInfo.apiRevision, 36);
   }
 
   // 4. POST /api/task_action is strictly POST-only (GET -> 405, _get -> 404)
@@ -873,7 +873,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     assert.equal(r.json.ok, false, `POST ${label} must fail closed`);
     assert.equal(r.json.action, body.action, `POST ${label} error response must echo action`);
     assert.ok(r.json.statusCode >= 400 && r.json.statusCode < 500, `POST ${label} must return 4xx statusCode`);
-    assert.equal(r.json.serverInfo.apiRevision, 35);
+    assert.equal(r.json.serverInfo.apiRevision, 36);
   }
 
   // Also test rejectWorkerTarget: true when a coordinator slot itself points to a worker conversationId
@@ -915,7 +915,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(createRes.json.ok, true);
   assert.equal(createRes.json.action, 'task_create');
   assert.equal(createRes.json.task.localId, 'tsk-003');
-  assert.equal(createRes.json.serverInfo.apiRevision, 35);
+  assert.equal(createRes.json.serverInfo.apiRevision, 36);
   const task3Id = createRes.json.task.localId;
 
   const updateRes = await sidecar.request('/api/task_action', {
@@ -933,7 +933,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(updateRes.json.ok, true);
   assert.equal(updateRes.json.action, 'task_update');
   assert.equal(updateRes.json.task.status, 'blocked');
-  assert.equal(updateRes.json.serverInfo.apiRevision, 35);
+  assert.equal(updateRes.json.serverInfo.apiRevision, 36);
 
   // Link the dirty, unmerged worktree thread thr-002 to tsk-003
   const linkRes = await sidecar.request('/api/task_action', {
@@ -949,7 +949,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(linkRes.json.ok, true);
   assert.equal(linkRes.json.action, 'task_link_thread');
   assert.deepEqual(linkRes.json.linkedThreadLocalIds, ['thr-002']);
-  assert.equal(linkRes.json.serverInfo.apiRevision, 35);
+  assert.equal(linkRes.json.serverInfo.apiRevision, 36);
 
   const completeRes = await sidecar.request('/api/task_action', {
     method: 'POST',
@@ -965,7 +965,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(completeRes.json.action, 'task_complete');
   assert.equal(completeRes.json.task.status, 'completed');
   assert.equal(completeRes.json.remainingActiveCount, 1);
-  assert.equal(completeRes.json.serverInfo.apiRevision, 35);
+  assert.equal(completeRes.json.serverInfo.apiRevision, 36);
 
   // Archive task while dirty/unmerged worktree thread thr-002 is still linked -> MUST NOT delete worktree!
   const archiveRes = await sidecar.request('/api/task_action', {
@@ -982,7 +982,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(archiveRes.json.task.status, 'archived');
   assert.equal(archiveRes.json.remainingActiveCount, 1);
   assert.equal(archiveRes.json.remainingActiveThreads[0].localId, 'thr-002');
-  assert.equal(archiveRes.json.serverInfo.apiRevision, 35);
+  assert.equal(archiveRes.json.serverInfo.apiRevision, 36);
   assert.equal(existsSync(dirtyWt), true, 'Archiving task MUST NOT delete dirty/unmerged worktree directory');
   assert.equal(
     readFileSync(join(dirtyWt, 'dirty-untracked.txt'), 'utf8'),
@@ -1004,7 +1004,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(reopenRes.json.ok, true);
   assert.equal(reopenRes.json.action, 'task_reopen');
   assert.equal(reopenRes.json.task.status, 'active');
-  assert.equal(reopenRes.json.serverInfo.apiRevision, 35);
+  assert.equal(reopenRes.json.serverInfo.apiRevision, 36);
 
   const unlinkRes = await sidecar.request('/api/task_action', {
     method: 'POST',
@@ -1019,7 +1019,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(unlinkRes.json.ok, true);
   assert.equal(unlinkRes.json.action, 'task_unlink_thread');
   assert.deepEqual(unlinkRes.json.unlinkedThreadLocalIds, ['thr-002']);
-  assert.equal(unlinkRes.json.serverInfo.apiRevision, 35);
+  assert.equal(unlinkRes.json.serverInfo.apiRevision, 36);
 
   // Unprefixed action aliases (create, update, list, link_thread, unlink_thread, complete, archive)
   const aliasCreate = await sidecar.request('/api/task_action', {
@@ -1059,7 +1059,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
   assert.equal(aliasList.json.ok, true);
   assert.equal(aliasList.json.action, 'list');
   assert.equal(aliasList.json.tasks.some((x) => x.localId === aliasTaskId), true);
-  assert.equal(aliasList.json.serverInfo.apiRevision, 35);
+  assert.equal(aliasList.json.serverInfo.apiRevision, 36);
 
   const aliasLink = await sidecar.request('/api/task_action', {
     method: 'POST',
@@ -1170,7 +1170,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
       errDisp.json.statusCode >= 400 && errDisp.json.statusCode < 500,
       `POST /api/dispatch (${label}) must return 4xx statusCode (got ${errDisp.json.statusCode})`,
     );
-    assert.equal(errDisp.json.serverInfo.apiRevision, 35);
+    assert.equal(errDisp.json.serverInfo.apiRevision, 36);
   }
   assert.equal(ls.createCalls.length, beforeCreateCalls, 'Fail-fast dispatch MUST NOT call LS CreateConversation');
   assert.deepEqual(
@@ -1192,7 +1192,7 @@ test('Issue #39 Stage 2 Sidecar HTTP API E2E: /api/state parity, /api/tasks, POS
     },
   });
   assert.equal(okDisp.json.ok, true, JSON.stringify(okDisp.json));
-  assert.equal(okDisp.json.serverInfo.apiRevision, 35);
+  assert.equal(okDisp.json.serverInfo.apiRevision, 36);
   assert.equal(okDisp.json.thread.taskId, taskA1Key);
   assert.equal(okDisp.json.thread.taskLocalId, 'tsk-001');
   assert.equal(ls.createCalls.length, beforeCreateCalls + 1);
@@ -1645,7 +1645,7 @@ test('POST /api/task_action archiveThreads=true safely archives idle/clean-merge
     const rej = await sidecar.request('/api/task_action', { method: 'POST', body });
     assert.equal(rej.json.ok, false, `archiveThreads=true ${label} must fail closed`);
     assert.ok(rej.json.statusCode >= 400 && rej.json.statusCode < 500);
-    assert.equal(rej.json.serverInfo.apiRevision, 35);
+    assert.equal(rej.json.serverInfo.apiRevision, 36);
   }
   const regAfterFailClosed = store.loadRegistry({ bypassCache: true });
   assert.equal(regAfterFailClosed.tasks[taskBKey].status, 'active');
@@ -1668,7 +1668,7 @@ test('POST /api/task_action archiveThreads=true safely archives idle/clean-merge
   assert.equal(defaultRes.json.task.status, 'archived');
   assert.equal(defaultRes.json.archiveThreads, undefined);
   assert.equal(defaultRes.json.threadArchiveSummary, undefined);
-  assert.equal(defaultRes.json.serverInfo.apiRevision, 35);
+  assert.equal(defaultRes.json.serverInfo.apiRevision, 36);
   assert.equal(store.loadRegistry({ bypassCache: true }).threads['pt-aaaa1111-thr-007'].archived, false);
 
   // C. archiveThreads: true archives idle readonly + clean merged worktree, preserves dirty/unmerged worktree, skips running/live-running/bg-task threads
@@ -1686,7 +1686,7 @@ test('POST /api/task_action archiveThreads=true safely archives idle/clean-merge
   assert.equal(withThreadsRes.json.action, 'archive');
   assert.equal(withThreadsRes.json.archiveThreads, true);
   assert.equal(withThreadsRes.json.task.status, 'archived');
-  assert.equal(withThreadsRes.json.serverInfo.apiRevision, 35);
+  assert.equal(withThreadsRes.json.serverInfo.apiRevision, 36);
 
   const summary = withThreadsRes.json.threadArchiveSummary;
   assert.ok(summary);
@@ -2014,7 +2014,7 @@ test('POST /api/task_action archiveThreads=true Fail-Closed on LS timeout/500/un
   }
 });
 
-test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels CRUD, fail-closed 400, and /api/state archivedTasksDigest parity (rev 35)', async (t) => {
+test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels CRUD, fail-closed 400, and /api/state archivedTasksDigest parity (rev 36)', async (t) => {
   const env = createTempEnv(t, 'pt-sidecar-labels-');
   const repoA = join(env.tempRoot, 'repo-labels-http');
   initGitRepo(repoA);
@@ -2105,8 +2105,8 @@ test('Issue #76 Phase 1 Sidecar HTTP API: /api/tasks & /api/task_action labels C
   });
   assert.equal(create1.status, 200);
   assert.equal(create1.json.ok, true);
-  assert.equal(create1.json.serverInfo.apiRevision, 35);
-  assert.equal(create1.json.serverInfo.capabilities.length, 45);
+  assert.equal(create1.json.serverInfo.apiRevision, 36);
+  assert.equal(create1.json.serverInfo.capabilities.length, 46);
   assert.deepEqual(create1.json.task.labels, ['v2.8.0', 'Backend']);
   assert.equal(create1.json.task.issueRef, 'https://github.com/agy-plugins/APT/issues/76');
 

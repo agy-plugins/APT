@@ -575,7 +575,7 @@ function createSettingsTabsDomHarness({
       },
     },
     serverInfo: {
-      apiRevision: 35,
+      apiRevision: 36,
       capabilities: [
         'compact_state_payload',
         'watchdog_patrol',
@@ -584,6 +584,7 @@ function createSettingsTabsDomHarness({
         'claude_ssh_transport',
         'claude_ssh_remote_mirror',
         'claude_ssh_mirror_filters',
+        'claude_ssh_mirror_content_scan_toggle',
         'task_dossier_background_refresh',
         'task_dossier_review_approval',
         'dual_install_guard',
