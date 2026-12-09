@@ -1775,12 +1775,30 @@
       coordTaskErrLabelTooLong: (max) => `Each label must not exceed ${max} characters.`,
       coordTaskErrLabelInvalidChars: 'Labels cannot contain control characters or middle dot.',
       coordTaskErrLabelDuplicate: (lbl) => `Label "${lbl}" already exists (case-insensitive).`,
-      archivedSearchPh: 'Search archived tasks or threads…',
+      archivedSearchPh: 'Search archived tasks, threads, or label: / is:task…',
       archivedSearchClearAria: 'Clear search query',
       archivedFilterResetBtn: 'Clear filters',
       archivedLabelFilterAria: 'Filter archived items by labels',
       archivedLabelPillTip: (lbl, active) =>
         active ? `Remove label filter "${lbl}"` : `Filter archived items by "${lbl}"`,
+      archivedLabelMenuBtn: 'Labels',
+      archivedLabelMenuTip: (count) =>
+        count > 0 ? `Filter by labels (${count} selected)` : 'Filter archived items by labels',
+      archivedLabelMenuAria: 'Filter archived items by labels',
+      archivedLabelPopTitle: 'Filter by label',
+      archivedLabelPopClearBtn: 'Clear',
+      archivedLabelPopCloseAria: 'Close label filter menu',
+      archivedLabelMenuSearchPh: 'Filter labels…',
+      archivedLabelMenuEmptyAll: 'No labels found in archived items yet.',
+      archivedLabelMenuEmptyMatch: (q) => `No labels matching "${q}".`,
+      archivedLabelMenuItemCountTip: (n) => `${n} archived ${n === 1 ? 'item' : 'items'}`,
+      archivedLabelMoreBtn: (n) => `+${n} more`,
+      archivedLabelMoreTip: (n, preview) =>
+        preview ? `Show ${n} more labels (${preview})` : `Show ${n} more labels`,
+      coordTaskLabelsExpandTip: (n, preview) =>
+        preview ? `Show ${n} more labels (${preview})` : `Show ${n} more labels`,
+      coordTaskLabelsCollapseBtn: 'Collapse',
+      coordTaskLabelsCollapseTip: 'Collapse extra labels',
       archivedSearchStatsText: (tasksMatched, threadsMatched) =>
         `Matched ${tasksMatched} archived ${tasksMatched === 1 ? 'task' : 'tasks'}, ${threadsMatched} archived ${threadsMatched === 1 ? 'thread' : 'threads'}`,
       archivedSearchStatsThreadsOnlyText: (threadsMatched) =>
@@ -4146,12 +4164,30 @@
       coordTaskErrLabelTooLong: (max) => `单个标签长度不能超过 ${max} 个字符。`,
       coordTaskErrLabelInvalidChars: '标签不可包含控制字符或中圆点分隔符。',
       coordTaskErrLabelDuplicate: (lbl) => `标签「${lbl}」已存在（不区分大小写）。`,
-      archivedSearchPh: '搜索已归档任务或线程…',
+      archivedSearchPh: '搜索已归档任务、线程，支持 label: / is:task…',
       archivedSearchClearAria: '清空搜索关键词',
       archivedFilterResetBtn: '清空筛选',
       archivedLabelFilterAria: '按标签交集筛选已归档项目',
       archivedLabelPillTip: (lbl, active) =>
         active ? `取消筛选标签「${lbl}」` : `按标签「${lbl}」筛选已归档项`,
+      archivedLabelMenuBtn: '标签',
+      archivedLabelMenuTip: (count) =>
+        count > 0 ? `按标签筛选（已选 ${count} 项）` : '按标签筛选已归档项',
+      archivedLabelMenuAria: '按标签筛选已归档项',
+      archivedLabelPopTitle: '按标签筛选',
+      archivedLabelPopClearBtn: '清除',
+      archivedLabelPopCloseAria: '关闭标签筛选面板',
+      archivedLabelMenuSearchPh: '筛选标签…',
+      archivedLabelMenuEmptyAll: '当前已归档项目中暂无可用标签。',
+      archivedLabelMenuEmptyMatch: (q) => `未找到匹配「${q}」的标签。`,
+      archivedLabelMenuItemCountTip: (n) => `命中 ${n} 个已归档项`,
+      archivedLabelMoreBtn: (n) => `+${n} 更多`,
+      archivedLabelMoreTip: (n, preview) =>
+        preview ? `展开其余 ${n} 个标签（${preview}）` : `展开其余 ${n} 个标签`,
+      coordTaskLabelsExpandTip: (n, preview) =>
+        preview ? `展开其余 ${n} 个标签（${preview}）` : `展开其余 ${n} 个标签`,
+      coordTaskLabelsCollapseBtn: '收起',
+      coordTaskLabelsCollapseTip: '收起多余标签',
       archivedSearchStatsText: (tasksMatched, threadsMatched) =>
         `命中 ${tasksMatched} 个已归档任务，${threadsMatched} 条已归档线程`,
       archivedSearchStatsThreadsOnlyText: (threadsMatched) =>
@@ -6485,12 +6521,30 @@
       coordTaskErrLabelTooLong: (max) => `單個標籤長度不能超過 ${max} 個字元。`,
       coordTaskErrLabelInvalidChars: '標籤不可包含控制字元或中圓點分隔符號。',
       coordTaskErrLabelDuplicate: (lbl) => `標籤「${lbl}」已存在（不區分大小寫）。`,
-      archivedSearchPh: '搜尋已封存任務或執行緒…',
+      archivedSearchPh: '搜尋已封存任務、執行緒，支援 label: / is:task…',
       archivedSearchClearAria: '清空搜尋關鍵字',
       archivedFilterResetBtn: '清空篩選',
       archivedLabelFilterAria: '依標籤交集篩選已封存項目',
       archivedLabelPillTip: (lbl, active) =>
         active ? `取消篩選標籤「${lbl}」` : `依標籤「${lbl}」篩選已封存項目`,
+      archivedLabelMenuBtn: '標籤',
+      archivedLabelMenuTip: (count) =>
+        count > 0 ? `依標籤篩選（已選 ${count} 項）` : '依標籤篩選已封存項目',
+      archivedLabelMenuAria: '依標籤篩選已封存項目',
+      archivedLabelPopTitle: '依標籤篩選',
+      archivedLabelPopClearBtn: '清除',
+      archivedLabelPopCloseAria: '關閉標籤篩選面板',
+      archivedLabelMenuSearchPh: '篩選標籤…',
+      archivedLabelMenuEmptyAll: '目前已封存項目中暫無可用標籤。',
+      archivedLabelMenuEmptyMatch: (q) => `未找到符合「${q}」的標籤。`,
+      archivedLabelMenuItemCountTip: (n) => `命中 ${n} 個已封存項目`,
+      archivedLabelMoreBtn: (n) => `+${n} 更多`,
+      archivedLabelMoreTip: (n, preview) =>
+        preview ? `展開其餘 ${n} 個標籤（${preview}）` : `展開其餘 ${n} 個標籤`,
+      coordTaskLabelsExpandTip: (n, preview) =>
+        preview ? `展開其餘 ${n} 個標籤（${preview}）` : `展開其餘 ${n} 個標籤`,
+      coordTaskLabelsCollapseBtn: '收合',
+      coordTaskLabelsCollapseTip: '收合多餘標籤',
       archivedSearchStatsText: (tasksMatched, threadsMatched) =>
         `命中 ${tasksMatched} 個已封存任務，${threadsMatched} 條已封存執行緒`,
       archivedSearchStatsThreadsOnlyText: (threadsMatched) =>
@@ -7359,6 +7413,9 @@
   let boardGroupMode = readBoardGroupModePref(); // 'grouped' | 'flat'
   const collapsedTaskIds = new Set();
   const expandedArchivedTaskThreadIds = new Set();
+  const expandedTaskLabelKeys = new Set();
+  const ARCHIVED_QUICK_LABELS_LIMIT = 6;
+  const TASK_CARD_VISIBLE_LABELS_LIMIT = 4;
   let ungroupedTasksCollapsed = false;
   let archivedTaskFilter = 'all'; // 'all' | 'ungrouped' | <taskKey>
   let archivedTasksSectionExpanded = false;
@@ -7386,6 +7443,12 @@
   let archivedSearchImeComposing = false;
   let archivedSearchImeScopeEpoch = -1;
   let archivedSearchToolbarKey = '';
+  let archivedLabelPopoverOpen = false;
+  let archivedLabelMenuFilterQuery = '';
+  let archivedLabelMenuActiveIdx = -1;
+  let archivedLabelMenuImeComposing = false;
+  let archivedLabelMenuRenderKey = '';
+  let archivedLabelPopoverDocBound = false;
   let archivedTasksVisibleLimit = ARCHIVED_TASKS_PAGE_SIZE;
   let archivedTasksObserver = null;
   let archivedThreadsObserver = null;
@@ -8921,6 +8984,10 @@
   const elArchivedSearchInput = document.getElementById('archived-search-input');
   const elBtnArchivedSearchClear = document.getElementById('btn-archived-search-clear');
   const elBtnArchivedFilterReset = document.getElementById('btn-archived-filter-reset');
+  const elArchivedLabelMenuBtn = document.getElementById('btn-archived-label-menu');
+  const elArchivedLabelPopover = document.getElementById('archived-label-popover');
+  const elArchivedLabelMenuInput = document.getElementById('archived-label-menu-input');
+  const elArchivedLabelMenuList = document.getElementById('archived-label-menu-list');
   const elArchivedLabelFilterBar = document.getElementById('archived-label-filter-bar');
   const elArchivedSearchStats = document.getElementById('archived-search-stats');
   const elArchivedTasksSection = document.getElementById('archived-tasks-section');
@@ -9139,6 +9206,15 @@
     }
     if (typeof archivedSearchImeComposing !== 'undefined') archivedSearchImeComposing = false;
     if (typeof archivedSearchToolbarKey !== 'undefined') archivedSearchToolbarKey = '';
+    if (typeof closeArchivedLabelPopover === 'function') {
+      closeArchivedLabelPopover({ restoreFocus: false });
+    } else {
+      if (typeof archivedLabelPopoverOpen !== 'undefined') archivedLabelPopoverOpen = false;
+      if (typeof archivedLabelMenuFilterQuery !== 'undefined') archivedLabelMenuFilterQuery = '';
+      if (typeof archivedLabelMenuActiveIdx !== 'undefined') archivedLabelMenuActiveIdx = -1;
+      if (typeof archivedLabelMenuImeComposing !== 'undefined') archivedLabelMenuImeComposing = false;
+      if (typeof archivedLabelMenuRenderKey !== 'undefined') archivedLabelMenuRenderKey = '';
+    }
     if (typeof disconnectArchivedLazyObservers === 'function') {
       disconnectArchivedLazyObservers();
     }
@@ -9903,6 +9979,14 @@
     }
     if (typeof syncArchivedSearchToolbar === 'function') {
       syncArchivedSearchToolbar(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    }
+    if (
+      typeof archivedLabelPopoverOpen !== 'undefined' &&
+      archivedLabelPopoverOpen &&
+      typeof renderArchivedLabelPopover === 'function'
+    ) {
+      archivedLabelMenuRenderKey = '';
+      renderArchivedLabelPopover(typeof lastSnap !== 'undefined' ? lastSnap : null);
     }
     if (typeof renderArchivedTasksSection === 'function') {
       renderArchivedTasksSection(lastSnap);
@@ -14164,6 +14248,9 @@
     if (typeof expandedArchivedTaskThreadIds !== 'undefined') {
       expandedArchivedTaskThreadIds.clear();
     }
+    if (typeof expandedTaskLabelKeys !== 'undefined') {
+      expandedTaskLabelKeys.clear();
+    }
     if (typeof ungroupedTasksCollapsed !== 'undefined') ungroupedTasksCollapsed = false;
     if (typeof archivedTaskFilter !== 'undefined') archivedTaskFilter = 'all';
     if (typeof archivedTasksSectionExpanded !== 'undefined') {
@@ -14208,6 +14295,15 @@
     }
     if (typeof archivedSearchImeComposing !== 'undefined') archivedSearchImeComposing = false;
     if (typeof archivedSearchToolbarKey !== 'undefined') archivedSearchToolbarKey = '';
+    if (typeof closeArchivedLabelPopover === 'function') {
+      closeArchivedLabelPopover({ restoreFocus: false });
+    } else {
+      if (typeof archivedLabelPopoverOpen !== 'undefined') archivedLabelPopoverOpen = false;
+      if (typeof archivedLabelMenuFilterQuery !== 'undefined') archivedLabelMenuFilterQuery = '';
+      if (typeof archivedLabelMenuActiveIdx !== 'undefined') archivedLabelMenuActiveIdx = -1;
+      if (typeof archivedLabelMenuImeComposing !== 'undefined') archivedLabelMenuImeComposing = false;
+      if (typeof archivedLabelMenuRenderKey !== 'undefined') archivedLabelMenuRenderKey = '';
+    }
     if (typeof disconnectArchivedLazyObservers === 'function') {
       disconnectArchivedLazyObservers();
     }
@@ -14469,14 +14565,72 @@
     return labels;
   }
 
-  function renderTaskLabelsHtml(task, { clickableFilter = false, selectedSet = null } = {}) {
+  function renderTaskLabelsHtml(
+    task,
+    {
+      clickableFilter = false,
+      selectedSet = null,
+      maxVisible = typeof TASK_CARD_VISIBLE_LABELS_LIMIT === 'number' ? TASK_CARD_VISIBLE_LABELS_LIMIT : 4,
+      taskKey = '',
+      expanded = null,
+    } = {},
+  ) {
     const labels = normalizeClientTaskLabels(task?.labels);
     if (!labels.length) return '';
     const issueDedupe = getTaskIssueDedupeLowerKeys(task?.issueRef);
     const filtered = labels.filter((lbl) => !issueDedupe.has(lbl.toLowerCase()));
     if (!filtered.length) return '';
     const t = typeof L === 'function' ? L() : {};
-    return filtered
+
+    const rawIssue = String(task?.issueRef || '').trim();
+    let hasIssueSlot = false;
+    if (rawIssue) {
+      const issueCheck =
+        typeof validateClientTaskIssueRefInput === 'function'
+          ? validateClientTaskIssueRefInput(rawIssue)
+          : null;
+      if (issueCheck?.ok || !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawIssue)) {
+        // eslint-disable-next-line no-control-regex
+        const plainIssue = rawIssue.replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
+        if (plainIssue) hasIssueSlot = true;
+      }
+    }
+
+    const effectiveKey = String(taskKey || task?.taskKey || task?.localId || '').trim();
+    const isExpanded =
+      expanded !== null && expanded !== undefined
+        ? Boolean(expanded)
+        : Boolean(
+            effectiveKey &&
+              typeof expandedTaskLabelKeys !== 'undefined' &&
+              expandedTaskLabelKeys.has(effectiveKey),
+          );
+    const parsedMax = Number(maxVisible);
+    const capTotal = Number.isFinite(parsedMax) && parsedMax > 0 ? Math.floor(parsedMax) : 0;
+    const labelSlotsCap = capTotal > 0 ? (hasIssueSlot ? Math.max(1, capTotal - 1) : capTotal) : 0;
+
+    let ordered = filtered;
+    if (
+      selectedSet &&
+      typeof selectedSet.has === 'function' &&
+      selectedSet.size > 0 &&
+      labelSlotsCap > 0 &&
+      filtered.length > labelSlotsCap
+    ) {
+      const selFirst = [];
+      const rest = [];
+      for (const lbl of filtered) {
+        if (selectedSet.has(lbl.toLowerCase())) selFirst.push(lbl);
+        else rest.push(lbl);
+      }
+      ordered = [...selFirst, ...rest];
+    }
+
+    const canTruncate = Boolean(labelSlotsCap > 0 && ordered.length > labelSlotsCap);
+    const visibleList = canTruncate && !isExpanded ? ordered.slice(0, labelSlotsCap) : ordered;
+    const hiddenList = canTruncate && !isExpanded ? ordered.slice(labelSlotsCap) : [];
+
+    const pillsHtml = visibleList
       .map((lbl) => {
         const cls = classifyTaskLabelClass(lbl);
         if (clickableFilter) {
@@ -14492,6 +14646,21 @@
         return `<span class="pt-ctask-label${cls ? ` ${cls}` : ''}" title="${esc(lbl)}">${esc(lbl)}</span>`;
       })
       .join('');
+
+    if (!canTruncate) return pillsHtml;
+
+    if (hiddenList.length > 0) {
+      const preview = hiddenList.join(', ');
+      const moreTip =
+        typeof t.coordTaskLabelsExpandTip === 'function'
+          ? t.coordTaskLabelsExpandTip(hiddenList.length, preview)
+          : `${hiddenList.length}: ${preview}`;
+      return `${pillsHtml}<button type="button" class="pt-ctask-label-pill is-more tabular" data-action="coord-task-labels-toggle" data-task-key="${esc(effectiveKey)}" aria-expanded="false" title="${esc(moreTip)}">+${hiddenList.length}</button>`;
+    }
+
+    const collapseLbl = t.coordTaskLabelsCollapseBtn || 'Collapse';
+    const collapseTip = t.coordTaskLabelsCollapseTip || collapseLbl;
+    return `${pillsHtml}<button type="button" class="pt-ctask-label-pill is-less" data-action="coord-task-labels-toggle" data-task-key="${esc(effectiveKey)}" aria-expanded="true" title="${esc(collapseTip)}">${esc(collapseLbl)}</button>`;
   }
 
   function getTaskStatusBadgeInfo(status, t = L()) {
@@ -14804,7 +14973,15 @@
 
   function shouldAutoRefreshArchivedTasksSection(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
     if (typeof supportsCoordinatorTasks !== 'function' || !supportsCoordinatorTasks()) return false;
-    if (typeof archivedTasksSectionExpanded === 'undefined' || !archivedTasksSectionExpanded) {
+    if (typeof archivedSubtab !== 'undefined' && archivedSubtab !== 'threads') return false;
+    const isExpanded =
+      typeof archivedTasksSectionExpanded !== 'undefined' && Boolean(archivedTasksSectionExpanded);
+    const labelsCap =
+      typeof supportsCoordinatorTaskLabels === 'function' && supportsCoordinatorTaskLabels();
+    const hasArchivedItems = Boolean(
+      Number(snap?.archivedTasksCount || 0) > 0 || Number(snap?.archivedCount || 0) > 0,
+    );
+    if (!isExpanded && !(labelsCap && hasArchivedItems)) {
       return false;
     }
     const scopeKey = String(snap?.scopeKey || activeScopeKey || '');
@@ -14938,7 +15115,7 @@
                 selectedLabels: archivedSelectedLabels,
                 taskByKey:
                   typeof buildArchivedTaskLookupMaps === 'function'
-                    ? buildArchivedTaskLookupMaps(curSnapObj, arch).taskByKey
+                    ? buildArchivedTaskLookupMaps(curSnapObj, arch).taskByAnyId
                     : null,
               },
             );
@@ -15266,7 +15443,16 @@
     const isBusy = typeof taskBusyKeys !== 'undefined' && taskBusyKeys.has(taskKey);
     const stInfo = getTaskStatusBadgeInfo(task.status, t);
     const issueHtml = renderTaskIssueRefHtml(task.issueRef);
-    const labelsHtml = typeof renderTaskLabelsHtml === 'function' ? renderTaskLabelsHtml(task) : '';
+    const labelsHtml =
+      typeof renderTaskLabelsHtml === 'function'
+        ? renderTaskLabelsHtml(task, {
+            maxVisible:
+              typeof TASK_CARD_VISIBLE_LABELS_LIMIT === 'number'
+                ? TASK_CARD_VISIBLE_LABELS_LIMIT
+                : 4,
+            taskKey,
+          })
+        : '';
     const runningCnt = threadsForTask.filter((x) => x && x.bucket === 'working').length;
     const waitingCnt = threadsForTask.filter((x) => x && x.bucket === 'waiting').length;
     const activeCnt = threadsForTask.length;
@@ -15956,12 +16142,132 @@
     return obs;
   }
 
+  function parseArchivedSearchQuery(rawQuery) {
+    const raw = String(rawQuery || '');
+    const includeLabels = [];
+    const includeLabelSet = new Set();
+    const excludeLabels = [];
+    const excludeLabelSet = new Set();
+    const taskFilters = [];
+    const taskFilterSet = new Set();
+    const textTokens = [];
+    let onlyTasks = false;
+    let onlyThreads = false;
+    let requirePendingWorktree = false;
+    let conflictKind = false;
+
+    const len = raw.length;
+    let i = 0;
+    while (i < len) {
+      while (i < len && /\s/.test(raw[i])) i += 1;
+      if (i >= len) break;
+      let token = '';
+      let hasQuote = false;
+      let quoteChar = '';
+      while (i < len) {
+        const ch = raw[i];
+        if (quoteChar) {
+          if (ch === quoteChar) {
+            quoteChar = '';
+          } else {
+            token += ch;
+          }
+          i += 1;
+          continue;
+        }
+        if (/\s/.test(ch)) break;
+        if ((ch === '"' || ch === "'") && (token.length === 0 || token.endsWith(':'))) {
+          quoteChar = ch;
+          hasQuote = true;
+          i += 1;
+          continue;
+        }
+        token += ch;
+        i += 1;
+      }
+      const trimmed = token.trim();
+      if (!trimmed) continue;
+
+      const qMatch = !hasQuote
+        ? trimmed.match(/^(-?)(label|tag|is|type|task):(.*)$/i)
+        : trimmed.match(/^(-?)(label|tag|is|type|task):([\s\S]*)$/i);
+      if (qMatch) {
+        const neg = qMatch[1] === '-';
+        const key = qMatch[2].toLowerCase();
+        const val = String(qMatch[3] || '').trim();
+        const valLower = val.toLowerCase();
+        if (key === 'label' || key === 'tag') {
+          if (!valLower) continue;
+          if (neg) {
+            if (!excludeLabelSet.has(valLower)) {
+              excludeLabelSet.add(valLower);
+              excludeLabels.push(val);
+            }
+          } else if (!includeLabelSet.has(valLower)) {
+            includeLabelSet.add(valLower);
+            includeLabels.push(val);
+          }
+          continue;
+        }
+        if ((key === 'is' || key === 'type') && !neg) {
+          if (!valLower) continue;
+          if (valLower === 'task' || valLower === 'tasks') {
+            if (onlyThreads || requirePendingWorktree) conflictKind = true;
+            onlyTasks = true;
+            continue;
+          }
+          if (valLower === 'thread' || valLower === 'threads') {
+            if (onlyTasks) conflictKind = true;
+            onlyThreads = true;
+            continue;
+          }
+          if (valLower === 'worktree' || valLower === 'wt' || valLower === 'pending_worktree') {
+            if (onlyTasks) conflictKind = true;
+            requirePendingWorktree = true;
+            continue;
+          }
+        }
+        if (key === 'task' && !neg) {
+          if (!valLower) continue;
+          if (!taskFilterSet.has(valLower)) {
+            taskFilterSet.add(valLower);
+            taskFilters.push(val);
+          }
+          continue;
+        }
+      }
+
+      const textLower = trimmed.toLowerCase();
+      if (textLower) textTokens.push(textLower);
+    }
+
+    const hasQualifiers = Boolean(
+      includeLabels.length ||
+        excludeLabels.length ||
+        taskFilters.length ||
+        onlyTasks ||
+        onlyThreads ||
+        requirePendingWorktree ||
+        conflictKind,
+    );
+    return {
+      includeLabels,
+      includeLabelLower: [...includeLabelSet],
+      excludeLabels,
+      excludeLabelLower: [...excludeLabelSet],
+      taskFilters,
+      taskFilterLower: [...taskFilterSet],
+      textTokens,
+      onlyTasks,
+      onlyThreads,
+      requirePendingWorktree,
+      conflictKind,
+      hasQualifiers,
+    };
+  }
+
   function tokenizeArchivedSearchQuery(rawQuery) {
-    return String(rawQuery || '')
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean);
+    return parseArchivedSearchQuery(rawQuery).textTokens;
   }
 
   function normalizeArchivedSelectedLabels(rawLabels) {
@@ -16018,36 +16324,140 @@
     );
   }
 
+  function resolveArchivedThreadParentTask(th, taskLookup) {
+    if (!th || !taskLookup || typeof taskLookup.get !== 'function') return null;
+    const refs = [
+      String(th.taskId || '').trim(),
+      String(th.taskLocalId || '').trim(),
+    ].filter(Boolean);
+    for (const ref of refs) {
+      const hit = taskLookup.get(ref);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
   function buildArchivedTaskLookupMaps(snap = typeof lastSnap !== 'undefined' ? lastSnap : null, archivedThreadsOverride = null) {
     const taskByKey = new Map();
-    if (typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks)) {
-      for (const tk of cachedAllTasks) {
-        if (tk?.taskKey) taskByKey.set(tk.taskKey, tk);
+    const taskByAnyId = new Map();
+    const registerTask = (tk) => {
+      if (!tk || typeof tk !== 'object') return;
+      const canonical = String(tk.taskKey || tk.localId || tk.id || '').trim();
+      if (!canonical) return;
+      taskByKey.set(canonical, tk);
+      for (const k of [tk.taskKey, tk.localId, tk.id]) {
+        const clean = String(k || '').trim();
+        if (clean) taskByAnyId.set(clean, tk);
       }
+    };
+    if (typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks)) {
+      for (const tk of cachedAllTasks) registerTask(tk);
     }
     const activeTasks = typeof getActiveSnapTasks === 'function' ? getActiveSnapTasks(snap) : [];
-    for (const tk of activeTasks) {
-      if (tk?.taskKey) taskByKey.set(tk.taskKey, tk);
-    }
+    for (const tk of activeTasks) registerTask(tk);
+
     const archList = Array.isArray(archivedThreadsOverride)
       ? archivedThreadsOverride.filter((x) => Boolean(x && x.purpose !== 'task_dossier_refresh'))
       : getVisibleArchivedThreads(snap);
+    const snapScopeKey = String(snap?.scopeKey || '');
+    const inlineArchAvail = (
+      snap?.threads ||
+      (typeof cachedThreads !== 'undefined' ? cachedThreads : []) ||
+      []
+    ).some((x) => x && x.archived);
+    const cachedArchAvail = Boolean(
+      typeof cachedArchivedLoaded !== 'undefined' &&
+        cachedArchivedLoaded &&
+        (!snapScopeKey || !cachedArchivedScopeKey || cachedArchivedScopeKey === snapScopeKey),
+    );
+    const archivedThreadsReady = Boolean(
+      Array.isArray(archivedThreadsOverride) || inlineArchAvail || cachedArchAvail,
+    );
+
     const threadsByTaskKey = new Map();
     for (const th of archList) {
-      const tkKey = String(th?.taskId || '').trim();
+      const parent = resolveArchivedThreadParentTask(th, taskByAnyId);
+      const tkKey = parent
+        ? String(parent.taskKey || parent.localId || parent.id || '').trim()
+        : String(th?.taskId || th?.taskLocalId || '').trim();
       if (!tkKey) continue;
       if (!threadsByTaskKey.has(tkKey)) threadsByTaskKey.set(tkKey, []);
       threadsByTaskKey.get(tkKey).push(th);
     }
-    return { taskByKey, threadsByTaskKey, archivedThreads: archList };
+    return { taskByKey, taskByAnyId, threadsByTaskKey, archivedThreads: archList, archivedThreadsReady };
   }
 
-  function collectArchivedFilterLabelPool(allTasks = [], selectedLabels = []) {
-    const archivedTasks = (Array.isArray(allTasks) ? allTasks : []).filter(
-      (tk) => tk && tk.status === 'archived',
-    );
+  function collectArchivedFilterLabelPool(allTasks = [], selectedLabels = [], opts = null) {
+    const options =
+      typeof opts === 'number'
+        ? { maxPills: opts }
+        : opts && typeof opts === 'object'
+          ? opts
+          : {};
+    const explicitMax = Number(options.maxPills);
+    const maxLimit =
+      Number.isFinite(explicitMax) && explicitMax > 0 ? Math.floor(explicitMax) : Infinity;
+
+    const threadsByTaskKey =
+      options.threadsByTaskKey && typeof options.threadsByTaskKey.get === 'function'
+        ? options.threadsByTaskKey
+        : null;
+    const archivedThreadsReady = Boolean(options.archivedThreadsReady);
+
+    const dedupedTasks = new Map();
+    let anonSeq = 0;
+    for (const tk of Array.isArray(allTasks) ? allTasks : []) {
+      if (!tk || typeof tk !== 'object') continue;
+      const key = String(tk.taskKey || tk.localId || tk.id || '').trim();
+      if (!key) {
+        anonSeq += 1;
+        dedupedTasks.set(`__anon_${anonSeq}`, tk);
+      } else {
+        dedupedTasks.set(key, tk);
+      }
+    }
+
     const counts = new Map();
-    for (const tk of archivedTasks) {
+    for (const [tkKey, tk] of dedupedTasks.entries()) {
+      const isArchivedTask = tk.status === 'archived';
+      const lookupKeys = new Set(
+        [tkKey, tk.taskKey, tk.localId, tk.id]
+          .map((x) => String(x || '').trim())
+          .filter((x) => x && !x.startsWith('__anon_')),
+      );
+      let linkedThreads = null;
+      if (threadsByTaskKey) {
+        linkedThreads = [];
+        const seenThIds = new Set();
+        for (const lk of lookupKeys) {
+          const hit = threadsByTaskKey.get(lk);
+          if (!Array.isArray(hit)) continue;
+          for (const th of hit) {
+            const tid = String(th?.threadId || th?.localId || '').trim();
+            if (tid && seenThIds.has(tid)) continue;
+            if (tid) seenThIds.add(tid);
+            linkedThreads.push(th);
+          }
+        }
+      }
+      const fallbackArchCount = Math.max(0, Number(tk.counts?.archived) || 0);
+      const hasArchivedThreads =
+        linkedThreads !== null
+          ? linkedThreads.length > 0 || (!archivedThreadsReady && fallbackArchCount > 0)
+          : fallbackArchCount > 0;
+      if (!isArchivedTask && !hasArchivedThreads) {
+        continue;
+      }
+
+      const taskCountAdd = isArchivedTask ? 1 : 0;
+      const threadCountAdd =
+        linkedThreads !== null
+          ? linkedThreads.length > 0 || archivedThreadsReady
+            ? linkedThreads.length
+            : fallbackArchCount
+          : fallbackArchCount;
+      const hitDelta = taskCountAdd + threadCountAdd;
+
       const eff = getTaskEffectiveLabels(tk);
       const taskSeen = new Set();
       for (const lbl of eff) {
@@ -16056,42 +16466,94 @@
         taskSeen.add(lower);
         const existing = counts.get(lower);
         if (existing) {
-          existing.count += 1;
+          existing.count += hitDelta;
+          existing.taskCount += taskCountAdd;
+          existing.threadCount += threadCountAdd;
+          existing.sourceTaskCount += 1;
         } else {
-          counts.set(lower, { label: lbl, lower, count: 1 });
+          counts.set(lower, {
+            label: lbl,
+            lower,
+            count: hitDelta,
+            taskCount: taskCountAdd,
+            threadCount: threadCountAdd,
+            sourceTaskCount: 1,
+          });
         }
       }
     }
+
     for (const sel of normalizeArchivedSelectedLabels(selectedLabels)) {
       const lower = sel.toLowerCase();
       if (!counts.has(lower)) {
-        counts.set(lower, { label: sel, lower, count: 0 });
+        counts.set(lower, {
+          label: sel,
+          lower,
+          count: 0,
+          taskCount: 0,
+          threadCount: 0,
+          sourceTaskCount: 0,
+        });
       }
     }
-    const selectedSet = new Set(normalizeArchivedSelectedLabels(selectedLabels).map((s) => s.toLowerCase()));
+
+    const selectedSet = new Set(
+      normalizeArchivedSelectedLabels(selectedLabels).map((s) => s.toLowerCase()),
+    );
+    const isSingleIssueRef = (item) =>
+      /^#\d+$/.test(String(item?.label || '').trim()) && Number(item?.sourceTaskCount || 0) <= 1;
+
     const sorted = [...counts.values()].sort((a, b) => {
       const aSel = selectedSet.has(a.lower) ? 1 : 0;
       const bSel = selectedSet.has(b.lower) ? 1 : 0;
       if (aSel !== bSel) return bSel - aSel;
+      const aSingleRef = isSingleIssueRef(a) ? 1 : 0;
+      const bSingleRef = isSingleIssueRef(b) ? 1 : 0;
+      if (aSingleRef !== bSingleRef) return aSingleRef - bSingleRef;
       if (a.count !== b.count) return b.count - a.count;
       return a.label.localeCompare(b.label);
     });
-    const maxPills = 24;
-    return sorted.slice(0, maxPills);
+
+    return Number.isFinite(maxLimit) ? sorted.slice(0, maxLimit) : sorted;
   }
 
   function filterArchivedTasks(archivedTasks, { query = '', selectedLabels = [], threadsByTaskKey = null } = {}) {
     const list = Array.isArray(archivedTasks) ? archivedTasks : [];
-    const tokens = tokenizeArchivedSearchQuery(query);
-    const reqLabels = normalizeArchivedSelectedLabels(selectedLabels).map((s) => s.toLowerCase());
-    if (!tokens.length && !reqLabels.length) return list;
+    const parsed = parseArchivedSearchQuery(query);
+    if (parsed.conflictKind || parsed.onlyThreads || parsed.requirePendingWorktree) {
+      return [];
+    }
+    const reqSet = new Set([
+      ...normalizeArchivedSelectedLabels(selectedLabels).map((s) => s.toLowerCase()),
+      ...parsed.includeLabelLower,
+    ]);
+    const reqLabels = [...reqSet];
+    const excludeLabels = parsed.excludeLabelLower;
+    const taskFilters = parsed.taskFilterLower;
+    const tokens = parsed.textTokens;
+    if (!tokens.length && !reqLabels.length && !excludeLabels.length && !taskFilters.length) {
+      return list;
+    }
 
     return list.filter((tk) => {
       if (!tk || typeof tk !== 'object') return false;
+      if (taskFilters.length > 0) {
+        const tkIds = new Set(
+          [getTaskLocalDisplayId(tk), tk.taskKey, tk.localId, tk.id]
+            .map((x) => String(x || '').trim().toLowerCase())
+            .filter(Boolean),
+        );
+        if (!taskFilters.every((tf) => tkIds.has(tf))) {
+          return false;
+        }
+      }
       const effLabels = getTaskEffectiveLabels(tk);
-      if (reqLabels.length > 0) {
+      if (reqLabels.length > 0 || excludeLabels.length > 0) {
         const lowerSet = new Set(effLabels.map((l) => l.toLowerCase()));
-        if (!reqLabels.every((req) => lowerSet.has(req))) {
+        if (reqLabels.length > 0 && !reqLabels.every((req) => lowerSet.has(req))) {
+          return false;
+        }
+        if (excludeLabels.length > 0 && excludeLabels.some((ex) => lowerSet.has(ex))) {
           return false;
         }
       }
@@ -16133,6 +16595,44 @@
     });
   }
 
+  function filterArchivedItems({
+    tasks = [],
+    threads = [],
+    query = '',
+    selectedLabels = [],
+    filterMode = 'all',
+    taskFilter = 'all',
+    taskByKey = null,
+    taskLookup = null,
+    threadsByTaskKey = null,
+    snap = typeof lastSnap !== 'undefined' ? lastSnap : null,
+  } = {}) {
+    const maps = !taskLookup || !threadsByTaskKey ? buildArchivedTaskLookupMaps(snap, threads) : null;
+    const effTaskLookup = taskLookup || taskByKey || maps?.taskByAnyId || maps?.taskByKey || null;
+    const effThreadsByTaskKey = threadsByTaskKey || maps?.threadsByTaskKey || null;
+    const archivedTasksOnly = (Array.isArray(tasks) ? tasks : []).filter(
+      (tk) => tk && tk.status === 'archived',
+    );
+    const matchedTasks = filterArchivedTasks(archivedTasksOnly, {
+      query,
+      selectedLabels,
+      threadsByTaskKey: effThreadsByTaskKey,
+    });
+    const matchedThreads =
+      typeof filterArchivedThreads === 'function'
+        ? filterArchivedThreads(threads, filterMode, taskFilter, {
+            query,
+            selectedLabels,
+            taskByKey: effTaskLookup,
+          })
+        : [];
+    return {
+      tasks: matchedTasks,
+      threads: matchedThreads,
+      parsed: parseArchivedSearchQuery(query),
+    };
+  }
+
   function buildArchivedTasksSectionRenderKey(snap, archivedTasks, filteredTasks, visLimit, curDetailStamp) {
     const q = typeof archivedSearchQuery !== 'undefined' ? String(archivedSearchQuery || '') : '';
     const selLabels =
@@ -16160,6 +16660,10 @@
       expanded:
         typeof expandedArchivedTaskThreadIds !== 'undefined'
           ? [...expandedArchivedTaskThreadIds].sort()
+          : [],
+      expandedTaskLabels:
+        typeof expandedTaskLabelKeys !== 'undefined'
+          ? [...expandedTaskLabelKeys].sort()
           : [],
       tasks: filteredTasks.slice(0, visLimit).map((tk) => {
         const tkKey = String(tk.taskKey || '');
@@ -16333,6 +16837,283 @@
     return true;
   }
 
+  function getArchivedLabelPopoverElements() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') {
+      return {};
+    }
+    return {
+      menuWrap: document.getElementById('archived-label-menu-wrap'),
+      menuBtn:
+        (typeof elArchivedLabelMenuBtn !== 'undefined' && elArchivedLabelMenuBtn) ||
+        document.getElementById('btn-archived-label-menu'),
+      menuLbl: document.getElementById('lbl-archived-label-menu'),
+      menuCnt: document.getElementById('cnt-archived-label-menu'),
+      popover:
+        (typeof elArchivedLabelPopover !== 'undefined' && elArchivedLabelPopover) ||
+        document.getElementById('archived-label-popover'),
+      popTitle: document.getElementById('lbl-archived-label-pop-title'),
+      popClearBtn: document.getElementById('btn-archived-label-pop-clear'),
+      popCloseBtn: document.getElementById('btn-archived-label-pop-close'),
+      popInput:
+        (typeof elArchivedLabelMenuInput !== 'undefined' && elArchivedLabelMenuInput) ||
+        document.getElementById('archived-label-menu-input'),
+      popList:
+        (typeof elArchivedLabelMenuList !== 'undefined' && elArchivedLabelMenuList) ||
+        document.getElementById('archived-label-menu-list'),
+    };
+  }
+
+  function syncArchivedLabelPopoverTriggerAria(isOpen) {
+    const { menuBtn } = getArchivedLabelPopoverElements();
+    const expandedStr = isOpen ? 'true' : 'false';
+    if (menuBtn) {
+      menuBtn.setAttribute?.('aria-expanded', expandedStr);
+    }
+    const barEl =
+      (typeof elArchivedLabelFilterBar !== 'undefined' && elArchivedLabelFilterBar) ||
+      (typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('archived-label-filter-bar')
+        : null);
+    const moreBtn = barEl?.querySelector?.('[data-action="arch-label-menu-open"]');
+    if (moreBtn) {
+      moreBtn.setAttribute?.('aria-expanded', expandedStr);
+    }
+  }
+
+  function getFilteredArchivedLabelMenuItems(pool, filterQuery = '') {
+    const list = Array.isArray(pool) ? pool : [];
+    const needle = String(filterQuery || '').trim().toLowerCase();
+    if (!needle) return list;
+    return list.filter((item) => item && String(item.label || '').toLowerCase().includes(needle));
+  }
+
+  function renderArchivedLabelPopover(
+    snap = typeof lastSnap !== 'undefined' ? lastSnap : null,
+    poolOverride = null,
+    selLabelsOverride = null,
+  ) {
+    const {
+      popover,
+      popTitle,
+      popClearBtn,
+      popCloseBtn,
+      popInput,
+      popList,
+    } = getArchivedLabelPopoverElements();
+    if (!popover || !popList) return;
+    if (typeof archivedLabelPopoverOpen === 'undefined' || !archivedLabelPopoverOpen) {
+      popover.hidden = true;
+      syncArchivedLabelPopoverTriggerAria(false);
+      return;
+    }
+
+    const t = typeof L === 'function' ? L() : {};
+    const selLabels = Array.isArray(selLabelsOverride)
+      ? normalizeArchivedSelectedLabels(selLabelsOverride)
+      : normalizeArchivedSelectedLabels(
+          typeof archivedSelectedLabels !== 'undefined' ? archivedSelectedLabels : [],
+        );
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const labelsCap =
+      typeof supportsCoordinatorTaskLabels === 'function' && supportsCoordinatorTaskLabels();
+
+    let pool = Array.isArray(poolOverride) ? poolOverride : null;
+    if (!pool) {
+      if (coordTasksCap && labelsCap) {
+        const maps = buildArchivedTaskLookupMaps(snap);
+        pool = collectArchivedFilterLabelPool([...maps.taskByKey.values()], selLabels, {
+          threadsByTaskKey: maps.threadsByTaskKey,
+          archivedThreadsReady: maps.archivedThreadsReady,
+        });
+      } else {
+        pool = [];
+      }
+    }
+
+    const rawFilter =
+      typeof archivedLabelMenuFilterQuery !== 'undefined' ? String(archivedLabelMenuFilterQuery || '') : '';
+    const filteredPool = getFilteredArchivedLabelMenuItems(pool, rawFilter);
+    let activeIdx =
+      typeof archivedLabelMenuActiveIdx === 'number' ? archivedLabelMenuActiveIdx : -1;
+    if (activeIdx >= filteredPool.length) {
+      activeIdx = filteredPool.length > 0 ? filteredPool.length - 1 : -1;
+      if (typeof archivedLabelMenuActiveIdx !== 'undefined') {
+        archivedLabelMenuActiveIdx = activeIdx;
+      }
+    }
+
+    popover.hidden = false;
+    syncArchivedLabelPopoverTriggerAria(true);
+    if (t.archivedLabelMenuAria) popover.setAttribute?.('aria-label', t.archivedLabelMenuAria);
+    if (popTitle) popTitle.textContent = t.archivedLabelPopTitle || 'Filter by label';
+    if (popClearBtn) {
+      popClearBtn.hidden = selLabels.length === 0;
+      popClearBtn.textContent = t.archivedLabelPopClearBtn || 'Clear';
+    }
+    if (popCloseBtn) {
+      const closeLabel = t.archivedLabelPopCloseAria || t.closeTip || 'Close';
+      popCloseBtn.title = closeLabel;
+      popCloseBtn.setAttribute?.('aria-label', closeLabel);
+    }
+    if (popInput) {
+      popInput.placeholder = t.archivedLabelMenuSearchPh || 'Filter labels...';
+      if (
+        (typeof document.activeElement === 'undefined' || document.activeElement !== popInput) &&
+        popInput.value !== rawFilter
+      ) {
+        popInput.value = rawFilter;
+      }
+      if (activeIdx >= 0 && filteredPool[activeIdx]) {
+        popInput.setAttribute?.('aria-activedescendant', `arch-label-opt-${activeIdx}`);
+      } else {
+        popInput.removeAttribute?.('aria-activedescendant');
+      }
+    }
+
+    const selSet = new Set(selLabels.map((s) => s.toLowerCase()));
+    const nextPopKey = JSON.stringify({
+      locale: typeof curLocale !== 'undefined' ? curLocale : 'en',
+      rawFilter,
+      activeIdx,
+      sel: selLabels.map((s) => s.toLowerCase()),
+      items: filteredPool.map((x) => [x.label, x.count]),
+      totalPoolLen: pool.length,
+    });
+    if (typeof archivedLabelMenuRenderKey !== 'undefined' && archivedLabelMenuRenderKey === nextPopKey) {
+      return;
+    }
+    if (typeof archivedLabelMenuRenderKey !== 'undefined') {
+      archivedLabelMenuRenderKey = nextPopKey;
+    }
+
+    if (!filteredPool.length) {
+      const emptyMsg =
+        pool.length === 0
+          ? t.archivedLabelMenuEmptyAll || 'No labels found in archived items yet.'
+          : typeof t.archivedLabelMenuEmptyMatch === 'function'
+            ? t.archivedLabelMenuEmptyMatch(rawFilter.trim())
+            : `No labels matching "${rawFilter.trim()}".`;
+      popList.innerHTML = `<div class="pt-arch-label-pop-empty">${esc(emptyMsg)}</div>`;
+      return;
+    }
+
+    popList.innerHTML = filteredPool
+      .map((item, idx) => {
+        const isSel = selSet.has(item.lower);
+        const isFoc = idx === activeIdx;
+        const cls = classifyTaskLabelClass(item.label);
+        const cntTip =
+          typeof t.archivedLabelMenuItemCountTip === 'function'
+            ? t.archivedLabelMenuItemCountTip(item.count)
+            : `${item.count}`;
+        return `<button type="button" id="arch-label-opt-${idx}" role="option" class="pt-arch-label-pop-item${isSel ? ' is-selected' : ''}${isFoc ? ' is-focused' : ''}" data-action="arch-label-menu-item" data-arch-label="${esc(item.label)}" data-label-idx="${idx}" aria-selected="${isSel ? 'true' : 'false'}" title="${esc(`${item.label} (${cntTip})`)}"><span class="pt-arch-label-pop-check" aria-hidden="true">${isSel ? '✓' : ''}</span><span class="pt-arch-label-pop-dot${cls ? ` ${cls}` : ''}" aria-hidden="true"></span><span class="pt-arch-label-pop-name">${esc(item.label)}</span><span class="pt-arch-label-pop-cnt tabular">${item.count}</span></button>`;
+      })
+      .join('');
+  }
+
+  function openArchivedLabelPopover({ focusInput = true } = {}) {
+    const coordTasksCap =
+      typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
+    const labelsCap =
+      typeof supportsCoordinatorTaskLabels === 'function' && supportsCoordinatorTaskLabels();
+    if (!coordTasksCap || !labelsCap) return false;
+    archivedLabelPopoverOpen = true;
+    archivedLabelMenuFilterQuery = '';
+    archivedLabelMenuActiveIdx = -1;
+    archivedLabelMenuImeComposing = false;
+    archivedLabelMenuRenderKey = '';
+
+    const { popInput } = getArchivedLabelPopoverElements();
+    if (popInput) popInput.value = '';
+    if (
+      typeof needsArchivedTasksCacheLoad === 'function' &&
+      needsArchivedTasksCacheLoad(typeof lastSnap !== 'undefined' ? lastSnap : null) &&
+      typeof archivedTasksInFlightPromise !== 'undefined' &&
+      !archivedTasksInFlightPromise &&
+      typeof loadAllTasksForArchivedScope === 'function'
+    ) {
+      loadAllTasksForArchivedScope({ force: false });
+    }
+    renderArchivedLabelPopover(typeof lastSnap !== 'undefined' ? lastSnap : null);
+    if (focusInput && popInput && typeof popInput.focus === 'function') {
+      popInput.focus();
+    }
+    return true;
+  }
+
+  function closeArchivedLabelPopover({ restoreFocus = false } = {}) {
+    const wasOpen = Boolean(
+      typeof archivedLabelPopoverOpen !== 'undefined' && archivedLabelPopoverOpen,
+    );
+    if (typeof archivedLabelPopoverOpen !== 'undefined') archivedLabelPopoverOpen = false;
+    if (typeof archivedLabelMenuFilterQuery !== 'undefined') archivedLabelMenuFilterQuery = '';
+    if (typeof archivedLabelMenuActiveIdx !== 'undefined') archivedLabelMenuActiveIdx = -1;
+    if (typeof archivedLabelMenuImeComposing !== 'undefined') archivedLabelMenuImeComposing = false;
+    if (typeof archivedLabelMenuRenderKey !== 'undefined') archivedLabelMenuRenderKey = '';
+
+    const { menuBtn, popover, popInput } = getArchivedLabelPopoverElements();
+    if (popover) popover.hidden = true;
+    if (popInput && popInput.value) popInput.value = '';
+    syncArchivedLabelPopoverTriggerAria(false);
+    if (wasOpen && restoreFocus && menuBtn && typeof menuBtn.focus === 'function') {
+      menuBtn.focus();
+    }
+    return wasOpen;
+  }
+
+  function setArchivedLabelMenuFilter(nextFilterQuery) {
+    archivedLabelMenuFilterQuery = String(nextFilterQuery ?? '');
+    archivedLabelMenuActiveIdx = archivedLabelMenuFilterQuery.trim() ? 0 : -1;
+    archivedLabelMenuRenderKey = '';
+    renderArchivedLabelPopover(typeof lastSnap !== 'undefined' ? lastSnap : null);
+  }
+
+  function moveArchivedLabelMenuFocus(delta) {
+    if (!archivedLabelPopoverOpen) return;
+    const snap = typeof lastSnap !== 'undefined' ? lastSnap : null;
+    const selLabels = normalizeArchivedSelectedLabels(archivedSelectedLabels);
+    const maps = buildArchivedTaskLookupMaps(snap);
+    const pool = collectArchivedFilterLabelPool([...maps.taskByKey.values()], selLabels, {
+      threadsByTaskKey: maps.threadsByTaskKey,
+      archivedThreadsReady: maps.archivedThreadsReady,
+    });
+    const filtered = getFilteredArchivedLabelMenuItems(pool, archivedLabelMenuFilterQuery);
+    if (!filtered.length) {
+      archivedLabelMenuActiveIdx = -1;
+      renderArchivedLabelPopover(snap, pool, selLabels);
+      return;
+    }
+    const cur = archivedLabelMenuActiveIdx;
+    const nextIdx =
+      cur < 0
+        ? delta > 0
+          ? 0
+          : filtered.length - 1
+        : (cur + delta + filtered.length) % filtered.length;
+    archivedLabelMenuActiveIdx = nextIdx;
+    archivedLabelMenuRenderKey = '';
+    renderArchivedLabelPopover(snap, pool, selLabels);
+    const { popList } = getArchivedLabelPopoverElements();
+    const activeRow = popList?.querySelector?.(`#arch-label-opt-${nextIdx}`);
+    activeRow?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function clearArchivedLabelFilters() {
+    if (typeof archivedSearchDebounceTimer !== 'undefined' && archivedSearchDebounceTimer) {
+      clearTimeout(archivedSearchDebounceTimer);
+      archivedSearchDebounceTimer = null;
+      archivedSearchQuery = String(
+        typeof archivedSearchPendingQuery !== 'undefined' ? archivedSearchPendingQuery : archivedSearchQuery || '',
+      );
+      if (typeof archivedSearchPendingQuery !== 'undefined') archivedSearchPendingQuery = '';
+    }
+    archivedSelectedLabels = [];
+    archivedSearchToolbarKey = '';
+    archivedLabelMenuRenderKey = '';
+    applyArchivedSearchFilterUpdate({ ensureTasksLoaded: false });
+  }
+
   function syncArchivedSearchToolbar(snap = typeof lastSnap !== 'undefined' ? lastSnap : null) {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const toolbarEl =
@@ -16348,7 +17129,10 @@
     const hasFilter = Boolean(q.trim() || selLabels.length > 0);
     const coordTasksCap =
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
-    const { taskByKey, threadsByTaskKey, archivedThreads } = buildArchivedTaskLookupMaps(snap);
+    const labelsCap =
+      typeof supportsCoordinatorTaskLabels === 'function' && supportsCoordinatorTaskLabels();
+    const { taskByKey, taskByAnyId, threadsByTaskKey, archivedThreads, archivedThreadsReady } =
+      buildArchivedTaskLookupMaps(snap);
     const archivedTasks = (
       typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks) ? cachedAllTasks : []
     ).filter((tk) => tk && tk.status === 'archived');
@@ -16374,6 +17158,7 @@
     toolbarEl.hidden = !shouldShow;
     if (!shouldShow) {
       archivedSearchToolbarKey = '';
+      closeArchivedLabelPopover({ restoreFocus: false });
       return;
     }
 
@@ -16393,9 +17178,10 @@
     const statsEl =
       (typeof elArchivedSearchStats !== 'undefined' && elArchivedSearchStats) ||
       document.getElementById('archived-search-stats');
+    const { menuWrap, menuBtn, menuLbl, menuCnt } = getArchivedLabelPopoverElements();
 
     if (inputEl) {
-      inputEl.placeholder = t.archivedSearchPh || 'Search archived tasks or threads...';
+      inputEl.placeholder = t.archivedSearchPh || 'Search archived tasks, threads, or label: / is:task...';
       if (
         typeof document.activeElement === 'undefined' ||
         document.activeElement !== inputEl
@@ -16413,8 +17199,35 @@
       resetBtn.hidden = !hasFilter;
       resetBtn.textContent = t.archivedFilterResetBtn || 'Clear filters';
     }
+    if (menuWrap) {
+      menuWrap.hidden = !(coordTasksCap && labelsCap);
+      if (!(coordTasksCap && labelsCap)) {
+        closeArchivedLabelPopover({ restoreFocus: false });
+      }
+    }
+    if (menuBtn) {
+      menuBtn.classList?.toggle?.('is-active', selLabels.length > 0);
+      menuBtn.setAttribute?.('aria-expanded', archivedLabelPopoverOpen ? 'true' : 'false');
+      menuBtn.title =
+        typeof t.archivedLabelMenuTip === 'function'
+          ? t.archivedLabelMenuTip(selLabels.length)
+          : t.archivedLabelFilterAria || 'Labels';
+    }
+    if (menuLbl) {
+      menuLbl.textContent = t.archivedLabelMenuBtn || 'Labels';
+    }
+    if (menuCnt) {
+      menuCnt.hidden = selLabels.length === 0;
+      menuCnt.textContent = String(selLabels.length);
+    }
 
-    const pool = coordTasksCap ? collectArchivedFilterLabelPool([...taskByKey.values()], selLabels) : [];
+    const pool =
+      coordTasksCap && labelsCap
+        ? collectArchivedFilterLabelPool([...taskByKey.values()], selLabels, {
+            threadsByTaskKey,
+            archivedThreadsReady,
+          })
+        : [];
     const activeFilter =
       typeof archivedFilterMode !== 'undefined' && archivedFilterMode === 'pending_worktree'
         ? 'pending_worktree'
@@ -16435,12 +17248,18 @@
         ? filterArchivedThreads(archivedThreads, activeFilter, activeTaskFilter, {
             query: q,
             selectedLabels: selLabels,
-            taskByKey,
+            taskByKey: taskByAnyId,
           })
         : archivedThreads;
 
+    if (archivedLabelPopoverOpen) {
+      renderArchivedLabelPopover(snap, pool, selLabels);
+    }
+
     const nextToolbarKey = JSON.stringify({
       locale: curLocale,
+      coordTasksCap,
+      labelsCap,
       hasFilter,
       q,
       selLabels: selLabels.map((s) => s.toLowerCase()),
@@ -16460,7 +17279,21 @@
           labelBarEl.setAttribute('aria-label', t.archivedLabelFilterAria);
         }
         const selSet = new Set(selLabels.map((s) => s.toLowerCase()));
-        labelBarEl.innerHTML = pool
+        const selectedItems = [];
+        const unselectedItems = [];
+        for (const item of pool) {
+          if (selSet.has(item.lower)) selectedItems.push(item);
+          else unselectedItems.push(item);
+        }
+        const quickLimit =
+          typeof ARCHIVED_QUICK_LABELS_LIMIT === 'number' && ARCHIVED_QUICK_LABELS_LIMIT > 0
+            ? ARCHIVED_QUICK_LABELS_LIMIT
+            : 6;
+        const inlineUnselected = unselectedItems.slice(0, quickLimit);
+        const hiddenUnselected = unselectedItems.slice(quickLimit);
+        const inlineItems = [...selectedItems, ...inlineUnselected];
+
+        const pillsHtml = inlineItems
           .map((item) => {
             const active = selSet.has(item.lower);
             const cls = classifyTaskLabelClass(item.label);
@@ -16475,6 +17308,25 @@
             return `<button type="button" class="pt-arch-label-pill${cls ? ` ${cls}` : ''}${active ? ' active' : ''}" data-action="arch-label-pill-toggle" data-arch-label="${esc(item.label)}" aria-pressed="${active ? 'true' : 'false'}" title="${esc(tip)}"><span>${esc(item.label)}</span>${cntHtml}</button>`;
           })
           .join('');
+
+        let moreHtml = '';
+        if (hiddenUnselected.length > 0) {
+          const previewNames = hiddenUnselected
+            .slice(0, 12)
+            .map((x) => x.label)
+            .join(', ');
+          const preview = hiddenUnselected.length > 12 ? `${previewNames}, …` : previewNames;
+          const moreBtnTxt =
+            typeof t.archivedLabelMoreBtn === 'function'
+              ? t.archivedLabelMoreBtn(hiddenUnselected.length)
+              : `+${hiddenUnselected.length}`;
+          const moreTip =
+            typeof t.archivedLabelMoreTip === 'function'
+              ? t.archivedLabelMoreTip(hiddenUnselected.length, preview)
+              : preview;
+          moreHtml = `<button type="button" class="pt-arch-label-pill pt-arch-label-more-btn tabular" data-action="arch-label-menu-open" aria-haspopup="dialog" aria-expanded="${archivedLabelPopoverOpen ? 'true' : 'false'}" title="${esc(moreTip)}">${esc(moreBtnTxt)}</button>`;
+        }
+        labelBarEl.innerHTML = `${pillsHtml}${moreHtml}`;
       } else {
         labelBarEl.hidden = true;
         labelBarEl.innerHTML = '';
@@ -16513,20 +17365,32 @@
     }
     if (typeof lastArchivedRenderKey !== 'undefined') lastArchivedRenderKey = '';
     if (typeof lastArchivedTasksSecRenderKey !== 'undefined') lastArchivedTasksSecRenderKey = '';
-    const hasFilter = Boolean(
-      String(archivedSearchQuery || '').trim() ||
-        normalizeArchivedSelectedLabels(archivedSelectedLabels).length > 0,
-    );
+    const q = String(archivedSearchQuery || '');
+    const selLabels = normalizeArchivedSelectedLabels(archivedSelectedLabels);
+    const hasFilter = Boolean(q.trim() || selLabels.length > 0);
+    const parsed = parseArchivedSearchQuery(q);
     const coordTasksCap =
       typeof supportsCoordinatorTasks === 'function' && supportsCoordinatorTasks();
     if (hasFilter && ensureTasksLoaded && coordTasksCap) {
+      const archivedTasks = (
+        typeof cachedAllTasks !== 'undefined' && Array.isArray(cachedAllTasks) ? cachedAllTasks : []
+      ).filter((tk) => tk && tk.status === 'archived');
+      const taskMapsForPreCheck = buildArchivedTaskLookupMaps(typeof lastSnap !== 'undefined' ? lastSnap : null);
+      const matchedTasksCount = archivedTasksListLoaded
+        ? filterArchivedTasks(archivedTasks, {
+            query: q,
+            selectedLabels: selLabels,
+            threadsByTaskKey: taskMapsForPreCheck.threadsByTaskKey,
+          }).length
+        : Number(lastSnap?.archivedTasksCount || 0);
       if (
         typeof archivedTasksSectionExpanded !== 'undefined' &&
         !archivedTasksSectionExpanded &&
-        (Number(lastSnap?.archivedTasksCount || 0) > 0 ||
-          (typeof cachedAllTasks !== 'undefined' &&
-            Array.isArray(cachedAllTasks) &&
-            cachedAllTasks.some((tk) => tk && tk.status === 'archived')))
+        !parsed.onlyThreads &&
+        !parsed.requirePendingWorktree &&
+        !parsed.conflictKind &&
+        matchedTasksCount > 0 &&
+        (Number(lastSnap?.archivedTasksCount || 0) > 0 || archivedTasks.length > 0)
       ) {
         archivedTasksSectionExpanded = true;
       }
@@ -16557,18 +17421,14 @@
         coordTasksCap && typeof archivedTaskFilter !== 'undefined'
           ? String(archivedTaskFilter || 'all').trim() || 'all'
           : 'all';
-      const selLabels =
-        typeof normalizeArchivedSelectedLabels === 'function'
-          ? normalizeArchivedSelectedLabels(archivedSelectedLabels)
-          : [];
       const taskMaps =
         typeof buildArchivedTaskLookupMaps === 'function'
           ? buildArchivedTaskLookupMaps(typeof lastSnap !== 'undefined' ? lastSnap : null, archived)
           : null;
       const matched = filterArchivedThreads(archived, activeFilter, activeTaskFilter, {
-        query: String(archivedSearchQuery || ''),
+        query: q,
         selectedLabels: selLabels,
-        taskByKey: taskMaps?.taskByKey || null,
+        taskByKey: taskMaps?.taskByAnyId || taskMaps?.taskByKey || null,
       });
       if (matched.length > 0 && typeof setArchivedThreadsCollapsed === 'function') {
         setArchivedThreadsCollapsed(false, { persist: false });
@@ -16652,6 +17512,7 @@
     if (typeof archivedSearchPendingQuery !== 'undefined') archivedSearchPendingQuery = '';
     archivedSelectedLabels = [];
     archivedSearchToolbarKey = '';
+    if (typeof archivedLabelMenuRenderKey !== 'undefined') archivedLabelMenuRenderKey = '';
     const inputEl =
       (typeof elArchivedSearchInput !== 'undefined' && elArchivedSearchInput) ||
       (typeof document !== 'undefined' && typeof document.getElementById === 'function'
@@ -16672,7 +17533,15 @@
       const issueHtml = renderTaskIssueRefHtml(tk.issueRef);
       const labelsHtml =
         typeof renderTaskLabelsHtml === 'function'
-          ? renderTaskLabelsHtml(tk, { clickableFilter: true, selectedSet: selSet })
+          ? renderTaskLabelsHtml(tk, {
+              clickableFilter: true,
+              selectedSet: selSet,
+              maxVisible:
+                typeof TASK_CARD_VISIBLE_LABELS_LIMIT === 'number'
+                  ? TASK_CARD_VISIBLE_LABELS_LIMIT
+                  : 4,
+              taskKey: tkKey,
+            })
           : '';
       const relTs = String(tk.archivedAt || tk.updatedAt || '').trim();
       const ago = relTs ? relTime(relTs) : '';
@@ -18092,6 +18961,20 @@
           }
           return;
         }
+        if (action === 'coord-task-labels-toggle') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (!tkKey || typeof expandedTaskLabelKeys === 'undefined') return;
+          if (expandedTaskLabelKeys.has(tkKey)) expandedTaskLabelKeys.delete(tkKey);
+          else expandedTaskLabelKeys.add(tkKey);
+          if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+            lastArchivedTasksSecRenderKey = '';
+          }
+          if (typeof renderArchivedTasksSection === 'function') {
+            renderArchivedTasksSection(typeof lastSnap !== 'undefined' ? lastSnap : null);
+          }
+          return;
+        }
         if (action === 'coord-task-arch-retry') {
           e.stopPropagation?.();
           const tkKey = actionEl.dataset?.taskKey || '';
@@ -18155,7 +19038,7 @@
         if (
           !hdrEl ||
           e.target?.closest?.(
-            'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"]',
+            'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"], [data-action="coord-task-labels-toggle"]',
           )
         ) {
           return;
@@ -18469,8 +19352,200 @@
           if (lbl && typeof toggleArchivedLabelFilter === 'function') {
             toggleArchivedLabelFilter(lbl);
           }
+          return;
+        }
+        const labelMenuToggleBtn =
+          e.target?.closest?.('[data-action="arch-label-menu-toggle"]') ||
+          (e.target?.dataset?.action === 'arch-label-menu-toggle' ? e.target : null);
+        if (labelMenuToggleBtn) {
+          e.stopPropagation?.();
+          if (typeof archivedLabelPopoverOpen !== 'undefined' && archivedLabelPopoverOpen) {
+            if (typeof closeArchivedLabelPopover === 'function') {
+              closeArchivedLabelPopover({ restoreFocus: false });
+            }
+          } else if (typeof openArchivedLabelPopover === 'function') {
+            openArchivedLabelPopover({ focusInput: true });
+          }
+          return;
+        }
+        const labelMenuOpenBtn =
+          e.target?.closest?.('[data-action="arch-label-menu-open"]') ||
+          (e.target?.dataset?.action === 'arch-label-menu-open' ? e.target : null);
+        if (labelMenuOpenBtn) {
+          e.stopPropagation?.();
+          if (typeof openArchivedLabelPopover === 'function') {
+            openArchivedLabelPopover({ focusInput: true });
+          }
+          return;
+        }
+        const labelMenuClearBtn =
+          e.target?.closest?.('[data-action="arch-label-menu-clear"]') ||
+          (e.target?.dataset?.action === 'arch-label-menu-clear' ? e.target : null);
+        if (labelMenuClearBtn) {
+          e.stopPropagation?.();
+          if (typeof clearArchivedLabelFilters === 'function') {
+            clearArchivedLabelFilters();
+          }
+          const popIn = root?.getElementById
+            ? root.getElementById('archived-label-menu-input')
+            : searchToolbarEl.querySelector?.('#archived-label-menu-input');
+          popIn?.focus?.();
+          return;
+        }
+        const labelMenuCloseBtn =
+          e.target?.closest?.('[data-action="arch-label-menu-close"]') ||
+          (e.target?.dataset?.action === 'arch-label-menu-close' ? e.target : null);
+        if (labelMenuCloseBtn) {
+          e.stopPropagation?.();
+          if (typeof closeArchivedLabelPopover === 'function') {
+            closeArchivedLabelPopover({ restoreFocus: true });
+          }
+          return;
+        }
+        const labelMenuItemBtn =
+          e.target?.closest?.('[data-action="arch-label-menu-item"]') ||
+          (e.target?.dataset?.action === 'arch-label-menu-item' ? e.target : null);
+        if (labelMenuItemBtn) {
+          e.stopPropagation?.();
+          const lbl = labelMenuItemBtn.dataset?.archLabel || '';
+          const idxNum = Number(labelMenuItemBtn.dataset?.labelIdx);
+          if (Number.isFinite(idxNum) && typeof archivedLabelMenuActiveIdx !== 'undefined') {
+            archivedLabelMenuActiveIdx = idxNum;
+          }
+          if (lbl && typeof toggleArchivedLabelFilter === 'function') {
+            toggleArchivedLabelFilter(lbl);
+          }
         }
       });
+      const labelMenuInputEl = root?.getElementById
+        ? root.getElementById('archived-label-menu-input')
+        : searchToolbarEl.querySelector?.('#archived-label-menu-input');
+      if (labelMenuInputEl && labelMenuInputEl.dataset?.boundArchLabelMenuInput !== '1') {
+        if (labelMenuInputEl.dataset) labelMenuInputEl.dataset.boundArchLabelMenuInput = '1';
+        labelMenuInputEl.addEventListener('compositionstart', () => {
+          if (typeof archivedLabelMenuImeComposing !== 'undefined') {
+            archivedLabelMenuImeComposing = true;
+          }
+        });
+        labelMenuInputEl.addEventListener('compositionend', () => {
+          if (typeof archivedLabelMenuImeComposing !== 'undefined') {
+            archivedLabelMenuImeComposing = false;
+          }
+          if (typeof setArchivedLabelMenuFilter === 'function') {
+            setArchivedLabelMenuFilter(labelMenuInputEl.value);
+          }
+        });
+        labelMenuInputEl.addEventListener('input', () => {
+          if (typeof archivedLabelMenuImeComposing !== 'undefined' && archivedLabelMenuImeComposing) {
+            return;
+          }
+          if (typeof setArchivedLabelMenuFilter === 'function') {
+            setArchivedLabelMenuFilter(labelMenuInputEl.value);
+          }
+        });
+        labelMenuInputEl.addEventListener('keydown', (e) => {
+          const imeActive =
+            (typeof archivedLabelMenuImeComposing !== 'undefined' && archivedLabelMenuImeComposing) ||
+            Boolean(e.isComposing) ||
+            e.keyCode === 229;
+          if (imeActive) return;
+          if (e.key === 'ArrowDown') {
+            e.preventDefault?.();
+            if (typeof moveArchivedLabelMenuFocus === 'function') moveArchivedLabelMenuFocus(1);
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault?.();
+            if (typeof moveArchivedLabelMenuFocus === 'function') moveArchivedLabelMenuFocus(-1);
+          } else if (e.key === 'Enter') {
+            e.preventDefault?.();
+            const popList = root?.getElementById
+              ? root.getElementById('archived-label-menu-list')
+              : searchToolbarEl.querySelector?.('#archived-label-menu-list');
+            const items = [
+              ...(popList?.querySelectorAll?.('button[data-action="arch-label-menu-item"]') || []),
+            ];
+            let targetItem =
+              typeof archivedLabelMenuActiveIdx === 'number' &&
+              archivedLabelMenuActiveIdx >= 0 &&
+              items[archivedLabelMenuActiveIdx]
+                ? items[archivedLabelMenuActiveIdx]
+                : null;
+            if (!targetItem && items.length === 1) targetItem = items[0];
+            const lbl = targetItem?.dataset?.archLabel || '';
+            if (lbl && typeof toggleArchivedLabelFilter === 'function') {
+              toggleArchivedLabelFilter(lbl);
+            }
+          } else if (e.key === 'Escape') {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            if (typeof closeArchivedLabelPopover === 'function') {
+              closeArchivedLabelPopover({ restoreFocus: true });
+            }
+          }
+        });
+      }
+      const labelPopoverEl = root?.getElementById
+        ? root.getElementById('archived-label-popover')
+        : searchToolbarEl.querySelector?.('#archived-label-popover');
+      if (labelPopoverEl && labelPopoverEl.dataset?.boundArchLabelPopKey !== '1') {
+        if (labelPopoverEl.dataset) labelPopoverEl.dataset.boundArchLabelPopKey = '1';
+        labelPopoverEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault?.();
+            e.stopPropagation?.();
+            if (typeof closeArchivedLabelPopover === 'function') {
+              closeArchivedLabelPopover({ restoreFocus: true });
+            }
+          } else if (e.key === 'ArrowDown' && e.target !== labelMenuInputEl) {
+            e.preventDefault?.();
+            if (typeof moveArchivedLabelMenuFocus === 'function') moveArchivedLabelMenuFocus(1);
+          } else if (e.key === 'ArrowUp' && e.target !== labelMenuInputEl) {
+            e.preventDefault?.();
+            if (typeof moveArchivedLabelMenuFocus === 'function') moveArchivedLabelMenuFocus(-1);
+          }
+        });
+      }
+    }
+    if (typeof archivedLabelPopoverDocBound !== 'undefined' && !archivedLabelPopoverDocBound) {
+      archivedLabelPopoverDocBound = true;
+      const handledEvents = typeof WeakSet === 'function' ? new WeakSet() : null;
+      const onDocClick = (e) => {
+        if (handledEvents && e && typeof e === 'object') {
+          if (handledEvents.has(e)) return;
+          handledEvents.add(e);
+        }
+        if (typeof archivedLabelPopoverOpen === 'undefined' || !archivedLabelPopoverOpen) return;
+        const target = e?.target || null;
+        if (
+          target?.closest?.(
+            '#archived-label-menu-wrap, #archived-label-popover, [data-action="arch-label-menu-open"]',
+          )
+        ) {
+          return;
+        }
+        if (typeof closeArchivedLabelPopover === 'function') {
+          closeArchivedLabelPopover({ restoreFocus: false });
+        }
+      };
+      const onDocKeydown = (e) => {
+        if (handledEvents && e && typeof e === 'object') {
+          if (handledEvents.has(e)) return;
+          handledEvents.add(e);
+        }
+        if (typeof archivedLabelPopoverOpen === 'undefined' || !archivedLabelPopoverOpen) return;
+        if (e?.key === 'Escape') {
+          e.preventDefault?.();
+          if (typeof closeArchivedLabelPopover === 'function') {
+            closeArchivedLabelPopover({ restoreFocus: true });
+          }
+        }
+      };
+      const docRef = typeof document !== 'undefined' ? document : root;
+      docRef?.addEventListener?.('click', onDocClick);
+      docRef?.addEventListener?.('keydown', onDocKeydown);
+      if (docRef?.documentElement && docRef.documentElement !== docRef) {
+        docRef.documentElement.addEventListener?.('click', onDocClick);
+        docRef.documentElement.addEventListener?.('keydown', onDocKeydown);
+      }
     }
   }
 
@@ -32368,7 +33443,7 @@
         if (action === 'coord-task-toggle') {
           if (
             e.target?.closest?.(
-              'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"]',
+              'a.pt-ctask-issue, a.pt-ctask-doc-pill, [data-action="coord-task-dossier"], [data-action="coord-task-dossier-doc"], [data-action="coord-task-dossier-review"], [data-action="coord-task-labels-toggle"]',
             )
           ) {
             return;
@@ -32489,6 +33564,26 @@
           const tk = typeof findTaskByRefInBoard === 'function' ? findTaskByRefInBoard(tkKey) : null;
           if (tk && typeof openCoordTaskArchiveModal === 'function') {
             openCoordTaskArchiveModal({ task: tk, triggerBtn: actionEl });
+          }
+          return;
+        }
+        if (action === 'coord-task-labels-toggle') {
+          e.stopPropagation?.();
+          const tkKey = String(actionEl.dataset?.taskKey || '').trim();
+          if (!tkKey || typeof expandedTaskLabelKeys === 'undefined') return;
+          if (expandedTaskLabelKeys.has(tkKey)) expandedTaskLabelKeys.delete(tkKey);
+          else expandedTaskLabelKeys.add(tkKey);
+          if (typeof lastThreadsCardsRenderKey !== 'undefined') lastThreadsCardsRenderKey = '';
+          if (typeof lastBoardKey !== 'undefined') lastBoardKey = '';
+          if (typeof lastArchivedTasksSecRenderKey !== 'undefined') {
+            lastArchivedTasksSecRenderKey = '';
+          }
+          if (typeof currentTab !== 'undefined' && currentTab === 'archived') {
+            if (typeof renderArchivedTasksSection === 'function') {
+              renderArchivedTasksSection(typeof lastSnap !== 'undefined' ? lastSnap : null);
+            }
+          } else if (typeof lastSnap !== 'undefined' && lastSnap && typeof renderBoard === 'function') {
+            renderBoard(lastSnap);
           }
           return;
         }
@@ -32636,7 +33731,7 @@
                   selectedLabels: curSelLabels,
                   taskByKey:
                     typeof buildArchivedTaskLookupMaps === 'function'
-                      ? buildArchivedTaskLookupMaps(lastSnap, archived).taskByKey
+                      ? buildArchivedTaskLookupMaps(lastSnap, archived).taskByAnyId
                       : null,
                 }
               : null;
@@ -37353,30 +38448,94 @@
     { query = '', selectedLabels = [], taskByKey = null } = {},
   ) {
     const list = Array.isArray(threadsList) ? threadsList : [];
-    const tokens =
-      typeof tokenizeArchivedSearchQuery === 'function'
-        ? tokenizeArchivedSearchQuery(query)
-        : String(query || '')
-            .trim()
-            .toLowerCase()
-            .split(/\s+/)
-            .filter(Boolean);
-    const reqLabels = (
-      typeof normalizeArchivedSelectedLabels === 'function'
-        ? normalizeArchivedSelectedLabels(selectedLabels)
-        : Array.isArray(selectedLabels)
-          ? selectedLabels
-          : []
-    )
-      .map((s) => String(s || '').trim().toLowerCase())
-      .filter(Boolean);
-    if (!tokens.length && !reqLabels.length) return list;
+    const parsed =
+      typeof parseArchivedSearchQuery === 'function'
+        ? parseArchivedSearchQuery(query)
+        : {
+            includeLabelLower: [],
+            excludeLabelLower: [],
+            taskFilterLower: [],
+            textTokens: String(query || '')
+              .trim()
+              .toLowerCase()
+              .split(/\s+/)
+              .filter(Boolean),
+            onlyTasks: false,
+            onlyThreads: false,
+            requirePendingWorktree: false,
+            conflictKind: false,
+          };
+    if (parsed.conflictKind || parsed.onlyTasks) {
+      return [];
+    }
+    const reqSet = new Set([
+      ...(
+        typeof normalizeArchivedSelectedLabels === 'function'
+          ? normalizeArchivedSelectedLabels(selectedLabels)
+          : Array.isArray(selectedLabels)
+            ? selectedLabels
+            : []
+      )
+        .map((s) => String(s || '').trim().toLowerCase())
+        .filter(Boolean),
+      ...parsed.includeLabelLower,
+    ]);
+    const reqLabels = [...reqSet];
+    const excludeLabels = parsed.excludeLabelLower;
+    const taskFilters = parsed.taskFilterLower;
+    const tokens = parsed.textTokens;
+    const needWt = Boolean(parsed.requirePendingWorktree);
+    if (
+      !tokens.length &&
+      !reqLabels.length &&
+      !excludeLabels.length &&
+      !taskFilters.length &&
+      !needWt
+    ) {
+      return list;
+    }
 
     return list.filter((th) => {
       if (!th || typeof th !== 'object') return false;
+      if (needWt) {
+        const hasWt =
+          typeof hasPendingCleanupWorktree === 'function'
+            ? hasPendingCleanupWorktree(th)
+            : Boolean(
+                th.archived &&
+                  String(th.worktreePath || '').trim() &&
+                  th.git?.exists !== false,
+              );
+        if (!hasWt) return false;
+      }
       const tkKey = String(th.taskId || '').trim();
       const parentTask =
-        tkKey && taskByKey && typeof taskByKey.get === 'function' ? taskByKey.get(tkKey) || null : null;
+        typeof resolveArchivedThreadParentTask === 'function'
+          ? resolveArchivedThreadParentTask(th, taskByKey)
+          : tkKey && taskByKey && typeof taskByKey.get === 'function'
+            ? taskByKey.get(tkKey) ||
+              (th.taskLocalId ? taskByKey.get(String(th.taskLocalId).trim()) : null) ||
+              null
+            : null;
+      if (taskFilters.length > 0) {
+        const parentDisplay =
+          parentTask && typeof getTaskLocalDisplayId === 'function'
+            ? getTaskLocalDisplayId(parentTask)
+            : parentTask?.localId || '';
+        const refIds = new Set(
+          [
+            tkKey,
+            th.taskLocalId,
+            parentTask?.taskKey,
+            parentTask?.localId,
+            parentTask?.id,
+            parentDisplay,
+          ]
+            .map((x) => String(x || '').trim().toLowerCase())
+            .filter(Boolean),
+        );
+        if (!taskFilters.every((tf) => refIds.has(tf))) return false;
+      }
       const parentLabels = parentTask
         ? typeof getTaskEffectiveLabels === 'function'
           ? getTaskEffectiveLabels(parentTask)
@@ -37384,10 +38543,14 @@
             ? parentTask.labels
             : []
         : [];
-      if (reqLabels.length > 0) {
-        if (!parentTask) return false;
+      if (reqLabels.length > 0 || excludeLabels.length > 0) {
         const lowerSet = new Set(parentLabels.map((l) => String(l || '').trim().toLowerCase()));
-        if (!reqLabels.every((req) => lowerSet.has(req))) return false;
+        if (reqLabels.length > 0 && (!parentTask || !reqLabels.every((req) => lowerSet.has(req)))) {
+          return false;
+        }
+        if (excludeLabels.length > 0 && parentTask && excludeLabels.some((ex) => lowerSet.has(ex))) {
+          return false;
+        }
       }
       if (tokens.length > 0) {
         const parts = [
@@ -37908,6 +39071,9 @@
     syncArchivedSubtabs(snap);
 
     if (target === 'external_codex') {
+      if (typeof closeArchivedLabelPopover === 'function') {
+        closeArchivedLabelPopover({ restoreFocus: false });
+      }
       if (typeof disconnectArchivedLazyObservers === 'function') {
         disconnectArchivedLazyObservers();
       }
@@ -38075,7 +39241,11 @@
         ? buildArchivedTaskLookupMaps(snap, archived)
         : null;
     const searchOpts = hasSearchOrLabels
-      ? { query: curQuery, selectedLabels: curSelLabels, taskByKey: taskMaps?.taskByKey || null }
+      ? {
+          query: curQuery,
+          selectedLabels: curSelLabels,
+          taskByKey: taskMaps?.taskByAnyId || taskMaps?.taskByKey || null,
+        }
       : null;
     const taskFiltered =
       typeof filterArchivedThreads === 'function'
@@ -38375,7 +39545,7 @@
         ? filterArchivedThreadsBySearch(baseTaskFiltered, {
             query: curQuery,
             selectedLabels: curSelLabels,
-            taskByKey: taskMaps?.taskByKey || null,
+            taskByKey: taskMaps?.taskByAnyId || taskMaps?.taskByKey || null,
           })
         : baseTaskFiltered;
     const pendingThreads = taskFiltered.filter(isPendingWt);
@@ -40105,6 +41275,10 @@
         expandedArchivedTaskThreadIds:
           typeof expandedArchivedTaskThreadIds !== 'undefined'
             ? [...expandedArchivedTaskThreadIds].sort()
+            : [],
+        expandedTaskLabelKeys:
+          typeof expandedTaskLabelKeys !== 'undefined'
+            ? [...expandedTaskLabelKeys].sort()
             : [],
         ungroupedTasksCollapsed: Boolean(
           typeof ungroupedTasksCollapsed !== 'undefined' && ungroupedTasksCollapsed,
@@ -57176,8 +58350,13 @@
       elDrawer.classList.remove('open');
       if (elNewBtn) elNewBtn.classList.remove('active');
     }
-    if (currentTab !== 'archived' && typeof disconnectArchivedLazyObservers === 'function') {
-      disconnectArchivedLazyObservers();
+    if (currentTab !== 'archived') {
+      if (typeof closeArchivedLabelPopover === 'function') {
+        closeArchivedLabelPopover({ restoreFocus: false });
+      }
+      if (typeof disconnectArchivedLazyObservers === 'function') {
+        disconnectArchivedLazyObservers();
+      }
     }
     if (typeof syncLiveDurationTimer === 'function') syncLiveDurationTimer();
     if (currentTab === 'library') {

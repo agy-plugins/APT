@@ -375,8 +375,30 @@
           <div class="pt-arch-search-row">
             <div class="pt-arch-search-box">
               <svg class="ico ico-sm pt-arch-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
-              <input id="archived-search-input" class="pt-arch-search-input" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Search archived tasks or threads...">
+              <input id="archived-search-input" class="pt-arch-search-input" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Search archived tasks, threads, or label: / is:task...">
               <button type="button" id="btn-archived-search-clear" class="pt-arch-search-clear" aria-label="Clear search" hidden>×</button>
+            </div>
+            <div id="archived-label-menu-wrap" class="pt-arch-label-menu-wrap">
+              <button type="button" id="btn-archived-label-menu" class="pt-arch-label-menu-btn" data-action="arch-label-menu-toggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="archived-label-popover">
+                <svg class="ico ico-sm pt-arch-label-menu-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                <span id="lbl-archived-label-menu" class="pt-arch-label-menu-txt">Labels</span>
+                <span id="cnt-archived-label-menu" class="pt-arch-label-menu-cnt tabular" hidden>0</span>
+                <svg class="ico ico-sm pt-arch-label-menu-caret" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="archived-label-popover" class="pt-arch-label-popover" role="dialog" aria-label="Filter archived items by labels" hidden>
+                <div class="pt-arch-label-pop-hdr">
+                  <span id="lbl-archived-label-pop-title" class="pt-arch-label-pop-title">Filter by label</span>
+                  <div class="pt-arch-label-pop-acts">
+                    <button type="button" id="btn-archived-label-pop-clear" class="pt-arch-label-pop-clear" data-action="arch-label-menu-clear" hidden>Clear</button>
+                    <button type="button" id="btn-archived-label-pop-close" class="pt-arch-label-pop-close" data-action="arch-label-menu-close" aria-label="Close">×</button>
+                  </div>
+                </div>
+                <div class="pt-arch-label-pop-search">
+                  <svg class="ico ico-sm pt-arch-label-pop-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+                  <input id="archived-label-menu-input" class="pt-arch-label-menu-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Filter labels...">
+                </div>
+                <div id="archived-label-menu-list" class="pt-arch-label-pop-list" role="listbox" aria-multiselectable="true"></div>
+              </div>
             </div>
             <button type="button" id="btn-archived-filter-reset" class="pt-arch-filter-reset" hidden>Clear filters</button>
           </div>
